@@ -8,6 +8,28 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A worm's sheets are charted by the observer's slices, on sites halved where they miss**
+  (#1045, `swept::generated`): the observer's turn and the slide along the thread's axis keep a
+  point's height along the observer's axis, so each sheet is charted over its fraction across and
+  the height, the turn at which a generator's point stands at a height read in closed form; a face
+  ending the run is charted out to a cylinder halfway between the reach and where the slices end.
+  Each element's sites are halved only where a point between two misses the quarter tolerance,
+  not doubled all over. A worm wheel's flank: 23 × 45 poles, where over the turn it was 65 × 257.
+  Sheets the slices cannot read are charted over the screw's turn, as before.
+- **A point's side to a swept tool is read off its nearest feature** (#1045, `swept::member`), the
+  winding number only where the mesh is no closed manifold there; a mesh's sag is measured in runs
+  of neighbours, each search started warm. Together with the slices, the worm wheel is hobbed and
+  written as STEP in 1.6 s on four cores (29 s before), its volume and area as they were.
+- **STEP writes a pcurve only where the curve in space does not say it** (#1045, `step`): a seam's
+  two, one a reader would not read off the edge's curve walked onto its face, and the kernel's own
+  spline in a face's parameters where the curve in space was fitted to it. Every other edge is
+  written as its curve alone, no `SURFACE_CURVE`. Every pcurve is planned on every core before any
+  is written, so the file is the same byte for byte. A fit stops at a spline's knots only where the
+  spline is no more than once differentiable, and every real is written as the shortest that reads
+  back to it. The worm wheel's STEP: 10.2 MB, from 108 MB.
+- **`topo::Feet`** (new): a use's pcurve read at many parameters of its edge, each inverse foot
+  found once.
+
 ## [0.28.0] - 2026-11-28
 
 - **A worm wheel hobbed by its worm** (`swept::generated`, new; brep-bench's
