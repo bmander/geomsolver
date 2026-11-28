@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.28.1] - 2026-11-28
+
 - **A worm's sheets are charted by the observer's slices, on sites halved where they miss**
   (#1045, `swept::generated`): the observer's turn and the slide along the thread's axis keep a
   point's height along the observer's axis, so each sheet is charted over its fraction across and
