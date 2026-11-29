@@ -1063,6 +1063,28 @@ fn net_misses(net: &Net,f: &dyn Fn(f64,f64) -> V,us: &[f64],tv: &[f64]) -> (Vec<
     (across,along)
 }
 
+/// **Sites halved only where the fit misses**: `fit` reads the sites over `[0, 1]` (`start` spans
+/// even at first) and answers what it fitted through them and how far that misses between each two;
+/// each stretch missing by more than `tol` is halved and the fit read again, until none misses or
+/// there are `most` stretches — what was fitted, its sites and its worst miss. A fit doubled all
+/// over is as fine everywhere as where it is hardest, and lands up to sixteen times under `tol`.
+pub fn fit_refined<T>(start: usize,most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+    -> Option<(T,Vec<f64>,f64)> {
+    let start = start.max(1);
+    let mut ts: Vec<f64> = (0..=start).map(|i| i as f64/start as f64).collect();
+    loop {
+        let (out,misses) = fit(&ts)?;
+        let worst = misses.iter().copied().fold(0.,f64::max);
+        if !(worst > tol) || ts.len() > most { return Some((out,ts,worst)) }
+        let mut next = vec![ts[0]];
+        for (w,&miss) in ts.windows(2).zip(&misses) {
+            if miss > tol { next.push(0.5*(w[0]+w[1])); }
+            next.push(w[1]);
+        }
+        ts = next;
+    }
+}
+
 /// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is.
 pub fn fit_curve(f: &dyn Fn(f64) -> V,d: usize,mut n: usize,tol: f64) -> Option<(BSpline,f64)> {
     loop {

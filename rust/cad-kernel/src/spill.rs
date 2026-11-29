@@ -626,9 +626,11 @@ pub fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), String>
             }
         }
     }
-    let canal = |u: f64, v: f64| { let (c, e) = frame_at(u); add(c, scale(crate::util::space::slerp(e[0], e[1], v), r)) };
     let bar = tol.max(1e-7 * (size + norm(q[0])));
-    let (net, net_err) = fit_net(&canal, 3, 3, 64, 4, tol).ok_or("the canal beyond the seam could not be fitted")?;
+    let canal = |u: f64, v: f64| { let (c, e) = frame_at(u); add(c, scale(crate::util::space::slerp(e[0], e[1], v), r)) };
+    let fit = super::fillet::canal_fitted(&|u| { let (c, e) = frame_at(u); (c, e, r) }, tol, &[])
+        .ok_or("the canal beyond the seam could not be fitted")?;
+    let (net, net_err) = (fit.net, fit.err);
     if net_err > bar {
         return Err(format!("the canal beyond the seam misses its fit by {net_err:e}"));
     }

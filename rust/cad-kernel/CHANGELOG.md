@@ -8,6 +8,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A fillet's canal is its ball's arc across, exactly, and fitted along only where it misses**
+  (`fillet::canal_fitted`, for `roll`, `roll_varying` and a canal beyond a seam): each section one
+  rational quadratic span (two past 120°), three poles across; along, its rows the cubics through
+  sites halved only where the net misses the canal (`nurbs::fit_refined`), a run going on tangent
+  into another face fitted piece by piece, joined at that section. The round of brep-bench's
+  fillet/bezier-dome-one-edge is 76 × 3 poles, where it was 257 × 65; the 74 rounding cases of
+  brep-bench write 8.0 MB of STEP, where they wrote 115.3, and build in two thirds of the time.
+  Fitted to the boundary's own tolerance however loosely the caller reads it. A contact is a
+  polynomial curve, an end's arc a rational one.
+- **A rational net is boxed and enclosed as tightly as a polynomial one** (`query::net_index`,
+  `enclose`): its spans' Bézier forms in homogeneous coordinates; a point's foot on it searched
+  from its nearest spans, by Newton's method not stopped by its seam or its poles.
+- **A plane is not taken to coincide with a sheet past the sheet's edge** (`meeting::ridges`):
+  the #717 refusal asks that the point lie on the sheet itself (`Surface::off_patch`).
+
 ## [0.28.1] - 2026-11-28
 
 - **A worm's sheets are charted by the observer's slices, on sites halved where they miss**

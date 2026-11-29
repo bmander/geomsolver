@@ -14,6 +14,12 @@
 //!   blossoms of the poles at the box's ends, and the derivative's the difference poles' alike — the
 //!   hull of each, widened by a bound on its rounding. Tighter than de Boor in intervals, which
 //!   loses the blending's dependence on the one parameter, and read in floats.
+//! * **Rational nets of a degree below `BEZIER`** over a box within their domain: the same Bézier
+//!   forms in homogeneous coordinates, each pole read from a point among them and times its weight
+//!   (`Net::restricted_rational`); the point in the hull of the control points over their weights,
+//!   its partials `(A' − P W') / W` from the hulls of each term's, which close about the patch as
+//!   the box narrows — a fillet's canal, its every section its exact arc, read as tightly as a
+//!   polynomial net, where de Boor in intervals left a contact along it unproved.
 //! * **B-splines, rational too** (`BSpline`, `Net`, a face family's spline run): over each knot span
 //!   the box reaches, de Boor's algorithm read in intervals — its blending ratios held to `[0, 1]`,
 //!   each step in its coefficients' hull — for the homogeneous point and for the derivative, a
@@ -255,8 +261,9 @@ impl Enclosed<2> for Net {
         }
         // a box within the domain of a net not rational, of a degree below `BEZIER`: its spans'
         // Bézier patches restricted to it, by blossoms (`restricted`)
-        if self.weights.is_none() && !past.0 && !past.1 && self.du < BEZIER && self.dv < BEZIER {
-            if let Some(p) = self.restricted(u,v) { return p }
+        if !past.0 && !past.1 && self.du < BEZIER && self.dv < BEZIER {
+            let restricted = if self.weights.is_none() { self.restricted(u,v) } else { self.restricted_rational(u,v) };
+            if let Some(p) = restricted { return p }
         }
         let hull: I3 = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])));
         let about = hull.map(Iv::mid);
@@ -324,7 +331,10 @@ fn rounding(deg: usize,m: f64) -> f64 { 64.*(deg+1) as f64*f64::EPSILON*m+f64::M
 /// `pole(i, j)` (`i ≤ du`, `j ≤ dv`), each row carried to its Bézier points over `b` (`blossom`),
 /// then each column of those over `a` — the patch over the box lies in their hull.
 type Way<'a> = (&'a [f64],usize,usize,[f64;2]);
-fn tensor(hull: &mut Box3,pole: &dyn Fn(usize,usize) -> V,(uk,du,k,a): Way,(vk,dv,l,b): Way) {
+fn tensor(hull: &mut Box3,pole: &dyn Fn(usize,usize) -> V,u: Way,v: Way) { tensor_each(&mut |q| include(hull,q),pole,u,v) }
+
+/// `tensor`'s control points over the box, each handed to `each` in one order whatever the poles.
+fn tensor_each(each: &mut dyn FnMut(V),pole: &dyn Fn(usize,usize) -> V,(uk,du,k,a): Way,(vk,dv,l,b): Way) {
     let mut rows = [[[0.;3];BEZIER];BEZIER];
     for (i,row) in rows.iter_mut().enumerate().take(du+1) {
         let poles: [V;BEZIER] = std::array::from_fn(|j| if j <= dv { pole(i,j) } else { [0.;3] });
@@ -332,7 +342,7 @@ fn tensor(hull: &mut Box3,pole: &dyn Fn(usize,usize) -> V,(uk,du,k,a): Way,(vk,d
     }
     for j in 0..points(b,dv) {
         let col: [V;BEZIER] = std::array::from_fn(|i| rows[i][j]);
-        for i in 0..points(a,du) { include(hull,blossom(uk,&col,k,du,a,i)) }
+        for i in 0..points(a,du) { each(blossom(uk,&col,k,du,a,i)) }
     }
 }
 
@@ -444,6 +454,92 @@ impl Net {
         }
         let deg = du+dv;
         Some(Patch {at:grown(at,rounding(deg,m)),d:[grown(su,rounding(deg,mu)+eu),grown(sv,rounding(deg,mv)+ev)],proved:true})
+    }
+
+    /// **A rational net's point and partials over a box within its domain, by its spans' Bézier
+    /// patches restricted to it, in homogeneous coordinates** (`restricted`'s, for a canal whose
+    /// every section is its arc exactly, `fillet::canal_fitted`): each pole read from `about`, a
+    /// point among the poles over the box (`lift`), times its weight, and the weight fourth; the
+    /// patch's control points over the box blossomed so (`tensor_each`), and those of the difference
+    /// nets each way. With every weight positive the patch lies in the hull of its control points
+    /// carried to their points (each over its own weight); its partials are `(A' − P W') / W`, each
+    /// term the hull of its control points, which close about the patch as the box narrows where
+    /// de Boor's algorithm read in intervals does not. `None` where a weight over the box is not
+    /// positive or a difference's knot gap is empty.
+    fn restricted_rational(&self,u: [f64;2],v: [f64;2]) -> Option<Patch<2>> {
+        let weights = self.weights.as_ref()?;
+        let (du,dv) = (self.du,self.dv);
+        let (nu,nv) = (self.poles.len(),self.poles[0].len());
+        let (uk,vk) = (&self.uknots,&self.vknots);
+        let (k0,k1) = (span(du,uk,nu,u[0]),span(du,uk,nu,u[1]));
+        let (l0,l1) = (span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]));
+        let hull: I3 = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])));
+        let about = hull.map(Iv::mid);
+        // the point's control points carried over their weights, the homogeneous ones' hull and the
+        // weights', and the difference nets' each way (the weight's as the first coordinate)
+        let (mut at,mut a,mut w) = (EMPTY,EMPTY,EMPTY);
+        let (mut au,mut wu,mut av,mut wv) = (EMPTY,EMPTY,EMPTY,EMPTY);
+        let (mut m,mut md,mut e) = (0f64,0f64,0f64);
+        let most = |q: &dyn Fn(usize,usize) -> V,di: usize,dj: usize| (0..=di).flat_map(|i| (0..=dj).map(move |j| (i,j)))
+            .fold(0f64,|x,(i,j)| q(i,j).iter().fold(x,|x,y| x.max(y.abs())));
+        for k in k0..=k1 {
+            if !(uk[k] < uk[k+1]) { continue }
+            let ua = [u[0].max(uk[k]),u[1].min(uk[k+1])];
+            if !(ua[0] <= ua[1]) { continue }
+            for l in l0..=l1 {
+                if !(vk[l] < vk[l+1]) { continue }
+                let vb = [v[0].max(vk[l]),v[1].min(vk[l+1])];
+                if !(vb[0] <= vb[1]) { continue }
+                let weight = |i: usize,j: usize| weights[k-du+i][l-dv+j];
+                let lifted = |i: usize,j: usize| -> V { let (p,x) = (self.poles[k-du+i][l-dv+j],weight(i,j));
+                    std::array::from_fn(|c| x*(p[c]-about[c])) };
+                let lone = |i: usize,j: usize| -> V { [weight(i,j),0.,0.] };
+                m = m.max(most(&lifted,du,dv)).max(most(&lone,du,dv));
+                let (uw,vw) = ((uk.as_slice(),du,k,ua),(vk.as_slice(),dv,l,vb));
+                let mut points: Vec<V> = Vec::new();
+                tensor_each(&mut |q| { include(&mut a,q); points.push(q) },&lifted,uw,vw);
+                let mut at_w = points.into_iter();
+                let mut bad = false;
+                tensor_each(&mut |q| {
+                    include(&mut w,q);
+                    match at_w.next() { Some(p) if q[0] > 0. => include(&mut at,p.map(|x| x/q[0])),_ => bad = true }
+                },&lone,uw,vw);
+                if bad { return None }
+                for (deg,way) in [(du,0),(dv,1)] {
+                    if deg == 0 {
+                        let (h,hw) = if way == 0 { (&mut au,&mut wu) } else { (&mut av,&mut wv) };
+                        include(h,[0.;3]);
+                        include(hw,[0.;3]);
+                        continue
+                    }
+                    let (kn,at_k) = if way == 0 { (uk,k) } else { (vk,l) };
+                    let gap: [f64;BEZIER] = std::array::from_fn(|i| if i < deg { kn[at_k+i+1]-kn[at_k-deg+i+1] } else { 1. });
+                    if gap.iter().any(|g| !(*g > 0.)) { return None }
+                    let step = |q: &dyn Fn(usize,usize) -> V,i: usize,j: usize| -> V {
+                        let (x,y,g) = if way == 0 { (q(i+1,j),q(i,j),gap[i]) } else { (q(i,j+1),q(i,j),gap[j]) };
+                        std::array::from_fn(|c| deg as f64*(x[c]-y[c])/g)
+                    };
+                    let (qa,qw) = (|i: usize,j: usize| step(&lifted,i,j),|i: usize,j: usize| step(&lone,i,j));
+                    let (di,dj) = if way == 0 { (du-1,dv) } else { (du,dv-1) };
+                    md = md.max(most(&qa,di,dj)).max(most(&qw,di,dj));
+                    e = e.max(4.*deg as f64*f64::EPSILON*m/gap[..deg].iter().fold(f64::INFINITY,|x,&y| x.min(y)));
+                    let (h,hw) = if way == 0 { (&mut au,&mut wu) } else { (&mut av,&mut wv) };
+                    let (ways_u,ways_v) = if way == 0 { ((&uk[1..],du-1,k-1,ua),vw) } else { (uw,(&vk[1..],dv-1,l-1,vb)) };
+                    tensor(h,&qa,ways_u,ways_v);
+                    tensor(hw,&qw,ways_u,ways_v);
+                }
+            }
+        }
+        let deg = du+dv;
+        let (r,rd) = (rounding(deg,m),rounding(deg,md)+e);
+        let (a,wt) = (grown(a,r),grown(w,r)[0]);
+        if !(wt.lo() > 0.) { return None }
+        // (each carried control point moved by its terms' rounding over the least weight)
+        let moved = r/wt.lo()*(1.+a.iter().fold(0f64,|x,c| x.max(c.lo().abs()).max(c.hi().abs()))/wt.lo());
+        let p: I3 = meet3(grown(at,moved),std::array::from_fn(|c| a[c]/wt));
+        let rate = |da: Box3,dw: Box3| -> I3 { let (da,dw) = (grown(da,rd),grown(dw,rd)[0]); std::array::from_fn(|c| (da[c]-p[c]*dw)/wt) };
+        let (su,sv) = (rate(au,wu),rate(av,wv));
+        Some(Patch {at:meet3(add3(p,c3(about)),hull),d:[su,sv],proved:true})
     }
 
     /// **A net's point and partials over the poles `rows × cols` reach, by hulls** (not rational):

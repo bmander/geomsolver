@@ -275,6 +275,10 @@ pub fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: 
     for &c in set {
         if c.rank == 0 && c.value.abs() <= 8.*tol {
             let p = a.point(c.uv);
+            // (a point of a sheet's tangent extension past its edge, its foot on the edge, is not on
+            // the sheet: `f` reads nought all over where the sheet's normal there is the other's, a
+            // fillet's exact arc at its contact, and nothing coincides)
+            if b.off_patch(p).is_some_and(|d| d > 8.*tol) { continue }
             return Err(format!("a {} and a {} coincide or touch to higher order at [{:.4}, {:.4}, {:.4}]: refused (#717)",a.kind(),b.kind(),p[0],p[1],p[2]))
         }
         if c.rank != 1 || c.value.abs() > STEEP*STEEP/(2.*c.curvature.abs()) { continue }
