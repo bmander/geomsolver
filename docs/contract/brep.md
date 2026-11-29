@@ -877,8 +877,9 @@ so the piece carries each contact as the canal's whole meeting with the face's s
 `boolean::Given`), where that surface is analytic (a sheet's is read on past its domain where the
 run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
 meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand
-them on, as `glued` and `Brep::join` do, so the body that takes the piece, and every later step,
-knows them. A march along a tangency so exact found the two nearly touching all along and refused
+them on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and
+`Brep::join` do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine
+image's are searched for), so the body that takes the piece, and every later step, knows them. A march along a tangency so exact found the two nearly touching all along and refused
 it as ill-conditioned (a vane's round filled into its crown, a lug rounded all over, brep-bench's
 edit/half-torus-outer-rim-round-deleted): `brep::a_rounds_piece_gives_its_canals_contacts`. **A rational net
 is read as tightly as a polynomial one**: its spans boxed in homogeneous coordinates

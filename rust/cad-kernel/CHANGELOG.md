@@ -22,8 +22,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **A B-rep carries the meetings of its surfaces known by construction** (`Brep::given`, a new
   field): a round's piece gives each contact as its canal's whole meeting with the face it rounds
   (`fillet::canal_given`, analytic faces), every arrangement lays its operands' with no search,
-  and a Boolean's result, a trim, a split's cells, `glued` and `Brep::join` hand them on. A
-  tangency the march refused as ill-conditioned is laid as given.
+  and a Boolean's result, a trim, a split's cells, `glued` and `Brep::join` hand them on while a
+  face still lies on the canal; `Brep::moved` and `Brep::reflected` carry them. A tangency the
+  march refused as ill-conditioned is laid as given.
+- `nurbs::fit_refined_from` (a refinement from given sites) and `BSpline::joined` (two clamped
+  curves meeting end to end, as one).
 - **A rational net is boxed and enclosed as tightly as a polynomial one** (`query::net_index`,
   `enclose`): its spans' Bézier forms in homogeneous coordinates; a point's foot on it searched
   from its nearest spans, by Newton's method not stopped by its seam or its poles.

@@ -532,6 +532,8 @@ impl Brep {
     /// the greatest stretch.
     pub fn mapped(&self,a: &Affine) -> Brep {
         let mut b = self.clone();
+        // (what was known of its surfaces' meetings left behind: an image is searched for)
+        b.given.clear();
         let grow = a.stretches()[2];
         for v in &mut b.vertices { v.p = a.point(v.p); v.tol *= grow; }
         let mut runs = vec![[1.,0.];b.edges.len()];

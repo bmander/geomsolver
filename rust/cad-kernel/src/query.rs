@@ -1462,6 +1462,8 @@ fn indexed(net: &crate::nurbs::Net) -> NetIndex {
             for j in 0..=dv {
                 for i in 0..=du {
                     let q = comb(&w[i],|m| rows[k-du+m][s*(dv+1)+j]);
+                    // (a weight not positive leaves the span in no hull of its points: boxed whole space)
+                    if !(q[3] > 0.) { lo = [-1e300;3]; hi = [1e300;3]; continue }
                     for c in 0..3 { let x = q[c]/q[3]; lo[c] = lo[c].min(x); hi[c] = hi[c].max(x) }
                 }
             }

@@ -496,15 +496,17 @@ impl Net {
                 let lone = |i: usize,j: usize| -> V { [weight(i,j),0.,0.] };
                 m = m.max(most(&lifted,du,dv)).max(most(&lone,du,dv));
                 let (uw,vw) = ((uk.as_slice(),du,k,ua),(vk.as_slice(),dv,l,vb));
-                let mut points: Vec<V> = Vec::new();
-                tensor_each(&mut |q| { include(&mut a,q); points.push(q) },&lifted,uw,vw);
-                let mut at_w = points.into_iter();
-                let mut bad = false;
-                tensor_each(&mut |q| {
-                    include(&mut w,q);
-                    match at_w.next() { Some(p) if q[0] > 0. => include(&mut at,p.map(|x| x/q[0])),_ => bad = true }
-                },&lone,uw,vw);
-                if bad { return None }
+                // (the control points and their weights in one order, each pair carried to its point)
+                let (mut pa,mut pw) = ([[0.;3];BEZIER*BEZIER],[0.;BEZIER*BEZIER]);
+                let (mut na,mut nw) = (0,0);
+                tensor_each(&mut |q| { pa[na] = q; na += 1 },&lifted,uw,vw);
+                tensor_each(&mut |q| { pw[nw] = q[0]; nw += 1 },&lone,uw,vw);
+                for (p,&x) in pa[..na].iter().zip(&pw[..nw]) {
+                    if !(x > 0.) { return None }
+                    include(&mut a,*p);
+                    include(&mut w,[x,0.,0.]);
+                    include(&mut at,p.map(|c| c/x));
+                }
                 for (deg,way) in [(du,0),(dv,1)] {
                     if deg == 0 {
                         let (h,hw) = if way == 0 { (&mut au,&mut wu) } else { (&mut av,&mut wv) };

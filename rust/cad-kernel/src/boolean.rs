@@ -665,7 +665,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
     // where kept cells meet along an edge across cells not kept, each wedge there its own edge
     let n = faces.len();
     let origin: Vec<(usize,usize)> = origins.iter().map(|o| (o[0].operand,o[0].face)).collect();
-    let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol)?;
+    let mut c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol)?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
     for f in 0..n {
         for k in 0..2 {
@@ -748,19 +748,20 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
         kept.push(face);
         kept_origin.push(origin[f]);
     }
-    let mut result = healed(&edges,&pool,kept,&kept_origin,&laid,&mut handed);
-    // (what its operands knew by construction, handed on)
-    result.given = c.b.given.clone();
-    Ok((result,handed))
+    let given = std::mem::take(&mut c.b.given);
+    Ok((healed(&edges,&pool,kept,&kept_origin,&laid,&mut handed,given),handed))
 }
 
 /// `faces` as one boundary over `edges` (`assemble`), the meetings that part nothing healed out
 /// first (`heal`, each face's operand face `origin`, each edge's meeting `laid`), a loop a healed
 /// meeting parted in two given the one enclosing the other as its outer, and a loop through a pole
 /// closed along it (`Brep::close_poles`).
-fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,origin: &[(usize,usize)],laid: &[Option<u32>],handed: &mut Known) -> Brep {
+fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,origin: &[(usize,usize)],laid: &[Option<u32>],handed: &mut Known,
+    given: Vec<Given>) -> Brep {
     let parted = heal(&mut faces,handed,origin,laid);
     let mut result = assemble(edges,pool,faces);
+    // (what is known of its surfaces' meetings, where a face of it still lies on the first)
+    result.given = given_on(given,&result.faces);
     outer_first(&mut result,&parted);
     // a loop through a pole of its surface, a meeting arriving there, closed along it (#797)
     result.close_poles();
@@ -919,16 +920,38 @@ pub fn arrangement_within(domain: &Brep,operands: &[&Brep],tol: f64) -> Result<C
 #[derive(Clone,Debug,PartialEq)]
 pub struct Given { pub surfaces: [Surface;2],pub curves: Vec<Curve>,pub touches: Vec<V> }
 
-/// `to` with each of `more` it does not hold already: the meetings two solids know, as one.
-pub fn give_all(to: &mut Vec<Given>,more: &[Given]) {
-    for g in more { if !to.contains(g) { to.push(g.clone()) } }
+/// Whether surfaces `a` and `b` are one, a sheet's net read first by where it is held: a canal's
+/// is the one `Arc` every face and meeting cut from it shares, compared pole by pole only where not.
+pub(crate) fn same_surface(a: &Surface,b: &Surface) -> bool {
+    match (a,b) {
+        (Surface::BSpline(fa,na),Surface::BSpline(fb,nb)) => fa == fb && (std::sync::Arc::ptr_eq(na,nb) || na == nb),
+        _ => a == b,
+    }
 }
 
-/// The meetings `solids` know by construction (`Brep::given`) and those `also` gives, each once.
-fn given_by<'b>(solids: impl IntoIterator<Item=&'b Brep>,also: &[Given]) -> Vec<Given> {
-    let mut out = also.to_vec();
-    for s in solids { give_all(&mut out,&s.given) }
-    out
+impl Given {
+    /// Whether `other` gives the same meeting: its surfaces (`same_surface`), then its curves and
+    /// touches.
+    fn same(&self,other: &Given) -> bool {
+        let curve = |a: &Curve,b: &Curve| match (a,b) {
+            (Curve::BSpline(x),Curve::BSpline(y)) => std::sync::Arc::ptr_eq(x,y) || x == y,
+            _ => a == b,
+        };
+        self.touches == other.touches && same_surface(&self.surfaces[1],&other.surfaces[1])
+            && self.curves.len() == other.curves.len() && self.curves.iter().zip(&other.curves).all(|(a,b)| curve(a,b))
+            && same_surface(&self.surfaces[0],&other.surfaces[0])
+    }
+}
+
+/// `to` with each of `more` it does not hold already: the meetings two solids know, as one.
+pub fn give_all(to: &mut Vec<Given>,more: &[Given]) {
+    for g in more { if !to.iter().any(|t| t.same(g)) { to.push(g.clone()) } }
+}
+
+/// The meetings of `given` a face of `faces` still lies on the first surface of (a canal cut away
+/// gives nothing more): what a boundary built from those faces hands on.
+pub(crate) fn given_on(given: Vec<Given>,faces: &[Face]) -> Vec<Given> {
+    given.into_iter().filter(|g| faces.iter().any(|f| same_surface(&f.surface,&g.surfaces[0]))).collect()
 }
 
 /// **`arrangement_within`, with meetings given** (#810): the domain split by the operands at once,
@@ -1035,9 +1058,7 @@ pub fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(
         origin.push((s.0,fi));
     }
     let laid: Vec<Option<u32>> = met.iter().enumerate().map(|(e,&m)| m.then_some(e as u32)).collect();
-    let mut out = healed(&out,&pool,kept,&origin,&laid,&mut Known::default()).compacted();
-    out.given = given;
-    Ok(rejoined(out))
+    Ok(rejoined(healed(&out,&pool,kept,&origin,&laid,&mut Known::default(),given).compacted()))
 }
 
 /// **A selection's boundary, whole** (#735): the faces between the cells `keep` keeps and the rest
@@ -1064,7 +1085,8 @@ pub(crate) fn selection_by(complex: &Complex,keep: &dyn Fn(usize) -> bool,origin
     let mut faces: Vec<Face> = parts.faces.into_iter().map(|(_,face,_)| face).collect();
     let parted = heal(&mut faces,&mut Known::default(),&origin,&laid);
     let edges = complex.b.edges.iter().cloned().chain(parts.twins).collect();
-    let mut out = Brep {vertices:complex.b.vertices.clone(),edges,faces,given:complex.b.given.clone()}.compacted();
+    let given = given_on(complex.b.given.clone(),&faces);
+    let mut out = Brep {vertices:complex.b.vertices.clone(),edges,faces,given}.compacted();
     outer_first(&mut out,&parted);
     // a loop through a pole, a pole edge cut where a meeting reaches it, closed along it (#797)
     out.close_poles();
@@ -1226,7 +1248,8 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     arr.meet = meet;
     // (the operands' own meetings known by construction with those given: a round's canal along
     // each face it rounds, wherever the round has been carried)
-    let given = given_by(solids.iter().copied(),given);
+    let mut given = given.to_vec();
+    for s in solids { give_all(&mut given,&s.given) }
     for g in &given { arr.shared.give(&g.surfaces[0],&g.surfaces[1],&g.curves,&g.touches,tol); }
     // 0. every face that may meet another operand's given its surface's index at once (#994)
     arr.classed();
@@ -4356,9 +4379,7 @@ pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,String> {
         let faces: Vec<Face> = shell.iter().filter(|&&(f,front)| !(front && pieces[kept[f]].0 == Side::A))
             .map(|&(f,front)| face_of(kept[f],front)).collect();
         let origin: Vec<(usize,usize)> = own.iter().map(|&f| (pieces[kept[f]].0.0,pieces[kept[f]].1)).collect();
-        let mut cell = healed(&out,&pool,faces,&origin,&laid,&mut Known::default());
-        cell.given = complex.b.given.clone();
-        cells.push(cell);
+        cells.push(healed(&out,&pool,faces,&origin,&laid,&mut Known::default(),complex.b.given.clone()));
     }
     Ok(cells)
 }

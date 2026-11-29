@@ -680,6 +680,12 @@ impl Brep {
         for v in &mut b.vertices { v.p = m.point(v.p); }
         for e in &mut b.edges { if let EdgeCurve::Curve(c) = &mut e.curve { *c = c.moved(m); } }
         for f in &mut b.faces { f.surface = f.surface.moved(m); }
+        // (what is known of its surfaces' meetings moved with them)
+        for g in &mut b.given {
+            g.surfaces = g.surfaces.clone().map(|s| s.moved(m));
+            for c in &mut g.curves { *c = c.moved(m); }
+            for p in &mut g.touches { *p = m.point(*p); }
+        }
         b
     }
     /// **Every geometric position reflected by the improper motion `m`** (#578): what a mirrored
@@ -704,6 +710,11 @@ impl Brep {
                 }
                 *l = walked;
             }
+        }
+        for g in &mut b.given {
+            g.surfaces = [g.surfaces[0].reflected(m)?.0,g.surfaces[1].reflected(m)?.0];
+            for c in &mut g.curves { *c = c.reflected(m)?; }
+            for p in &mut g.touches { *p = m.point(*p); }
         }
         Ok(b)
     }
