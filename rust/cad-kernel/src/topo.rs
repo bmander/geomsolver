@@ -505,9 +505,13 @@ const NOT_MANIFOLD: &str = "not a manifold: ";
 /// (a face of it missing, or one too many).
 const OPEN: &str = "not closed: ";
 
-/// A solid's boundary: one or more closed shells, its faces in any order.
+/// A solid's boundary: one or more closed shells, its faces in any order; and **the meetings of
+/// its surfaces with others known by construction** (`given`, `boolean::Given`): a round's canal
+/// touching each face it rounds along its contact. Each is the whole meeting of its two surfaces,
+/// whatever faces lie on them, so every Boolean the solid goes through lays it with no search for
+/// it and hands it on with its result.
 #[derive(Clone,Debug,Default)]
-pub struct Brep { pub vertices: Vec<Vertex>,pub edges: Vec<Edge>,pub faces: Vec<Face> }
+pub struct Brep { pub vertices: Vec<Vertex>,pub edges: Vec<Edge>,pub faces: Vec<Face>,pub given: Vec<super::boolean::Given> }
 
 impl Brep {
     pub fn vertex(&mut self,p: V) -> u32 { self.vertices.push(Vertex {p,tol:0.}); (self.vertices.len()-1) as u32 }
@@ -523,6 +527,7 @@ impl Brep {
         self.vertices.extend(other.vertices.iter().cloned());
         self.edges.extend(other.edges.iter().cloned().map(|mut e| { e.v = e.v.map(|v| v+nv); e }));
         self.faces.extend(other.faces.iter().cloned().map(|mut f| { for co in f.loops.iter_mut().flatten() { co.edge += ne; } f }));
+        super::boolean::give_all(&mut self.given,&other.given);
     }
     /// Each edge's uses, as `(face, loop, use)` in the order the faces walk them.
     pub fn uses(&self) -> Vec<Vec<(usize,usize,usize)>> {
@@ -775,7 +780,7 @@ impl Brep {
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
         let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| vertex_at[v as usize]),..e}).collect();
         for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = edge_at[c.edge as usize]; }
-        Brep {vertices,edges,faces:self.faces}
+        Brep {vertices,edges,faces:self.faces,given:self.given}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each

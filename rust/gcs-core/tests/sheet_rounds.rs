@@ -240,8 +240,9 @@ fn the_bezier_dome_block_rounded_along_one_top_edge() {
 /// (`fillet::canal_fitted`): its canal is one rational quadratic span across — three poles, the
 /// ball's arc between its contacts — so every section of it is a circle of the ball's radius to the
 /// fit (exactly at its sites), read here through three of its points and holding four between;
-/// along the run its sites are halved only where the net misses the canal by the boundary's
-/// tolerance: 76 × 3 poles. A net of cubics both ways, every stretch doubled alike, was 257 × 65.
+/// along the run its sites are halved only where the net misses the canal by a tenth of the
+/// boundary's tolerance: 143 × 3 poles. A net of cubics both ways, every stretch doubled alike, was
+/// 257 × 65.
 #[test]
 fn the_bezier_domes_round_is_its_balls_arc_across() {
     let block = domed_block();
@@ -253,7 +254,7 @@ fn the_bezier_domes_round_is_its_balls_arc_across() {
     }).collect();
     let [net] = canal[..] else { panic!("{} rational faces in the round's piece",canal.len()) };
     assert_eq!((net.dv,net.poles[0].len()),(2,3),"the canal across: degree {} over {} poles",net.dv,net.poles[0].len());
-    assert!(net.poles.len() <= 96,"the canal along: {} poles",net.poles.len());
+    assert!(net.poles.len() <= 160,"the canal along: {} poles",net.poles.len());
     // (each section the circle through its ends and middle, its radius the ball's)
     let circle = |a: V,b: V,c: V| -> (V,f64) {
         let (u,v) = (sub(b,a),sub(c,a));

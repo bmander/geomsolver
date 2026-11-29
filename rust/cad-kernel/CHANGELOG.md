@@ -13,10 +13,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   rational quadratic span (two past 120°), three poles across; along, its rows the cubics through
   sites halved only where the net misses the canal (`nurbs::fit_refined`), a run going on tangent
   into another face fitted piece by piece, joined at that section. The round of brep-bench's
-  fillet/bezier-dome-one-edge is 76 × 3 poles, where it was 257 × 65; the 74 rounding cases of
-  brep-bench write 8.0 MB of STEP, where they wrote 115.3, and build in two thirds of the time.
-  Fitted to the boundary's own tolerance however loosely the caller reads it. A contact is a
-  polynomial curve, an end's arc a rational one.
+  fillet/bezier-dome-one-edge is 143 × 3 poles, where it was 257 × 65; the rounding cases of
+  brep-bench write 10.2 MB of STEP, where they wrote 112.4, in two thirds of the time. Fitted to
+  a tenth of the boundary's own tolerance however loosely the caller reads it. A contact is a
+  polynomial curve, an end's arc a rational one. fillet/vane-on-a-spherical-crown is refused
+  where it was built: a trace of its end's canal cut at a section ends 1.2e-6 short of the vertex
+  where the canal's contact crosses that section.
+- **A B-rep carries the meetings of its surfaces known by construction** (`Brep::given`, a new
+  field): a round's piece gives each contact as its canal's whole meeting with the face it rounds
+  (`fillet::canal_given`, analytic faces), every arrangement lays its operands' with no search,
+  and a Boolean's result, a trim, a split's cells, `glued` and `Brep::join` hand them on. A
+  tangency the march refused as ill-conditioned is laid as given.
 - **A rational net is boxed and enclosed as tightly as a polynomial one** (`query::net_index`,
   `enclose`): its spans' Bézier forms in homogeneous coordinates; a point's foot on it searched
   from its nearest spans, by Newton's method not stopped by its seam or its poles.

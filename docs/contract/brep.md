@@ -859,14 +859,28 @@ weight the cosine of half the arc's turn; two spans past 120° — so the net is
 and misses nothing there. Along, each row of poles in homogeneous coordinates is the cubic through
 the sections at its sites, halved only between two where the net misses (`nurbs::fit_refined`),
 the miss read off the canal itself (off the arc of the section whose plane holds the point, not off
-the canal's point at the same parameters), and fitted to the boundary's own tolerance however
-loosely the caller reads it — the arc exact, that costs a few sections along, where a canal fitted
-to the caller's 1e-5 met the cut at its end at the same 1e-5 (fillet/spline-boss-rim). A run going on tangent into
+the canal's point at the same parameters), and fitted to a tenth of the boundary's own tolerance
+however loosely the caller reads it, as springrep fits its rolling balls — the arc exact, that
+costs a few sections along — so its contacts stand off their faces by no more than that wherever
+a Boolean cuts them (a canal fitted to the caller's 1e-5 met the cut at its end at the same 1e-5,
+fillet/spline-boss-rim; one fitted to the boundary's tolerance left a vertex where a cap crossed
+its contact 4e-8 off the vane it touches, `brep::a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other`). A run going on tangent into
 another face (a `Cut::Section` end) is fitted piece by piece, the pieces joined at that section
 (`Net::joined_u`), so the run and the next piece share that arc exactly and nothing fitted past the
 cut reaches back before it — springrep's rolling balls' segments share theirs. The dome's round is
-the gate (`sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`): where a net of cubics
-both ways, the arc fitted and every stretch doubled from 64, was 257 × 65 poles. **A rational net
+the gate (`sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`): 143 × 3 poles, where a
+net of cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 65.
+**A round's piece gives the Booleans its contacts** (`fillet::canal_given`, `Brep::given`): the
+canal touches each face it rounds along its contact and meets that face's surface nowhere else —
+the ball lies on one side of the surface where it touches it, every section an arc of the ball —
+so the piece carries each contact as the canal's whole meeting with the face's surface (a
+`boolean::Given`), where that surface is analytic (a sheet's is read on past its domain where the
+run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
+meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand
+them on, as `glued` and `Brep::join` do, so the body that takes the piece, and every later step,
+knows them. A march along a tangency so exact found the two nearly touching all along and refused
+it as ill-conditioned (a vane's round filled into its crown, a lug rounded all over, brep-bench's
+edit/half-torus-outer-rim-round-deleted): `brep::a_rounds_piece_gives_its_canals_contacts`. **A rational net
 is read as tightly as a polynomial one**: its spans boxed in homogeneous coordinates
 (`query::net_index`), which a rational sheet's foot is searched from as any other's — by Newton's
 method not stopped by its seam or its poles (`net_settle`) — and the boxes `reached` reads where a

@@ -333,7 +333,7 @@ pub fn read(text: &str) -> Result<Brep,String> {
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
         Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name:field(f,"name")?.as_str().to_string()})
     }).collect::<Result<Vec<_>,_>>()?;
-    Ok(Brep {vertices,edges,faces})
+    Ok(Brep {vertices,edges,faces,given:Vec::new()})
 }
 
 /// What an arrangement was given: its domain, the reach its candidates were met within where they

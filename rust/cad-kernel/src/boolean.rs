@@ -128,6 +128,9 @@ struct Arranged<'a> {
     clear: Sides<Vec<bool>>,
     /// Which faces of the operands are on one surface (`Surfaces::one`).
     surfaces: Surfaces,
+    /// The meetings known by construction (the operands' own, `Brep::given`, and those given with
+    /// them), laid with no search and handed on with what is built.
+    given: Vec<Given>,
 }
 
 /// **Which faces of an arrangement lie on one surface** (#961): the index each face's surface was
@@ -279,6 +282,7 @@ pub fn glued(a: &Brep,b: &Brep,tol: f64) -> Option<Brep> {
     if shared_a.is_empty() { return None }
     // each side cut where the other has a vertex within a run: then the runs pair edge for edge
     let mut out = a.clone();
+    give_all(&mut out.given,&b.given);
     let pieces_a = cut_at(&mut out,&cuts[0],tol)?;
     let mut cut_b = std::borrow::Cow::Borrowed(b);
     let pieces_b = if cuts[1].is_empty() { BTreeMap::new() } else { cut_at(cut_b.to_mut(),&cuts[1],tol)? };
@@ -584,7 +588,7 @@ pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,String> { Ok(bo
 fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Result<(Brep,Known),String> {
     // touches laid as edges, so the complex is split along them as any arrangement is, and every
     // meeting's edge taken back out of the result where a face is kept on both sides of it (`heal`)
-    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces} = arrange(&[a,b],known,&[],tol)?;
+    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given} = arrange(&[a,b],known,&[],tol)?;
     // the faces of the complex the two part space into (#735 A4): every piece but those with no
     // inside and those a coincident piece of A stands for, each with what it is known by — its box
     // and whether it was checked, for a face carried whole — and whether each of its sides, behind
@@ -661,7 +665,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
     // where kept cells meet along an edge across cells not kept, each wedge there its own edge
     let n = faces.len();
     let origin: Vec<(usize,usize)> = origins.iter().map(|o| (o[0].operand,o[0].face)).collect();
-    let c = Complex::new(working_brep(&out,&pool,faces),origins,tol)?;
+    let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol)?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
     for f in 0..n {
         for k in 0..2 {
@@ -744,7 +748,10 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
         kept.push(face);
         kept_origin.push(origin[f]);
     }
-    Ok((healed(&edges,&pool,kept,&kept_origin,&laid,&mut handed),handed))
+    let mut result = healed(&edges,&pool,kept,&kept_origin,&laid,&mut handed);
+    // (what its operands knew by construction, handed on)
+    result.given = c.b.given.clone();
+    Ok((result,handed))
 }
 
 /// `faces` as one boundary over `edges` (`assemble`), the meetings that part nothing healed out
@@ -853,9 +860,9 @@ fn heal(faces: &mut Vec<Face>,handed: &mut Known,origin: &[(usize,usize)],laid: 
 
 /// `faces` as one boundary, their edges `out` and their vertices `pool`'s, numbered as there: what
 /// a complex of the arrangement is built on.
-fn working_brep(out: &[WEdge],pool: &Pool,faces: Vec<Face>) -> Brep {
+fn working_brep(out: &[WEdge],pool: &Pool,faces: Vec<Face>,given: Vec<Given>) -> Brep {
     let edges = out.iter().map(|w| super::topo::Edge {curve:w.curve.clone(),t:w.t,v:w.v,tol:built_tol(w,pool)}).collect();
-    Brep {vertices:pool.vertices(),edges,faces}
+    Brep {vertices:pool.vertices(),edges,faces,given}
 }
 
 /// **The tolerance a working edge was built to** (#735 A3): how far its curve's ends stand from the
@@ -909,8 +916,20 @@ pub fn arrangement_within(domain: &Brep,operands: &[&Brep],tol: f64) -> Result<C
 /// crosses into it), the rest of their meeting, with the curves. An edge of either read against the
 /// other is read off both — where it crosses the curves, and where it passes through a touch point,
 /// touching — with no search: a touch is a double root, which no search proves by a change of sign.
-#[derive(Clone,Debug)]
+#[derive(Clone,Debug,PartialEq)]
 pub struct Given { pub surfaces: [Surface;2],pub curves: Vec<Curve>,pub touches: Vec<V> }
+
+/// `to` with each of `more` it does not hold already: the meetings two solids know, as one.
+pub fn give_all(to: &mut Vec<Given>,more: &[Given]) {
+    for g in more { if !to.contains(g) { to.push(g.clone()) } }
+}
+
+/// The meetings `solids` know by construction (`Brep::given`) and those `also` gives, each once.
+fn given_by<'b>(solids: impl IntoIterator<Item=&'b Brep>,also: &[Given]) -> Vec<Given> {
+    let mut out = also.to_vec();
+    for s in solids { give_all(&mut out,&s.given) }
+    out
+}
 
 /// **`arrangement_within`, with meetings given** (#810): the domain split by the operands at once,
 /// each pair of surfaces a `Given` names met in the curves it gives, with no search.
@@ -933,7 +952,7 @@ pub fn arrangement_reached(domain: &Brep,reach: Option<&Brep>,operands: &[&Brep]
 /// `arrangement`, every piece of an operand lying outside any of the first `clips` before it left
 /// out (the domain, then a reach); the meetings `given` known.
 fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<Complex,String> {
-    let Arranged {solids,located,pool,out,met,pieces,surfaces,..} = arrange(operands,None,given,tol)?;
+    let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = arrange(operands,None,given,tol)?;
     // each piece read on its own, across the cores (`util::par`, in the pieces' order): a point
     // inside it, where it stands against the domain and the reach — the reach first, a box most
     // pieces of the candidates lie outside of, read before the domain whose cuts (a blank's
@@ -974,7 +993,7 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
     let mut used = vec![false;out.len()];
     for c in faces.iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge as usize] = true; }
     let met: Vec<bool> = met.into_iter().zip(used).filter(|&(_,u)| u).map(|(m,_)| m).collect();
-    let mut complex = Complex::new(working_brep(&out,&pool,faces).compacted(),origins,tol)?;
+    let mut complex = Complex::new(working_brep(&out,&pool,faces,given).compacted(),origins,tol)?;
     complex.met = met;
     Ok(complex)
 }
@@ -990,7 +1009,7 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
 /// whose meeting `meet` left out, kept, leaves the boundary open, which `Brep::check` says.
 pub fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,String>+Sync),
     tol: f64) -> Result<Brep,String> {
-    let Arranged {solids,located,pool,out,met,pieces,surfaces,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
+    let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
     // each piece read on its own, across the cores: stood for by a lower operand's on its surface,
     // or read by `side` at its inner points
     let read = crate::util::par::map(&pieces,|&(s,fi,ref piece)| -> Result<Option<bool>,String> {
@@ -1016,7 +1035,9 @@ pub fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(
         origin.push((s.0,fi));
     }
     let laid: Vec<Option<u32>> = met.iter().enumerate().map(|(e,&m)| m.then_some(e as u32)).collect();
-    Ok(rejoined(healed(&out,&pool,kept,&origin,&laid,&mut Known::default()).compacted()))
+    let mut out = healed(&out,&pool,kept,&origin,&laid,&mut Known::default()).compacted();
+    out.given = given;
+    Ok(rejoined(out))
 }
 
 /// **A selection's boundary, whole** (#735): the faces between the cells `keep` keeps and the rest
@@ -1043,7 +1064,7 @@ pub(crate) fn selection_by(complex: &Complex,keep: &dyn Fn(usize) -> bool,origin
     let mut faces: Vec<Face> = parts.faces.into_iter().map(|(_,face,_)| face).collect();
     let parted = heal(&mut faces,&mut Known::default(),&origin,&laid);
     let edges = complex.b.edges.iter().cloned().chain(parts.twins).collect();
-    let mut out = Brep {vertices:complex.b.vertices.clone(),edges,faces}.compacted();
+    let mut out = Brep {vertices:complex.b.vertices.clone(),edges,faces,given:complex.b.given.clone()}.compacted();
     outer_first(&mut out,&parted);
     // a loop through a pole, a pole edge cut where a meeting reaches it, closed along it (#797)
     out.close_poles();
@@ -1203,7 +1224,10 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     ARRANGEMENT.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
     let mut arr = Arrangement::new(solids,known,tol);
     arr.meet = meet;
-    for g in given { arr.shared.give(&g.surfaces[0],&g.surfaces[1],&g.curves,&g.touches,tol); }
+    // (the operands' own meetings known by construction with those given: a round's canal along
+    // each face it rounds, wherever the round has been carried)
+    let given = given_by(solids.iter().copied(),given);
+    for g in &given { arr.shared.give(&g.surfaces[0],&g.surfaces[1],&g.curves,&g.touches,tol); }
     // 0. every face that may meet another operand's given its surface's index at once (#994)
     arr.classed();
     // 1. every edge against every face of the other solid: where it crosses, a vertex on both
@@ -1270,7 +1294,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     }
     let Arrangement {solids,located,pool,clear,surface_of,shared,tol,..} = arr;
     let surfaces = Surfaces {of:surface_of,shared,tol};
-    Ok(Arranged {solids,located,pool,out:split.out,met,pieces,clear,surfaces})
+    Ok(Arranged {solids,located,pool,out:split.out,met,pieces,clear,surfaces,given})
 }
 
 /// **The working state `arrange`'s phases share**: the two solids and where each face lies, the
@@ -4282,7 +4306,7 @@ pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,String> {
     let sheets = &sheets;
     let clock = crate::util::clock::Instant::now();
     // touches laid as a Boolean lays them, and healed out of each cell as out of its result
-    let Arranged {solids,located,pool,out,met,pieces,..} = arrange(&[solid,sheets],None,&[],tol)?;
+    let Arranged {solids,located,pool,out,met,pieces,given,..} = arrange(&[solid,sheets],None,&[],tol)?;
     let laid: Vec<Option<u32>> = (0..out.len()).map(|e| met[e].then_some(e as u32)).collect();
     let arranged = clock.elapsed().as_secs_f64();
     let face_of = |i: usize,flip: bool| -> Face {
@@ -4311,7 +4335,7 @@ pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,String> {
     // of the solid bounds from outside are the outside, left out, and each other a cell
     let faces: Vec<Face> = kept.iter().map(|&i| face_of(i,false)).collect();
     let origins: Vec<Vec<Origin>> = kept.iter().map(|&i| vec![Origin {operand:pieces[i].0.0,face:pieces[i].1,alike:true}]).collect();
-    let complex = Complex::new(working_brep(&out,&pool,faces),origins,tol)?;
+    let complex = Complex::new(working_brep(&out,&pool,faces,given),origins,tol)?;
     let outside: std::collections::BTreeSet<usize> = kept.iter().enumerate().filter(|&(_,&i)| pieces[i].0 == Side::A)
         .map(|(f,_)| complex.shell_sides[f][1]).collect();
     if super::debug() {
@@ -4332,7 +4356,9 @@ pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,String> {
         let faces: Vec<Face> = shell.iter().filter(|&&(f,front)| !(front && pieces[kept[f]].0 == Side::A))
             .map(|&(f,front)| face_of(kept[f],front)).collect();
         let origin: Vec<(usize,usize)> = own.iter().map(|&f| (pieces[kept[f]].0.0,pieces[kept[f]].1)).collect();
-        cells.push(healed(&out,&pool,faces,&origin,&laid,&mut Known::default()));
+        let mut cell = healed(&out,&pool,faces,&origin,&laid,&mut Known::default());
+        cell.given = complex.b.given.clone();
+        cells.push(cell);
     }
     Ok(cells)
 }

@@ -255,8 +255,8 @@ fn arc_poles(c: V,e: [V;2],r: f64,halves: bool) -> Option<Vec<(V,f64)>> {
 /// spans, three, and misses nothing there. Along, the canal is fitted piece by piece between its
 /// breaks and the pieces joined at the break's own section (`Net::joined_u`), a knot of the
 /// degree's multiplicity, so the run and the next piece share that arc exactly and nothing fitted
-/// past the cut reaches back before it (springrep's rolling balls' segments share theirs). Each
-/// piece's rows of poles in homogeneous coordinates (its weight with it) are the cubics through its
+/// past the cut reaches back before it (springrep's rolling balls' segments share theirs), to a
+/// tenth of `tol` (`CANAL_FIT`). Each piece's rows of poles in homogeneous coordinates (its weight with it) are the cubics through its
 /// sections at its sites, halved only between two where the piece misses the canal
 /// (`nurbs::fit_refined`), not all over. The miss is how far the net's point stands off the canal
 /// — off the arc of the section whose plane holds it, a point slipped along the run read on the
@@ -266,6 +266,7 @@ fn arc_poles(c: V,e: [V;2],r: f64,halves: bool) -> Option<Vec<(V,f64)>> {
 /// every stretch doubled, was 257 × 65 poles for brep-bench's fillet/bezier-dome-one-edge, 7e-9
 /// off where 3.2e-8 was asked.
 pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,breaks: &[f64]) -> Option<Canal> {
+    let tol = CANAL_FIT*tol;
     let mut ends: Vec<f64> = breaks.iter().copied().filter(|&b| b > 1e-9 && b < 1.-1e-9).collect();
     ends.sort_by(f64::total_cmp);
     ends.dedup_by(|a,b| *a-*b <= 1e-9);
@@ -298,6 +299,30 @@ pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,breaks: 
         return Some(Canal {net,err,spine,spine_err,contacts})
     }
 }
+
+/// **What a round's piece knows of its canal's meetings by construction** (`Brep::given`): the
+/// canal `net` touches each face it rounds along its contact, the net's first column of poles on
+/// `surfaces[0]` and its last on `surfaces[1]`, and meets that face's surface nowhere else — the
+/// ball lies on one side of the surface where it touches it, and every section of the canal is an
+/// arc of that ball. So every Boolean the piece goes through lays the contact as the two's
+/// meeting with no search for it, where a march along a tangency so exact finds the two nearly
+/// touching all along and refuses it as ill-conditioned. Given where the face's surface is
+/// analytic, the contact lying on it all along the run carried on past its ends; a sheet's is read
+/// on past its domain there, where its contact leaves it.
+fn canal_given(piece: &Brep,net: &Net,surfaces: &[Surface;2]) -> Vec<super::boolean::Given> {
+    let analytic = |s: &Surface| matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..)
+        | Surface::Torus(..));
+    let Some(canal) = piece.faces.iter().map(|f| &f.surface)
+        .find(|s| matches!(s,Surface::BSpline(_,n) if **n == *net)) else { return Vec::new() };
+    let last = net.poles[0].len()-1;
+    (0..2).filter(|&k| analytic(&surfaces[k])).map(|k| super::boolean::Given {surfaces:[canal.clone(),surfaces[k].clone()],
+        curves:vec![column(net,[0,last][k])],touches:Vec::new()}).collect()
+}
+
+/// What part of its tolerance a canal is fitted within (`canal_fitted`), as springrep fits its
+/// rolling balls: its contacts stand off their faces by no more than that, wherever the Booleans
+/// after it cut them, and its tangency with them is given (`canal_given`), not read off the fit.
+const CANAL_FIT: f64 = 0.1;
 
 /// Two clamped curves of one degree, the second starting where the first ends (its knots going on
 /// from the first's last): one curve, the knot between them of the degree's multiplicity.
@@ -534,9 +559,10 @@ pub fn roll_varying(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,tol: f64) -> Result
     let loop_pts: Vec<V> = (0..16*walk.len()).map(|k| point_at(k as f64/16.)).collect();
     let strips = [0,1].map(|k| reframed(&surfaces[k],&loop_pts));
     let reversed = [m.faces[0].reversed,m.faces[1].reversed];
-    let piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
+    let mut piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
         tol)?;
     found()?;
+    piece.given = canal_given(&piece,&net,&surfaces);
     Ok(Rolled {piece,chain:m.chain.clone(),spine:spine_fit,contacts,concave:m.concave,r:r_most,reach,trims})
 }
 
@@ -795,11 +821,12 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     }).collect::<Option<Vec<_>>>()
         .ok_or_else(|| format!("the fillet of {}: its contact misses an edge of its side's sheet",names()));
     let cuts: [Vec<(f64,usize)>;2] = [cut(0)?,cut(1)?];
-    let piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
+    let mut piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
         build_ring(b,&chain,&net,&strips,reversed,concave,tol,net_err,&cuts)?
     } else if ends.is_empty() { build(b,&chain,&net,&strips,reversed,concave,tol,net_err,split)? } else {
         open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol)?
     };
+    piece.given = canal_given(&piece,&net,&surfaces);
     Ok(Rolled {piece,chain,spine:spine_fit,contacts,concave,r,reach,trims})
 }
 

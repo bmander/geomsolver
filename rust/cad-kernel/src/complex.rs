@@ -418,7 +418,7 @@ impl Complex {
     /// The boundary of `sides`, each face turned where its front faces in.
     fn boundary_of(&self,sides: &[(usize,bool)]) -> Brep {
         let faces = sides.iter().map(|&(f,front)| faced(&self.b.faces[f],front)).collect();
-        Brep {vertices:self.b.vertices.clone(),edges:self.b.edges.clone(),faces}.compacted()
+        Brep {vertices:self.b.vertices.clone(),edges:self.b.edges.clone(),faces,given:self.b.given.clone()}.compacted()
     }
 
     /// Bounded cell `c`'s sides, every shell's.
@@ -614,7 +614,7 @@ impl Complex {
     pub fn select_shells(&self,keep: &dyn Fn(usize) -> bool) -> Selected {
         let parts = self.select_parts(keep);
         let edges = self.b.edges.iter().cloned().chain(parts.twins).collect();
-        let b = Brep {vertices:self.b.vertices.clone(),edges,faces:parts.faces.into_iter().map(|(_,f,_)| f).collect()}.compacted();
+        let b = Brep {vertices:self.b.vertices.clone(),edges,faces:parts.faces.into_iter().map(|(_,f,_)| f).collect(),given:self.b.given.clone()}.compacted();
         let mut touches = parts.touches;
         for p in b.pinches() {
             let along = touches.iter().any(|t| matches!(t,Touch::Along {ends,..}
