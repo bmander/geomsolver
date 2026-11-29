@@ -23,7 +23,7 @@ fn main() {
         }
         {
             // the face alone held sound: what its loops say (a face alone bounds nothing besides)
-            let alone = cad_kernel::topo::Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces:vec![f.clone()]};
+            let alone = cad_kernel::topo::Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces:vec![f.clone()],given:Vec::new()};
             println!("  alone: {:?}",cad_kernel::step_read::sound::sound(&alone,&g.context).err().map(|u| u.msg));
         }
         for (li,l) in f.loops.iter().enumerate() {

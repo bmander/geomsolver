@@ -1063,6 +1063,34 @@ fn net_misses(net: &Net,f: &dyn Fn(f64,f64) -> V,us: &[f64],tv: &[f64]) -> (Vec<
     (across,along)
 }
 
+/// **Sites halved only where the fit misses**: `fit` reads the sites over `[0, 1]` (`start` spans
+/// even at first) and answers what it fitted through them and how far that misses between each two;
+/// each stretch missing by more than `tol` is halved and the fit read again, until none misses or
+/// there are `most` stretches — what was fitted, its sites and its worst miss. A fit doubled all
+/// over is as fine everywhere as where it is hardest, and lands up to sixteen times under `tol`.
+pub fn fit_refined<T>(start: usize,most: usize,tol: f64,fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+    -> Option<(T,Vec<f64>,f64)> {
+    let start = start.max(1);
+    fit_refined_from((0..=start).map(|i| i as f64/start as f64).collect(),most,tol,fit)
+}
+
+/// `fit_refined` from the sites `ts` (rising, over `[0, 1]`): a second fit over the sites a first
+/// settled on, refined where it misses in turn.
+pub fn fit_refined_from<T>(mut ts: Vec<f64>,most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+    -> Option<(T,Vec<f64>,f64)> {
+    loop {
+        let (out,misses) = fit(&ts)?;
+        let worst = misses.iter().copied().fold(0.,f64::max);
+        if !(worst > tol) || ts.len() > most { return Some((out,ts,worst)) }
+        let mut next = vec![ts[0]];
+        for (w,&miss) in ts.windows(2).zip(&misses) {
+            if miss > tol { next.push(0.5*(w[0]+w[1])); }
+            next.push(w[1]);
+        }
+        ts = next;
+    }
+}
+
 /// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is.
 pub fn fit_curve(f: &dyn Fn(f64) -> V,d: usize,mut n: usize,tol: f64) -> Option<(BSpline,f64)> {
     loop {
@@ -1071,6 +1099,27 @@ pub fn fit_curve(f: &dyn Fn(f64) -> V,d: usize,mut n: usize,tol: f64) -> Option<
         let err = (0..n).map(|i| { let m = (t[i]+t[i+1])/2.; crate::util::space::distance(s.point(m),f(m)) }).fold(0.,f64::max);
         if err <= tol || n >= 4096 { return Some((s,err)) }
         n *= 2;
+    }
+}
+
+impl BSpline {
+    /// **Two curves one after another, as one** (`Net::joined_u`'s, for a curve): `self` and `next`,
+    /// clamped, polynomial and of one degree, where `self`'s last pole is `next`'s first (within
+    /// `tol`): the curve whose first part is `self` and whose rest is `next` moved on to start
+    /// where `self` ends, the knot between them of the degree's multiplicity. `None` where they do
+    /// not so meet.
+    pub fn joined(&self,next: &BSpline,tol: f64) -> Option<BSpline> {
+        let d = self.degree;
+        if next.degree != d || self.weights.is_some() || next.weights.is_some() { return None }
+        let clamped = |k: &[f64]| k.len() > 2*d+2 && k[..=d].iter().all(|&x| x == k[0]) && k[k.len()-d-1..].iter().all(|&x| x == k[k.len()-1]);
+        if !clamped(&self.knots) || !clamped(&next.knots) { return None }
+        if crate::util::space::distance(*self.poles.last()?,next.poles[0]) > tol { return None }
+        let shift = self.knots[self.knots.len()-1]-next.knots[0];
+        let mut knots = self.knots[..self.knots.len()-1].to_vec();
+        knots.extend(next.knots[d+1..].iter().map(|&k| k+shift));
+        let mut poles = self.poles.clone();
+        poles.extend(&next.poles[1..]);
+        Some(BSpline {degree:d,knots,poles,weights:None})
     }
 }
 

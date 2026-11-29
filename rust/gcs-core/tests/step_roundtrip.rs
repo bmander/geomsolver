@@ -328,7 +328,7 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     let order = gcs_core::brep::step::written_order(b);
     let (pb,pm);
     let (b,mb) = if order.iter().enumerate().all(|(k,&f)| k == f) { (b,mb) } else {
-        pb = Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces:order.iter().map(|&f| b.faces[f].clone()).collect()};
+        pb = Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces:order.iter().map(|&f| b.faces[f].clone()).collect(),given:Vec::new()};
         pm = Measured {area:order.iter().map(|&f| mb.area[f]).collect(),flux:order.iter().map(|&f| mb.flux[f]).collect(),
             length:order.iter().map(|&f| mb.length[f]).collect(),volume:mb.volume};
         (&pb,&pm)

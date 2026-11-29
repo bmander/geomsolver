@@ -1176,7 +1176,7 @@ fn part(b: &Brep,s: &[usize]) -> Brep {
         for c in f.loops.iter_mut().flatten() { c.edge = edge_at[c.edge as usize]; }
         f
     }).collect();
-    Brep {vertices,edges,faces}
+    Brep {vertices,edges,faces,given:Vec::new()}
 }
 
 /// **Which way a shell faces**: a point stepped off its largest faces (up to seven, by their

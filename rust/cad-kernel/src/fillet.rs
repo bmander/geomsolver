@@ -221,6 +221,190 @@ pub(super) fn smooth_guide(c: &Curve,t0: f64,span: f64) -> Option<BSpline> {
     super::nurbs::interpolate(&pts,&ts,3)
 }
 
+/// **A canal fitted** (`canal_fitted`): its net, how far it misses the canal, its spine and how
+/// far that misses the ball's centre, and its contacts.
+pub(super) struct Canal { pub net: Net,pub err: f64,pub spine: BSpline,pub spine_err: f64,pub contacts: [BSpline;2] }
+
+/// How many stretches along the run a canal is fitted over at first, and at most.
+const CANAL_START: usize = 4;
+const CANAL_MOST: usize = 4096;
+
+/// The poles across a ball's section, each with its weight: the arc from `c + r e[0]` to
+/// `c + r e[1]` about `c`, exactly — one rational quadratic span, its middle pole where the arc's
+/// end tangents meet (`across`) weighted by the cosine of half its turn; two spans, each over half
+/// the turn, where `halves` (a weight under a half, a turn past 120°, is a pole far off the arc).
+/// None where the arc turns half round (the contacts opposite, no one arc between them).
+fn arc_poles(c: V,e: [V;2],r: f64,halves: bool) -> Option<Vec<(V,f64)>> {
+    let span = |a: V,b: V| -> Option<(V,f64)> {
+        let k = 1.+dot(a,b);
+        (k > 1e-12).then(|| (across(c,[a,b],r),(0.5*k).sqrt()))
+    };
+    let ends = [0,1].map(|k| (add(c,scale(e[k],r)),1.));
+    if !halves { return Some(vec![ends[0],span(e[0],e[1])?,ends[1]]) }
+    let s = add(e[0],e[1]);
+    if !(norm(s) > 1e-9) { return None }
+    let mid = unit(s);
+    Some(vec![ends[0],span(e[0],mid)?,(add(c,scale(mid,r)),1.),span(mid,e[1])?,ends[1]])
+}
+
+/// **The canal fitted, every section its arc exactly** (`roll`, `roll_varying`, `spill`'s canal
+/// beyond a seam): `ball(u)` the ball's centre, the directions from it to its contacts and its
+/// radius at `u` over `[0, 1]`; `breaks` the `u` inside where the run goes on tangent into another
+/// face — the section the piece is cut off at and the next piece starts from. Across, each section
+/// is the rational quadratic arc (`arc_poles`), so the net is as many poles across as the arc has
+/// spans, three, and misses nothing there. Along, the canal is fitted piece by piece between its
+/// breaks and the pieces joined at the break's own section (`Net::joined_u`), a knot of the
+/// degree's multiplicity, so the run and the next piece share that arc exactly and nothing fitted
+/// past the cut reaches back before it (springrep's rolling balls' segments share theirs). Each
+/// piece's rows of poles in homogeneous coordinates (its weight with it) are the cubics through its
+/// sections at its sites, halved only between two where the piece misses the canal
+/// (`nurbs::fit_refined`), not all over, by a tenth (`CANAL_FIT`) of `tol` or of the tolerance of
+/// a boundary `size` across, whichever is the less: the caller may read the canal loosely, but its
+/// contacts must lie on their faces as the boundary's own edges do. The miss is how far the net's point stands off the canal
+/// — off the arc of the section whose plane holds it, a point slipped along the run read on the
+/// section it slipped to — not off the canal's point at the same parameters, a slip along the
+/// surface being none off it. The spine is the cubic through the centres at each piece's sites,
+/// its own halved where it misses, joined alike. A net of cubics both ways, the arc fitted and
+/// every stretch doubled, was 257 × 65 poles for brep-bench's fillet/bezier-dome-one-edge, 7e-9
+/// off where 3.2e-8 was asked.
+pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,size: f64,breaks: &[f64]) -> Option<Canal> {
+    let tol = CANAL_FIT*tol.min(tolerance(size));
+    let mut ends: Vec<f64> = breaks.iter().copied().filter(|&b| b > 1e-9 && b < 1.-1e-9).collect();
+    ends.sort_by(f64::total_cmp);
+    ends.dedup_by(|a,b| *a-*b <= 1e-9);
+    let ends: Vec<f64> = [0.].into_iter().chain(ends).chain([1.]).collect();
+    // each piece fitted over its own `s` in `[0, 1]`, its ends exactly the breaks, and carried to
+    // them; `None` inside where a piece's arc turns past 120° and `halves` is not asked
+    let fit = |halves: bool| -> Option<Option<Vec<Piece>>> {
+        let mut pieces = Vec::new();
+        for w in ends.windows(2) {
+            let (a,b) = (w[0],w[1]);
+            let at = move |s: f64| if s <= 0. { a } else if s >= 1. { b } else { a+(b-a)*s };
+            let p = canal_piece(&|s| ball(at(s)),tol,halves)?;
+            if p.wide && !halves { return Some(None) }
+            pieces.push(Piece {net:Net {uknots:p.net.uknots.iter().map(|&k| at(k)).collect(),..p.net},
+                spine:BSpline {knots:p.spine.knots.iter().map(|&k| at(k)).collect(),..p.spine},..p});
+        }
+        Some(Some(pieces))
+    };
+    // (one arc's span across, or two, for the whole canal: its pieces join row for row)
+    let pieces = match fit(false)? { Some(p) => p,None => fit(true)??};
+    let (err,spine_err) = pieces.iter().fold((0f64,0f64),|(e,s),p| (e.max(p.err),s.max(p.spine_err)));
+    let mut it = pieces.into_iter();
+    let Piece {mut net,mut spine,..} = it.next()?;
+    for p in it {
+        net = net.joined_u(&p.net,1e-9*(1.+norm(p.net.poles[0][0])))?;
+        spine = spine.joined(&p.spine,1e-9*(1.+norm(p.spine.poles[0])))?;
+    }
+    let contacts = [0,net.poles[0].len()-1].map(|j| polynomial(net.column(j)));
+    Some(Canal {net,err,spine,spine_err,contacts})
+}
+
+/// One piece of a canal between its breaks (`canal_piece`): its net and spine, how far each misses,
+/// and whether its arcs took two spans across.
+struct Piece { net: Net,spine: BSpline,err: f64,spine_err: f64,wide: bool }
+
+/// `c` as a polynomial curve where its weights are all one weight (a contact of a canal whose
+/// sections are rational arcs, weighted one along its ends): the same curve.
+fn polynomial(c: BSpline) -> BSpline {
+    match &c.weights {
+        Some(w) if w.iter().all(|&x| x == w[0]) => BSpline {weights:None,..c},
+        _ => c,
+    }
+}
+
+/// **What a round's piece knows of its canal's meetings by construction** (`Brep::given`): the
+/// canal `net` touches each face it rounds along its contact, the net's first column of poles on
+/// `surfaces[0]` and its last on `surfaces[1]`, and meets that face's surface nowhere else — the
+/// ball lies on one side of the surface where it touches it, and every section of the canal is an
+/// arc of that ball. So every Boolean the piece goes through lays the contact as the two's
+/// meeting with no search for it, where a march along a tangency so exact finds the two nearly
+/// touching all along and refuses it as ill-conditioned. Given where the face's surface is
+/// analytic, the contact lying on it all along the run carried on past its ends; a sheet's is read
+/// on past its domain there, where its contact leaves it.
+fn canal_given(piece: &Brep,net: &Net,contacts: &[BSpline;2],surfaces: &[Surface;2]) -> Vec<super::boolean::Given> {
+    let analytic = |s: &Surface| matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..)
+        | Surface::Torus(..));
+    let Some(canal) = piece.faces.iter().map(|f| &f.surface)
+        .find(|s| matches!(s,Surface::BSpline(_,n) if **n == *net)) else { return Vec::new() };
+    (0..2).filter(|&k| analytic(&surfaces[k])).map(|k| super::boolean::Given {surfaces:[canal.clone(),surfaces[k].clone()],
+        curves:vec![Curve::BSpline(Arc::new(contacts[k].clone()))],touches:Vec::new()}).collect()
+}
+
+/// What part of its tolerance a canal is fitted within (`canal_fitted`), as springrep fits its
+/// rolling balls: its contacts stand off their faces by no more than that, wherever the Booleans
+/// after it cut them, and its tangency with them is given (`canal_given`), not read off the fit.
+const CANAL_FIT: f64 = 0.1;
+
+/// The `u` whose section — the plane through the ball's centre square to its arc, `frame_at(u)` —
+/// holds `o`, by bisection from where the side `o` stands on turns over; None where it never does.
+fn section_through(frame_at: &dyn Fn(f64) -> (V,[V;2]),o: V) -> Option<f64> {
+    let side = |u: f64| { let (c,e) = frame_at(u); dot(sub(o,c),unit(cross(e[0],e[1]))) };
+    const N: usize = 128;
+    let at: Vec<f64> = (0..=N).map(|i| side(i as f64/N as f64)).collect();
+    let i = (0..N).find(|&i| at[i]*at[i+1] <= 0.)?;
+    let (a,b) = (i as f64/N as f64,(i+1) as f64/N as f64);
+    Some(crate::util::roots::bracketed_root(|u| Some(side(u)),a,at[i],b,at[i+1],1e-13))
+}
+
+/// **One piece of a canal, fitted through its sections at sites over `[0, 1]`** (`canal_fitted`),
+/// its arcs two spans across where `halves` or a site turns past 120°.
+fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Option<Piece> {
+    const ACROSS: [f64;5] = [0.,0.25,0.5,0.75,1.];
+    const ALONG: [f64;3] = [0.25,0.5,0.75];
+    // how far `p`, read at `u` on the net, stands off the canal; `rate` the centre's way along
+    let off = |p: V,u: f64,rate: V| -> f64 {
+        let (c,e,r) = ball(u);
+        let n = unit(cross(e[0],e[1]));
+        let (d,s) = { let d = sub(p,c); (d,dot(d,n)) };
+        let across = dot(rate,n);
+        let (d,s,r) = if s.abs() > 0.1*tol && across.abs() > 1e-12 {
+            let (c,e,r) = ball(u+s/across);
+            let d = sub(p,c);
+            (d,dot(d,unit(cross(e[0],e[1]))),r)
+        } else { (d,s,r) };
+        ((dot(d,d)-s*s).max(0.).sqrt()-r).abs()
+    };
+    let ((net,wide),ts,err) = super::nurbs::fit_refined(CANAL_START,CANAL_MOST,tol,|ts: &[f64]| {
+        let balls: Vec<(V,[V;2],f64)> = ts.iter().map(|&u| ball(u)).collect();
+        let halves = halves || balls.iter().any(|(_,e,_)| 1.+dot(e[0],e[1]) < 0.5);
+        let secs: Vec<Vec<(V,f64)>> = balls.iter().map(|&(c,e,r)| arc_poles(c,e,r,halves)).collect::<Option<_>>()?;
+        let width = secs[0].len();
+        // each row along `u`, homogeneous, and its weights (one at a contact, interpolated between)
+        let mut rows: Vec<(BSpline,Vec<f64>)> = Vec::new();
+        for j in 0..width {
+            let h: Vec<V> = secs.iter().map(|s| scale(s[j].0,s[j].1)).collect();
+            let row = super::nurbs::interpolate(&h,ts,3)?;
+            let w = if j%2 == 0 { vec![1.;row.poles.len()] } else {
+                super::nurbs::interpolate(&secs.iter().map(|s| [s[j].1,0.,0.]).collect::<Vec<_>>(),ts,3)?.poles.iter().map(|q| q[0]).collect()
+            };
+            if w.iter().any(|&x| !(x > 0.)) { return None }
+            rows.push((row,w));
+        }
+        let nu = rows[0].0.poles.len();
+        let net = Net {du:rows[0].0.degree,dv:2,uknots:rows[0].0.knots.clone(),
+            vknots:if halves { vec![0.,0.,0.,0.5,0.5,1.,1.,1.] } else { vec![0.,0.,0.,1.,1.,1.] },
+            poles:(0..nu).map(|i| rows.iter().map(|(r,w)| scale(r.poles[i],1./w[i])).collect()).collect(),
+            weights:Some((0..nu).map(|i| rows.iter().map(|(_,w)| w[i]).collect()).collect())};
+        let misses = ts.windows(2).zip(balls.windows(2)).map(|(w,b)| {
+            let rate = scale(sub(b[1].0,b[0].0),1./(w[1]-w[0]));
+            // (a miss not read, a section with no plane, is no fit)
+            ALONG.iter().flat_map(|&f| { let u = w[0]+(w[1]-w[0])*f; ACROSS.map(|v| off(net.point(u,v),u,rate)) })
+                .fold(0.,|m: f64,x| if x.is_nan() { f64::INFINITY } else { m.max(x) })
+        }).collect();
+        Some(((net,halves),misses))
+    })?;
+    // the spine through the centres, from the piece's sites, refined where it misses in turn
+    let centre = |u: f64| ball(u).0;
+    let (spine,_,spine_err) = super::nurbs::fit_refined_from(ts,CANAL_MOST,tol,|sites: &[f64]| {
+        let s = super::nurbs::interpolate(&sites.iter().map(|&u| centre(u)).collect::<Vec<_>>(),sites,3)?;
+        let misses = sites.windows(2).map(|w| ALONG.iter().map(|&f| { let u = w[0]+(w[1]-w[0])*f;
+            distance(s.point(u),centre(u)) }).fold(0.,f64::max)).collect();
+        Some((s,misses))
+    })?;
+    Some(Piece {net,spine,err,spine_err,wide})
+}
+
 /// The ball of radius `r` rolled along the edge of `b` nearest `at`, the faces either side of it
 /// meeting on a closed loop; `tol` the boundary's tolerance, and the bar the canal and the spine
 /// are fitted within. `Err` says why it cannot be rolled exactly.
@@ -355,26 +539,25 @@ pub fn roll_varying(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,tol: f64) -> Result
     };
     let frame_at = |u: f64| { let (c,e,_) = ball_at(u); (c,e) };
     let r_at = |u: f64| ball_at(u).2;
-    let canal = |u: f64,v: f64| { let (c,e,r) = ball_at(u); add(c,scale(slerp(e[0],e[1],v),r)) };
     // (a ball not found at some `u` said before anything is fitted to the stand-in read there)
     let found = || failed.borrow().clone().map_or(Ok(()),Err);
     let reach = corner_reach_by(&frame_at,&r_at,&names)?;
     found()?;
     holds_ball_by(b,&m.uses,&m.sides_faces,&m.chain,&stops,&frame_at,&surfaces,sides,&r_at,r_most,reach,tol,&names,&[])?;
     let bar = tol.max(1e-7*b.size());
-    let (net,net_err) = fit_net(&canal,3,3,64,4,tol).ok_or("the canal could not be fitted")?;
+    let fitted = canal_fitted(&ball_at,tol,b.size(),&[]);
     found()?;
+    let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} = fitted.ok_or("the canal could not be fitted")?;
     if net_err > bar { return Err(format!("the canal between {names} misses its fit by {net_err:e}")) }
-    let (spine_fit,spine_err) = fit_curve(&|u| frame_at(u).0,3,64,tol).ok_or("the spine could not be fitted")?;
     if spine_err > bar { return Err(format!("the spine between {names} misses its fit by {spine_err:e}")) }
     // the strips, the faces' meeting and the sections, as `roll` builds a run that ends
     let loop_pts: Vec<V> = (0..16*walk.len()).map(|k| point_at(k as f64/16.)).collect();
     let strips = [0,1].map(|k| reframed(&surfaces[k],&loop_pts));
     let reversed = [m.faces[0].reversed,m.faces[1].reversed];
-    let piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
+    let mut piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
         tol)?;
     found()?;
-    let contacts = [net.column(0),net.column(net.poles[0].len()-1)];
+    piece.given = canal_given(&piece,&net,&contacts,&surfaces);
     Ok(Rolled {piece,chain:m.chain.clone(),spine:spine_fit,contacts,concave:m.concave,r:r_most,reach,trims})
 }
 
@@ -592,17 +775,23 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         frames.borrow_mut().insert(u.to_bits(),f);
         f
     };
-    let c_at = |u: f64| frame_at(u).0;
     let canal = |u: f64,v: f64| { let (c,e) = frame_at(u); add(c,scale(slerp(e[0],e[1],v),r)) };
     let reach = corner_reach(&frame_at,r,&names())?;
     // (read uncached: the band's probes are no stations the fit asks for)
     holds_ball(b,&uses,&sides_faces,&chain,&ends,&frame_of,&surfaces,sides,r,reach,tol,&names(),wedge)?;
-    // fitted to the bar asked, or as near it as the densest net comes, no worse than a ten-millionth
-    // of the boundary: its contacts are read at what was measured (`Edge::tol`)
+    // fitted to a tenth of the boundary's own tolerance however loosely `tol` reads it
+    // (`canal_fitted`), and refused past the bar asked, no worse than a ten-millionth of the
+    // boundary: its contacts are read at what was measured (`Edge::tol`)
     let bar = tol.max(1e-7*b.size());
-    let (net,net_err) = fit_net(&canal,3,3,64,4,tol).ok_or("the canal could not be fitted")?;
+    // where the run goes on tangent into another face: the section through the ball's centre over
+    // that end's vertex, where this piece is cut off and the next starts
+    let breaks: Vec<f64> = ends.iter().flat_map(|e| &e.trim.cuts).filter_map(|c| match c {
+        Cut::Section {o,..} => section_through(&frame_at,*o),
+        _ => None,
+    }).collect();
+    let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} =
+        canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,b.size(),&breaks).ok_or("the canal could not be fitted")?;
     if net_err > bar { return Err(format!("the canal between {} misses its fit by {net_err:e}",names())); }
-    let (spine_fit,spine_err) = fit_curve(&c_at,3,64,tol).ok_or("the spine could not be fitted")?;
     if spine_err > bar { return Err(format!("the spine between {} misses its fit by {spine_err:e}",names())); }
     // (each end cuts the whole piece off: the set keeps a point on its side of every face at either
     // end, `crease.ends`, wherever along the run it stands)
@@ -626,12 +815,12 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     }).collect::<Option<Vec<_>>>()
         .ok_or_else(|| format!("the fillet of {}: its contact misses an edge of its side's sheet",names()));
     let cuts: [Vec<(f64,usize)>;2] = [cut(0)?,cut(1)?];
-    let piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
+    let mut piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
         build_ring(b,&chain,&net,&strips,reversed,concave,tol,net_err,&cuts)?
     } else if ends.is_empty() { build(b,&chain,&net,&strips,reversed,concave,tol,net_err,split)? } else {
         open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol)?
     };
-    let contacts = [net.column(0),net.column(net.poles[0].len()-1)];
+    piece.given = canal_given(&piece,&net,&contacts,&surfaces);
     Ok(Rolled {piece,chain,spine:spine_fit,contacts,concave,r,reach,trims})
 }
 
@@ -2602,7 +2791,7 @@ fn trimmed(mut piece: Brep,trims: &[Trim]) -> Result<Brep,String> {
 }
 
 /// The net's iso curve along `u` at its `j`th column of poles.
-pub(super) fn column(net: &Net,j: usize) -> Curve { Curve::BSpline(Arc::new(net.column(j))) }
+pub(super) fn column(net: &Net,j: usize) -> Curve { Curve::BSpline(Arc::new(polynomial(net.column(j)))) }
 
 /// The net's iso curve along `v` at its `i`th row of poles.
 fn row(net: &Net,i: usize) -> Curve { Curve::BSpline(Arc::new(net.row(i))) }

@@ -374,7 +374,7 @@ fn orient(b: &mut Brep,tol: f64) -> Result<(),KernelError> {
     let mut void = vec![false;shells];
     if shells > 1 {
         let alone: Vec<Located> = (0..shells).map(|s| Located::owned(Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),
-            faces:(0..n).filter(|&f| shell[f] == s).map(|f| b.faces[f].clone()).collect()}.compacted(),tol)).collect();
+            faces:(0..n).filter(|&f| shell[f] == s).map(|f| b.faces[f].clone()).collect(),given:Vec::new()}.compacted(),tol)).collect();
         for s in 0..shells {
             let f = shell.iter().position(|&x| x == s).unwrap();
             let p = b.vertices[b.edges[b.faces[f].loops[0][0].edge as usize].v[0] as usize].p;

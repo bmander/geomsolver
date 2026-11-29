@@ -708,7 +708,11 @@ distance is exact (`meeting::exact_distance`; a sheet's is a numerical foot, too
 difference twice): `f = b ∘ a`'s critical points by minimum-norm Newton steps — the Hessian
 inverted on its well-bent ways alone — each classified by the Hessian's rank (`critical_set`):
 rank 2 an isolated point (`ssi::touch`'s), rank 1 a point of a critical curve, rank 0 refused,
-typed, naming the surfaces and the point (#717). A point where `f` still slopes along the null way
+typed, naming the surfaces and the point (#717) — only where that point lies on the sheet itself
+(`Surface::off_patch` within `8 tol`): past a sheet's edge its distance runs on along the normal at
+the edge, so beside a fillet's exact arc, whose normal at its contact is the face's, `f` is nought
+over the whole face beyond the contact, and nothing coincides there (brep-bench's
+fillet/elliptic-boss-root, its halves united). A point where `f` still slopes along the null way
 is a fold, no critical point. From each rank-1 point whose fold stands within reach of nought the
 **ridge** `∂f/∂n = 0` is traced along the null way to the box's edge or round to its start
 (`ridges`); where its fold is within `tol` of nought it is a touch (`Contact::Touching`), and
@@ -848,6 +852,42 @@ x, the ball's arc in each from its centre 1 under the patch on the plane y = 1, 
 to 1.2e-8), in 0.3 s: `sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`, with
 `a_sheet_carried_on_is_the_same_sheet` and `splines_lying_in_a_face_cross_where_they_cross`.
 A minimum is a `util::roots::Least`, its place and its value named, never a pair.
+**A canal is its ball's arc across, exactly, and fitted along only where it misses**
+(`fillet::canal_fitted`, for `roll`, `roll_varying` and `spill`'s canal beyond a seam): each
+section is one rational quadratic span — the contacts and the corner across them (`across`), its
+weight the cosine of half the arc's turn; two spans past 120° — so the net is three poles across
+and misses nothing there. Along, each row of poles in homogeneous coordinates is the cubic through
+the sections at its sites, halved only between two where the net misses (`nurbs::fit_refined`),
+the miss read off the canal itself (off the arc of the section whose plane holds the point, not off
+the canal's point at the same parameters), and fitted to a tenth of the boundary's own tolerance
+however loosely the caller reads it, as springrep fits its rolling balls — the arc exact, that
+costs a few sections along — so its contacts stand off their faces by no more than that wherever
+a Boolean cuts them (a canal fitted to the caller's 1e-5 met the cut at its end at the same 1e-5,
+fillet/spline-boss-rim; one fitted to the boundary's tolerance left a vertex where a cap crossed
+its contact 4e-8 off the vane it touches, `brep::a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other`). A run going on tangent into
+another face (a `Cut::Section` end) is fitted piece by piece, the pieces joined at that section
+(`Net::joined_u`), so the run and the next piece share that arc exactly and nothing fitted past the
+cut reaches back before it — springrep's rolling balls' segments share theirs. The dome's round is
+the gate (`sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`): 143 × 3 poles, where a
+net of cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 65.
+**A round's piece gives the Booleans its contacts** (`fillet::canal_given`, `Brep::given`): the
+canal touches each face it rounds along its contact and meets that face's surface nowhere else —
+the ball lies on one side of the surface where it touches it, every section an arc of the ball —
+so the piece carries each contact as the canal's whole meeting with the face's surface (a
+`boolean::Given`), where that surface is analytic (a sheet's is read on past its domain where the
+run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
+meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand
+them on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and
+`Brep::join` do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine
+image's are searched for), so the body that takes the piece, and every later step, knows them. A march along a tangency so exact found the two nearly touching all along and refused
+it as ill-conditioned (a vane's round filled into its crown, a lug rounded all over, brep-bench's
+edit/half-torus-outer-rim-round-deleted): `brep::a_rounds_piece_gives_its_canals_contacts`. **A rational net
+is read as tightly as a polynomial one**: its spans boxed in homogeneous coordinates
+(`query::net_index`), which a rational sheet's foot is searched from as any other's — by Newton's
+method not stopped by its seam or its poles (`net_settle`) — and the boxes `reached` reads where a
+whole sheet's search gives up; and its enclosure over a box within its domain its Bézier forms
+there (`enclose`'s `Net::restricted_rational`), where de Boor read in intervals left the contact of
+one round along another's canal unproved (fillet/rounded-block-top-rim, benchy).
 **A flat between two planes is a plane** (`fillet::flat_along`): the prism on its section's
 triangle, carried on past each end and cut off there, no net fitted. A fitted flat is a B-spline
 face, and a run chamfered after it that ends on it was refused, nothing cutting a run off at a

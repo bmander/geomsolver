@@ -3604,6 +3604,44 @@ fn a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other() {
     b.check(1e-8).unwrap();
     crate::common::close(volume(&b),volume(&part)+volume(&round.piece));
 }
+/// **A round's piece knows its canal's contacts by construction** (`fillet::canal_given`,
+/// `Brep::given`): the canal touches each face it rounds along its contact and nowhere else, so the
+/// piece gives the Booleans after it each contact as the canal's whole meeting with that face's
+/// surface — here a vane's cylindrical side and the plate's plane — and the body that takes the
+/// piece hands them on. Each given curve lies on both its surfaces, to the canal's fit.
+#[test]
+fn a_rounds_piece_gives_its_canals_contacts() {
+    use gcs_core::brep::boolean::{combined,Op};
+    use gcs_core::brep::geom::Surface;
+    let k = [-20.,0.,0.];
+    let at = |rad: f64,deg: f64| -> V { let a = f64::to_radians(deg); [k[0]+rad*a.cos(),rad*a.sin(),0.] };
+    let half = 5f64.to_radians();
+    let outline = vec![arc(k,75.,XY,[-1.,0.,0.],Some([PI-half,PI+half])),line(at(75.,5.),at(79.,5.)),
+        arc(k,79.,XY,[-1.,0.,0.],Some([PI-half,PI+half])),line(at(79.,-5.),at(75.,-5.))];
+    let names = vec![["inner","end1","outer","end0"].map(String::from).to_vec()];
+    let vane = prism(&Profile {names,origin:[0.;3],normal:XY,loops:vec![outline]},0.,20.).unwrap();
+    let part = combined(&block([-100.,-100.,-10.],[100.,100.,0.]),&vane,Op::Union,0.).unwrap();
+    let tol = gcs_core::brep::geom::tolerance(part.size());
+    let round = gcs_core::brep::fillet::roll(&part,at(79.,0.),2.,tol).unwrap();
+    let given = &round.piece.given;
+    assert_eq!(given.len(),2,"{} meetings given",given.len());
+    let kinds: Vec<&str> = given.iter().map(|g| g.surfaces[1].kind()).collect();
+    assert!(kinds.contains(&"plane") && kinds.contains(&"cylinder"),"{kinds:?}");
+    for g in given {
+        assert!(matches!(g.surfaces[0],Surface::BSpline(..)),"the canal first");
+        let [c] = &g.curves[..] else { panic!("{} curves",g.curves.len()) };
+        for i in 0..=32 {
+            let p = c.point(i as f64/32.);
+            for s in &g.surfaces {
+                let off = s.implicit(p).abs();
+                assert!(off <= tol,"a contact {off:e} off the {}",s.kind());
+            }
+        }
+    }
+    let b = combined(&part,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap();
+    assert!(given.iter().all(|g| b.given.contains(g)),"the rounded body hands its round's contacts on");
+}
+
 /// **A cut through a pole along the seam's meridian** (#962's 7): a ball, its poles on z and its
 /// seam the meridian toward +x, unioned with a slab whose face `y = 0` holds both poles — the seam's
 /// meridian and the one opposite it, through the north pole. Each piece of the sphere the slab's
@@ -3668,7 +3706,7 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
     net.check().unwrap();
     let surface = gcs_core::brep::geom::Surface::BSpline(gcs_core::brep::geom::Frame::WORLD,Arc::new(net));
     let line = |p: [f64;3],q: [f64;3]| BSpline {degree:1,knots:vec![0.,0.,1.,1.],poles:vec![p,q],weights:None};
-    let mut b = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new()};
+    let mut b = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new(),given:Vec::new()};
     let (o,r,t) = (b.vertex([x[0],0.,1.]),b.vertex([x[2*n],0.,1.]),b.vertex([x[2*n],1.,1.]));
     // (each edge with its curve, its ends and its pcurve, `[0, 1]` both)
     let mut uses = Vec::new();
@@ -3741,7 +3779,7 @@ mod cells {
     /// over `[0, 2π]`, a line's over `[0, 1]`), run forward or reversed; a curve of nought length in
     /// space (`degenerate`) is a pole's edge.
     pub fn face(surface: Surface,loops: Vec<Vec<(Curve,bool,bool)>>) -> Brep {
-        let mut b = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new()};
+        let mut b = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new(),given:Vec::new()};
         let mut ls = Vec::new();
         for l in loops {
             let mut uses = Vec::new();
@@ -3997,11 +4035,11 @@ fn a_lunes_two_sides_do_not_touch() {
     let face = |loops: Vec<Vec<Coedge>>| Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops,name:String::new()};
     // one face between them, along the one and back along the other
     let lune = Brep {vertices:vertices.clone(),edges:edges.clone(),faces:vec![face(vec![vec![usage(0,false),usage(1,true)]]),
-        face(vec![vec![usage(0,true)]]),face(vec![vec![usage(1,false)]])]};
+        face(vec![vec![usage(0,true)]]),face(vec![vec![usage(1,false)]])],given:Vec::new()};
     assert!(lune.self_touching_edges(1e-9).is_empty());
     // each the edge of faces of its own: material meets along the line
     let touching = Brep {vertices,edges,faces:vec![face(vec![vec![usage(0,false)]]),face(vec![vec![usage(0,true)]]),
-        face(vec![vec![usage(1,false)]]),face(vec![vec![usage(1,true)]])]};
+        face(vec![vec![usage(1,false)]]),face(vec![vec![usage(1,true)]])],given:Vec::new()};
     assert_eq!(touching.self_touching_edges(1e-9),vec![[0,1]]);
 }
 
@@ -4026,7 +4064,7 @@ fn a_face_thinner_than_its_tolerance_turns_no_way() {
         // whose sense asks the other turn)
         let uv = [[0.,0.],[10.,0.],[5.,1.]];
         let l = (0..3).map(|k| Coedge {edge:k as u32,reversed:false,pcurve:Pcurve::Line {a:uv[k],b:uv[(k+1)%3]}}).collect();
-        Brep {vertices,edges,faces:vec![Face {surface:Surface::Plane(Frame::WORLD),reversed:true,loops:vec![l],name:String::new()}]}
+        Brep {vertices,edges,faces:vec![Face {surface:Surface::Plane(Frame::WORLD),reversed:true,loops:vec![l],name:String::new()}],given:Vec::new()}
     };
     assert_eq!(triangle(1e-7).turned(0,0,1e-9),None);
     assert!(triangle(1.).turned(0,0,1e-9).is_some_and(|a| (a-5.).abs() <= 1e-12));
@@ -4050,7 +4088,7 @@ fn a_crescent_whose_ends_stand_apart_at_a_vertex_meshes() {
     let edges = vec![side(a,z,[0,1]),side(w,a,[1,0])];
     let l = vec![Coedge {edge:0,reversed:false,pcurve:Pcurve::Line {a:[0.;2],b:[10.,0.]}},
         Coedge {edge:1,reversed:false,pcurve:Pcurve::Line {a:[10.,0.003],b:[0.;2]}}];
-    let b = Brep {vertices,edges,faces:vec![Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops:vec![l],name:String::new()}]};
+    let b = Brep {vertices,edges,faces:vec![Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops:vec![l],name:String::new()}],given:Vec::new()};
     let m = gcs_core::brep::mesh::mesh(&b,0.01,0.2).unwrap_or_else(|e| panic!("{e}"));
     assert!(m.tris.len() >= 2 && m.turned == 0,"{} triangles, {} turned",m.tris.len(),m.turned);
 }

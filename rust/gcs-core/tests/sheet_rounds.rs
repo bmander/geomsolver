@@ -236,6 +236,45 @@ fn the_bezier_dome_block_rounded_along_one_top_edge() {
     assert!((got-want).abs() <= 1e-7,"the rounded block's volume {got} against {want} ({:e})",got-want);
 }
 
+/// **The dome's round is an arc across, exactly, and fitted along only where it misses**
+/// (`fillet::canal_fitted`): its canal is one rational quadratic span across — three poles, the
+/// ball's arc between its contacts — so every section of it is a circle of the ball's radius to the
+/// fit (exactly at its sites), read here through three of its points and holding four between;
+/// along the run its sites are halved only where the net misses the canal by a tenth of the
+/// boundary's tolerance: 143 × 3 poles. A net of cubics both ways, every stretch doubled alike, was
+/// 257 × 65.
+#[test]
+fn the_bezier_domes_round_is_its_balls_arc_across() {
+    let block = domed_block();
+    let tol = tolerance(block.size());
+    let round = roll(&block,[SIDE/2.,0.,5.],1.,tol).unwrap();
+    let canal: Vec<&Net> = round.piece.faces.iter().filter_map(|f| match &f.surface {
+        Surface::BSpline(_,n) if n.weights.is_some() => Some(&**n),
+        _ => None,
+    }).collect();
+    let [net] = canal[..] else { panic!("{} rational faces in the round's piece",canal.len()) };
+    assert_eq!((net.dv,net.poles[0].len()),(2,3),"the canal across: degree {} over {} poles",net.dv,net.poles[0].len());
+    assert!(net.poles.len() <= 160,"the canal along: {} poles",net.poles.len());
+    // (each section the circle through its ends and middle, its radius the ball's)
+    let circle = |a: V,b: V,c: V| -> (V,f64) {
+        let (u,v) = (sub(b,a),sub(c,a));
+        let n = cross(u,v);
+        let o = add(a,scale(add(scale(cross(v,n),dot(u,u)),scale(cross(n,u),dot(v,v))),0.5/dot(n,n)));
+        (o,norm(sub(a,o)))
+    };
+    let [[u0,u1],_] = net.domain();
+    for i in 0..=64 {
+        let u = u0+(u1-u0)*i as f64/64.;
+        let p = |v: f64| net.point(u,v);
+        let (o,r) = circle(p(0.),p(0.5),p(1.));
+        assert!((r-1.).abs() <= 10.*tol,"the section at {u}: a circle of radius {r}");
+        for v in [0.1,0.25,0.75,0.9] {
+            let off = norm(sub(p(v),o))-r;
+            assert!(off.abs() <= 10.*tol,"the section at {u}: its point at {v} {off:e} off its circle");
+        }
+    }
+}
+
 /// **A rim rounded on a side of faces cut from one sheet** (brep-bench's fillet/nurbs-cylinder-rim):
 /// a cylinder's side as the rational quadratic circle carried up, cut in two faces at its middle
 /// (`build::grid_sheet`, each face on its own half of the net), its top rim rounded 1. The ball

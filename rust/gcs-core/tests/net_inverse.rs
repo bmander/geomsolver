@@ -1,6 +1,6 @@
 //! **A sheet's inverse of a point on it is that point's parameters, and a net's offset at a pole
 //! is the offset of its pole** (docs/contract/brep.md, `geom::net_inverse`, `Surface::Offset`;
-//! #993 stage 1): a rational net has no index of its spans, and its foot was the first Newton's
+//! #993 stage 1): a rational net had no index of its spans, and its foot was the first Newton's
 //! method settled from a pole's Greville point — a foot on the domain's edge among them, a whole
 //! turn of a turned skew line read 0.3 mm off a point lying on it. Held on rational nets of whole
 //! turns — a skew line's (a hyperboloid), a sphere's meridian's (two rows of poles) — at points

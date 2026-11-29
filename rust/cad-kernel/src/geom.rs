@@ -1252,12 +1252,14 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     // sheet — then Newton's method from each near span's middle, the nearest foot it settles on
     // taken; a foot farther off is a local one (Newton's method settling on another fold of a
     // fitted sheet, 1.4 off a point on it), read again by the search below
+    // (a rational sheet's Newton not stopped by its seam or its poles, `net_settle`: a turned net's
+    // rows collapse to its poles, and its seam joins it to itself)
+    let newton = |uv: Uv| if n.weights.is_some() { net_settle(n,p,uv).map(|(_,uv)| uv) } else { net_newton(n,p,uv) };
     let indexed = || -> Option<Uv> {
-        if n.weights.is_some() { return None }
         let foot = |uv: Uv| (crate::util::space::distance(n.point(uv[0],uv[1]),p),uv);
         // (a warm foot within `near` of the point is kept whatever the nearest box: no box is nearer
         // than nought — so the boxes are not searched for it, most asks of a march along the sheet)
-        let warm = start.and_then(|s| net_newton(n,p,s)).map(foot);
+        let warm = start.and_then(newton).map(foot);
         if let Some((d,uv)) = warm { if d <= near { return Some(uv) } }
         let index = crate::query::net_index(net);
         let gap = |b: crate::util::bvh::Bounds<3>| {
@@ -1276,12 +1278,11 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         if let Some((_,uv)) = warm.filter(|&(d,_)| d <= least+near) { return Some(uv) }
         nearest.iter().filter(|c| c.1 != usize::MAX).filter_map(|&(_,i)| {
             let [su,sv] = index.spans[i];
-            net_newton(n,p,[0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot)
+            newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot)
         }).min_by(|a,b| a.0.total_cmp(&b.0)).filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
     };
-    // a rational sheet has no index: the foot from its last one taken where it is near the sheet
-    let warm = || start.filter(|_| n.weights.is_some()).and_then(|s| net_settle(n,p,s)).filter(|&(d,_)| d <= near).map(|(_,uv)| uv);
-    let uv = warm().or_else(indexed).unwrap_or_else(|| {
+    // (a rational sheet indexed as any other, its spans boxed in homogeneous coordinates)
+    let uv = indexed().unwrap_or_else(|| {
         // from the nearest poles' Greville points, the nearest first, then the grid
         // (the four least by their squared distance, the first in the rows' order among equals: read
         // through the poles' tree where the net is large, `query::net_poles`, as over every pole)

@@ -642,7 +642,6 @@ fn settled(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: f64,roots: Vec<
 /// ray placing a point, at every tooth's sheet it passed). Any other surface: `true`.
 fn near_net(surface: &Surface,p: V,tol: f64) -> bool {
     let Surface::BSpline(_,net) = surface else { return true };
-    if net.weights.is_some() { return true }
     let mut near = false;
     net_index(net).tree.query_box(crate::util::bvh::Bounds {lo:p.map(|x| x-tol),hi:p.map(|x| x+tol)},|_| near = true);
     near
@@ -1323,7 +1322,8 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: f64) -> Result<
     // along a sheet across many spans is one run proved over the whole, which a box cutting the
     // run proves less readily, or not at all
     match (over(pu,pv,[a,b]),surface) {
-        (Err(Uncertified::Gave(GaveUp::Most)),Surface::BSpline(_,net)) if net.weights.is_none() =>
+        // (a rational net's spans boxed as a polynomial one's, `net_index`)
+        (Err(Uncertified::Gave(GaveUp::Most)),Surface::BSpline(_,net)) =>
             Ok((Meets::At(reached(curve,[a,b],net,tol,&over)?),proved)),
         (found,_) => Ok((Meets::At(found?),proved)),
     }
@@ -1438,14 +1438,22 @@ fn indexed(net: &crate::nurbs::Net) -> NetIndex {
         spans.iter().map(|&(t,k)| (0..=d).map(|j| crate::nurbs::blossom_weights(knots,k,d,t,j)).collect()).collect()
     };
     let (wu,wv) = (weights(&net.uknots,du,&us),weights(&net.vknots,dv,&vs));
-    fn comb(w: &[f64],p: impl Fn(usize) -> V) -> V {
-        let mut q = [0.;3];
-        for (m,&c) in w.iter().enumerate() { let x = p(m); for i in 0..3 { q[i] += c*x[i] } }
+    // (a rational net's in homogeneous coordinates, each pole times its weight and the weight
+    // fourth: its Bézier points are the weighted ones' over their weights, and with every weight
+    // positive the span lies in their hull as a polynomial one does)
+    type H = [f64;4];
+    fn comb(w: &[f64],p: impl Fn(usize) -> H) -> H {
+        let mut q = [0.;4];
+        for (m,&c) in w.iter().enumerate() { let x = p(m); for i in 0..4 { q[i] += c*x[i] } }
         q
     }
+    let lifted = |i: usize,j: usize| -> H {
+        let (p,w) = (net.poles[i][j],net.weights.as_ref().map_or(1.,|w| w[i][j]));
+        [w*p[0],w*p[1],w*p[2],w]
+    };
     // rows[i][s(dv + 1) + j]: row i's Bézier point j over v's span s
-    let rows: Vec<Vec<V>> = shared(nu,apart,|i| vs.iter().zip(&wv).flat_map(|(&(_,l),w)| {
-        (0..=dv).map(move |j| comb(&w[j],|m| net.poles[i][l-dv+m]))
+    let rows: Vec<Vec<H>> = shared(nu,apart,|i| vs.iter().zip(&wv).flat_map(|(&(_,l),w)| {
+        (0..=dv).map(move |j| comb(&w[j],|m| lifted(i,l-dv+m)))
     }).collect());
     let boxed: Vec<Vec<crate::util::bvh::Bounds<3>>> = shared(us.len(),apart,|a| {
         let (k,w) = (us[a].1,&wu[a]);
@@ -1454,7 +1462,9 @@ fn indexed(net: &crate::nurbs::Net) -> NetIndex {
             for j in 0..=dv {
                 for i in 0..=du {
                     let q = comb(&w[i],|m| rows[k-du+m][s*(dv+1)+j]);
-                    for c in 0..3 { lo[c] = lo[c].min(q[c]); hi[c] = hi[c].max(q[c]) }
+                    // (a weight not positive leaves the span in no hull of its points: boxed whole space)
+                    if !(q[3] > 0.) { lo = [-1e300;3]; hi = [1e300;3]; continue }
+                    for c in 0..3 { let x = q[c]/q[3]; lo[c] = lo[c].min(x); hi[c] = hi[c].max(x) }
                 }
             }
             crate::util::bvh::Bounds {lo,hi}
