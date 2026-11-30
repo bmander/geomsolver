@@ -610,6 +610,19 @@ pub fn composite(rule: &[(f64, f64)], a: f64, z: f64, n: usize, g: &dyn Fn(f64) 
     }).sum()
 }
 
+/// **What two infinite rods share**: radii `r` and `s`, axes leaning `theta` apart with a gap `e`
+/// along their common normal. At the height `t` along that normal their sections are strips
+/// `2 √(r² − t²)` and `2 √(s² − (t − e)²)` wide crossing at the lean, a parallelogram of their
+/// product over `sin θ`; integrated over the heights both reach by composite Gauss–Legendre after
+/// `t = c + h sin φ`, which makes the square root smooth at either end, whichever strip ends there.
+pub fn rods_shared(r: f64, s: f64, theta: f64, e: f64) -> f64 {
+    let (lo, hi) = ((-r).max(e - s), r.min(e + s));
+    if !(hi > lo) { return 0.0 }
+    let (c, h) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+    let strip = |t: f64| (r * r - t * t).max(0.0).sqrt() * (s * s - (t - e) * (t - e)).max(0.0).sqrt();
+    4.0 / theta.sin() * composite(&gauss_legendre(8), -PI / 2.0, PI / 2.0, 400, &|phi| strip(c + h * phi.sin()) * h * phi.cos())
+}
+
 /// Where `below` turns false between `lo` (where it holds) and `hi`, by bisection.
 pub fn bisect(mut lo: f64, mut hi: f64, below: impl Fn(f64) -> bool) -> f64 {
     for _ in 0..64 {

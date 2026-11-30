@@ -10,7 +10,7 @@
 //! the closed form of what they share: at the height `t` along the axes' common normal the rods'
 //! sections are strips `2 √(r² − t²)` and `2 √(s² − (t − e)²)` wide crossing at the lean `θ`, a
 //! parallelogram of their product over `sin θ`, integrated over `t` by composite Gauss–Legendre
-//! after `t = r sin φ` (smooth to the ends).
+//! after `t = c + h sin φ` (`common::rounds::rods_shared`, smooth at both ends).
 use gcs_core::brep::boolean::{boolean,combined,Op};
 use gcs_core::brep::build::{prism,Profile,ProfileEdge};
 use gcs_core::brep::geom::{Frame,V};
@@ -18,7 +18,7 @@ use gcs_core::brep::props::volume;
 use gcs_core::brep::topo::Brep;
 use std::f64::consts::PI;
 
-use crate::common::rounds::{composite,gauss_legendre};
+use crate::common::rounds::{composite,gauss_legendre,rods_shared};
 use crate::cylinders_touching::TOL;
 
 /// A rod of radius `r` about the line through `c` along `d` (unit), `half` either side.
@@ -29,23 +29,12 @@ fn rod(c: V,d: V,r: f64,half: f64) -> Brep {
     prism(&Profile {names:vec![],origin:c,normal:d,loops:vec![vec![circle]]},-half,half).unwrap()
 }
 
-/// What two infinite rods share: radii `r` and `s`, axes leaning `theta` apart with a gap `e`
-/// along their common normal.
-fn shared(r: f64,s: f64,theta: f64,e: f64) -> f64 {
-    let strip = |t: f64| (r*r-t*t).max(0.).sqrt()*(s*s-(t-e)*(t-e)).max(0.).sqrt();
-    // over φ, t = r sin φ, where the first strip is; the second's ends inside it, if any, are its
-    // own panels' ends
-    let lo = ((e-s)/r).clamp(-1.,1.).asin();
-    let hi = ((e+s)/r).clamp(-1.,1.).asin();
-    4./theta.sin()*composite(&gauss_legendre(8),lo,hi,400,&|phi| strip(r*phi.sin())*r*phi.cos())
-}
-
 /// The rods: radius 6 along x, and `6 + dr` turned `theta` from it about z, lifted `e`.
 fn pair(dr: f64,theta: f64,e: f64) -> (Brep,Brep,f64) {
     let half = 30.+6./theta.sin();
     let a = rod([0.;3],[1.,0.,0.],6.,half);
     let b = rod([0.,0.,e],[theta.cos(),theta.sin(),0.],6.+dr,half);
-    (a,b,shared(6.,6.+dr,theta,e))
+    (a,b,rods_shared(6.,6.+dr,theta,e))
 }
 
 /// Every Boolean of the rods either way round: closed, and their volumes the closed form's.

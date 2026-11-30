@@ -1229,7 +1229,7 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],String> {
 
 /// The plane the points `pts` lie in within `tol`, or none: through the first, across the farthest
 /// from it and the point farthest off that line.
-fn flat(pts: &[V],tol: f64) -> Option<Frame> {
+pub(crate) fn flat(pts: &[V],tol: f64) -> Option<Frame> {
     let o = pts[0];
     let far = *pts.iter().max_by(|a,b| distance(**a,o).total_cmp(&distance(**b,o)))?;
     let x = unit(sub(far,o));
