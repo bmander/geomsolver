@@ -1071,10 +1071,10 @@ pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,String> { w
 /// it here; and the lumps written (`lumps`), which a check of the file reads its faces by
 /// (`step_check::Solid::of_lumps`).
 pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),String> {
-    let mut o = Out {text:String::new(),next:1};
+    let name = name.replace('\'',"''");
+    let mut o = begun(&name);
     let context = application(&mut o);
     let pctx = o.add(format!("PRODUCT_CONTEXT('',#{context},'mechanical')"));
-    let name = name.replace('\'',"''");
     let (_,shape) = product(&mut o,&name,context,pctx,&mut None);
     let gctx = geometric(&mut o);
     let (solids,held,lumps) = solid(&mut o,b,tol,fit)?;
@@ -1084,7 +1084,7 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
     if !held.is_finite() { return Err("the solid's geometry is not finite: no uncertainty covers it".into()) }
     let stated = statement(tol,held);
     gctx.state(&mut o,stated);
-    Ok((file(&name,&o.text),stated,lumps))
+    Ok((ended(o),stated,lumps))
 }
 
 /// **The uncertainty a file states** for a tolerance asked, `tol`, over solids whose written
@@ -1162,7 +1162,7 @@ impl Assembly {
 /// shared; the styled items are listed by one presentation representation in the shapes' context.
 pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<String,String> {
     a.check()?;
-    let mut o = Out {text:String::new(),next:1};
+    let mut o = begun(&name.replace('\'',"''"));
     let context = application(&mut o);
     let pctx = o.add(format!("PRODUCT_CONTEXT('',#{context},'mechanical')"));
     let gctx = geometric(&mut o);
@@ -1222,7 +1222,7 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
     }
     if !held.is_finite() { return Err("a part's geometry is not finite: no uncertainty covers it".into()) }
     gctx.state(&mut o,statement(tol,held));
-    Ok(file(&name.replace('\'',"''"),&o.text))
+    Ok(ended(o))
 }
 
 /// A shape representation's items: its axes, and its solids.
@@ -1274,10 +1274,18 @@ fn geometric(o: &mut Out) -> Geometric {
     Geometric {id:o.reserve(),units:[mm,rad,sr]}
 }
 
-/// The file around its data section, `name` (escaped already) its own.
-fn file(name: &str,data: &str) -> String {
-    format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Solvent model'),'2;1');\nFILE_NAME('{name}','',(''),(''),'Solvent','Solvent','');\n\
-        FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n")
+/// **A file's text begun**, `name` (escaped already) its own: its header and the opening of its data
+/// section, which the entities are written after and `ended` closes — the file written in place,
+/// where the entities written whole and then copied behind a header held a sheet's file twice over.
+fn begun(name: &str) -> Out {
+    Out {text:format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Solvent model'),'2;1');\nFILE_NAME('{name}','',(''),(''),'Solvent','Solvent','');\n\
+        FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n"),next:1}
+}
+
+/// The file `begun` wrote, its data section closed and the file ended.
+fn ended(mut o: Out) -> String {
+    o.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+    o.text
 }
 
 /// **A lump of a solid as the file writes it** (`lumps`): the faces of its outer shell, and of each
