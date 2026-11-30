@@ -8,6 +8,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A spline closed on itself with no corner is periodic** (`BSpline::periodic`, a new field:
+  **breaking** for a caller that writes a `BSpline` out field by field, who adds
+  `periodic: false`). `BSpline::looped` reads a spline whose ends are one point with one tangent
+  (`BSpline::closes`) round its domain: clamped, its parameter taken modulo the domain's width in
+  every evaluation, `Curve::period` its width; `segment` of a stretch across its seam and
+  `unrolled` (turns laid end to end) are splines not read round with the same points at the same
+  parameters. A profile's loop that is one such spline is read round (`build::walks`), so a prism
+  or a revolution of it is closed round it, as of an ellipse, and a chamfer or a ball runs whole
+  round its rim: brep-bench's chamfer/spline-boss-rim is built to its closed form, where "the
+  meeting … does not close" refused it, and an ellipse written as a rational spline chamfers and
+  rounds as the exact one does. A foot on a sheet closed along `u` (`Net::closes_u`) is taken
+  round it, not onto its end spans' polynomials (its tangent across its closing line one way, a
+  crease no period), and what is read off a periodic spline's knots and poles over a stretch past
+  its seam (`poles_over`, `enclose`, a plane's crossings, `query::samples`) is read on that
+  stretch's own points, not the domain's end clamped. A chamfer's flat that doubling every stretch
+  does not fit is halved further only where it still misses (`nurbs::fit_net_refined`): along a
+  cubic it is once continuous at each knot. A flat doubling fits is fitted as it was. An edge
+  running round a periodic spline's seam is written to STEP on its own stretch.
 - **A fillet's canal is its ball's arc across, exactly, and fitted along only where it misses**
   (`fillet::canal_fitted`, for `roll`, `roll_varying` and a canal beyond a seam): each section one
   rational quadratic span (two past 120°), three poles across; along, its rows the cubics through

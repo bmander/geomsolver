@@ -1401,6 +1401,11 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             Curve::Circle(f,r) => { let a = o.placement(f); (o.add(format!("CIRCLE('',#{a},{})",real(*r))),0.) }
             Curve::Ellipse(f,a,bb) => { let p = o.placement(f); (o.add(format!("ELLIPSE('',#{p},{},{})",real(*a),real(*bb))),0.) }
             Curve::BSpline(bs) => {
+                // (an edge running round a periodic spline's seam written on its own stretch, the
+                // same points at the same parameters: a file's spline is not read round, and the
+                // whole curve between the edge's vertices is the other stretch of it)
+                let piece = bs.leaves(e.t).then(|| bs.segment([e.t[0].min(e.t[1]),e.t[0].max(e.t[1])]));
+                let bs = piece.as_ref().unwrap_or(bs);
                 let ids: Vec<String> = bs.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
                 (spline(o,bs.degree,&ids,&bs.knots,bs.weights.as_deref()),0.)
             }

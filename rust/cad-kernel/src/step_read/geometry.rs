@@ -252,14 +252,11 @@ fn family(kind: &str) -> &'static str {
     if kind.starts_with("QUASI_UNIFORM") { "QUASI_UNIFORM" } else if kind.starts_with("UNIFORM") { "UNIFORM" } else { "BEZIER" }
 }
 
-/// Whether knots of degree `p` over `n` poles are clamped: their first `p + 1` one, and their last.
-fn is_clamped(k: &[f64],p: usize,n: usize) -> bool { k[..=p].iter().all(|&x| x == k[p]) && k[n..].iter().all(|&x| x == k[n]) }
-
 /// **A B-spline clamped over its domain**: knots put in at its domain's ends until each stands
 /// `p` times, the poles outside dropped — exact (Boehm's insertion: the same curve at the same
 /// parameters, `BSpline::segment`). One already clamped is itself.
 fn clamped(b: BSpline) -> BSpline {
-    if is_clamped(&b.knots,b.degree,b.poles.len()) { b } else { b.segment(b.domain()) }
+    if crate::nurbs::clamped(&b.knots,b.degree) { b } else { b.segment(b.domain()) }
 }
 
 /// **A closed B-spline started again at its parameter `t`** (#993; ISO 10303-42 lets a closed
@@ -293,7 +290,7 @@ pub fn restarted(c: &BSpline,t: f64,within: f64) -> Option<BSpline> {
         (None,None) => None,
         _ => return None,
     };
-    Some(BSpline {degree:p,knots,poles,weights})
+    Some(BSpline {degree:p,knots,poles,weights,periodic:false})
 }
 
 /// A curve read the other way round, `C(−t)` (a B-spline's `C(a + b − t)`): a line's direction
@@ -316,7 +313,7 @@ enum Ends { Points([V;2]),Parameters([f64;2]) }
 /// over its own parameter, its ends the arc's and its middle pole where their tangents meet.
 fn parabolic(f: &Frame,focal: f64,[u0,u1]: [f64;2]) -> BSpline {
     let at = |a: f64,b: f64| f.at([focal*a,2.*focal*b,0.]);
-    BSpline {degree:2,knots:vec![u0,u0,u0,u1,u1,u1],poles:vec![at(u0*u0,u0),at(u0*u1,0.5*(u0+u1)),at(u1*u1,u1)],weights:None}
+    BSpline {degree:2,knots:vec![u0,u0,u0,u1,u1,u1],poles:vec![at(u0*u0,u0),at(u0*u1,0.5*(u0+u1)),at(u1*u1,u1)],weights:None,periodic:false}
 }
 
 /// **A hyperbola's arc `C + a cosh t x + b sinh t y` over `[t0, t1]`, exactly**: rational
@@ -337,7 +334,7 @@ fn hyperbolic(f: &Frame,a: f64,b: f64,[t0,t1]: [f64;2]) -> BSpline {
         weights.extend([h.cosh(),1.]);
         knots.extend(std::iter::repeat_n(end,if k+1 == n { 3 } else { 2 }));
     }
-    BSpline {degree:2,knots,poles,weights:Some(weights)}
+    BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
 }
 
 /// The rational spline of a closed conic, its whole turn from the angle `from`.
@@ -823,7 +820,7 @@ impl<'f,'a> Geometry<'f,'a> {
         let net = Net {du,dv,uknots,vknots,poles,weights};
         net.check().map_err(|m| Refusal::malformed(r,m))?;
         // (its knots clamped over its domain where they are not, exactly)
-        if is_clamped(&net.uknots,du,nu) && is_clamped(&net.vknots,dv,nv) { return Ok(net) }
+        if crate::nurbs::clamped(&net.uknots,du) && crate::nurbs::clamped(&net.vknots,dv) { return Ok(net) }
         let [u,v] = net.domain();
         let net = net.segment(u,v);
         net.check().map_err(|m| Refusal::malformed(r,m))?;
@@ -1065,7 +1062,7 @@ impl Seat {
             Seat::Swept {f,curve,offset} => off(swept(f,curve,from,span)?,*offset),
             Seat::Throat {f,p,d} => {
                 let [t0,t1] = span;
-                let line = BSpline {degree:1,knots:vec![t0,t0,t1,t1],poles:vec![add(*p,scale(*d,t0)),add(*p,scale(*d,t1))],weights:None};
+                let line = BSpline {degree:1,knots:vec![t0,t0,t1,t1],poles:vec![add(*p,scale(*d,t0)),add(*p,scale(*d,t1))],weights:None,periodic:false};
                 off(turned(f,&Curve::BSpline(Arc::new(line)),turn,0.)?,0.)
             }
             Seat::Meridian {f,conic} => Surface::Revolution(*f,Arc::new(Curve::BSpline(Arc::new(conic.arc(span))))),

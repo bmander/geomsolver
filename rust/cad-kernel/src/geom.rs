@@ -1049,11 +1049,17 @@ fn foot_model(e: V,[xu,xv,xuu,xuv,xvv]: [V;5]) -> ([f64;3],[f64;2]) {
 /// sheet runs on past its edge as smoothly as the sheet does, where the tangent extension `side`
 /// reads turns its curvature off at the edge. `None` where it does not settle, or settles farther
 /// past the domain than the domain is wide — save along a way the sheet is one straight span
-/// (`straight`), whose continuation is the line it lies on, exactly, however far it runs.
+/// (`straight`), whose continuation is the line it lies on, exactly, however far it runs. **On a
+/// sheet closed along `u` (`Net::closes_u`) no foot is past it that way**: each step is taken round
+/// by the domain's width, so a foot near the closing line is read on the sheet beyond it — a warm
+/// start carried once round the sheet is not carried off it onto its end spans' polynomials.
 fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
     let [[u0,u1],[v0,v1]] = n.domain();
     let size = (u1-u0).abs().max((v1-v0).abs());
     let on = 1e-12*(1.+dot(p,p).sqrt());
+    let closed = n.closes_u();
+    let round = |u: f64| if closed && u.is_finite() && !(u >= u0 && u <= u1) { around(u,u0,u1-u0) } else { u };
+    uv[0] = round(uv[0]);
     for _ in 0..40 {
         let [x,xu,xv,xuu,xuv,xvv] = n.d2_continued(uv[0],uv[1]);
         let e = sub(x,p);
@@ -1064,7 +1070,7 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         let det = a11*a22-a12*a12;
         if !(det.abs() > 0.) { return None }
         let step = [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det];
-        uv = [uv[0]-step[0],uv[1]-step[1]];
+        uv = [round(uv[0]-step[0]),uv[1]-step[1]];
         if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+size) { break }
     }
     let past = |k: usize,[lo,hi]: [f64;2]| if straight(n,k) { 0. } else { (lo-uv[k]).max(uv[k]-hi) };
@@ -1929,14 +1935,16 @@ impl Surface {
     }
     /// The curve a spline or an ellipse swept along a line (`Extrusion`) is swept from, as a spline:
     /// an ellipse its rational one, the unit circle's whole turn stretched and placed (its parameter
-    /// meeting the angle at its knots only). `None` for any other kind.
+    /// meeting the angle at its knots only, and read round as a periodic spline is,
+    /// `BSpline::looped`). `None` for any other kind.
     fn swept_spline(&self) -> Option<super::nurbs::BSpline> {
         let Surface::Extrusion(_,c) = self else { return None };
         match **c {
             Curve::BSpline(ref b) => Some((**b).clone()),
             Curve::Ellipse(g,a,b) => {
                 let unit = super::nurbs::arc(&Frame::WORLD,1.,[0.,TAU]);
-                Some(super::nurbs::BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit})
+                let spline = super::nurbs::BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit};
+                Some(spline.looped().unwrap_or(spline))
             }
             _ => None,
         }
@@ -2740,7 +2748,9 @@ impl Curve {
     }
     pub fn period(&self) -> Option<f64> {
         match self {
-            Curve::Line {..} | Curve::BSpline(..) | Curve::Iso(..) | Curve::Rail(..) | Curve::SheetCut(..) | Curve::Slid(..) | Curve::Trochoid(..) => None,
+            // (a spline closed on itself with no corner is read round, `BSpline::looped`)
+            Curve::BSpline(ref b) => b.periodic.then(|| b.width()),
+            Curve::Line {..} | Curve::Iso(..) | Curve::Rail(..) | Curve::SheetCut(..) | Curve::Slid(..) | Curve::Trochoid(..) => None,
             Curve::Turned(ref t) => t.period(),
             Curve::Parallel(ref m) => m.of.period(),
             Curve::Rim(ref w,_) => w.period(),

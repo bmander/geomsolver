@@ -449,7 +449,7 @@ fn level_iso(net: &super::nurbs::Net,pl: &Frame,tol: f64) -> Option<Ssi> {
     let rising = heights[1] > heights[0];
     if heights.windows(2).any(|w| if rising { !(w[1] > w[0]) } else { !(w[1] < w[0]) }) { return None }
     let [_,[v0,v1]] = net.domain();
-    let g = super::nurbs::BSpline {degree:net.dv,knots:net.vknots.clone(),poles:heights.iter().map(|&h| [h,0.,0.]).collect(),weights:None};
+    let g = super::nurbs::BSpline {degree:net.dv,knots:net.vknots.clone(),poles:heights.iter().map(|&h| [h,0.,0.]).collect(),weights:None,periodic:false};
     let at = |v: f64| g.point(v)[0];
     let (lo,hi) = (at(v0),at(v1));
     if lo.min(hi) > tol || lo.max(hi) < -tol { return Some(Ssi::Curves(vec![])) }

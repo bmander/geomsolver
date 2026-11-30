@@ -5,7 +5,7 @@
 //! write circles, fillets and blends as. Without weights nothing here divides, so a polynomial
 //! spline reads the same bits it always did. Positive weights keep a span within its poles' hull,
 //! so every bound read off the poles holds for both.
-use super::geom::{Frame,V};
+use super::geom::{around,Frame,V};
 
 /// The greatest degree evaluated (on the stack): OCCT's own bound.
 pub const MAX_DEGREE: usize = 25;
@@ -14,7 +14,18 @@ const W: usize = MAX_DEGREE+1;
 const SMALL: usize = 10;
 
 #[derive(Clone,Debug,PartialEq)]
-pub struct BSpline { pub degree: usize,pub knots: Vec<f64>,pub poles: Vec<V>,pub weights: Option<Vec<f64>> }
+pub struct BSpline {
+    pub degree: usize,pub knots: Vec<f64>,pub poles: Vec<V>,pub weights: Option<Vec<f64>>,
+    /// **Whether it is read round its domain**: a curve closed on itself with no corner
+    /// (`BSpline::looped`), clamped over its domain, its parameter taken modulo the domain's width,
+    /// so it runs on round past its seam as a circle does (`Curve::period`).
+    pub periodic: bool,
+}
+
+/// Whether knots of degree `d` are clamped: their first `d + 1` one, and their last.
+pub(crate) fn clamped(k: &[f64],d: usize) -> bool {
+    k.len() > 2*d+1 && k[..=d].iter().all(|&x| x == k[0]) && k[k.len()-d-1..].iter().all(|&x| x == k[k.len()-1])
+}
 
 /// **A curve's heights over a plane as a scalar B-spline** (`BSpline::heights`; #780 R2, where
 /// `query` meets a B-spline curve with a plane): its coefficients `c`, its value and rate enclosed
@@ -58,7 +69,7 @@ impl BSpline {
             || knots.windows(2).any(|w| !(w[1] >= w[0])) || !(knots[degree] < knots[poles.len()]) {
             return Err(format!("a B-spline needs a degree from 1 to {MAX_DEGREE}, more poles than its degree and non-decreasing knots, one more than both"))
         }
-        Ok(BSpline {degree,knots,poles,weights:None})
+        Ok(BSpline {degree,knots,poles,weights:None,periodic:false})
     }
     /// A rational curve from its parts, refused as `new` refuses and unless each pole has a finite
     /// positive weight.
@@ -68,6 +79,77 @@ impl BSpline {
         Ok(BSpline {weights:Some(weights),..s})
     }
     pub fn is_rational(&self) -> bool { self.weights.is_some() }
+    /// **Whether it closes on itself smoothly**: its ends one point, to a billionth of its poles'
+    /// reach, and its tangent there one way, to a billionth of a radian — a loop with no corner,
+    /// which `looped` reads round.
+    pub fn closes(&self) -> bool {
+        use crate::util::space::{cross,distance,dot,norm,unit};
+        let [a,b] = self.domain();
+        let ((p,dp),(q,dq)) = (self.d1(a),self.d1(b));
+        let reach = self.poles.iter().map(|&x| distance(x,self.poles[0])).fold(0.,f64::max);
+        distance(p,q) <= 1e-9*reach && norm(cross(unit(dp),unit(dq))) <= 1e-9 && dot(dp,dq) > 0.
+    }
+    /// **The curve read round its domain**, where it closes smoothly (`closes`): clamped over its
+    /// domain (`segment`), the same points at the same parameters, its last pole put on its first so
+    /// its ends are one point exactly, and `periodic`. None where it does not close so: a curve whose
+    /// ends meet at a corner has a vertex there.
+    pub fn looped(&self) -> Option<BSpline> {
+        if !self.closes() { return None }
+        let mut round = BSpline {periodic:true,..self.segment(self.domain())};
+        let first = round.poles[0];
+        *round.poles.last_mut().expect("poles") = first;
+        Some(round)
+    }
+    /// The width of its domain: a periodic curve's period.
+    pub fn width(&self) -> f64 { let [a,b] = self.domain(); b-a }
+    /// **`t` read on the domain**: taken round it by whole widths where the curve is periodic,
+    /// else clamped into it.
+    pub fn wrapped(&self,t: f64) -> f64 {
+        let [a,b] = self.domain();
+        if self.periodic && !(t >= a && t <= b) && t.is_finite() { around(t,a,b-a) } else { t.clamp(a,b) }
+    }
+    /// Whether the stretch `[a, b]` of a periodic curve leaves its domain: past its seam, or a
+    /// turn on, where what is read off its knots and poles is read on the stretch moved back
+    /// (`on_domain`) or on its own spline (`segment`).
+    pub fn leaves(&self,[a,b]: [f64;2]) -> bool {
+        let [lo,hi] = self.domain();
+        self.periodic && !(a.min(b) >= lo && a.max(b) <= hi)
+    }
+    /// **A stretch of a periodic curve moved back onto its domain**: `[a, b]` moved by whole turns
+    /// to start within it, and how far it was moved — within the domain still, the same points
+    /// read off its knots and poles there; reaching past its end even so, a stretch across the seam,
+    /// read on its own spline (`segment`). None for a curve not periodic.
+    pub fn on_domain(&self,[a,b]: [f64;2]) -> Option<([f64;2],f64)> {
+        let ([lo,_],w) = (self.domain(),self.width());
+        let shift = ((a.min(b)-lo)/w).floor()*w;
+        self.periodic.then_some(([a-shift,b-shift],shift))
+    }
+    /// **A periodic curve set out over `[a, b]`**: a copy of it for each turn the stretch reaches,
+    /// end to end, the knot between two of full multiplicity but one (a rational copy's weights
+    /// scaled so the shared pole weighs one thing) — the same point at every parameter of the
+    /// stretch, on a curve that is not periodic and whose domain holds it. Itself where it is not
+    /// periodic.
+    pub fn unrolled(&self,[a,b]: [f64;2]) -> BSpline {
+        if !self.periodic { return self.clone() }
+        let ([lo,_],w,d) = (self.domain(),self.width(),self.degree);
+        // (clamped over its domain, as `looped` leaves it)
+        let one = self.segment(self.domain());
+        let first = ((a.min(b)-lo)/w).floor();
+        let turns = (((a.max(b)-lo)/w).ceil()-first).max(1.) as usize;
+        let mut knots: Vec<f64> = one.knots.iter().map(|&k| k+first*w).collect();
+        let (mut poles,mut weights) = (one.poles.clone(),one.weights.clone());
+        for t in 1..turns {
+            let shift = (first+t as f64)*w;
+            knots.pop();
+            knots.extend(one.knots[d+1..].iter().map(|&k| k+shift));
+            poles.extend(&one.poles[1..]);
+            if let (Some(ws),Some(w1)) = (&mut weights,&one.weights) {
+                let f = ws[ws.len()-1]/w1[0];
+                ws.extend(w1[1..].iter().map(|&x| f*x));
+            }
+        }
+        BSpline {degree:d,knots,poles,weights,periodic:false}
+    }
     /// Bounds on `|C′|` and `|C″|` over the whole domain (`derivative_bounds`); none for a rational
     /// curve.
     pub fn derivative_bounds(&self) -> Option<[f64;2]> {
@@ -94,12 +176,14 @@ impl BSpline {
         if !(t > lo && t < hi) { return self.clone() }
         let (mut knots,mut h) = (self.knots.clone(),self.lifted());
         insert(&mut knots,&mut h,self.degree,t);
-        self.dropped(knots,h)
+        BSpline {periodic:self.periodic,..self.dropped(knots,h)}
     }
-    /// The curve over `[a, b]` (within its domain) alone, exactly (`segment`): the same points at
-    /// the same parameters, clamped there; a rational one's in homogeneous coordinates.
+    /// The curve over `[a, b]` (within its domain, or a periodic curve's anywhere, `unrolled`)
+    /// alone, exactly (`segment`): the same points at the same parameters, clamped there; a
+    /// rational one's in homogeneous coordinates. Not periodic.
     pub fn segment(&self,[a,b]: [f64;2]) -> BSpline {
         let [lo,hi] = self.domain();
+        if self.leaves([a,b]) { return self.unrolled([a,b]).segment([a,b]) }
         let (knots,h) = segment(&self.knots,&self.lifted(),self.degree,a.max(lo),b.min(hi));
         self.dropped(knots,h)
     }
@@ -113,24 +197,27 @@ impl BSpline {
     fn dropped(&self,knots: Vec<f64>,h: Vec<Vec<[f64;4]>>) -> BSpline {
         let poles = h.iter().map(|r| [r[0][0]/r[0][3],r[0][1]/r[0][3],r[0][2]/r[0][3]]).collect();
         let weights = self.weights.is_some().then(|| h.iter().map(|r| r[0][3]).collect());
-        BSpline {degree:self.degree,knots,poles,weights}
+        BSpline {degree:self.degree,knots,poles,weights,periodic:false}
     }
-    /// The distinct knots strictly inside `[a, b]`, where the curve's third derivative may jump.
+    /// The distinct knots strictly inside `[a, b]`, where the curve's third derivative may jump: a
+    /// periodic curve's, its seam among them, round every turn the stretch reaches.
     pub fn breaks(&self,[a,b]: [f64;2]) -> Vec<f64> {
+        if self.periodic { return self.unrolled([a,b]).breaks([a,b]) }
         let mut out: Vec<f64> = self.knots.iter().copied().filter(|&k| k > a && k < b).collect();
         out.dedup();
         out
     }
     fn span(&self,t: f64) -> usize { span(self.degree,&self.knots,self.poles.len(),t) }
-    /// `C`, `C'`, `C''` at `t` (clamped into the domain).
+    /// `C`, `C'`, `C''` at `t` (clamped into the domain, or taken round it, `wrapped`).
     pub fn d2(&self,t: f64) -> (V,V,V) { let [x,d,dd] = self.ders(t,2); (x,d,dd) }
-    /// `C`, `C'` at `t` (clamped into the domain): `d2`'s, its second derivative not read.
+    /// `C`, `C'` at `t` (clamped into the domain, or taken round it): `d2`'s, its second derivative
+    /// not read.
     pub fn d1(&self,t: f64) -> (V,V) { let [x,d,_] = self.ders(t,1); (x,d) }
-    /// `C` and its derivatives up to order `n` (at most 2; zero past it) at `t`, clamped.
+    /// `C` and its derivatives up to order `n` (at most 2; zero past it) at `t`, read on the domain
+    /// (`wrapped`).
     fn ders(&self,t: f64,n: usize) -> [V;3] {
         let p = self.degree;
-        let [a,b] = self.domain();
-        with_basis(p,&self.knots,self.poles.len(),t.clamp(a,b),n,|s,ders| {
+        with_basis(p,&self.knots,self.poles.len(),self.wrapped(t),n,|s,ders| {
             if let Some(w) = &self.weights {
                 let (mut out,mut ws) = ([[0.;3];3],[0.;3]);
                 for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
@@ -153,13 +240,13 @@ impl BSpline {
         })
     }
     pub fn point(&self,t: f64) -> V { self.ders(t,0)[0] }
-    /// The curve's point at `t` in homogeneous coordinates (clamped): `(Σ N w P, Σ N w)`, every
-    /// weight one for a curve not rational. Polynomial in `t` over each knot span, of the curve's
-    /// degree, where the point itself is a quotient (`query`'s meridians read it so).
+    /// The curve's point at `t` in homogeneous coordinates (read on the domain, `wrapped`):
+    /// `(Σ N w P, Σ N w)`, every weight one for a curve not rational. Polynomial in `t` over each
+    /// knot span, of the curve's degree, where the point itself is a quotient (`query`'s meridians
+    /// read it so).
     pub fn homogeneous(&self,t: f64) -> (V,f64) {
         let p = self.degree;
-        let [a,b] = self.domain();
-        with_basis(p,&self.knots,self.poles.len(),t.clamp(a,b),0,|s,ders| {
+        with_basis(p,&self.knots,self.poles.len(),self.wrapped(t),0,|s,ders| {
             let (mut out,mut w) = ([0.;3],0.);
             for (j,&n) in ders[0].iter().enumerate().take(p+1) {
                 let k = s-p+j;
@@ -185,6 +272,10 @@ impl BSpline {
     /// The poles whose basis reaches `[a, b]` (clamped into the domain): their hull holds the curve
     /// there.
     pub fn poles_over(&self,[a,b]: [f64;2]) -> &[V] {
+        // (a periodic curve's stretch moved back onto its domain, and across its seam every pole)
+        if let Some(([a,b],_)) = self.on_domain([a,b]).filter(|_| self.leaves([a,b])) {
+            return if self.leaves([a,b]) { &self.poles } else { self.poles_over([a,b]) }
+        }
         &self.poles[self.span(a.min(b))-self.degree..=self.span(a.max(b))]
     }
     /// The parameter of the curve's point nearest `p`: the nearest of samples across every knot
@@ -281,14 +372,14 @@ impl BSpline {
         t
     }
     /// The foot of `p` on the curve found by Newton on (C − p)·C' from `t` alone (a local search:
-    /// the nearest where `t` is nearest it). **Where Newton's curvature `|C'|² + (C − p)·C''` is no
+    /// the nearest where `t` is nearest it; a periodic curve's stepping round its seam). **Where Newton's curvature `|C'|² + (C − p)·C''` is no
     /// longer positive, the step is Gauss–Newton's (`|C'|²` alone), which still descends** (#1013):
     /// a curve that barely moves with its parameter and bends hard there — a sheet's iso line beside
     /// the fold of its net, `x = s²` — has it negative a step from its end, where the search was left
     /// standing, the foot of a point inside the curve read at the end, 3e-3 off.
     pub fn refined(&self,p: V,t: f64) -> f64 {
-        let [a,z] = self.domain();
-        let mut t = t.clamp(a,z);
+        let width = self.width();
+        let mut t = self.wrapped(t);
         for _ in 0..20 {
             let (x,d,dd) = self.d2(t);
             let e = crate::util::space::sub(x,p);
@@ -297,8 +388,8 @@ impl BSpline {
             let h = speed+crate::util::space::dot(e,dd);
             let h = if h > 0. { h } else { speed };
             if !(h > 0.) { break }
-            let next = (t-g/h).clamp(a,z);
-            if (next-t).abs() <= 1e-15*(z-a) { t = next; break }
+            let next = self.wrapped(t-g/h);
+            if (next-t).abs() <= 1e-15*width { t = next; break }
             t = next;
         }
         t
@@ -511,7 +602,7 @@ pub fn interpolate(pts: &[V],t: &[f64],degree: usize) -> Option<BSpline> {
     let m = pts.len();
     let degree = degree.min(m.checked_sub(1)?);
     if degree == 0 || t.len() != m || t.windows(2).any(|w| !(w[1] > w[0])) { return None }
-    collocated(BSpline {degree,knots:averaged(t,degree),poles:vec![[0.;3];m],weights:None},pts,t)
+    collocated(BSpline {degree,knots:averaged(t,degree),poles:vec![[0.;3];m],weights:None,periodic:false},pts,t)
 }
 
 /// The B-spline of `degree` on the clamped `knots` through `f` at their Greville abscissae,
@@ -529,7 +620,7 @@ pub fn interpolate_on(f: &dyn Fn(f64) -> V,degree: usize,knots: Vec<f64>) -> Opt
     let m = knots.len()-degree-1;
     let t: Vec<f64> = (0..m).map(|i| greville(&knots,degree,i)).collect();
     let pts: Vec<V> = t.iter().map(|&t| f(t)).collect();
-    collocated(BSpline {degree,knots,poles:vec![[0.;3];m],weights:None},&pts,&t)
+    collocated(BSpline {degree,knots,poles:vec![[0.;3];m],weights:None,periodic:false},&pts,&t)
 }
 
 /// The Greville abscissa of pole `i` of a B-spline of `degree` on `knots`: the mean of the
@@ -577,7 +668,7 @@ pub fn arc(f: &Frame,r: f64,[a0,a1]: [f64;2]) -> BSpline {
         weights.extend([w,1.]);
         knots.extend(std::iter::repeat_n(end,if k+1 == n { 3 } else { 2 }));
     }
-    BSpline {degree:2,knots,poles,weights:Some(weights)}
+    BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
 }
 
 /// The turn `arc` makes over `[a0, a1]` (at most a whole one), its spans (a quarter turn each or
@@ -777,6 +868,24 @@ impl Net {
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         [[self.uknots[self.du],self.uknots[nu]],[self.vknots[self.dv],self.vknots[nv]]]
     }
+    /// **Whether it closes on itself along `u`**: clamped along `u`, its first row of poles its
+    /// last, point for point, and across each pair of them its tangent one way, to a thousandth of a
+    /// radian as the STEP reader asks of a closed sheet (a crease there is no period) — a periodic
+    /// curve swept (`BSpline::looped`), a closed sheet as a file writes it — so a foot read past
+    /// either end of `u` stands on it a domain's width round.
+    pub fn closes_u(&self) -> bool {
+        use crate::util::space::{cross,norm,sub};
+        let last = self.poles.len()-1;
+        if last < 2 || !clamped(&self.uknots,self.du) || self.poles[0] != self.poles[last] { return false }
+        if self.weights.as_ref().is_some_and(|w| w[0] != w[last]) { return false }
+        // (a clamped net's tangent across its end runs from its end pole to the next: none where
+        // they coincide, a pole's row)
+        (0..self.poles[0].len()).all(|j| {
+            let (a,z) = (sub(self.poles[1][j],self.poles[0][j]),sub(self.poles[last][j],self.poles[last-1][j]));
+            let (la,lz) = (norm(a),norm(z));
+            la == 0. || lz == 0. || norm(cross(a,z)) <= 1e-3*la*lz && crate::util::space::dot(a,z) > 0.
+        })
+    }
     /// `S`, `S_u`, `S_v` at `(u, v)`, clamped into the domain.
     pub fn d1(&self,u: f64,v: f64) -> (V,V,V) {
         let [[u0,u1],[v0,v1]] = self.domain();
@@ -853,12 +962,12 @@ impl Net {
     /// stands for where it is an end of a clamped net.
     pub fn column(&self,j: usize) -> BSpline {
         BSpline {degree:self.du,knots:self.uknots.clone(),poles:self.poles.iter().map(|row| row[j]).collect(),
-            weights:self.weights.as_ref().map(|w| w.iter().map(|row| row[j]).collect())}
+            weights:self.weights.as_ref().map(|w| w.iter().map(|row| row[j]).collect()),periodic:false}
     }
     /// The curve along `v` through the `i`th row of poles: the iso line at the `u` that row stands
     /// for where it is an end of a clamped net.
     pub fn row(&self,i: usize) -> BSpline {
-        BSpline {degree:self.dv,knots:self.vknots.clone(),poles:self.poles[i].clone(),weights:self.weights.as_ref().map(|w| w[i].clone())}
+        BSpline {degree:self.dv,knots:self.vknots.clone(),poles:self.poles[i].clone(),weights:self.weights.as_ref().map(|w| w[i].clone()),periodic:false}
     }
     /// `S`, `S_u`, `S_v`, `S_uu`, `S_uv`, `S_vv` at `(u, v)`, clamped into the domain.
     pub fn d2(&self,u: f64,v: f64) -> [V;6] {
@@ -924,8 +1033,7 @@ impl Net {
         if next.du != du || next.dv != self.dv || self.weights.is_some() != next.weights.is_some() { return None }
         let same = |a: &[f64],b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x,y)| (x-y).abs() <= 1e-12*(1.+x.abs()));
         if !same(&self.vknots,&next.vknots) { return None }
-        let clamped = |k: &[f64]| k.len() > 2*du+2 && k[..=du].iter().all(|&x| x == k[0])
-            && k[k.len()-du-1..].iter().all(|&x| x == k[k.len()-1]);
+        let clamped = |k: &[f64]| k.len() > 2*du+2 && clamped(k,du);
         if !clamped(&self.uknots) || !clamped(&next.uknots) { return None }
         let (last,first) = (self.poles.last()?,&next.poles[0]);
         let apart = |(p,q): (&V,&V)| crate::util::space::distance(*p,*q) > tol;
@@ -1028,21 +1136,58 @@ pub fn fit_net(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,
 
 /// `fit_net`, with how far the net misses between its columns (along `u`) and between its rows
 /// (along `v`) apart, so a caller refining it again grows only the way that misses.
-pub fn fit_net_each(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,mut nu: usize,mut nv: usize,tol: f64) -> Option<(Net,f64,f64)> {
+pub fn fit_net_each(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,tol: f64) -> Option<(Net,f64,f64)> {
+    doubled(f,du,dv,nu,nv,tol).map(|d| (d.net,d.across.into_iter().fold(0.,f64::max),d.ev))
+}
+
+/// What `fit_net` settles on: the net, its sites each way, how far it misses along each stretch of
+/// `u` (the worst over its rows) and between its rows.
+struct Doubled { net: Net,tu: Vec<f64>,tv: Vec<f64>,across: Vec<f64>,ev: f64 }
+
+/// `fit_net`'s doubling: the sites doubled each way that misses, until neither does or each is at
+/// its most.
+fn doubled(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,mut nu: usize,mut nv: usize,tol: f64) -> Option<Doubled> {
     loop {
         let tu: Vec<f64> = (0..=nu).map(|i| i as f64/nu as f64).collect();
         let tv: Vec<f64> = (0..=nv).map(|j| j as f64/nv as f64).collect();
-        // each row along u, then each column of their poles along v
-        let rows: Vec<BSpline> = tv.iter().map(|&v| interpolate(&tu.iter().map(|&u| f(u,v)).collect::<Vec<_>>(),&tu,du))
-            .collect::<Option<_>>()?;
-        let net = net_of_rows(&rows,&tv,dv)?;
-        let (across,ev) = net_misses(&net,f,&tu,&tv);
-        let eu = across.into_iter().fold(0.,f64::max);
+        let (net,across,ev) = net_through(f,du,dv,&tu,&tv)?;
+        let eu = across.iter().copied().fold(0.,f64::max);
         let (grow_u,grow_v) = (eu > tol && nu < 1024,ev > tol && nv < 512);
-        if !grow_u && !grow_v { return Some((net,eu,ev)) }
+        if !grow_u && !grow_v { return Some(Doubled {net,tu,tv,across,ev}) }
         if grow_u { nu *= 2; }
         if grow_v { nv *= 2; }
     }
+}
+
+/// **`fit_net`, then halved along `u` only where it still misses** (`refined_after`, to at most
+/// `most` stretches): every stretch doubled as `fit_net` doubles them, and where that stops short
+/// at its most, each stretch that misses halved again until none does — a surface smooth but for a
+/// few lines across `u` where it is no more than once continuous (a chamfer's flat along a cubic
+/// spline, whose parallel curve's speed follows the spline's curvature, whose rate jumps at each
+/// knot) fitted fine at those lines, where doubling every stretch stopped 14 times short. A surface
+/// `fit_net` fits is fitted as it fits it. The fit and the error it measured.
+pub fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,most: usize,tol: f64)
+    -> Option<(Net,f64)> {
+    let Doubled {net,tu,tv,across,ev} = doubled(f,du,dv,nu,nv,tol)?;
+    let eu = across.iter().copied().fold(0.,f64::max);
+    if !(eu > tol) { return Some((net,eu.max(ev))) }
+    // (halved from the sites the doubling ended on, its misses there already read)
+    let ((net,ev),_,eu) = refined_after(tu,((net,ev),across),most,tol,|ts: &[f64]| {
+        net_through(f,du,dv,ts,&tv).map(|(net,across,ev)| ((net,ev),across))
+    })?;
+    Some((net,eu.max(ev)))
+}
+
+/// The net through `f` at the sites `tu` × `tv`: each row along `u` the curve of degree `du` through
+/// its sites, then each column of their poles along `v` (`net_of_rows`); and how far it misses
+/// between each two of `tu` (the worst along each stretch) and between each two rows
+/// (`net_misses`).
+fn net_through(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,tu: &[f64],tv: &[f64]) -> Option<(Net,Vec<f64>,f64)> {
+    let rows: Vec<BSpline> = tv.iter().map(|&v| interpolate(&tu.iter().map(|&u| f(u,v)).collect::<Vec<_>>(),tu,du))
+        .collect::<Option<_>>()?;
+    let net = net_of_rows(&rows,tv,dv)?;
+    let (across,ev) = net_misses(&net,f,tu,tv);
+    Some((net,across,ev))
 }
 
 /// The net whose rows along `u` are `rows` (on one knot vector), read at `tv` along `v`: each
@@ -1076,10 +1221,19 @@ pub fn fit_refined<T>(start: usize,most: usize,tol: f64,fit: impl FnMut(&[f64]) 
 
 /// `fit_refined` from the sites `ts` (rising, over `[0, 1]`): a second fit over the sites a first
 /// settled on, refined where it misses in turn.
-pub fn fit_refined_from<T>(mut ts: Vec<f64>,most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+pub fn fit_refined_from<T>(ts: Vec<f64>,most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
     -> Option<(T,Vec<f64>,f64)> {
+    let first = fit(&ts)?;
+    refined_after(ts,first,most,tol,fit)
+}
+
+/// `fit_refined_from` from a fit through the sites `ts` already read (`first`: what was fitted and
+/// how far it misses between each two).
+pub fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+    -> Option<(T,Vec<f64>,f64)> {
+    let mut read = Some(first);
     loop {
-        let (out,misses) = fit(&ts)?;
+        let (out,misses) = match read.take() { Some(x) => x,None => fit(&ts)? };
         let worst = misses.iter().copied().fold(0.,f64::max);
         if !(worst > tol) || ts.len() > most { return Some((out,ts,worst)) }
         let mut next = vec![ts[0]];
@@ -1111,7 +1265,7 @@ impl BSpline {
     pub fn joined(&self,next: &BSpline,tol: f64) -> Option<BSpline> {
         let d = self.degree;
         if next.degree != d || self.weights.is_some() || next.weights.is_some() { return None }
-        let clamped = |k: &[f64]| k.len() > 2*d+2 && k[..=d].iter().all(|&x| x == k[0]) && k[k.len()-d-1..].iter().all(|&x| x == k[k.len()-1]);
+        let clamped = |k: &[f64]| k.len() > 2*d+2 && clamped(k,d);
         if !clamped(&self.knots) || !clamped(&next.knots) { return None }
         if crate::util::space::distance(*self.poles.last()?,next.poles[0]) > tol { return None }
         let shift = self.knots[self.knots.len()-1]-next.knots[0];
@@ -1119,7 +1273,7 @@ impl BSpline {
         knots.extend(next.knots[d+1..].iter().map(|&k| k+shift));
         let mut poles = self.poles.clone();
         poles.extend(&next.poles[1..]);
-        Some(BSpline {degree:d,knots,poles,weights:None})
+        Some(BSpline {degree:d,knots,poles,weights:None,periodic:false})
     }
 }
 
@@ -1132,7 +1286,7 @@ impl BSpline {
         let knots = self.knots.iter().rev().map(|&k| if k == a { b } else if k == b { a } else { a+b-k }).collect();
         let poles = self.poles.iter().rev().copied().collect();
         let weights = self.weights.as_ref().map(|w| w.iter().rev().copied().collect());
-        BSpline {degree:self.degree,knots,poles,weights}
+        BSpline {degree:self.degree,knots,poles,weights,periodic:self.periodic}
     }
     /// **The same curve over `[a, b]`**: its knots carried there by the affine map of its domain
     /// onto it, the ends exactly `a` and `b`, the poles untouched.
@@ -1153,7 +1307,7 @@ impl BSpline {
         if self.degree+by > MAX_DEGREE { return Err(format!("a B-spline raised past degree {MAX_DEGREE}")) }
         let c = self.segment(self.domain());
         let (knots,h) = elevate(&c.knots,&c.lifted(),c.degree,by);
-        Ok(BSpline {degree:c.degree+by,..c.dropped(knots,h)})
+        Ok(BSpline {degree:c.degree+by,periodic:self.periodic,..c.dropped(knots,h)})
     }
 }
 

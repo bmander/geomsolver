@@ -9,7 +9,7 @@
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{around,tolerance,Curve,Frame,Offset,Surface,Uv,V};
-use super::nurbs::{fit_curve,fit_net,BSpline,Net};
+use super::nurbs::{fit_curve,fit_net_refined,BSpline,Net};
 use super::query::Located;
 use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
@@ -2305,7 +2305,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
         }
     }
     let bar = tol.max(1e-7*b.size());
-    let (net,net_err) = fit_net(&flat,3,3,64,4,tol).ok_or("the flat could not be fitted")?;
+    let (net,net_err) = fit_net_refined(&flat,3,3,64,4,CANAL_MOST,tol).ok_or("the flat could not be fitted")?;
     if net_err > bar { return Err(format!("the flat between {names} misses its fit by {net_err:e}")); }
     let middle = frame_at(0.5).0;
     let reversed = [face_a.reversed,face_b.reversed];
