@@ -329,7 +329,48 @@ pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2
         let found: Vec<(f64,V)> = roots.into_iter().filter_map(|(t,_)| { let q = other.point(t); on(q).map(|_| (t,q)) }).collect();
         Ok(Some(tangential(carrier,other,over,found,tol)))
     };
+    // a traced curve of two algebraic surfaces is where they meet: it crosses a line or a conic
+    // where that meets both, so the carrier's roots on each surface in closed form, kept where
+    // they lie within the reach of the trace inside its stretch — no search along the trace, which
+    // a plane tangent to both surfaces where the trace ends (a bull-nose's round turned, touching
+    // its floor) reads only box by box down to the tolerance
+    let traced = |carrier: &Curve,span: [f64;2],other: &Curve,over: [f64;2]| -> Option<Vec<(f64,V)>> {
+        let Curve::Traced(tr) = other else { return None };
+        if degree(&tr.a).is_none() || degree(&tr.b).is_none() { return None }
+        // (the carrier read past its ends by the reach, as the trace's roots on its plane are kept)
+        let slack = reach/carrier.speed().max(1e-300);
+        let wide = [span[0]-slack,span[1]+slack];
+        let mut found: Vec<(f64,V)> = Vec::new();
+        let mut along = 0;
+        for s in [&tr.a,&tr.b] {
+            let roots = match curve_surface(carrier,wide,s,tol) {
+                Meets::At(roots) => roots,
+                Meets::Along => { along += 1; continue }
+                Meets::Refused(_) => return None,
+            };
+            for (u,_) in roots {
+                let q = carrier.point(u);
+                let t = other.inverse(q);
+                let slack = reach/norm(other.d1(t).1).max(1e-300);
+                if t < over[0]-slack || t > over[1]+slack { continue }
+                let p = other.point(t.clamp(over[0],over[1]));
+                if distance(p,q) > reach || found.iter().any(|x| distance(x.1,p) <= tol) { continue }
+                found.push((t.clamp(over[0],over[1]),p));
+            }
+        }
+        // (a carrier lying in both is along the trace: read as before)
+        (along < 2).then(|| tangential(carrier,other,over,found,tol))
+    };
     let carries = |c: &Curve| matches!(c,Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..));
+    if let Some(found) = match (a,b) {
+        (_,b) if carries(b) => traced(b,tb,a,ta),
+        (a,_) if carries(a) => traced(a,ta,b,tb).map(|found| found.into_iter().map(|(_,q)| {
+            let mut t = a.inverse(q);
+            if let Some(period) = a.period() { t = super::geom::around(t,ta[0],period); }
+            (t,q)
+        }).collect()),
+        _ => None,
+    } { return Ok(Some(found)) }
     match (a,b) {
         (_,b) if carries(b) => carried(b,tb,a,ta),
         (a,_) if carries(a) => {

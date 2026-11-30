@@ -685,8 +685,10 @@ fn the_bull_nose_turned_partway_stops_inside_the_ring() {
 /// - The round's meeting with itself at the other pose is such a curve, ending on that circle where
 ///   the sector's three surfaces meet. Read against the circle's plane, it is a double root no
 ///   search proves ("where a traced … meets a plane was not proved").
-/// - It is read against the circle's cylinder instead, which crosses the round square
-///   (`query::crossings_in`).
+/// - It was read against the circle's cylinder instead, which crosses the round square; it is now
+///   read as the circle against the trace's two tori, in closed form (`query::crossings_in`): the
+///   circle lies in the one and touches the other, a run the closed form's Taylor model proves —
+///   on the plane, beside the tori's tangency, the search read some sixty thousand boxes a trace.
 ///
 /// The ring loses the closed form of `the_bull_nose_turned_partway_stops_inside_the_ring`, to 1e-9.
 #[test]
