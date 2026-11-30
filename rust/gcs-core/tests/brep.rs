@@ -2882,7 +2882,13 @@ fn a_spline_closed_with_no_corner_is_read_round() {
             assert!(!piece.periodic);
             assert_eq!(piece.domain(),span);
             for k in 0..=32 { let t = span[0]+(span[1]-span[0])*k as f64/32.; near(piece.point(t),round.point(t),bar*10.); }
-            assert!(round.breaks(span).iter().any(|&t| t == hi || t == lo),"{span:?}: {:?}",round.breaks(span));
+            // (the knots a turn on, and the seam where the stretch crosses one)
+            let breaks = round.breaks(span);
+            let seams: Vec<f64> = (-3..=3).map(|n| lo+n as f64*w).filter(|&x| x > span[0] && x < span[1]).collect();
+            assert!(seams.iter().all(|x| breaks.contains(x)),"{span:?}: {breaks:?}");
+            let inner = round.knots.iter().copied().filter(|&k| k > lo && k < hi).collect::<Vec<f64>>();
+            assert!(inner.iter().all(|&k| (-3..=3).map(|n| k+n as f64*w).filter(|&x| x > span[0] && x < span[1])
+                .all(|x| breaks.contains(&x))),"{span:?}: {breaks:?}");
             assert_eq!(round.poles_over(span).len(),round.poles.len());
         }
         let three = round.unrolled([lo-w,hi+w]);

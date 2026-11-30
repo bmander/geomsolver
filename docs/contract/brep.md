@@ -1164,9 +1164,11 @@ whole round its rim, its strips seamed at the spline's seam — and its offset (
 spline's sheet) closes along `u` (`Net::closes_u`, its first row of poles its last), **a foot on a
 sheet so closed taken round it** (`continued_foot`), never onto its end spans' polynomials: a warm
 start carried once round the loop ran off the sheet's end, a chamfer's leg read 2e-7 off its face.
-A chamfer's flat is fitted halved only where it misses (`nurbs::fit_net_refined`): along a cubic
-its legs are once continuous at each knot (the parallel curve's speed follows the curvature, whose
-rate jumps there), where doubling every stretch stopped 14 times short of the bar. A spline a file
+A chamfer's flat is fitted as before, every stretch doubled, and where that stops short, halved
+again only where it still misses (`nurbs::fit_net_refined`): along a cubic its legs are once
+continuous at each knot (the parallel curve's speed follows the curvature, whose rate jumps there),
+where doubling every stretch stopped 14 times short of the bar; a flat doubling fits is fitted as it
+was. A spline a file
 gives is not read round (see the closed sheet below). An edge running round a periodic spline's
 seam is written to STEP on its own stretch (`segment`), the whole curve between its vertices being
 the other. Gates: `brep::a_spline_closed_with_no_corner_is_read_round`,

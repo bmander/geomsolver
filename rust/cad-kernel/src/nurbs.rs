@@ -1129,26 +1129,28 @@ pub fn fit_net_each(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,mut nu: usize,m
     }
 }
 
-/// **`fit_net` halved along `u` only where it misses** (`fit_refined`, from `nu` even stretches
-/// to at most `most`), doubled along `v` as `fit_net` is: a surface smooth but for a few lines
-/// across `u` where it is no more than once continuous — a chamfer's flat along a cubic spline,
-/// whose parallel curve's speed follows the spline's curvature, whose rate jumps at each knot —
-/// fitted fine at those lines alone, where doubling every stretch stopped 14 times short. The
-/// fit and the error it measured.
-pub fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,mut nv: usize,most: usize,tol: f64)
+/// **`fit_net`, then halved along `u` only where it still misses** (`fit_refined_from`, to at
+/// most `most` stretches): every stretch doubled as `fit_net` doubles them, and where that stops
+/// short at its most, each stretch that misses halved again until none does — a surface smooth but
+/// for a few lines across `u` where it is no more than once continuous (a chamfer's flat along a
+/// cubic spline, whose parallel curve's speed follows the spline's curvature, whose rate jumps at
+/// each knot) fitted fine at those lines, where doubling every stretch stopped 14 times short. A
+/// surface `fit_net` fits is fitted as it fits it. The fit and the error it measured.
+pub fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,most: usize,tol: f64)
     -> Option<(Net,f64)> {
-    loop {
-        let tv: Vec<f64> = (0..=nv).map(|j| j as f64/nv as f64).collect();
-        let ((net,ev),_,eu) = fit_refined(nu,most,tol,|ts: &[f64]| {
-            let rows: Vec<BSpline> = tv.iter().map(|&v| interpolate(&ts.iter().map(|&u| f(u,v)).collect::<Vec<_>>(),ts,du))
-                .collect::<Option<_>>()?;
-            let net = net_of_rows(&rows,&tv,dv)?;
-            let (across,ev) = net_misses(&net,f,ts,&tv);
-            Some(((net,ev),across))
-        })?;
-        if !(ev > tol) || nv >= 512 { return Some((net,eu.max(ev))) }
-        nv *= 2;
-    }
+    let (net,eu,ev) = fit_net_each(f,du,dv,nu,nv,tol)?;
+    if !(eu > tol) { return Some((net,eu.max(ev))) }
+    // (the sites the doubling ended on: as many as the net's poles each way, a fit through its sites)
+    let (nu,nv) = (net.poles.len()-1,net.poles[0].len()-1);
+    let tv: Vec<f64> = (0..=nv).map(|j| j as f64/nv as f64).collect();
+    let ((net,ev),_,eu) = fit_refined_from((0..=nu).map(|i| i as f64/nu as f64).collect(),most,tol,|ts: &[f64]| {
+        let rows: Vec<BSpline> = tv.iter().map(|&v| interpolate(&ts.iter().map(|&u| f(u,v)).collect::<Vec<_>>(),ts,du))
+            .collect::<Option<_>>()?;
+        let net = net_of_rows(&rows,&tv,dv)?;
+        let (across,ev) = net_misses(&net,f,ts,&tv);
+        Some(((net,ev),across))
+    })?;
+    Some((net,eu.max(ev)))
 }
 
 /// The net whose rows along `u` are `rows` (on one knot vector), read at `tv` along `v`: each
