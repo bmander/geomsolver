@@ -8,6 +8,41 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A meeting that leaves a seam and comes back to it from the same side is laid as edges within
+  half a period of their chords** (`boolean::unstrayed`). An edge's curve is read on a periodic
+  face on the branch nearest the line between its ends' parameters (`Pcurve::Inverse`); a stretch
+  of a meeting whose walk over either surface strays more than three eighths of a period from that
+  line is cut at its middle, at a vertex of its own, until none does. Two cylinders crossing
+  askew, a plate cross-drilled through its holes, and a coil united with a rod through it (brep-
+  bench's boolean/skew-cylinders-united, boolean/plate-cross-drilled-through-its-holes,
+  sweep/coil-united-with-a-leaning-rod) were refused with "a cylinder has a hole in no piece": a
+  stretch two hundred degrees round from the seam and back read a period off past its middle.
+- **An edge's walk over a face halves any step that turns a periodic parameter by more than an
+  eighth of its period** (`FaceCut::internal`): a circle passing 9e-5 from a ball's pole, walked in
+  32 steps, read as no turn round the pole (brep-bench's
+  singular/ball-dimpled-a-hair-from-its-cutters-pole, "a sphere's pieces do not close").
+- **A section carried by a slide or a screw is searched for meetings no edge crosses**
+  (`ssi::derivative_bounds`, now public, bounds a `Blend` of lines, circles, ellipses or polynomial
+  splines in closed form; `ssi::searched_over`). Walked over its own patch against an analytic
+  surface's signed distance, a coil's tube is met by a rod passing through it in every loop, where
+  only the loop crossing the tube's seam was found and the union was built 1.5e-3 off.
+- **A cone's apex another surface touches there alone traces nothing** (`ssi::apex_alone`): where
+  the other's tangent plane at the apex leaves every generator of the nappe to one side by more
+  than `SHALLOW`, the apex is a point met, known to the search for unseen meetings. A cone stood
+  on its apex, leaning, on a block's top or a ball (brep-bench's
+  tangent/wide-cone-tip-on-a-block-aslant, tangent/cone-tip-on-a-ball-aslant) was refused: the
+  trace from the apex marched along a cross of gradients the apex does not have.
+- **A trace's end gives way in its fit only to a seed at its own place** (`ssi::fitted`): a grid
+  seed a quarter of a step inside a touch took the touch's place, and two branches of a saddle's
+  meeting with its tangent plane ended 0.013 short of it (brep-bench's
+  singular/saddle-drum-cut-level-through-its-saddle).
+- **A sheet lying on another surface is that surface** (`ssi::same`): two flat nets in one plane
+  however parameterised; a net on a cylinder or a ball, `W² F(S)` bounded over each span from its
+  Chebyshev points; a line along a cylinder's axis at its radius carried round or along it (a
+  thread's crest on its shank). brep-bench's nurbs/flat-bspline-slabs-united,
+  nurbs/drum-in-a-nurbs-sleeve and boolean/thread-crest-on-the-shank-across-its-runout were
+  refused as two surfaces meeting at no angle.
+
 ## [0.29.0] - 2026-11-30
 
 - **A spline closed on itself with no corner is periodic** (`BSpline::periodic`, a new field:

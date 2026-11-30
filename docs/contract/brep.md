@@ -175,6 +175,30 @@ A traced pair is seeded where edges cross faces; between analytic
 surfaces `ssi::unseen` then searches one face for curves no edge reaches (cells proved clear by
 the signed distance's Lipschitz and second-order bounds, else beside a known curve, else seeded),
 refusing what it cannot resolve: an untraced meeting is never read as none (issue #58).
+**A section carried by a slide or a screw is searched too** (`ssi::searched_over`,
+`coil_through_rod::`): its derivatives are bounded in closed form over any strip of `v`
+(`ssi::derivative_bounds`'s `blend_bounds`: the sections' rates turned by the carry, and the
+turn's own rate at most its angle times the length it turns; lines, circles, ellipses and
+polynomial splines), so it is walked against an analytic surface's signed distance — never the
+other way, its implicit no distance — over its own patch, `u` and `v` within `[0, 1]`: run on past
+its ends it meets what no trace, which keeps to the patch, follows. A coil's tube met by a rod
+through its turns crosses no edge in its loops but one; unsearched, they were none.
+**A cone's apex another surface touches there alone is a point met, not a seed** (`ssi::apex_alone`,
+`apex_touches::`): where the other's tangent plane at the apex leaves every generator of the nappe
+to one side by more than `SHALLOW` (`|A| − R > SHALLOW` in `generators`' terms), nothing is traced
+from it, and the search for unseen meetings knows it as a meeting point. The cone's gradient at
+its apex is no normal; marched from there, a trace left both surfaces and came back as a loop.
+**A trace's end gives way in its fit only to a seed at its own place** (`ssi::fitted`,
+`saddle_level::`): within the march's slack, `16 tol`, of it — a march landing past a patch's
+edge, the edge's crossing its end; any other end (a touch, a vertex) is kept beside a seed near it.
+**A meeting's stretch is laid as edges each within reach of its chord on every periodic surface it
+lies on** (`boolean::unstrayed`, `seam_returns::`): `Pcurve::Inverse` reads an edge on the branch
+nearest the line between its ends' parameters, so a stretch whose walk strays more than three
+eighths of a period from that line — a meeting leaving a cylinder's seam and coming back to it on
+one side two hundred degrees round — is cut at its middle at a vertex of its own, until none does.
+And an edge's walk over a face (`FaceCut::internal`) halves a step that turns a periodic
+parameter by more than an eighth of its period: beside a pole that parameter turns as fast as the
+curve's distance from the pole is small (a dimple's rim 9e-5 from the cutter's pole).
 **What it cannot resolve off either face is none of theirs** (#961, `Located::face_clear`): the
 search keeps to the face's box of parameters, grown past its edges (a cone's past its apex, onto
 the other nappe), and to the box every face on the two surfaces fills, so it reaches where both
@@ -822,7 +846,17 @@ past the ends read on those, not on a net held at its edge. **A sheet is the she
 (`ssi::same`): two nets of the same degrees, knots and weights whose poles stand within `tol` are
 one surface, and so are two whose nets over the domain they share are (`Net::segment`, after nine
 of its points agree) — a net and itself carried on, so the Boolean reads a strip and the face it
-lies on as coincident. A reparameterised net is not recognised. **An edge lying along a face
+lies on as coincident. A reparameterised net is not recognised, but **a sheet lying on another
+surface is that surface** (brep-bench's nurbs/flat-bspline-slabs-united,
+nurbs/drum-in-a-nurbs-sleeve, boolean/thread-crest-on-the-shank-across-its-runout): two flat nets
+whose poles lie within `tol` of one plane, however parameterised (`nets_in_one_plane`, weights
+positive, so each sheet a convex combination of its poles); a net on a cylinder or a ball, where
+`W² F(S(u, v))` — `F` the quadric's implicit, `W` the net's weight — a polynomial of degrees
+`2 du` and `2 dv` on each span, read at its Chebyshev points and bounded over the span by their
+Lebesgue constants, puts the sheet within `tol` of it (`net_on_quadric`); a line along a
+cylinder's axis at its radius carried round or along that axis (`sheet_on_cylinder`, a thread's
+crest on its shank). Each is held to `same` and to what is not the surface by
+`sheets_on_surfaces::`. **An edge lying along a face
 crosses its edges where their enclosures say** (`query::enclosed_crossings`, which the Boolean
 reads where `query::crossings_in` has no closed form — `crossings_in` reads one curve against a
 surface carrying the other: a line's plane square to the face, an ellipse's plane, and a circle's
