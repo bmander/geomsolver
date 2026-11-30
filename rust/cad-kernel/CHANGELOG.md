@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.29.0] - 2026-11-30
+
 - **A spline closed on itself with no corner is periodic** (`BSpline::periodic`, a new field:
   **breaking** for a caller that writes a `BSpline` out field by field, who adds
   `periodic: false`). `BSpline::looped` reads a spline whose ends are one point with one tangent
