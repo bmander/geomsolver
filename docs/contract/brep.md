@@ -485,8 +485,15 @@ a swap made without its callers knowing:
   of both one-sided slopes, so a kink costs nothing (#812: a hand bound of nought across a gear
   flank's kink certified a crossing 1e-3 off the flank, and a 64-tooth gear's material cell read as
   out; `roots::a_crossing_beside_a_sheets_kink_is_read_on_the_sheet`). In one unknown, **the
-  interval slope**: a stretch is off where `0 ∉ g(m) + g'(X)(X − m)`, monotone — one root at most,
-  where its ends differ in sign, bisected within them — where `0 ∉ g'(X)`. Kantorovich's theorem
+  interval slope**: a stretch is off where `0 ∉ g(m) + g'(X)(X − m)`, or where the function's own
+  enclosure over it excludes nought (`Function::over`, a conic's form along it by its Taylor model,
+  `query::Taylored`), monotone — one root at most,
+  where its ends differ in sign, bisected within them — where `0 ∉ g'(X)`. Beside a touch of the
+  fourth order the slope's form spreads by the rate's enclosure, a constant times the stretch,
+  against a function rising as the fourth power of the way, and could exclude a stretch only as
+  narrow as the cube of its distance from the touch: a circle touching a torus (a bull-nose floor's
+  rim and the round's turned ring) read twelve thousand stretches round it, and reads a few dozen
+  by the Taylor model. Kantorovich's theorem
   and hand bounds on `|g'|`, `|g''|` stay behind the same boundary (`Kantorovich`, `Bounded`) so a
   search can be read both ways and held to the same roots
   (`enclosures::the_tests_behind_the_boundary_find_the_same_roots`); no curve–surface reading uses
@@ -867,8 +874,8 @@ surface carrying the other: a line's plane square to the face, an ellipse's plan
 plane — or its cylinder where the plane's reading is refused (#942 F3: a bull-nose's round touches
 its flat end's plane all along the circle they share, so a curve on the round reaching that circle
 touches the plane, a double root no search proves, and crosses the cylinder square; the plane first,
-since a helix about the circle's axis lies on its cylinder and crosses its plane;
-`solid_sweeps_examples::the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_ring`)
+since a helix about the circle's axis lies on its cylinder and crosses its plane), and a traced
+curve of two algebraic surfaces against each surface in the plane's stead (below)
 — its meetings' crossings still searched by
 `meeting::crossings` within their reach): where neither is a line or a conic, pairs of their
 stretches whose enclosures (`Enclosed`, a spline's poles
@@ -889,6 +896,25 @@ brep-bench's case is held to its volume integrated from the patch alone, section
 x, the ball's arc in each from its centre 1 under the patch on the plane y = 1, to 1e-7 (it agrees
 to 1.2e-8), in 0.3 s: `sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`, with
 `a_sheet_carried_on_is_the_same_sheet` and `splines_lying_in_a_face_cross_where_they_cross`.
+**A line or a conic crosses a traced curve of two algebraic surfaces where it meets both**
+(`query::crossings_in`): its roots on each surface in closed form, its stretch read past its ends by
+the reach, kept where they stand within the reach of the trace inside its stretch, one place once —
+no search along the trace — and an end of the trace standing within the reach of the carrier a
+crossing there, as an end on a surface is (`settled`): where the carrier touches one of the
+surfaces, the touch places its root only to about the square root of the tolerance, and a tray's
+rim circle, lying in the plane its fillet's cylinder touches where the fillet's trace ends, was
+crossed a hair beside that vertex, at the reach, or not at all, and the round across it refused
+(`round_onto_round::a_boss_across_a_trays_filled_wall_is_its_closed_form`). It is read on its plane
+(or cylinder) as above only where it lies in both surfaces, or where a reading is refused. On the plane, a trace whose two surfaces touch where
+it ends, and touch the plane there too, is a search no enclosure helps: the bull-nose's round
+turned (brep-bench's `swept/bull-nose-swung-partway-into-ring-sector`) meets its turned ring in a
+trace ending where both tori touch the floor's plane, and leaves the plane as the fourth power of
+the way along; its enclosures beside the tangency prove nothing wider than a few hundred-thousandths
+of its parameter, and fourteen such readings took four fifths of the build's search boxes and two
+thirds of its time. Read on the tori, the floor's circle lies in the one and touches the other, a
+run the closed form's Taylor model proves (`conic_algebraic`): the same 15 faces, volume and area,
+in 4.2 s for 6.5. `solid_sweeps_examples::the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_ring`
+is the gate.
 A minimum is a `util::roots::Least`, its place and its value named, never a pair.
 **A canal is its ball's arc across, exactly, and fitted along only where it misses**
 (`fillet::canal_fitted`, for `roll`, `roll_varying` and `spill`'s canal beyond a seam): each

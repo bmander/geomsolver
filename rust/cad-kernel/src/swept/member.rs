@@ -396,6 +396,9 @@ impl Swept<'_> {
             // hobbing (19 382 triangles, 28 s of 31)
             let back = pose.inverse().point(x);
             let (mut d,inside) = self.tool.signed_near(back);
+            // (the mesh's own signed distance, its side read at any depth: the distance from it
+            // within the sag is signed only for the bound below)
+            let signed = if inside { -d } else { d };
             if d > sag && inside { d = -d }
             if d < -sag { return Ok(true) }
             let h = 0.5*(hi-lo);
@@ -414,6 +417,14 @@ impl Swept<'_> {
                 }
             }
             if d-sag > reach { continue }
+            // **once a pose has left the point within the sag, a stretch that cannot hold one
+            // putting it inside by more is read no further**: the mesh's signed distance, which no
+            // pose over the stretch takes below its middle's less the reach, never proves `x` in
+            // there, so the stretch can only leave it unsettled again — the answer it leaves is
+            // already this one. A point a hair off the swept boundary, within the sag of the tool
+            // over a stretch of poses, was halved there down to `FINEST` until `MOST_READS` (each of
+            // the bull-nose's ten candidates spent 131 074 reads on its first site)
+            if near.is_some() && signed-reach >= -sag { continue }
             if h <= finest { near.get_or_insert(m); continue }
             let key = d-reach;
             for (lo,hi) in [(lo,m),(m,hi)] { pushed += 1; frontier.push(Stretch {key,order:pushed,lo,hi}) }

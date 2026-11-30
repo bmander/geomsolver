@@ -1761,6 +1761,14 @@ first, the deepest bound first (`member::Swept::member`): taken depth first, a p
 at the middle pose spent its reads halving the stretch before it, where it stood within the mesh's
 sag, and never read the one after, where it lay deep inside — the deepest points of the cell between
 the mill's top at its two end poses, slid 1.5 up a leaning way (`membership_reads_the_deepest_pose_first`).
+**Once a pose has left the point within the sag, a stretch that cannot put it inside by more is
+read no further** (`member::Swept::member`): the mesh's signed distance (its side read at any depth)
+at the stretch's middle, less the reach, bounds every pose over it, so a stretch where that is not
+below the sag's depth can only leave the point unsettled again, which it already is — the same
+answer, reached without halving the poses within the sag down to `FINEST` until `MOST_READS`. A
+candidate's sites a hair off the boundary (`closed::carries`) stand within the sag over a stretch of
+poses: each of the bull-nose's ten candidates swung partway into the ring sector spent 131 074 reads
+on its first site, half its build.
 
 Gates (`tests/swept_slid.rs`), against `V + |D| A` — the mill convex, so every line along the slide
 meets it once — `A` its shadow along the slide read apart from the kernel as `½ ∮ (x y′ − y x′)`
