@@ -2378,6 +2378,30 @@ where a hole's rim and the disc closing it are each a loop of that one edge, bot
 L-block's step, a notch parting a side, a box's top refused) is the gate, and brep-bench's 47
 delete cases its corpus.
 
+**Faces drafted are the wedges they sweep** (`brep::draft::drafted`; brep-bench's `draft/`
+cases).  A `Draft` is a pull, a point of the neutral plane square to it and an angle; a drafted
+face keeps the curve where it crosses that plane and leans there from the pull by the angle, its
+outward normal turned toward the pull (`draft::leaned`): a plane about its neutral line, a
+cylinder about an axis along the pull into the cone through its neutral circle; any other surface,
+a face square to the pull and an angle of a right angle or more are refused by name.  Faces on one
+surface are drafted as one.  The solid, each drafted surface and each face round a drafted one run
+on (`defeature::run_on`/`sheet`, as faces deleted are) part space into cells; a drafted face's
+**wedge** is the cells reached from its pieces — a piece outside its drafted surface moving the
+cell behind it, one inside the cell in front — across pieces that lie in the wedge (on the material
+side of its surface and outside its drafted one, or the reverse, read at a point inside the piece)
+and bound nothing of its sides: no face of the solid, none of its own drafted surfaces, and
+neither a face round it run on nor the drafted surface of one.  The result is the solid less every
+wedge into it and with every wedge out of it, so sides drafted until they close over a top meet in
+a ridge with nothing classified by shape (the cells past the ridge lie in both sides' wedges); a
+wedge reaching the unbounded cell, or a drafted face left between a cell kept and one not, is
+refused naming the face.  **Parted** (`Draft::parted`), each face has a drafted surface each side
+of the neutral plane, the far side's pulled back, and each wedge is read on its own side.  Pieces
+of a drafted surface are one face, and faces run on are healed into their sheets' pieces as faces
+deleted are (`defeature::laid_between`).  `tests/brep_draft.rs` holds brep-bench's 15 draft cases
+to their closed forms (a box's side; four sides in, out and about the middle; a boss, a hole and a
+pocket; a cross-drilled box; an L; rounds become cones, out and in; sides closing over the top of a
+box, an L and a T; a parted cylinder) and is the gate.
+
 **Offsets are the union of the pieces their points are nearest** (`brep::offset`; brep-bench's
 offset, shell and thicken cases).  A point outside a solid within `d` of it is nearest a point
 inside a face, on an edge or at a vertex, so the solid grown by `d` (`offset::grown`) is the solid

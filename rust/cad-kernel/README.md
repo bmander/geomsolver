@@ -31,6 +31,9 @@ it to crates.io; what changes in each release is in [CHANGELOG.md](CHANGELOG.md)
 - **Booleans:** union, cut and common. Intersections between analytic surfaces are closed forms
   wherever one exists, and traced otherwise. A meeting the kernel cannot resolve is refused, never
   read as none.
+- **Local edits:** faces deleted, the gap closed by the faces round them run on; and faces
+  drafted about a neutral plane (planes and cylinders, parted or not), the faces round them run on
+  or trimmed to meet them, sides drafted until they close over a top meeting in a ridge.
 - **Offsets:** a solid grown or shrunk by a distance, hollowed to a wall (open at some faces,
   inside or out), and a sheet thickened, with rounded or sharp joins, each built exactly as the
   union of its faces' normal sweeps and the tubes and balls between them.

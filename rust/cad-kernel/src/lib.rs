@@ -46,6 +46,7 @@ pub mod cubic;
 pub mod swept;
 pub mod offset;
 pub mod defeature;
+pub mod draft;
 pub mod turned;
 pub mod slid;
 pub mod trochoid;
