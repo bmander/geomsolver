@@ -2397,7 +2397,9 @@ wedge reaching the unbounded cell, or a drafted face left between a cell kept an
 refused naming the face.  **Parted** (`Draft::parted`), each face has a drafted surface each side
 of the neutral plane, the far side's pulled back, and each wedge is read on its own side.  Pieces
 of a drafted surface are one face, and faces run on are healed into their sheets' pieces as faces
-deleted are (`defeature::laid_between`).  `tests/brep_draft.rs` holds brep-bench's 15 draft cases
+deleted are (`defeature::selected`, the stages both share: `surface_classes`, `reach`,
+`run_on_sheets`, `hosts`).  Each piece's wedge is read at the point the arrangement placed it
+by (`Complex::inner`).  `tests/brep_draft.rs` holds brep-bench's 15 draft cases
 to their closed forms (a box's side; four sides in, out and about the middle; a boss, a hole and a
 pocket; a cross-drilled box; an L; rounds become cones, out and in; sides closing over the top of a
 box, an L and a T; a parted cylinder) and is the gate.

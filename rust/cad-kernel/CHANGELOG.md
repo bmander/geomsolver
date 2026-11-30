@@ -20,7 +20,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   until they close over a top and meet in a ridge (a hip roof, an L's and a T's arms) need nothing
   of their own. Every one of brep-bench's 15 `draft/` cases is built so, to its closed form, where
   each was a workaround before (a profile drafted as it was extruded, or a solid kept inside each
-  turned plane). `defeature::laid_between` is the healing both read.
+  turned plane). The stages faces deleted and faces drafted share — classes of faces on one surface, the
+  reach, the sheets run on, the healed selection — are one each in `defeature`, and a complex an
+  arrangement builds keeps the point inside each piece it placed the piece by (`Complex::inner`).
 
 ## [0.29.1] - 2026-11-30
 

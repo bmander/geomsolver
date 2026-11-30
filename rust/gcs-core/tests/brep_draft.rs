@@ -43,6 +43,11 @@ fn sides(b: &Brep) -> Vec<usize> {
     }).collect()
 }
 
+/// The prism `h` high on the polygon through `pts` (on z = 0).
+fn upright(pts: &[V], h: f64) -> Brep {
+    prism(&Profile { names: vec![], origin: [0.; 3], normal: [0., 0., 1.], loops: vec![poly(pts)] }, 0., h).unwrap()
+}
+
 /// The rounded rectangle from `lo` to `hi` at height `z`, its corners of radius `r`.
 fn rounded(lo: [f64; 2], hi: [f64; 2], r: f64, z: f64) -> Profile {
     let arc = |c: [f64; 2], from: f64| ProfileEdge::Arc {
@@ -116,9 +121,7 @@ fn a_cross_drilled_boxs_ends_drafted() {
 /// An L's six sides drafted 6°: the two at its concave corner meet where their planes cross.
 #[test]
 fn an_l_blocks_sides_drafted() {
-    let l = Profile { names: vec![], origin: [0.; 3], normal: [0., 0., 1.],
-        loops: vec![poly(&[[0., 0., 0.], [30., 0., 0.], [30., 10., 0.], [10., 10., 0.], [10., 25., 0.], [0., 25., 0.]])] };
-    let b = prism(&l, 0., 12.).unwrap();
+    let b = upright(&[[0., 0., 0.], [30., 0., 0.], [30., 10., 0.], [10., 10., 0.], [10., 25., 0.], [0., 25., 0.]], 12.);
     drafts_to(&b, &sides(&b), &up(0., 6.), 4593.026514919725, 2034.022842053666, 8);
 }
 
@@ -130,12 +133,10 @@ fn rounds_drafted_become_cones() {
     drafts_to(&b, &sides(&b), &up(0., 5.), 5463.267400412602, 2000.7496007461252, 10);
     let pocket = prism(&rounded([8., 8.], [32., 22.], 4., 5.), 0., 11.).unwrap();
     let b = combined(&block([0.; 3], [40., 30., 15.]), &pocket, Op::Cut, 0.).unwrap();
-    let walls: Vec<usize> = sides(&b).into_iter().filter(|&f| {
-        let p = b.faces[f].surface.point([0., 0.]);
-        !(p[0].abs() < 1e-9 || p[1].abs() < 1e-9 || (p[0] - 40.).abs() < 1e-9 || (p[1] - 30.).abs() < 1e-9)
-            || matches!(b.faces[f].surface, Surface::Cylinder(..))
-    }).collect();
-    assert_eq!(walls.len(), 8);
+    // its four walls, then its four rounded corners, each through the point 45° round it
+    let d = 4. * (1. - std::f64::consts::FRAC_1_SQRT_2);
+    let walls = through(&b, &[[20., 8., 10.], [32., 15., 10.], [20., 22., 10.], [8., 15., 10.],
+        [32. - d, 8. + d, 10.], [32. - d, 22. - d, 10.], [8. + d, 22. - d, 10.], [8. + d, 8. + d, 10.]]);
     drafts_to(&b, &walls, &up(5., 5.), 14466.913089757878, 5158.670564596014, 15);
 }
 
@@ -147,13 +148,10 @@ fn sides_drafted_until_they_close_over_the_top() {
     let b = block([0.; 3], [30., 10., 10.]);
     let out = drafts_to(&b, &sides(&b), &up(0., 30.), 1154.7005383792516, 900., 5);
     assert!(out.faces.iter().all(|f| matches!(f.surface, Surface::Plane(..))));
-    let section = |pts: &[V]| Profile { names: vec![], origin: [0.; 3], normal: [0., 0., 1.], loops: vec![poly(pts)] };
-    let l = section(&[[0., 0., 0.], [20., 0., 0.], [20., 5., 0.], [5., 5., 0.], [5., 15., 0.], [0., 15., 0.]]);
-    let l = prism(&l, 0., 8.).unwrap();
+    let l = upright(&[[0., 0., 0.], [20., 0., 0.], [20., 5., 0.], [5., 5., 0.], [5., 15., 0.], [0., 15., 0.]], 8.);
     drafts_to(&l, &sides(&l), &up(0., 30.), 306.7173305069887, 450., 7);
-    let t = section(&[[0., 0., 0.], [20., 0., 0.], [20., 4., 0.], [13., 4., 0.], [13., 16., 0.], [7., 16., 0.], [7., 4., 0.],
-        [0., 4., 0.]]);
-    let t = prism(&t, 0., 8.).unwrap();
+    let t = upright(&[[0., 0., 0.], [20., 0., 0.], [20., 4., 0.], [13., 4., 0.], [13., 16., 0.], [7., 16., 0.], [7., 4., 0.],
+        [0., 4., 0.]], 8.);
     drafts_to(&t, &sides(&t), &up(0., 45.), 182., 366.9604614807104, 9);
 }
 

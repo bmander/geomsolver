@@ -135,6 +135,9 @@ pub struct Complex {
     /// own (none for a complex built otherwise): what a selection's result may take back out where
     /// it parts nothing (`boolean::selection`).
     pub met: Vec<bool>,
+    /// A point inside each face, where the arrangement it was built from read one (`reading::inside`,
+    /// what it placed the piece's origins by); none for a complex built otherwise.
+    pub inner: Vec<V>,
     /// The cells the shells bound, found the first time they are asked for: a shell's volume and
     /// which shell holds a void are measured, which a Boolean selecting by shells never asks.
     cells: std::sync::OnceLock<Result<Cells,String>>,
@@ -209,7 +212,7 @@ impl Complex {
         assert_eq!(origins.len(),b.faces.len(),"one list of origins a face");
         let (shell_sides,shells,radial) = Complex::ordered(&b,tol)?;
         let met = vec![false;b.edges.len()];
-        Ok(Complex {b,shell_sides,shells,radial,origins,tol,met,cells:std::sync::OnceLock::new()})
+        Ok(Complex {b,shell_sides,shells,radial,origins,tol,met,inner:Vec::new(),cells:std::sync::OnceLock::new()})
     }
 
     /// `new`'s work: each face's two shells, the shells, and each edge's uses in order round it.

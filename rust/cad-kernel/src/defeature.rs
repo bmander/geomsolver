@@ -54,27 +54,9 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         round.extend(u.iter().map(|&(f,..)| f).filter(|f| !gone.contains(f)));
     }
     if round.is_empty() { return Err(failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap".into())) }
-    // one sheet for each surface they lie on, the faces on it its class (one surface by the rule a
-    // Boolean's faces are, `fillet::one_surface`, and facing one way)
-    let mut classes: Vec<Vec<usize>> = Vec::new();
-    for &f in &round {
-        let face = &solid.faces[f];
-        match classes.iter_mut().find(|c| solid.faces[c[0]].reversed == face.reversed && one_surface(solid,c[0],f,tol)) {
-            Some(c) => c.push(f),
-            None => classes.push(vec![f]),
-        }
-    }
-    let size = solid.size();
-    let (lo,hi) = solid.bounds();
-    let grow = size/2.;
-    let reach: Vec<V> = (0..8).map(|k| [0,1,2].map(|i| if k>>i & 1 == 1 { hi[i]+grow } else { lo[i]-grow })).collect();
-    let mut sheets: Vec<Brep> = Vec::new();
-    for class in &classes {
-        let face = &solid.faces[class[0]];
-        let own: Vec<[[f64;2];2]> = class.iter().map(|&f| face_parameters(solid,f)).collect();
-        let [u,v] = run_on(&face.surface,&own,&reach,size).map_err(|m| failed(format!("{} round the faces deleted: {m}",named(face))))?;
-        sheets.push(sheet(&face.surface,face.reversed,u,v).map_err(|m| failed(format!("{} run on: {m}",named(face))))?);
-    }
+    // one sheet for each surface they lie on, the faces on it its class
+    let classes = surface_classes(solid,&round,tol);
+    let sheets = run_on_sheets(solid,&classes,&reach(solid),"deleted").map_err(failed)?;
     let mut operands: Vec<&Brep> = vec![solid];
     operands.extend(sheets.iter());
     let complex = arrangement(&operands,tol).map_err(failed)?;
@@ -109,18 +91,66 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         }
     }
     // each sheet's piece a piece of its class's first face, and each face of a class on that face's
-    // own surface one with it: an edge between two pieces of one face, either a sheet's, is a
-    // meeting healed out where both are kept
-    let host_of: BTreeMap<usize,usize> = classes.iter()
-        .flat_map(|c| c.iter().filter(|&&f| solid.faces[f].surface == solid.faces[c[0]].surface).map(move |&f| (f,c[0]))).collect();
-    let first = |f: usize| (complex.origins[f][0].operand,complex.origins[f][0].face);
-    let origin = |f: usize| match first(f) {
+    // own surface one with it
+    let host_of = hosts(solid,&classes);
+    let origin = |f: usize| match first(&complex,f) {
         (0,g) => (0,host_of.get(&g).copied().unwrap_or(g)),
         (k,_) => (0,classes[k-1][0]),
     };
-    let laid = laid_between(&complex,&origin);
-    let out = selection_by(&complex,&|c| keep[c],&origin,&|e| laid[e]).map_err(failed)?;
-    out.check(tol).map_err(|e| e.saying(|m| format!("faces deleted: {m}")))?;
+    selected(&complex,&keep,&origin,tol,"faces deleted")
+}
+
+/// **Faces of `solid` in classes, one for each surface they lie on**: one surface by the rule a
+/// Boolean's faces are (`fillet::one_surface`), and facing one way.
+pub(crate) fn surface_classes(solid: &Brep,set: &BTreeSet<usize>,tol: f64) -> Vec<Vec<usize>> {
+    let mut classes: Vec<Vec<usize>> = Vec::new();
+    for &f in set {
+        let face = &solid.faces[f];
+        match classes.iter_mut().find(|c| solid.faces[c[0]].reversed == face.reversed && one_surface(solid,c[0],f,tol)) {
+            Some(c) => c.push(f),
+            None => classes.push(vec![f]),
+        }
+    }
+    classes
+}
+
+/// **How far a sheet run on past a face of `solid` reaches**: the corners of the solid's box
+/// grown by half its size.
+pub(crate) fn reach(solid: &Brep) -> Vec<V> {
+    let (lo,hi) = solid.bounds();
+    let grow = solid.size()/2.;
+    (0..8).map(|k| [0,1,2].map(|i| if k>>i & 1 == 1 { hi[i]+grow } else { lo[i]-grow })).collect()
+}
+
+/// **Each class's faces run on as one sheet** of their surface (`run_on`, `sheet`), as far as
+/// `reach`: the faces round those an edit (`what`, "deleted") takes.
+pub(crate) fn run_on_sheets(solid: &Brep,classes: &[Vec<usize>],reach: &[V],what: &str) -> Result<Vec<Brep>,String> {
+    classes.iter().map(|class| {
+        let face = &solid.faces[class[0]];
+        let own: Vec<[[f64;2];2]> = class.iter().map(|&f| face_parameters(solid,f)).collect();
+        let [u,v] = run_on(&face.surface,&own,reach,solid.size()).map_err(|m| format!("{} round the faces {what}: {m}",named(face)))?;
+        sheet(&face.surface,face.reversed,u,v).map_err(|m| format!("{} run on: {m}",named(face)))
+    }).collect()
+}
+
+/// Each face of a class on its first face's own surface, and that first face: a sheet's piece and
+/// the faces of its class read as that face's.
+pub(crate) fn hosts(solid: &Brep,classes: &[Vec<usize>]) -> BTreeMap<usize,usize> {
+    classes.iter()
+        .flat_map(|c| c.iter().filter(|&&f| solid.faces[f].surface == solid.faces[c[0]].surface).map(move |&f| (f,c[0]))).collect()
+}
+
+/// The operand and its face that a face of `complex` was first laid from.
+pub(crate) fn first(complex: &Complex,f: usize) -> (usize,usize) { (complex.origins[f][0].operand,complex.origins[f][0].face) }
+
+/// **The cells `keep` keeps of `complex`, whole and checked**, each piece read as one of the face
+/// `origin` says (`boolean::selection_by`), so the edges between two pieces of one origin are
+/// healed out (`laid_between`); refused, saying `what` was done, where it does not check.
+pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) -> (usize,usize),tol: f64,what: &str)
+    -> Result<Brep,KernelError> {
+    let laid = laid_between(complex,origin);
+    let out = selection_by(complex,&|c| keep[c],origin,&|e| laid[e]).map_err(|m| KernelError::new(Kind::Failed,m))?;
+    out.check(tol).map_err(|e| e.saying(|m| format!("{what}: {m}")))?;
     Ok(out)
 }
 
@@ -128,8 +158,8 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
 /// piece as its face's): an edge the arrangement's meetings laid, and one between two pieces of
 /// one origin — distinct faces of the complex from distinct operands' faces, facing one way, that
 /// read the edge at one place of their surface (a seam's two sides do not).
-pub(crate) fn laid_between(complex: &Complex,origin: &dyn Fn(usize) -> (usize,usize)) -> Vec<bool> {
-    let first = |f: usize| (complex.origins[f][0].operand,complex.origins[f][0].face);
+fn laid_between(complex: &Complex,origin: &dyn Fn(usize) -> (usize,usize)) -> Vec<bool> {
+    let first = |f: usize| first(complex,f);
     complex.b.uses().iter().enumerate().map(|(e,u)| complex.met[e] || {
         let mut by_origin: BTreeMap<(usize,usize),Vec<(usize,usize,usize)>> = BTreeMap::new();
         for &(f,l,k) in u { by_origin.entry(origin(f)).or_default().push((f,l,k)); }

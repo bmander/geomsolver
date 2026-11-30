@@ -982,7 +982,7 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
     // earlier sweeps) make it slow to place a point in (#847) — and the faces of the others it
     // lies on; then laid in order
     let debug = super::debug();
-    let read = crate::util::par::map(&pieces,|&(s,fi,ref piece)| -> (Option<Vec<Origin>>,Option<String>) {
+    let read = crate::util::par::map(&pieces,|&(s,fi,ref piece)| -> (Option<(Vec<Origin>,V)>,Option<String>) {
         let f = &solids[s].faces[fi];
         let said = |why: &dyn Fn() -> String| debug.then(|| format!("arrangement: a piece of {}{fi} ({}) {}",s.name(),f.surface.kind(),why()));
         let Some(p) = reading::inside(piece,f,&out,&pool).map(|q| q.point()).next() else {
@@ -1002,15 +1002,17 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
             }
         }
         let note = said(&|| format!("at {p:?}: {from:?}{}",if stood_for { ", stood for by a lower operand's" } else { "" }));
-        ((!stood_for).then_some(from),note)
+        ((!stood_for).then_some((from,p)),note)
     });
     let mut faces: Vec<Face> = Vec::new();
     let mut origins: Vec<Vec<Origin>> = Vec::new();
+    let mut inner: Vec<V> = Vec::new();
     for ((s,fi,piece),(from,note)) in pieces.into_iter().zip(read) {
         if let Some(note) = note { eprintln!("{note}") }
-        let Some(from) = from else { continue };
+        let Some((from,p)) = from else { continue };
         faces.push(piece_face(&solids[s].faces[fi],&piece,false));
         origins.push(from);
+        inner.push(p);
     }
     // each edge a meeting laid, as the complex's edges are kept: those the faces use, in order
     let mut used = vec![false;out.len()];
@@ -1018,6 +1020,7 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
     let met: Vec<bool> = met.into_iter().zip(used).filter(|&(_,u)| u).map(|(m,_)| m).collect();
     let mut complex = Complex::new(working_brep(&out,&pool,faces,given).compacted(),origins,tol)?;
     complex.met = met;
+    complex.inner = inner;
     Ok(complex)
 }
 
