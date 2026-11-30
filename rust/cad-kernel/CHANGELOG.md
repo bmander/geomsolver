@@ -38,12 +38,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   singular/saddle-drum-cut-level-through-its-saddle).
 - **A sheet lying on another surface is that surface** (`ssi::same`): two flat nets in one plane
   however parameterised; a net on a cylinder or a ball, `W² F(S)` bounded over each span from its
-  Chebyshev points; a line along a cylinder's axis at its radius carried round or along it (a
-  thread's crest on its shank). brep-bench's nurbs/flat-bspline-slabs-united,
+  Chebyshev points; a line along a cylinder's axis at its radius screwed about it (a thread's
+  crest on its shank). brep-bench's nurbs/flat-bspline-slabs-united,
   nurbs/drum-in-a-nurbs-sleeve and boolean/thread-crest-on-the-shank-across-its-runout were
   refused as two surfaces meeting at no angle.
-- **A sheet that is a cylinder meets as its cylinder does** (`ssi::cylinder_of_sheet`): a line
-  along a screw's axis screwed about it is read as the cylinder for its meetings, exact — a
+- **A sheet that is a cylinder meets as its cylinder does** (`ssi::sheet_cylinder`): a line
+  along a screw's axis screwed about it is read as the cylinder by `same` and for its meetings, exact — a
   thread's root and a point's cone in a circle (brep-bench's parts/threaded-shank-run-out-and-pointed,
   where a trace of the root ended past the band's rails and the cone's cut did not close).
 

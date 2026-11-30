@@ -853,13 +853,14 @@ whose poles lie within `tol` of one plane, however parameterised (`nets_in_one_p
 positive, so each sheet a convex combination of its poles); a net on a cylinder or a ball, where
 `W² F(S(u, v))` — `F` the quadric's implicit, `W` the net's weight — a polynomial of degrees
 `2 du` and `2 dv` on each span, read at its Chebyshev points and bounded over the span by their
-Lebesgue constants, puts the sheet within `tol` of it (`net_on_quadric`); a line along a
-cylinder's axis at its radius carried round or along that axis (`sheet_on_cylinder`, a thread's
-crest on its shank). Each is held to `same` and to what is not the surface by
-`sheets_on_surfaces::`. **A sheet that is a cylinder meets as its cylinder does**
-(`ssi::cylinder_of_sheet`, `sheets_on_surfaces::a_threaded_shank_run_out_and_pointed`): a line
-along a screw's axis screwed about it, the two sections one within `tol`, is read as that cylinder
-for its meetings, exact (a thread's root and a point's cone in a circle). **An edge lying along a face
+Lebesgue constants, puts the sheet within `tol` of it (`net_on_quadric`, answered at the first
+node past the bound). Each is held to `same` and to what is not the surface by
+`sheets_on_surfaces::`. **A sheet that is a cylinder is read as that cylinder, by `same` and by
+`intersect` alike** (`ssi::sheet_cylinder`,
+`sheets_on_surfaces::a_threaded_shank_run_out_and_pointed`): a line along a screw's axis screwed
+about it (`Blend::screwed_line`, the section and its image carried back one) is the cylinder about
+the axis through the line — a thread's crest one with its shank's cylinder, two such crests one
+with each other, and a thread's root meeting a point's cone in a circle, exact. **An edge lying along a face
 crosses its edges where their enclosures say** (`query::enclosed_crossings`, which the Boolean
 reads where `query::crossings_in` has no closed form — `crossings_in` reads one curve against a
 surface carrying the other: a line's plane square to the face, an ellipse's plane, and a circle's

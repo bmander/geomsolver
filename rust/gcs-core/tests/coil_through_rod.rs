@@ -19,16 +19,12 @@ use gcs_core::brep::nurbs::BSpline;
 use gcs_core::brep::props::{area,volume};
 use gcs_core::brep::ssi::{derivative_bounds,unseen};
 use gcs_core::brep::topo::Brep;
+use gcs_core::space::{distance,norm,scale,sub,unit};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
-fn norm(v: V) -> f64 { (v[0]*v[0]+v[1]*v[1]+v[2]*v[2]).sqrt() }
-fn unit(v: V) -> V { let n = norm(v); [v[0]/n,v[1]/n,v[2]/n] }
-fn sub(a: V,b: V) -> V { [a[0]-b[0],a[1]-b[1],a[2]-b[2]] }
-fn scale(a: V,s: f64) -> V { [a[0]*s,a[1]*s,a[2]*s] }
-
 /// How far `p` stands off `s`: from its foot there.
-fn off(s: &Surface,p: V) -> f64 { norm(sub(s.point(s.inverse(p)),p)) }
+fn off(s: &Surface,p: V) -> f64 { distance(s.point(s.inverse(p)),p) }
 
 /// brep-bench's coil: the disc of radius 0.5 about `(7, 0, 0.75)` in the plane `y = 0`, screwed
 /// two turns right-handed about the z axis, rising 2.5 a turn.

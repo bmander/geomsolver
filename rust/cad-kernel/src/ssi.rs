@@ -299,6 +299,8 @@ fn same_curve(c: &Curve,d: &Curve,tol: f64,seen: &dyn Fn(V) -> V) -> bool {
 /// one (`affine::Quadric::same`).
 pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool {
     if let Some(met) = pulled_back(a,b,tol,false) { return matches!(met,Ssi::Same) }
+    if let Some(c) = sheet_cylinder(a,tol) { return same(&c,b,tol) }
+    if let Some(c) = sheet_cylinder(b,tol) { return same(a,&c,tol) }
     let (f,g) = (a.frame(),b.frame());
     let parallel = norm(cross(f.z,g.z)) <= 1e-12;
     let on_axis = norm(cross(sub(g.o,f.o),f.z)) <= tol;
@@ -333,7 +335,6 @@ pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool {
         }
         (Surface::Sphere(c,r),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Sphere(c,r)) =>
             net_on_quadric(&n,&|x| { let q = sub(x,c.o); dot(q,q)-r*r },r.abs(),tol),
-        (Surface::Cylinder(c,r),Surface::Blend(_,b)) | (Surface::Blend(_,b),Surface::Cylinder(c,r)) => sheet_on_cylinder(&b,&c,r,tol),
         _ => false,
     }
 }
@@ -475,21 +476,6 @@ fn net_in_plane(n: &super::nurbs::Net,p: &Frame,tol: f64) -> bool {
     n.poles.iter().flatten().all(|&q| p.local(q)[2].abs() <= tol)
 }
 
-/// **The plane a net's poles span**, where they span one: through its first pole, square to the
-/// cross of the ways to the pole farthest from it and to the pole farthest from the line between
-/// those two. `None` where every pole lies within `tol` of that line (no plane is spanned).
-fn plane_of_net(n: &super::nurbs::Net,tol: f64) -> Option<Frame> {
-    let poles: Vec<V> = n.poles.iter().flatten().copied().collect();
-    let p0 = *poles.first()?;
-    let p1 = poles.iter().copied().max_by(|a,b| distance(*a,p0).total_cmp(&distance(*b,p0)))?;
-    let d = sub(p1,p0);
-    if !(norm(d) > tol) { return None }
-    let off = |q: V| norm(cross(sub(q,p0),d))/norm(d);
-    let p2 = poles.iter().copied().max_by(|a,b| off(*a).total_cmp(&off(*b)))?;
-    if !(off(p2) > tol) { return None }
-    Some(Frame::about(p0,unit(cross(d,sub(p2,p0)))))
-}
-
 /// **A sheet lies on a quadric** (brep-bench's nurbs/drum-in-a-nurbs-sleeve: a sleeve's bore a
 /// rational quadratic circle of nine poles carried along the axis, exactly the drum's cylinder):
 /// `F`, the quadric's implicit — `ρ² − r²` about a cylinder's axis, `|x − c|² − r²` about a ball's
@@ -502,8 +488,7 @@ fn plane_of_net(n: &super::nurbs::Net,tol: f64) -> Option<Frame> {
 /// (ρ + r)`): one surface where that is within `tol`.
 fn net_on_quadric(n: &super::nurbs::Net,f: &dyn Fn(V) -> f64,r: f64,tol: f64) -> bool {
     if !(r > 0.) { return false }
-    let weights: Vec<f64> = match &n.weights { Some(w) => w.iter().flatten().copied().collect(),None => vec![1.] };
-    let least = weights.iter().copied().fold(f64::INFINITY,f64::min);
+    let least = n.weights.as_ref().map_or(1.,|w| w.iter().flatten().copied().fold(f64::INFINITY,f64::min));
     if !(least > 0.) { return false }
     // the weight as a sheet of its own, its poles the weights along x
     let weight = n.weights.as_ref().map(|w| super::nurbs::Net {du:n.du,dv:n.dv,uknots:n.uknots.clone(),vknots:n.vknots.clone(),
@@ -517,75 +502,66 @@ fn net_on_quadric(n: &super::nurbs::Net,f: &dyn Fn(V) -> f64,r: f64,tol: f64) ->
     let chebyshev = |[a,b]: [f64;2],k: usize| -> Vec<f64> {
         (0..k).map(|i| 0.5*(a+b)+0.5*(b-a)*(((2*i+1) as f64)*std::f64::consts::PI/(2*k) as f64).cos()).collect()
     };
-    let mut most = 0f64;
-    for su in spans(&n.uknots,n.du,nu) {
-        for sv in spans(&n.vknots,n.dv,nv) {
-            for &u in &chebyshev(su,ku) {
-                for &v in &chebyshev(sv,kv) {
-                    let w = weight.as_ref().map_or(1.,|m| m.point(u,v)[0]);
-                    most = most.max((w*w*f(n.point(u,v))).abs());
-                }
-            }
-        }
-    }
-    most*lebesgue(ku)*lebesgue(kv)/(least*least*r) <= tol
+    // (the most `|W² F|` may read at a node and the sheet still stand within `tol`: past it at any
+    // node, it does not — a sheet off the quadric is answered at its first node)
+    let bar = tol*least*least*r/(lebesgue(ku)*lebesgue(kv));
+    let vs: Vec<Vec<f64>> = spans(&n.vknots,n.dv,nv).into_iter().map(|sv| chebyshev(sv,kv)).collect();
+    spans(&n.uknots,n.du,nu).into_iter().all(|su| chebyshev(su,ku).into_iter().all(|u| vs.iter().flatten().all(|&v| {
+        let w = weight.as_ref().map_or(1.,|m| m.point(u,v)[0]);
+        (w*w*f(n.point(u,v))).abs() <= bar
+    })))
 }
 
-/// **A section carried round or along a cylinder's axis, lying on it, is that cylinder**
-/// (brep-bench's boolean/thread-crest-on-the-shank-across-its-runout: a thread's crest, the
-/// trapezoid's side at the major radius screwed about the shank's axis, lies on the shank's
-/// cylinder over the turn below its runout): a sheet of one section, carried by a screw or a turn
-/// about the cylinder's axis or slid along it, whose section is a line along the axis at the
-/// cylinder's radius — a screw about the axis and a slide along it keep every point's distance from
-/// it, and a line along the axis its way. Read as two surfaces crossing, the crest met the cylinder
-/// at no angle along it and was refused.
-fn sheet_on_cylinder(b: &super::geom::Blend,c: &Frame,r: f64,tol: f64) -> bool {
-    // (one section: the two lines' ends within `tol`, the image carried back a rounding off it)
-    let (Curve::Line {p:pa,d:da},Curve::Line {p:pb,d:db}) = (&b.a,&b.b) else { return false };
-    let end = |p: &V,d: &V,t: f64| add(*p,scale(*d,t));
-    if (0..2).any(|k| distance(end(pa,da,b.ta[k]),end(pb,db,b.tb[k])) > tol) { return false }
-    let z = unit(c.z);
-    let on_axis = |p: V| norm(cross(sub(p,c.o),z)) <= tol;
-    let carried = match b.carry {
-        Carry::Screw {center,axis,..} => norm(cross(unit(axis),z)) <= 1e-12 && on_axis(center),
-        Carry::Line {delta} => norm(cross(delta,z)) <= 1e-12*norm(delta),
-    };
-    let Curve::Line {p,d} = b.a else { return false };
-    let ends = b.ta.map(|t| add(p,scale(d,t)));
-    let radius = |q: V| norm(cross(sub(q,c.o),z));
-    carried && ends.iter().all(|&q| (radius(q)-r.abs()).abs() <= tol) && norm(cross(d,z))*(b.ta[1]-b.ta[0]).abs() <= tol
-}
-
-/// **A sheet that is a cylinder** (brep-bench's parts/threaded-shank-run-out-and-pointed: a
-/// thread's root, its section's side along the axis screwed about it, cut by the point's cone): the
-/// cylinder about a screw's axis through its section's line, where that line runs along the axis
-/// (`sheet_on_cylinder`). Its meetings are that
-/// cylinder's, exact — the root and the cone in a circle — and a trace of the sheet's own, whose
-/// ends past the band's rails land nowhere the rails cross, is not needed.
-fn cylinder_of_sheet(b: &super::geom::Blend,tol: f64) -> Option<Surface> {
-    // (a line slid along its own way is the line, no cylinder)
-    let Carry::Screw {center,axis,..} = b.carry else { return None };
-    let Curve::Line {p,..} = b.a else { return None };
-    let axis = unit(axis);
-    let frame = Frame::about(add(center,scale(axis,dot(sub(p,center),axis))),axis);
-    let r = norm(cross(sub(p,center),axis));
-    (r > tol && sheet_on_cylinder(b,&frame,r,tol)).then_some(Surface::Cylinder(frame,r))
+/// **A sheet that is a cylinder** (brep-bench's boolean/thread-crest-on-the-shank-across-its-runout
+/// and parts/threaded-shank-run-out-and-pointed: a thread's crest and its root, each its section's
+/// side along the shank's axis screwed about it): a line along a screw's axis (`Blend::screwed_line`,
+/// the section and its image carried back one), at a distance from it, is the cylinder about the
+/// axis through the line — a screw keeps every point's distance from its axis, and a line along the
+/// axis its way. Read so by `same` (the crest on the shank's cylinder, which as two surfaces
+/// crossing met it at no angle and was refused) and by `intersect` (the root and the point's cone
+/// in a circle, exact, where a trace of the sheet's own ended past the band's rails nowhere they
+/// cross). `None` for any other surface.
+fn sheet_cylinder(s: &Surface,tol: f64) -> Option<Surface> {
+    let Surface::Blend(_,b) = s else { return None };
+    let l = b.screwed_line()?;
+    let out = sub(l.p0,l.centre);
+    let r = norm(cross(out,l.axis));
+    (r > tol && norm(cross(l.run,l.axis)) <= tol)
+        .then(|| Surface::Cylinder(Frame::about(add(l.centre,scale(l.axis,dot(out,l.axis))),l.axis),r))
 }
 
 /// **Two flat sheets in one plane are one surface** (brep-bench's nurbs/flat-bspline-slabs-united:
 /// a bicubic and a biquadratic patch, each its square of the plane `z = 4`, overlapping in part):
-/// each net's poles within `tol` of the plane the first's span (`plane_of_net`), so each sheet —
+/// each net's poles within `tol` of the plane the first's span (`offset::flat`), so each sheet —
 /// its points convex combinations of its poles, its weights positive — lies within `tol` of it, as
 /// `net_in_plane` reads a sheet against a plane. Read as two sheets crossing, they met at no angle
 /// everywhere and were refused as nearly touching.
 fn nets_in_one_plane(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: f64) -> bool {
     let positive = |n: &super::nurbs::Net| n.weights.as_ref().is_none_or(|w| w.iter().flatten().all(|&x| x > 0.));
-    positive(m) && positive(n) && plane_of_net(m,tol).is_some_and(|p| net_in_plane(m,&p,tol) && net_in_plane(n,&p,tol))
+    let poles: Vec<V> = m.poles.iter().flatten().copied().collect();
+    positive(m) && positive(n) && super::offset::flat(&poles,tol).is_some_and(|p| net_in_plane(n,&p,tol))
 }
 
 /// The apex of the cone of radius `r` at its frame's origin and half-angle `half` (not finite for
 /// a cylinder's half-angle of nothing).
 fn cone_apex(f: &Frame,r: f64,half: f64) -> V { let (sa,ca) = half.dsin_cos(); sub(f.o,scale(f.z,r*ca/sa)) }
+
+/// `cone_apex` where it is finite: none for a half-angle within `1e-12` of nothing.
+fn finite_apex(f: &Frame,r: f64,half: f64) -> Option<V> { (half.dsin().abs() > 1e-12).then(|| cone_apex(f,r,half)) }
+
+/// A cone's frame, half-angle and finite apex; none for any other surface.
+fn cone_apex_of(s: &Surface) -> Option<(Frame,f64,V)> {
+    let Surface::Cone(f,r,half) = *s else { return None };
+    finite_apex(&f,r,half).map(|apex| (f,half,apex))
+}
+
+/// How the generators `d(u) = sin α (cos u x + sin u y) + cos α z` of the cone about `c` of
+/// half-angle `half` read against `m`: `d·m = A + R cos(u − φ)`, as `(A, R, φ)`.
+fn lean(c: &Frame,half: f64,m: V) -> (f64,f64,f64) {
+    let (sa,ca) = half.dsin_cos();
+    let (ax,ay) = (sa*dot(c.x,m),sa*dot(c.y,m));
+    (ca*dot(c.z,m),ax.dhypot(ay),ay.datan2(ax))
+}
 
 /// **Two cones with one apex meet in lines through it** (#797), exactly: the generators of the
 /// first, `d(u) = sin α (cos u x + sin u y) + cos α z` from the apex, that the second holds,
@@ -595,8 +571,7 @@ fn cone_apex(f: &Frame,r: f64,half: f64) -> V { let (sa,ca) = half.dsin_cos(); s
 /// the apices part by more than `tol`, the axes are one (the meridians' reading), or the cones
 /// touch along a generator (a double root, left to the trace's reading of a touch).
 fn cones_at_one_apex((c,r,half): (&Frame,f64,f64),(k,s,kalf): (&Frame,f64,f64),tol: f64) -> Option<Vec<Curve>> {
-    let apex = |f: &Frame,r: f64,a: f64| (a.dsin().abs() > 1e-12).then(|| cone_apex(f,r,a));
-    let (p,q) = (apex(c,r,half)?,apex(k,s,kalf)?);
+    let (p,q) = (finite_apex(c,r,half)?,finite_apex(k,s,kalf)?);
     if distance(p,q) > tol || norm(cross(c.z,k.z)) <= 1e-12 { return None }
     let cb = kalf.dcos();
     if !(cb.abs() > 1e-12) { return None }
@@ -609,10 +584,8 @@ fn cones_at_one_apex((c,r,half): (&Frame,f64,f64),(k,s,kalf): (&Frame,f64,f64),t
 /// axis: every generator alike) or a target is a double root (the cone touching along one).
 fn generators(c: &Frame,half: f64,p: V,m: V,targets: &[f64]) -> Option<Vec<Curve>> {
     let (sa,ca) = half.dsin_cos();
-    let (a0,ax,ay) = (ca*dot(c.z,m),sa*dot(c.x,m),sa*dot(c.y,m));
-    let big_r = ax.dhypot(ay);
+    let (a0,big_r,phi) = lean(c,half,m);
     if !(big_r > 1e-12) { return None }
-    let phi = ay.datan2(ax);
     let mut out = Vec::new();
     for &target in targets {
         let x = (target-a0)/big_r;
@@ -648,27 +621,21 @@ fn plane_through_apex(pl: &Frame,c: &Frame,r: f64,half: f64,tol: f64) -> Option<
 /// leaning, on a block's top or a ball's): `p` within the tolerance of the apex of either surface,
 /// a cone, lying on the other, whose tangent plane there leaves every generator of the cone's
 /// nappe to one side, each leaning off it by more than `SHALLOW` — `n·d(u) = A + R cos(u − φ)`
-/// (`generators`) one-signed, `|A| − R > SHALLOW`. Near the apex the other surface is its tangent
+/// (`lean`) one-signed, `|A| − R > SHALLOW`. Near the apex the other surface is its tangent
 /// plane to first order and each generator leaves it at that slope, so the two meet there in the
 /// apex alone: nothing to trace. (The cone's gradient at its apex is no normal, and a march from
 /// there along their cross product left both surfaces and came back to the apex as a loop of six
 /// points, an edge through the block.) Not where the other is a cone with its apex there too, whose
 /// gradient is none either (`cones_at_one_apex`).
 fn apex_alone(a: &Surface,b: &Surface,p: V,tol: f64) -> bool {
-    let apex_of = |s: &Surface| match *s {
-        Surface::Cone(f,r,half) if half.dsin().abs() > 1e-12 => Some((f,half,cone_apex(&f,r,half))),
-        _ => None,
-    };
     [(a,b),(b,a)].into_iter().any(|(c,o)| {
-        let Some((f,half,apex)) = apex_of(c) else { return false };
+        let Some((f,half,apex)) = cone_apex_of(c) else { return false };
         if distance(apex,p) > 16.*tol || o.implicit(apex).abs() > 16.*tol { return false }
-        if apex_of(o).is_some_and(|(_,_,q)| distance(q,apex) <= 16.*tol) { return false }
+        if cone_apex_of(o).is_some_and(|(_,_,q)| distance(q,apex) <= 16.*tol) { return false }
         let g = o.gradient(apex);
         if !(norm(g) > 0.) { return false }
-        let n = unit(g);
-        let (sa,ca) = half.dsin_cos();
-        let (a0,ax,ay) = (ca*dot(f.z,n),sa*dot(f.x,n),sa*dot(f.y,n));
-        a0.abs()-ax.dhypot(ay) > SHALLOW
+        let (a0,big_r,_) = lean(&f,half,unit(g));
+        a0.abs()-big_r > SHALLOW
     })
 }
 
@@ -742,9 +709,9 @@ pub fn meeting_resting(a: &Surface,b: &Surface,tol: f64) -> (Ssi,Option<V>) {
 fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
     if let Some(met) = pulled_back(a,b,tol,true) { return met }
     if same(a,b,tol) { return Ssi::Same }
-    // a sheet that is a cylinder meets the other as its cylinder does (`cylinder_of_sheet`)
-    if let Surface::Blend(_,sheet) = a { if let Some(c) = cylinder_of_sheet(sheet,tol) { return meeting_of(&c,b,tol,rest) } }
-    if let Surface::Blend(_,sheet) = b { if let Some(c) = cylinder_of_sheet(sheet,tol) { return meeting_of(a,&c,tol,rest) } }
+    // a sheet that is a cylinder meets the other as its cylinder does (`sheet_cylinder`)
+    if let Some(c) = sheet_cylinder(a,tol) { return meeting_of(&c,b,tol,rest) }
+    if let Some(c) = sheet_cylinder(b,tol) { return meeting_of(a,&c,tol,rest) }
     let (f,g) = (*a.frame(),*b.frame());
     // two planes
     if let (Surface::Plane(_),Surface::Plane(_)) = (a,b) {
@@ -3249,7 +3216,7 @@ pub fn searchable(s: &Surface) -> bool {
     match s {
         Surface::Blend(..) => false,
         Surface::Affine(m) => searchable(&m.of),
-        _ => derivative_bounds(s,[0.,0.]).is_some(),
+        _ => searched_over(s),
     }
 }
 
@@ -3257,12 +3224,7 @@ pub fn searchable(s: &Surface) -> bool {
 /// with closed-form bounds on its derivatives — a `searchable` surface, or a section carried by a
 /// slide or a screw whose sections' rates are bounded in closed form (`blend_bounds`) — met with a
 /// `searchable` one, whose signed distance the cells are read against.
-pub fn searched_over(s: &Surface) -> bool {
-    match s {
-        Surface::Affine(m) => searched_over(&m.of),
-        _ => derivative_bounds(s,[0.,0.]).is_some(),
-    }
-}
+pub fn searched_over(s: &Surface) -> bool { derivative_bounds(s,[0.,0.]).is_some() }
 
 /// Bounds over the parameter strip `v` of a surface's derivatives, whatever its `u`: the largest
 /// sizes of `S_u`, `S_v`, `S_uu`, `S_uv`, `S_vv`. An analytic surface's, and a section carried by a
@@ -3328,24 +3290,38 @@ fn section_bounds(c: &Curve,[t0,t1]: [f64;2]) -> Option<([f64;2],V,f64)> {
 /// the two sections are one), `|L − c|` by the balls holding the sections, and
 /// `|S_u| ≤ |L_u|`, `|S_uu| ≤ |L_uu|`, `|S_v| ≤ |θ||L − c| + |L_v| + |α|` (a slide's `|L_v| + |δ|`),
 /// `|S_uv| ≤ |θ||L_u| + |L_uv|`, `|S_vv| ≤ θ²|L − c| + 2|θ||L_v|`. None where a section has no
-/// bounds in closed form (`section_bounds`).
-fn blend_bounds(b: &super::geom::Blend,[v0,v1]: [f64;2]) -> Option<[f64;5]> {
-    let ([sa,ka],oa,ra) = section_bounds(&b.a,b.ta)?;
-    let ([sb,kb],ob,rb) = section_bounds(&b.b,b.tb)?;
-    let (da,db) = ((b.ta[1]-b.ta[0]).abs(),(b.tb[1]-b.tb[0]).abs());
-    let w0 = (1.-v0).abs().max((1.-v1).abs());
-    let w1 = v0.abs().max(v1.abs());
-    let one = b.a == b.b && b.ta == b.tb;
-    let lu = w0*sa*da+w1*sb*db;
-    let luu = w0*ka*da*da+w1*kb*db*db;
-    let (lv,luv) = if one { (0.,0.) } else { (distance(oa,ob)+ra+rb,sa*da+sb*db) };
-    let [mu,muu] = [lu,luu];
-    match b.carry {
-        Carry::Line {delta} => Some([mu,lv+norm(delta),muu,luv,0.]),
-        Carry::Screw {center,angle,advance,..} => {
-            let lc = w0*(distance(oa,center)+ra)+w1*(distance(ob,center)+rb);
-            let th = angle.abs();
-            Some([mu,th*lc+lv+advance.abs(),muu,th*lu+luv,th*th*lc+2.*th*lv])
+/// bounds in closed form (`section_bounds`). What does not hang on the strip is read once
+/// (`BlendBounds::of`), and the strip's own bounds from it (`over`): a search asks them of every
+/// cell.
+fn blend_bounds(b: &super::geom::Blend,v: [f64;2]) -> Option<[f64;5]> { BlendBounds::of(b).map(|k| k.over(v)) }
+
+/// What `blend_bounds` reads of a carried section before the strip: each section's rate and second
+/// rate, scaled to the patch's `u` (`|A′||Δa|`, `|A″|Δa²`), the ball holding it, `|B − A|`'s bound
+/// and `|L_uv|`'s, and the carry.
+struct BlendBounds { rate: [f64;2],second: [f64;2],balls: [(V,f64);2],apart: f64,cross: f64,carry: Carry }
+
+impl BlendBounds {
+    fn of(b: &super::geom::Blend) -> Option<BlendBounds> {
+        let ([sa,ka],oa,ra) = section_bounds(&b.a,b.ta)?;
+        let ([sb,kb],ob,rb) = section_bounds(&b.b,b.tb)?;
+        let (da,db) = ((b.ta[1]-b.ta[0]).abs(),(b.tb[1]-b.tb[0]).abs());
+        let one = b.a == b.b && b.ta == b.tb;
+        let (apart,cross) = if one { (0.,0.) } else { (distance(oa,ob)+ra+rb,sa*da+sb*db) };
+        Some(BlendBounds {rate:[sa*da,sb*db],second:[ka*da*da,kb*db*db],balls:[(oa,ra),(ob,rb)],apart,cross,carry:b.carry})
+    }
+    /// The bounds over the strip `[v0, v1]`.
+    fn over(&self,[v0,v1]: [f64;2]) -> [f64;5] {
+        let w = [(1.-v0).abs().max((1.-v1).abs()),v0.abs().max(v1.abs())];
+        let lu = w[0]*self.rate[0]+w[1]*self.rate[1];
+        let luu = w[0]*self.second[0]+w[1]*self.second[1];
+        let (lv,luv) = (self.apart,self.cross);
+        match self.carry {
+            Carry::Line {delta} => [lu,lv+norm(delta),luu,luv,0.],
+            Carry::Screw {center,angle,advance,..} => {
+                let lc = (0..2).map(|k| w[k]*(distance(self.balls[k].0,center)+self.balls[k].1)).sum::<f64>();
+                let th = angle.abs();
+                [lu,th*lc+lv+advance.abs(),luu,th*lu+luv,th*th*lc+2.*th*lv]
+            }
         }
     }
 }
@@ -3522,10 +3498,7 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
         for j in 0..=n { let p = c.point(t0+(t1-t0)*j as f64/n as f64); grid.insert(p,along.len() as u32); along.push(p); }
     }
     // a cone's apex the other touches there alone is a meeting known, a point (`apex_alone`)
-    for s in [a,b] {
-        let Surface::Cone(f,r,half) = *s else { continue };
-        if !(half.dsin().abs() > 1e-12) { continue }
-        let apex = cone_apex(&f,r,half);
+    for (_,_,apex) in [a,b].into_iter().filter_map(cone_apex_of) {
         if apex_alone(a,b,apex,tol) { grid.insert(apex,along.len() as u32); along.push(apex); }
     }
     let near_known = |p: V,within: f64| {
@@ -3534,6 +3507,8 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
         hit
     };
     let probe = super::geom::Traced::new(a.clone(),b.clone(),vec![],false);
+    // (a carried section's bounds read once, each cell's strip from them)
+    let carried = match a { Surface::Blend(_,b) => BlendBounds::of(b),_ => None };
     let mut cells = vec![domain];
     let mut asked = 0;
     while let Some([[u0,u1],[v0,v1]]) = cells.pop() {
@@ -3542,7 +3517,8 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
             return Err(format!("a {} and a {}: the search for where they meet asked {CELLS} cells without settling, not built yet",
                 a.kind(),b.kind()))
         }
-        let Some([mu,mv,muu,muv,mvv]) = derivative_bounds(a,[v0,v1]) else {
+        let bounds = match &carried { Some(k) => Some(k.over([v0,v1])),None => derivative_bounds(a,[v0,v1]) };
+        let Some([mu,mv,muu,muv,mvv]) = bounds else {
             return Err(format!("a {} cannot be searched for where it meets a {}",a.kind(),b.kind()))
         };
         let (hu,hv) = ((u1-u0)/2.,(v1-v0)/2.);
@@ -3619,7 +3595,7 @@ fn fitted(t: &super::geom::Traced,tol: f64,through: &[(f64,V)]) -> Option<Curve>
     // (`through` gives the curve's parameters, and the fit reads by the points' indices: the trace's
     // parameter runs evenly along it, not one a point, `Traced::index_at`)
     let through: Vec<(f64,V)> = through.iter().map(|&(x,p)| (t.index_at(x),p)).collect();
-    let must: Vec<f64> = through.iter().map(|w| w.0).filter(|&x| x > 0. && x < last as f64).collect();
+    let must: Vec<(f64,V)> = through.iter().copied().filter(|&(x,_)| x > 0. && x < last as f64).collect();
     // every eighth step's length apart, by length along the trace and not by count: a trace takes
     // small steps where it starts from a seed, and points crowded there beside a stride of full
     // steps make the interpolation hook back at the curve's end
@@ -3649,11 +3625,11 @@ fn fitted(t: &super::geom::Traced,tol: f64,through: &[(f64,V)]) -> Option<Curve>
     // meeting with its tangent plane ended 0.013 short of the saddle, held there by no vertex, and
     // the face's cut through it did not close.
     let slack = 64.*tol;
-    let at_end = |x: f64,m: f64| (m-x).abs() < 0.25 && through.iter().any(|&(y,p)| y == m && distance(p,t.pts[x as usize]) <= slack);
+    let at_end = |x: f64,(m,p): (f64,V)| (m-x).abs() < 0.25 && distance(p,t.pts[x as usize]) <= slack;
     let mut at: Vec<f64> = regular.into_iter()
-        .filter(|&x| must.iter().all(|&m| if x == 0. || x == last as f64 { !at_end(x,m) } else {
+        .filter(|&x| must.iter().all(|&(m,p)| if x == 0. || x == last as f64 { !at_end(x,(m,p)) } else {
             (m-x).abs() >= STRIDE as f64/2. && (length_at(m)-length_at(x)).abs() >= stride/2. }))
-        .chain(must.iter().copied()).collect();
+        .chain(must.iter().map(|w| w.0)).collect();
     at.sort_by(f64::total_cmp);
     at.dedup_by(|x,y| (*x-*y).abs() < 1e-9);
     let between = std::cell::RefCell::new(through.iter().map(|&(x,p)| (x.to_bits(),p)).collect::<std::collections::BTreeMap<u64,V>>());

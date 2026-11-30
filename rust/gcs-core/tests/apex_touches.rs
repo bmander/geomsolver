@@ -17,8 +17,7 @@ use gcs_core::brep::build::{block,cone,disc,prism,sphere};
 use gcs_core::brep::geom::V;
 use gcs_core::brep::props::volume;
 use gcs_core::brep::topo::Brep;
-
-fn unit(v: V) -> V { let n = (v[0]*v[0]+v[1]*v[1]+v[2]*v[2]).sqrt(); [v[0]/n,v[1]/n,v[2]/n] }
+use gcs_core::space::unit;
 
 /// The cone on its apex at the origin, of base radius `r` at `h` along `axis`.
 fn tip(axis: V,r: f64,h: f64) -> Brep { cone([0.;3],unit(axis),0.,r,h).unwrap() }

@@ -5,7 +5,7 @@
 //! parameterised (`nets_in_one_plane`); a net on a cylinder or a ball, read as the polynomial
 //! `W² F(S)` that vanishes on it, bounded over each span by its Chebyshev points
 //! (`net_on_quadric`); and a section carried round or along a cylinder's axis, a line along the
-//! axis at its radius (`sheet_on_cylinder`). Each is held to `same` and to what is not the surface
+//! axis at its radius screwed about it, read as that cylinder (`sheet_cylinder`). Each is held to `same` and to what is not the surface
 //! (the radius or the plane a few tolerances off, the line leaning), and the bench's solids to
 //! their volumes either way round.
 use gcs_core::brep::boolean::{combined,Op};
@@ -16,6 +16,7 @@ use gcs_core::brep::props::volume;
 use gcs_core::brep::sew::sewn;
 use gcs_core::brep::ssi::same;
 use gcs_core::brep::topo::Brep;
+use gcs_core::space::{cross,sub};
 use std::f64::consts::{FRAC_1_SQRT_2,PI,TAU};
 use std::sync::Arc;
 
@@ -24,8 +25,7 @@ const TOL: f64 = 1e-9;
 /// The polygon through `pts`, in their plane.
 fn polygon(pts: &[V]) -> Profile {
     let (a,b,c) = (pts[0],pts[1],pts[2]);
-    let (u,v) = ([b[0]-a[0],b[1]-a[1],b[2]-a[2]],[c[0]-a[0],c[1]-a[1],c[2]-a[2]]);
-    let n = [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    let n = cross(sub(b,a),sub(c,a));
     let edges = (0..pts.len()).map(|i| ProfileEdge::Line {a:pts[i],b:pts[(i+1)%pts.len()]}).collect();
     Profile {names:vec![],origin:a,normal:n,loops:vec![edges]}
 }
@@ -84,6 +84,8 @@ fn a_line_screwed_about_a_cylinders_axis_at_its_radius_is_the_cylinder() {
     let crest = |p: V,d: V| Surface::Blend(axis,Arc::new(Blend {a:Curve::Line {p,d},ta:[0.,0.2],b:Curve::Line {p,d},tb:[0.,0.2],carry,closed:false}));
     let cylinder = Surface::Cylinder(axis,4.);
     assert!(same(&cylinder,&crest([4.,0.,1.],[0.,0.,1.]),TOL));
+    // two crests on one cylinder, started a quarter turn apart, are one with each other
+    assert!(same(&crest([4.,0.,1.],[0.,0.,1.]),&crest([0.,4.,3.],[0.,0.,1.]),TOL));
     assert!(!same(&cylinder,&crest([4.+5.*TOL,0.,1.],[0.,0.,1.]),TOL));
     assert!(!same(&cylinder,&crest([4.,0.,1.],[1e-6,0.,1.]),TOL));
     let off = Carry::Screw {center:[1e-3,0.,0.],axis:[0.,0.,1.],angle:TAU,advance:1.};
@@ -167,7 +169,7 @@ fn a_thread_crest_on_the_shank_across_its_runout() {
     assert!((v-810.7468447355443).abs() <= 1e-8*v,"{v}");
 }
 
-/// **A sheet that is a cylinder meets as its cylinder does** (`ssi::cylinder_of_sheet`): brep-bench's
+/// **A sheet that is a cylinder meets as its cylinder does** (`ssi::sheet_cylinder`): brep-bench's
 /// M6 shank, its thread run out over a cone and cut by a 45° point, the thread's root — its section's
 /// side along the axis screwed about it — met by the point's cone in a circle, exactly, where a
 /// trace of the sheet's own ended past the band's rails nowhere they cross. Its volume the bench's

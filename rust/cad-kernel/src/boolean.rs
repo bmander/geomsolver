@@ -2468,13 +2468,10 @@ impl<'a> Arrangement<'a> {
         // are bounded but whose implicit is no distance, walked against an analytic one's: a coil's
         // tube passing through a rod, met in loops no edge of either crosses)
         use super::ssi::{searchable,searched_over};
-        let walked = if searchable(sa) && searchable(sb) {
+        let (over_a,over_b) = (searched_over(sa) && searchable(sb),searched_over(sb) && searchable(sa));
+        if over_a || over_b {
             let size = |bx: &Box3| distance(bx.0,bx.1);
-            Some(size(&self.boxes[ob][fb]) < size(&self.boxes[oa][fa]))
-        } else if searched_over(sb) && searchable(sa) { Some(true) }
-        else if searched_over(sa) && searchable(sb) { Some(false) }
-        else { None };
-        if let Some(walk_b) = walked {
+            let walk_b = over_b && (!over_a || size(&self.boxes[ob][fb]) < size(&self.boxes[oa][fa]));
             let (sol,fi,mine,theirs) = if walk_b { (b,fb,sb,sa) } else { (a,fa,sa,sb) };
             let mut domain = parameters(sol,fi,true);
             // (a section carried is its patch alone, `u` and `v` each over `[0, 1]`: its sheet run on
@@ -2718,7 +2715,9 @@ fn unstrayed(c: &Curve,t: [f64;2],v: [u32;2],surfaces: [&Surface;2],pool: &mut P
     let mut laid = Vec::new();
     let mut stack = vec![(t,v,0)];
     while let Some((t,v,depth)) = stack.pop() {
-        if depth < 4 && surfaces.iter().any(|s| strays(c,t,s)) {
+        // (the stretch's points read once, walked over each surface)
+        let pts: Vec<V> = (0..=STRAY_STEPS).map(|j| c.point(t[0]+(t[1]-t[0])*j as f64/STRAY_STEPS as f64)).collect();
+        if depth < 4 && surfaces.iter().any(|s| strays(&pts,s)) {
             let m = 0.5*(t[0]+t[1]);
             let vm = pool.at(c.point(m));
             stack.push(([m,t[1]],[vm,v[1]],depth+1));
@@ -2728,28 +2727,32 @@ fn unstrayed(c: &Curve,t: [f64;2],v: [u32;2],surfaces: [&Surface;2],pool: &mut P
     laid
 }
 
-/// Whether the stretch `t` of `c`, walked over `s` in `STRAY_STEPS` steps each unwrapped from the
+/// Whether a stretch, its points `pts` evenly along it walked over `s` each unwrapped from the
 /// last, stands more than `STRAY` of a period off the line between its ends in a periodic
-/// parameter; never where a step leaps an eighth of a period (the walk crossing a pole).
-fn strays(c: &Curve,t: [f64;2],s: &Surface) -> bool {
+/// parameter; never where a step leaps (`leaps`: the walk crossing a pole).
+fn strays(pts: &[V],s: &Surface) -> bool {
     let periods = s.periods();
     if periods.iter().all(Option::is_none) { return false }
-    let at = |j: usize| c.point(t[0]+(t[1]-t[0])*j as f64/STRAY_STEPS as f64);
-    let mut uv = s.inverse(at(0));
-    let mut walked = Vec::with_capacity(STRAY_STEPS+1);
+    let mut uv = s.inverse(pts[0]);
+    let mut walked = Vec::with_capacity(pts.len());
     walked.push(uv);
-    for j in 1..=STRAY_STEPS {
-        let next = unwrap(s.inverse_near(at(j),uv),uv,periods);
-        if (0..2).any(|k| periods[k].is_some_and(|p| (next[k]-uv[k]).abs() > p/8.)) { return false }
+    for &p in &pts[1..] {
+        let next = unwrap(s.inverse_near(p,uv),uv,periods);
+        if leaps(periods,uv,next) { return false }
         uv = next;
         walked.push(uv);
     }
-    let (a,b) = (walked[0],walked[STRAY_STEPS]);
+    let (a,b,n) = (walked[0],walked[walked.len()-1],(walked.len()-1) as f64);
     (0..2).any(|k| periods[k].is_some_and(|p| walked.iter().enumerate().any(|(j,q)| {
-        let line = a[k]+(b[k]-a[k])*j as f64/STRAY_STEPS as f64;
+        let line = a[k]+(b[k]-a[k])*j as f64/n;
         (q[k]-line).abs() > STRAY*p
     })))
 }
+
+/// Whether a step of a walk over a surface of `periods`, from `a` to `b` in its parameters, turns a
+/// periodic parameter by more than an eighth of its period: one too long to unwrap from the last
+/// (beside a pole, or across it).
+fn leaps(periods: [Option<f64>;2],a: Uv,b: Uv) -> bool { (0..2).any(|k| periods[k].is_some_and(|p| (b[k]-a[k]).abs() > p/8.)) }
 
 /// A clamped B-spline's parameter domain where its two ends are one point (within `tol`) and it
 /// runs round a loop far wider than that: a closed curve with no period, whose parameter does not
@@ -3266,33 +3269,28 @@ impl<'s,'a> FaceCut<'s,'a> {
             nodes.into_iter().filter(|&q| distance(f.surface.point(q),p) <= 1e3*tol)
                 .min_by(|a,b| (a[0]-uv[0]).hypot(a[1]-uv[1]).total_cmp(&(b[0]-uv[0]).hypot(b[1]-uv[1]))).unwrap_or(uv)
         };
-        // (a step turning a periodic parameter by more than an eighth of its period is halved,
-        // down to `WALK_HALVINGS` times: beside a pole the parameter round it turns as fast as the
+        // (a step that `leaps` is halved, down to a trillionth of the walk: beside a pole the parameter round it turns as fast as the
         // curve's distance from the pole is small, and a circle passing 9e-5 from a ball's pole —
         // a dimple's rim round the cutter's pole, brep-bench's
         // singular/ball-dimpled-a-hair-from-its-cutters-pole — turned half a period in one of 32
         // steps, unwrapped onto the wrong side: walked once round the pole, it read as no turn,
         // both its ends at `2π`, and the cutter's pieces did not close)
         let periods = f.surface.periods();
-        let leaps = |a: Uv,b: Uv| (0..2).any(|k| periods[k].is_some_and(|p| (b[k]-a[k]).abs() > p/8.));
         let walk = |to: f64,v: u32| {
             let (mut uv,mut before) = (start,start);
             let mut at = mid;
-            for j in 1..=n {
-                let target = mid+(to-mid)*j as f64/n as f64;
-                // from `at` to `target`, each stretch halved while its step leaps
-                let mut ends = vec![target];
-                while let Some(&t) = ends.last() {
-                    let next = unwrap(f.surface.inverse_near(c.point(t),uv),uv,periods);
-                    if leaps(uv,next) && ends.len() <= WALK_HALVINGS && (t-at).abs() > 1e-12*(to-mid).abs() {
-                        ends.push(0.5*(at+t));
-                        continue
-                    }
-                    ends.pop();
-                    before = uv;
-                    uv = next;
-                    at = t;
+            // the `n` steps' ends, the next on top, each halved toward `at` while its step leaps
+            let mut ends: Vec<f64> = (1..=n).rev().map(|j| mid+(to-mid)*j as f64/n as f64).collect();
+            while let Some(&t) = ends.last() {
+                let next = unwrap(f.surface.inverse_near(c.point(t),uv),uv,periods);
+                if leaps(periods,uv,next) && (t-at).abs() > 1e-12*(to-mid).abs() {
+                    ends.push(0.5*(at+t));
+                    continue
                 }
+                ends.pop();
+                before = uv;
+                uv = next;
+                at = t;
             }
             if poleless { return held(v,uv) }
             let p = c.point(to);
@@ -3314,10 +3312,6 @@ impl<'s,'a> FaceCut<'s,'a> {
         self.halves.push(Half {edge:r,along:false,pcurve,from:ub,to:ua,pole:false});
     }
 }
-
-/// How many times a step of an edge's walk over a face (`FaceCut::internal`) is halved, at most,
-/// while it turns a periodic parameter by more than an eighth of its period.
-const WALK_HALVINGS: usize = 48;
 
 /// **What `SOLVENT_BREP_DEBUG` and `SOLVENT_BREP_TIME` say of an arrangement**, one method a
 /// message, each silent unless asked; and the clocks the timing reads.
