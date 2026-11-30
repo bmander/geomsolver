@@ -1564,7 +1564,21 @@ read boxes along that run for five seconds an end before refusing; the ring alon
 built in 3.5 s where it took 8.7
 (`arrangement::an_edge_leaving_a_point_of_a_given_meeting_and_hugging_the_face_is_read_at_its_end`,
 an edge `k v³` off a curved face from a point of the parabola given as their meeting: 0.11 s of
-search before, 0.03 after). A closed form meeting in no curve is no knowledge
+search before, 0.03 after). **A run along the meeting is read there by construction too**
+(`run_along`): where one of the known curves lies along the edge all its length — its ends and
+fifteen points between within `ON_CURVE` tolerances of the edge, their feet running one way along
+it — the stretch of the edge between its ends' feet runs along the surface: its ends are the edge's
+roots there, that curve gives no crossing, and the search reads only what the runs leave, each
+piece from where it stands off the surface (an end of a run is a point of the meeting, so read as
+an end of the edge on it is). Where every other curve's crossings are closed forms, nothing is
+searched. The search proves such a run only piece by piece, each piece no longer than its
+mean-value bound allows (the square root of the tolerance over the curvature): the bull-nose
+carried along a spline, its mill's top rim — a circle closed at a seam the meeting misses — running
+along its sheet's start rim for half a turn, was read for 37 s of the cores' time, and is now read
+with no search
+(`arrangement::an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends`, a drum's
+rim along a quarter given as its meeting with a cone flaring from it, cut at the quarter's ends to
+the rounding). A closed form meeting in no curve is no knowledge
 of it: it leaves out a point the two touch at, which the edge may pass
 (`a_cap_in_a_plane_a_torus_touches_round_a_circle_meets_it_on_that_circle`). So a drum's rim,
 touching a channel's walls at two points, is read with nothing given off its top's meeting with

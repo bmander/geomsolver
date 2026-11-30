@@ -736,6 +736,53 @@ fn a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step
     for (got,want) in v.iter().zip([wedge,4.-wedge,4.]) { close(*got,want,1e-6) }
 }
 
+/// **A run of an edge along a given meeting is read there by construction** (#990's rule, its
+/// meeting's curve lying along the edge for a stretch of it): a drum's top rim, a circle closed at
+/// a seam the meeting misses, and a cone flaring out from a quarter of it — a rational net whose
+/// rim is that quarter, given as the cone's meeting with the drum's top and its side. The rim runs
+/// along the cone for the quarter, which no search reads but piece by piece (the bull-nose carried
+/// along a spline: its mill's top rim along its sheet's start rim for half a turn, 37 s of a
+/// search's runs): read off the meeting with no search, its ends are where the rim is cut, to the
+/// rounding, and the cone, parting nothing, leaves the drum and the rest of the box.
+#[test]
+fn an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends() {
+    use gcs_core::brep::boolean::{arrangement_given,Given};
+    use gcs_core::brep::geom::Curve;
+    use gcs_core::brep::nurbs::Net;
+    use gcs_core::space::distance;
+    let drum = prism(&disc([0.;3],[0.,0.,1.],2.),0.,1.).unwrap();
+    // the quarter from 135° to 225°, a rational quadratic: its middle pole where its end
+    // tangents meet, weighed by the cosine of half its sweep; the cone's radius one more a unit up
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let at = |rho: f64,z: f64| [[-rho*h,rho*h,z],[-rho*2f64.sqrt(),0.,z],[-rho*h,-rho*h,z]];
+    let (lo,hi) = (at(2.,1.),at(3.,2.));
+    let net = Net {du:2,dv:1,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],
+        poles:(0..3).map(|i| vec![lo[i],hi[i]]).collect(),weights:Some(vec![vec![1.,1.],vec![h,h],vec![1.,1.]])};
+    let quarter = Curve::BSpline(std::sync::Arc::new(net.column(0)));
+    let cone = gcs_core::brep::build::sheet(net).unwrap();
+    let face = |kind: &str,z: f64| drum.faces.iter().find(|f| f.surface.kind() == kind && (kind != "plane" || f.surface.implicit([0.,0.,z]).abs() < 1e-12))
+        .unwrap_or_else(|| panic!("the drum's {kind}")).surface.clone();
+    let given: Vec<Given> = [face("plane",1.),face("cylinder",0.)].into_iter()
+        .map(|s| Given {surfaces:[s,cone.faces[0].surface.clone()],curves:vec![quarter.clone()],touches:Vec::new()}).collect();
+    let domain = block([-4.,-4.,-1.],[4.,4.,3.]);
+    let m = gcs_core::meter::Meter::new(gcs_core::meter::Budget::UNLIMITED);
+    let complex = gcs_core::meter::within(&m,|| arrangement_given(&domain,&[&drum,&cone],&given,1e-7))
+        .unwrap_or_else(|e| panic!("not arranged: {e}"));
+    // no circle searched against the cone: the rims are read off the meeting given (the top's) or
+    // stand clear of it (the bottom's)
+    assert_eq!(m.crossings("circle","bspline"),[0,0],"a rim searched against the cone");
+    for p in [[-2.*h,2.*h,1.],[-2.*h,-2.*h,1.]] {
+        let off = complex.b.vertices.iter().map(|v| distance(v.p,p)).fold(f64::INFINITY,f64::min);
+        assert!(off <= 1e-12,"the rim cut {off:e} from the quarter's end {p:?}");
+    }
+    let mut v = volumes(&complex);
+    v.sort_by(f64::total_cmp);
+    assert_eq!(v.len(),2,"the drum and the rest of the box: {v:?}");
+    let drum_volume = 4.*std::f64::consts::PI;
+    close(v[0],drum_volume,1e-9);
+    close(v[1],256.-drum_volume,1e-9);
+}
+
 /// **An edge leaving a point its face's meeting with another passes through is read there by
 /// construction** (#942, the ring's ends kept; a kernel gate with no sweep in it): the sheet
 /// `(u + v² + k v³, v, u + k v³)` lies in `z = x − y²`, which meets the plane `z = 0` in the parabola

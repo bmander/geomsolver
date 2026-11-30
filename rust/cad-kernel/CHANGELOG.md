@@ -8,6 +8,28 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **An edge running along a known meeting for a stretch is read there by construction**
+  (`boolean`'s `on_known`, #990's rule): where a curve of the meeting lies along the edge all its
+  length, longer than a touch could stand within reach of the surface, the stretch between its
+  ends' feet is a run, its ends the edge's roots and its curve no crossing, and the search reads
+  only the rest (where every other crossing is a closed form, nothing). A closed edge whose seam
+  the meeting misses was read whole by the search, which proves a run only piece by piece:
+  brep-bench's bull-nose carried along a spline, its mill's top rim along its sheet's start rim
+  for half a turn, took 38 s, and now takes about 1.1 s, its file the same to the byte.
+- **A net's box reaching past its domain is enclosed by its restricted Bézier forms** over the part
+  within (`enclose`'s `Net`), its partial across each edge it passes held with nought — the net
+  read there as it is, clamped, as a curve's box already was. A search's box rounded outward a hair
+  past a sheet's rim fell back to de Boor in intervals, looser and many times slower.
+- **Less held, less read again**: a polynomial net's flux table (`props`'s `Prefix`) keeps each
+  column's basis rather than every row of the net at each of its nodes (70 MB of a fitted sheet's
+  flux), reading the rows a span at a time as a column is filled, and reads the basis in `u`
+  across a span once for every node of every column; a
+  bounding-volume hierarchy (`util::bvh::Bvh`) holds no more than it needs, its items no longer
+  grown by doubling and its nodes not one an item, which a net's kept indexes held for as long as
+  the net; a STEP file is written in place behind its header rather than copied behind it; a
+  swept sheet's fit reads each point of the contact once over all its rounds
+  (`swept::patches::fitted`); and a tool of revolution's ray stops at the first element it leaves
+  through. Every file brep-bench's cases write is the same to the byte.
 - **A meeting that leaves a seam and comes back to it from the same side is laid as edges within
   half a period of their chords** (`boolean::unstrayed`). An edge's curve is read on a periodic
   face on the branch nearest the line between its ends' parameters (`Pcurve::Inverse`); a stretch

@@ -264,11 +264,21 @@ impl Enclosed<2> for Net {
         if self.weights.is_none() && (last-first > self.du+WIDE || vlast-vfirst > self.dv+WIDE) {
             return self.hulled([first,last],[vfirst,vlast],past.0,past.1)
         }
-        // a box within the domain of a net not rational, of a degree below `BEZIER`: its spans'
-        // Bézier patches restricted to it, by blossoms (`restricted`)
-        if !past.0 && !past.1 && self.du < BEZIER && self.dv < BEZIER {
+        // a box meeting the domain, of a degree below `BEZIER`: its spans' Bézier patches restricted
+        // to its part within (`restricted`, by blossoms) — the net read past its domain as it is
+        // there, clamped: its point the edge's, and its partial across that edge nought, held with
+        // it. A search's box rounded outward a hair past the domain (a run read along a sheet's
+        // rim, `query`'s `Meeting::piece`) fell to de Boor in intervals, looser and many times slower
+        let ([u0,u1],[v0,v1]) = ([self.uknots[self.du],self.uknots[nu]],[self.vknots[self.dv],self.vknots[nv]]);
+        if self.du < BEZIER && self.dv < BEZIER && u[1] >= u0 && u[0] <= u1 && v[1] >= v0 && v[0] <= v1 {
+            let (u,v) = ([u[0].max(u0),u[1].min(u1)],[v[0].max(v0),v[1].min(v1)]);
             let restricted = if self.weights.is_none() { self.restricted(u,v) } else { self.restricted_rational(u,v) };
-            if let Some(p) = restricted { return p }
+            if let Some(mut p) = restricted {
+                for (k,past) in [past.0,past.1].into_iter().enumerate() {
+                    if past { p.d[k] = p.d[k].map(|x| x.hull(Iv::point(0.))) }
+                }
+                return p
+            }
         }
         let hull: I3 = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])));
         let about = hull.map(Iv::mid);

@@ -96,9 +96,15 @@ pub struct Bvh<const D: usize> {
     items: Vec<(usize, Bounds<D>)>,
 }
 impl<const D: usize> Bvh<D> {
+    /// The tree over `bounds`, held in no more than it needs: an index is kept for as long as its
+    /// net is (`query::net_index`), and a fitted sheet's ran to megabytes, its items grown by
+    /// doubling from an iterator of no known length and its nodes room for an item each.
     pub fn new(bounds: impl Iterator<Item = Bounds<D>>) -> Self {
         let mut items: Vec<_> = bounds.enumerate().collect();
-        let mut nodes = Vec::with_capacity(items.len());
+        items.shrink_to_fit();
+        // (a leaf holds four items or more, being half of more than eight, and the tree is
+        // binary: fewer than half as many nodes as items)
+        let mut nodes = Vec::with_capacity(items.len() / 2 + 1);
         let n = items.len();
         if n > 0 { grow(&mut items, 0, &mut nodes, spread(n)); }
         Self { nodes, items }
