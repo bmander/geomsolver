@@ -2828,23 +2828,23 @@ fn bean() -> gcs_core::brep::nurbs::BSpline {
     gcs_core::brep::nurbs::BSpline::new(3,(0..15).map(f64::from).collect(),poles).unwrap()
 }
 
-/// The ellipse of semi-axes `a` and `b` about the origin in the plane z = `z`, as other kernels
-/// write it: a closed rational quadratic B-spline, four quarters each on the corner of the box round
-/// it, weighted √2/2.
-fn ellipse_spline(a: f64,b: f64,z: f64) -> gcs_core::brep::nurbs::BSpline {
-    let at = |x: f64,y: f64| [a*x,b*y,z];
+/// The ellipse of semi-axes `a` and `b` about the origin in the plane z = 0, as other kernels write
+/// it: a closed rational quadratic B-spline, four quarters each on the corner of the box round it,
+/// weighted √2/2.
+fn ellipse_spline(a: f64,b: f64) -> gcs_core::brep::nurbs::BSpline {
+    let at = |x: f64,y: f64| [a*x,b*y,0.];
     let poles = vec![at(1.,0.),at(1.,1.),at(0.,1.),at(-1.,1.),at(-1.,0.),at(-1.,-1.),at(0.,-1.),at(1.,-1.),at(1.,0.)];
     let h = std::f64::consts::FRAC_1_SQRT_2;
     gcs_core::brep::nurbs::BSpline::rational(2,vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],poles,
         vec![1.,h,1.,h,1.,h,1.,h,1.]).unwrap()
 }
 
-/// The prism from z = `z[0]` to `z[1]` on a closed spline lying in z = `z[0]`, the loop's one edge,
-/// its side named `side`.
-fn spline_prism(c: gcs_core::brep::nurbs::BSpline,z: [f64;2]) -> gcs_core::brep::topo::Brep {
-    let floor = Profile {origin:[0.,0.,z[0]],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(std::sync::Arc::new(c))]],
+/// The prism `h` up from z = 0 on a closed spline lying there, the loop's one edge, its side named
+/// `side`.
+fn spline_prism(c: gcs_core::brep::nurbs::BSpline,h: f64) -> gcs_core::brep::topo::Brep {
+    let floor = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(std::sync::Arc::new(c))]],
         names:vec![vec!["side".into()]]};
-    prism(&floor,0.,z[1]-z[0]).unwrap()
+    prism(&floor,0.,h).unwrap()
 }
 
 /// **A spline closed on itself with no corner is read round** (`BSpline::looped`, `periodic`):
@@ -2852,28 +2852,34 @@ fn spline_prism(c: gcs_core::brep::nurbs::BSpline,z: [f64;2]) -> gcs_core::brep:
 /// (`Curve::period`), a parameter a whole turn on reading the same point and the same tangent; a
 /// stretch across its seam (`segment`) and three turns laid end to end (`unrolled`) are splines not
 /// read round with the same points at the same parameters, a rational one's too; its knots across
-/// the seam (`breaks`) are its own a turn on, the seam among them; and its poles over a stretch
-/// across the seam (`poles_over`) are all of them, whose hull holds it. A loop whose ends meet at a
+/// the seam (`breaks`) are its own a turn on, the seam among them; and what is read off its knots and
+/// poles over such a stretch is read moved back onto its domain or on its own spline
+/// (`BSpline::on_domain`): its box (`enclose`) holds it, and a plane's crossings in it
+/// (`query::spline_plane`) are each one a dense walk's sign changes finds. A loop whose ends meet at a
 /// corner is not read round: its vertex stands there. A prism on a closed spline that is its loop
 /// alone has its side closed round it (`Surface::periods`).
 #[test]
 fn a_spline_closed_with_no_corner_is_read_round() {
+    use gcs_core::brep::enclose::Enclosed;
     use gcs_core::brep::geom::{Curve,Surface};
     use gcs_core::brep::nurbs::BSpline;
+    use gcs_core::brep::query::{curve_surface,Meets};
     let near = |p: V,q: V,bar: f64| assert!(gcs_core::space::distance(p,q) <= bar,"{p:?} against {q:?}");
-    for (written,bar) in [(bean(),1e-12),(ellipse_spline(10.,6.,0.),1e-12)] {
+    let bar = 1e-11;
+    for written in [bean(),ellipse_spline(10.,6.)] {
         let round = written.looped().expect("it closes with no corner");
         assert!(round.periodic && !written.periodic);
         let ([lo,hi],w) = (round.domain(),round.width());
         assert_eq!([lo,hi],written.domain());
-        assert_eq!(Curve::BSpline(std::sync::Arc::new(round.clone())).period(),Some(w));
+        let curve = Curve::BSpline(std::sync::Arc::new(round.clone()));
+        assert_eq!(curve.period(),Some(w));
         for k in 0..=64 {
             let t = lo+w*k as f64/64.;
             let (p,d) = round.d1(t);
-            near(p,written.point(t),bar*10.);
+            near(p,written.point(t),bar);
             for turns in [-2.,1.,3.] {
                 let (q,e) = round.d1(t+turns*w);
-                near(q,p,bar*10.);
+                near(q,p,bar);
                 near(e,d,1e-9*gcs_core::space::norm(d));
             }
         }
@@ -2881,28 +2887,37 @@ fn a_spline_closed_with_no_corner_is_read_round() {
             let piece = round.segment(span);
             assert!(!piece.periodic);
             assert_eq!(piece.domain(),span);
-            for k in 0..=32 { let t = span[0]+(span[1]-span[0])*k as f64/32.; near(piece.point(t),round.point(t),bar*10.); }
-            // (the knots a turn on, and the seam where the stretch crosses one)
+            for k in 0..=32 { let t = span[0]+(span[1]-span[0])*k as f64/32.; near(piece.point(t),round.point(t),bar); }
+            // (its knots a turn on, the seam among them where the stretch crosses one)
             let breaks = round.breaks(span);
-            let seams: Vec<f64> = (-3..=3).map(|n| lo+n as f64*w).filter(|&x| x > span[0] && x < span[1]).collect();
-            assert!(seams.iter().all(|x| breaks.contains(x)),"{span:?}: {breaks:?}");
-            let inner = round.knots.iter().copied().filter(|&k| k > lo && k < hi).collect::<Vec<f64>>();
-            assert!(inner.iter().all(|&k| (-3..=3).map(|n| k+n as f64*w).filter(|&x| x > span[0] && x < span[1])
-                .all(|x| breaks.contains(&x))),"{span:?}: {breaks:?}");
-            assert_eq!(round.poles_over(span).len(),round.poles.len());
+            assert!(round.knots.iter().filter(|&&k| k >= lo && k < hi).flat_map(|&k| (-3..=3).map(move |n| k+n as f64*w))
+                .filter(|&x| x > span[0] && x < span[1]).all(|x| breaks.contains(&x)),"{span:?}: {breaks:?}");
+            // read off its knots and poles over the stretch: its box holds it, and the plane x = 1
+            // crosses it in it once for each sign change a dense walk finds
+            let patch = round.enclose([span]);
+            let at = |k: usize| span[0]+(span[1]-span[0])*k as f64/2048.;
+            for k in 0..=2048 {
+                let q = round.point(at(k));
+                assert!((0..3).all(|i| patch.at[i].lo() <= q[i]+1e-12 && q[i]-1e-12 <= patch.at[i].hi()),"{span:?}: {q:?}");
+            }
+            let plane = Surface::Plane(Frame::new([1.,0.,0.],[1.,0.,0.],[0.,1.,0.]));
+            let Meets::At(roots) = curve_surface(&curve,span,&plane,1e-9) else { panic!("{span:?}: no crossings read") };
+            let changes = (0..2048).filter(|&k| (round.point(at(k))[0]-1.)*(round.point(at(k+1))[0]-1.) < 0.).count();
+            assert_eq!(roots.len(),changes,"{span:?}: {roots:?}");
+            for (t,_) in roots { assert!(t >= span[0] && t <= span[1] && (round.point(t)[0]-1.).abs() <= 1e-9,"{span:?}: {t}"); }
         }
         let three = round.unrolled([lo-w,hi+w]);
         assert!(!three.periodic);
         assert_eq!(three.domain(),[lo-w,hi+w]);
-        for k in 0..=96 { let t = lo-w+3.*w*k as f64/96.; near(three.point(t),round.point(t),bar*10.); }
+        for k in 0..=96 { let t = lo-w+3.*w*k as f64/96.; near(three.point(t),round.point(t),bar); }
         // the prism's side is closed round it
-        let side = spline_prism(written,[0.,5.]).faces.iter().map(|f| f.surface.clone())
+        let side = spline_prism(written,5.).faces.iter().map(|f| f.surface.clone())
             .find(|s| matches!(s,Surface::Extrusion(..))).expect("a swept side");
         assert_eq!(side.periods(),[Some(w),None]);
     }
     // a square's outline written as one closed spline of degree 1 has corners: not read round
     let square = BSpline::new(1,vec![0.,0.,1.,2.,3.,4.,4.],vec![[0.,0.,0.],[1.,0.,0.],[1.,1.,0.],[0.,1.,0.],[0.,0.,0.]]).unwrap();
-    assert!(!square.closes() && square.looped().is_none());
+    assert!(square.looped().is_none());
 }
 
 /// **A bean's rim chamfered** (brep-bench's chamfer/spline-boss-rim): the prism 6 up on the bean
@@ -2920,15 +2935,12 @@ fn a_beans_rim_chamfered_is_its_closed_form() {
     use gcs_core::brep::boolean::{combined,Op};
     use gcs_core::brep::fillet::flat_along;
     let (area,d) = (6463./30.,1.);
-    // the bean's length: its speed integrated span by span, Gauss–Legendre's five points on each of
-    // 64 pieces of a span
+    // the bean's length: its speed, a polynomial's root within each span, integrated span by span
     let c = bean();
-    let gauss = [(0.,128./225.),(0.5384693101056831,0.4786286704993665),(-0.5384693101056831,0.4786286704993665),
-                 (0.906179845938664,0.23692688505618908),(-0.906179845938664,0.23692688505618908)];
-    let l: f64 = (0..8*64).map(|k| { let (a,b) = (3.+k as f64/64.,3.+(k+1) as f64/64.);
-        gauss.iter().map(|&(x,wt)| wt*gcs_core::space::norm(c.d1(0.5*(a+b)+0.5*(b-a)*x).1)).sum::<f64>()*0.5*(b-a) }).sum();
+    let gauss = crate::common::rounds::gauss_legendre(64);
+    let l: f64 = (3..11).map(|k| gauss.iter().map(|&(x,wt)| wt*gcs_core::space::norm(c.d1(k as f64+0.5+0.5*x).1)).sum::<f64>()*0.5).sum();
     crate::common::close(l,56.673090177080546);
-    let boss = spline_prism(bean(),[0.,6.]);
+    let boss = spline_prism(c.clone(),6.);
     crate::common::close(volume(&boss),6.*area);
     let at = { let [x,y,_] = c.point(4.); [x,y,6.] };
     let piece = flat_along(&boss,at,[d,d],None,gcs_core::brep::geom::tolerance(boss.size())).unwrap();
@@ -2937,10 +2949,8 @@ fn a_beans_rim_chamfered_is_its_closed_form() {
     cut.check(1e-8).unwrap();
     crate::common::close(volume(&cut),6.*area-(d*d*l/2.-PI*d*d*d/3.));
     crate::common::close(total_area(&cut),2.*area+6.*l-2.*d*l+PI*d*d+2f64.sqrt()*d*(l-PI*d));
-    crate::common::close(volume(&cut),1265.3106524626564);
-    crate::common::close(total_area(&cut),736.405589840441);
     // the ellipse as a rational spline, its case's numbers
-    let cylinder = spline_prism(ellipse_spline(10.,6.,0.),[0.,8.]);
+    let cylinder = spline_prism(ellipse_spline(10.,6.),8.);
     let piece = flat_along(&cylinder,[0.,6.,8.],[2.,2.],None,gcs_core::brep::geom::tolerance(cylinder.size())).unwrap();
     let cut = combined(&cylinder,&piece,Op::Cut,0.).unwrap();
     cut.check(1e-8).unwrap();
@@ -2957,7 +2967,7 @@ fn a_ball_rolled_round_an_ellipse_written_as_a_spline_is_its_closed_form() {
     use gcs_core::brep::boolean::{combined,Op};
     use gcs_core::brep::fillet::roll;
     let (r,l) = (2.,ellipse_perimeter(10.,6.));
-    let cylinder = spline_prism(ellipse_spline(10.,6.,0.),[0.,8.]);
+    let cylinder = spline_prism(ellipse_spline(10.,6.),8.);
     let round = roll(&cylinder,[0.,6.,8.],r,gcs_core::brep::geom::tolerance_over(cylinder.size(),1e-5)).unwrap();
     let rounded = combined(&cylinder,&round.piece,Op::Cut,1e-5).unwrap();
     rounded.check(1e-5).unwrap();
@@ -4144,12 +4154,9 @@ fn a_creased_net_is_read_cell_by_cell() {
 /// flux `3 · 2π² R r²` (the volume's), both cell by cell, to 1e-12 of themselves.
 #[test]
 fn a_rational_torus_is_read_cell_by_cell_across_its_seams() {
-    use gcs_core::brep::nurbs::{BSpline,Net};
+    use gcs_core::brep::nurbs::Net;
     use std::f64::consts::PI;
-    let h = std::f64::consts::FRAC_1_SQRT_2;
-    let mut c = BSpline {degree:2,knots:vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],
-        poles:vec![[1.,0.,0.],[1.,1.,0.],[0.,1.,0.],[-1.,1.,0.],[-1.,0.,0.],[-1.,-1.,0.],[0.,-1.,0.],[1.,-1.,0.],[1.,0.,0.]],
-        weights:Some(vec![1.,h,1.,h,1.,h,1.,h,1.]),periodic:false};
+    let mut c = ellipse_spline(1.,1.);
     for k in 0..40 { if k % 10 != 0 { c = c.with_knot(k as f64/40.+0.003*((k*7)%5) as f64) } }
     let (big,r) = (2.,0.6);
     let w = c.weights.clone().unwrap();

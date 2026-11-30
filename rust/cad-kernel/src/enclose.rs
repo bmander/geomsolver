@@ -217,6 +217,11 @@ impl Enclosed<1> for BSpline {
 impl BSpline {
     /// `enclose`, its whole spans' Bézier forms read from `forms` where given (`span_forms`).
     fn enclosed_with(&self,[t]: [[f64;2];1],forms: Option<&SpanForms>) -> Patch<1> {
+        // (a periodic spline's stretch leaving its domain is the same points moved back onto it by
+        // whole turns, or across its seam its own spline: never the domain's end, clamped)
+        if let Some((moved,_)) = self.on_domain(t).filter(|_| self.leaves(t)) {
+            return if self.leaves(moved) { self.segment(t).enclosed_with([t],None) } else { self.enclosed_with([moved],forms) }
+        }
         let [lo,hi] = self.domain();
         let (a,b) = (t[0].min(t[1]),t[0].max(t[1]));
         // (a stretch past the domain read as the curve is there, clamped: its point the end's, its

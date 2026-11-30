@@ -1057,9 +1057,9 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
     let [[u0,u1],[v0,v1]] = n.domain();
     let size = (u1-u0).abs().max((v1-v0).abs());
     let on = 1e-12*(1.+dot(p,p).sqrt());
-    let round = |u: f64| if u.is_finite() && !(u >= u0 && u <= u1) { u0+(u-u0).rem_euclid(u1-u0) } else { u };
     let closed = n.closes_u();
-    if closed { uv[0] = round(uv[0]); }
+    let round = |u: f64| if closed && u.is_finite() && !(u >= u0 && u <= u1) { around(u,u0,u1-u0) } else { u };
+    uv[0] = round(uv[0]);
     for _ in 0..40 {
         let [x,xu,xv,xuu,xuv,xvv] = n.d2_continued(uv[0],uv[1]);
         let e = sub(x,p);
@@ -1070,8 +1070,7 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         let det = a11*a22-a12*a12;
         if !(det.abs() > 0.) { return None }
         let step = [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det];
-        uv = [uv[0]-step[0],uv[1]-step[1]];
-        if closed { uv[0] = round(uv[0]); }
+        uv = [round(uv[0]-step[0]),uv[1]-step[1]];
         if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+size) { break }
     }
     let past = |k: usize,[lo,hi]: [f64;2]| if straight(n,k) { 0. } else { (lo-uv[k]).max(uv[k]-hi) };
@@ -1944,7 +1943,8 @@ impl Surface {
             Curve::BSpline(ref b) => Some((**b).clone()),
             Curve::Ellipse(g,a,b) => {
                 let unit = super::nurbs::arc(&Frame::WORLD,1.,[0.,TAU]);
-                super::nurbs::BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit}.looped()
+                let spline = super::nurbs::BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit};
+                Some(spline.looped().unwrap_or(spline))
             }
             _ => None,
         }

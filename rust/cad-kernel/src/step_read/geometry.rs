@@ -252,14 +252,11 @@ fn family(kind: &str) -> &'static str {
     if kind.starts_with("QUASI_UNIFORM") { "QUASI_UNIFORM" } else if kind.starts_with("UNIFORM") { "UNIFORM" } else { "BEZIER" }
 }
 
-/// Whether knots of degree `p` over `n` poles are clamped: their first `p + 1` one, and their last.
-fn is_clamped(k: &[f64],p: usize,n: usize) -> bool { k[..=p].iter().all(|&x| x == k[p]) && k[n..].iter().all(|&x| x == k[n]) }
-
 /// **A B-spline clamped over its domain**: knots put in at its domain's ends until each stands
 /// `p` times, the poles outside dropped — exact (Boehm's insertion: the same curve at the same
 /// parameters, `BSpline::segment`). One already clamped is itself.
 fn clamped(b: BSpline) -> BSpline {
-    if is_clamped(&b.knots,b.degree,b.poles.len()) { b } else { b.segment(b.domain()) }
+    if crate::nurbs::clamped(&b.knots,b.degree) { b } else { b.segment(b.domain()) }
 }
 
 /// **A closed B-spline started again at its parameter `t`** (#993; ISO 10303-42 lets a closed
@@ -823,7 +820,7 @@ impl<'f,'a> Geometry<'f,'a> {
         let net = Net {du,dv,uknots,vknots,poles,weights};
         net.check().map_err(|m| Refusal::malformed(r,m))?;
         // (its knots clamped over its domain where they are not, exactly)
-        if is_clamped(&net.uknots,du,nu) && is_clamped(&net.vknots,dv,nv) { return Ok(net) }
+        if crate::nurbs::clamped(&net.uknots,du) && crate::nurbs::clamped(&net.vknots,dv) { return Ok(net) }
         let [u,v] = net.domain();
         let net = net.segment(u,v);
         net.check().map_err(|m| Refusal::malformed(r,m))?;

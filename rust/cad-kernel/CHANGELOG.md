@@ -19,7 +19,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   round its rim: brep-bench's chamfer/spline-boss-rim is built to its closed form, where "the
   meeting … does not close" refused it, and an ellipse written as a rational spline chamfers and
   rounds as the exact one does. A foot on a sheet closed along `u` (`Net::closes_u`) is taken
-  round it, not onto its end spans' polynomials, and a chamfer's flat that doubling every stretch
+  round it, not onto its end spans' polynomials (its tangent across its closing line one way, a
+  crease no period), and what is read off a periodic spline's knots and poles over a stretch past
+  its seam (`poles_over`, `enclose`, a plane's crossings, `query::samples`) is read on that
+  stretch's own points, not the domain's end clamped. A chamfer's flat that doubling every stretch
   does not fit is halved further only where it still misses (`nurbs::fit_net_refined`): along a
   cubic it is once continuous at each knot. A flat doubling fits is fitted as it was. An edge
   running round a periodic spline's seam is written to STEP on its own stretch.

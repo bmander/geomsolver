@@ -217,7 +217,7 @@ pub fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,
             ProfileEdge::Arc {frame,r,span} => Seg {curve:Curve::Circle(frame,r),t:span.unwrap_or([0.,TAU]),source},
             // (a spline that is a loop of its own and closes with no corner, read round as an
             // ellipse is: what runs along it runs on past its seam)
-            ProfileEdge::Spline(ref b) => match b.looped().filter(|_| l.len() == 1) {
+            ProfileEdge::Spline(ref b) => match (l.len() == 1).then(|| b.looped()).flatten() {
                 Some(round) => Seg {t:round.domain(),curve:Curve::BSpline(Arc::new(round)),source},
                 None => Seg {curve:Curve::BSpline(b.clone()),t:b.domain(),source},
             },

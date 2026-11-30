@@ -983,6 +983,15 @@ impl Run for Taylored<'_> {
 /// plane of the tool's seam circle over a stretch (#880 Q1b, the leaning torus's rim, 185 roots a
 /// hair apart) was halved past any search's boxes.
 fn spline_plane(sp: &super::nurbs::BSpline,[t0,t1]: [f64;2],f: &super::geom::Frame,surface: &Surface,tol: f64) -> Certified {
+    // (a periodic spline's stretch past its seam or a turn on: read moved back onto its domain, its
+    // roots moved on again; across its seam, on its own spline, `BSpline::on_domain`)
+    if let Some((moved,shift)) = sp.on_domain([t0,t1]).filter(|_| sp.leaves([t0,t1])) {
+        if sp.leaves(moved) { return spline_plane(&sp.segment([t0,t1]),[t0,t1],f,surface,tol) }
+        return spline_plane(sp,moved,f,surface,tol).map(|m| match m {
+            Meets::At(roots) => Meets::At(roots.into_iter().map(|(t,touch)| (t+shift,touch)).collect()),
+            m => m,
+        })
+    }
     let h = sp.heights(f.z,f.o);
     let [lo,hi] = sp.domain();
     let (a,b) = (t0.max(lo),t1.min(hi));
@@ -1962,12 +1971,13 @@ fn reach_of(surface: &Surface,curve: &crate::enclose::Patch<1>) -> Option<[[f64;
 }
 
 /// How many steps `along` reads a curve at over `[t0, t1]` against `surface`: a fraction of the
-/// surface's feature apart, and a closed curve's at least 64 a turn.
+/// surface's feature apart, and a closed curve's at least 64 a turn (its period, an angle's or a
+/// periodic spline's domain's width).
 fn samples(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface) -> usize {
     let length = (t1-t0)*curve.speed();
     let (lo,hi) = curve.bounds([t0,t1]);
     ((length/surface.feature_within(lo,hi)*16.).ceil() as usize)
-        .max(if curve.period().is_some() { ((t1-t0)/(std::f64::consts::PI/32.)).ceil() as usize } else { 1 })
+        .max(curve.period().map_or(1,|period| (64.*(t1-t0)/period).ceil() as usize))
         .clamp(16,1<<14)
 }
 

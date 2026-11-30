@@ -1156,12 +1156,17 @@ billionth of a radian, it is clamped over its domain, its last pole put on its f
 and Newton's foot steps round its seam. A stretch across the seam (`segment`) and turns laid end to
 end (`unrolled`, a knot of full multiplicity but one between them, a rational turn's weights scaled
 so the shared pole weighs one thing) are splines not read round, with the same points at the same
-parameters; its knots across the seam (`breaks`) are its own a turn on, the seam among them; its
-poles over such a stretch (`poles_over`) are all of them. **A profile's loop that is one such spline
+parameters; its knots across the seam (`breaks`) are its own a turn on, the seam among them; and
+**what is read off its knots and poles over a stretch leaving its domain is read on the stretch moved
+back onto it by whole turns, or across the seam on its own spline** (`on_domain`, `leaves`): its
+poles (`poles_over`, every one across the seam), its box in intervals (`enclose`, which clamped such a
+stretch into the domain — no bound of it), a plane's crossings (`query::spline_plane`), and a closed
+curve's 64 samples a turn (`query::samples`, a turn its period, not 2π). **A profile's loop that is one such spline
 is read round** (`build::walks`), so a prism or a revolution of it is closed round it as of an
 ellipse — the plane across it meets it on the spline read round, a chamfer's flat and a ball run
 whole round its rim, its strips seamed at the spline's seam — and its offset (`swept_net`, the
-spline's sheet) closes along `u` (`Net::closes_u`, its first row of poles its last), **a foot on a
+spline's sheet) closes along `u` (`Net::closes_u`, its first row of poles its last and its tangent
+across them one way to a thousandth of a radian, as the reader asks of a closed sheet), **a foot on a
 sheet so closed taken round it** (`continued_foot`), never onto its end spans' polynomials: a warm
 start carried once round the loop ran off the sheet's end, a chamfer's leg read 2e-7 off its face.
 A chamfer's flat is fitted as before, every stretch doubled, and where that stops short, halved
@@ -1174,7 +1179,11 @@ seam is written to STEP on its own stretch (`segment`), the whole curve between 
 the other. Gates: `brep::a_spline_closed_with_no_corner_is_read_round`,
 `brep::a_beans_rim_chamfered_is_its_closed_form` (brep-bench's chamfer/spline-boss-rim, and the
 ellipse written as a rational spline chamfered to the exact one's closed form),
-`brep::a_ball_rolled_round_an_ellipse_written_as_a_spline_is_its_closed_form`.
+`brep::a_ball_rolled_round_an_ellipse_written_as_a_spline_is_its_closed_form`. Not yet: the
+kernel's own fits closed round a loop (a canal's, a flat's contacts) are clamped, not read round; a
+sheet closed along `u` reports no period (`Surface::periods`) though its feet are taken round it;
+and a chamfer's flat is not fitted piece by piece between the run's knots, as a canal is between its
+breaks.
 **The surface arrangement** (#735): any set of surfaces divided into one consistent cell complex, a
 Boolean, a split and the closed swept solid each a selection over it. **A1, the complex**
 (`brep::complex::Complex`): every face once, each parting two cells, an edge bounding any number of
