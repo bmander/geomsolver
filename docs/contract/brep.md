@@ -485,8 +485,15 @@ a swap made without its callers knowing:
   of both one-sided slopes, so a kink costs nothing (#812: a hand bound of nought across a gear
   flank's kink certified a crossing 1e-3 off the flank, and a 64-tooth gear's material cell read as
   out; `roots::a_crossing_beside_a_sheets_kink_is_read_on_the_sheet`). In one unknown, **the
-  interval slope**: a stretch is off where `0 ∉ g(m) + g'(X)(X − m)`, monotone — one root at most,
-  where its ends differ in sign, bisected within them — where `0 ∉ g'(X)`. Kantorovich's theorem
+  interval slope**: a stretch is off where `0 ∉ g(m) + g'(X)(X − m)`, or where the function's own
+  enclosure over it excludes nought (`Function::over`, a conic's form along it by its Taylor model,
+  `query::Taylored`), monotone — one root at most,
+  where its ends differ in sign, bisected within them — where `0 ∉ g'(X)`. Beside a touch of the
+  fourth order the slope's form spreads by the rate's enclosure, a constant times the stretch,
+  against a function rising as the fourth power of the way, and could exclude a stretch only as
+  narrow as the cube of its distance from the touch: a circle touching a torus (a bull-nose floor's
+  rim and the round's turned ring) read twelve thousand stretches round it, and reads a few dozen
+  by the Taylor model. Kantorovich's theorem
   and hand bounds on `|g'|`, `|g''|` stay behind the same boundary (`Kantorovich`, `Bounded`) so a
   search can be read both ways and held to the same roots
   (`enclosures::the_tests_behind_the_boundary_find_the_same_roots`); no curve–surface reading uses

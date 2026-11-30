@@ -794,13 +794,18 @@ struct Banded<F,B> { f: F,by: B }
 
 /// **What proves a run** (`Banded`'s `by`): whether a curve is within the tolerance of a surface
 /// over all of `[a, b]`.
-trait Run { fn within(&self,a: f64,b: f64) -> bool; }
+trait Run {
+    fn within(&self,a: f64,b: f64) -> bool;
+    /// The function over `[a, b]`, enclosed as the run is read (`isolate::Function::over`).
+    fn over(&self,_a: f64,_b: f64) -> Iv { Iv::ANY }
+}
 
 /// A run proved by either of two (`conic_algebraic`'s), the first asked first.
 struct Either<A,B>(A,B);
 
 impl<A: Run,B: Run> Run for Either<A,B> {
     fn within(&self,a: f64,b: f64) -> bool { self.0.within(a,b) || self.1.within(a,b) }
+    fn over(&self,a: f64,b: f64) -> Iv { self.1.over(a,b).meet(self.0.over(a,b)) }
 }
 
 /// **A run proved by heights** (`spline_plane`): a non-rational B-spline's heights over a plane are
@@ -818,6 +823,7 @@ impl<F: crate::util::isolate::Function,B: Run> crate::util::isolate::Function fo
     fn value(&self,t: f64) -> Iv { self.f.value(t) }
     fn slope(&self,a: f64,b: f64) -> Iv { self.f.slope(a,b) }
     fn within(&self,a: f64,b: f64) -> bool { self.by.within(a,b) }
+    fn over(&self,a: f64,b: f64) -> Iv { self.by.over(a,b) }
 }
 
 /// **A form of degree `n` along a circle or an ellipse** (`o + a cos t + b sin t`) as the
@@ -1012,6 +1018,7 @@ impl Run for Taylored<'_> {
         let Some(g) = (self.gradient)(self.curve.enclose([[a,b]]).at) else { return false };
         banded(self.value(a,b),g,self.tol)
     }
+    fn over(&self,a: f64,b: f64) -> Iv { self.value(a,b) }
 }
 
 /// **A B-spline curve against a plane** (#780 R2): its points' heights over the plane, weighed, are

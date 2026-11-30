@@ -108,6 +108,12 @@ pub trait Function {
     /// plane it lies all but in). Its ends are read as touches, and the caller settles the run as
     /// one meeting. By default none is.
     fn within(&self,_a: f64,_b: f64) -> bool { false }
+    /// An enclosure of `g` over all of `[a, b]` read another way than from its middle's value and
+    /// its rate across (`Slope`'s), where the function has one (`Iv::ANY` by default): a
+    /// polynomial's Taylor model about the middle, which beside a root of high order encloses the
+    /// sum of its terms where the rate's enclosure spreads each — a stretch it proves off nought is
+    /// off however the rate reads.
+    fn over(&self,_a: f64,_b: f64) -> Iv { Iv::ANY }
 }
 
 /// **A function written once over `Num`** (`util::interval`): its jet at a jet of `t`, read in
@@ -152,6 +158,7 @@ impl Function for Held<'_> {
     }
     fn slope(&self,a: f64,b: f64) -> Iv { self.g.slope(a,b) }
     fn within(&self,a: f64,b: f64) -> bool { self.g.within(a,b) }
+    fn over(&self,a: f64,b: f64) -> Iv { self.g.over(a,b) }
 }
 
 /// **A polynomial** (coefficients lowest first) as a `Function`: Horner's rule in floats and in
@@ -192,7 +199,10 @@ pub trait Test1 {
 }
 
 /// **The interval slope** (interval Newton in one unknown): off where `0 ∉ g(m) + g'(X)(X − m)`,
-/// monotone where `0 ∉ g'(X)`.
+/// or where the function's own enclosure over the stretch excludes nought (`Function::over`: beside
+/// a fourth-order touch the slope's form spreads by the rate's enclosure, a constant times the
+/// stretch, against a function rising as the fourth power of the way, and each side of the touch
+/// was read in thousands of stretches); monotone where `0 ∉ g'(X)`.
 pub struct Slope;
 
 impl Test1 for Slope {
@@ -203,7 +213,7 @@ impl Test1 for Slope {
         // (monotone read first: its ends' values its neighbours share, where the middle's is its own)
         if !s.has_zero() { return (Stretch::Monotone(s),reach.mag()) }
         let around = g.value(m)+reach;
-        (if !around.has_zero() { Stretch::Off } else { Stretch::Unsure },reach.mag())
+        (if !around.has_zero() || !g.over(a,b).has_zero() { Stretch::Off } else { Stretch::Unsure },reach.mag())
     }
 }
 
