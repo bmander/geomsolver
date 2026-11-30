@@ -15,9 +15,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   only the rest (where every other crossing is a closed form, nothing). A closed edge whose seam
   the meeting misses was read whole by the search, which proves a run only piece by piece:
   brep-bench's bull-nose carried along a spline, its mill's top rim along its sheet's start rim
-  for half a turn, took 38 s, and now takes about 1.1 s, its file the same to the byte. A search's
-  run is read on boxes held within its stretches (`query`'s `Meeting::piece`), so an enclosure
-  rounded a hair past a net's domain no longer falls back to de Boor in intervals.
+  for half a turn, took 38 s, and now takes about 1.1 s, its file the same to the byte.
+- **A net's box reaching past its domain is enclosed by its restricted Bézier forms** over the part
+  within (`enclose`'s `Net`), its partial across each edge it passes held with nought — the net
+  read there as it is, clamped, as a curve's box already was. A search's box rounded outward a hair
+  past a sheet's rim fell back to de Boor in intervals, looser and many times slower.
 - **Less held, less read again**: a polynomial net's flux table (`props`'s `Prefix`) keeps each
   column's basis rather than every row of the net at each of its nodes (70 MB of a fitted sheet's
   flux), reading the rows a span at a time as a column is filled, and reads the basis in `u`

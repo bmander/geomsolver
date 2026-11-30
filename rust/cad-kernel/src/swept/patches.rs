@@ -583,14 +583,16 @@ pub fn fitted(tool: &Revolved,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Resu
         read.lock().unwrap().insert(t.to_bits(),(i.clone(),pose,e.clone()));
         Ok((i,pose,e))
     };
-    // each point of the sheet read, by its roll and its fraction round the loop, once over every
-    // round of the fit: a round reads the last round's points again with their middles, and read
-    // anew they were half its work
+    // each point of a fitted row read, by its roll and its fraction round the loop, once over every
+    // round of the fit: a round reads the last round's fitted rows again with their middles, and
+    // read anew they were half its work (a row halfway along the roll is read once: the next round
+    // reads the same roll as a fitted row's, by other bits)
     let points_read = std::sync::Mutex::new(std::collections::BTreeMap::<u64,std::collections::BTreeMap<u64,V>>::new());
-    // the sheet's points at the fractions `us` round the loop (`[0, pieces]`) at the roll `t`
-    let row = |t: f64,us: &[f64]| -> Result<Vec<V>,Unbuilt> {
+    // the sheet's points at the fractions `us` round the loop (`[0, pieces]`) at the roll `t`, kept
+    // where `fitted`
+    let row = |t: f64,us: &[f64],fitted: bool| -> Result<Vec<V>,Unbuilt> {
         let (i,pose,e) = reading(t)?;
-        let mut known = points_read.lock().unwrap().remove(&t.to_bits()).unwrap_or_default();
+        let mut known = if fitted { points_read.lock().unwrap().remove(&t.to_bits()).unwrap_or_default() } else { Default::default() };
         let read: Result<Vec<V>,Unbuilt> = us.iter().map(|&u| {
             if let Some(&x) = known.get(&u.to_bits()) { return Ok(x) }
             let k = (u.floor() as usize).min(pieces-1);
@@ -600,10 +602,10 @@ pub fn fitted(tool: &Revolved,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Resu
                 Span::Rim {rho,z,from,sweep} => { let (sw,cw) = (from+sweep*f).dsin_cos(); tool.frame.at([rho*cw,rho*sw,z]) }
             };
             let x = pose.point(x);
-            known.insert(u.to_bits(),x);
+            if fitted { known.insert(u.to_bits(),x); }
             Ok(x)
         }).collect();
-        points_read.lock().unwrap().insert(t.to_bits(),known);
+        if fitted { points_read.lock().unwrap().insert(t.to_bits(),known); }
         read
     };
     let (mut rows,mut points) = (FIRST_ROWS,FIRST_POINTS);
@@ -617,7 +619,7 @@ pub fn fitted(tool: &Revolved,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Resu
         // every point read at once: the fitted rows and their halfways round the loop, and the
         // fitted fractions at the halfways along the roll
         let jobs: Vec<(f64,bool)> = ts.iter().map(|&t| (t,true)).chain(half_ts.iter().map(|&t| (t,false))).collect();
-        let read_rows: Vec<Vec<V>> = crate::util::par::map(&jobs,|&(t,fitted)| row(t,if fitted { &all } else { &us }))
+        let read_rows: Vec<Vec<V>> = crate::util::par::map(&jobs,|&(t,fitted)| row(t,if fitted { &all } else { &us },fitted))
             .into_iter().collect::<Result<_,_>>()?;
         let (fitted,halfway) = read_rows.split_at(ts.len());
         let grid: Vec<Vec<V>> = fitted.iter().map(|r| r.iter().step_by(2).copied().collect()).collect();

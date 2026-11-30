@@ -335,7 +335,7 @@ struct Prefix<'a> {
     cols: Vec<Option<Column>>,
     /// Per `u` span, once asked for, the net's basis in `u` at each of `ru`'s nodes across it
     /// (`UBasis`): the same for every node of every column, which read it each time anew.
-    across: Vec<Option<Vec<UBasis>>>,
+    ubases: Vec<Option<Vec<UBasis>>>,
 }
 
 /// The basis in `u` at a node of the rule across a span: the span of the net holding it, and the
@@ -366,8 +366,8 @@ impl<'a> Prefix<'a> {
         let nodes = (0..m).map(|k| (std::f64::consts::PI*k as f64/(m-1) as f64).dcos()).collect();
         let cols = (1..vs.len()).map(|_| None).collect();
         let base = if from.is_finite() { (0..us.len()).min_by(|&a,&b| (us[a]-from).abs().total_cmp(&(us[b]-from).abs())).unwrap_or(0) } else { 0 };
-        let across = (1..us.len()).map(|_| None).collect();
-        Prefix {net,us,vs,ru:rule((3*net.du).div_ceil(2)+1),nodes,base,cols,across}
+        let ubases = (1..us.len()).map(|_| None).collect();
+        Prefix {net,us,vs,ru:rule((3*net.du).div_ceil(2)+1),nodes,base,cols,ubases}
     }
     fn g(&self,u: f64,v: f64) -> f64 { read(); let (x,su,sv) = self.net.d1(u,v); dot(x,cross(su,sv)) }
     /// Where the net's rows are read at `v` (`Node`), by the patch of the `v` span starting at
@@ -389,10 +389,8 @@ impl<'a> Prefix<'a> {
         for j in 0..=n.dv { let q = n.poles[i][node.first+j]; for c in 0..3 { x[c] += node.basis[0][j]*q[c]; d[c] += node.basis[1][j]*q[c]; } }
         (x,d)
     }
-    /// The basis in `u` at `ru`'s nodes across the span from knot `h` of `us` (`UBasis`), read
-    /// once.
-    fn basis_across(&mut self,h: usize) -> Vec<UBasis> {
-        if let Some(b) = self.across[h].take() { return b }
+    /// The basis in `u` at `ru`'s nodes across the span from knot `h` of `us` (`UBasis`).
+    fn basis_across(&self,h: usize) -> Vec<UBasis> {
         let n = self.net;
         let ([u0,u1],nu) = (n.domain()[0],n.poles.len());
         let (a,b) = (self.us[h],self.us[h+1]);
@@ -402,23 +400,17 @@ impl<'a> Prefix<'a> {
         })).collect()
     }
     /// `across` over the span from knot `h` of `us`, at the `v` `node` reads the net at, by the
-    /// curves in `u` its rows make: `g = C·(C' × D)`, by the basis `basis_across` read there. The
-    /// rows are `window`'s, read into it as the span asks for them and dropped as it passes them: a
-    /// column is filled a span at a time, each span's rows all but one of the last span's.
-    fn across_rows(&self,h: usize,node: &Node,basis: &[UBasis],window: &mut Vec<(usize,Row)>) -> f64 {
+    /// curves in `u` its rows make: `g = C·(C' × D)`, by the basis `basis_across` read there — the
+    /// node's rows from the `first` on (`rows`, read once for the spans a column is filled across).
+    fn across_rows(&self,h: usize,basis: &[UBasis],rows: &[Row],first: usize) -> f64 {
         let n = self.net;
         let (a,b) = (self.us[h],self.us[h+1]);
         let half = (b-a)/2.;
         half*self.ru.iter().zip(basis).map(|(&(_,w),UBasis {span:su,basis:bu})| {
-            let first = *su-n.du;
             read();
-            if window.first().is_none_or(|r| r.0 != first) || window.len() != n.du+1 {
-                window.retain(|r| r.0 >= first && r.0 <= first+n.du);
-                for i in first..=first+n.du { if !window.iter().any(|r| r.0 == i) { window.push((i,self.row(node,i))) } }
-                window.sort_by_key(|r| r.0);
-            }
             let (mut c,mut cu,mut d) = ([0.;3],[0.;3],[0.;3]);
-            for (i,&(_,(q,r))) in window.iter().enumerate() {
+            for i in 0..=n.du {
+                let (q,r) = rows[su-n.du+i-first];
                 for k in 0..3 { c[k] += bu[0][i]*q[k]; cu[k] += bu[1][i]*q[k]; d[k] += bu[0][i]*r[k]; }
             }
             w*dot(c,cross(cu,d))
@@ -435,16 +427,19 @@ impl<'a> Prefix<'a> {
         let (base,n) = (self.base,self.us.len());
         let mut col = self.cols[j].take().unwrap_or_else(|| Column {nodes:self.nodes.iter().map(|&x| self.node(at(x),v0)).collect(),
             g:vec![vec![0.;n];self.nodes.len()],lo:base,hi:base});
-        // filled out to knot `i`, a span at a time, node by node
+        // filled out to knot `i`, a span at a time, node by node, each node's rows across the spans
+        // read once
         if col.hi < i || col.lo > i {
-            let spans: Vec<usize> = if col.hi < i { (col.hi..i).collect() } else { (i..col.lo).rev().collect() };
-            for &h in &spans { let b = self.basis_across(h); self.across[h] = Some(b) }
             let up = col.hi < i;
+            let spans: Vec<usize> = if up { (col.hi..i).collect() } else { (i..col.lo).rev().collect() };
+            for &h in &spans { if self.ubases[h].is_none() { self.ubases[h] = Some(self.basis_across(h)) } }
+            let bases: Vec<&[UBasis]> = spans.iter().map(|&h| self.ubases[h].as_deref().unwrap_or(&[])).collect();
+            let reach = |f: fn(usize,usize) -> usize| bases.iter().flat_map(|b| b.iter().map(|x| x.span)).reduce(f).unwrap_or(0);
+            let (first,last) = (reach(usize::min)-self.net.du,reach(usize::max));
             for (node,g) in col.nodes.iter().zip(&mut col.g) {
-                let mut window = Vec::with_capacity(self.net.du+1);
-                for &h in &spans {
-                    let basis = self.across[h].as_deref().unwrap_or(&[]);
-                    let part = self.across_rows(h,node,basis,&mut window);
+                let rows: Vec<Row> = (first..=last).map(|r| self.row(node,r)).collect();
+                for (&h,basis) in spans.iter().zip(&bases) {
+                    let part = self.across_rows(h,basis,&rows,first);
                     if up { g[h+1] = g[h]+part } else { g[h] = g[h+1]-part }
                 }
             }

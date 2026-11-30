@@ -3006,7 +3006,7 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
         }
     }
     let runs = merged;
-    let run_ends: Vec<(f64,bool)> = runs.iter().flat_map(|&[a,b]| [(a,b-a > step),(b,b-a > step)]).collect();
+    let run_ends: Vec<(f64,bool)> = runs.iter().flat_map(|&[a,b]| { let long = b-a > step; [(a,long),(b,long)] }).collect();
     // each crossing's parameter: those in closed form, then — after the search — those sampled
     let (mut found,mut sampled): (Vec<f64>,Vec<&Curve>) = (Vec::new(),Vec::new());
     for g in crossed {
@@ -3028,16 +3028,8 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
     };
     // what the runs leave of the edge, each piece read from where it stops hugging the surface at
     // either end; an end of the edge's own it hugs from read there
-    let mut gaps: Vec<[f64;2]> = Vec::new();
-    let mut from = t[0];
-    for &[a,b] in &runs {
-        if a > from { gaps.push([from,a]) }
-        from = from.max(b);
-    }
-    if from < t[1] || runs.is_empty() { gaps.push([from,t[1]]) }
-    let mut ends_read: Vec<(f64,bool)> = run_ends.clone();
-    let mut rests: Vec<[f64;2]> = Vec::new();
-    for [a,b] in gaps {
+    let (mut ends_read,mut rests): (Vec<(f64,bool)>,Vec<[f64;2]>) = (Vec::new(),Vec::new());
+    let mut leave = |a: f64,b: f64| {
         let hugs = [hugged(a,b),hugged(b,a)];
         for (e,h) in [a,b].into_iter().zip(hugs) {
             let Some(h) = h.filter(|&h| h != e && (e == t[0] || e == t[1])) else { continue };
@@ -3046,22 +3038,26 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
         // (hugging the surface from an end on the meeting the whole way: read at that end alone)
         let rest = [hugs[0].unwrap_or(a),hugs[1].unwrap_or(b)];
         if rest[0] < rest[1] { rests.push(rest) }
+    };
+    let mut from = t[0];
+    for &[a,b] in &runs {
+        if a > from { leave(from,a) }
+        from = b;
     }
-    let searched = if sampled.is_empty() { None } else {
-        let mut all: Option<Vec<(f64,bool)>> = Some(Vec::new());
+    if from < t[1] || runs.is_empty() { leave(from,t[1]) }
+    let searched = if sampled.is_empty() { None } else { 'read: {
+        let mut all = Vec::new();
         for rest in rests {
             match search(rest) {
-                Meets::Refused(_) => { all = None; break }
-                Meets::At(roots) => if let Some(all) = all.as_mut() { all.extend(roots) },
+                Meets::Refused(_) => break 'read None,
+                Meets::At(roots) => all.extend(roots),
                 meets => return meets,
             }
         }
-        match all {
-            Some(roots) if roots.is_empty() && ends_read.is_empty() => return Meets::At(roots),
-            all => all,
-        }
-    };
-    let searched = searched.map(|mut r| { r.extend(ends_read.iter().copied()); r });
+        if all.is_empty() && run_ends.is_empty() && ends_read.is_empty() { return Meets::At(all) }
+        Some(all)
+    } };
+    let searched = searched.map(|mut r| { r.extend(run_ends.iter().chain(&ends_read).copied()); r });
     for g in sampled {
         // (a line no closed form reads against `c` is no stretch `crossings` can sample: its
         // stretch the edge's shadow on it, and as much again either side)
@@ -3117,6 +3113,9 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
 fn run_along(c: &Curve,t: [f64;2],g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f64) -> Option<Vec<[f64;2]>> {
     if !(g0.is_finite() && g1.is_finite() && t[0].is_finite() && t[1].is_finite()) { return None }
     let period = c.period();
+    // (its ends first: a meeting crossing the edge leaves it at one of them)
+    let near = |x: f64| { let p = g.point(x); distance(c.point(c.inverse(p)),p) <= reach };
+    if !(near(g0) && near(g1)) { return None }
     let mut feet: Vec<f64> = Vec::with_capacity(17);
     for k in 0..=16 {
         let p = g.point(g0+(g1-g0)*k as f64/16.);
@@ -3130,7 +3129,9 @@ fn run_along(c: &Curve,t: [f64;2],g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f
     if !feet.windows(2).all(|w| if rising { w[1] >= w[0] } else { w[1] <= w[0] }) { return None }
     let (lo,width) = (feet[0].min(feet[16]),(feet[16]-feet[0]).abs());
     if !(width*c.speed() > least) { return None }
-    let (lo,shifts): (f64,&[f64]) = match period { Some(p) => (around(lo,t[0],p),&[-p,0.,p]),None => (lo,&[0.]) };
+    // (about a period, the stretch laid from the edge's start, and a turn back where it runs past
+    // the edge's end round onto its start)
+    let (lo,shifts): (f64,&[f64]) = match period { Some(p) => (around(lo,t[0],p),&[-p,0.]),None => (lo,&[0.]) };
     let runs: Vec<[f64;2]> = shifts.iter().filter_map(|&k| {
         let r = [(lo+k).max(t[0]),(lo+k+width).min(t[1])];
         (r[1] > r[0]).then_some(r)

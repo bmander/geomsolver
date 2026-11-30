@@ -1274,10 +1274,9 @@ fn geometric(o: &mut Out) -> Geometric {
     Geometric {id:o.reserve(),units:[mm,rad,sr]}
 }
 
-/// The file around its data section, `name` (escaped already) its own.
-/// **A file's text begun**: its header and the opening of its data section, which the entities are
-/// written after and `ended` closes — the file written in place, where the entities written whole
-/// and then copied behind a header held a sheet's file twice over.
+/// **A file's text begun**, `name` (escaped already) its own: its header and the opening of its data
+/// section, which the entities are written after and `ended` closes — the file written in place,
+/// where the entities written whole and then copied behind a header held a sheet's file twice over.
 fn begun(name: &str) -> Out {
     Out {text:format!("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Solvent model'),'2;1');\nFILE_NAME('{name}','',(''),(''),'Solvent','Solvent','');\n\
         FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n"),next:1}
