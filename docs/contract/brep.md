@@ -856,7 +856,10 @@ positive, so each sheet a convex combination of its poles); a net on a cylinder 
 Lebesgue constants, puts the sheet within `tol` of it (`net_on_quadric`); a line along a
 cylinder's axis at its radius carried round or along that axis (`sheet_on_cylinder`, a thread's
 crest on its shank). Each is held to `same` and to what is not the surface by
-`sheets_on_surfaces::`. **An edge lying along a face
+`sheets_on_surfaces::`. **A sheet that is a cylinder meets as its cylinder does**
+(`ssi::cylinder_of_sheet`, `sheets_on_surfaces::a_threaded_shank_run_out_and_pointed`): a line
+along a screw's axis screwed about it, the two sections one within `tol`, is read as that cylinder
+for its meetings, exact (a thread's root and a point's cone in a circle). **An edge lying along a face
 crosses its edges where their enclosures say** (`query::enclosed_crossings`, which the Boolean
 reads where `query::crossings_in` has no closed form — `crossings_in` reads one curve against a
 surface carrying the other: a line's plane square to the face, an ellipse's plane, and a circle's

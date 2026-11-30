@@ -166,3 +166,32 @@ fn a_thread_crest_on_the_shank_across_its_runout() {
     let v = volume(&out);
     assert!((v-810.7468447355443).abs() <= 1e-8*v,"{v}");
 }
+
+/// **A sheet that is a cylinder meets as its cylinder does** (`ssi::cylinder_of_sheet`): brep-bench's
+/// M6 shank, its thread run out over a cone and cut by a 45° point, the thread's root — its section's
+/// side along the axis screwed about it — met by the point's cone in a circle, exactly, where a
+/// trace of the sheet's own ended past the band's rails nowhere they cross. Its volume the bench's
+/// closed form (the shank turned, and the ridge by level slices).
+#[test]
+fn a_threaded_shank_run_out_and_pointed() {
+    let (pitch,length,major,top,runout) = (1.,16.,3.,0.5,2.5);
+    let minor = major-5./16.*3f64.sqrt()*pitch;
+    let tip = minor-0.2;
+    let turned = |outline: &[[f64;2]]| {
+        let points: Vec<V> = outline.iter().map(|&[r,z]| [r,0.,z]).collect();
+        revolve(&polygon(&points),[0.;3],[0.,0.,1.],TAU).unwrap()
+    };
+    let shank = turned(&[[0.,0.],[major,0.],[major,top],[minor,top+runout],[minor,length-(minor-tip)],[tip,length],[0.,length]]);
+    let w = |r: f64| pitch/8.+(major-r)*2./3f64.sqrt();
+    let (base,z) = (minor-0.1*pitch,top-pitch);
+    let section = polygon(&[[base,0.,z-w(base)/2.],[major,0.,z-w(major)/2.],[major,0.,z+w(major)/2.],[base,0.,z+w(base)/2.]]);
+    let turns = (length-top+2.*pitch)/pitch;
+    let ridge = screwed(&section,[0.;3],[0.,0.,1.],TAU*turns,pitch*turns).unwrap();
+    let ridge = kept(&ridge,[0.,0.,top],[0.,0.,1.],0.).unwrap();
+    let point = turned(&[[0.,top-1.],[major+1.,top-1.],[major+1.,length-(major+1.-tip)],[tip,length],[0.,length]]);
+    let ridge = combined(&ridge,&point,Op::Common,0.).unwrap();
+    let out = combined(&shank,&ridge,Op::Union,0.).unwrap();
+    out.check(1e-8).unwrap();
+    let v = volume(&out);
+    assert!((v-373.25454719322471).abs() <= 1e-9*v,"{v}");
+}

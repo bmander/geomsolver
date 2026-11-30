@@ -540,7 +540,10 @@ fn net_on_quadric(n: &super::nurbs::Net,f: &dyn Fn(V) -> f64,r: f64,tol: f64) ->
 /// it, and a line along the axis its way. Read as two surfaces crossing, the crest met the cylinder
 /// at no angle along it and was refused.
 fn sheet_on_cylinder(b: &super::geom::Blend,c: &Frame,r: f64,tol: f64) -> bool {
-    if b.a != b.b || b.ta != b.tb { return false }
+    // (one section: the two lines' ends within `tol`, the image carried back a rounding off it)
+    let (Curve::Line {p:pa,d:da},Curve::Line {p:pb,d:db}) = (&b.a,&b.b) else { return false };
+    let end = |p: &V,d: &V,t: f64| add(*p,scale(*d,t));
+    if (0..2).any(|k| distance(end(pa,da,b.ta[k]),end(pb,db,b.tb[k])) > tol) { return false }
     let z = unit(c.z);
     let on_axis = |p: V| norm(cross(sub(p,c.o),z)) <= tol;
     let carried = match b.carry {
@@ -551,6 +554,22 @@ fn sheet_on_cylinder(b: &super::geom::Blend,c: &Frame,r: f64,tol: f64) -> bool {
     let ends = b.ta.map(|t| add(p,scale(d,t)));
     let radius = |q: V| norm(cross(sub(q,c.o),z));
     carried && ends.iter().all(|&q| (radius(q)-r.abs()).abs() <= tol) && norm(cross(d,z))*(b.ta[1]-b.ta[0]).abs() <= tol
+}
+
+/// **A sheet that is a cylinder** (brep-bench's parts/threaded-shank-run-out-and-pointed: a
+/// thread's root, its section's side along the axis screwed about it, cut by the point's cone): the
+/// cylinder about a screw's axis through its section's line, where that line runs along the axis
+/// (`sheet_on_cylinder`). Its meetings are that
+/// cylinder's, exact — the root and the cone in a circle — and a trace of the sheet's own, whose
+/// ends past the band's rails land nowhere the rails cross, is not needed.
+fn cylinder_of_sheet(b: &super::geom::Blend,tol: f64) -> Option<Surface> {
+    // (a line slid along its own way is the line, no cylinder)
+    let Carry::Screw {center,axis,..} = b.carry else { return None };
+    let Curve::Line {p,..} = b.a else { return None };
+    let axis = unit(axis);
+    let frame = Frame::about(add(center,scale(axis,dot(sub(p,center),axis))),axis);
+    let r = norm(cross(sub(p,center),axis));
+    (r > tol && sheet_on_cylinder(b,&frame,r,tol)).then_some(Surface::Cylinder(frame,r))
 }
 
 /// **Two flat sheets in one plane are one surface** (brep-bench's nurbs/flat-bspline-slabs-united:
@@ -723,6 +742,9 @@ pub fn meeting_resting(a: &Surface,b: &Surface,tol: f64) -> (Ssi,Option<V>) {
 fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
     if let Some(met) = pulled_back(a,b,tol,true) { return met }
     if same(a,b,tol) { return Ssi::Same }
+    // a sheet that is a cylinder meets the other as its cylinder does (`cylinder_of_sheet`)
+    if let Surface::Blend(_,sheet) = a { if let Some(c) = cylinder_of_sheet(sheet,tol) { return meeting_of(&c,b,tol,rest) } }
+    if let Surface::Blend(_,sheet) = b { if let Some(c) = cylinder_of_sheet(sheet,tol) { return meeting_of(a,&c,tol,rest) } }
     let (f,g) = (*a.frame(),*b.frame());
     // two planes
     if let (Surface::Plane(_),Surface::Plane(_)) = (a,b) {

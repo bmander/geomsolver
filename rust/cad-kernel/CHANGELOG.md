@@ -42,6 +42,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   thread's crest on its shank). brep-bench's nurbs/flat-bspline-slabs-united,
   nurbs/drum-in-a-nurbs-sleeve and boolean/thread-crest-on-the-shank-across-its-runout were
   refused as two surfaces meeting at no angle.
+- **A sheet that is a cylinder meets as its cylinder does** (`ssi::cylinder_of_sheet`): a line
+  along a screw's axis screwed about it is read as the cylinder for its meetings, exact — a
+  thread's root and a point's cone in a circle (brep-bench's parts/threaded-shank-run-out-and-pointed,
+  where a trace of the root ended past the band's rails and the cone's cut did not close).
 
 ## [0.29.0] - 2026-11-30
 
