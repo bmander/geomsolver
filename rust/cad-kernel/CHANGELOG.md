@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.29.1] - 2026-11-30
+
 - **An edge running along a known meeting for a stretch is read there by construction**
   (`boolean`'s `on_known`, #990's rule): where a curve of the meeting lies along the edge all its
   length, longer than a touch could stand within reach of the surface, the stretch between its
