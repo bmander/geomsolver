@@ -899,8 +899,13 @@ to 1.2e-8), in 0.3 s: `sheet_rounds::the_bezier_dome_block_rounded_along_one_top
 **A line or a conic crosses a traced curve of two algebraic surfaces where it meets both**
 (`query::crossings_in`): its roots on each surface in closed form, its stretch read past its ends by
 the reach, kept where they stand within the reach of the trace inside its stretch, one place once —
-no search along the trace. It is read on its plane (or cylinder) as above only where it lies in
-both surfaces, or where a reading is refused. On the plane, a trace whose two surfaces touch where
+no search along the trace — and an end of the trace standing within the reach of the carrier a
+crossing there, as an end on a surface is (`settled`): where the carrier touches one of the
+surfaces, the touch places its root only to about the square root of the tolerance, and a tray's
+rim circle, lying in the plane its fillet's cylinder touches where the fillet's trace ends, was
+crossed a hair beside that vertex, at the reach, or not at all, and the round across it refused
+(`round_onto_round::a_boss_across_a_trays_filled_wall_is_its_closed_form`). It is read on its plane
+(or cylinder) as above only where it lies in both surfaces, or where a reading is refused. On the plane, a trace whose two surfaces touch where
 it ends, and touch the plane there too, is a search no enclosure helps: the bull-nose's round
 turned (brep-bench's `swept/bull-nose-swung-partway-into-ring-sector`) meets its turned ring in a
 trace ending where both tori touch the floor's plane, and leaves the plane as the fourth power of

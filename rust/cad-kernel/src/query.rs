@@ -340,7 +340,18 @@ pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2
         // (the carrier read past its ends by the reach, as the trace's roots on its plane are kept)
         let slack = reach/carrier.speed().max(1e-300);
         let wide = [span[0]-slack,span[1]+slack];
-        let mut found: Vec<(f64,V)> = Vec::new();
+        // an end of the trace on the carrier is a crossing there, as an end on a surface is
+        // (`settled`): where the carrier touches one of the trace's surfaces, the touch places its
+        // root only to about the square root of the tolerance, and the trace's end — a vertex —
+        // within the reach of it (a tray's rim circle lying in the plane its fillet's cylinder
+        // touches, where the fillet's trace ends) was laid a hair beside the vertex, or missed
+        let mut found: Vec<(f64,V)> = over.iter().filter_map(|&t| {
+            let p = other.point(t);
+            let u = within_stretch(carrier,carrier.inverse(p),span,reach)?;
+            (distance(carrier.point(u),p) <= reach).then_some((t,p))
+        }).collect();
+        // (a closed trace read once round ends where it starts: one crossing)
+        found.dedup_by(|x,y| distance(x.1,y.1) <= tol);
         let mut in_both = true;
         for s in [&tr.a,&tr.b] {
             let roots = match curve_surface(carrier,wide,s,tol) {
