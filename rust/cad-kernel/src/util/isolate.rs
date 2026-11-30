@@ -110,8 +110,10 @@ pub trait Function {
     fn within(&self,_a: f64,_b: f64) -> bool { false }
     /// An enclosure of `g` over all of `[a, b]` read another way than from its middle's value and
     /// its rate across (`Slope`'s), where the function has one (`Iv::ANY` by default): a
-    /// polynomial's Taylor model about the middle, which beside a root of high order encloses the
-    /// sum of its terms where the rate's enclosure spreads each — a stretch it proves off nought is
+    /// polynomial's Taylor model about the middle. Beside a touch of the fourth order the slope's
+    /// form spreads by the rate's enclosure, a constant times the stretch, against a function
+    /// rising as the fourth power of the way, and each side of the touch was read in thousands of
+    /// stretches; the model encloses the sum of its terms, and a stretch it proves off nought is
     /// off however the rate reads.
     fn over(&self,_a: f64,_b: f64) -> Iv { Iv::ANY }
 }
@@ -198,11 +200,8 @@ pub trait Test1 {
     fn read(&self,g: &dyn Function,a: f64,b: f64) -> (Stretch,f64);
 }
 
-/// **The interval slope** (interval Newton in one unknown): off where `0 ∉ g(m) + g'(X)(X − m)`,
-/// or where the function's own enclosure over the stretch excludes nought (`Function::over`: beside
-/// a fourth-order touch the slope's form spreads by the rate's enclosure, a constant times the
-/// stretch, against a function rising as the fourth power of the way, and each side of the touch
-/// was read in thousands of stretches); monotone where `0 ∉ g'(X)`.
+/// **The interval slope** (interval Newton in one unknown): off where `0 ∉ g(m) + g'(X)(X − m)`
+/// or where `Function::over` excludes nought; monotone where `0 ∉ g'(X)`.
 pub struct Slope;
 
 impl Test1 for Slope {

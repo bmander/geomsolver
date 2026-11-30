@@ -341,41 +341,36 @@ pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2
         let slack = reach/carrier.speed().max(1e-300);
         let wide = [span[0]-slack,span[1]+slack];
         let mut found: Vec<(f64,V)> = Vec::new();
-        let mut along = 0;
+        let mut in_both = true;
         for s in [&tr.a,&tr.b] {
             let roots = match curve_surface(carrier,wide,s,tol) {
                 Meets::At(roots) => roots,
-                Meets::Along => { along += 1; continue }
+                Meets::Along => continue,
                 Meets::Refused(_) => return None,
             };
+            in_both = false;
             for (u,_) in roots {
                 let q = carrier.point(u);
-                let t = other.inverse(q);
-                let slack = reach/norm(other.d1(t).1).max(1e-300);
-                if t < over[0]-slack || t > over[1]+slack { continue }
-                let p = other.point(t.clamp(over[0],over[1]));
+                let Some(t) = within_stretch(other,other.inverse(q),over,reach) else { continue };
+                let p = other.point(t);
                 if distance(p,q) > reach || found.iter().any(|x| distance(x.1,p) <= tol) { continue }
-                found.push((t.clamp(over[0],over[1]),p));
+                found.push((t,p));
             }
         }
-        // (a carrier lying in both is along the trace: read as before)
-        (along < 2).then(|| tangential(carrier,other,over,found,tol))
+        // (a carrier lying in both is along the trace: read on its plane)
+        (!in_both).then(|| tangential(carrier,other,over,found,tol))
+    };
+    // the trace's surfaces first where the other is one, else the carrier's plane
+    let read = |carrier: &Curve,span: [f64;2],other: &Curve,over: [f64;2]| match traced(carrier,span,other,over) {
+        Some(found) => Ok(Some(found)),
+        None => carried(carrier,span,other,over),
     };
     let carries = |c: &Curve| matches!(c,Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..));
-    if let Some(found) = match (a,b) {
-        (_,b) if carries(b) => traced(b,tb,a,ta),
-        (a,_) if carries(a) => traced(a,ta,b,tb).map(|found| found.into_iter().map(|(_,q)| {
-            let mut t = a.inverse(q);
-            if let Some(period) = a.period() { t = super::geom::around(t,ta[0],period); }
-            (t,q)
-        }).collect()),
-        _ => None,
-    } { return Ok(Some(found)) }
     match (a,b) {
-        (_,b) if carries(b) => carried(b,tb,a,ta),
+        (_,b) if carries(b) => read(b,tb,a,ta),
         (a,_) if carries(a) => {
             // the roots are `b`'s: read back onto `a`
-            let Some(found) = carried(a,ta,b,tb)? else { return Ok(None) };
+            let Some(found) = read(a,ta,b,tb)? else { return Ok(None) };
             Ok(Some(found.into_iter().map(|(_,q)| {
                 let mut t = a.inverse(q);
                 if let Some(period) = a.period() { t = super::geom::around(t,ta[0],period); }
@@ -805,7 +800,7 @@ struct Either<A,B>(A,B);
 
 impl<A: Run,B: Run> Run for Either<A,B> {
     fn within(&self,a: f64,b: f64) -> bool { self.0.within(a,b) || self.1.within(a,b) }
-    fn over(&self,a: f64,b: f64) -> Iv { self.1.over(a,b).meet(self.0.over(a,b)) }
+    fn over(&self,a: f64,b: f64) -> Iv { self.0.over(a,b).meet(self.1.over(a,b)) }
 }
 
 /// **A run proved by heights** (`spline_plane`): a non-rational B-spline's heights over a plane are
@@ -973,18 +968,28 @@ impl Revolved {
 /// `None` where it has none; `banded`). Where the form has a root of high order (the fourth power of
 /// the way from it, a ball's meridian in the paraboloid that fits its bottom) its terms cancel, and
 /// the formula read in intervals encloses each term's spread and not the sum's: this encloses the
-/// sum.
-struct Taylored<'a> { trig: Trig<'a>,rest: f64,curve: &'a Curve,gradient: &'a dyn Fn(I3) -> Option<I3>,tol: f64 }
+/// sum. The last stretch's enclosure is held: a search asks it of a stretch twice, whether the run
+/// is proved there (`within`) and then whether the stretch is off (`over`).
+struct Taylored<'a> { trig: Trig<'a>,rest: f64,curve: &'a Curve,gradient: &'a dyn Fn(I3) -> Option<I3>,tol: f64,
+                      held: std::cell::Cell<Option<([u64;2],Iv)>> }
 
 impl<'a> Taylored<'a> {
     fn new(trig: Trig<'a>,curve: &'a Curve,gradient: &'a dyn Fn(I3) -> Option<I3>,tol: f64) -> Taylored<'a> {
         let rest = trig.terms.iter().enumerate().fold(Iv::point(0.),|acc,(i,&(x,y))| {
             acc+Iv::point(((i+1) as f64).powi(TAYLOR as i32))*(Iv::point(x.abs())+Iv::point(y.abs()))
         }).hi();
-        Taylored {trig,rest,curve,gradient,tol}
+        Taylored {trig,rest,curve,gradient,tol,held:std::cell::Cell::new(None)}
     }
-    /// The polynomial's value over `[a, b]`, enclosed by its Taylor model.
+    /// The polynomial's value over `[a, b]`, enclosed by its Taylor model, the last one held.
     fn value(&self,a: f64,b: f64) -> Iv {
+        let key = [a.to_bits(),b.to_bits()];
+        if let Some((k,v)) = self.held.get() { if k == key { return v } }
+        let v = self.model(a,b);
+        self.held.set(Some((key,v)));
+        v
+    }
+    /// The Taylor model over `[a, b]` (`value`).
+    fn model(&self,a: f64,b: f64) -> Iv {
         let m = 0.5*(a+b);
         let h = Iv::new(a,b)-Iv::point(m);
         // each order's coefficient at the middle, `g⁽ʲ⁾(m) / j!`, the terms' sines read once
@@ -1694,7 +1699,7 @@ impl<'a> Implicit<'a> {
     fn new(curve: &'a Curve,surface: &'a Surface,tol: f64) -> Implicit<'a> { Implicit {curve,surface,tol,held:std::cell::Cell::new(None)} }
     /// The curve's enclosure over `[a, b]`, the last one held (a stretch's run test and its slope
     /// read the same one).
-    fn over(&self,a: f64,b: f64) -> crate::enclose::Patch<1> {
+    fn enclosed(&self,a: f64,b: f64) -> crate::enclose::Patch<1> {
         let key = [a.to_bits(),b.to_bits()];
         if let Some((k,e)) = self.held.get() { if k == key { return e } }
         let e = self.curve.enclose([[a,b]]);
@@ -1714,14 +1719,14 @@ impl crate::util::isolate::Function for Implicit<'_> {
     }
     fn value(&self,t: f64) -> Iv { form(self.surface,self.curve.enclose([[t,t]]).at).map_or(Iv::ANY,|(f,_)| f) }
     fn slope(&self,a: f64,b: f64) -> Iv {
-        let e = self.over(a,b);
+        let e = self.enclosed(a,b);
         form(self.surface,e.at).map_or(Iv::ANY,|(_,g)| crate::enclose::dot3(g,e.d[0]))
     }
     /// Within the tolerance all along: the form over the curve's enclosure within half the
     /// tolerance times the least its gradient's length can be there (to first order, the surface's
     /// distance).
     fn within(&self,a: f64,b: f64) -> bool {
-        let e = self.over(a,b);
+        let e = self.enclosed(a,b);
         let Some((f,g)) = form(self.surface,e.at) else { return false };
         banded(f,g,self.tol)
     }
