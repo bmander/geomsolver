@@ -1149,6 +1149,30 @@ found, refined by Newton; each thread holds the last few feet by curve and point
 swept surface's distance and gradient at one point), the answer it would find again. A spline swept
 or turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the
 surface, and globally otherwise, as a sheet is.
+**A spline closed on itself with no corner is periodic** (`BSpline::periodic`, `looped`,
+`closes`): its ends one point to a billionth of its poles' reach and its tangent there one way to a
+billionth of a radian, it is clamped over its domain, its last pole put on its first, and read round
+— every evaluation takes its parameter modulo the domain's width, `Curve::period` is that width,
+and Newton's foot steps round its seam. A stretch across the seam (`segment`) and turns laid end to
+end (`unrolled`, a knot of full multiplicity but one between them, a rational turn's weights scaled
+so the shared pole weighs one thing) are splines not read round, with the same points at the same
+parameters; its knots across the seam (`breaks`) are its own a turn on, the seam among them; its
+poles over such a stretch (`poles_over`) are all of them. **A profile's loop that is one such spline
+is read round** (`build::walks`), so a prism or a revolution of it is closed round it as of an
+ellipse — the plane across it meets it on the spline read round, a chamfer's flat and a ball run
+whole round its rim, its strips seamed at the spline's seam — and its offset (`swept_net`, the
+spline's sheet) closes along `u` (`Net::closes_u`, its first row of poles its last), **a foot on a
+sheet so closed taken round it** (`continued_foot`), never onto its end spans' polynomials: a warm
+start carried once round the loop ran off the sheet's end, a chamfer's leg read 2e-7 off its face.
+A chamfer's flat is fitted halved only where it misses (`nurbs::fit_net_refined`): along a cubic
+its legs are once continuous at each knot (the parallel curve's speed follows the curvature, whose
+rate jumps there), where doubling every stretch stopped 14 times short of the bar. A spline a file
+gives is not read round (see the closed sheet below). An edge running round a periodic spline's
+seam is written to STEP on its own stretch (`segment`), the whole curve between its vertices being
+the other. Gates: `brep::a_spline_closed_with_no_corner_is_read_round`,
+`brep::a_beans_rim_chamfered_is_its_closed_form` (brep-bench's chamfer/spline-boss-rim, and the
+ellipse written as a rational spline chamfered to the exact one's closed form),
+`brep::a_ball_rolled_round_an_ellipse_written_as_a_spline_is_its_closed_form`.
 **The surface arrangement** (#735): any set of surfaces divided into one consistent cell complex, a
 Boolean, a split and the closed swept solid each a selection over it. **A1, the complex**
 (`brep::complex::Complex`): every face once, each parting two cells, an edge bounding any number of
@@ -3084,7 +3108,8 @@ such a sheet is no statement: a whole spheroid written with either sense, or abo
 over, is the spheroid. Gate: `step_kinds::a_face_on_a_sheet_covering_its_points_twice_is_the_one_the_solid_needs`.
 Not read yet: a closing line that is a crease past a thousandth of a
 radian (no period: a loop across it leaps, refused); an extrusion or a revolution of a closed spline
-curve, which `Curve::period` gives none, is not rolled. A sheet crossing itself is no closed sheet:
+curve a file gives, which `Curve::period` gives none (a file's spline is not read round as a
+profile's is, `BSpline::looped`), is not rolled. A sheet crossing itself is no closed sheet:
 springrep's ring pushed in past its fold extrudes a profile through itself (`C(1.9013)` and
 `C(6.2019)` one point), and face #10191's loop runs up the line where the sheet meets itself and
 leaves it on the other sheet, a leap `sound` refuses rightly (read past it, the face is 15% over).

@@ -215,7 +215,12 @@ pub fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,
                 Seg {curve:Curve::Line {p:a,d:unit(d)},t:[0.,norm(d)],source}
             }
             ProfileEdge::Arc {frame,r,span} => Seg {curve:Curve::Circle(frame,r),t:span.unwrap_or([0.,TAU]),source},
-            ProfileEdge::Spline(ref b) => Seg {curve:Curve::BSpline(b.clone()),t:b.domain(),source},
+            // (a spline that is a loop of its own and closes with no corner, read round as an
+            // ellipse is: what runs along it runs on past its seam)
+            ProfileEdge::Spline(ref b) => match b.looped().filter(|_| l.len() == 1) {
+                Some(round) => Seg {t:round.domain(),curve:Curve::BSpline(Arc::new(round)),source},
+                None => Seg {curve:Curve::BSpline(b.clone()),t:b.domain(),source},
+            },
             ProfileEdge::Exact(ref curve) => Seg {curve:curve.clone(),t:exact_span(curve),source},
         }).collect();
         if let Some(s) = segs.iter().find(|s| no_length(s.length(),size)) {
@@ -1357,10 +1362,10 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
     let plane = Frame::about(origin,n);
     let mut b = Brep::default();
     let row = |net: &crate::nurbs::Net,i: usize| -> Curve { Curve::BSpline(Arc::new(BSpline {degree:net.dv,knots:net.vknots.clone(),
-        poles:net.poles[i].clone(),weights:None})) };
+        poles:net.poles[i].clone(),weights:None,periodic:false})) };
     // (a rational net's column carries its weights: a vault's arc stays the arc its face is)
     let column = |net: &crate::nurbs::Net,j: usize| -> Curve { Curve::BSpline(Arc::new(BSpline {degree:net.du,knots:net.uknots.clone(),
-        poles:net.poles.iter().map(|r| r[j]).collect(),weights:net.weights.as_ref().map(|w| w.iter().map(|r| r[j]).collect())})) };
+        poles:net.poles.iter().map(|r| r[j]).collect(),weights:net.weights.as_ref().map(|w| w.iter().map(|r| r[j]).collect()),periodic:false})) };
     let line = |a: [f64;2],z: [f64;2]| Pcurve::Line {a,b:z};
     let (mut bottom_loops,mut top_loops) = (Vec::new(),Vec::new());
     for nets in &loops {
