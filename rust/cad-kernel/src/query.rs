@@ -1745,8 +1745,13 @@ impl Meeting<'_> {
         let pm = at(Iv::point(mid));
         let (Some(um),Some(vm)) = (pm[0].bounds(),pm[1].bounds()) else { return false };
         let value = sub3(self.curve.enclose([[mid,mid]]).at,self.surface.enclose([um,vm]).at);
+        // (held to the search's stretches, which the path keeps to but its enclosure, rounded
+        // outward, may not: a box a hair past a net's domain reads it by de Boor in intervals, at
+        // many times the cost and slackly, where one within reads its restricted Bézier forms)
         let all = at(Iv::new(lo,hi));
         let (Some(ua),Some(va)) = (all[0].bounds(),all[1].bounds()) else { return false };
+        let within = |x: [f64;2],[a,b]: [f64;2]| [x[0].max(a.min(b)),x[1].min(a.max(b))];
+        let (ua,va) = (within(ua,self.range[1]),within(va,self.range[2]));
         let (c,s) = (self.curve.enclose([[lo,hi]]),self.surface.enclose([ua,va]));
         let slope = sub3(c.d[0],add3(scale3(s.d[0],rate[0]),scale3(s.d[1],rate[1])));
         let half = Iv::new(lo,hi)-Iv::point(mid);

@@ -333,6 +333,9 @@ impl Revolved {
             if let Some((s,off)) = e.hit(self.centre,[cb,sb]) {
                 if best.is_none_or(|(_,_,o)| off < o) { best = Some((k,s,off)) }
             }
+            // (an element the ray leaves through, missing it by nothing, is the first such: none
+            // after it misses by less)
+            if best.is_some_and(|(_,_,o)| o == 0.) { break }
         }
         let (k,s,_) = best.unwrap_or((0,0.,0.));
         let m = [s*cb,self.centre+s*sb];
@@ -580,18 +583,28 @@ pub fn fitted(tool: &Revolved,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Resu
         read.lock().unwrap().insert(t.to_bits(),(i.clone(),pose,e.clone()));
         Ok((i,pose,e))
     };
+    // each point of the sheet read, by its roll and its fraction round the loop, once over every
+    // round of the fit: a round reads the last round's points again with their middles, and read
+    // anew they were half its work
+    let points_read = std::sync::Mutex::new(std::collections::BTreeMap::<u64,std::collections::BTreeMap<u64,V>>::new());
     // the sheet's points at the fractions `us` round the loop (`[0, pieces]`) at the roll `t`
     let row = |t: f64,us: &[f64]| -> Result<Vec<V>,Unbuilt> {
         let (i,pose,e) = reading(t)?;
-        us.iter().map(|&u| {
+        let mut known = points_read.lock().unwrap().remove(&t.to_bits()).unwrap_or_default();
+        let read: Result<Vec<V>,Unbuilt> = us.iter().map(|&u| {
+            if let Some(&x) = known.get(&u.to_bits()) { return Ok(x) }
             let k = (u.floor() as usize).min(pieces-1);
             let f = u-k as f64;
             let x = match e[k] {
                 Span::Phi(p,q) => contact(tool,&i.twist,&i.pencil,p+(q-p)*f,false).ok_or_else(|| Unbuilt::Curved {at:pose.point(tool.origin())})?.0,
                 Span::Rim {rho,z,from,sweep} => { let (sw,cw) = (from+sweep*f).dsin_cos(); tool.frame.at([rho*cw,rho*sw,z]) }
             };
-            Ok(pose.point(x))
-        }).collect()
+            let x = pose.point(x);
+            known.insert(u.to_bits(),x);
+            Ok(x)
+        }).collect();
+        points_read.lock().unwrap().insert(t.to_bits(),known);
+        read
     };
     let (mut rows,mut points) = (FIRST_ROWS,FIRST_POINTS);
     loop {
