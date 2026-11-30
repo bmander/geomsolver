@@ -42,7 +42,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   (`fillet::canal_given`, analytic faces), every arrangement lays its operands' with no search,
   and a Boolean's result, a trim, a split's cells, `glued` and `Brep::join` hand them on while a
   face still lies on the canal; `Brep::moved` and `Brep::reflected` carry them. A tangency the
-  march refused as ill-conditioned is laid as given.
+  march refused as ill-conditioned is laid as given. **Breaking** for a caller that writes a
+  `Brep` out field by field, who adds `given: Vec::new()`.
 - `nurbs::fit_refined_from` (a refinement from given sites) and `BSpline::joined` (two clamped
   curves meeting end to end, as one).
 - **A rational net is boxed and enclosed as tightly as a polynomial one** (`query::net_index`,
