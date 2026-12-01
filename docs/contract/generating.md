@@ -3319,9 +3319,7 @@ it where some pose of the roll holds it within the tube) — built only one time
 wrong: 52 sweeps, 12 built, each checked and placing every point it was asked as the exact sweep
 does; 40 refused, none panicking. Within 5 % of the ranges three of eight built: the forward member
 moved 0.015 off its plane is refused when its faces are sewn (three faces along an edge), 0.02 for
-a curve fitted to 1.6e-4, 0.025 for a rim crossing not settled — 0.021 builds (0.025 is now
-refused at the sewing, three faces along an edge: its rim crossing settles once a far cover's least
-is settled in its basin, `swept_tumbles::moved_a_hair_three_faces_meet_along_an_edge`). Each refusal's class
+a curve fitted to 1.6e-4, 0.025 for a rim crossing not settled — 0.021 builds. Each refusal's class
 (its words, its numbers dropped) shrunk to the fewest numbers moved off the member, those rounded
 while it holds, is a gate of what is **not yet** built: a trim not joined to its corner or ending
 beside one, a double curve not joined to its swallowtail point, a swallowtail point's depth within
@@ -3429,16 +3427,20 @@ surface the core circle sweeps. The ring road refuses both in its arrangement; t
 both, 12 faces each, every face held to the boundary, their volumes cadrs's to 1.2e-8 (13.5124801990
 against 13.512480187) and 4.2e-7 (27.0249150120 against 27.0249145939). Four rules it took, each
 general:
-* **A far cover's least is settled in its basin** (`tube::Depth::least`, gated by
-  `swept_tumbles::a_far_covers_least_is_settled_in_its_basin`): `depth::cover` reads the least past
-  a point's own contact only to its `within`, its instant anywhere the depth is within that of the
-  least, and the zero set is read in space, `f` over its slope. Where the cover meets the chart at a
-  grazing angle the slope is small, and a value `within` off stands the zero `within` over the slope
-  off: the end torus meets the sheet `+` at the roll's start 8.8e-4 a unit from parallel, the least
-  lies 3.9e-5 short of the roll's end and 1.7e-8 deeper than the cover's reading there, and the
-  rim's zero stood 1.9e-5 off the branch the march follows — no step left it ("the zero set's march
-  stalled"). The least is the basin's, settled as `along` settles a branch (and the cover's reading
-  where that is lower).
+* **A far cover's least is settled in its basin where the reading's error would move its zero**
+  (`tube::Depth::least`, gated by `swept_tumbles::a_far_covers_least_is_settled_in_its_basin`):
+  `depth::cover` reads the least past a point's own contact only to its `within`, its instant
+  anywhere the depth is within that of the least, and the zero set is read in space, `f` over its
+  slope. Where the cover meets the chart at a grazing angle the slope is small, and a value off by
+  `e` stands the zero `e` over the slope off: the end torus meets the sheet `+` at the roll's start
+  8.8e-4 a unit from parallel, the least lies 3.9e-5 short of the roll's end and 1.7e-8 deeper than
+  the cover's reading there, and the rim's zero stood 1.9e-5 off the branch the march follows — no
+  step left it ("the zero set's march stalled"). So where the reading less the basin's least,
+  settled as `along` settles a branch, exceeds `within` times the depth's slope in space, the
+  settled least is the field's; elsewhere the reading stands. Settled everywhere, a least within the
+  rounding of the roll's end read as an instant just inside it moved the cover from the end pose to
+  a sheet there: the half turn's and the crossed reverse member's switches beside their rims were
+  refused ("its rim crossing not settled").
 * **A curve fitted short evenly is fitted again where it misses** (`faces::fitted_graded`, after
   `fitted`'s 4096 even points): each interval whose quarters miss halved, and its neighbours where
   they would stand more than twice as wide (`graded`, as a net's rows are). The double curve of the

@@ -41,13 +41,11 @@ fn moved_a_hair_a_curve_fits_short_of_the_tolerance() {
     refused(forward_moved(0.02),"a curve fits within");
 }
 
-/// **The forward member moved 0.025: three faces meet along an edge when they are sewn.** Refused
-/// before for a rim crossing not settled, from (6.031, 1.745) — on the roll's end, at 100° — while
-/// a far cover's least was read only to `depth::cover`'s `within`; settled in its basin
-/// (`a_far_covers_least_is_settled_in_its_basin`), the crossing is, and the faces are sewn.
+/// **The forward member moved 0.025: a rim crossing not settled**, from (6.031, 1.745) — on the
+/// roll's end, at 100°.
 #[test]
-fn moved_a_hair_three_faces_meet_along_an_edge() {
-    refused(forward_moved(0.025),"three or more faces meet along the edge");
+fn moved_a_hair_a_rim_crossing_is_not_settled() {
+    refused(forward_moved(0.025),"a rim crossing from");
 }
 
 /// **The reverse member with its torus moved 0.08 along `x`, its hub as far, and its observer's
@@ -64,11 +62,15 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 /// double curve crossing the sheet's half turn fitted short, until a trim fitted short was fitted again
 /// held on a line turning smoothly (`Trim::at_held`); then refused at the sewing, as the forward member
 /// moved a hair was, until the sheets' nets were stretched across the near miss's line (#1027). 15
-/// faces, every mesh vertex within 3e-7 of the sweep's boundary.
+/// faces, every mesh vertex within 3e-7 of the sweep's boundary. (16.8400036559 while a far cover's
+/// least was `depth::cover`'s reading alone; where that reading's error over the depth's slope
+/// passes the tolerance the least is now settled in its basin
+/// (`a_far_covers_least_is_settled_in_its_basin`), its trims moved within the tolerance, and it
+/// reads 1.9e-7 more, 1.1e-8 of itself.)
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400036559,16.840004);
+    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400038452,16.840004);
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
