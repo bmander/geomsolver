@@ -1940,8 +1940,10 @@ pub(crate) fn hair(b: &Brep,tol: f64) -> f64 {
 /// not only by its volume) — the solid's exact point location (`query::Located`, V1) read
 /// against the swept set's membership (`member::Swept::member`): built alone, inside the solid
 /// exactly where the point is a member; cut from a blank, inside exactly where the blank holds it
-/// and it is no member. A point either reading cannot settle (on the boundary, or within the tool
-/// mesh's sag of it) says nothing. A disagreement is a refusal carrying the point
+/// and it is no member. The solid lies within the domain's box, which holds every point read
+/// against membership: a point read outside it (a hair beside a face the box cut the sweep at, a
+/// trim's reach) is held by nothing. A point either reading cannot settle (on the boundary, or
+/// within the tool mesh's sag of it) says nothing. A disagreement is a refusal carrying the point
 /// (`Unbuilt::Wrong`). The solid's sense is judged too: a boundary turned inside out (its volume
 /// below nothing) places points as the right one does, but holds none of them, and is refused at
 /// the first member it so leaves out. Public, so what a build returned can be judged again apart
@@ -1989,6 +1991,8 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     let readings = crate::util::par::map(&points,|&p| -> Option<(V,bool)> {
         if !meter::charge(Stage::Judge,1,|| (p,"the built solid".into())) { return None }
         let held = match solid.solid_place(p) { Place::In => true,Place::Out => false,Place::On => return None };
+        // (outside the domain's box, nothing is held: membership is the solid's only within it)
+        if (0..3).any(|a| p[a] < lo[a] || p[a] > hi[a]) { return held.then_some((p,held)) }
         match within.as_ref().map(|w| w.solid_place(p)) {
             Some(Place::On) => return None,
             // (outside the domain, nothing is held)

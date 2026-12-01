@@ -46,8 +46,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   wrong part only by its volume; it now also reads, at a 2 × 2 grid of each face's own points, a
   point a hair either side along the face's outward normal against the sweep's membership, and a
   face off the swept boundary is refused `Wrong` wherever it stands. The bull nose along a line,
-  an arc and a line, built 0.70 over its sweep of 1523.47 and passed, is refused so. `swept::dump`
-  writes and reads a trace by its two surfaces and its points.
+  an arc and a line, built 0.70 over its sweep of 1523.47 and passed, is refused so. A point read
+  outside the domain's box is held by nothing: a hair beside a face a trim's reach box cut the
+  sweep at is no member's. `swept::dump` writes and reads a trace by its two surfaces and its
+  points.
 - **A cylinder touching a torus round a meridian meets it beside it too, and two tori touching so
   are read with the gap their touch says** (#880 K1): `ssi`'s cylinder along a torus's middle
   circle at the tube's radius gave the meridian alone, leaving out the two curves where the tube
