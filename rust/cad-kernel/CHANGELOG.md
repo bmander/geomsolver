@@ -8,10 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.30.0] - 2026-12-01
+
 - **The rack's road reads a face gear's worm within the ring it cuts, and says why it cannot build
   it** (#880, `swept::generated`). **API:** `swept::trim::Reach::Turned` and `Reach::Sector` gain
   `inner`, the radius of a hole about the axis (zero for none): the reach a ring, its solid the
-  ring's prism, a box within the hole not reaching it. The road reads within the blank's ring
+  ring's prism, a box within the hole not reaching it. **Breaking** for code building or matching
+  those variants, which names `inner` (or `..`). The road reads within the blank's ring
   (`closed::radial_least`, a lower bound on how near the blank comes to the observer's axis), takes a
   thread whose band meets it in stretches each within the thread's length or wholly past an end
   (`Thread::stretches`), reads a point of the endless thread as the thread's only where the slide
@@ -153,6 +156,31 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   turned plane). The stages faces deleted and faces drafted share — classes of faces on one surface, the
   reach, the sheets run on, the healed selection — are one each in `defeature`, and a complex an
   arrangement builds keeps the point inside each piece it placed the piece by (`Complex::inner`).
+- **A line or a conic crosses a traced curve of two algebraic surfaces where it meets both**
+  (#1054, `query::crossings_in`): its roots on each surface in closed form, kept where they stand
+  within the reach of the trace, and an end of the trace within the reach of the carrier a
+  crossing there — no search along the trace. It is read on the carrier's plane or cylinder only
+  where it lies in both surfaces. The bull-nose swung partway into a ring sector (brep-bench's
+  `swept/bull-nose-swung-partway-into-ring-sector`), whose floor's circle met a trace ending where
+  both tori touch the floor, builds the same 15 faces, volume and area in 4.2 s for 6.5.
+- **A stretch is off where the function's own enclosure excludes nought** (#1054,
+  `util::isolate::Function::over`, new, `Iv::ANY` by default; `Slope` reads it besides the interval
+  slope): a conic's form along it is enclosed by its Taylor model, which proves a stretch beside a
+  touch of the fourth order off where the slope's form read twelve thousand stretches round it.
+  A swept member stops halving a stretch that cannot put a point inside by more than the sag.
+- **An ellipsoid grown, shrunk and hollowed on its exact net's offset** (#1061, `offset::on_nets`):
+  a face on an affine image is put on the image's exact net (`step::face_net`, the net a file
+  writes it as), whose offset is read exactly by `Surface::Offset`; a seam it alone uses is laid on
+  the net's own row. brep-bench's oblate spheroid grown, oblate and prolate spheroids hollowed, and
+  a box with a spheroidal cavity grown and shrunk, refused before ("a affine has no offset in
+  closed form"), are Steiner's polynomials to 1e-9. `step::face_net` ends a sphere's meridian at a
+  pole on the axis exactly, so the net's pole row is one point.
+- **A sheet's offset is enclosed** (#1061, `enclose`): its point and unit normal from the sheet's
+  partials, by Weingarten's equations from the net's second partials, and beside a row collapsed
+  to a pole from the net divided by its collapse (it enclosed nothing), so a ray's crossing of an
+  offset is certified as any surface's — a hollowed spheroid read back in 1.4 s, where it took
+  48 s. A box against a sheet's offset is excluded where `|C − S|²` misses `d²`
+  (`isolate::System::excluded`).
 
 ## [0.29.1] - 2026-11-30
 
