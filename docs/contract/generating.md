@@ -2168,6 +2168,49 @@ bound, `v(m)` the carried point's own velocity and `A` its acceleration bound wh
 `hypoid-gear-cut-by-its-pinion` is built (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`, slow:
 its volume and area cadrs's within 7e-10 and 2e-9), in 59 s on four cores (156 before the trim within
 the reach first, the judge's mesh and the pairs across the cores), within the bench's two minutes.
+**A plane face sliding in its own plane at an instant** (#1040, `general::slides`, `Tool::first`,
+`rate2`): any rigid motion may pass an instant where a plane face's normal lies along the twist's
+axis and the face moves nowhere off its plane, `n × ω = 0` and `n · v₀ = 0` — the face's `n · v`,
+`n · v₀ + x · (n × ω)`, nought all over it (the straight bevel's toe and heel, square to the pitch
+line, the instantaneous axis as the tooth passes the middle of its mesh). Either side its
+characteristic line pivots through the instant, its way `n × (n × ω)` turning over, and its fold
+`F″` changes sides: at `s₀ + σε` the line is `F″`'s limit line `{F″ = 0}` moved by `O(ε)`, and `F″`
+along it `½ σ ε F‴`. Found per face where its way, read at `LOOKS` places, turns past a right angle
+between two, halved while one half still turns over, to neighbouring numbers or a reading at the
+rounding (a way turning fast but not over is no slide), with `n · v₀` nought there to a trillionth of
+its terms (else the face moves off its plane and touches nothing); refused by name where `n · v`
+is nought at two neighbouring readings (sliding over a stretch, not at an instant) or the rate gives
+no line. **The instant is read as its limits**: the roll's events found between each two slides,
+each stretch's ends read from within it (`side_of`), the sliding face's `n · v` there its first
+rate turned to the side read from, `σ (n · v₀′ + x · (n × ω′))` (so its roots, line and signs are
+the limits of the instant's own), its fold `σ F‴`, `F‴ = −n · (v₀″ + ω″ × x) + 2 n · (ω′ × v(x))`
+(`ω ∥ n` drops the rest), the twist's second rate `[[V, ξ], ξ]` for one turn seen from another, else
+Richardson's; and the face's wall parted there, one bearer either side. **The face posed at the
+slide is a candidate**: its plane stands still to first order, and where `F″ > 0` over it — the part
+of the face beyond the line both walls come to — neither neighbouring instant holds it, a piece of
+the boundary as the tool's faces at the roll's ends are; given its meeting with each bearer, its
+walls either side touching it along their rims there, its edges' fans crossing it along theirs
+(read either side of the instant), any other where they cross. **Its walls either side meet only at
+the fold both come to there**, `P*`, tangent (each wall's fold rail runs into the other there, a
+search the trim refused): given their crossings off both rims (`beside_rails`), none for the bevel.
+**A stretch's end read wholly buried** where the stretch holds a chord of the face — a plane through
+a fixed point of the motion, its wall a cone whose `F″` is homogeneous along each generator, the
+whole line's fold passing at once (the bevel's flank at `t = 0.1219`), its end standing on the fold's
+rounding — has its part kept read a grain within (`kept`, the same instant as the tolerance reads
+it, #942 F6); whether its fold lies within its reach (`folded`, where a wall's sheet is parted) is
+read at the instant itself, as before (read a grain within, the hypoid's fold scan parted its walls
+elsewhere and its trim refused in the test profile, "a family's pieces do not close": #1038's knife
+edge, a reading of a stretch's end on the fold's rounding). Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
+bevel's two caps at `t = 0`, each line through the foot of O and the limit of the lines past it; the
+hypoid none; a block turned about its top's normal refused). **Not yet built**: brep-bench's
+`straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls
+toward the instant (its memory growing past the machine's) and now reads its candidates in about
+three minutes on a loaded machine; its trim within the blank's reach refuses "a family has a hole
+in no piece" — on a cap's wall just past the slide, a cycle of its strip's end rim, a rail and the
+cap posed at the slide's crossing of it, which runs from `P*` to a corner of the strip at the next
+event, `(19.2646, 0.5277, 9.6381)` — and the whole's "a family's pieces do not close", some twenty
+minutes in all; and the fans' passes back through themselves (`crossed`) take most of the
+candidates' time.
 **A thread hobbing a wheel (`brep::swept::generated`, the rack's road):** a tool a screw carries onto
 itself — every face a screw's sheet of one generator (`Blend` under `Carry::Screw`), on one line at
 one rise, or a plane square to it, the generators one closed loop (`Thread::read`) — turned about

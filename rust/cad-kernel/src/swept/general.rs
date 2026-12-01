@@ -53,6 +53,11 @@
 //!   corner cross a second time beside the corner's path, a branch that runs into the path where the
 //!   two come to touch and whose trace stops some 1e-3 short of it, its ends open, parting nothing.
 //!
+//! - **the straight bevel's tooth** (brep-bench's `straight-bevel-gear-cut-by-its-pinion`): its toe
+//!   and heel slide in their own planes as it passes the middle of its mesh (`slides`, #1040), read
+//!   there as their limits either side and posed there as candidates of their own; its trim refuses
+//!   a cap's wall just past the slide, "a family has a hole in no piece".
+//!
 //! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
 //! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
 //! its edges at an instant) are refused by name (`Unbuilt::Curved`).
@@ -572,9 +577,16 @@ enum End {
 }
 
 /// **An instant of the motion, read on the tool**: its body twist `w` and that twist's rate by the
-/// roll `dw` (`rate`), what a face's fold is read from.
+/// roll `dw` (`rate`), what a face's fold is read from; and at an instant where faces slide in their
+/// own planes (`slides`), which of the tool's slides it is, the side of it the instant is read from
+/// (`+1` from after, `−1` from before) and the twist's second rate `ddw` (`rate2`), what those faces'
+/// contact is read from there (`Tool::first`, `Tool::fold`).
 #[derive(Clone,Copy,Debug)]
-struct Moving { w: Twist,dw: Twist }
+struct Moving { w: Twist,dw: Twist,at: Option<At> }
+
+/// Where a `Moving` stands at one of the tool's slides: its index, the side read from, `ddw`.
+#[derive(Clone,Copy,Debug)]
+struct At { slide: usize,side: f64,ddw: Twist }
 
 /// A piece of an instant's contact, from its first end to its second.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -597,6 +609,9 @@ struct Tool<'a> {
     edges: Vec<Option<([V;2],Option<[usize;2]>)>>,
     /// Per face: its outward normal, its edges, and a point of its plane.
     faces: Vec<(V,Vec<usize>,V)>,
+    /// **The instants a face slides in its own plane** (`slides`), in order: each instant and the
+    /// faces that do.
+    slides: Vec<(f64,Vec<usize>)>,
 }
 
 impl<'a> Tool<'a> {
@@ -621,11 +636,30 @@ impl<'a> Tool<'a> {
             own.dedup();
             faces.push((n,own,frame.o));
         }
-        Ok(Tool {brep,edges,faces})
+        Ok(Tool {brep,edges,faces,slides:Vec::new()})
     }
 
-    /// Face `f`'s `n · v` along edge `e` under twist `w`: its value at `p₀` and its rate to `p₁`.
-    fn along(&self,w: &Twist,f: usize,e: usize) -> [f64;2] {
+    /// The side `m` is read from and the twist's second rate, where face `f` slides in its own
+    /// plane at `m`'s instant (`slides`).
+    fn sliding(&self,m: &Moving,f: usize) -> Option<(f64,Twist)> {
+        m.at.filter(|a| self.slides[a.slide].1.contains(&f)).map(|a| (a.side,a.ddw))
+    }
+
+    /// **The twist face `f`'s `n · v` is read under at `m`**: the instant's own; or where the face
+    /// slides in its own plane there — `n × ω` and `n · v₀` nought, its `n · v` nought all over it —
+    /// its first rate, turned to the side read from: `n · v` at `s₀ + σε` is `σε` times the first
+    /// rate's (`n` is fixed on the tool), so its roots, its line and its sign either side are the
+    /// limits of the instant's own as the roll comes to `s₀` from that side.
+    fn first(&self,m: &Moving,f: usize) -> Twist {
+        match self.sliding(m,f) {
+            Some((side,_)) => Twist {omega:scale(m.dw.omega,side),v0:scale(m.dw.v0,side)},
+            None => m.w,
+        }
+    }
+
+    /// Face `f`'s `n · v` along edge `e` at `m` (`first`): its value at `p₀` and its rate to `p₁`.
+    fn along(&self,m: &Moving,f: usize,e: usize) -> [f64;2] {
+        let w = self.first(m,f);
         let ([p0,p1],_) = self.edges[e].unwrap();
         let n = self.faces[f].0;
         [dot(n,w.velocity(p0)),dot(n,cross(w.omega,sub(p1,p0)))]
@@ -637,12 +671,12 @@ impl<'a> Tool<'a> {
             End::Vertex(v) => self.brep.vertices[v as usize].p,
             End::Root {edge,face} => {
                 let ([p0,p1],_) = self.edges[edge].unwrap();
-                let [a,b] = self.along(&m.w,face,edge);
+                let [a,b] = self.along(m,face,edge);
                 add(p0,scale(sub(p1,p0),-a/b))
             }
             End::Fold {face} => {
                 let (n,o) = (self.faces[face].0,self.faces[face].2);
-                let (c,d) = characteristic(n,o,&m.w).unwrap_or((o,[0.;3]));
+                let (c,d) = characteristic(n,o,&self.first(m,face)).unwrap_or((o,[0.;3]));
                 let (f0,f1) = (self.fold(m,face,c),self.fold(m,face,add(c,d)));
                 add(c,scale(d,f0/(f0-f1)))
             }
@@ -657,15 +691,28 @@ impl<'a> Tool<'a> {
     /// the wall's sheet past its fold, and bounds nothing. Affine along the line: one root, the fold.
     /// The point's place in the tool moves by `ẋ = −v(x)`, so
     /// `F″ = −n · (v₀′ + ω′ × x) + n · (ω × v(x))`.
+    ///
+    /// **Where the face slides in its own plane** (`first`) `F″` is nought all along its line — the
+    /// line's limit is where it vanishes — and the sign it takes either side of the instant, `σ ε F‴`
+    /// at `s₀ + σε` (`F″` there `F‴ ε` past its value on the moving line, whose own way off it is `−½`
+    /// that), is read: `σ F‴`, `F‴ = −n · (v₀″ + ω″ × x) + 2 n · (ω′ × v(x))` with `ω` along `n` (the
+    /// terms `n · (ω × ·)` nought). Its root is where the face's chords either side meet their folds.
     fn fold(&self,m: &Moving,f: usize,x: V) -> f64 {
         let n = self.faces[f].0;
+        if let Some((side,ddw)) = self.sliding(m,f) {
+            return side*(-dot(n,add(ddw.v0,cross(ddw.omega,x)))+2.*dot(n,cross(m.dw.omega,m.w.velocity(x))))
+        }
         -dot(n,add(m.dw.v0,cross(m.dw.omega,x)))+dot(n,cross(m.w.omega,m.w.velocity(x)))
     }
 
-    /// The least `F″` (`fold`) at `x` that is no rounding's: a trillionth of what its terms are made of.
-    fn folds_at(&self,m: &Moving,x: V) -> f64 {
+    /// The least `F″` (`fold`) of face `f` at `x` that is no rounding's: a trillionth of what its
+    /// terms are made of (of `F‴`'s, where the face slides in its own plane).
+    fn folds_at(&self,m: &Moving,f: usize,x: V) -> f64 {
         use crate::util::space::norm;
         let (w,dw) = (norm(m.w.omega),norm(m.dw.omega));
+        if let Some((_,ddw)) = self.sliding(m,f) {
+            return 1e-12*(norm(ddw.v0)+norm(ddw.omega)*norm(x)+2.*dw*norm(m.w.velocity(x))+1e-300)
+        }
         1e-12*(w*norm(m.w.velocity(x))+w*w*norm(x)+dw*norm(x)+norm(m.dw.v0)+1e-300)
     }
 
@@ -673,11 +720,10 @@ impl<'a> Tool<'a> {
     /// face's chords along its line, in that order; refused where a face's `n · v` vanishes all along
     /// one of its edges.
     fn contact(&self,m: &Moving) -> Result<Vec<Piece>,Unbuilt> {
-        let w = &m.w;
         let mut out = Vec::new();
         for (e,x) in self.edges.iter().enumerate() {
             let Some((_,Some([f1,f2]))) = *x else { continue };
-            let (g1,g2) = (self.along(w,f1,e),self.along(w,f2,e));
+            let (g1,g2) = (self.along(m,f1,e),self.along(m,f2,e));
             let v = self.brep.edges[e].v;
             // the places along it where a sign may change, and what stands there
             let mut cuts: Vec<(f64,End)> = vec![(0.,End::Vertex(v[0])),(1.,End::Vertex(v[1]))];
@@ -700,11 +746,11 @@ impl<'a> Tool<'a> {
         }
         for (f,(n,own,_)) in self.faces.iter().enumerate() {
             // its line's way in its plane, `n × (n × ω)`, along which its crossings are ordered
-            let way = cross(*n,cross(*n,w.omega));
+            let way = cross(*n,cross(*n,self.first(m,f).omega));
             let mut crossings: Vec<(f64,End)> = Vec::new();
             for &e in own {
                 let Some(([p0,p1],_)) = self.edges[e] else { continue };
-                let [a,b] = self.along(w,f,e);
+                let [a,b] = self.along(m,f,e);
                 if a == 0. && b == 0. { return Err(Unbuilt::Curved {at:p0}) }
                 let r = -a/b;
                 if !(r >= 0. && r < 1.) { continue }
@@ -719,7 +765,7 @@ impl<'a> Tool<'a> {
                 // a chord wholly buried left out, the end where the wall folds an end of its own
                 let (px,py) = (self.point(m,x.1),self.point(m,y.1));
                 let (fx,fy) = (self.fold(m,f,px),self.fold(m,f,py));
-                let least = self.folds_at(m,px).max(self.folds_at(m,py));
+                let least = self.folds_at(m,f,px).max(self.folds_at(m,f,py));
                 let ends = if fx.min(fy) >= -least { [x.1,y.1] }
                     else if fx.max(fy) <= least { continue }
                     else if fx > 0. { [x.1,End::Fold {face:f}] } else { [End::Fold {face:f},y.1] };
@@ -785,13 +831,33 @@ struct Bearer { sheet: Arc<Sheet>,of: Bears }
 #[derive(Clone,Copy)]
 enum Bears { Edge(usize),Face { face: usize } }
 
-/// A bearer read over `[0, 1]²` (`contacts::pose_meeting`): its `u`, and its span of the roll as `v`.
-struct Rolled<'a>(&'a Sheet);
+/// A bearer read over `[0, 1]²` (`contacts::pose_meeting`): its `u`, and a stretch of its span of
+/// the roll (its whole span, or the part either side of a slide) as `v`.
+struct Rolled<'a>(&'a Sheet,[f64;2]);
 
 impl super::contacts::Rolled for Rolled<'_> {
-    fn at(&self,u: f64,v: f64) -> V { let [a,b] = self.0.span(); self.0.rim(u,a+(b-a)*v).0 }
-    fn rate(&self,u: f64,v: f64) -> V { let [a,b] = self.0.span(); scale(self.0.d1([u,a+(b-a)*v]).2,b-a) }
+    fn at(&self,u: f64,v: f64) -> V { let [a,b] = self.1; self.0.rim(u,a+(b-a)*v).0 }
+    fn rate(&self,u: f64,v: f64) -> V { let [a,b] = self.1; scale(self.0.d1([u,a+(b-a)*v]).2,b-a) }
     fn still(&self,_: f64,_: f64) -> bool { false }
+}
+
+/// Face `f` of `b` alone, a sheet: its loops' edges and their vertices, renumbered.
+fn face_alone(b: &Brep,f: usize) -> Brep {
+    let mut out = Brep::default();
+    let mut vertices: std::collections::BTreeMap<u32,u32> = std::collections::BTreeMap::new();
+    let mut edges: std::collections::BTreeMap<u32,u32> = std::collections::BTreeMap::new();
+    let mut face = b.faces[f].clone();
+    for l in &mut face.loops { for c in l.iter_mut() {
+        let e = *edges.entry(c.edge).or_insert_with(|| {
+            let edge = &b.edges[c.edge as usize];
+            let v = edge.v.map(|v| *vertices.entry(v).or_insert_with(|| { out.vertices.push(b.vertices[v as usize].clone()); (out.vertices.len()-1) as u32 }));
+            out.edges.push(crate::topo::Edge {v,..edge.clone()});
+            (out.edges.len()-1) as u32
+        });
+        c.edge = e;
+    } }
+    out.faces.push(face);
+    out
 }
 
 /// One side of a strip of a bearer: its `u` at either end of the strip's stretch, its curve in space
@@ -810,12 +876,34 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = tool.size();
     let exact = crate::family::EXACT*size.max(1.);
-    let read = Tool::read(tool)?;
+    let mut read = Tool::read(tool)?;
+    read.slides = slides(&read,path,[a,b])?;
+    let read = read;
     let posed = |s: f64| -> Result<Rigid,Unbuilt> { let q = path.pose(s)?; Ok(Rigid {r:q.r,t:q.p}) };
-    let twist = |s: f64| -> Result<Moving,Unbuilt> { Ok(Moving {w:Twist::body(path.at(s)?),dw:rate(path,s)?}) };
+    // **the instant `s` read from `side`** (`+1` from after it, `−1` from before, `0` within a stretch):
+    // at a slide, the limit there of the faces sliding (`Tool::first`), as each stretch's end is read
+    let twist = |s: f64,side: f64| -> Result<Moving,Unbuilt> {
+        let at = match read.slides.iter().position(|x| x.0 == s) {
+            Some(slide) if side != 0. => Some(At {slide,side,ddw:rate2(path,s)?}),
+            _ => None,
+        };
+        Ok(Moving {w:Twist::body(path.at(s)?),dw:rate(path,s)?,at})
+    };
     // (two changes nearer than the roll's grain at the tolerance are one instant, #942 F6)
     let grain = super::closed::grain(tool,path,[a,b],tol)?;
-    let (cuts,shapes) = events(&|s| read.contact(&twist(s)?),[a,b],grain)?;
+    // **the contact's events, between each two slides**: each stretch's ends read as their limits
+    // from within it, the slides cuts of their own
+    let (cuts,shapes) = {
+        let stops: Vec<f64> = std::iter::once(a).chain(read.slides.iter().map(|x| x.0).filter(|&x| x > a && x < b)).chain(std::iter::once(b)).collect();
+        let (mut cuts,mut shapes) = (vec![a],Vec::new());
+        for w in stops.windows(2) {
+            let span = [w[0],w[1]];
+            let (c,sh) = events(&|s| read.contact(&twist(s,side_of(s,span))?),span,grain)?;
+            cuts.extend_from_slice(&c[1..]);
+            shapes.extend(sh);
+        }
+        (cuts,shapes)
+    };
     // **no stretch longer than a quarter turn or the tool's size of travel** (the tool's motion read
     // at its box's corners): a strip's sides over a long roll — a bar screwed four turns — are curves
     // a search for their meeting with another strip reads more boxes of than any may
@@ -863,25 +951,45 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     // reach's end on the side kept; none where all of it is buried. Read so, a wall never holds its
     // fold within it: past the fold its sheet doubles back over itself, and a meeting traced on it
     // crossed the fold and ran off both walls (the hypoid's flank, 3.8e-2 off)
-    let kept = |f: usize,s: f64| -> Result<Option<(V,V,[f64;2])>,Unbuilt> {
+    // (read from `side` of `s`, where the face slides in its own plane there: its limit, `Tool::first`)
+    let reading = |f: usize,s: f64,side: f64| -> Result<Option<(V,V,Option<[f64;2]>)>,Unbuilt> {
         let (n,(q,reach)) = (read.faces[f].0,faces_read[f]);
-        let Some((c,d)) = line(path,n,q,s)? else { return Ok(None) };
-        let m = twist(s)?;
+        let m = twist(s,side)?;
+        let Some((c,d)) = characteristic(n,q,&read.first(&m,f)) else { return Ok(None) };
         let (x0,x1) = (add(c,scale(d,-reach)),add(c,scale(d,reach)));
         let (f0,f1) = (read.fold(&m,f,x0),read.fold(&m,f,x1));
-        let least = read.folds_at(&m,x0).max(read.folds_at(&m,x1));
-        if f0.min(f1) >= -least { return Ok(Some((c,d,[-reach,reach]))) }
-        if f0.max(f1) <= least { return Ok(None) }
+        let least = read.folds_at(&m,f,x0).max(read.folds_at(&m,f,x1));
+        if f0.min(f1) >= -least { return Ok(Some((c,d,Some([-reach,reach])))) }
+        if f0.max(f1) <= least { return Ok(Some((c,d,None))) }
         let t = -reach+2.*reach*f0/(f0-f1);
-        Ok(Some((c,d,if f1 > f0 { [t,reach] } else { [-reach,t] })))
+        Ok(Some((c,d,Some(if f1 > f0 { [t,reach] } else { [-reach,t] }))))
     };
-    let folded = |f: usize,s: f64| -> Result<bool,Unbuilt> { Ok(kept(f,s)?.is_some_and(|(_,_,[lo,hi])| hi-lo < 2.*faces_read[f].1)) };
-    // each face's runs of stretches whose shape holds a chord of it
+    // (**a stretch's end read wholly buried** where the stretch holds a chord of the face — the
+    // line's fold passing all along it at once there, as on a plane through a fixed point of the
+    // motion, a cone's generator, whose `F″` is homogeneous along it — its part kept read a grain
+    // within the stretch, the same instant as the tolerance reads it, #942 F6: its chord ends there
+    // as the fold reaches its own end, and that end, read at the instant itself, stood on the fold's
+    // rounding, `F″` along the reach a hair past it)
+    let kept = |f: usize,s: f64,side: f64| -> Result<Option<(V,V,[f64;2])>,Unbuilt> {
+        let Some((c,d,part)) = reading(f,s,side)? else { return Ok(None) };
+        Ok(match part {
+            Some(part) => Some((c,d,part)),
+            None if side != 0. => reading(f,s+side*grain,0.)?.and_then(|(_,_,part)| part).map(|part| (c,d,part)),
+            None => None,
+        })
+    };
+    // (whether the face's fold lies within its reach, read at the instant itself: a stretch's end read
+    // wholly buried is none, as it was — read a grain within, the hypoid's fold scan found its breaks
+    // elsewhere and its trim refused, "a family's pieces do not close", #1038)
+    let folded = |f: usize,s: f64,side: f64| -> Result<bool,Unbuilt> { Ok(reading(f,s,side)?.and_then(|(_,_,part)| part).is_some_and(|[lo,hi]| hi-lo < 2.*faces_read[f].1)) };
+    // each face's runs of stretches whose shape holds a chord of it, parted where it slides in its own
+    // plane (its line turns over there, and its fold changes sides)
     let spans_of = |cuts: &[f64],shapes: &[Vec<Piece>],f: usize| -> Vec<[f64;2]> {
         let mut out: Vec<[f64;2]> = Vec::new();
         for (k,sh) in shapes.iter().enumerate() {
             if !sh.iter().any(|p| matches!(p,Piece::Chord {face,..} if *face == f)) { continue }
-            match out.last_mut() { Some(r) if r[1] == cuts[k] => r[1] = cuts[k+1],_ => out.push([cuts[k],cuts[k+1]]) }
+            let slides = read.slides.iter().any(|x| x.0 == cuts[k] && x.1.contains(&f));
+            match out.last_mut() { Some(r) if r[1] == cuts[k] && !slides => r[1] = cuts[k+1],_ => out.push([cuts[k],cuts[k+1]]) }
         }
         out
     };
@@ -894,15 +1002,15 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
             for [lo,hi] in spans_of(&cuts,&shapes,f) {
                 let looks = ((LOOKS as f64*(hi-lo)/(b-a).max(1e-300)).ceil() as usize).max(64);
                 let at = |k: usize| if k == looks { hi } else { lo+(hi-lo)*k as f64/looks as f64 };
-                let mut was = folded(f,lo)?;
+                let mut was = folded(f,lo,1.)?;
                 for k in 1..=looks {
-                    let now = folded(f,at(k))?;
+                    let now = folded(f,at(k),if k == looks { -1. } else { 0. })?;
                     if now == was { continue }
                     let (mut x,mut y) = (at(k-1),at(k));
                     while y-x > 1e-15*(b-a).max(1.)*(1.+x.abs()) {
                         let m = 0.5*(x+y);
                         if m <= x || m >= y { break }
-                        if folded(f,m)? == was { x = m } else { y = m }
+                        if folded(f,m,0.)? == was { x = m } else { y = m }
                     }
                     found.push((f,y));
                     was = now;
@@ -938,7 +1046,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     for f in 0..read.faces.len() {
         for span in spans_of(&cuts,&shapes,f) {
             let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> {
-                let (c,d,[lo,hi]) = kept(f,s)?.ok_or_else(|| Unbuilt::Failed("a face's characteristic line lost partway".into()))?;
+                let (c,d,[lo,hi]) = kept(f,s,side_of(s,span))?.ok_or_else(|| Unbuilt::Failed("a face's characteristic line lost partway".into()))?;
                 let m = posed(s)?;
                 Ok(vec![line_numbers(m.point(add(c,scale(d,lo))),m.point(add(c,scale(d,hi))))])
             };
@@ -948,20 +1056,20 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
             bearers.push(Bearer {sheet:Arc::new(sheet),of:Bears::Face {face:f}});
         }
     }
-    // `end`'s `u` on bearer `bi` at `s`, at instant `w`
-    let u_of = |bi: usize,w: &Moving,end: End,s: f64| -> Result<f64,Unbuilt> {
+    // `end`'s `u` on bearer `bi` at `s`, at instant `w` (read from `side` of it)
+    let u_of = |bi: usize,w: &Moving,end: End,s: f64,side: f64| -> Result<f64,Unbuilt> {
         match bearers[bi].of {
             Bears::Edge(e) => {
                 let v = tool.edges[e].v;
                 Ok(match end {
                     End::Vertex(x) if x == v[0] => 0.,
                     End::Vertex(x) if x == v[1] => 1.,
-                    End::Root {face,..} => { let [g0,g1] = read.along(&w.w,face,e); -g0/g1 }
+                    End::Root {face,..} => { let [g0,g1] = read.along(w,face,e); -g0/g1 }
                     End::Vertex(_) | End::Fold {..} => return Err(Unbuilt::Failed("a stretch's end off its edge".into())),
                 })
             }
             Bears::Face {face,..} => {
-                let (c,d,[lo,hi]) = kept(face,s)?.ok_or_else(|| Unbuilt::Failed("a face's characteristic line lost partway".into()))?;
+                let (c,d,[lo,hi]) = kept(face,s,side)?.ok_or_else(|| Unbuilt::Failed("a face's characteristic line lost partway".into()))?;
                 Ok((dot(sub(read.point(w,end),c),d)-lo)/(hi-lo))
             }
         }
@@ -987,11 +1095,12 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
             }
         }
         let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> {
-            let (w,m) = (twist(s)?,posed(s)?);
+            let side = side_of(s,span);
+            let (w,m) = (twist(s,side)?,posed(s)?);
             let mut out = Vec::new();
             for &(bi,end) in &moving {
                 let x = m.point(read.point(&w,end));
-                let u = u_of(bi,&w,end,s)?;
+                let u = u_of(bi,&w,end,s,side)?;
                 out.push(line_numbers(x,x));
                 out.push(line_numbers([u,s,0.],[u,s,0.]));
             }
@@ -999,10 +1108,10 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         };
         let made = if moving.is_empty() { Vec::new() } else { sheets(2*moving.len(),&numbers,span,exact,&[])? };
         let made: Vec<Arc<Sheet>> = made.into_iter().map(Arc::new).collect();
-        let w = [twist(span[0])?,twist(span[1])?];
+        let w = [twist(span[0],1.)?,twist(span[1],-1.)?];
         for (p,&bi) in shape.iter().zip(&on) {
             let sides = p.ends().map(|end| -> Result<Side,Unbuilt> {
-                let u = [u_of(bi,&w[0],end,span[0])?,u_of(bi,&w[1],end,span[1])?];
+                let u = [u_of(bi,&w[0],end,span[0],1.)?,u_of(bi,&w[1],end,span[1],-1.)?];
                 Ok(match moving.iter().position(|&x| x == (bi,end)) {
                     None => Side {u,curve:Curve::Rail(bearers[bi].sheet.clone(),u[0]),pcurve:Pcurve::Line {a:[u[0],span[0]],b:[u[1],span[1]]}},
                     Some(j) => Side {u,curve:Curve::Rail(made[2*j].clone(),0.),pcurve:Pcurve::Curve(Arc::new(Curve::Rail(made[2*j+1].clone(),0.)))},
@@ -1064,11 +1173,12 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
                     // face's chord there is born or dies — a corner a crossing of the two walls
                     // beside their path may be born at, `beside_rails`, `completed`)
                     // (not at an end of the roll, where the walls end on the tool posed there)
-                    if given_at(k) && k > 0 && !given_at(k-1) { births.push(posed(cuts[k])?.point(read.point(&twist(cuts[k])?,end))) }
-                    if given_at(k) && k+1 < shapes.len() && !given_at(k+1) { births.push(posed(cuts[k+1])?.point(read.point(&twist(cuts[k+1])?,end))) }
+                    if given_at(k) && k > 0 && !given_at(k-1) { births.push(posed(cuts[k])?.point(read.point(&twist(cuts[k],1.)?,end))) }
+                    if given_at(k) && k+1 < shapes.len() && !given_at(k+1) { births.push(posed(cuts[k+1])?.point(read.point(&twist(cuts[k+1],-1.)?,end))) }
                     if cuts[k] < span[0] || cuts[k+1] > span[1] || !holds(shape) { continue }
+                    let span = [cuts[k],cuts[k+1]];
                     let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> {
-                        let y = posed(s)?.point(read.point(&twist(s)?,end));
+                        let y = posed(s)?.point(read.point(&twist(s,side_of(s,span))?,end));
                         Ok(vec![line_numbers(y,y)])
                     };
                     curves.push(Curve::Rail(Arc::new(sheets(1,&numbers,[cuts[k],cuts[k+1]],exact,&[])?.remove(0)),0.));
@@ -1128,6 +1238,23 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         given.extend(g);
         per_run.extend(runs);
     }
+    // **a face's two walls either side of its slide** (#1040): one ends at the slide where the other
+    // starts, each along its half of the line both come to, parted at the fold both come to there,
+    // `P*`, where the two touch — each wall's fold rail runs into the other there, tangent to it, a
+    // search the trim refused, reading more boxes than any may. Given their meeting: none near `P*`
+    // (the two are the kept parts of one sheet either side of the fold, meeting only there), and
+    // their crossings away from it, traced from where an edge of either crosses the other off both
+    // rims at the slide
+    for (s0,faces) in &read.slides {
+        for &f in faces {
+            let at = |end: usize| held.iter().position(|&bi| matches!(bearers[bi].of,Bears::Face {face} if face == f) && bearers[bi].sheet.span()[end] == *s0);
+            let (Some(x),Some(y)) = (at(1),at(0)) else { continue };
+            let rims = [Curve::Rim(bearers[held[x]].sheet.clone(),*s0),Curve::Rim(bearers[held[y]].sheet.clone(),*s0)];
+            let curves = beside_rails(&breps[x],&surfaces[x],&breps[y],&surfaces[y],&rims,0.,tol);
+            if crate::debug() { eprintln!("general: face {f}'s walls either side of its slide at {s0} given {} crossings",curves.len()) }
+            given.push(Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches:Vec::new()});
+        }
+    }
     // **each bearer's whole meeting with each face of the tool at either end**
     let ends = [posed(a)?,posed(b)?];
     let poses: Vec<Brep> = ends.iter().map(|m| tool.moved(m)).collect();
@@ -1157,7 +1284,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
             let corners: Vec<[f64;2]> = if touch.is_none() { Vec::new() } else {
                 strips[held[k]].iter().flat_map(|st| (0..2).filter(move |&i| st.span[i] == at).flat_map(move |i| st.sides.iter().map(move |sd| [sd.u[i],e as f64]))).collect()
             };
-            curves.extend(super::contacts::pose_meeting(&Rolled(&br.sheet),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
+            curves.extend(super::contacts::pose_meeting(&Rolled(&br.sheet,br.sheet.span()),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
         }
         if crate::debug() && !curves.is_empty() {
             let what = match br.of { Bears::Edge(x) => format!("edge {x}"),Bears::Face {face,..} => format!("face {face}") };
@@ -1167,9 +1294,66 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         Given {surfaces:[surfaces[k].clone(),f.surface.clone()],curves,touches:Vec::new()}
     });
     given.extend(met);
+    // **each face posed at an instant it slides in its own plane** (#1040, `slides`): there its plane
+    // stands still to first order, its `n · v` nought all over it, and its second rate `F″` affine
+    // over it, nought along the line its chords either side come to: the part of the face where `F″`
+    // is positive stands clear of the face's own neighbouring instants either side, a piece of the
+    // sweep's boundary of its own, as the tool's faces at the roll's ends are — a candidate, the trim
+    // keeping what bounds. Given its whole meeting with each bearer: the face's own walls either
+    // side end on it touching it along their rims there (as at the roll's ends), each edge's fan
+    // crosses it along its rim there, read either side of the instant, and any other crosses it where
+    // they meet
+    let mut slid: Vec<Brep> = Vec::new();
+    for (s0,faces) in &read.slides {
+        let s0 = *s0;
+        if s0 < a || s0 > b { continue }
+        let pose = posed(s0)?;
+        let moved = tool.moved(&pose);
+        let back = pose.inverse();
+        for &fi in faces {
+            let alone = face_alone(&moved,fi);
+            let f = &alone.faces[0];
+            let within = crate::query::face_box(&alone,0);
+            let met: Vec<Given> = crate::util::par::indices(held.len(),|k| {
+                let br = &bearers[held[k]];
+                let [lo,hi] = br.sheet.span();
+                // (the bearer's line lies on the face there: the face's own wall, touching it, or an
+                // edge of the face's fan, crossing it)
+                let order = match br.of { Bears::Edge(edge) => read.faces[fi].1.contains(&edge).then_some(1),
+                    Bears::Face {face} => (face == fi).then_some(2) };
+                let on = order.filter(|_| lo <= s0 && s0 <= hi);
+                let mut curves: Vec<Curve> = on.map(|_| Curve::Rim(br.sheet.clone(),s0)).into_iter().collect();
+                if on.is_some() || crate::boolean::overlap(&walled[k],&within,tol) {
+                    let place = |p: V| located.face_place(fi,back.point(p));
+                    // the bearer's stretches either side of the instant, each touching the face at its
+                    // end there where its line lies on it
+                    let parts: Vec<([f64;2],Option<(f64,u32)>)> = if lo < s0 && s0 < hi {
+                        vec![([lo,s0],on.map(|o| (1.,o))),([s0,hi],on.map(|o| (0.,o)))]
+                    } else {
+                        vec![([lo,hi],on.map(|o| (if hi == s0 { 1. } else { 0. },o)))]
+                    };
+                    for (part,touch) in parts {
+                        // (the strips' corners on the rim there, as at the roll's ends)
+                        let corners: Vec<[f64;2]> = match touch { None => Vec::new(),
+                            Some((e,_)) => strips[held[k]].iter().flat_map(|st| (0..2).filter(move |&i| st.span[i] == s0)
+                                .flat_map(move |i| st.sides.iter().map(move |sd| [sd.u[i],e]))).collect() };
+                        curves.extend(super::contacts::pose_meeting(&Rolled(&br.sheet,part),&f.surface,within,touch,None,&corners,&place,tol));
+                    }
+                }
+                if crate::debug() && !curves.is_empty() {
+                    eprintln!("general: bearer {} meets face {fi} posed where it slides, at {s0}: {:?}",held[k],
+                        curves.iter().map(|c| { let d = crate::query::curve_domain(c).unwrap_or([0.,0.]); (c.kind(),c.point(d[0]),c.point(d[1])) }).collect::<Vec<_>>());
+                }
+                Given {surfaces:[surfaces[k].clone(),f.surface.clone()],curves,touches:Vec::new()}
+            });
+            given.extend(met);
+            slid.push(alone);
+        }
+    }
     let (breps,given) = given_to_runs(breps,walls,&split,&surfaces,given,per_run,tol)?;
     let mut out = breps;
     out.extend(poses);
+    out.extend(slid);
     Ok((out,given))
 }
 
@@ -1592,15 +1776,109 @@ fn sheets(count: usize,numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,Unbuilt>,[a
     nodes.into_iter().map(|n| Sheet::new(Run::Line,stations.clone(),n,false).map_err(Unbuilt::Failed)).collect()
 }
 
-/// The characteristic line of the plane through `q` with outward normal `n` at `s` under `path`, in
-/// the tool's coordinates: its point nearest `q` and its way, `n × (n × ω)`. `n · v` is affine over
-/// the plane, `n · v₀ + x · (n × ω)`, and the line where it vanishes runs square to `n × ω` within
-/// the plane; none where `n × ω` vanishes (the plane turning about its own normal, or not turning).
-fn line(path: &Trajectory,n: V,q: V,s: f64) -> Result<Option<(V,V)>,Unbuilt> {
-    Ok(characteristic(n,q,&Twist::body(path.at(s)?)))
+/// The side of a stretch `span` the instant `s` is read from: `+1` at its start (from after it), `−1`
+/// at its end, `0` within it.
+fn side_of(s: f64,[lo,hi]: [f64;2]) -> f64 { if s == lo { 1. } else if s == hi { -1. } else { 0. } }
+
+/// **The instants over `[a, b]` where a plane face of the tool slides in its own plane** (#1040): the
+/// twist's axis along the face's normal, `n × ω = 0`, and the face moving nowhere off its plane,
+/// `n · v₀ = 0` — `n · v`, `n · v₀ + x · (n × ω)`, nought all over the face. Any rigid motion may
+/// pass such an instant (the straight bevel's tooth, whose toe and heel are square to the pitch line,
+/// the instantaneous axis as the tooth passes the middle of its mesh). Either side the face's
+/// characteristic line pivots through the instant, its way `n × (n × ω)` turning over there: found
+/// where that way, read at `LOOKS` places, turns by more than a right angle between two, halved to the
+/// rounding of the roll — a way that still turns over between two neighbouring numbers turns at a
+/// root of `n × ω`, an `n × ω` that does not vanish turning by its rounding over its size — and taken
+/// where `n · v` there is nought over the face to a trillionth of its terms (where it is not, the
+/// face moves off its plane at the instant, its line passing out through its far reach, and nothing
+/// of the face touches). Refused by name where the face's `n · v` is nought at two neighbouring
+/// readings — the face sliding in its own plane over a stretch of the roll, not at an instant — or
+/// where its first rate gives no line (`n × ω′` nought too).
+fn slides(read: &Tool,path: &Trajectory,[a,b]: [f64;2]) -> Result<Vec<(f64,Vec<usize>)>,Unbuilt> {
+    use crate::util::space::norm;
+    let at = |k: usize| if k == LOOKS { b } else { a+(b-a)*k as f64/LOOKS as f64 };
+    let body = |s: f64| -> Result<Twist,Unbuilt> { Ok(Twist::body(path.at(s)?)) };
+    let mut out: Vec<(f64,Vec<usize>)> = Vec::new();
+    for (f,&(n,_,q)) in read.faces.iter().enumerate() {
+        let way = |w: &Twist| cross(n,w.omega);
+        // (`n · v` nought over the face to a trillionth of its terms)
+        let still = |w: &Twist| -> bool {
+            let rounding = 1e-12*(norm(w.v0)+norm(w.omega)*norm(q)+1e-300);
+            norm(cross(n,w.omega))*(1.+norm(q)) <= rounding && dot(n,w.velocity(q)).abs() <= rounding
+        };
+        // (the last reading whose `n × ω` is no rounding's, and where; a reading that is lies at the
+        // slide itself)
+        let (mut last,mut was) = (body(a)?,a);
+        let mut stood = still(&last);
+        let mut found: Vec<f64> = Vec::new();
+        for k in 1..=LOOKS {
+            let now = body(at(k))?;
+            let here = still(&now);
+            if here && stood {
+                return Err(Unbuilt::Failed(format!("face {f} of the tool slides in its own plane over [{}, {}] of the roll, not at an instant",at(k-1),at(k))))
+            }
+            // (a reading at the slide itself is the slide, the turn across it found)
+            let past = stood;
+            stood = here;
+            if here { found.push(at(k)); continue }
+            if !past && !still(&last) && dot(way(&last),way(&now)) < 0. {
+                // halved toward where the way turns over: each half holding the turn, until the two
+                // are neighbouring numbers (a slide), a reading at the rounding (the slide), or neither
+                // half turns past a right angle (no slide: the way turning fast, not over)
+                let (mut x,mut y) = (was,at(k));
+                let (mut wx,mut wy) = (way(&last),way(&now));
+                let slide = loop {
+                    let m = 0.5*(x+y);
+                    if m <= x || m >= y { break Some(if norm(wx) <= norm(wy) { x } else { y }) }
+                    let bm = body(m)?;
+                    if still(&bm) { break Some(m) }
+                    let wm = way(&bm);
+                    if dot(wx,wm) < 0. { (y,wy) = (m,wm) } else if dot(wm,wy) < 0. { (x,wx) = (m,wm) } else { break None }
+                };
+                // (with `n · v₀` nought there: else the face moves off its plane at the instant)
+                if let Some(s0) = slide {
+                    let w0 = body(s0)?;
+                    if dot(n,w0.velocity(q)).abs() <= 1e-12*(norm(w0.v0)+norm(w0.omega)*norm(q)+1e-300) { found.push(s0) }
+                }
+            }
+            (last,was) = (now,at(k));
+        }
+        for s0 in found {
+            if characteristic(n,q,&rate(path,s0)?).is_none() {
+                return Err(Unbuilt::Failed(format!("face {f} of the tool slides in its own plane at {s0} of the roll, its line there read from no rate")))
+            }
+            if crate::debug() { eprintln!("general: face {f} slides in its own plane at {s0:.17}") }
+            match out.iter_mut().find(|x| x.0 == s0) { Some(x) => x.1.push(f),None => out.push((s0,vec![f])) }
+        }
+    }
+    out.sort_by(|x,y| x.0.total_cmp(&y.0));
+    Ok(out)
 }
 
-/// `line` under the twist `w` read on the tool.
+/// **Where the tool's plane faces slide in their own planes over `roll` under `path`** (`slides`): each
+/// such instant, the face, and the line its chords come to there from after it — its point nearest
+/// the face's point and its way — read from the twist's rate (`Tool::first`); refused by name where a
+/// face slides over a stretch of the roll, or at an instant with no line to come to.
+pub fn sliding(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<Vec<(f64,usize,[V;2])>,Unbuilt> {
+    let mut read = Tool::read(tool)?;
+    read.slides = slides(&read,path,[roll[0].min(roll[1]),roll[0].max(roll[1])])?;
+    let mut out = Vec::new();
+    for (k,(s,faces)) in read.slides.iter().enumerate() {
+        let m = Moving {w:Twist::body(path.at(*s)?),dw:rate(path,*s)?,at:Some(At {slide:k,side:1.,ddw:rate2(path,*s)?})};
+        for &f in faces {
+            let (n,_,q) = read.faces[f];
+            let (c,d) = characteristic(n,q,&read.first(&m,f)).ok_or_else(|| Unbuilt::Failed(format!("face {f}'s line lost at its slide")))?;
+            out.push((*s,f,[c,d]));
+        }
+    }
+    Ok(out)
+}
+
+/// The characteristic line of the plane through `q` with outward normal `n` under the twist `w` read
+/// on the tool, in the tool's coordinates: its point nearest `q` and its way, `n × (n × ω)`. `n · v`
+/// is affine over the plane, `n · v₀ + x · (n × ω)`, and the line where it vanishes runs square to
+/// `n × ω` within the plane; none where `n × ω` vanishes (the plane turning about its own normal, or
+/// not turning).
 fn characteristic(n: V,q: V,w: &Twist) -> Option<(V,V)> {
     let g = cross(n,w.omega);
     let gg = dot(g,g);
@@ -1635,6 +1913,33 @@ fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> {
     let h = 1e-3*s.abs().max(1.);
     let central = |h: f64| -> Result<[f64;6],Unbuilt> { let (p,m) = (body(s+h)?,body(s-h)?); Ok(std::array::from_fn(|k| (p[k]-m[k])/(2.*h))) };
     let (d1,d2) = (central(h)?,central(0.5*h)?);
+    let r: [f64;6] = std::array::from_fn(|k| (4.*d2[k]-d1[k])/3.);
+    Ok(Twist {omega:[r[0],r[1],r[2]],v0:[r[3],r[4],r[5]]})
+}
+
+/// **The second rate by the roll of the body twist** at `s` (`rate`'s rate), what a face sliding in
+/// its own plane is read from there (`Tool::fold`). Nought for a constant twist, or one placed first;
+/// one constant twist seen from another, whose rate is the bracket `[V, ξ]` with `ξ` fixed, the
+/// bracket of that rate, `[[V, ξ], ξ]`; a path of pieces its piece's; any other motion Richardson's
+/// extrapolation of the twist's second central differences a thousandth of the roll either way.
+fn rate2(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> {
+    use crate::trajectory::Trajectory as T;
+    match path {
+        T::Twist(_) | T::Placed {..} => return Ok(Twist {omega:[0.;3],v0:[0.;3]}),
+        T::Relative {source,observer} => if let (T::Twist(x),T::Twist(_)) = (&**source,&**observer) {
+            let (v,xi) = (rate(path,s)?,x.twist());
+            return Ok(Twist {omega:cross(v.omega,xi.omega),v0:sub(cross(v.omega,xi.v0),cross(xi.omega,v.v0))})
+        },
+        T::Pieces(pieces) => if let Some(p) = pieces.pieces().iter().find(|p| p.over[0] <= s && s <= p.over[1]) {
+            if !matches!(p.path,T::Pieces(_)) { return rate2(&p.path,s) }
+        },
+        _ => {}
+    }
+    let body = |t: f64| -> Result<[f64;6],Unbuilt> { let w = Twist::body(path.at(t)?); Ok([w.omega[0],w.omega[1],w.omega[2],w.v0[0],w.v0[1],w.v0[2]]) };
+    let h = 1e-3*s.abs().max(1.);
+    let mid = body(s)?;
+    let second = |h: f64| -> Result<[f64;6],Unbuilt> { let (p,m) = (body(s+h)?,body(s-h)?); Ok(std::array::from_fn(|k| (p[k]-2.*mid[k]+m[k])/(h*h))) };
+    let (d1,d2) = (second(h)?,second(0.5*h)?);
     let r: [f64;6] = std::array::from_fn(|k| (4.*d2[k]-d1[k])/3.);
     Ok(Twist {omega:[r[0],r[1],r[2]],v0:[r[3],r[4],r[5]]})
 }
