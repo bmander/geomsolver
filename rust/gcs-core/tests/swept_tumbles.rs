@@ -66,11 +66,13 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 /// least was `depth::cover`'s reading alone; where that reading's error over the depth's slope
 /// passes the tolerance the least is now settled in its basin
 /// (`a_far_covers_least_is_settled_in_its_basin`), its trims moved within the tolerance, and it
-/// reads 1.9e-7 more, 1.1e-8 of itself.)
+/// reads 1.9e-7 more, 1.1e-8 of itself. Its depth's Lipschitz floor then made to subtract the
+/// cover's `within`, `Depth::bound`, the search halves a few cells more and the trims are traced
+/// from other seeds: 16.8400037258, 1.2e-8 less.)
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400038452,16.840004);
+    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400037258,16.840004);
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
@@ -142,7 +144,7 @@ fn built(t: Tumble,want: f64,cadrs: f64) {
 /// the ring road leaves its boundary open along a sheet's edge, a piece of a torus the boundary
 /// beside it (the arrangement's), and the tube road builds what it refuses — 9 faces.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the tube road, ~15 s")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~25 s")]
 fn the_ring_roads_open_boundary_is_built_by_the_tube_road() {
     built(Tumble {centre:[3.23,-0.13,2.26],hub:2.03,tube:0.147,ratio:0.377,lean:58.9,heading:31.8,height:0.82,
         observer:-0.8,roll:[-100.,111.]},8.5463430810,8.546343);
@@ -155,7 +157,7 @@ fn the_ring_roads_open_boundary_is_built_by_the_tube_road() {
 /// the roll's end missed by the depth's search, every check of its own passed — now its depth held
 /// to the grid (`tube::seams`'s `unexplained`) and its faces to the boundary (`held`).
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the tube road, ~20 s")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~30 s")]
 fn the_ring_roads_short_contact_sheet_is_built_by_the_tube_road() {
     built(Tumble {centre:[3.4,0.,2.2],hub:1.87,ratio:0.37,lean:37.,heading:37.,height:0.,..Tumble::crossed(-1.)},
         18.0818507296,18.081851);
@@ -176,7 +178,7 @@ fn a_piece_of_a_torus_is_the_boundary_facing_behind() {
 /// rolled on to 155.3°, built by the tube road**: the ring road's sheet's pieces end nowhere (the
 /// arrangement's), and the tube road builds what it refuses — 10 faces.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the tube road, ~15 s")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~25 s")]
 fn the_ring_roads_pieces_ending_nowhere_are_built_by_the_tube_road() {
     built(Tumble {centre:[2.8,0.,2.28],hub:2.232,tube:0.27,ratio:0.38,lean:24.,heading:10.,height:0.95,observer:0.7,
         roll:[-100.,155.3],..Tumble::crossed(1.)},21.4295434731,21.429543);
@@ -286,7 +288,7 @@ fn the_depths_bound_holds_its_cells_beside_a_near_miss() {
 /// names (`faces::met`). 12 faces, every face held to the sweep's boundary; its volume cadrs's
 /// (13.512480187) to 1.2e-8.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the tube road, ~20 s")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~40 s")]
 fn the_near_orthogonal_tumble_is_built_by_the_tube_road() {
     built(near_orthogonal(0.08),NEAR_ORTHOGONAL,13.512480187);
 }
@@ -302,7 +304,7 @@ const NEAR_ORTHOGONAL: f64 = 13.5124801990;
 /// not close. 12 faces, every face held to the sweep's boundary; its volume cadrs's (27.0249145939)
 /// to 4.2e-7, 1.5e-8 of itself.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the tube road, ~25 s")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~45 s")]
 fn the_thick_near_orthogonal_tumble_is_built_by_the_tube_road() {
     built(near_orthogonal(0.16),27.0249150120,27.0249145939);
 }

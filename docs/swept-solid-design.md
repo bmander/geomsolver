@@ -653,11 +653,14 @@ it. It stays as the fast path where #699 D says so.
    boundary is off the sweep's definition at 0.001 by more than the tolerance (the ring road's one
    point at 3.2e-6 is the tolerance itself). No Monte Carlo of the definition resolves a 2.4e-8
    difference of the volume; the boundary read point by point against the definition does, and
-   finds both right to their tolerance. So `closed::ring` builds a whole ring by the tube road
-   first, and reads the ring road only where the tube road refuses (a ring cut from a blank, a ring
-   no torus, a meridian touched whole at two instants); the gates pinned to the ring road's digits
-   are pinned to the tube road's with this in their comments. The ring road keeps its gates where
-   they read it alone (`ring_entered`, `ring_from`).
+   finds both right to their tolerance. *So by the solids the tube road should go first — but it is
+   not switched*: built so (`closed::ring` the tube road first), brep-bench's `swept/` run graded
+   `tumbling-torus-thin` **wrong**, where the ring road passes it: the runner's solid reads
+   0.6963027945 itself, but the bench measures its STEP file at 0.697343259608 (area 46.7182), 1.5e-3
+   off — the tube road's thin solid is written to STEP in a way the bench's measurer reads short of
+   it, which is not yet read (the near-orthogonal pair built in 19 s and 24 s in the same run, the
+   tumbling torus in 4.7 s). Until the tube road's thin file reads as its solid, the ring road stays
+   ahead; what decides it is that file.
 
    *X5 built* (`tests/swept_loci.rs`): a ball screwed through more than a turn at a lead short of
    its diameter, whose pipe, entered whole, crossed itself and was refused by the judge. Its pipe is

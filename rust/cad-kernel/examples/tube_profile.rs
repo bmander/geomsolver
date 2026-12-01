@@ -367,6 +367,7 @@ fn main() {
                 best
             };
             let ds = cad_kernel::util::par::map(&m.pts,|&x| depth(x));
+            for (i,&d) in ds.iter().enumerate() { if d < -tol { println!("  covered at {:?} by {d:e}",m.pts[i]) } }
             let out = ds.iter().filter(|&&d| d > tol).fold((0,0f64),|(n,w),&d| (n+1,w.max(d)));
             if out.0 > 0 { println!("  {} mesh points outside the sweep deeper than the tolerance, the farthest {:e}",out.0,out.1) }
             ds.iter().filter(|&&d| d < -tol).fold((0,m.pts.len(),0f64),|(n,t,w),&d| (n+1,t,w.min(d)))

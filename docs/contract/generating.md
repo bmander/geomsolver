@@ -2930,7 +2930,7 @@ over its diagonal): each edge's own measured tolerance is what `check` holds it 
 **The two end poses' meeting** is the depth's zero set on the start pose where the cover is
 the end pose, as every other seam — `seams` on `Chart::End(0)` reads it, the certified cover
 marching the whole roll to its far end — read as trims between the poses (below, `faces::met`).
-`closed::ring` calls the tube road first for a whole ring, and the old road where it refuses (below). **The next cases, as checks:** the crossed reverse
+`closed::ring` calls the old road, and the tube road where the old refuses a meridian touched whole for an instant (below, the crossed pair). **The next cases, as checks:** the crossed reverse
 member with its roll's end at 5° (no pinch; the old road misclassifies a cell and refuses `Wrong`)
 builds in 0.4 s — 8 faces, `check`, volume 1.5608532821, no volume known apart, held to its mesh and
 to membership by the depth at 18 988 of 20 000 points
@@ -3077,15 +3077,16 @@ both roads' faces reach past a double curve beside a swallowtail point — mesh 
 1.4e-5 deep (the tube road's one on the half turn at 1.35e-5, seven on the thin; the old road's six
 and eight, to 1.2e-4), where the sheet's map is near singular — and on the thin's end pose one
 point 3.7e-4 inside its contact circle held 2.5e-6 deep by the instants beside its own; the full turn, the 80° torus and
-the tumbling torus have none on the tube road. **`closed::ring` calls it first** (R1, measured against the old road on every whole tumble:
-`docs/swept-solid-design.md`): it is no slower on any — the thin a tie (44 s against 42), the
-tumbling torus 4.7 s against 8.1, the full turn 14.5 against 45 — and right on all, within 5e-10 of
-the tumbling torus's volume made apart where the old road is 3.3e-5 low. The old road is read where
-the tube road refuses by name (a ring no torus, a meridian touched whole at two instants, any
-refusal of its own): its solid where it builds, its refusal where it refuses, but at a meridian
-touched whole for an instant the tube road's. A ring cut from a blank is the old road's alone. Gates
-that read the old road's mechanism read it alone (`ring_entered`, `ring_from`).
-**The old march's step
+the tumbling torus have none on the tube road. **What `closed::ring`
+would need to call it first** (not switched): the tool a torus (`Tube::new`, else the old road);
+no meridian touched whole over the roll until the collar chart is built (`Ring::touched_once`; the
+tube road has no pinch); the motion's rate bounds given (`Tube::rates`, else every cover is
+`depth::cover`'s and every edge's cell sampled, at a time unmeasured); any refusal by name read as
+a fall back to the old road, never a wrong solid; and its time no worse — today the thin (63 s
+against 45.7) and the tumbling torus (9.5 against 5.9) are slower, the sheet `−`'s seams and the
+edges' search where `S_θ` and `S_t` near parallel weaken `jacobian_bound`. Gates pinned to the old
+road's digits through `closed::ring` move with it: the tumbling torus by 1.3e-6, toward the volume
+made apart. **The old march's step
 over a shallow fall** (asked of the tube's cover, `swept_tube::the_tubes_cover_reads_as_the_depths`):
 on the half turn's sheet `+` at (θ = 2.5π/12, t = −0.9163) the own contact climbs to 2.2120598518 at τ
 1.568359 and falls 2.96e-6 — under the tolerance, over the rounding — to the end pose's
