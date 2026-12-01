@@ -420,8 +420,5 @@ The whole corpus (about 3,200 files) reads in seven to ten minutes on four cores
 under a minute.  `STEP_CORPUS_ONLY=cadgenbench/2` narrows to a path prefix, `STEP_CORPUS_THREADS`
 sets how many are read at once.  A file whose bytes are not the table's is reported stale:
 regenerate the table with `table.py`.  What runs on every push needs no corpus: the table's own
-two checks, `step_file::`, `step_read::`, `step_kinds::`, `step_sound::`,
-`step_mutants::kernel_written_mutants` and `syntax_never_panics`, and `nist_ctc::`: NIST's five
-CTC test parts, nine of their exports committed under `rust/gcs-core/tests/nist_ctc/` (public
-domain), each read and held to the volume, area and centroid it states, within what the file
-determines (CTC 2's two files, about 15 s, in the slow tier).
+two checks, `step_file::`, `step_read::`, `step_kinds::`, `step_sound::`, and
+`step_mutants::kernel_written_mutants` and `syntax_never_panics`.

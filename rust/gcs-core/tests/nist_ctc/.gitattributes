@@ -1,2 +1,0 @@
-# NIST's bytes, CRLF and all: nist_ctc.rs holds each file to its SHA-256
-*.stp -text

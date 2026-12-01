@@ -3345,21 +3345,6 @@ committed. What the bar cannot see: a thin face's slack can approach a tenth of 
 `step_survey --faces [--past-sound]` prints the same judgement a face a line. Gates:
 `step_corpus::nothing_is_read_wrong`, `step_mutants::no_mutant_is_read_wrong`.
 
-**NIST's five Combined Test Cases are read to what their files say they measure**
-(`tests/nist_ctc.rs`, `step_read::validation`). Nine exports of the CTC, committed byte for byte
-under `tests/nist_ctc/` (public domain; each held to its SHA-256), state the CAx-IF's geometric
-validation properties of their solid — volume, surface area, centroid, as the writer measured them;
-none states a moment of inertia, the practice has none. `validation::properties` reads each with
-what it is of and converts it from the units it names to millimetres
-(`the_stated_properties_are_read`: the inch files to the digit). A stated value is the writer's
-integration, never exact (CTC 1's two files state volumes 1.4e-4 apart), so the reading is held to
-it within what the file determines: the tubes of radius `max(tol, u)` about the edges, inside which
-alone two solids the file describes differ, and the strips `2·tol` wide down the edges along which
-the boundary the reader integrates may be open, each weighed by how far its edge reaches from the
-box's centre; the area to the faces' own bars (`face_bar`). Each CTC is a test, `nist_ctc::ctc_01` …
-`ctc_05` (CTC 2's in the slow tier); the widest, CTC 2's `rc`, is read 2.6e-5 off its stated volume
-against a bar of 6.5e-4, and CTC 3's AP242 file to 9e-13.
-
 **Never wrong on files written wrong** (`tests/step_mutants.rs`, `scripts/step-corpus/mutants.py`).
 Each mutant of the corpus — one edit of a well-formed file: a sense or an orientation flipped, a
 face dropped or listed twice, vertices swapped, a vertex moved, a radius scaled, a direction

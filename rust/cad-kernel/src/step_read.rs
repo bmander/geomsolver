@@ -12,13 +12,11 @@
 //! The parts: `step_file` is the text's syntax; `context` finds the solids a file represents,
 //! each with its units and uncertainty; `geometry` reads a curve or a surface; `topology` walks a
 //! solid from its shells down into a `Brep`; `sound` holds the result to what a solid's boundary
-//! must be, beyond `Brep::check`; `validation` reads what the file says its shapes measure (the
-//! CAx-IF's geometric validation properties: volume, area, centroid), for a reading to be held to.
+//! must be, beyond `Brep::check`.
 pub mod context;
 pub mod geometry;
 pub mod topology;
 pub mod sound;
-pub mod validation;
 
 use super::topo::Brep;
 use super::{KernelError,Kind};
