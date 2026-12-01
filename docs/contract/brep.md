@@ -559,17 +559,22 @@ a swap made without its callers knowing:
   hull over the spans;
   lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
   family's runs by their own formulas in intervals; affine images through the map; **a sheet's
-  offset by its point alone** (`enclose::offset_enclosed`): the sheet's point and its unit normal
-  from the sheet's partials where `S_u × S_v` stays off nought, and beside a row of its net
+  offset** (`enclose::offset_enclosed`): the sheet's point and its unit normal from the sheet's
+  partials where `S_u × S_v` stays off nought — and there its partials by Weingarten's, `N_u` the
+  part of `n_u / |n|` square to `N`, from the net's second partials (`Net::second_partials`: the
+  homogeneous form's difference nets taken twice, restricted to the box by blossoms, and `S_uu =
+  (A_uu − 2 S_u W_u − S W_uu) / W` and its kin in intervals), so a ray's crossing of an offset is
+  certified as any surface's (a writer's read-back of a hollowed spheroid took 48 s refining
+  boxes it could not certify, now 1.4 s) — and beside a row of its net
   collapsed to one point (a pole: an ellipsoid's net at its ends, held there exactly by
   `step::face_net`) from the net divided by its collapse — over the end span `S − P = τ R`, `R` a
   rational net of the same weights (each Bernstein polynomial of the row's side divided by its
   factor of `τ`, raised to its degree again), so `S_u × S_v = τ (R_u × R / Δ + τ R_u × R_v)`, whose
   bracket `R`'s enclosure bounds off nought at the pole itself (`enclose::pole_normal`); else every
   unit vector, within `|d|` of the sheet; a box past the domain by a rounding read at its edge, as
-  a net's is, and farther past it (the sheet carried on) nothing; its partials not enclosed, so a
-  box with it is excluded and never certified
-  (`enclosures::a_sheets_offset_is_held_by_its_point_enclosure_to_its_poles`); a curve carried
+  a net's is, and farther past it (the sheet carried on) nothing; beside a pole its partials not
+  enclosed, so a box there is excluded and never certified
+  (`enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`); a curve carried
   along a sheet's normal onto its offset (`parallel::Parallel`) through its foot where its face's
   pcurve gives it, its rate then unread; turned and slid
   contacts by their own jets; a plane's cut of a screwed sheet by `−α/β` and, beside a ruling the

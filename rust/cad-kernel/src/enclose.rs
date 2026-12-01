@@ -32,8 +32,9 @@
 //!   `Interval::sin_cos_periodic`.
 //! * **Affine images**: the preimage's enclosure carried through the map.
 //! * **A sheet's offset** (`Surface::Offset`, `offset_enclosed`): the sheet's point and its unit
-//!   normal from the sheet's partials, within `|d|` of the sheet where its normal is not bounded (a
-//!   pole); its partials unread, so a box with it is excluded and never certified.
+//!   normal from the sheet's partials, and its partials by Weingarten's from the net's second
+//!   (`Net::second_partials`); beside a pole the normal read off the net divided by its collapse
+//!   (`pole_normal`), its partials unread there, and within `|d|` of the sheet where neither holds.
 //! * **Turned and slid contacts** (`turned::Exact`): their own jets read in intervals.
 //! * **A plane's cut of a screwed sheet** (`SheetCut`): `u = −α/β` and its rate in intervals, and
 //!   beside a ruling the plane holds — where both vanish — the divided differences `α/δ`, `β/δ`
@@ -420,6 +421,100 @@ impl BSpline {
 }
 
 impl Net {
+    /// **Its second partials `S_uu`, `S_uv`, `S_vv` over a box within its domain**, rational or
+    /// not, by its spans' Bézier forms restricted to the box (`tensor_each`), as `restricted` and
+    /// `restricted_rational` read its point and first partials: in homogeneous coordinates `(A, W)`
+    /// read from `about` (a point among the box's poles), the difference nets taken twice — along
+    /// `u` twice, along each way once, along `v` twice — each hull widened by a bound on its
+    /// rounding; then `S_uu = (A_uu − 2 S_u W_u − S W_uu) / W`, `S_uv = (A_uv − S_u W_v − S_v W_u −
+    /// S W_uv) / W` and `S_vv` alike, `S`, `S_u`, `S_v` the box's own enclosure `s` (`S` less
+    /// `about`). What a sheet's offset's partials are read from (Weingarten's, `offset_enclosed`).
+    /// `None` where the box leaves the domain, a degree reaches `BEZIER`, a weight is not
+    /// positive, or a difference's knot gap is empty.
+    fn second_partials(&self,u: [f64;2],v: [f64;2],s: &Patch<2>) -> Option<[I3;3]> {
+        let (du,dv) = (self.du,self.dv);
+        if !(du < BEZIER && dv < BEZIER) { return None }
+        let [[u0,u1],[v0,v1]] = self.domain();
+        let (u,v) = ([u[0].min(u[1]),u[0].max(u[1])],[v[0].min(v[1]),v[0].max(v[1])]);
+        if !(u[0] >= u0 && u[1] <= u1 && v[0] >= v0 && v[1] <= v1) { return None }
+        let (nu,nv) = (self.poles.len(),self.poles[0].len());
+        let (uk,vk) = (&self.uknots,&self.vknots);
+        let (k0,k1) = (span(du,uk,nu,u[0]),span(du,uk,nu,u[1]));
+        let (l0,l1) = (span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]));
+        let about: V = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])).mid());
+        let wt = |i: usize,j: usize| self.weights.as_ref().map_or(1.,|w| w[i][j]);
+        // the hulls of `A` and `W`'s differences: once along each way, then the three twice
+        let (mut w,mut au,mut wu,mut av,mut wv) = (EMPTY,EMPTY,EMPTY,EMPTY,EMPTY);
+        let (mut auu,mut wuu,mut auv,mut wuv,mut avv,mut wvv) = (EMPTY,EMPTY,EMPTY,EMPTY,EMPTY,EMPTY);
+        let mut most = 0f64;
+        // `deg (q_{i+1} − q_i) / gap_i` along `way` of a net of degree `deg` on knots `kn` at span
+        // `at`, its gaps `kn[at + i + 1] − kn[at − deg + i + 1]`
+        let diff = |q: &dyn Fn(usize,usize) -> V,way: usize,deg: usize,kn: &[f64],at: usize,i: usize,j: usize| -> Option<V> {
+            let g = if way == 0 { kn[at+i+1]-kn[at+i+1-deg] } else { kn[at+j+1]-kn[at+j+1-deg] };
+            if !(g > 0.) { return None }
+            let (x,y) = if way == 0 { (q(i+1,j),q(i,j)) } else { (q(i,j+1),q(i,j)) };
+            Some(std::array::from_fn(|c| deg as f64*(x[c]-y[c])/g))
+        };
+        for k in k0..=k1 {
+            if !(uk[k] < uk[k+1]) { continue }
+            let ua = [u[0].max(uk[k]),u[1].min(uk[k+1])];
+            if !(ua[0] <= ua[1]) { continue }
+            for l in l0..=l1 {
+                if !(vk[l] < vk[l+1]) { continue }
+                let vb = [v[0].max(vk[l]),v[1].min(vk[l+1])];
+                if !(vb[0] <= vb[1]) { continue }
+                let lifted = |i: usize,j: usize| -> V { let (p,x) = (self.poles[k-du+i][l-dv+j],wt(k-du+i,l-dv+j));
+                    std::array::from_fn(|c| x*(p[c]-about[c])) };
+                let lone = |i: usize,j: usize| -> V { [wt(k-du+i,l-dv+j),0.,0.] };
+                let (ways_u,ways_v) = ((uk.as_slice(),du,k,ua),(vk.as_slice(),dv,l,vb));
+                tensor_each(&mut |q| { if !(q[0] > 0.) { most = f64::NAN } include(&mut w,q) },&lone,ways_u,ways_v);
+                // each net's control points, and its homogeneous point's, over the box
+                let mut each = |q: &dyn Fn(usize,usize) -> V,h: &mut Box3,(a,b): (Way,Way)| {
+                    tensor_each(&mut |x| { most = most.max(x.iter().fold(0f64,|m,c| m.max(c.abs()))); include(h,x) },q,a,b)
+                };
+                let du1 = (&uk[1..],du.wrapping_sub(1),k.wrapping_sub(1),ua);
+                let dv1 = (&vk[1..],dv.wrapping_sub(1),l.wrapping_sub(1),vb);
+                let du2 = (&uk[2.min(uk.len())..],du.wrapping_sub(2),k.wrapping_sub(2),ua);
+                let dv2 = (&vk[2.min(vk.len())..],dv.wrapping_sub(2),l.wrapping_sub(2),vb);
+                // (`A`'s first differences are read only on the way to its second: `S_u`, `S_v` are
+                // the box's own)
+                for (q,hu,hv,huu,huv,hvv) in [(&lifted as &dyn Fn(usize,usize) -> V,&mut au,&mut av,&mut auu,&mut auv,&mut avv),
+                    (&lone,&mut wu,&mut wv,&mut wuu,&mut wuv,&mut wvv)] {
+                    if du >= 1 {
+                        let qu = |i: usize,j: usize| diff(q,0,du,uk,k,i,j).unwrap_or([f64::NAN;3]);
+                        each(&qu,hu,(du1,ways_v));
+                        if du >= 2 { let quu = |i: usize,j: usize| diff(&qu,0,du-1,&uk[1..],k-1,i,j).unwrap_or([f64::NAN;3]); each(&quu,huu,(du2,ways_v)); }
+                        else { include(huu,[0.;3]) }
+                        if dv >= 1 { let quv = |i: usize,j: usize| diff(&qu,1,dv,vk,l,i,j).unwrap_or([f64::NAN;3]); each(&quv,huv,(du1,dv1)); }
+                        else { include(huv,[0.;3]) }
+                    } else { include(hu,[0.;3]); include(huu,[0.;3]); include(huv,[0.;3]); }
+                    if dv >= 1 {
+                        let qv = |i: usize,j: usize| diff(q,1,dv,vk,l,i,j).unwrap_or([f64::NAN;3]);
+                        each(&qv,hv,(ways_u,dv1));
+                        if dv >= 2 { let qvv = |i: usize,j: usize| diff(&qv,1,dv-1,&vk[1..],l-1,i,j).unwrap_or([f64::NAN;3]); each(&qvv,hvv,(ways_u,dv2)); }
+                        else { include(hvv,[0.;3]) }
+                    } else { include(hv,[0.;3]); include(hvv,[0.;3]); }
+                }
+            }
+        }
+        // (a NaN, an empty gap or a weight not positive, and no box at all, are no enclosure)
+        if !most.is_finite() { return None }
+        // each hull widened by its rounding: blossoms, and two differences over the knot gaps
+        let r = rounding(du+dv,most)*(1.+(du*dv) as f64)*64.;
+        let g = |b: Box3| -> I3 { grown(b,r) };
+        let wt = g(w)[0];
+        if !(wt.lo() > 0.) { return None }
+        let (p,su,sv) = (sub3(s.at,c3(about)),s.d[0],s.d[1]);
+        let (wu,wv,wuu,wuv,wvv) = (g(wu)[0],g(wv)[0],g(wuu)[0],g(wuv)[0],g(wvv)[0]);
+        let (auu,auv,avv) = (g(auu),g(auv),g(avv));
+        let two = Iv::point(2.);
+        let suu: I3 = std::array::from_fn(|c| (auu[c]-two*su[c]*wu-p[c]*wuu)/wt);
+        let suv: I3 = std::array::from_fn(|c| (auv[c]-su[c]*wv-sv[c]*wu-p[c]*wuv)/wt);
+        let svv: I3 = std::array::from_fn(|c| (avv[c]-two*sv[c]*wv-p[c]*wvv)/wt);
+        let out = [suu,suv,svv];
+        out.iter().flatten().all(|x| x.0.is_some()).then_some(out)
+    }
+
     /// **A non-rational net's point and partials over a box within its domain, by its spans'
     /// Bézier patches restricted to it**: over each span pair the box reaches, the patch's control
     /// points over the box (`tensor`) and `S_u`'s, `S_v`'s alike over the difference nets each way,
@@ -1038,12 +1133,13 @@ impl Enclosed<2> for Surface {
 
 /// **A sheet's offset over a box** (`Surface::Offset`, `S + d N`): the sheet's point, and its unit
 /// normal `N = n / |n|` (`n = S_u × S_v`) from the sheet's partials' enclosures where `|n|` stays
-/// off nought over the box, else every unit vector — each component within `[−1, 1]` either way, so
-/// the point is never farther than `|d|` from the sheet's. Its partials (Weingarten's, from the
-/// sheet's second partials) are not enclosed: a box with it is excluded, never certified; past the
-/// net's domain nothing is known; and where
-/// the sheet's chart collapses (a pole, where `n` is nought) only within `|d|` of the sheet's own
-/// point — what `query`'s `Meeting::excluded` reads past that (`|C − S|² = d²` at a meeting).
+/// off nought over the box — and there its partials by Weingarten's, from the net's second
+/// partials (`Net::second_partials`); beside a row of the net collapsed to a point (a pole, where
+/// `n` is nought) the normal read off the net divided by its collapse (`pole_normal`) and its
+/// partials unread, so a box there is excluded and never certified; else every unit vector, each
+/// component within `[−1, 1]`, so the point never farther than `|d|` from the sheet's (what
+/// `query`'s `Meeting::excluded` reads past, `|C − S|² = d²` at a meeting). Past the net's domain
+/// nothing is known.
 fn offset_enclosed(n: &Net,d: f64,over: [[f64;2];2]) -> Patch<2> {
     // (past the domain the offset is read on the sheet carried on, `Net::d2_continued`, which the
     // net's enclosure, clamped there, does not hold — but a box past it by a rounding, a foot
@@ -1053,8 +1149,21 @@ fn offset_enclosed(n: &Net,d: f64,over: [[f64;2];2]) -> Patch<2> {
     let unit = Iv::new(-1.,1.);
     let raw = cross3(s.d[0],s.d[1]);
     let len = dot3(raw,raw).sqrt();
-    let normal: I3 = if len.lo() > 0. { raw.map(|x| (x/len).meet(unit)) } else { pole_normal(n,over).unwrap_or([unit;3]) };
-    Patch {at:add3(s.at,scale3(normal,Iv::point(d))),d:[[Iv::ANY;3];2],proved:s.proved}
+    let at = |normal: I3| add3(s.at,scale3(normal,Iv::point(d)));
+    if !(len.lo() > 0.) {
+        return Patch {at:at(pole_normal(n,over).unwrap_or([unit;3])),d:[[Iv::ANY;3];2],proved:s.proved}
+    }
+    let normal = raw.map(|x| (x/len).meet(unit));
+    // its partials by Weingarten's: `N_u` the part of `n_u / |n|` square to `N`, `n_u = S_uu × S_v
+    // + S_u × S_uv` (and `n_v` alike), where the net's second partials are read
+    let Some([suu,suv,svv]) = n.second_partials(over[0],over[1],&s) else {
+        return Patch {at:at(normal),d:[[Iv::ANY;3];2],proved:s.proved}
+    };
+    let turn = |nd: I3| -> I3 { let w = nd.map(|x| x/len); let along = dot3(normal,w); std::array::from_fn(|c| w[c]-normal[c]*along) };
+    let nu = turn(add3(cross3(suu,s.d[1]),cross3(s.d[0],suv)));
+    let nv = turn(add3(cross3(suv,s.d[1]),cross3(s.d[0],svv)));
+    let dd = Iv::point(d);
+    Patch {at:at(normal),d:[add3(s.d[0],scale3(nu,dd)),add3(s.d[1],scale3(nv,dd))],proved:s.proved}
 }
 
 /// The box `over` of a net's parameters within its domain, either way round: past it by no more

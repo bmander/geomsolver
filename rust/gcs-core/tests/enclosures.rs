@@ -216,16 +216,18 @@ fn every_kind_of_surface_is_held_by_its_enclosure() {
     }
 }
 
-/// **A sheet's offset is held by its point's enclosure, to its poles** (`Surface::Offset`,
+/// **A sheet's offset is held by its enclosure, to its poles** (`Surface::Offset`,
 /// `enclose::offset_enclosed`): an ellipsoid's exact net (`step::face_net`), its ends a row
 /// collapsed to each pole, moved 1 out and 1 in along its normal. Over random boxes every sample of
 /// `S + d N` lies in the enclosure; over boxes touching a pole, where `S_u × S_v` is nought and
 /// holds nought over the box, the normal is read off the net divided by its collapse
 /// (`enclose::pole_normal`), so the enclosure is a small box about the offset's pole — under a
 /// tenth of the `2|d|` across of the sheet's point grown by the distance, over a box a thousandth
-/// of the domain wide (whose points themselves span some 0.04).  Its partials are not enclosed.
+/// of the domain wide (whose points themselves span some 0.04).  Away from the poles its partials
+/// are enclosed too, Weingarten's from the net's second partials (`Net::second_partials`), and
+/// hold every sample of the offset's own.
 #[test]
-fn a_sheets_offset_is_held_by_its_point_enclosure_to_its_poles() {
+fn a_sheets_offset_is_held_by_its_enclosure_to_its_poles() {
     use gcs_core::brep::build::ellipsoid;
     let body = ellipsoid([0.3,-0.2,0.1],[0.2,0.1,1.],[1.,0.,0.],[6.,4.,3.]).unwrap();
     let net = gcs_core::brep::step::face_net(&body,0).expect("an image's face is written as a net").unwrap().net;
@@ -237,12 +239,20 @@ fn a_sheets_offset_is_held_by_its_point_enclosure_to_its_poles() {
             let e = s.enclose([u,v]);
             for i in 0..=6 { for j in 0..=6 {
                 let uv = [u[0]+(u[1]-u[0])*i as f64/6.,v[0]+(v[1]-v[0])*j as f64/6.];
-                let p = s.point(uv);
+                let (p,pu,pv) = s.d1(uv);
                 assert!((0..3).all(|k| holds(e.at[k],p[k])),"the offset by {d} over {u:?} × {v:?} at {uv:?}: {p:?} outside {:?}",e.at);
+                if e.bounded() { assert!(held(&e,p,[pu,pv]),"the offset by {d} over {u:?} × {v:?} at {uv:?}: {pu:?} {pv:?} outside {e:?}"); }
             } }
             e
         };
         for _ in 0..60 { sampled(stretch(&mut rng,du),stretch(&mut rng,dv)); }
+        // away from the poles its partials are enclosed too (Weingarten's, from the net's second),
+        // over a box as narrow as a search's (over a wide one its normal may hold nought)
+        for _ in 0..40 {
+            let (u,v) = (rng.uniform(du[0],du[1]-0.05),rng.uniform(dv[0]+0.2,dv[1]-0.25));
+            let (u,v) = ([u,u+rng.uniform(0.,0.05)],[v,v+rng.uniform(0.,0.05)]);
+            assert!(sampled(u,v).bounded(),"the offset by {d} over {u:?} × {v:?}: its partials unread");
+        }
         for _ in 0..20 {
             let w = 1e-3*(du[1]-du[0]);
             let u = rng.uniform(du[0],du[1]-w);
