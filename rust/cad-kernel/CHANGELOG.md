@@ -11,7 +11,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **The rack's road reads a face gear's worm within the ring it cuts, and says why it cannot build
   it** (#880, `swept::generated`). **API:** `swept::trim::Reach::Turned` and `Reach::Sector` gain
   `inner`, the radius of a hole about the axis (zero for none): the reach a ring, its solid the
-  ring's prism, a box within the hole not reaching it. The road reads within the blank's ring
+  ring's prism, a box within the hole not reaching it. **Breaking** for code building or matching
+  those variants, which names `inner` (or `..`). The road reads within the blank's ring
   (`closed::radial_least`, a lower bound on how near the blank comes to the observer's axis), takes a
   thread whose band meets it in stretches each within the thread's length or wholly past an end
   (`Thread::stretches`), reads a point of the endless thread as the thread's only where the slide
