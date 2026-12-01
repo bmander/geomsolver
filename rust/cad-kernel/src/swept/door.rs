@@ -28,12 +28,16 @@
 //! tool at all. None of them names a blank.
 //!
 //! **Membership's bar is the door's**, not the caller's: the tool is meshed for membership within
-//! `BAR_SHARE` of the least radius its round faces and circles hold (`bar`), the feature the mesh
-//! must follow, or of its size where it holds none (a flat tool meshes exactly, whatever the bar).
+//! `BAR_SHARE` of the least radius its round faces and curved edges hold (`bar`), the feature the
+//! mesh must follow, or of its size where it holds none (a flat tool meshes exactly, whatever the
+//! bar). Read at a thousandth of its size, the spline bar screwed through brep-bench's rod (0.0184)
+//! is refused `Curved` by the contact's road; at a thousandth of its section's tip's radius of
+//! curvature (6.6e-4) it builds the solid the bench's own 0.01 built.
 //! What reads a blank — `closed::cut_from`, `dispatch::sweep` and the blank-scoped classes — is
 //! #699's, kept beside the door as measured optimisations of the sweep and then the Boolean.
 use crate::geom::{Curve,Surface};
 use crate::topo::{Brep,EdgeCurve};
+use crate::util::space::{cross,norm};
 use crate::trajectory::Trajectory;
 use super::closed::{self,Unbuilt};
 
@@ -56,10 +60,12 @@ pub fn sweep_meshed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f6
     closed::closed(tool,path,roll,bar,tol)
 }
 
-/// **How finely the door meshes `tool` for membership**: `BAR_SHARE` of the least radius its round
-/// faces hold (a cylinder's, a ball's, a torus's tube's) and its circles (a cone's rims, a round's
-/// edges), or of the tool's size where it holds none — a flat tool, or one whose faces are free
-/// forms, which their mesh follows by its own measure of the sag (`member::Solid`).
+/// **How finely the door meshes `tool` for membership**: `BAR_SHARE` of the least radius it
+/// holds — its round faces' (a cylinder's, a ball's, a torus's tube's) and its curved edges' (a
+/// circle's radius, any other curve's least radius of curvature, read at `SAMPLES` points along
+/// it: a cone's rims, a free-form section's tip) — or of the tool's size where it holds none: a flat
+/// tool, which meshes exactly whatever the bar. A free-form face is read by its edges: a face
+/// curved across with no curved edge is meshed by its own measure of the sag (`member::Solid`).
 pub fn bar(tool: &Brep) -> f64 {
     let size = tool.size();
     let held = |r: f64| (r.is_finite() && r.abs() > 1e-9*(1.+size)).then_some(r.abs());
@@ -69,10 +75,21 @@ pub fn bar(tool: &Brep) -> f64 {
         _ => None,
     });
     let edges = tool.edges.iter().filter_map(|e| match &e.curve {
+        EdgeCurve::Curve(Curve::Line {..}) | EdgeCurve::Degenerate => None,
         EdgeCurve::Curve(Curve::Circle(_,r)) => held(*r),
-        EdgeCurve::Curve(Curve::Ellipse(_,a,b)) => held(a.abs().min(b.abs())),
-        _ => None,
+        EdgeCurve::Curve(c) => {
+            let [a,b] = e.t;
+            let most = (0..=SAMPLES).map(|i| {
+                let (_,d,dd) = c.d2(a+(b-a)*i as f64/SAMPLES as f64);
+                let speed = norm(d);
+                if speed > 0. { norm(cross(d,dd))/(speed*speed*speed) } else { 0. }
+            }).filter(|k| k.is_finite()).fold(0.,f64::max);
+            (most > 0.).then(|| held(1./most)).flatten()
+        }
     });
     let least = faces.chain(edges).fold(f64::INFINITY,f64::min);
     BAR_SHARE*if least.is_finite() { least.min(size) } else { size }
 }
+
+/// How many stretches a curved edge is read at for its least radius of curvature (`bar`).
+const SAMPLES: usize = 64;
