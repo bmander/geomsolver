@@ -1426,6 +1426,30 @@ leaning torus turned to a stop inside the ring
 and the tapered mill leaning to a screw
 (`closed_class::a_tapered_mill_leaning_to_a_screw_stopped_inside_is_built_by_the_contacts_road`).
 
+### The front door: the sweep alone, then the Boolean (issue #880 T6)
+
+`swept::sweep(tool, path, roll, tolerance)` returns the closed solid the tool fills over the roll,
+and takes no blank: a cut is that solid less nothing but the ordinary Boolean
+(`boolean::combined(body, &swept, Op::Cut, tol)`). It asks the roads `closed::closed` asks with no
+blank, in that order, by what the tool and the motion are:
+
+| the motion | the tool | the road | refused by |
+|---|---|---|---|
+| a whole turn | convex, every face flat | the radii each slice holds turned once (`turned_whole`) | — |
+| a whole turn | any other | its shadow in a half-plane, revolved (`shadow::turned`); else as below | the arrangement's refusal |
+| a slide, a turn, a screw, a path of slides and turns | what the closed class reads | its candidates in closed form, one arrangement, kept by membership | `Unsettled`, `Budget`, `Wrong`, `Failed` |
+| a slide, a turn or a screw | what the closed class refuses as `Curved` or `Folded` | the contact's road, trimmed by membership | the closed class's `Curved` or `Folded` |
+| any motion keeping a plane | a prism along its normal, or an upright tool of revolution | `planar_solid`, `upright` | as K2 below |
+| any other rigid motion | a convex solid of revolution / a polyhedron / a ring | K2's sheet (`patches`) / the general road / the ring road, then the tube road | `Curved`, `Folded`, `Returns`, and the road's own |
+
+Membership's bar is the door's (`door::bar`): a thousandth of the least radius the tool's round
+faces and curved edges hold, or of its size. The front door's gates are `swept_door` (one case per
+road, each held to a volume made apart from the build, the door against the road called directly,
+and one refusal of each kind). On brep-bench, 49 entries that called `cut_from` are written as the
+sweep and the Boolean; what does not yet hold through the door (toolpaths of many pieces, sweeps
+built only within a blank's reach, one Boolean, one solid built wrong) is measured case by case in
+docs/swept-solid-design.md §14.
+
 ### Trimming by membership, face by face (issue #880 E1)
 
 The closed class's sweep built by trimming rather than by arranging (`brep::swept::trim`,

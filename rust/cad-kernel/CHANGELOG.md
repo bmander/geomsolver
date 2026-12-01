@@ -18,6 +18,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   surface does. brep-bench's `swept/tumbling-torus-crossed-union`, graded wrong for its triangles
   (70 edges unmatched: one face on the reverse member's sheet drew 1124 triangles twice), meshes
   closed and within the bar.
+- **New: `swept::sweep(tool, path, roll, tolerance)`, the front door** (#880 T6): the closed solid
+  `tool` fills under `path` over `roll`, with no blank among its arguments, its rows or its
+  refusals; a cut from a body is that solid subtracted by the ordinary Boolean
+  (`boolean::combined`, `Op::Cut`). It asks the blank-free roads `closed::closed` asks — the
+  quotient's closed forms and shadow for a whole turn, the closed class's arrangement, the
+  contact's road, `planar_solid` and `upright` for a motion keeping a plane, and K2's sheet, the
+  general road and the ring and tube roads for any other motion — each build judged as before, and
+  refuses by `closed::Unbuilt` with its witness. Membership's bar is its own (`swept::door::bar`: a
+  thousandth of the least radius the tool's round faces and curved edges hold, or of its size);
+  `swept::door::sweep_meshed` takes the caller's. Of the 66 brep-bench entries that called
+  `closed::cut_from`, 49 build through it and the Boolean to the same outcome, volume and area
+  (docs/swept-solid-design.md §14); `cut_from` and `dispatch::sweep` are unchanged.
 - **A plane's cut of a screwed sheet beside its pole is read on its patch, and a meeting's curve is
   dropped as far only by proof** (#880): where a plane through a screw's axis cuts the sheet a
   nearly radial line screws into, the cut's whole stretch on the patch can be a ten-thousandth of

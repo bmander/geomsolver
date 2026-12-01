@@ -11,7 +11,7 @@ type V = [f64;3];
 
 /// brep-bench's `swept/v-wheel-turned-once-round-rod`'s wheel: the triangle (4, 0, 10), (6.5, 0,
 /// 10) ± 2.5 tan 30°·a turned about the line through (14, 0, 10) along a = (0, sin 20°, cos 20°).
-fn v_wheel() -> Brep {
+pub(crate) fn v_wheel() -> Brep {
     let lean = 20f64.to_radians();
     let a = [0.,lean.sin(),lean.cos()];
     let h = 2.5*30f64.to_radians().tan();
@@ -22,7 +22,7 @@ fn v_wheel() -> Brep {
 /// The V wheel's margin at `x`: at most nought within it (its distance `s` from its own axis
 /// between the bore's 7.5 and the rim's 10, its height `h` along it within the flanks' `(10 − s) tan
 /// 30°`).
-fn v_wheel_margin(x: V) -> f64 {
+pub(crate) fn v_wheel_margin(x: V) -> f64 {
     let lean = 20f64.to_radians();
     let a = [0.,lean.sin(),lean.cos()];
     let w = [x[0]-14.,x[1],x[2]-10.];
@@ -36,7 +36,7 @@ fn v_wheel_margin(x: V) -> f64 {
 /// the tool (`margin` at most nought somewhere round it: its least over 256 angles, each of the
 /// three least then narrowed by golden sections) — found on a grid of radii out to `reach` and their
 /// ends by bisection — weighed by `2πρ`: the sweep within the cylinder of radius `reach`.
-fn turned_volume_apart(margin: &dyn Fn(V) -> f64,reach: f64,[z0,z1]: [f64;2],n: usize,tol: f64) -> f64 {
+pub(crate) fn turned_volume_apart(margin: &dyn Fn(V) -> f64,reach: f64,[z0,z1]: [f64;2],n: usize,tol: f64) -> f64 {
     let least = |r: f64,z: f64| -> f64 {
         let f = |t: f64| margin([r*t.cos(),r*t.sin(),z]);
         let m = 256;

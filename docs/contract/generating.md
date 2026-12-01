@@ -1093,6 +1093,41 @@ builds through its fan to the meridian's own reading within 1e-5 of the volume
 (`swept_slid::a_round_meeting_a_sharp_rim_at_a_lean_builds_through_its_fan`), its admission
 (`closed::reads`) still refusing it as `Curved` at the rim.
 
+**The front door, `swept::sweep(tool, path, roll, tolerance)`** (#880 T6, P1; `swept/door.rs`):
+the closed solid the tool fills over the roll, and nothing else — no argument, row or refusal of it
+names a blank; subtracting is the ordinary Boolean's (`boolean::combined`, `Op::Cut`). It asks the
+blank-free roads `closed::closed` asks with no blank, in that order, by what the tool and the motion
+are: a whole turn by its quotient's closed form (`turned_whole`, a convex polyhedral tool) or its
+shadow (`shadow::turned`); a slide, a turn, a screw or a path of pieces of them by the arrangement
+of the closed class's candidates; under a constant twist, a tool that class refuses as `Curved` or
+`Folded` by the contact's road, trimmed by membership; a motion keeping a plane by `planar_solid`
+(a prism) or `upright` (an upright tool of revolution); any other motion by K2's sheet
+(`patches`, a convex solid of revolution), the general road (`general`, a polyhedral tool, trimmed)
+or the ring road and then the tube road (`rings`, `tube`). Every build is judged by its road as
+before; the refusal returned is the one that names what stops the sweep (the closed class's where
+the contact's road refuses too), an `Unbuilt` with its witness — `Curved`, `Folded`, `Returns`,
+`Unsettled`, `Budget`, `Wrong` — and `Failed` before anything is read for a tool with no face or a
+roll or a bar that is no number. **The bar is the door's** (`door::bar`): a thousandth of the
+least radius the tool holds, its round faces' and its curved edges' (a circle's radius, any other
+curve's least radius of curvature read at 64 points along it), or of its size where it holds none;
+`sweep_meshed` takes a bar of the caller's. The spline bar screwed through the rod is the bar's
+gate: at a thousandth of its size (0.0184) the contact's road refuses it `Curved`, at a thousandth
+of its section's tip's radius of curvature (6.6e-4) it builds the solid the bench's 0.01 did.
+`cut_from`, `dispatch::sweep` and the blank-scoped classes stay beside it, #699's. Gate:
+`swept_door` — one case per road held to a volume made apart from the build (a block turned whole
+to its annulus; the leaning V wheel turned whole to its shadow's integral and to the shadow called
+directly; a block slid aslant to its zonotope; the leaning torus screwed and cut from its rod to
+1460.6300031715 and to the contact's road called directly; the rack's tooth cut from its blank to
+9042.502788955; a ball turned, read as any motion, to Pappus's volume; the tumbling cube to a Monte
+Carlo of the definition and to `closed`, slow tier), the bar's rule, and one refusal of each kind
+it can be asked into. **What it does not yet build that `cut_from` does** is measured case by case
+in docs/swept-solid-design.md §14: a toolpath of many pieces (`pieces::cut` cuts piece by piece);
+a sweep built only within a blank's reach (`clipped_road`, the general road's and the rack's
+reach, the ring entered by depth); and one built wrong — a bull nose along a line, an arc and a
+line, whose pieces' one arrangement the judge passes 0.70 over the sweep
+(`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`, ignored
+with the reason).
+
 **A slide through a blank, by its shadow** (`swept::through`): what the closed class refuses as
 `Curved` or `Folded` under a slide that carries the tool from wholly before the blank to wholly past
 it is cut by the tool's shadow along the slide, ahead of the contact's road. On every line along the
