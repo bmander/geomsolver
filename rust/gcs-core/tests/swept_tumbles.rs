@@ -62,11 +62,15 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 /// double curve crossing the sheet's half turn fitted short, until a trim fitted short was fitted again
 /// held on a line turning smoothly (`Trim::at_held`); then refused at the sewing, as the forward member
 /// moved a hair was, until the sheets' nets were stretched across the near miss's line (#1027). 15
-/// faces, every mesh vertex within 3e-7 of the sweep's boundary.
+/// faces, every mesh vertex within 3e-7 of the sweep's boundary. (16.8400036559 while a far cover's
+/// least was `depth::cover`'s reading alone; where that reading's error over the depth's slope
+/// passes the tolerance the least is now settled in its basin
+/// (`a_far_covers_least_is_settled_in_its_basin`), its trims moved within the tolerance, and it
+/// reads 1.9e-7 more, 1.1e-8 of itself.)
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400036559,16.840004);
+    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400038452,16.840004);
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
@@ -176,6 +180,76 @@ fn a_piece_of_a_torus_is_the_boundary_facing_behind() {
 fn the_ring_roads_pieces_ending_nowhere_are_built_by_the_tube_road() {
     built(Tumble {centre:[2.8,0.,2.28],hub:2.232,tube:0.27,ratio:0.38,lean:24.,heading:10.,height:0.95,observer:0.7,
         roll:[-100.,155.3],..Tumble::crossed(1.)},21.4295434731,21.429543);
+}
+
+/// brep-bench's `swept/tumbling-torus-near-orthogonal` (`tube` 0.08) and its thick twin (0.16): a
+/// torus turned 1.01 of the roll about a vertical line 0.02 from its own axis, seen from a frame
+/// turning back the whole roll about a line a degree from square to it, rolled a whole turn either
+/// way. Its two end poses stand 3.6° apart about the hub, the torus's centre 1.26e-3 apart: each
+/// end torus all but on the other, and the sweep a shell about the surface the core circle sweeps.
+fn near_orthogonal(tube: f64) -> Tumble {
+    Tumble {centre:[2.02,0.,1.],hub:2.,tube,ratio:1.01,lean:1.,heading:89.,height:0.,observer:1.,roll:[-180.,180.]}
+}
+
+/// **A far cover's least is settled in its basin** (`tube::Depth::least`): on the near-orthogonal
+/// tumble's sheet `+` at the roll's start, at θ = 0.0320099, the end pose's torus meets the sheet
+/// at 8.8e-4 a unit from parallel. `depth::cover` reads the least past the point's own contact to
+/// its `within` (the tolerance), and read it at the roll's end, 8.6e-10; the least lies 3.9e-5
+/// short of the end, 1.7e-8 deeper. Read so, the rim's zero stood 1.9e-5 off the branch the march
+/// follows (the value over its slope), and the march from it stalled under the rounding. Settled in
+/// the basin it names, the least is the branch's own: the march's `along` from it reads it again.
+#[test]
+fn a_far_covers_least_is_settled_in_its_basin() {
+    use gcs_core::brep::swept::depth::Reading;
+    use gcs_core::brep::swept::rings::Ring;
+    use gcs_core::brep::swept::tube::{Chart,Depth,Tube};
+    use gcs_core::brep::zero_set::Field;
+    let (tool,path,roll,tol) = near_orthogonal(0.08).sweep();
+    let ring = Ring::read(&tool).unwrap();
+    let tube = Tube::new(&ring,&path,roll).unwrap();
+    let field = Depth {tube:&tube,chart:Chart::Sheet(1.),within:tol,holes:&[]};
+    let uv = [0.03200986472189987,roll[0]];
+    let Some((_,Reading::Far(read))) = field.reading(uv) else { panic!("no far cover at {uv:?}") };
+    let least = field.least(uv).unwrap();
+    assert!(least.f < read.depth-1e-8,"the least {:e}, the cover's reading {:e}",least.f,read.depth);
+    assert!(least.at.at < roll[1]-1e-5,"the least's instant {} at the roll's end",least.at.at);
+    let again = field.along(uv,&least.at).unwrap();
+    assert!((again.f-least.f).abs() <= 1e-15,"the branch reads {:e} where the least is {:e}",again.f,least.f);
+    // (and its zero along the rim the march's own: within the tolerance of the branch's zero)
+    let g = least.grad.unwrap();
+    let x = tube.at(Chart::Sheet(1.),uv).unwrap();
+    let slope = g[0].abs()/gcs_core::space::norm(x.x_th);
+    assert!(least.f.abs()/slope > tol,"the point is off the zero, the test's premise");
+}
+
+/// **The near-orthogonal tumble is built by the tube road** (brep-bench's
+/// `swept/tumbling-torus-near-orthogonal`): the ring road refuses it ("no cell of the arrangement
+/// is swept"), and the tube road builds it once a far cover's least is settled in its basin
+/// (`a_far_covers_least_is_settled_in_its_basin`), a trim turning on a radius of 8e-5 within a run
+/// a unit long is fitted where it misses (`faces::fitted_graded`), and the end poses' meeting, an
+/// arc 2.9e-5 long between a switch and the contact circle, is ended at the vertex each end's role
+/// names (`faces::met`). 12 faces, every face held to the sweep's boundary; its volume cadrs's
+/// (13.512480187) to 1.2e-8.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~5 min")]
+fn the_near_orthogonal_tumble_is_built_by_the_tube_road() {
+    built(near_orthogonal(0.08),NEAR_ORTHOGONAL,13.512480187);
+}
+
+/// The near-orthogonal tumble's volume as the tube road builds it.
+const NEAR_ORTHOGONAL: f64 = 13.5124801990;
+
+/// **The thick near-orthogonal tumble is built by the tube road** (brep-bench's
+/// `swept/tumbling-torus-near-orthogonal-thick`, the tube 0.16): the ring road refuses it ("a
+/// bspline's pieces do not close"); the tube road builds it as the thin one, and its windows' cuts
+/// stand clear of every trim's chords (`faces::windows`), not its points alone — its trim beside
+/// the roll's end ran 0.07 of a radian in one chord, the cuts stood inside it, and the faces did
+/// not close. 12 faces, every face held to the sweep's boundary; its volume cadrs's (27.0249145939)
+/// to 4.2e-7, 1.5e-8 of itself.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~8 min")]
+fn the_thick_near_orthogonal_tumble_is_built_by_the_tube_road() {
+    built(near_orthogonal(0.16),27.0249150120,27.0249145939);
 }
 
 /// **A tube road's build that keeps a sheet inside the solid is caught, and built again right**

@@ -322,9 +322,30 @@ impl Depth<'_> {
 
 impl Field for Depth<'_> {
     type At = Cover;
+    /// The far cover's least: `depth::cover`'s reading, or, where that reading's error over the
+    /// depth's slope in space would stand its zero past `within`, the basin the reading names
+    /// settled as `along` settles a branch. `cover` reads the least only to `within`, its instant
+    /// anywhere the depth is within that of the least, and the zero set is read in space, `f` over
+    /// its slope: where the cover meets the chart at a grazing angle the slope is small, and the
+    /// reading stands its zero off by its error over the slope — the near-orthogonal tumble's end
+    /// torus, 8.8e-4 a unit from parallel to the start torus, read at the roll's end where the
+    /// least lies 3.9e-5 short of it and 1.7e-8 deeper, stood its zero on the rim 1.9e-5 off the
+    /// branch the march follows, and no step left it. Elsewhere the reading stands: settled
+    /// everywhere, a least within the rounding of the roll's end read as an instant just inside
+    /// it, the cover passing from the end pose to a sheet there, and the half turn's switch beside
+    /// its rim read on the wrong side of it.
     fn least(&self,uv: [f64;2]) -> Option<Value<Cover>> {
         match self.reading(uv)? {
-            (p,Reading::Far(c)) => self.value(&p,c.at),
+            (p,Reading::Far(c)) => {
+                let read = self.value(&p,c.at)?;
+                let Some(v) = self.along(uv,&c).filter(|v| v.f < read.f) else { return Some(read) };
+                // (the slope in space, `√(∇ᵀ G⁻¹ ∇)`, the lesser of the two readings')
+                let (e,f,g) = (dot(p.x_th,p.x_th),dot(p.x_th,p.x_t),dot(p.x_t,p.x_t));
+                let det = e*g-f*f;
+                let slope = |d: Option<[f64;2]>| d.map_or(0.,|d| ((g*d[0]*d[0]-2.*f*d[0]*d[1]+e*d[1]*d[1])/det).max(0.).sqrt());
+                let s = slope(read.grad).min(slope(v.grad));
+                if det > 0. && read.f-v.f > self.within*s { Some(v) } else { Some(read) }
+            }
             _ => None,
         }
     }
@@ -785,7 +806,11 @@ pub fn seams(tube: &Tube,chart: Chart,edges: &[Vec<[f64;2]>],tails: &[[f64;2]],s
         seeds.extend(missed);
         (pieces,search) = traced(&seeds)?;
     }
-    if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() { eprintln!("seams of {chart:?}: {} pieces in {:?}",pieces.len(),clock.elapsed()) }
+    if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() {
+        eprintln!("seams of {chart:?}: {} pieces ({:?} points) in {:?}, {} covers so far; searched {:?}",pieces.len(),
+            pieces.iter().map(|p| p.uv.len()).collect::<Vec<_>>(),clock.elapsed(),covers_read(),
+            search.iter().map(|s| (s.free,s.monotone,s.beside,s.sampled,s.unresolved.len())).collect::<Vec<_>>())
+    }
     Ok((pieces,search,holes))
 }
 
