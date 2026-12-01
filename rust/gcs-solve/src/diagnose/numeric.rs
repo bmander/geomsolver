@@ -361,6 +361,20 @@ pub fn parts_null_spaces(sk: &Sketch) -> (SparseConditioned, usize, Vec<Vec<f64>
     (j, hard.len(), null, left)
 }
 
+/// **The motions the hard rows allow where `sk` stands, part by part** (#88, #1056): the null
+/// space of the conditioned Jacobian over its free columns, each vector `n_free` long, as
+/// `diagnose` reads it past `NUMERIC_MAX` — and nothing else, no dependency among the rows.  What
+/// a reading of one instance asks of a definition too large to factor whole
+/// (`boundary::rank_of`): the instance that seats two hundred others is two hundred small
+/// blocks, not the cube of all of them.
+pub fn null_by_parts(sk: &Sketch) -> Vec<Vec<f64>> {
+    let mut sys = System::new(sk);
+    let z = sys.z0(sk);
+    let j = sys.conditioned_sparse(&z);
+    let hard = sys.hard_rows();
+    parts::right_null(&j, &parts::order(&j, &hard))
+}
+
 /// `dependencies` false reads the rank and the null space alone: no left null space.
 fn numeric_by_parts(
     sk: &Sketch, sys: &mut System, row_c: &[u32], z: &[f64], dependencies: bool,

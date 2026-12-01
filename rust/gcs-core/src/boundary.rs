@@ -28,7 +28,8 @@
 //! nothing instantiates, and one whose instance owns no unknown and says nothing of its operands.
 //!
 //! The rank is judged as the diagnosis judges it: `System::conditioned` against `RANK_TOL`, at
-//! the document's scale rather than the instance's own.
+//! the document's scale rather than the instance's own, and part by part past `NUMERIC_MAX`
+//! free columns (#1056).
 
 use crate::constraints::{CKind, Constraint, OrdinateForm};
 use crate::json::{self, Json};
@@ -669,6 +670,9 @@ fn nudge(
 }
 
 /// The free columns, the rank of the hard rows over them and their null space, at the pose.
+/// Read as the diagnosis reads them: factored whole up to `NUMERIC_MAX` free columns, and past it
+/// part by part (`diagnose::null_by_parts`, #1056) — an instance that seats two hundred others is
+/// two hundred small blocks, where one SVD of all of them is the cube of everything it makes.
 fn rank_of(sk: &Sketch) -> (usize, usize, Option<(Vec<i32>, crate::linalg::Mat)>) {
     let mut sys = System::new(sk);
     let n = sys.n_free;
@@ -677,6 +681,11 @@ fn rank_of(sk: &Sketch) -> (usize, usize, Option<(Vec<i32>, crate::linalg::Mat)>
     }
     if sys.hard_rows().is_empty() {
         return (n, 0, Some((sys.free.clone(), crate::linalg::Mat::identity(n))));
+    }
+    if n > crate::diagnose::NUMERIC_MAX {
+        let null = crate::diagnose::null_by_parts(sk);
+        let m = crate::linalg::Mat::from_vec(null.len(), n, null.concat()).transpose();
+        return (n, n - null.len(), Some((sys.free.clone(), m)));
     }
     let z = sys.z0(sk);
     let rn = sys.conditioned(&z).rank_and_nullspace(RANK_TOL);
