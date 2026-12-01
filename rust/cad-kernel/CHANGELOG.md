@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **What a STEP file says its shapes measure** (`step_read::validation::properties`): the
+  CAx-IF's geometric validation properties a writer states beside its shapes — a volume, a surface
+  (or wetted) area and a centroid, each `PROPERTY_DEFINITION('geometric validation property', …)`
+  with what it is of (a product's shape or an aspect of it) — read through their representations
+  and converted from the units they name (a derived unit of inches cubed, a point in its context's
+  unit) to millimetres, for a reading to be held to. NIST's five CTC test parts are held so
+  (geomsolver's `tests/nist_ctc.rs`).
+
 - **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
   a solid turned about where they cross the neutral plane until they lean from the pull by the
   angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone

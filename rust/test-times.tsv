@@ -49,6 +49,7 @@
 16.610	meeting::a_cylinders_meeting_with_every_kind_is_complete
 16.261	hypoid_layout::the_layout_solves_from_its_words_alone_in_block_order
 16.070	fillet_definition::a_block_rounded_all_over_needs_its_corners
+15.581	nist_ctc::ctc_02
 15.510	rate_examples::fish_eye_fronts_refocus_square_to_the_rays
 15.181	closed_characteristics::the_drum_screwed_bores_its_helical_groove
 15.095	touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method
@@ -150,6 +151,7 @@
 4.673	envelope::paired::declared_boundary_seams_match_independent_spheres_and_tip_cones_across_sizes_and_ratios
 4.642	envelope::paired::boundary::generated_rims_close_with_consistent_winding_and_converging_volume
 4.623	twist_drill::a_short_pointed_drill_exports_by_this_kernel
+4.617	nist_ctc::ctc_04
 4.574	solid_claim::a_claim_over_a_declared_parameter_reads_the_drawing_where_it_stands
 4.570	region_faces::a_run_along_one_edge
 4.554	delaunay::cospherical_and_coplanar_points_triangulate
@@ -168,6 +170,7 @@
 3.976	prisms::a_regions_mesh_is_made_again_where_it_folds
 3.947	path_examples::the_coil_is_its_wire_along_the_helix
 3.908	rounds_examples::the_bores_rim_is_the_stacks
+3.849	nist_ctc::ctc_05
 3.795	solid_sweeps_examples::the_next_tooth_leaves_the_bars_space_turned
 3.740	swept_loci::the_worked_volume_of_a_ball_screwed_short_of_a_turn_is_weyls_tube
 3.723	closed_class::a_closed_sweep_is_cut_from_what_another_classs_sweep_leaves
@@ -189,6 +192,7 @@
 3.284	round_lowering::a_rim_tilted_off_square_chamfered_to_its_cylinders_radius_closes_onto_the_axis
 3.255	round_lowering::a_corner_where_two_bores_meet_a_face_is_rounded
 3.209	envelope::paired::declared_seams_agree_with_independent_characteristics_across_ratios_and_sizes
+3.209	nist_ctc::ctc_01
 3.207	developable::every_pattern_is_an_isometry_of_its_panel
 3.176	round_lowering::a_round_across_seams_between_arcs_on_a_drafted_prism_is_glued
 3.114	envelope::paired::finite_edges_follow_independent_characteristics_and_declared_axial_slices
@@ -197,6 +201,7 @@
 3.046	crown_regions::a_crown_tooth_region_cuts_a_region_blank_exactly
 3.045	hypoid_layout::a_start_solves_to_the_same_bits_twice
 3.038	region_faces::a_clearance_is_a_set_grown
+3.026	nist_ctc::ctc_03
 3.015	prism_twists::a_cap_in_the_blank_under_a_slide_is_the_closed_classs
 3.008	hypoid_drive::the_drive_solves_on_the_imported_pair
 2.940	planar_subtraction::two_bands_of_the_star_cut_as_the_one
@@ -361,6 +366,7 @@
 1.176	arrangement::a_plane_crossing_a_shallow_meeting_is_cut_where_the_three_meet
 1.163	planar_subtraction::a_roll_ending_where_the_flank_grazes_its_held_edge_closes
 1.143	swept_closed::a_drum_slid_along_its_axis_is_a_longer_drum
+1.133	nist_ctc::the_stated_properties_are_read
 1.128	symmetric::an_edge_rounded_twice_is_cut_once
 1.115	closed_class::a_drum_pushed_aslant_partway_into_a_plate_leaves_its_end_pose
 1.110	guided_frames::a_tube_in_a_frame_along_a_spline_is_todays_stations

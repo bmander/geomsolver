@@ -227,6 +227,7 @@ mod module_search;
 mod motions;
 mod names;
 mod net_inverse;
+mod nist_ctc;
 mod notation;
 mod numeric_parts;
 mod object_builder;
