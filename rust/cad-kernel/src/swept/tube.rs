@@ -392,9 +392,8 @@ impl Depth<'_> {
     /// ceilings it. As the Lipschitz floor and ceiling, it reads the far cover of the middle's far
     /// stretches. None off a sheet or an end pose, inside the pinch's hole or a band's, or where
     /// the motion gives no rates.
-    fn second_order(&self,c: crate::zero_set::Rect,pm: &Point,cv: Cover) -> Option<(f64,f64)> {
+    fn second_order(&self,c: crate::zero_set::Rect,over: &Over,pm: &Point,cv: Cover) -> Option<(f64,f64)> {
         let tube = self.tube;
-        let over = self.rates_over(c)?;
         let Rates {spin:o,..} = tube.rates?;
         let (rr,r) = (tube.radius,tube.r);
         let mid = [0.5*(c[0][0]+c[0][1]),0.5*(c[1][0]+c[1][1])];
@@ -445,7 +444,7 @@ impl Depth<'_> {
         // reads it)
         let ceiling = cv.depth+lambda+near+rounding;
         if ceiling < 0. { return Some((f64::MIN,ceiling)) }
-        let out = tube.far_floor(pm.x,own,self.within,&pen,0.)?-rounding;
+        let out = tube.far_floor(pm.x,own,self.within,&pen)?-rounding;
         Some((out,f64::MAX))
     }
 
@@ -563,7 +562,8 @@ impl Field for Depth<'_> {
         // (read at the nine points, and where the chart's rates bound it, no less than that bound:
         // the nine's chords fall short of the cell's arcs)
         let reach = xs.iter().map(|x| crate::util::space::distance(*x,pm.x)).fold(0.,f64::max);
-        let reach = self.rates_over(c).map_or(reach,|r| reach.max(r.reach));
+        let over = self.rates_over(c);
+        let reach = over.as_ref().map_or(reach,|r| reach.max(r.reach));
         // (where the middle is held below nought deeper than the reach, the covering instant holds
         // every point of the cell: its depth there, 1-Lipschitz, is below nought, so that instant
         // lies past each point's own contact and the far cover is at most it)
@@ -574,8 +574,7 @@ impl Field for Depth<'_> {
             // (else, on a sheet, the depth's second order along it: `second_order`)
             Reading::Far(cv) => {
                 let lipschitz = cv.depth-self.within-reach;
-                let so = self.second_order(c,&pm,cv);
-                match so {
+                match over.as_ref().and_then(|o| self.second_order(c,o,&pm,cv)) {
                     Some((l,h)) => { hi = hi.min(h); l.max(lipschitz) }
                     None => lipschitz,
                 }

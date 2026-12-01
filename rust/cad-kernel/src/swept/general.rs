@@ -1798,21 +1798,23 @@ fn slides(read: &Tool,path: &Trajectory,[a,b]: [f64;2]) -> Result<Vec<(f64,Vec<u
     use crate::util::space::norm;
     let at = |k: usize| if k == LOOKS { b } else { a+(b-a)*k as f64/LOOKS as f64 };
     let body = |s: f64| -> Result<Twist,Unbuilt> { Ok(Twist::body(path.at(s)?)) };
+    // (the instants looked at, read once for every face)
+    let looks: Vec<Twist> = if read.faces.is_empty() { Vec::new() } else { (0..=LOOKS).map(|k| body(at(k))).collect::<Result<_,_>>()? };
     let mut out: Vec<(f64,Vec<usize>)> = Vec::new();
     for (f,&(n,_,q)) in read.faces.iter().enumerate() {
         let way = |w: &Twist| cross(n,w.omega);
         // (`n · v` nought over the face to a trillionth of its terms)
+        let rounding = |w: &Twist| 1e-12*(norm(w.v0)+norm(w.omega)*norm(q)+1e-300);
         let still = |w: &Twist| -> bool {
-            let rounding = 1e-12*(norm(w.v0)+norm(w.omega)*norm(q)+1e-300);
-            norm(cross(n,w.omega))*(1.+norm(q)) <= rounding && dot(n,w.velocity(q)).abs() <= rounding
+            norm(cross(n,w.omega))*(1.+norm(q)) <= rounding(w) && dot(n,w.velocity(q)).abs() <= rounding(w)
         };
         // (the last reading whose `n × ω` is no rounding's, and where; a reading that is lies at the
         // slide itself)
-        let (mut last,mut was) = (body(a)?,a);
+        let (mut last,mut was) = (looks[0],a);
         let mut stood = still(&last);
         let mut found: Vec<f64> = Vec::new();
         for k in 1..=LOOKS {
-            let now = body(at(k))?;
+            let now = looks[k];
             let here = still(&now);
             if here && stood {
                 return Err(Unbuilt::Failed(format!("face {f} of the tool slides in its own plane over [{}, {}] of the roll, not at an instant",at(k-1),at(k))))
@@ -1838,7 +1840,7 @@ fn slides(read: &Tool,path: &Trajectory,[a,b]: [f64;2]) -> Result<Vec<(f64,Vec<u
                 // (with `n · v₀` nought there: else the face moves off its plane at the instant)
                 if let Some(s0) = slide {
                     let w0 = body(s0)?;
-                    if dot(n,w0.velocity(q)).abs() <= 1e-12*(norm(w0.v0)+norm(w0.omega)*norm(q)+1e-300) { found.push(s0) }
+                    if dot(n,w0.velocity(q)).abs() <= rounding(&w0) { found.push(s0) }
                 }
             }
             (last,was) = (now,at(k));
@@ -1896,50 +1898,40 @@ fn characteristic(n: V,q: V,w: &Twist) -> Option<(V,V)> {
 /// `[V, ξ] = (ω × ω_ξ, ω × v_ξ − ω_ξ × v₀)`; a path of pieces its piece's. Any other motion is read
 /// by Richardson's extrapolation of central differences, which a twist read at a thousandth of the
 /// roll either way carries to the rounding's square root and past.
-fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> {
-    use crate::trajectory::Trajectory as T;
-    match path {
-        T::Twist(_) | T::Placed {..} => return Ok(Twist {omega:[0.;3],v0:[0.;3]}),
-        T::Relative {source,observer} => if let (T::Twist(x),T::Twist(_)) = (&**source,&**observer) {
-            let (v,xi) = (Twist::body(path.at(s)?),x.twist());
-            return Ok(Twist {omega:cross(v.omega,xi.omega),v0:sub(cross(v.omega,xi.v0),cross(xi.omega,v.v0))})
-        },
-        T::Pieces(pieces) => if let Some(p) = pieces.pieces().iter().find(|p| p.over[0] <= s && s <= p.over[1]) {
-            if !matches!(p.path,T::Pieces(_)) { return rate(&p.path,s) }
-        },
-        _ => {}
-    }
-    let body = |t: f64| -> Result<[f64;6],Unbuilt> { let w = Twist::body(path.at(t)?); Ok([w.omega[0],w.omega[1],w.omega[2],w.v0[0],w.v0[1],w.v0[2]]) };
-    let h = 1e-3*s.abs().max(1.);
-    let central = |h: f64| -> Result<[f64;6],Unbuilt> { let (p,m) = (body(s+h)?,body(s-h)?); Ok(std::array::from_fn(|k| (p[k]-m[k])/(2.*h))) };
-    let (d1,d2) = (central(h)?,central(0.5*h)?);
-    let r: [f64;6] = std::array::from_fn(|k| (4.*d2[k]-d1[k])/3.);
-    Ok(Twist {omega:[r[0],r[1],r[2]],v0:[r[3],r[4],r[5]]})
-}
+fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> { jet(path,s,1) }
 
 /// **The second rate by the roll of the body twist** at `s` (`rate`'s rate), what a face sliding in
 /// its own plane is read from there (`Tool::fold`). Nought for a constant twist, or one placed first;
 /// one constant twist seen from another, whose rate is the bracket `[V, ξ]` with `ξ` fixed, the
 /// bracket of that rate, `[[V, ξ], ξ]`; a path of pieces its piece's; any other motion Richardson's
 /// extrapolation of the twist's second central differences a thousandth of the roll either way.
-fn rate2(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> {
+fn rate2(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> { jet(path,s,2) }
+
+/// The `order`th rate by the roll of the body twist at `s` (`rate`, `rate2`): for one constant
+/// twist seen from another, the bracket with `ξ` of the rate one order down (the twist itself at
+/// nought); else Richardson's extrapolation of central differences of that order.
+fn jet(path: &Trajectory,s: f64,order: u8) -> Result<Twist,Unbuilt> {
     use crate::trajectory::Trajectory as T;
     match path {
         T::Twist(_) | T::Placed {..} => return Ok(Twist {omega:[0.;3],v0:[0.;3]}),
         T::Relative {source,observer} => if let (T::Twist(x),T::Twist(_)) = (&**source,&**observer) {
-            let (v,xi) = (rate(path,s)?,x.twist());
+            let v = if order == 1 { Twist::body(path.at(s)?) } else { jet(path,s,order-1)? };
+            let xi = x.twist();
             return Ok(Twist {omega:cross(v.omega,xi.omega),v0:sub(cross(v.omega,xi.v0),cross(xi.omega,v.v0))})
         },
         T::Pieces(pieces) => if let Some(p) = pieces.pieces().iter().find(|p| p.over[0] <= s && s <= p.over[1]) {
-            if !matches!(p.path,T::Pieces(_)) { return rate2(&p.path,s) }
+            if !matches!(p.path,T::Pieces(_)) { return jet(&p.path,s,order) }
         },
         _ => {}
     }
     let body = |t: f64| -> Result<[f64;6],Unbuilt> { let w = Twist::body(path.at(t)?); Ok([w.omega[0],w.omega[1],w.omega[2],w.v0[0],w.v0[1],w.v0[2]]) };
     let h = 1e-3*s.abs().max(1.);
-    let mid = body(s)?;
-    let second = |h: f64| -> Result<[f64;6],Unbuilt> { let (p,m) = (body(s+h)?,body(s-h)?); Ok(std::array::from_fn(|k| (p[k]-2.*mid[k]+m[k])/(h*h))) };
-    let (d1,d2) = (second(h)?,second(0.5*h)?);
+    let mid = if order == 1 { [0.;6] } else { body(s)? };
+    let central = |h: f64| -> Result<[f64;6],Unbuilt> {
+        let (p,m) = (body(s+h)?,body(s-h)?);
+        Ok(std::array::from_fn(|k| if order == 1 { (p[k]-m[k])/(2.*h) } else { (p[k]-2.*mid[k]+m[k])/(h*h) }))
+    };
+    let (d1,d2) = (central(h)?,central(0.5*h)?);
     let r: [f64;6] = std::array::from_fn(|k| (4.*d2[k]-d1[k])/3.);
     Ok(Twist {omega:[r[0],r[1],r[2]],v0:[r[3],r[4],r[5]]})
 }

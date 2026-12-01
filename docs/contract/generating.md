@@ -1124,7 +1124,7 @@ the contact's road refuses too), an `Unbuilt` with its witness — `Curved`, `Fo
 roll or a bar that is no number. **The bar is the door's** (`door::bar`): a thousandth of the
 least radius the tool holds, its round faces' and its curved edges' (a circle's radius, any other
 curve's least radius of curvature read at 64 points along it), or of its size where it holds none;
-`sweep_meshed` takes a bar of the caller's. The spline bar screwed through the rod is the bar's
+a caller with a bar of its own calls `closed::closed`. The spline bar screwed through the rod is the bar's
 gate: at a thousandth of its size (0.0184) the contact's road refuses it `Curved`, at a thousandth
 of its section's tip's radius of curvature (6.6e-4) it builds the solid the bench's 0.01 did.
 `cut_from`, `dispatch::sweep` and the blank-scoped classes stay beside it, #699's. Gate:

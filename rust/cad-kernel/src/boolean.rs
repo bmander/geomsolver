@@ -3211,7 +3211,10 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
         at.push(c.point(s));
     }
     roots.sort_by(|x,y| x.0.total_cmp(&y.0));
-    Meets::At(match searched { Some(found) => with_crossings(c,onto(c,found,&roots,tol),&roots,tol),None => roots })
+    Meets::At(match searched {
+        Some(found) => { let speed = c.speed().max(1e-300); with_crossings(onto(found,&roots,speed,tol),&roots,speed,tol) }
+        None => roots,
+    })
 }
 
 /// **The search's roots, and every crossing of a known meeting it left** (`on_known`): a crossing
@@ -3224,12 +3227,10 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
 /// a turn apart three times — the search read one, the other two were left, the helix laid across
 /// the seam with no vertex there, and the face's pieces either side of the seam spliced into one
 /// whose second loop turned the wrong way).
-fn with_crossings(c: &Curve,mut roots: Vec<(f64,bool)>,exact: &[(f64,bool)],tol: f64) -> Vec<(f64,bool)> {
-    let speed = c.speed().max(1e-300);
-    let read = roots.clone();
+fn with_crossings(mut roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol: f64) -> Vec<(f64,bool)> {
+    let read = roots.len();
     for &(x,touch) in exact {
-        let within = if touch { 1e4 } else { 1e3 }*tol;
-        if read.iter().any(|&(s,_)| (s-x).abs()*speed <= within) { continue }
+        if roots[..read].iter().any(|&(s,_)| (s-x).abs()*speed <= onto_reach(touch,tol)) { continue }
         roots.push((x,touch));
     }
     roots.sort_by(|x,y| x.0.total_cmp(&y.0));
@@ -3277,15 +3278,18 @@ fn run_along(c: &Curve,t: [f64;2],g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f
 /// sheets of a sweep crossing along a path at a degree: an edge crossing one where it crosses the
 /// other is read by the search that tolerance over the sine off the path, which a given meeting
 /// takes no vertex from — the drum's end rim's two fans, screwed through whole turns, sharing the
-/// path of the rim's points a turn's tenth apart.)
-fn onto(c: &Curve,roots: Vec<(f64,bool)>,exact: &[(f64,bool)],tol: f64) -> Vec<(f64,bool)> {
-    let speed = c.speed().max(1e-300);
+/// path of the rim's points a turn's tenth apart.) `speed` is the edge's (`Curve::speed`).
+fn onto(roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol: f64) -> Vec<(f64,bool)> {
     roots.into_iter().map(|(s,touch)| {
-        let within = if touch { 1e4 } else { 1e3 }*tol;
+        let within = onto_reach(touch,tol);
         exact.iter().map(|&(x,_)| x).filter(|x| (x-s).abs()*speed <= within)
             .min_by(|x,y| (x-s).abs().total_cmp(&(y-s).abs())).map_or((s,touch),|x| (x,touch))
     }).collect()
 }
+
+/// How far along an edge a root is read as a known meeting's crossing (`onto`, `with_crossings`):
+/// `1e3` tolerances, a touch — placed only to the square root of the tolerance — `1e4`.
+fn onto_reach(touch: bool,tol: f64) -> f64 { (if touch { 1e4 } else { 1e3 })*tol }
 
 /// **Where a branch stopped beside a touch along an edge joins it** (#880 Q1b): along the edge the
 /// two surfaces touch, one's distance from the other a distance `d` across it is `d²(c(s) + O(d))`

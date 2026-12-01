@@ -220,18 +220,16 @@ impl Tube<'_> {
         let (depth,_) = self.depth_at(x,t)?;
         Some(Reading::Far(Cover {depth,at:t,point,piece:0}))
     }
-}
 
-impl Tube<'_> {
     /// **A proved floor of the far cover's least at `x`, each instant's depth less a penalty**:
     /// over the point's far stretches (`far`, the cover's own), each stretch `[lo, hi]` floored by
     /// the module's bound on `d` less `pen(lo, hi)` (the caller's bound on what the depth may lose
-    /// there), halved best-first at the least floor until every floor stands at or above `target`
+    /// there), halved best-first at the least floor until every floor stands at or above nought
     /// — the least floor returned — or until the stretch holding the least floor reads below
-    /// `target` at its middle less its penalty, or is the rounding of the roll wide: no halving
+    /// nought at its middle less its penalty, or is the rounding of the roll wide: no halving
     /// clears it, and the least floor is returned. None where the point has no far stretch (nothing
     /// else covers it), its neighbours hold it, or the motion gives no bound.
-    pub(super) fn far_floor(&self,x: V,own: f64,within: f64,pen: &dyn Fn(f64,f64) -> f64,target: f64) -> Option<f64> {
+    pub(super) fn far_floor(&self,x: V,own: f64,within: f64,pen: &dyn Fn(f64,f64) -> f64) -> Option<f64> {
         let (p,stretches,first) = self.far(x,own,within)?;
         if stretches.is_empty() { return None }
         let mut spans: Vec<Span> = Vec::new();
@@ -242,9 +240,9 @@ impl Tube<'_> {
         loop {
             let k = (0..spans.len()).min_by(|&i,&j| spans[i].floor.total_cmp(&spans[j].floor))?;
             let least = spans[k].floor;
-            if least >= target { return Some(least) }
+            if least >= 0. { return Some(least) }
             let Span {lo,hi,mid,..} = spans.swap_remove(k);
-            if mid.d-pen(mid.t,mid.t) < target || hi-lo <= first { return Some(least) }
+            if mid.d-pen(mid.t,mid.t) < 0. || hi-lo <= first { return Some(least) }
             for (l,h) in [(lo,mid.t),(mid.t,hi)] {
                 let r = p.read(0.5*(l+h))?;
                 spans.push(Span {lo:l,hi:h,mid:r,floor:p.floor(&r,0.5*(h-l))-pen(l,h)});

@@ -212,6 +212,8 @@ impl Thread {
     /// form: in the plane square to the observer's axis, the thread's band about its axis met with
     /// the reach's ring, at the height where the thread's cylinder is widest within the reach's span.
     fn ends_clear(&self,o: V,z: V,inner: f64,r: f64,span: [f64;2]) -> bool {
+        // (read only with the thread's axis square to the observer's)
+        if dot(self.axis,z).abs() > 1e-12 { return false }
         let [lo,hi] = self.ends;
         let Some(stretches) = self.stretches(o,z,inner,r,span) else { return true };
         let within = |[a,b]: [f64;2]| a >= lo && b <= hi;
@@ -220,7 +222,8 @@ impl Thread {
     }
 
     /// **The stretches along the thread's axis, from its centre, within which its band meets the
-    /// reach** (`ends_clear`), held by them: none where the band misses the reach. In the plane
+    /// reach** (`ends_clear`, the two axes square), held by them: none where the band misses the
+    /// reach. In the plane
     /// square to the observer's axis the band, over the span, is the strip of offsets from the
     /// thread's axis across it as wide as the band is at the height nearest that axis; a point
     /// `σ` along the thread's axis from the observer's, its offset across within the strip, stands
@@ -229,7 +232,6 @@ impl Thread {
     /// hole where `|σ| ≥ √(inner² − M²)`.
     fn stretches(&self,o: V,z: V,inner: f64,r: f64,span: [f64;2]) -> Option<Vec<[f64;2]>> {
         let (c,a) = (self.centre,self.axis);
-        if dot(a,z).abs() > 1e-12 { return Some(vec![[f64::NEG_INFINITY,f64::INFINITY]]) }
         // the thread's axis's height along the observer's, and the height within the span nearest it
         let h = dot(sub(c,o),z);
         let near = h.clamp(span[0],span[1]);

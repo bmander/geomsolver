@@ -888,13 +888,8 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
     let edge = |e: &crate::topo::Edge| -> f64 {
         let ends = e.v.map(|v| b.vertices[v as usize].p);
         match &e.curve {
-            EdgeCurve::Curve(Curve::Line {..}) => {
-                // (the offset from the line affine along the edge: least where its square is)
-                let (p,q) = (across(ends[0]),across(ends[1]));
-                let d = sub(q,p);
-                let w = if dot(d,d) > 0. { (-dot(p,d)/dot(d,d)).clamp(0.,1.) } else { 0. };
-                norm(add(p,scale(d,w)))
-            }
+            // (the offset from the line affine along the edge: least where its square is)
+            EdgeCurve::Curve(Curve::Line {..}) => crate::util::space::segment_distance([0.;3],across(ends[0]),across(ends[1])),
             EdgeCurve::Curve(Curve::Circle(f,r)) if coaxial(f) => r.abs(),
             EdgeCurve::Degenerate => off_axis(ends[0],o,z),
             _ => 0.,
@@ -1850,8 +1845,7 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
     // beside the axis, each built right.) Refused unsettled at the face: classified by its first
     // point, the half drum turned 100° held a cell of 1.87 outside whole, 0.38 of it within the sweep
     // round such faces, and was built 1% short past the judge's grid
-    let size = { let (lo,hi) = within.bounds(); crate::util::space::distance(lo,hi) };
-    let hair = (1e-4*size).max(64.*tol);
+    let hair = hair(within,tol);
     let operands: Vec<&Brep> = std::iter::once(within).chain(reach).chain(refs.iter().copied()).collect();
     let closed: Vec<bool> = operands.iter().map(|b| b.uses().iter().all(|u| u.len() == 2)).collect();
     let straddles = crate::util::par::indices(complex.b.faces.len(),|f| -> Option<V> {
@@ -1924,12 +1918,19 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
 const JUDGED: usize = 8;
 
 /// How many stretches of each face's parameters each way its points beside it are read at
-/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face. Four: a face the
-/// arrangement keeps lies whole between two cells, so a cell kept wrong is read at any point of the
-/// faces it is kept by; and each point costs its exact location on the built solid, which on a face
-/// family's walls is about ten milliseconds (the hypoid's 177 faces read at 25 points each took 81 s
-/// of its build).
+/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face. Four points: a face
+/// the arrangement keeps lies whole between two cells, so a cell kept wrong is read at any point of
+/// the faces it is kept by; and each point costs its exact location on the built solid, which on a
+/// face family's walls is about ten milliseconds (the hypoid's 177 faces read at 25 points each took
+/// 81 s of its build).
 const BESIDE: usize = 3;
+
+/// **How far beside a face of `b` a point is read** to stand off it (`judge`, `arranged`,
+/// `tube::faces::held`): `1e-4` of the solid's size, or 64 tolerances.
+pub(crate) fn hair(b: &Brep,tol: f64) -> f64 {
+    let (lo,hi) = b.bounds();
+    (1e-4*crate::util::space::distance(lo,hi)).max(64.*tol)
+}
 
 /// **The built solid judged by the sweep's definition** (#777 V2, the design bible's fourth
 /// principle: built correctly or refused with a witness, never built wrong): at seeded points of
@@ -1973,8 +1974,7 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // reads a wrong part by its volume, at about one point in 64 000 of the bull nose's box; a
     // wrong face is read wherever it is (a corner's slide parted from a turn's torus nowhere, 0.35
     // of 1524 too much at each join, its faces a plane carried down past the corner's round)
-    let size = { let (lo,hi) = built.bounds(); crate::util::space::distance(lo,hi) };
-    let hair = (1e-4*size).max(64.*tol);
+    let hair = hair(built,tol);
     let beside = crate::util::par::indices(built.faces.len(),|fi| -> Vec<V> {
         let f = &built.faces[fi];
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);

@@ -1086,13 +1086,7 @@ fn fitted(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>,bars: 
     let mut n = 8;
     loop {
         let ts: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
-        let reads: Vec<(V,Vec<P>)> = ts.iter().map(|&t| f(t)).collect();
-        let pts: Vec<V> = reads.iter().map(|r| r.0).collect();
-        if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(failed("a curve could not be read".into())) }
-        let curve = crate::nurbs::interpolate(&pts,&ts,DEGREE).ok_or_else(|| failed("a curve could not be interpolated".into()))?;
-        let uses = reads[0].1.len();
-        let pcs: Vec<BSpline> = (0..uses).map(|u| crate::nurbs::interpolate(&reads.iter().map(|r| [r.1[u][0],r.1[u][1],0.]).collect::<Vec<_>>(),&ts,DEGREE))
-            .collect::<Option<_>>().ok_or_else(|| failed("a pcurve could not be interpolated".into()))?;
+        let (curve,pcs) = interpolated(f,&ts)?;
         let mut worst = 0f64;
         for i in 0..n { for q in [0.25,0.5,0.75] {
             let t = (i as f64+q)/n as f64;
@@ -1123,6 +1117,19 @@ fn fitted(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>,bars: 
     }
 }
 
+/// `f` read at `ts` and interpolated there (`fitted`, `fitted_graded`): the curve, and each use's
+/// parameters as a curve on the same parameter.
+fn interpolated(f: &dyn Fn(f64) -> (V,Vec<P>),ts: &[f64]) -> Result<(BSpline,Vec<BSpline>),Unbuilt> {
+    let reads: Vec<(V,Vec<P>)> = ts.iter().map(|&t| f(t)).collect();
+    let pts: Vec<V> = reads.iter().map(|r| r.0).collect();
+    if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(failed("a curve could not be read".into())) }
+    let curve = crate::nurbs::interpolate(&pts,ts,DEGREE).ok_or_else(|| failed("a curve could not be interpolated".into()))?;
+    let uses = reads[0].1.len();
+    let pcs: Vec<BSpline> = (0..uses).map(|u| crate::nurbs::interpolate(&reads.iter().map(|r| [r.1[u][0],r.1[u][1],0.]).collect::<Vec<_>>(),ts,DEGREE))
+        .collect::<Option<_>>().ok_or_else(|| failed("a pcurve could not be interpolated".into()))?;
+    Ok((curve,pcs))
+}
+
 /// **A curve through `f` fitted where it misses** (`fitted`'s, where reading `f` evenly fits
 /// short): read at the parameters of an even start, each interval whose quarters miss `f` (or a
 /// use's parameters, against its bar as `fitted` reads it) halved, and its neighbours where they
@@ -1136,13 +1143,7 @@ fn fitted_graded(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>
     let mut ts: Vec<f64> = (0..=GRADED_START).map(|i| i as f64/GRADED_START as f64).collect();
     let mut worst = f64::INFINITY;
     while ts.len() <= GRADED_MOST {
-        let reads: Vec<(V,Vec<P>)> = ts.iter().map(|&t| f(t)).collect();
-        let pts: Vec<V> = reads.iter().map(|r| r.0).collect();
-        if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(failed("a curve could not be read".into())) }
-        let curve = crate::nurbs::interpolate(&pts,&ts,DEGREE).ok_or_else(|| failed("a curve could not be interpolated".into()))?;
-        let uses = reads[0].1.len();
-        let pcs: Vec<BSpline> = (0..uses).map(|u| crate::nurbs::interpolate(&reads.iter().map(|r| [r.1[u][0],r.1[u][1],0.]).collect::<Vec<_>>(),&ts,DEGREE))
-            .collect::<Option<_>>().ok_or_else(|| failed("a pcurve could not be interpolated".into()))?;
+        let (curve,pcs) = interpolated(f,&ts)?;
         let errors: Vec<f64> = ts.windows(2).map(|w| [0.25,0.5,0.75].iter().map(|&q| {
             let t = w[0]+(w[1]-w[0])*q;
             let y = curve.point(t);
@@ -1153,8 +1154,7 @@ fn fitted_graded(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>
         }).fold(0.,f64::max)).collect();
         worst = errors.iter().fold(0.,|m: f64,&e| m.max(e));
         if worst <= fit { return Ok((curve,pcs)) }
-        let next = graded(&ts,&errors,fit);
-        ts = next;
+        ts = graded(&ts,&errors,fit);
     }
     Err(failed(format!("a curve fitted where it misses fits within {fit:e} only to {worst:e} at {GRADED_MOST} points")))
 }
@@ -2025,8 +2025,7 @@ fn graded(ts: &[f64],errors: &[f64],bar: f64) -> Vec<f64> {
 pub fn held(tube: &Tube,built: &Brep,tol: f64) -> Result<(),Unbuilt> {
     use crate::query::{Located,Place};
     let solid = Located::new(built,tol);
-    let size = { let (lo,hi) = built.bounds(); distance(lo,hi) };
-    let hair = (1e-4*size).max(64.*tol);
+    let hair = crate::swept::closed::hair(built,tol);
     let [a,b] = tube.roll;
     let depth = |x: V| -> f64 {
         let d = |t: f64| tube.depth_at(x,t).map_or(f64::INFINITY,|r| r.0);

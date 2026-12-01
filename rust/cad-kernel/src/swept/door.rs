@@ -50,14 +50,12 @@ pub const BAR_SHARE: f64 = 1e-3;
 
 /// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (the module's roads,
 /// in their order), or refused by what stops it, with its witness.
+/// Membership reads the tool meshed within `bar(tool)`; a caller with a bar of its own calls
+/// `closed::closed`.
 pub fn sweep(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
-    sweep_meshed(tool,path,roll,bar(tool),tol)
-}
-
-/// `sweep` with membership read on the tool meshed within `bar`, the door's own being `bar(tool)`.
-pub fn sweep_meshed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
     if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
     if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
+    let bar = bar(tool);
     if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed("the membership bar is not a length".into())) }
     closed::closed(tool,path,roll,bar,tol)
 }

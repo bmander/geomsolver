@@ -77,7 +77,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   general road and the ring and tube roads for any other motion — each build judged as before, and
   refuses by `closed::Unbuilt` with its witness. Membership's bar is its own (`swept::door::bar`: a
   thousandth of the least radius the tool's round faces and curved edges hold, or of its size);
-  `swept::door::sweep_meshed` takes the caller's. Of the 66 brep-bench entries that called
+  a caller with a bar of its own calls `closed::closed`. Of the 66 brep-bench entries that called
   `closed::cut_from`, 49 build through it and the Boolean to the same outcome, volume and area
   (docs/swept-solid-design.md §14); `cut_from` and `dispatch::sweep` are unchanged.
 - **A cell of a sweep's arrangement straddling the swept boundary is refused, and a given spline's

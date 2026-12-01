@@ -15,8 +15,7 @@ use std::f64::consts::{PI,TAU};
 
 type V = [f64;3];
 
-/// The area of `b`'s boundary.
-fn area(b: &Brep) -> f64 { b.faces.iter().map(|f| gcs_core::brep::props::area(b,f)).sum() }
+use crate::brep::total_area as area;
 
 /// A turn about the line through `o` along `axis`, a radian a radian of the roll.
 fn turn(o: V,axis: V) -> Trajectory { Trajectory::Twist(Screw {origin:o,axis,ratio:1.,advance:0.}) }
@@ -369,17 +368,7 @@ fn a_square_thread_with_a_run_out_through_the_door_is_its_sweep() {
         let phi = (-y).atan2(-x);
         (2.-k*((12./rho).acos()-phi)).clamp(0.,2.)
     };
-    fn simpson(f: &dyn Fn(f64) -> f64,a: f64,b: f64,eps: f64) -> f64 {
-        fn step(f: &dyn Fn(f64) -> f64,a: f64,b: f64,fa: f64,fm: f64,fb: f64,whole: f64,eps: f64,depth: u32) -> f64 {
-            let m = 0.5*(a+b);
-            let (lm,rm) = (f(0.5*(a+m)),f(0.5*(m+b)));
-            let (left,right) = ((m-a)/6.*(fa+4.*lm+fm),(b-m)/6.*(fm+4.*rm+fb));
-            if depth == 0 || (left+right-whole).abs() <= 15.*eps { return left+right+(left+right-whole)/15. }
-            step(f,a,m,fa,lm,fm,left,0.5*eps,depth-1)+step(f,m,b,fm,rm,fb,right,0.5*eps,depth-1)
-        }
-        let (fa,fm,fb) = (f(a),f(0.5*(a+b)),f(b));
-        step(f,a,b,fa,fm,fb,(b-a)/6.*(fa+4.*fm+fb),eps,40)
-    }
+    use crate::round_lowering::simpson;
     let overlap = simpson(&|x| simpson(&|y| held(x,y),-8.,8.,1e-13),-15.,-12.,1e-12);
     let apart = crate::swept_closed::screwed_bar_volume(screwed[1]-screwed[0])+3.*16.*2.-overlap;
     assert!((volume(&built)-apart).abs() <= 1e-8*apart,"{} against {apart} (the screw's held {overlap})",volume(&built));
