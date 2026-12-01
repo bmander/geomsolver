@@ -320,3 +320,52 @@ fn a_component_traced_in_a_curve_is_a_curves_body() {
     assert_eq!(unwind.class, Class::Traced, "{unwind:?}");
     assert!(unwind.instances > 0 && unwind.analysis.is_none());
 }
+
+/// A definition that seats many others is ranked as the diagnosis ranks a drawing (#1056): whole
+/// up to `NUMERIC_MAX` free columns and part by part past it, so `--lint`'s reading of the
+/// instance that seats two hundred squares is two hundred small blocks and not one SVD of all of
+/// them, the cube of everything it makes.  Either side of the limit the reading is the same: each
+/// square placed, and with one height left out of each, a freedom a square, named.
+#[test]
+fn a_definition_seating_many_is_ranked_part_by_part() {
+    let doc = |n: usize, height: &str| format!("\
+unit mm
+use std
+component Sq(x: Length) {{
+  in std.front {{
+    a := point hint((x, 0mm))
+    std.origin distance(x, along: right) a
+    std.origin distance(0mm, along: up) a
+    b := point hint((x + 1mm, 0mm))
+    a distance(1mm, along: right) b
+    b level(up) a
+    c := point hint((x + 1mm, 1mm))
+    {height}
+    c level(right) b
+    e := point hint((x, 1mm))
+    e level(up) c
+    e level(right) a
+  }}
+}}
+component G() {{
+  repeat {n} as i {{
+    s := Sq(x: 2mm * i)
+  }}
+}}
+g := G()
+");
+    // 240 unknowns, factored whole; 400, past the limit
+    for n in [30, 50] {
+        let cs = classes(&doc(n, "b distance(1mm, along: up) c"));
+        let a = named(&cs, "G").analysis.as_ref().unwrap();
+        assert_eq!((a.unknowns, a.rank_here, a.rank), (8 * n, 8 * n, 8 * n), "{n} squares");
+        assert!(a.freedoms.is_empty(), "{n} squares: {:?}", a.freedoms);
+        let cs = classes(&doc(n, ""));
+        let g = named(&cs, "G");
+        let a = g.analysis.as_ref().unwrap();
+        assert_eq!((a.unknowns, a.rank), (8 * n, 7 * n), "{n} squares, each a height short");
+        assert_eq!(g.class, Class::LeavesFreedoms);
+        assert!(a.freedoms.iter().any(|f| f.ends_with(".c") || f.ends_with(".e")),
+                "{n} squares: {:?}", a.freedoms);
+    }
+}

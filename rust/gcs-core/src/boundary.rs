@@ -28,7 +28,8 @@
 //! nothing instantiates, and one whose instance owns no unknown and says nothing of its operands.
 //!
 //! The rank is judged as the diagnosis judges it: `System::conditioned` against `RANK_TOL`, at
-//! the document's scale rather than the instance's own.
+//! the document's scale rather than the instance's own, and part by part past `NUMERIC_MAX`
+//! free columns (#1056).
 
 use crate::constraints::{CKind, Constraint, OrdinateForm};
 use crate::json::{self, Json};
@@ -37,7 +38,7 @@ use crate::space;
 use crate::program::{Elaborated, InstPath, Instanced, SourceMap};
 use crate::solve::{solve, BlockMode, SolveOpts};
 use crate::syntax::{Program, Stmt, StmtKind, Ty};
-use crate::system::{System, RANK_TOL};
+use crate::system::System;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many inputs moved from the instance's the rank is read at, beside the instance's own.
@@ -668,7 +669,8 @@ fn nudge(
     sk.settle_turns();
 }
 
-/// The free columns, the rank of the hard rows over them and their null space, at the pose.
+/// The free columns, the rank of the hard rows over them and their null space, at the pose:
+/// part by part past `NUMERIC_MAX` free columns, as the diagnosis reads them (#1056).
 fn rank_of(sk: &Sketch) -> (usize, usize, Option<(Vec<i32>, crate::linalg::Mat)>) {
     let mut sys = System::new(sk);
     let n = sys.n_free;
@@ -679,8 +681,8 @@ fn rank_of(sk: &Sketch) -> (usize, usize, Option<(Vec<i32>, crate::linalg::Mat)>
         return (n, 0, Some((sys.free.clone(), crate::linalg::Mat::identity(n))));
     }
     let z = sys.z0(sk);
-    let rn = sys.conditioned(&z).rank_and_nullspace(RANK_TOL);
-    (n, rn.rank.min(n), Some((sys.free.clone(), rn.null())))
+    let (rank, null) = crate::diagnose::rank_and_null(&mut sys, &z);
+    (n, rank, Some((sys.free.clone(), null)))
 }
 
 /// The entities a null space moves, by their names, most moved first; a number no entity owns by
