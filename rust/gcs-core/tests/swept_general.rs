@@ -338,12 +338,10 @@ fn bevel_frame() -> ([f64;3],[f64;3],f64) {
     ([2./s5,0.,1./s5],[-1./s5,0.,2./s5],15.*s5)
 }
 
-/// brep-bench's hypoid gear cut by its pinion (`swept/hypoid-gear-cut-by-its-pinion`): the straight
-/// bevel case's tooth — the frustum of the pyramid from O over a trapezoid at `15√5 g`, between the
-/// planes square to `g` at `15√5 − 12` and `15√5 + 2` — turned about the gear's axis by `φ`
-/// (`sin φ = 24/(75 − 5√5)`); and the motion that carries it, the pinion turning about the line
-/// through `(0, 12, 0)` along `x` seen from the gear turning `−7/15` as fast about `z`.
-fn hypoid_tooth() -> (gcs_core::brep::topo::Brep,Trajectory) {
+/// The straight bevel pair's pinion tooth (brep-bench's `gears::bevel_tooth`): the frustum of the
+/// pyramid from O over a trapezoid at `15√5 g` — its sides 20° from `d`, π wide at the pitch cone —
+/// between the planes square to `g` at `15√5 − 12` and `15√5 + 2`.
+fn bevel_tooth() -> gcs_core::brep::topo::Brep {
     use gcs_core::brep::build::{kept,prism};
     use gcs_core::space::{add,cross,dot,scale,unit};
     let ((g,d,ae),y) = (bevel_frame(),[0.,1.,0.]);
@@ -362,8 +360,25 @@ fn hypoid_tooth() -> (gcs_core::brep::topo::Brep,Trajectory) {
         let n = unit(cross(corners[k],corners[(k+1)%4]));
         tooth = kept(&tooth,[0.;3],if dot(n,g) > 0. { n } else { scale(n,-1.) },0.).unwrap();
     }
+    tooth
+}
+
+/// brep-bench's straight bevel gear cut by its pinion (`swept/straight-bevel-gear-cut-by-its-pinion`):
+/// the tooth turning about `x` seen from the gear turning half as fast the other way about `z`, the
+/// shafts meeting at O.
+fn straight_bevel() -> (gcs_core::brep::topo::Brep,Trajectory) {
+    let pinion = Trajectory::Twist(Screw {origin:[0.;3],axis:[1.,0.,0.],ratio:1.,advance:0.});
+    let gear = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:-0.5,advance:0.});
+    (bevel_tooth(),Trajectory::Relative {source:Box::new(pinion),observer:Box::new(gear)})
+}
+
+/// brep-bench's hypoid gear cut by its pinion (`swept/hypoid-gear-cut-by-its-pinion`): the straight
+/// bevel case's tooth (`bevel_tooth`) turned about the gear's axis by `φ`
+/// (`sin φ = 24/(75 − 5√5)`); and the motion that carries it, the pinion turning about the line
+/// through `(0, 12, 0)` along `x` seen from the gear turning `−7/15` as fast about `z`.
+fn hypoid_tooth() -> (gcs_core::brep::topo::Brep,Trajectory) {
     let phi = (24./(75.-5.*5f64.sqrt())).asin();
-    let tooth = tooth.moved(&gcs_core::brep::geom::Rigid::turn([0.;3],[0.,0.,1.],phi));
+    let tooth = bevel_tooth().moved(&gcs_core::brep::geom::Rigid::turn([0.;3],[0.,0.,1.],phi));
     let pinion = Trajectory::Twist(Screw {origin:[0.,12.,0.],axis:[1.,0.,0.],ratio:1.,advance:0.});
     let gear = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:-7./15.,advance:0.});
     (tooth,Trajectory::Relative {source:Box::new(pinion),observer:Box::new(gear)})
@@ -465,3 +480,50 @@ fn the_hypoid_gears_tooth_space_is_cut_by_its_pinion() {
     assert!((a/5510.2842692069335-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.2842692069335");
 }
 
+
+/// **A plane face sliding in its own plane at an instant is found there, its line read from the
+/// twist's rate** (#1040, `general::sliding`): the straight bevel's tooth, whose toe and heel are
+/// square to the pitch line, the relative motion's instantaneous axis as the tooth passes the middle
+/// of its mesh — `n × ω` and `n · v₀` nought there, the whole cap's `n · v` nought — is found to slide
+/// at `t = 0`, its two caps and no flank. Each cap's line there, read from the twist's first rate, is
+/// the limit of its characteristic lines either side: it passes through the foot of O on the cap
+/// (the motion spherical about O, the cap's second rate `F″ = ω′ · (n × y)` linear in the cap's
+/// `y` from that foot), and the line a millionth of the roll past the instant lies along it, the way
+/// it is read from after the instant. The hypoid's tooth, its pinion's axis 12 off the gear's, slides
+/// nowhere; and a block turned about an axis square to its top, its top sliding in its plane all the
+/// while, is refused by name.
+#[test]
+fn a_face_sliding_in_its_own_plane_is_found_at_its_instant() {
+    use gcs_core::space::{add,cross,distance,dot,norm,scale,sub};
+    use gcs_core::brep::trajectory::Twist;
+    let (tooth,path) = straight_bevel();
+    let (g,_,_) = bevel_frame();
+    let found = gcs_core::brep::swept::general::sliding(&tooth,&path,[-60f64.to_radians(),60f64.to_radians()]).unwrap_or_else(|u| panic!("{u:?}"));
+    assert_eq!(found.len(),2,"{found:?}");
+    for &(s0,f,[c,d]) in &found {
+        assert!(s0.abs() <= 1e-15,"face {f} found sliding at {s0}");
+        let face = &tooth.faces[f];
+        let gcs_core::brep::geom::Surface::Plane(frame) = &face.surface else { panic!("face {f} no plane") };
+        let n = if face.reversed { scale(frame.z,-1.) } else { frame.z };
+        assert!(norm(cross(n,g)) <= 1e-12,"face {f}, its normal {n:?}, is no cap");
+        let foot = scale(n,dot(n,frame.o));
+        let off = |p: [f64;3],c: [f64;3],d: [f64;3]| norm(cross(sub(p,c),d));
+        assert!(off(foot,c,d) <= 1e-9,"face {f}'s line passes {:e} from the foot of O",off(foot,c,d));
+        // (the characteristic line a millionth of the roll after the instant)
+        let w = Twist::body(path.at(s0+1e-6).unwrap());
+        let gg = cross(n,w.omega);
+        let near = add(frame.o,scale(gg,(-dot(n,w.v0)-dot(frame.o,gg))/dot(gg,gg)));
+        let way = scale(cross(n,gg),1./norm(gg));
+        assert!(dot(way,d) > 0. && norm(cross(way,d)) <= 1e-5,"face {f}'s line turns from {d:?} to {way:?} past its slide");
+        assert!(off(near,c,d) <= 1e-4 && distance(near,c) <= 1e-3,"face {f}'s line stands {:e} off the one past its slide",off(near,c,d));
+    }
+    let (tooth,path) = hypoid_tooth();
+    let found = gcs_core::brep::swept::general::sliding(&tooth,&path,[-70f64.to_radians(),70f64.to_radians()]).unwrap_or_else(|u| panic!("{u:?}"));
+    assert!(found.is_empty(),"the hypoid's tooth slides: {found:?}");
+    let block = crate::brep::block([1.,1.,0.],[2.,2.,1.]);
+    let turned = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.});
+    match gcs_core::brep::swept::general::sliding(&block,&turned,[0.,1.]) {
+        Err(gcs_core::brep::swept::closed::Unbuilt::Failed(why)) => assert!(why.contains("slides in its own plane over"),"{why}"),
+        other => panic!("a block turned about its top's normal: {other:?}"),
+    }
+}

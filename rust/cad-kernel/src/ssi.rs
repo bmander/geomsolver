@@ -768,7 +768,7 @@ fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
         (Surface::Sphere(sp,r),Surface::Torus(t,big,small)) | (Surface::Torus(t,big,small),Surface::Sphere(sp,r))
             if let Some(circle) = ball_in_tube(&sp,r,&t,big,small,tol) => Ssi::Curves(vec![circle]),
         (Surface::Cylinder(cy,r),Surface::Torus(t,big,small)) | (Surface::Torus(t,big,small),Surface::Cylinder(cy,r))
-            if let Some(circle) = tube_along_torus(&cy,r,&t,big,small,tol) => Ssi::Curves(vec![circle]),
+            if let Some(curves) = tube_along_torus(a,b,&cy,r,&t,big,small,tol) => Ssi::Curves(curves),
         (Surface::Torus(t,big,small),Surface::Torus(u,bog,smell)) if let Some(curves) = tori_touching(a,b,(&t,big,small),(&u,bog,smell),tol) =>
             Ssi::Curves(curves),
         // a plane through a torus's axis: its meridian either side, two circles of the tube's
@@ -1205,16 +1205,50 @@ fn ball_in_tube(sp: &Frame,r: f64,t: &Frame,big: f64,small: f64,tol: f64) -> Opt
 /// **A cylinder touching a torus round a meridian**: of the tube's radius, its axis through a point
 /// of the tube's middle circle along that circle's tangent there, the cylinder is the ball there
 /// carried along the tangent, and touches the torus round the meridian through that point (a torus
-/// at an end pose of a slide square to its axis, and the cylinder its meridian sweeps, #721 X6). The
-/// meridian, or none for any other cylinder.
-fn tube_along_torus(cy: &Frame,r: f64,t: &Frame,big: f64,small: f64,tol: f64) -> Option<Curve> {
+/// at an end pose of a slide square to its axis, and the cylinder its meridian sweeps, #721 X6; the
+/// torus a bull nose's corner turns into, and the cylinder the same corner slid into the turn
+/// sweeps, #880 K1) — and crosses it beside the meridian, where the middle circle bends away from
+/// the tangent. At the height `h` across the tube the cylinder is two lines along the tangent `a`,
+/// `±q` off the axis along the way `w` from the torus's axis (`q = √(r² − h²)`), and the torus two
+/// circles of radii `R ± q`: the line `−q` off meets the circle `R + q` where
+/// `(R − q)² + s² = (R + q)²`, `s = ±2√(Rq)` along the tangent, and no other pair but the touching
+/// ones meets. So the crossing is two curves, `c + (R − q) w ± 2√(Rq) a + h z`, each from the
+/// meridian's lowest point to its highest, exactly on both, laid through its points with their
+/// ends there (a turn's ring torus beside the slide into it, the crossing left out, parted the
+/// cells inside the slide's corner from those beside it nowhere: a 0.35 too much at each join of a
+/// bull nose's slide and turn). The meridian and the crossing, or none for any other cylinder.
+#[allow(clippy::too_many_arguments)]
+fn tube_along_torus(sa: &Surface,sb: &Surface,cy: &Frame,r: f64,t: &Frame,big: f64,small: f64,tol: f64) -> Option<Vec<Curve>> {
     let (z,a) = (unit(t.z),unit(cy.z));
     if (r.abs()-small.abs()).abs() > tol || dot(a,z).abs() > 1e-9 { return None }
     // where the cylinder's axis passes nearest the torus's centre
     let foot = add(cy.o,scale(a,dot(sub(t.o,cy.o),a)));
     let rel = sub(foot,t.o);
     if dot(rel,z).abs() > tol || (norm(rel)-big.abs()).abs() > tol || dot(unit(rel),a).abs() > 1e-9 { return None }
-    Some(Curve::Circle(Frame::new(foot,a,unit(rel)),r.abs()))
+    let (rr,big) = (small.abs(),big.abs());
+    let w = unit(sub(rel,scale(z,dot(rel,z))));
+    let along = unit(cross(z,w));
+    let mut out = vec![Curve::Circle(Frame::new(foot,a,unit(rel)),r.abs())];
+    // the crossing's points over the angle `φ` round the meridian from its lowest point (`h = −r cos φ`),
+    // drawn in toward both ends, where `s` parts as `√φ`
+    const N: usize = 512;
+    const DEEP: i32 = 40;
+    let mut phis: Vec<f64> = (0..=N).map(|k| std::f64::consts::PI*k as f64/N as f64).collect();
+    for j in 1..DEEP {
+        let f = std::f64::consts::PI/N as f64*0.5f64.powi(j);
+        phis.extend([f,std::f64::consts::PI-f]);
+    }
+    phis.sort_by(f64::total_cmp);
+    phis.dedup();
+    for side in [1.,-1.] {
+        let pts: Vec<V> = phis.iter().map(|&phi| {
+            let (sp,cp) = phi.dsin_cos();
+            let (h,q) = (-rr*cp,(rr*sp).max(0.));
+            add(add(t.o,scale(z,h)),add(scale(w,big-q),scale(along,side*2.*(big*q).sqrt())))
+        }).collect();
+        out.push(Curve::Traced(std::sync::Arc::new(super::geom::Traced::new(sa.clone(),sb.clone(),pts,false))));
+    }
+    Some(out)
 }
 
 /// **Two tori touching round a meridian** (#721 F2c5: a torus at an end pose of a turn about an axis
@@ -1240,13 +1274,34 @@ fn tori_touching(a: &Surface,b: &Surface,(t,big,small): (&Frame,f64,f64),(u,bog,
     let mut out = vec![Curve::Circle(Frame::new(m,cross(z,w),w),r)];
     let (x,y) = (t.x,cross(z,t.x));
     let level = |v: f64| { let h = r*(2.*v-1.); (h,(r*r-h*h).max(0.).sqrt()) };
+    // **the touch as it was read, kept** (#880 K1): the middle circles touch — their gap within
+    // `tol` of `|R − S|` or `R + S` — so the crossing is read with the gap that touch says, the
+    // middle circles' own, not the one the centres' last bits give. Each level's circles, of radii
+    // `r₁ = R ± q` and `r₂ = S ± q`, cross where `A cos θ + B sin θ = C`, `ρ = √(A² + B²) = 2 r₁ g`,
+    // and `C = r₂² − g² − r₁²` is written as `∓ρ` and what the touch leaves of it, a product with
+    // a factor `(s₂ ∓ s₁) q` read exactly — so at the tube's top and bottom (`q = 0`), where the
+    // crossing runs into the touch, `|C| = ρ` to the last bit and the crossing's branches end at
+    // the meridian's points there, the sheet's edge. (Written as the difference of the squares, the
+    // centres four ulps off the touch — a tool at a pose turned by 2 rad — left `|C|` past `ρ` by
+    // a dozen ulps at `q = 0`, the branches' two roots joined short of the edge into one loop
+    // closed by a chord 2e-4 from the meridian, and the torus at the turn's end pose, met by the
+    // torus its meridian turns into, parted from it nowhere there: the cell inside the turned
+    // torus ran on past the end pose all round the turn, kept.)
+    let (inside,g) = if (gap-(big+bog)).abs() <= tol { (false,big+bog) } else { (true,(big-bog).abs()) };
+    let d = scale(w,g);
     for (s1,s2) in [(1.,1.),(1.,-1.),(-1.,1.),(-1.,-1.)] {
         let (r1,r2) = (big+s1*r,bog+s2*r);
         if ((r1-r2).abs()-gap).abs() <= tol || (r1+r2-gap).abs() <= tol { continue }
         let coefficients = |v: f64| {
             let (_,q) = level(v);
             let (r1,r2) = (big+s1*q,bog+s2*q);
-            (-2.*r1*dot(d,x),-2.*r1*dot(d,y),r2*r2-gap*gap-r1*r1)
+            // `C = ±2 r₁ g + (r₂ − r₁ ∓ g)(r₂ + r₁ ± g)`, the first factor's touch part exactly
+            // nothing: `S = R + g` inside about a larger, `S = R − g` inside a larger, `S = g − R`
+            // apart
+            let c = if inside && bog >= big { 2.*r1*g+(s2-s1)*q*(r2+r1+g) }
+                else if inside { -2.*r1*g+(s2-s1)*q*(r2+r1-g) }
+                else { -2.*r1*g+(s1+s2)*q*(r2-r1+g) };
+            (-2.*r1*dot(d,x),-2.*r1*dot(d,y),c)
         };
         let point = |th: f64,v: f64| {
             let (h,q) = level(v);

@@ -653,6 +653,9 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
     if let Some(blank) = blank {
         if let Some(cut) = super::pieces::cut(blank,tool,path,roll,bar,tol) { return cut }
     }
+    // a path of pieces with a screw among them (#880 K1): each piece's sweep by the road that takes
+    // it alone, united, and the union judged
+    if let Some(united) = united(tool,path,roll,bar,tol) { return cut_blank(united?,blank,tol) }
     // a whole turn of any tool (#880 Q1): its shadow in a half-plane through the axis, arranged
     // there and revolved, with no surface met in space (`shadow`) — where it is refused by what the
     // tool is or a reading it cannot settle, the arrangement below is asked; a build judged wrong,
@@ -694,6 +697,59 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
         }),
         built => built,
     }
+}
+
+/// **A path of pieces with a screw among them, its pieces' sweeps united** (#880 K1): the sweep over a
+/// roll made of stretches is the union of the sweeps over each (`member::Swept::member` reads it so),
+/// so each piece — a constant twist, or one taken up where the piece before it left the tool
+/// (`Trajectory::Placed`: the tool placed, then twisted) — is swept alone over the stretch of the
+/// roll it holds by the road that takes it (`build`, judged there), the sweeps united by the
+/// ordinary Boolean in the path's order, and the union judged against the whole path's membership.
+/// Two pieces' sweeps meet where they join: each holds the tool at the join pose, the one's end
+/// faces there the other's start faces, coplanar or co-surfaced where they touch — the Boolean's
+/// own meeting of one surface with itself. `None` where the path is no such path: not of pieces,
+/// a piece no constant twist, or every piece a slide or a turn — which the arrangement takes at once
+/// (`legs`), every piece's candidates in one box.
+fn united(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Option<Result<Brep,Unbuilt>> {
+    let Trajectory::Pieces(pieces) = path else { return None };
+    let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    // each piece over its stretch of the roll: its twist, and where it takes the tool up
+    let mut legs: Vec<(Screw,Option<Pose>,[f64;2])> = Vec::new();
+    for piece in pieces.pieces() {
+        let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
+        if !(hi > lo) { continue }
+        match piece.path {
+            Trajectory::Twist(s) => legs.push((s,None,[lo,hi])),
+            Trajectory::Placed {twist,at} => legs.push((twist,Some(at),[lo,hi])),
+            _ => return None,
+        }
+    }
+    if legs.iter().all(|(s,..)| s.is_slide() || s.is_turn()) { return None }
+    Some((|| {
+        let clock = crate::util::clock::Instant::now();
+        let mut out: Option<Brep> = None;
+        for (k,&(screw,at,over)) in legs.iter().enumerate() {
+            let placed = at.map(|q| tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}));
+            let swept = build(placed.as_ref().unwrap_or(tool),&Trajectory::Twist(screw),over,bar,tol,None)?;
+            if crate::timing() { eprintln!("closed: piece {k} of the path swept by {:?}",clock.elapsed()) }
+            out = Some(match out {
+                None => swept,
+                Some(o) => crate::boolean::combined(&o,&swept,crate::boolean::Op::Union,tol)
+                    .map_err(|e| Unbuilt::Failed(format!("piece {k} of the path: its sweep not united with those before it: {e}")))?,
+            });
+            crate::util::meter::go_on()?;
+        }
+        let out = out.ok_or(Unbuilt::Motion)?;
+        // judged against the whole path, over a box a tenth of its size past it
+        let solid = Solid::new(tool,bar,1.)?;
+        let swept = Swept::new(&solid,path,[a,b]);
+        let (lo,hi) = out.bounds();
+        let grow = 0.1*crate::util::space::distance(lo,hi)+tol;
+        let domain = crate::build::block(lo.map(|x| x-grow),hi.map(|x| x+grow))?;
+        judge(&out,&swept,&domain,None,&[],tol)?;
+        if crate::timing() { eprintln!("closed: the path's {} pieces united and judged by {:?}",legs.len(),clock.elapsed()) }
+        Ok(out)
+    })())
 }
 
 /// How far the box the road trims a sweep within is grown past the blank's, as a share of its
@@ -769,7 +825,7 @@ fn clipped_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     let clipped = crate::boolean::combined(tool,&prism_about,crate::boolean::Op::Common,tol).ok()?;
     if clipped.faces.is_empty() { return None }
     let g = REACH*size;
-    let within = super::trim::Reach::Turned {o,z,r:reach,span:[a-g,b+g]};
+    let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g]};
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
     let built = super::contacts::candidates_beyond(&clipped,path,roll,tol,Some(reach))
         .and_then(|(candidates,given)| super::trim::trim(&clipped,path,roll,&candidates,&given,bar,tol,trim))
@@ -813,6 +869,64 @@ fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
         Surface::Cone(frame,..) if coaxial(frame) => edges(f),
         _ => *whole.get_or_init(|| corners(bounds)),
     }).fold(0.,f64::max)
+}
+
+/// **A bound below on how near `b` comes to the line through `o` along the unit `z`** (the rack's
+/// reach, a ring about the line where the blank, a face gear's, holds none of it near the line): a
+/// face on a cylinder about the line its radius; a cone about the line its edges' (the distance
+/// affine along each of its lines); a plane square to the line its edges' where the line does not
+/// pierce it — its loops, each edge a line or a circle about the line, winding about the line's
+/// foot no times — and zero where it does (the distance convex over the plane, least at the foot).
+/// A line edge its least distance from the line, in closed form; a circle about the line its
+/// radius. Any other face or edge is not read, and the bound is zero: no hole.
+fn radial_least(b: &Brep,o: V,z: V) -> f64 {
+    use crate::geom::{about_axis,off_axis};
+    let bounds = b.bounds();
+    let tol = 1e-9*(1.+crate::util::space::distance(bounds.0,bounds.1));
+    let coaxial = |f: &Frame| about_axis(f,o,z,tol);
+    let across = |p: V| { let q = sub(p,o); sub(q,scale(z,dot(q,z))) };
+    let edge = |e: &crate::topo::Edge| -> f64 {
+        let ends = e.v.map(|v| b.vertices[v as usize].p);
+        match &e.curve {
+            // (the offset from the line affine along the edge: least where its square is)
+            EdgeCurve::Curve(Curve::Line {..}) => crate::util::space::segment_distance([0.;3],across(ends[0]),across(ends[1])),
+            EdgeCurve::Curve(Curve::Circle(f,r)) if coaxial(f) => r.abs(),
+            EdgeCurve::Degenerate => off_axis(ends[0],o,z),
+            _ => 0.,
+        }
+    };
+    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges[c.edge as usize])).fold(f64::INFINITY,f64::min);
+    // how many times a plane face's loops wind about the line's foot on it, none where an edge is
+    // neither a line nor a circle about the line, or passes through the foot
+    let winding = |f: &crate::topo::Face| -> Option<f64> {
+        let mut turned = 0.;
+        for c in f.loops.iter().flatten() {
+            let e = &b.edges[c.edge as usize];
+            let [p,q] = { let ends = e.v.map(|v| across(b.vertices[v as usize].p)); if c.reversed { [ends[1],ends[0]] } else { ends } };
+            match &e.curve {
+                EdgeCurve::Curve(Curve::Line {..}) => {
+                    if !(norm(p) > tol && norm(q) > tol) || norm(cross(p,q)) <= tol*norm(sub(p,q)) && dot(p,q) < 0. { return None }
+                    turned += dot(cross(p,q),z).atan2(dot(p,q));
+                }
+                EdgeCurve::Curve(Curve::Circle(fr,_)) if coaxial(fr) => {
+                    let way = if c.reversed { -1. } else { 1. };
+                    turned += way*(e.t[1]-e.t[0])*dot(fr.z,z).signum();
+                }
+                EdgeCurve::Degenerate => {}
+                _ => return None,
+            }
+        }
+        Some(turned/std::f64::consts::TAU)
+    };
+    b.faces.iter().map(|f| match &f.surface {
+        Surface::Cylinder(frame,r) if coaxial(frame) => r.abs(),
+        Surface::Cone(frame,..) if coaxial(frame) => edges(f),
+        Surface::Plane(frame) if norm(cross(frame.z,z)) <= 1e-12 => match winding(f) {
+            Some(w) if w.abs() < 0.5 => edges(f),
+            _ => 0.,
+        },
+        _ => 0.,
+    }).fold(f64::INFINITY,f64::min).min(f64::MAX)
 }
 
 /// The span along the line through `o` along the unit `z` that `b`'s box holds.
@@ -1199,11 +1313,13 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
 fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     // (no blank, or a tool no thread: not this road's, read before any blank is measured)
     let Some(b) = blank.filter(|_| super::generated::Thread::read(tool).is_some()) else { return Ok(None) };
-    let Some(reach) = turned_reach(b,path) else { return Ok(None) };
+    let Some(super::trim::Reach::Turned {o,z,r,span,..}) = turned_reach(b,path) else { return Ok(None) };
+    // (the ring about the observer's axis the blank stands in, a face gear's: as near the axis as
+    // the blank comes, less as much as the cylinder stands past it)
+    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span};
     let Some(found) = super::generated::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
     if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
-    let super::trim::Reach::Turned {o,z,..} = reach else { unreachable!("a turned reach") };
     if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
         return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
     }
@@ -1238,7 +1354,7 @@ fn turned_reach(b: &Brep,path: &Trajectory) -> Option<super::trim::Reach> {
     let (o,z) = (s.origin,unit(s.axis));
     let [lo,hi] = axial_span(b,o,z);
     let r = radial_reach(b,o,z);
-    Some(super::trim::Reach::Turned {o,z,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
+    Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
 }
 
 /// How far past the blank's reach from the axis a turn sees it from the cylinder the general road's
@@ -1719,6 +1835,35 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
     // selection, no union, the candidates that bound nothing healed out of its faces
     let found = complex.cells()?;
     let cells = found.len();
+    // **a bounded cell holding a closed candidate's face on both sides, its members and the rest
+    // either side of it, is no one cell** (#880): a face of a closed solid parts its inside from its
+    // outside, so one cell holding it both ways is a piece the arrangement left unparted from its
+    // neighbours, a meeting it missed; where membership differs a hair either side of it, the cell
+    // straddles the swept boundary and no one point's membership is the cell's. (A sheet's piece —
+    // a patch run past what it bounds — is held so rightly, and so is a closed candidate's piece
+    // with membership one either side: the drum and the frustum slid aslant, the frustum screwed
+    // beside the axis, each built right.) Refused unsettled at the face: classified by its first
+    // point, the half drum turned 100° held a cell of 1.87 outside whole, 0.38 of it within the sweep
+    // round such faces, and was built 1% short past the judge's grid
+    let hair = hair(within,tol);
+    let operands: Vec<&Brep> = std::iter::once(within).chain(reach).chain(refs.iter().copied()).collect();
+    let closed: Vec<bool> = operands.iter().map(|b| b.uses().iter().all(|u| u.len() == 2)).collect();
+    let straddles = crate::util::par::indices(complex.b.faces.len(),|f| -> Option<V> {
+        if !matches!(complex.sides(f),Ok([x,y]) if x == y && x != 0) { return None }
+        if complex.origins[f].is_empty() || !complex.origins[f].iter().all(|o| closed.get(o.operand).copied().unwrap_or(false)) { return None }
+        let face = &complex.b.faces[f];
+        let at = complex.inner.get(f).copied().unwrap_or_else(|| {
+            let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(&complex.b,f);
+            face.surface.point([0.5*(u0+u1),0.5*(v0+v1)])
+        });
+        let n = face.outward(at)?;
+        let either = [add(at,scale(n,hair)),sub(at,scale(n,hair))].map(|q| swept.member(q).ok());
+        matches!(either,[Some(x),Some(y)] if x != y).then_some(at)
+    });
+    if let Some(at) = straddles.into_iter().flatten().next() {
+        if crate::debug() { eprintln!("closed: a face of the arrangement one cell holds on both sides parts members from the rest, at {at:?}") }
+        return Err(Unbuilt::Unsettled {at})
+    }
     if crate::timing() { eprintln!("closed: {cells} cells found in {:?}",clock.elapsed()) }
     // a cell a face of the reach bounds from outside it is outside the reach, which holds the sweep:
     // no member of it, and kept with nothing read (the reach is the complex's operand 1)
@@ -1772,14 +1917,33 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
 /// How many points of the domain each way a built solid is judged at (`judge`).
 const JUDGED: usize = 8;
 
+/// How many stretches of each face's parameters each way its points beside it are read at
+/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face. Four points: a face
+/// the arrangement keeps lies whole between two cells, so a cell kept wrong is read at any point of
+/// the faces it is kept by; and each point costs its exact location on the built solid, which on a
+/// face family's walls is about ten milliseconds (the hypoid's 177 faces read at 25 points each took
+/// 81 s of its build).
+const BESIDE: usize = 3;
+
+/// **How far beside a face of `b` a point is read** to stand off it (`judge`, `arranged`,
+/// `tube::faces::held`): `1e-4` of the solid's size, or 64 tolerances.
+pub(crate) fn hair(b: &Brep,tol: f64) -> f64 {
+    let (lo,hi) = b.bounds();
+    (1e-4*crate::util::space::distance(lo,hi)).max(64.*tol)
+}
+
 /// **The built solid judged by the sweep's definition** (#777 V2, the design bible's fourth
 /// principle: built correctly or refused with a witness, never built wrong): at seeded points of
-/// the domain — a jittered grid over its box, and the cells' own points past the one each was
-/// classified by (`witnesses`) — the solid's exact point location (`query::Located`, V1) read
+/// the domain — a jittered grid over its box, the cells' own points past the one each was
+/// classified by (`witnesses`), and a hair either side of each face of the solid at a grid of the
+/// face's own points (#880 K1: a wrong face is read wherever it stands, a wrong part of the solid
+/// not only by its volume) — the solid's exact point location (`query::Located`, V1) read
 /// against the swept set's membership (`member::Swept::member`): built alone, inside the solid
 /// exactly where the point is a member; cut from a blank, inside exactly where the blank holds it
-/// and it is no member. A point either reading cannot settle (on the boundary, or within the tool
-/// mesh's sag of it) says nothing. A disagreement is a refusal carrying the point
+/// and it is no member. The solid lies within the domain's box, which holds every point read
+/// against membership: a point read outside it (a hair beside a face the box cut the sweep at, a
+/// trim's reach) is held by nothing. A point either reading cannot settle (on the boundary, or
+/// within the tool mesh's sag of it) says nothing. A disagreement is a refusal carrying the point
 /// (`Unbuilt::Wrong`). The solid's sense is judged too: a boundary turned inside out (its volume
 /// below nothing) places points as the right one does, but holds none of them, and is refused at
 /// the first member it so leaves out. Public, so what a build returned can be judged again apart
@@ -1805,11 +1969,30 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     points.extend_from_slice(witnesses);
     // (the grid is within the domain's box; a blank is the domain cut from, read as the blank)
     let solid = Located::new(built,tol);
+    // **and its boundary judged where it stands** (#880 K1): a face of the built solid lies on the
+    // swept boundary (or the blank's), so a hair inside it the sweep holds the point and a hair
+    // outside it does not — read at a grid of each face's own points, each a hair either way along
+    // its outward normal, against membership as every other point is. The grid over the domain
+    // reads a wrong part by its volume, at about one point in 64 000 of the bull nose's box; a
+    // wrong face is read wherever it is (a corner's slide parted from a turn's torus nowhere, 0.35
+    // of 1524 too much at each join, its faces a plane carried down past the corner's round)
+    let hair = hair(built,tol);
+    let beside = crate::util::par::indices(built.faces.len(),|fi| -> Vec<V> {
+        let f = &built.faces[fi];
+        let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
+        let at = |i: usize,n: usize,a: f64,b: f64| a+(b-a)*i as f64/n as f64;
+        (1..BESIDE).flat_map(|i| (1..BESIDE).map(move |j| [at(i,BESIDE,u0,u1),at(j,BESIDE,v0,v1)]))
+            .map(|uv| f.surface.point(uv)).filter(|&p| solid.face_place(fi,p) == Place::In)
+            .filter_map(|p| f.outward(p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
+    });
+    points.extend(beside.into_iter().flatten());
     let blank = blank.map(|b| Located::new(b,tol));
     let within = within.then(|| Located::new(domain,tol));
     let readings = crate::util::par::map(&points,|&p| -> Option<(V,bool)> {
         if !meter::charge(Stage::Judge,1,|| (p,"the built solid".into())) { return None }
         let held = match solid.solid_place(p) { Place::In => true,Place::Out => false,Place::On => return None };
+        // (outside the domain's box, nothing is held: membership is the solid's only within it)
+        if (0..3).any(|a| p[a] < lo[a] || p[a] > hi[a]) { return held.then_some((p,held)) }
         match within.as_ref().map(|w| w.solid_place(p)) {
             Some(Place::On) => return None,
             // (outside the domain, nothing is held)
@@ -1839,8 +2022,6 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // points as the right one does, but its volume is off: the ring's sweep came out at 3.38 of
     // 25.13 with every point placed right) — each face read on its own across the cores, the first
     // turned in the faces' order refused (#780 R4)
-    let size = { let (lo,hi) = built.bounds(); crate::util::space::distance(lo,hi) };
-    let hair = (1e-4*size).max(64.*tol);
     // (each face: turned, with the point a hair in; or read facing out, a hair out out and a hair
     // in in; or neither settled)
     let turned = crate::util::par::indices(built.faces.len(),|fi| -> Option<Result<(),V>> {

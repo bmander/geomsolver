@@ -402,6 +402,7 @@ mod swept_through;
 mod swept_speed;
 mod swept_turned;
 mod swept_upright;
+mod swept_door;
 mod symbols;
 mod symmetric;
 mod tangent_at;

@@ -10,8 +10,9 @@
 //! use as it is, each curve and surface by its exact parameters, so a replay meets bit for bit what
 //! the build met. Every surface and curve a closed build's candidates are made of is written: the
 //! quadrics, the torus, a surface of revolution, a swept sheet (`Blend`), an affine image, a
-//! B-spline, a face family's wall and the rails and rims along it (#942 F5); a kind none of them
-//! is (a trace) is refused by name.
+//! B-spline, a face family's wall and the rails and rims along it (#942 F5), and a trace by its
+//! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
+//! surfaces with another's parameters) is refused by name.
 use crate::boolean::{Given,arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
@@ -195,6 +196,11 @@ fn curve(c: &Curve) -> Result<Json,String> {
                 ("side",c.side.into()),("span",reals(&t.span)),("contour",t.contour.into())]) }
         Curve::Rail(w,u) => object([("kind","rail".into()),("sheet",shared(w)),("u",(*u).into())]),
         Curve::Rim(w,at) => object([("kind","rim".into()),("sheet",shared(w)),("s",(*at).into())]),
+        // a trace by its two surfaces and its points, which are all it is (#880 K1: a built solid
+        // kept whole, to be judged again apart from its build) — but for one carried onto them with
+        // another's parameters, which are not written
+        Curve::Traced(t) if t.carried_at().is_none() => object([("kind","traced".into()),("a",surface(&t.a)?),("b",surface(&t.b)?),
+            ("pts",Json::Arr(t.pts.iter().map(|&p| v3(p)).collect())),("closed",t.closed.into())]),
         other => return Err(format!("sweep dump: a {} curve is not written",other.kind())),
     })
 }
@@ -226,6 +232,8 @@ fn rcurve(j: &Json) -> Result<Curve,String> {
             Curve::Slid(Arc::new(crate::slid::Slid {frame:rframe(field(j,"frame")?)?,contact,span:[span[0],span[1]],contour})) }
         "rail" => Curve::Rail(rshared(field(j,"sheet")?)?,num(j,"u")?),
         "rim" => Curve::Rim(rshared(field(j,"sheet")?)?,num(j,"s")?),
+        "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(field(j,"a")?)?,rsurface(field(j,"b")?)?,
+            field(j,"pts")?.arr().iter().map(rv3).collect(),field(j,"closed")?.as_bool()))),
         k => return Err(format!("sweep dump: a curve of kind `{k}`")),
     })
 }
@@ -588,8 +596,8 @@ pub fn dump_trim(dir: &std::path::Path,tool: &Brep,path: &crate::trajectory::Tra
     let reading = object([("resolution",trim.resolution.into()),("hair",trim.hair.into()),
         ("reach",trim.reach.map_or(Json::Null,|r| match r {
             super::trim::Reach::Box(lo,hi) => Json::Arr(vec![v3(lo),v3(hi)]),
-            super::trim::Reach::Turned {o,z,r,span} => object([("o",v3(o)),("z",v3(z)),("r",r.into()),("span",reals(&span))]),
-            super::trim::Reach::Sector {o,z,x,r,span,from,pitch} => object([("o",v3(o)),("z",v3(z)),("x",v3(x)),("r",r.into()),
+            super::trim::Reach::Turned {o,z,inner,r,span} => object([("o",v3(o)),("z",v3(z)),("inner",inner.into()),("r",r.into()),("span",reals(&span))]),
+            super::trim::Reach::Sector {o,z,x,inner,r,span,from,pitch} => object([("o",v3(o)),("z",v3(z)),("x",v3(x)),("inner",inner.into()),("r",r.into()),
                 ("span",reals(&span)),("from",from.into()),("pitch",pitch.into())]),
         }))]);
     let meta = object([("tol",tol.into()),("bar",bar.into()),("roll",reals(&roll)),("trim",reading),("trajectory",path),
@@ -606,13 +614,15 @@ pub fn load_trim(dir: &std::path::Path) -> Result<Trimming,String> {
     let tool = read(&std::fs::read_to_string(dir.join("tool.json")).map_err(io)?)?;
     let candidates = (0..n).map(|k| read(&std::fs::read_to_string(dir.join(format!("candidate-{k}.json"))).map_err(io)?)).collect::<Result<Vec<_>,_>>()?;
     let t = field(&meta,"trim")?;
-    // (a box its two corners; a cylinder about an axis its line, radius and span along it)
+    // (a box its two corners; a cylinder about an axis its line, radius and span along it, and the
+    // radius of its hole where it is a ring — none in a dump written before rings were)
     let reach = match field(t,"reach")? {
         Json::Null => None,
         r @ Json::Arr(_) => { let r = r.arr(); Some(super::trim::Reach::Box(rv3(&r[0]),rv3(&r[1]))) }
         r if field(r,"x").is_ok() => Some(super::trim::Reach::Sector {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),x:rv3(field(r,"x")?),
-            r:num(r,"r")?,span:pair(r,"span")?,from:num(r,"from")?,pitch:num(r,"pitch")?}),
-        r => Some(super::trim::Reach::Turned {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),r:num(r,"r")?,span:pair(r,"span")?}),
+            inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,span:pair(r,"span")?,from:num(r,"from")?,pitch:num(r,"pitch")?}),
+        r => Some(super::trim::Reach::Turned {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,
+            span:pair(r,"span")?}),
     };
     let trim = super::trim::Trim {resolution:num(t,"resolution")?,hair:num(t,"hair")?,reach};
     Ok(Trimming {tool,path:rtrajectory(field(&meta,"trajectory")?)?,roll:pair(&meta,"roll")?,candidates,given:rgivens(field(&meta,"given")?)?,

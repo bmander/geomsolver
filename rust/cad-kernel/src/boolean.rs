@@ -2633,9 +2633,17 @@ pub fn along_one_another(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64)
 }
 
 /// Whether a curve comes nowhere near the box `[lo, hi]` (a far crossing of two nearly parallel
-/// meridians): a line clipped by the box's slabs to nothing, or a closed curve far larger than
-/// the box with none of its samples in it.
+/// meridians), proved: a line clipped by the box's slabs to nothing; any other curve far faster
+/// than the box is wide, none of its samples over its own parameter in the box, and its
+/// enclosures (`enclose`) over its stretch, halved where one reaches the box, each proved clear of
+/// it within `FAR_PIECES` of them. A sample is no proof: a plane through a screw's axis cuts the
+/// sheet a cone's contact ruling screws into next to the cut's pole, where the ruling runs nearly
+/// parallel to the plane, so the whole of the cut on the sheet's patch is a ten-thousandth of its
+/// parameter wide and no sample lands on it (brep-bench's frustum screwed across a ring sector:
+/// the groove's walls left uncut by the sector's end at polar angle 0, and the cut kept wrong).
+/// A stretch whose enclosure is unbounded (a pole) or measured, not proved, is never far.
 fn far(c: &Curve,lo: V,hi: V) -> bool {
+    use crate::enclose::Enclosed;
     match *c {
         Curve::Line {p,d} => {
             let (mut t0,mut t1) = (f64::NEG_INFINITY,f64::INFINITY);
@@ -2646,10 +2654,31 @@ fn far(c: &Curve,lo: V,hi: V) -> bool {
             }
             t0 > t1
         }
-        _ => c.speed() > 1e3*(1.+norm(crate::util::space::sub(hi,lo)))
-            && !(0..256).any(|j| { let q = c.point(TAU*j as f64/256.); (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]) }),
+        _ => {
+            if !(c.speed() > 1e3*(1.+norm(crate::util::space::sub(hi,lo)))) { return false }
+            let Some([a,b]) = c.period().map(|p| [0.,p]).or_else(|| super::query::curve_domain(c)) else { return false };
+            let inside = |q: V| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
+            if (0..=256).any(|j| inside(c.point(a+(b-a)*j as f64/256.))) { return false }
+            let mut stretches = vec![[a,b]];
+            let mut left = FAR_PIECES;
+            while let Some([s,t]) = stretches.pop() {
+                let p = c.enclose([[s,t]]);
+                if !p.proved || !p.bounded() { return false }
+                if (0..3).any(|k| p.at[k].lo() > hi[k] || p.at[k].hi() < lo[k]) { continue }
+                if left < 2 { return false }
+                left -= 2;
+                let m = 0.5*(s+t);
+                if !(m > s && m < t) { return false }
+                stretches.push([s,m]);
+                stretches.push([m,t]);
+            }
+            true
+        }
     }
 }
+
+/// How many of a curve's enclosures `far` may read past its first in proving it clear of a box.
+const FAR_PIECES: usize = 256;
 
 /// A curve's stretches between the points on it (`ts`, each a parameter and a vertex), which are
 /// sorted along it: a closed curve's from each to the next and from the last round to the first,
@@ -3182,7 +3211,30 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
         at.push(c.point(s));
     }
     roots.sort_by(|x,y| x.0.total_cmp(&y.0));
-    Meets::At(match searched { Some(found) => onto(c,found,&roots,tol),None => roots })
+    Meets::At(match searched {
+        Some(found) => { let speed = c.speed().max(1e-300); with_crossings(onto(found,&roots,speed,tol),&roots,speed,tol) }
+        None => roots,
+    })
+}
+
+/// **The search's roots, and every crossing of a known meeting it left** (`on_known`): a crossing
+/// `exact` read off the meeting — the edge passing within `ON_CURVE` tolerances of a curve lying on
+/// both surfaces, inside both stretches — is a point of the edge on the surface whatever the
+/// search read, and is kept where no root of `roots` stands within `onto`'s reach of it along the
+/// edge. A touch is a double root, which no search proves by a change of sign (#880, brep-bench's
+/// `swept/box-screwed-inside-a-tilted-rod`: the seam of the cylinder the box's inner face's contact
+/// line screws, crossed by the helix the screwed sheet of that face's level edge touches it along,
+/// a turn apart three times — the search read one, the other two were left, the helix laid across
+/// the seam with no vertex there, and the face's pieces either side of the seam spliced into one
+/// whose second loop turned the wrong way).
+fn with_crossings(mut roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol: f64) -> Vec<(f64,bool)> {
+    let read = roots.len();
+    for &(x,touch) in exact {
+        if roots[..read].iter().any(|&(s,_)| (s-x).abs()*speed <= onto_reach(touch,tol)) { continue }
+        roots.push((x,touch));
+    }
+    roots.sort_by(|x,y| x.0.total_cmp(&y.0));
+    roots
 }
 
 /// **The stretches of the edge `c` over `t` a meeting `g` over `domain` runs along** (`on_known`):
@@ -3226,15 +3278,18 @@ fn run_along(c: &Curve,t: [f64;2],g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f
 /// sheets of a sweep crossing along a path at a degree: an edge crossing one where it crosses the
 /// other is read by the search that tolerance over the sine off the path, which a given meeting
 /// takes no vertex from — the drum's end rim's two fans, screwed through whole turns, sharing the
-/// path of the rim's points a turn's tenth apart.)
-fn onto(c: &Curve,roots: Vec<(f64,bool)>,exact: &[(f64,bool)],tol: f64) -> Vec<(f64,bool)> {
-    let speed = c.speed().max(1e-300);
+/// path of the rim's points a turn's tenth apart.) `speed` is the edge's (`Curve::speed`).
+fn onto(roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol: f64) -> Vec<(f64,bool)> {
     roots.into_iter().map(|(s,touch)| {
-        let within = if touch { 1e4 } else { 1e3 }*tol;
+        let within = onto_reach(touch,tol);
         exact.iter().map(|&(x,_)| x).filter(|x| (x-s).abs()*speed <= within)
             .min_by(|x,y| (x-s).abs().total_cmp(&(y-s).abs())).map_or((s,touch),|x| (x,touch))
     }).collect()
 }
+
+/// How far along an edge a root is read as a known meeting's crossing (`onto`, `with_crossings`):
+/// `1e3` tolerances, a touch — placed only to the square root of the tolerance — `1e4`.
+fn onto_reach(touch: bool,tol: f64) -> f64 { (if touch { 1e4 } else { 1e3 })*tol }
 
 /// **Where a branch stopped beside a touch along an edge joins it** (#880 Q1b): along the edge the
 /// two surfaces touch, one's distance from the other a distance `d` across it is `d²(c(s) + O(d))`
@@ -3812,20 +3867,22 @@ fn stretch_in(c: &Curve,(lo,hi): Box3,pad: f64) -> Option<[f64;2]> {
 fn ends_on_one_another(curves: &[super::geom::Curve],crossed: &mut [Vec<V>],tol: f64) {
     use super::geom::Curve;
     for i in 0..curves.len() {
-        // a traced curve's ends, or an open spline's (a meeting given as several curves, one
-        // reaching another: a ring's sheet crossing into the tool beside the rim it touches along,
-        // `swept::rings::traces`)
-        let ends = match &curves[i] {
-            Curve::Traced(t) if !t.closed => [t.pts[0],t.pts[t.pts.len()-1]],
-            Curve::BSpline(b) if curves[i].period().is_none() && curves.len() > 1 => { let [t0,t1] = b.domain(); [b.point(t0),b.point(t1)] }
+        // a traced curve's ends, or an open spline's where it reaches another of the meeting's
+        // curves (a meeting given as several curves, one reaching another: a ring's sheet crossing
+        // into the tool beside the rim it touches along, `swept::rings::traces`) — a spline's end
+        // that reaches none is where the meeting leaves the faces, no crossing: taken as one, the
+        // half drum leaning to a turn's axis turned 100° left a cap's piece and its ring's unparted
+        // and was built 1% short (#880)
+        let (ends,reaching) = match &curves[i] {
+            Curve::Traced(t) if !t.closed => ([t.pts[0],t.pts[t.pts.len()-1]],false),
+            Curve::BSpline(b) if curves[i].period().is_none() && curves.len() > 1 => { let [t0,t1] = b.domain(); ([b.point(t0),b.point(t1)],true) }
             _ => continue,
         };
         for p in ends {
+            let on: Vec<usize> = (0..curves.len()).filter(|&j| j != i && distance(curves[j].point(curves[j].inverse(p)),p) <= 8.*tol).collect();
+            if reaching && on.is_empty() { continue }
             crossed[i].push(p);
-            for (j,c) in curves.iter().enumerate() {
-                if j == i { continue }
-                if distance(c.point(c.inverse(p)),p) <= 8.*tol { crossed[j].push(p) }
-            }
+            for j in on { crossed[j].push(p) }
         }
     }
 }

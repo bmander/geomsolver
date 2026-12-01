@@ -144,6 +144,62 @@ fn a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume() {
     assert!((volume(&cut)-expected).abs() <= 10.*tol,"{} against {expected}",volume(&cut));
 }
 
+/// The tunnel of `a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume` turned rigidly so
+/// that the rod's axis is `w` (unit) and the box's `x` is `u` (made square to `w`): the rod of radius
+/// 5 from the origin to `length w`, less what the box screwed `turns` about `w` passes through.
+fn tilted_tunnel(u: [f64;3],w: [f64;3],length: f64,turns: f64) -> gcs_core::brep::topo::Brep {
+    use gcs_core::brep::geom::Frame;
+    let w = unit(w);
+    let u = unit(std::array::from_fn(|k| u[k]-gcs_core::space::dot(u,w)*w[k]));
+    let rod = gcs_core::brep::build::prism(&gcs_core::brep::build::disc([0.;3],w,5.),0.,length).unwrap();
+    let tool = block([2.5,-0.5,2.],[3.5,0.5,3.]).moved(&Frame::new([0.;3],w,u).placing());
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:w,ratio:1.,advance:4.});
+    let tol = gcs_core::brep::geom::tolerance(rod.size());
+    gcs_core::brep::swept::closed::cut_from(&rod,&tool,&path,[0.,turns*std::f64::consts::TAU],rod.size(),tol)
+        .unwrap_or_else(|e| panic!("the tunnel about {w:?} not cut: {e:?}"))
+}
+
+/// The tunnel's volume, by Gauss–Legendre (`a_box_screwed_inside_a_rod_is_…`), and its area as
+/// brep-bench settles it (`swept/box-screwed-inside-a-rod`: cad-kernel's and OCCT's, within 7e-11).
+const TUNNEL: (f64,f64) = (1522.316218922409,961.1374881545);
+
+/// `cut`, the tunnel turned, held to `TUNNEL`: its volume within ten tolerances, as untilted, and
+/// its area within a part in 10⁹.
+fn is_the_tunnel(cut: &gcs_core::brep::topo::Brep,what: &str) {
+    let (v,a) = (volume(cut),total_area(cut));
+    let tol = gcs_core::brep::geom::tolerance(cut.size());
+    assert!((v-TUNNEL.0).abs() <= 10.*tol,"{what}: volume {v} against {}",TUNNEL.0);
+    assert!((a-TUNNEL.1).abs() <= 1e-9*TUNNEL.1,"{what}: area {a} against {}",TUNNEL.1);
+}
+
+/// **A box screwed inside a tilted rod is the tunnel turned** (#880, brep-bench's
+/// `swept/box-screwed-inside-a-tilted-rod`): the rod and tunnel above turned so the axis is
+/// `w = (1, 2, 2)/3` and the box's `x` is `u = (2, −2, 1)/3`, held to the untilted tunnel's volume
+/// and area. Refused at 0.29.1 (`face 11: loop 1 turns the wrong way`): the cylinder the box's inner
+/// face's contact line screws has its seam where its frame's `x` stands, an eighth of a turn past
+/// the box's first contact, and the helix the screwed sheet of that face's lower edge touches it
+/// along (a given meeting) crosses the seam three times. The edge was read against the sheet by
+/// the search for where it meets it, which reads a touch by no change of sign, and the crossings of
+/// the given helix were only where the search's roots were snapped: the search read the middle
+/// one, the helix was laid across the seam twice with no vertex there, and the face's two pieces
+/// either side of the seam were spliced through it into one face with two outer loops
+/// (`boolean::with_crossings`). Untilted, the seam stands on the first contact line.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, #880: the bench's tilted tunnel, 15 s")]
+fn a_box_screwed_inside_a_tilted_rod_is_the_tunnel_turned() {
+    is_the_tunnel(&tilted_tunnel([2.,-2.,1.],[1.,2.,2.],20.,2.),"the bench's");
+}
+
+/// **The tilted tunnel an ulp moved and turned a little more** (#880): the bench's axis with its
+/// last component an ulp larger — refused at 0.29.1 as the bench's was — and the box turned a
+/// thousandth of a radian about it, its seam's crossings elsewhere; each the tunnel.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, #880: two tilted tunnels, 30 s")]
+fn the_tilted_tunnel_an_ulp_moved_and_turned_a_little_more() {
+    is_the_tunnel(&tilted_tunnel([2.,-2.,1.],[1.,2.,2.0000000000000004],20.,2.),"an ulp moved");
+    is_the_tunnel(&tilted_tunnel([2.002,-1.999,0.998],[1.,2.,2.],20.,2.),"turned a thousandth");
+}
+
 /// brep-bench's `swept/fine-thread-with-sharp-crests` (#1004): the rod of radius 5 about z from
 /// z = 0 to `length`, threaded by a bar 0.9 thick screwed about z at a lead of 1 from half a turn
 /// below it to half a turn above, so the groove's turns meet and leave sharp crests: its volume,
@@ -1270,6 +1326,35 @@ fn a_drum_screwed_across_a_ring_sector_bores_its_helical_groove() {
     let cut = cut_from(&sector,&tool,&path,roll,0.002,1e-6).unwrap();
     let expected = PI/3.*80.-PI/3.*(20.+0.5/TAU*PI);
     assert!((volume(&cut)-expected).abs() <= 1e-8*expected,"{} against {expected}",volume(&cut));
+    agrees_cut_over(&cut,&sector,&tool,&path,roll);
+}
+
+/// **A frustum screwed across a ring sector mills its tapered groove** (#880, brep-bench's
+/// `swept/frustum-screwed-across-ring-sector`, as its entry builds it): the frustum of radius 0.4
+/// at −0.6 widening to 1 at 1.4 about the upright line through (10, 0), screwed about z rising 2 a
+/// turn from −140° to +140° across the sixth of a ring 8 to 12 across and 2 high, cut on one
+/// arrangement. The groove's walls are its contact rulings' patches, each nearly radial, so the
+/// sector's end through the axis at polar angle 0 cuts each beside its cut's pole: a sheet cut a
+/// ten-thousandth of its parameter wide on the patch, which the Boolean once read as far from
+/// both faces by samples that missed it and, at the other end, as shorter than the tolerance by a
+/// speed read nought — the walls left uncut there, and the build judged wrong
+/// (`Unbuilt::Wrong`). Held to the bench's settled volume and area (OCCT's and next.BREP's mean,
+/// agreeing to 9e-10 and 3e-9) to 1e-6, and to membership at seeded points.
+#[test]
+fn a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove() {
+    use gcs_core::brep::build::{cone,revolve,Profile,ProfileEdge};
+    use gcs_core::brep::swept::closed::cut_from;
+    let rect = [[8.,0.,-1.],[12.,0.,-1.],[12.,0.,1.],[8.,0.,1.]];
+    let profile = Profile {origin:rect[0],normal:[0.,-1.,0.],names:Vec::new(),loops:vec![(0..4).map(|k| ProfileEdge::Line {a:rect[k],b:rect[(k+1)%4]}).collect()]};
+    let sector = revolve(&profile,[0.;3],[0.,0.,1.],60f64.to_radians()).unwrap();
+    let tool = cone([10.,0.,-0.6],[0.,0.,1.],0.4,1.,2.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:2.});
+    let roll = [-140f64.to_radians(),140f64.to_radians()];
+    let tol = gcs_core::brep::geom::tolerance(sector.size().max(tool.size()));
+    let cut = cut_from(&sector,&tool,&path,roll,0.004,tol).unwrap_or_else(|e| panic!("not cut: {e:?}"));
+    let (expected,area) = (65.20000349,160.46377052);
+    assert!((volume(&cut)-expected).abs() <= 1e-6*expected,"{} against {expected}",volume(&cut));
+    assert!((total_area(&cut)-area).abs() <= 1e-6*area,"area {} against {area}",total_area(&cut));
     agrees_cut_over(&cut,&sector,&tool,&path,roll);
 }
 
@@ -2443,7 +2528,7 @@ fn two_sheets_meeting_a_cylinder_in_one_helix_split_it_once() {
 /// `b = asin(8/ρ)`): the helices reach `2 + 2kb` (the two pieces' reaches overlap, `k a < 1`), and
 /// their stretches total `4b − 4k a²`, the gap filled where a helix meets both. Each term is
 /// `∫ ρ f(ρ) dρ` in closed form.
-fn screwed_bar_volume(theta: f64) -> f64 {
+pub(crate) fn screwed_bar_volume(theta: f64) -> f64 {
     let k = BAR_LEAD/std::f64::consts::TAU;
     let root = |c: f64,r: f64| (r*r-c*c).sqrt();
     let acos = |c: f64,r: f64| r*r/2.*(c/r).acos()-c/2.*root(c,r);

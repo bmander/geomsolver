@@ -487,6 +487,11 @@ a concave corner is, by the chord between points of the two halves beside it); a
 where an arc meets a side at an angle, which the kernel builds as the conic its plane and cone meet
 in (#962) and the class pairs no corner of (T1, G8, `swept::read`'s `Tool::read`; and the cutter,
 whose sections are no blends of its ends: `drafted_tools::a_drafted_tool_the_class_does_not_read_is_refused`).
+The corner is read by its curve, a conic — one quadratic span, rational or not — between a plane
+and a cone or two cones: two cones about parallel axes of different half-angles meet in no conic,
+and a hypoid's crown space (its outer crown and its neighbour) is read as it was before #962, its
+gear admitted (`hypoid_machine::the_pair_retargeted_finds_its_shift`, slow tier; refused from
+2026-11-21 to #880 for any spline edge there).
 The faces are named as the B-rep names them (`read::named`: the solid's key and the face's own, a
 dot between), so a prism's caps are `far` (at its least height) and `near`, not the drawing's
 `start` and `end`, and a corner names its faces in the B-rep's order.  Three notes F1a's review
@@ -812,7 +817,16 @@ grid over its domain and at each cell's own points past the one that classified 
 exact point location is read against the sweep's membership (cut from a blank, against "in the
 blank and no member"), and a boundary turned inside out (volume below nothing) is caught too; a
 disagreement is `Unbuilt::Wrong {at, held}`, the witness point, never a solid
-(`swept_closed::a_solid_built_wrong_is_refused_at_a_witness`). Point location is certified for
+(`swept_closed::a_solid_built_wrong_is_refused_at_a_witness`). **Its boundary is read where it
+stands** (#880 K1): at a 2 × 2 grid of each face's own points (those its point location places on
+the face), a point a hair either side along the outward normal (`1e-4` of the solid's size, at
+least 64 tolerances) is judged as every other — so a face off the swept boundary is refused
+wherever it stands, where the grid over the domain reads a wrong part only by its volume. The bull
+nose along a line, an arc and a line, built 0.70 over its sweep of 1523.47 (one part in 64 000 of
+its box) and passed, is kept whole (`tests/swept_door/bull-nose-built-wrong.json`, `swept::dump`
+writing a trace by its surfaces and its points) and refused `Wrong` a hair inside a face of it,
+judged again apart from its build with no witness of its cells
+(`swept_door::the_judge_refuses_the_bull_nose_built_wrong`). Point location is certified for
 every surface the class emits (`query::curve_surface`'s certified readings: a plane, a cone, a
 torus and a conic turned as polynomials along the line, a level rim's sheet on one unknown, any
 other swept or B-spline sheet by the three-unknown search, `util::isolate`;
@@ -1092,6 +1106,57 @@ the three are built alike, to their volumes and their STEP files, in about a min
 builds through its fan to the meridian's own reading within 1e-5 of the volume
 (`swept_slid::a_round_meeting_a_sharp_rim_at_a_lean_builds_through_its_fan`), its admission
 (`closed::reads`) still refusing it as `Curved` at the rim.
+
+**The front door, `swept::sweep(tool, path, roll, tolerance)`** (#880 T6, P1; `swept/door.rs`):
+the closed solid the tool fills over the roll, and nothing else — no argument, row or refusal of it
+names a blank; subtracting is the ordinary Boolean's (`boolean::combined`, `Op::Cut`). It asks the
+blank-free roads `closed::closed` asks with no blank, in that order, by what the tool and the motion
+are: a whole turn by its quotient's closed form (`turned_whole`, a convex polyhedral tool) or its
+shadow (`shadow::turned`); a slide, a turn, a screw or a path of pieces of them by the arrangement
+of the closed class's candidates; under a constant twist, a tool that class refuses as `Curved` or
+`Folded` by the contact's road, trimmed by membership; a motion keeping a plane by `planar_solid`
+(a prism) or `upright` (an upright tool of revolution); any other motion by K2's sheet
+(`patches`, a convex solid of revolution), the general road (`general`, a polyhedral tool, trimmed)
+or the ring road and then the tube road (`rings`, `tube`). Every build is judged by its road as
+before; the refusal returned is the one that names what stops the sweep (the closed class's where
+the contact's road refuses too), an `Unbuilt` with its witness — `Curved`, `Folded`, `Returns`,
+`Unsettled`, `Budget`, `Wrong` — and `Failed` before anything is read for a tool with no face or a
+roll or a bar that is no number. **The bar is the door's** (`door::bar`): a thousandth of the
+least radius the tool holds, its round faces' and its curved edges' (a circle's radius, any other
+curve's least radius of curvature read at 64 points along it), or of its size where it holds none;
+a caller with a bar of its own calls `closed::closed`. The spline bar screwed through the rod is the bar's
+gate: at a thousandth of its size (0.0184) the contact's road refuses it `Curved`, at a thousandth
+of its section's tip's radius of curvature (6.6e-4) it builds the solid the bench's 0.01 did.
+`cut_from`, `dispatch::sweep` and the blank-scoped classes stay beside it, #699's. Gate:
+`swept_door` — one case per road held to a volume made apart from the build (a block turned whole
+to its annulus; the leaning V wheel turned whole to its shadow's integral and to the shadow called
+directly; a block slid aslant to its zonotope; the leaning torus screwed and cut from its rod to
+1460.6300031715 and to the contact's road called directly; the rack's tooth cut from its blank to
+9042.502788955; a ball turned, read as any motion, to Pappus's volume; the tumbling cube to a Monte
+Carlo of the definition and to `closed`, slow tier), the bar's rule, and one refusal of each kind
+it can be asked into. **What it does not yet build that `cut_from` does** is measured case by case
+in docs/swept-solid-design.md §14: a toolpath of many pieces (`pieces::cut` cuts piece by piece);
+a sweep built only within a blank's reach (`clipped_road`, the general road's and the rack's
+reach, the ring entered by depth). The bull nose along a line, an arc and a line, built 0.70 over
+its sweep and passed by the judge until #880 K1 (the meetings at its joins, brep.md's
+`tube_along_torus` and `tori_touching`), is built to its closed form `∫ (2ρL + πρ²) dz` to 1e-9
+(`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`), its turn
+alone from the pose its path places it at to Pappus's
+(`swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`). **A path of pieces
+with a screw among them is its pieces' sweeps united** (#880 K1, `closed::united`): where every
+piece over the roll is a constant twist or one taken up where the piece before it left the tool
+(`Trajectory::Placed`), and one is no slide or turn, each is swept alone over its stretch of the
+roll by the road that takes it (`closed::build`, judged there; a placed one as the placed tool
+under its twist), the sweeps united in the path's order by the ordinary Boolean
+(`boolean::combined`, `Op::Union`) — the sweep over a concatenated roll being the union of the
+sweeps over its stretches, and two pieces meeting where both hold the tool at their join — and the
+union judged against the whole path's membership over a box a tenth of its size past it; cut from
+a blank, the union cut. A path of slides and turns alone stays on the one arrangement. Gate:
+`swept_door::a_square_thread_with_a_run_out_through_the_door_is_its_sweep` (slow tier), #886's bar
+screwed 990° about z rising 6 a turn and slid 3 straight out along its length: the union to the
+screw's closed form, the slide's new part and what of it the screw holds by a helix's entry into
+the bar's arc integrated over its section, to 1e-8, and cut from the rod to brep-bench's settled
+1364.02421385 and 822.6335769893.
 
 **A slide through a blank, by its shadow** (`swept::through`): what the closed class refuses as
 `Curved` or `Folded` under a slide that carries the tool from wholly before the blank to wholly past
@@ -1442,12 +1507,18 @@ held to 1e-6 of its volume read in helical coordinates by the leaning block's me
 along `ψ` (`swept_closed::screwed_stadium_volume`, itself held to the frustum's own volume unscrewed
 and to the drum's closed form), which a Monte Carlo of the definition read directly over the roll
 holds in turn, and to membership; it builds in about seven seconds
-(`swept_closed::a_frustum_screwed_beside_the_axis_closes_into_its_helical_sweep`). Not built yet,
-each refused by name, never returned wrong (#780 C2, open): a patch cut from a blank — crossing a
-plane through the axis a contact ruling, turned only a little off it, nearly lies in it, and one of
-a patch's pieces in a plate is read as having no inside — so no drawn example cuts a cone screwed
-from a blank yet; and a drafted prism under a screw, its round ends cones and its flat sides
-leaning planes ("a plane's pieces do not close"). The native path refuses it by name, as every
+(`swept_closed::a_frustum_screwed_beside_the_axis_closes_into_its_helical_sweep`). **Cut from a
+blank whose planes pass through the axis**, a contact ruling turned only a little off such a plane
+nearly lies in it, and the plane cuts its patch beside the cut's pole, a ten-thousandth of its
+parameter wide on the patch: that cut is read on its patch and dropped as far only by proof
+(brep.md, `SheetCut::on_patch`, `boolean`'s `far`; #880), so brep-bench's frustum screwed 280°
+across a ring sector is cut on one arrangement to the bench's settled volume and area within 1e-8
+(`swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`), where its
+groove's walls were left uncut by the sector's end and the build was judged wrong. Not built yet,
+refused by name, never returned wrong (#780 C2, open): one of a patch's pieces in a plate is read
+as having no inside, so no drawn example cuts a cone screwed from a blank yet; and a drafted prism
+under a screw, its round ends cones and its flat sides leaning planes ("a plane's pieces do not
+close"). The native path refuses it by name, as every
 closed sweep.
 
 **Which road a body takes (#699 D, decided):** where a class admits a sweep, its blank-scoped sheet
@@ -1994,9 +2065,24 @@ simplicity, its volume `2π² r² |n · (c × z)|`, the dump, a line's crossings
 implicit form; `…::the_meetings_where_a_flat_end_at_an_end_pose_holds_its_rim_are_exact`), and the
 two failures the part turn met kept reduced (`…::a_flat_ends_side_at_an_end_pose_and_its_rims_ring_are_arranged`,
 the loop dropped as no edge; `…::a_plane_cutting_a_rims_ring_across_its_meridians_start_closes`, the
-trace stalled at the meridian's start). **Refused by name, never built wrong**: the half drum turned
-part of a turn (`Unsettled`: where its arcs end at its cut, five candidates meet and a cell is
-thinner than the mesh's sag; `…_is_cut_right_or_refused_by_name`, slow tier). A sharp circle
+trace stalled at the meridian's start). The half drum turned part of a turn is built, to `Θ/2π` of
+its whole turn's and its own volume within 1e-9 (`…_turned_part_of_a_turn_is_built_whole`), and
+held to membership and a Monte Carlo of the definition (`…_is_cut_right_or_refused_by_name`, slow
+tier; refused `Unsettled` where a cell is thinner than the mesh's sag, never built wrong). From
+2026-11-08 (K2 step 6, `boolean`'s `ends_on_one_another`) until #880 it was built 1% short
+(38.214 against 38.592), past the judge: an open spline of a given meeting — a level cap's meeting
+with a contact's turned surface, ending where it leaves the faces — was taken as crossed at its own
+end though it reaches none of its meeting's other curves, a piece of the end pose's flat end and of
+its rim's ring were left unparted, one cell held each on both sides, and that cell, classified by its
+first point, was outside whole with 0.38 of it within the sweep. A spline's end is a crossing now
+only where it reaches another of its meeting's curves, and **a bounded cell holding a closed
+candidate's face on both sides, membership differing a hair either side of it, is refused**
+(`Unsettled` at the face, `closed`'s `arranged`): a closed solid's face parts its inside from its
+outside, so such a face is a meeting the arrangement missed, the cell straddling the swept boundary,
+and no one point's membership the cell's. (A sheet's piece run past what it bounds is held so
+rightly, as the frustum screwed beside the axis holds one; and a closed candidate's piece with
+membership one either side, as the drum and the frustum slid aslant hold: each is built right.)
+Without the spline's end mended the half drum is refused so, at its ring, not built short. A sharp circle
 leaning to a screw's axis the closed class refuses (`Curved` at the circle: its sheet meets the ball
 at an end pose and the ball's pipe in curves not given in closed form), and the contact's road builds
 it (`swept_closed::a_ball_with_a_flat_screwed_is_swept_through_the_contacts_road`, #880 Q1b).
@@ -2162,22 +2248,87 @@ bound, `v(m)` the carried point's own velocity and `A` its acceleration bound wh
 `hypoid-gear-cut-by-its-pinion` is built (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`, slow:
 its volume and area cadrs's within 7e-10 and 2e-9), in 59 s on four cores (156 before the trim within
 the reach first, the judge's mesh and the pairs across the cores), within the bench's two minutes.
+**A plane face sliding in its own plane at an instant** (#1040, `general::slides`, `Tool::first`,
+`rate2`): any rigid motion may pass an instant where a plane face's normal lies along the twist's
+axis and the face moves nowhere off its plane, `n × ω = 0` and `n · v₀ = 0` — the face's `n · v`,
+`n · v₀ + x · (n × ω)`, nought all over it (the straight bevel's toe and heel, square to the pitch
+line, the instantaneous axis as the tooth passes the middle of its mesh). Either side its
+characteristic line pivots through the instant, its way `n × (n × ω)` turning over, and its fold
+`F″` changes sides: at `s₀ + σε` the line is `F″`'s limit line `{F″ = 0}` moved by `O(ε)`, and `F″`
+along it `½ σ ε F‴`. Found per face where its way, read at `LOOKS` places, turns past a right angle
+between two, halved while one half still turns over, to neighbouring numbers or a reading at the
+rounding (a way turning fast but not over is no slide), with `n · v₀` nought there to a trillionth of
+its terms (else the face moves off its plane and touches nothing); refused by name where `n · v`
+is nought at two neighbouring readings (sliding over a stretch, not at an instant) or the rate gives
+no line. **The instant is read as its limits**: the roll's events found between each two slides,
+each stretch's ends read from within it (`side_of`), the sliding face's `n · v` there its first
+rate turned to the side read from, `σ (n · v₀′ + x · (n × ω′))` (so its roots, line and signs are
+the limits of the instant's own), its fold `σ F‴`, `F‴ = −n · (v₀″ + ω″ × x) + 2 n · (ω′ × v(x))`
+(`ω ∥ n` drops the rest), the twist's second rate `[[V, ξ], ξ]` for one turn seen from another, else
+Richardson's; and the face's wall parted there, one bearer either side. **The face posed at the
+slide is a candidate**: its plane stands still to first order, and where `F″ > 0` over it — the part
+of the face beyond the line both walls come to — neither neighbouring instant holds it, a piece of
+the boundary as the tool's faces at the roll's ends are; given its meeting with each bearer, its
+walls either side touching it along their rims there, its edges' fans crossing it along theirs
+(read either side of the instant), any other where they cross. **Its walls either side meet only at
+the fold both come to there**, `P*`, tangent (each wall's fold rail runs into the other there, a
+search the trim refused): given their crossings off both rims (`beside_rails`), none for the bevel.
+**A stretch's end read wholly buried** where the stretch holds a chord of the face — a plane through
+a fixed point of the motion, its wall a cone whose `F″` is homogeneous along each generator, the
+whole line's fold passing at once (the bevel's flank at `t = 0.1219`), its end standing on the fold's
+rounding — has its part kept read a grain within (`kept`, the same instant as the tolerance reads
+it, #942 F6); whether its fold lies within its reach (`folded`, where a wall's sheet is parted) is
+read at the instant itself, as before (read a grain within, the hypoid's fold scan parted its walls
+elsewhere and its trim refused in the test profile, "a family's pieces do not close": #1038's knife
+edge, a reading of a stretch's end on the fold's rounding). Where the test profile refuses it (#880,
+read with `SOLVENT_BREP_DEBUG`): splitting a face family's wall by its meetings within the blank's
+reach (`boolean`'s `pieces_of_face`), an edge's fan's crossing with the wall (a fitted spline,
+#1039's) runs from the wall's lower rim to the corner where its fold rail meets its upper rim,
+tangent to the rail there. At that node the rail's way back and the crossing's way out read
+3.5e-3 rad apart, each at its own part of its length (`first`) — past `TANGENT_TIE`, so not read
+again at one length — and the crossing's end stands 1.6e-8 off the rail's corner in `u`; the walk
+turns onto the upper rim rather than back down the crossing, and the sliver between them does not
+close. Which way that tie reads is the knife edge: the corner reached by two formulas (`kept`'s
+`t` and `Tool::point(End::Fold)`), compared by ways read at different lengths beside a fold. Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
+bevel's two caps at `t = 0`, each line through the foot of O and the limit of the lines past it; the
+hypoid none; a block turned about its top's normal refused). **Not yet built**: brep-bench's
+`straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls
+toward the instant (its memory growing past the machine's) and now reads its candidates in about
+three minutes on a loaded machine; its trim within the blank's reach refuses "a family has a hole
+in no piece" — on a cap's wall just past the slide, a cycle of its strip's end rim, a rail and the
+cap posed at the slide's crossing of it, which runs from `P*` to a corner of the strip at the next
+event, `(19.2646, 0.5277, 9.6381)` — and the whole's "a family's pieces do not close", some twenty
+minutes in all; and the fans' passes back through themselves (`crossed`) take most of the
+candidates' time.
 **A thread hobbing a wheel (`brep::swept::generated`, the rack's road):** a tool a screw carries onto
 itself — every face a screw's sheet of one generator (`Blend` under `Carry::Screw`), on one line at
 one rise, or a plane square to it, the generators one closed loop (`Thread::read`) — turned about
 that line (or screwed) seen from a turn is the endless thread slid along it at `δ = α − kρ`, wherever
 its ends play no part: the cylinder about its axis holding it meets the reach (a cylinder about the
-observer's axis, square to the thread's) within its length, read in closed form
-(`Thread::ends_clear`). Under the slide seen from the turn `n · V_t(x)` is affine in the roll, so each
+observer's axis, square to the thread's — or the ring of it past the blank's hole, `trim::Reach::Turned`'s
+`inner`, as near the axis as the blank comes less `HUGGED` of it, `closed::radial_least`) in one
+stretch along the thread's axis or two, each within its length or wholly past an end, one within,
+read in closed form (`Thread::stretches`, `Thread::ends_clear`). A point of the endless thread is
+the thread's only where the slide has carried it, at the instant it touches, between the ends
+(`Rack::exists`); no other is read as reaching. So the helicon's worm, its end at the plane through
+the face gear's axis (x = 0) within the cylinder the ring stands in but not within the ring, the
+band's stretch in the ring beside it wholly past that end, is the road's. Under the slide seen from the turn `n · V_t(x)` is affine in the roll, so each
 point of a face touches at one instant, read from the two twists at the roll's ends
 (`Rack::contact`), and a face's sheet is that point carried there, `M(t(x)) x`, exact at every point,
 nothing traced; a convex corner's fan is its point carried between the instants its two faces touch
 there, tangent to each face's sheet along that face's rail. Asked only where the roll is whole turns
 of the observer and whole leads of the slide (so the sweep is the endless motion's, no end pose
 bounds it, and the turn a lead on, `O(L/δ)`, carries the sheets of one tooth of the rack onto the
-next's) and the observer a turn. One tooth's elements that reach the reach in one window of the
-screw's turn (a point sliding along itself at no instant, its normal square to the rate, reaches
-nothing) are one candidate: fitted at degree 5 within a quarter of the tolerance on one grid along
+next's) and the observer a turn. Each run of one tooth's elements that reach the reach, in the
+section's order, over its own window of the screw's turn — the shortest arc of the period holding
+every turn at which one of them reaches (`generated::window_of`; a point whose `n · V` is the same at
+every instant is read as reaching nothing — where it vanishes throughout, the point sliding along
+itself at every instant, only sound while the line it lies on stays out of the reach) — is one candidate, asked first that over
+its window every point of each of its faces touches at an instant (the slope of `n · V` over the
+roll of one sign across the face: where it crosses zero the point touches at no instant and the
+sheet runs off along the endless roll) and each fan's two faces' slopes are of one sign (else the
+fan lies on the two rays outside its faces' instants, not between them), refused by name at a
+witness where not (`generated::touching`, read at `PREMISES` turns and points): fitted at degree 5 within a quarter of the tolerance on one grid along
 them — each element's sites across it and the run's along it halved only where a point between two
 misses, then graded so no span is more than twice a neighbour (`generated::refined`) — each two
 sharing their rail as one curve. **Charted by the observer's slices** (`generated::Slices`, as
@@ -2208,11 +2359,37 @@ about the observer's axis within the reach, read at its sheets' exact points, sp
 `CLEAR` of it either way, the copy is trimmed within its sector (`trim::Reach::Sector`), cut from the
 blank's sector (only where every face of the blank is one the turn keeps, `pattern::kept_by_turns`,
 the pattern's own test) and patterned round (`closed::sector_cut`); otherwise every copy is trimmed
-at once. The cylinder it reads within is the general road's (`closed::turned_reach`). `closed::k2` asks it
+at once. The cylinder it reads within is the general road's (`closed::turned_reach`), less the blank's
+hole where it has one (`closed::radial_least`: a lower bound, read off coaxial cylinders, coaxial
+cones' and square planes' edges, a plane the axis pierces — its loops winding about the axis's foot —
+and any other face reading zero). `closed::k2` asks it
 before anything else (a tool no thread, a motion no rack to it, or ends in the reach, is not its:
 `None`). Gates: `swept_generated::each_sheet_of_a_tooth_space_lies_on_the_worm_wheels_boundary`
 (a point of each of one tooth space's five sheets within the wheel read by the sweep's own
-membership a hair either side), `a_thread_whose_ends_reach_the_wheel_is_left_to_the_other_roads`; brep-bench's
+membership a hair either side), `a_thread_whose_ends_reach_the_wheel_is_left_to_the_other_roads`,
+`a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_never_touches` (the
+helicon's worm left to the others within the whole cylinder, taken within the ring and refused there
+by `touching`). **The helicon is not built** (`the_helicon_face_gear_is_hobbed_whole_by_its_worm`,
+ignored): its worm's crest and root touch only at x = 0, where the gear moves along the worm (their
+normals square to its axis), so its tooth space's floor is the crest corners' fans; and within the
+first run's window a flank has points whose normal is square to the motion's change over the roll,
+touching at no instant, across which the crest corner's fan turns to the two rays outside its
+faces' instants — no chart over the screw's turn holds it. The general statement this road is a
+case of charts by the thread's stations (the contact's place along the thread's axis, which the
+reach bounds): there every sheet is bounded and each fan runs between the turns at which its faces'
+`n · V` change sign at the station. And a third premise fails there: the crest's lowest line has
+`n · V = 0` at every instant (its normal square to every velocity of the motion), touching at every
+instant, not once: it slides along itself and sweeps each tooth space's flat floor at z = −2.5
+(`the_helicon_tooth_spaces_have_flat_floors_where_the_worm_is_lowest`: a fifth of the ring gone a
+hair above it), which the road reads as reaching nothing. The stations chart it (the crest's row at
+every station is that line) but not the worm wheel, whose crest touches at the one station x = 0
+over its whole face (its throat) and is charted only by the turn: neither chart is the other's
+special case, and the general statement charts each element over whichever its contact is a graph
+over. Not built. Its volume made apart from the build: cadrs's
+18610.42262365402, and a Monte Carlo of the definition (each point's search over the roll marched
+by steps its violation over a bound on its rate allows), 18610.72 ± 0.46 over nine million jittered
+points, 1.6e-5 from cadrs's; the definition is in the test tree (`swept_generated::helicon_removed`,
+`the_helicons_volume_by_its_definition_is_cadrss`, slow tier). brep-bench's
 `worm-wheel-hobbed-by-its-worm` is built (`the_worm_wheel_is_hobbed_whole_by_its_worm`, 9 s in the
 test profile: its volume and area cadrs's within 1.8e-9 and 3.1e-9, its 182 faces), built and
 written as STEP in 1.6 s on four cores, 12.7 MB (29 s and 108 MB before membership read a point's
@@ -3416,6 +3593,85 @@ and bounds this one as its partner (the crossed reverse member's sheet `−` has
 feature everywhere instead fragmented the crossed members' traces (the forward refused, the reverse
 9.8 s to 15.7 s). Built so it is 18.0818507296 against cadrs's 18.081851, every mesh vertex of it
 within 1.5e-7 of the sweep's boundary; the crossed members, held, are their files to the byte.
+
+**The near-orthogonal tumbles, built by the tube road** (brep-bench's
+`swept/tumbling-torus-near-orthogonal` and `…-thick`, tubes 0.08 and 0.16; gated by
+`swept_tumbles::the_near_orthogonal_tumble_is_built_by_the_tube_road` and
+`…the_thick_near_orthogonal_…`, the slow tier): the torus turned 1.01 of the roll about a line 0.02
+from its own axis, seen from a frame turning back the whole roll a degree from square, so its end
+poses stand 1.26e-3 apart, each end torus all but on the other, and the sweep is a shell about the
+surface the core circle sweeps. The ring road refuses both in its arrangement; the tube road builds
+both, 12 faces each, every face held to the boundary, their volumes cadrs's to 1.2e-8 (13.5124801990
+against 13.512480187) and 4.2e-7 (27.0249150120 against 27.0249145939). Four rules it took, each
+general:
+* **A far cover's least is settled in its basin where the reading's error would move its zero**
+  (`tube::Depth::least`, gated by `swept_tumbles::a_far_covers_least_is_settled_in_its_basin`):
+  `depth::cover` reads the least past a point's own contact only to its `within`, its instant
+  anywhere the depth is within that of the least, and the zero set is read in space, `f` over its
+  slope. Where the cover meets the chart at a grazing angle the slope is small, and a value off by
+  `e` stands the zero `e` over the slope off: the end torus meets the sheet `+` at the roll's start
+  8.8e-4 a unit from parallel, the least lies 3.9e-5 short of the roll's end and 1.7e-8 deeper than
+  the cover's reading there, and the rim's zero stood 1.9e-5 off the branch the march follows — no
+  step left it ("the zero set's march stalled"). So where the reading less the basin's least,
+  settled as `along` settles a branch, exceeds `within` times the depth's slope in space, the
+  settled least is the field's; elsewhere the reading stands. Settled everywhere, a least within the
+  rounding of the roll's end read as an instant just inside it moved the cover from the end pose to
+  a sheet there: the half turn's and the crossed reverse member's switches beside their rims were
+  refused ("its rim crossing not settled").
+* **A curve fitted short evenly is fitted again where it misses** (`faces::fitted_graded`, after
+  `fitted`'s 4096 even points): each interval whose quarters miss halved, and its neighbours where
+  they would stand more than twice as wide (`graded`, as a net's rows are). The double curve of the
+  sheet beside the roll's end with the other end's torus turns on a radius of 8e-5 within a run a
+  unit long, and 4096 even points fitted it only to 1.6e-5. A curve that fits evenly is fitted as
+  before, to the bit.
+* **The end poses' meeting ends at the vertex its end's role names** (`faces::met`): on the contact
+  circle a sheet's rim where the roll starts, at a switch to the end pose a sheet's rim where it
+  stops — the arc between the two is 2.9e-5 long, its switch and its end within one step of the
+  trace, and both its ends were read as the vertex nearest its one point.
+* **A window's cuts stand clear of every trim's chords** (`faces::windows`), not of its points
+  alone: the thick one's trim beside the roll's end ran 0.07 of a radian in one chord, and its
+  sheet's cuts stood inside it, across the trim, and the faces did not close.
+**Its time: the depth's bound from its second order** (`tube::Depth::second_order`, beside
+`Depth::bound`'s Lipschitz floor; gated by
+`swept_tumbles::the_depths_bound_holds_its_cells_beside_a_near_miss`). Along every rim, over the
+half of it the other end's torus does not cover, that torus stands inside the sheet by under 1e-3 —
+a near miss the length of the rim — and the Lipschitz floor `d(m) − within − reach` clears a cell
+only once its reach is under that gap: 5.2 and 6.2 million certified covers, 0.36 to 0.74 million
+cleared cells a half sheet. On a sheet or an end pose (no pinch, band or swallowtail disc), where
+the Lipschitz floor does not clear a cell, its depth is bounded from the second order: at each
+instant the tool's depth `D(y, τ) = g(M(τ)⁻¹ y) − r` has a unit gradient `n_τ` and a Hessian at most
+`K = max(1/g, 1/ρ)` (`g` the distance from the core circle, at least `r + min(0, d − within)` at
+every instant, less the reach; `ρ` from the axis, at least `R − g`, held above `R/2` over a window
+of the roll about the covering instant `τ_c`), so `D(x(u), τ) ≥ D(x(m), τ) + n_c · Δ − |n_τ − n_c| ϱ
+− K ϱ²/2`; `n_c · Δ` is bounded over the cell by the chart's rates (`Over::lambda`: the spine's or
+the end torus's first order at the middle, its bend — `|S_θθ| = R`, `|S_θt| ≤ Ω R`, `|S_tt|` from
+the middle's by its rates — and the tube's normal's turn); and the gradient turns over `δ` of the
+roll at most `(Ω + V/ρ) δ + (V_m δ + (A + V²/ρ) δ²/2)/g` — the point's motion across the meridian
+half-plane (`V_m`, its speed there at `τ_c`) at `1/g`, round the axis at `1/ρ`, the frame's spin
+`Ω`. Outside the window an instant loses at most the reach (1-Lipschitz). The far cover's least less
+that loss is proved over the middle's far stretches by the cover's own floors (`Tube::far_floor`),
+and the covering instant's own depth plus `λ + K ϱ²/2` is a ceiling. The cell's reach is no less
+than the chart's rates bound it (the nine points' chords fall short of its arcs), and the Lipschitz
+floor subtracts the cover's `within` (it did not: the reading is the least only to it). As the
+Lipschitz floor, both read the far cover of the middle's far stretches. Counts, the tube road alone
+(`tube_profile … build`, covers read and cleared cells by chart; the near-orthogonal pair on a
+loaded machine):
+
+| case | covers before → after | sheets' cleared cells before → after | volume (unchanged) | time before → after |
+|---|---|---|---|---|
+| near-orthogonal | 5 187 780 → 142 287 | 357 508 / 523 441 → 9 653 / 10 031 | 13.5124801990 | 352 s → 12.7 s |
+| near-orthogonal-thick | 6 184 367 → 154 163 | 361 626 / 735 112 → 12 140 / 12 652 | 27.0249150120 | 561 s → 15.6 s |
+| tumbling torus | 18 515 → 22 085 | 216 / 323 → 508 / 1 126 | 25.2750727787 | 3.4 s → 3.8 s |
+| half turn | 25 442 → 26 775 | 31 / 67 → 33 / 67 | 12.2377154878 | 4.3 s → 5.4 s |
+| eighty | 6 207 → 6 222 | 29 / 39 → 29 / 40 | 10.9393141712 | 1.6 s → 1.2 s |
+| full turn | 80 237 → 85 476 | 856 / 1 370 → 1 539 / 1 370 | 23.6738858153 | 15.3 s → 13.2 s |
+| thin | 152 488 → 153 076 | 574 / 8 821 → 750 / 8 787 | 0.6963027945 | 51.5 s → 47.5 s |
+| crossed forward | 60 395 → 73 942 | 278 / 1 208 → 278 / 1 209 | 16.6109998153 | 8.1 s → 11.2 s |
+| crossed reverse | 62 056 → 63 606 | 785 / 735 → 786 / 735 | 13.7898471844 → …845 | 16.8 s → 22.7 s |
+
+The crossed members are pinched (the second order is not read there): theirs is the Lipschitz floor's
+`within` alone. Where a reach proved over the cell is longer than the nine points' chords (the tumbling
+torus, the full turn) the cheap floor clears fewer cells, and the second order clears most of them.
 
 **A ring's sweep read for depth by sampling** (#942, the depth trim, `swept::depth::Sampled`:
 the reading for a path that encloses nothing, no proof; where the path encloses its motion,

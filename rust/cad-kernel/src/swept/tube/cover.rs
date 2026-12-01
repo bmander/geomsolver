@@ -131,10 +131,11 @@ impl Point<'_> {
 struct Span { lo: f64,hi: f64,mid: Read,floor: f64 }
 
 impl Tube<'_> {
-    /// **How the point `x`, its own instant `own`, stands under the sweep** (`Reading`), its depth
-    /// read to `within` (the module's march and search). None where the motion gives no bound on
-    /// the point's speed or acceleration, or where a pose is not read.
-    pub(super) fn certified(&self,x: V,own: f64,within: f64) -> Option<Reading> {
+    /// **The point `x`'s far stretches of the roll** (`certified`'s march): past the top of its own
+    /// contact each way, to the roll's end — none each way where the own contact climbs to the end.
+    /// The point read with its bounds, and the first step (the rounding's share of the roll). None
+    /// where the neighbours hold it, where the motion gives no bound, or where a pose is not read.
+    fn far(&self,x: V,own: f64,within: f64) -> Option<(Point<'_>,Vec<[f64;2]>,f64)> {
         let [a,b] = self.roll;
         let domain = crate::util::interval::Interval::new(a,b).ok()?;
         let speed = self.path.inverse_point_speed_bound(x,domain).ok()?;
@@ -176,8 +177,16 @@ impl Tube<'_> {
         };
         let lower = climb(-1.)?;
         let upper = climb(1.)?;
-        // past each top, the least of `d` best-first
         let stretches: Vec<[f64;2]> = [lower.map(|t| [a,t]),upper.map(|t| [t,b])].into_iter().flatten().collect();
+        Some((p,stretches,first))
+    }
+
+    /// **How the point `x`, its own instant `own`, stands under the sweep** (`Reading`), its depth
+    /// read to `within` (the module's march and search). None where the motion gives no bound on
+    /// the point's speed or acceleration, or where a pose is not read.
+    pub(super) fn certified(&self,x: V,own: f64,within: f64) -> Option<Reading> {
+        let (p,stretches,first) = self.far(x,own,within)?;
+        // past each top, the least of `d` best-first
         if stretches.is_empty() { return Some(Reading::Alone) }
         let mut best: Option<(Read,f64)> = None;
         let mut spans: Vec<Span> = Vec::new();
@@ -210,5 +219,34 @@ impl Tube<'_> {
         let point = pose.inverse().point(x);
         let (depth,_) = self.depth_at(x,t)?;
         Some(Reading::Far(Cover {depth,at:t,point,piece:0}))
+    }
+
+    /// **A proved floor of the far cover's least at `x`, each instant's depth less a penalty**:
+    /// over the point's far stretches (`far`, the cover's own), each stretch `[lo, hi]` floored by
+    /// the module's bound on `d` less `pen(lo, hi)` (the caller's bound on what the depth may lose
+    /// there), halved best-first at the least floor until every floor stands at or above nought
+    /// — the least floor returned — or until the stretch holding the least floor reads below
+    /// nought at its middle less its penalty, or is the rounding of the roll wide: no halving
+    /// clears it, and the least floor is returned. None where the point has no far stretch (nothing
+    /// else covers it), its neighbours hold it, or the motion gives no bound.
+    pub(super) fn far_floor(&self,x: V,own: f64,within: f64,pen: &dyn Fn(f64,f64) -> f64) -> Option<f64> {
+        let (p,stretches,first) = self.far(x,own,within)?;
+        if stretches.is_empty() { return None }
+        let mut spans: Vec<Span> = Vec::new();
+        for [lo,hi] in stretches {
+            let mid = p.read(0.5*(lo+hi))?;
+            spans.push(Span {lo,hi,mid,floor:p.floor(&mid,0.5*(hi-lo))-pen(lo,hi)});
+        }
+        loop {
+            let k = (0..spans.len()).min_by(|&i,&j| spans[i].floor.total_cmp(&spans[j].floor))?;
+            let least = spans[k].floor;
+            if least >= 0. { return Some(least) }
+            let Span {lo,hi,mid,..} = spans.swap_remove(k);
+            if mid.d-pen(mid.t,mid.t) < 0. || hi-lo <= first { return Some(least) }
+            for (l,h) in [(lo,mid.t),(mid.t,hi)] {
+                let r = p.read(0.5*(l+h))?;
+                spans.push(Span {lo:l,hi:h,mid:r,floor:p.floor(&r,0.5*(h-l))-pen(l,h)});
+            }
+        }
     }
 }

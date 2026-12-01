@@ -38,11 +38,45 @@
 //! from a turn, the roll whole turns of the observer and whole leads of the slide, so the sweep is
 //! the endless motion's (`Rack::read`); and the ends of the thread clear of the blank's reach,
 //! read in closed form: the cylinder about the thread's axis holding it meets the reach — a
-//! cylinder about the observer's axis, square to it — within the thread's length
-//! (`Thread::ends_clear`). Any other is not this road's (`None`), and the general road is asked.
-//! A concave edge in the reach (the sheets of its two faces crossing, not meeting along a rail) and
-//! a whole section reaching it are refused by name; a sheet that folds within the reach is left to
-//! the trim's membership and the judge, which refuse it.
+//! cylinder about the observer's axis, square to it, or the ring of it past a hole (a face gear's,
+//! the worm lying over its face) — in one stretch along the thread's axis or two, each within the
+//! thread's length or wholly past an end (`Thread::ends_clear`). A point of the endless thread is
+//! then the thread's where the slide has carried it, at the instant it touches, between the ends
+//! (`Rack::exists`); a sheet's point that is not is no point of the sweep, and is not read as
+//! reaching. Any other is not this road's (`None`), and the general road is asked. Each run of
+//! elements reaching the reach has its own window of turns, the shortest arc of the period holding
+//! the turns at which one of them reaches; over it every point of each face of the run touches at
+//! an instant, `n · V` changing over the roll the same way across the face, and each fan's two
+//! faces' `n · V` change the same way, so the fan lies between their instants (`touching`): a run
+//! that breaks either is refused by name, at a witness. A concave edge in the reach (the sheets of
+//! its two faces crossing, not meeting along a rail) and a whole section reaching it are refused by
+//! name; a sheet that folds within the reach is left to the trim's membership and the judge, which
+//! refuse it.
+//!
+//! **What the face gear asks beyond it** (brep-bench's helicon, the same worm over a ring's face):
+//! three premises fail there, where the worm wheel holds them.
+//! - *Each point touches once.* The worm's crest has its normal square to the worm's axis, so
+//!   `n · V_t = −ω n_y (x + δt)`: it touches where the slid crest stands at x = 0 (the plane
+//!   through the gear's axis, in the bore) — and along its lowest line, where `n_y = 0`, `n · V`
+//!   vanishes at every instant: that line slides along itself and sweeps a plane, each tooth
+//!   space's flat floor at z = −2.5 (a fifth of the ring a hair above it). The road reads such
+//!   points as reaching nothing; there they make a face.
+//! - *Every face point touches at an instant of the window.* A flank has points whose normal is
+//!   square to the motion's change over the roll; they touch at no instant, the sheet running off
+//!   along the endless roll (`touching` refuses the helicon there).
+//! - *A fan lies between its faces' instants.* Across those points the crest corner's fan lies on
+//!   the two rays outside them.
+//!
+//! Charted by the thread's stations (rows by where along the thread's axis the contact is, which
+//! the reach bounds) the flank's sheets are bounded and single-valued on each branch, the fans run
+//! between the turns where their faces' `n · V` change sign, and the crest's lowest line is the
+//! crest's row at every station, its sheet the floor. But the stations do not chart the worm
+//! wheel: its crest touches at the one station x = 0 over its whole face (its sheet the wheel's
+//! toroidal throat), which only the turn charts. So neither chart is the other's special case: the
+//! general statement charts each element over whichever of the two its contact is a graph over
+//! (the turn for a crest at one station; the station for a flank, a fan, and a line touching at
+//! every instant), the elements meeting along rails read in both. Not built.
+
 use crate::geom::{off_axis,Carry,Curve,Rigid,Surface};
 use crate::nurbs::{interpolate,BSpline,Net};
 use crate::topo::Brep;
@@ -144,6 +178,15 @@ impl Thread {
         Some(Thread {centre,axis,rise,generators,ends,reach})
     }
 
+    /// **`x`, a point of the endless thread, as the thread's own**: moved along the axis by the
+    /// whole leads that bring it nearest the middle of the thread's length — the screw's whole turns
+    /// carry the endless thread onto itself point by point, every normal kept.
+    fn own(&self,x: V) -> V {
+        let lead = TAU*self.rise;
+        let at = dot(sub(x,self.centre),self.axis);
+        crate::util::space::add(x,scale(self.axis,lead*((0.5*(self.ends[0]+self.ends[1])-at)/lead).round()))
+    }
+
     /// The screw carrying the thread onto itself, `φ` its turn in radians.
     fn screw(&self) -> Carry { Carry::Screw {center:self.centre,axis:self.axis,angle:1.,advance:self.rise} }
 
@@ -159,30 +202,54 @@ impl Thread {
     }
 
     /// **Whether the thread's ends play no part within the reach** — the cylinder of radius `r`
-    /// about the line through `o` along the unit `z`, over `span` along it — under the observer's
-    /// turn about that line: the cylinder about the thread's axis holding it, met with the reach,
-    /// stands within the thread's length, so wherever the slid thread enters the reach the endless
-    /// one is the same. Read in closed form: in the plane square to the observer's axis, the
-    /// thread's band about its axis met with the reach's disc, at the height where the thread's
-    /// cylinder is widest within the reach's span.
-    fn ends_clear(&self,o: V,z: V,r: f64,span: [f64;2]) -> bool {
+    /// about the line through `o` along the unit `z`, over `span` along it, less the cylinder of
+    /// radius `inner` about it (a face gear's ring) — under the observer's turn about that line: the
+    /// cylinder about the thread's axis holding it, met with the reach, stands along the thread's
+    /// axis in one stretch or two (`stretches`), each wholly within the thread's length or wholly
+    /// past one of its ends, and one within. So wherever the slid thread is within the reach the
+    /// endless one is the same, but past its ends, where the thread is not (`Rack::exists`): no
+    /// end of it, and no edge where an end meets a face, comes within the reach. Read in closed
+    /// form: in the plane square to the observer's axis, the thread's band about its axis met with
+    /// the reach's ring, at the height where the thread's cylinder is widest within the reach's span.
+    fn ends_clear(&self,o: V,z: V,inner: f64,r: f64,span: [f64;2]) -> bool {
+        // (read only with the thread's axis square to the observer's)
+        if dot(self.axis,z).abs() > 1e-12 { return false }
+        let [lo,hi] = self.ends;
+        let Some(stretches) = self.stretches(o,z,inner,r,span) else { return true };
+        let within = |[a,b]: [f64;2]| a >= lo && b <= hi;
+        let past = |[a,b]: [f64;2]| b < lo || a > hi;
+        stretches.iter().all(|&x| within(x) || past(x)) && stretches.iter().any(|&x| within(x))
+    }
+
+    /// **The stretches along the thread's axis, from its centre, within which its band meets the
+    /// reach** (`ends_clear`, the two axes square), held by them: none where the band misses the
+    /// reach. In the plane
+    /// square to the observer's axis the band, over the span, is the strip of offsets from the
+    /// thread's axis across it as wide as the band is at the height nearest that axis; a point
+    /// `σ` along the thread's axis from the observer's, its offset across within the strip, stands
+    /// from the observer's axis between `√(σ² + m²)` and `√(σ² + M²)`, `m` and `M` the strip's
+    /// least and greatest offsets: within the reach's radius where `|σ| ≤ √(r² − m²)`, and past its
+    /// hole where `|σ| ≥ √(inner² − M²)`.
+    fn stretches(&self,o: V,z: V,inner: f64,r: f64,span: [f64;2]) -> Option<Vec<[f64;2]>> {
         let (c,a) = (self.centre,self.axis);
-        if dot(a,z).abs() > 1e-12 { return false }
         // the thread's axis's height along the observer's, and the height within the span nearest it
         let h = dot(sub(c,o),z);
         let near = h.clamp(span[0],span[1]);
         let wide = self.reach*self.reach-(near-h)*(near-h);
-        if wide < 0. { return true }
+        if wide < 0. { return None }
         let wide = wide.sqrt();
-        // in the plane: the axis's offset from the observer's across it, and the nearest offset in the band
+        // in the plane: the axis's offset from the observer's across it, and the strip's least and
+        // greatest offsets
         let e = dot(sub(c,o),unit(cross(z,a)));
         let m = if e-wide > 0. { e-wide } else if e+wide < 0. { e+wide } else { 0. };
-        if m.abs() > r { return true }
+        let big = (e-wide).abs().max((e+wide).abs());
+        if m.abs() > r { return None }
         let s = (r*r-m*m).sqrt();
+        let g = if inner > big { (inner*inner-big*big).sqrt() } else { 0. };
+        if g >= s { return None }
+        // (from the observer's axis along the thread's to the thread's centre)
         let at = dot(sub(c,o),a);
-        let [lo,hi] = self.ends;
-        // (the reach's chord along the thread's axis, from the thread's centre)
-        -s-at >= lo && s-at <= hi
+        Some(if g > 0. { vec![[-s-at,-g-at],[g-at,s-at]] } else { vec![[-s-at,s-at]] })
     }
 }
 
@@ -190,7 +257,10 @@ impl Thread {
 /// turn (`path`, its pose `O(t)⁻¹ · slide(t δ)`), the twists it moves the tool by at the roll's two
 /// ends (`n · V` affine between them), the roll between the period's copies (`step`, `L/δ`) and how
 /// many distinct copies the observer's turn makes of one (`copies`).
-pub struct Rack { path: Trajectory,observer: Screw,ends: [(f64,Twist);2],step: f64,copies: usize }
+pub struct Rack { path: Trajectory,observer: Screw,ends: [(f64,Twist);2],step: f64,copies: usize,
+    /// How fast a point of the slid endless thread moves along the axis against the thread's ends:
+    /// the screw's turn read as a slide, less its own advance, which carries the ends with it.
+    along: f64 }
 
 impl Rack {
     /// The rack `path` is to `thread` over `roll`: `path` a screw about the thread's line seen from
@@ -217,7 +287,7 @@ impl Rack {
         let path = Trajectory::Relative {source:Box::new(Trajectory::Twist(slide)),observer:Box::new(Trajectory::Twist(*o))};
         let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
         let ends = [(a,Twist::body(path.at(a)?)),(b,Twist::body(path.at(b)?))];
-        Ok(Some(Rack {path,observer:*o,ends,step,copies:per.round() as usize}))
+        Ok(Some(Rack {path,observer:*o,ends,step,copies:per.round() as usize,along:-thread.rise*s.ratio*along}))
     }
 
     /// **The instant the point `x` with outward normal `n` touches**: the root of `n · V_t(x)`,
@@ -227,6 +297,20 @@ impl Rack {
         let (fa,fb) = (dot(n,wa.velocity(x)),dot(n,wb.velocity(x)));
         let t = a+(b-a)*fa/(fa-fb);
         t.is_finite().then_some(t)
+    }
+
+    /// **Whether the endless thread's point `x` is the thread's at the instant `t`**: where the
+    /// slide has carried it to stands between the thread's ends (`Thread::ends_clear`).
+    fn exists(&self,thread: &Thread,x: V,t: f64) -> bool {
+        let at = dot(sub(x,thread.centre),thread.axis)+self.along*t;
+        at >= thread.ends[0] && at <= thread.ends[1]
+    }
+
+    /// **How `n · V_t(x)` changes over the roll**, its slope in `t`: zero where the point never
+    /// touches (`contact` none, or as far along the roll as rounding lets it stand).
+    fn slope(&self,x: V,n: V) -> f64 {
+        let [(a,wa),(b,wb)] = &self.ends;
+        (dot(n,wb.velocity(x))-dot(n,wa.velocity(x)))/(b-a)
     }
 
     /// `x` carried to the instant `t`.
@@ -411,13 +495,30 @@ fn sheet_point(thread: &Thread,rack: &Rack,el: Element,w: f64,phi: f64,at: &dyn 
     }
 }
 
+/// **Where element `el`'s sheet at `w` across it comes from** (`sheet_point`'s, at the turn `φ`,
+/// `at` each corner's reading): the thread's point and the instant it touches.
+fn sheet_source(thread: &Thread,rack: &Rack,el: Element,w: f64,phi: f64,at: &[Corner]) -> Option<(V,f64)> {
+    let m = thread.generators.len();
+    match el {
+        Element::Face(k) if w == 0. => Some((at[k].point,at[k].times[1])),
+        Element::Face(k) if w == 1. => { let c = &at[(k+1)%m]; Some((c.point,c.times[0])) }
+        Element::Face(k) => { let (x,_,n) = thread.at(k,w,phi); Some((x,rack.contact(x,n)?)) }
+        Element::Fan(k) => { let c = &at[k]; Some((c.point,c.times[0]+w*(c.times[1]-c.times[0]))) }
+    }
+}
+
 /// **Element `el`'s points within the reach at turn `φ`**, `count` + 1 of them across it read
-/// exactly (none of a concave corner's fan, which has none).
+/// exactly (none of a concave corner's fan, which has none), each the thread's where it touches
+/// (`Rack::exists`): a point of the endless thread past its ends sweeps nothing.
 fn reached<'a>(thread: &'a Thread,rack: &'a Rack,el: Element,phi: f64,at: &'a [Corner],count: usize,inside: &'a dyn Fn(V) -> bool)
     -> impl Iterator<Item=V> + 'a {
     let fan_of_concave = matches!(el,Element::Fan(k) if !at[k].convex);
-    (0..=count).filter(move |_| !fan_of_concave)
-        .filter_map(move |i| sheet_point(thread,rack,el,i as f64/count as f64,phi,&|k| Ok(at[k])).ok()).filter(move |&p| inside(p))
+    (0..=count).filter(move |_| !fan_of_concave).filter_map(move |i| {
+        let w = i as f64/count as f64;
+        let (x,t) = sheet_source(thread,rack,el,w,phi,at)?;
+        if !rack.exists(thread,x,t) { return None }
+        sheet_point(thread,rack,el,w,phi,&|k| Ok(at[k])).ok()
+    }).filter(move |&p| inside(p))
 }
 
 /// The degree the sheets are fitted at, both ways.
@@ -428,75 +529,142 @@ const DEGREE: usize = 5;
 const LOOKS: usize = 720;
 const ACROSS: usize = 12;
 
+/// How many turns of a run's window, and points across each of its faces, the road's two premises
+/// are read at (`touching`).
+const PREMISES: [usize;2] = [96,24];
+
+/// **The road's two premises over a run's window** (`candidates`): every point of each face of the
+/// run touches at an instant of the roll, `n · V` changing over it the same way across the face —
+/// where its slope crosses zero the point touches at no instant, and the face's sheet runs off to
+/// either end of the endless roll, which no chart over the turn holds; and each fan of the run
+/// bounds the sweep between the instants its two faces touch — their slopes of one sign, so `n₁ · V`
+/// and `n₂ · V` differ in sign between those instants: where they are of opposite signs they differ
+/// outside them, on two rays of the roll. Read at `PREMISES` turns of the window and points across
+/// each face; a run that breaks either is refused by name, at a witness on the thread (`own`).
+fn touching(thread: &Thread,rack: &Rack,run: &[Element],window: [f64;2]) -> Result<(),Unbuilt> {
+    let m = thread.generators.len();
+    for &el in run {
+        let mut sign = 0.;
+        for j in 0..=PREMISES[0] {
+            let phi = window[0]+(window[1]-window[0])*j as f64/PREMISES[0] as f64;
+            match el {
+                Element::Face(k) => for i in 0..=PREMISES[1] {
+                    let (x,_,n) = thread.at(k,i as f64/PREMISES[1] as f64,phi);
+                    let s = rack.slope(x,n).signum();
+                    if sign == 0. { sign = s }
+                    if s == 0. || s != sign {
+                        return Err(Unbuilt::Failed(format!("the thread's face {k} touches at no instant at {:?} (its turn {phi:.6} within \
+                            its window): its sheet runs off along the endless roll, which the turn's chart does not hold",thread.own(x))))
+                    }
+                },
+                Element::Fan(k) => {
+                    let before = thread.at((k+m-1)%m,1.,phi).2;
+                    let (x,_,after) = thread.at(k,0.,phi);
+                    if !(rack.slope(x,before)*rack.slope(x,after) > 0.) {
+                        return Err(Unbuilt::Failed(format!("the thread's corner {k} at {:?} (its turn {phi:.6} within its window) bounds \
+                            the sweep on two rays of the roll, not between the instants its faces touch",thread.own(x))))
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// **The window of turns `looked` marks**, one period's `LOOKS` of them: the shortest arc of the
+/// period holding them all — the period less its longest run of turns not marked — and a little
+/// past it either way; refused where it spans the period.
+fn window_of(looked: &[bool]) -> Result<[f64;2],Unbuilt> {
+    let gaps = (0..LOOKS).filter(|&j| !looked[j] && looked[(j+LOOKS-1)%LOOKS])
+        .map(|j| (j,(0..LOOKS).take_while(|&i| !looked[(j+i)%LOOKS]).count()));
+    // (the longest gap, the first of equals)
+    let (gap,gap_len) = gaps.fold((0,0),|best,(j,l)| if l > best.1 { (j,l) } else { best });
+    if gap_len == 0 { return Err(Unbuilt::Failed("the thread's window spans its period".into())) }
+    let (start,len) = ((gap+gap_len)%LOOKS,LOOKS-gap_len);
+    let dphi = TAU/LOOKS as f64;
+    let spare = 2.+0.05*len as f64;
+    let window = [-PI+dphi*(start as f64-spare),-PI+dphi*((start+len) as f64-1.+spare)];
+    if window[1]-window[0] >= TAU-2.*dphi { return Err(Unbuilt::Failed("the thread's window spans its period".into())) }
+    Ok(window)
+}
+
 /// **The candidates of the swept solid within `reach`** (see the module), or None where the tool
 /// is no thread, the motion no rack to it, its ends play a part within the reach, or the reach is no
-/// cylinder about the observer's axis: one candidate per copy of the period, each the section's
-/// elements that reach the reach, their sheets fitted within `tol / 4` on one grid along them (the
-/// observer's slices where they read them, else the turn, `fitted`) — or,
+/// cylinder (or ring) about the observer's axis: per copy of the period, one candidate for each run
+/// of the section's elements that reach the reach, over its own window of turns (`window_of`),
+/// their sheets fitted within `tol / 4` on one grid along them (the observer's slices where they
+/// read them, else the turn, `fitted`) — or,
 /// where one copy's sector holds it apart, that one copy and its sector. No meeting is given: the
 /// elements of one candidate share their rails, and two copies meet nowhere the trim does not find.
 pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol: f64) -> Result<Option<Generated>,Unbuilt> {
-    let Reach::Turned {o,z,r,span} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,inner,r,span} = *reach else { return Ok(None) };
     let Some(thread) = Thread::read(tool) else { return Ok(None) };
     let Some(rack) = Rack::read(&thread,path,roll)? else { return Ok(None) };
-    if !thread.ends_clear(o,z,r,span) {
+    if !thread.ends_clear(o,z,inner,r,span) {
         if crate::debug() { eprintln!("generated: the thread's ends reach the blank: not the rack's road") }
         return Ok(None)
     }
     let m = thread.generators.len();
     let elements: Vec<Element> = (0..m).flat_map(|k| [Element::Fan(k),Element::Face(k)]).collect();
-    let inside = |p: V| { let h = dot(sub(p,o),z); off_axis(p,o,z) <= r && h >= span[0] && h <= span[1] };
-    // **the window**: the turns of one period at which some element's sheet reaches the reach, and
-    // which elements do
-    let mut looked = vec![false;LOOKS];
-    let mut reaching = vec![false;elements.len()];
-    for (j,seen) in looked.iter_mut().enumerate() {
-        let phi = -PI+TAU*j as f64/LOOKS as f64;
-        // (a turn at which a corner touches at no instant — its faces' normals square to the
-        // motion's rate there, the point sliding along itself throughout — is no turn that reaches)
-        let Ok(at) = corners(&thread,&rack,phi) else { continue };
-        for (e,&el) in elements.iter().enumerate() {
-            if reached(&thread,&rack,el,phi,&at,ACROSS,&inside).next().is_some() { *seen = true; reaching[e] = true; }
+    let inside = |p: V| { let (h,rho) = (dot(sub(p,o),z),off_axis(p,o,z)); rho <= r && rho >= inner && h >= span[0] && h <= span[1] };
+    // **the windows**: the turns of one period at which each element's sheet reaches the reach
+    let seen: Vec<Vec<bool>> = {
+        let mut seen = vec![vec![false;LOOKS];elements.len()];
+        for j in 0..LOOKS {
+            let phi = -PI+TAU*j as f64/LOOKS as f64;
+            // (a turn at which a corner touches at no instant — its faces' normals square to the
+            // motion's rate there, the point sliding along itself throughout — is no turn that reaches)
+            let Ok(at) = corners(&thread,&rack,phi) else { continue };
+            for (e,&el) in elements.iter().enumerate() {
+                if reached(&thread,&rack,el,phi,&at,ACROSS,&inside).next().is_some() { seen[e][j] = true }
+            }
         }
-    }
+        seen
+    };
+    let looked: Vec<bool> = (0..LOOKS).map(|j| seen.iter().any(|s| s[j])).collect();
     if looked.iter().all(|&x| x) || !looked.iter().any(|&x| x) {
         if crate::debug() { eprintln!("generated: the thread reaches the blank at {} of {LOOKS} turns: no window",looked.iter().filter(|&&x| x).count()) }
         return Ok(None)
     }
-    // the one run of turns reaching it, round the period
-    let start = (0..LOOKS).find(|&j| looked[j] && !looked[(j+LOOKS-1)%LOOKS]).expect("a run begins");
-    let len = (0..LOOKS).take_while(|&i| looked[(start+i)%LOOKS]).count();
-    if (0..LOOKS).filter(|&j| looked[j]).count() != len {
-        return Err(Unbuilt::Failed("the thread's sheets reach the blank in two runs of one period's turns".into()))
-    }
-    let dphi = TAU/LOOKS as f64;
-    let spare = 2.+0.05*len as f64;
-    let window = [-PI+dphi*(start as f64-spare),-PI+dphi*((start+len) as f64-1.+spare)];
-    if window[1]-window[0] >= TAU-2.*dphi { return Err(Unbuilt::Failed("the thread's window spans its period".into())) }
     // **the runs of elements reaching it**, round the section: a fan between two faces reaching it
     // reaches it too; a concave corner's (its two faces' sheets crossing, not meeting along a rail)
     // and a whole section's (a tube, no tooth of a rack) are refused by name
     let n = elements.len();
-    let middle = corners(&thread,&rack,0.5*(window[0]+window[1]))?;
+    let mut reaching: Vec<bool> = seen.iter().map(|s| s.iter().any(|&x| x)).collect();
     for e in 0..n {
-        let Element::Fan(k) = elements[e] else { continue };
-        if reaching[(e+n-1)%n] && reaching[(e+1)%n] { reaching[e] = true }
-        if reaching[e] && !middle[k].convex { return Err(Unbuilt::Curved {at:middle[k].point}) }
+        if matches!(elements[e],Element::Fan(_)) && reaching[(e+n-1)%n] && reaching[(e+1)%n] { reaching[e] = true }
     }
     if reaching.iter().all(|&x| x) { return Err(Unbuilt::Failed("the thread's whole section reaches the blank".into())) }
     let first = (0..n).find(|&e| reaching[e] && !reaching[(e+n-1)%n]).expect("a run begins");
-    let mut runs: Vec<Vec<Element>> = Vec::new();
+    let mut found: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
         let e = (first+i)%n;
         if !reaching[e] { continue }
-        if i > 0 && reaching[(e+n-1)%n] { runs.last_mut().expect("a run").push(elements[e]) } else { runs.push(vec![elements[e]]) }
+        if i > 0 && reaching[(e+n-1)%n] { found.last_mut().expect("a run").push(e) } else { found.push(vec![e]) }
     }
-    if crate::debug() { eprintln!("generated: window [{:.4}, {:.4}] of the turn, runs {runs:?}, {} copies",window[0],window[1],rack.copies) }
+    // each run's window: the turns at which any of its elements reaches, held by the shortest arc of
+    // the period (the period less its longest run of turns at which none does) and a little past
+    // it — the worm wheel's tooth space one run over one window; a face gear's two, a flank and the
+    // crest corner after it at some turns and the other crest corner at others, its crest's sheet
+    // standing where the worm's end is
+    let mut runs: Vec<(Vec<Element>,[f64;2])> = Vec::new();
+    for run in &found {
+        let looked: Vec<bool> = (0..LOOKS).map(|j| run.iter().any(|&e| seen[e][j])).collect();
+        let window = window_of(&looked)?;
+        let middle = corners(&thread,&rack,0.5*(window[0]+window[1]))?;
+        for &e in run {
+            if let Element::Fan(k) = elements[e] { if !middle[k].convex { return Err(Unbuilt::Curved {at:middle[k].point}) } }
+        }
+        runs.push((run.iter().map(|&e| elements[e]).collect(),window));
+    }
+    if crate::debug() { eprintln!("generated: runs {runs:?} over windows of the turn, {} copies",rack.copies) }
+    for (run,window) in &runs { touching(&thread,&rack,run,*window)? }
     // **the chart**: by the observer's slices over the reach's span and a little past it (so no
     // sheet ends in the plane the reach ends in), where they read the run's sheets (`Slices::new`);
     // else the turn's
     let slab = SLAB*(span[1]-span[0]);
-    let chains: Vec<Brep> = runs.iter().map(|run| {
+    let chains: Vec<Brep> = runs.iter().map(|(run,window)| {
+        let (run,window) = (&run[..],*window);
         let middle = 0.5*(window[0]+window[1]);
         let nets = match Slices::new(&thread,run,o,z,r,middle,[span[0]-slab,span[1]+slab]) {
             Some(sl) => {
@@ -517,7 +685,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // period's sheets take within the reach, read at their exact points; where they span less than
     // a pitch by a margin either way, the sector a pitch wide about their middle holds the one copy
     // and its sides stand in the material between it and its neighbours
-    if let Some(sector) = sector_of(&thread,&rack,&runs,window,reach,&inside)? {
+    if let Some(sector) = sector_of(&thread,&rack,&runs,reach,&inside)? {
         if crate::debug() { eprintln!("generated: one copy within {sector:?}") }
         return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies))}))
     }
@@ -616,9 +784,9 @@ const SPREAD: [usize;2] = [384,48];
 /// within the reach overlap or come within `CLEAR` of a pitch of one another: the sheets' points
 /// within the reach, read exactly on a grid of the window, their turns about the observer's axis
 /// from the first.
-fn sector_of(thread: &Thread,rack: &Rack,runs: &[Vec<Element>],window: [f64;2],reach: &Reach,inside: &dyn Fn(V) -> bool)
+fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: &Reach,inside: &dyn Fn(V) -> bool)
     -> Result<Option<Reach>,Unbuilt> {
-    let Reach::Turned {o,z,r,span} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,inner,r,span} = *reach else { return Ok(None) };
     if rack.copies < 2 { return Ok(None) }
     let pitch = TAU/rack.copies as f64;
     // (the observer's axis must be the reach's: the copies turn about it)
@@ -626,11 +794,13 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[Vec<Element>],window: [f64;2],r
     let x = { let q = sub(thread.centre,o); let q = sub(q,scale(z,dot(q,z))); if norm(q) > 0. { unit(q) } else { return Ok(None) } };
     let y = cross(z,x);
     let mut turns: Vec<f64> = Vec::new();
-    for j in 0..=SPREAD[0] {
-        let phi = window[0]+(window[1]-window[0])*j as f64/SPREAD[0] as f64;
-        let Ok(at) = corners(thread,rack,phi) else { continue };
-        for &el in runs.iter().flatten() {
-            turns.extend(reached(thread,rack,el,phi,&at,SPREAD[1],inside).map(|p| { let q = sub(p,o); dot(q,y).atan2(dot(q,x)) }));
+    for (run,window) in runs {
+        for j in 0..=SPREAD[0] {
+            let phi = window[0]+(window[1]-window[0])*j as f64/SPREAD[0] as f64;
+            let Ok(at) = corners(thread,rack,phi) else { continue };
+            for &el in run {
+                turns.extend(reached(thread,rack,el,phi,&at,SPREAD[1],inside).map(|p| { let q = sub(p,o); dot(q,y).atan2(dot(q,x)) }));
+            }
         }
     }
     let Some(&first) = turns.first() else { return Ok(None) };
@@ -639,7 +809,7 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[Vec<Element>],window: [f64;2],r
         if crate::debug() { eprintln!("generated: a copy within the reach spans {:.6} of a pitch {pitch:.6}: no sector",hi-lo) }
         return Ok(None)
     }
-    Ok(Some(Reach::Sector {o,z,x,r,span,from:first+0.5*(lo+hi)-0.5*pitch,pitch}))
+    Ok(Some(Reach::Sector {o,z,x,inner,r,span,from:first+0.5*(lo+hi)-0.5*pitch,pitch}))
 }
 
 /// The road's refusal of a sheet it could not fit or lay.

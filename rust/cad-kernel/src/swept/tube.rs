@@ -206,6 +206,23 @@ impl<'a> Tube<'a> {
     }
 }
 
+/// **A chart's rates over a cell** (`Depth::rates_over`): its two rates at the middle, the cell's half
+/// widths, the second order's bound on what the chart's spine (or the end pose's torus) bends away
+/// over the cell, the sheet's normal's turn over it (nought on an end pose: its point is its own),
+/// and the cell's reach in space.
+struct Over { rates: [V;2],h: [f64;2],second: f64,turn: f64,reach: f64 }
+
+impl Over {
+    /// What `n · (x(u) − x(m))` may stand from nought over the cell for the unit `n`: its spine's
+    /// first order at the middle, the bend, and on a sheet the tube's normal's turn `δ`,
+    /// `r (min_± |n ∓ N| δ + δ²/2)` (`N(m) · (N(u) − N(m)) = −|N(u) − N(m)|²/2`).
+    fn lambda(&self,n: V,normal: V,r: f64) -> f64 {
+        let side = norm(sub(n,normal)).min(norm(add(n,normal)));
+        dot(n,self.rates[0]).abs()*self.h[0]+dot(n,self.rates[1]).abs()*self.h[1]+self.second
+            +r*(side*self.turn+0.5*self.turn*self.turn)
+    }
+}
+
 /// **A chart of the tube road**: a sheet `X±` over `(θ, t)` (`Sheet(±1)`), the tool posed at an
 /// end of the roll over `(θ, ψ)` (`End(0)` the start, `End(1)` the end), `ψ` round its tube from
 /// the outward way about the ring's axis toward its own, or the collar about the pinch over
@@ -312,6 +329,125 @@ impl Depth<'_> {
         Some(Value {f:depth,grad:Some([dot(g,p.x_th),dot(g,p.x_t)]),at:Cover {depth,at,point,piece:0}})
     }
 
+    /// **A chart's rates over a cell, bounded** (`second_order`'s, and `Depth::bound`'s reach): the
+    /// cell's reach in space from its middle, and what `n · Δ` may lose over it for a unit `n`
+    /// (`lambda(n)`, its parts). None off a sheet or an end pose, inside the pinch's hole or a
+    /// band's, or where the motion gives no rates.
+    fn rates_over(&self,c: crate::zero_set::Rect) -> Option<Over> {
+        let tube = self.tube;
+        if tube.pinch.is_some() || !tube.bands.is_empty() || !self.holes.is_empty() { return None }
+        let Rates {spin:o,jet:[v,a,j3,j4]} = tube.rates?;
+        let (rr,r) = (tube.radius,tube.r);
+        let mid = [0.5*(c[0][0]+c[0][1]),0.5*(c[1][0]+c[1][1])];
+        let (dth,dt) = (0.5*(c[0][1]-c[0][0]),0.5*(c[1][1]-c[1][0]));
+        match self.chart {
+            Chart::Sheet(_) => {
+                let sp = tube.spine(mid[0],mid[1])?;
+                // (the spine's normal `n` and its rates over the cell, as `jacobian_bound` reads them:
+                // `|S_t|` and `|S_tt|` over the cell from the middle's by their own rates, the
+                // middle's `S_tt` a difference, its truncation and rounding added)
+                let h = THIRD_READ*(tube.roll[1]-tube.roll[0]);
+                let off = h*h*j4/6.+16.*f64::EPSILON*v/h;
+                let vs = (norm(sp.s_t)+o*rr*dth+a*dt).min(v);
+                let acc = (norm(sp.s_tt)+off+o*o*rr*dth+j3*dt).min(a);
+                let w = norm(cross(sp.s_th,sp.s_t));
+                let (nth,nt) = (rr*vs+o*rr*rr,o*rr*vs+rr*acc);
+                let wlo = w-nth*dth-nt*dt;
+                if !(wlo > 0.) { return None }
+                Some(Over {rates:[sp.s_th,sp.s_t],h:[dth,dt],second:0.5*(rr*dth*dth+2.*o*rr*dth*dt+acc*dt*dt),
+                    turn:(nth*dth+nt*dt)/wlo,reach:(rr+r*nth/wlo)*dth+(vs+r*nt/wlo)*dt})
+            }
+            // (an end pose's torus over `(θ, ψ)`: `|X_θ| ≤ R + r`, `|X_ψ| = r`, `|X_θθ| ≤ R + r`,
+            // `|X_θψ| ≤ r`, `|X_ψψ| = r`)
+            Chart::End(_) => {
+                let p = tube.at(self.chart,mid)?;
+                Some(Over {rates:[p.x_th,p.x_t],h:[dth,dt],second:0.5*((rr+r)*dth*dth+2.*r*dth*dt+r*dt*dt),turn:0.,
+                    reach:(rr+r)*dth+r*dt})
+            }
+            _ => None,
+        }
+    }
+
+    /// **A proved floor and ceiling of the depth over a cell of a sheet or an end pose from its
+    /// second order** (`Depth::bound`, where the Lipschitz floor `d(m) − within − reach` does not
+    /// clear it): beside a near miss — a cover a hair from the chart the length of its rim, the
+    /// near-orthogonal tumble's — the depth along the chart changes at the slope of the cover's
+    /// grazing angle, and the Lipschitz floor clears only cells as small as the gap (some 400 000 a
+    /// half sheet). At each instant `τ` the tool's depth is `D(y, τ) = g(M(τ)⁻¹ y) − r`, `g` the
+    /// distance from the core circle, whose gradient `n_τ` is a unit and whose Hessian is at most
+    /// `K = max(1/g, 1/ρ)` (`cover`'s module) where `g` and the distance `ρ` from the ring's axis
+    /// keep above those; so for each point `x(u)` of the cell, `Δ = x(u) − x(m)`, `|Δ| ≤ ϱ` (the
+    /// reach the chart's rates prove, `rates_over`): `D(x(u), τ) ≥ D(x(m), τ) + n_c · Δ − |n_τ −
+    /// n_c| ϱ − K ϱ²/2`, `n_c` the gradient at the middle's covering instant `τ_c`, and `|n_c · Δ|
+    /// ≤ λ` (`Over::lambda`). `g ≥ r + min(0, d − within)` at every instant (the far cover's least,
+    /// or nought about the own instant), less the reach; `ρ ≥ R − g`, held above `R/2` over a
+    /// window about `τ_c` (`g` at most the middle's plus `V` an instant). Over `δ` of the roll in
+    /// the window the gradient turns at most `(Ω + V/ρ) δ + (V_m δ + (A + V²/ρ) δ²/2)/g`: in the
+    /// tool's frame it is the unit from the core circle's nearest point, turned by the point's
+    /// motion across the meridian half-plane at `1/g` (`V_m` that motion's speed at `τ_c`, `A` the
+    /// acceleration, `V²/ρ` the half-plane's own turn) and round the axis at `1/ρ`; the frame's
+    /// spin `Ω` turns it in space. Outside the window an instant loses at most `ϱ` (1-Lipschitz).
+    /// The least of the middle's far cover less that loss, proved over its far stretches
+    /// (`Tube::far_floor`), floors the cell; `d + λ + K ϱ²/2`, the covering instant's own depth,
+    /// ceilings it. As the Lipschitz floor and ceiling, it reads the far cover of the middle's far
+    /// stretches. None off a sheet or an end pose, inside the pinch's hole or a band's, or where
+    /// the motion gives no rates.
+    fn second_order(&self,c: crate::zero_set::Rect,over: &Over,pm: &Point,cv: Cover) -> Option<(f64,f64)> {
+        let tube = self.tube;
+        let Rates {spin:o,..} = tube.rates?;
+        let (rr,r) = (tube.radius,tube.r);
+        let mid = [0.5*(c[0][0]+c[0][1]),0.5*(c[1][0]+c[1][1])];
+        let (_,nc) = tube.depth_at(pm.x,cv.at)?;
+        let (lambda,reach) = (over.lambda(nc,pm.n,r),over.reach);
+        // (the window about the covering instant, `g` and `ρ` bounded over it and over the cell: at
+        // every instant the depth at the middle is at least the far cover's least, `d − within`, or
+        // nought about its own instant, so `g ≥ r + min(0, d − within)`; and the distance from the
+        // axis `ρ ≥ R − g`, `g` at most the middle's plus `V` an instant — kept above `R/2` over the
+        // window)
+        let [ra,rb] = tube.roll;
+        let speed = tube.path.inverse_point_speed_bound(pm.x,crate::util::interval::Interval::new(ra,rb).ok()?).ok()?;
+        if !(speed > 0.) { return None }
+        let rounding = 16.*f64::EPSILON*(norm(pm.x)+tube.ring.size);
+        let g = cv.depth+r;
+        let half = (0.5*rr-g-reach)/speed;
+        let glo = r+(cv.depth-self.within).min(0.)-rounding-reach;
+        if !(half > 0. && glo > 0.) { return None }
+        let k = (1./glo).max(2./rr);
+        // (the gradient's turn: in the tool's frame the gradient is the unit from the core circle's
+        // nearest point, turned by the point's motion across the meridian half-plane at `1/g` and
+        // round the axis at `1/ρ`; the frame's spin turns it in space. Across the meridian the
+        // point's speed is its speed there at `τ_c` and its acceleration since, with the turn of the
+        // meridian half-plane itself, `V²/ρ`, over the window — so over `δ` of the roll the gradient
+        // turns at most `(Ω + V/ρ) δ + (V_m δ + (A + V²/ρ) δ²/2)/g`)
+        let window = crate::util::interval::Interval::new((cv.at-half).max(ra),(cv.at+half).min(rb)).ok()?;
+        let local = tube.path.inverse_point_speed_bound(pm.x,window).ok()?.min(speed);
+        let accel = tube.path.inverse_point_acceleration_bound(pm.x,window).ok()?;
+        let inv = tube.path.at(cv.at).ok()?.inverse();
+        let f = &tube.ring.frame;
+        let (lq,vq) = (f.local(inv.point(pm.x)),inv.velocity(pm.x));
+        let vl = [dot(vq,f.x),dot(vq,f.y),dot(vq,f.z)];
+        let ax = lq[0].dhypot(lq[1]);
+        if !(ax > 0.) { return None }
+        let round = (-lq[1]*vl[0]+lq[0]*vl[1])/ax;
+        let across = (vl[0]*vl[0]+vl[1]*vl[1]+vl[2]*vl[2]-round*round).max(0.).sqrt();
+        let rho_lo = 0.5*rr;
+        let near = 0.5*k*reach*reach;
+        let turn = |d: f64| (o+local/rho_lo)*d+(across*d+0.5*(accel+local*local/rho_lo)*d*d)/glo;
+        let pen = |lo: f64,hi: f64| -> f64 {
+            if lo < cv.at-half || hi > cv.at+half { return reach }
+            let far = (lo-cv.at).abs().max((hi-cv.at).abs());
+            reach.min(lambda+turn(far)*reach+near)
+        };
+        let own = tube.own(self.chart,mid);
+        // (above: the covering instant's own depth over the cell, `d + λ + K ϱ²/2`, its `K` the
+        // window's, where that instant is past each point's own contact as the Lipschitz ceiling
+        // reads it)
+        let ceiling = cv.depth+lambda+near+rounding;
+        if ceiling < 0. { return Some((f64::MIN,ceiling)) }
+        let out = tube.far_floor(pm.x,own,self.within,&pen)?-rounding;
+        Some((out,f64::MAX))
+    }
+
     /// How the chart's point at `uv` stands under the sweep (`depth::cover`).
     pub fn reading(&self,uv: [f64;2]) -> Option<(Point,Reading)> {
         let p = self.kept(uv)?;
@@ -322,9 +458,30 @@ impl Depth<'_> {
 
 impl Field for Depth<'_> {
     type At = Cover;
+    /// The far cover's least: `depth::cover`'s reading, or, where that reading's error over the
+    /// depth's slope in space would stand its zero past `within`, the basin the reading names
+    /// settled as `along` settles a branch. `cover` reads the least only to `within`, its instant
+    /// anywhere the depth is within that of the least, and the zero set is read in space, `f` over
+    /// its slope: where the cover meets the chart at a grazing angle the slope is small, and the
+    /// reading stands its zero off by its error over the slope — the near-orthogonal tumble's end
+    /// torus, 8.8e-4 a unit from parallel to the start torus, read at the roll's end where the
+    /// least lies 3.9e-5 short of it and 1.7e-8 deeper, stood its zero on the rim 1.9e-5 off the
+    /// branch the march follows, and no step left it. Elsewhere the reading stands: settled
+    /// everywhere, a least within the rounding of the roll's end read as an instant just inside
+    /// it, the cover passing from the end pose to a sheet there, and the half turn's switch beside
+    /// its rim read on the wrong side of it.
     fn least(&self,uv: [f64;2]) -> Option<Value<Cover>> {
         match self.reading(uv)? {
-            (p,Reading::Far(c)) => self.value(&p,c.at),
+            (p,Reading::Far(c)) => {
+                let read = self.value(&p,c.at)?;
+                let Some(v) = self.along(uv,&c).filter(|v| v.f < read.f) else { return Some(read) };
+                // (the slope in space, `√(∇ᵀ G⁻¹ ∇)`, the lesser of the two readings')
+                let (e,f,g) = (dot(p.x_th,p.x_th),dot(p.x_th,p.x_t),dot(p.x_t,p.x_t));
+                let det = e*g-f*f;
+                let slope = |d: Option<[f64;2]>| d.map_or(0.,|d| ((g*d[0]*d[0]-2.*f*d[0]*d[1]+e*d[1]*d[1])/det).max(0.).sqrt());
+                let s = slope(read.grad).min(slope(v.grad));
+                if det > 0. && read.f-v.f > self.within*s { Some(v) } else { Some(read) }
+            }
             _ => None,
         }
     }
@@ -402,13 +559,26 @@ impl Field for Depth<'_> {
             let uv = [c[0][0]+(c[0][1]-c[0][0])*i as f64/2.,c[1][0]+(c[1][1]-c[1][0])*j as f64/2.];
             xs.push(self.kept(uv)?.x);
         } }
+        // (read at the nine points, and where the chart's rates bound it, no less than that bound:
+        // the nine's chords fall short of the cell's arcs)
         let reach = xs.iter().map(|x| crate::util::space::distance(*x,pm.x)).fold(0.,f64::max);
+        let over = self.rates_over(c);
+        let reach = over.as_ref().map_or(reach,|r| reach.max(r.reach));
         // (where the middle is held below nought deeper than the reach, the covering instant holds
         // every point of the cell: its depth there, 1-Lipschitz, is below nought, so that instant
         // lies past each point's own contact and the far cover is at most it)
-        let hi = match rm { Reading::Far(cv) if cv.depth+reach < 0. => cv.depth+reach,_ => f64::MAX };
+        let mut hi = match rm { Reading::Far(cv) if cv.depth+reach < 0. => cv.depth+reach,_ => f64::MAX };
         let lo = match rm {
-            Reading::Far(cv) => cv.depth-reach,
+            // (the reading is the least to `within` only: the least may lie that far below it)
+            Reading::Far(cv) if cv.depth-self.within-reach > 0. || hi < 0. => cv.depth-self.within-reach,
+            // (else, on a sheet, the depth's second order along it: `second_order`)
+            Reading::Far(cv) => {
+                let lipschitz = cv.depth-self.within-reach;
+                match over.as_ref().and_then(|o| self.second_order(c,o,&pm,cv)) {
+                    Some((l,h)) => { hi = hi.min(h); l.max(lipschitz) }
+                    None => lipschitz,
+                }
+            }
             Reading::Near => return None,
             // (nothing else covers the middle: the nine read, as evidence)
             Reading::Alone => {
@@ -785,7 +955,11 @@ pub fn seams(tube: &Tube,chart: Chart,edges: &[Vec<[f64;2]>],tails: &[[f64;2]],s
         seeds.extend(missed);
         (pieces,search) = traced(&seeds)?;
     }
-    if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() { eprintln!("seams of {chart:?}: {} pieces in {:?}",pieces.len(),clock.elapsed()) }
+    if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() {
+        eprintln!("seams of {chart:?}: {} pieces ({:?} points) in {:?}, {} covers so far; searched {:?}",pieces.len(),
+            pieces.iter().map(|p| p.uv.len()).collect::<Vec<_>>(),clock.elapsed(),covers_read(),
+            search.iter().map(|s| (s.free,s.monotone,s.beside,s.sampled,s.unresolved.len())).collect::<Vec<_>>())
+    }
     Ok((pieces,search,holes))
 }
 

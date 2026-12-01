@@ -624,6 +624,44 @@ it. It stays as the fast path where #699 D says so.
    ring of several faces whose tube crosses the tool at an end pose across two of them is refused
    until that crossing is cut where it passes between them.
 
+   *R1: the tube road first for a whole ring, by measurement* (#777's rule: a road stays ahead only
+   where it is measured faster *and* held to the general method's answer). Every whole tumble the
+   bench and the gates hold, each road alone (`tube_profile <case> roads`: the ring road by
+   `ring_entered`/`ring_from`, the tube road pinched, its faces held; one run each on a shared,
+   loaded machine), its volume, area and time, and how many points of its mesh at 0.003 another
+   instant holds deeper than the tolerance (at 0.001 where marked), against the best value made
+   apart from both:
+
+   | case | ring road: volume, area, s, covered | tube road: volume, area, s, covered | apart |
+   |---|---|---|---|
+   | tumbling torus | 25.2750392926, 59.1801682113, 8.1, 9 of 8 870 (3.4e-3 deep) | 25.2750727787, 59.1796088071, 4.7, 0 of 8 226 | made apart 25.2750727653; cadrs 25.2750727387, 59.1796086441 |
+   | half turn | 12.2377154289, 79.6439922084, 8.9, 6 (1.7e-5); 0 of 28 901 at 0.001 | 12.2377154878, 79.6439923334, 5.5, 1 (1.35e-5); 0 of 28 649 at 0.001 | bench 12.2377154547, 79.6439922584 |
+   | eighty degrees | 10.9393141418, 71.5289868196, 8.3, 0 | 10.9393141712, 71.5289869092, 1.3, 0 | none |
+   | full turn | 23.6738852531, 149.3881826277, 45.3, 0; 1 of 48 061 at 0.001 (3.2e-6) | 23.6738858153, 149.3881807315, 14.5, 0; 0 of 45 021 at 0.001 | cadrs 23.6738854158, 149.3881786355 |
+   | thin | 0.6963027896, 46.7141529248, 42.0, 8 (1.2e-4) | 0.6963027945, 46.7141529380, 44.1, 6 (1.4e-5) | bench 0.6963027967, 46.7141529699 |
+   | crossed forward | refused (`Curved`), 2 ms | 16.6109998153, 79.3318963886, 12.5, 0 | bench 16.6109997905, 79.3318962453 |
+   | crossed reverse | refused (`Curved`), 2 ms | 13.7898471845, 66.7483902326, 26.4, 1 (1e-5) | cadrs 13.7898476377, 66.7483901359 |
+   | near-orthogonal | refused, 10.1 s | 13.5124801990, 168.9055193400, 19.2, 0 | cadrs 13.5124801870, 168.9055172428 |
+   | near-orthogonal, thick | refused, 12.3 s | 27.0249150120, 168.9053755364, 20.4, 0 | cadrs 27.0249145939, 168.9053740992 |
+
+   The tube road is no slower on any (the thin a tie), and right on all: within 5e-10 of the
+   tumbling torus's made-apart volume, within 3.3e-8 of every other reference (the thin within
+   2.2e-9, where the ring road is 7.1e-9 off). The ring road is wrong on the tumbling torus — 3.3e-5
+   low, its faces carrying surface other instants cover 3.4e-3 deep, the pockets beside the end
+   poses — and where both build otherwise the two differ by at most 5.6e-7 (the full turn): 3.8e-9
+   of a mean offset over its 149 of area, a thousandth of the tolerance (3.2e-6), and neither's
+   boundary is off the sweep's definition at 0.001 by more than the tolerance (the ring road's one
+   point at 3.2e-6 is the tolerance itself). No Monte Carlo of the definition resolves a 2.4e-8
+   difference of the volume; the boundary read point by point against the definition does, and
+   finds both right to their tolerance. *So by the solids the tube road should go first — but it is
+   not switched*: built so (`closed::ring` the tube road first), brep-bench's `swept/` run graded
+   `tumbling-torus-thin` **wrong**, where the ring road passes it: the runner's solid reads
+   0.6963027945 itself, but the bench measures its STEP file at 0.697343259608 (area 46.7182), 1.5e-3
+   off — the tube road's thin solid is written to STEP in a way the bench's measurer reads short of
+   it, which is not yet read (the near-orthogonal pair built in 19 s and 24 s in the same run, the
+   tumbling torus in 4.7 s). Until the tube road's thin file reads as its solid, the ring road stays
+   ahead; what decides it is that file.
+
    *X5 built* (`tests/swept_loci.rs`): a ball screwed through more than a turn at a lead short of
    its diameter, whose pipe, entered whole, crossed itself and was refused by the judge. Its pipe is
    entered in stretches of at most half a turn (`closed::twist::pipe_stretches`); two stretches of one pipe
@@ -1043,3 +1081,135 @@ The solid sweeps series holds three drawings of it, one a motion — `arched_bar
 `drum_end.sv` — and four negative controls the walk refused are built by it, held to their
 definitions. Q2's `planar_solid` is asked only without a blank, which a drawing's cut never is: its
 drawing waits on T6, where a drawing's cut becomes the sweep and the ordinary Boolean.
+
+## 14. T6: the bench by the front door, measured (2026-12-01)
+
+**What was asked.** Every brep-bench entry that cuts a sweep from a body by `closed::cut_from` (or
+`ring_cut_from`) — 66 of them: 59 of the 96 in `swept/`, five in `cnc/`, two in `scale/` — was built
+a second way: the closed swept solid alone over the case's own roll, by the blank-free roads
+(`closed::closed`, which is what the front door `swept::sweep` asks; `closed::ring` for the ring's
+entry), and then the ordinary Boolean difference from its body (`boolean::combined`, `Op::Cut`, at
+the case's tolerance). The sweep and the Boolean were timed apart. Each case was run through the
+bench's own harness, one at a time, the cut by `cut_from` and the sweep then the Boolean side by
+side (two at once), each with 300 s; the machine was shared and loaded (a load of 12 to 19 on four
+cores), so every time here is about three times a quiet machine's (the baseline's quiet times are
+in `/home/user/logs/baseline-0.29.1.tsv`). The first runs read membership at each entry's own bar;
+the entries moved were then run again through `swept::sweep` itself, at the door's own bar
+(`door::bar`), the column "by the door's own bar".
+
+**What it says.**
+- **50 of the 66 hold**: the same outcome, and the same volume and area to at most 2.8e-9 relative
+  (most to the bit). 49 move to the door and the Boolean (brep-bench, branch `agent/door`); the
+  fine thread stays on `cut_from` by the time rule (its sweep alone 227 s against 95 s cut, about
+  68 s on a quiet machine).
+- **The whole sweep costs more where a blank's reach was cheap**: the coil spring 0.6 s → about
+  20 s quiet (it is a long free-form sheet over a long slide, built whole where the plate holds a
+  little of it), the drafted slot 3.6 → 16, the growing-lead thread 7.9 → 28, the spheroid wheel
+  1.3 → 6, the square bar through the rod 6 → 13. Others are faster (the torus through the tilted
+  rod 4.9 → 2.5, the leaning bull nose 4.9 → 2.9). The Boolean is never the cost: under 2.2 s on
+  every case.
+- **A toolpath of many pieces is not built whole** (the five `cnc/` cases: four past 300 s, the
+  pocket `Budget` at membership after 267 s): `closed` arranges every piece's candidates at once,
+  where `pieces::cut` cuts piece by piece through the blank. A blank-free road for long paths — each
+  piece's sweep by its own road and their union — is K1's, open.
+- **A sweep that builds only within the blank's reach** is refused whole: the ball-end mill screwed
+  across the sector (`Wrong`, judged: `clipped_road` cut it within the reach), the hypoid (the
+  general road's trim within the blank's reach, T1d-hypoid; whole, `Failed`, the boundary open along
+  a rail), the ring along a spline (`Curved`: the ring entered by depth is `touched::entered`, asked
+  only with a blank), the worm wheel (`Curved`: the rack's road, `generated_built`, reads a blank),
+  the torus turned across the block (`Wrong`), the two beads (`Failed`, a cylinder and a torus
+  coincide along an edge) and the cone's point (past 300 s). These are T1's and T4's: a whole sweep
+  the road does not yet close.
+- **One Boolean the arrangement refuses**: the cube spun on its diagonal (`a cone's pieces end
+  nowhere`), #699's and #735's.
+- **One built wrong, now built** (#880 K1): the bull nose along a line, an arc and a line. Its
+  sweep through `closed` was 1524.1757 against `∫ (2 ρ L + π ρ²) dz` = 1523.4744 (the mill's radius
+  over its height, the path's length 40 + 5π; the arc's radius 10 past the mill's 2, so nothing
+  overlaps), and the judge passed it. Two meetings were read short. At each join the slide's
+  corner cylinder touches the turn's ring torus round their shared meridian and crosses it beside
+  it; `ssi::tube_along_torus` gave the meridian alone, so the cell inside the slide's corner ran
+  on into the gap beside it, 0.35 too much at each join. And the turn alone, from the pose its
+  path places it at (turned 2 rad), had its end pose's torus touching the torus its meridian turns
+  into four ulps off the touch: `ssi::tori_touching` closed the crossing beside the meridian into
+  a loop short of the tube's bottom, and the cell inside the turned torus ran on round the whole
+  turn (refused `Wrong` by the judge at some starting angles, built at others). Both meetings are
+  closed forms now (brep.md), the path is built to its closed form to 1e-9, and the judge reads a
+  hair either side of every face, refusing the solid built wrong, kept whole
+  (`swept_door::the_judge_refuses_the_bull_nose_built_wrong`). The entry calls the door.
+- **The door's bar.** The entries chose their bars by hand, from a thousandth to a hundredth of a
+  round's radius (0.002 for a radius 2, 0.01 for the wheels, the tool's size for a flat tool). At a
+  thousandth of the least radius the tool's round faces and circles hold, or of its size, 47 of the
+  49 hold; the spline bar (and its tenfold twin) is refused `Curved` by the contact's road at a
+  thousandth of its size, 0.0184. Read at a thousandth of its section's least radius of curvature
+  too (6.6e-4), it builds the solid the bench's 0.01 did: the bar is `BAR_SHARE` of the least radius
+  the round faces and every curved edge hold (`door::bar`), and all 49 hold at it.
+
+| case | `cut_from`: outcome, volume, area, s | sweep, then Boolean: outcome, volume, area | sweep s | Boolean s | by the door's own bar | what refuses / whose |
+|---|---|---|---|---|---|---|
+| cnc/ball-end-surface-raster | pass, 119999.943822, 21722.691183, 22.97 | timeout, –, – | – | – | – | over 300 s — toolpath of many pieces: blank-free pieces (T6 rest, K1) |
+| cnc/bull-nose-profile | pass, 208489.648629, 41667.558572, 0.75 | timeout, –, – | – | – | – | over 300 s — toolpath of many pieces (K1) |
+| cnc/five-axis-dome | refused, –, –, 1.05 | timeout, –, – | – | – | – | over 300 s — toolpath of many pieces (K1); refused by both |
+| cnc/flat-end-mill-profile | pass, 147468.743881, 32743.752040, 0.24 | timeout, –, – | – | – | – | over 300 s — toolpath of many pieces (K1) |
+| cnc/pocket-with-an-island | pass, 257360.112158, 52871.636273, 7.09 | refused, –, – | 267.22 | 0.00 | – | SWEEP_FAIL: Budget { stage: Membership, at: [138.0234240016788, 31.087712900847407, -4.000927518863248], what: "membership — toolpath of many pieces (K1) |
+| scale/box-screwed-inside-a-rod-a-hundred-times-larger | pass, 1522316218.905281, 9611374.881239, 23.76 | pass, 1522316218.905282, 9611374.881239 | 21.41 | 0.03 | pass, 19.5 s | moved |
+| scale/spline-bar-screwed-through-rod-ten-times-larger | pass, 1335319.591718, 81056.823159, 40.59 | pass, 1335319.591718, 81056.823159 | 34.65 | 0.85 | pass, 39.0 s | moved |
+| swept/ball-end-mill-screwed-across-ring-sector | pass, 109.195626, 242.286539, 7.73 | refused, –, – | 7.35 | 0.00 | – | SWEEP_FAIL: Wrong { at: [7.024172023935636, -7.854246644896122, -0.033045371998961404], held: false } — built only within the blank's reach (`clipped_road`): T1/T4 |
+| swept/ball-on-a-leaning-stem-swung-partway | pass, 71.033249, 164.172954, 5.88 | pass, 71.033249, 164.172954 | 9.68 | 0.18 | pass, 5.4 s | moved |
+| swept/bar-end-turned-into-a-floor | pass, 53.564553, 131.121295, 4.89 | pass, 53.564553, 131.121295 | 9.56 | 0.07 | pass, 6.1 s | moved |
+| swept/bar-plunged-aslant-into-plate | pass, 764.869608, 681.245049, 0.41 | pass, 764.869608, 681.245049 | 0.41 | 0.00 | pass, 0.4 s | moved |
+| swept/bar-swung-partway-into-ring-sector | pass, 76.495376, 168.186155, 0.25 | pass, 76.495376, 168.186155 | 0.30 | 0.01 | pass, 0.3 s | moved |
+| swept/bar-turned-facing-the-axis | pass, 37.745354, 84.881087, 0.59 | pass, 37.745354, 84.881087 | 1.56 | 0.01 | pass, 1.1 s | moved |
+| swept/box-screwed-inside-a-rod | pass, 1522.316219, 961.137487, 19.19 | pass, 1522.316219, 961.137487 | 20.41 | 0.03 | pass, 13.4 s | moved |
+| swept/box-screwed-inside-a-tilted-rod | pass, 1522.316219, 961.137486, 46.75 | pass, 1522.316219, 961.137486 | 38.89 | 0.04 | pass, 33.8 s | moved |
+| swept/bull-nose-along-a-looping-spline | built, 10956.986456, 4101.937169, 5.49 | built, 10956.986456, 4101.937169 | 5.83 | 0.07 | built, 3.8 s | moved |
+| swept/bull-nose-along-line-arc-line | pass, 24653.516723, 7159.255410, 0.09 | wrong, 24652.815383, 7162.760008 | 18.66 | 0.01 | – | was **built wrong** by the pieces' one arrangement, the judge passing it; built since #880 K1 (the meetings at its joins), the entry moved: see the bullet above |
+| swept/bull-nose-carried-along-a-spline | pass, 10507.586415, 3968.625734, 6.01 | pass, 10507.586415, 3968.625734 | 4.51 | 0.33 | pass, 4.6 s | moved |
+| swept/bull-nose-pushed-in-at-a-lean | pass, 1986.590224, 1075.288225, 9.54 | pass, 1986.590224, 1075.288225 | 5.64 | 0.02 | pass, 4.8 s | moved |
+| swept/bull-nose-swung-partway-into-ring-sector | pass, 71.991901, 175.628531, 4.94 | pass, 71.991901, 175.628531 | 4.19 | 0.01 | pass, 4.0 s | moved |
+| swept/coil-spring-pushed-aslant-through-plate | pass, 3541.937970, 2353.692720, 2.35 | pass, 3541.937970, 2353.692721 | 76.53 | 0.50 | pass, 97.5 s | moved |
+| swept/cone-point-screwed-through-rod | pass, 1513.245593, 878.883032, 13.54 | timeout, –, – | – | – | – | over 300 s — the whole sweep past 300 s: R2/T4 |
+| swept/core-drill-pushed-aslant-through-plate | pass, 1541.958420, 1207.062369, 0.70 | pass, 1541.958420, 1207.062369 | 0.36 | 0.00 | pass, 0.2 s | moved |
+| swept/creased-bar-turned-through-ring-sector | pass, 38.028355, 84.178254, 15.73 | pass, 38.028355, 84.178254 | 20.65 | 0.06 | pass, 15.2 s | moved |
+| swept/cube-spun-on-its-diagonal-inside-a-block | pass, 201.489605, 248.297617, 0.18 | refused, –, – | 0.00 | 0.00 | – | BOOL_FAIL: a cone's pieces end nowhere — the Boolean: #699/#735 |
+| swept/domed-mill-swung-partway-into-ring-sector | pass, 63.212952, 159.700968, 1.13 | pass, 63.212952, 159.700968 | 1.43 | 0.00 | pass, 1.2 s | moved |
+| swept/drafted-slot-screwed-through-rod | pass, 1401.313954, 896.760886, 14.66 | pass, 1401.313956, 896.760886 | 66.76 | 0.73 | pass, 62.4 s | moved |
+| swept/drill-pushed-through-plate | pass, 749.734518, 665.132741, 1.49 | pass, 749.734518, 665.132741 | 0.95 | 0.01 | pass, 0.6 s | moved |
+| swept/drill-swung-partway-into-ring-sector | pass, 65.874133, 156.995860, 11.73 | pass, 65.874133, 156.995860 | 16.84 | 0.03 | pass, 10.2 s | moved |
+| swept/drum-end-screwed-through-rod | pass, 1339.548890, 904.797485, 8.02 | pass, 1339.548893, 904.797485 | 15.25 | 0.65 | pass, 11.3 s | moved |
+| swept/drum-leaning-across-a-turn | pass, 798.142043, 806.412077, 12.14 | pass, 798.142043, 806.412077 | 10.82 | 0.05 | pass, 6.4 s | moved |
+| swept/drum-leaning-to-a-screw | pass, 50.250019, 143.614545, 5.00 | pass, 50.250019, 143.614545 | 3.49 | 0.57 | pass, 2.6 s | moved |
+| swept/drum-plunged-aslant-into-plate | pass, 665.412934, 680.677720, 0.98 | pass, 665.412934, 680.677720 | 0.73 | 0.01 | pass, 0.5 s | moved |
+| swept/drum-pushed-through-plate | pass, 672.000000, 672.000000, 0.10 | pass, 672.000000, 672.000000 | 0.16 | 0.01 | pass, 0.1 s | moved |
+| swept/drum-screwed-across-ring-sector | pass, 62.570054, 200.454408, 6.99 | pass, 62.570053, 200.454409 | 5.95 | 0.27 | pass, 3.9 s | moved |
+| swept/drum-swung-partway-into-ring-sector | pass, 71.733032, 177.362818, 0.22 | pass, 71.733032, 177.362818 | 0.14 | 0.00 | pass, 0.1 s | moved |
+| swept/end-mill-slid-across-block | pass, 1760.000000, 1096.000000, 0.15 | pass, 1760.000000, 1096.000000 | 0.11 | 0.01 | pass, 0.1 s | moved |
+| swept/end-mill-turned-about-a-line-through-its-end | pass, 1906.751339, 1249.356286, 0.18 | pass, 1906.751339, 1249.356286 | 0.19 | 0.01 | pass, 0.1 s | moved |
+| swept/fine-thread-with-sharp-crests | pass, 1276.702999, 916.120396, 95.25 | pass, 1276.702999, 916.120396 | 227.20 | 0.31 | – | holds, ~2.4x slower (est. 68 s quiet): left on `cut_from` by the time rule |
+| swept/flat-ring-swung-partway-into-ring-sector | pass, 70.586082, 181.759219, 2.05 | pass, 70.586082, 181.759219 | 2.05 | 0.01 | pass, 1.8 s | moved |
+| swept/frustum-screwed-across-ring-sector | pass, 65.200004, 160.463768, 6.89 | pass, 65.200004, 160.463768 | 4.51 | 0.93 | pass, 4.2 s | moved |
+| swept/half-drum-swung-partway-into-ring-sector | pass, 73.303829, 173.079633, 0.21 | pass, 73.303829, 173.079633 | 0.14 | 0.00 | pass, 0.1 s | moved |
+| swept/helicon-face-gear-hobbed-by-its-worm | refused, –, –, 0.15 | refused, –, – | 0.02 | 0.00 | – | SWEEP_FAIL: Curved { at: [-2.818851427516084e-16, 24.079064504830807, 14.603533736386161] } — refused by both (open: #880 failures) |
+| swept/hypoid-gear-cut-by-its-pinion | pass, 11792.246465, 5510.284258, 290.88 | refused, –, – | 222.49 | 0.00 | – | SWEEP_FAIL: Failed("the boundary is open along a rail edge through [30.077273276101412, 10.302789356297833, 15.54200269072 — general road within the blank's reach (T1d-hypoid): T1/T4 |
+| swept/key-carried-along-a-spline | pass, 10652.879989, 3996.725031, 1.51 | pass, 10652.879989, 3996.725031 | 1.17 | 0.01 | pass, 0.6 s | moved |
+| swept/pin-swung-through-ring-sector | pass, 53.843407, 198.492308, 1.45 | pass, 53.843407, 198.492308 | 1.47 | 0.01 | pass, 0.8 s | moved |
+| swept/ring-carried-along-a-spline | built, 10696.461769, 3974.438601, 8.47 | refused, –, – | 0.50 | 0.00 | – | SWEEP_FAIL: Curved { at: [-3.6739403974420594e-16, 0.0, 2.5] } — ring entered by depth within the blank (`touched::entered`): T1/T4 (rings) |
+| swept/ring-pushed-in-past-its-fold | pass, 1907.002115, 1164.568666, 21.60 | pass, 1907.002115, 1164.568666 | 25.33 | 0.83 | pass, 7.0 s | moved |
+| swept/short-bar-screwed-through-rod | pass, 1326.863558, 882.290970, 27.14 | pass, 1326.863558, 882.290970 | 34.38 | 0.25 | pass, 16.2 s | moved |
+| swept/spheroid-wheel-screwed-through-rod | pass, 1559.464104, 794.460009, 5.02 | pass, 1559.464104, 794.460009 | 21.95 | 0.69 | pass, 50.1 s | moved |
+| swept/spline-bar-screwed-through-rod | pass, 1335.319582, 810.568225, 54.38 | pass, 1335.319582, 810.568225 | 47.75 | 1.21 | pass, 21.7 s | moved |
+| swept/square-bar-screwed-partway-up-rod | pass, 1431.585739, 806.935173, 20.48 | pass, 1431.585739, 806.935173 | 34.99 | 0.13 | pass, 14.1 s | moved |
+| swept/square-bar-screwed-through-rod | pass, 1300.550211, 821.167152, 28.33 | pass, 1300.550211, 821.167152 | 58.79 | 0.23 | pass, 25.4 s | moved |
+| swept/square-thread-at-a-growing-lead | pass, 1324.478271, 808.437626, 29.89 | pass, 1324.478271, 808.437626 | 103.04 | 2.20 | pass, 53.9 s | moved |
+| swept/square-thread-with-a-run-out | pass, 1364.024204, 822.633564, 35.27 | pass, 1364.024206, 822.633565 | 59.92 | 0.44 | pass, 30.8 s | moved; since #880 K1 one `swept::sweep` over the whole path (its pieces' sweeps united) and one cut, its workaround gone |
+| swept/straight-bevel-gear-cut-by-its-pinion | timeout, –, –, 301.02 | timeout, –, – | – | – | – | over 300 s — timeout by both (#1040) |
+| swept/tilted-box-pushed-aslant-through-plate | pass, 3546.370370, 2309.917226, 0.93 | pass, 3546.370370, 2309.917226 | 0.80 | 0.00 | pass, 0.5 s | moved |
+| swept/torus-screwed-through-a-tilted-rod | pass, 1460.630002, 791.563222, 18.25 | pass, 1460.630002, 791.563222 | 8.74 | 0.63 | pass, 5.9 s | moved |
+| swept/torus-screwed-through-rod | pass, 1460.630002, 791.563222, 5.62 | pass, 1460.630002, 791.563222 | 8.31 | 0.70 | pass, 5.6 s | moved |
+| swept/torus-slid-through-rod | pass, 1493.754573, 794.360899, 0.24 | pass, 1493.754573, 794.360899 | 0.51 | 0.01 | pass, 0.5 s | moved |
+| swept/torus-turned-across-block | pass, 57.571905, 115.836633, 27.86 | refused, –, – | 20.49 | 0.00 | – | SWEEP_FAIL: Wrong { at: [-2.1140427403615494, -8.419512638189888, -1.0560929666603958], held: false } — the whole sweep judged `Wrong`: T1/T4 |
+| swept/two-beads-slid-through-rod | pass, 1486.449867, 787.234904, 1.41 | refused, –, – | 1.13 | 0.00 | – | SWEEP_FAIL: Failed("edge 38 near [17.5, 2.0, 31.0]: faces 54 and 41 (a cylinder and a torus) coincide along it") — the whole sweep refused (`Failed`, two faces coincide): T4 |
+| swept/v-bit-engraving-stopped | pass, 5931.622420, 2230.057975, 2.46 | pass, 5931.622420, 2230.057975 | 1.68 | 0.00 | pass, 1.4 s | moved |
+| swept/v-wheel-screwed-through-rod | pass, 1554.380962, 812.521503, 7.80 | pass, 1554.380964, 812.521504 | 10.59 | 0.57 | pass, 8.1 s | moved |
+| swept/v-wheel-slid-across-block | pass, 1953.811978, 1041.569219, 0.23 | pass, 1953.811978, 1041.569219 | 0.27 | 0.01 | pass, 0.3 s | moved |
+| swept/worm-wheel-hobbed-by-its-worm | pass, 34429.349276, 10356.511097, 5.39 | refused, –, – | 0.00 | 0.00 | – | SWEEP_FAIL: Curved { at: [-20.000000000000007, 41.7865466964654, 7.2841094789513265] } — rack's road reads a blank only (`generated_built`): T1/T4 |
+

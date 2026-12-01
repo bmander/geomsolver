@@ -1601,7 +1601,18 @@ tolerance. Where a crossing is only sampled (`meeting::crossings`) the search is
 each of its roots taken onto the crossing nearest it (a crossing of two curves all but tangent — a
 rim crossing a path near a fold of its contact — the search settles where the sampled polish
 misses it), or read off the crossings alone where the search is refused (a swept sheet's rail
-leaves the tool posed at its end tangent to it). **An end on the meeting is read there by
+leaves the tool posed at its end tangent to it). **A sampled crossing the search left is a root
+still** (`with_crossings`, #880): a crossing the polish landed within `ON_CURVE` tolerances of the
+meeting, inside both stretches, is a point of the edge on the surface whatever the search read,
+and is kept where no root stands within `onto`'s reach of it — a touch is a double root, which no
+search proves by a change of sign. The seam of the cylinder a screwed box's inner face's contact
+line sweeps, crossed by the helix the sheet of that face's lower edge touches it along, a turn
+apart three times: the search read the middle one, the helix was laid across the seam twice with
+no vertex there, and the face's pieces either side of the seam were spliced into one whose second
+loop turned the wrong way (brep-bench's `swept/box-screwed-inside-a-tilted-rod`, its seam an
+eighth of a turn past the first contact; untilted, the seam stands on it; gates
+`swept_closed::a_box_screwed_inside_a_tilted_rod_is_the_tunnel_turned` and
+`the_tilted_tunnel_an_ulp_moved_and_turned_a_little_more`, slow tier). **An end on the meeting is read there by
 construction** (#942, the ring's ends kept): where an end of the edge lies on one of the known
 curves and the edge runs on from it within `ON_CURVE` tolerances of the surface, that run is the
 touch `at_its_ends` would read at the end — read there, and the search reads only the rest of the
@@ -1821,7 +1832,14 @@ tube's radius, its axis through a point of the tube's middle circle along that c
 is the ball there carried along the tangent and touches the torus round the meridian through that
 point, where it was traced and refused as nearly touching (a bull-nose mill's round at an end pose
 and the cylinder its meridian sweeps under a slide,
-`flat_faces::a_bull_nose_mill_slid_to_a_stop_inside_the_block`).
+`flat_faces::a_bull_nose_mill_slid_to_a_stop_inside_the_block`) — **and crosses it beside the
+meridian** (#880 K1), where the middle circle bends away from the tangent: at the height `h` across
+the tube the cylinder's line `q = √(r² − h²)` in from the axis meets the torus's circle of radius
+`R + q` at `±2√(Rq)` along the tangent, two curves from the meridian's lowest point to its highest
+in closed form, laid through their points with their ends there. Left out, a turn's ring torus
+beside the slide into it parted the cells inside the slide's corner from those beside it nowhere,
+and the bull nose along a line, an arc and a line came out 0.35 too large at each join
+(`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`).
 **A level circle screwed meets what the screw's axis runs along in closed form**
 (`ssi::screwed_circle_meeting`): at each `v` the circle is level, so a plane square to the axis
 meets the sheet in the circle the screw lifts there; a cylinder about the axis in the helices of
@@ -1889,7 +1907,15 @@ along one another, their middle circles at one height and touching, their tubes 
 torus at an end pose of a turn about an axis along its own, and the torus a meridian of it turns
 into): the meridian, and in each level the one pair of the two tori's circles that crosses, as the
 rim's branches are (`branches`), drawn in toward the tube's top and bottom, where they reach the
-meridian tangent to the level circle. **A traced curve is the meeting read smoothly** (#1034,
+meridian tangent to the level circle. **The crossing is read with the gap the touch says** (#880
+K1): the middle circles' gap `|R − S|` or `R + S`, not the centres' own, and the crossing's
+`C = r₂² − g² − r₁²` written as `∓2 r₁ g` and a product whose factor `(s₂ ∓ s₁) q` is exact — so at
+the tube's top and bottom, where the crossing runs into the touch, `|C|` is the circle's `ρ` to the
+last bit and the branches end at the meridian's points. Read from centres four ulps off the touch
+(a bull nose's torus at a pose turned by 2 rad), `|C|` stood a dozen ulps past `ρ` there, the two
+roots joined short of the edge into one loop closed by a chord 2e-4 from the meridian, and a
+turn's cell inside its turned torus ran on round the whole turn
+(`swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`). **A traced curve is the meeting read smoothly** (#1034,
 `traced`): at each of its points the meeting's unit tangent `T = ∇a × ∇b / |∇a × ∇b|` and its
 curvature vector `K` in closed form (`n_a · K = κ_a`, `n_b · K = κ_b`, `T · K = 0`, each surface's
 normal curvature along `T` its distance's Hessian on the analytic surfaces and its second
@@ -2016,6 +2042,22 @@ parameters. A sheet running round (a period) keeps Green's reading, as every oth
 bit. (Gated on the area factor below `geom::NEAR_FOLD` anywhere across the box instead, a spline bar
 screwed four turns, its sheets leaning so without folding, was read by columns at every reading its
 trim made, its build eight times as long.)
+**A net's face a use of which is its edge inverted, beside the net's fold, is still read by its
+table, and one such face is known read wrong** (#880, open): a B-spline face (a file's: a folded
+sheet written as the net that fits it) whose use's curve in the parameters is its edge's points
+inverted onto the net (`Pcurve::Inverse`), where the net's area factor at a point of that use is
+below `geom::NEAR_FOLD`. An edge standing `e` off the net, as a file's does to its uncertainty,
+inverts `e / κ` off along the fold's way (`κ` the area factor), or past it at the square root of
+`e`, and the net's table reads that through `G`: `solid_sweeps/tight_ball.sv`'s folded face read
+back from its own file (no pcurve written, each inverted) is 2.4e-5 off its flux by its table,
+while by columns it agrees with its second trip's — the same face written again with one pcurve
+fitted, by its table or by columns — to 7e-10. The file is right; the measure reads it wrong, and
+`step_roundtrip::a_solid_read_is_written_again_within_a_minute` (slow tier) fails by it. Reading
+every such face by columns was tried and taken back: a solid the kernel builds has such uses too
+(brep-bench's `swept/tumbling-torus-crossed-intersection`, two swept nets' Boolean), and by columns
+its volume read 4.6179216 where its table reads 4.6165787293 and the bench's measurer, reading the
+solid's STEP apart from the kernel, 4.6165790500 — 2.9e-4 off, in 518 s for 68. Columns across a net
+that crosses itself are not the reading either; what is, is open.
 **A traced edge inverted onto its face is measured across planes** (`props`'s `along_trace`,
 #798): Green's integral is the curve's, however parameterised, so it is read not by the trace's
 own parameter — which counts its points (its rate stepped at each before #1034), every stretch a rule of its own
@@ -2061,7 +2103,22 @@ sheet starts from the ruling level with it (`Blend::inverse`), with no search
 (`meeting::a_screwed_lines_sheet_meets_what_keeps_the_screw_in_helices`,
 `a_plane_holding_a_screwed_sheets_ruling_meets_it_in_the_ruling_and_a_cut_through_the_touch`, at
 1e-6, 1e-7 and 1e-9). An open sheet reaching past the domain is an operand of `arrangement_within`
-as a solid is, its pieces within the domain parting cells.
+as a solid is, its pieces within the domain parting cells. **A cut beside its pole is read on its patch, and
+a curve is dropped as far only by proof** (#880): where a plane through the screw's axis cuts the
+sheet a nearly radial line screws into (a cone's contact ruling, turned off the plane through both
+axes by a hundredth of a radian), the ruling runs nearly parallel to the plane where it crosses
+it, and the cut's whole stretch on its patch is a ten-thousandth of its `v` wide beside the pole
+where `β` vanishes. Its speed (`Curve::speed`) is read over the stretches `v` is halved into
+where `u` enclosed may lie on the patch (`SheetCut::on_patch`), not at even samples only, which
+missed it and read nought, so the span was dropped as shorter than the tolerance; and a meeting's
+curve is left out as far from both faces (`boolean`'s `far`) only where its enclosures over its
+own parameter, halved where one reaches the faces' box, are each proved clear of it — a sample
+missing the box is no proof, and a stretch enclosed unbounded or measured is never far. Without
+either, the sector's planes through the axis left brep-bench's frustum screwed across a ring
+sector's groove walls uncut and the build was judged wrong
+(`enclosures::a_planes_cut_beside_its_pole_is_read_on_its_patch`,
+`swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`, the bench's
+volume and area to 1e-6).
 `arrangement::a_plane_crossing_where_two_surfaces_touch_…`, `a_plane_tangent_to_a_hyperboloid_…`
 and `a_plane_crossing_a_shallow_meeting_…` are the gates, at 1e-6 and 1e-7. **The closed swept
 solid is one arrangement and one selection, and so is a sweep cut from a blank** (`swept::closed`,
@@ -2237,7 +2294,20 @@ inside the face can mend (a round rim screwed a short lead, its ramp folding aga
 side sweeps over about a tenth of a micrometre) — asks the chords those facets stand on halved, and
 the faces are meshed again with the edges so sampled, up to `TURNED_ROUNDS` times
 (`closed_characteristics::the_drum_screwed_bores_its_helical_groove`, its STL agreeing with the
-field). **No two faces draw one diagonal**: each face is triangulated alone, its boundary's samples shared
+field). **A boundary chord that sags across its face is halved too**: a side of a face's loops,
+straight in the face's parameters, lifted at its middle and quarter points and read off the chord
+between its ends in space by more than the bar — the side running across a stretch of the net the
+edge does not, beside a fold or a near-pinch just outside the face, its image twisting out of every
+plane through the chord — asks its chord halved, in the same rounds. No point inside mends such a
+side: each triangle against it reads the twist again, thinner each time. **A point is put into a
+triangle only strictly inside it** (by the exact orientation of each side): the middle of a triangle
+a few ulps thick rounds onto its side, split there it leaves a triangle of no area that the flips
+about it turn over, and the triangulation folds on itself. The crossed tumbling tori's union
+(brep-bench's `swept/tumbling-torus-crossed-union`) had both: its face on the reverse member's sheet
+`−` was refined against a chord twisting 3.8e-3 off at a bar of 8.9e-4 until a middle fell on the
+side, 1124 of its triangles drawn again and 70 sides of the mesh unmatched
+(`swept_tube::the_crossed_members_combine`, slow tier, every Boolean's mesh closed and within the
+bar). **No two faces draw one diagonal**: each face is triangulated alone, its boundary's samples shared
 by id, so two faces may each join the same two samples by an inner side (two samples of an edge
 they share, not neighbours along it, cutting off the sample between) — a side of the written mesh
 four triangles meet at, which a strict reader of an STL refuses though the B-rep is sound.  Once

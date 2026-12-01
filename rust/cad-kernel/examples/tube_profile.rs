@@ -31,6 +31,8 @@ fn main() {
         Some("tumble") => (bench::tumbling([3.,0.,2.],2.,0.5,0.25,45.,0.,0.5f64.sqrt(),1.),75.,0.5),
         Some("eighty") => (bench::tumbling([3.,0.,2.],2.,0.16,0.375,30.,20.,0.7071,1.),80.,0.16),
         Some("thin") => (bench::tumbling([3.,0.,2.],2.,0.015,0.25,45.,0.,0.5f64.sqrt(),1.),75.,0.015),
+        Some("near-orthogonal") => (bench::tumbling([2.02,0.,1.],2.,0.08,1.01,1.,89.,0.,1.),180.,0.08),
+        Some("near-orthogonal-thick") => (bench::tumbling([2.02,0.,1.],2.,0.16,1.01,1.,89.,0.,1.),180.,0.16),
         // (`NUDGE=ulp` or a length: the observer's origin moved by one ulp, or by that, in each coordinate)
         Some(m @ ("crossed-forward"|"crossed-reverse")) => {
             let nudge = std::env::var("NUDGE").ok();
@@ -99,6 +101,18 @@ fn main() {
                     }
                 } }
             Err(e) => println!("{e}"),
+        }
+        return
+    }
+    // (`DEPTH_T=side,θ,t,τ0,τ1,n`: a sheet's point's depth under each instant `τ` over `[τ0, τ1]`
+    // in `n` steps, and how `depth::cover` reads it)
+    if let Some(at) = std::env::var_os("DEPTH_T") {
+        let v: Vec<f64> = at.to_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect();
+        let x = tb.at(Chart::Sheet(v[0]),[v[1],v[2]]).unwrap().x;
+        println!("cover: {:?}",tb.cover(x,v[2],tol));
+        for i in 0..=v[5] as usize {
+            let s = v[3]+(v[4]-v[3])*i as f64/v[5];
+            println!("  τ {s:.12}: depth {:?}",tb.depth_at(x,s).map(|r| r.0));
         }
         return
     }
@@ -327,6 +341,59 @@ fn main() {
         return
     }
     // `old`: the solid by the old ring road (`closed::ring`), its volume and time
+    // `roads`: the old ring road alone (`ring_entered`, `ring_from`) and the tube road alone (pinched,
+    // its faces, held, built again completed where not held), each its faces, volume, area, time,
+    // and how many points of its mesh (at 0.003) another instant holds deeper than
+    // the tolerance — a boundary point the sweep's definition puts inside it — and the deepest
+    if args.iter().any(|a| a == "roads") {
+        let area = |s: &cad_kernel::topo::Brep| s.faces.iter().map(|f| cad_kernel::props::area(s,f)).sum::<f64>();
+        let [a,b] = roll;
+        let covered = |s: &cad_kernel::topo::Brep| -> (usize,usize,f64) {
+            let bar = std::env::var("ROADS_BAR").ok().and_then(|b| b.parse().ok()).unwrap_or(0.003);
+            let m = cad_kernel::mesh::mesh(s,bar,0.2).unwrap();
+            let depth = |x: [f64;3]| -> f64 {
+                let d = |t: f64| tb.depth_at(x,t).map_or(f64::INFINITY,|r| r.0);
+                let n = 512;
+                let step = (b-a)/n as f64;
+                let v: Vec<f64> = (0..=n).map(|i| d(a+step*i as f64)).collect();
+                let mut best = f64::INFINITY;
+                for i in 0..=n {
+                    if i > 0 && i < n && !(v[i] <= v[i-1] && v[i] <= v[i+1]) { continue }
+                    let (mut l,mut h) = ((a+step*i as f64-step).max(a),(a+step*i as f64+step).min(b));
+                    let g = 0.5*(5f64.sqrt()-1.);
+                    while h-l > 1e-13 { let (x1,x2) = (h-g*(h-l),l+g*(h-l)); if d(x1) < d(x2) { h = x2 } else { l = x1 } }
+                    best = best.min(d(0.5*(l+h))).min(v[i]);
+                }
+                best
+            };
+            let ds = cad_kernel::util::par::map(&m.pts,|&x| depth(x));
+            for (i,&d) in ds.iter().enumerate() { if d < -tol { println!("  covered at {:?} by {d:e}",m.pts[i]) } }
+            let out = ds.iter().filter(|&&d| d > tol).fold((0,0f64),|(n,w),&d| (n+1,w.max(d)));
+            if out.0 > 0 { println!("  {} mesh points outside the sweep deeper than the tolerance, the farthest {:e}",out.0,out.1) }
+            ds.iter().filter(|&&d| d < -tol).fold((0,m.pts.len(),0f64),|(n,t,w),&d| (n+1,t,w.min(d)))
+        };
+        let clock = Instant::now();
+        match cad_kernel::swept::closed::ring_entered(&tool,&path,roll,tol)
+            .and_then(|e| cad_kernel::swept::closed::ring_from(&tool,&path,roll,tube_r/250.,tol,e)) {
+            Ok(s) => { let t = clock.elapsed(); println!("old road: {} faces, volume {:.10}, area {:.10}, in {t:?}, covered {:?}",s.faces.len(),
+                cad_kernel::props::volume(&s),area(&s),covered(&s)) }
+            Err(e) => println!("old road: refused in {:?}: {e:?}",clock.elapsed()),
+        }
+        let clock = Instant::now();
+        let mut tb2 = Tube::pinched(&ring,&path,roll,tol,0.25*ring.thickness).unwrap();
+        let mut built = Err(cad_kernel::swept::closed::Unbuilt::Failed("not built".into()));
+        for completed in [false,true] {
+            tb2.completed = completed;
+            built = tube::faces::solid(&tb2,tol).and_then(|s| tube::faces::held(&tb2,&s,tol).map(|_| s));
+            if built.is_ok() { break }
+        }
+        match built {
+            Ok(s) => { let t = clock.elapsed(); println!("tube road: {} faces, volume {:.10}, area {:.10}, in {t:?}, covered {:?}",s.faces.len(),
+                cad_kernel::props::volume(&s),area(&s),covered(&s)) }
+            Err(e) => println!("tube road: refused in {:?}: {e:?}",clock.elapsed()),
+        }
+        return
+    }
     if args.iter().any(|a| a == "old") {
         let clock = Instant::now();
         match cad_kernel::swept::closed::ring(&tool,&path,roll,tube_r/250.,tol) {

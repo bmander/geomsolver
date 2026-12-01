@@ -42,3 +42,5 @@ pub mod dispatch;
 pub mod raster;
 pub mod pieces;
 pub mod upright;
+pub mod door;
+pub use door::sweep;

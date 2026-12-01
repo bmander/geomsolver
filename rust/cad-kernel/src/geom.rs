@@ -2287,15 +2287,34 @@ impl ScrewedLine {
 /// are read as their differences from it, each exact to rounding however near (`cos − 1` as
 /// `−2 sin²`), so the curve runs through that point as smoothly as anywhere.
 #[derive(Clone,Debug,PartialEq)]
-pub struct SheetCut { pub blend: Arc<Blend>,pub n: V,pub h: f64,pub held: Vec<f64>,line: ScrewedLine }
+pub struct SheetCut { pub blend: Arc<Blend>,pub n: V,pub h: f64,pub held: Vec<f64>,line: ScrewedLine,speed: f64 }
 
 impl SheetCut {
     /// The cut of `blend`'s sheet by the plane `n·x = h`, holding the rulings at `held`; `None`
     /// where the sheet is no screwed line's.
     pub fn new(blend: Arc<Blend>,n: V,h: f64,held: Vec<f64>) -> Option<SheetCut> {
         let line = blend.screwed_line()?;
-        Some(SheetCut {blend,n,h,held,line})
+        let mut cut = SheetCut {blend,n,h,held,line,speed:0.};
+        cut.speed = cut.patch_speed();
+        Some(cut)
     }
+    /// **The curve's greatest speed where it stands on its patch** (`Curve::speed`; off it, it runs
+    /// to infinity): read at even samples of its parameter and at samples over each stretch where
+    /// it may stand on the sheet's `u` within `[−1, 2]` (`on_patch`) — beside a pole, where its
+    /// ruling runs nearly parallel to the plane, its whole stretch on the patch can be a
+    /// ten-thousandth of its parameter wide, no even sample on it, and its speed read as nought.
+    fn patch_speed(&self) -> f64 {
+        let speed = |v: f64| {
+            let (u,du) = self.u(v);
+            (-1.0..=2.).contains(&u).then(|| { let (_,su,sv) = self.blend.d1([u,v]); norm(add(scale(su,du),sv)) })
+        };
+        let even = (0..=64).map(|j| j as f64/64.);
+        let stretches = self.on_patch([-1.,2.]);
+        let within = stretches.iter().flat_map(|&[a,b]| (0..=16).map(move |j| a+(b-a)*j as f64/16.));
+        even.chain(within).filter_map(speed).fold(0.,f64::max)
+    }
+    /// The curve's greatest speed where it stands on its patch (`patch_speed`).
+    pub fn speed(&self) -> f64 { self.speed }
     /// The held ruling nearest `v`.
     fn nearest(&self,v: f64) -> Option<f64> { self.held.iter().copied().min_by(|a,b| (a-v).abs().total_cmp(&(b-v).abs())) }
     /// `α′` and `β′` at the ruling whose turned point and run are `(r, d)`.
@@ -2371,7 +2390,8 @@ impl SheetCut {
     fn moved(&self,m: &Rigid) -> SheetCut {
         let n = m.vector(self.n);
         let blend = Arc::new(self.blend.moved(m));
-        SheetCut {line:blend.screwed_line().expect("a screwed line moved is one"),blend,n,h:dot(n,m.point(scale(self.n,self.h))),held:self.held.clone()}
+        SheetCut {line:blend.screwed_line().expect("a screwed line moved is one"),blend,n,h:dot(n,m.point(scale(self.n,self.h))),held:self.held.clone(),
+            speed:self.speed}
     }
 }
 
@@ -2939,10 +2959,7 @@ impl Curve {
             }
             Curve::Iso(ref b,u) => (0..=64).map(|j| norm(b.d1([u,j as f64/64.]).2)).fold(0.,f64::max),
             // read over the sheet, where the curve stands on its patch (off it, it runs to infinity)
-            Curve::SheetCut(ref c) => (0..=64).map(|j| j as f64/64.).filter_map(|v| {
-                let (u,du) = c.u(v);
-                (-1.0..=2.).contains(&u).then(|| { let (_,su,sv) = c.blend.d1([u,v]); norm(add(scale(su,du),sv)) })
-            }).fold(0.,f64::max),
+            Curve::SheetCut(ref c) => c.speed(),
             Curve::Rail(ref w,u) => {
                 let [a,z] = w.span();
                 (0..=64).map(|j| norm(w.d1([u,a+(z-a)*j as f64/64.]).2)).fold(0.,f64::max)

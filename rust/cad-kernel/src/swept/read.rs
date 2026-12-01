@@ -92,10 +92,15 @@ impl Tool {
         let sharing: Vec<Vec<usize>> = reader.uses.iter()
             .map(|uses| uses.iter().map(|u| u.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect();
         // a drafted corner where an arc meets a side at an angle (#962): a plane and a cone (or two
-        // cones) meeting in a conic the corner moves along, which no strip's ruling or meridian's
-        // end is — the class pairs no corner there yet (G8)
+        // cones) meeting in a conic the corner moves along — one quadratic span, rational or not,
+        // which every conic arc is and no other curve — which no strip's ruling or meridian's end is:
+        // the class pairs no corner there yet (G8). (Two cones about parallel axes of different
+        // half-angles meet in no conic but a fitted spline, as a hypoid's crown space's outer crown
+        // and its neighbour do: no corner of a draft, read as ever — read as one, from #962 on, the
+        // hypoid's gear was refused, `hypoid_machine::the_pair_retargeted_finds_its_shift`)
         for (e,faces) in sharing.iter().enumerate() {
-            let EdgeCurve::Curve(Curve::BSpline(_)) = b.edges[e].curve else { continue };
+            let EdgeCurve::Curve(Curve::BSpline(s)) = &b.edges[e].curve else { continue };
+            if !(s.degree == 2 && s.poles.len() == 3) { continue }
             let [f,g] = faces[..] else { continue };
             if [f,g].iter().all(|&k| matches!(b.faces[k].surface,Surface::Plane(_) | Surface::Cone(..)))
                 && [f,g].iter().any(|&k| matches!(b.faces[k].surface,Surface::Cone(..))) {

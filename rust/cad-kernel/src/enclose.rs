@@ -1001,6 +1001,9 @@ fn traced_measured(tr: &Traced,[a,b]: [f64;2]) -> Patch<1> {
 /// `x` widened by `by` either way.
 fn widened(x: Iv,by: f64) -> Iv { Iv::new(x.lo()-by,x.hi()+by) }
 
+/// How finely `SheetCut::on_patch` halves the cut's parameter: to `2^-40` of it.
+const ON_PATCH_DEPTH: usize = 40;
+
 impl Enclosed<1> for SheetCut {
     /// `C(v) = S(u(v), v)`, `C' = S_u u' + S_v`, `u = −α/β` (the module's).
     fn enclose(&self,[t]: [[f64;2];1]) -> Patch<1> {
@@ -1044,6 +1047,35 @@ impl SheetCut {
         let m = 0.5*(a+b);
         let ((u0,d0),(u1,d1)) = (self.u_within([a,m],depth-1)?,self.u_within([m,b],depth-1)?);
         Some((u0.hull(u1),d0.hull(d1)))
+    }
+    /// **The stretches of `[0, 1]` where the cut may stand on its sheet's `u` within `[lo, hi]`**:
+    /// `[0, 1]` halved where `u` enclosed over a stretch (`u_once`) reaches past `[lo, hi]` without
+    /// lying clear of it, or is not enclosed (a pole, where `β` vanishes), to a width of
+    /// `2^-ON_PATCH_DEPTH` at the finest — a stretch that fine and still unsettled kept — and the
+    /// stretches kept side by side joined. However narrow the cut's stretch on its patch is (beside
+    /// a pole, where its ruling runs nearly parallel to the plane), it is among them.
+    pub fn on_patch(&self,[lo,hi]: [f64;2]) -> Vec<[f64;2]> {
+        let mut out: Vec<[f64;2]> = Vec::new();
+        let mut stack = vec![([0.,1.],0usize)];
+        while let Some(([a,b],depth)) = stack.pop() {
+            match self.u_once([a,b]) {
+                Some((u,_)) if u.hi() < lo || u.lo() > hi => continue,
+                Some((u,_)) if u.lo() >= lo && u.hi() <= hi => {}
+                _ if depth < ON_PATCH_DEPTH => {
+                    let m = 0.5*(a+b);
+                    // (the right half popped after the left, so the stretches come out in order)
+                    stack.push(([m,b],depth+1));
+                    stack.push(([a,m],depth+1));
+                    continue
+                }
+                _ => {}
+            }
+            match out.last_mut() {
+                Some(last) if last[1] == a => last[1] = b,
+                _ => out.push([a,b]),
+            }
+        }
+        out
     }
     /// `u_enclosed` over the stretch at once, or `None`.
     fn u_once(&self,[a,b]: [f64;2]) -> Option<(Iv,Iv)> {

@@ -43,7 +43,7 @@ const ROLL: [f64;2] = [0.,60.*PI];
 
 /// The cylinder just past the wheel the road reads within.
 fn reach() -> gcs_core::brep::swept::trim::Reach {
-    gcs_core::brep::swept::trim::Reach::Turned {o:[0.;3],z:[0.,0.,1.],r:32.1,span:[-6.1,6.1]}
+    gcs_core::brep::swept::trim::Reach::Turned {o:[0.;3],z:[0.,0.,1.],inner:0.,r:32.1,span:[-6.1,6.1]}
 }
 
 /// **Each sheet of a tooth space lies on the worm wheel's boundary**: one candidate — the worm's two
@@ -136,4 +136,140 @@ fn the_worm_wheel_is_hobbed_whole_by_its_worm() {
     let a: f64 = cut.faces.iter().map(|f| gcs_core::brep::props::area(&cut,f)).sum();
     assert!((v/34429.34922122754-1.).abs() <= 1e-8,"the wheel's volume {v} against cadrs's 34429.34922122754");
     assert!((a/10356.511065918847-1.).abs() <= 1e-8,"its surface {a} against cadrs's 10356.511065918847");
+}
+
+
+/// brep-bench's helicon face gear's blank (`swept/helicon-face-gear-hobbed-by-its-worm`): the ring
+/// about z between radii 40 and 52, from z = −6 to 2.
+fn face_gear() -> Brep {
+    let up = [0.,0.,1.];
+    let outer = prism(&disc([0.,0.,-6.],up,52.),0.,8.).unwrap();
+    let bore = prism(&disc([0.,0.,-7.],up,40.),0.,10.).unwrap();
+    gcs_core::brep::boolean::combined(&outer,&bore,gcs_core::brep::boolean::Op::Cut,0.).unwrap()
+}
+
+/// **A face gear's worm is the rack's, read within the ring it cuts, and refused where its flank
+/// never touches** (the helicon: the worm wheel's worm through (0, 30, 10) along x, from x = 0 — the
+/// plane through the gear's axis — to 52, over the ring's face): read within the whole cylinder the
+/// ring stands in, the worm's end at x = 0 is in the reach and the road leaves it to the others (the
+/// general road then refused it as curved, at a corner of that end); read within the ring, the
+/// stretch of the worm's band in it beside x = 0 lies wholly past that end, so the road takes it —
+/// and refuses it by name: within the window of its first run a flank has points whose normal is
+/// square to the motion's change over the roll, which touch at no instant, the sheet running off
+/// along the endless roll.
+#[test]
+fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_never_touches() {
+    use gcs_core::brep::swept::trim::Reach;
+    let at = [0.,30.,10.];
+    let (thread,path) = (worm_thread(at,0.,52.),in_mesh(at));
+    let tol = gcs_core::brep::geom::tolerance(face_gear().size());
+    let (z,span) = ([0.,0.,1.],[-6.03,2.03]);
+    let whole = Reach::Turned {o:[0.;3],z,inner:0.,r:52.16,span};
+    assert!(gcs_core::brep::swept::generated::candidates(&thread,&path,ROLL,&whole,tol).unwrap().is_none());
+    let ring = Reach::Turned {o:[0.;3],z,inner:39.87,r:52.16,span};
+    match gcs_core::brep::swept::generated::candidates(&thread,&path,ROLL,&ring,tol) {
+        Err(gcs_core::brep::swept::closed::Unbuilt::Failed(why)) =>
+            assert!(why.starts_with("the thread's face 0 touches at no instant"),"refused otherwise: {why}"),
+        Err(why) => panic!("refused otherwise: {why:?}"),
+        Ok(found) => panic!("not refused: {}",found.map_or("not the road's".into(),|f| format!("{} candidates",f.candidates.len()))),
+    }
+}
+
+/// **The helicon face gear hobbed whole by its worm** (brep-bench
+/// `swept/helicon-face-gear-hobbed-by-its-worm`, unsettled): held to the volume cadrs builds,
+/// 18610.42262365402 (area 13235.171671251415), which a Monte Carlo of the definition meets within
+/// its error: a point of the ring removed iff some t in [0, 60π] puts it in the thread, the search
+/// over t marched by steps its violation over a bound on its rate allows, so no t is skipped; nine
+/// replicas of a million points jittered on a grid over the ring's top 4.5 (the worm's crest never
+/// lower), 18610.72 ± 0.46 (cadrs's 1.6e-5 from it, 0.7 of its error).
+#[test]
+#[ignore = "the rack's road refuses it: a flank of the worm touches at no instant within its window \
+    (`generated::touching`), and its crest's lowest line touches at every instant, sweeping each \
+    tooth space's flat floor (`the_helicon_tooth_spaces_have_flat_floors_where_the_worm_is_lowest`) (geomsolver #880)"]
+fn the_helicon_face_gear_is_hobbed_whole_by_its_worm() {
+    let at = [0.,30.,10.];
+    let blank = face_gear();
+    let tol = gcs_core::brep::geom::tolerance(blank.size());
+    let cut = gcs_core::brep::swept::closed::cut_from(&blank,&worm_thread(at,0.,52.),&in_mesh(at),ROLL,0.01,tol)
+        .unwrap_or_else(|u| panic!("{u:?}"));
+    cut.check(tol).unwrap();
+    let v = gcs_core::brep::props::volume(&cut);
+    assert!((v/18610.42262365402-1.).abs() <= 1e-6,"the gear's volume {v} against cadrs's 18610.42262365402");
+}
+
+/// **The helicon's definition, read point by point** (the reference its gate is held to): whether
+/// the point of the ring at radius `rho`, angle `a` about z and height `z` is removed — some t in
+/// [0, 60π] puts it in the thread. The gear turned by t/30 brings it to `q` in the worm's frame;
+/// it is in the thread turned by t where 0 ≤ x ≤ 52, 7.5 ≤ r ≤ 12.5 and |ξ| ≤ π/2 − (r − 10) tan 20°,
+/// ξ = x − θ + t wrapped to [−π, π). The search over t steps by the worst violation over a bound on
+/// its rate, so no t is skipped: `q` moves at `ρ/30`, ξ at most `1 + v + v/r` (each step at most
+/// `CAP`, so r stays above `r − v·CAP`), the flank's bound at `v tan 20°`.
+fn helicon_removed(rho: f64,a: f64,z: f64) -> bool {
+    const CAP: f64 = 0.5;
+    let t20 = 20f64.to_radians().tan();
+    let v = rho/30.;
+    let mut t = 0.;
+    while t <= 60.*PI {
+        let al = a+t/30.;
+        let (x,dy,dz) = (rho*al.cos(),rho*al.sin()-30.,z-10.);
+        let r = dy.hypot(dz);
+        // (the worst of the slab's and the band's violations, each with its rate)
+        let (mut e,mut k) = (-x,v);
+        for (f,rate) in [(x-52.,v),((r-10.).abs()-2.5,v)] { if f > e { (e,k) = (f,rate) } }
+        if e <= 0. {
+            let mut xi = (x-dz.atan2(dy)+t).rem_euclid(TAU);
+            if xi >= PI { xi -= TAU }
+            e = xi.abs()-(FRAC_PI_2-(r-10.)*t20);
+            if e <= 0. { return true }
+            k = 1.+v+v/(r-v*CAP)+t20*v;
+        }
+        t += (e/k).min(CAP).max(1e-12);
+    }
+    false
+}
+
+/// A point of a jittered `n`-per-side grid over the ring between radii 40 and 52 (even in area),
+/// one tooth's pitch of angle and the heights `zs`, cell `(i, j, l)`, jittered by a fixed draw.
+fn ring_point(n: usize,(i,j,l): (usize,usize,usize),zs: [f64;2],draw: &mut u64) -> (f64,f64,f64) {
+    let mut next = || { *draw ^= *draw << 13; *draw ^= *draw >> 7; *draw ^= *draw << 17; (*draw >> 11) as f64/(1u64 << 53) as f64 };
+    let c = n as f64;
+    let rho = (1600.+(i as f64+next())/c*1104.).sqrt();
+    let a = (j as f64+next())/c*TAU/30.;
+    (rho,a,zs[0]+(l as f64+next())/c*(zs[1]-zs[0]))
+}
+
+/// **The helicon's tooth spaces have flat floors where the worm is lowest** — what the rack's road
+/// does not read: the worm's crest at its lowest line (z = −2.5) has its normal square to every
+/// velocity of the motion, so `n · V` vanishes there at every instant — those points touch at
+/// every instant, not once — and the line sliding along itself sweeps a plane. A hair above it a
+/// fifth of the ring is gone already (21 %, read on a grid of the ring at z = −2.4999); a hair
+/// below it nothing ever is. In the worm wheel that line stands at ±12.5 from the mid-plane,
+/// outside the wheel.
+#[test]
+fn the_helicon_tooth_spaces_have_flat_floors_where_the_worm_is_lowest() {
+    let mut draw = 0x9E3779B97F4A7C15u64;
+    let n = 120;
+    let hits = (0..n).flat_map(|i| (0..n).map(move |j| (i,j,0)))
+        .filter(|&cell| { let (rho,a,_) = ring_point(n,cell,[0.,1.],&mut draw); helicon_removed(rho,a,-2.4999) }).count();
+    let share = hits as f64/(n*n) as f64;
+    assert!(share > 0.15 && share < 0.3,"{share} of the ring removed a hair above the worm's lowest point");
+    let (rho,a) = (46.,0.1);
+    assert!(!(0..64).any(|k| helicon_removed(rho,a+k as f64*TAU/30./64.,-2.5001)),"removed below the worm");
+}
+
+/// **The helicon's volume, made apart from the build** (the gate's reference): the ring less a
+/// jittered grid's share of the points the definition removes (`helicon_removed`) over its top 4.5,
+/// the worm never lower — 18610.72 ± 0.46 over nine replicas of a million points (geomsolver
+/// #880); one replica of 64³ here, held to cadrs's 18610.42262365402 within its spread (a replica
+/// of a million spreads 1.4).
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the definition read at 262 144 points")]
+fn the_helicons_volume_by_its_definition_is_cadrss() {
+    let n = 64;
+    let mut draw = 0x2545F4914F6CDD1Du64;
+    let cells: Vec<(usize,usize,usize)> = (0..n).flat_map(|i| (0..n).flat_map(move |j| (0..n).map(move |l| (i,j,l)))).collect();
+    let hits = cells.iter().filter(|&&cell| { let (rho,a,z) = ring_point(n,cell,[-2.5,2.],&mut draw); helicon_removed(rho,a,z) }).count();
+    let ring = PI*(52f64*52.-40.*40.);
+    let v = ring*8.-ring*4.5*hits as f64/cells.len() as f64;
+    assert!((v-18610.42262365402).abs() <= 25.,"the definition's volume {v} against cadrs's 18610.42262365402");
 }
