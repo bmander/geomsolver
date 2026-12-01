@@ -2288,7 +2288,9 @@ faces' instants — no chart over the screw's turn holds it. The general stateme
 case of charts by the thread's stations (the contact's place along the thread's axis, which the
 reach bounds): there every sheet is bounded and each fan runs between the turns at which its faces'
 `n · V` change sign at the station. Not built. Its volume made apart from the build: cadrs's
-18610.42262365402, a Monte Carlo of the definition within its error of it. brep-bench's
+18610.42262365402, and a Monte Carlo of the definition (each point's search over the roll marched
+by steps its violation over a bound on its rate allows), 18610.72 ± 0.46 over nine million jittered
+points, 1.6e-5 from cadrs's. brep-bench's
 `worm-wheel-hobbed-by-its-worm` is built (`the_worm_wheel_is_hobbed_whole_by_its_worm`, 9 s in the
 test profile: its volume and area cadrs's within 1.8e-9 and 3.1e-9, its 182 faces), built and
 written as STEP in 1.6 s on four cores, 12.7 MB (29 s and 108 MB before membership read a point's

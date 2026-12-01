@@ -177,9 +177,11 @@ fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_ne
 
 /// **The helicon face gear hobbed whole by its worm** (brep-bench
 /// `swept/helicon-face-gear-hobbed-by-its-worm`, unsettled): held to the volume cadrs builds,
-/// 18610.42262365402 (area 13235.171671251415), which a Monte Carlo of the definition — a point of
-/// the ring removed iff some t puts it in the thread, each t searched by a step its violation over
-/// a bound on its rate allows — meets within its error (see the case's entry).
+/// 18610.42262365402 (area 13235.171671251415), which a Monte Carlo of the definition meets within
+/// its error: a point of the ring removed iff some t in [0, 60π] puts it in the thread, the search
+/// over t marched by steps its violation over a bound on its rate allows, so no t is skipped; nine
+/// replicas of a million points jittered on a grid over the ring's top 4.5 (the worm's crest never
+/// lower), 18610.72 ± 0.46 (cadrs's 1.6e-5 from it, 0.7 of its error).
 #[test]
 #[ignore = "the rack's road refuses it: a flank of the worm touches at no instant within its window \
     (`generated::touching`); the thread's stations would chart it (geomsolver #880)"]
