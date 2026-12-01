@@ -233,20 +233,14 @@ pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Pla
         // a frame's own datum is declared with its frame, which the document declares
         let at = datums.get(&j).map_or(j, |&(f, _)| f);
         let site = map.site_of(EntRef::frame(at)).or_else(|| map.site_of(EntRef::frame(j)));
-        let (span, stmt) = place.site(site);
-        let Some(stmt) = stmt else { continue };
-        out.push(Diag::within(
-            Code::W113,
-            span,
-            stmt,
-            format!(
-                "`{}` lies on `{}`, and a relation reads points drawn in each: one plane in \
-                 space, so the relation is read in space where one plane would read it on the \
-                 plane",
-                called(j),
-                called(i)
-            ),
+        let (span, stmt, message) = place.said(site, format!(
+            "`{}` lies on `{}`, and a relation reads points drawn in each: one plane in space, \
+             so the relation is read in space where one plane would read it on the plane",
+            called(j),
+            called(i)
         ));
+        let Some(stmt) = stmt else { continue };
+        out.push(Diag::within(Code::W113, span, stmt, message));
     }
     out
 }

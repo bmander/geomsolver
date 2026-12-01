@@ -279,14 +279,28 @@ fn link_from(
 /// consumer of a span ever meets an offset the document does not have.
 pub fn localize(p: &Program, diags: &mut [Diag]) {
     for d in diags.iter_mut() {
-        if let (Some(k), local) = p.source_at(d.span.lo as usize) {
-            let m = &p.modules[k];
-            let (line, col) = crate::syntax::line_col(&m.text, local as u32);
-            d.message = format!("{}:{line}:{col}: {}", m.name, d.message);
-            d.span = m.via;
+        if let Some((k, at)) = written_at(p, d.span) {
+            d.message = format!("{at}: {}", d.message);
+            d.span = p.modules[k].via;
             d.stmt = None;
         }
     }
+}
+
+/// **Where in a module `span` is written** (#1056): the module and its `name:line:col`, as
+/// `localize` prefixes a diagnostic with it; `None` for a span of the document.
+pub fn written_at(p: &Program, span: Span) -> Option<(usize, String)> {
+    let (k, local) = p.source_at(span.lo as usize);
+    let k = k?;
+    let m = &p.modules[k];
+    let (line, col) = crate::syntax::line_col(&m.text, local as u32);
+    Some((k, format!("{}:{line}:{col}", m.name)))
+}
+
+/// Whether module `name` is `std` or one of its own (`std.rounds`): the words the language
+/// defines, whose insides a diagnostic never names.
+pub fn is_std(name: &str) -> bool {
+    name == "std" || name.starts_with("std.")
 }
 
 /// Link `prog` exactly as `like` was linked — from the module texts `like` already holds — for

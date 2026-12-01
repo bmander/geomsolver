@@ -67,7 +67,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     let place = refused::Placing::new(p);
     let mut diags = refused::solids(sk, map, &place);
     let refuse = |e: EntRef, message: String| {
-        let (span, stmt) = place.site(map.site_of(e));
+        let (span, stmt, message) = place.said(map.site_of(e), message);
         Diag::new(Code::E080, span, stmt, message)
     };
     // a prism's side is read in the drawing, where its envelope stands for it (`extruded_envelopes`)

@@ -39,7 +39,11 @@ body := solid(slot)
 
 /// The document's diagnostics of its solids, each with its line, solved first.
 fn said(src: &str) -> (Vec<Diag>, Vec<u32>) {
-    let mut e = crate::common::build(src);
+    said_of(crate::common::build(src))
+}
+
+/// `said`, of a document elaborated.
+fn said_of(mut e: program::Elaborated) -> (Vec<Diag>, Vec<u32>) {
     solve(&mut e.sketch, SolveOpts::default());
     let diags = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
     let lines = diags.iter().map(|d| d.at(e.text()).0).collect();
@@ -276,4 +280,83 @@ fn a_refusal_names_what_the_drawing_leaves_free() {
         let words = program::with_free(&e.sketch, &e.map, ring, "refused".to_string());
         assert_eq!(words.contains("`k.r` at 8mm stands where its hint left it"), says, "{words}");
     }
+}
+
+/// `said`, of a document linked as `solventc` links it: `module` beside it as `name`.
+fn said_with(name: &str, module: &str, src: &str) -> (Vec<Diag>, Vec<u32>) {
+    let (prog, linked) =
+        crate::common::linked::linked_with(src, &|m| (m == name).then(|| module.to_string()));
+    assert!(linked.is_empty(), "{:?}", linked.iter().map(|d| &d.message).collect::<Vec<_>>());
+    said_of(program::elaborate(&prog))
+}
+
+/// A panel whose face is walked `a, c, b, e`, across itself, swept where the face is written
+/// (line 18, column 36); a wall of three of them.
+const PANELS: &str = "\
+unit in
+use std
+use std.solids
+component Panel(x: Length) {
+  in std.top {
+    a := point hint((x, 0\"))
+    std.top.origin distance(x, along: right) a
+    std.top.origin distance(0\", along: up) a
+    b := point hint((x + 1\", 0\"))
+    a distance(1\", along: right) b
+    b level(up) a
+    c := point hint((x + 1\", 1\"))
+    b distance(1\", along: up) c
+    c level(right) b
+    e := point hint((x, 1\"))
+    e level(up) c
+    e level(right) a
+    body := solid(std.solids.Prism(face(a, c, b, e, -> close), from: 0\", to: 1\"))
+  }
+}
+component Wall() {
+  p := Panel(x: 0\")
+  q := Panel(x: 3\")
+  r := Panel(x: 6\")
+}
+";
+
+/// **A face a module writes is said by its line and its copy** (#1056): a face crossing itself in
+/// a component of a module, used three times through another, is said at the document's statement
+/// that used the module — and names the module's line the face is written on and, the face being
+/// written inside the solid's term and named nowhere, the solid swept from it by its path, so each
+/// copy is told from the others.  A refusal in a solid's own words that a module writes names its
+/// line the same way.
+#[test]
+fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
+    let (diags, lines) =
+        said_with("inner", PANELS, "unit in\nuse std\nuse inner\nw := inner.Wall()\n");
+    assert_eq!(diags.len(), 3, "{diags:#?}");
+    for (d, copy) in diags.iter().zip(["p", "q", "r"]) {
+        assert_eq!(d.code, Code::E080, "{d:?}");
+        assert!(d.message.starts_with(&format!(
+            "inner:18:36: no solid can be made of the face of `w.{copy}.body`: ")), "{d:?}");
+    }
+    assert_eq!(lines, [4, 4, 4]);
+    // the same panel in the document is said at its face, which needs no line of a module
+    let own = PANELS.replace("component Wall() {", "w := Wall()\ncomponent Wall() {");
+    let (diags, lines) = said(&own);
+    assert_eq!(diags.len(), 3, "{diags:#?}");
+    assert_eq!(lines, [18, 18, 18]);
+    assert!(diags[0].message.starts_with("no solid can be made of the face of `w.p.body`: "),
+            "{diags:#?}");
+    // and a round over a solid swept from it calls it so, never by its key
+    let rounds = own.replace("use std.solids\n", "use std.solids\nuse std.rounds (round)\n");
+    let (diags, lines) = said(&format!("{rounds}w.p.body.far round(r: 0.1\") w.p.body\n"));
+    assert_eq!((diags.len(), diags[3].code, lines[3]), (4, Code::N080, 28), "{diags:#?}");
+    assert_eq!(diags[3].message, "not built: it is built on the face of `w.p.body` (19:36), which \
+        could not be built");
+    // a solid refused in its own words, a module's: its line, where the document used it
+    let slot = slot(0);
+    let body = slot.split_once("use std.rounds (round)\n").unwrap().1;
+    let module = format!("unit mm\nuse std\nuse std.solids\ncomponent Slot() {{\n{body}}}\n");
+    let (diags, lines) =
+        said_with("slots", &module, "unit mm\nuse std\nuse slots\ns := slots.Slot()\n");
+    assert_eq!((diags.len(), lines[0]), (1, 4), "{diags:#?}");
+    assert!(diags[0].message.starts_with("slots:20:1: `s.slot`: a draft of `8deg` takes the side"),
+            "{diags:#?}");
 }

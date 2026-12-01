@@ -48,6 +48,28 @@ impl<'a> Placing<'a> {
             .find(|&(span, _)| self.in_document(span))
             .map_or((site.span, Some(site.stmt)), |(span, st)| (span, Some(st)))
     }
+
+    /// **`site` placed, and `message` as said there** (#1056): `site`'s span and statement, and
+    /// `message` led by where a module writes it (`Placing::written`).
+    pub(super) fn said(&self, site: Option<&Site>, message: String)
+        -> (Span, Option<StmtId>, String) {
+        let (span, stmt) = self.site(site);
+        (span, stmt, self.written(site, span) + &message)
+    }
+
+    /// **Where a module writes what the document holds only by an instance** (#1056): the
+    /// `inner:18:36: ` that leads what is said where `site` is placed (at `placed`) at the
+    /// document's statement that used module `inner` (a face crossing itself in a component of
+    /// it, said at `w := inner.Wall()`), so what is said there still names the line it is of.  Nothing where the document writes it itself, holds no
+    /// instance of it (`modules::localize` then says it at the `use`, led alike), or where it is a
+    /// word `std` defines, said at the statement that used the word and never inside it.
+    pub(super) fn written(&self, site: Option<&Site>, placed: Span) -> String {
+        let Some(site) = site.filter(|_| self.in_document(placed)) else { return String::new() };
+        match crate::modules::written_at(self.p, site.span) {
+            Some((k, at)) if !crate::modules::is_std(&self.p.modules[k].name) => format!("{at}: "),
+            _ => String::new(),
+        }
+    }
 }
 
 /// **Where a refusal is said** (#881): the document's statement that made the solid at the root
@@ -303,13 +325,31 @@ impl Under {
     }
 }
 
-/// **A face's fault in the document's words** (#962): the face, the edge of no length by its name
-/// and its ends' (a line's two points, which coincide or how far apart they are), or why its loops
-/// bound no region — and that no solid can be made of it.
+/// **A face as a diagnostic calls it** (#1056), and whether by its name: by its name, else — a
+/// `face(…)` written inside a solid's term and named nowhere — as the face of the solid swept from
+/// it, by its path, so each copy of a component's face is told from the others, and never by a
+/// key the document cannot say (`` `w.p.#a477` ``).
+pub(super) fn called_face(sk: &Sketch, map: &SourceMap, fi: usize) -> (String, bool) {
+    let face = EntRef::new(EntKind::Face, fi);
+    if map.name_of(face).is_some() {
+        return (super::rings::called(map, face), true);
+    }
+    let swept = (0..sk.solids.len()).filter(|&i| sk.solids[i].face() == Some(fi as u32))
+        .find(|&i| map.name_of(EntRef::solid(i)).is_some());
+    let called = match swept {
+        Some(i) => format!("the face of {}", super::rings::called(map, EntRef::solid(i))),
+        None => super::rings::called(map, face),
+    };
+    (called, false)
+}
+
+/// **A face's fault in the document's words** (#962): the face (`called_face`), the edge of no
+/// length by its name and its ends' (a line's two points, which coincide or how far apart they
+/// are), or why its loops bound no region — and that no solid can be made of it.
 fn face_said(sk: &Sketch, map: &SourceMap, fi: usize, fault: &crate::solid::FaceFault) -> String {
     use crate::solid::FaceFault;
     let called = |e: EntRef| super::rings::called(map, e);
-    let face = called(EntRef::new(EntKind::Face, fi));
+    let (face, named) = called_face(sk, map, fi);
     let length = |x: f64| crate::units::Dim::LENGTH.number_text(x, sk.units);
     match fault {
         FaceFault::NoLength { edge, length: long, .. } => {
@@ -328,8 +368,10 @@ fn face_said(sk: &Sketch, map: &SourceMap, fi: usize, fault: &crate::solid::Face
                 }
                 _ => format!("it is {} long", length(*long)),
             };
-            format!("{face}'s edge {} has no length: {how}, so no solid can be made of {face}",
-                    called(*edge))
+            let edge = called(*edge);
+            let edge = if named { format!("{face}'s edge {edge}") }
+                       else { format!("the edge {edge} of {face}") };
+            format!("{edge} has no length: {how}, so no solid can be made of {face}")
         }
         FaceFault::Outline(why) => format!("no solid can be made of {face}: {why}"),
     }
@@ -363,18 +405,21 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
         u.roots.extend(under.into_iter().map(key));
     };
     for (&i, message) in &causes.refused {
-        let at = place.site(map.site_of(EntRef::solid(i)));
+        let solid_site = map.site_of(EntRef::solid(i));
+        let at = place.site(solid_site);
         let under = if causes.root.contains(&i) { Vec::new() } else { causes.roots(&causes.on[i]) };
         if let Some((f, fault)) = faulted.get(&i) {
             // the face's fault, at the face, once; the solid swept from it is not built
-            let face = place.site(map.site_of(EntRef::new(crate::model::EntKind::Face, *f)));
-            let (span, stmt) = if face.1.is_some() { face } else { at };
+            let site = map.site_of(EntRef::new(EntKind::Face, *f)).or(solid_site);
+            let (span, stmt) = place.site(site);
             roots.entry(Root::Face(*f)).or_insert_with(|| {
                 let free = free_beneath(sk, map, i, under_read.get_or_init(|| Under::read(sk)));
-                Diag::new(Code::E080, span, stmt, format!("{}{free}", face_said(sk, map, *f, fault)))
+                Diag::new(Code::E080, span, stmt, format!("{}{}{free}", place.written(site, span),
+                                                          face_said(sk, map, *f, fault)))
             });
-            // (a stock split off its body has no statement of its own: the body's says it)
-            if at.1.is_some() && span != at.0 {
+            // (a stock split off its body has no statement of its own: the body's says it; nor
+            // does a statement whose term writes the face, said within it, #1056)
+            if at.1.is_some() && !(at.0.lo <= span.lo && span.hi <= at.0.hi) {
                 note(at, &[], vec![i]);
             }
         } else if under.is_empty() {
@@ -382,8 +427,8 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
             // said in its own words as well, as the document reads it: a key a kernel or a shared
             // name put in it, its path
             let free = free_beneath(sk, map, i, under_read.get_or_init(|| Under::read(sk)));
-            roots.insert(Root::Solid(i),
-                         Diag::new(Code::E080, at.0, at.1, format!("{}{free}", crate::vocab::public_words(message))));
+            roots.insert(Root::Solid(i), Diag::new(Code::E080, at.0, at.1, format!("{}{}{free}",
+                place.written(solid_site, at.0), crate::vocab::public_words(message))));
         } else {
             note(at, &causes.on[i], under);
         }
@@ -427,10 +472,10 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
             let (line, col) = crate::syntax::line_col(place.p.text(), said[r].lo);
             // its path, as the document reads it: where it is said tells it from a namesake
             let name = match *r {
-                Root::Solid(i) => crate::vocab::public_path(&sk.solids[i].name),
-                Root::Face(f) => crate::vocab::public_path(&sk.faces[f].name),
+                Root::Solid(i) => format!("`{}`", sk.solid_name(i)),
+                Root::Face(f) => called_face(sk, map, f).0,
             };
-            format!("`{name}` ({line}:{col})")
+            format!("{name} ({line}:{col})")
         }).collect();
         let named = match named.split_last() {
             Some((last, [])) => last.clone(),

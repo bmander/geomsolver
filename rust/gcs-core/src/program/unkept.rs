@@ -30,7 +30,7 @@ pub(super) fn unions(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
         let Ok(unkept) = crate::solid::unkept(sk, body) else { continue };
         for u in unkept {
             let Some(site) = map.joined.get(&(body, u.union)) else { continue };
-            let (span, stmt) = place.site(Some(site));
+            let site = Some(site);
             let (b, x) = (sk.solid_name(body), sk.solid_name(u.union));
             let mut whence = Vec::new();
             if !u.cuts.is_empty() {
@@ -60,6 +60,7 @@ pub(super) fn unions(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
                          `{x}` lies {whence}, so `{b}` is as it would be without `{x}`: {tail}",
                         listed(sk, &u.held))
             };
+            let (span, stmt, message) = place.said(site, message);
             out.push(Diag::new(Code::W119, span, stmt, message));
         }
     }
