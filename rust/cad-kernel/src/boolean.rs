@@ -2633,9 +2633,17 @@ pub fn along_one_another(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64)
 }
 
 /// Whether a curve comes nowhere near the box `[lo, hi]` (a far crossing of two nearly parallel
-/// meridians): a line clipped by the box's slabs to nothing, or a closed curve far larger than
-/// the box with none of its samples in it.
+/// meridians), proved: a line clipped by the box's slabs to nothing; any other curve far faster
+/// than the box is wide, none of its samples over its own parameter in the box, and its
+/// enclosures (`enclose`) over its stretch, halved where one reaches the box, each proved clear of
+/// it within `FAR_PIECES` of them. A sample is no proof: a plane through a screw's axis cuts the
+/// sheet a cone's contact ruling screws into next to the cut's pole, where the ruling runs nearly
+/// parallel to the plane, so the whole of the cut on the sheet's patch is a ten-thousandth of its
+/// parameter wide and no sample lands on it (brep-bench's frustum screwed across a ring sector:
+/// the groove's walls left uncut by the sector's end at polar angle 0, and the cut kept wrong).
+/// A stretch whose enclosure is unbounded (a pole) or measured, not proved, is never far.
 fn far(c: &Curve,lo: V,hi: V) -> bool {
+    use crate::enclose::Enclosed;
     match *c {
         Curve::Line {p,d} => {
             let (mut t0,mut t1) = (f64::NEG_INFINITY,f64::INFINITY);
@@ -2646,10 +2654,31 @@ fn far(c: &Curve,lo: V,hi: V) -> bool {
             }
             t0 > t1
         }
-        _ => c.speed() > 1e3*(1.+norm(crate::util::space::sub(hi,lo)))
-            && !(0..256).any(|j| { let q = c.point(TAU*j as f64/256.); (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]) }),
+        _ => {
+            if !(c.speed() > 1e3*(1.+norm(crate::util::space::sub(hi,lo)))) { return false }
+            let Some([a,b]) = c.period().map(|p| [0.,p]).or_else(|| super::query::curve_domain(c)) else { return false };
+            let inside = |q: V| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
+            if (0..=256).any(|j| inside(c.point(a+(b-a)*j as f64/256.))) { return false }
+            let mut stretches = vec![[a,b]];
+            let mut left = FAR_PIECES;
+            while let Some([s,t]) = stretches.pop() {
+                let p = c.enclose([[s,t]]);
+                if !p.proved || !p.bounded() { return false }
+                if (0..3).any(|k| p.at[k].lo() > hi[k] || p.at[k].hi() < lo[k]) { continue }
+                if left < 2 { return false }
+                left -= 2;
+                let m = 0.5*(s+t);
+                if !(m > s && m < t) { return false }
+                stretches.push([s,m]);
+                stretches.push([m,t]);
+            }
+            true
+        }
     }
 }
+
+/// How many of a curve's enclosures `far` may read past its first in proving it clear of a box.
+const FAR_PIECES: usize = 256;
 
 /// A curve's stretches between the points on it (`ts`, each a parameter and a vertex), which are
 /// sorted along it: a closed curve's from each to the next and from the last round to the first,

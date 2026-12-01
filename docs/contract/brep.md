@@ -2039,7 +2039,22 @@ sheet starts from the ruling level with it (`Blend::inverse`), with no search
 (`meeting::a_screwed_lines_sheet_meets_what_keeps_the_screw_in_helices`,
 `a_plane_holding_a_screwed_sheets_ruling_meets_it_in_the_ruling_and_a_cut_through_the_touch`, at
 1e-6, 1e-7 and 1e-9). An open sheet reaching past the domain is an operand of `arrangement_within`
-as a solid is, its pieces within the domain parting cells.
+as a solid is, its pieces within the domain parting cells. **A cut beside its pole is read on its patch, and
+a curve is dropped as far only by proof** (#880): where a plane through the screw's axis cuts the
+sheet a nearly radial line screws into (a cone's contact ruling, turned off the plane through both
+axes by a hundredth of a radian), the ruling runs nearly parallel to the plane where it crosses
+it, and the cut's whole stretch on its patch is a ten-thousandth of its `v` wide beside the pole
+where `β` vanishes. Its speed (`Curve::speed`) is read over the stretches `v` is halved into
+where `u` enclosed may lie on the patch (`SheetCut::on_patch`), not at even samples only, which
+missed it and read nought, so the span was dropped as shorter than the tolerance; and a meeting's
+curve is left out as far from both faces (`boolean`'s `far`) only where its enclosures over its
+own parameter, halved where one reaches the faces' box, are each proved clear of it — a sample
+missing the box is no proof, and a stretch enclosed unbounded or measured is never far. Without
+either, the sector's planes through the axis left brep-bench's frustum screwed across a ring
+sector's groove walls uncut and the build was judged wrong
+(`enclosures::a_planes_cut_beside_its_pole_is_read_on_its_patch`,
+`swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`, the bench's
+volume and area to 1e-6).
 `arrangement::a_plane_crossing_where_two_surfaces_touch_…`, `a_plane_tangent_to_a_hyperboloid_…`
 and `a_plane_crossing_a_shallow_meeting_…` are the gates, at 1e-6 and 1e-7. **The closed swept
 solid is one arrangement and one selection, and so is a sweep cut from a blank** (`swept::closed`,

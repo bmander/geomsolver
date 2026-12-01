@@ -1442,12 +1442,18 @@ held to 1e-6 of its volume read in helical coordinates by the leaning block's me
 along `ψ` (`swept_closed::screwed_stadium_volume`, itself held to the frustum's own volume unscrewed
 and to the drum's closed form), which a Monte Carlo of the definition read directly over the roll
 holds in turn, and to membership; it builds in about seven seconds
-(`swept_closed::a_frustum_screwed_beside_the_axis_closes_into_its_helical_sweep`). Not built yet,
-each refused by name, never returned wrong (#780 C2, open): a patch cut from a blank — crossing a
-plane through the axis a contact ruling, turned only a little off it, nearly lies in it, and one of
-a patch's pieces in a plate is read as having no inside — so no drawn example cuts a cone screwed
-from a blank yet; and a drafted prism under a screw, its round ends cones and its flat sides
-leaning planes ("a plane's pieces do not close"). The native path refuses it by name, as every
+(`swept_closed::a_frustum_screwed_beside_the_axis_closes_into_its_helical_sweep`). **Cut from a
+blank whose planes pass through the axis**, a contact ruling turned only a little off such a plane
+nearly lies in it, and the plane cuts its patch beside the cut's pole, a ten-thousandth of its
+parameter wide on the patch: that cut is read on its patch and dropped as far only by proof
+(brep.md, `SheetCut::on_patch`, `boolean`'s `far`; #880), so brep-bench's frustum screwed 280°
+across a ring sector is cut on one arrangement to the bench's settled volume and area within 1e-8
+(`swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`), where its
+groove's walls were left uncut by the sector's end and the build was judged wrong. Not built yet,
+refused by name, never returned wrong (#780 C2, open): one of a patch's pieces in a plate is read
+as having no inside, so no drawn example cuts a cone screwed from a blank yet; and a drafted prism
+under a screw, its round ends cones and its flat sides leaning planes ("a plane's pieces do not
+close"). The native path refuses it by name, as every
 closed sweep.
 
 **Which road a body takes (#699 D, decided):** where a class admits a sweep, its blank-scoped sheet

@@ -1273,6 +1273,35 @@ fn a_drum_screwed_across_a_ring_sector_bores_its_helical_groove() {
     agrees_cut_over(&cut,&sector,&tool,&path,roll);
 }
 
+/// **A frustum screwed across a ring sector mills its tapered groove** (#880, brep-bench's
+/// `swept/frustum-screwed-across-ring-sector`, as its entry builds it): the frustum of radius 0.4
+/// at −0.6 widening to 1 at 1.4 about the upright line through (10, 0), screwed about z rising 2 a
+/// turn from −140° to +140° across the sixth of a ring 8 to 12 across and 2 high, cut on one
+/// arrangement. The groove's walls are its contact rulings' patches, each nearly radial, so the
+/// sector's end through the axis at polar angle 0 cuts each beside its cut's pole: a sheet cut a
+/// ten-thousandth of its parameter wide on the patch, which the Boolean once read as far from
+/// both faces by samples that missed it and, at the other end, as shorter than the tolerance by a
+/// speed read nought — the walls left uncut there, and the build judged wrong
+/// (`Unbuilt::Wrong`). Held to the bench's settled volume and area (OCCT's and next.BREP's mean,
+/// agreeing to 9e-10 and 3e-9) to 1e-6, and to membership at seeded points.
+#[test]
+fn a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove() {
+    use gcs_core::brep::build::{cone,revolve,Profile,ProfileEdge};
+    use gcs_core::brep::swept::closed::cut_from;
+    let rect = [[8.,0.,-1.],[12.,0.,-1.],[12.,0.,1.],[8.,0.,1.]];
+    let profile = Profile {origin:rect[0],normal:[0.,-1.,0.],names:Vec::new(),loops:vec![(0..4).map(|k| ProfileEdge::Line {a:rect[k],b:rect[(k+1)%4]}).collect()]};
+    let sector = revolve(&profile,[0.;3],[0.,0.,1.],60f64.to_radians()).unwrap();
+    let tool = cone([10.,0.,-0.6],[0.,0.,1.],0.4,1.,2.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:2.});
+    let roll = [-140f64.to_radians(),140f64.to_radians()];
+    let tol = gcs_core::brep::geom::tolerance(sector.size().max(tool.size()));
+    let cut = cut_from(&sector,&tool,&path,roll,0.004,tol).unwrap_or_else(|e| panic!("not cut: {e:?}"));
+    let (expected,area) = (65.20000349,160.46377052);
+    assert!((volume(&cut)-expected).abs() <= 1e-6*expected,"{} against {expected}",volume(&cut));
+    assert!((total_area(&cut)-area).abs() <= 1e-6*area,"area {} against {area}",total_area(&cut));
+    agrees_cut_over(&cut,&sector,&tool,&path,roll);
+}
+
 
 /// **Two tori touching round a meridian, and a plane both their tops touch, hold every piece**
 /// (#721 F2c5, `ssi`'s `tori_touching`): a ring of middle radius 1 and tube 0.3 standing 10 from an

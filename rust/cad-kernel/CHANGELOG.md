@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A plane's cut of a screwed sheet beside its pole is read on its patch, and a meeting's curve is
+  dropped as far only by proof** (#880): where a plane through a screw's axis cuts the sheet a
+  nearly radial line screws into, the cut's whole stretch on the patch can be a ten-thousandth of
+  its parameter wide beside the pole where the ruling runs parallel to the plane. Its speed is now
+  read over the stretches where its `u` enclosed may lie on the patch (`SheetCut::on_patch`), not
+  at even samples only, which missed it and read nought (its span then dropped as shorter than the
+  tolerance); and the Boolean leaves a curve out as far from both faces only where its enclosures,
+  halved where one reaches their box, are each proved clear of it, not where samples taken over
+  `[0, 2π]` of a curve whose parameter runs over `[0, 1]` missed the box. brep-bench's
+  `swept/frustum-screwed-across-ring-sector`, refused as built wrong (`Unbuilt::Wrong`) with its
+  groove's walls uncut by the sector's end at polar angle 0, is built, to its settled volume and
+  area within 1e-8.
+
 - **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
   a solid turned about where they cross the neutral plane until they lean from the pull by the
   angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone

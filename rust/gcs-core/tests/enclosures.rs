@@ -117,6 +117,51 @@ fn every_kind_of_curve_is_held_by_its_enclosure() {
     }
 }
 
+/// **A plane's cut of a screwed sheet beside its pole is read on its patch** (#880, brep-bench's
+/// frustum screwed across a ring sector): the inner contact ruling of that case's frustum —
+/// radius 0.4 at −0.6 widening to 1 at 1.4 about the upright line through (10, 0), touching where
+/// it is turned `ψ = asin(κ tan α / d)` off the plane through both axes — screwed 280° rising 2 a
+/// turn, cut by a plane through the screw's axis. The ruling runs nearly radial, so where it
+/// crosses the plane it is nearly parallel to it: the cut's pole, where `β` vanishes, is beside
+/// its stretch on the patch, which is a ten-thousandth of the sheet's `v` wide, and no sixty-fourth
+/// of `v` lands on it. Its speed is the greatest over that stretch, found by halving `v` with `u`
+/// enclosed (`SheetCut::on_patch`), not nought, as it read from even samples (and the Boolean
+/// then dropped the walls' cut by the sector's end as shorter than the tolerance); held here to a
+/// brute reading of a million samples, and the stretch to the one they find.
+#[test]
+fn a_planes_cut_beside_its_pole_is_read_on_its_patch() {
+    use std::f64::consts::PI;
+    let psi = (1./PI*0.3/10f64).asin();
+    let (bottom,top) = ([10.-0.4*psi.cos(),-0.4*psi.sin(),-0.6],[10.-psi.cos(),-psi.sin(),1.4]);
+    let run = gcs_core::space::sub(top,bottom);
+    let line = Curve::Line {p:bottom,d:unit(run)};
+    let length = gcs_core::space::norm(run);
+    let angle = 280f64.to_radians();
+    let sheet = Arc::new(Blend {a:line.clone(),ta:[0.,length],b:line,tb:[0.,length],
+        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:2.*angle/(2.*PI)},closed:false});
+    // the plane through the axis at 0.37 of the turn, facing round it
+    let phi = 0.37*angle;
+    let cut = SheetCut::new(sheet,[-phi.sin(),phi.cos(),0.],0.,Vec::new()).expect("a screwed line's sheet");
+    let on = |v: f64| (0.0..=1.).contains(&cut.u(v).0);
+    assert!(!(0..=64).any(|j| on(j as f64/64.)),"the premise: no sixty-fourth of v stands on the patch");
+    let n = 1_000_000;
+    let (mut first,mut last,mut most) = (f64::INFINITY,f64::NEG_INFINITY,0f64);
+    let curve = Curve::SheetCut(Arc::new(cut.clone()));
+    for j in 0..=n {
+        let v = j as f64/n as f64;
+        // (its speed read where `u` is within `[−1, 2]`, as `Curve::speed` reads it)
+        if (-1.0..=2.).contains(&cut.u(v).0) { most = most.max(gcs_core::space::norm(curve.d1(v).1)) }
+        if on(v) { (first,last) = (first.min(v),last.max(v)) }
+    }
+    assert!(last > first && last-first < 1e-3,"the stretch on the patch [{first}, {last}]");
+    let stretches = cut.on_patch([0.,1.]);
+    assert!(stretches.iter().any(|&[a,b]| a <= first && last <= b),"[{first}, {last}] in none of {stretches:?}");
+    // (read at samples, as every curve's speed is: within a twentieth of the greatest, which on
+    // this stretch is at its end, where `u` reaches the patch's reach)
+    assert!(curve.speed() >= 0.95*most,"speed {} against {most} read a millionth apart",curve.speed());
+    assert!(curve.speed() <= most*(1.+1e-3),"speed {} against {most}",curve.speed());
+}
+
 /// The surfaces of every kind, each with the parameters it is read over.
 pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
     use std::f64::consts::{FRAC_PI_2,TAU};
