@@ -18,7 +18,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 - **The judge reads a hair either side of every face** (#880 K1): `swept::closed::judge` read a
   built solid at a jittered 8³ grid over its domain and at its cells' own points, so it read a
-  wrong part only by its volume; it now also reads, at a 5 × 5 grid of each face's own points, a
+  wrong part only by its volume; it now also reads, at a 2 × 2 grid of each face's own points, a
   point a hair either side along the face's outward normal against the sweep's membership, and a
   face off the swept boundary is refused `Wrong` wherever it stands. The bull nose along a line,
   an arc and a line, built 0.70 over its sweep of 1523.47 and passed, is refused so. `swept::dump`

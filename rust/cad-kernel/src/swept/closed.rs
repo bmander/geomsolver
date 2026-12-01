@@ -1829,8 +1829,12 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
 const JUDGED: usize = 8;
 
 /// How many stretches of each face's parameters each way its points beside it are read at
-/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face.
-const BESIDE: usize = 6;
+/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face. Four: a face the
+/// arrangement keeps lies whole between two cells, so a cell kept wrong is read at any point of the
+/// faces it is kept by; and each point costs its exact location on the built solid, which on a face
+/// family's walls is about ten milliseconds (the hypoid's 177 faces read at 25 points each took 81 s
+/// of its build).
+const BESIDE: usize = 3;
 
 /// **The built solid judged by the sweep's definition** (#777 V2, the design bible's fourth
 /// principle: built correctly or refused with a witness, never built wrong): at seeded points of

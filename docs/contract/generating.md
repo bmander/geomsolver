@@ -813,7 +813,7 @@ exact point location is read against the sweep's membership (cut from a blank, a
 blank and no member"), and a boundary turned inside out (volume below nothing) is caught too; a
 disagreement is `Unbuilt::Wrong {at, held}`, the witness point, never a solid
 (`swept_closed::a_solid_built_wrong_is_refused_at_a_witness`). **Its boundary is read where it
-stands** (#880 K1): at a 5 × 5 grid of each face's own points (those its point location places on
+stands** (#880 K1): at a 2 × 2 grid of each face's own points (those its point location places on
 the face), a point a hair either side along the outward normal (`1e-4` of the solid's size, at
 least 64 tolerances) is judged as every other — so a face off the swept boundary is refused
 wherever it stands, where the grid over the domain reads a wrong part only by its volume. The bull
