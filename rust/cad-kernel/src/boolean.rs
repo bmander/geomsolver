@@ -3182,7 +3182,29 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
         at.push(c.point(s));
     }
     roots.sort_by(|x,y| x.0.total_cmp(&y.0));
-    Meets::At(match searched { Some(found) => onto(c,found,&roots,tol),None => roots })
+    Meets::At(match searched { Some(found) => with_crossings(c,onto(c,found,&roots,tol),&roots,tol),None => roots })
+}
+
+/// **The search's roots, and every crossing of a known meeting it left** (`on_known`): a crossing
+/// `exact` read off the meeting — the edge passing within `ON_CURVE` tolerances of a curve lying on
+/// both surfaces, inside both stretches — is a point of the edge on the surface whatever the
+/// search read, and is kept where no root of `roots` stands within `onto`'s reach of it along the
+/// edge. A touch is a double root, which no search proves by a change of sign (#880, brep-bench's
+/// `swept/box-screwed-inside-a-tilted-rod`: the seam of the cylinder the box's inner face's contact
+/// line screws, crossed by the helix the screwed sheet of that face's level edge touches it along,
+/// a turn apart three times — the search read one, the other two were left, the helix laid across
+/// the seam with no vertex there, and the face's pieces either side of the seam spliced into one
+/// whose second loop turned the wrong way).
+fn with_crossings(c: &Curve,mut roots: Vec<(f64,bool)>,exact: &[(f64,bool)],tol: f64) -> Vec<(f64,bool)> {
+    let speed = c.speed().max(1e-300);
+    let read = roots.clone();
+    for &(x,touch) in exact {
+        let within = if touch { 1e4 } else { 1e3 }*tol;
+        if read.iter().any(|&(s,_)| (s-x).abs()*speed <= within) { continue }
+        roots.push((x,touch));
+    }
+    roots.sort_by(|x,y| x.0.total_cmp(&y.0));
+    roots
 }
 
 /// **The stretches of the edge `c` over `t` a meeting `g` over `domain` runs along** (`on_known`):
