@@ -566,8 +566,8 @@ a swap made without its callers knowing:
   (A_uu − 2 S_u W_u − S W_uu) / W` and its kin in intervals), so a ray's crossing of an offset is
   certified as any surface's (a writer's read-back of a hollowed spheroid took 48 s refining
   boxes it could not certify, now 1.4 s) — and beside a row of its net
-  collapsed to one point (a pole: an ellipsoid's net at its ends, one point exactly since
-  `nurbs::arc` reads its quarter turns exactly, `cos(π/2)` not being nought) from the net divided by its collapse — over the end span `S − P = τ R`, `R` a
+  collapsed to one point (a pole: an ellipsoid's net at its ends, held there exactly by
+  `step::face_net`, `cos(π/2)` not being nought) from the net divided by its collapse — over the end span `S − P = τ R`, `R` a
   rational net of the same weights (each Bernstein polynomial of the row's side divided by its
   factor of `τ`, raised to its degree again), so `S_u × S_v = τ (R_u × R / Δ + τ R_u × R_v)`, whose
   bracket `R`'s enclosure bounds off nought at the pole itself (`enclose::pole_normal`); else every

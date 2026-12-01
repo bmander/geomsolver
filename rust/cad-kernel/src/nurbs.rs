@@ -659,8 +659,7 @@ pub fn arc(f: &Frame,r: f64,[a0,a1]: [f64;2]) -> BSpline {
     use crate::util::fmath::Det;
     let (turn,n,d) = arc_spans([a0,a1]);
     let w = (d/2.).dcos();
-    let at = |a: f64,rr: f64| -> V { let (s,c) = quarter_sin_cos(a).unwrap_or_else(|| a.dsin_cos());
-        std::array::from_fn(|k| f.o[k]+rr*(c*f.x[k]+s*f.y[k])) };
+    let at = |a: f64,rr: f64| -> V { let (s,c) = a.dsin_cos(); std::array::from_fn(|k| f.o[k]+rr*(c*f.x[k]+s*f.y[k])) };
     let (mut poles,mut weights,mut knots) = (vec![at(a0,r)],vec![1.],vec![a0;3]);
     for k in 0..n {
         let end = if k+1 == n { a0+turn } else { a0+(k+1) as f64*d };
@@ -670,18 +669,6 @@ pub fn arc(f: &Frame,r: f64,[a0,a1]: [f64;2]) -> BSpline {
         knots.extend(std::iter::repeat_n(end,if k+1 == n { 3 } else { 2 }));
     }
     BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
-}
-
-/// **The sine and cosine of a whole number of quarter turns, exactly**, where `a` is one to
-/// rounding (a few units in its last place): `cos(π/2)` is not nought in floating point, so an
-/// arc's pole there — a sphere's meridian at its pole, a circle's point on an axis — stood off the
-/// axis by 6e-17 of its radius, and a net's row at a pole was no single point (what a sheet's
-/// normal beside a pole is read by, `enclose::pole_normal`). `None` for any other angle.
-fn quarter_sin_cos(a: f64) -> Option<(f64,f64)> {
-    use std::f64::consts::FRAC_PI_2;
-    let n = (a/FRAC_PI_2).round();
-    if !((a-n*FRAC_PI_2).abs() <= 4.*f64::EPSILON*a.abs().max(1.)) { return None }
-    Some(match (n as i64).rem_euclid(4) { 0 => (0.,1.),1 => (1.,0.),2 => (0.,-1.),_ => (-1.,0.) })
 }
 
 /// The turn `arc` makes over `[a0, a1]` (at most a whole one), its spans (a quarter turn each or
