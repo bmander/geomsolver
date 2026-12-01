@@ -33,8 +33,9 @@ fn main() {
     let area: f64 = s.faces.iter().map(|f| cad_kernel::props::area(&s,f)).sum();
     let thickness = cad_kernel::props::volume(&s)/area;
     let bar = (1e-4*s.size()).min(5e-3*thickness);
+    let clock = Instant::now();
     let m = cad_kernel::mesh::mesh(&s,bar,0.1).unwrap();
-    println!("mesh at {bar:e}: {} points, {} triangles, sag {:e}, turned {}",m.pts.len(),m.tris.len(),m.sag,m.turned);
+    println!("mesh at {bar:e}: {} points, {} triangles, sag {:e}, turned {}, in {:?}",m.pts.len(),m.tris.len(),m.sag,m.turned,clock.elapsed());
     // (`FACE_LINE=fi,u0,v0,u1,v1`: face fi's box by its pcurves, and its surface's point and
     // S_u × S_v along the line between two places of its parameters)
     if let Ok(at) = std::env::var("FACE_LINE") {
