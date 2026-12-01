@@ -624,6 +624,41 @@ it. It stays as the fast path where #699 D says so.
    ring of several faces whose tube crosses the tool at an end pose across two of them is refused
    until that crossing is cut where it passes between them.
 
+   *R1: the tube road first for a whole ring, by measurement* (#777's rule: a road stays ahead only
+   where it is measured faster *and* held to the general method's answer). Every whole tumble the
+   bench and the gates hold, each road alone (`tube_profile <case> roads`: the ring road by
+   `ring_entered`/`ring_from`, the tube road pinched, its faces held; one run each on a shared,
+   loaded machine), its volume, area and time, and how many points of its mesh at 0.003 another
+   instant holds deeper than the tolerance (at 0.001 where marked), against the best value made
+   apart from both:
+
+   | case | ring road: volume, area, s, covered | tube road: volume, area, s, covered | apart |
+   |---|---|---|---|
+   | tumbling torus | 25.2750392926, 59.1801682113, 8.1, 9 of 8 870 (3.4e-3 deep) | 25.2750727787, 59.1796088071, 4.7, 0 of 8 226 | made apart 25.2750727653; cadrs 25.2750727387, 59.1796086441 |
+   | half turn | 12.2377154289, 79.6439922084, 8.9, 6 (1.7e-5); 0 of 28 901 at 0.001 | 12.2377154878, 79.6439923334, 5.5, 1 (1.35e-5); 0 of 28 649 at 0.001 | bench 12.2377154547, 79.6439922584 |
+   | eighty degrees | 10.9393141418, 71.5289868196, 8.3, 0 | 10.9393141712, 71.5289869092, 1.3, 0 | none |
+   | full turn | 23.6738852531, 149.3881826277, 45.3, 0; 1 of 48 061 at 0.001 (3.2e-6) | 23.6738858153, 149.3881807315, 14.5, 0; 0 of 45 021 at 0.001 | cadrs 23.6738854158, 149.3881786355 |
+   | thin | 0.6963027896, 46.7141529248, 42.0, 8 (1.2e-4) | 0.6963027945, 46.7141529380, 44.1, 6 (1.4e-5) | bench 0.6963027967, 46.7141529699 |
+   | crossed forward | refused (`Curved`), 2 ms | 16.6109998153, 79.3318963886, 12.5, 0 | bench 16.6109997905, 79.3318962453 |
+   | crossed reverse | refused (`Curved`), 2 ms | 13.7898471845, 66.7483902326, 26.4, 1 (1e-5) | cadrs 13.7898476377, 66.7483901359 |
+   | near-orthogonal | refused, 10.1 s | 13.5124801990, 168.9055193400, 19.2, 0 | cadrs 13.5124801870, 168.9055172428 |
+   | near-orthogonal, thick | refused, 12.3 s | 27.0249150120, 168.9053755364, 20.4, 0 | cadrs 27.0249145939, 168.9053740992 |
+
+   The tube road is no slower on any (the thin a tie), and right on all: within 5e-10 of the
+   tumbling torus's made-apart volume, within 3.3e-8 of every other reference (the thin within
+   2.2e-9, where the ring road is 7.1e-9 off). The ring road is wrong on the tumbling torus — 3.3e-5
+   low, its faces carrying surface other instants cover 3.4e-3 deep, the pockets beside the end
+   poses — and where both build otherwise the two differ by at most 5.6e-7 (the full turn): 3.8e-9
+   of a mean offset over its 149 of area, a thousandth of the tolerance (3.2e-6), and neither's
+   boundary is off the sweep's definition at 0.001 by more than the tolerance (the ring road's one
+   point at 3.2e-6 is the tolerance itself). No Monte Carlo of the definition resolves a 2.4e-8
+   difference of the volume; the boundary read point by point against the definition does, and
+   finds both right to their tolerance. So `closed::ring` builds a whole ring by the tube road
+   first, and reads the ring road only where the tube road refuses (a ring cut from a blank, a ring
+   no torus, a meridian touched whole at two instants); the gates pinned to the ring road's digits
+   are pinned to the tube road's with this in their comments. The ring road keeps its gates where
+   they read it alone (`ring_entered`, `ring_from`).
+
    *X5 built* (`tests/swept_loci.rs`): a ball screwed through more than a turn at a lead short of
    its diameter, whose pipe, entered whole, crossed itself and was refused by the judge. Its pipe is
    entered in stretches of at most half a turn (`closed::twist::pipe_stretches`); two stretches of one pipe

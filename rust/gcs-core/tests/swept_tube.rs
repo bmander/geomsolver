@@ -398,7 +398,9 @@ fn the_tumbling_torus_builds_by_the_tube_road() {
     // spelling of the motion, some, deep
     let (n,_) = covered(&solid,&tube,roll,tol);
     assert_eq!(n,0,"the tube road's boundary covered deeper than the tolerance at {n} points");
-    let old = gcs_core::brep::swept::closed::ring(&tool,&path,roll,0.5/250.,tol).unwrap();
+    // (the old road alone: `closed::ring` builds a whole ring by the tube road first)
+    let old = gcs_core::brep::swept::closed::ring_entered(&tool,&path,roll,tol)
+        .and_then(|e| gcs_core::brep::swept::closed::ring_from(&tool,&path,roll,0.5/250.,tol,e)).unwrap();
     let w = gcs_core::brep::props::volume(&old);
     let (n,worst) = covered(&old,&tube,roll,tol);
     eprintln!("the old road: volume {w:.10}, {n} points of its mesh covered deeper than the tolerance, the deepest {worst:e}");

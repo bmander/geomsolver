@@ -1294,32 +1294,26 @@ fn ring_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blan
             return candidates(tool,path,[a,b],bar,tol,Some(blank),t.ends,t.sheets,&t.given,true)
         }
     }
-    // **a meridian touched whole for an instant, built by the tube road** (#880 T1f): where this road
-    // refuses it by name (`Curved`, `Ring::touched_once`: no net over `(u, t)` holds a tube's sheet
-    // there) and no two instants touch one, the solid is the tube road's — the set of points within
-    // the tube of the surface the core circle sweeps, its pinch charted by the collar
-    // (`tube::Tube::pinched`, `tube::faces::solid`); nowhere else. Cut from a blank it stays refused.
+    // **a whole ring, built by the tube road first** (#880 T1f, R1; #777's rule — a road stays ahead
+    // only where it is measured faster and held to the general method's answer): the set of points
+    // within the tube of the surface the core circle sweeps, its pinch charted by the collar
+    // (`tube::Tube::pinched`, `tube::faces::solid`), each face held to the sweep's boundary. Measured
+    // on every whole tumble the bench and the gates hold (`docs/swept-solid-design.md`), it is no
+    // slower anywhere and agrees with the best value apart from the build wherever the ring road
+    // does; the ring road builds the tumbling torus 3.3e-5 low, its faces carrying surface other
+    // instants cover 3.4e-3 deep. Where the tube road refuses, this road is read: its solid where it
+    // builds; its refusal where it refuses — but at a meridian touched whole for an instant
+    // (`Curved`, `Ring::touched_once`), which is the tube road's to read (its collar), the tube
+    // road's. Cut from a blank, this road alone.
     let twice = touched.len() >= 2;
-    let built = match entered_from(tool,path,[a,b],tol,ring,&touched) {
-        Err(Unbuilt::Curved {at}) if blank.is_none() && !twice => {
-            let ring = super::rings::Ring::read(tool)?;
-            if ring.touched_once(path,[a,b])?.is_empty() { return Err(Unbuilt::Curved {at}) }
-            return tube_road(&ring,path,[a,b],tol)
-        }
-        entered => entered.and_then(|e| entered_built(tool,path,[a,b],bar,tol,blank,e)),
-    };
-    // **a whole ring this road refuses, built by the tube road** (`tube_road`): whatever this road
-    // refused it for — a sheet fitted short along the roll, the arrangement's boundary left open, a
-    // piece facing behind, a sheet's pieces ending nowhere — the tube road reads the same set by
-    // another way, and builds three of the four fuzzed tumbles so refused (`swept_tumbles`). Where it
-    // refuses too, this road's refusal stands. Not past a budget (the build is stopped), and not cut
-    // from a blank.
-    match built {
-        Err(why) if blank.is_none() && !matches!(why,Unbuilt::Budget {..}) => match super::rings::Ring::read(tool) {
-            Ok(ring) => tube_road(&ring,path,[a,b],tol).map_err(|_| why),
-            Err(_) => Err(why),
+    let tube = if blank.is_none() { Some(tube_road(&super::rings::Ring::read(tool)?,path,[a,b],tol)) } else { None };
+    let tube = match tube { Some(Ok(built)) => return Ok(built),Some(Err(why)) => Some(why),None => None };
+    match entered_from(tool,path,[a,b],tol,ring,&touched) {
+        Err(Unbuilt::Curved {at}) if !twice => match tube {
+            Some(why) if !super::rings::Ring::read(tool)?.touched_once(path,[a,b])?.is_empty() => Err(why),
+            _ => Err(Unbuilt::Curved {at}),
         },
-        built => built,
+        entered => entered.and_then(|e| entered_built(tool,path,[a,b],bar,tol,blank,e)),
     }
 }
 

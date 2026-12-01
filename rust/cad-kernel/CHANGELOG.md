@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A whole ring is built by the tube road first** (`closed::ring`; #880 R1, #777's rule): measured
+  against the ring road on every whole tumble the bench and the gates hold, it is no slower on any
+  and right on all — the tumbling torus within 5e-10 of its volume made apart, where the ring road
+  is 3.3e-5 low (thin pockets beside the end poses), every other within 3.3e-8 of the best value
+  apart. The ring road is read where the tube road refuses; cut from a blank, it alone. The
+  near-orthogonal tumbles no longer wait on the ring road's arrangement (10 and 12 s) before they
+  are built.
 - **The tube road's depth bounded from its second order** (`tube::Depth::second_order`,
   `Tube::far_floor`): where the Lipschitz floor does not clear a cell of a sheet or an end pose, its
   depth is floored by the tool's depth's second order along the chart — the chart's rates over the

@@ -154,7 +154,11 @@ fn a_tube_that_folds_is_entered_where_it_stands_outside_the_tool() {
 /// pockets of it the solid leaves out (#880 E2, R1's to mend). Built here, from the drawing, after
 /// 0.6.3, it is 25.2750184, 5.4e-5 low; the bench's spelling of the same motion is held below
 /// (`the_tumbling_torus_as_the_bench_spells_it_is_built_closed`). Held here within 1e-4 of the
-/// volume made apart, to be tightened to 1e-7 when the pockets are mended. (A Monte Carlo of the
+/// volume made apart. Built now by the tube road first (`closed::ring`, R1), it reads 25.2750517539,
+/// 2.1e-5 low (the ring road 5.4e-5): the drawing spells the motion through its own solve, and this
+/// sweep's volume moves by 1.9e-5 when the observer's origin moves by 1e-6
+/// (`…_at_every_spelling_of_its_motion`) — which of the drawing's numbers moves it is not read. Held
+/// to 1e-4; the bench's spelling to 1e-7 of the volume made apart (below). (A Monte Carlo of the
 /// definition, 80 million points, read 25.260 ± 0.005: three of its deviations low, which the
 /// volume made apart settles. Read point by point, 100 000 points apart, the pockets are too thin
 /// to be met.)
@@ -176,8 +180,10 @@ fn the_tumbling_torus_is_built_closed() {
 /// enclosures, #873) found the one inside the sheet's domain, 2.7e-4 off, so the rim's crossing of
 /// the circle and the root were two vertices and the tube's face did not close ("a bspline's pieces
 /// do not close", cad-kernel 0.7.0). The root is that crossing, found beside the circle where the
-/// rim lies along its face (`flat_roots`). Built, it is the solid 0.6.3 built, its volume held to
-/// the one made apart within 1e-4 as the drawing's is (its pockets are R1's). In the fast tier
+/// rim lies along its face (`flat_roots`). Built so by the ring road, it is the solid 0.6.3 built,
+/// 1.3e-6 low (its pockets beside the end poses); `closed::ring` now builds a whole ring by the tube
+/// road first (R1, `docs/swept-solid-design.md`), its volume held to the one made apart within 1e-7
+/// of itself. In the fast tier
 /// (about 5 s), so a change to how a Boolean reads a fitted sheet meets it on every push.
 #[test]
 fn the_tumbling_torus_as_the_bench_spells_it_is_built_closed() {
@@ -189,7 +195,7 @@ fn the_tumbling_torus_as_the_bench_spells_it_is_built_closed() {
     let roll = [-75f64.to_radians(),75f64.to_radians()];
     let built = gcs_core::brep::swept::closed::ring(&tool,&path,roll,0.002,1e-5).unwrap_or_else(|u| panic!("{u:?}"));
     let v = gcs_core::brep::props::volume(&built);
-    assert!((v-25.2750727653).abs() < 1e-4,"{v}");
+    assert!((v/25.2750727653-1.).abs() < 1e-7,"{v}");
 }
 
 /// **The tumbling torus is built at every spelling of its motion** (#942; the slow tier, about a
@@ -846,7 +852,12 @@ fn the_full_turns_tube_is_holed_where_the_end_torus_crosses_it() {
 fn the_full_turn_is_built_closed() {
     use gcs_core::brep::swept::depth::{Reading,cover};
     let (tool,path,roll,tol) = tumbling(180.);
-    let built = gcs_core::brep::swept::closed::ring(&tool,&path,roll,0.16/250.,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    // (the ring road alone: `closed::ring` builds a whole ring by the tube road first, 23.6738858153,
+    // `swept_tube::the_full_turn_builds_by_the_tube_road`; the two differ by 5.6e-7, a mean offset of
+    // 3.8e-9 over the solid's area, and both boundaries are on the sweep's to the tolerance at 0.001 —
+    // `docs/swept-solid-design.md`, R1)
+    let built = gcs_core::brep::swept::closed::ring_entered(&tool,&path,roll,tol)
+        .and_then(|e| gcs_core::brep::swept::closed::ring_from(&tool,&path,roll,0.16/250.,tol,e)).unwrap_or_else(|u| panic!("{u:?}"));
     built.check(tol).unwrap();
     let v = gcs_core::brep::props::volume(&built);
     // (23.6738854384 with its bridges' ends where `s''` leaves the fold's band; given way to its
@@ -1039,7 +1050,11 @@ fn the_half_turns_double_curve_is_built_from_the_swallowtail_point_beside_its_bi
 #[test]
 fn the_half_turn_is_built_closed() {
     let (tool,path,roll,tol) = tumbling(90.);
-    let built = gcs_core::brep::swept::closed::ring(&tool,&path,roll,0.16/250.,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    // (the ring road alone: `closed::ring` builds a whole ring by the tube road first, 12.2377154878,
+    // `swept_tube::the_half_turn_builds_by_the_tube_road` — the bench's mean of two peers 12.2377154547
+    // is 3.3e-8 from it and 2.6e-8 from this road's; `docs/swept-solid-design.md`, R1)
+    let built = gcs_core::brep::swept::closed::ring_entered(&tool,&path,roll,tol)
+        .and_then(|e| gcs_core::brep::swept::closed::ring_from(&tool,&path,roll,0.16/250.,tol,e)).unwrap_or_else(|u| panic!("{u:?}"));
     built.check(tol).unwrap();
     let v = gcs_core::brep::props::volume(&built);
     assert!((v-12.2377154238).abs() < 1e-7,"{v}");
@@ -1118,7 +1133,11 @@ fn a_bridges_end_gives_way_to_a_double_curve_within_the_arrangements_band_of_it(
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 2 min: the thin tumbling torus built closed, and one ulp off")]
 fn the_thin_tumbling_torus_is_built_closed() {
     let (tool,path,roll,tol) = thin();
-    let built = gcs_core::brep::swept::closed::ring(&tool,&path,roll,0.015/250.,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    // (the ring road alone, as each spelling below: `closed::ring` builds a whole ring by the tube
+    // road first, 0.6963027945 in 10 faces, 2.2e-9 from the bench's 0.6963027967 where this road is
+    // 7.1e-9 off — `docs/swept-solid-design.md`, R1)
+    let built = gcs_core::brep::swept::closed::ring_entered(&tool,&path,roll,tol)
+        .and_then(|e| gcs_core::brep::swept::closed::ring_from(&tool,&path,roll,0.015/250.,tol,e)).unwrap_or_else(|u| panic!("{u:?}"));
     built.check(tol).unwrap();
     // (29 faces with the end poses' seams where `closed::seam_away` stands them by its rule — the
     // first of the widest gaps alike, from the frame's own `x` — one face more than where the
@@ -1135,7 +1154,8 @@ fn the_thin_tumbling_torus_is_built_closed() {
     let y = f64::from_bits((0.5f64.sqrt()*cl).to_bits()+1);
     let frame = Trajectory::Twist(Screw {origin:[0.,y,0.5f64.sqrt()*sl],axis:[1.,0.,0.],ratio:1.,advance:0.});
     let path = Trajectory::Relative {source:Box::new(own),observer:Box::new(frame)};
-    let off = gcs_core::brep::swept::closed::ring(&tool,&path,roll,0.015/250.,tol).unwrap_or_else(|u| panic!("one ulp off: {u:?}"));
+    let off = gcs_core::brep::swept::closed::ring_entered(&tool,&path,roll,tol)
+        .and_then(|e| gcs_core::brep::swept::closed::ring_from(&tool,&path,roll,0.015/250.,tol,e)).unwrap_or_else(|u| panic!("one ulp off: {u:?}"));
     off.check(tol).unwrap();
     let w = gcs_core::brep::props::volume(&off);
     assert!((w-v).abs() < 1e-9,"one ulp off: {w} against {v}");
