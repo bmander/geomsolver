@@ -89,11 +89,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ends even where they reach no other (a level cap's meeting with a contact's turned surface,
   ending where it leaves the faces), leaving a piece of the end pose's flat end and of its rim's
   ring unparted. The half drum is built again, to its worked volume within 1e-9.
-- **A net's face whose use is its edge inverted beside the net's fold is read by columns**
-  (`props`): an inverted use stands `e / κ` off along the fold's way (`κ` the area factor, `e`
-  the edge's standing off the net), which Green's theorem reads through `G`; a folded sheet's face
-  read back from STEP with no pcurve written was 2.4e-5 off its flux so. Asked only where a
-  B-spline face's `Pcurve::Inverse` use passes below `geom::NEAR_FOLD`.
 - **The generating class reads a drafted corner by its conic** (`swept::read`'s `Tool::read`): a
   spline edge between a plane and a cone, or two cones, is refused as a drafted corner only where
   it is one quadratic span; a hypoid's crown space, whose cones about parallel axes meet in a
