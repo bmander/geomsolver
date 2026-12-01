@@ -487,6 +487,11 @@ a concave corner is, by the chord between points of the two halves beside it); a
 where an arc meets a side at an angle, which the kernel builds as the conic its plane and cone meet
 in (#962) and the class pairs no corner of (T1, G8, `swept::read`'s `Tool::read`; and the cutter,
 whose sections are no blends of its ends: `drafted_tools::a_drafted_tool_the_class_does_not_read_is_refused`).
+The corner is read by its curve, a conic — one quadratic span, rational or not — between a plane
+and a cone or two cones: two cones about parallel axes of different half-angles meet in no conic,
+and a hypoid's crown space (its outer crown and its neighbour) is read as it was before #962, its
+gear admitted (`hypoid_machine::the_pair_retargeted_finds_its_shift`, slow tier; refused from
+2026-11-21 to #880 for any spline edge there).
 The faces are named as the B-rep names them (`read::named`: the solid's key and the face's own, a
 dot between), so a prism's caps are `far` (at its least height) and `near`, not the drawing's
 `start` and `end`, and a corner names its faces in the B-rep's order.  Three notes F1a's review
@@ -2000,9 +2005,24 @@ simplicity, its volume `2π² r² |n · (c × z)|`, the dump, a line's crossings
 implicit form; `…::the_meetings_where_a_flat_end_at_an_end_pose_holds_its_rim_are_exact`), and the
 two failures the part turn met kept reduced (`…::a_flat_ends_side_at_an_end_pose_and_its_rims_ring_are_arranged`,
 the loop dropped as no edge; `…::a_plane_cutting_a_rims_ring_across_its_meridians_start_closes`, the
-trace stalled at the meridian's start). **Refused by name, never built wrong**: the half drum turned
-part of a turn (`Unsettled`: where its arcs end at its cut, five candidates meet and a cell is
-thinner than the mesh's sag; `…_is_cut_right_or_refused_by_name`, slow tier). A sharp circle
+trace stalled at the meridian's start). The half drum turned part of a turn is built, to `Θ/2π` of
+its whole turn's and its own volume within 1e-9 (`…_turned_part_of_a_turn_is_built_whole`), and
+held to membership and a Monte Carlo of the definition (`…_is_cut_right_or_refused_by_name`, slow
+tier; refused `Unsettled` where a cell is thinner than the mesh's sag, never built wrong). From
+2026-11-08 (K2 step 6, `boolean`'s `ends_on_one_another`) until #880 it was built 1% short
+(38.214 against 38.592), past the judge: an open spline of a given meeting — a level cap's meeting
+with a contact's turned surface, ending where it leaves the faces — was taken as crossed at its own
+end though it reaches none of its meeting's other curves, a piece of the end pose's flat end and of
+its rim's ring were left unparted, one cell held each on both sides, and that cell, classified by its
+first point, was outside whole with 0.38 of it within the sweep. A spline's end is a crossing now
+only where it reaches another of its meeting's curves, and **a bounded cell holding a closed
+candidate's face on both sides, membership differing a hair either side of it, is refused**
+(`Unsettled` at the face, `closed`'s `arranged`): a closed solid's face parts its inside from its
+outside, so such a face is a meeting the arrangement missed, the cell straddling the swept boundary,
+and no one point's membership the cell's. (A sheet's piece run past what it bounds is held so
+rightly, as the frustum screwed beside the axis holds one; and a closed candidate's piece with
+membership one either side, as the drum and the frustum slid aslant hold: each is built right.)
+Without the spline's end mended the half drum is refused so, at its ring, not built short. A sharp circle
 leaning to a screw's axis the closed class refuses (`Curved` at the circle: its sheet meets the ball
 at an end pose and the ball's pipe in curves not given in closed form), and the contact's road builds
 it (`swept_closed::a_ball_with_a_flat_screwed_is_swept_through_the_contacts_road`, #880 Q1b).
@@ -2200,7 +2220,16 @@ rounding — has its part kept read a grain within (`kept`, the same instant as 
 it, #942 F6); whether its fold lies within its reach (`folded`, where a wall's sheet is parted) is
 read at the instant itself, as before (read a grain within, the hypoid's fold scan parted its walls
 elsewhere and its trim refused in the test profile, "a family's pieces do not close": #1038's knife
-edge, a reading of a stretch's end on the fold's rounding). Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
+edge, a reading of a stretch's end on the fold's rounding). Where the test profile refuses it (#880,
+read with `SOLVENT_BREP_DEBUG`): splitting a face family's wall by its meetings within the blank's
+reach (`boolean`'s `pieces_of_face`), an edge's fan's crossing with the wall (a fitted spline,
+#1039's) runs from the wall's lower rim to the corner where its fold rail meets its upper rim,
+tangent to the rail there. At that node the rail's way back and the crossing's way out read
+3.5e-3 rad apart, each at its own part of its length (`first`) — past `TANGENT_TIE`, so not read
+again at one length — and the crossing's end stands 1.6e-8 off the rail's corner in `u`; the walk
+turns onto the upper rim rather than back down the crossing, and the sliver between them does not
+close. Which way that tie reads is the knife edge: the corner reached by two formulas (`kept`'s
+`t` and `Tool::point(End::Fold)`), compared by ways read at different lengths beside a fold. Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
 bevel's two caps at `t = 0`, each line through the foot of O and the limit of the lines past it; the
 hypoid none; a block turned about its top's normal refused). **Not yet built**: brep-bench's
 `straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls

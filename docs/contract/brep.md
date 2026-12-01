@@ -2005,6 +2005,18 @@ parameters. A sheet running round (a period) keeps Green's reading, as every oth
 bit. (Gated on the area factor below `geom::NEAR_FOLD` anywhere across the box instead, a spline bar
 screwed four turns, its sheets leaning so without folding, was read by columns at every reading its
 trim made, its build eight times as long.)
+**And so a net's face a use of which is its edge inverted, beside the net's fold**: a B-spline
+face (a file's: a folded sheet written as the net that fits it) whose use's curve in the parameters
+is its edge's points inverted onto the net (`Pcurve::Inverse`), where the net's area factor at a
+point of that use is below `geom::NEAR_FOLD`. An edge standing `e` off the net, as a file's does to
+its uncertainty, inverts `e / κ` off along the fold's way (`κ` the area factor), or past it at the
+square root of `e`, and the net's table reads that through `G`: `solid_sweeps/tight_ball.sv`'s
+folded face read back from its own file (no pcurve written, each inverted) was 2.4e-5 off its flux
+by its table, while by columns it agrees with its second trip's — the same face written again with
+one pcurve fitted, by its table or by columns — to 7e-10
+(`step_roundtrip::a_solid_read_is_written_again_within_a_minute`, slow tier). The file was right;
+the measure read it wrong. Only a net's inverted uses ask it, so a face the kernel builds keeps
+its reading.
 **A traced edge inverted onto its face is measured across planes** (`props`'s `along_trace`,
 #798): Green's integral is the curve's, however parameterised, so it is read not by the trace's
 own parameter — which counts its points (its rate stepped at each before #1034), every stretch a rule of its own
