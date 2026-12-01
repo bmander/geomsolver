@@ -677,17 +677,17 @@ pub(in crate::program) fn arcs_turned_in(sk: &Sketch, map: &SourceMap,
             if turn < std::f64::consts::PI * (1.0 - 1e-6) || turns || !said.insert(i) {
                 continue;
             }
-            let (span, stmt) = place.site(map.site_of(arc));
+            let name = super::super::rings::called(map, arc);
+            let (face, _) = super::super::refused::called_face(sk, map, fi);
+            let (span, stmt, message) = place.said(map.site_of(arc), format!(
+                "{face} turns into {name}, a half turn or more: its loop runs one way round and \
+                 the arc the other, so the face is notched there.  An arc runs counter-clockwise \
+                 from its `start:`, and written with `start:` and `end:` the other way round it \
+                 bulges out — where the notch is meant, say so: `sense: cw`, its ends swapped"));
             if stmt.is_none() {
                 continue;
             }
-            let name = super::super::rings::called(map, arc);
-            let face = &sk.faces[fi].name;
-            out.push(Diag::new(Code::W118, span, stmt, format!(
-                "`{face}` turns into {name}, a half turn or more: its loop runs one way round and \
-                 the arc the other, so the face is notched there.  An arc runs counter-clockwise \
-                 from its `start:`, and written with `start:` and `end:` the other way round it \
-                 bulges out — where the notch is meant, say so: `sense: cw`, its ends swapped")));
+            out.push(Diag::new(Code::W118, span, stmt, message));
         }
     }
     out

@@ -39,7 +39,11 @@ body := solid(slot)
 
 /// The document's diagnostics of its solids, each with its line, solved first.
 fn said(src: &str) -> (Vec<Diag>, Vec<u32>) {
-    let mut e = crate::common::build(src);
+    said_of(crate::common::build(src))
+}
+
+/// `said`, of a document elaborated.
+fn said_of(mut e: program::Elaborated) -> (Vec<Diag>, Vec<u32>) {
     solve(&mut e.sketch, SolveOpts::default());
     let diags = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
     let lines = diags.iter().map(|d| d.at(e.text()).0).collect();
@@ -278,21 +282,12 @@ fn a_refusal_names_what_the_drawing_leaves_free() {
     }
 }
 
-/// A document linked as `solventc` links it: `module` beside it as `name`, then the library;
-/// solved, and its solids' diagnostics with their lines.
+/// `said`, of a document linked as `solventc` links it: `module` beside it as `name`.
 fn said_with(name: &str, module: &str, src: &str) -> (Vec<Diag>, Vec<u32>) {
-    let (mut prog, errs) = gcs_core::syntax::parse(src);
-    assert!(errs.is_empty(), "{errs:?}");
-    let linked = gcs_core::modules::link(&mut prog, &mut |m| match m {
-        m if m == name => Some(module.to_string()),
-        m => gcs_core::library::resolve(m),
-    });
+    let (prog, linked) =
+        crate::common::linked::linked_with(src, &|m| (m == name).then(|| module.to_string()));
     assert!(linked.is_empty(), "{:?}", linked.iter().map(|d| &d.message).collect::<Vec<_>>());
-    let mut e = program::elaborate(&prog);
-    solve(&mut e.sketch, SolveOpts::default());
-    let diags = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
-    let lines = diags.iter().map(|d| d.at(e.text()).0).collect();
-    (diags, lines)
+    said_of(program::elaborate(&prog))
 }
 
 /// A panel whose face is walked `a, c, b, e`, across itself, swept where the face is written
@@ -333,7 +328,8 @@ component Wall() {
 /// line the same way.
 #[test]
 fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
-    let (diags, lines) = said_with("inner", PANELS, "unit in\nuse std\nuse inner\nw := inner.Wall()\n");
+    let (diags, lines) =
+        said_with("inner", PANELS, "unit in\nuse std\nuse inner\nw := inner.Wall()\n");
     assert_eq!(diags.len(), 3, "{diags:#?}");
     for (d, copy) in diags.iter().zip(["p", "q", "r"]) {
         assert_eq!(d.code, Code::E080, "{d:?}");
@@ -343,15 +339,14 @@ fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
     assert_eq!(lines, [4, 4, 4]);
     // the same panel in the document is said at its face, which needs no line of a module
     let own = PANELS.replace("component Wall() {", "w := Wall()\ncomponent Wall() {");
-    let (diags, lines) = said_with("unused", "", &own);
+    let (diags, lines) = said(&own);
     assert_eq!(diags.len(), 3, "{diags:#?}");
     assert_eq!(lines, [18, 18, 18]);
     assert!(diags[0].message.starts_with("no solid can be made of the face of `w.p.body`: "),
             "{diags:#?}");
     // and a round over a solid swept from it calls it so, never by its key
-    let rounded = format!("{}w.p.body.far round(r: 0.1\") w.p.body\n",
-                          own.replace("use std.solids\n", "use std.solids\nuse std.rounds (round)\n"));
-    let (diags, lines) = said_with("unused", "", &rounded);
+    let rounds = own.replace("use std.solids\n", "use std.solids\nuse std.rounds (round)\n");
+    let (diags, lines) = said(&format!("{rounds}w.p.body.far round(r: 0.1\") w.p.body\n"));
     assert_eq!((diags.len(), diags[3].code, lines[3]), (4, Code::N080, 28), "{diags:#?}");
     assert_eq!(diags[3].message, "not built: it is built on the face of `w.p.body` (19:36), which \
         could not be built");
@@ -359,7 +354,8 @@ fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
     let slot = slot(0);
     let body = slot.split_once("use std.rounds (round)\n").unwrap().1;
     let module = format!("unit mm\nuse std\nuse std.solids\ncomponent Slot() {{\n{body}}}\n");
-    let (diags, lines) = said_with("slots", &module, "unit mm\nuse std\nuse slots\ns := slots.Slot()\n");
+    let (diags, lines) =
+        said_with("slots", &module, "unit mm\nuse std\nuse slots\ns := slots.Slot()\n");
     assert_eq!((diags.len(), lines[0]), (1, 4), "{diags:#?}");
     assert!(diags[0].message.starts_with("slots:20:1: `s.slot`: a draft of `8deg` takes the side"),
             "{diags:#?}");

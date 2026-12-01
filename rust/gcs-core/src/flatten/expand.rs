@@ -151,14 +151,9 @@ impl<'a> Walk<'a> {
                     self.overflowed = true;
                     let at = self.faces.at;
                     // where in a module the walk had got to (`modules::localize`'s words)
-                    let within = match self.prog.source_at(st.span.lo as usize) {
-                        (Some(k), local) if at != st.span => {
-                            let m = &self.prog.modules[k];
-                            let (line, col) = crate::syntax::line_col(&m.text, local as u32);
-                            format!(", {}:{line}:{col} reached", m.name)
-                        }
-                        _ => String::new(),
-                    };
+                    let within = crate::modules::written_at(self.prog, st.span)
+                        .filter(|_| at != st.span)
+                        .map_or_else(String::new, |(_, w)| format!(", {w} reached"));
                     // and, where it was expanding blocks over a solid's faces, what they ran
                     // over and what to do (#994)
                     let (from, todo) = match self.faces.tally.get(&at) {
