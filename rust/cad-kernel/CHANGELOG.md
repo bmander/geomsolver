@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.29.2] - 2026-12-01
+
 - **The rack's road reads a face gear's worm within the ring it cuts, and says why it cannot build
   it** (#880, `swept::generated`). **API:** `swept::trim::Reach::Turned` and `Reach::Sector` gain
   `inner`, the radius of a hole about the axis (zero for none): the reach a ring, its solid the
