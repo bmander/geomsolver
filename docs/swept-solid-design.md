@@ -1122,15 +1122,20 @@ the entries moved were then run again through `swept::sweep` itself, at the door
   the road does not yet close.
 - **One Boolean the arrangement refuses**: the cube spun on its diagonal (`a cone's pieces end
   nowhere`), #699's and #735's.
-- **One built wrong**: the bull nose along a line, an arc and a line. Its sweep through
-  `closed` is 1524.1757 against `∫ (2 ρ L + π ρ²) dz` = 1523.4744 (the mill's radius over its
-  height, the path's length 40 + 5π; the arc's radius 10 past the mill's 2, so nothing overlaps),
-  and the block less it 24652.8154 against 24653.5167; the judge passes it. The turn piece alone is
-  refused `Wrong` near its start pose (the first join) at the corner's height, so the defect is the
-  turn's own there, which the judge's points miss once the three pieces are arranged together (not
-  yet found further). Gated, ignored with the reason
-  (`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`); the
-  entry stays on `cut_from`, whose pieces are cut one by one.
+- **One built wrong, now built** (#880 K1): the bull nose along a line, an arc and a line. Its
+  sweep through `closed` was 1524.1757 against `∫ (2 ρ L + π ρ²) dz` = 1523.4744 (the mill's radius
+  over its height, the path's length 40 + 5π; the arc's radius 10 past the mill's 2, so nothing
+  overlaps), and the judge passed it. Two meetings were read short. At each join the slide's
+  corner cylinder touches the turn's ring torus round their shared meridian and crosses it beside
+  it; `ssi::tube_along_torus` gave the meridian alone, so the cell inside the slide's corner ran
+  on into the gap beside it, 0.35 too much at each join. And the turn alone, from the pose its
+  path places it at (turned 2 rad), had its end pose's torus touching the torus its meridian turns
+  into four ulps off the touch: `ssi::tori_touching` closed the crossing beside the meridian into
+  a loop short of the tube's bottom, and the cell inside the turned torus ran on round the whole
+  turn (refused `Wrong` by the judge at some starting angles, built at others). Both meetings are
+  closed forms now (brep.md), the path is built to its closed form to 1e-9, and the judge reads a
+  hair either side of every face, refusing the solid built wrong, kept whole
+  (`swept_door::the_judge_refuses_the_bull_nose_built_wrong`). The entry calls the door.
 - **The door's bar.** The entries chose their bars by hand, from a thousandth to a hundredth of a
   round's radius (0.002 for a radius 2, 0.01 for the wheels, the tool's size for a flat tool). At a
   thousandth of the least radius the tool's round faces and circles hold, or of its size, 47 of the
@@ -1157,7 +1162,7 @@ the entries moved were then run again through `swept::sweep` itself, at the door
 | swept/box-screwed-inside-a-rod | pass, 1522.316219, 961.137487, 19.19 | pass, 1522.316219, 961.137487 | 20.41 | 0.03 | pass, 13.4 s | moved |
 | swept/box-screwed-inside-a-tilted-rod | pass, 1522.316219, 961.137486, 46.75 | pass, 1522.316219, 961.137486 | 38.89 | 0.04 | pass, 33.8 s | moved |
 | swept/bull-nose-along-a-looping-spline | built, 10956.986456, 4101.937169, 5.49 | built, 10956.986456, 4101.937169 | 5.83 | 0.07 | built, 3.8 s | moved |
-| swept/bull-nose-along-line-arc-line | pass, 24653.516723, 7159.255410, 0.09 | wrong, 24652.815383, 7162.760008 | 18.66 | 0.01 | – | volume 24652.8153825 against 24653.5167234 (its STEP's); area 7162.76000825 against 7159.25541044 (its STEP's) — **built wrong** by the pieces' one arrangement, judge passes it: T6/K1 defect |
+| swept/bull-nose-along-line-arc-line | pass, 24653.516723, 7159.255410, 0.09 | wrong, 24652.815383, 7162.760008 | 18.66 | 0.01 | – | was **built wrong** by the pieces' one arrangement, the judge passing it; built since #880 K1 (the meetings at its joins), the entry moved: see the bullet above |
 | swept/bull-nose-carried-along-a-spline | pass, 10507.586415, 3968.625734, 6.01 | pass, 10507.586415, 3968.625734 | 4.51 | 0.33 | pass, 4.6 s | moved |
 | swept/bull-nose-pushed-in-at-a-lean | pass, 1986.590224, 1075.288225, 9.54 | pass, 1986.590224, 1075.288225 | 5.64 | 0.02 | pass, 4.8 s | moved |
 | swept/bull-nose-swung-partway-into-ring-sector | pass, 71.991901, 175.628531, 4.94 | pass, 71.991901, 175.628531 | 4.19 | 0.01 | pass, 4.0 s | moved |
@@ -1195,7 +1200,7 @@ the entries moved were then run again through `swept::sweep` itself, at the door
 | swept/square-bar-screwed-partway-up-rod | pass, 1431.585739, 806.935173, 20.48 | pass, 1431.585739, 806.935173 | 34.99 | 0.13 | pass, 14.1 s | moved |
 | swept/square-bar-screwed-through-rod | pass, 1300.550211, 821.167152, 28.33 | pass, 1300.550211, 821.167152 | 58.79 | 0.23 | pass, 25.4 s | moved |
 | swept/square-thread-at-a-growing-lead | pass, 1324.478271, 808.437626, 29.89 | pass, 1324.478271, 808.437626 | 103.04 | 2.20 | pass, 53.9 s | moved |
-| swept/square-thread-with-a-run-out | pass, 1364.024204, 822.633564, 35.27 | pass, 1364.024206, 822.633565 | 59.92 | 0.44 | pass, 30.8 s | moved |
+| swept/square-thread-with-a-run-out | pass, 1364.024204, 822.633564, 35.27 | pass, 1364.024206, 822.633565 | 59.92 | 0.44 | pass, 30.8 s | moved; since #880 K1 one `swept::sweep` over the whole path (its pieces' sweeps united) and one cut, its workaround gone |
 | swept/straight-bevel-gear-cut-by-its-pinion | timeout, –, –, 301.02 | timeout, –, – | – | – | – | over 300 s — timeout by both (#1040) |
 | swept/tilted-box-pushed-aslant-through-plate | pass, 3546.370370, 2309.917226, 0.93 | pass, 3546.370370, 2309.917226 | 0.80 | 0.00 | pass, 0.5 s | moved |
 | swept/torus-screwed-through-a-tilted-rod | pass, 1460.630002, 791.563222, 18.25 | pass, 1460.630002, 791.563222 | 8.74 | 0.63 | pass, 5.9 s | moved |

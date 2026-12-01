@@ -653,6 +653,9 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
     if let Some(blank) = blank {
         if let Some(cut) = super::pieces::cut(blank,tool,path,roll,bar,tol) { return cut }
     }
+    // a path of pieces with a screw among them (#880 K1): each piece's sweep by the road that takes
+    // it alone, united, and the union judged
+    if let Some(united) = united(tool,path,roll,bar,tol) { return cut_blank(united?,blank,tol) }
     // a whole turn of any tool (#880 Q1): its shadow in a half-plane through the axis, arranged
     // there and revolved, with no surface met in space (`shadow`) — where it is refused by what the
     // tool is or a reading it cannot settle, the arrangement below is asked; a build judged wrong,
@@ -694,6 +697,59 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
         }),
         built => built,
     }
+}
+
+/// **A path of pieces with a screw among them, its pieces' sweeps united** (#880 K1): the sweep over a
+/// roll made of stretches is the union of the sweeps over each (`member::Swept::member` reads it so),
+/// so each piece — a constant twist, or one taken up where the piece before it left the tool
+/// (`Trajectory::Placed`: the tool placed, then twisted) — is swept alone over the stretch of the
+/// roll it holds by the road that takes it (`build`, judged there), the sweeps united by the
+/// ordinary Boolean in the path's order, and the union judged against the whole path's membership.
+/// Two pieces' sweeps meet where they join: each holds the tool at the join pose, the one's end
+/// faces there the other's start faces, coplanar or co-surfaced where they touch — the Boolean's
+/// own meeting of one surface with itself. `None` where the path is no such path: not of pieces,
+/// a piece no constant twist, or every piece a slide or a turn — which the arrangement takes at once
+/// (`legs`), every piece's candidates in one box.
+fn united(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Option<Result<Brep,Unbuilt>> {
+    let Trajectory::Pieces(pieces) = path else { return None };
+    let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    // each piece over its stretch of the roll: its twist, and where it takes the tool up
+    let mut legs: Vec<(Screw,Option<Pose>,[f64;2])> = Vec::new();
+    for piece in pieces.pieces() {
+        let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
+        if !(hi > lo) { continue }
+        match piece.path {
+            Trajectory::Twist(s) => legs.push((s,None,[lo,hi])),
+            Trajectory::Placed {twist,at} => legs.push((twist,Some(at),[lo,hi])),
+            _ => return None,
+        }
+    }
+    if legs.iter().all(|(s,..)| s.is_slide() || s.is_turn()) { return None }
+    Some((|| {
+        let clock = crate::util::clock::Instant::now();
+        let mut out: Option<Brep> = None;
+        for (k,&(screw,at,over)) in legs.iter().enumerate() {
+            let placed = at.map(|q| tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}));
+            let swept = build(placed.as_ref().unwrap_or(tool),&Trajectory::Twist(screw),over,bar,tol,None)?;
+            if crate::timing() { eprintln!("closed: piece {k} of the path swept by {:?}",clock.elapsed()) }
+            out = Some(match out {
+                None => swept,
+                Some(o) => crate::boolean::combined(&o,&swept,crate::boolean::Op::Union,tol)
+                    .map_err(|e| Unbuilt::Failed(format!("piece {k} of the path: its sweep not united with those before it: {e}")))?,
+            });
+            crate::util::meter::go_on()?;
+        }
+        let out = out.ok_or(Unbuilt::Motion)?;
+        // judged against the whole path, over a box a tenth of its size past it
+        let solid = Solid::new(tool,bar,1.)?;
+        let swept = Swept::new(&solid,path,[a,b]);
+        let (lo,hi) = out.bounds();
+        let grow = 0.1*crate::util::space::distance(lo,hi)+tol;
+        let domain = crate::build::block(lo.map(|x| x-grow),hi.map(|x| x+grow))?;
+        judge(&out,&swept,&domain,None,&[],tol)?;
+        if crate::timing() { eprintln!("closed: the path's {} pieces united and judged by {:?}",legs.len(),clock.elapsed()) }
+        Ok(out)
+    })())
 }
 
 /// How far the box the road trims a sweep within is grown past the blank's, as a share of its
@@ -1867,10 +1923,20 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
 /// How many points of the domain each way a built solid is judged at (`judge`).
 const JUDGED: usize = 8;
 
+/// How many stretches of each face's parameters each way its points beside it are read at
+/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face. Four: a face the
+/// arrangement keeps lies whole between two cells, so a cell kept wrong is read at any point of the
+/// faces it is kept by; and each point costs its exact location on the built solid, which on a face
+/// family's walls is about ten milliseconds (the hypoid's 177 faces read at 25 points each took 81 s
+/// of its build).
+const BESIDE: usize = 3;
+
 /// **The built solid judged by the sweep's definition** (#777 V2, the design bible's fourth
 /// principle: built correctly or refused with a witness, never built wrong): at seeded points of
-/// the domain — a jittered grid over its box, and the cells' own points past the one each was
-/// classified by (`witnesses`) — the solid's exact point location (`query::Located`, V1) read
+/// the domain — a jittered grid over its box, the cells' own points past the one each was
+/// classified by (`witnesses`), and a hair either side of each face of the solid at a grid of the
+/// face's own points (#880 K1: a wrong face is read wherever it stands, a wrong part of the solid
+/// not only by its volume) — the solid's exact point location (`query::Located`, V1) read
 /// against the swept set's membership (`member::Swept::member`): built alone, inside the solid
 /// exactly where the point is a member; cut from a blank, inside exactly where the blank holds it
 /// and it is no member. A point either reading cannot settle (on the boundary, or within the tool
@@ -1900,6 +1966,24 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     points.extend_from_slice(witnesses);
     // (the grid is within the domain's box; a blank is the domain cut from, read as the blank)
     let solid = Located::new(built,tol);
+    // **and its boundary judged where it stands** (#880 K1): a face of the built solid lies on the
+    // swept boundary (or the blank's), so a hair inside it the sweep holds the point and a hair
+    // outside it does not — read at a grid of each face's own points, each a hair either way along
+    // its outward normal, against membership as every other point is. The grid over the domain
+    // reads a wrong part by its volume, at about one point in 64 000 of the bull nose's box; a
+    // wrong face is read wherever it is (a corner's slide parted from a turn's torus nowhere, 0.35
+    // of 1524 too much at each join, its faces a plane carried down past the corner's round)
+    let size = { let (lo,hi) = built.bounds(); crate::util::space::distance(lo,hi) };
+    let hair = (1e-4*size).max(64.*tol);
+    let beside = crate::util::par::indices(built.faces.len(),|fi| -> Vec<V> {
+        let f = &built.faces[fi];
+        let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
+        let at = |i: usize,n: usize,a: f64,b: f64| a+(b-a)*i as f64/n as f64;
+        (1..BESIDE).flat_map(|i| (1..BESIDE).map(move |j| [at(i,BESIDE,u0,u1),at(j,BESIDE,v0,v1)]))
+            .map(|uv| f.surface.point(uv)).filter(|&p| solid.face_place(fi,p) == Place::In)
+            .filter_map(|p| f.outward(p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
+    });
+    points.extend(beside.into_iter().flatten());
     let blank = blank.map(|b| Located::new(b,tol));
     let within = within.then(|| Located::new(domain,tol));
     let readings = crate::util::par::map(&points,|&p| -> Option<(V,bool)> {
@@ -1934,8 +2018,6 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // points as the right one does, but its volume is off: the ring's sweep came out at 3.38 of
     // 25.13 with every point placed right) — each face read on its own across the cores, the first
     // turned in the faces' order refused (#780 R4)
-    let size = { let (lo,hi) = built.bounds(); crate::util::space::distance(lo,hi) };
-    let hair = (1e-4*size).max(64.*tol);
     // (each face: turned, with the point a hair in; or read facing out, a hair out out and a hair
     // in in; or neither settled)
     let turned = crate::util::par::indices(built.faces.len(),|fi| -> Option<Result<(),V>> {

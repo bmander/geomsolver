@@ -817,7 +817,16 @@ grid over its domain and at each cell's own points past the one that classified 
 exact point location is read against the sweep's membership (cut from a blank, against "in the
 blank and no member"), and a boundary turned inside out (volume below nothing) is caught too; a
 disagreement is `Unbuilt::Wrong {at, held}`, the witness point, never a solid
-(`swept_closed::a_solid_built_wrong_is_refused_at_a_witness`). Point location is certified for
+(`swept_closed::a_solid_built_wrong_is_refused_at_a_witness`). **Its boundary is read where it
+stands** (#880 K1): at a 2 × 2 grid of each face's own points (those its point location places on
+the face), a point a hair either side along the outward normal (`1e-4` of the solid's size, at
+least 64 tolerances) is judged as every other — so a face off the swept boundary is refused
+wherever it stands, where the grid over the domain reads a wrong part only by its volume. The bull
+nose along a line, an arc and a line, built 0.70 over its sweep of 1523.47 (one part in 64 000 of
+its box) and passed, is kept whole (`tests/swept_door/bull-nose-built-wrong.json`, `swept::dump`
+writing a trace by its surfaces and its points) and refused `Wrong` a hair inside a face of it,
+judged again apart from its build with no witness of its cells
+(`swept_door::the_judge_refuses_the_bull_nose_built_wrong`). Point location is certified for
 every surface the class emits (`query::curve_surface`'s certified readings: a plane, a cone, a
 torus and a conic turned as polynomials along the line, a level rim's sheet on one unknown, any
 other swept or B-spline sheet by the three-unknown search, `util::isolate`;
@@ -1128,10 +1137,26 @@ Carlo of the definition and to `closed`, slow tier), the bar's rule, and one ref
 it can be asked into. **What it does not yet build that `cut_from` does** is measured case by case
 in docs/swept-solid-design.md §14: a toolpath of many pieces (`pieces::cut` cuts piece by piece);
 a sweep built only within a blank's reach (`clipped_road`, the general road's and the rack's
-reach, the ring entered by depth); and one built wrong — a bull nose along a line, an arc and a
-line, whose pieces' one arrangement the judge passes 0.70 over the sweep
-(`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`, ignored
-with the reason).
+reach, the ring entered by depth). The bull nose along a line, an arc and a line, built 0.70 over
+its sweep and passed by the judge until #880 K1 (the meetings at its joins, brep.md's
+`tube_along_torus` and `tori_touching`), is built to its closed form `∫ (2ρL + πρ²) dz` to 1e-9
+(`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`), its turn
+alone from the pose its path places it at to Pappus's
+(`swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`). **A path of pieces
+with a screw among them is its pieces' sweeps united** (#880 K1, `closed::united`): where every
+piece over the roll is a constant twist or one taken up where the piece before it left the tool
+(`Trajectory::Placed`), and one is no slide or turn, each is swept alone over its stretch of the
+roll by the road that takes it (`closed::build`, judged there; a placed one as the placed tool
+under its twist), the sweeps united in the path's order by the ordinary Boolean
+(`boolean::combined`, `Op::Union`) — the sweep over a concatenated roll being the union of the
+sweeps over its stretches, and two pieces meeting where both hold the tool at their join — and the
+union judged against the whole path's membership over a box a tenth of its size past it; cut from
+a blank, the union cut. A path of slides and turns alone stays on the one arrangement. Gate:
+`swept_door::a_square_thread_with_a_run_out_through_the_door_is_its_sweep` (slow tier), #886's bar
+screwed 990° about z rising 6 a turn and slid 3 straight out along its length: the union to the
+screw's closed form, the slide's new part and what of it the screw holds by a helix's entry into
+the bar's arc integrated over its section, to 1e-8, and cut from the rod to brep-bench's settled
+1364.02421385 and 822.6335769893.
 
 **A slide through a blank, by its shadow** (`swept::through`): what the closed class refuses as
 `Curved` or `Folded` under a slide that carries the tool from wholly before the blank to wholly past

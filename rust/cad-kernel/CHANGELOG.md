@@ -33,6 +33,31 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   154 000, the tube road 352 s and 561 s to 13 s and 16 s, their solids the same to the bit. The
   Lipschitz floor now subtracts the cover's `within`, and its reach is no less than the chart's
   rates prove.
+- **A path of pieces with a screw among them is swept** (#880 K1): `swept::sweep` (and
+  `closed::closed`, `closed::cut_from`) took a path of pieces only where every piece was a slide or
+  a turn, and sent one with a screw among them to the road for any other motion, which refused a
+  bar. Where every piece is a constant twist, placed or not, and one is a screw, each piece is now
+  swept alone by the road that takes it, the sweeps united by the ordinary Boolean in the path's
+  order, and the union judged against the whole path. brep-bench's
+  `swept/square-thread-with-a-run-out` is one sweep and one cut, its workaround gone.
+
+- **The judge reads a hair either side of every face** (#880 K1): `swept::closed::judge` read a
+  built solid at a jittered 8³ grid over its domain and at its cells' own points, so it read a
+  wrong part only by its volume; it now also reads, at a 2 × 2 grid of each face's own points, a
+  point a hair either side along the face's outward normal against the sweep's membership, and a
+  face off the swept boundary is refused `Wrong` wherever it stands. The bull nose along a line,
+  an arc and a line, built 0.70 over its sweep of 1523.47 and passed, is refused so. `swept::dump`
+  writes and reads a trace by its two surfaces and its points.
+- **A cylinder touching a torus round a meridian meets it beside it too, and two tori touching so
+  are read with the gap their touch says** (#880 K1): `ssi`'s cylinder along a torus's middle
+  circle at the tube's radius gave the meridian alone, leaving out the two curves where the tube
+  bends away from it (`c + (R − q) w ± 2√(Rq) a + h z`, now in closed form); and two tori touching
+  round a meridian read their crossing from the centres' last bits, which four ulps off the touch
+  closed it into a loop short of the meridian. brep-bench's `swept/bull-nose-along-line-arc-line`
+  builds through `swept::sweep` to its closed form to 1e-9 (it came out 0.70 too large, a join's
+  slide corner parted from the turn's torus nowhere), and a bull nose turned from any starting
+  angle builds its sweep.
+
 - **A face's mesh never folds on itself, and a boundary chord that sags across its face is halved**
   (#880): the mesher put a refining point at a triangle's middle even where the triangle was a few
   ulps thick, so the point rounded onto its side and the flips about the triangle of no area left

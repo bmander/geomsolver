@@ -1438,6 +1438,7 @@ blank, in that order, by what the tool and the motion are:
 | a whole turn | convex, every face flat | the radii each slice holds turned once (`turned_whole`) | — |
 | a whole turn | any other | its shadow in a half-plane, revolved (`shadow::turned`); else as below | the arrangement's refusal |
 | a slide, a turn, a screw, a path of slides and turns | what the closed class reads | its candidates in closed form, one arrangement, kept by membership | `Unsettled`, `Budget`, `Wrong`, `Failed` |
+| a path of pieces, each a constant twist, a screw among them (#880 K1) | what each piece's road takes | each piece by its own road, the sweeps united by the Boolean, the union judged against the whole path (`closed::united`) | the first piece's refusal, `Failed` (a union), `Wrong` |
 | a slide, a turn or a screw | what the closed class refuses as `Curved` or `Folded` | the contact's road, trimmed by membership | the closed class's `Curved` or `Folded` |
 | any motion keeping a plane | a prism along its normal, or an upright tool of revolution | `planar_solid`, `upright` | as K2 below |
 | any other rigid motion | a convex solid of revolution / a polyhedron / a ring | K2's sheet (`patches`) / the general road / the ring road, then the tube road | `Curved`, `Folded`, `Returns`, and the road's own |
@@ -1447,8 +1448,13 @@ faces and curved edges hold, or of its size. The front door's gates are `swept_d
 road, each held to a volume made apart from the build, the door against the road called directly,
 and one refusal of each kind). On brep-bench, 49 entries that called `cut_from` are written as the
 sweep and the Boolean; what does not yet hold through the door (toolpaths of many pieces, sweeps
-built only within a blank's reach, one Boolean, one solid built wrong) is measured case by case in
-docs/swept-solid-design.md §14.
+built only within a blank's reach, one Boolean) is measured case by case in
+docs/swept-solid-design.md §14. Every road's build is judged before it is returned, and the judge
+reads a hair either side of every face as well as its grid over the domain (#880 K1): the bull
+nose along a line, an arc and a line, built 0.70 over its sweep by two meetings read short at its
+joins and passed by the grid, is refused so when kept whole, and built right since
+(`swept_door::the_judge_refuses_the_bull_nose_built_wrong`,
+`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`).
 
 ### Trimming by membership, face by face (issue #880 E1)
 

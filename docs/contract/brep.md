@@ -1810,7 +1810,14 @@ tube's radius, its axis through a point of the tube's middle circle along that c
 is the ball there carried along the tangent and touches the torus round the meridian through that
 point, where it was traced and refused as nearly touching (a bull-nose mill's round at an end pose
 and the cylinder its meridian sweeps under a slide,
-`flat_faces::a_bull_nose_mill_slid_to_a_stop_inside_the_block`).
+`flat_faces::a_bull_nose_mill_slid_to_a_stop_inside_the_block`) — **and crosses it beside the
+meridian** (#880 K1), where the middle circle bends away from the tangent: at the height `h` across
+the tube the cylinder's line `q = √(r² − h²)` in from the axis meets the torus's circle of radius
+`R + q` at `±2√(Rq)` along the tangent, two curves from the meridian's lowest point to its highest
+in closed form, laid through their points with their ends there. Left out, a turn's ring torus
+beside the slide into it parted the cells inside the slide's corner from those beside it nowhere,
+and the bull nose along a line, an arc and a line came out 0.35 too large at each join
+(`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`).
 **A level circle screwed meets what the screw's axis runs along in closed form**
 (`ssi::screwed_circle_meeting`): at each `v` the circle is level, so a plane square to the axis
 meets the sheet in the circle the screw lifts there; a cylinder about the axis in the helices of
@@ -1878,7 +1885,15 @@ along one another, their middle circles at one height and touching, their tubes 
 torus at an end pose of a turn about an axis along its own, and the torus a meridian of it turns
 into): the meridian, and in each level the one pair of the two tori's circles that crosses, as the
 rim's branches are (`branches`), drawn in toward the tube's top and bottom, where they reach the
-meridian tangent to the level circle. **A traced curve is the meeting read smoothly** (#1034,
+meridian tangent to the level circle. **The crossing is read with the gap the touch says** (#880
+K1): the middle circles' gap `|R − S|` or `R + S`, not the centres' own, and the crossing's
+`C = r₂² − g² − r₁²` written as `∓2 r₁ g` and a product whose factor `(s₂ ∓ s₁) q` is exact — so at
+the tube's top and bottom, where the crossing runs into the touch, `|C|` is the circle's `ρ` to the
+last bit and the branches end at the meridian's points. Read from centres four ulps off the touch
+(a bull nose's torus at a pose turned by 2 rad), `|C|` stood a dozen ulps past `ρ` there, the two
+roots joined short of the edge into one loop closed by a chord 2e-4 from the meridian, and a
+turn's cell inside its turned torus ran on round the whole turn
+(`swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`). **A traced curve is the meeting read smoothly** (#1034,
 `traced`): at each of its points the meeting's unit tangent `T = ∇a × ∇b / |∇a × ∇b|` and its
 curvature vector `K` in closed form (`n_a · K = κ_a`, `n_b · K = κ_b`, `T · K = 0`, each surface's
 normal curvature along `T` its distance's Hessian on the analytic surfaces and its second

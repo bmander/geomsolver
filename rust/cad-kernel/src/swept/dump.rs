@@ -10,8 +10,9 @@
 //! use as it is, each curve and surface by its exact parameters, so a replay meets bit for bit what
 //! the build met. Every surface and curve a closed build's candidates are made of is written: the
 //! quadrics, the torus, a surface of revolution, a swept sheet (`Blend`), an affine image, a
-//! B-spline, a face family's wall and the rails and rims along it (#942 F5); a kind none of them
-//! is (a trace) is refused by name.
+//! B-spline, a face family's wall and the rails and rims along it (#942 F5), and a trace by its
+//! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
+//! surfaces with another's parameters) is refused by name.
 use crate::boolean::{Given,arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
@@ -195,6 +196,11 @@ fn curve(c: &Curve) -> Result<Json,String> {
                 ("side",c.side.into()),("span",reals(&t.span)),("contour",t.contour.into())]) }
         Curve::Rail(w,u) => object([("kind","rail".into()),("sheet",shared(w)),("u",(*u).into())]),
         Curve::Rim(w,at) => object([("kind","rim".into()),("sheet",shared(w)),("s",(*at).into())]),
+        // a trace by its two surfaces and its points, which are all it is (#880 K1: a built solid
+        // kept whole, to be judged again apart from its build) — but for one carried onto them with
+        // another's parameters, which are not written
+        Curve::Traced(t) if t.carried_at().is_none() => object([("kind","traced".into()),("a",surface(&t.a)?),("b",surface(&t.b)?),
+            ("pts",Json::Arr(t.pts.iter().map(|&p| v3(p)).collect())),("closed",t.closed.into())]),
         other => return Err(format!("sweep dump: a {} curve is not written",other.kind())),
     })
 }
@@ -226,6 +232,8 @@ fn rcurve(j: &Json) -> Result<Curve,String> {
             Curve::Slid(Arc::new(crate::slid::Slid {frame:rframe(field(j,"frame")?)?,contact,span:[span[0],span[1]],contour})) }
         "rail" => Curve::Rail(rshared(field(j,"sheet")?)?,num(j,"u")?),
         "rim" => Curve::Rim(rshared(field(j,"sheet")?)?,num(j,"s")?),
+        "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(field(j,"a")?)?,rsurface(field(j,"b")?)?,
+            field(j,"pts")?.arr().iter().map(rv3).collect(),field(j,"closed")?.as_bool()))),
         k => return Err(format!("sweep dump: a curve of kind `{k}`")),
     })
 }
