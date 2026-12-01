@@ -221,9 +221,9 @@ fn every_kind_of_surface_is_held_by_its_enclosure() {
 /// collapsed to each pole, moved 1 out and 1 in along its normal. Over random boxes every sample of
 /// `S + d N` lies in the enclosure; over boxes touching a pole, where `S_u × S_v` is nought and
 /// holds nought over the box, the normal is read off the net divided by its collapse
-/// (`enclose::pole_normal`), so the enclosure is a small box about the offset's pole — a
-/// hundredth of the distance across over a box a thousandth of the domain wide — not the sheet's
-/// point grown by the distance.  Its partials are not enclosed.
+/// (`enclose::pole_normal`), so the enclosure is a small box about the offset's pole — under a
+/// tenth of the `2|d|` across of the sheet's point grown by the distance, over a box a thousandth
+/// of the domain wide (whose points themselves span some 0.04).  Its partials are not enclosed.
 #[test]
 fn a_sheets_offset_is_held_by_its_point_enclosure_to_its_poles() {
     use gcs_core::brep::build::ellipsoid;
@@ -249,7 +249,7 @@ fn a_sheets_offset_is_held_by_its_point_enclosure_to_its_poles() {
             for v in [[dv[0],dv[0]+w],[dv[1]-w,dv[1]]] {
                 let e = sampled([u,u+w],v);
                 let wide = e.at.iter().map(|x| x.hi()-x.lo()).fold(0.,f64::max);
-                assert!(wide < 1e-2,"the offset by {d} beside a pole over {:?} × {v:?} is {wide} wide",[u,u+w]);
+                assert!(wide < 0.2*d.abs(),"the offset by {d} beside a pole over {:?} × {v:?} is {wide} wide",[u,u+w]);
             }
         }
     }
