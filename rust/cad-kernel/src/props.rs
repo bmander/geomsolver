@@ -1265,10 +1265,15 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
             let n = if sixteenths(c,e,s) { 16 } else { 8 };
             (0..=n).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/n as f64,e,s,&b.vertices)).collect()
         }).collect()).collect();
-        for at in uvs.iter().flatten() {
+        // (a net's use whose curve in the parameters is its edge's points inverted, read beside the
+        // net's fold: see `NEAR_FOLD` below)
+        let net = matches!(s,Surface::BSpline(..));
+        for (at,c) in uvs.iter().flatten().zip(f.loops.iter().flatten()) {
+            let inverted = net && matches!(c.pcurve,Pcurve::Inverse {..});
             for &q in at.iter().step_by(if at.len() == 17 { 2 } else { 1 }) {
                 for k in 0..2 { lo[k] = lo[k].min(q[k]); hi[k] = hi[k].max(q[k]); }
-                folds |= sheet && s.area_factor(q) < ON_FOLD;
+                let factor = s.area_factor(q);
+                folds |= (sheet && factor < ON_FOLD) || (inverted && factor < super::geom::NEAR_FOLD);
                 if matches!(s,Surface::BSpline(..)) {
                     let (_,su,sv) = s.d1(q);
                     let (lu,lv) = (norm(su),norm(sv));
@@ -1276,7 +1281,14 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 }
             }
         }
-        // (a swept sheet's face across its fold read by columns instead)
+        // (a swept sheet's face across its fold read by columns instead; and so a net's face a use
+        // of which is read by inverting its edge onto the net beside the net's fold (`NEAR_FOLD`):
+        // there an edge standing `e` off the net, as a file's does to its uncertainty, inverts a
+        // distance `e / κ` off along the fold's way (`κ` the area factor) or past it at the square
+        // root of `e`, and Green's theorem reads that through `G`, the integrand gathered from the
+        // face's middle — a folded sheet's face of solid_sweeps/tight_ball.sv read back from its
+        // file was 2.4e-5 off its flux so, its table's, while by columns, where `g` itself vanishes
+        // at the fold, it agrees with its second trip's to 7e-10)
         if folds { if let Some(v) = by_columns(b,f,what,lo,hi) { return vec![vec![(v,0.)]] } }
         // a polynomial net's `G` tabled from the face's middle `u` (`Prefix`); a rational net's `g`
         // is a quotient, which no Gauss rule integrates exactly: it takes the stretch-by-stretch
