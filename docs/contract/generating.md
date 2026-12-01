@@ -2267,8 +2267,9 @@ of the observer and whole leads of the slide (so the sweep is the endless motion
 bounds it, and the turn a lead on, `O(L/δ)`, carries the sheets of one tooth of the rack onto the
 next's) and the observer a turn. Each run of one tooth's elements that reach the reach, in the
 section's order, over its own window of the screw's turn — the shortest arc of the period holding
-every turn at which one of them reaches (`generated::window_of`; a point sliding along itself at no
-instant, its normal square to the rate, reaches nothing) — is one candidate, asked first that over
+every turn at which one of them reaches (`generated::window_of`; a point whose `n · V` is the same at
+every instant is read as reaching nothing — where it vanishes throughout, the point sliding along
+itself at every instant, only sound while the line it lies on stays out of the reach) — is one candidate, asked first that over
 its window every point of each of its faces touches at an instant (the slope of `n · V` over the
 roll of one sign across the face: where it crosses zero the point touches at no instant and the
 sheet runs off along the endless roll) and each fan's two faces' slopes are of one sign (else the
@@ -2322,10 +2323,19 @@ touching at no instant, across which the crest corner's fan turns to the two ray
 faces' instants — no chart over the screw's turn holds it. The general statement this road is a
 case of charts by the thread's stations (the contact's place along the thread's axis, which the
 reach bounds): there every sheet is bounded and each fan runs between the turns at which its faces'
-`n · V` change sign at the station. Not built. Its volume made apart from the build: cadrs's
+`n · V` change sign at the station. And a third premise fails there: the crest's lowest line has
+`n · V = 0` at every instant (its normal square to every velocity of the motion), touching at every
+instant, not once: it slides along itself and sweeps each tooth space's flat floor at z = −2.5
+(`the_helicon_tooth_spaces_have_flat_floors_where_the_worm_is_lowest`: a fifth of the ring gone a
+hair above it), which the road reads as reaching nothing. The stations chart it (the crest's row at
+every station is that line) but not the worm wheel, whose crest touches at the one station x = 0
+over its whole face (its throat) and is charted only by the turn: neither chart is the other's
+special case, and the general statement charts each element over whichever its contact is a graph
+over. Not built. Its volume made apart from the build: cadrs's
 18610.42262365402, and a Monte Carlo of the definition (each point's search over the roll marched
 by steps its violation over a bound on its rate allows), 18610.72 ± 0.46 over nine million jittered
-points, 1.6e-5 from cadrs's. brep-bench's
+points, 1.6e-5 from cadrs's; the definition is in the test tree (`swept_generated::helicon_removed`,
+`the_helicons_volume_by_its_definition_is_cadrss`, slow tier). brep-bench's
 `worm-wheel-hobbed-by-its-worm` is built (`the_worm_wheel_is_hobbed_whole_by_its_worm`, 9 s in the
 test profile: its volume and area cadrs's within 1.8e-9 and 3.1e-9, its 182 faces), built and
 written as STEP in 1.6 s on four cores, 12.7 MB (29 s and 108 MB before membership read a point's

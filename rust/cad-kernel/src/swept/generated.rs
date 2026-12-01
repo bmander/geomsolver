@@ -54,17 +54,29 @@
 //! refuse it.
 //!
 //! **What the face gear asks beyond it** (brep-bench's helicon, the same worm over a ring's face):
-//! the worm's crest and root touch only where the slid thread stands at its end through the gear's
-//! axis (their normals square to the worm's axis, `n · V` vanishes where the gear moves along the
-//! worm, at `x = 0`), so the tooth space's floor is the crest corners' fans; and within the window a
-//! flank has points whose normal is square to the motion's change over the roll — they touch at no
-//! instant, the flank's sheet running off along the endless roll, and across them the crest
-//! corner's fan turns from the instants between its faces' touches to the two rays outside them.
-//! No chart over the turn holds that. Charted by the thread's stations — the contact's place along
-//! the thread's axis, which the reach bounds — every sheet stays bounded and each fan runs between
-//! the turns where its faces' `n · V` change sign at that station, a flank's two branches about its
-//! singular turns joined through a crest fan: the general statement this road is a case of, not
-//! built.
+//! three premises fail there, where the worm wheel holds them.
+//! - *Each point touches once.* The worm's crest has its normal square to the worm's axis, so
+//!   `n · V_t = −ω n_y (x + δt)`: it touches where the slid crest stands at x = 0 (the plane
+//!   through the gear's axis, in the bore) — and along its lowest line, where `n_y = 0`, `n · V`
+//!   vanishes at every instant: that line slides along itself and sweeps a plane, each tooth
+//!   space's flat floor at z = −2.5 (a fifth of the ring a hair above it). The road reads such
+//!   points as reaching nothing; there they make a face.
+//! - *Every face point touches at an instant of the window.* A flank has points whose normal is
+//!   square to the motion's change over the roll; they touch at no instant, the sheet running off
+//!   along the endless roll (`touching` refuses the helicon there).
+//! - *A fan lies between its faces' instants.* Across those points the crest corner's fan lies on
+//!   the two rays outside them.
+//!
+//! Charted by the thread's stations (rows by where along the thread's axis the contact is, which
+//! the reach bounds) the flank's sheets are bounded and single-valued on each branch, the fans run
+//! between the turns where their faces' `n · V` change sign, and the crest's lowest line is the
+//! crest's row at every station, its sheet the floor. But the stations do not chart the worm
+//! wheel: its crest touches at the one station x = 0 over its whole face (its sheet the wheel's
+//! toroidal throat), which only the turn charts. So neither chart is the other's special case: the
+//! general statement charts each element over whichever of the two its contact is a graph over
+//! (the turn for a crest at one station; the station for a flank, a fan, and a line touching at
+//! every instant), the elements meeting along rails read in both. Not built.
+
 use crate::geom::{off_axis,Carry,Curve,Rigid,Surface};
 use crate::nurbs::{interpolate,BSpline,Net};
 use crate::topo::Brep;
