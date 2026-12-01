@@ -266,11 +266,12 @@ fn bull_nose_along_line_arc_line() -> (Brep,Trajectory,f64,f64) {
 }
 
 /// **A bull nose along a line, an arc and a line** (brep-bench `bull-nose-along-line-arc-line`): the
-/// door, asking `closed`'s one arrangement of every piece's candidates, built a solid 0.70 larger
-/// than the sweep, which its judge passed (`the_judge_refuses_the_bull_nose_built_wrong` keeps it
-/// whole and refuses it); the judge now refuses it `Wrong` beside the first join.
+/// door, asking `closed`'s one arrangement of every piece's candidates, builds the sweep to the
+/// volume made apart. It returned a solid 0.70 larger, its judge passing it, while the meeting of a
+/// slide's corner cylinder and the turn's torus round their shared meridian at each join was read
+/// as that meridian alone (`ssi::tube_along_torus`, the crossing beside it left out; the solid
+/// kept whole is `the_judge_refuses_the_bull_nose_built_wrong`'s).
 #[test]
-#[ignore = "refused Wrong by closed's arrangement of a path of pieces (#880 K1): the meeting at each join"]
 fn a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep() {
     let (mill,path,end,apart) = bull_nose_along_line_arc_line();
     match sweep(&mill,&path,[0.,end],1e-7) {
@@ -308,4 +309,24 @@ fn the_judge_refuses_the_bull_nose_built_wrong() {
         }
         other => panic!("the wrong solid judged {other:?}"),
     }
+}
+
+/// **A bull nose turned a quarter about a vertical line 10 off its axis, from a pose turned 2 rad**
+/// (the bend of `bull_nose_along_line_arc_line` alone, as its path places it): the turn's sweep,
+/// `(π/2) · 10 · A` over the mill's whole meridian section `A` and the mill's own volume. Its end
+/// pose's torus touches the torus its meridian turns into round that meridian: read with the gap
+/// the centres' last bits gave, four ulps off the touch, the crossing beside it closed into a loop
+/// short of the tube's bottom (`ssi::tori_touching`), and the cell inside the turned torus ran on
+/// round the whole turn — refused `Wrong` by the judge, as built from some starting angles and not
+/// others.
+#[test]
+fn a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep() {
+    let (mill,path,_,_) = bull_nose_along_line_arc_line();
+    let Trajectory::Pieces(pieces) = &path else { unreachable!() };
+    let bend = &pieces.pieces()[1];
+    let section = 2.*(2.*6.5-(0.25-PI/16.));
+    let own = TAU*(12.+0.5625+(0.25*PI/4.)*(1.5+2./(3.*PI)));
+    let apart = 0.5*PI*10.*section+own;
+    let built = sweep(&mill,&bend.path,bend.over,1e-7).unwrap_or_else(|why| panic!("{why:?}"));
+    assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against {apart}",volume(&built));
 }
