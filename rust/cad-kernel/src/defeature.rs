@@ -28,6 +28,7 @@
 use std::collections::{BTreeMap,BTreeSet};
 
 use super::boolean::{arrangement,face_parameters,members,selection_by};
+use super::complex::Complex;
 use super::fillet::one_surface;
 use super::geom::{Curve,Frame,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
@@ -53,27 +54,9 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         round.extend(u.iter().map(|&(f,..)| f).filter(|f| !gone.contains(f)));
     }
     if round.is_empty() { return Err(failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap".into())) }
-    // one sheet for each surface they lie on, the faces on it its class (one surface by the rule a
-    // Boolean's faces are, `fillet::one_surface`, and facing one way)
-    let mut classes: Vec<Vec<usize>> = Vec::new();
-    for &f in &round {
-        let face = &solid.faces[f];
-        match classes.iter_mut().find(|c| solid.faces[c[0]].reversed == face.reversed && one_surface(solid,c[0],f,tol)) {
-            Some(c) => c.push(f),
-            None => classes.push(vec![f]),
-        }
-    }
-    let size = solid.size();
-    let (lo,hi) = solid.bounds();
-    let grow = size/2.;
-    let reach: Vec<V> = (0..8).map(|k| [0,1,2].map(|i| if k>>i & 1 == 1 { hi[i]+grow } else { lo[i]-grow })).collect();
-    let mut sheets: Vec<Brep> = Vec::new();
-    for class in &classes {
-        let face = &solid.faces[class[0]];
-        let own: Vec<[[f64;2];2]> = class.iter().map(|&f| face_parameters(solid,f)).collect();
-        let [u,v] = run_on(&face.surface,&own,&reach,size).map_err(|m| failed(format!("{} round the faces deleted: {m}",named(face))))?;
-        sheets.push(sheet(&face.surface,face.reversed,u,v).map_err(|m| failed(format!("{} run on: {m}",named(face))))?);
-    }
+    // one sheet for each surface they lie on, the faces on it its class
+    let classes = surface_classes(solid,&round,tol);
+    let sheets = run_on_sheets(solid,&classes,&reach(solid),"deleted").map_err(failed)?;
     let mut operands: Vec<&Brep> = vec![solid];
     operands.extend(sheets.iter());
     let complex = arrangement(&operands,tol).map_err(failed)?;
@@ -108,22 +91,81 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         }
     }
     // each sheet's piece a piece of its class's first face, and each face of a class on that face's
-    // own surface one with it: an edge between two pieces of one face, either a sheet's, is a
-    // meeting healed out where both are kept
-    let host_of: BTreeMap<usize,usize> = classes.iter()
-        .flat_map(|c| c.iter().filter(|&&f| solid.faces[f].surface == solid.faces[c[0]].surface).map(move |&f| (f,c[0]))).collect();
-    let first = |f: usize| (complex.origins[f][0].operand,complex.origins[f][0].face);
-    let origin = |f: usize| match first(f) {
+    // own surface one with it
+    let host_of = hosts(solid,&classes);
+    let origin = |f: usize| match first(&complex,f) {
         (0,g) => (0,host_of.get(&g).copied().unwrap_or(g)),
         (k,_) => (0,classes[k-1][0]),
     };
-    let laid: Vec<bool> = complex.b.uses().iter().enumerate().map(|(e,u)| complex.met[e] || {
+    selected(&complex,&keep,&origin,tol,"faces deleted")
+}
+
+/// **Faces of `solid` in classes, one for each surface they lie on**: one surface by the rule a
+/// Boolean's faces are (`fillet::one_surface`), and facing one way.
+pub(crate) fn surface_classes(solid: &Brep,set: &BTreeSet<usize>,tol: f64) -> Vec<Vec<usize>> {
+    let mut classes: Vec<Vec<usize>> = Vec::new();
+    for &f in set {
+        let face = &solid.faces[f];
+        match classes.iter_mut().find(|c| solid.faces[c[0]].reversed == face.reversed && one_surface(solid,c[0],f,tol)) {
+            Some(c) => c.push(f),
+            None => classes.push(vec![f]),
+        }
+    }
+    classes
+}
+
+/// **How far a sheet run on past a face of `solid` reaches**: the corners of the solid's box
+/// grown by half its size.
+pub(crate) fn reach(solid: &Brep) -> Vec<V> {
+    let (lo,hi) = solid.bounds();
+    let grow = solid.size()/2.;
+    (0..8).map(|k| [0,1,2].map(|i| if k>>i & 1 == 1 { hi[i]+grow } else { lo[i]-grow })).collect()
+}
+
+/// **Each class's faces run on as one sheet** of their surface (`run_on`, `sheet`), as far as
+/// `reach`: the faces round those an edit (`what`, "deleted") takes.
+pub(crate) fn run_on_sheets(solid: &Brep,classes: &[Vec<usize>],reach: &[V],what: &str) -> Result<Vec<Brep>,String> {
+    classes.iter().map(|class| {
+        let face = &solid.faces[class[0]];
+        let own: Vec<[[f64;2];2]> = class.iter().map(|&f| face_parameters(solid,f)).collect();
+        let [u,v] = run_on(&face.surface,&own,reach,solid.size()).map_err(|m| format!("{} round the faces {what}: {m}",named(face)))?;
+        sheet(&face.surface,face.reversed,u,v).map_err(|m| format!("{} run on: {m}",named(face)))
+    }).collect()
+}
+
+/// Each face of a class on its first face's own surface, and that first face: a sheet's piece and
+/// the faces of its class read as that face's.
+pub(crate) fn hosts(solid: &Brep,classes: &[Vec<usize>]) -> BTreeMap<usize,usize> {
+    classes.iter()
+        .flat_map(|c| c.iter().filter(|&&f| solid.faces[f].surface == solid.faces[c[0]].surface).map(move |&f| (f,c[0]))).collect()
+}
+
+/// The operand and its face that a face of `complex` was first laid from.
+pub(crate) fn first(complex: &Complex,f: usize) -> (usize,usize) { (complex.origins[f][0].operand,complex.origins[f][0].face) }
+
+/// **The cells `keep` keeps of `complex`, whole and checked**, each piece read as one of the face
+/// `origin` says (`boolean::selection_by`), so the edges between two pieces of one origin are
+/// healed out (`laid_between`); refused, saying `what` was done, where it does not check.
+pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) -> (usize,usize),tol: f64,what: &str)
+    -> Result<Brep,KernelError> {
+    let laid = laid_between(complex,origin);
+    let out = selection_by(complex,&|c| keep[c],origin,&|e| laid[e]).map_err(|m| KernelError::new(Kind::Failed,m))?;
+    out.check(tol).map_err(|e| e.saying(|m| format!("{what}: {m}")))?;
+    Ok(out)
+}
+
+/// **The edges to heal out of a selection** whose pieces `origin` reads as one face's (a sheet's
+/// piece as its face's): an edge the arrangement's meetings laid, and one between two pieces of
+/// one origin — distinct faces of the complex from distinct operands' faces, facing one way, that
+/// read the edge at one place of their surface (a seam's two sides do not).
+fn laid_between(complex: &Complex,origin: &dyn Fn(usize) -> (usize,usize)) -> Vec<bool> {
+    let first = |f: usize| first(complex,f);
+    complex.b.uses().iter().enumerate().map(|(e,u)| complex.met[e] || {
         let mut by_origin: BTreeMap<(usize,usize),Vec<(usize,usize,usize)>> = BTreeMap::new();
         for &(f,l,k) in u { by_origin.entry(origin(f)).or_default().push((f,l,k)); }
         by_origin.values().any(|w| {
             let &[(fa,la,ka),(fb,lb,kb)] = &w[..] else { return false };
             if fa == fb || first(fa) == first(fb) || complex.b.faces[fa].reversed != complex.b.faces[fb].reversed { return false }
-            // the two pieces read the edge at one place of their surface (a seam's two sides do not)
             let edge = &complex.b.edges[e];
             let t = (edge.t[0]+edge.t[1])/2.;
             let at = |f: usize,l: usize,k: usize| {
@@ -133,14 +175,11 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
             let (p,q) = (at(fa,la,ka),at(fb,lb,kb));
             (p[0]-q[0]).abs().max((p[1]-q[1]).abs()) <= 1e-9*(1.+p[0].abs().max(p[1].abs()))
         })
-    }).collect();
-    let out = selection_by(&complex,&|c| keep[c],&origin,&|e| laid[e]).map_err(failed)?;
-    out.check(tol).map_err(|e| e.saying(|m| format!("faces deleted: {m}")))?;
-    Ok(out)
+    }).collect()
 }
 
 /// A face as the kernel says it: its name, else its surface's kind.
-fn named(f: &Face) -> String {
+pub(crate) fn named(f: &Face) -> String {
     if f.name.is_empty() { format!("the {} face",f.surface.kind()) } else { format!("the face `{}` ({})",f.name,f.surface.kind()) }
 }
 
@@ -149,7 +188,7 @@ fn named(f: &Face) -> String {
 /// a cylinder or a cone along their straight parameters over the reach's extent; a closed
 /// parameter (a turn, a sphere's latitude, a torus's tube) whole. A cone is run on toward its apex
 /// no nearer it than a twentieth of `size`, unless a face reaches nearer.
-fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> Result<[[f64;2];2],String> {
+pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> Result<[[f64;2];2],String> {
     let mut u = [f64::INFINITY,f64::NEG_INFINITY];
     let mut v = [f64::INFINITY,f64::NEG_INFINITY];
     for b in own {
@@ -187,7 +226,7 @@ fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> Result<[[f64
 /// used both ways, a sphere's latitude at a pole a degenerate edge. Every edge's curve is the
 /// surface's own parameter line, read at the parameter running along it, and every pcurve the
 /// segment it is.
-fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<Brep,String> {
+pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<Brep,String> {
     if !(u[1] > u[0] && v[1] > v[0]) { return Err(format!("no sheet over {u:?} × {v:?}")) }
     let periods = s.periods();
     let span = [u[1]-u[0],v[1]-v[0]];

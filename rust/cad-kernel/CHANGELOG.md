@@ -8,6 +8,22 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
+  a solid turned about where they cross the neutral plane until they lean from the pull by the
+  angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone
+  through its neutral circle — the faces round them run on or trimmed to meet them. Built as
+  `defeature::deleted` is, on the arrangement of the solid, each drafted surface and each face
+  round a drafted one run on: the wedge each face sweeps is the cells between its surface and its
+  drafted one reached from its pieces across nothing that bounds its sides, given up where it
+  leans in and taken in where it leans out. A draft about a plane crossing a face leans it out
+  below and in above, or, `parted`, each side away from the plane, creased at it. Sides drafted
+  until they close over a top and meet in a ridge (a hip roof, an L's and a T's arms) need nothing
+  of their own. Every one of brep-bench's 15 `draft/` cases is built so, to its closed form, where
+  each was a workaround before (a profile drafted as it was extruded, or a solid kept inside each
+  turned plane). The stages faces deleted and faces drafted share — classes of faces on one surface, the
+  reach, the sheets run on, the healed selection — are one each in `defeature`, and a complex an
+  arrangement builds keeps the point inside each piece it placed the piece by (`Complex::inner`).
+
 ## [0.29.1] - 2026-11-30
 
 - **An edge running along a known meeting for a stretch is read there by construction**
