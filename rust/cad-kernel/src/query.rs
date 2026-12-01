@@ -1881,6 +1881,20 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
     /// is not, the run ending where a piece no wider than the search's resolution is not, or the
     /// stretch ends. `None` where no piece is proved.
     fn run(&self,x: [f64;3]) -> Option<[f64;2]> { self.along_run(x) }
+    /// **A curve off a sheet's offset by its distance from the sheet** (`Surface::Offset`, `S + d
+    /// N`): where the curve meets it, `C − S = d N`, so `|C − S|² = d²` at the same parameters — a
+    /// box over which that misses holds no meeting. The offset's own enclosure is the sheet's point
+    /// within `|d|` where the sheet's normal is not bounded (`enclose::offset_enclosed`), so beside a
+    /// pole, where an ellipsoid's net collapses, a curve on the sheet (its seam, running into the
+    /// pole) is told off its offset only by this.
+    fn excluded(&self,bx: &[[f64;2];3]) -> bool {
+        let Surface::Offset(_,net,d) = self.surface else { return false };
+        let n = natural_box(&self.range,bx);
+        let Some(uv) = crate::enclose::net_box(net,[n[1],n[2]]) else { return false };
+        use crate::enclose::{dot3,sub3};
+        let gap = sub3(self.curve.enclose([n[0]]).at,net.enclose(uv).at);
+        !(dot3(gap,gap)-Iv::point(d*d)).has_zero()
+    }
     /// The surface's normal at the box's middle, and two tangents: what a curve all but tangent to
     /// it is told off it along.
     fn frame(&self,x: [f64;3]) -> Option<[[f64;3];3]> {

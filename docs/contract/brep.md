@@ -131,7 +131,7 @@ preimages have none. A line meets one likewise (`query::curve_surface`); two ima
 their preimages are, or their quadrics' forms agree (`ssi::same`). A map reversing space walks
 every loop the other way round, and a face's sense follows its normal's image (`M⁻ᵀ`, by the sign
 of `det M` and of its parameters' map). An image is not of revolution and has no offset in closed
-form. STEP has no image of a surface: each wrapped face is written as its preimage's exact net
+form (an offset puts its face on its exact net, whose offset is read exactly: `offset::on_nets`). STEP has no image of a surface: each wrapped face is written as its preimage's exact net
 over the parameters it reaches, poles mapped (`step::face_net`, the net a sheet, a loft's face and a family's wall are written as too: one turn of a rational circle by
 a sphere's or a torus's meridian, a cylinder's or a cone's generator, a revolution's spline, an
 extrusion's spline by its step; a blend's or a family wall's fitted net), its pcurves fitted in the
@@ -558,7 +558,25 @@ a swap made without its callers knowing:
   rational one, or one of a higher degree, by de Boor's algorithm in intervals span by span, the
   hull over the spans;
   lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
-  family's runs by their own formulas in intervals; affine images through the map; turned and slid
+  family's runs by their own formulas in intervals; affine images through the map; **a sheet's
+  offset** (`enclose::offset_enclosed`): the sheet's point and its unit normal from the sheet's
+  partials where `S_u × S_v` stays off nought — and there its partials by Weingarten's, `N_u` the
+  part of `n_u / |n|` square to `N`, from the net's second partials (`Net::second_partials`: the
+  homogeneous form's difference nets taken twice, restricted to the box by blossoms, and `S_uu =
+  (A_uu − 2 S_u W_u − S W_uu) / W` and its kin in intervals), so a ray's crossing of an offset is
+  certified as any surface's (a writer's read-back of a hollowed spheroid took 48 s refining
+  boxes it could not certify, now 1.4 s) — and beside a row of its net
+  collapsed to one point (a pole: an ellipsoid's net at its ends, held there exactly by
+  `step::face_net`, `cos(π/2)` not being nought) from the net divided by its collapse — over the end span `S − P = τ R`, `R` a
+  rational net of the same weights (each Bernstein polynomial of the row's side divided by its
+  factor of `τ`, raised to its degree again), so `S_u × S_v = τ (R_u × R / Δ + τ R_u × R_v)`, whose
+  bracket `R`'s enclosure bounds off nought at the pole itself (`enclose::pole_normal`); else every
+  unit vector, within `|d|` of the sheet; a box past the domain by a rounding read at its edge, as
+  a net's is, and farther past it (the sheet carried on) nothing; beside a pole its partials not
+  enclosed, so a box there is excluded and never certified
+  (`enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`); a curve carried
+  along a sheet's normal onto its offset (`parallel::Parallel`) through its foot where its face's
+  pcurve gives it, its rate then unread; turned and slid
   contacts by their own jets; a plane's cut of a screwed sheet by `−α/β` and, beside a ruling the
   plane holds, by divided differences enclosed by the mean value; a trace proved (#1034,
   `enclose::traced_piece`) where both its surfaces bound how fast their normals turn
@@ -587,7 +605,11 @@ a swap made without its callers knowing:
   and `∇F · C'` enclosed from the curve's enclosure; an extrusion and a revolution, two unknowns,
   the curve against the profile seen along the way or against the meridian in `(ρ², z)` (no
   singularity on the axis, and a line along an extrusion's way no singular system); any other as
-  `C(t) = S(u, v)`, three unknowns over the curve's stretch and the parameters the surface reaches,
+  `C(t) = S(u, v)`, three unknowns over the curve's stretch and the parameters the surface reaches
+  (onto a sheet's offset, a box is also excluded where `|C − S|²` misses `d²`, `S` the sheet's point:
+  a meeting stands exactly `d` off the sheet, which tells a curve on the sheet off its offset where
+  the offset's own enclosure is only the sheet's point grown by `|d|`; `isolate::System::excluded`,
+  `query`'s `Meeting::excluded`),
   a line with no end clipped to a bounded surface's own box. A non-rational net is read by its spans' restricted Bézier
   patches and its boxes halved by smear (above): the hypoid pinion's side, a spline edge a few
   spans long hugging its cut's sheet of 240 × 66 poles, read past any search's boxes from #814 until
@@ -2499,7 +2521,22 @@ net of degrees `du`, `dv` is a polynomial of degrees `2 du`, `2 dv`, so vanishin
 `(2 du + 1) × (2 dv + 1)` points of every span it vanishes on the sheet (`sphere_of`); the face
 keeps its edges, its pcurves read again on the sphere, its axis through a pole the net collapses
 to, and is held to its area (`recharted`) — a ball is the set, not the net that drew it
-(`a_spline_ball_grown_is_a_ball`).  **A crease along a curve no closed form carries a tube
+(`a_spline_ball_grown_is_a_ball`).  **A face on an affine image is put on the image's exact net**
+(`offset::on_nets`, before the spheres): an image's offset has no closed form and keeps no
+parameters of its own, but the net a file writes it as (`step::face_net`, a ball stretched one turn
+of a rational circle by a rational meridian) is a sheet, whose offset is read exactly over its own
+parameters (`Surface::Offset`, its poles the net's collapsed rows); the face keeps its edges, each
+use inverted onto the net between its ends' parameters carried there by `OnNet::uv` (exact, so a
+seam's two uses keep their sides of a net closed round, which an inversion cannot tell apart), and
+is held to its area (`on_net`); an edge only it uses, each use a line along `v` at an end of the
+net's `u` (a ball's seam, pole to pole), is laid on the net's own row there (`Net::row`, reversed
+where it runs against `v`), its parameter the net's, so its pcurves are lines again and the seam
+carried along the normal has its foot (`parallel::Foot`) — an inverted pcurve gives none, and the
+carried seam was enclosed only within `|d|` of itself; a net only fitted to its face is left as it
+is.  So an ellipsoid is
+grown, shrunk and hollowed to Steiner's polynomials, alone and as a box's cavity
+(`brep_offset::an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset`, brep-bench's
+spheroids).  **A crease along a curve no closed form carries a tube
 along is the ball carried along it** (`offset::swept_tube`, `swept::canal::tube`), its ends flat; a
 closed one's is a ring with no end (`swept::canal::ring`, `family::ring`), so each face's moved copy
 of it lies along the ring's wall whole; refused by the tube's rows where the curve turns tighter

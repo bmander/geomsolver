@@ -251,6 +251,56 @@ fn a_spline_ball_grown_is_a_ball() {
     close("grown",volume(&g),4.*PI*343./3.);
 }
 
+/// **An ellipsoid's offset** (brep-bench's `offset/oblate-spheroid-grown`,
+/// `shell/oblate-spheroid-hollowed`, `shell/prolate-spheroid-hollowed` and the box with a
+/// spheroidal cavity grown and shrunk): a ball stretched is an affine image, whose offset has no
+/// closed form, so its face is put on the image's exact net (`offset::on_nets`) and swept on that
+/// sheet's exact offset, its poles the net's collapsed rows.  A convex body's volume grown by `d` is
+/// Steiner's `V + S d + M d² + 4π d³/3` and its area that polynomial's derivative, `M` the integral
+/// of its mean curvature; shrunk, the same at `−d` within its least radius of curvature (3/2 for
+/// both spheroids, at the oblate's equator and the prolate's poles).
+#[test]
+fn an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset() {
+    use gcs_core::brep::build::ellipsoid;
+    let r3 = 3f64.sqrt();
+    let ln = (2.+r3).ln();
+    // the oblate spheroid of semi-axes 6, 6, 3 and the prolate one of 3, 3, 6, about z: each with
+    // its volume, area and integral of mean curvature
+    let oblate = (ellipsoid([0.;3],[0.,0.,1.],[1.,0.,0.],[6.,6.,3.]).unwrap(),144.*PI,72.*PI+12.*r3*PI*ln,6.*PI+8.*r3*PI*PI/3.);
+    let prolate = (ellipsoid([0.;3],[0.,0.,1.],[1.,0.,0.],[3.,3.,6.]).unwrap(),72.*PI,18.*PI+8.*r3*PI*PI,12.*PI+2.*r3*PI*ln);
+    let steiner = |(v,s,m): (f64,f64,f64),d: f64| (v+s*d+m*d*d+4.*PI*d*d*d/3.,s+2.*m*d+4.*PI*d*d);
+    let d = 1.;
+    for (name,(body,v,s,m)) in [("oblate",&oblate),("prolate",&prolate)] {
+        let (gv,ga) = steiner((*v,*s,*m),d);
+        let g = grown(body,d,Join::Round).unwrap_or_else(|e| panic!("the {name} spheroid grown: {e}"));
+        g.check(1e-7).unwrap();
+        assert_eq!(g.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>(),["offset"],"the {name} spheroid grown");
+        close(&format!("the {name} spheroid grown"),volume(&g),gv);
+        close("its area",total_area(&g),ga);
+        let (sv,sa) = steiner((*v,*s,*m),-d);
+        let h = shelled(body,&[],d,Side::In,Join::Round).unwrap_or_else(|e| panic!("the {name} spheroid hollowed: {e}"));
+        h.check(1e-7).unwrap();
+        close(&format!("the {name} spheroid hollowed"),volume(&h),v-sv);
+        close("its area",total_area(&h),s+sa);
+        let m = gcs_core::brep::mesh::mesh(&h,1e-3,0.1).unwrap();
+        assert!((mesh_volume(&m)-volume(&h)).abs() < 1e-2*volume(&h),"meshed volume {}",mesh_volume(&m));
+    }
+    // a cube of 20 with the oblate spheroid its cavity: grown, the cube grows and the cavity
+    // shrinks; shrunk, the cube shrinks and the cavity grows
+    let (_,v,s,m) = oblate;
+    let hollow = combined(&block([-10.;3],[10.;3]),&oblate.0,Op::Cut,0.).unwrap();
+    let g = grown(&hollow,d,Join::Round).unwrap();
+    g.check(1e-7).unwrap();
+    let (sv,sa) = steiner((v,s,m),-d);
+    close("the hollow cube grown",volume(&g),steiner_box(20.,20.,20.,d)-sv);
+    close("its area",total_area(&g),6.*400.+6.*PI*20.*d+4.*PI*d*d+sa);
+    let k = shrunk(&hollow,d,Join::Round).unwrap();
+    k.check(1e-7).unwrap();
+    let (gv,ga) = steiner((v,s,m),d);
+    close("the hollow cube shrunk",volume(&k),18f64.powi(3)-gv);
+    close("its area",total_area(&k),6.*324.+ga);
+}
+
 /// A ball cut by a plane leaning off its axis: the circle the plane cuts is no parallel of the
 /// sphere's, and its face's sweep is the face scaled about the centre, walled by a cone's stretch.
 #[test]
