@@ -769,7 +769,7 @@ fn clipped_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     let clipped = crate::boolean::combined(tool,&prism_about,crate::boolean::Op::Common,tol).ok()?;
     if clipped.faces.is_empty() { return None }
     let g = REACH*size;
-    let within = super::trim::Reach::Turned {o,z,r:reach,span:[a-g,b+g]};
+    let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g]};
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
     let built = super::contacts::candidates_beyond(&clipped,path,roll,tol,Some(reach))
         .and_then(|(candidates,given)| super::trim::trim(&clipped,path,roll,&candidates,&given,bar,tol,trim))
@@ -813,6 +813,69 @@ fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
         Surface::Cone(frame,..) if coaxial(frame) => edges(f),
         _ => *whole.get_or_init(|| corners(bounds)),
     }).fold(0.,f64::max)
+}
+
+/// **A bound below on how near `b` comes to the line through `o` along the unit `z`** (the rack's
+/// reach, a ring about the line where the blank, a face gear's, holds none of it near the line): a
+/// face on a cylinder about the line its radius; a cone about the line its edges' (the distance
+/// affine along each of its lines); a plane square to the line its edges' where the line does not
+/// pierce it — its loops, each edge a line or a circle about the line, winding about the line's
+/// foot no times — and zero where it does (the distance convex over the plane, least at the foot).
+/// A line edge its least distance from the line, in closed form; a circle about the line its
+/// radius. Any other face or edge is not read, and the bound is zero: no hole.
+fn radial_least(b: &Brep,o: V,z: V) -> f64 {
+    use crate::geom::{about_axis,off_axis};
+    let bounds = b.bounds();
+    let tol = 1e-9*(1.+crate::util::space::distance(bounds.0,bounds.1));
+    let coaxial = |f: &Frame| about_axis(f,o,z,tol);
+    let across = |p: V| { let q = sub(p,o); sub(q,scale(z,dot(q,z))) };
+    let edge = |e: &crate::topo::Edge| -> f64 {
+        let ends = e.v.map(|v| b.vertices[v as usize].p);
+        match &e.curve {
+            EdgeCurve::Curve(Curve::Line {..}) => {
+                // (the offset from the line affine along the edge: least where its square is)
+                let (p,q) = (across(ends[0]),across(ends[1]));
+                let d = sub(q,p);
+                let w = if dot(d,d) > 0. { (-dot(p,d)/dot(d,d)).clamp(0.,1.) } else { 0. };
+                norm(add(p,scale(d,w)))
+            }
+            EdgeCurve::Curve(Curve::Circle(f,r)) if coaxial(f) => r.abs(),
+            EdgeCurve::Degenerate => off_axis(ends[0],o,z),
+            _ => 0.,
+        }
+    };
+    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges[c.edge as usize])).fold(f64::INFINITY,f64::min);
+    // how many times a plane face's loops wind about the line's foot on it, none where an edge is
+    // neither a line nor a circle about the line, or passes through the foot
+    let winding = |f: &crate::topo::Face| -> Option<f64> {
+        let mut turned = 0.;
+        for c in f.loops.iter().flatten() {
+            let e = &b.edges[c.edge as usize];
+            let [p,q] = { let ends = e.v.map(|v| across(b.vertices[v as usize].p)); if c.reversed { [ends[1],ends[0]] } else { ends } };
+            match &e.curve {
+                EdgeCurve::Curve(Curve::Line {..}) => {
+                    if !(norm(p) > tol && norm(q) > tol) || norm(cross(p,q)) <= tol*norm(sub(p,q)) && dot(p,q) < 0. { return None }
+                    turned += dot(cross(p,q),z).atan2(dot(p,q));
+                }
+                EdgeCurve::Curve(Curve::Circle(fr,_)) if coaxial(fr) => {
+                    let way = if c.reversed { -1. } else { 1. };
+                    turned += way*(e.t[1]-e.t[0])*dot(fr.z,z).signum();
+                }
+                EdgeCurve::Degenerate => {}
+                _ => return None,
+            }
+        }
+        Some(turned/std::f64::consts::TAU)
+    };
+    b.faces.iter().map(|f| match &f.surface {
+        Surface::Cylinder(frame,r) if coaxial(frame) => r.abs(),
+        Surface::Cone(frame,..) if coaxial(frame) => edges(f),
+        Surface::Plane(frame) if norm(cross(frame.z,z)) <= 1e-12 => match winding(f) {
+            Some(w) if w.abs() < 0.5 => edges(f),
+            _ => 0.,
+        },
+        _ => 0.,
+    }).fold(f64::INFINITY,f64::min).min(f64::MAX)
 }
 
 /// The span along the line through `o` along the unit `z` that `b`'s box holds.
@@ -1199,11 +1262,13 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
 fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     // (no blank, or a tool no thread: not this road's, read before any blank is measured)
     let Some(b) = blank.filter(|_| super::generated::Thread::read(tool).is_some()) else { return Ok(None) };
-    let Some(reach) = turned_reach(b,path) else { return Ok(None) };
+    let Some(super::trim::Reach::Turned {o,z,r,span,..}) = turned_reach(b,path) else { return Ok(None) };
+    // (the ring about the observer's axis the blank stands in, a face gear's: as near the axis as
+    // the blank comes, less as much as the cylinder stands past it)
+    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span};
     let Some(found) = super::generated::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
     if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
-    let super::trim::Reach::Turned {o,z,..} = reach else { unreachable!("a turned reach") };
     if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
         return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
     }
@@ -1238,7 +1303,7 @@ fn turned_reach(b: &Brep,path: &Trajectory) -> Option<super::trim::Reach> {
     let (o,z) = (s.origin,unit(s.axis));
     let [lo,hi] = axial_span(b,o,z);
     let r = radial_reach(b,o,z);
-    Some(super::trim::Reach::Turned {o,z,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
+    Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
 }
 
 /// How far past the blank's reach from the axis a turn sees it from the cylinder the general road's

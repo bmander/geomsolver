@@ -43,7 +43,7 @@ const ROLL: [f64;2] = [0.,60.*PI];
 
 /// The cylinder just past the wheel the road reads within.
 fn reach() -> gcs_core::brep::swept::trim::Reach {
-    gcs_core::brep::swept::trim::Reach::Turned {o:[0.;3],z:[0.,0.,1.],r:32.1,span:[-6.1,6.1]}
+    gcs_core::brep::swept::trim::Reach::Turned {o:[0.;3],z:[0.,0.,1.],inner:0.,r:32.1,span:[-6.1,6.1]}
 }
 
 /// **Each sheet of a tooth space lies on the worm wheel's boundary**: one candidate — the worm's two
@@ -136,4 +136,60 @@ fn the_worm_wheel_is_hobbed_whole_by_its_worm() {
     let a: f64 = cut.faces.iter().map(|f| gcs_core::brep::props::area(&cut,f)).sum();
     assert!((v/34429.34922122754-1.).abs() <= 1e-8,"the wheel's volume {v} against cadrs's 34429.34922122754");
     assert!((a/10356.511065918847-1.).abs() <= 1e-8,"its surface {a} against cadrs's 10356.511065918847");
+}
+
+
+/// brep-bench's helicon face gear's blank (`swept/helicon-face-gear-hobbed-by-its-worm`): the ring
+/// about z between radii 40 and 52, from z = −6 to 2.
+fn face_gear() -> Brep {
+    let up = [0.,0.,1.];
+    let outer = prism(&disc([0.,0.,-6.],up,52.),0.,8.).unwrap();
+    let bore = prism(&disc([0.,0.,-7.],up,40.),0.,10.).unwrap();
+    gcs_core::brep::boolean::combined(&outer,&bore,gcs_core::brep::boolean::Op::Cut,0.).unwrap()
+}
+
+/// **A face gear's worm is the rack's, read within the ring it cuts, and refused where its flank
+/// never touches** (the helicon: the worm wheel's worm through (0, 30, 10) along x, from x = 0 — the
+/// plane through the gear's axis — to 52, over the ring's face): read within the whole cylinder the
+/// ring stands in, the worm's end at x = 0 is in the reach and the road leaves it to the others (the
+/// general road then refused it as curved, at a corner of that end); read within the ring, the
+/// stretch of the worm's band in it beside x = 0 lies wholly past that end, so the road takes it —
+/// and refuses it by name: within the window of its first run a flank has points whose normal is
+/// square to the motion's change over the roll, which touch at no instant, the sheet running off
+/// along the endless roll.
+#[test]
+fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_never_touches() {
+    use gcs_core::brep::swept::trim::Reach;
+    let at = [0.,30.,10.];
+    let (thread,path) = (worm_thread(at,0.,52.),in_mesh(at));
+    let tol = gcs_core::brep::geom::tolerance(face_gear().size());
+    let (z,span) = ([0.,0.,1.],[-6.03,2.03]);
+    let whole = Reach::Turned {o:[0.;3],z,inner:0.,r:52.16,span};
+    assert!(gcs_core::brep::swept::generated::candidates(&thread,&path,ROLL,&whole,tol).unwrap().is_none());
+    let ring = Reach::Turned {o:[0.;3],z,inner:39.87,r:52.16,span};
+    match gcs_core::brep::swept::generated::candidates(&thread,&path,ROLL,&ring,tol) {
+        Err(gcs_core::brep::swept::closed::Unbuilt::Failed(why)) =>
+            assert!(why.starts_with("the thread's face 0 touches at no instant"),"refused otherwise: {why}"),
+        Err(why) => panic!("refused otherwise: {why:?}"),
+        Ok(found) => panic!("not refused: {}",found.map_or("not the road's".into(),|f| format!("{} candidates",f.candidates.len()))),
+    }
+}
+
+/// **The helicon face gear hobbed whole by its worm** (brep-bench
+/// `swept/helicon-face-gear-hobbed-by-its-worm`, unsettled): held to the volume cadrs builds,
+/// 18610.42262365402 (area 13235.171671251415), which a Monte Carlo of the definition — a point of
+/// the ring removed iff some t puts it in the thread, each t searched by a step its violation over
+/// a bound on its rate allows — meets within its error (see the case's entry).
+#[test]
+#[ignore = "the rack's road refuses it: a flank of the worm touches at no instant within its window \
+    (`generated::touching`); the thread's stations would chart it (geomsolver #880)"]
+fn the_helicon_face_gear_is_hobbed_whole_by_its_worm() {
+    let at = [0.,30.,10.];
+    let blank = face_gear();
+    let tol = gcs_core::brep::geom::tolerance(blank.size());
+    let cut = gcs_core::brep::swept::closed::cut_from(&blank,&worm_thread(at,0.,52.),&in_mesh(at),ROLL,0.01,tol)
+        .unwrap_or_else(|u| panic!("{u:?}"));
+    cut.check(tol).unwrap();
+    let v = gcs_core::brep::props::volume(&cut);
+    assert!((v/18610.42262365402-1.).abs() <= 1e-6,"the gear's volume {v} against cadrs's 18610.42262365402");
 }
