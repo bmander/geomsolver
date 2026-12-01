@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A face's mesh never folds on itself, and a boundary chord that sags across its face is halved**
+  (#880): the mesher put a refining point at a triangle's middle even where the triangle was a few
+  ulps thick, so the point rounded onto its side and the flips about the triangle of no area left
+  turned over it folded the face's triangulation; it now puts a point only strictly inside its
+  triangle. And a side of a face's loops whose image across the face — read at its middle and
+  quarter points in the face's parameters — stands off the chord in space by more than the bar,
+  which no point inside can mend, asks its edge's chord halved, as a facet turned against its
+  surface does. brep-bench's `swept/tumbling-torus-crossed-union`, graded wrong for its triangles
+  (70 edges unmatched: one face on the reverse member's sheet drew 1124 triangles twice), meshes
+  closed and within the bar.
+
 - **A plane's cut of a screwed sheet beside its pole is read on its patch, and a meeting's curve is
   dropped as far only by proof** (#880): where a plane through a screw's axis cuts the sheet a
   nearly radial line screws into, the cut's whole stretch on the patch can be a ten-thousandth of

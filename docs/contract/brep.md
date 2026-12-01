@@ -2230,7 +2230,20 @@ inside the face can mend (a round rim screwed a short lead, its ramp folding aga
 side sweeps over about a tenth of a micrometre) — asks the chords those facets stand on halved, and
 the faces are meshed again with the edges so sampled, up to `TURNED_ROUNDS` times
 (`closed_characteristics::the_drum_screwed_bores_its_helical_groove`, its STL agreeing with the
-field). **No two faces draw one diagonal**: each face is triangulated alone, its boundary's samples shared
+field). **A boundary chord that sags across its face is halved too**: a side of a face's loops,
+straight in the face's parameters, lifted at its middle and quarter points and read off the chord
+between its ends in space by more than the bar — the side running across a stretch of the net the
+edge does not, beside a fold or a near-pinch just outside the face, its image twisting out of every
+plane through the chord — asks its chord halved, in the same rounds. No point inside mends such a
+side: each triangle against it reads the twist again, thinner each time. **A point is put into a
+triangle only strictly inside it** (by the exact orientation of each side): the middle of a triangle
+a few ulps thick rounds onto its side, split there it leaves a triangle of no area that the flips
+about it turn over, and the triangulation folds on itself. The crossed tumbling tori's union
+(brep-bench's `swept/tumbling-torus-crossed-union`) had both: its face on the reverse member's sheet
+`−` was refined against a chord twisting 3.8e-3 off at a bar of 8.9e-4 until a middle fell on the
+side, 1124 of its triangles drawn again and 70 sides of the mesh unmatched
+(`swept_tube::the_crossed_members_combine`, slow tier, every Boolean's mesh closed and within the
+bar). **No two faces draw one diagonal**: each face is triangulated alone, its boundary's samples shared
 by id, so two faces may each join the same two samples by an inner side (two samples of an edge
 they share, not neighbours along it, cutting off the sample between) — a side of the written mesh
 four triangles meet at, which a strict reader of an STL refuses though the B-rep is sound.  Once
