@@ -684,7 +684,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   `taken`s and `filled`s it made, and no piece of a region is a diagnostic.  Each is said where
   the document holds it (`refused::Placing`): a site in a module at the deepest instance on its
   path the document holds (the round that used `std.rounds.round`), else at the `use`
-  (`modules::localize`).  `tests/refused_once.rs` is the gate.
+  (`modules::localize`).  **A root placed at an instance names the module's line** (#1056,
+  `Placing::written`): said at `w := inner.Wall()`, its words begin with where the module writes
+  it (`inner:18:36: `, as `localize` prefixes one said at the `use`), and a face written inside
+  its solid's term and named nowhere is called by the solid swept from it, by its path ("no solid
+  can be made of the face of `w.p.body`: …", `refused::face_called`) — so the copies of one
+  component are told apart, and an N080 never names a face by its key (`` `w.p.#a477` ``).  A
+  statement a face root is said within (the solid whose term writes the face) says nothing more.
+  `tests/refused_once.rs` is the gate.
   **An operand's fault is the operand's** (#962, [0.225]): a face no solid can be made of —
   an edge of its outline or a hole with no length where the drawing stands
   (`solid::edge_of_no_length`, by the kernel's own test `brep::build::no_length`, each edge's

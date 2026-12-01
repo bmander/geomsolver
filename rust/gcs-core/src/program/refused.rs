@@ -48,6 +48,17 @@ impl<'a> Placing<'a> {
             .find(|&(span, _)| self.in_document(span))
             .map_or((site.span, Some(site.stmt)), |(span, st)| (span, Some(st)))
     }
+
+    /// **Where a module writes what the document holds only by an instance** (#1056): `site`'s
+    /// `inner:18:31`, where `site` places it at the document's statement that used the module (a
+    /// face crossing itself in a component of `inner`, said at `w := inner.Wall()`), so the
+    /// refusal still names the line it is of; `None` where the document writes it itself, or holds
+    /// no instance of it (then `modules::localize` says it at the `use`, prefixed alike).
+    pub(super) fn written(&self, site: Option<&Site>) -> Option<String> {
+        let site = site?;
+        let lifted = !self.in_document(site.span) && self.in_document(self.site(Some(site)).0);
+        lifted.then(|| crate::modules::written_at(self.p, site.span)).flatten().map(|(_, at)| at)
+    }
 }
 
 /// **Where a refusal is said** (#881): the document's statement that made the solid at the root
@@ -303,13 +314,27 @@ impl Under {
     }
 }
 
-/// **A face's fault in the document's words** (#962): the face, the edge of no length by its name
-/// and its ends' (a line's two points, which coincide or how far apart they are), or why its loops
-/// bound no region — and that no solid can be made of it.
-fn face_said(sk: &Sketch, map: &SourceMap, fi: usize, fault: &crate::solid::FaceFault) -> String {
+/// **A face as a refusal calls it** (#1056): by its name, else — a `face(…)` written inside the
+/// term of `solid`, swept from it, and named nowhere — as the face of that solid, by its path, so
+/// each copy of a component's face is told from the others, and never by a key the document
+/// cannot say (`` `w.p.#a477` ``).
+fn face_called(map: &SourceMap, fi: usize, solid: usize) -> String {
+    let face = EntRef::new(EntKind::Face, fi);
+    match (map.name_of(face), map.name_of(EntRef::solid(solid))) {
+        (None, Some(swept)) => format!("the face of `{}`", crate::vocab::public_path(swept)),
+        _ => super::rings::called(map, face),
+    }
+}
+
+/// **A face's fault in the document's words** (#962): the face (`face_called`), the edge of no
+/// length by its name and its ends' (a line's two points, which coincide or how far apart they
+/// are), or why its loops bound no region — and that no solid can be made of it.
+fn face_said(sk: &Sketch, map: &SourceMap, fi: usize, solid: usize,
+             fault: &crate::solid::FaceFault) -> String {
     use crate::solid::FaceFault;
     let called = |e: EntRef| super::rings::called(map, e);
-    let face = called(EntRef::new(EntKind::Face, fi));
+    let named = map.name_of(EntRef::new(EntKind::Face, fi)).is_some();
+    let face = face_called(map, fi, solid);
     let length = |x: f64| crate::units::Dim::LENGTH.number_text(x, sk.units);
     match fault {
         FaceFault::NoLength { edge, length: long, .. } => {
@@ -328,8 +353,9 @@ fn face_said(sk: &Sketch, map: &SourceMap, fi: usize, fault: &crate::solid::Face
                 }
                 _ => format!("it is {} long", length(*long)),
             };
-            format!("{face}'s edge {} has no length: {how}, so no solid can be made of {face}",
-                    called(*edge))
+            let edge = if named { format!("{face}'s edge {}", called(*edge)) }
+                       else { format!("the edge {} of {face}", called(*edge)) };
+            format!("{edge} has no length: {how}, so no solid can be made of {face}")
         }
         FaceFault::Outline(why) => format!("no solid can be made of {face}: {why}"),
     }
@@ -362,16 +388,21 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
         u.via.extend(causes.via(from, &under));
         u.roots.extend(under.into_iter().map(key));
     };
+    // a root a module writes, said where the document used it, names the module's line (#1056)
+    let written = |site| place.written(site).map(|at| format!("{at}: ")).unwrap_or_default();
     for (&i, message) in &causes.refused {
-        let at = place.site(map.site_of(EntRef::solid(i)));
+        let solid_site = map.site_of(EntRef::solid(i));
+        let at = place.site(solid_site);
         let under = if causes.root.contains(&i) { Vec::new() } else { causes.roots(&causes.on[i]) };
         if let Some((f, fault)) = faulted.get(&i) {
             // the face's fault, at the face, once; the solid swept from it is not built
-            let face = place.site(map.site_of(EntRef::new(crate::model::EntKind::Face, *f)));
-            let (span, stmt) = if face.1.is_some() { face } else { at };
+            let site = map.site_of(EntRef::new(crate::model::EntKind::Face, *f));
+            let face = place.site(site);
+            let ((span, stmt), site) = if face.1.is_some() { (face, site) } else { (at, solid_site) };
             roots.entry(Root::Face(*f)).or_insert_with(|| {
                 let free = free_beneath(sk, map, i, under_read.get_or_init(|| Under::read(sk)));
-                Diag::new(Code::E080, span, stmt, format!("{}{free}", face_said(sk, map, *f, fault)))
+                Diag::new(Code::E080, span, stmt, format!("{}{}{free}", written(site),
+                                                          face_said(sk, map, *f, i, fault)))
             });
             // (a stock split off its body has no statement of its own: the body's says it)
             if at.1.is_some() && span != at.0 {
@@ -382,8 +413,8 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
             // said in its own words as well, as the document reads it: a key a kernel or a shared
             // name put in it, its path
             let free = free_beneath(sk, map, i, under_read.get_or_init(|| Under::read(sk)));
-            roots.insert(Root::Solid(i),
-                         Diag::new(Code::E080, at.0, at.1, format!("{}{free}", crate::vocab::public_words(message))));
+            roots.insert(Root::Solid(i), Diag::new(Code::E080, at.0, at.1, format!("{}{}{free}",
+                written(solid_site), crate::vocab::public_words(message))));
         } else {
             note(at, &causes.on[i], under);
         }
@@ -418,19 +449,26 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
     }
     // a root is said as the document shows it before a note points at it
     let (ids, mut out): (Vec<Root>, Vec<Diag>) = roots.into_iter().unzip();
-    // a statement a root is said at says nothing more (a body and the stock split off it, #962)
-    let at_root: BTreeSet<Span> = out.iter().map(|d| d.span).collect();
+    // a statement a root is said at, or within, says nothing more (a body and the stock split off
+    // it, #962; a solid and the `face(…)` written in its term, #1056)
+    let at_root: Vec<(Span, bool)> =
+        ids.iter().zip(&out).map(|(r, d)| (d.span, matches!(r, Root::Face(_)))).collect();
+    let said_within = |span: &Span| at_root.iter().any(|&(r, face)|
+        r == *span || face && span.lo <= r.lo && r.hi <= span.hi);
     crate::modules::localize(place.p, &mut out);
     let said: BTreeMap<Root, Span> = ids.into_iter().zip(out.iter().map(|d| d.span)).collect();
-    for (span, u) in unbuilt.into_iter().filter(|(span, _)| !at_root.contains(span)) {
+    for (span, u) in unbuilt.into_iter().filter(|(span, _)| !said_within(span)) {
         let named: Vec<String> = u.roots.iter().map(|r| {
             let (line, col) = crate::syntax::line_col(place.p.text(), said[r].lo);
             // its path, as the document reads it: where it is said tells it from a namesake
             let name = match *r {
-                Root::Solid(i) => crate::vocab::public_path(&sk.solids[i].name),
-                Root::Face(f) => crate::vocab::public_path(&sk.faces[f].name),
+                Root::Solid(i) => format!("`{}`", crate::vocab::public_path(&sk.solids[i].name)),
+                Root::Face(f) => match faulted.iter().find(|(_, &(g, _))| g == f) {
+                    Some((&i, _)) => face_called(map, f, i),
+                    None => format!("`{}`", crate::vocab::public_path(&sk.faces[f].name)),
+                },
             };
-            format!("`{name}` ({line}:{col})")
+            format!("{name} ({line}:{col})")
         }).collect();
         let named = match named.split_last() {
             Some((last, [])) => last.clone(),
