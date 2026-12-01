@@ -9,7 +9,6 @@ use gcs_core::io;
 use gcs_core::model::{EntRef, Sketch};
 use gcs_core::report;
 use gcs_core::solve::{solve, SolveOpts};
-use gcs_core::units::Dim;
 use std::collections::BTreeMap;
 
 fn ev(text: &str) -> f64 {
@@ -463,9 +462,7 @@ fn what_only_looks_like_a_mixed_number_is_read_the_ordinary_way() {
 /// after; anything else is the division it always was.
 #[test]
 fn a_fraction_of_a_unit_is_one_literal() {
-    let near = |a: &str, b: &str| {
-        assert!((val(a) - val(b)).abs() < 1e-12, "{a} came to {}, {b} to {}", val(a), val(b));
-    };
+    let near = |a: &str, b: &str| assert!(close(val(a), val(b)), "{a} is not {b}");
     near("3/16\"", "0.1875\"");
     near("1/2deg", "0.5deg");
     near("5/8in", "0.625in");
@@ -481,8 +478,8 @@ fn a_fraction_of_a_unit_is_one_literal() {
     assert!(expr::parse("3/0\"").is_err(), "a fraction over nothing is not a number");
 
     // what is not written tight, or not over a whole number, is still a division
-    let dim = |t: &str| expr::eval(&expr::parse(t).unwrap().body, &BTreeMap::new()).unwrap().dim;
-    let per_length = Dim::SCALAR.div(Dim::LENGTH);
+    let dim = |t: &str| ev_in(t, "mm").1;
+    let per_length = gcs_core::units::Dim::SCALAR.div(gcs_core::units::Dim::LENGTH);
     assert_eq!(dim("3 / 16\""), per_length, "across a space it divides");
     assert_eq!(dim("3/ 16\""), per_length);
     assert_eq!(dim("3/16.5\""), per_length, "a decimal takes no fraction");

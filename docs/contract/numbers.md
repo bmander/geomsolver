@@ -13,13 +13,16 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   Trigonometry is in degrees.
   A mixed fraction — `3 1/2` — is one `Num` from the tokenizer (`31/2` and `1/2` are divisions),
   and so is **a fraction of a unit** (#1056, [0.232]): whole digits, `/` and whole digits written
-  tight with a unit straight after (`unit_fraction`) — `3/16"` is three sixteenths of an inch, not
-  3 ÷ 16", a `Length^-1` a definition took and only its use refused — and feet and inches take
-  one (`1' 1/2"`, `inch_part`).  `3 / 16"`, `3/16.5"` and `w/16"` stay divisions.  The measured
-  claim's parser keeps the tight `3/16"` whole too (`m_number`), so `length(p) / 1" * 3/16"` is
-  the measurement times the literal.  `tests/expr.rs`'s `a_fraction_of_a_unit_is_one_literal` and
+  tight with a unit straight after — `3/16"` is three sixteenths of an inch, not 3 ÷ 16", a
+  `Length^-1` a definition took and only its use refused — and feet and inches take one (`1'
+  1/2"`).  `expr::parser::fraction` is the one reader of both fractions.  `3 / 16"`, `3/16.5"` and
+  `w/16"` stay divisions.  **What is one literal is the expression tokenizer's alone**: the
+  measured claim's parser, which splits a text around its measurements, asks it where a literal
+  ends (`expr::literal_len`, from `m_number`), so `length(p) / 1" * 3/16"` is the measurement
+  times the literal.  `tests/expr.rs`'s `a_fraction_of_a_unit_is_one_literal`, `tests/claim.rs`'s
+  `a_fraction_of_a_unit_in_a_measured_claim_is_one_number` and
   `tests/units.rs`'s `a_fraction_of_an_inch_is_three_sixteenths` are the gate.
-  `expr::literal` does *not* claim it; `expr::notation` marks it notation, so `arg_text` prints it
+  `expr::literal` claims neither; `expr::notation` marks each notation, so `arg_text` prints it
   as written where a *formula* prints text and value (`h = w * 2 = 80`).  A **callout carries the
   expression** (`io::dimension_text`), a `param` included: the flattener settles `distance(w)` to
   `100`, so the spelling is read back at the argument's span into `Constraint::written`

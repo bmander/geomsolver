@@ -429,6 +429,19 @@ fn the_rail_is_refuted_when_it_is_not_where_the_pen_goes() {
     assert!(d.claims_theorem.is_empty());
 }
 
+/// What each claim over measurements in `src` says, the document elaborated and solved.
+fn judged(src: &str) -> Vec<String> {
+    let (prog, errs) = crate::common::parse(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let mut e = gcs_core::program::elaborate(&prog);
+    assert!(e.ok(), "{:?}", e.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
+    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
+    e.measured_claims.iter().map(|c| {
+        let j = gcs_core::program::judge_measured(&e.sketch, &e.map, c);
+        gcs_core::report::measured_claim_text(e.sketch.units, &j)
+    }).collect()
+}
+
 /// **A claim over measurements is judged after the solve** (#940): `claim length(post) <= board`
 /// compares where the solve put the post with the document's number, holds or refuted, saying
 /// what it measured — a line's length, a distance from a point to a line, the angle of two lines,
@@ -444,17 +457,7 @@ fn a_claim_over_measurements_is_judged_where_the_drawing_solved() {
         a distance(run) b\n  a distance(30) c\n  claim length(post) <= 90in\n}}\n\
         frame := {{ front: std.front }}\nshort := Post(frame, run: 80in)\nlong := Post(frame, \
         run: 100in)\n{claims}\n");
-    let judged = |claims: &str| {
-        let (prog, errs) = crate::common::parse(&src(claims));
-        assert!(errs.is_empty(), "{errs:?}");
-        let mut e = gcs_core::program::elaborate(&prog);
-        assert!(e.ok(), "{:?}", e.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
-        assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
-        e.measured_claims.iter().map(|c| {
-            let j = gcs_core::program::judge_measured(&e.sketch, &e.map, c);
-            gcs_core::report::measured_claim_text(e.sketch.units, &j)
-        }).collect::<Vec<_>>()
-    };
+    let judged = |claims: &str| judged(&src(claims));
     assert_eq!(judged("claim length(short.post) <= board\n\
                        claim distance(long.c, long.post) == 30in and angle(long.post, long.rise) \
                        == 90deg\nclaim 2 * length(short.post) - length(long.post) > 6ft"), [
@@ -493,21 +496,15 @@ fn a_claim_over_measurements_is_judged_where_the_drawing_solved() {
 }
 
 /// **A fraction of a unit in a claim over measurements is one number** (#1056): `3/16"` after a
-/// measurement and a `*` is three sixteenths of an inch, not the product over sixteen inches.
+/// measurement and a `*` is three sixteenths of an inch, not the product over sixteen inches,
+/// and a foot and a half inch is one length — the literal ends where the expression's reader says.
 #[test]
 fn a_fraction_of_a_unit_in_a_measured_claim_is_one_number() {
     let src = "unit in\nuse std\nin std.front {\n  a := point\n  b := point hint((80, 1))\n  \
         fix((0, 0)) a\n  a level(u) b\n  post := line(a, b)\n}\na distance(80) b\n\
-        claim length(post) / 1\" * 3/16\" == 15\"\n";
-    let (prog, errs) = crate::common::parse(src);
-    assert!(errs.is_empty(), "{errs:?}");
-    let mut e = gcs_core::program::elaborate(&prog);
-    assert!(e.ok(), "{:?}", e.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
-    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
-    let said = e.measured_claims.iter().map(|c| {
-        let j = gcs_core::program::judge_measured(&e.sketch, &e.map, c);
-        gcs_core::report::measured_claim_text(e.sketch.units, &j)
-    }).collect::<Vec<_>>();
-    assert_eq!(said.len(), 1);
-    assert!(said[0].contains("holds"), "{said:?}");
+        claim length(post) / 1\" * 3/16\" == 15\"\nclaim length(post) / 1\" * 1' 1/2\" == 1000\"\n";
+    assert_eq!(judged(src), [
+        "claim length(post) / 1\" * 3/16\" == 15\" — holds: length(post) = 80 in",
+        "claim length(post) / 1\" * 1' 1/2\" == 1000\" — holds: length(post) = 80 in",
+    ]);
 }

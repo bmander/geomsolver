@@ -12,7 +12,7 @@ pub use eval::{
     to_arg_units, to_user_units, Aff, Env, Measurer, READING_SIG,
 };
 pub use names::{measure_call, name_at, NameScan, LEXER};
-pub use parser::{is_literal, literal, names_unit, notation, parse, parse_condition_in, parse_in};
+pub use parser::{is_literal, literal, literal_len, names_unit, notation, parse, parse_condition_in, parse_in};
 
 use crate::units::Dim;
 use std::collections::BTreeSet;
