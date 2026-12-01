@@ -361,15 +361,21 @@ fn recharted(b: &Brep,fi: usize,surface: Surface) -> Option<Face> {
             c.pcurve = if c.reversed { Pcurve::Inverse {a:z,b:a} } else { Pcurve::Inverse {a,b:z} };
         }
     }
-    face.surface = surface;
-    // its sense: its outward normal there as on its own surface, at a point inside it
+    face.surface = surface.clone();
+    sensed(b,b,old,face,|uv| surface.inverse(old.surface.point(uv)))
+}
+
+/// **`face`, `b`'s face `old` put on another surface, its sense set and its area held**: its sense
+/// its outward normal's at a point inside it (`at` that point's parameters on the new surface,
+/// from its own), and its area on the new surface, its edges `on`'s, its area on its own
+/// (`recharted`, `on_net`). `None` where it has no outward normal there, or the areas differ.
+fn sensed(b: &Brep,on: &Brep,old: &Face,mut face: Face,at: impl Fn(Uv) -> Uv) -> Option<Face> {
     let (_,[lo,hi]) = samples(b,old);
     let mid = [(lo[0]+hi[0])/2.,(lo[1]+hi[1])/2.];
-    let x = old.surface.point(mid);
-    let out = old.outward(x)?;
-    let n = face.surface.normal(face.surface.inverse(x))?;
+    let out = old.outward(old.surface.point(mid))?;
+    let n = face.surface.normal(at(mid))?;
     face.reversed = dot(n,out) < 0.;
-    let (want,got) = (crate::props::area(b,old),crate::props::area(b,&face));
+    let (want,got) = (crate::props::area(b,old),crate::props::area(on,&face));
     ((want-got).abs() <= 1e-9*want.max(f64::MIN_POSITIVE)).then_some(face)
 }
 
@@ -383,11 +389,13 @@ fn recharted(b: &Brep,fi: usize,surface: Surface) -> Option<Face> {
 /// left as it is.
 fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
     let mut out = std::borrow::Cow::Borrowed(b);
+    // (each face's uses of each edge: a face put on its net changes none)
+    let uses = b.uses();
     for fi in 0..b.faces.len() {
         if !matches!(out.faces[fi].surface,Surface::Affine(_)) { continue }
         let Some(Ok(net)) = crate::step::face_net(&out,fi) else { continue };
         if net.fit != 0. { continue }
-        let Some((face,seams)) = on_net(&out,fi,&net) else { continue };
+        let Some((face,seams)) = on_net(&out,&uses,fi,&net) else { continue };
         let o = out.to_mut();
         o.faces[fi] = face;
         for (e,edge) in seams { o.edges[e] = edge; }
@@ -408,7 +416,7 @@ fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
 /// normal (`parallel::Foot`), which an inverted pcurve's is not.  Its sense its outward normal's.
 /// `None` where it has no outward normal inside it, or its area on the net is not its area on its
 /// own surface.
-fn on_net(b: &Brep,fi: usize,net: &crate::step::OnNet) -> Option<(Face,Vec<(usize,crate::topo::Edge)>)> {
+fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::step::OnNet) -> Option<(Face,Vec<(usize,crate::topo::Edge)>)> {
     let old = &b.faces[fi];
     let mut face = old.clone();
     // each use's ends on the net, and whether its pcurve was a line
@@ -423,7 +431,6 @@ fn on_net(b: &Brep,fi: usize,net: &crate::step::OnNet) -> Option<(Face,Vec<(usiz
     }
     // the seams laid on the net's rows
     let [[u0,u1],_] = net.net.domain();
-    let uses = b.uses();
     let mut seams = Vec::new();
     for (&ei,at) in &ends {
         let e = &b.edges[ei as usize];
@@ -444,16 +451,9 @@ fn on_net(b: &Brep,fi: usize,net: &crate::step::OnNet) -> Option<(Face,Vec<(usiz
         }
     }
     face.surface = net.surface.clone();
-    // its sense: its outward normal there as on its own surface, at a point inside it
-    let (_,[lo,hi]) = samples(b,old);
-    let mid = [(lo[0]+hi[0])/2.,(lo[1]+hi[1])/2.];
-    let out = old.outward(old.surface.point(mid))?;
-    let n = face.surface.normal(net.uv(mid).0)?;
-    face.reversed = dot(n,out) < 0.;
     let mut laid = b.clone();
     for (e,edge) in &seams { laid.edges[*e] = edge.clone(); }
-    let (want,got) = (crate::props::area(b,old),crate::props::area(&laid,&face));
-    ((want-got).abs() <= 1e-9*want.max(f64::MIN_POSITIVE)).then_some((face,seams))
+    Some((sensed(b,&laid,old,face,|uv| net.uv(uv).0)?,seams))
 }
 
 /// Refused unless `d` is a positive length.

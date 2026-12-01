@@ -1890,7 +1890,7 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
     fn excluded(&self,bx: &[[f64;2];3]) -> bool {
         let Surface::Offset(_,net,d) = self.surface else { return false };
         let n = natural_box(&self.range,bx);
-        let Some(uv) = crate::enclose::within_domain(net,[n[1],n[2]]) else { return false };
+        let Some(uv) = crate::enclose::net_box(net,[n[1],n[2]]) else { return false };
         use crate::enclose::{dot3,sub3};
         let gap = sub3(self.curve.enclose([n[0]]).at,net.enclose(uv).at);
         !(dot3(gap,gap)-Iv::point(d*d)).has_zero()

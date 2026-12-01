@@ -530,16 +530,9 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
                 _ => unreachable!(),
             };
             let a = arc(&Frame::WORLD,1.,span);
-            let mut meridian: Vec<[f64;2]> = a.poles.iter().map(|p| [big+r*p[0],r*p[1]]).collect();
-            // a sphere's meridian ending at a pole ends on the axis, exactly: its row of the net one
-            // point (`r cos(π/2)` is not nought), which a sheet's normal beside a pole is read by
-            // (`enclose::pole_normal`)
-            if let Surface::Sphere(..) = m.of {
-                let last = meridian.len()-1;
-                for (k,end) in [(0,span[0]),(last,span[1])] {
-                    if end.abs() == FRAC_PI_2 { meridian[k] = [0.,r*end.signum()]; }
-                }
-            }
+            // (a sphere's meridian ending at a pole ends on the axis, exactly: `nurbs::arc`'s
+            // quarter turns are exact, so the net's row there is one point)
+            let meridian: Vec<[f64;2]> = a.poles.iter().map(|p| [big+r*p[0],r*p[1]]).collect();
             Ok((turned(&g,&meridian,a.weights.as_ref().expect("an arc is rational"),a.knots.clone(),2),[Some(ur),Some(span)],0.))
         }
         // a cone's generator over the face's `v` (a cylinder's, of no half-angle)

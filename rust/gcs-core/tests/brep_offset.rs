@@ -276,12 +276,12 @@ fn an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset() {
         g.check(1e-7).unwrap();
         assert_eq!(g.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>(),["offset"],"the {name} spheroid grown");
         close(&format!("the {name} spheroid grown"),volume(&g),gv);
-        close(&format!("its area"),total_area(&g),ga);
+        close("its area",total_area(&g),ga);
         let (sv,sa) = steiner((*v,*s,*m),-d);
         let h = shelled(body,&[],d,Side::In,Join::Round).unwrap_or_else(|e| panic!("the {name} spheroid hollowed: {e}"));
         h.check(1e-7).unwrap();
         close(&format!("the {name} spheroid hollowed"),volume(&h),v-sv);
-        close(&format!("its area"),total_area(&h),s+sa);
+        close("its area",total_area(&h),s+sa);
         let m = gcs_core::brep::mesh::mesh(&h,1e-3,0.1).unwrap();
         assert!((mesh_volume(&m)-volume(&h)).abs() < 1e-2*volume(&h),"meshed volume {}",mesh_volume(&m));
     }

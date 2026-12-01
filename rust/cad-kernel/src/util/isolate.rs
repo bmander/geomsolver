@@ -387,8 +387,8 @@ pub trait System<const N: usize> {
     /// search reads its ends as touches — the caller settles the run as one meeting — and reads no
     /// box within it again. By default none is proved.
     fn run(&self,_x: [f64;N]) -> Option<[f64;2]> { None }
-    /// **Whether the system proves the box holds no root by a reading of its own**, besides `F`'s
-    /// enclosure: a condition every root meets that fails over the whole box (a point of a sheet's
+    /// **Whether the system proves the box holds no root by a reading of its own**, read where `F`'s
+    /// enclosure leaves the box undecided: a condition every root meets that fails over the whole box (a point of a sheet's
     /// offset stands exactly its distance off the sheet, where the offset's own enclosure cannot
     /// tell it off a curve on the sheet at the sheet's pole). By default none.
     fn excluded(&self,_bx: &[[f64;2];N]) -> bool { false }
@@ -611,7 +611,6 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
             let g = GROW*(bx[k][1]-bx[k][0]);
             [(bx[k][0]-g).max(domain[k][0]),(bx[k][1]+g).min(domain[k][1])]
         });
-        if sys.excluded(&grown) { continue }
         match test.read(sys,&grown) {
             Verdict::Off => continue,
             Verdict::One {within,unique} => match test.settle(sys,within) {
@@ -619,7 +618,8 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
                 // certified, but not settled where the caller's tolerance accepts it: refused
                 _ => return Err(GaveUp::Unsettled {at:within.to_vec()}),
             },
-            Verdict::Unsure => {}
+            // (read only where `F`'s enclosure left the box undecided: it encloses again)
+            Verdict::Unsure => if sys.excluded(&grown) { continue },
         }
         // a run through it, tried once a place: what no box beside it could part
         if near(m) && !tried.iter().any(|&x: &f64| (x-m[0]).abs() <= (bx[0][1]-bx[0][0]).max(width)) {
