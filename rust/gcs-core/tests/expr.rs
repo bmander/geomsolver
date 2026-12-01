@@ -9,6 +9,7 @@ use gcs_core::io;
 use gcs_core::model::{EntRef, Sketch};
 use gcs_core::report;
 use gcs_core::solve::{solve, SolveOpts};
+use gcs_core::units::Dim;
 use std::collections::BTreeMap;
 
 fn ev(text: &str) -> f64 {
@@ -454,6 +455,41 @@ fn what_only_looks_like_a_mixed_number_is_read_the_ordinary_way() {
     // the fraction is written tight, the way a drawing writes it; loosening it would only
     // widen what can be mistaken for a mixed number
     assert!(expr::parse("3 1 / 2").is_err());
+}
+
+/// **A fraction of a unit written tight is one literal** (#1056): `3/16"` is three sixteenths of
+/// an inch, as a drawing writes it, where it was three over sixteen inches — a `Length^-1` that
+/// elaborated and only failed where it was used.  Whole numbers, no space, the unit straight
+/// after; anything else is the division it always was.
+#[test]
+fn a_fraction_of_a_unit_is_one_literal() {
+    let near = |a: &str, b: &str| {
+        assert!((val(a) - val(b)).abs() < 1e-12, "{a} came to {}, {b} to {}", val(a), val(b));
+    };
+    near("3/16\"", "0.1875\"");
+    near("1/2deg", "0.5deg");
+    near("5/8in", "0.625in");
+    near("15/16mm", "0.9375mm");
+    near("-3/16\"", "-0.1875\"");
+    near("2 * 3/16\"", "0.375\""); // one number, so it multiplies as one
+    near("1\" - 3/16\"", "0.8125\"");
+    near("3/16\"^2", "0.1875\"^2"); // a power after it is the unit's (#905)
+    near("1' 1/2\"", "12.5\""); // and feet and inches takes one too
+    near("1' 6 3/16\"", "18.1875\"");
+    assert!(expr::notation("3/16\""), "one literal, printed as written");
+    assert!(expr::names_unit("3/16\""));
+    assert!(expr::parse("3/0\"").is_err(), "a fraction over nothing is not a number");
+
+    // what is not written tight, or not over a whole number, is still a division
+    let dim = |t: &str| expr::eval(&expr::parse(t).unwrap().body, &BTreeMap::new()).unwrap().dim;
+    let per_length = Dim::SCALAR.div(Dim::LENGTH);
+    assert_eq!(dim("3 / 16\""), per_length, "across a space it divides");
+    assert_eq!(dim("3/ 16\""), per_length);
+    assert_eq!(dim("3/16.5\""), per_length, "a decimal takes no fraction");
+    assert_eq!(dim("3.0/16\""), per_length);
+    assert_eq!(val("3/16"), 0.1875, "a bare fraction is the same number either way");
+    assert_eq!(val("1/2e3"), 0.0005, "an exponent is no unit");
+    assert!(!expr::notation("3 / 16\""));
 }
 
 #[test]

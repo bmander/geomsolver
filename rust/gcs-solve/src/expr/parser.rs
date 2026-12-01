@@ -62,6 +62,30 @@ fn mixed_fraction(chars: &[char], from: usize) -> Option<(f64, f64, usize)> {
     Some((num, den, i))
 }
 
+/// The `/d` of a fraction of a unit — `3/16"`, `1/2deg`, `5/8in` — if one follows the whole
+/// number ending at `from` (#1056): the slash and whole digits written tight, and a unit straight
+/// after them, the way a drawing writes three sixteenths of an inch.  The denominator and where
+/// it ends, the unit left for `suffix`.  `None` for anything else, which stays a division: a bare
+/// `3/16` (the same number either way), `3 / 16"` across a space, `31/2`, and `3/16.5"`.
+fn unit_fraction(chars: &[char], from: usize, units: Units) -> Option<(f64, usize)> {
+    if chars.get(from) != Some(&'/') {
+        return None;
+    }
+    let mut i = from + 1;
+    let start = i;
+    while chars.get(i).is_some_and(|c| c.is_ascii_digit()) {
+        i += 1;
+    }
+    // a decimal denominator is no fraction; an exponent (`1/2e3`) is no unit, so `suffix` says
+    if i == start || chars.get(i) == Some(&'.') {
+        return None;
+    }
+    let den = chars[start..i].iter().collect::<String>().parse::<f64>().ok()?;
+    let mut j = i;
+    let (_, _, of) = suffix(chars, &mut j, 1.0, units).ok()?;
+    (of != Of::Bare).then_some((den, i))
+}
+
 /// Parse a numeric unit suffix, including feet/inches and mixed fractions.
 /// Convert to document units and retain the dimension for type checking, and what the number is
 /// a number of (`Of`), which a power after the literal reads.
@@ -130,6 +154,19 @@ fn inch_part(chars: &[char], from: usize) -> Option<(f64, usize)> {
         }
         v += num / den;
         i = end;
+    } else if !chars[start..i].contains(&'.') && chars.get(i) == Some(&'/') {
+        // `1' 1/2"`: a fraction of an inch alone, written tight as `3/16"` is (#1056)
+        let from = i + 1;
+        let mut end = from;
+        while chars.get(end).is_some_and(|c| c.is_ascii_digit()) {
+            end += 1;
+        }
+        let den: f64 = chars[from..end].iter().collect::<String>().parse().ok()?;
+        if den == 0.0 {
+            return None;
+        }
+        v /= den;
+        i = end;
     }
     (chars.get(i) == Some(&'"')).then(|| (v, i + 1))
 }
@@ -174,6 +211,12 @@ fn tokenize(text: &str, units: Units) -> Result<Vec<(Tok, usize)>, String> {
                         return Err(format!("`/0` in the fraction at {}", start + 1));
                     }
                     v += num / den;
+                    i = end;
+                } else if let Some((den, end)) = unit_fraction(&chars, i, units) {
+                    if den == 0.0 {
+                        return Err(format!("`/0` in the fraction at {}", start + 1));
+                    }
+                    v /= den;
                     i = end;
                 }
             }

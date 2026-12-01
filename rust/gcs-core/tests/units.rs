@@ -66,6 +66,24 @@ fn feet_and_inches_is_one_literal() {
     assert!(io::describe(&sk.user_constraints()[0]).contains("1' 6 3/16\""));
 }
 
+/// **A fraction of an inch is one literal** (#1056, [0.232]): `w := 3/16"` is three sixteenths
+/// of an inch where it is written.  Through 0.231 it was 3 ÷ 16", which elaborated and solved
+/// and failed only where `w` was used (`` E103 … this is Length^-1 ``).
+#[test]
+fn a_fraction_of_an_inch_is_three_sixteenths() {
+    let sk = read(&format!("unit in\n{PAIR}w := 3/16\"\na distance(w) b\n"))
+        .expect("three sixteenths is a length");
+    let d = sk.user_constraints()[0].args[2].num();
+    assert!((d - 0.1875).abs() < 1e-12, "got {d}");
+    // written in the slot, it is drawn as written
+    let sk = read(&format!("unit mm\n{PAIR}a distance(3/16\") b\n")).expect("elaborates");
+    let c = &sk.user_constraints()[0];
+    assert!((c.args[2].num() - 4.7625).abs() < 1e-9, "got {}", c.args[2].num());
+    assert_eq!(io::dimension_text(c).unwrap(), "3/16\"");
+    // across a space it is the division it looks like, and says so where it is used
+    says(&format!("unit in\n{PAIR}w := 3 / 16\"\na distance(w) b\n"), "Length^-1");
+}
+
 /// **A document that names no unit is in millimetres** ([0.93]): a bare number in a `Length`
 /// slot is a millimetre, a suffix converts to it as under `unit mm`, and everything still checks.
 /// The unit is not *stated*, so nothing writes a `unit` line the document did not have.

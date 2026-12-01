@@ -280,15 +280,27 @@ impl<'a> P<'a> {
     }
 
     /// A number's tokens, up to the operator after it: `10mm`, `design.module`, `1' 6"` — and a
-    /// mixed fraction (`3 1/2`, `6 3/16"`), whose `/` is the literal's and no division.
+    /// mixed fraction (`3 1/2`, `6 3/16"`) or a fraction of a unit written tight (`3/16"`,
+    /// `1/2deg`, #1056), whose `/` is the literal's and no division.
     fn m_number(&mut self, end: usize) {
         let from = self.i;
         while self.i < end {
             if self.m_op(end, &['/']).is_some() {
                 let num = |k: usize| matches!(self.t.get(k), Some((Tok::Num(_), _)));
+                let whole = |k: usize| num(k) && self.t[k].1.slice(self.src)
+                    .bytes().all(|b| b.is_ascii_digit());
+                let tight = |k: usize| self.t.get(k + 1)
+                    .is_some_and(|(_, next)| self.t[k].1.hi == next.lo);
+                let unit = |k: usize| k < end && match self.t.get(k) {
+                    Some((Tok::P('"' | '\''), _)) => true,
+                    Some((Tok::Ident(w), _)) => crate::units::unit(w).is_some(),
+                    _ => false,
+                };
                 let mixed =
                     self.i >= from + 2 && num(self.i - 1) && num(self.i - 2) && num(self.i + 1);
-                if !mixed {
+                let fraction = self.i == from + 1 && whole(from) && whole(self.i + 1)
+                    && tight(from) && tight(self.i) && tight(self.i + 1) && unit(self.i + 2);
+                if !(mixed || fraction) {
                     return;
                 }
                 self.i += 2;

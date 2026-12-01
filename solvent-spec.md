@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.231 — November 2026**
+**Specification, Draft 0.232 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -164,7 +164,7 @@ A **name** is worth a number, and where that number is *used* decides what it is
 
 ```
 80mm     3.5in     45deg     0.5rad     12
-1' 6 3/16"
+1' 6 3/16"     3/16"     1/2deg
 ```
 
 A number MAY carry a unit. The length units are `mm`, `cm`, `m`, `km`, `in`, `ft`, `thou`; the angle units are `deg`, `rad`, `grad`. `'` and `"` are the foot and inch marks.
@@ -196,6 +196,8 @@ torque `ftlbf`, `inlbf` (one word each, as a suffix is letters only); pressure `
 A unit is a suffix only, so `48V` is a voltage and `V` alone is still a name. There is no `h` and no `min`, which are a height and a function long before they are an hour and a minute. `rpm` is an angle over a time, so `255rpm / 1rad` is the angular speed in rad/s and `255rpm / turn` the revolutions a second, `1Hz` beside it.
 
 **Feet-and-inches is one literal**, and it is a rule the language already had: *a space is what tells the readings apart*, exactly as it does in a mixed fraction, where `3 1/2` is three and a half and `31/2` is a division. So `1' 6"` is one length for the same reason.
+
+**[0.232] A fraction of a unit is one literal** (#1056): a whole number, `/` and a whole number written tight, with a unit straight after them, is that fraction of the unit, as a drawing writes it — `3/16"` is three sixteenths of an inch, `1/2deg` half a degree, and `1' 1/2"` a foot and a half inch. It is one number, so `2 * 3/16"` is three eighths of an inch and `3/16"^2` is 0.1875 square inches (the power being the unit's, below). What is not written so is the division it looks like: `3 / 16"` across a space, `3/16.5"` over a decimal, and `w/16"` over a name are each three (or `w`) over a length, and a bare `3/16` is the same number either way. Through 0.231 `3/16"` was 3 ÷ 16", a `Length⁻¹` that a definition took without complaint and only its use refused, and a lone fraction of an inch was written `0 3/16"`, which reads the same now.
 
 **[0.231] A power after a literal of one unit is the unit's**, as SI writes it and as an implementation reads a figure back (`42000 mm^3`): `42cm^3` is 42 cubic centimetres, `42 * (1cm)^3`, and `65104mm^4` a second moment of 65 104 mm⁴. The power of the whole length is bracketed: `(10mm)^3` is a thousand cubic millimetres. A bare number's power is the number's (`2^3` is 8), and a name's is what the name stands for (`w := 10mm`, then `w^3` is 1000 mm³), since a name is no literal. Feet and inches are two units, so a power after them is no one unit's and an implementation MUST refuse it, saying to bracket the length (`(1' 6")^2`) or to write a number of one unit (`18in^2`). Through 0.230 a power bound the number with its unit, so `42cm^3` was the cube of 42 centimetres and a volume was written `42 * 1cm^3`, which reads the same now.
 
@@ -4077,10 +4079,12 @@ chain          = link { joint link } [ "->" { infix } "close" ] ;
 
 (* §3.3.1: a number may carry a unit, and feet-and-inches is ONE literal — a space is what
    tells the readings apart, exactly as it does in a mixed fraction.  [0.231] A power straight
-   after a number of one unit is the unit's: `10mm^3` is 10 * (1mm)^3. *)
+   after a number of one unit is the unit's: `10mm^3` is 10 * (1mm)^3.  [0.232] A whole number
+   over a whole number written tight is one literal only with a unit straight after it. *)
 number         = digits [ "." digits ] [ ("e"|"E") [ "+"|"-" ] digits ]
                  [ " " digits "/" digits ]                                (* mixed fraction *)
-                 [ unit_suffix ] ;
+                 [ unit_suffix ]
+               | digits "/" digits unit_suffix ;                          (* `3/16"` [0.232] *)
 unit_suffix    = "mm" | "cm" | "m" | "km" | "in" | "ft" | "thou"
                | "deg" | "rad" | "grad"
                | "'" [ " " number "\"" ]                                  (* feet, and inches *)

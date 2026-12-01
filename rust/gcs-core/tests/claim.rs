@@ -491,3 +491,23 @@ fn a_claim_over_measurements_is_judged_where_the_drawing_solved() {
     let e = gcs_core::program::elaborate(&prog);
     assert!(e.ok() && e.measured_claims.is_empty(), "{:?}", e.diags);
 }
+
+/// **A fraction of a unit in a claim over measurements is one number** (#1056): `3/16"` after a
+/// measurement and a `*` is three sixteenths of an inch, not the product over sixteen inches.
+#[test]
+fn a_fraction_of_a_unit_in_a_measured_claim_is_one_number() {
+    let src = "unit in\nuse std\nin std.front {\n  a := point\n  b := point hint((80, 1))\n  \
+        fix((0, 0)) a\n  a level(u) b\n  post := line(a, b)\n}\na distance(80) b\n\
+        claim length(post) / 1\" * 3/16\" == 15\"\n";
+    let (prog, errs) = crate::common::parse(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let mut e = gcs_core::program::elaborate(&prog);
+    assert!(e.ok(), "{:?}", e.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
+    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
+    let said = e.measured_claims.iter().map(|c| {
+        let j = gcs_core::program::judge_measured(&e.sketch, &e.map, c);
+        gcs_core::report::measured_claim_text(e.sketch.units, &j)
+    }).collect::<Vec<_>>();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("holds"), "{said:?}");
+}
