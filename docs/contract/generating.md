@@ -3319,7 +3319,9 @@ it where some pose of the roll holds it within the tube) — built only one time
 wrong: 52 sweeps, 12 built, each checked and placing every point it was asked as the exact sweep
 does; 40 refused, none panicking. Within 5 % of the ranges three of eight built: the forward member
 moved 0.015 off its plane is refused when its faces are sewn (three faces along an edge), 0.02 for
-a curve fitted to 1.6e-4, 0.025 for a rim crossing not settled — 0.021 builds. Each refusal's class
+a curve fitted to 1.6e-4, 0.025 for a rim crossing not settled — 0.021 builds (0.025 is now
+refused at the sewing, three faces along an edge: its rim crossing settles once a far cover's least
+is settled in its basin, `swept_tumbles::moved_a_hair_three_faces_meet_along_an_edge`). Each refusal's class
 (its words, its numbers dropped) shrunk to the fewest numbers moved off the member, those rounded
 while it holds, is a gate of what is **not yet** built: a trim not joined to its corner or ending
 beside one, a double curve not joined to its swallowtail point, a swallowtail point's depth within
@@ -3416,6 +3418,48 @@ and bounds this one as its partner (the crossed reverse member's sheet `−` has
 feature everywhere instead fragmented the crossed members' traces (the forward refused, the reverse
 9.8 s to 15.7 s). Built so it is 18.0818507296 against cadrs's 18.081851, every mesh vertex of it
 within 1.5e-7 of the sweep's boundary; the crossed members, held, are their files to the byte.
+
+**The near-orthogonal tumbles, built by the tube road** (brep-bench's
+`swept/tumbling-torus-near-orthogonal` and `…-thick`, tubes 0.08 and 0.16; gated by
+`swept_tumbles::the_near_orthogonal_tumble_is_built_by_the_tube_road` and
+`…the_thick_near_orthogonal_…`, the slow tier): the torus turned 1.01 of the roll about a line 0.02
+from its own axis, seen from a frame turning back the whole roll a degree from square, so its end
+poses stand 1.26e-3 apart, each end torus all but on the other, and the sweep is a shell about the
+surface the core circle sweeps. The ring road refuses both in its arrangement; the tube road builds
+both, 12 faces each, every face held to the boundary, their volumes cadrs's to 1.2e-8 (13.5124801990
+against 13.512480187) and 4.2e-7 (27.0249150120 against 27.0249145939). Four rules it took, each
+general:
+* **A far cover's least is settled in its basin** (`tube::Depth::least`, gated by
+  `swept_tumbles::a_far_covers_least_is_settled_in_its_basin`): `depth::cover` reads the least past
+  a point's own contact only to its `within`, its instant anywhere the depth is within that of the
+  least, and the zero set is read in space, `f` over its slope. Where the cover meets the chart at a
+  grazing angle the slope is small, and a value `within` off stands the zero `within` over the slope
+  off: the end torus meets the sheet `+` at the roll's start 8.8e-4 a unit from parallel, the least
+  lies 3.9e-5 short of the roll's end and 1.7e-8 deeper than the cover's reading there, and the
+  rim's zero stood 1.9e-5 off the branch the march follows — no step left it ("the zero set's march
+  stalled"). The least is the basin's, settled as `along` settles a branch (and the cover's reading
+  where that is lower).
+* **A curve fitted short evenly is fitted again where it misses** (`faces::fitted_graded`, after
+  `fitted`'s 4096 even points): each interval whose quarters miss halved, and its neighbours where
+  they would stand more than twice as wide (`graded`, as a net's rows are). The double curve of the
+  sheet beside the roll's end with the other end's torus turns on a radius of 8e-5 within a run a
+  unit long, and 4096 even points fitted it only to 1.6e-5. A curve that fits evenly is fitted as
+  before, to the bit.
+* **The end poses' meeting ends at the vertex its end's role names** (`faces::met`): on the contact
+  circle a sheet's rim where the roll starts, at a switch to the end pose a sheet's rim where it
+  stops — the arc between the two is 2.9e-5 long, its switch and its end within one step of the
+  trace, and both its ends were read as the vertex nearest its one point.
+* **A window's cuts stand clear of every trim's chords** (`faces::windows`), not of its points
+  alone: the thick one's trim beside the roll's end ran 0.07 of a radian in one chord, and its
+  sheet's cuts stood inside it, across the trim, and the faces did not close.
+**Not yet answered: its time.** The sheets' depth's search takes 4 to 6 million certified covers
+(5 to 10 minutes on a loaded machine): along every rim, over the half of it the other end's torus
+does not cover, that torus stands inside the sheet by under 1e-3 — a near miss the length of the
+rim — and the depth's bound, Lipschitz in space (`Depth::bound`), clears a cell only once its reach
+is under the depth at its middle, so the search halves to cells as small as the gap, some 150 000
+to 400 000 to each half of each sheet. A bound with the depth's second order along the sheet (the
+gap's own scale, where the tangential part of the depth's gradient is small) would clear them at
+the band's width; not built. The bench runs these cases to 120 s.
 
 **A ring's sweep read for depth by sampling** (#942, the depth trim, `swept::depth::Sampled`:
 the reading for a path that encloses nothing, no proof; where the path encloses its motion,

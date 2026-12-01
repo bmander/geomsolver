@@ -46,6 +46,10 @@ const FIT: f64 = 0.1;
 const DEGREE: usize = 5;
 /// The most points a fitted curve is read at (structural, as `upright`'s).
 const MOST_FIT: usize = 4096;
+/// The even start of a curve fitted where it misses (`fitted_graded`), and the most points it is
+/// read at (structural, as `MOST_FIT`).
+const GRADED_START: usize = 64;
+const GRADED_MOST: usize = 4*MOST_FIT;
 /// Newton's steps a settling takes before it is read as not converging (structural, as
 /// `zero_set`'s corrector's).
 const CORRECTIONS: usize = 32;
@@ -314,11 +318,26 @@ struct Arc2 { kind: Kind,v: [usize;2],uses: Vec<(Chart,Vec<P>)> }
 /// gap is wider than a hundredth of a turn (structural: a trim round every angle is a road not
 /// built).
 fn windows(trims: &[Trim],points: &[(Chart,P)],chart: Chart) -> Result<[f64;2],Unbuilt> {
+    // (each polyline's segments read whole, not their ends alone: a segment over a gap wider than
+    // the gaps a cut may stand in is put in by angles a half of that apart — the thick
+    // near-orthogonal tumble's trim beside the roll's end ran 0.07 of a radian in one chord, and
+    // the cuts stood inside it)
+    let most = 0.5*GAP*TAU;
     let mut ths: Vec<f64> = trims.iter().flat_map(|t| [(t.own,&t.uv),(t.other,&t.partner)])
-        .filter(|(c,_)| *c == chart).flat_map(|(_,l)| l.iter().map(|p| p[0].rem_euclid(TAU))).collect();
+        .filter(|(c,_)| *c == chart).flat_map(|(_,l)| {
+            let mut out = vec![l[0][0].rem_euclid(TAU)];
+            for w in l.windows(2) {
+                let n = ((w[1][0]-w[0][0]).abs()/most).ceil().max(1.) as usize;
+                out.extend((1..=n).map(|k| (w[0][0]+(w[1][0]-w[0][0])*k as f64/n as f64).rem_euclid(TAU)));
+            }
+            out
+        }).collect();
     ths.extend(points.iter().filter(|(c,_)| *c == chart).map(|(_,p)| p[0].rem_euclid(TAU)));
     widest(ths).ok_or_else(|| failed(format!("the trims leave no angle of {chart:?} free for the windows' cuts")))
 }
+
+/// The least gap in angle a window's cuts stand in, as a part of a turn (structural: `widest`'s).
+const GAP: f64 = 0.01;
 
 /// **Two angles at the thirds of the widest gap `ths` (angles within a turn) leave**, in order within
 /// the turn; a quarter and three quarters where there are none; none where no gap is wider than a
@@ -329,7 +348,7 @@ fn widest(mut ths: Vec<f64>) -> Option<[f64;2]> {
     let n = ths.len();
     let (gap,at) = (0..n).map(|i| { let next = if i+1 < n { ths[i+1] } else { ths[0]+TAU }; (next-ths[i],ths[i]) })
         .max_by(|p,q| p.0.total_cmp(&q.0)).expect("some angles");
-    if gap < 0.01*TAU { return None }
+    if gap < GAP*TAU { return None }
     // (in order within the turn: the windows run from the first to the second and on round)
     let (x,y) = ((at+gap/3.).rem_euclid(TAU),(at+2.*gap/3.).rem_euclid(TAU));
     Some([x.min(y),x.max(y)])
@@ -820,7 +839,16 @@ fn met(tube: &Tube,trims: &mut Vec<Trim>,vertices: &[Vertex],tol: f64,feature: f
                     let q = u[j];
                     let x = tube.at(chart,q).ok_or_else(|| failed("no start pose at a meeting's end".into()))?.x;
                     let apart = |p: P| turn(p[0]-q[0]).dhypot(turn(p[1]-q[1]));
+                    // (on the contact circle the event is a sheet's rim where the roll starts; at a
+                    // switch, where the cover passes from instants beside the end to the end pose,
+                    // a sheet's rim where it stops — a vertex on a sheet's rim at the other end is
+                    // not this end's: the near-orthogonal tumble's end poses meet in an arc 2.9e-5
+                    // long between the two, its switch and its end within one step of the trace,
+                    // and both its ends were read as the vertex nearest its one point)
+                    let switch = if e == 0 { from > 0 } else { i < n };
+                    let other_end = if switch { a } else { b };
                     let (v,on) = vertices.iter().enumerate()
+                        .filter(|(_,w)| !w.on.iter().any(|(c,p)| matches!(c,Chart::Sheet(_)) && (p[1]-other_end).abs() <= HALF_READ*(b-a)))
                         .filter_map(|(v,w)| {
                             let p0 = w.on.iter().find(|(c,_)| *c == Chart::End(0))?.1;
                             let p1 = w.on.iter().find(|(c,_)| *c == Chart::End(1))?.1;
@@ -833,7 +861,6 @@ fn met(tube: &Tube,trims: &mut Vec<Trim>,vertices: &[Vertex],tol: f64,feature: f
                     }
                     // (on the contact circle the trace's end is the event read again: replaced; at a
                     // switch the event lies past the run's last point: put after it)
-                    let switch = if e == 0 { from > 0 } else { i < n };
                     let (p0,p1) = (on[0],on[1]);
                     match (switch,e) {
                         (false,0) => { u[0] = p0; partner[0] = p1 }
@@ -1079,6 +1106,8 @@ fn fitted(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>,bars: 
         } }
         if worst <= fit { return Ok((curve,pcs)) }
         if n >= MOST_FIT {
+            // (fitted short evenly: read again where it misses, `graded`)
+            if let Ok(r) = fitted_graded(f,at,bars) { return Ok(r) }
             if debug() {
                 for i in 0..n { for q in [0.25,0.5,0.75] {
                     let t = (i as f64+q)/n as f64;
@@ -1092,6 +1121,42 @@ fn fitted(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>,bars: 
         }
         n *= 2;
     }
+}
+
+/// **A curve through `f` fitted where it misses** (`fitted`'s, where reading `f` evenly fits
+/// short): read at the parameters of an even start, each interval whose quarters miss `f` (or a
+/// use's parameters, against its bar as `fitted` reads it) halved, and its neighbours where they
+/// would stand more than twice as wide (`graded`, as a net's rows are) — so the interpolant does
+/// not ring — until it holds, at most `GRADED_MOST` points. A double curve where two surfaces all
+/// but touch turns within a sliver of its length: the near-orthogonal tumble's start torus meets
+/// the sheet beside the roll's end at 8.8e-4 a unit from parallel, and its trim turns on a radius
+/// of 8e-5 in a run a unit long, which 4096 points read evenly fit only to 1.6e-5.
+fn fitted_graded(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>,bars: &[f64]) -> Result<(BSpline,Vec<BSpline>),Unbuilt> {
+    let fit = bars[0];
+    let mut ts: Vec<f64> = (0..=GRADED_START).map(|i| i as f64/GRADED_START as f64).collect();
+    let mut worst = f64::INFINITY;
+    while ts.len() <= GRADED_MOST {
+        let reads: Vec<(V,Vec<P>)> = ts.iter().map(|&t| f(t)).collect();
+        let pts: Vec<V> = reads.iter().map(|r| r.0).collect();
+        if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(failed("a curve could not be read".into())) }
+        let curve = crate::nurbs::interpolate(&pts,&ts,DEGREE).ok_or_else(|| failed("a curve could not be interpolated".into()))?;
+        let uses = reads[0].1.len();
+        let pcs: Vec<BSpline> = (0..uses).map(|u| crate::nurbs::interpolate(&reads.iter().map(|r| [r.1[u][0],r.1[u][1],0.]).collect::<Vec<_>>(),&ts,DEGREE))
+            .collect::<Option<_>>().ok_or_else(|| failed("a pcurve could not be interpolated".into()))?;
+        let errors: Vec<f64> = ts.windows(2).map(|w| [0.25,0.5,0.75].iter().map(|&q| {
+            let t = w[0]+(w[1]-w[0])*q;
+            let y = curve.point(t);
+            pcs.iter().enumerate().map(|(u,pc)| {
+                let p = pc.point(t);
+                at(u,[p[0],p[1]]).map_or(f64::INFINITY,|z| distance(z,y))*fit/bars[u]
+            }).fold(distance(y,f(t).0),f64::max)
+        }).fold(0.,f64::max)).collect();
+        worst = errors.iter().fold(0.,|m: f64,&e| m.max(e));
+        if worst <= fit { return Ok((curve,pcs)) }
+        let next = graded(&ts,&errors,fit);
+        ts = next;
+    }
+    Err(failed(format!("a curve fitted where it misses fits within {fit:e} only to {worst:e} at {GRADED_MOST} points")))
 }
 
 /// **A band's trim's polyline refined** until its curve stands within `bar` of each chord's middle in

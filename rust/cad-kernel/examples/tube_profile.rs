@@ -31,6 +31,8 @@ fn main() {
         Some("tumble") => (bench::tumbling([3.,0.,2.],2.,0.5,0.25,45.,0.,0.5f64.sqrt(),1.),75.,0.5),
         Some("eighty") => (bench::tumbling([3.,0.,2.],2.,0.16,0.375,30.,20.,0.7071,1.),80.,0.16),
         Some("thin") => (bench::tumbling([3.,0.,2.],2.,0.015,0.25,45.,0.,0.5f64.sqrt(),1.),75.,0.015),
+        Some("near-orthogonal") => (bench::tumbling([2.02,0.,1.],2.,0.08,1.01,1.,89.,0.,1.),180.,0.08),
+        Some("near-orthogonal-thick") => (bench::tumbling([2.02,0.,1.],2.,0.16,1.01,1.,89.,0.,1.),180.,0.16),
         // (`NUDGE=ulp` or a length: the observer's origin moved by one ulp, or by that, in each coordinate)
         Some(m @ ("crossed-forward"|"crossed-reverse")) => {
             let nudge = std::env::var("NUDGE").ok();
@@ -99,6 +101,18 @@ fn main() {
                     }
                 } }
             Err(e) => println!("{e}"),
+        }
+        return
+    }
+    // (`DEPTH_T=side,θ,t,τ0,τ1,n`: a sheet's point's depth under each instant `τ` over `[τ0, τ1]`
+    // in `n` steps, and how `depth::cover` reads it)
+    if let Some(at) = std::env::var_os("DEPTH_T") {
+        let v: Vec<f64> = at.to_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect();
+        let x = tb.at(Chart::Sheet(v[0]),[v[1],v[2]]).unwrap().x;
+        println!("cover: {:?}",tb.cover(x,v[2],tol));
+        for i in 0..=v[5] as usize {
+            let s = v[3]+(v[4]-v[3])*i as f64/v[5];
+            println!("  τ {s:.12}: depth {:?}",tb.depth_at(x,s).map(|r| r.0));
         }
         return
     }

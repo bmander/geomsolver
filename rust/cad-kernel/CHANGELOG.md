@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **The near-orthogonal tumbling tori are built by the tube road** (brep-bench's
+  `swept/tumbling-torus-near-orthogonal` and `…-thick`, both refused before): a torus whose end
+  poses stand 1.26e-3 apart, each end torus all but on the other. A far cover's least is settled in
+  the basin `depth::cover` names (`tube::Depth::least`): the cover reads it only to its `within`, and
+  where it meets the sheet at a grazing angle, 8.8e-4 a unit from parallel, that stood the depth's
+  zero 1.9e-5 off the branch the march follows, and the march stalled. A curve that fits short read
+  evenly is fitted again where it misses, its spacing graded (a trim turning on a radius of 8e-5 in a
+  run a unit long). The end poses' meeting ends at the vertex its end's role names, and a window's
+  cuts stand clear of every trim's chords, not its points alone. Both 12 faces, their volumes
+  cadrs's to 1.5e-8 of themselves; slow yet — the depth's search halves to the gap along a near miss
+  the length of each rim.
 - **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
   a solid turned about where they cross the neutral plane until they lean from the pull by the
   angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone
