@@ -30,36 +30,48 @@ enum Tok {
     End,
 }
 
-/// The `n/d` of a mixed number, if one follows `from` across at least one space: the digits,
-/// the slash and the digits, written tight the way a drawing writes them.  `None` for anything
-/// else, which leaves the tokens to be read the ordinary way — `3 x/2` is still three, x, over
-/// two, and `3 1 / 2` is the juxtaposition it looks like.
-fn mixed_fraction(chars: &[char], from: usize) -> Option<(f64, f64, usize)> {
+/// Whole digits from `i`, the number they write, `i` left after them.
+fn digits(chars: &[char], i: &mut usize) -> Option<f64> {
+    let start = *i;
+    while chars.get(*i).is_some_and(|c| c.is_ascii_digit()) {
+        *i += 1;
+    }
+    chars[start..*i].iter().collect::<String>().parse::<f64>().ok()
+}
+
+/// Whether a unit starts at `i`: a foot or inch mark, or a word `suffix` reads as one.
+fn unit_at(chars: &[char], i: usize) -> bool {
+    let word = chars[i..].iter().take_while(|c| c.is_ascii_alphabetic()).collect::<String>();
+    matches!(chars.get(i), Some('\'' | '"')) || unit(&word).is_some()
+}
+
+/// The fraction the whole number `whole`, ending at `from`, is written with — what it comes to,
+/// its denominator (a caller refuses a zero) and where it ends:
+/// * a mixed number's `n/d` across a space, `3 1/2`;
+/// * the whole number over whole digits written tight with a unit straight after, a fraction
+///   of the unit, `3/16"` or `1/2deg` (#1056).
+///
+/// `None` for anything else, which leaves the tokens to be read the ordinary way: `3 x/2` is
+/// three, x, over two, `3 1 / 2` the juxtaposition it looks like, and `31/2`, a bare `3/16`,
+/// `3/16.5"` and `3 / 16"` divisions.
+fn fraction(chars: &[char], whole: f64, from: usize) -> Option<(f64, f64, usize)> {
     let mut i = from;
     while chars.get(i).is_some_and(|c| c.is_whitespace()) {
         i += 1;
     }
-    if i == from {
-        return None; // no space: `31/2` is a division, not three and a half
-    }
-    let digits = |i: &mut usize| {
-        let start = *i;
-        while chars.get(*i).is_some_and(|c| c.is_ascii_digit()) {
-            *i += 1;
-        }
-        chars[start..*i].iter().collect::<String>().parse::<f64>().ok()
-    };
-    let num = digits(&mut i)?;
+    let mixed = i > from;
+    // mixed, the whole number and a fraction after it; tight, the whole number is the numerator
+    let (base, num) = if mixed { (whole, digits(chars, &mut i)?) } else { (0.0, whole) };
     if chars.get(i) != Some(&'/') {
         return None;
     }
     i += 1;
-    let den = digits(&mut i)?;
-    // a decimal point or another slash means this was not a mixed number after all
-    if chars.get(i).is_some_and(|&c| c == '.' || c.is_ascii_digit()) {
+    let den = digits(chars, &mut i)?;
+    // a decimal point means this was no fraction after all; tight, only a unit makes it one
+    if chars.get(i) == Some(&'.') || !(mixed || unit_at(chars, i)) {
         return None;
     }
-    Some((num, den, i))
+    Some((base + num / den, den, i))
 }
 
 /// Parse a numeric unit suffix, including feet/inches and mixed fractions.
@@ -112,7 +124,7 @@ fn suffix(chars: &[char], i: &mut usize, v: f64, units: Units) -> Result<(f64, D
     }
 }
 
-/// The inches half of `1' 6 3/16"` — digits, optionally a mixed fraction, then the inch mark.
+/// The inches half of `1' 6 3/16"` — digits, optionally a fraction, then the inch mark.
 /// `None` for anything else, which leaves the tokens to be read the ordinary way.
 fn inch_part(chars: &[char], from: usize) -> Option<(f64, usize)> {
     let mut i = from;
@@ -124,14 +136,74 @@ fn inch_part(chars: &[char], from: usize) -> Option<(f64, usize)> {
         return None;
     }
     let mut v: f64 = chars[start..i].iter().collect::<String>().parse().ok()?;
-    if let Some((num, den, end)) = mixed_fraction(chars, i) {
-        if den == 0.0 {
-            return None;
+    // `6 3/16"`, and `1/2"` alone (#1056), whose fraction must be of the inch the mark says
+    if !chars[start..i].contains(&'.') {
+        if let Some((value, den, end)) = fraction(chars, v, i) {
+            if den == 0.0 {
+                return None;
+            }
+            v = value;
+            i = end;
         }
-        v += num / den;
-        i = end;
     }
     (chars.get(i) == Some(&'"')).then(|| (v, i + 1))
+}
+
+/// Whether a number starts at `i`: a digit, or a point before one (`.5`).
+fn number_at(chars: &[char], i: usize) -> bool {
+    chars.get(i).is_some_and(|c| c.is_ascii_digit())
+        || (chars.get(i) == Some(&'.') && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
+}
+
+/// The literal starting at `i` — digits, a fraction, a unit — as one token, `i` left after it.
+fn number(chars: &[char], i: &mut usize, units: Units) -> Result<Tok, String> {
+    let start = *i;
+    while chars.get(*i).is_some_and(|&c| c.is_ascii_digit() || c == '.') {
+        *i += 1;
+    }
+    if chars.get(*i).is_some_and(|&c| c == 'e' || c == 'E') {
+        let mut j = *i + 1;
+        if chars.get(j).is_some_and(|&c| c == '+' || c == '-') {
+            j += 1;
+        }
+        if chars.get(j).is_some_and(|c| c.is_ascii_digit()) {
+            *i = j;
+            while chars.get(*i).is_some_and(|c| c.is_ascii_digit()) {
+                *i += 1;
+            }
+        }
+    }
+    let s: String = chars[start..*i].iter().collect();
+    let mut v: f64 = s.parse().map_err(|_| format!("bad number `{s}` at {}", start + 1))?;
+    // `3 1/2` is three and a half and `3/16"` three sixteenths of an inch, the way a drawing
+    // writes them.  Only a whole number takes a fraction: `3.5/2` is still a division.
+    if !s.contains(['.', 'e', 'E']) {
+        if let Some((value, den, end)) = fraction(chars, v, *i) {
+            if den == 0.0 {
+                return Err(format!("`/0` in the fraction at {}", start + 1));
+            }
+            v = value;
+            *i = end;
+        }
+    }
+    // a unit on the number — `80mm`, `45deg`, `1' 6 3/16"`.  A *space* is what tells the
+    // readings apart, which is the rule `fraction` already keeps: `1' 6"` is one literal for the
+    // same reason `3 1/2` is.
+    let (v, d, of) = suffix(chars, i, v, units)?;
+    Ok(Tok::Num(v, d, of))
+}
+
+/// How long the literal starting `text` is, in bytes — `80mm`, `3 1/2`, `3/16"`, `1' 6 3/16"`,
+/// each whole — or `None` where no number starts it.  What a reader that splits a text around its
+/// numbers asks (`syntax`'s measured claims), so the rule of what is one literal stays here.
+pub fn literal_len(text: &str) -> Option<usize> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    if !number_at(&chars, 0) {
+        return None;
+    }
+    number(&chars, &mut i, Units::default()).ok()?;
+    Some(text.char_indices().nth(i).map_or(text.len(), |(b, _)| b))
 }
 
 fn tokenize(text: &str, units: Units) -> Result<Vec<(Tok, usize)>, String> {
@@ -145,43 +217,8 @@ fn tokenize(text: &str, units: Units) -> Result<Vec<(Tok, usize)>, String> {
             i += 1;
             continue;
         }
-        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
-        {
-            let start = i;
-            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
-                i += 1;
-            }
-            if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
-                let mut j = i + 1;
-                if j < chars.len() && (chars[j] == '+' || chars[j] == '-') {
-                    j += 1;
-                }
-                if j < chars.len() && chars[j].is_ascii_digit() {
-                    i = j;
-                    while i < chars.len() && chars[i].is_ascii_digit() {
-                        i += 1;
-                    }
-                }
-            }
-            let s: String = chars[start..i].iter().collect();
-            let mut v: f64 = s.parse().map_err(|_| format!("bad number `{s}` at {}", start + 1))?;
-            // `3 1/2` is three and a half, the way a drawing writes it.  Only a whole number
-            // takes a fraction, and only across a space: `31/2` is still a division, and so is
-            // a bare `1/2`.
-            if !s.contains(['.', 'e', 'E']) {
-                if let Some((num, den, end)) = mixed_fraction(&chars, i) {
-                    if den == 0.0 {
-                        return Err(format!("`/0` in the fraction at {}", start + 1));
-                    }
-                    v += num / den;
-                    i = end;
-                }
-            }
-            // a unit on the number — `80mm`, `45deg`, `1' 6 3/16"`.  A *space* is what tells
-            // the readings apart, which is the rule `mixed_fraction` already keeps: `1' 6"` is
-            // one literal for the same reason `3 1/2` is.
-            let (v, d, of) = suffix(&chars, &mut i, v, units)?;
-            out.push((Tok::Num(v, d, of), at));
+        if number_at(&chars, i) {
+            out.push((number(&chars, &mut i, units)?, at));
             continue;
         }
         // A name may begin with `#`: a block copy's prefix (`#3.0.`) is what the flattener puts

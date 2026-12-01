@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.232] A fraction of a unit is one literal** (#1056). A whole number over a whole number written
+tight, with a unit straight after them, is that fraction of the unit: `3/16"` is three sixteenths
+of an inch, `1/2deg` half a degree, and `1' 1/2"` a foot and a half inch. It is one number, so `2 *
+3/16"` is three eighths of an inch, `3/16"^2` is 0.1875 in², and a claim over measurements reads
+`length(p) / 1" * 3/16"` as the measurement times three sixteenths. `3 / 16"` across a space,
+`3/16.5"` over a decimal and `w/16"` over a name stay divisions, and a bare `3/16` is the same
+number either way. Through 0.231 `3/16"` was 3 ÷ 16": `w := 3/16"` elaborated and solved, and only a
+use of `w` failed (`E103 … this is Length^-1`); a lone fraction of an inch was written `0 3/16"`,
+which reads the same now.
+
 **[0.231] A power after a literal of one unit is the unit's** (#905). `10mm^3` is ten cubic
 millimetres, `10 * (1mm)^3`, as SI writes `10 mm³` and as a reading prints a figure (`42000
 mm^3`), so a figure the report says reads back as itself; the cube of the length is bracketed,

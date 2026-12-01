@@ -279,22 +279,21 @@ impl<'a> P<'a> {
         close
     }
 
-    /// A number's tokens, up to the operator after it: `10mm`, `design.module`, `1' 6"` — and a
-    /// mixed fraction (`3 1/2`, `6 3/16"`), whose `/` is the literal's and no division.
+    /// A number's tokens, up to the operator after it: `10mm`, `design.module`, and a literal
+    /// whole however it is written — `1' 6"`, `3 1/2`, `3/16"` (#1056) — where the expression
+    /// tokenizer says it ends (`expr::literal_len`), so a `/` inside one is no division.
     fn m_number(&mut self, end: usize) {
-        let from = self.i;
         while self.i < end {
-            if self.m_op(end, &['/']).is_some() {
-                let num = |k: usize| matches!(self.t.get(k), Some((Tok::Num(_), _)));
-                let mixed =
-                    self.i >= from + 2 && num(self.i - 1) && num(self.i - 2) && num(self.i + 1);
-                if !mixed {
-                    return;
+            if let Some((Tok::Num(_), span)) = self.t.get(self.i) {
+                let (lo, hi) = (span.lo as usize, self.t[end - 1].1.hi as usize);
+                let to = lo + crate::expr::literal_len(&self.src[lo..hi]).unwrap_or(0);
+                self.i += 1;
+                while self.i < end && (self.t[self.i].1.lo as usize) < to {
+                    self.i += 1;
                 }
-                self.i += 2;
                 continue;
             }
-            if self.m_op(end, &['+', '-', '*', '^']).is_some() {
+            if self.m_op(end, &['+', '-', '*', '/', '^']).is_some() {
                 return;
             }
             match self.peek() {

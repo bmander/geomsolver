@@ -47,7 +47,7 @@ statement   ::= one of the forms in 1.3, ended by a newline or ';'
 comment     ::= '//' ... end of line  |  '/*' ... '*/'
 identifier  ::= [A-Za-z_][A-Za-z0-9_]*
 number      ::= decimal, exponent form allowed; `3 1/2` is a mixed fraction;
-                a unit may follow: 80mm  45deg  0.5rad  6"  1' 6 3/16"   (1.6)
+                a unit may follow: 80mm  45deg  0.5rad  6"  1' 6 3/16"  3/16"   (1.6)
                 and for a design table's values: 745.7W  48V  255rpm  0.85T  27.9Nm
 ```
 
@@ -507,7 +507,9 @@ c distance(1' 6 3/16") d            // one literal: spaces separate the parts, a
   the document had one.
 - A name takes its dimension from its value's unit, not its use: `w := 80` used as a length does
   not make `w` a length; `w := 80mm` does, as does a formal declared `Length`.
-- `3/16"` is a division; a lone fractional inch is `0.1875"` or `0 3/16"`.
+- `3/16"` is three sixteenths of an inch: a whole number over a whole number, written tight with
+  a unit straight after, is one literal (`1/2deg`, `1' 1/2"`). Across a space, `3 / 16"` is the
+  division it looks like, three over a length.
 - `pi` is dimensionless; `tau` and `turn` are one full turn; radians are written `* 1rad`.
 - **A design table's figures carry units too**: mass, time and current are bases beside length
   and angle, and derive the rest — `kg g s ms A mA Hz kHz rpm N kN Nm J W kW V mV kV ohm Pa kPa
