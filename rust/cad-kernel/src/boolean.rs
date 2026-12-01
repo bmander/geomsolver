@@ -3863,20 +3863,22 @@ fn stretch_in(c: &Curve,(lo,hi): Box3,pad: f64) -> Option<[f64;2]> {
 fn ends_on_one_another(curves: &[super::geom::Curve],crossed: &mut [Vec<V>],tol: f64) {
     use super::geom::Curve;
     for i in 0..curves.len() {
-        // a traced curve's ends, or an open spline's (a meeting given as several curves, one
-        // reaching another: a ring's sheet crossing into the tool beside the rim it touches along,
-        // `swept::rings::traces`)
-        let ends = match &curves[i] {
-            Curve::Traced(t) if !t.closed => [t.pts[0],t.pts[t.pts.len()-1]],
-            Curve::BSpline(b) if curves[i].period().is_none() && curves.len() > 1 => { let [t0,t1] = b.domain(); [b.point(t0),b.point(t1)] }
+        // a traced curve's ends, or an open spline's where it reaches another of the meeting's
+        // curves (a meeting given as several curves, one reaching another: a ring's sheet crossing
+        // into the tool beside the rim it touches along, `swept::rings::traces`) — a spline's end
+        // that reaches none is where the meeting leaves the faces, no crossing: taken as one, the
+        // half drum leaning to a turn's axis turned 100° left a cap's piece and its ring's unparted
+        // and was built 1% short (#880)
+        let (ends,reaching) = match &curves[i] {
+            Curve::Traced(t) if !t.closed => ([t.pts[0],t.pts[t.pts.len()-1]],false),
+            Curve::BSpline(b) if curves[i].period().is_none() && curves.len() > 1 => { let [t0,t1] = b.domain(); ([b.point(t0),b.point(t1)],true) }
             _ => continue,
         };
         for p in ends {
+            let on: Vec<usize> = (0..curves.len()).filter(|&j| j != i && distance(curves[j].point(curves[j].inverse(p)),p) <= 8.*tol).collect();
+            if reaching && on.is_empty() { continue }
             crossed[i].push(p);
-            for (j,c) in curves.iter().enumerate() {
-                if j == i { continue }
-                if distance(c.point(c.inverse(p)),p) <= 8.*tol { crossed[j].push(p) }
-            }
+            for j in on { crossed[j].push(p) }
         }
     }
 }
