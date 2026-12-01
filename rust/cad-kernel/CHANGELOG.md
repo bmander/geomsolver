@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A path of pieces with a screw among them is swept** (#880 K1): `swept::sweep` (and
+  `closed::closed`, `closed::cut_from`) took a path of pieces only where every piece was a slide or
+  a turn, and sent one with a screw among them to the road for any other motion, which refused a
+  bar. Where every piece is a constant twist, placed or not, and one is a screw, each piece is now
+  swept alone by the road that takes it, the sweeps united by the ordinary Boolean in the path's
+  order, and the union judged against the whole path. brep-bench's
+  `swept/square-thread-with-a-run-out` is one sweep and one cut, its workaround gone.
+
 - **The judge reads a hair either side of every face** (#880 K1): `swept::closed::judge` read a
   built solid at a jittered 8³ grid over its domain and at its cells' own points, so it read a
   wrong part only by its volume; it now also reads, at a 5 × 5 grid of each face's own points, a

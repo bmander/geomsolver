@@ -1438,6 +1438,7 @@ blank, in that order, by what the tool and the motion are:
 | a whole turn | convex, every face flat | the radii each slice holds turned once (`turned_whole`) | — |
 | a whole turn | any other | its shadow in a half-plane, revolved (`shadow::turned`); else as below | the arrangement's refusal |
 | a slide, a turn, a screw, a path of slides and turns | what the closed class reads | its candidates in closed form, one arrangement, kept by membership | `Unsettled`, `Budget`, `Wrong`, `Failed` |
+| a path of pieces, each a constant twist, a screw among them (#880 K1) | what each piece's road takes | each piece by its own road, the sweeps united by the Boolean, the union judged against the whole path (`closed::united`) | the first piece's refusal, `Failed` (a union), `Wrong` |
 | a slide, a turn or a screw | what the closed class refuses as `Curved` or `Folded` | the contact's road, trimmed by membership | the closed class's `Curved` or `Folded` |
 | any motion keeping a plane | a prism along its normal, or an upright tool of revolution | `planar_solid`, `upright` | as K2 below |
 | any other rigid motion | a convex solid of revolution / a polyhedron / a ring | K2's sheet (`patches`) / the general road / the ring road, then the tube road | `Curved`, `Folded`, `Returns`, and the road's own |

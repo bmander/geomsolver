@@ -2528,7 +2528,7 @@ fn two_sheets_meeting_a_cylinder_in_one_helix_split_it_once() {
 /// `b = asin(8/ρ)`): the helices reach `2 + 2kb` (the two pieces' reaches overlap, `k a < 1`), and
 /// their stretches total `4b − 4k a²`, the gap filled where a helix meets both. Each term is
 /// `∫ ρ f(ρ) dρ` in closed form.
-fn screwed_bar_volume(theta: f64) -> f64 {
+pub(crate) fn screwed_bar_volume(theta: f64) -> f64 {
     let k = BAR_LEAD/std::f64::consts::TAU;
     let root = |c: f64,r: f64| (r*r-c*c).sqrt();
     let acos = |c: f64,r: f64| r*r/2.*(c/r).acos()-c/2.*root(c,r);

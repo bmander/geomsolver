@@ -12,7 +12,9 @@
 //!    (`shadow::turned`);
 //! 2. **the arrangement**, a slide, a turn, a screw or a path of pieces of them whose tool the closed
 //!    class reads (`closed::reads`): its candidates in closed form, the box holding the sweep split
-//!    by them at once and classified by membership;
+//!    by them at once and classified by membership — but a path of pieces with a screw among them,
+//!    asked before the rest, is each piece by the road that takes it alone and the sweeps united by
+//!    the Boolean, the union judged against the whole path (#880 K1, `closed::united`);
 //! 3. **the contact's road**, a constant twist whose tool the closed class refuses as `Curved` or
 //!    `Folded` (`contacts::candidates`, trimmed by membership, `trim`);
 //! 4. **a motion keeping a plane**: a prism by its section's planar sweep (`planar_solid`), an

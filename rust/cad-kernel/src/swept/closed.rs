@@ -653,6 +653,9 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
     if let Some(blank) = blank {
         if let Some(cut) = super::pieces::cut(blank,tool,path,roll,bar,tol) { return cut }
     }
+    // a path of pieces with a screw among them (#880 K1): each piece's sweep by the road that takes
+    // it alone, united, and the union judged
+    if let Some(united) = united(tool,path,roll,bar,tol) { return cut_blank(united?,blank,tol) }
     // a whole turn of any tool (#880 Q1): its shadow in a half-plane through the axis, arranged
     // there and revolved, with no surface met in space (`shadow`) — where it is refused by what the
     // tool is or a reading it cannot settle, the arrangement below is asked; a build judged wrong,
@@ -694,6 +697,59 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
         }),
         built => built,
     }
+}
+
+/// **A path of pieces with a screw among them, its pieces' sweeps united** (#880 K1): the sweep over a
+/// roll made of stretches is the union of the sweeps over each (`member::Swept::member` reads it so),
+/// so each piece — a constant twist, or one taken up where the piece before it left the tool
+/// (`Trajectory::Placed`: the tool placed, then twisted) — is swept alone over the stretch of the
+/// roll it holds by the road that takes it (`build`, judged there), the sweeps united by the
+/// ordinary Boolean in the path's order, and the union judged against the whole path's membership.
+/// Two pieces' sweeps meet where they join: each holds the tool at the join pose, the one's end
+/// faces there the other's start faces, coplanar or co-surfaced where they touch — the Boolean's
+/// own meeting of one surface with itself. `None` where the path is no such path: not of pieces,
+/// a piece no constant twist, or every piece a slide or a turn — which the arrangement takes at once
+/// (`legs`), every piece's candidates in one box.
+fn united(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Option<Result<Brep,Unbuilt>> {
+    let Trajectory::Pieces(pieces) = path else { return None };
+    let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    // each piece over its stretch of the roll: its twist, and where it takes the tool up
+    let mut legs: Vec<(Screw,Option<Pose>,[f64;2])> = Vec::new();
+    for piece in pieces.pieces() {
+        let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
+        if !(hi > lo) { continue }
+        match piece.path {
+            Trajectory::Twist(s) => legs.push((s,None,[lo,hi])),
+            Trajectory::Placed {twist,at} => legs.push((twist,Some(at),[lo,hi])),
+            _ => return None,
+        }
+    }
+    if legs.iter().all(|(s,..)| s.is_slide() || s.is_turn()) { return None }
+    Some((|| {
+        let clock = crate::util::clock::Instant::now();
+        let mut out: Option<Brep> = None;
+        for (k,&(screw,at,over)) in legs.iter().enumerate() {
+            let placed = at.map(|q| tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}));
+            let swept = build(placed.as_ref().unwrap_or(tool),&Trajectory::Twist(screw),over,bar,tol,None)?;
+            if crate::timing() { eprintln!("closed: piece {k} of the path swept by {:?}",clock.elapsed()) }
+            out = Some(match out {
+                None => swept,
+                Some(o) => crate::boolean::combined(&o,&swept,crate::boolean::Op::Union,tol)
+                    .map_err(|e| Unbuilt::Failed(format!("piece {k} of the path: its sweep not united with those before it: {e}")))?,
+            });
+            crate::util::meter::go_on()?;
+        }
+        let out = out.ok_or(Unbuilt::Motion)?;
+        // judged against the whole path, over a box a tenth of its size past it
+        let solid = Solid::new(tool,bar,1.)?;
+        let swept = Swept::new(&solid,path,[a,b]);
+        let (lo,hi) = out.bounds();
+        let grow = 0.1*crate::util::space::distance(lo,hi)+tol;
+        let domain = crate::build::block(lo.map(|x| x-grow),hi.map(|x| x+grow))?;
+        judge(&out,&swept,&domain,None,&[],tol)?;
+        if crate::timing() { eprintln!("closed: the path's {} pieces united and judged by {:?}",legs.len(),clock.elapsed()) }
+        Ok(out)
+    })())
 }
 
 /// How far the box the road trims a sweep within is grown past the blank's, as a share of its

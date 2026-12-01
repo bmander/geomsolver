@@ -1137,7 +1137,21 @@ its sweep and passed by the judge until #880 K1 (the meetings at its joins, brep
 `tube_along_torus` and `tori_touching`), is built to its closed form `∫ (2ρL + πρ²) dz` to 1e-9
 (`swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`), its turn
 alone from the pose its path places it at to Pappus's
-(`swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`).
+(`swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`). **A path of pieces
+with a screw among them is its pieces' sweeps united** (#880 K1, `closed::united`): where every
+piece over the roll is a constant twist or one taken up where the piece before it left the tool
+(`Trajectory::Placed`), and one is no slide or turn, each is swept alone over its stretch of the
+roll by the road that takes it (`closed::build`, judged there; a placed one as the placed tool
+under its twist), the sweeps united in the path's order by the ordinary Boolean
+(`boolean::combined`, `Op::Union`) — the sweep over a concatenated roll being the union of the
+sweeps over its stretches, and two pieces meeting where both hold the tool at their join — and the
+union judged against the whole path's membership over a box a tenth of its size past it; cut from
+a blank, the union cut. A path of slides and turns alone stays on the one arrangement. Gate:
+`swept_door::a_square_thread_with_a_run_out_through_the_door_is_its_sweep` (slow tier), #886's bar
+screwed 990° about z rising 6 a turn and slid 3 straight out along its length: the union to the
+screw's closed form, the slide's new part and what of it the screw holds by a helix's entry into
+the bar's arc integrated over its section, to 1e-8, and cut from the rod to brep-bench's settled
+1364.02421385 and 822.6335769893.
 
 **A slide through a blank, by its shadow** (`swept::through`): what the closed class refuses as
 `Curved` or `Folded` under a slide that carries the tool from wholly before the blank to wholly past

@@ -272,6 +272,7 @@ fn bull_nose_along_line_arc_line() -> (Brep,Trajectory,f64,f64) {
 /// as that meridian alone (`ssi::tube_along_torus`, the crossing beside it left out; the solid
 /// kept whole is `the_judge_refuses_the_bull_nose_built_wrong`'s).
 #[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 16 s: three pieces' candidates on one arrangement")]
 fn a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep() {
     let (mill,path,end,apart) = bull_nose_along_line_arc_line();
     match sweep(&mill,&path,[0.,end],1e-7) {
@@ -329,4 +330,61 @@ fn a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep() {
     let apart = 0.5*PI*10.*section+own;
     let built = sweep(&mill,&bend.path,bend.over,1e-7).unwrap_or_else(|why| panic!("{why:?}"));
     assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against {apart}",volume(&built));
+}
+
+/// **A thread with a run-out through the door** (brep-bench `swept/square-thread-with-a-run-out`,
+/// #880 K1: a screw among a path's pieces): #886's bar `4 ≤ x ≤ 12, |y| ≤ 8, |z| ≤ 1` screwed about
+/// z rising 6 a turn from −90° to 900°, then slid 3 along −x straight back along its length, taken
+/// up where the screw left it — one path, one sweep: each piece's by its own road, united. Apart
+/// from the build: the screw's sweep in closed form (`swept_closed::screwed_bar_volume`, over 990°),
+/// the slide's the bar drawn out 3 more along its length (its outer `3 × 16 × 2` new, the rest the
+/// bar at the screw's end pose), less what of that new part the screw's sweep already holds. A
+/// point of it, `ρ` from the axis and `φ` round from −x, at height `z`, is held where the bar's
+/// poses a turn `δ ≥ 0` back from the end, lowered `kδ`, reach it: its arc at `ρ` is
+/// `acos(12/ρ) ≤ |α| ≤ asin(8/ρ)`, entered from `φ` (inside the end pose's `|α| < acos(12/ρ)`) at
+/// `δ = acos(12/ρ) − φ`, by when the bar has sunk `kδ`; so of `z ∈ [14, 16]` the screw holds the
+/// `2 − k (acos(12/ρ) − φ)` below, out to `ρ = √208`. Integrated over the new part's section by
+/// adaptive Simpson (to 1e-12). Cut from the rod of radius 5 and length 20, held to the bench's
+/// settled measures (three kernels to 4e-11).
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 40 s: the screw's arrangement, the union, the cut")]
+fn a_square_thread_with_a_run_out_through_the_door_is_its_sweep() {
+    use gcs_core::brep::trajectory::{Piece,Pose};
+    let bar = gcs_core::brep::build::block([4.,-8.,-1.],[12.,8.,1.]).unwrap();
+    let screw = Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:6.};
+    let screwed = [-90f64.to_radians(),900f64.to_radians()];
+    let join = screwed[1];
+    let slide = Screw {origin:[0.;3],axis:[-1.,0.,0.],ratio:0.,advance:3.};
+    let back = Pose {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],p:[3.*join/TAU,0.,0.]};
+    let path = Trajectory::pieces(vec![Piece {over:screwed,path:Trajectory::Twist(screw)},
+        Piece {over:[join,join+TAU],path:Trajectory::Placed {twist:slide,at:screw.pose(join).then(back)}}],1e-7,30.).unwrap();
+    let tol = gcs_core::brep::geom::tolerance(30.);
+    let built = sweep(&bar,&path,[screwed[0],join+TAU],tol).unwrap_or_else(|why| panic!("{why:?}"));
+    built.check(tol).unwrap();
+    // what of the new part the screw holds, over its section `−15 ≤ x ≤ −12, |y| ≤ 8`
+    let k = 6./TAU;
+    let held = |x: f64,y: f64| {
+        let rho = x.hypot(y);
+        if rho >= 208f64.sqrt() { return 0. }
+        let phi = (-y).atan2(-x);
+        (2.-k*((12./rho).acos()-phi)).clamp(0.,2.)
+    };
+    fn simpson(f: &dyn Fn(f64) -> f64,a: f64,b: f64,eps: f64) -> f64 {
+        fn step(f: &dyn Fn(f64) -> f64,a: f64,b: f64,fa: f64,fm: f64,fb: f64,whole: f64,eps: f64,depth: u32) -> f64 {
+            let m = 0.5*(a+b);
+            let (lm,rm) = (f(0.5*(a+m)),f(0.5*(m+b)));
+            let (left,right) = ((m-a)/6.*(fa+4.*lm+fm),(b-m)/6.*(fm+4.*rm+fb));
+            if depth == 0 || (left+right-whole).abs() <= 15.*eps { return left+right+(left+right-whole)/15. }
+            step(f,a,m,fa,lm,fm,left,0.5*eps,depth-1)+step(f,m,b,fm,rm,fb,right,0.5*eps,depth-1)
+        }
+        let (fa,fm,fb) = (f(a),f(0.5*(a+b)),f(b));
+        step(f,a,b,fa,fm,fb,(b-a)/6.*(fa+4.*fm+fb),eps,40)
+    }
+    let overlap = simpson(&|x| simpson(&|y| held(x,y),-8.,8.,1e-13),-15.,-12.,1e-12);
+    let apart = crate::swept_closed::screwed_bar_volume(screwed[1]-screwed[0])+3.*16.*2.-overlap;
+    assert!((volume(&built)-apart).abs() <= 1e-8*apart,"{} against {apart} (the screw's held {overlap})",volume(&built));
+    let rod = prism(&disc([0.;3],[0.,0.,1.],5.),0.,20.).unwrap();
+    let cut = combined(&rod,&built,Op::Cut,tol).unwrap();
+    let (v,a) = (volume(&cut),area(&cut));
+    assert!((v-1364.02421385).abs() <= 1e-6*1364.02421385 && (a-822.6335769893).abs() <= 1e-6*822.6335769893,"{v} {a}");
 }

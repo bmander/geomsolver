@@ -1162,7 +1162,7 @@ the entries moved were then run again through `swept::sweep` itself, at the door
 | swept/square-bar-screwed-partway-up-rod | pass, 1431.585739, 806.935173, 20.48 | pass, 1431.585739, 806.935173 | 34.99 | 0.13 | pass, 14.1 s | moved |
 | swept/square-bar-screwed-through-rod | pass, 1300.550211, 821.167152, 28.33 | pass, 1300.550211, 821.167152 | 58.79 | 0.23 | pass, 25.4 s | moved |
 | swept/square-thread-at-a-growing-lead | pass, 1324.478271, 808.437626, 29.89 | pass, 1324.478271, 808.437626 | 103.04 | 2.20 | pass, 53.9 s | moved |
-| swept/square-thread-with-a-run-out | pass, 1364.024204, 822.633564, 35.27 | pass, 1364.024206, 822.633565 | 59.92 | 0.44 | pass, 30.8 s | moved |
+| swept/square-thread-with-a-run-out | pass, 1364.024204, 822.633564, 35.27 | pass, 1364.024206, 822.633565 | 59.92 | 0.44 | pass, 30.8 s | moved; since #880 K1 one `swept::sweep` over the whole path (its pieces' sweeps united) and one cut, its workaround gone |
 | swept/straight-bevel-gear-cut-by-its-pinion | timeout, –, –, 301.02 | timeout, –, – | – | – | – | over 300 s — timeout by both (#1040) |
 | swept/tilted-box-pushed-aslant-through-plate | pass, 3546.370370, 2309.917226, 0.93 | pass, 3546.370370, 2309.917226 | 0.80 | 0.00 | pass, 0.5 s | moved |
 | swept/torus-screwed-through-a-tilted-rod | pass, 1460.630002, 791.563222, 18.25 | pass, 1460.630002, 791.563222 | 8.74 | 0.63 | pass, 5.9 s | moved |
