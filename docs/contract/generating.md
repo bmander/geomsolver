@@ -3606,14 +3606,47 @@ general:
 * **A window's cuts stand clear of every trim's chords** (`faces::windows`), not of its points
   alone: the thick one's trim beside the roll's end ran 0.07 of a radian in one chord, and its
   sheet's cuts stood inside it, across the trim, and the faces did not close.
-**Not yet answered: its time.** The sheets' depth's search takes 4 to 6 million certified covers
-(5 to 10 minutes on a loaded machine): along every rim, over the half of it the other end's torus
-does not cover, that torus stands inside the sheet by under 1e-3 — a near miss the length of the
-rim — and the depth's bound, Lipschitz in space (`Depth::bound`), clears a cell only once its reach
-is under the depth at its middle, so the search halves to cells as small as the gap, some 150 000
-to 400 000 to each half of each sheet. A bound with the depth's second order along the sheet (the
-gap's own scale, where the tangential part of the depth's gradient is small) would clear them at
-the band's width; not built. The bench runs these cases to 120 s.
+**Its time: the depth's bound from its second order** (`tube::Depth::second_order`, beside
+`Depth::bound`'s Lipschitz floor; gated by
+`swept_tumbles::the_depths_bound_holds_its_cells_beside_a_near_miss`). Along every rim, over the
+half of it the other end's torus does not cover, that torus stands inside the sheet by under 1e-3 —
+a near miss the length of the rim — and the Lipschitz floor `d(m) − within − reach` clears a cell
+only once its reach is under that gap: 5.2 and 6.2 million certified covers, 0.36 to 0.74 million
+cleared cells a half sheet. On a sheet or an end pose (no pinch, band or swallowtail disc), where
+the Lipschitz floor does not clear a cell, its depth is bounded from the second order: at each
+instant the tool's depth `D(y, τ) = g(M(τ)⁻¹ y) − r` has a unit gradient `n_τ` and a Hessian at most
+`K = max(1/g, 1/ρ)` (`g` the distance from the core circle, at least `r + min(0, d − within)` at
+every instant, less the reach; `ρ` from the axis, at least `R − g`, held above `R/2` over a window
+of the roll about the covering instant `τ_c`), so `D(x(u), τ) ≥ D(x(m), τ) + n_c · Δ − |n_τ − n_c| ϱ
+− K ϱ²/2`; `n_c · Δ` is bounded over the cell by the chart's rates (`Over::lambda`: the spine's or
+the end torus's first order at the middle, its bend — `|S_θθ| = R`, `|S_θt| ≤ Ω R`, `|S_tt|` from
+the middle's by its rates — and the tube's normal's turn); and the gradient turns over `δ` of the
+roll at most `(Ω + V/ρ) δ + (V_m δ + (A + V²/ρ) δ²/2)/g` — the point's motion across the meridian
+half-plane (`V_m`, its speed there at `τ_c`) at `1/g`, round the axis at `1/ρ`, the frame's spin
+`Ω`. Outside the window an instant loses at most the reach (1-Lipschitz). The far cover's least less
+that loss is proved over the middle's far stretches by the cover's own floors (`Tube::far_floor`),
+and the covering instant's own depth plus `λ + K ϱ²/2` is a ceiling. The cell's reach is no less
+than the chart's rates bound it (the nine points' chords fall short of its arcs), and the Lipschitz
+floor subtracts the cover's `within` (it did not: the reading is the least only to it). As the
+Lipschitz floor, both read the far cover of the middle's far stretches. Counts, the tube road alone
+(`tube_profile … build`, covers read and cleared cells by chart; the near-orthogonal pair on a
+loaded machine):
+
+| case | covers before → after | sheets' cleared cells before → after | volume (unchanged) | time before → after |
+|---|---|---|---|---|
+| near-orthogonal | 5 187 780 → 142 287 | 357 508 / 523 441 → 9 653 / 10 031 | 13.5124801990 | 352 s → 12.7 s |
+| near-orthogonal-thick | 6 184 367 → 154 163 | 361 626 / 735 112 → 12 140 / 12 652 | 27.0249150120 | 561 s → 15.6 s |
+| tumbling torus | 18 515 → 22 085 | 216 / 323 → 508 / 1 126 | 25.2750727787 | 3.4 s → 3.8 s |
+| half turn | 25 442 → 26 775 | 31 / 67 → 33 / 67 | 12.2377154878 | 4.3 s → 5.4 s |
+| eighty | 6 207 → 6 222 | 29 / 39 → 29 / 40 | 10.9393141712 | 1.6 s → 1.2 s |
+| full turn | 80 237 → 85 476 | 856 / 1 370 → 1 539 / 1 370 | 23.6738858153 | 15.3 s → 13.2 s |
+| thin | 152 488 → 153 076 | 574 / 8 821 → 750 / 8 787 | 0.6963027945 | 51.5 s → 47.5 s |
+| crossed forward | 60 395 → 73 942 | 278 / 1 208 → 278 / 1 209 | 16.6109998153 | 8.1 s → 11.2 s |
+| crossed reverse | 62 056 → 63 606 | 785 / 735 → 786 / 735 | 13.7898471844 → …845 | 16.8 s → 22.7 s |
+
+The crossed members are pinched (the second order is not read there): theirs is the Lipschitz floor's
+`within` alone. Where a reach proved over the cell is longer than the nine points' chords (the tumbling
+torus, the full turn) the cheap floor clears fewer cells, and the second order clears most of them.
 
 **A ring's sweep read for depth by sampling** (#942, the depth trim, `swept::depth::Sampled`:
 the reading for a path that encloses nothing, no proof; where the path encloses its motion,

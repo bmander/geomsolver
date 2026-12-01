@@ -23,6 +23,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   rack's road and refused there: a flank of its worm has points whose normal is square to the
   motion's change over the roll, touching at no instant, across which the crest corner's fan lies
   on the two rays outside its faces' instants. The worm wheel is built as before, to the bit.
+- **The tube road's depth bounded from its second order** (`tube::Depth::second_order`,
+  `Tube::far_floor`): where the Lipschitz floor does not clear a cell of a sheet or an end pose, its
+  depth is floored by the tool's depth's second order along the chart — the chart's rates over the
+  cell, the gradient's turn over the roll by the motion across the meridian, the far cover's least
+  less that loss proved over the cover's own stretches — and ceilinged by the covering instant's own
+  depth. Beside a near miss the length of a rim (the near-orthogonal tumbles) the search clears
+  cells at the band's width, not the gap's: 5.2 and 6.2 million certified covers fall to 142 000 and
+  154 000, the tube road 352 s and 561 s to 13 s and 16 s, their solids the same to the bit. The
+  Lipschitz floor now subtracts the cover's `within`, and its reach is no less than the chart's
+  rates prove.
 - **A face's mesh never folds on itself, and a boundary chord that sags across its face is halved**
   (#880): the mesher put a refining point at a triangle's middle even where the triangle was a few
   ulps thick, so the point rounded onto its side and the flips about the triangle of no area left
@@ -105,8 +115,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   follows, and the march stalled. A curve that fits short read evenly is fitted again where it
   misses, its spacing graded (a trim turning on a radius of 8e-5 in a run a unit long). The end
   poses' meeting ends at the vertex its end's role names, and a window's cuts stand clear of every
-  trim's chords, not its points alone. Both 12 faces, their volumes cadrs's to 1.5e-8 of themselves;
-  slow yet — the depth's search halves to the gap along a near miss the length of each rim.
+  trim's chords, not its points alone. Both 12 faces, their volumes cadrs's to 1.5e-8 of themselves.
 - **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
   a solid turned about where they cross the neutral plane until they lean from the pull by the
   angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone

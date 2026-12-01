@@ -66,11 +66,13 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 /// least was `depth::cover`'s reading alone; where that reading's error over the depth's slope
 /// passes the tolerance the least is now settled in its basin
 /// (`a_far_covers_least_is_settled_in_its_basin`), its trims moved within the tolerance, and it
-/// reads 1.9e-7 more, 1.1e-8 of itself.)
+/// reads 1.9e-7 more, 1.1e-8 of itself. Its depth's Lipschitz floor then made to subtract the
+/// cover's `within`, `Depth::bound`, the search halves a few cells more and the trims are traced
+/// from other seeds: 16.8400037258, 1.2e-8 less.)
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400038452,16.840004);
+    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400037258,16.840004);
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
@@ -222,6 +224,61 @@ fn a_far_covers_least_is_settled_in_its_basin() {
     assert!(least.f.abs()/slope > tol,"the point is off the zero, the test's premise");
 }
 
+/// **The depth's bound over a cell holds the depth at every point of it** (`tube::Depth::bound`,
+/// its second-order floor and ceiling, `Depth::second_order`): on the near-orthogonal tumble's two
+/// sheets beside each end of the roll and on its start pose, where the other end's torus stands a
+/// hair from the chart the length of its rim, 448 cells from a ten-thousandth to a fiftieth of a
+/// radian across, each bound's floor at or under the far cover's least read at 49 points of the
+/// cell (the reading a real depth, so at or above the least) and its ceiling at or above it less
+/// the reading's `within`. And the second order clears what the Lipschitz floor cannot: cells whose
+/// middle's far cover stands under its reach, held clear of nought — the search's halving to the
+/// gap's size, 4 to 6 million certified covers a sheet, was that.
+#[test]
+fn the_depths_bound_holds_its_cells_beside_a_near_miss() {
+    use gcs_core::brep::swept::depth::Reading;
+    use gcs_core::brep::swept::rings::Ring;
+    use gcs_core::brep::swept::tube::{Chart,Depth,Tube};
+    use gcs_core::brep::zero_set::Field;
+    let (tool,path,roll,tol) = near_orthogonal(0.08).sweep();
+    let ring = Ring::read(&tool).unwrap();
+    let tube = Tube::new(&ring,&path,roll).unwrap();
+    let [a,b] = roll;
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 11) as f64/(1u64 << 53) as f64 };
+    let (mut read,mut cleared) = (0,0);
+    for chart in [Chart::Sheet(1.),Chart::Sheet(-1.),Chart::End(0)] {
+        let field = Depth {tube:&tube,chart,within:tol,holes:&[]};
+        for k in 0..if let Chart::End(_) = chart { 64 } else { 192 } {
+            let w = 1e-4*200f64.powf(next());
+            let th = next()*std::f64::consts::TAU;
+            let c = match chart {
+                // (beside one end of the roll or the other, up to a fiftieth in from it)
+                Chart::Sheet(_) => { let t = if k%2 == 0 { a+0.02*next() } else { b-0.02*next()-w }; [[th,th+w],[t.max(a),(t+w).min(b)]] }
+                _ => { let p = next()*std::f64::consts::TAU; [[th,th+w],[p,p+w]] }
+            };
+            let Some(bound) = field.bound(c) else { continue };
+            let mid = [0.5*(c[0][0]+c[0][1]),0.5*(c[1][0]+c[1][1])];
+            if let Some((_,Reading::Far(cv))) = field.reading(mid) {
+                let x = tube.at(chart,mid).unwrap().x;
+                let chord = (0..3).flat_map(|i| (0..3).map(move |j| (i,j))).filter_map(|(i,j)|
+                    tube.at(chart,[c[0][0]+(c[0][1]-c[0][0])*i as f64/2.,c[1][0]+(c[1][1]-c[1][0])*j as f64/2.]))
+                    .map(|p| gcs_core::space::distance(p.x,x)).fold(0.,f64::max);
+                if bound.value.lo() > 0. && cv.depth-tol-chord <= 0. { cleared += 1 }
+            }
+            for i in 0..7 { for j in 0..7 {
+                let uv = [c[0][0]+(c[0][1]-c[0][0])*i as f64/6.,c[1][0]+(c[1][1]-c[1][0])*j as f64/6.];
+                let Some(v) = field.least(uv) else { continue };
+                read += 1;
+                assert!(bound.value.lo() <= v.f,"{chart:?} {c:?}: the floor {:e} over the depth {:e} at {uv:?}",bound.value.lo(),v.f);
+                assert!(bound.value.hi() >= v.f-tol,"{chart:?} {c:?}: the ceiling {:e} under the depth {:e} at {uv:?}",bound.value.hi(),v.f);
+            } }
+        }
+    }
+    eprintln!("{read} depths read in the cells, {cleared} cells cleared the Lipschitz floor would not");
+    assert!(read > 4000,"{read} depths read");
+    assert!(cleared > 0,"no cell cleared by the second order alone");
+}
+
 /// **The near-orthogonal tumble is built by the tube road** (brep-bench's
 /// `swept/tumbling-torus-near-orthogonal`): the ring road refuses it ("no cell of the arrangement
 /// is swept"), and the tube road builds it once a far cover's least is settled in its basin
@@ -231,7 +288,7 @@ fn a_far_covers_least_is_settled_in_its_basin() {
 /// names (`faces::met`). 12 faces, every face held to the sweep's boundary; its volume cadrs's
 /// (13.512480187) to 1.2e-8.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~5 min")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~40 s")]
 fn the_near_orthogonal_tumble_is_built_by_the_tube_road() {
     built(near_orthogonal(0.08),NEAR_ORTHOGONAL,13.512480187);
 }
@@ -247,7 +304,7 @@ const NEAR_ORTHOGONAL: f64 = 13.5124801990;
 /// not close. 12 faces, every face held to the sweep's boundary; its volume cadrs's (27.0249145939)
 /// to 4.2e-7, 1.5e-8 of itself.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~8 min")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~45 s")]
 fn the_thick_near_orthogonal_tumble_is_built_by_the_tube_road() {
     built(near_orthogonal(0.16),27.0249150120,27.0249145939);
 }
