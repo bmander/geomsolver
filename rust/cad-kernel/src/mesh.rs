@@ -658,8 +658,8 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     const NEW: u32 = 1<<31;
     // a face whose triangles beside an edge come out turned against it (a sheet folding along the
     // edge tighter than the edge's chord sags: a round rim screwed a short lead, against the wall its
-    // side sweeps) asks that edge's chords there halved, and every face is meshed again, a few times
-    // at most
+    // side sweeps), or whose boundary's chord sags past the bar across the face, asks that edge's
+    // chords there halved, and every face is meshed again, a few times at most
     let mut rounds = 0;
     let faces = loop {
     let faces = crate::util::par::indices(b.faces.len(),|fi| -> Result<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>),String> {
@@ -862,6 +862,11 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
                             }
                         }
                     };
+                    // a point is put only strictly inside its triangle: the middle of a triangle a
+                    // few ulps thick rounds onto its side, and split there it leaves a triangle of
+                    // no area that the flips about it turn over, the triangulation folded on itself
+                    let r = t2.tris[at].map(|v| t2.pts[v as usize]);
+                    if (0..3).any(|k| orient(r[k],r[(k+1)%3],p) <= 0) { continue }
                     put(&mut t2,&mut inside,&mut sag,at,p);
                     if s <= bar { turned += 1; }
                     added += 1;
@@ -879,19 +884,36 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
         let turned = turned_tris.len();
         // the chords of the face's edges those triangles stand on, each to be halved
         let mut splits: Vec<(usize,f64)> = Vec::new();
+        let halve = |splits: &mut Vec<(usize,f64)>,a: usize,z: usize| {
+            if a >= n || z >= n { return }
+            let (Some(ea),Some(ez)) = (on_edges.get(&ids[a]),on_edges.get(&ids[z])) else { return };
+            for &(e,i) in ea { for &(e2,j) in ez {
+                if e != e2 || i.abs_diff(j) != 1 { continue }
+                let ts = &samples[e].0;
+                let mid = 0.5*(ts[i]+ts[j]);
+                if !splits.contains(&(e,mid)) { splits.push((e,mid)) }
+            } }
+        };
         for &ti in &turned_tris {
             let t = t2.tris[ti];
-            for k in 0..3 {
-                let (a,z) = (t[k] as usize,t[(k+1)%3] as usize);
-                if a >= n || z >= n { continue }
-                let (Some(ea),Some(ez)) = (on_edges.get(&ids[a]),on_edges.get(&ids[z])) else { continue };
-                for &(e,i) in ea { for &(e2,j) in ez {
-                    if e != e2 || i.abs_diff(j) != 1 { continue }
-                    let ts = &samples[e].0;
-                    let mid = 0.5*(ts[i]+ts[j]);
-                    if !splits.contains(&(e,mid)) { splits.push((e,mid)) }
-                } }
-            }
+            for k in 0..3 { halve(&mut splits,t[k] as usize,t[(k+1)%3] as usize) }
+        }
+        // and each chord of the face's boundary that sags past the bar across it: its side in the
+        // face's parameters, lifted at its middle and quarter points (as `edge_params` reads a
+        // chord), off the chord in space by more than the bar — the straight side in the
+        // parameters running across a stretch of the net the edge does not, beside a fold or a
+        // near-pinch just outside the face, where the side's image twists out of every plane
+        // through the chord. No point inside mends it: each triangle against the side reads its
+        // twist again, thinner each time, until its middle rounds onto the side (the crossed tori's
+        // union, #880). So the chord is halved, as a turned triangle's is
+        if curved {
+            for l in &loops { for k in 0..l.len() {
+                let (a,z) = (l[k],l[(k+1)%l.len()]);
+                if a == z { continue }
+                let ((ua,pa,_),(uz,pz,_)) = (read(&mut at_point,&t2,a),read(&mut at_point,&t2,z));
+                let off = |x: f64| crate::util::space::segment_distance(f.surface.point([ua[0]+(uz[0]-ua[0])*x,ua[1]+(uz[1]-ua[1])*x]),pa,pz);
+                if [0.25,0.5,0.75].into_iter().any(|x| off(x) > bar) { halve(&mut splits,a,z) }
+            } }
         }
         // the new points, and the triangles (the three corners of the triangle about them all come
         // after the face's own, and are never inside)

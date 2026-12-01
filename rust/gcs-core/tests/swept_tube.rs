@@ -773,7 +773,12 @@ fn the_crossed_reverse_member_builds_by_the_tube_road() {
 /// crossed tumbling tori, each member built as the bench's runner builds it (`closed::ring`, its
 /// bar the tube's 250th and its tolerance the 50 000th) and combined at that tolerance
 /// (`boolean::combined`, as the runner asks). Each result `check`s, its mesh at the bench's bar holds
-/// its volume within a thousandth, and the three agree with the members' volumes:
+/// its volume within a thousandth and closes — every side used once each way, no triangle drawn
+/// twice, no facet off the surface by more than the bar (the union's face on the reverse member's
+/// sheet `−` once folded its triangulation on itself, 1124 triangles drawn again and 70 sides
+/// unmatched: a boundary chord whose side in the face's parameters twists past the bar, refined
+/// against until a middle rounded onto the side; `mesh::mesh_with` now halves such a chord) — and
+/// the three agree with the members' volumes:
 /// `|A ∪ B| + |A ∩ B| = |A| + |B|` and `|A − B| = |A| − |A ∩ B|` to 1e-7, the union's volume
 /// 25.7842683 to 1e-6. Refused before #1013's rules: a march round a swallowtail beside a cap's
 /// torus lapped for 780 s; the sheets' touch at the shared pose settled twice, 8.4e-6 apart, and a
@@ -804,6 +809,14 @@ fn the_crossed_members_combine() {
         let mv: f64 = m.tris.iter().map(|t| { let [p,q,r] = t.map(|i| m.pts[i as usize]);
             (p[0]*(q[1]*r[2]-q[2]*r[1])+p[1]*(q[2]*r[0]-q[0]*r[2])+p[2]*(q[0]*r[1]-q[1]*r[0]))/6. }).sum();
         assert!((mv/v[k]-1.).abs() <= 1e-3,"{op:?}: its mesh's volume {mv} against {}",v[k]);
+        let mut uses: std::collections::BTreeMap<(u32,u32),usize> = std::collections::BTreeMap::new();
+        for t in &m.tris { for j in 0..3 { *uses.entry((t[j],t[(j+1)%3])).or_default() += 1; } }
+        let open = uses.iter().filter(|(&(p,q),&n)| n != 1 || uses.get(&(q,p)) != Some(&1)).count();
+        let mut drawn: std::collections::BTreeSet<[u32;3]> = std::collections::BTreeSet::new();
+        let again = m.tris.iter().filter(|t| { let mut c = **t; c.sort(); !drawn.insert(c) }).count();
+        eprintln!("{op:?}: its mesh {} triangles, sag {:e} at the bar {bar:e}, {open} sides open, {again} drawn again",m.tris.len(),m.sag);
+        assert!(open == 0 && again == 0,"{op:?}: its mesh is not closed: {open} sides not used once each way, {again} triangles drawn again");
+        assert!(m.sag <= bar,"{op:?}: its mesh stands {:e} off its surface, past the bar {bar:e}",m.sag);
     }
     let [u,d,i] = v;
     assert!((u+i-va-vb).abs() <= 1e-7,"|A ∪ B| + |A ∩ B| − |A| − |B| = {:e}",u+i-va-vb);
