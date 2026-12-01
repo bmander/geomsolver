@@ -1069,6 +1069,7 @@ impl<'a> Walk<'a> {
         if let Some(info) = self.instances.last_mut().filter(|i| i.prefix == sc.owner) {
             info.path = instance_path.clone();
         }
+        self.bodies.insert(sc.owner.clone(), sc.clone());
         // an instance of a family of sets is the set, its formals bound (§6.21) —
         // and what its body makes without reading its point is the instance's,
         // made once here (F3)

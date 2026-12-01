@@ -195,7 +195,9 @@ numbers, or groups carrying numbers alone (no alias under the formal), each give
 (`Aff::free` none), a `flatten::Bound`: a key of its component, the datum of its frame its call is
 drawn in (`drawn_in`: `page` with no `in`, `frame` for the frame itself, a datum's path or a
 field past one, `origin.plane`; any other plane leaves it open) and its numbers by value, and
-the frame it stands in (`Lookup::stood_in`, `datum`'s).  A body a pass did not walk (the datums'
+the frame it stands in (`Lookup::stood_in`, `datum`'s), read at the body's own scope as the walk
+entered it (`Walk::bodies`) — so a body of nothing but calls, which emits no statement of its own,
+is bound and its `mirrored` read like any other (#1056).  A body a pass did not walk (the datums'
 pass) keeps what the pass that walked it said.  `program::bound::stamp`, last in `finish`, stamps
 each solid with the innermost closed instance its name is under — the key, its path in the body
 and which of the solids so named it is, the frame's index, and the turn of the one ring copy past
@@ -240,7 +242,8 @@ elaborates to the same solve.  `tests/mirrored.rs` is the gate
 (`an_images_planar_entities_hold_its_preimages_numbers`, `a_relation_outside_reads_the_image`,
 `a_mirrored_instance_placed_by_mates_is_held_wholly`, `what_a_reflection_cannot_be_made_of_is_refused`,
 `a_document_that_says_mirrored_prints_it_back`,
-`a_mirrored_bodys_dimension_is_laid_out_in_its_images_view`).
+`a_mirrored_bodys_dimension_is_laid_out_in_its_images_view`,
+`a_body_of_nothing_but_calls_is_mirrored_wholly`).
 
 **`claim { … }`, a claim with witnesses of its own (§9.7, [0.151], #460):** hoisted as an `in` body
 is (`parser::statements::witnessed`), the block minting a statement id of its own; `stamp_witness`

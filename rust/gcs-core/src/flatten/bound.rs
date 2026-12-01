@@ -20,19 +20,15 @@ impl<'a> Walk<'a> {
     /// whose call stands in a frame drawn in that frame or one of its datums.  Every other
     /// instance is its own binding, and evaluated as today.
     pub(super) fn bind_closed(&mut self, alias: &BTreeMap<String, String>) {
-        // where each body is read: the scope of the first statement it emits
-        let mut bodies: BTreeMap<&str, &Scope> = BTreeMap::new();
-        for (_, _, sc) in &self.out {
-            if sc.closed {
-                bodies.entry(sc.owner.as_str()).or_insert(sc);
-            }
-        }
-        // a body this pass did not walk (the datums' pass after the document's) keeps what the
-        // pass that walked it decided
+        // where each body is read: its own scope, whether or not it emits a statement of its own
+        // (one of nothing but calls emits none, and was left unbound, its `mirrored` unread) —
+        // and a body this pass did not walk (the datums' pass after the document's) keeps what
+        // the pass that walked it decided
+        let bodies = std::mem::take(&mut self.bodies);
         let look = self.look(alias);
         let bound: Vec<(usize, Option<Bound>)> = self.instances.iter().enumerate()
             .filter_map(|(n, info)| {
-                let sc = bodies.get(info.prefix.as_str())?;
+                let sc = bodies.get(&info.prefix)?;
                 Some((n, self.closed(info, alias).then(|| bound(&look, info, sc)).flatten()))
             })
             .collect();
