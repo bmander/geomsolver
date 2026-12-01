@@ -328,7 +328,7 @@ fn a_component_traced_in_a_curve_is_a_curves_body() {
 /// square placed, and with one height left out of each, a freedom a square, named.
 #[test]
 fn a_definition_seating_many_is_ranked_part_by_part() {
-    let doc = |n: usize, tall: bool| format!("\
+    let doc = |n: usize, height: &str| format!("\
 unit mm
 use std
 component Sq(x: Length) {{
@@ -340,7 +340,7 @@ component Sq(x: Length) {{
     a distance(1mm, along: right) b
     b level(up) a
     c := point hint((x + 1mm, 1mm))
-    {}
+    {height}
     c level(right) b
     e := point hint((x, 1mm))
     e level(up) c
@@ -353,14 +353,14 @@ component G() {{
   }}
 }}
 g := G()
-", if tall { "b distance(1mm, along: up) c" } else { "" });
+");
     // 240 unknowns, factored whole; 400, past the limit
     for n in [30, 50] {
-        let cs = classes(&doc(n, true));
+        let cs = classes(&doc(n, "b distance(1mm, along: up) c"));
         let a = named(&cs, "G").analysis.as_ref().unwrap();
         assert_eq!((a.unknowns, a.rank_here, a.rank), (8 * n, 8 * n, 8 * n), "{n} squares");
         assert!(a.freedoms.is_empty(), "{n} squares: {:?}", a.freedoms);
-        let cs = classes(&doc(n, false));
+        let cs = classes(&doc(n, ""));
         let g = named(&cs, "G");
         let a = g.analysis.as_ref().unwrap();
         assert_eq!((a.unknowns, a.rank), (8 * n, 7 * n), "{n} squares, each a height short");

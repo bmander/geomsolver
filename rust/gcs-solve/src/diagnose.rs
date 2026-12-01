@@ -68,7 +68,7 @@ mod numeric;
 mod solid_claims;
 mod witnessed;
 use numeric::{Gate, Numeric};
-pub use numeric::{null_by_parts, parts_null_spaces, removable_constraints};
+pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
 pub use solid_claims::{
     describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,

@@ -361,18 +361,18 @@ pub fn parts_null_spaces(sk: &Sketch) -> (SparseConditioned, usize, Vec<Vec<f64>
     (j, hard.len(), null, left)
 }
 
-/// **The motions the hard rows allow where `sk` stands, part by part** (#88, #1056): the null
-/// space of the conditioned Jacobian over its free columns, each vector `n_free` long, as
-/// `diagnose` reads it past `NUMERIC_MAX` — and nothing else, no dependency among the rows.  What
-/// a reading of one instance asks of a definition too large to factor whole
-/// (`boundary::rank_of`): the instance that seats two hundred others is two hundred small
-/// blocks, not the cube of all of them.
-pub fn null_by_parts(sk: &Sketch) -> Vec<Vec<f64>> {
-    let mut sys = System::new(sk);
-    let z = sys.z0(sk);
-    let j = sys.conditioned_sparse(&z);
-    let hard = sys.hard_rows();
-    parts::right_null(&j, &parts::order(&j, &hard))
+/// **The rank of the hard rows where `z` stands and the motions they allow** (#1056), read as
+/// `diagnose` reads them: factored whole up to `NUMERIC_MAX` free columns and part by part past
+/// it, with no dependency among the rows — each motion a column `n_free` long.
+pub fn rank_and_null(sys: &mut System, z: &[f64]) -> (usize, Mat) {
+    let n = sys.n_free;
+    if n <= NUMERIC_MAX {
+        let rn = sys.conditioned(z).rank_and_nullspace(RANK_TOL);
+        return (rn.rank.min(n), rn.null());
+    }
+    let j = sys.conditioned_sparse(z);
+    let null = parts::right_null(&j, &parts::order(&j, &sys.hard_rows()));
+    (n - null.len(), Mat::from_vec(null.len(), n, null.concat()).transpose())
 }
 
 /// `dependencies` false reads the rank and the null space alone: no left null space.

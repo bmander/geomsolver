@@ -536,7 +536,7 @@ keeps, read by `bounds_hold` on each probe's root, as the orientations are by `o
 other way finds none, and an axis a plane holds along a drawn line is sensed so by its row.  Not in `DRIFT`, which reads text alone;
 `parts::roots` is its gate's.  The classifier ranks an instance as the diagnosis ranks a drawing
 (#1056, `boundary::rank_of`): whole up to `NUMERIC_MAX` free columns and part by part past it
-(`diagnose::null_by_parts`), so the instance that seats two hundred others is two hundred small
+(`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
 blocks and `--lint` grows with the drawing, not with the cube of its largest definition
 (`a_definition_seating_many_is_ranked_part_by_part`).
 **The diagnosis is read through the parts** (#461 D1–D3, the diagnostic half of #455, from the flat
