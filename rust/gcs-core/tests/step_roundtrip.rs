@@ -1369,7 +1369,7 @@ fn a_drill_is_written_within_a_minute() { known("twist_drill/drill.sv","drill") 
 
 /// **The solid read, written again, is written within a minute.**
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 16 s: a ball's toolpath written twice")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 50 s: a ball's toolpath written twice, its folded faces read by columns")]
 fn a_solid_read_is_written_again_within_a_minute() { known("solid_sweeps/tight_ball.sv","block") }
 
 

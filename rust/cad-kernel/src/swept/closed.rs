@@ -1784,6 +1784,36 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
     // selection, no union, the candidates that bound nothing healed out of its faces
     let found = complex.cells()?;
     let cells = found.len();
+    // **a bounded cell holding a closed candidate's face on both sides, its members and the rest
+    // either side of it, is no one cell** (#880): a face of a closed solid parts its inside from its
+    // outside, so one cell holding it both ways is a piece the arrangement left unparted from its
+    // neighbours, a meeting it missed; where membership differs a hair either side of it, the cell
+    // straddles the swept boundary and no one point's membership is the cell's. (A sheet's piece —
+    // a patch run past what it bounds — is held so rightly, and so is a closed candidate's piece
+    // with membership one either side: the drum and the frustum slid aslant, the frustum screwed
+    // beside the axis, each built right.) Refused unsettled at the face: classified by its first
+    // point, the half drum turned 100° held a cell of 1.87 outside whole, 0.38 of it within the sweep
+    // round such faces, and was built 1% short past the judge's grid
+    let size = { let (lo,hi) = within.bounds(); crate::util::space::distance(lo,hi) };
+    let hair = (1e-4*size).max(64.*tol);
+    let operands: Vec<&Brep> = std::iter::once(within).chain(reach).chain(refs.iter().copied()).collect();
+    let closed: Vec<bool> = operands.iter().map(|b| b.uses().iter().all(|u| u.len() == 2)).collect();
+    let straddles = crate::util::par::indices(complex.b.faces.len(),|f| -> Option<V> {
+        if !matches!(complex.sides(f),Ok([x,y]) if x == y && x != 0) { return None }
+        if complex.origins[f].is_empty() || !complex.origins[f].iter().all(|o| closed.get(o.operand).copied().unwrap_or(false)) { return None }
+        let face = &complex.b.faces[f];
+        let at = complex.inner.get(f).copied().unwrap_or_else(|| {
+            let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(&complex.b,f);
+            face.surface.point([0.5*(u0+u1),0.5*(v0+v1)])
+        });
+        let n = face.outward(at)?;
+        let either = [add(at,scale(n,hair)),sub(at,scale(n,hair))].map(|q| swept.member(q).ok());
+        matches!(either,[Some(x),Some(y)] if x != y).then_some(at)
+    });
+    if let Some(at) = straddles.into_iter().flatten().next() {
+        if crate::debug() { eprintln!("closed: a face of the arrangement one cell holds on both sides parts members from the rest, at {at:?}") }
+        return Err(Unbuilt::Unsettled {at})
+    }
     if crate::timing() { eprintln!("closed: {cells} cells found in {:?}",clock.elapsed()) }
     // a cell a face of the reach bounds from outside it is outside the reach, which holds the sweep:
     // no member of it, and kept with nothing read (the reach is the complex's operand 1)

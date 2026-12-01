@@ -23,7 +23,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   rack's road and refused there: a flank of its worm has points whose normal is square to the
   motion's change over the roll, touching at no instant, across which the crest corner's fan lies
   on the two rays outside its faces' instants. The worm wheel is built as before, to the bit.
-
 - **A face's mesh never folds on itself, and a boundary chord that sags across its face is halved**
   (#880): the mesher put a refining point at a triangle's middle even where the triangle was a few
   ulps thick, so the point rounded onto its side and the flips about the triangle of no area left
@@ -46,6 +45,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `swept::door::sweep_meshed` takes the caller's. Of the 66 brep-bench entries that called
   `closed::cut_from`, 49 build through it and the Boolean to the same outcome, volume and area
   (docs/swept-solid-design.md §14); `cut_from` and `dispatch::sweep` are unchanged.
+- **A cell of a sweep's arrangement straddling the swept boundary is refused, and a given spline's
+  end is a crossing only where it reaches another curve** (#880, `swept::closed`'s `arranged`,
+  `boolean`'s `ends_on_one_another`): a bounded cell holding a closed candidate's face on both
+  sides, membership differing a hair either side of it, is a meeting the arrangement missed; classifying it by its
+  first point built the half drum leaning to a turn's axis turned 100° 1% short (38.214 against
+  38.592) past the judge's grid — now `Unbuilt::Unsettled` at the face. The cause: from 0.6.0 an open spline among a given meeting's curves was taken as crossed at its own
+  ends even where they reach no other (a level cap's meeting with a contact's turned surface,
+  ending where it leaves the faces), leaving a piece of the end pose's flat end and of its rim's
+  ring unparted. The half drum is built again, to its worked volume within 1e-9.
+- **A net's face whose use is its edge inverted beside the net's fold is read by columns**
+  (`props`): an inverted use stands `e / κ` off along the fold's way (`κ` the area factor, `e`
+  the edge's standing off the net), which Green's theorem reads through `G`; a folded sheet's face
+  read back from STEP with no pcurve written was 2.4e-5 off its flux so. Asked only where a
+  B-spline face's `Pcurve::Inverse` use passes below `geom::NEAR_FOLD`.
+- **The generating class reads a drafted corner by its conic** (`swept::read`'s `Tool::read`): a
+  spline edge between a plane and a cone, or two cones, is refused as a drafted corner only where
+  it is one quadratic span; a hypoid's crown space, whose cones about parallel axes meet in a
+  fitted spline, is admitted again.
 - **A plane's cut of a screwed sheet beside its pole is read on its patch, and a meeting's curve is
   dropped as far only by proof** (#880): where a plane through a screw's axis cuts the sheet a
   nearly radial line screws into, the cut's whole stretch on the patch can be a ten-thousandth of

@@ -1043,13 +1043,13 @@ fn a_half_drum_leaning_to_the_axis_turned_whole_closes_into_its_solid_of_revolut
 }
 
 /// **A half drum leaning to a turn's axis turned part of a turn is cut right or refused by name**
-/// (#780 L2, left open): turned 100°, the end of each rim's arc at the cut's edge — its path's
-/// point at an end pose, where the end's plane, the cut's, the rim's ring and the cut's lines'
-/// surfaces all pass — leaves a cell thinner than the mesh's sag can settle: refused
-/// (`Unbuilt::Unsettled`), never built wrong; built, its own volume and `Θ/2π` of its whole turn's
-/// (convex), membership and a Monte Carlo of the definition (`turned_part`).
+/// (#780 L2): turned 100°, the end of each rim's arc at the cut's edge — its path's point at an end
+/// pose, where the end's plane, the cut's, the rim's ring and the cut's lines' surfaces all pass —
+/// may leave a cell thinner than the mesh's sag can settle, or one the arrangement left unparted:
+/// refused (`Unbuilt::Unsettled`), never built wrong; built (as it is), its own volume and `Θ/2π` of
+/// its whole turn's (convex), membership and a Monte Carlo of the definition (`turned_part`).
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 35 s: a half drum turned 100°, refused where its arcs end")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 16 s: a half drum turned 100°, held to membership and a Monte Carlo")]
 fn a_half_drum_leaning_to_the_axis_turned_part_of_a_turn_is_cut_right_or_refused_by_name() {
     use gcs_core::brep::swept::closed::Unbuilt;
     let a = leaning();
@@ -1060,6 +1060,23 @@ fn a_half_drum_leaning_to_the_axis_turned_part_of_a_turn_is_cut_right_or_refused
         Err(Unbuilt::Unsettled {..}) => {}
         Err(e) => panic!("a half drum turned {PART}: {e:?}"),
     }
+}
+
+/// **A half drum leaning to a turn's axis turned part of a turn is built whole** (#880): the build
+/// of `…_is_cut_right_or_refused_by_name` alone, held to its own volume and `Θ/2π` of its whole
+/// turn's (`cut_drum_whole`, worked apart) to 1e-9. A given meeting's open spline whose end reaches
+/// none of the meeting's other curves (a level cap's meeting with a contact's turned surface, ending
+/// where it leaves the faces) was taken as crossed at that end (from 2026-11-08 to 2026-12-01): a
+/// piece of the end pose's flat end and of its rim's ring were left unparted, one cell held each on
+/// both sides and was classified outside whole, and the sweep was built 1% short (38.214 against
+/// 38.592) past the judge's grid. Such a cell is now refused (`Unsettled`), and the end no crossing.
+#[test]
+fn a_half_drum_leaning_to_the_axis_turned_part_of_a_turn_is_built_whole() {
+    let a = leaning();
+    let (tool,cut,_) = half_drum(a);
+    let built = closed(&tool,&turn(PART),[0.,1.],0.002,1e-6).unwrap_or_else(|e| panic!("a half drum turned {PART}: {e:?}"));
+    let expected = volume(&tool)+PART/TAU*cut_drum_whole(a,&drum_cuts(a,&[cut]),[-1.8,1.8]);
+    assert!((volume(&built)-expected).abs() <= 1e-9*expected,"a half drum turned {PART}: {} against {expected}",volume(&built));
 }
 
 /// **A leaning drum turned part of a turn builds through its given touches** (#810, item 5): with
