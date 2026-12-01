@@ -8,6 +8,22 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **The rack's road reads a face gear's worm within the ring it cuts, and says why it cannot build
+  it** (#880, `swept::generated`). **API:** `swept::trim::Reach::Turned` and `Reach::Sector` gain
+  `inner`, the radius of a hole about the axis (zero for none): the reach a ring, its solid the
+  ring's prism, a box within the hole not reaching it. The road reads within the blank's ring
+  (`closed::radial_least`, a lower bound on how near the blank comes to the observer's axis), takes a
+  thread whose band meets it in stretches each within the thread's length or wholly past an end
+  (`Thread::stretches`), reads a point of the endless thread as the thread's only where the slide
+  has carried it between the ends at its instant (`Rack::exists`), gives each run of elements its
+  own window of turns (`window_of`), and asks over each window that every face point touch at an
+  instant and every fan lie between its faces' instants (`touching`), refusing by name where not.
+  brep-bench's `swept/helicon-face-gear-hobbed-by-its-worm`, refused before by the general road as
+  curved at a corner of the worm's end (which no point of the ring ever meets), is now taken by the
+  rack's road and refused there: a flank of its worm has points whose normal is square to the
+  motion's change over the roll, touching at no instant, across which the crest corner's fan lies
+  on the two rays outside its faces' instants. The worm wheel is built as before, to the bit.
+
 - **A face's mesh never folds on itself, and a boundary chord that sags across its face is halved**
   (#880): the mesher put a refining point at a triangle's middle even where the triangle was a few
   ulps thick, so the point rounded onto its side and the flips about the triangle of no area left

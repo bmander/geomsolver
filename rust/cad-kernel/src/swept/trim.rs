@@ -80,19 +80,21 @@ pub struct Trim {
 
 /// **A region the sweep is wanted within** (`Trim::reach`): a box, or a cylinder about the motion's
 /// axis (`Turned`), which a screw, a turn or a slide about that axis carries onto itself, so that
-/// no point of the tool outside it ever enters it (`closed`'s contact road, cut from a blank).
+/// no point of the tool outside it ever enters it (`closed`'s contact road, cut from a blank) — or
+/// the ring of it farther from the axis than `inner`, which the motion carries onto itself too
+/// (the rack's road, its blank a face gear's ring: `swept::generated`).
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub enum Reach {
     /// The box from `lo` to `hi`.
     Box(V,V),
     /// The cylinder of radius `r` about the line through `o` along the unit `z`, from `span[0]` to
-    /// `span[1]` along it.
-    Turned { o: V,z: V,r: f64,span: [f64;2] },
-    /// **One sector of that cylinder**: the part between the half-planes through its axis
+    /// `span[1]` along it, less the cylinder of radius `inner` (none where it is zero).
+    Turned { o: V,z: V,inner: f64,r: f64,span: [f64;2] },
+    /// **One sector of that cylinder (or ring)**: the part between the half-planes through its axis
     /// at `from` and `from + pitch` radians about `z` from the unit `x` square to it — where a sweep
     /// a turn about the axis carries onto itself `count` times is wanted one copy at a time, its
     /// sides standing where the sweep is not.
-    Sector { o: V,z: V,x: V,r: f64,span: [f64;2],from: f64,pitch: f64 },
+    Sector { o: V,z: V,x: V,inner: f64,r: f64,span: [f64;2],from: f64,pitch: f64 },
 }
 
 impl Reach {
@@ -100,7 +102,7 @@ impl Reach {
     pub fn bounds(&self) -> (V,V) {
         match *self {
             Reach::Box(lo,hi) => (lo,hi),
-            Reach::Turned {o,z,r,span} | Reach::Sector {o,z,r,span,..} => {
+            Reach::Turned {o,z,r,span,..} | Reach::Sector {o,z,r,span,..} => {
                 let ends = span.map(|t| add(o,scale(z,t)));
                 // (a circle of radius `r` square to `z` reaches `r √(1 − z_k²)` along axis `k`)
                 let reach: V = std::array::from_fn(|k| r*(1.-z[k]*z[k]).max(0.).sqrt());
@@ -110,29 +112,43 @@ impl Reach {
     }
     /// Whether the box `b` comes within `r` of the region, `own` its box (`bounds`, read once by
     /// the caller): that box, and for the cylinder, no point of `b` farther than `r` past its side
-    /// (the box's nearest distance from the axis, read at its middle less its half diagonal).
+    /// (the box's nearest distance from the axis, read at its middle less its half diagonal), nor,
+    /// for a ring, every point of `b` farther than `r` within its hole (its farthest, read at its
+    /// middle plus its half diagonal).
     pub fn reaches(&self,own: (V,V),b: (V,V),r: f64) -> bool {
         if !crate::boolean::overlap(&b,&own,r) { return false }
         match *self {
             Reach::Box(..) => true,
             // (a sector's no nearer than its cylinder's: its candidates are one copy's, within it)
-            Reach::Turned {o,z,r: radius,..} | Reach::Sector {o,z,r: radius,..} =>
-                crate::geom::off_axis(scale(add(b.0,b.1),0.5),o,z)-0.5*distance(b.0,b.1) <= radius+r,
+            Reach::Turned {o,z,inner,r: radius,..} | Reach::Sector {o,z,inner,r: radius,..} => {
+                let (mid,half) = (crate::geom::off_axis(scale(add(b.0,b.1),0.5),o,z),0.5*distance(b.0,b.1));
+                mid-half <= radius+r && mid+half >= inner-r
+            }
         }
     }
     /// The region as a solid.
     pub fn solid(&self) -> Result<Brep,String> {
         match *self {
             Reach::Box(lo,hi) => crate::build::block(lo,hi),
-            Reach::Turned {o,z,r,span} => crate::build::prism(&crate::build::disc(o,z,r),span[0],span[1]),
-            Reach::Sector {o,z,x,r,span,from,pitch} => {
+            Reach::Turned {o,z,inner,r,span} => {
+                let mut ring = crate::build::disc(o,z,r);
+                if inner > 0. { ring.loops.extend(crate::build::disc(o,z,inner).loops) }
+                crate::build::prism(&ring,span[0],span[1])
+            }
+            Reach::Sector {o,z,x,inner,r,span,from,pitch} => {
                 use crate::build::{Profile,ProfileEdge};
                 let y = crate::util::space::cross(z,x);
                 let dir = |a: f64| add(scale(x,a.cos()),scale(y,a.sin()));
-                let (p0,p1) = (add(o,scale(dir(from),r)),add(o,scale(dir(from+pitch),r)));
+                let at = |a: f64,rho: f64| add(o,scale(dir(a),rho));
                 let frame = crate::geom::Frame::new(o,z,dir(from));
-                let profile = Profile {origin:o,normal:z,names:Vec::new(),loops:vec![vec![ProfileEdge::Line {a:o,b:p0},
-                    ProfileEdge::Arc {frame,r,span:Some([0.,pitch])},ProfileEdge::Line {a:p1,b:o}]]};
+                let arc = |rho: f64| ProfileEdge::Arc {frame,r:rho,span:Some([0.,pitch])};
+                // (a ring's sector closed by its inner arc; a cylinder's by the axis)
+                let walk = if inner > 0. {
+                    vec![ProfileEdge::Line {a:at(from,inner),b:at(from,r)},arc(r),ProfileEdge::Line {a:at(from+pitch,r),b:at(from+pitch,inner)},arc(inner)]
+                } else {
+                    vec![ProfileEdge::Line {a:o,b:at(from,r)},arc(r),ProfileEdge::Line {a:at(from+pitch,r),b:o}]
+                };
+                let profile = Profile {origin:o,normal:z,names:Vec::new(),loops:vec![walk]};
                 crate::build::prism(&profile,span[0],span[1])
             }
         }

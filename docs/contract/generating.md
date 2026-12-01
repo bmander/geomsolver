@@ -2251,17 +2251,29 @@ itself — every face a screw's sheet of one generator (`Blend` under `Carry::Sc
 one rise, or a plane square to it, the generators one closed loop (`Thread::read`) — turned about
 that line (or screwed) seen from a turn is the endless thread slid along it at `δ = α − kρ`, wherever
 its ends play no part: the cylinder about its axis holding it meets the reach (a cylinder about the
-observer's axis, square to the thread's) within its length, read in closed form
-(`Thread::ends_clear`). Under the slide seen from the turn `n · V_t(x)` is affine in the roll, so each
+observer's axis, square to the thread's — or the ring of it past the blank's hole, `trim::Reach::Turned`'s
+`inner`, as near the axis as the blank comes less `HUGGED` of it, `closed::radial_least`) in one
+stretch along the thread's axis or two, each within its length or wholly past an end, one within,
+read in closed form (`Thread::stretches`, `Thread::ends_clear`). A point of the endless thread is
+the thread's only where the slide has carried it, at the instant it touches, between the ends
+(`Rack::exists`); no other is read as reaching. So the helicon's worm, its end at the plane through
+the face gear's axis (x = 0) within the cylinder the ring stands in but not within the ring, the
+band's stretch in the ring beside it wholly past that end, is the road's. Under the slide seen from the turn `n · V_t(x)` is affine in the roll, so each
 point of a face touches at one instant, read from the two twists at the roll's ends
 (`Rack::contact`), and a face's sheet is that point carried there, `M(t(x)) x`, exact at every point,
 nothing traced; a convex corner's fan is its point carried between the instants its two faces touch
 there, tangent to each face's sheet along that face's rail. Asked only where the roll is whole turns
 of the observer and whole leads of the slide (so the sweep is the endless motion's, no end pose
 bounds it, and the turn a lead on, `O(L/δ)`, carries the sheets of one tooth of the rack onto the
-next's) and the observer a turn. One tooth's elements that reach the reach in one window of the
-screw's turn (a point sliding along itself at no instant, its normal square to the rate, reaches
-nothing) are one candidate: fitted at degree 5 within a quarter of the tolerance on one grid along
+next's) and the observer a turn. Each run of one tooth's elements that reach the reach, in the
+section's order, over its own window of the screw's turn — the shortest arc of the period holding
+every turn at which one of them reaches (`generated::window_of`; a point sliding along itself at no
+instant, its normal square to the rate, reaches nothing) — is one candidate, asked first that over
+its window every point of each of its faces touches at an instant (the slope of `n · V` over the
+roll of one sign across the face: where it crosses zero the point touches at no instant and the
+sheet runs off along the endless roll) and each fan's two faces' slopes are of one sign (else the
+fan lies on the two rays outside its faces' instants, not between them), refused by name at a
+witness where not (`generated::touching`, read at `PREMISES` turns and points): fitted at degree 5 within a quarter of the tolerance on one grid along
 them — each element's sites across it and the run's along it halved only where a point between two
 misses, then graded so no span is more than twice a neighbour (`generated::refined`) — each two
 sharing their rail as one curve. **Charted by the observer's slices** (`generated::Slices`, as
@@ -2292,11 +2304,28 @@ about the observer's axis within the reach, read at its sheets' exact points, sp
 `CLEAR` of it either way, the copy is trimmed within its sector (`trim::Reach::Sector`), cut from the
 blank's sector (only where every face of the blank is one the turn keeps, `pattern::kept_by_turns`,
 the pattern's own test) and patterned round (`closed::sector_cut`); otherwise every copy is trimmed
-at once. The cylinder it reads within is the general road's (`closed::turned_reach`). `closed::k2` asks it
+at once. The cylinder it reads within is the general road's (`closed::turned_reach`), less the blank's
+hole where it has one (`closed::radial_least`: a lower bound, read off coaxial cylinders, coaxial
+cones' and square planes' edges, a plane the axis pierces — its loops winding about the axis's foot —
+and any other face reading zero). `closed::k2` asks it
 before anything else (a tool no thread, a motion no rack to it, or ends in the reach, is not its:
 `None`). Gates: `swept_generated::each_sheet_of_a_tooth_space_lies_on_the_worm_wheels_boundary`
 (a point of each of one tooth space's five sheets within the wheel read by the sweep's own
-membership a hair either side), `a_thread_whose_ends_reach_the_wheel_is_left_to_the_other_roads`; brep-bench's
+membership a hair either side), `a_thread_whose_ends_reach_the_wheel_is_left_to_the_other_roads`,
+`a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_never_touches` (the
+helicon's worm left to the others within the whole cylinder, taken within the ring and refused there
+by `touching`). **The helicon is not built** (`the_helicon_face_gear_is_hobbed_whole_by_its_worm`,
+ignored): its worm's crest and root touch only at x = 0, where the gear moves along the worm (their
+normals square to its axis), so its tooth space's floor is the crest corners' fans; and within the
+first run's window a flank has points whose normal is square to the motion's change over the roll,
+touching at no instant, across which the crest corner's fan turns to the two rays outside its
+faces' instants — no chart over the screw's turn holds it. The general statement this road is a
+case of charts by the thread's stations (the contact's place along the thread's axis, which the
+reach bounds): there every sheet is bounded and each fan runs between the turns at which its faces'
+`n · V` change sign at the station. Not built. Its volume made apart from the build: cadrs's
+18610.42262365402, and a Monte Carlo of the definition (each point's search over the roll marched
+by steps its violation over a bound on its rate allows), 18610.72 ± 0.46 over nine million jittered
+points, 1.6e-5 from cadrs's. brep-bench's
 `worm-wheel-hobbed-by-its-worm` is built (`the_worm_wheel_is_hobbed_whole_by_its_worm`, 9 s in the
 test profile: its volume and area cadrs's within 1.8e-9 and 3.1e-9, its 182 faces), built and
 written as STEP in 1.6 s on four cores, 12.7 MB (29 s and 108 MB before membership read a point's
