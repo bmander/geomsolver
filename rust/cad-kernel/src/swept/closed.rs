@@ -1772,10 +1772,16 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::bo
 /// How many points of the domain each way a built solid is judged at (`judge`).
 const JUDGED: usize = 8;
 
+/// How many stretches of each face's parameters each way its points beside it are read at
+/// (`judge`): the grid's `(BESIDE − 1)²` points inside, those on the face.
+const BESIDE: usize = 6;
+
 /// **The built solid judged by the sweep's definition** (#777 V2, the design bible's fourth
 /// principle: built correctly or refused with a witness, never built wrong): at seeded points of
-/// the domain — a jittered grid over its box, and the cells' own points past the one each was
-/// classified by (`witnesses`) — the solid's exact point location (`query::Located`, V1) read
+/// the domain — a jittered grid over its box, the cells' own points past the one each was
+/// classified by (`witnesses`), and a hair either side of each face of the solid at a grid of the
+/// face's own points (#880 K1: a wrong face is read wherever it stands, a wrong part of the solid
+/// not only by its volume) — the solid's exact point location (`query::Located`, V1) read
 /// against the swept set's membership (`member::Swept::member`): built alone, inside the solid
 /// exactly where the point is a member; cut from a blank, inside exactly where the blank holds it
 /// and it is no member. A point either reading cannot settle (on the boundary, or within the tool
@@ -1805,6 +1811,24 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     points.extend_from_slice(witnesses);
     // (the grid is within the domain's box; a blank is the domain cut from, read as the blank)
     let solid = Located::new(built,tol);
+    // **and its boundary judged where it stands** (#880 K1): a face of the built solid lies on the
+    // swept boundary (or the blank's), so a hair inside it the sweep holds the point and a hair
+    // outside it does not — read at a grid of each face's own points, each a hair either way along
+    // its outward normal, against membership as every other point is. The grid over the domain
+    // reads a wrong part by its volume, at about one point in 64 000 of the bull nose's box; a
+    // wrong face is read wherever it is (a corner's slide parted from a turn's torus nowhere, 0.35
+    // of 1524 too much at each join, its faces a plane carried down past the corner's round)
+    let size = { let (lo,hi) = built.bounds(); crate::util::space::distance(lo,hi) };
+    let hair = (1e-4*size).max(64.*tol);
+    let beside = crate::util::par::indices(built.faces.len(),|fi| -> Vec<V> {
+        let f = &built.faces[fi];
+        let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
+        let at = |i: usize,n: usize,a: f64,b: f64| a+(b-a)*i as f64/n as f64;
+        (1..BESIDE).flat_map(|i| (1..BESIDE).map(move |j| [at(i,BESIDE,u0,u1),at(j,BESIDE,v0,v1)]))
+            .map(|uv| f.surface.point(uv)).filter(|&p| solid.face_place(fi,p) == Place::In)
+            .filter_map(|p| f.outward(p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
+    });
+    points.extend(beside.into_iter().flatten());
     let blank = blank.map(|b| Located::new(b,tol));
     let within = within.then(|| Located::new(domain,tol));
     let readings = crate::util::par::map(&points,|&p| -> Option<(V,bool)> {
@@ -1839,8 +1863,6 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // points as the right one does, but its volume is off: the ring's sweep came out at 3.38 of
     // 25.13 with every point placed right) — each face read on its own across the cores, the first
     // turned in the faces' order refused (#780 R4)
-    let size = { let (lo,hi) = built.bounds(); crate::util::space::distance(lo,hi) };
-    let hair = (1e-4*size).max(64.*tol);
     // (each face: turned, with the point a hair in; or read facing out, a hair out out and a hair
     // in in; or neither settled)
     let turned = crate::util::par::indices(built.faces.len(),|fi| -> Option<Result<(),V>> {

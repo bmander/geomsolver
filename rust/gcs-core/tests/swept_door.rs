@@ -230,15 +230,13 @@ fn a_tool_with_no_face_or_a_roll_not_finite_is_refused_by_the_door() {
     assert!(matches!(sweep(&ball,&slide([1.,0.,0.]),[0.,f64::NAN],1e-6),Err(Unbuilt::Failed(_))));
 }
 
-/// **A bull nose along a line, an arc and a line** (brep-bench `bull-nose-along-line-arc-line`): the
-/// door, asking `closed`'s one arrangement of every piece's candidates, returns a solid 0.70 larger
-/// than the sweep, `∫ (2 ρ L + π ρ²) dz` = 1523.4743949857755 (the mill's radius `ρ(z)` over its
-/// height, `L` = 40 + 5π the axis's path: the arc's radius 10 past the mill's 2, nothing
-/// overlaps), which its judge does not catch — the turn alone is refused `Wrong` near the first join
-/// at the corner's height. The bench's entry stays on `cut_from`, whose pieces are cut one by one.
-#[test]
-#[ignore = "built wrong by closed's arrangement of a path of pieces (#880 T6): 1524.1757 against 1523.4744"]
-fn a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep() {
+/// brep-bench's bull-nose mill (radius 2 from 1.5 below the origin to 5 above it, its bottom corner
+/// rounded to 0.5, upright about the origin), the path of pieces it is carried along — a line along
+/// x to (20, 0), a quarter turn of radius 10 about the vertical line through (20, 10), a line along
+/// y to (30, 30), each at unit speed — the roll's end, and the swept volume made apart:
+/// `∫ (2 ρ L + π ρ²) dz` = 1523.4743949857755 (the mill's radius `ρ(z)` over its height, `L` =
+/// 40 + 5π the axis's path: the arc's radius 10 past the mill's 2, nothing overlaps).
+fn bull_nose_along_line_arc_line() -> (Brep,Trajectory,f64,f64) {
     use gcs_core::brep::build::{Profile,ProfileEdge,revolve};
     use gcs_core::brep::geom::Frame;
     use gcs_core::brep::trajectory::{Piece,Pose};
@@ -257,16 +255,57 @@ fn a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep() {
     let end = bends[1]+20.;
     let second = taken_up(bend,along_x.pose(bends[0]),bends[0]);
     let third = taken_up(along_y,second.pose(bends[1]).unwrap(),bends[1]);
-    let tol = 1e-7;
     let path = Trajectory::pieces(vec![Piece {over:[0.,bends[0]],path:Trajectory::Twist(along_x)},Piece {over:bends,path:second},
-        Piece {over:[bends[1],end],path:third}],tol,80.).unwrap();
+        Piece {over:[bends[1],end],path:third}],1e-7,80.).unwrap();
     let apart = {
         let l = 40.+5.*PI;
         let (rho,rho2) = (12.+0.75+PI/16.,24.+1.125+3.*PI/16.+0.125*2./3.);
         2.*rho*l+PI*rho2
     };
-    match sweep(&mill,&path,[0.,end],tol) {
-        Ok(built) => assert!((volume(&built)-apart).abs() <= 1e-6*apart,"{} against {apart}",volume(&built)),
+    (mill,path,end,apart)
+}
+
+/// **A bull nose along a line, an arc and a line** (brep-bench `bull-nose-along-line-arc-line`): the
+/// door, asking `closed`'s one arrangement of every piece's candidates, built a solid 0.70 larger
+/// than the sweep, which its judge passed (`the_judge_refuses_the_bull_nose_built_wrong` keeps it
+/// whole and refuses it); the judge now refuses it `Wrong` beside the first join.
+#[test]
+#[ignore = "refused Wrong by closed's arrangement of a path of pieces (#880 K1): the meeting at each join"]
+fn a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep() {
+    let (mill,path,end,apart) = bull_nose_along_line_arc_line();
+    match sweep(&mill,&path,[0.,end],1e-7) {
+        Ok(built) => assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against {apart}",volume(&built)),
         Err(why) => panic!("{why:?}"),
+    }
+}
+
+/// **The judge refuses the bull nose built wrong** (#880 K1, the epic's first rule): the solid the
+/// arrangement built along the line, the arc and the line before the crossing of a corner's cylinder
+/// and a turn's torus was met (`swept_door/bull-nose-built-wrong.json`, this kernel's own B-rep
+/// written whole: 1524.1757 where the sweep is 1523.4744, valid and closed), judged again apart from
+/// its build with no witness of its cells — refused `Wrong` at a point a hair inside a face of it
+/// that membership holds outside the sweep: the plane of the first slide's inner side carried down
+/// past its corner's round, from the turn's ring torus to the join. Its grid over the domain alone
+/// passed it: the 0.70 too much is one part in 64 000 of the box.
+#[test]
+fn the_judge_refuses_the_bull_nose_built_wrong() {
+    use gcs_core::brep::swept::closed::judge;
+    use gcs_core::brep::swept::{dump,member};
+    let (mill,path,end,apart) = bull_nose_along_line_arc_line();
+    let text = include_str!("swept_door/bull-nose-built-wrong.json");
+    let wrong = dump::read(text).unwrap();
+    let tol = 1e-7;
+    wrong.check(tol).unwrap();
+    assert!((volume(&wrong)-1524.1757357816714).abs() <= 1e-9*apart && volume(&wrong)-apart > 0.7,"{}",volume(&wrong));
+    let (lo,hi) = wrong.bounds();
+    let domain = gcs_core::brep::build::block(lo.map(|x| x-2.),hi.map(|x| x+2.)).unwrap();
+    let solid = member::Solid::new(&mill,door::bar(&mill),1.).unwrap();
+    let swept = member::Swept::new(&solid,&path,[0.,end]);
+    match judge(&wrong,&swept,&domain,None,&[],tol) {
+        Err(Unbuilt::Wrong {at,held:true}) => {
+            // (a point the solid holds and the sweep, read finely over the roll, leaves out)
+            assert!(swept.member(at) == Ok(false),"{at:?}");
+        }
+        other => panic!("the wrong solid judged {other:?}"),
     }
 }
