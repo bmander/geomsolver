@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A plane face sliding in its own plane at an instant, on the general road** (#1040,
+  `swept::general::sliding`): where a face's normal lies along the motion's axis and the face moves
+  nowhere off its plane, its `n · v` nought all over it, the instant is found per face (its line's
+  way turning over there), the roll cut there, each side's reading at the instant taken as its limit
+  — the face's `n · v` its first rate, its fold its third — its wall parted there, and the face posed
+  there a candidate of its own, given its meetings; refused by name where a face slides over a
+  stretch of the roll. A stretch's end whose whole line's fold passes at once (a plane through a
+  fixed point of the motion) has its kept part read a grain within. brep-bench's straight bevel gear
+  cut by its pinion, which hung halving its caps' walls toward the instant until its memory ran out,
+  now reads its candidates and is refused in its trim ("a family has a hole in no piece"); not yet
+  built.
 - **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
   a solid turned about where they cross the neutral plane until they lean from the pull by the
   angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone
