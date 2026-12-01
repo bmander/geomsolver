@@ -844,6 +844,10 @@ struct Walk<'a> {
     /// `resolve::Lazy` last read (only ever added to, so brought up to date from there).
     alias_keys: std::cell::RefCell<(usize, BTreeMap<String, Vec<usize>>)>,
     instances: Vec<InstanceInfo>,
+    /// Each instance's body this pass walked, by its prefix: the scope it is read in, which
+    /// `bind_closed` reads its frame by — a body of nothing but calls emits no statement of its
+    /// own to read it from (#1056).
+    bodies: BTreeMap<String, Scope>,
     /// The developments met, their sets resolved once every set is known (#645).
     developing: Vec<developable::Pending>,
     /// The developments resolved — see `Expansion::developed`.
@@ -1259,6 +1263,7 @@ impl<'a> Walk<'a> {
             listed: Vec::new(),
             alias_keys: Default::default(),
             instances: Vec::new(),
+            bodies: BTreeMap::new(),
             sym,
             file_vals: Default::default(),
             module_vals: vec![None; prog.modules.len()],

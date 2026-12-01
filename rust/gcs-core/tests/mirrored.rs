@@ -359,6 +359,32 @@ fn a_body_built_of_a_mirrored_solid_reads_it_reflected() {
     assert!((vc - ve).abs() <= 1e-9 * vc, "{vc} against {ve}");
 }
 
+/// A body of nothing but calls is mirrored as any other (#1056): it emits no statement of its
+/// own, and was once left unbound, its `mirrored` dropped without a word, so a solid made in an
+/// instance it calls was published where its preimage stands.
+#[test]
+fn a_body_of_nothing_but_calls_is_mirrored_wholly() {
+    let outer = format!("{PLATE}component Outer() {{\n  n := Plate(w: 30mm, d: 20mm, h: 5mm)\n}}\n");
+    let src = doc(&outer, "right := Plate(w: 30mm, d: 20mm, h: 5mm)\n\
+                           left := Outer() mirrored(side)\n");
+    let (e, sk) = solved(&src);
+    let (r, l) = (solid(&e, "right.body"), solid(&e, "left.n.body"));
+    let binding = sk.solids[l].binding.as_ref().unwrap();
+    assert_eq!((binding.mirror, binding.at.as_str()), (Some(0), "left."));
+    let (right, left) = (sk.exact_solid(r).unwrap(), sk.exact_solid(l).unwrap());
+    assert_eq!(corners(&left), reflected(corners(&right), 0));
+    // and what it draws, read from outside, is the image
+    let (q, p) = (crate::common::at_path(&e, "left.n.a"), image(&e, "left.n.a"));
+    let (wq, wp) = (sk.world_point(q.i()), sk.world_point(p.i()));
+    assert!((wp[0] + wq[0]).abs() < 1e-12 && (wp[1] - wq[1]).abs() < 1e-12
+            && (wp[2] - wq[2]).abs() < 1e-12, "{wp:?} is not {wq:?} reflected");
+    // one given an entity is refused, as a body with statements of its own is
+    refused(&doc("component Lug(o: point) {\n  in std.front {\n    a := point\n    \
+        a offset(dx: 1mm, dy: 1mm) o\n  }\n}\ncomponent Pair(o: point) {\n  m := Lug(o)\n}\n",
+        "in std.front {\n  p := point\n  fix((0, 0)) p\n}\nleft := Pair(p) mirrored(front)\n"),
+        "E112", "a closed one", "p");
+}
+
 /// A mirrored body's dimension is laid out in its image's view: the view its image's points are
 /// drawn in, not the preimage's.
 #[test]
