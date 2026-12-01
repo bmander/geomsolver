@@ -387,6 +387,11 @@ pub trait System<const N: usize> {
     /// search reads its ends as touches — the caller settles the run as one meeting — and reads no
     /// box within it again. By default none is proved.
     fn run(&self,_x: [f64;N]) -> Option<[f64;2]> { None }
+    /// **Whether the system proves the box holds no root by a reading of its own**, besides `F`'s
+    /// enclosure: a condition every root meets that fails over the whole box (a point of a sheet's
+    /// offset stands exactly its distance off the sheet, where the offset's own enclosure cannot
+    /// tell it off a curve on the sheet at the sheet's pole). By default none.
+    fn excluded(&self,_bx: &[[f64;2];N]) -> bool { false }
 }
 
 /// **A system from its parts**, for a caller that writes its readings apart: `over` encloses `F`
@@ -606,6 +611,7 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
             let g = GROW*(bx[k][1]-bx[k][0]);
             [(bx[k][0]-g).max(domain[k][0]),(bx[k][1]+g).min(domain[k][1])]
         });
+        if sys.excluded(&grown) { continue }
         match test.read(sys,&grown) {
             Verdict::Off => continue,
             Verdict::One {within,unique} => match test.settle(sys,within) {

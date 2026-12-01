@@ -31,6 +31,9 @@
 //!   face family's line and round runs**: their own formulas in intervals, the angles through
 //!   `Interval::sin_cos_periodic`.
 //! * **Affine images**: the preimage's enclosure carried through the map.
+//! * **A sheet's offset** (`Surface::Offset`, `offset_enclosed`): the sheet's point and its unit
+//!   normal from the sheet's partials, within `|d|` of the sheet where its normal is not bounded (a
+//!   pole); its partials unread, so a box with it is excluded and never certified.
 //! * **Turned and slid contacts** (`turned::Exact`): their own jets read in intervals.
 //! * **A plane's cut of a screwed sheet** (`SheetCut`): `u = −α/β` and its rate in intervals, and
 //!   beside a ruling the plane holds — where both vanish — the divided differences `α/δ`, `β/δ`
@@ -641,17 +644,16 @@ impl Enclosed<1> for Curve {
 /// `q + d N(q)` and `q' + d N'(q) q'` are enclosed from `q`'s own enclosure, whatever the face's
 /// pcurve. On any other kind, `q + (P − B)` at its foot and `q' + (P_u − B_u) u' + (P_v − B_v) v'`
 /// where its foot is the face's pcurve (`Foot`), the foot and its rate enclosed from it, and the
-/// two surfaces' points and partials over the box of parameters it reaches. Where its foot is
-/// searched for, or a surface encloses nothing (a sheet's offset), only the grown `q`: its rate not
-/// read.
+/// two surfaces' points and partials over the box of parameters it reaches (onto a sheet's offset,
+/// which encloses its point and not its partials, its rate not read). Where its foot is searched
+/// for, or a surface encloses nothing, only the grown `q`: its rate not read.
 fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
     use crate::parallel::Foot;
     let e = m.of.enclose([t]);
     let r = Iv::new(-m.d.abs(),m.d.abs());
     let near = add3(e.at,[r;3]);
     let rough = Patch {at:near,d:[[Iv::ANY;3]],proved:e.proved};
-    // (a sheet's offset encloses nothing: no foot helps)
-    if !e.bounded() || matches!(m.under,Surface::Offset(..)) { return rough }
+    if !e.bounded() { return rough }
     if let Some((n,dn)) = normal_at(&m.base,e.at,e.d[0]) {
         let d = Iv::point(m.d);
         let (at,rate) = (add3(e.at,scale3(n,d)),add3(e.d[0],scale3(dn,d)));
@@ -669,9 +671,13 @@ fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
     };
     let (Some(us),Some(vs)) = (uv[0].bounds(),uv[1].bounds()) else { return rough };
     let (b,p) = (m.base.enclose([us,vs]),m.under.enclose([us,vs]));
-    if !(b.bounded() && p.bounded()) { return rough }
+    let point = |x: &I3| x.iter().all(|c| c.0.is_some());
+    if !(point(&b.at) && point(&p.at)) { return rough }
     let at = add3(e.at,sub3(p.at,b.at));
-    let d = add3(e.d[0],add3(scale3(sub3(p.d[0],b.d[0]),rate[0]),scale3(sub3(p.d[1],b.d[1]),rate[1])));
+    // (a sheet's offset encloses its point, not its partials: the rate then unread)
+    let d = if b.bounded() && p.bounded() {
+        add3(e.d[0],add3(scale3(sub3(p.d[0],b.d[0]),rate[0]),scale3(sub3(p.d[1],b.d[1]),rate[1])))
+    } else { [Iv::ANY;3] };
     Patch {at:meet3(at,near),d:[d],proved:e.proved && b.proved && p.proved}
 }
 
@@ -1021,14 +1027,101 @@ impl Enclosed<2> for Surface {
             Surface::Blend(_,b) => b.enclose([u,v]),
             Surface::BSpline(_,n) => n.enclose([u,v]),
             Surface::Family(_,w) => w.enclose([u,v]),
-            // (its normal's enclosure not read: nothing known)
-            Surface::Offset(..) => Patch::ANY,
+            Surface::Offset(_,n,d) => offset_enclosed(n,*d,[u,v]),
             Surface::Affine(m) => {
                 let e = m.of.enclose([u,v]);
                 Patch {at:affine_point(&m.map,e.at),d:e.d.map(|d| affine_vector(&m.map,d)),proved:e.proved}
             }
         }
     }
+}
+
+/// **A sheet's offset over a box** (`Surface::Offset`, `S + d N`): the sheet's point, and its unit
+/// normal `N = n / |n|` (`n = S_u × S_v`) from the sheet's partials' enclosures where `|n|` stays
+/// off nought over the box, else every unit vector — each component within `[−1, 1]` either way, so
+/// the point is never farther than `|d|` from the sheet's. Its partials (Weingarten's, from the
+/// sheet's second partials) are not enclosed: a box with it is excluded, never certified; past the
+/// net's domain nothing is known; and where
+/// the sheet's chart collapses (a pole, where `n` is nought) only within `|d|` of the sheet's own
+/// point — what `query`'s `Meeting::excluded` reads past that (`|C − S|² = d²` at a meeting).
+fn offset_enclosed(n: &Net,d: f64,over: [[f64;2];2]) -> Patch<2> {
+    // (past the domain the offset is read on the sheet carried on, `Net::d2_continued`, which the
+    // net's enclosure, clamped there, does not hold — but a box past it by a rounding, a foot
+    // read in intervals along the domain's edge, is read at the edge, as the net's own is)
+    let Some(over) = within_domain(n,over) else { return Patch::ANY };
+    let s = n.enclose(over);
+    let unit = Iv::new(-1.,1.);
+    let raw = cross3(s.d[0],s.d[1]);
+    let len = dot3(raw,raw).sqrt();
+    let normal: I3 = if len.lo() > 0. { raw.map(|x| (x/len).meet(unit)) } else { pole_normal(n,over).unwrap_or([unit;3]) };
+    Patch {at:add3(s.at,scale3(normal,Iv::point(d))),d:[[Iv::ANY;3];2],proved:s.proved}
+}
+
+/// The box `over` of a net's parameters within its domain, either way round: past it by no more
+/// than a part in 10⁹ of the domain's width (a rounding), held to it; `None` past it farther.
+pub(crate) fn within_domain(n: &Net,over: [[f64;2];2]) -> Option<[[f64;2];2]> {
+    let mut out = over;
+    for (k,d) in n.domain().into_iter().enumerate() {
+        let (a,b) = (over[k][0].min(over[k][1]),over[k][0].max(over[k][1]));
+        let slack = 1e-9*(d[1]-d[0]);
+        if a < d[0]-slack || b > d[1]+slack { return None }
+        out[k] = [a.max(d[0]),b.min(d[1])];
+    }
+    Some(out)
+}
+
+/// **A sheet's unit normal beside a row of its net collapsed to a point** (a pole: an ellipsoid's
+/// net at its ends), where `S_u × S_v` is nought on the row and its enclosure holds nought over any
+/// box touching it.  Over the end span of `v` beside the row, a Bézier form in `v` (`Net::segment`)
+/// whose poles on the row are all the one point `P`, the sheet less `P` is exactly `τ R`: `τ` the
+/// fraction of the span from the row, `(v − v₀) / Δ`, and `R` a rational net of the same weights,
+/// its homogeneous poles `wᵢⱼ (Pᵢⱼ − P)` divided by the factor each Bernstein polynomial of the
+/// row's side holds (`B_j / t = (n / j) B_{j−1}` of degree `n − 1`; at the far row `B_j / (1 − t) =
+/// (n / (n − j)) B_j`), raised to degree `n` again.  So `S_u × S_v = τ m`, `m = R_u × R / Δ + τ R_u
+/// × R_v` (`−R_u × R / Δ + τ R_u × R_v` at the far row, `τ` there `(v₁ − v) / Δ`), and `N` is
+/// `m`'s direction — which `R`'s enclosure bounds off nought at the pole itself, where the sheet's
+/// partials cannot.  `None` where the box is not within an end span whose row is one point, or `m`
+/// is not bounded off nought over it.
+fn pole_normal(n: &Net,[u,v]: [[f64;2];2]) -> Option<I3> {
+    let (lo,hi) = (v[0].min(v[1]),v[0].max(v[1]));
+    let last = n.poles[0].len()-1;
+    let [_,[v0,v1]] = n.domain();
+    for far in [false,true] {
+        let row = if far { last } else { 0 };
+        let p = n.poles[0][row];
+        if !n.poles.iter().all(|r| r[row] == p) { continue }
+        // the end span beside the row: the box within it
+        let inner = if far { n.vknots.iter().rev().copied().find(|&k| k < v1)? } else { n.vknots.iter().copied().find(|&k| k > v0)? };
+        let span = if far { [inner,v1] } else { [v0,inner] };
+        if !(lo >= span[0] && hi <= span[1]) { continue }
+        // (the whole of `u`: a box of none, a foot along a seam, would leave no net)
+        let seg = n.segment(n.domain()[0],span);
+        let deg = seg.dv;
+        if seg.poles[0].len() != deg+1 { continue }
+        let w = |i: usize,j: usize| seg.weights.as_ref().map_or(1.,|w| w[i][j]);
+        let mut poles = Vec::with_capacity(seg.poles.len());
+        for (i,r) in seg.poles.iter().enumerate() {
+            // the divided form's coefficients, of degree `n − 1`, homogeneous
+            let c: Vec<V> = (0..deg).map(|m| {
+                let (j,k) = if far { (m,deg as f64/(deg-m) as f64) } else { (m+1,deg as f64/(m+1) as f64) };
+                std::array::from_fn(|x| k*w(i,j)*(r[j][x]-p[x]))
+            }).collect();
+            // raised to degree `n`, `e_k = (k / n) c_{k−1} + (1 − k / n) c_k`, over the weights
+            poles.push((0..=deg).map(|k| {
+                let f = k as f64/deg as f64;
+                let e: V = std::array::from_fn(|x| if k > 0 { f*c[k-1][x] } else { 0. }+if k < deg { (1.-f)*c[k][x] } else { 0. });
+                e.map(|x| x/w(i,k))
+            }).collect());
+        }
+        let r = Net {poles,..seg.clone()}.enclose([u,v]);
+        let delta = span[1]-span[0];
+        let tau = if far { (Iv::point(span[1])-Iv::new(lo,hi))/Iv::point(delta) } else { (Iv::new(lo,hi)-Iv::point(span[0]))/Iv::point(delta) };
+        let along = scale3(cross3(r.d[0],r.at),Iv::point(if far { -1. } else { 1. }/delta));
+        let m = add3(along,scale3(cross3(r.d[0],r.d[1]),tau));
+        let len = dot3(m,m).sqrt();
+        if len.lo() > 0. { return Some(m.map(|x| (x/len).meet(Iv::new(-1.,1.)))) }
+    }
+    None
 }
 
 impl Enclosed<2> for Blend {

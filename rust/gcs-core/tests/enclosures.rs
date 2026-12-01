@@ -216,6 +216,45 @@ fn every_kind_of_surface_is_held_by_its_enclosure() {
     }
 }
 
+/// **A sheet's offset is held by its point's enclosure, to its poles** (`Surface::Offset`,
+/// `enclose::offset_enclosed`): an ellipsoid's exact net (`step::face_net`), its ends a row
+/// collapsed to each pole, moved 1 out and 1 in along its normal. Over random boxes every sample of
+/// `S + d N` lies in the enclosure; over boxes touching a pole, where `S_u × S_v` is nought and
+/// holds nought over the box, the normal is read off the net divided by its collapse
+/// (`enclose::pole_normal`), so the enclosure is a small box about the offset's pole — a
+/// hundredth of the distance across over a box a thousandth of the domain wide — not the sheet's
+/// point grown by the distance.  Its partials are not enclosed.
+#[test]
+fn a_sheets_offset_is_held_by_its_point_enclosure_to_its_poles() {
+    use gcs_core::brep::build::ellipsoid;
+    let body = ellipsoid([0.3,-0.2,0.1],[0.2,0.1,1.],[1.,0.,0.],[6.,4.,3.]).unwrap();
+    let net = gcs_core::brep::step::face_net(&body,0).expect("an image's face is written as a net").unwrap().net;
+    let [du,dv] = net.domain();
+    let mut rng = Rng::new(1060);
+    for d in [1.,-1.] {
+        let s = Surface::Offset(Frame::WORLD,net.clone(),d);
+        let sampled = |u: [f64;2],v: [f64;2]| {
+            let e = s.enclose([u,v]);
+            for i in 0..=6 { for j in 0..=6 {
+                let uv = [u[0]+(u[1]-u[0])*i as f64/6.,v[0]+(v[1]-v[0])*j as f64/6.];
+                let p = s.point(uv);
+                assert!((0..3).all(|k| holds(e.at[k],p[k])),"the offset by {d} over {u:?} × {v:?} at {uv:?}: {p:?} outside {:?}",e.at);
+            } }
+            e
+        };
+        for _ in 0..60 { sampled(stretch(&mut rng,du),stretch(&mut rng,dv)); }
+        for _ in 0..20 {
+            let w = 1e-3*(du[1]-du[0]);
+            let u = rng.uniform(du[0],du[1]-w);
+            for v in [[dv[0],dv[0]+w],[dv[1]-w,dv[1]]] {
+                let e = sampled([u,u+w],v);
+                let wide = e.at.iter().map(|x| x.hi()-x.lo()).fold(0.,f64::max);
+                assert!(wide < 1e-2,"the offset by {d} beside a pole over {:?} × {v:?} is {wide} wide",[u,u+w]);
+            }
+        }
+    }
+}
+
 /// **The two tests a box is read by find the same roots** (#814 P1): random systems `x² + y² − r²`
 /// and a line through them, each root found by the Krawczyk operator (its Jacobian enclosed) and by
 /// Kantorovich's theorem (from its true second derivatives), alike, each on the system to

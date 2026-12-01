@@ -26,11 +26,12 @@
 //! is the face on that surface with its own pcurves, its edges carried along the normal
 //! (`parallel::Parallel`) — or, where the move is an affine map of space (a plane's, a cylinder's, a
 //! sphere's), its image — so a spline sheet's face, whose offset has no closed form, is carried on
-//! its exact offset (`Surface::Offset`) as a torus's is on the torus of its tube grown; a crease
+//! its exact offset (`Surface::Offset`) as a torus's is on the torus of its tube grown, and an
+//! affine image's (an ellipsoid's) on its exact net's (`on_nets`); a crease
 //! along a curve no closed form carries a tube along is the ball carried along it (`swept_tube`).
 //! A face whose normal sweep has no exact construction here yet — a surface whose offset keeps no
 //! parameters of its own (an ellipse swept along a line) or is not read at all (a curve turned, a
-//! blend, a family's wall, an image) — is refused, naming it and a point on it.
+//! blend, a family's wall, an image with no exact net) — is refused, naming it and a point on it.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::boolean::{combined,combined_known,Known,Op};
@@ -261,13 +262,13 @@ pub fn thickened(sheet: &Brep,s: [f64;2],join: Join) -> Result<Brep,String> {
 /// same set, each such face's edges its own, its pcurves read again on the sphere — so its sweep
 /// is a sphere's, exactly, as a ball's is however it was drawn.  A spline face on no sphere, or
 /// one the sphere's chart does not hold whole, is left as it is (and refused by its sweep, naming
-/// it).
+/// it).  Each affine image's face is put on its exact net first (`on_nets`).
 fn on_spheres(b: &Brep) -> std::borrow::Cow<'_,Brep> {
-    let mut out = std::borrow::Cow::Borrowed(b);
-    for fi in 0..b.faces.len() {
-        let Surface::BSpline(_,net) = &b.faces[fi].surface else { continue };
-        let Some(sphere) = sphere_of(net,b,fi) else { continue };
-        if let Some(face) = recharted(b,fi,sphere) { out.to_mut().faces[fi] = face; }
+    let mut out = on_nets(b);
+    for fi in 0..out.faces.len() {
+        let Surface::BSpline(_,net) = &out.faces[fi].surface else { continue };
+        let Some(sphere) = sphere_of(net,&out,fi) else { continue };
+        if let Some(face) = recharted(&out,fi,sphere) { out.to_mut().faces[fi] = face; }
     }
     out
 }
@@ -370,6 +371,89 @@ fn recharted(b: &Brep,fi: usize,surface: Surface) -> Option<Face> {
     face.reversed = dot(n,out) < 0.;
     let (want,got) = (crate::props::area(b,old),crate::props::area(b,&face));
     ((want-got).abs() <= 1e-9*want.max(f64::MIN_POSITIVE)).then_some(face)
+}
+
+/// **`b` with each face on an affine image put on the image's exact net** (`step::face_net`, the
+/// net a file writes it as: a ball stretched, an ellipsoid, is one turn of a rational circle by a
+/// rational meridian, its poles mapped).  An image's offset has no closed form and keeps no
+/// parameters of its own (`Surface::has_normal_moved`), but a sheet's is read exactly by its signed
+/// distance over the sheet's own parameters (`Surface::Offset`), its poles the net's collapsed rows
+/// (`geom::offset_at_pole`, `enclose::pole_normal`) — so on its net the face is swept as a sheet's
+/// is.  A net only fitted to its face (a blend's or a family wall's image) is no exact chart and is
+/// left as it is.
+fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
+    let mut out = std::borrow::Cow::Borrowed(b);
+    for fi in 0..b.faces.len() {
+        if !matches!(out.faces[fi].surface,Surface::Affine(_)) { continue }
+        let Some(Ok(net)) = crate::step::face_net(&out,fi) else { continue };
+        if net.fit != 0. { continue }
+        let Some((face,seams)) = on_net(&out,fi,&net) else { continue };
+        let o = out.to_mut();
+        o.faces[fi] = face;
+        for (e,edge) in seams { o.edges[e] = edge; }
+    }
+    out
+}
+
+/// **Face `fi` of `b` put on its net `net`** (`on_nets`), and the seams it alone uses laid on the
+/// net's own rows.  Each use's pcurve is its edge inverted onto the net between its ends'
+/// parameters carried onto the net's (`OnNet::uv`, which is exact, so a seam's two uses keep
+/// their own sides of a net closed round, which an inversion could not tell apart), and a
+/// collapsed edge the line between its ends there, along the net's collapsed row.  An edge only
+/// this face uses, each use a line along `v` at an end of the net's `u` (a ball's seam, from pole
+/// to pole), is the net's row there over the stretch of `v` between its ends (`Net::row`, exact:
+/// a rational meridian, the same at either end of a net closed round; reversed where the edge runs
+/// against `v`), its parameter the net's,
+/// so each use's pcurve is a line again — and its foot is known where the face is moved along its
+/// normal (`parallel::Foot`), which an inverted pcurve's is not.  Its sense its outward normal's.
+/// `None` where it has no outward normal inside it, or its area on the net is not its area on its
+/// own surface.
+fn on_net(b: &Brep,fi: usize,net: &crate::step::OnNet) -> Option<(Face,Vec<(usize,crate::topo::Edge)>)> {
+    let old = &b.faces[fi];
+    let mut face = old.clone();
+    // each use's ends on the net, and whether its pcurve was a line
+    let mut ends: BTreeMap<u32,Vec<(Uv,Uv,bool)>> = BTreeMap::new();
+    for (l,used) in face.loops.iter_mut().zip(&old.loops) {
+        for (c,was) in l.iter_mut().zip(used) {
+            let e = &b.edges[was.edge as usize];
+            let [a,z] = e.t.map(|t| net.uv(was.pcurve.at(t,e,&old.surface,&b.vertices)).0);
+            c.pcurve = match e.curve { EdgeCurve::Degenerate => Pcurve::Line {a,b:z},_ => Pcurve::Inverse {a,b:z} };
+            ends.entry(was.edge).or_default().push((a,z,matches!(was.pcurve,Pcurve::Line {..})));
+        }
+    }
+    // the seams laid on the net's rows
+    let [[u0,u1],_] = net.net.domain();
+    let uses = b.uses();
+    let mut seams = Vec::new();
+    for (&ei,at) in &ends {
+        let e = &b.edges[ei as usize];
+        if matches!(e.curve,EdgeCurve::Degenerate) || uses[ei as usize].iter().any(|&(f,..)| f != fi) { continue }
+        let (va,vb) = (at[0].0[1],at[0].1[1]);
+        let iso = |&(a,z,line): &(Uv,Uv,bool)| line && a[0] == z[0] && (a[0] == u0 || a[0] == u1) && a[1] == va && z[1] == vb;
+        if !(va != vb && at.iter().all(iso)) { continue }
+        // the row run the edge's way: against `v`, reversed, its parameter `v₀ + v₁ − v`
+        let row = net.net.row(if at[0].0[0] == u0 { 0 } else { net.net.poles.len()-1 });
+        let ([v0,v1],back) = (row.domain(),va > vb);
+        let (row,t) = if back { (row.reversed(),[v0+v1-va,v0+v1-vb]) } else { (row,[va,vb]) };
+        let curve = Curve::BSpline(Arc::new(row));
+        let gap = [0,1].iter().map(|&k| distance(curve.point(t[k]),b.vertices[e.v[k] as usize].p)).fold(e.tol,f64::max);
+        seams.push((ei as usize,crate::topo::Edge {curve:EdgeCurve::Curve(curve),t,v:e.v,tol:gap}));
+        for c in face.loops.iter_mut().flatten().filter(|c| c.edge == ei) {
+            let Pcurve::Inverse {a,b:z} = c.pcurve else { continue };
+            c.pcurve = Pcurve::Line {a,b:z};
+        }
+    }
+    face.surface = net.surface.clone();
+    // its sense: its outward normal there as on its own surface, at a point inside it
+    let (_,[lo,hi]) = samples(b,old);
+    let mid = [(lo[0]+hi[0])/2.,(lo[1]+hi[1])/2.];
+    let out = old.outward(old.surface.point(mid))?;
+    let n = face.surface.normal(net.uv(mid).0)?;
+    face.reversed = dot(n,out) < 0.;
+    let mut laid = b.clone();
+    for (e,edge) in &seams { laid.edges[*e] = edge.clone(); }
+    let (want,got) = (crate::props::area(b,old),crate::props::area(&laid,&face));
+    ((want-got).abs() <= 1e-9*want.max(f64::MIN_POSITIVE)).then_some((face,seams))
 }
 
 /// Refused unless `d` is a positive length.
