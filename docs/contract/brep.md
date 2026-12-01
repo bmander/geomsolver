@@ -1579,7 +1579,18 @@ tolerance. Where a crossing is only sampled (`meeting::crossings`) the search is
 each of its roots taken onto the crossing nearest it (a crossing of two curves all but tangent — a
 rim crossing a path near a fold of its contact — the search settles where the sampled polish
 misses it), or read off the crossings alone where the search is refused (a swept sheet's rail
-leaves the tool posed at its end tangent to it). **An end on the meeting is read there by
+leaves the tool posed at its end tangent to it). **A sampled crossing the search left is a root
+still** (`with_crossings`, #880): a crossing the polish landed within `ON_CURVE` tolerances of the
+meeting, inside both stretches, is a point of the edge on the surface whatever the search read,
+and is kept where no root stands within `onto`'s reach of it — a touch is a double root, which no
+search proves by a change of sign. The seam of the cylinder a screwed box's inner face's contact
+line sweeps, crossed by the helix the sheet of that face's lower edge touches it along, a turn
+apart three times: the search read the middle one, the helix was laid across the seam twice with
+no vertex there, and the face's pieces either side of the seam were spliced into one whose second
+loop turned the wrong way (brep-bench's `swept/box-screwed-inside-a-tilted-rod`, its seam an
+eighth of a turn past the first contact; untilted, the seam stands on it; gates
+`swept_closed::a_box_screwed_inside_a_tilted_rod_is_the_tunnel_turned` and
+`the_tilted_tunnel_an_ulp_moved_and_turned_a_little_more`, slow tier). **An end on the meeting is read there by
 construction** (#942, the ring's ends kept): where an end of the edge lies on one of the known
 curves and the edge runs on from it within `ON_CURVE` tolerances of the surface, that run is the
 touch `at_its_ends` would read at the end — read there, and the search reads only the rest of the

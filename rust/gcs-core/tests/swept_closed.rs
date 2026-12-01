@@ -144,6 +144,62 @@ fn a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume() {
     assert!((volume(&cut)-expected).abs() <= 10.*tol,"{} against {expected}",volume(&cut));
 }
 
+/// The tunnel of `a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume` turned rigidly so
+/// that the rod's axis is `w` (unit) and the box's `x` is `u` (made square to `w`): the rod of radius
+/// 5 from the origin to `length w`, less what the box screwed `turns` about `w` passes through.
+fn tilted_tunnel(u: [f64;3],w: [f64;3],length: f64,turns: f64) -> gcs_core::brep::topo::Brep {
+    use gcs_core::brep::geom::Frame;
+    let w = unit(w);
+    let u = unit(std::array::from_fn(|k| u[k]-gcs_core::space::dot(u,w)*w[k]));
+    let rod = gcs_core::brep::build::prism(&gcs_core::brep::build::disc([0.;3],w,5.),0.,length).unwrap();
+    let tool = block([2.5,-0.5,2.],[3.5,0.5,3.]).moved(&Frame::new([0.;3],w,u).placing());
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:w,ratio:1.,advance:4.});
+    let tol = gcs_core::brep::geom::tolerance(rod.size());
+    gcs_core::brep::swept::closed::cut_from(&rod,&tool,&path,[0.,turns*std::f64::consts::TAU],rod.size(),tol)
+        .unwrap_or_else(|e| panic!("the tunnel about {w:?} not cut: {e:?}"))
+}
+
+/// The tunnel's volume, by Gauss–Legendre (`a_box_screwed_inside_a_rod_is_…`), and its area as
+/// brep-bench settles it (`swept/box-screwed-inside-a-rod`: cad-kernel's and OCCT's, within 7e-11).
+const TUNNEL: (f64,f64) = (1522.316218922409,961.1374881545);
+
+/// `cut`, the tunnel turned, held to `TUNNEL`: its volume within ten tolerances, as untilted, and
+/// its area within a part in 10⁹.
+fn is_the_tunnel(cut: &gcs_core::brep::topo::Brep,what: &str) {
+    let (v,a) = (volume(cut),total_area(cut));
+    let tol = gcs_core::brep::geom::tolerance(cut.size());
+    assert!((v-TUNNEL.0).abs() <= 10.*tol,"{what}: volume {v} against {}",TUNNEL.0);
+    assert!((a-TUNNEL.1).abs() <= 1e-9*TUNNEL.1,"{what}: area {a} against {}",TUNNEL.1);
+}
+
+/// **A box screwed inside a tilted rod is the tunnel turned** (#880, brep-bench's
+/// `swept/box-screwed-inside-a-tilted-rod`): the rod and tunnel above turned so the axis is
+/// `w = (1, 2, 2)/3` and the box's `x` is `u = (2, −2, 1)/3`, held to the untilted tunnel's volume
+/// and area. Refused at 0.29.1 (`face 11: loop 1 turns the wrong way`): the cylinder the box's inner
+/// face's contact line screws has its seam where its frame's `x` stands, an eighth of a turn past
+/// the box's first contact, and the helix the screwed sheet of that face's lower edge touches it
+/// along (a given meeting) crosses the seam three times. The edge was read against the sheet by
+/// the search for where it meets it, which reads a touch by no change of sign, and the crossings of
+/// the given helix were only where the search's roots were snapped: the search read the middle
+/// one, the helix was laid across the seam twice with no vertex there, and the face's two pieces
+/// either side of the seam were spliced through it into one face with two outer loops
+/// (`boolean::with_crossings`). Untilted, the seam stands on the first contact line.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, #880: the bench's tilted tunnel, 15 s")]
+fn a_box_screwed_inside_a_tilted_rod_is_the_tunnel_turned() {
+    is_the_tunnel(&tilted_tunnel([2.,-2.,1.],[1.,2.,2.],20.,2.),"the bench's");
+}
+
+/// **The tilted tunnel an ulp moved and turned a little more** (#880): the bench's axis with its
+/// last component an ulp larger — refused at 0.29.1 as the bench's was — and the box turned a
+/// thousandth of a radian about it, its seam's crossings elsewhere; each the tunnel.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, #880: two tilted tunnels, 30 s")]
+fn the_tilted_tunnel_an_ulp_moved_and_turned_a_little_more() {
+    is_the_tunnel(&tilted_tunnel([2.,-2.,1.],[1.,2.,2.0000000000000004],20.,2.),"an ulp moved");
+    is_the_tunnel(&tilted_tunnel([2.002,-1.999,0.998],[1.,2.,2.],20.,2.),"turned a thousandth");
+}
+
 /// brep-bench's `swept/fine-thread-with-sharp-crests` (#1004): the rod of radius 5 about z from
 /// z = 0 to `length`, threaded by a bar 0.9 thick screwed about z at a lead of 1 from half a turn
 /// below it to half a turn above, so the groove's turns meet and leave sharp crests: its volume,

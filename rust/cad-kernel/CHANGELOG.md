@@ -20,7 +20,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `swept/frustum-screwed-across-ring-sector`, refused as built wrong (`Unbuilt::Wrong`) with its
   groove's walls uncut by the sector's end at polar angle 0, is built, to its settled volume and
   area within 1e-8.
-
+- **A crossing of a known meeting the search left is a root still** (`boolean`'s `on_known`,
+  `with_crossings`): where an edge's crossings with a meeting given or found are only sampled, the
+  search's roots are taken onto them as before, and each crossing no root was taken onto or
+  stands near is kept too — the edge passes through a curve lying on both surfaces there. A touch
+  is a double root, which the search reads by no change of sign: the seam of the cylinder a box's
+  inner face sweeps under a screw, crossed by the helix the sheet of its lower edge touches that
+  cylinder along, kept one crossing of three, the helix ran across the seam with no vertex, and
+  the face either side was spliced into one with two outer loops. brep-bench's
+  `swept/box-screwed-inside-a-tilted-rod`, refused ("loop 1 turns the wrong way"), is built, its
+  volume and area within 2e-11 and 4e-11 of the untilted tunnel's.
 - **Faces drafted** (`draft::drafted`, a `Draft` of a pull, a neutral plane and an angle): faces of
   a solid turned about where they cross the neutral plane until they lean from the pull by the
   angle — a plane about its neutral line, a cylinder about an axis along the pull into the cone
