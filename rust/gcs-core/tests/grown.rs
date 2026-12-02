@@ -320,3 +320,53 @@ fn a_prism_far_from_its_planes_origin_has_its_own_box() {
     }
 }
 
+/// **A cone grown about its tip** (brep-bench's offset/cone-grown): the apex is a point of the
+/// cone's face no edge holds, and past it the face's own sheet is nearest there, so the field reads
+/// the distance from the apex (`BodyFaces::past_apex`) — it once read none, the nearest point's
+/// steps swinging across the axis — and agrees with the kernel's offset, built to its closed form:
+/// `πR²H/3 + π(R² + RL)d + π(H + R(π − β))d² + 4πd³/3`.
+#[test]
+fn a_cone_grown_about_its_tip_is_built_exactly() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.rounds\nin std.front {\n  o := point\n  \
+        rim := point hint((3, 0))\n  apex := point hint((0, 4))\n  \
+        half := horizontal line(o, rim) -> line(rim, apex) -> vertical line(apex, o) -> close\n  \
+        fix((0, 0)) o\n  o distance(3) rim\n  o distance(4) apex\n}\n\
+        cone := solid(std.solids.Revolution(half, about: std.z))\ngrown := std.rounds.Grown(cone, d: 1mm)\n");
+    let (r, h, l, d, beta) = (3.0, 4.0, 5.0, 1.0, (4.0f64 / 3.0).atan());
+    let want = PI * r * r * h / 3.0 + PI * (r * r + r * l) * d + PI * (h + r * (PI - beta)) * d * d
+        + 4.0 * PI * d.powi(3) / 3.0;
+    let got = volume(&exact(&e, "grown.body").brep);
+    assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
+    // above the tip, within the ball about it and beyond the cone's grown sheet
+    let field = MaterialField::read(&e.sketch, ent(&e, "grown.body").i(), 1e-10).unwrap();
+    let p: [f64; 3] = [-0.122914, -0.755438, 4.6025];
+    let to_apex = (p[0] * p[0] + p[1] * p[1] + (p[2] - 4.0) * (p[2] - 4.0)).sqrt();
+    assert!((field.side(p) - (to_apex - d)).abs() <= 1e-9, "{} against {}", field.side(p), to_apex - d);
+}
+
+/// **A cylinder cut aslant grown past its ellipse's curvature** (brep-bench's
+/// offset/slant-cut-cylinder-grown-by-four): a point 4 from the ellipse where the cylinder of
+/// radius 3 meets the slanted plane is nearest the ellipse, and the field's steps onto the
+/// cylinder's tangent plane, each at the last, once swung farther round it and read none; kept as
+/// cuts once they do not settle (the conditions convex), they reach it.  Built by the kernel's
+/// offset to Steiner's with the ellipse's term `J` read by quadrature.
+#[test]
+fn a_cylinder_cut_aslant_grown_past_its_curvature_is_built_exactly() {
+    let e = solved("unit mm\nuse std\nuse std.sets\nuse std.rounds\no := point\nfix((0, 0, 0)) o\n\
+        up := point\nfix((0, 0, 1)) up\nz_axis := line(o, up)\nlean := axis hint(dir: (-0.5, 0, 0.87))\n\
+        lean perpendicular std.y\nlean angle(45deg, about: std.y) std.z\ncut_cylinder := solid({ p |\n  \
+        p in std.sets.Cylinder(z_axis, r: 3mm)\n  p distance(>= -10mm, along: n) std.top\n  \
+        p in std.sets.HalfSpace(o, lean, d: 0mm)\n})\ngrown := std.rounds.Grown(cut_cylinder, d: 4mm)\n");
+    let (a, d, n) = (PI / 4.0, 4.0, 4096);
+    let j = (0..n).map(|k| {
+        let phi = 2.0 * PI * k as f64 / n as f64;
+        (-a.sin() * phi.cos()).acos() * 3.0 * (1.0 + a.tan().powi(2) * phi.sin().powi(2)).sqrt()
+    }).sum::<f64>() * 2.0 * PI / n as f64;
+    let (v0, s0, m) = (90.0 * PI, 69.0 * PI + 9.0 * PI / a.cos(), 10.0 * PI + 1.5 * PI * PI + j / 2.0);
+    let want = v0 + s0 * d + m * d * d + 4.0 * PI * d.powi(3) / 3.0;
+    let got = volume(&exact(&e, "grown.body").brep);
+    assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
+    let field = MaterialField::read(&e.sketch, ent(&e, "grown.body").i(), 1e-10).unwrap();
+    let v = field.side([6.800641, -0.441038, 3.929878]);
+    assert!((v + 0.072066840388743).abs() <= 1e-6, "{v}");
+}

@@ -574,7 +574,22 @@ was then read as empty, its distance past every number, so `Run` read every poin
 ball covers. A point stood on that keeps every condition is of the set, and its distance no less
 than the nearest's; and where the conditions read where a step landed have no point in common (a
 chain read through another face a hair inside the body), the step is taken back half way, a few
-times, first. **A set stated as another's terms and more, measured less that one** (`d(p, E) − d(p,
+times, first. **Where every condition is convex and the steps have not settled in four, each step's
+inequalities are kept as cuts beside the next's** (`conditions::nearest`, the latest 24): a convex
+condition's linearisation anywhere holds all of its points, so the cuts bound the set from outside,
+and the steps stop swinging across an edge where a surface curved tighter than the point is far
+meets a plane — a point 4 from the ellipse where a cylinder of radius 3 meets a slanted plane, each
+step onto the cylinder's tangent plane at the last turning it farther round, read as no point at
+all.  Convex are a ball's, a cylinder's and a cone's (of at most a quarter turn) conditions held
+within, a half-space's however held, and a face's side held within where it bulges out of the
+material (`BodyFaces::bulges`).  **A cone's face reaching its apex reads its side past the apex as
+the distance from it** (`BodyFaces::past_apex`, outside the cone, where the generator through the
+point's foot runs on past the axis): there the face's own sheet is nearest at its apex, and the
+surface's implicit side the other sheet's distance; its patch's distance and the body's signed
+distance read the apex too (`BodyFaces::apex`: a point of the face no edge holds).  Gates:
+`grown::a_cone_grown_about_its_tip_is_built_exactly`,
+`grown::a_cylinder_cut_aslant_grown_past_its_curvature_is_built_exactly` (brep-bench's
+offset/cone-grown and offset/slant-cut-cylinder-grown-by-four). **A set stated as another's terms and more, measured less that one** (`d(p, E) − d(p,
 M)`, `E` within `M`: `std.rounds`' `rolled` within `centres`, [rounds.md](rounds.md); #994,
 `region::general`'s `measured`) is read as written, `d(p, E)` the distance to the nearer `p` of
 two points of `E` found: its point nearest `p` sought from `M`'s point nearest `p`
