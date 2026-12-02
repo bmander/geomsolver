@@ -563,7 +563,8 @@ fitted (a cylinder, exact, where both faces are planes: [brep.md](brep.md)), car
 and cut off there (`fillet::end_at`'s `Cut`s: the plane, a curved end's solid, or — where a face
 goes on tangent across a seam into another piece's — the section
 that piece ends at, refused where the ball crosses the seam elsewhere, `seam_aligned`:
-`bullnose.sv`); one per run of the region (`BodyFaces::runs`), winding round both faces or not,
+`bullnose.sv` — but where both faces go on tangent across their seams, the ball rolled on across
+them, below); one per run of the region (`BodyFaces::runs`), winding round both faces or not,
 cut short at a corner's section (the plane of the ball's arc) and glued there (`frustum.sv`); a
 flat the same with a line for the arc, `fillet::flat_along` (`crotch.sv`); `Beyond` (#422: a ring's
 or a traced run's section past a seam's normal surface, against the chain's next face, glued to the
@@ -571,7 +572,27 @@ edge's own piece there — "Against the smooth surface" above); the recipe's
 `"rolled"` rolled against
 the body's stratum, from the `"stratum"` terms `cad.rs` writes beside it, the gate's
 against `BodyFaces::brep` brought back by `BodyFaces::back`); no pieces where the faces never meet
-or an edge turns the other way. **The gate**: the
+or an edge turns the other way. **A ball rolled on across seams** (#1065's second item,
+`fillet::roll_on`, asked through `fillet::rolls_on` by `piece::rolled_on`): where a run's faces
+both go on tangent into other faces at its vertex — a drafted cross rounded all over, its inside
+crease running from the walls up into the crease between the top rounds — and the ball crosses a
+side's seam in another section than the crease's vertex (where `seam_aligned` refuses an end), the
+crease is walked on across each such vertex, along the one edge between the faces going on from
+each side, to where the two sides turn tangent to one another and it comes to nothing; the spine is
+the offsets' meeting stretch by stretch, each side changing face where its *contact* crosses that
+side's seam (not at the vertex), a knot of the net's degree there (`canal_fitted`'s breaks); the
+canal closes on a point at both ends; and the piece's faces are the canal, a strip of each side's
+faces between the crease's links and the seams, and the crease. **One piece, whichever run asks
+it**: the crease is walked from its end of the lesser vertex, its side of the lesser face first, so
+each region of the crease (the walls', the top rounds', the bottom rounds' — `std.rounds` makes one
+per pair of faces) rolls the one canal, cut square to its run where its crease goes on
+(`Rolled::cuts`), and the regions' pieces meet on one surface. The Booleans are given the canal's
+contacts on each analytic side and its touch with each face it closes against at an end
+(`boolean::Given`). An end the crease does not come to nothing at (a face cutting it off) is
+refused as not built yet. `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`
+(the kernel's: each canal `r` along its normal from a centre `r` from the cross, by the cores'
+exact distance, to 1e-7) and, slow, `a_drafted_crosss_inside_corners_run_on_into_its_rounds`
+(brep-bench's document: twelve faces, one canal a corner). **The gate**: the
 pieces' B-rep held to the region's own field (`agreement`, by area; empty only where the field
 reads empty), and holding what the field reads just inside each edge (`beside_edges`: a probe of
 the boundary built sees nothing of a piece never built), before anything reads them. Memoised against the region's own terms (`solid::reads::reads_own`)
@@ -1632,14 +1653,18 @@ stratum its rounds read — are combined once for the drawing, and every build t
 on from them: the body's own, whose late terms (a round's fills and cuts) are combined onto them
 with what the last Boolean knew of their faces (`brep::recipe::Stratum`, `boolean::Known`), and
 each round's `"lowered"` node, whose rolled runs roll against them.  Within one build the kernel
-keeps them by the terms they are made of (`recipe::Strata`, `StratumKey`: the ids, one node each,
-and the floor; `Node::built_among`) — only a body with late terms, a lowered node's stratum or one
-a build is asked to offer; any other body is built straight into its own B-rep; across builds, the
-stratum the reading of a body with rounds made is offered (`exact::build_stratum(…, offer)`,
-`recipe::Offered`, kept on its `faces::cached` reading) and taken by a build only where it is made
-of the very B-reps that build made (`recipe::known_stratum`: the terms, the floor and a digest of
-every operand's `Debug` text, which writes each number to read back exactly, hashed as it is
-written and read only where a stratum is offered or taken; `faces::stratum_made` never builds).
+keeps them by what they are made of (`recipe::Strata`, `StratumKey`: the identities of the terms'
+nodes, each set apart, and the floor; `Node::built_among`) — only a body with late terms, a lowered
+node's stratum or one a build is asked to offer; any other body is built straight into its own
+B-rep; across builds, the stratum the reading of a body with rounds made is offered
+(`exact::build_stratum(…, offer)`, `recipe::Offered`, kept on its `faces::cached` reading) and taken
+by a build only where it is made of the same nodes (`recipe::known_stratum`: the two keys equal).
+**A node's identity is what it is made of** (#1068 G5, `recipe::identities`): a digest of its name
+and its node's `Debug` text (which writes each number to read back exactly; a given B-rep by its
+digest), every node it reads renamed by that node's identity (`Node::relabeled`) — so two recipes
+writing a body's terms alike name one stratum whatever ids they give its nodes, and the plan
+builds a node written twice once (`plan::Plan`'s memo by identity; `faces::stratum_made` never
+builds).  The gate of the identity is `solid_graph::a_nodes_identity_is_what_it_is_made_of`.
 Built again for the body and for each round that rolls,
 a round on a body of many terms cost the body's Booleans again, and a part's dozen rounds as many
 builds of it.  `tests/strata.rs` is the gate

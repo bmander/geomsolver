@@ -1594,6 +1594,17 @@ impl BodyFaces {
             .filter(|&f| !crate::brep::fillet::goes_on(b, f, p, m)).collect()
     }
 
+    /// **Whether a face goes on from a side of run `run` at its end `vid`**, as the kernel reads it
+    /// (`brep::fillet::goes_on`, `cutting`'s other half): only there can a ball rolled along the
+    /// run go on across a seam (`brep::fillet::rolls_on`, asked of such runs alone).
+    pub fn goes_on_at(&self, run: &[u32], vid: u32) -> bool {
+        let Some((sides, m)) = self.run_sides(run, vid) else { return false };
+        let b = &self.loc.b;
+        let p = b.vertices[vid as usize].p;
+        crate::brep::fillet::others_at(b, &self.bounding, &sides, vid).into_iter()
+            .any(|f| crate::brep::fillet::goes_on(b, f, p, m))
+    }
+
     /// A run's sides at its end `vid`, as the kernel reads them (`fillet`'s `meeting`): every face
     /// on the surface of either face of the run's edge there (`same_surface`), and those two
     /// surfaces' unit normals at the vertex (millimetres).  `None` where no edge of the run ends

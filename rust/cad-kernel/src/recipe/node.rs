@@ -106,7 +106,13 @@ pub enum Node {
     Offset { body: Box<Node>,by: Offset,names: Names },
     /// **A B-rep given whole** (#993 stage 2): one a file gave (`step_read`), handed through
     /// untouched — its faces in their order, each on its own surface, its tolerances as measured.
+    /// A B-rep in hand enters a solid graph so too (`graph::Solid::leaf`, #1068 G3).
     Given(Given),
+    /// **A tool swept** (#1068 G1): the closed solid the node `tool` fills under `path` over `roll`
+    /// (`swept::sweep`, the front door), built whole by the door or, asked for a part of itself,
+    /// by a rule (`recipe::plan`): a body cutting it is the sweep then the Boolean, or what a rule
+    /// answers in its place, the same set of points.
+    Swept(Swept),
 }
 
 /// What an `Offset` node makes of its body.
@@ -130,6 +136,38 @@ pub enum Names {
     ByFace { joins: String },
 }
 
+impl Node {
+    /// **The node with every node it reads renamed by `f`** (#1068 G5): what a node is made of read
+    /// apart from the ids one recipe gives its nodes — `plan::identities` renames each by its own
+    /// identity, so two recipes writing the same solid write the same node.
+    pub fn relabeled(&self,f: &dyn Fn(i64) -> i64) -> Node {
+        let all = |v: &[i64]| -> Vec<i64> { v.iter().map(|&x| f(x)).collect() };
+        let body = |b: &Body| Body {stock:f(b.stock),on:all(&b.on),cut:all(&b.cut),bound:all(&b.bound),on_late:all(&b.on_late),
+            cut_late:all(&b.cut_late),steps:b.steps.iter().map(|(&k,v)| (f(k),v.clone())).collect(),floor:b.floor};
+        match self {
+            Node::Placed {source,matrix} => Node::Placed {source:f(*source),matrix:*matrix},
+            Node::Through {profile,uses} => Node::Through {profile:profile.clone(),
+                uses:uses.iter().map(|u| Use {sources:all(&u.sources),matrix:u.matrix}).collect()},
+            Node::Body(b) => Node::Body(body(b)),
+            Node::Region(kept) => Node::Region(kept.iter().map(|k| Kept {node:k.node.relabeled(f),keep:k.keep}).collect()),
+            Node::Grown {body,pieces} => Node::Grown {body:f(*body),pieces:pieces.iter().map(|p| p.relabeled(f)).collect()},
+            Node::Glued(pieces) => Node::Glued(pieces.iter().map(|p| p.relabeled(f)).collect()),
+            Node::Lowered(l) => Node::Lowered(Lowered {stratum:l.stratum.as_ref().map(body),..l.clone()}),
+            Node::Half {origin,keep,sources,face} => Node::Half {origin:*origin,keep:*keep,sources:all(sources),face:face.clone()},
+            Node::Swept(s) => Node::Swept(Swept {tool:f(s.tool),..s.clone()}),
+            Node::Offset {body,by,names} => Node::Offset {body:Box::new(body.relabeled(f)),by:by.clone(),names:names.clone()},
+            Node::Prism {..} | Node::Revolve {..} | Node::Canal {..} | Node::Family(_) | Node::Carried {..} | Node::Hull {..}
+            | Node::Sewn {..} | Node::Given(_) => self.clone(),
+        }
+    }
+}
+
+/// A `Swept` node: the tool's node, the trajectory it is carried along (millimetres, unpaced) and
+/// the stretch of it the roll runs over; how finely the tool is meshed for membership (mm; none
+/// for the door's own bar, `door::bar`) and the tolerance the sweep is built to (mm).
+#[derive(Clone,Debug)]
+pub struct Swept { pub tool: i64,pub path: crate::trajectory::Trajectory,pub roll: [f64;2],pub bar: Option<f64>,pub tol: f64 }
+
 /// A `Given` node's B-rep as it was read (millimetres, about the file's origin), a digest of what
 /// it was read from, and `by`, what the build moves it by where the recipe is written about
 /// another origin (millimetres; nothing for the file's): shared, copied once, where the build
@@ -137,6 +175,13 @@ pub enum Names {
 /// node's `Debug` is read where nodes are told apart.
 #[derive(Clone)]
 pub struct Given { pub brep: std::sync::Arc<crate::topo::Brep>,pub digest: u64,pub by: V }
+
+impl Given {
+    /// `brep` given where it stands, known by its digest (`plan::digest`).
+    pub fn of(brep: std::sync::Arc<crate::topo::Brep>) -> Given {
+        Given {digest:super::plan::digest(&brep),brep,by:[0.;3]}
+    }
+}
 
 impl std::fmt::Debug for Given {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -183,7 +228,10 @@ pub struct Body { pub stock: i64,pub on: Vec<i64>,pub cut: Vec<i64>,pub bound: V
     /// The step each operand adds to its faces' routes through this body, by the operand's id
     /// (#760: its path as the body's scope writes it, `hub.body`); an operand it does not list
     /// adds its name whole.
-    pub steps: std::collections::BTreeMap<i64,String> }
+    pub steps: std::collections::BTreeMap<i64,String>,
+    /// The least tolerance its Booleans are made to (mm), beside the build's floor: a Boolean a
+    /// writer asked at a tolerance of its own (`graph::Solid::combined`); nothing for a drawing's.
+    pub floor: f64 }
 
 /// A piece of a `Region`: a primitive, and whether the region keeps within it (else outside it).
 #[derive(Clone,Debug)]
@@ -259,7 +307,7 @@ impl Node {
             Node::Canal {..} => "canal",Node::Region(_) => "region",Node::Grown {..} => "grown",Node::Glued(_) => "glued",
             Node::Lowered(_) => "lowered",
             Node::Family(_) => "family",Node::Carried {..} => "carried",Node::Hull {..} => "hull",
-            Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",
+            Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",Node::Swept(_) => "swept",
             Node::Offset {..} => "offset",
         }
     }

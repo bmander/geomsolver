@@ -11,7 +11,7 @@ use gcs_core::brep::trajectory::{Screw,Trajectory};
 use std::f64::consts::{PI,TAU};
 
 /// The slide along `push` from where the tool is drawn, its whole length over a roll of a turn.
-fn slide(from: [f64;3],push: [f64;3]) -> Trajectory {
+pub(crate) fn slide(from: [f64;3],push: [f64;3]) -> Trajectory {
     Trajectory::Twist(Screw {origin:from,axis:gcs_core::space::unit(push),ratio:0.,advance:gcs_core::space::norm(push)})
 }
 

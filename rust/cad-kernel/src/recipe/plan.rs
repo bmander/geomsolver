@@ -1,0 +1,709 @@
+//! **A solid graph built by what its root needs** (#1068): a recipe evaluated from its root, each
+//! node built under a **request** — `Whole`, or `Within` a region — and each request answered by
+//! the first **rule** whose precondition holds, or by the node's own road.
+//!
+//! **The contract of `Within(R)`**: the solid returned holds the same points as the node's own
+//! solid everywhere inside `R`; outside it may hold anything. Requests are handed down by one
+//! identity: for any `R` holding `A`, `A − B = A − (B ∩ R)` and `A ∩ B = A ∩ (B ∩ R)`. So a body
+//! asked for under `q` asks:
+//!
+//! | node | its stock, and what goes on it | what cuts it, what bounds it |
+//! |---|---|---|
+//! | a body's written terms | `q` | `Within` the reach of the body built so far, met with `q` |
+//! | a body's late terms (a round's fills and cuts) | `Whole` | `Whole` |
+//! | placed, `M·A` | `q` carried back by `M⁻¹` | |
+//! | a sweep | its tool `Whole` | |
+//! | any other node | what it reads, `Whole` (whole satisfies any request) | |
+//!
+//! A body with late terms is asked `Whole` by every reader: a round reads the faces its body's
+//! written terms make, everywhere. A node any reader asks for `Whole` (`Plan::asks`, read off the
+//! graph before anything is built) is built whole, once, and every reader takes that; a node asked
+//! only within regions is built within each and kept by (node, region).
+//!
+//! **The rules** (`Rule`), asked in a fixed order, the first whose precondition holds taken; where
+//! a rule declines, the next is asked, and the last is the node's own road (a sweep's, the door's).
+//! Two are **fused**: they answer a body's step `A − S` (`S` a sweep, or a placement of one, asked
+//! by no reader whole) and never build the operand:
+//!
+//! 1. `Pieces` — a path of pieces whose tool is of revolution: the sweep over a roll of stretches is
+//!    the union of the sweeps over each, and a cut by a union is the cuts in turn (`pieces::cut`).
+//! 2. `Arrangement` — any path but one of pieces with a screw among them: the blank and the sweep's
+//!    candidates split at once and classified by membership (`closed::arranged_cut`); it declines a
+//!    tool the closed class refuses by what it is (`Curved`, `Folded`), which the contact's road
+//!    reads below.
+//!
+//! The rest answer the operand, a sweep asked within a region:
+//!
+//! 3. `Shadow` — a slide carrying the tool from wholly before the region to wholly past it, read on
+//!    boxes: inside the region the sweep is the prism over the tool's shadow along the slide
+//!    (`through::within`).
+//! 4. `Clip` — a screw, a turn or a slide, the closed class refusing the tool by what it is, the
+//!    tool reaching past the cylinder about the motion's axis holding the region: the motion
+//!    carries every cylinder about its axis onto itself, so what of the tool lies outside never
+//!    enters (`closed::clipped_within`).
+//! 5. `ReachTrim` — the same tools: the contact's road, its whole trim where it closes and else its
+//!    pieces outside the region's box dropped and the box's faces kept where the sweep holds them
+//!    (`closed::contacts_within`). Its first step is the sweep's own road for such a tool, so its
+//!    refusal is the node's.
+//!
+//! Each answer is judged inside its region by its own road, as each judged it when it read a blank
+//! (`judge`, the trim's own, the shadow's grid): nothing is built wrong. **The plan with no rule
+//! applied** (`Mode::Plain`: every node whole, a sweep by the door and then the Boolean) is always
+//! available, and is the oracle the planned build is held to, as sets.
+//!
+//! A refusal is the value of the node it stopped at (`Refusal`): the node by the name its writer
+//! gave it, and the sweep's own refusal (`Unbuilt`, its witness) or the kernel's error. A rule's
+//! refusal is not the node's: where every rule declines, the refusal is the node's own road's, the
+//! one that names what stops the sweep — the closed class's where the contact's road refuses too.
+//! A build past its budget, or judged wrong, is refused as it is.
+//!
+//! The plan is deterministic: the order and every precondition read the graph and what is built,
+//! never a clock, the same on every run and every core.
+use std::collections::{BTreeMap,BTreeSet};
+use std::sync::Arc;
+use crate::boolean::Op;
+use crate::geom::{Rigid,V};
+use crate::swept::closed::{self,Reaches,Unbuilt};
+use crate::topo::Brep;
+use crate::trajectory::Trajectory;
+use crate::util::meter::Budget;
+use crate::{KernelError,Kind};
+use super::{Body,Fetched,Named,Node,Recipe,Strata,Swept};
+
+/// How a graph is planned.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Mode {
+    /// Built from the root under requests, each answered by the first rule that applies.
+    Planned,
+    /// **The plan with no rule applied**: every node whole, a sweep by the door and then the
+    /// Boolean — the oracle a planned build is held to.
+    Plain,
+}
+
+impl Mode {
+    /// The mode `SOLVENT_PLAN` asks: `plain` for the plan with no rule applied, else planned (read
+    /// once).
+    /// Within `in_mode` on this thread, the mode it asks.
+    pub fn asked() -> Mode {
+        static ASKED: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
+        if let Some(m) = IN_MODE.with(|m| m.get()) { return m }
+        *ASKED.get_or_init(|| match std::env::var("SOLVENT_PLAN").as_deref() {
+            Ok("plain") => Mode::Plain,
+            _ => Mode::Planned,
+        })
+    }
+}
+
+thread_local! {
+    /// The mode `in_mode` asks on this thread.
+    static IN_MODE: std::cell::Cell<Option<Mode>> = const { std::cell::Cell::new(None) };
+}
+
+/// **`f` with every graph it builds on this thread planned in `mode`** (`Mode::asked`): so one
+/// program builds a graph both ways, the plan with no rule applied the oracle the planned one is
+/// held to.
+pub fn in_mode<R>(mode: Mode,f: impl FnOnce() -> R) -> R {
+    let before = IN_MODE.with(|m| m.replace(Some(mode)));
+    struct Restore(Option<Mode>);
+    impl Drop for Restore { fn drop(&mut self) { IN_MODE.with(|m| m.set(self.0)) } }
+    let _restore = Restore(before);
+    f()
+}
+
+/// What a node is asked for: all of it, or the part of it within a region.
+#[derive(Clone,Debug)]
+pub enum Request { Whole,Within(Region) }
+
+/// **A region a node is asked within**: the points within every one of its bounds.
+#[derive(Clone,Debug,Default)]
+pub struct Region { bounds: Vec<Bound> }
+
+/// A bound of a region: a box, or the reach of a solid's material (its own points, which the
+/// rules grow by their own margins).
+#[derive(Clone,Debug)]
+pub enum Bound { Box(V,V),Of(Arc<Brep>) }
+
+impl Region {
+    /// The reach of `b`'s material.
+    pub fn of(b: Brep) -> Region { Region {bounds:vec![Bound::Of(Arc::new(b))]} }
+    /// The box from `lo` to `hi`.
+    pub fn boxed(lo: V,hi: V) -> Region { Region {bounds:vec![Bound::Box(lo,hi)]} }
+    /// The points within both.
+    pub fn met(mut self,other: &Region) -> Region { self.bounds.extend(other.bounds.iter().cloned()); self }
+    /// Its bounds.
+    pub fn bounds_of(&self) -> &[Bound] { &self.bounds }
+    /// Whether its boxes share no point: nothing of any solid lies in it.
+    pub fn empty(&self) -> bool {
+        let (lo,hi) = Reaches::bounds(self);
+        (0..3).any(|k| !(lo[k] <= hi[k]))
+    }
+    /// The region carried by `m`: each box by the box of its corners carried (holding it), each
+    /// solid moved.
+    pub fn carried(&self,m: &Rigid) -> Region {
+        Region {bounds:self.bounds.iter().map(|b| match b {
+            Bound::Box(lo,hi) => {
+                let (lo,hi) = crate::geom::boxed(&crate::affine::Affine::of_rigid(m),(*lo,*hi));
+                Bound::Box(lo,hi)
+            }
+            Bound::Of(s) => Bound::Of(Arc::new(s.moved(m))),
+        }).collect()}
+    }
+    /// What a cache knows the region by: each box by its corners' bits, each solid by its address
+    /// (one plan's: the region holds the solid while the plan keeps what it built within it).
+    fn key(&self) -> Vec<[u64;6]> {
+        self.bounds.iter().map(|b| match b {
+            Bound::Box(lo,hi) => [0,lo[0].to_bits(),lo[1].to_bits(),lo[2].to_bits(),hi[0].to_bits(),hi[1].to_bits() ^ hi[2].to_bits().rotate_left(17)],
+            Bound::Of(s) => [1,Arc::as_ptr(s) as usize as u64,0,0,0,0],
+        }).collect()
+    }
+}
+
+impl Reaches for Region {
+    /// The box its bounds' boxes share (empty where they share none).
+    fn bounds(&self) -> crate::geom::Box3 {
+        self.bounds.iter().fold(([f64::NEG_INFINITY;3],[f64::INFINITY;3]),|(lo,hi),b| {
+            let (l,h) = match b { Bound::Box(l,h) => (*l,*h),Bound::Of(s) => s.bounds() };
+            (std::array::from_fn(|k| lo[k].max(l[k])),std::array::from_fn(|k| hi[k].min(h[k])))
+        })
+    }
+    fn size(&self) -> f64 {
+        self.bounds.iter().map(|b| match b { Bound::Box(l,h) => crate::util::space::distance(*l,*h),Bound::Of(s) => s.size() })
+            .fold(f64::INFINITY,f64::min)
+    }
+    fn radial(&self,o: V,z: V) -> f64 {
+        self.bounds.iter().map(|b| match b {
+            Bound::Box(l,h) => closed::box_radial((*l,*h),o,z),
+            Bound::Of(s) => closed::radial_reach(s,o,z),
+        }).fold(f64::INFINITY,f64::min)
+    }
+    fn axial(&self,o: V,z: V) -> [f64;2] {
+        self.bounds.iter().map(|b| match b {
+            Bound::Box(l,h) => closed::box_axial((*l,*h),o,z),
+            Bound::Of(s) => closed::axial_span(s,o,z),
+        }).fold([f64::NEG_INFINITY,f64::INFINITY],|[a,b],[c,d]| [a.max(c),b.min(d)])
+    }
+}
+
+/// **A way to answer a request**, its precondition read before it builds, its identity why its
+/// answer meets the request's contract (the module's list, in its order).
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
+pub enum Rule { Pieces,Arrangement,Shadow,Clip,ReachTrim }
+
+/// How a node's request was answered.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
+pub enum By {
+    /// By the node's own road (a sweep's, the door's).
+    Own,
+    /// By a rule.
+    Rule(Rule),
+}
+
+/// **A node built, and how** (`Plan::taken`): its id, whether it was asked within a region, and
+/// what answered.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Taken { pub node: i64,pub within: bool,pub by: By }
+
+/// **A refusal, the value of the node it stopped at** (#1068): the node's id and its name as its
+/// writer called it (`Named::called`), and why.
+#[derive(Clone,Debug)]
+pub struct Refusal { pub node: i64,pub called: String,pub why: Why }
+
+/// Why a node was not built: its sweep's own refusal, with its witness, or the kernel's error.
+#[derive(Clone,Debug)]
+pub enum Why { Swept(Unbuilt),Kernel(KernelError) }
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let why = match &self.why { Why::Swept(u) => unbuilt_said(u),Why::Kernel(e) => e.msg.clone() };
+        if self.called.is_empty() { f.write_str(&why) } else { write!(f,"{}: {why}",self.called) }
+    }
+}
+
+impl From<Refusal> for KernelError {
+    fn from(r: Refusal) -> KernelError {
+        let kind = match &r.why { Why::Swept(_) => Kind::Refused,Why::Kernel(e) => e.kind };
+        KernelError::new(kind,r.to_string())
+    }
+}
+
+impl From<Refusal> for String { fn from(r: Refusal) -> String { r.to_string() } }
+
+/// A sweep's refusal in words: its typed value as written (`Debug`), which a reader reads its kind
+/// and witness off.
+pub fn unbuilt_said(u: &Unbuilt) -> String { format!("the sweep not built: {u:?}") }
+
+/// What a rule did with a request.
+enum Answer { Built(Brep),Declined,Refused(Unbuilt) }
+
+/// **A recipe planned and built from its root**: what each node is asked for (`asks`), what each
+/// built (whole, and within each region), how each was answered (`taken`), and the strata its
+/// bodies made.
+pub struct Plan<'r> {
+    recipe: &'r Recipe,
+    of: BTreeMap<i64,&'r Named>,
+    called: BTreeMap<i64,String>,
+    mode: Mode,
+    floor: f64,
+    /// Whether faces are named by their nodes (`NAMED`, a drawing's recipe) or left as the kernel
+    /// built them (a graph a Rust program wrote, `graph`).
+    named: bool,
+    budget: Budget,
+    /// Each node's routes (`build`'s naming), read off the graph.
+    routes: BTreeMap<i64,(String,BTreeMap<String,String>)>,
+    /// Whether some reader asks each node whole (`true`), or only within regions.
+    asked: BTreeMap<i64,bool>,
+    whole: BTreeMap<i64,Brep>,
+    /// What each node built whole by its identity (`recipe::identities`, #1068 G5): one node
+    /// however many write it.
+    same: BTreeMap<u64,Brep>,
+    /// What each node built within a region, by its identity and the region's key.
+    within: BTreeMap<(u64,Vec<[u64;6]>),(Region,Brep)>,
+    /// A sweep's own road, asked once, by the sweep's identity.
+    door: BTreeMap<u64,Result<Brep,Unbuilt>>,
+    /// The closed class's refusal of a sweep by what its tool is, where its arrangement declined so.
+    closed: BTreeMap<i64,Unbuilt>,
+    strata: Strata,
+    /// Each node's identity (`recipe::identities`).
+    ids: BTreeMap<i64,u64>,
+    taken: Vec<Taken>,
+}
+
+impl<'r> Plan<'r> {
+    /// `recipe` planned in `mode`, its faces named by their nodes, built to no floor and within the
+    /// sweeps' budget (`closed::BUDGET`).
+    pub fn new(recipe: &'r Recipe,mode: Mode) -> Plan<'r> {
+        let of: BTreeMap<i64,&Named> = recipe.nodes.iter().map(|n| (n.id,n)).collect();
+        let called = recipe.nodes.iter().map(|n| (n.id,n.called())).collect();
+        let ids = super::identities(recipe);
+        let mut plan = Plan {recipe,of,called,mode,floor:0.,named:true,budget:closed::BUDGET,routes:routes(recipe),
+            asked:BTreeMap::new(),whole:BTreeMap::new(),same:BTreeMap::new(),within:BTreeMap::new(),door:BTreeMap::new(),
+            closed:BTreeMap::new(),strata:Strata::by(ids.clone()),ids,taken:Vec::new()};
+        plan.asked = plan.asks();
+        plan
+    }
+    /// The same, its faces left as the kernel built them (no `NAMED` route).
+    pub fn unnamed(mut self) -> Plan<'r> { self.named = false; self }
+    /// The same, its Booleans never under `floor` (mm).
+    pub fn floor(mut self,floor: f64) -> Plan<'r> { self.floor = floor; self }
+    /// The same, each sweep's road and each rule's answer metered against `budget`.
+    pub fn budget(mut self,budget: Budget) -> Plan<'r> { self.budget = budget; self }
+
+    /// **What each node is asked for**, read off the graph before anything is built (the module's
+    /// table): from the root, whole; `true` where any reader asks it whole.
+    fn asks(&self) -> BTreeMap<i64,bool> {
+        let mut asked: BTreeMap<i64,bool> = BTreeMap::new();
+        asked.insert(self.recipe.root,true);
+        let plain = self.mode == Mode::Plain;
+        let ask = |asked: &mut BTreeMap<i64,bool>,id: i64,whole: bool| {
+            let w = asked.entry(id).or_insert(whole);
+            *w |= whole || plain;
+        };
+        for n in self.recipe.nodes.iter().rev() {
+            let Some(&whole) = asked.get(&n.id) else { continue };
+            match &n.node {
+                Node::Body(b) => {
+                    // a body whose late terms read its faces is asked whole by every reader
+                    let whole = whole || !b.on_late.is_empty() || !b.cut_late.is_empty();
+                    asked.insert(n.id,whole);
+                    ask(&mut asked,b.stock,whole);
+                    for &x in &b.on { ask(&mut asked,x,whole) }
+                    for &x in b.cut.iter().chain(&b.bound) { ask(&mut asked,x,false) }
+                    for &x in b.on_late.iter().chain(&b.cut_late) { ask(&mut asked,x,true) }
+                }
+                Node::Placed {source,..} => ask(&mut asked,*source,whole),
+                Node::Swept(s) => ask(&mut asked,s.tool,true),
+                node => match reads(node) {
+                    Some(ids) => for id in ids { ask(&mut asked,id,true) },
+                    // (what reads nodes this walk does not list reads every node before it, whole)
+                    None => for m in self.recipe.nodes.iter().take_while(|m| m.id != n.id) { ask(&mut asked,m.id,true) },
+                },
+            }
+        }
+        asked
+    }
+
+    /// **The root, built** (its request `Whole`).
+    pub fn built(&mut self) -> Result<Brep,Refusal> {
+        let root = self.recipe.root;
+        if !self.of.contains_key(&root) {
+            return Err(Refusal {node:root,called:String::new(),why:Why::Kernel("recipe: no root".into())})
+        }
+        let out = self.eval(root,Request::Whole);
+        // (what each node was answered by, where `SOLVENT_PLAN_SAY` asks: how a rule's case is found)
+        if std::env::var_os("SOLVENT_PLAN_SAY").is_some() { eprintln!("plan: {:?}",answered(&self.taken)) }
+        out
+    }
+
+    /// How each node built was answered, in the order they were.
+    pub fn taken(&self) -> &[Taken] { &self.taken }
+
+    /// Node `id` built under `request`, kept by it.
+    pub fn eval(&mut self,id: i64,request: Request) -> Result<Brep,Refusal> {
+        if let Some(b) = self.whole.get(&id) { return Ok(b.clone()) }
+        let identity = self.identity(id);
+        // (a node another wrote alike, built whole already)
+        if let Some(b) = self.same.get(&identity).cloned() {
+            self.whole.insert(id,b.clone());
+            return Ok(b)
+        }
+        let whole = self.asked.get(&id).copied().unwrap_or(true);
+        let mut request = if whole { Request::Whole } else { request };
+        if let Request::Within(r) = &request { if r.empty() { return Ok(Brep::default()) } }
+        let named = *self.of.get(&id).ok_or_else(|| self.refusal(id,Why::Kernel("recipe: a node read before it is written".into())))?;
+        // (what a region does not narrow is built whole, once, whatever region its readers ask)
+        if !self.narrows(id) { request = Request::Whole }
+        if let Request::Within(r) = &request {
+            if let Some((_,b)) = self.within.get(&(identity,r.key())) { return Ok(b.clone()) }
+        }
+        let b = self.node(named,&request)?;
+        let b = if self.named { self.name(named,b) } else { b };
+        match request {
+            Request::Whole => { self.whole.insert(id,b.clone()); self.same.insert(identity,b.clone()); }
+            Request::Within(r) => { self.within.insert((identity,r.key()),(r,b.clone())); }
+        }
+        Ok(b)
+    }
+
+    /// Whether node `id` built within a region can be less than it whole: a body, a sweep, a
+    /// placement of either.
+    fn narrows(&self,id: i64) -> bool {
+        match self.of.get(&id).map(|n| &n.node) {
+            Some(Node::Body(_) | Node::Swept(_)) => true,
+            Some(Node::Placed {source,..}) => self.narrows(*source),
+            _ => false,
+        }
+    }
+
+    /// Node `id`'s identity, else its id.
+    fn identity(&self,id: i64) -> u64 { self.ids.get(&id).copied().unwrap_or(id as u64) }
+
+    fn refusal(&self,id: i64,why: Why) -> Refusal { Refusal {node:id,called:self.called.get(&id).cloned().unwrap_or_default(),why} }
+
+    /// Node `n` built under `request`, unnamed.
+    fn node(&mut self,n: &'r Named,request: &Request) -> Result<Brep,Refusal> {
+        let id = n.id;
+        let kernel = |plan: &Plan,e: KernelError| plan.refusal(id,Why::Kernel(e));
+        match &n.node {
+            Node::Body(b) => self.body(id,b,request),
+            Node::Placed {source,matrix} => {
+                let m = Rigid::from_rows(matrix);
+                let carried = match request { Request::Whole => Request::Whole,Request::Within(r) => Request::Within(r.carried(&m.inverse())) };
+                Ok(self.eval(*source,carried)?.moved(&m))
+            }
+            Node::Swept(s) => self.swept(id,s,request),
+            node => {
+                let ids: Vec<i64> = match reads(node) {
+                    Some(ids) => ids,
+                    None => self.recipe.nodes.iter().take_while(|m| m.id != id).map(|m| m.id).collect(),
+                };
+                for x in ids { self.eval(x,Request::Whole)?; }
+                let mut strata = std::mem::take(&mut self.strata);
+                let built = node.built_among(&self.whole,&self.called,self.floor,&mut strata);
+                self.strata = strata;
+                self.taken.push(Taken {node:id,within:false,by:By::Own});
+                built.map_err(|e| kernel(self,e))
+            }
+        }
+    }
+
+    /// A body under `request`: its stock asked as the body is, what goes on it so, what cuts or
+    /// bounds it within the reach of the body built so far (met with the request), a cut by a sweep
+    /// asked of the fused rules first; its late terms whole.
+    fn body(&mut self,id: i64,b: &'r Body,request: &Request) -> Result<Brep,Refusal> {
+        let called = self.called.clone();
+        let floor = self.floor;
+        let mut strata = std::mem::take(&mut self.strata);
+        let request = request.clone();
+        let out = {
+            let cell = std::cell::RefCell::new(&mut *self);
+            let mut stock = || cell.borrow_mut().eval(b.stock,request.clone()).map_err(Failed::Refused);
+            let mut fetch = |x: i64,op: Op,solid: &Brep| -> Result<Fetched<'static>,Failed> {
+                cell.borrow_mut().operand(id,x,op,solid,&request).map_err(Failed::Refused)
+            };
+            super::body_by(b,&called,floor,&mut strata,&mut stock,&mut fetch)
+        };
+        self.strata = strata;
+        let out = out.map_err(|e| match e { Failed::Refused(r) => r,Failed::Kernel(e) => self.refusal(id,Why::Kernel(e)) });
+        if out.is_ok() { self.taken.push(Taken {node:id,within:matches!(request,Request::Within(_)),by:By::Own}) }
+        out
+    }
+
+    /// Operand `x` of body `id`'s step `op`, the body so far `solid`, the body asked under `request`.
+    fn operand(&mut self,id: i64,x: i64,op: Op,solid: &Brep,request: &Request) -> Result<Fetched<'static>,Refusal> {
+        if op == Op::Union { return Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,request.clone())?))) }
+        if self.mode == Mode::Planned && op == Op::Cut {
+            if let Some(done) = self.fused(id,x,solid)? { return Ok(Fetched::Done(done)) }
+        }
+        // (the body so far a region only where the operand is asked within one and can be narrowed)
+        if self.asked.get(&x).copied().unwrap_or(true) || !self.narrows(x) {
+            return Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,Request::Whole)?)))
+        }
+        let mut region = Region::of(solid.clone());
+        if let Request::Within(r) = request { region = region.met(r) }
+        Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,Request::Within(region))?)))
+    }
+
+    /// **The fused rules** at body `body`'s step cutting `x` from `solid`: where `x` is a sweep, or a
+    /// chain of placements ending in one, none of them asked whole by any reader — the body so far
+    /// carried back into the sweep's frame, the rules asked there, and the answer carried out again
+    /// (a rigid motion moves both sides of the step alike). `None` where none applies.
+    fn fused(&mut self,body: i64,x: i64,solid: &Brep) -> Result<Option<Brep>,Refusal> {
+        let mut at = x;
+        let mut m: Option<Rigid> = None;
+        let s = loop {
+            if self.asked.get(&at).copied().unwrap_or(true) || self.whole.contains_key(&at) { return Ok(None) }
+            match &self.of.get(&at).map(|n| &n.node) {
+                Some(Node::Placed {source,matrix}) => {
+                    let p = Rigid::from_rows(matrix);
+                    // (the inner placement first, then those outside it)
+                    m = Some(match m { None => p,Some(q) => p.then(&q) });
+                    at = *source;
+                }
+                Some(Node::Swept(s)) => break s,
+                _ => return Ok(None),
+            }
+        };
+        let tool = self.eval(s.tool,Request::Whole)?;
+        let tool = if self.named { self.tool_named(&tool,s.tool,x) } else { tool };
+        let blank = match &m { Some(m) => std::borrow::Cow::Owned(solid.moved(&m.inverse())),None => std::borrow::Cow::Borrowed(solid) };
+        let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(&tool));
+        for rule in [Rule::Pieces,Rule::Arrangement] {
+            let answer = match rule {
+                Rule::Pieces => self.metered_option(|| crate::swept::pieces::cut(&blank,&tool,&s.path,s.roll,bar,s.tol)),
+                Rule::Arrangement if closed::united_path(&s.path) => Answer::Declined,
+                Rule::Arrangement => match self.metered(|| closed::arranged_cut(&blank,&tool,&s.path,s.roll,bar,s.tol)) {
+                    Answer::Refused(u @ (Unbuilt::Curved {..} | Unbuilt::Folded {..})) => { self.closed.insert(at,u); Answer::Declined }
+                    Answer::Refused(u) if !matches!(u,Unbuilt::Budget {..} | Unbuilt::Wrong {..}) => {
+                        if crate::debug() { eprintln!("plan: the arrangement declined ({u:?}): the operand asked") }
+                        Answer::Declined
+                    }
+                    a => a,
+                },
+                _ => unreachable!("a fused rule"),
+            };
+            match answer {
+                Answer::Built(b) => {
+                    self.taken.push(Taken {node:x,within:true,by:By::Rule(rule)});
+                    if crate::debug() { eprintln!("plan: `{}` less `{}` by {rule:?}",self.called_of(body),self.called_of(x)) }
+                    return Ok(Some(match &m { Some(m) => b.moved(m),None => b }))
+                }
+                Answer::Declined => {}
+                Answer::Refused(u) => return Err(self.refusal(x,Why::Swept(u))),
+            }
+        }
+        Ok(None)
+    }
+
+    fn called_of(&self,id: i64) -> String { self.called.get(&id).cloned().unwrap_or_default() }
+
+    /// A sweep under `request`: within a region, the operand rules in their order; else, or where
+    /// none applies, its own road (the door), asked once.
+    fn swept(&mut self,id: i64,s: &'r Swept,request: &Request) -> Result<Brep,Refusal> {
+        let tool = self.eval(s.tool,Request::Whole)?;
+        let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(&tool));
+        if let (Mode::Planned,Request::Within(r)) = (self.mode,request) {
+            // the closed class's refusal by what the tool is (as the arrangement declined it, or read
+            // off the tool and the motion under a constant twist), read once
+            let refused = match self.closed.get(&id) {
+                Some(u) => Some(u.clone()),
+                None if s.path.screw().is_some() => closed::reads(&tool,&s.path).err()
+                    .filter(|u| matches!(u,Unbuilt::Curved {..} | Unbuilt::Folded {..})),
+                None => None,
+            };
+            // under a constant twist, the contact's road's tools
+            let contact = s.path.screw().is_some() && refused.is_some();
+            // whether its sheet folds: past a fold the contact's image in the shadow's plane turns at
+            // cusps, which the shadow's fitted pieces do not hold to its bar
+            let folded = matches!(refused,Some(Unbuilt::Folded {..}));
+            for rule in [Rule::Shadow,Rule::Clip,Rule::ReachTrim] {
+                let answer = match rule {
+                    Rule::Shadow if folded => Answer::Declined,
+                    Rule::Shadow => self.metered_option(|| crate::swept::through::within(r,&tool,&s.path,s.roll,bar,s.tol)),
+                    Rule::Clip if contact => self.metered_option(|| closed::clipped_within(&tool,&s.path,s.roll,bar,s.tol,r)),
+                    Rule::ReachTrim if contact => match self.metered(|| closed::contacts_within(&tool,&s.path,s.roll,bar,s.tol,Some(r))) {
+                        // (its first step the sweep's own road for such a tool: its refusal the node's)
+                        Answer::Refused(u) if !matches!(u,Unbuilt::Budget {..} | Unbuilt::Wrong {..}) => {
+                            if crate::debug() { eprintln!("plan: the contact's road refused too: {u:?}") }
+                            Answer::Refused(refused.clone().unwrap_or(u))
+                        }
+                        a => a,
+                    },
+                    _ => Answer::Declined,
+                };
+                match answer {
+                    Answer::Built(b) => {
+                        self.taken.push(Taken {node:id,within:true,by:By::Rule(rule)});
+                        return Ok(b)
+                    }
+                    Answer::Declined => {}
+                    Answer::Refused(u) => return Err(self.refusal(id,Why::Swept(u))),
+                }
+            }
+        }
+        let budget = self.budget;
+        let built = self.door.entry(self.identity(id)).or_insert_with(|| door(&tool,s,budget)).clone();
+        self.taken.push(Taken {node:id,within:false,by:By::Own});
+        built.map_err(|u| self.refusal(id,Why::Swept(u)))
+    }
+
+    /// A rule's answer, metered against the plan's budget: built, or refused.
+    fn metered(&self,f: impl FnOnce() -> Result<Brep,Unbuilt>) -> Answer {
+        match closed::metered(self.budget,f) { Ok(b) => Answer::Built(b),Err(u) => Answer::Refused(u) }
+    }
+
+    /// A rule's answer that may not apply (`None`): declined then, and where it refuses by what it
+    /// reads; a build past its budget or judged wrong refused as it is.
+    fn metered_option(&self,f: impl FnOnce() -> Option<Result<Brep,Unbuilt>>) -> Answer {
+        // (a rule that does not apply answers `Motion`, declined as any other refusal by what it reads)
+        match closed::metered(self.budget,|| f().unwrap_or(Err(Unbuilt::Motion))) {
+            Ok(b) => Answer::Built(b),
+            Err(u @ (Unbuilt::Budget {..} | Unbuilt::Wrong {..})) => Answer::Refused(u),
+            Err(_) => Answer::Declined,
+        }
+    }
+
+    /// The tool of the sweep `x` reaches (through its placements) with its faces named as that
+    /// sweep's would be (`name`): under the key of the outermost placement, each its tool face's
+    /// own name — so a fused rule's faces from the tool read as the plain plan's.
+    fn tool_named(&self,tool: &Brep,tool_id: i64,x: i64) -> Brep {
+        let key = self.of.get(&x).map_or(String::new(),|n| n.name.clone());
+        let tool_key = self.of.get(&tool_id).map_or(String::new(),|n| n.name.clone());
+        let mut tool = tool.clone();
+        for f in &mut tool.faces {
+            let (of,face) = super::named_parts(&f.name);
+            if of == tool_key { f.name = super::name_under(&key,if face.is_empty() { of } else { face }); }
+        }
+        tool
+    }
+
+    /// `b`, built for node `n`, its faces named by `n` (`NAMED`): a primitive's by the node's name,
+    /// a placement's copies by the placement and the route to the primitive in its source, a
+    /// sweep's by the sweep and its tool's face — the walk `solid::document::operand_primitives`
+    /// makes over the solids, made over the nodes, so the names are `solid::exact`'s.
+    fn name(&self,n: &Named,mut b: Brep) -> Brep {
+        match &n.node {
+            Node::Lowered(_) | Node::Body(_) => {}
+            Node::Placed {source,..} => {
+                let source = self.routes.get(source).map(|(_,p)| p);
+                for f in &mut b.faces {
+                    let (of,face) = super::named_parts(&f.name);
+                    let path = source.and_then(|p| p.get(of)).map_or(of,String::as_str);
+                    f.name = super::name_under(&super::placed_name(&n.name,path),face);
+                }
+            }
+            Node::Swept(_) => for f in &mut b.faces {
+                let (of,face) = super::named_parts(&f.name);
+                let face = if face.is_empty() { of.to_string() } else { face.to_string() };
+                if super::named_parts(&f.name).0 != n.name { f.name = super::name_under(&n.name,&face); }
+            },
+            _ => for f in &mut b.faces { f.name = super::name_under(&n.name,&f.name); },
+        }
+        b
+    }
+}
+
+/// What a body's step can fail by in a plan: an operand's refusal, its own node's, or the kernel's
+/// error in the step itself.
+enum Failed { Refused(Refusal),Kernel(KernelError) }
+
+impl From<KernelError> for Failed { fn from(e: KernelError) -> Failed { Failed::Kernel(e) } }
+impl From<Refusal> for Failed { fn from(r: Refusal) -> Failed { Failed::Refused(r) } }
+
+/// **Each node's routes** (`Recipe::build`'s naming): a primitive's own name, a body's the routes of
+/// its operands through the steps it names them by, a placement's its source's one step further on.
+fn routes(recipe: &Recipe) -> BTreeMap<i64,(String,BTreeMap<String,String>)> {
+    let mut routes: BTreeMap<i64,(String,BTreeMap<String,String>)> = BTreeMap::new();
+    for Named {id,name,node,..} in &recipe.nodes {
+        let mut own = BTreeMap::new();
+        match node {
+            Node::Lowered(_) => {}
+            Node::Body(body) => for id in std::iter::once(&body.stock).chain(body.sets().into_iter().flat_map(|(_,l)| l)) {
+                let Some((operand,paths)) = routes.get(id) else { continue };
+                // the step the body names it by, else its name whole
+                let short = body.steps.get(id).map_or(operand.as_str(),String::as_str);
+                for (primitive,path) in paths {
+                    // a swept solid's own sweep, split off as its stock, adds no step
+                    let route = if operand == name { path.clone() } else { super::placed_name(short,path) };
+                    own.entry(primitive.clone()).or_insert(route);
+                }
+            },
+            Node::Placed {source,..} => for path in routes.get(source).into_iter().flat_map(|(_,p)| p.values()) {
+                own.insert(super::placed_name(name,path),path.clone());
+            },
+            _ => { own.insert(name.to_string(),String::new()); }
+        }
+        routes.insert(*id,(name.clone(),own));
+    }
+    routes
+}
+
+/// The nodes node `n` reads as it is built, where this walk knows them; `None` where it reads nodes
+/// no field lists (a lowered region's pieces may read any).
+pub fn reads(n: &Node) -> Option<Vec<i64>> {
+    let all = |pieces: &mut dyn Iterator<Item = &Node>| -> Option<Vec<i64>> {
+        let mut out = Vec::new();
+        for p in pieces { out.extend(reads(p)?); }
+        Some(out)
+    };
+    Some(match n {
+        Node::Prism {..} | Node::Revolve {..} | Node::Hull {..} | Node::Sewn {..} | Node::Canal {..} | Node::Family(_)
+        | Node::Carried {..} | Node::Given(_) => Vec::new(),
+        Node::Placed {source,..} => vec![*source],
+        Node::Through {uses,..} => uses.iter().flat_map(|u| u.sources.iter().copied()).collect(),
+        Node::Half {sources,..} => sources.clone(),
+        Node::Body(b) => std::iter::once(&b.stock).chain(b.sets().into_iter().flat_map(|(_,l)| l)).copied().collect(),
+        Node::Grown {body,pieces} => { let mut out = all(&mut pieces.iter())?; out.push(*body); out }
+        Node::Region(kept) => all(&mut kept.iter().map(|k| &k.node))?,
+        Node::Glued(pieces) => all(&mut pieces.iter())?,
+        Node::Swept(s) => vec![s.tool],
+        Node::Offset {body,..} => reads(body)?,
+        Node::Lowered(_) => return None,
+    })
+}
+
+/// **A sweep's own road** (the door's): the closed solid its tool sweeps, whole, metered against
+/// `budget`, membership read at the sweep's bar or the door's (`door::bar`).
+pub fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
+    if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
+    let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(tool));
+    closed::closed_within(tool,&s.path,s.roll,bar,s.tol,budget)
+}
+
+/// **`blank` less the sweep of `tool` under `path` over `roll`**, as a graph planned in the mode
+/// asked (`Mode::asked`): `swept::closed::cut_from`'s, and so the drawing's road's. Membership read
+/// at `bar` (none: the door's).
+pub fn cut_by_sweep(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64,budget: Budget)
+    -> Result<Brep,Unbuilt> {
+    let recipe = cut_recipe(blank,tool,path,roll,bar,tol);
+    let mut plan = Plan::new(&recipe,Mode::asked()).unnamed().budget(budget);
+    plan.built().map_err(|r| match r.why { Why::Swept(u) => u,Why::Kernel(e) => Unbuilt::Failed(e.msg) })
+}
+
+/// The graph `blank − sweep(tool, path, roll)`: the blank and the tool as leaves (`Given`), the
+/// sweep, and the body cutting it (nodes 0 to 3, the body the root).
+pub fn cut_recipe(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64) -> Recipe {
+    let leaf = |id: i64,name: &str,b: &Brep| Named {id,name:name.into(),said:None,
+        node:Node::Given(super::Given::of(Arc::new(b.clone())))};
+    Recipe {root:3,nodes:vec![leaf(0,"blank",blank),leaf(1,"tool",tool),
+        Named {id:2,name:"swept".into(),said:None,node:Node::Swept(Swept {tool:1,path:path.clone(),roll,bar,tol})},
+        Named {id:3,name:"cut".into(),said:None,node:Node::Body(Body {stock:0,cut:vec![2],floor:tol,..Default::default()})}]}
+}
+
+/// A digest of what a B-rep is (its `Debug` text, which writes each number so it reads back
+/// exactly, hashed as it is written): the identity of a leaf (`Given`).
+pub fn digest(b: &Brep) -> u64 {
+    use std::fmt::Write;
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let _ = write!(super::Hashing(&mut h),"{b:?}");
+    h.finish()
+}
+
+/// Which nodes a plan built, as sets of ids by how each was answered: a test's reading of
+/// `Plan::taken`.
+pub fn answered(taken: &[Taken]) -> BTreeMap<By,BTreeSet<i64>> {
+    let mut out: BTreeMap<By,BTreeSet<i64>> = BTreeMap::new();
+    for t in taken { out.entry(t.by).or_default().insert(t.node); }
+    out
+}
+

@@ -48,6 +48,50 @@ impl Built {
     }
 }
 
+/// **The rule a swept cut is built by** (#1068 G4, #699 D): each class `dispatch::sweep` admits a
+/// sweep to is a rule of the body's plan, its precondition the class's rows — read where the sweep
+/// reaches the blank, at every placement — and its build what the class's road makes of the blank.
+/// A sweep whose rows fail is no refusal yet: the next class is asked (`dispatch::sweep`'s order),
+/// the closed class last, and the first class's refusal stands only where none takes it. A body's
+/// rules are taken in this order: the envelope's and the region's, which cut the blank themselves,
+/// or the sheet's, all its sweeps' sheets at once; then the graph's, from what those left.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
+pub enum Rule {
+    /// A planar motion's pocketed prism (rows P1–P5): the blank less its envelope's prism
+    /// (`planar::cut`).
+    Envelope,
+    /// One constant twist's tool standing along a direction it keeps (rows P1, Q1–Q4): the blank
+    /// less its swept region's prism (`subtraction::cut`).
+    Region,
+    /// The generating class (M1–E4, T1–T3) and the constant twist's (S1–S4): a sheet fitted only
+    /// where the contacts pass through the blank, the blank split by it and its cells judged by the
+    /// material field, as one sector patterned where the drawing proves the turns. The generated
+    /// gears stay here: inside the blank their sweep is one clean sheet, and whole it folds everywhere.
+    Sheet,
+    /// The closed class (C1–C3): the sweep a `Swept` node of the body's graph, built by its plan
+    /// (`closed::graph`) only where what is left of the blank reaches.
+    Graph,
+}
+
+impl Rule {
+    /// The rule a sweep admitted to `class` is built by.
+    pub fn of(class: &crate::solid::admission::Class) -> Rule {
+        use crate::solid::admission::Class;
+        match class {
+            Class::Planar(_) => Rule::Envelope,
+            Class::Subtraction(_) => Rule::Region,
+            Class::Generating | Class::ConstantTwist(_) | Class::Capped(_) => Rule::Sheet,
+            Class::Closed(_) => Rule::Graph,
+        }
+    }
+    /// The rows its precondition reads, by their codes in the scope document.
+    pub fn precondition(self) -> &'static str {
+        match self {
+            Rule::Envelope => "P1–P5",Rule::Region => "P1, Q1–Q4",Rule::Sheet => "M1–E4, T1–T3, S1–S4",Rule::Graph => "C1–C3",
+        }
+    }
+}
+
 /// How near a sector's far side's vertex must be to its near side's turned for the pattern to
 /// take them for one (mm): the far side is the near one turned, so they agree to rounding.
 const PATTERN_MATCH: f64 = 1e-6;
@@ -61,6 +105,8 @@ pub struct Prepared { field: Millimetres<SpatialField>,bounds: Option<([f64;3],[
 impl Prepared {
     /// How many distinct sweeps the body cuts, each one sheet.
     pub fn sweeps(&self) -> usize { self.cuts.len() }
+    /// The rule each distinct sweep is built by (`Rule::of` its class), in the order of `distinct`.
+    pub fn rules(&self) -> Vec<Rule> { self.classes.iter().map(Rule::of).collect() }
     /// The document's name of sweep `k`.
     pub fn sweep_name<'a>(&self,sk: &'a Sketch,k: usize) -> &'a str { &sk.solids[self.distinct[k]].name }
     /// Which points (mm) the static blank holds, as every sheet asks.
@@ -105,6 +151,11 @@ pub fn prepare(sk: &Sketch,body: usize,recipe: &StaticRecipe,admission: &Admissi
     (say.stage)(&format!("`{name}`: the static blank by this kernel: {:.6} mm³, {} faces ({:?})",crate::brep::props::volume(&blank),
         blank.faces.len(),started.elapsed()));
     (say.mark)(Stage::Blank);
+    for (k,&swept) in distinct.iter().enumerate() {
+        let rule = Rule::of(&classes[k]);
+        (say.stage)(&format!("`{name}` less `{}` by the {rule:?} rule (its precondition rows {})",sk.solids[swept].name,
+            rule.precondition()));
+    }
     Ok(Prepared {field,bounds,distinct,cuts,classes,blank})
 }
 

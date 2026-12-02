@@ -30,6 +30,7 @@ pub mod query;
 pub mod enclose;
 pub mod ssi;
 pub mod recipe;
+pub mod graph;
 pub mod json;
 pub mod pattern;
 pub mod planar;

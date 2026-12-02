@@ -15,6 +15,7 @@
 use std::f64::consts::PI;
 
 use gcs_core::brep::{export, props, sweep::Say};
+use gcs_core::space::{add, closest_on_triangle, distance as dist, scale};
 
 use crate::common::{close, ent, text::solved};
 use crate::common::rounds::{exported, kinds, root_ring, square_run};
@@ -349,4 +350,131 @@ fn a_boss_across_a_trays_filled_wall_is_its_closed_form() {
         let b = exported(&solved(&tray([7.0, -30.0 + c], r)), "part");
         close(props::volume(&b), tray_volume(c, r));
     }
+}
+
+/// Two drafted bars rounded `8` all over and crossed, `part`'s inside corners to be rounded `8`
+/// (`last`, the statement that does; the cross without it, cut at `last`).
+const CROSS: &str = "unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nuse std.rounds (round)\n\
+    in std.top {\n  long_foot := step(u: 60mm, v: -20mm) (ls := line) -> step(v: 20mm) (le := line) -> \
+    step(u: -60mm) (ln := line) -> step(v: -20mm) (lw := line) -> close\n  \
+    wide_foot := step(u: 20mm, v: -60mm) (ws := line) -> step(v: 60mm) (we := line) -> \
+    step(u: -20mm) (wn := line) -> step(v: -60mm) (ww := line) -> close\n}\n\
+    long := solid(std.solids.Drafted(long_foot, from: 0mm, to: 40mm, draft: 2deg))\n\
+    wide := solid(std.solids.Drafted(wide_foot, from: 0mm, to: 40mm, draft: 2deg))\n\
+    round(r: 8mm) long\nround(r: 8mm) wide\npart := solid(long)\nwide union part\n\
+    part.wide round(r: 8mm) part.long\n";
+
+/// A bar of `CROSS` less its rounds: drafted `2°` up from its foot `2a × 2b` at `z = 0` to `40`,
+/// every face moved in `r`.  Rounded `r` all over, a convex bar is this core grown by a ball of `r`,
+/// so a point outside is its distance from the core less `r` from the bar.  Its eight corners.
+fn core(a: f64, b: f64, r: f64) -> [[f64; 3]; 8] {
+    let (s, c) = 2f64.to_radians().sin_cos();
+    // a wall `x cos + z sin = a cos` moved in `r`, at height `z`
+    let at = |h: f64, z: f64| (h * c - r - z * s) / c;
+    let mut out = [[0.0; 3]; 8];
+    for (k, z) in [r, 40.0 - r].into_iter().enumerate() {
+        let (x, y) = (at(a, z), at(b, z));
+        for (j, [sx, sy]) in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].into_iter().enumerate() {
+            out[4 * k + j] = [sx * x, sy * y, z];
+        }
+    }
+    out
+}
+
+/// A point's distance from a convex hexahedron given by its corners (`core`'s order).
+fn from_core(p: [f64; 3], v: &[[f64; 3]; 8]) -> f64 {
+    let quads = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]])
+        .map(|[i, j, k]| dist(p, closest_on_triangle(p, v[i], v[j], v[k]).0)).fold(f64::INFINITY, f64::min)
+}
+
+/// The worst of how far each canal of `faces` stands off the fill of a cross whose bars' cores are
+/// `cores` (`core`), rounded `r`: every point `r` along its normal from a centre `r` from the cross
+/// — `2r` from the nearer core — on the fill's open side.  Over each net, inside its ends, where it
+/// closes on a point and has no normal.
+fn off_the_fill(faces: &[&gcs_core::brep::topo::Face], cores: &[[[f64; 3]; 8]], r: f64) -> f64 {
+    let from_cores = |c: [f64; 3]| cores.iter().map(|v| from_core(c, v)).fold(f64::INFINITY, f64::min);
+    let mut worst: f64 = 0.0;
+    for f in faces {
+        let [[u0, u1], [v0, v1]] = gcs_core::brep::query::domain(&f.surface).expect("a net's domain");
+        for i in 1..40 {
+            for j in 0..=12 {
+                let uv = [u0 + (u1 - u0) * i as f64 / 40.0, v0 + (v1 - v0) * j as f64 / 12.0];
+                let (q, n) = (f.surface.point(uv), f.surface.normal(uv).expect("a normal"));
+                let off = [-1.0, 1.0].map(|s| (from_cores(add(q, scale(n, s * r))) - 2.0 * r).abs());
+                worst = worst.max(off[0].min(off[1]));
+            }
+        }
+    }
+    worst
+}
+
+/// A bar of `CROSS` in the kernel: its foot `2a × 2b`, drafted and rounded `8` all over.
+fn kernel_bar(a: f64, b: f64) -> gcs_core::brep::topo::Brep {
+    use gcs_core::brep::build::{drafted, Profile, ProfileEdge};
+    let p = [[-a, -b, 0.0], [a, -b, 0.0], [a, b, 0.0], [-a, b, 0.0]];
+    let edges = (0..4).map(|k| ProfileEdge::Line { a: p[k], b: p[(k + 1) % 4] }).collect();
+    let foot = Profile { origin: p[0], normal: [0.0, 0.0, 1.0], loops: vec![edges], names: Vec::new() };
+    let sharp = drafted(&foot, 0.0, 40.0, 2f64.to_radians()).unwrap();
+    let all: Vec<usize> = (0..sharp.edges.len()).collect();
+    gcs_core::brep::rounds::rounded(&sharp, &all, 8.0, gcs_core::brep::geom::tolerance(sharp.size())).unwrap()
+}
+
+/// **A ball rolled on across the rounds of both its faces** (#1065's second item), in the kernel: a
+/// drafted cross, both bars rounded 8 all over, a ball of 8 rolled along each inside crease from
+/// the middle of its walls (`fillet::roll`).  The crease runs up into the crease between the bars'
+/// top rounds and down into their bottom rounds', and comes to nothing at both ends, where the
+/// rounds turn tangent to one another; the ball crosses onto each round where its contact crosses
+/// the wall's seam, in another section than the crease's vertex (`fillet::rolls_on`), so each
+/// corner is one canal over the whole crease, its knots at those crossings.  What a fill is,
+/// independently of how it was built: every point of the canal `r` along its normal from a centre
+/// `r` from the cross (`off_the_fill`).  The four corners alike, unioned into one valid solid, each
+/// as much as the closing integrated on a grid apart from the kernel (459.4 to 459.7).
+#[test]
+fn a_ball_between_drafted_walls_rolls_on_into_their_rounds() {
+    use gcs_core::brep::boolean::{combined, Op};
+    use gcs_core::brep::geom::tolerance;
+    let r = 8.0;
+    let cross = combined(&kernel_bar(60.0, 20.0), &kernel_bar(20.0, 60.0), Op::Union, 0.0).unwrap();
+    let tol = tolerance(cross.size());
+    let c = 20.0 - 20.0 * 2f64.to_radians().tan();
+    let cores = [core(60.0, 20.0, r), core(20.0, 60.0, r)];
+    let mut filled = cross.clone();
+    let mut fills = Vec::new();
+    for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+        let piece = gcs_core::brep::fillet::roll(&cross, [sx * c, sy * c, 20.0], r, tol).unwrap().piece;
+        let canals: Vec<_> = piece.faces.iter().filter(|f| f.surface.kind() == "bspline").collect();
+        assert_eq!(canals.len(), 1, "{:?}", kinds(&piece));
+        let off = off_the_fill(&canals, &cores, r);
+        assert!(off < 1e-7, "the canal stands {off:.2e} off the fill");
+        fills.push(props::volume(&piece));
+        filled = combined(&filled, &piece, Op::Union, 0.0).unwrap();
+    }
+    assert!(filled.check(tol).is_ok(), "{:?}", filled.check(tol));
+    assert!((459.4..459.7).contains(&fills[0]), "a corner's fill {}", fills[0]);
+    for f in &fills {
+        close(*f, fills[0]);
+    }
+    close(props::volume(&filled), props::volume(&cross) + fills.iter().sum::<f64>());
+}
+
+/// **The same, written as a document** (brep-bench's fillet/drafted-cross-inside-corners-run-into-
+/// its-rounds): `std.rounds` makes a region of each pair of faces along each crease — the walls',
+/// the top rounds', the bottom rounds' — each its run's piece of the one canal, cut square to the
+/// run where its crease goes on, so the regions meet on one surface (`roll_on` walks every run of a
+/// crease from the same end).  Twelve canal faces, each off the fill by no more than the kernel's;
+/// the part the kernel's cross filled.  Slow: the walls' region holds four corners' pieces and its
+/// gate probes each.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a drafted cross's inside corners written as a document")]
+fn a_drafted_crosss_inside_corners_run_on_into_its_rounds() {
+    let r = 8.0;
+    let part = exported(&solved(CROSS), "part");
+    let canals: Vec<_> = part.faces.iter().filter(|f| f.surface.kind() == "bspline").collect();
+    assert_eq!(canals.len(), 12, "{:?}", kinds(&part));
+    let off = off_the_fill(&canals, &[core(60.0, 20.0, r), core(20.0, 60.0, r)], r);
+    assert!(off < 1e-7, "a canal stands {off:.2e} off the fill");
+    let (cut, _) = CROSS.rsplit_once("part.wide round").unwrap();
+    let fill = (props::volume(&part) - props::volume(&exported(&solved(cut), "part"))) / 4.0;
+    assert!((459.4..459.7).contains(&fill), "each corner's fill {fill}");
 }

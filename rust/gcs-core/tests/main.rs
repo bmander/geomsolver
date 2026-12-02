@@ -338,6 +338,7 @@ mod solid;
 mod solid_claim;
 mod solid_evidence;
 mod solid_examples;
+mod solid_graph;
 mod solid_issue51;
 mod solid_lang;
 mod solid_motion;
