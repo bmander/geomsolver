@@ -239,39 +239,42 @@ fn a_body_with_a_boss_is_shelled_exactly() {
     close(exact_volume(&e, "plinth"), plinth - 256.0 - (38.0 * 38.0 * 8.0 + foot + 64.0 * 4.0 - grown));
 }
 
-/// What is not built is read by the field, and an exact export says why by name: a wall standing
-/// on a face left open (the plinth's boss on its open top: its foot's quarter round hangs below),
-/// a cut's faces left open, a section whose walls meet, a prism no longer than twice the thickness.
+/// What lies past a wall's edge is built by the kernel's offsets, held to the field: a boss standing
+/// on its open top keeps a quarter round about its foot below the opening on either side of its
+/// walls, an eighth of a ball about each outer corner (3248 = the slab's walls and the boss's, less
+/// the inner corners' overlap of 2/3 each, with 20π + 2π/3); a pocket's faces left open let the
+/// cavity run out through it (16000 − 1280 less 38² × 8 − 20 × 16 × 3); and a shell thicker than
+/// half the body's arms, or than half its depth, leaves no hollow, the body whole.
 #[test]
-fn what_is_not_built_is_read_by_the_field_and_said() {
-    let refused = |doc: &str, src: &str, name: &str, says: &str| {
+fn what_lies_past_a_walls_edge_is_built() {
+    let built = |doc: &str, src: &str, name: &str, want: f64| {
         let e = solved(&format!("{doc}{src}\n"));
-        let Err(why) = e.sketch.exact_solid(ent(&e, name).i()) else { panic!("`{src}` built") };
-        assert!(why.contains(says), "`{src}`: {why}");
-        field(&e, name);
+        let got = e.sketch.exact_solid(ent(&e, name).i()).unwrap_or_else(|why| panic!("`{src}`: {why}"));
+        let got = volume(&got.brep);
+        assert!((got - want).abs() <= 1e-9 * want, "`{src}`: {got} against {want}");
     };
-    refused(PLINTH, "plinth.near shell(t: 1mm) plinth", "plinth", "a wall standing on a face left open");
-    refused(STANDING, "tray.cavity shell(t: 1mm) tray", "tray", "none of the stock's");
-    refused(BLOCKS, "shell(t: 6mm) step", "step", "narrower than twice the thickness");
-    refused(BLOCKS, "shell(t: 7mm) block", "block", "no longer than twice the thickness");
+    built(PLINTH, "plinth.near shell(t: 1mm) plinth", "plinth", 3248.0 - 8.0 / 3.0 + 62.0 * PI / 3.0);
+    built(STANDING, "tray.cavity shell(t: 1mm) tray", "tray", 14720.0 - (38.0 * 38.0 * 8.0 - 20.0 * 16.0 * 3.0));
+    built(BLOCKS, "shell(t: 6mm) step", "step", 300.0 * 12.0);
+    built(BLOCKS, "shell(t: 7mm) block", "block", 40.0 * 24.0 * 12.0);
 }
 
-/// **A shell not built is drawn and says so** (#762): what the workspace and `--png` draw of a
-/// block whose cavity no construction builds is its field's surface, and the evaluation says it
-/// is not the exact build and why, in the words the export refuses it with; a shell the kernel
-/// builds is its exact build, with nothing to say.
+/// **A shell not built says so before it is drawn** (#762, #961): what the workspace and `--png`
+/// would mesh of a block rounded and shelled is its field's surface, and the core says first that
+/// it is not the exact build and why, in the words the export refuses it with (its field's mesh,
+/// minutes of refinement about the round's creases, is not made here); a shell the kernel builds
+/// is its exact build, with nothing to say.
 #[test]
-fn a_shell_not_built_is_drawn_from_its_field_and_says_why() {
+fn a_shell_not_built_says_why_before_it_is_drawn() {
     use gcs_core::solid::{ApproximationPolicy, DrawnFrom};
-    let e = solved(&format!("{BLOCKS}shell(t: 7mm) block\n"));
+    let e = solved(&format!("{BLOCKS}use std.rounds (round)\nround(r: 1mm) block\nshell(t: 2mm) block\n"));
     let i = ent(&e, "block").i();
-    let drawn = e.sketch.evaluated_solid(i, ApproximationPolicy::Mesh).expect("drawn from its field");
-    let u = drawn.unbuilt().expect("said not built");
+    let u = e.sketch.field_meshed_ahead(i).expect("said not built");
     assert_eq!(u.from, DrawnFrom::Field);
-    assert!(u.why.contains("no longer than twice the thickness"), "{u:?}");
+    assert!(u.why.contains("another of its terms reads as well"), "{u:?}");
     let Err(refused) = e.sketch.exact_solid(i) else { panic!("built") };
     assert!(refused.contains(&u.why), "the export's words: {refused} / {}", u.why);
-    let text = gcs_core::report::unbuilt_text(&e.sketch, i, u);
+    let text = gcs_core::report::unbuilt_text(&e.sketch, i, &u);
     assert!(text.starts_with("`block` is drawn from its material field, not built: "), "{text}");
     let e = solved(&format!("{BLOCKS}block.north shell(t: 2mm) block\n"));
     let drawn = e.sketch.evaluated_solid(ent(&e, "block").i(), ApproximationPolicy::Mesh).unwrap();
@@ -362,3 +365,5 @@ fn a_wall_leaning_in_over_its_opening_keeps_a_rounded_lip() {
     let lip = 2.0 - PI / 2.0;
     close(exact_volume(&e, "hopper"), 12.0 * section - 8.0 * (moved + lip));
 }
+
+

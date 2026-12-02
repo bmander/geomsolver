@@ -14,7 +14,8 @@
 //!
 //! What it builds stands only where the cavity's own field agrees with it (`gate`), as every
 //! exact construction does.  Refused by name, and read by the field: walls of several thicknesses,
-//! a body shelled and rounded as well, and what the kernel's offset refuses, in its words.
+//! a body whose faces another of its terms reads as well (a round, a second shell), and what the
+//! kernel's offset refuses, in its words.
 use crate::brep::recipe::{Node, Offset, Writer};
 use crate::model::{FaceRef, RegionShape, RegionTerm, Sketch, SolidDef, Target, TermNumber};
 use crate::vocab::Cmp;
@@ -186,7 +187,8 @@ fn construction(sk: &Sketch, solid: usize, r: &Recognised, faces: &BodyFaces) ->
             let readers = super::faces::readers_of(sk, body);
             let reads = |o: &u32| readers.contains(&(*o as usize));
             if on.iter().chain(through).any(|o| reads(o) && *o as usize != solid) {
-                return Err("a body shelled and rounded as well is read by the field".to_string());
+                return Err("a body shelled whose faces another of its terms reads as well (a round, a second shell) is read \
+                            by the field".to_string());
             }
             let cut = through.iter().copied().filter(|o| !reads(o)).collect();
             Stratum::Terms { stock: *stock, on: on.clone(), cut, bound: bound.clone() }
@@ -216,8 +218,7 @@ fn gate(sk: &Sketch, solid: usize, s: &Shelled, faces: &BodyFaces) -> Result<(),
     let (stratum, mm, origin) = faces.brep();
     let w = Writer::about(mm, origin.map(|x| x * mm));
     let built = std::collections::BTreeMap::from([(STRATUM, stratum.clone())]);
-    let cavity = crate::brep::recipe::node(&s.hollow(Node::Placed { source: STRATUM, matrix: IDENTITY }, &w), &built)
-        .map_err(|e| format!("`{}`: {e}", sk.solid_name(solid)))?;
+    let cavity = crate::brep::recipe::node(&s.hollow(Node::Placed { source: STRATUM, matrix: IDENTITY }, &w), &built)?;
     let field = super::MaterialField::read(sk, solid, super::cad::AXIS_TOLERANCE)?;
     let back = |p: V| faces.back(p);
     super::agreement::gate(&field, &cavity, Some((&back, mm)), "its exact construction disagrees with the field")

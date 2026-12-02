@@ -1,13 +1,13 @@
-// What is not built exactly is read point by point — shown, meshed and measured like any solid —
-// and an exact export (`--step`, `--stl`) refuses it, saying why.
+// What lies past a wall's edge, beside an opening or where walls meet, built by the kernel's own
+// offsets and held to the reading point by point:
 //
-// - The plinth is open at its slab's top, where its boss stands: a wall standing on an opening.
-//   Within `wall` of the boss's side is kept, and below the opening that is a quarter round about
-//   the boss's foot, hanging into the hollow; no block outside the body says it.
-// - The L is shelled thicker than half its arms: its walls meet, and nothing is left between them
-//   to hollow.
-// - The tray leaves its pocket's faces open: an opening is one of the stock's faces, never a
-//   cut's.
+// - The plinth is open at its slab's top, where its boss stands. Within `wall` of the boss's side
+//   is kept, and below the opening that is a quarter round about the boss's foot on each side of
+//   its walls, an eighth of a ball at each outer corner: 3248 − 8/3 + 62π/3 mm³.
+// - The L is shelled thicker than half its arms: its walls meet, nothing is left between them to
+//   hollow, and the L stays whole: 9000 mm³.
+// - The tray leaves its pocket's faces open: the hollow runs out through the pocket, and walls 1
+//   thick stand round the rest: 4128 mm³.
 unit mm
 use std
 use std.solids (cut, union)

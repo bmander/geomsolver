@@ -188,14 +188,6 @@ impl BodyFaces {
         faces
     }
 
-    /// A boundary's faces read with no names: what a construction builds from (a shell's body and
-    /// its openings' prisms glued, `solid::shelled`), millimetres about `origin` as `of` reads one.
-    pub fn unnamed(brep: crate::brep::topo::Brep, mm: f64, origin: V) -> BodyFaces {
-        let named = vec![(String::new(), String::new()); brep.faces.len()];
-        let paths = vec![FacePath::new("", ""); brep.faces.len()];
-        BodyFaces::of(crate::solid::Exact { brep, mm, origin, leading: BTreeSet::new(), named }, paths)
-    }
-
     /// `of` but each edge's convexity and its seams, left for the caller to read.
     fn located(ex: crate::solid::Exact, paths: Vec<FacePath>) -> BodyFaces {
         let tol = 1e-9 * ex.brep.size().max(1.0);
@@ -244,28 +236,6 @@ impl BodyFaces {
             }
         }
         self.chains = smooth.labels().0;
-    }
-
-    /// The same boundary bounding what lies outside it: every face's outward side turned, so each
-    /// convex edge is concave and each concave one convex — what lies within reach of what is
-    /// outside a body, its shell's walls, is what lies within reach of these (`solid::shelled`).
-    pub fn inverted(&self) -> BodyFaces {
-        let mut brep = self.loc.b.clone().into_owned();
-        for f in &mut brep.faces {
-            f.reversed = !f.reversed;
-        }
-        let named = vec![(String::new(), String::new()); brep.faces.len()];
-        let ex = crate::solid::Exact { brep, mm: self.mm, origin: self.origin, leading: BTreeSet::new(), named };
-        // each edge's convexity the other way round, never classified again; its seams, chains
-        // and surfaces the same (turning every face's outward side turns both of a seam's
-        // normals, and both of two faces' on one surface)
-        let mut out = BodyFaces::located(ex, self.paths.clone());
-        out.caps = self.caps.clone();
-        out.convex = self.convex.iter().map(|c| c.map(|x| !x)).collect();
-        out.seams = self.seams.clone();
-        out.chains = self.chains.clone();
-        out.surfaces = self.surfaces.clone();
-        out
     }
 
     /// Each face's name as the body names it, beside its boundary's faces (`brep`).

@@ -279,24 +279,28 @@ fn feet_grown_are_built_exactly() {
     }
 }
 
-/// A body grown past what it is built for leaves it to the field, said by name: a pocket narrower
-/// than twice the reach, a post no taller than it over its foot, and a body shrunk.  At nothing it
-/// is the body.
+/// A body grown is built whatever its faces: a pocket narrower than twice the reach (grown shut),
+/// a post no taller than it over its foot, and a body shrunk.  At nothing it is the body.
 #[test]
-fn what_is_not_built_is_said() {
+fn what_the_pieces_refused_is_built() {
+    // a pocket grown shut, and a post grown past a band shorter than the reach between its feet:
+    // the kernel's offsets build each, held to the field
     let e = solved(&format!("{STANDING}gn := std.rounds.Grown(tray, d: 9mm)\ngs := std.rounds.Grown(base, d: 6mm)\n"));
-    for (name, says) in [("gn.body", "a face narrower than the reach beside a concave edge"),
-                         ("gs.body", "a band shorter than it between its feet")] {
+    for name in ["gn.body", "gs.body"] {
         let r = route(&e.sketch, ent(&e, name).i()).unwrap();
-        let Route::Grown(Err(why)) = r else { panic!("`{name}` is built") };
-        assert!(why.contains(says), "`{name}`: {why}");
+        if let Route::Grown(Err(why)) = r { panic!("`{name}`: {why}") }
+        e.sketch.exact_solid(ent(&e, name).i()).unwrap_or_else(|why| panic!("`{name}`: {why}"));
     }
     let e = solved(&format!("{BLOCKS}z := std.rounds.Grown(block, d: 0mm)\n"));
     let z = e.sketch.exact_solid(ent(&e, "z.body").i()).unwrap();
     let (got, want) = (volume(&z.brep), 40.0 * 24.0 * 12.0);
     assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
+    // a body shrunk is a sealed shell's cavity, built as one (`solid::shelled`): the post of radius 5
+    // and height 10 shrunk by 1, the one of radius 4 and height 8
     let e = solved(&format!("{TURNED}sp := std.rounds.Grown(post, d: -1mm)\n"));
-    assert!(route(&e.sketch, ent(&e, "sp.body").i()).unwrap().field_only());
+    let sp = e.sketch.exact_solid(ent(&e, "sp.body").i()).unwrap_or_else(|why| panic!("`sp.body`: {why}"));
+    let (got, want) = (volume(&sp.brep), PI * 16.0 * 8.0);
+    assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
 }
 
 /// A prism drawn far from its plane's origin is read within a box of its own size (its profile's

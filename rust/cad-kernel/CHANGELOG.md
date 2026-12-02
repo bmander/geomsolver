@@ -13,7 +13,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   edge, a ball about a corner) nothing. Every moved face of a block shrunk was called `far`, the
   name its sweep's prism gave its cap, and every moved face of a block grown `near`.
 - **`offset::hollow`**: the hollow a wall `t` thick within a solid leaves, open at the faces given
-  — the solid less the wall `shelled` keeps inside it; with no face open, the solid shrunk.
+  — the solid less the wall `shelled` keeps inside it; with no face open, the solid shrunk; with a
+  wall as deep as the solid, a B-rep with no faces (it was an error, "no hollow").
+- **A shell inward and rounded keeps what lies past a wall's edge**: a kept face meeting an open
+  one at a convex edge whose faces lean over each other (a wall leaning over its opening, a boss
+  standing on an open top) gets the tube about that edge and a ball at each end of it. It left a
+  wedge of the wall out, so a plinth open at its top was hollowed past its wall.
 - **`query::face_points` and `query::faces_through`**: a point well inside each face of a B-rep, on
   its surface, and the face of a B-rep through each of some points — so a face is named again in
   another build of the same solid, whatever order its faces stand in.

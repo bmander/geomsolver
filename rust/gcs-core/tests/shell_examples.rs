@@ -6,10 +6,9 @@
 //! over an opening and out of one; a pocket and a bore cut from the body; bosses square and round
 //! put on it, open at a top and sealed; a body added in the hollow; and the refusals.
 use gcs_core::program::Elaborated;
-use gcs_core::solid::MaterialField;
 use std::f64::consts::PI;
 
-use crate::common::{close, ent, text::solved};
+use crate::common::{close, text::solved};
 use crate::shell::exact_volume;
 
 /// Document `file` of the series, solved.
@@ -94,15 +93,13 @@ fn bosses_are_shelled_with_their_body() {
     close(exact_volume(&example("bosses.sv"), "plate"), 24600.0 + 200.0 * PI - cavity);
 }
 
-/// `refused.sv`: each body read by the field, its exact export refused saying why.
+/// `openings.sv`: what lies past a wall's edge, built exactly — a boss standing on an opening, its
+/// foot's quarter round below it; an L shelled thicker than half its arms, whole; a pocket's faces
+/// left open.
 #[test]
-fn what_is_not_built_says_why() {
-    let e = example("refused.sv");
-    for (name, says) in [("plinth", "a wall standing on a face left open"),
-                         ("step", "narrower than twice the thickness"),
-                         ("tray", "none of the stock's")] {
-        let Err(why) = e.sketch.exact_solid(ent(&e, name).i()) else { panic!("`{name}` built") };
-        assert!(why.contains(says), "`{name}`: {why}");
-        MaterialField::read(&e.sketch, ent(&e, name).i(), 1e-10).unwrap_or_else(|m| panic!("`{name}`: {m:?}"));
-    }
+fn what_lies_past_a_walls_edge_is_built() {
+    let e = example("openings.sv");
+    close(exact_volume(&e, "plinth"), 3248.0 - 8.0 / 3.0 + 62.0 * PI / 3.0);
+    close(exact_volume(&e, "step"), 300.0 * 30.0);
+    close(exact_volume(&e, "tray"), 14720.0 - (38.0 * 38.0 * 8.0 - 20.0 * 16.0 * 3.0));
 }

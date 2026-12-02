@@ -663,85 +663,30 @@ apart and the nearest is read (`conditions(…, shell)`, each reading of a term'
 shell), and `convex_pieces` refuses faces on several shells.  `solid/grown.rs` builds the grown
 region exactly, a route of its own (`region::Route::Grown`, after the lowering table, before
 `bounded`): one term, the distance at most a stated number from a set whose one term is the inside
-of every face of a body none of whose terms reads its faces (`faces::stratum_is_whole`); the recipe
-walk asks the route which node it is built on (`Route::built_on`).  Outside `B` a point's nearest
-point is inside a face, an edge or a corner, so that partitions what `B` gains: each face's prism
-`d` out along its normal (a plane face's loops; a cylinder's band between two circles about its
-axis, its radius out of a shaft or into a bore, `band`), each convex edge's (`BodyFaces::convex`; a
-tangent one none) wedge of radius `d` between its faces' normals (along a line a prism; about a
-circle a torus's stretch, turned), and each convex corner's sector of the ball: a prism's corner —
-three faces, one square to the other two — the quarter disc turned about that one; **any other
-convex corner** where planes meet along lines (a tetrahedron's, an octahedron's four), the ball cut
-back to the plane each edge's wedge ends on there — spanned by its two faces' normals, square to
-the edge — so its sector is the ball within the cone the normals span and meets each wedge face to
-face (`ball_sector`; the ball turned about an axis square to the way out of the body from a half
-disc square to it too, so its poles and the meridians its turn is read from stand outside the cone
-and the sector is one face of the sphere — the axis and the seam's start set midway across the
-widest gap between the lines the cuts' planes meet that plane in, read round a quarter turn, so no
-cut passes through a pole or the seam, as an octahedron's would).  A vertex is a corner only where
-its faces' normals are three apart to the body's reading of tangent (`faces::TANGENT`, #962): two
-faces going on from one another across a seam tangent only to the drawing's stated numbers (a lobe
-and a waist a ten-millionth of a radian off) stand no corner, and their prisms meet in the seam's
-section (`rim_seams::a_body_grown_over_stated_seams_stands_no_corner_there`, Steiner's to 1e-9);
-read to a billionth, a corner's sector was cut there and no piece met it.
-`grown::convex_corners_of_any_faces_grown_are_built_exactly` is
-the gate (brep-bench's offset/tetrahedron-grown and an octahedron, to Steiner's).  **A concave
-edge** (two planes along a line) has no wedge: its faces' prisms overlap in a `d × d` column there,
-so each is cut back to the edge's bisector, the plane through it halfway between them
-(`beside_concave`: a face beside one a convex polygon, its section's concave sides pushed out past
-it so the bisector crosses the prism clear of its edges, along the face's own side at its foot;
-refused where the sides' lines moved in by their cuts bound no polygon of as many sides, a face
-narrower than the reach).  At a corner where one concave edge meets a face square to both its faces
-(a step's end, a pocket's rim) the ball has no sector and the two wedges along that face are cut
-back to the same bisector (each begun `d` past the corner, so the cut crosses it clear; its
-cylinder's trace there one ellipse, the other wedge's the same), meeting in it; where three concave
-edges meet (a pocket's floor) the three prisms meet in their bisectors, and nothing else stands
-there.  A piece cut back is a `region` in the recipe: its sweep in common with a block standing on
-each bisector (`square`, past every piece).  **At a foot the bisector is a cone** (#693).  Where a
-convex edge stands square to a face between two concave ones (a boss's foot), a point over the face
-nearer it than the edge (`z < r`, `r` its distance from the edge) is the face's: the edge's wedge
-is turned about it (a `revolve`) from its section cut back along the cone `z = r`, its apex the
-corner, at half a right angle about the edge, and the face's prism keeps the rest; the cone meets
-each foot edge's bisector plane tangent along the line they share.  Where a whole circle is concave,
-a plane meeting a cylinder square to it about its axis (a post's foot, a bore's floor: `foot`), the
-band's rectangle is cut back along the cone `z = |ρ − R|` about the axis, its apex `R` beyond the
-plane (opening away from the plane about a post, toward it in a bore).  A face about a foot
-(`about_feet`) — a hole whose edges are all concave, a convex polygon each corner of which such an
-edge stands on with each wall square to the face (`about_polygon`) or one circle (`about_circle`),
-or a rim that is one concave circle — is its prism with the loop moved `d` across the face (a
-polygon's sides square to themselves, an arc of radius `d` about each corner; a circle's radius) and
-the pieces between, each its own sweep with nothing cut: along each side the triangle under its
-bisector (`z = h`) swept along it, at each corner that triangle turned about the edge standing there
-from one wall's normal to the next, about a circle the triangle under the cone turned once from
-where the circle starts (where the band's seam and the body's vertex are).  No Boolean meets a cone
-here: at a boss's foot its apex lies on the wedge's axis.  The face's pieces are a `glued` node:
-glued to one another (`boolean::glued`) and their feet, faces on one plane meeting edge to edge,
-made one (`boolean::planes_joined`: the shared edges dropped, the rest walked as one face's loops
-read onto the first's plane, outer first), so they meet the body's face as one face, as glueing
-asks.  Each piece shares its faces exactly with the next, so the recipe's `grown` node (`body`, the
-body's own node, a dependency of the region's in `cad::recipe_with`; `pieces`, each a `prism`, a
-`revolve`, such a `region` or a `glued` node of them) glues them to the body in turn
-(`boolean::glued`), nothing intersected, and drops the edges and vertices the glued faces took with
-them (`Brep::compacted`); the native host fuses them, a `glued` node's piece by piece.  Unioned, a ball tangent to a
-cylinder along a circle is refused by the Booleans; glued, a block grown is Steiner's volume to
-1e-15.  Gated by the region's field (`agreement::gate`, built about the body's boundary), which
+of every face of a body none of whose terms reads its faces (`faces::stratum_is_whole`), recognised
+by what its terms say and never by the word that wrote them; the recipe walk asks the route which
+node it is built on (`Route::built_on`).  **The construction is the kernel's own offset**
+(`brep::offset::grown`, docs/contract/brep.md "Offsets"): the recipe's `offset` node
+(`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face
+of it called what the term's set is — each face's normal sweep `d` out, a tube about each convex
+edge and a ball about each convex corner, united with the body, whatever surfaces its faces lie on
+(planes, cylinders, cones, spheres, tori, splines, the kernel's sweeps of each).  The evaluator
+builds no pieces of its own: the cut-back prisms, wedges, sectors and feet it once glued, refusing
+a face on a cone, a sphere or a torus, a pocket narrower than twice the reach or a band shorter
+than it between its feet, are the kernel's offset's to build or refuse.  Gated by the region's
+field (`agreement::gate`, the node built about the body's boundary as its faces read it), which
 reads within (or beyond) every face of a body, and nothing more, by the body's own signed distance
-(`SetDistance::Body`, `BodyFaces::signed_distance`, where `distance_slack` says it is exact) — no
-one surface's side bounds a body with a concave edge, and the projection onto the nearest face's
-side runs on past its patch at a convex corner.  Refused by name, the field's: a concave edge on a
-curved face but a band's foot, a corner where a convex edge stands between two concave ones not
-square to the face they bound, a concave corner on a curved face or of more than three faces, a
-face beside a concave edge that is no convex polygon or narrower than the reach (a hole's pieces
-reaching another loop), a face about a foot with a concave rim and a hole, an edge or a band
-shorter than the reach between its concave corners or its feet, a face on a cone, a sphere or a
-torus, an edge no line or circle carries, a convex corner on a curved face or edge no prism's, a
-bore no wider than the reach, a body a term of which reads its faces (a round).  `tests/grown.rs` is the gate (a block, a
-post, a hex bar and a bored plate to their closed forms to 1e-9; a body in two pieces; an L-block's
-step and a pocketed tray to Steiner's with its concave edges' terms negative, `−d² L` each, a step's
-end `−2d³/3` and a pocket's floor corner `+d³`; a plinth's boss to Steiner's, each foot corner
-`−πd³/4`, its wedge losing `πd³/6` and the plate's prism `πd³/12`; a base's post and a cup's blind
-bore to Pappus's, the square `d × d` about the foot once, `2π(R ± d/2) d²` less; the field of a
-body with a concave edge, grown and shrunk).
+(`SetDistance::Body`, `BodyFaces::signed_distance`, where `distance_slack` says it is exact).
+Refused by name, the field's: the reach of only some of a body's faces, a body a term of which
+reads its faces (a round), and what the kernel's offset refuses, in its words.  The native host
+refuses an `offset` node by name.  `tests/grown.rs` is the gate (a block, a post, a hex bar and a
+bored plate to their closed forms to 1e-9; a body in two pieces; an L-block's step and a pocketed
+tray to Steiner's with its concave edges' terms negative; a plinth's boss to Steiner's; a base's
+post and a cup's blind bore to Pappus's; a pocket grown shut and a post grown past its foot, built;
+a post shrunk, `128π`; the field of a body with a concave edge, grown and shrunk), with
+`grown::convex_corners_of_any_faces_grown_are_built_exactly` (brep-bench's
+offset/tetrahedron-grown and an octahedron, to Steiner's) and
+`rim_seams::a_body_grown_over_stated_seams_stands_no_corner_there`.
 
 **A body shelled** (`std.rounds`' `shell`, [0.198]): `A shell(t) B` is a word of the language's own
 words, nothing in Rust of its own: the cavity `solid({ c | c inside B })` with each face `w` of `B`
@@ -752,58 +697,40 @@ cut from `X.body`.  What it needed is the stratum's: **a body standing on a read
 (`faces::readers_of`, `reads_faces_of`: a region whose terms read the body's faces, or any other
 body whose stock, walked down, is one — never the body itself nor a layer, whose stock is the layer
 beneath), so the cavity is one of `B`'s late terms, and `without` leaves a reader as it is, since
-nothing of it is in the stratum.  **Built exactly where `B` is a prism less what is cut from it**
+nothing of it is in the stratum.  **Built exactly by the kernel's own offset**
 (`solid/shelled.rs`): the cavity is recognised by what its sets say (`shelled::recognised`, either
-form) and built as a prism — within a prism the distance from its boundary is the lesser of the
-section's distance from its edges and the distance along the axis from its caps, so the points at
-least `t` from its kept faces are its section eroded by `t` between its kept caps moved in by `t` —
-less each solid cut from `B` grown by `t` (the erosion of `A` less `P` is `A`'s less `P` grown:
-`grown::around`, a body grown's construction for a solid no region names).  The section eroded
-(`shelled::eroded`): each kept edge moved in by `t` — a line along its normal, an arc about its
-centre, its radius less or more as the material is inside its circle or out (`Carried`, read off
-the cap's circles by their own normal; a whole circle one edge) — two meeting at a convex corner
-where their carriers do (the meeting nearest the corner moved, `plane2::meet`), going on tangent at
-the point both move to, and joined by an arc of radius `t` about a reflex one; an open edge, or an open cap, moved
-*out* by `t/2`, so the cavity crosses the body's faces there and lies on none of them; where a kept
-edge meets an open one at more than a right angle the arc about the corner runs on to the open
-edge's line (a wall leaning in keeps a rounded lip; over an open arc it is refused).  Where the
-prism's construction refuses, the walls' is asked (below), and a refusal says both.  A body's open faces are matched to the
-stock's faces by their planes.  Its recipe node is the cavity's (`cad.rs` asks `shelled::built`
-once a solid, before anything else of it, and writes it for the cavity in place of the regions it
-is made of, depending on what its construction reads, `Shelled::reads`): a `prism`, or a `region` keeping within it and outside each cut's
-`grown` node.  **Any other body by its walls** (`shelled::walls`, a boss put on it): the walls are
-what lies within `t` of what is outside the body, so they are the body's faces turned inside out
-(`BodyFaces::inverted`: each face's side turned, each edge's convexity the other way, read off the
-body's own and not classified again) grown by `t` in `Grown`'s pieces (`grown::pieces`) — each
-face's prism cut back to a convex edge's bisector, a wedge about each concave edge (a boss's foot),
-cut back at its corners as a step's end; a face whose rim is all such bisectors may now hold holes
-(`grown::about_feet` cutting its rim back by `cut_back`, `beside_concave`'s, a plate's top about a
-boss's foot), and a side running on in one line past a vertex is one side (`cut_back`: two faces
-glued and made one leave the vertex).  An open face's prism `2t` out from it is glued on first
-(`section_of`), so the walls run out through it, and a wall standing on an open face in a concave
-edge is refused (its foot's quarter round hangs below the opening).  The cavity's node: a block
-holding the body clear less one past it less the body (an inline `body` of its other terms) with
-the openings' prisms (`glued`) and the walls glued to that (`glued`), so every Boolean either glues
-faces shared exactly or nests a solid inside another; it depends on the body's other terms.  The
-construction reads the body's stratum through a `placed` node of id `STRATUM`, the recipe the same
-node of the body's terms.  The native host builds any node nested so (`Session::solid`).
-`sweeps_among` reads the solids a built cavity stands for as built (`shelled::stands_for`, by what
-its sets say; the cavity built only where nothing else decides), `exact::build` names the faces of
-a solid whose node is no `body` under it as a region's — so the cavity's — each wall's inner face for the face it lines (`south`),
-the arc `round`, a cut's grown faces `round` — and a body's stratum is gated: the stratum less the
-cavity, built, against the body's field (`shelled::gate`).  Refused by name and read by the field:
-a body rounded as well, a face left open that is none of the stock's (a cut's) or only part of
-one, walls that meet or cross (`shelled::simple`, by `planar::meets`), a prism no longer than twice the thickness, a
-cut no body grown builds, walls no body grown builds, a wall standing on a face left open.  `tests/shell.rs` is the gate: a block sealed and open through a face, an L's
-concave edge rounded within by `t`, a boss shelled with its plinth, the same open through the
-slab's top (its walls running on round their foot, a quarter round), a post added to a pan shelled
-and named, each at a lattice of points to its closed form; built exactly, the block sealed and open,
-the L (`8 (160 − π)` taken), a tray's pocket and a plate's bore grown out of the cavity, a hopper's
-leaning wall's lip, the plinth sealed, as a chimney and with a pit beside its boss (its foot
-`100 − 10π + 8/3` under the boss), each to its closed form to 1e-9; the refusals said, and the
-faces' names.  `rust/examples/shells/` is the series (`tests/shell_examples.rs`: every case's
-closed form to 1e-9, a rounded enclosure, a cup, a turned can, two bosses square and round, walls
-leaning in and out, 120° and acute corners; `gcs-cli`'s
+form; the closed form is `Grown`'s shrunk too, so a body shrunk is a sealed shell's cavity and built
+as one, its body any solid, not only a body of terms) and built as the recipe's `offset` node
+(`Node::Offset`, `Offset::Hollow`, `brep::offset::hollow`): the body as its other terms make it (an
+inline `body` of them, or the solid shrunk, a `placed` node of its own), less what lies within `t`
+of each face kept — each face's sweep `t` in, a tube within each concave edge, a ball within each
+concave corner, and beside a face left open what lies past a kept face's edge (`offset::rims`: the
+tube about a convex edge whose faces lean over each other, a wall leaning in over its opening, and
+the ball at each end of a tube there, a boss's foot on an open top), whatever surfaces the faces lie
+on; with none open, the body shrunk; with a wall as thick as the body is deep, nothing (a B-rep with
+no faces, the body whole).  **The faces left open are named to the kernel by a point well inside
+each** (`brep::query::face_points` on the stratum's faces, `query::faces_through` in the build), so
+the build finds them whatever order its faces stand in.  `cad.rs` asks `shelled::built` once a
+solid, before anything else of it, and writes the node for the cavity in place of the regions it is
+made of, depending on the body's other terms (`Shelled::reads`).  `sweeps_among` reads the solids a
+built cavity stands for as built (`shelled::stands_for`, by what its sets say; the cavity built only
+where nothing else decides), and `exact::build` names the faces of a solid whose node is no `body`
+under it as a region's — so the cavity's — each wall's inner face for the face it lines (`south`,
+the face half of the name the kernel keeps on a face's sweep) and each join `round`.  Gated by the
+cavity's own field (`shelled::gate`: the node built about the stratum's boundary, a `placed` node of
+id `STRATUM`).  Refused by name and read by the field: walls of several thicknesses, a body whose
+faces another of its terms reads as well (a round, a second shell), and what the kernel's offset
+refuses, in its words.  `tests/shell.rs` is the gate: a block sealed and open through a face, an L's
+concave edge rounded within by `t`, a boss shelled with its plinth, the same open through the slab's
+top (its walls running on round their foot, a quarter round), a post added to a pan shelled and
+named, each at a lattice of points to its closed form; built exactly, the block sealed and open, the
+L (`8 (160 − π)` taken), a tray's pocket and a plate's bore, a hopper's leaning wall's lip, the
+plinth sealed, as a chimney and with a pit beside its boss, the plinth open at its top
+(`3248 − 8/3 + 62π/3`), a pocket's faces left open, an L and a block shelled past their depth (whole),
+each to its closed form to 1e-9; the refusal said before the field is meshed, and the faces' names.
+`rust/examples/shells/` is the series (`tests/shell_examples.rs`: every case's closed form to 1e-9,
+a rounded enclosure, a cup, a turned can, two bosses square and round, walls leaning in and out,
+120° and acute corners, what lies past a wall's edge (`openings.sv`); `gcs-cli`'s
 `the_shells_export_and_measure_within_their_tolerance`: each written as STEP and STL within
 10 µm).
 
