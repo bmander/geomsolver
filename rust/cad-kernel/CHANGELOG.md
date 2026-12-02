@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.31.0] - 2026-12-02
+
 - **An offset's faces keep the names of the faces they were moved from** (`offset::grown`,
   `shrunk`, `shelled`): each face's sweep is called what the face is, and a join (a tube about an
   edge, a ball about a corner) nothing. Every moved face of a block shrunk was called `far`, the
