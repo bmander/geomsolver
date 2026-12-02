@@ -8,6 +8,27 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A pocket's floor rolled round an obtuse corner as tight as its ball** (#1065,
+  `fillet::holds_ball_by`): a point a run's end has cut away — past the section through a tangent
+  seam, within that cut's reach — is none of the ball's band. The floor's edge with the wall past a
+  150° corner rounded to the ball's radius was taken into the band, where the canal runs on beyond
+  its trim, and the floor refused; the tray is now its closed form.
+- **A Common with a rolled round finishes** (#1065, `meeting::ridge_branches`, `ridges_from`): the
+  hand's bounds along a ridge read their bend off a grid of an eighth of the reach and the slope
+  from the foot's gradient, not differences at `1e-6` of the reach over a spline's numerical foot
+  (whose noise read a bend near 300 for 0.3, and took up to 65 536 stretches per ridge point), and
+  the ridge's Newton stops at the foot's noise floor. CTC-02's band in common with its hub's rolled
+  round, which did not finish, is built in 3.6 s (a whole turn in 15).
+- **A seed off a face is no point its meeting is stuck on** (#1065, `meeting::marched`): a seed must
+  lie within both faces' boxes of parameters as well as on both surfaces. Two bands in common with a
+  rolled round at once were refused as "a torus and a bspline meet at 0.40°", a seed from the other
+  sector's touch lying on the round's surface past its face; they are now the two apart.
+- **A straight crease's tube is seamed into the material** (#1065, `offset::tube`): along the
+  faces' normals' sum turned inward, not where `Frame::about` laid it, 1.2e-3 rad off a drafted
+  face and so within tolerance of where the face moved touches the tube. A drafted box grown (CTC-02's
+  cavity opening), refused as "a piece of a cylinder touches `near` … along no face of either", is
+  Steiner's polytope formula to 1e-9.
+
 ## [0.30.0] - 2026-12-01
 
 - **The rack's road reads a face gear's worm within the ring it cuts, and says why it cannot build

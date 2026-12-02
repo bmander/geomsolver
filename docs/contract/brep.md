@@ -773,7 +773,16 @@ where the fold has the sign opposite `f`'s curvature across it the two crossings
 roots of `f` along `n` at each of its points, isolated from bounds measured off `f`'s own samples
 (`ridge_branches`, #777 M1, read by `isolate::Bounded`: a surface's signed distance through a
 numerical foot is no curve's reading and no interval encloses it) —
-however shallow, the fold solved in its two-root form. **A crossing with no ridge, too shallow for
+however shallow, the fold solved in its two-root form. **Those bounds are read off a grid, never a
+difference at a hair's step** (#1065): `f` through a spline's numerical foot carries noise near
+1e-10, so its second difference at `1e-6` of the reach read a bend near 300 where the curve's is
+0.3, and the hand's bounds took up to 65 536 stretches at each of 431 ridge points — a band in
+common with a rolled round did not finish.  The bend is the largest second difference over a grid
+of an eighth of the reach (and the fold's own curvature), the slope along the normal is the foot's
+gradient by the chart's partials (one foot, no difference), and the ridge's Newton stops where its
+step no longer halves and is within `1e-6` of the size: the foot's noise floor, which it would
+otherwise walk to its forty steps (`ctc_booleans::a_band_in_common_with_a_rolled_round_finishes`,
+its two halves the whole to 1e-7: the band's floor touches the round's). **A crossing with no ridge, too shallow for
 the march along `∇a × ∇b`, is marched in both surfaces' parameters at once** (`parametric`, #942
 F1): the solutions of `A(u_a, v_a) = B(u_b, v_b)` followed along the null vector of their 3 × 4
 Jacobian, each point settled by minimum-norm Newton — no foot read on either surface, so it holds
@@ -798,7 +807,12 @@ touching (`Arrangement::traced_meeting`). Both go through **one fallback** (`mee
 R3): the march, and where it is refused as shallow the ridges (where not read yet) and then each
 seed no branch holds marched in both surfaces' parameters, each touch a stretch the march ends at,
 each seed then traced alone and one refused again passed by (`traced_alone`); refused still where a
-seed the march does not settle stands on the meeting, held by no branch. **The general road and
+seed the march does not settle stands on the meeting, held by no branch — on both surfaces and
+within both faces' boxes of parameters (`in_box`): a seed off a face's box, lying on its surface
+past the face (a seed from another sector's touch in a Common of two at once), is no point of this
+meeting and is not one it is stuck on (#1065: two bands in common with a rolled round were refused
+as "a torus and a bspline meet at 0.40°" though each alone was built;
+`ctc_booleans::two_sectors_in_common_with_a_rolled_round_at_once_are_the_two_apart`). **The general road and
 the trim go through it too** (`meeting::through`, the meeting through given seeds, no ridges read:
 `swept::general::beside_rails`, and the trim's completion from a witness), where they called the
 trace and a march of their own beside it. **The trace's refusal below
@@ -2611,7 +2625,14 @@ along is the ball carried along it** (`offset::swept_tube`, `swept::canal::tube`
 closed one's is a ring with no end (`swept::canal::ring`, `family::ring`), so each face's moved copy
 of it lies along the ring's wall whole; refused by the tube's rows where the curve turns tighter
 than the distance, or where it closes at a corner (`brep_offset::a_cylinder_cut_aslant_grown_is_steiners`,
-`a_ball_cut_aslant_grown_is_steiners`).  **Where the tube cannot be built, the crease is joined by
+`a_ball_cut_aslant_grown_is_steiners`).  **A straight crease's tube is seamed into the material**, along the
+faces' normals' sum turned inward (`offset::tube`'s `seam`), not where `Frame::about` happens to
+lay its x axis: each face moved along its normal is tangent to the tube along a line, and a seam
+within tolerance of that line left the face and the tube meeting along no edge — a box drafted 2°,
+350 × 420 × 100, grown by 1 was refused as "a piece of a cylinder touches `near` … along no face of
+either", its seam 1.2e-3 rad off the face (#1065, CTC-02's cavity opening;
+`brep_offset::a_drafted_box_grown_is_steiners`, both distances to Steiner's polytope formula).
+**Where the tube cannot be built, the crease is joined by
 the sector of it its faces' normals span** (`offset::sectors`): every point nearest the crease
 stands in it, and it lies on the faces' outward side, where the curve's centre of curvature is not,
 so it does not fold where the tube would (a cylinder cut at 45° grown by 4, its ellipse turning on

@@ -1447,7 +1447,13 @@ curvature toward the ball under `1/r`, the strip less than a quarter turn of the
 strip lies within the crease's distance of its centre, and a point of an edge farther than that
 from every station's centre — and than how far a centre and its crease move between two stations —
 is none of the band (`holds_ball`'s `far`); past the run's ends, where an end's face cuts the strip
-off, the tangent planes' corner (`corner_reach`) stands for the crease. An edge this let into the
+off, the tangent planes' corner (`corner_reach`) stands for the crease. **A point a run's end has
+cut away is none of the band**: past the section through a tangent seam, within that cut's reach,
+the canal ran on beyond its trim, and its stations' reach there is no strip of the face (#1065: a
+pocket's floor rolled round a 150° corner as tight as the ball took the floor's edge with the next
+wall as inside the band and refused the floor as too small for the ball;
+`tight_corners::a_pocket_floor_rolled_round_obtuse_corners_as_tight_as_its_ball_is_built`, the tray
+to its closed form). An edge this let into the
 band wrongly would leave the piece crossing it, which the gate refuses. A vane whose side is an arc about a line 20 off a disc's axis, on the disc's crown, was
 refused as "larger than `disc.crown` can hold" for a 2 mm ball: the side's cylinder comes within the
 ball's radius of the disc's rim across the disc (`brep::a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other`,
