@@ -2567,7 +2567,7 @@ fn the_square_bar_screwed_four_turns_closes_into_its_helical_sweep() {
 /// A ball-end mill of radius `r`, `len` long from its tip at `tip` up its upright shank, as
 /// brep-bench's `cnc/` cases draw one: its meridian — out from the tip round the quarter circle to
 /// the foot of its side, up the side, back across its top, down the axis — turned once.
-fn ball_end_mill(tip: [f64;3],r: f64,len: f64) -> Brep {
+pub(crate) fn ball_end_mill(tip: [f64;3],r: f64,len: f64) -> Brep {
     use gcs_core::brep::build::{revolve,Profile,ProfileEdge};
     use gcs_core::brep::geom::Frame;
     let at = |x: f64,z: f64| [tip[0]+x,tip[1],tip[2]+z];
@@ -2580,7 +2580,7 @@ fn ball_end_mill(tip: [f64;3],r: f64,len: f64) -> Brep {
 /// The path of pieces that runs a tool drawn with its tip at `points[0]` straight through each of
 /// `points` in turn, each move a slide taken up where the one before left it (a G1 program), over
 /// the roll its tip travels.
-fn moves(points: &[[f64;3]]) -> (Trajectory,[f64;2]) {
+pub(crate) fn moves(points: &[[f64;3]]) -> (Trajectory,[f64;2]) {
     use gcs_core::brep::trajectory::{Piece,Pose};
     let mut pose = Pose {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],p:[0.;3]};
     let (mut pieces,mut roll) = (Vec::new(),0.);

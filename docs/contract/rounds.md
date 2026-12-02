@@ -1653,14 +1653,18 @@ stratum its rounds read — are combined once for the drawing, and every build t
 on from them: the body's own, whose late terms (a round's fills and cuts) are combined onto them
 with what the last Boolean knew of their faces (`brep::recipe::Stratum`, `boolean::Known`), and
 each round's `"lowered"` node, whose rolled runs roll against them.  Within one build the kernel
-keeps them by the terms they are made of (`recipe::Strata`, `StratumKey`: the ids, one node each,
-and the floor; `Node::built_among`) — only a body with late terms, a lowered node's stratum or one
-a build is asked to offer; any other body is built straight into its own B-rep; across builds, the
-stratum the reading of a body with rounds made is offered (`exact::build_stratum(…, offer)`,
-`recipe::Offered`, kept on its `faces::cached` reading) and taken by a build only where it is made
-of the very B-reps that build made (`recipe::known_stratum`: the terms, the floor and a digest of
-every operand's `Debug` text, which writes each number to read back exactly, hashed as it is
-written and read only where a stratum is offered or taken; `faces::stratum_made` never builds).
+keeps them by what they are made of (`recipe::Strata`, `StratumKey`: the identities of the terms'
+nodes, each set apart, and the floor; `Node::built_among`) — only a body with late terms, a lowered
+node's stratum or one a build is asked to offer; any other body is built straight into its own
+B-rep; across builds, the stratum the reading of a body with rounds made is offered
+(`exact::build_stratum(…, offer)`, `recipe::Offered`, kept on its `faces::cached` reading) and taken
+by a build only where it is made of the same nodes (`recipe::known_stratum`: the two keys equal).
+**A node's identity is what it is made of** (#1068 G5, `recipe::identities`): a digest of its name
+and its node's `Debug` text (which writes each number to read back exactly; a given B-rep by its
+digest), every node it reads renamed by that node's identity (`Node::relabeled`) — so two recipes
+writing a body's terms alike name one stratum whatever ids they give its nodes, and the plan
+builds a node written twice once (`plan::Plan`'s memo by identity; `faces::stratum_made` never
+builds).  The gate of the identity is `solid_graph::a_nodes_identity_is_what_it_is_made_of`.
 Built again for the body and for each round that rolls,
 a round on a body of many terms cost the body's Booleans again, and a part's dozen rounds as many
 builds of it.  `tests/strata.rs` is the gate

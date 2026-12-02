@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **One solid graph, built by what its root needs** (#1068, `recipe::plan`, `graph`). **Breaking:**
+  `swept::sweep` returns a node of a graph (`graph::Solid`) and builds nothing; `boolean::combined`
+  is generic over a B-rep or a handle on either side (`graph::Operand`), so `sweep` then `combined`
+  is planned: the sweep built only where the blank reaches, by the first rule whose precondition
+  holds (a toolpath's pieces, the one arrangement, the shadow, the clip, the reach trim) or by the
+  door — 4f4cd16's 49 sweep entries unchanged, each the same set as the sweep then the Boolean and
+  within 1.2× of `cut_from`'s time (the coil spring 3.0 s for 36). The old `sweep` is
+  `swept::door::whole`. `recipe::Node::Swept` is a sweep in a recipe; `recipe::plan::Plan` builds
+  a recipe from its root, `Mode::Plain` (`SOLVENT_PLAN=plain`) with no rule; `cut_from` is the graph
+  `blank − sweep` planned. A node's identity is what it is made of (`recipe::identities`,
+  `Node::relabeled`): `StratumKey`, `Strata` and `Offered` are keyed by it, `recipe::made_of` is
+  gone. The shadow declines a tool whose sheet folds, which it cut 8.4e-3 too much of a leaning
+  ring's shadow by.
 - **A ball rolled on across its faces' tangent seams** (#1065's second item, `fillet::roll_on`,
   `fillet::rolls_on`): where a rolled run's faces both go on tangent into other faces and the ball's
   contact crosses a seam in another section than the crease's vertex, the ball rolls on across

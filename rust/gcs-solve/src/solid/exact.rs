@@ -115,6 +115,7 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
     let mut pending: Vec<i64> = wanted.iter().flatten().copied().collect();
     while let (Some(id), Some(w)) = (pending.pop(), wanted.as_mut()) {
         // a body is built as its own (`nodes`), reading nothing here
+        let reads = crate::brep::recipe::plan::reads;
         match of.get(&id).filter(|n| !matches!(n, Node::Body(_))).map(|n| reads(n)) {
             Some(Some(more)) => pending.extend(more.into_iter().filter(|m| w.insert(*m))),
             Some(None) => wanted = None,
@@ -125,37 +126,6 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
         wanted.unwrap_or_else(|| of.keys().copied().filter(|&id| id != recipe.root).collect());
     let (built, _, _) = nodes(sk, si, &recipe, origin, Some(&wanted), false)?;
     Ok((recipe, built))
-}
-
-/// The nodes node `n` reads as it is built, where this walk knows them: none for one of a
-/// profile, points or a family, its sources for a placement, a half-space or a prism through
-/// everything, its terms for a body; `None` for a lowered region, whose pieces read the body.
-fn reads(n: &crate::brep::recipe::Node) -> Option<Vec<i64>> {
-    use crate::brep::recipe::Node;
-    let all = |pieces: &mut dyn Iterator<Item = &Node>| -> Option<Vec<i64>> {
-        let mut out = Vec::new();
-        for p in pieces {
-            out.extend(reads(p)?);
-        }
-        Some(out)
-    };
-    Some(match n {
-        Node::Prism { .. } | Node::Revolve { .. } | Node::Hull { .. } | Node::Sewn { .. }
-        | Node::Canal { .. } | Node::Family(_) | Node::Carried { .. } | Node::Given(_) => Vec::new(),
-        Node::Placed { source, .. } => vec![*source],
-        Node::Through { uses, .. } => uses.iter().flat_map(|u| u.sources.iter().copied()).collect(),
-        Node::Half { sources, .. } => sources.clone(),
-        Node::Body(b) => std::iter::once(&b.stock).chain(b.sets().into_iter().flat_map(|(_, l)| l))
-            .copied().collect(),
-        Node::Grown { body, pieces } => {
-            let mut out = all(&mut pieces.iter())?;
-            out.push(*body);
-            out
-        }
-        Node::Region(kept) => all(&mut kept.iter().map(|k| &k.node))?,
-        Node::Glued(pieces) => all(&mut pieces.iter())?,
-        Node::Lowered(_) => return None,
-    })
 }
 
 /// `recipe`'s nodes built about `origin` (model units) for solid `si` — those of `only` where it
@@ -174,8 +144,9 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
     let mut leading = BTreeSet::new();
     // each node as what a body built of it says calls it
     let names: BTreeMap<i64, String> = recipe.nodes.iter().map(|n| (n.id, n.called())).collect();
-    // a body's written terms built once, however many of its rounds roll against them (#996)
-    let mut strata = recipe_::Strata::new();
+    // a body's written terms built once, however many of its rounds roll against them (#996), each
+    // known by the identities of the nodes it is made of (#1068 G5)
+    let mut strata = recipe_::Strata::of(recipe);
     // the root body, where the root is one, to offer its stratum once it is built
     let mut root: Option<&recipe_::Body> = None;
     for n in &recipe.nodes {
@@ -218,12 +189,10 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
             _ => None,
         };
         if let Some((body, of)) = stratum {
-            // what this build made it of, read once, and only where a stratum is offered
-            let mut made_of = None;
+            // one another build made of the same nodes, by their identities
             for o in of {
                 let Some(offered) = super::faces::stratum_made(sk, o) else { continue };
-                let made_of = *made_of.get_or_insert_with(|| recipe_::made_of(body, &built));
-                if recipe_::known_stratum(&mut strata, body, floor, made_of, &offered) {
+                if recipe_::known_stratum(&mut strata, body, floor, &offered) {
                     break;
                 }
             }
@@ -264,7 +233,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         }
         built.insert(id, b);
     }
-    let offered = root.filter(|_| offer).and_then(|body| recipe_::offered(&strata, body, &built, floor));
+    let offered = root.filter(|_| offer).and_then(|body| recipe_::offered(&strata, body, floor));
     Ok((built, leading, offered))
 }
 

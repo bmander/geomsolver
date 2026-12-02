@@ -514,8 +514,17 @@ pub(crate) fn cut_with(s: &mut Brep,cuts: &BTreeMap<u32,Vec<(f64,u32)>>) -> BTre
 
 /// One step of the body rule: `solid` combined with `operand` by `op`, to a tolerance of the two's
 /// size (never under `floor`, mm), and checked.
-pub fn combined(solid: &Brep,operand: &Brep,op: Op,floor: f64) -> Result<Brep,super::KernelError> {
-    Ok(combined_known(solid,None,operand,op,floor)?.0)
+///
+/// Either side may be a node of a solid graph (`graph::Solid`, #1068 G3) as well as a B-rep in hand
+/// (`graph::Operand`): two B-reps are combined at once; with a node among them the call is the root
+/// of a graph, planned and built (`recipe::plan`) — a cut by a sweep answered by the first rule
+/// that takes it, the same set of points as the sweep built whole and then cut.
+pub fn combined<A: super::graph::Operand+?Sized,B: super::graph::Operand+?Sized>(solid: &A,operand: &B,op: Op,floor: f64)
+    -> Result<Brep,super::KernelError> {
+    match (solid.in_hand(),operand.in_hand()) {
+        (Some(a),Some(b)) => Ok(combined_known(a,None,b,op,floor)?.0),
+        _ => Ok(solid.node().combined(&operand.node(),op,floor).built()?),
+    }
 }
 
 /// **What a Boolean knows of the faces it hands on** (#589), beside its result's faces: each one's

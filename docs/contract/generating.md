@@ -1522,11 +1522,85 @@ close"). The native path refuses it by name, as every
 closed sweep.
 
 **Which road a body takes (#699 D, decided):** where a class admits a sweep, its blank-scoped sheet
-builds it (the fast path); where every class refuses, the closed class cuts it from the blank on one
-arrangement (`cut_from`, itself blank-scoped: the blank the arrangement's domain). The two agree
+builds it (the fast path); where every class refuses, the closed class cuts it from the blank as a
+node of the body's graph (#1068 G4, below: its plan's rules, the one arrangement first, each
+blank-scoped). The two agree
 where both build — `punch.sv`'s drum, its class's sheet and the one arrangement, each 672 and the
 same to 1e-9, the sheet the faster by about an order
 (`closed_class::the_fast_path_and_the_one_arrangement_agree_where_both_build`).
+
+**One solid graph, built by what its root needs** (#1068; `brep::recipe::plan`, `brep::graph`). A
+sweep is a node of the recipe (`recipe::Node::Swept`: its tool's node, the trajectory unpaced in
+millimetres, the roll, the membership bar, the tolerance), and a recipe is built from its root
+(`Plan::built`), each node under a **request**: `Whole`, or `Within(R)` — the node's points in a
+region `R` (a meet of boxes and solids, `plan::Region`), any solid `S` with `S ∩ R` the node's `∩ R`.
+What each node is asked for is read off the graph before anything is built (`Plan::asks`, the hand-
+down table): the root whole; a body's stock and what goes on it as the body is asked; what cuts or
+bounds it **within the body so far** (met with the body's own region) — `A − B = A − (B ∩ R)` and
+`A ∩ B = A ∩ (B ∩ R)` for `R ⊇ A`; its late terms (a round's fills and cuts) whole, and every reader
+of a body with late terms asks it whole; a placement passes its request through, carried back by
+its motion; a sweep's tool whole; any other node's operands whole. A node some reader asks whole is
+built whole once (whole answers every request). Each request is answered by the first **rule** whose
+precondition holds, in this order, or by the node's own road — a sweep's the door's (`swept::sweep`,
+asked once):
+
+* **Pieces** (at a body's step `A − S`, `S` a sweep or a chain of placements ending in one that no
+  reader asks whole): a toolpath of slides and turns of a convex tool of revolution, cut from `A`
+  move by move (`swept::pieces::cut`; its precondition the road's own, `None` elsewhere). Measured
+  0.03 s against the plain plan's 74 s on a ball-end mill plunged, run 10 along a slot and drawn out.
+* **Arrangement** (at the same step): `A` and the sweep's candidates split as one arrangement and
+  its cells kept by membership (`closed::arranged_cut`; #735). Its precondition: the closed class
+  reads the tool under the motion (no `Curved` or `Folded`, which it declines, recording the
+  refusal; a path with a screw among its pieces is the union's, not this). Measured 0.47 s against
+  1.29 s on brep-bench's `bar-end-turned-into-a-floor`.
+* **Shadow** (a sweep within `R`): a slide carrying the tool from wholly before `R` to wholly past it
+  is `R` less the prism over the tool's shadow (`swept::through::within`) — **not** where the tool's
+  sheet folds, whose contact's image turns at cusps the shadow's pieces are not held to (a ring
+  leaning 60° slid through a plate: 8.4e-3 too much). Measured 3.0 s against 33 s on
+  `coil-spring-pushed-aslant-through-plate`.
+* **Clip** (a sweep within `R`): a tool the closed class refuses as `Curved` or `Folded` under a
+  constant twist, its sweep's contacts clipped to `R`'s reach (`closed::clipped_within`). Measured
+  1.9 s against 29 s on `spheroid-wheel-screwed-through-rod`.
+* **ReachTrim** (a sweep within `R`): such a tool by the contact's road over the roll's stretch
+  within `R`'s reach (`closed::contacts_within`); its refusal is the node's own, the closed class's
+  refusal said where the road refuses too. Measured 5.5 s against 5.9 s on
+  `ring-pushed-in-past-its-fold`, 11.4 s against 17.1 s on `spline-bar-screwed-through-rod`.
+
+A rule's answer is metered against the plan's budget (`closed::BUDGET`); one past it, or judged
+wrong, refuses the node; any other refusal declines to the next. **The plain plan** (`Mode::Plain`,
+`SOLVENT_PLAN=plain`, `plan::in_mode`) applies no rule: every node is asked whole, a sweep built by
+its door, then the Boolean. **Every rule is held to the plain plan as sets** — volume and area to
+1e-9 and membership at sampled points
+(`solid_graph::the_arrangement_and_the_reach_trim_are_held_to_the_plain_plan_as_sets`; the slow
+tier's `the_shadow_and_the_pieces_…`, `the_clip_…` and `a_ring_past_its_fold_is_no_shadows`), and on each of brep-bench 4f4cd16's 49 sweep entries
+([solid-graph.md](../solid-graph.md): every entry one set, 0 of 4000 points read apart, each
+within 1.2× of `cut_from`'s time at the door's bar). A refusal is the value of the node it stopped
+at (`plan::Refusal`: its id, what its writer called it, and why — the sweep's `Unbuilt` with its
+witness, or the kernel's error; `solid_graph::a_refusal_names_its_node`); the plan is deterministic
+(ordered maps only; `solid_graph::the_plan_is_deterministic`). `swept::closed::cut_from` is the
+graph `blank − sweep` built by its plan (`plan::cut_by_sweep`).
+
+**The Rust frontend writes the graph** (#1068 G3, `brep::graph`): `swept::sweep` returns a handle
+(`graph::Solid`) and builds nothing; `boolean::combined` takes a B-rep or a handle on either side
+(`graph::Operand`), combining two B-reps at once as ever and planning the graph where a handle is
+among them — so a program written as `sweep` then `combined` (brep-bench 4f4cd16's 49 entries,
+unchanged) takes the plan. A B-rep enters as a leaf; a handle read twice is one node; a primitive's
+handle is built as the graph is lowered (`Solid::recipe`). Gate:
+`solid_graph::the_rust_frontend_writes_the_same_graph`; the board's times are solid-graph.md's.
+
+**A drawing's sweeps are nodes** (#1068 G4, #699 D): each class `dispatch::sweep` admits a sweep to
+is a rule of the body's build (`brep::sweep::Rule`), its precondition the class's rows read where
+the sweep reaches the blank: the **envelope** (P1–P5, `planar::cut`), the **region** (P1, Q1–Q4,
+`subtraction::cut`), the **sheet** (M1–E4, T1–T3, S1–S4: fitted only where the contacts pass through
+the blank, split and judged, by sector where the drawing proves the turns) and the **graph** (C1–C3).
+A sweep whose rows fail is no refusal yet: the next class is asked, the closed class last, and the
+first refusal stands only where none takes it. The closed class's sweeps are `Swept` nodes of the
+body's graph (`brep::sweep::closed::graph`: the blank so far a leaf, each placement a `Swept` node —
+under a constant twist its tool and screw placed, else a `Placed` node over it — the body cutting
+each in turn), built by its plan; the export says each sweep's rule and how each node was answered.
+The generated gears stay on the sheet's rule: inside the blank their sweep is one clean sheet, and
+whole it folds everywhere. Gates: `solid_graph::a_drawings_closed_sweep_is_a_node_of_its_bodys_graph`,
+`solid_graph::a_generated_gear_stays_on_the_sheets_rule`.
 
 **A path of pieces** (#721 K1, `Trajectory::Pieces`) of slides and turns builds on the same one
 arrangement: a sweep is its pieces' sweeps united, so every piece's candidates — read on the tool
