@@ -46,7 +46,7 @@ fn a_block_turned_whole_through_the_door_is_its_annulus() {
     let tool = crate::brep::block([1.,-0.5,0.],[2.,0.5,1.]);
     let path = turn([0.;3],[0.,0.,1.]);
     let tol = 1e-9;
-    let built = sweep(&tool,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = door::whole(&tool,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let apart = PI*(4.25-1.);
     assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against π (4.25 − 1) = {apart}",volume(&built));
     holds(&built,&tool,&path,[0.,TAU],tol);
@@ -62,7 +62,7 @@ fn a_v_wheel_turned_whole_through_the_door_is_its_shadow() {
     let wheel = crate::swept_shadow::v_wheel();
     let path = turn([0.;3],[0.,0.,1.]);
     let tol = 1e-6;
-    let built = sweep(&wheel,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = door::whole(&wheel,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let road = gcs_core::brep::swept::shadow::turned(&wheel,[0.;3],[0.,0.,1.],door::bar(&wheel),tol).unwrap();
     assert_eq!(built.faces.len(),road.faces.len(),"the door's faces against the shadow's");
     assert_eq!((volume(&built),area(&built)),(volume(&road),area(&road)),"the door's solid is the shadow's");
@@ -81,7 +81,7 @@ fn a_block_slid_aslant_through_the_door_is_its_zonotope() {
     let tool = crate::brep::block([0.;3],[1.,2.,3.]);
     let path = slide([2.,1.,0.5]);
     let tol = 1e-9;
-    let built = sweep(&tool,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = door::whole(&tool,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let apart = 6.+2.*6.+1.*3.+0.5*2.;
     assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against {apart}",volume(&built));
     holds(&built,&tool,&path,[0.,TAU],tol);
@@ -102,7 +102,7 @@ fn a_torus_screwed_through_the_door_then_cut_from_its_rod_is_its_groove() {
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:30.});
     let roll = [(-108f64).to_radians(),348f64.to_radians()];
     let tol = 1e-5;
-    let built = sweep(&tool,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = door::whole(&tool,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
     built.check(tol).unwrap();
     let rod = prism(&disc([0.;3],[0.,0.,1.],5.),0.,20.).unwrap();
     let grooved = combined(&rod,&built,Op::Cut,tol).unwrap();
@@ -131,7 +131,7 @@ fn a_rack_tooth_through_the_door_then_cut_from_its_blank_is_its_tooth_space() {
     let blank_turn = turn([0.;3],[0.,1.,0.]);
     let path = Trajectory::Relative {source:Box::new(rack),observer:Box::new(blank_turn)};
     let tol = gcs_core::brep::geom::tolerance(tooth.size());
-    let swept = sweep(&tooth,&path,[-PI/3.,PI/3.],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let swept = door::whole(&tooth,&path,[-PI/3.,PI/3.],tol).unwrap_or_else(|u| panic!("{u:?}"));
     swept.check(tol).unwrap();
     let v = volume(&combined(&blank,&swept,Op::Cut,0.).unwrap());
     assert!((v/9042.502788955-1.).abs() <= 1e-9,"the tooth space's blank {v} against 9042.502788955");
@@ -146,7 +146,7 @@ fn a_ball_under_any_motion_through_the_door_is_its_tube() {
     let tool = sphere([3.,0.,0.],[0.,0.,1.],1.).unwrap();
     let path = as_any(turn([0.;3],[0.,0.,1.]));
     let tol = 1e-6;
-    let built = sweep(&tool,&path,[0.,1.],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = door::whole(&tool,&path,[0.,1.],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let apart = PI*3.+4./3.*PI;
     assert!((volume(&built)-apart).abs() <= 1e-6*apart,"{} against π r² R θ + 4/3 π r³ = {apart}",volume(&built));
     built.check(tol).unwrap();
@@ -165,7 +165,7 @@ fn a_cube_tumbling_through_the_door_is_the_general_roads() {
     let cube = crate::brep::block([2.4,-0.6,1.4],[3.6,0.6,2.6]);
     let roll = [-15f64.to_radians(),15f64.to_radians()];
     let tol = gcs_core::brep::geom::tolerance(cube.size());
-    let built = sweep(&cube,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = door::whole(&cube,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
     let road = gcs_core::brep::swept::closed::closed(&cube,&path,roll,door::bar(&cube),tol).unwrap();
     assert_eq!(built.faces.len(),road.faces.len());
     assert!((volume(&built)-volume(&road)).abs() <= 1e-12*volume(&road));
@@ -199,7 +199,7 @@ fn the_doors_bar_is_a_thousandth_of_the_least_radius_the_tool_holds() {
 fn a_tool_no_road_reads_is_refused_through_the_door_as_curved() {
     let drum = prism(&disc([2.,0.,0.],[1.,0.,0.],1.),0.,2.).unwrap();
     let half = combined(&drum,&crate::brep::block([1.,-2.,0.],[5.,2.,2.]),Op::Common,1e-9).unwrap();
-    let curved = sweep(&half,&as_any(turn([0.;3],[0.,0.,1.])),[0.,1.],1e-6);
+    let curved = door::whole(&half,&as_any(turn([0.;3],[0.,0.,1.])),[0.,1.],1e-6);
     let Err(Unbuilt::Curved {at}) = curved else { panic!("{curved:?}") };
     let (lo,hi) = half.bounds();
     assert!((0..3).all(|k| at[k] >= lo[k]-1e-6 && at[k] <= hi[k]+1e-6),"{at:?}, a point of the tool");
@@ -211,11 +211,11 @@ fn a_tool_no_road_reads_is_refused_through_the_door_as_curved() {
 #[test]
 fn a_sheet_folding_or_coming_back_is_refused_through_the_door_by_name() {
     let ball = |c: V,r: f64| sphere(c,[0.,0.,1.],r).unwrap();
-    let folded = sweep(&ball([0.4,0.,0.],0.5),&as_any(turn([0.;3],[0.,0.,1.])),[0.,1.],1e-6);
+    let folded = door::whole(&ball([0.4,0.,0.],0.5),&as_any(turn([0.;3],[0.,0.,1.])),[0.,1.],1e-6);
     let Err(Unbuilt::Folded {at}) = folded else { panic!("{folded:?}") };
     assert!(at.iter().all(|x| x.is_finite()),"{at:?}");
     let screw = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.6});
-    let back = sweep(&ball([2.,0.,0.],0.5),&as_any(screw),[0.,1.5*TAU],1e-6);
+    let back = door::whole(&ball([2.,0.,0.],0.5),&as_any(screw),[0.,1.5*TAU],1e-6);
     let Err(Unbuilt::Returns {at}) = back else { panic!("{back:?}") };
     assert!((at[0].hypot(at[1])-2.).abs() <= 0.1,"between the centre's passes: {at:?}");
 }
@@ -274,7 +274,7 @@ fn bull_nose_along_line_arc_line() -> (Brep,Trajectory,f64,f64) {
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 16 s: three pieces' candidates on one arrangement")]
 fn a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep() {
     let (mill,path,end,apart) = bull_nose_along_line_arc_line();
-    match sweep(&mill,&path,[0.,end],1e-7) {
+    match door::whole(&mill,&path,[0.,end],1e-7) {
         Ok(built) => assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against {apart}",volume(&built)),
         Err(why) => panic!("{why:?}"),
     }
@@ -327,7 +327,7 @@ fn a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep() {
     let section = 2.*(2.*6.5-(0.25-PI/16.));
     let own = TAU*(12.+0.5625+(0.25*PI/4.)*(1.5+2./(3.*PI)));
     let apart = 0.5*PI*10.*section+own;
-    let built = sweep(&mill,&bend.path,bend.over,1e-7).unwrap_or_else(|why| panic!("{why:?}"));
+    let built = door::whole(&mill,&bend.path,bend.over,1e-7).unwrap_or_else(|why| panic!("{why:?}"));
     assert!((volume(&built)-apart).abs() <= 1e-9*apart,"{} against {apart}",volume(&built));
 }
 
@@ -358,7 +358,7 @@ fn a_square_thread_with_a_run_out_through_the_door_is_its_sweep() {
     let path = Trajectory::pieces(vec![Piece {over:screwed,path:Trajectory::Twist(screw)},
         Piece {over:[join,join+TAU],path:Trajectory::Placed {twist:slide,at:screw.pose(join).then(back)}}],1e-7,30.).unwrap();
     let tol = gcs_core::brep::geom::tolerance(30.);
-    let built = sweep(&bar,&path,[screwed[0],join+TAU],tol).unwrap_or_else(|why| panic!("{why:?}"));
+    let built = door::whole(&bar,&path,[screwed[0],join+TAU],tol).unwrap_or_else(|why| panic!("{why:?}"));
     built.check(tol).unwrap();
     // what of the new part the screw holds, over its section `−15 ≤ x ≤ −12, |y| ≤ 8`
     let k = 6./TAU;

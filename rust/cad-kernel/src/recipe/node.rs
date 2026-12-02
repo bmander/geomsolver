@@ -102,8 +102,20 @@ pub enum Node {
     Sewn { pieces: Vec<SewnPiece>,tol: f64 },
     /// **A B-rep given whole** (#993 stage 2): one a file gave (`step_read`), handed through
     /// untouched — its faces in their order, each on its own surface, its tolerances as measured.
+    /// A B-rep in hand enters a solid graph so too (`graph::Solid::leaf`, #1068 G3).
     Given(Given),
+    /// **A tool swept** (#1068 G1): the closed solid the node `tool` fills under `path` over `roll`
+    /// (`swept::sweep`, the front door), built whole by the door or, asked for a part of itself,
+    /// by a rule (`recipe::plan`): a body cutting it is the sweep then the Boolean, or what a rule
+    /// answers in its place, the same set of points.
+    Swept(Swept),
 }
+
+/// A `Swept` node: the tool's node, the trajectory it is carried along (millimetres, unpaced) and
+/// the stretch of it the roll runs over; how finely the tool is meshed for membership (mm; none
+/// for the door's own bar, `door::bar`) and the tolerance the sweep is built to (mm).
+#[derive(Clone,Debug)]
+pub struct Swept { pub tool: i64,pub path: crate::trajectory::Trajectory,pub roll: [f64;2],pub bar: Option<f64>,pub tol: f64 }
 
 /// A `Given` node's B-rep as it was read (millimetres, about the file's origin), a digest of what
 /// it was read from, and `by`, what the build moves it by where the recipe is written about
@@ -158,7 +170,10 @@ pub struct Body { pub stock: i64,pub on: Vec<i64>,pub cut: Vec<i64>,pub bound: V
     /// The step each operand adds to its faces' routes through this body, by the operand's id
     /// (#760: its path as the body's scope writes it, `hub.body`); an operand it does not list
     /// adds its name whole.
-    pub steps: std::collections::BTreeMap<i64,String> }
+    pub steps: std::collections::BTreeMap<i64,String>,
+    /// The least tolerance its Booleans are made to (mm), beside the build's floor: a Boolean a
+    /// writer asked at a tolerance of its own (`graph::Solid::combined`); nothing for a drawing's.
+    pub floor: f64 }
 
 /// A piece of a `Region`: a primitive, and whether the region keeps within it (else outside it).
 #[derive(Clone,Debug)]
@@ -228,7 +243,7 @@ impl Node {
             Node::Canal {..} => "canal",Node::Region(_) => "region",Node::Grown {..} => "grown",Node::Glued(_) => "glued",
             Node::Lowered(_) => "lowered",
             Node::Family(_) => "family",Node::Carried {..} => "carried",Node::Hull {..} => "hull",
-            Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",
+            Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",Node::Swept(_) => "swept",
         }
     }
 }

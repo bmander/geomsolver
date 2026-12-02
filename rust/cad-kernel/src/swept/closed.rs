@@ -169,7 +169,7 @@
 //! constant twist a `Curved` or `Folded` refusal is asked of the contact's road below.
 //!
 //! **Under a constant twist, what the closed class refuses as `Curved` or `Folded` goes the
-//! contact's road** (#880 Q1b, `contacts_road`; T1 for the folds): each face's contact and each
+//! contact's road** (#880 Q1b, `contacts_within`; T1 for the folds): each face's contact and each
 //! sharp edge's fan in stretches, carried over the roll, with the end poses and every meeting
 //! given, trimmed by membership and judged (`super::trim`) — a torus or a V wheel leaning to a
 //! screw, a drum leaning to it, a round meeting its neighbour in a sharp rim under a slide; a ring
@@ -319,10 +319,15 @@ pub fn closed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> 
 /// closed solid is built and then subtracted: the blank and the sweep's candidates are one
 /// arrangement, classified once — the closed solid is the same arrangement over a box, its cells
 /// kept where they are members. A sweep missing the blank leaves it whole. (The contact's road,
-/// `contacts_road`, and a prism under a motion keeping a plane, `planar_solid`, are the exceptions:
+/// `contacts_within`, and a prism under a motion keeping a plane, `planar_solid`, are the exceptions:
 /// each closed solid is built alone and then cut from the blank.)
+///
+/// Since #1068 G2 it is the solid graph `blank − sweep(tool, path, roll)` (`recipe::plan`), planned:
+/// the rules a cut by a sweep is answered by (pieces, the one arrangement, the shadow, the clip, the
+/// reach trim) asked in their order, the sweep built whole by its own road and subtracted where
+/// none applies.
 pub fn cut_from(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
-    built(tool,path,roll,bar,tol,Some(blank))
+    cut_from_within(blank,tool,path,roll,bar,tol,BUDGET)
 }
 
 /// **Whether the pipeline takes `tool` under `path`**, read off their structure before anything is
@@ -611,29 +616,31 @@ pub const BUDGET: crate::util::meter::Budget = crate::util::meter::Budget([
 /// `closed` within `budget` (`BUDGET` is `closed`'s): past it, refused by the stage that ran away
 /// (`Unbuilt::Budget`).
 pub fn closed_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: crate::util::meter::Budget) -> Result<Brep,Unbuilt> {
-    metered(tool,path,roll,bar,tol,None,budget)
+    metered(budget,|| build(tool,path,roll,bar,tol))
 }
 
-/// `cut_from` within `budget`.
+/// `cut_from` within `budget`: the graph planned, each rule's answer and the sweep's own road each
+/// metered against it (`metered`).
 pub fn cut_from_within(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: crate::util::meter::Budget)
     -> Result<Brep,Unbuilt> {
-    metered(tool,path,roll,bar,tol,Some(blank),budget)
+    crate::recipe::plan::cut_by_sweep(blank,tool,path,roll,Some(bar),tol,budget)
 }
 
-/// `closed` over a box holding the sweep, or `cut_from` over `blank`, within `BUDGET`.
+/// `closed` over a box holding the sweep, within `BUDGET`.
 fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
-    metered(tool,path,roll,bar,tol,blank,BUDGET)
+    debug_assert!(blank.is_none(),"a sweep cut from a blank is planned (`recipe::plan`)");
+    metered(BUDGET,|| build(tool,path,roll,bar,tol))
 }
 
-/// `build` with a meter counting its work against `budget` (`util::meter`): a build past it refused
-/// by the stage that ran away, whatever else it ended in, and its profile printed where
-/// `SOLVENT_SWEEP_PROFILE` is set (#777 V4).
-fn metered(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>,budget: crate::util::meter::Budget)
-    -> Result<Brep,Unbuilt> {
+/// `f` with a meter counting its work against `budget` (`util::meter`): a build past it refused by
+/// the stage that ran away, whatever else it ended in, and its profile printed where
+/// `SOLVENT_SWEEP_PROFILE` is set (#777 V4). The sweep's own road and each rule's answer
+/// (`recipe::plan`) are metered so, each alone.
+pub(crate) fn metered(budget: crate::util::meter::Budget,f: impl FnOnce() -> Result<Brep,Unbuilt>) -> Result<Brep,Unbuilt> {
     use crate::util::meter;
     let m = meter::Meter::new(budget);
     let clock = crate::util::clock::Instant::now();
-    let out = meter::within(&m,|| build(tool,path,roll,bar,tol,blank));
+    let out = meter::within(&m,f);
     if meter::profiling() {
         eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok(b) => format!("built, {} faces",b.faces.len()),Err(e) => format!("{e:?}") });
     }
@@ -646,21 +653,19 @@ fn whole_turn(screw: &crate::trajectory::Screw,roll: [f64;2]) -> bool {
     (screw.ratio*(roll[1]-roll[0])).abs() >= std::f64::consts::TAU*(1.-1e-12)
 }
 
-/// `closed` over a box holding the sweep, or `cut_from` over `blank`: the pipeline itself.
-fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
-    // a path of pieces cut from a blank, not every piece's candidates arranged at once: piece by
-    // piece, each piece's sweep by its own cheapest road, smooth runs of them as one (`pieces`)
-    if let Some(blank) = blank {
-        if let Some(cut) = super::pieces::cut(blank,tool,path,roll,bar,tol) { return cut }
-    }
+/// `closed` over a box holding the sweep: the pipeline itself, the sweep's own road (the door's).
+/// What a blank changes — a path of pieces cut piece by piece, the one arrangement with the blank,
+/// a slide's shadow, the clip and the reach trim — is the plan's rules' (`recipe::plan`, #1068),
+/// each answered by its own function here (`arranged_cut`, `clipped_within`, `contacts_within`).
+fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
     // a path of pieces with a screw among them (#880 K1): each piece's sweep by the road that takes
     // it alone, united, and the union judged
-    if let Some(united) = united(tool,path,roll,bar,tol) { return cut_blank(united?,blank,tol) }
+    if let Some(united) = united(tool,path,roll,bar,tol) { return united }
     // a whole turn of any tool (#880 Q1): its shadow in a half-plane through the axis, arranged
     // there and revolved, with no surface met in space (`shadow`) — where it is refused by what the
     // tool is or a reading it cannot settle, the arrangement below is asked; a build judged wrong,
     // or past its budget, is refused as it is
-    if let (Trajectory::Twist(s),None) = (path,blank) {
+    if let Trajectory::Twist(s) = path {
         if s.is_turn() && whole_turn(s,roll) {
             // a convex polyhedral tool by its slices' radial spans, in closed form: no mesh, no
             // membership, measured far faster than its shadow (#880 P2: a closed form stays where
@@ -679,24 +684,56 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Op
             }
         }
     }
-    match build_by(tool,path,roll,bar,tol,blank,None) {
+    match build_by(tool,path,roll,bar,tol,None,None) {
         // **a tool the closed class does not read, or whose sheet folds, under a constant twist**
         // (#880 Q1b, T1): its faces' contact carried over the roll and the end poses, trimmed by
-        // membership (`contacts`, `trim`), which keeps of a folded sheet what bounds the sweep, and
-        // cut from the blank — or refused as the closed class refused it, where the contact's road
-        // refuses it too (a face in contact all over, a meeting it does not close) (the road
-        // refusing too, the closed class's refusal stands: the first thing it does not read, and
-        // where)
-        // — first, a slide carrying such a tool wholly through the blank: the blank less the
-        // tool's shadow along the slide, extruded (`through`), no sheet met in space
-        Err(Unbuilt::Curved {..} | Unbuilt::Folded {..}) if let Some(b) = blank
-            && let Some(cut) = super::through::cut(b,tool,path,roll,bar,tol) => cut,
-        Err(curved @ (Unbuilt::Curved {..} | Unbuilt::Folded {..})) if path.screw().is_some() => contacts_road(tool,path,roll,bar,tol,blank).or_else(|why| {
+        // membership (`contacts`, `trim`), which keeps of a folded sheet what bounds the sweep — or
+        // refused as the closed class refused it, where the contact's road refuses it too (a face in
+        // contact all over, a meeting it does not close) (the road refusing too, the closed class's
+        // refusal stands: the first thing it does not read, and where)
+        Err(curved @ (Unbuilt::Curved {..} | Unbuilt::Folded {..})) if path.screw().is_some() => contacts_within(tool,path,roll,bar,tol,None).or_else(|why| {
             if crate::debug() { eprintln!("swept: the contact's road refused too: {why:?}") }
             Err(curved)
         }),
         built => built,
     }
+}
+
+/// **The one arrangement's answer** (the rule `Arrangement`, #1068): `blank` less the sweep in one
+/// step — under a constant twist or a path of slides and turns, the blank split by the sweep's
+/// candidates at once and classified by membership (`build_by` with a blank, #735), under any other
+/// motion the roads that read it (a prism keeping a plane, an upright tool of revolution, K2's) each
+/// scoped to the blank's reach as it reads it, then cut. Unmetered: the plan meters it.
+pub(crate) fn arranged_cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    build_by(tool,path,roll,bar,tol,Some(blank),None)
+}
+
+/// **Whether `path` is a path of pieces with a screw among them** (#880 K1), which the sweep's own
+/// road builds piece by piece and unites (`united`): no blank-scoped road reads it.
+pub(crate) fn united_path(path: &Trajectory) -> bool {
+    let Trajectory::Pieces(pieces) = path else { return false };
+    pieces.pieces().iter().any(|p| match p.path { Trajectory::Twist(s) | Trajectory::Placed {twist:s,..} => !(s.is_slide() || s.is_turn()),
+        _ => false })
+}
+
+/// **How far a region reaches** (#1068): what the blank-scoped answers read of the region they are
+/// asked within — its box, its size, a bound on its reach from a line and the span along that line
+/// its box holds. A B-rep reaches as its material does; a request's region as the least of its
+/// bounds (`recipe::plan::Region`).
+pub trait Reaches {
+    fn bounds(&self) -> crate::geom::Box3;
+    fn size(&self) -> f64;
+    /// A bound on how far it reaches from the line through `o` along the unit `z`.
+    fn radial(&self,o: V,z: V) -> f64;
+    /// The span along the line through `o` along the unit `z` its box holds.
+    fn axial(&self,o: V,z: V) -> [f64;2];
+}
+
+impl Reaches for Brep {
+    fn bounds(&self) -> crate::geom::Box3 { Brep::bounds(self) }
+    fn size(&self) -> f64 { Brep::size(self) }
+    fn radial(&self,o: V,z: V) -> f64 { radial_reach(self,o,z) }
+    fn axial(&self,o: V,z: V) -> [f64;2] { axial_span(self,o,z) }
 }
 
 /// **A path of pieces with a screw among them, its pieces' sweeps united** (#880 K1): the sweep over a
@@ -730,7 +767,7 @@ fn united(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Opti
         let mut out: Option<Brep> = None;
         for (k,&(screw,at,over)) in legs.iter().enumerate() {
             let placed = at.map(|q| tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}));
-            let swept = build(placed.as_ref().unwrap_or(tool),&Trajectory::Twist(screw),over,bar,tol,None)?;
+            let swept = build(placed.as_ref().unwrap_or(tool),&Trajectory::Twist(screw),over,bar,tol)?;
             if crate::timing() { eprintln!("closed: piece {k} of the path swept by {:?}",clock.elapsed()) }
             out = Some(match out {
                 None => swept,
@@ -763,8 +800,10 @@ const REACH: f64 = 0.0937;
 /// millionth of the tool: a hair of a few tolerances at a fine one leaves a point within it of the
 /// sweep within it of the tool over a spread of poses its square root wide, more stretches than
 /// membership reads.
-fn contacts_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
-    if let Some(cut) = blank.and_then(|b| clipped_road(tool,path,roll,bar,tol,b)) { return cut }
+///
+/// Asked `within` a region (the rule `ReachTrim`, #1068), the sweep's part within it where the whole
+/// does not close (below); with none, the whole sweep, the sweep's own road for such a tool.
+pub(crate) fn contacts_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,within: Option<&dyn Reaches>) -> Result<Brep,Unbuilt> {
     let (candidates,given) = super::contacts::candidates(tool,path,roll,tol)?;
     let trim = road_trim(tool,tol);
     // **the sweep within the blank's reach, where the whole does not close** (#880 T1c): cut from a
@@ -780,7 +819,7 @@ fn contacts_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         Ok((swept,_)) => swept,
         // (a build stopped by its budget is not asked again)
         Err(whole) if !matches!(whole,Unbuilt::Budget {..}) => {
-            let Some(b) = blank else { return Err(whole) };
+            let Some(b) = within else { return Err(whole) };
             let (lo,hi) = b.bounds();
             let g = REACH*b.size();
             let reach = Some(super::trim::Reach::Box(lo.map(|x| x-g),hi.map(|x| x+g)));
@@ -789,7 +828,7 @@ fn contacts_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         }
         Err(whole) => return Err(whole),
     };
-    cut_blank(swept,blank,tol)
+    Ok(swept)
 }
 
 /// **The contact's road within the blank's reach about the motion's axis** (the region the cut can
@@ -805,16 +844,19 @@ fn contacts_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
 /// what of the sweep lies within the reach, and there the clipped tool sweeps what the whole does.
 /// `None` where it does not apply (a tool within the clip already) or refuses: the whole road is
 /// taken then; a build past its budget is refused as it is.
-fn clipped_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: &Brep) -> Option<Result<Brep,Unbuilt>> {
+///
+/// Restated as the rule `Clip` (#1068): the sweep within the cylinder about the motion's axis
+/// holding `blank`, any region (`Reaches`), returned uncut — the plan subtracts it.
+pub(crate) fn clipped_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: &dyn Reaches) -> Option<Result<Brep,Unbuilt>> {
     let screw = path.screw()?;
     let (o,z) = (screw.origin,unit(screw.axis));
     let size = blank.size();
-    let r = radial_reach(blank,o,z);
+    let r = blank.radial(o,z);
     if !r.is_finite() { return None }
     let grow = REACH*r.max(0.1*size);
     let (reach,clip) = (r+grow,r+2.*grow);
     if radial_reach(tool,o,z) <= clip { return None }
-    let [a,b] = axial_span(blank,o,z);
+    let [a,b] = blank.axial(o,z);
     let [ta,tb] = axial_span(tool,o,z);
     let margin = 0.1*(tb-ta).max(tool.size());
     // (the clip a square prism about the axis, its sides `clip` from it: it need only hold the
@@ -829,7 +871,7 @@ fn clipped_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
     let built = super::contacts::candidates_beyond(&clipped,path,roll,tol,Some(reach))
         .and_then(|(candidates,given)| super::trim::trim(&clipped,path,roll,&candidates,&given,bar,tol,trim))
-        .and_then(|(swept,_)| cut_blank(swept,Some(blank),tol));
+        .map(|(swept,_)| swept);
     match built {
         Ok(cut) => Some(Ok(cut)),
         Err(e @ Unbuilt::Budget {..}) => Some(Err(e)),
@@ -844,7 +886,7 @@ fn clipped_road(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
 /// the line its radius, any other curve its box's corners; any other face the corners of the
 /// solid's box (`Brep::bounds`, which holds its surfaces), the greatest over a box being at a
 /// corner.
-fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
+pub(crate) fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
     use crate::geom::{about_axis,off_axis};
     let radial = |p: V| off_axis(p,o,z);
     let corners = |x: crate::geom::Box3| corners_of(x).into_iter().map(radial).fold(0.,f64::max);
@@ -930,7 +972,7 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
 }
 
 /// The span along the line through `o` along the unit `z` that `b`'s box holds.
-fn axial_span(b: &Brep,o: V,z: V) -> [f64;2] {
+pub(crate) fn axial_span(b: &Brep,o: V,z: V) -> [f64;2] {
     corners_of(b.bounds()).into_iter().map(|c| dot(sub(c,o),z)).fold([f64::INFINITY,f64::NEG_INFINITY],|[l,h],x| [l.min(x),h.max(x)])
 }
 
@@ -1155,7 +1197,7 @@ fn touches_given(touches: &[Touch],entered: &[Option<std::ops::Range<usize>>],so
 }
 
 /// A box's eight corners.
-pub(super) fn corners_of((lo,hi): (V,V)) -> Vec<V> {
+pub(crate) fn corners_of((lo,hi): (V,V)) -> Vec<V> {
     (0..8).map(|k| std::array::from_fn(|i| if (k>>i)&1 == 0 { lo[i] } else { hi[i] })).collect()
 }
 

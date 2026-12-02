@@ -130,6 +130,23 @@ fn span_within(bounds: (V,V),g: &Frame,rect: (V,V)) -> Option<[f64;2]> {
 /// **The blank less what the tool passes through, slid along `path` over `roll`**, by its shadow
 /// (the module's); `None` where this road does not take it, or refuses it, for the others to read.
 pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Option<Result<Brep,Unbuilt>> {
+    let prisms = match within(blank,tool,path,roll,bar,tol)? {
+        Ok(p) => p,
+        Err(why) => return Some(Err(why)),
+    };
+    if prisms.faces.is_empty() { return Some(Ok(blank.clone())) }
+    Some(crate::boolean::combined(blank,&prisms,crate::boolean::Op::Cut,tol)
+        .map_err(|e| Unbuilt::Failed(format!("the shadow's prism cut from the blank: {e}"))))
+}
+
+/// **The sweep within a region, by its shadow** (the rule `Shadow`, #1068): where the slide carries
+/// the tool from wholly before `region` (its box, read along the slide within the prism over the
+/// tool's) to wholly past it, the prism over the tool's shadow along the slide, past the region's
+/// heights either way — inside the region, the sweep's own points (the module's argument). No faces
+/// where the shadow misses the region: nothing of the sweep lies in it. `None` where the rule does
+/// not apply, or its shadow is refused.
+pub fn within(region: &dyn super::closed::Reaches,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64)
+    -> Option<Result<Brep,Unbuilt>> {
     let screw = path.screw()?;
     if !screw.is_slide() { return None }
     let (start,end) = (path.pose(roll[0]).ok()?,path.pose(roll[1]).ok()?);
@@ -148,9 +165,9 @@ pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol
     // each pose's step along the slide (a slide moves the plane's coordinates by nothing)
     let (top,bottom) = (high+dot(start.p,d),low+dot(end.p,d));
     let pad = 1e-6*(1.+size);
-    let Some([b0,b1]) = span_within(blank.bounds(),&g,rect) else {
-        // the tool's shadow misses the blank: nothing is cut
-        return Some(Ok(blank.clone()))
+    let Some([b0,b1]) = span_within(region.bounds(),&g,rect) else {
+        // the tool's shadow misses the region: nothing of the sweep is in it
+        return Some(Ok(Brep::default()))
     };
     if !(top < b0-pad && bottom > b1+pad) {
         if crate::debug() { eprintln!("through: the slide does not carry the tool wholly through the blank (its top {top} where it starts, its bottom {bottom} where it ends, the blank {b0}..{b1})") }
@@ -166,8 +183,7 @@ pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol
                     Err(why) => { if crate::debug() { eprintln!("through: the shadow's prism not built: {why}") } return None }
                 }
             }
-            Some(crate::boolean::combined(blank,&prisms,crate::boolean::Op::Cut,tol)
-                .map_err(|e| Unbuilt::Failed(format!("the shadow's prism cut from the blank: {e}"))))
+            Some(Ok(prisms))
         }
         Err(why @ Unbuilt::Budget {..}) => Some(Err(why)),
         Err(why) => { if crate::debug() { eprintln!("through: the shadow refused ({why:?}): the other roads taken") } None }

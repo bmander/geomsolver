@@ -52,7 +52,23 @@ pub const BAR_SHARE: f64 = 1e-3;
 /// in their order), or refused by what stops it, with its witness.
 /// Membership reads the tool meshed within `bar(tool)`; a caller with a bar of its own calls
 /// `closed::closed`.
-pub fn sweep(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
+///
+/// **It writes a node and builds nothing** (#1068 G3): the sweep is a node of a solid graph
+/// (`graph::Solid`), refused here only by what is cheap and reads no other node (a tool with no face,
+/// a roll that is not finite, a tool too small to bar). It is built where its root is: `built()`
+/// alone (its own road, `whole`), or as the operand of `boolean::combined`, which plans the cut —
+/// the sweep asked only for what the blank can reach, or the cut answered at once by a rule.
+pub fn sweep(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<crate::graph::Solid,Unbuilt> {
+    if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
+    if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
+    let bar = bar(tool);
+    if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed("the membership bar is not a length".into())) }
+    crate::graph::Solid::swept(&crate::graph::Solid::leaf(tool.clone()),path,roll,tol)
+}
+
+/// **The closed solid `tool` sweeps under `path` over `roll`, built now**, whole, by the door's
+/// roads (the sweep's own road, which the plan asks where no rule applies).
+pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
     if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
     if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
     let bar = bar(tool);

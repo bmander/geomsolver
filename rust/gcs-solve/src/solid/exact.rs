@@ -131,31 +131,7 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
 /// profile, points or a family, its sources for a placement, a half-space or a prism through
 /// everything, its terms for a body; `None` for a lowered region, whose pieces read the body.
 fn reads(n: &crate::brep::recipe::Node) -> Option<Vec<i64>> {
-    use crate::brep::recipe::Node;
-    let all = |pieces: &mut dyn Iterator<Item = &Node>| -> Option<Vec<i64>> {
-        let mut out = Vec::new();
-        for p in pieces {
-            out.extend(reads(p)?);
-        }
-        Some(out)
-    };
-    Some(match n {
-        Node::Prism { .. } | Node::Revolve { .. } | Node::Hull { .. } | Node::Sewn { .. }
-        | Node::Canal { .. } | Node::Family(_) | Node::Carried { .. } | Node::Given(_) => Vec::new(),
-        Node::Placed { source, .. } => vec![*source],
-        Node::Through { uses, .. } => uses.iter().flat_map(|u| u.sources.iter().copied()).collect(),
-        Node::Half { sources, .. } => sources.clone(),
-        Node::Body(b) => std::iter::once(&b.stock).chain(b.sets().into_iter().flat_map(|(_, l)| l))
-            .copied().collect(),
-        Node::Grown { body, pieces } => {
-            let mut out = all(&mut pieces.iter())?;
-            out.push(*body);
-            out
-        }
-        Node::Region(kept) => all(&mut kept.iter().map(|k| &k.node))?,
-        Node::Glued(pieces) => all(&mut pieces.iter())?,
-        Node::Lowered(_) => return None,
-    })
+    crate::brep::recipe::plan::reads(n)
 }
 
 /// `recipe`'s nodes built about `origin` (model units) for solid `si` — those of `only` where it
