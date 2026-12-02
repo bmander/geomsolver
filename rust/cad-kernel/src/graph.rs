@@ -17,7 +17,8 @@
 //!
 //! A `Brep` in hand enters the graph as a leaf (`Solid::leaf`, `From<Brep>`), so a program moves
 //! over one call at a time. A primitive's handle (`prism`, `revolve`, `block`, `sphere`, `canal`)
-//! writes a node built whole where the plan first reads it (whole satisfies any request). What is
+//! writes a node built whole as the graph is lowered to its recipe (`Solid::recipe`), once however
+//! many read it: whole satisfies any request. What is
 //! cheap and reads no other node is checked as a node is written (a sweep's tool with no face, a
 //! roll that is not finite); anything else is refused where the root is built, as the value of the
 //! node it stopped at (`plan::Refusal`), named by what the writer called it (`named`).
@@ -45,7 +46,7 @@ struct Written { node: Kind,name: Mutex<Option<String>> }
 enum Kind {
     /// A B-rep in hand.
     Leaf(Arc<Brep>),
-    /// A primitive, built whole where the plan first reads it: what it is, for a message, and how.
+    /// A primitive, built whole as the graph is lowered: what it is, for a message, and how.
     Primitive(&'static str,Box<dyn Fn() -> Result<Brep,KernelError>+Send+Sync>),
     /// A tool swept (`swept::sweep`).
     Swept { tool: Solid,path: Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64 },
@@ -111,7 +112,7 @@ impl Solid {
     /// This solid moved by `by`.
     pub fn moved(&self,by: &Rigid) -> Solid { Solid::of(Kind::Placed {source:self.clone(),by:*by}) }
 
-    /// A primitive's node, `build` run where the plan first reads it.
+    /// A primitive's node, `build` run as the graph is lowered (`recipe`).
     pub fn primitive(what: &'static str,build: impl Fn() -> Result<Brep,KernelError>+Send+Sync+'static) -> Solid {
         Solid::of(Kind::Primitive(what,Box::new(build)))
     }

@@ -332,7 +332,10 @@ impl<'r> Plan<'r> {
         if !self.of.contains_key(&root) {
             return Err(Refusal {node:root,called:String::new(),why:Why::Kernel("recipe: no root".into())})
         }
-        self.eval(root,Request::Whole)
+        let out = self.eval(root,Request::Whole);
+        // (what each node was answered by, where `SOLVENT_PLAN_SAY` asks: how a rule's case is found)
+        if std::env::var_os("SOLVENT_PLAN_SAY").is_some() { eprintln!("plan: {:?}",answered(&self.taken)) }
+        out
     }
 
     /// How each node built was answered, in the order they were.
@@ -445,12 +448,7 @@ impl<'r> Plan<'r> {
         let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(&tool));
         for rule in [Rule::Pieces,Rule::Arrangement] {
             let answer = match rule {
-                Rule::Pieces => match crate::swept::pieces::cut(&Brep::default(),&tool,&s.path,s.roll,bar,s.tol).map(|_| ()) {
-                    // (read on an empty blank first: whether the road takes the path at all)
-                    None => Answer::Declined,
-                    Some(()) => self.metered(|| crate::swept::pieces::cut(&blank,&tool,&s.path,s.roll,bar,s.tol)
-                        .unwrap_or(Err(Unbuilt::Motion))),
-                },
+                Rule::Pieces => self.metered_option(|| crate::swept::pieces::cut(&blank,&tool,&s.path,s.roll,bar,s.tol)),
                 Rule::Arrangement if closed::united_path(&s.path) => Answer::Declined,
                 Rule::Arrangement => match self.metered(|| closed::arranged_cut(&blank,&tool,&s.path,s.roll,bar,s.tol)) {
                     Answer::Refused(u @ (Unbuilt::Curved {..} | Unbuilt::Folded {..})) => { self.closed.insert(at,u); Answer::Declined }
@@ -489,8 +487,16 @@ impl<'r> Plan<'r> {
                 Some(_) => true,
                 None => matches!(closed::reads(&tool,&s.path),Err(Unbuilt::Curved {..} | Unbuilt::Folded {..})),
             };
+            // whether its sheet folds (as the arrangement declined it, or read off the tool and the
+            // motion): past a fold the contact's image in the shadow's plane turns at cusps, which
+            // the shadow's fitted pieces do not hold to its bar
+            let folded = match self.closed.get(&id) {
+                Some(u) => matches!(u,Unbuilt::Folded {..}),
+                None => s.path.screw().is_some() && matches!(closed::reads(&tool,&s.path),Err(Unbuilt::Folded {..})),
+            };
             for rule in [Rule::Shadow,Rule::Clip,Rule::ReachTrim] {
                 let answer = match rule {
+                    Rule::Shadow if folded => Answer::Declined,
                     Rule::Shadow => self.metered_option(|| crate::swept::through::within(r,&tool,&s.path,s.roll,bar,s.tol)),
                     Rule::Clip if contact => self.metered_option(|| closed::clipped_within(&tool,&s.path,s.roll,bar,s.tol,r)),
                     Rule::ReachTrim if contact => match self.metered(|| closed::contacts_within(&tool,&s.path,s.roll,bar,s.tol,Some(r))) {
