@@ -99,15 +99,19 @@ fn patch(f: &crate::model::FaceRef) -> crate::model::FaceRef {
 
 /// The side of the faces `r` reads, and its gradient: one for each surface where they lie on
 /// several meeting convex and `split` is asked (`Reading::convex_pieces`), else the side of the
-/// face whose patch is nearest.
-fn sides(r: Reading, split: bool) -> Vec<Fv> {
+/// face whose patch is nearest.  Beside each, whether it is a convex function: a piece's surface
+/// bulging out of the material (`BodyFaces::bulges`: a plane, or a cylinder, a sphere or a cone
+/// with the material inside it), its side the signed distance from that convex solid, so held
+/// at most nothing its linearisation anywhere holds the material.
+fn sides(r: Reading, split: bool) -> Vec<(Fv, bool)> {
     let r = Arc::new(r);
     match split.then(|| r.convex_pieces()).flatten() {
         Some(pieces) => pieces.into_iter().map(|fi| {
             let body = r.body.clone();
-            Arc::new(move |x| body.side_grad(fi, x)) as Fv
+            let convex = body.bulges(fi, false, false);
+            (Arc::new(move |x| body.side_grad(fi, x)) as Fv, convex)
         }).collect(),
-        None => vec![Arc::new(move |x| r.side_grad(x))],
+        None => vec![(Arc::new(move |x| r.side_grad(x)) as Fv, false)],
     }
 }
 
@@ -416,7 +420,10 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
                     return Ok(Some(carried(&r, past, 1.0)));
                 }
             }
-            Ok(Some(sides(r, t.cmp == Cmp::Le).into_iter().flat_map(held).collect()))
+            // (held at most nothing, a convex side is a convex condition)
+            let held_within = t.cmp == Cmp::Le && t.hi.is_none();
+            Ok(Some(sides(r, t.cmp == Cmp::Le).into_iter()
+                .flat_map(|(side, convex)| held_as(side, convex && held_within)).collect()))
         }
         RegionShape::Measured { of } => {
             let [(target, c)] = of.as_slice() else {
@@ -464,7 +471,7 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
                         _ => Vec::new(),
                     };
                     let mut conds: Vec<Cond> = sides(r, split).into_iter()
-                        .flat_map(|side| held(Arc::new(move |x| {
+                        .flat_map(|(side, _)| held(Arc::new(move |x| {
                             let (s, g) = side(x);
                             (c * s.abs(), scale(g, c * s.signum()))
                         }))).collect();
@@ -513,6 +520,16 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
                 return Err("a set measured from is on faces, within their sides or at distances \
                             from their surfaces, from points or from its own bounds".to_string());
             };
+            // convex where the term's value is a convex function: the signed distance from a
+            // ball, a cylinder or a cone of at most a quarter turn held within, and a half-space's
+            // ordinate however held (a linearisation of it anywhere then holds the set)
+            use crate::solid::field::region::Measure;
+            let convex = match (&measure, t.cmp) {
+                (Measure::Ordinate { .. }, _) => true,
+                (Measure::Point(_) | Measure::Line { .. }, Cmp::Le) => true,
+                (Measure::Cone { .. }, Cmp::Le) => lo + grow <= std::f64::consts::FRAC_PI_2,
+                _ => false,
+            };
             let term = Arc::new(Term { measure, cmp: t.cmp, lo, hi: t.hi, grow });
             let numeric = |f: Arc<dyn Fn(V) -> f64 + Send + Sync>| -> Fv {
                 Arc::new(move |x: V| {
@@ -531,7 +548,7 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
                 vec![Cond { f: numeric(Arc::new(move |x| t2.from_surface(x, lo))), eq: true, convex: false }]
             } else {
                 let t2 = term.clone();
-                vec![Cond { f: numeric(Arc::new(move |x| t2.value(x))), eq: false, convex: false }]
+                vec![Cond { f: numeric(Arc::new(move |x| t2.value(x))), eq: false, convex }]
             }))
         }
     }
@@ -601,7 +618,14 @@ fn closed_onto(r: &Reading, d: f64) -> Option<Vec<Cond>> {
 /// beyond the blend's end holding a centre back only near it.  Such a point is of the set, and
 /// its distance no less than the nearest's: a centre found, never a set read as empty.  And where
 /// the conditions read where a step landed have no point in common, the step is taken back half
-/// way, a few times, before the nearest point stood on is all there is.
+/// way, a few times, before the nearest point stood on is all there is.  And where every condition
+/// is convex and the steps have not settled in a few, each step's rows are kept as cuts beside the
+/// next's (`CUTS` of them): a convex condition's linearisation anywhere holds all of its points, so
+/// the cuts bound the set from outside, and the steps stop swinging across an edge where a surface
+/// curved tighter than the point is far meets a plane (brep-bench's
+/// offset/slant-cut-cylinder-grown-by-four: a point 4 from the edge where a cylinder of radius 3
+/// meets a slanted plane, each step onto the cylinder's tangent plane at the last one turning it
+/// farther round the ellipse).
 fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
     let tol = 1e-12 * (1.0 + norm(p));
     let kept = 1e-9 * (1.0 + norm(p));
@@ -612,6 +636,7 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
     // the nearest point stood on keeping every condition, and how far
     let mut kept_at: Option<(f64, V)> = None;
     let (mut last, mut halved) = (start, 0);
+    let mut cuts: std::collections::VecDeque<(V, f64, bool)> = std::collections::VecDeque::new();
     for k in 0..80 {
         rows.clear();
         let mut off: f64 = 0.0;
@@ -623,6 +648,15 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
             // the conditions near it
             (c.eq || v > 0.0 || g != [0.0; 3]).then(|| (g, dot(g, x) - v, c.eq))
         }));
+        // (this step's inequalities kept as cuts for the next, once the steps have not settled in
+        // a few)
+        let own = rows.len();
+        rows.extend(cuts.iter().copied());
+        if convex && k + 1 >= UNSETTLED {
+            cuts.extend(rows[..own].iter().filter(|r| !r.2));
+            let over = cuts.len().saturating_sub(CUTS);
+            cuts.drain(..over);
+        }
         // (every condition just read there keeps within `kept`, inside the final reading's bar)
         if convex && k > 0 && off <= kept {
             return Some(x);
@@ -659,6 +693,11 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
     if off <= bar { Some(x) } else { kept_at.map(|(_, y)| y) }
 }
 
+/// How many steps of `nearest` are taken before the steps' rows are kept as cuts, and how many
+/// cuts are kept (the latest).
+const UNSETTLED: usize = 4;
+const CUTS: usize = 24;
+
 /// The nearest point to `p` of `{y : a·y ≤ b}` (`= b` where marked), at most three rows active:
 /// each choice of active rows solved exactly, the one keeping every row with non-negative
 /// multipliers kept (the convex program's one answer).
@@ -666,23 +705,26 @@ fn project(p: V, rows: &[(V, f64, bool)], tol: f64) -> Option<V> {
     let m = rows.len();
     let eqs: Vec<usize> = (0..m).filter(|&i| rows[i].2).collect();
     let ineqs: Vec<usize> = (0..m).filter(|&i| !rows[i].2).collect();
-    let mut best: Option<(f64, V)> = None;
     let mut fallback: Option<(f64, V)> = None;
-    let mut choose = |active: &[usize]| {
-        let Some((y, lambda)) = onto(p, rows, active) else { return };
+    // a choice keeping every row with no multiplier of an inequality below nothing is the
+    // program's one answer (it is convex), so the first found is taken: the rest are not tried
+    let mut choose = |active: &[usize]| -> Option<V> {
+        let (y, lambda) = onto(p, rows, active)?;
         let keeps = rows.iter().all(|(a, b, eq)| {
             let v = dot(*a, y) - b;
             if *eq { v.abs() <= tol * (1.0 + norm(*a)) * 1e3 } else { v <= tol * (1.0 + norm(*a)) * 1e3 }
         });
         if !keeps {
-            return;
+            return None;
+        }
+        if active.iter().zip(&lambda).all(|(&i, &l)| rows[i].2 || l >= -1e-12) {
+            return Some(y);
         }
         let d = norm(sub(y, p));
-        let signs = active.iter().zip(&lambda).all(|(&i, &l)| rows[i].2 || l >= -1e-12);
-        let slot = if signs { &mut best } else { &mut fallback };
-        if slot.is_none_or(|(e, _)| d < e) {
-            *slot = Some((d, y));
+        if fallback.is_none_or(|(e, _)| d < e) {
+            fallback = Some((d, y));
         }
+        None
     };
     if eqs.len() > 3 {
         return None;
@@ -694,22 +736,30 @@ fn project(p: V, rows: &[(V, f64, bool)], tol: f64) -> Option<V> {
     let mut active = [0usize; 3];
     active[..eqs.len()].copy_from_slice(&eqs);
     let k = eqs.len();
-    choose(&active[..k]);
+    if let Some(y) = choose(&active[..k]) {
+        return Some(y);
+    }
     // (as many of them as are free to stand beside the equalities)
     let upto = |f: usize| if free >= f { ineqs.len() } else { 0 };
     for (i, &first) in ineqs.iter().enumerate().take(upto(1)) {
         active[k] = first;
-        choose(&active[..k + 1]);
+        if let Some(y) = choose(&active[..k + 1]) {
+            return Some(y);
+        }
         for (j, &second) in ineqs.iter().enumerate().skip(i + 1).take(upto(2)) {
             active[k + 1] = second;
-            choose(&active[..k + 2]);
+            if let Some(y) = choose(&active[..k + 2]) {
+                return Some(y);
+            }
             for &third in ineqs.iter().skip(j + 1).take(upto(3)) {
                 active[k + 2] = third;
-                choose(&active[..k + 3]);
+                if let Some(y) = choose(&active[..k + 3]) {
+                    return Some(y);
+                }
             }
         }
     }
-    best.or(fallback).map(|(_, y)| y)
+    fallback.map(|(_, y)| y)
 }
 
 /// `p` projected onto the rows `active` (at most three) held as equalities: the point and its

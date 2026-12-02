@@ -550,7 +550,7 @@ fn cone_apex(f: &Frame,r: f64,half: f64) -> V { let (sa,ca) = half.dsin_cos(); s
 fn finite_apex(f: &Frame,r: f64,half: f64) -> Option<V> { (half.dsin().abs() > 1e-12).then(|| cone_apex(f,r,half)) }
 
 /// A cone's frame, half-angle and finite apex; none for any other surface.
-fn cone_apex_of(s: &Surface) -> Option<(Frame,f64,V)> {
+pub fn cone_apex_of(s: &Surface) -> Option<(Frame,f64,V)> {
     let Surface::Cone(f,r,half) = *s else { return None };
     finite_apex(&f,r,half).map(|apex| (f,half,apex))
 }

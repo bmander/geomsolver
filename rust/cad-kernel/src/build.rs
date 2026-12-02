@@ -942,7 +942,7 @@ pub fn capped(tube: Brep,loops: &[Vec<super::recipe::FamilyWall>],r: f64,name: &
 }
 
 /// Every face of `b` named `name`.
-fn named(mut b: Brep,name: &str) -> Brep {
+pub(crate) fn named(mut b: Brep,name: &str) -> Brep {
     for f in &mut b.faces { f.name = name.to_string(); }
     b
 }

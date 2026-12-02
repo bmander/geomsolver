@@ -8,6 +8,30 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **An offset's faces keep the names of the faces they were moved from** (`offset::grown`,
+  `shrunk`, `shelled`): each face's sweep is called what the face is, and a join (a tube about an
+  edge, a ball about a corner) nothing. Every moved face of a block shrunk was called `far`, the
+  name its sweep's prism gave its cap, and every moved face of a block grown `near`.
+- **`offset::hollow`**: the hollow a wall `t` thick within a solid leaves, open at the faces given
+  — the solid less the wall `shelled` keeps inside it; with no face open, the solid shrunk; with a
+  wall as deep as the solid, a B-rep with no faces (it was an error, "no hollow").
+- **A shell inward and rounded keeps what lies past a wall's edge**: a kept face meeting an open
+  one at a convex edge whose faces lean over each other (a wall leaning over its opening, a boss
+  standing on an open top) gets the tube about that edge and a ball at each end of it. It left a
+  wedge of the wall out, so a plinth open at its top was hollowed past its wall.
+- **`query::face_points` and `query::faces_through`**: a point well inside each of the faces of a
+  B-rep asked for (`face_points(b, faces)`, meshing only those), on its surface, and the face of a
+  B-rep through each of some points — so a face is named again in another build of the same solid,
+  whatever order its faces stand in.
+- **The recipe's `offset` node** (`recipe::Node::Offset`, `recipe::Offset`): a node built in place
+  grown (`Offset::Grown`) or hollowed (`Offset::Hollow`, its open faces given by points) by the
+  kernel's own offsets, the joins round, its faces named as its `recipe::Names` says (every one
+  alike, or each for the face it was moved from and its joins as given). A new variant of `Node`,
+  so a match over it must take it.
+- **`recipe::Node::unmoved`**: a source placed where it stands, the identity placement; a `Placed`
+  node at the identity builds as its source, unmoved.
+- **`ssi::cone_apex_of` is public**: a cone's frame, half-angle and finite apex; none for any
+  other surface.
 - **One solid graph, built by what its root needs** (#1068, `recipe::plan`, `graph`). **Breaking:**
   `swept::sweep` returns a node of a graph (`graph::Solid`) and builds nothing; `boolean::combined`
   is generic over a B-rep or a handle on either side (`graph::Operand`), so `sweep` then `combined`

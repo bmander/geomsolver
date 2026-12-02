@@ -8,7 +8,7 @@ use gcs_core::brep::boolean::{combined,Op};
 use gcs_core::brep::build::{cone,disc,hull,kept,prism,sphere,torus,Profile,ProfileEdge};
 use gcs_core::brep::geom::{Frame,V};
 use gcs_core::brep::nurbs::BSpline;
-use gcs_core::brep::offset::{grown,normal_sweep,sheet_of,shelled,shrunk,thickened,Join,Side};
+use gcs_core::brep::offset::{grown,hollow,normal_sweep,sheet_of,shelled,shrunk,thickened,Join,Side};
 use gcs_core::brep::props::volume;
 use gcs_core::brep::query::{Located,Place};
 use gcs_core::brep::topo::Brep;
@@ -922,4 +922,58 @@ fn edges_chamfered_one_after_another_mitre_at_their_corners() {
     let octahedron = chamfered(octahedron,&edges,4./3f64.sqrt());
     assert_eq!(octahedron.faces.len(),20);
     close("octahedron",volume(&octahedron),4000./3.-8.*(52.-8.));
+}
+
+/// Face `fi`'s outward normal at the first vertex of its loops.
+fn outward_at_a_vertex(b: &Brep,fi: usize) -> V {
+    let f = &b.faces[fi];
+    let v = b.vertices[b.edges[f.loops[0][0].edge as usize].v[0] as usize].p;
+    f.outward(v).unwrap()
+}
+
+/// **An offset's faces keep the names of the faces they were moved from** (`offset::owned_pieces`):
+/// each face's sweep is called what the face is and a join nothing, so a block shrunk has each face
+/// called for the one it is moved in from (facing the same way), and a block grown its six planes so
+/// and its tubes and balls unnamed.  Every face of a block shrunk was called `far` (its sweep's
+/// prism's cap), and every plane of one grown `near`.
+#[test]
+fn an_offsets_faces_are_named_for_the_faces_they_were_moved_from() {
+    let mut b = block([0.,0.,0.],[10.,8.,6.]);
+    for (k,f) in b.faces.iter_mut().enumerate() { f.name = format!("f{k}"); }
+    let source = |name: &str| -> usize { name.strip_prefix('f').and_then(|k| k.parse().ok()).unwrap_or_else(|| panic!("{name:?}")) };
+    let s = shrunk(&b,1.,Join::Round).unwrap();
+    assert_eq!(s.faces.len(),6);
+    for fi in 0..s.faces.len() {
+        let k = source(&s.faces[fi].name);
+        let (n,m) = (outward_at_a_vertex(&s,fi),outward_at_a_vertex(&b,k));
+        assert!((0..3).map(|i| n[i]*m[i]).sum::<f64>() > 1.-1e-9,"`{}` faces {n:?}, its face {m:?}",s.faces[fi].name);
+    }
+    let g = grown(&b,1.,Join::Round).unwrap();
+    let mut planes = std::collections::BTreeSet::new();
+    for f in &g.faces {
+        match f.surface {
+            gcs_core::brep::geom::Surface::Plane(_) => { planes.insert(source(&f.name)); }
+            _ => assert!(f.name.is_empty(),"a join called {:?}",f.name),
+        }
+    }
+    assert_eq!(planes.len(),6);
+}
+
+/// **The hollow a wall leaves** (`offset::hollow`): a block 10 × 8 × 6 open at its top within a wall
+/// 1 thick leaves the box 8 × 6 × 5 running out through the top; sealed, the block shrunk, 8 × 6 × 4;
+/// the shell `shelled` keeps and the hollow are the block between them; a wall as thick as half the
+/// block leaves nothing, a B-rep with no faces.  The faces are found again by a point well inside
+/// each (`query::face_points`, `query::faces_through`), in their order.
+#[test]
+fn a_hollow_is_the_solid_less_its_wall() {
+    let b = block([0.,0.,0.],[10.,8.,6.]);
+    let top = faces_through(&b,&[[5.,4.,6.]]);
+    let open = hollow(&b,&top,1.,Join::Round).unwrap();
+    close("open at its top",volume(&open),8.*6.*5.);
+    close("sealed",volume(&hollow(&b,&[],1.,Join::Round).unwrap()),8.*6.*4.);
+    let wall = shelled(&b,&top,1.,Side::In,Join::Round).unwrap();
+    close("the shell and its hollow",volume(&wall)+volume(&open),480.);
+    assert!(hollow(&b,&[],3.,Join::Round).unwrap().faces.is_empty());
+    let points: Vec<V> = gcs_core::brep::query::face_points(&b,&(0..b.faces.len()).collect::<Vec<_>>()).unwrap().into_iter().map(Option::unwrap).collect();
+    assert_eq!(gcs_core::brep::query::faces_through(&b,&points).unwrap(),(0..b.faces.len()).collect::<Vec<_>>());
 }

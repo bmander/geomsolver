@@ -208,11 +208,11 @@ pub struct Caches {
     /// the kernel's carried profile (`solid::carried::built`, #846), against `solid::reads`: the
     /// sweep test and the recipe each ask it, and its gate reads the field.
     pub(crate) carried: Memo<Option<Result<Rc<crate::solid::carried::Carried>, String>>>,
-    /// Each region solid within reach of a body built as the body and what lies within reach of
-    /// each face, edge and corner glued to it (`solid::grown::built`), against `solid::reads`: the
-    /// sweep test, the recipe and the exact boundary each ask it, and its gate reads the field.
+    /// Each region solid within reach of a body built as the body grown by the kernel's offset
+    /// (`solid::grown::built`), against `solid::reads`: the sweep test, the recipe and the exact
+    /// boundary each ask it, and its gate reads the field.
     pub(crate) grown: Memo<Option<Result<Rc<crate::solid::grown::Grown>, String>>>,
-    /// Each shell's cavity built as a prism less each cut grown (`solid::shelled::built`), against
+    /// Each shell's cavity built as the body hollowed by the kernel's offset (`solid::shelled::built`), against
     /// its sets' numbers and the stratum of the body it hollows: the sweep test and the recipe each
     /// ask it, and its gate reads the body's field.
     pub(crate) shelled: Memo<Option<Result<Rc<crate::solid::shelled::Shelled>, String>>>,

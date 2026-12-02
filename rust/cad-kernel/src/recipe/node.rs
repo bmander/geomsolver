@@ -100,6 +100,10 @@ pub enum Node {
     /// a profile or a B-spline net, named, joined where their boundaries are one curve to `tol`
     /// (`sew::sewn`) — a closed shell of panels and the faces that close it.
     Sewn { pieces: Vec<SewnPiece>,tol: f64 },
+    /// **A body offset by the kernel's own offsets** (`offset`): the node `body`, built in place,
+    /// grown or hollowed as `by` says, its round joins the distance set's, its faces called as
+    /// `names` says.
+    Offset { body: Box<Node>,by: Offset,names: Names },
     /// **A B-rep given whole** (#993 stage 2): one a file gave (`step_read`), handed through
     /// untouched — its faces in their order, each on its own surface, its tolerances as measured.
     /// A B-rep in hand enters a solid graph so too (`graph::Solid::leaf`, #1068 G3).
@@ -109,6 +113,27 @@ pub enum Node {
     /// by a rule (`recipe::plan`): a body cutting it is the sweep then the Boolean, or what a rule
     /// answers in its place, the same set of points.
     Swept(Swept),
+}
+
+/// What an `Offset` node makes of its body.
+#[derive(Clone,Debug)]
+pub enum Offset {
+    /// Every point within `d` (> 0, millimetres) of it (`offset::grown`).
+    Grown { d: f64 },
+    /// Its hollow within a wall `t` (> 0, millimetres) thick, open at the faces through the
+    /// points `open` (`offset::hollow`, `query::faces_through`): with none, the body shrunk by
+    /// `t`.
+    Hollow { t: f64,open: Vec<V> },
+}
+
+/// What an `Offset` node's faces are called.
+#[derive(Clone,Debug)]
+pub enum Names {
+    /// Every face this.
+    Every(String),
+    /// Each face what the face it was moved from is called (the face half of its name, `NAMED`),
+    /// and a join's face — a tube about an edge, a ball about a corner — `joins`.
+    ByFace { joins: String },
 }
 
 impl Node {
@@ -130,6 +155,7 @@ impl Node {
             Node::Lowered(l) => Node::Lowered(Lowered {stratum:l.stratum.as_ref().map(body),..l.clone()}),
             Node::Half {origin,keep,sources,face} => Node::Half {origin:*origin,keep:*keep,sources:all(sources),face:face.clone()},
             Node::Swept(s) => Node::Swept(Swept {tool:f(s.tool),..s.clone()}),
+            Node::Offset {body,by,names} => Node::Offset {body:Box::new(body.relabeled(f)),by:by.clone(),names:names.clone()},
             Node::Prism {..} | Node::Revolve {..} | Node::Canal {..} | Node::Family(_) | Node::Carried {..} | Node::Hull {..}
             | Node::Sewn {..} | Node::Given(_) => self.clone(),
         }
@@ -266,7 +292,13 @@ pub enum Stroke {
     Trochoid { origin: V,x_dir: V,y_dir: V,terms: Vec<[f64;5]>,span: [f64;2] },
 }
 
+/// The identity, row-major 3x4: a `placed` node's matrix leaving its source where it stands.
+pub(crate) const UNMOVED: [f64;12] = [1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.];
+
 impl Node {
+    /// The node standing for the solid built as `source`, unmoved: `placed` by the identity.
+    pub fn unmoved(source: i64) -> Node { Node::Placed {source,matrix:UNMOVED} }
+
     /// The node's kind, a noun for what a message says of it.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -276,6 +308,7 @@ impl Node {
             Node::Lowered(_) => "lowered",
             Node::Family(_) => "family",Node::Carried {..} => "carried",Node::Hull {..} => "hull",
             Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",Node::Swept(_) => "swept",
+            Node::Offset {..} => "offset",
         }
     }
 }

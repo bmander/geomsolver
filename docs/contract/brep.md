@@ -2708,7 +2708,23 @@ whose moved face would have to be carried on to the plane, is refused, as is a w
 it, never cut where it should not be.  Inside, a moved wall
 runs on across a face left open until it meets it (a curved face's sweep carried across that side
 of its box of parameters to the end of its surface's range, `Reach::across`), which the solid then
-trims: in a ball's cap the cavity is the inner ball whether the opening reaches it or not.  **A
+trims: in a ball's cap the cavity is the inner ball whether the opening reaches it or not.  Inside
+and rounded, **what lies past a kept wall's edge is the wall's too** (`offset::rims`): where a
+kept face meets an open one at a convex edge whose outward normals lean over each other (a wall
+leaning in over its opening, a boss's side standing on an open top), the wall within `t` of that
+edge is the tube about it, and the ball at each end of such a tube where no corner joined it,
+its poles along the vertex's normals' mean turned in — the open faces' own sweeps never reaching
+there (brep-bench's shell/plinth-open-at-its-top, `3248 − 8/3 + 62π/3`).  **A hollow**
+(`offset::hollow`) is the cavity a shell leaves, the solid less its inward wall, built once rather
+than as the wall and cut again: with nothing open, the solid shrunk; with a wall as deep as the
+solid, a B-rep with no faces.  **Every face an offset makes is named**: a face's sweep for the
+face it is moved from (its name kept whole), a join `""`, so a recipe's `offset` node
+(`Node::Offset`: `Offset::Grown { d }` or `Offset::Hollow { t, open }`, the faces left open named
+by a point inside each, `query::faces_through`, found by `query::face_points(b, faces)` on the
+faces asked for, meshing only those, in the build that names them) names its faces as its `Names`
+says: every one alike (`Names::Every`), or each for the face it comes from and its joins as
+`ByFace { joins }` says (`brep_offset::an_offsets_faces_are_named_for_the_faces_they_were_moved_from`,
+`brep_offset::a_hollow_is_the_solid_less_its_wall`).  The native host refuses the node by name.  **A
 sheet** (`offset::sheet_of` lifts faces off a solid) **thickened** (`offset::thickened`) is the
 union of its faces' sweeps over `[s0, s1]`, its creases joined only by the wedge of the tube between
 the two moved faces and its corners by the ball's sector their normals span, its rims swept straight.

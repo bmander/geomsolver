@@ -778,7 +778,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   words ("`keeper` is drawn from its material field, not built: …"), the file still written and
   the exit unchanged, since what was asked is all there: a quick look is never read as "this
   builds" when the export would refuse it
-  (`shell::a_shell_not_built_is_drawn_from_its_field_and_says_why`,
+  (`shell::a_shell_not_built_says_why_before_it_is_drawn`,
   `cli::a_picture_of_a_solid_not_built_says_so`).  Where the look is to be meshed from the field
   here and now, the line is said **before** that refinement, and not again after (#961,
   `Sketch::field_meshed_ahead`: the `Unbuilt` the evaluation will carry, from what it asks first —

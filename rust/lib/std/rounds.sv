@@ -196,11 +196,9 @@ chamfer(d) X := X chamfer(d: d) X
 // clearance or a print's gap about a part is the part's own body grown, not its sizes said again.
 // Its edges and corners are rounded by `d`, a ball rolled over `B`.  Where `d` is below nothing,
 // `B` shrunk by it: the points of `B` at least `-d` from everything outside it.  At nothing, `B`
-// itself.  `B` is left as it is.  Grown, it is built exactly where `B`'s faces are planes and
-// cylinders meeting in convex edges and prisms' corners (a box, a post, a hex bar), or planes in
-// concave ones (an L, a step, a slot, a pocket), or at a foot (a boss or a post standing on a
-// plate, a bore's floor); shrunk, or any other body, it is read point by point, and an exact export
-// says so.
+// itself.  `B` is left as it is.  Grown or shrunk, it is built exactly by the kernel's offset,
+// whatever surfaces `B`'s faces lie on; what the offset refuses, or a body whose faces a round of
+// it reads, is read point by point, and an exact export says so.
 //
 //   window := std.rounds.Grown(uno.usb_plug, d: gap)
 //   window.body cut frame_part
@@ -230,11 +228,10 @@ component Grown(B: solid, d: Length) {
 // both.  A wall runs on to an open face's rim, and round it by `t` wherever the hollow reaches past
 // the wall's own edge there: a boss standing on an open top keeps a quarter round about its foot, a
 // wall leaning in over the opening a rounded lip.  Like a round it acts on the body after its other
-// terms, so a boss the body carries is shelled with it.  It is built exactly where `B` is a prism
-// of lines and arcs with what is cut from it (a pocket, a bore), and where its faces are planes and
-// cylinders meeting at corners of three faces with bosses put on it (a turned can, a plinth); a
-// wall standing on a face left open, or any other body, is read point by point, and an exact
-// export says so.  `rust/examples/shells/` walks the cases.
+// terms, so a boss the body carries is shelled with it.  It is built exactly by the kernel's
+// offset, whatever surfaces `B`'s faces lie on; walls of several thicknesses, a body a round or a
+// second shell also reads, or what the offset refuses, is read point by point, and an exact export
+// says so.  `rust/examples/shells/` walks the cases.
 //
 //   tray.top shell(t: 2mm) tray
 //   shell(t: 1.5mm) float

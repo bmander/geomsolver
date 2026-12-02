@@ -35,7 +35,7 @@
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::boolean::{combined,combined_known,Known,Op};
-use super::build::{kept,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
+use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
 use super::affine::Affine;
 use super::geom::{tolerance,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
@@ -93,11 +93,8 @@ pub fn shrunk(b: &Brep,d: f64,join: Join) -> Result<Brep,String> {
 /// within `t` of its other faces, joined as `join` says.  A face left open is no part of the wall,
 /// so the cavity runs out through it (inside), or the wall ends where it is (outside).
 pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<Brep,String> {
-    positive(t,"a wall")?;
-    if let Some(&f) = open.iter().find(|&&f| f >= b.faces.len()) { return Err(format!("no face {f} to leave open")) }
-    let b: &Brep = &on_spheres(b);
-    let walled: Vec<bool> = (0..b.faces.len()).map(|f| !open.contains(&f)).collect();
-    if !walled.contains(&true) { return Err("a shell open at every face has no wall".into()) }
+    let (b,walled) = walled(b,open,t)?;
+    let b: &Brep = &b;
     let pieces = match side {
         Side::In => pieces(b,&walled,side,t,join)?,
         // outside, the wall ends where each opening is: the pieces that reach it cut off at its
@@ -112,6 +109,35 @@ pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<B
         Side::In => combined(b,&wall,Op::Common,0.).map_err(|e| format!("the wall kept within the solid: {e}")),
         Side::Out => combined(&wall,b,Op::Cut,0.).map_err(|e| format!("the solid cut from its wall: {e}")),
     }
+}
+
+/// **The hollow a wall `t` (> 0) thick within `b` leaves**, open at the faces `open`: every point
+/// of the solid at least `t` from each of its other faces, the solid less the wall `shelled` keeps
+/// (`Side::In`), so `b` less the hollow is that shell.  With no face open, `b` shrunk by `t`, each
+/// of its faces' sweeps and joins cut from it in turn (`shrunk`); with one open, it runs out to the
+/// open faces and lies on them, `b`'s own there.  Each face of it a face's wall moves to is called
+/// what that face is, and each a join makes (a tube within a concave edge, a ball within a concave
+/// corner) nothing.  A wall at least as thick as the solid is deep leaves nothing: a B-rep with
+/// no faces.
+pub fn hollow(b: &Brep,open: &[usize],t: f64,join: Join) -> Result<Brep,String> {
+    let (b,walled) = walled(b,open,t)?;
+    let b: &Brep = &b;
+    let pieces = pieces(b,&walled,Side::In,t,join)?;
+    // (a wall thick enough to fill the solid leaves no hollow: a solid with no faces, not a refusal)
+    if open.is_empty() { return folded(b.clone(),pieces,Op::Cut) }
+    let wall = united(pieces,"a shell with no wall")?;
+    combined(b,&wall,Op::Cut,0.).map_err(|e| format!("the wall cut from the solid: {e}"))
+}
+
+/// A shell's solid as its offsets read it (`on_spheres`) and which of its faces are walled — all
+/// but `open` — for a wall `t` thick: refused for a thickness of nothing or less, a face open that
+/// is none of the solid's, or every face open.
+fn walled<'a>(b: &'a Brep,open: &[usize],t: f64) -> Result<(std::borrow::Cow<'a,Brep>,Vec<bool>),String> {
+    positive(t,"a wall")?;
+    if let Some(&f) = open.iter().find(|&&f| f >= b.faces.len()) { return Err(format!("no face {f} to leave open")) }
+    let walled: Vec<bool> = (0..b.faces.len()).map(|f| !open.contains(&f)).collect();
+    if !walled.contains(&true) { return Err("a shell open at every face has no wall".into()) }
+    Ok((on_spheres(b),walled))
 }
 
 /// A face left open on a wall outside a solid: its plane, by a point of it and its outward normal,
@@ -503,10 +529,78 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
             Side::In => (open_sides(b,&uses,fi,faces),b.faces[fi].loops.iter().flatten().any(|c| uses[c.edge as usize].iter().any(|&(g,_)| !faces[g]))),
             Side::Out => ([false;4],false),
         };
-        if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening})? { out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),p))); }
+        if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening})? {
+            out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),named(p,&b.faces[fi].name))));
+        }
     }
-    out.extend(joins(b,&uses,faces,side,d,join,Of::Solid)?);
+    // a join is no face's: its faces unnamed, whatever the solid it was built as called them
+    out.extend(joins(b,&uses,faces,side,d,join,Of::Solid)?.into_iter().map(|(by,(what,p))| (by,(what,named(p,"")))));
+    if side == Side::In && join == Join::Round && faces.contains(&false) {
+        let made: BTreeSet<By> = out.iter().map(|m| m.0).collect();
+        out.extend(rims(b,&uses,faces,d,&made)?);
+    }
     Ok(out)
+}
+
+/// **What a wall within a solid keeps about its openings** (`Side::In`, round joins): what lies
+/// within `d` of a kept face past where its sweep ends, beside a face left open, which no wall of
+/// the open face covers.  Along a convex edge between a kept face and an open one whose faces lean
+/// over each other (their outward normals within a right angle: a wall leaning in over the
+/// opening), a point of the solid past the kept face's edge is nearer the edge than the face, so
+/// the tube about the edge; and at each vertex of an edge between a kept face and an open one
+/// where a tube about such an edge ends (this one, or a concave edge's join: a boss's foot on an
+/// open top) and no corner was joined, the ball about the vertex.  Each lies within `d` of the
+/// kept face, so adding one never adds a point that is not the wall's.  `made` says the joins
+/// already made.
+fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSet<By>) -> Result<Vec<(By,Piece)>,String> {
+    let mut out = Vec::new();
+    let mut tubed: BTreeSet<u32> = BTreeSet::new();
+    for (ei,e) in b.edges.iter().enumerate() {
+        let [(fa,ra),(fb,_)] = uses[ei][..] else { continue };
+        if fa == fb || faces[fa] == faces[fb] { continue }
+        let EdgeCurve::Curve(c) = &e.curve else { continue };
+        if made.contains(&By::Edge(ei)) {
+            tubed.extend(e.v);
+            continue
+        }
+        let mid = 0.5*(e.t[0]+e.t[1]);
+        let p = c.point(mid);
+        let t = unit(c.tangent(mid));
+        let crease = Crease {faces:[fa,fb],normals:[outward(b,fa,p)?,outward(b,fb,p)?],tangent:if ra { scale(t,-1.) } else { t }};
+        if crease.smooth() || !crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9 { continue }
+        let (kept,open) = if faces[fa] { (fa,fb) } else { (fb,fa) };
+        let what = format!("the rim of {} at {}, left open",face_name(b,kept),face_name(b,open));
+        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1]))).map_err(|no| format!("{what}: {}",String::from(no)))?;
+        tubed.extend(e.v);
+        out.push((By::Edge(ei),(what,named(piece,""))));
+    }
+    let face_at = faces_at(b);
+    for v in tubed {
+        if made.contains(&By::Corner(v)) { continue }
+        let (Some(fs),p) = (face_at.get(&v),b.vertices[v as usize].p) else { continue };
+        let what = format!("the corner at {p:?} beside a face left open");
+        let ball = corner_ball(b,fs,p,Side::In.sign(),d).map_err(|m| format!("{what}: {m}"))?;
+        out.push((By::Corner(v),(what,named(ball,""))));
+    }
+    Ok(out)
+}
+
+/// The faces of `b` at each of its vertices.
+fn faces_at(b: &Brep) -> BTreeMap<u32,BTreeSet<usize>> {
+    let mut face_at: BTreeMap<u32,BTreeSet<usize>> = BTreeMap::new();
+    for (fi,f) in b.faces.iter().enumerate() {
+        for c in f.loops.iter().flatten() { for v in b.edges[c.edge as usize].v { face_at.entry(v).or_default().insert(fi); } }
+    }
+    face_at
+}
+
+/// The ball of radius `d` about a corner `p` of the faces `fs`, its poles along their mean outward
+/// normal times `sign`: in the middle of what the ball keeps and off the circles where the tubes
+/// end on it, since a meeting through a sphere's pole is read less exactly than one clear of it (a
+/// known limit of the Booleans).
+fn corner_ball(b: &Brep,fs: &BTreeSet<usize>,p: V,sign: f64,d: f64) -> Result<Brep,String> {
+    let mean = fs.iter().filter_map(|&f| b.faces[f].outward(p)).fold([0.;3],add);
+    sphere(p,if norm(mean) > 1e-6 { scale(mean,sign) } else { [0.36,0.48,0.8] },d)
 }
 
 /// Face `fi`'s outward normal at `p` on it, or a refusal naming it.
@@ -598,10 +692,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
         out.push((By::Edge(ei),(what,made)));
     }
     // the corners
-    let mut face_at: BTreeMap<u32,BTreeSet<usize>> = BTreeMap::new();
-    for (fi,f) in b.faces.iter().enumerate() {
-        for c in f.loops.iter().flatten() { for v in b.edges[c.edge as usize].v { face_at.entry(v).or_default().insert(fi); } }
-    }
+    let face_at = faces_at(b);
     for (vi,vertex) in b.vertices.iter().enumerate() {
         let v = vi as u32;
         let Some(fs) = face_at.get(&v) else { continue };
@@ -620,13 +711,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
         let what = format!("the corner at {p:?}");
         let joined: Vec<usize> = creases.iter().flat_map(|c| c.2).collect::<BTreeSet<usize>>().into_iter().collect();
         let piece = match join {
-            Join::Round if of == Of::Solid => {
-                // its poles along the corner's mean normal, in the middle of what the ball keeps
-                // and off the circles where the tubes end on it: a meeting through a sphere's pole
-                // is read less exactly than one clear of it (a known limit of the Booleans)
-                let mean = fs.iter().filter_map(|&f| b.faces[f].outward(p)).fold([0.;3],add);
-                sphere(p,if norm(mean) > 1e-6 { scale(mean,side.sign()) } else { [0.36,0.48,0.8] },d)
-            }
+            Join::Round if of == Of::Solid => corner_ball(b,fs,p,side.sign(),d),
             Join::Round => ball_sector(b,&joined,p,side,d),
             Join::Sharp if !joined.iter().all(|&f| faces[f]) => continue,
             Join::Sharp => corner(b,&joined,p,side,d),

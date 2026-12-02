@@ -656,6 +656,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
         Node::Region(kept) => all(&mut kept.iter().map(|k| &k.node))?,
         Node::Glued(pieces) => all(&mut pieces.iter())?,
         Node::Swept(s) => vec![s.tool],
+        Node::Offset {body,..} => reads(body)?,
         Node::Lowered(_) => return None,
     })
 }

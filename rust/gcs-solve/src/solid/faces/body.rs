@@ -182,22 +182,6 @@ impl BodyFaces {
     /// An exact boundary's faces, each named by its path beside it (none: a boundary read whole,
     /// `field::BuiltField`).
     pub fn of(ex: crate::solid::Exact, paths: Vec<FacePath>) -> BodyFaces {
-        let mut faces = BodyFaces::located(ex, paths);
-        faces.seamed();
-        faces.convex = (0..faces.loc.b.edges.len()).map(|e| faces.edge_convex(e as u32)).collect();
-        faces
-    }
-
-    /// A boundary's faces read with no names: what a construction builds from (a shell's body and
-    /// its openings' prisms glued, `solid::shelled`), millimetres about `origin` as `of` reads one.
-    pub fn unnamed(brep: crate::brep::topo::Brep, mm: f64, origin: V) -> BodyFaces {
-        let named = vec![(String::new(), String::new()); brep.faces.len()];
-        let paths = vec![FacePath::new("", ""); brep.faces.len()];
-        BodyFaces::of(crate::solid::Exact { brep, mm, origin, leading: BTreeSet::new(), named }, paths)
-    }
-
-    /// `of` but each edge's convexity and its seams, left for the caller to read.
-    fn located(ex: crate::solid::Exact, paths: Vec<FacePath>) -> BodyFaces {
         let tol = 1e-9 * ex.brep.size().max(1.0);
         let (mm, origin) = (ex.mm, ex.origin);
         let loc = Located::owned(ex.brep, tol);
@@ -227,9 +211,12 @@ impl BodyFaces {
         }
         let shells = joined.labels();
         let caps = vec![false; loc.b.faces.len()];
-        BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), edges, bounding, reach,
-            shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
-            named: Default::default(), stratum: None, id: next_id() }
+        let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), edges, bounding,
+            reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
+            named: Default::default(), stratum: None, id: next_id() };
+        faces.seamed();
+        faces.convex = (0..faces.loc.b.edges.len()).map(|e| faces.edge_convex(e as u32)).collect();
+        faces
     }
 
     /// Each edge's seam read once, and the smooth chains they join.
@@ -244,28 +231,6 @@ impl BodyFaces {
             }
         }
         self.chains = smooth.labels().0;
-    }
-
-    /// The same boundary bounding what lies outside it: every face's outward side turned, so each
-    /// convex edge is concave and each concave one convex — what lies within reach of what is
-    /// outside a body, its shell's walls, is what lies within reach of these (`solid::shelled`).
-    pub fn inverted(&self) -> BodyFaces {
-        let mut brep = self.loc.b.clone().into_owned();
-        for f in &mut brep.faces {
-            f.reversed = !f.reversed;
-        }
-        let named = vec![(String::new(), String::new()); brep.faces.len()];
-        let ex = crate::solid::Exact { brep, mm: self.mm, origin: self.origin, leading: BTreeSet::new(), named };
-        // each edge's convexity the other way round, never classified again; its seams, chains
-        // and surfaces the same (turning every face's outward side turns both of a seam's
-        // normals, and both of two faces' on one surface)
-        let mut out = BodyFaces::located(ex, self.paths.clone());
-        out.caps = self.caps.clone();
-        out.convex = self.convex.iter().map(|c| c.map(|x| !x)).collect();
-        out.seams = self.seams.clone();
-        out.chains = self.chains.clone();
-        out.surfaces = self.surfaces.clone();
-        out
     }
 
     /// Each face's name as the body names it, beside its boundary's faces (`brep`).
@@ -539,7 +504,11 @@ impl BodyFaces {
     /// units).
     pub fn side(&self, fi: usize, p: V) -> f64 {
         let f = &self.loc.b.faces[fi];
-        let s = f.surface.implicit(self.q(p)) / self.mm;
+        let q = self.q(p);
+        if let Some((d, _)) = self.past_apex(fi, q) {
+            return d / self.mm;
+        }
+        let s = f.surface.implicit(q) / self.mm;
         if f.reversed { -s } else { s }
     }
 
@@ -559,6 +528,31 @@ impl BodyFaces {
         let d = self.nearest_of_edges(&self.edges[fi], q).map(|(_, (_, d))| d)
             .filter(|d| !d.is_nan()).map_or(f64::INFINITY, |d| d / self.mm);
         (d, foot, place)
+    }
+
+    /// **Face `fi`'s side past its cone's apex** (millimetres, a unit gradient), where its surface
+    /// is a cone and `q` stands beyond the apex — where the generator through `q`'s foot in its own
+    /// half-plane runs on past the axis, the polar region of the convex cone, outside it.  There
+    /// the sheet's nearest point is its apex, and the surface's implicit side (the generator's line
+    /// carried on across the axis) reads the other sheet's distance: the side is the distance from
+    /// the apex, the cone's own signed distance, and a step linearised there lands on it (a cone
+    /// grown about its tip, brep-bench's offset/cone-grown).  The apex itself is the face's
+    /// degenerate edge where the face reaches it, read as its pole by its patch's distance.
+    fn past_apex(&self, fi: usize, q: V) -> Option<(f64, V)> {
+        let face = &self.loc.b.faces[fi];
+        let crate::brep::geom::Surface::Cone(f, r, a) = face.surface else { return None };
+        let (sa, ca) = a.dsin_cos();
+        let d = sub(q, f.o);
+        let z = dot(d, f.z);
+        let rho = norm(sub(d, scale(f.z, z)));
+        // the foot along the generator in `q`'s own half-plane, and its radius there
+        if r + ((rho - r) * sa + z * ca) * sa >= 0.0 {
+            return None;
+        }
+        let (_, _, apex) = crate::brep::ssi::cone_apex_of(&face.surface)?;
+        let to = distance(q, apex);
+        let sign = if face.reversed { -1.0 } else { 1.0 };
+        (to > 0.0).then(|| (sign * to, scale(sub(q, apex), sign / to)))
     }
 
     /// The foot of `q` (millimetres) on face `fi`'s surface, and where it lies on the face: a
@@ -728,6 +722,9 @@ impl BodyFaces {
     pub fn side_grad(&self, fi: usize, p: V) -> (f64, V) {
         let f = &self.loc.b.faces[fi];
         let q = self.q(p);
+        if let Some((d, g)) = self.past_apex(fi, q) {
+            return (d / self.mm, g);
+        }
         let (s, g) = (f.surface.implicit(q) / self.mm, f.surface.gradient(q));
         if f.reversed { (-s, scale(g, -1.0)) } else { (s, g) }
     }
