@@ -319,3 +319,4 @@ fn a_prism_far_from_its_planes_origin_has_its_own_box() {
         assert!(size[k] <= want + 1e-6, "{size:?}");
     }
 }
+
