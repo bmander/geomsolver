@@ -147,3 +147,47 @@ reaches, on `solid_graph`'s ball-end mill plunged, run along a slot and drawn ou
 The board's times for G0's entries are the planned column above: the entries are 4f4cd16's as
 written, compiled unchanged against this kernel (`swept::sweep` a handle, `boolean::combined` over
 a B-rep and a handle).
+
+## G6: requests past sweeps, each measured first
+
+None is built: no case in the library or on the bench shows its cost.
+
+**A pattern of placed copies carried round.** `screwed_copies`' tube (12/9.5 × 10 mm) slotted by a
+2 mm slab screwed at a 50 mm lead, cut at `n` placements turned evenly about its axis, each a
+`Swept` node of the body's graph (G4), the arrangement taking each:
+
+| copies | built (s) | faces |
+|---|---|---|
+| 1 | 2.11 | 12 |
+| 2 | 4.41 | 19 |
+| 4 | 9.85 | 33 |
+| 8 | 19.48 | 64 |
+
+The cost is one placement's, 2.4 s, a copy: a restricted build carried round would cost about one
+sector's, whatever `n`. But every closed-class sweep a document in the library cuts is cut at one
+placement (a census of every example's bodies through `admission::admit_body`: `punch`, `plunge`,
+`slot`, the threads, `coin`, … each 1), and brep-bench's sweep entries are single cuts. The bodies
+that cut many copies — `rack_cut_gear`'s and `gauged_gear`'s 20, `shaft_drive`'s 15 to 60, the
+engine's pulleys (20, 40) and ring gear (110) — are all the generating class's, already built as one
+sector patterned (`brep::sweep::sector`). The request waits for a closed-class drawing of copies.
+
+**Consecutive toolpath moves** (#931). brep-bench 4f4cd16's five CNC entries, through the plan
+(`cut_from` is the graph `blank − sweep`) against the kernel before #1068:
+
+| entry | rule | planned (s) | before (s) |
+|---|---|---|---|
+| cnc/flat-end-mill-profile | Pieces | 0.12 | 0.25 |
+| cnc/ball-end-surface-raster | Pieces | 36.40 | 38.42 |
+| cnc/bull-nose-profile | Pieces | 0.38 | 0.39 |
+| cnc/pocket-with-an-island | Pieces (three cutters) | 4.59 | 5.16 |
+| cnc/five-axis-dome | refused `Curved` at one cutter | 0.64 | 0.69 |
+
+Every toolpath the rules take is taken by the pieces rule, which already asks each move only of
+what the moves before it left: a graph of one node a move would make the same cuts in the same
+order. What stops the five-axis dome is a road (a curved cutter under a motion no road reads), not
+a request; #931's tangency band is the Boolean's.
+
+**A `Family` or a grown body asked within a region.** In every example (a census of each solid's
+recipe), every `Family` node (the lofts, the paths' tubes, the turbine blade) and every `Grown` node
+(`house`'s rounded body, `tetrahedron_grown`) is a root or goes on a body; none is cut from one or
+bounds one, so none is ever asked within a region.
