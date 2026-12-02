@@ -15,6 +15,9 @@ use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
 use std::sync::Arc;
 
+mod smooth;
+pub use smooth::rolls_on;
+
 const TAU: f64 = std::f64::consts::TAU;
 /// Faces nearer parallel than this (radians, either way) meet at no edge a ball can round.
 const MIN_TURN: f64 = std::f64::consts::PI/180.;
@@ -632,6 +635,9 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     // **a run that ends**: at each end the faces there besides the two lie in one plane, which cuts
     // the fillet off; the ball rolls on past it and the piece is trimmed there
     let mut ends: Vec<Stop> = Vec::new();
+    // (whether a contact crosses a seam it goes on across in another section than the vertex's:
+    // then the ball is rolled on across it, `smooth::roll_on`)
+    let misaligned = std::cell::Cell::new(false);
     for &v in &stops {
         let p = b.vertices[v as usize].p;
         let m = [0,1].map(|k| scale(toward(k,p),-1.));
@@ -642,10 +648,18 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
             let e = [toward(0,c),toward(1,c)];
             let n = unit(cross(e[0],e[1]));
             let keep = if dot(n,leaving) < 0. { scale(n,-1.) } else { n };
-            seam_aligned(b,&uses,&sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&names())?;
+            seam_aligned(b,&uses,&sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&names())
+                .inspect_err(|_| misaligned.set(true))?;
             Ok(Cut::Section {o:c,keep,reach:4.*r})
         };
-        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,&section)?;
+        let (trim,faces) = match end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,&section) {
+            Ok(end) => end,
+            // **the ball rolled on across the seam** (#1065's item 2): the run is the whole smooth
+            // crease, its seam crossed where the contact crosses it
+            Err(why) if misaligned.get() && wedge.is_empty() && smooth::carries_on(b,at,tol) =>
+                return smooth::roll_on(b,at,r,tol).map_err(|on| format!("{why}; rolled on across it, {on}")),
+            Err(why) => return Err(why),
+        };
         // the ball's centre over the vertex, `r` from each face
         let t = spine.inverse(onto.project(across(p,m,r)));
         ends.push(Stop {trim,t,faces});
