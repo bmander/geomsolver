@@ -49,7 +49,7 @@ fn upright(pts: &[V], h: f64) -> Brep {
 }
 
 /// The rounded rectangle from `lo` to `hi` at height `z`, its corners of radius `r`.
-fn rounded(lo: [f64; 2], hi: [f64; 2], r: f64, z: f64) -> Profile {
+pub(crate) fn rounded(lo: [f64; 2], hi: [f64; 2], r: f64, z: f64) -> Profile {
     let arc = |c: [f64; 2], from: f64| ProfileEdge::Arc {
         frame: Frame::new([c[0], c[1], z], [0., 0., 1.], [1., 0., 0.]), r, span: Some([from, from + PI / 2.]) };
     let line = |a: [f64; 2], b: [f64; 2]| ProfileEdge::Line { a: [a[0], a[1], z], b: [b[0], b[1], z] };

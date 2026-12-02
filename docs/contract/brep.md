@@ -1063,8 +1063,22 @@ end cut off as `roll` cuts one, the ball rolled on past it by the edge's own cur
 canal and the spine are fitted within `roll`'s bar, and the strips and caps are `roll`'s
 (`build_open`). A cube's edge rounded by a radius growing along it, an L's inside edge, a hexagon's
 obtuse edge and a half cylinder's rim rounded by a radius growing round it are their closed forms
-to 1e-10 (`varying_rounds`). Refused: a radius of no size anywhere along the edge, a run that closes,
-a face's offset that is no surface, a face that cannot hold the ball (`holds_ball_by`).
+to 1e-10 (`varying_rounds`). **A run that ends at a tangent seam** (a pocket's floor going on round
+its walls' arcs) is cut off in the section of the ball over the seam, `roll`'s `Cut::Section`, its
+contact with the face going on held to the seam (`seam_aligned`), so the next piece — a ball of the
+seam's radius standing still in a corner as tight as it — takes on from there. **A radius whose
+rate jumps** (`roll_varying_creased`, eased up to a side's middle and down again) breaks the canal
+at each crease (`canal_fitted`'s breaks): each stretch fitted on its own and joined row for row, the
+crease a crease of the net and not a kink the fit halves its spans round (1083 poles a side where the
+fit round it took 1743). brep-bench's fillet/pocket-floor-round-eased-through-tighter-corners —
+four sides creased at their middles, four standing corners, the eight pieces glued at their
+sections into one ring (`fillet::joined`, `boolean::glued` at the recipe's own bar for rolled
+pieces, `join_bar`) and filled in at once — is its closed forms to 1e-10
+(`varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`); filled in
+one at a time, two sides' canals, carried on along the floor past their contacts, are read as
+touching along a line and refused. Refused: a radius of no size anywhere along the edge, a run that
+closes, a crease off the run, a face's offset that is no surface, a face that cannot hold the ball
+(`holds_ball_by`).
 **Edges rounded together, the kernel placing every piece** (`rounds::rounded(b, edges, r, tol)`,
 brep-bench's fillet/box-all-edges): a set of edges rounded in one call. Where they are straight,
 between planes, and each vertex they reach has three edges, all of them among the set and all
