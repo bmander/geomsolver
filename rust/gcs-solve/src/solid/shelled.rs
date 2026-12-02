@@ -16,14 +16,11 @@
 //! exact construction does.  Refused by name, and read by the field: walls of several thicknesses,
 //! a body whose faces another of its terms reads as well (a round, a second shell), and what the
 //! kernel's offset refuses, in its words.
-use crate::brep::recipe::{Node, Offset, Writer};
+use crate::brep::recipe::{Names, Node, Offset, Writer};
 use crate::model::{FaceRef, RegionShape, RegionTerm, Sketch, SolidDef, Target, TermNumber};
 use crate::vocab::Cmp;
 use super::faces::BodyFaces;
 use std::rc::Rc;
-
-#[allow(unused_imports)]
-use crate::fmath::Det;
 
 type V = [f64; 3];
 
@@ -47,12 +44,12 @@ enum Stratum {
 impl Shelled {
     /// The recipe's node, written by `w`: `offset`, the hollow of the body as its other terms
     /// make it.
-    pub fn node(&self, w: &Writer) -> Result<Node, String> {
+    pub fn node(&self, w: &Writer) -> Node {
         let stratum = match &self.stratum {
             Stratum::Terms { stock, on, cut, bound } => Node::Body(super::cad::body_terms(*stock, on, cut, bound)),
-            &Stratum::Solid(s) => Node::Placed { source: s as i64, matrix: IDENTITY },
+            &Stratum::Solid(s) => Node::unmoved(s as i64),
         };
-        Ok(self.hollow(stratum, w))
+        self.hollow(stratum, w)
     }
 
     /// The hollow of the body `stratum` stands for, written by `w`.
@@ -60,8 +57,7 @@ impl Shelled {
         Node::Offset {
             body: Box::new(stratum),
             by: Offset::Hollow { t: w.length(self.t), open: self.open.iter().map(|&p| w.point(p)).collect() },
-            every: None,
-            joins: "round".to_string(),
+            names: Names::ByFace { joins: "round".to_string() },
         }
     }
 
@@ -74,9 +70,6 @@ impl Shelled {
         }
     }
 }
-
-/// The identity, row-major 3x4: a recipe node standing for a node built before it, unmoved.
-const IDENTITY: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// Which of the faces `body` stay shut: those `kept` names, or every one where it is `None`.
 fn shut(body: &BodyFaces, kept: Option<&[FaceRef]>) -> Vec<bool> {
@@ -198,14 +191,14 @@ fn construction(sk: &Sketch, solid: usize, r: &Recognised, faces: &BodyFaces) ->
     // a point well inside each face left open, where the faces as the body's other terms make
     // them stand: the kernel finds the face through it in the build it shells
     let shut = shut(faces, r.kept.as_deref());
+    let left: Vec<usize> = (0..shut.len()).filter(|&i| !shut[i]).collect();
     let (b, _, _) = faces.brep();
-    let points = crate::brep::query::face_points(b).map_err(|why| format!("its faces left open not found: {why}"))?;
-    let mut open = Vec::new();
-    for fi in (0..shut.len()).filter(|&i| !shut[i]) {
-        let q = points[fi].ok_or_else(|| format!("a face left open ({}) no point of which is found inside it",
-                                                 faces.said(fi)))?;
-        open.push(faces.back(q));
-    }
+    let points = crate::brep::query::face_points(b, &left)
+        .map_err(|why| format!("its faces left open not found: {why}"))?;
+    let open = left.iter().zip(points).map(|(&fi, q)| {
+        q.map(|q| faces.back(q))
+            .ok_or_else(|| format!("a face left open ({}) no point of which is found inside it", faces.said(fi)))
+    }).collect::<Result<Vec<_>, _>>()?;
     Ok(Shelled { stratum, t, open })
 }
 
@@ -215,11 +208,5 @@ const STRATUM: i64 = -1;
 /// **The gate**, as the other constructions': the cavity stands only where its own field agrees
 /// with it — built from the body's boundary as its other terms make it.
 fn gate(sk: &Sketch, solid: usize, s: &Shelled, faces: &BodyFaces) -> Result<(), String> {
-    let (stratum, mm, origin) = faces.brep();
-    let w = Writer::about(mm, origin.map(|x| x * mm));
-    let built = std::collections::BTreeMap::from([(STRATUM, stratum.clone())]);
-    let cavity = crate::brep::recipe::node(&s.hollow(Node::Placed { source: STRATUM, matrix: IDENTITY }, &w), &built)?;
-    let field = super::MaterialField::read(sk, solid, super::cad::AXIS_TOLERANCE)?;
-    let back = |p: V| faces.back(p);
-    super::agreement::gate(&field, &cavity, Some((&back, mm)), "its exact construction disagrees with the field")
+    super::agreement::gate_over(sk, solid, faces, STRATUM, |w| s.hollow(Node::unmoved(STRATUM), w))
 }

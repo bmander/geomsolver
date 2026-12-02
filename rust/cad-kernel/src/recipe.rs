@@ -15,7 +15,7 @@ type Built = Result<Brep,KernelError>;
 
 mod node;
 mod writer;
-pub use node::{Body,Corner,Edge,Family,FamilyWall,Given,Kept,Lowered,Named,Node,Offset,Recipe,Rolled,Run,Section,SewnPiece,Spine,Stroke,Use};
+pub use node::{Body,Corner,Edge,Family,FamilyWall,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,Section,SewnPiece,Spine,Stroke,Use};
 pub use writer::Writer;
 
 /// Between a face's solid and its own name while a recipe is built (`build`, `meridian`,
@@ -154,6 +154,7 @@ impl Node {
             Node::Sewn {pieces,tol} => sewn_node(pieces,*tol),
             Node::Placed {source,matrix} => {
                 let source = built.get(source).ok_or("recipe: `source` not built before its user")?;
+                if *matrix == node::UNMOVED { return Ok(source.clone()) }
                 Ok(source.moved(&Rigid::from_rows(matrix)))
             }
             Node::Through {profile,uses} => through_node(profile,uses,built),
@@ -170,10 +171,7 @@ impl Node {
             Node::Glued(pieces) => glued_node(pieces,built,built_names,floor),
             Node::Lowered(l) => lowered_node(l,built,built_names,floor,strata),
             Node::Family(f) => family_node(f),
-            Node::Offset {body,by,every,joins} => {
-                let b = body.built_among(built,built_names,floor,strata)?;
-                offset_node(&b,by,every.as_deref(),joins)
-            }
+            Node::Offset {body,by,names} => offset_node(&body.built_among(built,built_names,floor,strata)?,by,names),
             // a B-rep given whole (#993 stage 2): handed through untouched, moved only where the
             // recipe is written about another origin than the file's
             Node::Given(g) if g.by == [0.;3] => Ok(crate::topo::Brep::clone(&g.brep)),
@@ -187,7 +185,7 @@ impl Node {
 
 /// An `offset` node's body `b` grown or hollowed by the kernel's own offsets, the joins round
 /// (`offset::Join::Round`: the distance set's), each face named as the node says.
-fn offset_node(b: &Brep,by: &Offset,every: Option<&str>,joins: &str) -> Built {
+fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
     use super::offset::{grown,hollow,Join};
     let mut out = match by {
         Offset::Grown {d} => grown(b,*d,Join::Round)?,
@@ -197,10 +195,10 @@ fn offset_node(b: &Brep,by: &Offset,every: Option<&str>,joins: &str) -> Built {
         }
     };
     for f in &mut out.faces {
-        f.name = match every {
-            Some(name) => name.to_string(),
-            None if f.name.is_empty() => joins.to_string(),
-            None => match named_parts(&f.name) { (of,"") => of.to_string(),(_,face) => face.to_string() },
+        f.name = match names {
+            Names::Every(name) => name.clone(),
+            Names::ByFace {joins} if f.name.is_empty() => joins.clone(),
+            Names::ByFace {..} => match named_parts(&f.name) { (of,"") => of.to_string(),(_,face) => face.to_string() },
         };
     }
     Ok(out)
@@ -304,7 +302,7 @@ fn region_node(pieces: &[Kept],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap
     solid.ok_or_else(|| "recipe: a region of no pieces".into())
 }
 
-/// A `grown` node (`solid::grown`): the node `body`, each piece glued to it where they share a
+/// A `grown` node: the node `body`, each piece glued to it where they share a
 /// face (`boolean::glued`, nothing intersected) — a face's prism on the face, an edge's wedge
 /// between two prisms, a corner's sector between wedges — in turn until every piece is, and the
 /// edges and vertices the glued faces took with them dropped.
@@ -328,7 +326,7 @@ fn grown_node(body: i64,pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: 
     Ok(solid)
 }
 
-/// A `glued` node (`solid::grown`): its first piece, each other glued to it where they share a
+/// A `glued` node: its first piece, each other glued to it where they share a
 /// face (`boolean::glued`) in turn until every piece is, then the faces they leave on one plane
 /// meeting edge to edge made one (`boolean::planes_joined`) — the feet of a face's pieces, one
 /// face as the body's own is.

@@ -11,16 +11,11 @@
 //! exact construction does.  Refused by name, and read by the field: the reach of only some of a
 //! body's faces, a body whose faces another solid reads (a round), and what the kernel's offset
 //! refuses, in its words.
-use crate::brep::recipe::{Node, Offset, Writer};
+use crate::brep::recipe::{Names, Node, Offset, Writer};
 use crate::model::{FaceRef, RegionShape, RegionTerm, Sketch, SolidDef, Target};
 use crate::vocab::Cmp;
 use super::faces::BodyFaces;
 use std::rc::Rc;
-
-#[allow(unused_imports)]
-use crate::fmath::Det;
-
-type V = [f64; 3];
 
 /// A body grown: the solid grown, by how much (model units), and what its faces are called.
 #[derive(Clone, Debug)]
@@ -31,22 +26,18 @@ pub struct Grown {
     name: String,
 }
 
-/// The identity, row-major 3x4: a recipe node standing for a node built before it, unmoved.
-const IDENTITY: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-
 impl Grown {
     /// The recipe's node, written by `w`: `offset`, the body's own node grown by the reach.
-    pub fn node(&self, w: &Writer) -> Result<Node, String> {
-        Ok(Node::Offset {
-            body: Box::new(Node::Placed { source: self.body as i64, matrix: IDENTITY }),
+    pub fn node(&self, w: &Writer) -> Node {
+        Node::Offset {
+            body: Box::new(Node::unmoved(self.body as i64)),
             by: Offset::Grown { d: w.length(self.d) },
-            every: Some(self.name.clone()),
-            joins: String::new(),
-        })
+            names: Names::Every(self.name.clone()),
+        }
     }
 
     /// The solid it is grown from, whose recipe node its own reads.
-    pub fn body(&self) -> Option<u32> { Some(self.body) }
+    pub fn body(&self) -> u32 { self.body }
 }
 
 /// The body region solid `solid` is within reach of, and the reach, where it is that region: one
@@ -102,11 +93,5 @@ fn construction(sk: &Sketch, face: &FaceRef, t: &RegionTerm)
 /// **The gate**, as the other constructions': the body grown stands only where the region's own
 /// field agrees with it — built from the body's boundary as its faces read it.
 fn gate(sk: &Sketch, solid: usize, g: &Grown, body: &BodyFaces) -> Result<(), String> {
-    let (b, mm, origin) = body.brep();
-    let w = Writer::about(mm, origin.map(|x| x * mm));
-    let built = std::collections::BTreeMap::from([(g.body as i64, b.clone())]);
-    let brep = crate::brep::recipe::node(&g.node(&w)?, &built)?;
-    let field = super::MaterialField::read(sk, solid, super::cad::AXIS_TOLERANCE)?;
-    let back = |p: V| body.back(p);
-    super::agreement::gate(&field, &brep, Some((&back, mm)), "its exact construction disagrees with the field")
+    super::agreement::gate_over(sk, solid, body, g.body as i64, |w| g.node(w))
 }

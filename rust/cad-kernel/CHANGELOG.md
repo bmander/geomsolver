@@ -19,13 +19,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   one at a convex edge whose faces lean over each other (a wall leaning over its opening, a boss
   standing on an open top) gets the tube about that edge and a ball at each end of it. It left a
   wedge of the wall out, so a plinth open at its top was hollowed past its wall.
-- **`query::face_points` and `query::faces_through`**: a point well inside each face of a B-rep, on
-  its surface, and the face of a B-rep through each of some points — so a face is named again in
-  another build of the same solid, whatever order its faces stand in.
+- **`query::face_points` and `query::faces_through`**: a point well inside each of the faces of a
+  B-rep asked for (`face_points(b, faces)`, meshing only those), on its surface, and the face of a
+  B-rep through each of some points — so a face is named again in another build of the same solid,
+  whatever order its faces stand in.
 - **The recipe's `offset` node** (`recipe::Node::Offset`, `recipe::Offset`): a node built in place
   grown (`Offset::Grown`) or hollowed (`Offset::Hollow`, its open faces given by points) by the
-  kernel's own offsets, the joins round, each face named for the face it was moved from or as the
-  node says. A new variant of `Node`, so a match over it must take it.
+  kernel's own offsets, the joins round, its faces named as its `recipe::Names` says (every one
+  alike, or each for the face it was moved from and its joins as given). A new variant of `Node`,
+  so a match over it must take it.
+- **`recipe::Node::unmoved`**: a source placed where it stands, the identity placement; a `Placed`
+  node at the identity builds as its source, unmoved.
+- **`ssi::cone_apex_of` is public**: a cone's frame, half-angle and finite apex; none for any
+  other surface.
 
 - **A pocket's floor rolled round an obtuse corner as tight as its ball** (#1065,
   `fillet::holds_ball_by`): a point a run's end has cut away — past the section through a tangent

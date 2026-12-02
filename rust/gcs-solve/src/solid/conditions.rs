@@ -421,9 +421,9 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
                 }
             }
             // (held at most nothing, a convex side is a convex condition)
-            let within = t.cmp == Cmp::Le && t.hi.is_none();
+            let held_within = t.cmp == Cmp::Le && t.hi.is_none();
             Ok(Some(sides(r, t.cmp == Cmp::Le).into_iter()
-                .flat_map(|(side, convex)| held_as(side, convex && within)).collect()))
+                .flat_map(|(side, convex)| held_as(side, convex && held_within)).collect()))
         }
         RegionShape::Measured { of } => {
             let [(target, c)] = of.as_slice() else {
@@ -637,17 +637,7 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
     let mut kept_at: Option<(f64, V)> = None;
     let (mut last, mut halved) = (start, 0);
     let mut cuts: std::collections::VecDeque<(V, f64, bool)> = std::collections::VecDeque::new();
-    let mut own = 0;
     for k in 0..80 {
-        // (the last step's inequalities kept as cuts, once the steps have not settled in a few)
-        if convex && k >= UNSETTLED {
-            for &row in rows[..own].iter().filter(|r| !r.2) {
-                if cuts.len() == CUTS {
-                    cuts.pop_front();
-                }
-                cuts.push_back(row);
-            }
-        }
         rows.clear();
         let mut off: f64 = 0.0;
         rows.extend(cs.iter().filter_map(|c| {
@@ -658,8 +648,15 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
             // the conditions near it
             (c.eq || v > 0.0 || g != [0.0; 3]).then(|| (g, dot(g, x) - v, c.eq))
         }));
-        own = rows.len();
+        // (this step's inequalities kept as cuts for the next, once the steps have not settled in
+        // a few)
+        let own = rows.len();
         rows.extend(cuts.iter().copied());
+        if convex && k + 1 >= UNSETTLED {
+            cuts.extend(rows[..own].iter().filter(|r| !r.2));
+            let over = cuts.len().saturating_sub(CUTS);
+            cuts.drain(..over);
+        }
         // (every condition just read there keeps within `kept`, inside the final reading's bar)
         if convex && k > 0 && off <= kept {
             return Some(x);
@@ -708,23 +705,26 @@ fn project(p: V, rows: &[(V, f64, bool)], tol: f64) -> Option<V> {
     let m = rows.len();
     let eqs: Vec<usize> = (0..m).filter(|&i| rows[i].2).collect();
     let ineqs: Vec<usize> = (0..m).filter(|&i| !rows[i].2).collect();
-    let mut best: Option<(f64, V)> = None;
     let mut fallback: Option<(f64, V)> = None;
-    let mut choose = |active: &[usize]| {
-        let Some((y, lambda)) = onto(p, rows, active) else { return };
+    // a choice keeping every row with no multiplier of an inequality below nothing is the
+    // program's one answer (it is convex), so the first found is taken: the rest are not tried
+    let mut choose = |active: &[usize]| -> Option<V> {
+        let (y, lambda) = onto(p, rows, active)?;
         let keeps = rows.iter().all(|(a, b, eq)| {
             let v = dot(*a, y) - b;
             if *eq { v.abs() <= tol * (1.0 + norm(*a)) * 1e3 } else { v <= tol * (1.0 + norm(*a)) * 1e3 }
         });
         if !keeps {
-            return;
+            return None;
+        }
+        if active.iter().zip(&lambda).all(|(&i, &l)| rows[i].2 || l >= -1e-12) {
+            return Some(y);
         }
         let d = norm(sub(y, p));
-        let signs = active.iter().zip(&lambda).all(|(&i, &l)| rows[i].2 || l >= -1e-12);
-        let slot = if signs { &mut best } else { &mut fallback };
-        if slot.is_none_or(|(e, _)| d < e) {
-            *slot = Some((d, y));
+        if fallback.is_none_or(|(e, _)| d < e) {
+            fallback = Some((d, y));
         }
+        None
     };
     if eqs.len() > 3 {
         return None;
@@ -736,22 +736,30 @@ fn project(p: V, rows: &[(V, f64, bool)], tol: f64) -> Option<V> {
     let mut active = [0usize; 3];
     active[..eqs.len()].copy_from_slice(&eqs);
     let k = eqs.len();
-    choose(&active[..k]);
+    if let Some(y) = choose(&active[..k]) {
+        return Some(y);
+    }
     // (as many of them as are free to stand beside the equalities)
     let upto = |f: usize| if free >= f { ineqs.len() } else { 0 };
     for (i, &first) in ineqs.iter().enumerate().take(upto(1)) {
         active[k] = first;
-        choose(&active[..k + 1]);
+        if let Some(y) = choose(&active[..k + 1]) {
+            return Some(y);
+        }
         for (j, &second) in ineqs.iter().enumerate().skip(i + 1).take(upto(2)) {
             active[k + 1] = second;
-            choose(&active[..k + 2]);
+            if let Some(y) = choose(&active[..k + 2]) {
+                return Some(y);
+            }
             for &third in ineqs.iter().skip(j + 1).take(upto(3)) {
                 active[k + 2] = third;
-                choose(&active[..k + 3]);
+                if let Some(y) = choose(&active[..k + 3]) {
+                    return Some(y);
+                }
             }
         }
     }
-    best.or(fallback).map(|(_, y)| y)
+    fallback.map(|(_, y)| y)
 }
 
 /// `p` projected onto the rows `active` (at most three) held as equalities: the point and its

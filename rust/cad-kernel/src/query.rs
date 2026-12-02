@@ -2967,26 +2967,27 @@ impl<'a> Located<'a> {
     }
 }
 
-/// **A point well inside each face of `b`**, on its surface: the middle of the largest of its
-/// triangles in a mesh of `b` put on the surface, the first such middle (largest first) the face
+/// **A point well inside each of the faces `faces` of `b`**, on its surface, in their order: the
+/// middle of the largest of its triangles in a mesh of those faces put on the surface, the first such middle (largest first) the face
 /// holds (`Located::face_place`) — so the face is named again, in another build of the same solid,
 /// by a point of it (`faces_through`), whatever order that build's faces stand in.  `None` for a
 /// face none of whose triangles' middles it holds.
-pub fn face_points(b: &Brep) -> Result<Vec<Option<V>>,String> {
-    let (lo,hi) = b.bounds();
-    let m = super::mesh::mesh(b,distance(lo,hi)*1e-3,0.2)?;
+pub fn face_points(b: &Brep,faces: &[usize]) -> Result<Vec<Option<V>>,String> {
+    if faces.is_empty() { return Ok(Vec::new()) }
+    let size = b.size();
+    let (m,_) = super::mesh::mesh_with(b,size*1e-3,0.2,&|fi| faces.contains(&fi),None)?;
     let mut of: Vec<Vec<(f64,V)>> = vec![Vec::new();b.faces.len()];
     for (t,&fi) in m.tris.iter().zip(&m.of) {
         let [a,c,e] = t.map(|i| m.pts[i as usize]);
         let area = norm(super::util::space::cross(sub(c,a),sub(e,a)));
         if let Some(list) = of.get_mut(fi as usize) { list.push((area,scale(add(add(a,c),e),1./3.))); }
     }
-    let located = Located::new(b,super::geom::tolerance(b.size()));
-    Ok(of.into_iter().enumerate().map(|(fi,mut list)| {
+    let located = Located::new(b,super::geom::tolerance(size));
+    Ok(faces.iter().map(|&fi| {
+        let mut list = std::mem::take(&mut of[fi]);
         list.sort_by(|x,y| y.0.total_cmp(&x.0));
         let surface = &b.faces[fi].surface;
-        list.into_iter().take(16).map(|(_,c)| surface.point(surface.inverse(c)))
-            .find(|&p| located.face_place(fi,p) == Place::In)
+        list.into_iter().take(16).map(|(_,c)| surface.point(surface.inverse(c))).find(|&p| located.face_holds(fi,p))
     }).collect())
 }
 
@@ -2995,13 +2996,14 @@ pub fn face_points(b: &Brep) -> Result<Vec<Option<V>>,String> {
 /// `face_points` named, in this build of the solid.  Refused, naming the point, where no face is.
 pub fn faces_through(b: &Brep,on: &[V]) -> Result<Vec<usize>,String> {
     if on.is_empty() { return Ok(Vec::new()) }
-    let tol = super::geom::tolerance(b.size());
+    let size = b.size();
+    let tol = super::geom::tolerance(size);
+    let near = tol.max(1e-9*(1.+size));
     let located = Located::new(b,tol);
     on.iter().map(|&p| {
         (0..b.faces.len()).find(|&fi| {
-            located.face_gap(fi,p) <= tol
-                && distance(b.faces[fi].surface.point(located.uv(fi,p)),p) <= tol.max(1e-9*(1.+b.size()))
-                && located.face_place(fi,p) == Place::In
+            located.face_gap(fi,p) <= tol && distance(b.faces[fi].surface.point(located.uv(fi,p)),p) <= near
+                && located.face_holds(fi,p)
         }).ok_or_else(|| format!("no face through {p:?}"))
     }).collect()
 }

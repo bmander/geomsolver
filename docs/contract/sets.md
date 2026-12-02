@@ -582,11 +582,12 @@ meets a plane — a point 4 from the ellipse where a cylinder of radius 3 meets 
 step onto the cylinder's tangent plane at the last turning it farther round, read as no point at
 all.  Convex are a ball's, a cylinder's and a cone's (of at most a quarter turn) conditions held
 within, a half-space's however held, and a face's side held within where it bulges out of the
-material (`BodyFaces::bulges`).  **A cone's face reaching its apex reads its side past the apex as
-the distance from it** (`BodyFaces::past_apex`, outside the cone, where the generator through the
-point's foot runs on past the axis): there the face's own sheet is nearest at its apex, and the
-surface's implicit side the other sheet's distance; its patch's distance and the body's signed
-distance read the apex too (`BodyFaces::apex`: a point of the face no edge holds).  Gates:
+material (`BodyFaces::bulges`).  **A cone's side past its apex is the distance from the apex**
+(`BodyFaces::past_apex`, a property of the cone's surface, signed as the face is: where the
+generator through the point's foot runs on past the axis): there the surface's own sheet is nearest
+at its apex, and its implicit side the other sheet's distance.  A face reaching its apex holds it
+as a degenerate edge, which its patch's distance and the body's signed distance read as a pole
+(`Located::nearest`), so neither needs a word of its own for it.  Gates:
 `grown::a_cone_grown_about_its_tip_is_built_exactly`,
 `grown::a_cylinder_cut_aslant_grown_past_its_curvature_is_built_exactly` (brep-bench's
 offset/cone-grown and offset/slant-cut-cylinder-grown-by-four). **A set stated as another's terms and more, measured less that one** (`d(p, E) − d(p,
@@ -724,7 +725,7 @@ tube about a convex edge whose faces lean over each other, a wall leaning in ove
 the ball at each end of a tube there, a boss's foot on an open top), whatever surfaces the faces lie
 on; with none open, the body shrunk; with a wall as thick as the body is deep, nothing (a B-rep with
 no faces, the body whole).  **The faces left open are named to the kernel by a point well inside
-each** (`brep::query::face_points` on the stratum's faces, `query::faces_through` in the build), so
+each** (`brep::query::face_points` on the open faces alone, `query::faces_through` in the build), so
 the build finds them whatever order its faces stand in.  `cad.rs` asks `shelled::built` once a
 solid, before anything else of it, and writes the node for the cavity in place of the regions it is
 made of, depending on the body's other terms (`Shelled::reads`).  `sweeps_among` reads the solids a

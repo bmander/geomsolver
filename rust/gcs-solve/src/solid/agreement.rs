@@ -116,6 +116,20 @@ pub fn gate_node(sk: &crate::model::Sketch,solid: usize,node: &crate::brep::reci
     gate(&field,&brep,None,"its exact construction disagrees with the field")
 }
 
+/// `gate` of a recipe node built over a body's boundary as its faces read it (`faces`, read under
+/// the id `source`): `node` written about that boundary's origin in its millimetres, against solid
+/// `solid`'s own field — the gate a body grown or shelled by the kernel's offsets stands by.
+pub fn gate_over(sk: &crate::model::Sketch,solid: usize,faces: &super::faces::BodyFaces,source: i64,
+    node: impl FnOnce(&crate::brep::recipe::Writer) -> crate::brep::recipe::Node) -> Result<(),String> {
+    let (b,mm,origin) = faces.brep();
+    let w = crate::brep::recipe::Writer::about(mm,origin.map(|x| x*mm));
+    let built = std::collections::BTreeMap::from([(source,b.clone())]);
+    let brep = crate::brep::recipe::node(&node(&w),&built)?;
+    let field = super::MaterialField::read(sk,solid,super::cad::AXIS_TOLERANCE)?;
+    let back = |p: V| faces.back(p);
+    gate(&field,&brep,Some((&back,mm)),"its exact construction disagrees with the field")
+}
+
 /// `b` meshed as `gate` probes it: no coarser than a twentieth of the probes' offset.
 pub fn gate_mesh(b: &crate::brep::topo::Brep) -> Result<crate::brep::mesh::Mesh,String> {
     let size = b.size().max(f64::MIN_POSITIVE);

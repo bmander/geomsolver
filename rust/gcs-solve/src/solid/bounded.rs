@@ -133,7 +133,7 @@ fn region_node(pieces: &[Piece], w: &Writer) -> Result<Node, String> {
 /// The block a half-space is kept within, written by `w`: the square on the plane through `o`,
 /// `reach` from it either way along the plane, swept `reach` along the unit `keep` into the
 /// half-space (model units), its sides named `name`.
-pub(super) fn half_space(w: &Writer, o: V, keep: V, reach: f64, name: &str) -> Result<Node, String> {
+fn half_space(w: &Writer, o: V, keep: V, reach: f64, name: &str) -> Result<Node, String> {
     let p = square(o, keep, reach);
     let profile = Profile { names: vec![vec![name.to_string(); p.loops[0].len()]], ..p }.section(w)?;
     Ok(Node::Prism { profile, from: 0.0, to: reach * w.scale, draft: None })

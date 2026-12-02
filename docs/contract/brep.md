@@ -2685,9 +2685,10 @@ than as the wall and cut again: with nothing open, the solid shrunk; with a wall
 solid, a B-rep with no faces.  **Every face an offset makes is named**: a face's sweep for the
 face it is moved from (its name kept whole), a join `""`, so a recipe's `offset` node
 (`Node::Offset`: `Offset::Grown { d }` or `Offset::Hollow { t, open }`, the faces left open named
-by a point inside each, `query::faces_through`, found by `query::face_points` in the build that
-names them) names its faces for the faces they come from, every one as `every` says, or its joins
-`joins` (`brep_offset::an_offsets_faces_are_named_for_the_faces_they_were_moved_from`,
+by a point inside each, `query::faces_through`, found by `query::face_points(b, faces)` on the
+faces asked for, meshing only those, in the build that names them) names its faces as its `Names`
+says: every one alike (`Names::Every`), or each for the face it comes from and its joins as
+`ByFace { joins }` says (`brep_offset::an_offsets_faces_are_named_for_the_faces_they_were_moved_from`,
 `brep_offset::a_hollow_is_the_solid_less_its_wall`).  The native host refuses the node by name.  **A
 sheet** (`offset::sheet_of` lifts faces off a solid) **thickened** (`offset::thickened`) is the
 union of its faces' sweeps over `[s0, s1]`, its creases joined only by the wedge of the tube between

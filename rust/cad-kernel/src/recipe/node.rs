@@ -101,11 +101,9 @@ pub enum Node {
     /// (`sew::sewn`) — a closed shell of panels and the faces that close it.
     Sewn { pieces: Vec<SewnPiece>,tol: f64 },
     /// **A body offset by the kernel's own offsets** (`offset`): the node `body`, built in place,
-    /// grown or hollowed as `by` says, its round joins the distance set's.  Each face is called
-    /// `every` where it says, else what the face it was moved from is called (the face half of
-    /// its name, `NAMED`), and a join's face — a tube about an edge, a ball about a corner —
-    /// `joins`.
-    Offset { body: Box<Node>,by: Offset,every: Option<String>,joins: String },
+    /// grown or hollowed as `by` says, its round joins the distance set's, its faces called as
+    /// `names` says.
+    Offset { body: Box<Node>,by: Offset,names: Names },
     /// **A B-rep given whole** (#993 stage 2): one a file gave (`step_read`), handed through
     /// untouched — its faces in their order, each on its own surface, its tolerances as measured.
     Given(Given),
@@ -120,6 +118,16 @@ pub enum Offset {
     /// points `open` (`offset::hollow`, `query::faces_through`): with none, the body shrunk by
     /// `t`.
     Hollow { t: f64,open: Vec<V> },
+}
+
+/// What an `Offset` node's faces are called.
+#[derive(Clone,Debug)]
+pub enum Names {
+    /// Every face this.
+    Every(String),
+    /// Each face what the face it was moved from is called (the face half of its name, `NAMED`),
+    /// and a join's face — a tube about an edge, a ball about a corner — `joins`.
+    ByFace { joins: String },
 }
 
 /// A `Given` node's B-rep as it was read (millimetres, about the file's origin), a digest of what
@@ -236,7 +244,13 @@ pub enum Stroke {
     Trochoid { origin: V,x_dir: V,y_dir: V,terms: Vec<[f64;5]>,span: [f64;2] },
 }
 
+/// The identity, row-major 3x4: a `placed` node's matrix leaving its source where it stands.
+pub(crate) const UNMOVED: [f64;12] = [1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.];
+
 impl Node {
+    /// The node standing for the solid built as `source`, unmoved: `placed` by the identity.
+    pub fn unmoved(source: i64) -> Node { Node::Placed {source,matrix:UNMOVED} }
+
     /// The node's kind, a noun for what a message says of it.
     pub fn kind(&self) -> &'static str {
         match self {

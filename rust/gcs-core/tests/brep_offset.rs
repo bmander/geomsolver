@@ -974,6 +974,6 @@ fn a_hollow_is_the_solid_less_its_wall() {
     let wall = shelled(&b,&top,1.,Side::In,Join::Round).unwrap();
     close("the shell and its hollow",volume(&wall)+volume(&open),480.);
     assert!(hollow(&b,&[],3.,Join::Round).unwrap().faces.is_empty());
-    let points: Vec<V> = gcs_core::brep::query::face_points(&b).unwrap().into_iter().map(Option::unwrap).collect();
+    let points: Vec<V> = gcs_core::brep::query::face_points(&b,&(0..b.faces.len()).collect::<Vec<_>>()).unwrap().into_iter().map(Option::unwrap).collect();
     assert_eq!(gcs_core::brep::query::faces_through(&b,&points).unwrap(),(0..b.faces.len()).collect::<Vec<_>>());
 }

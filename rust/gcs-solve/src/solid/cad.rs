@@ -220,7 +220,7 @@ fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,
             pending.extend(dependencies.iter().rev().map(|&i| (i as usize,false)));
             continue;
         }
-        let (node,said) = match &shell { Some(s) => (s.node(&w)?,None),None => walk.node(i,&dependencies,&w)? };
+        let (node,said) = match &shell { Some(s) => (s.node(&w),None),None => walk.node(i,&dependencies,&w)? };
         nodes.push(recipe::Named {id:i as i64,name:sk.solids[i].name.clone(),node,said});
         seen.insert(i);
     }
@@ -423,7 +423,7 @@ impl<'a> Walk<'a> {
                 super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(w)?,
                 // within reach of a body: the body and what lies within reach of each face, edge
                 // and corner, glued to it
-                super::region::Route::Grown(g) => g.map_err(|e| said(sk,i,e))?.node(w)?,
+                super::region::Route::Grown(g) => g.map_err(|e| said(sk,i,e))?.node(w),
                 super::region::Route::Field(why) => return Err(said(sk,i,why)),
                 // the inside of a closed shell (#953): its faces and panels sewn
                 super::region::Route::Enclosed(s) => s.node(sk,w)?,
