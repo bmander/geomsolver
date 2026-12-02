@@ -1922,36 +1922,37 @@ fn a_picture_missing_a_solid_fails_naming_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// **A picture of a solid not built says so** (#762): a block shelled thicker than half of it,
-/// whose cavity no construction builds, is drawn from its field — the picture written, the run
-/// not failed — and said against the picture as not built, in the words an export refuses it
-/// with; so a quick look (`--no-check --png`) is not read as "this builds".  A glTF and a faceted
-/// STL read from the same evaluation say it against their files; a solid the kernel builds is
-/// drawn with nothing said.
+/// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
+/// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
+/// and said against the picture as not built, in the words an export refuses it with; so a quick
+/// look (`--no-check --png`) is not read as "this builds".  A glTF and a faceted STL read from the
+/// same evaluation say it against their files; a solid the kernel builds (a block shelled, open
+/// through a face) is drawn with nothing said.
 #[test]
 fn a_picture_of_a_solid_not_built_says_so() {
     let dir = std::env::temp_dir().join(format!("solventc-png-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("block.sv");
+    let [png, glb, stl] = ["p.png", "p.glb", "p.stl"].map(|f| dir.join(f).to_str().unwrap().to_string());
+    let (refused, solid, why) = refused_post(false);
+    std::fs::write(&source, refused).unwrap();
+    let out = run(&[source.to_str().unwrap(), "--no-check", "--no-progress", "--size", "120",
+                    "--png", &png, "--gltf", &glb, "--stl-backend", "mesh", "--stl", &stl]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    for path in [&png, &glb, &stl] {
+        let said = format!("solventc: {path}: `{solid}` is drawn from its material field, not built: ");
+        assert!(stderr.contains(&said), "{path}: {stderr}");
+        assert!(std::fs::metadata(path).is_ok_and(|m| m.len() > 0), "{path} written");
+    }
+    assert!(stderr.contains(why), "{stderr}");
+    // built, nothing is said
     let block = "unit mm\nuse std\nuse std.solids (cut, common)\nuse std.rounds (shell)\nin std.front {\n\
         \x20 b0 := point\n  b1 := point\n  b2 := point\n  b3 := point\n\
         \x20 fix((0, 0)) b0\n  fix((40, 0)) b1\n  fix((40, 24)) b2\n  fix((0, 24)) b3\n\
         \x20 (south := line(b0, b1)) -> (east := line(b1, b2)) -> (north := line(b2, b3)) -> \
         (west := line(b3, b0)) -> close\n  outline := face(south, east, north, west)\n}\n\
         block := solid(std.solids.Prism(outline, from: -12mm, to: 0))\n";
-    let [png, glb, stl] = ["p.png", "p.glb", "p.stl"].map(|f| dir.join(f).to_str().unwrap().to_string());
-    std::fs::write(&source, format!("{block}shell(t: 7mm) block\n")).unwrap();
-    let out = run(&[source.to_str().unwrap(), "--no-check", "--no-progress", "--size", "120",
-                    "--png", &png, "--gltf", &glb, "--stl-backend", "mesh", "--stl", &stl]);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(0), "{stderr}");
-    for path in [&png, &glb, &stl] {
-        let said = format!("solventc: {path}: `block` is drawn from its material field, not built: ");
-        assert!(stderr.contains(&said), "{path}: {stderr}");
-        assert!(std::fs::metadata(path).is_ok_and(|m| m.len() > 0), "{path} written");
-    }
-    assert!(stderr.contains("no longer than twice the thickness"), "{stderr}");
-    // built, nothing is said
     std::fs::write(&source, format!("{block}block.north shell(t: 2mm) block\n")).unwrap();
     let out = run(&[source.to_str().unwrap(), "--no-check", "--no-progress", "--size", "120",
                     "--png", &png]);
@@ -1964,34 +1965,32 @@ fn a_picture_of_a_solid_not_built_says_so() {
 /// **A measure of a stand-in says so, first** (#996): `--where` asked of a solid whose exact build
 /// is refused measures its material field's surface, which takes the run's time; the refusal is
 /// said before that refinement starts — ahead of the measures, on one stream — and `--timings`
-/// gives the time to the stand-in, not to a build: `meshed block from its material field, its
-/// exact build refused`.  A block whose shell is too thick for it is refused by rule at once.
+/// gives the time to the stand-in, not to a build: `meshed bracket.body from its material field,
+/// its exact build refused`.  The bracket's round is refused by the lowering at once
+/// (`refused_post(false)`).
 #[test]
 fn a_measure_of_a_solid_not_built_says_so_before_it_is_measured() {
     let dir = std::env::temp_dir().join(format!("solventc-where-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("block.sv");
-    std::fs::write(&source, "unit mm\nuse std\nuse std.solids (cut, common)\nuse std.rounds (shell)\n\
-        in std.front {\n  b0 := point\n  b1 := point\n  b2 := point\n  b3 := point\n\
-        \x20 fix((0, 0)) b0\n  fix((40, 0)) b1\n  fix((40, 24)) b2\n  fix((0, 24)) b3\n\
-        \x20 (south := line(b0, b1)) -> (east := line(b1, b2)) -> (north := line(b2, b3)) -> \
-        (west := line(b3, b0)) -> close\n  outline := face(south, east, north, west)\n}\n\
-        block := solid(std.solids.Prism(outline, from: -12mm, to: 0))\nshell(t: 7mm) block\n").unwrap();
+    let source = dir.join("bracket.sv");
+    let (refused, solid, why) = refused_post(false);
+    std::fs::write(&source, refused).unwrap();
     // both streams into one file, in the order written
     let said = dir.join("said.txt");
     let file = std::fs::File::create(&said).unwrap();
+    let volume = format!("{solid}.volume");
     let status = Command::new(env!("CARGO_BIN_EXE_solventc"))
-        .args([source.to_str().unwrap(), "--no-check", "--no-progress", "--where", "block.volume", "--timings"])
+        .args([source.to_str().unwrap(), "--no-check", "--no-progress", "--where", &volume, "--timings"])
         .stdout(file.try_clone().unwrap()).stderr(file).status().expect("solventc runs");
     let text = std::fs::read_to_string(&said).unwrap();
     assert_eq!(status.code(), Some(0), "{text}");
-    let ahead = text.find("solventc: --where: `block` is drawn from its material field, not built: ")
+    let ahead = text.find(&format!("solventc: --where: `{solid}` is drawn from its material field, not built: "))
         .unwrap_or_else(|| panic!("the stand-in said: {text}"));
-    assert!(text[ahead..].contains("no longer than twice the thickness"), "and why: {text}");
-    let measured = text.find("  block.volume = ").unwrap_or_else(|| panic!("measured: {text}"));
+    assert!(text[ahead..].contains(why), "and why: {text}");
+    let measured = text.find(&format!("  {volume} = ")).unwrap_or_else(|| panic!("measured: {text}"));
     assert!(ahead < measured, "said before it is measured: {text}");
     assert_eq!(text.matches("is drawn from its material field").count(), 1, "said once: {text}");
-    assert!(text.contains("meshed block from its material field, its exact build refused"), "{text}");
+    assert!(text.contains(&format!("meshed {solid} from its material field, its exact build refused")), "{text}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
