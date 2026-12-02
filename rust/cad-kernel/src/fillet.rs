@@ -438,8 +438,20 @@ pub fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,String> {
 /// end and cut off there, as `roll`'s is. `radius` is read a little past the edge's ends too, on its
 /// curve run on, as far as the piece is. Refused where the run closes on itself or is of several
 /// edges, where the radius is not positive, where a face's offset by the radius is no surface (a
-/// ball as wide as a cylinder), and where a face cannot hold the ball (`holds_ball`).
+/// ball as wide as a cylinder), and where a face cannot hold the ball (`holds_ball`). A run that
+/// ends where a face goes on tangent from one of its two (a pocket's floor round its walls' arcs)
+/// is cut off in the section of the ball over the seam, as `roll` cuts one, the next piece taking
+/// on from there.
 pub fn roll_varying(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,tol: f64) -> Result<Rolled,String> {
+    roll_varying_creased(b,at,radius,&[],tol)
+}
+
+/// `roll_varying`, the radius's rate along the edge jumping at the points `creases` of it (a
+/// radius eased up to the middle of a side and down again): there the canal turns across a crease,
+/// each stretch between two fitted on its own and joined, row for row, at the section through it.
+/// Refused where a crease is off the run.
+pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[V],tol: f64)
+    -> Result<Rolled,String> {
     let m = meeting(b,at,tol)?;
     let names = m.names.clone();
     if m.stops.len() != 2 {
@@ -469,6 +481,13 @@ pub fn roll_varying(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,tol: f64) -> Result
     let point_at = |s: f64| { let (c,t,_) = piece_of(s); c.point(t) };
     let tangent_at = |s: f64| { let (c,t,w) = piece_of(s); scale(unit(c.tangent(t)),w) };
     let rad = |t: f64| radius(point_at(t));
+    // each crease where the run reads it, by the edge it lies on
+    let creased = creases.iter().map(|&q| walk.iter().enumerate().find_map(|(k,&(c,[a,z],back))| {
+        let t = c.inverse(q);
+        let f = if back { (z-t)/(z-a) } else { (t-a)/(z-a) };
+        ((-1e-9..=1.+1e-9).contains(&f) && distance(c.point(t),q) <= tol).then_some(k as f64+f.clamp(0.,1.))
+    }).ok_or_else(|| format!("the round of {names} creases at {q:?}, which is off its run")))
+        .collect::<Result<Vec<f64>,String>>()?;
     // the radius along the run, positive; the flat test at its least
     let along: Vec<f64> = (0..=64*walk.len()).map(|k| rad(k as f64/64.)).collect();
     if along.iter().any(|&r| !(r > 0.)) {
@@ -506,9 +525,14 @@ pub fn roll_varying(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,tol: f64) -> Result
         // the faces' normals at the vertex, away from the ball's side
         let o = offsets(rad(t))?;
         let normals = [0,1].map(|k| scale(unit(o[k].gradient(p)),sides[k]));
-        let section = |_: usize,_: usize,_: V| -> Result<Cut,String> {
-            Err(format!("the round of {names} whose radius varies runs on into a face going on tangent at {p:?}: \
-                a tangent chain is not rolled with a varying radius"))
+        // a tangent chain's seam: the section of the ball over the vertex, as `roll` cuts one, the
+        // contact with the side going on standing on the seam there
+        let section = |k: usize,f: usize,leaving: V| -> Result<Cut,String> {
+            let (c,e,r) = ball(t)?;
+            let n = unit(cross(e[0],e[1]));
+            let keep = if dot(n,leaving) < 0. { scale(n,-1.) } else { n };
+            seam_aligned(b,&m.uses,&m.sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&names)?;
+            Ok(Cut::Section {o:c,keep,reach:4.*r})
         };
         let (trim,faces) = end_at(b,&m.by,&m.sides_faces,&m.chain,v,normals,tol,&names,r_most,&section)?;
         stops.push(Stop {trim,t,faces});
@@ -545,7 +569,8 @@ pub fn roll_varying(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,tol: f64) -> Result
     found()?;
     holds_ball_by(b,&m.uses,&m.sides_faces,&m.chain,&stops,&frame_at,&surfaces,sides,&r_at,r_most,reach,tol,&names,&[])?;
     let bar = tol.max(1e-7*b.size());
-    let fitted = canal_fitted(&ball_at,tol,b.size(),&[]);
+    let breaks: Vec<f64> = creased.iter().map(|&s| (s-lo)/(hi-lo)).collect();
+    let fitted = canal_fitted(&ball_at,tol,b.size(),&breaks);
     found()?;
     let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} = fitted.ok_or("the canal could not be fitted")?;
     if net_err > bar { return Err(format!("the canal between {names} misses its fit by {net_err:e}")) }
