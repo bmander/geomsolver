@@ -15,6 +15,7 @@
 //! nothing at the top face): the canal closes on a point there, its arc of no turn. A run carried
 //! across a seam and cut off by a face at an end is not built yet.
 use super::*;
+use crate::util::space::polyline_length;
 
 /// A link of the smooth crease: an edge of the body, its face on each side, and whether it is
 /// walked from its second vertex to its first.
@@ -42,8 +43,8 @@ impl Stretch {
     }
 }
 
-/// The two faces' outward normals at `p` one (either way): `1 - |n·m|` within a millionth, a
-/// seam's normals read where its faces meet tangent.
+/// The two faces' outward normals at `p` one: `1 - n·m` within a millionth, a seam's normals read
+/// where its faces meet tangent.
 fn tangent_at(b: &Brep,f: usize,g: usize,p: V) -> bool {
     let (n,m) = (unit(b.faces[f].outward_gradient(p)),unit(b.faces[g].outward_gradient(p)));
     1.-dot(n,m) <= 1e-6
@@ -55,7 +56,7 @@ fn tangent_at(b: &Brep,f: usize,g: usize,p: V) -> bool {
 /// first, whichever run of it is asked; where each side changes face, and each side's faces in turn.
 /// Refused where the crease is cut off by a face at an end, closes round a loop, branches, or goes
 /// on across no seam.
-struct Crease { links: Vec<Link>,ends: [u32;2],changes: [Vec<Change>;2],side_faces: [Vec<usize>;2] }
+pub(super) struct Crease { links: Vec<Link>,ends: [u32;2],changes: [Vec<Change>;2],side_faces: [Vec<usize>;2] }
 
 /// The vertex link `l` is walked to (`last`) or from.
 fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges[l.edge].v; if l.back == last { v[0] } else { v[1] } }
@@ -83,12 +84,11 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
     // **on across each end**: at its vertex, the crease goes on along the one edge whose faces go
     // on tangent from each side (a side's own face where its seam does not start there), and ends
     // where the two sides turn tangent to one another
-    let end_of = |l: &Link,last: bool| end_of(b,l,last);
     let mut ends: [u32;2] = [0,0];
     for forward in [true,false] {
         loop {
             let last = if forward { *links.last().unwrap() } else { links[0] };
-            let v = end_of(&last,forward);
+            let v = end_of(b,&last,forward);
             let p = b.vertices[v as usize].p;
             if tangent_at(b,last.faces[0],last.faces[1],p) {
                 ends[usize::from(forward)] = v;
@@ -96,7 +96,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
             }
             // the faces at `v` going on from each side, the side's own face among them
             let at_v: Vec<usize> = (0..b.edges.len()).filter(|&e| b.edges[e].v.contains(&v)).collect();
-            let faces_at: std::collections::BTreeSet<usize> = at_v.iter().flat_map(|&e| m.by[e].iter().copied()).collect();
+            let faces_at = others_at(b,&m.by,&[],v);
             let going = |k: usize| -> Vec<usize> {
                 faces_at.iter().copied().filter(|&g| g == last.faces[k] || tangent_at(b,last.faces[k],g,p)).collect()
             };
@@ -139,7 +139,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
     // where a side goes on into another face: the seam between them at the vertex the links share
     let mut changes: [Vec<Change>;2] = [Vec::new(),Vec::new()];
     for w in links.windows(2) {
-        let v = end_of(&w[0],true);
+        let v = end_of(b,&w[0],true);
         for k in 0..2 {
             let (from,into) = (w[0].faces[k],w[1].faces[k]);
             if from == into { continue }
@@ -170,12 +170,10 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
 
 /// `roll` along a crease that runs on tangent across its vertices, the ball's contacts crossing
 /// the seams there in other sections than the vertices' (see the module).
-pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
-    let m = meeting(b,at,tol)?;
-    let names = m.names.clone();
+pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,String> {
+    let names = &m.names;
     let concave = m.concave;
-    let Crease {links,ends,changes,side_faces} = crease(b,&m)?;
-    let end_of = |l: &Link,last: bool| end_of(b,l,last);
+    let Crease {links,ends,changes,side_faces} = crease;
     // a face's offset toward the ball, and the way from the ball's centre to its contact with it
     let side = |f: usize| { let out = if b.faces[f].reversed { -1. } else { 1. }; if concave { out } else { -out } };
     let offset = |f: usize| -> Result<Surface,String> {
@@ -218,7 +216,7 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
                 let p = b.vertices[c.vertex as usize].p;
                 let t = curve.inverse(p);
                 let w = cross(curve.tangent(t),b.faces[from].outward_gradient(p));
-                let li = links.iter().position(|l| end_of(l,true) == c.vertex).unwrap();
+                let li = links.iter().position(|l| end_of(b,l,true) == c.vertex).unwrap();
                 let way = crease_way(&links[li],true)?;
                 let sign = if dot(w,way) > 0. { 1. } else { -1. };
                 if dot(unit(w),way).abs() < 1e-6 {
@@ -330,13 +328,12 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
         for k in 0..2 { if switch[k] { at_face[k] += 1 } }
     }
     // **the run's parameter**: each stretch over a share of `[0, 1]` as long as it is
-    let lengths: Vec<f64> = stretches.iter().map(|s| (0..64).map(|i| distance(s.centre(i as f64/64.),
-        s.centre((i+1) as f64/64.))).sum::<f64>()).collect();
+    let lengths: Vec<f64> = stretches.iter()
+        .map(|s| polyline_length(&(0..=64).map(|i| s.centre(i as f64/64.)).collect::<Vec<_>>())).collect();
     let total: f64 = lengths.iter().sum();
     let mut bounds = vec![0.];
     for l in &lengths { bounds.push(bounds.last().unwrap()+l/total); }
     *bounds.last_mut().unwrap() = 1.;
-    let breaks: Vec<f64> = bounds[1..bounds.len()-1].to_vec();
     let stretch_at = |u: f64| -> (usize,f64) {
         let u = u.clamp(0.,1.);
         let i = (0..stretches.len()).find(|&i| u <= bounds[i+1]).unwrap_or(stretches.len()-1);
@@ -355,18 +352,10 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
     };
     // how far the corner stands from the centre at most (`corner_reach`), the arc turning through
     // nothing at the ends alone, where the crease comes to nothing
-    let mut reach: f64 = r;
-    for k in 1..256 {
-        let (_,e) = frame_at(k as f64/256.);
-        let w = dot(e[0],e[1]).clamp(-1.,1.).acos();
-        if !(w > 0. && w < std::f64::consts::PI-MIN_TURN) {
-            return Err(format!("the ball between {names} wedges flat somewhere along their meeting"));
-        }
-        reach = reach.max(r/(0.5*w).cos());
-    }
+    let reach = corner_reach_over(&frame_at,&|_| r,names,1..256)?;
     let bar = tol.max(1e-7*size);
     let Canal {net,err:net_err,spine,spine_err,contacts} =
-        canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,size,&breaks).ok_or("the canal could not be fitted")?;
+        canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,size,&bounds[1..bounds.len()-1]).ok_or("the canal could not be fitted")?;
     if net_err > bar { return Err(format!("the canal between {names} misses its fit by {net_err:e}")) }
     if spine_err > bar { return Err(format!("the spine between {names} misses its fit by {spine_err:e}")) }
     // **the piece**: the canal, closing on a point at each end, and on each face of each side the
@@ -398,7 +387,7 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
             // the contact crossing the seam at the crease's vertex itself: no seam between them
             let (xv,seam) = if distance(x,vp) <= 1e3*tol.max(1e-12*(1.+norm(vp))) { (v,None) } else {
                 let xv = out.vertex(x);
-                let EdgeCurve::Curve(curve) = &b.edges[change.seam].curve else { unreachable!() };
+                let curve = &seams[k][i].curve;
                 let (tv,tx) = (curve.inverse(vp),curve.inverse(x));
                 let e = if tv <= tx { out.edge(EdgeCurve::Curve(curve.clone()),[tv,tx],[v,xv]) }
                     else { out.edge(EdgeCurve::Curve(curve.clone()),[tx,tv],[xv,v]) };
@@ -438,8 +427,6 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
     // the stretch of the contact on that face
     let canal = out.faces.iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
     if let Some(canal) = canal {
-        let analytic = |s: &Surface| matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..)
-            | Surface::Sphere(..) | Surface::Torus(..));
         for k in 0..2 {
             for (i,&f) in side_faces[k].iter().enumerate() {
                 let s = &b.faces[f].surface;
@@ -454,9 +441,7 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
         for (j,&v) in ends.iter().enumerate() {
             let p = b.vertices[v as usize].p;
             let at_end = links[[0,links.len()-1][j]].faces;
-            let others: std::collections::BTreeSet<usize> = (0..b.edges.len()).filter(|&e| b.edges[e].v.contains(&v))
-                .flat_map(|e| m.by[e].iter().copied()).filter(|g| !at_end.contains(g)).collect();
-            for g in others {
+            for g in others_at(b,&m.by,&at_end,v) {
                 let s = &b.faces[g].surface;
                 if !analytic(s) || !tangent_at(b,at_end[0],g,p) { continue }
                 if out.given.iter().any(|x| x.surfaces[1] == *s && x.curves.is_empty()) { continue }
@@ -468,16 +453,14 @@ pub(super) fn roll_on(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> {
     Ok(Rolled {piece:out,chain,spine,contacts,concave,r,reach,trims:Vec::new()})
 }
 
-/// **Whether the ball rolled along the run of `b` nearest `at` goes on across a seam** (`roll`,
-/// then `roll_on`): an end of the run where a side goes on tangent into another face, the ball's
-/// contact there crossing the seam in another section than the vertex's (`seam_aligned` refusing),
-/// and its crease coming to nothing at both ends (`crease`): one a face cuts off is left to the
-/// ends' own constructions, as before. The lowering asks it of a run before it builds one piece of its own (`Rolled`), so that each run
-/// of a smooth crease is that crease's one piece cut at its own ends.
-pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> bool {
-    let Ok(m) = meeting(b,at,tol) else { return false };
+/// **Whether the ball rolled along the run of `m` goes on across a seam**, and the smooth crease it
+/// goes on along (`roll_part` asks it before it reads the run's ends, then `roll_on`): an end of
+/// the run where a side goes on tangent into another face, the ball's contact there crossing the
+/// seam in another section than the vertex's (`seam_aligned` refusing), and its crease coming to
+/// nothing at both ends (`crease`): one a face cuts off is left to the ends' own constructions.
+pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
     let [Some(Offset::Surface(oa)),Some(Offset::Surface(ob))] = [0,1].map(|k| m.surfaces[k].parallel(m.sides[k]*r,tol))
-        else { return false };
+        else { return None };
     let onto = super::super::geom::Traced::new(oa,ob,Vec::new(),false);
     let toward = |k: usize,c: V| scale(unit([&onto.a,&onto.b][k].gradient(c)),-m.sides[k]);
     let sides: Vec<usize> = m.sides_faces.iter().flatten().copied().collect();
@@ -494,13 +477,14 @@ pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> bool {
                 && seam_aligned(b,&m.uses,&m.sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&m.names).is_err())
         })
     });
-    // (and only a crease that comes to nothing at both ends: one a face cuts off is the ends'
-    // own to build, a ball standing there or the run cut at its section)
-    misaligned && crease(b,&m).is_ok()
+    if misaligned { crease(b,m).ok() } else { None }
 }
 
-/// Whether the run through `at` goes on across its faces' seams to where its crease comes to
-/// nothing at both ends (`crease`): where `roll_on` builds rather than refuses.
-pub(super) fn carries_on(b: &Brep,at: V,tol: f64) -> bool {
-    meeting(b,at,tol).is_ok_and(|m| crease(b,&m).is_ok())
+/// **The two vertices where the smooth crease the ball along the run of `b` nearest `at` goes on
+/// along comes to nothing** (`carried`), where it goes on across a seam; `None` where it does not.
+/// The lowering asks it of a run before it builds one piece of its own (`Rolled`), so that each
+/// run of a smooth crease is that crease's one piece, cut at its own ends but these.
+pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<[u32;2]> {
+    let m = meeting(b,at,tol).ok()?;
+    carried(b,&m,r,tol).map(|c| c.ends)
 }
