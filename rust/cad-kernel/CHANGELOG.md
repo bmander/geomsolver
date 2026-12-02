@@ -14,8 +14,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tangent chain; and `roll_varying_creased` takes the points of the edge where the radius's rate
   jumps, the canal fitted between them and joined there, a crease of its net. brep-bench's
   `fillet/pocket-floor-round-eased-through-tighter-corners` — each side rolled 6 at its middle eased
-  to 4 at the seams, each corner `roll`ed at 4 standing, the eight glued into a ring
-  (`boolean::glued`) and filled in at once — is its closed forms to 1e-10 (it was refused).
+  to 4 at the seams, each corner `roll`ed at 4 standing, the eight glued into a ring and filled in
+  at once — is its closed forms to 1e-10 (it was refused). `fillet::joined` (new) glues rolled
+  pieces into one chain at the sections they share, at the bar the recipe joins them at.
 - **A pocket's floor rolled round an obtuse corner as tight as its ball** (#1065,
   `fillet::holds_ball_by`): a point a run's end has cut away — past the section through a tangent
   seam, within that cut's reach — is none of the ball's band. The floor's edge with the wall past a

@@ -6,16 +6,14 @@
 //! among them.
 use crate::brep::{block,total_area};
 use crate::common::rounds::{composite,gauss_legendre};
+use crate::brep_draft::rounded as rounded_rectangle;
 use gcs_core::brep::boolean::{combined,Op};
 use gcs_core::brep::build::{disc,kept,prism};
-use gcs_core::brep::boolean::glued;
-use gcs_core::brep::build::{Profile,ProfileEdge};
-use gcs_core::brep::fillet::{roll,roll_varying,roll_varying_creased};
-use gcs_core::brep::geom::Frame;
+use gcs_core::brep::fillet::{joined,roll,roll_varying,roll_varying_creased};
 use gcs_core::brep::geom::tolerance;
 use gcs_core::brep::props::volume;
 use gcs_core::brep::topo::Brep;
-use std::f64::consts::{FRAC_1_SQRT_2,FRAC_PI_2,PI};
+use std::f64::consts::{FRAC_1_SQRT_2,PI};
 
 fn close(what: &str,got: f64,want: f64,within: f64) {
     assert!((got-want).abs() <= within*want.abs(),"{what}: {got} against {want} ({:e})",(got-want)/want);
@@ -96,33 +94,24 @@ fn a_radius_of_no_size_a_closed_rim_and_a_crease_off_the_run_are_refused() {
 /// each side and eased linearly to the corners' 4 at each end, and 4 round each corner. Each side
 /// is rolled with its radius creasing at its middle and cut off in the ball's section over each
 /// seam with a corner's arc, where `roll` stands its ball of 4 still; the eight pieces are glued
-/// at those sections into one ring, filled in at once. Its volume: each half side's sections
+/// at those sections into one ring (`fillet::joined`), filled in at once. Its volume: each half side's sections
 /// `(1 − π/4) r²` and each corner's eighth of the ball, `82296 − 3608π/3`; its area, the round's
 /// sections leaning as the radius runs, `17920 + 64π + 840 I`.
 #[test]
 fn a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms() {
-    let (half,corner,floor) = (25.,4.,6.);
+    // the pocket's half width, its corners' radius, its floor's height and the round at a side's middle
+    let (half,corner,floor,round) = (25.,4.,6.,6.);
     let straight = half-corner;
-    // the pocket's outline: each corner's quarter circle, then the side on to the next
-    let centres = [([straight,-straight],-FRAC_PI_2),([straight,straight],0.),([-straight,straight],FRAC_PI_2),
-        ([-straight,-straight],PI)];
-    let mut edges = Vec::new();
-    for k in 0..4 {
-        let ([x,y],a) = centres[k];
-        let frame = Frame::new([x,y,floor],[0.,0.,1.],[1.,0.,0.]);
-        edges.push(ProfileEdge::Arc {frame,r:corner,span:Some([a,a+FRAC_PI_2])});
-        let ([nx,ny],na) = centres[(k+1)%4];
-        edges.push(ProfileEdge::Line {a:[x+corner*(a+FRAC_PI_2).cos(),y+corner*(a+FRAC_PI_2).sin(),floor],
-            b:[nx+corner*na.cos(),ny+corner*na.sin(),floor]});
-    }
-    let outline = Profile {origin:[0.,0.,floor],normal:[0.,0.,1.],loops:vec![edges],names:Vec::new()};
-    let pocket = prism(&outline,0.,11.).unwrap();
+    let pocket = prism(&rounded_rectangle([-half;2],[half;2],corner,floor),0.,11.).unwrap();
     let mut part = combined(&block([-40.,-40.,0.],[40.,40.,16.]),&pocket,Op::Cut,0.).unwrap();
     // (a roll reads faces of one name as pieces of one face)
     for (i,f) in part.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
     let tol = tolerance(part.size());
     // t from a side's nearer end, read square to it
-    let radius = |p: [f64;3]| corner+2.*(straight-p[0].abs().min(p[1].abs()).min(straight))/straight;
+    let radius = |p: [f64;3]| {
+        let t = straight-p[0].abs().min(p[1].abs()).min(straight);
+        corner+(round-corner)*t/straight
+    };
     let sides = [[0.,-half,floor],[half,0.,floor],[0.,half,floor],[-half,0.,floor]];
     let c = straight+corner*FRAC_1_SQRT_2;
     let corners = [[c,-c,floor],[c,c,floor],[-c,c,floor],[-c,-c,floor]];
@@ -132,14 +121,12 @@ fn a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms() {
         pieces.push(roll_varying_creased(&part,sides[k],&radius,&[sides[k]],tol).unwrap().piece);
         pieces.push(roll(&part,corners[k],corner,tol).unwrap().piece);
     }
-    let bar = (2e-7*part.size()).max(8.*tol);
-    let mut ring = pieces[0].clone();
-    for p in &pieces[1..] { ring = glued(&ring,p,bar).unwrap(); }
-    ring.measure_tolerances();
+    let ring = joined(&pieces,tol).unwrap();
     let out = combined(&part,&ring,Op::Union,0.).unwrap();
     out.check(1e-7).unwrap();
     close("the volume",volume(&out),82296.-3608.*PI/3.,1e-10);
     let rule = gauss_legendre(20);
-    let lean = composite(&rule,0.,PI/2.,4,&|t: f64| (1.+4./441.*(1.-t.sin()-t.cos()).powi(2)).sqrt());
+    let k = (round-corner)/straight;
+    let lean = composite(&rule,0.,PI/2.,4,&|t: f64| (1.+k*k*(1.-t.sin()-t.cos()).powi(2)).sqrt());
     close("the area",total_area(&out),17920.+64.*PI+840.*lean,1e-10);
 }

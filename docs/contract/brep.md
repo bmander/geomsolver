@@ -1072,7 +1072,8 @@ at each crease (`canal_fitted`'s breaks): each stretch fitted on its own and joi
 crease a crease of the net and not a kink the fit halves its spans round (1083 poles a side where the
 fit round it took 1743). brep-bench's fillet/pocket-floor-round-eased-through-tighter-corners —
 four sides creased at their middles, four standing corners, the eight pieces glued at their
-sections into one ring (`boolean::glued`) and filled in at once — is its closed forms to 1e-10
+sections into one ring (`fillet::joined`, `boolean::glued` at the recipe's own bar for rolled
+pieces, `join_bar`) and filled in at once — is its closed forms to 1e-10
 (`varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`); filled in
 one at a time, two sides' canals, carried on along the floor past their contacts, are read as
 touching along a line and refused. Refused: a radius of no size anywhere along the edge, a run that

@@ -458,7 +458,8 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
                 // seam of the body's two faces meeting tangent only to its reading of tangent
                 // (#962), its two sections as far apart as they stand
                 let rolled_join = [i,k].iter().any(|&p| p >= first_rolled);
-                let mut bar = if rolled_join { (2e-7*chain.size().max(pieces[k].size())).max(8.*tol) } else { 8.*tol };
+                let size = chain.size().max(pieces[k].size());
+                let mut bar = if rolled_join { super::fillet::join_bar(size,tol) } else { 8.*tol };
                 if gap > 0. { bar = bar.max(8.*tol+2.*gap); }
                 chain = super::boolean::glued(&chain,&pieces[k],bar)
                     .ok_or("two pieces joined at a section share no face there")?;
