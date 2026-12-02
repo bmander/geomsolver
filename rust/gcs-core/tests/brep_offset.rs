@@ -116,6 +116,33 @@ fn a_cone_grown_caps_its_apex_with_a_ball() {
     close("grown",volume(&grown(&cone([0.,0.,0.],[0.,0.,1.],r,0.,h).unwrap(),d,Join::Round).unwrap()),want);
 }
 
+/// A box drawn `w × h` and drafted 2° down to `depth`, grown by 1 and by 5 (#1065: CTC-02's cavity
+/// opening refused with "a piece of a cylinder touches `near` … along no face of either").  The
+/// straight edge's tube was seamed by `Frame::about`'s x axis, a thousandth of a radian off the
+/// face it leaves; the face moved along its normal is tangent to the tube there, so that seam
+/// lay within tolerance of it.  The tube is seamed into the material now, away from both faces.
+/// Steiner's formula for a convex polytope: its volume, its area by `d`, each edge's length by
+/// its turn by `d²/2`, and the corners' whole ball.
+#[test]
+fn a_drafted_box_grown_is_steiners() {
+    let (w,h,depth,draft) = (350.,420.,100.,2f64.to_radians());
+    let section = Profile {names:vec![],origin:[0.;3],normal:[0.,0.,-1.],
+        loops:vec![poly(&[[0.,0.,0.],[0.,h,0.],[w,h,0.],[w,0.,0.]])]};
+    let b = gcs_core::brep::build::drafted(&section,0.,depth,draft).unwrap();
+    let (s,c) = (draft.sin(),draft.cos());
+    let (wb,hb) = (w-2.*depth*draft.tan(),h-2.*depth*draft.tan());
+    let v = depth/6.*(w*h+wb*hb+(w+wb)*(h+hb));
+    let area = w*h+wb*hb+(w+wb+h+hb)*depth/c;
+    // the walls' normals (c,0,−s) and (0,c,−s) turn by their angle along each slanted edge
+    let slant = (depth*depth+2.*(depth*draft.tan()).powi(2)).sqrt();
+    let turns = 2.*(w+h)*(PI/2.+draft)+2.*(wb+hb)*(PI/2.-draft)+4.*slant*(s*s).acos();
+    for d in [1.,5.] {
+        let g = grown(&b,d,Join::Round).unwrap();
+        g.check(1e-7).unwrap();
+        close("grown",volume(&g),v+area*d+turns*d*d/2.+4.*PI*d*d*d/3.);
+    }
+}
+
 /// The cylinder of radius `r` from `z = −h` up to the plane `z = x tan α` (brep-bench's
 /// offset/cylinder-cut-at-thirty-degrees-grown and slant-cut-cylinder-grown).
 fn cut_cylinder(r: f64,h: f64,alpha: f64) -> Brep {

@@ -1875,7 +1875,16 @@ fn holds_ball_by(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<u
         (c,crease_at(b,chain,c,e).map_or(reach,|k| distance(k,c).max(radius(i as f64/n as f64))))
     }).collect();
     let gap = stations.windows(2).map(|w| distance(w[0].0,w[1].0)+(w[0].1-w[1].1).abs()).fold(0.,f64::max);
-    let far = |p: V| stations.iter().all(|&(c,d)| distance(c,p) > d+gap+tol);
+    // (past an end where a face goes on tangent the piece is cut off at the section over the
+    // vertex, and the next piece takes on from there: what lies beyond that section, within its
+    // reach, is none of this piece's band — a pocket's floor round a corner rounded as tight as
+    // the ball, its edge with the side after the corner nearer the run's face than the ball's
+    // touch, #1065)
+    let cut_away = |p: V| ends.iter().flat_map(|s| &s.trim.cuts).any(|c| match c {
+        Cut::Section {o,reach,..} => c.kept(p) < -tol && distance(p,*o) <= *reach,
+        _ => false,
+    });
+    let far = |p: V| cut_away(p) || stations.iter().all(|&(c,d)| distance(c,p) > d+gap+tol);
     for k in 0..2 {
         let o = 1-k;
         let contact = |u: f64| { let (c,e) = frame_at(u); add(c,scale(e[k],radius(u))) };

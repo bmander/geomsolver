@@ -575,3 +575,79 @@ fn an_l_pockets_floor_rounded_wider_than_its_corners_is_refused_saying_why() {
         "{why}");
     assert!(why.contains("of radius 5mm where the round runs and tighter than the ball"), "{why}");
 }
+
+/// The plate 120 × 80 × 20 less the pocket `outline` (counter-clockwise) 10 deep, its corners
+/// rounded by `corners`, built straight from the kernel (every face named apart: a roll reads
+/// faces of one name as pieces of one face); and a point in the middle of each edge of the pocket's
+/// floor, each arc's and each wall's in turn.
+fn kernel_tray(outline: &[[f64; 2]], corners: &[f64]) -> (gcs_core::brep::topo::Brep, Vec<[f64; 3]>) {
+    use gcs_core::brep::boolean::{combined, Op};
+    use gcs_core::brep::build::{prism, Profile, ProfileEdge};
+    use gcs_core::brep::geom::Frame;
+    let n = outline.len();
+    let along = |a: [f64; 2], b: [f64; 2]| { let l = (b[0] - a[0]).hypot(b[1] - a[1]); [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+    // each corner's arc: where it leaves the wall before and meets the wall after, its centre and
+    // its span anticlockwise
+    let ends: Vec<([f64; 2], [f64; 2], [f64; 2], [f64; 2])> = (0..n).map(|k| {
+        let (p, big) = (outline[k], corners[k]);
+        let (d1, d2) = (along(outline[(k + n - 1) % n], p), along(p, outline[(k + 1) % n]));
+        let turn = (d1[0] * d2[1] - d1[1] * d2[0]).atan2(d1[0] * d2[0] + d1[1] * d2[1]);
+        let t = big * (0.5 * turn.abs()).tan();
+        let (s, e) = ([p[0] - d1[0] * t, p[1] - d1[1] * t], [p[0] + d2[0] * t, p[1] + d2[1] * t]);
+        let toward = if turn > 0.0 { [-d1[1], d1[0]] } else { [d1[1], -d1[0]] };
+        let c = [s[0] + toward[0] * big, s[1] + toward[1] * big];
+        let (a0, a1) = ((s[1] - c[1]).atan2(s[0] - c[0]), (e[1] - c[1]).atan2(e[0] - c[0]));
+        let mut span = if (a1 - a0).rem_euclid(2.0 * PI) > PI { [a1, a0] } else { [a0, a1] };
+        if span[1] < span[0] { span[1] += 2.0 * PI; }
+        (s, e, c, span)
+    }).collect();
+    let (floor, mut edges, mut rim) = (10.0, Vec::new(), Vec::new());
+    for k in 0..n {
+        let (_, e, c, span) = ends[k];
+        let frame = Frame::new([c[0], c[1], floor], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        edges.push(ProfileEdge::Arc { frame, r: corners[k], span: Some(span) });
+        let m = 0.5 * (span[0] + span[1]);
+        rim.push([c[0] + corners[k] * m.cos(), c[1] + corners[k] * m.sin(), floor]);
+        let s = ends[(k + 1) % n].0;
+        edges.push(ProfileEdge::Line { a: [e[0], e[1], floor], b: [s[0], s[1], floor] });
+        rim.push([0.5 * (e[0] + s[0]), 0.5 * (e[1] + s[1]), floor]);
+    }
+    let up = [0.0, 0.0, 1.0];
+    let pocket = prism(&Profile { origin: [0.0, 0.0, floor], normal: up, loops: vec![edges], names: vec![] }, 0.0, 11.0)
+        .unwrap();
+    let plate = crate::brep::block([-60.0, -40.0, 0.0], [60.0, 40.0, 20.0]);
+    let mut b = combined(&plate, &pocket, Op::Cut, 0.0).unwrap();
+    for (i, f) in b.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
+    (b, rim)
+}
+
+/// **A pocket's floor rolled round obtuse corners as tight as the ball** (#1065's first item, NIST
+/// CTC-04's top pockets): its outline turning 30° at one corner and 150° the other way at another,
+/// every corner rounded 5, its floor's rim rolled 5 and 4 by `fillet::roll`, edge by edge against
+/// the part as it stands.  Past each wall's end the ball's piece is cut off at the section over the
+/// vertex where the wall goes on tangent into the corner's arc, and what lies beyond that section
+/// is the next piece's: the floor's edge with the wall after a corner turning little stands nearer
+/// the wall than the ball's touch, and was read as an edge entering the band, the floor refused as
+/// too short for a ball that fits.  The fill is the closed form's.
+#[test]
+fn a_pocket_floor_rolled_round_obtuse_corners_as_tight_as_its_ball_is_built() {
+    use gcs_core::brep::boolean::{combined, Op};
+    use gcs_core::brep::fillet::roll;
+    use gcs_core::brep::geom::tolerance;
+    let s = PI / 6.0;
+    let p2 = [20.0 - 20.0 * s.sin(), 5.0 + 20.0 * s.cos()];
+    let p4 = [-5.0 - 15.0 * s.cos(), p2[1] + 15.0 * s.sin()];
+    let outline = [[20.0, -15.0], [20.0, 5.0], p2, [-5.0, p2[1]], p4, [-30.0, p4[1]], [-30.0, -15.0]];
+    let corners = [5.0; 7];
+    let (part, rim) = kernel_tray(&outline, &corners);
+    for r in [5.0, 4.0] {
+        let tol = tolerance(part.size());
+        let rounds: Vec<_> = rim.iter().map(|&at| roll(&part, at, r, tol).unwrap_or_else(|e| panic!("{at:?} r {r}: {e}")))
+            .collect();
+        let b = rounds.iter().fold(part.clone(), |b, round| {
+            assert!(round.concave);
+            combined(&b, &round.piece, Op::Union, 0.0).unwrap()
+        });
+        close(props::volume(&b), tray_volume(&outline, &corners, r, false));
+    }
+}

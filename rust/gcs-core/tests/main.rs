@@ -84,6 +84,7 @@ mod correspondence;
 mod countersink;
 mod crease;
 mod crown_regions;
+mod ctc_booleans;
 mod curve;
 mod curve_contact;
 mod curve_membership;

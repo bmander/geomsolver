@@ -287,6 +287,7 @@ pub fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: 
         // settled across: Newton on ∂f/∂n along n
         let settle = |uv: Uv,n: [f64;2]| -> Option<(Uv,f64,[f64;2],[f64;2],f64)> {
             let mut uv = uv;
+            let mut before = f64::INFINITY;
             for _ in 0..30 {
                 let (_,g,m,k) = metric_jet(a,b,uv,h);
                 let (l,vs) = eigen(m);
@@ -297,6 +298,12 @@ pub fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: 
                 let t = -slope/l[0];
                 uv = [uv[0]+t*nn[0]/k[0],uv[1]+t*nn[1]/k[1]];
                 if t.abs() <= 1e-12*size { break }
+                // (a step no shorter than half the one before is Newton's at the rounding of `f`'s
+                // differences, not converging: a sheet's distance read through a numerical foot is
+                // placed no better, and stepped on to the thirtieth it cost a ridge of a canal
+                // against a torus eleven seconds, #1065)
+                if t.abs() >= 0.5*before && t.abs() < 1e-6*size { break }
+                before = t.abs();
             }
             let (v,g,m,_) = metric_jet(a,b,uv,h);
             let (l,vs) = eigen(m);
@@ -523,19 +530,30 @@ pub fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,tol: f64)
         // (round a period the box spans whole: a crossing beside a ridge on its seam is inside)
         let at = |t: f64| wrapped(a,d,[uv[0]+t*n[0]/sp[0],uv[1]+t*n[1]/sp[1]]);
         let g = |t: f64| f(a,b,at(t));
-        let dt = 1e-6*reach.max(1e-12);
-        let dg = |t: f64| (g(t+dt)-g(t-dt))/(2.*dt);
+        // `f` and its slope along `n` read together, the slope the other surface's gradient along
+        // the way `at` runs: one foot, where a sheet's distance is read through a numerical one, and
+        // no difference of its rounding over a step a millionth of the reach (#1065)
+        let gd = |t: f64| {
+            let (p,su,sv) = a.d1(at(t));
+            let (v,grad) = b.side(p);
+            (v,dot(grad,add(scale(su,n[0]/sp[0]),scale(sv,n[1]/sp[1]))))
+        };
         // f along n is the fold's parabola to second order: its slopes and curvature bounded
-        // over the reach by its own, doubled, and the variation read across it
-        let samples: Vec<f64> = (0..=16).map(|i| { let t = -reach+2.*reach*i as f64/16.; (g(t+dt)-2.*g(t)+g(t-dt))/(dt*dt) }).collect();
-        let bend = samples.iter().fold(kappa.abs(),|m,&x| m.max(x.abs()))*2.;
-        let d0 = dg(0.).abs();
+        // over the reach by its own, doubled, and the variation read across it — each a second
+        // difference across the samples' own spacing, an eighth of the reach: `f` reads a sheet
+        // through a numerical foot, whose rounding over a step a millionth of the reach, squared,
+        // swamped the curvature — a bend a thousand times the fold's, which parted each stretch
+        // down to the width (#1065)
+        let h2 = reach/8.;
+        let grid: Vec<f64> = (0..=18).map(|i| g(-reach-h2+h2*i as f64)).collect();
+        let bend = grid.windows(3).map(|w| (w[0]-2.*w[1]+w[2])/(h2*h2)).fold(kappa.abs(),|m,x| m.max(x.abs()))*2.;
+        let d0 = gd(0.).1.abs();
         let bound = |x0: f64,x1: f64| [bend*x0.abs().max(x1.abs())+d0,bend];
         // (a fold of two surfaces' meeting, not a curve against a surface: `f` reads the other
         // surface's signed distance, a sheet's through a numerical foot that no interval encloses,
         // so its bounds are measured from its own samples and read as hand bounds are — `Bounded`,
         // named so; a meeting's crossing beside a fold is a march's, refined by the trace after)
-        let (at_,value) = (|t: f64| (g(t),dg(t)),|t: f64| crate::util::interval::Iv::point(g(t)));
+        let (at_,value) = (|t: f64| gd(t),|t: f64| crate::util::interval::Iv::point(g(t)));
         let fold = crate::util::isolate::Parts {at:&at_,value:&value,slope:&|_,_| crate::util::interval::Iv::ANY};
         let roots = crate::util::isolate::roots_by(&crate::util::isolate::Bounded(&bound),crate::util::meter::Stage::Ray,&fold,
             [-reach,reach],tol*1e-3,&|t| g(t).abs() <= tol).unwrap_or_default();
@@ -684,7 +702,10 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
     // (refused as before where a seed the march does not settle stands on the meeting itself — on
     // both surfaces, held by no branch: a branch is there that nothing read — or where there was
     // nothing to read past; a seed off either patch, or beside the meeting, holds none)
-    let on_both = |p: V| [a,b].iter().all(|s| distance(s.point(s.inverse(p)),p) <= 8.*tol);
+    // (on each patch: a seed on both surfaces past either box — where two faces of one surface are
+    // read against the other, a seed of the one at its own touch is on the other's surface past its
+    // box — is no point of this meeting, #1065)
+    let on_both = |p: V| [(a,da),(b,db)].iter().all(|&(s,d)| distance(s.point(s.inverse(p)),p) <= 8.*tol && in_box(s,d,p,tol));
     let stuck: Vec<V> = left.into_iter().filter(|&p| on_both(p) && !on_a_branch(a,b,&branches,p,tol)).collect();
     if super::debug() { eprintln!("brep: past a shallow refusal of a {} and a {}: {known} known, {} branches now, {} seeds free, {} stuck on the meeting",
         a.kind(),b.kind(),branches.branches().len(),free.len(),stuck.len()) }

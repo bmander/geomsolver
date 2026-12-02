@@ -581,7 +581,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             // a solid's points within `d` of the edge are all of the tube; where the tube cannot be
             // built (it would fold where the edge turns tighter than `d`), the sector its faces'
             // normals span, which is all of it a point nearest the edge stands in
-            Join::Round if of == Of::Solid => tube(c,e.t,d).or_else(|no| match no {
+            Join::Round if of == Of::Solid => tube(c,e.t,d,Some(scale(add(crease.normals[0],crease.normals[1]),-side.sign()))).or_else(|no| match no {
                 Tubeless::Folds(why) => sectors(b,[fa,fb],side,c,e.t,d,closed,true).map_err(|w| format!("{why}; nor its faces' sector: {w}")),
                 Tubeless::Not(why) => Err(why),
             }),
@@ -683,12 +683,22 @@ fn polygon(c: &[V],tol: f64) -> Vec<ProfileEdge> {
 
 /// The tube of radius `d` about the stretch `t` of the curve `c`, its ends flat (square to the
 /// curve): a cylinder about a line, a torus's stretch about a circle (cut at the axis where it is
-/// wider than the circle).
-fn tube(c: &Curve,t: [f64;2],d: f64) -> Result<Brep,Tubeless> {
+/// wider than the circle).  A cylinder's seam runs along the way `seam` turns from the line where
+/// one is given (square to it, else as `disc` frames it): an edge's tube is seamed into the
+/// material its faces' normals turn from, clear of the rulings where its moved faces touch it.
+/// Framed as a disc is, square to a drafted edge, the seam stood a thousandth of a radian off a
+/// face's normal, within the tolerance of the moved face all along it, and the Booleans laid the
+/// two as touching where they are tangent (#1065).
+fn tube(c: &Curve,t: [f64;2],d: f64,seam: Option<V>) -> Result<Brep,Tubeless> {
     match *c {
         Curve::Line {..} => {
             let (a,z) = (c.point(t[0]),c.point(t[1]));
-            prism(&disc(a,unit(sub(z,a)),d),0.,distance(a,z)).map_err(Tubeless::Not)
+            let axis = unit(sub(z,a));
+            let section = match seam.map(|s| sub(s,scale(axis,dot(s,axis)))).filter(|s| norm(*s) > 1e-6) {
+                Some(x) => profile(a,axis,vec![vec![ProfileEdge::Arc {frame:Frame::new(a,axis,x),r:d,span:None}]]),
+                None => disc(a,axis,d),
+            };
+            prism(&section,0.,distance(a,z)).map_err(Tubeless::Not)
         }
         Curve::Circle(f,r) => {
             let e = add(scale(f.x,t[0].dcos()),scale(f.y,t[0].dsin()));
@@ -1425,9 +1435,9 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
         let middle = Curve::Circle(tf,big);
         let (near,far) = (radii[0].min(radii[1]),radii[0].max(radii[1]));
         if far > big+tol && !reach.cut_at_axis { return Err("its sweep passes the axis of its torus".into()) }
-        let outer = tube(&middle,[u0,u0+span],far).map_err(String::from)?;
+        let outer = tube(&middle,[u0,u0+span],far,None).map_err(String::from)?;
         if near <= tol { return Ok(Some(outer)) }
-        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near).map_err(String::from)?,Op::Cut,0.).map_err(|e| e.msg)?))
+        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None).map_err(String::from)?,Op::Cut,0.).map_err(|e| e.msg)?))
     }
     // the section's frame turns about the profile's normal, `z × e`, so its `y` is the axis's
     // opposite: the surface's `v` is the arc's `−v`
