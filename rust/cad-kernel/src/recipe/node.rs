@@ -150,6 +150,13 @@ pub struct Swept { pub tool: i64,pub path: crate::trajectory::Trajectory,pub rol
 #[derive(Clone)]
 pub struct Given { pub brep: std::sync::Arc<crate::topo::Brep>,pub digest: u64,pub by: V }
 
+impl Given {
+    /// `brep` given where it stands, known by its digest (`plan::digest`).
+    pub fn of(brep: std::sync::Arc<crate::topo::Brep>) -> Given {
+        Given {digest:super::plan::digest(&brep),brep,by:[0.;3]}
+    }
+}
+
 impl std::fmt::Debug for Given {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f,"Given {{ digest: {:016x}, faces: {} }}",self.digest,self.brep.faces.len())

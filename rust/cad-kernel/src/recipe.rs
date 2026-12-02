@@ -524,8 +524,12 @@ fn beside(a: &Brep,b: &Brep,floor: f64) -> Built {
 /// bounds it — in that order, as the native host combines them; then what reads the faces that
 /// makes (a round's fills, then its cuts: the stratum, #183 F6), where `n` lists them.
 fn body(n: &Body,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64,strata: &mut Strata) -> Built {
-    let stock = || built.get(&n.stock).cloned().ok_or_else(|| KernelError::from("recipe: `stock` not built before its user"));
-    body_by(n,built_names,floor,strata,&mut || stock(),&mut |x,_,_| fetched(built,x))
+    body_by(n,built_names,floor,strata,&mut || stock(built,n),&mut |x,_,_| fetched(built,x))
+}
+
+/// Body `n`'s stock as `built` holds it.
+fn stock(built: &BTreeMap<i64,Brep>,n: &Body) -> Result<Brep,KernelError> {
+    built.get(&n.stock).cloned().ok_or_else(|| KernelError::from("recipe: `stock` not built before its user"))
 }
 
 /// An operand `built` holds, as a body's sets fetch it (`combined_sets_by`).
@@ -535,7 +539,7 @@ fn fetched(built: &BTreeMap<i64,Brep>,x: i64) -> Result<Fetched<'_>,KernelError>
 
 /// **What a body's step is handed for an operand** (#1068): the operand built (whole, or within the
 /// region the step asked it in, `plan`), or the step itself answered — the body so far with the
-/// operand applied, by a rule fused over the two (`plan::Rule::fused`).
+/// operand applied, by a rule fused over the two (`plan::Rule::Pieces`, `Arrangement`).
 pub(crate) enum Fetched<'b> { Operand(std::borrow::Cow<'b,Brep>),Done(Brep) }
 
 /// `body`, its stock and its operands fetched as a build hands them: `stock` the stock as the
@@ -560,8 +564,7 @@ pub(crate) fn body_by<'b,E: From<KernelError>>(n: &Body,built_names: &BTreeMap<i
 /// offer a body's stratum (`solid::exact`) builds it by.
 pub fn written(n: &Body,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64,strata: &mut Strata)
     -> Result<std::sync::Arc<Stratum>,KernelError> {
-    let stock = || built.get(&n.stock).cloned().ok_or_else(|| KernelError::from("recipe: `stock` not built before its user"));
-    written_by(n,built_names,floor.max(n.floor),strata,&mut || stock(),&mut |x,_,_| fetched(built,x))
+    written_by(n,built_names,floor.max(n.floor),strata,&mut || stock(built,n),&mut |x,_,_| fetched(built,x))
 }
 
 /// `written`, its stock and operands fetched as a build hands them (`body_by`).

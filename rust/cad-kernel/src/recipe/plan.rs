@@ -61,8 +61,6 @@
 //! never a clock, the same on every run and every core.
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::Arc;
-#[allow(unused_imports)]
-use crate::util::fmath::Det;
 use crate::boolean::Op;
 use crate::geom::{Rigid,V};
 use crate::swept::closed::{self,Reaches,Unbuilt};
@@ -144,7 +142,7 @@ impl Region {
     pub fn carried(&self,m: &Rigid) -> Region {
         Region {bounds:self.bounds.iter().map(|b| match b {
             Bound::Box(lo,hi) => {
-                let (lo,hi) = crate::geom::hull(closed::corners_of((*lo,*hi)).into_iter().map(|c| m.point(c)));
+                let (lo,hi) = crate::geom::boxed(&crate::affine::Affine::of_rigid(m),(*lo,*hi));
                 Bound::Box(lo,hi)
             }
             Bound::Of(s) => Bound::Of(Arc::new(s.moved(m))),
@@ -174,14 +172,13 @@ impl Reaches for Region {
     }
     fn radial(&self,o: V,z: V) -> f64 {
         self.bounds.iter().map(|b| match b {
-            Bound::Box(l,h) => closed::corners_of((*l,*h)).into_iter().map(|c| crate::geom::off_axis(c,o,z)).fold(0.,f64::max),
+            Bound::Box(l,h) => closed::box_radial((*l,*h),o,z),
             Bound::Of(s) => closed::radial_reach(s,o,z),
         }).fold(f64::INFINITY,f64::min)
     }
     fn axial(&self,o: V,z: V) -> [f64;2] {
         self.bounds.iter().map(|b| match b {
-            Bound::Box(l,h) => closed::corners_of((*l,*h)).into_iter().map(|c| crate::util::space::dot(crate::util::space::sub(c,o),z))
-                .fold([f64::INFINITY,f64::NEG_INFINITY],|[a,b],x| [a.min(x),b.max(x)]),
+            Bound::Box(l,h) => closed::box_axial((*l,*h),o,z),
             Bound::Of(s) => closed::axial_span(s,o,z),
         }).fold([f64::NEG_INFINITY,f64::INFINITY],|[a,b],[c,d]| [a.max(c),b.min(d)])
     }
@@ -192,15 +189,8 @@ impl Reaches for Region {
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
 pub enum Rule { Pieces,Arrangement,Shadow,Clip,ReachTrim }
 
-impl Rule {
-    /// Every rule, in the order they are asked.
-    pub const ORDER: [Rule;5] = [Rule::Pieces,Rule::Arrangement,Rule::Shadow,Rule::Clip,Rule::ReachTrim];
-    /// Whether it answers a body's step and the operand at once, never building the operand.
-    pub fn fused(self) -> bool { matches!(self,Rule::Pieces | Rule::Arrangement) }
-}
-
 /// How a node's request was answered.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
 pub enum By {
     /// By the node's own road (a sweep's, the door's).
     Own,
@@ -284,11 +274,10 @@ impl<'r> Plan<'r> {
     pub fn new(recipe: &'r Recipe,mode: Mode) -> Plan<'r> {
         let of: BTreeMap<i64,&Named> = recipe.nodes.iter().map(|n| (n.id,n)).collect();
         let called = recipe.nodes.iter().map(|n| (n.id,n.called())).collect();
-        let mut plan = Plan {recipe,of,called,mode,floor:0.,named:true,budget:closed::BUDGET,routes:BTreeMap::new(),
+        let ids = super::identities(recipe);
+        let mut plan = Plan {recipe,of,called,mode,floor:0.,named:true,budget:closed::BUDGET,routes:routes(recipe),
             asked:BTreeMap::new(),whole:BTreeMap::new(),same:BTreeMap::new(),within:BTreeMap::new(),door:BTreeMap::new(),
-            closed:BTreeMap::new(),strata:Strata::new(),ids:super::identities(recipe),taken:Vec::new()};
-        plan.strata = Strata::by(plan.ids.clone());
-        plan.routes = routes(recipe);
+            closed:BTreeMap::new(),strata:Strata::by(ids.clone()),ids,taken:Vec::new()};
         plan.asked = plan.asks();
         plan
     }
@@ -358,12 +347,14 @@ impl<'r> Plan<'r> {
             return Ok(b)
         }
         let whole = self.asked.get(&id).copied().unwrap_or(true);
-        let request = if whole { Request::Whole } else { request };
+        let mut request = if whole { Request::Whole } else { request };
+        if let Request::Within(r) = &request { if r.empty() { return Ok(Brep::default()) } }
+        let named = *self.of.get(&id).ok_or_else(|| self.refusal(id,Why::Kernel("recipe: a node read before it is written".into())))?;
+        // (what a region does not narrow is built whole, once, whatever region its readers ask)
+        if !self.narrows(id) { request = Request::Whole }
         if let Request::Within(r) = &request {
-            if r.empty() { return Ok(Brep::default()) }
             if let Some((_,b)) = self.within.get(&(identity,r.key())) { return Ok(b.clone()) }
         }
-        let named = *self.of.get(&id).ok_or_else(|| self.refusal(id,Why::Kernel("recipe: a node read before it is written".into())))?;
         let b = self.node(named,&request)?;
         let b = if self.named { self.name(named,b) } else { b };
         match request {
@@ -371,6 +362,16 @@ impl<'r> Plan<'r> {
             Request::Within(r) => { self.within.insert((identity,r.key()),(r,b.clone())); }
         }
         Ok(b)
+    }
+
+    /// Whether node `id` built within a region can be less than it whole: a body, a sweep, a
+    /// placement of either.
+    fn narrows(&self,id: i64) -> bool {
+        match self.of.get(&id).map(|n| &n.node) {
+            Some(Node::Body(_) | Node::Swept(_)) => true,
+            Some(Node::Placed {source,..}) => self.narrows(*source),
+            _ => false,
+        }
     }
 
     /// Node `id`'s identity, else its id.
@@ -433,6 +434,10 @@ impl<'r> Plan<'r> {
         if self.mode == Mode::Planned && op == Op::Cut {
             if let Some(done) = self.fused(id,x,solid)? { return Ok(Fetched::Done(done)) }
         }
+        // (the body so far a region only where the operand is asked within one and can be narrowed)
+        if self.asked.get(&x).copied().unwrap_or(true) || !self.narrows(x) {
+            return Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,Request::Whole)?)))
+        }
         let mut region = Region::of(solid.clone());
         if let Request::Within(r) = request { region = region.met(r) }
         Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,Request::Within(region))?)))
@@ -460,7 +465,7 @@ impl<'r> Plan<'r> {
         };
         let tool = self.eval(s.tool,Request::Whole)?;
         let tool = if self.named { self.tool_named(&tool,s.tool,x) } else { tool };
-        let blank = match &m { Some(m) => solid.moved(&m.inverse()),None => solid.clone() };
+        let blank = match &m { Some(m) => std::borrow::Cow::Owned(solid.moved(&m.inverse())),None => std::borrow::Cow::Borrowed(solid) };
         let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(&tool));
         for rule in [Rule::Pieces,Rule::Arrangement] {
             let answer = match rule {
@@ -497,19 +502,19 @@ impl<'r> Plan<'r> {
         let tool = self.eval(s.tool,Request::Whole)?;
         let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(&tool));
         if let (Mode::Planned,Request::Within(r)) = (self.mode,request) {
-            // the closed class's refusal by what the tool is, under a constant twist: the contact's
-            // road's tools (read off the tool and the motion, or as the arrangement declined)
-            let contact = s.path.screw().is_some() && match self.closed.get(&id) {
-                Some(_) => true,
-                None => matches!(closed::reads(&tool,&s.path),Err(Unbuilt::Curved {..} | Unbuilt::Folded {..})),
+            // the closed class's refusal by what the tool is (as the arrangement declined it, or read
+            // off the tool and the motion under a constant twist), read once
+            let refused = match self.closed.get(&id) {
+                Some(u) => Some(u.clone()),
+                None if s.path.screw().is_some() => closed::reads(&tool,&s.path).err()
+                    .filter(|u| matches!(u,Unbuilt::Curved {..} | Unbuilt::Folded {..})),
+                None => None,
             };
-            // whether its sheet folds (as the arrangement declined it, or read off the tool and the
-            // motion): past a fold the contact's image in the shadow's plane turns at cusps, which
-            // the shadow's fitted pieces do not hold to its bar
-            let folded = match self.closed.get(&id) {
-                Some(u) => matches!(u,Unbuilt::Folded {..}),
-                None => s.path.screw().is_some() && matches!(closed::reads(&tool,&s.path),Err(Unbuilt::Folded {..})),
-            };
+            // under a constant twist, the contact's road's tools
+            let contact = s.path.screw().is_some() && refused.is_some();
+            // whether its sheet folds: past a fold the contact's image in the shadow's plane turns at
+            // cusps, which the shadow's fitted pieces do not hold to its bar
+            let folded = matches!(refused,Some(Unbuilt::Folded {..}));
             for rule in [Rule::Shadow,Rule::Clip,Rule::ReachTrim] {
                 let answer = match rule {
                     Rule::Shadow if folded => Answer::Declined,
@@ -519,8 +524,7 @@ impl<'r> Plan<'r> {
                         // (its first step the sweep's own road for such a tool: its refusal the node's)
                         Answer::Refused(u) if !matches!(u,Unbuilt::Budget {..} | Unbuilt::Wrong {..}) => {
                             if crate::debug() { eprintln!("plan: the contact's road refused too: {u:?}") }
-                            let own = self.closed.get(&id).cloned().or_else(|| closed::reads(&tool,&s.path).err()).unwrap_or(u);
-                            Answer::Refused(own)
+                            Answer::Refused(refused.clone().unwrap_or(u))
                         }
                         a => a,
                     },
@@ -550,12 +554,11 @@ impl<'r> Plan<'r> {
     /// A rule's answer that may not apply (`None`): declined then, and where it refuses by what it
     /// reads; a build past its budget or judged wrong refused as it is.
     fn metered_option(&self,f: impl FnOnce() -> Option<Result<Brep,Unbuilt>>) -> Answer {
-        let mut applied = true;
-        let out = closed::metered(self.budget,|| f().unwrap_or_else(|| { applied = false; Err(Unbuilt::Motion) }));
-        match out {
+        // (a rule that does not apply answers `Motion`, declined as any other refusal by what it reads)
+        match closed::metered(self.budget,|| f().unwrap_or(Err(Unbuilt::Motion))) {
             Ok(b) => Answer::Built(b),
             Err(u @ (Unbuilt::Budget {..} | Unbuilt::Wrong {..})) => Answer::Refused(u),
-            Err(_) => { let _ = applied; Answer::Declined }
+            Err(_) => Answer::Declined,
         }
     }
 
@@ -679,7 +682,7 @@ pub fn cut_by_sweep(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar
 /// sweep, and the body cutting it (nodes 0 to 3, the body the root).
 pub fn cut_recipe(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64) -> Recipe {
     let leaf = |id: i64,name: &str,b: &Brep| Named {id,name:name.into(),said:None,
-        node:Node::Given(super::Given {brep:Arc::new(b.clone()),digest:digest(b),by:[0.;3]})};
+        node:Node::Given(super::Given::of(Arc::new(b.clone())))};
     Recipe {root:3,nodes:vec![leaf(0,"blank",blank),leaf(1,"tool",tool),
         Named {id:2,name:"swept".into(),said:None,node:Node::Swept(Swept {tool:1,path:path.clone(),roll,bar,tol})},
         Named {id:3,name:"cut".into(),said:None,node:Node::Body(Body {stock:0,cut:vec![2],floor:tol,..Default::default()})}]}
@@ -703,10 +706,3 @@ pub fn answered(taken: &[Taken]) -> BTreeMap<By,BTreeSet<i64>> {
     out
 }
 
-impl PartialOrd for By { fn partial_cmp(&self,o: &By) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
-impl Ord for By {
-    fn cmp(&self,o: &By) -> std::cmp::Ordering {
-        let k = |b: &By| match b { By::Own => None,By::Rule(r) => Some(*r) };
-        k(self).cmp(&k(o))
-    }
-}

@@ -164,7 +164,7 @@ impl Solid {
     fn lowered(&self,nodes: &mut Vec<Named>,ids: &mut std::collections::BTreeMap<usize,i64>) -> Result<i64,Refusal> {
         let key = Arc::as_ptr(&self.0) as usize;
         if let Some(&id) = ids.get(&key) { return Ok(id) }
-        let given = |b: Arc<Brep>| Node::Given(recipe::Given {digest:plan::digest(&b),brep:b,by:[0.;3]});
+        let given = |b: Arc<Brep>| Node::Given(recipe::Given::of(b));
         let (kind,node) = match &self.0.node {
             Kind::Leaf(b) => ("leaf",given(b.clone())),
             Kind::Primitive(what,build) => {

@@ -25,20 +25,8 @@ type V = [f64;3];
 
 use crate::brep::{block,total_area as area};
 
-/// A slide by `d` from `o` over the roll [0, τ].
-fn slide(o: V,d: V) -> Trajectory {
-    let l = gcs_core::space::norm(d);
-    Trajectory::Twist(Screw {origin:o,axis:d.map(|x| x/l),ratio:0.,advance:l})
-}
-
-/// The closed polygon through `points` as a profile of lines, its normal by Newell's rule.
-fn polygon(points: &[V]) -> gcs_core::brep::build::Profile {
-    use gcs_core::space::{add,cross,unit};
-    let n = points.len();
-    let normal = (0..n).fold([0.;3],|s,k| add(s,cross(points[k],points[(k+1)%n])));
-    let edges = (0..n).map(|k| gcs_core::brep::build::ProfileEdge::Line {a:points[k],b:points[(k+1)%n]}).collect();
-    gcs_core::brep::build::Profile {origin:points[0],normal:unit(normal),loops:vec![edges],names:Vec::new()}
-}
+use crate::swept_rings::polygon;
+use crate::swept_through::slide;
 
 /// A case: a blank, a tool, its motion and roll, built at the tolerance of their size.
 struct Case { name: &'static str,blank: Brep,tool: Brep,path: Trajectory,roll: [f64;2] }
@@ -144,11 +132,10 @@ fn same_set(a: &Brep,b: &Brep,rel: f64,what: &str) {
     let (lo,hi): (V,V) = (std::array::from_fn(|k| l1[k].min(l2[k])),std::array::from_fn(|k| h1[k].max(h2[k])));
     let tol = tolerance(a.size().max(b.size()));
     let (la,lb) = (Located::new(a,tol),Located::new(b,tol));
-    let mut seed: u64 = 0x9e3779b97f4a7c15;
-    let mut next = || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 11) as f64/(1u64 << 53) as f64 };
+    let mut rng = gcs_core::rng::Rng::new(1068);
     let (mut read,mut inside) = (0,0);
     for _ in 0..2000 {
-        let p: V = std::array::from_fn(|k| lo[k]+(hi[k]-lo[k])*next());
+        let p: V = std::array::from_fn(|k| rng.uniform(lo[k],hi[k]));
         let (x,y) = (la.solid_place(p),lb.solid_place(p));
         if x == Place::On || y == Place::On { continue }
         assert_eq!(x,y,"{what}: {p:?} read {x:?} in one and {y:?} in the other");
@@ -171,8 +158,8 @@ fn rules(taken: &[plan::Taken]) -> (BTreeSet<Rule>,bool) {
 fn a_swept_node_asked_whole_is_its_doors_solid() {
     let c = bar_swung_partway();
     let tol = c.tol();
-    let leaf = Named {id:0,name:"tool".into(),said:None,node:Node::Given(gcs_core::brep::recipe::Given {
-        brep:std::sync::Arc::new(c.tool.clone()),digest:plan::digest(&c.tool),by:[0.;3]})};
+    let leaf = Named {id:0,name:"tool".into(),said:None,node:Node::Given(gcs_core::brep::recipe::Given::of(
+        std::sync::Arc::new(c.tool.clone())))};
     let swept = Named {id:1,name:"swept".into(),said:None,node:Node::Swept(Swept {tool:0,path:c.path.clone(),roll:c.roll,bar:None,tol})};
     let recipe = Recipe {root:1,nodes:vec![leaf,swept]};
     for mode in [Mode::Planned,Mode::Plain] {

@@ -59,21 +59,24 @@ pub const BAR_SHARE: f64 = 1e-3;
 /// alone (its own road, `whole`), or as the operand of `boolean::combined`, which plans the cut —
 /// the sweep asked only for what the blank can reach, or the cut answered at once by a rule.
 pub fn sweep(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<crate::graph::Solid,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
-    if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
-    let bar = bar(tool);
-    if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed("the membership bar is not a length".into())) }
+    barred(tool,roll)?;
     crate::graph::Solid::swept(&crate::graph::Solid::leaf(tool.clone()),path,roll,tol)
 }
 
 /// **The closed solid `tool` sweeps under `path` over `roll`, built now**, whole, by the door's
 /// roads (the sweep's own road, which the plan asks where no rule applies).
 pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
+    closed::closed(tool,path,roll,barred(tool,roll)?,tol)
+}
+
+/// The door's bar for `tool` (`bar`), refused by what is cheap and reads nothing else: a tool with
+/// no face, a roll that is not finite, a tool too small to bar.
+fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
     if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
     if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
     let bar = bar(tool);
     if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed("the membership bar is not a length".into())) }
-    closed::closed(tool,path,roll,bar,tol)
+    Ok(bar)
 }
 
 /// **How finely the door meshes `tool` for membership**: `BAR_SHARE` of the least radius it

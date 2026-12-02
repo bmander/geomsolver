@@ -309,7 +309,7 @@ enum Cutter { Plane(Plane),
 /// motion and solid in one set of units, built to `tol`; membership read on the tool meshed within
 /// `bar`.
 pub fn closed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
-    built(tool,path,roll,bar,tol,None)
+    closed_within(tool,path,roll,bar,tol,BUDGET)
 }
 
 /// **The solid `tool` sweeps under `path` over `roll` cut from `blank`** (#699 C on #735's one
@@ -626,12 +626,6 @@ pub fn cut_from_within(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],
     crate::recipe::plan::cut_by_sweep(blank,tool,path,roll,Some(bar),tol,budget)
 }
 
-/// `closed` over a box holding the sweep, within `BUDGET`.
-fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
-    debug_assert!(blank.is_none(),"a sweep cut from a blank is planned (`recipe::plan`)");
-    metered(BUDGET,|| build(tool,path,roll,bar,tol))
-}
-
 /// `f` with a meter counting its work against `budget` (`util::meter`): a build past it refused by
 /// the stage that ran away, whatever else it ended in, and its profile printed where
 /// `SOLVENT_SWEEP_PROFILE` is set (#777 V4). The sweep's own road and each rule's answer
@@ -889,7 +883,7 @@ pub(crate) fn clipped_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f6
 pub(crate) fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
     use crate::geom::{about_axis,off_axis};
     let radial = |p: V| off_axis(p,o,z);
-    let corners = |x: crate::geom::Box3| corners_of(x).into_iter().map(radial).fold(0.,f64::max);
+    let corners = |x: crate::geom::Box3| box_radial(x,o,z);
     let bounds = b.bounds();
     let tol = 1e-9*(1.+crate::util::space::distance(bounds.0,bounds.1));
     let coaxial = |f: &Frame| about_axis(f,o,z,tol);
@@ -972,8 +966,16 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
 }
 
 /// The span along the line through `o` along the unit `z` that `b`'s box holds.
-pub(crate) fn axial_span(b: &Brep,o: V,z: V) -> [f64;2] {
-    corners_of(b.bounds()).into_iter().map(|c| dot(sub(c,o),z)).fold([f64::INFINITY,f64::NEG_INFINITY],|[l,h],x| [l.min(x),h.max(x)])
+pub(crate) fn axial_span(b: &Brep,o: V,z: V) -> [f64;2] { box_axial(b.bounds(),o,z) }
+
+/// The span along `z` from `o` of the box `x`'s corners.
+pub(crate) fn box_axial(x: crate::geom::Box3,o: V,z: V) -> [f64;2] {
+    corners_of(x).into_iter().map(|c| dot(sub(c,o),z)).fold([f64::INFINITY,f64::NEG_INFINITY],|[l,h],x| [l.min(x),h.max(x)])
+}
+
+/// How far the box `x`'s corners stand off the axis through `o` along `z`, the most.
+pub(crate) fn box_radial(x: crate::geom::Box3,o: V,z: V) -> f64 {
+    corners_of(x).into_iter().map(|c| crate::geom::off_axis(c,o,z)).fold(0.,f64::max)
 }
 
 /// A closed swept solid as the build returns it: alone, or cut from `blank` by the Boolean.

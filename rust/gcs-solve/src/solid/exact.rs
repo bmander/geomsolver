@@ -115,6 +115,7 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
     let mut pending: Vec<i64> = wanted.iter().flatten().copied().collect();
     while let (Some(id), Some(w)) = (pending.pop(), wanted.as_mut()) {
         // a body is built as its own (`nodes`), reading nothing here
+        let reads = crate::brep::recipe::plan::reads;
         match of.get(&id).filter(|n| !matches!(n, Node::Body(_))).map(|n| reads(n)) {
             Some(Some(more)) => pending.extend(more.into_iter().filter(|m| w.insert(*m))),
             Some(None) => wanted = None,
@@ -125,13 +126,6 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
         wanted.unwrap_or_else(|| of.keys().copied().filter(|&id| id != recipe.root).collect());
     let (built, _, _) = nodes(sk, si, &recipe, origin, Some(&wanted), false)?;
     Ok((recipe, built))
-}
-
-/// The nodes node `n` reads as it is built, where this walk knows them: none for one of a
-/// profile, points or a family, its sources for a placement, a half-space or a prism through
-/// everything, its terms for a body; `None` for a lowered region, whose pieces read the body.
-fn reads(n: &crate::brep::recipe::Node) -> Option<Vec<i64>> {
-    crate::brep::recipe::plan::reads(n)
 }
 
 /// `recipe`'s nodes built about `origin` (model units) for solid `si` — those of `only` where it

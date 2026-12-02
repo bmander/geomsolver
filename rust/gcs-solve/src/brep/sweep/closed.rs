@@ -30,25 +30,21 @@ pub fn cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,_to
     cut_on(sk,body,recipe,prepared,prepared.blank.clone(),say)
 }
 
-/// Which closed sweep of `prepared` a node of `Graph::recipe` cuts: its index among the distinct
-/// sweeps, and the sweep's solid.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Of { pub k: usize,pub swept: usize }
-
 /// **A body's closed sweeps as nodes** (#1068 G4): `solid` — the blank, or the body as the other
 /// classes' sweeps left it — a leaf (node 0), and for each closed sweep at each of its placements, in
 /// the order the recipe lists them, its tool a leaf and its sweep a `Swept` node: under a constant
 /// twist the tool and its screw placed where the body cuts it, the blank left where it stands;
 /// under any other motion the sweep in its own frame and a `Placed` node carrying it there (the plan
 /// carries the blank back into the sweep's frame, cuts there and carries the answer out, #880 K2).
-/// The root, last, the body cutting each in turn.
-pub struct Graph { pub recipe: Recipe,pub of: std::collections::BTreeMap<i64,Of> }
+/// The root, last, the body cutting each in turn. `of`: which closed sweep of `prepared` each node
+/// of a sweep cuts, by its index among the distinct sweeps (`Prepared::distinct`).
+pub struct Graph { pub recipe: Recipe,pub of: std::collections::BTreeMap<i64,usize> }
 
 /// `solid` less the closed sweeps of `prepared` as one graph (`Graph`).
 pub fn graph(sk: &Sketch,recipe: &StaticRecipe,prepared: &Prepared,solid: Brep) -> Graph {
     let scale = prepared.field.scale();
     let leaf = |id: i64,name: String,b: Brep| Named {id,name,said:None,
-        node:Node::Given(recipe::Given {digest:plan::digest(&b),brep:Arc::new(b),by:[0.;3]})};
+        node:Node::Given(recipe::Given::of(Arc::new(b)))};
     let mut nodes = vec![leaf(0,"blank".into(),solid)];
     let (mut cut,mut of) = (Vec::new(),std::collections::BTreeMap::new());
     for (k,&swept) in prepared.distinct.iter().enumerate() {
@@ -72,7 +68,7 @@ pub fn graph(sk: &Sketch,recipe: &StaticRecipe,prepared: &Prepared,solid: Brep) 
                 }
                 false => id+1,
             };
-            for n in id..=last { of.insert(n,Of {k,swept}); }
+            for n in id..=last { of.insert(n,k); }
             cut.push(last);
         }
     }
@@ -92,10 +88,10 @@ pub fn cut_on(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,
     // (the faces named as the tool's: the export names them by the document's statements)
     let mut built = plan::Plan::new(&graph.recipe,plan::Mode::asked()).unnamed();
     let solid = built.built().map_err(|r| {
-        let Some(&Of {k,swept}) = graph.of.get(&r.node) else {
+        let Some(&k) = graph.of.get(&r.node) else {
             return ExportRefusal::at(Stage::Split,format!("`{}`: {r}",sk.solids[body].name))
         };
-        let (name,Class::Closed(found)) = (&sk.solids[swept].name,&prepared.classes[k]) else { unreachable!("a closed sweep") };
+        let (name,Class::Closed(found)) = (&sk.solids[prepared.distinct[k]].name,&prepared.classes[k]) else { unreachable!("a closed sweep") };
         let u = match r.why {
             plan::Why::Swept(u) => u,
             plan::Why::Kernel(e) => return ExportRefusal::at(Stage::Split,format!("`{}`: less `{name}`: {}",
