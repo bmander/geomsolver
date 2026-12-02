@@ -26,8 +26,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **The recipe's `offset` node** (`recipe::Node::Offset`, `recipe::Offset`): a node built in place
   grown (`Offset::Grown`) or hollowed (`Offset::Hollow`, its open faces given by points) by the
   kernel's own offsets, the joins round, its faces named as its `recipe::Names` says (every one
-  alike, or each for the face it was moved from and its joins as given). A new variant of `Node`,
-  so a match over it must take it.
+  alike, or each for the face it was moved from and its joins as given). **Breaking:** a new
+  variant of `Node`, so a match over it must take it.
 - **`recipe::Node::unmoved`**: a source placed where it stands, the identity placement; a `Placed`
   node at the identity builds as its source, unmoved.
 - **`ssi::cone_apex_of` is public**: a cone's frame, half-angle and finite apex; none for any
