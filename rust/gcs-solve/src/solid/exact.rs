@@ -150,8 +150,9 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
     let mut leading = BTreeSet::new();
     // each node as what a body built of it says calls it
     let names: BTreeMap<i64, String> = recipe.nodes.iter().map(|n| (n.id, n.called())).collect();
-    // a body's written terms built once, however many of its rounds roll against them (#996)
-    let mut strata = recipe_::Strata::new();
+    // a body's written terms built once, however many of its rounds roll against them (#996), each
+    // known by the identities of the nodes it is made of (#1068 G5)
+    let mut strata = recipe_::Strata::of(recipe);
     // the root body, where the root is one, to offer its stratum once it is built
     let mut root: Option<&recipe_::Body> = None;
     for n in &recipe.nodes {
@@ -194,12 +195,10 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
             _ => None,
         };
         if let Some((body, of)) = stratum {
-            // what this build made it of, read once, and only where a stratum is offered
-            let mut made_of = None;
+            // one another build made of the same nodes, by their identities
             for o in of {
                 let Some(offered) = super::faces::stratum_made(sk, o) else { continue };
-                let made_of = *made_of.get_or_insert_with(|| recipe_::made_of(body, &built));
-                if recipe_::known_stratum(&mut strata, body, floor, made_of, &offered) {
+                if recipe_::known_stratum(&mut strata, body, floor, &offered) {
                     break;
                 }
             }
@@ -240,7 +239,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         }
         built.insert(id, b);
     }
-    let offered = root.filter(|_| offer).and_then(|body| recipe_::offered(&strata, body, &built, floor));
+    let offered = root.filter(|_| offer).and_then(|body| recipe_::offered(&strata, body, floor));
     Ok((built, leading, offered))
 }
 

@@ -59,14 +59,15 @@ pub fn node_named(n: &Node,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64
 #[derive(Clone,Debug)]
 pub struct Stratum { solid: Brep,known: Option<super::boolean::Known> }
 
-/// **A stratum one build made, offered to another** (#996): the stratum, the terms it is made of,
-/// and a digest of the B-reps it was made from (`made_of`), read once, as it leaves its build.
+/// **A stratum one build made, offered to another** (#996): the stratum, and what it is made of —
+/// the identities of its body's written terms and the floor its Booleans were made to
+/// (`StratumKey`), read off the recipe, never off the B-reps it was made from (#1068 G5).
 #[derive(Clone,Debug)]
-pub struct Offered { stratum: std::sync::Arc<Stratum>,key: StratumKey,made_of: u64 }
+pub struct Offered { stratum: std::sync::Arc<Stratum>,key: StratumKey }
 
 /// A `fmt::Write` that hashes what is written to it, so a value's `Debug` text is digested as it is
 /// written and never held.
-struct Hashing<'h>(&'h mut std::collections::hash_map::DefaultHasher);
+pub(crate) struct Hashing<'h>(pub(crate) &'h mut std::collections::hash_map::DefaultHasher);
 
 impl std::fmt::Write for Hashing<'_> {
     fn write_str(&mut self,s: &str) -> std::fmt::Result {
@@ -75,61 +76,90 @@ impl std::fmt::Write for Hashing<'_> {
     }
 }
 
-/// What body `n`'s written terms are made of, built as `built` holds them: a digest of every
-/// operand's B-rep (its `Debug` text, which writes each number so it reads back exactly, hashed as
-/// it is written), in the order the terms take them — so a stratum one build made is known for
-/// another's only where it is made of the same B-reps, whatever ids name them.  Read only where a
-/// stratum leaves its build (`offered`) or is offered to one (`known_stratum`).
-pub fn made_of(n: &Body,built: &BTreeMap<i64,Brep>) -> u64 {
+/// **Each node's identity: what it is made of** (#1068 G5), by its id: a digest of its name and of
+/// the node itself (its `Debug` text, which writes each number so it reads back exactly; a given
+/// B-rep by its digest, `Given::digest`), every node it reads renamed by that node's identity
+/// (`Node::relabeled`) — so two nodes, in one recipe or in two, written alike of nodes alike are
+/// one node, whatever ids the recipes give them. SipHash under fixed keys: the same identity on
+/// every run and every core. A node read before it is written is read by its id.
+pub fn identities(recipe: &Recipe) -> BTreeMap<i64,u64> {
     use std::fmt::Write;
     use std::hash::{Hash,Hasher};
-    // SipHash under fixed keys: the same digest on every run and every core
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for (k,id) in std::iter::once(&n.stock).chain(n.on.iter().chain(&n.cut).chain(&n.bound)).enumerate() {
-        (k,id).hash(&mut h);
-        let _ = write!(Hashing(&mut h),"{:?}",built.get(id));
+    let mut ids: BTreeMap<i64,u64> = BTreeMap::new();
+    for n in &recipe.nodes {
+        let node = n.node.relabeled(&|x| ids.get(&x).map_or(x,|&i| i as i64));
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        n.name.hash(&mut h);
+        let _ = write!(Hashing(&mut h),"{node:?}");
+        ids.insert(n.id,h.finish());
     }
-    h.finish()
+    ids
 }
 
 /// **A stratum another build made, known for this one's** (#996): `offered`, the written terms of a
 /// body another build made (a round's reading of the body, `solid::faces`), left in `strata` for
-/// body `n`, built to `floor` from B-reps whose digest is `made_of` (this build's, `made_of`),
-/// where it is that body's — the same terms, of the same B-reps, to the same floor — so the body's
-/// late terms go on from it rather than make it again.  Whether it was.
-pub fn known_stratum(strata: &mut Strata,n: &Body,floor: f64,made_of: u64,offered: &Offered) -> bool {
-    let key = StratumKey::of(n,floor);
-    if offered.key != key || offered.made_of != made_of { return false }
+/// body `n` built to `floor`, where it is that body's — its terms the same nodes by identity, to
+/// the same floor — so the body's late terms go on from it rather than make it again.  Whether it
+/// was.
+pub fn known_stratum(strata: &mut Strata,n: &Body,floor: f64,offered: &Offered) -> bool {
+    let key = strata.key(n,floor);
+    if offered.key != key { return false }
     strata.insert(key,offered.stratum.clone());
     true
 }
 
-/// Body `n`'s written terms as `strata` holds them, built to `floor` from `built`, offered to
-/// another build (`known_stratum`): its digest read here, once.
-pub fn offered(strata: &Strata,n: &Body,built: &BTreeMap<i64,Brep>,floor: f64) -> Option<Offered> {
-    let key = StratumKey::of(n,floor);
-    let stratum = strata.get(&key)?.clone();
-    Some(Offered {stratum,key,made_of:made_of(n,built)})
+/// Body `n`'s written terms as `strata` holds them, built to `floor`, offered to another build
+/// (`known_stratum`).
+pub fn offered(strata: &Strata,n: &Body,floor: f64) -> Option<Offered> {
+    let key = strata.key(n,floor);
+    let stratum = strata.get(&key)?;
+    Some(Offered {stratum,key})
 }
 
-/// The written terms a body's stratum is made of, as one recipe's nodes name them, and the floor
-/// its Booleans were made to: within one build, where each id is one node built, the whole of what
-/// the stratum is made from.
-#[derive(Clone,Debug,PartialEq,Eq,PartialOrd,Ord)]
-pub struct StratumKey { stock: i64,on: Vec<i64>,cut: Vec<i64>,bound: Vec<i64>,floor: u64 }
+/// What a body's stratum is made of: a digest of the identities of its written terms in the order
+/// the body takes them, each set apart (`identities`), and the floor its Booleans were made to —
+/// so one stratum, however many bodies or builds write its terms (#1068 G5).
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
+pub struct StratumKey { made_of: u64,floor: u64 }
 
 impl StratumKey {
-    /// Body `n`'s, built to `floor` (mm).
-    pub fn of(n: &Body,floor: f64) -> StratumKey {
-        StratumKey {stock:n.stock,on:n.on.clone(),cut:n.cut.clone(),bound:n.bound.clone(),floor:floor.to_bits()}
+    /// Body `n`'s, built to `floor` (mm), each node it reads by `identity`.
+    pub fn of(n: &Body,floor: f64,identity: &dyn Fn(i64) -> u64) -> StratumKey {
+        use std::hash::{Hash,Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for (k,set) in [std::slice::from_ref(&n.stock),&n.on[..],&n.cut[..],&n.bound[..]].into_iter().enumerate() {
+            (k,set.len()).hash(&mut h);
+            for &x in set { identity(x).hash(&mut h) }
+        }
+        StratumKey {made_of:h.finish(),floor:floor.to_bits()}
     }
 }
 
-/// **The strata one build has made** (#996), by what each is made of: a body's written terms are
+/// **The strata one build has made** (#996), by what each is made of (`StratumKey`), and the
+/// identities of the recipe's nodes they are read by (`identities`): a body's written terms are
 /// built once for the build, however many of its rounds roll a ball against them and whether its
 /// own late terms go on from them — not once a round and once more for the body.  Only a body with
 /// late terms, a lowered region's stratum, or one a build is asked to offer (`written`) is kept.
-pub type Strata = BTreeMap<StratumKey,std::sync::Arc<Stratum>>;
+#[derive(Clone,Debug,Default)]
+pub struct Strata { by: BTreeMap<StratumKey,std::sync::Arc<Stratum>>,ids: BTreeMap<i64,u64> }
+
+impl Strata {
+    /// None made, each node read by its id alone (one recipe's).
+    pub fn new() -> Strata { Strata::default() }
+    /// None made, each node of `recipe` read by its identity (`identities`).
+    pub fn of(recipe: &Recipe) -> Strata { Strata::by(identities(recipe)) }
+    /// None made, each node read by `ids` (`identities`).
+    pub fn by(ids: BTreeMap<i64,u64>) -> Strata { Strata {by:BTreeMap::new(),ids} }
+    /// Node `id`'s identity: as `identities` read it, else its id.
+    pub fn identity(&self,id: i64) -> u64 { self.ids.get(&id).copied().unwrap_or(id as u64) }
+    /// What body `n`'s stratum built to `floor` is made of.
+    pub fn key(&self,n: &Body,floor: f64) -> StratumKey { StratumKey::of(n,floor,&|x| self.identity(x)) }
+    /// The stratum made of `key`, where this build has made it.
+    pub fn get(&self,key: &StratumKey) -> Option<std::sync::Arc<Stratum>> { self.by.get(key).cloned() }
+    fn insert(&mut self,key: StratumKey,s: std::sync::Arc<Stratum>) { self.by.insert(key,s); }
+    /// Whether this build has made body `n`'s stratum to `floor` (none read where none is made).
+    fn holds(&self,n: &Body,floor: f64) -> bool { !self.by.is_empty() && self.by.contains_key(&self.key(n,floor)) }
+}
 
 impl Node {
     /// The node built from the nodes before it (`built`, named by `built_names` in what it says),
@@ -514,7 +544,7 @@ pub(crate) fn body_by<'b,E: From<KernelError>>(n: &Body,built_names: &BTreeMap<i
     stock: &mut dyn FnMut() -> Result<Brep,E>,fetch: &mut dyn FnMut(i64,Op,&Brep) -> Result<Fetched<'b>,E>) -> Result<Brep,E> {
     let floor = floor.max(n.floor);
     // a body nothing goes on from is built straight into its own B-rep, kept nowhere
-    if n.on_late.is_empty() && n.cut_late.is_empty() && !strata.contains_key(&StratumKey::of(n,floor)) {
+    if n.on_late.is_empty() && n.cut_late.is_empty() && !strata.holds(n,floor) {
         let mut solid = stock()?;
         combined_sets_by(n,false,&mut solid,&mut None,built_names,floor,fetch)?;
         return Ok(solid)
@@ -538,8 +568,8 @@ pub fn written(n: &Body,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,St
 fn written_by<'b,E: From<KernelError>>(n: &Body,built_names: &BTreeMap<i64,String>,floor: f64,strata: &mut Strata,
     stock: &mut dyn FnMut() -> Result<Brep,E>,fetch: &mut dyn FnMut(i64,Op,&Brep) -> Result<Fetched<'b>,E>)
     -> Result<std::sync::Arc<Stratum>,E> {
-    let key = StratumKey::of(n,floor);
-    if let Some(s) = strata.get(&key) { return Ok(s.clone()) }
+    let key = strata.key(n,floor);
+    if let Some(s) = strata.get(&key) { return Ok(s) }
     let mut solid = stock()?;
     // what each step knows of the faces it hands the next (`boolean::Known`, #589)
     let mut known: Option<super::boolean::Known> = None;

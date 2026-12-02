@@ -263,12 +263,18 @@ pub struct Plan<'r> {
     /// Whether some reader asks each node whole (`true`), or only within regions.
     asked: BTreeMap<i64,bool>,
     whole: BTreeMap<i64,Brep>,
-    within: BTreeMap<(i64,Vec<[u64;6]>),(Region,Brep)>,
-    /// A sweep's own road, asked once.
-    door: BTreeMap<i64,Result<Brep,Unbuilt>>,
+    /// What each node built whole by its identity (`recipe::identities`, #1068 G5): one node
+    /// however many write it.
+    same: BTreeMap<u64,Brep>,
+    /// What each node built within a region, by its identity and the region's key.
+    within: BTreeMap<(u64,Vec<[u64;6]>),(Region,Brep)>,
+    /// A sweep's own road, asked once, by the sweep's identity.
+    door: BTreeMap<u64,Result<Brep,Unbuilt>>,
     /// The closed class's refusal of a sweep by what its tool is, where its arrangement declined so.
     closed: BTreeMap<i64,Unbuilt>,
     strata: Strata,
+    /// Each node's identity (`recipe::identities`).
+    ids: BTreeMap<i64,u64>,
     taken: Vec<Taken>,
 }
 
@@ -279,8 +285,9 @@ impl<'r> Plan<'r> {
         let of: BTreeMap<i64,&Named> = recipe.nodes.iter().map(|n| (n.id,n)).collect();
         let called = recipe.nodes.iter().map(|n| (n.id,n.called())).collect();
         let mut plan = Plan {recipe,of,called,mode,floor:0.,named:true,budget:closed::BUDGET,routes:BTreeMap::new(),
-            asked:BTreeMap::new(),whole:BTreeMap::new(),within:BTreeMap::new(),door:BTreeMap::new(),closed:BTreeMap::new(),
-            strata:Strata::new(),taken:Vec::new()};
+            asked:BTreeMap::new(),whole:BTreeMap::new(),same:BTreeMap::new(),within:BTreeMap::new(),door:BTreeMap::new(),
+            closed:BTreeMap::new(),strata:Strata::new(),ids:super::identities(recipe),taken:Vec::new()};
+        plan.strata = Strata::by(plan.ids.clone());
         plan.routes = routes(recipe);
         plan.asked = plan.asks();
         plan
@@ -344,21 +351,30 @@ impl<'r> Plan<'r> {
     /// Node `id` built under `request`, kept by it.
     pub fn eval(&mut self,id: i64,request: Request) -> Result<Brep,Refusal> {
         if let Some(b) = self.whole.get(&id) { return Ok(b.clone()) }
+        let identity = self.identity(id);
+        // (a node another wrote alike, built whole already)
+        if let Some(b) = self.same.get(&identity).cloned() {
+            self.whole.insert(id,b.clone());
+            return Ok(b)
+        }
         let whole = self.asked.get(&id).copied().unwrap_or(true);
         let request = if whole { Request::Whole } else { request };
         if let Request::Within(r) = &request {
             if r.empty() { return Ok(Brep::default()) }
-            if let Some((_,b)) = self.within.get(&(id,r.key())) { return Ok(b.clone()) }
+            if let Some((_,b)) = self.within.get(&(identity,r.key())) { return Ok(b.clone()) }
         }
         let named = *self.of.get(&id).ok_or_else(|| self.refusal(id,Why::Kernel("recipe: a node read before it is written".into())))?;
         let b = self.node(named,&request)?;
         let b = if self.named { self.name(named,b) } else { b };
         match request {
-            Request::Whole => { self.whole.insert(id,b.clone()); }
-            Request::Within(r) => { self.within.insert((id,r.key()),(r,b.clone())); }
+            Request::Whole => { self.whole.insert(id,b.clone()); self.same.insert(identity,b.clone()); }
+            Request::Within(r) => { self.within.insert((identity,r.key()),(r,b.clone())); }
         }
         Ok(b)
     }
+
+    /// Node `id`'s identity, else its id.
+    fn identity(&self,id: i64) -> u64 { self.ids.get(&id).copied().unwrap_or(id as u64) }
 
     fn refusal(&self,id: i64,why: Why) -> Refusal { Refusal {node:id,called:self.called.get(&id).cloned().unwrap_or_default(),why} }
 
@@ -521,7 +537,7 @@ impl<'r> Plan<'r> {
             }
         }
         let budget = self.budget;
-        let built = self.door.entry(id).or_insert_with(|| door(&tool,s,budget)).clone();
+        let built = self.door.entry(self.identity(id)).or_insert_with(|| door(&tool,s,budget)).clone();
         self.taken.push(Taken {node:id,within:false,by:By::Own});
         built.map_err(|u| self.refusal(id,Why::Swept(u)))
     }

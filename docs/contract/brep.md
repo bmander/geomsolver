@@ -2243,6 +2243,27 @@ which the stratum never reads as rounds meeting; `brep::an_edge_used_twice_each_
 than a route builds (`Recipe::meridian`, `Sectioned`) is `Refused` (its caller builds it
 another way); its message is all it says, and it becomes a `String`
 where a caller outside `brep` wants one. Never match an error's text.
+**A recipe is built from its root** (#1068, `recipe::plan`; the rules themselves are
+generating.md's): `Recipe::build` is `plan::Plan::new(recipe, Mode::asked()).built()` — each node
+built under the request its readers hand down (`Whole`, or `Within` a region: a meet of boxes and
+solids, `plan::Region`, which a placement carries back by its motion), a node any reader asks
+whole built whole once. The body rule is one walk with two drivers (`recipe::body_by`): its stock
+and each operand fetched as the build hands them (`Fetched::Operand`), or a step answered by a rule
+fused over the body so far and the operand (`Fetched::Done`, what the body knew of its faces going
+no further); an operand with nothing of it where the step reads it changes nothing, or kept in
+common leaves nothing. Faces are named by their nodes as `build` names them (`NAMED`, routes) or,
+for a graph a program wrote, left as the kernel built them (`Plan::unnamed`). **A sweep is a node**
+(`Node::Swept`), asked whole its door's solid to the bit
+(`solid_graph::a_swept_node_asked_whole_is_its_doors_solid`), and with no rule a body cutting it is
+that solid then the Boolean (`a_body_cutting_a_sweep_with_no_rule_is_the_sweep_then_the_boolean`).
+**A node's identity is what it is made of** (`recipe::identities`: its name and its node's `Debug`
+text, every node it reads renamed by that node's identity, `Node::relabeled`, SipHash under fixed
+keys): the plan builds a node written twice once, a sweep's door is asked once by its identity, and
+a body's stratum is known by its terms' identities (`StratumKey`, `Strata::of`, `Offered`; rounds.md)
+— `solid_graph::a_nodes_identity_is_what_it_is_made_of`. **A program writes the graph**
+(`graph::Solid`): a leaf, a primitive (built as the graph is lowered), a sweep, a Boolean, a
+placement, lowered to a recipe one node per handle (`Solid::recipe`) and built by its plan.
+
 **This kernel is every export's default** (phase 5): OCCT answers only `--kernel occt` /
 `--stl-backend occt` / `SOLVENT_KERNEL=occt` (the oracle; refused in a build without OCCT), its
 STEP checked by `step_check` against `Solid::of`. `gcs-cli tests/brep_oracle.rs` builds every

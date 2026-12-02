@@ -331,3 +331,50 @@ fn a_generated_gear_stays_on_the_sheets_rule() {
     assert!(matches!(class,gcs_core::solid::admission::Class::Generating),"the generating class");
     assert_eq!(gcs_core::brep::sweep::Rule::of(&class),gcs_core::brep::sweep::Rule::Sheet);
 }
+
+/// **A node's identity is what it is made of** (G5, `recipe::identities`): the graph `blank −
+/// sweep` written with its nodes numbered otherwise names its root, its sweep and its body's
+/// stratum alike (`StratumKey`), and a number of the sweep changed names them otherwise. Within one
+/// graph, two nodes written alike are one: the handles' blank written twice, each read by its own
+/// cut, is built once by the plan, and the two cuts' sweep once.
+#[test]
+fn a_nodes_identity_is_what_it_is_made_of() {
+    use gcs_core::brep::recipe::{identities,Strata};
+    let c = bar_swung_partway();
+    let recipe = c.recipe();
+    // the same graph, its ids moved by 10 and the tool written first
+    let moved = Recipe {root:recipe.root+10,nodes:[1usize,0,2,3].iter().map(|&k| {
+        let n = &recipe.nodes[k];
+        Named {id:n.id+10,name:n.name.clone(),said:None,node:n.node.relabeled(&|x| x+10)}
+    }).collect()};
+    let (a,b) = (identities(&recipe),identities(&moved));
+    for id in 0..4 { assert_eq!(a[&id],b[&(id+10)],"node {id}") }
+    let Node::Body(body) = &recipe.nodes[3].node else { panic!("a body") };
+    let Node::Body(body10) = &moved.nodes[3].node else { panic!("a body") };
+    assert_eq!(Strata::of(&recipe).key(body,0.),Strata::of(&moved).key(body10,0.));
+    assert_ne!(Strata::of(&recipe).key(body,0.),Strata::of(&recipe).key(body,1e-9),"the floor is part of it");
+    // a number of the sweep changed: another sweep, another body
+    let other = plan::cut_recipe(&c.blank,&c.tool,&c.path,[c.roll[0],c.roll[1]+1e-12],None,c.tol());
+    let o = identities(&other);
+    assert_eq!(o[&0],a[&0],"the same blank");
+    assert_ne!(o[&2],a[&2],"another sweep");
+    assert_ne!(o[&3],a[&3],"another body");
+    // one graph writing the blank twice: built once
+    let tol = c.tol();
+    let swept = gcs_core::brep::swept::sweep(&c.tool,&c.path,c.roll,tol).unwrap();
+    let (first,second) = (Solid::from(c.blank.clone()),Solid::from(c.blank.clone()));
+    let both = first.cut(&swept,tol).union(&second.cut(&swept,tol),tol);
+    let recipe = both.recipe().unwrap();
+    assert_eq!(recipe.nodes.iter().filter(|n| matches!(n.node,Node::Given(_))).count(),3,"two blanks and a tool written");
+    let mut p = Plan::new(&recipe,Mode::Planned).unnamed();
+    let built = p.built().unwrap();
+    let ids = identities(&recipe);
+    let givens: Vec<i64> = recipe.nodes.iter().filter(|n| matches!(n.node,Node::Given(_))).map(|n| n.id).collect();
+    assert_eq!(givens.iter().map(|g| ids[g]).collect::<BTreeSet<_>>().len(),2,"the blanks one node");
+    let cuts: Vec<i64> = recipe.nodes.iter().filter(|n| matches!(&n.node,Node::Body(b) if !b.cut.is_empty())).map(|n| n.id).collect();
+    assert_eq!(cuts.len(),2);
+    assert_eq!(ids[&cuts[0]],ids[&cuts[1]],"the two cuts one node");
+    assert_eq!(p.taken().iter().filter(|t| cuts.contains(&t.node)).count(),1,"built once: {:?}",p.taken());
+    let (by_hand,_) = c.built(Mode::Planned);
+    same_set(&built,&by_hand,1e-9,"the cut united with itself");
+}

@@ -33,8 +33,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   from the solver arrives at the language.  The source-scanning gate that held it inside one
   crate (`tests/layering.rs`, steps 0–6) is gone with the reason for it.  **The B-rep kernel is
   a crate below the solver** (`cad-kernel`, `rust/cad-kernel/`, MIT OR Apache-2.0, to be
-  published on its own): the exact B-rep, its geometry, Booleans, mesher, STEP and recipe
-  reader, and the numerical ground both stand on (`util`: `fmath`, `space`, `interval`, `roots`,
+  published on its own): the exact B-rep, its geometry, Booleans, mesher, STEP, the recipe
+  and the plan that builds it from its root, the graph a Rust program writes (`graph`, #1068), and the numerical ground both stand on (`util`: `fmath`, `space`, `interval`, `roots`,
   `linalg`, `json`, `par`, `clock`, `rng`, `bvh`, the exact `expansion`s and the filtered
   `predicates` over them, a union-find and the Gauss rule).  `gcs-solve` re-exports it as `brep` (beside `brep::sweep` and `brep::export`,
   which read the model and stay the solver's) and each `util` module under its old name, so

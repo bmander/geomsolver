@@ -111,6 +111,31 @@ pub enum Node {
     Swept(Swept),
 }
 
+impl Node {
+    /// **The node with every node it reads renamed by `f`** (#1068 G5): what a node is made of read
+    /// apart from the ids one recipe gives its nodes — `plan::identities` renames each by its own
+    /// identity, so two recipes writing the same solid write the same node.
+    pub fn relabeled(&self,f: &dyn Fn(i64) -> i64) -> Node {
+        let all = |v: &[i64]| -> Vec<i64> { v.iter().map(|&x| f(x)).collect() };
+        let body = |b: &Body| Body {stock:f(b.stock),on:all(&b.on),cut:all(&b.cut),bound:all(&b.bound),on_late:all(&b.on_late),
+            cut_late:all(&b.cut_late),steps:b.steps.iter().map(|(&k,v)| (f(k),v.clone())).collect(),floor:b.floor};
+        match self {
+            Node::Placed {source,matrix} => Node::Placed {source:f(*source),matrix:*matrix},
+            Node::Through {profile,uses} => Node::Through {profile:profile.clone(),
+                uses:uses.iter().map(|u| Use {sources:all(&u.sources),matrix:u.matrix}).collect()},
+            Node::Body(b) => Node::Body(body(b)),
+            Node::Region(kept) => Node::Region(kept.iter().map(|k| Kept {node:k.node.relabeled(f),keep:k.keep}).collect()),
+            Node::Grown {body,pieces} => Node::Grown {body:f(*body),pieces:pieces.iter().map(|p| p.relabeled(f)).collect()},
+            Node::Glued(pieces) => Node::Glued(pieces.iter().map(|p| p.relabeled(f)).collect()),
+            Node::Lowered(l) => Node::Lowered(Lowered {stratum:l.stratum.as_ref().map(body),..l.clone()}),
+            Node::Half {origin,keep,sources,face} => Node::Half {origin:*origin,keep:*keep,sources:all(sources),face:face.clone()},
+            Node::Swept(s) => Node::Swept(Swept {tool:f(s.tool),..s.clone()}),
+            Node::Prism {..} | Node::Revolve {..} | Node::Canal {..} | Node::Family(_) | Node::Carried {..} | Node::Hull {..}
+            | Node::Sewn {..} | Node::Given(_) => self.clone(),
+        }
+    }
+}
+
 /// A `Swept` node: the tool's node, the trajectory it is carried along (millimetres, unpaced) and
 /// the stretch of it the roll runs over; how finely the tool is meshed for membership (mm; none
 /// for the door's own bar, `door::bar`) and the tolerance the sweep is built to (mm).
