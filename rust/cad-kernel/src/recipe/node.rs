@@ -100,9 +100,26 @@ pub enum Node {
     /// a profile or a B-spline net, named, joined where their boundaries are one curve to `tol`
     /// (`sew::sewn`) — a closed shell of panels and the faces that close it.
     Sewn { pieces: Vec<SewnPiece>,tol: f64 },
+    /// **A body offset by the kernel's own offsets** (`offset`): the node `body`, built in place,
+    /// grown or hollowed as `by` says, its round joins the distance set's.  Each face is called
+    /// `every` where it says, else what the face it was moved from is called (the face half of
+    /// its name, `NAMED`), and a join's face — a tube about an edge, a ball about a corner —
+    /// `joins`.
+    Offset { body: Box<Node>,by: Offset,every: Option<String>,joins: String },
     /// **A B-rep given whole** (#993 stage 2): one a file gave (`step_read`), handed through
     /// untouched — its faces in their order, each on its own surface, its tolerances as measured.
     Given(Given),
+}
+
+/// What an `Offset` node makes of its body.
+#[derive(Clone,Debug)]
+pub enum Offset {
+    /// Every point within `d` (> 0, millimetres) of it (`offset::grown`).
+    Grown { d: f64 },
+    /// Its hollow within a wall `t` (> 0, millimetres) thick, open at the faces through the
+    /// points `open` (`offset::hollow`, `query::faces_through`): with none, the body shrunk by
+    /// `t`.
+    Hollow { t: f64,open: Vec<V> },
 }
 
 /// A `Given` node's B-rep as it was read (millimetres, about the file's origin), a digest of what
@@ -229,6 +246,7 @@ impl Node {
             Node::Lowered(_) => "lowered",
             Node::Family(_) => "family",Node::Carried {..} => "carried",Node::Hull {..} => "hull",
             Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",
+            Node::Offset {..} => "offset",
         }
     }
 }

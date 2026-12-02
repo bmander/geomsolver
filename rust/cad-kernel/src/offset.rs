@@ -114,6 +114,30 @@ pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<B
     }
 }
 
+/// **The hollow a wall `t` (> 0) thick within `b` leaves**, open at the faces `open`: every point
+/// of the solid at least `t` from each of its other faces, the solid less the wall `shelled` keeps
+/// (`Side::In`), so `b` less the hollow is that shell.  With no face open, `b` shrunk by `t`, each
+/// of its faces' sweeps and joins cut from it in turn (`shrunk`); with one open, it runs out to the
+/// open faces and lies on them, `b`'s own there.  Each face of it a face's wall moves to is called
+/// what that face is, and each a join makes (a tube within a concave edge, a ball within a concave
+/// corner) nothing.
+pub fn hollow(b: &Brep,open: &[usize],t: f64,join: Join) -> Result<Brep,String> {
+    positive(t,"a wall")?;
+    if let Some(&f) = open.iter().find(|&&f| f >= b.faces.len()) { return Err(format!("no face {f} to leave open")) }
+    let b: &Brep = &on_spheres(b);
+    let walled: Vec<bool> = (0..b.faces.len()).map(|f| !open.contains(&f)).collect();
+    if !walled.contains(&true) { return Err("a shell open at every face has no wall".into()) }
+    let pieces = pieces(b,&walled,Side::In,t,join)?;
+    let out = if open.is_empty() {
+        folded(b.clone(),pieces,Op::Cut)?
+    } else {
+        let wall = united(pieces,"a shell with no wall")?;
+        combined(b,&wall,Op::Cut,0.).map_err(|e| format!("the wall cut from the solid: {e}"))?
+    };
+    if out.faces.is_empty() { return Err(format!("a wall {t} thick leaves no hollow: no point of the solid is that far inside")) }
+    Ok(out)
+}
+
 /// A face left open on a wall outside a solid: its plane, by a point of it and its outward normal,
 /// and the edges and vertices it is bounded by.
 struct Opening { face: usize,o: V,n: V,edges: BTreeSet<usize>,vertices: BTreeSet<u32> }
@@ -503,10 +527,20 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
             Side::In => (open_sides(b,&uses,fi,faces),b.faces[fi].loops.iter().flatten().any(|c| uses[c.edge as usize].iter().any(|&(g,_)| !faces[g]))),
             Side::Out => ([false;4],false),
         };
-        if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening})? { out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),p))); }
+        if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening})? {
+            out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),named(p,&b.faces[fi].name))));
+        }
     }
-    out.extend(joins(b,&uses,faces,side,d,join,Of::Solid)?);
+    // a join is no face's: its faces unnamed, whatever the solid it was built as called them
+    out.extend(joins(b,&uses,faces,side,d,join,Of::Solid)?.into_iter().map(|(by,(what,p))| (by,(what,named(p,"")))));
     Ok(out)
+}
+
+/// `b` with every face called `name`: a face's sweep called what the face is, so the face it moves
+/// to, wherever it stands in the offset, is called so too; a join called nothing.
+fn named(mut b: Brep,name: &str) -> Brep {
+    for f in &mut b.faces { f.name = name.to_string(); }
+    b
 }
 
 /// Face `fi`'s outward normal at `p` on it, or a refusal naming it.

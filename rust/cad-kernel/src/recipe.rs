@@ -15,7 +15,7 @@ type Built = Result<Brep,KernelError>;
 
 mod node;
 mod writer;
-pub use node::{Body,Corner,Edge,Family,FamilyWall,Given,Kept,Lowered,Named,Node,Recipe,Rolled,Run,Section,SewnPiece,Spine,Stroke,Use};
+pub use node::{Body,Corner,Edge,Family,FamilyWall,Given,Kept,Lowered,Named,Node,Offset,Recipe,Rolled,Run,Section,SewnPiece,Spine,Stroke,Use};
 pub use writer::Writer;
 
 /// Between a face's solid and its own name while a recipe is built (`build`, `meridian`,
@@ -170,6 +170,10 @@ impl Node {
             Node::Glued(pieces) => glued_node(pieces,built,built_names,floor),
             Node::Lowered(l) => lowered_node(l,built,built_names,floor,strata),
             Node::Family(f) => family_node(f),
+            Node::Offset {body,by,every,joins} => {
+                let b = body.built_among(built,built_names,floor,strata)?;
+                offset_node(&b,by,every.as_deref(),joins)
+            }
             // a B-rep given whole (#993 stage 2): handed through untouched, moved only where the
             // recipe is written about another origin than the file's
             Node::Given(g) if g.by == [0.;3] => Ok(crate::topo::Brep::clone(&g.brep)),
@@ -179,6 +183,27 @@ impl Node {
                 Ok(super::build::carried(&Profile::of(profile)?.moved(&Rigid::from_rows(start)),*carry)?),
         }
     }
+}
+
+/// An `offset` node's body `b` grown or hollowed by the kernel's own offsets, the joins round
+/// (`offset::Join::Round`: the distance set's), each face named as the node says.
+fn offset_node(b: &Brep,by: &Offset,every: Option<&str>,joins: &str) -> Built {
+    use super::offset::{grown,hollow,Join};
+    let mut out = match by {
+        Offset::Grown {d} => grown(b,*d,Join::Round)?,
+        Offset::Hollow {t,open} => {
+            let open = super::query::faces_through(b,open).map_err(|e| format!("recipe: a face left open: {e}"))?;
+            hollow(b,&open,*t,Join::Round)?
+        }
+    };
+    for f in &mut out.faces {
+        f.name = match every {
+            Some(name) => name.to_string(),
+            None if f.name.is_empty() => joins.to_string(),
+            None => match named_parts(&f.name) { (of,"") => of.to_string(),(_,face) => face.to_string() },
+        };
+    }
+    Ok(out)
 }
 
 /// A `half` node (#953): the block behind the plane through `origin` (`keep` its unit normal

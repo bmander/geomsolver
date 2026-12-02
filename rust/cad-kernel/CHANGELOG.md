@@ -8,6 +8,20 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **An offset's faces keep the names of the faces they were moved from** (`offset::grown`,
+  `shrunk`, `shelled`): each face's sweep is called what the face is, and a join (a tube about an
+  edge, a ball about a corner) nothing. Every moved face of a block shrunk was called `far`, the
+  name its sweep's prism gave its cap, and every moved face of a block grown `near`.
+- **`offset::hollow`**: the hollow a wall `t` thick within a solid leaves, open at the faces given
+  — the solid less the wall `shelled` keeps inside it; with no face open, the solid shrunk.
+- **`query::face_points` and `query::faces_through`**: a point well inside each face of a B-rep, on
+  its surface, and the face of a B-rep through each of some points — so a face is named again in
+  another build of the same solid, whatever order its faces stand in.
+- **The recipe's `offset` node** (`recipe::Node::Offset`, `recipe::Offset`): a node built in place
+  grown (`Offset::Grown`) or hollowed (`Offset::Hollow`, its open faces given by points) by the
+  kernel's own offsets, the joins round, each face named for the face it was moved from or as the
+  node says. A new variant of `Node`, so a match over it must take it.
+
 - **A pocket's floor rolled round an obtuse corner as tight as its ball** (#1065,
   `fillet::holds_ball_by`): a point a run's end has cut away — past the section through a tangent
   seam, within that cut's reach — is none of the ball's band. The floor's edge with the wall past a
