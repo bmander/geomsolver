@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A ball rolled on across its faces' tangent seams** (#1065's second item, `fillet::roll_on`,
+  `fillet::rolls_on`): where a rolled run's faces both go on tangent into other faces and the ball's
+  contact crosses a seam in another section than the crease's vertex, the ball rolls on across
+  every such vertex to where the crease comes to nothing, one canal changing face where each
+  contact crosses its seam. Refused before (`seam_aligned`); brep-bench's drafted cross rounded all
+  over, its inside corners rounded, is built — each canal within 1e-8 of the fill, the closing of
+  the cross by the ball — and walked from the same end whichever run asks, so the pieces of one
+  crease lie on one surface.
 - **A varying round runs into a tangent seam, and creases** (#1065 item 3, `fillet::roll_varying`,
   `roll_varying_creased`, new): a run that ends where a face goes on tangent from one of its two is
   cut off in the section of the ball over the seam, as `roll` cuts one, instead of being refused as a

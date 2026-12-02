@@ -15,6 +15,9 @@ use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
 use std::sync::Arc;
 
+mod smooth;
+pub use smooth::rolls_on;
+
 const TAU: f64 = std::f64::consts::TAU;
 /// Faces nearer parallel than this (radians, either way) meet at no edge a ball can round.
 const MIN_TURN: f64 = std::f64::consts::PI/180.;
@@ -313,6 +316,12 @@ fn polynomial(c: BSpline) -> BSpline {
     }
 }
 
+/// A surface a canal's contact is given against (`canal_given`): one of closed form, whose meeting
+/// with the canal a Boolean would otherwise march along the tangency.
+fn analytic(s: &Surface) -> bool {
+    matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..))
+}
+
 /// **What a round's piece knows of its canal's meetings by construction** (`Brep::given`): the
 /// canal `net` touches each face it rounds along its contact, the net's first column of poles on
 /// `surfaces[0]` and its last on `surfaces[1]`, and meets that face's surface nowhere else — the
@@ -323,8 +332,6 @@ fn polynomial(c: BSpline) -> BSpline {
 /// analytic, the contact lying on it all along the run carried on past its ends; a sheet's is read
 /// on past its domain there, where its contact leaves it.
 fn canal_given(piece: &Brep,net: &Net,contacts: &[BSpline;2],surfaces: &[Surface;2]) -> Vec<super::boolean::Given> {
-    let analytic = |s: &Surface| matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..)
-        | Surface::Torus(..));
     let Some(canal) = piece.faces.iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::BSpline(_,n) if **n == *net)) else { return Vec::new() };
     (0..2).filter(|&k| analytic(&surfaces[k])).map(|k| super::boolean::Given {surfaces:[canal.clone(),surfaces[k].clone()],
@@ -630,6 +637,11 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     if beside {
         return Err(format!("the ball between {} rolls, standing nowhere: nothing of it is beside the run going on",
             m.names))
+    }
+    // **the ball rolled on across a seam** (#1065's item 2): where a contact crosses a seam it goes
+    // on across in another section than the crease's vertex, the run is the whole smooth crease
+    if wedge.is_empty() {
+        if let Some(crease) = smooth::carried(b,&m,r,tol) { return smooth::roll_on(b,&m,crease,r,tol) }
     }
     let onto = super::geom::Traced::new(oa,ob,Vec::new(),false);
     // **about one axis the round is turned**: between surfaces turned about one axis with straight
@@ -1833,8 +1845,15 @@ fn corner_reach(frame_at: &dyn Fn(f64) -> (V,[V;2]),r: f64,names: &str) -> Resul
 
 /// `corner_reach` of a ball whose radius at `u` is `radius(u)`.
 fn corner_reach_by(frame_at: &dyn Fn(f64) -> (V,[V;2]),radius: &dyn Fn(f64) -> f64,names: &str) -> Result<f64,String> {
+    corner_reach_over(frame_at,radius,names,0..=256)
+}
+
+/// `corner_reach_by` read at the `k / 256` of `ks` alone (`smooth::roll_on` leaves out the ends,
+/// where its crease comes to nothing and the arc turns through none).
+fn corner_reach_over(frame_at: &dyn Fn(f64) -> (V,[V;2]),radius: &dyn Fn(f64) -> f64,names: &str,
+    ks: impl Iterator<Item=usize>) -> Result<f64,String> {
     let mut reach: f64 = 0.;
-    for k in 0..=256 {
+    for k in ks {
         let (_,e) = frame_at(k as f64/256.);
         let w = dot(e[0],e[1]).clamp(-1.,1.).dacos();
         // (an arc turning little is a nearly flat edge's, held to its radius by `flat_enough`)
