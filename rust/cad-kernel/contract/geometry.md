@@ -258,6 +258,30 @@ a surface says so (`Offset::surface`, or `Surface::offset_surface`, which refuse
 as that), and none reads a collapse as no offset at all (a ball as wide as its cylinder,
 [docs/contract/rounds.md](../../../docs/contract/rounds.md)).
 
+## A pipe about a plane curve is a surface of its own, exact, and about a circle the torus
+
+**Gate:** `tubes::a_tube_about_a_circle_is_its_torus`,
+`tubes::a_tube_about_an_ellipse_is_the_balls_envelope`, `tubes::a_tubes_offset_is_a_tube`,
+`tubes::a_tube_moved_scaled_and_reflected_carries_its_points`,
+`tubes::a_tubes_face_is_written_as_its_net_within_the_fit`,
+`enclosures::every_kind_of_surface_is_held_by_its_enclosure`.
+
+`Surface::Tube(frame, curve, r)` (#1076) is the surface a ball of radius `r` sweeps with its centre
+on a curve in the frame's plane: `C(u) + r (cos v n(u) + sin v z)`, `n = C' / |C'| × z` the curve's
+normal in its plane. Its point, partials, normal, foot and signed distance are closed forms — the
+foot is on the circle about the curve's point nearest the point's shadow on the plane
+(`Curve::inverse`, an ellipse's in closed form), its `v` the angle about it from `n` toward `z`. It
+is regular, and its face poleless (`geom::tube_regular`, `topo::poleless`), while `r` is less than
+the curve's least radius of curvature (`geom::tube_bend`: an ellipse's `b² / a`). Grown it is the
+tube of the grown radius, shrunk to nothing its curve; moved and scaled it is a tube; reflected,
+about a conic on its own frame, the tube over `(−u, v)`. About a conic whose plane is the tube's
+it is enclosed over a box in closed form (`enclose::tube_enclosed`, its speed read as
+`b² + (a² − b²) sin² u` so `sin² + cos² = 1` is kept across a box); about any other curve nothing is
+known. About a circle `Surface::tube` makes it the torus over the same parameters, which is the same
+surface with its closed forms. No pipe about a curve is a standard STEP surface, and an ellipse's
+is no rational one: a face of it is written as a cubic net fitted over its own parameters within
+`FIT` (`step::tube_net`).
+
 ## A surface moved along its normal with its parameters kept is what a face carried along its normal lies on
 
 **Gate:** `brep_offset::a_surface_moved_along_its_normal_keeps_its_parameters`; in the solver's

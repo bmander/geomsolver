@@ -1104,7 +1104,7 @@ pub fn sphere(c: V,axis: V,r: f64) -> Result<Brep,String> {
 }
 
 /// The ball of radius `r` about `f`'s origin, its poles on `f.z` and its seam on `f.x`'s side.
-fn ball(f: &Frame,r: f64) -> Result<Brep,String> {
+pub(crate) fn ball(f: &Frame,r: f64) -> Result<Brep,String> {
     let c = f.o;
     let arc = ProfileEdge::Arc {frame:Frame::new(c,f.y,f.z),r,span:Some([0.,std::f64::consts::PI])};
     let shut = ProfileEdge::Line {a:f.at([0.,0.,-r]),b:f.at([0.,0.,r])};

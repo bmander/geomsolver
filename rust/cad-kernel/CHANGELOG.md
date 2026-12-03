@@ -24,7 +24,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `PackedGrid`'s methods). The surface is listed item by item in `api.txt`, which CI holds equal
   to the crate (`scripts/cad-kernel-api.py`, in geomsolver), and a release that changes no line
   of it is a patch release.
-
+- **A sweep under a motion holding a point still is cut within the shell about it**
+  (`swept::closed::cut_from` on the general road, `swept::trim::Reach::Shell`,
+  `swept::general::candidates_within`, `Trajectory::fixed_point`): under two turns about axes that
+  meet, the sweep is trimmed within the ball about their meeting just past the blank less the ball just within it, which the
+  motion carries onto itself, and a face or edge of the tool that never enters it is no part of the
+  contact. brep-bench's straight bevel gear cut by its pinion, whose toe and heel slide in their own
+  planes as the tooth passes the middle of its mesh and which was refused in its trim after some
+  twenty minutes, is built in about 8 s, its volume and area within 3e-11 of cadrs's: its caps never
+  come within the blank's distance from O. **Breaking** for code matching `Reach` exhaustively.
+- **`util::space::nearest_on_lines`**: the nearest points of two lines, conditioned where they lie
+  near parallel, as `query`'s meeting of two line edges read them.
 - **A writer's rules in the plan** (#1068 G4, `recipe::plan::Rules`, `Plan::rules`): a graph's
   writer brings rules that read what the kernel is not handed, asked of a planned body with nothing
   put on it and no late term before the kernel's own: they answer its stock and the cuts they take
@@ -54,8 +64,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **`rounds::rounded` closes a corner where one round meets two of the other convexity** (#1065,
   item 9) when the lone round's faces stand square to the face the pair share: the pair's ball
   rolls round the lone round on a torus of radii `2r` and `r`, the shared face keeping its foot. A
-  boss's uprights and foot, or a pocket's uprights and rim, rounded in one call. Where those faces
-  lean (a drafted boss) it is still refused, saying so.
+  boss's uprights and foot, or a pocket's uprights and rim, rounded in one call.
+- **`Surface::Tube(frame, curve, r)`, the pipe of radius `r` about a plane curve** (#1076): `C(u) +
+  r (cos v n(u) + sin v z)`, exact — point, partials, normal, foot (`inverse`) and signed distance
+  in closed form, an offset a tube, moved, scaled and reflected as one, enclosed over intervals
+  about a conic, meshed and cut like any surface, and written to STEP as a net fitted over its own
+  parameters (`step::tube_net`). `Surface::tube` gives the torus about a circle.
+- **`rounds::rounded` closes that corner where the lone round's faces lean** (#1076, a drafted boss
+  or pocket): the pair's ball rolls on the pipe about the ellipse its centre runs on, `r` off the
+  shared face and `2r` from the leaning axis; the lone round ends on the plane halving that
+  ellipse onto its cylinder, and the shared face keeps the pipe's foot ellipse. A lean of 60° or
+  more, where the pipe would fold on itself, is refused by name. NIST CTC-02's drafted shell is
+  rounded in one call.
 - **`build::drafted` drafts a profile that is one curve closing with no corner** (#1065, item 10):
   an ellipse, or a spline round on itself. Its section at each ordinate is the curve's exact
   parallel (`Curve::Parallel`) and its side the ruled `Blend` between two sections — the drafted

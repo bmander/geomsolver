@@ -356,6 +356,7 @@ fn cad_kernel::Solid::swept_at(tool: &Solid, path: &Trajectory, roll: [f64; 2], 
 fn cad_kernel::Solid::union(&self, other: &Solid, tol: f64) -> Solid
 fn cad_kernel::Stations::new(spans: Vec<[f64; 2]>, at: Vec<[f64; 6]>) -> Result<Stations, String>
 fn cad_kernel::Stretch::speed_of(&self, b: [Interval; 3]) -> Result<Interval, IntervalError>
+fn cad_kernel::Surface::axis(&self) -> Option<(V, V)>
 fn cad_kernel::Surface::bounds_over(&self, range: impl FnOnce() -> [[f64; 2]; 2]) -> Box3
 fn cad_kernel::Surface::breaks(&self, k: usize, span: [f64; 2]) -> Vec<f64>
 fn cad_kernel::Surface::contact_along(&self, a: [f64; 2], b: [f64; 2], twist: &Twist, samples: usize, width: f64) -> Vec<f64>
@@ -379,9 +380,12 @@ fn cad_kernel::Surface::parallel(&self, d: f64, tol: f64) -> Option<Offset>
 fn cad_kernel::Surface::periods(&self) -> [Option<f64>; 2]
 fn cad_kernel::Surface::plane_contact(&self, twist: &Twist) -> Option<[f64; 3]>
 fn cad_kernel::Surface::point(&self, uv: [f64; 2]) -> V
+fn cad_kernel::Surface::reflected(&self, m: &Rigid) -> Result<(Surface, bool), String>
 fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
 fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
+fn cad_kernel::Surface::tube(f: Frame, c: Curve, r: f64) -> Surface
 fn cad_kernel::Trajectory::at(&self, t: f64) -> Result<Motion, KernelError>
+fn cad_kernel::Trajectory::fixed_point(&self) -> Option<[f64; 3]>
 fn cad_kernel::Trajectory::inverse_point_acceleration_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
 fn cad_kernel::Trajectory::inverse_point_speed_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
 fn cad_kernel::Trajectory::inverse_point_speed_bound_over(&self, point: [Interval; 3], domain: Interval) -> Result<f64, IntervalError>
@@ -882,6 +886,7 @@ variant cad_kernel::Surface::Plane(Frame)
 variant cad_kernel::Surface::Revolution(Frame, Arc<Curve>)
 variant cad_kernel::Surface::Sphere(Frame, f64)
 variant cad_kernel::Surface::Torus(Frame, f64, f64)
+variant cad_kernel::Surface::Tube(Frame, Arc<Curve>, f64)
 variant cad_kernel::Trajectory::General(Arc<dyn Path>)
 variant cad_kernel::Trajectory::Paced { path: Box<Trajectory>, pace: Arc<dyn Pace> }
 variant cad_kernel::Trajectory::Pieces(Pieces)

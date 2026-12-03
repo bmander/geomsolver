@@ -259,6 +259,7 @@ fn surface(s: &Surface) -> Result<Json,String> {
         Surface::Affine(m) => object([("kind","affine".into()),("map",affine(&m.map)),("of",surface(&m.of)?)]),
         Surface::Family(f,w) => with("family",f,vec![("sheet",shared(w))]),
         Surface::Offset(..) => return Err("sweep dump: an offset read by its signed distance is no face's surface".into()),
+        Surface::Tube(f,c,r) => with("tube",f,vec![("curve",curve(c)?),("r",(*r).into())]),
     })
 }
 fn rsurface(j: &Json) -> Result<Surface,String> {
@@ -271,6 +272,7 @@ fn rsurface(j: &Json) -> Result<Surface,String> {
         "cone" => Surface::Cone(f,num(j,"r")?,num(j,"angle")?),
         "sphere" => Surface::Sphere(f,num(j,"r")?),
         "torus" => Surface::Torus(f,num(j,"big")?,num(j,"r")?),
+        "tube" => Surface::Tube(f,Arc::new(rcurve(field(j,"curve")?)?),num(j,"r")?),
         "extrusion" => Surface::Extrusion(f,Arc::new(rcurve(field(j,"curve")?)?)),
         "revolution" => Surface::Revolution(f,Arc::new(rcurve(field(j,"curve")?)?)),
         "blend" => Surface::Blend(f,Arc::new(rblend(field(j,"blend")?)?)),
@@ -599,6 +601,7 @@ pub fn dump_trim(dir: &std::path::Path,tool: &Brep,path: &crate::trajectory::Tra
             super::trim::Reach::Turned {o,z,inner,r,span} => object([("o",v3(o)),("z",v3(z)),("inner",inner.into()),("r",r.into()),("span",reals(&span))]),
             super::trim::Reach::Sector {o,z,x,inner,r,span,from,pitch} => object([("o",v3(o)),("z",v3(z)),("x",v3(x)),("inner",inner.into()),("r",r.into()),
                 ("span",reals(&span)),("from",from.into()),("pitch",pitch.into())]),
+            super::trim::Reach::Shell {o,z,x,inner,r} => object([("shell",true.into()),("o",v3(o)),("z",v3(z)),("x",v3(x)),("inner",inner.into()),("r",r.into())]),
         }))]);
     let meta = object([("tol",tol.into()),("bar",bar.into()),("roll",reals(&roll)),("trim",reading),("trajectory",path),
         ("candidates",candidates.len().into()),("given",givens(given)?),("why",why.into())]);
@@ -619,6 +622,8 @@ pub fn load_trim(dir: &std::path::Path) -> Result<Trimming,String> {
     let reach = match field(t,"reach")? {
         Json::Null => None,
         r @ Json::Arr(_) => { let r = r.arr(); Some(super::trim::Reach::Box(rv3(&r[0]),rv3(&r[1]))) }
+        r if field(r,"shell").is_ok() => Some(super::trim::Reach::Shell {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),x:rv3(field(r,"x")?),
+            inner:num(r,"inner")?,r:num(r,"r")?}),
         r if field(r,"x").is_ok() => Some(super::trim::Reach::Sector {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),x:rv3(field(r,"x")?),
             inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,span:pair(r,"span")?,from:num(r,"from")?,pitch:num(r,"pitch")?}),
         r => Some(super::trim::Reach::Turned {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,

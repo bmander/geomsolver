@@ -695,6 +695,26 @@ impl Trajectory {
         match self { Trajectory::Twist(s) => Some(*s), _ => None }
     }
 
+    /// **The point the motion holds still at every instant**, where its structure holds one
+    /// (#1040): one turn seen from another about an axis meeting the first's — a bevel pair's —
+    /// their meeting, held by both, within a billionth of the axes' origins' reach of each other;
+    /// a paced path's, its path's. None for any other motion (a turn alone holds a whole line).
+    pub fn fixed_point(&self) -> Option<V3> {
+        match self {
+            Trajectory::Relative {source,observer} => {
+                let (Some(x),Some(y)) = (source.screw().filter(Screw::is_turn),observer.screw().filter(Screw::is_turn)) else { return None };
+                let (a,b) = (crate::util::space::unit(x.axis),crate::util::space::unit(y.axis));
+                if length(cross(a,b)) <= 1e-9 { return None }
+                let [s,t] = crate::util::space::nearest_on_lines(x.origin,a,y.origin,b);
+                let (p,q) = (add(x.origin,scale(a,s)),add(y.origin,scale(b,t)));
+                let reach = 1.+length(x.origin).max(length(y.origin));
+                (length(sub(p,q)) <= 1e-9*reach).then(|| scale(add(p,q),0.5))
+            }
+            Trajectory::Paced {path,..} => path.fixed_point(),
+            _ => None,
+        }
+    }
+
     /// **A sweep is its path's, not its pace's** (#684 L): the trajectory and the stretch of its
     /// parameter that stand what it carries at the same poses as this one over `roll`, every pace
     /// dropped. A pace being continuous, the path is taken over every value between the least and

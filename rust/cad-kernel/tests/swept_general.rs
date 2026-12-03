@@ -526,3 +526,75 @@ fn a_face_sliding_in_its_own_plane_is_found_at_its_instant() {
         other => panic!("a block turned about its top's normal: {other:?}"),
     }
 }
+
+/// The shell the straight bevel's sweep is wanted within: about O, the motion's fixed point, from
+/// just within the blank's least distance from it (23.54, the cone distance of its front face) to
+/// just past its greatest (34.07, its back face's corner on the bore).
+fn bevel_shell() -> cad_kernel::swept::trim::Reach {
+    cad_kernel::swept::trim::Reach::Shell {o:[0.;3],z:[0.,0.,1.],x:[-1.,0.,0.],inner:23.44,r:34.2}
+}
+
+/// **A face the shell about the motion's fixed point never holds bears no wall** (#1040,
+/// `general::candidates_within`): the straight bevel's tooth turns about O, so each of its points
+/// keeps its distance from O, and its toe (21.5 to 21.7 from O) and heel (35.5 and past), the caps
+/// that slide in their own planes at `t = 0`, never enter the shell the blank lies in. Within it the
+/// contact is read without them — no slide, no cap's wall, none of its edges' fans — and what is left
+/// is the flanks' walls and the fans of the edges through O, every one a cone with apex O: the
+/// line of each wall through each of its points passes through O (its rate across the lines,
+/// `S_u`, along the point), to a millionth. The motion holds O still by its structure
+/// (`Trajectory::fixed_point`), the hypoid's, its axes 12 apart, no point; and the shell itself is
+/// the ball less the ball.
+#[test]
+fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
+    use cad_kernel::util::space::{cross,norm};
+    let (tooth,path) = straight_bevel();
+    let roll = [-60f64.to_radians(),60f64.to_radians()];
+    let tol = tolerance_of(&hypoid_blank());
+    let shell = bevel_shell();
+    let (candidates,_,culled) = cad_kernel::swept::general::candidates_within(&tooth,&path,roll,tol,Some(([0.;3],[23.44,34.2])))
+        .unwrap_or_else(|u| panic!("{u:?}"));
+    assert!(culled,"the caps read as within the shell");
+    assert_eq!(path.fixed_point(),Some([0.;3]),"the bevel pair's motion holds O still");
+    assert_eq!(hypoid_tooth().1.fixed_point(),None,"the hypoid's motion holds a point still");
+    // (the walls, then the tool at either end of the roll, and no cap posed at its slide)
+    let walls = &candidates[..candidates.len()-2];
+    assert_eq!(walls.len(),7,"four edges' fans and three flanks' walls");
+    for (k,c) in walls.iter().enumerate() {
+        let located = cad_kernel::query::Located::new(c,tol);
+        for (f,face) in c.faces.iter().enumerate() {
+            let cad_kernel::geom::Surface::Family(..) = &face.surface else { panic!("candidate {k}'s face {f} is a {}",face.surface.kind()) };
+            let [lo,hi] = located.parameter_box(f);
+            for i in 0..=4 { for j in 0..=4 {
+                let (p,su,_) = face.surface.d1([lo[0]+(hi[0]-lo[0])*i as f64/4.,lo[1]+(hi[1]-lo[1])*j as f64/4.]);
+                let off = norm(cross(p,su))/(norm(p)*norm(su));
+                assert!(off <= 1e-6,"candidate {k}'s face {f}: its line through {p:?} misses O by {off:e} of its length");
+            } }
+        }
+    }
+    let solid = shell.solid().unwrap();
+    let v = cad_kernel::props::volume(&solid);
+    let exact = 4./3.*std::f64::consts::PI*(34.2f64.powi(3)-23.44f64.powi(3));
+    assert!((v/exact-1.).abs() <= 1e-9,"the shell's volume {v} against {exact}");
+}
+
+/// **The straight bevel gear's tooth space cut by its pinion** (brep-bench
+/// `swept/straight-bevel-gear-cut-by-its-pinion`, #1040): the tooth carried through the blank by two
+/// turns about axes meeting at O, its sweep built by the general road within the shell about O just
+/// past the blank (`closed::shell_reach`) — its caps, which slide in their own planes as it passes
+/// the middle of its mesh, never entering it — and cut from the blank: held to the volume and area
+/// cadrs builds (11803.804464511666 and 5510.103282296842), within 2.2e-11 and 2.7e-11, at a
+/// hundred-millionth.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, 100 s: the straight bevel's tooth space cut from its blank")]
+fn the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion() {
+    let (tooth,path) = straight_bevel();
+    let blank = hypoid_blank();
+    let tol = tolerance_of(&blank);
+    let roll = [-60f64.to_radians(),60f64.to_radians()];
+    let cut = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    cut.check(tol).unwrap();
+    let v = cad_kernel::props::volume(&cut);
+    let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    assert!((v/11803.804464511666-1.).abs() <= 1e-8,"the cut blank's volume {v} against cadrs's 11803.804464511666");
+    assert!((a/5510.103282296842-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.103282296842");
+}

@@ -53,10 +53,12 @@
 //!   corner cross a second time beside the corner's path, a branch that runs into the path where the
 //!   two come to touch and whose trace stops some 1e-3 short of it, its ends open, parting nothing.
 //!
-//! - **the straight bevel's tooth** (brep-bench's `straight-bevel-gear-cut-by-its-pinion`): its toe
-//!   and heel slide in their own planes as it passes the middle of its mesh (`slides`, #1040), read
-//!   there as their limits either side and posed there as candidates of their own; its trim refuses
-//!   a cap's wall just past the slide, "a family has a hole in no piece".
+//! - **the straight bevel's tooth swept whole**: its toe and heel slide in their own planes as it
+//!   passes the middle of its mesh (`slides`, #1040), read there as their limits either side and
+//!   posed there as candidates of their own; its trim refuses a cap's wall just past the slide, "a
+//!   family has a hole in no piece". Cut from its blank (brep-bench's
+//!   `straight-bevel-gear-cut-by-its-pinion`) it is built: the motion holds O still, and within the
+//!   shell about O the blank lies in the caps never enter (`candidates_within`).
 //!
 //! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
 //! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
@@ -612,6 +614,10 @@ struct Tool<'a> {
     /// **The instants a face slides in its own plane** (`slides`), in order: each instant and the
     /// faces that do.
     slides: Vec<(f64,Vec<usize>)>,
+    /// **Per face and per edge: never within the shell the sweep is wanted in** (`away`), so no part
+    /// of the contact.
+    away_faces: Vec<bool>,
+    away_edges: Vec<bool>,
 }
 
 impl<'a> Tool<'a> {
@@ -636,7 +642,29 @@ impl<'a> Tool<'a> {
             own.dedup();
             faces.push((n,own,frame.o));
         }
-        Ok(Tool {brep,edges,faces,slides:Vec::new()})
+        let (away_faces,away_edges) = (vec![false;faces.len()],vec![false;brep.edges.len()]);
+        Ok(Tool {brep,edges,faces,slides:Vec::new(),away_faces,away_edges})
+    }
+
+    /// **The faces and edges that never enter the shell about `o` from `inner` to `r`**, under a
+    /// motion holding `o` still (`candidates_within`): an edge whose two ends both stand nearer `o`
+    /// than `inner` (the ball being convex, the whole segment does) or which stands wholly farther
+    /// than `r`; a face whose corners all stand nearer than `inner`, or whose plane stands farther
+    /// than `r`. Read with no margin: the shell itself stands a few thousandths past what it holds.
+    fn away(&mut self,o: V,inner: f64,r: f64) {
+        let brep = self.brep;
+        for (e,x) in self.edges.iter().enumerate() {
+            let Some(([p0,p1],_)) = *x else { continue };
+            self.away_edges[e] = distance(p0,o).max(distance(p1,o)) < inner || crate::util::space::segment_distance(o,p0,p1) > r;
+        }
+        for (f,&(n,_,q)) in self.faces.iter().enumerate() {
+            let corners = brep.faces[f].loops.iter().flatten().map(|c| brep.vertices[brep.ends(c)[0] as usize].p);
+            self.away_faces[f] = corners.map(|p| distance(p,o)).fold(0.,f64::max) < inner || dot(sub(q,o),n).abs() > r;
+        }
+        if crate::debug() {
+            let named = |away: &[bool]| away.iter().enumerate().filter(|x| *x.1).map(|x| x.0).collect::<Vec<_>>();
+            eprintln!("general: never within the shell about {o:?} from {inner} to {r}: faces {:?}, edges {:?}",named(&self.away_faces),named(&self.away_edges));
+        }
     }
 
     /// The side `m` is read from and the twist's second rate, where face `f` slides in its own
@@ -723,6 +751,7 @@ impl<'a> Tool<'a> {
         let mut out = Vec::new();
         for (e,x) in self.edges.iter().enumerate() {
             let Some((_,Some([f1,f2]))) = *x else { continue };
+            if self.away_edges[e] { continue }
             let (g1,g2) = (self.along(m,f1,e),self.along(m,f2,e));
             let v = self.brep.edges[e].v;
             // the places along it where a sign may change, and what stands there
@@ -745,6 +774,7 @@ impl<'a> Tool<'a> {
             if let Some(first) = run { out.push(Piece::Stretch {edge:e,ends:[first,cuts[cuts.len()-1].1]}) }
         }
         for (f,(n,own,_)) in self.faces.iter().enumerate() {
+            if self.away_faces[f] { continue }
             // its line's way in its plane, `n × (n × ω)`, along which its crossings are ordered
             let way = cross(*n,cross(*n,self.first(m,f).omega));
             let mut crossings: Vec<(f64,End)> = Vec::new();
@@ -872,11 +902,27 @@ struct Strip { span: [f64;2],sides: [Side;2] }
 /// each bearer of pieces of the contact, its strips — each piece over each stretch of the roll its
 /// shape holds — its faces, and the tool at either end; with what is known of their meetings.
 pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<(Vec<Brep>,Vec<crate::boolean::Given>),Unbuilt> {
+    candidates_within(tool,path,roll,tol,None).map(|(c,g,_)| (c,g))
+}
+
+/// **`candidates`, the sweep wanted only within distances `[inner, r]` of a point `o` the motion
+/// holds still** (#1040, `around`; the shell `trim::Reach::Shell` is): every point of the tool keeps
+/// its distance from `o`, so a face or an edge of the tool wholly nearer it than `inner` or wholly
+/// farther than `r` never enters the shell: it is read as no part of the contact (`Tool::away`),
+/// and bears no wall. So the straight bevel's toe and heel, square to the pitch line and sliding in
+/// their own planes as the tooth passes the middle of its mesh (`slides`), 21.7 and 35.5 from O where
+/// the blank lies between 23.5 and 34.1, are not read at all: what they sweep the blank never meets.
+/// Whether any face or edge was so left out is said beside the candidates: where one was, they are
+/// the sweep's only within the shell, and a trim of them is asked nowhere else.
+pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<(V,[f64;2])>)
+    -> Result<(Vec<Brep>,Vec<crate::boolean::Given>,bool),Unbuilt> {
     use crate::boolean::Given;
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = tool.size();
     let exact = crate::family::EXACT*size.max(1.);
     let mut read = Tool::read(tool)?;
+    if let Some((o,[inner,r])) = around { read.away(o,inner,r) }
+    let culled = read.away_faces.iter().chain(&read.away_edges).any(|&x| x);
     read.slides = slides(&read,path,[a,b])?;
     let read = read;
     let posed = |s: f64| -> Result<Rigid,Unbuilt> { let q = path.pose(s)?; Ok(Rigid {r:q.r,t:q.p}) };
@@ -1039,6 +1085,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     let mut bearers: Vec<Bearer> = Vec::new();
     for (e,x) in read.edges.iter().enumerate() {
         let Some(([p0,p1],Some(_))) = *x else { continue };
+        if read.away_edges[e] { continue }
         let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> { let m = posed(s)?; Ok(vec![line_numbers(m.point(p0),m.point(p1))]) };
         let sheet = sheets(1,&numbers,[a,b],exact,&[])?.remove(0);
         bearers.push(Bearer {sheet:Arc::new(sheet),of:Bears::Edge(e)});
@@ -1354,7 +1401,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     let mut out = breps;
     out.extend(poses);
     out.extend(slid);
-    Ok((out,given))
+    Ok((out,given,culled))
 }
 
 /// **A bearer whose fan passes back through itself, its sheet a surface per run of stretches**
@@ -1802,6 +1849,8 @@ fn slides(read: &Tool,path: &Trajectory,[a,b]: [f64;2]) -> Result<Vec<(f64,Vec<u
     let looks: Vec<Twist> = if read.faces.is_empty() { Vec::new() } else { (0..=LOOKS).map(|k| body(at(k))).collect::<Result<_,_>>()? };
     let mut out: Vec<(f64,Vec<usize>)> = Vec::new();
     for (f,&(n,_,q)) in read.faces.iter().enumerate() {
+        // (a face never within the reach is no part of the contact, and its slides none)
+        if read.away_faces[f] { continue }
         let way = |w: &Twist| cross(n,w.omega);
         // (`n · v` nought over the face to a trillionth of its terms)
         let rounding = |w: &Twist| 1e-12*(norm(w.v0)+norm(w.omega)*norm(q)+1e-300);
