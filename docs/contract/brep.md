@@ -1116,7 +1116,9 @@ meet the shared one at another angle than the other's, or one of them is a cylin
 cylinder's flat meets its side and its end — the contacts meet the sharp edge at two points: the
 ellipse ends where the shorter round touches its far face, and the longer **runs on past the mitre,
 out on that face**, to where its own contact meets the sharp edge, which is shortened to there; that
-face's loop takes the run-out between the shorter's contact and the sharp edge (`closed_by`). The
+face's loop takes the run-out between the shorter's contact and the sharp edge (`closed_by`). So the
+two take the union of their prisms run on past the corner, each its section along its whole run within
+the solid; a cut at the mitre would leave the longer's prism standing beyond the shorter's there. The
 sharp edge is any curve (a half circle where a cylinder meets an end), its parameter read at its
 new end on the turn it had. Refused where the two rounds end off the edge they leave sharp. **One**
 (a round whose run ends among sharp edges): it **runs out on the third face**, its contacts ending
@@ -1164,9 +1166,10 @@ held to 1e-12; a trapezoid prism's top edges meeting the top at 116.6° and 90°
 square one run on out over the slanted side; a half cylinder's flat rounded along its side and its
 ends, its side's rounds beside the cylinder mitred at the four corners and run on out over the
 ends; and two of those rounds, a chain mitred at one corner, run out square on an end at another and
-traced out on the cylinder at the third — each against its rounds' sections integrated along their
-runs, cut by the mitre and the faces they run out on (no B-rep read), to 1e-10 (1e-9 with the
-trace); and the refusals.
+traced out on the cylinder at the third — each against its rounds' prisms integrated (no B-rep
+read): the wedge as their union, each section along its whole run less what both take, to 1e-12;
+the half cylinder's, where that union is each cut at the mitre and the faces it runs out on, to
+1e-10 (1e-9 with the trace); and the refusals.
 `Brep::bounds` encloses (issue #59; through-prism cutters, tool culls): `Curve::bounds` exact for
 lines and conics, the poles reaching a B-spline's range, a trace by its measured sagitta; a face bulges
 past its edges only off a `ruled` surface (`Surface::bounds_over`: meridians at each axis's

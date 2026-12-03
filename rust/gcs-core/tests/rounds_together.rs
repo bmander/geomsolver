@@ -350,6 +350,8 @@ fn half_cylinder(big: f64,length: f64) -> Brep {
 /// x` — the first's arc turns further than the second's, past the mitre out onto the end, where
 /// `y > y_c + r` reaches `x = 0` before the mitre. A round run on to an end plane square to it keeps
 /// what lies short of that plane; one run out on the side keeps what lies within the cylinder.
+/// Here the union of the two rounds' prisms run on (the wedge's rule, below) is each prism cut at
+/// the mitre and at the faces it runs out on, which is what is integrated.
 ///
 /// `(side, end)`: the side round's section integrated against `length` less what the mitre takes
 /// at `mitres` of its ends (`∫∫ max(0, r − (y − y_c))`); the end round's, run between the mitre at
@@ -426,12 +428,14 @@ fn a_chain_of_rounds_over_a_cylinder_is_mitred_and_runs_out_on_it() {
 /// **Rounds meeting a face they share at different angles, mitred** (#1075): a prism along y on a
 /// trapezoid, its top's edges with the slanted side (at 116.6°) and with the end `y = 0` (square)
 /// rounded. Their arcs turn through 63.4° and 90°, so the mitre's ellipse, in the plane bisecting
-/// their axes through the crossing of their spines `(x_A, −r, 6 − r)`, ends where the slanted
-/// side's round touches the slanted side, and the end's round runs on past it, out on the slanted
-/// side, to where its contact meets the edge the side and the end keep sharp. Each round runs out
-/// square at its other end. The prism loses each round's section along its run, integrated
-/// (no B-rep read): the slanted side's round keeps `y ≤ −r − (x − x_A)`, the end's `x ≥ x_A − (y + r)`
-/// and `x ≥ z / 2` (the slanted side), each its section's points' run integrated across it.
+/// their axes, ends where the slanted side's round touches the slanted side, and the end's round
+/// runs on past it, out on the slanted side, to where its contact meets the edge the side and the
+/// end keep sharp. Each round runs out square at its other end. Run on until they meet, the two
+/// rounds take the union of their prisms — each round's section carried along its whole run within
+/// the prism: the slanted side's `8 s_A`, the end's from the slanted side `x = z / 2` to `x = 10`
+/// — less what both take, at each height the product of the two sections' widths there (no B-rep
+/// read). Past the mitre the end's round takes more than the plane would leave it: its prism there
+/// stands beyond the slanted side's round's, which a cut at the mitre would miss (1e-4).
 #[test]
 fn rounds_meeting_their_face_at_different_angles_are_mitred() {
     use crate::common::rounds::{composite,gauss_legendre};
@@ -445,30 +449,25 @@ fn rounds_meeting_their_face_at_different_angles_are_mitred() {
     let round = rounded(&wedge,&edges,r,tolerance(wedge.size())).unwrap();
     round.check(1e-9).unwrap();
     assert_eq!(kinds(&round),BTreeMap::from([("cylinder",2),("plane",6)]));
-    // the slanted side `x = z / 2` meets the top at `α`, its outward normal `(−2, 1) / √5`
+    // the slanted side `x = z / 2` meets the top at `α`; the ball beside both stands at `x_A`
     let alpha = PI-2f64.atan();
     let xa = 3.+r/(alpha/2.).tan();
     let zc = 6.-r;
     let rule = gauss_legendre(12);
-    let pos = |t: f64| t.max(0.);
-    // the slanted side's round: over `z = z_c + r cos φ` from the top (`φ = 0`) to its touch on the
-    // side (`cos φ = 1 / √5`), `x` from the side to the ball's arc; run from `y = −8` to the mitre
-    let top_round = composite(&rule,0.,(1./5f64.sqrt()).acos(),64,&|phi| {
-        let z = zc+r*phi.cos();
-        let (lo,hi) = (z/2.,xa-r*phi.sin());
-        (8.*(hi-lo)-0.5*(pos(r+hi-xa).powi(2)-pos(r+lo-xa).powi(2)))*r*phi.sin()
-    });
-    // the end's round: `v = 6 − z = r (1 − cos φ)` down from the top, `u = −y` from `0` to the arc
-    // `r − r sin φ`; along x from the mitre or the slanted side, whichever is further, to `x = 10`
+    let slanted = r*r*(1./(alpha/2.).tan()-(PI-alpha)/2.);
+    // the end's round: `v = 6 − z = r (1 − cos φ)` down from the top, `r − r sin φ` wide, run from
+    // the slanted side to `x = 10`
     let end_round = composite(&rule,0.,PI/2.,64,&|phi| {
-        let (v,w) = (r*(1.-phi.cos()),r-r*phi.sin());
-        let (a,c) = (xa-r,3.-v/2.);
-        // `∫ (10 − max(a + u, c)) du` over `[0, w]`, the two meeting at `u = c − a`
-        let k = (c-a).clamp(0.,w);
-        let along = 10.*w-c*k-(a*(w-k)+0.5*(w*w-k*k));
-        along*r*phi.sin()
+        let v = r*(1.-phi.cos());
+        (r-r*phi.sin())*(10.-(3.-v/2.))*r*phi.sin()
     });
-    let area = 0.5*(10.+7.)*6.;
-    let want = area*8.-top_round-end_round;
-    assert!((volume(&round)-want).abs() <= 1e-10*want,"the wedge's volume: {} against {want}",volume(&round));
+    // both: over `z = z_c + r cos φ` from the top to the slanted side's touch (`cos φ = 1 / √5`),
+    // the slanted side's round `x_A − r sin φ − z / 2` wide and the end's `r − √(r² − (r − v)²)`
+    let both = composite(&rule,0.,(1./5f64.sqrt()).acos(),64,&|phi| {
+        let z = zc+r*phi.cos();
+        let v = 6.-z;
+        (xa-r*phi.sin()-z/2.)*(r-(r*r-(r-v).powi(2)).max(0.).sqrt())*r*phi.sin()
+    });
+    let want = 0.5*(10.+7.)*6.*8.-(8.*slanted+end_round-both);
+    assert!((volume(&round)-want).abs() <= 1e-12*want,"the wedge's volume: {} against {want}",volume(&round));
 }
