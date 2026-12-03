@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.32.0] - 2026-12-03
+
 - **Layers the suite holds** (#1079): each module stands in one layer — numerics, geometry,
   topology, operations, features, exchange, sweeps, the graph — and names only its own and those
   below it, which `tests/layers.rs` reads from the source. The surface is unchanged; behind the
@@ -115,7 +117,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   r (cos v n(u) + sin v z)`, exact — point, partials, normal, foot (`inverse`) and signed distance
   in closed form, an offset a tube, moved, scaled and reflected as one, enclosed over intervals
   about a conic, meshed and cut like any surface, and written to STEP as a net fitted over its own
-  parameters (`step::tube_net`). `Surface::tube` gives the torus about a circle.
+  parameters (`step::tube_net`). `Surface::tube` gives the torus about a circle. **Breaking** for
+  code matching `Surface` exhaustively.
 - **`rounds::rounded` closes that corner where the lone round's faces lean** (#1076, a drafted boss
   or pocket): the pair's ball rolls on the pipe about the ellipse its centre runs on, `r` off the
   shared face and `2r` from the leaning axis; the lone round ends on the plane halving that
