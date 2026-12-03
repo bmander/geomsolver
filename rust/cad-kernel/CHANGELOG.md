@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A point is read in or out of a face by where it lies, whatever was read before**
+  (`query::Located::face_place`, #1038): its foot on the face's surface is Newton's from the
+  parameters in hand where that lies on the point, else the nearest of it, the surface's foot read
+  cold (`Surface::inverse_cold`, new) and Newton's from a grid over the face's parameters, so no
+  warm start of a search reaches a place. Beside a wall's fold a point of its face 24 tolerances
+  inside the fold rail was read out of it — Newton from the rail's point stalls there — and a
+  point of the hypoid's flank read in or out by what the thread had read before.
+  `Surface::foot_from` takes a swept section's foot by Newton from the hint alone, as a sheet's
+  and a wall's.
 - **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
   where the march along both normals was refused as nearly touching is marched in both surfaces'
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each

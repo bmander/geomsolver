@@ -928,6 +928,77 @@ fn exact_meeting(walls: &[gcs_core::brep::geom::Surface;2],q: [f64;3],r: f64,mut
     best.filter(|b| b.1 <= 1e-3*tol)
 }
 
+/// **A point of a face beside its wall's fold is read where it lies, whatever was read before**
+/// (#1038, `query::Located::face_place`): the exact meeting of the hypoid's toe edge's fan and its
+/// flank's wall (`exact_meeting`), from 6e-2 of the toe's corner in to 1.5e-3 — inside both walls'
+/// faces by 4 tolerances and more (off the fan's rail `0.18 r²`, off the flank's fold rail
+/// `0.06 r²`) — each point read in both faces, by a `Located` made afresh, cold and after each
+/// wall's inverse is asked at points elsewhere beside the corner. (Before: from 6.0e-3 in, where
+/// the meeting stands 24 tolerances inside the fold rail, the flank's reading beside the rail took
+/// its foot by Newton from the rail's own point, where the wall's rates are parallel and Newton
+/// stalls, 2.1e-6 off — accepted as on the wall, within a millionth of its size — and read the
+/// side by rounding: out at 6.0e-3 and 2.4e-3, cold and warmed. And a point of the chord the trim
+/// was given at the toe with the fold's root moved by −8 ulps read in cold and out once the flank's
+/// inverse had settled at its fan's rail's far end after the tool's readings,
+/// `the_exact_meeting_beside_a_corner_read` — the wall's inverse starting from the last foot found
+/// — and here, read in that order, alike.)
+#[test]
+fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before() {
+    use gcs_core::brep::query::{Located,Place};
+    use gcs_core::space::{add,distance,scale,sub};
+    let tol = tolerance_of(&hypoid_blank());
+    let q = HYPOID_CORNERS[0];
+    let (tooth,path) = hypoid_tooth();
+    let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,[-27f64.to_radians(),-19f64.to_radians()],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let crossings = fan_crossings(&candidates,&given);
+    let far = |c: &gcs_core::brep::geom::Curve| { let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); distance(c.point(t0),q).max(distance(c.point(t1),q)) };
+    let (_,c,walls,_,cands) = crossings.iter().filter(|x| nearer_corner(x.1).0 == q && nearer_corner(x.1).1 <= 1e-2*tooth.size())
+        .max_by(|x,y| far(x.1).total_cmp(&far(y.1))).expect("no crossing beside the toe's corner");
+    let brs = [cands[0].unwrap(),cands[1].unwrap()];
+    let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..brs[w].faces.len()).filter(|&f| brs[w].faces[f].surface == walls[w]).collect());
+    let place = |w: usize,p: [f64;3]| -> Place {
+        let l = Located::new(brs[w],tol);
+        let places: Vec<Place> = faces[w].iter().map(|&f| l.face_place(f,p)).collect();
+        if places.contains(&Place::In) { Place::In } else if places.contains(&Place::On) { Place::On } else { Place::Out }
+    };
+    // the meeting's points, by Newton on spheres about the corner from the crossing's point 6e-2 out
+    // (the stations of `the_exact_meeting_beside_a_corner_read`, those 1.5e-3 and more from the corner)
+    let (from,least,stations) = (6e-2,1e-9,40);
+    let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
+    let t = (0..=4096).map(|k| t0+(t1-t0)*k as f64/4096.).min_by(|x,y| (distance(c.point(*x),q)-from).abs().total_cmp(&(distance(c.point(*y),q)-from).abs())).unwrap();
+    let feet: [[f64;2];2] = std::array::from_fn(|w| grid_foot(&walls[w],&Located::new(brs[w],tol),&faces[w],c.point(t)).unwrap());
+    let mut x = [feet[0][0],feet[0][1],feet[1][0],feet[1][1]];
+    let mut points: Vec<(f64,[[f64;3];2])> = Vec::new();
+    let r_of = |k: f64| from*(least/from).powf(k/(stations-1) as f64);
+    for k in (0..stations).take_while(|&k| r_of(k as f64) >= 1.5e-3) {
+        for j in 1..=16 {
+            let r = if k == 0 { from } else { r_of(k as f64-1.+j as f64/16.) };
+            x = exact_meeting(walls,q,r,x,tol).unwrap_or_else(|| panic!("the meeting is not solved {r:e} from the corner")).0;
+        }
+        points.push((distance(walls[0].point([x[0],x[1]]),q),[walls[0].point([x[0],x[1]]),walls[1].point([x[2],x[3]])]));
+    }
+    // and the points of the chord given at −8 ulps, laid on the flank's sheet
+    let (s_,p_) = ([18.931190019292767,8.633940647173308,11.457631648072045],[18.922657813384212,8.630342758744812,11.452672227614535]);
+    let chord: Vec<[f64;3]> = (1..8).map(|k| { let y = add(p_,scale(sub(s_,p_),k as f64/8.)); walls[1].point(grid_foot(&walls[1],&Located::new(brs[1],tol),&faces[1],y).unwrap()) }).collect();
+    let warmers = [q,s_,p_,[19.79648845266412,8.998962399927095,11.97330359788752],[19.253442000047865,8.767554466697305,11.603729554391068]];
+    let mut wrong = Vec::new();
+    for warmer in std::iter::once(None).chain(warmers.iter().map(Some)) {
+        if let Some(&w) = warmer { let _ = walls[1].inverse(w); }
+        for &(r,pts) in &points { for w in 0..2 {
+            let got = place(w,pts[w]);
+            if got != Place::In { wrong.push(format!("the meeting {r:.2e} from the corner read {got:?} in {} after {warmer:?}",["the fan's faces","the flank's faces"][w])) }
+        } }
+    }
+    // the chord's points read alike cold and after each warming
+    let mut seen: Vec<Vec<Place>> = Vec::new();
+    for warmer in std::iter::once(None).chain(warmers.iter().map(Some)) {
+        if let Some(&w) = warmer { let _ = walls[1].inverse(w); }
+        seen.push(chord.iter().map(|&y| place(1,y)).collect());
+    }
+    for (k,s) in seen.iter().enumerate().skip(1) { if *s != seen[0] { wrong.push(format!("the chord read {s:?} after warming at {:?}, {:?} cold",warmers[k-1],seen[0])) } }
+    assert!(wrong.is_empty(),"{}",wrong.join("\n"));
+}
+
 /// **A tool: the exact meeting of an edge's fan and its face's wall beside a corner read** (#1038):
 /// over the roll in degrees `$SOLVENT_ROLL` (−27,−19 by default), beside the corner
 /// `HYPOID_CORNERS[$SOLVENT_CORNER]` (0, the toe), the meeting of the fan's and the flank's walls

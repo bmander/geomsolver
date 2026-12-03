@@ -1534,7 +1534,23 @@ the root (#880 R1, brep-bench's `swept/tumbling-torus`, refused by 0.7.0;
 `swept_rings::the_tumbling_torus_as_the_bench_spells_it_is_built_closed`). A search's warm start (`util::warm`: a sheet's, a blend's, a wall's
 last foot) is forgotten at every arrangement and every parallel item and kept as it was across
 narration, so a split is the same bits with `SOLVENT_BREP_DEBUG` set and unset and on any thread
-(`arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`). **A4, the arrangement**
+(`arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`). **A place is read from no warm
+start** (#1038, `Located::face_place`, `Located::uv`, `query::on_bounded`): a point's foot on a
+face's surface is Newton's from the parameters in hand (the face's middle, or the nearest edge's
+point) where that stands within the tolerance of it; else the nearest of that, the foot in hand
+and the surface's own foot read cold (`Surface::inverse_cold`: a wall's, a swept section's and a
+sheet's search from no foot found before), taken on by Newton from where it stops while it comes
+nearer; and, where that is still off the point at a foot where the surface's rates run parallel
+(its area factor within `HALF_READ` of nought, a fold's or a pinch's), the nearest of it and of
+Newton's from each point of a 7×7 grid over the face's parameters, each taken on likewise — the
+first among equals. (Off the surface at a regular foot, that foot is the point's.) So a point is read in or out of a face by where it lies, whatever
+the thread read before: beside a wall's fold, Newton from the fold rail's own point stalls there
+(the rates parallel) and was accepted within a millionth of the wall's size, the side then read by
+rounding, and the wall's warm inverse read one point of the hypoid's flank in its face or out of it
+by what was asked before (`swept_general::a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before`:
+the exact meeting of the toe's fan and flank, 4 tolerances and more inside both faces, read in both
+cold and after the flank's inverse is asked elsewhere; before, read out 24 and 4 tolerances inside
+the fold rail). **A4, the arrangement**
 (`boolean::arrangement`, `arrangement_within`, `members`, `selected`): any number of solids' faces
 split by all the others at once — where three faces of three operands meet at a point no edge
 passes, the two meetings on each face cut there (`triple_points`) — a span two faces only touch along

@@ -1084,9 +1084,10 @@ fn lies_along(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: f64) -> bool
 }
 
 /// Whether `p`, within the tolerance of a bounded surface's implicit, is on the surface itself
-/// and not on its extension past its ends (a swept curve's runs on along its end tangents).
+/// and not on its extension past its ends (a swept curve's runs on along its end tangents): its
+/// foot read cold, as a place is (`Located::foot`).
 fn on_bounded(surface: &Surface,p: V,tol: f64) -> bool {
-    !surface.bounded() || distance(p,surface.point(surface.inverse(p))) <= tol.max(1e-9*(1.+norm(p)))
+    !surface.bounded() || distance(p,surface.point(surface.inverse_cold(p))) <= tol.max(1e-9*(1.+norm(p)))
 }
 
 /// **A line against a surface whose distance along it is a polynomial**, `c` its coefficients in
@@ -2765,7 +2766,48 @@ impl<'a> Located<'a> {
         let f = &self.b.faces[fi];
         let bx = self.drawn(fi).1;
         let mid = [(bx[0][0]+bx[1][0])/2.,(bx[0][1]+bx[1][1])/2.];
-        unwrap(f.surface.inverse_near(p,mid),mid,f.surface.periods())
+        unwrap(self.foot(fi,p,mid,None),mid,f.surface.periods())
+    }
+
+    /// **A point's foot on face `fi`'s surface, a function of the point and `hint` alone** (#1038):
+    /// by Newton from `hint` (`Surface::foot_from`) where that stands within the tolerance of `p`;
+    /// else `known` where it does; else the nearest of those and the surface's own foot read cold
+    /// (`Surface::inverse_cold`), in that order among equals, taken on by Newton while it comes
+    /// nearer, where that does or stands where the surface's chart is regular; else the nearest of
+    /// it and Newton's from each point of a grid over the face's parameters, the first among equals. No foot a thread found before reaches it,
+    /// so a place read from it is the same whatever was read first: on the hypoid's flank beside its
+    /// fold, Newton from the fold rail's point stalls there (its rates parallel), 2.1e-6 off a
+    /// point of the face 24 tolerances inside the rail, and the wall's inverse, warm from the last
+    /// foot found, read the same point in the face or out of it by what was asked before.
+    fn foot(&self,fi: usize,p: V,hint: Uv,known: Option<Uv>) -> Uv {
+        let s = &self.b.faces[fi].surface;
+        let off = |uv: Uv| distance(s.point(uv),p);
+        let newton = s.foot_from(p,hint);
+        if let Some(uv) = newton.filter(|&uv| off(uv) <= self.tol) { return uv }
+        if let Some(uv) = known.filter(|&uv| off(uv) <= self.tol) { return uv }
+        let nearest = |feet: &mut dyn Iterator<Item = Uv>| feet.fold(None,|best: Option<Uv>,uv| match best { Some(b) if off(b) <= off(uv) => Some(b),_ => Some(uv) });
+        // (each Newton taken on from where it stopped while that comes nearer: beside a fold it
+        // closes in a little a step, and stops at its count of steps short of the foot — on the
+        // flank, 2.8e-7 off a point 6 tolerances inside the fold rail, settled taken on)
+        let settled = |mut uv: Uv| { for _ in 0..8 {
+            if off(uv) <= self.tol { break }
+            match s.foot_from(p,uv) { Some(next) if off(next) < off(uv) => uv = next,_ => break }
+        } uv };
+        let found = nearest(&mut newton.into_iter().chain(known).chain(std::iter::once(s.inverse_cold(p)))).unwrap();
+        if off(found) <= self.tol { return found }
+        // (none on `p`: Newton from each point of a grid over the face's own parameters, the
+        // nearest kept — beside a fold, Newton from the fold's side stalls on it, its rates
+        // parallel: the hypoid's flank, its wall's search starting on the fold rail at `u = 0`,
+        // settled 1.9e-6 off a point of the face 2.0e-6 from the rail, the face's middle 2e-5 off)
+        // (off the surface, a foot where its chart is regular is the foot: the grid is for one
+        // stalled where the surface's rates run parallel, a fold's or a pinch's)
+        let found = settled(found);
+        if off(found) <= self.tol || s.area_factor(found) > crate::util::fmath::HALF_READ { return found }
+        let [lo,hi] = self.drawn(fi).1;
+        const GRID: usize = 6;
+        let mut grid = (0..=GRID).flat_map(|i| (0..=GRID).map(move |j| [lo[0]+(hi[0]-lo[0])*i as f64/GRID as f64,lo[1]+(hi[1]-lo[1])*j as f64/GRID as f64]))
+            .filter_map(|g| s.foot_from(p,g)).map(settled);
+        nearest(&mut std::iter::once(found).chain(&mut grid)).unwrap()
     }
 
     /// **Face `fi`'s parameter box, grown to hold it** (`boolean::parameters`, `whole`: by a
@@ -2866,9 +2908,9 @@ impl<'a> Located<'a> {
         // L1: a pipe entered stretch by stretch runs on smoothly into the next stretch, whose points
         // the inverse clamps onto their shared circle, read there as in the face — a ray crossing
         // the pipe beside the circle counted on both): its foot off it by more than the tolerance,
-        // read from the parameters in hand and held to the surface's own inverse before refused
-        let past = |uv: Uv| f.surface.bounded() && distance(f.surface.point(uv),p) > self.tol.max(1e-9*(1.+norm(p)))
-            && !on_bounded(&f.surface,p,self.tol);
+        // read from the parameters in hand and held to the surface's own foot read cold before
+        // refused (`foot`, which reads it wherever Newton's from those parameters is off)
+        let past = |uv: Uv| f.surface.bounded() && distance(f.surface.point(uv),p) > self.tol.max(1e-9*(1.+norm(p)));
         if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge,p) > near) {
             let uv = self.uv(fi,p);
             if past(uv) { return Place::Out }
@@ -2902,7 +2944,7 @@ impl<'a> Located<'a> {
             // on the branch beside each use of the edge (a seam is used twice, once each side of
             // the face), inside if beside any use it is on the face's side
             let hint = f.loops.iter().flatten().find(|u| u.edge == c.edge).map_or(uv,|u| u.pcurve.at(t,e,&f.surface,&self.b.vertices));
-            let raw = f.surface.inverse_near(p,hint);
+            let raw = self.foot(fi,p,hint,Some(uv));
             let inside = f.loops.iter().flatten().filter(|u| u.edge == c.edge).any(|u| {
                 let (q,mut dq) = u.pcurve.at_and_derivative(t,e,&f.surface,&self.b.vertices);
                 if u.reversed { dq = [-dq[0],-dq[1]]; }

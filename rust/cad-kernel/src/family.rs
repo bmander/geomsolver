@@ -356,6 +356,14 @@ impl Sheet {
         crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv);
         uv
     }
+    /// **`inverse` read cold** (#1038): the grid's search alone, from no foot this thread found
+    /// before, so the foot is a function of `p` and the wall alone — what a place is decided from
+    /// (`query::Located::face_place`), where a warm foot settled on the layer a fold buries read a
+    /// point of the face in or out by what was read before it.
+    pub fn inverse_cold(&self,p: V) -> Uv {
+        let starts = if self.layered { 4 } else { 1 };
+        self.searched(p,f64::INFINITY,starts).0
+    }
     /// `inverse`'s search: the nearest `starts` of the grid, read no farther than `within` (where
     /// a foot that near is in hand), each settled and the nearest kept. (A wall passing within a
     /// grid's step of itself — a fan's fold — has its nearest grid point on the other layer, #942
