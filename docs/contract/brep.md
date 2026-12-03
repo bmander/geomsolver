@@ -2281,6 +2281,12 @@ for a graph a program wrote, left as the kernel built them (`Plan::unnamed`). **
 (`Node::Swept`), asked whole its door's solid to the bit
 (`solid_graph::a_swept_node_asked_whole_is_its_doors_solid`), and with no rule a body cutting it is
 that solid then the Boolean (`a_body_cutting_a_sweep_with_no_rule_is_the_sweep_then_the_boolean`).
+**A writer's rules** (`plan::Rules`, #1068 G4) are asked of a planned body with nothing put on
+it and no late term before the kernel's: what reads what the kernel is not handed (a drawing's
+classes of sweep, generating.md) answers the body's stock and the cuts it takes at once
+(`plan::Brought`), never building the stock's node, each cut recorded under its rule
+(`Rule::Envelope`, `Region`, `Sheet`); every step it leaves goes to the kernel's rules from what it
+built, and its refusal is the body's. The plan with no rule applied asks none of them.
 **A node's identity is what it is made of** (`recipe::identities`: its name and its node's `Debug`
 text, every node it reads renamed by that node's identity, `Node::relabeled`, SipHash under fixed
 keys): the plan builds a node written twice once, a sweep's door is asked once by its identity, and

@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A writer's rules in the plan** (#1068 G4, `recipe::plan::Rules`, `Plan::rules`): a graph's
+  writer brings rules that read what the kernel is not handed, asked of a planned body with nothing
+  put on it and no late term before the kernel's own: they answer its stock and the cuts they take
+  at once (`plan::Brought`), never building the stock's node, and every step they leave goes to the
+  kernel's rules from what they built. **Breaking:** `plan::Rule` gains `Envelope`, `Region` and
+  `Sheet` (the rules a drawing's classes of sweep are), asked first and ordered first.
 - **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
   where the march along both normals was refused as nearly touching is marched in both surfaces'
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each

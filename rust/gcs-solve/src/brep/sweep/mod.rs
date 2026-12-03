@@ -13,6 +13,7 @@ pub mod sheet;
 pub mod subtraction;
 
 use crate::brep::pattern::{self,Built as Patterned};
+use crate::brep::recipe::plan as graph;
 use crate::model::Sketch;
 use crate::solid::admission::Admission;
 use crate::solid::cad::{self,StaticRecipe};
@@ -37,6 +38,8 @@ pub enum Built { Sector { sector: sector::Sector,pattern: Patterned },Whole(crat
 
 impl Built {
     /// The whole solid: the pattern's, or the one built whole.
+    pub fn solid(&self) -> &crate::brep::topo::Brep { match self { Built::Sector {pattern,..} => &pattern.solid,Built::Whole(s) => s } }
+    /// The whole solid: the pattern's, or the one built whole.
     pub fn into_solid(self) -> crate::brep::topo::Brep { match self { Built::Sector {pattern,..} => pattern.solid,Built::Whole(s) => s } }
     /// The body carried by the rigid motion `m` (mm): a placed body's, the body it places moved (#619).
     pub fn moved(self,m: &crate::brep::geom::Rigid) -> Built {
@@ -49,46 +52,32 @@ impl Built {
 }
 
 /// **The rule a swept cut is built by** (#1068 G4, #699 D): each class `dispatch::sweep` admits a
-/// sweep to is a rule of the body's plan, its precondition the class's rows — read where the sweep
-/// reaches the blank, at every placement — and its build what the class's road makes of the blank.
-/// A sweep whose rows fail is no refusal yet: the next class is asked (`dispatch::sweep`'s order),
-/// the closed class last, and the first class's refusal stands only where none takes it. A body's
-/// rules are taken in this order: the envelope's and the region's, which cut the blank themselves,
-/// or the sheet's, all its sweeps' sheets at once; then the graph's, from what those left.
-#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
-pub enum Rule {
-    /// A planar motion's pocketed prism (rows P1–P5): the blank less its envelope's prism
-    /// (`planar::cut`).
-    Envelope,
-    /// One constant twist's tool standing along a direction it keeps (rows P1, Q1–Q4): the blank
-    /// less its swept region's prism (`subtraction::cut`).
-    Region,
-    /// The generating class (M1–E4, T1–T3) and the constant twist's (S1–S4): a sheet fitted only
-    /// where the contacts pass through the blank, the blank split by it and its cells judged by the
-    /// material field, as one sector patterned where the drawing proves the turns. The generated
-    /// gears stay here: inside the blank their sweep is one clean sheet, and whole it folds everywhere.
-    Sheet,
-    /// The closed class (C1–C3): the sweep a `Swept` node of the body's graph, built by its plan
-    /// (`closed::graph`) only where what is left of the blank reaches.
-    Graph,
+/// sweep to is a rule of the plan that builds the body's graph (`plan::Rules`, `Drawn`), its
+/// precondition the class's rows — read where the sweep reaches the blank, at every placement —
+/// and its build what the class's road makes of the blank: a planar motion's pocketed prism by its
+/// envelope (`Envelope`, rows P1–P5, `planar::cut`), one constant twist's tool standing along a
+/// direction it keeps by its swept region (`Region`, P1 and Q1–Q4, `subtraction::cut`), and the
+/// generating class and the constant twist by their sheets fitted only where the contacts pass
+/// through the blank, as one sector patterned where the drawing proves the turns (`Sheet`, M1–E4,
+/// T1–T3, S1–S4; the generated gears stay here: inside the blank their sweep is one clean sheet,
+/// and whole it folds everywhere). A sweep whose rows fail is no refusal yet: the next class is
+/// asked (`dispatch::sweep`'s order), the closed class last, and the first class's refusal stands
+/// only where none takes it. The closed class (C1–C3) is none of these: its sweeps are left to the
+/// kernel's own rules, from what the others left (`None`).
+pub fn rule(class: &crate::solid::admission::Class) -> Option<graph::Rule> {
+    use crate::solid::admission::Class;
+    match class {
+        Class::Planar(_) => Some(graph::Rule::Envelope),
+        Class::Subtraction(_) => Some(graph::Rule::Region),
+        Class::Generating | Class::ConstantTwist(_) | Class::Capped(_) => Some(graph::Rule::Sheet),
+        Class::Closed(_) => None,
+    }
 }
 
-impl Rule {
-    /// The rule a sweep admitted to `class` is built by.
-    pub fn of(class: &crate::solid::admission::Class) -> Rule {
-        use crate::solid::admission::Class;
-        match class {
-            Class::Planar(_) => Rule::Envelope,
-            Class::Subtraction(_) => Rule::Region,
-            Class::Generating | Class::ConstantTwist(_) | Class::Capped(_) => Rule::Sheet,
-            Class::Closed(_) => Rule::Graph,
-        }
-    }
-    /// The rows its precondition reads, by their codes in the scope document.
-    pub fn precondition(self) -> &'static str {
-        match self {
-            Rule::Envelope => "P1–P5",Rule::Region => "P1, Q1–Q4",Rule::Sheet => "M1–E4, T1–T3, S1–S4",Rule::Graph => "C1–C3",
-        }
+/// The rows a class's rule reads as its precondition, by their codes in the scope document.
+pub fn precondition(class: &crate::solid::admission::Class) -> &'static str {
+    match rule(class) {
+        Some(graph::Rule::Envelope) => "P1–P5",Some(graph::Rule::Region) => "P1, Q1–Q4",Some(_) => "M1–E4, T1–T3, S1–S4",None => "C1–C3",
     }
 }
 
@@ -105,8 +94,9 @@ pub struct Prepared { field: Millimetres<SpatialField>,bounds: Option<([f64;3],[
 impl Prepared {
     /// How many distinct sweeps the body cuts, each one sheet.
     pub fn sweeps(&self) -> usize { self.cuts.len() }
-    /// The rule each distinct sweep is built by (`Rule::of` its class), in the order of `distinct`.
-    pub fn rules(&self) -> Vec<Rule> { self.classes.iter().map(Rule::of).collect() }
+    /// The rule each distinct sweep is built by (`rule` of its class: none for the closed class's,
+    /// the kernel's own), in the order of `distinct`.
+    pub fn rules(&self) -> Vec<Option<graph::Rule>> { self.classes.iter().map(rule).collect() }
     /// The document's name of sweep `k`.
     pub fn sweep_name<'a>(&self,sk: &'a Sketch,k: usize) -> &'a str { &sk.solids[self.distinct[k]].name }
     /// Which points (mm) the static blank holds, as every sheet asks.
@@ -152,53 +142,128 @@ pub fn prepare(sk: &Sketch,body: usize,recipe: &StaticRecipe,admission: &Admissi
         blank.faces.len(),started.elapsed()));
     (say.mark)(Stage::Blank);
     for (k,&swept) in distinct.iter().enumerate() {
-        let rule = Rule::of(&classes[k]);
-        (say.stage)(&format!("`{name}` less `{}` by the {rule:?} rule (its precondition rows {})",sk.solids[swept].name,
-            rule.precondition()));
+        let by = match rule(&classes[k]) {
+            Some(rule) => format!("the {rule:?} rule"),
+            None => "the kernel's rules, a node of its graph".to_string(),
+        };
+        (say.stage)(&format!("`{name}` less `{}` by {by} (its precondition rows {})",sk.solids[swept].name,
+            precondition(&classes[k])));
     }
     Ok(Prepared {field,bounds,distinct,cuts,classes,blank})
 }
 
-/// The body built whole with no sheet, where every sweep is of one class that cuts the blank
-/// itself: a planar sweep's envelope (`planar::cut`), a subtraction sweep's swept region
-/// (`subtraction::cut`), or a closed sweep on one arrangement with the blank (`closed::cut`).
+/// The body built whole with no stage of its own for a sheet, where its sweeps cut the blank by
+/// their own roads: a planar sweep's envelope, a subtraction sweep's swept region, or any closed
+/// sweep among them — its graph built by its plan (`planned`). `None` where every sweep is cut by
+/// its sheet, which a staged build fits a sweep at a time (`sheet`, `plan`, `cut`, `finish`).
 pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tolerance: Option<Tolerance>,say: &Say)
     -> Option<Result<crate::brep::topo::Brep,ExportRefusal>> {
-    if planar::all(prepared) { Some(planar::cut(sk,body,recipe,prepared,tolerance,say)) }
-    else if subtraction::all(prepared) { Some(subtraction::cut(sk,body,recipe,prepared,tolerance,say)) }
-    else if closed::all(prepared) { Some(closed::cut(sk,body,recipe,prepared,tolerance,say)) }
-    else if mixed(prepared) { Some(mixed_cut(sk,body,recipe,prepared,tolerance,say)) }
-    else { None }
+    let closed = prepared.classes.iter().any(|c| rule(c).is_none());
+    (planar::all(prepared) || subtraction::all(prepared) || closed)
+        .then(|| planned(sk,body,recipe,prepared,tolerance,say).map(Built::into_solid))
 }
 
-/// Whether the body cuts sweeps of the closed class beside sweeps of another.
-fn mixed(prepared: &Prepared) -> bool {
-    let closed = |c: &crate::solid::admission::Class| matches!(c,crate::solid::admission::Class::Closed(_));
-    prepared.classes.iter().any(closed) && !prepared.classes.iter().all(closed)
+/// **The body's graph built by its plan** (#1068 G4): `recipe.graph` — the body's stock its static
+/// remainder, each sweep a node at each placement — built from its root (`plan::Plan`), the
+/// drawing's rules asked first (`Drawn`: the envelope's, the region's and the sheet's, each sweep
+/// by its class's), then the kernel's for what they leave (the closed class's sweeps). Where the
+/// drawing's rules took every sweep, what they built is the body (a sector patterned, kept); else
+/// the plan's solid. The export says the rule each sweep was taken by.
+pub fn planned(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tolerance: Option<Tolerance>,say: &Say)
+    -> Result<Built,ExportRefusal> {
+    let name = &sk.solids[body].name;
+    let g = recipe.graph.as_ref().map_err(|e| ExportRefusal::at(Stage::Blank,format!("`{name}`: {e}")))?;
+    let clock = crate::clock::Instant::now();
+    let drawn = Drawn {sk,body,recipe,prepared,tolerance,say,built:Default::default(),refused:Default::default()};
+    let mut plan = graph::Plan::new(g,graph::Mode::asked()).rules(&drawn);
+    let solid = plan.built().map_err(|r| drawn.refused.borrow_mut().take().unwrap_or_else(|| closed::refused(sk,body,prepared,r)))?;
+    // each cut of a sweep, or a node of one, and the rule it was answered by
+    let chain = |id: i64| g.nodes.iter().any(|n| n.id == id && matches!(n.node,crate::brep::recipe::Node::Swept(_)))
+        || matches!(g.nodes.last().map(|n| &n.node),Some(crate::brep::recipe::Node::Body(b)) if b.cut.contains(&id));
+    let by: Vec<String> = plan.taken().iter().filter(|t| chain(t.node)).map(|t| {
+        let of = g.nodes.iter().find(|n| n.id == t.node).map_or("",|n| n.name.as_str());
+        format!("`{of}` by {}",match t.by { graph::By::Own => "its own road".to_string(),graph::By::Rule(r) => format!("{r:?}") })
+    }).collect();
+    (say.stage)(&format!("`{name}` built as its graph by its plan ({}): {} faces ({:?})",by.join(", "),solid.faces.len(),clock.elapsed()));
+    (say.mark)(Stage::Reach);
+    (say.mark)(Stage::Split);
+    let every = matches!(g.nodes.last().map(|n| &n.node),Some(crate::brep::recipe::Node::Body(b))
+        if b.cut.iter().all(|c| plan.taken().iter().any(|t| t.node == *c && matches!(t.by,graph::By::Rule(r) if r <= graph::Rule::Sheet))));
+    let built = drawn.built.borrow_mut().take();
+    Ok(match built {
+        Some(built) if every => built,
+        _ => Built::Whole(solid),
+    })
 }
 
-/// **A body whose sweeps fall to the closed class and to others**: built by the others' road first
-/// — the body as `prepared` less its closed sweeps, whole or by sector and pattern — and then each
-/// closed sweep cut from that on one arrangement (`closed::cut_on`), as from a blank: a sweep's
-/// cut is the same set whatever was cut before it. The others' cells are judged by the body's
-/// field less the closed sweeps (`MaterialField::read_less`, `sector::left_out`): read with them, a
-/// cell a closed sweep would split read both material and removed (the twist drill's flute wheel
-/// too steep for its helix beside the body clearance's sheet, #880 T1c).
-fn mixed_cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tolerance: Option<Tolerance>,say: &Say)
-    -> Result<crate::brep::topo::Brep,ExportRefusal> {
-    let keep: Vec<usize> = (0..prepared.distinct.len()).filter(|&k| !matches!(prepared.classes[k],crate::solid::admission::Class::Closed(_))).collect();
-    let rest = Prepared {field:prepared.field.clone(),bounds:prepared.bounds,distinct:keep.iter().map(|&k| prepared.distinct[k]).collect(),
-        cuts:keep.iter().map(|&k| sheet::SweptCut::read(sk,prepared.distinct[k])).collect::<Result<Vec<_>,_>>()?,
-        classes:keep.iter().map(|&k| prepared.classes[k].clone()).collect(),blank:prepared.blank.clone()};
-    let first = match whole(sk,body,recipe,&rest,tolerance,say) {
-        Some(solid) => solid?,
-        None => {
-            let sheets = crate::par::indices(rest.sweeps(),|k| sheet(&rest,k,tolerance,say)).into_iter().collect::<Result<Vec<_>,_>>()?;
-            let plan = plan(sk,body,recipe,&rest,&sheets,say);
-            finish(cut(sk,body,recipe,&rest,&sheets,plan,say)?,say)?.into_solid()
+/// **The drawing's rules** (`plan::Rules`, #1068 G4): at the root of a body's graph, its stock and
+/// its cuts by sweeps the envelope's, the region's or the sheet's rule takes (`rule`, each sweep by
+/// the class admission found for it), answered at once by their roads from the blank as the drawing
+/// builds it (`Prepared::blank`, by its meridian where it is a solid of revolution) — the stock
+/// alone where every sweep is the closed class's. The closed class's sweeps are left to the
+/// kernel's rules, from what the others left: a sweep's cut is the same set whatever was cut before
+/// it, and the others' cells are judged by the body's field less the closed sweeps
+/// (`MaterialField::read_less`, `sector::left_out`), read with them, a cell a closed sweep would
+/// split read both material and removed (the twist drill's flute wheel too steep for its helix
+/// beside the body clearance's sheet, #880 T1c).
+struct Drawn<'a> {
+    sk: &'a Sketch,
+    body: usize,
+    recipe: &'a StaticRecipe,
+    prepared: &'a Prepared,
+    tolerance: Option<Tolerance>,
+    say: &'a Say<'a>,
+    /// What the rules built, its sector kept.
+    built: std::cell::RefCell<Option<Built>>,
+    /// Their refusal, in the export's words, which the plan's stands for.
+    refused: std::cell::RefCell<Option<ExportRefusal>>,
+}
+
+impl graph::Rules for Drawn<'_> {
+    fn body(&self,id: i64,b: &crate::brep::recipe::Body) -> Option<Result<graph::Brought,crate::brep::KernelError>> {
+        if id != self.body as i64 || b.stock != cad::static_id(self.body) { return None }
+        let mut cuts = Vec::new();
+        for &c in &b.cut {
+            let sweep = (c >= 0).then(|| cad::swept_cut(self.sk,c as usize).ok().flatten()).flatten()?;
+            let k = self.prepared.distinct.iter().position(|&d| d == sweep.swept)?;
+            if let Some(rule) = rule(&self.prepared.classes[k]) { cuts.push((c,rule)) }
         }
-    };
-    closed::cut_on(sk,body,recipe,prepared,first,say)
+        let solid = match cuts.is_empty() {
+            true => Ok(self.prepared.blank.clone()),
+            false => self.others().map(|built| {
+                let solid = built.solid().clone();
+                *self.built.borrow_mut() = Some(built);
+                solid
+            }).map_err(|r| {
+                let e = crate::brep::KernelError::new(crate::brep::Kind::Refused,r.message.clone());
+                *self.refused.borrow_mut() = Some(r);
+                e
+            }),
+        };
+        Some(solid.map(|solid| graph::Brought {solid,cuts}))
+    }
+}
+
+impl Drawn<'_> {
+    /// The blank less every sweep the drawing's rules take, by their roads: within the envelope
+    /// where every one is planar, less the swept regions where every one is a subtraction, else
+    /// each one's sheet fitted and the blank cut by them, as one sector patterned or whole.
+    fn others(&self) -> Result<Built,ExportRefusal> {
+        let (sk,body,recipe,prepared,tolerance,say) = (self.sk,self.body,self.recipe,self.prepared,self.tolerance,self.say);
+        let keep: Vec<usize> = (0..prepared.distinct.len()).filter(|&k| rule(&prepared.classes[k]).is_some()).collect();
+        let rest = match keep.len() == prepared.distinct.len() {
+            true => None,
+            false => Some(Prepared {field:prepared.field.clone(),bounds:prepared.bounds,distinct:keep.iter().map(|&k| prepared.distinct[k]).collect(),
+                cuts:keep.iter().map(|&k| sheet::SweptCut::read(sk,prepared.distinct[k])).collect::<Result<Vec<_>,_>>()?,
+                classes:keep.iter().map(|&k| prepared.classes[k].clone()).collect(),blank:prepared.blank.clone()}),
+        };
+        let rest = rest.as_ref().unwrap_or(prepared);
+        if planar::all(rest) { return Ok(Built::Whole(planar::cut(sk,body,recipe,rest,tolerance,say)?)) }
+        if subtraction::all(rest) { return Ok(Built::Whole(subtraction::cut(sk,body,recipe,rest,tolerance,say)?)) }
+        let sheets = crate::par::indices(rest.sweeps(),|k| sheet(rest,k,tolerance,say)).into_iter().collect::<Result<Vec<_>,_>>()?;
+        let plan = plan(sk,body,recipe,rest,&sheets,say);
+        finish(cut(sk,body,recipe,rest,&sheets,plan,say)?,say)
+    }
 }
 
 /// Sweep `k`'s sheet fitted against the blank: a prism's under a motion keeping its profile's
@@ -229,7 +294,7 @@ pub fn sheet(prepared: &Prepared,k: usize,tolerance: Option<Tolerance>,say: &Say
         // what a subtraction sweep removes is its swept region's prism (`subtraction::cut`)
         crate::solid::admission::Class::Subtraction(_) => Err(ExportRefusal::at(Stage::Reach,
             format!("`{}`: a planar subtraction sweep is built by its swept region, not a sheet",prepared.cuts[k].name))),
-        // what a closed sweep leaves is the blank's cells no member of it (`closed::cut`)
+        // what a closed sweep leaves is the kernel's rules' to build, a node of the body's graph (`planned`)
         crate::solid::admission::Class::Closed(_) => Err(ExportRefusal::at(Stage::Reach,
             format!("`{}`: a closed sweep is built on one arrangement with the blank, not a sheet",prepared.cuts[k].name))),
     }
@@ -285,15 +350,13 @@ pub fn finish(cut: Cut,say: &Say) -> Result<Built,ExportRefusal> {
 }
 
 /// `body` (its static recipe and its admission to the generating-sweep class, which only
-/// `admission::admit_body` makes) built as one sector patterned, or — where a sector's premises do
-/// not hold, which is said — whole, or refused with the stage that refused it: the stages above in
-/// turn, each sweep's sheet side by side where the target has threads.
+/// `admission::admit_body` makes) built as its graph by its plan (`planned`): as one sector
+/// patterned where the sheets took every sweep, or — where a sector's premises do not hold, which
+/// is said — whole, or refused with the stage that refused it: the stages above in turn, each
+/// sweep's sheet side by side where the target has threads.
 pub fn build(sk: &Sketch,body: usize,recipe: &StaticRecipe,admission: &Admission,tolerance: Option<Tolerance>,say: &Say)
     -> Result<Built,ExportRefusal> {
     let prepared = prepare(sk,body,recipe,admission,say)?;
-    if let Some(solid) = whole(sk,body,recipe,&prepared,tolerance,say) { return Ok(Built::Whole(solid?)) }
-    let sheets = crate::par::indices(prepared.sweeps(),|k| sheet(&prepared,k,tolerance,say)).into_iter().collect::<Result<Vec<_>,_>>()?;
-    let plan = plan(sk,body,recipe,&prepared,&sheets,say);
-    finish(cut(sk,body,recipe,&prepared,&sheets,plan,say)?,say)
+    planned(sk,body,recipe,&prepared,tolerance,say)
 }
 
