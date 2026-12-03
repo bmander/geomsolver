@@ -2354,16 +2354,34 @@ rounding — has its part kept read a grain within (`kept`, the same instant as 
 it, #942 F6); whether its fold lies within its reach (`folded`, where a wall's sheet is parted) is
 read at the instant itself, as before (read a grain within, the hypoid's fold scan parted its walls
 elsewhere and its trim refused in the test profile, "a family's pieces do not close": #1038's knife
-edge, a reading of a stretch's end on the fold's rounding). Where the test profile refuses it (#880,
-read with `SOLVENT_BREP_DEBUG`): splitting a face family's wall by its meetings within the blank's
-reach (`boolean`'s `pieces_of_face`), an edge's fan's crossing with the wall (a fitted spline,
-#1039's) runs from the wall's lower rim to the corner where its fold rail meets its upper rim,
-tangent to the rail there. At that node the rail's way back and the crossing's way out read
-3.5e-3 rad apart, each at its own part of its length (`first`) — past `TANGENT_TIE`, so not read
-again at one length — and the crossing's end stands 1.6e-8 off the rail's corner in `u`; the walk
-turns onto the upper rim rather than back down the crossing, and the sliver between them does not
-close. Which way that tie reads is the knife edge: the corner reached by two formulas (`kept`'s
-`t` and `Tool::point(End::Fold)`), compared by ways read at different lengths beside a fold. Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
+edge, a reading of a stretch's end on the fold's rounding). **A crossing beside a rail it cannot be told from ends on the rail** (#1038,
+`general::ended_on_rail`): toward the corner an edge's fan's crossing with its face's wall is born
+at, the two walls meet ever more shallowly (the sine of their normals 3e-3 beside the hypoid's toe),
+and a point within the tolerance of both stands anywhere within `tol / sine` of their meeting
+across it. An edge of either wall running from the corner within the tolerance of the other is,
+that far, their meeting as the kernel reads one, and the crossing within its meeting's reach of it
+(`general::reach`) is that edge again: which side of it a trace falls is rounding's. The hypoid's
+toe crossing was traced 2.8e-5 across the toe fan's rail where the meeting stands 1e-6 to 3e-6
+inside it; the piece carried on to the corner read out of the fan's face and was not laid, the
+crossing left a spur, the fan's face kept whole and the trim refused, "the boundary is open along a
+rim edge" (in the test profile; in release with `reading`'s fold root reordered, "a family's pieces
+do not close"). The tie at the fold corner (`TANGENT_TIE`) plays no part. So of the edges of either
+wall through the corner, the one lying on the other wall farthest out from it is taken, and `P` is
+where it leaves the other wall by half the tolerance (a foot walked out from the corner, the nearer
+of it and the inverse): the crossing is kept from its far end to its point nearest `P` (where it
+passes within twice its reach of `P`; one stopping short is marched on to `P`, `carried`), ended
+there by a chord, and run on to the corner along the edge, a polyline within a quarter of the
+tolerance of it. That stretch is a span of one face's boundary, on that face (`boolean`'s `kept`)
+and laid in the other, so both faces part at `P`, a vertex they share, whichever side of the edge
+the trace fell: the rule reads the exact walls and their edges, not the trace. Which edge reaches
+farthest is the walls' too: at the toe the flank's fold rail lies on the fan for 3.7e-2, inside the
+fan's face, and the fan's rail for 2.3e-2, 6e-6 out of the flank's face; at the heel the flank's
+rail 2.7e-2, the fan's 2.7e-3. Half the tolerance, not `ON_CURVE` tolerances: a sheet's point off
+its surface by more than the tolerance is out of its face (`Located::face_place`), and a chord to a
+`P` 3.5e-7 off the fan was read out of the fan's face and not laid. Gates:
+`swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` (slow tier: built, and its
+volume and area within a hundred-millionth of cadrs's, under either ordering of `reading`'s fold
+root, in the test profile and in release), GATES_FAST. Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
 bevel's two caps at `t = 0`, each line through the foot of O and the limit of the lines past it; the
 hypoid none; a block turned about its top's normal refused). **Not yet built**: brep-bench's
 `straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls

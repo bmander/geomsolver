@@ -499,7 +499,17 @@ fn read_crossing(c: &gcs_core::brep::geom::Curve,walls: &[gcs_core::brep::geom::
     for (k,&t) in ts.iter().enumerate() {
         let p = c.point(t);
         let tangent = normalised(c.d1(t).1).unwrap_or([0.;3]);
-        for i in 0..2 { if let Some(uv) = walls[i].foot_from(p,feet[i]) { feet[i] = uv } }
+        // (the walked foot standing off by more than `ON_CURVE` tolerances, the nearer of it and one
+        // found afresh from the grid: Newton stalls on a fold, its area factor 2e-10 there — the
+        // heel's crossing's end on the flank's fold rail read 1.5e-5 off it, the foot left where the
+        // curve met the rail, and its grid's foot 3e-9)
+        for i in 0..2 {
+            if let Some(uv) = walls[i].foot_from(p,feet[i]) { feet[i] = uv }
+            if distance(walls[i].point(feet[i]),p) > gcs_core::brep::tolerant::ON_CURVE*tol {
+                let afresh = first(i,p);
+                if distance(walls[i].point(afresh),p) < distance(walls[i].point(feet[i]),p) { feet[i] = afresh }
+            }
+        }
         let off: [f64;2] = std::array::from_fn(|i| distance(walls[i].point(feet[i]),p));
         let inverse: [f64;2] = std::array::from_fn(|i| distance(walls[i].point(walls[i].inverse(p)),p));
         let fold: [f64;2] = std::array::from_fn(|i| walls[i].area_factor(feet[i]));
@@ -612,8 +622,11 @@ fn worst(reads: &[Read],gap: f64,within: f64) -> ([f64;2],[f64;2],[f64;2],[f64;2
 /// reach `general::completed` carries a branch on to its corner from) read by `read_crossing`
 /// within that reach: how many were read, and each wall a reading stands farther off than
 /// `ON_CURVE` tolerances — and, of a crossing ending on the corner (within `ON_CURVE` tolerances of
-/// it), where a reading stands farther out of the fan's faces than `FLAT` tolerances.
-fn strays_beside_corners(roll: [f64;2]) -> (usize,Vec<String>) {
+/// it), where a reading stands farther out of the fan's faces than `FLAT` tolerances. With
+/// `astray`, a crossing sharing an end with one standing farther than that off a wall anywhere
+/// along it — and that one — left out (a branch traced from a seed the march took off its walls, a
+/// stretch's end beside the corner, `swept_general`'s fast test's roll).
+fn strays_beside_corners(roll: [f64;2],astray: Option<f64>) -> (usize,Vec<String>) {
     let (tooth,path) = hypoid_tooth();
     let tol = tolerance_of(&hypoid_blank());
     let within = 1e-2*tooth.size();
@@ -622,9 +635,19 @@ fn strays_beside_corners(roll: [f64;2]) -> (usize,Vec<String>) {
     if std::env::var("SOLVENT_STRAYS").is_ok() { println!("the tool's size {}, read within {within}",tooth.size()) }
     let mut read = 0;
     let mut strays = Vec::new();
-    for (g,c,walls,_,cands) in &fan_crossings(&candidates,&given) {
+    let crossings = fan_crossings(&candidates,&given);
+    // (the crossings beside a corner standing off a wall by more than `astray` somewhere, and those
+    // sharing an end with one)
+    let ends = |c: &gcs_core::brep::geom::Curve| { let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); [c.point(t0),c.point(t1)] };
+    let off: Vec<bool> = crossings.iter().map(|(_,c,walls,_,cands)| {
+        let (q,gap) = nearer_corner(c);
+        astray.is_some_and(|a| gap <= within && worst(&read_crossing(c,walls,*cands,q,64,tol),0.,f64::INFINITY).0.iter().any(|&o| o > a))
+    }).collect();
+    let shares = |i: usize,j: usize| ends(crossings[i].1).iter().any(|&p| ends(crossings[j].1).iter().any(|&r| gcs_core::space::distance(p,r) <= on));
+    for (k,(g,c,walls,_,cands)) in crossings.iter().enumerate() {
         let (q,gap) = nearer_corner(c);
         if gap > within { continue }
+        if (0..crossings.len()).any(|j| off[j] && (j == k || shares(j,k))) { continue }
         read += 1;
         let (off,off_at,out,out_at) = worst(&read_crossing(c,walls,*cands,q,64,tol),gap,within);
         let what = format!("given {g}'s {}, its end {gap:.1e} from {q:?},",c.kind());
@@ -636,42 +659,55 @@ fn strays_beside_corners(roll: [f64;2]) -> (usize,Vec<String>) {
     (read,strays)
 }
 
-/// **An edge's fan and its face's wall are given crossings beside the corner lying on both, within
-/// the fan's face** (#1038): over −30° to −15° of the hypoid's roll — the stretch holding the toe
-/// corner its flank's fold passes its toe edge at, the toe edge's fan's face over −24.5° to −20.9°
-/// — every crossing given an edge's fan and the wall of a face of it, within a hundredth of the
-/// tool's size (0.197) of a corner it is born at, stands within `ON_CURVE` tolerances (7.0e-7) of
-/// each wall, and one ending on the corner no farther than `FLAT` tolerances (1.4e-6) out of the
-/// fan's faces, read by a foot walked along it from its far end (`strays_beside_corners`,
-/// `read_crossing`: beside the flank's fold, its area factor down to 1e-9, the global inverse may
-/// take the other layer). A crossing is what the trim parts both faces along, an edge taken onto it
-/// within `ON_CURVE` tolerances; one born at the corner leaves it along the fan's rail, which it
-/// meets flatly there (`tolerant::FLAT`), and run out across that rail the faces' pieces part twice
-/// and do not close. The two walls touch along the rail, so a curve hugging it out of the face
-/// stands within 1e-7 of both and only the face says it strays. (Now: two branches traced from a
-/// seed on the next stretch's rail 2.3e-2 from the corner stand 4.4e-6 and 8.5e-6 off both walls
-/// 4.9e-2 along, and each carried on to the corner runs 2.9e-5 out of the fan's face 1.1e-2 from
-/// it; over the whole roll,
-/// `the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face`.)
+/// **The toe's crossing ends on the rail it cannot be told from, within the fan's face** (#1038,
+/// `general::ended_on_rail`): over −27° to −19° of the hypoid's roll — the toe edge's fan's face
+/// over −24.5° to −20.9°, the toe corner its flank's fold passes its toe edge at — the crossing the
+/// toe edge's fan and the flank's wall are given beside that corner, within a hundredth of the
+/// tool's size (0.197) of it, stands within `ON_CURVE` tolerances (7.0e-7) of each wall, and its
+/// pieces ending on the corner no farther than `FLAT` tolerances (1.4e-6) out of the fan's faces,
+/// read by a foot walked along it from its far end (`strays_beside_corners`, `read_crossing`:
+/// beside the flank's fold, its area factor down to 1e-10, the global inverse may take the other
+/// layer, and Newton stall on the fold). Toward the corner the walls meet ever more shallowly, the
+/// trace may fall either side of the fan's rail, and run out across it the fan's face is not parted
+/// and the trim refuses (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`): kept to where the
+/// flank's fold rail leaves the fan, ended there by a chord and run on to the corner along the
+/// rail, it lies within the face whichever side the trace fell. (Before, its trace stopped 1.8e-5
+/// short and was carried on to the corner 6.1e-6 out of the fan's face.) Left out, with
+/// `astray` 1e-5: two branches over this roll the march traced from a seed beside the stretch's end
+/// 8.8e-5 off the walls, and their pieces carried on to the corner, which over the whole roll are
+/// not given.
 #[test]
-#[ignore = "red: #1038, crossings beside the hypoid's toe corner stray 3e-5 across the fan's rail and 8.5e-6 off their walls"]
+fn the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from() {
+    let (read,strays) = strays_beside_corners([-27f64.to_radians(),-19f64.to_radians()],Some(1e-5));
+    assert!(read >= 3,"{read} crossings beside a corner, not the toe's crossing, its chord and its rail's stretch");
+    assert!(strays.is_empty(),"of {read} crossings beside a corner:\n{}",strays.join("\n"));
+}
+
+/// **Every crossing an edge's fan and its face's wall are given beside a corner lies on both, within
+/// the fan's face** (#1038): the fast test's reading (`strays_beside_corners`) over −30° to −15°,
+/// nothing left out. (Now: two branches traced from a seed on the next stretch's rail 2.3e-2 from
+/// the toe corner stand 4.4e-6 and 8.5e-6 off both walls 4.9e-2 along it — a stretch's end beside
+/// the corner, not the corner's crossing; over the whole roll,
+/// `the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face`, none is given.)
+#[test]
+#[ignore = "red: branches the march traces from a seed beside a stretch's end, 8.5e-6 off their walls"]
 fn an_edges_fan_and_its_faces_wall_are_given_crossings_beside_the_corner_on_both_within_the_fans_face() {
-    let (read,strays) = strays_beside_corners([-30f64.to_radians(),-15f64.to_radians()]);
+    let (read,strays) = strays_beside_corners([-30f64.to_radians(),-15f64.to_radians()],None);
     assert!(read > 0,"no crossing given beside a corner");
     assert!(strays.is_empty(),"of {read} crossings beside a corner:\n{}",strays.join("\n"));
 }
 
 /// **The hypoid's crossings beside its corners lie on both their walls, within the fan's face, over
-/// its whole roll** (#1038): the fast test's crossings beside a corner (`strays_beside_corners`)
-/// over −70° to 70°, the roll the tooth space is cut over
-/// (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`), its candidates made in 9.5 s. (Now: the
-/// toe's crossing, traced to 5.7e-8 of its corner and within 1.3e-7 of both walls, runs 2.8e-5 out
-/// of the toe edge's fan's face across its rail 4.2e-3 behind that end, 1e-5 out from 2.5e-3 to
-/// 7e-3; the heel's, traced to 7e-4 of its corner and carried on to it, 8.5e-6 out from there.)
+/// its whole roll** (#1038): `strays_beside_corners` over −70° to 70°, the roll the tooth space is
+/// cut over (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`), nothing left out, its candidates
+/// made in 9.5 s: the toe's crossing ended on the flank's fold rail 1.5e-2 from its corner, the
+/// heel's 1.1e-2 from its own. (Before, the toe's, traced to 5.7e-8 of its corner, ran 2.8e-5 out of
+/// the toe edge's fan's face across its rail 4.2e-3 behind that end; the heel's, carried on to its
+/// corner, 8.5e-6 out.)
 #[test]
-#[ignore = "red: #1038, the toe's crossing strays 2.8e-5 across the fan's rail; slow tier once green, 13 s"]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, 15 s: the hypoid's candidates over its whole roll")]
 fn the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face() {
-    let (read,strays) = strays_beside_corners([-70f64.to_radians(),70f64.to_radians()]);
+    let (read,strays) = strays_beside_corners([-70f64.to_radians(),70f64.to_radians()],None);
     assert!(read > 0,"no crossing given beside a corner");
     assert!(strays.is_empty(),"of {read} crossings beside a corner:\n{}",strays.join("\n"));
 }
@@ -689,7 +725,8 @@ fn the_hypoid_fans_crossings_read() {
     if std::env::var("SOLVENT_STRAYS").is_ok() {
         let roll: Vec<f64> = std::env::var("SOLVENT_ROLL").unwrap_or("-25,-20".into()).split(',').map(|v| v.trim().parse::<f64>().unwrap().to_radians()).collect();
         let at = std::time::Instant::now();
-        let (read,strays) = strays_beside_corners([roll[0],roll[1]]);
+        let astray = std::env::var("SOLVENT_ASTRAY").ok().and_then(|v| v.parse().ok());
+        let (read,strays) = strays_beside_corners([roll[0],roll[1]],astray);
         println!("over {roll:?}, {read} crossings beside a corner read in {:.1} s, {} strays:\n{}",at.elapsed().as_secs_f64(),strays.len(),strays.join("\n"));
         return
     }

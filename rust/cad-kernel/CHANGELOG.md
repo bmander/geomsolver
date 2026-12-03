@@ -13,6 +13,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each
   other (radii 2 and 5.5, a loop 0.015 across met at 0.08°) were refused ("their meeting is
   ill-conditioned there").
+- **A crossing of a general sweep's walls beside a rail it cannot be told from ends on the rail**
+  (`swept::general`, #1038): toward the corner it is born at, the walls meet so shallowly that a
+  point within the tolerance of both stands anywhere within `tol / sine` of their meeting, and an
+  edge of either wall lying on the other there is that meeting again. The crossing is now kept to
+  its point nearest where that edge leaves the other wall, ended there by a chord, and run on to
+  the corner along the edge, so both faces part at a vertex they share whichever side of the edge
+  the trace fell. The hypoid gear's tooth space cut by its pinion was refused in the test profile
+  ("the boundary is open along a rim edge") and in release with a fold root's arithmetic
+  reordered ("a family's pieces do not close").
 - **A meeting marched in both surfaces' parameters keeps to a few degrees' turn a step**: a loop
   smaller than its longest step was marched round twice and its hole cut twice from each face's
   area.
