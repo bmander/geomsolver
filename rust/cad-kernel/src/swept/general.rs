@@ -211,25 +211,43 @@ fn completed(c: Curve,[sa,sb]: [&Surface;2],boxes: [[[f64;2];2];2],births: &[V],
         // fit: beside the corner the two walls meet ever more shallowly and the trace strays —
         // the hypoid's toe, its branch passing its corner 9.9e-6 off the flank's wall — the rest
         // carried on to the corner by the march, which holds to both)
+        // (kept from where it lies on both walls all the way out — past the last of its points off
+        // either, read over the half of it beside the corner — not merely from the first point on
+        // both: the hypoid's toe fan's crossing with its flank's wall ends 5.7e-8 off its corner, on
+        // both walls, and strays 3.2e-5 off the wall over the 4e-2 behind its end, lying there within
+        // its own error of the fan's rail and across it; kept whole, its face's pieces did not close,
+        // or did as the last bit of where the wall ends fell, #1038)
         let on_both = |t: f64| { let p = c.point(t); [sa,sb].iter().all(|s| distance(s.point(s.inverse(p)),p) <= crate::tolerant::ON_CURVE*tol) };
         let far = if inward > 0. { t1 } else { t0 };
-        let Some(tc) = (0..=256).map(|k| tq+(far-tq)*k as f64/256.).find(|&t| on_both(t)) else { continue };
-        if tc != t0 && tc != t1 {
+        let looks: Vec<f64> = (0..=256).map(|k| tq+(far-tq)*k as f64/256.).collect();
+        let half = (0.5*(tq+far)-tq).abs();
+        let Some(tc) = (match looks.iter().rposition(|&t| (t-tq).abs() <= half && !on_both(t)) {
+            Some(k) => looks.get(k+1).copied().filter(|&t| on_both(t)),
+            None => Some(tq),
+        }) else { continue };
+        let cut = if tc != t0 && tc != t1 {
             let keep = if inward > 0. { [tc,t1] } else { [t0,tc] };
             match &c {
-                Curve::BSpline(b) => c = Curve::BSpline(Arc::new(b.segment(keep))),
+                Curve::BSpline(b) => Curve::BSpline(Arc::new(b.segment(keep))),
                 _ => continue,
             }
-        }
-        if distance(c.point(tc.clamp(t0,t1)),q) <= ON*tol { continue }
-        let Some([k0,k1]) = crate::query::curve_domain(&c) else { break };
-        let p = [c.point(k0),c.point(k1)].into_iter().min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap();
+        } else { c.clone() };
+        if distance(cut.point(tc.clamp(t0,t1)),q) <= ON*tol { c = cut; continue }
+        let Some([k0,k1]) = crate::query::curve_domain(&cut) else { break };
+        let p = [cut.point(k0),cut.point(k1)].into_iter().min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap();
         match carried(sa,sb,boxes,p,q,tol) {
             Some(m) => {
-                if crate::debug() { eprintln!("general: a branch carried {gap:.3e} on to the corner it is born at, {q:?}") }
+                if crate::debug() { eprintln!("general: a branch carried {:.3e} on to the corner it is born at, {q:?}",distance(p,q)) }
+                c = cut;
                 more.push(m)
             }
-            None => if crate::debug() { eprintln!("general: a branch {gap:.3e} short of the corner {q:?} not carried there") },
+            // (a trace whose end stands on the corner already, the march refused from where it
+            // was kept, is left whole as traced, not cut short of the corner)
+            None if gap <= ON*tol => if crate::debug() { eprintln!("general: a branch on the corner {q:?} not carried from where it lies on both walls: left whole") },
+            None => {
+                if crate::debug() { eprintln!("general: a branch {gap:.3e} short of the corner {q:?} not carried there") }
+                c = cut;
+            }
         }
     }
     std::iter::once(c).chain(more).collect()
