@@ -527,3 +527,17 @@ fn a_face_sliding_in_its_own_plane_is_found_at_its_instant() {
         other => panic!("a block turned about its top's normal: {other:?}"),
     }
 }
+
+/// **A dumped trim replayed in the suite's own build** (#1038): the directory `SOLVENT_SWEEP_DUMP`
+/// was given (or its `reach`) named by `SOLVENT_REPLAY`, its trim run again under the test profile —
+/// a refusal that turns on codegen is replayed where it was met, not by `sweep_probe`'s release build.
+#[test]
+#[ignore = "a tool: the trim dumped into $SOLVENT_REPLAY, replayed"]
+fn a_dumped_trim_replayed() {
+    let dir = std::env::var("SOLVENT_REPLAY").expect("SOLVENT_REPLAY names a dumped trim's directory");
+    let t = gcs_core::brep::swept::dump::load_trim(std::path::Path::new(&dir)).unwrap();
+    match t.replay() {
+        Ok((b,report)) => println!("built: {} faces, volume {}; {report:?}",b.faces.len(),gcs_core::brep::props::volume(&b)),
+        Err(why) => println!("refused: {why:?}"),
+    }
+}
