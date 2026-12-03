@@ -124,7 +124,7 @@ impl Slid {
     }
     /// The same curve carried by `m`, rigid or a reflection: its frame carried (a frame carried by
     /// a reflection is left-handed, and its points, read off it, the reflection's).
-    pub fn moved(&self,m: &Rigid) -> Slid { Slid {frame:self.frame.moved(m),..*self} }
+    pub(crate) fn moved(&self,m: &Rigid) -> Slid { Slid {frame:self.frame.moved(m),..*self} }
     /// The same curve standing about `centre` (on the cylinder's line through the frame's origin
     /// along the slide), read as its contour or as its contact (`contour`): the contour carried
     /// along the slide, or the contact where the torus about `centre` touches the contour's cylinder.

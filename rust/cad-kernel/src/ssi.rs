@@ -264,7 +264,7 @@ pub(super) fn meridian(s: &Surface,o: V,z: V,tol: f64) -> Option<Meridian> {
             _ => None,
         },
         Surface::Affine(..) | Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) => None,
+            | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
 
@@ -3274,7 +3274,7 @@ fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Cu
 /// Whether the search for unseen meetings (`unseen`) can answer for a surface, as either side:
 /// one with closed-form bounds on its derivatives and a signed distance for its implicit. A
 /// section carried (`Blend`) has the bounds but no such distance: it is `searched_over` alone.
-pub fn searchable(s: &Surface) -> bool {
+pub(crate) fn searchable(s: &Surface) -> bool {
     match s {
         Surface::Blend(..) => false,
         Surface::Affine(m) => searchable(&m.of),
@@ -3286,7 +3286,7 @@ pub fn searchable(s: &Surface) -> bool {
 /// with closed-form bounds on its derivatives — a `searchable` surface, or a section carried by a
 /// slide or a screw whose sections' rates are bounded in closed form (`blend_bounds`) — met with a
 /// `searchable` one, whose signed distance the cells are read against.
-pub fn searched_over(s: &Surface) -> bool { derivative_bounds(s,[0.,0.]).is_some() }
+pub(crate) fn searched_over(s: &Surface) -> bool { derivative_bounds(s,[0.,0.]).is_some() }
 
 /// Bounds over the parameter strip `v` of a surface's derivatives, whatever its `u`: the largest
 /// sizes of `S_u`, `S_v`, `S_uu`, `S_uv`, `S_vv`. An analytic surface's, and a section carried by a
@@ -3317,7 +3317,7 @@ pub fn derivative_bounds(s: &Surface,[v0,v1]: [f64;2]) -> Option<[f64;5]> {
         }
         Surface::Blend(_,ref b) => blend_bounds(b,[v0,v1]),
         Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) => None,
+            | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
 
@@ -3418,7 +3418,7 @@ pub(crate) fn curvature_bound(s: &Surface,p: V,r: f64) -> Option<f64> {
         // the distance to the core circle in the meridian half-plane, which turns with ρ
         Surface::Torus(_,big,_) => Some(over((rho-big).dhypot(z)-r)?+over(rho-r)?),
         Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) => None,
+            | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
 
@@ -3492,7 +3492,7 @@ pub fn disc_reach(s: &Surface,p: V,r: f64) -> Option<f64> {
             disc_reach(&m.of,m.back.point(p),r/lo).map(|q| q*hi)
         }
         Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) => None,
+            | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
 

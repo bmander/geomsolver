@@ -82,7 +82,7 @@ pub struct Found { pub solid: u32,pub name: String,pub context: Context,pub plac
 pub enum Schema { Ap203,Ap214,Ap242 }
 
 /// The protocol a schema's name (`Header::schema_names`) is, where the reader reads it.
-pub fn protocol(name: &str) -> Option<Schema> {
+pub(crate) fn protocol(name: &str) -> Option<Schema> {
     Some(match name {
         "CONFIG_CONTROL_DESIGN" | "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF" => Schema::Ap203,
         "AUTOMOTIVE_DESIGN" | "AUTOMOTIVE_DESIGN_CC2" => Schema::Ap214,
@@ -199,7 +199,7 @@ fn resolve(file: &File,u: u32,depth: usize) -> Result<Unit,Refusal> {
 /// The context `#r`: its units of length and plane angle (`unit`) and its least stated
 /// uncertainty of length; refused where it is no three-dimensional geometric context, where it
 /// lacks either unit or states one twice, or where a unit or an uncertainty cannot be read.
-pub fn context(file: &File,r: u32) -> Result<Context,Refusal> {
+pub(crate) fn context(file: &File,r: u32) -> Result<Context,Refusal> {
     let e = file.get(r);
     let dimension = e.part("GEOMETRIC_REPRESENTATION_CONTEXT").and_then(|v| v.first()).and_then(Value::int)
         .ok_or_else(|| Refusal::malformed(r,"a solid's representation context that is no geometric one"))?;

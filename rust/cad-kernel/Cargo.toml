@@ -9,12 +9,32 @@ readme = "README.md"
 keywords = ["brep", "cad", "nurbs", "step", "solid-modeling"]
 categories = ["graphics", "mathematics", "science"]
 
-# No dependencies, as the rest of the core.  Its tests are the core's suite (`gcs-core/tests`),
-# which reaches it through `gcs_solve::brep` and the utilities the solver re-exports; `tests/` here
-# is the crate's own smoke test, what its README promises, run where it stands alone.
+# The suite is ONE test binary, `tests/main.rs`, with each `tests/*.rs` a module of it (the note at
+# the top of that file says why), run where the crate stands alone: nothing in it names the solver.
+autotests = false
+
+# No dependencies, as the rest of the core.
 [dependencies]
+
+# Its *tests* have one reference implementation: there is no LAPACK/BLAS here — the pivoted QR,
+# the complete orthogonal decomposition, the SVD and the LU are the crate's own (`util::linalg`) —
+# so `tests/linalg.rs` compares them against an independent one.  Nothing of it links into the
+# library.
+[dev-dependencies]
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 
 [lib]
 name = "cad_kernel"
 path = "src/lib.rs"
+# Tests live in the integration suite below; don't compile the kernel again as an empty unit-test
+# executable.  Documentation tests remain enabled.
 test = false
+
+[[test]]
+name = "kernel"
+path = "tests/main.rs"
+
+[features]
+# The slow tier: tests of ten seconds or more, run by `make test-slow`.  It changes nothing in the
+# library.
+slow = []

@@ -27,7 +27,7 @@
 //! curve is traced to the tolerance from events found exactly.)
 
 pub mod band;
-pub mod cover;
+pub(crate) mod cover;
 pub mod faces;
 pub mod membership;
 
@@ -756,7 +756,7 @@ fn golden(f: &dyn Fn(f64) -> f64,mut lo: f64,mut hi: f64) -> f64 {
 /// member's sliver run beside its fold never left the rim); seeds to the part holding them, each
 /// brought into the turn.
 #[allow(clippy::too_many_arguments,clippy::type_complexity)]
-pub fn round<F: Field>(field: &F,rect: crate::zero_set::Rect,periodic: [bool;2],seeds: &[[f64;2]],edges: &[Vec<[f64;2]>],
+pub(crate) fn round<F: Field>(field: &F,rect: crate::zero_set::Rect,periodic: [bool;2],seeds: &[[f64;2]],edges: &[Vec<[f64;2]>],
     sides: &[&dyn Fn([f64;2]) -> f64],tol: f64,feature: f64) -> Result<(Vec<crate::zero_set::Piece<F::At>>,Vec<crate::zero_set::Search>),String> {
     let cut = |k: usize| -> Vec<[f64;2]> {
         let [a,b] = rect[k];
@@ -846,7 +846,7 @@ pub struct Disc { pub at: [f64;2],pub metric: [[f64;2];2],pub radius: f64 }
 
 impl Disc {
     /// Positive outside the disc, nought on its rim.
-    pub fn side(&self,uv: [f64;2]) -> f64 {
+    pub(crate) fn side(&self,uv: [f64;2]) -> f64 {
         let d = [uv[0]-self.at[0],uv[1]-self.at[1]];
         let m = self.metric;
         (d[0]*(m[0][0]*d[0]+m[0][1]*d[1])+d[1]*(m[1][0]*d[0]+m[1][1]*d[1])).max(0.).sqrt()-self.radius
@@ -867,7 +867,7 @@ impl Disc {
     }
 
     /// The rim as a closed polyline of `n` chords.
-    pub fn polygon(&self,n: usize) -> Vec<[f64;2]> { (0..=n).map(|k| self.rim(k as f64/n as f64)).collect() }
+    pub(crate) fn polygon(&self,n: usize) -> Vec<[f64;2]> { (0..=n).map(|k| self.rim(k as f64/n as f64)).collect() }
 }
 
 /// The widest band cell in `τ` the depth's bound is read over (`Depth::bound`): within one of `τ` the
@@ -890,7 +890,7 @@ const RIM: usize = 64;
 /// basin's, not counted), so the trim may run to the point along any path in it — its radius halved from the feature size
 /// until every far cover read on its rim (`RIM` points) is within `tol`; refused where that asks a
 /// disc under the tolerance.
-pub fn disc(tube: &Tube,chart: Chart,at: [f64;2],tol: f64,feature: f64) -> Result<Disc,Unbuilt> {
+pub(crate) fn disc(tube: &Tube,chart: Chart,at: [f64;2],tol: f64,feature: f64) -> Result<Disc,Unbuilt> {
     let Some((_,su,sv)) = tube.spine_on(chart,at) else { return Err(Unbuilt::Failed(format!("the tube road: no spine at the swallowtail point {at:?}"))) };
     let metric = [[dot(su,su),dot(su,sv)],[dot(su,sv),dot(sv,sv)]];
     let field = Depth {tube,chart,within:tol,holes:&[]};
@@ -1109,7 +1109,7 @@ pub struct Pinch<'a> { pub collar: Collar<'a>,pub rho: f64,pub reach: [f64;2],pu
 
 impl<'a> Pinch<'a> {
     /// The pinch of radius `rho` about the collar's instant; none where its rim is not read whole.
-    pub fn new(collar: Collar<'a>,rho: f64) -> Option<Pinch<'a>> {
+    pub(crate) fn new(collar: Collar<'a>,rho: f64) -> Option<Pinch<'a>> {
         let [[a,b],[c,d]] = collar.jacobian;
         let mut p = Pinch {collar,rho,reach:[0.;2],sense:(a*d-b*c).signum()};
         p.reach = p.box_of(rho)?;
@@ -1147,7 +1147,7 @@ impl<'a> Pinch<'a> {
 
     /// **The collar's angle at a sheet's `(θ, t)`** about the pinch: `(A, B) = ρ (−sin ψ, cos ψ)`
     /// with `ρ`'s sign the sheet's.
-    pub fn psi(&self,side: f64,uv: [f64;2]) -> Option<f64> {
+    pub(crate) fn psi(&self,side: f64,uv: [f64;2]) -> Option<f64> {
         let [a,b] = self.collar.ab(uv[0],uv[1])?;
         Some((-side*a).datan2(side*b).rem_euclid(TAU))
     }
@@ -1224,7 +1224,7 @@ impl<'a> Tube<'a> {
 
     /// How many rims `hole` lists for `chart`, read without building them: a sheet's pinch's and each
     /// band's seam, a band's chart its own seam.
-    pub fn rims(&self,chart: Chart) -> usize {
+    pub(crate) fn rims(&self,chart: Chart) -> usize {
         match chart { Chart::Band(..) => 1,Chart::Sheet(_) => self.pinch.is_some() as usize+self.bands.len(),_ => 0 }
     }
 
@@ -1243,12 +1243,12 @@ impl<'a> Tube<'a> {
     /// `t`, and its rates by the chain rule through the place's — `D ∂(θ, t)/∂ψ = ρ (−cos ψ, −sin ψ)`
     /// and `D ∂(θ, t)/∂ρ = (−sin ψ, cos ψ)`, `D` the Jacobian of `(A, B)` by `(θ, t)`; its normal the
     /// tool's outward one there.
-    pub fn collar_at(&self,psi: f64,rho: f64) -> Option<Point> { self.collar_parts(psi,rho).map(|p| p.0) }
+    pub(crate) fn collar_at(&self,psi: f64,rho: f64) -> Option<Point> { self.collar_parts(psi,rho).map(|p| p.0) }
 
     /// **A regular metric for the collar's cuspidal edges** (`Edge`'s on the collar, as a sheet's
     /// reads its spine's): the collar's own rates are parallel on its edges, so its point and, for
     /// rates, the tool's own way round its tube there posed and the collar's rate in `ρ`.
-    pub fn collar_metric(&self,psi: f64,rho: f64) -> Option<(V,V,V)> {
+    pub(crate) fn collar_metric(&self,psi: f64,rho: f64) -> Option<(V,V,V)> {
         self.collar_parts(psi,rho).map(|(p,round)| (p.x,round,p.x_t))
     }
 
@@ -1277,7 +1277,7 @@ impl<'a> Tube<'a> {
     /// lengths — the sign of the sheets' `J` at the place (the collar is one regular chart of both
     /// sheets, oriented against them by `D`), smooth through the meridian, where `J` is not read;
     /// nought on the collar's cuspidal edges.
-    pub fn collar_side(&self,psi: f64,rho: f64) -> Option<f64> {
+    pub(crate) fn collar_side(&self,psi: f64,rho: f64) -> Option<f64> {
         let p = self.collar_at(psi,rho)?;
         let l = norm(p.x_th)*norm(p.x_t);
         (l > 0.).then(|| -self.pinch.as_ref().map_or(1.,|q| q.sense)*dot(cross(p.x_th,p.x_t),p.n)/l)
@@ -1336,7 +1336,7 @@ impl<'a> Tube<'a> {
 
     /// **Which of a chart's parameters run round**: a sheet's and the collar's angle, an end pose's
     /// both; neither of a band's.
-    pub fn periodic(&self,c: Chart) -> [bool;2] {
+    pub(crate) fn periodic(&self,c: Chart) -> [bool;2] {
         match c { Chart::End(_) => [true,true],Chart::Band(..) => [false,false],_ => [true,false] }
     }
 
@@ -1344,7 +1344,7 @@ impl<'a> Tube<'a> {
     /// sheet's cuspidal edges and swallowtail discs are read on (the sheet's own rates are parallel
     /// on its edges): a sheet's `(S, S_θ, S_t)`, a band's by the chain rule through its place — and
     /// on any other chart, read at its parameters as a sheet's, as the discs always were.
-    pub fn spine_on(&self,c: Chart,uv: [f64;2]) -> Option<(V,V,V)> {
+    pub(crate) fn spine_on(&self,c: Chart,uv: [f64;2]) -> Option<(V,V,V)> {
         match c {
             Chart::Band(k,_) => {
                 let b = &self.bands[k];
@@ -1358,7 +1358,7 @@ impl<'a> Tube<'a> {
     }
 
     /// The direction in a chart's parameters along which its rates cancel (`kernel`, on any chart).
-    pub fn kernel_on(&self,c: Chart,uv: [f64;2]) -> Option<[f64;2]> {
+    pub(crate) fn kernel_on(&self,c: Chart,uv: [f64;2]) -> Option<[f64;2]> {
         let p = self.at(c,uv)?;
         let (a,b,cc) = (dot(p.x_th,p.x_th),dot(p.x_th,p.x_t),dot(p.x_t,p.x_t));
         let k = if cc >= a { [cc,-b] } else { [-b,a] };
@@ -1367,7 +1367,7 @@ impl<'a> Tube<'a> {
     }
 
     /// The gradient of a chart's side (`Tube::side`) in its parameters, by central differences.
-    pub fn side_gradient(&self,c: Chart,uv: [f64;2]) -> Option<[f64;2]> {
+    pub(crate) fn side_gradient(&self,c: Chart,uv: [f64;2]) -> Option<[f64;2]> {
         let [h,k] = self.steps(c);
         let f = |a: f64,b: f64| self.side(c,[a,b]);
         Some([(f(uv[0]+h,uv[1])?-f(uv[0]-h,uv[1])?)/(2.*h),(f(uv[0],uv[1]+k)?-f(uv[0],uv[1]-k)?)/(2.*k)])

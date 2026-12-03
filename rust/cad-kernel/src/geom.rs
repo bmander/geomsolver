@@ -9,7 +9,7 @@ use super::turned::Exact;
 pub use super::nurbs::BSpline;
 
 pub type V = [f64;3];
-pub type Uv = [f64;2];
+pub(crate) type Uv = [f64;2];
 
 const TAU: f64 = std::f64::consts::TAU;
 const PI: f64 = std::f64::consts::PI;
@@ -82,15 +82,15 @@ pub const EMPTY: Box3 = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
 /// fold, within three degrees of each other: there a point beside the fold stands in the
 /// parameters at about the square root of its distance in space, and what is read from inverted
 /// points — a way at a node (`boolean`), a face's flux by Green's theorem (`props`) — reads past it.
-pub const NEAR_FOLD: f64 = 0.05;
+pub(crate) const NEAR_FOLD: f64 = 0.05;
 /// `t` moved by whole periods into `[lo, lo + period)`.
 pub fn around(t: f64,lo: f64,period: f64) -> f64 { lo+(t-lo).rem_euclid(period) }
 /// `b` widened to hold `p`.
 pub fn include(b: &mut Box3,p: V) { for k in 0..3 { b.0[k] = b.0[k].min(p[k]); b.1[k] = b.1[k].max(p[k]); } }
 /// `b` widened to hold `other` (unchanged by `EMPTY`).
-pub fn widen(b: &mut Box3,other: Box3) { for k in 0..3 { b.0[k] = b.0[k].min(other.0[k]); b.1[k] = b.1[k].max(other.1[k]); } }
+pub(crate) fn widen(b: &mut Box3,other: Box3) { for k in 0..3 { b.0[k] = b.0[k].min(other.0[k]); b.1[k] = b.1[k].max(other.1[k]); } }
 /// The box `a` and `b` share (empty, its low past its high, where they do not meet).
-pub fn common(a: Box3,b: Box3) -> Box3 { (std::array::from_fn(|k| a.0[k].max(b.0[k])),std::array::from_fn(|k| a.1[k].min(b.1[k]))) }
+pub(crate) fn common(a: Box3,b: Box3) -> Box3 { (std::array::from_fn(|k| a.0[k].max(b.0[k])),std::array::from_fn(|k| a.1[k].min(b.1[k]))) }
 pub(super) fn hull(pts: impl IntoIterator<Item=V>) -> Box3 { let mut b = EMPTY; for p in pts { include(&mut b,p); } b }
 
 /// How far `p` stands from the line through `o` along the unit `z`.
@@ -163,7 +163,7 @@ fn screwed_over(c: V,a: V,angle: f64,advance: f64,[t0,t1]: [f64;2],b: Box3) -> B
 
 /// Where in `[t0, t1]` `p cos t + q sin t` turns, and whether to its greatest (`φ + 2nπ`, `φ` the
 /// angle of `(p, q)`) or its least (`φ + (2n + 1)π`): none where it does not turn at all.
-pub fn turns(p: f64,q: f64,[t0,t1]: [f64;2]) -> impl Iterator<Item=(f64,bool)> {
+pub(crate) fn turns(p: f64,q: f64,[t0,t1]: [f64;2]) -> impl Iterator<Item=(f64,bool)> {
     let phi = q.datan2(p);
     let first = ((t0-phi)/PI).ceil();
     [first,first+1.].into_iter().filter(move |&m| p.dhypot(q) > 0. && phi+m*PI <= t1).map(move |m| (phi+m*PI,m.rem_euclid(2.) == 0.))
@@ -226,14 +226,14 @@ impl Frame {
         Frame {o:m.point(self.o),x:m.vector(self.x),y:m.vector(self.y),z:m.vector(self.z)}
     }
     /// Whether its axes are right-handed, `y` on the turn from `z` to `x`.
-    pub fn right(&self) -> bool { dot(cross(self.z,self.x),self.y) > 0. }
+    pub(crate) fn right(&self) -> bool { dot(cross(self.z,self.x),self.y) > 0. }
     /// **Its axes made right-handed again** (#578), as a surface placed on them reads them: one
     /// read by its `x` and `y` (a plane, a circle) keeps those and takes `z = x × y`; one turned
     /// about its `z` (a surface of revolution) keeps its axis and `x` and takes `y = z × x`,
     /// which runs its turn the other way — whether it did is returned beside the frame.  What a
     /// native kernel's left-handed placement is read as (`brep::json`) and a reflected B-rep is
     /// placed by (`Brep::reflected`).
-    pub fn rehanded(self,about_z: bool) -> (Frame,bool) {
+    pub(crate) fn rehanded(self,about_z: bool) -> (Frame,bool) {
         match (self.right(),about_z) {
             (true,_) => (self,false),
             (false,false) => (Frame {z:cross(self.x,self.y),..self},false),
@@ -318,6 +318,15 @@ pub enum Surface {
     /// domain (its end spans carried on, `Net::d2_continued`), so the ball rolls on past a face's
     /// edge as smoothly as it rolls within it.
     Offset(Frame,Arc<super::nurbs::Net>,f64),
+    /// **The pipe of radius `r` about a plane curve** (#1076): `C(u) + r (cos v n(u) + sin v z)`,
+    /// `C` lying in the plane through `o` square to `z` and `n = C' / |C'| × z` its normal in that
+    /// plane (outward where `C` runs counter-clockwise about `z`) — the plane's normal and its cross
+    /// with the tangent, the frame along a plane curve that does not turn about it. What a ball of
+    /// radius `r` sweeps with its centre on `C`: about a circle the torus over the same parameters
+    /// (`Surface::tube` makes it one), about an ellipse the corner where a drafted boss's rounded
+    /// upright meets its rounded foot (`rounds::rounded`). Regular where `r` is less than `C`'s
+    /// least radius of curvature.
+    Tube(Frame,Arc<Curve>,f64),
 }
 
 /// What carries a blended section as `v` runs from 0 to 1: a step along a line (a drafted prism's),
@@ -343,7 +352,7 @@ impl Carry {
     }
     /// `p` carried to the jet `v`, each coordinate with its jet: `at`, written once over `Num` so it
     /// is read in floats or in outward-rounded intervals alike (#814).
-    pub fn jet<T: crate::util::interval::Num>(&self,p: V,v: crate::util::interval::Jet<T>) -> [crate::util::interval::Jet<T>;3] {
+    pub(crate) fn jet<T: crate::util::interval::Num>(&self,p: V,v: crate::util::interval::Jet<T>) -> [crate::util::interval::Jet<T>;3] {
         use crate::util::interval::Jet;
         match *self {
             Carry::Line {delta} => std::array::from_fn(|i| Jet::of(p[i])+v.times(delta[i])),
@@ -356,20 +365,20 @@ impl Carry {
         }
     }
     /// A direction carried to `v` (turned, never moved).
-    pub fn dir(&self,d: V,v: f64) -> V {
+    pub(crate) fn dir(&self,d: V,v: f64) -> V {
         match *self {
             Carry::Line {..} => d,
             Carry::Screw {axis,angle,..} => Carry::turn(axis,angle*v,d),
         }
     }
     /// `d/dv` of `at(p, v)` for a fixed `p`, at the carried point `q = at(p, v)`.
-    pub fn rate(&self,q: V) -> V {
+    pub(crate) fn rate(&self,q: V) -> V {
         match *self {
             Carry::Line {delta} => delta,
             Carry::Screw {center,axis,angle,advance} => add(scale(cross(axis,sub(q,center)),angle),scale(axis,advance)),
         }
     }
-    pub fn moved(&self,m: &Rigid) -> Carry {
+    pub(crate) fn moved(&self,m: &Rigid) -> Carry {
         match *self {
             Carry::Line {delta} => Carry::Line {delta:m.vector(delta)},
             Carry::Screw {center,axis,angle,advance} => Carry::Screw {center:m.point(center),axis:m.vector(axis),angle,advance},
@@ -412,13 +421,13 @@ pub struct Blend { pub a: Curve,pub ta: [f64;2],pub b: Curve,pub tb: [f64;2],pub
 /// A level circle screwed (`Blend::level_circle`): the screw's centre, unit axis, turn and rise over
 /// the patch's `v`, and the circle — its frame, square to the axis, and its radius.
 #[derive(Clone,Copy,Debug)]
-pub struct LevelCircle { pub centre: V,pub axis: V,pub angle: f64,pub rise: f64,pub frame: Frame,pub r: f64 }
+pub(crate) struct LevelCircle { pub centre: V,pub axis: V,pub angle: f64,pub rise: f64,pub frame: Frame,pub r: f64 }
 
 impl LevelCircle {
     /// The `v` of the circle level with `p`: the circle rises alike all round.
-    pub fn v_at(&self,p: V) -> f64 { dot(sub(p,self.frame.o),self.axis)/self.rise }
+    pub(crate) fn v_at(&self,p: V) -> f64 { dot(sub(p,self.frame.o),self.axis)/self.rise }
     /// `p` screwed back from `v` to the circle's own level.
-    pub fn back(&self,p: V,v: f64) -> V {
+    pub(crate) fn back(&self,p: V,v: f64) -> V {
         Carry::Screw {center:self.centre,axis:self.axis,angle:-self.angle*v,advance:-self.rise*v}.at(p,1.)
     }
 }
@@ -462,8 +471,6 @@ impl crate::util::isolate::Formula for Foot {
 pub struct Pipe { pub carry: Carry,pub frame: Frame,pub r: f64 }
 
 impl Pipe {
-    /// The circle's centre carried to `v`: the spine, the helix the pipe stands about.
-    pub fn spine(&self,v: f64) -> V { self.carry.at(self.frame.o,v) }
     /// `p` screwed back from `v` to the start's circle.
     pub fn back(&self,p: V,v: f64) -> V { self.carry.at(p,-v) }
     /// How far a point stands from the start's circle, `d` its offset from the circle's centre: its
@@ -559,7 +566,7 @@ impl Pipe {
         (self.frame.at([self.r*c,self.r*s,0.]),self.frame.dir([-self.r*s,self.r*c,0.]))
     }
     /// How far the start's circle's centre stands from the screw's axis; `None` for no screw.
-    pub fn offset(&self) -> Option<f64> {
+    pub(crate) fn offset(&self) -> Option<f64> {
         let Carry::Screw {center,axis,..} = self.carry else { return None };
         let k = crate::util::space::normalised(axis)?;
         let o = sub(self.frame.o,center);
@@ -628,7 +635,7 @@ impl Pipe {
 impl Blend {
     /// Where, strictly inside its `u` from 0 to 1, either of its sections stops being smooth: each
     /// one's breaks (`Curve::breaks`) at its own fraction of `u`, in order, each once.
-    pub fn breaks(&self) -> Vec<f64> {
+    pub(crate) fn breaks(&self) -> Vec<f64> {
         let mut out = Vec::new();
         for (c,t) in [(&self.a,self.ta),(&self.b,self.tb)] {
             let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
@@ -701,7 +708,7 @@ impl Blend {
     /// **`inverse` read cold** (#1038): as `inverse`, from no foot this thread found before — the
     /// foot a function of `p` and the patch alone, what a place is decided from
     /// (`query::Located::face_place`).
-    pub fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
+    pub(crate) fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
     /// The parameters of the point of the patch nearest `p`: Gauss–Newton from the last foot this
     /// thread found on it where that settles near `p` (a mesh asks of one corner after the next, as
     /// of a face family's wall); else from the nearest of a grid, `v` held to `[0, 1]` and `u` too
@@ -849,7 +856,7 @@ impl Blend {
     /// own image carried by a screw, so `S(u, v) = carry_v(p₀ + u Δ)`): the one reading every closed
     /// form of such a sheet starts from. Its image is read as the line itself where the two ends
     /// stand within rounding of its own.
-    pub fn screwed_line(&self) -> Option<ScrewedLine> {
+    pub(crate) fn screwed_line(&self) -> Option<ScrewedLine> {
         let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
         let (Curve::Line {..},Curve::Line {..}) = (&self.a,&self.b) else { return None };
         let k = unit(axis);
@@ -896,7 +903,7 @@ impl Blend {
     /// circle square to the screw's axis and its own image carried, `S(u, v) = carry_v(c + r (cos θ
     /// x + sin θ y))`), the one reading its closed forms start from: the meeting of its sheet with a
     /// line (`query`), with planes and cylinders along the axis (`ssi`), its inverse.
-    pub fn level_circle(&self) -> Option<LevelCircle> {
+    pub(crate) fn level_circle(&self) -> Option<LevelCircle> {
         let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
         let (Curve::Circle(f,r),Curve::Circle(..)) = (&self.a,&self.b) else { return None };
         let k = unit(axis);
@@ -1009,7 +1016,7 @@ impl Blend {
         if self.closed { uv[0] = uv[0].rem_euclid(1.); }
         uv
     }
-    pub fn moved(&self,m: &Rigid) -> Blend {
+    pub(crate) fn moved(&self,m: &Rigid) -> Blend {
         Blend {a:self.a.moved(m),b:self.b.moved(m),carry:self.carry.moved(m),..self.clone()}
     }
     /// The length over which the patch turns appreciably: its edges' and, carried round an
@@ -1509,18 +1516,83 @@ fn least_radius(c: &Curve) -> f64 {
     r.max(f64::MIN_POSITIVE)
 }
 
+/// **The least radius of curvature of a tube's curve** (`Surface::Tube`, which is regular, no
+/// pole on it, where its radius is less): a circle's radius, an ellipse's `b² / a` at the ends of
+/// its major axis, a spline's sampled (`least_radius`); none known, nought, for any other curve.
+pub(crate) fn tube_bend(c: &Curve) -> f64 {
+    match *c {
+        Curve::Circle(_,r) => r.abs(),
+        Curve::Ellipse(_,a,b) => { let (lo,hi) = (a.abs().min(b.abs()),a.abs().max(b.abs())); lo*lo/hi }
+        Curve::BSpline(_) => least_radius(c),
+        _ => 0.,
+    }
+}
+
+/// Whether a tube of radius `r` about a curve bending no tighter than `bend` round
+/// (`tube_bend`) is regular, its pipe folding nowhere on itself — as a ring torus is
+/// (`topo::poleless`), and what `rounds` admits a corner's pipe by.
+pub(crate) fn tube_regular(bend: f64,r: f64) -> bool { bend-r.abs() > 1e-6*bend }
+
+/// A tube's spine at `u` (`Surface::Tube`, about `c` in the plane square to `z`): its point, its
+/// rate, the unit normal `n = C' / |C'| × z` in the plane and that normal's rate,
+/// `(C'' − (C''·t) t) / |C'| × z` (`t` the unit tangent). The normal is `z`'s cross with nothing
+/// where the curve stands still.
+fn tube_spine(c: &Curve,z: V,u: f64) -> (V,V,V,V) {
+    let (x,d,dd) = c.d2(u);
+    let s = norm(d);
+    if !(s > 0.) { return (x,d,[0.;3],[0.;3]) }
+    let t = scale(d,1./s);
+    let bend = scale(sub(dd,scale(t,dot(dd,t))),1./s);
+    (x,d,cross(t,z),cross(bend,z))
+}
+
+/// A tube's `S`, `S_u`, `S_v` (`Surface::Tube`): `C + r (cos v n + sin v z)`, its `u` rate the
+/// spine's and its normal's turn, its `v` rate round the circle `r (−sin v n + cos v z)`.
+fn tube_d1(f: &Frame,c: &Curve,r: f64,[u,v]: Uv) -> (V,V,V) {
+    let (x,d,n,dn) = tube_spine(c,f.z,u);
+    let (sv,cv) = v.dsin_cos();
+    (add(x,scale(add(scale(n,cv),scale(f.z,sv)),r)),add(d,scale(dn,r*cv)),scale(add(scale(n,-sv),scale(f.z,cv)),r))
+}
+
+/// **A point's foot on a tube** (`Surface::Tube`): every normal of a tube passes square through
+/// its spine, so the foot is on the circle about the spine's point nearest `p`, which is the
+/// nearest point to `p`'s shadow on the curve's plane (`C'` lies in it): `u` that point's
+/// parameter (`Curve::inverse`, the nearest point of an ellipse in closed form), `v` the angle of
+/// `p` about it from `n` toward `z`. With the distance from the spine there and the direction to
+/// `p` from it (`n` where `p` is on the spine): the signed distance from the tube is the first
+/// less `r`, its gradient the second.
+fn tube_foot(f: &Frame,c: &Curve,p: V) -> (Uv,f64,V) {
+    let [x,y,_] = f.local(p);
+    let u = c.inverse(f.at([x,y,0.]));
+    let (q,_,n,_) = tube_spine(c,f.z,u);
+    let d = sub(p,q);
+    let (across,up) = (dot(d,n),dot(d,f.z));
+    let l = across.dhypot(up);
+    let u = if c.period().is_some() { wrap(u) } else { u };
+    ([u,wrap(up.datan2(across))],l,if l > 0. { scale(d,1./l) } else { n })
+}
+
 impl Surface {
+    /// **The pipe of radius `r` about the plane curve `c`** (`Surface::Tube`), `c` in the plane of
+    /// `f`: about a circle in that plane running counter-clockwise about `f.z` (its own frame's `z`
+    /// is `f.z`), the torus on the circle's frame, which is the tube over the same parameters.
+    pub fn tube(f: Frame,c: Curve,r: f64) -> Surface {
+        match c {
+            Curve::Circle(g,big) if dot(g.z,f.z) > 0. && big > 0. => Surface::Torus(g,big,r),
+            c => Surface::Tube(f,Arc::new(c),r),
+        }
+    }
     pub fn frame(&self) -> &Frame {
         match self { Surface::Plane(f) | Surface::Cylinder(f,_) | Surface::Cone(f,_,_) | Surface::Sphere(f,_)
             | Surface::Torus(f,_,_) | Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_)
-            | Surface::Family(f,_) | Surface::Offset(f,..) => f,
+            | Surface::Family(f,_) | Surface::Offset(f,..) | Surface::Tube(f,..) => f,
             Surface::Affine(m) => &m.frame }
     }
     pub fn kind(&self) -> &'static str {
         match self { Surface::Plane(_) => "plane",Surface::Cylinder(..) => "cylinder",Surface::Cone(..) => "cone",
             Surface::Sphere(..) => "sphere",Surface::Affine(..) => "affine",Surface::Torus(..) => "torus",Surface::Extrusion(..) => "extrusion",
             Surface::Revolution(..) => "revolution",Surface::Blend(..) => "blend",Surface::BSpline(..) => "bspline",Surface::Family(..) => "family",
-            Surface::Offset(..) => "offset" }
+            Surface::Offset(..) => "offset",Surface::Tube(..) => "tube" }
     }
     /// The periods in `u` and `v` (none where the parameter is not periodic).
     pub fn periods(&self) -> [Option<f64>;2] {
@@ -1536,6 +1608,8 @@ impl Surface {
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) => [Some(TAU),None],
             Surface::Affine(m) => m.of.periods(),
             Surface::Torus(..) => [Some(TAU),Some(TAU)],
+            // round its curve where that closes, and round the tube
+            Surface::Tube(_,c,_) => [c.period(),Some(TAU)],
         }
     }
     /// Whether every coordinate is affine along `v` (a plane, cylinder, cone, extrusion, or a blend
@@ -1549,7 +1623,7 @@ impl Surface {
             Surface::Blend(_,b) => matches!(b.carry,Carry::Line {..}),
             // a ruled surface's offset is ruled only where it is developable
             Surface::Sphere(..) | Surface::Torus(..) | Surface::Revolution(..) | Surface::BSpline(..)
-                | Surface::Family(..) | Surface::Offset(..) => false,
+                | Surface::Family(..) | Surface::Offset(..) | Surface::Tube(..) => false,
         }
     }
     /// A box about where a face may reach beyond its boundary, never smaller; `range` the
@@ -1585,6 +1659,8 @@ impl Surface {
             // the other's points over the range, every one moved by `d` at most
             // the sheet's poles reaching the range, every point moved by `d` at most
             Surface::Offset(_,n,d) => { let (lo,hi) = hull(n.poles_over(u,v)); (lo.map(|x| x-d.abs()),hi.map(|x| x+d.abs())) }
+            // its curve's box over the range, every point within `r` of it
+            Surface::Tube(_,c,r) => { let (lo,hi) = c.bounds(u); (lo.map(|x| x-r),hi.map(|x| x+r)) }
             _ => self.turned_bounds(&super::affine::Affine::IDENTITY,[u,v]).expect("a surface turned about its axis"),
         }
     }
@@ -1643,6 +1719,7 @@ impl Surface {
             Surface::BSpline(_,n) => return n.d1(u,v),
             Surface::Affine(m) => return m.d1([u,v]),
             Surface::Offset(_,n,d) => return offset_d1(n,*d,[u,v]),
+            Surface::Tube(f,c,r) => return tube_d1(f,c,*r,[u,v]),
             _ => {}
         }
         match *self {
@@ -1663,17 +1740,18 @@ impl Surface {
                 (f.at([q*cu,q*su,r*sv]),f.dir([-q*su,q*cu,0.]),f.dir([-r*sv*cu,-r*sv*su,r*cv]))
             }
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
     pub fn point(&self,uv: Uv) -> V { self.d1(uv).0 }
     /// `S_u × S_v` (not unit; zero at a pole or apex).
-    pub fn normal_raw(&self,uv: Uv) -> V { let (_,su,sv) = self.d1(uv); cross(su,sv) }
+    pub(crate) fn normal_raw(&self,uv: Uv) -> V { let (_,su,sv) = self.d1(uv); cross(su,sv) }
     /// The unit normal, where it is defined.
     pub fn normal(&self,uv: Uv) -> Option<V> { crate::util::space::normalised(self.normal_raw(uv)) }
     /// How far its two rates stand from running together at `uv`: `|S_u × S_v|` over `|S_u| |S_v|`,
     /// the sine of the angle between them. Nought along a swept sheet's fold, the fold point's path,
     /// and below `NEAR_FOLD` beside it.
+    #[doc(hidden)]
     pub fn area_factor(&self,uv: Uv) -> f64 { let (_,su,sv) = self.d1(uv); norm(cross(su,sv))/(norm(su)*norm(sv)).max(1e-300) }
     /// The parameters of the surface point nearest `p`, `u` within its period where periodic
     /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a
@@ -1686,6 +1764,7 @@ impl Surface {
     /// A B-spline sheet's, a wall's or a swept section's foot of `p` found by Newton from `hint`
     /// alone (a local search: the nearest foot where the hint is nearest it), or none where it does
     /// not settle.
+    #[doc(hidden)]
     pub fn foot_from(&self,p: V,hint: Uv) -> Option<Uv> {
         match self { Surface::BSpline(_,n) => net_newton(n,p,hint),Surface::Family(_,w) => Some(w.newton(p,hint)),
             Surface::Blend(_,b) => Some(b.newton(p,hint)),
@@ -1698,7 +1777,7 @@ impl Surface {
     /// along the tangent extension, and this does not. So for a revolution or an extrusion of a
     /// spline, past its curve's ends (#196: the end relief's band, a conic turned). `None` for a
     /// surface with no domain's edge.
-    pub fn off_patch(&self,p: V) -> Option<f64> {
+    pub(crate) fn off_patch(&self,p: V) -> Option<f64> {
         match self {
             Surface::BSpline(_,n) => { let uv = net_inverse(n,p); Some(crate::util::space::distance(p,n.point(uv[0],uv[1]))) }
             Surface::Blend(_,b) => Some(crate::util::space::distance(p,b.d1(b.inverse(p)).0)),
@@ -1800,7 +1879,7 @@ impl Surface {
     /// The feet of `p` a face of the surface may hold, the nearest first: `inverse`, and on a cone or
     /// a torus also its foot on the meridian across the axis (`across`), the nearest the face may
     /// hold where it is trimmed to the side of the axis the other is not.
-    pub fn feet(&self,p: V) -> [Option<Uv>;2] {
+    pub(crate) fn feet(&self,p: V) -> [Option<Uv>;2] {
         let (Surface::Cone(..) | Surface::Torus(..)) = self else { return [Some(self.inverse(p)),None] };
         let [x,y,z] = self.frame().local(p);
         let (u,rho) = (if x == 0. && y == 0. { 0. } else { wrap(y.datan2(x)) },x.dhypot(y));
@@ -1810,7 +1889,7 @@ impl Surface {
     /// **`inverse` read cold** (#1038): a sheet's (its search), a wall's and a swept section's
     /// foot from no foot this thread found before, a function of `p` and the surface alone; any
     /// other surface's `inverse`, which keeps none.
-    pub fn inverse_cold(&self,p: V) -> Uv {
+    pub(crate) fn inverse_cold(&self,p: V) -> Uv {
         match self {
             Surface::BSpline(_,n) => net_search(n,p,false),
             Surface::Family(_,w) => w.inverse_cold(p),
@@ -1833,6 +1912,7 @@ impl Surface {
             Surface::Family(_,w) => return w.inverse(p),
             Surface::Affine(m) => return m.inverse(p),
             Surface::Offset(_,n,d) => return offset_foot(n,p,*d),
+            Surface::Tube(f,c,_) => return tube_foot(f,c,p).0,
             _ => {}
         }
         match *self {
@@ -1843,20 +1923,20 @@ impl Surface {
             Surface::Cone(..) | Surface::Torus(..) => self.meridian_foot(u,rho,z,self.across(rho,z)),
             Surface::Sphere(..) => [u,z.datan2(rho)],
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
     /// How hard a point is to invert onto the surface: 0 a plane's (exact), 1 an analytic one's
     /// (a closed form; a sphere's or a cylinder's affine image too), 2 the swept and fitted ones'
     /// and any other image's (searched). Of two curves for one edge, the one a face on the harder
     /// surface was built on is kept (`sew`), so its pcurve stays as built.
-    pub fn inversion(&self) -> u8 {
+    pub(crate) fn inversion(&self) -> u8 {
         match self {
             Surface::Plane(_) => 0,
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => 1,
             Surface::Affine(m) => if m.quadric.is_some() { 1 } else { 2 },
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Offset(..) => 2,
+                | Surface::Offset(..) | Surface::Tube(..) => 2,
         }
     }
     /// Whether the surface has an offset in closed form: the analytic kinds, not the swept and
@@ -1872,6 +1952,7 @@ impl Surface {
     /// drawn about, which the offset closes onto (`Offset`): a cylinder's axis, a sphere's centre,
     /// a torus's middle circle.  `None` past that, where no point stands `d` off it, and for the
     /// kinds with no offset in closed form.
+    #[doc(hidden)]
     pub fn offset(&self,d: f64,tol: f64) -> Option<Offset> {
         // a radius grown or shrunk by `d`: the surface of it, what it closes onto at nothing, or none
         let grown = |r: f64,made: &dyn Fn(f64) -> Surface,closed: Offset| {
@@ -1892,6 +1973,8 @@ impl Surface {
             }
             Surface::Sphere(f,r) => grown(r,&|r| Surface::Sphere(f,r),Offset::Point(f.o)),
             Surface::Torus(f,big,r) => grown(r,&|r| Surface::Torus(f,big,r),Offset::Curve(Curve::Circle(f,big))),
+            // a tube's radius likewise, closing onto its curve
+            Surface::Tube(f,ref c,r) => grown(r,&|r| Surface::Tube(f,c.clone(),r),Offset::Curve((**c).clone())),
             Surface::Affine(..) | Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..)
                 | Surface::Family(..) | Surface::Offset(..) => None,
         }
@@ -1899,7 +1982,7 @@ impl Surface {
     /// The parameters of `p`'s foot on a sheet carried on past its domain by its own polynomials
     /// (`Net::d2_continued`), where `inverse` holds it at the domain's edge; `inverse` for any other
     /// kind.
-    pub fn continued_inverse(&self,p: V) -> Uv {
+    pub(crate) fn continued_inverse(&self,p: V) -> Uv {
         match self { Surface::BSpline(_,n) => offset_foot(n,p,0.),Surface::Offset(_,n,d) => offset_foot(n,p,*d),s => s.inverse(p) }
     }
     /// Whether `parallel` reads the surface's offsets: in closed form, or by its signed distance.
@@ -1946,10 +2029,10 @@ impl Surface {
     }
     /// Whether `normal_moved` reads the surface moved along its normal with its parameters kept:
     /// the analytic kinds but the affine image, a sheet and its offset, a spline swept along a line.
-    pub fn has_normal_moved(&self) -> bool {
+    pub(crate) fn has_normal_moved(&self) -> bool {
         match self {
             Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)
-                | Surface::BSpline(..) | Surface::Offset(..) => true,
+                | Surface::BSpline(..) | Surface::Offset(..) | Surface::Tube(..) => true,
             Surface::Extrusion(_,c) => matches!(**c,Curve::BSpline(_)),
             Surface::Affine(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::Family(..) => false,
         }
@@ -1963,8 +2046,7 @@ impl Surface {
         match **c {
             Curve::BSpline(ref b) => Some((**b).clone()),
             Curve::Ellipse(g,a,b) => {
-                let unit = super::nurbs::arc(&Frame::WORLD,1.,[0.,TAU]);
-                let spline = super::nurbs::BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit};
+                let spline = super::nurbs::ellipse_arc(&g,a,b,[0.,TAU]);
                 Some(spline.looped().unwrap_or(spline))
             }
             _ => None,
@@ -1987,7 +2069,7 @@ impl Surface {
     /// refused saying why: `what` is wider than `face` holds past where the offset closes, and as
     /// wide as it where the offset closes onto what the surface is drawn about, which nothing is
     /// built against yet.
-    pub fn offset_surface(&self,d: f64,tol: f64,what: &str,face: &str) -> Result<Surface,String> {
+    pub(crate) fn offset_surface(&self,d: f64,tol: f64,what: &str,face: &str) -> Result<Surface,String> {
         let onto = match self.offset(d,tol) {
             Some(Offset::Surface(s)) => return Ok(s),
             Some(Offset::Curve(Curve::Line {..})) => "its axis",
@@ -2016,7 +2098,7 @@ impl Surface {
             Surface::Sphere(_,r) => rho.dhypot(z)-r,
             Surface::Torus(_,big,r) => (rho-big).dhypot(z)-r,
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
     /// For a swept curve, the signed distance from `p` to the curve in the section through it —
@@ -2062,6 +2144,8 @@ impl Surface {
                 let (x,g) = patch_side(p,offset_foot(n,p,*d),net_middle(n),&|[u,v]| { let [x,xu,xv,..] = n.d2_continued(u,v); (x,xu,xv) });
                 Some((x-d,g))
             }
+            // the distance from its spine less its radius, exactly (`tube_foot`)
+            Surface::Tube(f,c,r) => { let (_,l,g) = tube_foot(f,c,p); Some((l-r,g)) }
             _ => None,
         }
     }
@@ -2086,7 +2170,7 @@ impl Surface {
     /// Whether the surface is a patch over a domain with an edge — a curve's swept or turned, a
     /// loft's, a sheet, a family's wall, or an image of one — whose inverse takes a point off it
     /// onto its rim, and whose signed distance runs on past that rim along its extension.
-    pub fn bounded(&self) -> bool {
+    pub(crate) fn bounded(&self) -> bool {
         match self {
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..) => true,
             Surface::Affine(m) => m.of.bounded(),
@@ -2095,7 +2179,7 @@ impl Surface {
     }
     /// Whether no closed form says where a meeting with it may lie: a sheet, a family's wall, or an
     /// image of one.
-    pub fn sheet(&self) -> bool {
+    pub(crate) fn sheet(&self) -> bool {
         match self { Surface::BSpline(..) | Surface::Family(..) | Surface::Offset(..) => true,Surface::Affine(m) => m.of.sheet(),_ => false }
     }
     /// Whether `inverse` is the nearest point, not only a foot of the normal: the plane, the
@@ -2125,7 +2209,7 @@ impl Surface {
                 if d > 0. { [radial[0]*dr/d,radial[1]*dr/d,dz/d] } else { [0.,0.,1.] }
             }
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         };
         f.dir(l)
     }
@@ -2137,7 +2221,7 @@ impl Surface {
     /// second fundamental form at `p`'s foot, `n · (S_uu u'² + 2 S_uv u'v' + S_vv v'²)` with
     /// `t = S_u u' + S_v v'` (`topo::second`'s rates). `None` on an axis or a centre, where the
     /// distance has no second derivative.
-    pub fn bend(&self,p: V,t: V,n: V) -> Option<f64> {
+    pub(crate) fn bend(&self,p: V,t: V,n: V) -> Option<f64> {
         let f = self.frame();
         let [x,y,z] = f.local(p);
         let l = f.dir_local(t);
@@ -2190,6 +2274,8 @@ impl Surface {
             // a length a sheet turns over: a sixteenth of its poles' spread (an offset's the
             // sheet's: the spread is no radius of curvature to take `d` from)
             Surface::BSpline(_,ref n) | Surface::Offset(_,ref n,_) => (net_size(n)/16.).max(f64::MIN_POSITIVE),
+            // round the tube, or along a curve bending tighter
+            Surface::Tube(_,ref c,r) => { let bend = tube_bend(c); if bend > 0. { r.min(bend) } else { r } }
         }
     }
     /// `feature` within the box `[lo, hi]`: a cone's least radius of curvature there, `ρ / cos α`
@@ -2211,6 +2297,7 @@ impl Surface {
                 a.map.then(&super::affine::Affine::of_rigid(m)),a.of.clone()))),
             Surface::Offset(f,ref n,d) => Surface::Offset(f.moved(m),Arc::new(net_moved(n,m)),d),
             Surface::Torus(f,big,r) => Surface::Torus(f.moved(m),big,r),
+            Surface::Tube(f,ref c,r) => Surface::Tube(f.moved(m),Arc::new(c.moved(m)),r),
             Surface::Extrusion(f,ref c) => Surface::Extrusion(f.moved(m),Arc::new(c.moved(m))),
             Surface::Revolution(f,ref c) => Surface::Revolution(f.moved(m),Arc::new(c.moved(m))),
             Surface::Blend(f,ref b) => Surface::Blend(f.moved(m),Arc::new(b.moved(m))),
@@ -2245,6 +2332,18 @@ impl Surface {
             }
             // its sheet's, which a reflection turns `S_u × S_v` about: the offset on the other side
             Surface::Offset(f,ref n,d) => (Surface::Offset(f.moved(m).rehanded(false).0,Arc::new(net_moved(n,m)),-d),false),
+            // a conic's tube on its plane's frame, `y` turned (`rehanded`): the conic read the other way
+            // round, so its point at `−u` is the reflection's at `u`, and with it the plane's normal
+            // and the normal in the plane — the tube reflected over `(−u, v)`
+            Surface::Tube(f,ref c,r) => {
+                let (g,flip) = turned(f);
+                let c = match **c {
+                    Curve::Circle(h,big) if h == f => Curve::Circle(g,big),
+                    Curve::Ellipse(h,a,b) if h == f => Curve::Ellipse(g,a,b),
+                    ref other => return Err(format!("a tube about a {} not on its own frame is not reflected yet",other.kind())),
+                };
+                (Surface::Tube(g,Arc::new(c),r),flip)
+            }
             Surface::Blend(..) | Surface::Family(..) => return Err(
                 "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
                  surfaces of revolution, extrusions and B-spline sheets".to_string()),
@@ -2254,7 +2353,7 @@ impl Surface {
     /// being smooth: its swept curve's knots.
     pub fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> {
         match (self,k) {
-            (Surface::Extrusion(_,c),0) | (Surface::Revolution(_,c),1) => c.breaks(span),
+            (Surface::Extrusion(_,c) | Surface::Tube(_,c,_),0) | (Surface::Revolution(_,c),1) => c.breaks(span),
             // a loft's edges break at their knots, each at its own fraction of `u`
             (Surface::BSpline(_,n) | Surface::Offset(_,n,_),k) => n.breaks(k,span),
             // a family's wall at its edge's knots, and at the joints of its pieces
@@ -2273,23 +2372,23 @@ impl Surface {
     /// plane, which is one about its normal through any point.
     pub fn axis(&self) -> Option<(V,V)> {
         match self { Surface::Plane(_) | Surface::Affine(..) | Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) => None,_ => { let f = self.frame(); Some((f.o,f.z)) } }
+            | Surface::Offset(..) | Surface::Tube(..) => None,_ => { let f = self.frame(); Some((f.o,f.z)) } }
     }
 }
 
 /// **A line screwed** (`Blend::screwed_line`): the screw's centre and unit axis, its turn and its
 /// rise along that axis over the patch's `v`, and the line's point at `u = 0` and its run to `u = 1`.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub struct ScrewedLine { pub centre: V,pub axis: V,pub angle: f64,pub rise: f64,pub p0: V,pub run: V }
+pub(crate) struct ScrewedLine { pub centre: V,pub axis: V,pub angle: f64,pub rise: f64,pub p0: V,pub run: V }
 
 impl ScrewedLine {
     /// Whether the line runs square to the axis, so the screw lifts every point of it alike and a
     /// point's ruling is the one level with it.
-    pub fn level(&self) -> bool { self.rise != 0. && dot(self.run,self.axis).abs() <= 1e-12*norm(self.run) }
+    pub(crate) fn level(&self) -> bool { self.rise != 0. && dot(self.run,self.axis).abs() <= 1e-12*norm(self.run) }
     /// The rise a radian of the turn.
-    pub fn pitch(&self) -> f64 { self.rise/self.angle }
+    pub(crate) fn pitch(&self) -> f64 { self.rise/self.angle }
     /// The `v` of the ruling level with `p` (a level line's).
-    pub fn v_at(&self,p: V) -> f64 { dot(sub(p,self.p0),self.axis)/self.rise }
+    pub(crate) fn v_at(&self,p: V) -> f64 { dot(sub(p,self.p0),self.axis)/self.rise }
     /// The line's point at `u = 0` turned to `v`, about the centre (its rise left off), and its run
     /// turned likewise.
     fn turned(&self,v: f64) -> (V,V) {
@@ -2335,7 +2434,7 @@ impl SheetCut {
         even.chain(within).filter_map(speed).fold(0.,f64::max)
     }
     /// The curve's greatest speed where it stands on its patch (`patch_speed`).
-    pub fn speed(&self) -> f64 { self.speed }
+    pub(crate) fn speed(&self) -> f64 { self.speed }
     /// The held ruling nearest `v`.
     fn nearest(&self,v: f64) -> Option<f64> { self.held.iter().copied().min_by(|a,b| (a-v).abs().total_cmp(&(b-v).abs())) }
     /// `α′` and `β′` at the ruling whose turned point and run are `(r, d)`.
@@ -2344,7 +2443,7 @@ impl SheetCut {
         (dot(self.n,add(scale(cross(k,r),angle),scale(k,rise))),angle*dot(self.n,cross(k,d)))
     }
     /// `α`, `β` and their rates at `v`.
-    pub fn coefficients(&self,v: f64) -> (f64,f64,f64,f64) {
+    pub(crate) fn coefficients(&self,v: f64) -> (f64,f64,f64,f64) {
         let ScrewedLine {centre,axis:k,angle,rise,..} = self.line;
         let n = self.n;
         let rd = self.line.turned(v);
@@ -2378,9 +2477,9 @@ impl SheetCut {
     /// The sheet's `v` at `p`: a level line's, its height over the rise; else the sheet's inverse.
     fn v_of(&self,p: V) -> f64 { if self.line.level() { self.line.v_at(p) } else { self.blend.inverse(p)[1] } }
     /// The length of the line's run, `|Δ|`.
-    pub fn run(&self) -> f64 { norm(self.line.run) }
+    pub(crate) fn run(&self) -> f64 { norm(self.line.run) }
     /// The `u` at which the ruling through `q` (a point of the sheet) passes it.
-    pub fn rule_at(&self,q: V) -> f64 {
+    pub(crate) fn rule_at(&self,q: V) -> f64 {
         let v = self.v_of(q);
         let (s0,su,_) = self.blend.d1([0.,v]);
         dot(sub(q,s0),su)/dot(su,su)
@@ -2388,12 +2487,12 @@ impl SheetCut {
     /// The curve's point at `v`.
     pub fn point(&self,v: f64) -> V { self.d1(v).0 }
     /// The screwed line whose sheet it cuts.
-    pub fn line(&self) -> &ScrewedLine { &self.line }
+    pub(crate) fn line(&self) -> &ScrewedLine { &self.line }
     /// **The held ruling a line is**: the `v` of the ruling the plane holds that lies along the line
     /// through `p` along `d` (its points at `u = 0` and `u = 1` each within `tol` of it) — where the
     /// cut crosses that line, at `point(v)`, the one point the sheet touches the plane at along it.
     /// `None` where the line is no held ruling.
-    pub fn held_along(&self,p: V,d: V,tol: f64) -> Option<f64> {
+    pub(crate) fn held_along(&self,p: V,d: V,tol: f64) -> Option<f64> {
         let d = crate::util::space::normalised(d)?;
         let off = |q: V| { let w = sub(q,p); norm(sub(w,scale(d,dot(w,d)))) };
         self.held.iter().copied().find(|&at| {
@@ -2444,7 +2543,7 @@ pub struct Traced {
 /// **A traced curve's points' feet on its B-spline sheets** (`Traced::feet`), read once and kept
 /// beside it: a function of the curve alone, so two curves are alike whatever either holds.
 #[derive(Clone,Debug,Default)]
-pub struct Feet(std::sync::OnceLock<Vec<[Option<Uv>;2]>>);
+pub(crate) struct Feet(std::sync::OnceLock<Vec<[Option<Uv>;2]>>);
 
 impl PartialEq for Traced {
     fn eq(&self,o: &Traced) -> bool {
@@ -2467,7 +2566,7 @@ impl Traced {
     /// **The trace `from` carried onto `a` and `b`, its points to `pts`** (moved, reflected or
     /// mapped point for point): its parameter at each point `from`'s, so what was placed on `from`
     /// by its parameter is where it was on this (`traced::read`).
-    pub fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
+    pub(crate) fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
         let at = (pts.len() == from.pts.len() && pts.len() >= 2).then(|| Arc::new(from.read().at.clone()));
         Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default()}
     }
@@ -2489,7 +2588,7 @@ impl Traced {
     }
     /// The fractional index of its points at the curve's parameter `t`: the stretch holding it and
     /// the fraction of it there (`locate`), a turn of a closed trace counted as its `m` points.
-    pub fn index_at(&self,t: f64) -> f64 {
+    pub(crate) fn index_at(&self,t: f64) -> f64 {
         let m = self.segments() as f64;
         let turns = if self.closed { (t/m).floor() } else { 0. };
         let (i,f) = self.locate(t);
@@ -3077,7 +3176,7 @@ impl Curve {
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
     /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
-    pub fn reflected(&self,m: &Rigid) -> Result<Curve,String> {
+    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Curve,String> {
         Ok(match *self {
             Curve::Line {..} | Curve::BSpline(_) => self.moved(m),
             Curve::Circle(f,r) => Curve::Circle(f.moved(m).rehanded(false).0,r),

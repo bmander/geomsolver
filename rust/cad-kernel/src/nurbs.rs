@@ -8,7 +8,7 @@
 use super::geom::{around,Frame,V};
 
 /// The greatest degree evaluated (on the stack): OCCT's own bound.
-pub const MAX_DEGREE: usize = 25;
+pub(crate) const MAX_DEGREE: usize = 25;
 const W: usize = MAX_DEGREE+1;
 /// The degrees under this evaluated with a table that size (a cubic's or less in one of four).
 const SMALL: usize = 10;
@@ -31,13 +31,13 @@ pub(crate) fn clamped(k: &[f64],d: usize) -> bool {
 /// `query` meets a B-spline curve with a plane): its coefficients `c`, its value and rate enclosed
 /// over a stretch by de Boor's algorithm in intervals (`enclose::scalar`, #814).
 #[derive(Clone,Debug)]
-pub struct Heights<'a> { degree: usize,knots: &'a [f64],c: Vec<f64> }
+pub(crate) struct Heights<'a> { degree: usize,knots: &'a [f64],c: Vec<f64> }
 
 impl Heights<'_> {
     /// Its coefficients, what its value and rate are enclosed from (`enclose::scalar`).
-    pub fn coefficients(&self) -> &[f64] { &self.c }
+    pub(crate) fn coefficients(&self) -> &[f64] { &self.c }
     /// The height and its rate at `t`, clamped into the domain.
-    pub fn at(&self,t: f64) -> (f64,f64) {
+    pub(crate) fn at(&self,t: f64) -> (f64,f64) {
         let (p,n) = (self.degree,self.c.len());
         let t = t.clamp(self.knots[p],self.knots[n]);
         with_basis(p,self.knots,n,t,1,|s,ders| {
@@ -82,7 +82,7 @@ impl BSpline {
     /// **Whether it closes on itself smoothly**: its ends one point, to a billionth of its poles'
     /// reach, and its tangent there one way, to a billionth of a radian — a loop with no corner,
     /// which `looped` reads round.
-    pub fn closes(&self) -> bool {
+    pub(crate) fn closes(&self) -> bool {
         use crate::util::space::{cross,distance,dot,norm,unit};
         let [a,b] = self.domain();
         let ((p,dp),(q,dq)) = (self.d1(a),self.d1(b));
@@ -104,14 +104,14 @@ impl BSpline {
     pub fn width(&self) -> f64 { let [a,b] = self.domain(); b-a }
     /// **`t` read on the domain**: taken round it by whole widths where the curve is periodic,
     /// else clamped into it.
-    pub fn wrapped(&self,t: f64) -> f64 {
+    pub(crate) fn wrapped(&self,t: f64) -> f64 {
         let [a,b] = self.domain();
         if self.periodic && !(t >= a && t <= b) && t.is_finite() { around(t,a,b-a) } else { t.clamp(a,b) }
     }
     /// Whether the stretch `[a, b]` of a periodic curve leaves its domain: past its seam, or a
     /// turn on, where what is read off its knots and poles is read on the stretch moved back
     /// (`on_domain`) or on its own spline (`segment`).
-    pub fn leaves(&self,[a,b]: [f64;2]) -> bool {
+    pub(crate) fn leaves(&self,[a,b]: [f64;2]) -> bool {
         let [lo,hi] = self.domain();
         self.periodic && !(a.min(b) >= lo && a.max(b) <= hi)
     }
@@ -119,7 +119,7 @@ impl BSpline {
     /// to start within it, and how far it was moved — within the domain still, the same points
     /// read off its knots and poles there; reaching past its end even so, a stretch across the seam,
     /// read on its own spline (`segment`). None for a curve not periodic.
-    pub fn on_domain(&self,[a,b]: [f64;2]) -> Option<([f64;2],f64)> {
+    pub(crate) fn on_domain(&self,[a,b]: [f64;2]) -> Option<([f64;2],f64)> {
         let ([lo,_],w) = (self.domain(),self.width());
         let shift = ((a.min(b)-lo)/w).floor()*w;
         self.periodic.then_some(([a-shift,b-shift],shift))
@@ -157,7 +157,7 @@ impl BSpline {
     }
     /// **The curve's derivative as a B-spline** (its hodograph): a degree lower, on the knots less
     /// their ends, its poles the poles' differences. None for a rational or a constant curve.
-    pub fn hodograph(&self) -> Option<BSpline> {
+    pub(crate) fn hodograph(&self) -> Option<BSpline> {
         let p = self.degree;
         if self.is_rational() || p == 0 { return None }
         let poles = (0..self.poles.len()-1).map(|i| {
@@ -244,7 +244,7 @@ impl BSpline {
     /// `(Σ N w P, Σ N w)`, every weight one for a curve not rational. Polynomial in `t` over each
     /// knot span, of the curve's degree, where the point itself is a quotient (`query`'s meridians
     /// read it so).
-    pub fn homogeneous(&self,t: f64) -> (V,f64) {
+    pub(crate) fn homogeneous(&self,t: f64) -> (V,f64) {
         let p = self.degree;
         with_basis(p,&self.knots,self.poles.len(),self.wrapped(t),0,|s,ders| {
             let (mut out,mut w) = ([0.;3],0.);
@@ -260,7 +260,7 @@ impl BSpline {
     /// **The heights of the curve's points over the plane through `o` square to `n`**, weighed
     /// (`Heights`): `Σ N_i w_i n · (P_i − o)`, a scalar B-spline nought exactly where the curve's
     /// point is on the plane (its weight is positive), its value and rate enclosed in intervals.
-    pub fn heights(&self,n: V,o: V) -> Heights<'_> {
+    pub(crate) fn heights(&self,n: V,o: V) -> Heights<'_> {
         let h = crate::util::space::dot(n,o);
         let c: Vec<f64> = self.poles.iter().enumerate()
             .map(|(i,q)| self.weights.as_ref().map_or(1.,|w| w[i])*(crate::util::space::dot(n,*q)-h)).collect();
@@ -268,10 +268,10 @@ impl BSpline {
     }
     /// The length of the control polygon, a bound on the curve's (a rational one's too: its de
     /// Casteljau steps cut corners).
-    pub fn hull_length(&self) -> f64 { self.poles.windows(2).map(|w| crate::util::space::distance(w[0],w[1])).sum() }
+    pub(crate) fn hull_length(&self) -> f64 { self.poles.windows(2).map(|w| crate::util::space::distance(w[0],w[1])).sum() }
     /// The poles whose basis reaches `[a, b]` (clamped into the domain): their hull holds the curve
     /// there.
-    pub fn poles_over(&self,[a,b]: [f64;2]) -> &[V] {
+    pub(crate) fn poles_over(&self,[a,b]: [f64;2]) -> &[V] {
         // (a periodic curve's stretch moved back onto its domain, and across its seam every pole)
         if let Some(([a,b],_)) = self.on_domain([a,b]).filter(|_| self.leaves([a,b])) {
             return if self.leaves([a,b]) { &self.poles } else { self.poles_over([a,b]) }
@@ -283,14 +283,14 @@ impl BSpline {
     /// box bounds its samples' from below: spans are read nearest box first, and none past the
     /// nearest sample found, which finds the sample the whole walk would (the earlier of two as
     /// near). A span's samples are read off its Bézier form, by de Casteljau's steps.
-    pub fn nearest(&self,p: V) -> f64 {
+    pub(crate) fn nearest(&self,p: V) -> f64 {
         if self.degree < 4 { self.nearest_in::<4>(p) } else { self.nearest_in::<W>(p) }
     }
     /// **The foot of `p` on `b`, its spans read off their index** (`SpanIndex`): the same foot
     /// `nearest` finds, each span's samples evaluated once for the curve, not again at every point;
     /// where it has many spans, found through their tree rather than boxing every span at every
     /// point.
-    pub fn nearest_indexed(b: &std::sync::Arc<BSpline>,p: V) -> f64 {
+    pub(crate) fn nearest_indexed(b: &std::sync::Arc<BSpline>,p: V) -> f64 {
         if b.degree >= 4 || b.weights.is_some() { return b.nearest(p) }
         let index = span_index(b);
         let gap = |x: crate::util::bvh::Bounds<3>| gap_to(x,p)*(1.-1e-12);
@@ -305,7 +305,7 @@ impl BSpline {
     /// **How far `p` is from the nearest of `b`'s spans' boxes**, where its spans are indexed
     /// (`nearest_indexed`): no point of the curve is nearer — a bound far tighter than its whole
     /// box for a long curve, which a point beside its middle is within.
-    pub fn gap_indexed(b: &std::sync::Arc<BSpline>,p: V) -> Option<f64> {
+    pub(crate) fn gap_indexed(b: &std::sync::Arc<BSpline>,p: V) -> Option<f64> {
         if b.degree >= 4 || b.weights.is_some() { return None }
         let index = span_index(b);
         let tree = index.tree.as_ref()?;
@@ -377,7 +377,7 @@ impl BSpline {
     /// a curve that barely moves with its parameter and bends hard there — a sheet's iso line beside
     /// the fold of its net, `x = s²` — has it negative a step from its end, where the search was left
     /// standing, the foot of a point inside the curve read at the end, 3e-3 off.
-    pub fn refined(&self,p: V,t: f64) -> f64 {
+    pub(crate) fn refined(&self,p: V,t: f64) -> f64 {
         let width = self.width();
         let mut t = self.wrapped(t);
         for _ in 0..20 {
@@ -610,7 +610,7 @@ pub fn interpolate(pts: &[V],t: &[f64],degree: usize) -> Option<BSpline> {
 /// (Schoenberg–Whitney), so every curve of that degree on those knots, or on fewer of them, is
 /// its own interpolant exactly. None where the knots are not clamped (each end `degree + 1` times
 /// over, no inner knot more than `degree` times) or not in order.
-pub fn interpolate_on(f: &dyn Fn(f64) -> V,degree: usize,knots: Vec<f64>) -> Option<BSpline> {
+pub(crate) fn interpolate_on(f: &dyn Fn(f64) -> V,degree: usize,knots: Vec<f64>) -> Option<BSpline> {
     let d = distinct(&knots);
     let clamped = d.len() >= 2 && d[0].1 == degree+1 && d[d.len()-1].1 == degree+1
         && d[1..d.len()-1].iter().all(|k| k.1 <= degree);
@@ -671,6 +671,13 @@ pub fn arc(f: &Frame,r: f64,[a0,a1]: [f64;2]) -> BSpline {
     BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
 }
 
+/// An ellipse's rational arc over the angles `span`: the unit circle's (`arc`) stretched by its
+/// semi-axes `a` and `b` and placed in its frame `g`.
+pub fn ellipse_arc(g: &Frame,a: f64,b: f64,span: [f64;2]) -> BSpline {
+    let unit = arc(&Frame::WORLD,1.,span);
+    BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit}
+}
+
 /// The turn `arc` makes over `[a0, a1]` (at most a whole one), its spans (a quarter turn each or
 /// fewer) and the turn of each.
 fn arc_spans([a0,a1]: [f64;2]) -> (f64,usize,f64) {
@@ -684,7 +691,7 @@ fn arc_spans([a0,a1]: [f64;2]) -> (f64,usize,f64) {
 /// quadratic weighted `cos(d/2)` reaches the angle `α + θ` at the fraction `τ` of its span where
 /// `τ / (1 − τ) = sin(θ/2) / sin((d − θ)/2)`, whose rate is `sin(d/2) / (2 (sin(θ/2) + sin((d − θ)/2))²)`.
 /// `a` is held to `[a0, a1]`.
-pub fn arc_parameter([a0,a1]: [f64;2],a: f64) -> (f64,f64) {
+pub(crate) fn arc_parameter([a0,a1]: [f64;2],a: f64) -> (f64,f64) {
     use crate::util::fmath::Det;
     let (turn,n,d) = arc_spans([a0,a1]);
     let along = (a-a0).clamp(0.,turn);
@@ -873,7 +880,7 @@ impl Net {
     /// radian as the STEP reader asks of a closed sheet (a crease there is no period) — a periodic
     /// curve swept (`BSpline::looped`), a closed sheet as a file writes it — so a foot read past
     /// either end of `u` stands on it a domain's width round.
-    pub fn closes_u(&self) -> bool {
+    pub(crate) fn closes_u(&self) -> bool {
         use crate::util::space::{cross,norm,sub};
         let last = self.poles.len()-1;
         if last < 2 || !clamped(&self.uknots,self.du) || self.poles[0] != self.poles[last] { return false }
@@ -1101,7 +1108,7 @@ impl Net {
     }
     /// The poles whose basis reaches `[u0, u1] × [v0, v1]` (clamped into the domain): their hull
     /// holds the surface there.
-    pub fn poles_over(&self,[u0,u1]: [f64;2],[v0,v1]: [f64;2]) -> impl Iterator<Item=V> + '_ {
+    pub(crate) fn poles_over(&self,[u0,u1]: [f64;2],[v0,v1]: [f64;2]) -> impl Iterator<Item=V> + '_ {
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let (i0,i1) = (span(self.du,&self.uknots,nu,u0.min(u1))-self.du,span(self.du,&self.uknots,nu,u0.max(u1)));
         let (j0,j1) = (span(self.dv,&self.vknots,nv,v0.min(v1))-self.dv,span(self.dv,&self.vknots,nv,v0.max(v1)));
@@ -1119,7 +1126,7 @@ impl Net {
         out
     }
     /// The distinct knots strictly inside `[a, b]` of parameter `k` (0 for u, 1 for v).
-    pub fn breaks(&self,k: usize,[a,b]: [f64;2]) -> Vec<f64> {
+    pub(crate) fn breaks(&self,k: usize,[a,b]: [f64;2]) -> Vec<f64> {
         let (lo,hi) = (a.min(b),a.max(b));
         let mut out: Vec<f64> = (if k == 0 { &self.uknots } else { &self.vknots }).iter().copied().filter(|&x| x > lo && x < hi).collect();
         out.dedup();
@@ -1136,7 +1143,7 @@ pub fn fit_net(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,
 
 /// `fit_net`, with how far the net misses between its columns (along `u`) and between its rows
 /// (along `v`) apart, so a caller refining it again grows only the way that misses.
-pub fn fit_net_each(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,tol: f64) -> Option<(Net,f64,f64)> {
+pub(crate) fn fit_net_each(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,tol: f64) -> Option<(Net,f64,f64)> {
     doubled(f,du,dv,nu,nv,tol).map(|d| (d.net,d.across.into_iter().fold(0.,f64::max),d.ev))
 }
 
@@ -1166,7 +1173,7 @@ fn doubled(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,mut nu: usize,mut nv: us
 /// spline, whose parallel curve's speed follows the spline's curvature, whose rate jumps at each
 /// knot) fitted fine at those lines, where doubling every stretch stopped 14 times short. A surface
 /// `fit_net` fits is fitted as it fits it. The fit and the error it measured.
-pub fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,most: usize,tol: f64)
+pub(crate) fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,most: usize,tol: f64)
     -> Option<(Net,f64)> {
     let Doubled {net,tu,tv,across,ev} = doubled(f,du,dv,nu,nv,tol)?;
     let eu = across.iter().copied().fold(0.,f64::max);
@@ -1213,7 +1220,7 @@ fn net_misses(net: &Net,f: &dyn Fn(f64,f64) -> V,us: &[f64],tv: &[f64]) -> (Vec<
 /// each stretch missing by more than `tol` is halved and the fit read again, until none misses or
 /// there are `most` stretches — what was fitted, its sites and its worst miss. A fit doubled all
 /// over is as fine everywhere as where it is hardest, and lands up to sixteen times under `tol`.
-pub fn fit_refined<T>(start: usize,most: usize,tol: f64,fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+pub(crate) fn fit_refined<T>(start: usize,most: usize,tol: f64,fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
     -> Option<(T,Vec<f64>,f64)> {
     let start = start.max(1);
     fit_refined_from((0..=start).map(|i| i as f64/start as f64).collect(),most,tol,fit)
@@ -1221,7 +1228,7 @@ pub fn fit_refined<T>(start: usize,most: usize,tol: f64,fit: impl FnMut(&[f64]) 
 
 /// `fit_refined` from the sites `ts` (rising, over `[0, 1]`): a second fit over the sites a first
 /// settled on, refined where it misses in turn.
-pub fn fit_refined_from<T>(ts: Vec<f64>,most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+pub(crate) fn fit_refined_from<T>(ts: Vec<f64>,most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
     -> Option<(T,Vec<f64>,f64)> {
     let first = fit(&ts)?;
     refined_after(ts,first,most,tol,fit)
@@ -1229,7 +1236,7 @@ pub fn fit_refined_from<T>(ts: Vec<f64>,most: usize,tol: f64,mut fit: impl FnMut
 
 /// `fit_refined_from` from a fit through the sites `ts` already read (`first`: what was fitted and
 /// how far it misses between each two).
-pub fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
+pub(crate) fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,tol: f64,mut fit: impl FnMut(&[f64]) -> Option<(T,Vec<f64>)>)
     -> Option<(T,Vec<f64>,f64)> {
     let mut read = Some(first);
     loop {
@@ -1262,7 +1269,7 @@ impl BSpline {
     /// `tol`): the curve whose first part is `self` and whose rest is `next` moved on to start
     /// where `self` ends, the knot between them of the degree's multiplicity. `None` where they do
     /// not so meet.
-    pub fn joined(&self,next: &BSpline,tol: f64) -> Option<BSpline> {
+    pub(crate) fn joined(&self,next: &BSpline,tol: f64) -> Option<BSpline> {
         let d = self.degree;
         if next.degree != d || self.weights.is_some() || next.weights.is_some() { return None }
         let clamped = |k: &[f64]| k.len() > 2*d+2 && clamped(k,d);
@@ -1290,7 +1297,7 @@ impl BSpline {
     }
     /// **The same curve over `[a, b]`**: its knots carried there by the affine map of its domain
     /// onto it, the ends exactly `a` and `b`, the poles untouched.
-    pub fn over(&self,[a,b]: [f64;2]) -> BSpline {
+    pub(crate) fn over(&self,[a,b]: [f64;2]) -> BSpline {
         let [lo,hi] = self.domain();
         let knots = self.knots.iter().map(|&k| {
             if k <= lo { a } else if k >= hi { b } else { a+(b-a)*((k-lo)/(hi-lo)) }

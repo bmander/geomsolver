@@ -87,7 +87,7 @@ What (C) costs, stated:
 
 Each document below was run through `solventc` at `375efd5`, stage 2 with review's fixes, and again
 at `d08a939`, with the real-file fixes, with the kernel's fixtures
-(`rust/gcs-core/tests/step_file/`, written by OCCT 7.9.3) copied beside it. `bracket.step` is
+(`rust/cad-kernel/tests/step_file/`, written by OCCT 7.9.3) copied beside it. `bracket.step` is
 `drilled_ap214.step`: a 40 × 30 × 20 block from the origin, drilled through along z by a hole of
 radius 6 about (20, 15). Its volume is `24000 − 720π = 21738.053`, its area `5200 + 168π = 5727.79`.
 

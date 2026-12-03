@@ -1,0 +1,123 @@
+//! The kernel's whole suite as one test binary.  Cargo would make each file in this directory a
+//! binary of its own, each linking the kernel again and running after the last had finished;
+//! `autotests = false` in Cargo.toml turns that off and names this file instead.  A file is the
+//! module of the same name, and a test is filtered as `cargo test -p cad-kernel meeting::`.  A file
+//! added here must be listed here too, or it is not run: `every_file_is_a_module` fails the suite
+//! when one is forgotten.
+//!
+//! Nothing here names the solver or Solvent, nor could: this crate depends on neither.  What
+//! elaborates a document to reach the kernel is the solver's, in `rust/gcs-core/tests`.
+
+mod common;
+
+mod affine;
+mod apex_touches;
+mod arrangement;
+mod brep;
+mod brep_coincident;
+mod brep_draft;
+mod brep_flush;
+mod brep_hull;
+mod brep_lobes;
+mod brep_offset;
+mod coil_through_rod;
+mod complex;
+mod contact_trace;
+mod contract;
+mod coons;
+mod crossed_cylinders;
+mod ctc_booleans;
+mod cubic;
+mod cylinders_touching;
+mod defeature;
+mod draft_corners;
+mod drafted_curves;
+mod ellipsoid;
+mod enclosures;
+mod far_from_origin;
+mod fillet_definition;
+mod fmath;
+mod interval;
+mod json_escapes;
+mod linalg;
+mod meeting;
+mod net_inverse;
+mod par;
+mod patch_layers;
+mod planar;
+mod rational;
+mod resting_touches;
+mod rim_rounds;
+mod roots;
+mod rounds_together;
+mod saddle_level;
+mod screwed_copies;
+mod seam_returns;
+mod sheet_rounds;
+mod sheets_on_surfaces;
+mod smoke;
+mod solid_graph;
+mod space;
+mod step_corpus;
+mod step_curves;
+mod step_file;
+mod step_kinds;
+mod step_mutants;
+mod step_parameters;
+mod step_read;
+mod step_rewrite;
+mod step_roundtrip;
+mod step_shared_nets;
+mod step_sound;
+mod surface_contact;
+mod swept_apex;
+mod swept_charts;
+mod swept_closed;
+mod swept_contacts;
+mod swept_depth;
+mod swept_dispatch;
+mod swept_door;
+mod swept_general;
+mod swept_generated;
+mod swept_instant;
+mod swept_loci;
+mod swept_member;
+mod swept_membership;
+mod swept_partway;
+mod swept_patches;
+mod swept_planar_solid;
+mod swept_reach;
+mod swept_rings;
+mod swept_shadow;
+mod swept_slid;
+mod swept_speed;
+mod swept_through;
+mod swept_trim;
+mod swept_tube;
+mod swept_tumbles;
+mod swept_turned;
+mod swept_upright;
+mod swept_vertex;
+mod touch_curves;
+mod traced_meeting;
+mod trajectories;
+mod tubes;
+mod varying_rounds;
+mod zero_set;
+
+/// Every `tests/*.rs` beside this file is declared above: with `autotests = false` a file
+/// nobody lists is a test nobody runs, silently.
+#[test]
+fn every_file_is_a_module() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let listed = include_str!("main.rs");
+    let mut missing = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let Some(stem) = name.strip_suffix(".rs") else { continue };
+        if stem != "main" && !listed.contains(&format!("\nmod {stem};\n")) {
+            missing.push(name);
+        }
+    }
+    assert!(missing.is_empty(), "tests/main.rs does not declare {missing:?}");
+}

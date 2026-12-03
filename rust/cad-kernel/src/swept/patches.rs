@@ -693,7 +693,7 @@ const ADMITTED_AT: usize = 65;
 /// of revolution (`Revolved::read`); at `ADMITTED_AT` rolls, the instant's contact one root in each
 /// half-plane of the pencil, its pieces the first's (`Curved` where not); and the centre's path
 /// coming back on itself nowhere (`Returns`).
-pub fn admits(tool: &Brep,path: &Trajectory,[a,b]: [f64;2]) -> Result<(),Unbuilt> {
+pub(crate) fn admits(tool: &Brep,path: &Trajectory,[a,b]: [f64;2]) -> Result<(),Unbuilt> {
     let revolved = Revolved::read(tool)?;
     let across = across(&revolved,path,[a,b])?;
     let ts: Vec<f64> = (0..ADMITTED_AT).map(|k| a+(b-a)*k as f64/(ADMITTED_AT-1) as f64).collect();
@@ -747,7 +747,7 @@ pub(super) fn interpolated(grid: &[Vec<V>],us: &[f64],ts: &[f64],pieces: usize,p
 /// axis of the circle it touches its sheet round, so the touch passes through no pole of its
 /// surface, where it would be laid on no face (`solid_sweeps/path.sv`'s ball, drawn turned about a
 /// diameter square to its path, has its poles on that circle).
-pub fn posed(tool: &Brep,revolved: &Revolved,path: &Trajectory,fit: &Fitted,t: f64) -> Result<Brep,Unbuilt> {
+pub(crate) fn posed(tool: &Brep,revolved: &Revolved,path: &Trajectory,fit: &Fitted,t: f64) -> Result<Brep,Unbuilt> {
     let pose = path.pose(t)?;
     if let ([Element::Arc {c,r,sweep,..}],[face]) = (&revolved.elements[..],&tool.faces[..]) {
         if c[0] == 0. && (sweep-PI).abs() <= 1e-9 {
@@ -775,7 +775,7 @@ pub fn posed(tool: &Brep,revolved: &Revolved,path: &Trajectory,fit: &Fitted,t: f
 /// pose — every point of it on the sweep's boundary over a roll holding that pose, short of a fold
 /// or a return the build refuses — so these are their whole meetings: a face beside a piece meets
 /// it only at the end of a curve given (where the contact crosses the seam between them).
-pub fn entered(fit: &Fitted,tool: &Revolved,ends: [&Brep;2]) -> Result<(Brep,Vec<Given>),Unbuilt> {
+pub(crate) fn entered(fit: &Fitted,tool: &Revolved,ends: [&Brep;2]) -> Result<(Brep,Vec<Given>),Unbuilt> {
     let net = &fit.net;
     let pieces = fit.on.len();
     let us: Vec<f64> = (0..=pieces).map(|k| k as f64).collect();

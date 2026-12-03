@@ -1,9 +1,9 @@
-//! The crate on its own: what its README promises, built and measured through the public API.
-//! (The kernel's full suite is still geomsolver's, `rust/gcs-core/tests`.)
-use cad_kernel::boolean::{combined, Op};
-use cad_kernel::build::{cone, disc, prism, sphere, square, torus};
-use cad_kernel::mesh::mesh;
-use cad_kernel::props::{area, volume};
+//! The crate on its own: what its README promises, built and measured through the public API —
+//! named from the crate's root alone (#1078), so a module moved inside the crate breaks none of it.
+use cad_kernel::exchange::{read, write, Fit};
+use cad_kernel::region::{boolean, Op as RegionOp, Region, Seg};
+use cad_kernel::{combined, cone, disc, mesh, prism, sphere, square, tolerance, torus};
+use cad_kernel::{area, volume, Op};
 use std::f64::consts::PI;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
@@ -61,5 +61,28 @@ fn a_mesh_is_closed_and_bounds_the_solid() -> Result {
             + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.
     }).sum();
     assert!((v / volume(&drilled) - 1.).abs() < 1e-3);
+    Ok(())
+}
+
+#[test]
+fn a_step_file_written_and_read_from_the_root() -> Result {
+    let block = prism(&square([0., 0., 0.], [0., 0., 1.], 5.), 0., 10.)?;
+    let pin = prism(&disc([0., 0., -1.], [0., 0., 1.], 3.), 0., 12.)?;
+    let drilled = combined(&block, &pin, Op::Cut, 0.)?;
+    let text = write(&drilled, "drilled", tolerance(drilled.size()), Fit::Exact)?;
+    let given = read(&text).map_err(|r| r.msg)?;
+    assert_eq!(given.len(), 1);
+    assert!((volume(&given[0].brep) / volume(&drilled) - 1.).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn two_squares_of_the_plane_unite_into_one_region() -> Result {
+    let square = |x: f64| {
+        let p = [[x, 0.], [x + 2., 0.], [x + 2., 2.], [x, 2.]];
+        Region::plain(vec![(0..4).map(|i| Seg::Line { a: p[i], b: p[(i + 1) % 4] }).collect()])
+    };
+    let both = boolean(&square(0.), &square(1.), RegionOp::Union, 1e-9)?;
+    assert_eq!(both.loops.len(), 1);
     Ok(())
 }

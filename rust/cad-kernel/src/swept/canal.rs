@@ -37,7 +37,7 @@ pub struct Tube {
 }
 
 /// The screw that moves the centre nowhere: `build::canal` builds the ball itself.
-pub const STILL: Spine = Spine::Screw { origin: [0.0; 3], axis: [0.0, 0.0, 1.0], angle: 0.0, advance: 0.0 };
+pub(crate) const STILL: Spine = Spine::Screw { origin: [0.0; 3], axis: [0.0, 0.0, 1.0], angle: 0.0, advance: 0.0 };
 
 /// The rows a ball's tube is refused by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,7 +91,7 @@ impl From<KernelError> for Why {
 }
 
 /// How many pieces a tube along a path no closed form carries may have.
-pub const MOST_PIECES: usize = 4096;
+pub(crate) const MOST_PIECES: usize = 4096;
 
 /// **A ball, read from its B-rep** (#721 F1c): a boundary (millimetres, `mm` a model unit) every
 /// face of which lies on one sphere — its centre and radius (model units) and the name its faces
@@ -140,7 +140,7 @@ pub fn tube(path: &Trajectory, ball: V, r: f64, face: &str, [from, to]: [f64; 2]
 /// named `face`: the face family of its disc square to the path (`along`), its last station its
 /// first, so the wall closes on itself with no end; `None` where the centre never moves. Refused
 /// by the rows as `tube` is, a return read the shorter way round the loop.
-pub fn ring(path: &Trajectory, ball: V, r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Walls>, Why> {
+pub(crate) fn ring(path: &Trajectory, ball: V, r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Walls>, Why> {
     along(&Centre { path, ball }, r, face, [from, to], true)
 }
 
@@ -378,7 +378,7 @@ fn returns(pts: &[(f64, V, V)], along: &[f64], r: f64, closed: bool) -> Option<W
 /// diameter `2 r`, with the points' spacing to spare, half a turn on a circle of the radius or more
 /// along it from where it was: the two points' places and that spacing (B2, read for a ball's tube
 /// here and for any convex tool's centre under K2, `swept::patches`).
-pub fn first_return(points: &[V], along: &[f64], r: f64) -> Option<(usize, usize, f64)> {
+pub(crate) fn first_return(points: &[V], along: &[f64], r: f64) -> Option<(usize, usize, f64)> {
     returning(points, along, r, None)
 }
 

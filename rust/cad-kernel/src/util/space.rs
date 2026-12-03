@@ -38,7 +38,7 @@ pub fn across(a: V3) -> (V3, V3) {
     (e1,cross(ah,e1))
 }
 /// Along the arc of the unit sphere from `a` to `b` (the short way), a fraction `v`.
-pub fn slerp(a: V3,b: V3,v: f64) -> V3 {
+pub(crate) fn slerp(a: V3,b: V3,v: f64) -> V3 {
     let w = dot(a,b).clamp(-1.,1.).dacos();
     let s = w.dsin();
     if s < 1e-12 { return a }
@@ -54,11 +54,23 @@ pub fn closest_on_segment(p: V3,a: V3,b: V3) -> V3 {
     let s = if l > 0. { (dot(w,d)/l).clamp(0.,1.) } else { 0. };
     [a[0]+s*d[0],a[1]+s*d[1],a[2]+s*d[2]]
 }
+/// **The nearest points of the lines `p₁ + s d₁` and `p₂ + t d₂`**, as `[s, t]`: over
+/// `1 − (d₁·d₂)²` where they stand well apart (exactly 1 where they are square) and over
+/// `|d₁ × d₂|²` where they lie near parallel, where the first loses half its digits to cancellation
+/// (two sides 1.7e-5 rad apart crossed 3.7e-7 from where they cross, brep-bench
+/// `tangent/cube-turned-a-hair`). Unit `d₁` and `d₂`, not parallel.
+pub fn nearest_on_lines(p1: V3,d1: V3,p2: V3,d2: V3) -> [f64;2] {
+    let n = cross(d1,d2);
+    let w = sub(p1,p2);
+    let (b,d,e) = (dot(d1,d2),dot(d1,w),dot(d2,w));
+    let den = if b*b > 0.5 { dot(n,n) } else { 1.-b*b };
+    [(b*e-d)/den,(e-b*d)/den]
+}
 /// The distance from `p` to the segment `ab`.
 pub fn segment_distance(p: V3,a: V3,b: V3) -> f64 { distance(p,closest_on_segment(p,a,b)) }
 /// The distance between the segments `ab` and `cd`: their nearest points' (Ericson's clamped
 /// solve, each parameter clamped to its segment and the other's then read again).
-pub fn segments_distance(a: V3,b: V3,c: V3,d: V3) -> f64 {
+pub(crate) fn segments_distance(a: V3,b: V3,c: V3,d: V3) -> f64 {
     let (u,v,w) = (sub(b,a),sub(d,c),sub(a,c));
     let (uu,vv,uv,uw,vw) = (dot(u,u),dot(v,v),dot(u,v),dot(u,w),dot(v,w));
     if uu <= 0. && vv <= 0. { return distance(a,c) }
@@ -108,9 +120,6 @@ pub fn degenerate(a: V3,b: V3,c: V3) -> bool {
     altitude(a,b,c) <= 1e-10*(magnitude+longest)
 }
 
-/// The unit normal of a triangle by its winding, or none for a `degenerate` one: the normal a
-/// construction decides by.
-pub fn stable_normal(a: V3,b: V3,c: V3) -> Option<V3> { if degenerate(a,b,c) { None } else { triangle_normal(a,b,c) } }
 
 /// A triangle's least height: twice its area over its longest side, zero for a triangle with
 /// no area.
@@ -153,21 +162,13 @@ pub struct Grid { cell: f64,cells: std::collections::BTreeMap<[i64;3],Vec<u32>> 
 
 impl Grid {
     pub fn new(cell: f64) -> Grid { Grid {cell,cells:Default::default()} }
-    pub fn cell(&self) -> f64 { self.cell }
-    pub fn key(&self,p: V3) -> [i64;3] { p.map(|x| (x/self.cell).floor() as i64) }
+    pub(crate) fn key(&self,p: V3) -> [i64;3] { p.map(|x| (x/self.cell).floor() as i64) }
     /// File `id` under the cell holding `p`.
     pub fn insert(&mut self,p: V3,id: u32) { let k = self.key(p); self.cells.entry(k).or_default().push(id); }
-    /// File `id` under every cell the box from `lo` to `hi` meets.
-    pub fn insert_box(&mut self,lo: V3,hi: V3,id: u32) {
-        let (a,b) = (self.key(lo),self.key(hi));
-        for x in a[0]..=b[0] { for y in a[1]..=b[1] { for z in a[2]..=b[2] { self.cells.entry([x,y,z]).or_default().push(id); } } }
-    }
     /// The ids filed under one cell.
-    pub fn at(&self,key: [i64;3]) -> &[u32] { self.cells.get(&key).map_or(&[],|l| &l[..]) }
-    /// Every occupied cell with its ids.
-    pub fn cells(&self) -> impl Iterator<Item = (&[i64;3],&[u32])> { self.cells.iter().map(|(k,l)| (k,&l[..])) }
+    pub(crate) fn at(&self,key: [i64;3]) -> &[u32] { self.cells.get(&key).map_or(&[],|l| &l[..]) }
     /// The ids in the cells from key `a` to key `b`, cell by cell.
-    pub fn in_keys(&self,a: [i64;3],b: [i64;3],mut visit: impl FnMut(u32)) {
+    pub(crate) fn in_keys(&self,a: [i64;3],b: [i64;3],mut visit: impl FnMut(u32)) {
         let span = (0..3).map(|k| (b[k]-a[k]+1).max(0) as u128).product::<u128>();
         if span > self.cells.len() as u128 {
             // a box wider than the grid is occupied: the occupied cells in the box, in the same order
@@ -177,7 +178,7 @@ impl Grid {
         }
     }
     /// The ids in the cells the box from `lo` to `hi` meets, cell by cell.
-    pub fn in_box(&self,lo: V3,hi: V3,visit: impl FnMut(u32)) { self.in_keys(self.key(lo),self.key(hi),visit); }
+    pub(crate) fn in_box(&self,lo: V3,hi: V3,visit: impl FnMut(u32)) { self.in_keys(self.key(lo),self.key(hi),visit); }
     /// The ids in the 27 cells round the one holding `p`, cell by cell.
     pub fn around(&self,p: V3,visit: impl FnMut(u32)) { let k = self.key(p); self.in_keys(k.map(|x| x-1),k.map(|x| x+1),visit); }
 }
@@ -217,7 +218,7 @@ impl PackedGrid {
     fn index(&self,k: [i64;3]) -> usize { (((k[0]-self.lo[0]) as usize*self.dims[1])+(k[1]-self.lo[1]) as usize)*self.dims[2]+(k[2]-self.lo[2]) as usize }
     fn run(&self,c: usize) -> &[u32] { &self.ids[self.starts[c] as usize..self.starts[c+1] as usize] }
     /// The ids filed under one cell.
-    pub fn at(&self,k: [i64;3]) -> &[u32] {
+    pub(crate) fn at(&self,k: [i64;3]) -> &[u32] {
         if (0..3).any(|i| k[i] < self.lo[i] || k[i] > self.hi[i]) { return &[]; }
         if self.dense { self.run(self.index(k)) } else { self.keys.binary_search(&k).map_or(&[],|c| self.run(c)) }
     }
@@ -233,10 +234,6 @@ impl PackedGrid {
             for x in a[0]..=b[0] { for y in a[1]..=b[1] { for z in a[2]..=b[2] { for &id in self.at([x,y,z]) { visit(id); } } } }
         }
     }
-    /// The ids in the cells the box from `lo` to `hi` meets, cell by cell.
-    pub fn in_box(&self,lo: V3,hi: V3,visit: impl FnMut(u32)) { self.in_keys(self.key(lo),self.key(hi),visit); }
-    /// The ids in the 27 cells round the one holding `p`, cell by cell.
-    pub fn around(&self,p: V3,visit: impl FnMut(u32)) { let k = self.key(p); self.in_keys(k.map(|x| x-1),k.map(|x| x+1),visit); }
 }
 
 /// The picture plane of the eye at bearing `az` and elevation `el` (radians): its right and up.

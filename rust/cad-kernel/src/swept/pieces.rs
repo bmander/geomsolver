@@ -559,7 +559,7 @@ fn reach(tool: &Brep,path: &Trajectory,[lo,hi]: [f64;2]) -> Option<crate::geom::
 /// account), judged as the closed class judges (`closed::judge`, the tool meshed to `bar`) — or
 /// `None` where the road does not take it: no path of pieces, a tool no convex solid of revolution,
 /// or a piece it could not sweep or cut.
-pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Option<Result<Brep,Unbuilt>> {
+pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Option<Result<Brep,Unbuilt>> {
     let Trajectory::Pieces(pieces) = path else { return None };
     let rev = match Revolved::read(tool) {
         Ok(rev) => rev,

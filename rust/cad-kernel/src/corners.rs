@@ -32,7 +32,7 @@ impl Carrier {
     }
     /// The carrier moved `by` to the left of travel `t` at its point `x` (to the right where `by`
     /// is negative): a line shifted, a circle grown or shrunk; none where a circle shrinks away.
-    pub fn offset(self, t: P, x: P, by: f64) -> Option<Carrier> {
+    pub(crate) fn offset(self, t: P, x: P, by: f64) -> Option<Carrier> {
         let n = unit(left(t));
         match self {
             Carrier::Line { p, d } => Some(Carrier::Line { p: add(p, scale(n, by)), d }),
@@ -70,7 +70,7 @@ pub type Cut = (f64, f64, Seg);
 
 /// The ball of radius `r` rolled into the corner where `s` arrives and `n` leaves, on side `side`
 /// (+1 the left: inside the material at a convex corner, outside it at a concave one).
-pub fn ball(s: &Seg, n: &Seg, side: f64, r: f64) -> Result<Cut, String> {
+pub(crate) fn ball(s: &Seg, n: &Seg, side: f64, r: f64) -> Result<Cut, String> {
     let x = s.end();
     let (ts, tn) = (unit(s.tangent(1.0)), unit(n.tangent(0.0)));
     let off = |c: Carrier, t: P| c.offset(t, x, side * r).ok_or("a face too curved for the ball");
@@ -123,7 +123,7 @@ pub fn flat(s: &Seg, n: &Seg, side: f64, legs: [Leg; 2]) -> Result<Cut, String> 
 /// leaves: the points whose distances from the two carriers, each toward side `side`, make
 /// `d_s / legs[1] + d_n / legs[0]` one — through the ends `flat` finds with both legs measured from
 /// the other face (`sum_between`).
-pub fn sum(s: &Seg, n: &Seg, side: f64, legs: [f64; 2]) -> Result<Cut, String> {
+pub(crate) fn sum(s: &Seg, n: &Seg, side: f64, legs: [f64; 2]) -> Result<Cut, String> {
     let (t_s, t_n, _) = flat(s, n, side, [Leg::FromOther(legs[0]), Leg::FromOther(legs[1])])?;
     let (ds, dn) = (Signed::of(s, side), Signed::of(n, side));
     Ok((t_s, t_n, sum_between(s.point(t_s), n.point(t_n), ds, dn, [legs[1], legs[0]])?))
@@ -155,7 +155,7 @@ impl Signed {
         }
     }
 
-    pub fn gradient(self, q: P) -> P {
+    pub(crate) fn gradient(self, q: P) -> P {
         match self {
             Signed::Line { n, .. } => n,
             Signed::Circle { c, k, .. } => scale(unit(sub(q, c)), k),
@@ -188,7 +188,7 @@ pub fn sum_between(p0: P, p2: P, a: Signed, b: Signed, over: [f64; 2]) -> Result
 /// The arc from `p0` to `p2` of the conic where `f` is nothing (`grad` its gradient): the rational
 /// quadratic Bézier over its ends and where their tangents meet, its middle weighed by the point
 /// it passes between the chord's middle and there.
-pub fn conic_between(p0: P, p2: P, f: &dyn Fn(P) -> f64, grad: &dyn Fn(P) -> P) -> Result<Seg, String> {
+pub(crate) fn conic_between(p0: P, p2: P, f: &dyn Fn(P) -> f64, grad: &dyn Fn(P) -> P) -> Result<Seg, String> {
     let (d0, d2) = (left(grad(p0)), left(grad(p2)));
     let den = cross(d0, d2);
     if den.abs() <= 1e-12 * norm(d0) * norm(d2) {

@@ -32,7 +32,7 @@ use crate::util::fmath::Det;
 use super::context::Context;
 use super::Refusal;
 use crate::geom::{Curve,Frame,Surface,V};
-use crate::nurbs::{arc,BSpline,Net};
+use crate::nurbs::{arc,ellipse_arc,BSpline,Net};
 use crate::step_file::{File,Value};
 use crate::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
 use std::f64::consts::TAU;
@@ -65,7 +65,7 @@ pub struct Sheet { pub surface: Surface,pub scale: [f64;2],pub seat: Option<Arc<
 /// at a parameter off the net's domain was taken for on it where the net, clamped, held its point
 /// at the domain's edge and its foot there too (springrep's coin turned about a line through its
 /// rim read an edge 3.55 mm off its face).
-pub const UNMAPPED: [f64;2] = [f64::NAN;2];
+pub(crate) const UNMAPPED: [f64;2] = [f64::NAN;2];
 
 /// **A surface whose kernel form waits on where its faces lie**: one held as a net, which has no
 /// period, whose seams are put where no face of it crosses them, or one swept from a curve without
@@ -110,15 +110,15 @@ pub enum Open { Parabola { g: Frame,focal: f64 },Hyperbola { g: Frame,a: f64,b: 
 
 impl Open {
     fn frame(&self) -> &Frame { match self { Open::Parabola {g,..} | Open::Hyperbola {g,..} => g } }
-    pub fn point(&self,u: f64) -> V {
+    pub(crate) fn point(&self,u: f64) -> V {
         match *self { Open::Parabola {g,focal} => g.at([focal*u*u,2.*focal*u,0.]),Open::Hyperbola {g,a,b} => g.at([a*u.cosh(),b*u.sinh(),0.]) }
     }
     /// The parameter of its point `p`, by its coordinate along `y` (which it runs along one to one).
-    pub fn parameter(&self,p: V) -> f64 {
+    pub(crate) fn parameter(&self,p: V) -> f64 {
         match *self { Open::Parabola {g,focal} => g.local(p)[1]/(2.*focal),Open::Hyperbola {g,b,..} => (g.local(p)[1]/b).asinh() }
     }
     /// Its arc over `span`, exactly (`parabolic`, `hyperbolic`).
-    pub fn arc(&self,span: [f64;2]) -> BSpline {
+    pub(crate) fn arc(&self,span: [f64;2]) -> BSpline {
         match *self { Open::Parabola {g,focal} => parabolic(&g,focal,span),Open::Hyperbola {g,a,b} => hyperbolic(&g,a,b,span) }
     }
     /// **The one sign its points' coordinate along the unit `e` from `o` takes**, where it takes
@@ -169,21 +169,21 @@ impl Flat {
         })
     }
     /// Where its parameter is bounded (a B-spline's domain), if it is.
-    pub fn domain(&self) -> Option<[f64;2]> { match self { Flat::Curve(Curve::BSpline(b)) => Some(b.domain()),_ => None } }
+    pub(crate) fn domain(&self) -> Option<[f64;2]> { match self { Flat::Curve(Curve::BSpline(b)) => Some(b.domain()),_ => None } }
 }
 
 /// A parameter's number, finite.
-pub fn number(v: Option<&Value>,from: u32,what: &str) -> Result<f64,Refusal> {
+pub(crate) fn number(v: Option<&Value>,from: u32,what: &str) -> Result<f64,Refusal> {
     v.and_then(Value::number).filter(|x| x.is_finite()).ok_or_else(|| Refusal::malformed(from,format!("{what}: a number expected")))
 }
 
 /// A parameter's list.
-pub fn list<'v,'a>(v: Option<&'v Value<'a>>,from: u32,what: &str) -> Result<&'v [Value<'a>],Refusal> {
+pub(crate) fn list<'v,'a>(v: Option<&'v Value<'a>>,from: u32,what: &str) -> Result<&'v [Value<'a>],Refusal> {
     v.and_then(Value::list).ok_or_else(|| Refusal::malformed(from,format!("{what}: a list expected")))
 }
 
 /// A parameter's logical, `.T.` or `.F.`.
-pub fn logical(v: Option<&Value>,from: u32,what: &str) -> Result<bool,Refusal> {
+pub(crate) fn logical(v: Option<&Value>,from: u32,what: &str) -> Result<bool,Refusal> {
     v.and_then(Value::logical).ok_or_else(|| Refusal::malformed(from,format!("{what}: .T. or .F. expected")))
 }
 
@@ -267,7 +267,7 @@ fn clamped(b: BSpline) -> BSpline {
 /// common factor) — the same closed set of points, run the same way, now from `t` over
 /// `[t, t + (b − a)]`, a knot of multiplicity `p` at the join. None where `t` is not inside its
 /// domain or it does not close (its ends one within `within`).
-pub fn restarted(c: &BSpline,t: f64,within: f64) -> Option<BSpline> {
+pub(crate) fn restarted(c: &BSpline,t: f64,within: f64) -> Option<BSpline> {
     let ([a,z],p) = (c.domain(),c.degree);
     // (a vertex read at a knot to its last bits is at the knot: a stretch of no length beside it
     // would be divided by)
@@ -346,13 +346,6 @@ fn conic_spline(c: &Curve,from: f64) -> Option<BSpline> {
     })
 }
 
-/// An ellipse's rational arc over the angles `span`: the unit circle's (`nurbs::arc`) stretched
-/// by its semi-axes `a` and `b` and placed in its frame `g`.
-fn ellipse_arc(g: &Frame,a: f64,b: f64,span: [f64;2]) -> BSpline {
-    let unit = arc(&Frame::WORLD,1.,span);
-    BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit}
-}
-
 /// The angle in `[0, 2π)` a whole turn's rational arc from `from` reaches at its parameter `t`
 /// (`nurbs::arc`'s parameter meets the angle only at its knots).
 fn angle_at(t: f64,from: f64) -> f64 {
@@ -390,10 +383,10 @@ pub(super) fn reference(z: V) -> Option<V> {
 
 impl<'f,'a> Geometry<'f,'a> {
     /// The kinds `#r` is (a complex entity's parts joined by `+`).
-    pub fn kinds(&self,r: u32) -> String { self.file.get(r).kinds() }
+    pub(crate) fn kinds(&self,r: u32) -> String { self.file.get(r).kinds() }
     /// The simple entity of one of `kinds` that `from` refers to as `what`: its number, kind and
     /// parameters; refused naming `from` where it is of another kind.
-    pub fn of(&self,from: u32,r: Option<u32>,kinds: &[&str],what: &str) -> Result<(u32,&'a str,&'f [Value<'a>]),Refusal> {
+    pub(crate) fn of(&self,from: u32,r: Option<u32>,kinds: &[&str],what: &str) -> Result<(u32,&'a str,&'f [Value<'a>]),Refusal> {
         let r = r.ok_or_else(|| Refusal::malformed(from,format!("{what}: a reference expected")))?;
         match self.file.get(r).simple() {
             Some((n,v)) if kinds.contains(&n) => Ok((r,n,v)),
@@ -486,7 +479,7 @@ impl<'f,'a> Geometry<'f,'a> {
     /// **The point a line of no length is** (#993): a `LINE` whose `VECTOR` has magnitude 0 is no
     /// curve an edge runs along, but it is a point exactly, its own; none for any other curve (a
     /// curve on a surface, `SURFACE_CURVE` or `SEAM_CURVE`, read through to its curve in space).
-    pub fn point_line(&self,r: u32) -> Result<Option<V>,Refusal> {
+    pub(crate) fn point_line(&self,r: u32) -> Result<Option<V>,Refusal> {
         let r = match self.file.get(r).simple() {
             Some(("SURFACE_CURVE" | "SEAM_CURVE",v)) => match v.get(1).and_then(Value::reference) { Some(c) => c,None => return Ok(None) },
             _ => r,
@@ -500,7 +493,7 @@ impl<'f,'a> Geometry<'f,'a> {
     pub fn curve(&self,from: u32,r: Option<u32>) -> Result<Spatial,Refusal> { self.curve_in(from,r,None,0) }
     /// An edge's curve, `ends` its vertices' points: as `curve`, a curve without end (a parabola,
     /// a hyperbola) read as its arc between them.
-    pub fn edge_curve(&self,from: u32,r: Option<u32>,ends: [V;2]) -> Result<Spatial,Refusal> { self.curve_in(from,r,Some(Ends::Points(ends)),0) }
+    pub(crate) fn edge_curve(&self,from: u32,r: Option<u32>,ends: [V;2]) -> Result<Spatial,Refusal> { self.curve_in(from,r,Some(Ends::Points(ends)),0) }
     fn curve_in(&self,from: u32,r: Option<u32>,ends: Option<Ends>,depth: usize) -> Result<Spatial,Refusal> {
         let r = r.ok_or_else(|| Refusal::malformed(from,"a curve: a reference expected"))?;
         if depth > 8 { return Err(Refusal::malformed(r,"a curve nested more than eight deep")) }
@@ -1084,7 +1077,7 @@ impl Sheet {
     /// spans, its feet found more surely), a closed conic's seam in the middle of that gap; a
     /// sweep's or a turned line's bounds a tenth past theirs each way; a nappe the half they lie
     /// on, refused where they lie on both.
-    pub fn seated(&self,r: u32,points: &[V],seams: &[Vec<V>]) -> Result<Sheet,Refusal> {
+    pub(crate) fn seated(&self,r: u32,points: &[V],seams: &[Vec<V>]) -> Result<Sheet,Refusal> {
         let Some(seat) = &self.seat else { return Ok(self.clone()) };
         if points.is_empty() { return Ok(self.clone()) }
         let s = &self.surface;

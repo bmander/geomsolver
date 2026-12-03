@@ -19,6 +19,7 @@ type V = [f64;3];
 
 /// A swept cut as its sheet is built: what the sketch says of it, read where the sketch is, so
 /// that the sheets can be built side by side.
+#[derive(Clone)]
 pub struct SweptCut {
     pub name: String,
     pub scale: f64,

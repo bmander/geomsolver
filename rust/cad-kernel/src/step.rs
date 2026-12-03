@@ -107,7 +107,7 @@ impl Out {
             // (written above, or as its face's net: `solid` writes a face here only where
             // `face_net` gives none, and it gives one for each of these)
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) => return Err(format!("a {} written as no net",s.kind())),
+                | Surface::Affine(..) | Surface::Tube(..) => return Err(format!("a {} written as no net",s.kind())),
             // a sheet's offset read from a file (`OFFSET_SURFACE` of a net), written so again:
             // `S + d N`, `N` the unit `S_u × S_v`, as the standard's and the reader's
             Surface::Offset(_,ref n,d) => {
@@ -312,12 +312,31 @@ pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),Strin
     }
 }
 
+/// **A tube's face as the file writes it** (#1076): the standard has no pipe about a curve, and a
+/// tube about an ellipse is no rational surface (its rims are the ellipse's parallels), so the net
+/// through it over the face's parameter box `at` (its whole turn each way where none is given),
+/// fitted within `FIT` as a loft face is, cubic each way, its parameters the tube's — the face's
+/// pcurves read on it as on the tube. With how far the net was measured off the tube.
+pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Net,f64),String> {
+    let [[u0,u1],[v0,v1]] = at.or_else(|| super::query::domain(s)).ok_or("a tube about a curve of no bounded stretch")?;
+    let f = |u: f64,v: f64| s.point([u0+(u1-u0)*u,v0+(v1-v0)*v]);
+    match super::nurbs::fit_net(&f,3,3,8,8,FIT) {
+        Some((mut net,err)) if err <= FIT => {
+            for k in &mut net.uknots { *k = u0+(u1-u0)**k; }
+            for k in &mut net.vknots { *k = v0+(v1-v0)**k; }
+            Ok((net,err))
+        }
+        Some((_,err)) => Err(format!("a tube's face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")),
+        None => Err("a tube's face could not be fitted (its surface is degenerate)".into()),
+    }
+}
+
 /// A face family's wall as the file writes it (#243 L2): the net through it fitted within `FIT` as
 /// a loft face is — cubic along its edge, quintic along the family, whose rails may wind many
 /// times (a cubic through a twisted wall's 512 rows of a three-and-a-half-turn auger misses by
 /// 1e-6) — its `v` the family's running number over its interval. With how far the net was
 /// measured off the wall.
-pub fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),String> {
+pub(crate) fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),String> {
     let [a,b] = w.span();
     let pieces = w.stations.spans.len().clamp(4,64);
     let err = match super::nurbs::fit_net(&|u,v| w.d1([u,a+(b-a)*v]).0,3,5,8,pieces,FIT) {
@@ -380,7 +399,7 @@ fn family_pieces(w: &super::family::Sheet) -> Option<(super::nurbs::Net,f64)> {
 /// A B-spline surface's numbers as a reader of the file compares them: its degrees, the size of
 /// its net, its distinct knots' counts, whether rational, the knots and their multiplicities along
 /// `u` then `v`, then its poles by `u` then `v`, and a rational one's weights in the same order.
-pub fn net_numbers(net: &super::nurbs::Net) -> Vec<f64> {
+pub(crate) fn net_numbers(net: &super::nurbs::Net) -> Vec<f64> {
     let (uk,vk) = (super::nurbs::distinct(&net.uknots),super::nurbs::distinct(&net.vknots));
     let rational = if net.is_rational() { 1. } else { 0. };
     let mut out = vec![net.du as f64,net.dv as f64,net.poles.len() as f64,net.poles[0].len() as f64,uk.len() as f64,vk.len() as f64,rational];
@@ -403,7 +422,7 @@ fn bspline(o: &mut Out,pts: &[String],ts: &[f64]) -> usize {
 /// A surface as the file writes it: its placement (origin, axis, reference direction) and its
 /// numbers — a cone opening against its axis written about the reversed one, an affine image by
 /// its preimage's and its map's (what two faces are one surface by, `pattern`).
-pub fn written(s: &Surface) -> (Frame,Vec<f64>) {
+pub(crate) fn written(s: &Surface) -> (Frame,Vec<f64>) {
     match s.clone() {
         Surface::Plane(f) => (f,vec![]),
         Surface::Cylinder(f,r) => (f,vec![r]),
@@ -413,6 +432,17 @@ pub fn written(s: &Surface) -> (Frame,Vec<f64>) {
         Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_) | Surface::Family(f,_) => (f,vec![]),
         // its sheet's frame, and how far off it
         Surface::Offset(f,_,d) => (f,vec![d]),
+        // its radius, and its conic's numbers and placement (a curve of any other kind by none: no
+        // two such tubes are written as one surface, `pattern`'s use, but by their own nets)
+        Surface::Tube(f,c,r) => {
+            let mut numbers = vec![r];
+            match *c {
+                Curve::Circle(h,a) => numbers.extend([a,a].iter().chain(&h.o).chain(&h.x).chain(&h.z)),
+                Curve::Ellipse(h,a,b) => numbers.extend([a,b].iter().chain(&h.o).chain(&h.x).chain(&h.z)),
+                _ => numbers.push(f64::NAN),
+            }
+            (f,numbers)
+        }
         // its preimage's, and the map's numbers: one image is another only under one map
         Surface::Affine(m) => {
             let (g,mut numbers) = written(&m.of);
@@ -458,7 +488,7 @@ fn step_uv(s: &Surface,uv: super::geom::Uv) -> [f64;2] {
 /// **Whether the surface the file writes for `s` runs against it**: its normal `S_u × S_v` the
 /// kernel's turned, so a face on it is written with its sense turned — a lemon's degenerate torus,
 /// whose `v` runs the other way (`step_uv`).
-pub fn turned(s: &Surface) -> bool { matches!(*s,Surface::Torus(_,big,_) if big < 0.) }
+pub(crate) fn turned(s: &Surface) -> bool { matches!(*s,Surface::Torus(_,big,_) if big < 0.) }
 
 /// **A face STEP writes as a B-spline net** (`face_net`): a sheet as its own, a loft's or a family
 /// wall's as the net fitted to it, and an affine image (STEP has no image of a surface) as its
@@ -479,7 +509,7 @@ impl OnNet {
         ([s,t],[ds,dt])
     }
     /// Whether the net's parameters are the face's own.
-    pub fn plain(&self) -> bool { self.arcs == [None,None] }
+    pub(crate) fn plain(&self) -> bool { self.arcs == [None,None] }
 }
 
 /// Face `fi`'s net where STEP writes it as one (`OnNet`), else none (an analytic surface or a swept
@@ -505,6 +535,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
         Surface::BSpline(g,n) => return Some(Ok(stretch(*g,n,stretch_box(b,fi)))),
         Surface::Blend(g,bl) => return Some(net(blend_net(bl),[None,None],*g)),
         Surface::Family(g,w) => return Some(net(family_net(w),[None,None],*g)),
+        Surface::Tube(g,..) => return Some(net(tube_net(&f.surface,stretch_box(b,fi)),[None,None],*g)),
         Surface::Affine(m) => m,
         _ => return None,
     };
@@ -571,6 +602,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
         // (a fitted net's miss carried by the map's greatest stretch)
         Surface::Blend(_,ref bl) => blend_net(bl).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         Surface::Family(_,ref w) => family_net(w).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
+        Surface::Tube(..) => tube_net(&m.of,Some([ur,vr])).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         ref other => Err(format!("an affine image of a {} has no net to write",other.kind())),
     };
     Some(built.and_then(|(n,arcs,fit)| net(Ok((n,fit)),arcs,m.frame)))
@@ -1103,7 +1135,7 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
 /// geometry holds within `held` (`write_stating`): `tol` (no finer than 1e-7) where it covers a
 /// quarter more than `held` (a fit's miss is measured at sixteen points a piece, the reader's at
 /// others), else that, up to the next of 1, 2 and 5 times a power of ten.
-pub fn statement(tol: f64,held: f64) -> f64 {
+pub(crate) fn statement(tol: f64,held: f64) -> f64 {
     let (asked,held) = (tol.max(LEAST_UNCERTAINTY),1.25*held);
     if !(held > asked) { return asked }
     // (a power of ten below one as a quotient, so 5e-6 is written as itself)

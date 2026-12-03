@@ -664,4 +664,3 @@ pub(crate) fn measure(u: [f64;2],span: &(dyn Fn(f64) -> [f64;2]+Sync),hit: &(dyn
     let values: Vec<f64> = gcs_core::par::indices(rows+1,|k| row(u[0]+k as f64*h));
     values.iter().enumerate().map(|(k,v)| v*if k == 0 || k == rows { 1. } else if k%2 == 1 { 4. } else { 2. }).sum::<f64>()*h/3.
 }
-

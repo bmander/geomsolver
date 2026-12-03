@@ -37,7 +37,7 @@ fn the_first_that_exists_wins() {
 fn an_exchange_file_is_told_by_its_first_token() {
     assert!(is_step("ISO-10303-21;\nHEADER;\n"));
     assert!(is_step("\u{feff}  \r\n\tISO-10303-21;\nHEADER;"));
-    let file = include_str!("step_file/drilled_ap214.step");
+    let file = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
     assert!(is_step(file));
     assert!(!is_step("unit mm\nuse bracket\n"));
     assert!(!is_step("// ISO-10303-21;\n"));
@@ -77,7 +77,7 @@ fn a_document_is_never_among_its_own_candidates() {
 /// file's own text, lossily only where it is an exchange file.
 #[test]
 fn a_file_found_as_an_exchange_file_is_read_as_one_and_refused_if_it_is_none() {
-    let file = include_str!("step_file/drilled_ap214.step");
+    let file = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
     assert_eq!(decode("parts/bracket.step", file.as_bytes().to_vec()).unwrap(), file);
     assert_eq!(decode("", file.as_bytes().to_vec()).unwrap(), file);
     let doc = "unit mm\nuse bracket\npart := solid(bracket)\n";
@@ -120,7 +120,7 @@ fn a_file_found_as_an_exchange_file_is_read_as_one_and_refused_if_it_is_none() {
 /// compared again; a text of another length under that digest is another file, read afresh.
 #[test]
 fn a_text_read_before_is_found_by_its_digest() {
-    let file = include_str!("step_file/drilled_ap214.step");
+    let file = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
     let read = |found: &Found| {
         let mut p = gcs_core::syntax::parse("unit mm\nuse bracket\n").0;
         assert!(gcs_core::modules::link(&mut p, &mut |_| Some(found.clone())).is_empty());

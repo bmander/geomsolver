@@ -69,7 +69,7 @@ fn left(a: P) -> P { [-a[1],a[0]] }
 /// What a point of the region's boundary lies on: a side, the path's offset to its left (`1`) or
 /// right (`-1`), by its roll; or the disc at the roll's start (`0`) or end (`1`), by its angle.
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
-pub enum Sheet { Side(i8),End(u8) }
+pub(crate) enum Sheet { Side(i8),End(u8) }
 
 /// A piece of the meridian as a slab: its radius and height over `σ ∈ [0, 1]`, and their rates.
 #[derive(Clone,Copy,Debug)]
@@ -92,7 +92,7 @@ impl Slab {
 
 /// **What the road reads**: the plane kept, its origin on the tool's axis; the path and roll; the
 /// tool's meridian; the path's feet sampled for the cover; the tolerance.
-pub struct Stand<'a> {
+pub(crate) struct Stand<'a> {
     path: &'a Trajectory,
     roll: [f64;2],
     plane: Plane,
@@ -118,7 +118,7 @@ const FEET: usize = 1024;
 impl<'a> Stand<'a> {
     /// The road's reading of `tool` under `path` over `roll`; none where the tool is no convex
     /// solid of revolution with flat ends or the motion keeps no plane square to its axis.
-    pub fn read(tool: &'a Brep,path: &'a Trajectory,roll: [f64;2],tol: f64) -> Result<Option<Stand<'a>>,Unbuilt> {
+    pub(crate) fn read(tool: &'a Brep,path: &'a Trajectory,roll: [f64;2],tol: f64) -> Result<Option<Stand<'a>>,Unbuilt> {
         let roll = [roll[0].min(roll[1]),roll[0].max(roll[1])];
         if !(roll[0] < roll[1]) { return Ok(None) }
         let Ok(rev) = Revolved::read(tool) else { return Ok(None) };

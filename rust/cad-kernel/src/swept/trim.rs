@@ -95,11 +95,18 @@ pub enum Reach {
     /// a turn about the axis carries onto itself `count` times is wanted one copy at a time, its
     /// sides standing where the sweep is not.
     Sector { o: V,z: V,x: V,inner: f64,r: f64,span: [f64;2],from: f64,pitch: f64 },
+    /// **The ball of radius `r` about `o`, less the ball of radius `inner`** (#1040): a motion that
+    /// holds `o` still — two turns about axes meeting there, a bevel pair's — keeps every point's
+    /// distance from it, so carries the shell onto itself, and a face of the tool wholly nearer `o`
+    /// than `inner` or wholly farther than `r` never enters it (`general::candidates_within`). Its
+    /// spheres' poles lie along the unit `z` and their seams on the side the unit `x` square to it
+    /// points to, both laid where the sweep is not.
+    Shell { o: V,z: V,x: V,inner: f64,r: f64 },
 }
 
 impl Reach {
     /// A box holding the region.
-    pub fn bounds(&self) -> (V,V) {
+    pub(crate) fn bounds(&self) -> (V,V) {
         match *self {
             Reach::Box(lo,hi) => (lo,hi),
             Reach::Turned {o,z,r,span,..} | Reach::Sector {o,z,r,span,..} => {
@@ -108,6 +115,7 @@ impl Reach {
                 let reach: V = std::array::from_fn(|k| r*(1.-z[k]*z[k]).max(0.).sqrt());
                 (std::array::from_fn(|k| ends[0][k].min(ends[1][k])-reach[k]),std::array::from_fn(|k| ends[0][k].max(ends[1][k])+reach[k]))
             }
+            Reach::Shell {o,r,..} => (o.map(|x| x-r),o.map(|x| x+r)),
         }
     }
     /// Whether the box `b` comes within `r` of the region, `own` its box (`bounds`, read once by
@@ -115,7 +123,7 @@ impl Reach {
     /// (the box's nearest distance from the axis, read at its middle less its half diagonal), nor,
     /// for a ring, every point of `b` farther than `r` within its hole (its farthest, read at its
     /// middle plus its half diagonal).
-    pub fn reaches(&self,own: (V,V),b: (V,V),r: f64) -> bool {
+    pub(crate) fn reaches(&self,own: (V,V),b: (V,V),r: f64) -> bool {
         if !crate::boolean::overlap(&b,&own,r) { return false }
         match *self {
             Reach::Box(..) => true,
@@ -123,6 +131,13 @@ impl Reach {
             Reach::Turned {o,z,inner,r: radius,..} | Reach::Sector {o,z,inner,r: radius,..} => {
                 let (mid,half) = (crate::geom::off_axis(scale(add(b.0,b.1),0.5),o,z),0.5*distance(b.0,b.1));
                 mid-half <= radius+r && mid+half >= inner-r
+            }
+            // (the box's nearest point to the middle within the outer ball, its farthest corner
+            // outside the inner one)
+            Reach::Shell {o,inner,r: radius,..} => {
+                let near = distance(o,std::array::from_fn(|k| o[k].clamp(b.0[k],b.1[k])));
+                let far = distance(o,std::array::from_fn(|k| if o[k]-b.0[k] > b.1[k]-o[k] { b.0[k] } else { b.1[k] }));
+                near <= radius+r && far >= inner-r
             }
         }
     }
@@ -150,6 +165,11 @@ impl Reach {
                 };
                 let profile = Profile {origin:o,normal:z,names:Vec::new(),loops:vec![walk]};
                 crate::build::prism(&profile,span[0],span[1])
+            }
+            Reach::Shell {o,z,x,inner,r} => {
+                let frame = crate::geom::Frame::new(o,z,x);
+                let (outer,hole) = (crate::build::ball(&frame,r)?,crate::build::ball(&frame,inner)?);
+                crate::boolean::combined(&outer,&hole,crate::boolean::Op::Cut,0.).map_err(|e| e.to_string())
             }
         }
     }
@@ -720,7 +740,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     };
     let clock = crate::util::clock::Instant::now();
     // (within a region not a box, its box's corners outside it: the solid holds nothing there)
-    let within = matches!(trim.reach,Some(Reach::Turned {..} | Reach::Sector {..}));
+    let within = matches!(trim.reach,Some(Reach::Turned {..} | Reach::Sector {..} | Reach::Shell {..}));
     super::closed::judge_within(&out,&swept,domain,None,within,&[],tol)?;
     if crate::timing() { eprintln!("trim: judged in {:?}",clock.elapsed()) }
     Ok((out,report))

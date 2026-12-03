@@ -55,7 +55,7 @@ use crate::util::space::{distance,dot,Grid};
 /// Boolean joins faces into one class by (`boolean`'s `Arrangement::classed`) and what a ball
 /// rolls on as one side of it and the field reads as one surface (`fillet::one_surface`) are this,
 /// so faces a Boolean made one surface are one surface to what reads its result.
-pub fn one_surface(a: &Surface,box_a: Box3,b: &Surface,box_b: Box3,tol: f64) -> bool {
+pub(crate) fn one_surface(a: &Surface,box_a: Box3,b: &Surface,box_b: Box3,tol: f64) -> bool {
     if a == b { return true }
     let region = super::meeting::common(box_a,box_b,tol);
     if !(0..3).all(|k| region.0[k] <= region.1[k]) { return super::ssi::same(a,b,tol) }
@@ -72,7 +72,7 @@ pub const FLAT: f64 = 16.;
 
 /// The least sine of the angle two surfaces meet at that `on_meeting` widens its reach for: below
 /// it, a point near both is read no farther than at it.
-pub const LEAST_SINE: f64 = 1e-4;
+pub(crate) const LEAST_SINE: f64 = 1e-4;
 
 /// How far off the curve two surfaces meet in, at an angle whose sine is `sine`, a point within
 /// `tol` of both may stand, and still be a point of it.
@@ -93,7 +93,7 @@ pub fn least_sine_apart(radius: f64,tol: f64) -> f64 {
 /// stretch `t` of `c` (a closed curve's read from the stretch's start), where it stands within
 /// `ON_CURVE tol` of the curve inside the stretch and no nearer either end than that; the edge is
 /// cut there.
-pub fn on_stretch(c: &Curve,t: [f64;2],p: V,tol: f64) -> Option<f64> { stretch_at(c,t,p,tol).1 }
+pub(crate) fn on_stretch(c: &Curve,t: [f64;2],p: V,tol: f64) -> Option<f64> { stretch_at(c,t,p,tol).1 }
 
 /// Where `p` stands along the stretch `t` of `c`: the curve's inverse of it (a closed curve's read
 /// from the stretch's start), and that parameter again where `on_stretch` cuts the edge at it.
@@ -113,14 +113,14 @@ fn reaches(q: V,p: V,tol: f64) -> bool { distance(q,p) <= ON_CURVE*tol }
 /// Where a vertex stands on an edge (`onto_edge`): inside its stretch, at a parameter the edge is
 /// cut at, or at one of its ends.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub enum Onto { Stretch(f64),End(usize) }
+pub(crate) enum Onto { Stretch(f64),End(usize) }
 
 /// **A vertex onto an edge, its ends too** (#994): the parameter at which `p` stands on the
 /// stretch `t` of `c` where `on_stretch` reads one; else the end of the stretch it stands at —
 /// within `ON_CURVE tol` of that end and of the curve there, the vertex `on_stretch` does not cut
 /// the edge at, being its end in all but the pool's labelling. `None` where it stands on neither.
 /// The curve's inverse is read once for both.
-pub fn onto_edge(c: &Curve,t: [f64;2],p: V,tol: f64) -> Option<Onto> {
+pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,tol: f64) -> Option<Onto> {
     let (s,stretch) = stretch_at(c,t,p,tol);
     if let Some(s) = stretch { return Some(Onto::Stretch(s)) }
     let near = |q: V| reaches(q,p,tol);
@@ -132,7 +132,7 @@ pub fn onto_edge(c: &Curve,t: [f64;2],p: V,tol: f64) -> Option<Onto> {
 /// vertices `va`, is the piece of `b` over `tb` between the same vertices where the middle of `a`
 /// stands within `ON_CURVE tol` of `b`'s curve inside its stretch; and then whether they run the
 /// same way round — the same first vertex, or (closed) tangents agreeing there.
-pub fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],tol: f64) -> Option<bool> {
+pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],tol: f64) -> Option<bool> {
     let ma = 0.5*(ta[0]+ta[1]);
     let mid = a.point(ma);
     let mut t = b.inverse(mid);
@@ -149,7 +149,7 @@ pub fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u3
 /// span shares none with the edge it lies along (its ends are where the meeting crosses others),
 /// and a span crossing the boundary near its middle is not one lying along it: so it is read along
 /// its stretch.
-pub fn along_boundary(c: &Curve,t: [f64;2],tol: f64,off: impl Fn(V) -> f64) -> bool {
+pub(crate) fn along_boundary(c: &Curve,t: [f64;2],tol: f64,off: impl Fn(V) -> f64) -> bool {
     (1..ALONG).all(|j| off(c.point(t[0]+(t[1]-t[0])*j as f64/ALONG as f64)) <= ON_CURVE*tol)
 }
 
@@ -160,7 +160,7 @@ const ALONG: usize = 8;
 /// **Points merged where they come within the tolerance of one another** (the first rule), each
 /// vertex keeping how far the farthest point merged into it stood (its tolerance).
 #[derive(Clone,Debug)]
-pub struct Pool {
+pub(crate) struct Pool {
     pub pts: Vec<V>,
     /// Each vertex's tolerance: the farthest a point merged into it stood from it (0 alone).
     pub tols: Vec<f64>,
@@ -169,9 +169,9 @@ pub struct Pool {
 }
 
 impl Pool {
-    pub fn new(tol: f64) -> Pool { Pool {pts:Vec::new(),tols:Vec::new(),tol,grid:Grid::new(4.*tol)} }
+    pub(crate) fn new(tol: f64) -> Pool { Pool {pts:Vec::new(),tols:Vec::new(),tol,grid:Grid::new(4.*tol)} }
     /// The vertex `p` is: the first within the tolerance of it, else a new one there.
-    pub fn at(&mut self,p: V) -> u32 {
+    pub(crate) fn at(&mut self,p: V) -> u32 {
         assert!(p.iter().all(|x| x.is_finite() && x.abs() < 1e12),"a vertex at {p:?}");
         let mut found = None;
         let pts = &self.pts;
@@ -189,7 +189,7 @@ impl Pool {
         i
     }
     /// The vertices, each with its tolerance.
-    pub fn vertices(&self) -> Vec<super::topo::Vertex> {
+    pub(crate) fn vertices(&self) -> Vec<super::topo::Vertex> {
         self.pts.iter().zip(&self.tols).map(|(&p,&tol)| super::topo::Vertex {p,tol}).collect()
     }
 }

@@ -86,16 +86,33 @@ pub struct SweptCut {
     pub key: String,
 }
 
-/// A recipe with every cut that is a continuous sweep, or a placed copy of one,
-/// left out and listed, so a host that constructs swept boundaries another way
-/// can build the static remainder first. The root and its stock must be static,
-/// and a sweep may not be added to a body, since material this host classifies
-/// is only ever removed from a static blank.
-#[derive(Clone,Debug,Default)]
+/// **A body's graph, and its static remainder read off it** (#1068 G4). The drawing's lowering
+/// writes every cut that is a continuous sweep, or a placed copy of one, as nodes of the body's
+/// graph (`graph`): the sweep a `Swept` node over its tool's (`sweep_node`), each placement a
+/// `Placed` node over it, and the body cutting them a body whose stock is the body as its other
+/// terms make it (`static_id`). What a host that builds the sweeps another way reads is that
+/// stock's own graph (`recipe`, its root the body's id), and the cuts the body makes of sweeps,
+/// each as the drawing places it (`sweeps`, in the order the body cuts them). The root and its
+/// stock must be static, and a sweep may not be added to a body, since material this host
+/// classifies is only ever removed from a static blank. `graph` says why where a sweep cannot be
+/// written as a node (its motion has no trajectory the kernel reads): the static remainder is
+/// read all the same.
+#[derive(Clone,Debug)]
 pub struct StaticRecipe {
     pub recipe: Recipe,
     pub sweeps: Vec<SweptCut>,
+    pub graph: Result<Recipe,String>,
 }
+
+impl Default for StaticRecipe {
+    fn default() -> StaticRecipe {
+        StaticRecipe {recipe:Recipe::default(),sweeps:Vec::new(),graph:Err("no body was lowered".into())}
+    }
+}
+
+/// The id of body `body`'s stock in its graph, where it cuts sweeps (`StaticRecipe::graph`): the
+/// body as its other terms make it, which no solid of the drawing is, so no solid's id.
+pub fn static_id(body: usize) -> i64 { -(body as i64)-1 }
 
 pub fn recipe_static(sk: &Sketch,root: usize) -> Result<StaticRecipe,String> {
     recipe_with(sk,root,true,None)
@@ -186,52 +203,92 @@ fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,
     let w = Writer {scale,about};
     let mut walk = Walk::new(sk,static_only);
     walk.terms_of = terms.then_some(root);
-    let mut pending = vec![(root,false)];
     let mut seen = BTreeSet::new();
     let mut nodes = Vec::new();
     // each shell's cavity built (`shelled`), asked once a solid: its node stands for the solids it
     // is made of, and reads those its construction does (the cuts, or the body's other terms)
     let mut shells: BTreeMap<usize,Option<std::rc::Rc<super::shelled::Shelled>>> = BTreeMap::new();
-    while let Some((i,ready)) = pending.pop() {
-        if seen.contains(&i) { continue; }
-        let shell = match shells.get(&i) {
-            Some(s) => s.clone(),
-            None => {
-                let s = super::shelled::built(sk,i).transpose().map_err(|why| said(sk,i,why))?;
-                shells.insert(i,s.clone());
-                s
-            }
-        };
-        let dependencies = match &sk.solids[i].def {
-            _ if let Some(s) = &shell => s.reads(),
-            SolidDef::Body {..} if !ready => walk.sets(i)?,
-            SolidDef::Body {..} => Vec::new(),
-            // a tool through a body reads its material, and a region lowered to nothing is none of
-            // it: a convex edge's fill beside a flat cut `through:` the body it rounds
-            _ => {
-                let mut on: Vec<u32> = super::evaluation_operands(sk,i)?.into_iter().filter(|o| !walk.nowhere(o)).collect();
-                // a body grown is built on the body's own boundary
-                on.extend(walk.route(i).and_then(|r| r.built_on()));
-                on
-            }
-        };
-        if !ready {
-            pending.push((i,true));
-            pending.extend(dependencies.iter().rev().map(|&i| (i as usize,false)));
-            continue;
+    // the body as its other terms make it, its sweeps' cuts left to its graph
+    walk.emit(vec![root],false,&mut seen,&mut shells,&mut nodes,&w)?;
+    let recipe = Recipe {root:root as i64,nodes};
+    // **the body's graph** (#1068 G4): its stock that remainder, renumbered, and each cut of a
+    // sweep the nodes of its chain of placements, its sweep and its tool, then the body cutting
+    // them; a body that cuts none its remainder
+    let graph = match walk.chains.remove(&root) {
+        None => Ok(recipe.clone()),
+        Some(chains) => {
+            let mut nodes = recipe.nodes.clone();
+            if let Some(last) = nodes.last_mut() { last.id = static_id(root) }
+            let stock = walk.emit(chains.iter().map(|&c| c as usize).collect(),true,&mut seen,&mut shells,&mut nodes,&w);
+            stock.map(|()| {
+                let solid = &sk.solids[root];
+                let steps = chains.iter().map(|&o| (o as i64,super::step_through(solid,&sk.solids[o as usize]))).collect();
+                nodes.push(recipe::Named {id:root as i64,name:solid.name.clone(),said:None,node:Node::Body(recipe::Body {
+                    stock:static_id(root),cut:ids(&chains),steps,floor:crate::brep::sweep::closed::ARRANGED,..Default::default()})});
+                Recipe {root:root as i64,nodes}
+            })
         }
-        let (node,said) = match &shell { Some(s) => (s.node(&w),None),None => walk.node(i,&dependencies,&w)? };
-        nodes.push(recipe::Named {id:i as i64,name:sk.solids[i].name.clone(),node,said});
-        seen.insert(i);
+    };
+    // a body other than the root that cuts a sweep has no graph of it yet
+    let graph = match walk.chains.keys().next() {
+        Some(&other) => Err(format!("`{}` cuts a sweep inside the body `{}` is built of, which is not yet written as one \
+            graph",sk.solids[other].name,sk.solids[root].name)),
+        None => graph,
+    };
+    Ok(StaticRecipe {recipe,sweeps:walk.sweeps,graph})
+}
+
+impl Walk<'_> {
+    /// The solids `starts` and every solid each depends on not yet `seen`, written as their nodes
+    /// after what they read (`nodes`): a sweep among them as its node where they are the chains a
+    /// body cuts (`chained`), as a body's graph writes them; else refused.
+    fn emit(&mut self,starts: Vec<usize>,chained: bool,seen: &mut BTreeSet<usize>,
+        shells: &mut BTreeMap<usize,Option<std::rc::Rc<super::shelled::Shelled>>>,nodes: &mut Vec<recipe::Named>,w: &Writer)
+        -> Result<(),String> {
+        let (sk,walk) = (self.sk,self);
+        let mut pending: Vec<(usize,bool)> = starts.into_iter().rev().map(|i| (i,false)).collect();
+        while let Some((i,ready)) = pending.pop() {
+            if seen.contains(&i) { continue; }
+            let shell = match shells.get(&i) {
+                Some(s) => s.clone(),
+                None => {
+                    let s = super::shelled::built(sk,i).transpose().map_err(|why| said(sk,i,why))?;
+                    shells.insert(i,s.clone());
+                    s
+                }
+            };
+            let dependencies = match &sk.solids[i].def {
+                _ if let Some(s) = &shell => s.reads(),
+                SolidDef::Body {..} if !ready => walk.sets(i)?,
+                SolidDef::Body {..} => Vec::new(),
+                // a tool through a body reads its material, and a region lowered to nothing is none of
+                // it: a convex edge's fill beside a flat cut `through:` the body it rounds
+                _ => {
+                    let mut on: Vec<u32> = super::evaluation_operands(sk,i)?.into_iter().filter(|o| !walk.nowhere(o)).collect();
+                    // a body grown is built on the body's own boundary
+                    on.extend(walk.route(i).and_then(|r| r.built_on()));
+                    on
+                }
+            };
+            if !ready {
+                pending.push((i,true));
+                pending.extend(dependencies.iter().rev().map(|&i| (i as usize,false)));
+                continue;
+            }
+            let (node,said) = match &shell { Some(s) => (s.node(w),None),None => walk.node(i,&dependencies,chained,w)? };
+            nodes.push(recipe::Named {id:i as i64,name:sk.solids[i].name.clone(),node,said});
+            seen.insert(i);
+        }
+        Ok(())
     }
-    Ok(StaticRecipe {recipe:Recipe {root:root as i64,nodes},sweeps:walk.sweeps})
 }
 
 /// A recipe's walk over the solids (`recipe_with`): each body's sets gathered on its first visit
 /// (`sets`), and each solid written as its node on its second (`node`).
 struct Walk<'a> {
     sk: &'a Sketch,
-    /// Whether the body's swept cuts are listed (`sweeps`) and left out of the recipe.
+    /// Whether the body's swept cuts are listed (`sweeps`), left out of its static remainder and
+    /// written as nodes of its graph (`StaticRecipe`); else a sweep is refused.
     static_only: bool,
     /// How many solids take each as an operand.
     users: BTreeMap<u32,usize>,
@@ -239,10 +296,14 @@ struct Walk<'a> {
     groups: BTreeMap<usize,Vec<u32>>,
     /// Each region's route (`region::route`, #194), asked once a recipe; none for any other solid.
     routes: std::cell::RefCell<BTreeMap<usize,Option<super::region::Route>>>,
-    /// Each body's sets, read on its first visit and written on its second.
-    bodies: BTreeMap<usize,([Vec<u32>;4],Vec<SweptCut>)>,
-    /// The swept cuts left out, each listed once, on the emitting visit.
+    /// Each body's sets, read on its first visit and written on its second, and its cuts of sweeps
+    /// (each the operand cut, and the sweep it places).
+    bodies: BTreeMap<usize,([Vec<u32>;4],Vec<(u32,SweptCut)>)>,
+    /// The cuts of sweeps the static remainder leaves to the graph, each listed once, on the
+    /// emitting visit (`StaticRecipe::sweeps`).
     sweeps: Vec<SweptCut>,
+    /// Each body's cuts of sweeps, by the operand cut: the chains its graph writes.
+    chains: BTreeMap<usize,Vec<u32>>,
     /// The body written as its terms alone (`recipe_of_terms`): what reads its faces left out.
     terms_of: Option<usize>,
 }
@@ -252,7 +313,7 @@ impl<'a> Walk<'a> {
         let mut users: BTreeMap<u32,usize> = Default::default();
         for s in &sk.solids { for o in s.operands() { *users.entry(o).or_default() += 1; } }
         Walk {sk,static_only,users,groups:Default::default(),routes:Default::default(),bodies:Default::default(),sweeps:Vec::new(),
-            terms_of:None}
+            chains:Default::default(),terms_of:None}
     }
 
     /// Solid `o`'s route, where it is a region.
@@ -308,7 +369,7 @@ impl<'a> Walk<'a> {
             }
             let mut kept = Vec::new();
             for c in cut {
-                match swept_cut(sk,c as usize)? { Some(sweep) => swept.push(sweep),None => kept.push(c) }
+                match swept_cut(sk,c as usize)? { Some(sweep) => swept.push((c,sweep)),None => kept.push(c) }
             }
             cut = kept;
         }
@@ -349,13 +410,15 @@ impl<'a> Walk<'a> {
     /// Solid `i` written as its recipe node by `w`, every solid it depends on (`dependencies`)
     /// written before it, and what a failure to build it calls it where its name is none the
     /// document wrote (`recipe::Named::said`).
-    fn node(&mut self,i: usize,dependencies: &[u32],w: &Writer) -> Result<(Node,Option<String>),String> {
+    fn node(&mut self,i: usize,dependencies: &[u32],chained: bool,w: &Writer) -> Result<(Node,Option<String>),String> {
         let (sk,scale) = (self.sk,w.scale);
         let solid = &sk.solids[i];
         let mut called = None;
         let node = match &solid.def {
             // a ball under one turn: the tube about its centre's path (#238)
             SolidDef::Swept {..} if let Some(c) = super::canal::built(sk,i) => c?.node(w),
+            // a sweep a body's graph cuts (#1068 G4); one no body cuts is no node yet
+            SolidDef::Swept {..} if chained => sweep_node(sk,i,w)?,
             SolidDef::Swept {..} => return Err(format!(
                 "`{}`: native CAD boundary construction for continuous motion sweeps is not yet supported",solid.name)),
             SolidDef::Placed { source, motion, at } => {
@@ -364,8 +427,9 @@ impl<'a> Walk<'a> {
             }
             SolidDef::Body {stock,bound,..} => {
                 let ([on,cut,on_late,cut_late],swept) = self.bodies.remove(&i).expect("a body's sets, read on its first visit");
-                // (each sweep listed once, on the emitting visit)
-                self.sweeps.extend(swept);
+                // (each sweep listed once, on the emitting visit, and its chain left to the graph)
+                if !swept.is_empty() { self.chains.insert(i,swept.iter().map(|(c,_)| *c).collect()); }
+                self.sweeps.extend(swept.into_iter().map(|(_,s)| s));
                 // the step each operand adds to its faces' routes through this body (#760)
                 let all = std::iter::once(stock).chain(&on).chain(&cut).chain(bound)
                     .chain(&on_late).chain(&cut_late);
@@ -481,6 +545,30 @@ impl<'a> Walk<'a> {
         };
         Ok((node,called))
     }
+}
+
+/// **A sweep as a node of its body's graph** (#1068 G4): its tool's node, its motion's trajectory
+/// unpaced (a sweep is its path's, not its pace's, #684 L) and read in millimetres, the roll that
+/// stands it so, and the closed class's membership bar and tolerance (`brep::sweep::closed`) —
+/// what the door builds it whole by, and the kernel's rules read it within the body by.
+fn sweep_node(sk: &Sketch,i: usize,w: &Writer) -> Result<Node,String> {
+    let solid = &sk.solids[i];
+    if w.about.is_some() { return Err(format!("`{}`: a sweep is written where it stands, not about another origin",solid.name)) }
+    let SolidDef::Swept {source,..} = &solid.def else { unreachable!("a sweep") };
+    let (_,path,roll) = swept_path(sk,i)?;
+    let (path,roll) = path.unpaced(roll).map_err(|e| format!("`{}`: {}",solid.name,e.msg))?;
+    Ok(Node::Swept(recipe::Swept {tool:*source as i64,path:path.scaled(w.scale),roll,
+        bar:Some(crate::brep::sweep::closed::MEMBERSHIP_BAR),tol:crate::brep::sweep::closed::ARRANGED}))
+}
+
+/// Sweep `i`'s motion, the trajectory it reads and the roll that stands the sweep on it: what
+/// admission hands the kernel's dispatch and the body's graph writes the sweep's node by.
+pub(super) fn swept_path(sk: &Sketch,i: usize)
+    -> Result<(crate::motion::Family,crate::brep::trajectory::Trajectory,[f64;2]),String> {
+    let SolidDef::Swept {motion,..} = &sk.solids[i].def else { return Err(format!("`{}` is no sweep",sk.solids[i].name)) };
+    let family = crate::motion::Family::read(sk,*motion as usize)?;
+    let path = family.trajectory()?;
+    Ok((family,path,super::roll::interval(sk,i)?))
 }
 
 /// A body's terms but the late ones — its stock, what is on it, what cuts it, what bounds it — as

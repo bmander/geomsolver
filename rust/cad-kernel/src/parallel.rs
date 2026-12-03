@@ -52,7 +52,7 @@ pub struct Parallel { pub of: Curve,pub base: Surface,pub under: Surface,pub d: 
 impl Parallel {
     /// `of`, lying on `base` at `foot` (where it is known), carried `d` along its normal onto
     /// `under`, which stands `d` off `base` over its own parameters (`Surface::normal_moved`).
-    pub fn new(of: Curve,base: Surface,under: Surface,d: f64,foot: Option<Foot>) -> Parallel {
+    pub(crate) fn new(of: Curve,base: Surface,under: Surface,d: f64,foot: Option<Foot>) -> Parallel {
         let mut p = Parallel {of,base,under,d,speed:0.,foot};
         // sampled along `of`'s domain where it has one, else about the origin
         let [a,z] = crate::query::curve_domain(&p.of).unwrap_or([-1.,1.]);
@@ -60,7 +60,7 @@ impl Parallel {
         p
     }
     /// `C`, `C'`.
-    pub fn d1(&self,t: f64) -> (V,V) {
+    pub(crate) fn d1(&self,t: f64) -> (V,V) {
         let (q,dq) = self.of.d1(t);
         let (uv,rate) = match self.foot { Some(ref f) => { let (uv,r) = f.d1(t); (uv,Some(r)) },None => (self.base.continued_inverse(q),None) };
         let (b,bu,bv) = self.base.d1(uv);
@@ -70,35 +70,35 @@ impl Parallel {
     }
     /// `C`, `C'`, `C''`: the last a central difference of the first, exact enough for the curvature
     /// a sampler reads (`Curve::Iso`'s).
-    pub fn d2(&self,t: f64) -> (V,V,V) {
+    pub(crate) fn d2(&self,t: f64) -> (V,V,V) {
         const H: f64 = 1e-5;
         let (x,d) = self.d1(t);
         let h = H*(1.+t.abs());
         (x,d,scale(sub(self.d1(t+h).1,self.d1(t-h).1),0.5/h))
     }
-    pub fn point(&self,t: f64) -> V {
+    pub(crate) fn point(&self,t: f64) -> V {
         let q = self.of.point(t);
         let uv = match self.foot { Some(ref f) => f.at(t),None => self.base.continued_inverse(q) };
         add(q,sub(self.under.point(uv),self.base.point(uv)))
     }
     /// Where Newton seeks its point nearest `p` from (`Curve::inverse`): the foot of `p` on `under`
     /// is the foot on `base` of the point `of` is carried from, read on `of`.
-    pub fn seed(&self,p: V) -> f64 { self.of.inverse(self.base.point(self.under.continued_inverse(p))) }
+    pub(crate) fn seed(&self,p: V) -> f64 { self.of.inverse(self.base.point(self.under.continued_inverse(p))) }
     /// A box about it over `[t0, t1]`, never smaller: `of`'s grown by `|d|`, as far as any point
     /// of it stands from the point it is carried from.
-    pub fn bounds(&self,t: [f64;2]) -> Box3 {
+    pub(crate) fn bounds(&self,t: [f64;2]) -> Box3 {
         let (lo,hi) = self.of.bounds(t);
         let r = self.d.abs();
         (lo.map(|x| x-r),hi.map(|x| x+r))
     }
     /// Moved by `m`: its surfaces' parameters, and so its foot, are kept.
-    pub fn moved(&self,m: &Rigid) -> Parallel {
+    pub(crate) fn moved(&self,m: &Rigid) -> Parallel {
         Parallel {of:self.of.moved(m),base:self.base.moved(m),under:self.under.moved(m),foot:self.foot.clone(),..*self}
     }
     /// Reflected by the improper motion `m`: the normal turns over with it, so the curve is the
     /// reflected one carried `−d` along the reflected base's normal (an offset's `−e`); a
     /// surface reflected may run its parameters the other way, so its foot is searched for.
-    pub fn reflected(&self,m: &Rigid) -> Result<Parallel,String> {
+    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Parallel,String> {
         Ok(Parallel {of:self.of.reflected(m)?,base:self.base.reflected(m)?.0,under:self.under.reflected(m)?.0,d:-self.d,foot:None,
             ..*self})
     }

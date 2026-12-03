@@ -24,11 +24,11 @@ pub enum Stage { Reach,Sheet,Fit,Withheld }
 pub struct Refused { pub stage: Stage,pub witness: Option<V>,pub message: String }
 
 impl Refused {
-    pub fn at(stage: Stage,message: impl Into<String>) -> Refused { Refused {stage,witness:None,message:message.into()} }
+    pub(crate) fn at(stage: Stage,message: impl Into<String>) -> Refused { Refused {stage,witness:None,message:message.into()} }
 }
 
 /// A result's error as a refusal at a stage.
-pub trait AtStage<T> {
+pub(crate) trait AtStage<T> {
     fn at(self,stage: Stage) -> Result<T,Refused>;
 }
 
@@ -196,7 +196,7 @@ pub enum Withheld { Centres,Sides }
 /// fit that follows its contacts from one that does not. The distance, like `LOCAL_TRUST` and
 /// `NEAR_BLANK`, is a cut's at unit one (`trace::Tracer::unit`): the sheet's own scale, not a
 /// stated tolerance's.
-pub const FIT_DISTANCE: f64 = 0.25;
+pub(crate) const FIT_DISTANCE: f64 = 0.25;
 const FIT_TURN: f64 = 20.;
 /// How far the sheet's own normal may turn between points a quarter of a cell apart in the blank:
 /// past a right angle it has folded back on itself, a pleat between the withheld contacts.
@@ -230,13 +230,13 @@ impl Tolerance {
     pub const FABRICATION: Tolerance = Tolerance {millimetres:0.01};
     /// The share of the tolerance a fitted sheet may use; the STL's chordal sag has the rest, so
     /// the sheet (the STEP's surface) plus the sag (the STL's) stays within the tolerance.
-    pub const FIT_SHARE: f64 = 0.5;
+    pub(crate) const FIT_SHARE: f64 = 0.5;
     /// The gross bar a fitted sheet's normal is never allowed past, in degrees.
-    pub const MOST_TURN: f64 = 20.;
+    pub(crate) const MOST_TURN: f64 = 20.;
     /// The least distance the field is probed at off a mesh: four times the largest vertex and
     /// edge tolerance the kernel has left on a united member (4.8e-4 mm), inside which a probe
     /// could stand in the kernel's own tolerance band rather than on one side of the surface.
-    pub const LEAST_PROBE: f64 = 0.002;
+    pub(crate) const LEAST_PROBE: f64 = 0.002;
 
     pub fn new(millimetres: f64) -> Result<Tolerance,String> {
         if millimetres.is_finite() && millimetres > 0. { Ok(Tolerance {millimetres}) }
@@ -289,7 +289,7 @@ pub struct Fitted { pub face: Brep,pub sheet: Sheet,pub error: f64,pub faces: Br
 
 impl Fitted {
     /// A fit whose faces are its one face.
-    pub fn whole(face: Brep,sheet: Sheet,error: f64) -> Fitted { let faces = face.clone(); Fitted {face,sheet,error,faces,parted:Vec::new()} }
+    pub(crate) fn whole(face: Brep,sheet: Sheet,error: f64) -> Fitted { let faces = face.clone(); Fitted {face,sheet,error,faces,parted:Vec::new()} }
 
     /// The sheet cut where the cutter's faces meet (`Sheet::bands`), each band named by `name`
     /// (`UNNAMED`'s empty): segments of the fitted net between the rows' parameters as `kind`
@@ -298,7 +298,7 @@ impl Fitted {
     /// columns, closing on itself (`build::grid_sheet`, #684 N). `closed`: the sheet's last row is
     /// its first, as a sheet along a characteristic that closes on itself is, and its last band
     /// closes on its first's edges (#684 W).
-    pub fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> String,around: Option<usize>,closed: bool) -> Result<Brep,String> {
+    pub(crate) fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> String,around: Option<usize>,closed: bool) -> Result<Brep,String> {
         let bands = &self.sheet.bands;
         let Some(Surface::BSpline(_,net)) = self.face.faces.first().map(|f| &f.surface) else { return Ok(self.face.clone()) };
         if bands.len() < 2 && around.is_none() && !closed {
@@ -345,7 +345,7 @@ fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V
 /// that leaves the blank, where everything the continuation puts in the blank is within
 /// `allowance` of the blank's surface: what it bounds there in place of the corner's own sweep.
 /// Otherwise the sheet is left as it is.
-pub fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),allowance: f64,say: &Say)
+pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),allowance: f64,say: &Say)
     -> Result<(),String> {
     let nodes = fitted.sheet.rows.max(fitted.sheet.columns);
     let within = edge_in_blank(&fitted.face,nodes,inside)?;
@@ -610,7 +610,7 @@ fn judged(name: &str,sheet: &Sheet,scale: f64,unit: f64,near: &(dyn Fn(V) -> f64
 /// layout may fit), anything else the outer. `how` says how the grid was laid, for the refusal;
 /// `unit` is the sheet's own scale its gross bars are read at (`trace::Tracer::unit`).
 #[allow(clippy::too_many_arguments)]
-pub fn settle(name: &str,scale: f64,unit: f64,first: Sheet,grid: &Grid,lay: &(dyn Fn(&Grid) -> Result<Sheet,String>+Sync),inside: Inside,
+pub(crate) fn settle(name: &str,scale: f64,unit: f64,first: Sheet,grid: &Grid,lay: &(dyn Fn(&Grid) -> Result<Sheet,String>+Sync),inside: Inside,
     near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,how: &str,say: &Say)
     -> Result<Result<(Fitted,Parametrization),Refused>,Refused> {
     if tolerance.is_none() {

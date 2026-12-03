@@ -5,7 +5,7 @@ what each holds. The files live outside the repository, in **`$STEP_CORPUS`** (o
 were made on, `/home/user/step-corpus`; every script and the gate test read the variable, and the
 scripts fall back to that path). Nothing under it is committed: the CADGenBench inputs are ODC-By
 and not ours to ship, and the rest is made from them and from brep-bench. What is committed is the
-reference: `rust/gcs-core/tests/step_corpus/`.
+reference: `rust/cad-kernel/tests/step_corpus/`.
 
 | committed file | what |
 |---|---|
@@ -125,7 +125,7 @@ crash, a hang), finds it invalid with its measures moved, or reads it only with 
 raised past a part in fifty; `disputed` where OCCT's healing reads it otherwise or its analyzer
 finds a defect that moves nothing; else OCCT's reading at the bar one reader's reading has.
 
-The gate is `step_mutants::no_mutant_is_read_wrong` (rust/gcs-core/tests/step_mutants.rs, behind
+The gate is `step_mutants::no_mutant_is_read_wrong` (rust/cad-kernel/tests/step_mutants.rs, behind
 `#[ignore]` as the corpus's, run the same way with `-- step_mutants:: --ignored`): every mutant
 refused, or read to its row's solid within the bar; none read from a `refuse` row; no panic; none
 past 60 s. It prints the progress report and a tally by mutation. `step_mutants.rs` also holds
@@ -135,7 +135,7 @@ file truncated, its bytes replaced and its lines shuffled, read without a panic.
 
 ## The gate
 
-`rust/gcs-core/tests/step_corpus.rs`, three tests behind `#[ignore = "a tool: …"]` (the corpus is
+`rust/cad-kernel/tests/step_corpus.rs`, three tests behind `#[ignore = "a tool: …"]` (the corpus is
 outside the repository; the ordinary suite neither needs it nor runs them):
 
 * `step_corpus::nothing_is_read_wrong` — each file refused, or read to as many solids as it
@@ -394,7 +394,7 @@ face, the area's cost thrice.
 ```sh
 cd rust
 cargo run -q --release -p cad-kernel --example step_survey -- \
-    --reference gcs-core/tests/step_corpus/reference.tsv $STEP_CORPUS/cadgenbench/218/input.step
+    --reference cad-kernel/tests/step_corpus/reference.tsv $STEP_CORPUS/cadgenbench/218/input.step
 cargo run -q --release -p cad-kernel --example step_survey -- --faces $STEP_CORPUS/cadgenbench/218/input.step
 cargo run -q --release -p cad-kernel --example step_survey -- --faces --past-sound $STEP_CORPUS/cadgenbench/214/input.step
 python3 -I scripts/step-corpus/oracle.py --faces $STEP_CORPUS/cadgenbench/218/input.step   # OCCT's, per face

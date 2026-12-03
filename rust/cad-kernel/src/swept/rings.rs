@@ -881,7 +881,7 @@ impl Way {
     /// an angle apart, and the end read so zig-zagged by 2e-6 in space, which no fit closes), and
     /// read straight between the traced points, 5e-4 of the roll apart there with the angle's second
     /// derivative 130, it misses by 4e-6. `None` past the branch's rolls.
-    pub fn at(&self,t: f64) -> Option<f64> {
+    pub(crate) fn at(&self,t: f64) -> Option<f64> {
         let br = &self.branch;
         let k = (0..br.len().saturating_sub(1)).find(|&k| (br[k].1-t)*(br[k+1].1-t) <= 0.)?;
         let (x0,x1,y0,y1,m0,m1) = (br[k].1,br[k+1].1,br[k].0,br[k+1].0,self.bends[k],self.bends[k+1]);
@@ -1210,26 +1210,15 @@ pub fn fitted_over(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],s
 /// each tube read inside it as its stand-in, its folds not read there, and the hole kept with the
 /// fit (`Fitted::hole`) for the trim to cut away along its rim.
 #[allow(clippy::too_many_arguments)]
-pub fn fitted_holed(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: f64,tol: f64,unborn: Option<(f64,f64,Option<Label>)>,
+pub(crate) fn fitted_holed(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: f64,tol: f64,unborn: Option<(f64,f64,Option<Label>)>,
     hole: Option<Hole>) -> Result<Fitted,Unbuilt> {
     fitted_as(ring,path,whole,[a,b],scale,tol,unborn,Vec::new(),hole)
 }
 
-/// **`fitted_over` with the fold pairs born within the stretch read as not yet born** (#942
-/// T1d-tori): its pieces those at the end `from` (the end before the birth), and an instant whose
-/// shape is not theirs read with the pair nearest the swallowtail point's angle `apex` not put in
-/// (each curve's: a pair born before the stretch began is put in as ever) — its bridge and the
-/// touching pieces either side one touching piece across its sliver. The road fits so the stretch
-/// from before a pair's birth to its swallowtail point (`closed::ring_fitted`), where its double
-/// curve begins: the pair's sliver over it lies above the double curve, in the tail its cut drops,
-/// and bounds nothing.
-pub fn fitted_unborn(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: f64,tol: f64,from: f64,apex: f64) -> Result<Fitted,Unbuilt> {
-    fitted_as(ring,path,whole,[a,b],scale,tol,Some((from,apex,None)),Vec::new(),None)
-}
 
 /// **`fit` fitted again with its bridges' ends given way** (`give_way`): as it was fitted (over its
 /// stretch, read unborn as it was), each end in `ways` read on its double curve's preimage.
-pub fn fitted_giving_way(ring: &Ring,path: &Trajectory,whole: [f64;2],fit: &Fitted,scale: f64,tol: f64,ways: Vec<Way>) -> Result<Fitted,Unbuilt> {
+pub(crate) fn fitted_giving_way(ring: &Ring,path: &Trajectory,whole: [f64;2],fit: &Fitted,scale: f64,tol: f64,ways: Vec<Way>) -> Result<Fitted,Unbuilt> {
     fitted_as(ring,path,whole,fit.roll,scale,tol,fit.unborn,ways,fit.hole.clone())
 }
 
@@ -1630,7 +1619,7 @@ pub fn changes(ring: &Ring,path: &Trajectory,[a,b]: [f64;2]) -> Result<(f64,Vec<
 /// (`swallowtails`). Where a pair is born or vanishes at a cut the sheet goes as the square root of
 /// the roll from the cut and no net over `(u, t)` fits it: the stretch is read with the pair not yet
 /// born from the cut to its swallowtail point (`fitted_unborn`), which the road needs before it fits.
-pub fn pairs_over(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: f64,hole: Option<Hole>)
+pub(crate) fn pairs_over(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: f64,hole: Option<Hole>)
     -> Result<std::collections::BTreeMap<Vec<Label>,(usize,Vec<Apex>)>,Unbuilt> {
     let mut reader = Reader::of(ring,path,whole,[a,b],scale,None)?;
     reader.hole = hole;
@@ -1746,7 +1735,7 @@ fn self_root(ring: &Ring,w: &Twist,theta: f64,l: Label) -> Option<Root> { ring.r
 /// **Whether `at` (`(θ, t, σ)`, a contact's point at an instant) lies on the double curve `curve`**
 /// (`double_curve`'s points): its point within twice `tol` of the curve's polyline in space — each
 /// traced point on the curve, and the chords between them sagging within `tol` (its step, #942 F6).
-pub fn on_double_curve(ring: &Ring,path: &Trajectory,curve: &[(f64,f64,f64)],at: (f64,f64,f64),tol: f64) -> bool {
+pub(crate) fn on_double_curve(ring: &Ring,path: &Trajectory,curve: &[(f64,f64,f64)],at: (f64,f64,f64),tol: f64) -> bool {
     use crate::util::space::{distance,segment_distance};
     let Some((x,_)) = sheet_at(ring,path,at.0,at.1,at.2) else { return false };
     // (read along the curve, the first point or chord within reach the answer)
@@ -1779,7 +1768,7 @@ pub(crate) fn sheet_at(ring: &Ring,path: &Trajectory,theta: f64,t: f64,sigma: f6
 /// what lies above it is the swallowtail's tail, inside the sweep. After a NaN marker, its
 /// swallowtail points: the pair's birth, and where the way away stops short of the roll with its
 /// preimages all but met, the pair's end too — the curve then a loop, closed through it.
-pub fn double_curve(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],seed: [(f64,f64,f64);2],ends: &[Apex],tol: f64) -> Result<Vec<(f64,f64,f64)>,Unbuilt> {
+pub(crate) fn double_curve(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],seed: [(f64,f64,f64);2],ends: &[Apex],tol: f64) -> Result<Vec<(f64,f64,f64)>,Unbuilt> {
     traced(ring,path,[a,b],seed,None,ends,tol)
 }
 
@@ -2084,7 +2073,7 @@ fn traced(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],seed: [(f64,f64,f64);2],a
 /// **The double curves cut into a stretch's fit** (`Fitted::doubles`): each curve's points within the
 /// stretch on each tube, in that tube's `(u, t)` — those whose root is the tube's curve's at their
 /// angle, its point within `tol` of the tube's fitted net — with where it crosses the stretch's ends.
-pub fn cut_along(ring: &Ring,path: &Trajectory,whole: [f64;2],fit: &mut Fitted,scale: f64,curves: &[Vec<(f64,f64,f64)>],tol: f64) -> Result<(),Unbuilt> {
+pub(crate) fn cut_along(ring: &Ring,path: &Trajectory,whole: [f64;2],fit: &mut Fitted,scale: f64,curves: &[Vec<(f64,f64,f64)>],tol: f64) -> Result<(),Unbuilt> {
     let [a,b] = fit.roll;
     let reader = Reader::of(ring,path,whole,[a,b],scale,fit.unborn)?;
     let runs = runs(&reader.first);
@@ -2202,7 +2191,7 @@ pub fn cut_along(ring: &Ring,path: &Trajectory,whole: [f64;2],fit: &mut Fitted,s
 ///
 /// `giving` is the stretch's reader and bridges (`Giving::new`) and `points` each curve's points in
 /// space (`curve_points`), each read once for every pass.
-pub fn give_way(giving: &mut Giving,fit: &Fitted,curves: &[Vec<(f64,f64,f64)>],points: &std::cell::OnceCell<Vec<Vec<Option<V>>>>,
+pub(crate) fn give_way(giving: &mut Giving,fit: &Fitted,curves: &[Vec<(f64,f64,f64)>],points: &std::cell::OnceCell<Vec<Vec<Option<V>>>>,
     given: &[(usize,usize)],tol: f64) -> Result<Vec<Way>,Unbuilt> {
     use crate::util::space::{distance,segment_distance};
     let [a,b] = fit.roll;
@@ -2285,11 +2274,11 @@ pub fn give_way(giving: &mut Giving,fit: &Fitted,curves: &[Vec<(f64,f64,f64)>],p
 /// each of its passes (`closed::ring_fitted` reads every stretch, then again with the branches that
 /// gave way anywhere) — each roll's instant read once, and each branch's nearness to the end beside
 /// it, which no branch given changes, once.
-pub struct Giving<'a> { reader: Reader<'a>,bridges: Vec<(usize,usize)>,near: std::collections::BTreeMap<(usize,usize),f64> }
+pub(crate) struct Giving<'a> { reader: Reader<'a>,bridges: Vec<(usize,usize)>,near: std::collections::BTreeMap<(usize,usize),f64> }
 
 impl<'a> Giving<'a> {
     /// The reader `fit` is read by, and its bridges: each narrow pair of its first instant.
-    pub fn new(ring: &'a Ring,path: &'a Trajectory,whole: [f64;2],fit: &Fitted,scale: f64) -> Result<Giving<'a>,Unbuilt> {
+    pub(crate) fn new(ring: &'a Ring,path: &'a Trajectory,whole: [f64;2],fit: &Fitted,scale: f64) -> Result<Giving<'a>,Unbuilt> {
         let reader = Reader::of(ring,path,whole,fit.roll,scale,fit.unborn)?;
         let bridges: Vec<(usize,usize)> = runs(&reader.first).iter()
             .flat_map(|r| r.pieces.iter().filter(|&&j| narrow(&reader.first[r.curve],j)).map(move |&j| (r.curve,j))).collect();
@@ -2299,7 +2288,7 @@ impl<'a> Giving<'a> {
 
 /// Each double curve's points in space (`rings::double_curve`'s, up to its marker), on the sheet
 /// its place round the meridian names (`give_way`'s).
-pub fn curve_points(ring: &Ring,path: &Trajectory,curves: &[Vec<(f64,f64,f64)>]) -> Vec<Vec<Option<V>>> {
+pub(crate) fn curve_points(ring: &Ring,path: &Trajectory,curves: &[Vec<(f64,f64,f64)>]) -> Vec<Vec<Option<V>>> {
     curves.iter().map(|full| {
         let mark = full.iter().position(|p| p.0.is_nan()).unwrap_or(full.len());
         full[..mark].iter().map(|&(th,t,sg)| sheet_at(ring,path,th,t,sg).map(|x| x.0)).collect()
@@ -2318,7 +2307,7 @@ pub fn curve_points(ring: &Ring,path: &Trajectory,curves: &[Vec<(f64,f64,f64)>])
 /// leaf, clear of the fold, takes the inverse. (All of a sheet's lines put first, the rows' pieces
 /// beside the swallowtail points, sewn across no row there, were kept the other way round as well,
 /// and those read inverse on the fold instead.)
-pub fn seams_first(mut b: Brep) -> Brep {
+pub(crate) fn seams_first(mut b: Brep) -> Brep {
     use crate::topo::Pcurve;
     let mut line = vec![true;b.edges.len()];
     for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
@@ -3612,7 +3601,7 @@ impl Ring {
     /// read at `θ`: the arc's centre's velocity there, outward and along the axis, as `Collar::ab`
     /// reads it), and the terms' scale; none where `k` is no arc or no pose is read. Nought both at a
     /// meridian touched whole (`touched_once`), small beside one all but touched (`Tube::bands`).
-    pub fn ab(&self,path: &Trajectory,k: usize,theta: f64,t: f64) -> Option<([f64;2],f64)> {
+    pub(crate) fn ab(&self,path: &Trajectory,k: usize,theta: f64,t: f64) -> Option<([f64;2],f64)> {
         let Element::Arc {c,..} = self.elements[k] else { return None };
         let (pp,q,qq,size) = self.terms(&Twist::body(path.at(t).ok()?),c);
         let (s,co) = theta.dsin_cos();
@@ -3630,7 +3619,7 @@ impl Ring {
     /// `where_a_vanishes` of the arc `k` at the roll `t` (`touched_once`'s reading, which a near miss
     /// of a whole-touch is read along too: `Tube::bands`); none where `k` is no arc or no pose is
     /// read.
-    pub fn a_vanishes(&self,path: &Trajectory,k: usize,t: f64) -> Option<[(f64,f64);2]> {
+    pub(crate) fn a_vanishes(&self,path: &Trajectory,k: usize,t: f64) -> Option<[(f64,f64);2]> {
         let Element::Arc {c,..} = self.elements[k] else { return None };
         Some(self.where_a_vanishes(&Twist::body(path.at(t).ok()?),c))
     }
@@ -3767,20 +3756,6 @@ pub fn stretch_pieces(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2
     Ok(r.curves.iter().map(|c| c.iter().map(|p| (p.from,p.to,p.label,p.side)).collect()).collect())
 }
 
-/// The point of the curve `run`'s sheet at `(u, t)` as the stretch `[a, b]` is fitted through it
-/// (`fitted_holed`'s reader and faces) — a probe of the fit.
-pub fn stretch_point(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],hole: Option<Hole>,run: usize,u: f64,t: f64) -> Result<V,Unbuilt> {
-    let scale = ring.scale_at(path,whole[0],whole)?;
-    let mut reader = Reader::of(ring,path,whole,[a,b],scale,None)?;
-    reader.hole = hole;
-    let run = &runs(&reader.first)[run];
-    let per = LEAST_CLOSED.div_ceil(run.pieces.len()).max(PER);
-    let faces: Vec<Face> = run.pieces.iter().enumerate().flat_map(|(i,&k)| {
-        let of = if reader.first[run.curve][k].side == Side::Fold { 1 } else { per };
-        (0..of).map(move |share| Face {piece:i,share,of})
-    }).collect();
-    reader.point(run,&faces,u,t)
-}
 
 pub fn contacts(ring: &Ring,path: &Trajectory,roll: [f64;2],t: f64,n: usize) -> Result<Vec<Vec<(V,Side)>>,Unbuilt> {
     let reader = Reader::new(ring,path,roll)?;
@@ -3966,7 +3941,7 @@ pub struct Hole { pub arc: usize,pub at: (f64,f64),pub rho: f64,pub reach: [f64;
 
 impl Hole {
     /// `(A, B)` at `θ` under the twist `w` where `(θ, t)` lies in the hole.
-    pub fn holds(&self,ring: &Ring,w: &Twist,theta: f64,t: f64) -> Option<[f64;2]> {
+    pub(crate) fn holds(&self,ring: &Ring,w: &Twist,theta: f64,t: f64) -> Option<[f64;2]> {
         let (t0,th0) = self.at;
         let way = (theta-th0+std::f64::consts::PI).rem_euclid(TAU)-std::f64::consts::PI;
         if !(way.abs() <= self.reach[0] && (t-t0).abs() <= self.reach[1]) { return None }
@@ -3983,7 +3958,7 @@ impl Hole {
     /// the instant (`(B, −A)` is), the contact itself from `ρ₀/2` out, where `β` and all its rates
     /// are nought, so the net fits the very sheet across the rim; `None` outside the hole or where
     /// the contact is itself.
-    pub fn stand_in(&self,ring: &Ring,w: &Twist,theta: f64,t: f64,l: Label) -> Option<V> {
+    pub(crate) fn stand_in(&self,ring: &Ring,w: &Twist,theta: f64,t: f64,l: Label) -> Option<V> {
         if l.on != On::Face(self.arc) { return None }
         let [a,b] = self.holds(ring,w,theta,t)?;
         let rho = a.dhypot(b);

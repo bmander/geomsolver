@@ -184,14 +184,14 @@ impl Frame {
     /// The direction square to the axis at angle `phi`.
     pub fn radial(&self,phi: f64) -> V { add(scale(self.e1,phi.dcos()),scale(self.e2,phi.dsin())) }
     /// A point's distance from the axis.
-    pub fn radius(&self,p: V) -> f64 {
+    pub(crate) fn radius(&self,p: V) -> f64 {
         let d = sub(p,self.origin);
         dot(d,self.e1).dhypot(dot(d,self.e2))
     }
 }
 
 /// How many slices the cuts' span is read in.
-pub const SLICES: usize = 16;
+pub(crate) const SLICES: usize = 16;
 
 /// A sector's side: in each slice of the cuts' span, the angle midway across the gap its cuts
 /// leave, and the gap. Its turn by one pitch is the sector's other side.
@@ -491,7 +491,7 @@ pub fn blank_from(recipe: &Recipe,origin: V,axis: V,seam: V) -> Result<Brep,Stri
 
 /// A solid of revolution about the line through `origin` along `axis` turned about it until its
 /// faces' seams lie in the half-plane along `seam`; refused where its seams are not in one.
-pub fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,String> {
+pub(crate) fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,String> {
     let mut found: Option<V> = None;
     for f in &b.faces {
         let uses: Vec<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();

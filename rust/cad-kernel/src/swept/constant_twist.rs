@@ -79,7 +79,7 @@ pub enum Row { Motion,Reach,Regular,Once,Edgewise,Lead,Clearance,Tool,
 
 /// A row of the class that fails, what was seen and where: in the sweep's frame, at a time the
 /// tool point is in the blank.
-pub type Failure = (Row,String,Option<V>);
+pub(crate) type Failure = (Row,String,Option<V>);
 
 /// Why a motion has no characteristic fixed on the tool: it is no constant twist.
 pub const NO_TWIST: &str = "the motion is no screw, turn or slide";
@@ -101,7 +101,7 @@ impl Sweep<'_> {
 
 /// The constant twist `path` is, where it is one that moves something: a turn of no ratio and no
 /// advance has no characteristic.
-pub fn twist_of(path: &Trajectory) -> Option<Screw> { path.screw().filter(|s| s.ratio != 0. || s.advance != 0.) }
+pub(crate) fn twist_of(path: &Trajectory) -> Option<Screw> { path.screw().filter(|s| s.ratio != 0. || s.advance != 0.) }
 
 /// How many rings past the last that reaches the blank the walk goes on each side: the sheet's
 /// margin, which carries its edge out of the blank.
@@ -934,17 +934,17 @@ impl Characteristic {
 
     /// Whether the stretch from node `w − 1` to node `w` runs round a convex corner's fan (it lies
     /// on the later node's piece).
-    pub fn on_fan(&self,w: usize) -> bool { self.pieces[self.nodes[w].patch].fan() }
+    pub(crate) fn on_fan(&self,w: usize) -> bool { self.pieces[self.nodes[w].patch].fan() }
 
     /// Where along the characteristic (`s`, as `at` reads it) it runs onto or off a convex
     /// corner's fan, in order: a fan is the stretch between a face's last node and its own last.
-    pub fn fan_ends(&self) -> Vec<f64> {
+    pub(crate) fn fan_ends(&self) -> Vec<f64> {
         (1..self.nodes.len()).filter(|&w| self.on_fan(w-1) != self.on_fan(w)).map(|w| (w-1) as f64).collect()
     }
 
     /// How far the normal turns over the fan whose end `fan_ends` gives at `s`: between that end
     /// and the fan's other (the walk's own end, where it starts or ends on the fan).
-    pub fn fan_turn(&self,s: f64) -> f64 {
+    pub(crate) fn fan_turn(&self,s: f64) -> f64 {
         let ends = self.fan_ends();
         let Some(k) = ends.iter().position(|&e| e == s) else { return 0. };
         // a fan runs from an end onto it to the next end off it
@@ -966,7 +966,7 @@ impl Characteristic {
     /// turned with it: the sheet's section there, which is as smooth as the sheet is. (The
     /// characteristic itself is not: where the tool's profile changes curvature its direction
     /// jumps, by a step along the motion's path, which the sweep does not see.)
-    pub fn on_section(&self,s: f64,station: f64) -> Result<(V,V),String> {
+    pub(crate) fn on_section(&self,s: f64,station: f64) -> Result<(V,V),String> {
         let (p,n) = self.at(s)?;
         let t = self.screw.time_to_station(p,station,0.);
         Ok((self.screw.carry(p,t),self.screw.turn(n,t)))

@@ -52,9 +52,10 @@ impl Profile {
         Profile {origin:m.point(self.origin),normal:m.vector(self.normal),loops,names:self.names.clone()}
     }
     /// The name of loop `l`'s edge `k`, or nothing.
-    pub fn name(&self,l: usize,k: usize) -> String { self.names.get(l).and_then(|n| n.get(k)).cloned().unwrap_or_default() }
+    pub(crate) fn name(&self,l: usize,k: usize) -> String { self.names.get(l).and_then(|n| n.get(k)).cloned().unwrap_or_default() }
     /// A recipe's profile as this kernel reads it (millimetres): each arc's angles as the span it
     /// turns through counter-clockwise, its normal made unit.
+    #[doc(hidden)]
     pub fn of(s: &super::recipe::Section) -> Result<Profile,String> {
         use super::recipe::Stroke;
         let mut loops = Vec::new();
@@ -97,6 +98,7 @@ impl Profile {
     /// As a recipe writes it (`of`'s inverse; its lengths model units, written by `w`): lines,
     /// arcs, B-splines (their weights where rational) and trochoids, each named where it is; any
     /// other exact curve has no recipe's form.
+    #[doc(hidden)]
     pub fn section(&self,w: &Writer) -> Result<super::recipe::Section,String> {
         use super::recipe::{Edge,Section,Stroke};
         let scale = w.scale;
@@ -157,21 +159,21 @@ fn exact_points(c: &Curve) -> Vec<V> {
 pub struct Seg { pub curve: Curve,pub t: [f64;2],pub source: usize }
 
 impl Seg {
-    pub fn start(&self) -> V { self.curve.point(self.t[0]) }
-    pub fn end(&self) -> V { self.curve.point(self.t[1]) }
-    pub fn forward(&self) -> bool { self.t[1] > self.t[0] }
+    pub(crate) fn start(&self) -> V { self.curve.point(self.t[0]) }
+    pub(crate) fn end(&self) -> V { self.curve.point(self.t[1]) }
+    pub(crate) fn forward(&self) -> bool { self.t[1] > self.t[0] }
     /// The step's direction along the walk at its parameter `t`, unit.
     fn along(&self,t: f64) -> V { unit(scale(self.curve.tangent(t),if self.forward() { 1. } else { -1. })) }
     /// Its side into its material at `t`, in a walk about `n` with its material on its left.
     fn inward(&self,t: f64,n: V) -> V { cross(n,self.along(t)) }
     fn reversed(&self) -> Seg { Seg {curve:self.curve.clone(),t:[self.t[1],self.t[0]],source:self.source} }
     /// The edge's parameters, increasing.
-    pub fn span(&self) -> [f64;2] { if self.forward() { self.t } else { [self.t[1],self.t[0]] } }
+    pub(crate) fn span(&self) -> [f64;2] { if self.forward() { self.t } else { [self.t[1],self.t[0]] } }
     /// The step with its circle's frame facing `n` (its `y` and `z` turned over and its angles
     /// negated where `z` faces away), the same points the same way: what a side carried along `n`
     /// reads its cylinder's parameters and its side off (an arc a caller drew facing the other way,
     /// a section's arc mirrored across an axis, stood its corner cylinder 80 off its edges).
-    pub fn facing(self,n: V) -> Seg {
+    pub(crate) fn facing(self,n: V) -> Seg {
         match self.curve {
             Curve::Circle(f,r) if dot(f.z,n) < 0. => Seg {curve:Curve::Circle(Frame {o:f.o,x:f.x,y:scale(f.y,-1.),z:scale(f.z,-1.)},r),
                 t:[-self.t[0],-self.t[1]],source:self.source},
@@ -181,7 +183,7 @@ impl Seg {
     /// How long the step is: a line's run, an arc's radius times its turn, and any other curve
     /// its widest chord among seventeen points along it — nothing only where they all coincide.
     /// A length, whatever the curve's parameter measures (an arc's is an angle).
-    pub fn length(&self) -> f64 {
+    pub(crate) fn length(&self) -> f64 {
         match self.curve {
             Curve::Line {..} => (self.t[1]-self.t[0]).abs(),
             Curve::Circle(_,r) => r.abs()*(self.t[1]-self.t[0]).abs(),
@@ -204,7 +206,7 @@ pub fn no_length(length: f64,size: f64) -> bool { !(length > tolerance(size)) }
 
 /// Each loop of a profile as a closed walk, the outer one counter-clockwise in `(x, y)` and the
 /// holes clockwise, where `coords` reads a point's coordinates in the plane.
-pub fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,String> {
+pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,String> {
     let size = p.size();
     let tol = tolerance(size);
     let mut out = Vec::new();
@@ -337,13 +339,16 @@ const PARTING: &str = "#parting";
 /// the path the corner moves along (`Moving`): straight where two lines meet or the sides go on
 /// tangent, and where an arc meets a side at an angle the conic its cone and the side's plane (or
 /// the two cones) meet in, exact (#962). A section the draft takes a side to nothing in, or parts a
-/// corner's sides in, is refused, saying how far from the parting plane it comes to that.
+/// corner's sides in, is refused, saying how far from the parting plane it comes to that. A profile
+/// that is one curve closing with no corner — an ellipse, a spline round on itself — is drafted by
+/// its exact parallels (`drafted_round`); a spline among other sides is not drafted yet.
 pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,String> {
     if draft == 0. { return prism(p,from,to) }
     let (h0,h1) = (from.min(to),from.max(to));
     if !(h1 > h0) { return Err("a prism of no depth".into()) }
     let n = unit(p.normal);
     let taper = draft.dtan();
+    if let Some(round) = closed_smooth(p) { return drafted_round(p,round,h0,h1,taper) }
     let (walks,moving) = movements(p)?;
     // every section between the ends is offset no further than the farther end's is (the offset
     // grows with |h|); where that one fails, the ordinate's size at which the failure begins
@@ -369,12 +374,120 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,String> 
     };
     let (lo,hi) = (section(h0)?,section(h1)?);
     if !(h0 < 0. && h1 > 0.) { return piece(&lo,&hi) }
-    let tol = tolerance(p.size()+h1-h0);
     let parting = section(0.)?;
-    let b = super::boolean::glued(&piece(&lo,&parting)?,&piece(&parting,&hi)?,tol)
-        .ok_or("a drafted prism's halves do not meet at its parting plane")?;
+    parted(&piece(&lo,&parting)?,&piece(&parting,&hi)?,tolerance(p.size()+h1-h0))
+}
+
+/// A drafted prism's two pieces, either side of its parting plane, glued at the section they share
+/// there, the faces they cap it with gone.
+fn parted(lo: &Brep,hi: &Brep,tol: f64) -> Result<Brep,String> {
+    let b = super::boolean::glued(lo,hi,tol).ok_or("a drafted prism's halves do not meet at its parting plane")?;
     if b.faces.iter().any(|f| f.name == PARTING) { return Err("a drafted prism's halves meet across more than its parting plane".into()) }
     Ok(b)
+}
+
+/// The profile's one loop, where it is one curve closing on itself with no corner — an ellipse,
+/// or a spline that closes smoothly — as a spline read round its domain (an ellipse's rational
+/// one, the unit circle's whole turn stretched and placed), run counter-clockwise about the
+/// profile's normal.
+fn closed_smooth(p: &Profile) -> Option<BSpline> {
+    let [ref l] = p.loops[..] else { return None };
+    let [ref e] = l[..] else { return None };
+    let round = match e {
+        ProfileEdge::Exact(Curve::Ellipse(g,a,b)) => {
+            let spline = super::nurbs::ellipse_arc(g,*a,*b,[0.,TAU]);
+            spline.looped().unwrap_or(spline)
+        }
+        ProfileEdge::Spline(b) => b.looped()?,
+        _ => return None,
+    };
+    let n = unit(p.normal);
+    // the turn about the normal, by the area its points sweep
+    let [t0,t1] = round.domain();
+    let q: Vec<V> = (0..256).map(|k| round.point(t0+(t1-t0)*k as f64/256.)).collect();
+    let turn: f64 = (0..q.len()).map(|k| dot(cross(sub(q[k],p.origin),sub(q[(k+1)%q.len()],p.origin)),n)).sum();
+    Some(if turn < 0. { round.reversed() } else { round })
+}
+
+/// **A drafted prism of a smooth closed curve** (#1065, item 10): the profile one curve closing
+/// with no corner — an ellipse, a spline round on itself — `round` that curve run counter-clockwise
+/// about the normal. Its section at ordinate `h` is the curve's parallel `|h| taper` into its
+/// material: each point moved square to the curve, in its plane — the curve carried along the
+/// normal of the sheet it sweeps along the profile's normal (`Curve::Parallel`), exactly, each point
+/// at its own parameter. So each side between two ordinates is the ruled face between their sections
+/// (`Blend`), its ruling at `t` the segment joining the two sections' points at `t`: the line the
+/// draft leans each point's normal plane's side along, so the face is the drafted surface itself,
+/// nothing fitted, its seam the ruling at the curve's start. Crossing the parting plane it is two
+/// pieces glued at the section they share, as any drafted prism. Refused where a section would pass
+/// a centre of the curve's curvature (an ellipse drafted in past `b²/a`), its parallel turning back
+/// on itself there.
+fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Result<Brep,String> {
+    use super::parallel::{Foot,Parallel};
+    let n = unit(p.normal);
+    let plane = Frame::about(p.origin,n);
+    let [t0,t1] = round.domain();
+    let curve = Curve::BSpline(Arc::new(round));
+    // the sheet the curve sweeps along the normal (`C(t) + v n`), and the sign a move into the
+    // material takes along its normal
+    let base = Surface::Extrusion(plane,Arc::new(curve.clone()));
+    let mid = 0.5*(t0+t1);
+    let inward = cross(n,unit(curve.tangent(mid)));
+    let into = dot(base.normal([mid,0.]).ok_or("a drafted curve with no normal")?,inward).signum();
+    // the farthest section's move into the material (out of it where less than nothing), against
+    // the curve's bend the way it moves: moved past a centre of curvature, a section turns back
+    let worst = h0.abs().max(h1.abs())*taper;
+    let bend = (0..=512).map(|k| {
+        let (_,d1,d2) = curve.d2(t0+(t1-t0)*k as f64/512.);
+        dot(cross(d1,d2),n)/norm(d1).powi(3)
+    }).max_by(|a,b| (worst*a).total_cmp(&(worst*b))).unwrap_or(0.);
+    if worst*bend >= 1. {
+        return Err(format!("a draft moves the curve {} {} its material, past the centre of its sharpest bend ({}): its \
+            section turns back on itself",worst.abs(),if worst > 0. { "into" } else { "out of" },1./bend.abs()))
+    }
+    let lift = |h: f64| Rigid {r:Rigid::identity().r,t:scale(n,h)};
+    // the section the draft makes at ordinate `h`, placed at ordinate `at`
+    let section = |h: f64,at: f64| -> Result<Curve,String> {
+        let d = h.abs()*taper;
+        if d == 0. { return Ok(curve.moved(&lift(at))) }
+        let under = base.normal_moved(into*d).ok_or("a drafted curve's sheet has no parallel")?;
+        let foot = Foot::Line {t:[t0,t1],a:[t0,at],b:[t1,at]};
+        Ok(Curve::Parallel(Arc::new(Parallel::new(curve.moved(&lift(at)),base.clone(),under,into*d,Some(foot)))))
+    };
+    // one piece, between ordinates on one side of the parting plane
+    let piece = |a: f64,b: f64| -> Result<Brep,String> {
+        let mut s = Brep::default();
+        let (lo,hi) = (section(a,a)?,section(b,b)?);
+        let (pa,pb) = (lo.point(t0),hi.point(t0));
+        let (va,vb) = (s.vertex(pa),s.vertex(pb));
+        let rim_a = s.edge(EdgeCurve::Curve(lo.clone()),[t0,t1],[va,va]);
+        let rim_b = s.edge(EdgeCurve::Curve(hi.clone()),[t0,t1],[vb,vb]);
+        let seam = s.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pb,pa))}),[0.,distance(pa,pb)],[va,vb]);
+        let blend = Blend {a:lo.clone(),ta:[t0,t1],b:section(b,a)?,tb:[t0,t1],carry:Carry::Line {delta:scale(n,b-a)},
+            closed:false};
+        let surface = Surface::Blend(Frame::about(add(p.origin,scale(n,a)),n),Arc::new(blend));
+        // (a parallel runs the curve's way: its side into the material is the curve's, at `u = ½`)
+        let reversed = dot(surface.normal_raw([0.5,0.]),inward) > 0.;
+        let face = Face {surface,reversed,loops:vec![],name:p.name(0,0)};
+        let mut l = vec![
+            Coedge {edge:rim_a,reversed:false,pcurve:Pcurve::Line {a:[0.,0.],b:[1.,0.]}},
+            Coedge {edge:seam,reversed:false,pcurve:Pcurve::Line {a:[1.,0.],b:[1.,1.]}},
+            Coedge {edge:rim_b,reversed:true,pcurve:Pcurve::Line {a:[0.,1.],b:[1.,1.]}},
+            Coedge {edge:seam,reversed:true,pcurve:Pcurve::Line {a:[0.,0.],b:[0.,1.]}},
+        ];
+        if (s.loop_area(&face,&l) > 0.) == reversed { l = reverse_loop(l); }
+        s.faces.push(Face {loops:vec![l],..face});
+        // the caps, the one below facing back along the normal
+        for (h,rim,below) in [(a,rim_a,true),(b,rim_b,false)] {
+            let name = if h == h0 { "far".into() } else if h == h1 { "near".into() } else { PARTING.into() };
+            let face = Face {surface:Surface::Plane(Frame {o:add(plane.o,scale(n,h)),..plane}),reversed:below,loops:vec![],name};
+            let mut l = vec![Coedge {edge:rim,reversed:false,pcurve:on_plane()}];
+            if (s.loop_area(&face,&l) > 0.) == below { l = reverse_loop(l); }
+            s.faces.push(Face {loops:vec![l],..face});
+        }
+        Ok(s)
+    };
+    if !(h0 < 0. && h1 > 0.) { return piece(h0,h1) }
+    parted(&piece(h0,0.)?,&piece(0.,h1)?,tolerance(p.size()+h1-h0))
 }
 
 /// A side of a profile as a draft moves it at a corner: a line through the corner along `t`, its
@@ -566,7 +679,7 @@ fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),String> {
 /// Whether every corner of the profile moves along a line as a draft offsets it — where two lines
 /// meet, or the sides go on tangent — so that a section between two is their blend, as a drafted
 /// tool's sections are read (`swept::cutter`); not where an arc meets a side at an angle (a conic).
-pub fn corners_move_straight(p: &Profile) -> Result<bool,String> {
+pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,String> {
     Ok(movements(p)?.1.iter().flatten().all(|m| matches!(m,Moving::Straight {..})))
 }
 
@@ -977,7 +1090,7 @@ fn poles(t: V,x: V) -> V {
 
 /// How far round from the radial line a ball's tube's seams run (radians): the golden angle's
 /// fraction of a turn, which no symmetry of a design's makes.
-pub const SEAM: f64 = 0.6180339887498949;
+pub(crate) const SEAM: f64 = 0.6180339887498949;
 
 /// **The ball** of radius `r` about `c`: a half disc turned once about the diameter along `axis`,
 /// its poles where `axis` meets the sphere and its seam the half circle through them on the side
@@ -991,7 +1104,7 @@ pub fn sphere(c: V,axis: V,r: f64) -> Result<Brep,String> {
 }
 
 /// The ball of radius `r` about `f`'s origin, its poles on `f.z` and its seam on `f.x`'s side.
-fn ball(f: &Frame,r: f64) -> Result<Brep,String> {
+pub(crate) fn ball(f: &Frame,r: f64) -> Result<Brep,String> {
     let c = f.o;
     let arc = ProfileEdge::Arc {frame:Frame::new(c,f.y,f.z),r,span:Some([0.,std::f64::consts::PI])};
     let shut = ProfileEdge::Line {a:f.at([0.,0.,-r]),b:f.at([0.,0.,r])};
@@ -1256,7 +1369,7 @@ fn analytic_ruled(a: &Seg,z: &Seg,e: V,outward: V,tol: f64,free: bool) -> Option
 /// last iso-`u` curve the next one's first (each a segment of one net, `Net::segment`, at a shared
 /// `v` domain), each named. The faces share those edges and their ends — the first's curve standing
 /// for both — so a split by it never meets their seams; each face's sense is its net's own.
-pub fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,String> {
+pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,String> {
     let Some((first,_)) = nets.first() else { return Err("a sheet of no faces".into()) };
     let [_,[v0,v1]] = first.domain();
     let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));

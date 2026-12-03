@@ -6,12 +6,24 @@ on four cores, and then the CLI's (47 s), the ABI's and the web suites.  So each
 point where its answer is worth its wait, and no tier is the only one that would have caught a
 failure.
 
+**Two suites, by what a test reaches** (#1077).  The B-rep kernel's own tests are in its crate,
+`rust/cad-kernel/tests`: one binary (`--test kernel`), built and run with no solver
+(`cargo test --manifest-path rust/Cargo.toml -p cad-kernel`, forty seconds to build), and nothing
+in it can name the solver or Solvent, since the crate depends on neither.  A test that elaborates a
+document, or names anything of the model or the solver's solids, is the core's, in
+`rust/gcs-core/tests` (`--test core`), which reaches the kernel as `gcs_core::brep`.  On
+December 3, 2026 the kernel's held 869 tests (777 fast, 307 s of wall clock on four cores) and the
+core's 3,881.  A file is in one suite or the other by that rule and no file of the core's tests the
+kernel alone; a fixture both read (a STEP file OCCT wrote, `tests/step_file/`) is the kernel's, and
+the core's tests read it there.  What the kernel's tests share is `rust/cad-kernel/tests/common/`;
+the closed forms both suites hold volumes to (`common/rounds.rs`) stand in each.
+
 | when | what runs | how | budget |
 |---|---|---|---|
-| while editing | the module of the area in hand | `cargo test --manifest-path rust/Cargo.toml chain::` | seconds |
+| while editing | the module of the area in hand | `cargo test --manifest-path rust/Cargo.toml -p gcs-core chain::`, the kernel's `-p cad-kernel meeting::` | seconds |
 | before a push | the modules the change can reach, and a smoke set | `make test-changed` | a minute or two |
 | every push, every PR from a fork | the whole fast suite, every crate, both release artefacts, the web suite | CI: `.github/workflows/test.yml` | minutes |
-| a kernel release, tag `cad-kernel-v*` | the fast suite as on a push (the tag's push skips `test.yml`, which this calls), and the kernel's package alone: its smoke test outside the workspace, its docs, semver against crates.io | CI: `.github/workflows/cad-kernel.yml` | minutes |
+| a kernel release, tag `cad-kernel-v*` | the fast suite as on a push (the tag's push skips `test.yml`, which this calls), and the kernel's package alone: its own suite run from the package outside the workspace, its docs, semver against crates.io | CI: `.github/workflows/cad-kernel.yml` | minutes |
 | every night, on main | the slow tier, and the fast suite again in the slow build | CI: `.github/workflows/slow.yml` | hours |
 | by hand | the CalculiX oracle, OCCT's native tooth space, the tools behind `#[ignore = "a tool: …"]` | `make test-ccx`, `make test-slow OCCT=1`, `-- --ignored` | anything |
 
@@ -23,12 +35,17 @@ manifest, `lib.rs`, `std.sv`, the suite's shared helpers, or reaches half the mo
 ## Before a push: `make test-changed`
 
 `scripts/test-changed.sh` reads what changed since the merge base with `origin/main`
-(committed, staged, unstaged and untracked) and maps each file to the modules of the core's
-suite that can see it: a test file to its module; a source file `src/a/b.rs` to the modules that
-name `a::b` and those called `b` or `b_…`; a document to the modules naming it or its case; a
-file under `docs/` to the modules that read it.  The CLI's, the ABI's and the web suite run when
-their own files changed.  The smoke set, `smoke::`, `examples_sv::` and `every_file_is_a_module`
-(eight seconds), runs with every selection.  `LIST=1` prints the selection without
+(committed, staged, unstaged and untracked) and maps each file to the modules of the two suites
+that can see it: a test file to its module, of its own suite; a source file `src/a/b.rs` to the
+modules that name `a::b` and those called `b` or `b_…` (a kernel source to the kernel's modules
+naming it, and to the core's naming it as `brep::b`); a document to the modules naming it or its
+case; a file under `docs/`, or a fixture, to the modules that read it.  The CLI's, the ABI's and
+the web suite run when their own files changed.  A suite's smoke set runs with every selection of
+it: the core's `smoke::`, `examples_sv::`, `kernel_contract::` and `every_file_is_a_module` (eight
+seconds), the kernel's `smoke::`, `contract::` and its own `every_file_is_a_module` — the two
+`contract` tests read the kernel's contract (`rust/cad-kernel/contract/`) and fail a gate it names
+that is no test, so a renamed test is caught before the push.  The kernel's selection runs first:
+it builds in a fraction of the time.  `LIST=1` prints the selection without
 running it, and `FILES="a b"` asks about paths instead of the diff.  The first line it prints
 names the base and how many files changed since it: hundreds mean the clone's `origin/main` is
 old, and `git fetch origin main` puts it right.
@@ -51,7 +68,18 @@ Every machine computes the same split, and the parts cover the binary exactly on
 prints a part).  The libtest runner is used and not one that runs each test in a process of its
 own, for the same fixtures.
 
-**The suite is built once.**  A shard that compiled the engine for itself spent most of its six
+**The kernel's suite is a job of its own**, `kernel`: `cargo test -p cad-kernel`, its suite and
+its documentation tests on one machine, which compiles the kernel and its tests' one reference and
+nothing of the solver, so the job is also the proof that the crate's tests stand alone.  It also
+reads the crate's public surface from its documentation and fails where that is not
+`rust/cad-kernel/api.txt` (`scripts/cad-kernel-api.py --check`, #1078), so a new public item is a
+line of that file in review; `--write` rewrites it when the change is meant.  A release
+(`cad-kernel.yml`) runs the same suite again from the package as crates.io receives it, unpacked
+outside the workspace, under the workspace's test profile given by `CARGO_PROFILE_TEST_*` (a
+package carries no profile, and a debug build runs the numerics many times slower).  At night the
+kernel's suite with its slow tier is dealt in two (`slow.yml`).
+
+**The core's suite is built once.**  A shard that compiled the engine for itself spent most of its six
 minutes compiling, four times over.  CI's `build` job compiles the core's test binary and hands
 it to the shards as an artefact; each runs its part with `--binary <path> rust/gcs-core`, in the
 package's directory as cargo would, and reads its documents from its own checkout at the path
@@ -401,7 +429,7 @@ sample of both written again by OCCT under other writers' habits (no pcurves, AP
 inches), NIST's public test parts as commercial systems exported them, and mutants — each one
 edit of a corpus file.  `scripts/step-corpus/` makes all of it from nothing (its README gives
 the commands); no corpus file is committed.  What is committed is the reference:
-`rust/gcs-core/tests/step_corpus/reference.tsv` and `tests/step_mutants/mutants.tsv`, a row a
+`rust/cad-kernel/tests/step_corpus/reference.tsv` and `tests/step_mutants/mutants.tsv`, a row a
 file, known by the SHA-256 of its DATA section.
 
 The gate is tools, `#[ignore = "a tool: …"]` because the ordinary suite neither has the corpus

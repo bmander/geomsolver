@@ -15,12 +15,12 @@ use std::f64::consts::{FRAC_PI_2,FRAC_PI_4,PI};
 /// **The part of its scale a value read by cancellation keeps unread**: where half its digits are
 /// its rounding's, `√ε` (#942 F6) — a velocity's components, a bend, an area element all but nought,
 /// read off terms that are not.
-pub const HALF_READ: f64 = 1.4901161193847656e-8;
+pub(crate) const HALF_READ: f64 = 1.4901161193847656e-8;
 
 /// **The cube root of the rounding**, `ε^⅓ = 2^(−52/3)` (written out, not taken by the platform's
 /// `cbrt` or `powf`): a central difference's step, as a part of its scale — where the difference's
 /// truncation and its rounding are alike.
-pub const THIRD_READ: f64 = 6.055454452393343e-6;
+pub(crate) const THIRD_READ: f64 = 6.055454452393343e-6;
 
 fn hi(x: f64) -> u32 { (x.to_bits() >> 32) as u32 }
 fn lo(x: f64) -> u32 { x.to_bits() as u32 }
@@ -28,7 +28,7 @@ fn with_hi(x: f64,h: u32) -> f64 { f64::from_bits(((h as u64) << 32) | (x.to_bit
 fn zero_lo(x: f64) -> f64 { f64::from_bits(x.to_bits() & 0xffff_ffff_0000_0000) }
 
 /// `x × 2ⁿ`, exactly where the result is a normal number.
-pub fn scalbn(mut x: f64,mut n: i32) -> f64 {
+pub(crate) fn scalbn(mut x: f64,mut n: i32) -> f64 {
     let p1023 = f64::from_bits(0x7fe0_0000_0000_0000);
     let pm1022 = f64::from_bits(0x0010_0000_0000_0000);
     if n > 1023 {

@@ -2945,7 +2945,7 @@ test('a file found as NAME.step that is no exchange file is refused at the use, 
 
 test('a document named like the file it reads reads the file, never itself', async () => {
   const { readFileSync } = await import('node:fs');
-  const step = readFileSync(new URL('../../../rust/gcs-core/tests/step_file/drilled_ap214.step',
+  const step = readFileSync(new URL('../../../rust/cad-kernel/tests/step_file/drilled_ap214.step',
                                     import.meta.url), 'utf8');
   const doc = 'unit mm\nuse foo\npart := solid(foo)\n';
   assert.deepEqual(modules.searchPaths('foo', 'parts/foo.sv').slice(0, 3),

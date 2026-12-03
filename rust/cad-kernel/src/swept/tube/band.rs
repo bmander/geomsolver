@@ -129,7 +129,7 @@ fn golden(f: &dyn Fn(f64) -> f64,mut lo: f64,mut hi: f64) -> (f64,f64) {
 
 impl Band {
     /// The floor's bend across at `η`, and its rate.
-    pub fn mid(&self,eta: f64) -> (f64,f64) {
+    pub(crate) fn mid(&self,eta: f64) -> (f64,f64) {
         // (`chebyshev`'s recurrence summed as it runs: the same terms in the same order, no list)
         let s = (eta-self.span[0])/self.span[1];
         let (mut t,mut d) = ([1.,s],[0.,1.]);
@@ -151,7 +151,7 @@ impl Band {
 
     /// **The band's `(τ, η)` at the place `(θ, t)` when its seam holds it**: none outside — at once
     /// where `η` lies past the seam's ends, which its measure cannot be below one beyond.
-    pub fn holding(&self,uv: [f64;2]) -> Option<[f64;2]> {
+    pub(crate) fn holding(&self,uv: [f64;2]) -> Option<[f64;2]> {
         let th = self.at[0]+(uv[0]-self.at[0]+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI;
         let eta = (th-self.at[0])*self.ey[0]+(uv[1]-self.at[1])*self.ey[1];
         if !(eta > self.eta[0] && eta < self.eta[1]) { return None }
@@ -166,7 +166,7 @@ impl Band {
     }
 
     /// The place's rates by `τ` and by `η`, in `(θ, t)`.
-    pub fn rates(&self,[tau,eta]: [f64;2]) -> [[f64;2];2] {
+    pub(crate) fn rates(&self,[tau,eta]: [f64;2]) -> [[f64;2];2] {
         let (c,m) = (self.w*cosh(tau),self.mid(eta).1);
         [[c*self.ex[0],c*self.ex[1]],[m*self.ex[0]+self.ey[0],m*self.ex[1]+self.ey[1]]]
     }
@@ -251,7 +251,7 @@ impl Band {
     /// **The outline of where the stretch moves anything**, `n` places along each of its four sides
     /// (`(θ, t)`, `θ` unwrapped about the band's least): the reach across, `±X`, from past one end
     /// by `ROOM_ALONG` of the band's length to past the other.
-    pub fn stretch_outline(&self,n: usize) -> Vec<[f64;2]> {
+    pub(crate) fn stretch_outline(&self,n: usize) -> Vec<[f64;2]> {
         let [e0,e1] = self.eta;
         let room = ROOM_ALONG*(e1-e0);
         let (lo,hi) = (e0-room,e1+room);
@@ -319,25 +319,25 @@ impl Band {
     /// **The fraction of a turn round the seam at `(τ, η)`** (`seam_at`'s inverse, read through any
     /// point by its way from the seam's middle): the polar angle of how far across and along, each
     /// over its reach, in `[0, 1)`.
-    pub fn fraction(&self,[tau,eta]: [f64;2]) -> f64 {
+    pub(crate) fn fraction(&self,[tau,eta]: [f64;2]) -> f64 {
         let (m,h) = (0.5*(self.eta[0]+self.eta[1]),0.5*(self.eta[1]-self.eta[0]));
         (((eta-m)/h).datan2(self.w*sinh(tau)/self.across)/std::f64::consts::TAU).rem_euclid(1.)
     }
 
     /// **The seam's `η` at `τ`, the way `dir` along the line** (±1): where the rounded box stands at
     /// that `τ`, `m ± h (1 − |x/X|^p)^(1/p)`; the middle where `τ` reaches past it.
-    pub fn seam_eta(&self,tau: f64,dir: f64) -> f64 {
+    pub(crate) fn seam_eta(&self,tau: f64,dir: f64) -> f64 {
         let (m,h) = (0.5*(self.eta[0]+self.eta[1]),0.5*(self.eta[1]-self.eta[0]));
         let r = (1.-(self.w*sinh(tau)/self.across).abs().dpowf(SEAM_POWER)).max(0.).dpowf(1./SEAM_POWER);
         m+dir*h*r
     }
 
     /// **The seam as the band's own inner edge**: `n` chords of it in `(τ, η)`, counter-clockwise.
-    pub fn seam_line(&self,n: usize) -> Vec<[f64;2]> { (0..=n).map(|i| self.seam_at(i as f64/n as f64)).collect() }
+    pub(crate) fn seam_line(&self,n: usize) -> Vec<[f64;2]> { (0..=n).map(|i| self.seam_at(i as f64/n as f64)).collect() }
 
     /// **The seam as a sheet's inner edge**: `n` chords of it, each place `(θ, t)` (`θ` unwrapped
     /// along it), counter-clockwise in `(τ, η)` as in `(θ, t)`.
-    pub fn rim(&self,n: usize) -> Vec<[f64;2]> {
+    pub(crate) fn rim(&self,n: usize) -> Vec<[f64;2]> {
         let mut line: Vec<[f64;2]> = (0..=n).map(|i| self.place(self.seam_at(i as f64/n as f64))).collect();
         for j in 1..line.len() {
             line[j][0] = line[j-1][0]+(line[j][0]-line[j-1][0]+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI
@@ -352,7 +352,7 @@ impl Band {
     /// the seam, and smooth through the line: `S` is a polynomial in how far across and along, where
     /// the seam's radius `S^(1/p)` has a cone point at the middle (a blend of the radius, the pinch's
     /// rule `β(ρ/ρ₀)`, kinked the stand-in along the very line the band is for).
-    pub fn blend(&self,q: [f64;2]) -> f64 {
+    pub(crate) fn blend(&self,q: [f64;2]) -> f64 {
         let s = self.measure(q);
         if s < 1. { (1.-1./(1.-s)).dexp() } else { 0. }
     }
@@ -501,15 +501,6 @@ impl Tube<'_> {
         Ok(out)
     }
 
-    /// **A tube whose sheets' nets are stretched across its near misses** (`Tube::pinched`, then
-    /// `bands` as its `stretches`, none where they are refused): its charts, traces and faces the
-    /// pinched tube's, only its sheets' nets read in stretched parameters (`Band::stretch`).
-    pub fn stretched<'a>(ring: &'a super::super::rings::Ring,path: &'a crate::trajectory::Trajectory,roll: [f64;2],tol: f64,feature: f64)
-        -> Result<Tube<'a>,Unbuilt> {
-        let mut tube = Tube::pinched(ring,path,roll,tol,feature)?;
-        tube.stretches = tube.bands().unwrap_or_default();
-        Ok(tube)
-    }
 
     /// **A sheet built round its near misses** (`Tube::pinched`, then `bands`): the sheets' hole is
     /// each band's seam too (`Tube::hole`), deep inside it no sheet is read (`Tube::side`), and its
@@ -525,7 +516,7 @@ impl Tube<'_> {
     /// **Where a chart's point `q` stands on a band's seam**: the band and the fraction round its seam
     /// there — on a band's chart where its seam reads nought, on a sheet where a band's does, each to
     /// the half digits of the seam's measure (where a trace's exit settled it); none elsewhere.
-    pub fn on_seam(&self,chart: super::Chart,q: [f64;2]) -> Option<(usize,f64)> {
+    pub(crate) fn on_seam(&self,chart: super::Chart,q: [f64;2]) -> Option<(usize,f64)> {
         match chart {
             super::Chart::Band(k,_) => (self.bands[k].seam(q).abs() <= HALF_READ).then(|| (k,self.bands[k].fraction(q))),
             super::Chart::Sheet(_) => self.bands.iter().enumerate().find_map(|(k,b)| {

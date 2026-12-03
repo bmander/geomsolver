@@ -116,10 +116,10 @@ impl Rigid {
 pub struct View { pub o: [f64;3],pub cols: [[f64;3];2],pub at: P,pub rows: [[f64;3];2] }
 
 impl View {
-    pub fn world(&self,p: P) -> [f64;3] { std::array::from_fn(|k| self.o[k]+p[0]*self.cols[0][k]+p[1]*self.cols[1][k]) }
-    pub fn vector(&self,v: [f64;3]) -> P { [crate::util::space::dot(self.rows[0],v),crate::util::space::dot(self.rows[1],v)] }
-    pub fn page(&self,w: [f64;3]) -> P { let v = self.vector(w); [self.at[0]+v[0],self.at[1]+v[1]] }
-    pub fn normal(&self) -> [f64;3] { crate::util::space::cross(self.cols[0],self.cols[1]) }
+    pub(crate) fn world(&self,p: P) -> [f64;3] { std::array::from_fn(|k| self.o[k]+p[0]*self.cols[0][k]+p[1]*self.cols[1][k]) }
+    pub(crate) fn vector(&self,v: [f64;3]) -> P { [crate::util::space::dot(self.rows[0],v),crate::util::space::dot(self.rows[1],v)] }
+    pub(crate) fn page(&self,w: [f64;3]) -> P { let v = self.vector(w); [self.at[0]+v[0],self.at[1]+v[1]] }
+    pub(crate) fn normal(&self) -> [f64;3] { crate::util::space::cross(self.cols[0],self.cols[1]) }
 }
 
 /// The source, the motion and the view they are read in: what an envelope point is solved from.

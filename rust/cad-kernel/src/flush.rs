@@ -168,7 +168,7 @@ fn moved_along(b: &Brep,group: &[usize],delta: V,tol: f64) -> Option<Brep> {
 /// refused one way or another for one near-miss in three; moved onto it, the seam is the tangent
 /// one, which every reading agrees on. A cylinder whose ends meet anything but planes square to
 /// its axis, or whose circles ask for two radii, is left as drawn. `None` for each left whole.
-pub fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Brep>,Option<Brep>) {
+pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Brep>,Option<Brep>) {
     let reach = FLUSH*tol;
     // each circle edge of a boundary: its centre, its normal, its radius, and whether a cylinder
     // of the boundary is bounded by it

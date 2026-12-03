@@ -37,7 +37,6 @@ pub fn solve3(rows: [V; 3], rhs: V) -> Option<V> {
 
 // -- closed forms ------------------------------------------------------------------------------
 
-
 /// The area of a disc of radius `r` between flats at `y = ±h`:
 /// `2(h√(r² − h²) + r² asin(h/r))`.
 pub fn disc_band(r: f64, h: f64) -> f64 {
@@ -608,19 +607,6 @@ pub fn composite(rule: &[(f64, f64)], a: f64, z: f64, n: usize, g: &dyn Fn(f64) 
         let (lo, hi) = (a + (z - a) * j as f64 / n as f64, a + (z - a) * (j + 1) as f64 / n as f64);
         rule.iter().map(|&(x, w)| 0.5 * (hi - lo) * w * g(0.5 * (lo + hi) + 0.5 * (hi - lo) * x)).sum::<f64>()
     }).sum()
-}
-
-/// **What two infinite rods share**: radii `r` and `s`, axes leaning `theta` apart with a gap `e`
-/// along their common normal. At the height `t` along that normal their sections are strips
-/// `2 √(r² − t²)` and `2 √(s² − (t − e)²)` wide crossing at the lean, a parallelogram of their
-/// product over `sin θ`; integrated over the heights both reach by composite Gauss–Legendre after
-/// `t = c + h sin φ`, which makes the square root smooth at either end, whichever strip ends there.
-pub fn rods_shared(r: f64, s: f64, theta: f64, e: f64) -> f64 {
-    let (lo, hi) = ((-r).max(e - s), r.min(e + s));
-    if !(hi > lo) { return 0.0 }
-    let (c, h) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
-    let strip = |t: f64| (r * r - t * t).max(0.0).sqrt() * (s * s - (t - e) * (t - e)).max(0.0).sqrt();
-    4.0 / theta.sin() * composite(&gauss_legendre(8), -PI / 2.0, PI / 2.0, 400, &|phi| strip(c + h * phi.sin()) * h * phi.cos())
 }
 
 /// Where `below` turns false between `lo` (where it holds) and `hi`, by bisection.

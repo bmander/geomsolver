@@ -1,5 +1,5 @@
 # The crate on its own (this directory is geomsolver's rust/cad-kernel, synced here): it builds
-# with no dependencies, natively and for wasm, and its smoke test passes.
+# with no dependencies, natively and for wasm, and its suite passes.
 name: ci
 
 on:

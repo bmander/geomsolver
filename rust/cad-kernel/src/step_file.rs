@@ -35,7 +35,7 @@ impl<'a> Value<'a> {
     pub fn list(&self) -> Option<&[Value<'a>]> { if let Value::List(l) = self { Some(l) } else { None } }
     pub fn reference(&self) -> Option<u32> { if let Value::Ref(r) = self { Some(*r) } else { None } }
     pub fn number(&self) -> Option<f64> { match self { Value::Real(x) => Some(*x),Value::Int(i) => Some(*i as f64),_ => None } }
-    pub fn int(&self) -> Option<i64> { if let Value::Int(i) = self { Some(*i) } else { None } }
+    pub(crate) fn int(&self) -> Option<i64> { if let Value::Int(i) = self { Some(*i) } else { None } }
     pub fn word(&self) -> Option<&'a str> { if let Value::Enum(e) = self { Some(e) } else { None } }
     pub fn text(&self) -> Option<&'a str> { if let Value::Str(s) = self { Some(s) } else { None } }
     pub fn logical(&self) -> Option<bool> { match self.word()? { "T" => Some(true),"F" => Some(false),_ => None } }
@@ -46,7 +46,7 @@ impl<'a> Value<'a> {
         match self { Value::Typed(_,v) if v.len() == 1 => v[0].measure(),_ => self.number() }
     }
     /// Every reference in it, depth first.
-    pub fn references(&self,out: &mut impl FnMut(u32)) {
+    pub(crate) fn references(&self,out: &mut impl FnMut(u32)) {
         match self { Value::Ref(r) => out(*r),Value::List(l) | Value::Typed(_,l) => for v in l { v.references(out) },_ => {} }
     }
 }
@@ -505,7 +505,7 @@ pub struct File<'a> { pub entities: Vec<Entity<'a>>,pub header: Header<'a>,index
 
 impl<'a> File<'a> {
     /// Parse `text`; `lap` is told each phase as it ends (for a caller timing them).
-    pub fn parse(text: &'a str,lap: &dyn Fn(&str)) -> Result<File<'a>,String> {
+    pub(crate) fn parse(text: &'a str,lap: &dyn Fn(&str)) -> Result<File<'a>,String> {
         File::read(text,crate::util::par::threads()*4,lap).map_err(|e| e.to_string())
     }
     /// Parse `text`, its data section cut into `runs` runs (the answer is the same for any), the
@@ -555,18 +555,18 @@ impl<'a> File<'a> {
     /// The entity `#r`, where the file defines it.
     pub fn find(&self,r: u32) -> Option<&Entity<'a>> { self.slot(r).map(|k| &self.entities[k]) }
     /// The simple entity `r` refers to, of one of `kinds`: its kind and parameters.
-    pub fn of(&self,r: Option<u32>,kinds: &[&str],what: &str) -> Result<(&'a str,&[Value<'a>]),String> {
+    pub(crate) fn of(&self,r: Option<u32>,kinds: &[&str],what: &str) -> Result<(&'a str,&[Value<'a>]),String> {
         let r = r.ok_or_else(|| format!("{what}: a reference expected"))?;
         let e = self.get(r);
         match e.simple() { Some((name,values)) if kinds.contains(&name) => Ok((name,values)),
             _ => Err(format!("{what}: #{r} is {}, not {}",e.kinds(),kinds.join(" or "))) }
     }
     /// How many entities are, or have a part that is, `name`.
-    pub fn count(&self,name: &str) -> usize { self.entities.iter().filter(|e| e.is(name)).count() }
+    pub(crate) fn count(&self,name: &str) -> usize { self.entities.iter().filter(|e| e.is(name)).count() }
     /// The simple entities of `kind`, in the file's order.
-    pub fn all(&self,kind: &str) -> Vec<&Entity<'a>> { self.entities.iter().filter(|e| e.simple().is_some_and(|(n,_)| n == kind)).collect() }
+    pub(crate) fn all(&self,kind: &str) -> Vec<&Entity<'a>> { self.entities.iter().filter(|e| e.simple().is_some_and(|(n,_)| n == kind)).collect() }
     /// The entities of `kind` by what their parameter `at` refers to.
-    pub fn referring(&self,kind: &str,at: usize) -> BTreeMap<u32,Vec<u32>> {
+    pub(crate) fn referring(&self,kind: &str,at: usize) -> BTreeMap<u32,Vec<u32>> {
         let mut by: BTreeMap<u32,Vec<u32>> = BTreeMap::new();
         for e in self.all(kind) {
             if let Some(r) = e.simple().and_then(|(_,v)| v.get(at)).and_then(Value::reference) { by.entry(r).or_default().push(e.id); }
