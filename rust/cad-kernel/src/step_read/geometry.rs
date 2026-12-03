@@ -32,7 +32,7 @@ use crate::util::fmath::Det;
 use super::context::Context;
 use super::Refusal;
 use crate::geom::{Curve,Frame,Surface,V};
-use crate::nurbs::{arc,BSpline,Net};
+use crate::nurbs::{arc,ellipse_arc,BSpline,Net};
 use crate::step_file::{File,Value};
 use crate::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
 use std::f64::consts::TAU;
@@ -344,13 +344,6 @@ fn conic_spline(c: &Curve,from: f64) -> Option<BSpline> {
         Curve::Ellipse(g,a,b) => ellipse_arc(g,*a,*b,[from,from+TAU]),
         _ => return None,
     })
-}
-
-/// An ellipse's rational arc over the angles `span`: the unit circle's (`nurbs::arc`) stretched
-/// by its semi-axes `a` and `b` and placed in its frame `g`.
-fn ellipse_arc(g: &Frame,a: f64,b: f64,span: [f64;2]) -> BSpline {
-    let unit = arc(&Frame::WORLD,1.,span);
-    BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit}
 }
 
 /// The angle in `[0, 2π)` a whole turn's rational arc from `from` reaches at its parameter `t`

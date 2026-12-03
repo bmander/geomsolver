@@ -507,6 +507,29 @@ lowered on their own (a ruled bottle's two cones).  A joint within `CREASE_GAP` 
 end is none: the pieces closing in on a law's kink (`max`) stay in their face. A family in bands is
 never carried rigidly.
 
+## A curve closing with no corner is drafted as the blend of its exact parallels, nothing fitted
+
+**Gate:** `drafted_curves::a_drafted_ellipse_is_its_parallels_ruled`,
+`drafted_curves::a_drafted_ellipse_across_its_parting_plane_is_two_pieces`,
+`drafted_curves::a_drafted_ellipse_united_with_its_wall`,
+`drafted_curves::a_draft_past_the_curves_bend_is_refused`.
+
+**A drafted prism of a curve closing with no corner** (issue #1065's item 10, NIST CTC-02's elliptic
+side pads; `build::drafted_round`): an ellipse, or a spline round on itself, drafted — its section
+at ordinate `h` the curve's parallel `|h| tan θ` into its material, each point moved square to the
+curve in its plane: the curve carried along the normal of the sheet it sweeps along the profile's
+normal (`Curve::Parallel` over `Surface::Extrusion`'s offset), exactly, each point at its own
+parameter. Its side between two ordinates is the `Blend` of their sections, its ruling at `t` the
+segment joining their points at `t` — the drafted surface itself, a ruled developable, nothing
+fitted (the ellipse with its semi-axes grown, the workaround, is not it: an ellipse's parallel is no
+ellipse) — seamed along the ruling at the curve's start, its caps planes, and across the parting
+plane two pieces glued at the section they share. Refused where a section would pass the centre of
+the curve's sharpest bend the material's way (an ellipse drafted in past `b²/a`). `drafted_curves`
+is the gate: the ellipse 20 by 12 drafted 3° over 35, in and out, as itself and as its rational
+spline, and across the parting plane, against Steiner's `A − P d + π d²` and `P − 2π d` integrated
+up its height (volume and area to 1e-9), united with the plate it stands on, and a draft past its
+bend refused.
+
 ## A B-rep is reflected by an improper motion
 
 **Gate:** in the solver's suite

@@ -194,35 +194,98 @@ touching along a line and refused. Refused: a radius of no size anywhere along t
 closes, a crease off the run, a face's offset that is no surface, a face that cannot hold the ball
 (`holds_ball_by`).
 
-## Edges rounded together are placed by the kernel, by surgery on the boundary where planes meet in lines
+## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 
 **Gate:** `rounds_together::a_box_rounded_on_every_edge_is_planes_cylinders_and_spheres`,
 `rounds_together::a_triangular_prism_rounded_on_every_edge_is_its_steiner_body`,
 `rounds_together::a_cavitys_edges_rounded_fill_it_into_a_rounded_box`,
+`rounds_together::a_boxs_top_rim_rounded_alone_is_mitred`,
+`rounds_together::rounds_running_out_on_a_face_end_on_its_plane`,
+`rounds_together::a_bosss_rounded_uprights_and_foot_meet_on_tori`,
+`rounds_together::a_half_cylinders_rounds_meet_mitred_beside_its_side`,
 `rounds_together::rounds_it_cannot_close_are_refused_by_name`.
 
 **Edges rounded together, the kernel placing every piece** (`rounds::rounded(b, edges, r, tol)`,
 brep-bench's fillet/box-all-edges): a set of edges rounded in one call. Where they are straight,
-between planes, and each vertex they reach has three edges, all of them among the set and all convex
-or all concave, the solid is built anew by surgery on its boundary — nothing intersected and nothing
-fitted. Each edge becomes a cylinder about its spine, the edge moved `r / tan(θ/2)` along each face
-(θ the angle the faces span on the ball's side) and `r` off both planes; each face keeps its loops,
-each rounded edge's use replaced by its contact line between the touches of the balls at its ends;
-each vertex becomes the triangle of the ball touching its three faces, bounded by the three
-cylinders' end arcs — each spine runs through that ball's centre, so each run ends in the plane
-through it square to its edge, on a great circle (the sphere's frame turned so the triangle stands
-about `u = π`, clear of its seam and poles). Every edge is shared by construction and every pcurve
-written exactly (a line in a plane's or a cylinder's parameters, a great circle's ends on the
-sphere), so the cube of brep-bench's case is built and checked in a fifth of a millisecond, where
-rolling each edge and cutting each piece and corner cell took seconds and left fitted canals.
-Refused by name: a face no plane carries, an edge no line does, a corner whose third edge stays
-sharp or of other than three edges (the mitre two rounds meet in is rung 3), a corner between convex
-and concave rounds, a round wider than a face beside it holds (a contact line run past its corners).
-A set of which no two edges share a vertex is rolled instead, each edge in turn (`fillet::roll`, any
-faces), each piece cut off a convex edge and filled at a concave one. `rounds_together` is the gate:
-a box (and one turned off the axes), a triangular prism and a cavity's twelve concave edges against
-Steiner's formula — a convex polyhedron rounded all over is the one its faces moved in by `r` bound,
-grown by the ball — to 1e-12, and the refusals.
+each between two planes or between a plane (or a cylinder) and a cylinder along its ruling, and each
+vertex they reach has three edges, the solid is built anew by surgery on its boundary — nothing
+fitted. Each edge becomes a cylinder about its spine, the line along the edge where the two faces'
+surfaces moved `r` the ball's way meet (`rounds::spine_of`, `Surface::offset` and `ssi::intersect`:
+a plane moved along its normal, a cylinder about an axis along the edge grown or shrunk by `r`;
+refused where they meet in no such line; between planes the edge moved `r / tan(θ/2)` along each, θ
+the angle they span on the ball's side); each face keeps its loops, each rounded edge's use replaced
+by its contact line (on a cylinder one of its rulings, the face's normal the same all along it)
+between where its run ends at its two corners. A corner is closed by how many of its three edges are
+rounded (`rounds::Close`). **All three, of one convexity**, between planes: the triangle of the ball
+touching its three faces, bounded by the three cylinders' end arcs — each spine runs through that
+ball's centre, so each run ends in the plane through it square to its edge, on a great circle (the
+sphere's frame turned so the triangle stands about `u = π`, clear of its seam and poles). **Two**
+(issue #1065's item 7: a box's top rim alone, a boss's foot round its sharp uprights; #1075 beside
+curved faces): the two runs go on past the corner and meet in a **mitre**, the plane through the
+crossing of their spines bisecting their axes (normal the difference of the ways they run from the
+corner) — two cylinders of one radius whose axes cross mirror each other in it, so they meet along
+the one ellipse there, whatever faces they lie beside; between planes meeting the shared face at one
+angle it is the plane bisecting the two faces, `n_A − n_B`. Where their arcs turn alike the ellipse
+runs from the touch on the face they share to the point where both contacts meet the sharp edge,
+which is shortened to it. Where one turns further — its faces meet the shared one at another angle
+than the other's, or one of them is a cylinder, as a half cylinder's flat meets its side and its end
+— the contacts meet the sharp edge at two points: the ellipse ends where the shorter round touches
+its far face, and the longer **runs on past the mitre, out on that face**, to where its own contact
+meets the sharp edge, which is shortened to there; that face's loop takes the run-out between the
+shorter's contact and the sharp edge (`closed_by`). So the two take the union of their prisms run on
+past the corner, each its section along its whole run within the solid; a cut at the mitre would
+leave the longer's prism standing beyond the shorter's there. The sharp edge is any curve (a half
+circle where a cylinder meets an end), its parameter read at its new end on the turn it had. Refused
+where the two rounds end off the edge they leave sharp. **One** (a round whose run ends among sharp
+edges): it **runs out on the third face**, its contacts ending where they meet that face's surface,
+on the two sharp edges there (each shortened), and its end the cylinder's meeting with the surface
+(`run_out`) — on a plane its section, a circle where the plane stands square to the spine, else an
+ellipse (`section`: minor axis `r`, major `r / cos φ`, its parameter the cylinder's angle from where
+its major axis stands); on a cylinder, cone, sphere or torus the curve the two meet in — in closed
+form where `ssi::intersect` gives one through both contacts, else traced through the points where
+each of the round's rulings between them crosses the surface, each crossing proved
+(`query::curve_surface`), so the trace lies on both — which the third face's loop takes between the
+two edges it shortened. **All three, one of the other convexity** (item 9: a boss's uprights and
+foot rounded together, a pocket's uprights and rim), between planes, where the lone round's two
+faces stand square to the face the pair share: the pair's ball rolls round the lone round's cylinder
+on a **torus** about its axis, of radii `2r` and `r` — the lone round ends level with the pair's
+spines, each of the pair ends square to its spine at the torus's meridian, and the shared face keeps
+the torus's foot, the circle of radius `2r` about the lone axis; the torus's patch is bounded by
+four circles, each a line of its parameters. Where the lone round's faces lean to the shared face (a
+drafted boss) the pair's ball runs on a pipe round an ellipse, which no kernel surface is, and the
+corner is refused by name. Every edge is shared by construction and every pcurve written exactly (a
+line in a plane's or a cylinder's parameters, a great circle's ends on the sphere, any other curve
+inverted on its face, read on a surface that turns round on the turn of the use beside it), so the
+cube of brep-bench's case is built and checked in a fifth of a millisecond, where rolling each edge
+and cutting each piece and corner cell took seconds and left fitted canals. Refused by name: a face
+beside a round neither a plane nor a cylinder along it, a face met at a corner on no plane,
+cylinder, cone, sphere or torus, an edge no line does, a corner of other than three edges, a corner
+where three rounds meet beside a face no plane carries, convex and concave rounds at a corner one of
+whose edges stays sharp, a mitre ending off its sharp edge, a round that never meets the face it
+runs out on, a round wider than a face beside it holds (a contact line run past its corners, or a
+sharp edge it ends on shortened to nothing). A set of which no two edges share a vertex, some
+running out, is rolled instead, each edge in turn (`fillet::roll`, any faces), each piece cut off a
+convex edge and filled at a concave one. A round along a curved edge (a torus where a cylinder meets
+a plane square to it, a canal where two cylinders cross: NIST CTC-05's hub into its bar's flat and
+crown) is not built by the surgery yet, so a chain of them run on over a sharp corner is not either
+(#1075's remainder). `rounds_together` is the gate: a box (and one turned off the axes), a
+triangular prism and a cavity's twelve concave edges against Steiner's formula — a convex polyhedron
+rounded all over is the one its faces moved in by `r` bound, grown by the ball — to 1e-12; a box's
+top rim alone (also turned) mitred, its volume the section `(1 − π/4) r²` along the perimeter less
+the moment `(5/6 − π/4) r³` swept past each corner `2 cot(θ/2)` times, and its area; three edges of
+its rim, mitred twice and run out twice; a triangular prism's two top edges mitred at its apex and
+run out aslant, each run-out taking the moment `cot α` times; a hexagonal boss's foot mitred round
+its six convex uprights, the moment added; a pocket's floor mitred into its sharp corners; a square
+boss's uprights and foot, and a pocket's uprights and rim, meeting on tori, their fill turned round
+the corners by Pappus — each built by the general mitre and run-out, the planar surgery's closed
+forms held to 1e-12; a trapezoid prism's top edges meeting the top at 116.6° and 90°, mitred with
+the square one run on out over the slanted side; a half cylinder's flat rounded along its side and
+its ends, its side's rounds beside the cylinder mitred at the four corners and run on out over the
+ends; and two of those rounds, a chain mitred at one corner, run out square on an end at another and
+traced out on the cylinder at the third — each against its rounds' prisms integrated (no B-rep
+read): the wedge as their union, each section along its whole run less what both take, to 1e-12; the
+half cylinder's, where that union is each cut at the mitre and the faces it runs out on, to 1e-10
+(1e-9 with the trace); and the refusals.
 
 ## A chamfer's flat is fitted with every stretch doubled, then halved again only where it still misses
 
