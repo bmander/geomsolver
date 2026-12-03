@@ -1335,7 +1335,8 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         let g = REACH*b.size();
         super::trim::Reach::Box(lo.map(|x| x-g),hi.map(|x| x+g))
     }));
-    let swept = match reach.map(|reach| super::trim::trim(tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim})) {
+    let swept = match reach.map(|reach| dumped(super::trim::trim(tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim}),
+        tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim},"reach")) {
         Some(Ok((swept,_))) => swept,
         Some(Err(why @ Unbuilt::Budget {..})) => return Err(why),
         other => {
@@ -1413,13 +1414,23 @@ const HUGGED: f64 = 0.00317;
 fn trimmed_or_dumped(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::boolean::Given],bar: f64,tol: f64,
     trim: super::trim::Trim) -> Result<Brep,Unbuilt> {
     let out = super::trim::trim(tool,path,roll,candidates,given,bar,tol,trim);
+    Ok(dumped(out,tool,path,roll,candidates,given,bar,tol,trim,"")?.0)
+}
+
+/// A trim's outcome, and where it is refused and `SOLVENT_SWEEP_DUMP` names a directory, what it
+/// was given written into `under` there (`dump_trim`): the trim within a blank's reach into
+/// `reach`, apart from the whole's it falls back to (#1038).
+#[allow(clippy::too_many_arguments)]
+fn dumped<T>(out: Result<T,Unbuilt>,tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::boolean::Given],bar: f64,tol: f64,
+    trim: super::trim::Trim,under: &str) -> Result<T,Unbuilt> {
     if let (Err(why),Some(dir)) = (&out,super::dump::dump_dir()) {
+        let dir = dir.join(under);
         match super::dump::dump_trim(&dir,tool,path,roll,candidates,given,bar,tol,trim,&format!("{why:?}")) {
             Ok(()) => eprintln!("sweep: the refused trim written to {}",dir.display()),
             Err(e) => eprintln!("sweep: the refused trim not written: {e}"),
         }
     }
-    Ok(out?.0)
+    out
 }
 
 /// **A ring under a motion no constant twist takes, built closed** (`swept::rings`, steps 6 and 7
