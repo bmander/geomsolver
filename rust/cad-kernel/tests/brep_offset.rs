@@ -1,4 +1,4 @@
-//! The kernel's offsets (`brep::offset`, docs/contract/brep.md "Offsets"): a solid grown or
+//! The kernel's offsets (`brep::offset`, contract/offsets.md): a solid grown or
 //! shrunk by a distance, hollowed to a wall, a sheet thickened — each built exactly as the union of
 //! the pieces its points are nearest (each face's normal sweep, each crease's tube or kite, each
 //! corner's ball or parallelepiped), held to its closed form to 1e-9.  And the two Boolean and

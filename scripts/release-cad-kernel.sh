@@ -1,6 +1,7 @@
 #!/bin/bash
-# Release the B-rep kernel (rust/cad-kernel) to crates.io: docs/contract/brep.md says what a release
-# is, .github/workflows/cad-kernel.yml makes one from a tag `cad-kernel-vX.Y.Z` on main.
+# Release the B-rep kernel (rust/cad-kernel) to crates.io: its contract
+# (rust/cad-kernel/contract/kernel.md) says what a release is, .github/workflows/cad-kernel.yml
+# makes one from a tag `cad-kernel-vX.Y.Z` on main.
 #
 #   prepare X.Y.Z   on a branch: the crate's version becomes X.Y.Z, Cargo.lock follows, and
 #                   CHANGELOG.md's Unreleased section becomes X.Y.Z's; committed, for a pull request

@@ -44,7 +44,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   the model, the solver or the language is the kernel's and is written against `cad_kernel::…`,
   so the same compiler holds the line for the tests as for the code, and a release runs that
   suite from the package; a test that elaborates a document to reach the kernel stays the
-  core's (`gcs-core/tests`).  No file of the core's suite tests the kernel alone.  **The sweep is the kernel's** (#721 F2): the trajectory a
+  core's (`gcs-core/tests`).  No file of the core's suite tests the kernel alone.  **Its contract
+  is in the crate too** (`rust/cad-kernel/contract/`, a file a layer of the kernel): each rule
+  under a heading that states it, with the tests that hold it named beneath, which the kernel's
+  suite reads (`contract::`) and the core's for the gates that are its own
+  (`kernel_contract::`).  **The sweep is the kernel's** (#721 F2): the trajectory a
   solid is carried along, each face's contact under it, the walk of the characteristic, the sheets,
   the trims and the closed swept solid belong in `cad-kernel`, which chooses its method from the
   trajectory's structure; `gcs-solve` keeps the drawing's reading — a motion lowered to the

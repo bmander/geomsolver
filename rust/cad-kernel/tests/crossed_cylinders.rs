@@ -67,7 +67,7 @@ fn rods_crossing_at_30_at_radii_nearly_equal() { for dr in DR { held(dr,30.,0.) 
 
 /// Axes passing a hair apart, the radii further apart than that: the lesser still goes right
 /// through the other, two loops. (Of one radius, the axes' gap opens one neck and closes the other
-/// into a turn: one loop, traced as before, and refused — see `brep.md`.)
+/// into a turn: one loop, traced as before, and refused — see `contract/intersection.md`.)
 #[test]
 fn rods_passing_a_hair_apart() {
     for e in [1e-7,1e-6,1e-4] {
@@ -100,7 +100,7 @@ fn a_groove_in_a_pockets_floor_through_its_ends_axes() {
     // (radii 1.5e-7 to 5e-7 apart, a tolerance to four, are still refused: the groove then stands
     // that far through, or short of, the pocket's sides and its ends' floor edges, a sliver of the
     // side between lines `2 √(2 r δ)` apart no deeper than the tolerance, which `crossed_cylinders`
-    // does not read; see `brep.md`)
+    // does not read; see `contract/intersection.md`)
     for (rho,dy) in [(6.,0.),(6.+1e-6,0.),(6.-1e-6,0.),(6.+5e-6,0.),(6.-5e-6,0.),(6.+1e-4,0.),(6.-1e-4,0.),(6.,0.1),(6.,-0.1),
         (6.1,0.),(5.9,0.)] {
         let groove = {

@@ -65,11 +65,13 @@ from a CDN) so the app opens from a file.
 
 ## The contract, by subsystem
 
-This file is the index; the rules themselves are in `docs/contract/`. **Before changing an area,
-read its file** — each paragraph there is a rule the code and its tests hold, and most name the
-gate test that checks it. When a change adds or alters a rule, edit the topic file (not this
-one), and add a row here only for a new topic. Language changes are also recorded in the
-[changelog](docs/solvent-changelog.md) under their spec version.
+This file is the index; the rules themselves are in `docs/contract/`, and the kernel's in its
+crate, `rust/cad-kernel/contract/`. **Before changing an area, read its file** — each paragraph
+there is a rule the code and its tests hold, and most name the gate test that checks it (in the
+kernel's files every rule is a heading that states it, with its gate named under it). When a
+change adds or alters a rule, edit the topic file (not this one), and add a row here only for a
+new topic. Language changes are also recorded in the [changelog](docs/solvent-changelog.md) under
+their spec version.
 
 | file | covers | read when |
 |---|---|---|
@@ -90,7 +92,17 @@ one), and add a row here only for a new topic. Language changes are also recorde
 | [generating.md](docs/contract/generating.md) | named motions, the kernel's trajectory, a surface's contact under a twist and the constant twist's walk and sheet, planar generation, solid placement, swept solids and their admission, export tolerance, sectors, screws, the Wankel | you touch `motion.rs`, `generate.rs`, `solid/admission.rs`, `brep/sweep`, the kernel's `trajectory.rs`, `contact.rs` or `swept/` (a toolpath cut piece by piece: `swept/pieces.rs`, a ball-end mill's runs `swept/raster.rs`), or the native export |
 | [analytic.md](docs/contract/analytic.md) | surface references, envelopes, interval bounds, shell topology, and the post-solve B-rep as Rust API (patches, seams, corners, edges, face boundaries) | you touch `envelope/`, `patch.rs`, `seam.rs`, `interval.rs`, `topology.rs` |
 | [fields.md](docs/contract/fields.md) | continuous motion solids, field meshing in the page, material fields, an operand built exactly read by its own boundary, removed tracks | you touch `solid/field/`, `delaunay/`, `crease.rs`, or the mesh worker |
-| [brep.md](docs/contract/brep.md) | the clean-room kernel, its phases and rungs, a B-rep reflected, OCCT as oracle | you touch `brep/` |
+| [brep.md](docs/contract/brep.md) | the solver's use of the kernel: which kernel an export uses, OCCT as oracle, the bodies `brep::sweep` builds, what the app reads as an exact B-rep; and the index of the kernel's own contract, the rows below | you touch `brep::export`, `brep::sweep`, the CLI's `--kernel`, or look for a kernel rule's file |
+| [kernel.md](rust/cad-kernel/contract/kernel.md) | the kernel as a whole: the clean-room crate and how it is released, its modules, its errors, the recipe and the solid graph it builds from | you touch the crate's `lib.rs`, `error`, `recipe`, `graph`, `plan`, or the release |
+| [geometry.md](rust/cad-kernel/contract/geometry.md) | curves and surfaces: their kinds, parameters, feet, enclosures, nets and fits, and their images under an affine map | you touch `brep/geom`, `nurbs`, `affine`, `enclose`, `plane2`, `cubic` |
+| [topology.md](rust/cad-kernel/contract/topology.md) | the B-rep itself: faces, edges and their uses, pcurves, seams and poles, tolerant topology, sewing, the solids built from profiles, a B-rep reflected, and what is measured of them | you touch `brep/topo`, `tolerant`, `sew`, `build`, `props`, `pattern`, `planar` |
+| [intersection.md](rust/cad-kernel/contract/intersection.md) | where surfaces, curves and points meet: closed forms, traces and marches, touches, certified roots, and a point read against a face | you touch `brep/ssi`, `query`, `meeting`, `zero_set`, `isolate.rs`, `interval.rs` |
+| [booleans.md](rust/cad-kernel/contract/booleans.md) | the arrangement of two solids into a cell complex and the selection from it, flush faces, slivers, and a solid cut by a plane | you touch `brep/boolean`, `complex`, `flush`, `sliver`, `section` |
+| [rounds.md](rust/cad-kernel/contract/rounds.md) | the kernel's rounds and chamfers: the rolling ball, runs, corners, spills, a radius that varies (the words and their lowering are [rounds.md](docs/contract/rounds.md)'s) | you touch `brep/fillet`, `rounds`, `spill`, `corners` |
+| [offsets.md](rust/cad-kernel/contract/offsets.md) | a solid grown, shrunk, shelled or thickened, faces drafted, faces deleted | you touch `brep/offset`, `draft`, `defeature` |
+| [meshing.md](rust/cad-kernel/contract/meshing.md) | the mesh of a B-rep, to a measured sag | you touch `brep/mesh` |
+| [step-written.md](rust/cad-kernel/contract/step-written.md) | the STEP file the kernel writes: what it states, its curves and pcurves, its tolerance | you touch `brep/step`, `step_check` |
+| [step-read.md](rust/cad-kernel/contract/step-read.md) | the STEP file the kernel reads: read correctly or refused by name, the corpus and its mutants | you touch `brep/step_read`, `step_file` |
 | [app.md](docs/contract/app.md) | the document as source, splicing edits, graft, solid gestures, every word and command as one menu (the lexicon, the palette, the word in hand written as its statement), the workspace, the glass box, callouts, the program panel and editor, the signs drawn over the notation of sets, the names under its caret, drags in the page, the timeline | you touch `edit.rs`, `io.rs`, `lexicon.rs`, `overview/`, `callout.rs`, `syntax/symbols.rs`, `syntax/ligatures.rs`, or `web/src/app/` |
 
 ## Rules for every change

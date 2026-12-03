@@ -30,8 +30,8 @@ cd "$(git rev-parse --show-toplevel)"
 TESTS=rust/gcs-core/tests
 KTESTS=rust/cad-kernel/tests
 # the smoke sets, by first segment: modules, and main.rs's own test
-SMOKE="smoke examples_sv every_file_is_a_module"
-KSMOKE="smoke every_file_is_a_module"
+SMOKE="smoke examples_sv kernel_contract every_file_is_a_module"
+KSMOKE="smoke contract every_file_is_a_module"
 # a module path's bounds in a regular expression, BSD grep's as well as GNU's
 w='(^|[^a-z_0-9])'; e='($|[^a-z_0-9])'
 work=$(mktemp -d)
@@ -79,6 +79,9 @@ while IFS= read -r f; do
                 hits=$(naming "$TESTS" -F "${f##*/}")
                 [ -n "$hits" ] && { core=1; echo "$hits" >> "$work/selected"; }
             fi ;;
+        # the kernel's contract and the solver's file on it: the gates they name are in the smoke
+        # sets, which a renamed test fails too
+        rust/cad-kernel/contract/*|docs/contract/brep.md) kernel=1; core=1 ;;
         rust/gcs-cli/*) cli=1 ;;
         rust/gcs-ffi/*) ffi=1 ;;
         rust/gcs-solve/src/bin/*|rust/gcs-core/src/bin/*|.github/*|.claude/*|scripts/*) ;;

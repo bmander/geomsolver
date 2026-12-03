@@ -1,4 +1,4 @@
-//! **Faces deleted** (`brep::defeature::deleted`, docs/contract/brep.md): faces taken out of a solid
+//! **Faces deleted** (`brep::defeature::deleted`, contract/offsets.md): faces taken out of a solid
 //! and the gap closed by the faces round them run on along their own surfaces. Held to closed forms,
 //! as brep-bench's `edit/` cases are: a convex round and a concave one, a hole and a boss, a flat on
 //! a ball, an L-block's step, a notch whose side was two faces — each the solid it was cut or added

@@ -1,5 +1,5 @@
 //! **A curve the STEP file fits is held to a stated tolerance, in as few poles as that allows,
-//! and to the kernel's own where none is stated** (docs/contract/brep.md, #961 item 4): a traced
+//! and to the kernel's own where none is stated** (contract/step-written.md, #961 item 4): a traced
 //! intersection's cubic and each of its pcurves' images stand within `step::Fit::bar` of the
 //! exact curve wherever they are read — and so does the cubic's foot on either face, along that
 //! face, which is where a reader puts the face's loop — their ends on the edge's vertices; a

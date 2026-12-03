@@ -1,8 +1,9 @@
 # One solid graph, built by what its root needs (#1068)
 
 The design is #1068's; the rules a change must hold are [generating.md](contract/generating.md)'s
-("One solid graph, built by what its root needs") and [brep.md](contract/brep.md)'s ("A recipe is
-built from its root"). This file keeps the measurements the gates were read from.
+("One solid graph, built by what its root needs") and the kernel's
+[kernel.md](../rust/cad-kernel/contract/kernel.md)'s ("A recipe is built from its root"). This
+file keeps the measurements the gates were read from.
 
 All times are wall-clock seconds of one run on one machine (4 cores, the bench's release build of
 its runner, `kernels/cad-kernel` at brep-bench 4f4cd16, pathed to this repository's kernel), each

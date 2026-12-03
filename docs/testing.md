@@ -41,9 +41,11 @@ modules that name `a::b` and those called `b` or `b_…` (a kernel source to the
 naming it, and to the core's naming it as `brep::b`); a document to the modules naming it or its
 case; a file under `docs/`, or a fixture, to the modules that read it.  The CLI's, the ABI's and
 the web suite run when their own files changed.  A suite's smoke set runs with every selection of
-it: the core's `smoke::`, `examples_sv::` and `every_file_is_a_module` (eight seconds), the
-kernel's `smoke::` and its own `every_file_is_a_module`.  The kernel's selection runs first: it
-builds in a fraction of the time.  `LIST=1` prints the selection without
+it: the core's `smoke::`, `examples_sv::`, `kernel_contract::` and `every_file_is_a_module` (eight
+seconds), the kernel's `smoke::`, `contract::` and its own `every_file_is_a_module` — the two
+`contract` tests read the kernel's contract (`rust/cad-kernel/contract/`) and fail a gate it names
+that is no test, so a renamed test is caught before the push.  The kernel's selection runs first:
+it builds in a fraction of the time.  `LIST=1` prints the selection without
 running it, and `FILES="a b"` asks about paths instead of the diff.  The first line it prints
 names the base and how many files changed since it: hundreds mean the clone's `origin/main` is
 old, and `git fetch origin main` puts it right.

@@ -1,0 +1,235 @@
+# Rounds
+
+Part of [the kernel's contract](README.md): rounds and chamfers: the rolling ball, runs, corners,
+spills, a radius that varies. Read it when you touch `fillet`, `rounds`, `spill`, `corners`. Each
+rule is a heading that states it; its **Gate** names the tests that hold it, by module and name — in
+this crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
+`rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
+rule held is in [history.md](history.md).
+
+## A ball rolls on a sheet with its centre on the faces' offsets, traced only round the run
+
+**Gate:** `sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`,
+`brep::a_net_extended_is_its_own_polynomials_carried_on`.
+
+**A ball rolls on a sheet** (`fillet::roll`, brep-bench's fillet/bezier-dome-one-edge): its centre
+runs on the faces' offsets read so, traced only round the run — the run's box grown by `r + 2r /
+sin(θ/2)`, as far as a ball rolling on past an end needs, its section's corner within `r / sin(θ/2)`
+of its centre: the whole body grown by its size, a sheet's continuation wandered off under the solid
+and the trace took 23,000 points and four seconds to fit. Its contacts are read along the offsets'
+gradients (the faces' own where they have one in closed form, the continued sheet's past a sheet's
+edge), and a run that ends lays each sheet's strip on the sheet extended as far as the strip reaches
+(`Net::extended`, exactly the sheet over its domain), the faces' meeting past the ends read on
+those, not on a net held at its edge.
+
+## A canal is its ball's arc across, exactly, and fitted along only where it misses
+
+**Gate:** `sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`,
+`brep::a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other`.
+
+**A canal is its ball's arc across, exactly, and fitted along only where it misses**
+(`fillet::canal_fitted`, for `roll`, `roll_varying` and `spill`'s canal beyond a seam): each section
+is one rational quadratic span — the contacts and the corner across them (`across`), its weight the
+cosine of half the arc's turn; two spans past 120° — so the net is three poles across and misses
+nothing there. Along, each row of poles in homogeneous coordinates is the cubic through the sections
+at its sites, halved only between two where the net misses (`nurbs::fit_refined`), the miss read off
+the canal itself (off the arc of the section whose plane holds the point, not off the canal's point
+at the same parameters), and fitted to a tenth of the boundary's own tolerance however loosely the
+caller reads it, as springrep fits its rolling balls — the arc exact, that costs a few sections
+along — so its contacts stand off their faces by no more than that wherever a Boolean cuts them (a
+canal fitted to the caller's 1e-5 met the cut at its end at the same 1e-5, fillet/spline-boss-rim;
+one fitted to the boundary's tolerance left a vertex where a cap crossed its contact 4e-8 off the
+vane it touches, `brep::a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other`). A
+run going on tangent into another face (a `Cut::Section` end) is fitted piece by piece, the pieces
+joined at that section (`Net::joined_u`), so the run and the next piece share that arc exactly and
+nothing fitted past the cut reaches back before it — springrep's rolling balls' segments share
+theirs. The dome's round is the gate
+(`sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`): 143 × 3 poles, where a net of
+cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 65.
+
+## A round's piece gives the Booleans its contacts
+
+**Gate:** `brep::a_rounds_piece_gives_its_canals_contacts`.
+
+**A round's piece gives the Booleans its contacts** (`fillet::canal_given`, `Brep::given`): the
+canal touches each face it rounds along its contact and meets that face's surface nowhere else — the
+ball lies on one side of the surface where it touches it, every section an arc of the ball — so the
+piece carries each contact as the canal's whole meeting with the face's surface (a
+`boolean::Given`), where that surface is analytic (a sheet's is read on past its domain where the
+run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
+meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand them
+on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and `Brep::join`
+do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are
+searched for), so the body that takes the piece, and every later step, knows them.
+
+## A flat between two planes is a plane
+
+**Gate:** `brep::chamfers_between_planes_are_planes`,
+`brep::a_box_top_chamfered_unequally_is_ten_planes`.
+
+**A flat between two planes is a plane** (`fillet::flat_along`): the prism on its section's
+triangle, carried on past each end and cut off there, no net fitted. A fitted flat is a B-spline
+face, and a run chamfered after it that ends on it was refused, nothing cutting a run off at a
+spline: a box's top edges chamfered one after another, each cut off by the plane of the one before
+(`brep::a_box_top_chamfered_unequally_is_ten_planes`, brep-bench's chamfer/box-top-asymmetric;
+`brep::chamfers_between_planes_are_planes`).
+
+## A round between two planes is a cylinder, and about one axis a torus, no canal fitted
+
+**Gate:** `brep::rounds_between_planes_are_cylinders`,
+`brep::a_bosss_rim_and_root_rounded_to_meet_are_two_tori`.
+
+**So a round between two planes is a cylinder** (`fillet::roll`): its spine a line and every section
+the same, the piece is the prism on the section (`fillet::round_section`: the corner, its legs to
+the contacts and the ball's arc, framed about the run), its spine and contacts the lines the ball's
+centre and touches run along. Both prisms are cut off at each end as a run is (`fillet::carried`),
+and an end cut by one plane square to the run is where the prism ends, nothing intersected. A run
+going on tangent into a curved face at an end is still fitted, as the piece that takes on from its
+section is. About one axis the flat is turned: between a plane square to it, cylinders and cones
+about it, a closed loop's flat is the section's triangle revolved, a cone exact (`fillet::coaxial`;
+a leg shrunk to a point its apex, [docs/contract/rounds.md](../../../docs/contract/rounds.md)). So
+is a round there (`fillet::roll`, `fillet::revolved`): the section — the corner, its legs to the
+contacts and the ball's arc — in the meridian through a vertex of the loop, revolved, a torus face
+and its strips exact, no canal fitted. A fitted canal round a circle was a net of hundreds of poles
+that every later Boolean cut and every measure integrated: brep-bench's fillet/boss-s-curve took 8.7
+s, most of it its area, and now takes milliseconds, its volume and area to 1e-15
+(`brep::a_bosss_rim_and_root_rounded_to_meet_are_two_tori`; the hole's waist too).
+
+## How nearly flat is too flat for a round is the ball's to say
+
+**Gate:** `brep::a_nearly_flat_ridge_is_rounded_by_a_ball_wide_enough`.
+
+**How nearly flat is too flat is the ball's to say** (`fillet::flat_enough`, brep-bench's
+fillet/nearly-flat-ridge): two faces turning through `τ` meet at a ball's centre read within `tol /
+sin τ`, and a ball of radius `r` stands its round `r (1 / sin(θ/2) − 1)` off their edge; the round
+is refused as too nearly flat only where that is no more than a hundred times the first. Faces
+turning less than a degree were refused whatever the ball: a ridge of 179° rounded 180 stands 0.0069
+off its edge, its centre read within 6e-7, and is rounded as any other; a crease of a ten-millionth
+of a degree rounded 1 is not (`brep::a_nearly_flat_ridge_is_rounded_by_a_ball_wide_enough`). A flat
+between faces turning less than a degree is still refused, none being asked for.
+
+## Rounds together lose what they close to nothing
+
+**Gate:** `rounds_together::a_plate_rounded_to_half_its_thickness_loses_its_sides`.
+
+**Rounds together lose what they close to nothing** (`rounds::rounded`, brep-bench's
+fillet/plate-full-round): where a round's two corners' balls are one, the round has no length — it
+vanishes, its arc at either end one edge, its faces' loops going straight on past it — and a face
+whose loop closes on itself with no area, two contact lines between the same two vertices, is gone,
+the two rounds either side of it meeting along that line. A plate rounded to half its thickness is
+its sides' half cylinders, each in two faces, and its corners' balls, each in two, `4896 + 558π` to
+1e-16; a face rounded away to nothing, no loop left (a cube rounded to half its side), is refused by
+name (`rounds_together::a_plate_rounded_to_half_its_thickness_loses_its_sides`).
+
+## A face too narrow to hold the ball is swallowed by the round across it
+
+**Gate:** `rounds_together::a_flat_thinner_than_the_ball_is_swallowed_by_its_round`.
+
+**A face the round swallows** (`rounds::swallowed`, fillet/round-swallowing-a-tiny-face): where the
+edges cannot be rounded as they stand and a face lies between two of them that stand nearer each
+other than the ball is wide (`rounds::narrow_face`), the face is deleted (`defeature::deleted`), the
+edge where the faces beside it now meet rounded in place of its two, and the answer kept only where
+every point read along the face's edges stands clear of the result's boundary, all on one side — a
+corner broken by a flat 0.0001 wide, rounded 1, is the corner rounded
+(`rounds_together::a_flat_thinner_than_the_ball_is_swallowed_by_its_round`; a flat wide enough to
+hold the ball keeps its rounds and itself).
+
+## Faces cut from one sheet are one side to the ball, which rolls on the offset of their nets joined
+
+**Gate:** `sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`.
+
+**A side of faces cut from one sheet** (`fillet::ring`, brep-bench's fillet/nurbs-cylinder-rim): a
+face on a B-spline sheet, and every face across an edge from it whose net goes on where its own ends
+along `u` (`Net::joined_u`: clamped, one degree and `v` knots, the last row of poles the next's
+first, rational weights in one ratio), are one side to the ball, which rolls on the offset of the
+nets joined — no face's own net, carried on by its polynomials, is the sheet past its edge. The run
+round them is one closed loop; the canal starts where its contact crosses an edge between them, its
+contact is cut where it crosses each other one, and the side's strip is one face on each of them, on
+that face's own surface, between the run, the contact and the edges up from the run to it
+(`fillet::build_ring`), so the Boolean meets each strip on the surface of the face it lies on. A
+cylinder whose side is the rational circle carried up in two faces is the analytic cylinder's
+rounded rim to 5e-11 (`sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`).
+
+## A ball whose radius varies along the edge has its centre in the plane square to the edge there
+
+**Gate:** `varying_rounds::a_cubes_edge_rounded_by_a_growing_radius_is_its_sections`,
+`varying_rounds::a_half_cylinders_rim_rounded_by_a_radius_growing_round_it_is_its_sections`.
+
+**A ball whose radius varies along the edge** (`fillet::roll_varying`, brep-bench's
+fillet/variable-radius-*): at each point `p` of a run that ends, the ball of radius `radius(p)`
+touching both faces with its centre in the plane square to the edge there — the centre on both
+faces' offsets by that radius and in that plane, by Newton's method from `r` off each face — its arc
+between its contacts the section. The run is its edges in order from one end to the other, each end
+cut off as `roll` cuts one, the ball rolled on past it by the edge's own curve carried on; the canal
+and the spine are fitted within `roll`'s bar, and the strips and caps are `roll`'s (`build_open`). A
+cube's edge rounded by a radius growing along it, an L's inside edge, a hexagon's obtuse edge and a
+half cylinder's rim rounded by a radius growing round it are their closed forms to 1e-10
+(`varying_rounds`).
+
+## A run that ends at a tangent seam is cut off in the section of the ball over the seam
+
+**Gate:** `varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`.
+
+**A run that ends at a tangent seam** (a pocket's floor going on round its walls' arcs) is cut off
+in the section of the ball over the seam, `roll`'s `Cut::Section`, its contact with the face going
+on held to the seam (`seam_aligned`), so the next piece — a ball of the seam's radius standing still
+in a corner as tight as it — takes on from there.
+
+## A radius whose rate jumps breaks the canal at each crease
+
+**Gate:** `varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`,
+`varying_rounds::a_radius_of_no_size_a_closed_rim_and_a_crease_off_the_run_are_refused`.
+
+**A radius whose rate jumps** (`roll_varying_creased`, eased up to a side's middle and down again)
+breaks the canal at each crease (`canal_fitted`'s breaks): each stretch fitted on its own and joined
+row for row, the crease a crease of the net and not a kink the fit halves its spans round (1083
+poles a side where the fit round it took 1743). brep-bench's
+fillet/pocket-floor-round-eased-through-tighter-corners — four sides creased at their middles, four
+standing corners, the eight pieces glued at their sections into one ring (`fillet::joined`,
+`boolean::glued` at the recipe's own bar for rolled pieces, `join_bar`) and filled in at once — is
+its closed forms to 1e-10
+(`varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`); filled
+in one at a time, two sides' canals, carried on along the floor past their contacts, are read as
+touching along a line and refused. Refused: a radius of no size anywhere along the edge, a run that
+closes, a crease off the run, a face's offset that is no surface, a face that cannot hold the ball
+(`holds_ball_by`).
+
+## Edges rounded together are placed by the kernel, by surgery on the boundary where planes meet in lines
+
+**Gate:** `rounds_together::a_box_rounded_on_every_edge_is_planes_cylinders_and_spheres`,
+`rounds_together::a_triangular_prism_rounded_on_every_edge_is_its_steiner_body`,
+`rounds_together::a_cavitys_edges_rounded_fill_it_into_a_rounded_box`,
+`rounds_together::rounds_it_cannot_close_are_refused_by_name`.
+
+**Edges rounded together, the kernel placing every piece** (`rounds::rounded(b, edges, r, tol)`,
+brep-bench's fillet/box-all-edges): a set of edges rounded in one call. Where they are straight,
+between planes, and each vertex they reach has three edges, all of them among the set and all convex
+or all concave, the solid is built anew by surgery on its boundary — nothing intersected and nothing
+fitted. Each edge becomes a cylinder about its spine, the edge moved `r / tan(θ/2)` along each face
+(θ the angle the faces span on the ball's side) and `r` off both planes; each face keeps its loops,
+each rounded edge's use replaced by its contact line between the touches of the balls at its ends;
+each vertex becomes the triangle of the ball touching its three faces, bounded by the three
+cylinders' end arcs — each spine runs through that ball's centre, so each run ends in the plane
+through it square to its edge, on a great circle (the sphere's frame turned so the triangle stands
+about `u = π`, clear of its seam and poles). Every edge is shared by construction and every pcurve
+written exactly (a line in a plane's or a cylinder's parameters, a great circle's ends on the
+sphere), so the cube of brep-bench's case is built and checked in a fifth of a millisecond, where
+rolling each edge and cutting each piece and corner cell took seconds and left fitted canals.
+Refused by name: a face no plane carries, an edge no line does, a corner whose third edge stays
+sharp or of other than three edges (the mitre two rounds meet in is rung 3), a corner between convex
+and concave rounds, a round wider than a face beside it holds (a contact line run past its corners).
+A set of which no two edges share a vertex is rolled instead, each edge in turn (`fillet::roll`, any
+faces), each piece cut off a convex edge and filled at a concave one. `rounds_together` is the gate:
+a box (and one turned off the axes), a triangular prism and a cavity's twelve concave edges against
+Steiner's formula — a convex polyhedron rounded all over is the one its faces moved in by `r` bound,
+grown by the ball — to 1e-12, and the refusals.
+
+## A chamfer's flat is fitted with every stretch doubled, then halved again only where it still misses
+
+**Gate:** `brep::a_beans_rim_chamfered_is_its_closed_form`.
+
+A chamfer's flat is fitted as before, every stretch doubled, and where that stops short, halved
+again only where it still misses (`nurbs::fit_net_refined`): along a cubic its legs are once
+continuous at each knot (the parallel curve's speed follows the curvature, whose rate jumps there),
+where doubling every stretch stopped 14 times short of the bar; a flat doubling fits is fitted as it
+was.

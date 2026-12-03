@@ -1,4 +1,4 @@
-//! **Faces drafted** (`brep::draft::drafted`, docs/contract/brep.md): faces of a solid turned about
+//! **Faces drafted** (`brep::draft::drafted`, contract/offsets.md): faces of a solid turned about
 //! where they cross a neutral plane until they lean from the pull by an angle, the faces round them
 //! run on or trimmed to meet them. Held to the closed forms brep-bench's `draft/` cases give: a box's
 //! side, its four sides in and out and about its middle, a boss on a plate, a hole and a pocket that

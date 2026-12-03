@@ -1,4 +1,4 @@
-//! **A reader never wrong, held to files broken on purpose** (#993 stage 1; docs/contract/brep.md):
+//! **A reader never wrong, held to files broken on purpose** (#993 stage 1; contract/step-read.md):
 //! the corpus (`step_corpus`) holds the reader to files written right; here it is held to files
 //! each broken by one edit, which it must refuse or read to the solid the edit leaves — never a
 //! solid that is not the file's, never a panic, never past a time bound.

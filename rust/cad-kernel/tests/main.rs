@@ -23,6 +23,7 @@ mod brep_offset;
 mod coil_through_rod;
 mod complex;
 mod contact_trace;
+mod contract;
 mod coons;
 mod crossed_cylinders;
 mod ctc_booleans;

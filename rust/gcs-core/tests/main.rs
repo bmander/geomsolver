@@ -197,6 +197,7 @@ mod mirrored;
 mod materials;
 mod measured;
 mod hydrostatics;
+mod kernel_contract;
 mod measurements;
 mod mechanism_examples;
 mod meets;

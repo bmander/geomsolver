@@ -100,6 +100,13 @@ CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test
 `--features slow` adds the tests of ten seconds to minutes, and a test marked `a tool:` reads a
 corpus outside the crate.
 
+## Its contract
+
+The rules the kernel is held to are in the crate too, [`contract/`](contract/README.md), a file a
+layer: geometry, topology and tolerance, intersection, Booleans, rounds, offsets and local edits,
+meshing, STEP written and STEP read. Each rule is a heading that states it and names the tests
+that hold it; the suite fails a rule that names none, and a name that is no test.
+
 ## What comes next
 
 - A public API designed for strangers: builders beside the typed recipe (`recipe::Recipe`), which

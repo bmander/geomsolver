@@ -1,5 +1,5 @@
-# Release the B-rep kernel, rust/cad-kernel, to crates.io; docs/contract/brep.md says what a
-# release is.
+# Release the B-rep kernel, rust/cad-kernel, to crates.io; its contract
+# (rust/cad-kernel/contract/kernel.md) says what a release is.
 #
 # A tag `cad-kernel-vX.Y.Z`, made and pushed as scripts/release-cad-kernel.sh says, runs the
 # whole fast suite at its commit (test.yml, called; its `make release` builds the kernel for wasm)

@@ -1,4 +1,4 @@
-//! **The convex hull of points, as a solid** (`brep::build::hull`, docs/contract/brep.md): each
+//! **The convex hull of points, as a solid** (`brep::build::hull`, contract/topology.md): each
 //! hull a valid closed boundary of plane faces, one a facet, every point given on or beneath every
 //! face, every corner a point given and no two faces across an edge one plane — and its volume and
 //! area the closed form, read off its faces with nothing meshed.

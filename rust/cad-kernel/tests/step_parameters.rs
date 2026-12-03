@@ -1,4 +1,4 @@
-//! **What the kernel writes is in the standard's parameters** (docs/contract/brep.md, #993 stage
+//! **What the kernel writes is in the standard's parameters** (contract/step-written.md, #993 stage
 //! 1): every curve in a face's parameters (`PCURVE`) the file writes lies on its edge's curve at the
 //! edge's own parameter, read as ISO 10303-42 defines the surface's parameters — a cone's `v` along
 //! its axis, not its generator — and a net's (an affine image's) curve written as a line only where
