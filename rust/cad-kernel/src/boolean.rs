@@ -4080,9 +4080,23 @@ fn fine_area(cycle: &[Half],f: &Face,out: &[WEdge],pool: &Pool) -> f64 {
 
 /// How near two ways at a node may be (radians, each read a ten-thousandth of its own half's length
 /// along it) and be read again at one length by their curvature: two curves tangent there part by
-/// as much as a step along an arc turns its chord, a ten-thousandth of the arc's angle — or as much
-/// as a tolerance's lean turns a way read that far from the node (`4 tol / δ`), where that is more.
+/// as much as a step along an arc turns its chord, a ten-thousandth of the arc's angle. Ways read
+/// at a larger part of their lengths (`FOLD_PART`) are tied within as much more (`tie`).
 const TANGENT_TIE: f64 = 1e-3;
+
+/// The part of its length along it a half's way is first read at: a ten-thousandth.
+const FIRST_PART: f64 = 1e-4;
+
+/// The part a half's way is first read at beside a fold (`geom::NEAR_FOLD`): a fiftieth.
+const FOLD_PART: f64 = 0.02;
+
+/// **How near two ways first read at parts `a` and `b` of their own lengths are tied**: two curves
+/// tangent at a node part, read so, by their curvatures times the lengths they are read at, which
+/// grow with the part — so `TANGENT_TIE` grows with it. Read at a fiftieth beside a fold, a fold
+/// rail and a crossing of the wall tangent to it at its corner read 3.5e-3 rad apart, untied, and
+/// which side the crossing fell on turned on the last bit of where the wall ends (#1038: the
+/// hypoid's tooth space, "a family's pieces do not close").
+fn tie(a: f64,b: f64) -> f64 { TANGENT_TIE*a.max(b)/FIRST_PART }
 
 /// The face split into pieces by its halves: each piece its outer cycle and its holes.
 fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -> Result<Vec<Vec<Vec<Half>>>,String> {
@@ -4136,25 +4150,10 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
     // the parameters at the square root of its distance in space, and a curve's point a
     // ten-thousandth along it, inverted, read its way off by radians, 0.26 for −2.3 on the ring at
     // 65°. (Ways tied at a node are read again at one length, `way_at`, wherever they stand.)
-    let first = |p: Uv| if f.surface.area_factor(p) < super::geom::NEAR_FOLD { 0.02 } else { 1e-4 };
-    let leave: Vec<f64> = halves.iter().map(|h| dir_at(h,true,first(h.from))).collect();
-    let arrive_back: Vec<f64> = halves.iter().map(|h| dir_at(h,false,first(h.to))).collect();
-    // **how far a way's tie reaches**: what a tolerance's lean turns it by, read where it was — its
-    // chord's length in space from the node to the point it was read at — and no less than
-    // `TANGENT_TIE`. Two ways nearer than that are not told apart by their first readings: a fan's
-    // crossing with a wall, fitted within the tolerance, reaching the corner where the wall's fold
-    // rail meets its rim tangent to the rail, its way and the rail's read a ten-thousandth along
-    // each (4e-5 of a half 0.4 long, where the tolerance leans a way by 9e-3) 3.5e-3 apart, untied;
-    // which side the crossing fell on, and whether the face's pieces closed, turned on the last bit
-    // of where the wall ends (#1038, the hypoid's tooth space)
-    let reach_of = |h: &Half,at_start: bool,s: f64| -> f64 {
-        let e = &out[h.edge as usize];
-        let (a,b) = if at_start { (0.,s) } else { (1.,1.-s) };
-        let d = distance(e.point(param(h,out,a),pool),e.point(param(h,out,b),pool));
-        (4.*tol/d.max(1e-300)).max(TANGENT_TIE)
-    };
-    let leave_tie: Vec<f64> = halves.iter().map(|h| reach_of(h,true,first(h.from))).collect();
-    let back_tie: Vec<f64> = halves.iter().map(|h| reach_of(h,false,first(h.to))).collect();
+    let first = |p: Uv| if f.surface.area_factor(p) < super::geom::NEAR_FOLD { FOLD_PART } else { FIRST_PART };
+    let (leave_part,back_part): (Vec<f64>,Vec<f64>) = halves.iter().map(|h| (first(h.from),first(h.to))).unzip();
+    let leave: Vec<f64> = halves.iter().zip(&leave_part).map(|(h,&s)| dir_at(h,true,s)).collect();
+    let arrive_back: Vec<f64> = halves.iter().zip(&back_part).map(|(h,&s)| dir_at(h,false,s)).collect();
     // where two halves leave a node within rounding of one way (two curves tangent there), read
     // apart by how they turn: the chord's way at a step `δ` along a half is `θ₀ + κ δ/2`, so read at
     // `δ` and `2δ` of its own length it gives `κ`, and the two compared at one length (the shorter
@@ -4250,14 +4249,14 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
                 let candidates: Vec<usize> = outgoing[node].iter().copied().filter(|&g| !(twin(g) && outgoing[node].len() > 1)).collect();
                 // where two of the ways here (the way back and those leaving) agree within rounding — two
                 // curves tangent at the node — all are read at one length along each, by their curvature
-                // (each two within the wider of their ties, `leave_tie`)
+                // (each pair tied within what the parts they were read at allow, `tie`)
                 let near = |x: f64,y: f64,within: f64| { let d = (x-y).rem_euclid(TAU); d <= within || TAU-d <= within };
                 // (the halves tied, the way back's among them where it is: the length they are read at is a
                 // ten-thousandth of the shortest of them, the scale they are drawn at — not of a short
                 // half beside them, where a fitted curve's own small lean off tangent would rule)
-                let back_tied = candidates.iter().any(|&g| near(leave[g],arrive_back[h],leave_tie[g].max(back_tie[h])));
-                let tied: Vec<usize> = candidates.iter().copied().filter(|&g| near(leave[g],arrive_back[h],leave_tie[g].max(back_tie[h]))
-                    || candidates.iter().any(|&g2| g2 != g && near(leave[g],leave[g2],leave_tie[g].max(leave_tie[g2])))).collect();
+                let back_tied = candidates.iter().any(|&g| near(leave[g],arrive_back[h],tie(leave_part[g],back_part[h])));
+                let tied: Vec<usize> = candidates.iter().copied().filter(|&g| near(leave[g],arrive_back[h],tie(leave_part[g],back_part[h]))
+                    || candidates.iter().any(|&g2| g2 != g && near(leave[g],leave[g2],tie(leave_part[g],leave_part[g2])))).collect();
                 let tangent = !tied.is_empty();
                 // (read again at ten times the length while two still agree within what a tolerance's lean
                 // turns a way by at that length, to a quarter of the shortest: a curve leaving the node like a
@@ -4267,8 +4266,12 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
                 let (back,leaving): (f64,Vec<(usize,f64)>) = if tangent {
                     let shortest = tied.iter().chain(back_tied.then_some(&h)).map(|&g| length(&halves[g])).fold(f64::INFINITY,f64::min);
                     // (first at the length a tolerance's lean turns a way by the tie itself: nearer the
-                    // node no reading can part two ways the tie holds as one, #942 F6)
-                    let mut delta = (4.*tol/TANGENT_TIE).min(0.25*shortest);
+                    // node no reading can part two ways the tie holds as one, #942 F6; and beside a fold
+                    // no nearer than the part its ways are first read at, of the shortest: nearer, a
+                    // point inverted onto the sheet stands off its way by radians, #1038)
+                    let part = tied.iter().map(|&g| leave_part[g]).chain(back_tied.then_some(back_part[h])).fold(FIRST_PART,f64::max);
+                    let beside = if part > FIRST_PART { part*shortest } else { 0. };
+                    let mut delta = (4.*tol/TANGENT_TIE).max(beside).min(0.25*shortest);
                     loop {
                         let back = way_at(h,false,delta);
                         let leaving: Vec<(usize,f64)> = candidates.iter().map(|&g| (g,way_at(g,true,delta))).collect();
