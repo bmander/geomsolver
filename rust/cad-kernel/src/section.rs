@@ -8,11 +8,8 @@
 //! at every station, and read exactly: its point and its surface's outward normal in space.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use super::build::Profile;
-use super::geom::{Rigid,V};
+use super::geom::V;
 use super::planar::{boolean,Chart,Op,Region,Step};
-use super::recipe::{meridian_of,refused,revolutions_tolerance,whole_turn,Named,Node,Recipe,Unread};
-use super::KernelError;
 use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
 use std::collections::BTreeMap;
 
@@ -20,23 +17,27 @@ use std::collections::BTreeMap;
 /// region in its own `(r, z)` (radius about its line, distance along it from that point), each
 /// step tagged by its profile edge (`edge_tag`); the recipe node's name, and its edges' (#212).
 #[derive(Clone,Debug)]
-struct Leaf { o: V,a: V,region: Region,name: String,edges: Vec<Vec<String>> }
+pub(crate) struct Leaf {
+    pub(crate) o: V,pub(crate) a: V,pub(crate) region: Region,pub(crate) name: String,
+    pub(crate) edges: Vec<Vec<String>> }
 
 /// A profile edge's place, loop `l` and edge `k`, as a leaf's steps carry it and `tag` packs it.
-fn edge_tag(l: usize,k: usize) -> u32 { ((l as u32) << 10) | k as u32 }
+pub(crate) fn edge_tag(l: usize,k: usize) -> u32 { ((l as u32) << 10) | k as u32 }
 
 /// What each recipe node is: a revolution (by its index among the leaves), or a body.
 #[derive(Clone,Debug)]
-enum Term { Leaf(usize),Body { stock: i64,ops: Vec<(Op,i64)> } }
+pub(crate) enum Term { Leaf(usize),Body { stock: i64,ops: Vec<(Op,i64)> } }
 
-/// A recipe of revolutions about lines parallel to its first's, ready to be cut by half-planes of
-/// that line.
+/// A solid of revolutions about lines parallel to its first's, ready to be cut by half-planes of
+/// that line: read from its B-rep (`of_boundary`) here, or from a recipe of them
+/// (`Sectioned::of`, the recipe's, which this layer does not read).
 #[derive(Clone,Debug)]
-pub struct Sectioned { pub origin: V,pub axis: V,leaves: Vec<Leaf>,nodes: Vec<(i64,Term)>,root: i64,tol: f64,
+pub struct Sectioned { pub origin: V,pub axis: V,pub(crate) leaves: Vec<Leaf>,pub(crate) nodes: Vec<(i64,Term)>,
+    pub(crate) root: i64,pub(crate) tol: f64,
     /// Read from a B-rep (`of_boundary`): each step's face, by its solid's key and its own name,
     /// at the step's place (its tag's), and, where its faces are about more than one line or part
     /// of a turn, what each half-plane is sectioned from.
-    faces: Vec<(String,String)>,cut: Option<Cut> }
+    pub(crate) faces: Vec<(String,String)>,pub(crate) cut: Option<Cut> }
 
 /// A face of a B-rep cutter of revolutions as a half-plane sections it (`Sectioned::of_boundary`):
 /// its meridian in the half-plane of its own `line` (a point of it and its direction), or, where it
@@ -48,7 +49,7 @@ struct Part { seg: super::planar::Seg,line: Option<(V,V)>,whole: bool,face: usiz
 /// A B-rep cutter sectioned at each half-plane as it is asked: its faces' parts, and the B-rep
 /// located, which tells the pieces of each that are its face.
 #[derive(Clone)]
-struct Cut { located: std::sync::Arc<crate::query::Located<'static>>,parts: Vec<Part> }
+pub(crate) struct Cut { located: std::sync::Arc<crate::query::Located<'static>>,parts: Vec<Part> }
 
 impl std::fmt::Debug for Cut {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f,"Cut {{ parts: {:?} }}",self.parts) }
@@ -77,7 +78,7 @@ fn tag(leaf: usize,l: usize,k: usize) -> u32 { ((leaf as u32+1) << 16) | edge_ta
 /// How far a meridian `region` reaches from a point `at` from its line's origin: its farthest
 /// point in `(r, z)`, read at each step's ends and seven places between (an arc's farthest point
 /// between two of them at most 8% farther), plus `at`.
-fn reach(region: &Region,at: f64) -> f64 {
+pub(crate) fn reach(region: &Region,at: f64) -> f64 {
     let far = region.loops.iter().flatten()
         .flat_map(|st| (0..=8).map(move |i| st.point(i as f64/8.)))
         .map(|p| p[0].dhypot(p[1])).fold(0.,f64::max);
@@ -90,65 +91,6 @@ fn untag(tag: u32) -> (Option<usize>,usize,usize) {
 }
 
 impl Sectioned {
-    /// The recipe read, or a `Kind::Refused` error naming why it is not of this kind.
-    pub fn of(recipe: &Recipe) -> Result<Sectioned,KernelError> {
-        let tol = revolutions_tolerance(&recipe.nodes);
-        // each node's leaf (a revolution, as placed so far)
-        // each revolution's line as placed, and the line and profile it was drawn with
-        let mut placed: BTreeMap<i64,usize> = BTreeMap::new();
-        let mut profiles: Vec<(V,V,V,V,Profile,String)> = Vec::new();
-        let mut out: Vec<(i64,Term)> = Vec::new();
-        for Named {id,name,node,..} in &recipe.nodes {
-            match node {
-                Node::Revolve {profile,origin,axis,angle} => {
-                    whole_turn(*angle,name)?;
-                    let (o,a) = (*origin,unit(*axis));
-                    profiles.push((o,a,o,a,Profile::of(profile)?,name.to_string()));
-                    placed.insert(*id,profiles.len()-1);
-                    out.push((*id,Term::Leaf(profiles.len()-1)));
-                }
-                Node::Placed {source,matrix} => {
-                    let Some(&k) = placed.get(source) else { return Err(refused(format!("`{name}` places something not a revolution"))) };
-                    let m = Rigid::from_rows(matrix);
-                    let (o,a,so,sa,p,_) = profiles[k].clone();
-                    profiles.push((m.point(o),m.vector(a),so,sa,p,name.to_string()));
-                    placed.insert(*id,profiles.len()-1);
-                    out.push((*id,Term::Leaf(profiles.len()-1)));
-                }
-                Node::Body(b) => {
-                    let mut ops = Vec::new();
-                    for ((_,list),op) in b.sets().into_iter().zip([Op::Union,Op::Cut,Op::Common]) {
-                        for x in list { ops.push((op,*x)); }
-                    }
-                    out.push((*id,Term::Body {stock:b.stock,ops}));
-                }
-                node => return Err(refused(format!("`{name}` is a {}, not a revolution",node.kind()))),
-            }
-        }
-        let Some(&(origin,axis,..)) = profiles.first() else { return Err(refused("no revolution")) };
-        let mut leaves = Vec::new();
-        for (o,a,so,sa,profile,name) in profiles {
-            // the meridian in its own (r, z), read where it was drawn: a placement is rigid, and
-            // moves only the line
-            let loops = match meridian_of(&profile,so,sa,tol,false) {
-                Ok(loops) => loops,
-                Err(Unread::Spline) => return Err(refused("a profile with a spline")),
-                Err(Unread::Crosses) => return Err(refused("a profile crossing its line")),
-                Err(Unread::OnLine) => return Err(refused("a profile on its line")),
-            };
-            let region = Region::new(loops.into_iter().enumerate()
-                .map(|(li,l)| l.into_iter().enumerate().map(|(k,seg)| Step {seg,chart:None,tag:edge_tag(li,k)}).collect()).collect());
-            // parallel to the tolerance: read as about a line parallel to the first's, each point
-            // of the revolution moves by the sine between the lines times its reach from where they
-            // are compared — a solved line is parallel to its rounding, not exactly
-            if norm(cross(a,axis))*reach(&region,norm(sub(o,origin))) > tol {
-                return Err(refused("a revolution about a line not parallel to the first's"))
-            }
-            leaves.push(Leaf {o,a,region,name,edges:profile.names.clone()});
-        }
-        Ok(Sectioned {origin,axis,leaves,nodes:out,root:recipe.root,tol,faces:Vec::new(),cut:None})
-    }
-
     /// **A cutter of revolutions read from its B-rep** (#721 F1d), not its recipe: every face of it
     /// a cylinder, cone, sphere, torus or revolution of a line or a circle about a line parallel to
     /// the first face's, or a plane square to them. Each face is read as its surface's meridian in
@@ -164,7 +106,7 @@ impl Sectioned {
     pub fn of_boundary(b: &crate::topo::Brep) -> Result<Sectioned,String> {
         use super::geom::{Curve,Surface};
         use super::planar::Seg;
-        use super::recipe::{joined,named_parts};
+        use crate::topo::{joined,named_parts};
         use crate::topo::{unwrap,EdgeCurve};
         let tol = super::geom::tolerance(b.size());
         let frame = b.faces.iter().find_map(|f| match &f.surface {

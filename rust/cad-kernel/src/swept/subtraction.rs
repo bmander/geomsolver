@@ -112,7 +112,7 @@ impl Prismatic {
             let heights = points.iter().fold([f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],p| { let h = dot(*p,n)/mm; [lo.min(h),hi.max(h)] });
             span = [span[0].min(heights[0]),span[1].max(heights[1])];
             let at = points.first().map_or([0.;3],|p| scale(*p,1./mm));
-            let name = crate::recipe::joined(&f.name);
+            let name = crate::topo::joined(&f.name);
             match reading {
                 Some(Along::Cap) => caps.push(dot(f.surface.frame().o,n)/mm),
                 Some(Along::Side) => sides.push((heights,0.,name,at)),

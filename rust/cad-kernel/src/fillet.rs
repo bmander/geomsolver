@@ -331,10 +331,10 @@ fn analytic(s: &Surface) -> bool {
 /// touching all along and refuses it as ill-conditioned. Given where the face's surface is
 /// analytic, the contact lying on it all along the run carried on past its ends; a sheet's is read
 /// on past its domain there, where its contact leaves it.
-fn canal_given(piece: &Brep,net: &Net,contacts: &[BSpline;2],surfaces: &[Surface;2]) -> Vec<super::boolean::Given> {
+fn canal_given(piece: &Brep,net: &Net,contacts: &[BSpline;2],surfaces: &[Surface;2]) -> Vec<super::topo::Given> {
     let Some(canal) = piece.faces.iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::BSpline(_,n) if **n == *net)) else { return Vec::new() };
-    (0..2).filter(|&k| analytic(&surfaces[k])).map(|k| super::boolean::Given {surfaces:[canal.clone(),surfaces[k].clone()],
+    (0..2).filter(|&k| analytic(&surfaces[k])).map(|k| super::topo::Given {surfaces:[canal.clone(),surfaces[k].clone()],
         curves:vec![Curve::BSpline(Arc::new(contacts[k].clone()))],touches:Vec::new()}).collect()
 }
 
@@ -491,7 +491,7 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
     let rad = |t: f64| radius(point_at(t));
     // each crease where the run reads it, by the edge it lies on
     let creased = creases.iter().map(|&q| walk.iter().enumerate().find_map(|(k,&(_,[a,z],back,e))| {
-        let (t,off) = super::query::nearest_on(&b.edges[e].curve,[a,z],q,q);
+        let (t,off) = super::topo::nearest_on(&b.edges[e].curve,[a,z],q,q);
         (off <= tol).then_some(k as f64+if back { (z-t)/(z-a) } else { (t-a)/(z-a) })
     }).ok_or_else(|| format!("the round of {names} creases at {q:?}, which is off its run")))
         .collect::<Result<Vec<f64>,String>>()?;

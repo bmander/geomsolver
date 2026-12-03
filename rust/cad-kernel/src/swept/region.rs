@@ -1082,7 +1082,7 @@ pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<V
                     let (poles,knots,_) = crate::cubic::fit_sampled(&sampler(region,l,k),(f0,f1),Some(((a[0],a[1]),(b[0],b[1]))),fit)
                         .ok_or_else(|| format!("`{name}`: a stretch of its swept region's boundary could \
                             not be fitted within {:.1e} mm",fit*scale))?;
-                    crate::cubic::spline_edge(&poles,&knots,&lift)
+                    crate::build::spline_edge(&poles,&knots,&lift)
                 }
             }
         }).collect()

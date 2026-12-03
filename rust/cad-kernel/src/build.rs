@@ -9,9 +9,11 @@ use crate::util::fmath::Det;
 use super::geom::{tolerance,BSpline,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use std::sync::Arc;
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
-use super::recipe::Writer;
+use written::Writer;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 mod hull;
+pub mod family;
+pub mod written;
 pub use hull::hull;
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -56,8 +58,8 @@ impl Profile {
     /// A recipe's profile as this kernel reads it (millimetres): each arc's angles as the span it
     /// turns through counter-clockwise, its normal made unit.
     #[doc(hidden)]
-    pub fn of(s: &super::recipe::Section) -> Result<Profile,String> {
-        use super::recipe::Stroke;
+    pub fn of(s: &written::Section) -> Result<Profile,String> {
+        use written::Stroke;
         let mut loops = Vec::new();
         let mut names = Vec::new();
         for l in &s.loops {
@@ -99,8 +101,8 @@ impl Profile {
     /// arcs, B-splines (their weights where rational) and trochoids, each named where it is; any
     /// other exact curve has no recipe's form.
     #[doc(hidden)]
-    pub fn section(&self,w: &Writer) -> Result<super::recipe::Section,String> {
-        use super::recipe::{Edge,Section,Stroke};
+    pub fn section(&self,w: &Writer) -> Result<written::Section,String> {
+        use written::{Edge,Section,Stroke};
         let scale = w.scale;
         let at = |p: V| w.moved(p.map(|x| x*scale));
         let mut loops = Vec::new();
@@ -1038,7 +1040,7 @@ pub fn carried(p: &Profile,carry: Carry) -> Result<Brep,String> {
 /// disc, as `canal`'s are: each ball's poles leaning off the path toward the wall's seam, which the
 /// disc's first radius vector names. Every face is named `name`. The caller's to know the tube
 /// meets itself nowhere.
-pub fn capped(tube: Brep,loops: &[Vec<super::recipe::FamilyWall>],r: f64,name: &str) -> Result<Brep,String> {
+pub fn capped(tube: Brep,loops: &[Vec<family::FamilyWall>],r: f64,name: &str) -> Result<Brep,String> {
     let [walls] = loops else { return Err("a ball's tube is one round wall".into()) };
     let [wall] = &walls[..] else { return Err("a ball's tube is one round wall".into()) };
     let [first,..,last] = &wall.nodes[..] else { return Err("a ball's tube has no stations".into()) };
@@ -1688,4 +1690,13 @@ fn bounded_by((lo,hi): super::geom::Box3,surface: &Surface) -> Result<Brep,Strin
         }
         _ => return Err(format!("a piece kept within a {}",surface.kind())),
     })
+}
+
+/// The same cubic as an edge of a profile this kernel sweeps (`build::ProfileEdge`), its poles lifted
+/// into space (millimetres).
+pub(crate) fn spline_edge(poles: &[(f64,f64)],knots: &[f64],lift: &dyn Fn((f64,f64)) -> [f64;3])
+    -> Result<ProfileEdge,String> {
+    let b = crate::nurbs::BSpline::new(crate::cubic::DEGREE,knots.to_vec(),poles.iter().map(|&c| lift(c)).collect())
+        .map_err(|m| format!("profile: {m}"))?;
+    Ok(ProfileEdge::Spline(std::sync::Arc::new(b)))
 }

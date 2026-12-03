@@ -703,7 +703,7 @@ pub(crate) fn moves(points: &[[f64;3]]) -> (Trajectory,[f64;2]) {
 /// against membership as it is built.
 #[test]
 fn a_ball_end_mill_run_over_valleys_and_a_hill_takes_what_its_lower_envelope_leaves() {
-    use gcs_core::brep::swept::closed::cut_from;
+    use gcs_core::brep::graph::cut_from;
     let r = 2.;
     let plate = block([-20.,-10.,-20.],[30.,10.,0.]);
     let tips = [[-5.,0.,-10.],[0.,0.,-12.],[5.,0.,-9.],[10.,0.,-11.],[15.,0.,-11.5]];

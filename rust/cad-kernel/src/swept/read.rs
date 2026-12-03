@@ -30,7 +30,7 @@
 use crate::util::fmath::Det;
 use crate::geom::{Curve,Frame,Surface,Uv};
 use crate::query::{Located,Place};
-use crate::recipe::joined;
+use crate::topo::joined;
 use crate::topo::{unwrap,Brep,EdgeCurve,Face};
 use crate::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
 use super::surface::{Meridian,RevolvedSurface};

@@ -66,7 +66,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   (`swept::generating`), the cutter sectioned at its stations (`swept::cutter`) and its contact
   curves traced into a sheet (`swept::trace`); `Family::normal_velocity` says the kernel's
   `Uncharted` in the drawing's words, and `SweepContacts::chart` hands the tracer the lowered
-  motion and the roll.  So is a ball's tube (`swept::canal`), its rows typed (`canal::Row`,
+  motion and the roll.  So is a ball's tube (`canal`), its rows typed (`canal::Row`,
   `Seen`), and the ball read from the tool's B-rep (`canal::ball`, #721 F1c); `solid::canal`
   gates the tube against the sweep's field and says its refusals.  So are the planar classes' readings: a closed curve's inner
   envelope under a planar motion (`swept::planar`) and the region a planar tool sweeps

@@ -14,32 +14,15 @@ use std::collections::BTreeMap;
 type Built = Result<Brep,KernelError>;
 
 mod node;
-mod writer;
 pub mod plan;
-pub use node::{Body,Corner,Edge,Family,FamilyWall,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,Section,SewnPiece,Spine,Stroke,Swept,Use};
-pub use writer::Writer;
-
-/// Between a face's solid and its own name while a recipe is built (`build`, `meridian`,
-/// `solid::exact`): the solid half keyed as `document::operand_primitives` keys it, the face half
-/// as its primitive names it (`pocket` and `near`). A placement renames the solid half and leaves
-/// the face half alone, and neither half may hold it.
-pub(crate) const NAMED: char = '\u{1}';
-
-/// The key of a face's solid and its own name, as a recipe's build names it (`NAMED`): the whole
-/// name and nothing where it was not built so.
-pub fn named_parts(name: &str) -> (&str,&str) { name.split_once(NAMED).unwrap_or((name,"")) }
-
-/// A face's name as a build named it in two halves (`NAMED`), the two joined by a dot: the name
-/// every reader of a B-rep's faces knows it by (`mill.bottom`).
-pub fn joined(name: &str) -> String {
-    match named_parts(name) {
-        (of,"") => of.to_string(),
-        (of,face) => format!("{of}.{face}"),
-    }
-}
-
-/// A face's name under its solid's key (`NAMED`), the inverse of `named_parts`.
-pub fn name_under(key: &str,face: &str) -> String { format!("{key}{NAMED}{face}") }
+mod sectioned;
+pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use};
+// a profile as written, a face family's walls and a face's name in two halves are what `build`
+// takes and makes (#1079): the recipe names them as it always did
+pub use crate::build::written::{Edge,Section,Stroke,Writer};
+pub use crate::build::family::{Family,FamilyWall,Spine};
+pub(crate) use crate::build::family::walls;
+pub use crate::topo::{joined,name_under,named_parts};
 
 /// One node of a recipe built from the nodes before it; `Err` names what this kernel does not
 /// build yet.
@@ -285,26 +268,7 @@ fn sewn_node(pieces: &[SewnPiece],tol: f64) -> Built {
 }
 
 /// A `family` node: each wall's sheet over the pieces of its interval, the solid they bound.
-fn family_node(f: &Family) -> Built { Ok(super::family::family(&walls(f)?,f.vanish,f.carry)?) }
-
-/// A family's walls, each loop's, every sheet over the family's one set of stations.
-fn walls(f: &Family) -> Result<Vec<Vec<super::family::Wall>>,String> {
-    use super::family::{Sheet,Stations,Wall};
-    let stations = std::sync::Arc::new(Stations::new(f.spans.clone(),f.at.clone())?);
-    f.loops.iter().map(|l| l.iter().map(|w| Ok(Wall {
-        sheet:std::sync::Arc::new(Sheet::new(w.run.clone(),stations.clone(),w.nodes.clone(),w.closed)?),name:w.name.clone()}))
-        .collect()).collect()
-}
-
-/// The solid a family's walls bound, with its end caps (`family::family`), or, where its section
-/// comes back to itself, closed on itself with none (`family::ring`, a ball's tube along a closed
-/// path).
-pub(crate) fn family_solid(f: &Family,ring: bool) -> Result<Brep,String> {
-    let walls = walls(f)?;
-    if !ring { return super::family::family(&walls,f.vanish,f.carry) }
-    let [w] = &walls[..] else { return Err("a ring of a face family is one loop".into()) };
-    super::family::ring(w)
-}
+fn family_node(f: &Family) -> Built { Ok(super::build::family::family(&walls(f)?,f.vanish,f.carry)?) }
 
 /// A `through` node: a prism spanning its sources' material along the profile's normal (their
 /// `bounds` enclose it, issue #59), padded as the native host pads it.
@@ -993,4 +957,38 @@ pub fn region_profile(
             weights:(w != 1.).then(|| vec![1.,w,1.]),periodic:false})),
     }).collect()).collect();
     Profile {origin,normal,loops,names}
+}
+
+/// The centres of the spheres the recipe's revolutions make where they are on the axis: the
+/// slicings a bevel gear's end spheres suggest (mm).
+pub fn sphere_centres(recipe: &Recipe,frame: crate::swept::sector::Frame,size: f64) -> Vec<V> {
+    use crate::util::space::{cross,distance,dot,norm,scale,sub};
+    let on_axis = |p: V| { let d = sub(p,frame.origin); norm(sub(d,scale(frame.axis,dot(d,frame.axis)))) <= 1e-6*size };
+    let mut centres: Vec<V> = Vec::new();
+    for named in &recipe.nodes {
+        let &Node::Revolve {ref profile,origin: o,axis: a,..} = &named.node else { continue };
+        // a circle about a point of the revolution's own axis turns into a sphere about it
+        let on_revolution = |p: V| norm(cross(sub(p,o),a)) <= 1e-6*size*norm(a);
+        for edge in profile.loops.iter().flatten() {
+            let Stroke::Circle {center: c,..} = edge.shape else { continue };
+            if on_revolution(c) && on_axis(c) && !centres.iter().any(|&k| distance(k,c) <= 1e-6*size) { centres.push(c); }
+        }
+    }
+    centres
+}
+
+/// The blank of `recipe` as its meridian region turned once from the half-plane along `seam`, or
+/// by its Booleans turned about the axis till its seams lie there.
+pub fn blank_from(recipe: &Recipe,origin: V,axis: V,seam: V) -> Result<Brep,String> {
+    use crate::util::space::{cross,norm,sub};
+    match recipe.meridian(seam) {
+        Ok((b,o,a)) => {
+            if norm(cross(a,axis)) > 1e-9 || norm(cross(sub(o,origin),axis)) > 1e-6 {
+                return Err("the blank's meridian is about another line than the indexing's".into())
+            }
+            Ok(b)
+        }
+        Err(e) if e.kind == Kind::Refused => crate::swept::sector::turned_to(&recipe.build()?,origin,axis,seam),
+        Err(e) => Err(e.into()),
+    }
 }

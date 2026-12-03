@@ -971,3 +971,7 @@ impl Bound {
         }
     }
 }
+
+/// The constant twist `path` is, where it is one that moves something: a turn of no ratio and no
+/// advance has no characteristic.
+pub(crate) fn twist_of(path: &Trajectory) -> Option<Screw> { path.screw().filter(|s| s.ratio != 0. || s.advance != 0.) }

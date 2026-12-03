@@ -29,7 +29,7 @@
 //! meets the wall it runs on into along a rim.
 //!
 //! The candidates are those walls and **the tool at each end of the roll**. What is known of their
-//! meetings is given (`boolean::Given`): two walls sharing an end, that end's path, a rail of both;
+//! meetings is given (`topo::Given`): two walls sharing an end, that end's path, a rail of both;
 //! a wall and the one it runs on into past an instant, its rim there; and each wall's whole meeting
 //! with each face of the tool at either end (`contacts::pose_meeting`, read in its own parameters,
 //! its rim there where it touches the face its section lies on: a chord touching its face, a stretch
@@ -114,7 +114,7 @@ fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shal
             }
         }
     }
-    if crate::debug() { eprintln!("general: beside rails from {:?}: {} seeds {:?}",rails.first().and_then(|r| crate::query::curve_domain(r).map(|d| r.point(d[0]))),seeds.len(),seeds) }
+    if crate::debug() { eprintln!("general: beside rails from {:?}: {} seeds {:?}",rails.first().and_then(|r| crate::geom::curve_domain(r).map(|d| r.point(d[0]))),seeds.len(),seeds) }
     if seeds.is_empty() { return Vec::new() }
     // (each seed met on its own, one already on a branch met skipped: where the march in space is
     // refused — two fans all but tangent, the cube tumbling 75°, meeting at 0.02° where the branch
@@ -137,10 +137,10 @@ fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shal
         }
     }
     let kept: Vec<Curve> = traced.into_iter().filter(|c| {
-        let Some([t0,t1]) = crate::query::curve_domain(c) else { return false };
+        let Some([t0,t1]) = crate::geom::curve_domain(c) else { return false };
         (0..=16).any(|k| off_rails(c.point(t0+(t1-t0)*k as f64/16.)))
     }).collect();
-    if crate::debug() { for c in &kept { let d = crate::query::curve_domain(c).unwrap_or([0.,1.]); eprintln!("general: beside a rail, a {} from {:?} to {:?}",c.kind(),c.point(d[0]),c.point(d[1])) } }
+    if crate::debug() { for c in &kept { let d = crate::geom::curve_domain(c).unwrap_or([0.,1.]); eprintln!("general: beside a rail, a {} from {:?} to {:?}",c.kind(),c.point(d[0]),c.point(d[1])) } }
     kept
 }
 
@@ -165,7 +165,7 @@ fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
     ended_on(c,a,b,tol,"where the walls touch",&|p: V| {
         let reach = reach(sa,sb,p,tol);
         rails.iter().find_map(|r| {
-            let [r0,r1] = crate::query::curve_domain(r)?;
+            let [r0,r1] = crate::geom::curve_domain(r)?;
             let f = r.inverse(p);
             if distance(r.point(f),p) > reach { return None }
             // the sine of the walls' angle, signed along the rail
@@ -204,7 +204,7 @@ fn completed(c: Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[[f64;
             more.extend(end);
             continue
         }
-        let Some([t0,t1]) = crate::query::curve_domain(&c) else { break };
+        let Some([t0,t1]) = crate::geom::curve_domain(&c) else { break };
         // where the branch passes nearest the corner: read at points along it, then by its inverse
         let n = 512;
         let tq = (0..=n).map(|k| t0+(t1-t0)*k as f64/n as f64).min_by(|x,y| distance(c.point(*x),q).total_cmp(&distance(c.point(*y),q))).unwrap();
@@ -233,7 +233,7 @@ fn completed(c: Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[[f64;
             }
         }
         if distance(c.point(tc.clamp(t0,t1)),q) <= ON*tol { continue }
-        let Some([k0,k1]) = crate::query::curve_domain(&c) else { break };
+        let Some([k0,k1]) = crate::geom::curve_domain(&c) else { break };
         let p = [c.point(k0),c.point(k1)].into_iter().min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap();
         match carried(sa,sb,boxes,p,q,tol) {
             Some(m) => {
@@ -280,7 +280,7 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[
     use crate::query::Place;
     use crate::tolerant::ON_CURVE;
     let Curve::BSpline(spline) = c else { return None };
-    let [t0,t1] = crate::query::curve_domain(c)?;
+    let [t0,t1] = crate::geom::curve_domain(c)?;
     let (tq,gap) = nearest_along(c,[t0,t1],q);
     if gap > REACHED*size { return None }
     let walls: [(&Brep,&Surface);2] = [(&located[0].b,sa),(&located[1].b,sb)];
@@ -423,7 +423,7 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[
         let e = if distance(c.point(t0),q) <= distance(c.point(t1),q) { c.point(t0) } else { c.point(t1) };
         if distance(e,q) <= distance(p,q) { return None }
         let m = carried(sa,sb,boxes,e,p,tol)?;
-        let [m0,m1] = crate::query::curve_domain(&m)?;
+        let [m0,m1] = crate::geom::curve_domain(&m)?;
         if !(0..=16).all(|j| { let x = m.point(m0+(m1-m0)*j as f64/16.); (0..2).all(|k| place(k,x) != Place::Out) }) {
             declined("the march on to it out of a wall's faces");
             return None
@@ -749,7 +749,7 @@ fn changed(signed: impl Fn(f64) -> f64,f: f64,[lo,hi]: [f64;2]) -> Option<f64> {
 /// (`BSpline::segment`, a trace at its points).
 fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn Fn(V) -> Option<(V,&'r Curve)>) -> Curve {
     for high in [false,true] {
-        let Some([t0,t1]) = crate::query::curve_domain(&c) else { return c };
+        let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return c };
         let p = c.point(if high { t1 } else { t0 });
         let Some((q,r)) = touch(p) else { continue };
         let q = corner_on(a,b,r,q,distance(p,q),tol).unwrap_or(q);
@@ -1137,7 +1137,7 @@ struct Strip { span: [f64;2],sides: [Side;2] }
 /// **The candidates of the closed solid `tool` sweeps under `path` over `roll`** (see the module):
 /// each bearer of pieces of the contact, its strips — each piece over each stretch of the roll its
 /// shape holds — its faces, and the tool at either end; with what is known of their meetings.
-pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<(Vec<Brep>,Vec<crate::boolean::Given>),Unbuilt> {
+pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<(Vec<Brep>,Vec<crate::topo::Given>),Unbuilt> {
     candidates_within(tool,path,roll,tol,None).map(|(c,g,_)| (c,g))
 }
 
@@ -1151,8 +1151,8 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
 /// Whether any face or edge was so left out is said beside the candidates: where one was, they are
 /// the sweep's only within the shell, and a trim of them is asked nowhere else.
 pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<(V,[f64;2])>)
-    -> Result<(Vec<Brep>,Vec<crate::boolean::Given>,bool),Unbuilt> {
-    use crate::boolean::Given;
+    -> Result<(Vec<Brep>,Vec<crate::topo::Given>,bool),Unbuilt> {
+    use crate::topo::Given;
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = tool.size();
     let exact = crate::family::EXACT*size.max(1.);
@@ -1505,7 +1505,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                 };
                 // (each piece of a branch beside a corner ended on the same rail gives the rail's
                 // stretch to the corner again: given once)
-                let same = |x: &Curve,y: &Curve| match (crate::query::curve_domain(x),crate::query::curve_domain(y)) {
+                let same = |x: &Curve,y: &Curve| match (crate::geom::curve_domain(x),crate::geom::curve_domain(y)) {
                     (Some([x0,x1]),Some([y0,y1])) => [0.,0.5,1.].iter().all(|&f| x.point(x0+(x1-x0)*f) == y.point(y0+(y1-y0)*f)),
                     _ => false,
                 };
@@ -1519,12 +1519,12 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             } else {
                 for (a,sa) in pieces(x) { for (b,sb) in pieces(y) {
                     let met = beside(a,sa,b,sb);
-                    if crate::debug() { for c in &met { let d = crate::query::curve_domain(c).unwrap_or([0.,1.]); eprintln!("general: given between bearers {bi} and {bj}, run by run: {} from {:?} to {:?}",c.kind(),c.point(d[0]),c.point(d[1])) } }
+                    if crate::debug() { for c in &met { let d = crate::geom::curve_domain(c).unwrap_or([0.,1.]); eprintln!("general: given between bearers {bi} and {bj}, run by run: {} from {:?} to {:?}",c.kind(),c.point(d[0]),c.point(d[1])) } }
                     if !met.is_empty() { per_run.push(Given {surfaces:[sa.clone(),sb.clone()],curves:met,touches:Vec::new()}) }
                 } }
             }
         }
-        if crate::debug() { for c in &curves { eprintln!("general: given between bearers {bi} and {bj}: {} from {:?} to {:?}",c.kind(),crate::query::curve_domain(c).map(|d| c.point(d[0])),crate::query::curve_domain(c).map(|d| c.point(d[1]))) } }
+        if crate::debug() { for c in &curves { eprintln!("general: given between bearers {bi} and {bj}: {} from {:?} to {:?}",c.kind(),crate::geom::curve_domain(c).map(|d| c.point(d[0])),crate::geom::curve_domain(c).map(|d| c.point(d[1]))) } }
         let given = (!curves.is_empty() || of_face).then(|| Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches:Vec::new()});
         Ok((given,per_run))
     });
@@ -1586,7 +1586,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         if crate::debug() && !curves.is_empty() {
             let what = match br.of { Bears::Edge(x) => format!("edge {x}"),Bears::Face {face,..} => format!("face {face}") };
             eprintln!("general: bearer {} ({what}) meets the tool's face {fi} at end {e}{}: {:?}",held[k],if touch.is_some() { ", touching" } else { "" },
-                curves.iter().map(|c| { let d = crate::query::curve_domain(c).unwrap_or([0.,0.]); (c.kind(),c.point(d[0]),c.point(d[1])) }).collect::<Vec<_>>());
+                curves.iter().map(|c| { let d = crate::geom::curve_domain(c).unwrap_or([0.,0.]); (c.kind(),c.point(d[0]),c.point(d[1])) }).collect::<Vec<_>>());
         }
         Given {surfaces:[surfaces[k].clone(),f.surface.clone()],curves,touches:Vec::new()}
     });
@@ -1639,7 +1639,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                 }
                 if crate::debug() && !curves.is_empty() {
                     eprintln!("general: bearer {} meets face {fi} posed where it slides, at {s0}: {:?}",held[k],
-                        curves.iter().map(|c| { let d = crate::query::curve_domain(c).unwrap_or([0.,0.]); (c.kind(),c.point(d[0]),c.point(d[1])) }).collect::<Vec<_>>());
+                        curves.iter().map(|c| { let d = crate::geom::curve_domain(c).unwrap_or([0.,0.]); (c.kind(),c.point(d[0]),c.point(d[1])) }).collect::<Vec<_>>());
                 }
                 Given {surfaces:[surfaces[k].clone(),f.surface.clone()],curves,touches:Vec::new()}
             });
@@ -1751,7 +1751,7 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
                     handle(sheet,at,u,start,[out[g].0[0],out[h].0[1]],tol).map(|c| (start.unwrap_or(p),c))
                 }).collect();
                 if !handles.is_empty() {
-                    let ends = |c: &Curve| { let d = crate::query::curve_domain(c).unwrap_or([0.,1.]); [c.point(d[0]),c.point(d[1])] };
+                    let ends = |c: &Curve| { let d = crate::geom::curve_domain(c).unwrap_or([0.,1.]); [c.point(d[0]),c.point(d[1])] };
                     met.retain(|c| !ends(c).iter().any(|&e| handles.iter().any(|(p,_)| distance(*p,e) <= crate::tolerant::ON_CURVE*tol)));
                     met.extend(handles.into_iter().map(|(_,c)| c));
                 }
@@ -1778,8 +1778,8 @@ fn run_walls(b: &Brep,runs: &[([f64;2],Surface)]) -> Vec<(Brep,Surface)> {
 /// candidate per run, and each meeting given of its whole wall given of each run (`on_run`); with
 /// `per_run`, the meetings found run by run, joined to their runs' meetings.
 fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split: &[Option<Runs>],surfaces: &[Surface],
-    given: Vec<crate::boolean::Given>,per_run: Vec<crate::boolean::Given>,tol: f64) -> Result<(Vec<Brep>,Vec<crate::boolean::Given>),Unbuilt> {
-    use crate::boolean::Given;
+    given: Vec<crate::topo::Given>,per_run: Vec<crate::topo::Given>,tol: f64) -> Result<(Vec<Brep>,Vec<crate::topo::Given>),Unbuilt> {
+    use crate::topo::Given;
     if split.iter().all(Option::is_none) { return Ok((breps,given)) }
     // (each run a candidate of its own: a candidate is one sheet, its faces never met with one
     // another, and two runs that cross are met as two candidates are)
@@ -1864,7 +1864,7 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
 /// kind kept whole where any point of it is on the wall.
 fn on_wall(c: &Curve,wall: &Surface,tol: f64) -> Vec<Curve> {
     const LOOKS: usize = 64;
-    let Some([t0,t1]) = crate::query::curve_domain(c) else { return vec![c.clone()] };
+    let Some([t0,t1]) = crate::geom::curve_domain(c) else { return vec![c.clone()] };
     let on = |t: f64| { let p = c.point(t); distance(wall.point(wall.inverse(p)),p) <= 1e3*tol };
     let pieces = super::shadow::stretches(&on,[t0,t1],LOOKS);
     if pieces == [[t0,t1]] { return vec![c.clone()] }

@@ -41,6 +41,7 @@
 #[doc(hidden)] pub mod build;
 #[doc(hidden)] pub mod sew;
 #[doc(hidden)] pub mod props;
+#[doc(hidden)] pub mod fit;
 #[doc(hidden)] pub mod step;
 #[doc(hidden)] pub mod step_check;
 #[doc(hidden)] pub mod step_file;
@@ -64,6 +65,7 @@
 #[doc(hidden)] pub mod contact;
 #[doc(hidden)] pub mod cubic;
 #[doc(hidden)] pub mod swept;
+#[doc(hidden)] pub mod canal;
 #[doc(hidden)] pub mod offset;
 #[doc(hidden)] pub mod defeature;
 #[doc(hidden)] pub mod draft;
@@ -88,10 +90,11 @@ pub(crate) mod traced;
 #[doc(inline)] pub use build::{ball_section,block,canal,capped,cone,cut_before,disc,drafted,
     ellipsoid,face,grid_sheet,hull,kept,kept_by_solid,lofted,offset as offset_profile,prism,revolve,
     screwed,sheet,sphere,square,torus,tube,Profile,ProfileEdge};
-#[doc(inline)] pub use family::{family,Run,Sheet,Stations,Wall,NODES};
+#[doc(inline)] pub use family::{Run,Sheet,Stations,Wall,NODES};
+#[doc(inline)] pub use build::family::family;
 #[doc(inline)] pub use recipe::FamilyWall;
 // Booleans, sewing and local edits
-#[doc(inline)] pub use boolean::{combined,combined_known,glued,split,Known,Op};
+#[doc(inline)] pub use boolean::{combined_known,glued,split,Known,Op};
 #[doc(inline)] pub use sew::sewn;
 #[doc(inline)] pub use defeature::deleted;
 // rounds and chamfers
@@ -108,7 +111,7 @@ pub(crate) mod traced;
     Trajectory,Twist};
 #[doc(inline)] pub use util::interval::{Error as IntervalError,Interval};
 // the solid graph a program writes, and what refuses it
-#[doc(inline)] pub use graph::{Operand,Solid};
+#[doc(inline)] pub use graph::{combined,Operand,Solid};
 #[doc(inline)] pub use recipe::plan::{Mode,Refusal,Why};
 #[doc(inline)] pub use swept::closed::Unbuilt;
 
@@ -123,9 +126,9 @@ pub mod region {
 /// **Solids swept by a tool under a motion**: the general sweep (a node of the solid graph), the
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 pub mod sweeps {
-    #[doc(inline)] pub use crate::swept::sweep;
-    #[doc(inline)] pub use crate::swept::closed::{closed,cut_from,ring,ring_cut_from,slid};
-    #[doc(inline)] pub use crate::swept::canal::{ball,tube,Tube,Why};
+    #[doc(inline)] pub use crate::graph::{cut_from,sweep};
+    #[doc(inline)] pub use crate::swept::closed::{closed,ring,ring_cut_from,slid};
+    #[doc(inline)] pub use crate::canal::{ball,tube,Tube,Why};
 }
 
 /// **STEP files** (ISO 10303-21): a B-rep written as AP214, and the solids of an AP203, AP214 or

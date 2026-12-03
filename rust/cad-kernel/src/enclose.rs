@@ -51,6 +51,8 @@
 //!   bound is known (a sheet) or the two all but touch, its own error bound — its points over the
 //!   stretch, grown by the chords between them — measured, not proved, and said so
 //!   (`Patch::proved` false), so a reading through it is profiled as measured.
+#[allow(unused_imports)]
+use crate::util::fmath::Det;
 use crate::geom::{Blend,Carry,Curve,Frame,SheetCut,Surface,Traced,V};
 use crate::geom::{include,widen,Box3,EMPTY};
 use crate::nurbs::{blossom,span,BSpline,Net,MAX_DEGREE};
@@ -850,7 +852,7 @@ impl Enclosed<1> for Traced {
         let m = self.pts.len()-1;
         // (a surface whose normal's turning has no bound in closed form, a sheet's, proves no piece:
         // the whole stretch measured at once, not piece by piece)
-        let bounded = |s: &Surface| crate::ssi::curvature_bounded(s);
+        let bounded = |s: &Surface| curvature_bounded(s);
         if m == 0 || !(a.is_finite() && b.is_finite()) || !bounded(&self.a) || !bounded(&self.b) { return traced_measured(self,[a,b]) }
         // a closed trace's stretch reaching once round or more is every stretch
         if self.closed && b-a >= m as f64 {
@@ -887,7 +889,7 @@ fn traced_wholes(tr: &Traced) -> &Vec<Patch<1>> {
 /// image) times `r` — by the mean value, no gradient within the ball stands farther from it.
 /// `None` on any other surface, or where the ball reaches an axis, a centre or a focus.
 fn turn_within(s: &Surface,p: V,r: f64) -> Option<(V,f64)> {
-    let k = crate::ssi::curvature_bound(s,p,r)?;
+    let k = curvature_bound(s,p,r)?;
     let n = crate::util::space::normalised(s.side(p).1)?;
     let w = k*r+4.*f64::EPSILON;
     w.is_finite().then_some((n,w))
@@ -1437,4 +1439,38 @@ pub(crate) fn conic_at(f: &Frame,a: f64,b: f64,th: Iv) -> (I3,I3) {
 pub(crate) fn scalar(degree: usize,knots: &[f64],c: &[f64],t: [f64;2],rate: bool) -> (Iv,Iv) {
     let (v,d) = spline::<1>(degree,knots,c.len(),&|i| [Iv::point(c[i])],[t[0].min(t[1]),t[0].max(t[1])],rate);
     (v[0],d[0])
+}
+
+/// Whether `curvature_bound` bounds a surface of this kind anywhere (a sheet's normal turns by no
+/// bound in closed form).
+pub(crate) fn curvature_bounded(s: &Surface) -> bool {
+    match s {
+        Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => true,
+        Surface::Affine(m) => m.quadric.is_some(),
+        _ => false,
+    }
+}
+
+/// A bound on the size of an analytic surface's `implicit`'s Hessian over the ball about `p` of
+/// radius `r` — the curvature of its level sets, the inverse of the distance to where they focus —
+/// or none where the ball reaches that focus (an axis, a centre, a torus's core circle).
+pub(crate) fn curvature_bound(s: &Surface,p: V,r: f64) -> Option<f64> {
+    let [x,y,z] = s.frame().local(p);
+    let rho = x.dhypot(y);
+    let over = |d: f64| (d > 0.).then(|| 1./d);
+    match *s {
+        Surface::Plane(_) => Some(0.),
+        Surface::Sphere(..) => over(rho.dhypot(z)-r),
+        // the level sets of a convex quadric's distance (an ellipsoid's, an elliptic cylinder's) are
+        // its parallels, which turn no faster than `1 / (ρ + d)` at a distance `d` off it, `ρ` its
+        // least radius of curvature (inside, a ball of that radius rolls freely, so its medial axis
+        // is no nearer); any other image's is not bounded here
+        Surface::Affine(ref m) => if m.quadric.is_some() { over(s.feature()+s.implicit(p)-r) } else { None },
+        // a cone's implicit is cos α times ρ less a linear part: ρ's curvature at most
+        Surface::Cylinder(..) | Surface::Cone(..) => over(rho-r),
+        // the distance to the core circle in the meridian half-plane, which turns with ρ
+        Surface::Torus(_,big,_) => Some(over((rho-big).dhypot(z)-r)?+over(rho-r)?),
+        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            | Surface::Offset(..) | Surface::Tube(..) => None,
+    }
 }

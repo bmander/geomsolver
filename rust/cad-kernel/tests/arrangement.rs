@@ -475,7 +475,7 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
 /// in closed form too: the same cells and vertices, the touch a tangency of the two.
 #[test]
 fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::build::{Profile,ProfileEdge};
     use cad_kernel::ssi::{intersect,Ssi};
     use cad_kernel::util::space::distance;
@@ -551,7 +551,7 @@ fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
 /// was laid, the torus was parted along half its rim and a piece of it reached round the rest.
 #[test]
 fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
     let line = Curve::Line {p:[0.;3],d:[1.,0.,0.]};
@@ -602,7 +602,7 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
 #[test]
 fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
     use cad_kernel::util::space::distance;
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
     let mut sheet = Brep::default();
@@ -664,7 +664,7 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
 /// own (`swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands`).
 #[test]
 fn a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame() {
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::topo::EdgeCurve;
     let ring = cad_kernel::build::torus([0.;3],[0.,0.,1.],2.,0.5).unwrap();
@@ -711,7 +711,7 @@ fn a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame() {
 /// `swept/tumbling-torus` at any spelling but one of its observer's origin).
 #[test]
 fn a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step_in() {
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Surface};
     use cad_kernel::nurbs::Net;
     let (a,l) = (-2e-4,1.6);
@@ -746,7 +746,7 @@ fn a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step
 /// rounding, and the cone, parting nothing, leaves the drum and the rest of the box.
 #[test]
 fn an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends() {
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::Curve;
     use cad_kernel::nurbs::Net;
     use cad_kernel::util::space::distance;
@@ -793,7 +793,7 @@ fn an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends() {
 /// parts the box in two with the sheet left in one of them.
 #[test]
 fn an_edge_leaving_a_point_of_a_given_meeting_and_hugging_the_face_is_read_at_its_end() {
-    use cad_kernel::boolean::{arrangement_given,Given};
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::Curve;
     use cad_kernel::nurbs::{BSpline,Net};
     use cad_kernel::topo::EdgeCurve;

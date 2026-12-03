@@ -7,7 +7,6 @@
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{conjugate_bounds,hull,Box3,Carry,Curve,Frame,Rigid,Surface,Traced,Uv,V};
-use super::topo::{reverse_loop,Brep,EdgeCurve,Pcurve};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 
@@ -125,7 +124,7 @@ impl UvMap {
     /// Each parameter scaled about nothing.
     fn scaled(su: f64,sv: f64) -> UvMap { UvMap {m:[[su,0.],[0.,sv]],t:[0.;2]} }
     /// As a map of space about the plane `z = 0` (a pcurve's points), `z` kept.
-    fn spatial(&self) -> Affine {
+    pub(crate) fn spatial(&self) -> Affine {
         let m = self.m;
         Affine {m:[[m[0][0],m[0][1],0.],[m[1][0],m[1][1],0.],[0.,0.,1.]],t:[self.t[0],self.t[1],0.]}
     }
@@ -524,69 +523,6 @@ fn conic(a: &Affine,o: V,p: V,q: V) -> (Curve,[f64;2]) {
     // `τ` held to a turn from where `t = 0` falls (a blend's edge's run; an edge's own is held to
     // its first period by `Brep::mapped`)
     (c,[1.,(-phi).rem_euclid(TAU)])
-}
-
-impl Brep {
-    /// **Every geometric position carried by the affine map `a`** (`a` invertible): each vertex
-    /// mapped, each edge's curve its image (`Curve::mapped`) run over its image's parameters, each
-    /// face's surface its image (`Surface::mapped`) with its pcurves carried onto the parameters
-    /// that image is read in. A map reversing space turns which way a loop walks about the material,
-    /// so every loop is walked the other way round; and a face's sense against its surface's normal
-    /// follows where the normal's image (`M⁻ᵀ`, times the sign of `det M` and of the parameters'
-    /// map) points the other way. Every edge is still used once each way, and tolerances grow by
-    /// the greatest stretch.
-    pub fn mapped(&self,a: &Affine) -> Brep {
-        let mut b = self.clone();
-        // (what was known of its surfaces' meetings left behind: an image is searched for)
-        b.given.clear();
-        let grow = a.stretches()[2];
-        for v in &mut b.vertices { v.p = a.point(v.p); v.tol *= grow; }
-        let mut runs = vec![[1.,0.];b.edges.len()];
-        for (k,e) in b.edges.iter_mut().enumerate() {
-            e.tol *= grow;
-            if let EdgeCurve::Curve(c) = &e.curve {
-                let (c,mut run) = c.mapped(a);
-                // a closed curve's edge started within its first period, as the kernel reads one
-                if let Some(per) = c.period() { run[1] -= per*((run[0]*e.t[0]+run[1])/per).floor(); }
-                e.curve = EdgeCurve::Curve(c);
-                e.t = e.t.map(|t| run[0]*t+run[1]);
-                runs[k] = run;
-            }
-        }
-        let reversing = a.det() < 0.;
-        for f in &mut b.faces {
-            let (surface,phi) = f.surface.mapped(a);
-            f.surface = surface;
-            if reversing != (phi.det() < 0.) { f.reversed = !f.reversed; }
-            for l in &mut f.loops {
-                for c in l.iter_mut() {
-                    c.pcurve = match &c.pcurve {
-                        Pcurve::Line {a,b} => Pcurve::Line {a:phi.apply(*a),b:phi.apply(*b)},
-                        Pcurve::Inverse {a,b} => Pcurve::Inverse {a:phi.apply(*a),b:phi.apply(*b)},
-                        Pcurve::Curve(pc) => Pcurve::Curve(Arc::new(rerun(pc,&phi,runs[c.edge as usize]))),
-                    };
-                }
-                if reversing { *l = reverse_loop(std::mem::take(l)); }
-            }
-        }
-        b
-    }
-}
-
-/// A pcurve's curve with its points carried by `phi` and read at its edge's new parameter
-/// `α t + β`: `C'(α t + β) = φ(C(t))`. The image of its points (`Curve::mapped`) run anew, exactly
-/// where it is a spline (its knots moved) or needs no running anew, else wrapped.
-fn rerun(pc: &Curve,phi: &UvMap,[al,be]: [f64;2]) -> Curve {
-    let (c,[a1,b1]) = pc.mapped(&phi.spatial());
-    // `C'(t') = c(r₀ t' + r₁)`
-    let (r0,r1) = (a1/al,b1-a1*be/al);
-    if (r0-1.).abs() <= 1e-15 && r1.abs() <= 1e-15*(1.+be.abs()) { return c }
-    match c {
-        Curve::BSpline(ref b) => Curve::BSpline(Arc::new(super::nurbs::BSpline {knots:b.knots.iter().map(|k| (k-r1)/r0).collect(),..(**b).clone()})),
-        // `m.map(m.of((r₀ t' + r₁ − β₀) / α₀))`
-        Curve::Affine(ref m) => Curve::Affine(Arc::new(MappedCurve::new(m.map,m.of.clone(),[m.at[0]/r0,(m.at[1]-r1)/r0]))),
-        other => Curve::Affine(Arc::new(MappedCurve::new(Affine::IDENTITY,other,[1./r0,-r1/r0]))),
-    }
 }
 
 /// **The point of an ellipsoid nearest `q`**: `q` in the ellipsoid's own frame, `e` its semi-axes

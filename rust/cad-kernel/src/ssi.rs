@@ -10,6 +10,7 @@
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Carry,Curve,Frame,Rigid,Surface,V};
+use super::enclose::curvature_bound;
 use super::plane2;
 use crate::util::interval::{Iv,Jet};
 use crate::util::space::{add,cross,distance,dot,norm,scale,segment_distance,sub,unit};
@@ -539,7 +540,7 @@ fn sheet_cylinder(s: &Surface,tol: f64) -> Option<Surface> {
 fn nets_in_one_plane(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: f64) -> bool {
     let positive = |n: &super::nurbs::Net| n.weights.as_ref().is_none_or(|w| w.iter().flatten().all(|&x| x > 0.));
     let poles: Vec<V> = m.poles.iter().flatten().copied().collect();
-    positive(m) && positive(n) && super::offset::flat(&poles,tol).is_some_and(|p| net_in_plane(n,&p,tol))
+    positive(m) && positive(n) && super::geom::flat(&poles,tol).is_some_and(|p| net_in_plane(n,&p,tol))
 }
 
 /// The apex of the cone of radius `r` at its frame's origin and half-angle `half` (not finite for
@@ -641,7 +642,7 @@ fn apex_alone(a: &Surface,b: &Surface,p: V,tol: f64) -> bool {
 
 /// **A touch `intersect` recognises pair by pair** (#810, #780 R5): one surface held to stand
 /// where a sweep's construction put it beside another, and their touch written in closed form. The
-/// closed class gives each of these to its arrangement by construction (`boolean::Given`); each
+/// closed class gives each of these to its arrangement by construction (`topo::Given`); each
 /// can be bypassed (`bypassing`), so a sweep is shown to build through its given touches alone.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Recognised {
@@ -3385,40 +3386,6 @@ impl BlendBounds {
                 [lu,th*lc+lv+advance.abs(),luu,th*lu+luv,th*th*lc+2.*th*lv]
             }
         }
-    }
-}
-
-/// Whether `curvature_bound` bounds a surface of this kind anywhere (a sheet's normal turns by no
-/// bound in closed form).
-pub(crate) fn curvature_bounded(s: &Surface) -> bool {
-    match s {
-        Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => true,
-        Surface::Affine(m) => m.quadric.is_some(),
-        _ => false,
-    }
-}
-
-/// A bound on the size of an analytic surface's `implicit`'s Hessian over the ball about `p` of
-/// radius `r` — the curvature of its level sets, the inverse of the distance to where they focus —
-/// or none where the ball reaches that focus (an axis, a centre, a torus's core circle).
-pub(crate) fn curvature_bound(s: &Surface,p: V,r: f64) -> Option<f64> {
-    let [x,y,z] = s.frame().local(p);
-    let rho = x.dhypot(y);
-    let over = |d: f64| (d > 0.).then(|| 1./d);
-    match *s {
-        Surface::Plane(_) => Some(0.),
-        Surface::Sphere(..) => over(rho.dhypot(z)-r),
-        // the level sets of a convex quadric's distance (an ellipsoid's, an elliptic cylinder's) are
-        // its parallels, which turn no faster than `1 / (ρ + d)` at a distance `d` off it, `ρ` its
-        // least radius of curvature (inside, a ball of that radius rolls freely, so its medial axis
-        // is no nearer); any other image's is not bounded here
-        Surface::Affine(ref m) => if m.quadric.is_some() { over(s.feature()+s.implicit(p)-r) } else { None },
-        // a cone's implicit is cos α times ρ less a linear part: ρ's curvature at most
-        Surface::Cylinder(..) | Surface::Cone(..) => over(rho-r),
-        // the distance to the core circle in the meridian half-plane, which turns with ρ
-        Surface::Torus(_,big,_) => Some(over((rho-big).dhypot(z)-r)?+over(rho-r)?),
-        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
 

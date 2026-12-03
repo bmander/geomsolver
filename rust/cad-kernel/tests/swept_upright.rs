@@ -10,7 +10,7 @@
 use crate::brep::mesh_volume;
 use crate::common::bench::bull_nose::*;
 use cad_kernel::props::volume;
-use cad_kernel::swept::closed::cut_from;
+use cad_kernel::graph::cut_from;
 use cad_kernel::swept::member::Solid;
 use cad_kernel::topo::Brep;
 

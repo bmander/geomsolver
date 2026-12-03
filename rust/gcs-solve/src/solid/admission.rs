@@ -442,7 +442,7 @@ pub fn admit_body(sk: &Sketch,root: usize,options: &Options) -> Result<Admission
                 dispatch::Seen::Words(m) => m,
                 dispatch::Seen::Uncharted(_) => read.family.uncharted(),
                 dispatch::Seen::Envelope(e) => crate::envelope::planar::said(e,&read.family.name).message,
-                dispatch::Seen::Canal(c,radius) => match super::canal::said(crate::brep::swept::canal::Why::Refused(c),radius) {
+                dispatch::Seen::Canal(c,radius) => match super::canal::said(crate::brep::canal::Why::Refused(c),radius) {
                     super::canal::Why::Refused(r) => r.message,
                     super::canal::Why::Failed(m) => m,
                 },

@@ -7,7 +7,8 @@
 //! at, with its witness. The Rust frontend's handles write the same graph (G3), and a drawing's
 //! closed sweeps are `Swept` nodes of its body's graph (G4), each class `dispatch::sweep` admits a
 //! sweep to the rule it is built by.
-use cad_kernel::boolean::{combined,Op};
+use cad_kernel::boolean::Op;
+use cad_kernel::graph::combined;
 use cad_kernel::build::{disc,prism,revolve,torus};
 use cad_kernel::geom::tolerance;
 use cad_kernel::graph::Solid;
@@ -268,15 +269,15 @@ fn a_refusal_names_its_node() {
     assert!(matches!(r.why,plan::Why::Swept(cad_kernel::swept::closed::Unbuilt::Budget {..})),"{r:?}");
 }
 
-/// **The Rust frontend writes the graph** (G3): `swept::sweep` returns a handle and nothing is
-/// built until the root is; `boolean::combined` over a B-rep and a handle is the root, planned —
+/// **The Rust frontend writes the graph** (G3): `graph::sweep` returns a handle and nothing is
+/// built until the root is; `graph::combined` over a B-rep and a handle is the root, planned —
 /// the same solid as the graph written by hand, and as the handles' own `cut`. A B-rep enters as a
 /// leaf; one node read twice is lowered once.
 #[test]
 fn the_rust_frontend_writes_the_same_graph() {
     let c = bar_swung_partway();
     let tol = c.tol();
-    let swept = cad_kernel::swept::sweep(&c.tool,&c.path,c.roll,tol).unwrap();
+    let swept = cad_kernel::graph::sweep(&c.tool,&c.path,c.roll,tol).unwrap();
     let by_call = combined(&c.blank,&swept,Op::Cut,tol).unwrap();
     let (by_hand,_) = c.built(Mode::Planned);
     assert_eq!(format!("{by_call:?}"),format!("{by_hand:?}"));
@@ -319,7 +320,7 @@ fn a_nodes_identity_is_what_it_is_made_of() {
     assert_ne!(o[&3],a[&3],"another body");
     // one graph writing the blank twice: built once
     let tol = c.tol();
-    let swept = cad_kernel::swept::sweep(&c.tool,&c.path,c.roll,tol).unwrap();
+    let swept = cad_kernel::graph::sweep(&c.tool,&c.path,c.roll,tol).unwrap();
     let (first,second) = (Solid::from(c.blank.clone()),Solid::from(c.blank.clone()));
     let both = first.cut(&swept,tol).union(&second.cut(&swept,tol),tol);
     let recipe = both.recipe().unwrap();

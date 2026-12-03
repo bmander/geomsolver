@@ -170,7 +170,7 @@ fn torus(leg: &Leg,cand: &mut Candidates,round: &Round,(f,big,small): (Frame,f64
 /// its arc on the band swept into the sheet over that arc of the contour, cut at the seams it
 /// crosses (`Cutter::Sheet`), so no part of it stands inside the sweep, and at each seam that
 /// point's path along the slide given as the sheet's touch with the plane the neighbour's ruling
-/// there sweeps (`boolean::Given`), the sheet's rim on it. Each read at the contact's points on the
+/// there sweeps (`topo::Given`), the sheet's rim on it. Each read at the contact's points on the
 /// face carried over the roll with the torus's normal there. `tori` are the torus's candidates at
 /// the two end poses.
 fn torus_leaning(leg: &Leg,cand: &mut Candidates,round: &Round,(f,big,small): (Frame,f64,f64),d: V,tori: [(usize,&Pose);2]) {

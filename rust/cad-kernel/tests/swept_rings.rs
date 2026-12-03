@@ -266,14 +266,14 @@ fn along_a_spline() -> (Brep,Brep,Trajectory,f64) {
     (block,tool,path,1e-5)
 }
 
-/// The bench's ring along a spline as its runner builds it: `closed::cut_from`, the runner's own
+/// The bench's ring along a spline as its runner builds it: `graph::cut_from`, the runner's own
 /// frame (its `x` along the curve's tangent, its `z` up), a bar of 0.005, the tolerance of its size;
 /// checked closed. The cut and its path.
 fn cut_by_the_runner() -> (Brep,Trajectory) {
     let (block,tool,..) = along_a_spline();
     let runner = runner();
     let tol = cad_kernel::geom::tolerance(block.size().max(tool.size()));
-    let cut = cad_kernel::swept::closed::cut_from(&block,&tool,&runner,[0.,1.],0.005,tol).unwrap_or_else(|e| panic!("{e:?}"));
+    let cut = cad_kernel::graph::cut_from(&block,&tool,&runner,[0.,1.],0.005,tol).unwrap_or_else(|e| panic!("{e:?}"));
     cut.check(tol).unwrap();
     (cut,runner)
 }
@@ -329,7 +329,7 @@ fn the_rings_groove_counted_is_the_blocks_volume_less_the_cuts() {
 /// is entered by depth (`swept::touched`): of each parallel's sheet the leaf depth keeps, cut at the
 /// meridian; the strip the bottom meridian's lower half sweeps; and where the roll starts and
 /// stops, the other leaf from its rim to where it crosses the tool again — every meeting given.
-/// Built through `closed::cut_from` with the runner's own frame, a bar of 0.005 and the tolerance
+/// Built through `graph::cut_from` with the runner's own frame, a bar of 0.005 and the tolerance
 /// of its size: closed, its volume 10696.461766 (the peer kernel's 10696.4618; the block alone is
 /// 10752), five B-spline faces and the block's six planes, and held to membership at points over
 /// the groove — each a member of the sweep exactly where it is in the block and not in the cut,
@@ -388,7 +388,7 @@ fn the_ring_along_a_spline_builds_at_its_inputs_moved_by_an_ulp_and_a_millionth(
             [m("p3x",30.),20.,0.]]).unwrap();
         let path = Trajectory::General(std::sync::Arc::new(Runner(curve)));
         let tol = cad_kernel::geom::tolerance(block.size().max(tool.size()));
-        let cut = cad_kernel::swept::closed::cut_from(&block,&tool,&path,[m("t0",0.),m("t1",1.)],0.005,tol)
+        let cut = cad_kernel::graph::cut_from(&block,&tool,&path,[m("t0",0.),m("t1",1.)],0.005,tol)
             .unwrap_or_else(|e| panic!("{name} {x:e}: {e:?}"));
         cut.check(tol).unwrap();
         let v = cad_kernel::props::volume(&cut);
@@ -772,7 +772,7 @@ fn the_full_turns_end_poses_meet_uncovered_along_two_short_arcs_given() {
     let (tool,path,roll,tol) = tumbling(180.);
     let RingEntered {ends,given,..} = ring_entered(&tool,&path,roll,tol).unwrap_or_else(|e| panic!("not entered: {e:?}"));
     let ring = Ring::read(&tool).unwrap();
-    let met: Vec<&cad_kernel::boolean::Given> = given.iter()
+    let met: Vec<&cad_kernel::topo::Given> = given.iter()
         .filter(|g| g.surfaces[0] == ends[0].faces[0].surface && g.surfaces[1] == ends[1].faces[0].surface).collect();
     assert_eq!(met.len(),1,"one meeting of the two poses given");
     assert_eq!(met[0].curves.len(),2,"two arcs, one beside each place the tori's core circles cross");

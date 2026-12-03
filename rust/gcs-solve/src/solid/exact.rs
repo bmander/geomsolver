@@ -237,7 +237,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
     Ok((built, leading, offered))
 }
 
-/// A B-rep whose faces a build named in two halves (`brep::recipe::NAMED`: a recipe's, a swept body's), as an
+/// A B-rep whose faces a build named in two halves (`brep::topo::NAMED`: a recipe's, a swept body's), as an
 /// `Exact`: each face's halves in `named`, and its name the two joined by a dot.
 pub(crate) fn named(mut brep: Brep, mm: f64, origin: [f64; 3], leading: BTreeSet<String>) -> Exact {
     let mut named = Vec::with_capacity(brep.faces.len());

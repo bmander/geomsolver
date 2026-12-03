@@ -1,4 +1,4 @@
-//! **The front door** (#880 T6, `brep::swept::sweep`): the closed solid a tool fills under a motion
+//! **The front door** (#880 T6, `brep::graph::sweep`): the closed solid a tool fills under a motion
 //! over a roll, no argument of it a blank, membership's bar the door's own. One case per road it
 //! dispatches to, each held to a volume made apart from the build (a closed form, or the volume of
 //! the bench's case that two kernels or a quadrature agree on, the sweep then cut from its body by
@@ -8,7 +8,7 @@ use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{disc,prism,sphere,torus};
 use cad_kernel::props::volume;
 use cad_kernel::swept::closed::Unbuilt;
-use cad_kernel::swept::{door,sweep};
+use cad_kernel::{graph::sweep,swept::door};
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw,Trajectory};
 use std::f64::consts::{PI,TAU};

@@ -1,6 +1,6 @@
 //! **A ball swept, built exactly** (#238, #684 D): a continuous sweep whose tool is a ball sweeps
 //! the points within the ball's radius of the path its centre runs, whatever the motion turns the
-//! ball by. The tube is the kernel's (`brep::swept::canal`, #721 F2c): along a constant twist in
+//! ball by. The tube is the kernel's (`brep::canal`, #721 F2c): along a constant twist in
 //! closed form, along any other trajectory a face family fitted to its disc, refused by rows B1 and
 //! B2 where it would meet itself. What is here is the drawing's reading: the tool's recipe read as
 //! a ball, the motion lowered and the roll; the kernel's refusals said in the drawing's words; the
@@ -11,7 +11,7 @@
 use crate::fmath::Det;
 use super::admission::Condition;
 use crate::brep::recipe::{Spine, Writer};
-use crate::brep::swept::canal::{self as kernel, Row, Seen};
+use crate::brep::canal::{self as kernel, Row, Seen};
 use crate::model::{Sketch, SolidDef};
 use crate::motion::Family;
 use crate::vocab::num;
@@ -109,7 +109,7 @@ pub fn is_canal(sk: &Sketch, i: usize) -> bool {
     matches!(built(sk, i), Some(Ok(_)))
 }
 
-/// The ball's sweep `swept` is, its tool read from its B-rep (`brep::swept::canal::ball`, #721 F1c)
+/// The ball's sweep `swept` is, its tool read from its B-rep (`brep::canal::ball`, #721 F1c)
 /// where it is a ball, however it was drawn, and its motion: `None` where it is not, or where it is
 /// a screw's whose tube would meet itself (the constant twist's rows are asked of it instead); why
 /// not where its path is refused or cannot be read.
@@ -122,7 +122,7 @@ fn read(sk: &Sketch, swept: usize) -> Option<Result<Canal, Why>> {
 }
 
 /// The tube the ball of radius `r` about `c` sweeps under `family` over sweep `swept`'s roll, its
-/// faces named `face` (`brep::swept::canal::tube`): `None` where it is a screw's that would meet
+/// faces named `face` (`brep::canal::tube`): `None` where it is a screw's that would meet
 /// itself.
 fn tube(sk: &Sketch, swept: usize, family: &Family, c: V, r: f64, face: String) -> Result<Option<Canal>, Why> {
     let roll = super::roll::interval(sk, swept)?;

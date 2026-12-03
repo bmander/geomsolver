@@ -561,7 +561,7 @@ pieces within the domain parting cells.
 `arrangement::the_arrangement_is_the_same_in_any_order_of_its_operands`.
 
 **The closed swept solid is one arrangement and one selection, and so is a sweep cut from a blank**
-(`swept::closed`, `swept::closed::cut_from`: the blank the domain, its cells kept where they are not
+(`swept::closed`, `graph::cut_from`: the blank the domain, its cells kept where they are not
 swept; docs/contract/generating.md); `arrangement::three_blocks_arranged_at_once_…`,
 `every_cells_membership_…`, `the_arrangement_is_the_same_in_any_order_…` and
 `coincident_faces_are_one_face_…` are its own.

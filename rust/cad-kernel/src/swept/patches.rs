@@ -32,7 +32,7 @@
 //!
 //! **Its touches given** (R5): the tool at each end pose touches the sheet along that instant's
 //! contact, each face along the pieces it holds (an edge's fan crossing both its faces there) —
-//! known before anything is met, so given as edges of both (`boolean::Given`), the net's iso-curves
+//! known before anything is met, so given as edges of both (`topo::Given`), the net's iso-curves
 //! at the end rolls, which are the sheet's rims. Those are the whole meetings of the tool at either
 //! end pose with the sheet (`entered`), so nothing is sought between them. The sheet stops at its
 //! rims, on the tool: carried on past them, its flap and the end pose's section on a face of the
@@ -40,7 +40,7 @@
 //! between them was misread (refused by the judge, never returned wrong).
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::boolean::Given;
+use crate::topo::Given;
 use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::{BSpline,Net};
 use crate::topo::{Brep,EdgeCurve};
@@ -679,7 +679,7 @@ fn returns(tool: &Revolved,path: &Trajectory,[a,b]: [f64;2],n: usize) -> Result<
         .collect::<Result<_,_>>()?;
     let mut along = vec![0.];
     for w in centres.windows(2) { along.push(along.last().unwrap()+norm(sub(w[1],w[0]))) }
-    match super::canal::first_return(&centres,&along,tool.size) {
+    match crate::canal::first_return(&centres,&along,tool.size) {
         Some((i,j,_)) => Err(Unbuilt::Returns {at:scale(add(centres[i],centres[j]),0.5)}),
         None => Ok(()),
     }

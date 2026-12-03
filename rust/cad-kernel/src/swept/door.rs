@@ -35,7 +35,7 @@
 //! bar). Read at a thousandth of its size, the spline bar screwed through brep-bench's rod (0.0184)
 //! is refused `Curved` by the contact's road; at a thousandth of its section's tip's radius of
 //! curvature (6.6e-4) it builds the solid the bench's own 0.01 built.
-//! What reads a blank — `closed::cut_from`, `dispatch::sweep` and the blank-scoped classes — is
+//! What reads a blank — `graph::cut_from`, `dispatch::sweep` and the blank-scoped classes — is
 //! #699's, kept beside the door as measured optimisations of the sweep and then the Boolean.
 use crate::geom::{Curve,Surface};
 use crate::topo::{Brep,EdgeCurve};
@@ -48,21 +48,6 @@ use super::closed::{self,Unbuilt};
 /// ball's, the bull nose's corner), which every road here was measured at.
 pub(crate) const BAR_SHARE: f64 = 1e-3;
 
-/// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (the module's roads,
-/// in their order), or refused by what stops it, with its witness.
-/// Membership reads the tool meshed within `bar(tool)`; a caller with a bar of its own calls
-/// `closed::closed`.
-///
-/// **It writes a node and builds nothing** (#1068 G3): the sweep is a node of a solid graph
-/// (`graph::Solid`), refused here only by what is cheap and reads no other node (a tool with no face,
-/// a roll that is not finite, a tool too small to bar). It is built where its root is: `built()`
-/// alone (its own road, `whole`), or as the operand of `boolean::combined`, which plans the cut —
-/// the sweep asked only for what the blank can reach, or the cut answered at once by a rule.
-pub fn sweep(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<crate::graph::Solid,Unbuilt> {
-    barred(tool,roll)?;
-    crate::graph::Solid::swept(&crate::graph::Solid::leaf(tool.clone()),path,roll,tol)
-}
-
 /// **The closed solid `tool` sweeps under `path` over `roll`, built now**, whole, by the door's
 /// roads (the sweep's own road, which the plan asks where no rule applies).
 pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
@@ -71,7 +56,7 @@ pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Bre
 
 /// The door's bar for `tool` (`bar`), refused by what is cheap and reads nothing else: a tool with
 /// no face, a roll that is not finite, a tool too small to bar.
-fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
+pub(crate) fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
     if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
     if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
     let bar = bar(tool);

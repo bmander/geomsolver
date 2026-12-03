@@ -139,7 +139,7 @@ fn the_general_roads_candidates_are_written_and_read_back_whole() {
     assert_eq!((crossings[0].from,crossings[0].to),(Some(true),Some(false)));
     assert!(crossings[0].on.first().is_some_and(|n| n.off.abs() <= loaded.tol),"{crossings:?}");
     let rail = loaded.given.iter().flat_map(|g| &g.curves).find(|c| c.kind() == "rail").expect("a rail given");
-    let d = cad_kernel::query::curve_domain(rail).unwrap();
+    let d = cad_kernel::geom::curve_domain(rail).unwrap();
     let at = rail.point(0.5*(d[0]+d[1]));
     let near = loaded.through(at,1e-9);
     assert!(near.given.iter().any(|g| g.2 == "rail" && g.3 <= 1e-9),"{:?}",near.given);
@@ -292,7 +292,7 @@ fn a_rod_threaded_at_a_growing_lead_is_its_bench_volume() {
     let rod = cad_kernel::build::prism(&cad_kernel::build::disc([0.;3],up,5.),0.,20.).unwrap();
     let roll = [-90f64.to_radians(),1260f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(rod.size().max(bar.size()));
-    let cut = cad_kernel::swept::closed::cut_from(&rod,&bar,&path,roll,bar.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&rod,&bar,&path,roll,bar.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tolerance_of(&cut)).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
@@ -316,7 +316,7 @@ fn the_paths_the_general_road_gives_lie_on_both_their_walls() {
     assert!(candidates.len() > 2 && !given.is_empty(),"{} candidates, {} given",candidates.len(),given.len());
     let mut read = 0;
     for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::Rail(..))) {
-        let [lo,hi] = cad_kernel::query::curve_domain(c).unwrap();
+        let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
         for k in 0..=16 {
             let p = c.point(lo+(hi-lo)*k as f64/16.);
             for s in &g.surfaces {
@@ -426,7 +426,7 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     }
     let mut crossings = 0;
     for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::BSpline(..))) {
-        let [lo,hi] = cad_kernel::query::curve_domain(c).unwrap();
+        let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
         for k in 0..=64 {
             let p = c.point(lo+(hi-lo)*k as f64/64.);
             for s in &g.surfaces {
@@ -471,7 +471,7 @@ fn read_crossing(c: &cad_kernel::geom::Curve,walls: &[cad_kernel::geom::Surface;
     cands: [Option<&cad_kernel::topo::Brep>;2],corner: [f64;3],n: usize,tol: f64,more: bool) -> Vec<Read> {
     use cad_kernel::query::{Located,Place};
     use cad_kernel::util::space::{distance,dot,normalised,sub};
-    let [t0,t1] = cad_kernel::query::curve_domain(c).unwrap();
+    let [t0,t1] = cad_kernel::geom::curve_domain(c).unwrap();
     // (from the end farther from the corner to the nearer)
     let (far,near) = if distance(c.point(t0),corner) >= distance(c.point(t1),corner) { (t0,t1) } else { (t1,t0) };
     let mut fs: Vec<f64> = (0..=n).map(|k| k as f64/n as f64).collect();
@@ -570,7 +570,7 @@ fn meeting(walls: &[cad_kernel::geom::Surface;2],mut x: [f64;4],steps: usize,sto
 type Crossing<'g> = (usize,&'g cad_kernel::geom::Curve,[cad_kernel::geom::Surface;2],[Option<&'g cad_kernel::topo::Brep>;2]);
 
 /// The crossings the general road gives an edge's fan and the wall of a face of it (#1038).
-fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_kernel::boolean::Given]) -> Vec<Crossing<'g>> {
+fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_kernel::topo::Given]) -> Vec<Crossing<'g>> {
     use cad_kernel::geom::Curve;
     let of = |s: &cad_kernel::geom::Surface| candidates.iter().find(|c| c.faces.iter().any(|f| f.surface == *s));
     let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces.iter().all(|f| f.name.starts_with(what)));
@@ -601,7 +601,7 @@ const WARMERS: [[f64;3];5] = [HYPOID_CORNERS[0],TOE_CHORD[0],TOE_CHORD[1],[19.79
 
 /// A curve's two ends.
 fn ends(c: &cad_kernel::geom::Curve) -> [[f64;3];2] {
-    let [t0,t1] = cad_kernel::query::curve_domain(c).unwrap();
+    let [t0,t1] = cad_kernel::geom::curve_domain(c).unwrap();
     [c.point(t0),c.point(t1)]
 }
 
@@ -972,7 +972,7 @@ fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_re
     // the meeting's points, by Newton on spheres about the corner from the crossing's point 6e-2 out
     // (the stations of `the_exact_meeting_beside_a_corner_read`, those 1.5e-3 and more from the corner)
     let (from,least,stations) = (6e-2,1e-9,40);
-    let [t0,t1] = cad_kernel::query::curve_domain(c).unwrap();
+    let [t0,t1] = cad_kernel::geom::curve_domain(c).unwrap();
     let t = (0..=4096).map(|k| t0+(t1-t0)*k as f64/4096.).min_by(|x,y| (distance(c.point(*x),q)-from).abs().total_cmp(&(distance(c.point(*y),q)-from).abs())).unwrap();
     let feet: [[f64;2];2] = std::array::from_fn(|w| grid_foot(&walls[w],&Located::new(brs[w],tol),&faces[w],c.point(t)).unwrap());
     let mut x = [feet[0][0],feet[0][1],feet[1][0],feet[1][1]];
@@ -1066,7 +1066,7 @@ fn the_exact_meeting_beside_a_corner_read() {
         cross(su,sv)
     });
     // the seed: the crossing's point `from` from the corner
-    let [t0,t1] = cad_kernel::query::curve_domain(c).unwrap();
+    let [t0,t1] = cad_kernel::geom::curve_domain(c).unwrap();
     let t = (0..=4096).map(|k| t0+(t1-t0)*k as f64/4096.).min_by(|x,y| (distance(c.point(*x),q)-from).abs().total_cmp(&(distance(c.point(*y),q)-from).abs())).unwrap();
     let p0 = c.point(t);
     let fa = grid_foot(&walls[0],&located[0],&faces[0],p0).unwrap();
@@ -1153,7 +1153,7 @@ fn the_hypoid_cut_beside_its_corners_read() {
     let (tooth,path) = hypoid_tooth();
     let blank = hypoid_blank();
     let tol = tolerance_of(&blank);
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,[-70f64.to_radians(),70f64.to_radians()],0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,[-70f64.to_radians(),70f64.to_radians()],0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     println!("volume {v:?} area {a:?}, {} faces",cut.faces.len());
@@ -1204,7 +1204,7 @@ fn the_hypoid_gears_tooth_space_is_cut_by_its_pinion() {
     let blank = hypoid_blank();
     let tol = tolerance_of(&blank);
     let roll = [-70f64.to_radians(),70f64.to_radians()];
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
@@ -1337,7 +1337,7 @@ fn the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion() {
     let blank = hypoid_blank();
     let tol = tolerance_of(&blank);
     let roll = [-60f64.to_radians(),60f64.to_radians()];
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();

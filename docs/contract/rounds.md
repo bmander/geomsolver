@@ -588,7 +588,7 @@ each region of the crease (the walls', the top rounds', the bottom rounds' — `
 per pair of faces) rolls the one canal, cut square to its run where its crease goes on
 (`Rolled::cuts`), and the regions' pieces meet on one surface. The Booleans are given the canal's
 contacts on each analytic side and its touch with each face it closes against at an end
-(`boolean::Given`). An end the crease does not come to nothing at (a face cutting it off) is
+(`topo::Given`). An end the crease does not come to nothing at (a face cutting it off) is
 refused as not built yet. `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`
 (the kernel's: each canal `r` along its normal from a centre `r` from the cross, by the cores'
 exact distance, to 1e-7) and, slow, `a_drafted_crosss_inside_corners_run_on_into_its_rounds`

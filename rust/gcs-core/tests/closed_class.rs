@@ -1,7 +1,7 @@
 //! **The closed class** (#721, `solid::closed_class`, `brep::sweep::closed`): a sweep the other
 //! classes refuse, of a polyhedral tool under one slide, turn or screw, admitted by its structure
 //! (rows C1, C2: the kernel's `swept::closed::reads`) and cut from its blank on the kernel's one
-//! arrangement (`swept::closed::cut_from`, #735), its cells kept where the kernel's membership
+//! arrangement (`graph::cut_from`, #735), its cells kept where the kernel's membership
 //! reads them no member of the sweep (C3). Each is a case another class refuses by name, its STL
 //! held to the material field with no disagreement, and its volume to a figure made apart from the
 //! build (the closed class is asked only where the others refuse, so a sweep read as closed is one
@@ -287,7 +287,7 @@ fn the_partway_figures_reduce_to_the_whole_ones() {
 /// §8, step 8): `punch.sv`'s drum pushed through its plate is the planar subtraction class's (read
 /// from its B-rep it stands along its axis, square to which the push keeps every plane, #721 F1c) —
 /// its region carried through the slab, the fast path — and, read in the kernel alone, the closed
-/// class's too (`swept::closed::cut_from`, the plate the arrangement's domain). Two builds made
+/// class's too (`graph::cut_from`, the plate the arrangement's domain). Two builds made
 /// apart, one by a swept region, the other by an arrangement and membership: each the plate less
 /// the drum's shadow, 672, and the same to 1e-9.
 #[test]
@@ -299,7 +299,7 @@ fn the_fast_path_and_the_one_arrangement_agree_where_both_build() {
     let drum = gcs_core::brep::build::prism(&gcs_core::brep::build::disc([6.,0.,-5.],[1.,0.,0.],2.),0.,8.).unwrap();
     let plate = crate::brep::block([0.,-5.,0.],[20.,5.,4.]);
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:0.,advance:16.*std::f64::consts::TAU});
-    let cut = gcs_core::brep::swept::closed::cut_from(&plate,&drum,&path,[0.,1.],0.002,1e-6).unwrap();
+    let cut = gcs_core::brep::graph::cut_from(&plate,&drum,&path,[0.,1.],0.002,1e-6).unwrap();
     let arranged = gcs_core::brep::props::volume(&cut);
     near(fast,672.,1e-9);
     near(arranged,fast,1e-9);

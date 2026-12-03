@@ -99,7 +99,7 @@
 //! crossing is not yet cut where it passes from face to face.
 #[allow(unused_imports)]
 use crate::util::fmath::{Det,HALF_READ,THIRD_READ};
-use crate::boolean::Given;
+use crate::topo::Given;
 use crate::geom::{Curve,Frame};
 use crate::nurbs::Net;
 use crate::topo::Brep;

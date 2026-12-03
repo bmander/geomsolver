@@ -65,7 +65,7 @@ fn inside_of(tool: &Revolved) -> impl Fn(V) -> bool + '_ {
 /// radius 3 riding `std.stations.Along` over its whole spline, built closed from the sheet its
 /// contact — the great circle square to its centre's velocity, read round the pencil — sweeps, and
 /// the ball where it starts and stops, touching it round those circles (given). It is held to the
-/// tube the canal class fits on its own road (the disc's face family, `swept::canal::tube`), built
+/// tube the canal class fits on its own road (the disc's face family, `canal::tube`), built
 /// apart, to a millionth; to the tube's volume `π r² L + 4/3 π r³`, `L` the spline's length by
 /// quadrature; to a Monte Carlo of the definition (the ball's centre's distance read over the
 /// roll); and to membership.
@@ -77,7 +77,7 @@ fn a_ball_along_a_spline_frame_is_its_fitted_tube() {
     let built = closed(&tool,&path,roll,0.002,1e-6).unwrap_or_else(|u| panic!("{u:?}"));
     // the canal's tube, apart
     let centre = [0.;3];
-    let tube = gcs_core::brep::swept::canal::tube(&path,centre,r,"wall",roll).unwrap().unwrap();
+    let tube = gcs_core::brep::canal::tube(&path,centre,r,"wall",roll).unwrap().unwrap();
     assert!(matches!(tube.spine,gcs_core::brep::recipe::Spine::Tube(_)),"fitted to its path");
     let canal = gcs_core::brep::recipe::Node::Canal {centre:tube.centre,radius:tube.radius,spine:tube.spine,face:"wall".into()}
         .built(&Default::default(),&Default::default(),1e-6).unwrap();

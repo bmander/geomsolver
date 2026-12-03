@@ -22,7 +22,7 @@
 //! the bench's case): the kept leaf is taken from the meridian, whose seam stands off the true edge
 //! of what is kept by at most 6.9e-8 there — against the bar of 0.005 the sweep is built to, and
 //! within the tolerance's reach of the strip — and the topology is the strip's by construction.
-use crate::boolean::Given;
+use crate::topo::Given;
 use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::{BSpline,Net};
 use crate::topo::Brep;

@@ -128,7 +128,7 @@ fn the_worm_wheel_is_hobbed_whole_by_its_worm() {
     let at = [0.,40.,0.];
     let blank = wheel();
     let tol = cad_kernel::geom::tolerance(blank.size());
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&worm_thread(at,-20.,20.),&in_mesh(at),ROLL,0.01,tol)
+    let cut = cad_kernel::graph::cut_from(&blank,&worm_thread(at,-20.,20.),&in_mesh(at),ROLL,0.01,tol)
         .unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     assert_eq!(cut.faces.len(),182);
@@ -189,7 +189,7 @@ fn the_helicon_face_gear_is_hobbed_whole_by_its_worm() {
     let at = [0.,30.,10.];
     let blank = face_gear();
     let tol = cad_kernel::geom::tolerance(blank.size());
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&worm_thread(at,0.,52.),&in_mesh(at),ROLL,0.01,tol)
+    let cut = cad_kernel::graph::cut_from(&blank,&worm_thread(at,0.,52.),&in_mesh(at),ROLL,0.01,tol)
         .unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);

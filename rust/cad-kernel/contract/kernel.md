@@ -77,6 +77,31 @@ forms, else traced), `boolean` (split, arrange, classify, assemble), `mesh` (con
 refined to a measured sag), `step` (AP214, its pcurves only where the curve in space does not say
 them, and seam curves), `recipe`.
 
+## The kernel's modules stand in layers, and a module names only its own layer and those below it
+
+**Gate:** `layers::no_module_names_a_higher_layer`, `layers::every_module_stands_in_one_layer`,
+`layers::the_reader_finds_what_a_path_names`.
+
+**The kernel is layered** (#1079), lowest first: numerics (`util`); geometry (`geom`, `nurbs`,
+`affine`, `enclose`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
+turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
+topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
+affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`,
+`meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, and `fit`, a face's surface
+as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
+family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,
+`draft`, `defeature`, `pattern`, and `section`, a solid of revolutions read from its B-rep and cut
+by a half-plane); exchange (`step`, `step_read`, `step_file`, `step_check`, `json`); sweeps
+(`swept`, `contact`, `zero_set`); the graph (`recipe` and `graph`, over the sweeps: the front doors
+that write or plan a node are the graph's, `graph::sweep` and `graph::cut_from`, and what reads a
+recipe is the recipe's — the sector's `recipe::sphere_centres` and `blank_from`, and a recipe of
+revolutions read as a section, `Sectioned::of`).  A module names only modules of its own layer and
+the layers below it, with no exception.  The order is read from the source, not kept by hand:
+`tests/layers.rs` reads every path a module writes from the crate's root (`crate::m`, `super::`
+climbed to the root, a group's first names) and fails a name of a higher layer and a module placed
+in no layer.
+`lib.rs` is the door, and no rule.
+
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread
 
 **Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`.

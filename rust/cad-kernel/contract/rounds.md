@@ -55,7 +55,7 @@ cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 6
 canal touches each face it rounds along its contact and meets that face's surface nowhere else — the
 ball lies on one side of the surface where it touches it, every section an arc of the ball — so the
 piece carries each contact as the canal's whole meeting with the face's surface (a
-`boolean::Given`), where that surface is analytic (a sheet's is read on past its domain where the
+`topo::Given`), where that surface is analytic (a sheet's is read on past its domain where the
 run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
 meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand them
 on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and `Brep::join`
