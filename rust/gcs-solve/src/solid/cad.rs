@@ -219,6 +219,7 @@ fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,
         Some(chains) => {
             let mut nodes = recipe.nodes.clone();
             if let Some(last) = nodes.last_mut() { last.id = static_id(root) }
+            walk.chained = true;
             let stock = walk.emit(chains.iter().map(|&c| c as usize).collect(),&mut seen,&mut shells,&mut nodes,&w);
             stock.map(|()| {
                 let solid = &sk.solids[root];
@@ -303,6 +304,8 @@ struct Walk<'a> {
     sweeps: Vec<SweptCut>,
     /// Each body's cuts of sweeps, by the operand cut: the chains its graph writes.
     chains: BTreeMap<usize,Vec<u32>>,
+    /// Whether the walk writes those chains: a sweep is a node only where a body cuts it.
+    chained: bool,
     /// The body written as its terms alone (`recipe_of_terms`): what reads its faces left out.
     terms_of: Option<usize>,
 }
@@ -312,7 +315,7 @@ impl<'a> Walk<'a> {
         let mut users: BTreeMap<u32,usize> = Default::default();
         for s in &sk.solids { for o in s.operands() { *users.entry(o).or_default() += 1; } }
         Walk {sk,static_only,users,groups:Default::default(),routes:Default::default(),bodies:Default::default(),sweeps:Vec::new(),
-            chains:Default::default(),terms_of:None}
+            chains:Default::default(),chained:false,terms_of:None}
     }
 
     /// Solid `o`'s route, where it is a region.
@@ -416,8 +419,8 @@ impl<'a> Walk<'a> {
         let node = match &solid.def {
             // a ball under one turn: the tube about its centre's path (#238)
             SolidDef::Swept {..} if let Some(c) = super::canal::built(sk,i) => c?.node(w),
-            // a sweep a body's graph cuts (#1068 G4)
-            SolidDef::Swept {..} if self.static_only => sweep_node(sk,i,w)?,
+            // a sweep a body's graph cuts (#1068 G4); one no body cuts is no node yet
+            SolidDef::Swept {..} if self.chained => sweep_node(sk,i,w)?,
             SolidDef::Swept {..} => return Err(format!(
                 "`{}`: native CAD boundary construction for continuous motion sweeps is not yet supported",solid.name)),
             SolidDef::Placed { source, motion, at } => {
