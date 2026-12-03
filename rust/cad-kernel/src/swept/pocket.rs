@@ -33,7 +33,7 @@ pub type Failure = (Row,String,Option<V>);
 /// along that normal, their names, the stock's material, and the inverse poses of a grid of the
 /// roll that P5 reads the blank against.
 #[derive(Clone)]
-pub struct Pocket { pub envelope: InnerEnvelope,pub u: V,pub n: V,pub spans: [[f64;2];2],pub names: [String;2],
+pub(crate) struct Pocket { pub envelope: InnerEnvelope,pub u: V,pub n: V,pub spans: [[f64;2];2],pub names: [String;2],
     pub stock: Arc<dyn Material>,pub backs: Vec<Motion> }
 
 /// What the class found of one sweep: the pocket's inner envelope, and how far along its plane's
@@ -44,14 +44,14 @@ pub struct Found { pub envelope: InnerEnvelope,pub heights: [f64;2] }
 
 /// One placement's rows held: how far the blank reaches along the normal (P2) and how P5 sampled.
 #[derive(Clone,Copy,Debug)]
-pub struct Checked { pub heights: [f64;2],pub samples: usize,pub rows: usize,pub columns: usize }
+pub(crate) struct Checked { pub heights: [f64;2],pub samples: usize,pub rows: usize,pub columns: usize }
 
 impl Pocket {
     /// Rows P2 and P5 for one placement (`pose`, the sweep's frame in the body's), the blank read in
     /// the sweep's frame by `inside` and boxed in the body's by `bounds` (lowest and highest
     /// corner), its section read on a grid of `side` steps each way, a point within `margin` of the
     /// stock's boundary counted as reaching its wall.
-    pub fn check(&self,pose: Motion,inside: &(dyn Fn(V) -> bool+Sync),bounds: Option<(V,V)>,side: usize,margin: f64)
+    pub(crate) fn check(&self,pose: Motion,inside: &(dyn Fn(V) -> bool+Sync),bounds: Option<(V,V)>,side: usize,margin: f64)
         -> Result<Checked,Failure> {
         let n = self.n;
         // the blank's corners in the sweep's frame, and how far they reach along the normal
@@ -86,7 +86,7 @@ impl Pocket {
 
     /// The class's finding, its envelope's, the blank reaching `checked`'s heights: with how many
     /// contacts the envelope holds and the widest gap between neighbours.
-    pub fn found(&self,checked: &Checked) -> (Found,usize,f64) {
+    pub(crate) fn found(&self,checked: &Checked) -> (Found,usize,f64) {
         let envelope = self.envelope.clone();
         let contacts = envelope.pieces.iter().map(Vec::len).sum();
         let spacing = envelope.pieces.iter().flat_map(|p| p.windows(2).map(|w| (w[1].at[0]-w[0].at[0]).dhypot(w[1].at[1]-w[0].at[1])))
@@ -99,7 +99,7 @@ impl Pocket {
 /// shape fails (P2, in words with a point), or its pocket's inner envelope refused (P1, P3, P4),
 /// which the solver says in the motion's words.
 #[derive(Clone,Debug)]
-pub enum Unread { Shape(Failure),Envelope(super::planar::Refusal) }
+pub(crate) enum Unread { Shape(Failure),Envelope(super::planar::Refusal) }
 
 /// The pocket's curve, read off the B-rep's hole loop (millimetres) in the cap's plane: its pieces,
 /// each a curve over the stretch of its parameter its edge runs (walked as the loop walks it); read
@@ -153,7 +153,7 @@ impl Pocket {
     /// both prisms spanning the caps. `names` the stock's and the pocket's, as a refusal says them.
     /// None where the B-rep is no such tool (the class is not asked); a refusal by row where its
     /// envelope is none.
-    pub fn read(b: &crate::topo::Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],mm: f64) -> Option<Result<Pocket,Unread>> {
+    pub(crate) fn read(b: &crate::topo::Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],mm: f64) -> Option<Result<Pocket,Unread>> {
         use crate::geom::{Curve,Surface};
         use crate::recipe::named_parts;
         use crate::topo::EdgeCurve;

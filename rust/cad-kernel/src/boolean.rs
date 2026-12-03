@@ -374,7 +374,7 @@ pub fn glued(a: &Brep,b: &Brep,tol: f64) -> Option<Brep> {
 /// uses read onto it, the outer loop first.  Edges and vertices left bounding nothing stay for
 /// `Brep::compacted`.  A vertex the joined loops leave by more than one use is refused: no walk
 /// round the face is one there.
-pub fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,String> {
+pub(crate) fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,String> {
     let n = b.faces.len();
     let outward = |f: &Face| -> Option<V> {
         let Surface::Plane(fr) = f.surface else { return None };
@@ -953,7 +953,7 @@ impl Given {
 }
 
 /// `to` with each of `more` it does not hold already: the meetings two solids know, as one.
-pub fn give_all(to: &mut Vec<Given>,more: &[Given]) {
+pub(crate) fn give_all(to: &mut Vec<Given>,more: &[Given]) {
     for g in more { if !to.iter().any(|t| t.same(g)) { to.push(g.clone()) } }
 }
 
@@ -976,7 +976,7 @@ pub fn arrangement_given(domain: &Brep,operands: &[&Brep],given: &[Given],tol: f
 /// (a blank's earlier cuts) is met by `reach` alone: a sweep cut from a blank, the box holding the
 /// sweep its reach, splits the part of the blank it can reach and leaves the rest whole, whatever
 /// the rest holds. With no reach, `arrangement_given`.
-pub fn arrangement_reached(domain: &Brep,reach: Option<&Brep>,operands: &[&Brep],given: &[Given],tol: f64) -> Result<Complex,String> {
+pub(crate) fn arrangement_reached(domain: &Brep,reach: Option<&Brep>,operands: &[&Brep],given: &[Given],tol: f64) -> Result<Complex,String> {
     let all: Vec<&Brep> = std::iter::once(domain).chain(reach).chain(operands.iter().copied()).collect();
     arranged(&all,given,1+usize::from(reach.is_some()),tol)
 }
@@ -1042,7 +1042,7 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
 /// pieces are assembled on their shared edges, the meetings that part nothing healed out
 /// (`heal`, `rejoined`), as a selection's are. What it returns is the caller's to check: a piece
 /// whose meeting `meet` left out, kept, leaves the boundary open, which `Brep::check` says.
-pub fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,String>+Sync),
+pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,String>+Sync),
     tol: f64) -> Result<Brep,String> {
     let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
     // each piece read on its own, across the cores: stood for by a lower operand's on its surface,
@@ -1251,7 +1251,7 @@ fn arrange<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],tol: f6
 /// **Which two faces of two operands are met** (E1, #880): of operand `a[0]`'s face `a[1]` and
 /// operand `b[0]`'s face `b[1]`, whether their meeting is sought — the arrangement's, every two whose
 /// boxes meet; a trim's (`trimmed`), only those whose meeting may bound what it keeps.
-pub type Meet<'m> = &'m (dyn Fn([usize;2],[usize;2]) -> bool+Sync);
+pub(crate) type Meet<'m> = &'m (dyn Fn([usize;2],[usize;2]) -> bool+Sync);
 
 /// `arrange`'s phases, the meetings `given` known before any is sought (#810).
 fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],meet: Option<Meet<'a>>,tol: f64) -> Result<Arranged<'a>,String> {

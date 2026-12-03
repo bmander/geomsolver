@@ -415,7 +415,7 @@ pub fn bspline_edge(poles: &[(f64,f64)],knots: &[f64],lift: &dyn Fn((f64,f64)) -
 
 /// The same cubic as an edge of a profile this kernel sweeps (`build::ProfileEdge`), its poles lifted
 /// into space (millimetres).
-pub fn spline_edge(poles: &[(f64,f64)],knots: &[f64],lift: &dyn Fn((f64,f64)) -> [f64;3])
+pub(crate) fn spline_edge(poles: &[(f64,f64)],knots: &[f64],lift: &dyn Fn((f64,f64)) -> [f64;3])
     -> Result<crate::build::ProfileEdge,String> {
     let b = crate::nurbs::BSpline::new(DEGREE,knots.to_vec(),poles.iter().map(|&c| lift(c)).collect())
         .map_err(|m| format!("profile: {m}"))?;

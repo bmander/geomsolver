@@ -154,7 +154,7 @@ pub enum Touch {
 
 /// A selection's faces before they are assembled (`Complex::select_parts`).
 #[derive(Clone,Debug)]
-pub struct Parts {
+pub(crate) struct Parts {
     /// Each kept face: the complex's face it is, it faced out of the kept shell, and whether an
     /// edge of it was given one of `twins` (it touches the result elsewhere along it).
     pub faces: Vec<(usize,Face,bool)>,
@@ -172,12 +172,12 @@ pub struct Parts {
 pub struct Selected { pub brep: Brep,pub touches: Vec<Touch> }
 
 /// A face turned to face the other way: its loops walked the other way round.
-pub fn turned(f: &Face) -> Face {
+pub(crate) fn turned(f: &Face) -> Face {
     Face {surface:f.surface.clone(),reversed:!f.reversed,loops:f.loops.iter().cloned().map(reverse_loop).collect(),name:f.name.clone()}
 }
 
 /// `f` as it is, or turned where `turn`.
-pub fn faced(f: &Face,turn: bool) -> Face { if turn { turned(f) } else { f.clone() } }
+pub(crate) fn faced(f: &Face,turn: bool) -> Face { if turn { turned(f) } else { f.clone() } }
 
 /// A face's outward normal at its parameters `uv`, unit; none where the surface has none.
 fn outward(f: &Face,uv: super::geom::Uv) -> Option<V> {
@@ -193,7 +193,7 @@ fn in_parameters(s: &Surface,uv: super::geom::Uv,d: V) -> Option<super::geom::Uv
 thread_local! {
     /// Under `SOLVENT_BREP_DEBUG`, every join of two sides the last complex built made, with its
     /// edge (#1013): read by a refusal that finds a shell kept and dropped at once.
-    pub static JOINS: std::cell::RefCell<Vec<(usize,usize,usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub(crate) static JOINS: std::cell::RefCell<Vec<(usize,usize,usize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// `a` wrapped into `(-π, π]`.
@@ -208,7 +208,7 @@ impl Complex {
     /// origins as `origins` says (one per face), the uses round each edge ordered and the sides
     /// joined into cells, to `tol`. Refused where two faces round an edge cannot be ordered (they
     /// coincide there, which the caller should have merged into one face).
-    pub fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: f64) -> Result<Complex,String> {
+    pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: f64) -> Result<Complex,String> {
         assert_eq!(origins.len(),b.faces.len(),"one list of origins a face");
         let (shell_sides,shells,radial) = Complex::ordered(&b,tol)?;
         let met = vec![false;b.edges.len()];
@@ -416,7 +416,7 @@ impl Complex {
     }
 
     /// Shell `k` as a solid's boundary: its sides' faces turned to face out of its cell.
-    pub fn shell(&self,k: usize) -> Brep { self.boundary_of(&self.shells[k]) }
+    pub(crate) fn shell(&self,k: usize) -> Brep { self.boundary_of(&self.shells[k]) }
 
     /// The boundary of `sides`, each face turned where its front faces in.
     fn boundary_of(&self,sides: &[(usize,bool)]) -> Brep {
@@ -503,7 +503,7 @@ impl Complex {
     pub fn cell_of_shell(&self,k: usize) -> Result<usize,String> { Ok(self.cells_found()?.of_shell[k]) }
 
     /// Face `f`'s two cells: behind it, then in front of it.
-    pub fn sides(&self,f: usize) -> Result<[usize;2],String> {
+    pub(crate) fn sides(&self,f: usize) -> Result<[usize;2],String> {
         let c = self.cells_found()?;
         Ok(self.shell_sides[f].map(|k| c.of_shell[k]))
     }
@@ -603,7 +603,7 @@ impl Complex {
     }
 
     /// `select`'s faces before they are assembled (`select_parts`), the cells `keep` keeps.
-    pub fn select_cells(&self,keep: &dyn Fn(usize) -> bool) -> Result<Parts,String> {
+    pub(crate) fn select_cells(&self,keep: &dyn Fn(usize) -> bool) -> Result<Parts,String> {
         let found = self.cells_found()?;
         Ok(self.select_parts(&|k| keep(found.of_shell[k])))
     }
@@ -614,7 +614,7 @@ impl Complex {
     /// it), and every such edge and every pinch said. A shell's cell is kept or not as its shells
     /// all are, so this is a selection of cells wherever the caller reads a shell's cell from its
     /// sides — as a Boolean does — without finding the cells.
-    pub fn select_shells(&self,keep: &dyn Fn(usize) -> bool) -> Selected {
+    pub(crate) fn select_shells(&self,keep: &dyn Fn(usize) -> bool) -> Selected {
         let parts = self.select_parts(keep);
         let edges = self.b.edges.iter().cloned().chain(parts.twins).collect();
         let b = Brep {vertices:self.b.vertices.clone(),edges,faces:parts.faces.into_iter().map(|(_,f,_)| f).collect(),given:self.b.given.clone()}.compacted();
@@ -630,7 +630,7 @@ impl Complex {
     /// `select_shells`'s faces before they are assembled: each kept face with the complex's face
     /// it is, the edges each touch gives its kept wedges, and the touches along edges (pinches at
     /// points are `select_shells`'s, read on the assembled boundary).
-    pub fn select_parts(&self,keep: &dyn Fn(usize) -> bool) -> Parts {
+    pub(crate) fn select_parts(&self,keep: &dyn Fn(usize) -> bool) -> Parts {
         let kept: Vec<bool> = (0..self.shells.len()).map(keep).collect();
         let (mut twins,mut twin_of): (Vec<super::topo::Edge>,Vec<usize>) = (Vec::new(),Vec::new());
         let mut at = vec![usize::MAX;self.b.faces.len()];
@@ -667,11 +667,6 @@ impl Complex {
         Parts {faces,twins,twin_of,touches}
     }
 
-    /// The bounded cells, each its own solid: its shells' faces turned to face out of it.
-    pub fn solids(&self) -> Result<Vec<Brep>,String> {
-        let cells = self.cells()?;
-        Ok((1..cells.len()).map(|c| self.boundary_of(&self.cell_sides(cells,c))).collect())
-    }
 
     /// A point deep inside bounded cell `c`: the deepest of its points `inside_points` reads.
     pub fn inside(&self,c: usize) -> Result<Option<V>,String> { Ok(self.inside_points(c,1)?.first().copied()) }

@@ -59,7 +59,7 @@ impl Affine {
     }
     /// A frame carried over and made orthonormal again: its origin and `x` mapped, its `z` where its
     /// plane's normal goes.
-    pub fn frame(&self,f: &Frame) -> Frame { Frame::new(self.point(f.o),self.normal(f.z),self.vector(f.x)) }
+    pub(crate) fn frame(&self,f: &Frame) -> Frame { Frame::new(self.point(f.o),self.normal(f.z),self.vector(f.x)) }
     /// The inverse map.
     pub fn inverse(&self) -> Affine {
         let m = self.inverse_rows();
@@ -85,7 +85,7 @@ impl Affine {
         Some((s,Rigid {r:self.m.map(|row| row.map(|x| x/s)),t:scale(self.t,1./s)},self.det() > 0.))
     }
     /// Whether it is the identity to rounding.
-    pub fn is_identity(&self) -> bool {
+    pub(crate) fn is_identity(&self) -> bool {
         let size = 1.+norm(self.t);
         (0..3).all(|i| (0..3).all(|j| (self.m[i][j]-if i == j { 1. } else { 0. }).abs() <= 1e-14) && self.t[i].abs() <= 1e-14*size)
     }
@@ -112,14 +112,13 @@ fn eigen3(a: [V;3]) -> ([f64;3],[V;3]) {
 pub struct UvMap { pub m: [[f64;2];2],pub t: Uv }
 
 impl UvMap {
-    pub const IDENTITY: UvMap = UvMap {m:[[1.,0.],[0.,1.]],t:[0.;2]};
+    pub(crate) const IDENTITY: UvMap = UvMap {m:[[1.,0.],[0.,1.]],t:[0.;2]};
     pub fn apply(&self,uv: Uv) -> Uv {
         [self.m[0][0]*uv[0]+self.m[0][1]*uv[1]+self.t[0],self.m[1][0]*uv[0]+self.m[1][1]*uv[1]+self.t[1]]
     }
-    pub fn det(&self) -> f64 { self.m[0][0]*self.m[1][1]-self.m[0][1]*self.m[1][0] }
-    pub fn is_identity(&self) -> bool { *self == UvMap::IDENTITY }
+    pub(crate) fn det(&self) -> f64 { self.m[0][0]*self.m[1][1]-self.m[0][1]*self.m[1][0] }
     /// This map, then `next`.
-    pub fn then(&self,next: &UvMap) -> UvMap {
+    pub(crate) fn then(&self,next: &UvMap) -> UvMap {
         let m = std::array::from_fn(|i| std::array::from_fn(|j| next.m[i][0]*self.m[0][j]+next.m[i][1]*self.m[1][j]));
         UvMap {m,t:next.apply(self.t)}
     }
@@ -178,7 +177,7 @@ impl Quadric {
     /// and the same quadratic form `Σ (aᵢ · x)² / eᵢ²` (so axes along each other where the
     /// semi-axes differ, any across them where two are equal), whose change `δ` along a direction
     /// moves a radius `r` there by `r³ δ / 2`.
-    pub fn same(&self,other: &Quadric,tol: f64) -> bool {
+    pub(crate) fn same(&self,other: &Quadric,tol: f64) -> bool {
         let form = |axes: &[V],e: &[f64]| outer(axes,&e.iter().map(|e| 1./(e*e)).collect::<Vec<_>>());
         let near = |d: &[f64],e: &[f64],p: [V;3],q: [V;3]| {
             let far = d.iter().chain(e).fold(0.,|m: f64,&x| m.max(x));
@@ -223,7 +222,7 @@ impl Mapped {
         Mapped {back:map.inverse(),map,of,frame,stretch:[s[0],s[2]],quadric}
     }
     /// `S`, `S_u`, `S_v`.
-    pub fn d1(&self,uv: Uv) -> (V,V,V) {
+    pub(crate) fn d1(&self,uv: Uv) -> (V,V,V) {
         let (p,su,sv) = self.of.d1(uv);
         (self.map.point(p),self.map.vector(su),self.map.vector(sv))
     }
@@ -265,13 +264,13 @@ impl Mapped {
         for k in 0..2 { if let Some(per) = periods[k] { uv[k] = uv[k].rem_euclid(per); if uv[k] >= per { uv[k] = 0. } } }
         uv
     }
-    pub fn inverse(&self,p: V) -> Uv { self.foot(p,|| self.of.inverse(self.back.point(p))) }
-    pub fn inverse_near(&self,p: V,hint: Uv) -> Uv { self.foot(p,|| self.of.inverse_near(self.back.point(p),hint)) }
+    pub(crate) fn inverse(&self,p: V) -> Uv { self.foot(p,|| self.of.inverse(self.back.point(p))) }
+    pub(crate) fn inverse_near(&self,p: V,hint: Uv) -> Uv { self.foot(p,|| self.of.inverse_near(self.back.point(p),hint)) }
     /// The signed distance and the unit normal at the foot, its gradient, positive on the side of
     /// `S_u × S_v` (outward from a quadric's image unless the map reverses space). A quadric's in
     /// closed form; any other's on the side of the normal the point stands along, or, where it
     /// stands along no normal (a foot Newton did not reach), the side the preimage's says.
-    pub fn side(&self,p: V) -> (f64,V) {
+    pub(crate) fn side(&self,p: V) -> (f64,V) {
         let flip = if self.map.det() < 0. { -1. } else { 1. };
         if let Some(q) = self.quadric {
             let (x,out,outside) = q.foot(p);
@@ -288,12 +287,12 @@ impl Mapped {
         (if sign < 0. { -d } else { d },n)
     }
     /// How far `p` stands from the patch's own points, where its preimage has a domain's edge.
-    pub fn off_patch(&self,p: V) -> Option<f64> {
+    pub(crate) fn off_patch(&self,p: V) -> Option<f64> {
         self.of.bounded().then(|| distance(p,self.d1(self.inverse(p)).0))
     }
     /// The length over which it turns appreciably: a quadric's least radius of curvature, else the
     /// preimage's shrunk by what a map can do to a curvature (`σ_min³ / σ_max²`).
-    pub fn feature(&self) -> f64 {
+    pub(crate) fn feature(&self) -> f64 {
         match self.quadric {
             Some(Quadric::Ellipsoid(_,e)) => { let lo = e[0].min(e[1]).min(e[2]); lo*lo/e[0].max(e[1]).max(e[2]) }
             Some(Quadric::Cylinder(_,e)) => e[1]*e[1]/e[0],
@@ -327,24 +326,24 @@ impl MappedCurve {
     fn local(&self,t: f64) -> f64 { (t-self.at[1])/self.at[0] }
     fn global(&self,s: f64) -> f64 { self.at[0]*s+self.at[1] }
     /// `C` at `t`: the preimage's point mapped.
-    pub fn point(&self,t: f64) -> V { self.map.point(self.of.point(self.local(t))) }
+    pub(crate) fn point(&self,t: f64) -> V { self.map.point(self.of.point(self.local(t))) }
     /// `C` and `C'` at `t`, read without the preimage's second rate.
-    pub fn d1(&self,t: f64) -> (V,V) {
+    pub(crate) fn d1(&self,t: f64) -> (V,V) {
         let (x,d) = self.of.d1(self.local(t));
         (self.map.point(x),scale(self.map.vector(d),1./self.at[0]))
     }
-    pub fn d2(&self,t: f64) -> (V,V,V) {
+    pub(crate) fn d2(&self,t: f64) -> (V,V,V) {
         let (x,d,dd) = self.of.d2(self.local(t));
         let a = self.at[0];
         (self.map.point(x),scale(self.map.vector(d),1./a),scale(self.map.vector(dd),1./(a*a)))
     }
-    pub fn period(&self) -> Option<f64> { self.of.period().map(|p| p*self.at[0]) }
-    pub fn breaks(&self,[a,b]: [f64;2]) -> Vec<f64> {
+    pub(crate) fn period(&self) -> Option<f64> { self.of.period().map(|p| p*self.at[0]) }
+    pub(crate) fn breaks(&self,[a,b]: [f64;2]) -> Vec<f64> {
         self.of.breaks([self.local(a),self.local(b)]).into_iter().map(|s| self.global(s)).collect()
     }
     /// The parameter of the nearest point: the preimage's foot of the point carried back, refined
     /// by Newton on `(C − p) · C'` in space.
-    pub fn inverse(&self,p: V) -> f64 {
+    pub(crate) fn inverse(&self,p: V) -> f64 {
         let mut t = self.global(self.of.inverse(self.back.point(p)));
         let mut at = self.d2(t);
         let mut gap = distance(at.0,p);
@@ -366,8 +365,8 @@ impl MappedCurve {
     fn conic(&self,f: &Frame,a: f64,b: f64,span: [f64;2]) -> Box3 {
         conjugate_bounds(self.map.point(f.o),self.map.vector(scale(f.x,a)),self.map.vector(scale(f.y,b)),span)
     }
-    pub fn speed(&self) -> f64 { self.of.speed()*self.stretch/self.at[0] }
-    pub fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {
+    pub(crate) fn speed(&self) -> f64 { self.of.speed()*self.stretch/self.at[0] }
+    pub(crate) fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {
         let (s0,s1) = (self.local(t0),self.local(t1));
         match self.of {
             Curve::Line {p,d} => hull([s0,s1].map(|s| self.map.point(add(p,scale(d,s))))),
@@ -385,6 +384,7 @@ impl Surface {
     /// is rigid, scaled where it is a similarity, a plane on its frame made orthonormal again, a
     /// B-spline's poles mapped, a blend carried along a line by its edges' images — and anything
     /// else is wrapped (`Surface::Affine`), its parameters its own.
+    #[doc(hidden)]
     pub fn mapped(&self,a: &Affine) -> (Surface,UvMap) {
         if let Surface::Affine(m) = self { return m.of.mapped(&m.map.then(a)) }
         if a.is_identity() { return (self.clone(),UvMap::IDENTITY) }
@@ -607,7 +607,7 @@ pub fn ellipsoid_foot(e: [f64;3],q: V) -> V {
 }
 
 /// The point of the ellipse of semi-axes `e` along its frame's axes nearest `q`, as `ellipsoid_foot`.
-pub fn ellipse_foot(e: [f64;2],q: [f64;2]) -> [f64;2] {
+pub(crate) fn ellipse_foot(e: [f64;2],q: [f64;2]) -> [f64;2] {
     let swap = e[1] > e[0];
     let (es,qs) = if swap { ([e[1],e[0]],[q[1],q[0]]) } else { (e,q) };
     let x = foot_planar(es,[qs[0].abs(),qs[1].abs()]);

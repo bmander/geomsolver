@@ -29,14 +29,14 @@ pub const STEP_TIME: f64 = 1.;
 /// rigid motion of the cut moves it, and not the walk (`Tracer::columns`).
 const WHOLE: f64 = 1e-9;
 /// How many times a step along a steep contact curve is halved before the root is taken to end.
-pub const STEEP_DEPTH: u32 = 8;
+pub(crate) const STEEP_DEPTH: u32 = 8;
 /// How many pieces the chord across a bridged fold is read in for whether it passes through the
 /// blank (`Tracer::trace`).
 const BRIDGE_READS: usize = 8;
 /// Target node spacing along the profile and along the band, in millimetres of a cut at unit one
 /// (`Tracer::unit`). A contact curve is traced on a grid of a quarter row.
-pub const ROW_SPACING: f64 = 0.15;
-pub const COLUMN_SPACING: f64 = 0.5;
+pub(crate) const ROW_SPACING: f64 = 0.15;
+pub(crate) const COLUMN_SPACING: f64 = 0.5;
 /// The length of the faces a cut's walk runs over (`Loop::walked`) at unit one, in millimetres:
 /// the configured hypoid pinion's crown tooth's at the mill its balance of profile radii found
 /// (11.2527°, before #904), the cut the lengths of this construction were set on, kept as the unit
@@ -44,7 +44,7 @@ pub const COLUMN_SPACING: f64 = 0.5;
 /// by a cutter of revolutions has its own walk over this as its unit, so the spacings, the
 /// trace's step, how far a curve runs out of the blank, a fan's walk and the gross fit's bars all
 /// scale with the cutter, and a pair scaled is traced as the pair is (#904 A3).
-pub const REFERENCE_WALK: f64 = 13.7855;
+pub(crate) const REFERENCE_WALK: f64 = 13.7855;
 
 /// Why a station's contacts could not be read or traced.
 #[derive(Clone,Debug)]
@@ -111,14 +111,14 @@ pub struct Station<'a> {
 
 impl Station<'_> {
     /// `crossings` strictly inside `lo..hi` of unfolded walk length.
-    pub fn crossings_within(&self,curve: &[Point],[lo,hi]: [f64;2]) -> Vec<(f64,u32,u32)> {
+    pub(crate) fn crossings_within(&self,curve: &[Point],[lo,hi]: [f64;2]) -> Vec<(f64,u32,u32)> {
         self.crossings(curve).into_iter().filter(|c| c.0 > lo && c.0 < hi).collect()
     }
 
     /// Where a traced curve passes from one of the cutter's faces to another (`starts`), in order:
     /// at what unfolded walk length, from which face to which. A crossing is counted at the step
     /// it is reached by, so one a curve's point stands on is counted once.
-    pub fn crossings(&self,curve: &[Point]) -> Vec<(f64,u32,u32)> {
+    pub(crate) fn crossings(&self,curve: &[Point]) -> Vec<(f64,u32,u32)> {
         let (starts,period) = (&self.starts,self.length);
         if starts.is_empty() || !(period > 0.) { return Vec::new() }
         let mut out = Vec::new();
@@ -156,7 +156,7 @@ impl Station<'_> {
 }
 
 /// How a host makes the station at an angle: called from several threads at once.
-pub type StationAt<'t,'s> = dyn Fn(f64) -> Result<Station<'s>,TraceError>+Sync+'t;
+pub(crate) type StationAt<'t,'s> = dyn Fn(f64) -> Result<Station<'s>,TraceError>+Sync+'t;
 
 /// The stations' band as a first coarse pass found it: its station angles, the millimetres one
 /// unit of station is worth across it (the profile's mean distance from the axis), for column
@@ -230,11 +230,11 @@ const SLOPES: usize = 200;
 pub struct Shear { pub at: f64,pub slope: f64 }
 
 impl Shear {
-    pub const NONE: Shear = Shear {at:0.,slope:0.};
+    pub(crate) const NONE: Shear = Shear {at:0.,slope:0.};
     /// The walk length a station's rows at `angle` are moved by.
-    pub fn of(&self,angle: f64) -> f64 { self.slope*(angle-self.at) }
+    pub(crate) fn of(&self,angle: f64) -> f64 { self.slope*(angle-self.at) }
     /// The span of row coordinates `[lo, hi]` as walk lengths of the station at `angle`.
-    pub fn span(&self,angle: f64,[lo,hi]: [f64;2]) -> [f64;2] { let d = self.of(angle); [lo+d,hi+d] }
+    pub(crate) fn span(&self,angle: f64,[lo,hi]: [f64;2]) -> [f64;2] { let d = self.of(angle); [lo+d,hi+d] }
     /// How a sheet says it was leaned, after its size (nothing where it was not): its slope a degree
     /// of a turn's stations, `revolved`, else a unit of a prism's.
     pub fn said(&self,revolved: bool) -> String {

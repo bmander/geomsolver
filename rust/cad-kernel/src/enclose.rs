@@ -57,7 +57,7 @@ use crate::nurbs::{blossom,span,BSpline,Net,MAX_DEGREE};
 use crate::util::interval::{Iv,Jet,Num};
 
 /// Three intervals: a point or a vector enclosed.
-pub type I3 = [Iv;3];
+pub(crate) type I3 = [Iv;3];
 
 /// **What a point set of `P` parameters holds over a box of them**: its point and its partial
 /// derivatives, enclosed, and whether the enclosure is proved (`false` for a measured one, a
@@ -67,9 +67,9 @@ pub struct Patch<const P: usize> { pub at: I3,pub d: [I3;P],pub proved: bool }
 
 impl<const P: usize> Patch<P> {
     /// Nothing known: every number.
-    pub const ANY: Patch<P> = Patch {at:[Iv::ANY;3],d:[[Iv::ANY;3];P],proved:true};
+    pub(crate) const ANY: Patch<P> = Patch {at:[Iv::ANY;3],d:[[Iv::ANY;3];P],proved:true};
     /// The least patch holding both (over two boxes side by side).
-    pub fn hull(self,b: Patch<P>) -> Patch<P> {
+    pub(crate) fn hull(self,b: Patch<P>) -> Patch<P> {
         Patch {at:hull3(self.at,b.at),d:std::array::from_fn(|k| hull3(self.d[k],b.d[k])),proved:self.proved && b.proved}
     }
     /// Whether every interval of it is one (none left its domain).
@@ -85,24 +85,24 @@ pub trait Enclosed<const P: usize> {
 // ---------------------------------------------------------------------------------------------
 // Interval vectors
 
-pub fn c3(x: V) -> I3 { x.map(Iv::point) }
-pub fn add3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i]+b[i]) }
-pub fn sub3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i]-b[i]) }
-pub fn scale3(a: I3,k: Iv) -> I3 { a.map(|x| x*k) }
-pub fn dot3(a: I3,b: I3) -> Iv { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
-pub fn cross3(a: I3,b: I3) -> I3 { [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]] }
-pub fn hull3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i].hull(b[i])) }
-pub fn meet3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i].meet(b[i])) }
+pub(crate) fn c3(x: V) -> I3 { x.map(Iv::point) }
+pub(crate) fn add3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i]+b[i]) }
+pub(crate) fn sub3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i]-b[i]) }
+pub(crate) fn scale3(a: I3,k: Iv) -> I3 { a.map(|x| x*k) }
+pub(crate) fn dot3(a: I3,b: I3) -> Iv { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
+pub(crate) fn cross3(a: I3,b: I3) -> I3 { [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]] }
+pub(crate) fn hull3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i].hull(b[i])) }
+pub(crate) fn meet3(a: I3,b: I3) -> I3 { std::array::from_fn(|i| a[i].meet(b[i])) }
 /// A frame's point at local coordinates `l`.
-pub fn frame_at(f: &Frame,l: I3) -> I3 { add3(c3(f.o),frame_dir(f,l)) }
+pub(crate) fn frame_at(f: &Frame,l: I3) -> I3 { add3(c3(f.o),frame_dir(f,l)) }
 /// A frame's direction at local components `l`.
-pub fn frame_dir(f: &Frame,l: I3) -> I3 { std::array::from_fn(|i| Iv::point(f.x[i])*l[0]+Iv::point(f.y[i])*l[1]+Iv::point(f.z[i])*l[2]) }
+pub(crate) fn frame_dir(f: &Frame,l: I3) -> I3 { std::array::from_fn(|i| Iv::point(f.x[i])*l[0]+Iv::point(f.y[i])*l[1]+Iv::point(f.z[i])*l[2]) }
 /// A point's local coordinates in a frame.
-pub fn frame_local(f: &Frame,p: I3) -> I3 { let q = sub3(p,c3(f.o)); [dot3(q,c3(f.x)),dot3(q,c3(f.y)),dot3(q,c3(f.z))] }
+pub(crate) fn frame_local(f: &Frame,p: I3) -> I3 { let q = sub3(p,c3(f.o)); [dot3(q,c3(f.x)),dot3(q,c3(f.y)),dot3(q,c3(f.z))] }
 /// A vector's local components in a frame.
-pub fn frame_dir_local(f: &Frame,d: I3) -> I3 { [dot3(d,c3(f.x)),dot3(d,c3(f.y)),dot3(d,c3(f.z))] }
+pub(crate) fn frame_dir_local(f: &Frame,d: I3) -> I3 { [dot3(d,c3(f.x)),dot3(d,c3(f.y)),dot3(d,c3(f.z))] }
 /// `w` turned about the unit `k` by the angle whose sine and cosine are `(s, c)` (Rodrigues).
-pub fn turn3(k: V,(s,c): (Iv,Iv),w: I3) -> I3 {
+pub(crate) fn turn3(k: V,(s,c): (Iv,Iv),w: I3) -> I3 {
     let k = c3(k);
     add3(add3(scale3(w,c),scale3(cross3(k,w),s)),scale3(k,dot3(k,w)*(Iv::point(1.)-c)))
 }
@@ -329,7 +329,7 @@ fn span_forms(b: &std::sync::Arc<BSpline>) -> std::sync::Arc<SpanForms> {
 /// One more than the highest degree enclosed by restricted Bézier forms (`Net::restricted`,
 /// `BSpline::restricted`): the work arrays' size, past the quintic a ring's tubes are fitted with. A
 /// higher degree is read by de Boor in intervals.
-pub const BEZIER: usize = 8;
+pub(crate) const BEZIER: usize = 8;
 
 /// How many of a Bézier form's control points over `x` differ, of degree `deg`: one over a point.
 fn points(x: [f64;2],deg: usize) -> usize { if x[0] == x[1] { 1 } else { deg+1 } }
@@ -811,9 +811,9 @@ fn normal_at(s: &Surface,q: I3,dq: I3) -> Option<(I3,I3)> {
 }
 
 /// An affine map's image of a point, enclosed.
-pub fn affine_point(a: &crate::affine::Affine,p: I3) -> I3 { add3(affine_vector(a,p),c3(a.t)) }
+pub(crate) fn affine_point(a: &crate::affine::Affine,p: I3) -> I3 { add3(affine_vector(a,p),c3(a.t)) }
 /// An affine map's image of a vector, enclosed.
-pub fn affine_vector(a: &crate::affine::Affine,v: I3) -> I3 { std::array::from_fn(|i| dot3(c3(a.m[i]),v)) }
+pub(crate) fn affine_vector(a: &crate::affine::Affine,v: I3) -> I3 { std::array::from_fn(|i| dot3(c3(a.m[i]),v)) }
 
 /// A curve read exactly in a frame (`turned::Exact`), its jets in intervals: over a stretch where
 /// a reading leaves its domain (a root of an interval reaching below nought, a quotient by one
@@ -1018,7 +1018,7 @@ impl Enclosed<1> for SheetCut {
 impl SheetCut {
     /// `α` and `β` at the jet `v`: `α = n·S(0, v) − h`, `β = n·S_u(v)` (`coefficients`), written
     /// once over `Num`.
-    pub fn alpha_beta<T: Num>(&self,v: Jet<T>) -> (Jet<T>,Jet<T>) {
+    pub(crate) fn alpha_beta<T: Num>(&self,v: Jet<T>) -> (Jet<T>,Jet<T>) {
         let l = self.line();
         let (k,n) = (l.axis,self.n);
         let (s,c) = v.times(l.angle).sin_cos();
@@ -1038,7 +1038,7 @@ impl SheetCut {
     /// and `r`: `A ∈ α'`, `A' ∈ α''/2` there (Taylor's theorem with the mean value), likewise `B`,
     /// so `u = −A/B` and `u' = −(A'B − AB')/B²`. `None` where `β` (or `B`) may vanish: the curve
     /// runs off to infinity there.
-    pub fn u_enclosed(&self,[a,b]: [f64;2]) -> Option<(Iv,Iv)> { self.u_within([a,b],8) }
+    pub(crate) fn u_enclosed(&self,[a,b]: [f64;2]) -> Option<(Iv,Iv)> { self.u_within([a,b],8) }
     /// `u_enclosed`, a stretch whose `β` is not proved off nought (an interval's overestimate over a
     /// wide one, or a pole) read as its halves, `depth` times at most, and their hull taken.
     fn u_within(&self,[a,b]: [f64;2],depth: usize) -> Option<(Iv,Iv)> {
@@ -1396,15 +1396,15 @@ fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) -> Patch<2> {
 
 /// **A carry read at `v` over an interval** (`Carry::at`, `dir`, `rate`, enclosed), its turn's sine
 /// and cosine read once for all three.
-pub struct Carried<'a> { carry: &'a Carry,v: Iv,turn: (Iv,Iv) }
+pub(crate) struct Carried<'a> { carry: &'a Carry,v: Iv,turn: (Iv,Iv) }
 
 impl<'a> Carried<'a> {
-    pub fn new(carry: &'a Carry,v: Iv) -> Carried<'a> {
+    pub(crate) fn new(carry: &'a Carry,v: Iv) -> Carried<'a> {
         let turn = match *carry { Carry::Line {..} => (Iv::point(0.),Iv::point(1.)),Carry::Screw {angle,..} => (v*Iv::point(angle)).sin_cos() };
         Carried {carry,v,turn}
     }
     /// `p` carried to `v`.
-    pub fn at(&self,p: I3) -> I3 {
+    pub(crate) fn at(&self,p: I3) -> I3 {
         match *self.carry {
             Carry::Line {delta} => add3(p,scale3(c3(delta),self.v)),
             Carry::Screw {center,axis,advance,..} =>
@@ -1412,9 +1412,9 @@ impl<'a> Carried<'a> {
         }
     }
     /// A direction carried to `v` (turned, never moved).
-    pub fn dir(&self,d: I3) -> I3 { match *self.carry { Carry::Line {..} => d,Carry::Screw {axis,..} => turn3(axis,self.turn,d) } }
+    pub(crate) fn dir(&self,d: I3) -> I3 { match *self.carry { Carry::Line {..} => d,Carry::Screw {axis,..} => turn3(axis,self.turn,d) } }
     /// The carry's rate at the carried point `q`.
-    pub fn rate(&self,q: I3) -> I3 {
+    pub(crate) fn rate(&self,q: I3) -> I3 {
         match *self.carry {
             Carry::Line {delta} => c3(delta),
             Carry::Screw {center,axis,angle,advance} =>
@@ -1425,7 +1425,7 @@ impl<'a> Carried<'a> {
 
 /// A point of the conic `o + a cos θ x + b sin θ y` in `f` over `θ`, and its rate, enclosed (a
 /// circle's where `a = b`).
-pub fn conic_at(f: &Frame,a: f64,b: f64,th: Iv) -> (I3,I3) {
+pub(crate) fn conic_at(f: &Frame,a: f64,b: f64,th: Iv) -> (I3,I3) {
     let (s,c) = th.sin_cos();
     let (a,b) = (Iv::point(a),Iv::point(b));
     (frame_at(f,[a*c,b*s,Iv::point(0.)]),frame_dir(f,[-(a*s),b*c,Iv::point(0.)]))
@@ -1434,7 +1434,7 @@ pub fn conic_at(f: &Frame,a: f64,b: f64,th: Iv) -> (I3,I3) {
 /// **A scalar spline's value and rate over `[a, b]`, enclosed** (`spline`, its coefficients `c`):
 /// what a B-spline curve's heights over a plane are read by (`query::spline_plane`).
 /// Its rate read only where `rate` asks.
-pub fn scalar(degree: usize,knots: &[f64],c: &[f64],t: [f64;2],rate: bool) -> (Iv,Iv) {
+pub(crate) fn scalar(degree: usize,knots: &[f64],c: &[f64],t: [f64;2],rate: bool) -> (Iv,Iv) {
     let (v,d) = spline::<1>(degree,knots,c.len(),&|i| [Iv::point(c[i])],[t[0].min(t[1]),t[0].max(t[1])],rate);
     (v[0],d[0])
 }

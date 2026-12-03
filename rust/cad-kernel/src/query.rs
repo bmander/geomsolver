@@ -549,11 +549,11 @@ pub trait Reader {
 /// **The closed forms where a pair has one, the general reading for every other** (what
 /// `curve_surface` reads by): each closed form kept only where it is measured cheaper than the
 /// general reading, and held to it (`curve_surface_searched`, the differential tests).
-pub struct Fast;
+pub(crate) struct Fast;
 
 /// **The general reading alone** (#814 P2): the Krawczyk operator over the kinds' enclosures
 /// (`general`).
-pub struct General;
+pub(crate) struct General;
 
 impl Reader for Fast {
     fn read(&self,curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Result<(Meets,bool),Uncertified> {
@@ -2435,7 +2435,7 @@ pub(crate) fn edge_box(b: &Brep,e: usize,size: f64) -> ([f64;3],[f64;3]) {
 /// a piece kept where its enclosure reaches the box (#814: never by samples, which a curve can
 /// leave the box between).  A stretch lying along the surface is asked of the whole again; a
 /// stretch refused refuses the whole.
-pub fn curve_surface_within(curve: &Curve,t: [f64;2],surface: &Surface,tol: f64,bx: ([f64;3],[f64;3]),grow: f64) -> Meets {
+pub(crate) fn curve_surface_within(curve: &Curve,t: [f64;2],surface: &Surface,tol: f64,bx: ([f64;3],[f64;3]),grow: f64) -> Meets {
     within(curve,t,surface,tol,bx,grow)
 }
 
@@ -2484,7 +2484,7 @@ fn within(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: f64,bx: ([f64;3]
 /// near the edges it may not be trusted (sampled at the middles, as `ssi`'s traces are: the
 /// chords are short enough that a middle's is a chord's).
 #[derive(Clone,Debug)]
-pub struct Outline { loops: Vec<Vec<Uv>>,sag: f64,bins: std::sync::OnceLock<Bins> }
+pub(crate) struct Outline { loops: Vec<Vec<Uv>>,sag: f64,bins: std::sync::OnceLock<Bins> }
 
 /// An outline's chords sorted into bands of `v` (`Outline::winding`): each band the chords whose
 /// `v` reaches into it, by loop and index.
@@ -2520,7 +2520,7 @@ impl Outline {
     /// middle of the chord the point cuts, so a run inverted onto a surface that folds over itself
     /// stays on its own leaf from point to point (#880 T1d: a tumbling torus's tube, its halves read
     /// from their ends' parameters landing on the leaf past the fold, every chord halved twenty times).
-    pub fn of<F: Fn(f64,Uv) -> (Uv,V)>(surface: &Surface,bar: f64,loops: impl IntoIterator<Item=impl IntoIterator<Item=F>>) -> Outline {
+    pub(crate) fn of<F: Fn(f64,Uv) -> (Uv,V)>(surface: &Surface,bar: f64,loops: impl IntoIterator<Item=impl IntoIterator<Item=F>>) -> Outline {
         let mut sag = 0f64;
         let mut stack = Vec::new();
         let loops = loops.into_iter().map(|l| {
@@ -2562,19 +2562,19 @@ impl Outline {
     }
 
     /// The loops, each a closed polygon (its last point joined to its first).
-    pub fn loops(&self) -> &[Vec<Uv>] { &self.loops }
+    pub(crate) fn loops(&self) -> &[Vec<Uv>] { &self.loops }
 
     /// How far a chord's middle strays from its edge in space, at most.
-    pub fn sag(&self) -> f64 { self.sag }
+    pub(crate) fn sag(&self) -> f64 { self.sag }
 
     /// The loops' signed area in the parameters, counter-clockwise positive.
-    pub fn area(&self) -> f64 {
+    pub(crate) fn area(&self) -> f64 {
         self.loops.iter().map(|l| (0..l.len()).map(|i| { let (a,b) = (l[i],l[(i+1)%l.len()]); a[0]*b[1]-a[1]*b[0] }).sum::<f64>()).sum::<f64>()/2.
     }
 
     /// How many times the loops wind about `p`, counter-clockwise in the parameters.
     /// Only the chords whose `v` reaches `p`'s band are read: no other crosses its level line.
-    pub fn winding(&self,p: Uv) -> i32 {
+    pub(crate) fn winding(&self,p: Uv) -> i32 {
         let bins = self.bins.get_or_init(|| Bins::of(&self.loops));
         if !(p[1] >= bins.lo && p[1] <= bins.hi) { return 0; }
         let mut w = 0;
@@ -2591,7 +2591,7 @@ impl Outline {
     /// The points `at` (a fraction, ½ the middle) of the way along the spans level lines across
     /// the loops have inside them, widest first: points to read inside the drawing, never yet the
     /// face's (`sag`).
-    pub fn spans(&self,at: f64) -> Vec<Uv> {
+    pub(crate) fn spans(&self,at: f64) -> Vec<Uv> {
         let (mut vlo,mut vhi) = (f64::INFINITY,f64::NEG_INFINITY);
         for p in self.loops.iter().flatten() { vlo = vlo.min(p[1]); vhi = vhi.max(p[1]); }
         let mut found: Vec<(f64,Uv)> = Vec::new();
@@ -2766,7 +2766,7 @@ impl<'a> Located<'a> {
     /// sixteenth each way, or to a whole period), within its surface's domain
     /// (`meeting::within_domain`), read once; a sheet's grown each way only while its net stays
     /// regular (`regular_growth`).
-    pub fn grown_parameters(&self,fi: usize) -> [[f64;2];2] {
+    pub(crate) fn grown_parameters(&self,fi: usize) -> [[f64;2];2] {
         *self.grown[fi].get_or_init(|| {
             let f = &self.b.faces[fi];
             let grown = super::meeting::within_domain(&f.surface,super::boolean::parameters(&self.b,fi,true));
@@ -2834,7 +2834,7 @@ impl<'a> Located<'a> {
     /// surface has a rim. A sheet lying in a plane is that plane over its patch alone (#780 C4):
     /// past the patch a point's foot is clamped to its edge, which the face's loop may run along,
     /// and read there the point would be in the face.
-    pub fn face_holds(&self,fi: usize,p: V) -> bool { self.face_place(fi,p) == Place::In }
+    pub(crate) fn face_holds(&self,fi: usize,p: V) -> bool { self.face_place(fi,p) == Place::In }
 
     /// **Whether face `fi` is clear of every point of its surface within `r` of `p`**, a point of
     /// that surface (#961): `p` outside the face, and every edge of its loops — a seam and an

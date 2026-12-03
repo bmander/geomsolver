@@ -47,7 +47,7 @@ fn ma(a: M3, b: M3) -> M3 {
 fn transpose(a: M3) -> M3 { std::array::from_fn(|i| std::array::from_fn(|j| a[j][i])) }
 /// `a` over its length, where it has one.
 #[inline]
-pub fn normalized(a: V3) -> Option<V3> {
+pub(crate) fn normalized(a: V3) -> Option<V3> {
     let n = length(a);
     (n > 0.0 && n.is_finite()).then(|| a.map(|v| v/n))
 }
@@ -114,7 +114,7 @@ impl Motion {
     }
 
     #[inline]
-    pub fn is_finite(&self) -> bool {
+    pub(crate) fn is_finite(&self) -> bool {
         self.r.iter().flatten().chain(self.dr.iter().flatten()).chain(&self.p).chain(&self.dp)
             .all(|v| v.is_finite())
     }
@@ -137,14 +137,14 @@ impl Motion {
     /// The same pose, its rate taken `rate` times as fast: the pose a path stands at when a pace
     /// running at `rate` reaches it (`Trajectory::Paced`).
     #[inline]
-    pub fn paced(self, rate: f64) -> Self {
+    pub(crate) fn paced(self, rate: f64) -> Self {
         Self { dr: self.dr.map(|row| scale(row, rate)), dp: scale(self.dp, rate), ..self }
     }
 
     /// The same motion read in units `k` times as small: its offset and its rate scaled, its turn
     /// kept (a similarity carries a rigid motion to one).
     #[inline]
-    pub fn scaled(self, k: f64) -> Self { Self { p: scale(self.p, k), dp: scale(self.dp, k), ..self } }
+    pub(crate) fn scaled(self, k: f64) -> Self { Self { p: scale(self.p, k), dp: scale(self.dp, k), ..self } }
 }
 
 /// Why a motion's pose or a contact could not be read.
@@ -220,9 +220,7 @@ impl Screw {
     pub fn is_slide(&self) -> bool { self.ratio == 0. }
     /// The same screw with its lengths scaled by `k` (a change of units): its origin and advance;
     /// its axis and ratio are no lengths.
-    pub fn scaled(&self,k: f64) -> Screw { Screw {origin:scale(self.origin,k),advance:self.advance*k,..*self} }
-    /// The same screw carried by the rigid motion `m`: its axis moved, the motion along it as it was.
-    pub fn moved(&self,m: &crate::geom::Rigid) -> Screw { Screw {origin:m.point(self.origin),axis:m.vector(self.axis),..*self} }
+    pub(crate) fn scaled(&self,k: f64) -> Screw { Screw {origin:scale(self.origin,k),advance:self.advance*k,..*self} }
     /// Which of the three it is, as a refusal or a report says it.
     pub fn kind(&self) -> &'static str { if self.is_turn() { "a turn" } else if self.is_slide() { "a slide" } else { "a screw" } }
     /// How far round its axis `p` stands, from the axis's own frame's `x` (`Frame::about`): a
@@ -233,7 +231,7 @@ impl Screw {
     }
     /// How far `p` stands from the axis, which none of the motions changes.
     #[inline]
-    pub fn radius(&self,p: [f64;3]) -> f64 {
+    pub(crate) fn radius(&self,p: [f64;3]) -> f64 {
         let q = crate::util::space::sub(p,self.origin);
         crate::util::space::norm(crate::util::space::sub(q,crate::util::space::scale(self.axis,crate::util::space::dot(q,self.axis))))
     }
@@ -296,7 +294,7 @@ impl Screw {
     }
     /// A direction turned as `carry` turns what it carries.
     #[inline]
-    pub fn turn(&self,v: [f64;3],t: f64) -> [f64;3] {
+    pub(crate) fn turn(&self,v: [f64;3],t: f64) -> [f64;3] {
         let (s,c) = (self.ratio*t).dsin_cos();
         let a = self.axis;
         let along = crate::util::space::dot(a,v);
@@ -317,7 +315,7 @@ impl Screw {
     /// (`Trajectory::Paced`), each step's rate its own times the pace's. Its axis is unit, read as it
     /// is.
     #[inline]
-    pub fn at_rate(&self, t: f64, rate: f64) -> Result<Motion, Error> {
+    pub(crate) fn at_rate(&self, t: f64, rate: f64) -> Result<Motion, Error> {
         let advance = self.advance/std::f64::consts::TAU;
         let slide = Motion::translation(self.axis.map(|v| v*advance*t), self.axis.map(|v| v*advance*rate))?;
         if self.ratio == 0. { return Ok(slide) }
@@ -391,14 +389,14 @@ pub struct Stretch {
 impl Stretch {
     /// The same stretch read in units `k` (positive) times as small: its point, its speed and its
     /// home scaled, its turn and its spin kept.
-    pub fn scaled(&self, k: f64) -> Result<Stretch, IntervalError> {
+    pub(crate) fn scaled(&self, k: f64) -> Result<Stretch, IntervalError> {
         let i = Interval::point(k)?;
         Ok(Stretch { point: [self.point[0].mul(i)?, self.point[1].mul(i)?, self.point[2].mul(i)?], turn: self.turn,
             speed: self.speed*k, spin: self.spin, origin: scale(self.origin, k) })
     }
 
     /// The farthest the box `b` stands from the path over the stretch, or from the home.
-    pub fn far(&self, b: [Interval; 3]) -> Result<Interval, IntervalError> {
+    pub(crate) fn far(&self, b: [Interval; 3]) -> Result<Interval, IntervalError> {
         let home = [Interval::point(self.origin[0])?, Interval::point(self.origin[1])?, Interval::point(self.origin[2])?];
         let reach = |c: [Interval; 3]| -> Result<f64, IntervalError> {
             let d: [Interval; 3] = [b[0].sub(c[0])?, b[1].sub(c[1])?, b[2].sub(c[2])?];
@@ -483,7 +481,7 @@ impl Pose {
     }
     /// The same pose read in units `k` times as small.
     #[inline]
-    pub fn scaled(self, k: f64) -> Pose { Pose { r: self.r, p: scale(self.p, k) } }
+    pub(crate) fn scaled(self, k: f64) -> Pose { Pose { r: self.r, p: scale(self.p, k) } }
     #[inline]
     pub fn inverse(self) -> Pose {
         let r: M3 = std::array::from_fn(|i| std::array::from_fn(|j| self.r[j][i]));
@@ -650,7 +648,7 @@ impl Trajectory {
     /// term at most the second node's spin `Ω₂` (`spin_bound`) to the `k − j` times `|y⁽ʲ⁾|` but the
     /// first (`j = 0`), the second node's own rate at its point. A pace (whose rate's rates no node
     /// reads), a path evaluated or a path of pieces is no bound (`InvalidBounds`).
-    pub fn point_jet_bound_over(&self, point: [Interval; 3], domain: Interval, forward: bool) -> Result<[f64; 4], IntervalError> {
+    pub(crate) fn point_jet_bound_over(&self, point: [Interval; 3], domain: Interval, forward: bool) -> Result<[f64; 4], IntervalError> {
         let mut bound = Bound {tau:Interval::point(std::f64::consts::TAU)?,
             reach:{ let [lo,hi] = domain.bounds(); Interval::point(lo.abs().max(hi.abs()))? },domain,read:Vec::new()};
         bound.read_all(self)?;
@@ -667,7 +665,7 @@ impl Trajectory {
     /// twist's `|ratio|`, a relative motion's its two nodes' summed — and its rotation's `k`-th rate
     /// at most that to the `k` (each node's rotation's being its `|ratio|` to the `k`, a product's
     /// by Leibniz's rule). No bound for any other node (`InvalidBounds`).
-    pub fn spin_bound(&self) -> Result<f64, IntervalError> {
+    pub(crate) fn spin_bound(&self) -> Result<f64, IntervalError> {
         match self {
             Trajectory::Relative {source,observer} => Ok(source.spin_bound()?+observer.spin_bound()?),
             Trajectory::Twist(s) | Trajectory::Placed {twist:s,..} => Ok(s.ratio.abs()),
@@ -781,7 +779,7 @@ fn reflect(r: V3, v: V3, vv: f64) -> V3 {
 /// **One step of the rotation-minimising frame** (double reflection, Wang et al. 2008): the frame
 /// `f` (a tangent and two directions square to it) at the point `x0` carried to the point `x1`
 /// with tangent `t1`.  A step that does not move keeps the frame.
-pub fn reflected(f: &[V3; 3], x0: V3, x1: V3, t1: V3) -> [V3; 3] {
+pub(crate) fn reflected(f: &[V3; 3], x0: V3, x1: V3, t1: V3) -> [V3; 3] {
     let v1 = sub(x1, x0);
     let c1 = dot(v1, v1);
     if c1 == 0.0 {

@@ -360,7 +360,7 @@ impl Arrangement {
         crate::util::warm::fresh(|| arrangement_reached(&self.domain,self.reach.as_ref(),&refs,&self.given,self.tol))
     }
     /// Every candidate's index.
-    pub fn all(&self) -> Vec<usize> { (0..self.candidates.len()).collect() }
+    pub(crate) fn all(&self) -> Vec<usize> { (0..self.candidates.len()).collect() }
 }
 
 /// The meetings given an arrangement (#810), each by its two surfaces, its curves exactly, and the
@@ -435,7 +435,7 @@ pub fn reduce(a: &Arrangement,fails: &dyn Fn(&Result<Complex,String>) -> bool) -
 }
 
 /// Where `SOLVENT_SWEEP_DUMP` names a directory, a failed build's arrangement is written there.
-pub fn dump_dir() -> Option<std::path::PathBuf> { std::env::var_os("SOLVENT_SWEEP_DUMP").map(std::path::PathBuf::from) }
+pub(crate) fn dump_dir() -> Option<std::path::PathBuf> { std::env::var_os("SOLVENT_SWEEP_DUMP").map(std::path::PathBuf::from) }
 
 /// A constant twist by its numbers.
 fn screw(s: &crate::trajectory::Screw) -> Json {
@@ -505,7 +505,7 @@ impl Trimming {
     }
 
     /// The candidates' faces whose surfaces pass within `within` of `p`, nearest first.
-    pub fn faces_near(&self,p: V,within: f64) -> Vec<Near> {
+    pub(crate) fn faces_near(&self,p: V,within: f64) -> Vec<Near> {
         let mut out: Vec<Near> = self.candidates.iter().enumerate().flat_map(|(c,b)| b.faces.iter().enumerate().map(move |(f,face)| (c,f,face)))
             .filter_map(|(candidate,face,f)| {
                 let off = f.surface.implicit(p);

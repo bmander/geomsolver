@@ -143,7 +143,7 @@ impl Solid {
     pub fn built_in(&self,mode: Mode) -> Result<Brep,Refusal> { self.planned(mode).0 }
 
     /// The root built in `mode`, and how each node built was answered (`plan::Taken`).
-    pub fn planned(&self,mode: Mode) -> (Result<Brep,Refusal>,Vec<Taken>) {
+    pub(crate) fn planned(&self,mode: Mode) -> (Result<Brep,Refusal>,Vec<Taken>) {
         let recipe = match self.recipe() { Ok(r) => r,Err(r) => return (Err(r),Vec::new()) };
         let mut plan = Plan::new(&recipe,mode).unnamed();
         let out = plan.built();
@@ -154,6 +154,7 @@ impl Solid {
     /// however many read it, its readers after it; a leaf and a primitive as a B-rep given whole
     /// (a primitive built here, refused by its node where it is not), a Boolean as a body of one
     /// step, a placement by its matrix.
+    #[doc(hidden)]
     pub fn recipe(&self) -> Result<Recipe,Refusal> {
         let mut nodes: Vec<Named> = Vec::new();
         let mut ids: std::collections::BTreeMap<usize,i64> = std::collections::BTreeMap::new();

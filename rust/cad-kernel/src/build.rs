@@ -52,9 +52,10 @@ impl Profile {
         Profile {origin:m.point(self.origin),normal:m.vector(self.normal),loops,names:self.names.clone()}
     }
     /// The name of loop `l`'s edge `k`, or nothing.
-    pub fn name(&self,l: usize,k: usize) -> String { self.names.get(l).and_then(|n| n.get(k)).cloned().unwrap_or_default() }
+    pub(crate) fn name(&self,l: usize,k: usize) -> String { self.names.get(l).and_then(|n| n.get(k)).cloned().unwrap_or_default() }
     /// A recipe's profile as this kernel reads it (millimetres): each arc's angles as the span it
     /// turns through counter-clockwise, its normal made unit.
+    #[doc(hidden)]
     pub fn of(s: &super::recipe::Section) -> Result<Profile,String> {
         use super::recipe::Stroke;
         let mut loops = Vec::new();
@@ -97,6 +98,7 @@ impl Profile {
     /// As a recipe writes it (`of`'s inverse; its lengths model units, written by `w`): lines,
     /// arcs, B-splines (their weights where rational) and trochoids, each named where it is; any
     /// other exact curve has no recipe's form.
+    #[doc(hidden)]
     pub fn section(&self,w: &Writer) -> Result<super::recipe::Section,String> {
         use super::recipe::{Edge,Section,Stroke};
         let scale = w.scale;
@@ -157,21 +159,21 @@ fn exact_points(c: &Curve) -> Vec<V> {
 pub struct Seg { pub curve: Curve,pub t: [f64;2],pub source: usize }
 
 impl Seg {
-    pub fn start(&self) -> V { self.curve.point(self.t[0]) }
-    pub fn end(&self) -> V { self.curve.point(self.t[1]) }
-    pub fn forward(&self) -> bool { self.t[1] > self.t[0] }
+    pub(crate) fn start(&self) -> V { self.curve.point(self.t[0]) }
+    pub(crate) fn end(&self) -> V { self.curve.point(self.t[1]) }
+    pub(crate) fn forward(&self) -> bool { self.t[1] > self.t[0] }
     /// The step's direction along the walk at its parameter `t`, unit.
     fn along(&self,t: f64) -> V { unit(scale(self.curve.tangent(t),if self.forward() { 1. } else { -1. })) }
     /// Its side into its material at `t`, in a walk about `n` with its material on its left.
     fn inward(&self,t: f64,n: V) -> V { cross(n,self.along(t)) }
     fn reversed(&self) -> Seg { Seg {curve:self.curve.clone(),t:[self.t[1],self.t[0]],source:self.source} }
     /// The edge's parameters, increasing.
-    pub fn span(&self) -> [f64;2] { if self.forward() { self.t } else { [self.t[1],self.t[0]] } }
+    pub(crate) fn span(&self) -> [f64;2] { if self.forward() { self.t } else { [self.t[1],self.t[0]] } }
     /// The step with its circle's frame facing `n` (its `y` and `z` turned over and its angles
     /// negated where `z` faces away), the same points the same way: what a side carried along `n`
     /// reads its cylinder's parameters and its side off (an arc a caller drew facing the other way,
     /// a section's arc mirrored across an axis, stood its corner cylinder 80 off its edges).
-    pub fn facing(self,n: V) -> Seg {
+    pub(crate) fn facing(self,n: V) -> Seg {
         match self.curve {
             Curve::Circle(f,r) if dot(f.z,n) < 0. => Seg {curve:Curve::Circle(Frame {o:f.o,x:f.x,y:scale(f.y,-1.),z:scale(f.z,-1.)},r),
                 t:[-self.t[0],-self.t[1]],source:self.source},
@@ -181,7 +183,7 @@ impl Seg {
     /// How long the step is: a line's run, an arc's radius times its turn, and any other curve
     /// its widest chord among seventeen points along it — nothing only where they all coincide.
     /// A length, whatever the curve's parameter measures (an arc's is an angle).
-    pub fn length(&self) -> f64 {
+    pub(crate) fn length(&self) -> f64 {
         match self.curve {
             Curve::Line {..} => (self.t[1]-self.t[0]).abs(),
             Curve::Circle(_,r) => r.abs()*(self.t[1]-self.t[0]).abs(),
@@ -204,7 +206,7 @@ pub fn no_length(length: f64,size: f64) -> bool { !(length > tolerance(size)) }
 
 /// Each loop of a profile as a closed walk, the outer one counter-clockwise in `(x, y)` and the
 /// holes clockwise, where `coords` reads a point's coordinates in the plane.
-pub fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,String> {
+pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,String> {
     let size = p.size();
     let tol = tolerance(size);
     let mut out = Vec::new();
@@ -677,7 +679,7 @@ fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),String> {
 /// Whether every corner of the profile moves along a line as a draft offsets it — where two lines
 /// meet, or the sides go on tangent — so that a section between two is their blend, as a drafted
 /// tool's sections are read (`swept::cutter`); not where an arc meets a side at an angle (a conic).
-pub fn corners_move_straight(p: &Profile) -> Result<bool,String> {
+pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,String> {
     Ok(movements(p)?.1.iter().flatten().all(|m| matches!(m,Moving::Straight {..})))
 }
 
@@ -1088,7 +1090,7 @@ fn poles(t: V,x: V) -> V {
 
 /// How far round from the radial line a ball's tube's seams run (radians): the golden angle's
 /// fraction of a turn, which no symmetry of a design's makes.
-pub const SEAM: f64 = 0.6180339887498949;
+pub(crate) const SEAM: f64 = 0.6180339887498949;
 
 /// **The ball** of radius `r` about `c`: a half disc turned once about the diameter along `axis`,
 /// its poles where `axis` meets the sphere and its seam the half circle through them on the side
@@ -1367,7 +1369,7 @@ fn analytic_ruled(a: &Seg,z: &Seg,e: V,outward: V,tol: f64,free: bool) -> Option
 /// last iso-`u` curve the next one's first (each a segment of one net, `Net::segment`, at a shared
 /// `v` domain), each named. The faces share those edges and their ends — the first's curve standing
 /// for both — so a split by it never meets their seams; each face's sense is its net's own.
-pub fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,String> {
+pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,String> {
     let Some((first,_)) = nets.first() else { return Err("a sheet of no faces".into()) };
     let [_,[v0,v1]] = first.domain();
     let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));

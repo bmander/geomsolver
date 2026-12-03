@@ -106,7 +106,7 @@ pub enum Reach {
 
 impl Reach {
     /// A box holding the region.
-    pub fn bounds(&self) -> (V,V) {
+    pub(crate) fn bounds(&self) -> (V,V) {
         match *self {
             Reach::Box(lo,hi) => (lo,hi),
             Reach::Turned {o,z,r,span,..} | Reach::Sector {o,z,r,span,..} => {
@@ -123,7 +123,7 @@ impl Reach {
     /// (the box's nearest distance from the axis, read at its middle less its half diagonal), nor,
     /// for a ring, every point of `b` farther than `r` within its hole (its farthest, read at its
     /// middle plus its half diagonal).
-    pub fn reaches(&self,own: (V,V),b: (V,V),r: f64) -> bool {
+    pub(crate) fn reaches(&self,own: (V,V),b: (V,V),r: f64) -> bool {
         if !crate::boolean::overlap(&b,&own,r) { return false }
         match *self {
             Reach::Box(..) => true,

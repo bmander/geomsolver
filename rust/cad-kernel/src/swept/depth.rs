@@ -206,7 +206,7 @@ pub fn depths(ring: &Ring,path: &Trajectory,x: V,ts: &[f64]) -> Vec<f64> {
 /// piece between two corners given where both tools are uncovered at its middle (`cover`, its point
 /// standing off each sheet by the trace's tolerance). Nothing where the poses do not meet
 /// uncovered, nor from a corner whose branch the tracer does not read.
-pub fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crate::topo::Brep;2],given: &[crate::boolean::Given],tol: f64)
+pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crate::topo::Brep;2],given: &[crate::boolean::Given],tol: f64)
     -> Result<Vec<crate::boolean::Given>,Unbuilt> {
     use crate::util::space::distance;
     let poses = [path.pose(a)?,path.pose(b)?];
@@ -823,7 +823,7 @@ impl<'a> Sampled<'a> {
     }
 
     /// The tool's signed distance at `x` at the instant `t` (`Ring::signed`), and its piece there.
-    pub fn signed(&self,x: V,t: f64) -> (f64,usize) {
+    pub(crate) fn signed(&self,x: V,t: f64) -> (f64,usize) {
         depth_at(self.ring,self.path,x,t).map_or((f64::NAN,0),|(d,_,k)| (d,k))
     }
 

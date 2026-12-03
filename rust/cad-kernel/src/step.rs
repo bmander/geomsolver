@@ -336,7 +336,7 @@ pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Ne
 /// times (a cubic through a twisted wall's 512 rows of a three-and-a-half-turn auger misses by
 /// 1e-6) — its `v` the family's running number over its interval. With how far the net was
 /// measured off the wall.
-pub fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),String> {
+pub(crate) fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),String> {
     let [a,b] = w.span();
     let pieces = w.stations.spans.len().clamp(4,64);
     let err = match super::nurbs::fit_net(&|u,v| w.d1([u,a+(b-a)*v]).0,3,5,8,pieces,FIT) {
@@ -399,7 +399,7 @@ fn family_pieces(w: &super::family::Sheet) -> Option<(super::nurbs::Net,f64)> {
 /// A B-spline surface's numbers as a reader of the file compares them: its degrees, the size of
 /// its net, its distinct knots' counts, whether rational, the knots and their multiplicities along
 /// `u` then `v`, then its poles by `u` then `v`, and a rational one's weights in the same order.
-pub fn net_numbers(net: &super::nurbs::Net) -> Vec<f64> {
+pub(crate) fn net_numbers(net: &super::nurbs::Net) -> Vec<f64> {
     let (uk,vk) = (super::nurbs::distinct(&net.uknots),super::nurbs::distinct(&net.vknots));
     let rational = if net.is_rational() { 1. } else { 0. };
     let mut out = vec![net.du as f64,net.dv as f64,net.poles.len() as f64,net.poles[0].len() as f64,uk.len() as f64,vk.len() as f64,rational];
@@ -422,7 +422,7 @@ fn bspline(o: &mut Out,pts: &[String],ts: &[f64]) -> usize {
 /// A surface as the file writes it: its placement (origin, axis, reference direction) and its
 /// numbers — a cone opening against its axis written about the reversed one, an affine image by
 /// its preimage's and its map's (what two faces are one surface by, `pattern`).
-pub fn written(s: &Surface) -> (Frame,Vec<f64>) {
+pub(crate) fn written(s: &Surface) -> (Frame,Vec<f64>) {
     match s.clone() {
         Surface::Plane(f) => (f,vec![]),
         Surface::Cylinder(f,r) => (f,vec![r]),
@@ -488,7 +488,7 @@ fn step_uv(s: &Surface,uv: super::geom::Uv) -> [f64;2] {
 /// **Whether the surface the file writes for `s` runs against it**: its normal `S_u × S_v` the
 /// kernel's turned, so a face on it is written with its sense turned — a lemon's degenerate torus,
 /// whose `v` runs the other way (`step_uv`).
-pub fn turned(s: &Surface) -> bool { matches!(*s,Surface::Torus(_,big,_) if big < 0.) }
+pub(crate) fn turned(s: &Surface) -> bool { matches!(*s,Surface::Torus(_,big,_) if big < 0.) }
 
 /// **A face STEP writes as a B-spline net** (`face_net`): a sheet as its own, a loft's or a family
 /// wall's as the net fitted to it, and an affine image (STEP has no image of a surface) as its
@@ -509,7 +509,7 @@ impl OnNet {
         ([s,t],[ds,dt])
     }
     /// Whether the net's parameters are the face's own.
-    pub fn plain(&self) -> bool { self.arcs == [None,None] }
+    pub(crate) fn plain(&self) -> bool { self.arcs == [None,None] }
 }
 
 /// Face `fi`'s net where STEP writes it as one (`OnNet`), else none (an analytic surface or a swept
@@ -1135,7 +1135,7 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
 /// geometry holds within `held` (`write_stating`): `tol` (no finer than 1e-7) where it covers a
 /// quarter more than `held` (a fit's miss is measured at sixteen points a piece, the reader's at
 /// others), else that, up to the next of 1, 2 and 5 times a power of ten.
-pub fn statement(tol: f64,held: f64) -> f64 {
+pub(crate) fn statement(tol: f64,held: f64) -> f64 {
     let (asked,held) = (tol.max(LEAST_UNCERTAINTY),1.25*held);
     if !(held > asked) { return asked }
     // (a power of ten below one as a quotient, so 5e-6 is written as itself)

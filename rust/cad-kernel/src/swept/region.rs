@@ -44,7 +44,7 @@ fn right(a: P) -> P { [a[1],-a[0]] }
 
 /// The rows a swept region is refused by.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Row {
+pub(crate) enum Row {
     /// Q1: the motion keeps the tool's plane.
     Plane,
     /// The roll.
@@ -82,7 +82,7 @@ pub enum Seen {
 
 impl Seen {
     /// The row that refuses what was seen.
-    pub fn row(&self) -> Row {
+    pub(crate) fn row(&self) -> Row {
         match self {
             Seen::Motion(_) | Seen::LeavesPlane | Seen::Unread => Row::Plane,
             Seen::Backwards | Seen::NotInterval => Row::Period,
@@ -99,7 +99,7 @@ fn refuse(seen: Seen,witness: Option<P>) -> Refusal { Refusal {seen,witness} }
 
 impl Refusal {
     /// What was seen, in words, the motion called `motion`.
-    pub fn words(&self,motion: &str) -> String {
+    pub(crate) fn words(&self,motion: &str) -> String {
         match &self.seen {
             Seen::Motion(e) => e.msg.clone(),
             Seen::LeavesPlane => format!("`{motion}` carries the tool out of its plane, or turns it over"),
@@ -148,13 +148,13 @@ pub struct Section { members: Vec<Option<Vec<Vec<Edge>>>>,field: Option<Arc<dyn 
 
 impl Section {
     /// The section of `members`, `field` the material they make, joined as their tree says.
-    pub fn new(members: Vec<Option<Vec<Vec<Edge>>>>,field: Option<Arc<dyn Region>>) -> Section { Section {members,field} }
+    pub(crate) fn new(members: Vec<Option<Vec<Vec<Edge>>>>,field: Option<Arc<dyn Region>>) -> Section { Section {members,field} }
 
     /// The section's field at `p`: negative inside, one-Lipschitz, zero on its boundary.
-    pub fn value(&self,p: P) -> f64 { self.field.as_ref().map_or(f64::INFINITY,|f| f.value(p)) }
+    pub(crate) fn value(&self,p: P) -> f64 { self.field.as_ref().map_or(f64::INFINITY,|f| f.value(p)) }
 
     /// Whether no member reaches this height.
-    pub fn is_empty(&self) -> bool { self.members.iter().all(Option::is_none) }
+    pub(crate) fn is_empty(&self) -> bool { self.members.iter().all(Option::is_none) }
 }
 
 /// The motion at one roll, in the plane's coordinates: `x ↦ A x + c`, its turning rate `ω` and the
@@ -234,7 +234,7 @@ impl Setting {
     /// Whether the section stands where it stood at roll `t0` again at `t1`: the motion between
     /// the two takes it onto itself (a whole period of the pair as the observer sees it, the tool's
     /// own symmetry counted), read at points of its boundary and a hair inside them.
-    pub fn alike(&self,t0: f64,t1: f64) -> bool { self.alike_at(&self.samples(8),t0,t1) }
+    pub(crate) fn alike(&self,t0: f64,t1: f64) -> bool { self.alike_at(&self.samples(8),t0,t1) }
 
     /// `alike`, read at `samples` (`samples`'s).
     fn alike_at(&self,samples: &[(P,P)],t0: f64,t1: f64) -> bool {
@@ -247,14 +247,14 @@ impl Setting {
 
     /// The least roll after `t0`, a degree at a time within `PERIOD_TURNS` turns, at which the
     /// section stands again where it stood at `t0` (`alike`, by `roll::first_alike`).
-    pub fn period(&self,t0: f64) -> Option<f64> {
+    pub(crate) fn period(&self,t0: f64) -> Option<f64> {
         let samples = self.samples(8);
         first_alike(t0,PERIOD_TURNS,|t| self.alike_at(&samples,t0,t))
     }
 
     /// The section's points (boundary and a grid inside it) carried by the pose at `t`, in the
     /// plane: what the tool covers at one pose.
-    pub fn covered(&self,t: f64,grid: usize) -> Vec<P> {
+    pub(crate) fn covered(&self,t: f64,grid: usize) -> Vec<P> {
         let Some(m) = self.path.pose(t).ok() else { return Vec::new() };
         let pl = &self.plane;
         self.points(grid).into_iter().map(|x| pl.page(m.point(pl.world(x,0.)))).collect()
@@ -262,7 +262,7 @@ impl Setting {
 
     /// The section's points `covered` carries, in its own frame: a hair inside its boundary, and a
     /// `grid` by `grid` lattice over its box inside it.
-    pub fn points(&self,grid: usize) -> Vec<P> {
+    pub(crate) fn points(&self,grid: usize) -> Vec<P> {
         let mut inside: Vec<P> = self.samples(16).into_iter().map(|(_,q)| q).collect();
         // a grid over the section's own box
         let (lo,hi) = self.section.members.iter().flatten().flatten().flatten().flat_map(|e| (0..=8).map(move |k| e.at(k as f64/8.)))
@@ -701,7 +701,7 @@ impl SweptRegion {
 
     /// The roll candidate `c` is held at, where it is an edge of the section held at an end pose
     /// (#880 T1f); none where it is a curve of the roll — a contact or a corner's path.
-    pub fn held(&self,c: usize) -> Option<f64> {
+    pub(crate) fn held(&self,c: usize) -> Option<f64> {
         match self.candidates.get(c)? { Kind::Fixed {at,..} => Some(*at),_ => None }
     }
 
@@ -734,7 +734,7 @@ impl SweptRegion {
     /// Each loop bounding a piece of the region (counter-clockwise) with the holes in it: the
     /// clockwise loops within it and within no smaller one. A cutter is each such loop and its
     /// holes, read off polylines `per` points a piece.
-    pub fn nesting(&self,per: usize) -> Vec<(usize,Vec<usize>)> {
+    pub(crate) fn nesting(&self,per: usize) -> Vec<(usize,Vec<usize>)> {
         let polylines: Vec<Vec<P>> = (0..self.loops.len()).map(|l| self.polyline(l,per)).collect();
         let area = |l: usize| self.loops[l].area;
         let outer: Vec<usize> = (0..self.loops.len()).filter(|&l| area(l) > 0.).collect();
@@ -1035,7 +1035,7 @@ impl Keep<'_> {
 pub const PERIOD_TURNS: f64 = 12.0;
 
 /// The step a period is looked for at: a degree.
-pub const STEP: f64 = std::f64::consts::PI / 180.0;
+pub(crate) const STEP: f64 = std::f64::consts::PI / 180.0;
 
 /// The least roll after `from`, a `STEP` at a time within `turns` turns, at which `alike` says the
 /// tool stands where it stood at `from` — none where it does a step on (a tool the motion does not

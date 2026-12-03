@@ -102,6 +102,7 @@ impl Affine {
 
 impl Surface {
     /// Which closed form its contact has.
+    #[doc(hidden)]
     pub fn contact_form(&self) -> Form {
         match self {
             Surface::Plane(_) => Form::Linear,
@@ -132,6 +133,7 @@ impl Surface {
     /// frame, turned by `u`, so that with the velocity `V` of the frame's origin and `ω` in the frame,
     /// `n · v = (R m) · V + ω · (R (q × m))`, each term sinusoidal in `u`. Nothing for any other
     /// surface, or where the ring's normal is not defined (a pole, an apex).
+    #[doc(hidden)]
     pub fn ring_contact(&self,v: f64,twist: &Twist) -> Option<Sinusoid> {
         if !matches!(self.contact_form(),Form::Rings {..}) { return None }
         let f = self.frame();
@@ -235,11 +237,11 @@ pub fn contact(surface: SurfacePoint, motion: Motion) -> Result<Contact, Error> 
 /// angle 0, `axis × radial` at a quarter turn. A face of revolution's ring, or the circle a convex
 /// corner of its profile turns to, whose fan carries every normal between its faces'.
 #[derive(Clone,Copy,Debug)]
-pub struct RingFrame { pub center: V,pub radius: f64,pub radial: V,pub axis: V }
+pub(crate) struct RingFrame { pub center: V,pub radius: f64,pub radial: V,pub axis: V }
 
 impl RingFrame {
     /// The point at angle `theta` about the axis, and the direction away from the axis there.
-    pub fn at(&self,theta: f64) -> (V,V) {
+    pub(crate) fn at(&self,theta: f64) -> (V,V) {
         let (s,c) = theta.dsin_cos();
         let e = add(scale(self.radial,c),scale(cross(self.axis,self.radial),s));
         (add(self.center,scale(e,self.radius)),e)
@@ -248,7 +250,7 @@ impl RingFrame {
     /// The angles about the ring of the roots of its contact `k` (`Sinusoid::roots_over`, the
     /// ring once round): none, two, or `Degenerate` where the ring is in contact all round or the
     /// two roots meet.
-    pub fn roots(&self,k: Sinusoid,tolerance: f64) -> Result<Vec<f64>,Error> {
+    pub(crate) fn roots(&self,k: Sinusoid,tolerance: f64) -> Result<Vec<f64>,Error> {
         Ok(k.roots_over(TAU,[0.,1.],tolerance)?.into_iter().map(|(_,v)| TAU*v).collect())
     }
 
@@ -259,7 +261,7 @@ impl RingFrame {
     /// `nr e + nz a` dotted with `V + ω × R e` is `e · (nr V + nz R (a × ω)) + nz a · V`. (`V` and
     /// `ω` are read off the motion's velocity field itself, its points' velocities taken back into
     /// the carried frame, as the constant-twist walk has always read them.)
-    pub fn coefficients(&self,nr: f64,nz: f64,motion: Motion) -> Sinusoid {
+    pub(crate) fn coefficients(&self,nr: f64,nz: f64,motion: Motion) -> Sinusoid {
         let (e,axis,radius) = (self.radial,self.axis,self.radius);
         let f = cross(axis,e);
         // the carried frame's angular velocity is the axial vector of R^T R'
@@ -284,7 +286,7 @@ impl Sinusoid {
     /// labelled (never by a sort by `v`, which would exchange them at a seam). None where none lies
     /// in `domain`; `Degenerate` where the ring is in contact all round or its two roots meet, and
     /// `NonFinite` where the contact is no number. `tolerance` is `roots`'.
-    pub fn roots_over(&self,sweep: f64,domain: [f64;2],tolerance: f64) -> Result<Vec<(usize,f64)>,Error> {
+    pub(crate) fn roots_over(&self,sweep: f64,domain: [f64;2],tolerance: f64) -> Result<Vec<(usize,f64)>,Error> {
         let (a,b,c) = (self.a,self.b,self.c);
         let amplitude = a.dhypot(b);
         if ![a,b,c,amplitude].iter().all(|v| v.is_finite()) { return Err(Error::NonFinite); }

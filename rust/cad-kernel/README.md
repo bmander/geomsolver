@@ -43,14 +43,14 @@ it to crates.io; what changes in each release is in [CHANGELOG.md](CHANGELOG.md)
   the file holds, each lump of a body its own solid and a void a `BREP_WITH_VOIDS`'s shell, and
   STL. Every solid the reader reads is written again, each face on its own surface.
 - **Input:** a manifold solid read from an AP203, AP214 or AP242 advanced B-rep
-  (`step_read::read`), each face on the file's own surface and each edge on its own curve,
+  (`exchange::read`), each face on the file's own surface and each edge on its own curve,
   nothing refitted and nothing healed. A file is read correctly or refused naming the entity at
   fault (`Refusal`); its units and stated uncertainty are read, its tolerances measured. A
   solid a mapped item places is read moved; an assembly's product structure is refused, not read
   yet.
 - **Errors** carry a kind (`NotManifold`, `Open`, `Refused`, …). A caller can act on the kind
   without parsing the message.
-- **Determinism:** the elementary functions are the crate's own (`util::fmath`), so the same input
+- **Determinism:** the elementary functions are the crate's own (its own `fmath`), so the same input
   gives the same bits on every target.
 
 It is clean-room: Open CASCADE's behaviour and conventions were studied, never its code.
@@ -71,13 +71,17 @@ https://bmander.github.io/brep-bench/.
 cad-kernel = "0.1"
 ```
 
-Until the public API settles, a 0.x minor release may break it (a patch release never does), so
+Its public surface is what the crate's root names: the items re-exported there, and the root's
+namespaces `region` (regions of the plane), `sweeps`, `exchange` (STEP), `space` and `plane`
+(vectors). Import from those paths, which stay put when the modules behind them move. The module
+tree itself is hidden from the documentation: geomsolver's solver and this crate's own tests reach
+through it, and any release may move it. The surface is listed item by item in
+[`api.txt`](api.txt), which CI holds equal to the crate, so a release that changes no line of it is
+a patch release. Until 1.0 a minor release may break the surface (a patch release never does), so
 pin the minor version you build against.
 
 ```rust
-use cad_kernel::boolean::{combined, Op};
-use cad_kernel::build::{disc, prism, square};
-use cad_kernel::props::volume;
+use cad_kernel::{combined, disc, prism, square, volume, Op};
 
 // a 10 mm block with a 3 mm hole through it
 let block = prism(&square([0., 0., 0.], [0., 0., 1.], 5.), 0., 10.)?;
@@ -109,8 +113,8 @@ that hold it; the suite fails a rule that names none, and a name that is no test
 
 ## What comes next
 
-- A public API designed for strangers: builders beside the typed recipe (`recipe::Recipe`), which
-  is built in memory and never read from text.
+- A public API designed for strangers beyond the surface decided now: builders beside the typed
+  recipe, which is built in memory and never read from text.
 - Edge fillets and chamfers, offsets of B-spline faces, and a sweep of any section along any path.
 - Assemblies read from a STEP file's product structure.
 

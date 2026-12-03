@@ -83,7 +83,7 @@ impl Default for Sampling {
 /// contacts of distant tool points touching tangentially, and where a cap reaches the blank, how it
 /// is sectioned across (T3).
 #[derive(Clone,Debug)]
-pub struct Found { pub samples: usize,pub contacts: usize,pub spacing: f64,pub least_area_factor: f64,
+pub(crate) struct Found { pub samples: usize,pub contacts: usize,pub spacing: f64,pub least_area_factor: f64,
     pub near_double_roots: usize,pub near_tangent_pairs: usize,pub capped: Option<Capped> }
 
 /// A generating sweep of a prism whose cap reaches the blank (#684 F, row T3), sectioned across:
@@ -98,12 +98,12 @@ pub struct Capped { pub across: V,pub band: [f64;2],pub clearance: f64 }
 pub struct Reads { pub points: Vec<V>,pub inside: Vec<bool> }
 
 impl Reads {
-    pub fn new() -> Reads { Reads {points:Vec::new(),inside:Vec::new()} }
+    pub(crate) fn new() -> Reads { Reads {points:Vec::new(),inside:Vec::new()} }
     /// Read the blank at `p`, and remember that it was read and what it said.
-    pub fn read(&mut self,inside: &dyn Fn(V) -> bool,p: V) -> bool { let i = inside(p); self.points.push(p); self.inside.push(i); i }
-    pub fn extend(&mut self,other: Reads) { self.points.extend(other.points); self.inside.extend(other.inside); }
+    pub(crate) fn read(&mut self,inside: &dyn Fn(V) -> bool,p: V) -> bool { let i = inside(p); self.points.push(p); self.inside.push(i); i }
+    pub(crate) fn extend(&mut self,other: Reads) { self.points.extend(other.points); self.inside.extend(other.inside); }
     /// Remember a read made elsewhere.
-    pub fn push(&mut self,p: V,inside: bool) { self.points.push(p); self.inside.push(inside); }
+    pub(crate) fn push(&mut self,p: V,inside: bool) { self.points.push(p); self.inside.push(inside); }
 }
 
 /// What one sample of a tool face says of itself alone, for the fine pass: its point, the rate of its
@@ -179,7 +179,7 @@ struct Fan { point: V,faces: [(V,V);2],patch: usize,crease: bool }
 /// Lengths are millimetres; `along` is whether the flank faces the way the rack slides as the roll
 /// runs on.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Undercut { pub flank: String,pub along: bool,pub pitch: f64,pub base: f64,pub angle: f64,pub reach: f64,pub depth: f64 }
+pub(crate) struct Undercut { pub flank: String,pub along: bool,pub pitch: f64,pub base: f64,pub angle: f64,pub reach: f64,pub depth: f64 }
 
 impl std::fmt::Display for Undercut {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -585,7 +585,7 @@ impl Lone {
 /// where a cap of `lone` reaches the blank. The tool's faces are sampled side by side, each on its
 /// own core, and their findings taken in the faces' order: the first failure in that order is the
 /// one reported, as one pass over them would.
-pub fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &Sampling,lone: Option<&Lone>)
+pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &Sampling,lone: Option<&Lone>)
     -> Result<(Found,Reads),Failure> {
     let tool = c.source_material();
     let on_tool = |p: V| c.tool.on(p);

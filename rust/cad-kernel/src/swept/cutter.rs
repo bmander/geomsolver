@@ -57,7 +57,7 @@ const START: f64 = 1e-12;
 /// Where a piece's face id keeps which meeting of its face it is, above the section's own tag.
 const OCCURRENCE: u32 = 26;
 /// A convex corner's fan as `Loop::starts` tags it: the face before it, with this bit.
-pub const FAN: u32 = 1 << 31;
+pub(crate) const FAN: u32 = 1 << 31;
 
 fn unit(a: V) -> Result<V,String> {
     let n = norm(a);
@@ -109,7 +109,7 @@ pub struct Loop { pieces: Vec<Piece>,corners: Vec<Corner>,cut: Cut,turn: f64 }
 enum Place { Piece {index: usize,s: f64},Fan {index: usize,fraction: f64} }
 
 impl Loop {
-    pub fn augmented_length(&self) -> f64 {
+    pub(crate) fn augmented_length(&self) -> f64 {
         self.pieces.iter().map(Piece::length).sum::<f64>()+self.corners.iter().map(|c| c.angle*self.turn).sum::<f64>()
     }
     fn start_of(&self,index: usize) -> f64 { (0..index).map(|k| self.pieces[k].length()+self.corners[k].angle*self.turn).sum() }
@@ -124,14 +124,14 @@ impl Loop {
         }
         Place::Piece {index:self.pieces.len()-1,s:self.pieces.last().unwrap().length()}
     }
-    pub fn index_of(&self,face: u32) -> Option<usize> { self.pieces.iter().position(|p| p.face == face) }
+    pub(crate) fn index_of(&self,face: u32) -> Option<usize> { self.pieces.iter().position(|p| p.face == face) }
     /// The loop with each corner's fan walked `unit` times as long (`TURN_SCALE` is a cut's at
     /// unit one).
-    pub fn scaled(mut self,unit: f64) -> Loop { self.turn *= unit; self }
+    pub(crate) fn scaled(mut self,unit: f64) -> Loop { self.turn *= unit; self }
     /// The length of the pieces a reach's walk runs over, from its start face's to its end face's
     /// in loop order, each whole and no fan counted: the cut's own length (`Tracer::unit`), which
     /// a cutter scaled scales, and which moves with no fraction of a face a sampling reads.
-    pub fn walked(&self,reach: &Reach) -> Result<f64,String> {
+    pub(crate) fn walked(&self,reach: &Reach) -> Result<f64,String> {
         let missing = "a profile face is missing at this station";
         let (first,last) = (self.index_of(reach.start.face).ok_or(missing)?,self.index_of(reach.end.face).ok_or(missing)?);
         let n = self.pieces.len();
@@ -151,7 +151,7 @@ impl Loop {
     }
     /// Where along the walk each piece starts, and each convex corner's fan (`FAN` and the face
     /// before it), with its face: what a contact at a walk length was made by (#212).
-    pub fn starts(&self) -> Vec<(f64,u32)> {
+    pub(crate) fn starts(&self) -> Vec<(f64,u32)> {
         let mut out = Vec::new();
         for k in 0..self.pieces.len() {
             let start = self.start_of(k);
@@ -171,14 +171,14 @@ impl Loop {
 /// A place on the profile that survives its changing shape between stations: a face and a
 /// fraction of its piece.
 #[derive(Clone,Copy,Debug)]
-pub struct Anchor { pub face: u32,fraction: f64 }
+pub(crate) struct Anchor { pub face: u32,fraction: f64 }
 
 /// The band and walk chosen from where the declared roll's contacts enter the blank: station
 /// angles (or distances), the walk's anchors in loop order, and the millimetres of space one unit
 /// of station is worth across the band (the profile's mean distance from the axis; 1 along a
 /// prism), for the columns' spacing, with where the search's time went (sections, contacts, blank
 /// queries) and how many points it asked the blank about.
-pub struct Reach { pub stations: [f64;2],pub start: Anchor,pub end: Anchor,pub faces: usize,pub radius: f64,
+pub(crate) struct Reach { pub stations: [f64;2],pub start: Anchor,pub end: Anchor,pub faces: usize,pub radius: f64,
     pub spent: [f64;3],pub queried: usize }
 
 /// A prism as its stations section it: its profile's loops walked in its plane (outer
@@ -348,7 +348,7 @@ fn tangent(seg: &Seg,w: f64) -> V { let (_,d,_) = seg.curve.d2(w); scale(d,(seg.
 /// it leaps from one side's normal to the other's — at its distance and its point (millimetres);
 /// and the direction, made square to the extrusion and unit.
 #[derive(Clone,Debug)]
-pub struct Spread { pub across: V,pub range: [f64;2],pub corners: Vec<(f64,V)> }
+pub(crate) struct Spread { pub across: V,pub range: [f64;2],pub corners: Vec<(f64,V)> }
 
 /// What the stations section.
 /// A cutter of revolutions' stations are angles from `side` about its axis, and the grid its band
@@ -391,7 +391,7 @@ impl Cutter {
     /// The prism of `profile` (millimetres) from `from` to `to` along its normal, drafted `draft`
     /// where it is, as its sections: what a tool's B-rep read as one prism standing alone is
     /// (`admission::Lone::read`, #721 F1b, F1d).
-    pub fn extruded(profile: Profile,from: f64,to: f64,draft: Option<f64>) -> Result<Cutter,String> {
+    pub(crate) fn extruded(profile: Profile,from: f64,to: f64,draft: Option<f64>) -> Result<Cutter,String> {
         let axis = unit(profile.normal)?;
         let plane = Frame::about(profile.origin,axis);
         let coords = |q: V| { let l = plane.local(q); [l[0],l[1]] };
@@ -449,7 +449,7 @@ impl Cutter {
     /// Where this prism's sections across `across` (a direction in its profile's plane, made square
     /// to the extrusion and unit) cannot be one regular family (`Spread`): none for a cutter that is
     /// no undrafted prism of one loop.
-    pub fn spread(&self,across: V) -> Option<Spread> {
+    pub(crate) fn spread(&self,across: V) -> Option<Spread> {
         let ends = self.straight_ends()?;
         let across = unit(sub(across,scale(self.axis,dot(across,self.axis)))).ok()?;
         let at = |p: V| dot(across,sub(p,self.origin));
@@ -534,10 +534,10 @@ impl Cutter {
         match &self.kind { Kind::Revolved {sec,..} => sec.face_of(tag & ((1 << OCCURRENCE)-1)),_ => None }
     }
     /// Whether a station is an angle about the axis (else a distance along a prism).
-    pub fn revolved(&self) -> bool { matches!(self.kind,Kind::Revolved {..}) }
+    pub(crate) fn revolved(&self) -> bool { matches!(self.kind,Kind::Revolved {..}) }
     /// How far the band of stations may run before the sheet is said not to leave the blank: a
     /// whole turn about the axis, or a prism's own length (past it a cap would be in the blank).
-    pub fn station_limit(&self) -> f64 {
+    pub(crate) fn station_limit(&self) -> f64 {
         match &self.kind { Kind::Revolved {..} => TAU,Kind::Extruded(x) => { let [lo,hi] = x.stations(); hi-lo },
             Kind::Across(x) => x.range[1]-x.range[0] }
     }
@@ -714,7 +714,7 @@ impl Cutter {
     }
     /// The cutter's point and outward normal at augmented length `s` of a section loop. A fan whose
     /// normals cancel carries no direction: no one contact time there, like a degenerate root.
-    pub fn sample(&self,profile: &Loop,s: f64) -> Result<Sample,TraceError> {
+    pub(crate) fn sample(&self,profile: &Loop,s: f64) -> Result<Sample,TraceError> {
         match profile.locate(s) {
             Place::Piece {index,s} => {
                 let piece = &profile.pieces[index];
@@ -777,7 +777,7 @@ impl Cutter {
     /// together, the band and every station traced across it stand alike. Counted from that
     /// half-plane, the stations the traced sheet's grid falls on moved against the cutter with a
     /// turn of the pair, and the sheet was built at some of its phases and refused at others.
-    pub fn reach(&self,tracer: &Tracer) -> Result<Reach,String> {
+    pub(crate) fn reach(&self,tracer: &Tracer) -> Result<Reach,String> {
         let Kind::Revolved {phase,..} = self.kind else { return self.reach_on(tracer,None) };
         let coarse = self.reach_on(tracer,None)?;
         let (mut miss,mut hit) = (coarse.stations[0]-TAU/STATIONS as f64,coarse.stations[0]);
@@ -870,7 +870,7 @@ impl Cutter {
             end:Anchor {face:end_face,fraction:face_hits[&end_face].1},faces:hit.len(),radius,spent,queried})
     }
     /// The augmented range between the anchors on a station's loop, widened by `margin` each side.
-    pub fn range(profile: &Loop,reach: &Reach,margin: f64) -> Result<[f64;2],String> {
+    pub(crate) fn range(profile: &Loop,reach: &Reach,margin: f64) -> Result<[f64;2],String> {
         let s0 = profile.resolve(reach.start)?-margin;
         let mut s1 = profile.resolve(reach.end)?+margin;
         let total = profile.augmented_length();

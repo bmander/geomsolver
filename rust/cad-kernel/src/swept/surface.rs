@@ -250,7 +250,7 @@ impl RevolvedSurface {
     /// The ring's contact `a cos + b sin + c` at meridian station `u` under the motion's
     /// instantaneous twist, read on what it carries (`RingFrame::coefficients`). A
     /// zero amplitude with zero constant is a stationary ring, every point of which is in contact.
-    pub fn contact_coefficients(&self,u: f64,motion: Motion) -> Result<Sinusoid,Error> {
+    pub(crate) fn contact_coefficients(&self,u: f64,motion: Motion) -> Result<Sinusoid,Error> {
         let s = self.full().at(u,0.)?;
         let ring = self.ring_at(s.position)?;
         let normal = contact::contact(s,Motion::identity())?.normal;
@@ -259,7 +259,7 @@ impl RevolvedSurface {
 
     /// The circle meridian station `u` turns to: its centre on the axis, its radius, and the
     /// radial direction at the chart's start (`v = 0`) the angle of a point on it is read from.
-    pub fn ring(&self,u: f64) -> Result<RingFrame,Error> {
+    pub(crate) fn ring(&self,u: f64) -> Result<RingFrame,Error> {
         // The ring uses the original meridian even for a restricted span.
         self.ring_at(self.full().at(u,0.)?.position)
     }
@@ -298,7 +298,7 @@ impl RevolvedSurface {
     /// start the meridian is turned to pass through the axis's half-plane that holds `p`, as a
     /// fraction of its sweep, within one whole turn. None where `p` is on the axis or the meridian
     /// lies along it.
-    pub fn turn_of(&self,p: V) -> Option<f64> {
+    pub(crate) fn turn_of(&self,p: V) -> Option<f64> {
         let (a,start) = self.half_plane()?;
         let r = { let q = sub(p,self.origin); sub(q,scale(a,dot(q,a))) };
         if !(length(r) > 0.) || self.sweep == 0. { return None }
@@ -318,7 +318,7 @@ impl RevolvedSurface {
 
     /// Where `p` is turned to about the axis, read as `(radius, height)`: what tells two faces of
     /// revolution about one axis that lie on one surface, however their charts start.
-    pub fn polar(&self,p: V) -> Option<[f64;2]> {
+    pub(crate) fn polar(&self,p: V) -> Option<[f64;2]> {
         let a = crate::trajectory::normalized(self.axis)?;
         let q = sub(p,self.origin);
         let h = dot(q,a);
@@ -330,7 +330,7 @@ impl RevolvedSurface {
     /// half-plane as `(radius, height)` and so past its ends too (below nought or above one), the
     /// nearest of a circle's turns to the meridian's middle. None for a conic's meridian, or where
     /// the meridian has no half-plane (it lies along the axis).
-    pub fn meridian_param(&self,p: V) -> Option<f64> {
+    pub(crate) fn meridian_param(&self,p: V) -> Option<f64> {
         let (a,x) = self.half_plane()?;
         let x = scale(x,1./length(x));
         let plane = |q: V| [dot(q,x),dot(q,a)];
@@ -356,7 +356,7 @@ impl RevolvedSurface {
     /// **The same surface over `[lo, hi]` of its meridian's parameter** (#721 F1d), past its ends
     /// where they lie past nought or one, its new `u` running from `lo` to `hi`: the faces a Boolean
     /// cuts from one surface read once over the span they reach. None for a conic's meridian.
-    pub fn over(&self,[lo,hi]: [f64;2]) -> Option<Self> {
+    pub(crate) fn over(&self,[lo,hi]: [f64;2]) -> Option<Self> {
         let meridian = match self.meridian {
             Meridian::Line {start,delta} => Meridian::Line {start:add(start,scale(delta,lo)),delta:scale(delta,hi-lo)},
             Meridian::Round {center,a,b,sweep} => {

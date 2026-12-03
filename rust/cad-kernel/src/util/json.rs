@@ -83,9 +83,6 @@ impl Json {
         }
     }
 
-    pub fn num(v: f64) -> Json {
-        Json::Num(v)
-    }
 
     pub fn dump(&self, indent: Option<usize>) -> String {
         let mut out = String::new();

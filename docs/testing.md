@@ -70,7 +70,10 @@ own, for the same fixtures.
 
 **The kernel's suite is a job of its own**, `kernel`: `cargo test -p cad-kernel`, its suite and
 its documentation tests on one machine, which compiles the kernel and its tests' one reference and
-nothing of the solver, so the job is also the proof that the crate's tests stand alone.  A release
+nothing of the solver, so the job is also the proof that the crate's tests stand alone.  It also
+reads the crate's public surface from its documentation and fails where that is not
+`rust/cad-kernel/api.txt` (`scripts/cad-kernel-api.py --check`, #1078), so a new public item is a
+line of that file in review; `--write` rewrites it when the change is meant.  A release
 (`cad-kernel.yml`) runs the same suite again from the package as crates.io receives it, unpacked
 outside the workspace, under the workspace's test profile given by `CARGO_PROFILE_TEST_*` (a
 package carries no profile, and a debug build runs the numerics many times slower).  At night the

@@ -714,7 +714,7 @@ impl Reader<'_> {
 /// is a corner's (Bærentzen and Aanæs 2005: each face's normal there weighted by the angle its
 /// loop turns through at the corner); by the boundary's own point location only where none of
 /// these is read (a point on the boundary, or a corner some face has no normal at, an apex).
-pub struct Boundary {
+pub(crate) struct Boundary {
     located: Located<'static>,
     scale: f64,
     /// Each edge's faces, and the edges that bound something (a seam, an edge a face uses twice,
@@ -740,7 +740,7 @@ enum Foot { Face(usize,Uv),Edge(u32,f64) }
 impl Boundary {
     /// `b`'s material, read in units `1/scale` of its own, its points within `tol` (its units) of
     /// a face on it; `uses` its edges' (`Brep::uses`).
-    pub fn new(b: &Brep,scale: f64,tol: f64,uses: &[Vec<(usize,usize,usize)>]) -> Boundary {
+    pub(crate) fn new(b: &Brep,scale: f64,tol: f64,uses: &[Vec<(usize,usize,usize)>]) -> Boundary {
         let seams: std::collections::BTreeSet<u32> = b.faces.iter().flat_map(Face::seams).collect();
         let faces = uses.iter().map(|u| u.iter().map(|x| x.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect())
             .collect();
@@ -753,7 +753,7 @@ impl Boundary {
     /// face it falls within (the faces asked nearest box first), or to the nearest edge that bounds
     /// something; and which side of it `q` stands on (below nought within), where a face's foot or
     /// an edge's inside is nearest.
-    pub fn nearest(&self,q: V) -> (f64,Option<f64>) {
+    pub(crate) fn nearest(&self,q: V) -> (f64,Option<f64>) {
         let (b,l) = (&*self.located.b,&self.located);
         let (best,foot) = self.foot_within(q,f64::INFINITY,false);
         let outward = |fi: usize,uv: Uv| { let f = &b.faces[fi]; f.surface.normal(uv).map(|n| if f.reversed { scale(n,-1.) } else { n }) };

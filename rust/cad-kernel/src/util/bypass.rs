@@ -9,11 +9,11 @@ thread_local! {
 }
 
 /// The bits bypassed on this thread.
-pub fn current() -> u8 { BITS.with(Cell::get) }
+pub(crate) fn current() -> u8 { BITS.with(Cell::get) }
 
 /// `f` run with exactly `bits` bypassed on this thread, the bits before put back after — however
 /// `f` ends, a panic too.
-pub fn under<R>(bits: u8,f: impl FnOnce() -> R) -> R {
+pub(crate) fn under<R>(bits: u8,f: impl FnOnce() -> R) -> R {
     struct Restore(u8);
     impl Drop for Restore { fn drop(&mut self) { BITS.with(|b| b.set(self.0)) } }
     let _restore = Restore(BITS.with(|b| b.replace(bits)));

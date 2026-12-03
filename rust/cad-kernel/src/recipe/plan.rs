@@ -120,7 +120,7 @@ pub fn in_mode<R>(mode: Mode,f: impl FnOnce() -> R) -> R {
 
 /// What a node is asked for: all of it, or the part of it within a region.
 #[derive(Clone,Debug)]
-pub enum Request { Whole,Within(Region) }
+pub(crate) enum Request { Whole,Within(Region) }
 
 /// **A region a node is asked within**: the points within every one of its bounds.
 #[derive(Clone,Debug,Default)]
@@ -141,13 +141,13 @@ impl Region {
     /// Its bounds.
     pub fn bounds_of(&self) -> &[Bound] { &self.bounds }
     /// Whether its boxes share no point: nothing of any solid lies in it.
-    pub fn empty(&self) -> bool {
+    pub(crate) fn empty(&self) -> bool {
         let (lo,hi) = Reaches::bounds(self);
         (0..3).any(|k| !(lo[k] <= hi[k]))
     }
     /// The region carried by `m`: each box by the box of its corners carried (holding it), each
     /// solid moved.
-    pub fn carried(&self,m: &Rigid) -> Region {
+    pub(crate) fn carried(&self,m: &Rigid) -> Region {
         Region {bounds:self.bounds.iter().map(|b| match b {
             Bound::Box(lo,hi) => {
                 let (lo,hi) = crate::geom::boxed(&crate::affine::Affine::of_rigid(m),(*lo,*hi));
@@ -255,7 +255,7 @@ impl From<Refusal> for String { fn from(r: Refusal) -> String { r.to_string() } 
 
 /// A sweep's refusal in words: its typed value as written (`Debug`), which a reader reads its kind
 /// and witness off.
-pub fn unbuilt_said(u: &Unbuilt) -> String { format!("the sweep not built: {u:?}") }
+pub(crate) fn unbuilt_said(u: &Unbuilt) -> String { format!("the sweep not built: {u:?}") }
 
 /// What a rule did with a request.
 enum Answer { Built(Brep),Declined,Refused(Unbuilt) }
@@ -367,7 +367,7 @@ impl<'r> Plan<'r> {
     pub fn taken(&self) -> &[Taken] { &self.taken }
 
     /// Node `id` built under `request`, kept by it.
-    pub fn eval(&mut self,id: i64,request: Request) -> Result<Brep,Refusal> {
+    pub(crate) fn eval(&mut self,id: i64,request: Request) -> Result<Brep,Refusal> {
         if let Some(b) = self.whole.get(&id) { return Ok(b.clone()) }
         let identity = self.identity(id);
         // (a node another wrote alike, built whole already)
@@ -711,7 +711,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
 
 /// **A sweep's own road** (the door's): the closed solid its tool sweeps, whole, metered against
 /// `budget`, membership read at the sweep's bar or the door's (`door::bar`).
-pub fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
+pub(crate) fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
     if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
     let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(tool));
     closed::closed_within(tool,&s.path,s.roll,bar,s.tol,budget)
@@ -720,7 +720,7 @@ pub fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
 /// **`blank` less the sweep of `tool` under `path` over `roll`**, as a graph planned in the mode
 /// asked (`Mode::asked`): `swept::closed::cut_from`'s, and so the drawing's road's. Membership read
 /// at `bar` (none: the door's).
-pub fn cut_by_sweep(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64,budget: Budget)
+pub(crate) fn cut_by_sweep(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64,budget: Budget)
     -> Result<Brep,Unbuilt> {
     let recipe = cut_recipe(blank,tool,path,roll,bar,tol);
     let mut plan = Plan::new(&recipe,Mode::asked()).unnamed().budget(budget);
@@ -739,7 +739,7 @@ pub fn cut_recipe(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
 
 /// A digest of what a B-rep is (its `Debug` text, which writes each number so it reads back
 /// exactly, hashed as it is written): the identity of a leaf (`Given`).
-pub fn digest(b: &Brep) -> u64 {
+pub(crate) fn digest(b: &Brep) -> u64 {
     use std::fmt::Write;
     use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();

@@ -300,8 +300,6 @@ impl Screwed {
         Some(Screwed {section:vec![section],convex:vec![convex],extent:band,frame,program:program.to_vec(),
             helix:Helix {centre,rate,base,shift,lag}})
     }
-    /// How far its sections turn about the axis a millimetre up (radians): `2π` over the lead.
-    pub fn rate(&self) -> f64 { self.helix.rate }
 }
 
 /// **The sheet of a leaned prism under a rack's roll** (#826): the envelope of its section at the

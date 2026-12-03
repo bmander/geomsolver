@@ -145,7 +145,7 @@ pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol
 /// heights either way — inside the region, the sweep's own points (the module's argument). No faces
 /// where the shadow misses the region: nothing of the sweep lies in it. `None` where the rule does
 /// not apply, or its shadow is refused.
-pub fn within(region: &dyn super::closed::Reaches,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64)
+pub(crate) fn within(region: &dyn super::closed::Reaches,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64)
     -> Option<Result<Brep,Unbuilt>> {
     let screw = path.screw()?;
     if !screw.is_slide() { return None }

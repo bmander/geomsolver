@@ -31,7 +31,7 @@ pub fn map<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
 /// reached first, and so at a point that differs from run to run — the meter put back where it
 /// stood and the items read again one after another, so a build refused by its budget is refused
 /// at the same point every time. Where the meter is not passed, `map`'s answer.
-pub fn map_in_order<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn map_in_order<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     // (one thread reads them one after another already; a stopped meter stops every item alike)
     let Some(m) = super::meter::current().filter(|m| !m.stopped() && threads().min(items.len()) > 1) else { return map(items,f) };
     let mark = m.mark();

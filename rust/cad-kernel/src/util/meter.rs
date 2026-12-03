@@ -41,12 +41,12 @@ pub enum Stage {
 }
 
 /// How many stages there are.
-pub const STAGES: usize = 7;
+pub(crate) const STAGES: usize = 7;
 
 impl Stage {
-    pub const ALL: [Stage;STAGES] = [Stage::Arrangement,Stage::Trace,Stage::Ray,Stage::Outline,Stage::Inverse,Stage::Membership,Stage::Judge];
+    pub(crate) const ALL: [Stage;STAGES] = [Stage::Arrangement,Stage::Trace,Stage::Ray,Stage::Outline,Stage::Inverse,Stage::Membership,Stage::Judge];
     /// The stage's name, as a refusal and the profile say it.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Stage::Arrangement => "arrangement",
             Stage::Trace => "trace",
@@ -101,7 +101,7 @@ struct Profile {
 
 /// Where a meter stood (`Meter::mark`), to be put back (`Meter::restore`).
 #[derive(Clone,Debug)]
-pub struct Mark { counts: [u64;STAGES],profile: Profile }
+pub(crate) struct Mark { counts: [u64;STAGES],profile: Profile }
 
 /// A build's counts against its budget.
 #[derive(Debug)]
@@ -126,24 +126,24 @@ impl Meter {
     /// The steps `stage` has taken.
     pub fn count(&self,stage: Stage) -> u64 { self.counts[stage as usize].load(Ordering::Relaxed) }
     /// Where the meter stands while it runs, to be put back (`restore`).
-    pub fn mark(&self) -> Mark {
+    pub(crate) fn mark(&self) -> Mark {
         Mark {counts:std::array::from_fn(|k| self.counts[k].load(Ordering::Relaxed)),
             profile:self.profile.lock().unwrap_or_else(|e| e.into_inner()).clone()}
     }
     /// The meter put back where `mark` read it: the work counted since, and a stop, forgotten.
-    pub fn restore(&self,mark: &Mark) {
+    pub(crate) fn restore(&self,mark: &Mark) {
         for (c,&n) in self.counts.iter().zip(&mark.counts) { c.store(n,Ordering::Relaxed) }
         *self.over.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.profile.lock().unwrap_or_else(|e| e.into_inner()) = mark.profile.clone();
         self.stopped.store(false,Ordering::Relaxed);
     }
     /// The first stage that went past its limit, and where; none while every stage is within.
-    pub fn over(&self) -> Option<Over> { self.over.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+    pub(crate) fn over(&self) -> Option<Over> { self.over.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     /// Whether a stage went past its limit.
-    pub fn stopped(&self) -> bool { self.stopped.load(Ordering::Relaxed) }
+    pub(crate) fn stopped(&self) -> bool { self.stopped.load(Ordering::Relaxed) }
     /// `n` steps of `stage` taken; false once any stage is past its limit. The first to pass it
     /// names itself, and where (`at`, read only then).
-    pub fn charge(&self,stage: Stage,n: u64,at: impl FnOnce() -> (V,String)) -> bool {
+    pub(crate) fn charge(&self,stage: Stage,n: u64,at: impl FnOnce() -> (V,String)) -> bool {
         let k = stage as usize;
         let before = self.counts[k].fetch_add(n,Ordering::Relaxed);
         if before.saturating_add(n) > self.limits.0[k] && before <= self.limits.0[k] {
@@ -185,7 +185,7 @@ impl Meter {
     /// The meetings of two surfaces sought, all pairs of kinds together: found in closed form,
     /// traced, and given by construction (#810) — what a trim (E1, #880) is measured by against an
     /// arrangement.
-    pub fn meetings(&self) -> [u64;3] {
+    pub(crate) fn meetings(&self) -> [u64;3] {
         self.profile.lock().unwrap_or_else(|e| e.into_inner()).meetings.values().fold([0;3],|[x,t,g],m| [x+m.exact,t+m.traced,g+m.given])
     }
     /// The curve–surface searches read through a measured enclosure (a trace's own error bound,
@@ -224,28 +224,29 @@ impl Drop for Installed {
 }
 
 /// The meter this thread counts against, if any.
-pub fn current() -> Option<Arc<Meter>> { CURRENT.with(|c| c.borrow().clone()) }
+pub(crate) fn current() -> Option<Arc<Meter>> { CURRENT.with(|c| c.borrow().clone()) }
 
 /// `f` run with `meter` installed, or as it is where there is none: what a worker thread runs
-/// its items under.
-pub fn under<R>(meter: Option<&Arc<Meter>>,f: impl FnOnce() -> R) -> R {
+/// its items under (none on wasm, which has no worker threads).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn under<R>(meter: Option<&Arc<Meter>>,f: impl FnOnce() -> R) -> R {
     match meter { Some(m) => within(m,f),None => f() }
 }
 
 /// `n` steps of `stage` charged to the thread's meter: false once the build is to stop (no meter,
 /// never). `at` says where, read only when this charge passes the limit.
 #[inline]
-pub fn charge(stage: Stage,n: u64,at: impl FnOnce() -> (V,String)) -> bool {
+pub(crate) fn charge(stage: Stage,n: u64,at: impl FnOnce() -> (V,String)) -> bool {
     CURRENT.with(|c| match &*c.borrow() { Some(m) => m.charge(stage,n,at),None => true })
 }
 
 /// `charge` with nothing to say of where.
 #[inline]
-pub fn tick(stage: Stage) -> bool { charge(stage,1,|| ([f64::NAN;3],String::new())) }
+pub(crate) fn tick(stage: Stage) -> bool { charge(stage,1,|| ([f64::NAN;3],String::new())) }
 
 /// Whether the thread's build is to stop: a stage went past its limit.
 #[inline]
-pub fn stopped() -> bool { CURRENT.with(|c| c.borrow().as_ref().is_some_and(|m| m.stopped())) }
+pub(crate) fn stopped() -> bool { CURRENT.with(|c| c.borrow().as_ref().is_some_and(|m| m.stopped())) }
 
 /// **A build stopped past its budget** (#780 R3), as a typed answer: the stage that ran away, and
 /// where (`Over`). What `go_on` returns once the build is to stop, carried out by `?` — as a
@@ -274,7 +275,7 @@ pub fn go_on() -> Result<(),Stopped> {
 }
 
 /// A meeting of surfaces of kinds `a` and `b` found, in closed form or traced, in `took`.
-pub fn meeting(a: &'static str,b: &'static str,exact: bool,took: std::time::Duration) {
+pub(crate) fn meeting(a: &'static str,b: &'static str,exact: bool,took: std::time::Duration) {
     meetings_of(a,b,|e| {
         if exact { e.exact += 1 } else { e.traced += 1 }
         e.nanos += took.as_nanos();
@@ -283,7 +284,7 @@ pub fn meeting(a: &'static str,b: &'static str,exact: bool,took: std::time::Dura
 }
 
 /// A meeting of surfaces of kinds `a` and `b` given before any was sought (#810, `meeting::Shared::give`).
-pub fn given(a: &'static str,b: &'static str) { meetings_of(a,b,|e| e.given += 1) }
+pub(crate) fn given(a: &'static str,b: &'static str) { meetings_of(a,b,|e| e.given += 1) }
 
 /// `count` of the profile's meetings of surfaces of kinds `a` and `b` (the pair sorted), where a
 /// meter is installed.
@@ -297,7 +298,7 @@ fn meetings_of(a: &'static str,b: &'static str,count: impl FnOnce(&mut Meetings)
 /// A curve of kind `curve` sought against a surface of kind `surface`: certified (a closed form or
 /// an isolation proved in intervals, `util::isolate`) or measured (through a trace's measured
 /// enclosure, `enclose`).
-pub fn crossing(curve: &'static str,surface: &'static str,certified: bool) {
+pub(crate) fn crossing(curve: &'static str,surface: &'static str,certified: bool) {
     CURRENT.with(|c| if let Some(m) = &*c.borrow() {
         let mut p = m.profile.lock().unwrap_or_else(|e| e.into_inner());
         p.crossings.entry((curve,surface)).or_default()[if certified { 0 } else { 1 }] += 1;
@@ -307,7 +308,7 @@ pub fn crossing(curve: &'static str,surface: &'static str,certified: bool) {
 /// `n` more of `what` done by a meeting's analysis (`meeting`: a critical set found, a branch
 /// test asked), for the profile alone: never charged or limited,
 /// and counted only where the profile is printed (a branch test is asked per cell of a search).
-pub fn analysis(what: &'static str,n: u64) {
+pub(crate) fn analysis(what: &'static str,n: u64) {
     if n == 0 || !profiling() { return }
     CURRENT.with(|c| if let Some(m) = &*c.borrow() {
         *m.profile.lock().unwrap_or_else(|e| e.into_inner()).analysis.entry(what).or_default() += n;
@@ -315,7 +316,7 @@ pub fn analysis(what: &'static str,n: u64) {
 }
 
 /// An outline's chords halved `depth` deep.
-pub fn outline_depth(depth: usize) {
+pub(crate) fn outline_depth(depth: usize) {
     CURRENT.with(|c| if let Some(m) = &*c.borrow() {
         let mut p = m.profile.lock().unwrap_or_else(|e| e.into_inner());
         p.outline_depth = p.outline_depth.max(depth);

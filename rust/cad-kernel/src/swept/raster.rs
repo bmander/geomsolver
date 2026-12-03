@@ -38,14 +38,14 @@ type V = [f64;3];
 /// An upright ball-end mill as drawn: its ball's centre, the unit axis from its tip up its shank,
 /// its radius, and the height of its flat top above the centre.
 #[derive(Clone,Copy,Debug)]
-pub struct Mill { pub c: V,pub axis: V,pub r: f64,pub h: f64 }
+pub(crate) struct Mill { pub c: V,pub axis: V,pub r: f64,pub h: f64 }
 
 impl Mill {
     /// **The mill `tool` is, where it is one**: three faces — a sphere, a cylinder of its radius
     /// about an axis through its centre, a plane square to that axis a height `h` off the centre —
     /// the sphere's face the half below the centre (its tip on it, its top not), and the solid's
     /// volume the half ball's and the shank's, `2πr³/3 + πr²h`, to `1e-9` of it.
-    pub fn read(tool: &Brep,tol: f64) -> Option<Mill> {
+    pub(crate) fn read(tool: &Brep,tol: f64) -> Option<Mill> {
         if tool.faces.len() != 3 { return None }
         let (ks,c,r) = tool.faces.iter().enumerate().find_map(|(k,f)| match f.surface { Surface::Sphere(sf,r) => Some((k,sf.o,r.abs())),_ => None })?;
         let (cf,rc) = tool.faces.iter().find_map(|f| match f.surface { Surface::Cylinder(cf,rc) => Some((cf,rc.abs())),_ => None })?;
