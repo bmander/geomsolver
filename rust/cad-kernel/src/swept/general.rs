@@ -296,19 +296,20 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
         if places.contains(&Place::In) { Place::In } else if places.contains(&Place::On) { Place::On } else { Place::Out }
     };
     // a point's distance from wall `w`'s faces: the nearest of its feet in or on them — by Newton
-    // from `hint` (which it moves on to the foot taken), by the wall's own inverse, and, `held`,
-    // where neither stands within `ON_CURVE` tolerances, by Newton from a grid over the faces'
-    // parameters — or infinite where none is in them. Newton stalls on a fold, its rates parallel
-    // (the toe's: a point along a chord 1.6e-6 from the flank's fold rail read 1.6e-6 off from the
-    // rail's foot), the inverse from the last foot it found may too (the heel's, 1.4e-5), and
-    // either may take the layer the fold buries, which is out of the faces. (Not `held`, a distance
-    // read too far stops the walk out along an edge sooner: `P` nearer the corner, as sound.)
+    // from `hint` (which it moves on to the foot taken) and, `held`, where that stands farther than
+    // `ON_CURVE` tolerances, by Newton from a grid over the faces' parameters — or infinite where
+    // none is in them. Newton stalls on a fold, its rates parallel (the toe's: a point along a
+    // chord 1.6e-6 from the flank's fold rail read 1.6e-6 off from the rail's foot), and may take
+    // the layer the fold buries, which is out of the faces. (Not the wall's inverse: it starts from
+    // the last foot this thread found, and a reading here moved where later ones elsewhere settle.
+    // Not `held`, a distance read too far stops the walk out along an edge sooner: `P` nearer the
+    // corner, as sound.)
     let read = |w: usize,p: V,hint: &mut [f64;2],held: bool| -> f64 {
         let s = walls[w].1;
         let off = |uv: &[f64;2]| distance(s.point(*uv),p);
         let inside = |uv: &[f64;2]| place(w,s.point(*uv)) != Place::Out;
         let nearest = |feet: Vec<[f64;2]>| feet.into_iter().filter(inside).min_by(|x,y| off(x).total_cmp(&off(y)));
-        let mut near = nearest([s.foot_from(p,*hint),Some(s.inverse(p))].into_iter().flatten().collect());
+        let mut near = nearest(s.foot_from(p,*hint).into_iter().collect());
         if held && near.as_ref().is_none_or(|uv| off(uv) > ON_CURVE*tol) {
             let grid = faces[w].iter().flat_map(|&f| {
                 let [lo,hi] = located[w].parameter_box(f);
