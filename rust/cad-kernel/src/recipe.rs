@@ -15,6 +15,7 @@ type Built = Result<Brep,KernelError>;
 
 mod node;
 pub mod plan;
+mod sectioned;
 pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use};
 // a profile as written, a face family's walls and a face's name in two halves are what `build`
 // takes and makes (#1079): the recipe names them as it always did

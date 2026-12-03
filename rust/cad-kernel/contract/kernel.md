@@ -90,16 +90,16 @@ affine map — and what is read of a B-rep alone, `props` and `mesh`); operation
 `meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, and `fit`, a face's surface
 as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
 family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,
-`draft`, `defeature`, `pattern`); exchange (`step`, `step_read`, `step_file`, `step_check`,
-`json`); sweeps (`swept`, `contact`, `zero_set`); the graph (`recipe`, `graph`, `section`).  A
-module names only modules of its own layer and the layers below it.  The order is read from the
-source, not kept by hand: `tests/layers.rs` reads every path a module writes from the crate's root
-(`crate::m`, `super::` climbed to the root, a group's first names) and fails a name of a higher
-layer, a module placed in no layer, and an exception listed that is no longer written — so its
-list of exceptions, each a move #1079 owes, only shrinks.  What it lists is the sweeps' last knot with
-the graph: `swept::cutter` sections a cutter as a recipe's (`section`).  The front doors that
-write or plan a node are the graph's (`graph::sweep`, `graph::cut_from`), and the readings of a
-recipe the sector takes are the recipe's (`recipe::sphere_centres`, `blank_from`).
+`draft`, `defeature`, `pattern`, and `section`, a solid of revolutions read from its B-rep and cut
+by a half-plane); exchange (`step`, `step_read`, `step_file`, `step_check`, `json`); sweeps
+(`swept`, `contact`, `zero_set`); the graph (`recipe` and `graph`, over the sweeps: the front doors
+that write or plan a node are the graph's, `graph::sweep` and `graph::cut_from`, and what reads a
+recipe is the recipe's — the sector's `recipe::sphere_centres` and `blank_from`, and a recipe of
+revolutions read as a section, `Sectioned::of`).  A module names only modules of its own layer and
+the layers below it, with no exception.  The order is read from the source, not kept by hand:
+`tests/layers.rs` reads every path a module writes from the crate's root (`crate::m`, `super::`
+climbed to the root, a group's first names) and fails a name of a higher layer and a module placed
+in no layer.
 `lib.rs` is the door, and no rule.
 
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread

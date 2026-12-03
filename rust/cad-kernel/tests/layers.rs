@@ -2,8 +2,7 @@
 //! modules of its own layer and the layers below it.  The order is read here from the source
 //! itself: every path a module writes from the crate's root (`crate::m`, `super::m` climbed to the
 //! root, `use crate::{m, n}`) names the top-level module it reaches, and a name of a higher layer
-//! fails the suite unless it is listed in `EXCEPTIONS` — a list that only shrinks, since an
-//! exception no longer written fails too.  A module added to the crate is placed in a layer here or
+//! fails the suite, with no exception.  A module added to the crate is placed in a layer here or
 //! the suite fails.
 //!
 //! `lib.rs` is the door (#1078): it names every module to re-export the surface, and is read by no
@@ -22,21 +21,16 @@ const LAYERS: &[(&str,&[&str])] = &[
     ("topology",&["topo","props","mesh"]),
     // where surfaces, curves and points meet, and the Booleans over them
     ("operations",&["ssi","query","meeting","tolerant","boolean","complex","sew","flush","sliver","fit"]),
-    // solids built from profiles, and the edits of a solid: rounds, offsets, drafts, patterns
+    // solids built from profiles, and the edits of a solid: rounds, offsets, drafts, patterns; a
+    // solid of revolutions sectioned by a half-plane
     ("features",&["build","canal","fillet","rounds","spill","corners","offset","draft","defeature",
-        "pattern"]),
+        "pattern","section"]),
     // what is read and written as a file
     ("exchange",&["step","step_read","step_file","step_check","json"]),
     // a tool swept under a motion
     ("sweeps",&["swept","contact","zero_set"]),
     // the solid graph and what reads it
-    ("graph",&["recipe","graph","section"]),
-];
-
-/// **The names of a higher layer still written** (`from`, `to`): each is a move #1079 owes.  An
-/// entry here no longer written fails the suite, so the list is struck as the moves land.
-const EXCEPTIONS: &[(&str,&str)] = &[
-    ("swept","section"),
+    ("graph",&["recipe","graph"]),
 ];
 
 /// A token of Rust source, with its line: what the paths are read from.
@@ -231,22 +225,17 @@ fn every_module_stands_in_one_layer() {
     assert!(gone.is_empty(),"layers place modules the crate does not have: {gone:?}");
 }
 
-/// **No module names one of a higher layer**, but for the exceptions listed — and every exception
-/// listed is still written.
+/// **No module names one of a higher layer.**
 #[test]
 fn no_module_names_a_higher_layer() {
     let layer = layer_of();
-    let listed: BTreeSet<(&str,&str)> = EXCEPTIONS.iter().copied().collect();
-    let (mut upward,mut seen) = (Vec::new(),BTreeSet::new());
+    let mut upward = Vec::new();
     for ((from,to),at) in uses() {
         let (Some(&a),Some(&b)) = (layer.get(from.as_str()),layer.get(to.as_str())) else { continue };
         if b <= a { continue }
-        if listed.contains(&(from.as_str(),to.as_str())) { seen.insert((from,to)); continue }
         upward.push(format!("{from} ({}) names {to} ({}) at {}",LAYERS[a].0,LAYERS[b].0,at.join(", ")));
     }
-    let stale: Vec<&(&str,&str)> = EXCEPTIONS.iter().filter(|(a,b)| !seen.contains(&(a.to_string(),b.to_string()))).collect();
     assert!(upward.is_empty(),"names of a higher layer:\n{}",upward.join("\n"));
-    assert!(stale.is_empty(),"exceptions no longer written, to strike from tests/layers.rs: {stale:?}");
 }
 
 /// The reader finds the paths it is for: a group's first names, `super` climbed to the root from a

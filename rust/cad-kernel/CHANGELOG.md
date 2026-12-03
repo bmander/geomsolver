@@ -25,6 +25,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `swept::closed::cut_from`/`cut_from_within`, are `graph::sweep` and `graph::cut_from`/
   `cut_from_within` (the root's `sweeps` namespace names them as before), and the sector's readings
   of a recipe, `swept::sector::sphere_centres` and `blank_from`, are `recipe`'s.
+  `section::Sectioned` reads a B-rep alone (`of_boundary`, the cutter's) and stands with the
+  features; reading a recipe of revolutions, `Sectioned::of`, is the recipe's. No module names a
+  higher layer, and the suite lists no exception.
 
 - **A public surface decided** (#1078). **Breaking:** what a stranger builds on is re-exported
   from the crate's root — the B-rep (`Brep`, `Face`, `Edge`, …), geometry (`Surface`, `Curve`,
