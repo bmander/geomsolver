@@ -143,7 +143,7 @@ STEP writes a sheet as the net fitted within `step::FIT` (`family_net`, cubic al
 quintic along `s`: a cubic through 512 rows misses a 3½-turn auger by 1e-6), rails and rims as
 cubics within it.
 
-## A loft face whose rails are splines is written on the rails' own poles, fitted along its screw alone
+## A loft face whose rails are splines is written on the rails' own poles, fitted along its screw alone within step::EXACT
 
 **Gate:** `step_lofts::a_spline_screwed_is_written_on_its_own_poles`,
 `step_lofts::two_splines_screwed_are_written_on_their_merged_knots`,
@@ -155,16 +155,19 @@ affine and the basis summing to one, so along `u` the net is the rails' knots an
 two rails raised to one degree and each given the other's knots (one rational rail only where both
 are the same curve over the same stretch), at the face's own `u`; and each pole's path is its row
 along `v`. A line's carry is written exactly, two rows. A screw's is no rational curve: every pole's
-helix is interpolated on one clamped, uniform quintic knot vector, over `[0, 1]` widened by five
-spans each way and cut back to it (an interpolant clamped at its ends bows most just inside them),
-its waves scaled by the reciprocal of their mean radius so the net stands either side of the face,
-not off it to one side by its miss all along (its mean offset within a hundredth of `FIT`). The number of
-spans is the least whose miss is within `step::FIT`, bounded in closed form: the interpolation
-reproduces the poles' parts along the axis, linear in `v`, so a pole's miss is its distance off the
-axis times the waves' (`cos θv`, `sin θv`, and `v cos θv`, `v sin θv` for two rails), and the net's,
-a convex combination of its poles' paths, no more than the most of theirs. A rail of any other kind
-(a trace, a circle, whose angle no rational parametrization keeps), or a screw needing more than
-2048 spans, is fitted on uniform samples within `FIT` as before.
+helix is interpolated on one clamped, uniform knot vector of degree nine, over `[0, 1]` widened by
+nine spans each way and cut back to it (an interpolant clamped at its ends bows most just inside
+them), its waves scaled by the reciprocal of their mean radius so the net stands either side of the
+face, not off it to one side by its miss all along (its mean offset within a hundredth of the
+bar). The number of spans is the least whose miss is within `step::EXACT`, the bar the file's
+curves are held to, so the edges that trim the face lie on it as near as they lie on the exact one;
+where doubling the spans stops bringing the net nearer (a float's rounding, on a part far larger than
+any the kernel builds) it is held within `step::FIT`. The miss is bounded in closed form: the
+interpolation reproduces the poles' parts along the axis, linear in `v`, so a pole's miss is its
+distance off the axis times the waves' (`cos θv`, `sin θv`, and `v cos θv`, `v sin θv` for two
+rails), and the net's, a convex combination of its poles' paths, no more than the most of theirs.
+A rail of any other kind (a trace, a circle, whose angle no rational parametrization keeps), or a
+screw needing more than 2048 spans, is fitted on uniform samples within `FIT` as before.
 
 ## What a STEP file writes is in the standard's parameters
 

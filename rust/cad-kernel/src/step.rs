@@ -286,7 +286,8 @@ pub const MOST: usize = 4096;
 pub const FIT: f64 = 1e-6;
 
 /// A loft face's B-spline within `FIT`: on its rails' own poles where they are lines or splines,
-/// exactly along them and along a line's carry, fitted along a screw alone (`rails_carried`).
+/// exactly along them and along a line's carry, fitted along a screw alone and within `EXACT`
+/// (`rails_carried`).
 /// Otherwise fitted on uniform samples: cubic across the section, and cubic along the guide
 /// where it turns or linear where it runs straight (a blend carried along a line is linear in `v`).
 /// A screw a cubic net cannot follow within `FIT` at the fit's cap (a section carried round many
@@ -315,8 +316,12 @@ pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),Strin
     }
 }
 
-/// The degree a screwed loft face's net is written at along `v`, its screw's (`rails_carried`).
-const SCREWED_DEGREE: usize = 5;
+/// The degree a screwed loft face's net is written at along `v`, its screw's (`rails_carried`):
+/// nine, as a spline's miss of a helix falls as the tenth power of its spans, so it holds `EXACT`
+/// in fewer rows than a quintic holds `FIT` (brep-bench's spline bar screwed through a rod ten
+/// times larger: 63 rows, where a quintic held `FIT` in 96 and would hold `EXACT` in some 300).
+/// The standard bounds no degree; the kernel's reader reads to 25, as OCCT's does.
+const SCREWED_DEGREE: usize = 9;
 /// The most spans a screwed loft face's net is laid in along `v` before its rails are refitted
 /// (`rails_carried`).
 const MOST_SCREWED_SPANS: usize = 2048;
@@ -327,14 +332,17 @@ const MOST_SCREWED_SPANS: usize = 2048;
 /// rails' knots and poles along `u`, exactly, made one knot vector and one degree
 /// (`compatible`), and each pole's own path along `v`. A line's carry is that path, written exactly
 /// (two rows). A screw's is no rational curve: its waves are interpolated on one clamped, uniform
-/// quintic knot vector, the least number of spans whose miss is within `FIT`, and each pole's
-/// helix written on them. The parts of a pole's path along the axis are linear in `v`, and written
+/// knot vector of degree nine, the least number of spans whose miss is within `EXACT`, the bar
+/// the file's curves are held to, and each pole's helix written on them. (Held within `FIT` alone,
+/// a thread's flanks rippled by their miss about the exact edges that trim them, and a reader's
+/// feet of those edges on a flank's rim fell off its domain on one side: brep-bench's thread
+/// crest across a runout read 7e-8 off, where within `EXACT` it reads 3e-9.) The parts of a pole's path along the axis are linear in `v`, and written
 /// exactly, so its miss is its distances off the axis times the waves' misses (`cos θv`, `sin θv`
 /// by `|(P − c)⊥|`, `v cos θv`, `v sin θv` by `|(Q − P)⊥|`), read once over the scalar functions;
 /// and the net's, a convex combination of its poles' paths, no more than the most of theirs.
 /// Fitted on uniform samples instead, brep-bench's spline bar screwed four turns through a rod ten
 /// times larger (`scale/spline-bar-screwed-through-rod-ten-times-larger`) was written on 513 × 257
-/// and 257 × 257 poles; on its rails' 168 and 171 poles it is 96 rows of each. None where the rails
+/// and 257 × 257 poles; on its rails' 168 and 171 poles it is 63 rows of each. None where the rails
 /// are any other curve, or the screw would need more than `MOST_SCREWED_SPANS`: they are fitted as
 /// before.
 fn rails_carried(b: &super::geom::Blend) -> Option<(super::nurbs::Net,f64)> {
@@ -393,20 +401,27 @@ fn rails_carried(b: &super::geom::Blend) -> Option<(super::nurbs::Net,f64)> {
                 let err = r0*most(0,&wave)+r1*most(1,&along);
                 Some((fits,lambda,err))
             };
-            // the spans doubled from a quarter turn each until the net is within `FIT`, then the
+            // the spans doubled from a quarter turn each until the net is within `EXACT`, the bar
+            // the file's curves are held to — or, where doubling stops bringing it nearer (the
+            // floor of a float's rounding, on a part a kilometre across), within `FIT` — then the
             // least between the last two halved toward
             let mut n = ((angle.abs()/std::f64::consts::FRAC_PI_2).ceil() as usize).max(1);
             let mut fit = waves(n)?;
-            let mut short = 0;
-            while fit.2 > FIT {
-                if n >= MOST_SCREWED_SPANS { return None }
-                (short,n) = (n,2*n);
-                fit = waves(n)?;
+            let (mut short,mut aim) = (0,EXACT);
+            while fit.2 > aim {
+                let more = if n < MOST_SCREWED_SPANS { waves(2*n)? } else { fit.clone() };
+                if !(more.2 < fit.2/8.) {
+                    if fit.2 > FIT && more.2 > FIT { return None }
+                    aim = FIT;
+                    if fit.2 > FIT { (short,n,fit) = (n,2*n,more); }
+                    break
+                }
+                (short,n,fit) = (n,2*n,more);
             }
             while n-short > 1 {
                 let mid = (short+n)/2;
                 let f = waves(mid)?;
-                if f.2 <= FIT { (n,fit) = (mid,f); } else { short = mid; }
+                if f.2 <= aim { (n,fit) = (mid,f); } else { short = mid; }
             }
             let ([w0,w1],lambda,err) = fit;
             let vknots = knots(n,0);
