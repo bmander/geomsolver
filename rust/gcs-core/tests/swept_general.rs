@@ -439,17 +439,22 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     assert!(crossings > 0,"no crossing given beside a path");
 }
 
-/// One reading of a crossing given beside a path (#1038): how far it stands along the curve from
-/// the end nearer the corner it is born at (`from`, chord by chord); for each wall, how far off it
-/// stands by a foot walked along the curve (`off`) and by the wall's own `inverse` (`inverse`), the
-/// sine of the wall's two rates at the walked foot (`fold`: its area factor, nought on its fold),
-/// and how far its foot stands out of the wall's faces (`out`: past their nearest edge, or less how
-/// far within it); and how far off the meeting `a(u, s) = b(u′, s′)` solved in the plane square to
-/// the curve there (`meeting`, none where Newton does not settle), and how far that meeting's point
-/// stands out of each wall's faces (`truth`: where the crossing the curve stands for lies). With
-/// each wall's walked foot `(u, s)` and the edge of its faces nearest it.
+/// One reading of a crossing given beside a path (#1038): the curve's point and how far it stands
+/// along the curve from the end nearer the corner it is born at (`from`, chord by chord); for each
+/// wall, its foot `(u, s)` walked along the curve, how far off the point stands by it (`off`) and
+/// how far that foot stands out of the wall's faces (`out`: past their nearest edge, or less how far
+/// within it); and, where asked, what a tool reads beside them (`More`).
 #[derive(Debug,Clone,Copy)]
-struct Read { from: f64,foot: [[f64;2];2],edge: [Option<u32>;2],off: [f64;2],inverse: [f64;2],fold: [f64;2],out: [Option<f64>;2],meeting: Option<f64>,truth: [Option<f64>;2] }
+struct Read { point: [f64;3],from: f64,foot: [[f64;2];2],off: [f64;2],out: [Option<f64>;2],more: Option<More> }
+
+/// What a tool reads of a crossing beside `Read`'s (#1038): for each wall, the edge of its faces
+/// nearest the walked foot, how far off the point stands by the wall's own `inverse` (`inverse`)
+/// and the sine of the wall's two rates at the walked foot (`fold`: its area factor, nought on its
+/// fold); and how far off the meeting `a(u, s) = b(u′, s′)` solved in the plane square to the curve
+/// there (`meeting`, none where Newton does not settle), and how far that meeting's point stands out
+/// of each wall's faces (`truth`: where the crossing the curve stands for lies).
+#[derive(Debug,Clone,Copy)]
+struct More { edge: [Option<u32>;2],inverse: [f64;2],fold: [f64;2],meeting: Option<f64>,truth: [Option<f64>;2] }
 
 /// **A crossing read against its two walls where a wall's own inverse may not be trusted** (#1038):
 /// at `n` places spread evenly along `c` and `n` more crowded geometrically into each end (to a
@@ -457,15 +462,15 @@ struct Read { from: f64,foot: [[f64;2];2],edge: [Option<u32>;2],off: [f64;2],inv
 /// wall's foot found by Newton (`Surface::foot_from`) from the foot before — the first from a grid
 /// over the parameters of the wall's faces, held to them — so beside a wall's fold, where the
 /// global inverse may settle on its other layer (and reads from the last foot it found), the foot
-/// stays on the sheet of the faces the curve parts. Out of a wall's
-/// faces is read at that foot against the faces of `cands[i]` (the candidate wall `i` is a face of)
-/// on that surface: in none of them (`Located::face_place`), the distance to their nearest edge.
-/// The meeting is solved from the two feet, its fourth equation the plane square to the curve
-/// through the point.
+/// stays on the sheet of the faces the curve parts. Out of a wall's faces is read at that foot
+/// against the faces of `cands[i]` (the candidate wall `i` is a face of) on that surface: in none of
+/// them (`Located::face_place`), the distance to their nearest edge. With `more`, a tool's readings
+/// too (`More`, the wall's own inverse among them): the meeting solved from the two feet, its fourth
+/// equation the plane square to the curve through the point (`meeting`).
 fn read_crossing(c: &gcs_core::brep::geom::Curve,walls: &[gcs_core::brep::geom::Surface;2],
-    cands: [Option<&gcs_core::brep::topo::Brep>;2],corner: [f64;3],n: usize,tol: f64) -> Vec<Read> {
+    cands: [Option<&gcs_core::brep::topo::Brep>;2],corner: [f64;3],n: usize,tol: f64,more: bool) -> Vec<Read> {
     use gcs_core::brep::query::{Located,Place};
-    use gcs_core::space::{distance,dot,norm,normalised,sub};
+    use gcs_core::space::{distance,dot,normalised,sub};
     let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
     // (from the end farther from the corner to the nearer)
     let (far,near) = if distance(c.point(t0),corner) >= distance(c.point(t1),corner) { (t0,t1) } else { (t1,t0) };
@@ -481,24 +486,21 @@ fn read_crossing(c: &gcs_core::brep::geom::Curve,walls: &[gcs_core::brep::geom::
         (Located::new(b,tol),(0..b.faces.len()).filter(|&f| b.faces[f].surface == walls[i]).collect())
     }));
     // (the first foot: Newton from a grid over the parameters of the wall's faces, the nearest kept
-    // within them grown by a hundredth — the global inverse beside a fold may take the other layer,
-    // and remembers the last foot it found)
+    // within their box grown by a hundredth — the global inverse beside a fold may take the other
+    // layer, and remembers the last foot it found)
     let first = |i: usize,p: [f64;3]| -> [f64;2] {
         let Some((located,faces)) = located[i].as_ref().filter(|(_,f)| !f.is_empty()) else { return walls[i].inverse(p) };
         let mut bx = [[f64::INFINITY;2],[f64::NEG_INFINITY;2]];
         for &f in faces { let [lo,hi] = located.parameter_box(f); for k in 0..2 { bx[0][k] = bx[0][k].min(lo[k]); bx[1][k] = bx[1][k].max(hi[k]) } }
         let grow: [f64;2] = std::array::from_fn(|k| 1e-2*(bx[1][k]-bx[0][k]));
-        let within = |uv: [f64;2]| (0..2).all(|k| uv[k] >= bx[0][k]-grow[k] && uv[k] <= bx[1][k]+grow[k]);
-        (0..=8).flat_map(|a| (0..=8).map(move |b| (a,b))).filter_map(|(a,b)| {
-            let hint = [bx[0][0]+(bx[1][0]-bx[0][0])*a as f64/8.,bx[0][1]+(bx[1][1]-bx[0][1])*b as f64/8.];
-            walls[i].foot_from(p,hint).filter(|&uv| within(uv))
-        }).min_by(|x,y| distance(walls[i].point(*x),p).total_cmp(&distance(walls[i].point(*y),p))).unwrap_or_else(|| walls[i].inverse(p))
+        let within = |uv: &[f64;2]| (0..2).all(|k| uv[k] >= bx[0][k]-grow[k] && uv[k] <= bx[1][k]+grow[k]);
+        let feet = grid_feet(&walls[i],located,faces,p).into_iter().filter(within);
+        nearest_foot(&walls[i],p,feet).unwrap_or_else(|| walls[i].inverse(p))
     };
     let mut feet: [[f64;2];2] = std::array::from_fn(|i| first(i,c.point(far)));
     let mut out = Vec::new();
     for (k,&t) in ts.iter().enumerate() {
         let p = c.point(t);
-        let tangent = normalised(c.d1(t).1).unwrap_or([0.;3]);
         // (the walked foot standing off by more than `ON_CURVE` tolerances, the nearer of it and one
         // found afresh from the grid: Newton stalls on a fold, its area factor 2e-10 there — the
         // heel's crossing's end on the flank's fold rail read 1.5e-5 off it, the foot left where the
@@ -511,71 +513,64 @@ fn read_crossing(c: &gcs_core::brep::geom::Curve,walls: &[gcs_core::brep::geom::
             }
         }
         let off: [f64;2] = std::array::from_fn(|i| distance(walls[i].point(feet[i]),p));
-        let inverse: [f64;2] = std::array::from_fn(|i| distance(walls[i].point(walls[i].inverse(p)),p));
-        let fold: [f64;2] = std::array::from_fn(|i| walls[i].area_factor(feet[i]));
-        // how far a point of wall `i` stands out of its faces, past their nearest edge
-        let out_of = |i: usize,q: [f64;3]| -> Option<f64> {
+        // how far a point of wall `i` stands out of its faces, past their nearest edge, and that edge
+        let out_of = |i: usize,q: [f64;3]| -> Option<(f64,u32)> {
             let (located,faces) = located[i].as_ref()?;
             let b = cands[i]?;
-            let (edge,_) = faces.iter().flat_map(|&f| b.faces[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge,q).1,u.edge))
-                .fold((f64::INFINITY,0),|a,b| if b.0 < a.0 { b } else { a });
-            let inside = faces.iter().any(|&f| located.face_place(f,q) != Place::Out);
-            Some(if inside { -edge } else { edge })
+            let (edge,e) = faces.iter().flat_map(|&f| b.faces[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge,q).1,u.edge))
+                .min_by(|a,b| a.0.total_cmp(&b.0))?;
+            Some((if wall_place(located,faces,q) != Place::Out { -edge } else { edge },e))
         };
-        let outside: [Option<f64>;2] = std::array::from_fn(|i| out_of(i,walls[i].point(feet[i])));
-        let nearest: [Option<u32>;2] = std::array::from_fn(|i| {
-            let (located,faces) = located[i].as_ref()?;
-            let q = walls[i].point(feet[i]);
-            faces.iter().flat_map(|&f| cands[i].unwrap().faces[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge,q).1,u.edge))
-                .min_by(|a,b| a.0.total_cmp(&b.0)).map(|x| x.1)
+        let outside: [Option<(f64,u32)>;2] = std::array::from_fn(|i| out_of(i,walls[i].point(feet[i])));
+        let more = more.then(|| {
+            let tangent = normalised(c.d1(t).1).unwrap_or([0.;3]);
+            let x = [feet[0][0],feet[0][1],feet[1][0],feet[1][1]];
+            // the meeting in the plane through `p` square to the curve
+            let met = meeting(walls,x,50,1e-3*tol,tol,|pa| (dot(sub(pa,p),tangent),tangent)).map(|(x,_)| {
+                let (pa,pb) = (walls[0].point([x[0],x[1]]),walls[1].point([x[2],x[3]]));
+                (distance(pa,p),[out_of(0,pa).map(|o| o.0),out_of(1,pb).map(|o| o.0)])
+            });
+            More {edge:outside.map(|o| o.map(|o| o.1)),inverse:std::array::from_fn(|i| distance(walls[i].point(walls[i].inverse(p)),p)),
+                fold:std::array::from_fn(|i| walls[i].area_factor(feet[i])),meeting:met.map(|m| m.0),truth:met.map_or([None;2],|m| m.1)}
         });
-        // the meeting in the plane through `p` square to the curve, by Newton on `(u, s, u′, s′)`
-        let mut meeting = None;
-        let mut truth = [None;2];
-        let mut x = [feet[0][0],feet[0][1],feet[1][0],feet[1][1]];
-        for _ in 0..50 {
-            let (pa,au,av) = walls[0].d1([x[0],x[1]]);
-            let (pb,bu,bv) = walls[1].d1([x[2],x[3]]);
-            let r = sub(pa,pb);
-            let f = [r[0],r[1],r[2],dot(sub(pa,p),tangent)];
-            if norm(r) <= 1e-3*tol && f[3].abs() <= 1e-3*tol {
-                meeting = Some(distance(pa,p));
-                truth = [out_of(0,pa),out_of(1,pb)];
-                break
-            }
-            let j = [[au[0],av[0],-bu[0],-bv[0]],[au[1],av[1],-bu[1],-bv[1]],[au[2],av[2],-bu[2],-bv[2]],[dot(au,tangent),dot(av,tangent),0.,0.]];
-            let Some(d) = solve4(j,f.map(|v| -v)) else { break };
-            for q in 0..4 { x[q] += d[q] }
-            if !x.iter().all(|v| v.is_finite()) { break }
-        }
-        out.push(Read {from:along[k],foot:feet,edge:nearest,off,inverse,fold,out:outside,meeting,truth});
+        out.push(Read {point:p,from:along[k],foot:feet,off,out:outside.map(|o| o.map(|o| o.0)),more});
     }
     out
 }
 
-/// `J d = b` for a 4×4 `J`, by elimination with partial pivoting; none where `J` is singular.
-fn solve4(mut j: [[f64;4];4],mut b: [f64;4]) -> Option<[f64;4]> {
-    for c in 0..4 {
-        let p = (c..4).max_by(|&x,&y| j[x][c].abs().total_cmp(&j[y][c].abs()))?;
-        if !(j[p][c].abs() > 1e-300) { return None }
-        j.swap(c,p);
-        b.swap(c,p);
-        for r in c+1..4 {
-            let m = j[r][c]/j[c][c];
-            for k in c..4 { j[r][k] -= m*j[c][k] }
-            b[r] -= m*b[c];
-        }
+/// **The meeting of two walls, `a(u, s) = b(u′, s′)`, on a fourth equation** (#1038): Newton on
+/// `x = (u, s, u′, s′)` from `x` — `fourth` giving the equation's value at `a`'s point and its
+/// gradient there — for `steps` steps at most, until `|a − b|` and the value both stand within
+/// `stop`; where it came nearest and its residual there, none where that is farther than a
+/// thousandth of `tol`.
+fn meeting(walls: &[gcs_core::brep::geom::Surface;2],mut x: [f64;4],steps: usize,stop: f64,tol: f64,
+    fourth: impl Fn([f64;3]) -> (f64,[f64;3])) -> Option<([f64;4],f64)> {
+    use gcs_core::space::{dot,norm,sub};
+    let mut best: Option<([f64;4],f64)> = None;
+    for _ in 0..steps {
+        let (pa,au,av) = walls[0].d1([x[0],x[1]]);
+        let (pb,bu,bv) = walls[1].d1([x[2],x[3]]);
+        let d = sub(pa,pb);
+        let (v,g) = fourth(pa);
+        let res = norm(d).max(v.abs());
+        if best.is_none_or(|b| res < b.1) { best = Some((x,res)) }
+        if res <= stop { break }
+        let mut j = [au[0],av[0],-bu[0],-bv[0],au[1],av[1],-bu[1],-bv[1],au[2],av[2],-bu[2],-bv[2],dot(g,au),dot(g,av),0.,0.];
+        let mut step = [-d[0],-d[1],-d[2],-v];
+        if !gcs_core::linalg::lu_solve(4,&mut j,&mut step) { break }
+        for k in 0..4 { x[k] += step[k] }
+        if !x.iter().all(|v| v.is_finite()) { break }
     }
-    let mut x = [0.;4];
-    for c in (0..4).rev() { x[c] = (b[c]-(c+1..4).map(|k| j[c][k]*x[k]).sum::<f64>())/j[c][c] }
-    Some(x)
+    best.filter(|b| b.1 <= 1e-3*tol)
 }
 
-/// The crossings the general road gives an edge's fan and the wall of a face of it (#1038), each
-/// with its walls, the rails they share and the candidates each wall is a face of — the fan's
+/// A crossing the general road gives an edge's fan and the wall of a face of it (#1038): the given
+/// meeting it is of, the curve, its walls and the candidates each wall is a face of — the fan's
 /// first.
-fn fan_crossings<'g>(candidates: &'g [gcs_core::brep::topo::Brep],given: &'g [gcs_core::brep::boolean::Given])
-    -> Vec<(usize,&'g gcs_core::brep::geom::Curve,[gcs_core::brep::geom::Surface;2],Vec<&'g gcs_core::brep::geom::Curve>,[Option<&'g gcs_core::brep::topo::Brep>;2])> {
+type Crossing<'g> = (usize,&'g gcs_core::brep::geom::Curve,[gcs_core::brep::geom::Surface;2],[Option<&'g gcs_core::brep::topo::Brep>;2]);
+
+/// The crossings the general road gives an edge's fan and the wall of a face of it (#1038).
+fn fan_crossings<'g>(candidates: &'g [gcs_core::brep::topo::Brep],given: &'g [gcs_core::brep::boolean::Given]) -> Vec<Crossing<'g>> {
     use gcs_core::brep::geom::Curve;
     let of = |s: &gcs_core::brep::geom::Surface| candidates.iter().find(|c| c.faces.iter().any(|f| f.surface == *s));
     let named = |c: Option<&gcs_core::brep::topo::Brep>,what: &str| c.is_some_and(|c| c.faces.iter().all(|f| f.name.starts_with(what)));
@@ -585,8 +580,7 @@ fn fan_crossings<'g>(candidates: &'g [gcs_core::brep::topo::Brep],given: &'g [gc
         let fan = if named(a,"edge") && named(b,"face") { 0 } else if named(b,"edge") && named(a,"face") { 1 } else { continue };
         let walls = [m.surfaces[fan].clone(),m.surfaces[1-fan].clone()];
         let cands = if fan == 0 { [a,b] } else { [b,a] };
-        let rails: Vec<&Curve> = m.curves.iter().filter(|c| matches!(c,Curve::Rail(..))).collect();
-        for c in m.curves.iter().filter(|c| !matches!(c,Curve::Rail(..))) { out.push((g,c,walls.clone(),rails.clone(),cands)) }
+        for c in m.curves.iter().filter(|c| !matches!(c,Curve::Rail(..))) { out.push((g,c,walls.clone(),cands)) }
     }
     out
 }
@@ -595,11 +589,54 @@ fn fan_crossings<'g>(candidates: &'g [gcs_core::brep::topo::Brep],given: &'g [gc
 /// fans' crossings with the flank's wall are born (#1038, read from the trim refused).
 const HYPOID_CORNERS: [[f64;3];2] = [[18.910841758378854,8.625359215436449,11.445748494988973],[29.745362093,10.213285133,15.461811275]];
 
+/// The chord the trim was given at the toe with the fold's root moved by −8 ulps, from `s` to `P`
+/// (#1038).
+const TOE_CHORD: [[f64;3];2] = [[18.931190019292767,8.633940647173308,11.457631648072045],
+    [18.922657813384212,8.630342758744812,11.452672227614535]];
+
+/// Where the flank's inverse is asked before a point beside the toe is read again (#1038): the
+/// toe's corner, `TOE_CHORD`'s ends, and two points beside the corner.
+const WARMERS: [[f64;3];5] = [HYPOID_CORNERS[0],TOE_CHORD[0],TOE_CHORD[1],[19.79648845266412,8.998962399927095,11.97330359788752],
+    [19.253442000047865,8.767554466697305,11.603729554391068]];
+
+/// A curve's two ends.
+fn ends(c: &gcs_core::brep::geom::Curve) -> [[f64;3];2] {
+    let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
+    [c.point(t0),c.point(t1)]
+}
+
 /// The corner of `HYPOID_CORNERS` nearer `c`'s nearer end, and how far that end stands from it.
 fn nearer_corner(c: &gcs_core::brep::geom::Curve) -> ([f64;3],f64) {
     use gcs_core::space::distance;
-    let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
-    HYPOID_CORNERS.iter().map(|&q| (q,distance(c.point(t0),q).min(distance(c.point(t1),q)))).min_by(|a,b| a.1.total_cmp(&b.1)).unwrap()
+    let [a,b] = ends(c);
+    HYPOID_CORNERS.iter().map(|&q| (q,distance(a,q).min(distance(b,q)))).min_by(|a,b| a.1.total_cmp(&b.1)).unwrap()
+}
+
+/// The crossing beside corner `q` (its nearer end within a hundredth of the tool's `size`) reaching
+/// farthest from it.
+fn farthest_beside<'c,'g>(crossings: &'c [Crossing<'g>],q: [f64;3],size: f64) -> &'c Crossing<'g> {
+    use gcs_core::space::distance;
+    let far = |c: &gcs_core::brep::geom::Curve| { let [a,b] = ends(c); distance(a,q).max(distance(b,q)) };
+    crossings.iter().filter(|x| { let (r,gap) = nearer_corner(x.1); r == q && gap <= 1e-2*size })
+        .max_by(|x,y| far(x.1).total_cmp(&far(y.1))).expect("no crossing beside the corner")
+}
+
+/// The chain of `crossings` from `start`, a crossing with an end on corner `q`, outward: then the
+/// one sharing its other end (within `on`), and so on until one runs past `within` of `q`; and its
+/// far end.
+fn chain_from(crossings: &[Crossing],start: usize,q: [f64;3],on: f64,within: f64) -> (Vec<usize>,[f64;3]) {
+    use gcs_core::space::distance;
+    let farthest = |k: usize,from: [f64;3]| ends(crossings[k].1).into_iter()
+        .max_by(|a,b| distance(*a,from).total_cmp(&distance(*b,from))).unwrap();
+    let mut chain = vec![start];
+    let mut far = farthest(start,q);
+    while distance(far,q) <= within {
+        let shares = |j: &usize| !chain.contains(j) && ends(crossings[*j].1).iter().any(|&p| distance(p,far) <= on);
+        let Some(next) = (0..crossings.len()).find(shares) else { break };
+        far = farthest(next,far);
+        chain.push(next);
+    }
+    (chain,far)
 }
 
 /// The worst of a crossing's readings within `within` of the corner, its nearer end `gap` from it:
@@ -616,6 +653,18 @@ fn worst(reads: &[Read],gap: f64,within: f64) -> ([f64;2],[f64;2],[f64;2],[f64;2
     (off,off_at,out,out_at)
 }
 
+/// Where a crossing's readings within `within` of the corner stray (`worst`), said of `what`, its
+/// nearer end `gap` from the corner: each wall a reading stands farther off than `ON_CURVE`
+/// tolerances, and, `out`, where one stands farther out of the fan's faces than `FLAT` tolerances.
+fn strays(what: &str,reads: &[Read],gap: f64,within: f64,tol: f64,out: bool) -> Vec<String> {
+    let (on,flat) = (gcs_core::brep::tolerant::ON_CURVE*tol,gcs_core::brep::tolerant::FLAT*tol);
+    let (off,off_at,outside,out_at) = worst(reads,gap,within);
+    let mut said: Vec<String> = ["the fan's wall","the flank's wall"].iter().enumerate().filter(|&(i,_)| off[i] > on)
+        .map(|(i,wall)| format!("{what} stands {:.2e} off {wall} {:.2e} along it",off[i],off_at[i])).collect();
+    if out && outside[0] > flat { said.push(format!("{what} stands {:.2e} out of the fan's face {:.2e} along it",outside[0],out_at[0])) }
+    said
+}
+
 /// **Where the crossings given beside the hypoid's corners stray** (#1038): of the general road's
 /// candidates over `roll`, each crossing given an edge's fan and the wall of a face of it whose
 /// nearer end stands within a hundredth of the tool's size of a corner of `HYPOID_CORNERS` (the
@@ -628,65 +677,45 @@ fn strays_beside_corners(roll: [f64;2]) -> (usize,Vec<String>) {
     let tol = tolerance_of(&hypoid_blank());
     let within = 1e-2*tooth.size();
     let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
-    let (on,flat) = (gcs_core::brep::tolerant::ON_CURVE*tol,gcs_core::brep::tolerant::FLAT*tol);
-    if std::env::var("SOLVENT_STRAYS").is_ok() { println!("the tool's size {}, read within {within}",tooth.size()) }
+    let on = gcs_core::brep::tolerant::ON_CURVE*tol;
     let mut read = 0;
-    let mut strays = Vec::new();
-    for (g,c,walls,_,cands) in &fan_crossings(&candidates,&given) {
+    let mut said = Vec::new();
+    for (g,c,walls,cands) in &fan_crossings(&candidates,&given) {
         let (q,gap) = nearer_corner(c);
         if gap > within { continue }
         read += 1;
-        let (off,off_at,out,out_at) = worst(&read_crossing(c,walls,*cands,q,64,tol),gap,within);
         let what = format!("given {g}'s {}, its end {gap:.1e} from {q:?},",c.kind());
-        for (i,wall) in ["the fan's wall","the flank's wall"].iter().enumerate() {
-            if off[i] > on { strays.push(format!("{what} stands {:.2e} off {wall} {:.2e} along it",off[i],off_at[i])) }
-        }
-        if gap <= on && out[0] > flat { strays.push(format!("{what} stands {:.2e} out of the fan's face {:.2e} along it",out[0],out_at[0])) }
+        said.extend(strays(&what,&read_crossing(c,walls,*cands,q,64,tol,false),gap,within,tol,gap <= on));
     }
-    (read,strays)
+    (read,said)
 }
 
 /// **The crossings given beside a corner, chained from it** (#1038): of the general road's
 /// candidates over `roll`, the crossings an edge's fan and the wall of a face of it are given, each
-/// chain from corner `q` outward — a crossing with an end on `q`, then the one sharing its other end,
-/// and so on until one runs past a hundredth of the tool's size — each piece read by `read_crossing`
-/// within that reach: its kind and ends, and where a reading stands farther than `ON_CURVE`
-/// tolerances off either wall or than `FLAT` tolerances out of the fan's faces; and whether it runs
-/// past that reach.
+/// chain from corner `q` outward (`chain_from`, until one runs past a hundredth of the tool's size)
+/// and each piece read by `read_crossing` within that reach: its kind and ends, and where a reading
+/// stands farther than `ON_CURVE` tolerances off either wall or than `FLAT` tolerances out of the
+/// fan's faces; and whether it runs past that reach.
 fn chains_from_corner(roll: [f64;2],q: [f64;3]) -> Vec<(Vec<String>,Vec<String>,bool)> {
     use gcs_core::space::distance;
     let (tooth,path) = hypoid_tooth();
     let tol = tolerance_of(&hypoid_blank());
     let within = 1e-2*tooth.size();
     let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
-    let (on,flat) = (gcs_core::brep::tolerant::ON_CURVE*tol,gcs_core::brep::tolerant::FLAT*tol);
+    let on = gcs_core::brep::tolerant::ON_CURVE*tol;
     let crossings = fan_crossings(&candidates,&given);
-    let ends = |k: usize| { let c = crossings[k].1; let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); [c.point(t0),c.point(t1)] };
-    let mut chains = Vec::new();
-    for start in (0..crossings.len()).filter(|&k| ends(k).iter().any(|&p| distance(p,q) <= on)) {
-        let mut chain = vec![start];
-        let mut far = ends(start).into_iter().max_by(|a,b| distance(*a,q).total_cmp(&distance(*b,q))).unwrap();
-        while distance(far,q) <= within {
-            let Some(next) = (0..crossings.len()).find(|j| !chain.contains(j) && ends(*j).iter().any(|&p| distance(p,far) <= on)) else { break };
-            far = ends(next).into_iter().max_by(|a,b| distance(*a,far).total_cmp(&distance(*b,far))).unwrap();
-            chain.push(next);
-        }
-        let (mut pieces,mut strays) = (Vec::new(),Vec::new());
+    (0..crossings.len()).filter(|&k| ends(crossings[k].1).iter().any(|&p| distance(p,q) <= on)).map(|start| {
+        let (chain,far) = chain_from(&crossings,start,q,on,within);
+        let (mut pieces,mut said) = (Vec::new(),Vec::new());
         for &k in &chain {
-            let (g,c,walls,_,cands) = &crossings[k];
-            let [a,b] = ends(k);
-            let gap = distance(a,q).min(distance(b,q));
+            let (g,c,walls,cands) = &crossings[k];
+            let [a,b] = ends(c);
             let what = format!("given {g}'s {} from {a:?} to {b:?}",c.kind());
-            let (off,off_at,out,out_at) = worst(&read_crossing(c,walls,*cands,q,64,tol),gap,within);
-            for (i,wall) in ["the fan's wall","the flank's wall"].iter().enumerate() {
-                if off[i] > on { strays.push(format!("{what} stands {:.2e} off {wall} {:.2e} along it",off[i],off_at[i])) }
-            }
-            if out[0] > flat { strays.push(format!("{what} stands {:.2e} out of the fan's face {:.2e} along it",out[0],out_at[0])) }
+            said.extend(strays(&what,&read_crossing(c,walls,*cands,q,64,tol,false),distance(a,q).min(distance(b,q)),within,tol,true));
             pieces.push(what);
         }
-        chains.push((pieces,strays,distance(far,q) > within));
-    }
-    chains
+        (pieces,said,distance(far,q) > within)
+    }).collect()
 }
 
 /// **The toe's crossing ends on the rail it cannot be told from, within the fan's face** (#1038,
@@ -709,7 +738,6 @@ fn chains_from_corner(roll: [f64;2],q: [f64;3]) -> Vec<(Vec<String>,Vec<String>,
 fn the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from() {
     let chains = chains_from_corner([-27f64.to_radians(),-19f64.to_radians()],HYPOID_CORNERS[0]);
     let said = chains.iter().map(|(p,s,r)| format!("{}{}\n  {}",p.join("\n then "),if *r { "" } else { ", short" },s.join("\n  "))).collect::<Vec<_>>().join("\n");
-    if std::env::var("SOLVENT_STRAYS").is_ok() { println!("{said}") }
     assert!(chains.iter().any(|(_,s,r)| *r && s.is_empty()),"no chain from the toe's corner lies on both walls within the fan's face:\n{said}");
 }
 
@@ -741,37 +769,17 @@ fn the_toes_crossing_ends_on_its_rail_whichever_side_it_falls() {
     let (on,flat) = (gcs_core::brep::tolerant::ON_CURVE*tol,gcs_core::brep::tolerant::FLAT*tol);
     let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,[-27f64.to_radians(),-19f64.to_radians()],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let crossings = fan_crossings(&candidates,&given);
-    let ends = |c: &Curve| { let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); [c.point(t0),c.point(t1)] };
     // the chain from the corner, its first piece the longest ending there: the rail's stretch
     let start = (0..crossings.len()).filter(|&k| ends(crossings[k].1).iter().any(|&p| distance(p,q) <= on))
         .max_by(|&x,&y| { let l = |k: usize| { let [a,b] = ends(crossings[k].1); distance(a,b) }; l(x).total_cmp(&l(y)) }).expect("no crossing ends on the toe's corner");
-    let (_,_,walls,_,cands) = &crossings[start];
-    let mut chain = vec![start];
-    let mut far = q;
-    loop {
-        let last = *chain.last().unwrap();
-        far = ends(crossings[last].1).into_iter().max_by(|a,b| distance(*a,far).total_cmp(&distance(*b,far))).unwrap();
-        if distance(far,q) > within { break }
-        let Some(next) = (0..crossings.len()).find(|j| !chain.contains(j) && ends(crossings[*j].1).iter().any(|&p| distance(p,far) <= on)) else { break };
-        chain.push(next);
-    }
+    let (_,_,walls,cands) = &crossings[start];
+    let (chain,_) = chain_from(&crossings,start,q,on,within);
     assert!(chain.len() >= 2,"the toe's crossing is not chained from its corner: {chain:?}");
     // its points from the far end to the corner, each with both walls' feet (`read_crossing`)
     let mut pts: Vec<([f64;3],[[f64;2];2])> = Vec::new();
     for &k in chain.iter().rev() {
-        let c = crossings[k].1;
-        let reads = read_crossing(c,walls,*cands,q,64,tol);
-        // (`read_crossing` reads from the far end in; its points are the curve's at the same spread)
-        let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
-        let (fa,ne) = if distance(c.point(t0),q) >= distance(c.point(t1),q) { (t0,t1) } else { (t1,t0) };
-        let mut fs: Vec<f64> = (0..=64).map(|k| k as f64/64.).collect();
-        for k in 0..64 { let g = 10f64.powf(-7.*k as f64/64.); fs.push(g); fs.push(1.-g) }
-        fs.sort_by(|a,b| a.total_cmp(b));
-        fs.dedup();
-        assert_eq!(fs.len(),reads.len());
-        for (f,r) in fs.iter().zip(&reads) {
-            let x = c.point(fa+(ne-fa)*f);
-            if pts.last().is_none_or(|p| distance(p.0,x) > 1e-3*tol) { pts.push((x,r.foot)) }
+        for r in read_crossing(crossings[k].1,walls,*cands,q,64,tol,false) {
+            if pts.last().is_none_or(|p| distance(p.0,r.point) > 1e-3*tol) { pts.push((r.point,r.foot)) }
         }
     }
     let normal = |i: usize,uv: [f64;2]| { let (_,du,dv) = walls[i].d1(uv); normalised(cross(du,dv)).unwrap() };
@@ -795,7 +803,7 @@ fn the_toes_crossing_ends_on_its_rail_whichever_side_it_falls() {
         for piece in std::iter::once(&kept).chain(&end) {
             let [p0,p1] = ends(piece);
             let gap = distance(p0,q).min(distance(p1,q));
-            let (off,off_at,out,out_at) = worst(&read_crossing(piece,walls,*cands,q,64,tol),gap,within);
+            let (off,off_at,out,out_at) = worst(&read_crossing(piece,walls,*cands,q,64,tol,false),gap,within);
             for i in 0..2 {
                 if off[i] > on { failures.push(format!("moved by {f}: a piece from {p0:?} to {p1:?} stands {:.2e} off wall {i} {:.2e} along it",off[i],off_at[i])) }
                 if out[i] > flat { failures.push(format!("moved by {f}: a piece from {p0:?} to {p1:?} stands {:.2e} out of wall {i}'s faces {:.2e} along it",out[i],out_at[i])) }
@@ -834,40 +842,39 @@ fn the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face() {
     assert!(strays.is_empty(),"of {read} crossings beside a corner:\n{}",strays.join("\n"));
 }
 
+/// The roll in degrees `$SOLVENT_ROLL` names (`lo,hi`), or `default`, in radians (#1038's tools).
+fn roll_of_env(default: &str) -> [f64;2] {
+    let roll = std::env::var("SOLVENT_ROLL").unwrap_or(default.into());
+    let roll: Vec<f64> = roll.split(',').map(|v| v.trim().parse::<f64>().unwrap().to_radians()).collect();
+    [roll[0],roll[1]]
+}
+
 /// **A tool: the crossings of an edge's fan and its face's wall read** (#1038): over the roll in
 /// degrees `$SOLVENT_ROLL` (`lo,hi`; −25,−20 by default), or of the trim dumped into
 /// `$SOLVENT_REPLAY`, each crossing near a corner of `HYPOID_CORNERS` read by `read_crossing` and
-/// its readings within `$SOLVENT_NEAR` (0.1) of the corner printed, from the corner out; with
-/// `$SOLVENT_STRAYS` set, `strays_beside_corners` over the roll alone.
+/// its readings within `$SOLVENT_NEAR` (0.1) of the corner printed, from the corner out.
 #[test]
 #[ignore = "a tool: the hypoid's fans' crossings read against their walls, #1038"]
 fn the_hypoid_fans_crossings_read() {
     let tol = tolerance_of(&hypoid_blank());
     let near: f64 = std::env::var("SOLVENT_NEAR").ok().and_then(|v| v.parse().ok()).unwrap_or(0.1);
-    if std::env::var("SOLVENT_STRAYS").is_ok() {
-        let roll: Vec<f64> = std::env::var("SOLVENT_ROLL").unwrap_or("-25,-20".into()).split(',').map(|v| v.trim().parse::<f64>().unwrap().to_radians()).collect();
-        let at = std::time::Instant::now();
-        let (read,strays) = strays_beside_corners([roll[0],roll[1]]);
-        println!("over {roll:?}, {read} crossings beside a corner read in {:.1} s, {} strays:\n{}",at.elapsed().as_secs_f64(),strays.len(),strays.join("\n"));
-        return
-    }
     let (candidates,given) = match std::env::var("SOLVENT_REPLAY") {
         Ok(dir) => { let t = gcs_core::brep::swept::dump::load_trim(std::path::Path::new(&dir)).unwrap(); (t.candidates,t.given) }
         Err(_) => {
-            let roll: Vec<f64> = std::env::var("SOLVENT_ROLL").unwrap_or("-25,-20".into()).split(',').map(|v| v.trim().parse::<f64>().unwrap().to_radians()).collect();
+            let roll = roll_of_env("-25,-20");
             let (tooth,path) = hypoid_tooth();
             let at = std::time::Instant::now();
-            let made = gcs_core::brep::swept::general::candidates(&tooth,&path,[roll[0],roll[1]],tol).unwrap_or_else(|u| panic!("{u:?}"));
+            let made = gcs_core::brep::swept::general::candidates(&tooth,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
             println!("candidates over {roll:?} in {:.1} s",at.elapsed().as_secs_f64());
             made
         }
     };
     println!("tol {tol:e}, ON_CURVE tol {:e}",gcs_core::brep::tolerant::ON_CURVE*tol);
-    for (g,c,walls,rails,cands) in fan_crossings(&candidates,&given) {
+    for (g,c,walls,cands) in fan_crossings(&candidates,&given) {
         let (q,gap) = nearer_corner(c);
-        let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
-        println!("\ngiven {g}: a {} from {:?} to {:?}, its nearer end {gap:.2e} from {q:?}, {} rails",c.kind(),c.point(t0),c.point(t1),rails.len());
-        let reads = read_crossing(c,&walls,cands,q,64,tol);
+        let [a,b] = ends(c);
+        println!("\ngiven {g}: a {} from {a:?} to {b:?}, its nearer end {gap:.2e} from {q:?}",c.kind());
+        let reads = read_crossing(c,&walls,cands,q,64,tol,true);
         let (off,off_at,out,out_at) = worst(&reads,0.,f64::INFINITY);
         println!("  worst: off fan {:.2e} at {:.2e}, off flank {:.2e} at {:.2e}; out of fan's face {:.2e} at {:.2e}, of flank's {:.2e} at {:.2e}",
             off[0],off_at[0],off[1],off_at[1],out[0],out_at[0],out[1],out_at[1]);
@@ -888,44 +895,49 @@ fn the_hypoid_fans_crossings_read() {
         println!("  {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9} {:>12} {:>13} {}","from","off fan","off flank","inv fan","inv flank","meeting","true fan","true fl","out fan","out flank","fold fan","fold fl","fan u","fan s","edges");
         let f = |x: Option<f64>| x.map_or("-".into(),|v| format!("{v:.2e}"));
         for r in reads.iter().rev().filter(|r| r.from <= near) {
+            let m = r.more.unwrap();
             println!("  {:9.2e} {:9.2e} {:9.2e} {:9.2e} {:9.2e} {:>9} {:>9} {:>9} {:>9} {:>9} {:9.2e} {:9.2e} {:12.9} {:13.10} {:?}",r.from,r.off[0],r.off[1],
-                r.inverse[0],r.inverse[1],f(r.meeting),f(r.truth[0]),f(r.truth[1]),f(r.out[0]),f(r.out[1]),r.fold[0],r.fold[1],r.foot[0][0],r.foot[0][1],r.edge);
+                m.inverse[0],m.inverse[1],f(m.meeting),f(m.truth[0]),f(m.truth[1]),f(r.out[0]),f(r.out[1]),m.fold[0],m.fold[1],r.foot[0][0],r.foot[0][1],m.edge);
         }
     }
 }
 
-/// The foot of `p` on wall `s` among its faces `faces` of `b`: Newton from a grid over each face's
-/// parameters, the nearest kept (#1038; beside a fold the global inverse may take the other layer).
-fn grid_foot(s: &gcs_core::brep::geom::Surface,located: &gcs_core::brep::query::Located,faces: &[usize],p: [f64;3]) -> Option<[f64;2]> {
-    use gcs_core::space::distance;
+/// Newton's feet of `p` on wall `s` from a grid over the parameters of each of its faces `faces`
+/// (#1038; beside a fold the global inverse may take the other layer).
+fn grid_feet(s: &gcs_core::brep::geom::Surface,located: &gcs_core::brep::query::Located,faces: &[usize],p: [f64;3]) -> Vec<[f64;2]> {
     faces.iter().flat_map(|&f| {
         let [lo,hi] = located.parameter_box(f);
         (0..=8).flat_map(move |i| (0..=8).map(move |j| [lo[0]+(hi[0]-lo[0])*i as f64/8.,lo[1]+(hi[1]-lo[1])*j as f64/8.]))
-    }).filter_map(|g| s.foot_from(p,g)).min_by(|x,y| distance(s.point(*x),p).total_cmp(&distance(s.point(*y),p)))
+    }).filter_map(|g| s.foot_from(p,g)).collect()
+}
+
+/// The foot of `feet` on `s` nearest `p`.
+fn nearest_foot(s: &gcs_core::brep::geom::Surface,p: [f64;3],feet: impl Iterator<Item = [f64;2]>) -> Option<[f64;2]> {
+    feet.map(|uv| (uv,gcs_core::space::distance(s.point(uv),p))).min_by(|x,y| x.1.total_cmp(&y.1)).map(|x| x.0)
+}
+
+/// The foot of `p` on wall `s` among its faces `faces`: the nearest of `grid_feet`.
+fn grid_foot(s: &gcs_core::brep::geom::Surface,located: &gcs_core::brep::query::Located,faces: &[usize],p: [f64;3]) -> Option<[f64;2]> {
+    nearest_foot(s,p,grid_feet(s,located,faces,p).into_iter())
+}
+
+/// Where `p` stands against a wall's faces `faces` of `located` (#1038): in if in any of them, else
+/// on if on any.
+fn wall_place(located: &gcs_core::brep::query::Located,faces: &[usize],p: [f64;3]) -> gcs_core::brep::query::Place {
+    use gcs_core::brep::query::Place;
+    let places: Vec<Place> = faces.iter().map(|&f| located.face_place(f,p)).collect();
+    if places.contains(&Place::In) { Place::In } else if places.contains(&Place::On) { Place::On } else { Place::Out }
 }
 
 /// One station of the exact meeting of two walls beside a corner `q` (#1038): `x = (u, s, u′, s′)`
-/// solving `a(u, s) = b(u′, s′)` with the point `r` from `q`, by Newton from `x`; the solution and
-/// the residual `|a − b|` it settled to, none where it does not settle.
-fn exact_meeting(walls: &[gcs_core::brep::geom::Surface;2],q: [f64;3],r: f64,mut x: [f64;4],tol: f64) -> Option<([f64;4],f64)> {
-    use gcs_core::space::{distance,dot,norm,scale,sub};
-    let mut best: Option<([f64;4],f64)> = None;
-    for _ in 0..80 {
-        let (pa,au,av) = walls[0].d1([x[0],x[1]]);
-        let (pb,bu,bv) = walls[1].d1([x[2],x[3]]);
-        let d = sub(pa,pb);
+/// solving `a(u, s) = b(u′, s′)` with the point `r` from `q`, by Newton from `x` (`meeting`); the
+/// solution and the residual `|a − b|` it settled to, none where it does not settle.
+fn exact_meeting(walls: &[gcs_core::brep::geom::Surface;2],q: [f64;3],r: f64,x: [f64;4],tol: f64) -> Option<([f64;4],f64)> {
+    use gcs_core::space::{distance,scale,sub};
+    meeting(walls,x,80,1e-15*q.iter().map(|v| v.abs()).fold(1.,f64::max),tol,|pa| {
         let rq = distance(pa,q);
-        let f = [d[0],d[1],d[2],rq-r];
-        let res = norm(d).max(f[3].abs());
-        if best.is_none_or(|b| res < b.1) { best = Some((x,res)) }
-        if res <= 1e-15*q.iter().map(|v| v.abs()).fold(1.,f64::max) { break }
-        let g = scale(sub(pa,q),1./rq.max(1e-300));
-        let j = [[au[0],av[0],-bu[0],-bv[0]],[au[1],av[1],-bu[1],-bv[1]],[au[2],av[2],-bu[2],-bv[2]],[dot(g,au),dot(g,av),0.,0.]];
-        let Some(step) = solve4(j,f.map(|v| -v)) else { break };
-        for k in 0..4 { x[k] += step[k] }
-        if !x.iter().all(|v| v.is_finite()) { break }
-    }
-    best.filter(|b| b.1 <= 1e-3*tol)
+        (rq-r,scale(sub(pa,q),1./rq.max(1e-300)))
+    })
 }
 
 /// **A point of a face beside its wall's fold is read where it lies, whatever was read before**
@@ -953,16 +965,10 @@ fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_re
     let (tooth,path) = hypoid_tooth();
     let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,[-27f64.to_radians(),-19f64.to_radians()],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let crossings = fan_crossings(&candidates,&given);
-    let far = |c: &gcs_core::brep::geom::Curve| { let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); distance(c.point(t0),q).max(distance(c.point(t1),q)) };
-    let (_,c,walls,_,cands) = crossings.iter().filter(|x| nearer_corner(x.1).0 == q && nearer_corner(x.1).1 <= 1e-2*tooth.size())
-        .max_by(|x,y| far(x.1).total_cmp(&far(y.1))).expect("no crossing beside the toe's corner");
+    let (_,c,walls,cands) = farthest_beside(&crossings,q,tooth.size());
     let brs = [cands[0].unwrap(),cands[1].unwrap()];
     let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..brs[w].faces.len()).filter(|&f| brs[w].faces[f].surface == walls[w]).collect());
-    let place = |w: usize,p: [f64;3]| -> Place {
-        let l = Located::new(brs[w],tol);
-        let places: Vec<Place> = faces[w].iter().map(|&f| l.face_place(f,p)).collect();
-        if places.contains(&Place::In) { Place::In } else if places.contains(&Place::On) { Place::On } else { Place::Out }
-    };
+    let place = |w: usize,p: [f64;3]| -> Place { wall_place(&Located::new(brs[w],tol),&faces[w],p) };
     // the meeting's points, by Newton on spheres about the corner from the crossing's point 6e-2 out
     // (the stations of `the_exact_meeting_beside_a_corner_read`, those 1.5e-3 and more from the corner)
     let (from,least,stations) = (6e-2,1e-9,40);
@@ -980,11 +986,10 @@ fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_re
         points.push((distance(walls[0].point([x[0],x[1]]),q),[walls[0].point([x[0],x[1]]),walls[1].point([x[2],x[3]])]));
     }
     // and the points of the chord given at −8 ulps, laid on the flank's sheet
-    let (s_,p_) = ([18.931190019292767,8.633940647173308,11.457631648072045],[18.922657813384212,8.630342758744812,11.452672227614535]);
+    let [s_,p_] = TOE_CHORD;
     let chord: Vec<[f64;3]> = (1..8).map(|k| { let y = add(p_,scale(sub(s_,p_),k as f64/8.)); walls[1].point(grid_foot(&walls[1],&Located::new(brs[1],tol),&faces[1],y).unwrap()) }).collect();
-    let warmers = [q,s_,p_,[19.79648845266412,8.998962399927095,11.97330359788752],[19.253442000047865,8.767554466697305,11.603729554391068]];
     let mut wrong = Vec::new();
-    for warmer in std::iter::once(None).chain(warmers.iter().map(Some)) {
+    for warmer in std::iter::once(None).chain(WARMERS.iter().map(Some)) {
         if let Some(&w) = warmer { let _ = walls[1].inverse(w); }
         for &(r,pts) in &points { for w in 0..2 {
             let got = place(w,pts[w]);
@@ -992,12 +997,12 @@ fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_re
         } }
     }
     // each of the chord's points read from no start this thread keeps, and again after the
-    // flank's inverse is asked at each point of `warmers` alone
+    // flank's inverse is asked at each point of `WARMERS` alone
     let forget = gcs_core::brep::util::warm::forget;
     for (k,&y) in chord.iter().enumerate() {
         forget();
         let cold = place(1,y);
-        for &w in &warmers {
+        for &w in &WARMERS {
             forget();
             let _ = walls[1].inverse(w);
             let warmed = place(1,y);
@@ -1024,18 +1029,15 @@ fn the_exact_meeting_beside_a_corner_read() {
     use gcs_core::brep::topo::EdgeCurve;
     use gcs_core::space::{cross,distance,dot,norm,normalised};
     let tol = tolerance_of(&hypoid_blank());
-    let roll: Vec<f64> = std::env::var("SOLVENT_ROLL").unwrap_or("-27,-19".into()).split(',').map(|v| v.trim().parse::<f64>().unwrap().to_radians()).collect();
+    let roll = roll_of_env("-27,-19");
     let corner: usize = std::env::var("SOLVENT_CORNER").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let from: f64 = std::env::var("SOLVENT_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(6e-2);
     let least: f64 = std::env::var("SOLVENT_LEAST").ok().and_then(|v| v.parse().ok()).unwrap_or(1e-9);
     let q = HYPOID_CORNERS[corner];
     let (tooth,path) = hypoid_tooth();
-    let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,[roll[0],roll[1]],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
     let crossings = fan_crossings(&candidates,&given);
-    // the crossing reaching farthest from the corner among those ending beside it
-    let (_,c,walls,_,cands) = crossings.iter().filter(|x| nearer_corner(x.1).0 == q && nearer_corner(x.1).1 <= 1e-2*tooth.size())
-        .max_by(|x,y| { let far = |c: &gcs_core::brep::geom::Curve| { let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); distance(c.point(t0),q).max(distance(c.point(t1),q)) }; far(x.1).total_cmp(&far(y.1)) })
-        .expect("no crossing beside the corner");
+    let (_,c,walls,cands) = farthest_beside(&crossings,q,tooth.size());
     let (a,b) = (cands[0].unwrap(),cands[1].unwrap());
     let located = [Located::new(a,tol),Located::new(b,tol)];
     let faces: [Vec<usize>;2] = std::array::from_fn(|w| { let br = [a,b][w]; (0..br.faces.len()).filter(|&f| br.faces[f].surface == walls[w]).collect() });
@@ -1055,10 +1057,7 @@ fn the_exact_meeting_beside_a_corner_read() {
             edges.push((w,u.edge,name));
         } }
     }
-    let place = |w: usize,p: [f64;3]| -> Place {
-        let places: Vec<Place> = faces[w].iter().map(|&f| located[w].face_place(f,p)).collect();
-        if places.contains(&Place::In) { Place::In } else if places.contains(&Place::On) { Place::On } else { Place::Out }
-    };
+    let place = |w: usize,p: [f64;3]| -> Place { wall_place(&located[w],&faces[w],p) };
     let pl = |p: Place| match p { Place::In => "in",Place::On => "on",Place::Out => "OUT" };
     // each wall's normal at its faces' middle: which layer a foot stands on
     let middle: [[f64;3];2] = std::array::from_fn(|w| {
@@ -1130,16 +1129,14 @@ fn the_exact_meeting_beside_a_corner_read() {
     // (whether `face_place` reads the same point alike cold and warmed: the k = −8 chord's middle,
     // from `s` to `P`, against the flank's faces, read afresh and after the wall's inverse is asked
     // elsewhere)
-    let s_ = [18.931190019292767,8.633940647173308,11.457631648072045];
-    let p_ = [18.922657813384212,8.630342758744812,11.452672227614535];
+    let [s_,p_] = TOE_CHORD;
     let mut probes = vec![("mid",gcs_core::space::scale(gcs_core::space::add(s_,p_),0.5))];
     for k in 1..8 { probes.push(("chord",gcs_core::space::add(p_,gcs_core::space::scale(gcs_core::space::sub(s_,p_),k as f64/8.)))) }
-    let warmers = [q,s_,p_,[19.79648845266412,8.998962399927095,11.97330359788752],[19.253442000047865,8.767554466697305,11.603729554391068]];
     for (what,x) in probes {
         let foot = grid_foot(&walls[1],&located[1],&faces[1],x).unwrap();
         let on_sheet = walls[1].point(foot);
         let cold = { let l = Located::new(b,tol); faces[1].iter().map(|&f| pl(l.face_place(f,on_sheet))).collect::<Vec<_>>() };
-        let warmed: Vec<Vec<&str>> = warmers.iter().map(|&w| { let _ = walls[1].inverse(w); let l = Located::new(b,tol); faces[1].iter().map(|&f| pl(l.face_place(f,on_sheet))).collect() }).collect();
+        let warmed: Vec<Vec<&str>> = WARMERS.iter().map(|&w| { let _ = walls[1].inverse(w); let l = Located::new(b,tol); faces[1].iter().map(|&f| pl(l.face_place(f,on_sheet))).collect() }).collect();
         println!("{what} {on_sheet:?} ({:.1e} off the sheet, layer {:+.0e}): cold {cold:?}, warmed {warmed:?}",distance(on_sheet,x),
             { let (_,su,sv) = walls[1].d1(foot); dot(cross(su,sv),middle[1]).signum()*walls[1].area_factor(foot) });
     }
