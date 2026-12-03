@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A loft face whose rails are splines is written on the rails' own poles** (`step::blend_net`):
+  a blend of lines and B-splines is `Σ Nᵢ(u) carry_v((1 − v) Pᵢ + v Qᵢ)`, so its STEP net is the
+  rails' knots and poles along `u`, exactly, and each pole's path along `v` — two rows for a slide,
+  exact; for a screw, its waves interpolated on uniform quintic knots widened past the ends and cut
+  back, scaled to stand either side of the face, the least spans whose miss, bounded in closed form
+  rather than sampled, is within `FIT`. Fitted on uniform samples, each pole count doubled until
+  both directions held, brep-bench's spline bar screwed four turns through a rod ten times larger
+  (`scale/spline-bar-screwed-through-rod-ten-times-larger`) was written on 197 890 poles (513 × 257
+  and 257 × 257, 20.3 MB, its nets 1.8 s); on its rails it is 32 544 (168 × 96 and 171 × 96, 4.3 MB,
+  20 ms), and the bar at its own size (`swept/spline-bar-screwed-through-rod`) 22 984 where it was
+  263 682. The harness's reader reads the larger 7.7e-10 off in volume and 7.4e-10 in area (it read
+  the fitted net's 5.3e-10 and 2.6e-10) and the smaller 1.7e-8 and 2.0e-8 (7.8e-9, 8.2e-9); the
+  fitted nets stood up to 1.03e-6 mm off their faces, past `FIT`, where these stand 9.7e-7.
 - **A public surface decided** (#1078). **Breaking:** what a stranger builds on is re-exported
   from the crate's root — the B-rep (`Brep`, `Face`, `Edge`, …), geometry (`Surface`, `Curve`,
   `Frame`, `BSpline`, `Net`, `Affine`, …), the builders (`prism`, `revolve`, `sphere`, …), the
