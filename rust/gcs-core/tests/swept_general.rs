@@ -932,16 +932,18 @@ fn exact_meeting(walls: &[gcs_core::brep::geom::Surface;2],q: [f64;3],r: f64,mut
 /// (#1038, `query::Located::face_place`): the exact meeting of the hypoid's toe edge's fan and its
 /// flank's wall (`exact_meeting`), from 6e-2 of the toe's corner in to 1.5e-3 — inside both walls'
 /// faces by 4 tolerances and more (off the fan's rail `0.18 r²`, off the flank's fold rail
-/// `0.06 r²`) — each point read in both faces, by a `Located` made afresh, cold and after each
-/// wall's inverse is asked at points elsewhere beside the corner. (Before: from 6.0e-3 in, where
+/// `0.06 r²`) — each point read in both faces, by a `Located` made afresh, cold and after the
+/// flank's inverse is asked at points elsewhere beside the corner; and the points of a chord along
+/// the flank's fold read alike from no start and after each such reading alone. (Before: from 6.0e-3 in, where
 /// the meeting stands 24 tolerances inside the fold rail, the flank's reading beside the rail took
 /// its foot by Newton from the rail's own point, where the wall's rates are parallel and Newton
 /// stalls, 2.1e-6 off — accepted as on the wall, within a millionth of its size — and read the
-/// side by rounding: out at 6.0e-3 and 2.4e-3, cold and warmed. And a point of the chord the trim
-/// was given at the toe with the fold's root moved by −8 ulps read in cold and out once the flank's
-/// inverse had settled at its fan's rail's far end after the tool's readings,
-/// `the_exact_meeting_beside_a_corner_read` — the wall's inverse starting from the last foot found
-/// — and here, read in that order, alike.)
+/// side by rounding: out at 6.0e-3 and 2.4e-3, cold and warmed. And the chord the trim was given
+/// at the toe with the fold's root moved by −8 ulps, each of its seven points between its ends
+/// read from no start the thread keeps (`util::warm::forget`) and again once the flank's inverse
+/// has been asked at one point beside the corner: read in cold, its points 1 to 4 and 6 of 8 read
+/// out after the inverse at the corner, and its point 6 after the inverse at the far end of the
+/// fan's rail — the wall's inverse starting from the last foot found.)
 #[test]
 fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before() {
     use gcs_core::brep::query::{Located,Place};
@@ -989,13 +991,19 @@ fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_re
             if got != Place::In { wrong.push(format!("the meeting {r:.2e} from the corner read {got:?} in {} after {warmer:?}",["the fan's faces","the flank's faces"][w])) }
         } }
     }
-    // the chord's points read alike cold and after each warming
-    let mut seen: Vec<Vec<Place>> = Vec::new();
-    for warmer in std::iter::once(None).chain(warmers.iter().map(Some)) {
-        if let Some(&w) = warmer { let _ = walls[1].inverse(w); }
-        seen.push(chord.iter().map(|&y| place(1,y)).collect());
+    // each of the chord's points read from no start this thread keeps, and again after the
+    // flank's inverse is asked at each point of `warmers` alone
+    let forget = gcs_core::brep::util::warm::forget;
+    for (k,&y) in chord.iter().enumerate() {
+        forget();
+        let cold = place(1,y);
+        for &w in &warmers {
+            forget();
+            let _ = walls[1].inverse(w);
+            let warmed = place(1,y);
+            if warmed != cold { wrong.push(format!("the chord's point {} of 8 read {warmed:?} after the flank's inverse at {w:?}, {cold:?} cold",k+1)) }
+        }
     }
-    for (k,s) in seen.iter().enumerate().skip(1) { if *s != seen[0] { wrong.push(format!("the chord read {s:?} after warming at {:?}, {:?} cold",warmers[k-1],seen[0])) } }
     assert!(wrong.is_empty(),"{}",wrong.join("\n"));
 }
 
