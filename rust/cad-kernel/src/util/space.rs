@@ -54,6 +54,18 @@ pub fn closest_on_segment(p: V3,a: V3,b: V3) -> V3 {
     let s = if l > 0. { (dot(w,d)/l).clamp(0.,1.) } else { 0. };
     [a[0]+s*d[0],a[1]+s*d[1],a[2]+s*d[2]]
 }
+/// **The nearest points of the lines `p₁ + s d₁` and `p₂ + t d₂`**, as `[s, t]`: over
+/// `1 − (d₁·d₂)²` where they stand well apart (exactly 1 where they are square) and over
+/// `|d₁ × d₂|²` where they lie near parallel, where the first loses half its digits to cancellation
+/// (two sides 1.7e-5 rad apart crossed 3.7e-7 from where they cross, brep-bench
+/// `tangent/cube-turned-a-hair`). Unit `d₁` and `d₂`, not parallel.
+pub fn nearest_on_lines(p1: V3,d1: V3,p2: V3,d2: V3) -> [f64;2] {
+    let n = cross(d1,d2);
+    let w = sub(p1,p2);
+    let (b,d,e) = (dot(d1,d2),dot(d1,w),dot(d2,w));
+    let den = if b*b > 0.5 { dot(n,n) } else { 1.-b*b };
+    [(b*e-d)/den,(e-b*d)/den]
+}
 /// The distance from `p` to the segment `ab`.
 pub fn segment_distance(p: V3,a: V3,b: V3) -> f64 { distance(p,closest_on_segment(p,a,b)) }
 /// The distance between the segments `ab` and `cd`: their nearest points' (Ericson's clamped

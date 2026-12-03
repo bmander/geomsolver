@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A sweep under a motion holding a point still is cut within the shell about it**
+  (`swept::closed::cut_from` on the general road, `swept::trim::Reach::Shell`,
+  `swept::general::candidates_within`, `Trajectory::fixed_point`): under two turns about axes that
+  meet, the sweep is trimmed within the ball about their meeting just past the blank less the ball just within it, which the
+  motion carries onto itself, and a face or edge of the tool that never enters it is no part of the
+  contact. brep-bench's straight bevel gear cut by its pinion, whose toe and heel slide in their own
+  planes as the tooth passes the middle of its mesh and which was refused in its trim after some
+  twenty minutes, is built in about 8 s, its volume and area within 3e-11 of cadrs's: its caps never
+  come within the blank's distance from O. **Breaking** for code matching `Reach` exhaustively.
+- **`util::space::nearest_on_lines`**: the nearest points of two lines, conditioned where they lie
+  near parallel, as `query`'s meeting of two line edges read them.
 - **A writer's rules in the plan** (#1068 G4, `recipe::plan::Rules`, `Plan::rules`): a graph's
   writer brings rules that read what the kernel is not handed, asked of a planned body with nothing
   put on it and no late term before the kernel's own: they answer its stock and the cuts they take
