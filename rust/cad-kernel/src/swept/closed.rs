@@ -1318,8 +1318,6 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
 /// tool at either end — trimmed by membership and judged (`trim::trim`), and cut from `blank` where
 /// there is one.
 fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
-    let (candidates,given) = super::general::candidates(tool,path,roll,tol)?;
-    crate::util::meter::go_on()?;
     let trim = road_trim(tool,tol);
     // **the sweep within the blank's reach, cut from a blank** (#942 T1d-hypoid): the sweep is wanted
     // only where the blank is. Seen from a turn — the gear a tooth cuts, turning about its axis —
@@ -1329,12 +1327,25 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
     // cut alike. Asked first: the hypoid's tooth runs past the gear's blank at its heel, where its
     // flank's fold meets its heel edge's fan outside the blank, the whole's trim refused there (at
     // 31.8 from the axis, the blank's reach 30.9) after 50 s of the build's 156. Where the region's
-    // trim refuses, the whole is asked, as it was before
-    let reach = blank.map(|b| turned_reach(b,path).unwrap_or_else(|| {
+    // trim refuses, the whole is asked, as it was before. **Under a motion holding a point still**
+    // (#1040, `shell_reach`), within the shell about it just past the blank's least and greatest
+    // distance from it, which the motion carries onto itself: the tool's faces wholly outside it are
+    // read as no part of the contact (`general::candidates_within`) — the straight bevel's toe and
+    // heel, which slide in their own planes as the tooth passes the middle of its mesh and whose
+    // walls the trim refused there — and the whole is not asked: where the shell's trim refuses, so
+    // does the build
+    let shell = blank.and_then(|b| shell_reach(b,tool,path,roll));
+    let reach = blank.map(|b| shell.or_else(|| turned_reach(b,path)).unwrap_or_else(|| {
         let (lo,hi) = b.bounds();
         let g = REACH*b.size();
         super::trim::Reach::Box(lo.map(|x| x-g),hi.map(|x| x+g))
     }));
+    let (candidates,given) = super::general::candidates_within(tool,path,roll,tol,shell.as_ref())?;
+    crate::util::meter::go_on()?;
+    if let (Some(reach),Some(_)) = (reach,shell) {
+        let (swept,_) = super::trim::trim(tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim})?;
+        return cut_blank(swept,blank,tol)
+    }
     let swept = match reach.map(|reach| super::trim::trim(tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim})) {
         Some(Ok((swept,_))) => swept,
         Some(Err(why @ Unbuilt::Budget {..})) => return Err(why),
@@ -1399,6 +1410,61 @@ fn turned_reach(b: &Brep,path: &Trajectory) -> Option<super::trim::Reach> {
     let [lo,hi] = axial_span(b,o,z);
     let r = radial_reach(b,o,z);
     Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
+}
+
+/// **The shell a sweep under a motion holding a point still is trimmed within, cut from `b`**
+/// (#1040, `trim::Reach::Shell`): about that point (`fixed_point`), from just within the blank's
+/// least distance from it to just past its greatest (`HUGGED`, as the cylinder's; read off the
+/// blank meshed, each triangle's nearest point and its farthest corner, the mesh's sag either way),
+/// its spheres' poles along the observer's axis where it is a turn (else the tool's way from the
+/// point at the roll's middle turned square) and their seams on the side away from the tool at the
+/// roll's middle. None where the motion holds no point still or the blank is not wholly clear of
+/// the point.
+fn shell_reach(b: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Option<super::trim::Reach> {
+    use crate::util::space::{closest_on_triangle,distance};
+    let o = fixed_point(path,roll)?;
+    let mesh = crate::mesh::mesh(b,b.size()/32.,0.1).ok()?;
+    let (mut least,mut most) = (f64::INFINITY,0f64);
+    for t in &mesh.tris {
+        let [p,q,r] = t.map(|i| mesh.pts[i as usize]);
+        least = least.min(distance(o,closest_on_triangle(o,p,q,r).0));
+        most = most.max(distance(o,p)).max(distance(o,q)).max(distance(o,r));
+    }
+    let (inner,outer) = ((least-mesh.sag)*(1.-HUGGED),(most+mesh.sag)*(1.+HUGGED));
+    if !(inner > 0.) || !(outer > inner) { return None }
+    // (the tool at the roll's middle, seen from the point)
+    let (lo,hi) = tool.bounds();
+    let mid = path.pose(0.5*(roll[0]+roll[1])).ok()?;
+    let toward = unit(sub(crate::geom::Rigid {r:mid.r,t:mid.p}.point(scale(add(lo,hi),0.5)),o));
+    let z = match path { Trajectory::Relative {observer,..} => observer.screw().filter(|s| s.is_turn() && s.ratio != 0.).map(|s| unit(s.axis)),_ => None }
+        .unwrap_or_else(|| unit(cross(toward,if toward[0].abs() < 0.9 { [1.,0.,0.] } else { [0.,1.,0.] })));
+    let away = scale(sub(toward,scale(z,dot(toward,z))),-1.);
+    let x = if norm(away) > 1e-6 { unit(away) } else { unit(cross(z,if z[0].abs() < 0.9 { [1.,0.,0.] } else { [0.,1.,0.] })) };
+    Some(super::trim::Reach::Shell {o,z,x,inner,r:outer})
+}
+
+/// **The point a motion holds still over `roll`**, where it holds one: two turns about axes that
+/// meet, one seen from the other (a bevel pair's), held still at each of a few instants of the roll
+/// to a billionth of its distance from the axes' origins. None for any other motion.
+fn fixed_point(path: &Trajectory,roll: [f64;2]) -> Option<V> {
+    use crate::util::space::distance;
+    let Trajectory::Relative {source,observer} = path else { return None };
+    let (Trajectory::Twist(x),Trajectory::Twist(y)) = (&**source,&**observer) else { return None };
+    if !(x.is_turn() && y.is_turn()) { return None }
+    let (a,b) = (unit(x.axis),unit(y.axis));
+    let n = cross(a,b);
+    if norm(n) <= 1e-9 { return None }
+    // (the two lines' nearest points: where they meet)
+    let w = sub(x.origin,y.origin);
+    let (ab,aw,bw) = (dot(a,b),dot(a,w),dot(b,w));
+    let d = 1.-ab*ab;
+    let (s,t) = ((ab*bw-aw)/d,(bw-ab*aw)/d);
+    let (p,q) = (add(x.origin,scale(a,s)),add(y.origin,scale(b,t)));
+    let size = 1.+norm(x.origin).max(norm(y.origin));
+    if distance(p,q) > 1e-9*size { return None }
+    let o = scale(add(p,q),0.5);
+    (0..=8).all(|k| path.pose(roll[0]+(roll[1]-roll[0])*k as f64/8.).is_ok_and(|m| distance(crate::geom::Rigid {r:m.r,t:m.p}.point(o),o) <= 1e-9*size))
+        .then_some(o)
 }
 
 /// How far past the blank's reach from the axis a turn sees it from the cylinder the general road's

@@ -2365,15 +2365,33 @@ turns onto the upper rim rather than back down the crossing, and the sliver betw
 close. Which way that tie reads is the knife edge: the corner reached by two formulas (`kept`'s
 `t` and `Tool::point(End::Fold)`), compared by ways read at different lengths beside a fold. Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
 bevel's two caps at `t = 0`, each line through the foot of O and the limit of the lines past it; the
-hypoid none; a block turned about its top's normal refused). **Not yet built**: brep-bench's
-`straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls
-toward the instant (its memory growing past the machine's) and now reads its candidates in about
-three minutes on a loaded machine; its trim within the blank's reach refuses "a family has a hole
-in no piece" — on a cap's wall just past the slide, a cycle of its strip's end rim, a rail and the
-cap posed at the slide's crossing of it, which runs from `P*` to a corner of the strip at the next
-event, `(19.2646, 0.5277, 9.6381)` — and the whole's "a family's pieces do not close", some twenty
-minutes in all; and the fans' passes back through themselves (`crossed`) take most of the
-candidates' time.
+hypoid none; a block turned about its top's normal refused). The whole sweep of the bevel's tooth
+(no blank) is not yet built: its trim refuses "a family has a hole in no piece" on a cap's wall just
+past the slide — a cycle of its strip's end rim, a rail and the cap posed at the slide's crossing of
+it, which runs from `P*` to a corner of the strip at the next event, `(19.2646, 0.5277, 9.6381)` —
+and the fans' passes back through themselves (`crossed`) take most of the candidates' time.
+**A sweep under a motion holding a point still is wanted within the shell about it** (#1040,
+`closed::shell_reach`, `trim::Reach::Shell`, `general::candidates_within`): cut from a blank,
+under two turns about axes meeting at a point (`closed::fixed_point`, held still at nine instants
+of the roll to a billionth), the general road trims within the ball about it just past the blank's
+greatest distance from it, less the ball just within its least (`HUGGED` either way, read off the
+blank meshed: each triangle's nearest point and farthest corner, the sag either way), its spheres'
+poles along the observer's axis and their seams on the side away from the tool at the roll's
+middle. The motion keeps every point's distance from the fixed point, so it carries the shell onto
+itself, and a face of the tool wholly nearer than its hole (every corner) or wholly past it (its
+plane) never enters it, nor an edge wholly so: each is read as no part of the contact
+(`Tool::away`) — no chord, no stretch, no slide, no wall — and what it would bound lies outside the
+shell, where the trim builds nothing. The shell's trim is the build: where it refuses, the whole
+is not asked (its candidates, the dropped faces' walls missing, close nothing outside the shell).
+So the straight bevel's toe and heel, 21.5–21.7 and 35.5 and past from O where the blank lies
+between 23.5 and 34.1, are never read: what is left is the flanks' walls and the fans of the edges
+through O, every one a cone with apex O, the space between the tooth's ends a cone as the case
+says. brep-bench's `straight-bevel-gear-cut-by-its-pinion`, which hung halving its caps' walls
+toward the slide and then refused in its trim (some twenty minutes), is built in about 11 s on four
+cores, its volume and area cadrs's within 2.2e-11 and 2.7e-11. Gates:
+`swept_general::a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall` (the bevel's seven
+walls, its caps' none, each a cone through O to a millionth; the shell's volume),
+`the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion` (slow: held to cadrs at 1e-8).
 **A thread hobbing a wheel (`brep::swept::generated`, the rack's road):** a tool a screw carries onto
 itself — every face a screw's sheet of one generator (`Blend` under `Carry::Screw`), on one line at
 one rise, or a plane square to it, the generators one closed loop (`Thread::read`) — turned about

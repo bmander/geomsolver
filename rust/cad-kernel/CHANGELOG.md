@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A sweep under a motion holding a point still is cut within the shell about it**
+  (`swept::closed::cut_from` on the general road, `swept::trim::Reach::Shell`,
+  `swept::general::candidates_within`): under two turns about axes that meet, the sweep is trimmed
+  within the ball about their meeting just past the blank less the ball just within it, which the
+  motion carries onto itself, and a face or edge of the tool that never enters it is no part of the
+  contact. brep-bench's straight bevel gear cut by its pinion, whose toe and heel slide in their own
+  planes as the tooth passes the middle of its mesh and which was refused in its trim after some
+  twenty minutes, is built in about 11 s, its volume and area within 3e-11 of cadrs's: its caps never
+  come within the blank's distance from O. **Breaking** for code matching `Reach` exhaustively.
 - **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
   where the march along both normals was refused as nearly touching is marched in both surfaces'
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each

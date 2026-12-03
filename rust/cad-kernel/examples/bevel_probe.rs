@@ -1,5 +1,7 @@
 //! A probe of brep-bench's straight bevel gear cut by its pinion (#1040): `candidates DEG` reads the
-//! general road's candidates over ±DEG, `cut [DEG]` cuts the blank over ±DEG (60 by default).
+//! general road's candidates over ±DEG (within the shell about O the blank lies in where
+//! `SHELL_REACH` is set, as `closed::cut_from` reads them), `cut [DEG]` cuts the blank over ±DEG (60
+//! by default), timed apart from its measures.
 use cad_kernel::build::{kept,prism,revolve,Profile,ProfileEdge};
 use cad_kernel::geom::{Rigid,V};
 use cad_kernel::topo::Brep;
@@ -58,18 +60,22 @@ fn main() {
     let t = std::time::Instant::now();
     match args.get(1).map(|s| s.as_str()) {
         Some("candidates") => {
-            let r = cad_kernel::swept::general::candidates(&tooth,&path,roll,tol);
+            // (within the shell about O the blank lies in, `closed::shell_reach`'s, where SHELL_REACH is set)
+            let shell = cad_kernel::swept::trim::Reach::Shell {o:[0.;3],z:[0.,0.,1.],x:[-1.,0.,0.],inner:23.44,r:34.2};
+            let within = std::env::var_os("SHELL_REACH").is_some().then_some(&shell);
+            let r = cad_kernel::swept::general::candidates_within(&tooth,&path,roll,tol,within);
             println!("{:?} in {:?}",r.as_ref().map(|x| (x.0.len(),x.1.len())),t.elapsed());
         }
         _ => {
             let r = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol);
             match r {
                 Ok(b) => {
+                    let built = t.elapsed();
                     let check = b.check(tol);
                     let v = cad_kernel::props::volume(&b);
                     let a: f64 = b.faces.iter().map(|f| cad_kernel::props::area(&b,f)).sum();
-                    println!("built in {:?}: check {:?}, volume {v:.12} area {a:.12} (cadrs 11803.804464511666 / 5510.103282296842: {:.3e} {:.3e})",
-                        t.elapsed(),check.err(),v/11803.804464511666-1.,a/5510.103282296842-1.);
+                    println!("built in {built:?} (measured in {:?}): check {:?}, volume {v:.12} area {a:.12} (cadrs 11803.804464511666 / 5510.103282296842: {:.3e} {:.3e})",
+                        t.elapsed()-built,check.err(),v/11803.804464511666-1.,a/5510.103282296842-1.);
                 }
                 Err(e) => println!("refused in {:?}: {e:?}",t.elapsed()),
             }
