@@ -126,8 +126,8 @@ pub mod region {
 /// **Solids swept by a tool under a motion**: the general sweep (a node of the solid graph), the
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 pub mod sweeps {
-    #[doc(inline)] pub use crate::swept::sweep;
-    #[doc(inline)] pub use crate::swept::closed::{closed,cut_from,ring,ring_cut_from,slid};
+    #[doc(inline)] pub use crate::graph::{cut_from,sweep};
+    #[doc(inline)] pub use crate::swept::closed::{closed,ring,ring_cut_from,slid};
     #[doc(inline)] pub use crate::canal::{ball,tube,Tube,Why};
 }
 

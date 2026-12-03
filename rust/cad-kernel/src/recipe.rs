@@ -957,3 +957,37 @@ pub fn region_profile(
     }).collect()).collect();
     Profile {origin,normal,loops,names}
 }
+
+/// The centres of the spheres the recipe's revolutions make where they are on the axis: the
+/// slicings a bevel gear's end spheres suggest (mm).
+pub fn sphere_centres(recipe: &Recipe,frame: crate::swept::sector::Frame,size: f64) -> Vec<V> {
+    use crate::util::space::{cross,distance,dot,norm,scale,sub};
+    let on_axis = |p: V| { let d = sub(p,frame.origin); norm(sub(d,scale(frame.axis,dot(d,frame.axis)))) <= 1e-6*size };
+    let mut centres: Vec<V> = Vec::new();
+    for named in &recipe.nodes {
+        let &Node::Revolve {ref profile,origin: o,axis: a,..} = &named.node else { continue };
+        // a circle about a point of the revolution's own axis turns into a sphere about it
+        let on_revolution = |p: V| norm(cross(sub(p,o),a)) <= 1e-6*size*norm(a);
+        for edge in profile.loops.iter().flatten() {
+            let Stroke::Circle {center: c,..} = edge.shape else { continue };
+            if on_revolution(c) && on_axis(c) && !centres.iter().any(|&k| distance(k,c) <= 1e-6*size) { centres.push(c); }
+        }
+    }
+    centres
+}
+
+/// The blank of `recipe` as its meridian region turned once from the half-plane along `seam`, or
+/// by its Booleans turned about the axis till its seams lie there.
+pub fn blank_from(recipe: &Recipe,origin: V,axis: V,seam: V) -> Result<Brep,String> {
+    use crate::util::space::{cross,norm,sub};
+    match recipe.meridian(seam) {
+        Ok((b,o,a)) => {
+            if norm(cross(a,axis)) > 1e-9 || norm(cross(sub(o,origin),axis)) > 1e-6 {
+                return Err("the blank's meridian is about another line than the indexing's".into())
+            }
+            Ok(b)
+        }
+        Err(e) if e.kind == Kind::Refused => crate::swept::sector::turned_to(&recipe.build()?,origin,axis,seam),
+        Err(e) => Err(e.into()),
+    }
+}

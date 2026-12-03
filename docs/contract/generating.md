@@ -639,7 +639,7 @@ as a split's: so each stretch is trimmed against the next where they cross.  The
 `union_tools::a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set`: a drum stepped
 down through a cone, slid aslant past a plate's strip, the contact on the cone leaning off the
 drums' line so the stretches part at the concave corner, built to 6e-7 of what the closed class
-cuts from the plate by the tool's set alone (`closed::cut_from`).
+cuts from the plate by the tool's set alone (`graph::cut_from`).
 *One reading a surface:* the faces a Boolean cuts from one surface of revolution are read once,
 over the span of its meridian they reach together (`read::once_a_surface`: a reading lies on
 another's surface where its meridian lies on the other's line or circle about one axis, the charts
@@ -1107,7 +1107,7 @@ builds through its fan to the meridian's own reading within 1e-5 of the volume
 (`swept_slid::a_round_meeting_a_sharp_rim_at_a_lean_builds_through_its_fan`), its admission
 (`closed::reads`) still refusing it as `Curved` at the rim.
 
-**The front door, `swept::sweep(tool, path, roll, tolerance)`** (#880 T6, P1; `swept/door.rs`):
+**The front door, `graph::sweep(tool, path, roll, tolerance)`** (#880 T6, P1; `graph.rs`, its roads `swept/door.rs`):
 the closed solid the tool fills over the roll, and nothing else — no argument, row or refusal of it
 names a blank; subtracting is the ordinary Boolean's (`boolean::combined`, `Op::Cut`). It asks the
 blank-free roads `closed::closed` asks with no blank, in that order, by what the tool and the motion
@@ -1541,7 +1541,7 @@ bounds it **within the body so far** (met with the body's own region) — `A −
 of a body with late terms asks it whole; a placement passes its request through, carried back by
 its motion; a sweep's tool whole; any other node's operands whole. A node some reader asks whole is
 built whole once (whole answers every request). Each request is answered by the first **rule** whose
-precondition holds, in this order, or by the node's own road — a sweep's the door's (`swept::sweep`,
+precondition holds, in this order, or by the node's own road — a sweep's the door's (`graph::sweep`,
 asked once):
 
 * **Pieces** (at a body's step `A − S`, `S` a sweep or a chain of placements ending in one that no
@@ -1577,10 +1577,10 @@ tier's `the_shadow_and_the_pieces_…`, `the_clip_…` and `a_ring_past_its_fold
 within 1.2× of `cut_from`'s time at the door's bar). A refusal is the value of the node it stopped
 at (`plan::Refusal`: its id, what its writer called it, and why — the sweep's `Unbuilt` with its
 witness, or the kernel's error; `solid_graph::a_refusal_names_its_node`); the plan is deterministic
-(ordered maps only; `solid_graph::the_plan_is_deterministic`). `swept::closed::cut_from` is the
+(ordered maps only; `solid_graph::the_plan_is_deterministic`). `graph::cut_from` is the
 graph `blank − sweep` built by its plan (`plan::cut_by_sweep`).
 
-**The Rust frontend writes the graph** (#1068 G3, `brep::graph`): `swept::sweep` returns a handle
+**The Rust frontend writes the graph** (#1068 G3, `brep::graph`): `graph::sweep` returns a handle
 (`graph::Solid`) and builds nothing; `boolean::combined` takes a B-rep or a handle on either side
 (`graph::Operand`), combining two B-reps at once as ever and planning the graph where a handle is
 among them — so a program written as `sweep` then `combined` (brep-bench 4f4cd16's 49 entries,
@@ -1971,7 +1971,7 @@ and the same sweep cut from the ring they overlap summing to the housing's annul
 (`solid_sweeps/ring_gear.sv`), a ring cut by a 20-tooth rack-cut gear, held to `rack_cut`'s
 arithmetic for each tooth and to the page's stepped build.
 
-**A sweep cut from a blank on the same arrangement (#699 C, #735 A4, `swept::closed::cut_from`):**
+**A sweep cut from a blank on the same arrangement (#699 C, #735 A4, `graph::cut_from`):**
 the blank, not a box, is the domain the candidates split, and its cells are kept where they are no
 member of the sweep — one arrangement and one classification, with no closed solid built and then
 subtracted by a Boolean. **The blank is split within the sweep's reach alone** (#847): the box the

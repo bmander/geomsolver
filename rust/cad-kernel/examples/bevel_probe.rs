@@ -1,6 +1,6 @@
 //! A probe of brep-bench's straight bevel gear cut by its pinion (#1040): `candidates DEG` reads the
 //! general road's candidates over ±DEG (within the shell about O the blank lies in where
-//! `SHELL_REACH` is set, as `closed::cut_from` reads them), `cut [DEG]` cuts the blank over ±DEG (60
+//! `SHELL_REACH` is set, as `graph::cut_from` reads them), `cut [DEG]` cuts the blank over ±DEG (60
 //! by default), timed apart from its measures.
 use cad_kernel::build::{kept,prism,revolve,Profile,ProfileEdge};
 use cad_kernel::geom::{Rigid,V};
@@ -66,7 +66,7 @@ fn main() {
             println!("{:?} in {:?}",r.as_ref().map(|x| (x.0.len(),x.1.len())),t.elapsed());
         }
         _ => {
-            let r = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol);
+            let r = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol);
             match r {
                 Ok(b) => {
                     let built = t.elapsed();

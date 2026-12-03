@@ -718,7 +718,7 @@ pub(crate) fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt>
 }
 
 /// **`blank` less the sweep of `tool` under `path` over `roll`**, as a graph planned in the mode
-/// asked (`Mode::asked`): `swept::closed::cut_from`'s, and so the drawing's road's. Membership read
+/// asked (`Mode::asked`): `graph::cut_from`'s, and so the drawing's road's. Membership read
 /// at `bar` (none: the door's).
 pub(crate) fn cut_by_sweep(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64,budget: Budget)
     -> Result<Brep,Unbuilt> {

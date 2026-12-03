@@ -9,7 +9,7 @@ use cad_kernel::build::{disc,prism,Profile,ProfileEdge};
 use cad_kernel::geom::{tolerance,Blend,Carry,Curve,Frame,Surface};
 use cad_kernel::nurbs::BSpline;
 use cad_kernel::ssi::{intersect,Ssi};
-use cad_kernel::swept::closed::cut_from;
+use cad_kernel::graph::cut_from;
 use cad_kernel::trajectory::{Screw,Trajectory};
 use std::sync::Arc;
 

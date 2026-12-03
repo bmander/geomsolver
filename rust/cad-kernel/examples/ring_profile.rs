@@ -5,7 +5,7 @@
 //!
 //! `spline` is brep-bench's ring carried along a spline on the ring road (`closed::ring_cut_from`,
 //! `trajectory::Along`, the bench's sibling ring cases' bar and tolerance); `bench-spline` the same
-//! case exactly as the bench's runner builds it (`closed::cut_from`, its own frame).
+//! case exactly as the bench's runner builds it (`graph::cut_from`, its own frame).
 //!
 //! `eighty-gate` is brep-bench's 80° torus at its observer's origin (0, 0.5, 0.5) exactly, `eighty`
 //! at that origin as `√½ (0, cos 45°, sin 45°)`, an ulp off; `eighty-at oy oz ay az ratio roll` at
@@ -280,7 +280,7 @@ fn along_a_spline() {
     }
 }
 
-/// brep-bench's runner exactly: `closed::cut_from`, its own frame, a bar of 0.005, the tolerance
+/// brep-bench's runner exactly: `graph::cut_from`, its own frame, a bar of 0.005, the tolerance
 /// of the larger of the block and the torus.
 fn as_the_bench_runs_it(moved: Option<(String,bool,f64)>) {
     use cad_kernel::nurbs::BSpline;
@@ -301,7 +301,7 @@ fn as_the_bench_runs_it(moved: Option<(String,bool,f64)>) {
     if std::env::var_os("SOLVENT_BREP_TIME").is_none() { std::env::set_var("SOLVENT_BREP_TIME","1") }
     let clock = std::time::Instant::now();
     eprintln!("tolerance {tol:e}");
-    match cad_kernel::swept::closed::cut_from(&stock,&ring,&path,roll,0.005,tol) {
+    match cad_kernel::graph::cut_from(&stock,&ring,&path,roll,0.005,tol) {
         Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces.len(),cad_kernel::props::volume(&b),clock.elapsed()),
         Err(e) => println!("refused: {e:?}, in {:?}",clock.elapsed()),
     }

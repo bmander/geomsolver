@@ -331,11 +331,11 @@ pub(crate) fn stepped_punch(lean: f64) -> String {
 /// each sheet with its edge at the corner in the blank (`Characteristic::concave`), the two split
 /// from the blank at once on one arrangement (`Fitted::parted`) and each trimmed against the other
 /// where they cross, the cells judged by the body's field. Built at 0.001 mm, the plate keeps what the
-/// closed class cuts from it on one arrangement by the tool's set alone (`closed::cut_from`), to 1e-6
+/// closed class cuts from it on one arrangement by the tool's set alone (`graph::cut_from`), to 1e-6
 /// (6e-7; 7e-6 at the 0.01 mm default, the fit's).
 #[test]
 fn a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set() {
-    use gcs_core::brep::{props,swept::closed};
+    use gcs_core::brep::{graph,props};
     use gcs_core::model::SolidDef;
     let e = fixtures::read(&stepped_punch(20.));
     let a = admit(&e,"plate").unwrap_or_else(|r| panic!("{r}"));
@@ -355,7 +355,7 @@ fn a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set() {
     let path = gcs_core::brep::trajectory::Trajectory::Twist(path.screw().expect("a slide"));
     let roll = gcs_core::solid::roll::interval(sk,slot).unwrap();
     let tool = gcs_core::solid::cad::tool_brep(sk,slot).unwrap();
-    let cut = closed::cut_from(&blank,&tool,&path,roll,2e-3,1e-6).unwrap_or_else(|u| panic!("the closed class: {u:?}"));
+    let cut = graph::cut_from(&blank,&tool,&path,roll,2e-3,1e-6).unwrap_or_else(|u| panic!("the closed class: {u:?}"));
     let want = props::volume(&cut);
     eprintln!("kept {built:.6} mm³, the closed class's {want:.6}");
     near(built,want,1e-6);

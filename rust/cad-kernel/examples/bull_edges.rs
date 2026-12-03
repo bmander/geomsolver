@@ -42,7 +42,7 @@ fn main() {
     for (name,t) in [("ball end",ball),("pointed taper",taper),("flat step",step),("concave meridian",hollow)] {
         let clock = std::time::Instant::now();
         let read = cad_kernel::swept::upright::swept(&t,&path,roll,bar,tol).map(|b| b.is_some());
-        let built = cad_kernel::swept::closed::cut_from(&stock,&t,&path,roll,bar,tol);
+        let built = cad_kernel::graph::cut_from(&stock,&t,&path,roll,bar,tol);
         println!("{name}: the road reads it: {read:?}; cut_from in {:?}: {}",clock.elapsed(),match built {
             Ok(b) => format!("built, volume {:.6}",cad_kernel::props::volume(&b)),Err(e) => format!("{e:?}") });
     }

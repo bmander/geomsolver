@@ -23,10 +23,7 @@ use crate::util::space::{sub,add,dot,cross,norm,scale};
 use std::f64::consts::{PI,TAU};
 use crate::boolean::{overlap,split};
 use crate::geom::{Box3,Rigid};
-use crate::recipe::{Node,Recipe};
-use crate::build::written::Stroke;
 use crate::topo::Brep;
-use crate::Kind;
 
 type V = [f64;3];
 
@@ -428,23 +425,6 @@ pub fn section_span(frame: Frame,slices: Slices,bounds: [V;2],inside: &dyn Fn(V)
 /// The tolerance the split works to (mm).
 pub const SPLIT_TOL: f64 = 1e-6;
 
-/// The centres of the spheres the recipe's revolutions make where they are on the axis: the
-/// slicings a bevel gear's end spheres suggest (mm).
-pub fn sphere_centres(recipe: &Recipe,frame: Frame,size: f64) -> Vec<V> {
-    let on_axis = |p: V| { let d = sub(p,frame.origin); norm(sub(d,scale(frame.axis,dot(d,frame.axis)))) <= 1e-6*size };
-    let mut centres: Vec<V> = Vec::new();
-    for named in &recipe.nodes {
-        let &Node::Revolve {ref profile,origin: o,axis: a,..} = &named.node else { continue };
-        // a circle about a point of the revolution's own axis turns into a sphere about it
-        let on_revolution = |p: V| norm(cross(sub(p,o),a)) <= 1e-6*size*norm(a);
-        for edge in profile.loops.iter().flatten() {
-            let Stroke::Circle {center: c,..} = edge.shape else { continue };
-            if on_revolution(c) && on_axis(c) && !centres.iter().any(|&k| crate::util::space::distance(k,c) <= 1e-6*size) { centres.push(c); }
-        }
-    }
-    centres
-}
-
 /// A placed sheet's faces under the key of the cut that places it (`cad::SweptCut::key`), each
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
 /// names a placed copy's.
@@ -473,21 +453,6 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
         cells = parts.into_iter().collect::<Result<Vec<_>,_>>()?.into_iter().flatten().collect();
     }
     Ok((cells,batches.iter().map(Vec::len).max().unwrap_or(0)))
-}
-
-/// The blank of `recipe` as its meridian region turned once from the half-plane along `seam`, or
-/// by its Booleans turned about the axis till its seams lie there.
-pub fn blank_from(recipe: &Recipe,origin: V,axis: V,seam: V) -> Result<Brep,String> {
-    match recipe.meridian(seam) {
-        Ok((b,o,a)) => {
-            if norm(cross(a,axis)) > 1e-9 || norm(cross(sub(o,origin),axis)) > 1e-6 {
-                return Err("the blank's meridian is about another line than the indexing's".into())
-            }
-            Ok(b)
-        }
-        Err(e) if e.kind == Kind::Refused => turned_to(&recipe.build()?,origin,axis,seam),
-        Err(e) => Err(e.into()),
-    }
 }
 
 /// A solid of revolution about the line through `origin` along `axis` turned about it until its

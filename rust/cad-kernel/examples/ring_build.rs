@@ -1,5 +1,5 @@
 //! **brep-bench's ring carried along a spline, built as the bench builds it** (#942, the depth
-//! trim): the block cut by the torus carried by the runner's frame through `swept::closed::cut_from`,
+//! trim): the block cut by the torus carried by the runner's frame through `graph::cut_from`,
 //! a bar of 0.005 and the tolerance of its size; its volume, faces and time printed.
 //!
 //! `cargo run --release -p cad-kernel --example ring_build`
@@ -18,7 +18,7 @@ fn main() {
     let size = block.size().max(tool.size());
     let tol = std::env::args().nth(1).map_or(cad_kernel::geom::tolerance(size),|s| s.parse().unwrap());
     let clock = std::time::Instant::now();
-    match cad_kernel::swept::closed::cut_from(&block,&tool,&path,[0.,1.],0.005,tol) {
+    match cad_kernel::graph::cut_from(&block,&tool,&path,[0.,1.],0.005,tol) {
         Ok(b) => {
             let built = clock.elapsed();
             let kinds: Vec<&str> = b.faces.iter().map(|f| f.surface.kind()).collect();

@@ -5,7 +5,7 @@
 use cad_kernel::build::{canal,ellipsoid,prism,square};
 use cad_kernel::geom::Surface;
 use cad_kernel::props::volume;
-use cad_kernel::swept::closed::cut_from;
+use cad_kernel::graph::cut_from;
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw,Trajectory};
 use std::f64::consts::{PI,TAU};

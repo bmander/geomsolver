@@ -471,7 +471,7 @@ fn drum_case() -> Case {
         roll:[-turn,turn],bar:0.002,volume:50.2500186377,known:1e-9}
 }
 
-/// The case cut through the front door (`swept::closed::cut_from`, or `closed` where it has no
+/// The case cut through the front door (`graph::cut_from`, or `closed` where it has no
 /// blank) at `tol`, held to its volume within ten tolerances or what it is known to, and written as a
 /// STEP file that reads back as the solid (the S4 gate's closed file).
 fn cut_through_the_front_door(case: &Case,tol: f64) { cut_within(case,tol,|_| 10.*tol) }
@@ -491,7 +491,7 @@ fn cut_within_its_area(case: &Case) {
 /// volume is known to).
 fn cut_within(case: &Case,tol: f64,within: impl Fn(&Brep) -> f64) {
     let cut = match &case.blank {
-        Some(blank) => cad_kernel::swept::closed::cut_from(blank,&case.tool,&case.path,case.roll,case.bar,tol),
+        Some(blank) => cad_kernel::graph::cut_from(blank,&case.tool,&case.path,case.roll,case.bar,tol),
         None => cad_kernel::swept::closed::closed(&case.tool,&case.path,case.roll,case.bar,tol),
     }.unwrap_or_else(|e| panic!("{}: {e:?}",case.what));
     let volume = cad_kernel::props::volume(&cut);
@@ -502,7 +502,7 @@ fn cut_within(case: &Case,tol: f64,within: impl Fn(&Brep) -> f64) {
         .unwrap_or_else(|e| panic!("{}: its STEP: {e}",case.what));
 }
 
-/// **The front door takes a torus screwed along a rod** (#880 Q1b S4, `swept::closed::cut_from`):
+/// **The front door takes a torus screwed along a rod** (#880 Q1b S4, `graph::cut_from`):
 /// the closed class refuses a torus by what it is (`Curved`), and the contact's road — candidates,
 /// trimmed by membership, judged, and cut from the blank — builds it, to the groove's volume computed
 /// apart from the build, and writes it as a STEP file that reads back as the solid.

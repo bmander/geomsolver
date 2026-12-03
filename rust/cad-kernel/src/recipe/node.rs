@@ -111,7 +111,7 @@ pub enum Node {
     /// A B-rep in hand enters a solid graph so too (`graph::Solid::leaf`, #1068 G3).
     Given(Given),
     /// **A tool swept** (#1068 G1): the closed solid the node `tool` fills under `path` over `roll`
-    /// (`swept::sweep`, the front door), built whole by the door or, asked for a part of itself,
+    /// (`graph::sweep`, the front door), built whole by the door or, asked for a part of itself,
     /// by a rule (`recipe::plan`): a body cutting it is the sweep then the Boolean, or what a rule
     /// answers in its place, the same set of points.
     Swept(Swept),

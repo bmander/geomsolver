@@ -271,7 +271,7 @@ fn the_plus_cut_wheel_is_swept_closed() {
 fn a_key_carried_along_a_spline_grooves_a_block() {
     use cad_kernel::build::block;
     use cad_kernel::nurbs::BSpline;
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use cad_kernel::trajectory::Along;
     let control = [[0.,0.,0.],[10.,0.,0.],[20.,20.,0.],[30.,20.,0.]];
     let stock = block([-6.,-6.,-8.],[36.,26.,0.]).unwrap();

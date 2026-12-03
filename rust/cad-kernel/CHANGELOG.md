@@ -21,7 +21,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `build::written`, `swept::canal` to `canal`, and a face's net (`step::face_net`, `OnNet`,
   `blend_net`, `tube_net`, `FIT`) to `fit`; the recipe and `step` still name what moved out of
   them. `boolean::combined` takes two B-reps; the root's `combined`, a handle on either side, is
-  `graph::combined`.
+  `graph::combined`.  The sweeps' front doors that write or plan a node, `swept::sweep` and
+  `swept::closed::cut_from`/`cut_from_within`, are `graph::sweep` and `graph::cut_from`/
+  `cut_from_within` (the root's `sweeps` namespace names them as before), and the sector's readings
+  of a recipe, `swept::sector::sphere_centres` and `blank_from`, are `recipe`'s.
 
 - **A public surface decided** (#1078). **Breaking:** what a stranger builds on is re-exported
   from the crate's root — the B-rep (`Brep`, `Face`, `Edge`, …), geometry (`Surface`, `Curve`,

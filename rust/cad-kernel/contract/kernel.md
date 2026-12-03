@@ -96,9 +96,10 @@ module names only modules of its own layer and the layers below it.  The order i
 source, not kept by hand: `tests/layers.rs` reads every path a module writes from the crate's root
 (`crate::m`, `super::` climbed to the root, a group's first names) and fails a name of a higher
 layer, a module placed in no layer, and an exception listed that is no longer written — so its
-list of exceptions, each a move #1079 owes, only shrinks.  What it lists is the sweeps' knot with
-the graph: `swept::sweep` writes a node, `swept::closed::cut_from` plans one, `swept::sector`
-reads a recipe's revolutions and `swept::cutter` sections a cutter as a recipe's (`section`).
+list of exceptions, each a move #1079 owes, only shrinks.  What it lists is the sweeps' last knot with
+the graph: `swept::cutter` sections a cutter as a recipe's (`section`).  The front doors that
+write or plan a node are the graph's (`graph::sweep`, `graph::cut_from`), and the readings of a
+recipe the sector takes are the recipe's (`recipe::sphere_centres`, `blank_from`).
 `lib.rs` is the door, and no rule.
 
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread

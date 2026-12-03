@@ -312,24 +312,6 @@ pub fn closed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> 
     closed_within(tool,path,roll,bar,tol,BUDGET)
 }
 
-/// **The solid `tool` sweeps under `path` over `roll` cut from `blank`** (#699 C on #735's one
-/// arrangement): the blank split by the same candidates `closed` splits its box by, all at once
-/// (`boolean::arrangement_within`, the blank the domain), each cell kept where it is no member of
-/// the sweep, and the blank's boundary with the swept cells the result (`boolean::selection`). No
-/// closed solid is built and then subtracted: the blank and the sweep's candidates are one
-/// arrangement, classified once — the closed solid is the same arrangement over a box, its cells
-/// kept where they are members. A sweep missing the blank leaves it whole. (The contact's road,
-/// `contacts_within`, and a prism under a motion keeping a plane, `planar_solid`, are the exceptions:
-/// each closed solid is built alone and then cut from the blank.)
-///
-/// Since #1068 G2 it is the solid graph `blank − sweep(tool, path, roll)` (`recipe::plan`), planned:
-/// the rules a cut by a sweep is answered by (pieces, the one arrangement, the shadow, the clip, the
-/// reach trim) asked in their order, the sweep built whole by its own road and subtracted where
-/// none applies.
-pub fn cut_from(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
-    cut_from_within(blank,tool,path,roll,bar,tol,BUDGET)
-}
-
 /// **Whether the pipeline takes `tool` under `path`**, read off their structure before anything is
 /// built (what an admission asks, #721's dispatch): the motion a slide, a turn or a screw that
 /// moves something; every face of the tool a plane and every edge a line bounding two of them
@@ -617,13 +599,6 @@ pub const BUDGET: crate::util::meter::Budget = crate::util::meter::Budget([
 /// (`Unbuilt::Budget`).
 pub fn closed_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: crate::util::meter::Budget) -> Result<Brep,Unbuilt> {
     metered(budget,|| build(tool,path,roll,bar,tol))
-}
-
-/// `cut_from` within `budget`: the graph planned, each rule's answer and the sweep's own road each
-/// metered against it (`metered`).
-pub fn cut_from_within(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: crate::util::meter::Budget)
-    -> Result<Brep,Unbuilt> {
-    crate::recipe::plan::cut_by_sweep(blank,tool,path,roll,Some(bar),tol,budget)
 }
 
 /// `f` with a meter counting its work against `budget` (`util::meter`): a build past it refused by
@@ -1472,7 +1447,7 @@ pub fn ring(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Re
     ring_built(tool,path,roll,bar,tol,None)
 }
 
-/// **A ring's sweep cut from `blank`**, as `cut_from` cuts any other's: the blank split by the
+/// **A ring's sweep cut from `blank`**, as `graph::cut_from` cuts any other's: the blank split by the
 /// candidates `ring` splits its box by, all at once, each cell kept where it is no member of the
 /// sweep. No closed solid is built and then subtracted.
 pub fn ring_cut_from(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {

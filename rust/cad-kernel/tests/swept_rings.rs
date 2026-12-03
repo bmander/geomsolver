@@ -266,14 +266,14 @@ fn along_a_spline() -> (Brep,Brep,Trajectory,f64) {
     (block,tool,path,1e-5)
 }
 
-/// The bench's ring along a spline as its runner builds it: `closed::cut_from`, the runner's own
+/// The bench's ring along a spline as its runner builds it: `graph::cut_from`, the runner's own
 /// frame (its `x` along the curve's tangent, its `z` up), a bar of 0.005, the tolerance of its size;
 /// checked closed. The cut and its path.
 fn cut_by_the_runner() -> (Brep,Trajectory) {
     let (block,tool,..) = along_a_spline();
     let runner = runner();
     let tol = cad_kernel::geom::tolerance(block.size().max(tool.size()));
-    let cut = cad_kernel::swept::closed::cut_from(&block,&tool,&runner,[0.,1.],0.005,tol).unwrap_or_else(|e| panic!("{e:?}"));
+    let cut = cad_kernel::graph::cut_from(&block,&tool,&runner,[0.,1.],0.005,tol).unwrap_or_else(|e| panic!("{e:?}"));
     cut.check(tol).unwrap();
     (cut,runner)
 }
@@ -329,7 +329,7 @@ fn the_rings_groove_counted_is_the_blocks_volume_less_the_cuts() {
 /// is entered by depth (`swept::touched`): of each parallel's sheet the leaf depth keeps, cut at the
 /// meridian; the strip the bottom meridian's lower half sweeps; and where the roll starts and
 /// stops, the other leaf from its rim to where it crosses the tool again — every meeting given.
-/// Built through `closed::cut_from` with the runner's own frame, a bar of 0.005 and the tolerance
+/// Built through `graph::cut_from` with the runner's own frame, a bar of 0.005 and the tolerance
 /// of its size: closed, its volume 10696.461766 (the peer kernel's 10696.4618; the block alone is
 /// 10752), five B-spline faces and the block's six planes, and held to membership at points over
 /// the groove — each a member of the sweep exactly where it is in the block and not in the cut,
@@ -388,7 +388,7 @@ fn the_ring_along_a_spline_builds_at_its_inputs_moved_by_an_ulp_and_a_millionth(
             [m("p3x",30.),20.,0.]]).unwrap();
         let path = Trajectory::General(std::sync::Arc::new(Runner(curve)));
         let tol = cad_kernel::geom::tolerance(block.size().max(tool.size()));
-        let cut = cad_kernel::swept::closed::cut_from(&block,&tool,&path,[m("t0",0.),m("t1",1.)],0.005,tol)
+        let cut = cad_kernel::graph::cut_from(&block,&tool,&path,[m("t0",0.),m("t1",1.)],0.005,tol)
             .unwrap_or_else(|e| panic!("{name} {x:e}: {e:?}"));
         cut.check(tol).unwrap();
         let v = cad_kernel::props::volume(&cut);

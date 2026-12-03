@@ -292,7 +292,7 @@ fn a_rod_threaded_at_a_growing_lead_is_its_bench_volume() {
     let rod = cad_kernel::build::prism(&cad_kernel::build::disc([0.;3],up,5.),0.,20.).unwrap();
     let roll = [-90f64.to_radians(),1260f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(rod.size().max(bar.size()));
-    let cut = cad_kernel::swept::closed::cut_from(&rod,&bar,&path,roll,bar.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&rod,&bar,&path,roll,bar.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tolerance_of(&cut)).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
@@ -472,7 +472,7 @@ fn the_hypoid_gears_tooth_space_is_cut_by_its_pinion() {
     let blank = hypoid_blank();
     let tol = tolerance_of(&blank);
     let roll = [-70f64.to_radians(),70f64.to_radians()];
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
@@ -591,7 +591,7 @@ fn the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion() {
     let blank = hypoid_blank();
     let tol = tolerance_of(&blank);
     let roll = [-60f64.to_radians(),60f64.to_radians()];
-    let cut = cad_kernel::swept::closed::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();

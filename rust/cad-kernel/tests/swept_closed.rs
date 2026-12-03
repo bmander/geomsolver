@@ -139,7 +139,7 @@ fn a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume() {
     let tool = block([2.5,-0.5,2.],[3.5,0.5,3.]);
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:4.});
     let tol = cad_kernel::geom::tolerance(rod.size());
-    let cut = cad_kernel::swept::closed::cut_from(&rod,&tool,&path,[0.,2.*std::f64::consts::TAU],rod.size(),tol).unwrap();
+    let cut = cad_kernel::graph::cut_from(&rod,&tool,&path,[0.,2.*std::f64::consts::TAU],rod.size(),tol).unwrap();
     let expected = 1522.316218922409;
     assert!((volume(&cut)-expected).abs() <= 10.*tol,"{} against {expected}",volume(&cut));
 }
@@ -155,7 +155,7 @@ fn tilted_tunnel(u: [f64;3],w: [f64;3],length: f64,turns: f64) -> cad_kernel::to
     let tool = block([2.5,-0.5,2.],[3.5,0.5,3.]).moved(&Frame::new([0.;3],w,u).placing());
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:w,ratio:1.,advance:4.});
     let tol = cad_kernel::geom::tolerance(rod.size());
-    cad_kernel::swept::closed::cut_from(&rod,&tool,&path,[0.,turns*std::f64::consts::TAU],rod.size(),tol)
+    cad_kernel::graph::cut_from(&rod,&tool,&path,[0.,turns*std::f64::consts::TAU],rod.size(),tol)
         .unwrap_or_else(|e| panic!("the tunnel about {w:?} not cut: {e:?}"))
 }
 
@@ -211,7 +211,7 @@ fn fine_thread(length: f64) -> (f64,f64) {
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:up,ratio:1.,advance:1.});
     let tol = cad_kernel::geom::tolerance(rod.size().max(bar.size()));
     let roll = [-std::f64::consts::PI,(2.*length+1.)*std::f64::consts::PI];
-    let cut = cad_kernel::swept::closed::cut_from(&rod,&bar,&path,roll,bar.size(),tol)
+    let cut = cad_kernel::graph::cut_from(&rod,&bar,&path,roll,bar.size(),tol)
         .unwrap_or_else(|e| panic!("the thread {length} long not cut: {e:?}"));
     (volume(&cut),tol)
 }
@@ -382,14 +382,14 @@ fn agrees_cut_over(built: &Brep,blank: &Brep,tool: &Brep,path: &Trajectory,roll:
     assert!(held > 150,"{held} points held");
 }
 
-/// **A sweep cut from a blank is one arrangement** (#735 A4, #699 C: `swept::closed::cut_from`):
+/// **A sweep cut from a blank is one arrangement** (#735 A4, #699 C: `graph::cut_from`):
 /// the blank split by the sweep's candidates at once and its cells kept where they are not swept —
 /// no closed solid built and then subtracted. A bar slid along a block, sunk into its top, cuts a
 /// groove: `4 × 1 × 1` of the block's `24`, and the block's faces whole where the groove leaves
 /// them (its ends, its sides, its bottom), the top two strips: ten faces.
 #[test]
 fn a_bar_slid_along_a_block_cuts_a_groove_on_one_arrangement() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     let blank = block([0.;3],[4.,3.,2.]);
     let tool = block([-3.,1.,1.],[-2.,2.,3.]);
     let path = slide([10.,0.,0.]);
@@ -407,7 +407,7 @@ fn a_bar_slid_along_a_block_cuts_a_groove_on_one_arrangement() {
 #[test]
 fn a_bar_turned_through_a_disc_is_cut_from_it_on_one_arrangement() {
     use cad_kernel::build::{disc,prism};
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::{FRAC_PI_2,PI};
     let (x,y,theta,rdisc,h) = ([2.,4.],[-0.25,0.25],FRAC_PI_2,6.,1.);
     let blank = prism(&disc([0.;3],[0.,0.,1.],rdisc),0.,h).unwrap();
@@ -813,7 +813,7 @@ fn a_drum_screwed_a_short_lead_through_most_of_a_turn_closes() {
 #[test]
 fn a_drum_screwed_a_short_lead_cut_from_a_slab_a_hundred_times_its_sweep_takes_its_sweep() {
     use cad_kernel::build::{disc,prism};
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::{PI,TAU};
     let tool = prism(&disc([10.,0.,-0.5],[0.,0.,1.],1.),0.,1.).unwrap();
     let theta = 280f64.to_radians();
@@ -838,7 +838,7 @@ fn a_drum_screwed_a_short_lead_cut_from_a_slab_a_hundred_times_its_sweep_takes_i
 fn a_drum_screwed_across_a_ring_sector_bores_its_helical_groove() {
     use cad_kernel::build::{disc,prism,revolve,Profile,ProfileEdge};
     use cad_kernel::geom::Frame;
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::{PI,TAU};
     let f = Frame::about([0.;3],[0.,0.,1.]);
     let at = |x: f64,z: f64| f.at([x,0.,z]);
@@ -869,7 +869,7 @@ fn a_drum_screwed_across_a_ring_sector_bores_its_helical_groove() {
 #[test]
 fn a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove() {
     use cad_kernel::build::{cone,revolve,Profile,ProfileEdge};
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     let rect = [[8.,0.,-1.],[12.,0.,-1.],[12.,0.,1.],[8.,0.,1.]];
     let profile = Profile {origin:rect[0],normal:[0.,-1.,0.],names:Vec::new(),loops:vec![(0..4).map(|k| ProfileEdge::Line {a:rect[k],b:rect[(k+1)%4]}).collect()]};
     let sector = revolve(&profile,[0.;3],[0.,0.,1.],60f64.to_radians()).unwrap();
@@ -1484,7 +1484,8 @@ fn inside_out(b: &Brep) -> Brep {
 /// the definition disagree on; what the build itself returned is judged right.
 #[test]
 fn a_solid_built_wrong_is_refused_at_a_witness() {
-    use cad_kernel::swept::closed::{cut_from,judge,Unbuilt};
+    use cad_kernel::graph::cut_from;
+    use cad_kernel::swept::closed::{judge,Unbuilt};
     use std::f64::consts::TAU;
     let tool = cad_kernel::build::sphere([10.,0.,0.],[0.,0.,1.],1.).unwrap();
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.5,advance:TAU*0.5*1.5});
@@ -1621,7 +1622,8 @@ fn ball_end_mill_through_a_sector() -> (Brep,Brep,Trajectory,[f64;2]) {
 /// budget, the build still walked every pair of near chords to its crossing, 23 minutes.
 #[test]
 fn the_ball_end_mill_screwed_through_a_ring_sector_is_refused_by_its_inverse_maps_budget() {
-    use cad_kernel::swept::closed::{cut_from_within,Unbuilt,BUDGET};
+    use cad_kernel::graph::cut_from_within;
+    use cad_kernel::swept::closed::{Unbuilt,BUDGET};
     use cad_kernel::util::meter::Stage;
     let (sector,mill,path,roll) = ball_end_mill_through_a_sector();
     let tight = BUDGET.with(Stage::Inverse,BUDGET.0[Stage::Inverse as usize]/1000);
@@ -1712,7 +1714,7 @@ pub(crate) fn monte_carlo(lo: [f64;3],hi: [f64;3],n: usize,seed: u32,holds: &dyn
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 25 seconds: the ball-end mill built and judged")]
 fn the_ball_end_mill_screwed_through_a_ring_sector_is_cut_right() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::PI;
     let [d,r,h,k,_] = MILL;
     let (sector,mill,path,roll) = ball_end_mill_through_a_sector();
@@ -2096,7 +2098,7 @@ pub(crate) fn moves(points: &[[f64;3]]) -> (Trajectory,[f64;2]) {
 /// — the whole way: `2000 − 20 (2π + 8)`, the two moves one step.
 #[test]
 fn a_ball_end_mill_run_along_a_line_takes_its_sections_prism() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     let plate = block([0.,0.,-10.],[20.,10.,0.]);
     let tip = [-3.,5.,-4.];
     let tool = ball_end_mill(tip,2.,20.);
@@ -2127,7 +2129,7 @@ fn flat_end_mill(tip: [f64;3],r: f64,len: f64) -> Brep {
 /// after the first is shut where it starts, the move before holding the mill there.
 #[test]
 fn a_flat_end_mill_run_round_a_square_takes_its_band() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     let plate = block([0.,0.,-5.],[20.,20.,0.]);
     let tip = [5.,5.,2.];
     let tool = flat_end_mill(tip,1.,10.);
@@ -2197,7 +2199,7 @@ fn bull_nose_mill(tip: [f64;3],r: f64,c: f64,len: f64) -> Brep {
 /// together the tool's volume there — the flat's cylinder and the corner's turned quarter disc.
 #[test]
 fn a_bull_nose_mill_run_along_two_smooth_arcs_takes_its_section_turned() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::PI;
     let (r,c,depth) = (4.,1.5,3.);
     let plate = block([-30.,-40.,-10.],[30.,40.,0.]);
@@ -2230,7 +2232,7 @@ fn a_bull_nose_mill_run_along_two_smooth_arcs_takes_its_section_turned() {
 /// the inradius), integrated over the corner's quarter circle and the side above it.
 #[test]
 fn a_bull_nose_mill_run_round_a_triangle_and_back_takes_its_band() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::PI;
     let (r,c,depth) = (4.,1.5,2.);
     let plate = block([0.,0.,-20.],[100.,80.,0.]);
@@ -2261,7 +2263,7 @@ fn a_bull_nose_mill_run_round_a_triangle_and_back_takes_its_band() {
 /// `168 ρ + (π − 4) ρ²` below that and `80 + 84 ρ + π ρ²` above.
 #[test]
 fn a_ball_end_mill_run_round_a_slot_narrower_than_itself_takes_the_slot_and_its_band() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::PI;
     let plate = block([0.,0.,-20.],[100.,80.,0.]);
     let tip = [20.,20.,5.];
@@ -2289,7 +2291,7 @@ fn a_ball_end_mill_run_round_a_slot_narrower_than_itself_takes_the_slot_and_its_
 /// inside it, `(φ/2 − tan φ/2) ρ²`.
 #[test]
 fn a_bull_nose_mill_run_along_a_polygons_sides_takes_its_band_with_its_corners_mitred() {
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::PI;
     let (r,c,depth) = (4.,1.5,2.);
     let plate = block([0.,0.,-20.],[100.,80.,0.]);
@@ -2323,7 +2325,7 @@ fn a_bull_nose_mill_run_along_a_polygons_sides_takes_its_band_with_its_corners_m
 #[test]
 fn a_drill_pecking_a_hole_takes_one_hole() {
     use cad_kernel::build::{revolve,Profile,ProfileEdge};
-    use cad_kernel::swept::closed::cut_from;
+    use cad_kernel::graph::cut_from;
     use std::f64::consts::PI;
     let plate = block([0.,0.,-20.],[20.,20.,0.]);
     let tip = [10.,10.,5.];

@@ -213,7 +213,7 @@ fn the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_rin
     let mill = revolve(&meridian,foot,up,TAU).unwrap();
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:up,ratio:1.,advance:0.});
     let tol = cad_kernel::geom::tolerance(ring.size().max(mill.size()));
-    let cut = cad_kernel::swept::closed::cut_from(&ring,&mill,&path,[-140f64.to_radians(),30f64.to_radians()],0.002,tol)
+    let cut = cad_kernel::graph::cut_from(&ring,&mill,&path,[-140f64.to_radians(),30f64.to_radians()],0.002,tol)
         .unwrap_or_else(|why| panic!("the mill's sweep not built: {why:?}"));
     let (d,big,c,h) = (10.,1.,0.3,1.);
     let rz = (big-c)*c+PI*c*c/4.+big*(h-c);

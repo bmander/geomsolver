@@ -9,7 +9,7 @@
 //! let cut = combined(&plate, &swept, Op::Cut, tol)?;    // the root, planned and built
 //! ```
 //!
-//! `swept::sweep` returns a handle, and `combined` takes a B-rep or a handle on either side
+//! `graph::sweep` returns a handle, and `combined` takes a B-rep or a handle on either side
 //! (`Operand`): two B-reps are combined at once, as ever, and a handle among them makes the call the
 //! root of a graph, planned and built — so a program written as `sweep` then `combined` takes the
 //! plan with no change to what it says. A longer graph is written with the handles' own `combined`
@@ -48,7 +48,7 @@ enum Kind {
     Leaf(Arc<Brep>),
     /// A primitive, built whole as the graph is lowered: what it is, for a message, and how.
     Primitive(&'static str,Box<dyn Fn() -> Result<Brep,KernelError>+Send+Sync>),
-    /// A tool swept (`swept::sweep`).
+    /// A tool swept (`graph::sweep`).
     Swept { tool: Solid,path: Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64 },
     /// Two solids combined by a Boolean, to a tolerance.
     Combined { a: Solid,b: Solid,op: Op,tol: f64 },
@@ -83,7 +83,7 @@ impl Solid {
     /// The B-rep of a leaf; none for any other node (built only by `built`).
     pub fn brep(&self) -> Option<&Brep> { match &self.0.node { Kind::Leaf(b) => Some(b),_ => None } }
 
-    /// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (`swept::sweep`'s
+    /// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (`graph::sweep`'s
     /// node): built nowhere until the root is, and then by the door or by a rule. Refused here only
     /// by what is cheap and reads no other node.
     pub fn swept(tool: &Solid,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Solid,Unbuilt> {
@@ -261,4 +261,44 @@ impl<T: Operand+?Sized> Operand for Box<T> {
 impl<T: Operand+Clone> Operand for std::borrow::Cow<'_,T> {
     fn in_hand(&self) -> Option<&Brep> { (**self).in_hand() }
     fn node(&self) -> Solid { (**self).node() }
+}
+
+/// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (the door's roads,
+/// `swept::door`, in their order), or refused by what stops it, with its witness.
+/// Membership reads the tool meshed within `swept::door::bar(tool)`; a caller with a bar of its own
+/// calls `swept::closed::closed`.
+///
+/// **It writes a node and builds nothing** (#1068 G3): the sweep is a node of a solid graph
+/// (`Solid`), refused here only by what is cheap and reads no other node (a tool with no face,
+/// a roll that is not finite, a tool too small to bar). It is built where its root is: `built()`
+/// alone (its own road, `swept::door::whole`), or as the operand of `combined`, which plans the cut —
+/// the sweep asked only for what the blank can reach, or the cut answered at once by a rule.
+pub fn sweep(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Solid,Unbuilt> {
+    crate::swept::door::barred(tool,roll)?;
+    Solid::swept(&Solid::leaf(tool.clone()),path,roll,tol)
+}
+
+/// **The solid `tool` sweeps under `path` over `roll` cut from `blank`** (#699 C on #735's one
+/// arrangement): the blank split by the same candidates `swept::closed::closed` splits its box by, all at once
+/// (`boolean::arrangement_within`, the blank the domain), each cell kept where it is no member of
+/// the sweep, and the blank's boundary with the swept cells the result (`boolean::selection`). No
+/// closed solid is built and then subtracted: the blank and the sweep's candidates are one
+/// arrangement, classified once — the closed solid is the same arrangement over a box, its cells
+/// kept where they are members. A sweep missing the blank leaves it whole. (The contact's road,
+/// `swept::closed::contacts_within`, and a prism under a motion keeping a plane, `planar_solid`, are the exceptions:
+/// each closed solid is built alone and then cut from the blank.)
+///
+/// Since #1068 G2 it is the solid graph `blank − sweep(tool, path, roll)` (`recipe::plan`), planned:
+/// the rules a cut by a sweep is answered by (pieces, the one arrangement, the shadow, the clip, the
+/// reach trim) asked in their order, the sweep built whole by its own road and subtracted where
+/// none applies.
+pub fn cut_from(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    cut_from_within(blank,tool,path,roll,bar,tol,crate::swept::closed::BUDGET)
+}
+
+/// `cut_from` within `budget` (`swept::closed::BUDGET` is `cut_from`'s): the graph planned, each
+/// rule's answer and the sweep's own road each metered against it (`swept::closed::metered`).
+pub fn cut_from_within(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: crate::util::meter::Budget)
+    -> Result<Brep,Unbuilt> {
+    plan::cut_by_sweep(blank,tool,path,roll,Some(bar),tol,budget)
 }

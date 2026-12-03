@@ -336,7 +336,7 @@ impl Mill {
 #[test]
 fn a_bull_nose_pushed_at_a_lean_into_a_block_stops_inside_it() {
     use gcs_core::brep::build::{prism,square};
-    use gcs_core::brep::swept::closed::cut_from;
+    use gcs_core::brep::graph::cut_from;
     let mill = Mill {big:2.,c:0.5,top:0.,h:3.};
     let beta = 30f64.to_radians();
     let lean = Frame {o:[0.,0.,4.],x:[beta.cos(),0.,-beta.sin()],y:[0.,1.,0.],z:[beta.sin(),0.,beta.cos()]};
@@ -390,7 +390,7 @@ fn a_bull_nose_whose_rim_touches_its_contacts_sheet_mid_span_is_cut_from_the_blo
     let stock = gcs_core::brep::build::block([-8.,-8.,-8.],[8.,8.,0.]).unwrap();
     let path = Trajectory::Twist(Screw {origin:end,axis:[0.,0.,-1.],ratio:0.,advance:8.});
     let tol = gcs_core::brep::geom::tolerance(stock.size().max(tool.size()));
-    let cut = gcs_core::brep::swept::closed::cut_from(&stock,&tool,&path,[0.,TAU],0.002,tol)
+    let cut = gcs_core::brep::graph::cut_from(&stock,&tool,&path,[0.,TAU],0.002,tol)
         .unwrap_or_else(|why| panic!("the mill's sweep not built: {why:?}"));
     let mill = Mill {big:2.,c:0.5,top:0.,h:3.};
     let want = 16.*16.*8.-mill.plunged_away(30f64.to_radians(),[0.,0.,-4.]);

@@ -36,8 +36,6 @@ const LAYERS: &[(&str,&[&str])] = &[
 /// **The names of a higher layer still written** (`from`, `to`): each is a move #1079 owes.  An
 /// entry here no longer written fails the suite, so the list is struck as the moves land.
 const EXCEPTIONS: &[(&str,&str)] = &[
-    ("swept","graph"),
-    ("swept","recipe"),
     ("swept","section"),
 ];
 
