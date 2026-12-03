@@ -285,13 +285,17 @@ pub const MOST: usize = 4096;
 /// carries a B-spline fitted within this, its parameters the exact geometry's.
 pub const FIT: f64 = 1e-6;
 
-/// A loft face's B-spline, fitted within `FIT`: cubic across the section, and cubic along the guide
+/// A loft face's B-spline within `FIT`: on its rails' own poles where they are lines or splines,
+/// exactly along them and along a line's carry, fitted along a screw alone and within `EXACT`
+/// (`rails_carried`).
+/// Otherwise fitted on uniform samples: cubic across the section, and cubic along the guide
 /// where it turns or linear where it runs straight (a blend carried along a line is linear in `v`).
 /// A screw a cubic net cannot follow within `FIT` at the fit's cap (a section carried round many
 /// turns, #243 L6) is fitted quintic along it, as a face family's wall is. Refused where no net
 /// the fit may grow to comes within `FIT`, rather than written further off. With how far the net
-/// was measured off the face.
+/// was measured off the face (bounded, on the rails' poles).
 pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),String> {
+    if let Some(on_rails) = rails_carried(b) { return Ok(on_rails) }
     let (dv,nv) = match b.carry {
         super::geom::Carry::Line {..} => (1,1),
         // a quarter of a turn a span to start with, as a helix wants
@@ -310,6 +314,163 @@ pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),Strin
         Some((_,err)) => Err(format!("a loft face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")),
         None => Err("a loft face could not be fitted (its surface is degenerate)".into()),
     }
+}
+
+/// The degree a screwed loft face's net is written at along `v`, its screw's (`rails_carried`):
+/// nine, as a spline's miss of a helix falls as the tenth power of its spans, so it holds `EXACT`
+/// in fewer rows than a quintic holds `FIT` (brep-bench's spline bar screwed through a rod ten
+/// times larger: 63 rows, where a quintic held `FIT` in 96 and would hold `EXACT` in some 300).
+/// The standard bounds no degree; the kernel's reader reads to 25, as OCCT's does.
+const SCREWED_DEGREE: usize = 9;
+/// The most spans a screwed loft face's net is laid in along `v` before its rails are refitted
+/// (`rails_carried`).
+const MOST_SCREWED_SPANS: usize = 2048;
+
+/// **A loft face whose rails are splines, written on the rails' own poles** (`blend_net`): where
+/// both are lines or B-splines (rational ones weighing their poles alike), `S(u, v)` is `Σ Nᵢ(u)
+/// carry_v((1 − v) Pᵢ + v Qᵢ)`, the carry being affine and the basis summing to one — the rails'
+/// knots and poles along `u`, exactly, made one knot vector and one degree (`nurbs::compatible`),
+/// and each pole's own path along `v`. A line's carry is that path, written exactly (two rows). A
+/// screw's is no rational curve: its waves are interpolated on one clamped, uniform knot vector of
+/// degree nine, the least number of spans whose miss is within `EXACT`, the bar the file's curves
+/// are held to, and each pole's helix written on them. (Held within `FIT` alone, a thread's flanks
+/// rippled by their miss about the exact edges that trim them, and a reader's feet of those edges
+/// on a flank's rim fell off its domain on one side: brep-bench's thread crest across a runout read
+/// 7e-8 off, where within `EXACT` it reads 3e-9.) The parts of a pole's path along the axis are
+/// linear in `v`, and written exactly, so its miss is its distances off the axis times the waves'
+/// misses (`cos θv`, `sin θv` by `|(P − c)⊥|`, `v cos θv`, `v sin θv` by `|(Q − P)⊥|`), read once
+/// over the scalar functions; and the net's, a convex combination of its poles' paths, no more than
+/// the most of theirs. Fitted on uniform samples instead, brep-bench's spline bar screwed four
+/// turns through a rod ten times larger (`scale/spline-bar-screwed-through-rod-ten-times-larger`)
+/// was written on 513 × 257 and 257 × 257 poles; on its rails' 168 and 171 poles it is 63 rows of
+/// each. None where the rails are any other curve, or the screw would need more than
+/// `MOST_SCREWED_SPANS`: they are fitted as before.
+fn rails_carried(b: &super::geom::Blend) -> Option<(super::nurbs::Net,f64)> {
+    use super::geom::Carry;
+    use super::nurbs::{Net,interpolate_on};
+    let (a,q) = super::nurbs::compatible(&rail(&b.a,b.ta)?,&rail(&b.b,b.tb)?).ok()?;
+    // (rational rails blend on their poles only where they weigh them alike)
+    if a.weights != q.weights { return None }
+    let (dv,vknots,poles,err) = match b.carry {
+        Carry::Line {delta} => {
+            let poles = a.poles.iter().zip(&q.poles).map(|(&p,&q)| vec![p,add(q,delta)]).collect();
+            (1,vec![0.,0.,1.,1.],poles,0.)
+        }
+        Carry::Screw {center,axis,angle,advance} => {
+            use crate::util::space::{cross,sub};
+            // each pole's path, `c + (W + vD)∥ + a v k + cos θv (W + vD)⊥ + sin θv k × (W + vD)⊥`
+            // (`W = P − c`, `D = Q − P`): the parts along the axis linear in `v`, the rest waves
+            let across = |w: V| sub(w,scale(axis,dot(w,axis)));
+            let r0 = a.poles.iter().map(|&p| norm(across(sub(p,center)))).fold(0.,f64::max);
+            let r1 = a.poles.iter().zip(&q.poles).map(|(&p,&q)| norm(across(sub(q,p))))
+                .fold(0.,f64::max);
+            // `n` uniform spans over `[0, 1]`, carried on `wide` spans past either end, clamped
+            let knots = |n: usize,wide: usize| -> Vec<f64> {
+                let (d,at) = (SCREWED_DEGREE,|i: isize| i as f64/n as f64);
+                let (lo,hi) = (-(wide as isize),(n+wide) as isize);
+                let mut k = vec![at(lo);d];
+                k.extend((lo..=hi).map(at));
+                k.extend(vec![at(hi);d]);
+                k
+            };
+            // `f` interpolated over `[0, 1]` widened by the degree's spans each way and cut back to
+            // it (`BSpline::segment`, the knots `n` uniform spans, clamped): clamped at `0` and `1`
+            // themselves the interpolant is exact there and bows most just inside, its miss within
+            // the run its least anywhere
+            let interpolated = |f: &dyn Fn(f64) -> V,n: usize| -> Option<super::nurbs::BSpline> {
+                Some(interpolate_on(f,SCREWED_DEGREE,knots(n,SCREWED_DEGREE))?.segment([0.,1.]))
+            };
+            // `(cos θv, sin θv)` and `v (cos θv, sin θv)` interpolated on `n` spans and scaled by
+            // `λ`, the reciprocal of the first's mean radius: an interpolant bows to one side of
+            // the circle between its sites, so unscaled the face stood off by its miss on the same
+            // side all along, and a reader's volume moved by its area times that (brep-bench's
+            // spline bar read 1.2e-9 off where a net five times as fine read 8e-11); scaled, it
+            // stands either side, and its worst miss is halved. With how far the net misses: the
+            // waves' misses read at 32 points a span, each carried by the most its poles stand off
+            // the axis
+            let waves = |n: usize| -> Option<([super::nurbs::BSpline;2],f64)> {
+                let wave = |v: f64| { let (s,c) = (angle*v).dsin_cos(); [c,s,0.] };
+                let along = |v: f64| scale(wave(v),v);
+                let mut fits = [interpolated(&wave,n)?,interpolated(&along,n)?];
+                let at: Vec<f64> = (0..=32*n).map(|i| i as f64/(32*n) as f64).collect();
+                let lambda = at.len() as f64
+                    /at.iter().map(|&v| norm(fits[0].point(v))).sum::<f64>();
+                for p in fits.iter_mut().flat_map(|f| f.poles.iter_mut()) { *p = scale(*p,lambda); }
+                let most = |k: usize,f: &dyn Fn(f64) -> V| at.iter()
+                    .map(|&v| distance(fits[k].point(v),f(v))).fold(0.,f64::max);
+                let err = r0*most(0,&wave)+r1*most(1,&along);
+                Some((fits,err))
+            };
+            // the spans doubled from a quarter turn each until the net is within `EXACT`, the bar
+            // the file's curves are held to — or, where doubling stops bringing it nearer (the
+            // floor of a float's rounding, on a part a kilometre across) or may not go on, within
+            // `FIT` — then the least between the last two halved toward
+            let mut n = ((angle.abs()/std::f64::consts::FRAC_PI_2).ceil() as usize).max(1);
+            let mut fit = waves(n)?;
+            let (mut short,mut aim) = (0,EXACT);
+            while fit.1 > aim {
+                let more = if n < MOST_SCREWED_SPANS { Some(waves(2*n)?) } else { None };
+                match more {
+                    Some(more) if more.1 < fit.1/8. => (short,n,fit) = (n,2*n,more),
+                    more => {
+                        aim = FIT;
+                        if fit.1 > FIT { (short,n,fit) = (n,2*n,more.filter(|m| m.1 <= FIT)?); }
+                        break
+                    }
+                }
+            }
+            while n-short > 1 {
+                let mid = (short+n)/2;
+                let f = waves(mid)?;
+                if f.1 <= aim { (n,fit) = (mid,f); } else { short = mid; }
+            }
+            let ([w0,w1],err) = fit;
+            let greville: Vec<f64> = (0..w0.poles.len())
+                .map(|j| super::nurbs::greville(&w0.knots,SCREWED_DEGREE,j)).collect();
+            // each pole's path on the waves' poles: its linear parts' poles their values at the
+            // Greville abscissae, exactly
+            let poles = a.poles.iter().zip(&q.poles).map(|(&p,&q)| {
+                let (w,d) = (sub(p,center),sub(q,p));
+                let (wp,dp) = (across(w),across(d));
+                let (base,rise) = (add(center,sub(w,wp)),add(sub(d,dp),scale(axis,advance)));
+                let (wq,dq) = (cross(axis,wp),cross(axis,dp));
+                let rows = greville.iter().zip(w0.poles.iter().zip(&w1.poles));
+                rows.map(|(&g,(&[c0,s0,_],&[c1,s1,_]))| {
+                    let waves = add(add(scale(wp,c0),scale(wq,s0)),
+                        add(scale(dp,c1),scale(dq,s1)));
+                    add(add(base,scale(rise,g)),waves)
+                }).collect::<Vec<V>>()
+            }).collect::<Vec<_>>();
+            (SCREWED_DEGREE,w0.knots,poles,err)
+        }
+    };
+    let nv = vknots.len()-dv-1;
+    let weights = a.weights.as_ref().map(|w| w.iter().map(|&w| vec![w;nv]).collect());
+    Some((Net {du:a.degree,dv,uknots:a.knots,vknots,poles,weights},err))
+}
+
+/// A loft face's rail over the fraction `u` of its stretch `t` (`Blend`'s `a₀ + u Δa`) as a
+/// B-spline over `[0, 1]`, the same points at the same fractions: a line's segment, or a B-spline's
+/// stretch on its own knots and poles (`BSpline::segment`), run the other way where `t` runs down
+/// (`BSpline::reversed`) and carried onto `[0, 1]` (`BSpline::over`). None for any other curve, a
+/// stretch of no length, or one past a spline's domain (where the face reads the spline held at its
+/// end).
+fn rail(c: &Curve,t: [f64;2]) -> Option<super::nurbs::BSpline> {
+    use super::nurbs::BSpline;
+    let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
+    if !(lo < hi) || !lo.is_finite() || !hi.is_finite() { return None }
+    let s = match c {
+        Curve::Line {p,d} => {
+            BSpline::new(1,vec![lo,lo,hi,hi],vec![add(*p,scale(*d,lo)),add(*p,scale(*d,hi))]).ok()?
+        }
+        Curve::BSpline(bs) => {
+            let [a,z] = bs.domain();
+            if !bs.periodic && (lo < a || hi > z) { return None }
+            bs.segment([lo,hi])
+        }
+        _ => return None,
+    };
+    Some(if t[1] < t[0] { s.reversed() } else { s }.over([0.,1.]))
 }
 
 /// **A tube's face as the file writes it** (#1076): the standard has no pipe about a curve, and a
