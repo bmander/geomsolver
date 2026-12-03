@@ -3397,8 +3397,8 @@
 0.000	sector::what_is_not_one_indexing_is_refused_with_its_reason
 0.000	shorthand::the_shorthand_is_coloured_as_its_word
 0.000	smoke::a_degenerate_line_does_not_read_as_solved
-0.000	smoke::a_nan_residual_wins_the_max
-0.000	smoke::a_non_convergent_svd_is_reported_rather_than_read_as_rank_zero
+0.000	linalg::a_nan_residual_wins_the_max
+0.000	linalg::a_non_convergent_svd_is_reported_rather_than_read_as_rank_zero
 0.000	smoke::a_rectangle_widened_past_its_gauss_newton_step_solves
 0.000	smoke::an_angle_is_directed
 0.000	smoke::graph_algorithms_agree_with_the_reference_cases

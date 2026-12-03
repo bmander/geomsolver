@@ -682,7 +682,7 @@ region exactly, a route of its own (`region::Route::Grown`, after the lowering t
 of every face of a body none of whose terms reads its faces (`faces::stratum_is_whole`), recognised
 by what its terms say and never by the word that wrote them; the recipe walk asks the route which
 node it is built on (`Route::built_on`).  **The construction is the kernel's own offset**
-(`brep::offset::grown`, docs/contract/brep.md "Offsets"): the recipe's `offset` node
+(`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face
 of it called what the term's set is — each face's normal sweep `d` out, a tube about each convex
 edge and a ball about each convex corner, united with the body, whatever surfaces its faces lie on

@@ -1,0 +1,160 @@
+# The kernel as a whole
+
+Part of [the kernel's contract](README.md): what the crate is and how it is released, its modules,
+its errors, its work on threads, the recipe and solid graph it builds from, and its plan's rungs.
+Read it when you touch `lib.rs`, `error`, `recipe`, `graph`, `plan`, or the release. Each rule is a
+heading that states it; its **Gate** names the tests that hold it, by module and name — in this
+crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
+`rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
+rule held is in [history.md](history.md).
+
+## The kernel is a clean-room crate of its own, cad-kernel, kept in and released from this repository
+
+**Gate:** no test; the release's workflow, .github/workflows/cad-kernel.yml, which runs this suite
+from the package.
+
+**The Rust B-rep kernel** ([plan](../../../docs/rust-kernel-plan.md)); clean-room — OCCT is LGPL,
+this repo MIT: its code is never translated, only its behaviour and conventions studied.  It is its
+own crate, `cad-kernel` (`rust/cad-kernel/`, MIT OR Apache-2.0), which names neither the solver nor
+the language; `gcs-solve` re-exports it as `brep` and adds what reads the model (`brep::sweep`,
+`brep::export`), so its paths below are `gcs_core::brep`'s as before.  **It lives here and is
+released from here**, to crates.io, by a tag `cad-kernel-vX.Y.Z` on main
+(`.github/workflows/cad-kernel.yml`, prepared and tagged by `scripts/release-cad-kernel.sh`); no
+other repository holds a copy.  A release is the commit the whole fast suite passed at, whose
+`rust/cad-kernel/Cargo.toml` names the tag's version and whose `rust/cad-kernel/CHANGELOG.md` has
+its section; its package builds alone and runs its own suite (`rust/cad-kernel/tests/`, #1077),
+documents without a warning, builds for wasm, and keeps semver against the version before it (`cargo
+semver-checks`: under 0.x a breaking change is a minor bump).  What builds on the kernel from
+outside pins a released version: it is measured beside other kernels on
+https://github.com/bmander/brep-bench at the version that names.
+
+## The kernel's modules are geom, topo, build, props, query, ssi, boolean, mesh, step and recipe
+
+**Gate:** `brep::a_net_closed_round_onto_two_poles_is_a_ball`,
+`brep::the_sphere_the_cone_and_the_torus_are_their_closed_forms`.
+
+`gcs_core::brep`: `geom` (surfaces parameterised as OCCT/STEP do, closed-form inverses, signed
+distances, `Traced` intersections), `topo` (`Brep`: oriented uses with pcurves, degenerate poles — a
+sheet's net whose row of poles collapses to a point one too, `build::grid_sheet` as `sew::sewn`,
+`brep::a_net_closed_round_onto_two_poles_is_a_ball`; `check`, `pinches`), `build` (prisms, drafted
+prisms, revolutions and canals of line/arc/circle/spline profiles; the sphere, the cone and the
+torus by their numbers as OCCT's `MakeSphere`/`MakeCone`/`MakeTorus` take them, each its meridian
+turned — `sphere(c, axis, r)`, `cone(o, axis, r0, r1, h)`, `torus(c, axis, major, minor)` — and the
+ellipsoid, `ellipsoid(c, axis, x, [a, b, c])`, the unit ball on that frame stretched — and what is
+no such solid refused by name: the kernel's API speaks the vocabulary its other users bring, which
+the language need not, `std.sets.Sphere` staying a set over `distance`; `tests/brep.rs`'s
+`the_sphere_the_cone_and_the_torus_…`), `props` (volume by Green's theorem), `query`, `ssi` (closed
+forms, else traced), `boolean` (split, arrange, classify, assemble), `mesh` (constrained Delaunay
+refined to a measured sag), `step` (AP214, its pcurves only where the curve in space does not say
+them, and seam curves), `recipe`.
+
+## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread
+
+**Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`.
+
+A search's warm start (`util::warm`: a sheet's, a blend's, a wall's last foot) is forgotten at every
+arrangement and every parallel item and kept as it was across narration, so a split is the same bits
+with `SOLVENT_BREP_DEBUG` set and unset and on any thread
+(`arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`).
+
+## Work asked of the cores from a worker of theirs is done on that worker
+
+**Gate:** none yet.
+
+And work asked of the cores from a worker of theirs is done on that worker (`util::par::threads` is
+one there), not on threads started for it, which a cell's interior read inside a read of every cell
+spent most of its time doing.
+
+## The recipe is typed values, never text
+
+**Gate:** no test; the types hold it (recipe::Node has no text to read).
+
+**The recipe is typed values, never text** (`recipe::Recipe`, `recipe::Node`): `solid::cad` and
+every node writer build the nodes themselves, and every reader — this kernel's build and meridian,
+`section`, the swept cutter and sector, `solid::exact`/`canal`, the native host's `Session` —
+matches a `Node`; nothing is written as JSON and read back.  A profile stays as written
+(`recipe::Section`, the numbers the native host hands on) until `Profile::of` reads it, and
+`Profile::section` writes one back.  A new node or field is one variant or field and one arm of each
+match.  Every writer writes its points through one `recipe::Writer` (millimetres, about the world's
+origin or `cad::recipe_about`'s), which returns the numbers themselves.
+
+## A kernel error has a kind
+
+**Gate:** `brep::an_edge_used_twice_each_way_touches_and_one_used_once_is_open`.
+
+**A kernel error has a kind** (`brep::KernelError`, `Kind`): `Brep::check`'s edge used as often each
+way, more than once, is `NotManifold` (material touching along it: what `boolean::combined` and the
+body's stratum act on), one used more often one way or never `Open` (a face missing: the kernel's
+own failure, which the stratum never reads as rounds meeting;
+`brep::an_edge_used_twice_each_way_touches_and_one_used_once_is_open`), a recipe of another kind
+than a route builds (`Recipe::meridian`, `Sectioned`) is `Refused` (its caller builds it another
+way); its message is all it says, and it becomes a `String` where a caller outside `brep` wants one.
+Never match an error's text.
+
+## A recipe is built from its root
+
+**Gate:** `solid_graph::the_arrangement_and_the_reach_trim_are_held_to_the_plain_plan_as_sets`,
+`solid_graph::the_shadow_and_the_pieces_are_held_to_the_plain_plan_as_sets`,
+`solid_graph::the_clip_is_held_to_the_plain_plan_as_sets`, `solid_graph::the_plan_is_deterministic`.
+
+**A recipe is built from its root** (#1068, `recipe::plan`; the rules themselves are
+docs/contract/generating.md's): `Recipe::build` is `plan::Plan::new(recipe, Mode::asked()).built()`
+— each node built under the request its readers hand down (`Whole`, or `Within` a region: a meet of
+boxes and solids, `plan::Region`, which a placement carries back by its motion), a node any reader
+asks whole built whole once. The body rule is one walk with two drivers (`recipe::body_by`): its
+stock and each operand fetched as the build hands them (`Fetched::Operand`), or a step answered by a
+rule fused over the body so far and the operand (`Fetched::Done`, what the body knew of its faces
+going no further); an operand with nothing of it where the step reads it changes nothing, or kept in
+common leaves nothing. Faces are named by their nodes as `build` names them (`NAMED`, routes) or,
+for a graph a program wrote, left as the kernel built them (`Plan::unnamed`).
+
+## A sweep is a node of the recipe, and asked whole it is its door's solid
+
+**Gate:** `solid_graph::a_swept_node_asked_whole_is_its_doors_solid`,
+`solid_graph::a_body_cutting_a_sweep_with_no_rule_is_the_sweep_then_the_boolean`.
+
+**A sweep is a node** (`Node::Swept`), asked whole its door's solid to the bit
+(`solid_graph::a_swept_node_asked_whole_is_its_doors_solid`), and with no rule a body cutting it is
+that solid then the Boolean (`a_body_cutting_a_sweep_with_no_rule_is_the_sweep_then_the_boolean`).
+
+## A writer's rules answer a body's stock and its cuts at once; what they leave is the kernel's rules'
+
+**Gate:** in the solver's suite `solid_graph::a_drawings_closed_sweep_is_built_by_its_graphs_plan`,
+`solid_graph::a_generated_gear_stays_on_the_sheets_rule`.
+
+**A writer's rules** (`plan::Rules`, #1068 G4) are asked of a planned body with nothing put on it
+and no late term before the kernel's: what reads what the kernel is not handed (a drawing's classes
+of sweep, docs/contract/generating.md) answers the body's stock and the cuts it takes at once
+(`plan::Brought`), never building the stock's node, each cut recorded under its rule
+(`Rule::Envelope`, `Region`, `Sheet`); every step it leaves goes to the kernel's rules from what it
+built, and its refusal is the body's. The plan with no rule applied asks none of them.
+
+## A node's identity is what it is made of
+
+**Gate:** `solid_graph::a_nodes_identity_is_what_it_is_made_of`.
+
+**A node's identity is what it is made of** (`recipe::identities`: its name and its node's `Debug`
+text, every node it reads renamed by that node's identity, `Node::relabeled`, SipHash under fixed
+keys): the plan builds a node written twice once, a sweep's door is asked once by its identity, and
+a body's stratum is known by its terms' identities (`StratumKey`, `Strata::of`, `Offered`;
+docs/contract/rounds.md) — `solid_graph::a_nodes_identity_is_what_it_is_made_of`.
+
+## A program writes the solid graph, lowered to a recipe and built by its plan
+
+**Gate:** `solid_graph::the_rust_frontend_writes_the_same_graph`.
+
+**A program writes the graph** (`graph::Solid`): a leaf, a primitive (built as the graph is
+lowered), a sweep, a Boolean, a placement, lowered to a recipe one node per handle (`Solid::recipe`)
+and built by its plan.
+
+## Rung 2 is done: spline curves, extrusions and revolutions, stretches of curves, a section carried to its image
+
+**Gate:** none yet.
+
+Rung 2 is done: `Curve::BSpline` (`brep::nurbs`), `Surface::Extrusion`/`Revolution`, a face's
+stretch of a traced or formula curve (`k from p to q`, `CurveE::trim`, `cad::HELD_MM`), and a
+section carried to its own image (`build::ruled`: a drafted prism's offset — its corners where an
+arc meets a side at an angle on the conics they move along, `build::ruled_by`, #962 — a canal's
+screwed disc; `Surface::Blend`, `Curve::Iso` rails, `step::FIT`), each edge joined to the edge it
+became at equal parameter fractions.  Two sections drawn apart are no input to it (#243 L3): what a
+section becomes along a path is the face family's (`brep::family`).

@@ -1,5 +1,5 @@
 //! **A block under a patch singular outside its face, cut** (#1013): the probe the gates of
-//! `gcs-core/tests/patch_layers.rs` were found with. The block stands on `z = 0` under the part
+//! `cad-kernel/tests/patch_layers.rs` were found with. The block stands on `z = 0` under the part
 //! `[u0, u1] × [v0, v1]` of a Bézier patch, its top face on the whole patch, trimmed (`PART`: on
 //! the patch cut down to that part instead, the same face); it is cut by the box
 //! `[bx0, bx1] × [by0, by1] × [−1, 3]` by all three Booleans (`OP=union|difference|intersection`

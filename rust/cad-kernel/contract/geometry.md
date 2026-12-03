@@ -1,0 +1,606 @@
+# Geometry
+
+Part of [the kernel's contract](README.md): curves and surfaces: their kinds, parameters, feet,
+enclosures, nets and fits, and their images under an affine map. Read it when you touch `geom`,
+`nurbs`, `affine`, `enclose`, `plane2`, `cubic`. Each rule is a heading that states it; its **Gate**
+names the tests that hold it, by module and name — in this crate's `tests/` unless said to be in the
+solver's suite, which is geomsolver's `rust/gcs-core/tests`. An issue number (#n) says where a rule
+came from; what a case read before the rule held is in [history.md](history.md).
+
+## An affine map carries a solid onto its image exactly
+
+**Gate:** `affine::a_kind_is_its_own_image_where_it_has_one`,
+`affine::a_curves_image_is_its_points_images`, `affine::an_affine_maps_algebra_holds`; in the
+solver's suite `affine::every_kind_of_face_maps_to_its_image`.
+
+**An affine map carries a solid onto its image exactly** (`Brep::mapped`, `affine::Affine`, any
+invertible `p ↦ M p + t`): its topology and pcurves are the solid's own, because every surface's and
+curve's image keeps their parameters. A kind whose image is a kind of its own is written so
+(`Surface::mapped`, `Curve::mapped`, each saying what its parameters become): a rigid map moves it,
+a similarity scales it (a sphere stays a sphere, a cone a cone), a plane is a plane on its frame
+made orthonormal again (its pcurves carried by the 2D map of its parameters), a B-spline its poles
+mapped, a line a line at the speed the map gives it, a circle or an ellipse an ellipse about its
+principal axes started where the map takes its start, a traced curve its points and surfaces, a
+blend carried along a line the blend of its edges' images. Anything else is wrapped,
+`Surface::Affine` and `Curve::Affine`, `A(S(u, v))` over the preimage's own parameters: an ellipsoid
+is a sphere's image (`build::ellipsoid`, brep-bench's geometry/ellipsoid and ellipsoid-half), an
+elliptic cylinder a cylinder's, a sheared torus, revolution, extrusion, screwed blend or face
+family's wall theirs.
+
+## Of an image, what is measure is measured in space and what is incidence is read in the preimage
+
+**Gate:** `affine::a_boolean_of_images_is_the_image_of_the_boolean`,
+`ellipsoid::an_ellipsoids_foot_is_its_nearest_point`; in the solver's suite
+`affine::every_kind_of_face_maps_to_its_image`, `face_family::a_family_mapped_is_its_image`.
+
+**What is measure is measured in space; what is incidence is read in the preimage.** A wrapped
+surface's foot is the nearest point in space's own metric — exact for a sphere's or a cylinder's
+image (`Quadric`, its principal axes by `util::linalg::sym_eigen`, the foot by Eberly's bisection,
+`ellipsoid_foot`, `ellipse_foot`), by Newton from the preimage's foot otherwise — and its signed
+distance the distance there, on the side the preimage's says. Where it meets another surface is
+where its preimage meets that surface carried back, found in the preimage's closed forms at the
+tolerance shrunk by the map's greatest stretch and mapped back (`ssi::intersect`'s `pulled_back`: a
+plane meets a sphere's image in an ellipse, a box's sheared faces each other in lines); traced where
+the other, carried back, is still an image, or where the preimages have none. A line meets one
+likewise (`query::curve_surface`); two images are one where their preimages are, or their quadrics'
+forms agree (`ssi::same`). A map reversing space walks every loop the other way round, and a face's
+sense follows its normal's image (`M⁻ᵀ`, by the sign of `det M` and of its parameters' map). An
+image is not of revolution and has no offset in closed form (an offset puts its face on its exact
+net, whose offset is read exactly: `offset::on_nets`). STEP has no image of a surface: each wrapped
+face is written as its preimage's exact net over the parameters it reaches, poles mapped
+(`step::face_net`, the net a sheet, a loft's face and a family's wall are written as too: one turn
+of a rational circle by a sphere's or a torus's meridian, a cylinder's or a cone's generator, a
+revolution's spline, an extrusion's spline by its step; a blend's or a family wall's fitted net),
+its pcurves fitted in the net's parameters (`nurbs::arc_parameter`, a quarter arc reaching the angle
+`θ` at the fraction `τ` where `τ / (1 − τ) = sin(θ/2) / sin((d − θ)/2)`) and measured on the net. A
+sheet's face is written on the net cut to its parameter box grown by a sixteenth, and on the whole
+net where that box reaches the net's ends — within a part in 10⁹ of its domain, so a net fitted over
+the box its face was read to and read to again a rounding inside is not cut a sliver short of its
+end (the drill's flute, `step_roundtrip::a_drill_is_written_within_a_minute`, #1034).
+`affine::every_kind_of_face_maps_to_its_image` (every kind under a shear, a skew stretch, a
+reversing map and a similarity: valid, `|det M|` times the volume, mapped back itself, its nets its
+surfaces, read back from STEP, meshed closed),
+`affine::a_boolean_of_images_is_the_image_of_the_boolean`,
+`face_family::a_family_mapped_is_its_image` and the `ellipsoid::` tests are the gate.
+
+## A clamped cubic with four poles is evaluated in its Bernstein basis
+
+**Gate:** `brep::a_cubic_bezier_and_its_quartic_have_the_same_two_derivatives`.
+
+**A clamped cubic with four poles is evaluated in its Bernstein basis** (`nurbs::with_basis`),
+including the first two derivatives scaled by its knot interval; other knot vectors still use Cox–de
+Boor. Rational curves use the same basis in homogeneous coordinates as before.
+`brep::a_cubic_bezier_and_its_quartic_have_the_same_two_derivatives` checks it against degree
+elevation over translated and scaled domains, with and without weights, at the ends and outside the
+domain, and checks that an unclamped cubic keeps its own basis.
+
+## The point of a cone or a torus nearest a point is read across its axis
+
+**Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.
+
+**The point of a cone or a torus nearest a point is read across its axis** (`Surface::inverse`, #721
+G5): a cone's generator runs on past its apex into the other nappe, and a spindle torus's meridian
+circle (`r > |big|`) crosses its axis to make the lemon, so each one's meridians in the half-planes
+either side of the axis are one curve. The nearest point lies on the meridian in the point's own
+half-plane (`u`) or the opposite one (`u + π`, the point at `−ρ` there), whichever is the nearer;
+where the meridian reaches no farther than the axis (an ordinary torus, `big ≥ r`, the near circle
+always nearer by the triangle inequality, the far one not measured) the own one is, as before. A
+face trimmed to one side of the axis may hold only the other foot: `Surface::feet` gives both, the
+nearer first, and the tool's material (`read::Boundary::nearest`) takes the nearest the face holds;
+a foot at a pole or an apex (a degenerate edge's point) says no side, the face's chart having no
+normal there (just past a cone's apex it reads the other nappe's), and the point's place decides.
+
+## Each kind of curve and surface encloses its point and first derivatives over a box of its parameters
+
+**Gate:** `enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
+`enclosures::every_kind_of_surface_is_held_by_its_enclosure`,
+`enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`,
+`enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`.
+
+**What a kind of geometry is** (`enclose::Enclosed`): each `Curve` and `Surface` kind encloses,
+once, its point and first derivatives over a box of its parameters — a non-rational B-spline curve
+or net of degree below `enclose::BEZIER`, over a box within its domain and a few spans, by its
+spans' Bézier forms restricted to the box: their control points blossoms of its poles at the box's
+ends (the patch over the box in their hull), its partials' the difference nets' alike, each hull
+widened by a bound on its rounding (`Net::restricted`, `BSpline::restricted`) — tighter than de Boor
+read in intervals, which loses the blending's dependence on the one parameter, and read in floats;
+over many spans the hulls of its poles and their differences (`Net::hulled`); a long curve's spans
+it covers whole read off their Bézier forms blossomed once for the curve and kept
+(`enclose::span_forms`, the same enclosure,
+`enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`); a stretch a rounding
+past a curve's domain read as the curve is there, clamped, its derivative with nought; a rational
+one, or one of a higher degree, by de Boor's algorithm in intervals span by span, the hull over the
+spans; lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
+family's runs by their own formulas in intervals; affine images through the map; **a sheet's
+offset** (`enclose::offset_enclosed`): the sheet's point and its unit normal from the sheet's
+partials where `S_u × S_v` stays off nought — and there its partials by Weingarten's, `N_u` the part
+of `n_u / |n|` square to `N`, from the net's second partials (`Net::second_partials`: the
+homogeneous form's difference nets taken twice, restricted to the box by blossoms, and `S_uu = (A_uu
+− 2 S_u W_u − S W_uu) / W` and its kin in intervals), so a ray's crossing of an offset is certified
+as any surface's (a writer's read-back of a hollowed spheroid took 48 s refining boxes it could not
+certify, now 1.4 s) — and beside a row of its net collapsed to one point (a pole: an ellipsoid's net
+at its ends, held there exactly by `step::face_net`, `cos(π/2)` not being nought) from the net
+divided by its collapse — over the end span `S − P = τ R`, `R` a rational net of the same weights
+(each Bernstein polynomial of the row's side divided by its factor of `τ`, raised to its degree
+again), so `S_u × S_v = τ (R_u × R / Δ + τ R_u × R_v)`, whose bracket `R`'s enclosure bounds off
+nought at the pole itself (`enclose::pole_normal`); else every unit vector, within `|d|` of the
+sheet; a box past the domain by a rounding read at its edge, as a net's is, and farther past it (the
+sheet carried on) nothing; beside a pole its partials not enclosed, so a box there is excluded and
+never certified (`enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`); a curve
+carried along a sheet's normal onto its offset (`parallel::Parallel`) through its foot where its
+face's pcurve gives it, its rate then unread; turned and slid contacts by their own jets; a plane's
+cut of a screwed sheet by `−α/β` and, beside a ruling the plane holds, by divided differences
+enclosed by the mean value; a trace proved (#1034, `enclose::traced_piece`) where both its surfaces
+bound how fast their normals turn (`ssi::curvature_bound`): within `ℓ` of a piece's start each
+normal stands within `κℓ` of its value there, so the meeting's tangent within a cone of `asin(ε /
+sin θ)` about its own; turned to the piece's chord it climbs it at `c` at least, so the arc reaches
+the plane through the piece's end within `|chord| / c ≤ ℓ` and, the system of both surfaces and that
+plane having no singular Jacobian there, reaches it at the end itself — the arc in the ball, its
+tangent in the cone, its point by the mean value; halved where `ℓ` is not shown, and only where no
+certificate holds (a sheet, a touch) by its own error bound, measured and said so (`Patch::proved`).
+Each is held to samples of itself over random boxes
+(`enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
+`…::every_kind_of_surface_is_held_by_its_enclosure`). No reading depends on a bound written by hand
+for a pair of types: `Net::second_bounds`, `blend_bounds`, `Heights::bounds` and the amplitude,
+screw and helix bounds are gone, and every closed form's search reads its function written once over
+`Num` (`isolate::Formula`), its value and rate enclosed by the same formula in intervals.
+
+## A solid is the same wherever it stands: a step of every input decides nothing but its coordinates' rounding
+
+**Gate:** `far_from_origin::a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it`; in the
+solver's suite `far_from_origin::the_issues_blade_unites_with_its_hub_wherever_it_is_drawn`,
+`far_from_origin::a_cut_far_from_the_origin_is_the_cut_at_it`,
+`far_from_origin::a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands`.
+
+**A solid is the same wherever it stands** (#1002): a step of every input is to decide nothing the
+kernel reads but the rounding of its coordinates. What is near, on or one is a part of the size of
+what is read, and what is enclosed is read from a point of its own — never a part of a point's
+distance from the origin. Three readings were, and a part built at the origin was refused, or built
+hundreds of times slower, a few of its own sizes from it.
+
+## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
+
+**Gate:** `swept_closed::a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot`,
+`swept_closed::a_thread_with_sharp_crests_is_cut`; in the solver's suite
+`far_from_origin::a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands`,
+`far_from_origin::the_issues_blade_and_its_hub_moved_unite_as_at_the_origin`.
+
+**Near is a part of what is searched** (`geom::NEAR`, a thousandth): a patch whose foot is searched
+for — a face family's wall (`family::Sheet::inverse`), a blend (`Blend::inverse`), a B-spline sheet
+and its offset (`net_search`, `offset_foot`) — keeps the foot Newton's method settles on from the
+last one found where it stands within `NEAR` of the patch's own size of the point (a layered wall's
+within `HALF_READ` of it), and searches the patch otherwise; a foot refined from a hint
+(`Surface::inverse_near`) is on its patch within a millionth of that size, and two of a blend's
+sections are one within the tolerance of theirs (`geom::tolerance`). The size is the patch's: a
+wall's the box its pieces' boxes fill (`Sheet::size`), a blend's the box of its two sections (not of
+its sweep: a coil comes back within its pitch of itself however long it runs) — and its foot near by
+no more than the rise a turn of a screw carrying it (`Blend::reach`, #1004: a section longer than
+its lead comes back within the lead of itself, and twists within it about the axis; the screw's
+domain in brep-bench's fine thread with sharp crests, its edges 116 long screwed thirty turns at a
+lead of 1, kept a stationary foot a tenth of the lead off a point of its own rim, and the thread was
+refused) — a sheet's its poles' box, a swept or turned curve's its own (the last two read once and
+kept by address, `geom`'s `kept_size`).
+
+## A rational spline is enclosed from a point among its poles
+
+**Gate:** `far_from_origin::a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it`; in the
+solver's suite `far_from_origin::a_cut_far_from_the_origin_is_the_cut_at_it`.
+
+**A rational spline is enclosed from a point among its poles** (`enclose`'s `lift`): its quotient's
+rate `(A' − P W') / W` cancels only as far as its terms are enclosed, and with each pole read from
+the origin they are as wide as the spline stands far from it — a rational net ten of its sizes out
+had rates enclosed ten times too wide, no box of a ray's reading against it was proved, every
+direction placing a point against its solid was given up, and a NURBS ball there could not be cut by
+a plane ("a piece of a plane touches the other solid's boundary … along no face of either", after
+three minutes where the cut at the origin takes a tenth of a second). The poles reaching the box are
+read from the middle of their hull (a family's run's from its middle pole), the point carried back
+by the quotient itself (`quotient`); a curve's, a net's and a family's run alike.
+
+## A blend's point is enclosed from a point between its sections
+
+**Gate:** `far_from_origin::a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it`; in the
+solver's suite `far_from_origin::a_cut_far_from_the_origin_is_the_cut_at_it`,
+`far_from_origin::the_issues_blade_unites_with_its_hub_wherever_it_is_drawn`,
+`far_from_origin::a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands`.
+
+**A blend's point is enclosed from a point between its sections**: `(1 − v) A + v B` over a stretch
+of `v` is as wide as `A` and `B` stand far from where they are read from; from the middle of their
+hull it is as wide as they stand apart (a canal ten thousand sizes out was cut 700 times slower, and
+refused ten times farther). A bar that says rounding reads the coordinates' size, as rounding does
+(`Traced::project`'s `settled`, four units in the last place of the point): no tolerance stands near
+it until a part is a million of its sizes out.
+
+**Not yet read so**: the bars `1e-9 (1 + |p|)` by which `query`, `ssi`, `topo`, `fillet` and the
+swept admission take two points for one or a point for on a surface, and `step_read`'s own — each
+the Boolean's tolerance for a solid standing its own size from the origin and wider the farther it
+stands (some forty tolerances for the issue's blade) — and the `1e-12 (1 + |p|)` a sheet's foot is
+settled within (`net_newton`, `continued_foot`, `net_settle`), which passes the tolerance a thousand
+sizes out: a hundred thousand out a rational net's feet stand a hundred tolerances off, and by its
+poles more. None decided a cut the gates below read, to a hundred thousand sizes out. Gates,
+`tests/far_from_origin.rs`: `the_issues_blade_unites_with_its_hub_wherever_it_is_drawn` (the issue's
+document at the origin and 6.318 m out: seven faces, fifteen edges, one volume within the
+tolerance's band), `the_issues_blade_and_its_hub_moved_unite_as_at_the_origin` (its two solids moved
+1, 2 and 4 m, where it was refused a different way at each, united by the kernel alone to the
+origin's solid), `a_cut_far_from_the_origin_is_the_cut_at_it` (every kind of solid — `affine`'s, a
+rational net closed onto its poles, the blade — cut 10, 1000 and 100 000 sizes out to the origin's
+volume), `a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands` (points of every searched
+patch, on it and a millionth off, asked in no order, where it stands and a thousand sizes out, each
+its own foot within the tolerance and a sheet's `1e-12 |p|`) and
+`a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it` (`enclosures`' surfaces of every
+kind over the same boxes, moved 30 000 out: every sample held, no enclosure wider but by the
+coordinates' rounding). #1004's, `tests/swept_closed.rs`:
+`a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot` (a line 116 long screwed thirty
+turns at a lead of 1, twenty thousand of its points asked in no order, a third on each rim, each its
+own foot within the tolerance — and a point of its first rim, whose level start
+(`Blend::from_level`) is on it, kept that foot though Newton's method reads it a unit in the last
+place farther, not searched onto the next turn), `a_thread_with_sharp_crests_is_cut` (the bench's
+thread a unit long, a twentieth of its volume within ten tolerances) and, slow tier,
+`the_benchs_thread_with_sharp_crests_is_cut` (the bench's case itself, 20 s).
+
+## A B-spline sheet's foot held at its patch's rim is let go once the descent pulls it back in
+
+**Gate:** `arrangement::a_bilinear_sheets_block_in_common_with_a_drum_is_the_drum_under_the_sheet`.
+
+**A B-spline sheet's foot held at its patch's rim is let go once the descent pulls it back in**
+(`geom::net_newton`): its other parameter settled alone, the foot was returned on the rim a long way
+from a point of the patch, and the point read outside its face.
+
+## A surface offset by a distance is a surface, or what it closes onto where its radius comes to nothing
+
+**Gate:** `brep::a_surface_offset_moves_its_signed_distance_by_the_offset`.
+
+A surface offset by a distance is a surface (a cone shrunk past its apex the cone of its own apex),
+or what it closes onto where the distance takes its radius to nothing — a cylinder's axis, a
+sphere's centre, a torus's middle circle — and nothing only past that (`Surface::offset`,
+`geom::Offset`; `brep::a_surface_offset_moves_its_signed_distance_by_the_offset`); whether a kind
+has an offset in closed form at all is its own question (`Surface::has_offset`). A caller that wants
+a surface says so (`Offset::surface`, or `Surface::offset_surface`, which refuses a closing offset
+as that), and none reads a collapse as no offset at all (a ball as wide as its cylinder,
+[docs/contract/rounds.md](../../../docs/contract/rounds.md)).
+
+## A pipe about a plane curve is a surface of its own, exact, and about a circle the torus
+
+**Gate:** `tubes::a_tube_about_a_circle_is_its_torus`,
+`tubes::a_tube_about_an_ellipse_is_the_balls_envelope`, `tubes::a_tubes_offset_is_a_tube`,
+`tubes::a_tube_moved_scaled_and_reflected_carries_its_points`,
+`tubes::a_tubes_face_is_written_as_its_net_within_the_fit`,
+`enclosures::every_kind_of_surface_is_held_by_its_enclosure`.
+
+`Surface::Tube(frame, curve, r)` (#1076) is the surface a ball of radius `r` sweeps with its centre
+on a curve in the frame's plane: `C(u) + r (cos v n(u) + sin v z)`, `n = C' / |C'| × z` the curve's
+normal in its plane. Its point, partials, normal, foot and signed distance are closed forms — the
+foot is on the circle about the curve's point nearest the point's shadow on the plane
+(`Curve::inverse`, an ellipse's in closed form), its `v` the angle about it from `n` toward `z`. It
+is regular, and its face poleless (`geom::tube_regular`, `topo::poleless`), while `r` is less than
+the curve's least radius of curvature (`geom::tube_bend`: an ellipse's `b² / a`). Grown it is the
+tube of the grown radius, shrunk to nothing its curve; moved and scaled it is a tube; reflected,
+about a conic on its own frame, the tube over `(−u, v)`. About a conic whose plane is the tube's
+it is enclosed over a box in closed form (`enclose::tube_enclosed`, its speed read as
+`b² + (a² − b²) sin² u` so `sin² + cos² = 1` is kept across a box); about any other curve nothing is
+known. About a circle `Surface::tube` makes it the torus over the same parameters, which is the same
+surface with its closed forms. No pipe about a curve is a standard STEP surface, and an ellipse's
+is no rational one: a face of it is written as a cubic net fitted over its own parameters within
+`FIT` (`step::tube_net`).
+
+## A surface moved along its normal with its parameters kept is what a face carried along its normal lies on
+
+**Gate:** `brep_offset::a_surface_moved_along_its_normal_keeps_its_parameters`; in the solver's
+suite `brep_offset::a_spline_extrusion_cut_aslant_is_thickened`.
+
+**The surface moved along its normal with its parameters kept** (`Surface::normal_moved`) is what a
+face carried along its normal lies on (`offset::carried_sweep`): its point at `(u, v)` is `S(u, v) +
+d N(u, v)` exactly, which `offset` and `parallel` do not promise — a cone's offset keeps its frame
+and shifts `v`, so the moved cone is stood `d sin α` back along its axis with its radius there grown
+by `d cos α` (less than nothing where its origin falls past the moved apex, which STEP places at its
+apex, `step::cone_written`), and an ellipse swept along a line is read over its rational spline's
+parameter and has none (`brep_offset::a_surface_moved_along_its_normal_keeps_its_parameters`).
+
+## A sheet's offset is read by its signed distance
+
+**Gate:** `sheet_rounds::a_sheets_offset_stands_its_distance_off_along_its_normal`,
+`sheet_rounds::a_sheet_carried_on_is_the_same_sheet`,
+`enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`,
+`brep_offset::a_spline_sheet_is_thickened_on_its_exact_offset`.
+
+**A sheet's offset is read by its signed distance** (`Surface::parallel`, `Surface::Offset`): a
+B-spline sheet has no offset in closed form, and a fitted net would be an approximation, so the
+surface standing `d` off it is the level `d` of its signed distance, `S + d N` over the sheet's own
+parameters (`Surface::Offset` holds the sheet's frame and net, and `d`) — its point and partials
+from the sheet's second partials by Weingarten's equations, its distance the sheet's less `d`, its
+gradient the sheet's normal, a point's foot on it the foot on the sheet, warm from the last foot
+read where that settles `d` off (a point on an offset stands too far off the sheet for the sheet's
+own warm start, and every reading searched the whole sheet). It is a face's where a file gives one
+(`OFFSET_SURFACE`, written so again) and where a sheet's face is moved along its normal (a sheet
+thickened, `offset::carried_sweep`); the sweep's dump refuses it. Past the sheet's domain it is read
+on the sheet **carried on by its own polynomials** (`Net::d2_continued`, the end spans' polynomials
+past the knot they end at, and `Surface::continued_inverse`, Newton's foot with no domain to hold
+it), where the sheet's own signed distance runs on along the tangent extension: there the curvature
+is switched off at the edge, and a ball's centre rolling on past a face's edge on it turned its
+curvature from 25 to 9 at once, which no cubic net fits (the canal missed its bar by 1.7e-4).
+`Surface::parallel` is `offset`, in closed form, else a sheet's offset (an offset's offset by the
+sum), and none for the kinds whose second partials are not read (any other curve swept, a curve
+turned, a blend, a family's wall, an image).
+
+## A spline or an ellipse swept along a line is the sheet it is
+
+**Gate:** `brep::an_ellipses_foot_is_its_nearest_point`,
+`sheet_rounds::a_sheets_offset_stands_its_distance_off_along_its_normal`.
+
+**A spline or an ellipse swept along a line is the sheet it is** (`Surface::swept_net`): its
+spline's poles (an ellipse's rational one) carried each way along the sweep, one straight span in
+`v`, exact — so its offset is a sheet's, read by its signed distance as above, and a ball rolls on
+it and a chamfer's leg is read from it. The span is as long each way as the curve is wide, and a
+foot past it is read on the line it runs on: **a net that is one straight span along a parameter
+carries on exactly along it** (degree 1, two poles, each pair weighed alike), so `continued_foot`
+holds a foot to the domain's width past it along every other way only.
+`sheet_rounds::a_sheets_offset_stands_its_distance_off_along_its_normal` is the gate, and
+`brep::an_ellipses_foot_is_its_nearest_point` the swept ellipse's (its offset 2 in stands its
+distance off with its foot at the point's own height, 3000 up the sweep and 500 below).
+
+## A rational net is read as tightly as a polynomial one
+
+**Gate:** `net_inverse::a_point_on_a_rational_net_is_read_back_to_itself`.
+
+**A rational net is read as tightly as a polynomial one**: its spans boxed in homogeneous
+coordinates (`query::net_index`), which a rational sheet's foot is searched from as any other's — by
+Newton's method not stopped by its seam or its poles (`net_settle`) — and the boxes `reached` reads
+where a whole sheet's search gives up; and its enclosure over a box within its domain its Bézier
+forms there (`enclose`'s `Net::restricted_rational`), where de Boor read in intervals left the
+contact of one round along another's canal unproved (fillet/rounded-block-top-rim, benchy).
+
+## A spline's foot steps by Gauss–Newton where Newton's curvature is not positive
+
+**Gate:** `patch_layers::a_cuspidal_patch_trimmed_nearer_is_sliced_through_its_cusp`,
+`patch_layers::a_pinched_patch_trimmed_nearer_is_sliced_beside_its_pinch`.
+
+**A spline's foot steps by Gauss–Newton where Newton's curvature is not positive**
+(`BSpline::refined`): an iso line beside a fold, `x = s²`, had `|C'|² + (C − p)·C''` negative a step
+from its end, and the search stopped there, the foot of the face's rim read 3e-3 off at the end. The
+gates are `patch_layers::a_cuspidal_patch_trimmed_nearer_is_sliced_through_its_cusp` and
+`a_pinched_patch_trimmed_nearer_is_sliced_beside_its_pinch`, the face within a sixteenth of the
+singularity. `patch_fuzz … cusp` and `… pinch` draw faces trimmed as near as `0.505` to the cusp or
+the pinch, cut by planes through points within 0.003 (5e-4) of them, each side against the net cut
+down: on three seeds, `main` fails 213 of 900 cusp cuts and 555 of 900 pinch cuts, T2's commit 41
+and 7, and this none, the slowest 0.06 s where `main`'s took 5 s.
+
+## Four curves closing a loop are filled by their bilinearly blended Coons patch, exactly a net
+
+**Gate:** `coons::the_block_under_the_coons_patch_of_four_parabolas`,
+`coons::the_coons_patch_of_four_parabolas_is_the_saddle`,
+`coons::a_curve_raised_is_the_same_curve_on_each_knot_once_more`,
+`coons::a_coons_patch_is_refused_an_open_loop_and_rational_curves`.
+
+**Four curves closing a loop are filled by their bilinearly blended Coons patch, exactly a net**
+(`nurbs::coons`; brep-bench's fill/coons-patch-of-four-parabolas): opposite curves made one space
+(the lower raised, `BSpline::elevated` — Bézier pieces raised and each inner knot taken out again,
+so each knot is once more and the curve as continuous as it was, never a kink `Net::kinks` would
+read — and each given the other's knots), each ruled blend a net whose linear direction's poles are
+at the other's Greville abscissae, the patch the sum less the corners' bilinear net, its boundary
+rows the curves' own poles bit for bit. Each curve's parameter is carried onto `[0, 1]`; no fill by
+another rule (an energy, a Hermite blend) is made under this name. Rational curves and an open loop
+are refused. `coons::the_block_under_the_coons_patch_of_four_parabolas` is the gate.
+
+## A B-spline curve's foot is the nearest of seventeen samples a knot span, refined by Newton
+
+**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`.
+
+**A B-spline curve's foot** (`BSpline::nearest`) is the nearest of seventeen samples a knot span,
+read off the span's Bézier form, the spans nearest box first and none past the nearest sample found,
+refined by Newton; each thread holds the last few feet by curve and point (a trace asks a swept
+surface's distance and gradient at one point), the answer it would find again. A spline swept or
+turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
+and globally otherwise, as a sheet is.
+
+## A spline closed on itself with no corner is periodic
+
+**Gate:** `brep::a_spline_closed_with_no_corner_is_read_round`.
+
+**A spline closed on itself with no corner is periodic** (`BSpline::periodic`, `looped`, `closes`):
+its ends one point to a billionth of its poles' reach and its tangent there one way to a billionth
+of a radian, it is clamped over its domain, its last pole put on its first, and read round — every
+evaluation takes its parameter modulo the domain's width, `Curve::period` is that width, and
+Newton's foot steps round its seam. A stretch across the seam (`segment`) and turns laid end to end
+(`unrolled`, a knot of full multiplicity but one between them, a rational turn's weights scaled so
+the shared pole weighs one thing) are splines not read round, with the same points at the same
+parameters; its knots across the seam (`breaks`) are its own a turn on, the seam among them; and
+**what is read off its knots and poles over a stretch leaving its domain is read on the stretch
+moved back onto it by whole turns, or across the seam on its own spline** (`on_domain`, `leaves`):
+its poles (`poles_over`, every one across the seam), its box in intervals (`enclose`, which clamped
+such a stretch into the domain — no bound of it), a plane's crossings (`query::spline_plane`), and a
+closed curve's 64 samples a turn (`query::samples`, a turn its period, not 2π).
+
+A spline a file gives is not read round (see the closed sheet below). An edge running round a
+periodic spline's seam is written to STEP on its own stretch (`segment`), the whole curve between
+its vertices being the other. Gates: `brep::a_spline_closed_with_no_corner_is_read_round`,
+`brep::a_beans_rim_chamfered_is_its_closed_form` (brep-bench's chamfer/spline-boss-rim, and the
+ellipse written as a rational spline chamfered to the exact one's closed form),
+`brep::a_ball_rolled_round_an_ellipse_written_as_a_spline_is_its_closed_form`. Not yet: the kernel's
+own fits closed round a loop (a canal's, a flat's contacts) are clamped, not read round; a sheet
+closed along `u` reports no period (`Surface::periods`) though its feet are taken round it; and a
+chamfer's flat is not fitted piece by piece between the run's knots, as a canal is between its
+breaks.
+
+## A screwed circle's sheet's inverse starts level with the point, not from the last foot found
+
+**Gate:** none yet.
+
+The sheet's inverse starts level with the point (`Blend::level_circle`, `LevelCircle`) and not from
+the last foot found: a ramp thinner than that start's reach holds its other side within it.
+
+## A screwed sheet's piece, and a helix or a plane's cut on it, is boxed by what its parameters reach
+
+**Gate:** `screwed_copies::a_piece_of_a_screwed_sheet_is_boxed_by_what_it_reaches`.
+
+A screwed sheet's piece, and a helix or a plane's cut on it, is boxed by what its parameters reach
+of the sheet — its sections over the stretch, each corner's arc over the turn there, stepped by the
+advance — within the ring the whole sheet turns in (`Surface::bounds_over`, `Curve::bounds`), where
+it had been boxed as that ring, a sliver of a cell a hundred millimetres across whose interior was
+sought over all of it (`screwed_copies::a_piece_of_a_screwed_sheet_is_boxed_by_what_it_reaches`).
+
+## Work on a sheet graded to hundreds of knots each way is read once, and on every core
+
+**Gate:** `brep::a_large_sheets_feet_are_its_nearest_points_warm_or_cold`.
+
+**Work on a sheet graded to hundreds of knots each way is read once, and on every core**
+(brep-bench's crossed tumbling tori, whose reverse member's sheets are nets of some 940 × 850 poles
+beside a spine all but pinched a second time). A net's span index (`query::net_index`) is built once
+however many threads ask for it at once, the others waiting for it, and a large one's rows and spans
+are read on every core even from a worker (`query::indexed`): every worker asking waits on it, so
+the cores are otherwise idle.
+
+## A net's index reads each span's weights once each way, and a large tree's first levels grow on threads
+
+**Gate:** `brep::a_large_tree_answers_as_a_scan_of_its_boxes`.
+
+A span's Bézier points are linear in the poles reaching it, so a net's index reads each span's
+weights once each way (`nurbs::blossom_weights`) and every row's and column's points by them, not a
+blossom a point; and a large tree's first levels are grown on threads of their own (`util::bvh`,
+past 32 768 items), the very tree one thread grows
+(`brep::a_large_tree_answers_as_a_scan_of_its_boxes`).
+
+## A sheet's foot is the thread's warm foot where that stands near, and its nearest poles are read through a tree
+
+**Gate:** `brep::a_large_sheets_feet_are_its_nearest_points_warm_or_cold`.
+
+A sheet's foot (`geom::net_search`) is the thread's warm foot, without its spans' boxes searched,
+where that foot stands within a thousandth of the sheet's size of the point — no box is nearer than
+nought, so the search keeps it anyway — and where the boxes leave a point off the sheet unsettled,
+its nearest poles are read through a tree of them (`query::net_poles`, past 4 096 poles) as the scan
+of every pole reads them, the first in the rows' order among equals
+(`brep::a_large_sheets_feet_are_its_nearest_points_warm_or_cold`): the crossed tori's Boolean 20 s
+to 12 s, the case 28.5 s to 20.6 s, its file the same.
+
+## A B-spline surface is a net, rational where it carries weights
+
+**Gate:** `rational::an_arc_is_its_circle_exactly`,
+`rational::weights_that_are_not_finite_and_positive_are_refused`.
+
+`Surface::BSpline` is a `nurbs::Net`, **rational where it carries weights** (`BSpline`/`Net`
+`weights: Option<…>`, finite and positive; `None` divides nothing, so polynomial exports keep their
+bytes; `nurbs::arc` is a circle exactly; STEP's `RATIONAL_B_SPLINE_*` complex entities;
+`tests/rational.rs`, `brep_oracle.rs`'s OCCT round trip); `Pcurve::Curve` written exactly;
+`Edge::tol` is measured and `check` honours it, so it no longer proves pcurves meet edges: a reader
+holds tolerances to a bar itself.
+
+## A face family's walls are sheets through its stations, lowered to analytic surfaces where they are one
+
+**Gate:** in the solver's suite `face_family::walls_lie_on_the_surfaces_their_numbers_say`,
+`face_family::a_twisted_prism_is_cavalieri_at_any_twist`,
+`face_family::a_scaled_prism_is_a_frustum_and_a_pyramid_its_limit`,
+`face_family::a_square_lofts_to_a_circle`.
+
+**A face family's walls** (#243 L2, `brep::family`): `Surface::Family` over a `Sheet` — an edge's
+kind (`Run`: line, round, spline), the pieces of the interval with six nodes each (`Stations`, the
+Vandermonde inverses kept), and the edge's numbers at every node — `S(u, s)` the edge's own form in
+`u` (never differenced) of numbers that are, between nodes, the degree-five polynomial through them;
+`S_s` the polynomial's own derivative, a rail's `S_ss` a central difference of it (as a loft's
+rail's).  `u ∈ [0, 1]` (periodic for a lone circle), `s` the running number; `breaks` the pieces'
+joints, so `props` integrates each piece exactly; `bounds` by each number's polynomial range
+(constant term ± the rest), never a sample; `inverse` per piece nearest box first, warm from the
+thread's last foot.  Rails are `Curve::Rail` (the wall at `u = 0`, parameter `s`), rims at the ends
+`Curve::Line`/`Circle` where they are one, else `Curve::Rim`; an edge vanished at an end is a
+degenerate edge, its rails meeting in one vertex, and a section vanished whole has no cap.  **The
+fast path** (`lower`) puts a wall on a plane (a line edge in one plane), a cylinder or cone (a line
+turned about one axis, or coaxial arcs square to their axis, radius constant or affine in the
+height) or a torus (an arc turned about an axis in its plane) — read off the numbers, never a word —
+kept only when the sheet's points at every node lie on it and the face's area there (`props::area`)
+agrees with the sheet's, both within `AGREE` (1e-10).
+
+## A section carried rigidly is built exact throughout
+
+**Gate:** `swept_closed::a_rail_screwed_many_turns_is_read_on_its_own_turn`,
+`swept_contacts::a_contact_carried_over_the_roll_is_inverted_exactly_at_its_own_points`,
+`swept_closed::a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume`; in the solver's suite
+`helix::a_rigid_screw_lies_on_its_swept_rim`.
+
+**A section carried rigidly** (`carried`, #243 L6): where every station is the first one moved by
+one screw (a turn about one axis and a step along it in proportion, a turn alone included) or by one
+step along a line — read off the section's points at every node and both ends, the turn's axis off
+the station turned farthest, its centre off the one nearest a half turn, each turn unwound from the
+last, every point then held to the motion within `AGREE` of the size and the turn running one way —
+the solid is built **exact throughout**: each rail the corner's path (`Curve::Iso` of the swept
+wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
+first rim sweeps (`swept`: `Surface::Blend` of the rim with itself under the `Carry`), each held as
+above against the solid on its sheets (`general`, edge for edge); where any wall will not lower, the
+general solid is kept, lowered wall by wall.  The sheet is exact only at its nodes (between them
+within its piece check), so the rails must be the motion's too: on the sheet's rails a lowered
+face's area missed by 2e-10.  `Blend::inverse` starts warm from the thread's last foot on it where
+that settles near the point (as a family's wall does: the evaluated solid asks at every triangle's
+corners, and searched afresh the spring meshed 6× slower), else seeds each `u` where the screw turns
+it to face the point (`turned_to`; a grid along `v` alone starts on a coil's next turn), and a rail
+(`Curve::Iso`) is read the same way, the nearest of its samples and of those turns, one seeding for
+both (`Blend::nearest_v`) (#886: a rail of 5.8 turns rising 6 a turn, its 33 samples 16 apart along
+it at the radius 14.4 of the helix two sheets meet a cylinder in, was read a turn off, so
+`same_edge` never merged that helix's two pieces and the cylinder's pieces did not close;
+`swept_closed::a_rail_screwed_many_turns_is_read_on_its_own_turn`,
+`two_sheets_meeting_a_cylinder_in_one_helix_split_it_once` and, slow tier,
+`the_square_bar_screwed_four_turns_closes_into_its_helical_sweep` are the gate). A fitted section
+carried by its own carry (a piece of a tool's contact carried over a roll, `contacts::carried`) is
+read off the motion's invariants before any warm start (`Blend::carried_uv`, #880 Q1b): a slide
+keeps a point's shadow on the plane square to it, a turn its radius and height about the axis, a
+screw its radius and its height along the helix modulo a turn's rise; the section's points, eight a
+span, are read once a section (`carried_samples`, kept by the spline's address with the spline),
+every local least of their gap from the point in those invariants a seed, the four least closed on
+by golden section, each polished by Newton and the nearest in space kept. Seeded from sixteen points
+round the section, the leaning torus's contact under `torus-screwed-through-rod`'s screw — one
+closed curve carried 456° — was read 0.13 to 2.2 off at points of its own sheet
+(`swept_contacts::a_contact_carried_over_the_roll_is_inverted_exactly_at_its_own_points`);
+`inverse_near` runs Newton from its hint first, and a foot it settles with `v` held at the patch's
+edge is polished in `u` alone there (the coupled step, clamped, settled a point of a sheet's end rim
+3.8e-8 along it where the sheet's two rates nearly agree, a loop broken in its parameters at the
+kernel's tolerance; stepping `u` alone at every step held at the edge feet the coupled step leaves
+for the inside, the box screwed inside a rod 0.015 off,
+`swept_closed::a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume`, #880 Q1b S5);
+`step::blend_net` fits quintic along a screw a cubic cannot follow at the fit's cap.  A twisted
+duct, a thread, an auger's flight and a coil lie on blends; a section that changes as it runs stays
+on its sheets (`tests/helix.rs`, `a_rigid_screw_lies_on_its_swept_rim`).
+
+## A stretch of a traced or formula curve in a profile is held as near as a surface the kernel fits
+
+**Gate:**
+`cubic::a_fit_is_held_where_it_closes_in_and_stands_within_its_tolerance_where_it_does_not`; in the
+solver's suite `solid_lang::a_stretch_turned_is_held_as_near_as_a_fitted_surface`.
+
+**A stretch of a traced or formula curve in a profile is held as near as a surface the kernel fits**
+(`cad::HELD_MM`, which is `step::FIT`, 1e-6 mm; `brep::cubic::fit_held`): the stretch is what the
+solid's face is carried along or turned from, and a reader measures the solid by that face, so the
+bar of what may be refused (`cad::FIT_MM`, 1e-4 mm) is no licence to stand that far off — a
+hyperbola turned, fitted within `FIT_MM` alone, read 1.03e-6 off its closed form where brep-bench
+grades to 1e-6, and within `HELD_MM` reads 1.7e-9 off. The samples are doubled until the fit stands
+within `HELD_MM`; where a doubling no longer brings it four times nearer (a cubic through a smooth
+curve comes sixteen times nearer, so the fit is at the curve's own roughness) or its spans pass
+`cubic::HELD_SPANS`, the nearest fit met within `FIT_MM` stands, and only a curve with no fit within
+`FIT_MM` is refused, as before. `tests/cubic.rs`
+(`a_stretch_turned_is_held_as_near_as_a_fitted_surface`, a hyperbola stated by its foci turned, to
+1e-8 of its closed form;
+`a_fit_is_held_where_it_closes_in_and_stands_within_its_tolerance_where_it_does_not`) is the gate.
+
+## A rational net's foot is not stopped by a seam or a pole
+
+**Gate:** `net_inverse::a_point_on_a_rational_net_is_read_back_to_itself`.
+
+**A rational net's foot is not stopped by a seam or a pole** (`geom::net_settle`, `pole_newton`): a
+foot Newton's method holds on the domain's edge is sought again across a closed net's seam and from
+beside a collapsed row, and only a strictly nearer foot is taken (a point on a ball's net with poles
+was read 2.19 off).
+
+## A sheet's offset at a pole is the limit of its normal along the collapsed row
+
+**Gate:** `net_inverse::a_balls_net_offset_is_a_ball`.
+
+**A sheet's offset at a pole is the limit of its normal along the collapsed row**
+(`offset_at_pole`): a ball's net offset is the ball grown, an apex's offset the circle of its rows'
+limits. Gates: `net_inverse::a_point_on_a_rational_net_is_read_back_to_itself`,
+`a_balls_net_offset_is_a_ball`.
+
+## A point's foot on a spline sheet near a hint is a function of the point and the hint alone
+
+**Gate:** `net_inverse::a_points_foot_near_a_hint_does_not_depend_on_what_was_asked_before`.
+
+**A point's foot on a spline sheet near a hint is a function of the point and the hint alone**
+(`Surface::inverse_near`, `geom::net_search`): where Newton's method from the hint settles off the
+sheet, the whole sheet is searched cold for a nearer foot — not from the thread's last foot, which
+the search keeps wherever it stands within a thousandth of the point's size of the sheet — so a
+walk's end and its pcurve's end read the same point the same (benchy's face #27487, its corner
+crumpled back within 9.5e-5 of its corner vertex: the vertex read on the corner as one edge's end
+and on the crumple as the next's start, a loop broken in parameters where the file's is whole).

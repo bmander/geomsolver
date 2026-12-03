@@ -897,76 +897,6 @@ fn generic(m: &str) -> String {
     out.chars().take(140).collect()
 }
 
-/// **A cross-check of the numbers, not a gate**: the STEP files the kernel wrote for brep-bench's
-/// cases (`$STEP_CORPUS/brep-bench/cad-kernel/`), each read against its row of the corpus's
-/// reference (volume and area within the row's bar), and the solid read written again and read to
-/// itself (the second trip). One line a file; a tool.
-#[test]
-#[ignore = "a tool: the kernel's brep-bench files read against the corpus's reference"]
-fn bench_cross_check() {
-    let Ok(root) = std::env::var("STEP_CORPUS") else { eprintln!("no STEP_CORPUS"); return };
-    let table = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"),"/tests/step_corpus/reference.tsv")).unwrap();
-    let mut lines = table.lines().filter(|l| !l.starts_with('#'));
-    let head: Vec<&str> = lines.next().unwrap().split('\t').collect();
-    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
-    let (path,v,a,bv,ba,from) = (col("path"),col("ref_volume"),col("ref_area"),col("bar_volume"),col("bar_area"),col("ref_from"));
-    let mut tally: BTreeMap<String,usize> = BTreeMap::new();
-    let skip = std::env::var("STEP_ROUNDTRIP_BENCH_SKIP").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
-    for l in lines.filter(|l| l.starts_with("brep-bench/cad-kernel/")).skip(skip) {
-        let f: Vec<&str> = l.split('\t').collect();
-        let x = |i: usize| f[i].parse::<f64>().unwrap_or(f64::NAN);
-        let Ok(text) = std::fs::read_to_string(std::path::Path::new(&root).join(f[path])) else { continue };
-        let started = Instant::now();
-        let got = std::panic::catch_unwind(|| -> Result<String,String> {
-            let given = stages(&text).map_err(|(by,r,_)| format!("refused by {by:?}: {:?} {r}",r.why))?;
-            let vol: f64 = given.iter().map(|g| volume(&g.brep)).sum();
-            let ar: f64 = given.iter().map(|g| g.brep.faces.iter().map(|q| area(&g.brep,q)).sum::<f64>()).sum();
-            let (dv,da) = ((vol-x(v)).abs()/x(v).abs(),(ar-x(a)).abs()/x(a).abs());
-            if !(dv <= x(bv)) || !(da <= x(ba)) {
-                return Err(format!("read wrong: volume {dv:.1e} off, area {da:.1e} off ({} bars {:e} {:e})",f[from],x(bv),x(ba)))
-            }
-            for g in &given {
-                let tol = g.context.uncertainty.unwrap_or(1e-7);
-                let again = write(&g.brep,"again",tol,Fit::Exact).map_err(|e| format!("not written again: {e}"))?;
-                let twice = stages(&again).map_err(|(by,r,_)| format!("second trip refused by {by:?}: {r}"))?;
-                let mr = measured(&g.brep);
-                same(&g.brep,&mr,&again,&joined(twice),Fit::Exact,tol,&mut Found::default()).map(|_| ()).map_err(|d| format!("second trip differs: {d}"))?;
-            }
-            Ok(format!("read (volume {dv:.1e}, area {da:.1e} off)"))
-        });
-        let said = match got { Ok(Ok(s)) => s,Ok(Err(s)) => s,Err(p) => format!("panicked: {}",self::said(p)) };
-        let class = said.split([':','(']).next().unwrap_or("").trim().to_string();
-        *tally.entry(class).or_default() += 1;
-        eprintln!("BENCH\t{}\t{said}\t{:.0?}",f[path],started.elapsed());
-    }
-    for (k,n) in &tally { eprintln!("BENCH SUMMARY {n:4}  {k}"); }
-}
-
-/// **A solid read on an offset surface is written again and reads to itself** (the writer's
-/// `OFFSET_SURFACE`; the kernel builds such a face too, a sheet thickened, among
-/// `kernel_solids`):
-/// brep-bench's trough thickened (OCCT's and kentron's; kentron's grown ball the reader refuses), from
-/// `$STEP_CORPUS`, each solid read written again, verified, and read to the same solid.
-#[test]
-#[ignore = "needs STEP_CORPUS: offset surfaces read from other writers' files"]
-fn an_offset_read_is_written_again() {
-    let Ok(root) = std::env::var("STEP_CORPUS") else { eprintln!("no STEP_CORPUS"); return };
-    for file in ["brep-bench/occt/thicken/parabolic-trough.step","brep-bench/kentron/thicken/parabolic-trough.step"] {
-        let text = std::fs::read_to_string(std::path::Path::new(&root).join(file)).unwrap();
-        let given = stages(&text).unwrap_or_else(|(by,r,_)| panic!("{file}: refused by {by:?}: {r}"));
-        let mut offsets = 0;
-        for g in &given {
-            offsets += g.brep.faces.iter().filter(|f| matches!(f.surface,Surface::Offset(..))).count();
-            let tol = g.context.uncertainty.unwrap_or(1e-7);
-            let again = write(&g.brep,"again",tol,Fit::Exact).unwrap_or_else(|e| panic!("{file}: not written again: {e}"));
-            verify(&again,&Solid::of(&g.brep)).unwrap_or_else(|e| panic!("{file}: written again, not verified: {e}"));
-            let twice = stages(&again).unwrap_or_else(|(by,r,_)| panic!("{file}: read again, refused by {by:?}: {r}"));
-            same(&g.brep,&measured(&g.brep),&again,&joined(twice),Fit::Exact,tol,&mut Found::default()).unwrap_or_else(|d| panic!("{file}: {d}"));
-        }
-        eprintln!("{file}: {} solids, {offsets} faces on offsets, each written again and read to itself",given.len());
-    }
-}
-
 /// Solids the kernel builds directly, each reaching a path of the writer the library's examples
 /// may not: the cone either way and to its apex, a whole sphere and torus (poles and seams of
 /// both parameters), a revolution of a rational spline and an extrusion of a plain one, a traced
@@ -1234,32 +1164,6 @@ fn the_sample_reads_back() { sample_holds(&[0]) }
 #[ignore = "a tool, a minute: the sample at the export tolerances"]
 fn the_sample_reads_back_at_export_tolerances() { sample_holds(&[1,2]) }
 
-/// **The file prefers the curve in space wherever it writes it as itself** (ISO 10303-42's
-/// `master_representation`): every `SURFACE_CURVE` and `SEAM_CURVE` of the kernel's own solids
-/// whose curve is a line, a conic or a spline written as the kernel's names `.CURVE_3D.`, and
-/// none names a pcurve unless its curve in space is a fit. (A solid whose every pcurve a reader
-/// reads off its curve writes none, #1045: the sample as a whole writes some.)
-#[test]
-fn the_curve_in_space_is_the_master_where_it_is_exact() {
-    let mut seen = 0;
-    for (name,b) in kernel_solids() {
-        let text = write(&b,name,1e-7,Fit::Exact).unwrap();
-        let lines: BTreeMap<u32,&str> = text.lines().filter_map(|l| {
-            let id = l.strip_prefix('#')?.split(' ').next()?.parse().ok()?;
-            Some((id,l.split_once(" = ")?.1))
-        }).collect();
-        for l in lines.values() {
-            let Some(rest) = l.strip_prefix("SURFACE_CURVE('',#").or_else(|| l.strip_prefix("SEAM_CURVE('',#")) else { continue };
-            let curve: u32 = rest.split(',').next().unwrap().parse().unwrap();
-            let kind = lines[&curve].split('(').next().unwrap();
-            let exact = ["LINE","CIRCLE","ELLIPSE"].contains(&kind);
-            assert!(l.trim_end_matches(';').ends_with(".CURVE_3D.)") || !exact,"{name}: a {kind} in space, not the master: {l}");
-            seen += 1;
-        }
-    }
-    assert!(seen > 0,"no curve on a surface written");
-}
-
 /// One solid's worst face laid bare (a tool): `STEP_ROUNDTRIP_ONE=example:solid`,
 /// `STEP_ROUNDTRIP_TOL` an index of `tolerances()`: each face's differences, and the edges of the
 /// worst, built and read.
@@ -1371,7 +1275,6 @@ fn a_drill_is_written_within_a_minute() { known("twist_drill/drill.sv","drill") 
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, 16 s: a ball's toolpath written twice")]
 fn a_solid_read_is_written_again_within_a_minute() { known("solid_sweeps/tight_ball.sv","block") }
-
 
 /// **A net creased at its stations is measured as a smooth one** (a family's wall written piece by
 /// piece, joined in value only at each of its 42 stations: its flux read 2.8e-5 off while `props`

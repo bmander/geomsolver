@@ -5009,3 +5009,26 @@ again about the axis and built as one sector; a side running in to its bore is c
 by its gap's angle times its radius, or by how far nearer the axis than every contact of its slice
 it runs where that is more (`Boundary::clearance_of`). `tests/swept_speed.rs` and
 `sector::a_side_reaching_its_bore_is_clear_by_its_radial_gap` are the gates.
+
+## Rules of the kernel's sweeps that stood in brep.md (#1077)
+
+They were sentences of the kernel's contract when it was one file; it is split along the kernel's
+layers now (`rust/cad-kernel/contract/`), and what is only a sweep's is this file's. Each is a rule
+under the next two headings, with its gate named as the kernel's files name theirs.
+
+### A screw's pose is read in closed form, the same numbers and the same file to the bit
+
+**Gate:** in the kernel's suite `brep::a_screws_pose_in_closed_form_is_its_composition`.
+
+A screw's pose is read in closed form, one twist seen from another with no level between
+(`Screw::at`, `brep::a_screws_pose_in_closed_form_is_its_composition`), and a STEP file's points
+written where they go: each reading the same numbers, and the same file, to the bit.
+
+### The tube road traces its two sheets side by side once the collar is traced
+
+**Gate:** none yet.
+
+The tube road traces its two sheets side by side once the collar is traced (`faces::solid`): a
+sheet's runs leave seeds on the pinch's rim of its own side alone, so neither seeds the other, and
+what each leaves is read after in order, as before — the crossed reverse member 15.4 s to 10.0 s,
+its file the same.

@@ -63,6 +63,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **A meeting marched in both surfaces' parameters keeps to a few degrees' turn a step**: a loop
   smaller than its longest step was marched round twice and its hole cut twice from each face's
   area.
+- **The kernel's tests are in the crate** (`tests/`, one test binary, with the fixtures they
+  read): `cargo test` runs the kernel's own suite where the crate stands alone, and a release runs
+  it from the package. They were in geomsolver's suite, reached through the solver, and the crate
+  shipped a smoke test of five. `nalgebra` is a dev-dependency, the dense linear algebra's
+  reference; nothing of it links into the library. A new feature, `slow`, turns on the tests of
+  ten seconds to minutes and changes nothing in the library.
+- **The kernel's contract is in the crate** (`contract/`, a file a layer): each rule under a
+  heading that states it, with the tests that hold it named beneath. It was one file of 3,500
+  lines in geomsolver's `docs/contract`; no rule changed in the move, and what a case read before
+  its rule held is `contract/history.md`'s.
 
 ## [0.31.0] - 2026-12-02
 

@@ -83,16 +83,17 @@ test-rust: all
 test-web: wasm
 	cd web && npm test
 
-# The inner loop's selection: the modules of the core's suite a change since the merge base with
-# origin/main can reach, the CLI's, the ABI's or the web suite when those changed, and a smoke set
+# The inner loop's selection: the modules of the kernel's and the core's suites a change since the
+# merge base with origin/main can reach, the CLI's, the ABI's or the web suite when those changed,
+# and a smoke set
 # (scripts/test-changed.sh says how it maps a file).  `LIST=1` prints the selection only.  It is
 # not the gate: CI runs the whole fast suite on every push (.github/workflows/test.yml).
 test-changed:
 	CARGO="$(CARGO)" scripts/test-changed.sh
 
-# Every test of the core's suite timed, into rust/test-times.tsv, which CI deals its shards by;
-# the slowest are printed.  The slow tier, or another binary, is the script's own arguments
-# (`scripts/test-times.sh -p gcs-core --test core --features gcs-core/slow`).
+# Every test of the kernel's and the core's suites timed, into rust/test-times.tsv, which CI deals
+# its shards by; the slowest are printed.  The slow tier, or another binary, is the script's own
+# arguments (`scripts/test-times.sh -p gcs-core --test core --features gcs-core/slow`).
 test-times:
 	CARGO="$(CARGO)" scripts/test-times.sh
 
@@ -101,7 +102,7 @@ test-times:
 # night (.github/workflows/slow.yml); run it, or that workflow by hand, before a change to the
 # gear example or the native export lands, not on every edit.
 test-slow: all
-	$(CARGO) test --manifest-path rust/Cargo.toml --features gcs-core/slow,gcs-cli/slow$(if $(filter 1,$(OCCT)),$(comma)gcs-cli/occt,)
+	$(CARGO) test --manifest-path rust/Cargo.toml --features cad-kernel/slow,gcs-core/slow,gcs-cli/slow$(if $(filter 1,$(OCCT)),$(comma)gcs-cli/occt,)
 
 # #510's verification corpus judged by CalculiX (`feature = "ccx"`): each case of
 # rust/examples/analysis meshed by gmsh and solved by ccx, both on the path, against the claims its

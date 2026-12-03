@@ -2263,7 +2263,7 @@ fn a_use_is_looked_for_as_sv_then_step_then_stp_nearest_first() {
     let dir = std::env::temp_dir().join(format!("solventc-step-order-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("parts")).unwrap();
     let step = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gcs-core/tests/step_file/drilled_ap214.step")).unwrap();
+        .join("../cad-kernel/tests/step_file/drilled_ap214.step")).unwrap();
     let doc = dir.join("parts/doc.sv");
     std::fs::write(&doc, "unit mm\nuse dims\nw := dims.width\n").unwrap();
     let args = [doc.to_str().unwrap(), "--json", "--where", "w"];
@@ -2298,7 +2298,7 @@ fn a_module_file_is_read_lossily_if_an_exchange_file_and_said_if_it_does_not_rea
     let dir = std::env::temp_dir().join(format!("solventc-step-bytes-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("parts")).unwrap();
     let mut step = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gcs-core/tests/step_file/drilled_ap214.step")).unwrap();
+        .join("../cad-kernel/tests/step_file/drilled_ap214.step")).unwrap();
     // the header's author, as a vendor's file names one
     let at = step.windows(8).position(|w| w == b"'Author'").unwrap();
     step.splice(at..at + 8, b"'M\xfcller'".iter().copied());
@@ -2346,7 +2346,7 @@ fn a_document_named_like_the_file_it_reads_reads_the_file() {
     let dir = std::env::temp_dir().join(format!("solventc-own-name-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gcs-core/tests/step_file/drilled_ap214.step"), dir.join("foo.step")).unwrap();
+        .join("../cad-kernel/tests/step_file/drilled_ap214.step"), dir.join("foo.step")).unwrap();
     let doc = dir.join("foo.sv");
     std::fs::write(&doc, "unit mm\nuse foo\npart := solid(foo)\n").unwrap();
     let result = run(&[doc.to_str().unwrap(), "--where", "part.bounds"]);
@@ -2390,7 +2390,7 @@ fn a_document_naming_a_step_file_beside_it_exports_its_body() {
     let dir = std::env::temp_dir().join(format!("solventc-given-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gcs-core/tests/step_file/drilled_ap214.step"), dir.join("bracket.step")).unwrap();
+        .join("../cad-kernel/tests/step_file/drilled_ap214.step"), dir.join("bracket.step")).unwrap();
     let doc = dir.join("doc.sv");
     std::fs::write(&doc, "unit mm\nuse bracket\npart := solid(bracket)\n").unwrap();
     let out = dir.join("out.step");
@@ -2417,7 +2417,7 @@ fn a_given_body_is_one_object_in_every_report() {
     let dir = std::env::temp_dir().join(format!("solventc-given-reports-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gcs-core/tests/step_file/drilled_ap214.step"), dir.join("bracket.step")).unwrap();
+        .join("../cad-kernel/tests/step_file/drilled_ap214.step"), dir.join("bracket.step")).unwrap();
     let said = |args: &[&str]| {
         let out = run(args);
         assert_eq!(out.status.code(), Some(0), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));

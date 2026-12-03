@@ -12,7 +12,7 @@
 #   STEP_CORPUS=/path/to/corpus scripts/step-corpus/fetch.sh
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-LIST="$HERE/../../rust/gcs-core/tests/step_corpus/cadgenbench.tsv"
+LIST="$HERE/../../rust/cad-kernel/tests/step_corpus/cadgenbench.tsv"
 ROOT=${STEP_CORPUS:-/home/user/step-corpus}
 URL=https://huggingface.co/datasets/HuggingAI4Engineering/cadgenbench-data/resolve/main
 if command -v sha256sum >/dev/null; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
@@ -40,7 +40,7 @@ done < "$LIST"
 echo "cadgenbench: $(tail -n +2 "$LIST" | wc -l | tr -d ' ') files, each as listed, in $ROOT/cadgenbench"
 
 # the commercial writers' files: each archive fetched once, each member taken out of it and checked
-COMMERCIAL="$HERE/../../rust/gcs-core/tests/step_corpus/commercial_files.tsv"
+COMMERCIAL="$HERE/../../rust/cad-kernel/tests/step_corpus/commercial_files.tsv"
 mkdir -p "$ROOT/build/downloads"
 while IFS="$(printf '\t')" read -r path bytes sha url member; do
     [ "$path" = path ] && continue

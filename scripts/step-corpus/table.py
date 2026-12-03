@@ -11,7 +11,7 @@ geometry, apart from OCCT, which reads each edge's curve in space onto its faces
 the file's curves in their parameters (as the kernel's reader does), and refuses a loop that does
 not close on its surface rather than guess.
 
-The table is written to `rust/gcs-core/tests/step_corpus/reference.tsv` (committed) and to
+The table is written to `rust/cad-kernel/tests/step_corpus/reference.tsv` (committed) and to
 `$STEP_CORPUS/reference.tsv`; `--out FILE` writes FILE instead. A file the oracle could not read
 to a solid (`oracle.py` failed, or OCCT reads no solid) has no row. Columns: `path` under the
 corpus; `bytes` and `data_sha256` (the DATA section's, not the header's time stamp); `source`

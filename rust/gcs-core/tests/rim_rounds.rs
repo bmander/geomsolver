@@ -368,65 +368,6 @@ fn a_reflex_corner_off_tangent_rounds_its_rim() {
     assert!((stepped_kept(1e-3, 2.0) - 49556.781577).abs() < 1e-6);
 }
 
-/// **An edge of one operand lying in the other's face is a meeting of the faces it lies in**
-/// (`boolean`'s stretches, #961 item 2): the stepped plate's run along `k3` — its round's section
-/// swept from `v3` to `v4` — cut off by the lobe's cylinder it leaves `turn` off tangent, what
-/// `a_reflex_corner_off_tangent_rounds_its_rim` asks of the kernel. The run's upright edge at `v3`
-/// lies in the cylinder; its round face reaches that edge only at its foot, where the two cross at
-/// `turn`, and their meeting is traced to that foot, not ended where the march comes within the
-/// spread of a touch along the edge. Kept outside the cylinder: the run less what the lobe's disc
-/// holds of it, each line of the run's section along `k3` inside the disc to where it leaves it
-/// (`leaving`), integrated over the section — to within what the Boolean's tolerance moves its
-/// boundary by, its area times the tolerance (the piece reads some 2e-9 of itself low, whatever
-/// the turn). Turned `1e-3` to `1e-2`, rounded 1 to 3, mirrored. (Turned `3e-4`, its two crossings
-/// 7 µm apart, the cylinder's pieces are refused as not closing, as the plate so turned and
-/// rounded 1 was before #961: not held here.)
-#[test]
-fn a_run_cut_off_by_the_cylinder_it_leaves_off_tangent_is_met_to_its_corner() {
-    use gcs_core::brep::build::{kept_by_solid, prism, Profile, ProfileEdge};
-    use gcs_core::brep::geom::{tolerance, Frame, Surface};
-    for (turn, r) in [1e-3, 3e-3, 1e-2].into_iter().flat_map(|t| [(t, 1.0), (t, 2.0), (t, 3.0)]) {
-        let (v, _) = stepped(turn);
-        let length = (v[4][0] - v[3][0]).hypot(v[4][1] - v[3][1]);
-        let u = [(v[4][0] - v[3][0]) / length, (v[4][1] - v[3][1]) / length];
-        // into the plate, left of `k3`
-        let n = [-u[1], u[0]];
-        let (c, big) = ([-12.0, 0.0], 12.0);
-        // the section's line `s` in from the side stands `r (1 − sin φ)` high, `s = r (1 − cos φ)`
-        let taken = legendre(0.0, PI / 2.0, |phi| {
-            let s = r * (1.0 - phi.cos());
-            r * (1.0 - phi.sin()) * leaving([v[3][0] + s * n[0], v[3][1] + s * n[1]], u, c, big) * r * phi.sin()
-        });
-        let want = square_run(r) * length - taken;
-        for mirrored in [false, true] {
-            let m = |p: [f64; 3]| if mirrored { [-p[0], p[1], p[2]] } else { p };
-            let (u3, n3) = (m([u[0], u[1], 0.0]), m([n[0], n[1], 0.0]));
-            let corner = m([v[3][0], v[3][1], 10.0]);
-            let at = |s: f64, d: f64| [corner[0] + s * n3[0], corner[1] + s * n3[1], 10.0 - d];
-            let frame = Frame::new(at(r, r), u3, [-n3[0], -n3[1], 0.0]);
-            let angle = |p: [f64; 3]| {
-                let d = [p[0] - frame.o[0], p[1] - frame.o[1], p[2] - frame.o[2]];
-                let along = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
-                along(frame.y).atan2(along(frame.x))
-            };
-            let (wall, top) = (angle(at(0.0, r)), angle(at(r, 0.0)));
-            let edges = vec![ProfileEdge::Line { a: corner, b: at(0.0, r) },
-                             ProfileEdge::Arc { frame, r, span: Some([wall.min(top), wall.max(top)]) },
-                             ProfileEdge::Line { a: at(r, 0.0), b: corner }];
-            let section = Profile { origin: corner, normal: u3, loops: vec![edges], names: Vec::new() };
-            let run = prism(&section, 0.0, length).unwrap();
-            close(props::volume(&run), square_run(r) * length);
-            let lobe = Surface::Cylinder(Frame::new(m([c[0], c[1], 0.0]), [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]), big);
-            let kept = kept_by_solid(&run, &lobe, false, 0.0)
-                .unwrap_or_else(|why| panic!("turn {turn}, r {r}, mirrored {mirrored}: {why}"));
-            let tol = tolerance(kept.size());
-            kept.check(tol).unwrap();
-            let (got, area) = (props::volume(&kept), kept.faces.iter().map(|f| props::area(&kept, f)).sum::<f64>());
-            assert!((got - want).abs() <= tol * area, "turn {turn}, r {r}, mirrored {mirrored}: {got} against {want}");
-        }
-    }
-}
-
 /// The plate 100 square and 20 tall with a post of 15 at `(x, 0)` 30 tall unioned into it, both
 /// from the top plane's `far`, and a hole of 6.5 through the post; the hole's two rims treated by
 /// `word` (`chamfer(d: 1.5mm)`), or left (`None`).  The plate's and the post's bottoms are flush, the

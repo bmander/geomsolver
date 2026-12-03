@@ -1,0 +1,598 @@
+//! **Enclosures, the tests behind the boundary** (#814): every kind of curve and surface is held by
+//! its own enclosure over random boxes — B-splines at every knot multiplicity, rational ones,
+//! degenerate blends — every sample of its point and its derivatives inside; the two tests a
+//! certified search can read a box by find the same roots; a certified root that cannot be settled
+//! is refused, never returned; and the general reading every pair has is held to each closed form
+//! (`curve_surface_searched` against `curve_surface`), and both to the roots' own points.
+use cad_kernel::enclose::{Enclosed,Patch};
+use cad_kernel::family::{Run,Sheet,Stations,NODES};
+use cad_kernel::geom::{Blend,Carry,Curve,Frame,SheetCut,Surface,Traced};
+use cad_kernel::nurbs::{BSpline,Net};
+use cad_kernel::query::{curve_surface,curve_surface_by,curve_surface_searched,Meets,Reader,Uncertified};
+use cad_kernel::util::interval::Iv;
+use cad_kernel::util::rng::Rng;
+use std::sync::Arc;
+
+type V = [f64;3];
+
+/// Whether `x` (a float reading, rounded) lies in `iv`, a rounding's slack either side.
+fn holds(iv: Iv,x: f64) -> bool {
+    let slack = 1e-9*(1.+x.abs());
+    iv.lo()-slack <= x && x <= iv.hi()+slack
+}
+
+/// Whether the enclosure holds a point and its derivatives.
+fn held<const P: usize>(e: &Patch<P>,at: V,d: [V;P]) -> bool {
+    (0..3).all(|k| holds(e.at[k],at[k])) && (0..P).all(|j| (0..3).all(|k| holds(e.d[j][k],d[j][k])))
+}
+
+/// A random stretch within `[a, b]`: often narrow, sometimes the whole, sometimes a point.
+fn stretch(rng: &mut Rng,[a,b]: [f64;2]) -> [f64;2] {
+    let x = rng.uniform(a,b);
+    match rng.uniform(0.,1.) {
+        r if r < 0.1 => [a,b],
+        r if r < 0.2 => [x,x],
+        _ => { let w = (b-a)*rng.uniform(0.,1.).powi(3); [x,(x+w).min(b)] }
+    }
+}
+
+fn unit(v: V) -> V { cad_kernel::util::space::normalised(v).unwrap() }
+
+/// The curves of every kind, each with the stretch it is read over.
+fn curves() -> Vec<(&'static str,Curve,[f64;2])> {
+    use std::f64::consts::TAU;
+    let tilted = Frame::new([1.,-2.,0.5],unit([0.3,0.4,0.85]),unit([1.,0.,-0.3/0.85*0.]));
+    let tilted = Frame::new(tilted.o,tilted.z,unit(cad_kernel::util::space::cross(tilted.z,[0.,1.,0.])));
+    let cubic = |knots: Vec<f64>| {
+        let n = knots.len()-4;
+        let poles: Vec<V> = (0..n).map(|i| { let s = i as f64; [s,(1.3*s).sin()*2.,0.4*s*s-s] }).collect();
+        Curve::BSpline(Arc::new(BSpline::new(3,knots,poles).unwrap()))
+    };
+    // a quarter circle as a rational quadratic, and a rational cubic with uneven weights
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let arc = BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![[1.,0.,0.],[1.,1.,0.],[0.,1.,0.]],vec![1.,w,1.]).unwrap();
+    let wavy = BSpline::rational(3,vec![0.,0.,0.,0.,0.5,0.5,1.,1.,1.,1.],
+        vec![[0.,0.,0.],[1.,2.,0.],[2.,-1.,1.],[3.,1.,0.],[4.,0.,2.],[5.,1.,1.]],vec![1.,0.3,2.,1.,4.,0.7]).unwrap();
+    let screw = Carry::Screw {center:[0.,0.,0.],axis:[0.,0.,1.],angle:2.5,advance:3.};
+    let line = Curve::Line {p:[2.,0.,0.],d:unit([0.2,1.,0.3])};
+    let screwed = Arc::new(Blend {a:line.clone(),ta:[0.,1.5],b:line.clone(),tb:[0.,1.5],carry:screw,closed:false});
+    let cut = SheetCut::new(screwed.clone(),unit([0.1,0.2,1.]),1.4,Vec::new()).expect("a screwed line's sheet");
+    let map = cad_kernel::affine::Affine::new([[2.,0.3,0.],[0.,0.7,0.1],[0.2,0.,1.4]],[0.5,1.,-1.]).unwrap();
+    let mapped = cad_kernel::affine::MappedCurve::new(map,Curve::Circle(tilted,1.5),[1.,0.]);
+    let contact = cad_kernel::turned::Contact {o:[4.,-1.5,0.3],a:unit([0.42,-0.1,0.9]),r:1.3,sa:-(0.2f64.sin()),ca:0.2f64.cos(),side:1.};
+    let turned = cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.]);
+    let slid = cad_kernel::slid::halves(Frame::WORLD,3.,1.,unit([1.,0.,0.3]),1.,true)[0];
+    let ring: Vec<V> = (0..=48).map(|k| { let a = TAU*k as f64/48.; [2.*a.cos(),2.*a.sin(),0.] }).collect();
+    let traced = Traced::new(Surface::Plane(Frame::WORLD),Surface::Cylinder(Frame::WORLD,2.),ring,true);
+    let wall = Arc::new(family());
+    vec![
+        ("a line",Curve::Line {p:[1.,2.,3.],d:unit([0.3,-0.5,0.8])},[-5.,7.]),
+        ("a circle",Curve::Circle(tilted,2.5),[0.,TAU]),
+        ("a circle past a turn",Curve::Circle(tilted,2.5),[-9.,14.]),
+        ("an ellipse",Curve::Ellipse(tilted,3.,1.2),[0.,TAU]),
+        ("a cubic, simple knots",cubic(vec![0.,0.,0.,0.,1.,2.,3.,4.,4.,4.,4.]),[0.,4.]),
+        ("a cubic, a double knot",cubic(vec![0.,0.,0.,0.,1.,2.,2.,4.,4.,4.,4.]),[0.,4.]),
+        ("a cubic, a kink",cubic(vec![0.,0.,0.,0.,1.,2.,2.,2.,4.,4.,4.,4.]),[0.,4.]),
+        ("a cubic, a break",cubic(vec![0.,0.,0.,0.,1.,2.,2.,2.,2.,4.,4.,4.,4.]),[0.,4.]),
+        ("a rational arc",Curve::BSpline(Arc::new(arc)),[0.,1.]),
+        ("a rational cubic",Curve::BSpline(Arc::new(wavy)),[0.,1.]),
+        ("a screwed line's rail",Curve::Iso(screwed.clone(),0.6),[0.,1.]),
+        ("a plane's cut of a screwed sheet",Curve::SheetCut(Arc::new(cut)),[0.05,0.95]),
+        ("a family's rail",Curve::Rail(wall.clone(),0.3),wall.span()),
+        ("a family's rim",Curve::Rim(wall.clone(),0.4),[0.,1.]),
+        ("an affine image",Curve::Affine(Arc::new(mapped)),[0.,TAU]),
+        ("a turned contact",Curve::Turned(Arc::new(turned)),[-1.,1.]),
+        ("a slid contour",Curve::Slid(Arc::new(slid)),[-1.,1.]),
+        ("a trace",Curve::Traced(Arc::new(traced)),[0.,48.]),
+    ]
+}
+
+/// A face family's wall: a line's ends running over one piece of `[0, 1]`.
+fn family() -> Sheet {
+    let at: [f64;6] = NODES.map(|t| 0.5+0.5*t);
+    let stations = Arc::new(Stations::new(vec![[0.,1.]],vec![at]).unwrap());
+    let nodes: Vec<Vec<f64>> = at.iter().map(|&s| vec![s,0.,s*s,1.+0.3*s,1.,(2.*s).sin()]).collect();
+    Sheet::new(Run::Line,stations,nodes,false).unwrap()
+}
+
+/// **Every kind of curve is held by its enclosure** (#814 P2): over random stretches — narrow,
+/// whole, a point — its point and derivative at samples across each lie in the enclosure. A
+/// trace's is proved too (#1034), by the meeting's tangent turning within a cone over the ball its
+/// arc stays in.
+#[test]
+fn every_kind_of_curve_is_held_by_its_enclosure() {
+    let mut rng = Rng::new(814);
+    for (what,c,span) in curves() {
+        for _ in 0..60 {
+            let [a,b] = stretch(&mut rng,span);
+            let e = c.enclose([[a,b]]);
+            assert!(e.bounded(),"{what} over [{a}, {b}]: no enclosure {e:?}");
+            assert!(e.proved,"{what}: proved");
+            for k in 0..=16 {
+                let t = a+(b-a)*k as f64/16.;
+                let (p,d) = c.d1(t);
+                assert!(held(&e,p,[d]),"{what} over [{a}, {b}] at {t}: {p:?} {d:?} outside {e:?}");
+            }
+        }
+    }
+}
+
+/// **A plane's cut of a screwed sheet beside its pole is read on its patch** (#880, brep-bench's
+/// frustum screwed across a ring sector): the inner contact ruling of that case's frustum —
+/// radius 0.4 at −0.6 widening to 1 at 1.4 about the upright line through (10, 0), touching where
+/// it is turned `ψ = asin(κ tan α / d)` off the plane through both axes — screwed 280° rising 2 a
+/// turn, cut by a plane through the screw's axis. The ruling runs nearly radial, so where it
+/// crosses the plane it is nearly parallel to it: the cut's pole, where `β` vanishes, is beside
+/// its stretch on the patch, which is a ten-thousandth of the sheet's `v` wide, and no sixty-fourth
+/// of `v` lands on it. Its speed is the greatest over that stretch, found by halving `v` with `u`
+/// enclosed (`SheetCut::on_patch`), not nought, as it read from even samples (and the Boolean
+/// then dropped the walls' cut by the sector's end as shorter than the tolerance); held here to a
+/// brute reading of a million samples, and the stretch to the one they find.
+#[test]
+fn a_planes_cut_beside_its_pole_is_read_on_its_patch() {
+    use std::f64::consts::PI;
+    let psi = (1./PI*0.3/10f64).asin();
+    let (bottom,top) = ([10.-0.4*psi.cos(),-0.4*psi.sin(),-0.6],[10.-psi.cos(),-psi.sin(),1.4]);
+    let run = cad_kernel::util::space::sub(top,bottom);
+    let line = Curve::Line {p:bottom,d:unit(run)};
+    let length = cad_kernel::util::space::norm(run);
+    let angle = 280f64.to_radians();
+    let sheet = Arc::new(Blend {a:line.clone(),ta:[0.,length],b:line,tb:[0.,length],
+        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:2.*angle/(2.*PI)},closed:false});
+    // the plane through the axis at 0.37 of the turn, facing round it
+    let phi = 0.37*angle;
+    let cut = SheetCut::new(sheet,[-phi.sin(),phi.cos(),0.],0.,Vec::new()).expect("a screwed line's sheet");
+    let on = |v: f64| (0.0..=1.).contains(&cut.u(v).0);
+    assert!(!(0..=64).any(|j| on(j as f64/64.)),"the premise: no sixty-fourth of v stands on the patch");
+    let n = 1_000_000;
+    let (mut first,mut last,mut most) = (f64::INFINITY,f64::NEG_INFINITY,0f64);
+    let curve = Curve::SheetCut(Arc::new(cut.clone()));
+    for j in 0..=n {
+        let v = j as f64/n as f64;
+        // (its speed read where `u` is within `[−1, 2]`, as `Curve::speed` reads it)
+        if (-1.0..=2.).contains(&cut.u(v).0) { most = most.max(cad_kernel::util::space::norm(curve.d1(v).1)) }
+        if on(v) { (first,last) = (first.min(v),last.max(v)) }
+    }
+    assert!(last > first && last-first < 1e-3,"the stretch on the patch [{first}, {last}]");
+    let stretches = cut.on_patch([0.,1.]);
+    assert!(stretches.iter().any(|&[a,b]| a <= first && last <= b),"[{first}, {last}] in none of {stretches:?}");
+    // (read at samples, as every curve's speed is: within a twentieth of the greatest, which on
+    // this stretch is at its end, where `u` reaches the patch's reach)
+    assert!(curve.speed() >= 0.95*most,"speed {} against {most} read a millionth apart",curve.speed());
+    assert!(curve.speed() <= most*(1.+1e-3),"speed {} against {most}",curve.speed());
+}
+
+/// The surfaces of every kind, each with the parameters it is read over.
+pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
+    use std::f64::consts::{FRAC_PI_2,TAU};
+    let f = Frame::new([0.5,-1.,2.],unit([0.2,-0.3,1.]),unit([1.,0.,-0.2]));
+    let meridian = Curve::BSpline(Arc::new(BSpline::new(2,vec![0.,0.,0.,0.5,1.,1.,1.],vec![[1.,0.,-1.],[2.5,0.,0.],[0.5,0.,1.],[1.5,0.,2.]]).unwrap()));
+    let profile = Curve::BSpline(Arc::new(BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,2.,2.,2.,2.],
+        vec![[0.,0.,0.],[1.,2.,0.],[2.,-1.,0.],[3.,1.,0.],[4.,0.,0.],[5.,1.,0.]]).unwrap()));
+    let contact = cad_kernel::turned::Contact {o:[5.,1.2,-0.5],a:unit([0.42,-0.1,0.9]),r:1.,sa:0.,ca:1.,side:1.};
+    let turned = Curve::Turned(Arc::new(cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.])));
+    let circle = Curve::Circle(Frame::about([3.,0.,0.],[0.,1.,0.]),0.8);
+    let pipe = Blend {a:circle.clone(),ta:[0.,TAU],b:circle,tb:[0.,TAU],
+        carry:Carry::Screw {center:[0.,0.,0.],axis:[0.,0.,1.],angle:4.,advance:2.},closed:true};
+    let drafted = Blend {a:Curve::Line {p:[0.,0.,0.],d:[1.,0.,0.]},ta:[0.,3.],b:Curve::Circle(Frame::about([1.,0.,0.],[0.,0.,1.]),2.),tb:[0.,1.],
+        carry:Carry::Line {delta:[0.2,0.1,3.]},closed:false};
+    // a cubic net with a kink one way (a knot of the degree's multiplicity) and a double knot the
+    // other, and a rational biquadratic (a quarter of a torus's tube, its weights uneven)
+    let grid = |nu: usize,nv: usize| -> Vec<Vec<V>> { (0..nu).map(|i| (0..nv).map(|j| { let (x,y) = (i as f64,j as f64); [x,y,(0.7*x).sin()+0.2*x*y-0.1*y*y] }).collect()).collect() };
+    let kinked = Net {du:3,dv:3,uknots:vec![0.,0.,0.,0.,0.7,0.7,0.7,2.,2.,2.,2.],vknots:vec![0.,0.,0.,0.,0.4,0.4,1.,1.,1.,1.],poles:grid(7,6),weights:None};
+    // a quintic by quartic net over several spans each way, a knot doubled, as a ring's tube is fitted
+    let quintic = Net {du:5,dv:4,uknots:vec![0.,0.,0.,0.,0.,0.,0.3,0.6,0.6,1.,1.,1.,1.,1.,1.],
+        vknots:vec![0.,0.,0.,0.,0.,0.5,1.,1.,1.,1.,1.],poles:grid(9,6),weights:None};
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let rational = Net {du:2,dv:2,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],
+        poles:vec![vec![[3.,0.,0.],[3.,0.,1.],[2.,0.,1.]],vec![[3.,3.,0.],[3.,3.,1.],[2.,2.,1.]],vec![[0.,3.,0.],[0.,3.,1.],[0.,2.,1.]]],
+        weights:Some(vec![vec![1.,w,1.],vec![w,0.5,w],vec![1.,w,1.]])};
+    let map = cad_kernel::affine::Affine::new([[2.,0.3,0.],[0.,0.7,0.1],[0.2,0.,1.4]],[0.5,1.,-1.]).unwrap();
+    let ellipsoid = cad_kernel::affine::Mapped::new(map,Surface::Torus(f,3.,1.));
+    let wall = family();
+    let ws = wall.span();
+    vec![
+        ("a plane",Surface::Plane(f),[[-5.,5.],[-3.,4.]]),
+        ("a cylinder",Surface::Cylinder(f,2.),[[0.,TAU],[-3.,3.]]),
+        ("a cone",Surface::Cone(f,1.5,0.4),[[0.,TAU],[-2.,3.]]),
+        ("a ball",Surface::Sphere(f,2.),[[0.,TAU],[-FRAC_PI_2,FRAC_PI_2]]),
+        ("a torus",Surface::Torus(f,3.,1.),[[0.,TAU],[0.,TAU]]),
+        ("a tube about an ellipse",Surface::Tube(f,Arc::new(Curve::Ellipse(f,4.,2.5)),1.),[[0.,TAU],[0.,TAU]]),
+        ("an extrusion",Surface::Extrusion(Frame::WORLD,Arc::new(profile)),[[0.,2.],[-1.,2.]]),
+        ("a revolution",Surface::Revolution(Frame::WORLD,Arc::new(meridian)),[[0.,TAU],[0.,1.]]),
+        ("a turned contact's revolution",Surface::Revolution(Frame::WORLD,Arc::new(turned)),[[0.,TAU],[-1.,1.]]),
+        ("a pipe",Surface::Blend(Frame::WORLD,Arc::new(pipe)),[[0.,1.],[0.,1.]]),
+        ("a drafted blend",Surface::Blend(Frame::WORLD,Arc::new(drafted)),[[0.,1.],[0.,1.]]),
+        ("a kinked net",Surface::BSpline(Frame::WORLD,Arc::new(kinked)),[[0.,2.],[0.,1.]]),
+        ("a quintic net",Surface::BSpline(Frame::WORLD,Arc::new(quintic)),[[0.,1.],[0.,1.]]),
+        ("a rational net",Surface::BSpline(Frame::WORLD,Arc::new(rational)),[[0.,1.],[0.,1.]]),
+        ("a family's wall",Surface::Family(Frame::WORLD,Arc::new(wall)),[[0.,1.],ws]),
+        ("an affine image",Surface::Affine(Arc::new(ellipsoid)),[[0.,TAU],[0.,TAU]]),
+    ]
+}
+
+/// **A long curve's whole spans' forms, kept for it, enclose as blossoming each span does**: a
+/// cubic and a quintic of 64 spans, a knot off the even spacing, read over random stretches — many
+/// covering spans whole, read off the forms `Curve::BSpline` keeps for it — and over stretches a
+/// rounding past its domain, each to the bit the curve read alone (`BSpline`'s own, no forms) gives,
+/// and every sample within.
+#[test]
+fn a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed() {
+    let mut rng = Rng::new(0x5a2f);
+    for degree in [3,5] {
+        let n = 64+degree;
+        let poles: Vec<V> = (0..n).map(|i| { let t = i as f64*0.37; [t.cos()*(4.+t.sin()),t.sin()*3.,0.2*t+rng.uniform(-0.5,0.5)] }).collect();
+        let mut knots: Vec<f64> = (0..=degree).map(|_| 0.).collect();
+        knots.extend((1..n-degree).map(|k| if k == 20 { 19.5 } else { k as f64 }));
+        knots.extend((0..=degree).map(|_| (n-degree) as f64));
+        let spline = Arc::new(BSpline::new(degree,knots,poles).unwrap());
+        let curve = Curve::BSpline(spline.clone());
+        let [lo,hi] = spline.domain();
+        let ulp = |x: f64| x.abs()*f64::EPSILON+f64::MIN_POSITIVE;
+        let stretches = (0..400).map(|_| stretch(&mut rng,[lo,hi])).chain([[lo-ulp(lo),hi+ulp(hi)],[lo,hi],[lo+0.5,hi-0.25]]);
+        for t in stretches {
+            let (kept,alone) = (curve.enclose([t]),spline.enclose([t]));
+            assert_eq!(kept,alone,"degree {degree} over {t:?}");
+            for k in 0..=16 {
+                let x = (t[0]+(t[1]-t[0])*k as f64/16.).clamp(lo,hi);
+                let (at,d) = spline.d1(x);
+                assert!(held(&kept,at,[d]) || t[0] < lo || t[1] > hi,"degree {degree} over {t:?}: {at:?} at {x}");
+            }
+        }
+    }
+}
+
+/// **Every kind of surface is held by its enclosure** (#814 P2): over random boxes, its point and
+/// both partial derivatives at a grid of samples each lie in the enclosure — nets with a kink, a
+/// double knot and uneven weights, blends carried along a line and by a screw.
+#[test]
+fn every_kind_of_surface_is_held_by_its_enclosure() {
+    let mut rng = Rng::new(812);
+    for (what,s,[du,dv]) in surfaces() {
+        for _ in 0..40 {
+            let (u,v) = (stretch(&mut rng,du),stretch(&mut rng,dv));
+            let e = s.enclose([u,v]);
+            assert!(e.bounded(),"{what} over {u:?} × {v:?}: no enclosure {e:?}");
+            for i in 0..=6 { for j in 0..=6 {
+                let uv = [u[0]+(u[1]-u[0])*i as f64/6.,v[0]+(v[1]-v[0])*j as f64/6.];
+                let (p,su,sv) = s.d1(uv);
+                assert!(held(&e,p,[su,sv]),"{what} over {u:?} × {v:?} at {uv:?}: {p:?} {su:?} {sv:?} outside {e:?}");
+            } }
+        }
+    }
+}
+
+/// **A sheet's offset is held by its enclosure, to its poles** (`Surface::Offset`,
+/// `enclose::offset_enclosed`): an ellipsoid's exact net (`step::face_net`), its ends a row
+/// collapsed to each pole, moved 1 out and 1 in along its normal. Over random boxes every sample of
+/// `S + d N` lies in the enclosure; over boxes touching a pole, where `S_u × S_v` is nought and
+/// holds nought over the box, the normal is read off the net divided by its collapse
+/// (`enclose::pole_normal`), so the enclosure is a small box about the offset's pole — under a
+/// tenth of the `2|d|` across of the sheet's point grown by the distance, over a box a thousandth
+/// of the domain wide (whose points themselves span some 0.04).  Away from the poles its partials
+/// are enclosed too, Weingarten's from the net's second partials (`Net::second_partials`), and
+/// hold every sample of the offset's own.
+#[test]
+fn a_sheets_offset_is_held_by_its_enclosure_to_its_poles() {
+    use cad_kernel::build::ellipsoid;
+    let body = ellipsoid([0.3,-0.2,0.1],[0.2,0.1,1.],[1.,0.,0.],[6.,4.,3.]).unwrap();
+    let net = cad_kernel::step::face_net(&body,0).expect("an image's face is written as a net").unwrap().net;
+    let [du,dv] = net.domain();
+    let mut rng = Rng::new(1060);
+    for d in [1.,-1.] {
+        let s = Surface::Offset(Frame::WORLD,net.clone(),d);
+        let sampled = |u: [f64;2],v: [f64;2]| {
+            let e = s.enclose([u,v]);
+            for i in 0..=6 { for j in 0..=6 {
+                let uv = [u[0]+(u[1]-u[0])*i as f64/6.,v[0]+(v[1]-v[0])*j as f64/6.];
+                let (p,pu,pv) = s.d1(uv);
+                assert!((0..3).all(|k| holds(e.at[k],p[k])),"the offset by {d} over {u:?} × {v:?} at {uv:?}: {p:?} outside {:?}",e.at);
+                if e.bounded() { assert!(held(&e,p,[pu,pv]),"the offset by {d} over {u:?} × {v:?} at {uv:?}: {pu:?} {pv:?} outside {e:?}"); }
+            } }
+            e
+        };
+        for _ in 0..60 { sampled(stretch(&mut rng,du),stretch(&mut rng,dv)); }
+        // away from the poles its partials are enclosed too (Weingarten's, from the net's second),
+        // over a box as narrow as a search's (over a wide one its normal may hold nought)
+        for _ in 0..40 {
+            let (u,v) = (rng.uniform(du[0],du[1]-0.05),rng.uniform(dv[0]+0.2,dv[1]-0.25));
+            let (u,v) = ([u,u+rng.uniform(0.,0.05)],[v,v+rng.uniform(0.,0.05)]);
+            assert!(sampled(u,v).bounded(),"the offset by {d} over {u:?} × {v:?}: its partials unread");
+        }
+        for _ in 0..20 {
+            let w = 1e-3*(du[1]-du[0]);
+            let u = rng.uniform(du[0],du[1]-w);
+            for v in [[dv[0],dv[0]+w],[dv[1]-w,dv[1]]] {
+                let e = sampled([u,u+w],v);
+                let wide = e.at.iter().map(|x| x.hi()-x.lo()).fold(0.,f64::max);
+                assert!(wide < 0.2*d.abs(),"the offset by {d} beside a pole over {:?} × {v:?} is {wide} wide",[u,u+w]);
+            }
+        }
+    }
+}
+
+/// **The two tests a box is read by find the same roots** (#814 P1): random systems `x² + y² − r²`
+/// and a line through them, each root found by the Krawczyk operator (its Jacobian enclosed) and by
+/// Kantorovich's theorem (from its true second derivatives), alike, each on the system to
+/// rounding.
+#[test]
+fn the_tests_behind_the_boundary_find_the_same_roots() {
+    use cad_kernel::util::isolate::{solve,solve_by,Closures,Kantorovich};
+    let mut rng = Rng::new(796);
+    for _ in 0..40 {
+        let (cx,cy,r) = (rng.uniform(-0.3,0.3),rng.uniform(-0.3,0.3),rng.uniform(0.2,0.9));
+        let (a,b,c) = (rng.uniform(-1.,1.),rng.uniform(-1.,1.),rng.uniform(-0.3,0.3));
+        let at = |x: [f64;2]| ([(x[0]-cx).powi(2)+(x[1]-cy).powi(2)-r*r,a*x[0]+b*x[1]-c],[[2.*(x[0]-cx),2.*(x[1]-cy)],[a,b]]);
+        let over = |bx: &[[f64;2];2]| {
+            let (x,y) = (Iv::new(bx[0][0],bx[0][1]),Iv::new(bx[1][0],bx[1][1]));
+            let (dx,dy) = (x-Iv::point(cx),y-Iv::point(cy));
+            ([dx*dx+dy*dy-Iv::point(r*r),Iv::point(a)*x+Iv::point(b)*y-Iv::point(c)],
+             [[dx.times(2.),dy.times(2.)],[Iv::point(a),Iv::point(b)]])
+        };
+        let sys = Closures {at:&at,over:&over};
+        let near = |x: [f64;2]| at(x).0.iter().all(|v| v.abs() <= 1e-10);
+        let domain = [[-1.5,1.5],[-1.5,1.5]];
+        let k = solve(&sys,domain,1e-12,&near).expect("Krawczyk's search stops");
+        let second = |_: &[[f64;2];2]| [4.,0.];
+        let t = solve_by(&Kantorovich(&second),&sys,domain,1e-12,&near).expect("Kantorovich's search stops");
+        let mut k: Vec<[f64;2]> = k.iter().filter(|p| !p.touch).map(|p| p.at).collect();
+        let mut t: Vec<[f64;2]> = t.iter().filter(|p| !p.touch).map(|p| p.at).collect();
+        k.sort_by(|x,y| x[0].total_cmp(&y[0]));
+        t.sort_by(|x,y| x[0].total_cmp(&y[0]));
+        assert_eq!(k.len(),t.len(),"{k:?} against {t:?}");
+        for (x,y) in k.iter().zip(&t) {
+            assert!((x[0]-y[0]).abs() <= 1e-9 && (x[1]-y[1]).abs() <= 1e-9,"{k:?} against {t:?}");
+            assert!(at(*x).0.iter().all(|v| v.abs() <= 1e-12),"{x:?} off the system");
+        }
+    }
+}
+
+/// **A root that cannot be settled is refused, never returned** (#814 P0, #812): Kantorovich's
+/// theorem handed a bound of nought on the second derivatives of `sin 20x − ½` (as `second_bounds`
+/// read nought across a kink) certifies balls its Newton steps leave. Whatever it returns is a
+/// root; what it cannot settle it gives up on, with the box — never the last iterate presented as
+/// one. The Krawczyk operator, which needs no such bound, finds all seven.
+#[test]
+fn a_root_that_cannot_be_settled_is_refused_never_returned() {
+    use cad_kernel::util::isolate::{solve,solve_by,Closures,GaveUp,Kantorovich};
+    let at = |x: [f64;1]| ([(20.*x[0]).sin()-0.5],[[20.*(20.*x[0]).cos()]]);
+    let over = |b: &[[f64;2];1]| { let (s,c) = Iv::new(b[0][0],b[0][1]).times(20.).sin_cos_iv(); ([s-Iv::point(0.5)],[[c.times(20.)]]) };
+    let sys = Closures {at:&at,over:&over};
+    let near = |x: [f64;1]| at(x).0[0].abs() <= 1e-9;
+    let lying = |_: &[[f64;2];1]| [0.];
+    match solve_by(&Kantorovich(&lying),&sys,[[0.,1.]],1e-12,&near) {
+        Ok(found) => for p in found { assert!(at(p.at).0[0].abs() <= 1e-9,"returned off the function: {p:?}") },
+        Err(e) => assert!(matches!(e,GaveUp::Unsettled {..}),"{e:?}"),
+    }
+    let found = solve(&sys,[[0.,1.]],1e-12,&near).expect("Krawczyk's search stops");
+    let want: Vec<f64> = (0..4).flat_map(|k| { let base = std::f64::consts::PI*2.*k as f64; [(base+std::f64::consts::FRAC_PI_6)/20.,(base+5.*std::f64::consts::FRAC_PI_6)/20.] })
+        .filter(|&x| x <= 1.).collect();
+    assert_eq!(found.len(),want.len(),"{found:?}");
+    for (p,x) in found.iter().zip(&want) { assert!(!p.touch && (p.at[0]-x).abs() <= 1e-12,"{found:?} against {want:?}") }
+}
+
+/// Sine and cosine enclosed, for the tests' systems.
+trait SinCos { fn sin_cos_iv(self) -> (Iv,Iv); }
+impl SinCos for Iv { fn sin_cos_iv(self) -> (Iv,Iv) { use cad_kernel::util::interval::Num; self.sin_cos() } }
+
+/// **The general reading holds every closed form** (#814 P4): random lines, circles and splines
+/// against a plane, a cylinder, a cone, a ball, a torus, a level circle's screwed sheet and two
+/// straight edges' (a leaning edge screwed, and a sheet between two edges carried by a screw), and
+/// lines against a conic's and a turned contact's revolutions and a slid contour's cylinder, read by
+/// the closed forms where the pair has one (`curve_surface`) and by the general reading alone
+/// (`curve_surface_searched`), find the same meetings, each on both curve and surface.
+#[test]
+fn the_general_reading_holds_every_closed_form() {
+    use std::f64::consts::TAU;
+    let f = Frame::new([0.2,-0.1,0.3],unit([0.1,-0.2,1.]),unit([1.,0.,-0.1]));
+    let rim = Curve::Circle(Frame::about([0.,0.,0.],[0.,0.,1.]),1.5);
+    let sheet = Blend {a:rim.clone(),ta:[0.,TAU],b:rim,tb:[0.,TAU],carry:Carry::Screw {center:[0.3,0.,0.],axis:[0.,0.,1.],angle:3.,advance:4.},closed:true};
+    // a conic meridian (a rational quadratic) and a turned contact's, turned; a slid contour's
+    // cylinder
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let conic = Curve::BSpline(Arc::new(BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![[2.,0.,-1.],[1.,0.,0.],[2.,0.,1.]],vec![1.,w,1.]).unwrap()));
+    let contact = cad_kernel::turned::Contact {o:[5.,1.2,-0.5],a:unit([0.42,-0.1,0.9]),r:1.,sa:0.,ca:1.,side:1.};
+    let turned = Curve::Turned(Arc::new(cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.])));
+    let slide = unit([1.,0.,0.3]);
+    let slid = Curve::Slid(Arc::new(cad_kernel::slid::halves(Frame::WORLD,3.,1.,slide,1.,true)[0]));
+    // a leaning edge screwed two radians about an axis off the origin, and a sheet between two
+    // edges carried by a screw (`query::line_screwed_line`)
+    let leaning = Curve::Line {p:[1.5,-1.,-0.5],d:unit([0.3,1.,0.8])};
+    let screwed = Blend {a:leaning.clone(),ta:[0.,2.5],b:leaning,tb:[0.,2.5],carry:Carry::Screw {center:[0.2,0.1,0.],axis:[0.,0.,1.],angle:2.,advance:1.5},closed:false};
+    let between = Blend {a:Curve::Line {p:[2.,0.,-1.],d:unit([0.,1.,0.6])},ta:[-1.,2.],b:Curve::Line {p:[1.,0.5,0.5],d:unit([0.2,1.,-0.3])},tb:[0.,2.],
+        carry:Carry::Screw {center:[0.;3],axis:unit([0.1,0.,1.]),angle:-1.2,advance:2.},closed:false};
+    let surfaces = [Surface::Plane(f),Surface::Cylinder(f,2.),Surface::Cone(f,1.5,0.4),Surface::Sphere(f,2.),Surface::Torus(f,3.,1.),
+        Surface::Blend(Frame::WORLD,Arc::new(sheet)),Surface::Revolution(Frame::WORLD,Arc::new(conic)),Surface::Revolution(Frame::WORLD,Arc::new(turned)),
+        Surface::Extrusion(Frame::about([0.;3],slide),Arc::new(slid)),Surface::Blend(Frame::WORLD,Arc::new(screwed)),
+        Surface::Blend(Frame::WORLD,Arc::new(between))];
+    let mut rng = Rng::new(4);
+    let (mut met,mut read) = (0,0);
+    for s in &surfaces {
+        for k in 0..30 {
+            let p = [rng.uniform(-4.,4.),rng.uniform(-4.,4.),rng.uniform(-2.,4.)];
+            // (lines and circles against a conic turned, lines alone against a turned contact and a
+            // slid contour: the closed forms there read those)
+            let conic_turned = matches!(s,Surface::Revolution(_,c) if matches!(**c,Curve::BSpline(..)));
+            let k = if conic_turned { k%2 } else if matches!(s,Surface::Revolution(..) | Surface::Extrusion(..)) { 0 } else { k };
+            let curve = match k%3 {
+                0 => Curve::Line {p,d:unit([rng.uniform(-1.,1.),rng.uniform(-1.,1.),rng.uniform(-1.,1.)])},
+                1 => Curve::Circle(Frame::about(p,unit([rng.uniform(-1.,1.),rng.uniform(-1.,1.),rng.uniform(-1.,1.)])),rng.uniform(0.5,4.)),
+                _ => Curve::BSpline(Arc::new(BSpline::new(3,vec![0.,0.,0.,0.,1.,2.,2.,2.,2.],
+                    (0..5).map(|_| [rng.uniform(-4.,4.),rng.uniform(-4.,4.),rng.uniform(-2.,4.)]).collect()).unwrap())),
+            };
+            let span = match &curve { Curve::Line {..} => [-6.,6.],Curve::Circle(..) => [0.,TAU],_ => [0.,2.] };
+            let (one,two) = (curve_surface(&curve,span,s,1e-9),curve_surface_searched(&curve,span,s,1e-9));
+            let (Meets::At(one),Meets::At(two)) = (&one,&two) else { panic!("{} × {}: {one:?} against {two:?}",curve.kind(),s.kind()) };
+            read += 1;
+            let crossings = |r: &[(f64,bool)]| r.iter().filter(|x| !x.1).map(|x| x.0).collect::<Vec<f64>>();
+            let (x,y) = (crossings(one),crossings(two));
+            assert_eq!(x.len(),y.len(),"{} × {}: {one:?} against {two:?}",curve.kind(),s.kind());
+            for (a,b) in x.iter().zip(&y) {
+                assert!((a-b).abs() <= 1e-7,"{} × {}: {one:?} against {two:?}",curve.kind(),s.kind());
+                assert!(s.implicit(curve.point(*b)).abs() <= 1e-7,"{} × {}: {b} off the surface",curve.kind(),s.kind());
+            }
+            met += x.len();
+        }
+    }
+    assert!(read == 330 && met > 110,"{read} read, {met} met");
+}
+
+/// **A reading that proves nothing is refused, with its witness** (#814 P3), whatever reads it:
+/// a reader swapped in behind the boundary (`Reader`) that cannot prove its roots makes the
+/// reading `Refused`, its witness the curve, the surface and the box, said in words.
+#[test]
+fn a_reading_that_proves_nothing_is_refused_with_its_witness() {
+    struct Unsure;
+    impl Reader for Unsure {
+        fn read(&self,_: &Curve,_: [f64;2],_: &Surface,_: f64) -> Result<(Meets,bool),Uncertified> {
+            Err(Uncertified::Gave(cad_kernel::util::isolate::GaveUp::Unsettled {at:vec![[0.25,0.5],[0.,1.],[0.5,0.75]]}))
+        }
+    }
+    let line = Curve::Line {p:[0.,0.,-5.],d:[0.,0.,1.]};
+    let Meets::Refused(r) = curve_surface_by(&Unsure,&line,[0.,10.],&Surface::Plane(Frame::WORLD),1e-9) else { panic!("read") };
+    assert_eq!((r.curve,r.surface,r.stretch,r.at.len()),("line","plane",[0.,10.],3),"{r:?}");
+    let said = r.to_string();
+    assert!(said.contains("line") && said.contains("plane") && said.contains("[0.25, 0.5]"),"{said}");
+}
+
+/// **A curve lying along a surface for a while is one run, proved — not refused, not sampled**
+/// (#814): a polyline lying in a flat net over its middle stretch and leaving it either side, and
+/// the same against the plane read by the general reading alone. No box can part the run's roots nor exclude
+/// them; the search proves the run — the curve held within the tolerance of the surface along a
+/// path of its parameters, piece by piece in intervals — reads its ends, and the reading settles
+/// it as one meeting within the run's stretch.
+#[test]
+fn a_curve_lying_along_a_surface_for_a_while_is_one_run_proved() {
+    let flat = Net {du:1,dv:1,uknots:vec![0.,0.,1.,1.],vknots:vec![0.,0.,1.,1.],
+        poles:vec![vec![[0.,0.,0.],[0.,1.,0.]],vec![[1.,0.,0.],[1.,1.,0.]]],weights:None};
+    let sheet = Surface::BSpline(Frame::WORLD,Arc::new(flat));
+    let line = Curve::BSpline(Arc::new(BSpline::new(1,vec![0.,0.,1.,2.,3.,3.],vec![[-1.,0.5,1.],[0.,0.5,0.],[1.,0.5,0.],[2.,0.5,1.]]).unwrap()));
+    let m = curve_surface(&line,[0.,3.],&sheet,1e-9);
+    let Meets::At(roots) = &m else { panic!("{m:?}") };
+    assert!(!roots.is_empty() && roots.iter().all(|r| r.0 >= 1.-1e-9 && r.0 <= 2.+1e-9),"{m:?}");
+    let bent = Curve::BSpline(Arc::new(BSpline::new(1,vec![0.,0.,1.,2.,3.,3.],vec![[-1.,0.,1.],[0.,0.,0.],[1.,0.,0.],[2.,0.,1.]]).unwrap()));
+    let m = curve_surface_searched(&bent,[0.,3.],&Surface::Plane(Frame::WORLD),1e-9);
+    let Meets::At(roots) = &m else { panic!("{m:?}") };
+    assert!(!roots.is_empty() && roots.iter().all(|r| r.0 >= 1.-1e-9 && r.0 <= 2.+1e-9),"{m:?}");
+}
+
+/// **A spline edge hugging a fine fitted net is found where it crosses it** (#814): a cubic net of
+/// 240 × 66 poles — a height field, its poles standing at their knots' Greville abscissae so `x = u`
+/// and `y = v` exactly, its heights a wave with a fitting's noise on it — against a cubic edge
+/// hugging it within microns over a few dozen spans, crossing it shallowly, as the hypoid pinion's
+/// side hugs its cut's sheet (`brep_export::the_pinion_as_written_is_built_by_sectors`). Each
+/// crossing is found once, against the heights' difference along the edge bisected apart from the
+/// kernel (`z(t) − S(x(t), y(t))`), each on both.
+#[test]
+fn a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses() {
+    let mut rng = Rng::new(9);
+    let (nu,nv,deg) = (240,66,3);
+    let knots = |n: usize| -> Vec<f64> {
+        let inner = n-deg;
+        (0..n+deg+1).map(|i| i.saturating_sub(deg).min(inner) as f64).collect()
+    };
+    let (uk,vk) = (knots(nu),knots(nv));
+    let greville = |k: &[f64],i: usize| (1..=deg).map(|j| k[i+j]).sum::<f64>()/deg as f64;
+    let poles: Vec<Vec<V>> = (0..nu).map(|i| (0..nv).map(|j| {
+        let (x,y) = (greville(&uk,i),greville(&vk,j));
+        [x,y,0.4*(0.37*x).sin()*(0.21*y).cos()+rng.uniform(-0.03,0.03)]
+    }).collect()).collect();
+    let net = Net {du:deg,dv:deg,uknots:uk,vknots:vk,poles,weights:None};
+    net.check().unwrap();
+    let sheet = Surface::BSpline(Frame::WORLD,Arc::new(net.clone()));
+    // the edge: a cubic through points on the sheet along a diagonal a few dozen spans long, each
+    // lifted or sunk a few microns, so it hugs the sheet and crosses it shallowly between
+    let n: usize = 30;
+    let edge_poles: Vec<V> = (0..n).map(|i| {
+        let s = i as f64/(n-1) as f64;
+        let (x,y) = (60.+40.*s,20.+12.*s);
+        [x,y,net.point(x,y)[2]+if i%2 == 0 { 4e-3 } else { -4e-3 }]
+    }).collect();
+    let inner = n-3;
+    let edge_knots: Vec<f64> = (0..n+4).map(|i| i.saturating_sub(3).min(inner) as f64/inner as f64).collect();
+    let edge = Curve::BSpline(Arc::new(BSpline::new(3,edge_knots,edge_poles).unwrap()));
+    let tol = 1e-6;
+    // the heights' difference along the edge, bisected wherever it changes sign
+    let gap = |t: f64| { let q = edge.point(t); q[2]-net.point(q[0],q[1])[2] };
+    let steps = 40_000;
+    let bisected: Vec<f64> = (0..steps).filter_map(|i| {
+        let (mut a,mut b) = (i as f64/steps as f64,(i+1) as f64/steps as f64);
+        if gap(a)*gap(b) > 0. { return None }
+        for _ in 0..80 { let c = 0.5*(a+b); if (gap(c) < 0.) == (gap(a) < 0.) { a = c } else { b = c } }
+        Some(0.5*(a+b))
+    }).collect();
+    assert!(bisected.len() >= 10,"{bisected:?}");
+    let m = curve_surface(&edge,[0.,1.],&sheet,tol);
+    let Meets::At(found) = &m else { panic!("{m:?}") };
+    assert_eq!(found.len(),bisected.len(),"{found:?} against {bisected:?}");
+    for (&(t,touch),&s) in found.iter().zip(&bisected) {
+        assert!(!touch,"{found:?}");
+        let q = edge.point(t);
+        assert!(cad_kernel::util::space::distance(q,edge.point(s)) <= 1e-5,"at {t}, {q:?}, against {s}");
+        assert!(gap(t).abs() <= 1e-5,"at {t}, {q:?} off the sheet by {}",gap(t));
+    }
+}
+
+/// A rigid motion drawn at random: a uniform turn (a unit quaternion's) and a shift within 80.
+fn rigid(rng: &mut Rng) -> cad_kernel::geom::Rigid {
+    let q = loop {
+        let q: [f64;4] = std::array::from_fn(|_| rng.normal(0.,1.));
+        let n = q.iter().map(|x| x*x).sum::<f64>().sqrt();
+        if n > 1e-3 { break q.map(|x| x/n) }
+    };
+    let [a,b,c,d] = q;
+    let r = [[a*a+b*b-c*c-d*d,2.*(b*c-a*d),2.*(b*d+a*c)],
+             [2.*(b*c+a*d),a*a-b*b+c*c-d*d,2.*(c*d-a*b)],
+             [2.*(b*d-a*c),2.*(c*d+a*b),a*a-b*b-c*c+d*d]];
+    cad_kernel::geom::Rigid {r,t:std::array::from_fn(|_| rng.uniform(-80.,80.))}
+}
+
+/// **A circle touching a torus is read alike at every attitude** (#904 A4): the circle of a gear
+/// member's tool that lies in the plane tangent to a round's tube (`spiral_bevel/hypoid.sv`'s
+/// gear space at a 1.25 mm module, its neighbour's floor against its own round), crossing the
+/// tube's top circle at five degrees, touches the torus twice. Read in the torus's own frame, at
+/// the attitude the pair stood at in a turned frame (the frames as that build read them), and at
+/// sixty attitudes drawn at random, it is the same two touches every time. Beside each touch the
+/// form along the circle is within its rounding of nought, and the run there was proved only by
+/// the form read over the circle's box in the world's axes, a hair wide; at that attitude, and at
+/// five of the sixty, the search read past its boxes and was refused, and the gear's tool with it.
+#[test]
+fn a_circle_touching_a_torus_is_read_alike_at_every_attitude() {
+    let (big,r,radius) = (45.322065756741964,0.3398654201387436,48.644626106265164);
+    let tol = 2.3731259303869316e-7;
+    let tau = std::f64::consts::TAU;
+    // as the turned build read them
+    let circle = Curve::Circle(Frame {o:[-1.2803239594869638,-26.849594237931058,-44.32932290527235],
+        x:[-0.0452664556130041,-0.09305858537837534,0.994631111359187],
+        y:[0.899255191985413,-0.4374243931095727,-1.3877787807814457e-17],
+        z:[0.43507591025419223,0.8944271909999705,0.1034840679350616]},radius);
+    let torus = Surface::Torus(Frame {o:[-6.135431735790421,-24.95767298012664,-43.55346242346488],
+        x:[0.06008808762735902,-0.14351833113384932,0.9878218009103876],
+        y:[-0.8983865393257918,0.42355930945790515,0.11618578798532093],
+        z:[-0.4350759102541926,-0.8944271909999704,-0.10348406793506168]},big,r);
+    // the same in the torus's own frame: the circle in its tube's tangent plane, its centre 5.257
+    // off the axis
+    let own = Curve::Circle(Frame::new([-0.20315237533471897,-5.253248296156846,-r],[0.,0.,-1.],[1.,0.,0.]),radius);
+    let at_home = Surface::Torus(Frame::WORLD,big,r);
+    let touches = |c: &Curve,s: &Surface,label: &str| -> Vec<f64> {
+        let m = curve_surface(c,[0.,tau],s,tol);
+        let Meets::At(roots) = &m else { panic!("{label}: {m:?}") };
+        assert!(roots.len() == 2 && roots.iter().all(|r| r.1),"{label}: {m:?}");
+        for &(t,_) in roots { assert!(s.implicit(c.point(t)).abs() <= tol,"{label}: {t} off the torus") }
+        roots.iter().map(|r| r.0).collect()
+    };
+    touches(&circle,&torus,"as the turned build read them");
+    let home = touches(&own,&at_home,"in the torus's frame");
+    let mut rng = Rng::new(904);
+    for k in 0..60 {
+        let m = rigid(&mut rng);
+        let label = format!("attitude {k}");
+        let moved = own.moved(&m);
+        let found = touches(&moved,&at_home.moved(&m),&label);
+        // (a touch is a double root, placed to the square root of the tolerance)
+        for (&x,&y) in found.iter().zip(&home) {
+            let off = cad_kernel::util::space::distance(moved.point(x),moved.point(y));
+            assert!(off <= 2.*tol.sqrt(),"{label}: {found:?} against {home:?}, {off} apart");
+        }
+    }
+}
