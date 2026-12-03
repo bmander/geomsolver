@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A point is read in or out of a face by where it lies, whatever was read before**
+  (`Located::face_place`, #1038): its foot on the face's surface is Newton's from the parameters
+  in hand where that lies on the point, else the nearest of it, the surface's foot read cold
+  (`Surface::inverse_cold`, crate-private) and Newton's from a grid over the face's parameters, so
+  no warm start of a search reaches a place. Beside a wall's fold a point of its face 24 tolerances
+  inside the fold rail was read out of it — Newton from the rail's point stalls there — and a
+  point of the hypoid's flank read in or out by what the thread had read before.
+  `Surface::foot_from` takes a swept section's foot by Newton from the hint alone, as a sheet's
+  and a wall's.
 - **A loft face whose rails are splines is written on the rails' own poles** (`step::blend_net`):
   a blend of lines and B-splines is `Σ Nᵢ(u) carry_v((1 − v) Pᵢ + v Qᵢ)`, so its STEP net is the
   rails' knots and poles along `u`, exactly, and each pole's path along `v` — two rows for a slide,
@@ -97,12 +106,26 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   parallel (`Curve::Parallel`) and its side the ruled `Blend` between two sections — the drafted
   surface itself, not an ellipse with its semi-axes grown. It was refused, the curve "not
   drafted".
-
 - **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
   where the march along both normals was refused as nearly touching is marched in both surfaces'
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each
   other (radii 2 and 5.5, a loop 0.015 across met at 0.08°) were refused ("their meeting is
   ill-conditioned there").
+- **A crossing of a general sweep's walls beside a rail it cannot be told from ends on the rail,
+  where that holds** (`swept::general`, #1038): toward the corner it is born at, the walls meet so
+  shallowly that a point within the tolerance of both stands anywhere within `tol / sine` of their
+  meeting, and an edge of either wall lying on the other there is that meeting again. The crossing
+  is kept to a point standing in both walls' faces, ended by a chord on the point where that edge
+  leaves the other wall, and run on to the corner along the edge, so both faces part at a vertex
+  they share — taken only where the chord, the edge's stretch and that point read on both walls
+  and in both walls' faces as the trim reads them, each wall read on its faces' own sheet; else
+  the crossing is carried on to the corner as before. What it gives is a tolerant merge, not the
+  exact topology: at the hypoid's toe the last 1.46e-2 before the corner is handed to the fan's
+  rail, and a sliver of the fan's face up to about 430 tolerances across, between that rail and
+  the walls' exact meeting, is dropped (the exact topology is #1039). The hypoid gear's tooth space
+  cut by its pinion was refused in the test profile ("the boundary is open along a rim edge") and
+  in release with a fold root's arithmetic reordered ("a family's pieces do not close"); without
+  the rule it is still refused with the fold root moved by 0, +1 or −8 ulps of its reach.
 - **A meeting marched in both surfaces' parameters keeps to a few degrees' turn a step**: a loop
   smaller than its longest step was marched round twice and its hole cut twice from each face's
   area.

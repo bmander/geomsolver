@@ -705,6 +705,10 @@ impl Blend {
         let q = self.carry.at(p,v);
         (q,self.carry.dir(pu,v),add(self.carry.dir(sub(b,a),v),self.carry.rate(q)))
     }
+    /// **`inverse` read cold** (#1038): as `inverse`, from no foot this thread found before — the
+    /// foot a function of `p` and the patch alone, what a place is decided from
+    /// (`query::Located::face_place`).
+    pub(crate) fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
     /// The parameters of the point of the patch nearest `p`: Gauss–Newton from the last foot this
     /// thread found on it where that settles near `p` (a mesh asks of one corner after the next, as
     /// of a face family's wall); else from the nearest of a grid, `v` held to `[0, 1]` and `u` too
@@ -712,12 +716,16 @@ impl Blend {
     /// each turn, so beside the grid each `u`'s point is tried where the screw turns it to face `p`
     /// (`turned_to`): a grid spaced along `v` alone would start on the next turn of a coil as
     /// readily as on its own.
-    pub fn inverse(&self,p: V) -> Uv {
+    pub fn inverse(&self,p: V) -> Uv { self.inverse_from(p,true) }
+    /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
+    /// foot found before and keeping none otherwise (`inverse_cold`).
+    fn inverse_from(&self,p: V,warmed: bool) -> Uv {
         let key = self as *const Blend as usize;
+        let last = || if warmed { crate::util::warm::get(crate::util::warm::Kind::Blend,key) } else { None };
         // a build past its budget searches no further (#780 R3): the last foot found, or the patch's
         // middle, stands for it, and the build is refused by its budget whatever it makes of it
         if !crate::util::meter::charge(crate::util::meter::Stage::Inverse,1,|| (p,"a swept sheet's inverse".into())) {
-            return crate::util::warm::get(crate::util::warm::Kind::Blend,key).unwrap_or([0.5,0.5])
+            return last().unwrap_or([0.5,0.5])
         }
         // a level circle's sheet is read level with `p` first: a sheet thinner than the warm start's
         // reach (a round rim screwed a short lead) has its other side within it
@@ -731,10 +739,10 @@ impl Blend {
         // wrong stretch within the warm start's reach (on the leaning torus's sheet, 1.5e-2 off a
         // point of its own rim)
         if let Some(uv) = self.carried_uv(p) { return uv }
-        let warm = crate::util::warm::get(crate::util::warm::Kind::Blend,key).map(|f| self.newton(p,f))
+        let warm = last().map(|f| self.newton(p,f))
             .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
         let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
-        crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv);
+        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
         uv
     }
     /// **`inverse` for a fitted section carried by its own carry, off the motion's invariants** (#880
@@ -1743,7 +1751,8 @@ impl Surface {
     /// How far its two rates stand from running together at `uv`: `|S_u × S_v|` over `|S_u| |S_v|`,
     /// the sine of the angle between them. Nought along a swept sheet's fold, the fold point's path,
     /// and below `NEAR_FOLD` beside it.
-    pub(crate) fn area_factor(&self,uv: Uv) -> f64 { let (_,su,sv) = self.d1(uv); norm(cross(su,sv))/(norm(su)*norm(sv)).max(1e-300) }
+    #[doc(hidden)]
+    pub fn area_factor(&self,uv: Uv) -> f64 { let (_,su,sv) = self.d1(uv); norm(cross(su,sv))/(norm(su)*norm(sv)).max(1e-300) }
     /// The parameters of the surface point nearest `p`, `u` within its period where periodic
     /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a
     /// point on the surface this is exact to rounding; off it, the foot of the normal through it
@@ -1752,10 +1761,13 @@ impl Surface {
     /// Newton where that lands on the surface (within a millionth of the patch's own size,
     /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
     /// foot need not be the nearest. Any other surface's in closed form as ever.
-    /// A B-spline sheet's foot of `p` found by Newton from `hint` alone (a local search: the
-    /// nearest foot where the hint is nearest it), or none where it does not settle.
-    pub(crate) fn foot_from(&self,p: V,hint: Uv) -> Option<Uv> {
+    /// A B-spline sheet's, a wall's or a swept section's foot of `p` found by Newton from `hint`
+    /// alone (a local search: the nearest foot where the hint is nearest it), or none where it does
+    /// not settle.
+    #[doc(hidden)]
+    pub fn foot_from(&self,p: V,hint: Uv) -> Option<Uv> {
         match self { Surface::BSpline(_,n) => net_newton(n,p,hint),Surface::Family(_,w) => Some(w.newton(p,hint)),
+            Surface::Blend(_,b) => Some(b.newton(p,hint)),
             Surface::Affine(m) => Some(m.foot(p,|| hint)),
             Surface::Offset(_,n,_) => continued_foot(n,p,hint),
             _ => Some(self.inverse_near(p,hint)) }
@@ -1873,6 +1885,17 @@ impl Surface {
         let (u,rho) = (if x == 0. && y == 0. { 0. } else { wrap(y.datan2(x)) },x.dhypot(y));
         let nearer = self.across(rho,z);
         [Some(self.meridian_foot(u,rho,z,nearer)),Some(self.meridian_foot(u,rho,z,!nearer))]
+    }
+    /// **`inverse` read cold** (#1038): a sheet's (its search), a wall's and a swept section's
+    /// foot from no foot this thread found before, a function of `p` and the surface alone; any
+    /// other surface's `inverse`, which keeps none.
+    pub(crate) fn inverse_cold(&self,p: V) -> Uv {
+        match self {
+            Surface::BSpline(_,n) => net_search(n,p,false),
+            Surface::Family(_,w) => w.inverse_cold(p),
+            Surface::Blend(_,b) => b.inverse_cold(p),
+            _ => self.inverse(p),
+        }
     }
     pub fn inverse(&self,p: V) -> Uv {
         let f = self.frame();

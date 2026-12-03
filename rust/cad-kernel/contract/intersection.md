@@ -268,6 +268,27 @@ far a chord strays at most. Its winding says inside only for a point clear of ev
 than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
 `reading`: a piece's inner points, a hole's host).
 
+## A place is read from no warm start: a point is in or out of a face by where it lies, whatever was read before
+
+**Gate:** `swept_general::a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before`.
+
+**A place is read from no warm start** (#1038, `Located::face_place`, `Located::uv`,
+`query::on_bounded`): a point's foot on a face's surface is Newton's from the parameters in hand
+(the face's middle, or the nearest edge's point) where that stands within the tolerance of it; else
+the nearest of that, the foot in hand and the surface's own foot read cold
+(`Surface::inverse_cold`: a wall's, a swept section's and a sheet's search from no foot found
+before), taken on by Newton from where it stops while it comes nearer; and, where that is still off
+the point at a foot where the surface's rates run parallel (its area factor within `HALF_READ` of
+nought, a fold's or a pinch's), the nearest of it and of Newton's from each point of a 7×7 grid
+over the face's parameters, each taken on likewise — the first among equals. (Off the surface at a
+regular foot, that foot is the point's.) So a point is read in or out of a face by where it lies,
+whatever the thread read before: beside a wall's fold, Newton from the fold rail's own point stalls
+there (the rates parallel) and was accepted within a millionth of the wall's size, the side then
+read by rounding, and the wall's warm inverse read one point of the hypoid's flank in its face or
+out of it by what was asked before (the gate: the exact meeting of the toe's fan and flank, 4
+tolerances and more inside both faces, read in both cold and after the flank's inverse is asked
+elsewhere; before, read out 24 and 4 tolerances inside the fold rail).
+
 ## Two circles in one plane meet as far apart as they stand
 
 **Gate:** `brep_lobes::two_circles_overlapping_a_few_tolerances_cross_twice`; in the solver's suite

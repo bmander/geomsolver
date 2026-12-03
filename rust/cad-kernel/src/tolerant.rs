@@ -68,7 +68,7 @@ pub(crate) fn one_surface(a: &Surface,box_a: Box3,b: &Surface,box_b: Box3,tol: f
 pub const ON_CURVE: f64 = 8.;
 
 /// A root met flatly is the crossing within this many tolerances of the surface along its edge.
-pub(crate) const FLAT: f64 = 16.;
+pub const FLAT: f64 = 16.;
 
 /// The least sine of the angle two surfaces meet at that `on_meeting` widens its reach for: below
 /// it, a point near both is read no farther than at it.
@@ -76,7 +76,7 @@ pub(crate) const LEAST_SINE: f64 = 1e-4;
 
 /// How far off the curve two surfaces meet in, at an angle whose sine is `sine`, a point within
 /// `tol` of both may stand, and still be a point of it.
-pub(crate) fn on_meeting(tol: f64,sine: f64) -> f64 { ON_CURVE*tol/sine.max(LEAST_SINE) }
+pub fn on_meeting(tol: f64,sine: f64) -> f64 { ON_CURVE*tol/sine.max(LEAST_SINE) }
 
 /// **The least sine of a turn at which two meetings are told apart** (#962): a round tangent to
 /// one face meets a curved face of `radius`, turned `θ` from it, at their corner and again
