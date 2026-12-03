@@ -1149,12 +1149,43 @@ impl Enclosed<2> for Surface {
             Surface::BSpline(_,n) => n.enclose([u,v]),
             Surface::Family(_,w) => w.enclose([u,v]),
             Surface::Offset(_,n,d) => offset_enclosed(n,*d,[u,v]),
+            // a conic's tube in closed form on the conic's own frame, its plane's normal the tube's
+            // either way; about any other curve nothing is known
+            Surface::Tube(f,c,r) => {
+                let (h,ab) = match **c { Curve::Circle(h,a) => (h,[a,a]),Curve::Ellipse(h,a,b) => (h,[a,b]),_ => return Patch::ANY };
+                let along = crate::util::space::dot(h.z,f.z);
+                if (along.abs()-1.).abs() > 1e-12 { return Patch::ANY }
+                tube_enclosed(&h,ab,along.signum(),*r,[uv,vv])
+            }
             Surface::Affine(m) => {
                 let e = m.of.enclose([u,v]);
                 Patch {at:affine_point(&m.map,e.at),d:e.d.map(|d| affine_vector(&m.map,d)),proved:e.proved}
             }
         }
     }
+}
+
+/// **A tube about a conic over a box** (`Surface::Tube`): the conic `(a cos u, b sin u)` on the
+/// frame `h`, the tube's plane's normal `σ z` (`σ` ±1), its normal in the plane `σ (b cos u, a sin
+/// u) / L` with `L = √(a² sin² u + b² cos² u)` the conic's speed, and that normal's rate by the
+/// quotient's, `L' = (a² − b²) sin u cos u / L`; the point `C + r (cos v n + sin v σ z)` and its
+/// partials as `geom::tube_d1` reads them. Nothing known where the speed may be nought.
+fn tube_enclosed(h: &Frame,[a,b]: [f64;2],sigma: f64,r: f64,[u,v]: [Iv;2]) -> Patch<2> {
+    let ((s,c),(sv,cv)) = (u.sin_cos(),v.sin_cos());
+    let (a,b,r,sg,zero) = (Iv::point(a),Iv::point(b),Iv::point(r),Iv::point(sigma),Iv::point(0.));
+    // (`a² sin² u + b² cos² u` read as `b² + (a² − b²) sin² u`: over a box holding both a quarter
+    // turn and a half, where each square is nought, the sum would read its least as nought, rounded
+    // below it)
+    let len = (b*b+(a*a-b*b)*s.square()).sqrt();
+    if !(len.lo() > 0.) { return Patch::ANY }
+    let dlen = (a*a-b*b)*s*c/len;
+    let n = [sg*b*c/len,sg*a*s/len];
+    let dn = [sg*(-(b*s)/len-b*c*dlen/(len*len)),sg*(a*c/len-a*s*dlen/(len*len))];
+    let (rc,rs) = (r*cv,r*sv);
+    let at = [a*c+rc*n[0],b*s+rc*n[1],rs*sg];
+    let du = [-(a*s)+rc*dn[0],b*c+rc*dn[1],zero];
+    let dv = [-(rs*n[0]),-(rs*n[1]),rc*sg];
+    Patch {at:frame_at(h,at),d:[frame_dir(h,du),frame_dir(h,dv)],proved:true}
 }
 
 /// **A sheet's offset over a box** (`Surface::Offset`, `S + d N`): the sheet's point, and its unit

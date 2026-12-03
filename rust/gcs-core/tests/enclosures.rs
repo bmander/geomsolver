@@ -197,6 +197,7 @@ pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
         ("a cone",Surface::Cone(f,1.5,0.4),[[0.,TAU],[-2.,3.]]),
         ("a ball",Surface::Sphere(f,2.),[[0.,TAU],[-FRAC_PI_2,FRAC_PI_2]]),
         ("a torus",Surface::Torus(f,3.,1.),[[0.,TAU],[0.,TAU]]),
+        ("a tube about an ellipse",Surface::Tube(f,Arc::new(Curve::Ellipse(f,4.,2.5)),1.),[[0.,TAU],[0.,TAU]]),
         ("an extrusion",Surface::Extrusion(Frame::WORLD,Arc::new(profile)),[[0.,2.],[-1.,2.]]),
         ("a revolution",Surface::Revolution(Frame::WORLD,Arc::new(meridian)),[[0.,TAU],[0.,1.]]),
         ("a turned contact's revolution",Surface::Revolution(Frame::WORLD,Arc::new(turned)),[[0.,TAU],[-1.,1.]]),

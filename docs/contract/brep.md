@@ -1120,8 +1120,22 @@ about its axis, of radii `2r` and `r` — the lone round ends level with the pai
 the pair ends square to its spine at the torus's meridian, and the shared face keeps the torus's
 foot, the circle of radius `2r` about the lone axis; the torus's patch is bounded by four circles,
 each a line of its parameters. Where the lone round's faces lean to the shared face (a drafted
-boss) the pair's ball runs on a pipe round an ellipse, which no kernel surface is, and the corner is
-refused by name. Every edge is shared by construction and every pcurve written exactly (a line in a
+boss, #1076) the pair's ball's centre runs `r` off the shared face and `2r` from the leaning axis,
+on the ellipse that plane cuts the cylinder of radius `2r` about it in (semi-axes `2r` and
+`2r / cos ψ`, `ψ` the axis's lean), and the ball rolls on the **pipe of radius `r` about that
+ellipse** (`Surface::Tube`, exact: `C(u) + r (cos v n(u) + sin v z)`, its point, partials, normal,
+foot and signed distance in closed form; about a circle the same parameters' torus, which
+`Surface::tube` makes it, so a square boss is unchanged to the bit). The pair's spines end tangent
+to the ellipse, where the centre's distance to the shared face and to the lone axis are both met,
+square to the spine; the lone round ends on the plane through the corner ball's centre that halves
+the ellipse radially onto the cylinder (normal `2n − (n·d) d`, `d` the axis, `n` the shared face's
+normal), its end that cylinder's section there; the shared face keeps the pipe's foot, the ellipse
+moved `r` onto it, a line `v` constant. The patch is bounded by those four conics, each inverted
+exactly onto the pipe. Its regularity is the corner's admission: the ellipse bends tightest at
+`(2r)² / (2r / cos ψ) = 2r cos ψ`, which the pipe's `r` stays under while `ψ < 60°`; at 60° and past
+it the pipe folds on itself and the corner is refused by name. A pipe face is written to STEP as a
+net fitted over its own parameters (`step::tube_net`, within `FIT`).
+Every edge is shared by construction and every pcurve written exactly (a line in a
 plane's or a cylinder's parameters, a great circle's ends on the sphere, a conic's ends inverted on
 the cylinder or the plane it lies on), so the cube of brep-bench's case is built and checked in a
 fifth of a millisecond, where rolling each edge and cutting each piece and corner cell took seconds
@@ -1140,7 +1154,15 @@ mitred twice and run out twice; a triangular prism's two top edges mitred at its
 aslant, each run-out taking the moment `cot α` times; a hexagonal boss's foot mitred round its six
 convex uprights, the moment added; a pocket's floor mitred into its sharp corners; a square boss's
 uprights and foot, and a pocket's uprights and rim, meeting on tori, their fill turned round the
-corners by Pappus; and the refusals.
+corners by Pappus; a drafted boss's and a drafted pocket's meeting on pipes, every pipe edge the
+pipe's at its pcurve's parameters and tangent to its neighbour across it, their volume to 1e-9
+against the rolling ball's own fill — below the ball's centre the inside of the inner parallels of
+the centres' curve (Steiner's, area `A − P w + π w²`), above it the boss less the upright rounds'
+corners, a quarter of the centre curve's — which at no draft is the tori's Pappus volume; NIST
+CTC-02's drafted shell rounded in one call; a corner whose pipe would fold refused; and the
+refusals. `tubes` holds the pipe to its definition: about a circle the torus to rounding, about an
+ellipse each point `r` off it square to it, its foot and distance exact, grown a pipe, moved,
+scaled and reflected, and written within the fit.
 `Brep::bounds` encloses (issue #59; through-prism cutters, tool culls): `Curve::bounds` exact for
 lines and conics, the poles reaching a B-spline's range, a trace by its measured sagitta; a face bulges
 past its edges only off a `ruled` surface (`Surface::bounds_over`: meridians at each axis's

@@ -259,6 +259,7 @@ fn surface(s: &Surface) -> Result<Json,String> {
         Surface::Affine(m) => object([("kind","affine".into()),("map",affine(&m.map)),("of",surface(&m.of)?)]),
         Surface::Family(f,w) => with("family",f,vec![("sheet",shared(w))]),
         Surface::Offset(..) => return Err("sweep dump: an offset read by its signed distance is no face's surface".into()),
+        Surface::Tube(f,c,r) => with("tube",f,vec![("curve",curve(c)?),("r",(*r).into())]),
     })
 }
 fn rsurface(j: &Json) -> Result<Surface,String> {
@@ -271,6 +272,7 @@ fn rsurface(j: &Json) -> Result<Surface,String> {
         "cone" => Surface::Cone(f,num(j,"r")?,num(j,"angle")?),
         "sphere" => Surface::Sphere(f,num(j,"r")?),
         "torus" => Surface::Torus(f,num(j,"big")?,num(j,"r")?),
+        "tube" => Surface::Tube(f,Arc::new(rcurve(field(j,"curve")?)?),num(j,"r")?),
         "extrusion" => Surface::Extrusion(f,Arc::new(rcurve(field(j,"curve")?)?)),
         "revolution" => Surface::Revolution(f,Arc::new(rcurve(field(j,"curve")?)?)),
         "blend" => Surface::Blend(f,Arc::new(rblend(field(j,"blend")?)?)),

@@ -2002,6 +2002,7 @@ pub fn domain(surface: &Surface) -> Option<[[f64;2];2]> {
         Surface::Family(_,w) => Some([[0.,1.],w.span()]),
         Surface::Affine(m) => domain(&m.of),
         Surface::Offset(_,n,_) => Some(n.domain()),
+        Surface::Tube(_,c,_) => Some([curve_domain(c)?,[0.,TAU]]),
         Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Extrusion(..) => None,
     }
 }

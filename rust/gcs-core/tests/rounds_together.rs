@@ -7,7 +7,7 @@
 use crate::brep::{block,poly,total_area};
 use crate::common::rounds::{kinds,mitred,root_ring,square_run};
 use gcs_core::brep::boolean::{combined,Op};
-use gcs_core::brep::build::{prism,Profile};
+use gcs_core::brep::build::{drafted,prism,Profile};
 use gcs_core::brep::geom::{tolerance,Rigid,V};
 use gcs_core::space::{dot,sub};
 use gcs_core::brep::props::volume;
@@ -286,6 +286,239 @@ fn a_pockets_rounded_uprights_and_rim_meet_on_tori() {
     assert_eq!(kinds(&round).get("torus"),Some(&4));
     let want = (a+10.)*(b+10.)*10.-d*(a*b-(4.-PI)*r*r)-run_round(2.*(a-2.*r)+2.*(b-2.*r),r);
     close("the pocketed block's volume",volume(&round),want);
+}
+
+/// **The ball's fill integrated, a drafted boss's** (#1076): the volume a boss adds to the plane it
+/// stands on, `w × l` there and `H` high, its sides drafted `δ` in, its uprights rounded `r` and its
+/// foot rounded `r` — read off the rolling ball's own definition, nothing the kernel builds. The
+/// foot's balls rest on the plane against the boss, their centres at `z = r` round the closed
+/// convex curve `L`: each side's plane moved `r` out (a line), and round each corner the points `2r`
+/// from the upright round's axis — the ellipse of semi-axes `2r` and `2r / cos ψ`, `ψ` the axis's
+/// lean — between where the lines touch it. Below `z = r` the solid's section is what no ball
+/// reaches, the inside of `L`'s inner parallel at the ball's half-width there `w = √(r² − (r −
+/// z)²)`, of area `A_L − P_L w + π w²` (Steiner's, `L` convex and bending no tighter than `w`);
+/// so that slab is `r A_L − (π r²/4) P_L + 2π r³/3`. Above it the section is the boss's, its
+/// rectangle less a corner the upright round leaves at each corner — `L`'s corner halved about the
+/// axis, a quarter of its area. Each corner is the polygon from the ellipse's centre to its two
+/// touches and the lines' corner, less the ellipse's sector between the touches; the ellipse's arc
+/// is read by a rule (Simpson's, 4096 panels).
+///
+/// Steiner's section is the solid's only where the ball's foot runs below the boss's contact:
+/// where the side leans, the ball touches it `r sin δ` below its centre, and between there and the
+/// centre's height the gap between the ball and the side is open, not fill. That gap is taken off,
+/// in each plane square to `L` through its point `C`: the points `ρ > r` from `C` at a depression
+/// `φ` from level inward, under the contact's, out to where the ray meets the rounded boss, swept
+/// along `L` with the volume element `ρ (1 − κ ρ cos φ) dρ dφ ds` (`κ` `L`'s bend). Along a side it
+/// is `(r²/2)(tan δ − δ)` per length; round a corner it is integrated (Simpson's again), the ray
+/// meeting the boss where it comes within `r` of the wedge the planes `r` in from both sides bound.
+fn drafted_boss_fill(w: f64,l: f64,h: f64,draft: f64,r: f64) -> f64 {
+    let (t,s) = (draft.tan(),1./draft.cos());
+    let (hx,hy) = (w/2.,l/2.);
+    // `L`'s lines, and its corner's ellipse: its centre the axis at `z = r`, the planes `r` in from
+    // both sides meeting there; its semi-axes along the diagonal (the axis leans along it) and
+    // across it, and the parameters where it touches each line
+    let (xs,ys) = (hx+r*s-r*t,hy+r*s-r*t);
+    let c = [hx-r*s-r*t,hy-r*s-r*t];
+    let (a1,a2) = (2.*r*(1.+2.*t*t).sqrt(),2.*r);
+    let k = std::f64::consts::FRAC_1_SQRT_2;
+    let e = |th: f64| [c[0]+(a1*th.cos()+a2*th.sin())*k,c[1]+(a1*th.cos()-a2*th.sin())*k];
+    let (tx,ty) = (a2.atan2(a1),-a2.atan2(a1));
+    let (qx,qy) = (e(tx),e(ty));
+    assert!((qx[0]-xs).abs() <= 1e-12*xs && (qy[1]-ys).abs() <= 1e-12*ys,"the ellipse touches `L`'s lines");
+    let polygon = [c,qy,[xs,ys],qx];
+    let shoelace: f64 = (0..4).map(|i| { let (p,q) = (polygon[i],polygon[(i+1)%4]); p[0]*q[1]-p[1]*q[0] }).sum::<f64>()/2.;
+    let corner = shoelace.abs()-a1*a2/2.*(tx-ty);
+    let n = 4096;
+    let speed = |th: f64| (a1*a1*th.sin().powi(2)+a2*a2*th.cos().powi(2)).sqrt();
+    let arc = (tx-ty)/(3.*n as f64)*(0..=n).map(|i| {
+        let wt = if i == 0 || i == n { 1. } else if i%2 == 1 { 4. } else { 2. };
+        wt*speed(ty+(tx-ty)*i as f64/n as f64)
+    }).sum::<f64>();
+    let area = 4.*xs*ys-4.*corner;
+    let perimeter = 4.*qx[1]+4.*qy[0]+4.*arc;
+    let slab = r*area-PI*r*r/4.*perimeter+2.*PI*r*r*r/3.;
+    let gap = 4.*(qx[1]+qy[0])*r*r/2.*(t-draft)+4.*corner_gap(hx,hy,draft,r,c,[a1,a2],[ty,tx]);
+    // the boss over `z = r`: `4 ∫ (hx − z t)(hy − z t) dz`, less its four corners
+    let rect = |z: f64| 4.*(hx*hy*z-(hx+hy)*t*z*z/2.+t*t*z*z*z/3.);
+    slab-gap+rect(h)-rect(r)-(h-r)*corner
+}
+
+/// The gap between the foot's ball and the upright round above where they touch, round one corner
+/// (`drafted_boss_fill`): over `L`'s ellipse from `θ0` to `θ1`, in each plane square to it, the
+/// points beyond the ball and inward of it at a depression under the contact's, out to the rounded
+/// boss.
+fn corner_gap(hx: f64,hy: f64,draft: f64,r: f64,c: [f64;2],[a1,a2]: [f64;2],[t0,t1]: [f64;2]) -> f64 {
+    let (cd,sd) = (draft.cos(),draft.sin());
+    let k = std::f64::consts::FRAC_1_SQRT_2;
+    let (m,w) = ([k,k,0.],[k,-k,0.]);
+    // the wedge the planes `r` in from the two sides bound, and the axis they meet along
+    let planes = [([cd,0.,sd],hx*cd-r),([0.,cd,sd],hy*cd-r)];
+    let at = [c[0],c[1],r];
+    let t = draft.tan();
+    let d = { let n = (1.+2.*t*t).sqrt(); [-t/n,-t/n,1./n] };
+    let wedge = |q: V| -> f64 {
+        let s = planes.map(|(a,b)| dot(a,q)-b);
+        if s[0] <= 0. && s[1] <= 0. { return 0. }
+        for i in 0..2 {
+            let (a,_) = planes[i];
+            let p = [q[0]-s[i]*a[0],q[1]-s[i]*a[1],q[2]-s[i]*a[2]];
+            let (o,b) = planes[1-i];
+            if s[i] > 0. && dot(o,p)-b <= 0. { return s[i] }
+        }
+        let e = sub(q,at);
+        let along = dot(e,d);
+        (dot(e,e)-along*along).sqrt()
+    };
+    let simpson = |n: usize,f: &dyn Fn(f64) -> f64| -> f64 {
+        (0..=n).map(|i| (if i == 0 || i == n { 1. } else if i%2 == 1 { 4. } else { 2. })*f(i as f64/n as f64))
+            .sum::<f64>()/(3.*n as f64)
+    };
+    let across = |th: f64| -> f64 {
+        let (cs,sn) = (th.cos(),th.sin());
+        let p = [at[0]+(a1*cs*m[0]+a2*sn*w[0]),at[1]+(a1*cs*m[1]+a2*sn*w[1]),r];
+        let speed = (a1*a1*sn*sn+a2*a2*cs*cs).sqrt();
+        let bend = a1*a2/speed.powi(3);
+        let out = [(a2*cs*m[0]+a1*sn*w[0])/speed,(a2*cs*m[1]+a1*sn*w[1])/speed,0.];
+        // the contact: square from the centre toward the upright round's axis
+        let e = sub(at,p);
+        let foot = sub(e,[d[0]*dot(e,d),d[1]*dot(e,d),d[2]*dot(e,d)]);
+        let contact = (-foot[2]).atan2(-dot(foot,out));
+        let ray = |phi: f64| -> f64 {
+            let dir = [-out[0]*phi.cos(),-out[1]*phi.cos(),-phi.sin()];
+            let q = |rho: f64| [p[0]+rho*dir[0],p[1]+rho*dir[1],p[2]+rho*dir[2]];
+            let (mut lo,mut hi) = (r,2.*r);
+            for _ in 0..80 { let mid = 0.5*(lo+hi); if wedge(q(mid)) > r { lo = mid } else { hi = mid } }
+            let rho = 0.5*(lo+hi);
+            let cut = |x: f64| x*x/2.-bend*phi.cos()*x*x*x/3.;
+            cut(rho)-cut(r)
+        };
+        speed*contact*simpson(64,&|s| ray(contact*s))
+    };
+    (t1-t0)*simpson(64,&|s| across(t0+(t1-t0)*s))
+}
+
+/// Each tube's face as built: every point of each of its edges is the tube's at that use's
+/// parameters (`Pcurve::at`, its ends inverted), and its face across that edge is tangent to it
+/// there — the plane its foot stands on, the cylinders its pair and its lone round end on.
+fn tubes_meet_smoothly(b: &Brep) -> usize {
+    let uses = b.uses();
+    let bar = 1e-12*b.size();
+    let mut tubes = 0;
+    for (fi,f) in b.faces.iter().enumerate().filter(|(_,f)| f.surface.kind() == "tube") {
+        tubes += 1;
+        for c in f.loops.iter().flatten() {
+            let ed = &b.edges[c.edge as usize];
+            let other = uses[c.edge as usize].iter().map(|u| u.0).find(|&g| g != fi).expect("an edge between two faces");
+            for k in 0..=8 {
+                let t = ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/8.;
+                let p = ed.point(t,&b.vertices);
+                let uv = c.pcurve.at(t,ed,&f.surface,&b.vertices);
+                let off = gcs_core::space::distance(f.surface.point(uv),p);
+                assert!(off <= bar,"the tube's point at its use's parameters stands {off:e} off its edge");
+                let (n,m) = (f.surface.gradient(p),b.faces[other].surface.gradient(p));
+                let kink = gcs_core::space::norm(gcs_core::space::cross(n,m));
+                assert!(kink <= 1e-9,"the tube meets `{}` at {kink:e} rad",b.faces[other].name);
+            }
+        }
+    }
+    tubes
+}
+
+/// **A drafted boss's rounded uprights and foot meet on tubes** (issue #1076): the boss's sides lean
+/// 3°, so each upright round's axis leans, and the foot's ball, `r` off the plate and `2r` from that
+/// axis, runs round it on an ellipse — the corner the tube of radius `r` about it, meeting the plate,
+/// the foot's rounds and the upright's round tangent along each of its four edges, each of them its
+/// own at its use's parameters. The volume is the plate's and the ball's fill integrated
+/// (`drafted_boss_fill`); and at no draft the same call builds the tori of the square boss.
+#[test]
+fn a_drafted_bosss_rounded_uprights_and_foot_meet_on_tubes() {
+    let (a,h,r,draft) = (12.,8.,2.,3f64.to_radians());
+    let square = Profile {names:vec![],origin:[0.,0.,5.],normal:[0.,0.,1.],
+        loops:vec![poly(&[[-a/2.,-a/2.,5.],[a/2.,-a/2.,5.],[a/2.,a/2.,5.],[-a/2.,a/2.,5.]])]};
+    let boss = drafted(&square,0.,h,draft).unwrap();
+    let plated = combined(&block([-20.,-20.,0.],[20.,20.,5.]),&boss,Op::Union,0.).unwrap();
+    let edges = edges_where(&plated,|q| q[2] > 5.+1e-9 && q[2] < 5.+h-1e-9 && q[0].abs() < 19.
+        || (q[2]-5.).abs() < 1e-9 && q[0].abs() < a/2.+1e-9 && q[1].abs() < a/2.+1e-9);
+    assert_eq!(edges.len(),8);
+    let round = rounded(&plated,&edges,r,tolerance(plated.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round).get("tube"),Some(&4));
+    assert_eq!(kinds(&round).get("torus"),None);
+    assert_eq!(tubes_meet_smoothly(&round),4);
+    let want = 40.*40.*5.+drafted_boss_fill(a,a,h,draft,r);
+    assert!((volume(&round)-want).abs() <= 1e-9*want,"the drafted boss's volume {} against {want} ({:e})",volume(&round),
+        (volume(&round)-want)/want);
+    // the reference, at no draft, the square boss's closed form
+    let square = h*(a*a-(4.-PI)*r*r)+run_round(4.*(a-2.*r),r);
+    close("the fill integrated at no draft",drafted_boss_fill(a,a,h,0.,r),square);
+}
+
+/// **A drafted pocket's rounded uprights and rim meet on tubes**: the pocket's walls lean 3° out
+/// toward its rim, each concave upright round's axis with them, and the rim's ball runs round it on
+/// an ellipse. The block loses the pocket's void as it stands rounded: the void is the drafted
+/// boss of the opening, standing down from the top, its uprights rounded convex and its foot (the
+/// rim) concave (`drafted_boss_fill`).
+#[test]
+fn a_drafted_pockets_rounded_uprights_and_rim_meet_on_tubes() {
+    let (hx,hy,d,r,draft) = (8.,5.,6.,2.,3f64.to_radians());
+    let (gx,gy) = (hx+2.*draft.tan(),hy+2.*draft.tan());
+    let opening = Profile {names:vec![],origin:[0.,0.,12.],normal:[0.,0.,-1.],
+        loops:vec![poly(&[[-gx,-gy,12.],[-gx,gy,12.],[gx,gy,12.],[gx,-gy,12.]])]};
+    let cutter = drafted(&opening,0.,2.+d,draft).unwrap();
+    let pocket = combined(&block([-15.,-12.,0.],[15.,12.,10.]),&cutter,Op::Cut,0.).unwrap();
+    let edges = edges_where(&pocket,|q| q[2] > 10.-d+1e-9 && q[2] < 10.-1e-9 && q[0].abs() < 14.
+        || (q[2]-10.).abs() < 1e-9 && q[0].abs() < hx+1e-9 && q[1].abs() < hy+1e-9);
+    assert_eq!(edges.len(),8);
+    let round = rounded(&pocket,&edges,r,tolerance(pocket.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round).get("tube"),Some(&4));
+    assert_eq!(tubes_meet_smoothly(&round),4);
+    let want = 30.*24.*10.-drafted_boss_fill(2.*hx,2.*hy,d,draft,r);
+    assert!((volume(&round)-want).abs() <= 1e-9*want,"the drafted pocket's volume {} against {want} ({:e})",volume(&round),
+        (volume(&round)-want)/want);
+}
+
+/// **What a tube cannot close is still refused by name**: an upright leaning 60° or more from the
+/// face its foot stands on, about which the ball's ellipse bends tighter than the ball (the tube
+/// would fold on itself).
+#[test]
+fn a_corner_whose_tube_would_fold_is_refused() {
+    let (a,h,r,draft) = (40.,4.,1.,52f64.to_radians());
+    let square = Profile {names:vec![],origin:[0.,0.,5.],normal:[0.,0.,1.],
+        loops:vec![poly(&[[-a/2.,-a/2.,5.],[a/2.,-a/2.,5.],[a/2.,a/2.,5.],[-a/2.,a/2.,5.]])]};
+    let boss = drafted(&square,0.,h,draft).unwrap();
+    let plated = combined(&block([-30.,-30.,0.],[30.,30.,5.]),&boss,Op::Union,0.).unwrap();
+    let edges = edges_where(&plated,|q| q[2] > 5.+1e-9 && q[2] < 5.+h-1e-9 && q[0].abs() < 29.
+        || (q[2]-5.).abs() < 1e-9 && q[0].abs() < a/2.+1e-9 && q[1].abs() < a/2.+1e-9);
+    assert_eq!(edges.len(),8);
+    let why = rounded(&plated,&edges,r,tolerance(plated.size())).unwrap_err();
+    assert!(why.contains("folding on itself"),"{why}");
+}
+
+/// **NIST CTC-02's shell rounded in one call** (#1076; brep-bench's integration/nist-ctc-02): its plan
+/// at the top the union of a wide hexagon and a narrow rectangle, the rectangle's sides meeting the
+/// hexagon's slanted sides at `y = 530`, its walls leaning 2° in down to the floor 360 below, every
+/// edge rounded to 25. Where the rectangle's side meets the hexagon's the upright edge is concave,
+/// and at its top and its foot it meets two convex rounds: their ball rolls round it on a tube about
+/// an ellipse, the four corners built with the rest, every tube meeting its faces tangent
+/// (brep-bench rounded each piece apart and filled those corners by rolling a ball, which stopped
+/// short of the floor's round).
+#[test]
+fn nist_ctc_02s_drafted_shell_is_rounded_in_one_call() {
+    use gcs_core::brep::build::offset;
+    let (above,floor,draft) = (30.,330.,2f64.to_radians());
+    // the plan anticlockwise from above at z = 0, walked clockwise (facing down), moved up to the
+    // top and grown there as the draft has it
+    let plan = [[-250.,0.],[250.,0.],[250.,400.],[175.,530.],[175.,780.],[-175.,780.],[-175.,530.],
+        [-250.,400.]];
+    let mut p: Vec<V> = plan.iter().map(|q| [q[0],q[1],above]).collect();
+    p.reverse();
+    let top = Profile {names:vec![],origin:[0.,0.,above],normal:[0.,0.,-1.],loops:vec![poly(&p)]};
+    let shell = drafted(&offset(&top,-above*draft.tan()).unwrap(),0.,above+floor,draft).unwrap();
+    let round = rounded(&shell,&all(&shell),25.,tolerance(shell.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round).get("tube"),Some(&4));
+    assert_eq!(tubes_meet_smoothly(&round),4);
 }
 
 /// **A plate rounded to half its thickness** (brep-bench's fillet/plate-full-round): each side's top

@@ -435,6 +435,11 @@ impl Surface {
             Surface::BSpline(f,ref n) => (Surface::BSpline(f,Arc::new(net_mapped(n,&|p| scale(p,s)))),UvMap::IDENTITY),
             Surface::Blend(f,ref b) => (Surface::Blend(at(&f),Arc::new(b.mapped(&sc)?)),UvMap::IDENTITY),
             Surface::Offset(f,ref n,d) => (Surface::Offset(f,Arc::new(net_mapped(n,&|p| scale(p,s))),s*d),UvMap::IDENTITY),
+            // its curve scaled as an extrusion's is, its radius with it
+            Surface::Tube(f,ref c,r) => {
+                let (c,[al,be]) = c.mapped(&sc);
+                (Surface::Tube(at(&f),Arc::new(c),s*r),UvMap {m:[[al,0.],[0.,1.]],t:[be,0.]})
+            }
             Surface::Family(..) | Surface::Affine(..) => return None,
         })
     }
