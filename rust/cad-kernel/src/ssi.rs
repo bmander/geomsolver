@@ -2674,6 +2674,13 @@ fn off_both(a: &Surface,b: &Surface,p: V) -> f64 { a.implicit(p).abs().max(b.imp
 /// has a singular point): refused, not traced (one degree).
 pub(crate) const SHALLOW: f64 = 0.0175;
 
+/// The cosine of the most a march's step turns through, about 5°: a step turning more is halved
+/// (`trace_landing`, and `meeting::parametric`'s march in both surfaces' parameters).
+pub(crate) const STEP_TURN: f64 = 0.996;
+
+/// The cosine of a step turning little enough, under 2°, for the next to be half again as long.
+pub(crate) const STEP_STRAIGHT: f64 = 0.9995;
+
 /// **Where two surfaces touch at a point**: their meeting there, to second order. Over the plane
 /// they share at `p`, `b`'s signed distance along `a` grows as `½ tᵀ Q t`, `Q` the difference of
 /// their second fundamental forms (`a`'s turned by the sign of their normals' agreement): a
@@ -3024,7 +3031,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 }
                 let turned = (dot(tq,t) > 0.) != facing;
                 let tq = if dot(tq,t) < 0. { scale(tq,-1.) } else { tq };
-                if dot(tq,t) < 0.996 && h > h0*1e-4 { h /= 2.; continue }
+                if dot(tq,t) < STEP_TURN && h > h0*1e-4 { h /= 2.; continue }
                 // **a step across a touch** (two vaults' groins crossing at their crown, where the
                 // two are tangent): `∇a × ∇b` turned about between its ends, so it vanished between
                 // them, where it shrinks to nothing; a touch there along this march's branch ends the
@@ -3089,7 +3096,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 if !inside(q,h) { break }
                 p = q;
                 t = tq;
-                if dot(tq,t) > 0.9995 { h = (h*1.5).min(h0); }
+                if dot(tq,t) > STEP_STRAIGHT { h = (h*1.5).min(h0); }
             }
             halves.push(pts);
             if closed { break }
