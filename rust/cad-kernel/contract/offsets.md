@@ -1,0 +1,355 @@
+# Offsets and local edits
+
+Part of [the kernel's contract](README.md): a solid grown, shrunk, shelled or thickened, faces
+drafted, faces deleted. Read it when you touch `offset`, `draft`, `defeature`. Each rule is a
+heading that states it; its **Gate** names the tests that hold it, by module and name — in this
+crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
+`rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
+rule held is in [history.md](history.md).
+
+## Faces deleted are a gap their neighbours close
+
+**Gate:** `defeature::a_convex_rounds_gap_is_taken_in`,
+`defeature::a_concave_rounds_gap_is_given_up`, `defeature::a_hole_and_a_boss_close_over`,
+`defeature::a_face_nothing_closes_over_is_refused`.
+
+**Faces deleted are a gap their neighbours close** (`brep::defeature::deleted`; brep-bench's `edit/`
+delete cases).  The faces sharing an edge with a deleted face are each run on as a sheet of its own
+surface, over its face and past it as far as the solid reaches and half as far again (a plane over
+the reach's extent, a cylinder or a cone over a whole turn and the reach along its axis — a cone
+stopped short of its apex by a twentieth of the solid unless a face reaches nearer — a sphere or a
+torus whole; any other surface refused by name), faces on one surface (`fillet::one_surface`, a
+Boolean's rule) sharing one sheet.  The solid and the sheets part space into cells
+(`boolean::arrangement`); a **gap** is a bounded cell bounded by a piece of a deleted face, a piece
+of a sheet run on past its face, and nothing else but pieces of the faces round the deleted ones —
+no face the solid keeps that is not round them.  The result is the solid's cells with every gap
+turned over, so a gap outside it (a round on a convex edge, a hole, a flat) is taken in and one
+inside it (a round in a concave corner, a boss) given up; nothing is classified by shape.  A deleted
+face left between a cell kept and one not closes no gap, and is refused naming it (a box's top: its
+sides run on and never meet). Each sheet's pieces are read as pieces of its first face, and the
+faces on its exact surface as one (`boolean::selection_by`, the complex left as it was), so the
+selection's healing joins a face to its run-on piece (a top over a round's corner, a side over a
+notch's mouth, a cone over a groove) and the result has the faces it had before the feature; where a
+hole's rim and the disc closing it are each a loop of that one edge, both go (`heal`).
+`tests/defeature.rs` (a convex round and a concave one, a hole, a boss, a ball's flat, an L-block's
+step, a notch parting a side, a box's top refused) is the gate, and brep-bench's 47 delete cases its
+corpus.
+
+## Faces drafted are the wedges they sweep
+
+**Gate:** `brep_draft::a_boxs_side_drafted`,
+`brep_draft::sides_drafted_until_they_close_over_the_top`,
+`brep_draft::a_cylinder_parted_both_ways`, `brep_draft::a_face_square_to_the_pull_is_refused`.
+
+**Faces drafted are the wedges they sweep** (`brep::draft::drafted`; brep-bench's `draft/` cases). 
+A `Draft` is a pull, a point of the neutral plane square to it and an angle; a drafted face keeps
+the curve where it crosses that plane and leans there from the pull by the angle, its outward normal
+turned toward the pull (`draft::leaned`): a plane about its neutral line, a cylinder about an axis
+along the pull into the cone through its neutral circle; any other surface, a face square to the
+pull and an angle of a right angle or more are refused by name.  Faces on one surface are drafted as
+one.  The solid, each drafted surface and each face round a drafted one run on
+(`defeature::run_on`/`sheet`, as faces deleted are) part space into cells; a drafted face's
+**wedge** is the cells reached from its pieces — a piece outside its drafted surface moving the cell
+behind it, one inside the cell in front — across pieces that lie in the wedge (on the material side
+of its surface and outside its drafted one, or the reverse, read at a point inside the piece) and
+bound nothing of its sides: no face of the solid, none of its own drafted surfaces, and neither a
+face round it run on nor the drafted surface of one.  The result is the solid less every wedge into
+it and with every wedge out of it, so sides drafted until they close over a top meet in a ridge with
+nothing classified by shape (the cells past the ridge lie in both sides' wedges); a wedge reaching
+the unbounded cell, or a drafted face left between a cell kept and one not, is refused naming the
+face.  **Parted** (`Draft::parted`), each face has a drafted surface each side of the neutral plane,
+the far side's pulled back, and each wedge is read on its own side.  Pieces of a drafted surface are
+one face, and faces run on are healed into their sheets' pieces as faces deleted are
+(`defeature::selected`, the stages both share: `surface_classes`, `reach`, `run_on_sheets`,
+`hosts`).  Each piece's wedge is read at the point the arrangement placed it by (`Complex::inner`). 
+`tests/brep_draft.rs` holds brep-bench's 15 draft cases to their closed forms (a box's side; four
+sides in, out and about the middle; a boss, a hole and a pocket; a cross-drilled box; an L; rounds
+become cones, out and in; sides closing over the top of a box, an L and a T; a parted cylinder) and
+is the gate.
+
+## Offsets are the union of the pieces their points are nearest
+
+**Gate:** `brep_offset::a_box_grown_is_steiners_volume_and_sharp_its_moved_faces_box`,
+`brep_offset::a_tetrahedron_grown_rounds_its_oblique_edges_and_corners`,
+`brep_offset::an_l_grown_rounds_its_convex_edges_and_shrunk_its_concave_one`,
+`brep_offset::a_cone_grown_caps_its_apex_with_a_ball`.
+
+**Offsets are the union of the pieces their points are nearest** (`brep::offset`; brep-bench's
+offset, shell and thicken cases).  A point outside a solid within `d` of it is nearest a point
+inside a face, on an edge or at a vertex, so the solid grown by `d` (`offset::grown`) is the solid
+with each face's **normal sweep** (`normal_sweep`: every `q + s n(q)`, `s` over `[0, d]`), the tube
+of radius `d` about each crease the faces part at, and the ball about each corner nearest which some
+point is — a corner where two or more such creases meet and none turns the other way, or a corner of
+no crease whose faces' normals differ there (a cone's apex; `smooth_at` reads each face just inside
+it, so a sphere's pole is smooth) — every piece within `d` of the solid and every such point in a
+piece, united by the Booleans.
+
+## A face no prism or band of revolution takes is carried between its moved copies where its parameters are kept
+
+**Gate:** `brep_offset::a_spline_sheet_is_thickened_on_its_exact_offset`,
+`brep_offset::a_cone_cut_aslant_grown_is_steiners`,
+`brep_offset::a_torus_cut_aslant_grown_is_steiners`; in the solver's suite
+`brep_offset::a_sheet_curved_both_ways_is_thickened_to_steiners_volume`.
+
+**A face no prism or band of revolution takes is carried between its moved copies wherever its
+surface moved along its normal keeps its parameters** (`offset::carried_sweep`):
+`Surface::normal_moved` is the surface whose point at `(u, v)` is `S(u, v) + h N(u, v)` — a plane
+moved, a cylinder's, a sphere's or a torus's radius grown, a cone stood `h sin α` back along its
+axis with its radius there grown by `h cos α` (its radius at the origin less than nothing where the
+origin falls past the moved apex; STEP places it at its apex, `step::cone_written`), a sheet's
+offset (`Surface::Offset`, `S + h N` read exactly over the sheet's own parameters, though it has no
+closed form), a spline swept along a line read as its sheet — and `Surface::offset` makes no such
+promise (a cone's keeps its frame and shifts `v`; an ellipse swept along a line is read over its
+rational spline's parameter, and its face is refused).  So the face moved to `h` is the face on that
+surface with its own pcurves (`offset::moved_face`), each edge the edge's curve carried along the
+normal at its foot with its parameter kept (`Curve::Parallel`, `parallel::Parallel`: `q + (P − B)`
+at the foot, so it stands exactly `h` off `q`; its rate by Weingarten's partials; its foot and the
+foot's rate the face's pcurve's where that is a line or a curve of the parameters, `parallel::Foot`,
+searched for only under an inverted pcurve; written to STEP as the cubic through it), and the wall
+an edge sweeps the `Blend` of the edge and its image at one parameter — the normals along the edge,
+exactly (a plane where they lie in one).  **On a plane, a cylinder or a sphere the move is one
+affine map of space**, linear in `h` (a step, a stretch square to the axis, a scaling about the
+centre), so there the face moved is its image instead, its edges' images of the kernel's own kinds
+(an ellipse's an ellipse), which the closed forms of the meetings and a file's exact curves take —
+and the wall stands on the face's neighbouring plane along the edge and along each ruling where its
+far image crosses that plane, and **a plane meets a ruled sheet one of whose rails lies in it
+exactly in that rail and those rulings** (`ssi::rail_in_plane`: `(1 − v) α(u) + v β(u)`, the rail's
+height `α` nothing all along, is `v β(u)`; traced, the rail's ends missed its vertices by 4e-6 and
+the plane's pieces did not close).  The move stretches area by `(1 − h κ₁)(1 − h κ₂)`, a quadratic
+in `h` read exactly from the moved surface's partials at three distances, and where its least over
+the sweep reaches nothing on a grid of each knot span of the face's box of parameters (and of each
+stretch between where a torus's curvature across its tube turns, its equators; a cone's runs one way
+along each generator) the sweep folds and is refused (`offset::unfolded`, every carried face); a
+cone's face reaching its apex, where it has no normal, is refused; a sweep that runs into itself
+across the face, a fold no point's own curvature shows, is not detected.  Gates:
+`brep_offset::a_spline_sheet_is_thickened_on_its_exact_offset` (brep-bench's parabolic trough, its
+closed forms to 1e-9, and refused past its vertex's radius of curvature),
+`a_sheet_curved_both_ways_is_thickened_to_steiners_volume` (a paraboloid sheet, its ruled walls
+blends, against Steiner's `∫ (t − t² (κ₁ + κ₂)/2 + t³ κ₁κ₂/3) dA` by Gauss's rule),
+`a_cone_cut_aslant_grown_is_steiners` (a frustum cut aslant, a convex body's Steiner formula),
+`a_torus_cut_aslant_shrunk_and_its_face_thickened` (a ring two spiric curves bound, shrunk the ring
+of the tube shrunk under the plane moved in, and its torus lifted out and thickened either way, `∫∫
+∫ (1 + h/r)(1 + h cos v/ρ) dh dA`, each over its meridians in closed form),
+`a_torus_cut_aslant_grown_is_steiners` (the ring grown, its tube formula `V + S d + M d²` — its
+Euler characteristic nought — and its area `S + 2 M d`: the ball's tubes along its traced creases,
+refused by `offset::swept_tube` while a trace's pace stepped at each of its points, built since it
+runs on smoothly through them, #1034), `a_spline_extrusion_cut_aslant_is_thickened` (the trough's
+profile swept and cut aslant, its side lifted out and thickened, `∫ (t − t² κ/2) dA` by Gauss's
+rule, and refused past its vertex's curvature), `a_cone_placed_at_its_apex_is_thickened_inward`
+(onto a cone whose radius at its origin is less than nothing), and the same solids among
+`step_roundtrip::the_sample_reads_back`'s.
+
+## An extrusion's face is the rectangle its line sweeps along its normal, carried along its curve
+
+**Gate:** `brep_offset::an_elliptic_cylinder_grown_and_shrunk`.
+
+**An extrusion's face is the rectangle its line sweeps along its normal, carried along its curve**
+(`offset::extruded_sweep`): the normal of `c(u) + v z` stands square to `z` and alike all along each
+line, so the face's sweep is the face family of four lines in the plane of `z` and `n(u)` as `u`
+runs, closed on itself round a closed curve (`family::ring`, a loop of any walls, its walls on a
+plane put on it) — the offset of an ellipse or a spline, which has no closed form, its moved face
+exactly `c(u) + s n(u)` swept along `z`; as a distance set's piece the rectangle reaches back past
+the face a quarter of the distance (or less, clear of the fold), every point of it within `d` of the
+solid, so no Boolean meets the face along its own surface; refused where the sweep would fold, past
+the curve's least radius of curvature (`brep_offset::an_elliptic_cylinder_grown_and_shrunk`).
+
+## A spline face that lies on a sphere is put on it
+
+**Gate:** `brep_offset::a_spline_ball_grown_is_a_ball`.
+
+**A spline face that lies on a sphere is put on it** (`offset::on_spheres`, every offset's first
+step): the sphere's equation on a span of a net of degrees `du`, `dv` is a polynomial of degrees `2
+du`, `2 dv`, so vanishing on a grid of `(2 du + 1) × (2 dv + 1)` points of every span it vanishes on
+the sheet (`sphere_of`); the face keeps its edges, its pcurves read again on the sphere, its axis
+through a pole the net collapses to, and is held to its area (`recharted`) — a ball is the set, not
+the net that drew it (`a_spline_ball_grown_is_a_ball`).
+
+## A face on an affine image is put on the image's exact net
+
+**Gate:** `brep_offset::an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset`.
+
+**A face on an affine image is put on the image's exact net** (`offset::on_nets`, before the
+spheres): an image's offset has no closed form and keeps no parameters of its own, but the net a
+file writes it as (`step::face_net`, a ball stretched one turn of a rational circle by a rational
+meridian) is a sheet, whose offset is read exactly over its own parameters (`Surface::Offset`, its
+poles the net's collapsed rows); the face keeps its edges, each use inverted onto the net between
+its ends' parameters carried there by `OnNet::uv` (exact, so a seam's two uses keep their sides of a
+net closed round, which an inversion cannot tell apart), and is held to its area (`on_net`); an edge
+only it uses, each use a line along `v` at an end of the net's `u` (a ball's seam, pole to pole), is
+laid on the net's own row there (`Net::row`, reversed where it runs against `v`), its parameter the
+net's, so its pcurves are lines again and the seam carried along the normal has its foot
+(`parallel::Foot`) — an inverted pcurve gives none, and the carried seam was enclosed only within
+`|d|` of itself; a net only fitted to its face is left as it is.  So an ellipsoid is grown, shrunk
+and hollowed to Steiner's polynomials, alone and as a box's cavity
+(`brep_offset::an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset`, brep-bench's
+spheroids).
+
+## A crease along a curve no closed form carries a tube along is the ball carried along it
+
+**Gate:** `brep_offset::a_cylinder_cut_aslant_grown_is_steiners`,
+`brep_offset::a_ball_cut_aslant_grown_is_steiners`.
+
+**A crease along a curve no closed form carries a tube along is the ball carried along it**
+(`offset::swept_tube`, `swept::canal::tube`), its ends flat; a closed one's is a ring with no end
+(`swept::canal::ring`, `family::ring`), so each face's moved copy of it lies along the ring's wall
+whole; refused by the tube's rows where the curve turns tighter than the distance, or where it
+closes at a corner (`brep_offset::a_cylinder_cut_aslant_grown_is_steiners`,
+`a_ball_cut_aslant_grown_is_steiners`).
+
+## A straight crease's tube is seamed into the material, along the faces' normals' sum turned inward
+
+**Gate:** `brep_offset::a_drafted_box_grown_is_steiners`.
+
+**A straight crease's tube is seamed into the material**, along the faces' normals' sum turned
+inward (`offset::tube`'s `seam`), not where `Frame::about` happens to lay its x axis: each face
+moved along its normal is tangent to the tube along a line, and a seam within tolerance of that line
+left the face and the tube meeting along no edge — a box drafted 2°, 350 × 420 × 100, grown by 1 was
+refused as "a piece of a cylinder touches `near` … along no face of either", its seam 1.2e-3 rad off
+the face (#1065, CTC-02's cavity opening; `brep_offset::a_drafted_box_grown_is_steiners`, both
+distances to Steiner's polytope formula).
+
+## Where a crease's tube cannot be built, it is joined by the sector its faces' normals span
+
+**Gate:** `brep_offset::a_cylinder_cut_aslant_grown_is_steiners`.
+
+**Where the tube cannot be built, the crease is joined by the sector of it its faces' normals span**
+(`offset::sectors`): every point nearest the crease stands in it, and it lies on the faces' outward
+side, where the curve's centre of curvature is not, so it does not fold where the tube would (a
+cylinder cut at 45° grown by 4, its ellipse turning on 2.12).  It is the face family of the arc of
+the ball's disc between the two normals and its two radii, widened past each normal into the face's
+own sweep by an eighth of a turn and its apex stood back into the solid by a quarter of `d` (or
+less, clear of the fold) — the hull of an arc of the disc and a point of it lies within `d` of the
+crease — so it holds the crease inside it and meets its neighbours across, as the tube does, not
+face to face; a closed crease's is a ring with no end (`family::ring`), so each moved face's copy of
+the crease lies along its arc's wall whole; a sheet's, exact between its normals, along any curve.
+
+## Shrunk is the dual: the solid less the inward sweeps and its concave creases' tubes and corners' balls
+
+**Gate:** `brep_offset::an_l_grown_rounds_its_convex_edges_and_shrunk_its_concave_one`,
+`brep_offset::a_torus_grown_past_its_hole_is_an_apple_and_shrunk_a_thinner_torus`.
+
+Shrunk (`offset::shrunk`) is the dual, the solid less the inward sweeps and the tubes and balls of
+its concave creases and corners.
+
+## A round swept past its radius stops at its centre
+
+**Gate:** `brep_offset::rounds_offset_past_their_radius_in_one_step`.
+
+**A round swept past its radius stops at its centre**: past the centre of its section's circle (a
+torus's tube, a sphere's) the moved face turns inside out, and a point there is no nearer the face
+than the focal distance allows a nearest point to be, so a distance set's piece
+(`Reach::cut_at_axis`) is cut there and the far side's faces own what lies beyond — a concave fillet
+grown past its radius, a convex round shrunk past it, in one step
+(`brep_offset::rounds_offset_past_their_radius_in_one_step`); a sweep in its own right (a sheet
+thickened) past it is still refused.  A crease's tube as wide as its circle is a horn torus, its
+section's arc closed on the axis as a sphere's meridian is (a plate grown by its hole's radius).
+
+## Nothing is classified by shape: where moved faces meet, the union decides
+
+**Gate:** `brep_offset::a_groove_grown_shut_and_a_flange_shrunk_away`,
+`brep_offset::a_torus_grown_past_its_hole_is_an_apple_and_shrunk_a_thinner_torus`.
+
+Nothing is classified by shape: where moved faces meet (a groove grown shut, a flange shrunk away, a
+torus grown past its hole into an apple) the union decides, as the definition does.
+
+## Sharp joins are the faces moved and extended until they meet, between planes only
+
+**Gate:** `brep_offset::a_box_grown_is_steiners_volume_and_sharp_its_moved_faces_box`,
+`brep_offset::a_box_shelled_open_at_its_top_inward_outward_and_sharp`.
+
+**Sharp joins** (`Join::Sharp`) are the other set an offset is asked for, its faces moved and
+extended until they meet: along a line between two planes the prism of the kite between the edge,
+its moved copies and the line the moved planes meet in; at a corner of three planes the
+parallelepiped the moved planes and the faces' own bound; anything else refused by name.
+
+## A shell is the wall within t of the faces not left open, each piece that reaches an opening ended at its plane
+
+**Gate:** `brep_offset::a_box_shelled_open_at_its_top_inward_outward_and_sharp`,
+`brep_offset::an_l_shelled_outward_open_at_its_step_keeps_the_walls_past_its_plane`,
+`brep_offset::a_shell_meeting_its_opening_aslant_is_cut_off_rounded_and_refused_sharp`,
+`brep_offset::a_wall_runs_on_to_its_opening`.
+
+**A shell** (`offset::shelled`) is the wall within `t` of the faces not left open — inside, the
+solid in common with the pieces of those faces; outside, the pieces less the solid, **each piece
+that reaches an opening ended at its plane, and no other** (`offset::ending`, `offset::ended`: the
+pieces ended alike united and cut once, so the plane holds one face where it ends them, a box's rim
+one ring; brep-bench's shell/l-block-open-at-its-step-outward-sharp, whose tall leg's walls, past
+the step's plane, the whole plane once cut away: 904 for 1868).  A round's joins along an opening's
+edges and at its corners are kept on the solid's side of its plane; a wall or a join meeting it
+square ends in it and is left whole, so the riser of an L open at its step stands on the opening's
+edge and its floor runs on past the plane; one lying in the plane is the opening's neighbour's, and
+left whole too.  A rounded wall meeting the plane aslant is kept on the side it stands on, and what
+it falls short of the plane is the opening's own round's to fill (its tube along the shared edge,
+its ball at the shared corner), or it is refused; a sharp wall aslant, whose moved face would have
+to be carried on to the plane, is refused, as is a wall aslant across it, never cut where it should
+not be.  Inside, a moved wall runs on across a face left open until it meets it (a curved face's
+sweep carried across that side of its box of parameters to the end of its surface's range,
+`Reach::across`), which the solid then trims: in a ball's cap the cavity is the inner ball whether
+the opening reaches it or not.  Inside and rounded, **what lies past a kept wall's edge is the
+wall's too** (`offset::rims`): where a kept face meets an open one at a convex edge whose outward
+normals lean over each other (a wall leaning in over its opening, a boss's side standing on an open
+top), the wall within `t` of that edge is the tube about it, and the ball at each end of such a tube
+where no corner joined it, its poles along the vertex's normals' mean turned in — the open faces'
+own sweeps never reaching there (brep-bench's shell/plinth-open-at-its-top, `3248 − 8/3 + 62π/3`).
+
+## A hollow is the cavity a shell leaves, the solid less its inward wall, built once
+
+**Gate:** `brep_offset::a_hollow_is_the_solid_less_its_wall`.
+
+**A hollow** (`offset::hollow`) is the cavity a shell leaves, the solid less its inward wall, built
+once rather than as the wall and cut again: with nothing open, the solid shrunk; with a wall as deep
+as the solid, a B-rep with no faces.
+
+## Every face an offset makes is named
+
+**Gate:** `brep_offset::an_offsets_faces_are_named_for_the_faces_they_were_moved_from`,
+`brep_offset::a_hollow_is_the_solid_less_its_wall`.
+
+**Every face an offset makes is named**: a face's sweep for the face it is moved from (its name kept
+whole), a join `""`, so a recipe's `offset` node (`Node::Offset`: `Offset::Grown { d }` or
+`Offset::Hollow { t, open }`, the faces left open named by a point inside each,
+`query::faces_through`, found by `query::face_points(b, faces)` on the faces asked for, meshing only
+those, in the build that names them) names its faces as its `Names` says: every one alike
+(`Names::Every`), or each for the face it comes from and its joins as `ByFace { joins }` says
+(`brep_offset::an_offsets_faces_are_named_for_the_faces_they_were_moved_from`,
+`brep_offset::a_hollow_is_the_solid_less_its_wall`).  The native host refuses the node by name.
+
+## A sheet thickened is the union of its faces' sweeps, its creases joined by the wedge between the moved faces
+
+**Gate:** `brep_offset::sheets_thickened`.
+
+**A sheet** (`offset::sheet_of` lifts faces off a solid) **thickened** (`offset::thickened`) is the
+union of its faces' sweeps over `[s0, s1]`, its creases joined only by the wedge of the tube between
+the two moved faces and its corners by the ball's sector their normals span, its rims swept
+straight.
+
+## A face's sweep along its normal is exact, and a face it cannot carry is refused, never approximated
+
+**Gate:** `brep_offset::a_box_grown_is_steiners_volume_and_sharp_its_moved_faces_box`,
+`brep_offset::a_torus_grown_past_its_hole_is_an_apple_and_shrunk_a_thinner_torus`,
+`brep_offset::sheets_thickened`,
+`brep_offset::a_surface_moved_along_its_normal_keeps_its_parameters`.
+
+**A sweep** is exact: a plane's the prism of its loops (an arc's frame turned to the profile's
+normal); a cylinder's, cone's, sphere's or torus's bounded by its own parameter lines the section
+between its meridian and its moved copies, turned through its span (a whole tube's the tube of the
+far radius less the near one's, each cut at the axis).  Past a surface's axis the section stands on
+the far side of it: for a sweep in its own right that part mirrored and turned half a turn on is
+added (a bend thickened past its radius); for an offset's piece it is cut away
+(`Reach::cut_at_axis`), since a point there is nearer the surface on the axis's far side and not
+this face's.  Any other face of those kinds is carried between its moved copies (above), and so is a
+spline sheet's and a spline extrusion's; a surface whose offset keeps no parameters of its own (an
+ellipse swept along a line, its face not bounded by its parameter lines) or is not read (a curve
+turned, a blend, a family's wall, an image) is refused naming the face and a point on it — never
+approximated.  A known limit of the Booleans, not a rule of offsets: a meeting through a sphere's
+pole is read less exactly than one clear of it (a pole near a corner ball's kept boundary put a
+grown tetrahedron 9e-7 off), so a corner's ball is built with its poles along the corner's mean
+normal, clear of the circles the tubes end on; the deeper fix splits a meeting at a chart's
+degenerate point.  `tests/brep_offset.rs` is the gate: a box, an L, a tetrahedron, a cone, tori past
+their hole and shrunk, a groove filled and a flange taken away, boxes and caps shelled, an open box
+and a bend thickened, an L shelled outward open at its step, sharp and round, a block open at its
+sloping top, rounded, a cylinder cut at 45° grown past its ellipse's curvature, a cone cut aslant
+grown, a torus cut aslant grown, shrunk and its face thickened, a spline extrusion cut aslant
+thickened, rounds offset past their radius, an elliptic cylinder grown and shrunk, and a spline ball
+grown, each to its closed form to 1e-9; sheets thickened past their curvature, an elliptic cylinder
+shrunk past its curvature and that block shelled sharp refused.

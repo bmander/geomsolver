@@ -16,7 +16,7 @@ use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::solid::{brep_meshes, ApproximationPolicy, ObjectState};
 use gcs_core::syntax::parse;
 
-const DRILLED: &str = include_str!("step_file/drilled_ap214.step");
+const DRILLED: &str = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
 const DOC: &str = "unit mm\nuse bracket\npart := solid(bracket)\n";
 
 /// `src` linked as a host links it (`bracket` the drilled block's file), elaborated and solved.

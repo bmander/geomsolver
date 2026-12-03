@@ -4,7 +4,7 @@
 //!
 //!     step_survey [--reference TABLE] [--faces] [--oracle CORPUS] [--past-sound] [--moved D] FILE…
 //!
-//! `--reference TABLE` (the STEP corpus's `reference.tsv`, rust/gcs-core/tests/step_corpus/) puts
+//! `--reference TABLE` (the STEP corpus's `reference.tsv`, rust/cad-kernel/tests/step_corpus/) puts
 //! beside each file its row's reference volume and area, where it comes from, the reading's
 //! relative errors and the bar they are held to (`ok` within it, `OFF` past it); a file is found
 //! in the table by the row whose path ends its own. `--faces` lists each solid's faces after its
@@ -54,7 +54,7 @@ fn table(path: &str) -> Vec<(String,Reference)> {
 }
 
 /// The bar `step_corpus::face_bar` holds a face's area to (mm²): `TOL × slack + REL × area +
-/// ABS` (the constants are the gate's, rust/gcs-core/tests/step_corpus.rs says why).
+/// ABS` (the constants are the gate's, rust/cad-kernel/tests/step_corpus.rs says why).
 fn face_bar(slack: f64,area: f64) -> f64 { 1.*slack+1e-6*area.abs()+1e-9 }
 
 /// The closure vector `C = ∮ n dA` of `solids` (mm²; nought for boundaries that close) and their

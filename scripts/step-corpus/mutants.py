@@ -36,7 +36,7 @@ face whose surface is itself).
 `oracle` reads each mutant with OCCT (`oracle.py`'s reading, healing off and on, a process per
 file, `TIMEOUT` seconds each: a file OCCT hangs or crashes on is one it reads no solid from).
 
-`table` writes `rust/gcs-core/tests/step_mutants/mutants.tsv` (and `$STEP_CORPUS/mutants.tsv`):
+`table` writes `rust/cad-kernel/tests/step_mutants/mutants.tsv` (and `$STEP_CORPUS/mutants.tsv`):
 the reference table's columns, a row a mutant, with `mutation` (kind), `mutant_of` (the source)
 and `edit` (what was changed). What each must be read to (`ref_from`):
 
@@ -56,7 +56,7 @@ and `edit` (what was changed). What each must be read to (`ref_from`):
   source's solid within that bar is a reading too (`alt_volume`, `alt_area`): the file's solid is
   known no better than the slack OCCT needed.
 
-The gate is `step_mutants::no_mutant_is_read_wrong` (rust/gcs-core/tests/step_mutants.rs): every
+The gate is `step_mutants::no_mutant_is_read_wrong` (rust/cad-kernel/tests/step_mutants.rs): every
 mutant refused, or read to its row's solid within the bar; never a panic, never past the time
 bound, never a solid from a `refuse` row.
 """

@@ -2,6 +2,8 @@
 # split across machines so it is back in minutes.  A push no longer waits on a full `make test`
 # run by hand; the inner loop is `make test-changed` and this is the gate (docs/testing.md).
 #
+#   kernel    the B-rep kernel's suite and its documentation tests where the crate stands alone:
+#             `-p cad-kernel` compiles the kernel and its tests' one reference, and no solver
 #   build     the core's test binary, built once and handed to the shards as an artefact; then,
 #             on the libraries that build just compiled, every other crate's suite (the CLI over
 #             the case library, the ABI's panic boundary) and the documentation tests
@@ -13,7 +15,7 @@
 # No job caches its Rust build.  A fresh checkout's sources are newer than anything a cache could
 # hold, and cargo judges the workspace's crates by those times, so they compile in every run; the
 # only crates a cache could keep are nalgebra's, the tests' one dependency, which compile beside
-# gcs-solve and off the path that matters.  Incremental compilation, which a build from nothing
+# the kernel and off the path that matters.  Incremental compilation, which a build from nothing
 # cannot use, is off.  The slow tier is not here: slow.yml runs it every night.
 name: test
 
@@ -41,6 +43,17 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  kernel:
+    # a pull request from this repository has already been tested by its push
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # its suite (rust/cad-kernel/tests) and its documentation tests; the solver is not built
+      - name: The kernel's suite, alone
+        run: cargo test --manifest-path rust/Cargo.toml -p cad-kernel
+
   build:
     # a pull request from this repository has already been tested by its push
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
@@ -60,10 +73,13 @@ jobs:
           name: core-suite
           path: suite/core
           retention-days: 1
+      # the kernel's are the `kernel` job's
       - name: The other crates' suites
-        run: cargo test --manifest-path rust/Cargo.toml --workspace --exclude gcs-core
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --workspace \
+              --exclude gcs-core --exclude cad-kernel
       - name: The documentation tests
-        run: cargo test --manifest-path rust/Cargo.toml --workspace --doc
+        run: cargo test --manifest-path rust/Cargo.toml --workspace --exclude cad-kernel --doc
 
   core:
     needs: build

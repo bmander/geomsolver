@@ -1,5 +1,4 @@
 //! The crate on its own: what its README promises, built and measured through the public API.
-//! (The kernel's full suite is still geomsolver's, `rust/gcs-core/tests`.)
 use cad_kernel::boolean::{combined, Op};
 use cad_kernel::build::{cone, disc, prism, sphere, square, torus};
 use cad_kernel::mesh::mesh;

@@ -22,7 +22,7 @@ use gcs_core::brep::trajectory::{Screw,Trajectory};
 use gcs_core::solid::admission::Class;
 use gcs_core::space::{add,cross,distance,scale};
 
-use crate::prism_twists::{Bar,cornered,flat_end};
+use crate::prism_twists::{Bar,flat_end};
 use crate::solid_sweeps_examples::class;
 use crate::swept_apex::{off_contact,sector};
 use crate::turns_and_slides::{exported,near};
@@ -50,19 +50,6 @@ fn brep(bar: &Bar,bulge: Option<[f64;2]>) -> Brep {
     });
     let profile = Profile {origin:bar.origin,normal,loops:vec![edges],names:Vec::new()};
     drafted(&profile,bar.from,bar.to,bar.draft.to_radians()).unwrap()
-}
-
-/// `prism_twists::flat_end`'s bar, 20° from upright, its section the 3 × 4 rectangle turned `beta`
-/// degrees in its plane: turned so far that a corner of its section stands nearest the axis, that
-/// corner's line is the characteristic within the block, and its root runs along it to the bar's
-/// far end. Where `bulging`, its inner side, from its last corner to its first, bulges out to an arc
-/// about the point 6 within it.
-fn turned_end(beta: f64,bulging: bool) -> Brep {
-    let bar = flat_end(20.,beta);
-    let [c0,c1,_,c3] = [0,1,2,3].map(|k| bar.corners[k]);
-    // (the inner side's middle, 6 in along the lower side's way)
-    let centre = std::array::from_fn(|i| 0.5*(c0[i]+c3[i])+2.*(c1[i]-c0[i]));
-    brep(&bar,bulging.then_some(centre))
 }
 
 /// A turn about z, and a screw about z climbing 8 a turn, over the rolls `Bar` turns and screws
@@ -114,46 +101,6 @@ fn walked_round(b: &Brep,named: &str,(screw,roll): (Screw,[f64;2]),inside: &(dyn
         "the walk reaches the blank on both sides of a vertex: {at:?} in {first}..{last}");
 }
 
-/// Each bar under each motion through the sector, walked round a vertex (`walked_round`).
-fn round_its_vertex(b: &Brep,named: &str) { for motion in motions() { walked_round(b,named,motion,&sector,true) } }
-
-/// **A bar's corner running to its far end**: `flat_end`'s bar turned so a corner stands nearest the
-/// axis (its section turned 30°, 45° or 60° one way, or 30° the other), turned across the sector
-/// and screwed across it. The corner's root runs out along its ruling to the far end, a vertex
-/// where the corner meets the end's two rims, and the walk goes on along the rim whose root leaves
-/// it there.
-#[test]
-fn a_corner_running_to_a_bars_end_is_walked_round_the_vertex() {
-    for beta in [30.,45.,60.,-30.] { round_its_vertex(&turned_end(beta,false),&format!("the bar turned {beta}°")); }
-}
-
-/// **A corner running to a crease**: the bar drafted both ways from its plane, its inner corner's
-/// line reaching the plane at the vertex where the corner meets the crease, four faces meeting
-/// there: the walk goes on from the corner's half below onto the fan beyond.
-#[test]
-fn a_corner_running_to_its_crease_is_walked_round_the_vertex() { round_its_vertex(&brep(&cornered(0.),None),"the bar drafted both ways") }
-
-/// **A vertex one of whose edges is no fan the walk reads still ends it** (`VERTEX`): the bar's
-/// inner side bulging out to an arc, its rim on the far end no line, so the vertex where the corner
-/// meets the end has a cone of normals the walk does not bound by its fans alone. Turned, the
-/// corner's root runs into it. (Screwed, the round side's own root runs over the end first, where
-/// it has no rim to cross: `OVER_CAP`.)
-#[test]
-fn a_vertex_with_a_round_sides_rim_ends_the_walk() {
-    let [(turn,roll),(screw,roll_screwed)] = motions();
-    let refused = |screw: Screw,roll: [f64;2]| -> String {
-        let (_,found) = walk(&turned_end(30.,true),screw,roll,&sector);
-        let Err((row,message)) = found else { panic!("refused under {}",screw.kind()) };
-        eprintln!("under {}: {row:?} {message}",screw.kind());
-        assert_eq!(row,Row::Regular);
-        message
-    };
-    let message = refused(turn,roll);
-    assert!(message.contains("runs into a vertex of the prism"),"{message}");
-    let message = refused(screw,roll_screwed);
-    assert!(message.contains("runs over a cap of the prism"),"{message}");
-}
-
 /// **Drawn, a bar whose corner runs to its end cuts what its half-spaces sweep**: `prism_twists`'s
 /// flat end, its section turned 30° and −30° (where the walk goes round two vertices), screwed across
 /// the ring sector at 8 a turn: the constant twist's, the block losing what `Bar::lost` reads off the
@@ -171,23 +118,6 @@ fn a_bars_corner_running_to_its_end_screwed_cuts_as_the_bar() {
     }
 }
 
-/// A finite diamond bar slid obliquely across a cube: the contact on its bottom rib
-/// reaches the cap at a vertex and continues along a rim. Both are whole edges in
-/// contact, and each transition is a crease of the sheet, independently of its pace.
-#[test]
-fn a_slide_walks_from_a_silhouette_rib_onto_a_cap_rim() {
-    let bar = Bar {origin:[0.,-4.,9.8],across:[0.,1.,0.],along:[0.,0.,1.],
-        corners:vec![[0.,0.],[2.,2.],[0.,4.],[-2.,2.]],names:vec!["a","b","c","d"],
-        from:2.,to:8.,draft:0.,lead:0.};
-    let b = brep(&bar,None);
-    let inside = |p: V| p.iter().all(|&x| x > 0. && x < 10.);
-    for drop in [-0.1_f64,-0.2,-0.3] { for pace in [1.,2.] {
-        let length = (0.09+1.+drop*drop).sqrt();
-        let screw = Screw {origin:[0.;3],axis:[0.3/length,1./length,drop/length],ratio:0.,advance:18.*length*pace};
-        walked_round(&b,&format!("drop {drop}, pace {pace}"),(screw,[0.,2.*PI/pace]),&inside,true);
-    } }
-}
-
 /// The cap's contact line passes exactly through an inner profile corner. Its end
 /// names that corner in the side chart, so it crosses the same vertex junction as a
 /// rib rather than choosing a rim solely by the coincidence of its cap normal.
@@ -200,15 +130,6 @@ fn a_caps_contact_line_leaves_at_a_profile_vertex() {
     let e = fixtures::read(&bar.text());
     assert!(matches!(class(&e,"part"),Class::ConstantTwist(_)));
     near(exported(&e,"part"),PI/3.*80.-bar.lost(),2e-5);
-}
-
-/// A screw along the prism's extrusion carries whole silhouette rulings, like a
-/// slide, but its cap rims have a root that moves along the edge as the normal turns.
-#[test]
-fn a_screw_along_the_extrusion_connects_its_silhouette_to_the_cap() {
-    let bar = Bar {lead:8.,..flat_end(0.,30.)};
-    let b = brep(&bar,None);
-    walked_round(&b,"axial screw",motions()[1],&sector,false);
 }
 
 /// A horizontal bar's upper side stays in its plane. Its contact line ends at
@@ -238,29 +159,4 @@ fn a_flats_line_leaves_through_a_vertex() {
     // `exported` also asks
     // solid::agreement of the STL, with zero field disagreements.
     near(exported(&e,"part"),80.*PI/3.-155.*PI/14.,1e-5);
-}
-
-/// The flat's omitted fans do not complete a concave vertex's normal cone.
-#[test]
-fn a_flat_at_a_concave_vertex_still_ends_the_walk() {
-    let bar = Bar {origin:[9.,1.,0.],across:[0.,1.,0.],along:[0.,0.,1.],
-        corners:vec![[0.,-3.],[2.,-3.],[2.,0.5],[1.,0.5],[1.,0.],[0.,0.]],
-        names:vec!["a","b","c","d","e","f"],from:0.,to:2.,draft:0.,lead:0.};
-    let (screw,roll) = motions()[0];
-    let (_,found) = walk(&brep(&bar,None),screw,roll,&sector);
-    let Err((row,message)) = found else { panic!("a concave vertex is still refused") };
-    assert_eq!(row,Row::Regular);
-    assert!(message.contains("runs off the flat face's line") || message.contains("runs into a vertex of the prism"),"{message}");
-}
-
-/// A shorter lead really crosses its section: changing the finite sheet's chart must not
-/// bypass S4's admission gate (#721 F4).
-#[test]
-fn a_short_screw_whose_section_crosses_still_fails_s4() {
-    let bar = Bar {lead:0.5,..flat_end(40.,5.)};
-    let screw = Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:bar.lead};
-    let (_,found) = walk(&brep(&bar,None),screw,[-140_f64.to_radians(),140_f64.to_radians()],&sector);
-    let (row,why) = match found { Err(r) => r,Ok(_) => panic!("a crossing section was admitted") };
-    assert_eq!(row,Row::Lead,"{why}");
-    assert!(why.contains("crosses itself"),"{why}");
 }

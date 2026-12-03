@@ -86,13 +86,33 @@ let drilled = combined(&block, &pin, Op::Cut, 0.)?;
 assert!((volume(&drilled) - (1000. - 90. * std::f64::consts::PI)).abs() < 1e-6);
 ```
 
+## Its tests
+
+The suite is in the crate, `tests/`: one test binary of some 870 tests (closed forms held to 1e-9,
+Booleans in every order, STEP read and written again, the sweeps), with the fixtures it reads. It
+needs nothing but the crate and, for the dense linear algebra's reference, `nalgebra` as a
+dev-dependency. Run it optimised: a debug build runs the numerics many times slower.
+
+```sh
+CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test
+```
+
+`--features slow` adds the tests of ten seconds to minutes, and a test marked `a tool:` reads a
+corpus outside the crate.
+
+## Its contract
+
+The rules the kernel is held to are in the crate too, [`contract/`](contract/README.md), a file a
+layer: geometry, topology and tolerance, intersection, Booleans, rounds, offsets and local edits,
+meshing, STEP written and STEP read. Each rule is a heading that states it and names the tests
+that hold it; the suite fails a rule that names none, and a name that is no test.
+
 ## What comes next
 
 - A public API designed for strangers: builders beside the typed recipe (`recipe::Recipe`), which
   is built in memory and never read from text.
 - Edge fillets and chamfers, offsets of B-spline faces, and a sweep of any section along any path.
 - Assemblies read from a STEP file's product structure.
-- The kernel's own test suite moved into the crate, out of geomsolver's.
 
 ## Licence
 

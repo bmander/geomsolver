@@ -1,0 +1,318 @@
+# STEP written
+
+Part of [the kernel's contract](README.md): the file the kernel writes: what it states, its curves
+and pcurves, its tolerance. Read it when you touch `step`, `step_check`. Each rule is a heading that
+states it; its **Gate** names the tests that hold it, by module and name — in this crate's `tests/`
+unless said to be in the solver's suite, which is geomsolver's `rust/gcs-core/tests`. An issue
+number (#n) says where a rule came from; what a case read before the rule held is in
+[history.md](history.md).
+
+## A traced intersection is written as a cubic, held to the kernel's bar or to the tolerance stated
+
+**Gate:** in the solver's suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
+`face_edits::a_traced_curve_is_written_as_a_cubic`,
+`step_curves::the_files_faces_measure_the_solid`.
+
+**A traced intersection is written as a cubic, held to the kernel's own bar where no tolerance is
+stated and to the tolerance where one is** (#961, `step::bezier_curve`, `step::hermite_fit`,
+`step::Fit`): no entity of the standard writes a `Traced` curve, so the file carries a piecewise
+Hermite cubic through its points and rates.
+
+`tests/step_curves.rs` (the file read back and every traced cubic and pcurve sampled 64 times a knot
+span: within the bar of the curve, of both surfaces and, its feet, of the meeting along each face,
+at three stated tolerances and none, each finer tolerance nearer and in more poles, none nearer than
+a sixteenth of its bar, for crossing cylinders at several places and radii, a ball drilled off its
+centre, a frustum and a torus drilled; a torus cut beside its axis (the half torus, cut through it,
+is cut along its meridians in closed form since #996), the ball bored off its centre and the grazing
+cylinders as the file trims them, measured by `props`: within 1e-8 with no tolerance stated, within
+the bar's strip at one; ellipses written exactly),
+`tests/face_edits.rs::a_traced_curve_is_written_as_a_cubic`.
+
+## A reader measures the faces the file trims, so the stated uncertainty and the fit are two numbers
+
+**Gate:** in the solver's suite `step_curves::the_files_faces_measure_the_solid`.
+
+**A reader measures the faces the file trims**: it puts each face's loop where the edge's curve
+falls on the face, so how far a curve stands off decides how far off the reader's volume, area and
+moments are — a polyline at 1e-4 mm read brep-bench's half torus, a ball bored off its centre and
+the saddle drums 1e-6 to 1e-5 off their closed forms, and a cubic fitted to 5e-5 mm in space took
+the half torus to 2e-6, the lens of two spline balls to 7e-6 and the grazing cylinders to 1.2e-4,
+where the fit before #961 (a piece at every marched point, each within 1e-7 mm) read them 1.6e-9,
+6e-9 and 6.1e-9 off, and `Fit::Exact` reads them 3.7e-11, 1.3e-10 and 6.1e-10 off (no brep-bench
+case graded worse). So `step::write` takes two numbers apart: the uncertainty the file states
+(`tol`, what a reader may take two points to be one within, and the bar of a pcurve's polyline
+written where no cubic closes in) and how near its fitted curves are held (`Fit`).
+
+## With no tolerance stated, every fitted curve is held within step::EXACT
+
+**Gate:** `step_parameters::every_pcurve_lies_on_its_edge_at_the_edges_parameter`; in the solver's
+suite `step_curves::the_files_faces_measure_the_solid`,
+`step_curves::a_cross_holes_curves_follow_the_tolerance`.
+
+**No tolerance stated is no licence**: `Fit::Exact` holds every fitted curve within `step::EXACT` (a
+thousandth of `step::FIT`, 1e-9 mm), whatever the stated uncertainty (1e-4 mm).
+
+## With a tolerance stated, fitted curves are held within half of it, on the faces they trim
+
+**Gate:** `step_parameters::every_pcurve_lies_on_its_edge_at_the_edges_parameter`; in the solver's
+suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
+`step_curves::the_files_faces_measure_the_solid`, `step_curves::other_cross_holes_follow_it_too`.
+
+**A tolerance stated is one** (`Fit::stated`): the curves within half the uncertainty the export
+states for it (`export::step_accuracy`), and the file is the smaller for it. Either bar is held **on
+the faces the curve trims**: each piece of the cubic is kept where, at sixteen points, it stands
+within the bar of the exact curve at the same parameter and its foot on each of the two surfaces
+stands within the bar of the meeting along that surface — where the surfaces meet at an angle `θ`, a
+point `δ` off the meeting in space has a foot up to `δ / sin θ` along the face, so at a grazing
+meeting the cubic is held nearer in space. Its pcurves are fitted alike (`bezier_pcurve`, measured
+on the surface the file writes against the edge's foot there), so the cubic and each pcurve's image
+stand within twice the bar of each other at every parameter, and their ends are the edge's vertices.
+The pieces are marched along the curve as long as the bar allows (a cubic's miss goes as the fourth
+power of its length, so each is shortened where it misses and the next lengthened by the fourth root
+of the bar over the miss), stopping at every break of the curve (a spline's knots where it is no
+more than once differentiable, as many times over as its degree less one — across a cubic's simple
+knot its rate and curvature run on, and a cubic over several follows it, its miss measured as every
+piece's is: stopped at every knot, a worm wheel's flank's pcurves took three poles to each span of
+their edges' cubics, 290 beside 105, at a thirtieth of the bar; a trace's kinks, `Traced::kinks`,
+its points beside a stretch read on a parabola; `step::breaks_of`); joints where the curve is smooth
+share their rate and are double knots.
+
+## Every use's pcurve is read before anything is written, so the file is the same byte for byte
+
+**Gate:** `step_rewrite::a_face_read_on_its_sheets_rows_is_written_again`.
+
+**Every use's pcurve is read before anything is written** (`step::pcurve_plan`, on every core with
+each use's distance off its face, `Brep::standing`), and written in the edges' order
+(`pcurve_written`), so the file is the same byte for byte; an inverse pcurve's feet along one edge
+are each found once (`topo::Feet`, a cubic's end read both as a point and for its rate), each from
+the line between the edge's ends as `Pcurve::at` finds it — sought from a foot found beside it, a
+face read on its sheet's rows had a pcurve written 3.4e-3 off its edge.
+
+## A pcurve is written only where the curve in space does not say it
+
+**Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`; in the solver's
+suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
+`face_edits::a_traced_curve_is_written_as_a_cubic`.
+
+**A pcurve is written only where the curve in space does not say it** (#1045, `step::solid`): a
+seam's two, which alone say which side of the seam each use is; one a reader would not read off the
+edge's curve alone (`step::derivable`: the edge walked onto its face as the reader walks it, its
+first foot sought over the whole surface and each next from the last, at 64 points, each foot within
+the tolerance of the edge's point and its parameters the pcurve's own, a whole period apart on a
+surface closed round one); and the kernel's own spline in a face's parameters where the curve in
+space was fitted to it (the master representation, `.PCURVE_S1.`). Every other is the edge's curve
+read on the face, which a reader reads as the kernel does (brep-bench measures each face by its
+edges' curves in space; cadrs writes no pcurve), and is neither fitted nor written — an edge with
+none is written as its curve alone, no `SURFACE_CURVE`. The worm wheel: 10.2 MB of STEP, from 12.7,
+and nothing read back moved. (Its points written to 1e-11 mm besides, a V wheel's groove read back
+0.49 mm off its edge, and the files of the library read surfaces back with other numbers: every real
+is written as the shortest that reads back to it.) **A traced curve is written over its own
+parameter, as any smooth curve** (#1034): its parameter runs evenly along its length, its rates the
+meeting's own, so a cubic over several of its points follows it. (Before, it counted the march's
+points and its speed stepped at each, so the file wrote it over a length of its own, `Along`, `C¹`
+across the points; and where no cubic closed in, a polyline within the stated uncertainty.) **The
+pieces follow the bar, not the march**: held to 1e-7 mm and cut at every marched point, the issue's
+tube with one cross-hole was 3.3 MB, each of its curves some 3,370 poles, the same at every
+tolerance.
+
+## Where no cubic of MOST pieces holds a trace within the bar, the least bar they hold is written and stated
+
+**Gate:** in the solver's suite `rim_rounds::a_reflex_corner_off_tangent_rounds_its_rim`.
+
+Where no cubic of `MOST` pieces holds a trace within the fit's bar — a trace with a kink in the
+edge's stretch, beside a touch, where its point is read no nearer than the two surfaces part — the
+cubic within the least bar `MOST` pieces hold, from the stated uncertainty doubled, is written, and
+the file states it (a rim rounded at a reflex corner off tangent, two cylinders all but tangent
+there, `rim_rounds::a_reflex_corner_off_tangent_rounds_its_rim`); no trace is written as a polyline,
+and `step_roundtrip`'s trip refuses a traced edge read back as one.
+
+## A meeting with a closed form STEP carries is written so and fitted nowhere
+
+**Gate:** `step_curves::a_meeting_in_closed_form_is_written_exactly`.
+
+A meeting with a closed form STEP carries — a line, a circle, an ellipse, a conic as a rational
+quadratic — is written so and fitted nowhere (a plane cutting a cone in a hyperbola or a parabola is
+traced yet).
+
+## A face family's sheet is written to STEP as the net fitted within step::FIT, its rails and rims as cubics
+
+**Gate:** in the solver's suite `face_family::a_family_is_written_as_step`,
+`helix::a_screwed_wall_is_written_and_meshed`.
+
+STEP writes a sheet as the net fitted within `step::FIT` (`family_net`, cubic along the edge and
+quintic along `s`: a cubic through 512 rows misses a 3½-turn auger by 1e-6), rails and rims as
+cubics within it.
+
+## What a STEP file writes is in the standard's parameters
+
+**Gate:** `step_parameters::every_pcurve_lies_on_its_edge_at_the_edges_parameter`,
+`step_parameters::a_lemon_is_written_as_a_degenerate_torus`.
+
+**What the file writes is in the standard's parameters** (#993 stage 1, `step::step_uv`,
+`step::turned`): a face's curves in its parameters are written as ISO 10303-42 reads the surface. A
+cone's `v` runs along its axis there, `C + (R + v tan α)(cos u x + sin u y) + v z`, so the file's
+`v` is the kernel's (along the generator, as OCCT's is) times `cos α` — written as the kernel's,
+every pcurve on a cone lay off its edge (a drilled frustum's traced edges by 2.5 mm, which OCCT read
+1.4e-4 off in volume). A lemon (the kernel's torus of negative major radius, which a
+`toroidal_surface`'s positive lengths forbid) is the `DEGENERATE_TOROIDAL_SURFACE` of major radius
+`−big` with `select_outer` false, its curves at `(u + π, π − v)` and its face's sense turned. A
+curve in a net's parameters is written as a line only where sixteen uneven samples find one (eighths
+of a turn, where an affine torus's arc parameter and its angle agree by symmetry, found lines 0.075
+mm off their edges), otherwise as the cubic within `EXACT`. Gates:
+`step_parameters::every_pcurve_lies_on_its_edge_at_the_edges_parameter` (each pcurve, read through
+the reader's evaluation of the standard, on its edge within `FIT + 2·EXACT`),
+`a_lemon_is_written_as_a_degenerate_torus`.
+
+## The faces on one sheet's net that share no edge are written on one surface
+
+**Gate:** `step_shared_nets::faces_on_one_net_sharing_no_edge_are_written_on_one_surface`.
+
+**The faces on one sheet's net that share no edge are written on one surface** (`step::face_nets`).
+A face on a sheet's net is written on its own stretch of the net, its parameter box grown by a
+sixteenth (`Net::segment`, the same surface at the same parameters, #1013; whole, the crossed tori's
+union was a 2.4 GB file). The faces of one window of a swept sheet lie on its net side by side,
+their boxes overlapping, and each stretch wrote the overlap again: the crossed tori's forward member
+wrote 242 thousand poles of the 136 thousand in its nets. So faces are taken in the order written,
+each into the first stretch of its net none of whose faces it shares an edge with, where the
+stretch, the least box holding theirs, then holds no more poles than the two apart; else a stretch
+of its own, and a net several faces share is written once. Two faces sharing an edge are never on
+one surface: on a sheet's double curve the edge's two pcurves lie on two layers of the net, and only
+their surfaces tell a reader which is whose (a reader takes two pcurves on one surface for a seam).
+Nor two faces of two lumps: each solid is read on its own surfaces, so the halves of a block cut
+through, on one net, read back on two. `step_check::Solid` reads the faces' surfaces as `face_nets`
+writes them. `step_shared_nets::faces_on_one_net_sharing_no_edge_are_written_on_one_surface` is the
+gate: a block under a patch slotted across its top, its top's two halves one surface and the file
+read back to the same solid; cut through, no two lumps' faces on one surface, read back the same.
+
+## A STEP file never states less than it holds
+
+**Gate:** in the solver's suite `step_roundtrip::a_files_uncertainty_covers_the_solids_own`,
+`step_roundtrip::a_lofts_file_states_what_its_fits_hold`, `step_roundtrip::the_sample_reads_back`.
+
+**A STEP file never states less than it holds** (#993 stage 1, `step::write_stating`,
+`step::statement`). The uncertainty a file states is the tolerance asked (at least 1e-7) where that
+covers a quarter more than its geometry holds, and otherwise what it holds, rounded up to 1, 2 or 5
+× 10ᵏ (`creased.sv` states 5e-5, a drill 1e-6, an exact solid 1e-7); `export::step`'s stage line
+says when a file states more than was asked. What a file holds is, an edge, its distance off each of
+its faces (measured afresh at 64 points, its curves' knots, halfway between them and every point a
+pcurve's fit reads — not `Edge::tol`, which the kernel lets go stale) with the measured misses of
+its curve, its faces' surfaces and its pcurves, and each vertex's tolerance.
+
+Gates: `step_roundtrip::the_sample_reads_back` (no edge read looser than its file states, no curve
+past `3 MOST + 1` points), `a_lofts_file_states_what_its_fits_hold`,
+`a_files_uncertainty_covers_the_solids_own`, `a_toolpaths_pcurve_is_written_in_few_points`,
+`a_drill_is_written_within_a_minute`, `the_curve_in_space_is_the_master_where_it_is_exact`, and in
+the slow tier `a_family_wall_is_written`, `a_slid_contour_reads_back`,
+`a_solid_read_is_written_again_within_a_minute`.
+
+## A fitted pcurve is held no nearer than its edge stands off its face; no curve has over `3 MOST + 1` points
+
+**Gate:** in the solver's suite `step_roundtrip::a_toolpaths_pcurve_is_written_in_few_points`,
+`step_roundtrip::a_drill_is_written_within_a_minute`, `step_roundtrip::the_sample_reads_back`,
+`step_roundtrip::a_loop_across_a_closed_nets_closing_reads_back`.
+
+**A fitted pcurve is held no nearer than its edge stands off its face, and no curve is written in
+more than `3 MOST + 1` points** (`step::MOST`, 4096 pieces): held to `EXACT` where the edge stood
+1e-7 off its net, a toolpath's pcurve never closed in and fell to a polyline of millions of points
+(a screw's whole turn 3.1 GB and 227 s, now 0.14 s). Past the bound a pcurve is left out, a seam's
+two written both or neither — an edge needs only its curve in space, and the reader walks a face
+without them — and a traced curve's cubic is written within what `MOST` pieces hold, the file
+stating it.
+
+## The representation a curve on a surface prefers is the exact one
+
+**Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`.
+
+**The representation a curve on a surface prefers is the exact one**: `.CURVE_3D.` wherever the
+curve in space is written as itself, `.PCURVE_Sk.` only where that curve is a fit and the `k`-th
+pcurve is the kernel's own spline in the parameters of a surface written exactly.
+
+## A face family's wall and rails turning at their stations' joints are fitted piece by piece and joined in value
+
+**Gate:** in the solver's suite `step_roundtrip::a_family_wall_is_written`.
+
+**A face family's wall and its rails, turning at their stations' joints, are fitted piece by piece
+and joined in value** (`step::family_pieces`, `fitted_stretches`): a net smooth across the joints
+stops 1.7e-2 off at its cap of rows.  Each piece's grid is doubled only the way it misses
+(`nurbs::fit_net_each`): a ball's ring along a spline ellipse needs its columns round the tube,
+never its rows along it, and doubled alike was written as 7233 rows of 129 (381 MB, 14 s) where 566
+hold it.
+
+## A face on an offset is written as OFFSET_SURFACE of its sheet's net, so a solid read with one is written again
+
+**Gate:** `step_roundtrip::an_offset_read_is_written_again`.
+
+A face on an offset is written as `OFFSET_SURFACE` of its sheet's net, so a solid read with one is
+written again.
+
+## The kernel writes every solid its reader reads
+
+**Gate:** `step_rewrite::every_solid_read_is_written_again`,
+`step_rewrite::the_corpus_is_written_again`.
+
+**The kernel writes every solid its reader reads** (#993 stage 2): a body a file gives is exported
+again, so `step::write` and `step_check` are handed B-reps the kernel did not build, and write each
+exactly or refuse it with a reason — never a panic, which aborts the wasm build.
+
+A `Brep` whose indices leave its arrays, or whose geometry holds no finite uncertainty, is refused,
+not followed. Gate: `step_rewrite::every_solid_read_is_written_again` (every checked-in file the
+reader reads, and nine written by hand — a prism on extrusions of lines, upright and aslant; an
+extrusion of a circle, of a circle aslant read as an ellipse, of an ellipse; a revolution of a line
+along its axis and meeting it, of a circle and of an ellipse beside the axis — each written again,
+verified, and read back the same solid, every face on its original surface; the nine panicked the
+writer); `step_rewrite::the_corpus_is_written_again` (a tool over `$STEP_CORPUS`): the 32
+CADGenBench inputs each written again, verified and read back the same, 217's drilled void as a
+`BREP_WITH_VOIDS`.
+
+## A surface swept or turned from a line, a circle or an ellipse is written as STEP's own entity over that curve
+
+**Gate:** `step_rewrite::every_solid_read_is_written_again`; in the solver's suite
+`step_roundtrip::a_slid_contour_reads_back`.
+
+**A surface swept or turned from a line, a circle or an ellipse** (`Surface::Extrusion`,
+`Surface::Revolution`, which a reading makes of a file's `SURFACE_OF_LINEAR_EXTRUSION` or
+`SURFACE_OF_REVOLUTION`, a cone's nappe turned from its line) **is written as STEP's own entity over
+that curve** (`Out::swept`): the standard's two sweep any curve over its own parameter, as the
+kernel's do — the extrusion `C(u) + v V`, the revolution the curve turned by `u` — so the face's
+parameters are the file's and its pcurves are written in them unchanged, a line's vector its own `d`
+(unit direction and length) so its parameter is the line's. It is not written as the exact rational
+net: the net would replace the file's surface by another form of it, its parameters the arc's and
+not the angle's, and a second reading would give a net where the first gave a revolution. A curve no
+entity of the standard writes is refused (a turned contact's meridian and a slid contour keep their
+fitted cubic, #780, #805). `step_check::verify` holds a swept surface's axis (a revolution's point
+and direction) or vector (an extrusion's direction and length) and its curve — a line's point,
+direction and length, a conic's placement and radii, a spline's degree, poles, knots and weights —
+to the solid's (`Solid::of`, a curve the writer fits checked for a spline alone), and an offset's
+distance and basis net; `step_roundtrip::same` compares those numbers too, as it does every other
+surface's, a curve the writer fits held as `verify` holds it — the axis or vector the solid's and
+the curve read a B-spline, the fit's numbers no solid's (`a_slid_contour_reads_back`,
+`leaning_ring.sv`'s extrusion of a slid contour, refused while `same` compared the fit's 650 numbers
+with the solid's five).
+
+## A body is written as the solids it is
+
+**Gate:** `step_rewrite::lumps_and_voids_are_written_as_the_solids_they_are`,
+`step_rewrite::every_solid_read_is_written_again`.
+
+**A body is written as the solids it is** (#993 stage 2, `step::lumps`). ISO 10303-42 holds a
+`closed_shell` to be a `connected_face_set` (its faces, with their edges and vertices, connected), a
+`manifold_solid_brep` to be bounded by one outer closed shell, and a `brep_with_voids`'s voids to be
+closed shells inside it, apart from it and each other: so a `Brep` whose faces fall into several
+components by the edges they share is no one closed shell, and one written so (every face in one
+`CLOSED_SHELL`, as `step::write` did) does not conform, and what a reader makes of it is that
+reader's guess. Its shells are nested as the reader judges them (`step_read::sound::nesting`, one
+rule for both: each faces out, a lump, or in, a void, a void inside the lump nearest about it), and
+each lump is written as its own `MANIFOLD_SOLID_BREP` among the representation's items (as the
+reader reads several solids in one product's shape), a lump with voids as a `BREP_WITH_VOIDS` whose
+voids are `ORIENTED_CLOSED_SHELL`s of orientation `.F.` (as OCCT writes them and the reader reads
+them): each void's closed shell faces out of its void, a closed shell of its own, every face's sense
+and loops turned, and the oriented shell turns it back. A lump inside a void is a solid of its own.
+The faces are written lump by lump, its outer shell's then its voids', each in the `Brep`'s order;
+one shell is one solid whatever it faces, as before. Shells that nest as no solid's do are refused
+at the write. `write_assembly` writes a part so (each of its solids styled), and
+`step_check::verify` walks what was written: as many solids and shells as the lumps say, each void
+an oriented shell turned, each face's sense in its solid (its shell's turn undone) the solid's.
+Gate: `step_rewrite::lumps_and_voids_are_written_as_the_solids_they_are` (a block with a void
+holding an island, a block with two spherical voids, two blocks apart: their solids, voids and
+turned shells counted, verified, and read back the same body twice over), and OCCT's
+`void_ap214.step` in `every_solid_read_is_written_again`.

@@ -12,9 +12,9 @@ autotests = false
 gcs-solve = { path = "../gcs-solve" }
 
 # Nor does the engine have any outside the workspace.  Its *tests* have one reference
-# implementation: there is no LAPACK/BLAS here — the pivoted QR, the complete orthogonal
-# decomposition, the SVD and the LU are ours (in `gcs-solve`) — so `tests/linalg.rs` compares
-# them against an independent one.  Nothing here links into the cdylib or the wasm; only the
+# implementation: there is no LAPACK/BLAS here — the sparse LDLᵀ, the Cholesky factors and the
+# eigensolver are ours (in `gcs-solve`; the dense algebra under them is the kernel's, checked in
+# its own suite) — so `tests/linalg.rs` compares them against an independent one.  Nothing here links into the cdylib or the wasm; only the
 # test binary.
 [dev-dependencies]
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }

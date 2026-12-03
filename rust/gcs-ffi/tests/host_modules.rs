@@ -65,7 +65,7 @@ fn a_host_module_resolves_a_use_and_is_forgotten_on_request() {
 #[test]
 fn an_exchange_file_is_kept_lossily_and_uses_nothing() {
     let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"),
-                                     "/../gcs-core/tests/step_file/drilled_ap214.step")).unwrap();
+                                     "/../cad-kernel/tests/step_file/drilled_ap214.step")).unwrap();
     // the header's author in Latin-1, as real files carry: `Müller` with `ü` as the one byte 0xFC
     let at = file.windows(8).position(|w| w == b"'Author'").unwrap();
     let mut latin1 = file.clone();
