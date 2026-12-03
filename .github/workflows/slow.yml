@@ -13,7 +13,8 @@
 # build (`examples.rs` itself reads the feature).  Most slow tests are not in rust/test-times.tsv
 # until someone times them (`scripts/test-times.sh -p gcs-core --test core --features
 # gcs-core/slow`), so each missing one weighs a minute and is dealt on its own.  OCCT's native
-# tooth space stays a local run (`OCCT=1`).
+# tooth space stays a local run (`OCCT=1`).  The kernel's suite, with its own slow tier, is dealt
+# in two beside them, each machine building it for itself: it compiles in a minute, with no solver.
 name: slow
 
 on:
@@ -52,6 +53,23 @@ jobs:
           retention-days: 1
 
   # its own job, so the shards wait on the core's build alone
+  kernel:
+    name: kernel ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      DEFAULT_SECONDS: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shard ${{ matrix.shard }} of the kernel's suite with the slow tier
+        run: |
+          scripts/test-shard.sh ${{ matrix.shard }} ${{ strategy.job-total }} \
+              -p cad-kernel --test kernel --features cad-kernel/slow
+
   cli:
     runs-on: ubuntu-latest
     timeout-minutes: 350

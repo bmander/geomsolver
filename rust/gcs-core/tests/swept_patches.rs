@@ -307,19 +307,3 @@ fn a_box_along_a_spline_frame_is_its_sections_planar_sweep() {
     eprintln!("box: built {} faces, volume {v:.9}; the area read line by line {area:.6}, the build's {:.6}",built.faces.len(),v/3.);
     assert!((v/3./area-1.).abs() <= 1e-7,"the build's area {} against the definition's {area}",v/3.);
 }
-
-/// **A sheet that folds or comes back onto itself under any motion is refused by name**, never left
-/// to the judge: a ball turned beside the axis nearer it than its radius (its great circle sweeping
-/// a spindle torus, its sheet still where the circle crosses the axis) is `Folded`; a ball screwed
-/// a turn and a half at a lead short of its diameter (its tube coming back within reach of itself)
-/// is `Returns`, at a point between its centre's passes.
-#[test]
-fn a_sheet_folding_or_coming_back_under_any_motion_is_refused_by_name() {
-    let ball = |c: V,r: f64| gcs_core::brep::build::sphere(c,[0.,0.,1.],r).unwrap();
-    let folded = closed(&ball([0.4,0.,0.],0.5),&as_any(Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.})),[0.,1.],0.002,1e-6);
-    assert!(matches!(folded,Err(Unbuilt::Folded {..})),"{folded:?}");
-    let back = closed(&ball([2.,0.,0.],0.5),&as_any(Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.6})),[0.,1.5*TAU],0.002,1e-6);
-    let Err(Unbuilt::Returns {at}) = back else { panic!("{back:?}") };
-    assert!((at[0].hypot(at[1])-2.).abs() <= 0.1,"between the centre's passes: {at:?}");
-}
-

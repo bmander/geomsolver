@@ -10,8 +10,6 @@
 //! trims it — each traced edge on its written cubic, each face's loop that cubic's feet there —
 //! measured by the kernel's own volume and area: to some 1e-9 of the solid's where no tolerance
 //! is stated, within the bar's strip along every edge where one is, at a grazing meeting too.
-use gcs_core::brep::build::{cone, torus};
-use gcs_core::brep::boolean::{boolean, Op};
 use gcs_core::brep::geom::{Curve, Surface};
 use gcs_core::brep::nurbs::BSpline;
 use gcs_core::brep::step::{write, Fit};
@@ -274,47 +272,6 @@ fn a_ball_drilled_off_its_centre_follows_it() {
         drill := solid(std.solids.Through(face(rim)))\n\
         part := solid(std.sets.Ball(std.origin, r: 20mm))\ndrill cut part\n", "part");
     follows("the drilled ball", &b);
-}
-
-/// A frustum drilled across, leaning: a cone's meeting with a cylinder; and a torus drilled
-/// through its tube: a torus's.
-#[test]
-fn a_cone_and_a_torus_drilled_follow_it() {
-    let frustum = cone([0., 0., 0.], [0., 0., 1.], 20., 8., 30.).unwrap();
-    let rod = solid_rod([-40., 3., 10.], [1., 0., 0.2], 4., 80.);
-    let b = boolean(&frustum, &rod, Op::Cut, 1e-9).unwrap();
-    follows("the drilled frustum", &b);
-    let ring = torus([0., 0., 0.], [0., 0., 1.], 20., 6.).unwrap();
-    let rod = solid_rod([17., 1., -20.], [0.1, 0., 1.], 2.5, 40.);
-    let b = boolean(&ring, &rod, Op::Cut, 1e-9).unwrap();
-    follows("the drilled torus", &b);
-}
-
-/// A closed rod of radius `r` from `o` along `n` for `depth`.
-fn solid_rod(o: V, n: V, r: f64, depth: f64) -> Brep {
-    use gcs_core::brep::build::{disc, prism};
-    let l = norm(n);
-    let n = n.map(|x| x / l);
-    prism(&disc(o, n, r), 0., depth).unwrap()
-}
-
-/// Where a meeting has a closed form the file carries, it is written so and fitted nowhere: two
-/// cylinders of one radius crossing meet in ellipses, a plane and a cylinder in an ellipse.
-#[test]
-fn a_meeting_in_closed_form_is_written_exactly() {
-    let a = solid_rod([-30., 0., 0.], [1., 0., 0.], 6., 60.);
-    let b = solid_rod([0., -30., 0.], [0., 1., 0.], 6., 60.);
-    let cross = boolean(&a, &b, Op::Union, 1e-9).unwrap();
-    let leaning = solid_rod([0., 0., -10.], [0.3, 0., 1.], 4., 30.);
-    let plate = gcs_core::brep::build::block([-20., -20., 0.], [20., 20., 5.]).unwrap();
-    let drilled = boolean(&plate, &leaning, Op::Cut, 1e-9).unwrap();
-    for (what, b) in [("the crossing rods", &cross), ("the leaning hole", &drilled)] {
-        assert!(b.edges.iter().all(|e| !matches!(e.curve, EdgeCurve::Curve(Curve::Traced(_)))), "{what}: a meeting traced");
-        let text = write(b, what, 1e-4, Fit::Exact).unwrap();
-        assert!(text.contains("ELLIPSE("), "{what}: no ellipse written");
-        let f = File::read(&text);
-        assert!(f.edges().iter().all(|(c, ..)| f.get(*c).0 != "B_SPLINE_CURVE_WITH_KNOTS"), "{what}: a curve fitted");
-    }
 }
 
 /// The solid as the file trims it: each traced edge on the cubic the file writes for it, and each

@@ -13,12 +13,12 @@ use gcs_core::syntax::{parse, Program};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-const DRILLED: &str = include_str!("step_file/drilled_ap214.step");
-const INCH: &str = include_str!("step_file/drilled_inch.step");
-const VOID: &str = include_str!("step_file/void_ap214.step");
-const ASSEMBLY: &str = include_str!("step_file/assembly_ap214.step");
-const SHELL: &str = include_str!("step_file/shell_ap214.step");
-const NAMED: &str = include_str!("step_file/named_ap214.step");
+const DRILLED: &str = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
+const INCH: &str = include_str!("../../cad-kernel/tests/step_file/drilled_inch.step");
+const VOID: &str = include_str!("../../cad-kernel/tests/step_file/void_ap214.step");
+const ASSEMBLY: &str = include_str!("../../cad-kernel/tests/step_file/assembly_ap214.step");
+const SHELL: &str = include_str!("../../cad-kernel/tests/step_file/shell_ap214.step");
+const NAMED: &str = include_str!("../../cad-kernel/tests/step_file/named_ap214.step");
 
 /// The modules a host would find: the fixtures under the names a document `use`s.
 fn shelf() -> BTreeMap<&'static str, String> {
@@ -369,7 +369,7 @@ fn read_with(src: &str, more: &[(&str, &str)]) -> (Elaborated, Vec<Diag>) {
 
 /// Two solids in one product's shape: the drilled block, and the void file's cube beside it
 /// (its outer shell renumbered into the block's file), written by hand.
-const TWO: &str = include_str!("step_file/two_solids_ap214.step");
+const TWO: &str = include_str!("../../cad-kernel/tests/step_file/two_solids_ap214.step");
 
 /// **A file that gives several solids is refused at the `use`, saying how many** (E072): the
 /// reader does give two, and the document reading the name hears one diagnostic, at the `use`.

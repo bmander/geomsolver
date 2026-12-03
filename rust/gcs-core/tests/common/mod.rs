@@ -12,13 +12,11 @@
 //! `bench`, brep-bench's swept cases the swept tests read; and `step`, a STEP file written by hand.
 #![allow(dead_code)]
 
-pub mod bench;
 pub mod gestures;
 pub mod lenient;
 pub mod linked;
 pub mod parsed;
 pub mod rounds;
-pub mod step;
 pub mod text;
 
 use gcs_core::brep::{export, sweep::Say};

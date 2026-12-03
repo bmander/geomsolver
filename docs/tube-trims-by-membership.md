@@ -14,7 +14,7 @@ faces patches of fixed charts — so no event needs a rule of its own. Nothing b
 
 brep-bench's crossed members fuzzed (`swept_tumbles`): 52 jittered tumbles, 12 built, 40
 refused, none wrong. Each refusal class, shrunk to a minimal tumble, is a gate in
-`gcs-core/tests/swept_tumbles.rs`. Where each is raised:
+`cad-kernel/tests/swept_tumbles.rs`. Where each is raised:
 
 | refusal | raised in | stage |
 |---|---|---|

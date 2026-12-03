@@ -304,7 +304,7 @@ issue's candidates left open:
 - **What a term reaches:** the ball of a point of the body's edge.
 - **How a run ends on a face that isn't named:** that face cuts it off.
 
-The test is [`rust/gcs-core/tests/fillet_definition.rs`](../../rust/gcs-core/tests/fillet_definition.rs).
+The test is [`rust/cad-kernel/tests/fillet_definition.rs`](../../rust/cad-kernel/tests/fillet_definition.rs).
 It reads nothing of the core:
 - each body is a Boolean of planes and cylinders, each with its exact signed distance;
 - each candidate is a classifier of points;
@@ -449,7 +449,7 @@ The programs:
   needing a missing feature marked.
 - [`x3/uses.sv`](x3/uses.sv): each feature used where nothing is rounded.
 
-The checks are in `rust/gcs-core/tests/fillet_definition.rs`, slow tier
+The checks are in `rust/cad-kernel/tests/fillet_definition.rs`, slow tier
 (`the_reach_said_in_the_points_own_distances`, `a_chamfer_is_a_sum_of_two_distances`), and
 `fillet_meridian.rs` (`the_end_relief_as_a_sum_of_distances_bows_on_the_sphere`).
 

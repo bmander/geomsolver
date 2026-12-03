@@ -960,7 +960,7 @@ the way along; its enclosures beside the tangency prove nothing wider than a few
 of its parameter, and fourteen such readings took four fifths of the build's search boxes and two
 thirds of its time. Read on the tori, the floor's circle lies in the one and touches the other, a
 run the closed form's Taylor model proves (`conic_algebraic`): the same 15 faces, volume and area,
-in 4.2 s for 6.5. `solid_sweeps_examples::the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_ring`
+in 4.2 s for 6.5. `swept_partway::the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_ring`
 is the gate.
 A minimum is a `util::roots::Least`, its place and its value named, never a pair.
 **A canal is its ball's arc across, exactly, and fitted along only where it misses**

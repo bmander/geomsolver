@@ -23,7 +23,8 @@ files it lists are the contract, and `gcs-solver-program.md` is the staged progr
   * **B-rep kernel** (`rust/cad-kernel/`): the exact B-rep, its Booleans, mesher and STEP, and the
     numerical ground under everything (`util`: `fmath`, `space`, `linalg`, `json`, …).  Knows no
     solver; MIT OR Apache-2.0, to be published on its own.  `gcs-solve` re-exports it as `brep`
-    and each `util` module by its old name.
+    and each `util` module by its old name.  **Its tests are its own** (`rust/cad-kernel/tests/`,
+    `cargo test -p cad-kernel`, no solver built).
   * **solver** (`rust/gcs-solve/`): model, constraints, kernels, solvers, diagnosis,
     decomposition, and what they evaluate: curves, solids, motions, the generating sweeps and
     the export over the kernel.  It knows no Solvent, and the compiler holds it: nothing in it
@@ -49,7 +50,8 @@ The full map, and what each layer may and may not hold, is
 prints the selection), `make test-times` (every test timed into `rust/test-times.tsv`),
 `cargo test --manifest-path rust/Cargo.toml` (**never `--release`**: the suite runs under
 `[profile.test]` — optimised, no LTO, no debuginfo; `rust/Cargo.toml` says why; one file of the
-core suite is filtered as `cargo test chain::`),
+core suite is filtered as `cargo test -p gcs-core chain::`, one of the kernel's as
+`cargo test -p cad-kernel meeting::`),
 `cd web && npm test`, `make bench` (the native `bench` binary and `npm run bench`, read side by
 side), `cd web && npm run serve`.
 
@@ -103,6 +105,11 @@ one), and add a row here only for a new topic. Language changes are also recorde
   listed in `tests/main.rs`** (one binary, `autotests = false`; `every_file_is_a_module` fails
   an unlisted file).  A binding changes only when the *surface* changes.  Geometry or numerics
   in TypeScript belong in Rust instead.
+- **A kernel change is tested in the kernel** (#1077): a test that names nothing of the model,
+  the solver or the language is `rust/cad-kernel/tests/`'s (its own `tests/main.rs`, one binary,
+  the same gate on an unlisted file), written against `cad_kernel::…` and run with no solver
+  built.  A test that elaborates a document to reach the kernel is the core's.  No file under
+  `rust/gcs-core/tests/` tests the kernel alone.
 - A new *entity* kind stops the build in the exhaustive `match e.kind` arms — `model.rs`
   (`entity_params`, `own_params`, `own_length_params`, `children`, `min_children`, `count`,
   `bounds`, `distance_between`, `point_to_drawn`, `class_of`, `set_class`, `spatial`), `graft`'s
@@ -132,7 +139,7 @@ one), and add a row here only for a new topic. Language changes are also recorde
   would state, and stays a generator when a program measured them.
 - **Which tests run when** is [docs/testing.md](docs/testing.md).  CI is the gate: the fast
   suite, every crate, both release artefacts and the web suite on every push
-  (`.github/workflows/test.yml`, the core's suite in four shards).  Before a push run
+  (`.github/workflows/test.yml`, the kernel's suite alone and the core's in four shards).  Before a push run
   `make test-changed`, not the whole of `make test`; while editing, the module in hand.
 - Slow tests are gated by `#[ignore]` (cargo). The **slow tier** — a test of ten seconds or more
   timed alone, up to minutes (gear whole-member verifications, a native tooth space) — is
@@ -144,7 +151,8 @@ one), and add a row here only for a new topic. Language changes are also recorde
   ([`docs/build-performance.md`](docs/build-performance.md)). `make test` builds both release
   artefacts and runs every integration suite and doc test. Release: incremental ThinLTO, 16
   codegen units; native test profile: opt-level 2, debug assertions, no debuginfo. The core suite
-  is one binary (`gcs-core/tests/main.rs`); libraries and binaries have `test = false`, so an
+  is one binary (`gcs-core/tests/main.rs`) and the kernel's another (`cad-kernel/tests/main.rs`);
+  libraries and binaries have `test = false`, so an
   in-source unit test needs that target's harness enabled again. The TypeScript cache lives in
   `web/dist`, so removing the output removes it.
   Unpacked debuginfo in `target/debug/deps` makes macOS launches slow: keep `debug = 0`;
@@ -163,9 +171,10 @@ one), and add a row here only for a new topic. Language changes are also recorde
 - Nothing in the project is auto-formatted: there is no `rustfmt.toml`, and `cargo fmt` would
   reformat every file.  Match the surrounding style by hand (100 columns).
 - No LAPACK/BLAS: the QR, complete-orthogonal, SVD, LDLᵀ and sparse Cholesky routines are ours,
-  and `rust/gcs-core/tests/linalg.rs` checks them against `nalgebra`, on purpose.  **The library has
-  no dependencies; its tests have one reference implementation**, a `[dev-dependencies]` entry so
-  nothing links into the cdylib or wasm.  Each test also states the property (`A ≈ QR`,
+  and `linalg.rs` checks them against `nalgebra`, on purpose — the dense ones where they live, in
+  `rust/cad-kernel/tests/`, the solver's factors and eigensolver in `rust/gcs-core/tests/`.  **The
+  library has no dependencies; its tests have one reference implementation**, a
+  `[dev-dependencies]` entry of each of the two crates so nothing links into the cdylib or wasm.  Each test also states the property (`A ≈ QR`,
   `NᵀN ≈ I`, minimum-norm orthogonal to the null space): agreement is evidence, the property the
   contract.
 
