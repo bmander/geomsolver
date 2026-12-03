@@ -5,10 +5,11 @@
 //! 4πr³/3` and its area `S′ + 2 M r + 4πr²`, with `M = Σ l (π − θ) / 2` over the inner one's
 //! edges (`θ` the angle between the faces there).
 use crate::brep::{block,poly,total_area};
-use crate::common::rounds::kinds;
+use crate::common::rounds::{kinds,mitred};
 use gcs_core::brep::boolean::{combined,Op};
 use gcs_core::brep::build::{prism,Profile};
 use gcs_core::brep::geom::{tolerance,Rigid,V};
+use gcs_core::space::{dot,sub};
 use gcs_core::brep::props::volume;
 use gcs_core::brep::rounds::rounded;
 use gcs_core::brep::topo::Brep;
@@ -112,16 +113,180 @@ fn rounds_that_meet_no_other_are_rolled_in_turn() {
     assert!((volume(&two)-(1000.-2.*(4.-PI)*10.)).abs() <= 1e-9*1000.,"{}",volume(&two));
 }
 
-/// What the surgery cannot close is refused by name: rounds meeting at a corner whose third edge
-/// stays sharp (a box's top rim alone), and a round wider than the faces beside it can hold.
+/// What the surgery cannot close is refused by name: two rounds meeting beside a face they share
+/// at different angles to it, whose third edge stays sharp (they meet in no plane), and a round
+/// wider than the faces beside it can hold.
 #[test]
 fn rounds_it_cannot_close_are_refused_by_name() {
+    // a prism along y on a trapezoid: its top meets the slanted side and the end square to it
+    let section = Profile {names:vec![],origin:[0.;3],normal:[0.,-1.,0.],
+        loops:vec![poly(&[[0.,0.,0.],[10.,0.,0.],[10.,0.,6.],[3.,0.,6.]])]};
+    let wedge = prism(&section,0.,8.).unwrap();
+    let tol = tolerance(wedge.size());
+    let top = |q: V| (q[2]-6.).abs() < 1e-9 && (q[1].abs() < 1e-9 || (q[0]-3.).abs() < 1e-9);
+    let edges = edges_where(&wedge,top);
+    assert_eq!(edges.len(),2);
+    let why = rounded(&wedge,&edges,1.,tol).unwrap_err();
+    assert!(why.contains("no mitre"),"{why}");
     let cube = block([0.;3],[10.;3]);
-    let tol = tolerance(cube.size());
-    let why = rounded(&cube,&edges_where(&cube,|q| q[2] == 10.),1.,tol).unwrap_err();
-    assert!(why.contains("not every one is rounded"),"{why}");
-    let why = rounded(&cube,&all(&cube),5.5,tol).unwrap_err();
+    let why = rounded(&cube,&all(&cube),5.5,tolerance(cube.size())).unwrap_err();
     assert!(why.contains("larger than the face"),"{why}");
+}
+
+/// The stack's mitre's area: a convex polygon's prism, its cap's rim rounded alone to `r` and its
+/// sides `height` high, keeps its cap shrunk to the contacts (`cap`), its other cap whole
+/// (`base`) and its sides `r` lower, and gains the cylinders, each arc point `w = r(1 − cos φ)` in
+/// from its side shortening the run by `2 w cot(θ/2)` at each corner: `r (π/2) P − 2 r² (π/2 − 1)
+/// Σ cot(θ/2)`.
+fn mitred_area(cap: f64,base: f64,perimeter: f64,height: f64,cots: f64,r: f64) -> f64 {
+    cap+base+perimeter*(height-r)+r*PI/2.*perimeter-2.*r*r*(PI/2.-1.)*cots
+}
+
+/// **A box's top rim rounded alone** (brep-bench's fillet/box-top-rim, issue #1065's item 7):
+/// each corner's third edge stays sharp, so its two rounds run on past it and meet in the plane
+/// bisecting it, along the ellipse their cylinders cross in — a mitre. The box loses the section
+/// `(1 − π/4) r²` along its perimeter less the moment `(5/6 − π/4) r³` it would have swept past
+/// each side's corners (`mitred`), wherever the box stands.
+#[test]
+fn a_boxs_top_rim_rounded_alone_is_mitred() {
+    let (a,b,c,r) = (20.,12.,10.,2.);
+    for m in [Rigid::identity(),Rigid::turn([3.,-1.,2.],[0.3,-0.5,0.8],0.9)] {
+        let bx = block([0.;3],[a,b,c]).moved(&m);
+        let top = edges_where(&bx,|q| (dot(sub(q,m.point([0.;3])),m.vector([0.,0.,1.]))-c).abs() < 1e-9);
+        assert_eq!(top.len(),4);
+        let round = rounded(&bx,&top,r,tolerance(bx.size())).unwrap();
+        round.check(1e-9).unwrap();
+        assert_eq!(kinds(&round),BTreeMap::from([("cylinder",4),("plane",6)]));
+        close("the box's volume",volume(&round),a*b*c-mitred(2.*(a+b),4.,r));
+        close("the box's area",total_area(&round),mitred_area((a-2.*r)*(b-2.*r),a*b,2.*(a+b),c,4.,r));
+    }
+}
+
+/// **Three edges of a box's top rim rounded**: mitred at the two corners between them, and run out
+/// at the two on the fourth side, each round ending on that side's plane square to it — the arc
+/// its section's, the side keeping all but its two corners' sections. The box loses the section
+/// along the three edges less the mitre's moment at its two corners.
+#[test]
+fn rounds_running_out_on_a_face_end_on_its_plane() {
+    let (a,b,c,r) = (20.,12.,10.,2.);
+    let bx = block([0.;3],[a,b,c]);
+    let rim = edges_where(&bx,|q| q[2] == c && q[0] > 0.);
+    assert_eq!(rim.len(),3);
+    let round = rounded(&bx,&rim,r,tolerance(bx.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round),BTreeMap::from([("cylinder",3),("plane",6)]));
+    let section = (1.-PI/4.)*r*r;
+    close("the box's volume",volume(&round),a*b*c-mitred(2.*a+b,2.,r));
+    let cap = (a-r)*(b-2.*r);
+    let sides = (2.*a+b)*(c-r)+b*c-2.*section;
+    let rounds = r*PI/2.*(2.*a+b)-4.*r*r*(PI/2.-1.);
+    close("the box's area",total_area(&round),cap+a*b+sides+rounds);
+    // a triangular prism's two top edges meeting at its apex, mitred there and run out on its
+    // front aslant: where a run ends on a face at the angle `α` the prism's section makes there, a
+    // point `w` in from the side stops `w cot α` short, so the section's moment is taken `cot α`
+    // times there and `2 cot(θ/2)` times at the mitre
+    let pts: [[f64;2];3] = [[0.,0.],[12.,0.],[3.,8.]];
+    let angle = |i: usize| {
+        let (p,q,o) = (pts[(i+1)%3],pts[(i+2)%3],pts[i]);
+        let (u,v) = ([p[0]-o[0],p[1]-o[1]],[q[0]-o[0],q[1]-o[1]]);
+        (u[0]*v[1]-u[1]*v[0]).abs().atan2(u[0]*v[0]+u[1]*v[1])
+    };
+    let length = |i: usize,j: usize| (pts[i][0]-pts[j][0]).hypot(pts[i][1]-pts[j][1]);
+    let profile = Profile {origin:[0.;3],normal:[0.,0.,1.],names:vec![],loops:vec![poly(&pts.map(|q| [q[0],q[1],0.]))]};
+    let p = prism(&profile,0.,7.).unwrap();
+    let two = edges_where(&p,|q| q[2] == 7. && q[1] > 1e-9);
+    assert_eq!(two.len(),2);
+    let r = 1.;
+    let round = rounded(&p,&two,r,tolerance(p.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round),BTreeMap::from([("cylinder",2),("plane",5)]));
+    let cot = |a: f64| a.cos()/a.sin();
+    let moment = (5./6.-PI/4.)*r.powi(3);
+    let lost = (1.-PI/4.)*r*r*(length(1,2)+length(2,0))-moment*(cot(angle(0))+cot(angle(1))+2.*cot(angle(2)/2.));
+    let t = 0.5*12.*8.;
+    close("the prism's volume",volume(&round),t*7.-lost);
+}
+
+/// **A hexagonal boss's foot rounded** (issue #1065's item 7, CTC-01's hex boss): six concave
+/// edges, each corner's upright edge convex and sharp, so the fills run on round it and meet in a
+/// mitre. The boss gains the section along its perimeter and, past each corner, the moment it would
+/// have swept out there: `(1 − π/4) r² P + (5/3 − π/2) r³ Σ cot(θ/2)`, `θ = 120°`.
+#[test]
+fn a_hexagonal_bosss_foot_rounded_is_mitred_round_its_corners() {
+    let (big,h,r) = (8.,10.,2.);
+    let hex: Vec<V> = (0..6).map(|k| { let a = k as f64*PI/3.; [big*a.cos(),big*a.sin(),0.] }).collect();
+    let boss = prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],names:vec![],loops:vec![poly(&hex)]},5.,5.+h).unwrap();
+    let plated = combined(&block([-20.,-20.,0.],[20.,20.,5.]),&boss,Op::Union,0.).unwrap();
+    let foot = edges_where(&plated,|q| (q[2]-5.).abs() < 1e-9 && q[0].hypot(q[1]) < big);
+    assert_eq!(foot.len(),6);
+    let round = rounded(&plated,&foot,r,tolerance(plated.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round).get("cylinder"),Some(&6));
+    let area = 1.5*3f64.sqrt()*big*big;
+    let fill = (1.-PI/4.)*r*r*6.*big+(5./3.-PI/2.)*r.powi(3)*6./3f64.sqrt();
+    close("the plated boss's volume",volume(&round),40.*40.*5.+area*h+fill);
+}
+
+/// **A pocket's floor rounded, its corners sharp**: four concave rounds, each corner's upright edge
+/// concave too, mitred into the corner — the fill the pocket loses is the box's top rim's mitre,
+/// the same section run along the same rectangle.
+#[test]
+fn a_pockets_floor_rounded_with_its_corners_sharp_is_mitred() {
+    let (a,b,r) = (16.,10.,2.);
+    let pocket = combined(&block([-5.,-5.,0.],[a+5.,b+5.,10.]),&block([0.,0.,4.],[a,b,12.]),Op::Cut,0.).unwrap();
+    let floor = edges_where(&pocket,|q| (q[2]-4.).abs() < 1e-9);
+    assert_eq!(floor.len(),4);
+    let round = rounded(&pocket,&floor,r,tolerance(pocket.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert!(round.faces.iter().filter(|f| f.surface.kind() == "cylinder").all(|f| f.reversed));
+    close("the pocketed block's volume",volume(&round),(a+10.)*(b+10.)*10.-a*b*6.+mitred(2.*(a+b),4.,r));
+}
+
+/// The fill a ball of radius `r` leaves along a path of `straight` length and round a whole turn
+/// of corners about axes a round of radius `r` stands on: its section `(1 − π/4) r²` along the
+/// straight runs, and turned round the corners by Pappus, its centroid `r` beyond the corner
+/// round's axis and its moment `(5/6 − π/4) r³` further.
+fn run_round(straight: f64,r: f64) -> f64 {
+    let (section,moment) = ((1.-PI/4.)*r*r,(5./6.-PI/4.)*r.powi(3));
+    section*straight+2.*PI*(section*r+moment)
+}
+
+/// **A square boss's uprights and foot rounded together** (issue #1065's item 9): at each corner of
+/// its foot a convex round meets two concave ones. The foot's ball rolls round the upright round on
+/// a torus about its axis — radii `2r` and `r` — the upright round ending level with the foot's
+/// spines, and running out on the top it leaves sharp. The plate gains the boss with its corners
+/// rounded and the fill round its foot, straight along the sides and turned round the corners.
+#[test]
+fn a_bosss_rounded_uprights_and_foot_meet_on_tori() {
+    let (a,h,r) = (12.,8.,2.);
+    let boss = block([-a/2.,-a/2.,5.],[a/2.,a/2.,5.+h]);
+    let plated = combined(&block([-20.,-20.,0.],[20.,20.,5.]),&boss,Op::Union,0.).unwrap();
+    let edges = edges_where(&plated,|q| (q[0].abs()-a/2.).abs() < 1e-9 && (q[1].abs()-a/2.).abs() < 1e-9
+        || (q[2]-5.).abs() < 1e-9 && q[0].abs() < a/2.+1e-9 && q[1].abs() < a/2.+1e-9);
+    assert_eq!(edges.len(),8);
+    let round = rounded(&plated,&edges,r,tolerance(plated.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round).get("torus"),Some(&4));
+    let want = 40.*40.*5.+h*(a*a-(4.-PI)*r*r)+run_round(4.*(a-2.*r),r);
+    close("the plated boss's volume",volume(&round),want);
+}
+
+/// **A pocket's uprights and rim rounded together**: at each corner of its rim a concave upright
+/// round meets two convex ones, the rim's ball rolling round it on a torus, the upright rounds
+/// running out on the floor. The block loses the pocket with its corners filled, and the rim's
+/// round, straight along its sides and turned round its corners.
+#[test]
+fn a_pockets_rounded_uprights_and_rim_meet_on_tori() {
+    let (a,b,d,r) = (16.,10.,6.,2.);
+    let pocket = combined(&block([-5.,-5.,0.],[a+5.,b+5.,10.]),&block([0.,0.,10.-d],[a,b,12.]),Op::Cut,0.).unwrap();
+    let edges = edges_where(&pocket,|q| (q[0].abs() < 1e-9 || (q[0]-a).abs() < 1e-9) && (q[1].abs() < 1e-9 || (q[1]-b).abs() < 1e-9)
+        || (q[2]-10.).abs() < 1e-9 && q[0] > -1e-9 && q[0] < a+1e-9 && q[1] > -1e-9 && q[1] < b+1e-9);
+    assert_eq!(edges.len(),8);
+    let round = rounded(&pocket,&edges,r,tolerance(pocket.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round).get("torus"),Some(&4));
+    let want = (a+10.)*(b+10.)*10.-d*(a*b-(4.-PI)*r*r)-run_round(2.*(a-2.*r)+2.*(b-2.*r),r);
+    close("the pocketed block's volume",volume(&round),want);
 }
 
 /// **A plate rounded to half its thickness** (brep-bench's fillet/plate-full-round): each side's top
