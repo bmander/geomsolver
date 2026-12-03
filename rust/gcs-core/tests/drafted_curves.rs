@@ -14,25 +14,16 @@ use gcs_core::brep::props::volume;
 use gcs_core::brep::topo::Brep;
 use std::f64::consts::{PI,TAU};
 
-use crate::brep::{block,total_area};
+use crate::brep::{block,ellipse_perimeter,total_area};
 
 const A: f64 = 10.;
 const B: f64 = 6.;
-
-/// The ellipse's perimeter, by the trapezoid rule round it (a smooth periodic integrand, exact to
-/// rounding long before 4096 points).
-fn perimeter() -> f64 {
-    let n = 4096;
-    (0..n).map(|k| { let t = TAU*k as f64/n as f64; (A*A*t.sin().powi(2)+B*B*t.cos().powi(2)).sqrt() }).sum::<f64>()*TAU/n as f64
-}
 
 /// The ellipse `x²/A² + y²/B² = 1` on `z = 0`, as itself or as its rational spline.
 fn ellipse(as_spline: bool) -> Profile {
     let frame = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
     let edge = if as_spline {
-        let unit = gcs_core::brep::nurbs::arc(&Frame::WORLD,1.,[0.,TAU]);
-        let poles = unit.poles.iter().map(|q| [A*q[0],B*q[1],0.]).collect();
-        ProfileEdge::Spline(std::sync::Arc::new(gcs_core::brep::nurbs::BSpline {poles,..unit}))
+        ProfileEdge::Spline(std::sync::Arc::new(gcs_core::brep::nurbs::ellipse_arc(&frame,A,B,[0.,TAU])))
     } else {
         ProfileEdge::Exact(Curve::Ellipse(frame,A,B))
     };
@@ -43,7 +34,7 @@ fn ellipse(as_spline: bool) -> Profile {
 /// the parting plane `∫ A(h τ) dh` and its side `√(1 + τ²) ∫ P(h τ) dh`, its caps the sections at
 /// its ends.
 fn closed_form(h0: f64,h1: f64,theta: f64) -> (f64,f64) {
-    let (tau,p) = (theta.tan(),perimeter());
+    let (tau,p) = (theta.tan(),ellipse_perimeter(A,B));
     let section = |d: f64| PI*A*B-p*d+PI*d*d;
     // ∫₀ᴴ A(hτ) dh and ∫₀ᴴ P(hτ) dh, H ≥ 0
     let vol = |h: f64| PI*A*B*h-p*tau*h*h/2.+PI*tau*tau*h.powi(3)/3.;

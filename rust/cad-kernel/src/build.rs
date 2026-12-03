@@ -372,10 +372,14 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,String> 
     };
     let (lo,hi) = (section(h0)?,section(h1)?);
     if !(h0 < 0. && h1 > 0.) { return piece(&lo,&hi) }
-    let tol = tolerance(p.size()+h1-h0);
     let parting = section(0.)?;
-    let b = super::boolean::glued(&piece(&lo,&parting)?,&piece(&parting,&hi)?,tol)
-        .ok_or("a drafted prism's halves do not meet at its parting plane")?;
+    parted(&piece(&lo,&parting)?,&piece(&parting,&hi)?,tolerance(p.size()+h1-h0))
+}
+
+/// A drafted prism's two pieces, either side of its parting plane, glued at the section they share
+/// there, the faces they cap it with gone.
+fn parted(lo: &Brep,hi: &Brep,tol: f64) -> Result<Brep,String> {
+    let b = super::boolean::glued(lo,hi,tol).ok_or("a drafted prism's halves do not meet at its parting plane")?;
     if b.faces.iter().any(|f| f.name == PARTING) { return Err("a drafted prism's halves meet across more than its parting plane".into()) }
     Ok(b)
 }
@@ -389,8 +393,7 @@ fn closed_smooth(p: &Profile) -> Option<BSpline> {
     let [ref e] = l[..] else { return None };
     let round = match e {
         ProfileEdge::Exact(Curve::Ellipse(g,a,b)) => {
-            let unit = super::nurbs::arc(&Frame::WORLD,1.,[0.,TAU]);
-            let spline = BSpline {poles:unit.poles.iter().map(|q| g.at([a*q[0],b*q[1],0.])).collect(),..unit};
+            let spline = super::nurbs::ellipse_arc(g,*a,*b,[0.,TAU]);
             spline.looped().unwrap_or(spline)
         }
         ProfileEdge::Spline(b) => b.looped()?,
@@ -452,10 +455,10 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
     let piece = |a: f64,b: f64| -> Result<Brep,String> {
         let mut s = Brep::default();
         let (lo,hi) = (section(a,a)?,section(b,b)?);
-        let (va,vb) = (s.vertex(lo.point(t0)),s.vertex(hi.point(t0)));
+        let (pa,pb) = (lo.point(t0),hi.point(t0));
+        let (va,vb) = (s.vertex(pa),s.vertex(pb));
         let rim_a = s.edge(EdgeCurve::Curve(lo.clone()),[t0,t1],[va,va]);
         let rim_b = s.edge(EdgeCurve::Curve(hi.clone()),[t0,t1],[vb,vb]);
-        let (pa,pb) = (lo.point(t0),hi.point(t0));
         let seam = s.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pb,pa))}),[0.,distance(pa,pb)],[va,vb]);
         let blend = Blend {a:lo.clone(),ta:[t0,t1],b:section(b,a)?,tb:[t0,t1],carry:Carry::Line {delta:scale(n,b-a)},
             closed:false};
@@ -482,13 +485,7 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
         Ok(s)
     };
     if !(h0 < 0. && h1 > 0.) { return piece(h0,h1) }
-    let tol = tolerance(p.size()+h1-h0);
-    let b = super::boolean::glued(&piece(h0,0.)?,&piece(0.,h1)?,tol)
-        .ok_or("a drafted prism's halves do not meet at its parting plane")?;
-    if b.faces.iter().any(|f| f.name == PARTING) {
-        return Err("a drafted prism's halves meet across more than its parting plane".into())
-    }
-    Ok(b)
+    parted(&piece(h0,0.)?,&piece(0.,h1)?,tolerance(p.size()+h1-h0))
 }
 
 /// A side of a profile as a draft moves it at a corner: a line through the corner along `t`, its

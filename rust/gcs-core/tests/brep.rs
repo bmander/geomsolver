@@ -2749,7 +2749,7 @@ fn elliptic_cylinder(f: Frame,a: f64,b: f64,h: f64) -> gcs_core::brep::topo::Bre
 
 /// The perimeter of the ellipse of semi-axes `a` and `b`, `∫ √(a² sin² t + b² cos² t) dt`: the
 /// trapezoid rule over a whole period, exact to rounding for a smooth periodic integrand.
-fn ellipse_perimeter(a: f64,b: f64) -> f64 {
+pub(crate) fn ellipse_perimeter(a: f64,b: f64) -> f64 {
     let n = 4096;
     (0..n).map(|k| { let t = TAU*k as f64/n as f64; (a*t.sin()).hypot(b*t.cos()) }).sum::<f64>()*TAU/n as f64
 }

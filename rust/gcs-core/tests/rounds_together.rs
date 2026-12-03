@@ -5,7 +5,7 @@
 //! 4πr³/3` and its area `S′ + 2 M r + 4πr²`, with `M = Σ l (π − θ) / 2` over the inner one's
 //! edges (`θ` the angle between the faces there).
 use crate::brep::{block,poly,total_area};
-use crate::common::rounds::{kinds,mitred};
+use crate::common::rounds::{kinds,mitred,root_ring,square_run};
 use gcs_core::brep::boolean::{combined,Op};
 use gcs_core::brep::build::{prism,Profile};
 use gcs_core::brep::geom::{tolerance,Rigid,V};
@@ -175,7 +175,7 @@ fn rounds_running_out_on_a_face_end_on_its_plane() {
     let round = rounded(&bx,&rim,r,tolerance(bx.size())).unwrap();
     round.check(1e-9).unwrap();
     assert_eq!(kinds(&round),BTreeMap::from([("cylinder",3),("plane",6)]));
-    let section = (1.-PI/4.)*r*r;
+    let section = square_run(r);
     close("the box's volume",volume(&round),a*b*c-mitred(2.*a+b,2.,r));
     let cap = (a-r)*(b-2.*r);
     let sides = (2.*a+b)*(c-r)+b*c-2.*section;
@@ -202,7 +202,7 @@ fn rounds_running_out_on_a_face_end_on_its_plane() {
     assert_eq!(kinds(&round),BTreeMap::from([("cylinder",2),("plane",5)]));
     let cot = |a: f64| a.cos()/a.sin();
     let moment = (5./6.-PI/4.)*r.powi(3);
-    let lost = (1.-PI/4.)*r*r*(length(1,2)+length(2,0))-moment*(cot(angle(0))+cot(angle(1))+2.*cot(angle(2)/2.));
+    let lost = square_run(r)*(length(1,2)+length(2,0))-moment*(cot(angle(0))+cot(angle(1))+2.*cot(angle(2)/2.));
     let t = 0.5*12.*8.;
     close("the prism's volume",volume(&round),t*7.-lost);
 }
@@ -223,7 +223,7 @@ fn a_hexagonal_bosss_foot_rounded_is_mitred_round_its_corners() {
     round.check(1e-9).unwrap();
     assert_eq!(kinds(&round).get("cylinder"),Some(&6));
     let area = 1.5*3f64.sqrt()*big*big;
-    let fill = (1.-PI/4.)*r*r*6.*big+(5./3.-PI/2.)*r.powi(3)*6./3f64.sqrt();
+    let fill = square_run(r)*6.*big+(5./3.-PI/2.)*r.powi(3)*6./3f64.sqrt();
     close("the plated boss's volume",volume(&round),40.*40.*5.+area*h+fill);
 }
 
@@ -247,8 +247,7 @@ fn a_pockets_floor_rounded_with_its_corners_sharp_is_mitred() {
 /// straight runs, and turned round the corners by Pappus, its centroid `r` beyond the corner
 /// round's axis and its moment `(5/6 − π/4) r³` further.
 fn run_round(straight: f64,r: f64) -> f64 {
-    let (section,moment) = ((1.-PI/4.)*r*r,(5./6.-PI/4.)*r.powi(3));
-    section*straight+2.*PI*(section*r+moment)
+    square_run(r)*straight+root_ring(r,r)
 }
 
 /// **A square boss's uprights and foot rounded together** (issue #1065's item 9): at each corner of
@@ -325,7 +324,7 @@ fn a_flat_thinner_than_the_ball_is_swallowed_by_its_round() {
         assert_eq!(edges.len(),2);
         rounded(&b,&edges,1.,tolerance(b.size())).unwrap()
     };
-    let corner = 1.-PI/4.;
+    let corner = square_run(1.);
     let swallowed = broken(1e-4);
     swallowed.check(1e-9).unwrap();
     assert!(swallowed.faces.iter().all(|f| f.name != "flat"));

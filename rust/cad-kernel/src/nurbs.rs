@@ -671,6 +671,13 @@ pub fn arc(f: &Frame,r: f64,[a0,a1]: [f64;2]) -> BSpline {
     BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
 }
 
+/// An ellipse's rational arc over the angles `span`: the unit circle's (`arc`) stretched by its
+/// semi-axes `a` and `b` and placed in its frame `g`.
+pub fn ellipse_arc(g: &Frame,a: f64,b: f64,span: [f64;2]) -> BSpline {
+    let unit = arc(&Frame::WORLD,1.,span);
+    BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit}
+}
+
 /// The turn `arc` makes over `[a0, a1]` (at most a whole one), its spans (a quarter turn each or
 /// fewer) and the turn of each.
 fn arc_spans([a0,a1]: [f64;2]) -> (f64,usize,f64) {
