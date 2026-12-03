@@ -551,7 +551,9 @@ edge is polished in `u` alone there (the coupled step, clamped, settled a point 
 kernel's tolerance; stepping `u` alone at every step held at the edge feet the coupled step leaves
 for the inside, the box screwed inside a rod 0.015 off,
 `swept_closed::a_box_screwed_inside_a_rod_is_a_sealed_tunnel_of_its_volume`, #880 Q1b S5);
-`step::blend_net` fits quintic along a screw a cubic cannot follow at the fit's cap.  A twisted
+`step::blend_net` writes a blend of lines and splines on their own poles, its screw alone fitted
+([step-written.md](step-written.md)), and fits any other quintic along a screw a cubic cannot
+follow at the fit's cap.  A twisted
 duct, a thread, an auger's flight and a coil lie on blends; a section that changes as it runs stays
 on its sheets (`tests/helix.rs`, `a_rigid_screw_lies_on_its_swept_rim`).
 

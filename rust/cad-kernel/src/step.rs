@@ -16,7 +16,7 @@ use crate::util::space::{add,distance,dot,norm,scale};
 use std::fmt::Write;
 // a face's net and the fits of a loft, a tube and a family wall are the fit's (#1079), named here as
 // they always were
-pub use super::fit::{blend_net,face_net,tube_net,OnNet,FIT};
+pub use super::fit::{blend_net,face_net,tube_net,OnNet,EXACT,FIT};
 pub(crate) use super::fit::{stretch,stretch_box,stretch_poles};
 
 /// A real as STEP writes one: shortest round-trip digits, a decimal point, `E` for the exponent.
@@ -407,14 +407,6 @@ pub enum Fit {
     /// measured on that face, and the file is the smaller for it (`Fit::stated`).
     Within(f64),
 }
-
-/// The bar a curve is fitted to where no tolerance is stated (millimetres): a thousandth of `FIT`,
-/// the bar a loft's face or rail is written within. A Hermite cubic's error keeps its sign along a
-/// piece, so a reader's measures move by about the bar over the solid's size — over its thickness,
-/// for a thin one: held to a tenth of `FIT`, the half torus read 1.5e-8 off by the kernel's own
-/// measure; to a hundredth, brep-bench's grazing cylinders (a cushion 0.01 thick) 2.6e-8, where
-/// cutting a piece at every marched point read them 6e-9.
-pub const EXACT: f64 = FIT/1000.;
 
 impl Fit {
     /// The bar the fitted curves are held to.

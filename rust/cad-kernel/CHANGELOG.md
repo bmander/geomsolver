@@ -19,8 +19,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   (`family::family`) to `build::family` with the recipe's `Family`, `FamilyWall` and `Spine`, a
   profile as written (`recipe::Section`, `Edge`, `Stroke`, `Writer`, `cubic::bspline_edge`) to
   `build::written`, `swept::canal` to `canal`, and a face's net (`step::face_net`, `OnNet`,
-  `blend_net`, `tube_net`, `FIT`) to `fit`; the recipe and `step` still name what moved out of
-  them. `boolean::combined` takes two B-reps; the root's `combined`, a handle on either side, is
+  `blend_net`, `tube_net`, `FIT`, and `EXACT`, the bar a fitted curve is held to) to `fit`; the
+  recipe and `step` still name what moved out of them. `boolean::combined` takes two B-reps; the root's `combined`, a handle on either side, is
   `graph::combined`.  The sweeps' front doors that write or plan a node, `swept::sweep` and
   `swept::closed::cut_from`/`cut_from_within`, are `graph::sweep` and `graph::cut_from`/
   `cut_from_within` (the root's `sweeps` namespace names them as before), and the sector's readings
@@ -29,6 +29,22 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   features; reading a recipe of revolutions, `Sectioned::of`, is the recipe's. No module names a
   higher layer, and the suite lists no exception.
 
+- **A loft face whose rails are splines is written on the rails' own poles** (`step::blend_net`):
+  a blend of lines and B-splines is `Σ Nᵢ(u) carry_v((1 − v) Pᵢ + v Qᵢ)`, so its STEP net is the
+  rails' knots and poles along `u`, exactly, and each pole's path along `v` — two rows for a slide,
+  exact; for a screw, its waves interpolated at degree nine on uniform knots widened past the ends
+  and cut back, scaled to stand either side of the face, the least spans whose miss, bounded in
+  closed form rather than sampled, is within `step::EXACT` (1e-9 mm), where the fitted net was held
+  within `FIT` (1e-6 mm). Fitted on uniform samples, each pole count doubled until both directions
+  held, brep-bench's spline bar screwed four turns through a rod ten times larger
+  (`scale/spline-bar-screwed-through-rod-ten-times-larger`) was written on 197 890 poles (513 × 257
+  and 257 × 257, 20.3 MB, its nets 1.8 s); on its rails it is 21 357 (168 × 63 and 171 × 63,
+  3.2 MB, some 20 ms), the bar at its own size (`swept/spline-bar-screwed-through-rod`) 17 576 where
+  it was 263 682, and the thread crest across a runout (`boolean/thread-crest-on-the-shank-across-its-runout`)
+  642 where it was 16 443. The harness's reader reads the larger bar and the thread as it read
+  them (5.6e-10 and 2.8e-10 off in volume and area, and 2.8e-9 and 8.5e-9), and the smaller bar
+  1.7e-8 and 1.9e-8 off (7.8e-9 and 8.2e-9), the difference its edges' trim, not its net, which
+  stands within 1e-9 mm of the face.
 - **A public surface decided** (#1078). **Breaking:** what a stranger builds on is re-exported
   from the crate's root — the B-rep (`Brep`, `Face`, `Edge`, …), geometry (`Surface`, `Curve`,
   `Frame`, `BSpline`, `Net`, `Affine`, …), the builders (`prism`, `revolve`, `sphere`, …), the

@@ -1425,7 +1425,7 @@ pub fn coons(edges: [&BSpline;4]) -> Result<Net,String> {
 
 /// Two curves over one domain made one space: the lower raised to the other's degree, and each
 /// given every inner knot of the other as many times as the other has it.
-fn compatible(a: &BSpline,b: &BSpline) -> Result<(BSpline,BSpline),String> {
+pub(crate) fn compatible(a: &BSpline,b: &BSpline) -> Result<(BSpline,BSpline),String> {
     let p = a.degree.max(b.degree);
     let (a,b) = (a.elevated(p-a.degree)?,b.elevated(p-b.degree)?);
     // each lifted once, given every inner knot of the other it lacks, and dropped once
