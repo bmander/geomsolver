@@ -2774,40 +2774,46 @@ impl<'a> Located<'a> {
     /// else `known` where it does; else the nearest of those and the surface's own foot read cold
     /// (`Surface::inverse_cold`), in that order among equals, taken on by Newton while it comes
     /// nearer, where that does or stands where the surface's chart is regular; else the nearest of
-    /// it and Newton's from each point of a grid over the face's parameters, the first among equals. No foot a thread found before reaches it,
-    /// so a place read from it is the same whatever was read first: on the hypoid's flank beside its
-    /// fold, Newton from the fold rail's point stalls there (its rates parallel), 2.1e-6 off a
-    /// point of the face 24 tolerances inside the rail, and the wall's inverse, warm from the last
-    /// foot found, read the same point in the face or out of it by what was asked before.
+    /// it and Newton's from each point of a grid over the face's parameters, the first among
+    /// equals. No foot a thread found before reaches it, so a place read from it is the same
+    /// whatever was read first: on the hypoid's flank beside its fold, Newton from the fold rail's
+    /// point stalls there (its rates parallel), 2.1e-6 off a point of the face 24 tolerances inside
+    /// the rail, and the wall's inverse, warm from the last foot found, read the same point in the
+    /// face or out of it by what was asked before.
     fn foot(&self,fi: usize,p: V,hint: Uv,known: Option<Uv>) -> Uv {
         let s = &self.b.faces[fi].surface;
-        let off = |uv: Uv| distance(s.point(uv),p);
-        let newton = s.foot_from(p,hint);
-        if let Some(uv) = newton.filter(|&uv| off(uv) <= self.tol) { return uv }
-        if let Some(uv) = known.filter(|&uv| off(uv) <= self.tol) { return uv }
-        let nearest = |feet: &mut dyn Iterator<Item = Uv>| feet.fold(None,|best: Option<Uv>,uv| match best { Some(b) if off(b) <= off(uv) => Some(b),_ => Some(uv) });
+        // (each foot with its distance from `p`; of several the nearest, the first among equals)
+        let read = |uv: Uv| (uv,distance(s.point(uv),p));
+        let on = |x: &(Uv,f64)| x.1 <= self.tol;
+        let by = |x: &(Uv,f64),y: &(Uv,f64)| x.1.total_cmp(&y.1);
+        let newton = s.foot_from(p,hint).map(read);
+        if let Some((uv,_)) = newton.filter(on) { return uv }
+        let known = known.map(read);
+        if let Some((uv,_)) = known.filter(on) { return uv }
         // (each Newton taken on from where it stopped while that comes nearer: beside a fold it
         // closes in a little a step, and stops at its count of steps short of the foot — on the
         // flank, 2.8e-7 off a point 6 tolerances inside the fold rail, settled taken on)
-        let settled = |mut uv: Uv| { for _ in 0..8 {
-            if off(uv) <= self.tol { break }
-            match s.foot_from(p,uv) { Some(next) if off(next) < off(uv) => uv = next,_ => break }
-        } uv };
-        let found = nearest(&mut newton.into_iter().chain(known).chain(std::iter::once(s.inverse_cold(p)))).unwrap();
-        if off(found) <= self.tol { return found }
+        let settled = |mut x: (Uv,f64)| { for _ in 0..8 {
+            if on(&x) { break }
+            match s.foot_from(p,x.0).map(read) { Some(next) if next.1 < x.1 => x = next,_ => break }
+        } x };
+        let cold = read(s.inverse_cold(p));
+        let found = newton.into_iter().chain(known).chain(Some(cold)).min_by(by).unwrap();
+        if on(&found) { return found.0 }
+        // (off the surface, a foot where its chart is regular is the foot: the grid is for one
+        // stalled where the surface's rates run parallel, a fold's or a pinch's)
+        let found = settled(found);
+        if on(&found) || s.area_factor(found.0) > crate::util::fmath::HALF_READ { return found.0 }
         // (none on `p`: Newton from each point of a grid over the face's own parameters, the
         // nearest kept — beside a fold, Newton from the fold's side stalls on it, its rates
         // parallel: the hypoid's flank, its wall's search starting on the fold rail at `u = 0`,
         // settled 1.9e-6 off a point of the face 2.0e-6 from the rail, the face's middle 2e-5 off)
-        // (off the surface, a foot where its chart is regular is the foot: the grid is for one
-        // stalled where the surface's rates run parallel, a fold's or a pinch's)
-        let found = settled(found);
-        if off(found) <= self.tol || s.area_factor(found) > crate::util::fmath::HALF_READ { return found }
         let [lo,hi] = self.drawn(fi).1;
         const GRID: usize = 6;
-        let mut grid = (0..=GRID).flat_map(|i| (0..=GRID).map(move |j| [lo[0]+(hi[0]-lo[0])*i as f64/GRID as f64,lo[1]+(hi[1]-lo[1])*j as f64/GRID as f64]))
-            .filter_map(|g| s.foot_from(p,g)).map(settled);
-        nearest(&mut std::iter::once(found).chain(&mut grid)).unwrap()
+        let at = |i: usize,k: usize| lo[k]+(hi[k]-lo[k])*i as f64/GRID as f64;
+        let grid = (0..=GRID).flat_map(|i| (0..=GRID).map(move |j| [at(i,0),at(j,1)]))
+            .filter_map(|g| s.foot_from(p,g)).map(read).map(settled);
+        std::iter::once(found).chain(grid).min_by(by).unwrap().0
     }
 
     /// **Face `fi`'s parameter box, grown to hold it** (`boolean::parameters`, `whole`: by a

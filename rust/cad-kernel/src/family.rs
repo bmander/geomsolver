@@ -340,12 +340,21 @@ impl Sheet {
     /// the wall took the last foot's wherever Newton's method stopped within that reach of it (a
     /// rim, the blade's other side), and the same blade that united with its hub at the origin was
     /// refused a metre from it.
-    pub fn inverse(&self,p: V) -> Uv {
+    pub fn inverse(&self,p: V) -> Uv { self.inverse_from(p,true) }
+    /// **`inverse` read cold** (#1038): the grid's search alone, from no foot this thread found
+    /// before, so the foot is a function of `p` and the wall alone — what a place is decided from
+    /// (`query::Located::face_place`), where a warm foot settled on the layer a fold buries read a
+    /// point of the face in or out by what was read before it.
+    pub fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
+    /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
+    /// foot found before and keeping none otherwise (`inverse_cold`).
+    fn inverse_from(&self,p: V,warmed: bool) -> Uv {
         let key = self as *const Sheet as usize;
         // (a layered wall's last foot trusted only where it settles on `p` itself, its search from
         // the nearest four of the grid; any other's where it settles near `p`, from the nearest one)
         let (on,starts) = if self.layered { (crate::util::fmath::HALF_READ*self.size,4) } else { (NEAR*self.size,1) };
-        let warm = crate::util::warm::get(crate::util::warm::Kind::Wall,key).map(|f| self.settled(p,f));
+        let last = if warmed { crate::util::warm::get(crate::util::warm::Kind::Wall,key) } else { None };
+        let warm = last.map(|f| self.settled(p,f));
         let (uv,_) = match warm {
             Some((uv,d)) if d <= on => (uv,d),
             _ => {
@@ -353,16 +362,8 @@ impl Sheet {
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
             }
         };
-        crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv);
+        if warmed { crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv) }
         uv
-    }
-    /// **`inverse` read cold** (#1038): the grid's search alone, from no foot this thread found
-    /// before, so the foot is a function of `p` and the wall alone — what a place is decided from
-    /// (`query::Located::face_place`), where a warm foot settled on the layer a fold buries read a
-    /// point of the face in or out by what was read before it.
-    pub fn inverse_cold(&self,p: V) -> Uv {
-        let starts = if self.layered { 4 } else { 1 };
-        self.searched(p,f64::INFINITY,starts).0
     }
     /// `inverse`'s search: the nearest `starts` of the grid, read no farther than `within` (where
     /// a foot that near is in hand), each settled and the nearest kept. (A wall passing within a

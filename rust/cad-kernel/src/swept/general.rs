@@ -63,6 +63,7 @@
 //! its edges at an instant) are refused by name (`Unbuilt::Curved`).
 use crate::family::{Run,Sheet,Stations,NODES};
 use crate::geom::{Curve,Frame,Rigid,Surface};
+use crate::query::Located;
 use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::trajectory::{Trajectory,Twist};
 use crate::util::space::{add,cross,distance,dot,scale,sub};
@@ -72,10 +73,12 @@ use std::sync::Arc;
 type V = [f64;3];
 
 /// A sheet's box of parameters: its faces' together (`Located::parameter_box`).
-pub(super) fn parameters(b: &Brep,tol: f64) -> [[f64;2];2] {
-    let located = crate::query::Located::new(b,tol);
+pub(super) fn parameters(b: &Brep,tol: f64) -> [[f64;2];2] { parameters_of(&Located::new(b,tol)) }
+
+/// `parameters` of a sheet located already.
+fn parameters_of(located: &Located) -> [[f64;2];2] {
     let mut out = [[f64::INFINITY,f64::NEG_INFINITY];2];
-    for f in 0..b.faces.len() {
+    for f in 0..located.b.faces.len() {
         let [lo,hi] = located.parameter_box(f);
         for k in 0..2 { out[k] = [out[k][0].min(lo[k]),out[k][1].max(hi[k])] }
     }
@@ -189,11 +192,12 @@ fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
 /// carried on over the sheet its face's fold buries, which leaves the corner the branch's way. The branch is given whole,
 /// its carried part a curve of its own sharing its end; an end that does not reach its corner so
 /// is left as it was traced.
-fn completed(c: Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;2];2];2],births: &[V],size: f64,tol: f64) -> Vec<Curve> {
+fn completed(c: Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[[f64;2];2];2],births: &[V],size: f64,tol: f64)
+    -> Vec<Curve> {
     let mut c = c;
     let mut more: Vec<Curve> = Vec::new();
     for &q in births {
-        if let Some((kept,end)) = ended_on_rail(&c,[sa,sb],[a,b],boxes,q,size,tol) {
+        if let Some((kept,end)) = ended_on_rail(&c,[sa,sb],located,boxes,q,size,tol) {
             c = kept;
             more.extend(end);
             continue
@@ -269,15 +273,15 @@ fn completed(c: Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;2];2]
 /// then its end and the edge's stretch as curves of their own; none where no edge so lies on the
 /// other wall or what it gives does not hold.
 #[allow(clippy::type_complexity)]
-fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;2];2];2],q: V,size: f64,tol: f64)
+fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[[f64;2];2];2],q: V,size: f64,tol: f64)
     -> Option<(Curve,Vec<Curve>)> {
-    use crate::query::{Located,Place};
+    use crate::query::Place;
     use crate::tolerant::ON_CURVE;
     let Curve::BSpline(spline) = c else { return None };
     let [t0,t1] = crate::query::curve_domain(c)?;
     let (tq,gap) = nearest_along(c,[t0,t1],q);
     if gap > REACHED*size { return None }
-    let walls = [(a,sa),(b,sb)];
+    let walls: [(&Brep,&Surface);2] = [(&located[0].b,sa),(&located[1].b,sb)];
     let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..walls[w].0.faces.len()).filter(|&f| walls[w].0.faces[f].surface == *walls[w].1).collect());
     // each wall's foot of the corner on its faces' own sheet: at the vertex there, by a use's
     // parameters (the global inverse beside a fold may take the layer folded beneath)
@@ -290,10 +294,19 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
         })
     };
     let at_q = [corner(0)?,corner(1)?];
-    let located = [Located::new(a,tol),Located::new(b,tol)];
+    // (in if in any face of the wall, else on if on any: a wall's faces read no start a thread kept
+    // before — sheets of a family read cold, their pcurves lines and curves of their own, a
+    // cylinder's in closed form — so a face not read past one it is in changes nothing after)
     let place = |k: usize,x: V| -> Place {
-        let places: Vec<Place> = faces[k].iter().map(|&f| located[k].face_place(f,x)).collect();
-        if places.contains(&Place::In) { Place::In } else if places.contains(&Place::On) { Place::On } else { Place::Out }
+        let mut on = false;
+        for &f in &faces[k] {
+            match located[k].face_place(f,x) {
+                Place::In => return Place::In,
+                Place::On => on = true,
+                Place::Out => {}
+            }
+        }
+        if on { Place::On } else { Place::Out }
     };
     // a point's distance from wall `w`'s faces: the nearest of its feet in or on them — by Newton
     // from `hint` (which it moves on to the foot taken) and, `held`, where that stands farther than
@@ -306,18 +319,18 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
     // corner, as sound.)
     let read = |w: usize,p: V,hint: &mut [f64;2],held: bool| -> f64 {
         let s = walls[w].1;
-        let off = |uv: &[f64;2]| distance(s.point(*uv),p);
         let inside = |uv: &[f64;2]| place(w,s.point(*uv)) != Place::Out;
-        let nearest = |feet: Vec<[f64;2]>| feet.into_iter().filter(inside).min_by(|x,y| off(x).total_cmp(&off(y)));
+        let nearest = |feet: Vec<[f64;2]>| feet.into_iter().filter(inside)
+            .map(|uv| (uv,distance(s.point(uv),p))).min_by(|x,y| x.1.total_cmp(&y.1));
         let mut near = nearest(s.foot_from(p,*hint).into_iter().collect());
-        if held && near.as_ref().is_none_or(|uv| off(uv) > ON_CURVE*tol) {
+        if held && near.is_none_or(|(_,d)| d > ON_CURVE*tol) {
             let grid = faces[w].iter().flat_map(|&f| {
                 let [lo,hi] = located[w].parameter_box(f);
                 (0..=8).flat_map(move |i| (0..=8).map(move |j| [lo[0]+(hi[0]-lo[0])*i as f64/8.,lo[1]+(hi[1]-lo[1])*j as f64/8.]))
             }).filter_map(|g| s.foot_from(p,g));
-            near = nearest(near.into_iter().chain(grid).collect());
+            near = nearest(near.map(|(uv,_)| uv).into_iter().chain(grid).collect());
         }
-        match near { Some(uv) => { *hint = uv; off(&uv) } None => f64::INFINITY }
+        match near { Some((uv,d)) => { *hint = uv; d } None => f64::INFINITY }
     };
     let within = ON_RAIL*tol;
     // the edge of a face of either wall through the corner lying on the other wall farthest out from
@@ -356,26 +369,25 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
     if (0..2).any(|k| place(k,p) == Place::Out) { declined("its end out of a wall's faces"); return None }
     // the edge from `P` to the corner, each chord halved until its middle stands within a quarter of
     // the tolerance of the edge; each vertex on the other wall and in or on its faces
-    let mut ts: Vec<f64> = (0..=16).map(|k| tp+(tr-tp)*k as f64/16.).collect();
+    let at = |t: f64| (t,r.point(t));
+    let mut ts: Vec<(f64,V)> = (0..=16).map(|k| at(tp+(tr-tp)*k as f64/16.)).collect();
     for _ in 0..24 {
         let mut finer = vec![ts[0]];
         for x in ts.windows(2) {
-            let m = 0.5*(x[0]+x[1]);
-            if distance(scale(add(r.point(x[0]),r.point(x[1])),0.5),r.point(m)) > 0.25*tol { finer.push(m) }
+            let m = at(0.5*(x[0].0+x[1].0));
+            if distance(scale(add(x[0].1,x[1].1),0.5),m.1) > 0.25*tol { finer.push(m) }
             finer.push(x[1]);
         }
         if finer.len() == ts.len() { break }
         ts = finer;
     }
-    let pts: Vec<V> = ts.iter().map(|&t| r.point(t)).collect();
+    let pts: Vec<V> = ts.into_iter().map(|(_,x)| x).collect();
     let mut hint = at_p[1-w];
-    if !pts.iter().all(|&x| read(1-w,x,&mut hint,true) <= tol && place(1-w,x) != Place::Out) {
+    if !pts.iter().all(|&x| place(1-w,x) != Place::Out && read(1-w,x,&mut hint,true) <= tol) {
         declined("the edge's stretch off the other wall or out of its faces");
         return None
     }
-    let mut params = vec![0.];
-    for x in pts.windows(2) { params.push(params.last()?+distance(x[0],x[1]).max(1e-300)) }
-    let stretch = Curve::BSpline(Arc::new(crate::nurbs::interpolate(&pts,&params,1)?));
+    let stretch = polyline(&pts,false)?;
     let reach_p = reach(sa,sb,p,tol);
     let (sp,near) = nearest_along(c,[t0,t1],p);
     // a chord from `x` to `P` within `ON_CURVE` tolerances of both walls, by feet walked from `P`'s,
@@ -384,7 +396,7 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
         let mut h = at_p;
         (0..=64).all(|j| {
             let y = add(p,scale(sub(x,p),j as f64/64.));
-            (0..2).all(|k| read(k,y,&mut h[k],true) <= ON_CURVE*tol && place(k,y) != Place::Out)
+            (0..2).all(|k| place(k,y) != Place::Out && read(k,y,&mut h[k],true) <= ON_CURVE*tol)
         })
     };
     let mut end = Vec::new();
@@ -401,7 +413,7 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
         let keep = if far == t0 { [t0,at] } else { [at,t1] };
         if !(keep[1] > keep[0]) { return None }
         let s = c.point(at);
-        if distance(s,p) > tol { end.push(Curve::BSpline(Arc::new(crate::nurbs::interpolate(&[s,p],&[0.,1.],1)?))) }
+        if distance(s,p) > tol { end.push(polyline(&[s,p],true)?) }
         if crate::debug() { eprintln!("general: a branch ended on the rail it runs beside, {:.3e} from the corner {q:?}, a chord {:.3e} long",distance(p,q),distance(s,p)) }
         Curve::BSpline(Arc::new(spline.segment(keep)))
     } else {
@@ -427,7 +439,8 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
 /// traced is ended as, or none where it is not.
 #[doc(hidden)]
 pub fn ended_on_rail_of(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],q: V,size: f64,tol: f64) -> Option<(Curve,Vec<Curve>)> {
-    ended_on_rail(c,[sa,sb],[a,b],[parameters(a,tol),parameters(b,tol)],q,size,tol)
+    let located = [Located::new(a,tol),Located::new(b,tol)];
+    ended_on_rail(c,[sa,sb],&located,located.each_ref().map(parameters_of),q,size,tol)
 }
 
 /// How near the other wall, of the tolerance, a wall's edge through a corner lies where a branch
@@ -441,7 +454,7 @@ fn nearest_along(c: &Curve,[t0,t1]: [f64;2],p: V) -> (f64,f64) {
     let n = 512;
     let at = |k: usize| t0+(t1-t0)*k as f64/n as f64;
     let d = |t: f64| distance(c.point(t),p);
-    let k = (0..=n).min_by(|&x,&y| d(at(x)).total_cmp(&d(at(y)))).unwrap_or(0);
+    let (k,dk) = (0..=n).map(|k| (k,d(at(k)))).min_by(|x,y| x.1.total_cmp(&y.1)).unwrap();
     let (mut lo,mut hi) = (at(k.saturating_sub(1)),at((k+1).min(n)));
     let g = 0.5*(5f64.sqrt()-1.);
     for _ in 0..80 {
@@ -449,7 +462,8 @@ fn nearest_along(c: &Curve,[t0,t1]: [f64;2],p: V) -> (f64,f64) {
         if d(x) <= d(y) { hi = y } else { lo = x }
     }
     let t = 0.5*(lo+hi);
-    if d(t) <= d(at(k)) { (t,d(t)) } else { (at(k),d(at(k))) }
+    let dt = d(t);
+    if dt <= dk { (t,dt) } else { (at(k),dk) }
 }
 
 /// How far from the corner it is born at, of the tool's size, a branch's end is carried on to it
@@ -535,11 +549,16 @@ fn carried(sa: &Surface,sb: &Surface,boxes: [[[f64;2];2];2],p: V,q: V,tol: f64) 
         pts.extend(run);
     }
     pts.push(q);
+    polyline(&pts,true)
+}
+
+/// The polyline through `pts`, read by chord length (each chord at least `1e-300`), over `[0, 1]`
+/// where `unit`.
+fn polyline(pts: &[V],unit: bool) -> Option<Curve> {
     let mut params = vec![0.];
-    for w in pts.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(1e-300)) }
-    let length = *params.last().unwrap();
-    let params: Vec<f64> = params.iter().map(|t| t/length).collect();
-    crate::nurbs::interpolate(&pts,&params,1).map(|b| Curve::BSpline(Arc::new(b)))
+    for w in pts.windows(2) { params.push(params[params.len()-1]+distance(w[0],w[1]).max(1e-300)) }
+    if unit { let length = params[params.len()-1]; for t in &mut params { *t /= length } }
+    crate::nurbs::interpolate(pts,&params,1).map(|b| Curve::BSpline(Arc::new(b)))
 }
 
 /// **A branch between two runs of one fan ends on their rim at the pinch it is born at** (#942
@@ -1428,10 +1447,15 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
                 // (an edge's fan and its face's wall: each branch cut to the stretches of it lying on
                 // both walls — a trace runs on past where a wall ends, over its sheet carried on, 1.5e-2
                 // off it where the roll ends beside the corner — and carried on to its corner)
-                let met: Vec<Curve> = beside_rails(a,sa,b,sb,&curves,shallowest,tol).into_iter().flat_map(|c| if of_face {
-                    on_wall(&c,sa,tol).into_iter().flat_map(|c| on_wall(&c,sb,tol))
-                        .flat_map(|c| completed(c,[sa,sb],[a,b],[parameters(a,tol),parameters(b,tol)],&births,size,tol)).collect()
-                } else { vec![ended_on_rails(c,a,sa,b,sb,&curves,tol)] }).collect();
+                let met: Vec<Curve> = if of_face {
+                    let located = [Located::new(a,tol),Located::new(b,tol)];
+                    let boxes = located.each_ref().map(parameters_of);
+                    beside_rails(a,sa,b,sb,&curves,shallowest,tol).into_iter().flat_map(|c| on_wall(&c,sa,tol)
+                        .into_iter().flat_map(|c| on_wall(&c,sb,tol))
+                        .flat_map(|c| completed(c,[sa,sb],&located,boxes,&births,size,tol)).collect::<Vec<_>>()).collect()
+                } else {
+                    beside_rails(a,sa,b,sb,&curves,shallowest,tol).into_iter().map(|c| ended_on_rails(c,a,sa,b,sb,&curves,tol)).collect()
+                };
                 // (each piece of a branch beside a corner ended on the same rail gives the rail's
                 // stretch to the corner again: given once)
                 let same = |x: &Curve,y: &Curve| match (crate::query::curve_domain(x),crate::query::curve_domain(y)) {

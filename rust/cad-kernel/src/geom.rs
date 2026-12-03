@@ -701,13 +701,7 @@ impl Blend {
     /// **`inverse` read cold** (#1038): as `inverse`, from no foot this thread found before — the
     /// foot a function of `p` and the patch alone, what a place is decided from
     /// (`query::Located::face_place`).
-    pub fn inverse_cold(&self,p: V) -> Uv {
-        if !crate::util::meter::charge(crate::util::meter::Stage::Inverse,1,|| (p,"a swept sheet's inverse".into())) { return [0.5,0.5] }
-        if let Some(uv) = self.level_circle_uv(p) { return self.newton(p,uv) }
-        if let Some(uv) = self.pipe_uv(p) { return uv }
-        if let Some(uv) = self.carried_uv(p) { return uv }
-        self.from_level(p).unwrap_or_else(|| self.searched(p))
-    }
+    pub fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
     /// The parameters of the point of the patch nearest `p`: Gauss–Newton from the last foot this
     /// thread found on it where that settles near `p` (a mesh asks of one corner after the next, as
     /// of a face family's wall); else from the nearest of a grid, `v` held to `[0, 1]` and `u` too
@@ -715,12 +709,16 @@ impl Blend {
     /// each turn, so beside the grid each `u`'s point is tried where the screw turns it to face `p`
     /// (`turned_to`): a grid spaced along `v` alone would start on the next turn of a coil as
     /// readily as on its own.
-    pub fn inverse(&self,p: V) -> Uv {
+    pub fn inverse(&self,p: V) -> Uv { self.inverse_from(p,true) }
+    /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
+    /// foot found before and keeping none otherwise (`inverse_cold`).
+    fn inverse_from(&self,p: V,warmed: bool) -> Uv {
         let key = self as *const Blend as usize;
+        let last = || if warmed { crate::util::warm::get(crate::util::warm::Kind::Blend,key) } else { None };
         // a build past its budget searches no further (#780 R3): the last foot found, or the patch's
         // middle, stands for it, and the build is refused by its budget whatever it makes of it
         if !crate::util::meter::charge(crate::util::meter::Stage::Inverse,1,|| (p,"a swept sheet's inverse".into())) {
-            return crate::util::warm::get(crate::util::warm::Kind::Blend,key).unwrap_or([0.5,0.5])
+            return last().unwrap_or([0.5,0.5])
         }
         // a level circle's sheet is read level with `p` first: a sheet thinner than the warm start's
         // reach (a round rim screwed a short lead) has its other side within it
@@ -734,10 +732,10 @@ impl Blend {
         // wrong stretch within the warm start's reach (on the leaning torus's sheet, 1.5e-2 off a
         // point of its own rim)
         if let Some(uv) = self.carried_uv(p) { return uv }
-        let warm = crate::util::warm::get(crate::util::warm::Kind::Blend,key).map(|f| self.newton(p,f))
+        let warm = last().map(|f| self.newton(p,f))
             .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
         let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
-        crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv);
+        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
         uv
     }
     /// **`inverse` for a fitted section carried by its own carry, off the motion's invariants** (#880

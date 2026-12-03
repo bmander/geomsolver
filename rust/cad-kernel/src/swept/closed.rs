@@ -1335,13 +1335,13 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         let g = REACH*b.size();
         super::trim::Reach::Box(lo.map(|x| x-g),hi.map(|x| x+g))
     }));
-    let swept = match reach.map(|reach| dumped(super::trim::trim(tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim}),
-        tool,path,roll,&candidates,&given,bar,tol,super::trim::Trim {reach:Some(reach),..trim},"reach")) {
+    let swept = match reach.map(|reach| trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,
+        super::trim::Trim {reach:Some(reach),..trim},"reach")) {
         Some(Ok((swept,_))) => swept,
         Some(Err(why @ Unbuilt::Budget {..})) => return Err(why),
         other => {
             if let (Some(Err(why)),true) = (&other,crate::debug()) { eprintln!("swept: the sweep's trim within the blank's reach refused ({why:?}): the whole trimmed") }
-            trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,trim)?
+            trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,trim,"")?.0
         }
     };
     cut_blank(swept,blank,tol)
@@ -1368,7 +1368,7 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
     if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
         return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
     }
-    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),..trim})?;
+    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
     cut_blank(swept,blank,tol).map(Some)
 }
 
@@ -1380,7 +1380,7 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
     count: usize) -> Result<Brep,Unbuilt> {
     let super::trim::Reach::Sector {o,z,..} = within else { return Err(Unbuilt::Failed("a sector cut within no sector".into())) };
-    let swept = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)})?;
+    let swept = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
     let sector = within.solid().and_then(|wedge| crate::boolean::combined(blank,&wedge,crate::boolean::Op::Common,tol).map_err(|e| e.to_string()))
         .map_err(|e| Unbuilt::Failed(format!("the blank's sector: {e}")))?;
     let cut = cut_blank(swept,Some(&sector),tol)?;
@@ -1408,21 +1408,13 @@ fn turned_reach(b: &Brep,path: &Trajectory) -> Option<super::trim::Reach> {
 const HUGGED: f64 = 0.00317;
 
 /// The candidates trimmed by membership (`trim::trim`), and where that is refused and
-/// `SOLVENT_SWEEP_DUMP` names a directory, what the trim was given written there (`dump_trim`,
-/// #942 F5), so it is run again apart from what made its candidates.
+/// `SOLVENT_SWEEP_DUMP` names a directory, what the trim was given written into `under` there
+/// (`dump_trim`, #942 F5), so it is run again apart from what made its candidates: the trim within
+/// a blank's reach into `reach`, apart from the whole's it falls back to (#1038).
 #[allow(clippy::too_many_arguments)]
 fn trimmed_or_dumped(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::boolean::Given],bar: f64,tol: f64,
-    trim: super::trim::Trim) -> Result<Brep,Unbuilt> {
+    trim: super::trim::Trim,under: &str) -> Result<(Brep,super::trim::Report),Unbuilt> {
     let out = super::trim::trim(tool,path,roll,candidates,given,bar,tol,trim);
-    Ok(dumped(out,tool,path,roll,candidates,given,bar,tol,trim,"")?.0)
-}
-
-/// A trim's outcome, and where it is refused and `SOLVENT_SWEEP_DUMP` names a directory, what it
-/// was given written into `under` there (`dump_trim`): the trim within a blank's reach into
-/// `reach`, apart from the whole's it falls back to (#1038).
-#[allow(clippy::too_many_arguments)]
-fn dumped<T>(out: Result<T,Unbuilt>,tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::boolean::Given],bar: f64,tol: f64,
-    trim: super::trim::Trim,under: &str) -> Result<T,Unbuilt> {
     if let (Err(why),Some(dir)) = (&out,super::dump::dump_dir()) {
         let dir = dir.join(under);
         match super::dump::dump_trim(&dir,tool,path,roll,candidates,given,bar,tol,trim,&format!("{why:?}")) {
@@ -1533,7 +1525,7 @@ fn entered_built(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],bar: f64,tol: f64,
     // cannot, and a thin one's run a hair apart all round, each pair searched for nothing
     if cut {
         let candidates: Vec<Brep> = ends.into_iter().chain(sheets).collect();
-        let swept = trimmed_or_dumped(tool,path,[a,b],&candidates,&given,bar,tol,road_trim(tool,tol))?;
+        let swept = trimmed_or_dumped(tool,path,[a,b],&candidates,&given,bar,tol,road_trim(tool,tol),"")?.0;
         return cut_blank(swept,blank,tol)
     }
     candidates(tool,path,[a,b],bar,tol,blank,ends,sheets,&given,false)
