@@ -104,6 +104,7 @@ mod developable;
 mod diagnose;
 mod draft;
 mod draft_corners;
+mod drafted_curves;
 mod drafted_tools;
 mod drag;
 mod drawing;

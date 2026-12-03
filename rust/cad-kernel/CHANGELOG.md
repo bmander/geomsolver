@@ -14,6 +14,37 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   at once (`plan::Brought`), never building the stock's node, and every step they leave goes to the
   kernel's rules from what they built. **Breaking:** `plan::Rule` gains `Envelope`, `Region` and
   `Sheet` (the rules a drawing's classes of sweep are), asked first and ordered first.
+- **`rounds::rounded` runs chains of straight rounds on over sharp corners beside curved faces**
+  (#1075): a round may lie beside a cylinder along its ruling (its spine where the faces moved by
+  `r` meet in its section), a corner's third face may be a cylinder, cone, sphere or torus, and the
+  sharp edge it keeps any curve. Two rounds meet in the plane bisecting their axes; where one's arc
+  turns further than the other's (faces at different angles to the one they share, or one of them
+  curved) the ellipse ends at the shorter's far touch and the longer runs on past it, out on that
+  face, to where its contact meets the sharp edge. A lone round runs out on a curved face along the
+  curve its cylinder meets it in, traced through its rulings' points on it. A half cylinder's flat
+  rounded along its side and ends, and two rounds meeting their shared face at 116.6° and 90°, are
+  built (they were refused: "on a cylinder", "no mitre"). Rounds along curved edges (tori, canals)
+  are still not built by the surgery.
+- **`rounds::rounded` mitres two rounds whose corner's third edge stays sharp** (#1065, item 7): the
+  two runs go on past the corner and meet in the plane bisecting the faces beside them, along the
+  ellipse their cylinders cross in, the sharp edge shortened to where their contacts meet it. A
+  box's top rim alone, a hexagonal boss's foot round its sharp uprights and a pocket's floor into
+  its sharp corners are built (they were refused: "not every one is rounded"). Two faces meeting
+  the shared one at different angles are refused ("no mitre").
+- **`rounds::rounded` runs a round out on the plane of a corner's third face** where it is the only
+  edge rounded there: its contacts end on the two sharp edges there, each shortened, and its end is
+  the cylinder's section by the plane (a circle, or an ellipse aslant), taken into that face.
+- **`rounds::rounded` closes a corner where one round meets two of the other convexity** (#1065,
+  item 9) when the lone round's faces stand square to the face the pair share: the pair's ball
+  rolls round the lone round on a torus of radii `2r` and `r`, the shared face keeping its foot. A
+  boss's uprights and foot, or a pocket's uprights and rim, rounded in one call. Where those faces
+  lean (a drafted boss) it is still refused, saying so.
+- **`build::drafted` drafts a profile that is one curve closing with no corner** (#1065, item 10):
+  an ellipse, or a spline round on itself. Its section at each ordinate is the curve's exact
+  parallel (`Curve::Parallel`) and its side the ruled `Blend` between two sections — the drafted
+  surface itself, not an ellipse with its semi-axes grown. It was refused, the curve "not
+  drafted".
+
 - **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
   where the march along both normals was refused as nearly touching is marched in both surfaces'
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each
