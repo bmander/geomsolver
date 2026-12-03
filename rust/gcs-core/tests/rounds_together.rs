@@ -5,7 +5,7 @@
 //! 4πr³/3` and its area `S′ + 2 M r + 4πr²`, with `M = Σ l (π − θ) / 2` over the inner one's
 //! edges (`θ` the angle between the faces there).
 use crate::brep::{block,poly,total_area};
-use crate::common::rounds::{kinds,mitred,root_ring,square_run};
+use crate::common::rounds::{composite,gauss_legendre,kinds,mitred,root_ring,square_run};
 use gcs_core::brep::boolean::{combined,Op};
 use gcs_core::brep::build::{prism,Profile};
 use gcs_core::brep::geom::{tolerance,Rigid,V};
@@ -357,7 +357,6 @@ fn half_cylinder(big: f64,length: f64) -> Brep {
 /// at `mitres` of its ends (`∫∫ max(0, r − (y − y_c))`); the end round's, run between the mitre at
 /// `y = big` and, at `y = −big`, a mitre (`mirrored`) or a run out on the side.
 fn half_cylinder_rounds(big: f64,length: f64,r: f64,mitres: f64,mirrored: bool) -> (f64,f64) {
-    use crate::common::rounds::{composite,gauss_legendre};
     let rule = gauss_legendre(12);
     let yc = ((big-r).powi(2)-r*r).sqrt();
     let zt = r*big/(big-r);
@@ -384,6 +383,25 @@ fn half_cylinder_rounds(big: f64,length: f64,r: f64,mitres: f64,mirrored: bool) 
     (side,end)
 }
 
+/// A half cylinder of radius 10 and length 30 with the straight edges of its flat that `pick` takes
+/// (`want` of them) rounded to 1: checked, its faces of each kind `faces`, and its volume the half
+/// cylinder's less what its rounds take (`half_cylinder_rounds`: `rounds` side rounds and as many
+/// end rounds, each side round mitred at `mitres` of its ends, each end round `mirrored`), within
+/// `bar`.
+fn half_cylinder_rounded(pick: impl Fn(V) -> bool,want: usize,faces: [(&str,usize);2],(rounds,mitres,mirrored): (f64,f64,bool),
+    bar: f64) {
+    let (big,length,r) = (10.,30.,1.);
+    let solid = half_cylinder(big,length);
+    let edges = edges_where(&solid,pick);
+    assert_eq!(edges.len(),want);
+    let round = rounded(&solid,&edges,r,tolerance(solid.size())).unwrap();
+    round.check(1e-9).unwrap();
+    assert_eq!(kinds(&round),BTreeMap::from(faces));
+    let (side,end) = half_cylinder_rounds(big,length,r,mitres,mirrored);
+    let want = PI*big*big/2.*length-rounds*(side+end);
+    assert!((volume(&round)-want).abs() <= bar*want,"the bar's volume: {} against {want}",volume(&round));
+}
+
 /// **A half cylinder's flat rounded where it meets the side and the ends** (#1075): four straight
 /// rounds, those along the side's rulings beside the cylinder, each corner's third edge — where an
 /// end meets the side, a half circle — left sharp. At each corner the two rounds meet mitred in the
@@ -393,16 +411,8 @@ fn half_cylinder_rounds(big: f64,length: f64,r: f64,mitres: f64,mirrored: bool) 
 /// (`half_cylinder_rounds`).
 #[test]
 fn a_half_cylinders_rounds_meet_mitred_beside_its_side() {
-    let (big,length,r) = (10.,30.,1.);
-    let bar = half_cylinder(big,length);
-    let flat = edges_where(&bar,|q| q[2].abs() < 1e-9 && (q[1].abs() < big-1e-9 || q[0] > 1e-9 && q[0] < length-1e-9));
-    assert_eq!(flat.len(),4);
-    let round = rounded(&bar,&flat,r,tolerance(bar.size())).unwrap();
-    round.check(1e-9).unwrap();
-    assert_eq!(kinds(&round),BTreeMap::from([("cylinder",5),("plane",3)]));
-    let (side,end) = half_cylinder_rounds(big,length,r,2.,true);
-    let want = PI*big*big/2.*length-2.*side-2.*end;
-    assert!((volume(&round)-want).abs() <= 1e-10*want,"the bar's volume: {} against {want}",volume(&round));
+    let flat = |q: V| q[2].abs() < 1e-9 && (q[1].abs() < 10.-1e-9 || q[0] > 1e-9 && q[0] < 30.-1e-9);
+    half_cylinder_rounded(flat,4,[("cylinder",5),("plane",3)],(2.,2.,true),1e-10);
 }
 
 /// **A chain of two rounds over a cylinder, mitred at one corner and run out at both others**
@@ -413,16 +423,8 @@ fn a_half_cylinders_rounds_meet_mitred_beside_its_side() {
 /// round's section along its run (`half_cylinder_rounds`).
 #[test]
 fn a_chain_of_rounds_over_a_cylinder_is_mitred_and_runs_out_on_it() {
-    let (big,length,r) = (10.,30.,1.);
-    let bar = half_cylinder(big,length);
-    let two = edges_where(&bar,|q| q[2].abs() < 1e-9 && (q[1] > big-1e-9 || q[0].abs() < 1e-9 && q[1].abs() < big-1e-9));
-    assert_eq!(two.len(),2);
-    let round = rounded(&bar,&two,r,tolerance(bar.size())).unwrap();
-    round.check(1e-9).unwrap();
-    assert_eq!(kinds(&round),BTreeMap::from([("cylinder",3),("plane",3)]));
-    let (side,end) = half_cylinder_rounds(big,length,r,1.,false);
-    let want = PI*big*big/2.*length-side-end;
-    assert!((volume(&round)-want).abs() <= 1e-9*want,"the bar's volume: {} against {want}",volume(&round));
+    let two = |q: V| q[2].abs() < 1e-9 && (q[1] > 10.-1e-9 || q[0].abs() < 1e-9 && q[1].abs() < 10.-1e-9);
+    half_cylinder_rounded(two,2,[("cylinder",3),("plane",3)],(1.,1.,false),1e-9);
 }
 
 /// **Rounds meeting a face they share at different angles, mitred** (#1075): a prism along y on a
@@ -438,7 +440,6 @@ fn a_chain_of_rounds_over_a_cylinder_is_mitred_and_runs_out_on_it() {
 /// stands beyond the slanted side's round's, which a cut at the mitre would miss (1e-4).
 #[test]
 fn rounds_meeting_their_face_at_different_angles_are_mitred() {
-    use crate::common::rounds::{composite,gauss_legendre};
     let section = Profile {names:vec![],origin:[0.;3],normal:[0.,-1.,0.],
         loops:vec![poly(&[[0.,0.,0.],[10.,0.,0.],[10.,0.,6.],[3.,0.,6.]])]};
     let wedge = prism(&section,0.,8.).unwrap();

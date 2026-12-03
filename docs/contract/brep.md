@@ -1094,9 +1094,10 @@ closes, a crease off the run, a face's offset that is no surface, a face that ca
 brep-bench's fillet/box-all-edges): a set of edges rounded in one call. Where they are straight,
 each between two planes or between a plane (or a cylinder) and a cylinder along its ruling, and each
 vertex they reach has three edges, the solid is built anew by surgery on its boundary — nothing
-fitted. Each edge becomes a cylinder about its spine, where the two faces moved `r` the ball's way
-meet in the edge's section (`rounds::spine_of`: a plane moved along its normal, a cylinder about an
-axis along the edge grown or shrunk by `r`; between planes the edge moved `r / tan(θ/2)` along each,
+fitted. Each edge becomes a cylinder about its spine, the line along the edge where the two faces'
+surfaces moved `r` the ball's way meet (`rounds::spine_of`, `Surface::offset` and `ssi::intersect`:
+a plane moved along its normal, a cylinder about an axis along the edge grown or shrunk by `r`;
+refused where they meet in no such line; between planes the edge moved `r / tan(θ/2)` along each,
 θ the angle they span on the ball's side); each face keeps its loops, each rounded edge's use
 replaced by its contact line (on a cylinder one of its rulings, the face's normal the same all along
 it) between where its run ends at its two corners. A corner is closed by how many of its three
@@ -1126,9 +1127,10 @@ where they meet that face's surface, on the two sharp edges there (each shortene
 cylinder's meeting with the surface (`run_out`) — on a plane its section, a circle where the plane
 stands square to the spine, else an ellipse (`section`: minor axis `r`, major `r / cos φ`, its
 parameter the cylinder's angle from where its major axis stands); on a cylinder, cone, sphere or
-torus the curve the two meet in, traced through the points where each of the round's rulings
-between the two contacts meets the surface, each found on it by Newton's steps along the ruling, so
-the trace lies on both — which the third face's loop takes between the two edges it shortened.
+torus the curve the two meet in — in closed form where `ssi::intersect` gives one through both
+contacts, else traced through the points where each of the round's rulings between them crosses
+the surface, each crossing proved (`query::curve_surface`), so the trace lies on both — which the
+third face's loop takes between the two edges it shortened.
 **All three, one of the other convexity** (item 9: a boss's uprights and foot rounded together, a
 pocket's uprights and rim), between planes, where the lone round's two faces stand square to the
 face the pair share: the pair's ball rolls round the lone round's cylinder on a **torus** about its
