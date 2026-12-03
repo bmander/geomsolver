@@ -691,7 +691,7 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
             .any(|br| distance(br.curve.point(br.curve.inverse(q)),q) <= 8.*tol);
         if on(p,&crossing) { return true }
         let Some(curve) = parametric(a,b,p,lo,hi,Some([da,db]),tol) else { return false };
-        let Some([t0,t1]) = crate::query::curve_domain(&curve) else { return false };
+        let Some([t0,t1]) = crate::geom::curve_domain(&curve) else { return false };
         let mid = curve.point(0.5*(t0+t1));
         if !on(mid,&crossing) { crossing.push(Branch {curve,contact:Contact::Crossing}) }
         true
@@ -1381,7 +1381,7 @@ pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) 
             if last <= 1e-15*(1.+norm(pa)) { break }
             let ((qa,da),(qb,db)) = (ja,jb);
             if !(norm(cross(da,db)).powi(2) > 1e-24*dot(da,da)*dot(db,db)) { break }
-            let [ds,dt] = super::topo::solved(da,scale(db,-1.),sub(qb,qa));
+            let [ds,dt] = super::geom::solved(da,scale(db,-1.),sub(qb,qa));
             let (s2,t2) = (wrap(a,s+ds,ta),wrap(b,t+dt,tb));
             if !(s2.is_finite() && t2.is_finite()) { break }
             let (ka,kb) = (a.d1(s2),b.d1(t2));

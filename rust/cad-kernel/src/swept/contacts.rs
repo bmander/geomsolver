@@ -1974,9 +1974,9 @@ pub fn sharp_edges(tool: &Brep) -> Result<Vec<(usize,[usize;2])>,V> {
 /// edge's fan in contact (S2, `fan_runs`) carried over the roll, and the tool at the roll's two ends.
 /// Refused, by name, where a face is in contact all over (`Whole`).
 /// With them, the meetings known by construction (P4): each sheet meets its face at either end pose in
-/// that end's rim (`crate::boolean::Given`), never searched for.
+/// that end's rim (`crate::topo::Given`), never searched for.
 pub fn candidates(tool: &Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],tol: f64)
-    -> Result<(Vec<Brep>,Vec<crate::boolean::Given>),super::closed::Unbuilt> {
+    -> Result<(Vec<Brep>,Vec<crate::topo::Given>),super::closed::Unbuilt> {
     candidates_beyond(tool,path,roll,tol,None)
 }
 
@@ -1988,7 +1988,7 @@ pub fn candidates(tool: &Brep,path: &crate::trajectory::Trajectory,roll: [f64;2]
 /// fan and no meeting, and is not refused where it is in contact all over. The tool posed at the
 /// roll's ends holds it still, outside the reach.
 pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],tol: f64,beyond: Option<f64>)
-    -> Result<(Vec<Brep>,Vec<crate::boolean::Given>),super::closed::Unbuilt> {
+    -> Result<(Vec<Brep>,Vec<crate::topo::Given>),super::closed::Unbuilt> {
     use super::closed::Unbuilt;
     let screw = path.screw().ok_or(Unbuilt::Motion)?;
     // **a ball given poles off its contact** (#880 Q1b S5): under a turn or a screw a ball is in
@@ -2190,7 +2190,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
                 on(&ei) && on(&ej)
             };
             let curves: Vec<crate::geom::Curve> = cs.into_iter().filter(|c| !shared(c)).collect();
-            given.push(crate::boolean::Given {surfaces:[si.clone(),sj.clone()],curves,touches:Vec::new()});
+            given.push(crate::topo::Given {surfaces:[si.clone(),sj.clone()],curves,touches:Vec::new()});
         } }
     } else {
         for i in 0..carried_all.len() { for j in i+1..carried_all.len() {
@@ -2209,7 +2209,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
                 if (*ni == Some(j) && near(u,1.) && near(s,0.)) || (*nj == Some(i) && near(u,0.) && near(s,1.)) { continue }
                 curves.push(crate::geom::Curve::Iso(bi.clone(),u));
             }
-            given.push(crate::boolean::Given {surfaces:[ci.sheet.faces[0].surface.clone(),cj.sheet.faces[0].surface.clone()],curves,touches:Vec::new()});
+            given.push(crate::topo::Given {surfaces:[ci.sheet.faces[0].surface.clone(),cj.sheet.faces[0].surface.clone()],curves,touches:Vec::new()});
         } }
     }
     // **every sheet given its whole meeting with the tool at each end** (`pose_meeting`): the rim it
@@ -2225,7 +2225,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     let whole = (screw.ratio != 0.).then(|| std::f64::consts::TAU/(screw.ratio*(roll[1]-roll[0])).abs());
     let off = &off;
     let jobs: Vec<(usize,usize,usize)> = (0..carried_all.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces.len()).filter(move |&fi| !off[fi]).map(move |fi| (k,e,fi)))).collect();
-    let met: Vec<crate::boolean::Given> = crate::util::par::indices(jobs.len(),|j| {
+    let met: Vec<crate::topo::Given> = crate::util::par::indices(jobs.len(),|j| {
         let (k,e,fi) = jobs[j];
         let (c,_,on,order,section) = &carried_all[k];
         let sheet = &c.sheet.faces[0].surface;
@@ -2245,7 +2245,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
         // (a branch along a side of the sheet's parameters that is one point in space — a pole's,
         // where the section meets the turn's axis — meets nothing: laid, a loop of no size round the pole)
         curves.retain(|c| { let p = c.point(0.); (1..=16).any(|k| distance(c.point(k as f64/16.),p) > tol) });
-        crate::boolean::Given {surfaces:[sheet.clone(),f.surface.clone()],curves,touches:Vec::new()}
+        crate::topo::Given {surfaces:[sheet.clone(),f.surface.clone()],curves,touches:Vec::new()}
     });
     given.extend(met);
     out.extend(carried_all.into_iter().map(|(c,..)| c.sheet));

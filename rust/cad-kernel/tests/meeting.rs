@@ -376,7 +376,7 @@ fn every_kind_touching_along_a_curve_and_crossing_shallowly_is_met_completely() 
 #[test]
 fn two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form() {
     use cad_kernel::meeting::meet_with;
-    use cad_kernel::query::curve_domain;
+    use cad_kernel::geom::curve_domain;
     let (r,th,tol) = (100f64,0.02f64.to_radians(),1e-7);
     let along = |c: &Curve,n: usize| -> Vec<V> { let [t0,t1] = curve_domain(c).unwrap(); (0..=n).map(|k| c.point(t0+(t1-t0)*k as f64/n as f64)).collect() };
     // the plane and the cylinder: two lines, each the cylinder's height long

@@ -101,7 +101,7 @@ their spec version.
 | [rounds.md](rust/cad-kernel/contract/rounds.md) | the kernel's rounds and chamfers: the rolling ball, runs, corners, spills, a radius that varies (the words and their lowering are [rounds.md](docs/contract/rounds.md)'s) | you touch `brep/fillet`, `rounds`, `spill`, `corners` |
 | [offsets.md](rust/cad-kernel/contract/offsets.md) | a solid grown, shrunk, shelled or thickened, faces drafted, faces deleted | you touch `brep/offset`, `draft`, `defeature` |
 | [meshing.md](rust/cad-kernel/contract/meshing.md) | the mesh of a B-rep, to a measured sag | you touch `brep/mesh` |
-| [step-written.md](rust/cad-kernel/contract/step-written.md) | the STEP file the kernel writes: what it states, its curves and pcurves, its tolerance | you touch `brep/step`, `step_check` |
+| [step-written.md](rust/cad-kernel/contract/step-written.md) | the STEP file the kernel writes: what it states, its curves and pcurves, its tolerance | you touch `brep/step`, `fit`, `step_check` |
 | [step-read.md](rust/cad-kernel/contract/step-read.md) | the STEP file the kernel reads: read correctly or refused by name, the corpus and its mutants | you touch `brep/step_read`, `step_file` |
 | [app.md](docs/contract/app.md) | the document as source, splicing edits, graft, solid gestures, every word and command as one menu (the lexicon, the palette, the word in hand written as its statement), the workspace, the glass box, callouts, the program panel and editor, the signs drawn over the notation of sets, the names under its caret, drags in the page, the timeline | you touch `edit.rs`, `io.rs`, `lexicon.rs`, `overview/`, `callout.rs`, `syntax/symbols.rs`, `syntax/ligatures.rs`, or `web/src/app/` |
 

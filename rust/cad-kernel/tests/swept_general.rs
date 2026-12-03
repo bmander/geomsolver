@@ -139,7 +139,7 @@ fn the_general_roads_candidates_are_written_and_read_back_whole() {
     assert_eq!((crossings[0].from,crossings[0].to),(Some(true),Some(false)));
     assert!(crossings[0].on.first().is_some_and(|n| n.off.abs() <= loaded.tol),"{crossings:?}");
     let rail = loaded.given.iter().flat_map(|g| &g.curves).find(|c| c.kind() == "rail").expect("a rail given");
-    let d = cad_kernel::query::curve_domain(rail).unwrap();
+    let d = cad_kernel::geom::curve_domain(rail).unwrap();
     let at = rail.point(0.5*(d[0]+d[1]));
     let near = loaded.through(at,1e-9);
     assert!(near.given.iter().any(|g| g.2 == "rail" && g.3 <= 1e-9),"{:?}",near.given);
@@ -316,7 +316,7 @@ fn the_paths_the_general_road_gives_lie_on_both_their_walls() {
     assert!(candidates.len() > 2 && !given.is_empty(),"{} candidates, {} given",candidates.len(),given.len());
     let mut read = 0;
     for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::Rail(..))) {
-        let [lo,hi] = cad_kernel::query::curve_domain(c).unwrap();
+        let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
         for k in 0..=16 {
             let p = c.point(lo+(hi-lo)*k as f64/16.);
             for s in &g.surfaces {
@@ -426,7 +426,7 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     }
     let mut crossings = 0;
     for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::BSpline(..))) {
-        let [lo,hi] = cad_kernel::query::curve_domain(c).unwrap();
+        let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
         for k in 0..=64 {
             let p = c.point(lo+(hi-lo)*k as f64/64.);
             for s in &g.surfaces {

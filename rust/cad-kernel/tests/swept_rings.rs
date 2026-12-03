@@ -772,7 +772,7 @@ fn the_full_turns_end_poses_meet_uncovered_along_two_short_arcs_given() {
     let (tool,path,roll,tol) = tumbling(180.);
     let RingEntered {ends,given,..} = ring_entered(&tool,&path,roll,tol).unwrap_or_else(|e| panic!("not entered: {e:?}"));
     let ring = Ring::read(&tool).unwrap();
-    let met: Vec<&cad_kernel::boolean::Given> = given.iter()
+    let met: Vec<&cad_kernel::topo::Given> = given.iter()
         .filter(|g| g.surfaces[0] == ends[0].faces[0].surface && g.surfaces[1] == ends[1].faces[0].surface).collect();
     assert_eq!(met.len(),1,"one meeting of the two poses given");
     assert_eq!(met[0].curves.len(),2,"two arcs, one beside each place the tori's core circles cross");

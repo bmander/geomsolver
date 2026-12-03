@@ -155,7 +155,7 @@ impl Pocket {
     /// envelope is none.
     pub(crate) fn read(b: &crate::topo::Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],mm: f64) -> Option<Result<Pocket,Unread>> {
         use crate::geom::{Curve,Surface};
-        use crate::recipe::named_parts;
+        use crate::topo::named_parts;
         use crate::topo::EdgeCurve;
         // the caps: planes with an outline and one hole, square to one direction
         let caps: Vec<usize> = (0..b.faces.len()).filter(|&fi| matches!(b.faces[fi].surface,Surface::Plane(_)) && b.faces[fi].loops.len() == 2)

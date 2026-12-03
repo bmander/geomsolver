@@ -27,7 +27,7 @@
 //!
 //! Candidates are entered by hand in E1 (`planes_past`, `screwed_segment`, `sheet_of`,
 //! `contour_cylinder`, `contour_arc`); #880 T1 makes them from any face under any trajectory.
-use crate::boolean::Given;
+use crate::topo::Given;
 use crate::tolerant::ON_CURVE;
 use crate::topo::Brep;
 use crate::trajectory::Trajectory;

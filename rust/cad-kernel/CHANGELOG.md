@@ -8,6 +8,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **Layers the suite holds** (#1079): each module stands in one layer — numerics, geometry,
+  topology, operations, features, exchange, sweeps, the graph — and names only its own and those
+  below it, which `tests/layers.rs` reads from the source. The surface is unchanged; behind the
+  door, items moved to the layer they belong to: `topo::solved`/`second` and `query::curve_domain`
+  to `geom`, `query::net_index`/`net_poles` to `nurbs`, `query::nearest_on`, `boolean::Given` and
+  `give_all`, `Brep::mapped` and a face's name halves (`recipe::named_parts`, `joined`,
+  `name_under`) to `topo`, `ssi::curvature_bound` to `enclose`, `offset::flat` and `step::written`
+  to `geom`, `constant_twist::twist_of` to `trajectory`, the solid a face family bounds
+  (`family::family`) to `build::family` with the recipe's `Family`, `FamilyWall` and `Spine`, a
+  profile as written (`recipe::Section`, `Edge`, `Stroke`, `Writer`, `cubic::bspline_edge`) to
+  `build::written`, `swept::canal` to `canal`, and a face's net (`step::face_net`, `OnNet`,
+  `blend_net`, `tube_net`, `FIT`) to `fit`; the recipe and `step` still name what moved out of
+  them. `boolean::combined` takes two B-reps; the root's `combined`, a handle on either side, is
+  `graph::combined`.
+
 - **A public surface decided** (#1078). **Breaking:** what a stranger builds on is re-exported
   from the crate's root — the B-rep (`Brep`, `Face`, `Edge`, …), geometry (`Surface`, `Curve`,
   `Frame`, `BSpline`, `Net`, `Affine`, …), the builders (`prism`, `revolve`, `sphere`, …), the

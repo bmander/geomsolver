@@ -1084,7 +1084,7 @@ fn a_half_drum_leaning_to_the_axis_turned_part_of_a_turn_is_built_whole() {
 /// (`Recognised::OwnContact`, C3's `own_contact`), `a_leaning_drum_turned_closes_into_its_sweep`'s
 /// part turn holds its volume to the same `Θ/2π` of the whole and the drum's own, to membership and
 /// to a Monte Carlo — the side at each end pose and its contact's surfaces meeting as the closed
-/// class gives them (`boolean::Given`).
+/// class gives them (`topo::Given`).
 #[test]
 fn a_leaning_drum_turned_builds_through_its_given_touches() {
     use cad_kernel::ssi::{Recognised,bypassing};
@@ -1097,7 +1097,7 @@ fn a_leaning_drum_turned_builds_through_its_given_touches() {
 /// ring bypassed (`Recognised::RimHeld`, L2's `plane_holding_rim` and `side_holding_rim`),
 /// `a_flat_ended_drum_leaning_to_the_axis_turned_part_of_a_turn_closes_into_its_sweep` holds to the
 /// same figure — each end's plane and the side at each end pose meeting the rims' rings as the
-/// closed class gives them (`boolean::Given`).
+/// closed class gives them (`topo::Given`).
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 20 s: a flat-ended drum turned 100°, its membership read and sampled")]
 fn a_flat_ended_drum_turned_builds_through_its_given_touches() {

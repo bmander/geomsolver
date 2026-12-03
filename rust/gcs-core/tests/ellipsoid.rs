@@ -1,7 +1,7 @@
 //! The ellipsoid as the affine image of a sphere (`geom::Surface::Affine` of a `Sphere`): the
 //! sphere's parameters, its foot found exactly (`affine::ellipsoid_foot`), a plane's meeting with
 //! it an ellipse in closed form (the image of a circle), its solid one face (`build::ellipsoid`, a
-//! ball stretched), and written to STEP as its exact rational net (`step::face_net`) —
+//! ball stretched), and written to STEP as its exact rational net (`fit::face_net`) —
 //! brep-bench's geometry/ellipsoid and geometry/ellipsoid-half, both with semi-axes 6, 4 and 3,
 //! held to their closed forms.
 use gcs_core::brep::boolean::{combined,Op};

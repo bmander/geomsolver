@@ -190,8 +190,8 @@ spheroids).
 `brep_offset::a_ball_cut_aslant_grown_is_steiners`.
 
 **A crease along a curve no closed form carries a tube along is the ball carried along it**
-(`offset::swept_tube`, `swept::canal::tube`), its ends flat; a closed one's is a ring with no end
-(`swept::canal::ring`, `family::ring`), so each face's moved copy of it lies along the ring's wall
+(`offset::swept_tube`, `canal::tube`), its ends flat; a closed one's is a ring with no end
+(`canal::ring`, `family::ring`), so each face's moved copy of it lies along the ring's wall
 whole; refused by the tube's rows where the curve turns tighter than the distance, or where it
 closes at a corner (`brep_offset::a_cylinder_cut_aslant_grown_is_steiners`,
 `a_ball_cut_aslant_grown_is_steiners`).

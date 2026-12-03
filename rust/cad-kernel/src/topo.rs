@@ -10,7 +10,9 @@
 //! pole or apex), which its one face uses once.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use super::geom::{include,widen,Box3,Curve,Rigid,Surface,Uv,V,EMPTY};
+use super::geom::{include,second,solved,widen,Box3,Curve,Rigid,Surface,Uv,V,EMPTY};
+use super::affine::{Affine,MappedCurve,UvMap};
+use std::sync::Arc;
 use crate::util::space::{add,distance,dot,norm,normalised,scale,segment_distance,sub};
 
 /// A point of the boundary, and the tolerance it was built to (#735 A3): the farthest any point
@@ -276,33 +278,6 @@ fn off_surface(uv: Uv,gap: V,su: V,sv: V,d: V,surface: &Surface) -> Option<Uv> {
     (det != 0. && rate.iter().all(|r| r.is_finite())).then_some(rate)
 }
 
-/// `S_uu`, `S_uv`, `S_vv` at `uv`, on the side of a joint `uv` lies (a spline sheet's knot line,
-/// a face family's station, where the second derivatives jump, or the first): a polynomial or
-/// rational net's own, in its span holding `uv`; elsewhere the differences of the exact first
-/// derivatives a millionth of a parameter apart, taken on one side where a break of the surface
-/// lies within that. Differences across a joint read the two sides' mean — or, across a crease,
-/// its jump over two millionths — and the rate of a foot a millionth past a quadratic net's knot
-/// was read 0.92 where the feet run at 0.99 (`step_read::a_foot_just_past_a_joint_runs_at_its_own_rate`).
-pub(crate) fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
-    if let Surface::BSpline(_,n) = surface { let [_,_,_,suu,suv,svv] = n.d2(uv[0],uv[1]); return (suu,suv,svv) }
-    let at = |k: usize,s: f64| { let mut q = uv; q[k] += s; let (_,a,b) = surface.d1(q); (a,b) };
-    // along `k`: the rates of `(S_u, S_v)`, by a central difference, or a one-sided one on `uv`'s
-    // side of a break within it
-    let rate = |k: usize| -> (V,V) {
-        let h = 1e-6*(1.+uv[k].abs());
-        let (lo,hi) = match surface.breaks(k,[uv[k]-h,uv[k]+h]).first() {
-            Some(&b) if uv[k] >= b => (0.,h),
-            Some(_) => (-h,0.),
-            None => (-h,h),
-        };
-        let ((ua,va),(ub,vb)) = (at(k,lo),at(k,hi));
-        let w = 1./(hi-lo);
-        (scale(sub(ub,ua),w),scale(sub(vb,va),w))
-    };
-    let ((suu,_),(suv,svv)) = (rate(0),rate(1));
-    (suu,suv,svv)
-}
-
 /// **Whether a surface's two rates `su`, `sv` at a place stand one way to half the digits**
 /// (`HALF_READ`): the square of the sine between them — the least squares' determinant over the
 /// product of its diagonal — below the part of its scale a value read by cancellation keeps unread,
@@ -318,17 +293,6 @@ fn folded(su: V,sv: V) -> bool {
 pub(crate) fn in_parameters(surface: &Surface,uv: Uv,d: V) -> Uv {
     let (_,su,sv) = surface.d1(uv);
     solved(su,sv,d)
-}
-
-/// `d` in the parameters whose rates are `su`, `sv`: `in_parameters`' least squares.
-pub(crate) fn solved(su: V,sv: V,d: V) -> Uv {
-    let (a11,a12,a22) = (dot(su,su),dot(su,sv),dot(sv,sv));
-    let (b1,b2) = (dot(su,d),dot(sv,d));
-    let det = a11*a22-a12*a12;
-    // (where one derivative vanishes — a spline's collapsed row, its foot clamped onto it — the
-    // least-squares answer of least norm: along the other alone, #993)
-    if det == 0. && a11+a22 > 0. { return if a11 >= a22 { [b1/a11,0.] } else { [0.,b2/a22] } }
-    [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det]
 }
 
 /// `uv` moved by whole periods to be nearest `near`.
@@ -509,12 +473,12 @@ const NOT_MANIFOLD: &str = "not a manifold: ";
 const OPEN: &str = "not closed: ";
 
 /// A solid's boundary: one or more closed shells, its faces in any order; and **the meetings of
-/// its surfaces with others known by construction** (`given`, `boolean::Given`): a round's canal
+/// its surfaces with others known by construction** (`given`, `topo::Given`): a round's canal
 /// touching each face it rounds along its contact. Each is the whole meeting of its two surfaces,
 /// whatever faces lie on them, so every Boolean the solid goes through lays it with no search for
 /// it and hands it on with its result.
 #[derive(Clone,Debug,Default)]
-pub struct Brep { pub vertices: Vec<Vertex>,pub edges: Vec<Edge>,pub faces: Vec<Face>,pub given: Vec<super::boolean::Given> }
+pub struct Brep { pub vertices: Vec<Vertex>,pub edges: Vec<Edge>,pub faces: Vec<Face>,pub given: Vec<Given> }
 
 impl Brep {
     pub fn vertex(&mut self,p: V) -> u32 { self.vertices.push(Vertex {p,tol:0.}); (self.vertices.len()-1) as u32 }
@@ -530,7 +494,7 @@ impl Brep {
         self.vertices.extend(other.vertices.iter().cloned());
         self.edges.extend(other.edges.iter().cloned().map(|mut e| { e.v = e.v.map(|v| v+nv); e }));
         self.faces.extend(other.faces.iter().cloned().map(|mut f| { for co in f.loops.iter_mut().flatten() { co.edge += ne; } f }));
-        super::boolean::give_all(&mut self.given,&other.given);
+        give_all(&mut self.given,&other.given);
     }
     /// Each edge's uses, as `(face, loop, use)` in the order the faces walk them.
     pub fn uses(&self) -> Vec<Vec<(usize,usize,usize)>> {
@@ -955,7 +919,7 @@ impl Brep {
                         eprintln!("check: edge {i} from {:?} to {:?}",ends[0],ends[1]);
                         for (j,g) in self.edges.iter().enumerate().filter(|&(j,_)| j != i) {
                             let EdgeCurve::Curve(c) = &g.curve else { continue };
-                            let (_,d) = crate::query::nearest_on(&g.curve,g.t,self.vertices[g.v[0] as usize].p,m);
+                            let (_,d) = nearest_on(&g.curve,g.t,self.vertices[g.v[0] as usize].p,m);
                             if d > 1e-4 { continue }
                             let users: Vec<String> = self.faces.iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|c| c.edge as usize == j))
                                 .map(|(fi,f)| format!("{fi} ({})",f.name)).collect();
@@ -1219,3 +1183,149 @@ impl Brep {
         for (v,d) in self.vertices.iter_mut().zip(at_vertex) { v.tol = v.tol.max(d); }
     }
 }
+
+/// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
+/// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).
+pub(crate) fn nearest_on(curve: &EdgeCurve,t: [f64;2],pole: V,p: V) -> (f64,f64) {
+    let EdgeCurve::Curve(curve) = curve else { return (t[0],distance(p,pole)) };
+    let mut s = curve.inverse(p);
+    if let Some(period) = curve.period() {
+        let mid = (t[0]+t[1])/2.;
+        s += ((mid-s)/period).round()*period;
+    }
+    let mut best = (s.clamp(t[0],t[1]),0.);
+    best.1 = distance(p,curve.point(best.0));
+    for end in t { let d = distance(p,curve.point(end)); if d < best.1 { best = (end,d); } }
+    best
+}
+
+/// **A meeting known before any is sought** (#810, #780 R5: a touch given by construction): curves
+/// lying on both `surfaces`, surfaces of two of an arrangement's operands' faces — whole curves, as
+/// a closed form's are (a line unbounded, a closed curve whole) — that are the two surfaces' whole
+/// meeting, laid as an edge of both with no search for it. What a sweep knows of its candidates'
+/// touches (a contact's path where it crosses a smooth seam into a neighbour's contact, along which
+/// the two contacts' swept sheets touch) is handed in so, not sought where a search would read a
+/// touch as a crossing or miss it. Its curves may end on one another (a ring's sheet touching the
+/// ring where it starts along its rim and crossing into it beside, read in its own domain,
+/// `swept::rings::traces`).
+///
+/// **And the points where the two touch** (#942 F3, `touches`): known by construction (a tool's
+/// face at an end pose meeting the sheet its neighbour's contact sweeps only where that contact
+/// crosses into it), the rest of their meeting, with the curves. An edge of either read against the
+/// other is read off both — where it crosses the curves, and where it passes through a touch point,
+/// touching — with no search: a touch is a double root, which no search proves by a change of sign.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Given { pub surfaces: [Surface;2],pub curves: Vec<Curve>,pub touches: Vec<V> }
+
+/// Whether surfaces `a` and `b` are one, a sheet's net read first by where it is held: a canal's
+/// is the one `Arc` every face and meeting cut from it shares, compared pole by pole only where not.
+pub(crate) fn same_surface(a: &Surface,b: &Surface) -> bool {
+    match (a,b) {
+        (Surface::BSpline(fa,na),Surface::BSpline(fb,nb)) => fa == fb && (std::sync::Arc::ptr_eq(na,nb) || na == nb),
+        _ => a == b,
+    }
+}
+
+impl Given {
+    /// Whether `other` gives the same meeting: its surfaces (`same_surface`), then its curves and
+    /// touches.
+    fn same(&self,other: &Given) -> bool {
+        let curve = |a: &Curve,b: &Curve| match (a,b) {
+            (Curve::BSpline(x),Curve::BSpline(y)) => std::sync::Arc::ptr_eq(x,y) || x == y,
+            _ => a == b,
+        };
+        self.touches == other.touches && same_surface(&self.surfaces[1],&other.surfaces[1])
+            && self.curves.len() == other.curves.len() && self.curves.iter().zip(&other.curves).all(|(a,b)| curve(a,b))
+            && same_surface(&self.surfaces[0],&other.surfaces[0])
+    }
+}
+
+/// `to` with each of `more` it does not hold already: the meetings two solids know, as one.
+pub(crate) fn give_all(to: &mut Vec<Given>,more: &[Given]) {
+    for g in more { if !to.iter().any(|t| t.same(g)) { to.push(g.clone()) } }
+}
+
+impl Brep {
+    /// **Every geometric position carried by the affine map `a`** (`a` invertible): each vertex
+    /// mapped, each edge's curve its image (`Curve::mapped`) run over its image's parameters, each
+    /// face's surface its image (`Surface::mapped`) with its pcurves carried onto the parameters
+    /// that image is read in. A map reversing space turns which way a loop walks about the material,
+    /// so every loop is walked the other way round; and a face's sense against its surface's normal
+    /// follows where the normal's image (`M⁻ᵀ`, times the sign of `det M` and of the parameters'
+    /// map) points the other way. Every edge is still used once each way, and tolerances grow by
+    /// the greatest stretch.
+    pub fn mapped(&self,a: &Affine) -> Brep {
+        let mut b = self.clone();
+        // (what was known of its surfaces' meetings left behind: an image is searched for)
+        b.given.clear();
+        let grow = a.stretches()[2];
+        for v in &mut b.vertices { v.p = a.point(v.p); v.tol *= grow; }
+        let mut runs = vec![[1.,0.];b.edges.len()];
+        for (k,e) in b.edges.iter_mut().enumerate() {
+            e.tol *= grow;
+            if let EdgeCurve::Curve(c) = &e.curve {
+                let (c,mut run) = c.mapped(a);
+                // a closed curve's edge started within its first period, as the kernel reads one
+                if let Some(per) = c.period() { run[1] -= per*((run[0]*e.t[0]+run[1])/per).floor(); }
+                e.curve = EdgeCurve::Curve(c);
+                e.t = e.t.map(|t| run[0]*t+run[1]);
+                runs[k] = run;
+            }
+        }
+        let reversing = a.det() < 0.;
+        for f in &mut b.faces {
+            let (surface,phi) = f.surface.mapped(a);
+            f.surface = surface;
+            if reversing != (phi.det() < 0.) { f.reversed = !f.reversed; }
+            for l in &mut f.loops {
+                for c in l.iter_mut() {
+                    c.pcurve = match &c.pcurve {
+                        Pcurve::Line {a,b} => Pcurve::Line {a:phi.apply(*a),b:phi.apply(*b)},
+                        Pcurve::Inverse {a,b} => Pcurve::Inverse {a:phi.apply(*a),b:phi.apply(*b)},
+                        Pcurve::Curve(pc) => Pcurve::Curve(Arc::new(rerun(pc,&phi,runs[c.edge as usize]))),
+                    };
+                }
+                if reversing { *l = reverse_loop(std::mem::take(l)); }
+            }
+        }
+        b
+    }
+}
+
+/// A pcurve's curve with its points carried by `phi` and read at its edge's new parameter
+/// `α t + β`: `C'(α t + β) = φ(C(t))`. The image of its points (`Curve::mapped`) run anew, exactly
+/// where it is a spline (its knots moved) or needs no running anew, else wrapped.
+fn rerun(pc: &Curve,phi: &UvMap,[al,be]: [f64;2]) -> Curve {
+    let (c,[a1,b1]) = pc.mapped(&phi.spatial());
+    // `C'(t') = c(r₀ t' + r₁)`
+    let (r0,r1) = (a1/al,b1-a1*be/al);
+    if (r0-1.).abs() <= 1e-15 && r1.abs() <= 1e-15*(1.+be.abs()) { return c }
+    match c {
+        Curve::BSpline(ref b) => Curve::BSpline(Arc::new(super::nurbs::BSpline {knots:b.knots.iter().map(|k| (k-r1)/r0).collect(),..(**b).clone()})),
+        // `m.map(m.of((r₀ t' + r₁ − β₀) / α₀))`
+        Curve::Affine(ref m) => Curve::Affine(Arc::new(MappedCurve::new(m.map,m.of.clone(),[m.at[0]/r0,(m.at[1]-r1)/r0]))),
+        other => Curve::Affine(Arc::new(MappedCurve::new(Affine::IDENTITY,other,[1./r0,-r1/r0]))),
+    }
+}
+
+/// Between a face's solid and its own name while a recipe is built (`build`, `meridian`,
+/// `solid::exact`): the solid half keyed as `document::operand_primitives` keys it, the face half
+/// as its primitive names it (`pocket` and `near`). A placement renames the solid half and leaves
+/// the face half alone, and neither half may hold it.
+pub(crate) const NAMED: char = '\u{1}';
+
+/// The key of a face's solid and its own name, as a recipe's build names it (`NAMED`): the whole
+/// name and nothing where it was not built so.
+pub fn named_parts(name: &str) -> (&str,&str) { name.split_once(NAMED).unwrap_or((name,"")) }
+
+/// A face's name as a build named it in two halves (`NAMED`), the two joined by a dot: the name
+/// every reader of a B-rep's faces knows it by (`mill.bottom`).
+pub fn joined(name: &str) -> String {
+    match named_parts(name) {
+        (of,"") => of.to_string(),
+        (of,face) => format!("{of}.{face}"),
+    }
+}
+
+/// A face's name under its solid's key (`NAMED`), the inverse of `named_parts`.
+pub fn name_under(key: &str,face: &str) -> String { format!("{key}{NAMED}{face}") }

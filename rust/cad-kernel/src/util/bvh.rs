@@ -97,7 +97,7 @@ pub struct Bvh<const D: usize> {
 }
 impl<const D: usize> Bvh<D> {
     /// The tree over `bounds`, held in no more than it needs: an index is kept for as long as its
-    /// net is (`query::net_index`), and a fitted sheet's ran to megabytes, its items grown by
+    /// net is (`nurbs::net_index`), and a fitted sheet's ran to megabytes, its items grown by
     /// doubling from an iterator of no known length and its nodes room for an item each.
     pub fn new(bounds: impl Iterator<Item = Bounds<D>>) -> Self {
         let mut items: Vec<_> = bounds.enumerate().collect();

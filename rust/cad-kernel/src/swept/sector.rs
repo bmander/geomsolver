@@ -23,7 +23,8 @@ use crate::util::space::{sub,add,dot,cross,norm,scale};
 use std::f64::consts::{PI,TAU};
 use crate::boolean::{overlap,split};
 use crate::geom::{Box3,Rigid};
-use crate::recipe::{Node,Recipe,Stroke};
+use crate::recipe::{Node,Recipe};
+use crate::build::written::Stroke;
 use crate::topo::Brep;
 use crate::Kind;
 
@@ -448,7 +449,7 @@ pub fn sphere_centres(recipe: &Recipe,frame: Frame,size: f64) -> Vec<V> {
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
 /// names a placed copy's.
 pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
-    for f in &mut sheet.faces { f.name = crate::recipe::name_under(key,&f.name); }
+    for f in &mut sheet.faces { f.name = crate::topo::name_under(key,&f.name); }
     sheet
 }
 

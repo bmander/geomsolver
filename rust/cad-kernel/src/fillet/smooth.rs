@@ -432,7 +432,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 let s = &b.faces[f].surface;
                 if !analytic(s) { continue }
                 let piece = contacts[k].segment(contact_edges[k][i].1);
-                out.given.push(super::super::boolean::Given {surfaces:[canal.clone(),s.clone()],
+                out.given.push(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],
                     curves:vec![Curve::BSpline(Arc::new(piece))],touches:Vec::new()});
             }
         }
@@ -445,7 +445,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 let s = &b.faces[g].surface;
                 if !analytic(s) || !tangent_at(b,at_end[0],g,p) { continue }
                 if out.given.iter().any(|x| x.surfaces[1] == *s && x.curves.is_empty()) { continue }
-                out.given.push(super::super::boolean::Given {surfaces:[canal.clone(),s.clone()],curves:Vec::new(),
+                out.given.push(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves:Vec::new(),
                     touches:vec![p]});
             }
         }

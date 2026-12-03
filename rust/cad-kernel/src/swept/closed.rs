@@ -109,7 +109,7 @@
 //! vertex of three exact curves.
 //!
 //! **Touches given by construction** (#810, #780 R5): what the pipeline knows of where two of its
-//! candidates touch, it hands the arrangement as given edges (`boolean::Given`, laid with no search
+//! candidates touch, it hands the arrangement as given edges (`topo::Given`, laid with no search
 //! for that pair; `Touch`, each naming its two candidates): a band's seam points' paths on the sheet
 //! and the planes beside it; the torus at each end pose of a slide along its contact on its
 //! contour's cylinder or sheet (#805); a leaning round face at each end pose of a turn along its
@@ -302,7 +302,7 @@ enum Cutter { Plane(Plane),
     /// its outer contour (`slid::Slid`, read as the contour, its span the contact's arc on the band,
     /// from seam to seam), along the slide past the domain both ways — an open face, no solid, whose
     /// only rims within the domain are the lines along the slide through the seam points, where the
-    /// planes the neighbours' rulings sweep touch it (given, `boolean::Given`).
+    /// planes the neighbours' rulings sweep touch it (given, `topo::Given`).
     Sheet { arc: crate::slid::Slid } }
 
 /// **The closed solid `tool` sweeps under `path` over `roll`** (the module's cases), its tool,
@@ -1179,7 +1179,7 @@ fn solids_of(c: Cutter,screw: Screw,[a,b]: [f64;2],domain: &Domain,seams: &[V],e
 /// hold it, laid with no search for it — where both candidates were carried (`entered`, the solids
 /// each entered among `solids`).
 fn touches_given(touches: &[Touch],entered: &[Option<std::ops::Range<usize>>],solids: &[Brep],tol: f64)
-    -> Vec<crate::boolean::Given> {
+    -> Vec<crate::topo::Given> {
     touches.iter().filter_map(|t| {
         let ranges = t.cutters.map(|c| entered[c].clone());
         let [Some(r0),Some(r1)] = ranges else { return None };
@@ -1192,9 +1192,9 @@ fn touches_given(touches: &[Touch],entered: &[Option<std::ops::Range<usize>>],so
         if t.curves.is_empty() {
             let other = surface(r1)?;
             let faces: Vec<Surface> = solids[r0].iter().flat_map(|b| &b.faces).map(|f| &f.surface).filter(holds).cloned().collect();
-            return Some(faces.into_iter().map(|s| crate::boolean::Given {surfaces:[s,other.clone()],curves:Vec::new(),touches:t.touches.clone()}).collect())
+            return Some(faces.into_iter().map(|s| crate::topo::Given {surfaces:[s,other.clone()],curves:Vec::new(),touches:t.touches.clone()}).collect())
         }
-        Some(vec![crate::boolean::Given {surfaces:[surface(r0)?,surface(r1)?],curves:t.curves.clone(),touches:Vec::new()}])
+        Some(vec![crate::topo::Given {surfaces:[surface(r0)?,surface(r1)?],curves:t.curves.clone(),touches:Vec::new()}])
     }).flatten().collect()
 }
 
@@ -1250,7 +1250,7 @@ fn clear_of<'a>(solids: &'a [Brep],within: &Brep,tol: f64) -> Vec<&'a Brep> {
 /// `arranged`, a failed build's arrangement written where `SOLVENT_SWEEP_DUMP` asks (#777 V5), to be
 /// replayed alone and reduced (`swept::dump`).
 #[allow(clippy::too_many_arguments)]
-fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::boolean::Given],swept: &Swept,
+fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::topo::Given],swept: &Swept,
     blank: Option<&Brep>,tol: f64) -> Result<Brep,Unbuilt> {
     let out = arranged(within,reach,refs,given,swept,blank,tol);
     if let (Err(why),Some(dir)) = (&out,super::dump::dump_dir()) {
@@ -1451,7 +1451,7 @@ const HUGGED: f64 = 0.00317;
 /// `SOLVENT_SWEEP_DUMP` names a directory, what the trim was given written there (`dump_trim`,
 /// #942 F5), so it is run again apart from what made its candidates.
 #[allow(clippy::too_many_arguments)]
-fn trimmed_or_dumped(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::boolean::Given],bar: f64,tol: f64,
+fn trimmed_or_dumped(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,
     trim: super::trim::Trim) -> Result<Brep,Unbuilt> {
     let out = super::trim::trim(tool,path,roll,candidates,given,bar,tol,trim);
     if let (Err(why),Some(dir)) = (&out,super::dump::dump_dir()) {
@@ -1573,7 +1573,7 @@ fn entered_built(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],bar: f64,tol: f64,
 /// stops, the sheets — one candidate per tube, its stretches sewn across the roll's cuts — and the
 /// meetings of the sheets with the tool at the end poses, given; and whether the roll was cut where
 /// the contact changes shape (the sweep then trimmed by membership, not arranged in a box).
-pub struct RingEntered { pub ends: [Brep;2],pub sheets: Vec<Brep>,pub given: Vec<crate::boolean::Given>,pub cut: bool }
+pub struct RingEntered { pub ends: [Brep;2],pub sheets: Vec<Brep>,pub given: Vec<crate::topo::Given>,pub cut: bool }
 
 /// **A ring's candidates under a motion no constant twist takes**, as `ring` enters them before it
 /// builds: the roll cut where the contact changes shape, each stretch fitted, each fold pair's double
@@ -1886,7 +1886,7 @@ fn branch_of(curve: &[(f64,f64,f64)],k: usize) -> usize {
 /// `given`, a box holding the sweep (or the blank) split by them at once and classified.
 #[allow(clippy::too_many_arguments)]
 fn candidates(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>,[start,end]: [Brep;2],sheets: Vec<Brep>,
-    given: &[crate::boolean::Given],sampled: bool) -> Result<Brep,Unbuilt> {
+    given: &[crate::topo::Given],sampled: bool) -> Result<Brep,Unbuilt> {
     // a box holding the sweep: the tool's box at poses over the roll
     let corners = corners_of(tool.bounds());
     let mut points: Vec<V> = Vec::new();
@@ -1908,7 +1908,7 @@ fn candidates(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],bar: f64,tol: f64,bla
 /// is one (a sweep cut from a blank, #847: `boolean::arrangement_reached`) — each cell kept by
 /// membership, the kept cells' boundary selected and judged: `build` from its arrangement on.
 #[allow(clippy::too_many_arguments)]
-fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::boolean::Given],swept: &Swept,blank: Option<&Brep>,
+fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::topo::Given],swept: &Swept,blank: Option<&Brep>,
     tol: f64) -> Result<Brep,Unbuilt> {
     let clock = crate::util::clock::Instant::now();
     let complex = crate::boolean::arrangement_reached(within,reach,refs,given,tol)?;
@@ -2386,7 +2386,7 @@ pub(crate) fn contour_sheet(arc: &crate::slid::Slid,[h0,h1]: [f64;2]) -> Result<
 
 /// **A touch known by construction** (#810, #780 R5): two candidates, by their index among the
 /// build's (`cutters`), and the curves that are the whole meeting of the faces of their solids that
-/// hold them (`boolean::Given`) — or, with none, the points they touch at and nowhere else (#942
+/// hold them (`topo::Given`) — or, with none, the points they touch at and nowhere else (#942
 /// F3: a tool's face at an end pose meeting the sheet its neighbour's contact sweeps where that
 /// contact crosses into it, every face of its solid then given those points).
 #[derive(Clone,Debug)]

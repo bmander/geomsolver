@@ -7,7 +7,8 @@
 //! at, with its witness. The Rust frontend's handles write the same graph (G3), and a drawing's
 //! closed sweeps are `Swept` nodes of its body's graph (G4), each class `dispatch::sweep` admits a
 //! sweep to the rule it is built by.
-use cad_kernel::boolean::{combined,Op};
+use cad_kernel::boolean::Op;
+use cad_kernel::graph::combined;
 use cad_kernel::build::{disc,prism,revolve,torus};
 use cad_kernel::geom::tolerance;
 use cad_kernel::graph::Solid;
@@ -269,7 +270,7 @@ fn a_refusal_names_its_node() {
 }
 
 /// **The Rust frontend writes the graph** (G3): `swept::sweep` returns a handle and nothing is
-/// built until the root is; `boolean::combined` over a B-rep and a handle is the root, planned —
+/// built until the root is; `graph::combined` over a B-rep and a handle is the root, planned —
 /// the same solid as the graph written by hand, and as the handles' own `cut`. A B-rep enters as a
 /// leaf; one node read twice is lowered once.
 #[test]

@@ -81,7 +81,7 @@ pub fn recipe_of_terms(sk: &Sketch,root: usize,by: [f64;3]) -> Result<Recipe,Str
 pub struct SweptCut {
     pub swept: usize,
     pub pose: crate::envelope::Motion,
-    /// What the faces this cut leaves are named under (`brep::recipe::NAMED`): the cut operand's
+    /// What the faces this cut leaves are named under (`brep::topo::NAMED`): the cut operand's
     /// own name, the outermost placement's, as `solid::exact` keys a placed copy (#212).
     pub key: String,
 }
@@ -612,8 +612,8 @@ fn fit_stretch(sk: &Sketch,i: usize,(a,b): (f64,f64),ends: Option<((f64,f64),(f6
 /// (`brep::cubic::fit_sampled`).
 pub use crate::brep::cubic::fit_sampled;
 
-/// A profile's cubic B-spline edge as a recipe writes it is the kernel's (`brep::cubic::bspline_edge`).
-pub(crate) use crate::brep::cubic::bspline_edge;
+/// A profile's cubic B-spline edge as a recipe writes it is the kernel's (`brep::build::written::bspline_edge`).
+pub(crate) use crate::brep::build::written::bspline_edge;
 
 /// **Closed curve `i` of the drawing as its exact path, in two halves** (#721 F1d): where it is a
 /// point's envelope under turns and slides at steady rates (`generate::point_path`), each half of

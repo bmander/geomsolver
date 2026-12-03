@@ -1,3 +1,7 @@
+//! **A profile as a writer writes it** (`Section`, its `Edge`s and their `Stroke`s: millimetres, its
+//! numbers as they stand, an arc's angles and a normal unnormalised), which `Profile::of` reads, and
+//! how its numbers are written (`Writer`).
+//!
 //! How a recipe's numbers are written (`solid::cad`): in millimetres, about the world's origin or
 //! about another. A kernel building a solid far from the world's origin builds it about its own
 //! instead (`solid::cad::recipe_about`), where a double still carries the solid's sizes (a part at
@@ -49,4 +53,32 @@ impl Writer {
         }
         moved
     }
+}
+
+/// A profile as a recipe writes it (millimetres): its plane, through `origin` square to `normal`
+/// (as written, not made unit), and its loops of edges in written order.
+#[derive(Clone,Debug)]
+pub struct Section { pub origin: V,pub normal: V,pub loops: Vec<Vec<Edge>> }
+
+/// An edge of a section, and its name (the face a sweep makes of it), empty where unnamed.
+#[derive(Clone,Debug)]
+pub struct Edge { pub name: String,pub shape: Stroke }
+
+/// An edge's curve as written: a line, a circle (an arc from the first of `angles` to the second,
+/// radians about `normal` from `x_dir`, where it has them) or a B-spline (rational where weighed).
+#[derive(Clone,Debug)]
+pub enum Stroke {
+    Line { start: V,end: V },
+    Circle { center: V,normal: V,x_dir: V,radius: f64,angles: Option<[f64;2]> },
+    BSpline { degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Option<Vec<f64>> },
+    /// A point's path under a planar motion of turns and slides, exactly (#721 F1d,
+    /// `trochoid::Trochoid`): its plane's `origin`, `x_dir` and `y_dir`, each term `[re a, im a, re b,
+    /// im b, ω]` of `(a + b t) e^{iωt}` there, and the stretch of `t` it runs over.
+    Trochoid { origin: V,x_dir: V,y_dir: V,terms: Vec<[f64;5]>,span: [f64;2] },
+}
+
+/// A profile's cubic B-spline edge as a recipe writes it: its knots and its poles lifted into space
+/// (millimetres).
+pub fn bspline_edge(poles: &[(f64,f64)],knots: &[f64],lift: &dyn Fn((f64,f64)) -> [f64;3]) -> Stroke {
+    Stroke::BSpline {degree:crate::cubic::DEGREE,knots:knots.to_vec(),poles:poles.iter().map(|&c| lift(c)).collect(),weights:None}
 }

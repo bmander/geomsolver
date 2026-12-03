@@ -263,7 +263,7 @@ fn every_kind_of_surface_is_held_by_its_enclosure() {
 }
 
 /// **A sheet's offset is held by its enclosure, to its poles** (`Surface::Offset`,
-/// `enclose::offset_enclosed`): an ellipsoid's exact net (`step::face_net`), its ends a row
+/// `enclose::offset_enclosed`): an ellipsoid's exact net (`fit::face_net`), its ends a row
 /// collapsed to each pole, moved 1 out and 1 in along its normal. Over random boxes every sample of
 /// `S + d N` lies in the enclosure; over boxes touching a pole, where `S_u × S_v` is nought and
 /// holds nought over the box, the normal is read off the net divided by its collapse

@@ -19,10 +19,10 @@
 use crate::util::fmath::Det;
 use crate::KernelError;
 use crate::family::{EXACT, LONGEST_PIECE, NODES, Run, weights};
-use crate::recipe::{Family as Walls, FamilyWall, Spine};
+use crate::build::family::{Family as Walls, FamilyWall, Spine};
 use crate::trajectory::{Motion, Trajectory, reflected};
 use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, Grid};
-use super::constant_twist::twist_of;
+use crate::trajectory::twist_of;
 use std::f64::consts::{PI, TAU};
 
 type V = [f64; 3];
@@ -108,7 +108,7 @@ pub fn ball(b: &crate::topo::Brep, mm: f64) -> Option<(V, f64, String)> {
         }
     }
     let (c, r) = found?;
-    let name = b.faces.first().map_or(String::new(), |f| crate::recipe::named_parts(&f.name).1.to_string());
+    let name = b.faces.first().map_or(String::new(), |f| crate::topo::named_parts(&f.name).1.to_string());
     Some((scale(c, 1.0 / mm), r / mm, name))
 }
 

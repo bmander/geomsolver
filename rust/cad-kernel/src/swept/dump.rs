@@ -13,7 +13,7 @@
 //! B-spline, a face family's wall and the rails and rims along it (#942 F5), and a trace by its
 //! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
 //! surfaces with another's parameters) is refused by name.
-use crate::boolean::{Given,arrangement_reached};
+use crate::{topo::Given,boolean::arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
 use crate::nurbs::{BSpline,Net};

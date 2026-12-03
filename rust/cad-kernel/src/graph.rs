@@ -9,7 +9,7 @@
 //! let cut = combined(&plate, &swept, Op::Cut, tol)?;    // the root, planned and built
 //! ```
 //!
-//! `swept::sweep` returns a handle, and `boolean::combined` takes a B-rep or a handle on either side
+//! `swept::sweep` returns a handle, and `combined` takes a B-rep or a handle on either side
 //! (`Operand`): two B-reps are combined at once, as ever, and a handle among them makes the call the
 //! root of a graph, planned and built — so a program written as `sweep` then `combined` takes the
 //! plan with no change to what it says. A longer graph is written with the handles' own `combined`
@@ -209,7 +209,22 @@ impl Solid {
 
 impl From<Brep> for Solid { fn from(b: Brep) -> Solid { Solid::leaf(b) } }
 
-/// **Either side of a Boolean** (`boolean::combined`): a B-rep in hand, or a handle to a node of a
+/// One step of the body rule: `solid` combined with `operand` by `op`, to a tolerance of the two's
+/// size (never under `floor`, mm), and checked.
+///
+/// Either side may be a node of a solid graph (`graph::Solid`, #1068 G3) as well as a B-rep in hand
+/// (`graph::Operand`): two B-reps are combined at once; with a node among them the call is the root
+/// of a graph, planned and built (`recipe::plan`) — a cut by a sweep answered by the first rule
+/// that takes it, the same set of points as the sweep built whole and then cut.
+pub fn combined<A: Operand+?Sized,B: Operand+?Sized>(solid: &A,operand: &B,op: Op,floor: f64)
+    -> Result<Brep,KernelError> {
+    match (solid.in_hand(),operand.in_hand()) {
+        (Some(a),Some(b)) => crate::boolean::combined(a,b,op,floor),
+        _ => Ok(solid.node().combined(&operand.node(),op,floor).built()?),
+    }
+}
+
+/// **Either side of a Boolean** (`combined`): a B-rep in hand, or a handle to a node of a
 /// solid graph.
 pub trait Operand {
     /// The B-rep, where the operand is one in hand.

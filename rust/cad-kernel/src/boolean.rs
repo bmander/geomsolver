@@ -10,7 +10,7 @@ use super::query::{crossings_in,curve_surface_within,Located,Meets,Outline,Place
 use super::ssi::Ssi;
 use super::meeting::Met;
 use super::complex::{Complex,Origin};
-use super::topo::{leaving_pole,poleless,reverse_loop,unwrap,Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+use super::topo::{give_all,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,Face,Given,Pcurve};
 use crate::util::space::{distance,norm,scale};
 use std::collections::BTreeMap;
 
@@ -513,18 +513,10 @@ pub(crate) fn cut_with(s: &mut Brep,cuts: &BTreeMap<u32,Vec<(f64,u32)>>) -> BTre
 }
 
 /// One step of the body rule: `solid` combined with `operand` by `op`, to a tolerance of the two's
-/// size (never under `floor`, mm), and checked.
-///
-/// Either side may be a node of a solid graph (`graph::Solid`, #1068 G3) as well as a B-rep in hand
-/// (`graph::Operand`): two B-reps are combined at once; with a node among them the call is the root
-/// of a graph, planned and built (`recipe::plan`) — a cut by a sweep answered by the first rule
-/// that takes it, the same set of points as the sweep built whole and then cut.
-pub fn combined<A: super::graph::Operand+?Sized,B: super::graph::Operand+?Sized>(solid: &A,operand: &B,op: Op,floor: f64)
-    -> Result<Brep,super::KernelError> {
-    match (solid.in_hand(),operand.in_hand()) {
-        (Some(a),Some(b)) => Ok(combined_known(a,None,b,op,floor)?.0),
-        _ => Ok(solid.node().combined(&operand.node(),op,floor).built()?),
-    }
+/// size (never under `floor`, mm), and checked. A node of a solid graph on either side is
+/// `graph::combined`'s (#1068 G3), which hands two B-reps here.
+pub fn combined(solid: &Brep,operand: &Brep,op: Op,floor: f64) -> Result<Brep,super::KernelError> {
+    Ok(combined_known(solid,None,operand,op,floor)?.0)
 }
 
 /// **What a Boolean knows of the faces it hands on** (#589), beside its result's faces: each one's
@@ -909,52 +901,6 @@ pub fn arrangement(operands: &[&Brep],tol: f64) -> Result<Complex,String> { arra
 /// X6: a box holding a sweep, split by the sweep's candidate surfaces at once).
 pub fn arrangement_within(domain: &Brep,operands: &[&Brep],tol: f64) -> Result<Complex,String> {
     arrangement_given(domain,operands,&[],tol)
-}
-
-/// **A meeting known before any is sought** (#810, #780 R5: a touch given by construction): curves
-/// lying on both `surfaces`, surfaces of two of an arrangement's operands' faces — whole curves, as
-/// a closed form's are (a line unbounded, a closed curve whole) — that are the two surfaces' whole
-/// meeting, laid as an edge of both with no search for it. What a sweep knows of its candidates'
-/// touches (a contact's path where it crosses a smooth seam into a neighbour's contact, along which
-/// the two contacts' swept sheets touch) is handed in so, not sought where a search would read a
-/// touch as a crossing or miss it. Its curves may end on one another (a ring's sheet touching the
-/// ring where it starts along its rim and crossing into it beside, read in its own domain,
-/// `swept::rings::traces`).
-///
-/// **And the points where the two touch** (#942 F3, `touches`): known by construction (a tool's
-/// face at an end pose meeting the sheet its neighbour's contact sweeps only where that contact
-/// crosses into it), the rest of their meeting, with the curves. An edge of either read against the
-/// other is read off both — where it crosses the curves, and where it passes through a touch point,
-/// touching — with no search: a touch is a double root, which no search proves by a change of sign.
-#[derive(Clone,Debug,PartialEq)]
-pub struct Given { pub surfaces: [Surface;2],pub curves: Vec<Curve>,pub touches: Vec<V> }
-
-/// Whether surfaces `a` and `b` are one, a sheet's net read first by where it is held: a canal's
-/// is the one `Arc` every face and meeting cut from it shares, compared pole by pole only where not.
-pub(crate) fn same_surface(a: &Surface,b: &Surface) -> bool {
-    match (a,b) {
-        (Surface::BSpline(fa,na),Surface::BSpline(fb,nb)) => fa == fb && (std::sync::Arc::ptr_eq(na,nb) || na == nb),
-        _ => a == b,
-    }
-}
-
-impl Given {
-    /// Whether `other` gives the same meeting: its surfaces (`same_surface`), then its curves and
-    /// touches.
-    fn same(&self,other: &Given) -> bool {
-        let curve = |a: &Curve,b: &Curve| match (a,b) {
-            (Curve::BSpline(x),Curve::BSpline(y)) => std::sync::Arc::ptr_eq(x,y) || x == y,
-            _ => a == b,
-        };
-        self.touches == other.touches && same_surface(&self.surfaces[1],&other.surfaces[1])
-            && self.curves.len() == other.curves.len() && self.curves.iter().zip(&other.curves).all(|(a,b)| curve(a,b))
-            && same_surface(&self.surfaces[0],&other.surfaces[0])
-    }
-}
-
-/// `to` with each of `more` it does not hold already: the meetings two solids know, as one.
-pub(crate) fn give_all(to: &mut Vec<Given>,more: &[Given]) {
-    for g in more { if !to.iter().any(|t| t.same(g)) { to.push(g.clone()) } }
 }
 
 /// The meetings of `given` a face of `faces` still lies on the first surface of (a canal cut away
@@ -2665,7 +2611,7 @@ fn far(c: &Curve,lo: V,hi: V) -> bool {
         }
         _ => {
             if !(c.speed() > 1e3*(1.+norm(crate::util::space::sub(hi,lo)))) { return false }
-            let Some([a,b]) = c.period().map(|p| [0.,p]).or_else(|| super::query::curve_domain(c)) else { return false };
+            let Some([a,b]) = c.period().map(|p| [0.,p]).or_else(|| super::geom::curve_domain(c)) else { return false };
             let inside = |q: V| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
             if (0..=256).any(|j| inside(c.point(a+(b-a)*j as f64/256.))) { return false }
             let mut stretches = vec![[a,b]];
@@ -3090,7 +3036,7 @@ fn resting_on(c: &Curve,t: [f64;2],own: &[&Surface],surface: &Surface,tol: f64,s
 fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surface,tol: f64,
     search: impl Fn([f64;2]) -> Meets) -> Meets {
     let reach = ON_CURVE*tol;
-    let domain = |g: &Curve| super::query::curve_domain(g)
+    let domain = |g: &Curve| super::geom::curve_domain(g)
         .unwrap_or(if matches!(g,Curve::Line {..}) { [f64::NEG_INFINITY,f64::INFINITY] } else { [0.,1.] });
     let lies_along = |g: &Curve| {
         let [g0,g1] = domain(g);
@@ -3819,7 +3765,7 @@ fn crossings_among(surface: &super::geom::Surface,curves: &[super::geom::Curve],
     let parts = |c: &super::geom::Curve,other: &super::geom::Curve,q: V| -> bool {
         let t = c.inverse(q);
         let dt = 1e3*tol/c.speed().max(1e-300);
-        let Some([lo,hi]) = super::query::curve_domain(c) else { return true };
+        let Some([lo,hi]) = super::geom::curve_domain(c) else { return true };
         [t-dt,t+dt].into_iter().filter(|&x| x >= lo && x <= hi).all(|x| off(c,x,other))
     };
     // a stretch held back a hundredth of itself from each of its ends lying on `other`
@@ -3864,7 +3810,7 @@ fn stretch_in(c: &Curve,(lo,hi): Box3,pad: f64) -> Option<[f64;2]> {
             }
             (t0 < t1).then_some([t0,t1])
         }
-        Curve::BSpline(..) | Curve::SheetCut(..) => super::query::curve_domain(c),
+        Curve::BSpline(..) | Curve::SheetCut(..) => super::geom::curve_domain(c),
         _ => None,
     }
 }
@@ -4378,7 +4324,8 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
 mod reading {
     use super::{at,at_point_near,param,Half,Pool,WEdge};
     use super::super::geom::{hull,Uv,V};
-    use super::super::query::{beside,nearest_on,Outline};
+    use super::super::query::{beside,Outline};
+    use super::super::topo::nearest_on;
     use super::super::topo::Face;
     use crate::util::space::distance;
 

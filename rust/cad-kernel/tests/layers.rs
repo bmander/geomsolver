@@ -17,17 +17,18 @@ const LAYERS: &[(&str,&[&str])] = &[
     ("numerics",&["util"]),
     // curves and surfaces, and what a curve or surface is defined by
     ("geometry",&["geom","nurbs","affine","enclose","plane2","planar","cubic","turned","slid","trochoid",
-        "traced","parallel","family"]),
+        "traced","parallel","family","trajectory"]),
     // the B-rep, and what is read of it alone: its measures and its mesh
     ("topology",&["topo","props","mesh"]),
     // where surfaces, curves and points meet, and the Booleans over them
-    ("operations",&["ssi","query","meeting","tolerant","boolean","complex","sew","flush","sliver"]),
+    ("operations",&["ssi","query","meeting","tolerant","boolean","complex","sew","flush","sliver","fit"]),
     // solids built from profiles, and the edits of a solid: rounds, offsets, drafts, patterns
-    ("features",&["build","fillet","rounds","spill","corners","offset","draft","defeature","pattern"]),
+    ("features",&["build","canal","fillet","rounds","spill","corners","offset","draft","defeature",
+        "pattern"]),
     // what is read and written as a file
     ("exchange",&["step","step_read","step_file","step_check","json"]),
     // a tool swept under a motion
-    ("sweeps",&["swept","trajectory","contact","zero_set"]),
+    ("sweeps",&["swept","contact","zero_set"]),
     // the solid graph and what reads it
     ("graph",&["recipe","graph","section"]),
 ];
@@ -35,29 +36,9 @@ const LAYERS: &[(&str,&[&str])] = &[
 /// **The names of a higher layer still written** (`from`, `to`): each is a move #1079 owes.  An
 /// entry here no longer written fails the suite, so the list is struck as the moves land.
 const EXCEPTIONS: &[(&str,&str)] = &[
-    ("affine","topo"),
-    ("boolean","graph"),
-    ("build","recipe"),
-    ("cubic","build"),
-    ("cubic","recipe"),
-    ("enclose","ssi"),
-    ("family","props"),
-    ("family","topo"),
-    ("geom","query"),
-    ("geom","topo"),
-    ("offset","recipe"),
-    ("offset","step"),
-    ("offset","swept"),
-    ("offset","trajectory"),
-    ("parallel","query"),
-    ("parallel","topo"),
-    ("pattern","step"),
-    ("ssi","offset"),
     ("swept","graph"),
     ("swept","recipe"),
     ("swept","section"),
-    ("topo","boolean"),
-    ("topo","query"),
 ];
 
 /// A token of Rust source, with its line: what the paths are read from.

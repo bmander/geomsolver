@@ -206,8 +206,8 @@ pub fn depths(ring: &Ring,path: &Trajectory,x: V,ts: &[f64]) -> Vec<f64> {
 /// piece between two corners given where both tools are uncovered at its middle (`cover`, its point
 /// standing off each sheet by the trace's tolerance). Nothing where the poses do not meet
 /// uncovered, nor from a corner whose branch the tracer does not read.
-pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crate::topo::Brep;2],given: &[crate::boolean::Given],tol: f64)
-    -> Result<Vec<crate::boolean::Given>,Unbuilt> {
+pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crate::topo::Brep;2],given: &[crate::topo::Given],tol: f64)
+    -> Result<Vec<crate::topo::Given>,Unbuilt> {
     use crate::util::space::distance;
     let poses = [path.pose(a)?,path.pose(b)?];
     let inverses = poses.map(|p| p.inverse());
@@ -301,15 +301,15 @@ pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crat
             if crate::timing() { eprintln!("ring: the end poses meet uncovered from {:?} to {:?}, {} points",xs[0],xs[xs.len()-1],xs.len()) }
             curves.push(super::rings::curve_through(xs,tol)?.0);
         }
-        if !curves.is_empty() { out.push(crate::boolean::Given {surfaces:[fs.surface.clone(),fe.surface.clone()],curves,touches:Vec::new()}) }
+        if !curves.is_empty() { out.push(crate::topo::Given {surfaces:[fs.surface.clone(),fe.surface.clone()],curves,touches:Vec::new()}) }
     } }
     Ok(out)
 }
 
-/// A given curve's two ends, where it is a spline's or an iso-curve's span (`query::curve_domain`).
+/// A given curve's two ends, where it is a spline's or an iso-curve's span (`geom::curve_domain`).
 fn curve_ends(c: &crate::geom::Curve) -> Vec<V> {
     use crate::geom::Curve;
-    match (c,crate::query::curve_domain(c)) {
+    match (c,crate::geom::curve_domain(c)) {
         (Curve::BSpline(..) | Curve::Iso(..),Some([t0,t1])) => vec![c.point(t0),c.point(t1)],
         _ => Vec::new(),
     }
@@ -320,9 +320,9 @@ fn curve_ends(c: &crate::geom::Curve) -> Vec<V> {
 /// stands clear of nought by more is stepped over), each change halved to the rounding.
 fn corners_along(c: &crate::geom::Curve,g: &dyn Fn(V) -> f64,tol: f64) -> Vec<V> {
     use crate::geom::Curve;
-    // (over its span: a spline's, an iso-curve's, a conic's turn, `query::curve_domain`)
+    // (over its span: a spline's, an iso-curve's, a conic's turn, `geom::curve_domain`)
     let marched = matches!(c,Curve::BSpline(..) | Curve::Iso(..) | Curve::Circle(..) | Curve::Ellipse(..));
-    let Some([t0,t1]) = crate::query::curve_domain(c).filter(|_| marched) else { return Vec::new() };
+    let Some([t0,t1]) = crate::geom::curve_domain(c).filter(|_| marched) else { return Vec::new() };
     let mut out = Vec::new();
     let (mut t,mut v) = (t0,g(c.point(t0)));
     while t < t1 {

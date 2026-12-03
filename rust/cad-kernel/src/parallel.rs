@@ -55,7 +55,7 @@ impl Parallel {
     pub(crate) fn new(of: Curve,base: Surface,under: Surface,d: f64,foot: Option<Foot>) -> Parallel {
         let mut p = Parallel {of,base,under,d,speed:0.,foot};
         // sampled along `of`'s domain where it has one, else about the origin
-        let [a,z] = crate::query::curve_domain(&p.of).unwrap_or([-1.,1.]);
+        let [a,z] = crate::geom::curve_domain(&p.of).unwrap_or([-1.,1.]);
         p.speed = (0..=64).map(|k| norm(p.d1(a+(z-a)*k as f64/64.).1)).fold(0.,f64::max);
         p
     }
@@ -65,7 +65,7 @@ impl Parallel {
         let (uv,rate) = match self.foot { Some(ref f) => { let (uv,r) = f.d1(t); (uv,Some(r)) },None => (self.base.continued_inverse(q),None) };
         let (b,bu,bv) = self.base.d1(uv);
         let (p,pu,pv) = self.under.d1(uv);
-        let [du,dv] = rate.unwrap_or_else(|| crate::topo::solved(bu,bv,dq));
+        let [du,dv] = rate.unwrap_or_else(|| crate::geom::solved(bu,bv,dq));
         (add(q,sub(p,b)),add(dq,add(scale(sub(pu,bu),du),scale(sub(pv,bv),dv))))
     }
     /// `C`, `C'`, `C''`: the last a central difference of the first, exact enough for the curvature

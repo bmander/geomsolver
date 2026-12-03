@@ -37,11 +37,11 @@ use crate::util::fmath::Det;
 use super::boolean::{combined,combined_known,Known,Op};
 use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
 use super::affine::Affine;
-use super::geom::{tolerance,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use super::geom::{flat,tolerance,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
 use std::sync::Arc;
-use super::recipe::Spine;
-use super::swept::canal;
+use super::build::family::{family_solid,Spine};
+use super::canal;
 use super::trajectory::{Motion,Path,Trajectory};
 use crate::util::space::{add,cross,distance,dot,lerp,norm,scale,sub,unit};
 use std::collections::{BTreeMap,BTreeSet};
@@ -405,7 +405,7 @@ fn sensed(b: &Brep,on: &Brep,old: &Face,mut face: Face,at: impl Fn(Uv) -> Uv) ->
     ((want-got).abs() <= 1e-9*want.max(f64::MIN_POSITIVE)).then_some(face)
 }
 
-/// **`b` with each face on an affine image put on the image's exact net** (`step::face_net`, the
+/// **`b` with each face on an affine image put on the image's exact net** (`fit::face_net`, the
 /// net a file writes it as: a ball stretched, an ellipsoid, is one turn of a rational circle by a
 /// rational meridian, its poles mapped).  An image's offset has no closed form and keeps no
 /// parameters of its own (`Surface::has_normal_moved`), but a sheet's is read exactly by its signed
@@ -419,7 +419,7 @@ fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
     let uses = b.uses();
     for fi in 0..b.faces.len() {
         if !matches!(out.faces[fi].surface,Surface::Affine(_)) { continue }
-        let Some(Ok(net)) = crate::step::face_net(&out,fi) else { continue };
+        let Some(Ok(net)) = crate::fit::face_net(&out,fi) else { continue };
         if net.fit != 0. { continue }
         let Some((face,seams)) = on_net(&out,&uses,fi,&net) else { continue };
         let o = out.to_mut();
@@ -442,7 +442,7 @@ fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
 /// normal (`parallel::Foot`), which an inverted pcurve's is not.  Its sense its outward normal's.
 /// `None` where it has no outward normal inside it, or its area on the net is not its area on its
 /// own surface.
-fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::step::OnNet) -> Option<(Face,Vec<(usize,crate::topo::Edge)>)> {
+fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit::OnNet) -> Option<(Face,Vec<(usize,crate::topo::Edge)>)> {
     let old = &b.faces[fi];
     let mut face = old.clone();
     // each use's ends on the net, and whether its pcurve was a line
@@ -832,7 +832,7 @@ impl Path for Stepped {
 }
 
 /// **The tube of radius `d` about the stretch `t` of a curve no closed form carries a tube along**,
-/// its ends flat: the ball of radius `d` carried along it (`swept::canal::tube`, the one tube a
+/// its ends flat: the ball of radius `d` carried along it (`canal::tube`, the one tube a
 /// ball sweeps along any path), its wall the face family of its disc square to the curve, held
 /// within the family's `EXACT` of its diameter. A closed curve's closes on itself with no end
 /// (`canal::ring`, `family::ring`), so each face's moved copy of the curve lies along its wall
@@ -849,7 +849,7 @@ fn swept_tube(c: &Curve,t: [f64;2],d: f64) -> Result<Brep,Tubeless> {
         canal::tube(&path,start,d,"",t).map(|tube| tube.and_then(|tube| match tube.spine { Spine::Tube(f) => Some(f),_ => None }))
     };
     let why = match walls {
-        Ok(Some(f)) => return crate::recipe::family_solid(&f,closed).map_err(Tubeless::Not),
+        Ok(Some(f)) => return family_solid(&f,closed).map_err(Tubeless::Not),
         // the ball's own, where the centre never moves: an edge of no length
         Ok(None) => return Err(Tubeless::Not(format!("the {k} has no length to carry the ball along"))),
         Err(why) => why,
@@ -957,7 +957,7 @@ fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,clos
         Ok(vec![[apex,a].concat(),[p.as_slice(),&scale(u0,d),&scale(y0,d),&[angle+2.*m]].concat(),[z,apex].concat()])
     };
     let f = fitted(&section,vec![Run::Line,Run::Round,Run::Line],t,d,closed)?;
-    crate::recipe::family_solid(&f,closed)
+    family_solid(&f,closed)
 }
 
 /// The point at `s` of the crease `c` between the faces `faces` of `b`, and their outward normals
@@ -974,9 +974,9 @@ fn crease_at(b: &Brep,faces: [usize;2],side: Side,c: &Curve,s: f64) -> Result<(V
 /// as so much of `d`).  Where the section comes back to itself (`closed`), the last station is the
 /// first, to the bit.
 fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,String>,runs: Vec<crate::family::Run>,[from,to]: [f64;2],d: f64,closed: bool)
-    -> Result<crate::recipe::Family,String> {
+    -> Result<crate::build::family::Family,String> {
     use crate::family::{EXACT,LONGEST_PIECE,NODES,weights};
-    use crate::recipe::{Family,FamilyWall};
+    use crate::build::family::{Family,FamilyWall};
     const CHECKED_AT: [f64;3] = [0.06,0.5,0.94];
     let span = to-from;
     let tol = EXACT*2.*d;
@@ -1197,7 +1197,7 @@ fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f6
     };
     let size = (v1-v0).abs().max(span[1]-span[0]);
     let fam = fitted(&section,vec![Run::Line;4],[u0,u1],size,closed)?;
-    crate::recipe::family_solid(&fam,closed)
+    family_solid(&fam,closed)
 }
 
 /// **A face swept along its normal by carrying it between its moved copies** (`normal_sweep`, any
@@ -1404,19 +1404,6 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],String> {
         }
     } }
     Ok([e0,e2])
-}
-
-/// The plane the points `pts` lie in within `tol`, or none: through the first, across the farthest
-/// from it and the point farthest off that line.
-pub(crate) fn flat(pts: &[V],tol: f64) -> Option<Frame> {
-    let o = pts[0];
-    let far = *pts.iter().max_by(|a,b| distance(**a,o).total_cmp(&distance(**b,o)))?;
-    let x = unit(sub(far,o));
-    let off = *pts.iter().max_by(|a,b| norm(cross(x,sub(**a,o))).total_cmp(&norm(cross(x,sub(**b,o)))))?;
-    let n = cross(x,sub(off,o));
-    if !(norm(n) > tol) { return None }
-    let n = unit(n);
-    pts.iter().all(|&q| dot(sub(q,o),n).abs() <= tol).then(|| Frame::new(o,n,x))
 }
 
 /// A plane face's loop `l` as a profile's edges about `normal`: its lines, its arcs (each frame

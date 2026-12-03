@@ -184,8 +184,8 @@ STEP within twice its spur twin's entities (radiatorbot's 19-tooth, 25° gear: 1
 and 9.7 MB traced, 32 155 and 2.7 MB screwed, its spur twin 17 901).
 
 **A ball swept is its tube** (#238, #684 D, `solid::canal`; the tube is the kernel's,
-`brep::swept::canal`, #721 F2c): a sweep whose tool's B-rep is one
-ball (`brep::swept::canal::ball`: every face on one sphere, however it was drawn, #721 F1c), under any motion, is the points within the radius of its centre's
+`brep::canal`, #721 F2c): a sweep whose tool's B-rep is one
+ball (`brep::canal::ball`: every face on one sphere, however it was drawn, #721 F1c), under any motion, is the points within the radius of its centre's
 path — the ball's disc square to the path carried along it, united with the half ball beyond each
 end (sewn onto it where the end discs were, `build::canal`'s `ended`, nothing met in space: united by
 the Boolean, a coil's wall was traced against each disc's plane, which its later turns cross;
@@ -197,7 +197,7 @@ or to its slid image along `Carry::Line` (a cylinder; a slide is a screw of no t
 the constant twist's or the field's) where the centre stands within the radius of the axis or a
 helix past a turn climbs no more than the diameter a turn. Under any other motion — a relative
 roll, a frame along a path or one the drawing moves, a driven joint — the path is read off the
-motion (`brep::swept::canal::along`): the disc a face family's one closed `Run::Round` wall over the roll, its
+motion (`brep::canal::along`): the disc a face family's one closed `Run::Round` wall over the roll, its
 stations the centre's point and the radius vectors of the frame square to the path, carried from
 the start by double reflection (`brep::trajectory::reflected`) once, over 4096 steps of the roll, any other
 roll one step from its nearest (`Carried`), its pieces of the roll (Gauss–Lobatto,
@@ -209,7 +209,7 @@ numbers do (`brep::family`'s `analytic`); built as the family and the end half b
 (`dispatch::Asked::Canal`, asked first by the kernel's dispatch, `brep::swept::dispatch::sweep`):
 **B1** the path never stops and turns nowhere tighter than the radius; **B2** it comes back within
 the diameter (and the points' spacing) of itself nowhere half a turn of a circle of the radius
-along it from (`canal::refusal`).  **A path that closes on itself** (`brep::swept::canal::ring`,
+along it from (`canal::refusal`).  **A path that closes on itself** (`brep::canal::ring`,
 an offset's tube about a closed edge) is a ring with no end: the frame carried round comes back
 turned about the tangent by the path's holonomy (none on a plane), unwound evenly along the roll —
 the disc is round, so the same tube — its last station its first to the bit, B2 read the shorter
@@ -984,7 +984,7 @@ or drops a candidate's piece by membership and meets a candidate only with other
 torus's one closed contact — its outer branch bounding the sweep and its inner one buried — was read at
 a buried point and dropped whole. A closed piece is cut in four at least, no stretch longer than a
 quarter of the tool, each fitted through its ends exactly; neighbouring stretches meet smoothly along
-the rail they share, which is given (P4, `boolean::Given`), not searched for. **Every two sheets are
+the rail they share, which is given (P4, `topo::Given`), not searched for. **Every two sheets are
 given their whole meeting** (`shared_paths`): two sheets of one carry meet only along whole paths,
 where their sections cross or touch in its invariants, so each pair is given those paths (each the
 one sheet's `Iso` there, laid where both faces hold it), and a pair sharing none is given none and
@@ -1865,7 +1865,7 @@ where it lies.
 
 **Touches given by construction, and a bull-nose slid at a lean (#810, #780 R5's first gate).** A
 sweep knows where its candidates touch before any meeting is sought, and hands those touches to the
-arrangement as given edges (`boolean::Given`, `arrangement_given`; `meeting::Shared::give`): curves
+arrangement as given edges (`topo::Given`, `arrangement_given`; `meeting::Shared::give`): curves
 that are two candidates' surfaces' whole meeting, laid as an edge of both with no search for that
 pair, each counted in the profile beside the meetings found in closed form and traced
 (`… / given`). Each touch names its two candidates, and is given between the faces of their solids
@@ -3910,7 +3910,7 @@ piece on an edge is read along the edge's circle, where the pencil's angle runs 
 The sheet is a quintic net over (the fraction round the loop, the roll) fitted until halfway
 points stand within a tenth of the arrangement's tolerance (`K2_FIT`), cut into a tube of faces at
 the pieces' joins, its rims the contact at the end rolls. **Every meeting of the tool at an end
-pose with the sheet is given** (`boolean::Given`, R5): the piece's iso-curve at that roll on the
+pose with the sheet is given** (`topo::Given`, R5): the piece's iso-curve at that roll on the
 faces holding it (an edge's piece on both its faces), nothing on the others — the sheet stands
 nowhere inside the tool at an end pose — so nothing is sought between them (a bull-nose slid at a
 lean, its end poses' touches sought, took 20 s; given, 0.8 s). The tool at an end pose is turned
@@ -3922,7 +3922,7 @@ across where it starts was tangent to the tool's section there, and the cell bet
 (refused by the judge, never returned wrong); stopping there, the sheet's section ends on the
 tool's. Held (`tests/swept_patches.rs`): **a ball along a
 spline frame is its fitted tube** — `path.sv`'s ball, to 1.2e-9 of the canal class's own fitted
-tube built apart (`swept::canal::tube`) and of `π r² L + 4/3 π r³`, to a Monte Carlo of the definition
+tube built apart (`canal::tube`) and of `π r² L + 4/3 π r³`, to a Monte Carlo of the definition
 and to membership (`a_ball_along_a_spline_frame_is_its_fitted_tube`); a bull-nose slid at a lean
 read instant by instant is the constant twist's build to 1e-8
 (`a_bull_nose_slid_at_a_lean_instant_by_instant_is_the_slides_sweep`); a bull-nose screwed beside

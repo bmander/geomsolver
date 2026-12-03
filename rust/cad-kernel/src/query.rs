@@ -3,9 +3,9 @@
 //! a solid.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use super::geom::{Curve,Surface,Uv,V};
-use super::nurbs::blossom;
-use super::topo::{unwrap,Brep,EdgeCurve,Face};
+use super::geom::{curve_domain,Curve,Surface,Uv,V};
+use super::nurbs::{blossom,net_index};
+use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,Face};
 use super::plane2::{chord,Chord,Touch};
 use crate::util::isolate::GaveUp;
 use crate::util::interval::{Iv,Num};
@@ -1431,140 +1431,8 @@ fn reached(curve: &Curve,[a,b]: [f64;2],net: &std::sync::Arc<crate::nurbs::Net>,
     over(spans[0],spans[1],t)
 }
 
-/// **A net's knot spans indexed**: each span's parameters, boxed by its Bézier patch's control
-/// points (`blossom`: the hull its surface lies in, close about it, where the net's own poles reach
-/// over five spans each way), in a bounding-volume hierarchy a ray is read through (`general`), a
-/// point is placed near (`Located::solid_place`) and a foot is sought in (`geom::net_inverse`).
-pub(crate) struct NetIndex { pub spans: Vec<[[f64;2];2]>,pub boxes: Vec<crate::util::bvh::Bounds<3>>,pub tree: crate::util::bvh::Bvh<3> }
-
 /// Whether the line through `p` along `d` over `[a, b]` meets the box `lo`–`hi`.
 fn line_meets_box(p: V,d: V,ab: [f64;2],lo: V,hi: V) -> bool { line_in_box(p,d,ab,(lo,hi)).is_some() }
-
-/// How many nets' indexes are kept at once (`net_index`): past it the store is emptied.
-const INDEXED: usize = 256;
-
-/// **The index of `net`'s spans**, built once for the net and kept, keyed by the net it was built
-/// for (held, so no other net takes its place). A net asked for on several threads at once is
-/// indexed once, the others waiting for it: an edge's crossings with every face are read on every
-/// core, and a sheet graded to 900 × 850 was indexed twice over, two seconds each.
-pub(crate) fn net_index(net: &std::sync::Arc<crate::nurbs::Net>) -> std::sync::Arc<NetIndex> {
-    type Cell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<NetIndex>>>;
-    type Store = std::collections::BTreeMap<usize,(std::sync::Arc<crate::nurbs::Net>,Cell)>;
-    static STORE: std::sync::Mutex<Store> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-    let key = std::sync::Arc::as_ptr(net) as usize;
-    let cell = {
-        let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_,c)) = store.get(&key) { c.clone() } else {
-            if store.len() >= INDEXED { store.clear() }
-            let c: Cell = Default::default();
-            store.insert(key,(net.clone(),c.clone()));
-            c
-        }
-    };
-    cell.get_or_init(|| std::sync::Arc::new(indexed(net))).clone()
-}
-
-/// **The tree of `net`'s poles** (each a box of no size, in the order of its rows), built once for
-/// the net and kept as `net_index` keeps its spans': the nearest poles of a point off a sheet
-/// (`geom::net_search`) read through it rather than over every pole.
-pub(crate) fn net_poles(net: &std::sync::Arc<crate::nurbs::Net>) -> std::sync::Arc<crate::util::bvh::Bvh<3>> {
-    type Cell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::util::bvh::Bvh<3>>>>;
-    type Store = std::collections::BTreeMap<usize,(std::sync::Arc<crate::nurbs::Net>,Cell)>;
-    static STORE: std::sync::Mutex<Store> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-    let key = std::sync::Arc::as_ptr(net) as usize;
-    let cell = {
-        let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_,c)) = store.get(&key) { c.clone() } else {
-            if store.len() >= INDEXED { store.clear() }
-            let c: Cell = Default::default();
-            store.insert(key,(net.clone(),c.clone()));
-            c
-        }
-    };
-    cell.get_or_init(|| std::sync::Arc::new(crate::util::bvh::Bvh::new(net.poles.iter().flatten().map(|&q| crate::util::bvh::Bounds {lo:q,hi:q})))).clone()
-}
-
-/// The fewest spans a net has for its index to be read on every core (`indexed`).
-const INDEXED_APART: usize = 1 << 14;
-
-/// `net`'s spans, each boxed by its Bézier points, indexed (`NetIndex`): each row's poles carried to
-/// their Bézier points along each span of v once, then each span's along u — a large net's rows
-/// and spans of u shared out among the cores, each read as alone, in order.
-fn indexed(net: &crate::nurbs::Net) -> NetIndex {
-    let (du,dv) = (net.du,net.dv);
-    let (nu,nv) = (net.poles.len(),net.poles[0].len());
-    let spans = |knots: &[f64],d: usize,n: usize| -> Vec<([f64;2],usize)> {
-        (d..n).filter(|&k| knots[k+1] > knots[k]).map(|k| ([knots[k],knots[k+1]],k)).collect()
-    };
-    let (us,vs) = (spans(&net.uknots,du,nu),spans(&net.vknots,dv,nv));
-    let apart = us.len()*vs.len() >= INDEXED_APART;
-    // (a Bézier point is linear in the poles reaching its span, `blossom_weights`: each span's weights
-    // once each way, then every row's and every column's points by them)
-    let weights = |knots: &[f64],d: usize,spans: &[([f64;2],usize)]| -> Vec<Vec<Vec<f64>>> {
-        spans.iter().map(|&(t,k)| (0..=d).map(|j| crate::nurbs::blossom_weights(knots,k,d,t,j)).collect()).collect()
-    };
-    let (wu,wv) = (weights(&net.uknots,du,&us),weights(&net.vknots,dv,&vs));
-    // (a rational net's in homogeneous coordinates, each pole times its weight and the weight
-    // fourth: its Bézier points are the weighted ones' over their weights, and with every weight
-    // positive the span lies in their hull as a polynomial one does)
-    type H = [f64;4];
-    fn comb(w: &[f64],p: impl Fn(usize) -> H) -> H {
-        let mut q = [0.;4];
-        for (m,&c) in w.iter().enumerate() { let x = p(m); for i in 0..4 { q[i] += c*x[i] } }
-        q
-    }
-    let lifted = |i: usize,j: usize| -> H {
-        let (p,w) = (net.poles[i][j],net.weights.as_ref().map_or(1.,|w| w[i][j]));
-        [w*p[0],w*p[1],w*p[2],w]
-    };
-    // rows[i][s(dv + 1) + j]: row i's Bézier point j over v's span s
-    let rows: Vec<Vec<H>> = shared(nu,apart,|i| vs.iter().zip(&wv).flat_map(|(&(_,l),w)| {
-        (0..=dv).map(move |j| comb(&w[j],|m| lifted(i,l-dv+m)))
-    }).collect());
-    let boxed: Vec<Vec<crate::util::bvh::Bounds<3>>> = shared(us.len(),apart,|a| {
-        let (k,w) = (us[a].1,&wu[a]);
-        (0..vs.len()).map(|s| {
-            let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
-            for j in 0..=dv {
-                for i in 0..=du {
-                    let q = comb(&w[i],|m| rows[k-du+m][s*(dv+1)+j]);
-                    // (a weight not positive leaves the span in no hull of its points: boxed whole space)
-                    if !(q[3] > 0.) { lo = [-1e300;3]; hi = [1e300;3]; continue }
-                    for c in 0..3 { let x = q[c]/q[3]; lo[c] = lo[c].min(x); hi[c] = hi[c].max(x) }
-                }
-            }
-            crate::util::bvh::Bounds {lo,hi}
-        }).collect()
-    });
-    let out: Vec<[[f64;2];2]> = us.iter().flat_map(|&(su,_)| vs.iter().map(move |&(sv,_)| [su,sv])).collect();
-    let bounds: Vec<crate::util::bvh::Bounds<3>> = boxed.into_iter().flatten().collect();
-    let tree = crate::util::bvh::Bvh::new(bounds.iter().copied());
-    NetIndex {spans:out,tree,boxes:bounds}
-}
-
-/// `f(0), …, f(n − 1)` in order, read on every core where `apart` — whether or not the caller is one
-/// of `util::par`'s workers, which read their own work serially (`par::threads`): an index is asked
-/// for inside such work, and every worker asking for it waits for it (`net_index`).
-fn shared<R: Send>(n: usize,apart: bool,f: impl Fn(usize) -> R + Sync) -> Vec<R> {
-    #[cfg(not(target_arch = "wasm32"))]
-    if apart {
-        let threads = std::thread::available_parallelism().map_or(1,|t| t.get()).min(n);
-        if threads > 1 {
-            let chunk = n.div_ceil(threads);
-            let mut parts: Vec<Vec<R>> = Vec::new();
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..threads).map(|t| {
-                    let f = &f;
-                    scope.spawn(move || (t*chunk..((t+1)*chunk).min(n)).map(f).collect::<Vec<R>>())
-                }).collect();
-                parts = handles.into_iter().map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect();
-            });
-            return parts.into_iter().flatten().collect()
-        }
-    }
-    let _ = apart;
-    (0..n).map(f).collect()
-}
 
 /// How finely a span's Bézier patch is halved toward a line through it, as a part of the span each
 /// way (`bezier_reach`), before what is left of it is isolated and certified.
@@ -1998,26 +1866,6 @@ pub fn domain(surface: &Surface) -> Option<[[f64;2];2]> {
         Surface::Tube(_,c,_) => Some([curve_domain(c)?,[0.,TAU]]),
         Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Extrusion(..) => None,
     }
-}
-
-/// **The stretch of its parameter a curve runs over**, where it is bounded: a conic's turn, a
-/// B-spline's domain, a trace's points, a rail's and a rim's, a sheet's cut's, an image's
-/// preimage's carried over, an exact curve's span. `None` for a line.
-pub fn curve_domain(c: &Curve) -> Option<[f64;2]> {
-    use std::f64::consts::TAU;
-    Some(match c {
-        Curve::Line {..} => return None,
-        Curve::Circle(..) | Curve::Ellipse(..) => [0.,TAU],
-        Curve::BSpline(b) => b.domain(),
-        Curve::Traced(c) => [0.,(c.pts.len()-1) as f64],
-        Curve::Iso(..) | Curve::SheetCut(..) | Curve::Rim(..) => [0.,1.],
-        Curve::Rail(w,_) => w.span(),
-        Curve::Affine(m) => { let [a,b] = curve_domain(&m.of)?; let (x,y) = (m.at[0]*a+m.at[1],m.at[0]*b+m.at[1]); [x.min(y),x.max(y)] }
-        Curve::Turned(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
-        Curve::Slid(m) => { use crate::turned::Exact; let [a,b] = m.span(); [a.min(b),a.max(b)] }
-        Curve::Trochoid(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
-        Curve::Parallel(m) => return curve_domain(&m.of),
-    })
 }
 
 /// **The parameters of a surface a curve can meet it at** (`general`'s three unknowns): its own,
@@ -2621,21 +2469,6 @@ impl Outline {
 pub(crate) fn beside(f: &Face,q: Uv,dq: Uv,uv: Uv) -> bool {
     let w = unwrap(uv,q,f.surface.periods());
     (dq[0]*(w[1]-q[1])-dq[1]*(w[0]-q[0]) > 0.) != f.reversed
-}
-
-/// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
-/// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).
-pub(crate) fn nearest_on(curve: &EdgeCurve,t: [f64;2],pole: V,p: V) -> (f64,f64) {
-    let EdgeCurve::Curve(curve) = curve else { return (t[0],distance(p,pole)) };
-    let mut s = curve.inverse(p);
-    if let Some(period) = curve.period() {
-        let mid = (t[0]+t[1])/2.;
-        s += ((mid-s)/period).round()*period;
-    }
-    let mut best = (s.clamp(t[0],t[1]),0.);
-    best.1 = distance(p,curve.point(best.0));
-    for end in t { let d = distance(p,curve.point(end)); if d < best.1 { best = (end,d); } }
-    best
 }
 
 /// A boundary with its faces' loops drawn in their parameters, for classifying points against it —

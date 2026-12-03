@@ -121,7 +121,7 @@ fn moved_pcurve(p: &Pcurve,m: &Rigid) -> Pcurve {
 
 /// Whether two faces lie on one surface: the same kind, frame and numbers.
 fn same_surface(a: &Surface,b: &Surface) -> bool {
-    a.kind() == b.kind() && super::step::written(a) == super::step::written(b)
+    a.kind() == b.kind() && super::geom::written(a) == super::geom::written(b)
 }
 
 /// The indexed solid of `count` copies of `sector` turned about the line through `o` along `axis`,

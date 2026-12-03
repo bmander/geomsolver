@@ -5,6 +5,8 @@
 //! and a normal unnormalised), since the native host hands them on as they are; this kernel reads
 //! it into its own `Profile` (`Profile::of`).
 use crate::geom::{Surface,V};
+use crate::build::family::{Family,Spine};
+use crate::build::written::Section;
 
 /// A whole recipe: its nodes in the order they are built (each built from those before it) and
 /// the id of the one that is the solid.
@@ -197,29 +199,6 @@ pub enum SewnPiece {
     Net { net: crate::nurbs::Net,face: String },
 }
 
-/// The path a ball's centre runs (`Node::Canal`): carried by a screw about the line through
-/// `origin` along `axis`, turning by `angle` and stepping `advance` (a turn with no step, a slide
-/// with no turn), or along a path no closed form carries (#684 D), the ball's disc square to it a
-/// face family's one round wall, its stations read off the motion (`tube`).
-#[derive(Clone,Debug)]
-pub enum Spine { Screw { origin: V,axis: V,angle: f64,advance: f64 },Tube(Family) }
-
-/// A face family as its walls (`brep::family`): the pieces of its interval, the six stations of
-/// each, how short an edge's run at an end is to have vanished there (mm), and per loop of its
-/// section, per edge in walk order, its wall.
-#[derive(Clone,Debug)]
-pub struct Family { pub spans: Vec<[f64;2]>,pub at: Vec<[f64;6]>,pub vanish: f64,
-    pub loops: Vec<Vec<FamilyWall>>,
-    /// The motion that carries the section, where the station's statements say so (#366): every
-    /// row reading the running number a point carried by one motion to a roll affine in it.  Over
-    /// the family's whole interval, its first rim the start.  `None`, read off the stations.
-    pub carry: Option<crate::geom::Carry> }
-
-/// A wall of a `Family`: its name, its edge's kind, whether that edge runs round alone, and its
-/// numbers at every station, piece by piece (`brep::family::Run`).
-#[derive(Clone,Debug)]
-pub struct FamilyWall { pub name: String,pub run: crate::family::Run,pub closed: bool,pub nodes: Vec<Vec<f64>> }
-
 /// A body: the stock, plus what is `on` it, less what `cut`s it, within what `bound`s it; then what
 /// reads the faces that makes, fills (`on_late`) then cuts (`cut_late`) — empty where it has none.
 #[derive(Clone,Debug,Default)]
@@ -269,28 +248,6 @@ pub struct Corner { pub vertex: V,pub centre: V,pub radius: f64,pub faces: Vec<S
 #[derive(Clone,Debug)]
 pub struct Rolled { pub at: V,pub radius: f64,pub flat: Option<([f64;2],V)>,pub cuts: Vec<(V,V,f64)>,
     pub kept: Vec<(Surface,bool)>,pub wedge: Vec<(V,V)>,pub beside: bool }
-
-/// A profile as a recipe writes it (millimetres): its plane, through `origin` square to `normal`
-/// (as written, not made unit), and its loops of edges in written order.
-#[derive(Clone,Debug)]
-pub struct Section { pub origin: V,pub normal: V,pub loops: Vec<Vec<Edge>> }
-
-/// An edge of a section, and its name (the face a sweep makes of it), empty where unnamed.
-#[derive(Clone,Debug)]
-pub struct Edge { pub name: String,pub shape: Stroke }
-
-/// An edge's curve as written: a line, a circle (an arc from the first of `angles` to the second,
-/// radians about `normal` from `x_dir`, where it has them) or a B-spline (rational where weighed).
-#[derive(Clone,Debug)]
-pub enum Stroke {
-    Line { start: V,end: V },
-    Circle { center: V,normal: V,x_dir: V,radius: f64,angles: Option<[f64;2]> },
-    BSpline { degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Option<Vec<f64>> },
-    /// A point's path under a planar motion of turns and slides, exactly (#721 F1d,
-    /// `trochoid::Trochoid`): its plane's `origin`, `x_dir` and `y_dir`, each term `[re a, im a, re b,
-    /// im b, ω]` of `(a + b t) e^{iωt}` there, and the stretch of `t` it runs over.
-    Trochoid { origin: V,x_dir: V,y_dir: V,terms: Vec<[f64;5]>,span: [f64;2] },
-}
 
 /// The identity, row-major 3x4: a `placed` node's matrix leaving its source where it stands.
 pub(crate) const UNMOVED: [f64;12] = [1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.];

@@ -79,7 +79,7 @@ impl Solid {
                 }
                 _ => {}
             }
-            let (frame,scalars) = crate::step::written(&f.surface);
+            let (frame,scalars) = crate::geom::written(&f.surface);
             let kind = match f.surface { Surface::Plane(_) => PLANE,Surface::Cylinder(..) => CYLINDER,
                 Surface::Cone(..) => CONE,Surface::Sphere(..) => SPHERE,Surface::Torus(..) => TORUS,
                 Surface::Revolution(..) => REVOLUTION,Surface::Extrusion(..) => EXTRUSION,

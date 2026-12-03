@@ -3,7 +3,7 @@
 //! OCCT (and STEP) parameterise it, so a face written out is the face read in.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
+use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 use super::turned::Exact;
 pub use super::nurbs::BSpline;
@@ -1258,7 +1258,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let size = net_size(net);
     let near = NEAR*size;
     let start = if warmed { crate::util::warm::get(crate::util::warm::Kind::Net,key) } else { None };
-    // The spans whose boxes stand nearest (each boxed by its Bézier points, `query::net_index`),
+    // The spans whose boxes stand nearest (each boxed by its Bézier points, `nurbs::net_index`),
     // found best first by their boxes alone: the surface lies in its spans' boxes, so no foot is
     // nearer than the nearest box, and a foot within `near` of it is the nearest, to `near`.
     // The last foot's start is tried first — a mesh asks of points a step apart, mostly off the
@@ -1274,7 +1274,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         // than nought — so the boxes are not searched for it, most asks of a march along the sheet)
         let warm = start.and_then(newton).map(foot);
         if let Some((d,uv)) = warm { if d <= near { return Some(uv) } }
-        let index = crate::query::net_index(net);
+        let index = crate::nurbs::net_index(net);
         let gap = |b: crate::util::bvh::Bounds<3>| {
             let d: V = std::array::from_fn(|k| (b.lo[k]-p[k]).max(p[k]-b.hi[k]).max(0.));
             dot(d,d).sqrt()
@@ -1298,11 +1298,11 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let uv = indexed().unwrap_or_else(|| {
         // from the nearest poles' Greville points, the nearest first, then the grid
         // (the four least by their squared distance, the first in the rows' order among equals: read
-        // through the poles' tree where the net is large, `query::net_poles`, as over every pole)
+        // through the poles' tree where the net is large, `nurbs::net_poles`, as over every pole)
         let mut nearest = [(f64::INFINITY,(0,0));4];
         let width = n.poles[0].len();
         if n.poles.len()*width >= POLES_TREED {
-            let tree = crate::query::net_poles(net);
+            let tree = crate::nurbs::net_poles(net);
             let best = [(f64::INFINITY,usize::MAX);4];
             let gap = |b: crate::util::bvh::Bounds<3>| {
                 let d: V = std::array::from_fn(|k| (b.lo[k]-p[k]).max(p[k]-b.hi[k]).max(0.));
@@ -2196,7 +2196,7 @@ impl Surface {
     /// `−tᵀ ∇²f t`, the Hessian of their signed distance `f` in closed form (`f`'s gradient is
     /// unit, so `n · C'' = −tᵀ ∇²f t` by differentiating `∇f(C) · C' = 0`); on any other, the
     /// second fundamental form at `p`'s foot, `n · (S_uu u'² + 2 S_uv u'v' + S_vv v'²)` with
-    /// `t = S_u u' + S_v v'` (`topo::second`'s rates). `None` on an axis or a centre, where the
+    /// `t = S_u u' + S_v v'` (`geom::second`'s rates). `None` on an axis or a centre, where the
     /// distance has no second derivative.
     pub(crate) fn bend(&self,p: V,t: V,n: V) -> Option<f64> {
         let f = self.frame();
@@ -2228,8 +2228,8 @@ impl Surface {
             _ => {
                 let uv = self.inverse(p);
                 let (_,su,sv) = self.d1(uv);
-                let [du,dv] = super::topo::solved(su,sv,t);
-                let (suu,suv,svv) = super::topo::second(self,uv);
+                let [du,dv] = solved(su,sv,t);
+                let (suu,suv,svv) = second(self,uv);
                 let c = add(add(scale(suu,du*du),scale(suv,2.*du*dv)),scale(svv,dv*dv));
                 let k = dot(n,c);
                 return k.is_finite().then_some(k)
@@ -2988,7 +2988,7 @@ impl Curve {
             Curve::Turned(ref m) => m.inverse(p),
             Curve::Slid(ref m) => m.inverse(p),
             Curve::Trochoid(ref m) => m.inverse(p),
-            Curve::Parallel(ref m) => self.newton(p,m.seed(p),if m.of.period().is_some() { None } else { crate::query::curve_domain(&m.of) }),
+            Curve::Parallel(ref m) => self.newton(p,m.seed(p),if m.of.period().is_some() { None } else { curve_domain(&m.of) }),
             Curve::Line {p: q,d} => dot(sub(p,q),d),
             Curve::Circle(f,_) => { let [x,y,_] = f.local(p); wrap(y.datan2(x)) }
             Curve::Ellipse(f,a,b) => {
@@ -3198,4 +3198,120 @@ fn carried_samples(spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> Arc<Vec<(
         kept.insert(key,(spline.clone(),samples.clone()));
     });
     samples
+}
+
+/// `S_uu`, `S_uv`, `S_vv` at `uv`, on the side of a joint `uv` lies (a spline sheet's knot line,
+/// a face family's station, where the second derivatives jump, or the first): a polynomial or
+/// rational net's own, in its span holding `uv`; elsewhere the differences of the exact first
+/// derivatives a millionth of a parameter apart, taken on one side where a break of the surface
+/// lies within that. Differences across a joint read the two sides' mean — or, across a crease,
+/// its jump over two millionths — and the rate of a foot a millionth past a quadratic net's knot
+/// was read 0.92 where the feet run at 0.99 (`step_read::a_foot_just_past_a_joint_runs_at_its_own_rate`).
+pub(crate) fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
+    if let Surface::BSpline(_,n) = surface { let [_,_,_,suu,suv,svv] = n.d2(uv[0],uv[1]); return (suu,suv,svv) }
+    let at = |k: usize,s: f64| { let mut q = uv; q[k] += s; let (_,a,b) = surface.d1(q); (a,b) };
+    // along `k`: the rates of `(S_u, S_v)`, by a central difference, or a one-sided one on `uv`'s
+    // side of a break within it
+    let rate = |k: usize| -> (V,V) {
+        let h = 1e-6*(1.+uv[k].abs());
+        let (lo,hi) = match surface.breaks(k,[uv[k]-h,uv[k]+h]).first() {
+            Some(&b) if uv[k] >= b => (0.,h),
+            Some(_) => (-h,0.),
+            None => (-h,h),
+        };
+        let ((ua,va),(ub,vb)) = (at(k,lo),at(k,hi));
+        let w = 1./(hi-lo);
+        (scale(sub(ub,ua),w),scale(sub(vb,va),w))
+    };
+    let ((suu,_),(suv,svv)) = (rate(0),rate(1));
+    (suu,suv,svv)
+}
+
+/// `d` in the parameters whose rates are `su`, `sv`: `in_parameters`' least squares.
+pub(crate) fn solved(su: V,sv: V,d: V) -> Uv {
+    let (a11,a12,a22) = (dot(su,su),dot(su,sv),dot(sv,sv));
+    let (b1,b2) = (dot(su,d),dot(sv,d));
+    let det = a11*a22-a12*a12;
+    // (where one derivative vanishes — a spline's collapsed row, its foot clamped onto it — the
+    // least-squares answer of least norm: along the other alone, #993)
+    if det == 0. && a11+a22 > 0. { return if a11 >= a22 { [b1/a11,0.] } else { [0.,b2/a22] } }
+    [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det]
+}
+
+/// **The stretch of its parameter a curve runs over**, where it is bounded: a conic's turn, a
+/// B-spline's domain, a trace's points, a rail's and a rim's, a sheet's cut's, an image's
+/// preimage's carried over, an exact curve's span. `None` for a line.
+pub fn curve_domain(c: &Curve) -> Option<[f64;2]> {
+    use std::f64::consts::TAU;
+    Some(match c {
+        Curve::Line {..} => return None,
+        Curve::Circle(..) | Curve::Ellipse(..) => [0.,TAU],
+        Curve::BSpline(b) => b.domain(),
+        Curve::Traced(c) => [0.,(c.pts.len()-1) as f64],
+        Curve::Iso(..) | Curve::SheetCut(..) | Curve::Rim(..) => [0.,1.],
+        Curve::Rail(w,_) => w.span(),
+        Curve::Affine(m) => { let [a,b] = curve_domain(&m.of)?; let (x,y) = (m.at[0]*a+m.at[1],m.at[0]*b+m.at[1]); [x.min(y),x.max(y)] }
+        Curve::Turned(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
+        Curve::Slid(m) => { use crate::turned::Exact; let [a,b] = m.span(); [a.min(b),a.max(b)] }
+        Curve::Trochoid(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
+        Curve::Parallel(m) => return curve_domain(&m.of),
+    })
+}
+
+/// The plane the points `pts` lie in within `tol`, or none: through the first, across the farthest
+/// from it and the point farthest off that line.
+pub(crate) fn flat(pts: &[V],tol: f64) -> Option<Frame> {
+    let o = pts[0];
+    let far = *pts.iter().max_by(|a,b| distance(**a,o).total_cmp(&distance(**b,o)))?;
+    let x = unit(sub(far,o));
+    let off = *pts.iter().max_by(|a,b| norm(cross(x,sub(**a,o))).total_cmp(&norm(cross(x,sub(**b,o)))))?;
+    let n = cross(x,sub(off,o));
+    if !(norm(n) > tol) { return None }
+    let n = unit(n);
+    pts.iter().all(|&q| dot(sub(q,o),n).abs() <= tol).then(|| Frame::new(o,n,x))
+}
+
+/// A surface as the file writes it: its placement (origin, axis, reference direction) and its
+/// numbers — a cone opening against its axis written about the reversed one, an affine image by
+/// its preimage's and its map's (what two faces are one surface by, `pattern`).
+pub(crate) fn written(s: &Surface) -> (Frame,Vec<f64>) {
+    match s.clone() {
+        Surface::Plane(f) => (f,vec![]),
+        Surface::Cylinder(f,r) => (f,vec![r]),
+        Surface::Cone(f,r,a) => { let (f,r,_) = cone_written(f,r,a); (f,vec![r,a.abs()]) }
+        Surface::Sphere(f,r) => (f,vec![r]),
+        Surface::Torus(f,big,r) => (f,vec![big,r]),
+        Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_) | Surface::Family(f,_) => (f,vec![]),
+        // its sheet's frame, and how far off it
+        Surface::Offset(f,_,d) => (f,vec![d]),
+        // its radius, and its conic's numbers and placement (a curve of any other kind by none: no
+        // two such tubes are written as one surface, `pattern`'s use, but by their own nets)
+        Surface::Tube(f,c,r) => {
+            let mut numbers = vec![r];
+            match *c {
+                Curve::Circle(h,a) => numbers.extend([a,a].iter().chain(&h.o).chain(&h.x).chain(&h.z)),
+                Curve::Ellipse(h,a,b) => numbers.extend([a,b].iter().chain(&h.o).chain(&h.x).chain(&h.z)),
+                _ => numbers.push(f64::NAN),
+            }
+            (f,numbers)
+        }
+        // its preimage's, and the map's numbers: one image is another only under one map
+        Surface::Affine(m) => {
+            let (g,mut numbers) = written(&m.of);
+            numbers.extend(g.o.iter().chain(&g.z).chain(&g.x).chain(m.map.m.iter().flatten()).chain(&m.map.t));
+            (m.frame,numbers)
+        }
+    }
+}
+
+/// **A cone as the file places it**: its frame, its radius there, and how far back along its own
+/// axis that frame stands from the kernel's. STEP's semi-angle is positive, so a cone opening
+/// against its z is the same cone about the reversed axis (x kept, y reversed), its normal
+/// unchanged; and its radius is no less than nothing, so a cone whose radius at its origin is
+/// (a face moved inward along its normal, `Surface::normal_moved`, its origin past the moved
+/// apex) is placed at its apex, `−r / tan α` along its axis, its radius there nothing.
+pub(crate) fn cone_written(f: Frame,r: f64,a: f64) -> (Frame,f64,f64) {
+    let back = if r < 0. { -r/a.dtan() } else { 0. };
+    let f = Frame {o:f.at([0.,0.,back]),..f};
+    (if a < 0. { Frame {o:f.o,x:f.x,y:scale(f.y,-1.),z:scale(f.z,-1.)} } else { f },r.max(0.),back)
 }

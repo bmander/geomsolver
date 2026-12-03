@@ -60,7 +60,7 @@ use crate::util::fmath::Det;
 use super::surface::RevolvedSurface;
 use super::tool::{ExtrudedSurface,Material,PatchEdge,Tool,ToolSurface};
 use crate::contact::{self as envelope,RingFrame,RingRoots,Sinusoid};
-use crate::trajectory::{Error,Motion,Screw,Trajectory};
+use crate::trajectory::{twist_of,Error,Motion,Screw,Trajectory};
 use crate::util::roots::{brent,Least};
 use crate::util::space::{add,sub,dot,cross,norm,scale,distance,unit};
 use std::sync::Arc;
@@ -98,10 +98,6 @@ impl Sweep<'_> {
     fn source_material(&self) -> &dyn Material { self.tool.material() }
     fn whole(&self) -> bool { self.whole }
 }
-
-/// The constant twist `path` is, where it is one that moves something: a turn of no ratio and no
-/// advance has no characteristic.
-pub(crate) fn twist_of(path: &Trajectory) -> Option<Screw> { path.screw().filter(|s| s.ratio != 0. || s.advance != 0.) }
 
 /// How many rings past the last that reaches the blank the walk goes on each side: the sheet's
 /// margin, which carries its edge out of the blank.

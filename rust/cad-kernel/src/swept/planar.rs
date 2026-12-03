@@ -557,7 +557,7 @@ impl InnerEnvelope {
             let (poles,knots,_) = crate::cubic::fit_sampled(&sweep,(0.,1.),Some(((a[0],a[1]),(b[0],b[1]))),fit)
                 .ok_or_else(|| format!("`{name}`: the envelope's piece {piece} could not be fitted within \
                     {:.1e} mm",fit*scale))?;
-            crate::cubic::spline_edge(&poles,&knots,&lift)
+            crate::build::spline_edge(&poles,&knots,&lift)
         }).collect::<Result<Vec<_>,_>>()?;
         let origin = self.world([0.,0.]);
         let profile = crate::build::Profile {loops:vec![edges],origin:origin.map(|x| x*scale),

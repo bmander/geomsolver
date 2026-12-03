@@ -209,7 +209,7 @@ fn mill_closes(mill: &Mill,d: V) {
 /// the outer contact's half on the round (`v ≤ 0`), ending where it crosses the seam into the side's
 /// two rulings whose normal is square to the slide; swept, it is the sheet over that arc of the
 /// contour (`Cutter::Sheet`), which the planes the rulings sweep touch along the seam points' paths —
-/// given to the arrangement (`boolean::Given`), not sought.
+/// given to the arrangement (`topo::Given`), not sought.
 #[test]
 fn a_bull_nose_slid_at_a_lean_closes_into_its_sweep() {
     mill_closes(&Mill {big:2.,c:0.5,top:0.,h:3.},scale(unit([0.5,0.2,-1.]),5.));
@@ -357,7 +357,7 @@ fn a_bull_nose_pushed_at_a_lean_into_a_block_stops_inside_it() {
 /// recognition of a torus at a pose of a slide against its contact's cylinder bypassed
 /// (`Recognised::SlidTouch`), #805's ring slid at a lean and the bull-nose slid at a lean still close
 /// into their sweeps to the same closed forms — the arrangement holds each touch as the closed
-/// class gives it (`boolean::Given`), not as `intersect` recognised it.
+/// class gives it (`topo::Given`), not as `intersect` recognised it.
 #[test]
 fn the_slid_touches_build_through_their_given_touches() {
     use gcs_core::brep::ssi::{Recognised,bypassing};
@@ -374,7 +374,7 @@ fn the_slid_touches_build_through_their_given_touches() {
 /// so the circle where its side meets its round, at each end pose, touches the sheet the round's
 /// contact sweeps at two points mid-span (`y = ±2`): where the contact crosses the seam into the
 /// side's rulings, on both by construction. A touch is a double root, which no search proves by a
-/// change of sign; given by the road where the side touches the sheet (`boolean::Given::touches`),
+/// change of sign; given by the road where the side touches the sheet (`topo::Given::touches`),
 /// it is read with no search. The block loses `Mill::plunged_away`, to 1e-9.
 #[test]
 fn a_bull_nose_whose_rim_touches_its_contacts_sheet_mid_span_is_cut_from_the_block() {

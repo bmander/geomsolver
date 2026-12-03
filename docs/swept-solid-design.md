@@ -554,7 +554,7 @@ it. It stays as the fast path where #699 D says so.
    torus face with rims (a bull-nose's round) has its contact meet the neighbour's at a smooth seam,
    where the sheet over its contour and the plane the neighbour's ruling sweeps touch along the path
    of the point where the contact crosses the seam. The sweep knows that line before anything is
-   met, and hands it to the arrangement as a given edge (`boolean::Given`), as it now hands every
+   met, and hands it to the arrangement as a given edge (`topo::Given`), as it now hands every
    touch it knows by construction — the torus at each end pose against its contact's sheet (#805),
    a leaning round face against its contact turned (C3), a face holding a sharp circle against its
    ring (L2) — each of which `ssi` had recognised pair by pair, and can now be bypassed while the
@@ -853,7 +853,7 @@ entered by hand. This section is what was built, what it measured, and what it s
 `swept::trim::trimmed(tool, path, roll, candidates, given, bar, tol, Trim {resolution, hair})`. It
 takes no blank. Its candidates are solids or open sheets whose faces may hold the swept boundary:
 the tool at its end poses, and the sheets its contacts and edges sweep. `given` holds the meetings
-known by construction (`boolean::Given`).
+known by construction (`topo::Given`).
 
 1. **Zones (P3).** Each candidate is meshed until its sag is under a quarter of the resolution. Each
    triangle becomes a ball about its middle, its radius the triangle's circumradius plus the sag.
@@ -1037,7 +1037,7 @@ The candidates of a sweep under a constant twist over a roll `[a, b]`, short of 
 - **The end poses.** The tool placed at `a` and at `b`.
 - **The meetings given by construction (P4).** Each piece at `a` lies on the tool at `a`, as the
   sheet's rim, and likewise at `b`. Two pieces that meet at a point meet along that point's path.
-  Both are given (`boolean::Given`), never searched for. The one walk sheet that built above was
+  Both are given (`topo::Given`), never searched for. The one walk sheet that built above was
   refused where such a rim meets an end pose, a meeting searched for and not proved.
 - **Trimmed by membership** (E1's trim), checked, and judged before it is returned.
 

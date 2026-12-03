@@ -83,17 +83,23 @@ them, and seam curves), `recipe`.
 `layers::the_reader_finds_what_a_path_names`.
 
 **The kernel is layered** (#1079), lowest first: numerics (`util`); geometry (`geom`, `nurbs`,
-`affine`, `enclose`, `plane2`, `planar`, `cubic` and what a curve or surface is defined by);
-topology (`topo`, and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`,
-`query`, `meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`); features
-(`build`, `fillet`, `rounds`, `spill`, `corners`, `offset`, `draft`, `defeature`, `pattern`);
-exchange (`step`, `step_read`, `step_file`, `step_check`, `json`); sweeps (`swept`,
-`trajectory`, `contact`, `zero_set`); the graph (`recipe`, `graph`, `section`).  A module names
-only modules of its own layer and the layers below it.  The order is read from the source, not
-kept by hand: `tests/layers.rs` reads every path a module writes from the crate's root
+`affine`, `enclose`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
+turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
+topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
+affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`,
+`meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, and `fit`, a face's surface
+as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
+family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,
+`draft`, `defeature`, `pattern`); exchange (`step`, `step_read`, `step_file`, `step_check`,
+`json`); sweeps (`swept`, `contact`, `zero_set`); the graph (`recipe`, `graph`, `section`).  A
+module names only modules of its own layer and the layers below it.  The order is read from the
+source, not kept by hand: `tests/layers.rs` reads every path a module writes from the crate's root
 (`crate::m`, `super::` climbed to the root, a group's first names) and fails a name of a higher
 layer, a module placed in no layer, and an exception listed that is no longer written — so its
-list of exceptions, each a move #1079 owes, only shrinks.  `lib.rs` is the door, and no rule.
+list of exceptions, each a move #1079 owes, only shrinks.  What it lists is the sweeps' knot with
+the graph: `swept::sweep` writes a node, `swept::closed::cut_from` plans one, `swept::sector`
+reads a recipe's revolutions and `swept::cutter` sections a cutter as a recipe's (`section`).
+`lib.rs` is the door, and no rule.
 
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread
 
