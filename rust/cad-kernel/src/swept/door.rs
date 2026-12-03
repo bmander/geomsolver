@@ -46,7 +46,7 @@ use super::closed::{self,Unbuilt};
 /// How finely the tool is meshed for membership, as a part of the least radius it holds: a
 /// thousandth, the share brep-bench's entries chose by hand for a round tool (the drum's, the
 /// ball's, the bull nose's corner), which every road here was measured at.
-pub const BAR_SHARE: f64 = 1e-3;
+pub(crate) const BAR_SHARE: f64 = 1e-3;
 
 /// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (the module's roads,
 /// in their order), or refused by what stops it, with its witness.

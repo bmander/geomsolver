@@ -6,7 +6,7 @@
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::contact::SurfacePoint;
-use crate::trajectory::{Error,Motion};
+use crate::trajectory::Error;
 use crate::util::space::{add,lerp,scale,sub};
 use super::surface::RevolvedSurface;
 use std::sync::Arc;
@@ -32,9 +32,6 @@ pub trait Material: Send + Sync + std::fmt::Debug {
 pub struct Tool { pub faces: Vec<ToolSurface>,pub edges: Vec<PatchEdge>,pub creases: Vec<[usize;2]>,pub material: Arc<dyn Material> }
 
 impl Tool {
-    pub fn patches(&self) -> &[ToolSurface] { &self.faces }
-    pub fn edges(&self) -> &[PatchEdge] { &self.edges }
-    pub fn creases(&self) -> &[[usize;2]] { &self.creases }
     pub fn material(&self) -> &dyn Material { &*self.material }
     /// Whether `p` is a point of the tool's boundary: its material nought there, to within
     /// `ON_TOOL` — what tells a point of a face's chart on the tool from one past a trim, or one a
@@ -118,7 +115,7 @@ impl ToolSurface {
     }
     /// Whether `v` runs round a turn and comes back (a full revolution) rather than from one cap
     /// to another.
-    pub fn periodic(&self) -> bool { matches!(self,ToolSurface::Revolved(_)) }
+    pub(crate) fn periodic(&self) -> bool { matches!(self,ToolSurface::Revolved(_)) }
     /// The revolution, where this face is one — what a revolution's closed forms are asked of.
     pub fn revolved(&self) -> Option<&RevolvedSurface> {
         match self { ToolSurface::Revolved(s) => Some(s),_ => None }
@@ -126,7 +123,7 @@ impl ToolSurface {
     /// Which of its prism's caps this face is (0 its `start`, at `from`, where its sides' `v` is 0;
     /// 1 its `end`), none where it is no cap: admission asks a cap only where it reaches the blank
     /// (#684 F).
-    pub fn cap(&self) -> Option<usize> { match self { ToolSurface::Cap(s) => Some(s.end as usize),_ => None } }
+    pub(crate) fn cap(&self) -> Option<usize> { match self { ToolSurface::Cap(s) => Some(s.end as usize),_ => None } }
 }
 
 /// A prism's cap: the plane of its profile at its `from` (`start`) or its `to` (`end`), read over
@@ -139,19 +136,16 @@ pub struct CapSurface { pub name: String,end: bool,corner: V,du: V,dv: V }
 impl CapSurface {
     /// A cap at its prism's `end` (else its `start`), the box from `corner` along `du` and `dv`,
     /// whose `du × dv` is its outward normal.
-    pub fn new(name: String,end: bool,corner: V,du: V,dv: V) -> CapSurface { CapSurface {name,end,corner,du,dv} }
+    pub(crate) fn new(name: String,end: bool,corner: V,du: V,dv: V) -> CapSurface { CapSurface {name,end,corner,du,dv} }
 }
 
 impl CapSurface {
-    pub fn at(&self,u: f64,v: f64) -> Result<SurfacePoint,Error> {
+    pub(crate) fn at(&self,u: f64,v: f64) -> Result<SurfacePoint,Error> {
         if !u.is_finite() || !v.is_finite() { return Err(Error::NonFinite); }
         if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) { return Err(Error::OutsideDomain); }
         Ok(SurfacePoint {position:add(self.corner,add(scale(self.du,u),scale(self.dv,v))),du:self.du,dv:self.dv})
     }
 
-    pub fn placed(&self,pose: Motion) -> Self {
-        CapSurface {name:self.name.clone(),end:self.end,corner:pose.point(self.corner),du:pose.vector(self.du),dv:pose.vector(self.dv)}
-    }
 }
 
 /// A prism's side: a line, arc or circle of its profile carried along the profile's normal from
@@ -166,21 +160,21 @@ pub struct ExtrudedSurface { pub name: String,edge: Edge,side: Side }
 
 impl ExtrudedSurface {
     /// The side `edge` runs as it is carried, as `side` says.
-    pub fn new(name: String,edge: Edge,side: Side) -> ExtrudedSurface { ExtrudedSurface {name,edge,side} }
+    pub(crate) fn new(name: String,edge: Edge,side: Side) -> ExtrudedSurface { ExtrudedSurface {name,edge,side} }
 }
 
 /// A side's edge: a line from `start` along `delta`, or an arc about `center` (`Edge::round`).
 #[derive(Clone,Copy,Debug)]
-pub enum Edge { Line { start: V,delta: V },Round { center: V,a: V,b: V,sweep: f64 } }
+pub(crate) enum Edge { Line { start: V,delta: V },Round { center: V,a: V,b: V,sweep: f64 } }
 
 /// How a side runs from its edge at `from` to `to`: along the extrusion, or to its edge there.
 #[derive(Clone,Copy,Debug)]
-pub enum Side { Straight(V),Leaning(Edge) }
+pub(crate) enum Side { Straight(V),Leaning(Edge) }
 
 impl Edge {
     /// The arc about `center` of radius `r` from angle `start` through `sweep` (negative clockwise),
     /// in the plane whose axes `vector` lifts a pair of coordinates along.
-    pub fn round(center: V,r: f64,start: f64,sweep: f64,vector: impl Fn(f64,f64) -> V) -> Edge {
+    pub(crate) fn round(center: V,r: f64,start: f64,sweep: f64,vector: impl Fn(f64,f64) -> V) -> Edge {
         let (sn,cs) = start.dsin_cos();
         let turn = sweep.signum();
         Edge::Round {center,a:vector(r*cs,r*sn),b:vector(-turn*r*sn,turn*r*cs),sweep:sweep.abs()}
@@ -197,12 +191,6 @@ impl Edge {
         }
     }
 
-    pub fn placed(&self,pose: Motion) -> Edge {
-        match *self {
-            Edge::Line {start,delta} => Edge::Line {start:pose.point(start),delta:pose.vector(delta)},
-            Edge::Round {center,a,b,sweep} => Edge::Round {center:pose.point(center),a:pose.vector(a),b:pose.vector(b),sweep},
-        }
-    }
 }
 
 impl ExtrudedSurface {
@@ -219,24 +207,14 @@ impl ExtrudedSurface {
         })
     }
 
-    /// How far and which way it runs from its edge to its far one, where it runs square along it
-    /// (an undrafted side); none where it leans.
-    pub fn depth(&self) -> Option<V> { match self.side { Side::Straight(d) => Some(d),Side::Leaning(_) => None } }
 
     /// Whether its edge is a line at both its ends (a plane side), so its ends at the caps, and a
     /// drafted half's at its parting plane, are lines too: what the constant twist walks across
     /// (#684 AE, AG).
-    pub fn straight(&self) -> bool {
+    pub(crate) fn straight(&self) -> bool {
         matches!((self.edge,self.side),(Edge::Line {..},Side::Straight(_) | Side::Leaning(Edge::Line {..})))
     }
 
-    pub fn placed(&self,pose: Motion) -> Self {
-        let side = match self.side {
-            Side::Straight(depth) => Side::Straight(pose.vector(depth)),
-            Side::Leaning(far) => Side::Leaning(far.placed(pose)),
-        };
-        ExtrudedSurface {name:self.name.clone(),edge:self.edge.placed(pose),side}
-    }
 }
 
 /// The edge two adjacent patches of a profile loop share: the end `ends[i]` (0 or 1, in `u`) of

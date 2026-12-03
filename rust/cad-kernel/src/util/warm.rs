@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 /// The kinds of search a start is kept for, each its own few.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Kind { Net = 0,Blend = 1,Wall = 2 }
+pub(crate) enum Kind { Net = 0,Blend = 1,Wall = 2 }
 
 /// How many starts a kind keeps, the newest first.
 const KEPT: usize = 4;
@@ -27,12 +27,12 @@ thread_local! {
 }
 
 /// The start kept for the surface at `key` of kind `k`, if any.
-pub fn get(k: Kind,key: usize) -> Option<[f64;2]> {
+pub(crate) fn get(k: Kind,key: usize) -> Option<[f64;2]> {
     STARTS.with(|s| s[k as usize].get().iter().find(|f| f.0 == key).map(|f| f.1))
 }
 
 /// `uv` kept as the start for the surface at `key` of kind `k`, the oldest of its kind dropped.
-pub fn put(k: Kind,key: usize,uv: [f64;2]) {
+pub(crate) fn put(k: Kind,key: usize,uv: [f64;2]) {
     STARTS.with(|s| {
         let cell = &s[k as usize];
         let mut next = [(key,uv);KEPT];
@@ -43,10 +43,10 @@ pub fn put(k: Kind,key: usize,uv: [f64;2]) {
 }
 
 /// Every start this thread keeps forgotten.
-pub fn forget() { STARTS.with(|s| for c in s { c.set(NONE) }) }
+pub(crate) fn forget() { STARTS.with(|s| for c in s { c.set(NONE) }) }
 
 /// `f`'s answer, the starts as they were before it once it is done: what narration asks.
-pub fn kept<R>(f: impl FnOnce() -> R) -> R {
+pub(crate) fn kept<R>(f: impl FnOnce() -> R) -> R {
     let before = STARTS.with(|s| s.each_ref().map(Cell::get));
     let r = f();
     STARTS.with(|s| for (c,b) in s.iter().zip(before) { c.set(b) });

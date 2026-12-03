@@ -183,7 +183,7 @@ fn metric_distance(g: [[f64;2];2],uv: Uv,p: Uv,q: Uv) -> f64 {
 }
 /// **Newton's step onto a zero in the parameters themselves**, along the gradient: `uv` moved by
 /// `f ∇f / |∇f|²` against it, and that step; none where the gradient is nought.
-pub fn newton(uv: Uv,f: f64,grad: [f64;2]) -> Option<(Uv,[f64;2])> {
+pub(crate) fn newton(uv: Uv,f: f64,grad: [f64;2]) -> Option<(Uv,[f64;2])> {
     let n = dot(grad,grad);
     if !(n > 0.) { return None }
     let d = [f*grad[0]/n,f*grad[1]/n];

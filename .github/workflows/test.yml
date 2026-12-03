@@ -3,7 +3,8 @@
 # run by hand; the inner loop is `make test-changed` and this is the gate (docs/testing.md).
 #
 #   kernel    the B-rep kernel's suite and its documentation tests where the crate stands alone:
-#             `-p cad-kernel` compiles the kernel and its tests' one reference, and no solver
+#             `-p cad-kernel` compiles the kernel and its tests' one reference, and no solver;
+#             and its public surface held to the list it is written as (rust/cad-kernel/api.txt)
 #   build     the core's test binary, built once and handed to the shards as an artefact; then,
 #             on the libraries that build just compiled, every other crate's suite (the CLI over
 #             the case library, the ABI's panic boundary) and the documentation tests
@@ -53,6 +54,10 @@ jobs:
       # its suite (rust/cad-kernel/tests) and its documentation tests; the solver is not built
       - name: The kernel's suite, alone
         run: cargo test --manifest-path rust/Cargo.toml -p cad-kernel
+      # what a stranger can name from the crate, read from its documentation: a new public item is
+      # a line of api.txt, so it is a decision a review sees (#1078)
+      - name: The kernel's public surface is its list
+        run: scripts/cad-kernel-api.py --check
 
   build:
     # a pull request from this repository has already been tested by its push

@@ -62,7 +62,7 @@ use super::interval::{Iv,Jet,Num};
 type Root = super::roots::Root;
 
 /// The most stretches or boxes one search reads.
-pub const MOST: usize = 1 << 16;
+pub(crate) const MOST: usize = 1 << 16;
 
 /// **Why a search gave up** (#780 R3, #814), apart from finding no root: a caller left with no
 /// answer knows whether the build it serves has stopped, and so whether to read the pair any other
@@ -135,7 +135,7 @@ impl<F: Formula> Function for Written<F> {
 /// **A function from its parts**: `g` and `g'` in floats, `g` enclosed at a point and `g'` over a
 /// stretch — for a caller whose function is not one formula (a meridian read through its own
 /// jets, a polynomial).
-pub struct Parts<'a> {
+pub(crate) struct Parts<'a> {
     pub at: &'a dyn Fn(f64) -> (f64,f64),
     pub value: &'a dyn Fn(f64) -> Iv,
     pub slope: &'a dyn Fn(f64,f64) -> Iv,
@@ -202,7 +202,7 @@ pub trait Test1 {
 
 /// **The interval slope** (interval Newton in one unknown): off where `0 ∉ g(m) + g'(X)(X − m)`
 /// or where `Function::over` excludes nought; monotone where `0 ∉ g'(X)`.
-pub struct Slope;
+pub(crate) struct Slope;
 
 impl Test1 for Slope {
     fn read(&self,g: &dyn Function,a: f64,b: f64) -> (Stretch,f64) {
@@ -248,7 +248,7 @@ pub fn roots_by(test: &dyn Test1,stage: super::meter::Stage,g: &dyn Function,[t0
 }
 
 /// `roots_by`, a build stopped by this search told where (`at`: a point and what was sought there).
-pub fn roots_at(test: &dyn Test1,stage: super::meter::Stage,at: &dyn Fn() -> ([f64;3],String),g: &dyn Function,[t0,t1]: [f64;2],
+pub(crate) fn roots_at(test: &dyn Test1,stage: super::meter::Stage,at: &dyn Fn() -> ([f64;3],String),g: &dyn Function,[t0,t1]: [f64;2],
     width: f64,near: &dyn Fn(f64) -> bool) -> Result<Vec<Root>,GaveUp> {
     // (each point's value enclosed once: a stretch's ends and middle are its neighbours' and its
     // halves' too)
@@ -427,7 +427,7 @@ pub trait Test<const N: usize> {
 }
 
 /// **The Krawczyk operator** (the default test; the module's).
-pub struct Krawczyk;
+pub(crate) struct Krawczyk;
 
 /// The box's middle and the reach of each unknown from it, enclosed.
 fn about<const N: usize>(bx: &[[f64;2];N]) -> ([f64;N],[Iv;N]) {
@@ -580,7 +580,7 @@ fn newton_within<const N: usize>(sys: &dyn System<N>,within: [[f64;2];N]) -> Opt
 /// block met the block's side at its stretch's middle, the crossing was lost, and the block's
 /// inside read as out). Far past rounding at the widths a root is certified at, far short of a
 /// box's own width.
-pub const GROW: f64 = 1e-4;
+pub(crate) const GROW: f64 = 1e-4;
 
 /// **The roots of the system `sys` over the box `domain`**, each proved by the Krawczyk operator
 /// (`Krawczyk`). A box narrower than `width` (each side) that cannot be parted holds a singular
@@ -696,20 +696,20 @@ fn inverse<const N: usize>(a: [[f64;N];N]) -> Option<[[f64;N];N]> {
 }
 
 /// The polynomial `c` (coefficients lowest first) at `t`.
-pub fn poly(c: &[f64],t: f64) -> f64 { c.iter().rev().fold(0.,|acc,&x| acc*t+x) }
+pub(crate) fn poly(c: &[f64],t: f64) -> f64 { c.iter().rev().fold(0.,|acc,&x| acc*t+x) }
 
 /// The polynomial `c`'s derivative at `t`.
-pub fn poly_d(c: &[f64],t: f64) -> f64 { c.iter().enumerate().skip(1).rev().fold(0.,|acc,(k,&x)| acc*t+k as f64*x) }
+pub(crate) fn poly_d(c: &[f64],t: f64) -> f64 { c.iter().enumerate().skip(1).rev().fold(0.,|acc,(k,&x)| acc*t+k as f64*x) }
 
 /// The product of two polynomials (coefficients lowest first).
-pub fn poly_mul(a: &[f64],b: &[f64]) -> Vec<f64> {
+pub(crate) fn poly_mul(a: &[f64],b: &[f64]) -> Vec<f64> {
     let mut out = vec![0.;(a.len()+b.len()).saturating_sub(1)];
     for (i,&x) in a.iter().enumerate() { for (j,&y) in b.iter().enumerate() { out[i+j] += x*y } }
     out
 }
 
 /// The sum of polynomials, each times its weight.
-pub fn poly_sum(terms: &[(f64,&[f64])]) -> Vec<f64> {
+pub(crate) fn poly_sum(terms: &[(f64,&[f64])]) -> Vec<f64> {
     let n = terms.iter().map(|t| t.1.len()).max().unwrap_or(0);
     let mut out = vec![0.;n];
     for &(w,p) in terms { for (k,&x) in p.iter().enumerate() { out[k] += w*x } }

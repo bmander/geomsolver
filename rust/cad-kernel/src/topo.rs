@@ -66,7 +66,7 @@ impl Pcurve {
     /// Whether the edge's image in the face's parameters is a straight segment, each point of it
     /// an affine function of the edge's parameter: a line given so, or a line in space inverted
     /// onto a plane. A loop of such is the polygon of its corners (#589).
-    pub fn straight(&self,edge: &Edge,surface: &Surface) -> bool {
+    pub(crate) fn straight(&self,edge: &Edge,surface: &Surface) -> bool {
         match self {
             Pcurve::Line {..} => true,
             Pcurve::Inverse {..} => matches!((surface,&edge.curve),(Surface::Plane(_),EdgeCurve::Curve(Curve::Line {..}))),
@@ -93,7 +93,7 @@ impl Pcurve {
         }
     }
     /// `at` and `derivative` at `t`: an inverse curve's point found on the surface once for both.
-    pub fn at_and_derivative(&self,t: f64,edge: &Edge,surface: &Surface,vertices: &[Vertex]) -> (Uv,Uv) {
+    pub(crate) fn at_and_derivative(&self,t: f64,edge: &Edge,surface: &Surface,vertices: &[Vertex]) -> (Uv,Uv) {
         let uv = self.at(t,edge,surface,vertices);
         match self {
             Pcurve::Inverse {..} => (uv,inverse_derivative(uv,t,edge,surface)),
@@ -117,7 +117,7 @@ impl Pcurve {
     /// The same curve with its `u` negated: what it is on its face's surface placed so that its
     /// `u` runs the other way (`Frame::rehanded`, a revolution's). Negating a coordinate is linear,
     /// so a rational curve's weights are unchanged.
-    pub fn u_negated(&self) -> Pcurve {
+    pub(crate) fn u_negated(&self) -> Pcurve {
         let neg = |p: Uv| [-p[0],p[1]];
         let neg3 = |p: V| [-p[0],p[1],p[2]];
         let frame = |f: super::geom::Frame| super::geom::Frame {o:neg3(f.o),x:neg3(f.x),y:neg3(f.y),z:f.z};
@@ -142,15 +142,15 @@ impl Pcurve {
 /// own, from the line between the ends, kept by its parameter and read again where it is asked
 /// again. (Sought from a foot found beside it instead, a face read on its sheet's rows — the
 /// crumpled corner's — had a pcurve written 3.4e-3 off its edge.) Any other pcurve is read as it is.
-pub struct Feet<'a> { pcurve: &'a Pcurve,edge: &'a Edge,surface: &'a Surface,vertices: &'a [Vertex],
+pub(crate) struct Feet<'a> { pcurve: &'a Pcurve,edge: &'a Edge,surface: &'a Surface,vertices: &'a [Vertex],
     found: std::cell::RefCell<std::collections::BTreeMap<u64,Uv>> }
 
 impl<'a> Feet<'a> {
-    pub fn new(pcurve: &'a Pcurve,edge: &'a Edge,surface: &'a Surface,vertices: &'a [Vertex]) -> Feet<'a> {
+    pub(crate) fn new(pcurve: &'a Pcurve,edge: &'a Edge,surface: &'a Surface,vertices: &'a [Vertex]) -> Feet<'a> {
         Feet {pcurve,edge,surface,vertices,found:Default::default()}
     }
     /// `Pcurve::at`.
-    pub fn at(&self,t: f64) -> Uv {
+    pub(crate) fn at(&self,t: f64) -> Uv {
         let Pcurve::Inverse {..} = self.pcurve else { return self.pcurve.at(t,self.edge,self.surface,self.vertices) };
         if let Some(&uv) = self.found.borrow().get(&t.to_bits()) { return uv }
         let uv = self.pcurve.at(t,self.edge,self.surface,self.vertices);
@@ -158,14 +158,14 @@ impl<'a> Feet<'a> {
         uv
     }
     /// `Pcurve::derivative`, at the foot `at` finds.
-    pub fn derivative(&self,t: f64) -> Uv {
+    pub(crate) fn derivative(&self,t: f64) -> Uv {
         match self.pcurve {
             Pcurve::Inverse {..} => inverse_derivative(self.at(t),t,self.edge,self.surface),
             _ => self.pcurve.derivative(t,self.edge,self.surface,self.vertices),
         }
     }
     /// `Pcurve::at_and_derivative`.
-    pub fn at_and_derivative(&self,t: f64) -> (Uv,Uv) { (self.at(t),self.derivative(t)) }
+    pub(crate) fn at_and_derivative(&self,t: f64) -> (Uv,Uv) { (self.at(t),self.derivative(t)) }
 }
 
 /// The point the fraction `s` of the way along the line from `a` to `b`.
@@ -332,7 +332,7 @@ pub(crate) fn solved(su: V,sv: V,d: V) -> Uv {
 }
 
 /// `uv` moved by whole periods to be nearest `near`.
-pub fn unwrap(mut uv: Uv,near: Uv,periods: [Option<f64>;2]) -> Uv {
+pub(crate) fn unwrap(mut uv: Uv,near: Uv,periods: [Option<f64>;2]) -> Uv {
     for k in 0..2 {
         if let Some(p) = periods[k] { uv[k] += ((near[k]-uv[k])/p).round()*p; }
     }
@@ -544,7 +544,7 @@ impl Brep {
         (self.edges.len()-1) as u32
     }
     /// The first and last point of a use of an edge, in the use's direction.
-    pub fn ends(&self,c: &Coedge) -> [u32;2] {
+    pub(crate) fn ends(&self,c: &Coedge) -> [u32;2] {
         let e = &self.edges[c.edge as usize];
         if c.reversed { [e.v[1],e.v[0]] } else { e.v }
     }
@@ -866,7 +866,7 @@ impl Brep {
 
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
     /// read for its loops' ends and its edges' uses alone: its geometry is what was checked.
-    pub fn check_settled(&self,tol: f64,settled: &[bool]) -> Result<(),super::KernelError> {
+    pub(crate) fn check_settled(&self,tol: f64,settled: &[bool]) -> Result<(),super::KernelError> {
         let mut uses = vec![(0usize,0usize);self.edges.len()];
         for (i,e) in self.edges.iter().enumerate() {
             if let EdgeCurve::Curve(_) = &e.curve {
@@ -976,7 +976,7 @@ impl Brep {
     /// material between them — one along, one against — and the second pair given an edge of its
     /// own. Its ends are then pinches (`pinches`). How many edges it split, or `Err` where four
     /// uses pair no way a solid can (faces meeting tangent there, or material on both sides of one).
-    pub fn unpinched(&mut self) -> Result<usize,String> {
+    pub(crate) fn unpinched(&mut self) -> Result<usize,String> {
         let uses = self.uses();
         let mut split = 0;
         for e in 0..self.edges.len() {
@@ -1155,7 +1155,7 @@ impl Brep {
 
     /// The signed area a loop encloses in its face's parameters (counter-clockwise positive), by
     /// `green_area` over its uses — a straight image its chord.
-    pub fn loop_area(&self,f: &Face,l: &[Coedge]) -> f64 {
+    pub(crate) fn loop_area(&self,f: &Face,l: &[Coedge]) -> f64 {
         let straight = |i: usize| l[i].pcurve.straight(&self.edges[l[i].edge as usize],&f.surface);
         // the `j`th of `n` steps along the use, from where it starts (an edge walked against from
         // its last parameter)

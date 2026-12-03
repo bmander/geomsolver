@@ -98,12 +98,12 @@ pub fn sound(b: &Brep,context: &Context) -> Result<(),Unsound> {
 /// the order of their first faces; whether each faces out (a lump) or in (a void); and the shell
 /// nearest about each, where one is — a void's the lump it lies in, a lump's the void it lies in.
 #[derive(Clone,Debug)]
-pub struct Nesting { pub shells: Vec<Vec<usize>>,pub outward: Vec<bool>,pub about: Vec<Option<usize>> }
+pub(crate) struct Nesting { pub shells: Vec<Vec<usize>>,pub outward: Vec<bool>,pub about: Vec<Option<usize>> }
 
 /// The nesting of `b`'s shells (`Nesting`), `shells` its faces' components (`shells_of`), each
 /// judged as `sound` judges it: refused where a shell faces neither way, a void lies outside every
 /// lump or inside another void, a lump inside a lump, or two shells cross.
-pub fn nesting(b: &Brep,shells: Vec<Vec<usize>>) -> Result<Nesting,Unsound> {
+pub(crate) fn nesting(b: &Brep,shells: Vec<Vec<usize>>) -> Result<Nesting,Unsound> {
     if b.faces.is_empty() { return Err(Unsound {why:Why::Open,face:None,edge:None,msg:"the boundary has no faces: it bounds nothing".into()}) }
     indexed(b)?;
     let size = extent(b);
@@ -113,7 +113,7 @@ pub fn nesting(b: &Brep,shells: Vec<Vec<usize>>) -> Result<Nesting,Unsound> {
 /// **A boundary's faces' components by the edges they share**, each a shell: numbered as first
 /// seen, so the shells stand in the order of their first faces, and each shell's faces in their
 /// order. Every edge a face uses must be in range (`indexed`).
-pub fn shells_of(b: &Brep) -> Vec<Vec<usize>> {
+pub(crate) fn shells_of(b: &Brep) -> Vec<Vec<usize>> {
     let mut joined = crate::util::union_find::UnionFind::new(b.faces.len());
     let mut user = vec![usize::MAX;b.edges.len()];
     for (fi,f) in b.faces.iter().enumerate() {

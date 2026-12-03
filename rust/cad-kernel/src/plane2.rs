@@ -23,7 +23,7 @@ pub fn cross(a: P,b: P) -> f64 { a[0]*b[1]-a[1]*b[0] }
 pub fn norm(a: P) -> f64 { a[0].dhypot(a[1]) }
 pub fn dist(a: P,b: P) -> f64 { norm(sub(a,b)) }
 /// The point the fraction `t` of the way from `a` to `b` (`space::lerp`'s, in the plane).
-pub fn lerp(a: P,b: P,t: f64) -> P { [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])] }
+pub(crate) fn lerp(a: P,b: P,t: f64) -> P { [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])] }
 /// The unit vector along `a`, as `a × (1 / |a|)` (NaN for a zero vector).
 pub fn unit(a: P) -> P { scale(a,1./norm(a)) }
 /// `a` turned a quarter counter-clockwise.
@@ -69,7 +69,7 @@ pub fn meet(a: Carrier,b: Carrier,touch: Touch) -> Option<Vec<P>> {
 
 /// Where the line through `p` along `d` crosses the line through `q` along `e`: the point along
 /// the first; none where they are one line.
-pub fn line_line(p: P,d: P,q: P,e: P,touch: Touch) -> Option<Vec<P>> {
+pub(crate) fn line_line(p: P,d: P,q: P,e: P,touch: Touch) -> Option<Vec<P>> {
     let den = cross(d,e);
     let parallel = match touch {
         Touch::Exact => den.abs() < 1e-15,
@@ -83,7 +83,7 @@ pub fn line_line(p: P,d: P,q: P,e: P,touch: Touch) -> Option<Vec<P>> {
 
 /// Where the line through `p` along `d` meets the circle about `c` of radius `r`, in order along
 /// the line.
-pub fn line_circle(p: P,d: P,c: P,r: f64,touch: Touch) -> Vec<P> {
+pub(crate) fn line_circle(p: P,d: P,c: P,r: f64,touch: Touch) -> Vec<P> {
     let f = sub(p,c);
     let (b,k) = (dot(f,d),dot(f,f)-r*r);
     let disc = b*b-k;
@@ -99,7 +99,7 @@ pub fn line_circle(p: P,d: P,c: P,r: f64,touch: Touch) -> Vec<P> {
 
 /// Where the circle about `c` of radius `r` meets the one about `k` of radius `s`; none where
 /// they are one circle.
-pub fn circle_circle(c: P,r: f64,k: P,s: f64,touch: Touch) -> Option<Vec<P>> {
+pub(crate) fn circle_circle(c: P,r: f64,k: P,s: f64,touch: Touch) -> Option<Vec<P>> {
     let d = dist(c,k);
     let (a,h) = match circles(d,r,s,touch) {
         Circles::Same => return None,
@@ -148,7 +148,7 @@ pub fn circles(d: f64,r: f64,s: f64,touch: Touch) -> Circles {
 
 /// How a line `h` from a circle's centre meets it.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub enum Chord {
+pub(crate) enum Chord {
     Miss,
     /// At its foot.
     Touch,
@@ -157,7 +157,7 @@ pub enum Chord {
 }
 
 /// How the line `h` (signed) from the centre of the circle of radius `r` meets it.
-pub fn chord(h: f64,r: f64,touch: Touch) -> Chord {
+pub(crate) fn chord(h: f64,r: f64,touch: Touch) -> Chord {
     match touch {
         Touch::Exact => {
             let half2 = r*r-h*h;

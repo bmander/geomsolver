@@ -16,7 +16,7 @@ a row here only for a new file.
 | [meshing.md](meshing.md) | the mesh of a B-rep, to a measured sag | `mesh` |
 | [step-written.md](step-written.md) | the file the kernel writes: what it states, its curves and pcurves, its tolerance | `step`, `step_check` |
 | [step-read.md](step-read.md) | the file the kernel reads: read correctly or refused by name, the corpus and its mutants | `step_read`, `step_file` |
-| [kernel.md](kernel.md) | what the crate is and how it is released, its modules, its errors, its work on threads, the recipe and solid graph it builds from, and its plan's rungs | `lib.rs`, `error`, `recipe`, `graph`, `plan`, or the release |
+| [kernel.md](kernel.md) | what the crate is and how it is released, its public surface, its modules, its errors, its work on threads, the recipe and solid graph it builds from, and its plan's rungs | `lib.rs`, `error`, `recipe`, `graph`, `plan`, `api.txt`, or the release |
 
 Swept solids — trajectories, contact under a motion, the swept roads (`swept`, `trajectory`,
 `contact`) — are not here yet: their rules are geomsolver's

@@ -103,7 +103,7 @@ impl Solid {
     }
 
     /// How many triangles the boundary is meshed in.
-    pub fn triangles(&self) -> usize { self.tris.len() }
+    pub(crate) fn triangles(&self) -> usize { self.tris.len() }
 
     /// How many of the mesh's vertices have a pseudo-normal: every edge at them bounding two triangles.
     pub fn manifold_vertices(&self) -> usize { self.vertex_normals.iter().filter(|n| n.is_some()).count() }
@@ -112,7 +112,7 @@ impl Solid {
     pub fn vertices(&self) -> usize { self.pts.len() }
 
     /// The distance from `p` to the meshed boundary.
-    pub fn distance(&self,p: V) -> f64 {
+    pub(crate) fn distance(&self,p: V) -> f64 {
         if let Some(d) = self.exact_at(p) { return d.abs() }
         let best = std::cell::Cell::new(f64::INFINITY);
         self.tree.query_nearest(|b| b.gap(Bounds {lo:p,hi:p}),|| best.get(),|i| {
@@ -174,7 +174,7 @@ impl Solid {
     /// every triangle's side farther than the sag, and said to graze the boundary otherwise
     /// (`Unsettled::Near`, its parameter along the line). A line meets a bounded solid only by
     /// crossing its boundary, so no winding number is read.
-    pub fn line(&self,o: V,d: V) -> Result<bool,Unsettled> {
+    pub(crate) fn line(&self,o: V,d: V) -> Result<bool,Unsettled> {
         let (lo,hi) = self.bounds;
         let reach = distance(lo,hi)+distance(o,lerp(lo,hi,0.5));
         let sag = self.mesh_sag;
@@ -440,7 +440,7 @@ impl Swept<'_> {
     /// as `member` reads (the mesh's sag, the trajectory's speed bound `L` over each stretch), a
     /// stretch halved no further than `L h ≤ r/4` and no more than `BEYOND_READS` read, past which
     /// it proves nothing: `None` is the cautious answer, never a wrong one.
-    pub fn beyond(&self,x: V,r: f64) -> Result<Option<bool>,Unsettled> {
+    pub(crate) fn beyond(&self,x: V,r: f64) -> Result<Option<bool>,Unsettled> {
         if let Trajectory::Pieces(pieces) = self.path {
             let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
             let mut out = Some(false);

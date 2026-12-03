@@ -225,21 +225,21 @@ impl Iv {
     /// Its ends, where it is one.
     pub fn bounds(self) -> Option<[f64;2]> { self.0.map(|i| i.bounds()) }
     /// The most magnitude it holds, where it is one.
-    pub fn most(self) -> Option<f64> { self.bounds().map(|[a,b]| a.abs().max(b.abs())) }
+    pub(crate) fn most(self) -> Option<f64> { self.bounds().map(|[a,b]| a.abs().max(b.abs())) }
     /// The interval holding `x` alone.
     pub fn point(x: f64) -> Iv { Iv(Interval::point(x).ok()) }
     /// No enclosure: what a reading that left its domain holds, read as every number.
-    pub const ANY: Iv = Iv(None);
+    pub(crate) const ANY: Iv = Iv(None);
     /// Its least end, `−∞` where it holds every number.
     pub fn lo(self) -> f64 { self.0.map_or(f64::NEG_INFINITY,|i| i.bounds()[0]) }
     /// Its greatest end, `+∞` where it holds every number.
     pub fn hi(self) -> f64 { self.0.map_or(f64::INFINITY,|i| i.bounds()[1]) }
     /// The most magnitude it holds, `+∞` where it holds every number.
-    pub fn mag(self) -> f64 { self.most().unwrap_or(f64::INFINITY) }
+    pub(crate) fn mag(self) -> f64 { self.most().unwrap_or(f64::INFINITY) }
     /// Whether it may hold nought (every number may).
-    pub fn has_zero(self) -> bool { self.lo() <= 0. && 0. <= self.hi() }
+    pub(crate) fn has_zero(self) -> bool { self.lo() <= 0. && 0. <= self.hi() }
     /// Its middle, a reading in plain floating point (nought where it holds every number).
-    pub fn mid(self) -> f64 { self.0.map_or(0.,|i| i.mid()) }
+    pub(crate) fn mid(self) -> f64 { self.0.map_or(0.,|i| i.mid()) }
     /// The least interval holding both (every number where either is).
     pub fn hull(self,b: Iv) -> Iv { Iv(self.0.zip(b.0).and_then(|(a,b)| { let ([a0,a1],[b0,b1]) = (a.bounds(),b.bounds()); Interval::new(a0.min(b0),a1.max(b1)).ok() })) }
     /// What both hold, the tighter enclosure of one number two ways: either where the other holds
@@ -253,11 +253,11 @@ impl Iv {
         }
     }
     /// Its square, nothing less than nought (a product of it by itself is not, straddling nought).
-    pub fn square(self) -> Iv { Iv(self.0.and_then(|a| a.square().ok())) }
+    pub(crate) fn square(self) -> Iv { Iv(self.0.and_then(|a| a.square().ok())) }
     /// Scaled by the float `k`, outward.
     pub fn times(self,k: f64) -> Iv { self*Iv::point(k) }
     /// The hull of `x`, every float of it.
-    pub fn of_all(x: impl IntoIterator<Item=f64>) -> Iv {
+    pub(crate) fn of_all(x: impl IntoIterator<Item=f64>) -> Iv {
         let (lo,hi) = x.into_iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),v| (l.min(v),h.max(v)));
         if lo <= hi { Iv::new(lo,hi) } else { Iv::ANY }
     }
@@ -292,7 +292,7 @@ impl<T: Num> Jet<T> {
     /// Scaled by the constant `k`.
     pub fn times(self,k: f64) -> Jet<T> { let k = T::of(k); Jet {v:self.v*k,d:self.d*k,dd:self.dd*k} }
     /// Its square root: `s' = x' / 2s`, `s'' = (x'' − 2 s'²) / 2s`.
-    pub fn sqrt(self) -> Jet<T> {
+    pub(crate) fn sqrt(self) -> Jet<T> {
         let s = self.v.sqrt();
         let two = T::of(2.);
         let d = self.d/(two*s);

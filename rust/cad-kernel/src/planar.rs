@@ -12,7 +12,7 @@
 use crate::util::fmath::Det;
 use std::f64::consts::{PI,TAU};
 
-pub use super::plane2::P;
+pub(crate) use super::plane2::P;
 
 use super::plane2::{self,Carrier,Touch,sub,dot,cross,norm,dist,left,scale,unit};
 
@@ -27,7 +27,7 @@ pub enum Seg { Line { a: P,b: P },Arc { c: P,r: f64,a0: f64,sweep: f64 },Conic {
 /// A rational quadratic Bézier over `p` (its middle weighed `w`, its ends one) at `t`: the point
 /// and its derivative, by the quotient rule over `N = Σ kᵢ pᵢ` and `D = Σ kᵢ` — a conic's arc in
 /// the plane (`Seg::Conic`) or turned into space (`solid::surface`'s meridian).
-pub fn conic_at<const N: usize>(p: [[f64;N];3],w: f64,t: f64) -> ([f64;N],[f64;N]) {
+pub(crate) fn conic_at<const N: usize>(p: [[f64;N];3],w: f64,t: f64) -> ([f64;N],[f64;N]) {
     let s = 1.-t;
     let (k,dk) = ([s*s,2.*w*t*s,t*t],[-2.*s,2.*w*(1.-2.*t),2.*t]);
     let (d,dd) = (k[0]+k[1]+k[2],dk[0]+dk[1]+dk[2]);
@@ -135,7 +135,7 @@ impl Seg {
     }
     /// The fraction of the step's nearest point to `p`: of 64 samples the nearest, refined by
     /// Brent's minimisation of the squared distance between its neighbours.
-    pub fn nearest(&self,p: P) -> f64 {
+    pub(crate) fn nearest(&self,p: P) -> f64 {
         const N: usize = 64;
         let d2 = |t: f64| { let q = sub(self.point(t),p); dot(q,q) };
         let k = (0..=N).min_by(|&i,&j| d2(i as f64/N as f64).total_cmp(&d2(j as f64/N as f64))).unwrap();
@@ -180,8 +180,8 @@ fn conic_form(a: P,m: P,b: P,w: f64,p: P) -> (f64,P) {
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Chart { pub beta: f64,pub delta2: f64,pub shift: f64,pub sign: f64 }
 impl Chart {
-    pub fn to(&self,p: P) -> P { [(p[0]*p[0]+2.*self.beta*p[0]+self.delta2).max(0.).sqrt(),self.sign*(p[1]+self.shift)] }
-    pub fn from(&self,q: P) -> P { [-self.beta+(q[0]*q[0]-self.delta2+self.beta*self.beta).max(0.).sqrt(),self.sign*q[1]-self.shift] }
+    pub(crate) fn to(&self,p: P) -> P { [(p[0]*p[0]+2.*self.beta*p[0]+self.delta2).max(0.).sqrt(),self.sign*(p[1]+self.shift)] }
+    pub(crate) fn from(&self,q: P) -> P { [-self.beta+(q[0]*q[0]-self.delta2+self.beta*self.beta).max(0.).sqrt(),self.sign*q[1]-self.shift] }
     /// `ds/dr` at the chart's `r`.
     fn ds_dr(&self,r: f64) -> f64 { r/(r*r-self.delta2+self.beta*self.beta).max(1e-300).sqrt() }
 }
@@ -197,14 +197,14 @@ impl Step {
     pub fn point(&self,t: f64) -> P { let p = self.seg.point(t); match self.chart { None => p,Some(c) => c.from(p) } }
     pub fn start(&self) -> P { self.point(0.) }
     pub fn end(&self) -> P { self.point(1.) }
-    pub fn tangent(&self,t: f64) -> P {
+    pub(crate) fn tangent(&self,t: f64) -> P {
         let d = self.seg.tangent(t);
         match self.chart { None => d,Some(c) => [c.ds_dr(self.seg.point(t)[0])*d[0],c.sign*d[1]] }
     }
     pub fn length(&self) -> f64 {
         match self.chart { None => self.seg.length(),Some(_) => (0..16).map(|k| dist(self.point(k as f64/16.),self.point((k+1) as f64/16.))).sum() }
     }
-    pub fn reversed(&self) -> Step { Step {seg:self.seg.reversed(),..*self} }
+    pub(crate) fn reversed(&self) -> Step { Step {seg:self.seg.reversed(),..*self} }
     pub(crate) fn part(&self,t0: f64,t1: f64) -> Step { Step {seg:self.seg.part(t0,t1),..*self} }
     pub(crate) fn param(&self,p: P) -> f64 { match self.chart { None => self.seg.param(p),Some(c) => self.seg.param(c.to(p)) } }
     fn distance(&self,p: P) -> f64 {
@@ -215,7 +215,7 @@ impl Step {
     }
     /// This step continued by `next` as one, where `next` is the rest of the same line or arc of
     /// the same face (a step a Boolean split where the other region only touched it).
-    pub fn joined(&self,next: &Step) -> Option<Step> {
+    pub(crate) fn joined(&self,next: &Step) -> Option<Step> {
         if self.tag != next.tag || self.chart != next.chart { return None }
         let close = |a: f64,b: f64| (a-b).abs() <= 1e-12*(1.+a.abs().max(b.abs()));
         let seg = match (self.seg,next.seg) {
@@ -286,7 +286,7 @@ pub(crate) fn meets_steps(s: &Step,q: &Step,tol: f64) -> (Vec<f64>,Vec<f64>) {
 
 /// Fractions along `s` and `q` where they meet: crossings and touches, and the ends of a stretch
 /// they share.
-pub fn meets(s: &Seg,q: &Seg,tol: f64) -> (Vec<f64>,Vec<f64>) {
+pub(crate) fn meets(s: &Seg,q: &Seg,tol: f64) -> (Vec<f64>,Vec<f64>) {
     let (mut on_s,mut on_q) = (Vec::new(),Vec::new());
     let within = |t: f64,seg: &Seg| { let l = seg.length().max(1e-300); t > -tol/l && t < 1.+tol/l };
     let keep = |p: P,on_s: &mut Vec<f64>,on_q: &mut Vec<f64>| {
@@ -351,7 +351,7 @@ impl Region {
     }
     /// A plain region of a chart's plane carried into this one, each step tagged by `tag` (its
     /// loop and its place in it).
-    pub fn charted(&self,chart: Chart,tag: &dyn Fn(usize,usize) -> u32) -> Region {
+    pub(crate) fn charted(&self,chart: Chart,tag: &dyn Fn(usize,usize) -> u32) -> Region {
         Region::new(self.loops.iter().enumerate().map(|(li,l)| l.iter().enumerate().map(|(k,s)| Step {seg:s.seg,chart:Some(chart),tag:tag(li,k)}).collect()).collect())
     }
     /// The same region, each step tagged by `tag` (its loop and its place in it).

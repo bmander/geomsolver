@@ -47,7 +47,7 @@ use crate::util::space::{dot,sub};
 pub use crate::util::interval::{Iv,Jet,Num};
 
 /// A point's three coordinates, each with its jet.
-pub type J3<T> = [Jet<T>;3];
+pub(crate) type J3<T> = [Jet<T>;3];
 
 /// `a · b`, its jet.
 pub(crate) fn dot3<T: Num>(a: J3<T>,b: J3<T>) -> Jet<T> { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
@@ -90,7 +90,7 @@ impl Contact {
     }
     /// `meridian` with its radius squared, `ρ² = x² + y²`, read with no root (an interval's root
     /// and square again only widen it).
-    pub fn meridian2<T: Num>(&self,v: Jet<T>) -> [Jet<T>;2] {
+    pub(crate) fn meridian2<T: Num>(&self,v: Jet<T>) -> [Jet<T>;2] {
         let (x,_) = self.point(v);
         [x[0]*x[0]+x[1]*x[1],x[2]]
     }
@@ -107,7 +107,7 @@ pub struct Rim { pub o: V,pub x: V,pub y: V,pub r: f64 }
 /// [e₁_z, e₂_z]]` — the inverse of `L`, none where its determinant is not above `floor`. The ring
 /// a sharp circle turns into, the loop where a cylinder holding it crosses that ring and a plane
 /// holding it cuts it are each read through it.
-pub fn rim_inverse(c: V,e1: V,e2: V,floor: f64) -> Option<[[f64;2];2]> {
+pub(crate) fn rim_inverse(c: V,e1: V,e2: V,floor: f64) -> Option<[[f64;2];2]> {
     let l = [[2.*dot(c,e1),2.*dot(c,e2)],[e1[2],e2[2]]];
     let det = l[0][0]*l[1][1]-l[0][1]*l[1][0];
     (det.abs() > floor).then(|| [[l[1][1]/det,-l[0][1]/det],[-l[1][0]/det,l[0][0]/det]])
@@ -118,7 +118,7 @@ fn times(m: [[f64;2];2],p: [f64;2]) -> [f64;2] { [m[0][0]*p[0]+m[0][1]*p[1],m[1]
 
 impl Rim {
     /// Its point at the jet `w` of its angle.
-    pub fn point<T: Num>(&self,w: Jet<T>) -> J3<T> {
+    pub(crate) fn point<T: Num>(&self,w: Jet<T>) -> J3<T> {
         let (s,c) = w.sin_cos();
         std::array::from_fn(|i| Jet::of(self.o[i])+c.times(self.r*self.x[i])+s.times(self.r*self.y[i]))
     }
@@ -137,7 +137,7 @@ impl Rim {
     /// The turns about the axis carrying its normal onto `along` (a unit way in the turn's frame),
     /// either way round: the circle so carried, its centre and frame. None where its normal runs
     /// along the axis, or no turn does.
-    pub fn posed(&self,along: V) -> Vec<(V,V,V)> {
+    pub(crate) fn posed(&self,along: V) -> Vec<(V,V,V)> {
         use crate::util::fmath::Det;
         let n = crate::util::space::unit(crate::util::space::cross(self.x,self.y));
         let (h1,h2) = (along[0].dhypot(along[1]),n[0].dhypot(n[1]));
@@ -250,7 +250,7 @@ impl Crossing {
     /// of that radius about `c` in the frame `e₁, e₂` (all in the turn's frame), where it crosses
     /// that circle's ring; none where `L` is all but singular, or `σ` does not climb once from −1
     /// to 1 about `h = 0` (its rate's quadratic reaching nought over the stretch).
-    pub fn new(c: V,e1: V,e2: V,a: V,r: f64) -> Option<Crossing> {
+    pub(crate) fn new(c: V,e1: V,e2: V,a: V,r: f64) -> Option<Crossing> {
         if !(r > 0.) { return None }
         let inv = rim_inverse(c,e1,e2,1e-12*(1.+dot(c,c).sqrt()))?;
         let (m0,k) = (times(inv,[2.*dot(c,a),a[2]]),times(inv,[1.,0.]));
@@ -279,14 +279,14 @@ impl Crossing {
     /// (`Crossing::new`): the cylinder about the line through `through` along the unit `along`, of
     /// radius `radius` (all in the turn's frame), holding a turned copy of the circle — its normal the
     /// circle's turned (`Rim::posed`), its centre on the line within `tol`, its radius the circle's.
-    pub fn held(rim: &Rim,along: V,through: V,radius: f64,tol: f64) -> Option<Crossing> {
+    pub(crate) fn held(rim: &Rim,along: V,through: V,radius: f64,tol: f64) -> Option<Crossing> {
         if (radius.abs()-rim.r).abs() > tol { return None }
         let (o,e1,e2) = rim.posed(along).into_iter()
             .find(|&(o,..)| crate::util::space::norm(crate::util::space::cross(sub(o,through),along)) <= tol)?;
         Crossing::new(o,e1,e2,crate::util::space::cross(e1,e2),rim.r)
     }
     /// The heights along the axis its loop spans.
-    pub fn heights(&self) -> [f64;2] { self.h }
+    pub(crate) fn heights(&self) -> [f64;2] { self.h }
     /// `σ(h)` and its first two derivatives.
     fn sigma(&self,h: f64) -> [f64;3] {
         let j = Jet::<f64>::at(h);
@@ -313,7 +313,7 @@ impl Crossing {
         std::array::from_fn(|i| Jet::of(self.c[i])+h.times(self.a[i])+(rho[0].times(self.e1[i])+rho[1].times(self.e2[i])).times(self.r))
     }
     /// Its point at the jet `t` of the angle round it, in the turn's frame, in floats or intervals.
-    pub fn point<T: Num>(&self,t: Jet<T>) -> J3<T> {
+    pub(crate) fn point<T: Num>(&self,t: Jet<T>) -> J3<T> {
         use crate::util::fmath::Det;
         let rate = |h: f64| { let [s,d,_] = self.sigma(h); [s,d] };
         implicit(t,&|tau| monotone_root(&rate,self.h,[-1.,1.],-tau.dcos()),&|h| self.sigma(h),&|h,tau| self.at(h,tau),
@@ -343,7 +343,7 @@ impl Section {
     /// revolution of `of`'s meridian over `span`, as its curves' spans of `τ`: none where the plane is
     /// all but level (a level plane cuts circles, read as meridians are), or `C` is not proved to run
     /// one way over the span; no curve where it misses.
-    pub fn new(of: Contact,n: V,d: f64,span: [f64;2]) -> Option<(Section,Vec<[f64;2]>)> {
+    pub(crate) fn new(of: Contact,n: V,d: f64,span: [f64;2]) -> Option<(Section,Vec<[f64;2]>)> {
         use std::f64::consts::{PI,TAU};
         if !(n[0].dhypot(n[1]) > 1e-9) { return None }
         let mut k = Section {of,n,d,v:[span[0].min(span[1]),span[0].max(span[1])],ends:[0.;2]};
@@ -376,7 +376,7 @@ impl Section {
         [r*cs,r*sn,z]
     }
     /// Its point at the jet `t` of the angle round it, in the turn's frame, in floats or intervals.
-    pub fn point<T: Num>(&self,t: Jet<T>) -> J3<T> {
+    pub(crate) fn point<T: Num>(&self,t: Jet<T>) -> J3<T> {
         use crate::util::fmath::Det;
         let c = |v: f64| { let j = self.c(Jet::<f64>::at(v)); [j.v,j.d,j.dd] };
         let rate = |v: f64| { let [x,d,_] = c(v); [x,d] };
@@ -394,18 +394,18 @@ pub enum Source { Contact(Contact),Rim(Rim),Crossing(Crossing),Section(Section) 
 impl Source {
     /// Its point at the jet of its parameter, in the turn's frame: the contact's at the face's slant,
     /// the circle's at its angle.
-    pub fn point<T: Num>(&self,v: Jet<T>) -> J3<T> {
+    pub(crate) fn point<T: Num>(&self,v: Jet<T>) -> J3<T> {
         match self { Source::Contact(c) => c.point(v).0,Source::Rim(c) => c.point(v),Source::Crossing(c) => c.point(v),Source::Section(c) => c.point(v) }
     }
     /// The period of its parameter: an angle's, `2π`, for all but a contact's slant.
-    pub fn period(&self) -> Option<f64> { (!matches!(self,Source::Contact(_))).then_some(std::f64::consts::TAU) }
+    pub(crate) fn period(&self) -> Option<f64> { (!matches!(self,Source::Contact(_))).then_some(std::f64::consts::TAU) }
     /// Where its point at `v` goes in `(ρ, z)` about the turn's axis, each with its jet.
     pub fn meridian<T: Num>(&self,v: Jet<T>) -> [Jet<T>;2] {
         let [r2,z] = self.meridian2(v);
         [r2.sqrt(),z]
     }
     /// `meridian` with its radius squared, read with no root.
-    pub fn meridian2<T: Num>(&self,v: Jet<T>) -> [Jet<T>;2] {
+    pub(crate) fn meridian2<T: Num>(&self,v: Jet<T>) -> [Jet<T>;2] {
         let x = self.point(v);
         [x[0]*x[0]+x[1]*x[1],x[2]]
     }
@@ -427,13 +427,13 @@ impl Turned {
     pub fn rim(frame: Frame,rim: Rim,span: [f64;2]) -> Turned { Turned {frame,source:Source::Rim(rim),span,posed:false} }
     /// The plane it lies in, where it is a plane's cut (`Section`): its unit normal and offset, in
     /// the world.
-    pub fn plane(&self) -> Option<(V,f64)> {
+    pub(crate) fn plane(&self) -> Option<(V,f64)> {
         let Source::Section(k) = self.source else { return None };
         let n = self.frame.dir(k.n);
         Some((n,k.d+dot(n,self.frame.o)))
     }
     /// The round face's contact it is the meridian of, if it is one's.
-    pub fn contact(&self) -> Option<Contact> { match self.source { Source::Contact(c) => Some(c),_ => None } }
+    pub(crate) fn contact(&self) -> Option<Contact> { match self.source { Source::Contact(c) => Some(c),_ => None } }
     /// `ρ` and `z` with their first two derivatives over the stretch `[a, b]` of `v`, each held in
     /// an interval (none where a reading left its domain over it).
     pub fn bounded(&self,[a,b]: [f64;2]) -> Option<[[[f64;2];3];2]> {
@@ -460,7 +460,7 @@ impl Turned {
     /// The same curve carried by the rigid `m`, or a meridian reflected by an improper one: its
     /// frame carried (the half-plane's points only read its `x` and `z`), its contact read in it as
     /// before. A posed contact is reflected nowhere yet: none where `m` is improper.
-    pub fn moved(&self,m: &Rigid) -> Option<Turned> {
+    pub(crate) fn moved(&self,m: &Rigid) -> Option<Turned> {
         let f = self.frame.moved(m);
         if f.right() { return Some(Turned {frame:f,..*self}) }
         (!self.posed).then(|| Turned {frame:f.rehanded(true).0,..*self})

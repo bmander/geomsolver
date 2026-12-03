@@ -48,9 +48,9 @@ pub struct Refusal { pub why: Why,pub entity: Option<u32>,pub msg: String }
 impl Refusal {
     pub fn new(why: Why,entity: Option<u32>,msg: impl Into<String>) -> Refusal { Refusal {why,entity,msg:msg.into()} }
     /// `#entity` does not say what its kind must.
-    pub fn malformed(entity: u32,msg: impl Into<String>) -> Refusal { Refusal::new(Why::Malformed,Some(entity),msg) }
+    pub(crate) fn malformed(entity: u32,msg: impl Into<String>) -> Refusal { Refusal::new(Why::Malformed,Some(entity),msg) }
     /// `#entity` is something the reader does not read yet.
-    pub fn unsupported(entity: u32,msg: impl Into<String>) -> Refusal { Refusal::new(Why::Unsupported,Some(entity),msg) }
+    pub(crate) fn unsupported(entity: u32,msg: impl Into<String>) -> Refusal { Refusal::new(Why::Unsupported,Some(entity),msg) }
 }
 
 impl std::fmt::Display for Refusal {
@@ -93,7 +93,7 @@ pub struct Given {
 #[derive(Clone,Debug)]
 pub struct Reading { pub solids: Vec<Given>,pub beside: Vec<Beside> }
 
-pub use context::Beside;
+pub(crate) use context::Beside;
 
 /// Every solid `text` gives, in the file's order, each in its product's space; refused where any
 /// of them is, or where there is none.

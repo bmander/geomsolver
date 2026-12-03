@@ -52,7 +52,7 @@ impl Trochoid {
         self.newton(p,best)
     }
     /// The same curve carried by `m`.
-    pub fn moved(&self,m: &Rigid) -> Trochoid { Trochoid {frame:self.frame.moved(m),..self.clone()} }
+    pub(crate) fn moved(&self,m: &Rigid) -> Trochoid { Trochoid {frame:self.frame.moved(m),..self.clone()} }
 }
 
 impl Exact for Trochoid {

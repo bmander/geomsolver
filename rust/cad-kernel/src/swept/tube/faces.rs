@@ -160,7 +160,7 @@ impl Tube<'_> {
 
     /// **Where a cuspidal edge reaches the roll's end `k`**: the root of `J` along the rim from its
     /// traced end `th`, by Newton's method while the steps shrink.
-    pub fn corner(&self,side: f64,k: usize,mut th: f64) -> Option<P> {
+    pub(crate) fn corner(&self,side: f64,k: usize,mut th: f64) -> Option<P> {
         let t = self.roll[k];
         let mut prev = f64::INFINITY;
         for _ in 0..CORRECTIONS {

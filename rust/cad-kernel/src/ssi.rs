@@ -3274,7 +3274,7 @@ fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Cu
 /// Whether the search for unseen meetings (`unseen`) can answer for a surface, as either side:
 /// one with closed-form bounds on its derivatives and a signed distance for its implicit. A
 /// section carried (`Blend`) has the bounds but no such distance: it is `searched_over` alone.
-pub fn searchable(s: &Surface) -> bool {
+pub(crate) fn searchable(s: &Surface) -> bool {
     match s {
         Surface::Blend(..) => false,
         Surface::Affine(m) => searchable(&m.of),
@@ -3286,7 +3286,7 @@ pub fn searchable(s: &Surface) -> bool {
 /// with closed-form bounds on its derivatives — a `searchable` surface, or a section carried by a
 /// slide or a screw whose sections' rates are bounded in closed form (`blend_bounds`) — met with a
 /// `searchable` one, whose signed distance the cells are read against.
-pub fn searched_over(s: &Surface) -> bool { derivative_bounds(s,[0.,0.]).is_some() }
+pub(crate) fn searched_over(s: &Surface) -> bool { derivative_bounds(s,[0.,0.]).is_some() }
 
 /// Bounds over the parameter strip `v` of a surface's derivatives, whatever its `u`: the largest
 /// sizes of `S_u`, `S_v`, `S_uu`, `S_uv`, `S_vv`. An analytic surface's, and a section carried by a

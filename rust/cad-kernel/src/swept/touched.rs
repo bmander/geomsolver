@@ -39,7 +39,7 @@ type V = [f64;3];
 
 /// What a ring touching a meridian whole enters: the tool where the roll starts and stops, the
 /// sheets over what is kept, and their meetings, given.
-pub struct Entered { pub ends: [Brep;2],pub sheets: Vec<Brep>,pub given: Vec<Given> }
+pub(crate) struct Entered { pub ends: [Brep;2],pub sheets: Vec<Brep>,pub given: Vec<Given> }
 
 /// The torus in the tool's coordinates: its frame (`z` its axis), its radii.
 #[derive(Clone,Copy)]

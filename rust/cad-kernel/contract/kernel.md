@@ -2,7 +2,8 @@
 
 Part of [the kernel's contract](README.md): what the crate is and how it is released, its modules,
 its errors, its work on threads, the recipe and solid graph it builds from, and its plan's rungs.
-Read it when you touch `lib.rs`, `error`, `recipe`, `graph`, `plan`, or the release. Each rule is a
+Read it when you touch `lib.rs`, `error`, `recipe`, `graph`, `plan`, the public surface
+(`api.txt`), or the release. Each rule is a
 heading that states it; its **Gate** names the tests that hold it, by module and name — in this
 crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
 `rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
@@ -27,6 +28,34 @@ documents without a warning, builds for wasm, and keeps semver against the versi
 semver-checks`: under 0.x a breaking change is a minor bump).  What builds on the kernel from
 outside pins a released version: it is measured beside other kernels on
 https://github.com/bmander/brep-bench at the version that names.
+
+## The public surface is what the crate's root names, listed in api.txt; the module tree is no part of it
+
+**Gate:** `smoke::a_block_drilled_through`, `smoke::a_step_file_written_and_read_from_the_root`,
+`smoke::two_squares_of_the_plane_unite_into_one_region` (named from the root alone); and, for the
+list, no test: test.yml's kernel job, which fails where scripts/cad-kernel-api.py --check reads a
+surface that is not rust/cad-kernel/api.txt.
+
+**The surface is decided** (#1078).  What a stranger builds on is re-exported from the crate's root
+(`lib.rs`, its block of `pub use`s, and the root's own namespaces `region`, `sweeps`, `exchange`,
+`space` and `plane`, where names would otherwise meet), so a caller's imports name no module of the
+tree and a module moved inside the crate breaks
+none of them.  Every module of the tree is `#[doc(hidden)]`: it is the door through which
+geomsolver's solver, this crate's suite (`tests/`) and its probes (`examples/`) reach the kernel's
+internals — a sweep's pieces, a debugging dump, the typed recipe — by paths any release may move,
+which the documentation does not show and semver (`cargo semver-checks`, which skips hidden items)
+does not hold; a method of a public type the solver needs and a stranger should not build on is
+`#[doc(hidden)]` itself (`Profile::of`, `Surface::offset`, `Solid::recipe`).  A payload a geometry
+kind carries that the kernel computes (a traced, slid or turned curve, an affine image) is opaque:
+its type is named nowhere on the surface.  An item no one outside the crate names is `pub(crate)` or private, so a helper is no
+commitment; one the solver or the suite needs is `pub` behind the door, and joins the surface only
+by a line of the root.  **The surface is a written list**, `rust/cad-kernel/api.txt`: every item
+rustdoc documents — a function with its signature, a type with its public fields or variants, the
+methods of its inherent impls and the traits it implements — read from rustdoc's JSON by
+`scripts/cad-kernel-api.py` (`--write` writes it, `--check` fails on a difference), so a new public
+item is a line a review sees.  **A release that changes no line of it is a patch release**, and one
+that changes a line is not (`scripts/release-cad-kernel.sh prepare` refuses either mistake against
+the list at the last release's tag).
 
 ## The kernel's modules are geom, topo, build, props, query, ssi, boolean, mesh, step and recipe
 

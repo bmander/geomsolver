@@ -144,7 +144,7 @@ impl NormalVelocity {
     /// point in contact at every time has zero (admission's M2 looks for that zero between samples
     /// by the winding of `(a, b)`).
     #[inline]
-    pub fn variation(&self) -> [f64;3] {
+    pub(crate) fn variation(&self) -> [f64;3] {
         match *self {
             NormalVelocity::Sinusoid {constant,cosine,sine,..} => [constant,cosine,sine],
             NormalVelocity::Affine {constant,slope} => [0.,constant,slope],

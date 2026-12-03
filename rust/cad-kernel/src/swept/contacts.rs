@@ -66,7 +66,7 @@ pub fn face_contact(tool: &Brep,located: &Located,fi: usize,twist: &Twist,tol: f
 /// each point still settled on it within `tol`: what a piece is read for that fits its own curve
 /// through points it settles (`piece_curve`, a slide's shadow, `through`) need not hold the curve to
 /// the tolerance chord by chord — at the kernel's, tens of thousands of points along a coil.
-pub fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist: &Twist,tol: f64,cells: usize,chord: f64) -> Contact {
+pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist: &Twist,tol: f64,cells: usize,chord: f64) -> Contact {
     let surface = &tool.faces[fi].surface;
     let [lo0,hi0] = located.parameter_box(fi);
     let span = [hi0[0]-lo0[0],hi0[1]-lo0[1]];
@@ -471,7 +471,7 @@ fn settled_on(surface: &Surface,twist: &Twist,mut uv: Uv,h: [f64;2],within: Opti
 /// in its chord length, so the fit closes at a cubic's rate: read instead along the piece's polyline
 /// by its own chord length, whose speed jumps at each vertex, it closed at a line's, and doubled its
 /// spans to four thousand, an inverse on the sheet carrying it reading them all (#880 Q1b).
-pub fn piece_curve(tool: &Brep,located: &Located,piece: &Piece,twist: &Twist,tol: f64) -> Option<crate::geom::Curve> {
+pub(crate) fn piece_curve(tool: &Brep,located: &Located,piece: &Piece,twist: &Twist,tol: f64) -> Option<crate::geom::Curve> {
     let surface = &tool.faces[piece.face].surface;
     // **a face closed by its own seam is unwrapped across it** (#880 Q1b S6): a parameter the
     // surface gives no period whose box's two sides are one curve in space — an extrusion of a closed
@@ -956,7 +956,7 @@ fn between(path: &crate::trajectory::Trajectory,t0: f64,t1: f64) -> Result<crate
 /// — one face of a blend (`Surface::Blend`) between the curve and its image, its rails the paths of the
 /// curve's ends (`Curve::Iso`), a closed curve's one rail its seam. The carry is held to the path's own
 /// pose at the roll's end.
-pub fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::trajectory::Trajectory,roll: [f64;2],on: Option<Surface>,tol: f64)
+pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::trajectory::Trajectory,roll: [f64;2],on: Option<Surface>,tol: f64)
     -> Result<Carried,super::closed::Unbuilt> {
     use crate::geom::{Blend,Carry,Curve,Frame};
     use crate::topo::EdgeCurve;
@@ -1225,7 +1225,7 @@ fn meridian_surface(section: &crate::geom::Curve,o: V,z: V,tol: f64,made: &mut V
 
 /// A piece's sheet carried over the roll (`carried`), and its rims: the piece at the roll's start
 /// and at its end, where the sheet meets the tool placed there.
-pub struct Carried { pub sheet: Brep,pub rims: [crate::geom::Curve;2],
+pub(crate) struct Carried { pub sheet: Brep,pub rims: [crate::geom::Curve;2],
     /// The paths of the curve's ends over the roll (a closed curve's two the same).
     pub rails: [crate::geom::Curve;2],
     /// The section carried: the sheet's points by the section's parameter and the roll's, whatever

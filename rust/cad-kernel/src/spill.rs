@@ -310,7 +310,7 @@ fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [
 /// faces — the chain's strip from the seam to the leg, the flat from the leg to where it crosses the
 /// normal surface, that surface back to the seam — capped in the sections square to the edge where
 /// it is carried to, and cut off by the planes its run is kept behind.
-pub fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
+pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
     let Across::Flat { legs: [lc, lw], ref split } = b.section else {
         return Err("a round's piece built as a flat's".into());
     };
@@ -556,7 +556,7 @@ pub fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
 /// ends and cut off by the planes its run is kept behind, and by the planes square to the edge it
 /// was carried to (the second of what it returns; none between seam crossings): its caps stand in
 /// the planes of the ball's arc, which are not those.
-pub fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), String> {
+pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), String> {
     let Across::Round { radius: r } = b.section else { return Err("a flat's piece built as a round's".into()) };
     let [sc, sw] = b.sides;
     // the ball's centre in each section: where the wall's offset meets the chain's, from the edge's

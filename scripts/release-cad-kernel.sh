@@ -4,7 +4,10 @@
 # makes one from a tag `cad-kernel-vX.Y.Z` on main.
 #
 #   prepare X.Y.Z   on a branch: the crate's version becomes X.Y.Z, Cargo.lock follows, and
-#                   CHANGELOG.md's Unreleased section becomes X.Y.Z's; committed, for a pull request
+#                   CHANGELOG.md's Unreleased section becomes X.Y.Z's; committed, for a pull
+#                   request.
+#                   X.Y.Z is a patch release exactly when no line of the public surface
+#                   (rust/cad-kernel/api.txt) changed since the release before
 #   tag             on main, after that pull request merges: tags HEAD `cad-kernel-v<version>` and
 #                   says how to push it, which is what releases
 #   check X.Y.Z     what a release asks of HEAD: the crate is X.Y.Z, the changelog has X.Y.Z's
@@ -17,6 +20,7 @@ cd "$(git rev-parse --show-toplevel)"
 crate=rust/cad-kernel
 manifest=$crate/Cargo.toml
 changelog=$crate/CHANGELOG.md
+surface=$crate/api.txt
 
 die() { echo "release-cad-kernel: $*" >&2; exit 1; }
 # the [package] version, the manifest's first `version =` line
@@ -57,6 +61,19 @@ prepare)
     [[ "$(printf '%s\n%s\n' "$now" "$v" | sort -V | tail -1)" == "$v" ]] ||
         die "$v is older than the crate's $now"
     [[ -n "$(section Unreleased)" ]] || die "the changelog's Unreleased section is missing or empty"
+    # the public surface decides the bump: unchanged since the last release, a patch; changed (or
+    # never listed at that release), not a patch.  `0.x`'s minor and `x.y`'s major are both "not
+    # a patch" here; semver-checks, at release, says whether what changed breaks.
+    patch() { [[ "${1%.*}" == "${2%.*}" ]]; }
+    if [[ "$v" == "$now" ]]; then :  # the first release, of the manifest's own version
+    elif tagged "$now" && git show "cad-kernel-v$now:$surface" 2> /dev/null | cmp -s - "$surface"
+    then
+        patch "$now" "$v" ||
+            die "no public item changed since $now (api.txt): $v must be a patch release"
+    else
+        ! patch "$now" "$v" ||
+            die "the public surface changed since $now (api.txt): $v cannot be a patch release"
+    fi
     # awk, not sed -i: the same on macOS and Linux
     rewrite() { awk "$2" v="$v" d="$(date -u +%F)" "$1" > "$1.new" && mv "$1.new" "$1"; }
     rewrite "$manifest" '!done && /^version = "/ { print "version = \"" v "\""; done = 1; next } 1'

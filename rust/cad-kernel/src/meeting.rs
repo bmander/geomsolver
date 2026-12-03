@@ -246,7 +246,7 @@ pub fn critical_set(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Vec<Crit
 /// start. At each point, its parameters on `a`, `f`'s value there (the fold's), its way across `n`
 /// (in the parameters, unit in the metric) and `f`'s curvature across, `∂²f/∂n²`.
 #[derive(Clone,Debug)]
-pub struct Ridge { pub uv: Vec<Uv>,pub value: Vec<f64>,pub across: Vec<[f64;2]>,pub curvature: Vec<f64> }
+pub(crate) struct Ridge { pub uv: Vec<Uv>,pub value: Vec<f64>,pub across: Vec<[f64;2]>,pub curvature: Vec<f64> }
 
 /// How far from nought a ridge's fold may stand and still be traced: where the crossings beside it
 /// meet steeper than this the ordinary trace follows them (`ssi::SHALLOW`, a tenfold margin).
@@ -257,14 +257,14 @@ const STEEP: f64 = 10.*super::ssi::SHALLOW;
 /// (2|κ|)`), the ridge traced by predicting a step along `e` and settling across it by Newton on
 /// `∂f/∂n`, each ridge once. A rank-0 zero is refused, typed, naming the surfaces and the point: the
 /// two coincide there, or touch to higher order (#717).
-pub fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Result<Vec<Ridge>,String> {
+pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Result<Vec<Ridge>,String> {
     ridges_from(a,d,b,&critical_set(a,d,b,tol),tol)
 }
 
 /// `ridges`, from the critical set `set` of `f` over the box already found (`critical_set(a, d, b,
 /// tol)`): a meeting reads its critical set once a side, for its singular points, its ridges and
 /// its seeds alike (#780 R4).
-pub fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: f64) -> Result<Vec<Ridge>,String> {
+pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: f64) -> Result<Vec<Ridge>,String> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
     let h = [w[0]*1e-5,w[1]*1e-5];
     let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(1e-300) };
@@ -401,7 +401,7 @@ fn in_box(s: &Surface,d: [[f64;2];2],p: V,tol: f64) -> bool {
 /// The box `d` of `s`'s parameters within those its points are defined over: a B-spline net's
 /// domain, which its evaluation clamps to (a face's box read a margin past it would walk a march
 /// along one clamped point).
-pub fn within_domain(s: &Surface,d: [[f64;2];2]) -> [[f64;2];2] {
+pub(crate) fn within_domain(s: &Surface,d: [[f64;2];2]) -> [[f64;2];2] {
     match s {
         Surface::BSpline(_,n) => { let dom = n.domain(); std::array::from_fn(|k| [d[k][0].max(dom[k][0]),d[k][1].min(dom[k][1])]) }
         _ => d,
@@ -410,7 +410,7 @@ pub fn within_domain(s: &Surface,d: [[f64;2];2]) -> [[f64;2];2] {
 
 /// Whether `s`'s signed distance is in closed form (`Surface::implicit`'s exact kinds), smooth
 /// enough to difference twice: what a meeting's ridges are read through (#778 T1).
-pub fn exact_distance(s: &Surface) -> bool { matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) }
+pub(crate) fn exact_distance(s: &Surface) -> bool { matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) }
 
 /// **A meeting's branches sampled once, to be asked whether points lie on them** (#780 R4): each
 /// B-spline branch's polyline of 512 chords (a closed one's too, whose foot a Newton search can
@@ -419,7 +419,7 @@ pub fn exact_distance(s: &Surface) -> bool { matches!(s,Surface::Plane(_) | Surf
 /// within reach of it; and each such branch's poles' box, which its curve lies in, so a point
 /// beyond its reach of the box is off the branch with no foot sought.
 #[derive(Clone,Debug)]
-pub struct Sampled {
+pub(crate) struct Sampled {
     branches: Vec<Branch>,
     /// each chord: its branch, and its ends
     chords: Vec<(usize,V,V)>,
@@ -431,13 +431,13 @@ pub struct Sampled {
 
 impl Sampled {
     /// `branches` sampled.
-    pub fn new(branches: Vec<Branch>) -> Sampled {
+    pub(crate) fn new(branches: Vec<Branch>) -> Sampled {
         let mut s = Sampled {branches:Vec::new(),chords:Vec::new(),boxes:crate::util::bvh::Bvh::new(std::iter::empty()),hulls:Vec::new()};
         s.extend(branches);
         s
     }
     /// More branches, sampled, and the chords filed again.
-    pub fn extend(&mut self,more: impl IntoIterator<Item=Branch>) {
+    pub(crate) fn extend(&mut self,more: impl IntoIterator<Item=Branch>) {
         use crate::util::bvh::{Bounds,Bvh};
         let (before,mut sampled) = (self.branches.len(),0);
         for br in more {
@@ -456,9 +456,9 @@ impl Sampled {
         self.boxes = Bvh::new(self.chords.iter().map(|&(_,p,q)| { let (lo,hi) = super::geom::hull([p,q]); Bounds {lo,hi} }));
     }
     /// The branches.
-    pub fn branches(&self) -> &[Branch] { &self.branches }
+    pub(crate) fn branches(&self) -> &[Branch] { &self.branches }
     /// The branches, given back.
-    pub fn into_branches(self) -> Vec<Branch> { self.branches }
+    pub(crate) fn into_branches(self) -> Vec<Branch> { self.branches }
 }
 
 /// Whether `p` lies on one of `branches`: within `8 tol / sin θ` of it, `θ` the two surfaces'
@@ -466,7 +466,7 @@ impl Sampled {
 /// `on_meeting`), and a touch's to the square root of the tolerance, beside its own radius. How far
 /// `p` stands from a B-spline branch is the nearer of its sampled chords and the curve's own foot,
 /// from another branch its foot alone.
-pub fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: f64) -> bool {
+pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: f64) -> bool {
     use crate::util::bvh::Bounds;
     crate::util::meter::analysis("branch tests",1);
     if branches.branches.is_empty() { return false }
@@ -503,7 +503,7 @@ pub fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: f64) -> 
 /// `3 √(2|f|/|κ|)` — however shallow they cross, well conditioned, the fold solved in its two-root
 /// form, not linearised. Each run of points a curve through them (`nurbs::interpolate`, cubic,
 /// by chord length).
-pub fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,tol: f64) -> Vec<Branch> {
+pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,tol: f64) -> Vec<Branch> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
     // (the box's edges a rounding's width wide: a station on one stays on it)
     let inside = |uv: Uv| (0..2).all(|k| uv[k] >= d[k][0]-1e-9*w[k] && uv[k] <= d[k][1]+1e-9*w[k]);
@@ -1118,14 +1118,14 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
 
 /// The part two boxes share, each widened by `pad`: empty (`geom::EMPTY`'s sense, a least corner
 /// past the greatest) where they are apart, and where either is.
-pub fn common(a: super::geom::Box3,b: super::geom::Box3,pad: f64) -> super::geom::Box3 {
+pub(crate) fn common(a: super::geom::Box3,b: super::geom::Box3,pad: f64) -> super::geom::Box3 {
     (std::array::from_fn(|k| a.0[k].max(b.0[k])-pad),std::array::from_fn(|k| a.1[k].min(b.1[k])+pad))
 }
 
 /// **What two surfaces are known to meet on** (#990, `Shared::known`): they are one, or they meet
 /// on these curves and touch at these points besides.
 #[derive(Clone,Debug)]
-pub enum Met {
+pub(crate) enum Met {
     Same,
     On(Vec<Curve>,Vec<V>),
 }
@@ -1138,7 +1138,7 @@ pub enum Met {
 /// whatever faces it was traced for (`traced`), so the faces met after it are seeded off it and
 /// handed it, not tracing it again.
 #[derive(Clone,Debug,Default)]
-pub struct Shared {
+pub(crate) struct Shared {
     surfaces: Vec<Surface>,
     /// the box the faces given each index fill (`index_over`): the region it is one surface over
     regions: Vec<super::geom::Box3>,
@@ -1164,7 +1164,7 @@ pub struct Shared {
 impl Shared {
     /// The index of `s` among the surfaces seen: an earlier one it is the same as (exactly, or
     /// within `tol` where both are of the same kind), else a new one.
-    pub fn index(&mut self,s: &Surface,tol: f64) -> usize { self.index_over(s,tol,super::geom::EMPTY) }
+    pub(crate) fn index(&mut self,s: &Surface,tol: f64) -> usize { self.index_over(s,tol,super::geom::EMPTY) }
     /// **The index of a face's surface** (#961, `tolerant`'s surface onto a surface): `index`, the
     /// surface `s` of a face filling the box `region`, the same as an earlier one where the two stand
     /// within `ON_CURVE` tolerances of each other over the part of the face's box the faces given
@@ -1173,7 +1173,7 @@ impl Shared {
     /// on one plane through rounded points, leaning a hair apart, are on one surface wherever any
     /// phase of the arrangement asks, and an edge of either merged into the other's bounds faces on
     /// one surface. The index's region grows by the face's.
-    pub fn index_over(&mut self,s: &Surface,tol: f64,region: super::geom::Box3) -> usize {
+    pub(crate) fn index_over(&mut self,s: &Surface,tol: f64,region: super::geom::Box3) -> usize {
         let mine = self.of_kind.entry(s.kind()).or_default();
         let found = mine.iter().copied().find(|&i| self.surfaces[i] == *s)
             .or_else(|| mine.iter().copied().find(|&i| match common(self.regions[i],region,tol) {
@@ -1199,7 +1199,7 @@ impl Shared {
     /// on, #880), else a new one — never an index another surface is read the same as over a
     /// region alone, which would join what the caller parted, nor one another class has taken
     /// unless a member is exactly its surface.
-    pub fn class(&mut self,rep: &Surface,members: &[&Surface],region: super::geom::Box3,tol: f64) -> usize {
+    pub(crate) fn class(&mut self,rep: &Surface,members: &[&Surface],region: super::geom::Box3,tol: f64) -> usize {
         let mine = self.of_kind.entry(rep.kind()).or_default();
         let (surfaces,classed,given) = (&self.surfaces,&self.classed,&self.was_given);
         let is_given = |i: usize| given.iter().any(|&(a,b)| a == i || b == i);
@@ -1218,7 +1218,7 @@ impl Shared {
     /// Two indices each given a class of faces of one kind (`class`) are one only where they are
     /// one index: the classes were drawn apart face by face, and a reading over the regions they
     /// fill would join what no two of their faces are.
-    pub fn one(&self,i: usize,j: usize,tol: f64) -> bool {
+    pub(crate) fn one(&self,i: usize,j: usize,tol: f64) -> bool {
         if i == j { return true }
         let classed = self.classed.contains(&i) && self.classed.contains(&j);
         if classed && self.surfaces[i].kind() == self.surfaces[j].kind() { return false }
@@ -1228,7 +1228,7 @@ impl Shared {
     }
     /// The meeting of surfaces `i` and `j` (indices), found once: the first surface of each index
     /// met with the other's, in the order asked (a closed form's curves run as the order says).
-    pub fn meeting(&mut self,i: usize,j: usize,tol: f64) -> Ssi {
+    pub(crate) fn meeting(&mut self,i: usize,j: usize,tol: f64) -> Ssi {
         if let Some(m) = self.meetings.get(&(i,j)) { return m.clone() }
         // a given meeting laid as a closed form is, in either order, and counted where it is first
         // asked for, as the profile counts those it finds
@@ -1248,9 +1248,9 @@ impl Shared {
         m
     }
     /// The curves of surfaces `i` and `j`'s traced meeting found so far, in either order.
-    pub fn traced(&self,i: usize,j: usize) -> &[Curve] { self.traced.get(&(i.min(j),i.max(j))).map_or(&[],|v| &v[..]) }
+    pub(crate) fn traced(&self,i: usize,j: usize) -> &[Curve] { self.traced.get(&(i.min(j),i.max(j))).map_or(&[],|v| &v[..]) }
     /// More curves of `i` and `j`'s traced meeting.
-    pub fn add_traced(&mut self,i: usize,j: usize,curves: impl IntoIterator<Item=Curve>) {
+    pub(crate) fn add_traced(&mut self,i: usize,j: usize,curves: impl IntoIterator<Item=Curve>) {
         self.traced.entry((i.min(j),i.max(j))).or_default().extend(curves)
     }
     /// **A meeting given before any is sought** (#810, #780 R5: a touch known by construction):
@@ -1258,7 +1258,7 @@ impl Shared {
     /// surfaces' meeting, laid with no search for it, as a closed form is, in either order; and
     /// `touches`, the points where the two touch besides (#942 F3, `given_touches`). Two touches
     /// given for one pair are its meeting together.
-    pub fn give(&mut self,a: &Surface,b: &Surface,curves: &[Curve],touches: &[V],tol: f64) {
+    pub(crate) fn give(&mut self,a: &Surface,b: &Surface,curves: &[Curve],touches: &[V],tol: f64) {
         let (i,j) = (self.index(a,tol),self.index(b,tol));
         self.was_given.insert((i.min(j),i.max(j)));
         self.given.entry((i.min(j),i.max(j))).or_default().extend(curves.iter().cloned());
@@ -1266,19 +1266,19 @@ impl Shared {
     }
     /// The points surfaces `i` and `j` are given to touch at beside their curves (#942 F3), in
     /// either order: none where none were given.
-    pub fn given_touches(&self,i: usize,j: usize) -> Vec<V> { self.touches.get(&(i.min(j),i.max(j))).cloned().unwrap_or_default() }
+    pub(crate) fn given_touches(&self,i: usize,j: usize) -> Vec<V> { self.touches.get(&(i.min(j),i.max(j))).cloned().unwrap_or_default() }
     /// Whether surfaces `i` and `j`'s meeting was given (`give`): its curves lie on both, known as
     /// a closed form's are and not as a trace's.
-    pub fn given(&self,i: usize,j: usize) -> bool { self.was_given.contains(&(i.min(j),i.max(j))) }
+    pub(crate) fn given(&self,i: usize,j: usize) -> bool { self.was_given.contains(&(i.min(j),i.max(j))) }
     /// Whether surfaces `i` and `j`'s meeting was found in closed form (`meeting`), in either order:
     /// its curves lie on both to rounding, as a given meeting's do — not a trace's, known only to the
     /// tolerance over the sine of the surfaces' angle.
-    pub fn closed_form(&self,i: usize,j: usize) -> bool {
+    pub(crate) fn closed_form(&self,i: usize,j: usize) -> bool {
         [(i,j),(j,i)].iter().any(|k| matches!(self.meetings.get(k),Some(Ssi::Curves(c)) if !c.is_empty()))
     }
     /// The curves of surfaces `i` and `j`'s meeting known to rounding: given (`given_curves`), or
     /// found in closed form (`closed_form`); none else.
-    pub fn exact_curves(&self,i: usize,j: usize) -> Vec<Curve> {
+    pub(crate) fn exact_curves(&self,i: usize,j: usize) -> Vec<Curve> {
         if self.given(i,j) { return self.given_curves(i,j) }
         [(i,j),(j,i)].iter().find_map(|k| match self.meetings.get(k) { Some(Ssi::Curves(c)) => Some(c.clone()),_ => None }).unwrap_or_default()
     }
@@ -1289,7 +1289,7 @@ impl Shared {
     /// the tolerance, and the touch there alone over its radius, #994). Any other closed form
     /// meeting in no curve is no knowledge of it: it may leave out a point the two touch at.
     /// `None` where it is traced, or that.
-    pub fn known(&mut self,i: usize,j: usize,tol: f64) -> Option<Met> {
+    pub(crate) fn known(&mut self,i: usize,j: usize,tol: f64) -> Option<Met> {
         if self.given(i,j) { return Some(Met::On(self.given_curves(i,j),self.given_touches(i,j))) }
         match self.meeting(i,j,tol) {
             Ssi::Same => Some(Met::Same),
@@ -1299,7 +1299,7 @@ impl Shared {
         }
     }
     /// The curves given for surfaces `i` and `j`'s meeting (`give`), asked for or not.
-    pub fn given_curves(&self,i: usize,j: usize) -> Vec<Curve> {
+    pub(crate) fn given_curves(&self,i: usize,j: usize) -> Vec<Curve> {
         let key = (i.min(j),i.max(j));
         if let Some(c) = self.given.get(&key) { return c.clone() }
         match self.meetings.get(&(i,j)) { Some(Ssi::Curves(c)) if self.given(i,j) => c.clone(),_ => Vec::new() }
@@ -1320,7 +1320,7 @@ fn unit_or(v: V) -> V { crate::util::space::normalised(v).unwrap_or(v) }
 /// another inside both stretches, each crossing once, the nearest of the polishes landing on it. Each crossing's parameter on `a`, on `b`, and
 /// its point. What `query::crossings_in` leaves (`None`: a spline's or a trace's crossing with
 /// another), found by search, never assumed absent.
-pub fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> Vec<(f64,f64,V)> {
+pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> Vec<(f64,f64,V)> {
     use super::geom::around;
     use crate::util::bvh::{Bounds,Bvh};
     const N: usize = 512;
@@ -1425,7 +1425,7 @@ pub fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> Vec<
 /// other surface whose meeting with the one they lie on it is): `reach` read at seventeen points
 /// along each, the largest — how far apart two of them may stand where they cross and still be
 /// crossing, the farthest any is known.
-pub fn reach_along(curves: &[(&Curve,[f64;2],&Surface)],reach: &dyn Fn(&Surface,V) -> f64) -> f64 {
+pub(crate) fn reach_along(curves: &[(&Curve,[f64;2],&Surface)],reach: &dyn Fn(&Surface,V) -> f64) -> f64 {
     curves.iter().flat_map(|&(c,t,o)| (0..=16).map(move |k| reach(o,c.point(t[0]+(t[1]-t[0])*k as f64/16.))))
         .fold(0.,f64::max)
 }

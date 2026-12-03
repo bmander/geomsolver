@@ -418,7 +418,7 @@ impl Sectioned {
 
     /// The face a section step's tag bounds (`tag`, its meeting bits aside): the recipe node of its
     /// revolution, by name, and its profile edge's name — empty where the profile names none.
-    pub fn face_of(&self,tag: u32) -> Option<(String,String)> {
+    pub(crate) fn face_of(&self,tag: u32) -> Option<(String,String)> {
         let (leaf,l,k) = untag(tag);
         // read from a B-rep, each step's face its own (`of_boundary`): none for the axis
         if !self.faces.is_empty() { return self.faces.get(k).filter(|f| !f.0.is_empty() || !f.1.is_empty()).cloned() }

@@ -23,7 +23,7 @@ pub use writer::Writer;
 /// `solid::exact`): the solid half keyed as `document::operand_primitives` keys it, the face half
 /// as its primitive names it (`pocket` and `near`). A placement renames the solid half and leaves
 /// the face half alone, and neither half may hold it.
-pub const NAMED: char = '\u{1}';
+pub(crate) const NAMED: char = '\u{1}';
 
 /// The key of a face's solid and its own name, as a recipe's build names it (`NAMED`): the whole
 /// name and nothing where it was not built so.
@@ -124,7 +124,7 @@ pub struct StratumKey { made_of: u64,floor: u64 }
 
 impl StratumKey {
     /// Body `n`'s, built to `floor` (mm), each node it reads by `identity`.
-    pub fn of(n: &Body,floor: f64,identity: &dyn Fn(i64) -> u64) -> StratumKey {
+    pub(crate) fn of(n: &Body,floor: f64,identity: &dyn Fn(i64) -> u64) -> StratumKey {
         use std::hash::{Hash,Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for (k,set) in [std::slice::from_ref(&n.stock),&n.on[..],&n.cut[..],&n.bound[..]].into_iter().enumerate() {
@@ -145,17 +145,17 @@ pub struct Strata { by: BTreeMap<StratumKey,std::sync::Arc<Stratum>>,ids: BTreeM
 
 impl Strata {
     /// None made, each node read by its id alone (one recipe's).
-    pub fn new() -> Strata { Strata::default() }
+    pub(crate) fn new() -> Strata { Strata::default() }
     /// None made, each node of `recipe` read by its identity (`identities`).
     pub fn of(recipe: &Recipe) -> Strata { Strata::by(identities(recipe)) }
     /// None made, each node read by `ids` (`identities`).
-    pub fn by(ids: BTreeMap<i64,u64>) -> Strata { Strata {by:BTreeMap::new(),ids} }
+    pub(crate) fn by(ids: BTreeMap<i64,u64>) -> Strata { Strata {by:BTreeMap::new(),ids} }
     /// Node `id`'s identity: as `identities` read it, else its id.
-    pub fn identity(&self,id: i64) -> u64 { self.ids.get(&id).copied().unwrap_or(id as u64) }
+    pub(crate) fn identity(&self,id: i64) -> u64 { self.ids.get(&id).copied().unwrap_or(id as u64) }
     /// What body `n`'s stratum built to `floor` is made of.
     pub fn key(&self,n: &Body,floor: f64) -> StratumKey { StratumKey::of(n,floor,&|x| self.identity(x)) }
     /// The stratum made of `key`, where this build has made it.
-    pub fn get(&self,key: &StratumKey) -> Option<std::sync::Arc<Stratum>> { self.by.get(key).cloned() }
+    pub(crate) fn get(&self,key: &StratumKey) -> Option<std::sync::Arc<Stratum>> { self.by.get(key).cloned() }
     fn insert(&mut self,key: StratumKey,s: std::sync::Arc<Stratum>) { self.by.insert(key,s); }
     /// Whether this build has made body `n`'s stratum to `floor` (none read where none is made).
     fn holds(&self,n: &Body,floor: f64) -> bool { !self.by.is_empty() && self.by.contains_key(&self.key(n,floor)) }
@@ -748,7 +748,7 @@ pub(super) fn refused(why: impl Into<String>) -> KernelError { KernelError::new(
 impl Node {
     /// A ball, where the node is one: a whole revolution of a profile of lines on its axis and arcs
     /// of one circle centred on it (`tol` mm) — its centre and its radius.
-    pub fn ball(&self,tol: f64) -> Result<Option<(V,f64)>,String> {
+    pub(crate) fn ball(&self,tol: f64) -> Result<Option<(V,f64)>,String> {
         use crate::util::space::{cross,norm,scale,sub};
         use super::build::ProfileEdge;
         let &Node::Revolve {ref profile,origin,axis,angle} = self else { return Ok(None) };

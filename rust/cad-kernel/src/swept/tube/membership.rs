@@ -166,7 +166,7 @@ const LINE_READ: f64 = 0.25;
 /// any other — a stretch with both so is not read. Where nothing else covers either
 /// end (`Alone`) the depth is taken clear of nought over the quarter feature — the evidence the
 /// search reads a cell by (`Depth::bound`), here four times finer.
-pub fn crossings(field: &Depth,line: &Line,feature: f64) -> Vec<Crossing> {
+pub(crate) fn crossings(field: &Depth,line: &Line,feature: f64) -> Vec<Crossing> {
     let tol = field.within;
     let at = |s: f64| field.tube.at(field.chart,line.place(s)).map(|p| p.x);
     let [s0,s1] = line.span;

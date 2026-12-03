@@ -72,7 +72,7 @@ impl Run {
         match self { Run::Line => (2,0,0),Run::Round => (1,2,1),Run::Spline {..} => ((len-2)/3,0,2) }
     }
     /// The kind, as a recipe spells it.
-    pub fn kind(&self) -> &'static str { match self { Run::Line => "line",Run::Round => "round",Run::Spline {..} => "spline" } }
+    pub(crate) fn kind(&self) -> &'static str { match self { Run::Line => "line",Run::Round => "round",Run::Spline {..} => "spline" } }
     /// A B-spline edge's curve with poles read off `n` (its own, or their rates: the curve is
     /// linear in its poles where its weights stand still).
     fn spline(&self,n: &[f64]) -> BSpline {
@@ -131,7 +131,7 @@ impl Stations {
     /// piece's own variable): what reads a number as a polynomial (`enclose`).
     pub(crate) fn inverse(&self,j: usize) -> &[[f64;6];6] { &self.inv[j] }
     /// The interval.
-    pub fn span(&self) -> [f64;2] { [self.spans[0][0],self.spans[self.spans.len()-1][1]] }
+    pub(crate) fn span(&self) -> [f64;2] { [self.spans[0][0],self.spans[self.spans.len()-1][1]] }
     /// The piece holding `s`, the end ones taking what lies past them.
     fn piece(&self,s: f64) -> usize { self.spans.partition_point(|sp| sp[1] < s).min(self.spans.len()-1) }
     /// The weights of the six nodes of piece `j` that read a number and its rate at `s` (the
@@ -156,7 +156,7 @@ impl Stations {
         Stations {spans,at,inv:self.inv[js].to_vec()}
     }
     /// Where the surface stops being a polynomial in `s`, strictly inside `[a, b]`: the pieces' joints.
-    pub fn breaks(&self,[a,b]: [f64;2]) -> Vec<f64> {
+    pub(crate) fn breaks(&self,[a,b]: [f64;2]) -> Vec<f64> {
         let (a,b) = (a.min(b),a.max(b));
         self.spans[1..].iter().map(|sp| sp[0]).filter(|&k| k > a && k < b).collect()
     }
@@ -227,24 +227,24 @@ impl Sheet {
         self
     }
     /// Whole-circle walls run round once: `u` periodic with period 1.
-    pub fn period(&self) -> Option<f64> { self.closed.then_some(1.) }
+    pub(crate) fn period(&self) -> Option<f64> { self.closed.then_some(1.) }
     /// A ring's wall runs round its interval: `s` periodic with the interval's length.
     /// The same wall marked as one that may pass within a grid's step of itself (#942 T1d-cube: a
     /// run of a fan that passes back through itself, `swept::general::crossed`), its feet sought
     /// with care (`inverse`).
-    pub fn layered(self) -> Sheet { Sheet {layered:true,..self} }
+    pub(crate) fn layered(self) -> Sheet { Sheet {layered:true,..self} }
     /// Whether the wall is marked as one that may pass within a grid's step of itself.
-    pub fn is_layered(&self) -> bool { self.layered }
-    pub fn ring_period(&self) -> Option<f64> { let [a,b] = self.span(); self.ring.then_some(b-a) }
+    pub(crate) fn is_layered(&self) -> bool { self.layered }
+    pub(crate) fn ring_period(&self) -> Option<f64> { let [a,b] = self.span(); self.ring.then_some(b-a) }
     /// The interval the wall runs over.
     pub fn span(&self) -> [f64;2] { self.stations.span() }
     /// The wall's own size: the diagonal of the box its pieces' boxes fill.
-    pub fn size(&self) -> f64 { self.size }
+    pub(crate) fn size(&self) -> f64 { self.size }
     /// **The wall over a stretch of its interval** (#942 T1d-cube): its pieces over `[s0, s1]`, the
     /// first and last cut short there, each still the polynomial through its own six nodes — the
     /// same wall there to the rounding, and a surface of its own: an edge's fan that passes back
     /// through itself is two of them where it crosses, whose meeting can be read and given.
-    pub fn restricted(&self,[s0,s1]: [f64;2]) -> Result<Sheet,String> {
+    pub(crate) fn restricted(&self,[s0,s1]: [f64;2]) -> Result<Sheet,String> {
         let st = &self.stations;
         let js: Vec<usize> = (0..st.spans.len()).filter(|&j| st.spans[j][1] > s0 && st.spans[j][0] < s1).collect();
         let (Some(&first),Some(&last)) = (js.first(),js.last()) else { return Err("a wall restricted to a stretch it does not run over".into()) };
@@ -271,9 +271,9 @@ impl Sheet {
         })
     }
     /// The edge's numbers at `s`.
-    pub fn numbers(&self,s: f64) -> Vec<f64> { let [n,_] = self.read(s,false); n }
+    pub(crate) fn numbers(&self,s: f64) -> Vec<f64> { let [n,_] = self.read(s,false); n }
     /// The edge with numbers `n` at the fraction `u` of its run: the point, `∂/∂u` and `∂²/∂u²`.
-    pub fn at(&self,n: &[f64],u: f64) -> (V,V,V) { self.run.at(n,u) }
+    pub(crate) fn at(&self,n: &[f64],u: f64) -> (V,V,V) { self.run.at(n,u) }
     /// `∂S/∂s` at `u` where the numbers are `n` and run at `dn`.
     fn rate(&self,n: &[f64],dn: &[f64],u: f64) -> V {
         match self.run {
@@ -307,14 +307,14 @@ impl Sheet {
         self.rate(&n,&dn,u)
     }
     /// `S`, `S_u`, `S_s`.
-    pub fn d1(&self,[u,s]: Uv) -> (V,V,V) {
+    pub(crate) fn d1(&self,[u,s]: Uv) -> (V,V,V) {
         let [n,dn] = self.read(s,true);
         let (x,xu,_) = self.at(&n,u);
         (x,xu,self.rate(&n,&dn,u))
     }
     /// A rail: `S`, `S_s` and `S_ss` along `s` at `u` — the second rate by a central difference of
     /// the first, exact enough for the curvature a sampler reads (as a loft's rail's is).
-    pub fn rail(&self,u: f64,s: f64) -> (V,V,V) {
+    pub(crate) fn rail(&self,u: f64,s: f64) -> (V,V,V) {
         let [a,b] = self.span();
         let h = 1e-5*(b-a);
         let (x,_,d) = self.d1([u,s]);
@@ -322,7 +322,7 @@ impl Sheet {
         (x,d,scale(sub(self.d1([u,hi]).2,self.d1([u,lo]).2),1./(hi-lo)))
     }
     /// A rim: the edge at station `s`, `C`, `C'` and `C''` in `u`.
-    pub fn rim(&self,u: f64,s: f64) -> (V,V,V) { self.at(&self.numbers(s),u) }
+    pub(crate) fn rim(&self,u: f64,s: f64) -> (V,V,V) { self.at(&self.numbers(s),u) }
     /// The point of the wall nearest `p`: Gauss–Newton from the last foot this thread found on it
     /// where that settles near `p` (a mesh asks of one corner after the next) — within a thousandth
     /// of the wall's own size, a layered wall's on `p` itself (`HALF_READ` of that size);
@@ -340,7 +340,7 @@ impl Sheet {
     /// the wall took the last foot's wherever Newton's method stopped within that reach of it (a
     /// rim, the blade's other side), and the same blade that united with its hub at the origin was
     /// refused a metre from it.
-    pub fn inverse(&self,p: V) -> Uv {
+    pub(crate) fn inverse(&self,p: V) -> Uv {
         let key = self as *const Sheet as usize;
         // (a layered wall's last foot trusted only where it settles on `p` itself, its search from
         // the nearest four of the grid; any other's where it settles near `p`, from the nearest one)
@@ -403,7 +403,7 @@ impl Sheet {
     /// step from beside the foot ran along the direction the wall barely moves in, past a run's end,
     /// and was held on its rim — 1.4e-6 off a point of the fan's double curve lying on the wall, and
     /// 6.6e-7 off a vertex, both stepped together and clamped — and faces' loops broke.)
-    pub fn newton(&self,p: V,uv: Uv) -> Uv {
+    pub(crate) fn newton(&self,p: V,uv: Uv) -> Uv {
         let [a,b] = self.span();
         let bound = |u: f64| if self.closed { u } else { u.clamp(0.,1.) };
         let mut uv = [bound(uv[0]),self.held(uv[1])];
@@ -455,7 +455,7 @@ impl Sheet {
         uv
     }
     /// The parameter `s` of the rail at `u` nearest `p`.
-    pub fn rail_inverse(&self,u: f64,p: V) -> f64 {
+    pub(crate) fn rail_inverse(&self,u: f64,p: V) -> f64 {
         let mut best = (f64::INFINITY,0.);
         for sp in &self.stations.spans {
             for j in 0..=4 {
@@ -478,7 +478,7 @@ impl Sheet {
         s
     }
     /// The fraction `u` of the rim at `s` nearest `p`.
-    pub fn rim_inverse(&self,s: f64,p: V) -> f64 {
+    pub(crate) fn rim_inverse(&self,s: f64,p: V) -> f64 {
         let n = &self.numbers(s);
         let mut best = (f64::INFINITY,0.);
         for j in 0..=64 {
@@ -522,7 +522,7 @@ impl Sheet {
     /// A box about the wall over `[s0, s1]`, never smaller (`ranges`): a line's ends' boxes, an
     /// arc's centre's widened by its radius vectors' reach, a B-spline's poles' (it keeps within
     /// their hull, its weights being positive).
-    pub fn bounds(&self,span: [f64;2]) -> Box3 {
+    pub(crate) fn bounds(&self,span: [f64;2]) -> Box3 {
         let r = self.ranges(span);
         let lo = |i: usize| -> V { [r[i][0],r[i+1][0],r[i+2][0]] };
         let hi = |i: usize| -> V { [r[i][1],r[i+1][1],r[i+2][1]] };
@@ -538,7 +538,7 @@ impl Sheet {
         b
     }
     /// A box about the rim at `s` over `[u0, u1]`, never smaller.
-    pub fn rim_bounds(&self,s: f64,[u0,u1]: [f64;2]) -> Box3 {
+    pub(crate) fn rim_bounds(&self,s: f64,[u0,u1]: [f64;2]) -> Box3 {
         let n = &self.numbers(s);
         match self.run {
             Run::Line => hull([u0,u1].map(|u| self.at(n,u).0)),
@@ -553,7 +553,7 @@ impl Sheet {
     /// Where, strictly inside `span` of parameter `k` (0 for `u`, 1 for `s`), the wall stops being
     /// smooth: a B-spline edge's knots (at the fractions of its run the first station reads them
     /// at), and the pieces' joints.
-    pub fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> {
+    pub(crate) fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> {
         if k == 1 { return self.stations.breaks(span) }
         let Run::Spline {..} = self.run else { return Vec::new() };
         let n = &self.nodes[0];
@@ -566,7 +566,7 @@ impl Sheet {
     }
     /// The length over which the wall turns appreciably: an arc's least radius, a B-spline's
     /// sixteenth of its poles' spread, and the least radius of curvature of its rails at the nodes.
-    pub fn feature(&self) -> f64 {
+    pub(crate) fn feature(&self) -> f64 {
         let mut f = f64::INFINITY;
         for n in &self.nodes {
             match self.run {
@@ -589,7 +589,7 @@ impl Sheet {
         let size = distance(self.d1([0.,a]).0,self.d1([1.,b]).0)+distance(self.d1([0.,b]).0,self.d1([1.,a]).0);
         f.min(size.max(f64::MIN_POSITIVE))
     }
-    pub fn moved(&self,m: &Rigid) -> Sheet {
+    pub(crate) fn moved(&self,m: &Rigid) -> Sheet {
         let nodes = self.nodes.iter().map(|n| {
             let (pts,dirs,_) = self.run.shape(n.len());
             let mut out = n.clone();
@@ -874,7 +874,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
 /// Its walls run in walk order, each from its corner to the next's: one round wall alone running
 /// round, or two or more walls, none running round. Refused where the section does not come back
 /// to itself.
-pub fn ring(loop_: &[Wall]) -> Result<Brep,String> {
+pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,String> {
     let m = loop_.len();
     let alone = m == 1 && loop_[0].sheet.closed && matches!(loop_[0].sheet.run,Run::Round);
     if !(alone || m >= 2 && loop_.iter().all(|w| !w.sheet.closed)) {

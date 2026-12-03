@@ -146,7 +146,7 @@ impl Prismatic {
     /// The heights `[lo, hi]` split into slabs at every cap of the tool strictly within them,
     /// lowest first: over each the tool's section is one (or, where a side leans, moves as the side
     /// leans).
-    pub fn split(&self,[lo,hi]: [f64;2]) -> Vec<[f64;2]> {
+    pub(crate) fn split(&self,[lo,hi]: [f64;2]) -> Vec<[f64;2]> {
         let mut planes: Vec<f64> = vec![lo,hi];
         planes.extend(self.caps.iter().copied().filter(|&h| h > lo+SAME && h < hi-SAME));
         planes.sort_by(f64::total_cmp);
@@ -155,7 +155,7 @@ impl Prismatic {
     }
 
     /// The tool's own slabs, between its caps over its whole height (`split`).
-    pub fn slabs(&self) -> Vec<[f64;2]> { self.split(self.span) }
+    pub(crate) fn slabs(&self) -> Vec<[f64;2]> { self.split(self.span) }
 
     /// What the region the section at height `h` (from below or above) sweeps under `path` over
     /// `roll` is read from, the tool's reach the length its tolerances are taken against.
@@ -164,10 +164,10 @@ impl Prismatic {
     }
 
     /// Whether a side leans across height `h`.
-    pub fn leans(&self,h: f64) -> bool { self.leaning.iter().any(|s| h > s[0] && h < s[1]) }
+    pub(crate) fn leans(&self,h: f64) -> bool { self.leaning.iter().any(|s| h > s[0] && h < s[1]) }
 
     /// How far the tool's points reach from the plane's normal through its origin (model units).
-    pub fn reach(&self) -> f64 {
+    pub(crate) fn reach(&self) -> f64 {
         self.tool.vertices.iter().map(|v| { let p = self.plane.page(scale(v.p,1./self.mm)); p[0].dhypot(p[1]) }).fold(0.,f64::max)
     }
 
@@ -176,7 +176,7 @@ impl Prismatic {
     /// tool's B-rep cut by the plane there leaves on it, read from the side below (`below`) or above
     /// — where `h` is a cap's height, the section on that side of it. None where the tool does not
     /// reach `h`.
-    pub fn section(&self,h: f64,below: bool) -> Result<Vec<Vec<Edge>>,String> {
+    pub(crate) fn section(&self,h: f64,below: bool) -> Result<Vec<Vec<Edge>>,String> {
         let key = (h.to_bits(),below);
         if let Some(s) = self.sections.lock().unwrap_or_else(|e| e.into_inner()).get(&key) { return s.clone() }
         let s = self.cut(h,below);
@@ -277,10 +277,10 @@ fn set_end(e: &mut Edge,end: usize,p: P) {
 /// tree by their boxes, so a reading visits only the edges that may be nearest and those the ray
 /// from the point can cross (a pocket's loop is thousands of chords, #721 F1d).
 #[derive(Clone,Debug)]
-pub struct Loops { edges: Vec<Edge>,tree: crate::util::bvh::Bvh<2> }
+pub(crate) struct Loops { edges: Vec<Edge>,tree: crate::util::bvh::Bvh<2> }
 
 impl Loops {
-    pub fn new(loops: &[Vec<Edge>]) -> Loops {
+    pub(crate) fn new(loops: &[Vec<Edge>]) -> Loops {
         let edges: Vec<Edge> = loops.iter().flatten().cloned().collect();
         let tree = crate::util::bvh::Bvh::new(edges.iter().map(|e| { let [lo,hi] = e.boxed(); crate::util::bvh::Bounds {lo,hi} }));
         Loops {edges,tree}
@@ -301,7 +301,7 @@ impl Region for Loops {
 
 /// The normals of tool `b`'s plane faces (millimetres, `mm` a model unit), each once in the faces'
 /// order, whose planes through the tool's middle every one of `poses` keeps (`region::keeps`, P1).
-pub fn kept_normals(b: &Brep,poses: &[Motion],mm: f64) -> Vec<V> {
+pub(crate) fn kept_normals(b: &Brep,poses: &[Motion],mm: f64) -> Vec<V> {
     let (lo,hi) = b.bounds();
     let o = scale(add(lo,hi),0.5/mm);
     let mut normals: Vec<V> = Vec::new();
@@ -313,7 +313,7 @@ pub fn kept_normals(b: &Brep,poses: &[Motion],mm: f64) -> Vec<V> {
 }
 
 /// The section of `loops` as the region reads it: one member, its material their `Loops`.
-pub fn section_of(loops: Vec<Vec<Edge>>) -> Section {
+pub(crate) fn section_of(loops: Vec<Vec<Edge>>) -> Section {
     if loops.is_empty() { return Section::new(vec![None],None) }
     let field = Loops::new(&loops);
     Section::new(vec![Some(loops)],Some(Arc::new(field)))
@@ -340,7 +340,7 @@ pub struct Found { pub plane: Plane,pub slabs: Vec<Slab> }
 /// What a found sweep was read from: the candidates and the kept stretches its regions read, and
 /// the roll's steps.
 #[derive(Clone,Copy,Debug)]
-pub struct Sampled { pub candidates: usize,pub runs: usize,pub steps: usize }
+pub(crate) struct Sampled { pub candidates: usize,pub runs: usize,pub steps: usize }
 
 impl Subtraction {
     /// **Sweep of tool `b`** (millimetres, `mm` a model unit) along `path` over `roll`, read for the
@@ -480,7 +480,7 @@ impl Subtraction {
 
     /// What `found`'s regions were read from: their candidates and kept stretches, and the roll's
     /// steps.
-    pub fn sampled(&self,found: &Found) -> Sampled {
+    pub(crate) fn sampled(&self,found: &Found) -> Sampled {
         let regions = found.slabs.iter().flat_map(|s| s.stations.iter().map(|(_,r)| r));
         let (candidates,runs) = regions.fold((0,0),|(c,k),r| (c+r.read[0],k+r.read[1]));
         let steps = ((self.roll[1]-self.roll[0]).to_degrees()*PER_DEGREE).ceil() as usize;
@@ -494,7 +494,7 @@ fn row(r: super::region::Row) -> Row {
 }
 
 /// How far past the blank's faces a cut through them reaches, as a share of the blank's height.
-pub const PAST: f64 = 1e-3;
+pub(crate) const PAST: f64 = 1e-3;
 
 /// The pad about the blank's shadow a swept region is read within, as a share of the blank's size,
 /// and what a drafted slab grows it by, in turn, until its stations' regions are alike (#612).
@@ -503,9 +503,9 @@ const GROWN: [f64;3] = [1.,5.,25.];
 
 /// How many stations a drafted slab is read at, its ends among them: every other one lofted through,
 /// the rest holding the loft to the fit's bar (`region::lofted`).
-pub const STATIONS: usize = 9;
+pub(crate) const STATIONS: usize = 9;
 
 /// `n` heights from a slab's lower end to its upper, both included.
-pub fn stations(heights: [f64;2],n: usize) -> Vec<f64> {
+pub(crate) fn stations(heights: [f64;2],n: usize) -> Vec<f64> {
     (0..n).map(|k| heights[0]+(heights[1]-heights[0])*k as f64/(n-1) as f64).collect()
 }

@@ -100,14 +100,14 @@ struct Generator { curve: Curve,t: [f64;2],sign: f64 }
 /// generators in the order its loop runs, corner to corner; the span of its ends along the axis
 /// from `centre`; and how far it reaches from the axis.
 #[derive(Clone,Debug)]
-pub struct Thread { centre: V,axis: V,rise: f64,generators: Vec<Generator>,ends: [f64;2],reach: f64 }
+pub(crate) struct Thread { centre: V,axis: V,rise: f64,generators: Vec<Generator>,ends: [f64;2],reach: f64 }
 
 impl Thread {
     /// **The thread `tool` is, read from its B-rep**: every face either a screw's sheet of one
     /// generator (`Surface::Blend` under `Carry::Screw`), all on one line at one rise, or a plane
     /// square to that line (an end); the generators joined end to end into one closed loop, the
     /// thread's section. None for any other tool.
-    pub fn read(tool: &Brep) -> Option<Thread> {
+    pub(crate) fn read(tool: &Brep) -> Option<Thread> {
         // (every face a screw's sheet or a plane, read before the tool's size is: K2 asks this of
         // every tool it is given)
         if !tool.faces.iter().all(|f| match &f.surface {
@@ -257,7 +257,7 @@ impl Thread {
 /// turn (`path`, its pose `O(t)⁻¹ · slide(t δ)`), the twists it moves the tool by at the roll's two
 /// ends (`n · V` affine between them), the roll between the period's copies (`step`, `L/δ`) and how
 /// many distinct copies the observer's turn makes of one (`copies`).
-pub struct Rack { path: Trajectory,observer: Screw,ends: [(f64,Twist);2],step: f64,copies: usize,
+pub(crate) struct Rack { path: Trajectory,observer: Screw,ends: [(f64,Twist);2],step: f64,copies: usize,
     /// How fast a point of the slid endless thread moves along the axis against the thread's ends:
     /// the screw's turn read as a slide, less its own advance, which carries the ends with it.
     along: f64 }
@@ -266,7 +266,7 @@ impl Rack {
     /// The rack `path` is to `thread` over `roll`: `path` a screw about the thread's line seen from
     /// a turn, the roll whole turns of that turn and whole leads of the slide the screw is to the
     /// thread, the slide moving the thread. None for any other motion.
-    pub fn read(thread: &Thread,path: &Trajectory,roll: [f64;2]) -> Result<Option<Rack>,Unbuilt> {
+    pub(crate) fn read(thread: &Thread,path: &Trajectory,roll: [f64;2]) -> Result<Option<Rack>,Unbuilt> {
         let Trajectory::Relative {source,observer} = path else { return Ok(None) };
         let (Trajectory::Twist(s),Trajectory::Twist(o)) = (&**source,&**observer) else { return Ok(None) };
         let eps = 1e-9*(1.+norm(thread.centre)+thread.reach);

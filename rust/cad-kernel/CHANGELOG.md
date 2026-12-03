@@ -8,6 +8,23 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A public surface decided** (#1078). **Breaking:** what a stranger builds on is re-exported
+  from the crate's root — the B-rep (`Brep`, `Face`, `Edge`, …), geometry (`Surface`, `Curve`,
+  `Frame`, `BSpline`, `Net`, `Affine`, …), the builders (`prism`, `revolve`, `sphere`, …), the
+  Booleans (`combined`, `Op`), sewing, rounds, offsets, measures, the mesh, trajectories and the
+  solid graph (`Solid`) — and from the root's namespaces `region` (`planar` and `corners`),
+  `sweeps` (`swept`'s sweeps and canals), `exchange` (`step::write`, `step_read::read`), `space`
+  and `plane` (vectors); `build::offset` is `offset_profile` there. Every module is
+  `#[doc(hidden)]`: its paths still compile, but they are not the surface, semver does not hold
+  them, and any release may move them. Some 550 functions no caller outside the crate names are
+  `pub(crate)` now, and the few that no one named at all are gone (`UvMap::is_identity`,
+  `Complex::solids`, `Surface::axis`, `Pipe::spine`, `Screwed::rate`, `rings::fitted_unborn` and
+  `stretch_point`, the swept tool's `placed`, `depth`, `patches`, `edges` and `creases`,
+  `Tube::stretched`, `Screw::moved`, `Json::num`, `space::stable_normal` and four of `Grid`'s and
+  `PackedGrid`'s methods). The surface is listed item by item in `api.txt`, which CI holds equal
+  to the crate (`scripts/cad-kernel-api.py`, in geomsolver), and a release that changes no line
+  of it is a patch release.
+
 - **A writer's rules in the plan** (#1068 G4, `recipe::plan::Rules`, `Plan::rules`): a graph's
   writer brings rules that read what the kernel is not handed, asked of a planned body with nothing
   put on it and no late term before the kernel's own: they answer its stock and the cuts they take

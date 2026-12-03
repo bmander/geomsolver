@@ -714,7 +714,7 @@ pub(crate) fn united_path(path: &Trajectory) -> bool {
 /// asked within — its box, its size, a bound on its reach from a line and the span along that line
 /// its box holds. A B-rep reaches as its material does; a request's region as the least of its
 /// bounds (`recipe::plan::Region`).
-pub trait Reaches {
+pub(crate) trait Reaches {
     fn bounds(&self) -> crate::geom::Box3;
     fn size(&self) -> f64;
     /// A bound on how far it reaches from the line through `o` along the unit `z`.
@@ -1266,7 +1266,7 @@ fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &
 /// (#780 L3): the tool a convex solid of revolution whose contact reads round the pencil at a few
 /// instants and whose centre's path comes back nowhere (`patches::admits`), read before anything is
 /// built, as `reads` reads a constant twist's.
-pub fn reads_general(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<(),Unbuilt> {
+pub(crate) fn reads_general(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<(),Unbuilt> {
     if path.screw().is_some() { return Err(Unbuilt::Motion) }
     super::patches::admits(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])])
 }

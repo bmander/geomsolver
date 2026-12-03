@@ -1,0 +1,923 @@
+# The public surface of cad-kernel, one item a line: what scripts/cad-kernel-api.py
+# reads of the crate's documentation.  CI fails where this is not the surface, so
+# a new `pub` is a decision made here, and a release that changes no line is a
+# patch.
+const cad_kernel::Affine::IDENTITY: Affine
+const cad_kernel::Frame::WORLD: Frame
+const cad_kernel::Interval::ONE: Self
+const cad_kernel::Interval::ZERO: Self
+const cad_kernel::NODES: [f64; 6]
+enum cad_kernel::Carry
+enum cad_kernel::Curve
+enum cad_kernel::EdgeCurve
+enum cad_kernel::IntervalError
+enum cad_kernel::Join
+enum cad_kernel::Kind
+enum cad_kernel::Mode
+enum cad_kernel::Op
+enum cad_kernel::Parametrization
+enum cad_kernel::Pcurve
+enum cad_kernel::Place
+enum cad_kernel::ProfileEdge
+enum cad_kernel::Run
+enum cad_kernel::Side
+enum cad_kernel::Surface
+enum cad_kernel::Trajectory
+enum cad_kernel::Unbuilt
+enum cad_kernel::Why
+enum cad_kernel::exchange::Fit
+enum cad_kernel::exchange::Why
+enum cad_kernel::region::Carrier
+enum cad_kernel::region::Leg
+enum cad_kernel::region::Op
+enum cad_kernel::region::Seg
+enum cad_kernel::sweeps::Why
+field cad_kernel::Affine.m: [[f64; 3]; 3]
+field cad_kernel::Affine.t: V
+field cad_kernel::Along.. (private fields)
+field cad_kernel::BSpline.degree: usize
+field cad_kernel::BSpline.knots: Vec<f64>
+field cad_kernel::BSpline.periodic: bool
+field cad_kernel::BSpline.poles: Vec<V>
+field cad_kernel::BSpline.weights: Option<Vec<f64>>
+field cad_kernel::Brep.edges: Vec<Edge>
+field cad_kernel::Brep.faces: Vec<Face>
+field cad_kernel::Brep.given: Vec<Given>
+field cad_kernel::Brep.vertices: Vec<Vertex>
+field cad_kernel::Coedge.edge: u32
+field cad_kernel::Coedge.pcurve: Pcurve
+field cad_kernel::Coedge.reversed: bool
+field cad_kernel::Edge.curve: EdgeCurve
+field cad_kernel::Edge.t: [f64; 2]
+field cad_kernel::Edge.tol: f64
+field cad_kernel::Edge.v: [u32; 2]
+field cad_kernel::Face.loops: Vec<Vec<Coedge>>
+field cad_kernel::Face.name: String
+field cad_kernel::Face.reversed: bool
+field cad_kernel::Face.surface: Surface
+field cad_kernel::FamilyWall.closed: bool
+field cad_kernel::FamilyWall.name: String
+field cad_kernel::FamilyWall.nodes: Vec<Vec<f64>>
+field cad_kernel::FamilyWall.run: Run
+field cad_kernel::Frame.o: V
+field cad_kernel::Frame.x: V
+field cad_kernel::Frame.y: V
+field cad_kernel::Frame.z: V
+field cad_kernel::Interval.. (private fields)
+field cad_kernel::KernelError.kind: Kind
+field cad_kernel::KernelError.msg: String
+field cad_kernel::Known.. (private fields)
+field cad_kernel::Located.. (private fields)
+field cad_kernel::Located.b: Cow<'a, Brep>
+field cad_kernel::Located.tol: f64
+field cad_kernel::Mesh.of: Vec<u32>
+field cad_kernel::Mesh.pts: Vec<V>
+field cad_kernel::Mesh.sag: f64
+field cad_kernel::Mesh.tris: Vec<[u32; 3]>
+field cad_kernel::Mesh.turned: usize
+field cad_kernel::Motion.. (private fields)
+field cad_kernel::Net.du: usize
+field cad_kernel::Net.dv: usize
+field cad_kernel::Net.poles: Vec<Vec<V>>
+field cad_kernel::Net.uknots: Vec<f64>
+field cad_kernel::Net.vknots: Vec<f64>
+field cad_kernel::Net.weights: Option<Vec<Vec<f64>>>
+field cad_kernel::Piece.over: [f64; 2]
+field cad_kernel::Piece.path: Trajectory
+field cad_kernel::Pose.p: [f64; 3]
+field cad_kernel::Pose.r: [[f64; 3]; 3]
+field cad_kernel::Profile.loops: Vec<Vec<ProfileEdge>>
+field cad_kernel::Profile.names: Vec<Vec<String>>
+field cad_kernel::Profile.normal: V
+field cad_kernel::Profile.origin: V
+field cad_kernel::Refusal.called: String
+field cad_kernel::Refusal.node: i64
+field cad_kernel::Refusal.why: Why
+field cad_kernel::Rigid.r: [[f64; 3]; 3]
+field cad_kernel::Rigid.t: V
+field cad_kernel::Rolled.chain: Vec<usize>
+field cad_kernel::Rolled.concave: bool
+field cad_kernel::Rolled.contacts: [BSpline; 2]
+field cad_kernel::Rolled.piece: Brep
+field cad_kernel::Rolled.r: f64
+field cad_kernel::Rolled.reach: f64
+field cad_kernel::Rolled.spine: BSpline
+field cad_kernel::Rolled.trims: Vec<Trim>
+field cad_kernel::Screw.advance: f64
+field cad_kernel::Screw.axis: [f64; 3]
+field cad_kernel::Screw.origin: [f64; 3]
+field cad_kernel::Screw.ratio: f64
+field cad_kernel::Sheet.. (private fields)
+field cad_kernel::Sheet.closed: bool
+field cad_kernel::Sheet.nodes: Vec<Vec<f64>>
+field cad_kernel::Sheet.run: Run
+field cad_kernel::Sheet.stations: Arc<Stations>
+field cad_kernel::Stations.. (private fields)
+field cad_kernel::Stations.at: Vec<[f64; 6]>
+field cad_kernel::Stations.spans: Vec<[f64; 2]>
+field cad_kernel::Stretch.origin: [f64; 3]
+field cad_kernel::Stretch.point: [Interval; 3]
+field cad_kernel::Stretch.speed: f64
+field cad_kernel::Stretch.spin: f64
+field cad_kernel::Stretch.turn: [[Interval; 3]; 3]
+field cad_kernel::Twist.omega: [f64; 3]
+field cad_kernel::Twist.v0: [f64; 3]
+field cad_kernel::Vertex.p: V
+field cad_kernel::Vertex.tol: f64
+field cad_kernel::Wall.name: String
+field cad_kernel::Wall.sheet: Arc<Sheet>
+field cad_kernel::exchange::Context.angle: f64
+field cad_kernel::exchange::Context.entity: u32
+field cad_kernel::exchange::Context.length: f64
+field cad_kernel::exchange::Context.uncertainty: Option<f64>
+field cad_kernel::exchange::Given.brep: Brep
+field cad_kernel::exchange::Given.context: Context
+field cad_kernel::exchange::Given.edges: Vec<u32>
+field cad_kernel::exchange::Given.entity: u32
+field cad_kernel::exchange::Given.faces: Vec<u32>
+field cad_kernel::exchange::Given.name: String
+field cad_kernel::exchange::Given.vertices: Vec<u32>
+field cad_kernel::exchange::Refusal.entity: Option<u32>
+field cad_kernel::exchange::Refusal.msg: String
+field cad_kernel::exchange::Refusal.why: Why
+field cad_kernel::region::Chart.beta: f64
+field cad_kernel::region::Chart.delta2: f64
+field cad_kernel::region::Chart.shift: f64
+field cad_kernel::region::Chart.sign: f64
+field cad_kernel::region::Region.loops: Vec<Vec<Step>>
+field cad_kernel::region::Step.chart: Option<Chart>
+field cad_kernel::region::Step.seg: Seg
+field cad_kernel::region::Step.tag: u32
+field cad_kernel::sweeps::Tube.centre: [f64; 3]
+field cad_kernel::sweeps::Tube.radius: f64
+field cad_kernel::sweeps::Tube.spine: Spine
+fn cad_kernel::Affine::det(&self) -> f64
+fn cad_kernel::Affine::inverse(&self) -> Affine
+fn cad_kernel::Affine::new(m: [[f64; 3]; 3], t: V) -> Result<Affine, String>
+fn cad_kernel::Affine::normal(&self, n: V) -> V
+fn cad_kernel::Affine::of_rigid(r: &Rigid) -> Affine
+fn cad_kernel::Affine::point(&self, p: V) -> V
+fn cad_kernel::Affine::similarity(&self) -> Option<(f64, Rigid, bool)>
+fn cad_kernel::Affine::stretch(f: &Frame, s: [f64; 3]) -> Result<Affine, String>
+fn cad_kernel::Affine::stretches(&self) -> [f64; 3]
+fn cad_kernel::Affine::then(&self, next: &Affine) -> Affine
+fn cad_kernel::Affine::vector(&self, v: V) -> V
+fn cad_kernel::Along::from(guide: G, home: f64, frenet: bool, name: impl Into<String>) -> Result<Along<G>, KernelError>
+fn cad_kernel::Along::guide(&self) -> &G
+fn cad_kernel::Along::new(curve: BSpline) -> Result<Along, KernelError>
+fn cad_kernel::BSpline::breaks(&self, [a, b]: [f64; 2]) -> Vec<f64>
+fn cad_kernel::BSpline::d1(&self, t: f64) -> (V, V)
+fn cad_kernel::BSpline::d2(&self, t: f64) -> (V, V, V)
+fn cad_kernel::BSpline::derivative_bounds(&self) -> Option<[f64; 2]>
+fn cad_kernel::BSpline::domain(&self) -> [f64; 2]
+fn cad_kernel::BSpline::elevated(&self, by: usize) -> Result<BSpline, String>
+fn cad_kernel::BSpline::is_rational(&self) -> bool
+fn cad_kernel::BSpline::looped(&self) -> Option<BSpline>
+fn cad_kernel::BSpline::new(degree: usize, knots: Vec<f64>, poles: Vec<V>) -> Result<BSpline, String>
+fn cad_kernel::BSpline::point(&self, t: f64) -> V
+fn cad_kernel::BSpline::rational(degree: usize, knots: Vec<f64>, poles: Vec<V>, weights: Vec<f64>) -> Result<BSpline, String>
+fn cad_kernel::BSpline::reversed(&self) -> BSpline
+fn cad_kernel::BSpline::segment(&self, [a, b]: [f64; 2]) -> BSpline
+fn cad_kernel::BSpline::unrolled(&self, [a, b]: [f64; 2]) -> BSpline
+fn cad_kernel::BSpline::width(&self) -> f64
+fn cad_kernel::BSpline::with_knot(&self, t: f64) -> BSpline
+fn cad_kernel::Brep::bounds(&self) -> Box3
+fn cad_kernel::Brep::check(&self, tol: f64) -> Result<(), KernelError>
+fn cad_kernel::Brep::close_poles(&mut self)
+fn cad_kernel::Brep::compacted(self) -> Brep
+fn cad_kernel::Brep::edge(&mut self, curve: EdgeCurve, t: [f64; 2], v: [u32; 2]) -> u32
+fn cad_kernel::Brep::edge_bounds(&self) -> Box3
+fn cad_kernel::Brep::join(&mut self, other: &Brep)
+fn cad_kernel::Brep::joined(&self, other: &Brep) -> Brep
+fn cad_kernel::Brep::mapped(&self, a: &Affine) -> Brep
+fn cad_kernel::Brep::measure_tolerances(&mut self)
+fn cad_kernel::Brep::misfits(&self, tol: f64) -> Vec<(String, f64, f64)>
+fn cad_kernel::Brep::moved(&self, m: &Rigid) -> Brep
+fn cad_kernel::Brep::pinches(&self) -> Vec<V>
+fn cad_kernel::Brep::reflected(&self, m: &Rigid) -> Result<Brep, String>
+fn cad_kernel::Brep::self_touching(&self, tol: f64) -> Vec<[V; 2]>
+fn cad_kernel::Brep::self_touching_edges(&self, tol: f64) -> Vec<[u32; 2]>
+fn cad_kernel::Brep::size(&self) -> f64
+fn cad_kernel::Brep::standing(&self, fi: usize, u: &Coedge) -> f64
+fn cad_kernel::Brep::turned(&self, fi: usize, li: usize, tol: f64) -> Option<f64>
+fn cad_kernel::Brep::uses(&self) -> Vec<Vec<(usize, usize, usize)>>
+fn cad_kernel::Brep::uv_ends(&self, face: &Face, c: &Coedge) -> [[f64; 2]; 2]
+fn cad_kernel::Brep::vertex(&mut self, p: V) -> u32
+fn cad_kernel::Carry::at(&self, p: V, v: f64) -> V
+fn cad_kernel::Curve::bounds(&self, [t0, t1]: [f64; 2]) -> Box3
+fn cad_kernel::Curve::breaks(&self, [a, b]: [f64; 2]) -> Vec<f64>
+fn cad_kernel::Curve::d1(&self, t: f64) -> (V, V)
+fn cad_kernel::Curve::d2(&self, t: f64) -> (V, V, V)
+fn cad_kernel::Curve::exact_span(&self) -> Option<[f64; 2]>
+fn cad_kernel::Curve::inverse(&self, p: V) -> f64
+fn cad_kernel::Curve::kind(&self) -> &'static str
+fn cad_kernel::Curve::mapped(&self, a: &Affine) -> (Curve, [f64; 2])
+fn cad_kernel::Curve::moved(&self, m: &Rigid) -> Curve
+fn cad_kernel::Curve::period(&self) -> Option<f64>
+fn cad_kernel::Curve::point(&self, t: f64) -> V
+fn cad_kernel::Curve::speed(&self) -> f64
+fn cad_kernel::Curve::tangent(&self, t: f64) -> V
+fn cad_kernel::Edge::closed(&self) -> bool
+fn cad_kernel::Edge::point(&self, t: f64, vertices: &[Vertex]) -> V
+fn cad_kernel::EdgeCurve::kind(&self) -> &'static str
+fn cad_kernel::Face::outward(&self, p: V) -> Option<V>
+fn cad_kernel::Face::outward_gradient(&self, p: V) -> V
+fn cad_kernel::Face::seams(&self) -> BTreeSet<u32>
+fn cad_kernel::Frame::about(o: V, z: V) -> Frame
+fn cad_kernel::Frame::at(&self, l: V) -> V
+fn cad_kernel::Frame::dir(&self, l: V) -> V
+fn cad_kernel::Frame::dir_local(&self, d: V) -> V
+fn cad_kernel::Frame::local(&self, p: V) -> V
+fn cad_kernel::Frame::moved(&self, m: &Rigid) -> Frame
+fn cad_kernel::Frame::new(o: V, z: V, x: V) -> Frame
+fn cad_kernel::Frame::placing(&self) -> Rigid
+fn cad_kernel::Frame::unplacing(&self) -> Rigid
+fn cad_kernel::Guide::derivative_bounds(&self) -> Option<[f64; 2]>
+fn cad_kernel::Guide::domain(&self) -> [f64; 2]
+fn cad_kernel::Guide::jet(&self, u: f64, third: bool) -> Result<[[f64; 3]; 4], KernelError>
+fn cad_kernel::Guide::spline(&self) -> Option<&BSpline>
+fn cad_kernel::Interval::add(self, b: Self) -> Result<Self, Error>
+fn cad_kernel::Interval::bounds(self) -> [f64; 2]
+fn cad_kernel::Interval::contains(self, x: f64) -> bool
+fn cad_kernel::Interval::div(self, b: Self) -> Result<Self, Error>
+fn cad_kernel::Interval::mid(self) -> f64
+fn cad_kernel::Interval::mul(self, b: Self) -> Result<Self, Error>
+fn cad_kernel::Interval::neg(self) -> Self
+fn cad_kernel::Interval::new(lo: f64, hi: f64) -> Result<Self, Error>
+fn cad_kernel::Interval::point(x: f64) -> Result<Self, Error>
+fn cad_kernel::Interval::sin_cos(self) -> Result<(Self, Self), Error>
+fn cad_kernel::Interval::sin_cos_periodic(self) -> Result<(Self, Self), Error>
+fn cad_kernel::Interval::sqrt(self) -> Result<Self, Error>
+fn cad_kernel::Interval::square(self) -> Result<Self, Error>
+fn cad_kernel::Interval::sub(self, b: Self) -> Result<Self, Error>
+fn cad_kernel::KernelError::new(kind: Kind, msg: impl Into<String>) -> KernelError
+fn cad_kernel::Located::edge_gap(&self, e: u32, p: V) -> f64
+fn cad_kernel::Located::face_box(&self, fi: usize) -> ([f64; 3], [f64; 3])
+fn cad_kernel::Located::face_clear(&self, fi: usize, p: V, r: f64) -> bool
+fn cad_kernel::Located::face_gap(&self, fi: usize, p: V) -> f64
+fn cad_kernel::Located::face_place(&self, fi: usize, p: V) -> Place
+fn cad_kernel::Located::holds_parameters(&self, fi: usize, uv: [f64; 2]) -> bool
+fn cad_kernel::Located::nearest(&self, e: u32, p: V) -> (f64, f64)
+fn cad_kernel::Located::new(b: &'a Brep, tol: f64) -> Located<'a>
+fn cad_kernel::Located::owned(b: Brep, tol: f64) -> Located<'static>
+fn cad_kernel::Located::parameter_box(&self, fi: usize) -> [[f64; 2]; 2]
+fn cad_kernel::Located::read_surface(&self, fi: usize) -> &Surface
+fn cad_kernel::Located::solid_place(&self, p: V) -> Place
+fn cad_kernel::Located::uv(&self, fi: usize, p: V) -> [f64; 2]
+fn cad_kernel::Mesh::triangles(&self) -> Vec<f64>
+fn cad_kernel::Mode::asked() -> Mode
+fn cad_kernel::Motion::identity() -> Self
+fn cad_kernel::Motion::inverse(self) -> Self
+fn cad_kernel::Motion::of_parts(r: [[f64; 3]; 3], dr: [[f64; 3]; 3], p: [f64; 3], dp: [f64; 3]) -> Self
+fn cad_kernel::Motion::point(self, p: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Motion::rotation(axis: [f64; 3], angle: f64, rate: f64) -> Result<Self, Error>
+fn cad_kernel::Motion::then(self, next: Self) -> Self
+fn cad_kernel::Motion::translation(offset: [f64; 3], velocity: [f64; 3]) -> Result<Self, Error>
+fn cad_kernel::Motion::vector(self, v: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Motion::velocity(self, p: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Net::check(&self) -> Result<(), String>
+fn cad_kernel::Net::column(&self, j: usize) -> BSpline
+fn cad_kernel::Net::d1(&self, u: f64, v: f64) -> (V, V, V)
+fn cad_kernel::Net::d2(&self, u: f64, v: f64) -> [V; 6]
+fn cad_kernel::Net::d2_continued(&self, u: f64, v: f64) -> [V; 6]
+fn cad_kernel::Net::domain(&self) -> [[f64; 2]; 2]
+fn cad_kernel::Net::extended(&self, k: usize, high: bool, by: f64) -> Option<Net>
+fn cad_kernel::Net::is_rational(&self) -> bool
+fn cad_kernel::Net::joined_u(&self, next: &Net, tol: f64) -> Option<Net>
+fn cad_kernel::Net::kinks(&self, k: usize) -> Vec<f64>
+fn cad_kernel::Net::point(&self, u: f64, v: f64) -> V
+fn cad_kernel::Net::row(&self, i: usize) -> BSpline
+fn cad_kernel::Net::segment(&self, [u0, u1]: [f64; 2], [v0, v1]: [f64; 2]) -> Net
+fn cad_kernel::Operand::in_hand(&self) -> Option<&Brep>
+fn cad_kernel::Operand::node(&self) -> Solid
+fn cad_kernel::Pace::enclose(&self, roll: Interval) -> Result<[Interval; 2], IntervalError>
+fn cad_kernel::Pace::jet(&self, t: f64) -> Result<[f64; 2], KernelError>
+fn cad_kernel::Pace::range(&self, roll: [f64; 2]) -> Result<[f64; 2], KernelError>
+fn cad_kernel::Pace::value(&self, t: f64) -> Result<f64, KernelError>
+fn cad_kernel::Path::along(&self) -> Option<(BSpline, f64, bool, String)>
+fn cad_kernel::Path::at(&self, t: f64) -> Result<Motion, KernelError>
+fn cad_kernel::Path::pose(&self, t: f64) -> Result<Pose, KernelError>
+fn cad_kernel::Path::speed_over(&self, b: [Interval; 3], lo: f64, hi: f64, g: &Stretch) -> Result<Interval, IntervalError>
+fn cad_kernel::Path::stretch(&self, a: f64, b: f64) -> Option<Stretch>
+fn cad_kernel::Pcurve::at(&self, t: f64, edge: &Edge, surface: &Surface, vertices: &[Vertex]) -> [f64; 2]
+fn cad_kernel::Pcurve::at_and_derivative_from(&self, t: f64, edge: &Edge, surface: &Surface, vertices: &[Vertex], seed: Option<[f64; 2]>) -> ([f64; 2], [f64; 2])
+fn cad_kernel::Pcurve::derivative(&self, t: f64, edge: &Edge, surface: &Surface, vertices: &[Vertex]) -> [f64; 2]
+fn cad_kernel::Pieces::pieces(&self) -> &[Piece]
+fn cad_kernel::Pose::gradient(&self, g: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Pose::inverse(self) -> Pose
+fn cad_kernel::Pose::point(&self, x: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Pose::then(self, next: Pose) -> Pose
+fn cad_kernel::Pose::vector(&self, v: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Profile::moved(&self, m: &Rigid) -> Profile
+fn cad_kernel::Rigid::from_rows(m: &[f64]) -> Rigid
+fn cad_kernel::Rigid::identity() -> Rigid
+fn cad_kernel::Rigid::inverse(&self) -> Rigid
+fn cad_kernel::Rigid::point(&self, p: V) -> V
+fn cad_kernel::Rigid::then(&self, next: &Rigid) -> Rigid
+fn cad_kernel::Rigid::turn(o: V, a: V, angle: f64) -> Rigid
+fn cad_kernel::Rigid::vector(&self, v: V) -> V
+fn cad_kernel::Run::at(&self, n: &[f64], u: f64) -> (V, V, V)
+fn cad_kernel::Run::shape(&self, len: usize) -> (usize, usize, usize)
+fn cad_kernel::Screw::angle(&self, p: [f64; 3]) -> f64
+fn cad_kernel::Screw::at(&self, t: f64) -> Result<Motion, Error>
+fn cad_kernel::Screw::carry(&self, p: [f64; 3], t: f64) -> [f64; 3]
+fn cad_kernel::Screw::extent(&self, lo: [f64; 3], hi: [f64; 3], back: Motion) -> ([f64; 2], f64)
+fn cad_kernel::Screw::height(&self, p: [f64; 3]) -> f64
+fn cad_kernel::Screw::is_slide(&self) -> bool
+fn cad_kernel::Screw::is_turn(&self) -> bool
+fn cad_kernel::Screw::kind(&self) -> &'static str
+fn cad_kernel::Screw::passing(&self, p: [f64; 3], [lo, hi]: [f64; 2]) -> Option<[f64; 2]>
+fn cad_kernel::Screw::period(&self) -> f64
+fn cad_kernel::Screw::pose(&self, t: f64) -> Pose
+fn cad_kernel::Screw::station(&self, p: [f64; 3]) -> f64
+fn cad_kernel::Screw::time_to(&self, p: [f64; 3], height: f64) -> f64
+fn cad_kernel::Screw::time_to_station(&self, p: [f64; 3], station: f64, near: f64) -> f64
+fn cad_kernel::Screw::twist(&self) -> Twist
+fn cad_kernel::Screw::velocity(&self, p: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Sheet::new(run: Run, stations: Arc<Stations>, nodes: Vec<Vec<f64>>, closed: bool) -> Result<Sheet, String>
+fn cad_kernel::Sheet::span(&self) -> [f64; 2]
+fn cad_kernel::Solid::block(lo: V, hi: V) -> Solid
+fn cad_kernel::Solid::brep(&self) -> Option<&Brep>
+fn cad_kernel::Solid::built(&self) -> Result<Brep, Refusal>
+fn cad_kernel::Solid::built_in(&self, mode: Mode) -> Result<Brep, Refusal>
+fn cad_kernel::Solid::canal(c: V, r: f64, origin: V, axis: V, angle: f64, advance: f64, name: &str) -> Solid
+fn cad_kernel::Solid::combined(&self, other: &Solid, op: Op, tol: f64) -> Solid
+fn cad_kernel::Solid::common(&self, other: &Solid, tol: f64) -> Solid
+fn cad_kernel::Solid::cut(&self, other: &Solid, tol: f64) -> Solid
+fn cad_kernel::Solid::leaf(b: Brep) -> Solid
+fn cad_kernel::Solid::moved(&self, by: &Rigid) -> Solid
+fn cad_kernel::Solid::named(self, name: impl Into<String>) -> Solid
+fn cad_kernel::Solid::primitive(what: &'static str, build: impl Fn() -> Result<Brep, KernelError> + Send + Sync + 'static) -> Solid
+fn cad_kernel::Solid::prism(p: &Profile, from: f64, to: f64) -> Solid
+fn cad_kernel::Solid::revolve(p: &Profile, origin: V, axis: V, angle: f64) -> Solid
+fn cad_kernel::Solid::sphere(c: V, axis: V, r: f64) -> Solid
+fn cad_kernel::Solid::swept(tool: &Solid, path: &Trajectory, roll: [f64; 2], tol: f64) -> Result<Solid, Unbuilt>
+fn cad_kernel::Solid::swept_at(tool: &Solid, path: &Trajectory, roll: [f64; 2], bar: Option<f64>, tol: f64) -> Result<Solid, Unbuilt>
+fn cad_kernel::Solid::union(&self, other: &Solid, tol: f64) -> Solid
+fn cad_kernel::Stations::new(spans: Vec<[f64; 2]>, at: Vec<[f64; 6]>) -> Result<Stations, String>
+fn cad_kernel::Stretch::speed_of(&self, b: [Interval; 3]) -> Result<Interval, IntervalError>
+fn cad_kernel::Surface::bounds_over(&self, range: impl FnOnce() -> [[f64; 2]; 2]) -> Box3
+fn cad_kernel::Surface::breaks(&self, k: usize, span: [f64; 2]) -> Vec<f64>
+fn cad_kernel::Surface::contact_along(&self, a: [f64; 2], b: [f64; 2], twist: &Twist, samples: usize, width: f64) -> Vec<f64>
+fn cad_kernel::Surface::d1(&self, [u, v]: [f64; 2]) -> (V, V, V)
+fn cad_kernel::Surface::feature(&self) -> f64
+fn cad_kernel::Surface::feature_within(&self, lo: V, hi: V) -> f64
+fn cad_kernel::Surface::frame(&self) -> &Frame
+fn cad_kernel::Surface::gradient(&self, p: V) -> V
+fn cad_kernel::Surface::has_offset(&self) -> bool
+fn cad_kernel::Surface::has_parallel(&self) -> bool
+fn cad_kernel::Surface::implicit(&self, p: V) -> f64
+fn cad_kernel::Surface::inverse(&self, p: V) -> [f64; 2]
+fn cad_kernel::Surface::inverse_near(&self, p: V, hint: [f64; 2]) -> [f64; 2]
+fn cad_kernel::Surface::kind(&self) -> &'static str
+fn cad_kernel::Surface::moved(&self, m: &Rigid) -> Surface
+fn cad_kernel::Surface::nearest_foot(&self) -> bool
+fn cad_kernel::Surface::normal(&self, uv: [f64; 2]) -> Option<V>
+fn cad_kernel::Surface::normal_moved(&self, d: f64) -> Option<Surface>
+fn cad_kernel::Surface::normal_velocity(&self, uv: [f64; 2], twist: &Twist) -> Option<f64>
+fn cad_kernel::Surface::parallel(&self, d: f64, tol: f64) -> Option<Offset>
+fn cad_kernel::Surface::periods(&self) -> [Option<f64>; 2]
+fn cad_kernel::Surface::plane_contact(&self, twist: &Twist) -> Option<[f64; 3]>
+fn cad_kernel::Surface::point(&self, uv: [f64; 2]) -> V
+fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
+fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
+fn cad_kernel::Trajectory::at(&self, t: f64) -> Result<Motion, KernelError>
+fn cad_kernel::Trajectory::inverse_point_acceleration_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
+fn cad_kernel::Trajectory::inverse_point_speed_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
+fn cad_kernel::Trajectory::inverse_point_speed_bound_over(&self, point: [Interval; 3], domain: Interval) -> Result<f64, IntervalError>
+fn cad_kernel::Trajectory::pieces(pieces: Vec<Piece>, tolerance: f64, reach: f64) -> Result<Trajectory, KernelError>
+fn cad_kernel::Trajectory::pose(&self, t: f64) -> Result<Pose, KernelError>
+fn cad_kernel::Trajectory::scaled(&self, k: f64) -> Trajectory
+fn cad_kernel::Trajectory::screw(&self) -> Option<Screw>
+fn cad_kernel::Trajectory::unpaced(&self, roll: [f64; 2]) -> Result<(&Trajectory, [f64; 2]), KernelError>
+fn cad_kernel::Twist::axis(&self) -> Option<([f64; 3], [f64; 3], f64)>
+fn cad_kernel::Twist::body(m: Motion) -> Twist
+fn cad_kernel::Twist::spatial(m: Motion) -> Twist
+fn cad_kernel::Twist::velocity(&self, x: [f64; 3]) -> [f64; 3]
+fn cad_kernel::arc(f: &Frame, r: f64, [a0, a1]: [f64; 2]) -> BSpline
+fn cad_kernel::area(b: &Brep, f: &Face) -> f64
+fn cad_kernel::ball_section(f: &Frame, r: f64) -> Profile
+fn cad_kernel::block(lo: V, hi: V) -> Result<Brep, String>
+fn cad_kernel::canal(c: V, r: f64, origin: V, axis: V, angle: f64, advance: f64, name: &str) -> Result<Brep, String>
+fn cad_kernel::capped(tube: Brep, loops: &[Vec<FamilyWall>], r: f64, name: &str) -> Result<Brep, String>
+fn cad_kernel::combined<A: Operand + ?Sized, B: Operand + ?Sized>(solid: &A, operand: &B, op: Op, floor: f64) -> Result<Brep, KernelError>
+fn cad_kernel::combined_known(solid: &Brep, known: Option<&Known>, operand: &Brep, op: Op, floor: f64) -> Result<(Brep, Known), KernelError>
+fn cad_kernel::cone(o: V, axis: V, r0: f64, r1: f64, h: f64) -> Result<Brep, String>
+fn cad_kernel::coons(edges: [&BSpline; 4]) -> Result<Net, String>
+fn cad_kernel::corner(vertex: V, centre: V, r: f64, toward: [V; 3], tol: f64) -> Result<Brep, String>
+fn cad_kernel::cut_before(piece: &Brep, o: V, keep: V, reach: f64, floor: f64) -> Result<Brep, String>
+fn cad_kernel::deleted(solid: &Brep, faces: &[usize], tol: f64) -> Result<Brep, KernelError>
+fn cad_kernel::disc(o: V, n: V, r: f64) -> Profile
+fn cad_kernel::drafted(p: &Profile, from: f64, to: f64, draft: f64) -> Result<Brep, String>
+fn cad_kernel::ellipsoid(c: V, axis: V, x: V, semi: [f64; 3]) -> Result<Brep, String>
+fn cad_kernel::exchange::Fit::bar(self) -> f64
+fn cad_kernel::exchange::Fit::stated(uncertainty: f64) -> Fit
+fn cad_kernel::exchange::Refusal::new(why: Why, entity: Option<u32>, msg: impl Into<String>) -> Refusal
+fn cad_kernel::exchange::read(text: &str) -> Result<Vec<Given>, Refusal>
+fn cad_kernel::exchange::write(b: &Brep, name: &str, tol: f64, fit: Fit) -> Result<String, String>
+fn cad_kernel::face(p: &Profile) -> Result<Brep, String>
+fn cad_kernel::family(loops: &[Vec<Wall>], vanish: f64, stated: Option<Carry>) -> Result<Brep, String>
+fn cad_kernel::flat_along(b: &Brep, at: V, legs: [f64; 2], on_a: Option<V>, tol: f64) -> Result<Brep, String>
+fn cad_kernel::glued(a: &Brep, b: &Brep, tol: f64) -> Option<Brep>
+fn cad_kernel::grid_sheet(net: &Net, us: &[f64], vs: &[f64], names: &[String], closed: [bool; 2]) -> Result<Brep, String>
+fn cad_kernel::grown(b: &Brep, d: f64, join: Join) -> Result<Brep, String>
+fn cad_kernel::hull(points: &[V]) -> Result<Brep, String>
+fn cad_kernel::interpolate(pts: &[V], t: &[f64], degree: usize) -> Option<BSpline>
+fn cad_kernel::interpolate_net(points: &[V], rows: usize, columns: usize, kind: Parametrization) -> Option<Net>
+fn cad_kernel::joined(pieces: &[Brep], tol: f64) -> Result<Brep, String>
+fn cad_kernel::kept(piece: &Brep, o: V, keep: V, floor: f64) -> Result<Brep, String>
+fn cad_kernel::kept_by_solid(piece: &Brep, surface: &Surface, inside: bool, floor: f64) -> Result<Brep, String>
+fn cad_kernel::lofted(origin: V, n: V, h: [f64; 2], loops: Vec<Vec<Net>>) -> Result<Brep, String>
+fn cad_kernel::mesh(b: &Brep, bar: f64, angular: f64) -> Result<Mesh, String>
+fn cad_kernel::normal_sweep(b: &Brep, fi: usize, s: [f64; 2]) -> Result<Brep, String>
+fn cad_kernel::offset_profile(p: &Profile, d: f64) -> Result<Profile, String>
+fn cad_kernel::plane::add(a: P, b: P) -> P
+fn cad_kernel::plane::cross(a: P, b: P) -> f64
+fn cad_kernel::plane::dist(a: P, b: P) -> f64
+fn cad_kernel::plane::dot(a: P, b: P) -> f64
+fn cad_kernel::plane::norm(a: P) -> f64
+fn cad_kernel::plane::scale(a: P, k: f64) -> P
+fn cad_kernel::plane::sub(a: P, b: P) -> P
+fn cad_kernel::plane::unit(a: P) -> P
+fn cad_kernel::prism(p: &Profile, from: f64, to: f64) -> Result<Brep, String>
+fn cad_kernel::region::Carrier::foot(self, x: P) -> P
+fn cad_kernel::region::Carrier::meet(self, other: Carrier) -> Vec<P>
+fn cad_kernel::region::Carrier::of(s: &Seg) -> Carrier
+fn cad_kernel::region::Region::area(&self) -> f64
+fn cad_kernel::region::Region::contains(&self, p: P) -> bool
+fn cad_kernel::region::Region::half_disc(z: f64, r: f64) -> Region
+fn cad_kernel::region::Region::new(loops: Vec<Vec<Step>>) -> Region
+fn cad_kernel::region::Region::outer_first(&self) -> Vec<&[Step]>
+fn cad_kernel::region::Region::plain(loops: Vec<Vec<Seg>>) -> Region
+fn cad_kernel::region::Region::tagged(&self, tag: &dyn Fn(usize, usize) -> u32) -> Region
+fn cad_kernel::region::Seg::end(&self) -> P
+fn cad_kernel::region::Seg::implicit(&self, p: P) -> f64
+fn cad_kernel::region::Seg::length(&self) -> f64
+fn cad_kernel::region::Seg::param(&self, p: P) -> f64
+fn cad_kernel::region::Seg::part(&self, t0: f64, t1: f64) -> Seg
+fn cad_kernel::region::Seg::point(&self, t: f64) -> P
+fn cad_kernel::region::Seg::reversed(&self) -> Seg
+fn cad_kernel::region::Seg::start(&self) -> P
+fn cad_kernel::region::Seg::tangent(&self, t: f64) -> P
+fn cad_kernel::region::Step::end(&self) -> P
+fn cad_kernel::region::Step::length(&self) -> f64
+fn cad_kernel::region::Step::own_normal(&self, t: f64) -> P
+fn cad_kernel::region::Step::point(&self, t: f64) -> P
+fn cad_kernel::region::Step::start(&self) -> P
+fn cad_kernel::region::boolean(a: &Region, b: &Region, op: Op, tol: f64) -> Result<Region, String>
+fn cad_kernel::region::chamfer(region: &Region, a: &[u32], b: &[u32], legs: [Leg; 2], tag: u32) -> Result<Region, String>
+fn cad_kernel::region::corners(region: &Region, a: &[u32], b: &[u32], tag: u32, cut: &dyn Fn(&Step, &Step, f64) -> Result<Cut, String>) -> Result<Region, String>
+fn cad_kernel::region::flat(s: &Seg, n: &Seg, side: f64, legs: [Leg; 2]) -> Result<Cut, String>
+fn cad_kernel::region::profile(root: &Region, origin: V, seam: V, axis: V, name: &dyn Fn(u32) -> String) -> Profile
+fn cad_kernel::region::round(region: &Region, a: &[u32], b: &[u32], r: f64, tag: u32) -> Result<Region, String>
+fn cad_kernel::revolve(p: &Profile, origin: V, axis: V, angle: f64) -> Result<Brep, String>
+fn cad_kernel::roll(b: &Brep, at: V, r: f64, tol: f64) -> Result<Rolled, String>
+fn cad_kernel::roll_varying_creased(b: &Brep, at: V, radius: &dyn Fn(V) -> f64, creases: &[V], tol: f64) -> Result<Rolled, String>
+fn cad_kernel::rounded(b: &Brep, edges: &[usize], r: f64, tol: f64) -> Result<Brep, String>
+fn cad_kernel::screwed(p: &Profile, origin: V, axis: V, angle: f64, advance: f64) -> Result<Brep, String>
+fn cad_kernel::sewn(pieces: &[Brep], tol: f64) -> Result<Brep, KernelError>
+fn cad_kernel::sheet(net: Net) -> Result<Brep, String>
+fn cad_kernel::sheet_of(b: &Brep, faces: &[usize]) -> Result<Brep, String>
+fn cad_kernel::shelled(b: &Brep, open: &[usize], t: f64, side: Side, join: Join) -> Result<Brep, String>
+fn cad_kernel::shrunk(b: &Brep, d: f64, join: Join) -> Result<Brep, String>
+fn cad_kernel::space::add(a: [f64; 3], b: [f64; 3]) -> [f64; 3]
+fn cad_kernel::space::cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3]
+fn cad_kernel::space::distance(a: [f64; 3], b: [f64; 3]) -> f64
+fn cad_kernel::space::dot(a: [f64; 3], b: [f64; 3]) -> f64
+fn cad_kernel::space::norm(a: [f64; 3]) -> f64
+fn cad_kernel::space::scale(a: [f64; 3], s: f64) -> [f64; 3]
+fn cad_kernel::space::sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3]
+fn cad_kernel::space::unit(a: [f64; 3]) -> [f64; 3]
+fn cad_kernel::sphere(c: V, axis: V, r: f64) -> Result<Brep, String>
+fn cad_kernel::split(solid: &Brep, sheets: &Brep, tol: f64) -> Result<Vec<Brep>, String>
+fn cad_kernel::square(o: V, n: V, half: f64) -> Profile
+fn cad_kernel::sweeps::ball(b: &Brep, mm: f64) -> Option<([f64; 3], f64, String)>
+fn cad_kernel::sweeps::closed(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::ring(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::ring_cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::slid(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::sweep(tool: &Brep, path: &Trajectory, roll: [f64; 2], tol: f64) -> Result<Solid, Unbuilt>
+fn cad_kernel::sweeps::tube(path: &Trajectory, ball: [f64; 3], r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Tube>, Why>
+fn cad_kernel::thickened(sheet: &Brep, s: [f64; 2], join: Join) -> Result<Brep, String>
+fn cad_kernel::tolerance(size: f64) -> f64
+fn cad_kernel::tolerance_over(size: f64, floor: f64) -> f64
+fn cad_kernel::torus(c: V, axis: V, major: f64, minor: f64) -> Result<Brep, String>
+fn cad_kernel::tube(o: V, n: V, r: f64, depth: f64, pieces: usize) -> Result<Brep, String>
+fn cad_kernel::volume(b: &Brep) -> f64
+impl Clone for Error
+impl Clone for cad_kernel::Affine
+impl Clone for cad_kernel::BSpline
+impl Clone for cad_kernel::Brep
+impl Clone for cad_kernel::Carry
+impl Clone for cad_kernel::Coedge
+impl Clone for cad_kernel::Curve
+impl Clone for cad_kernel::Edge
+impl Clone for cad_kernel::EdgeCurve
+impl Clone for cad_kernel::Face
+impl Clone for cad_kernel::FamilyWall
+impl Clone for cad_kernel::Frame
+impl Clone for cad_kernel::Interval
+impl Clone for cad_kernel::Join
+impl Clone for cad_kernel::KernelError
+impl Clone for cad_kernel::Kind
+impl Clone for cad_kernel::Known
+impl Clone for cad_kernel::Mesh
+impl Clone for cad_kernel::Mode
+impl Clone for cad_kernel::Motion
+impl Clone for cad_kernel::Net
+impl Clone for cad_kernel::Op
+impl Clone for cad_kernel::Parametrization
+impl Clone for cad_kernel::Pcurve
+impl Clone for cad_kernel::Piece
+impl Clone for cad_kernel::Pieces
+impl Clone for cad_kernel::Place
+impl Clone for cad_kernel::Pose
+impl Clone for cad_kernel::Profile
+impl Clone for cad_kernel::ProfileEdge
+impl Clone for cad_kernel::Refusal
+impl Clone for cad_kernel::Rigid
+impl Clone for cad_kernel::Rolled
+impl Clone for cad_kernel::Run
+impl Clone for cad_kernel::Screw
+impl Clone for cad_kernel::Sheet
+impl Clone for cad_kernel::Side
+impl Clone for cad_kernel::Solid
+impl Clone for cad_kernel::Stations
+impl Clone for cad_kernel::Stretch
+impl Clone for cad_kernel::Surface
+impl Clone for cad_kernel::Trajectory
+impl Clone for cad_kernel::Twist
+impl Clone for cad_kernel::Unbuilt
+impl Clone for cad_kernel::Vertex
+impl Clone for cad_kernel::Wall
+impl Clone for cad_kernel::Why
+impl Clone for cad_kernel::exchange::Context
+impl Clone for cad_kernel::exchange::Fit
+impl Clone for cad_kernel::exchange::Given
+impl Clone for cad_kernel::exchange::Refusal
+impl Clone for cad_kernel::exchange::Why
+impl Clone for cad_kernel::region::Carrier
+impl Clone for cad_kernel::region::Chart
+impl Clone for cad_kernel::region::Leg
+impl Clone for cad_kernel::region::Op
+impl Clone for cad_kernel::region::Region
+impl Clone for cad_kernel::region::Seg
+impl Clone for cad_kernel::region::Step
+impl Clone for cad_kernel::sweeps::Tube
+impl Clone for cad_kernel::sweeps::Why
+impl Copy for Error
+impl Copy for cad_kernel::Affine
+impl Copy for cad_kernel::Carry
+impl Copy for cad_kernel::Frame
+impl Copy for cad_kernel::Interval
+impl Copy for cad_kernel::Join
+impl Copy for cad_kernel::Kind
+impl Copy for cad_kernel::Mode
+impl Copy for cad_kernel::Motion
+impl Copy for cad_kernel::Op
+impl Copy for cad_kernel::Parametrization
+impl Copy for cad_kernel::Place
+impl Copy for cad_kernel::Pose
+impl Copy for cad_kernel::Rigid
+impl Copy for cad_kernel::Screw
+impl Copy for cad_kernel::Side
+impl Copy for cad_kernel::Stretch
+impl Copy for cad_kernel::Twist
+impl Copy for cad_kernel::Vertex
+impl Copy for cad_kernel::exchange::Context
+impl Copy for cad_kernel::exchange::Fit
+impl Copy for cad_kernel::exchange::Why
+impl Copy for cad_kernel::region::Carrier
+impl Copy for cad_kernel::region::Chart
+impl Copy for cad_kernel::region::Leg
+impl Copy for cad_kernel::region::Op
+impl Copy for cad_kernel::region::Seg
+impl Copy for cad_kernel::region::Step
+impl Debug for Error
+impl Debug for cad_kernel::Affine
+impl Debug for cad_kernel::BSpline
+impl Debug for cad_kernel::Brep
+impl Debug for cad_kernel::Carry
+impl Debug for cad_kernel::Coedge
+impl Debug for cad_kernel::Curve
+impl Debug for cad_kernel::Edge
+impl Debug for cad_kernel::EdgeCurve
+impl Debug for cad_kernel::Face
+impl Debug for cad_kernel::FamilyWall
+impl Debug for cad_kernel::Frame
+impl Debug for cad_kernel::Interval
+impl Debug for cad_kernel::Join
+impl Debug for cad_kernel::KernelError
+impl Debug for cad_kernel::Kind
+impl Debug for cad_kernel::Known
+impl Debug for cad_kernel::Mesh
+impl Debug for cad_kernel::Mode
+impl Debug for cad_kernel::Motion
+impl Debug for cad_kernel::Net
+impl Debug for cad_kernel::Op
+impl Debug for cad_kernel::Parametrization
+impl Debug for cad_kernel::Pcurve
+impl Debug for cad_kernel::Piece
+impl Debug for cad_kernel::Pieces
+impl Debug for cad_kernel::Place
+impl Debug for cad_kernel::Pose
+impl Debug for cad_kernel::Profile
+impl Debug for cad_kernel::ProfileEdge
+impl Debug for cad_kernel::Refusal
+impl Debug for cad_kernel::Rigid
+impl Debug for cad_kernel::Rolled
+impl Debug for cad_kernel::Run
+impl Debug for cad_kernel::Screw
+impl Debug for cad_kernel::Sheet
+impl Debug for cad_kernel::Side
+impl Debug for cad_kernel::Solid
+impl Debug for cad_kernel::Stations
+impl Debug for cad_kernel::Stretch
+impl Debug for cad_kernel::Surface
+impl Debug for cad_kernel::Trajectory
+impl Debug for cad_kernel::Twist
+impl Debug for cad_kernel::Unbuilt
+impl Debug for cad_kernel::Vertex
+impl Debug for cad_kernel::Wall
+impl Debug for cad_kernel::Why
+impl Debug for cad_kernel::exchange::Context
+impl Debug for cad_kernel::exchange::Fit
+impl Debug for cad_kernel::exchange::Given
+impl Debug for cad_kernel::exchange::Refusal
+impl Debug for cad_kernel::exchange::Why
+impl Debug for cad_kernel::region::Carrier
+impl Debug for cad_kernel::region::Chart
+impl Debug for cad_kernel::region::Leg
+impl Debug for cad_kernel::region::Op
+impl Debug for cad_kernel::region::Region
+impl Debug for cad_kernel::region::Seg
+impl Debug for cad_kernel::region::Step
+impl Debug for cad_kernel::sweeps::Tube
+impl Debug for cad_kernel::sweeps::Why
+impl Default for cad_kernel::Brep
+impl Default for cad_kernel::Known
+impl Default for cad_kernel::Mesh
+impl Default for cad_kernel::region::Region
+impl Display for cad_kernel::KernelError
+impl Display for cad_kernel::Refusal
+impl Display for cad_kernel::exchange::Refusal
+impl Enclosed<1> for cad_kernel::BSpline
+impl Enclosed<1> for cad_kernel::Curve
+impl Enclosed<2> for cad_kernel::Net
+impl Enclosed<2> for cad_kernel::Sheet
+impl Enclosed<2> for cad_kernel::Surface
+impl Eq for Error
+impl Eq for cad_kernel::Join
+impl Eq for cad_kernel::Kind
+impl Eq for cad_kernel::Mode
+impl Eq for cad_kernel::Op
+impl Eq for cad_kernel::Place
+impl Eq for cad_kernel::Side
+impl Eq for cad_kernel::exchange::Why
+impl Error for cad_kernel::KernelError
+impl Error for cad_kernel::exchange::Refusal
+impl From<&str> for cad_kernel::KernelError
+impl From<Brep> for Solid
+impl From<Brep> for cad_kernel::Solid
+impl From<KernelError> for String
+impl From<KernelError> for Unbuilt
+impl From<KernelError> for Why
+impl From<KernelError> for cad_kernel::Unbuilt
+impl From<KernelError> for cad_kernel::sweeps::Why
+impl From<Refusal> for KernelError
+impl From<Refusal> for String
+impl From<Refusal> for cad_kernel::KernelError
+impl From<Seg> for Step
+impl From<Seg> for cad_kernel::region::Step
+impl From<Stopped> for cad_kernel::Unbuilt
+impl From<String> for cad_kernel::KernelError
+impl From<String> for cad_kernel::Unbuilt
+impl Guide for cad_kernel::BSpline
+impl Operand for cad_kernel::Brep
+impl Operand for cad_kernel::Solid
+impl PartialEq for Error
+impl PartialEq for cad_kernel::Affine
+impl PartialEq for cad_kernel::BSpline
+impl PartialEq for cad_kernel::Carry
+impl PartialEq for cad_kernel::Curve
+impl PartialEq for cad_kernel::Frame
+impl PartialEq for cad_kernel::Interval
+impl PartialEq for cad_kernel::Join
+impl PartialEq for cad_kernel::KernelError
+impl PartialEq for cad_kernel::Kind
+impl PartialEq for cad_kernel::Mode
+impl PartialEq for cad_kernel::Net
+impl PartialEq for cad_kernel::Op
+impl PartialEq for cad_kernel::Parametrization
+impl PartialEq for cad_kernel::Place
+impl PartialEq for cad_kernel::Rigid
+impl PartialEq for cad_kernel::Run
+impl PartialEq for cad_kernel::Screw
+impl PartialEq for cad_kernel::Sheet
+impl PartialEq for cad_kernel::Side
+impl PartialEq for cad_kernel::Stations
+impl PartialEq for cad_kernel::Surface
+impl PartialEq for cad_kernel::Twist
+impl PartialEq for cad_kernel::Unbuilt
+impl PartialEq for cad_kernel::exchange::Context
+impl PartialEq for cad_kernel::exchange::Fit
+impl PartialEq for cad_kernel::exchange::Refusal
+impl PartialEq for cad_kernel::exchange::Why
+impl PartialEq for cad_kernel::region::Carrier
+impl PartialEq for cad_kernel::region::Chart
+impl PartialEq for cad_kernel::region::Op
+impl PartialEq for cad_kernel::region::Seg
+impl PartialEq for cad_kernel::region::Step
+impl PartialEq for cad_kernel::sweeps::Why
+impl StructuralPartialEq for Error
+impl StructuralPartialEq for cad_kernel::Affine
+impl StructuralPartialEq for cad_kernel::BSpline
+impl StructuralPartialEq for cad_kernel::Carry
+impl StructuralPartialEq for cad_kernel::Curve
+impl StructuralPartialEq for cad_kernel::Frame
+impl StructuralPartialEq for cad_kernel::Interval
+impl StructuralPartialEq for cad_kernel::Join
+impl StructuralPartialEq for cad_kernel::KernelError
+impl StructuralPartialEq for cad_kernel::Kind
+impl StructuralPartialEq for cad_kernel::Mode
+impl StructuralPartialEq for cad_kernel::Net
+impl StructuralPartialEq for cad_kernel::Op
+impl StructuralPartialEq for cad_kernel::Parametrization
+impl StructuralPartialEq for cad_kernel::Place
+impl StructuralPartialEq for cad_kernel::Rigid
+impl StructuralPartialEq for cad_kernel::Run
+impl StructuralPartialEq for cad_kernel::Screw
+impl StructuralPartialEq for cad_kernel::Sheet
+impl StructuralPartialEq for cad_kernel::Side
+impl StructuralPartialEq for cad_kernel::Stations
+impl StructuralPartialEq for cad_kernel::Surface
+impl StructuralPartialEq for cad_kernel::Twist
+impl StructuralPartialEq for cad_kernel::Unbuilt
+impl StructuralPartialEq for cad_kernel::exchange::Context
+impl StructuralPartialEq for cad_kernel::exchange::Fit
+impl StructuralPartialEq for cad_kernel::exchange::Refusal
+impl StructuralPartialEq for cad_kernel::exchange::Why
+impl StructuralPartialEq for cad_kernel::region::Carrier
+impl StructuralPartialEq for cad_kernel::region::Chart
+impl StructuralPartialEq for cad_kernel::region::Op
+impl StructuralPartialEq for cad_kernel::region::Seg
+impl StructuralPartialEq for cad_kernel::region::Step
+impl StructuralPartialEq for cad_kernel::sweeps::Why
+impl<'a> Clone for cad_kernel::Located<'a>
+impl<'a> Debug for cad_kernel::Located<'a>
+impl<G: Debug + Guide> Debug for cad_kernel::Along<G>
+impl<G: Guide> Path for cad_kernel::Along<G>
+mod cad_kernel::exchange
+mod cad_kernel::plane
+mod cad_kernel::region
+mod cad_kernel::space
+mod cad_kernel::sweeps
+struct cad_kernel::Affine
+struct cad_kernel::Along<G: Guide>
+struct cad_kernel::BSpline
+struct cad_kernel::Brep
+struct cad_kernel::Coedge
+struct cad_kernel::Edge
+struct cad_kernel::Face
+struct cad_kernel::FamilyWall
+struct cad_kernel::Frame
+struct cad_kernel::Interval
+struct cad_kernel::KernelError
+struct cad_kernel::Known
+struct cad_kernel::Located<'a>
+struct cad_kernel::Mesh
+struct cad_kernel::Motion
+struct cad_kernel::Net
+struct cad_kernel::Piece
+struct cad_kernel::Pieces
+struct cad_kernel::Pose
+struct cad_kernel::Profile
+struct cad_kernel::Refusal
+struct cad_kernel::Rigid
+struct cad_kernel::Rolled
+struct cad_kernel::Screw
+struct cad_kernel::Sheet
+struct cad_kernel::Solid
+struct cad_kernel::Stations
+struct cad_kernel::Stretch
+struct cad_kernel::Twist
+struct cad_kernel::Vertex
+struct cad_kernel::Wall
+struct cad_kernel::exchange::Context
+struct cad_kernel::exchange::Given
+struct cad_kernel::exchange::Refusal
+struct cad_kernel::region::Chart
+struct cad_kernel::region::Region
+struct cad_kernel::region::Step
+struct cad_kernel::sweeps::Tube
+trait cad_kernel::Guide: Send + Sync + Debug
+trait cad_kernel::Operand
+trait cad_kernel::Pace: Send + Sync + Debug
+trait cad_kernel::Path: Send + Sync + Debug
+type cad_kernel::Box3 = (V, V)
+type cad_kernel::V = [f64; 3]
+type cad_kernel::plane::P = [f64; 2]
+type cad_kernel::region::Cut = (f64, f64, Seg)
+variant cad_kernel::Carry::Line { delta: V }
+variant cad_kernel::Carry::Screw { center: V, axis: V, angle: f64, advance: f64 }
+variant cad_kernel::Curve::Affine(Arc<MappedCurve>)
+variant cad_kernel::Curve::BSpline(Arc<BSpline>)
+variant cad_kernel::Curve::Circle(Frame, f64)
+variant cad_kernel::Curve::Ellipse(Frame, f64, f64)
+variant cad_kernel::Curve::Iso(Arc<Blend>, f64)
+variant cad_kernel::Curve::Line { p: V, d: V }
+variant cad_kernel::Curve::Parallel(Arc<Parallel>)
+variant cad_kernel::Curve::Rail(Arc<Sheet>, f64)
+variant cad_kernel::Curve::Rim(Arc<Sheet>, f64)
+variant cad_kernel::Curve::SheetCut(Arc<SheetCut>)
+variant cad_kernel::Curve::Slid(Arc<Slid>)
+variant cad_kernel::Curve::Traced(Arc<Traced>)
+variant cad_kernel::Curve::Trochoid(Arc<Trochoid>)
+variant cad_kernel::Curve::Turned(Arc<Turned>)
+variant cad_kernel::EdgeCurve::Curve(Curve)
+variant cad_kernel::EdgeCurve::Degenerate
+variant cad_kernel::IntervalError::DivisionByZero
+variant cad_kernel::IntervalError::InvalidBounds
+variant cad_kernel::IntervalError::OutsideDomain
+variant cad_kernel::IntervalError::Overflow
+variant cad_kernel::Join::Round
+variant cad_kernel::Join::Sharp
+variant cad_kernel::Kind::Failed
+variant cad_kernel::Kind::NotManifold
+variant cad_kernel::Kind::Open
+variant cad_kernel::Kind::Refused
+variant cad_kernel::Mode::Plain
+variant cad_kernel::Mode::Planned
+variant cad_kernel::Op::Common
+variant cad_kernel::Op::Cut
+variant cad_kernel::Op::Union
+variant cad_kernel::Parametrization::Centripetal
+variant cad_kernel::Parametrization::ChordLength
+variant cad_kernel::Parametrization::Even
+variant cad_kernel::Pcurve::Curve(Arc<Curve>)
+variant cad_kernel::Pcurve::Inverse { a: [f64; 2], b: [f64; 2] }
+variant cad_kernel::Pcurve::Line { a: [f64; 2], b: [f64; 2] }
+variant cad_kernel::Place::In
+variant cad_kernel::Place::On
+variant cad_kernel::Place::Out
+variant cad_kernel::ProfileEdge::Arc { frame: Frame, r: f64, span: Option<[f64; 2]> }
+variant cad_kernel::ProfileEdge::Exact(Curve)
+variant cad_kernel::ProfileEdge::Line { a: V, b: V }
+variant cad_kernel::ProfileEdge::Spline(Arc<BSpline>)
+variant cad_kernel::Run::Line
+variant cad_kernel::Run::Round
+variant cad_kernel::Run::Spline { degree: usize, knots: Vec<f64>, weights: Option<Vec<f64>> }
+variant cad_kernel::Side::In
+variant cad_kernel::Side::Out
+variant cad_kernel::Surface::Affine(Arc<Mapped>)
+variant cad_kernel::Surface::BSpline(Frame, Arc<Net>)
+variant cad_kernel::Surface::Blend(Frame, Arc<Blend>)
+variant cad_kernel::Surface::Cone(Frame, f64, f64)
+variant cad_kernel::Surface::Cylinder(Frame, f64)
+variant cad_kernel::Surface::Extrusion(Frame, Arc<Curve>)
+variant cad_kernel::Surface::Family(Frame, Arc<Sheet>)
+variant cad_kernel::Surface::Offset(Frame, Arc<Net>, f64)
+variant cad_kernel::Surface::Plane(Frame)
+variant cad_kernel::Surface::Revolution(Frame, Arc<Curve>)
+variant cad_kernel::Surface::Sphere(Frame, f64)
+variant cad_kernel::Surface::Torus(Frame, f64, f64)
+variant cad_kernel::Trajectory::General(Arc<dyn Path>)
+variant cad_kernel::Trajectory::Paced { path: Box<Trajectory>, pace: Arc<dyn Pace> }
+variant cad_kernel::Trajectory::Pieces(Pieces)
+variant cad_kernel::Trajectory::Placed { twist: Screw, at: Pose }
+variant cad_kernel::Trajectory::Relative { source: Box<Trajectory>, observer: Box<Trajectory> }
+variant cad_kernel::Trajectory::Twist(Screw)
+variant cad_kernel::Unbuilt::Budget { stage: Stage, at: [f64; 3], what: String }
+variant cad_kernel::Unbuilt::Curved { at: [f64; 3] }
+variant cad_kernel::Unbuilt::Failed(String)
+variant cad_kernel::Unbuilt::Folded { at: [f64; 3] }
+variant cad_kernel::Unbuilt::Motion
+variant cad_kernel::Unbuilt::Returns { at: [f64; 3] }
+variant cad_kernel::Unbuilt::Unsettled { at: [f64; 3] }
+variant cad_kernel::Unbuilt::Wrong { at: [f64; 3], held: bool }
+variant cad_kernel::Why::Kernel(KernelError)
+variant cad_kernel::Why::Swept(Unbuilt)
+variant cad_kernel::exchange::Fit::Exact
+variant cad_kernel::exchange::Fit::Within(f64)
+variant cad_kernel::exchange::Why::Empty
+variant cad_kernel::exchange::Why::Malformed
+variant cad_kernel::exchange::Why::NotManifold
+variant cad_kernel::exchange::Why::Open
+variant cad_kernel::exchange::Why::Unsound
+variant cad_kernel::exchange::Why::Unsupported
+variant cad_kernel::region::Carrier::Circle { c: P, r: f64 }
+variant cad_kernel::region::Carrier::Line { p: P, d: P }
+variant cad_kernel::region::Leg::FromEdge(f64)
+variant cad_kernel::region::Leg::FromOther(f64)
+variant cad_kernel::region::Op::Common
+variant cad_kernel::region::Op::Cut
+variant cad_kernel::region::Op::Union
+variant cad_kernel::region::Seg::Arc { c: P, r: f64, a0: f64, sweep: f64 }
+variant cad_kernel::region::Seg::Conic { a: P, m: P, b: P, w: f64 }
+variant cad_kernel::region::Seg::Line { a: P, b: P }
+variant cad_kernel::sweeps::Why::Path(KernelError)
+variant cad_kernel::sweeps::Why::Pieces { most: usize, tolerance: f64 }
+variant cad_kernel::sweeps::Why::Refused(Refusal)
+variant cad_kernel::sweeps::Why::Rough { from: f64, to: f64, miss: f64 }
+variant cad_kernel::sweeps::Why::Stops(f64)

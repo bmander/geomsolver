@@ -420,7 +420,7 @@ pub fn roll(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,String> { roll_acro
 /// `roll`, its ball let cross a seam where one of the two faces goes on tangent into another within
 /// `wedge` (each a point and a normal, the wedge what stands on every normal's side): the stretch
 /// of the run a piece beyond that seam's normal surface takes, cut away from this one (#422).
-pub fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rolled,String> {
+pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rolled,String> {
     roll_part(b,at,r,tol,wedge,false)
 }
 
@@ -430,7 +430,7 @@ pub fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rol
 /// than the standing ball's section — the part of the standing ball's piece past the plane square
 /// to this run's edge at `vertex`, which the run's own region holds (its crease runs on to there).
 /// `Err` where the ball does not stand still, or its section there passes the vertex.
-pub fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,String> {
+pub(crate) fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,String> {
     Ok(roll_part(b,at,r,tol,&[],true)?.piece)
 }
 
@@ -3293,7 +3293,7 @@ pub fn corner(vertex: V,centre: V,r: f64,toward: [V;3],tol: f64) -> Result<Brep,
 /// `near_ca`, the sections (foot, touch, the ball's arc, touch), each a neighbouring piece's cap;
 /// and `round`, the ball's triangle. Every curve is the meeting `ssi::intersect` gives in closed
 /// form, or `ssi::trace` near the corner.
-pub fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f64) -> Result<Brep,String> {
+pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f64) -> Result<Brep,String> {
     use super::ssi::{intersect,Ssi};
     let pairs = [(0,1),(1,2),(2,0)];
     // where the ball touches each face, and the way from it to the ball
