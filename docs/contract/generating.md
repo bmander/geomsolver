@@ -2353,37 +2353,53 @@ whole line's fold passing at once (the bevel's flank at `t = 0.1219`), its end s
 rounding — has its part kept read a grain within (`kept`, the same instant as the tolerance reads
 it, #942 F6); whether its fold lies within its reach (`folded`, where a wall's sheet is parted) is
 read at the instant itself, as before (read a grain within, the hypoid's fold scan parted its walls
-elsewhere and its trim refused in the test profile, "a family's pieces do not close": #1038's knife
-edge, a reading of a stretch's end on the fold's rounding). **A crossing beside a rail it cannot be told from ends on the rail** (#1038,
-`general::ended_on_rail`): toward the corner an edge's fan's crossing with its face's wall is born
-at, the two walls meet ever more shallowly (the sine of their normals 3e-3 beside the hypoid's toe),
-and a point within the tolerance of both stands anywhere within `tol / sine` of their meeting
-across it. An edge of either wall running from the corner within the tolerance of the other is,
-that far, their meeting as the kernel reads one, and the crossing within its meeting's reach of it
-(`general::reach`) is that edge again: which side of it a trace falls is rounding's. The hypoid's
-toe crossing was traced 2.8e-5 across the toe fan's rail where the meeting stands 1e-6 to 3e-6
-inside it; the piece carried on to the corner read out of the fan's face and was not laid, the
-crossing left a spur, the fan's face kept whole and the trim refused, "the boundary is open along a
-rim edge" (in the test profile; in release with `reading`'s fold root reordered, "a family's pieces
-do not close"). The tie at the fold corner (`TANGENT_TIE`) plays no part. So of the edges of either
-wall through the corner, the one lying on the other wall farthest out from it is taken, and `P` is
-where it leaves the other wall by half the tolerance (a foot walked out from the corner, the nearer
-of it and the inverse): the crossing is kept from its far end to its point nearest `P` (where it
-passes within twice its reach of `P`; one stopping short is marched on to `P`, `carried`), ended
-there by a chord, and run on to the corner along the edge, a polyline within a quarter of the
-tolerance of it. That stretch is a span of one face's boundary, on that face (`boolean`'s `kept`)
-and laid in the other, so both faces part at `P`, a vertex they share, whichever side of the edge
-the trace fell: the rule reads the exact walls and their edges, not the trace. Which edge reaches
-farthest is the walls' too: at the toe the flank's fold rail lies on the fan for 3.7e-2, inside the
-fan's face, and the fan's rail for 2.3e-2, 6e-6 out of the flank's face; at the heel the flank's
-rail 2.7e-2, the fan's 2.7e-3. Half the tolerance, not `ON_CURVE` tolerances: a sheet's point off
-its surface by more than the tolerance is out of its face (`Located::face_place`), and a chord to a
-`P` 3.5e-7 off the fan was read out of the fan's face and not laid. Gates:
-`swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` (slow tier: built, and its
-volume and area within a hundred-millionth of cadrs's, under either ordering of `reading`'s fold
-root, in the test profile and in release), GATES_FAST. Gate: `swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the
-bevel's two caps at `t = 0`, each line through the foot of O and the limit of the lines past it; the
-hypoid none; a block turned about its top's normal refused). **Not yet built**: brep-bench's
+elsewhere and its trim refused in the test profile, "a family's pieces do not close": a reading of
+a stretch's end on the fold's rounding). Gate:
+`swept_general::a_face_sliding_in_its_own_plane_is_found_at_its_instant` (the bevel's two caps at
+`t = 0`, each line through the foot of O and the limit of the lines past it; the hypoid none; a
+block turned about its top's normal refused). **A crossing beside a rail it cannot be told from
+ends on the rail, where what that gives holds** (#1038, `general::ended_on_rail`): toward the
+corner an edge's fan's crossing with its face's wall is born at, the two walls meet ever more
+shallowly (the sine of their normals 3e-3 beside the hypoid's toe), and a point within the
+tolerance of both stands anywhere within `tol / sine` of their meeting across it. An edge of either
+wall running from the corner within the tolerance of the other is, that far, their meeting as the
+kernel reads one, and which side of it a trace falls is rounding's: the hypoid's toe crossing was
+traced 2.8e-5 across the toe fan's rail where the meeting stands 1e-6 to 3e-6 inside it, the piece
+carried on to the corner read out of the fan's face and not laid, the crossing left a spur, the
+fan's face kept whole and the trim refused, "the boundary is open along a rim edge" (in the test
+profile; in release with `reading`'s fold root reordered, "a family's pieces do not close"). The
+tie at the fold corner (`TANGENT_TIE`) plays no part. So of the edges of a face of either wall
+through the corner, the one lying on the other wall farthest out from it is taken, and `P` is where
+it leaves the other wall by half the tolerance; the branch is kept from its far end to the first
+point `s` out from its point nearest `P` that stands in both walls' faces and whose chord to `P`
+holds, ended by that chord, and run on to the corner along the edge, a polyline within a quarter of
+the tolerance of it — a span of one face's boundary, on that face (`boolean`'s `kept`) and laid in
+the other, so both faces part at `P`, a vertex they share. **Each wall is read on its faces' own
+sheet**: a point's distance from a wall is the nearest of its feet by Newton walked along, by the
+wall's inverse and (where both stand off) by Newton from a grid over the faces' parameters, of
+those in or on the faces — Newton stalls on a fold, and the inverse may take the layer the fold
+buries. **It is taken only where what it gives holds, read as the trim reads it**: `P` in or on
+both walls' faces; every vertex of the stretch within the tolerance of the other wall and in or on
+its faces; `s` in both walls' faces (`Place::In`); the chord, at 65 points, within `ON_CURVE`
+tolerances of both walls and in or on both walls' faces. Where any of that fails the branch is left
+to `completed`'s march, as before, and the trim may refuse as it did: **the rule does not decide
+the side**. Moved across the walls' meeting by a quarter to three quarters of `ON_CURVE tol / sine`
+either way (`ended_on_rail_of`), the toe's crossing is ended at one offset of six; at the others no
+point of it out from the rail stands in both faces with a chord to `P` on both walls (and the exact
+meeting, marched from `s`, runs 1.5e-6 out of the flank's face beside its fold rail, so marching on
+to `P` instead of the chord does not hold either). A side the trim can take whichever way the trace
+fell asks that a given span within its meeting's reach of a face's boundary be read along it
+(#1039). Gates: `swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` (slow tier: the
+tooth space built, its volume and area within a hundred-millionth of cadrs's, in the test profile
+under the ordering of `reading`'s fold root in the source) and
+`swept_general::the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face` (slow
+tier: every crossing given beside a corner over the whole roll on both walls and within the fan's
+face); `swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from` (the chain from
+the toe's corner over −27° to −19°, its stretch, chord and branch, on both walls and in the fan's
+face); red and ignored, `the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`. Verified once
+by hand for #1038, not gated: the tooth space built under both orderings of the fold root, in the
+test profile and in release (brep-bench's runner), and with the root moved by up to 64 ulps of
+the reach. **Not yet built**: brep-bench's
 `straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls
 toward the instant (its memory growing past the machine's) and now reads its candidates in about
 three minutes on a loaded machine; its trim within the blank's reach refuses "a family has a hole

@@ -249,21 +249,23 @@ fn completed(c: Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;2];2]
 /// crossing with its flank's wall traced 2.8e-5 across the fan's rail where the meeting stands
 /// 3e-6 inside it, the piece carried on to the corner read out of the fan's face and not laid, the
 /// fan's face left whole). So the branch is ended on the edge, at `P`, where the edge leaves the
-/// other wall by `ON_RAIL` of the tolerance (each wall's foot walked out from the corner's own,
-/// on the sheet of the faces, so a layer folded beneath is never read), and runs on to the corner
-/// along the edge, a polyline within a quarter of the tolerance of it — a span of one face's
-/// boundary, on that face (`boolean`'s `kept`), and laid in the other — so both faces part at `P`,
-/// a vertex they share. Of the edges through the corner, the one lying on the other wall farthest
-/// out from it, not the whole of its length (the walls' path, which leaves the corner another way).
-/// The branch is kept from its far end to `s`, the first point out from its point nearest `P`
-/// standing inside the faces of both walls (`Place::In`), and ended by a chord from `s` to `P`; a
-/// branch stopping short of `P` is marched on to it (`carried`). **Taken only where it holds, read
-/// as the trim reads it**: `s` in both walls' faces; the chord's points, and `P`, within `ON_CURVE`
-/// tolerances of both walls by feet walked from `P`'s and in or on both walls' faces; each vertex
-/// of the polyline within the tolerance of the other wall and in or on its faces. So whichever side
-/// of the edge — or of any other edge through the corner — the trace fell, each span given is in
-/// or along both faces, and none is dropped as out of one: a branch whose `s` falls outside a
-/// face, or whose end stands out of one, is left to `completed`'s march, as traced. The branch,
+/// other wall by `ON_RAIL` of the tolerance (the other wall's foot walked out from the corner's
+/// own, on the sheet of its faces), and runs on to the corner along the edge, a polyline within a
+/// quarter of the tolerance of it — a span of one face's boundary, on that face (`boolean`'s
+/// `kept`), and laid in the other — so both faces part at `P`, a vertex they share. Of the edges of
+/// a face of either wall through the corner, the one lying on the other wall farthest out from it,
+/// not the whole of its length (the walls' path, which leaves the corner another way). The branch
+/// is kept from its far end to `s`, the first point out from its point nearest `P` standing inside
+/// the faces of both walls (`Place::In`) whose chord to `P` holds, and ended by that chord; a branch
+/// stopping short of `P` is marched on to it (`carried`). **Taken only where what it gives holds,
+/// read as the trim reads it** (`Located::face_place`, the walls' distances read on their faces'
+/// own sheets): `P` in or on both walls' faces; each vertex of the stretch within the tolerance of
+/// the other wall and in or on its faces; `s` in both walls' faces; the chord, at 65 points, within
+/// `ON_CURVE` tolerances of both walls and in or on both walls' faces; the march, at 17 points, in
+/// or on both. So no span it gives is dropped as out of a face. Where that fails it gives nothing,
+/// and the branch is left to `completed`'s march: the side is not decided — moved across the
+/// meeting by a quarter to three quarters of its reach, the hypoid's toe crossing is ended at one
+/// offset of six (`the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`, red). The branch,
 /// then its end and the edge's stretch as curves of their own; none where no edge so lies on the
 /// other wall or what it gives does not hold.
 #[allow(clippy::type_complexity)]
@@ -296,11 +298,11 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
     // a point's distance from wall `w`'s faces: the nearest of its feet in or on them — by Newton
     // from `hint` (which it moves on to the foot taken), by the wall's own inverse, and, `held`,
     // where neither stands within `ON_CURVE` tolerances, by Newton from a grid over the faces'
-    // parameters — or infinite where none is in them. (Not `held`, a distance read too far stops
-    // the walk out along an edge sooner: `P` nearer the corner, as sound.) Newton stalls on a fold, its rates parallel (the toe's:
-    // a point along a chord 1.6e-6 from the flank's fold rail read 1.6e-6 off from the rail's
-    // foot), the inverse from the last foot it found may too (the heel's, 1.4e-5), and either may
-    // take the layer the fold buries, which is out of the faces.
+    // parameters — or infinite where none is in them. Newton stalls on a fold, its rates parallel
+    // (the toe's: a point along a chord 1.6e-6 from the flank's fold rail read 1.6e-6 off from the
+    // rail's foot), the inverse from the last foot it found may too (the heel's, 1.4e-5), and
+    // either may take the layer the fold buries, which is out of the faces. (Not `held`, a distance
+    // read too far stops the walk out along an edge sooner: `P` nearer the corner, as sound.)
     let read = |w: usize,p: V,hint: &mut [f64;2],held: bool| -> f64 {
         let s = walls[w].1;
         let off = |uv: &[f64;2]| distance(s.point(*uv),p);
