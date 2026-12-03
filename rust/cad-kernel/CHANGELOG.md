@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.32.0] - 2026-12-03
+
 - **Layers the suite holds** (#1079): each module stands in one layer — numerics, geometry,
   topology, operations, features, exchange, sweeps, the graph — and names only its own and those
   below it, which `tests/layers.rs` reads from the source. The surface is unchanged; behind the
