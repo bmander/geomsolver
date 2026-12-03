@@ -2396,13 +2396,21 @@ under the ordering of `reading`'s fold root in the source) and
 tier: every crossing given beside a corner over the whole roll on both walls and within the fan's
 face); `swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from` (the chain from
 the toe's corner over −27° to −19°, its stretch, chord and branch, on both walls and in the fan's
-face); red and ignored, `the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`. Verified once
-by hand for #1038, not gated: the tooth space built under both orderings of the fold root, in the
-test profile and in release (brep-bench's runner), and with the root moved by ±1, +8 and ±64 ulps
-of the reach; moved by −8 its trim refuses, "the boundary is open along a rail edge" through
-(30.0773, 10.3028, 15.5420), where without the rule it builds — and without it the root as written
-refuses and every other of those seven builds. The rule moves the knife edge; it does not remove
-it. **Not yet built**: brep-bench's `straight-bevel-gear-cut-by-its-pinion`, which hung in
+face); red and ignored, `the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`. **What the rule gives is a tolerant
+merge, not the exact topology**: at the toe the last 1.46e-2 before the corner is handed to the
+fan's rail (the stretch `P` to the corner), and the sliver of the fan's face between that rail and
+the walls' exact meeting — which stands 0.18 r² off the rail at `r` from the corner, about 430
+tolerances at `P` — is dropped. Without the rule the trim still refuses (with the fold root moved
+by 0, +1 and −8 ulps of the reach: "a family's pieces do not close", and open along the heel's rim
+edge and its rail edge). The exact topology is #1039: laid on the walls' exact meeting, the
+crossing beside the toe does not settle, for there that meeting is not one transversal curve — the
+walls are tangent along the generating path, and two of its pairs stand 1.3e-7 apart on one sphere
+about the corner 1.66e-2 out — so a rule must first say which of its branches the faces keep.
+Verified once by hand for #1038, not gated: the tooth space built in the test profile with the
+fold root moved by 0, ±1, ±2, ±4, ±8, ±16 and ±64 ulps of the reach, its volumes within a
+hundred-millionth of each other, and under both orderings of the fold root in the test profile
+and in release (brep-bench's runner). (Before `face_place` read a point by where it lies, moved by
+−8 the trim refused, "the boundary is open along a rail edge".) **Not yet built**: brep-bench's `straight-bevel-gear-cut-by-its-pinion`, which hung in
 `general::sheets` halving its caps' walls
 toward the instant (its memory growing past the machine's) and now reads its candidates in about
 three minutes on a loaded machine; its trim within the blank's reach refuses "a family has a hole

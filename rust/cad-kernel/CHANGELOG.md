@@ -30,9 +30,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   leaves the other wall, and run on to the corner along the edge, so both faces part at a vertex
   they share — taken only where the chord, the edge's stretch and that point read on both walls
   and in both walls' faces as the trim reads them, each wall read on its faces' own sheet; else
-  the crossing is carried on to the corner as before. The hypoid gear's tooth space cut by its
-  pinion was refused in the test profile ("the boundary is open along a rim edge") and in release
-  with a fold root's arithmetic reordered ("a family's pieces do not close").
+  the crossing is carried on to the corner as before. What it gives is a tolerant merge, not the
+  exact topology: at the hypoid's toe the last 1.46e-2 before the corner is handed to the fan's
+  rail, and a sliver of the fan's face up to about 430 tolerances across, between that rail and
+  the walls' exact meeting, is dropped (the exact topology is #1039). The hypoid gear's tooth space
+  cut by its pinion was refused in the test profile ("the boundary is open along a rim edge") and
+  in release with a fold root's arithmetic reordered ("a family's pieces do not close"); without
+  the rule it is still refused with the fold root moved by 0, +1 or −8 ulps of its reach.
 - **A meeting marched in both surfaces' parameters keeps to a few degrees' turn a step**: a loop
   smaller than its longest step was marched round twice and its hole cut twice from each face's
   area.
