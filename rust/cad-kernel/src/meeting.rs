@@ -24,7 +24,7 @@
 use crate::util::fmath::Det;
 use super::geom::{Curve,Surface,Uv,V};
 use super::ssi::{intersect,Ssi};
-use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
+use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 
 /// How two surfaces stand along a branch of their meeting.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -676,6 +676,13 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
     }
     // (the seeds are clear of the branches known before: whichever they are on is a new one)
     let free: Vec<V> = seeds.into_iter().filter(|&p| !on_a_branch(a,b,&branches,p,tol)).collect();
+    // **where the march was refused is a seed too**: a point on both where it set out or stood, so
+    // a loop no edge crosses, found by the search inside both faces and too shallow to march along
+    // `∇a × ∇b` (two cylinders crossed a hair deep, meeting at 0.08° round a loop 0.015 across, no
+    // ridge there and no edge's seed), is marched in both surfaces' parameters as an edge's seed is.
+    // Only what it finds counts: where the two touch there (a ball at a pipe's end, at 0.00°) it
+    // settles nowhere, and the meeting is read as before, by its ridges and its edges' seeds
+    let refused_at = Some(refused.at).filter(|&p| !on_a_branch(a,b,&branches,p,tol));
     // each marched in both surfaces' parameters at once (#942 F1, `parametric`): the meeting's own
     // point settled at every step, no foot read on either surface — so it holds at a pinch, and
     // where one surface's parameters degenerate (a circle a hair from a ball's pole), where a level
@@ -683,7 +690,7 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
     let (lo,hi) = shared(reach(a,da),reach(b,db));
     let mut crossing: Vec<Branch> = Vec::new();
     let mut left: Vec<V> = Vec::new();
-    for &p in &free {
+    for (&p,edge) in free.iter().map(|p| (p,true)).chain(refused_at.iter().map(|p| (p,false))) {
         // (a seed is near the meeting, not on it: one the march settles onto a branch found already
         // gives that branch again, known by its middle)
         let on = |q: V,crossing: &[Branch]| branches.branches().iter().chain(crossing)
@@ -691,11 +698,11 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
         if on(p,&crossing) { continue }
         match parametric(a,b,p,lo,hi,Some([da,db]),tol) {
             Some(curve) => {
-                let Some([t0,t1]) = crate::query::curve_domain(&curve) else { left.push(p); continue };
+                let Some([t0,t1]) = crate::query::curve_domain(&curve) else { if edge { left.push(p) } continue };
                 let mid = curve.point(0.5*(t0+t1));
                 if !on(mid,&crossing) { crossing.push(Branch {curve,contact:Contact::Crossing}) }
             }
-            None => left.push(p),
+            None => if edge { left.push(p) },
         }
     }
     branches.extend(crossing);
@@ -797,6 +804,9 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         let (mut x,mut p) = (x0,p0);
         let mut last: Option<X> = None;
         let mut h = h0;
+        // the last step shortened for its turn alone, its point, length and turn: taken where every
+        // shorter one fails (`turn` below)
+        let mut turned: Option<(X,V,f64,f64)> = None;
         for _ in 0..20_000 {
             let (_,j,_) = parts(x);
             let mut t = null(&j);
@@ -808,10 +818,33 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             t = t.map(|v| v*way);
             let next = settle(std::array::from_fn(|k| x[k]+h*t[k]));
             let why = |w: &str| if crate::debug() { eprintln!("brep: a march stops at {p:?} after {} points: {w}",pts.len()) };
-            let Some((y,q)) = next else { if h > 1e-6*h0 { h *= 0.5; continue } else { why("no settling"); break } };
-            // (a step that went far off its length, or turned sharply, shortened)
-            let moved = distance(p,q);
-            if moved > 1.5*h || moved < 0.5*h { if h > 1e-6*h0 { h *= 0.5; continue } else { why("no step its length"); break } }
+            // (a step that went far off its length shortened, and one that does not settle)
+            let landed = next.filter(|&(_,q)| { let moved = distance(p,q); moved <= 1.5*h && moved >= 0.5*h });
+            let (y,q,turn) = match landed {
+                Some((y,q)) => {
+                    // **a step turns through no more than the trace's few degrees**
+                    // (`ssi::trace_landing`'s bound): the meeting's tangent in space at either end,
+                    // the null vector carried onto `a`. Bounded by its length alone, a loop smaller
+                    // than the box's thousandth step was marched round in seven steps, passed its
+                    // start before the eight a close is looked for after, and closed on its second
+                    // time round — the loop of two cylinders crossed a hair deep (0.015 across) laid
+                    // twice, its hole cut twice from each face's area
+                    let (_,jy,_) = parts(y);
+                    let ty = null(&jy);
+                    let turn = dot(unit(add(scale(j[0],t[0]),scale(j[1],t[1]))),unit(add(scale(jy[0],ty[0]),scale(jy[1],ty[1])))).abs();
+                    if turn < 0.996 && h > 1e-6*h0 { turned = Some((y,q,h,turn)); h *= 0.5; continue }
+                    (y,q,turn)
+                }
+                // (a step shortened for its turn whose shorter steps do not land — the meeting's
+                // tangent swinging about beside a touch, where a step shorter still settles off its
+                // length — is taken as it was, the march no worse for the bound)
+                None => match turned {
+                    Some((y,q,ht,turn)) => { h = ht; (y,q,turn) }
+                    None if h > 1e-6*h0 => { h *= 0.5; continue }
+                    None => { why(if next.is_none() { "no settling" } else { "no step its length" }); break }
+                },
+            };
+            turned = None;
             if !inside(q) || !on_patches(q) || !in_boxes(&y) {
                 why(if !inside(q) { "out of the box" } else if !in_boxes(&y) { "out of its parameters" } else { "off a patch" });
                 // (the last step halved onto where it leaves: the branch ends on the patch's edge, or
@@ -850,7 +883,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             last = Some(t);
             pts.push((y,q));
             (x,p) = (y,q);
-            h = (h*1.5).min(h0);
+            if turn > 0.9995 { h = (h*1.5).min(h0) }
         }
         if crate::debug() { eprintln!("brep: a march's half of {} points, from {p0:?} to {:?}",pts.len(),pts.last().map(|e| e.1)) }
         halves.push(pts);
