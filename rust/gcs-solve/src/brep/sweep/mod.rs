@@ -94,9 +94,11 @@ pub struct Prepared { field: Millimetres<SpatialField>,bounds: Option<([f64;3],[
 impl Prepared {
     /// How many distinct sweeps the body cuts, each one sheet.
     pub fn sweeps(&self) -> usize { self.cuts.len() }
-    /// The rule each distinct sweep is built by (`rule` of its class: none for the closed class's,
-    /// the kernel's own), in the order of `distinct`.
-    pub fn rules(&self) -> Vec<Option<graph::Rule>> { self.classes.iter().map(rule).collect() }
+    /// Which distinct sweep the cut by node `id` of the body's graph is, where it is one.
+    pub fn sweep_at(&self,sk: &Sketch,id: i64) -> Option<usize> {
+        let cut = (id >= 0).then(|| cad::swept_cut(sk,id as usize).ok().flatten()).flatten()?;
+        self.distinct.iter().position(|&d| d == cut.swept)
+    }
     /// The document's name of sweep `k`.
     pub fn sweep_name<'a>(&self,sk: &'a Sketch,k: usize) -> &'a str { &sk.solids[self.distinct[k]].name }
     /// Which points (mm) the static blank holds, as every sheet asks.
@@ -174,24 +176,30 @@ pub fn planned(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared
     let name = &sk.solids[body].name;
     let g = recipe.graph.as_ref().map_err(|e| ExportRefusal::at(Stage::Blank,format!("`{name}`: {e}")))?;
     let clock = crate::clock::Instant::now();
-    let drawn = Drawn {sk,body,recipe,prepared,tolerance,say,built:Default::default(),refused:Default::default()};
+    let drawn = Drawn {sk,body,recipe,prepared,tolerance,say,answer:Default::default()};
     let mut plan = graph::Plan::new(g,graph::Mode::asked()).rules(&drawn);
-    let solid = plan.built().map_err(|r| drawn.refused.borrow_mut().take().unwrap_or_else(|| closed::refused(sk,body,prepared,r)))?;
+    let answer = |drawn: Drawn| drawn.answer.into_inner();
+    let solid = match plan.built() {
+        Ok(solid) => solid,
+        Err(r) => return Err(match answer(drawn) { Some(Err(refused)) => refused,_ => closed::refused(sk,body,prepared,r) }),
+    };
     // each cut of a sweep, or a node of one, and the rule it was answered by
-    let chain = |id: i64| g.nodes.iter().any(|n| n.id == id && matches!(n.node,crate::brep::recipe::Node::Swept(_)))
-        || matches!(g.nodes.last().map(|n| &n.node),Some(crate::brep::recipe::Node::Body(b)) if b.cut.contains(&id));
+    let nodes: std::collections::BTreeMap<i64,&crate::brep::recipe::Named> = g.nodes.iter().map(|n| (n.id,n)).collect();
+    let root = match g.nodes.last().map(|n| &n.node) { Some(crate::brep::recipe::Node::Body(b)) => Some(b),_ => None };
+    let chain = |id: i64| matches!(nodes.get(&id).map(|n| &n.node),Some(crate::brep::recipe::Node::Swept(_)))
+        || root.is_some_and(|b| b.cut.contains(&id));
     let by: Vec<String> = plan.taken().iter().filter(|t| chain(t.node)).map(|t| {
-        let of = g.nodes.iter().find(|n| n.id == t.node).map_or("",|n| n.name.as_str());
-        format!("`{of}` by {}",match t.by { graph::By::Own => "its own road".to_string(),graph::By::Rule(r) => format!("{r:?}") })
+        let of = nodes.get(&t.node).map_or(String::new(),|n| n.called());
+        format!("{of} by {}",match t.by { graph::By::Own => "its own road".to_string(),graph::By::Rule(r) => format!("{r:?}") })
     }).collect();
     (say.stage)(&format!("`{name}` built as its graph by its plan ({}): {} faces ({:?})",by.join(", "),solid.faces.len(),clock.elapsed()));
     (say.mark)(Stage::Reach);
     (say.mark)(Stage::Split);
-    let every = matches!(g.nodes.last().map(|n| &n.node),Some(crate::brep::recipe::Node::Body(b))
-        if b.cut.iter().all(|c| plan.taken().iter().any(|t| t.node == *c && matches!(t.by,graph::By::Rule(r) if r <= graph::Rule::Sheet))));
-    let built = drawn.built.borrow_mut().take();
-    Ok(match built {
-        Some(built) if every => built,
+    // where no sweep is the closed class's, the drawing's rules took every one: what they built
+    // is the body, its sector kept
+    let every = prepared.classes.iter().all(|c| rule(c).is_some());
+    Ok(match answer(drawn) {
+        Some(Ok(built)) if every => built,
         _ => Built::Whole(solid),
     })
 }
@@ -213,10 +221,9 @@ struct Drawn<'a> {
     prepared: &'a Prepared,
     tolerance: Option<Tolerance>,
     say: &'a Say<'a>,
-    /// What the rules built, its sector kept.
-    built: std::cell::RefCell<Option<Built>>,
-    /// Their refusal, in the export's words, which the plan's stands for.
-    refused: std::cell::RefCell<Option<ExportRefusal>>,
+    /// What the rules built, its sector kept, or their refusal in the export's words, which the
+    /// plan's stands for.
+    answer: std::cell::OnceCell<Result<Built,ExportRefusal>>,
 }
 
 impl graph::Rules for Drawn<'_> {
@@ -224,21 +231,13 @@ impl graph::Rules for Drawn<'_> {
         if id != self.body as i64 || b.stock != cad::static_id(self.body) { return None }
         let mut cuts = Vec::new();
         for &c in &b.cut {
-            let sweep = (c >= 0).then(|| cad::swept_cut(self.sk,c as usize).ok().flatten()).flatten()?;
-            let k = self.prepared.distinct.iter().position(|&d| d == sweep.swept)?;
+            let k = self.prepared.sweep_at(self.sk,c)?;
             if let Some(rule) = rule(&self.prepared.classes[k]) { cuts.push((c,rule)) }
         }
-        let solid = match cuts.is_empty() {
-            true => Ok(self.prepared.blank.clone()),
-            false => self.others().map(|built| {
-                let solid = built.solid().clone();
-                *self.built.borrow_mut() = Some(built);
-                solid
-            }).map_err(|r| {
-                let e = crate::brep::KernelError::new(crate::brep::Kind::Refused,r.message.clone());
-                *self.refused.borrow_mut() = Some(r);
-                e
-            }),
+        if cuts.is_empty() { return Some(Ok(graph::Brought {solid:self.prepared.blank.clone(),cuts})) }
+        let solid = match self.answer.get_or_init(|| self.others()) {
+            Ok(built) => Ok(built.solid().clone()),
+            Err(r) => Err(crate::brep::KernelError::new(crate::brep::Kind::Refused,r.message.clone())),
         };
         Some(solid.map(|solid| graph::Brought {solid,cuts}))
     }
@@ -254,7 +253,7 @@ impl Drawn<'_> {
         let rest = match keep.len() == prepared.distinct.len() {
             true => None,
             false => Some(Prepared {field:prepared.field.clone(),bounds:prepared.bounds,distinct:keep.iter().map(|&k| prepared.distinct[k]).collect(),
-                cuts:keep.iter().map(|&k| sheet::SweptCut::read(sk,prepared.distinct[k])).collect::<Result<Vec<_>,_>>()?,
+                cuts:keep.iter().map(|&k| prepared.cuts[k].clone()).collect(),
                 classes:keep.iter().map(|&k| prepared.classes[k].clone()).collect(),blank:prepared.blank.clone()}),
         };
         let rest = rest.as_ref().unwrap_or(prepared);

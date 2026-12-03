@@ -23,8 +23,7 @@ pub const ARRANGED: f64 = crate::solid::sector::SPLIT_TOL;
 /// tool admitted for the contact's road which refuses it too, the refusal of the class asked first,
 /// which names what stops it; any other the kernel's, by the body.
 pub fn refused(sk: &Sketch,body: usize,prepared: &Prepared,r: plan::Refusal) -> ExportRefusal {
-    let of = (r.node >= 0).then(|| crate::solid::cad::swept_cut(sk,r.node as usize).ok().flatten()).flatten()
-        .and_then(|c| prepared.distinct.iter().position(|&d| d == c.swept));
+    let of = prepared.sweep_at(sk,r.node);
     let Some((k,Class::Closed(found))) = of.map(|k| (k,&prepared.classes[k])) else {
         return ExportRefusal::at(Stage::Split,format!("`{}`: {r}",sk.solids[body].name))
     };

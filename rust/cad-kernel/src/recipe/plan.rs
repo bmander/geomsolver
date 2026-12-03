@@ -445,13 +445,16 @@ impl<'r> Plan<'r> {
                 rules.body(id,b).transpose().map_err(|e| self.refusal(id,Why::Kernel(e)))?,
             _ => None,
         };
-        let (mut stocked,answered) = match brought {
+        // (and the body walked over the cuts they left)
+        let (mut stocked,left) = match brought {
             Some(Brought {solid,cuts}) => {
                 for &(x,rule) in &cuts { self.taken.push(Taken {node:x,within:false,by:By::Rule(rule)}) }
-                (Some(solid),cuts.into_iter().map(|(x,_)| x).collect::<BTreeSet<i64>>())
+                let cut = b.cut.iter().copied().filter(|x| !cuts.iter().any(|(c,_)| c == x)).collect();
+                (Some(solid),Some(Body {cut,..b.clone()}))
             }
-            None => (None,BTreeSet::new()),
+            None => (None,None),
         };
+        let b = left.as_ref().unwrap_or(b);
         let called = self.called.clone();
         let floor = self.floor;
         let mut strata = std::mem::take(&mut self.strata);
@@ -463,8 +466,6 @@ impl<'r> Plan<'r> {
                 None => cell.borrow_mut().eval(b.stock,request.clone()).map_err(Failed::Refused),
             };
             let mut fetch = |x: i64,op: Op,solid: &Brep| -> Result<Fetched<'static>,Failed> {
-                // (a cut the writer's rules took: the body so far holds it already)
-                if op == Op::Cut && answered.contains(&x) { return Ok(Fetched::Done(solid.clone())) }
                 cell.borrow_mut().operand(id,x,op,solid,&request).map_err(Failed::Refused)
             };
             super::body_by(b,&called,floor,&mut strata,&mut stock,&mut fetch)
