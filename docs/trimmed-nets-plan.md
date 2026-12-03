@@ -270,7 +270,7 @@ T1 is exact), implemented for cad-kernel (refused or wrong there, as `main` is) 
 | `nurbs/cuspidal-patch-sliced-through-its-cusp` | 0.51031272172170669 | 4.2949491490074952 | 2.5e-8 low, area 4e-8 low |
 | `nurbs/pinched-patch-sliced-beside-its-pinch` | 0.5244906492156999 | 4.591931211856204 | agrees to 2e-10 |
 
-The gates are in `rust/gcs-core/tests/patch_layers.rs`. Each case is there twice. The control has
+The gates are in `rust/cad-kernel/tests/patch_layers.rs`. Each case is there twice. The control has
 the net cut to the face and passes today. The gate has the whole net, is `#[ignore]`d with the
 reason it fails today, and checks every reading against the closed forms and inclusion–exclusion:
 all three Booleans for T1 and T2. For T3 and T4 the gate keeps each side of the plane by

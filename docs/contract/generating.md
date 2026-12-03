@@ -1522,9 +1522,9 @@ close"). The native path refuses it by name, as every
 closed sweep.
 
 **Which road a body takes (#699 D, decided):** where a class admits a sweep, its blank-scoped sheet
-builds it (the fast path); where every class refuses, the closed class cuts it from the blank as a
-node of the body's graph (#1068 G4, below: its plan's rules, the one arrangement first, each
-blank-scoped). The two agree
+builds it (the fast path, a rule of the body's plan the drawing brings); where every class
+refuses, the closed class cuts it from the blank as a node of the body's graph (#1068 G4, below: the
+kernel's rules, the one arrangement first, each blank-scoped). The two agree
 where both build — `punch.sv`'s drum, its class's sheet and the one arrangement, each 672 and the
 same to 1e-9, the sheet the faster by about an order
 (`closed_class::the_fast_path_and_the_one_arrangement_agree_where_both_build`).
@@ -1588,18 +1588,36 @@ unchanged) takes the plan. A B-rep enters as a leaf; a handle read twice is one 
 handle is built as the graph is lowered (`Solid::recipe`). Gate:
 `solid_graph::the_rust_frontend_writes_the_same_graph`; the board's times are solid-graph.md's.
 
-**A drawing's sweeps are nodes** (#1068 G4, #699 D): each class `dispatch::sweep` admits a sweep to
-is a rule of the body's build (`brep::sweep::Rule`), its precondition the class's rows read where
-the sweep reaches the blank: the **envelope** (P1–P5, `planar::cut`), the **region** (P1, Q1–Q4,
-`subtraction::cut`), the **sheet** (M1–E4, T1–T3, S1–S4: fitted only where the contacts pass through
-the blank, split and judged, by sector where the drawing proves the turns) and the **graph** (C1–C3).
-A sweep whose rows fail is no refusal yet: the next class is asked, the closed class last, and the
-first refusal stands only where none takes it. The closed class's sweeps are `Swept` nodes of the
-body's graph (`brep::sweep::closed::graph`: the blank so far a leaf, each placement a `Swept` node —
-under a constant twist its tool and screw placed, else a `Placed` node over it — the body cutting
-each in turn), built by its plan; the export says each sweep's rule and how each node was answered.
-The generated gears stay on the sheet's rule: inside the blank their sweep is one clean sheet, and
-whole it folds everywhere. Gates: `solid_graph::a_drawings_closed_sweep_is_a_node_of_its_bodys_graph`,
+**A drawing's sweeps are nodes of its recipe** (#1068 G4, #699 D). The lowering
+(`solid::cad::recipe_static`) writes a body's cuts by sweeps into the body's own graph
+(`StaticRecipe::graph`): each sweep a `Swept` node over its tool's node — its motion's trajectory
+unpaced and read in millimetres, its roll, the closed class's membership bar and tolerance
+(`cad::sweep_node`) — each placement a `Placed` node over it, and the body a body whose stock is
+the body as its other terms make it (`cad::static_id`, no solid's id) cutting them. What a host that
+builds sweeps another way reads (the native host, admission's blank, the field mesher) is that
+stock's own graph numbered as the body (`StaticRecipe::recipe`) and the cuts listed as the drawing
+places them (`sweeps`): read off the one walk, no second list. A sweep whose motion has no
+trajectory the kernel reads leaves the graph unwritten, said (`graph`'s error), and the static
+remainder read all the same. **The body is its graph built by its plan** (`brep::sweep::planned`):
+each class `dispatch::sweep` admits a sweep to is a rule of that plan the drawing brings
+(`plan::Rules`, `brep::sweep::rule`), its precondition the class's rows read where the sweep
+reaches the blank — the **envelope** (`Rule::Envelope`, P1–P5, `planar::cut`), the **region**
+(`Rule::Region`, P1, Q1–Q4, `subtraction::cut`) and the **sheet** (`Rule::Sheet`, M1–E4, T1–T3,
+S1–S4: fitted only where the contacts pass through the blank, split and judged, by sector where the
+drawing proves the turns). Asked at the root before anything of it is built, they answer its stock
+— the blank as the drawing builds it, by its meridian where it is a solid of revolution — and every
+cut they take, at once, never building the stock's node; the closed class (C1–C3) takes none, and
+its sweeps go to the kernel's rules from what the others left (pieces, the arrangement, then a
+sweep asked within the body: the shadow, the clip, the reach trim, or the door). A sweep whose rows
+fail is no refusal yet: the next class is asked, the closed class last, and the first refusal
+stands only where none takes it. Where the drawing's rules took every sweep, what they built is the
+body (its sector and pattern kept); the export says each sweep's rule (`built as its graph by its
+plan (`slot` by Arrangement)`). The generated gears stay on the sheet's rule: inside the blank their
+sweep is one clean sheet, and whole it folds everywhere. The plan with no rule applied
+(`SOLVENT_PLAN=plain`) builds a drawing's graph too — the stock from its nodes, each sweep by the
+door, then the Boolean — the oracle the planned one is held to. Gates:
+`solid_graph::a_drawings_sweeps_are_nodes_of_its_recipe`,
+`solid_graph::a_drawings_closed_sweep_is_built_by_its_graphs_plan` (planned and plain one set),
 `solid_graph::a_generated_gear_stays_on_the_sheets_rule`.
 
 **A path of pieces** (#721 K1, `Trajectory::Pieces`) of slides and turns builds on the same one
@@ -5012,3 +5030,26 @@ again about the axis and built as one sector; a side running in to its bore is c
 by its gap's angle times its radius, or by how far nearer the axis than every contact of its slice
 it runs where that is more (`Boundary::clearance_of`). `tests/swept_speed.rs` and
 `sector::a_side_reaching_its_bore_is_clear_by_its_radial_gap` are the gates.
+
+## Rules of the kernel's sweeps that stood in brep.md (#1077)
+
+They were sentences of the kernel's contract when it was one file; it is split along the kernel's
+layers now (`rust/cad-kernel/contract/`), and what is only a sweep's is this file's. Each is a rule
+under the next two headings, with its gate named as the kernel's files name theirs.
+
+### A screw's pose is read in closed form, the same numbers and the same file to the bit
+
+**Gate:** in the kernel's suite `brep::a_screws_pose_in_closed_form_is_its_composition`.
+
+A screw's pose is read in closed form, one twist seen from another with no level between
+(`Screw::at`, `brep::a_screws_pose_in_closed_form_is_its_composition`), and a STEP file's points
+written where they go: each reading the same numbers, and the same file, to the bit.
+
+### The tube road traces its two sheets side by side once the collar is traced
+
+**Gate:** none yet.
+
+The tube road traces its two sheets side by side once the collar is traced (`faces::solid`): a
+sheet's runs leave seeds on the pinch's rim of its own side alone, so neither seeds the other, and
+what each leaves is read after in order, as before — the crossed reverse member 15.4 s to 10.0 s,
+its file the same.

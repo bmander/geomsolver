@@ -18,9 +18,9 @@ use gcs_core::modules::digest;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-const DRILLED: &str = include_str!("step_file/drilled_ap214.step");
-const DRILLED_INCH: &str = include_str!("step_file/drilled_inch.step");
-const VOID: &str = include_str!("step_file/void_ap214.step");
+const DRILLED: &str = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
+const DRILLED_INCH: &str = include_str!("../../cad-kernel/tests/step_file/drilled_inch.step");
+const VOID: &str = include_str!("../../cad-kernel/tests/step_file/void_ap214.step");
 
 /// The drilled block's volume (mm³) and area (mm²), in closed form.
 const DRILLED_VOLUME: f64 = 40.*30.*20.-PI*36.*20.;
@@ -323,7 +323,7 @@ fn a_sliver_a_files_body_holds_is_said_as_the_files() {
 /// whose export of #3DBenchy the reader refused — and read back the file's solid.
 #[test]
 fn a_body_read_on_its_sheets_rows_exports_and_reads_back() {
-    const CRUMPLED: &str = include_str!("step_kinds/crumpled_corner.step");
+    const CRUMPLED: &str = include_str!("../../cad-kernel/tests/step_kinds/crumpled_corner.step");
     let b = read(CRUMPLED);
     let mut sk = Sketch::new();
     let i = given(&mut sk,CRUMPLED,"crumpled");

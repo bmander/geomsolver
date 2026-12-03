@@ -1,8 +1,9 @@
 # One solid graph, built by what its root needs (#1068)
 
 The design is #1068's; the rules a change must hold are [generating.md](contract/generating.md)'s
-("One solid graph, built by what its root needs") and [brep.md](contract/brep.md)'s ("A recipe is
-built from its root"). This file keeps the measurements the gates were read from.
+("One solid graph, built by what its root needs") and the kernel's
+[kernel.md](../rust/cad-kernel/contract/kernel.md)'s ("A recipe is built from its root"). This
+file keeps the measurements the gates were read from.
 
 All times are wall-clock seconds of one run on one machine (4 cores, the bench's release build of
 its runner, `kernels/cad-kernel` at brep-bench 4f4cd16, pathed to this repository's kernel), each
@@ -147,6 +148,33 @@ reaches, on `solid_graph`'s ball-end mill plunged, run along a slot and drawn ou
 The board's times for G0's entries are the planned column above: the entries are 4f4cd16's as
 written, compiled unchanged against this kernel (`swept::sweep` a handle, `boolean::combined` over
 a B-rep and a handle).
+
+## G4: a drawing's sweeps as nodes, its classes as the plan's rules
+
+Each drawing's body exported (`export::exact`, no tolerance asked) as its graph built by its plan,
+and in the plain plan (`plan::in_mode(Mode::Plain)`: the stock built from its nodes, each sweep by
+the door at the node's bar, 2e-3 mm, then the Boolean), timed with admission and the blank, each
+planned build run twice (the two agreeing to 0.03 s; the first given). One machine, 4 cores.
+
+| drawing | rule | planned (s) | plain (s) | volume, planned / plain (mm³) | faces |
+|---|---|---|---|---|---|
+| the Wankel rotor (`fixtures::wankel`) | Envelope | 0.47 | refused: the door reads no candidate for the bore's pocket (`Curved`) | 1844829.486963 / — | 5 / — |
+| a drum turned through a ring sector (`closed_characteristics::turned_drum`) | Region | 0.01 | 0.05 | 62.831853 / 62.831853 | 10 / 10 |
+| the twist drill, one flute 10 mm (`fixtures::drill::reduced`) | Sheet | 0.31 | 8.58 | 560.199439 / 560.187421 | 6 / 8 |
+| the twist drill as configured | Sheet | 2.10 | 19.40 | 1250.449396 / 1250.359772 | 11 / 15 |
+| `generation/rack_cut_gear.sv`, 20 teeth | Sheet | 1.13 | 0.57 | 6830.950949 / 6830.952256 | 43 / 123 |
+| `solid_sweeps/rack.sv`, one tooth space | Sheet | 0.23 | 0.25 | 9042.502714 / 9042.502789 | 4 / 8 |
+| `punch.sv`'s drum aslant (the closed class) | the kernel's Arrangement | 0.24 | 0.24 | 656.192237 / 656.192237 | 10 / 10 |
+
+**Each of the drawing's rules is measured faster than the plain plan on some case**: the envelope
+where the door builds nothing, the region 5×, the sheet 28× on one flute and 9× on the drill as
+configured. The two agree where both build to what the door's bar allows over the swept faces
+(the drill's 2e-5 and 7e-5 of its volume, read at 2e-3 mm; the rest to 2e-7 or better). **The
+20-tooth rack-cut gear is the case the sheet loses**: the door cuts its 20 placements whole in half
+the time, into 123 faces where the sheet's sector, patterned, makes 43. The generated gears stay on
+the sheet's rule as #1068 decides (inside the blank one clean sheet, and the sector and pattern its
+mesh is read by); a precondition that hands a gear's placements to the door where it is the faster
+is a measurement of its own, not taken here.
 
 ## G6: requests past sweeps, each measured first
 

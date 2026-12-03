@@ -11,8 +11,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **A sweep under a motion holding a point still is cut within the shell about it**
   (`swept::closed::cut_from` on the general road, `swept::trim::Reach::Shell`,
   `swept::general::candidates_within`, `Trajectory::fixed_point`): under two turns about axes that
-  meet, the sweep is trimmed
-  within the ball about their meeting just past the blank less the ball just within it, which the
+  meet, the sweep is trimmed within the ball about their meeting just past the blank less the ball just within it, which the
   motion carries onto itself, and a face or edge of the tool that never enters it is no part of the
   contact. brep-bench's straight bevel gear cut by its pinion, whose toe and heel slide in their own
   planes as the tooth passes the middle of its mesh and which was refused in its trim after some
@@ -20,6 +19,43 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   come within the blank's distance from O. **Breaking** for code matching `Reach` exhaustively.
 - **`util::space::nearest_on_lines`**: the nearest points of two lines, conditioned where they lie
   near parallel, as `query`'s meeting of two line edges read them.
+- **A writer's rules in the plan** (#1068 G4, `recipe::plan::Rules`, `Plan::rules`): a graph's
+  writer brings rules that read what the kernel is not handed, asked of a planned body with nothing
+  put on it and no late term before the kernel's own: they answer its stock and the cuts they take
+  at once (`plan::Brought`), never building the stock's node, and every step they leave goes to the
+  kernel's rules from what they built. **Breaking:** `plan::Rule` gains `Envelope`, `Region` and
+  `Sheet` (the rules a drawing's classes of sweep are), asked first and ordered first.
+- **`rounds::rounded` runs chains of straight rounds on over sharp corners beside curved faces**
+  (#1075): a round may lie beside a cylinder along its ruling (its spine where the faces moved by
+  `r` meet in its section), a corner's third face may be a cylinder, cone, sphere or torus, and the
+  sharp edge it keeps any curve. Two rounds meet in the plane bisecting their axes; where one's arc
+  turns further than the other's (faces at different angles to the one they share, or one of them
+  curved) the ellipse ends at the shorter's far touch and the longer runs on past it, out on that
+  face, to where its contact meets the sharp edge. A lone round runs out on a curved face along the
+  curve its cylinder meets it in, traced through its rulings' points on it. A half cylinder's flat
+  rounded along its side and ends, and two rounds meeting their shared face at 116.6° and 90°, are
+  built (they were refused: "on a cylinder", "no mitre"). Rounds along curved edges (tori, canals)
+  are still not built by the surgery.
+- **`rounds::rounded` mitres two rounds whose corner's third edge stays sharp** (#1065, item 7): the
+  two runs go on past the corner and meet in the plane bisecting the faces beside them, along the
+  ellipse their cylinders cross in, the sharp edge shortened to where their contacts meet it. A
+  box's top rim alone, a hexagonal boss's foot round its sharp uprights and a pocket's floor into
+  its sharp corners are built (they were refused: "not every one is rounded"). Two faces meeting
+  the shared one at different angles are refused ("no mitre").
+- **`rounds::rounded` runs a round out on the plane of a corner's third face** where it is the only
+  edge rounded there: its contacts end on the two sharp edges there, each shortened, and its end is
+  the cylinder's section by the plane (a circle, or an ellipse aslant), taken into that face.
+- **`rounds::rounded` closes a corner where one round meets two of the other convexity** (#1065,
+  item 9) when the lone round's faces stand square to the face the pair share: the pair's ball
+  rolls round the lone round on a torus of radii `2r` and `r`, the shared face keeping its foot. A
+  boss's uprights and foot, or a pocket's uprights and rim, rounded in one call. Where those faces
+  lean (a drafted boss) it is still refused, saying so.
+- **`build::drafted` drafts a profile that is one curve closing with no corner** (#1065, item 10):
+  an ellipse, or a spline round on itself. Its section at each ordinate is the curve's exact
+  parallel (`Curve::Parallel`) and its side the ruled `Blend` between two sections — the drafted
+  surface itself, not an ellipse with its semi-axes grown. It was refused, the curve "not
+  drafted".
+
 - **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
   where the march along both normals was refused as nearly touching is marched in both surfaces'
   parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each
@@ -28,6 +64,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **A meeting marched in both surfaces' parameters keeps to a few degrees' turn a step**: a loop
   smaller than its longest step was marched round twice and its hole cut twice from each face's
   area.
+- **The kernel's tests are in the crate** (`tests/`, one test binary, with the fixtures they
+  read): `cargo test` runs the kernel's own suite where the crate stands alone, and a release runs
+  it from the package. They were in geomsolver's suite, reached through the solver, and the crate
+  shipped a smoke test of five. `nalgebra` is a dev-dependency, the dense linear algebra's
+  reference; nothing of it links into the library. A new feature, `slow`, turns on the tests of
+  ten seconds to minutes and changes nothing in the library.
+- **The kernel's contract is in the crate** (`contract/`, a file a layer): each rule under a
+  heading that states it, with the tests that hold it named beneath. It was one file of 3,500
+  lines in geomsolver's `docs/contract`; no rule changed in the move, and what a case read before
+  its rule held is `contract/history.md`'s.
 
 ## [0.31.0] - 2026-12-02
 

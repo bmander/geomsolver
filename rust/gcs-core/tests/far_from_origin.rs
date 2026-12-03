@@ -12,14 +12,11 @@
 use crate::brep::{nurbs_ball,total_area};
 use crate::brep_export::exact_named;
 use crate::common::read_solved;
-use crate::enclosures::surfaces;
 use gcs_core::brep::boolean::{combined,face_parameters,Op};
 use gcs_core::brep::build::{prism,square};
-use gcs_core::brep::enclose::Enclosed;
 use gcs_core::brep::geom::{tolerance,Rigid,Surface,V};
 use gcs_core::brep::props;
 use gcs_core::brep::topo::Brep;
-use gcs_core::interval::Iv;
 use gcs_core::rng::Rng;
 use gcs_core::space::{add,cross,distance,norm,normalised,scale};
 
@@ -203,47 +200,6 @@ fn a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands() {
                         assert!(distance(foot,x) <= bar,"{what}: its foot {:e} from it",distance(foot,x));
                         assert!((f.surface.implicit(p).abs()-off).abs() <= bar,"{what}: read {:e} off",f.surface.implicit(p));
                     }
-                }
-            }
-        }
-    }
-}
-
-/// **A surface is enclosed as closely far from the origin as at it** (#1002): every kind of
-/// surface (`enclosures`' own), where it is and moved 30 000 out, over the same random boxes of
-/// its parameters — each sample of its point and partials inside its enclosure there too, and the
-/// enclosure's point and rates no wider than at the origin but by the rounding of coordinates that
-/// far out. A rational net's rates (`A' − P W'`, each term read from the origin) and a blend's point
-/// (`(1 − v) A + v B`) were as wide as the distance times the box.
-#[test]
-fn a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it() {
-    let far = [3e4,-1e4,2e4];
-    let out = Rigid {t:far,..Rigid::identity()};
-    // what rounding coordinates that far out may widen an enclosure by: a part in 10¹⁰ of them
-    let rounding = 1e-10*norm(far);
-    let mut rng = Rng::new(1002);
-    for (what,s,[du,dv]) in surfaces() {
-        // (an offset's enclosure says nothing, anywhere)
-        if matches!(s,Surface::Offset(..)) { continue }
-        let moved = s.moved(&out);
-        for _ in 0..40 {
-            let x = [rng.uniform(du[0],du[1]),rng.uniform(dv[0],dv[1])];
-            let w = [(du[1]-du[0])*rng.uniform(0.,1.).powi(3),(dv[1]-dv[0])*rng.uniform(0.,1.).powi(3)];
-            let (u,v) = ([x[0],(x[0]+w[0]).min(du[1])],[x[1],(x[1]+w[1]).min(dv[1])]);
-            let (near,there) = (s.enclose([u,v]),moved.enclose([u,v]));
-            assert!(near.bounded() && there.bounded(),"{what} over {u:?} × {v:?}: no enclosure");
-            for i in 0..=4 { for j in 0..=4 {
-                let uv = [u[0]+(u[1]-u[0])*i as f64/4.,v[0]+(v[1]-v[0])*j as f64/4.];
-                let (p,su,sv) = moved.d1(uv);
-                let held = |iv: Iv,x: f64| iv.lo()-rounding <= x && x <= iv.hi()+rounding;
-                assert!((0..3).all(|c| held(there.at[c],p[c]) && held(there.d[0][c],su[c]) && held(there.d[1][c],sv[c])),
-                    "{what}, moved, over {u:?} × {v:?} at {uv:?}: {p:?} {su:?} {sv:?} outside {there:?}");
-            } }
-            let width = |iv: Iv| iv.hi()-iv.lo();
-            for c in 0..3 {
-                for (which,a,b) in [("point",near.at[c],there.at[c]),("rate along u",near.d[0][c],there.d[0][c]),("rate along v",near.d[1][c],there.d[1][c])] {
-                    assert!(width(b) <= 1.01*width(a)+rounding,"{what} over {u:?} × {v:?}: its {which} enclosed {:e} wide at the origin and {:e} moved",
-                        width(a),width(b));
                 }
             }
         }

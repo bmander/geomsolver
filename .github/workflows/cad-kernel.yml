@@ -1,9 +1,10 @@
-# Release the B-rep kernel, rust/cad-kernel, to crates.io; docs/contract/brep.md says what a
-# release is.
+# Release the B-rep kernel, rust/cad-kernel, to crates.io; its contract
+# (rust/cad-kernel/contract/kernel.md) says what a release is.
 #
 # A tag `cad-kernel-vX.Y.Z`, made and pushed as scripts/release-cad-kernel.sh says, runs the
 # whole fast suite at its commit (test.yml, called; its `make release` builds the kernel for wasm)
-# and checks the crate as it ships, then publishes it to crates.io and makes a GitHub release of
+# and checks the crate as it ships (its own suite run from its package, outside this workspace),
+# then publishes it to crates.io and makes a GitHub release of
 # the tag whose notes are the changelog's section.  That release is never marked latest:
 # `releases/latest` stays solventc's, what scripts/install-solventc.sh fetches.  Run by hand
 # (Actions -> cad-kernel -> Run workflow) it checks the branch's crate at its manifest's version
@@ -44,7 +45,7 @@ jobs:
 
   crate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
     defaults:
@@ -70,8 +71,13 @@ jobs:
       - name: Package
         run: cargo package --manifest-path rust/Cargo.toml -p cad-kernel --locked --no-verify
 
-      # from its own tarball, outside this workspace, where nothing of geomsolver's is near it
-      - name: The package's smoke test, alone
+      # from its own tarball, outside this workspace, where nothing of geomsolver's is near it:
+      # the kernel's whole fast suite (its tests and their fixtures ship in the package) and its
+      # documentation tests, under the workspace's test profile, which the package does not carry
+      - name: The package's suite, alone
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
         run: |
           v=${{ steps.version.outputs.version }}
           tar xzf "rust/target/package/cad-kernel-$v.crate" -C "$RUNNER_TEMP"

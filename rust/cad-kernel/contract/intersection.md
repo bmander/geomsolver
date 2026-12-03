@@ -1,0 +1,1456 @@
+# Intersection
+
+Part of [the kernel's contract](README.md): where surfaces, curves and points meet: closed forms,
+traces and marches, touches, certified roots, and a point read against a face. Read it when you
+touch `ssi`, `query`, `meeting`, `zero_set`, `util::isolate`, `util::interval`. Each rule is a
+heading that states it; its **Gate** names the tests that hold it, by module and name — in this
+crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
+`rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
+rule held is in [history.md](history.md).
+
+## Two spline sheets are searched for a meeting only if their enclosures may meet
+
+**Gate:** `brep::spline_columns_with_overlapping_boxes_keep_their_meetings`.
+
+**Two spline sheets are searched for a meeting only if their enclosures may meet**
+(`boolean::separated_nets`): overlapping face boxes alone need not mean the surfaces meet. Bisect
+the parameter whose reach (its range times its derivative's enclosure) can take the most of what the
+two boxes share of one axis, of those the one of greatest reach — the greatest reach alone halves
+parameters along axes the sheets share wholly, and left the gate's own columns, 0.3 apart, unproved
+— discarding a box pair only when its outward-rounded point enclosures stand apart by more than the
+arrangement's padding. An unbounded enclosure, a box no longer worth splitting, 256 box pairs read
+(those discarded counted too) or one still meeting 32 bisections down — where crossing sheets lead
+the search, which is given up there rather than followed to the budget — leaves the pair to the
+ordinary intersection algorithm; uncertainty never means separation. The proof reads the two nets
+alone, so it is made once for every two faces on them. The teapot's rim and lid stand apart despite
+their overlapping boxes: projecting a grid onto each other searched for meetings they cannot have.
+`brep::spline_columns_with_overlapping_boxes_keep_their_meetings` holds separated and crossing
+polynomial sheets to their columns' exact volumes, and two columns sharing a sheet (coincident
+spline supports, one net: `ssi::same`) to the one column they make, that meeting read and not
+dropped; the volumes hold with or without the proof, so it reads `separated_nets` itself: true of
+the separated columns' sheets, false of coincident and of crossing ones and under a padding wider
+than the gap.
+
+## A traced pair is seeded where edges cross faces, and a face is searched for curves no edge reaches
+
+**Gate:** `brep::one_closed_intersection_found_does_not_hide_another`.
+
+A traced pair is seeded where edges cross faces; between analytic surfaces `ssi::unseen` then
+searches one face for curves no edge reaches (cells proved clear by the signed distance's Lipschitz
+and second-order bounds, else beside a known curve, else seeded), refusing what it cannot resolve:
+an untraced meeting is never read as none (issue #58).
+
+## A section carried by a slide or a screw is searched for meetings no edge reaches too
+
+**Gate:** `coil_through_rod::the_search_walks_a_coils_tube`,
+`coil_through_rod::a_carried_sections_derivatives_keep_within_their_bounds`,
+`coil_through_rod::a_coil_united_with_a_leaning_rod`.
+
+**A section carried by a slide or a screw is searched too** (`ssi::searched_over`,
+`coil_through_rod::`): its derivatives are bounded in closed form over any strip of `v`
+(`ssi::derivative_bounds`'s `blend_bounds`: the sections' rates turned by the carry, and the turn's
+own rate at most its angle times the length it turns; lines, circles, ellipses and polynomial
+splines), so it is walked against an analytic surface's signed distance — never the other way, its
+implicit no distance — over its own patch, `u` and `v` within `[0, 1]`: run on past its ends it
+meets what no trace, which keeps to the patch, follows.
+
+## A cone's apex another surface touches there alone is a point met, not a seed
+
+**Gate:** `apex_touches::cones_on_their_apex_at_leans_and_bearings`,
+`apex_touches::the_benchs_cones_on_their_apex`, `apex_touches::a_cone_on_its_apex_on_a_rods_side`,
+`apex_touches::a_cone_leaning_into_the_block_is_met_along_two_generators`.
+
+**A cone's apex another surface touches there alone is a point met, not a seed** (`ssi::apex_alone`,
+`apex_touches::`): where the other's tangent plane at the apex leaves every generator of the nappe
+to one side by more than `SHALLOW` (`|A| − R > SHALLOW` in `generators`' terms), nothing is traced
+from it, and the search for unseen meetings knows it as a meeting point. The cone's gradient at its
+apex is no normal; marched from there, a trace left both surfaces and came back as a loop.
+
+## A trace's end gives way in its fit only to a seed at its own place
+
+**Gate:** `saddle_level::a_saddle_drum_cut_level_through_its_saddle`.
+
+**A trace's end gives way in its fit only to a seed at its own place** (`ssi::fitted`,
+`saddle_level::`): within the march's slack, `16 tol`, of it — a march landing past a patch's edge,
+the edge's crossing its end; any other end (a touch, a vertex) is kept beside a seed near it.
+
+## A near-contact the unseen search cannot resolve off either face is clear, not refused
+
+**Gate:** in the solver's suite `countersink::a_face_is_clear_only_off_it_and_away_from_its_edges`,
+`countersink::a_countersink_beside_a_counterbore_is_built`,
+`countersink::a_near_contact_within_both_patches_is_still_refused`,
+`countersink::a_surfaces_points_within_a_ball_reach_no_farther_along_it_than_said`.
+
+**What it cannot resolve off either face is none of theirs** (#961, `Located::face_clear`): the
+search keeps to the face's box of parameters, grown past its edges (a cone's past its apex, onto the
+other nappe), and to the box every face on the two surfaces fills, so it reaches where both surfaces
+run on past the faces; a cell down to the leaf whose every point — within its reach of its middle,
+and of that point's foot on the other surface — stands off one of the two faces is answered clear
+and never refused. Off a face means outside it (`face_place`) with every edge of its loops (a seam,
+an apex) farther by its box than the surface's points within that ball reach along it
+(`ssi::disc_reach`, each kind's bound argued by a path in its comment; none where the ball crosses a
+tube or reaches an apex or an axis, or a horn's or a spindle torus's other sheet): a near-contact
+beside a face's edge is held to it and refused as before, and so is one within both faces, and any
+near-contact of a meeting over boxes (`meeting::meet`), which has no faces. A countersink beside a
+counterbore, whose cone past its apex came within 4e-7 of the wall's cylinder run on below the
+floor, was refused so; `tests/countersink.rs`'s `a_countersink_beside_*` hold the part to its closed
+form, centred by the wall, turned and turned over, against a cylinder and a drafted wall's cone;
+`a_near_contact_within_both_patches_is_still_refused` holds the same near-contact, met over boxes
+that hold it, refused; and `a_face_is_clear_only_off_it_and_away_from_its_edges` the rule at a
+face's edges and a cone's apex;
+`a_surfaces_points_within_a_ball_reach_no_farther_along_it_than_said` holds each bound to seeded
+points and their paths.
+
+## A turn's torus is read whole, its lemon and its poles included
+
+**Gate:** in the solver's suite
+`countersink::a_surfaces_points_within_a_ball_reach_no_farther_along_it_than_said`,
+`brep_export::a_swept_elbow_joins_its_legs_at_their_tangent_seams`.
+
+**A turn's torus is read whole, its lemon and its poles included** (#996). A spindle torus (`minor >
+|big|`, a section clipped where it reaches its axis) has in each meridian half-plane two circles of
+its tube's radius, about `±|big|`: its outer sheet and its lemon, which meet at the two poles on the
+axis (a horn's touch there, a ring's second lies wholly across it). A point's distance from a
+surface of revolution is its distance from the meridian in its own half-plane, so a ball about a
+point farther than its radius from the other circle holds points of its own sheet alone, and
+`ssi::disc_reach` gives every torus the ring torus's reach there (`minor ≥ 2r`, `ρ ≥ 2r`): a
+near-contact on the lemon past a turn's clipped arc, where a leg's cylinder runs on tangent to the
+torus's continuation, is clear of the turn's face and no longer refused as unresolved. The search's
+derivative bounds over a strip of `v` (`ssi::derivative_bounds`) are the parallels' own, `|big +
+minor cos v|`, which vanish at a pole: read as the widest parallel's, a strip beside a pole, all one
+point, was halved along `u` until the search's four million cells ran out.
+
+## A plane through a torus's axis meets it in its meridian either side, two circles in closed form
+
+**Gate:** `brep::a_plane_through_a_toruss_axis_meets_it_in_its_meridians`; in the solver's suite
+`brep_export::a_swept_elbow_joins_its_legs_at_their_tangent_seams`.
+
+**A plane through a torus's axis meets it in its meridian either side**, two circles in closed form
+(`ssi::intersect`, as a plane through a cone's axis holds its generators): a turn's caps stand in
+such planes, and traced, each cap took its circles in two marches of 100 000 points, a quarter elbow
+and its two legs 3.3 s, now some 20 ms.
+
+## A meeting the unseen search finds off either face is not traced
+
+**Gate:** in the solver's suite
+`brep_export::a_turn_a_near_miss_off_its_legs_is_the_tangent_turn_or_built_with_its_step`,
+`brep_export::the_fixtures_elbow_cored_and_flanged_is_built`.
+
+**A meeting the unseen search finds off either face is not traced** (`ssi::unseen_beside`): a curve
+through it lies outside the faces or crosses an edge into them, where that edge's crossing seeds it,
+and traced it was a march of a hundred thousand points no face kept (a tube a ten-thousandth inside
+its leg, crossing the leg's cylinder run on under the seam, seconds a build).
+`brep_export::a_turn_a_near_miss_off_its_legs_is_the_tangent_turn_or_built_with_its_step` (δ either
+way by decades from 1e-8 to 1e-2, two, three, five and seven of each decade from 1e-8 to 1e-6, and
+the issue's document, its radius left to its ends' hints: the tangent turn at the tube's radius
+within the reach, the step past it, each to its closed form within the tolerance's band over its
+boundary) and `the_fixtures_elbow_cored_and_flanged_is_built` (the issue's document cored by a bent
+passage of radius 17 and flanged at each end, to its closed form) are the gate.
+
+## A march that steps across a touch on a face's edge ends at the touch, not where it landed
+
+**Gate:** in the solver's suite `rim_rounds::rounds_that_cross_at_a_corner_are_built_on_either_cap`.
+
+**A march that steps across a touch ends at the touch** (#879, `ssi::trace_beside`). Two rounds
+tangent to one face meet in a curve that ends where both touch it, a point where the two surfaces
+touch and their meeting's branches cross (`ssi::touch`); where that point is on a face's own edge (a
+corner's round ending at the side a rim's round is tangent to), the far side of the crossing is off
+that face, so a step landing there is beside a meeting already known (`Touches::outside`). Such a
+step ends the march at the touch it ran across — a touch behind it with a branch along the way it
+came — not where it landed: ended past it, the curve ran through that vertex, and traced the other
+way round as well, through it twice; an edge laid along it took one passage, the stretch from the
+other was never laid, and two cells of the arrangement joined across it ("a shell … kept on one side
+… and dropped on another"), or not, as the steps fell — a box's top rim refused where its bottom rim
+was built.
+
+## A definite touch is alone by its own orders, not by the faces' size
+
+**Gate:** `touch_curves::a_rims_round_crossing_a_blends_foot_touches_it_at_a_point_alone`,
+`meeting::a_cylinder_laid_across_a_surface_from_outside_touches_it_at_one_point_alone`; in the
+solver's suite `rim_rounds::a_rims_round_crossing_the_foot_of_a_lugs_blend_is_built`,
+`rim_seams::a_corner_too_nearly_tangent_to_round_is_said_by_its_faces`.
+
+**A definite touch is alone by its own orders, not by the faces' size** (#996 §3, `Touches::alone`,
+`ssi::alone_over`). Where two faces touch at a point and `ssi::touch`'s `Q` is definite, nothing
+within its radius `2 SHALLOW / λ` (`λ` its least bend) — where a trace cannot follow the two and the
+search for unseen meetings cannot part them — meets but the point, so long as the higher orders keep
+what the second says: `b`'s distance along `a` grows from its own at the touch the way `Q` turns it,
+by at least `¼ λ ρ²`, on rings about the touch from its radius in to a 256th of it, its samples
+closer than that growth lets the distance fall between them. From its own: the two are found to
+touch within some tolerances of nought, and a loop they cross in within that (a side turned `3e-4`
+off a lobe, 5e-7 inside the round's torus over 7e-3) is the touch
+(`rim_seams::a_corner_too_nearly_tangent_to_round_is_said_by_its_faces`, built at `3e-4`). Shown,
+the touch is read alone and the search passes it, however small the faces beside it — an
+arrangement's (`Touches::alone`), and `meeting::meet_with`'s past the touches its critical set
+found, which before found each again, traced nothing from it and refused the meeting; not shown, it
+is not. Before, a touch was read alone only where its radius was under a twentieth of the smaller
+face — a rule for the crossing touch, whose branches are asked after twice the radius out on both
+faces, and kept for it — so a rim's round on a short side, a cylinder crossed square with a wide
+blend's cylinder at the point where the blend's foot crosses the round's tangent line (`2 SHALLOW ·
+8 = 0.28` beside a face 5.5 across), was refused: "a cylinder and a cylinder meet … where no edge
+crosses, in a curve that could not be traced" (CADGenBench fixtures 104 and 122). Gates:
+`touch_curves::a_rims_round_crossing_a_blends_foot_touches_it_at_a_point_alone` (the round's bar cut
+from a wall going on into a blend 8 to 40, rounded 1 to 3, the touch on its face's edge and inside
+it, turned and mirrored, to the closed form at 1e-9),
+`meeting::a_cylinder_laid_across_a_surface_from_outside_touches_it_at_one_point_alone` (a cylinder
+laid across a cylinder, a cone, a ball and a torus, crossed 90° to 25°) and
+`rim_rounds::a_rims_round_crossing_the_foot_of_a_lugs_blend_is_built` (the issue's plate, rounded 1
+to 3, either order, mirrored, to its accounted volume).
+
+## A traced meeting is one curve, on both surfaces, keeping its turns
+
+**Gate:** `brep::a_trace_keeps_a_sharp_turn_at_its_end`,
+`brep::a_trace_is_fitted_through_one_seed_a_place`; in the solver's suite
+`object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`,
+`flat_faces::an_end_mill_turned_cuts_a_ring_groove`.
+
+**A traced meeting is one curve, on both surfaces, keeping its turns** (`ssi::trace_beside`, #684
+E). A march ending at a patch's edge or a touch drops the points crowding that end (within a quarter
+of its step `h0`) only while the chord from the point kept before them to the end passes within
+`tol` of each, so a turn sharper than `h0` near an end is kept, not cut to a chord
+(`drop_crowding`). Its fit is accepted near every traced point and then on both surfaces between its
+points, to the trace's `tol`, refined where it strays for as long as that leaves fewer gaps off
+them; where it does not (a gap narrower than the trace's noise, whose splitting crowds the cubic's
+points and makes it wiggle the more) the fit with the fewest is kept (`fitted`). Of two traces, one
+lying along the other — its ends within two marches' slack — is that meeting traced again from a
+seed the first left unrecognised, and only one is kept, before either is fitted: the one reaching
+farther, else the one whose longest step is shorter (`distinct`).
+
+**It is fitted through one seed a place**: a seed within `tol` of one taken is that vertex again and
+is passed by. Each is placed along the trace only to its search's width (1e-8 of a step), and two a
+hair apart placed apart were both interpolated, the cubic magnifying their rounding into a swing out
+along the meeting and back, on both surfaces all the way (a ring groove's floor ran 0.17 mm past its
+corner, a crossing seeded again 4e-14 off it by another face's edge:
+`brep::a_trace_is_fitted_through_one_seed_a_place` and
+`flat_faces::an_end_mill_turned_cuts_a_ring_groove` are its gate).
+`brep::a_trace_keeps_a_sharp_turn_at_its_end` (a V of apex radius 0.003 mm, 0.03 mm from the sheet's
+edge, against an `h0` of 0.2) and `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`
+(`vthread.sv` at the page's samples, which each of the three builds alone) are the gate.
+
+## A march stepping across a touch ends there, and its other branches are traced from the touch
+
+**Gate:** `brep::a_trace_stepping_across_a_touch_ends_there`,
+`brep::a_groin_vault_is_four_vaults_meeting_at_the_crown`; in the solver's suite
+`brep_export::a_groin_vault_is_built_exactly`.
+
+**A march stepping across a touch ends there** (brep-bench's nurbs/groin-vault): where two surfaces
+touch and their meeting's branches cross, a step of the meeting's scale lands either side of the
+little disc where they stand nearer parallel than a trace follows, and `∇a × ∇b` turns about between
+its ends. A touch found there along the march's branch (`touch_near` from the chord's point where
+the two sines' sizes say it vanished) ends the march as one arriving at a touch does, and the
+branches no curve has arrived along are traced from it. The Boolean pools where traced curves of one
+meeting end at one another (`boolean::ends_met`), the touch a vertex its half-branches share.
+`touch_near` is settled by a step a thousandth of `tol`, or one within a tenth of it no longer
+shrinking, its differences' rounding (the crown at a `tol` of 1e-9 cycled through steps of 1.3e-11).
+`brep::a_trace_stepping_across_a_touch_ends_there`,
+`a_groin_vault_is_four_vaults_meeting_at_the_crown` and
+`brep_export::a_groin_vault_is_built_exactly` (`groin_vault.sv`) are the gate.
+
+## Near a degenerate edge the face's parameters decide where a point is
+
+**Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.
+
+**Near a degenerate edge the face's parameters decide** (`Located::face_place`): within the
+near-edge reach of a pole or an apex every edge of the face meets in space, so the side of the edge
+nearest in space is no reading of where a point is — a point of a cone's other nappe just past its
+apex was read beside its seam, in the face — and the winding of the loops drawn in the parameters
+says. Gate: `swept_apex::behind_a_point_is_outside_the_tool` (every point of a cone and a spindle
+torus its own foot, every point past the apex off the face, the tool's material behind its point the
+distance to the apex, and behind it and beside it the distance to the face's own nappe).
+
+## A point is read against a face by one drawing of its boundary
+
+**Gate:** none yet.
+
+**A point is read against a face by one drawing of its boundary** (`query::Outline`): each edge cut
+in chords until every chord's middle lies within a bar of the edge in space, carrying its `sag`, how
+far a chord strays at most. Its winding says inside only for a point clear of every edge by more
+than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
+`reading`: a piece's inner points, a hole's host).
+
+## Two circles in one plane meet as far apart as they stand
+
+**Gate:** `brep_lobes::two_circles_overlapping_a_few_tolerances_cross_twice`; in the solver's suite
+`round_lowering::a_wide_turned_rim_is_chamfered_and_rounded_exactly`.
+
+**Two circles in one plane meet as far apart as they stand** (`query::curve_curve`,
+`plane2::circles`), not as the chord they share stands inside the first: that is half as deep where
+their radii are one, so a lens twice the reach deep read as a touch between the two crossings the
+cylinders through the circles meet in, a third vertex on the edge
+(`brep_lobes::two_circles_overlapping_a_few_tolerances_cross_twice`). A fixed polygon of a circle
+once cut its chords short by more than a narrow strip beside it is wide, and read the strip at the
+hole next to it (a turned rim's chamfer from 32 out,
+`round_lowering::a_wide_turned_rim_is_chamfered_and_rounded_exactly`).
+
+## A line meets a cylinder or a sphere in closed form
+
+**Gate:** `brep::a_line_meets_a_cylinder_in_closed_form`,
+`brep::a_line_meets_a_sphere_in_closed_form`.
+
+A line meets a cylinder or a sphere in closed form (`query::line_cylinder`, `line_sphere`, one
+chord, `line_chord`): one touch exactly at the foot where it is tangent, in one evaluation where a
+sampled search takes thousands.
+
+## A plane cutting every generator of a cone meets it in an ellipse, and a circle and an ellipse cross certified
+
+**Gate:** `swept_turned::a_plane_cutting_every_generator_of_a_cone_meets_it_in_an_ellipse`,
+`swept_turned::a_circle_and_an_ellipse_in_one_plane_cross_where_certified`.
+
+A plane cutting every generator of a cone meets it in an ellipse, exactly (`ssi`'s
+`plane_cone_ellipse`: about `A + d n + u₀ e` of radii `|d| c s / (c² − κ²)` and `|d| s / √(c² −
+κ²)`, nothing where it is the nappe the surface is not; traced before, a level plane's cut of a
+leaning frustum and the circle it cuts from a surface of revolution tangent to it were sampled
+apart; `swept_turned::a_plane_cutting_every_generator_of_a_cone_meets_it_in_an_ellipse`), and a
+circle and an ellipse in one plane cross where the ellipse meets the circle's cylinder, certified, a
+touch one root (`query::curve_curve`;
+`swept_turned::a_circle_and_an_ellipse_in_one_plane_cross_where_certified`).
+
+## The cylinder over a slid torus's apparent contour meets its neighbours in closed form
+
+**Gate:** `swept_slid::a_slid_contours_cylinder_meets_its_neighbours_in_closed_form`.
+
+The cylinder over a slid torus's apparent contour (#805, `ssi`'s `slid_meeting`) meets the torus at
+a pose along the slide in its contact there, touching (each line along the slide through it meeting
+the torus there alone, short of the fold), a plane square to the slide in the contour carried onto
+it, a plane along it in lines along it through the contour's crossings (isolated certified; a touch
+left traced), a plane leaning to it in the contour sheared along the slide onto it
+(`affine::MappedCurve`), and another contour's cylinder along the same slide nowhere where the two
+contours stand apart (`swept_slid::a_slid_contours_cylinder_meets_its_neighbours_in_closed_form`).
+
+## Two coaxial surfaces of revolution meet in circles where their meridians cross
+
+**Gate:** `meeting::two_coaxial_hyperboloids_meet_in_circles_in_closed_form`.
+
+Two coaxial surfaces of revolution meet in circles where their meridians cross in one half-plane,
+two spline meridians too (a turned contact's meridian read as a spline's, #780 C3)
+(`ssi::spline_spline`: the first read against the second's signed distance, its nearest point's
+normal; left traced where the two run together over a stretch), so two swept edges' hyperboloids
+meet in exact circles (`meeting::two_coaxial_hyperboloids_meet_in_circles_in_closed_form`).
+
+## A sampled search reads crossings as sign changes and a touch as a root of the distance's rate
+
+**Gate:** `roots::sampled_roots_place_a_touch_where_the_derivative_turns`,
+`brep::a_cube_trimmed_by_its_midsphere_is_pinched_at_each_edges_middle`.
+
+A spline meridian's meeting with another and a planar step's with another are read by one search
+(`util::roots::sampled_roots`): sign changes of the distance between samples are crossings, and a
+**touch is a root of the distance's rate**, bracketed where it changes sign beside a sampled minimum
+of the distance's size (ties included) — never a least `|f|`, which a double root places only to the
+square root of `f`'s rounding, too loosely for the curves meeting there to share its vertex (a
+round's contact on the face it rolls on; a cube's edges touching its midsphere lost their twelve
+touches, and the sphere's pieces a hole meeting an outer cycle at no vertex:
+`roots::sampled_roots_place_a_touch_where_the_derivative_turns`,
+`brep::a_cube_trimmed_by_its_midsphere_is_pinched_at_each_edges_middle`, `midsphere_common.sv`).
+
+## Every curve's meeting with every surface is certified in outward-rounded arithmetic, or refused with a witness
+
+**Gate:** `enclosures::a_reading_that_proves_nothing_is_refused_with_its_witness`,
+`enclosures::the_general_reading_holds_every_closed_form`,
+`swept_closed::an_edge_is_read_certified_and_settled_as_a_ray_is`.
+
+**Every curve's meeting with every surface is certified in outward-rounded arithmetic, or refused
+with a witness — never sampled, never guessed** (#777 M1, V1, #814). Three boundaries hold it, each
+a swap made without its callers knowing:
+
+## A box is proved by the Krawczyk operator, a stretch in one unknown by the interval slope
+
+**Gate:** `enclosures::the_tests_behind_the_boundary_find_the_same_roots`,
+`roots::a_crossing_beside_a_sheets_kink_is_read_on_the_sheet`,
+`swept_closed::a_ring_turned_about_an_axis_along_its_own_closes_into_its_sweep`,
+`roots::a_double_root_a_stretch_ends_on_is_found`.
+
+**What proves a box** (`util::isolate::Test`, `Test1`). By default **the Krawczyk operator**: a box
+`X` about its middle `m` holds no root where `0 ∉ F(m) + J(X)(X − m)` or where `K(X) = m − Y F(m) +
+(I − Y J(X))(X − m)` misses it, and exactly one where `K(X) ⊂ int X`, `F(m)` and the Jacobian `J(X)`
+enclosed in intervals (`util::interval::Iv`), so rounding is inside the proof (#796, #780 R2), not a
+margin added after it. Only first derivatives are enclosed, and the mean-value inclusion holds for
+any Lipschitz function: across a C⁰ knot the enclosure is the hull of both one-sided slopes, so a
+kink costs nothing (#812: a hand bound of nought across a gear flank's kink certified a crossing
+1e-3 off the flank, and a 64-tooth gear's material cell read as out;
+`roots::a_crossing_beside_a_sheets_kink_is_read_on_the_sheet`). In one unknown, **the interval
+slope**: a stretch is off where `0 ∉ g(m) + g'(X)(X − m)`, or where the function's own enclosure
+over it excludes nought (`Function::over`, a conic's form along it by its Taylor model,
+`query::Taylored`), monotone — one root at most, where its ends differ in sign, bisected within them
+— where `0 ∉ g'(X)`. Beside a touch of the fourth order the slope's form spreads by the rate's
+enclosure, a constant times the stretch, against a function rising as the fourth power of the way,
+and could exclude a stretch only as narrow as the cube of its distance from the touch: a circle
+touching a torus (a bull-nose floor's rim and the round's turned ring) read twelve thousand
+stretches round it, and reads a few dozen by the Taylor model. Kantorovich's theorem and hand bounds
+on `|g'|`, `|g''|` stay behind the same boundary (`Kantorovich`, `Bounded`) so a search can be read
+both ways and held to the same roots
+(`enclosures::the_tests_behind_the_boundary_find_the_same_roots`); no curve–surface reading uses
+them. A box is halved otherwise; one narrower than its width that cannot be parted is a touch where
+the caller's tolerance accepts its middle. A stretch's sign at its ends is proved by its value's
+enclosure, never read in floats — rounding's noise beside a double root once made a circle's
+tangency to a torus dozens of crossings — and two crossings a hair apart the opposite ways are kept
+as the pair they are: merged into one, a trace touching a plane flipped a ray's count and a ring
+turned about an axis built three times its volume
+(`swept_closed::a_ring_turned_about_an_axis_along_its_own_closes_into_its_sweep`).
+
+## A run of a curve within the tolerance of a surface is proved, not parted
+
+**Gate:** `enclosures::a_curve_lying_along_a_surface_for_a_while_is_one_run_proved`,
+`enclosures::a_circle_touching_a_torus_is_read_alike_at_every_attitude`.
+
+**A run is proved, not parted**: where a curve keeps within the tolerance of a surface for a while,
+no box can part its roots nor exclude them, so the run is proved — along the curve against an
+algebraic surface by the form's enclosure over a whole stretch (`Function::within`), and along a
+circle or an ellipse also by the Taylor model of the polynomial the form is along it
+(`query::Taylored`, the same at every attitude: the form over the curve's box, a box of the world's
+axes, proved the run beside a circle's touch with a torus only a hair wide, and at one attitude in a
+dozen the search ran out of boxes and refused a gear member's tool that built in the pair's own
+frame, #904 A4, `enclosures::a_circle_touching_a_torus_is_read_alike_at_every_attitude`), against a
+sheet piece by piece along a straight path of its parameters between feet found by Gauss–Newton,
+`C(t) − S(path(t))` enclosed so the tangents cancel (`System::run`) — its ends read as touches and
+nothing inside it searched again
+(`enclosures::a_curve_lying_along_a_surface_for_a_while_is_one_run_proved`; a tee's crotch, a canal
+touching its operands, a conrod's pocket rims). A curve all but tangent to a sheet is told off it
+along the sheet's normal (`System::frame`), where the world axes' components are not.
+
+## A box is read grown past its sides, so a root on the face two halves share is found once
+
+**Gate:** `roots::a_crossing_on_the_face_two_halves_share_is_found_once`,
+`arrangement::a_bilinear_sheets_block_in_common_with_a_drum_is_the_drum_under_the_sheet`.
+
+**A box is read grown past its sides** (`isolate::GROW`), so a root on the face two halves share is
+inside both and the two that find it are one
+(`roots::a_crossing_on_the_face_two_halves_share_is_found_once`,
+`arrangement::a_bilinear_sheets_block_in_common_with_a_drum_is_the_drum_under_the_sheet`).
+
+## A box is halved across the side it smears farthest along
+
+**Gate:** `enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`; in the solver's
+suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
+
+**A box is halved across the side it smears farthest along** (`isolate::solve_by`): each side's
+width times its unknown's Jacobian column at the middle, among the sides still wider than the
+resolution, the widest side where that is not finite — so a box stays about as wide in what it reads
+every way.
+
+## Not proved means refused: a root is returned only once settled within the box it was certified in
+
+**Gate:** `enclosures::a_root_that_cannot_be_settled_is_refused_never_returned`,
+`roots::a_root_certified_over_a_flat_system_is_where_it_is`,
+`enclosures::a_reading_that_proves_nothing_is_refused_with_its_witness`,
+`roots::a_search_says_why_it_gave_up`.
+
+**Not proved means refused** (#814 P0). A root is returned only once it is settled within the box it
+was certified in — Krawczyk's own contraction `X ← K(X) ∩ X`, then Newton's method within what is
+left — and the caller's tolerance accepts it there. A Newton step that leaves the certified ball, a
+polish that does not settle, or a box too narrow to part whose enclosure proved nothing gives up as
+`GaveUp::Unsettled`, with the box: never the last iterate labelled certified
+(`enclosures::a_root_that_cannot_be_settled_is_refused_never_returned`,
+`roots::a_root_certified_over_a_flat_system_is_where_it_is`). A reading that gives up is
+`Meets::Refused`, its witness (`query::Refusal`) the curve's and the surface's kinds, the stretch
+and the box: a ray locating a point abandons its direction (`Located::solid_place`: a point off the
+box its faces' boxes fill is out, past which no face stands, and a ray need reach only out of that
+box, the five directions tried by how soon they leave it), a Boolean is refused with it in words
+(`boolean`'s edge-against-face phase, an along-face crossing, a triple point; `query::crossings_in`
+answers the refusal too), and a fillet's leg says so
+(`enclosures::a_reading_that_proves_nothing_is_refused_with_its_witness`). The sampled search is
+retired as an answer path; the profile counts each reading proved or measured (`util::meter`).
+
+## An end of a stretch is on a net only near one of its spans
+
+**Gate:** none yet.
+
+**An end of a stretch is on a net only near one of its spans** (`query::near_net`): `settled` reads
+whether each end of the stretch stands on the surface, and a net's distance is a foot searched for —
+from afar, at every sheet a ray passed, by Newton from four spans and the grid — so an end standing
+farther than the tolerance from every span's box (`net_index`) is off it unread; likewise `along`
+reads a curve lying in a net only where its start, middle and end are each by a span.
+
+## Every pair of curve and surface has a general reading, and the closed forms are fast paths held to it
+
+**Gate:** `enclosures::the_general_reading_holds_every_closed_form`,
+`enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`,
+`swept_closed::a_rims_sheet_in_closed_form_is_held_to_the_general_search`,
+`swept_closed::a_conic_and_a_spline_edge_are_read_certified`.
+
+**How a pair is read** (`query::Reader`): `General`, **the general reading every pair has** — a
+surface with an algebraic form (a plane, a quadric, a torus) along the curve, one unknown, `F(C(t))`
+and `∇F · C'` enclosed from the curve's enclosure; an extrusion and a revolution, two unknowns, the
+curve against the profile seen along the way or against the meridian in `(ρ², z)` (no singularity on
+the axis, and a line along an extrusion's way no singular system); any other as `C(t) = S(u, v)`,
+three unknowns over the curve's stretch and the parameters the surface reaches (onto a sheet's
+offset, a box is also excluded where `|C − S|²` misses `d²`, `S` the sheet's point: a meeting stands
+exactly `d` off the sheet, which tells a curve on the sheet off its offset where the offset's own
+enclosure is only the sheet's point grown by `|d|`; `isolate::System::excluded`, `query`'s
+`Meeting::excluded`), a line with no end clipped to a bounded surface's own box. A non-rational net
+is read by its spans' restricted Bézier patches and its boxes halved by smear (above): the hypoid
+pinion's side, a spline edge a few spans long hugging its cut's sheet of 240 × 66 poles, read past
+any search's boxes from #814 until both
+(`enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`, its roots held to ones
+found apart from the kernel; the pinion's sheet is laid on fewer rows since #904 A4,
+`brep_export::the_pinion_as_written_is_built_by_sectors`); a line is read span by span, clipped to
+each span's box grown by its size (`net_index`); any other curve over the whole net, and only where
+that reads past any search's boxes (`GaveUp::Most`) over the hull of the spans its pieces reach
+(`query::reached`: halved about a span across, a piece reaching no span's box dropped). The whole
+first: a curve along a sheet across many spans is one run proved over the whole, which a box cutting
+the run proves less readily or not at all; the hull for a circle along a quintic tube's rim, which
+the whole net read by restricted Bézier patches reads past them
+(`swept_patches::a_bull_nose_along_a_spline_frame_closes_into_the_volume_its_faces_advance_through`)
+— and `Fast` (what `curve_surface` reads by), **the closed forms kept as fast paths**, each held to
+the general reading: a line against a plane, a cone, a torus and a conic turned as polynomials along
+it (`query::line_revolution`, a quartic in the meridian's own parameter), against a turned contact's
+meridian (#780 C3, `query::line_turned`) and the cylinder a slid torus's contact sweeps (#805,
+`query::line_slid`) through their jets in intervals, a cylinder and a ball as a chord, a level
+circle's screwed sheet on one unknown, a line along a screw's axis along the helices; a circle or an
+ellipse against an algebraic surface as the form along it, a trigonometric polynomial
+(`query::conic_algebraic`), and against a conic turned as the turned surface's algebraic form, span
+by span (`query::conic_revolution`: the arc's `F(r, z)` from its Bézier poles' barycentric
+coordinates, `F(ρ, z) F(−ρ, z)` — `F` alone where the arc is symmetric about the axis, so a contact
+on it keeps its order — a trigonometric polynomial of degree four along the curve, a run within the
+tolerance proved by its Taylor model about each stretch's middle, where the polynomial's terms
+cancel and its interval enclosure does not; a root kept on the bounded surface): the ball's meridian
+in a paraboloid cup that fits its bottom, within the fourth power of the way from the pole it ends
+at, which the general reading's two unknowns saw as a patch nearly coinciding and refused
+(brep-bench's `tangent/ball-in-a-paraboloid-cup`,
+`brep::a_ball_in_a_paraboloid_cup_that_fits_its_bottom`); a B-spline against a plane as its poles'
+heights (`query::spline_plane`) (`enclosures::the_general_reading_holds_every_closed_form`,
+`swept_closed::a_rims_sheet_in_closed_form_is_held_to_the_general_search`,
+`swept_turned::a_line_meets_a_turned_contacts_surface_where_sampling_finds_it`,
+`swept_slid::a_line_meets_a_slid_contours_cylinder_where_a_scan_finds_it`,
+`swept_closed::an_edge_is_read_certified_and_settled_as_a_ray_is`,
+`…::a_conic_and_a_spline_edge_are_read_certified`).
+
+## An edge a Boolean meets with a surface and a ray a point is located by are read alike
+
+**Gate:** `swept_closed::an_edge_is_read_certified_and_settled_as_a_ray_is`.
+
+**An edge a Boolean meets with a surface and a ray a point is located by are read alike** (#780 R2,
+`query::curve_surface`; there is no `ray` switch).
+
+## Whatever any reader of a curve against a surface returns is settled by one rule
+
+**Gate:** `swept_closed::an_edge_is_read_certified_and_settled_as_a_ray_is`; in the solver's suite
+`round_lowering::rounds_that_run_out_onto_a_face_are_rolled_and_cut_off`,
+`rounds_examples::the_runouts_are_the_stacks`,
+`round_lowering::a_round_across_seams_between_arcs_on_a_drafted_prism_is_glued`.
+
+**Whatever any reader returns is settled by one rule** (`query::settled`): a curve lying in the
+surface (read at its quarters, then at steps a fraction of the surface's feature apart) is `Along`
+before any reader is asked; a root past either end by more than the tolerance is no meeting, one
+within it is at the end; a run of roots the curve stays within the tolerance of the surface between
+is one meeting — a crossing where the surface's side changes across it, read where the curve has
+left the tolerance, a touch where it does not — one, standing where the surface's distance turns
+along the run as far as the curve keeps within the tolerance (its rate read at those ends, past
+rounding's: counted inside the run, rounding's flips read two touches on one machine and one on
+another, and a turned ring built three times its volume on the first), at its middle where it does
+not turn — (a double root rounding parts, a root two spans or stretches both find, and the noise a
+polynomial's rounding makes where a line runs along a torus's tube top, its distance the fourth
+power of the way: hundreds of crossings a micrometre apart before); and an end on the surface is a
+crossing there, taking the run the curve keeps within the tolerance beside it — not only the roots
+within the tolerance of it along the curve: a touch rounding places a little way in from an end on
+the surface, kept beside the end's crossing, left a plane's pieces open
+(`round_lowering::rounds_that_run_out_onto_a_face_are_rolled_and_cut_off`,
+`rounds_examples::the_runouts_are_the_stacks`). An edge clipped to a face's box
+(`query::curve_surface_within`) is read stretch by stretch — a stretch kept where the curve's
+enclosure reaches the box, never by samples it can leave the box between — and settled once over the
+whole, a stretch's end cut at the box no end of the edge; a stretch refused refuses the whole.
+
+## Touch curves are found generally, and shallow crossings built, not refused
+
+**Gate:** `touch_curves::a_vaults_crown_on_its_tangent_plane_reads_as_a_critical_curve`,
+`touch_curves::a_vault_cut_at_and_below_its_crown_is_the_vault_less_its_segment`,
+`touch_curves::a_vault_cut_by_a_tilted_plane_through_its_crown_is_the_vault_less_its_wedge`,
+`touch_curves::a_fitted_sheet_touching_a_plane_along_a_wavy_curve_keeps_whole_below_it`.
+
+**Touch curves are found generally, and shallow crossings built, not refused** (#778, #777 M3). A
+meeting's critical set is read in one surface's parameters, over the one whose partner's distance is
+exact (`meeting::exact_distance`; a sheet's is a numerical foot, too rough to difference twice): `f
+= b ∘ a`'s critical points by minimum-norm Newton steps — the Hessian inverted on its well-bent ways
+alone — each classified by the Hessian's rank (`critical_set`): rank 2 an isolated point
+(`ssi::touch`'s), rank 1 a point of a critical curve, rank 0 refused, typed, naming the surfaces and
+the point (#717) — only where that point lies on the sheet itself (`Surface::off_patch` within `8
+tol`): past a sheet's edge its distance runs on along the normal at the edge, so beside a fillet's
+exact arc, whose normal at its contact is the face's, `f` is nought over the whole face beyond the
+contact, and nothing coincides there (brep-bench's fillet/elliptic-boss-root, its halves united). A
+point where `f` still slopes along the null way is a fold, no critical point. From each rank-1 point
+whose fold stands within reach of nought the **ridge** `∂f/∂n = 0` is traced along the null way to
+the box's edge or round to its start (`ridges`); where its fold is within `tol` of nought it is a
+touch (`Contact::Touching`), and where the fold has the sign opposite `f`'s curvature across it the
+two crossings beside it are the roots of `f` along `n` at each of its points, isolated from bounds
+measured off `f`'s own samples (`ridge_branches`, #777 M1, read by `isolate::Bounded`: a surface's
+signed distance through a numerical foot is no curve's reading and no interval encloses it) —
+however shallow, the fold solved in its two-root form.
+
+## The bounds a ridge's crossings are isolated from are read off a grid, never a difference at a hair's step
+
+**Gate:** `ctc_booleans::a_band_in_common_with_a_rolled_round_finishes`.
+
+**Those bounds are read off a grid, never a difference at a hair's step** (#1065): `f` through a
+spline's numerical foot carries noise near 1e-10, so its second difference at `1e-6` of the reach
+read a bend near 300 where the curve's is 0.3, and the hand's bounds took up to 65 536 stretches at
+each of 431 ridge points — a band in common with a rolled round did not finish.  The bend is the
+largest second difference over a grid of an eighth of the reach (and the fold's own curvature), the
+slope along the normal is the foot's gradient by the chart's partials (one foot, no difference), and
+the ridge's Newton stops where its step no longer halves and is within `1e-6` of the size: the
+foot's noise floor, which it would otherwise walk to its forty steps
+(`ctc_booleans::a_band_in_common_with_a_rolled_round_finishes`, its two halves the whole to 1e-7:
+the band's floor touches the round's).
+
+## A crossing with no ridge, too shallow to march, is marched in both surfaces' parameters at once
+
+**Gate:** `touch_curves::two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop`,
+`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`.
+
+**A crossing with no ridge, too shallow for the march along `∇a × ∇b`, is marched in both surfaces'
+parameters at once** (`parametric`, #942 F1): the solutions of `A(u_a, v_a) = B(u_b, v_b)` followed
+along the null vector of their 3 × 4 Jacobian, each point settled by minimum-norm Newton — no foot
+read on either surface, so it holds at a pinch of two fitted sheets and where one surface's
+parameters degenerate, held to within a quarter of `tol` by the cubic through its points (a polyline
+where none follows), bounded by both surfaces' boxes of parameters and closed where it comes back to
+its start. Each step turns through no more than the trace's few degrees (its tangent in space at
+either end): bounded by its length alone, a loop smaller than the box's thousandth step went round
+in seven steps, passed its start before a close was looked for, and was laid twice, its hole cut
+twice from each face's area; a step shortened for its turn whose shorter steps do not land (the
+tangent swinging beside a touch) is taken as it was, so the bound leaves no march worse off.
+
+**The point the march was refused at is a seed too**, counted only for what it finds (at a touch it
+settles nowhere, and holds nothing up): a loop no edge crosses, found by the search inside both
+faces (`ssi::unseen_beside`) and too shallow to march, has no ridge and no edge's seed, and was
+refused (brep-bench's `tangent/crossed-cylinders-a-hair-deep-*`: radii 2 and 5.5 crossed square,
+sunk 1e-6 to 3e-4 into each other, a loop 0.015 across met at 0.08°). Gate: the union, cut and
+common at four depths, each face's area and the common volume to their quadratures
+(`touch_curves::two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop`). Gate: a plane
+crossing a cylinder and a ball, each of radius 100, at 0.02°, the closed forms bypassed, met in the
+closed form's two lines and its circle to 1e-9
+(`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
+is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
+
+## A meeting's analysis is done once, and the march and what follows its refusal go through one fallback
+
+**Gate:** `ctc_booleans::two_sectors_in_common_with_a_rolled_round_at_once_are_the_two_apart`,
+`touch_curves::two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop`.
+
+**A meeting's analysis is done once** (#780 R4): `meet_with` finds each side's critical set once and
+reads it for the singular points, the ridges (`ridges_from`) and the seeds alike; the branches a
+point is asked about are sampled once into chords filed by their boxes (`meeting::Sampled`), a point
+held only to the chords within reach of it and no foot sought beyond reach of a branch's poles.
+Where the profile is printed it counts each (`util::meter::analysis`: critical sets and their jets,
+branch tests, samples and feet). `meeting::meet` reads the ridges on its traced road before it
+marches; an arrangement reads them where its march is refused as nearly touching
+(`Arrangement::traced_meeting`). Both go through **one fallback** (`meeting::marched`, #780 R3): the
+march, and where it is refused as shallow the ridges (where not read yet) and then each seed no
+branch holds marched in both surfaces' parameters, each touch a stretch the march ends at, each seed
+then traced alone and one refused again passed by (`traced_alone`); refused still where a seed the
+march does not settle stands on the meeting, held by no branch — on both surfaces and within both
+faces' boxes of parameters (`in_box`): a seed off a face's box, lying on its surface past the face
+(a seed from another sector's touch in a Common of two at once), is no point of this meeting and is
+not one it is stuck on (#1065: two bands in common with a rolled round were refused as "a torus and
+a bspline meet at 0.40°" though each alone was built;
+`ctc_booleans::two_sectors_in_common_with_a_rolled_round_at_once_are_the_two_apart`).
+
+**The general road and the trim go through it too** (`meeting::through`, the meeting through given
+seeds, no ridges read: `swept::general::beside_rails`, and the trim's completion from a witness),
+where they called the trace and a march of their own beside it.
+
+## The trace's refusal as shallow is known by its type and is where the meeting is read another way
+
+**Gate:** `touch_curves::a_march_refused_as_shallow_says_so_by_its_type`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`,
+`meeting::every_kind_touching_along_a_curve_and_crossing_shallowly_is_met_completely`,
+`touch_curves::the_boolean_reads_touches_and_shallow_crossings_through_each_road`.
+
+**The trace's refusal below `SHALLOW` is no longer the kernel's answer**: it is where the meeting is
+read another way, known by its type (`ssi::Shallow`: the kinds, the angle, the point), never by its
+words (`touch_curves::a_march_refused_as_shallow_says_so_by_its_type`). The closed forms that know a
+touch — `plane_cylinder`'s, a cone's generator, `parallel_touch`, `ball_in_tube`,
+`tube_along_torus`, `tori_touching`, `pipe_end`, `screwed_circle_round`, and `extruded`'s plane
+through a spline extrusion — are fast paths, each held to the general method with them bypassed
+(`meeting::meet_with`, an argument, not a switch): within 1e-5 (2e-5 on a sheet's rim), a touch
+being a double root placed to its differences' rounding, and each three to five orders faster
+(`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`; every kind touching
+along a curve and crossing at under a degree met completely with and without them,
+`meeting::every_kind_touching_along_a_curve_and_crossing_shallowly_is_met_completely`). Held on
+brep-bench's vault, as a prism of its arc and as its rational sheet, to 1e-9 of the closed forms:
+cut at its crown and from a billionth to a tenth below it, and by a plane through the crown leaning
+0.001°, 0.1° and 1° (`touch_curves::a_vault_cut_*`), through `combined`, `kept` and `split` alike,
+six faces at the crown, eight below, seven leaning
+(`touch_curves::the_boolean_reads_touches_and_shallow_crossings_through_each_road`); and a fitted
+sheet touching a plane along `y = 0.2 sin x`, no closed form's, kept whole below it
+(`touch_curves::a_fitted_sheet_touching_a_plane_along_a_wavy_curve_keeps_whole_below_it`).
+
+## Two nets of one sheet, or a sheet lying on a plane, a cylinder or a ball, are one surface
+
+**Gate:** `sheet_rounds::a_sheet_carried_on_is_the_same_sheet`,
+`sheets_on_surfaces::flat_nets_in_one_plane_are_one_surface`,
+`sheets_on_surfaces::a_net_on_a_cylinder_or_a_ball_is_that_surface`,
+`sheets_on_surfaces::flat_spline_slabs_united`.
+
+**A sheet is the sheet of one net** (`ssi::same`): two nets of the same degrees, knots and weights
+whose poles stand within `tol` are one surface, and so are two whose nets over the domain they share
+are (`Net::segment`, after nine of its points agree) — a net and itself carried on, so the Boolean
+reads a strip and the face it lies on as coincident. A reparameterised net is not recognised, but
+**a sheet lying on another surface is that surface** (brep-bench's nurbs/flat-bspline-slabs-united,
+nurbs/drum-in-a-nurbs-sleeve, boolean/thread-crest-on-the-shank-across-its-runout): two flat nets
+whose poles lie within `tol` of one plane, however parameterised (`nets_in_one_plane`, weights
+positive, so each sheet a convex combination of its poles); a net on a cylinder or a ball, where `W²
+F(S(u, v))` — `F` the quadric's implicit, `W` the net's weight — a polynomial of degrees `2 du` and
+`2 dv` on each span, read at its Chebyshev points and bounded over the span by their Lebesgue
+constants, puts the sheet within `tol` of it (`net_on_quadric`, answered at the first node past the
+bound). Each is held to `same` and to what is not the surface by `sheets_on_surfaces::`.
+
+## A sheet that is a cylinder is read as that cylinder, by same and by intersect alike
+
+**Gate:** `sheets_on_surfaces::a_threaded_shank_run_out_and_pointed`,
+`sheets_on_surfaces::a_line_screwed_about_a_cylinders_axis_at_its_radius_is_the_cylinder`.
+
+**A sheet that is a cylinder is read as that cylinder, by `same` and by `intersect` alike**
+(`ssi::sheet_cylinder`, `sheets_on_surfaces::a_threaded_shank_run_out_and_pointed`): a line along a
+screw's axis screwed about it (`Blend::screwed_line`, the section and its image carried back one) is
+the cylinder about the axis through the line — a thread's crest one with its shank's cylinder, two
+such crests one with each other, and a thread's root meeting a point's cone in a circle, exact.
+
+## An edge lying along a face crosses its edges where their enclosures say
+
+**Gate:** `sheet_rounds::splines_lying_in_a_face_cross_where_they_cross`,
+`sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`,
+`sheet_rounds::a_sheet_carried_on_is_the_same_sheet`.
+
+**An edge lying along a face crosses its edges where their enclosures say**
+(`query::enclosed_crossings`, which the Boolean reads where `query::crossings_in` has no closed form
+— `crossings_in` reads one curve against a surface carrying the other: a line's plane square to the
+face, an ellipse's plane, and a circle's plane — or its cylinder where the plane's reading is
+refused (#942 F3: a bull-nose's round touches its flat end's plane all along the circle they share,
+so a curve on the round reaching that circle touches the plane, a double root no search proves, and
+crosses the cylinder square; the plane first, since a helix about the circle's axis lies on its
+cylinder and crosses its plane), and a traced curve of two algebraic surfaces against each surface
+in the plane's stead (below) — its meetings' crossings still searched by `meeting::crossings` within
+their reach): where neither is a line or a conic, pairs of their stretches whose enclosures
+(`Enclosed`, a spline's poles restricted to the stretch; `Curve::bounds`, a span's whole hull, never
+shrank and the search gave up) stand apart by more than `8 tol` are dropped, the rest halved until
+each is a hundredth of its curve's box, and from each pair left Gauss–Newton on `a(s) − b(t)`
+settles the crossing; none where 4096 pairs read or 256 left, or where a root is shallower than
+`ssi::SHALLOW` — one curve running along the other (a face's edge and a round's cut of the same
+sheet at the same cap, where Newton's method settles anywhere, and `meeting::crossings`, which
+`boolean::along_one_another` guards only where they run along each other whole, read a crossing
+every few hundredths) or touching it — which leaves the edge unsplit as before. So a flat root finds
+its crossing (`Arrangement::flat_roots`): a fillet's canal cut off at a cap touches the side its
+contact lies along, and the solid's edge where that side meets the cap touches the canal at a root
+placed only by the fit's tangent, 1.8e-6 along the edge from where the contact, lying along the
+side, crosses that edge; read, that crossing is the root, and the arrangement's pieces close round
+it, where unread they did not ("a plane's pieces do not close"). The round of brep-bench's case is
+held to its volume integrated from the patch alone, section by section along x, the ball's arc in
+each from its centre 1 under the patch on the plane y = 1, to 1e-7 (it agrees to 1.2e-8), in 0.3 s:
+`sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`, with
+`a_sheet_carried_on_is_the_same_sheet` and `splines_lying_in_a_face_cross_where_they_cross`.
+
+## A line or a conic crosses a traced curve of two algebraic surfaces where it meets both
+
+**Gate:**
+`swept_partway::the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_ring`; in
+the solver's suite `round_onto_round::a_boss_across_a_trays_filled_wall_is_its_closed_form`.
+
+**A line or a conic crosses a traced curve of two algebraic surfaces where it meets both**
+(`query::crossings_in`): its roots on each surface in closed form, its stretch read past its ends by
+the reach, kept where they stand within the reach of the trace inside its stretch, one place once —
+no search along the trace — and an end of the trace standing within the reach of the carrier a
+crossing there, as an end on a surface is (`settled`): where the carrier touches one of the
+surfaces, the touch places its root only to about the square root of the tolerance, and a tray's rim
+circle, lying in the plane its fillet's cylinder touches where the fillet's trace ends, was crossed
+a hair beside that vertex, at the reach, or not at all, and the round across it refused
+(`round_onto_round::a_boss_across_a_trays_filled_wall_is_its_closed_form`). It is read on its plane
+(or cylinder) as above only where it lies in both surfaces, or where a reading is refused. On the
+plane, a trace whose two surfaces touch where it ends, and touch the plane there too, is a search no
+enclosure helps: the bull-nose's round turned (brep-bench's
+`swept/bull-nose-swung-partway-into-ring-sector`) meets its turned ring in a trace ending where both
+tori touch the floor's plane, and leaves the plane as the fourth power of the way along; its
+enclosures beside the tangency prove nothing wider than a few hundred-thousandths of its parameter,
+and fourteen such readings took four fifths of the build's search boxes and two thirds of its time.
+Read on the tori, the floor's circle lies in the one and touches the other, a run the closed form's
+Taylor model proves (`conic_algebraic`): the same 15 faces, volume and area, in 4.2 s for 6.5.
+`swept_partway::the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_ring` is
+the gate.
+
+## A minimum is a `util::roots::Least`, its place and its value named, never a pair
+
+**Gate:** `roots::brent_finds_the_minimum_of_a_parabola_and_of_a_quartic`.
+
+A minimum is a `util::roots::Least`, its place and its value named, never a pair.
+
+## A plane across a sheet one linear span across meets it in its first row's curve carried there, exactly
+
+**Gate:** `swept_speed::a_plane_across_a_swept_sheet_meets_it_in_its_curve_carried_there`.
+
+A plane crossing a sheet one linear span across whose second row is its first moved by one step is
+met in the first row's curve carried along the step onto it (`ssi::intersect`), exactly, not traced
+and fitted.
+
+## A line's or an edge's crossings with a sheet's face are searched on the face's own stretch of the net
+
+**Gate:** `patch_layers::a_patch_folded_over_its_rim_is_notched_across_the_rim`.
+
+**A line's or an edge's crossings with a sheet's face are searched on the face's own stretch of the
+net** (#1013, `Located::read_surface`). For the solid's rays and for the arrangement's edges against
+faces, a face whose surface is a B-spline net is read on that net cut down to its parameter box,
+grown by a sixteenth each way (`Located::grown_parameters`, the box the rule above cuts to;
+`Net::segment`, the same surface at the same parameters, cut once a face, and only for a face a ray
+or an edge reaches). No crossing past the face's parameters is a crossing of the face.
+`rust/cad-kernel/examples/patch_fuzz.rs` reads the folded patch at random (patch, trim, box), every
+Boolean against its closed form, whole net and cut down.
+
+## A face's parameter box is grown only while its net stays regular
+
+**Gate:** `patch_layers::a_cuspidal_patch_trimmed_nearer_is_sliced_through_its_cusp`,
+`patch_layers::a_pinched_patch_trimmed_nearer_is_sliced_beside_its_pinch`.
+
+**A face's parameter box is grown only while its net stays regular** (#1013 T3, T4,
+`query::regular_growth`). The box `grown_parameters` returns, which every reading above uses, is
+grown a sixteenth each way. On each side the added strip is read on a 4 × 17 grid across the other
+parameter's grown range, corners included. That side's growth is halved, at most twelve times, while
+anywhere in the strip `S_u × S_v` falls below half its least along the face's own edge, or turns
+more than 60° from the normal at the face's edge beside it. A fold flips the normal, and a pinch
+`(s³, t³, st)` turns it about the point however narrow the region where `S_u × S_v` is small, so no
+sample need come near either. A face's own edge at a pole reads nought there and holds nothing back.
+
+## A march ends where it can go no farther on a pair of sheets
+
+**Gate:** `swept_tube::the_crossed_members_combine`.
+
+**A march ends where it can go no farther on a pair of sheets** (#1013, `ssi::trace_landing`). Five
+ends, each read where the march stands, none needing the faces:
+- **landed back where it stood**: eight steps running that each carry it on less than a thousandth
+  of their length (a fitted sheet's foot held, each 1e-4 step landing 1e-8 on);
+- **run back onto its own path**: asked every sixteenth step of the path but its last four points
+  (`on_path`), a point within a quarter step of it. A meeting crosses itself only where a surface is
+  singular or the two touch, so a march come back anywhere but by its start entered a loop, and ends
+  where its second lap began (by its start, a closed curve). - **across a sheet's fold**: a sheet's
+  normal turned about between two points of a march, which a regular march's few degrees a step
+  never do. Past it the meeting runs on the net's other layer, which no face on one layer holds;
+  carried on, the crossed tori's meeting beside B's sheet's near-singular point turned back along
+  itself and was fitted 7e-4 off both sheets;
+- **at a touch, one point**: a march arriving at a touch known within `8 tol` ends at the point it
+  is known by (`end_at_touch`), where its other branches leave from; settled again from the arriving
+  march, the sheets' touch at the crossed tori's shared pose stood 8.4e-6 off itself, two vertices
+  twice the tolerance apart, and the face's cut through it did not close;
+- **short of a touch this trace knows, at it**: once every march has run, an open curve whose end
+  stopped within a touch's reach and heading for it, a touch this trace leaves branches from, is
+  carried on to the point the touch is known by (the fourth branch ended 4.8e-3 short of the touch
+  its three others leave). Asked as the march stops, the touch was not yet known; and a touch the
+  trace never met is left to the meeting known beside it (`round_onto_round`'s boss, its torus
+  touching the plane at the plane's edge, where the march ends at its step).
+
+## touch_near takes sixteen Newton steps: a touch it finds is settled in a dozen
+
+**Gate:** none yet.
+
+`touch_near` takes sixteen Newton steps (`TOUCH_STEPS`): a touch it finds it settles in a dozen, and
+the crossed tori asked it a hundred times beside their folds, most running all of thirty-two to
+nothing.
+
+## A sheet's grid seeds settle each sign change by false position and drop a side the foot leapt across
+
+**Gate:** none yet.
+
+A sheet's grid seeds settle each sign change by false position (Illinois) and drop a side at once
+where the distance changes by more than twice its ends stand apart (a distance is 1-Lipschitz, so
+the foot leapt; halving gave such a side up after forty readings).
+
+## A traced meeting is read on the layers its march walked
+
+**Gate:** `swept_tube::the_crossed_members_combine`.
+
+**A traced meeting is read on the layers its march walked** (`geom::Traced::feet`, `Traced::at`,
+`Surface::side_from`). A march holds each point to a sheet from the last one's foot, so its points
+lie on one layer of the net where the sheet comes back near itself; nothing said which. A point of
+the curve between two marched points was pulled onto both sheets by the sheets' signed distances
+from the thread's last foot on each (`Surface::side`), which is the march's own while it marches and
+whatever the thread read last after. Each point's feet are now read once, carried along the march
+(Newton's from the last point's foot where it lands within a millionth of the point's size, searched
+where it does not, and a searched foot replaced by the next one's carried back, so a vertex where
+the layers cross takes its neighbours' layer), and a curve's point is pulled onto each sheet from
+the foot of its nearest marched point. Read so, the crossed tori's union, difference and
+intersection hold inclusion–exclusion to 1e-8 — and with the members' sheets fitted otherwise, where
+the reading from the thread's last foot built a wrong union — the same with one core or four, each
+in about half the time (no search of the whole sheet a point). Read from a cold search's foot, or
+the nearest one, a chord's point beside the double curve went onto the other layer wherever that was
+nearer, and every Boolean refused. Every reading of the curve is so (#1034): its point, its rates
+(`Traced::d1`, `d2`, the gradients read on the same layers) and its points pulled onto both sheets
+once (`traced::read`), each from the feet of the point nearest (`Traced::hint`).
+`swept_tube::the_crossed_members_combine` is the gate.
+
+## A spline extruded meets a surface the same all along it in closed form
+
+**Gate:** `brep::an_extruded_spline_meets_surfaces_along_it_in_closed_form`; in the solver's suite
+`planar_subtraction::a_flanks_prism_meets_the_tip_and_the_chamfers_in_closed_form`.
+
+**A spline extruded meets a surface the same all along it in closed form** (#644, `ssi::extruded`):
+a plane along the extrusion or a cylinder about a line along it in the lines along it through where
+the spline crosses or touches that surface, exactly; a plane across it (square to it, or at a slant
+meeting each line along it at `ssi::SHALLOW` or more) in the spline carried along it onto the plane,
+its poles carried, exactly (and a line's in a line); a cone about such a line in the spline carried
+along it onto the cone, a quintic over the spline's own parameter on its knots each twice more
+(`nurbs::interpolate_on`, so the spline itself is held exactly and only the height is fitted), a
+span halved where it strays past a quarter of the tolerance. Only where every meeting is steeper
+than `ssi::SHALLOW` and no two crossings may hide between the samples crossings are read at (the
+distance turning there within the tolerance of zero or past it): a touch or a crossing nearly one (a
+tool's side in the pocket it cut, along the pocket's wall) is traced, where touches are read.
+`brep::an_extruded_spline_meets_surfaces_along_it_in_closed_form` and
+`planar_subtraction::a_flanks_prism_meets_the_tip_and_the_chamfers_in_closed_form` are the gates.
+
+## Two surfaces' meeting is complete, computed once a pair of surfaces and handed to every two faces on them
+
+**Gate:** `meeting::a_planes_meeting_with_every_kind_is_complete`,
+`meeting::a_toruses_meeting_with_every_kind_is_complete`,
+`meeting::a_sheets_meeting_with_a_sheet_is_complete`,
+`meeting::two_equal_cylinders_crossing_meet_in_branches_crossing_twice`.
+
+**A2, the meeting** (`brep::meeting`): two surfaces' meeting over boxes of their parameters as
+branches (each crossing or touching all along), singular points (a touch alone, or branches
+crossing) and coincidence, complete — boundary crossings, every critical point of one's distance
+across the other's parameters (a closed branch encloses one; one at zero is a touch), and between
+analytic surfaces `ssi::unseen`'s proved search for the rest; an arrangement computes each pair of
+surfaces' meeting once (`meeting::Shared`, surfaces the kernel holds the same one index) and hands
+it to every two faces on them — a closed form found the first time, and a traced meeting traced over
+the box every face on the two surfaces fills, kept, and handed to every later pair of faces on them,
+which are seeded only off it, so one meeting curve bounds every face that uses it, traced or not.
+`meeting::a_*_meeting_with_every_kind_is_complete` (every pair of the kernel's surface kinds, seeded
+placements, against a dense sampling of one across the other) and the singular-point cases are the
+gates.
+
+## The zero set of a scalar function over a rectangle is traced in pieces within the caller's tolerance in space
+
+**Gate:** `zero_set::a_circle_and_an_ellipse_inside_a_rectangle_are_traced_closed`,
+`zero_set::the_union_of_two_discs_is_two_arcs_meeting_at_the_circles_crossings`,
+`zero_set::a_long_meeting_all_but_tangent_is_answered_beside_under_a_lipschitz_bound`,
+`zero_set::the_pieces_through_a_callers_seeds_alone`.
+
+**The zero set of a scalar function, traced** (#942, `brep::zero_set`): where a sheet is trimmed by
+its depth inside a union of poses rather than by meeting other surfaces, the trim is the zero set of
+`f(u, v) = min over s of g(u, v, s)` over a rectangle of the sheet's parameters, and
+`zero_set::trace` returns it as pieces whose chords keep within the caller's tolerance of it in
+space, each point carrying the minimiser, cut at corners where the minimiser switches
+(`End::Switch`, solved as `g(·, s₁) = g(·, s₂) = 0`) and at the rim and given inner edges (fold
+curves; a touch of one, `f` vanishing to second order, is reached as a seed found there, never
+solved for), or closed. Seeds come from the rim and the edges (sign changes and touches), the
+caller, and a halving search: with `Field::bound` enclosing `f` and its gradient, each cell is
+cleared, shown monotone in a parameter (no closed curve inside; its edges' zeros isolated by the
+bound and seeded), or halved to the tolerance and answered beside a traced piece or returned in
+`Search::unresolved` — so every component is traced but one within the tolerance of another, one in
+an unresolved cell, and a touch of an inner edge between its samples (they are sampled at the
+caller's feature size); with a Lipschitz bound alone what it does not clear is answered beside a
+traced piece within the feature size of it, at once, and with none the search is sampled
+(`Search::sampled`): cells' middles pulled onto the zero set, rays from `f`'s critical points. The
+march steps by arclength in space, corrects by Newton along the gradient held to half the step,
+keeps a step only where its chord's quarter points, each pulled onto the zero set, moved no farther
+in space than the tolerance (not `|f| / |∇f|`, no measure where a sheet's rates all but coincide)
+and are undercut by no other branch, and refuses by name a step under the rounding.
+`zero_set::through` traces the pieces through the caller's seeds alone, with no boundary seeds and
+no search, and says so (`Search::sought` false). Every number is the caller's tolerance or feature
+size, the rounding's or structural (#942 F6). `zero_set::*` are the gates: loops inside a rectangle
+(one a fiftieth of the feature across, two a two-hundredth apart), the union of two discs with its
+corners at the circles' crossings, a parabola touching an inner edge and a cusp ending on one, a
+curve rim to rim and one touching the rim, a ball's depth swept along a line and round a circle (a
+stadium, an annulus), a long meeting all but tangent under a Lipschitz bound, and `through` from one
+seed.
+
+## A sheet lying in a plane is that plane over its patch
+
+**Gate:** in the solver's suite
+`closed_class::a_fitted_sheet_lying_in_a_candidates_plane_is_one_surface_with_it`.
+
+**A sheet lying in a plane is that plane over its patch** (#780 C4): a B-spline surface every pole
+of which stands within the tolerance of a plane lies within it everywhere (its poles' hull), and
+`ssi::same` reads the two as one — a coincidence, not a touch to trace — so a piece of either on a
+face of the other is one face of the complex naming both; a point is on a face whose surface is the
+same as its own only where it is on that face's patch too, where the surface has a rim
+(`query::Located::face_holds`), not where the sheet's foot is clamped to the patch's edge
+(`closed_class::a_fitted_sheet_lying_in_a_candidates_plane_is_one_surface_with_it`).
+
+## A B-spline's reading against a plane proves a run where its heights are enclosed within half the tolerance
+
+**Gate:** none yet.
+
+A non-rational B-spline's heights over a plane are its distances from it, so its reading against a
+plane (`query::spline_plane`) proves a run where a stretch's heights are enclosed within half the
+tolerance (`HeightsWithin`), settled as one meeting: a contact curve running in the plane of a
+torus's seam circle over a stretch read 185 roots a hair apart and was halved past any search's
+boxes (#880 Q1b).
+
+## A branch arriving at a touch along an edge joins it
+
+**Gate:** `swept_contacts::a_contact_carried_back_through_its_start_pose_is_arranged_with_it`.
+
+**A branch arriving at a touch along an edge joins it** (`boolean`'s `landing`,
+`ssi::trace_landing`, #880 Q1b): along the edge, one surface stands off the other by `d²(c(s) +
+O(d))` a distance `d` across it, so a transversal branch of the two's meeting leaves the touch where
+`c` changes sign, and near it the two part too slowly for a march to land. A march stopped beside
+such an edge is followed down to it — at gaps halved to the tolerance, the branch's root along the
+points that far off the edge nearest the last — and ends where the last two levels run on to the
+edge, a point of it, one curve; it stopped short before, the stop read as a touch of its own whose
+other half-branches were traced along the edge, and the pieces did not close
+(`swept_contacts::a_contact_carried_back_through_its_start_pose_is_arranged_with_it`, the leaning
+torus's carried contact re-entering the start pose it touches along its rim).
+
+## A plane through a quadric's asymptotic cone is tangent where its constant at the centre is rounding
+
+**Gate:** `meeting::a_plane_holding_a_hyperboloids_ruling_meets_it_in_two_lines_at_any_tolerance`.
+
+**A plane through a quadric's asymptotic cone is tangent where its constant at the centre is
+rounding** (`ssi`'s plane–quadric closed form): the quadric's misfit to its meridian, or the
+cancellation of the terms that constant sums — not its square root, the hyperbola's semi-axis,
+against the tolerance, which a plane holding a hyperboloid's ruling exactly (some 1e-14 left, a
+semi-axis of some 1e-7) failed at any tolerance finer, its rulings coming out as branches
+(`meeting::a_plane_holding_a_hyperboloids_ruling_meets_it_in_two_lines_at_any_tolerance`).
+
+## A plane tangent to a cone along a generator meets it in that line
+
+**Gate:** `swept_closed::a_frustum_slid_aslant_closes_into_its_shadow_carried`,
+`complex::a_block_tangent_to_a_cone_along_a_generator_touches_it_along_that_line`.
+
+**A plane tangent to a cone along a generator meets it in that line** (`ssi`'s plane–cone closed
+form, a plane through the apex leaning to the axis by the half-angle, judged by the gap): a cone
+narrowing along its axis too, its half-angle below nothing (`build::cone`'s frustum from the larger
+radius), whose tangent planes were traced and refused as nearly touching
+(`swept_closed::a_frustum_slid_aslant_closes_into_its_shadow_carried`, a ruling slid into its
+tangent plane against the frustum at its end poses).
+
+## Parallel cylinders and cones touching along a line, and a ball in a torus's tube, meet in closed form
+
+**Gate:** `swept_closed::round_tools_turned_part_of_a_turn_sweep_their_sections_by_pappus`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**Parallel cylinders and cones touching along a line, and a ball in a torus's tube, meet in closed
+form** (`ssi::parallel_touch`, `ball_in_tube`): two cylinders or cones whose axes are parallel and
+whose sections' circles touch at two heights (their centres apart by the sum or the difference of
+their radii) touch along the line through those points — a frustum at an end pose and the cone its
+generator turns into about an axis along its own; a ball centred on a torus's middle circle with its
+tube's radius lies in its solid and touches it round the meridian through its centre — where they
+were traced and refused as nearly touching
+(`swept_closed::round_tools_turned_part_of_a_turn_sweep_their_sections_by_pappus`).
+
+## Two surfaces clear of one another, or resting at a point alone, meet in no curve, whatever their kinds
+
+**Gate:** `cylinders_touching::rods_resting_on_one_another_or_apart_meet_in_no_curve`,
+`resting_touches::a_ball_clear_of_a_cylinder_or_a_torus_meets_it_in_no_curve`,
+`resting_touches::a_ring_resting_aslant_on_a_plane_meets_it_in_no_curve`.
+
+**Two surfaces clear of one another, or resting on one another at a point alone, meet in no curve —
+one rule, whatever their kinds** (#994 item 5, `ssi::apart`): where their least distance, signed
+(less than nothing where they cross by so much), is more than the tolerance they are clear; within
+it either way they meet at most about the pair of points it is reached at, and the touch there is
+their whole meeting where it is alone by the very rule an arrangement reads a resting touch by
+(`ssi::touch` definite, and `ssi::alone_over` over its radius, below) — read, as a ball resting on a
+plane is, as meeting in no curve, and never traced. What is kind by kind is only the closed form of
+the least distance and where it is reached (`ssi::least`): two cylinders whose axes lean apart, the
+axes' gap less both radii (each bounds a convex rod, and the plane square to their common normal
+between them keeps one on each side); a sphere and a plane, a cylinder, a sphere or a torus, whose
+signed distance is the distance itself, that distance from the centre less the radius (it changes by
+no more than the distance moved, so nothing of the surface is nearer the centre); a plane and a
+torus, the core circle's least height less the tube's radius.
+
+## How far a near-touch may spread is derived from the two surfaces' relative curvature, not borrowed
+
+**Gate:** `cylinders_touching::rods_rest_at_a_point_from_a_lean_of_shallow_over_root_two`,
+`resting_touches::a_ball_a_hair_off_a_tubes_axis_is_never_read_as_meeting_it_in_no_curve`,
+`resting_touches::a_ring_resting_aslant_on_a_plane_meets_it_in_no_curve`,
+`resting_touches::a_ring_resting_aslant_on_a_plate_is_its_own_volume_under_every_boolean`.
+
+**How far a near-touch may spread is derived, not borrowed**: the two stand within the tolerance
+over an ellipse about the touch `√(2 tol / λ)` long (`λ` the least size of their relative curvature:
+for rods leaning `θ`, `sin² θ / (r + s)`, the ellipse `√(2 tol (r + s)) / sin θ`), which at a lean
+of a millionth is the part's length, a touch along a curve the meeting's ridges read
+(`meeting::marched`) and the faces tangent there are laid along. `alone_over` holds the touch's
+distance to its second order out to its radius `2 SHALLOW / λ`, and two rods part only linearly past
+`(r + s) / sin θ` — slower than the second order says from `2√2 (r + s) / sin θ` on — so they rest
+alone exactly where `sin θ ≥ SHALLOW / √2` (0.71°), whatever their radii; where `λ` is too small
+beside the larger curvature to read (`touch`'s `1e-6`) there is no point touch at all. Before, two
+rods were read by a rule of their own, at a lean of `SHALLOW` (a degree, the sine below which a
+trace is ill-conditioned) or more, and a ball by one of its own, against a cylinder or a torus off
+their axes and core circle by more than the tolerance — so a ball `2 tol` off a tube's axis, within
+the tolerance of it round the whole circle, met it in no curve. Nearer, or sunk in, they cross and
+are traced as before (`cylinders_touching`: radii from 1 on 2 to 0.5 on 20 and of one radius, leans
+from 90° to 2°, whole or ending at the touch, each Boolean the rods' own volumes; 0.5° and under
+left to the trace; sunk a tenth, still crossing;
+`resting_touches::a_ring_resting_aslant_on_a_plane_meets_it_in_no_curve`, a ring leaning 15° to 60°
+on a plane or under it — resting, within the tolerance either way, and clear — in no curve, where it
+was traced, sunk a hundredth traced, all but level never no curve;
+`a_ring_resting_aslant_on_a_plate_is_its_own_volume_under_every_boolean`, built before by the
+general method and now in closed form; and
+`a_ball_a_hair_off_a_tubes_axis_is_never_read_as_meeting_it_in_no_curve`).
+
+## Two cylinders whose axes lean apart meet in a graph over the lesser's angle
+
+**Gate:** `crossed_cylinders::rods_crossing_square_at_radii_nearly_equal`,
+`crossed_cylinders::rods_passing_a_hair_apart`,
+`crossed_cylinders::a_groove_in_a_pockets_floor_through_its_ends_axes`,
+`brep::surfaces_meet_in_curves_on_both`.
+
+**Two cylinders whose axes lean apart meet in a graph over the lesser's angle** (#994, fixture 146;
+`ssi::crossed_cylinders`, `cylinder_loops`): its point at angle `u` round the lesser is on the other
+where a quadratic in the height along the lesser's axis holds, whose roots `h± = (−B ± √D) / A` are
+the two branches. Three bands, for axes crossing (or passing a hair apart) at radii equal or nearly,
+whose two loops come within `2 √(2 r δ)` at two necks: the radii's difference `δ` and the axes' gap
+both within the tolerance — the singular case, the two ellipses crossing at the necks, as before,
+and no wider (a plane through the necks, a pocket's floor through a groove's axis, meets the two
+cylinders in curves that past the tolerance miss one another by `δ`); past it, where `D` keeps above
+nothing all round (the lesser right through the other), two closed traces whose points are the
+graph's, on both surfaces to rounding, no chord longer than a quarter of the branches' gap at its
+ends, so a projection between two never crosses a neck to the other loop (marched, the trace jumped
+between the loops at a neck, a cylinder's pieces not closing); and where `D` falls below nothing (a
+loop turning back: the lesser cutting into the other's side, or one neck closed by an axes' gap), or
+the axes lean under `SHALLOW`, traced.
+
+## Crossed cylinders leaning under SHALLOW are traced: the lean's bound is the meeting's, not the closed form's
+
+**Gate:** none yet.
+
+**The lean's bound is the meeting's, not the closed form's**: the graph keeps within the tolerance
+of both surfaces down to a lean's sine of about `ε (r + s) / tol`, but two rods whose axes cross
+meet at the lean itself where the lesser's normal lies along the plane of both axes (`n_a · n_b = ±
+cos θ` there), so under `SHALLOW` the meeting is as ill-conditioned somewhere as `SHALLOW` bounds
+every meeting by, a trace's included.
+
+## Whether crossed cylinders' discriminant D keeps above nothing is proved from its enclosures, not sampled
+
+**Gate:** `crossed_cylinders::rods_crossing_square_at_radii_nearly_equal`,
+`crossed_cylinders::rods_crossing_at_60_at_radii_nearly_equal`,
+`crossed_cylinders::rods_crossing_at_30_at_radii_nearly_equal`,
+`crossed_cylinders::a_groove_in_a_pockets_floor_through_its_ends_axes`.
+
+**Whether `D` keeps above nothing is proved, not sampled**: `D` is one formula over the angle, its
+roots isolated from its own enclosures (`util::isolate`), so a dip below nothing narrower than any
+sampling (a neck `√(2 e / r)` wide where the axes pass `e` apart) is never missed, and a dip to
+within its rounding of nothing is a touch, traced; it was read at 4096 samples and a golden-section
+search about each least one. A loop's chords are no longer than `LOOP_CHORD` (an eighth) of the
+radius — sagging `r / 512` where the loop bends as the cylinder does, so `Traced::project` starts
+well inside its basin — refined no finer than a chord within the arrangement's reach of its ends (`2
+ON_CURVE tol`) or than the parameter parts, and a loop that would take more than `LOOP_POINTS`
+points is traced, where it was cut off there and given as it stood. The gates are
+`crossed_cylinders`: rods of 6 crossing at 90°, 60° and 30°, radii 0 to `1e-2` apart either way and
+axes `1e-7` to `1e-4` apart, every Boolean either way the closed form's (the strips' parallelogram
+integrated by Gauss–Legendre) to `1e-7` of what they share; and fixture 146's block, obround pocket
+and groove in its floor through the ends' axes, its radius a micron to a tenth off or its axis a
+tenth aside, in three orders, to its own closed form to `1e-10`. Still refused: radii `1.5e-7` to
+`5e-7` apart (a tolerance to four), where the groove stands that far through or short of the
+pocket's sides and floor edges — a sliver of the side no deeper than a few tolerances between lines
+`2 √(2 r δ)` apart, which the arrangement cannot place — and rods of one radius with axes a hair
+apart (one loop turning back at a neck, traced and refused: "a shell of the arrangement is kept on
+one side of a cylinder and dropped on another").
+
+## Two surfaces resting on one another at a point meet there alone, whatever their kinds
+
+**Gate:** `resting_touches::surfaces_resting_on_one_another_are_their_own_volumes`,
+`resting_touches::a_rod_resting_on_a_saddle_crosses_through_its_touch`,
+`cylinders_touching::rods_resting_on_one_another_are_known_to_meet_at_their_touch`,
+`resting_touches::surfaces_sunk_into_one_another_still_cross`.
+
+**Two surfaces resting on one another at a point meet there alone, whatever their kinds** (#994 item
+5): a definite touch (an elliptic one, its relative curvature `Q` definite) is read alone by the one
+rule above, merged with #996's §3 (`ssi::alone_over`, over the touch's radius, whatever the faces'
+size); #994 read it over eight discs `√(2 tol / λ)` (`ssi::resting`), refused past a twentieth of
+the smaller face, and that reading is gone. `ssi::touch_near` finds the point by Newton on the
+difference of the two exact unit normals over one surface's tangent plane, settled by the height a
+step changes (a thousandth of `tol`), not by a step a fraction of `tol` long, which a small `λ` does
+not let it reach. An indefinite `Q` (a saddle against a rod, two vaults' crown) is two branches
+crossing at the point, which the trace starts from, as before. An edge whose search is refused where
+a surface of its own rests on the other (a blend's seam circle through the point where a torus rests
+on the blend) meets it there alone within the touch's radius, shown alone over it
+(`ssi::alone_over`), a touch, the rest of its stretch searched either side (`boolean::resting_on`).
+Where the two surfaces' least distance has a closed form, the touch `ssi::apart` reads is kept as
+their known meeting — no curve, and that point (`ssi::meeting_resting`, `meeting::Shared::known`) —
+and an edge lying in either is read against it by #990's one rule (`boolean`'s `on_known`): a touch
+where it passes through the point, nothing elsewhere, no sample and no search; `resting_on` reads
+only pairs whose meeting has no closed form (a torus on a blend). And in closed form, a ball whose
+centre stands its radius or more from a cylinder or a torus meets it in no curve where its touch is
+alone, by the one rule above (`ssi::apart`). The gates are `resting_touches`: rods across and at
+60°, a ring and a ball resting on an R20 cylinder, an R20 torus and a frustum's side, every Boolean
+either way the operands' own volumes (read the old way, six of the twelve refused: "nearly
+touching", "a cylinder's pieces do not close", a seam circle "not proved"); the same sunk a tenth
+still crossing; a rod resting on a torus's inner equator crossing through its touch (refused before:
+"a shell of the arrangement is kept on one side of a cylinder and dropped on another"); and as
+documents a hoop resting on a beam (on `main`: "a cylinder and a torus meet at …, where no edge
+crosses, in a curve that could not be traced"), and the clevis of fixture 122's class, a band bowed
+in under its eye, the eye blended into the top by R20 and every edge of the top rounded — the bowed
+side's round a torus resting on the blend where the blend leaves the top — built and its boundary
+the field's about that touch.
+
+**Not yet**: a shallow crossing, not a touch — a rod sunk `0.01` into a frustum's side at 30° — is
+still traced and refused as nearly touching.
+
+## A cylinder touching a torus round a meridian meets it there and crosses it beside the meridian
+
+**Gate:** `swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`; in the solver's suite
+`flat_faces::a_bull_nose_mill_slid_to_a_stop_inside_the_block`.
+
+**A cylinder touching a torus round a meridian meets it there** (`ssi::tube_along_torus`): of the
+tube's radius, its axis through a point of the tube's middle circle along that circle's tangent, it
+is the ball there carried along the tangent and touches the torus round the meridian through that
+point, where it was traced and refused as nearly touching (a bull-nose mill's round at an end pose
+and the cylinder its meridian sweeps under a slide,
+`flat_faces::a_bull_nose_mill_slid_to_a_stop_inside_the_block`) — **and crosses it beside the
+meridian** (#880 K1), where the middle circle bends away from the tangent: at the height `h` across
+the tube the cylinder's line `q = √(r² − h²)` in from the axis meets the torus's circle of radius
+`R + q` at `±2√(Rq)` along the tangent, two curves from the meridian's lowest point to its highest
+in closed form, laid through their points with their ends there.
+
+## A level circle screwed meets what the screw's axis runs along in closed form
+
+**Gate:** `swept_closed::a_screwed_circle_meets_planes_and_cylinders_in_closed_form`,
+`swept_closed::a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form`.
+
+**A level circle screwed meets what the screw's axis runs along in closed form**
+(`ssi::screwed_circle_meeting`): at each `v` the circle is level, so a plane square to the axis
+meets the sheet in the circle the screw lifts there; a cylinder about the axis in the helices of its
+points at that radius (`Iso`, one where it touches); a cylinder about another line along the axis (a
+round tool's side at an end pose) where the two circles of that level meet, `A(v) cos θ + B(v) sin θ
+= C(v)`, its two branches joined where they turn and ended at the circle where the two coincide —
+its points written in closed form and handed over as a traced meeting, so no near touch is traced
+(`swept_closed::a_screwed_circle_meets_planes_and_cylinders_in_closed_form`); a cone about another
+line along the axis likewise, its radius `R(v)` the cone's at the height the circle has climbed to
+(#780 C2: a frustum's rim screwed and the frustum at an end pose), each branch ending at the
+coincidence on the roots of the coefficients' rates there — the circle's points square to the
+centre's way on a cylinder, the feet of the cone's contact rulings on a cone, where the sheet
+touches it (`swept_closed::a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form`);
+any other plane (a sector's side through the axis) where its line in each level meets the circle,
+the same branches (`branches`).
+
+## A line screwed meets a level circle screwed by the same screw, and a cone, in closed form
+
+**Gate:** `swept_closed::a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**A line screwed meets a level circle screwed by the same screw, and a cone, in closed form** (#780
+C2): the circle's sheet in the helices of the line's points the screw carries to the circle's height
+onto the circle, `|w(u) − R_{s(u)} c₀|² = r²`, isolated by its enclosure, written once over `Num`
+(`ssi::screwed_line_circle`, #814); a cone where each ruling meets it, `A(v) u² + B(v) u + C(v) =
+0`, the two roots joined where they turn and a ruling the cone holds returned whole, the cut ended
+on it at its limit — the roots of the coefficients' first differences across it, or where the sheet
+touches the cone along it their second (`ssi::screwed_line_cone`, on `branches`, which reads a
+screwed circle's meetings alike). A branch's end at a coincidence is that circle's point square to
+the centre's way there, the way read across it (a one-sided reading leans by the hair and bends the
+first chord, which its projection then slides onto the circle); points are added beside a turn,
+where the roots part as a square root, and wherever either turns by more than `π/1024`, which a
+traced edge's flux reads one stretch at a time.
+
+## Two sheets of one level circle under one screw are one surface only where they share some of its turn
+
+**Gate:** none yet.
+
+Two sheets of one level circle under one screw are one surface only where they share some of its
+turn (`one_screwed_circle`); apart along it they meet nowhere.
+
+## A line meets a screwed level circle's sheet exactly
+
+**Gate:** `swept_closed::a_line_meets_a_screwed_rims_sheet_exactly`,
+`swept_closed::a_rims_sheet_in_closed_form_is_held_to_the_general_search`.
+
+**A line meets the sheet exactly** (`query::line_screwed_circle`): the circle level with the line's
+point is at the `v` its height gives, linear along the line, and screwed back the point's distance
+from the circle's centre is `|A(t)|`; `G = |A|² − r²` has its roots isolated by bounds on `G'` and
+`G''` over each stretch, so a ramp thinner than any sampled step has both crossings found — a ray's
+parity, a solid's point location, by it (`swept_closed::a_line_meets_a_screwed_rims_sheet_exactly`:
+a sampled search was wrong at seven of 400 points about a ramp half a millimetre a turn).
+
+## A line along the screw's axis meets any circle's sheet exactly
+
+**Gate:**
+`swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`.
+
+**A line along the screw's axis meets any circle's sheet exactly** (`query::line_along_screw`,
+#791): the screw keeps a point's distance from the axis, so the line meets the sheet only along the
+helices `ssi::screwed_circle_round` reads on its cylinder, each where it has turned round to the
+line's angle; a touch helix read once and placed where the circle's distance from the axis turns,
+the line tangent there (the seam of the cylinder a ball's pipe touches along that helix) meets the
+sheet at the helix's own point whatever the rounding, where searched it was found at one lead and
+missed at another and the helix crossed the seam uncut
+(`swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`).
+
+## A line meets a straight edge's screwed sheet in closed form where it crosses it cleanly
+
+**Gate:** `enclosures::the_general_reading_holds_every_closed_form`,
+`swept_closed::a_straight_edges_sheet_in_closed_form_is_held_to_the_general_search`,
+`swept_closed::a_tetrahedron_screwed_is_built_to_the_benchs_measures`.
+
+**A line meets a straight edge's sheet in closed form where it crosses it cleanly**
+(`query::line_screwed_line`): the sheet is ruled, `S(u, v) = Q(v) + u W(v)`, so a line `p + t d`
+meets the ruling at `v` only where the two are coplanar, `F(v) = (Q − p) · (d × W) = 0`; turned back
+by the screw's turn at `v` the triple product is `α(v) + β(v) cos θv − γ(v) sin θv`, three
+quadratics, its roots isolated by its enclosures, and at a root `F' = det[d, W, S_v]`, so a double
+root is a line tangent to the sheet. Only a reading whose every root is simple, the line across its
+ruling there, and clear inside or clear outside the sheet's square and the line's stretch is
+answered so; a touch, and a meeting at an end of either, are the general reading's, by its rules
+(`enclosures::the_general_reading_holds_every_closed_form`,
+`swept_closed::a_straight_edges_sheet_in_closed_form_is_held_to_the_general_search`).
+
+## A screwed circle's sheet meets a plane square to the axis in closed form, each run ended at the sheet's edge
+
+**Gate:** `swept_closed::a_screwed_circle_meets_planes_and_cylinders_in_closed_form`,
+`swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`.
+
+**A circle's sheet meets a plane square to the axis in closed form** (`ssi::screwed_circle_level`),
+each run of the circle's points reaching the plane ended where its `v` reaches the sheet's edge, not
+the tolerance past it: the meeting's end is the vertex where the edge's circle crosses the plane, on
+both (#791: set out a millionth past it, the meeting stood that far off the vertex where it, the
+foot's rim and a touch helix touch).
+
+## Two tori touching round a meridian meet in closed form
+
+**Gate:** `swept_closed::two_tori_touching_and_a_plane_on_both_hold_every_piece`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`,
+`swept_closed::a_ring_turned_about_an_axis_along_its_own_closes_into_its_sweep`.
+
+**Two tori touching round a meridian meet in closed form** (`ssi`'s `tori_touching`: their axes
+along one another, their middle circles at one height and touching, their tubes of one radius — a
+torus at an end pose of a turn about an axis along its own, and the torus a meridian of it turns
+into): the meridian, and in each level the one pair of the two tori's circles that crosses, as the
+rim's branches are (`branches`), drawn in toward the tube's top and bottom, where they reach the
+meridian tangent to the level circle.
+
+## Two touching tori's crossing is read with the gap the touch says, not the centres' own
+
+**Gate:** `swept_door::a_bull_nose_turned_from_a_pose_turned_two_radians_is_its_sweep`.
+
+**The crossing is read with the gap the touch says** (#880 K1): the middle circles' gap `|R − S|` or
+`R + S`, not the centres' own, and the crossing's `C = r₂² − g² − r₁²` written as `∓2 r₁ g` and a
+product whose factor `(s₂ ∓ s₁) q` is exact — so at the tube's top and bottom, where the crossing
+runs into the touch, `|C|` is the circle's `ρ` to the last bit and the branches end at the
+meridian's points.
+
+## A traced curve is the meeting read smoothly
+
+**Gate:** in the solver's suite `traced_meeting::a_traced_meetings_rates_are_its_closed_forms`.
+
+**A traced curve is the meeting read smoothly** (#1034, `traced`): at each of its points the
+meeting's unit tangent `T = ∇a × ∇b / |∇a × ∇b|` and its curvature vector `K` in closed form (`n_a ·
+K = κ_a`, `n_b · K = κ_b`, `T · K = 0`, each surface's normal curvature along `T` its distance's
+Hessian on the analytic surfaces and its second fundamental form on any other, `Surface::bend`);
+between two, the quintic of the arc length through both with their `T` and `K`, its length the fixed
+point of `L = ∫ |P'|`, pulled onto both surfaces.
+
+## A traced curve's parameter runs evenly along its length
+
+**Gate:** `traced_meeting::a_wall_between_traced_rails_is_a_smooth_net`; in the solver's suite
+`traced_meeting::a_traced_meetings_rates_are_its_closed_forms`.
+
+**Its parameter runs evenly along its length** (`traced::read`): its `m` stretches over `[0, m]` as
+before, but each point where the length run to it puts it (`Traced::parameter_of`), so its speed is
+the same everywhere, through every point. A trace moved, reflected or mapped keeps its parameter at
+each point (`Traced::carried`), so what was placed on it is where it was — by a similarity, which
+scales every stretch alike; under any other affine map, which changes their lengths unevenly, a
+trace's image is the image of the curve, `Curve::Affine`, smooth in its parameter as the trace is
+(carried, its speed stepped at every point, and a ruled wall between two such rails needed a net
+broken at each, `fit_net_broken`, gone). Whatever reads a trace by its points' indices converts
+(`index_at`, `parameter_at_index`): `ssi`'s fit, a cut of a trace in `swept::general`, a bound's
+chords.
+
+## A traced curve's rates are the meeting's own at the point read, not differenced
+
+**Gate:** in the solver's suite `traced_meeting::a_traced_meetings_rates_are_its_closed_forms`.
+
+Its rates are the meeting's own at the point read (`Traced::d1`, `d2`): `C' = T (T · g')`, `g` the
+guess the projection pulled, and `C'' = K v² + T (v K · g' + T · g'')` — not differenced, and not
+nothing (`traced_meeting::a_traced_meetings_rates_are_its_closed_forms`: a spiric section's and two
+crossed cylinders' tangent and curvature to 1e-9 against their closed forms, the speed with no step
+at any point, the same all along it to a part in a million).
+
+## A point's foot on a traced curve is sought by Newton from the chord nearest the point
+
+**Gate:** `meeting::a_cylinders_meeting_with_every_kind_is_complete`.
+
+A point's foot on it (`Curve::inverse`) is sought by Newton from the chord nearest the point, at the
+parameter its foot on the chord stands at: with a pace swaying within a stretch, it started a step
+off where a stretch nine times its neighbour's length bulged it, and Newton stopped 3e-3 short
+(`meeting::a_cylinders_meeting_with_every_kind_is_complete`).
+
+## A stretch of a trace beside a touch, or turning too far for its chord, is read on a parabola
+
+**Gate:** `swept_closed::two_tori_touching_and_a_plane_on_both_hold_every_piece`.
+
+A stretch with an end within `traced::CLEAR` of a touch, or turning too far for its chord (its ends'
+tangents past 25° from it, or its curvature times its length past one), is **read between its points
+on a parabola** (`Traced::between`: through the two and a neighbour, by their chords' lengths, where
+the three run smoothly — chords within `SMOOTH_RATIO` of each other's length, turning by less than
+`acos(SMOOTH_COS)`), then pulled onto both surfaces: a chord's sag, quadratic in it, stood off the
+curve where two surfaces all but touch by more than the projection could recover, and onto another
+branch of their meeting — a branch leaving a point where three surfaces touch pairwise read on the
+wrong side of the circle it leaves along, and a piece of the arrangement lost
+(`swept_closed::two_tori_touching_and_a_plane_on_both_hold_every_piece`).
+
+## A ball's pipe under a screw meets what touches it in closed form
+
+**Gate:** `swept_closed::a_ball_screwed_closes_into_the_pipe_about_its_centres_helix`,
+`swept_closed::the_ball_end_mills_pipe_beside_its_side_is_arranged`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**A ball's pipe under a screw meets in closed form** what touches it: the ball at either end pose
+round the great circle there (`ssi`'s `pipe_end`), and a cylinder about the screw's axis in the
+helices of the circle's points at its radius, the roots of a trigonometric polynomial of degree two
+round the circle, a touch where it only reaches nought (`screwed_circle_round`).
+
+## A sheet a line square to a screw's axis screws into meets what the screw keeps in closed form
+
+**Gate:** `meeting::a_screwed_lines_sheet_meets_what_keeps_the_screw_in_helices`,
+`meeting::a_plane_holding_a_screwed_sheets_ruling_meets_it_in_the_ruling_and_a_cut_through_the_touch`.
+
+**A sheet a line square to a screw's axis screws into meets what the screw keeps in closed form**
+(`ssi`'s screwed meetings, a `Blend` of a line and itself carried by a screw): a coaxial cylinder in
+the helices of the line's points at its radius (`Curve::Iso`), one where the line passes at it (the
+sheet touching it along the foot's helix, judged by the gap); another such sheet of the same pitch
+in the helix of the point where the two lines meet carried level, none where they run parallel
+there; a level plane in the one ruling at its height; any other plane in its cut `S(−α/β, v)`
+(`Curve::SheetCut`, **a new curve kind**: `α + u β` the ruling's reach to the plane), with the
+rulings it holds as lines, read about the nearest held ruling by differences so the cut runs through
+the point it touches the sheet at as exactly as anywhere.
+
+## A plane's cut of a screwed line's sheet crosses each ruling it holds at that ruling's v, in closed form
+
+**Gate:** `arrangement::a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there`,
+`meeting::a_screwed_lines_sheet_meets_what_keeps_the_screw_in_helices`,
+`meeting::a_plane_holding_a_screwed_sheets_ruling_meets_it_in_the_ruling_and_a_cut_through_the_touch`.
+
+**The cut crosses each ruling it holds at that ruling's `v`, in closed form**
+(`SheetCut::held_along`, `query::crossings_in`; #885), and the two curves of the meeting are crossed
+there (`crossings_among`), so an edge lying in the sheet along a held ruling — a tool's edge at a
+sweep's end pose, its own sheet's ruling there — is cut where the cut leaves it, by the vertex
+inside it, and the cut is laid from that point, not to the face's corner
+(`arrangement::a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there`). Two curves on
+one sheet, each a rule `u(v)`, cross where the rules agree, and two planes' cuts of two such sheets
+on one plane where the plane meets the sheets' helix (`query::crossings_in`); a point's foot on such
+a sheet starts from the ruling level with it (`Blend::inverse`), with no search
+(`meeting::a_screwed_lines_sheet_meets_what_keeps_the_screw_in_helices`,
+`a_plane_holding_a_screwed_sheets_ruling_meets_it_in_the_ruling_and_a_cut_through_the_touch`, at
+1e-6, 1e-7 and 1e-9).
+
+## A cut beside its pole is read on its patch, and a curve is dropped as far only by proof
+
+**Gate:** `enclosures::a_planes_cut_beside_its_pole_is_read_on_its_patch`,
+`swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`.
+
+**A cut beside its pole is read on its patch, and a curve is dropped as far only by proof** (#880):
+where a plane through the screw's axis cuts the sheet a nearly radial line screws into (a cone's
+contact ruling, turned off the plane through both axes by a hundredth of a radian), the ruling runs
+nearly parallel to the plane where it crosses it, and the cut's whole stretch on its patch is a
+ten-thousandth of its `v` wide beside the pole where `β` vanishes. Its speed (`Curve::speed`) is
+read over the stretches `v` is halved into where `u` enclosed may lie on the patch
+(`SheetCut::on_patch`), not at even samples only, which missed it and read nought, so the span was
+dropped as shorter than the tolerance; and a meeting's curve is left out as far from both faces
+(`boolean`'s `far`) only where its enclosures over its own parameter, halved where one reaches the
+faces' box, are each proved clear of it — a sample missing the box is no proof, and a stretch
+enclosed unbounded or measured is never far. Without either, the sector's planes through the axis
+left brep-bench's frustum screwed across a ring sector's groove walls uncut and the build was judged
+wrong (`enclosures::a_planes_cut_beside_its_pole_is_read_on_its_patch`,
+`swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`, the bench's volume
+and area to 1e-6).
+
+## curve_surface drops roots off the surface
+
+**Gate:** none yet.
+
+`curve_surface` drops roots off the surface.
+
+## A plane through a cone's apex meets it in the generators it holds
+
+**Gate:** `apex_touches::a_cone_leaning_into_the_block_is_met_along_two_generators`; in the solver's
+suite `brep::a_cone_cut_through_its_apex_is_its_part`.
+
+**A plane through a cone's apex meets it in the generators it holds**, exactly (`ssi`'s
+`plane_through_apex`: `R cos(u − φ) = −cos α (n·z)`, two where the plane leans to the axis by more
+than they do; one, a touch, read as above; none left to the trace); traced, a plane cutting a cone
+aslant through its apex crowded its steps toward the apex past a hundred thousand points and was
+refused there as a near touch. `brep::a_ball_cut_through_its_poles_is_its_part`,
+`meetings_through_a_balls_pole_split_it` and `a_cone_cut_through_its_apex_is_its_part` are the gate,
+each case to its closed forms to 1e-9 and meshed closed at the bench's sag.

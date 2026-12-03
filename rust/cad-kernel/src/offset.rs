@@ -1,4 +1,4 @@
-//! **Offsets** (docs/contract/brep.md, "Offsets"): a solid grown or shrunk by a distance, a solid
+//! **Offsets** (contract/offsets.md): a solid grown or shrunk by a distance, a solid
 //! hollowed to a wall, a sheet thickened — each the union of the pieces its points are nearest.
 //!
 //! A point outside a solid within `d` of it has a nearest point on the boundary, inside a face, on

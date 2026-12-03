@@ -207,7 +207,7 @@ fn built(sk: &Sketch,i: usize) -> Option<BuiltField> {
 // appears. Both public readers share dependency ordering, naming and refusals.
 // The swept solids `left_out` (and their placed copies) are no term of a body: the field of what
 // the other cuts leave, as a body mixing a closed sweep with sheets judges its sheets' cells by
-// before the closed sweep is cut (`brep::sweep::mixed_cut`).
+// before the closed sweep is cut (`brep::sweep::planned`).
 fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections::BTreeSet<usize>) -> Result<Snapshot,String> {
     crate::solid::validate(sk,solid)?;
     let mut done: BTreeMap<usize,Snapshot> = BTreeMap::new();

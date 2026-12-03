@@ -1,0 +1,148 @@
+# Meshing
+
+Part of [the kernel's contract](README.md): the mesh of a B-rep, to a measured sag. Read it when you
+touch `mesh`. Each rule is a heading that states it; its **Gate** names the tests that hold it, by
+module and name — in this crate's `tests/` unless said to be in the solver's suite, which is
+geomsolver's `rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case
+read before the rule held is in [history.md](history.md).
+
+## A mesh runs along a surface's rulings
+
+**Gate:** in the solver's suite `swept_speed::a_swept_gears_faces_mesh_along_their_rulings`.
+
+**A mesh runs along a surface's rulings** (`brep::mesh`): a face on a surface straight along one
+parameter — a swept curve's, a cylinder's or a cone's `v`, a sheet one linear span across — is
+triangulated with that parameter's scale shrunk (`STRAIGHT`), so its triangles join neighbouring
+rulings across the face and only the curved way is refined; every triangle is still held to the bar
+in space. An edge's samples are its chords within the bar at their middles, their quarter points and
+every knot they span (one inflection at most a cubic's span), not a cut at every knot: a fitted
+curve of hundreds of spans is sampled as finely as it bends.
+
+## The mesher is a constrained Delaunay triangulation refined for sag and for a facet turned from its surface
+
+**Gate:** `smoke::a_mesh_is_closed_and_bounds_the_solid`; in the solver's suite
+`canal::a_half_balls_pole_is_meshed_as_any_point`.
+
+The mesher is a neighbour-array CDT, refined for sag **and** for a facet turning from the surface's
+outward normal (signed), never at a pole's corner, whose normal is degenerate — a revolution's
+sphere holds its `v` to the poles (`build::revolve`: run a rounding past one, its chart's normal
+turned over and the mesher refined into it without end, until float32 wrote the triangles as none,
+`canal::a_half_balls_pole_is_meshed_as_any_point`, #684 D); slivers get a point off the longest
+side; each point's place and normal are read once, whichever triangles it is a corner of, and the
+refinement asks only the triangle's middles anew; points nearer than 1e-9 are welded (filed in a
+`util::space::Grid` of cells eight welds wide, each looked for in the cells a weld about it meets —
+its own, mostly, where it was 27; with each point's place read once for every pass, the same
+triangles, bit for bit, in a third less time), and a vertex a face's loops pass through twice at one
+place (a hole touching the outer loop, #597) is one corner of its triangulation.
+
+## A face's loops, as sampled, are simple polygons in its parameters
+
+**Gate:** `brep::a_face_thinner_than_its_chords_sag_still_meshes`,
+`brep::a_segment_thinner_than_its_arcs_chord_sags_still_meshes`.
+
+**A face's loops, as sampled, are simple polygons in its parameters** (`mesh::crossings`): two
+chords that meet anywhere but at the corner they share — that cross (a crescent thinner than its
+arcs' chords sag, the drill's end face, #64), touch, lie along one another from that corner, or run
+between the same two corners (a circle's segment thinner than its arc's chord sags, its arc one
+chord, the very chord its line is: a boss's end cap poking 28 µm out of a cylinder about another
+axis, #904 A9) — are split at their middles, each edge's samples shared by its faces, until none do;
+corners are one as the triangulation welds them, by id and place, and an edge the face uses twice (a
+seam, or a slit the face lies either side of) is one chord each way, no fault
+(`brep::a_face_thinner_than_its_chords_sag_still_meshes`,
+`a_segment_thinner_than_its_arcs_chord_sags_still_meshes`).
+
+## A use's last corner is read where the triangulation lays it
+
+**Gate:** `brep::a_crescent_whose_ends_stand_apart_at_a_vertex_meshes`.
+
+**A use's last corner is read where the triangulation lays it**, the next use's first (each use's
+last sample left for it): a file's vertex gathers points its tolerance apart, so two uses' ends at
+one vertex may stand apart in the face's parameters, and a crescent of two arcs each one chord, 3 µm
+apart at one end (CADGenBench 248's plane face #17), read with both ends was a thin triangle while
+the triangulation was given two corners and no area — refused, and with it the body's volume and its
+mesh; read as laid, its two chords run between the same two corners and are split (#993 stage 2,
+`brep::a_crescent_whose_ends_stand_apart_at_a_vertex_meshes`).
+
+## An edge is sampled from first pieces no midpoint test can be blind to
+
+**Gate:** in the solver's suite `helix::a_screwed_wall_is_written_and_meshed`.
+
+An edge is sampled from first pieces no midpoint test can be blind to: a B-spline's knot spans, a
+family rail's pieces, a screwed rail a quarter turn at most (`edge_params`; a coil of four turns has
+its ends, middle and quarter points in one line, and was one chord).
+
+## Mesh::turned counts facets facing against their surface, and the export refuses any
+
+**Gate:** in the solver's suite `helical_mesh::a_helical_gear_built_whole_meshes_facing_out`.
+
+`Mesh::turned` counts facets facing against their surface (thicker than a tenth of the bar); the
+export refuses any.
+
+## Refining a facet's turn is bounded by a budget, but a facet turned against its surface is refined past it
+
+**Gate:** in the solver's suite
+`helical_mesh::a_helical_gear_chamfered_at_both_faces_meshes_facing_out`.
+
+**The refinement for a turn short of that is bounded by a budget, and a facet the export would count
+is refined past it**, as a sag over the bar is: a helical gear's flank, one face the gear's width
+long whose root bends tight, spent the budget on its bends before a facet inside it turned right
+over was reached, one a tooth, and which turned on the chamfers at its ends (#904 A7,
+`helical_mesh::a_helical_gear_chamfered_at_both_faces_meshes_facing_out`).
+
+## A face whose facets beside an edge face against it asks that edge's chords halved, up to TURNED_ROUNDS times
+
+**Gate:** in the solver's suite `closed_characteristics::the_drum_screwed_bores_its_helical_groove`.
+
+A face whose facets beside an edge face against it — a sheet folding along that edge tighter than
+the edge's chords sag, which no point inside the face can mend (a round rim screwed a short lead,
+its ramp folding against the wall its side sweeps over about a tenth of a micrometre) — asks the
+chords those facets stand on halved, and the faces are meshed again with the edges so sampled, up to
+`TURNED_ROUNDS` times (`closed_characteristics::the_drum_screwed_bores_its_helical_groove`, its STL
+agreeing with the field).
+
+## A boundary chord that sags across its face is halved
+
+**Gate:** `swept_tube::the_crossed_members_combine`.
+
+**A boundary chord that sags across its face is halved too**: a side of a face's loops, straight in
+the face's parameters, lifted at its middle and quarter points and read off the chord between its
+ends in space by more than the bar — the side running across a stretch of the net the edge does not,
+beside a fold or a near-pinch just outside the face, its image twisting out of every plane through
+the chord — asks its chord halved, in the same rounds. No point inside mends such a side: each
+triangle against it reads the twist again, thinner each time.
+
+## A point is put into a triangle only strictly inside it
+
+**Gate:** `swept_tube::the_crossed_members_combine`.
+
+**A point is put into a triangle only strictly inside it** (by the exact orientation of each side):
+the middle of a triangle a few ulps thick rounds onto its side, split there it leaves a triangle of
+no area that the flips about it turn over, and the triangulation folds on itself.
+
+## No two faces draw one diagonal
+
+**Gate:** in the solver's suite
+`frame_cluster::a_seat_tube_its_top_tube_and_both_stays_write_one_closed_mesh`.
+
+**No two faces draw one diagonal**: each face is triangulated alone, its boundary's samples shared
+by id, so two faces may each join the same two samples by an inner side (two samples of an edge they
+share, not neighbours along it, cutting off the sample between) — a side of the written mesh four
+triangles meet at, which a strict reader of an STL refuses though the B-rep is sound.  Once every
+face is meshed, each face past the one that keeps such a side has its two triangles split at the
+side's middle (`mesh::split_shared_diagonals`); a mesh with no such side is untouched, so a placed
+copy's mesh is still a fresh evaluation's (`bindings`).
+
+## Edge sampling and curve::tessellate test quarter points, since a midpoint misses a cubic's S-bend
+
+**Gate:** none yet.
+
+Edge sampling and `curve::tessellate` test quarter points (a midpoint misses a cubic's S-bend).
+
+## A face's parameters are scaled by its speed at their box's middle unless the chart nearly collapses there
+
+**Gate:** `brep_offset::a_horn_torus_meshes_within_its_sag`.
+
+**A face's parameters are scaled by its speed at their box's middle unless the chart nearly
+collapses there** (`brep::mesh`): a horn torus's pinch, every `u` one point, would shrink `u` to
+nothing over the whole face; there the mean speed over the box is taken.
+`brep_offset::an_elliptic_bore_cuts_through_its_plate`, `a_horn_torus_meshes_within_its_sag`.

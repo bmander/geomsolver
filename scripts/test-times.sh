@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every test's time, into rust/test-times.tsv: `scripts/test-times.sh [cargo test arguments]`
-# (default `-p gcs-core --test core`; `--features gcs-core/slow` times the slow tier too).
+# (default the two suites, the kernel's and the core's, `-p cad-kernel --test kernel -p gcs-core
+# --test core`; `--features cad-kernel/slow,gcs-core/slow` after them times the slow tier too).
 #
 # The file is what `scripts/test-shard.sh` deals CI's shards by, and it is the place to look for
 # what the suite spends: the slowest tests are printed when it is written.  A test timed again
@@ -12,7 +13,7 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 CARGO=${CARGO:-cargo}
-[ $# -gt 0 ] || set -- -p gcs-core --test core
+[ $# -gt 0 ] || set -- -p cad-kernel --test kernel -p gcs-core --test core
 out=rust/test-times.tsv
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
