@@ -1942,8 +1942,7 @@ impl Surface {
         match **c {
             Curve::BSpline(ref b) => Some((**b).clone()),
             Curve::Ellipse(g,a,b) => {
-                let unit = super::nurbs::arc(&Frame::WORLD,1.,[0.,TAU]);
-                let spline = super::nurbs::BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit};
+                let spline = super::nurbs::ellipse_arc(&g,a,b,[0.,TAU]);
                 Some(spline.looped().unwrap_or(spline))
             }
             _ => None,
