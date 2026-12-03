@@ -43,7 +43,7 @@ pub(crate) fn put(k: Kind,key: usize,uv: [f64;2]) {
 }
 
 /// Every start this thread keeps forgotten.
-pub(crate) fn forget() { STARTS.with(|s| for c in s { c.set(NONE) }) }
+pub fn forget() { STARTS.with(|s| for c in s { c.set(NONE) }) }
 
 /// `f`'s answer, the starts as they were before it once it is done: what narration asks.
 pub(crate) fn kept<R>(f: impl FnOnce() -> R) -> R {
