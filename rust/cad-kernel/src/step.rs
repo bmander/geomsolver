@@ -107,7 +107,7 @@ impl Out {
             // (written above, or as its face's net: `solid` writes a face here only where
             // `face_net` gives none, and it gives one for each of these)
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) => return Err(format!("a {} written as no net",s.kind())),
+                | Surface::Affine(..) | Surface::Tube(..) => return Err(format!("a {} written as no net",s.kind())),
             // a sheet's offset read from a file (`OFFSET_SURFACE` of a net), written so again:
             // `S + d N`, `N` the unit `S_u × S_v`, as the standard's and the reader's
             Surface::Offset(_,ref n,d) => {
@@ -312,6 +312,25 @@ pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),Strin
     }
 }
 
+/// **A tube's face as the file writes it** (#1076): the standard has no pipe about a curve, and a
+/// tube about an ellipse is no rational surface (its rims are the ellipse's parallels), so the net
+/// through it over the face's parameter box `at` (its whole turn each way where none is given),
+/// fitted within `FIT` as a loft face is, cubic each way, its parameters the tube's — the face's
+/// pcurves read on it as on the tube. With how far the net was measured off the tube.
+pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Net,f64),String> {
+    let [[u0,u1],[v0,v1]] = at.or_else(|| super::query::domain(s)).ok_or("a tube about a curve of no bounded stretch")?;
+    let f = |u: f64,v: f64| s.point([u0+(u1-u0)*u,v0+(v1-v0)*v]);
+    match super::nurbs::fit_net(&f,3,3,8,8,FIT) {
+        Some((mut net,err)) if err <= FIT => {
+            for k in &mut net.uknots { *k = u0+(u1-u0)**k; }
+            for k in &mut net.vknots { *k = v0+(v1-v0)**k; }
+            Ok((net,err))
+        }
+        Some((_,err)) => Err(format!("a tube's face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")),
+        None => Err("a tube's face could not be fitted (its surface is degenerate)".into()),
+    }
+}
+
 /// A face family's wall as the file writes it (#243 L2): the net through it fitted within `FIT` as
 /// a loft face is — cubic along its edge, quintic along the family, whose rails may wind many
 /// times (a cubic through a twisted wall's 512 rows of a three-and-a-half-turn auger misses by
@@ -413,6 +432,17 @@ pub fn written(s: &Surface) -> (Frame,Vec<f64>) {
         Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_) | Surface::Family(f,_) => (f,vec![]),
         // its sheet's frame, and how far off it
         Surface::Offset(f,_,d) => (f,vec![d]),
+        // its radius, and its conic's numbers and placement (a curve of any other kind by none: no
+        // two such tubes are written as one surface, `pattern`'s use, but by their own nets)
+        Surface::Tube(f,c,r) => {
+            let mut numbers = vec![r];
+            match *c {
+                Curve::Circle(h,a) => numbers.extend([a,a].iter().chain(&h.o).chain(&h.x).chain(&h.z)),
+                Curve::Ellipse(h,a,b) => numbers.extend([a,b].iter().chain(&h.o).chain(&h.x).chain(&h.z)),
+                _ => numbers.push(f64::NAN),
+            }
+            (f,numbers)
+        }
         // its preimage's, and the map's numbers: one image is another only under one map
         Surface::Affine(m) => {
             let (g,mut numbers) = written(&m.of);
@@ -505,6 +535,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
         Surface::BSpline(g,n) => return Some(Ok(stretch(*g,n,stretch_box(b,fi)))),
         Surface::Blend(g,bl) => return Some(net(blend_net(bl),[None,None],*g)),
         Surface::Family(g,w) => return Some(net(family_net(w),[None,None],*g)),
+        Surface::Tube(g,..) => return Some(net(tube_net(&f.surface,stretch_box(b,fi)),[None,None],*g)),
         Surface::Affine(m) => m,
         _ => return None,
     };
@@ -571,6 +602,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
         // (a fitted net's miss carried by the map's greatest stretch)
         Surface::Blend(_,ref bl) => blend_net(bl).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         Surface::Family(_,ref w) => family_net(w).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
+        Surface::Tube(..) => tube_net(&m.of,Some([ur,vr])).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         ref other => Err(format!("an affine image of a {} has no net to write",other.kind())),
     };
     Some(built.and_then(|(n,arcs,fit)| net(Ok((n,fit)),arcs,m.frame)))

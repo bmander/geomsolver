@@ -48,8 +48,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **`rounds::rounded` closes a corner where one round meets two of the other convexity** (#1065,
   item 9) when the lone round's faces stand square to the face the pair share: the pair's ball
   rolls round the lone round on a torus of radii `2r` and `r`, the shared face keeping its foot. A
-  boss's uprights and foot, or a pocket's uprights and rim, rounded in one call. Where those faces
-  lean (a drafted boss) it is still refused, saying so.
+  boss's uprights and foot, or a pocket's uprights and rim, rounded in one call.
+- **`Surface::Tube(frame, curve, r)`, the pipe of radius `r` about a plane curve** (#1076): `C(u) +
+  r (cos v n(u) + sin v z)`, exact — point, partials, normal, foot (`inverse`) and signed distance
+  in closed form, an offset a tube, moved, scaled and reflected as one, enclosed over intervals
+  about a conic, meshed and cut like any surface, and written to STEP as a net fitted over its own
+  parameters (`step::tube_net`). `Surface::tube` gives the torus about a circle.
+- **`rounds::rounded` closes that corner where the lone round's faces lean** (#1076, a drafted boss
+  or pocket): the pair's ball rolls on the pipe about the ellipse its centre runs on, `r` off the
+  shared face and `2r` from the leaning axis; the lone round ends on the plane halving that
+  ellipse onto its cylinder, and the shared face keeps the pipe's foot ellipse. A lean of 60° or
+  more, where the pipe would fold on itself, is refused by name. NIST CTC-02's drafted shell is
+  rounded in one call.
 - **`build::drafted` drafts a profile that is one curve closing with no corner** (#1065, item 10):
   an ellipse, or a spline round on itself. Its section at each ordinate is the curve's exact
   parallel (`Curve::Parallel`) and its side the ruled `Blend` between two sections — the drafted

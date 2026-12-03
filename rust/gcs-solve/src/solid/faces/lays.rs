@@ -15,8 +15,9 @@ const TOL: f64 = 1e-9;
 
 /// How one patch's surface lies, read off its kind exactly: a plane by its normal, a surface
 /// swept along a line (a cylinder, a side extruded) by that line's direction; a surface no line
-/// lies along at every point (a cone, a sphere, a torus, a surface turned from a circle), none;
-/// and a surface whose kind does not say (a fitted one, a blend, a family's wall), by that kind.
+/// lies along at every point (a cone, a sphere, a torus or a tube, a surface turned from a
+/// circle), none; and a surface whose kind does not say (a fitted one, a blend, a family's wall),
+/// by that kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Lay {
     Plane(V),
@@ -45,7 +46,10 @@ impl Lay {
                 Curve::Line { .. } | Curve::Circle(..) => Lay::Neither,
                 _ => Lay::Unread(s.kind()),
             },
-            Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => Lay::Neither,
+            // a tube about a curve curves round the curve everywhere, as a torus does
+            Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) | Surface::Tube(..) => {
+                Lay::Neither
+            }
             Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
             | Surface::Affine(..) | Surface::Offset(..) => Lay::Unread(s.kind()),
         }

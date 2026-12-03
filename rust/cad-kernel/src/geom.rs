@@ -318,6 +318,15 @@ pub enum Surface {
     /// domain (its end spans carried on, `Net::d2_continued`), so the ball rolls on past a face's
     /// edge as smoothly as it rolls within it.
     Offset(Frame,Arc<super::nurbs::Net>,f64),
+    /// **The pipe of radius `r` about a plane curve** (#1076): `C(u) + r (cos v n(u) + sin v z)`,
+    /// `C` lying in the plane through `o` square to `z` and `n = C' / |C'| × z` its normal in that
+    /// plane (outward where `C` runs counter-clockwise about `z`) — the plane's normal and its cross
+    /// with the tangent, the frame along a plane curve that does not turn about it. What a ball of
+    /// radius `r` sweeps with its centre on `C`: about a circle the torus over the same parameters
+    /// (`Surface::tube` makes it one), about an ellipse the corner where a drafted boss's rounded
+    /// upright meets its rounded foot (`rounds::rounded`). Regular where `r` is less than `C`'s
+    /// least radius of curvature.
+    Tube(Frame,Arc<Curve>,f64),
 }
 
 /// What carries a blended section as `v` runs from 0 to 1: a step along a line (a drafted prism's),
@@ -1501,18 +1510,83 @@ fn least_radius(c: &Curve) -> f64 {
     r.max(f64::MIN_POSITIVE)
 }
 
+/// **The least radius of curvature of a tube's curve** (`Surface::Tube`, which is regular, no
+/// pole on it, where its radius is less): a circle's radius, an ellipse's `b² / a` at the ends of
+/// its major axis, a spline's sampled (`least_radius`); none known, nought, for any other curve.
+pub(crate) fn tube_bend(c: &Curve) -> f64 {
+    match *c {
+        Curve::Circle(_,r) => r.abs(),
+        Curve::Ellipse(_,a,b) => { let (lo,hi) = (a.abs().min(b.abs()),a.abs().max(b.abs())); lo*lo/hi }
+        Curve::BSpline(_) => least_radius(c),
+        _ => 0.,
+    }
+}
+
+/// Whether a tube of radius `r` about a curve bending no tighter than `bend` round
+/// (`tube_bend`) is regular, its pipe folding nowhere on itself — as a ring torus is
+/// (`topo::poleless`), and what `rounds` admits a corner's pipe by.
+pub(crate) fn tube_regular(bend: f64,r: f64) -> bool { bend-r.abs() > 1e-6*bend }
+
+/// A tube's spine at `u` (`Surface::Tube`, about `c` in the plane square to `z`): its point, its
+/// rate, the unit normal `n = C' / |C'| × z` in the plane and that normal's rate,
+/// `(C'' − (C''·t) t) / |C'| × z` (`t` the unit tangent). The normal is `z`'s cross with nothing
+/// where the curve stands still.
+fn tube_spine(c: &Curve,z: V,u: f64) -> (V,V,V,V) {
+    let (x,d,dd) = c.d2(u);
+    let s = norm(d);
+    if !(s > 0.) { return (x,d,[0.;3],[0.;3]) }
+    let t = scale(d,1./s);
+    let bend = scale(sub(dd,scale(t,dot(dd,t))),1./s);
+    (x,d,cross(t,z),cross(bend,z))
+}
+
+/// A tube's `S`, `S_u`, `S_v` (`Surface::Tube`): `C + r (cos v n + sin v z)`, its `u` rate the
+/// spine's and its normal's turn, its `v` rate round the circle `r (−sin v n + cos v z)`.
+fn tube_d1(f: &Frame,c: &Curve,r: f64,[u,v]: Uv) -> (V,V,V) {
+    let (x,d,n,dn) = tube_spine(c,f.z,u);
+    let (sv,cv) = v.dsin_cos();
+    (add(x,scale(add(scale(n,cv),scale(f.z,sv)),r)),add(d,scale(dn,r*cv)),scale(add(scale(n,-sv),scale(f.z,cv)),r))
+}
+
+/// **A point's foot on a tube** (`Surface::Tube`): every normal of a tube passes square through
+/// its spine, so the foot is on the circle about the spine's point nearest `p`, which is the
+/// nearest point to `p`'s shadow on the curve's plane (`C'` lies in it): `u` that point's
+/// parameter (`Curve::inverse`, the nearest point of an ellipse in closed form), `v` the angle of
+/// `p` about it from `n` toward `z`. With the distance from the spine there and the direction to
+/// `p` from it (`n` where `p` is on the spine): the signed distance from the tube is the first
+/// less `r`, its gradient the second.
+fn tube_foot(f: &Frame,c: &Curve,p: V) -> (Uv,f64,V) {
+    let [x,y,_] = f.local(p);
+    let u = c.inverse(f.at([x,y,0.]));
+    let (q,_,n,_) = tube_spine(c,f.z,u);
+    let d = sub(p,q);
+    let (across,up) = (dot(d,n),dot(d,f.z));
+    let l = across.dhypot(up);
+    let u = if c.period().is_some() { wrap(u) } else { u };
+    ([u,wrap(up.datan2(across))],l,if l > 0. { scale(d,1./l) } else { n })
+}
+
 impl Surface {
+    /// **The pipe of radius `r` about the plane curve `c`** (`Surface::Tube`), `c` in the plane of
+    /// `f`: about a circle in that plane running counter-clockwise about `f.z` (its own frame's `z`
+    /// is `f.z`), the torus on the circle's frame, which is the tube over the same parameters.
+    pub fn tube(f: Frame,c: Curve,r: f64) -> Surface {
+        match c {
+            Curve::Circle(g,big) if dot(g.z,f.z) > 0. && big > 0. => Surface::Torus(g,big,r),
+            c => Surface::Tube(f,Arc::new(c),r),
+        }
+    }
     pub fn frame(&self) -> &Frame {
         match self { Surface::Plane(f) | Surface::Cylinder(f,_) | Surface::Cone(f,_,_) | Surface::Sphere(f,_)
             | Surface::Torus(f,_,_) | Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_)
-            | Surface::Family(f,_) | Surface::Offset(f,..) => f,
+            | Surface::Family(f,_) | Surface::Offset(f,..) | Surface::Tube(f,..) => f,
             Surface::Affine(m) => &m.frame }
     }
     pub fn kind(&self) -> &'static str {
         match self { Surface::Plane(_) => "plane",Surface::Cylinder(..) => "cylinder",Surface::Cone(..) => "cone",
             Surface::Sphere(..) => "sphere",Surface::Affine(..) => "affine",Surface::Torus(..) => "torus",Surface::Extrusion(..) => "extrusion",
             Surface::Revolution(..) => "revolution",Surface::Blend(..) => "blend",Surface::BSpline(..) => "bspline",Surface::Family(..) => "family",
-            Surface::Offset(..) => "offset" }
+            Surface::Offset(..) => "offset",Surface::Tube(..) => "tube" }
     }
     /// The periods in `u` and `v` (none where the parameter is not periodic).
     pub fn periods(&self) -> [Option<f64>;2] {
@@ -1528,6 +1602,8 @@ impl Surface {
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) => [Some(TAU),None],
             Surface::Affine(m) => m.of.periods(),
             Surface::Torus(..) => [Some(TAU),Some(TAU)],
+            // round its curve where that closes, and round the tube
+            Surface::Tube(_,c,_) => [c.period(),Some(TAU)],
         }
     }
     /// Whether every coordinate is affine along `v` (a plane, cylinder, cone, extrusion, or a blend
@@ -1541,7 +1617,7 @@ impl Surface {
             Surface::Blend(_,b) => matches!(b.carry,Carry::Line {..}),
             // a ruled surface's offset is ruled only where it is developable
             Surface::Sphere(..) | Surface::Torus(..) | Surface::Revolution(..) | Surface::BSpline(..)
-                | Surface::Family(..) | Surface::Offset(..) => false,
+                | Surface::Family(..) | Surface::Offset(..) | Surface::Tube(..) => false,
         }
     }
     /// A box about where a face may reach beyond its boundary, never smaller; `range` the
@@ -1577,6 +1653,8 @@ impl Surface {
             // the other's points over the range, every one moved by `d` at most
             // the sheet's poles reaching the range, every point moved by `d` at most
             Surface::Offset(_,n,d) => { let (lo,hi) = hull(n.poles_over(u,v)); (lo.map(|x| x-d.abs()),hi.map(|x| x+d.abs())) }
+            // its curve's box over the range, every point within `r` of it
+            Surface::Tube(_,c,r) => { let (lo,hi) = c.bounds(u); (lo.map(|x| x-r),hi.map(|x| x+r)) }
             _ => self.turned_bounds(&super::affine::Affine::IDENTITY,[u,v]).expect("a surface turned about its axis"),
         }
     }
@@ -1635,6 +1713,7 @@ impl Surface {
             Surface::BSpline(_,n) => return n.d1(u,v),
             Surface::Affine(m) => return m.d1([u,v]),
             Surface::Offset(_,n,d) => return offset_d1(n,*d,[u,v]),
+            Surface::Tube(f,c,r) => return tube_d1(f,c,*r,[u,v]),
             _ => {}
         }
         match *self {
@@ -1655,7 +1734,7 @@ impl Surface {
                 (f.at([q*cu,q*su,r*sv]),f.dir([-q*su,q*cu,0.]),f.dir([-r*sv*cu,-r*sv*su,r*cv]))
             }
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
     pub fn point(&self,uv: Uv) -> V { self.d1(uv).0 }
@@ -1812,6 +1891,7 @@ impl Surface {
             Surface::Family(_,w) => return w.inverse(p),
             Surface::Affine(m) => return m.inverse(p),
             Surface::Offset(_,n,d) => return offset_foot(n,p,*d),
+            Surface::Tube(f,c,_) => return tube_foot(f,c,p).0,
             _ => {}
         }
         match *self {
@@ -1822,7 +1902,7 @@ impl Surface {
             Surface::Cone(..) | Surface::Torus(..) => self.meridian_foot(u,rho,z,self.across(rho,z)),
             Surface::Sphere(..) => [u,z.datan2(rho)],
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
     /// How hard a point is to invert onto the surface: 0 a plane's (exact), 1 an analytic one's
@@ -1835,7 +1915,7 @@ impl Surface {
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => 1,
             Surface::Affine(m) => if m.quadric.is_some() { 1 } else { 2 },
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Offset(..) => 2,
+                | Surface::Offset(..) | Surface::Tube(..) => 2,
         }
     }
     /// Whether the surface has an offset in closed form: the analytic kinds, not the swept and
@@ -1871,6 +1951,8 @@ impl Surface {
             }
             Surface::Sphere(f,r) => grown(r,&|r| Surface::Sphere(f,r),Offset::Point(f.o)),
             Surface::Torus(f,big,r) => grown(r,&|r| Surface::Torus(f,big,r),Offset::Curve(Curve::Circle(f,big))),
+            // a tube's radius likewise, closing onto its curve
+            Surface::Tube(f,ref c,r) => grown(r,&|r| Surface::Tube(f,c.clone(),r),Offset::Curve((**c).clone())),
             Surface::Affine(..) | Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..)
                 | Surface::Family(..) | Surface::Offset(..) => None,
         }
@@ -1928,7 +2010,7 @@ impl Surface {
     pub fn has_normal_moved(&self) -> bool {
         match self {
             Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)
-                | Surface::BSpline(..) | Surface::Offset(..) => true,
+                | Surface::BSpline(..) | Surface::Offset(..) | Surface::Tube(..) => true,
             Surface::Extrusion(_,c) => matches!(**c,Curve::BSpline(_)),
             Surface::Affine(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::Family(..) => false,
         }
@@ -1994,7 +2076,7 @@ impl Surface {
             Surface::Sphere(_,r) => rho.dhypot(z)-r,
             Surface::Torus(_,big,r) => (rho-big).dhypot(z)-r,
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
     /// For a swept curve, the signed distance from `p` to the curve in the section through it —
@@ -2040,6 +2122,8 @@ impl Surface {
                 let (x,g) = patch_side(p,offset_foot(n,p,*d),net_middle(n),&|[u,v]| { let [x,xu,xv,..] = n.d2_continued(u,v); (x,xu,xv) });
                 Some((x-d,g))
             }
+            // the distance from its spine less its radius, exactly (`tube_foot`)
+            Surface::Tube(f,c,r) => { let (_,l,g) = tube_foot(f,c,p); Some((l-r,g)) }
             _ => None,
         }
     }
@@ -2103,7 +2187,7 @@ impl Surface {
                 if d > 0. { [radial[0]*dr/d,radial[1]*dr/d,dz/d] } else { [0.,0.,1.] }
             }
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Offset(..) => unreachable!(),
+                | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         };
         f.dir(l)
     }
@@ -2168,6 +2252,8 @@ impl Surface {
             // a length a sheet turns over: a sixteenth of its poles' spread (an offset's the
             // sheet's: the spread is no radius of curvature to take `d` from)
             Surface::BSpline(_,ref n) | Surface::Offset(_,ref n,_) => (net_size(n)/16.).max(f64::MIN_POSITIVE),
+            // round the tube, or along a curve bending tighter
+            Surface::Tube(_,ref c,r) => { let bend = tube_bend(c); if bend > 0. { r.min(bend) } else { r } }
         }
     }
     /// `feature` within the box `[lo, hi]`: a cone's least radius of curvature there, `ρ / cos α`
@@ -2189,6 +2275,7 @@ impl Surface {
                 a.map.then(&super::affine::Affine::of_rigid(m)),a.of.clone()))),
             Surface::Offset(f,ref n,d) => Surface::Offset(f.moved(m),Arc::new(net_moved(n,m)),d),
             Surface::Torus(f,big,r) => Surface::Torus(f.moved(m),big,r),
+            Surface::Tube(f,ref c,r) => Surface::Tube(f.moved(m),Arc::new(c.moved(m)),r),
             Surface::Extrusion(f,ref c) => Surface::Extrusion(f.moved(m),Arc::new(c.moved(m))),
             Surface::Revolution(f,ref c) => Surface::Revolution(f.moved(m),Arc::new(c.moved(m))),
             Surface::Blend(f,ref b) => Surface::Blend(f.moved(m),Arc::new(b.moved(m))),
@@ -2223,6 +2310,18 @@ impl Surface {
             }
             // its sheet's, which a reflection turns `S_u × S_v` about: the offset on the other side
             Surface::Offset(f,ref n,d) => (Surface::Offset(f.moved(m).rehanded(false).0,Arc::new(net_moved(n,m)),-d),false),
+            // a conic's tube on its plane's frame, `y` turned (`rehanded`): the conic read the other way
+            // round, so its point at `−u` is the reflection's at `u`, and with it the plane's normal
+            // and the normal in the plane — the tube reflected over `(−u, v)`
+            Surface::Tube(f,ref c,r) => {
+                let (g,flip) = turned(f);
+                let c = match **c {
+                    Curve::Circle(h,big) if h == f => Curve::Circle(g,big),
+                    Curve::Ellipse(h,a,b) if h == f => Curve::Ellipse(g,a,b),
+                    ref other => return Err(format!("a tube about a {} not on its own frame is not reflected yet",other.kind())),
+                };
+                (Surface::Tube(g,Arc::new(c),r),flip)
+            }
             Surface::Blend(..) | Surface::Family(..) => return Err(
                 "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
                  surfaces of revolution, extrusions and B-spline sheets".to_string()),
@@ -2232,7 +2331,7 @@ impl Surface {
     /// being smooth: its swept curve's knots.
     pub fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> {
         match (self,k) {
-            (Surface::Extrusion(_,c),0) | (Surface::Revolution(_,c),1) => c.breaks(span),
+            (Surface::Extrusion(_,c) | Surface::Tube(_,c,_),0) | (Surface::Revolution(_,c),1) => c.breaks(span),
             // a loft's edges break at their knots, each at its own fraction of `u`
             (Surface::BSpline(_,n) | Surface::Offset(_,n,_),k) => n.breaks(k,span),
             // a family's wall at its edge's knots, and at the joints of its pieces
@@ -2251,7 +2350,7 @@ impl Surface {
     /// plane, which is one about its normal through any point.
     pub fn axis(&self) -> Option<(V,V)> {
         match self { Surface::Plane(_) | Surface::Affine(..) | Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-            | Surface::Offset(..) => None,_ => { let f = self.frame(); Some((f.o,f.z)) } }
+            | Surface::Offset(..) | Surface::Tube(..) => None,_ => { let f = self.frame(); Some((f.o,f.z)) } }
     }
 }
 

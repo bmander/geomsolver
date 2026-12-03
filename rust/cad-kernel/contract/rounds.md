@@ -203,6 +203,10 @@ closes, a crease off the run, a face's offset that is no surface, a face that ca
 `rounds_together::rounds_running_out_on_a_face_end_on_its_plane`,
 `rounds_together::a_bosss_rounded_uprights_and_foot_meet_on_tori`,
 `rounds_together::a_half_cylinders_rounds_meet_mitred_beside_its_side`,
+`rounds_together::a_drafted_bosss_rounded_uprights_and_foot_meet_on_tubes`,
+`rounds_together::a_drafted_pockets_rounded_uprights_and_rim_meet_on_tubes`,
+`rounds_together::nist_ctc_02s_drafted_shell_is_rounded_in_one_call`,
+`rounds_together::a_corner_whose_tube_would_fold_is_refused`,
 `rounds_together::rounds_it_cannot_close_are_refused_by_name`.
 
 **Edges rounded together, the kernel placing every piece** (`rounds::rounded(b, edges, r, tol)`,
@@ -252,8 +256,20 @@ on a **torus** about its axis, of radii `2r` and `r` — the lone round ends lev
 spines, each of the pair ends square to its spine at the torus's meridian, and the shared face keeps
 the torus's foot, the circle of radius `2r` about the lone axis; the torus's patch is bounded by
 four circles, each a line of its parameters. Where the lone round's faces lean to the shared face (a
-drafted boss) the pair's ball runs on a pipe round an ellipse, which no kernel surface is, and the
-corner is refused by name. Every edge is shared by construction and every pcurve written exactly (a
+drafted boss, #1076) the pair's ball's centre runs `r` off the shared face and `2r` from the leaning
+axis, on the ellipse that plane cuts the cylinder of radius `2r` about it in (semi-axes `2r` and
+`2r / cos ψ`, `ψ` the axis's lean), and the ball rolls on the **pipe of radius `r` about that
+ellipse** (`Surface::Tube`, [geometry.md](geometry.md); about a circle `Surface::tube` makes it the
+torus, so a square boss is unchanged to the bit). The pair's spines end tangent to the ellipse,
+where the centre's distance to the shared face and to the lone axis are both met, square to the
+spine; the lone round ends on the plane through the corner ball's centre that halves the ellipse
+radially onto the cylinder (normal `2n − (n·d) d`, `d` the axis, `n` the shared face's normal), its
+end that cylinder's section there; the shared face keeps the pipe's foot, the ellipse moved `r` onto
+it, a line `v` constant. The patch is bounded by those four conics, each inverted exactly onto the
+pipe. Its regularity is the corner's admission (`geom::tube_regular`, as `topo::poleless` reads it):
+the ellipse bends tightest at `(2r)² / (2r / cos ψ) = 2r cos ψ`, which the pipe's `r` stays under
+while `ψ < 60°`; at 60° and past it the pipe folds on itself and the corner is refused by name. Every
+edge is shared by construction and every pcurve written exactly (a
 line in a plane's or a cylinder's parameters, a great circle's ends on the sphere, any other curve
 inverted on its face, read on a surface that turns round on the turn of the use beside it), so the
 cube of brep-bench's case is built and checked in a fifth of a millisecond, where rolling each edge
@@ -261,7 +277,7 @@ and cutting each piece and corner cell took seconds and left fitted canals. Refu
 beside a round neither a plane nor a cylinder along it, a face met at a corner on no plane,
 cylinder, cone, sphere or torus, an edge no line does, a corner of other than three edges, a corner
 where three rounds meet beside a face no plane carries, convex and concave rounds at a corner one of
-whose edges stays sharp, a mitre ending off its sharp edge, a round that never meets the face it
+whose edges stays sharp, a tube's corner leaning 60° or more, a mitre ending off its sharp edge, a round that never meets the face it
 runs out on, a round wider than a face beside it holds (a contact line run past its corners, or a
 sharp edge it ends on shortened to nothing). A set of which no two edges share a vertex, some
 running out, is rolled instead, each edge in turn (`fillet::roll`, any faces), each piece cut off a
@@ -285,7 +301,13 @@ ends; and two of those rounds, a chain mitred at one corner, run out square on a
 traced out on the cylinder at the third — each against its rounds' prisms integrated (no B-rep
 read): the wedge as their union, each section along its whole run less what both take, to 1e-12; the
 half cylinder's, where that union is each cut at the mitre and the faces it runs out on, to 1e-10
-(1e-9 with the trace); and the refusals.
+(1e-9 with the trace); a drafted boss's and a drafted pocket's meeting on pipes, every pipe edge
+the pipe's at its pcurve's parameters and tangent to its neighbour across it, their volume to 1e-9
+against the rolling ball's own fill — below the ball's centre the inside of the inner parallels of
+the centres' curve (Steiner's, area `A − P w + π w²`), less the gap above where the ball touches a
+leaning side, above it the boss less the upright rounds' corners, a quarter of the centre curve's —
+which at no draft is the tori's Pappus volume; NIST CTC-02's drafted shell rounded in one call; a
+corner whose pipe would fold refused; and the refusals.
 
 ## A chamfer's flat is fitted with every stretch doubled, then halved again only where it still misses
 

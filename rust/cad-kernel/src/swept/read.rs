@@ -188,7 +188,7 @@ impl Tool {
                 Surface::Revolution(..) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) =>
                     return Err(Unread::Unfit {face,kind,at}),
                 Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..) | Surface::Affine(..)
-                    | Surface::Offset(..) =>
+                    | Surface::Offset(..) | Surface::Tube(..) =>
                     return Err(Unread::FreeForm {face,kind,at}),
             });
         }

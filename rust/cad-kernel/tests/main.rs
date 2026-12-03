@@ -101,6 +101,7 @@ mod swept_vertex;
 mod touch_curves;
 mod traced_meeting;
 mod trajectories;
+mod tubes;
 mod varying_rounds;
 mod zero_set;
 
