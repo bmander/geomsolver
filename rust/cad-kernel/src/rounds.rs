@@ -1,49 +1,60 @@
 //! **Edges rounded together, the kernel placing every piece**: `rounded(b, edges, r, tol)` rounds a
-//! set of a solid's edges to the radius `r` in one call. Where the edges are straight, between
-//! planes, and every vertex they reach has three edges, the solid is built anew by surgery on its
-//! boundary — nothing intersected, nothing fitted:
+//! set of a solid's edges to the radius `r` in one call. Where the edges are straight, each between
+//! two planes or a plane and a cylinder along its ruling, and every vertex they reach has three
+//! edges, the solid is built anew by surgery on its boundary — nothing fitted:
 //!
-//! - each edge's round is a **cylinder** about its spine, the edge carried `s = r / tan(θ/2)` along
-//!   each face (θ the angle between the faces, spanned the way the ball stands: inside the material
-//!   at a convex edge, in the void at a concave one) and `r` off both planes;
+//! - each edge's round is a **cylinder** about its spine, where the two faces moved `r` the ball's
+//!   way meet in the edge's section (`spine_of`): a plane moved along its normal, a cylinder about
+//!   an axis along the edge grown or shrunk by `r` — the ball inside the material at a convex edge,
+//!   in the void at a concave one;
 //! - each face keeps its loops, each rounded edge's use replaced by the round's **contact line** on
-//!   the face, between where its run ends at the corners at its two ends;
+//!   the face (a ruling of a cylinder), between where its run ends at the corners at its two ends;
 //! - each corner is closed by how many of its three edges are rounded (`Close`). All three, of one
 //!   convexity: a **sphere** about the ball touching its three faces, its triangle bounded by the
 //!   three rounds' arcs where they end — each spine runs through that ball's centre, so each round
 //!   ends in the plane through it square to its edge, on a great circle of the ball. Two, the
-//!   third edge sharp: the two runs go on past the corner to a **mitre**, the plane bisecting the
-//!   two faces beside them alone, meeting along the ellipse their cylinders cross in there, the
-//!   sharp edge shortened to where both contacts meet it. One: the run **runs out** on the plane of
-//!   the third face, its end the cylinder's section there (a circle or an ellipse), which that face
-//!   takes between the two sharp edges it shortens. All three, one of them of the other convexity
-//!   from the pair beside the face they share: the pair's ball rolls round the lone round on a
-//!   **pipe** of radius `r` about the conic its centre runs on, `r` off the shared face and `2r`
-//!   from the lone axis — a circle where the lone round's faces stand square to the shared face
-//!   (the pipe a torus of radii `2r` and `r`), an ellipse where they lean (a drafted boss, #1076)
-//!   — whose foot the shared face keeps.
+//!   third edge sharp: the two runs go on past the corner to a **mitre**, the plane through the
+//!   crossing of their spines bisecting their axes — the two cylinders mirror each other in it, so
+//!   they meet along the one ellipse there — the sharp edge (any curve) shortened to where the
+//!   contacts meet it. Where one's arc turns further than the other's (their faces meet the face
+//!   they share at different angles, or one is a cylinder), the ellipse ends where the shorter
+//!   touches its far face, and the longer **runs on past it, out on that face**, to where its own
+//!   contact meets the sharp edge. One: the run **runs out** on the third face, its end where its
+//!   cylinder meets that face's surface (`run_out`) — a plane's section of it (a circle or an
+//!   ellipse), or on a curved face the curve the two meet in, in closed form where the kernel has
+//!   one, else traced through the points where each of the cylinder's rulings crosses it (proved,
+//!   `query::curve_surface`) — which that face takes between the two sharp edges it
+//!   shortens. All three, one of them of the other convexity from the pair beside the face they
+//!   share: the pair's ball rolls round the lone round on a **pipe** of radius `r` about the conic
+//!   its centre runs on, `r` off the shared face and `2r` from the lone axis — a circle where the
+//!   lone round's faces stand square to the shared face (the pipe a torus of radii `2r` and `r`),
+//!   an ellipse where they lean (a drafted boss, #1076) — whose foot the shared face keeps.
 //!
-//! What the surgery cannot build is refused by name: a face no plane carries, an edge no line does,
-//! a vertex of other than three edges, convex and concave edges at a vertex one of whose edges stays
-//! sharp, or where the lone round leans 60° or more from the shared face's normal (the pipe would
-//! fold on itself), a mitre between faces meeting the shared one at different angles (their
-//! cylinders meet in no plane), and a round the faces beside it cannot hold (a contact line run
-//! past its corners, a sharp edge it ends on shortened to nothing). Where two corners' balls are
-//! one, the round between them vanishes, and a face its rounds close to no area is gone (a plate
-//! rounded to half its thickness). Edges of which no two share a vertex, some running out, are
-//! rounded instead each in turn by `fillet::roll` (any faces it rolls between), each piece cut off
-//! a convex edge and filled in at a concave one. Edges that cannot be rounded as they stand, with a
-//! face between two of them, may swallow it (`swallowed`).
+//! What the surgery cannot build is refused by name: a face beside a round neither a plane nor a
+//! cylinder along it, a face met at a corner on no plane, cylinder, cone, sphere or torus, an edge
+//! no line does, a vertex of other than three edges, a corner where three rounds meet beside a face
+//! no plane carries, convex and concave edges at a vertex one of whose edges stays sharp, or where
+//! the lone round leans 60° or more from the shared face's normal (the pipe would fold on itself), a
+//! mitre whose rounds end off the edge they leave sharp, a round that never meets the face it runs
+//! out on, and a round the faces beside it cannot hold (a contact line run past its corners, a
+//! sharp edge it ends on shortened to nothing). Where two corners' balls are one, the round between
+//! them vanishes, and a face its rounds close to no area is gone (a plate rounded to half its
+//! thickness). Edges of which no two share a vertex, some running out, are rounded instead each in
+//! turn by `fillet::roll` (any faces it rolls between), each piece cut off a convex edge and filled
+//! in at a concave one. Edges that cannot be rounded as they stand, with a face between two of
+//! them, may swallow it (`swallowed`).
 use super::boolean::{combined,Op};
-use super::geom::{around,Curve,Frame,Surface,Uv,V};
+use super::geom::{around,Curve,Frame,Offset,Surface,Uv,V};
+use super::ssi::Ssi;
 use super::topo::{reverse_loop,Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::collections::{BTreeMap,BTreeSet};
 use std::f64::consts::{PI,TAU};
 
-/// One rounded edge: its two faces (`[a, b]`) and their outward normals, the run's sense along the
-/// edge, and whether it is convex.
+/// One rounded edge: its two faces (`[a, b]`) and their outward normals where the round touches
+/// them (each the same all along a ruling), the run's sense along the edge, whether it is convex,
+/// and a point of its spine.
 struct Round {
     edge: usize,
     faces: [usize;2],
@@ -55,18 +66,31 @@ struct Round {
     /// the contact on the other face.
     axes: Frame,
     turn: f64,
+    spine: V,
+}
+
+impl Round {
+    /// The face it lies beside other than `shared`.
+    fn far(&self,shared: usize) -> usize { self.faces.into_iter().find(|&f| f != shared).expect("a round lies beside two faces") }
 }
 
 /// How a corner the rounds reach is closed, by how many of its three edges are rounded.
 enum Close {
     /// All three: the ball touching its three faces, a sphere's triangle between the rounds' arcs.
     Ball,
-    /// Two, the third edge `sharp` left so: the two rounds run on past the corner to meet in the
-    /// plane through it square to `m`, the plane their cylinders meet in.
-    Mitre { sharp: usize,m: V },
-    /// One: it runs out on the plane of the face `face` it does not lie beside, of outward normal
-    /// `n`.
-    End { face: usize,n: V },
+    /// Two, the third edge `sharp` left so: the two rounds (`pair`, indices into the rounds, the one
+    /// whose arc turns less first) run on past the corner to meet in the plane through the crossing
+    /// of their spines square to `m` (the difference of the ways they run from the corner), which
+    /// bisects their axes, so the two cylinders mirror each other in it and cross in one ellipse
+    /// there: from the touch on the face `shared` they both lie beside to where the first touches
+    /// its far face. The second's contact meets the sharp edge, which ends there; where that is
+    /// not the ellipse's end (its arc turns further: its faces meet the shared one at another
+    /// angle, or one of them is curved), it runs on past the ellipse, out on the first's far face,
+    /// to there.
+    Mitre { sharp: usize,shared: usize,m: V,pair: [usize;2] },
+    /// One: it runs out on the face `face` it does not lie beside, its end where its cylinder meets
+    /// that face's surface.
+    End { face: usize },
     /// All three, the round `lone` (an index into the rounds) of the other convexity from the two
     /// beside the face `shared`, of outward normal `n`: the pair's ball rolls round the lone round's
     /// cylinder with its centre `r` off the shared face and `2r` from the lone axis, on the conic
@@ -75,36 +99,22 @@ enum Close {
     /// boss). Its corner is the tube of radius `r` about that conic (a torus of radii `2r` and `r`
     /// about the circle), each of the pair ending square to its spine where the spine touches the
     /// conic, the lone round ending where the tube touches its cylinder — the conic moved halfway
-    /// in to the axis, a section of the cylinder — and the shared face keeping the tube's foot, the
-    /// conic moved `r` onto it.
+    /// in to the axis, a section of the cylinder, in the plane through the centre of normal
+    /// `2n − (n·d) d` (`d` along the axis; square to it where the faces stand square) — and the
+    /// shared face keeping the tube's foot, the conic moved `r` onto it.
     Torus { lone: usize,shared: usize,n: V },
 }
 
-/// A corner the rounds reach: where it stood; the point on each of their axes it is read from (the
-/// centre of the ball touching its three faces, where two or three rounds meet; where one runs out,
-/// its axis's point on the plane it runs out on); the rounds meeting there (indices into the
-/// rounds); the vertex where the contact on each face beside a round there ends; and how it is
-/// closed.
-/// Each round's own point on its axis is the centre but at a torus's corner (`axis`), and each
-/// round's touches are keyed by the round and the face (a torus's pair touch the face they share at
-/// two points).
-struct Corner { p: V,centre: V,here: Vec<usize>,axis: BTreeMap<usize,V>,touches: BTreeMap<(usize,usize),u32>,close: Close }
+/// A corner the rounds reach: the point on each of their axes it is read from (the centre of the
+/// ball touching its three faces, where three rounds meet; the crossing of the two spines at a
+/// mitre; where one runs out, the foot of the corner on its axis); the rounds meeting there
+/// (indices into the rounds); the vertex where the contact on each face beside a round there ends;
+/// and how it is closed. Each round's own point on its axis is the centre but at a torus's corner
+/// (`axis`), and each round's touches are keyed by the round and the face (a torus's pair touch the
+/// face they share at two points).
+struct Corner { centre: V,here: Vec<usize>,axis: BTreeMap<usize,V>,touches: BTreeMap<(usize,usize),u32>,close: Close }
 
 impl Corner {
-    /// The plane round `k`'s run ends in here, a point of it and its normal: square to its spine
-    /// through its point on its axis (the ball's centre, the point where a tube's pair's spine
-    /// touches its conic), the mitre's, or the face's it runs out on; at a tube's corner the lone
-    /// round's the plane its conic is carried into, moved halfway in to the lone axis (`Close::Torus`:
-    /// that map takes the plane through the centre of normal `n` to the one of normal `2n − (n·d) d`,
-    /// `d` along the axis — square to the axis where the faces stand square).
-    fn cut(&self,k: usize,rd: &Round) -> (V,V) {
-        match self.close {
-            Close::Torus {lone,n,..} if k == lone => (self.centre,unit(sub(scale(n,2.),scale(rd.d,dot(n,rd.d))))),
-            Close::Ball | Close::Torus {..} => (self.axis[&k],rd.d),
-            Close::Mitre {m,..} => (self.p,m),
-            Close::End {n,..} => (self.p,n),
-        }
-    }
     /// Where the rounds here touch face `f`, read by any of them (they touch it at one vertex but a
     /// torus's shared face).
     fn on(&self,f: usize) -> Option<u32> { self.touches.iter().find(|((_,g),_)| *g == f).map(|(_,&w)| w) }
@@ -114,14 +124,89 @@ impl Corner {
 /// to `m`).
 fn meet(p: V,d: V,(q,m): (V,V)) -> V { add(p,scale(d,dot(sub(q,p),m)/dot(d,m))) }
 
+/// Face `f`'s outward normal at `p` on it, where its surface is a plane, a cylinder, a cone, a
+/// sphere or a torus; or why the surgery cannot read it.
+fn outward(f: &Face,p: V) -> Result<V,String> {
+    if !matches!(f.surface,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) {
+        return Err(format!("a round meeting a face `{}` on a {}: only faces on planes, cylinders, cones, spheres and tori \
+            are closed on in one call",f.name,f.surface.kind()))
+    }
+    f.outward(p).ok_or_else(|| format!("the face `{}` has no normal at {p:?}",f.name))
+}
+
+/// Where the line through `p` along the unit `d` crosses the surface `s` within `reach` of `p + t d`,
+/// the crossing nearest there, proved (`query::curve_surface`); none where it never does or lies
+/// along it, the refusal where the reading was not proved.
+fn hit(s: &Surface,p: V,d: V,t: f64,reach: f64,tol: f64) -> Result<Option<V>,String> {
+    use super::query::Meets;
+    let line = Curve::Line {p,d};
+    let near = line.point(t);
+    match super::query::curve_surface(&line,[t-reach,t+reach],s,tol) {
+        Meets::At(roots) => Ok(roots.into_iter().map(|(t,_)| line.point(t)).min_by(|x,y| distance(*x,near).total_cmp(&distance(*y,near)))),
+        Meets::Along => Ok(None),
+        Meets::Refused(why) => Err(why.to_string()),
+    }
+}
+
+/// Where the lines through `p` along `d` and through `q` along `e` cross: the middle of their
+/// nearest points, and how far apart those stand; none where they run parallel.
+fn crossing(p: V,d: V,q: V,e: V) -> Option<(V,f64)> {
+    let w = sub(p,q);
+    let (a,b,c,dw,ew) = (dot(d,d),dot(d,e),dot(e,e),dot(d,w),dot(e,w));
+    let den = a*c-b*b;
+    if !(den > 1e-12) { return None }
+    let (x,y) = (add(p,scale(d,(b*ew-c*dw)/den)),add(q,scale(e,(a*ew-b*dw)/den)));
+    Some((scale(add(x,y),0.5),distance(x,y)))
+}
+
+/// A use's curve on face `f`, its edge's ends at `ends`: a line of a plane's parameters where the
+/// edge is a line (`line`) on a plane, else the edge inverted on the face's surface, each end read
+/// on the turn of `near`'s there (the parameters of the use beside it, or of the edge it stands
+/// for).
+fn pcurve_on(f: &Face,line: bool,ends: [V;2],near: [Uv;2]) -> Pcurve {
+    match f.surface {
+        Surface::Plane(frame) if line => {
+            let uv = |p: V| -> Uv { let [u,v,_] = frame.local(p); [u,v] };
+            Pcurve::Line {a:uv(ends[0]),b:uv(ends[1])}
+        }
+        ref s => {
+            let at = |k: usize| super::topo::unwrap(s.inverse(ends[k]),near[k],s.periods());
+            Pcurve::Inverse {a:at(0),b:at(1)}
+        }
+    }
+}
+
+/// **The spine of a straight round** along the edge through `o` along the unit `d` between `faces`,
+/// the ball of radius `r` standing in the material where `side` is 1 and in the void where −1:
+/// where the two faces' surfaces moved `r` the ball's way meet (`Surface::offset`,
+/// `ssi::intersect`), the line along the edge nearest it — between two planes, or a plane or a
+/// cylinder and a cylinder along its ruling, the round a cylinder. A point of the spine, and each
+/// face's outward normal where the round touches it (the same all along its contact). Refused where
+/// the faces moved meet in no such line.
+fn spine_of(b: &Brep,faces: [usize;2],o: V,d: V,side: f64,r: f64,tol: f64) -> Result<(V,[V;2]),String> {
+    let [fa,fb] = faces.map(|f| &b.faces[f]);
+    let moved = |f: &Face| f.surface.offset(if f.reversed { side*r } else { -side*r },tol).and_then(Offset::surface)
+        .ok_or_else(|| format!("a round of {r} as wide as the face `{}` it rounds beside",f.name));
+    let refused = || format!("a round beside `{}` on a {} and `{}` on a {}: only rounds whose ball's centre runs along the \
+        edge — between planes, or along a cylinder's ruling — are built in one call",fa.name,fa.surface.kind(),fb.name,
+        fb.surface.kind());
+    let Ssi::Curves(spines) = super::ssi::intersect(&moved(fa)?,&moved(fb)?,tol) else { return Err(refused()) };
+    let c = spines.into_iter().filter_map(|c| match c {
+        Curve::Line {p,d:e} if norm(cross(e,d)) <= 1e-9 => Some(add(p,scale(e,dot(sub(o,p),e)))),
+        _ => None,
+    }).min_by(|x,y| distance(*x,o).total_cmp(&distance(*y,o))).ok_or_else(refused)?;
+    Ok((c,[outward(fa,c)?,outward(fb,c)?]))
+}
+
 /// The edge where round `rd`'s cylinder, about the axis through `o` along its run, meets the plane
-/// `(q, m)`, from the touch `ends[0]` (on its first face, at the arc's angle 0) to `ends[1]` (at
-/// `turn`): a circle where the plane stands square to the axis, else an ellipse, the plane section
-/// of a cylinder — its minor axis `r` along the plane square to the axis, its major `r / cos φ`
-/// (`φ` the plane's lean from square), its parameter the cylinder's angle measured from where
-/// its major axis stands.
-fn section(out: &mut Brep,rd: &Round,o: V,plane: (V,V),ends: [u32;2],r: f64,tol: f64) -> Result<u32,String> {
-    let (curve,t) = conic(rd,o,plane,r);
+/// `(q, m)`, between the vertices `ends` at its angles `span` (from the contact on its first face,
+/// increasing): a circle where the plane stands square to the axis, else an ellipse, the plane
+/// section of a cylinder — its minor axis `r` along the plane square to the axis, its major `r /
+/// cos φ` (`φ` the plane's lean from square), its parameter the cylinder's angle measured from
+/// where its major axis stands.
+#[allow(clippy::too_many_arguments)]
+fn section(out: &mut Brep,rd: &Round,o: V,plane: (V,V),ends: [u32;2],span: [f64;2],r: f64,tol: f64) -> Result<u32,String> {
+    let (curve,t) = conic(rd,o,plane,span,r);
     for (k,&w) in ends.iter().enumerate() {
         let gap = distance(curve.point(t[k]),out.vertices[w as usize].p);
         if gap > 1e3*tol { return Err(format!("a round's end, where its cylinder meets a plane, stands {gap:e} off its contact")) }
@@ -130,15 +215,14 @@ fn section(out: &mut Brep,rd: &Round,o: V,plane: (V,V),ends: [u32;2],r: f64,tol:
 }
 
 /// The conic where the cylinder of radius `r` about round `rd`'s axis through `o` meets the plane
-/// `(q, m)` (`section`), and its parameters from the cylinder's angle 0 to `turn`, its frame's `z`
-/// on the side of the plane the axis runs to: a circle on the round's axes moved onto the plane,
-/// `[0, turn]`, where the plane stands square to the axis, else the ellipse, its parameter the
-/// cylinder's angle less the angle its major axis stands at.
-fn conic(rd: &Round,o: V,(q,m): (V,V),r: f64) -> (Curve,[f64;2]) {
+/// `(q, m)` (`section`), and its parameters at the cylinder's angles `span`: a circle on the
+/// round's axes moved onto the plane where the plane stands square to the axis, else the ellipse,
+/// its parameter the cylinder's angle less the angle its major axis stands at.
+fn conic(rd: &Round,o: V,(q,m): (V,V),span: [f64;2],r: f64) -> (Curve,[f64;2]) {
     let z = rd.axes.z;
     let along = dot(z,m);
     let c = add(o,scale(z,dot(sub(q,o),m)/along));
-    if 1.-along.abs() <= 1e-12 { return (Curve::Circle(Frame {o:c,..rd.axes},r),[0.,rd.turn]) }
+    if 1.-along.abs() <= 1e-12 { return (Curve::Circle(Frame {o:c,..rd.axes},r),span) }
     // the circle's axes square to the axis, `y` in the plane and `xc` carried along the axis onto
     // it as the major axis
     let y = unit(cross(m,z));
@@ -146,22 +230,72 @@ fn conic(rd: &Round,o: V,(q,m): (V,V),r: f64) -> (Curve,[f64;2]) {
     let major = add(xc,scale(z,-dot(xc,m)/along));
     let start = around(-dot(xc,rd.axes.y).datan2(dot(xc,rd.axes.x)),0.,TAU);
     let x = unit(major);
-    (Curve::Ellipse(Frame {o:c,x,y,z:cross(x,y)},r*norm(major),r),[start,start+rd.turn])
+    (Curve::Ellipse(Frame {o:c,x,y,z:cross(x,y)},r*norm(major),r),span.map(|a| start+a))
 }
 
-/// Loop `l` closed where a round runs out on its face: between a use ending at one end of one of
-/// `arcs` and the next starting at its other, that arc, its pcurve `s`'s inverse.
-fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[u32],s: &Surface,name: &str) -> Result<Vec<Coedge>,String> {
+/// The plane a tube's corner's lone round ends in (`Close::Torus`): through the corner's centre,
+/// of normal `2n − (n·d) d` — the plane `n` the conic lies in carried halfway in to the lone axis
+/// `d`, where the tube touches the lone round's cylinder.
+fn lone_end(centre: V,n: V,d: V) -> (V,V) { (centre,unit(sub(scale(n,2.),scale(d,dot(n,d))))) }
+
+/// **A round run out on a face**: the edge where round `rd`'s cylinder, about the axis through
+/// `o`, meets the surface `s` between the vertices `ends` on both. On a plane its section
+/// (`section`); else the curve the two meet in, in closed form where the kernel has one through
+/// both ends (`ssi::intersect`: a sphere or a cylinder about the round's axis), else traced through
+/// the points where each of the cylinder's rulings between the two ends' angles crosses `s`
+/// (`hit`, within `reach`) — each on it exactly, so the trace lies on both surfaces, nothing
+/// fitted. Refused where a ruling between them misses `s`.
+#[allow(clippy::too_many_arguments)]
+fn run_out(out: &mut Brep,rd: &Round,o: V,s: &Surface,ends: [u32;2],r: f64,reach: f64,tol: f64) -> Result<u32,String> {
+    let frame = Frame {o,..rd.axes};
+    let [a0,a1] = ends.map(|w| { let [x,y,_] = frame.local(out.vertices[w as usize].p); y.datan2(x) });
+    let (ends,span) = if a0 <= a1 { (ends,[a0,a1]) } else { ([ends[1],ends[0]],[a1,a0]) };
+    if let Surface::Plane(fr) = *s { return section(out,rd,o,(fr.o,fr.z),ends,span,r,tol) }
+    let [p0,p1] = ends.map(|w| out.vertices[w as usize].p);
+    let cylinder = Surface::Cylinder(frame,r);
+    if let Ssi::Curves(cs) = super::ssi::intersect(&cylinder,s,tol) {
+        let on = |c: &Curve,q: V| distance(c.point(c.inverse(q)),q) <= 1e3*tol;
+        if let Some(c) = cs.into_iter().find(|c| on(c,p0) && on(c,p1)) {
+            // the short way round a closed one
+            let (ta,tz) = (c.inverse(p0),c.inverse(p1));
+            let tz = c.period().map_or(tz,|pd| { let d = (tz-ta).rem_euclid(pd); ta+if d > 0.5*pd { d-pd } else { d } });
+            return Ok(if ta <= tz { out.edge(EdgeCurve::Curve(c),[ta,tz],ends) }
+                else { out.edge(EdgeCurve::Curve(c),[tz,ta],[ends[1],ends[0]]) })
+        }
+    }
+    const STRETCHES: usize = 32;
+    let mut along = dot(sub(p0,o),rd.axes.z);
+    let mut pts = vec![p0];
+    for i in 1..STRETCHES {
+        let a = span[0]+(span[1]-span[0])*i as f64/STRETCHES as f64;
+        let foot = frame.at([r*a.dcos(),r*a.dsin(),0.]);
+        let q = hit(s,foot,rd.axes.z,along,reach,tol)?
+            .ok_or_else(|| format!("a round run out on a {} leaves it between its contacts",s.kind()))?;
+        along = dot(sub(q,o),rd.axes.z);
+        pts.push(q);
+    }
+    pts.push(p1);
+    let traced = super::geom::Traced::new(cylinder,s.clone(),pts,false);
+    Ok(out.edge(EdgeCurve::Curve(Curve::Traced(std::sync::Arc::new(traced))),[0.,STRETCHES as f64],ends))
+}
+
+/// Loop `l` closed where a round runs out on its face `f`: between a use ending at one end of one
+/// of `arcs` and the next starting at its other, that arc, its pcurve its inverse on `f`'s surface,
+/// each end read beside the use it meets there.
+fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[u32],f: &Face) -> Result<Vec<Coedge>,String> {
     let mut closed = Vec::new();
     for (i,c) in l.iter().enumerate() {
         closed.push(c.clone());
-        let (to,from) = (out.ends(c)[1],out.ends(&l[(i+1)%l.len()])[0]);
+        let next = &l[(i+1)%l.len()];
+        let (to,from) = (out.ends(c)[1],out.ends(next)[0]);
         if to == from { continue }
         let e = arcs.iter().copied().find(|&e| { let v = out.edges[e as usize].v; v == [to,from] || v == [from,to] })
-            .ok_or_else(|| format!("the face `{name}` is left open where a round runs out on it"))?;
-        let v = out.edges[e as usize].v;
-        let at = |w: u32| s.inverse(out.vertices[w as usize].p);
-        closed.push(Coedge {edge:e,reversed:v[0] != to,pcurve:Pcurve::Inverse {a:at(v[0]),b:at(v[1])}});
+            .ok_or_else(|| format!("the face `{}` is left open where a round runs out on it",f.name))?;
+        let ed = &out.edges[e as usize];
+        let beside = ed.v.map(|w| if w == to { out.uv_ends(f,c)[1] } else { out.uv_ends(f,next)[0] });
+        let line = matches!(ed.curve,EdgeCurve::Curve(Curve::Line {..}));
+        let pcurve = pcurve_on(f,line,ed.v.map(|w| out.vertices[w as usize].p),beside);
+        closed.push(Coedge {edge:e,reversed:ed.v[0] != to,pcurve});
     }
     Ok(closed)
 }
@@ -283,18 +417,29 @@ fn rolled_in_turn(b: &Brep,edges: &[usize],r: f64) -> Result<Brep,String> {
     Ok(solid)
 }
 
-/// A plane face's outward normal, or why it has none.
-fn plane_normal(f: &Face) -> Result<V,String> {
-    match f.surface {
-        Surface::Plane(fr) => Ok(if f.reversed { scale(fr.z,-1.) } else { fr.z }),
-        ref s => Err(format!("a round beside a face `{}` on a {}: only rounds between planes are built in one call",f.name,s.kind())),
+/// The outward normals of a corner's three faces `ids` (at `p`), each a plane — a corner where
+/// three rounds meet is closed between planes only — or why not.
+fn corner_planes(b: &Brep,ids: &[usize],p: V) -> Result<BTreeMap<usize,V>,String> {
+    let mut faces = BTreeMap::new();
+    for &f in ids {
+        let face = &b.faces[f];
+        let Surface::Plane(fr) = face.surface else {
+            return Err(format!("three rounds meeting beside a face `{}` on a {}: a corner where three meet is closed \
+                between planes only",face.name,face.surface.kind()))
+        };
+        faces.insert(f,if face.reversed { scale(fr.z,-1.) } else { fr.z });
     }
+    let n: Vec<V> = faces.values().copied().collect();
+    if !(dot(n[0],cross(n[1],n[2])).abs() > 1e-9) { return Err(format!("the corner at {p:?} has two of its faces parallel")) }
+    Ok(faces)
 }
 
 fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTreeSet<u32>,r: f64,tol: f64)
     -> Result<Brep,String> {
     let is_round = |e: usize| edges.binary_search(&e).is_ok();
     let uses = b.uses();
+    // how far along a line a crossing is looked for
+    let reach = b.size();
     // each round's faces, directions and convexity
     let mut rounds: Vec<Round> = Vec::new();
     for &e in edges {
@@ -312,29 +457,30 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         // across from the edge into each face: its interior is on the left of a use, seen from outside
         let faces = [ua.0,ub.0];
         let mut across = [[0.;3];2];
-        let mut normals = [[0.;3];2];
+        let mut at_edge = [[0.;3];2];
         for (k,(fi,li,ci)) in [ua,ub].into_iter().enumerate() {
-            normals[k] = plane_normal(&b.faces[fi])?;
+            at_edge[k] = outward(&b.faces[fi],p0)?;
             let along = if b.faces[fi].loops[li][ci].reversed { scale(d,-1.) } else { d };
-            across[k] = unit(cross(normals[k],along));
+            across[k] = unit(cross(at_edge[k],along));
         }
-        let convex = dot(across[0],normals[1]) < 0.;
+        let convex = dot(across[0],at_edge[1]) < 0.;
         if !(norm(cross(across[0],across[1])) > 1e-9) {
             return Err(format!("the faces `{}` and `{}` meet along {p0:?}–{p1:?} tangent or folded flat: no ball rounds them",
                 b.faces[faces[0]].name,b.faces[faces[1]].name))
         }
-        // from the spine toward each contact: along each face's outward normal at a convex edge, the
-        // ball inside the material; against it at a concave one, the ball in the void
+        // from the spine toward each contact: along each face's outward normal there at a convex
+        // edge, the ball inside the material; against it at a concave one, the ball in the void
         let side = if convex { 1. } else { -1. };
+        let (spine,normals) = spine_of(b,faces,p0,d,side,r,tol)?;
         let (x,to_b) = (scale(normals[0],side),scale(normals[1],side));
         // the axis turned so the arc runs the positive way from `x` to the other contact
         let z = if dot(to_b,cross(d,x)) < 0. { scale(d,-1.) } else { d };
         let y = cross(z,x);
         let turn = dot(to_b,y).datan2(dot(to_b,x));
-        rounds.push(Round {edge:e,faces,normals,d,convex,axes:Frame {o:[0.;3],x,y,z},turn});
+        rounds.push(Round {edge:e,faces,normals,d,convex,axes:Frame {o:[0.;3],x,y,z},turn,spine});
     }
     // the new boundary: untouched vertices kept; each corner's rounds touching its faces where
-    // their contacts end, on the plane each run ends in
+    // their contacts end
     let mut out = Brep::default();
     let mut kept_vertex: BTreeMap<u32,u32> = BTreeMap::new();
     for (v,vx) in b.vertices.iter().enumerate() {
@@ -352,22 +498,15 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             return Err(format!("convex and concave rounds meeting at {p:?}, where an edge stays sharp: a corner between \
                 them is closed only where all three of its edges are rounded"))
         }
-        // the three faces there, each with its outward normal
-        let mut faces: BTreeMap<usize,V> = BTreeMap::new();
-        for &e in &at[&v] {
-            for &(f,..) in &uses[e] {
-                if let std::collections::btree_map::Entry::Vacant(s) = faces.entry(f) { s.insert(plane_normal(&b.faces[f])?); }
-            }
-        }
-        let n: Vec<V> = faces.values().copied().collect();
-        let [na,nb,nc] = n[..] else { return Err(format!("the corner at {p:?} lies between {} faces, not three",faces.len())) };
-        if !(dot(na,cross(nb,nc)).abs() > 1e-9) { return Err(format!("the corner at {p:?} has two of its faces parallel")) }
-        // the centre `r` inside each plane a round lies beside at a convex corner, outside at a
+        // the three faces there, planes where three rounds meet
+        let ids: Vec<usize> = at[&v].iter().flat_map(|&e| uses[e].iter().map(|u| u.0)).collect::<BTreeSet<_>>().into_iter().collect();
+        if ids.len() != 3 { return Err(format!("the corner at {p:?} lies between {} faces, not three",ids.len())) }
+        let faces = if here.len() == 3 { corner_planes(b,&ids,p)? } else { BTreeMap::new() };
+        // the centre `r` inside each face a round lies beside at a convex corner, outside at a
         // concave one
         let side = |k: usize| if rounds[k].convex { -1. } else { 1. };
         let sign = side(here.iter().copied().find(|&k| Some(k) != lone).expect("a round meeting another"));
         let level = |f: usize| dot(faces[&f],p)+sign*r;
-        let ids: Vec<usize> = faces.keys().copied().collect();
         let (centre,close) = match (lone,&here[..]) {
             (Some(lone),_) => {
                 // the lone round's faces, and the face the pair share
@@ -387,32 +526,26 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                 let centre = super::ssi::solve3([faces[&fa],faces[&fb],nf],[level(fa)-2.*sign*r,level(fb)-2.*sign*r,level(shared)]);
                 (centre,Close::Torus {lone,shared,n:nf})
             }
-            (None,[_,_,_]) => (super::ssi::solve3([na,nb,nc],[level(ids[0]),level(ids[1]),level(ids[2])]),Close::Ball),
+            (None,[_,_,_]) => (super::ssi::solve3([0,1,2].map(|i| faces[&ids[i]]),[0,1,2].map(|i| level(ids[i]))),Close::Ball),
             (None,&[j,k]) => {
-                // the face both lie beside, and the one beside each alone
+                // the face both lie beside; both spines lie in it moved by `r`, so they cross
                 let shared = rounds[j].faces.into_iter().find(|f| rounds[k].faces.contains(f))
                     .ok_or_else(|| format!("the rounds meeting at {p:?} lie beside no face together"))?;
-                let other = |k: usize| rounds[k].faces.into_iter().find(|&f| f != shared).expect("a round lies beside two faces");
-                let (fa,fb) = (other(j),other(k));
-                let (nf,na,nb) = (faces[&shared],faces[&fa],faces[&fb]);
-                // where they meet the face they share at different angles, their cylinders meet in no
-                // plane, nor their contacts on the corner's sharp edge at one point
-                if (dot(na,nf)-dot(nb,nf)).abs() > 1e-9 {
-                    return Err(format!("rounds meeting at {p:?}, beside `{}` at different angles to `{}` and `{}`, whose edge \
-                        stays sharp: they meet in no mitre",b.faces[shared].name,b.faces[fa].name,b.faces[fb].name))
-                }
                 let sharp = at[&v].iter().copied().find(|&e| !is_round(e)).expect("a corner of three edges, two rounded");
-                (super::ssi::solve3([na,nb,nf],[level(fa),level(fb),level(shared)]),Close::Mitre {sharp,m:unit(sub(na,nb))})
+                let (centre,gap) = crossing(rounds[j].spine,rounds[j].d,rounds[k].spine,rounds[k].d)
+                    .ok_or_else(|| format!("the rounds meeting at {p:?} run parallel"))?;
+                if gap > 1e3*tol { return Err(format!("the rounds meeting at {p:?} pass {gap:e} apart: they meet in no mitre")) }
+                let away = |k: usize| if b.edges[rounds[k].edge].v[0] == v { rounds[k].d } else { scale(rounds[k].d,-1.) };
+                let pair = if rounds[j].turn <= rounds[k].turn { [j,k] } else { [k,j] };
+                (centre,Close::Mitre {sharp,shared,m:unit(sub(away(j),away(k))),pair})
             }
             (None,&[k]) => {
                 let rd = &rounds[k];
                 let face = ids.iter().copied().find(|f| !rd.faces.contains(f)).expect("a corner of three faces");
-                let ne = faces[&face];
-                if dot(rd.d,ne).abs() <= 1e-9 {
+                if dot(rd.d,outward(&b.faces[face],p)?).abs() <= 1e-9 {
                     return Err(format!("a round ending at {p:?} runs along `{}`, never out on it",b.faces[face].name))
                 }
-                let [fa,fb] = rd.faces;
-                (super::ssi::solve3([faces[&fa],faces[&fb],ne],[level(fa),level(fb),dot(ne,p)]),Close::End {face,n:ne})
+                (add(rd.spine,scale(rd.d,dot(sub(p,rd.spine),rd.d))),Close::End {face})
             }
             _ => unreachable!("a corner of three edges"),
         };
@@ -423,22 +556,34 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         // stands square to it)
         let axis = here.iter().map(|&k| (k,match close {
             Close::Torus {lone,shared,n} if k != lone => {
-                let beside = rounds[k].faces.into_iter().find(|&f| f != shared).expect("a round lies beside two faces");
-                let (ng,d) = (faces[&beside],rounds[lone].d);
+                let (ng,d) = (faces[&rounds[k].far(shared)],rounds[lone].d);
                 add(centre,scale(sub(ng,scale(d,dot(n,ng)/dot(n,d))),2.*sign*r))
             }
             _ => centre,
         })).collect();
-        let mut corner = Corner {p,centre,here,axis,touches:BTreeMap::new(),close};
-        // each face beside a round touched where its contact meets the plane the run ends in (where
-        // two corners' balls are one — a plate rounded to half its thickness — they touch a face
-        // they share at one vertex)
+        let mut corner = Corner {centre,here,axis,touches:BTreeMap::new(),close};
+        // each face beside a round touched where its contact meets the plane the run ends in, or
+        // the face it runs out on — a mitre's second round on the first's far face (where two
+        // corners' balls are one — a plate rounded to half its thickness — they touch a face they
+        // share at one vertex)
         for &k in &corner.here {
             let rd = &rounds[k];
-            let cut = corner.cut(k,rd);
-            if dot(rd.d,cut.1).abs() <= 1e-9 { return Err(format!("a round ending at {p:?} runs along the plane it ends in")) }
             for (f,nf) in rd.faces.into_iter().zip(rd.normals) {
-                let q = meet(sub(corner.axis[&k],scale(nf,side(k)*r)),rd.d,cut);
+                // a point of the contact on `f`, which runs along the round
+                let from = sub(corner.axis[&k],scale(nf,side(k)*r));
+                let cut = |(q,m): (V,V)| {
+                    if dot(rd.d,m).abs() <= 1e-9 { return Err(format!("a round ending at {p:?} runs along the plane it ends in")) }
+                    Ok(meet(from,rd.d,(q,m)))
+                };
+                let onto = |face: usize| hit(&b.faces[face].surface,from,rd.d,dot(sub(p,from),rd.d),reach,tol)?.ok_or_else(||
+                    format!("a round ending at {p:?} never meets `{}`: it does not run out on it",b.faces[face].name));
+                let q = match corner.close {
+                    Close::Torus {lone,n,..} if k == lone => cut(lone_end(corner.centre,n,rd.d))?,
+                    Close::Ball | Close::Torus {..} => cut((corner.axis[&k],rd.d))?,
+                    Close::Mitre {shared,pair:[first,second],..} if k == second && f != shared => onto(rounds[first].far(shared))?,
+                    Close::Mitre {m,..} => cut((corner.centre,m))?,
+                    Close::End {face} => onto(face)?,
+                };
                 let same = touched.iter().copied().find(|&w| distance(out.vertices[w as usize].p,q) <= tol);
                 let w = same.unwrap_or_else(|| { let w = out.vertex(q); touched.push(w); w });
                 let shared = matches!(corner.close,Close::Torus {shared,..} if shared == f);
@@ -448,14 +593,20 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                 corner.touches.insert((k,f),w);
             }
         }
-        if let Close::Mitre {sharp,..} = corner.close {
-            let [x,y] = [0,1].map(|i| corner.on(uses[sharp][i].0));
-            if x != y { return Err(format!("the rounds meeting at {p:?} touch the edge they leave sharp at two points")) }
+        // a mitre's sharp edge ends where its second round's contact meets it, on its curve
+        if let Close::Mitre {sharp,shared,pair:[_,second],..} = corner.close {
+            let q = out.vertices[corner.touches[&(second,rounds[second].far(shared))] as usize].p;
+            if let EdgeCurve::Curve(ref c) = b.edges[sharp].curve {
+                let gap = distance(c.point(c.inverse(q)),q);
+                if gap > 1e3*tol {
+                    return Err(format!("the rounds meeting at {p:?} end {gap:e} off the edge they leave sharp: they do not close"))
+                }
+            }
         }
         corners.insert(v,corner);
     }
     // the edges kept, those a corner reached ending where the rounds touch them now (a mitre's
-    // sharp edge, the edges a run ends between)
+    // sharp edge, the edges a run ends between), along the same curve
     let mut kept_edge: BTreeMap<usize,u32> = BTreeMap::new();
     for (e,ed) in b.edges.iter().enumerate() {
         if is_round(e) { continue }
@@ -466,24 +617,43 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         }
         let ends = ed.v.map(|w| match corners.get(&w) {
             None => kept_vertex[&w],
-            Some(c) => uses[e].iter().find_map(|&(f,..)| c.on(f)).expect("a sharp edge beside a round"),
+            Some(c) => match c.close {
+                Close::Mitre {sharp,shared,pair:[_,second],..} if sharp == e => c.touches[&(second,rounds[second].far(shared))],
+                _ => uses[e].iter().find_map(|&(f,..)| c.on(f)).expect("a sharp edge beside a round"),
+            },
         });
         let (was,now) = (ed.v.map(|w| b.vertices[w as usize].p),ends.map(|w| out.vertices[w as usize].p));
-        if !matches!(ed.curve,EdgeCurve::Curve(Curve::Line {..})) {
-            return Err(format!("the edge from {:?} to {:?} a round ends at is no line",was[0],was[1]))
+        let held = || format!("a round of {r} is larger than the faces beside the edge from {:?} to {:?} can hold: it \
+            takes the edge, which it leaves sharp, to nothing",was[0],was[1]);
+        match ed.curve {
+            EdgeCurve::Curve(Curve::Line {..}) => {
+                let len = distance(now[0],now[1]);
+                if !(dot(sub(now[1],now[0]),sub(was[1],was[0])) > tol*distance(was[0],was[1])) { return Err(held()) }
+                out.edges.push(Edge {curve:EdgeCurve::Curve(Curve::Line {p:now[0],d:scale(sub(now[1],now[0]),1./len)}),t:[0.,len],
+                    v:ends,tol:0.});
+            }
+            EdgeCurve::Curve(ref c) => {
+                // each end a corner moved read on the curve, on the turn of the end it was
+                let mut t = ed.t;
+                for k in 0..2 {
+                    if !corners.contains_key(&ed.v[k]) { continue }
+                    let s = c.inverse(now[k]);
+                    t[k] = c.period().map_or(s,|pd| s+pd*((ed.t[k]-s)/pd).round());
+                    let gap = distance(c.point(t[k]),now[k]);
+                    if gap > 1e3*tol { return Err(format!("a round ends {gap:e} off the edge from {:?} to {:?}",was[0],was[1])) }
+                }
+                if !(t[1]-t[0] > 0.) || distance(now[0],now[1]) <= tol && ends[0] != ends[1] { return Err(held()) }
+                out.edges.push(Edge {curve:ed.curve.clone(),t,v:ends,tol:0.});
+            }
+            EdgeCurve::Degenerate => return Err(format!("a degenerate edge at {:?} a round ends at",was[0])),
         }
-        let len = distance(now[0],now[1]);
-        if !(dot(sub(now[1],now[0]),sub(was[1],was[0])) > tol*distance(was[0],was[1])) {
-            return Err(format!("a round of {r} is larger than the faces beside the edge from {:?} to {:?} can hold: it \
-                takes the edge, which it leaves sharp, to nothing",was[0],was[1]))
-        }
-        out.edges.push(Edge {curve:EdgeCurve::Curve(Curve::Line {p:now[0],d:scale(sub(now[1],now[0]),1./len)}),t:[0.,len],v:ends,tol:0.});
     }
-    // each round's contact lines on its two faces, each with its use's line in the face's
-    // parameters, and its arcs at its two ends (each with whether it runs from the second face's
-    // touch to the first's, as a mitre's does for one of the two rounds sharing it)
+    // each round's contact lines on its two faces, each with its use's curve in the face's
+    // parameters, and the edges at its two ends, each from the touch on its first face to the
+    // other's: an arc, a mitre's ellipse (and past it a second round's run out on the face beyond),
+    // or its end on the face it runs out on
     let mut contact: BTreeMap<(usize,usize),(u32,Pcurve)> = BTreeMap::new();
-    let mut arcs: Vec<[(u32,bool);2]> = Vec::new();
+    let mut arcs: Vec<[Vec<u32>;2]> = Vec::new();
     let mut mitres: BTreeMap<u32,u32> = BTreeMap::new();
     let mut runs_out: BTreeMap<usize,Vec<u32>> = BTreeMap::new();
     // a round whose corners' balls are one has no length: it vanishes, its arc at either end the
@@ -497,10 +667,11 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             gone.insert(rd.edge);
             let arc = out.edge(EdgeCurve::Curve(Curve::Circle(Frame {o:c0.centre,..rd.axes},r)),[0.,rd.turn],
                 [c0.touches[&(k,rd.faces[0])],c0.touches[&(k,rd.faces[1])]]);
-            arcs.push([(arc,false);2]);
+            arcs.push([vec![arc],vec![arc]]);
             continue
         }
-        for f in rd.faces {
+        for (f,&(fi,li,ci)) in rd.faces.into_iter().zip(&uses[rd.edge]) {
+            debug_assert_eq!(f,fi);
             let (a,z) = (c0.touches[&(k,f)],c1.touches[&(k,f)]);
             let (pa,pz) = (out.vertices[a as usize].p,out.vertices[z as usize].p);
             if !(dot(sub(pz,pa),rd.d) > tol) {
@@ -508,39 +679,58 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                     past the corners",b.vertices[ed.v[0] as usize].p,b.vertices[ed.v[1] as usize].p,b.faces[f].name))
             }
             let e = out.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pz,pa))}),[0.,distance(pa,pz)],[a,z]);
-            let frame = b.faces[f].surface.frame();
-            let uv = |p: V| -> Uv { let [u,v,_] = frame.local(p); [u,v] };
-            contact.insert((rd.edge,f),(e,Pcurve::Line {a:uv(pa),b:uv(pz)}));
+            // read on the turn the edge it stands for was
+            let face = &b.faces[f];
+            let near = ed.t.map(|t| face.loops[li][ci].pcurve.at(t,ed,&face.surface,&b.vertices));
+            contact.insert((rd.edge,f),(e,pcurve_on(face,true,[pa,pz],near)));
         }
-        let mut ends = [(0,false);2];
+        let mut ends: [Vec<u32>;2] = [vec![],vec![]];
         for (end,&v) in ed.v.iter().enumerate() {
             let c = &corners[&v];
             let touches = [c.touches[&(k,rd.faces[0])],c.touches[&(k,rd.faces[1])]];
             ends[end] = match c.close {
                 // where the tube touches its cylinder: a circle square to the axis, or an ellipse
-                Close::Torus {lone,..} if lone == k => (section(&mut out,rd,c.centre,c.cut(k,rd),touches,r,tol)?,false),
+                Close::Torus {lone,n,..} if lone == k =>
+                    vec![section(&mut out,rd,c.centre,lone_end(c.centre,n,rd.d),touches,[0.,rd.turn],r,tol)?],
                 Close::Ball | Close::Torus {..} =>
-                    (out.edge(EdgeCurve::Curve(Curve::Circle(Frame {o:c.axis[&k],..rd.axes},r)),[0.,rd.turn],touches),false),
-                Close::Mitre {..} => match mitres.get(&v) {
-                    Some(&e) => (e,out.edges[e as usize].v[0] != touches[0]),
-                    None => { let e = section(&mut out,rd,c.centre,c.cut(k,rd),touches,r,tol)?; mitres.insert(v,e); (e,false) }
-                },
-                Close::End {face,..} => {
-                    let e = section(&mut out,rd,c.centre,c.cut(k,rd),touches,r,tol)?;
+                    vec![out.edge(EdgeCurve::Curve(Curve::Circle(Frame {o:c.axis[&k],..rd.axes},r)),[0.,rd.turn],touches)],
+                Close::Mitre {shared,m,pair:[first,second],..} => {
+                    // the ellipse, the first round's section by the mitre from its touch on the face
+                    // both lie beside to its far one, built by the first of the two to reach it
+                    let mitre = match mitres.get(&v) {
+                        Some(&e) => e,
+                        None => {
+                            let fr = &rounds[first];
+                            let e = section(&mut out,fr,c.centre,(c.centre,m),fr.faces.map(|f| c.touches[&(first,f)]),[0.,fr.turn],r,tol)?;
+                            mitres.insert(v,e);
+                            e
+                        }
+                    };
+                    // past it, the second round out on the first's far face, to its own contact
+                    let wall = rounds[first].far(shared);
+                    let run = [c.touches[&(first,wall)],c.touches[&(second,rounds[second].far(shared))]];
+                    if k == first || run[0] == run[1] { vec![mitre] } else {
+                        let e = run_out(&mut out,rd,c.axis[&k],&b.faces[wall].surface,run,r,reach,tol)?;
+                        runs_out.entry(wall).or_default().push(e);
+                        if rd.faces[0] == shared { vec![mitre,e] } else { vec![e,mitre] }
+                    }
+                }
+                Close::End {face} => {
+                    let e = run_out(&mut out,rd,c.axis[&k],&b.faces[face].surface,touches,r,reach,tol)?;
                     runs_out.entry(face).or_default().push(e);
-                    (e,false)
+                    vec![e]
                 }
             };
         }
         arcs.push(ends);
     }
-    // each tube: its foot on the face the pair share, its conic moved `r` onto that face (a circle
-    // of radius `2r` about the lone round's axis where the faces stand square) from where the pair
-    // beside the lone round's first face touches it to where the other does, which that face's loop
-    // takes; and its patch between the lone round's end (where the tube touches the lone round's
-    // cylinder: on a torus `v = π`, on a tube about an ellipse a curve its `v` turns along, inverted),
-    // the pair's end circles (lines of `u` at the conic's ends) and its foot (a line of `v`, a
-    // quarter turn round the tube toward the shared face), its material on the pair's side
+    // each tube: its foot on the face the pair share, the conic moved `r` onto that face from where
+    // the pair beside the lone round's first face touches it to where the other does, which that
+    // face's loop takes; and its patch between the lone round's end (where the tube touches the
+    // lone round's cylinder: on a torus `v = π`, on a tube about an ellipse a curve its `v` turns
+    // along, inverted), the pair's end circles (lines of `u` at the conic's ends) and its foot (a
+    // line of `v`, a quarter turn round the tube toward the shared face), its material on the
+    // pair's side
     let mut tori: Vec<Face> = Vec::new();
     for (&v,c) in &corners {
         let Close::Torus {lone,shared,n:nf} = c.close else { continue };
@@ -551,7 +741,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let sign = if convex { -1. } else { 1. };
         let [t0,t1] = rd.faces.map(|f| c.touches[&(lone,f)]);
         let [g0,g1] = pairs.map(|k| c.touches[&(k,shared)]);
-        let (spine,[u0,u1]) = conic(rd,c.centre,(c.centre,nf),2.*r);
+        let (spine,[u0,u1]) = conic(rd,c.centre,(c.centre,nf),[0.,rd.turn],2.*r);
         let (Curve::Circle(frame,_) | Curve::Ellipse(frame,..)) = spine else { unreachable!("a plane section of a cylinder is a conic") };
         let foot = spine.moved(&super::geom::Rigid {t:scale(nf,-sign*r),..super::geom::Rigid::identity()});
         for (u,w) in [(u0,g0),(u1,g1)] {
@@ -565,7 +755,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let down = if -sign*dot(nf,frame.z) > 0. { PI/2. } else { 1.5*PI };
         // the lone round's touches round the tube from its spine, beside `v = π` (on it, on a torus)
         let inner = |w: u32| around(surface.inverse(out.vertices[w as usize].p)[1],0.,TAU);
-        let end = |k: usize| arcs[k][usize::from(b.edges[rounds[k].edge].v[1] == v)].0;
+        let end = |k: usize| arcs[k][usize::from(b.edges[rounds[k].edge].v[1] == v)][0];
         let uv: BTreeMap<u32,Uv> = BTreeMap::from([(t0,[u0,inner(t0)]),(t1,[u1,inner(t1)]),(g0,[u0,down]),(g1,[u1,down])]);
         let walk = |e: u32,from: u32| {
             let ed = &out.edges[e as usize];
@@ -586,20 +776,22 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     // along the one line
     let mut same: BTreeMap<u32,u32> = BTreeMap::new();
     for (fi,f) in b.faces.iter().enumerate() {
-        let frame = f.surface.frame();
-        let uv = |w: u32| -> Uv { let [u,v,_] = frame.local(out.vertices[w as usize].p); [u,v] };
         let mut loops: Vec<Vec<Coedge>> = f.loops.iter().map(|l| l.iter().filter(|c| !gone.contains(&(c.edge as usize)))
             .map(|c| match contact.get(&(c.edge as usize,fi)) {
                 Some((e,pc)) => Coedge {edge:*e,reversed:c.reversed,pcurve:pc.clone()},
                 None if b.edges[c.edge as usize].v.iter().any(|w| corners.contains_key(w)) => {
                     let e = kept_edge[&(c.edge as usize)];
-                    let [a,z] = out.edges[e as usize].v;
-                    Coedge {edge:e,reversed:c.reversed,pcurve:Pcurve::Line {a:uv(a),b:uv(z)}}
+                    // each end read on the turn the use's own end was on
+                    let (now,was) = (&out.edges[e as usize],&b.edges[c.edge as usize]);
+                    let line = matches!(now.curve,EdgeCurve::Curve(Curve::Line {..}));
+                    let near = was.t.map(|t| c.pcurve.at(t,was,&f.surface,&b.vertices));
+                    let pcurve = pcurve_on(f,line,now.v.map(|w| out.vertices[w as usize].p),near);
+                    Coedge {edge:e,reversed:c.reversed,pcurve}
                 }
                 None => Coedge {edge:kept_edge[&(c.edge as usize)],..c.clone()},
             }).collect()).collect();
         if let Some(ends) = runs_out.get(&fi) {
-            loops = loops.into_iter().map(|l| closed_by(&out,l,ends,&f.surface,&f.name)).collect::<Result<_,_>>()?;
+            loops = loops.into_iter().map(|l| closed_by(&out,l,ends,f)).collect::<Result<_,_>>()?;
         }
         let closed_on_itself = |l: &[Coedge]| match l {
             [x,y] => {
@@ -621,34 +813,36 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         }
         out.faces.push(Face {loops,..f.clone()});
     }
-    // each round's cylinder: arc, far contact, arc back, near contact back — counter-clockwise in
-    // its parameters where the run's sense and the arc's agree, its material inside at a convex
-    // edge. An arc on a sphere or square to the spine is a line of its parameters; a mitre's or a
-    // run's end on a plane aslant is its ellipse inverted, from the touch on the first face (`u =
-    // 0`) to the other's (`u = turn`)
+    // each round's cylinder: its end at its first corner, far contact, its end at the other walked
+    // back, near contact back — counter-clockwise in its parameters where the run's sense and the
+    // arc's agree, its material inside at a convex edge. An arc on a sphere or square to the spine
+    // is a line of its parameters; any other end (a mitre's ellipse, a run's on a face) its curve
+    // inverted, its ends at their angles from the touch on the first face (`u = 0`) toward the
+    // other's (`u = turn`)
     for (k,rd) in rounds.iter().enumerate() {
         if gone.contains(&rd.edge) { continue }
         let ed = &b.edges[rd.edge];
         // from the first corner's point on the axis
         let frame = Frame {o:corners[&ed.v[0]].axis[&k],..rd.axes};
         let (la,lb) = (contact[&(rd.edge,rd.faces[0])].0,contact[&(rd.edge,rd.faces[1])].0);
-        let v_of = |w: u32| dot(sub(out.vertices[w as usize].p,frame.o),frame.z);
-        let [va,vb] = [la,lb].map(|e| out.edges[e as usize].v.map(v_of));
-        let arc = |end: usize| -> Pcurve {
-            let (e,back) = arcs[k][end];
-            let (a,z) = ([0.,va[end]],[rd.turn,vb[end]]);
-            match out.edges[e as usize].curve {
-                EdgeCurve::Curve(Curve::Circle(..)) => Pcurve::Line {a,b:z},
-                _ if back => Pcurve::Inverse {a:z,b:a},
-                _ => Pcurve::Inverse {a,b:z},
-            }
-        };
-        let mut l = vec![
-            Coedge {edge:arcs[k][0].0,reversed:arcs[k][0].1,pcurve:arc(0)},
-            Coedge {edge:lb,reversed:false,pcurve:Pcurve::Line {a:[rd.turn,vb[0]],b:[rd.turn,vb[1]]}},
-            Coedge {edge:arcs[k][1].0,reversed:!arcs[k][1].1,pcurve:arc(1)},
-            Coedge {edge:la,reversed:true,pcurve:Pcurve::Line {a:[0.,va[0]],b:[0.,va[1]]}},
-        ];
+        let uv = |w: u32| -> Uv { let [x,y,z] = frame.local(out.vertices[w as usize].p); [y.datan2(x),z] };
+        // its end at the first corner, the far contact, its end at the other back, the near contact
+        // back: each edge walked on from where the last ended, a line or an arc square to the spine a
+        // line of the cylinder's parameters
+        let mut l = Vec::new();
+        let mut tip = out.edges[la as usize].v[0];
+        for &e in arcs[k][0].iter().chain([&lb]).chain(arcs[k][1].iter().rev()).chain([&la]) {
+            let ed = &out.edges[e as usize];
+            let (a,b) = (uv(ed.v[0]),uv(ed.v[1]));
+            let pcurve = match ed.curve {
+                EdgeCurve::Curve(Curve::Line {..} | Curve::Circle(..)) => Pcurve::Line {a,b},
+                _ => Pcurve::Inverse {a,b},
+            };
+            let c = Coedge {edge:e,reversed:ed.v[0] != tip,pcurve};
+            tip = out.ends(&c)[1];
+            l.push(c);
+        }
+        let va = out.edges[la as usize].v.map(|w| uv(w)[1]);
         let reversed = !rd.convex;
         if (va[1] > va[0]) == reversed { l = reverse_loop(l); }
         out.faces.push(Face {surface:Surface::Cylinder(frame,r),reversed,loops:vec![l],name:"round".into()});
@@ -661,7 +855,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let frame = Frame::new(ball.centre,Frame::about(ball.centre,middle).x,scale(middle,-1.));
         let sphere = Surface::Sphere(frame,r);
         // each arc's use, from one touch to the other, in its edge's sense
-        let arc_of = |k: usize| { let end = usize::from(b.edges[rounds[k].edge].v[1] == v); arcs[k][end].0 };
+        let arc_of = |k: usize| { let end = usize::from(b.edges[rounds[k].edge].v[1] == v); arcs[k][end][0] };
         let mut walk: Vec<(u32,bool)> = vec![(arc_of(ball.here[0]),false)];
         let mut left: Vec<u32> = ball.here[1..].iter().map(|&k| arc_of(k)).collect();
         let mut tip = out.edges[walk[0].0 as usize].v[1];

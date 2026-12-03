@@ -1092,59 +1092,82 @@ closes, a crease off the run, a face's offset that is no surface, a face that ca
 (`holds_ball_by`).
 **Edges rounded together, the kernel placing every piece** (`rounds::rounded(b, edges, r, tol)`,
 brep-bench's fillet/box-all-edges): a set of edges rounded in one call. Where they are straight,
-between planes, and each vertex they reach has three edges, the solid is built anew by surgery on
-its boundary — nothing intersected and nothing fitted. Each edge becomes a cylinder about its spine,
-the edge moved `r / tan(θ/2)` along each face (θ the angle the faces span on the ball's side) and
-`r` off both planes; each face keeps its loops, each rounded edge's use replaced by its contact
-line between where its run ends at its two corners. A corner is closed by how many of its three
-edges are rounded (`rounds::Close`). **All three, of one convexity**: the triangle of the ball
-touching its three faces, bounded by the three cylinders' end arcs — each spine runs through that
-ball's centre, so each run ends in the plane through it square to its edge, on a great circle (the
-sphere's frame turned so the triangle stands about `u = π`, clear of its seam and poles). **Two**
-(issue #1065's item 7: a box's top rim alone, a boss's foot round its sharp uprights): the two runs
-go on past the corner and meet in a **mitre**, the plane through the corner bisecting the two faces
-beside them alone (normal `n_A − n_B`), along the ellipse their cylinders cross in there — the two
-cylinders mirror each other in it, so it is the one curve for both, from the touch on the face they
-share (the corner ball's) to the point where both contacts meet the sharp edge, which is shortened
-to it. Only where the two faces meet the shared one at one angle; else their cylinders meet in no
-plane, nor their contacts on the sharp edge at a point, and the corner is refused ("no mitre").
-**One** (a round whose run ends among sharp edges): it **runs out on the plane of the third face**,
-its contacts ending where they meet that plane, on the two sharp edges there (each shortened), and
-its end the cylinder's section by the plane — a circle where the plane stands square to the spine,
-else an ellipse (`section`: minor axis `r`, major `r / cos φ`, its parameter the cylinder's angle
-from where its major axis stands) — which the third face's loop takes between the two edges it
-shortened (`closed_by`). **All three, one of the other convexity** (item 9: a boss's uprights and
-foot rounded together, a pocket's uprights and rim), where the lone round's two faces stand square
-to the face the pair share: the pair's ball rolls round the lone round's cylinder on a **torus**
-about its axis, of radii `2r` and `r` — the lone round ends level with the pair's spines, each of
-the pair ends square to its spine at the torus's meridian, and the shared face keeps the torus's
-foot, the circle of radius `2r` about the lone axis; the torus's patch is bounded by four circles,
-each a line of its parameters. Where the lone round's faces lean to the shared face (a drafted
-boss, #1076) the pair's ball's centre runs `r` off the shared face and `2r` from the leaning axis,
-on the ellipse that plane cuts the cylinder of radius `2r` about it in (semi-axes `2r` and
-`2r / cos ψ`, `ψ` the axis's lean), and the ball rolls on the **pipe of radius `r` about that
-ellipse** (`Surface::Tube`, exact: `C(u) + r (cos v n(u) + sin v z)`, its point, partials, normal,
-foot and signed distance in closed form; about a circle the same parameters' torus, which
-`Surface::tube` makes it, so a square boss is unchanged to the bit). The pair's spines end tangent
-to the ellipse, where the centre's distance to the shared face and to the lone axis are both met,
-square to the spine; the lone round ends on the plane through the corner ball's centre that halves
-the ellipse radially onto the cylinder (normal `2n − (n·d) d`, `d` the axis, `n` the shared face's
-normal), its end that cylinder's section there; the shared face keeps the pipe's foot, the ellipse
-moved `r` onto it, a line `v` constant. The patch is bounded by those four conics, each inverted
-exactly onto the pipe. Its regularity is the corner's admission: the ellipse bends tightest at
-`(2r)² / (2r / cos ψ) = 2r cos ψ`, which the pipe's `r` stays under while `ψ < 60°`; at 60° and past
-it the pipe folds on itself and the corner is refused by name. A pipe face is written to STEP as a
-net fitted over its own parameters (`step::tube_net`, within `FIT`).
-Every edge is shared by construction and every pcurve written exactly (a line in a
-plane's or a cylinder's parameters, a great circle's ends on the sphere, a conic's ends inverted on
-the cylinder or the plane it lies on), so the cube of brep-bench's case is built and checked in a
-fifth of a millisecond, where rolling each edge and cutting each piece and corner cell took seconds
-and left fitted canals. Refused by name: a face no plane carries, an edge no line does, a corner of
-other than three edges, convex and concave rounds at a corner one of whose edges stays sharp, a
-mitre between faces at different angles to the shared one, a round wider than a face beside it
-holds (a contact line run past its corners, or a sharp edge it ends on shortened to nothing). A set
-of which no two edges share a vertex, some running out, is rolled instead, each edge in turn
-(`fillet::roll`, any faces), each piece cut off a convex edge and filled at a concave one.
+each between two planes or between a plane (or a cylinder) and a cylinder along its ruling, and each
+vertex they reach has three edges, the solid is built anew by surgery on its boundary — nothing
+fitted. Each edge becomes a cylinder about its spine, the line along the edge where the two faces'
+surfaces moved `r` the ball's way meet (`rounds::spine_of`, `Surface::offset` and `ssi::intersect`:
+a plane moved along its normal, a cylinder about an axis along the edge grown or shrunk by `r`;
+refused where they meet in no such line; between planes the edge moved `r / tan(θ/2)` along each,
+θ the angle they span on the ball's side); each face keeps its loops, each rounded edge's use
+replaced by its contact line (on a cylinder one of its rulings, the face's normal the same all along
+it) between where its run ends at its two corners. A corner is closed by how many of its three
+edges are rounded (`rounds::Close`). **All three, of one convexity**, between planes: the triangle
+of the ball touching its three faces, bounded by the three cylinders' end arcs — each spine runs
+through that ball's centre, so each run ends in the plane through it square to its edge, on a great
+circle (the sphere's frame turned so the triangle stands about `u = π`, clear of its seam and
+poles). **Two** (issue #1065's item 7: a box's top rim alone, a boss's foot round its sharp
+uprights; #1075 beside curved faces): the two runs go on past the corner and meet in a **mitre**,
+the plane through the crossing of their spines bisecting their axes (normal the difference of the
+ways they run from the corner) — two cylinders of one radius whose axes cross mirror each other in
+it, so they meet along the one ellipse there, whatever faces they lie beside; between planes
+meeting the shared face at one angle it is the plane bisecting the two faces, `n_A − n_B`. Where
+their arcs turn alike the ellipse runs from the touch on the face they share to the point where
+both contacts meet the sharp edge, which is shortened to it. Where one turns further — its faces
+meet the shared one at another angle than the other's, or one of them is a cylinder, as a half
+cylinder's flat meets its side and its end — the contacts meet the sharp edge at two points: the
+ellipse ends where the shorter round touches its far face, and the longer **runs on past the mitre,
+out on that face**, to where its own contact meets the sharp edge, which is shortened to there; that
+face's loop takes the run-out between the shorter's contact and the sharp edge (`closed_by`). So the
+two take the union of their prisms run on past the corner, each its section along its whole run within
+the solid; a cut at the mitre would leave the longer's prism standing beyond the shorter's there. The
+sharp edge is any curve (a half circle where a cylinder meets an end), its parameter read at its
+new end on the turn it had. Refused where the two rounds end off the edge they leave sharp. **One**
+(a round whose run ends among sharp edges): it **runs out on the third face**, its contacts ending
+where they meet that face's surface, on the two sharp edges there (each shortened), and its end the
+cylinder's meeting with the surface (`run_out`) — on a plane its section, a circle where the plane
+stands square to the spine, else an ellipse (`section`: minor axis `r`, major `r / cos φ`, its
+parameter the cylinder's angle from where its major axis stands); on a cylinder, cone, sphere or
+torus the curve the two meet in — in closed form where `ssi::intersect` gives one through both
+contacts, else traced through the points where each of the round's rulings between them crosses
+the surface, each crossing proved (`query::curve_surface`), so the trace lies on both — which the
+third face's loop takes between the two edges it shortened.
+**All three, one of the other convexity** (item 9: a boss's uprights and foot rounded together, a
+pocket's uprights and rim), between planes, where the lone round's two faces stand square to the
+face the pair share: the pair's ball rolls round the lone round's cylinder on a **torus** about its
+axis, of radii `2r` and `r` — the lone round ends level with the pair's spines, each of the pair
+ends square to its spine at the torus's meridian, and the shared face keeps the torus's foot, the
+circle of radius `2r` about the lone axis; the torus's patch is bounded by four circles, each a line
+of its parameters. Where the lone round's faces lean to the shared face (a drafted boss, #1076) the
+pair's ball's centre runs `r` off the shared face and `2r` from the leaning axis, on the ellipse
+that plane cuts the cylinder of radius `2r` about it in (semi-axes `2r` and `2r / cos ψ`, `ψ` the
+axis's lean), and the ball rolls on the **pipe of radius `r` about that ellipse** (`Surface::Tube`,
+exact: `C(u) + r (cos v n(u) + sin v z)`, its point, partials, normal, foot and signed distance in
+closed form; about a circle the same parameters' torus, which `Surface::tube` makes it, so a square
+boss is unchanged to the bit). The pair's spines end tangent to the ellipse, where the centre's
+distance to the shared face and to the lone axis are both met, square to the spine; the lone round
+ends on the plane through the corner ball's centre that halves the ellipse radially onto the
+cylinder (normal `2n − (n·d) d`, `d` the axis, `n` the shared face's normal), its end that
+cylinder's section there; the shared face keeps the pipe's foot, the ellipse moved `r` onto it, a
+line `v` constant. The patch is bounded by those four conics, each inverted exactly onto the pipe.
+Its regularity is the corner's admission (`geom::tube_regular`, as `topo::poleless` reads it): the
+ellipse bends tightest at `(2r)² / (2r / cos ψ) = 2r cos ψ`, which the pipe's `r` stays under while
+`ψ < 60°`; at 60° and past it the pipe folds on itself and the corner is refused by name. A pipe face
+is written to STEP as a net fitted over its own parameters (`step::tube_net`, within `FIT`).
+Every edge is shared by construction and every pcurve written exactly (a line in a plane's or a
+cylinder's parameters, a great circle's ends on the sphere, any other curve inverted on its face,
+read on a surface that turns round on the turn of the use beside it), so the cube of brep-bench's
+case is built and checked in a fifth of a millisecond, where rolling each edge and cutting each
+piece and corner cell took seconds and left fitted canals. Refused by name: a face beside a round
+neither a plane nor a cylinder along it, a face met at a corner on no plane, cylinder, cone, sphere
+or torus, an edge no line does, a corner of other than three edges, a corner where three rounds
+meet beside a face no plane carries, convex and concave rounds at a corner one of whose edges stays
+sharp, a tube's corner leaning 60° or more, a mitre ending off its sharp edge, a round that never meets the face it runs out on, a round
+wider than a face beside it holds (a contact line run past its corners, or a sharp edge it ends on
+shortened to nothing). A set of which no two edges share a vertex, some running out, is rolled
+instead, each edge in turn (`fillet::roll`, any faces), each piece cut off a convex edge and filled
+at a concave one. A round along a curved edge (a torus where a cylinder meets a plane square to it,
+a canal where two cylinders cross: NIST CTC-05's hub into its bar's flat and crown) is not built by
+the surgery yet, so a chain of them run on over a sharp corner is not either (#1075's remainder).
 `rounds_together` is the gate: a box (and one turned off the axes), a triangular prism and a
 cavity's twelve concave edges against Steiner's formula — a convex polyhedron rounded all over is
 the one its faces moved in by `r` bound, grown by the ball — to 1e-12; a box's top rim alone (also
@@ -1154,15 +1177,23 @@ mitred twice and run out twice; a triangular prism's two top edges mitred at its
 aslant, each run-out taking the moment `cot α` times; a hexagonal boss's foot mitred round its six
 convex uprights, the moment added; a pocket's floor mitred into its sharp corners; a square boss's
 uprights and foot, and a pocket's uprights and rim, meeting on tori, their fill turned round the
-corners by Pappus; a drafted boss's and a drafted pocket's meeting on pipes, every pipe edge the
-pipe's at its pcurve's parameters and tangent to its neighbour across it, their volume to 1e-9
-against the rolling ball's own fill — below the ball's centre the inside of the inner parallels of
-the centres' curve (Steiner's, area `A − P w + π w²`), above it the boss less the upright rounds'
-corners, a quarter of the centre curve's — which at no draft is the tori's Pappus volume; NIST
-CTC-02's drafted shell rounded in one call; a corner whose pipe would fold refused; and the
-refusals. `tubes` holds the pipe to its definition: about a circle the torus to rounding, about an
-ellipse each point `r` off it square to it, its foot and distance exact, grown a pipe, moved,
-scaled and reflected, and written within the fit.
+corners by Pappus — each built by the general mitre and run-out, the planar surgery's closed forms
+held to 1e-12; a trapezoid prism's top edges meeting the top at 116.6° and 90°, mitred with the
+square one run on out over the slanted side; a half cylinder's flat rounded along its side and its
+ends, its side's rounds beside the cylinder mitred at the four corners and run on out over the
+ends; and two of those rounds, a chain mitred at one corner, run out square on an end at another and
+traced out on the cylinder at the third — each against its rounds' prisms integrated (no B-rep
+read): the wedge as their union, each section along its whole run less what both take, to 1e-12;
+the half cylinder's, where that union is each cut at the mitre and the faces it runs out on, to
+1e-10 (1e-9 with the trace); a drafted boss's and a drafted pocket's meeting on pipes, every pipe
+edge the pipe's at its pcurve's parameters and tangent to its neighbour across it, their volume to
+1e-9 against the rolling ball's own fill — below the ball's centre the inside of the inner
+parallels of the centres' curve (Steiner's, area `A − P w + π w²`), above it the boss less the
+upright rounds' corners, a quarter of the centre curve's — which at no draft is the tori's Pappus
+volume; NIST CTC-02's drafted shell rounded in one call; a corner whose pipe would fold refused;
+and the refusals. `tubes` holds the pipe to its definition: about a circle the torus to rounding,
+about an ellipse each point `r` off it square to it, its foot and distance exact, grown a pipe,
+moved, scaled and reflected, and written within the fit.
 `Brep::bounds` encloses (issue #59; through-prism cutters, tool culls): `Curve::bounds` exact for
 lines and conics, the poles reaching a B-spline's range, a trace by its measured sagitta; a face bulges
 past its edges only off a `ruled` surface (`Surface::bounds_over`: meridians at each axis's
@@ -2332,6 +2363,12 @@ for a graph a program wrote, left as the kernel built them (`Plan::unnamed`). **
 (`Node::Swept`), asked whole its door's solid to the bit
 (`solid_graph::a_swept_node_asked_whole_is_its_doors_solid`), and with no rule a body cutting it is
 that solid then the Boolean (`a_body_cutting_a_sweep_with_no_rule_is_the_sweep_then_the_boolean`).
+**A writer's rules** (`plan::Rules`, #1068 G4) are asked of a planned body with nothing put on
+it and no late term before the kernel's: what reads what the kernel is not handed (a drawing's
+classes of sweep, generating.md) answers the body's stock and the cuts it takes at once
+(`plan::Brought`), never building the stock's node, each cut recorded under its rule
+(`Rule::Envelope`, `Region`, `Sheet`); every step it leaves goes to the kernel's rules from what it
+built, and its refusal is the body's. The plan with no rule applied asks none of them.
 **A node's identity is what it is made of** (`recipe::identities`: its name and its node's `Debug`
 text, every node it reads renamed by that node's identity, `Node::relabeled`, SipHash under fixed
 keys): the plan builds a node written twice once, a sweep's door is asked once by its identity, and

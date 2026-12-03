@@ -372,10 +372,8 @@ struct Read { tool: Result<std::sync::Arc<crate::brep::topo::Brep>,String>,path:
 /// Sweep `swept` read off the drawing: everything the kernel's dispatch is handed, or the message
 /// T1 refuses it with.
 fn read(sk: &Sketch,swept: usize) -> Result<Read,String> {
-    let SolidDef::Swept {source,motion,..} = &sk.solids[swept].def else { return Err(format!("`{}` is no sweep",sk.solids[swept].name)) };
-    let family = crate::motion::Family::read(sk,*motion as usize)?;
-    let path = family.trajectory()?;
-    let roll = super::roll::interval(sk,swept)?;
+    let SolidDef::Swept {source,..} = &sk.solids[swept].def else { return Err(format!("`{}` is no sweep",sk.solids[swept].name)) };
+    let (family,path,roll) = cad::swept_path(sk,swept)?;
     let tool = cad::tool_brep(sk,swept);
     let names = crate::brep::swept::subtraction::Names {sweep:sk.solids[swept].name.clone(),tool:sk.solids[*source as usize].name.clone(),
         motion:family.name.clone()};

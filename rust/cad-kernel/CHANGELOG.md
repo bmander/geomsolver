@@ -8,6 +8,23 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A writer's rules in the plan** (#1068 G4, `recipe::plan::Rules`, `Plan::rules`): a graph's
+  writer brings rules that read what the kernel is not handed, asked of a planned body with nothing
+  put on it and no late term before the kernel's own: they answer its stock and the cuts they take
+  at once (`plan::Brought`), never building the stock's node, and every step they leave goes to the
+  kernel's rules from what they built. **Breaking:** `plan::Rule` gains `Envelope`, `Region` and
+  `Sheet` (the rules a drawing's classes of sweep are), asked first and ordered first.
+- **`rounds::rounded` runs chains of straight rounds on over sharp corners beside curved faces**
+  (#1075): a round may lie beside a cylinder along its ruling (its spine where the faces moved by
+  `r` meet in its section), a corner's third face may be a cylinder, cone, sphere or torus, and the
+  sharp edge it keeps any curve. Two rounds meet in the plane bisecting their axes; where one's arc
+  turns further than the other's (faces at different angles to the one they share, or one of them
+  curved) the ellipse ends at the shorter's far touch and the longer runs on past it, out on that
+  face, to where its contact meets the sharp edge. A lone round runs out on a curved face along the
+  curve its cylinder meets it in, traced through its rulings' points on it. A half cylinder's flat
+  rounded along its side and ends, and two rounds meeting their shared face at 116.6° and 90°, are
+  built (they were refused: "on a cylinder", "no mitre"). Rounds along curved edges (tori, canals)
+  are still not built by the surgery.
 - **`rounds::rounded` mitres two rounds whose corner's third edge stays sharp** (#1065, item 7): the
   two runs go on past the corner and meet in the plane bisecting the faces beside them, along the
   ellipse their cylinders cross in, the sharp edge shortened to where their contacts meet it. A

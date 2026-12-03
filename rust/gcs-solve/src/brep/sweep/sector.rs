@@ -40,7 +40,7 @@ pub struct Sector { pub piece: Brep,pub origin: V,pub axis: V,pub count: usize,p
 pub(crate) fn placed(pose: Motion,scale: f64) -> Rigid { Rigid::from_rows(&cad::placement_matrix(pose,scale)) }
 
 /// The sweeps of the body's recipe that are not among `distinct`: a body mixing a closed sweep with
-/// sheets builds the sheets' cut first (`mixed_cut`), and its cells are judged by the field of what
+/// sheets builds the sheets' cut first (`planned`), and its cells are judged by the field of what
 /// those sweeps leave, the closed sweeps' cut not yet made.
 fn left_out(recipe: &StaticRecipe,distinct: &[usize]) -> std::collections::BTreeSet<usize> {
     recipe.sweeps.iter().map(|c| c.swept).filter(|s| !distinct.contains(s)).collect()
