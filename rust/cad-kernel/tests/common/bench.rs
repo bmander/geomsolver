@@ -156,7 +156,7 @@ pub mod bull_nose {
 
     /// The mill: its meridian in the plane `y = 0` revolved a whole turn about the `z` axis
     /// through its foot.
-    pub fn mill() -> Result<Brep,String> {
+    pub fn mill() -> Result<Brep,cad_kernel::KernelError> {
         let at = |x: f64,z: f64| [x,0.,z];
         let [_,_,z0] = FOOT;
         let corner = Frame::new(at(RADIUS-CORNER,z0+CORNER),[0.,-1.,0.],[1.,0.,0.]);
@@ -183,7 +183,7 @@ pub mod bull_nose {
         fn at(&self,t: f64) -> Result<Motion,cad_kernel::KernelError> {
             let (point,rate) = self.0.d1(t);
             Motion::translation(sub(point,self.1[0]),rate)
-                .map_err(|e| cad_kernel::KernelError::from(format!("the curve's pose at {t}: {e:?}")))
+                .map_err(|e| cad_kernel::KernelError::failed(format!("the curve's pose at {t}: {e:?}")))
         }
         /// The curve within its poles' box, no turn, its speed within its hodograph's longest
         /// pole.

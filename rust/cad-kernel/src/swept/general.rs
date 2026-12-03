@@ -63,6 +63,7 @@
 //! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
 //! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
 //! its edges at an instant) are refused by name (`Unbuilt::Curved`).
+use crate::KernelError;
 use crate::family::{Run,Sheet,Stations,NODES};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
@@ -1329,7 +1330,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     for f in 0..read.faces.len() {
         for span in spans_of(&cuts,&shapes,f) {
             let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> {
-                let (c,d,[lo,hi]) = kept(f,s,side_of(s,span))?.ok_or_else(|| Unbuilt::Failed("a face's characteristic line lost partway".into()))?;
+                let (c,d,[lo,hi]) = kept(f,s,side_of(s,span))?.ok_or_else(|| Unbuilt::Failed(KernelError::failed("a face's characteristic line lost partway")))?;
                 let m = posed(s)?;
                 Ok(vec![line_numbers(m.point(add(c,scale(d,lo))),m.point(add(c,scale(d,hi))))])
             };
@@ -1348,11 +1349,11 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                     End::Vertex(x) if x == v[0] => 0.,
                     End::Vertex(x) if x == v[1] => 1.,
                     End::Root {face,..} => { let [g0,g1] = read.along(w,face,e); -g0/g1 }
-                    End::Vertex(_) | End::Fold {..} => return Err(Unbuilt::Failed("a stretch's end off its edge".into())),
+                    End::Vertex(_) | End::Fold {..} => return Err(Unbuilt::Failed(KernelError::failed("a stretch's end off its edge"))),
                 })
             }
             Bears::Face {face,..} => {
-                let (c,d,[lo,hi]) = kept(face,s,side)?.ok_or_else(|| Unbuilt::Failed("a face's characteristic line lost partway".into()))?;
+                let (c,d,[lo,hi]) = kept(face,s,side)?.ok_or_else(|| Unbuilt::Failed(KernelError::failed("a face's characteristic line lost partway")))?;
                 Ok((dot(sub(read.point(w,end),c),d)-lo)/(hi-lo))
             }
         }
@@ -1367,7 +1368,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             (Bears::Edge(e),Piece::Stretch {edge,..}) => e == edge,
             (Bears::Face {face,..},Piece::Chord {face:f,..}) => face == f && { let [lo,hi] = br.sheet.span(); lo <= span[0] && hi >= span[1] },
             _ => false,
-        }).ok_or_else(|| Unbuilt::Failed(format!("a piece of the contact over [{}, {}] on no bearer: {p:?}",span[0],span[1])))).collect::<Result<_,_>>()?;
+        }).ok_or_else(|| Unbuilt::Failed(KernelError::failed(format!("a piece of the contact over [{}, {}] on no bearer: {p:?}",span[0],span[1]))))).collect::<Result<_,_>>()?;
         // the moving sides: each end that is no vertex of its edge bearer, its path in space and its
         // `u` on the bearer
         let mut moving: Vec<(usize,End)> = Vec::new();
@@ -2064,7 +2065,7 @@ fn sheets(count: usize,numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,Unbuilt>,[a
             todo.push([lo,mid]);
             continue
         }
-        if off > exact { return Err(Unbuilt::Failed(format!("a moving piece of contact's ends are no quintic within {exact:e} over [{lo}, {hi}]: {off:e} off"))) }
+        if off > exact { return Err(Unbuilt::Failed(KernelError::failed(format!("a moving piece of contact's ends are no quintic within {exact:e} over [{lo}, {hi}]: {off:e} off")))) }
         spans.push([lo,hi]);
         at.push(ss);
         for k in 0..count { nodes[k].extend(ns.iter().map(|n| n[k].clone())) }
@@ -2116,7 +2117,7 @@ fn slides(read: &Tool,path: &Trajectory,[a,b]: [f64;2]) -> Result<Vec<(f64,Vec<u
             let now = looks[k];
             let here = still(&now);
             if here && stood {
-                return Err(Unbuilt::Failed(format!("face {f} of the tool slides in its own plane over [{}, {}] of the roll, not at an instant",at(k-1),at(k))))
+                return Err(Unbuilt::Failed(KernelError::failed(format!("face {f} of the tool slides in its own plane over [{}, {}] of the roll, not at an instant",at(k-1),at(k)))))
             }
             // (a reading at the slide itself is the slide, the turn across it found)
             let past = stood;
@@ -2146,7 +2147,7 @@ fn slides(read: &Tool,path: &Trajectory,[a,b]: [f64;2]) -> Result<Vec<(f64,Vec<u
         }
         for s0 in found {
             if characteristic(n,q,&rate(path,s0)?).is_none() {
-                return Err(Unbuilt::Failed(format!("face {f} of the tool slides in its own plane at {s0} of the roll, its line there read from no rate")))
+                return Err(Unbuilt::Failed(KernelError::failed(format!("face {f} of the tool slides in its own plane at {s0} of the roll, its line there read from no rate"))))
             }
             if crate::debug() { eprintln!("general: face {f} slides in its own plane at {s0:.17}") }
             match out.iter_mut().find(|x| x.0 == s0) { Some(x) => x.1.push(f),None => out.push((s0,vec![f])) }
@@ -2168,7 +2169,7 @@ pub fn sliding(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<Vec<(f64,u
         let m = Moving {w:Twist::body(path.at(*s)?),dw:rate(path,*s)?,at:Some(At {slide:k,side:1.,ddw:rate2(path,*s)?})};
         for &f in faces {
             let (n,_,q) = read.faces[f];
-            let (c,d) = characteristic(n,q,&read.first(&m,f)).ok_or_else(|| Unbuilt::Failed(format!("face {f}'s line lost at its slide")))?;
+            let (c,d) = characteristic(n,q,&read.first(&m,f)).ok_or_else(|| Unbuilt::Failed(KernelError::failed(format!("face {f}'s line lost at its slide"))))?;
             out.push((*s,f,[c,d]));
         }
     }

@@ -14,6 +14,7 @@
 //! first, as a loft's rail's. The foot and its rate are the face's pcurve's where it has one in
 //! closed form (`Foot`, a line or a curve of the parameters), and otherwise `q` inverted onto
 //! `base` and its rate solved there.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::geom::{Box3,Curve,Rigid,Surface,Uv,V};
@@ -98,7 +99,7 @@ impl Parallel {
     /// Reflected by the improper motion `m`: the normal turns over with it, so the curve is the
     /// reflected one carried `−d` along the reflected base's normal (an offset's `−e`); a
     /// surface reflected may run its parameters the other way, so its foot is searched for.
-    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Parallel,String> {
+    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Parallel,KernelError> {
         Ok(Parallel {of:self.of.reflected(m)?,base:self.base.reflected(m)?.0,under:self.under.reflected(m)?.0,d:-self.d,foot:None,
             ..*self})
     }

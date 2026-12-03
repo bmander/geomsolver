@@ -102,7 +102,7 @@ impl Prepared {
     /// The document's name of sweep `k`.
     pub fn sweep_name<'a>(&self,sk: &'a Sketch,k: usize) -> &'a str { &sk.solids[self.distinct[k]].name }
     /// Which points (mm) the static blank holds, as every sheet asks.
-    fn inside(&self,points: &[[f64;3]]) -> Result<Vec<bool>,String> {
+    fn inside(&self,points: &[[f64;3]]) -> Result<Vec<bool>,crate::brep::KernelError> {
         Ok(points.iter().map(|&p| self.field.value(p) < 0.).collect())
     }
 }

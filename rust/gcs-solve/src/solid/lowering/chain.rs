@@ -151,7 +151,7 @@ pub(super) fn cut_chain(p0: V, along: V, traces: [Trace; 2], (c, next): (usize, 
             // no construction left to make: no rational curve holds it)
             let over = |k: usize, q0: P, q1: P| -> Result<Seg, String> {
                 corners::sum_between(q0, q1, chain[k].toward, other.toward, [lo, lc])
-                    .map_err(|e| if e.contains("no rational curve") { e } else { unbuilt(&e) })
+                    .map_err(|e| if e.msg.contains("no rational curve") { e.msg } else { unbuilt(&e.msg) })
             };
             // where it changes piece: on the chain's normal at each seam between the legs' pieces,
             // where both pieces' distances are the distance from the seam

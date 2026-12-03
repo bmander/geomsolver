@@ -181,11 +181,11 @@ fn the_file_is_parsed_back_against_the_assembly() {
     let moved =
         format!("{}#{point} = CARTESIAN_POINT('',(0.5,0.5,0.5));{}", &text[..line], &text[end..]);
     let e = step_check::verify_assembly(&moved, &structure).expect_err("a use moved");
-    assert!(e.contains("is not a use the assembly has"), "{e}");
+    assert!(e.msg.contains("is not a use the assembly has"), "{e}");
     // and a product renamed is not
     let renamed = text.replacen("PRODUCT('p[0].body','p[0].body'", "PRODUCT('peg','peg'", 1);
     let e = step_check::verify_assembly(&renamed, &structure).expect_err("a product renamed");
-    assert!(e.contains("the file's is named"), "{e}");
+    assert!(e.msg.contains("the file's is named"), "{e}");
 }
 
 #[test]
@@ -203,9 +203,9 @@ fn an_assembly_that_is_not_a_tree_laid_out_top_down_is_refused() {
     };
     let refused =
         |uses: Vec<step::Usage>| step::Assembly { products: products(), uses }.check().unwrap_err();
-    assert!(refused(vec![usage(0, 1), usage(1, 2)]).contains("is used as an assembly"));
-    assert!(refused(vec![usage(0, 1)]).contains("`more` is in no assembly"));
-    assert!(refused(vec![usage(0, 1), usage(2, 2)]).contains("does not come before it"));
+    assert!(refused(vec![usage(0, 1), usage(1, 2)]).msg.contains("is used as an assembly"));
+    assert!(refused(vec![usage(0, 1)]).msg.contains("`more` is in no assembly"));
+    assert!(refused(vec![usage(0, 1), usage(2, 2)]).msg.contains("does not come before it"));
     let fine =
         step::Assembly { products: products(), uses: vec![usage(0, 1), usage(0, 2), usage(0, 1)] };
     assert!(fine.check().is_ok());
@@ -273,21 +273,21 @@ fn a_colour_not_the_parts_is_refused() {
     assert_ne!(&text[at..end], "0.5");
     let edited = format!("{}0.5{}", &text[..at], &text[end..]);
     let e = step_check::verify_assembly(&edited, &structure).expect_err("a colour edited");
-    assert!(e.contains("in the colour"), "{e}");
+    assert!(e.msg.contains("in the colour"), "{e}");
     // a part's styled item left off the presentation
     let styled = text.find("STYLED_ITEM('color',").unwrap();
     let id = text[..styled].rsplit('#').next().unwrap().split(' ').next().unwrap();
     let unlisted = text.replace(&format!("#{id},"), "").replace(&format!(",#{id})"), ")");
     let e = step_check::verify_assembly(&unlisted, &structure).expect_err("a style unlisted");
-    assert!(e.contains("listed by no presentation representation"), "{e}");
+    assert!(e.msg.contains("listed by no presentation representation"), "{e}");
     // an assembly, or a colour out of 0..=1, is no part's colour
     let mut wrong = built(&sk, &dealt).0;
     wrong.products[0].colour = Some([0.5, 0.5, 0.5]);
-    assert!(wrong.check().unwrap_err().contains("is coloured, and only a part is"));
+    assert!(wrong.check().unwrap_err().msg.contains("is coloured, and only a part is"));
     let mut wrong = built(&sk, &dealt).0;
     let part = wrong.products.iter().position(|p| p.solid.is_some()).unwrap();
     wrong.products[part].colour = Some([0.5, 1.5, 0.5]);
-    assert!(wrong.check().unwrap_err().contains("is not three numbers in 0..=1"));
+    assert!(wrong.check().unwrap_err().msg.contains("is not three numbers in 0..=1"));
 }
 
 /// Held by the property: an assembly with no colour writes no presentation at all (no styled
@@ -303,5 +303,5 @@ fn an_uncoloured_assembly_styles_nothing() {
     let (coloured, _) = built(&sk, &dealt);
     let e = step_check::verify_assembly(&text, &step_check::Structure::of(&coloured))
         .expect_err("the colours left out");
-    assert!(e.contains("is styled by nothing, the part is coloured"), "{e}");
+    assert!(e.msg.contains("is styled by nothing, the part is coloured"), "{e}");
 }

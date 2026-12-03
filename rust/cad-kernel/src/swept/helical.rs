@@ -30,6 +30,7 @@
 //! tool's own meets, the characteristic runs half round a ring in contact all round (#684 X), and
 //! the sheet is laid over it as over any stretch: its section there an arc of the circle about where
 //! the axes meet, the zone of the sphere the ring sweeps.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::constant_twist::Characteristic;
@@ -184,7 +185,7 @@ pub fn helical_sheet(name: &str,scale: f64,path: &Trajectory,roll: [f64;2],found
     let grid = Grid {row_mids:mids(&rows),rows,column_mids:mids(&columns),columns};
     // a point of the sheet, in millimetres: the chosen chart's point carried, and its normal turned
     let carried = |(p,n): (V,V),pose: &Motion| -> (V,V) { (pose.point(p).map(|x| x*scale),pose.vector(n)) };
-    let lay = |grid: &Grid,withheld: Withheld| -> Result<Sheet,String> {
+    let lay = |grid: &Grid,withheld: Withheld| -> Result<Sheet,KernelError> {
         let mut rows: Vec<(V,V)> = crate::util::par::map(&grid.rows,|&s| row_at(s)).into_iter().collect::<Result<_,_>>()?;
         // a closed characteristic's last row is its first, to the bit, so the tube closes on one edge
         if found.closed { let first = rows[0]; *rows.last_mut().expect("rows") = first; }

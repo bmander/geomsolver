@@ -122,7 +122,7 @@ fn a_spline_extrusion_cut_aslant_is_thickened() {
     },-4.,4.,16);
     close("volume",volume(&t),want);
     let e = thickened(&side,toward_focus(&side,5.),Join::Round).unwrap_err();
-    assert!(e.contains("folds"),"{e}");
+    assert!(e.msg.contains("folds"),"{e}");
 }
 
 /// `[0, h]` or `[−h, 0]`: a sheet's single face thickened by `h` toward the side `+z` its middle

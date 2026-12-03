@@ -11,6 +11,7 @@
 //! best first, the one whose bound reaches deepest inside first (#810). A point the bound cannot
 //! settle before the stretches shrink to `FINEST` of the roll stands within the mesh's sag of the
 //! swept boundary, and is said so (`Unsettled`) rather than guessed.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::mesh::mesh;
@@ -55,10 +56,10 @@ pub struct Solid { pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
 impl Solid {
     /// The B-rep `b` (its units) meshed within `bar` and read in units `1/scale` of its own (a
     /// millimetre B-rep read in a model's units of `scale` millimetres).
-    pub fn new(b: &Brep,bar: f64,scale: f64) -> Result<Solid,String> {
+    pub fn new(b: &Brep,bar: f64,scale: f64) -> Result<Solid,KernelError> {
         let m = mesh(b,bar,0.1)?;
         let pts: Vec<V> = m.pts.iter().map(|p| p.map(|x| x/scale)).collect();
-        if m.tris.is_empty() { return Err("the tool meshes to no triangle".into()) }
+        if m.tris.is_empty() { return Err(KernelError::failed("the tool meshes to no triangle")) }
         let tree = Bvh::new(m.tris.iter().map(|t| {
             let [a,b,c] = t.map(|i| pts[i as usize]);
             Bounds {lo:std::array::from_fn(|k| a[k].min(b[k]).min(c[k])),hi:std::array::from_fn(|k| a[k].max(b[k]).max(c[k]))}

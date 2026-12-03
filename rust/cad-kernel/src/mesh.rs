@@ -7,6 +7,7 @@
 //! — exceeds the bar, its middle put in and the triangulation made Delaunay about it again — and
 //! where a facet turns from its surface's outward normal, since a sag says nothing of which way a
 //! facet faces. The faces are meshed side by side.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Rigid,Uv,V};
@@ -165,7 +166,7 @@ impl Tri2 {
         self.nbr[u as usize][k] = t as u32;
     }
     /// The triangle holding `p` (on its sides included), walked to from the last one reached.
-    fn locate(&mut self,p: [f64;2]) -> Result<usize,String> {
+    fn locate(&mut self,p: [f64;2]) -> Result<usize,KernelError> {
         let mut t = self.last.min(self.tris.len()-1);
         for step in 0..=self.tris.len() {
             let mut next = None;
@@ -177,18 +178,18 @@ impl Tri2 {
             }
             match next {
                 None => { self.last = t; return Ok(t) }
-                Some(NONE) => return Err("a point lies outside its face's triangulation".into()),
+                Some(NONE) => return Err(KernelError::failed("a point lies outside its face's triangulation")),
                 Some(u) => t = u as usize,
             }
         }
         // a walk that did not arrive: look at every triangle
         (0..self.tris.len()).find(|&t| { let [a,b,c] = self.tris[t].map(|v| self.p(v));
-            orient(a,b,p) >= 0 && orient(b,c,p) >= 0 && orient(c,a,p) >= 0 }).ok_or("a point lies outside its face's triangulation".into())
+            orient(a,b,p) >= 0 && orient(b,c,p) >= 0 && orient(c,a,p) >= 0 }).ok_or_else(|| KernelError::failed("a point lies outside its face's triangulation"))
     }
     /// Point `v` into the Delaunay triangulation (Bowyer–Watson): every triangle whose circle holds
     /// it, a connected cavity about the one it lies in, replaced by the fan from it to the cavity's
     /// boundary.
-    fn insert(&mut self,v: u32,mark: &mut Vec<u32>,stamp: u32) -> Result<(),String> {
+    fn insert(&mut self,v: u32,mark: &mut Vec<u32>,stamp: u32) -> Result<(),KernelError> {
         let p = self.p(v);
         let t0 = self.locate(p)?;
         let in_circle_of = |s: &Tri2,t: usize| { let [a,b,c] = s.tris[t].map(|x| s.p(x)); in_circle(a,b,c,p) };
@@ -214,13 +215,13 @@ impl Tri2 {
             let u = self.nbr[t][k];
             if u == NONE || mark[u as usize] != stamp {
                 let (a,b) = (self.tris[t][k],self.tris[t][(k+1)%3]);
-                if orient(self.p(a),self.p(b),p) <= 0 { return Err("a cavity is not star-shaped about its point".into()) }
+                if orient(self.p(a),self.p(b),p) <= 0 { return Err(KernelError::failed("a cavity is not star-shaped about its point")) }
                 rim.push((a,b,u));
             }
         } }
         // the cavity's slots, then new ones; the fan's triangles each (a, b, v), linked round
         // a disc of k triangles has k + 2 sides round it
-        if rim.len() != cavity.len()+2 { return Err("a cavity is not a disc".into()) }
+        if rim.len() != cavity.len()+2 { return Err(KernelError::failed("a cavity is not a disc")) }
         let mut slots = cavity;
         slots.extend([self.tris.len(),self.tris.len()+1]);
         for (&(a,b,u),&t) in rim.iter().zip(&slots) {
@@ -316,7 +317,7 @@ impl Tri2 {
     fn has(&self,a: u32,b: u32) -> bool { self.fan(a).iter().any(|&t| self.tris[t].contains(&b)) }
     /// Side (a, b) recovered (Sloan): the sides crossing it, walked along it from `a`, each flipped
     /// once its quadrilateral is convex, its new diagonal looked at again while it still crosses.
-    fn recover(&mut self,a: u32,b: u32) -> Result<(),String> {
+    fn recover(&mut self,a: u32,b: u32) -> Result<(),KernelError> {
         if self.has(a,b) { return Ok(()) }
         let (pa,pb) = (self.p(a),self.p(b));
         let crosses = |s: &Tri2,u: u32,w: u32| u != a && u != b && w != a && w != b
@@ -329,26 +330,26 @@ impl Tri2 {
             let (u,w) = (self.tris[f][(i+1)%3],self.tris[f][(i+2)%3]);
             if crosses(self,u,w) { t = Some((f,(i+1)%3)); break }
         }
-        let Some((mut f,mut k)) = t else { return Err("a face's boundary passes through one of its points".into()) };
+        let Some((mut f,mut k)) = t else { return Err(KernelError::failed("a face's boundary passes through one of its points")) };
         loop {
             let (u,w) = (self.tris[f][k],self.tris[f][(k+1)%3]);
             queue.push_back((u,w));
             let g = self.nbr[f][k];
-            if g == NONE { return Err("a face's boundary leaves its triangulation".into()) }
+            if g == NONE { return Err(KernelError::failed("a face's boundary leaves its triangulation")) }
             let g = g as usize;
-            let j = self.side(g,w,u).ok_or("a broken neighbour")?;
+            let j = self.side(g,w,u).ok_or_else(|| KernelError::failed("a broken neighbour"))?;
             let x = self.tris[g][(j+2)%3];
             if x == b { break }
             // on: the side of g that ab leaves by
             let (s1,s2) = ((j+1)%3,(j+2)%3);
             k = if crosses(self,self.tris[g][s1],self.tris[g][(s1+1)%3]) { s1 } else if crosses(self,self.tris[g][s2],self.tris[g][(s2+1)%3]) { s2 }
-                else { return Err("a face's boundary passes through one of its points".into()) };
+                else { return Err(KernelError::failed("a face's boundary passes through one of its points")) };
             f = g;
         }
         let mut guard = 0usize;
         while let Some((u,w)) = queue.pop_front() {
             guard += 1;
-            if guard > 1_000_000 { return Err("a face's boundary could not be recovered in its triangulation".into()) }
+            if guard > 1_000_000 { return Err(KernelError::failed("a face's boundary could not be recovered in its triangulation")) }
             let Some(t) = self.fan(u).into_iter().find(|&t| self.side(t,u,w).is_some()) else { continue };
             let k = self.side(t,u,w).unwrap();
             match self.flip(t,k) {
@@ -360,7 +361,7 @@ impl Tri2 {
                 None => queue.push_back((u,w)),
             }
         }
-        if self.has(a,b) { Ok(()) } else { Err("a face's boundary could not be recovered in its triangulation".into()) }
+        if self.has(a,b) { Ok(()) } else { Err(KernelError::failed("a face's boundary could not be recovered in its triangulation")) }
     }
 }
 
@@ -368,7 +369,7 @@ impl Tri2 {
 /// in a triangle about them all), every side of every loop recovered by flipping the sides that
 /// cross it, and the triangles inside the loops marked — those left of a loop's side as it runs
 /// (the outer loop counter-clockwise, its holes clockwise), and all they reach without crossing one.
-fn cdt(pts: &[[f64;2]],loops: &[Vec<usize>]) -> Result<(Tri2,Vec<bool>),String> {
+fn cdt(pts: &[[f64;2]],loops: &[Vec<usize>]) -> Result<(Tri2,Vec<bool>),KernelError> {
     let n = pts.len();
     let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
     for p in pts { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } }
@@ -406,7 +407,7 @@ fn cdt(pts: &[[f64;2]],loops: &[Vec<usize>]) -> Result<(Tri2,Vec<bool>),String> 
         }
     }
     if (0..t.tris.len()).any(|f| inside[f] && t.tris[f].iter().any(|&v| v >= s0)) {
-        return Err("a face's loops do not close its triangulation".into())
+        return Err(KernelError::failed("a face's loops do not close its triangulation"))
     }
     Ok((t,inside))
 }
@@ -575,7 +576,7 @@ fn straight(s: &super::geom::Surface) -> Option<usize> {
     }
 }
 
-pub fn mesh(b: &Brep,bar: f64,angular: f64) -> Result<Mesh,String> { Ok(mesh_with(b,bar,angular,&|_| true,None)?.0) }
+pub fn mesh(b: &Brep,bar: f64,angular: f64) -> Result<Mesh,KernelError> { Ok(mesh_with(b,bar,angular,&|_| true,None)?.0) }
 
 /// A sector's far side sampled as its near side turned (`brep::pattern`): the turn from one copy to
 /// the next, each far vertex's near partner, and each far edge's (and whether it runs the same way).
@@ -585,7 +586,7 @@ pub(crate) struct Turned<'a> { pub turn: Rigid,pub vertex: &'a [Option<u32>],pub
 /// near side's point it stands for (the next copy's), every far edge's samples being its near
 /// partner's turned, so neighbouring copies of a sector's mesh share their seam points by index.
 pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),turned: Option<&Turned>)
-    -> Result<(Mesh,Vec<Option<u32>>),String> {
+    -> Result<(Mesh,Vec<Option<u32>>),KernelError> {
     let mut m = Mesh::default();
     let mut alias: Vec<Option<u32>> = Vec::new();
     let vid: Vec<u32> = b.vertices.iter().map(|v| { m.pts.push(v.p); alias.push(None); (m.pts.len()-1) as u32 }).collect();
@@ -614,7 +615,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
         for e in 0..b.edges.len() {
             let Some((near,same)) = far_edge(e) else { continue };
             let edge = &b.edges[e];
-            let EdgeCurve::Curve(curve) = &edge.curve else { return Err("a far side's degenerate edge".into()) };
+            let EdgeCurve::Curve(curve) = &edge.curve else { return Err(KernelError::failed("a far side's degenerate edge")) };
             let (_,nids) = samples[near as usize].clone();
             let mut order: Vec<u32> = nids;
             if !same { order.reverse(); }
@@ -629,7 +630,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
                 alias.push(Some(nid));
                 ids.push((m.pts.len()-1) as u32);
             }
-            if ts.windows(2).any(|w| !(w[1] > w[0])) { return Err("a far side's edge, sampled as its near partner turned, does not run along it".into()) }
+            if ts.windows(2).any(|w| !(w[1] > w[0])) { return Err(KernelError::failed("a far side's edge, sampled as its near partner turned, does not run along it")) }
             samples[e] = (ts,ids);
         }
     }
@@ -662,7 +663,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // chords there halved, and every face is meshed again, a few times at most
     let mut rounds = 0;
     let faces = loop {
-    let faces = crate::util::par::indices(b.faces.len(),|fi| -> Result<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>),String> {
+    let faces = crate::util::par::indices(b.faces.len(),|fi| -> Result<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>),KernelError> {
         if !kept(fi) { return Ok((Vec::new(),Vec::new(),0.,0,Vec::new())) }
         let f = &b.faces[fi];
         // the loops' corners: their places in the face's scaled, oriented parameters and their ids
@@ -760,7 +761,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
                     eprintln!("mesh:   edge {} ({}) reversed {} vertices {:?} over {:?}",c.edge,match &e.curve { super::topo::EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" },c.reversed,e.v,e.t);
                 } }
             }
-            format!("face {fi} ({}): {e}",f.surface.kind())
+            e.saying(|e| format!("face {fi} ({}): {e}",f.surface.kind()))
         })?;
         // refine where the surface stands off a triangle by more than the bar: its middle put in and
         // the triangulation made Delaunay about it again, looking only at triangles since written

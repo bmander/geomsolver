@@ -254,7 +254,7 @@ fn an_elliptic_cylinder_grown_and_shrunk() {
     s.check(1e-7).unwrap();
     close("shrunk",volume(&s),(15.*PI-p+PI)*8.);
     let e = shrunk(&solid,2.5,Join::Round).unwrap_err();
-    assert!(e.contains("folds"),"{e}");
+    assert!(e.msg.contains("folds"),"{e}");
 }
 
 /// A ball drawn as one rational biquadratic net with a pole at each end, its four patches spline
@@ -677,7 +677,7 @@ fn a_shell_meeting_its_opening_aslant_is_cut_off_rounded_and_refused_sharp() {
     let want = 8.*(70.+c)+2.*(50.+20.*PI/4.+c*2./3.)-8.*50.;
     close("round",volume(&shelled(&b,&top,1.,Side::Out,Join::Round).unwrap()),want);
     let refused = shelled(&b,&top,1.,Side::Out,Join::Sharp).unwrap_err();
-    assert!(refused.contains("aslant"),"{refused}");
+    assert!(refused.msg.contains("aslant"),"{refused}");
 }
 
 /// A rounded plate's corners swept in past their axis: what lies past it is its neighbours'.
@@ -777,7 +777,7 @@ fn a_spline_sheet_is_thickened_on_its_exact_offset() {
     let m = cad_kernel::mesh::mesh(&t,1e-3,0.1).unwrap();
     assert!((mesh_volume(&m)-volume(&t)).abs() < 1e-2*volume(&t),"meshed volume {}",mesh_volume(&m));
     let e = thickened(&trough,toward_focus(&trough,5.),Join::Round).unwrap_err();
-    assert!(e.contains("folds"),"{e}");
+    assert!(e.msg.contains("folds"),"{e}");
 }
 
 /// A plane cutting a rational spline's sweep square to it meets it in the spline carried along

@@ -457,7 +457,7 @@ fn a_near_contact_within_both_patches_is_still_refused() {
               whether they touch is not resolved";
     let met = gcs_core::brep::meeting::meet(sc, da, sw, db, tol);
     let why = met.map(|m| m.branches.len()).unwrap_err();
-    assert!(why.contains(at), "met over boxes: {why}");
+    assert!(why.msg.contains(at), "met over boxes: {why}");
     let (lo, hi) = ([-200.0, -200.0, -30.0], [200.0, 200.0, 30.0]);
     let mut known = Vec::new();
     let why = loop {
@@ -471,7 +471,7 @@ fn a_near_contact_within_both_patches_is_still_refused() {
             Err(why) => break why,
         }
     };
-    assert!(why.contains(at), "searched with no faces: {why}");
+    assert!(why.msg.contains(at), "searched with no faces: {why}");
 }
 
 /// **What is clear of a face** (#961, `Located::face_clear`): a point of its surface outside it

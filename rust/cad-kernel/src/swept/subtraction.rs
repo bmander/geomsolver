@@ -21,6 +21,7 @@
 //! B-rep cut there by a half-space leaves on the plane (`section`), lines and arcs, its material
 //! that loop's signed distance (`Loops`). Sampled where the other classes are: the region's
 //! candidates on a grid of the roll, Q3's clearance on a grid of the section.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::build::{walks,Profile,Seg};
@@ -81,7 +82,7 @@ fn face_points(b: &Brep,fi: usize) -> Vec<V> {
 pub struct Prismatic { pub plane: Plane,caps: Vec<f64>,leaning: Vec<[f64;2]>,span: [f64;2],tool: Brep,mm: f64,
     /// Each side's box (millimetres), about its edges' points; none for a cap.
     boxes: Vec<Option<(V,V)>>,
-    sections: Mutex<BTreeMap<(u64,bool),Result<Vec<Vec<Edge>>,String>>> }
+    sections: Mutex<BTreeMap<(u64,bool),Result<Vec<Vec<Edge>>,KernelError>>> }
 
 impl std::fmt::Debug for Prismatic {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -159,7 +160,7 @@ impl Prismatic {
 
     /// What the region the section at height `h` (from below or above) sweeps under `path` over
     /// `roll` is read from, the tool's reach the length its tolerances are taken against.
-    pub fn setting(&self,h: f64,below: bool,path: &Trajectory,roll: [f64;2]) -> Result<Setting,String> {
+    pub fn setting(&self,h: f64,below: bool,path: &Trajectory,roll: [f64;2]) -> Result<Setting,KernelError> {
         Ok(Setting {section:section_of(self.section(h,below)?),path:path.clone(),plane:self.plane,roll,scale:self.reach()})
     }
 
@@ -176,7 +177,7 @@ impl Prismatic {
     /// tool's B-rep cut by the plane there leaves on it, read from the side below (`below`) or above
     /// — where `h` is a cap's height, the section on that side of it. None where the tool does not
     /// reach `h`.
-    pub(crate) fn section(&self,h: f64,below: bool) -> Result<Vec<Vec<Edge>>,String> {
+    pub(crate) fn section(&self,h: f64,below: bool) -> Result<Vec<Vec<Edge>>,KernelError> {
         let key = (h.to_bits(),below);
         if let Some(s) = self.sections.lock().unwrap_or_else(|e| e.into_inner()).get(&key) { return s.clone() }
         let s = self.cut(h,below);
@@ -196,7 +197,7 @@ impl Prismatic {
             .unwrap_or(usize::MAX)
     }
 
-    fn cut(&self,h: f64,below: bool) -> Result<Vec<Vec<Edge>>,String> {
+    fn cut(&self,h: f64,below: bool) -> Result<Vec<Vec<Edge>>,KernelError> {
         let (mm,n) = (self.mm,self.plane.n);
         let reach = SAME*(1.+h.abs());
         if (below && h <= self.span[0]+reach) || (!below && h >= self.span[1]-reach) { return Ok(Vec::new()) }
@@ -249,7 +250,7 @@ impl Prismatic {
 
 /// A walk's step (millimetres) as an edge of the plane's (`coords`, model units): a line, or an arc
 /// turning about the normal `n` as its circle does.
-fn edge(s: &Seg,n: V,mm: f64,coords: &dyn Fn(V) -> P) -> Result<Edge,String> {
+fn edge(s: &Seg,n: V,mm: f64,coords: &dyn Fn(V) -> P) -> Result<Edge,KernelError> {
     let ends = [coords(s.start()),coords(s.end())];
     match &s.curve {
         Curve::Line {..} => Ok(Edge::Line {a:ends[0],b:ends[1],axis:false}),
@@ -259,7 +260,7 @@ fn edge(s: &Seg,n: V,mm: f64,coords: &dyn Fn(V) -> P) -> Result<Edge,String> {
             let sweep = (s.t[1]-s.t[0])*dot(frame.z,n).signum();
             Ok(Edge::Arc {center,radius:r/mm,start,sweep,ends})
         }
-        other => Err(format!("a section's edge on a {}",other.kind())),
+        other => Err(KernelError::failed(format!("a section's edge on a {}",other.kind()))),
     }
 }
 

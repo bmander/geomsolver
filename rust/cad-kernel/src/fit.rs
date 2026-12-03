@@ -3,6 +3,7 @@
 //! as the net fitted to it within `FIT`, and an affine image as its preimage's exact net over the
 //! parameters its face reaches, its poles mapped (`face_net`, `OnNet`). What the STEP writer
 //! writes such a face as (`step::face_nets`), and what a grown face is put on (`offset`).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Curve,Frame,Surface};
@@ -32,7 +33,7 @@ pub const EXACT: f64 = FIT/1000.;
 /// turns, #243 L6) is fitted quintic along it, as a face family's wall is. Refused where no net
 /// the fit may grow to comes within `FIT`, rather than written further off. With how far the net
 /// was measured off the face (bounded, on the rails' poles).
-pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),String> {
+pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),KernelError> {
     if let Some(on_rails) = rails_carried(b) { return Ok(on_rails) }
     let (dv,nv) = match b.carry {
         super::geom::Carry::Line {..} => (1,1),
@@ -49,8 +50,8 @@ pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),Strin
     };
     match fitted {
         Some((net,err)) if err <= FIT => Ok((net,err)),
-        Some((_,err)) => Err(format!("a loft face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")),
-        None => Err("a loft face could not be fitted (its surface is degenerate)".into()),
+        Some((_,err)) => Err(KernelError::failed(format!("a loft face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}"))),
+        None => Err(KernelError::failed("a loft face could not be fitted (its surface is degenerate)")),
     }
 }
 
@@ -216,8 +217,8 @@ fn rail(c: &Curve,t: [f64;2]) -> Option<super::nurbs::BSpline> {
 /// through it over the face's parameter box `at` (its whole turn each way where none is given),
 /// fitted within `FIT` as a loft face is, cubic each way, its parameters the tube's — the face's
 /// pcurves read on it as on the tube. With how far the net was measured off the tube.
-pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Net,f64),String> {
-    let [[u0,u1],[v0,v1]] = at.or_else(|| super::query::domain(s)).ok_or("a tube about a curve of no bounded stretch")?;
+pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Net,f64),KernelError> {
+    let [[u0,u1],[v0,v1]] = at.or_else(|| super::query::domain(s)).ok_or_else(|| KernelError::failed("a tube about a curve of no bounded stretch"))?;
     let f = |u: f64,v: f64| s.point([u0+(u1-u0)*u,v0+(v1-v0)*v]);
     match super::nurbs::fit_net(&f,3,3,8,8,FIT) {
         Some((mut net,err)) if err <= FIT => {
@@ -225,8 +226,8 @@ pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Ne
             for k in &mut net.vknots { *k = v0+(v1-v0)**k; }
             Ok((net,err))
         }
-        Some((_,err)) => Err(format!("a tube's face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")),
-        None => Err("a tube's face could not be fitted (its surface is degenerate)".into()),
+        Some((_,err)) => Err(KernelError::failed(format!("a tube's face is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}"))),
+        None => Err(KernelError::failed("a tube's face could not be fitted (its surface is degenerate)")),
     }
 }
 
@@ -235,7 +236,7 @@ pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Ne
 /// times (a cubic through a twisted wall's 512 rows of a three-and-a-half-turn auger misses by
 /// 1e-6) — its `v` the family's running number over its interval. With how far the net was
 /// measured off the wall.
-pub(crate) fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),String> {
+pub(crate) fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),KernelError> {
     let [a,b] = w.span();
     let pieces = w.stations.spans.len().clamp(4,64);
     let err = match super::nurbs::fit_net(&|u,v| w.d1([u,a+(b-a)*v]).0,3,5,8,pieces,FIT) {
@@ -244,11 +245,11 @@ pub(crate) fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,
             return Ok((net,err))
         }
         Some((_,err)) => err,
-        None => return Err("a face family's wall could not be fitted (its surface is degenerate)".into()),
+        None => return Err(KernelError::failed("a face family's wall could not be fitted (its surface is degenerate)")),
     };
     // (a wall whose stations' polynomials meet at an angle, its piece by piece)
     if let Some(fit) = family_pieces(w).filter(|f| f.1 <= FIT) { return Ok(fit) }
-    Err(format!("a face family's wall is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}"))
+    Err(KernelError::failed(format!("a face family's wall is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")))
 }
 
 /// **A face family's wall fitted piece by piece** of its stations (#993 stage 1): each piece's
@@ -320,11 +321,11 @@ impl OnNet {
 /// Face `fi`'s net where STEP writes it as one (`OnNet`), else none (an analytic surface or a swept
 /// curve, written as itself); refused where a loft's or a family's net cannot be fitted, or an
 /// affine image's preimage has no net (a revolution or an extrusion of anything but a spline).
-pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
+pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
     use super::nurbs::{arc,Net};
     use std::f64::consts::FRAC_PI_2;
     let f = &b.faces[fi];
-    let net = |n: Result<(Net,f64),String>,arcs: [Option<[f64;2]>;2],frame: Frame| n.map(|(n,fit)| {
+    let net = |n: Result<(Net,f64),KernelError>,arcs: [Option<[f64;2]>;2],frame: Frame| n.map(|(n,fit)| {
         let net = Arc::new(n);
         OnNet {surface:Surface::BSpline(frame,net.clone()),net,arcs,fit}
     });
@@ -394,7 +395,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
                 let w = bs.weights.clone().unwrap_or_else(|| vec![1.;q.len()]);
                 Ok((turned(&g,&q,&w,bs.knots.clone(),bs.degree),[Some(ur),None],0.))
             }
-            ref other => Err(format!("an affine image of a revolution of a {} has no net to write",other.kind())),
+            ref other => Err(KernelError::failed(format!("an affine image of a revolution of a {} has no net to write",other.kind()))),
         },
         Surface::Extrusion(g,ref c) => match &**c {
             Curve::BSpline(bs) => {
@@ -402,13 +403,13 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,String>> {
                 let weights = bs.weights.as_ref().map(|w| w.iter().map(|&w| vec![w,w]).collect());
                 Ok((Net {du:bs.degree,dv:1,uknots:bs.knots.clone(),vknots:vec![vr[0],vr[0],vr[1],vr[1]],poles,weights},[None,None],0.))
             }
-            ref other => Err(format!("an affine image of an extrusion of a {} has no net to write",other.kind())),
+            ref other => Err(KernelError::failed(format!("an affine image of an extrusion of a {} has no net to write",other.kind()))),
         },
         // (a fitted net's miss carried by the map's greatest stretch)
         Surface::Blend(_,ref bl) => blend_net(bl).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         Surface::Family(_,ref w) => family_net(w).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         Surface::Tube(..) => tube_net(&m.of,Some([ur,vr])).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
-        ref other => Err(format!("an affine image of a {} has no net to write",other.kind())),
+        ref other => Err(KernelError::failed(format!("an affine image of a {} has no net to write",other.kind()))),
     };
     Some(built.and_then(|(n,arcs,fit)| net(Ok((n,fit)),arcs,m.frame)))
 }

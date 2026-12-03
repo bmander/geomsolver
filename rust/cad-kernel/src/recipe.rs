@@ -26,12 +26,12 @@ pub use crate::topo::{joined,name_under,named_parts};
 
 /// One node of a recipe built from the nodes before it; `Err` names what this kernel does not
 /// build yet.
-pub fn node(n: &Node,built: &BTreeMap<i64,Brep>) -> Result<Brep,String> { node_named(n,built,&BTreeMap::new(),0.) }
+pub fn node(n: &Node,built: &BTreeMap<i64,Brep>) -> Result<Brep,KernelError> { node_named(n,built,&BTreeMap::new(),0.) }
 
 /// `node`, naming each operand in what it says, its Booleans' tolerance never under `floor` (mm):
 /// the rounding a recipe read off coordinates far from its origin carries (a part solved at 1e9 mm
 /// is placed to 1e-7 mm, wherever it is built about).
-pub fn node_named(n: &Node,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Result<Brep,String> {
+pub fn node_named(n: &Node,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Result<Brep,KernelError> {
     Ok(n.built(built,built_names,floor)?)
 }
 
@@ -167,7 +167,7 @@ impl Node {
             Node::Half {origin,keep,sources,face} => half_node(*origin,*keep,sources,face,built),
             Node::Sewn {pieces,tol} => sewn_node(pieces,*tol),
             Node::Placed {source,matrix} => {
-                let source = built.get(source).ok_or("recipe: `source` not built before its user")?;
+                let source = built.get(source).ok_or_else(|| KernelError::failed("recipe: `source` not built before its user"))?;
                 if *matrix == node::UNMOVED { return Ok(source.clone()) }
                 Ok(source.moved(&Rigid::from_rows(matrix)))
             }
@@ -195,7 +195,7 @@ impl Node {
                 Ok(super::build::carried(&Profile::of(profile)?.moved(&Rigid::from_rows(start)),*carry)?),
             // a tool swept (#1068 G1), whole: the door's own road (`plan::door`)
             Node::Swept(s) => {
-                let tool = built.get(&s.tool).ok_or("recipe: a sweep's `tool` not built before it")?;
+                let tool = built.get(&s.tool).ok_or_else(|| KernelError::failed("recipe: a sweep's `tool` not built before it"))?;
                 plan::door(tool,s,crate::swept::closed::BUDGET).map_err(|u| KernelError::new(Kind::Refused,plan::unbuilt_said(&u)))
             }
         }
@@ -209,7 +209,7 @@ fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
     let mut out = match by {
         Offset::Grown {d} => grown(b,*d,Join::Round)?,
         Offset::Hollow {t,open} => {
-            let open = super::query::faces_through(b,open).map_err(|e| format!("recipe: a face left open: {e}"))?;
+            let open = super::query::faces_through(b,open).map_err(|e| e.saying(|e| format!("recipe: a face left open: {e}")))?;
             hollow(b,&open,*t,Join::Round)?
         }
     };
@@ -231,13 +231,13 @@ fn half_node(origin: V,keep: V,sources: &[i64],face: &str,built: &BTreeMap<i64,B
     use crate::util::space::{add,dot,norm,scale,sub};
     let mut bounds = EMPTY;
     for s in sources {
-        widen(&mut bounds,built.get(s).ok_or("recipe: a half-space's material not built before it")?.bounds());
+        widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed("recipe: a half-space's material not built before it"))?.bounds());
     }
     if sources.is_empty() || (0..3).any(|k| !(bounds.0[k] <= bounds.1[k])) {
-        return Err("recipe: a half-space kept with no material".to_string().into());
+        return Err(KernelError::failed("recipe: a half-space kept with no material"));
     }
     let len = norm(keep);
-    if !(len > 0.) { return Err("recipe: a half-space of no direction".to_string().into()) }
+    if !(len > 0.) { return Err(KernelError::failed("recipe: a half-space of no direction")) }
     let keep = scale(keep,1./len);
     let middle: V = std::array::from_fn(|k| (bounds.0[k]+bounds.1[k])/2.);
     let h = 0.5*norm(sub(bounds.1,bounds.0)).max(f64::MIN_POSITIVE);
@@ -278,12 +278,12 @@ fn through_node(profile: &Section,uses: &[Use],built: &BTreeMap<i64,Brep>) -> Bu
     for u in uses {
         let mut bounds = EMPTY;
         for s in &u.sources {
-            widen(&mut bounds,built.get(s).ok_or("recipe: a `through` source not built before it")?.bounds());
+            widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed("recipe: a `through` source not built before it"))?.bounds());
         }
         let (o,n) = u.frame(profile.origin,profile.normal);
         spans.push((o,crate::util::space::scale(n,1./crate::util::space::norm(n)),bounds));
     }
-    let (from,to) = through_span(spans).ok_or("recipe: a `through` prism applied to no material")?;
+    let (from,to) = through_span(spans).ok_or_else(|| KernelError::failed("recipe: a `through` prism applied to no material"))?;
     Ok(prism(&profile,from,to)?)
 }
 
@@ -295,11 +295,11 @@ fn region_node(pieces: &[Kept],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap
         let b = piece.node.built(built,built_names,floor)?;
         solid = Some(match solid {
             None if piece.keep => b,
-            None => return Err("recipe: a region's first piece is one it keeps within".into()),
+            None => return Err(KernelError::failed("recipe: a region's first piece is one it keeps within")),
             Some(s) => combined(&s,&b,if piece.keep { Op::Common } else { Op::Cut },floor)?,
         });
     }
-    solid.ok_or_else(|| "recipe: a region of no pieces".into())
+    solid.ok_or_else(|| KernelError::failed("recipe: a region of no pieces"))
 }
 
 /// A `grown` node: the node `body`, each piece glued to it where they share a
@@ -307,7 +307,7 @@ fn region_node(pieces: &[Kept],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap
 /// between two prisms, a corner's sector between wedges — in turn until every piece is, and the
 /// edges and vertices the glued faces took with them dropped.
 fn grown_node(body: i64,pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Built {
-    let mut solid = built.get(&body).ok_or("recipe: a grown node's `body` not built before it")?.clone();
+    let mut solid = built.get(&body).ok_or_else(|| KernelError::failed("recipe: a grown node's `body` not built before it"))?.clone();
     let mut left = pieces.iter().map(|p| p.built(built,built_names,floor)).collect::<Result<Vec<_>,_>>()?;
     let tol = 8.*tolerance_over(solid.size(),floor);
     while !left.is_empty() {
@@ -319,7 +319,7 @@ fn grown_node(body: i64,pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: 
                 None => k += 1,
             }
         }
-        if left.len() == before { return Err("recipe: a grown body's piece shares no face with the rest".into()) }
+        if left.len() == before { return Err(KernelError::failed("recipe: a grown body's piece shares no face with the rest")) }
     }
     let solid = solid.compacted();
     solid.check(tol)?;
@@ -332,7 +332,7 @@ fn grown_node(body: i64,pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: 
 /// face as the body's own is.
 fn glued_node(pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Built {
     let mut left = pieces.iter().map(|p| p.built(built,built_names,floor)).collect::<Result<Vec<_>,_>>()?;
-    if left.is_empty() { return Err("recipe: a glued node of no pieces".into()) }
+    if left.is_empty() { return Err(KernelError::failed("recipe: a glued node of no pieces")) }
     let mut solid = left.remove(0);
     let tol = 8.*tolerance_over(solid.size(),floor);
     while !left.is_empty() {
@@ -344,7 +344,7 @@ fn glued_node(pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<
                 None => k += 1,
             }
         }
-        if left.len() == before { return Err("recipe: a glued piece shares no face with the rest".into()) }
+        if left.len() == before { return Err(KernelError::failed("recipe: a glued piece shares no face with the rest")) }
     }
     let solid = super::boolean::planes_joined(&solid,tol)?.compacted();
     solid.check(tol)?;
@@ -360,15 +360,15 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
     let mut pieces = n.pieces.iter().map(|piece| lowered_run(piece,built,built_names,floor)).collect::<Result<Vec<_>,_>>()?;
     for c in &n.corners {
         let (vertex,centre,radius) = (c.vertex,c.centre,c.radius);
-        let [a,b,s] = &c.faces[..] else { return Err("recipe: a corner stands between three faces".into()) };
+        let [a,b,s] = &c.faces[..] else { return Err(KernelError::failed("recipe: a corner stands between three faces")) };
         let tol = tolerance_over(1.+radius+crate::util::space::norm(vertex),floor);
-        pieces.push(super::fillet::corner_among(vertex,centre,radius,[a,b,s],tol).map_err(|e| format!("a corner: {e}"))?);
+        pieces.push(super::fillet::corner_among(vertex,centre,radius,[a,b,s],tol).map_err(|e| e.saying(|e| format!("a corner: {e}")))?);
     }
     // a ball rolled along a traced run (#194): against the body the region rounds as its terms
     // but the late ones make it (the stratum), each piece the material it adds or takes
     let first_rolled = pieces.len();
     if !n.rolled.is_empty() {
-        let stratum = written(n.stratum.as_ref().ok_or("recipe: no `stratum`")?,built,built_names,floor,strata)?;
+        let stratum = written(n.stratum.as_ref().ok_or_else(|| KernelError::failed("recipe: no `stratum`"))?,built,built_names,floor,strata)?;
         let stratum = &stratum.solid;
         let tol = tolerance_over(stratum.size(),floor);
         for k in &n.rolled {
@@ -381,15 +381,15 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
         let tol = tolerance_over(1.+crate::util::space::norm(b.ends[0])+b.section.size(),floor);
         let (mut piece,square) = match b.section {
             super::spill::Across::Round { .. } => super::spill::round_beyond(b,tol)
-                .map_err(|e| format!("a round beyond a seam: {e}"))?,
+                .map_err(|e| e.saying(|e| format!("a round beyond a seam: {e}")))?,
             super::spill::Across::Flat { .. } => (super::spill::flat_beyond(b,tol)
-                .map_err(|e| format!("a flat beyond a seam: {e}"))?,Vec::new()),
+                .map_err(|e| e.saying(|e| format!("a flat beyond a seam: {e}")))?,Vec::new()),
         };
         // the whole length of an edge (#962): cut off where its run ends, as the run's own piece is,
         // and square to the edge where it was carried to
         for &(at,normal) in b.run.iter().flatten().chain(&square) {
             piece = kept(&piece,at,normal.map(|x| -x),floor)
-                .map_err(|e| format!("a piece beyond a seam cut off at its end: {e}"))?;
+                .map_err(|e| e.saying(|e| format!("a piece beyond a seam cut off at its end: {e}")))?;
         }
         pieces.push(piece);
     }
@@ -401,11 +401,11 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
 /// an end of its run, which takes the rest (#218's 7).
 fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
     let mut piece = match k.flat {
-        Some((legs,on)) => super::fillet::flat_along(stratum,k.at,legs,Some(on),tol).map_err(|e| format!("a flat along a run: {e}"))?,
+        Some((legs,on)) => super::fillet::flat_along(stratum,k.at,legs,Some(on),tol).map_err(|e| e.saying(|e| format!("a flat along a run: {e}")))?,
         None if k.beside => super::fillet::roll_beside(stratum,k.at,k.radius,tol)
-            .map_err(|e| format!("a standing ball beside a run: {e}"))?,
+            .map_err(|e| e.saying(|e| format!("a standing ball beside a run: {e}")))?,
         None => super::fillet::roll_across(stratum,k.at,k.radius,tol,&k.wedge)
-            .map_err(|e| format!("a rolled round: {e}"))?.piece,
+            .map_err(|e| e.saying(|e| format!("a rolled round: {e}")))?.piece,
     };
     // the stretch a piece beyond a seam takes (#422): what lies past both planes of the wedge, cut
     // away — a box about the piece kept past each
@@ -414,20 +414,20 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
         let (middle,half) = (crate::util::space::lerp(lo,hi,0.5),crate::util::space::distance(lo,hi));
         let mut block = super::build::prism(&super::build::square(crate::util::space::sub(middle,[0.,0.,half]),[0.,0.,1.],half),0.,2.*half)?;
         for &(at,normal) in &k.wedge {
-            block = kept(&block,at,normal,floor).map_err(|e| format!("a rolled round's wedge: {e}"))?;
+            block = kept(&block,at,normal,floor).map_err(|e| e.saying(|e| format!("a rolled round's wedge: {e}")))?;
         }
         piece = super::boolean::combined(&piece,&block,super::boolean::Op::Cut,floor)
-            .map_err(|e| format!("a rolled round cut short of a seam: {e}"))?;
+            .map_err(|e| e.saying(|e| format!("a rolled round cut short of a seam: {e}")))?;
     }
     for &(at,normal,reach) in &k.cuts {
-        piece = cut_before(&piece,at,normal,reach,floor).map_err(|e| format!("a rolled round cut at a corner: {e}"))?;
+        piece = cut_before(&piece,at,normal,reach,floor).map_err(|e| e.saying(|e| format!("a rolled round cut at a corner: {e}")))?;
     }
     // short of a seam's normal surface, a piece beyond taking the rest (#422)
     for (surface,inside) in &k.kept {
         piece = match surface {
             super::geom::Surface::Plane(f) => kept(&piece,f.o,if *inside { f.z.map(|x| -x) } else { f.z },floor),
             _ => kept_by_solid(&piece,surface,*inside,floor),
-        }.map_err(|e| format!("a flat along a run kept short of a seam: {e}"))?;
+        }.map_err(|e| e.saying(|e| format!("a flat along a run kept short of a seam: {e}")))?;
     }
     Ok(piece)
 }
@@ -440,12 +440,12 @@ fn lowered_run(piece: &Run,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64
     // plane (through `at`, its `normal` away from the run)
     for &(at,normal) in &piece.within {
         let keep = normal.map(|x| -x);
-        b = kept(&b,at,keep,floor).map_err(|e| format!("a run cut off at its end: {e}"))?;
+        b = kept(&b,at,keep,floor).map_err(|e| e.saying(|e| format!("a run cut off at its end: {e}")))?;
     }
     // one carried on into a curved face it ends on (#218): kept within or outside the
     // cylinder or the ball its surface bounds
     for (surface,inside) in &piece.kept {
-        b = kept_by_solid(&b,surface,*inside,floor).map_err(|e| format!("a run cut off at a curved end: {e}"))?;
+        b = kept_by_solid(&b,surface,*inside,floor).map_err(|e| e.saying(|e| format!("a run cut off at a curved end: {e}")))?;
     }
     Ok(b)
 }
@@ -455,8 +455,8 @@ fn lowered_run(piece: &Run,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64
 /// piece's, those from `first_rolled` on, and at a seam's whose two sections stand `gaps` apart),
 /// and the chains set beside one another (`beside`).
 fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,floor: f64) -> Built {
-    if joins.iter().flatten().any(|&k| k >= pieces.len()) { return Err("recipe: a join names no piece".into()) }
-    if gaps.len() != joins.len() { return Err("recipe: a join's gap is not given".into()) }
+    if joins.iter().flatten().any(|&k| k >= pieces.len()) { return Err(KernelError::failed("recipe: a join names no piece")) }
+    if gaps.len() != joins.len() { return Err(KernelError::failed("recipe: a join's gap is not given")) }
     let mut next: Vec<Vec<(usize,f64)>> = vec![Vec::new();pieces.len()];
     for (&[i,j],&gap) in joins.iter().zip(gaps) {
         next[i].push((j,gap));
@@ -485,7 +485,7 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
                 let mut bar = if rolled_join { super::fillet::join_bar(size,tol) } else { 8.*tol };
                 if gap > 0. { bar = bar.max(8.*tol+2.*gap); }
                 chain = super::boolean::glued(&chain,&pieces[k],bar)
-                    .ok_or("two pieces joined at a section share no face there")?;
+                    .ok_or_else(|| KernelError::failed("two pieces joined at a section share no face there"))?;
                 measured |= rolled_join || gap > 0.;
                 queue.push_back(k);
             }
@@ -493,7 +493,7 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
         if measured { chain.measure_tolerances(); }
         solid = Some(match solid { None => chain,Some(s) => beside(&s,&chain,floor)? });
     }
-    solid.ok_or_else(|| "recipe: a lowered region of no pieces".into())
+    solid.ok_or_else(|| KernelError::failed("recipe: a lowered region of no pieces"))
 }
 
 /// Two chains of a lowered region unioned, or — where they only touch, along a line their ends
@@ -517,12 +517,12 @@ fn body(n: &Body,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,f
 
 /// Body `n`'s stock as `built` holds it.
 fn stock(built: &BTreeMap<i64,Brep>,n: &Body) -> Result<Brep,KernelError> {
-    built.get(&n.stock).cloned().ok_or_else(|| KernelError::from("recipe: `stock` not built before its user"))
+    built.get(&n.stock).cloned().ok_or_else(|| KernelError::failed("recipe: `stock` not built before its user"))
 }
 
 /// An operand `built` holds, as a body's sets fetch it (`combined_sets_by`).
 fn fetched(built: &BTreeMap<i64,Brep>,x: i64) -> Result<Fetched<'_>,KernelError> {
-    Ok(Fetched::Operand(std::borrow::Cow::Borrowed(built.get(&x).ok_or("recipe: an operand not built before its body")?)))
+    Ok(Fetched::Operand(std::borrow::Cow::Borrowed(built.get(&x).ok_or_else(|| KernelError::failed("recipe: an operand not built before its body"))?)))
 }
 
 /// **What a body's step is handed for an operand** (#1068): the operand built (whole, or within the
@@ -677,7 +677,7 @@ fn touching_alone(before: &Brep,after: &Brep,late: &[&Brep]) -> Option<String> {
 /// name, a placement's copies by the placement and the route to the primitive in its source —
 /// the walk `solid::document::operand_primitives` makes over the solids, made over the nodes, so
 /// the names are `solid::exact`'s.
-pub fn build(recipe: &Recipe) -> Result<Brep,String> { Ok(recipe.build()?) }
+pub fn build(recipe: &Recipe) -> Result<Brep,KernelError> { Ok(recipe.build()?) }
 
 impl Recipe {
     /// The root, built (`build`): planned from the root (`plan::Plan`), each node built only as
@@ -712,7 +712,7 @@ pub(super) fn refused(why: impl Into<String>) -> KernelError { KernelError::new(
 impl Node {
     /// A ball, where the node is one: a whole revolution of a profile of lines on its axis and arcs
     /// of one circle centred on it (`tol` mm) — its centre and its radius.
-    pub(crate) fn ball(&self,tol: f64) -> Result<Option<(V,f64)>,String> {
+    pub(crate) fn ball(&self,tol: f64) -> Result<Option<(V,f64)>,KernelError> {
         use crate::util::space::{cross,norm,scale,sub};
         use super::build::ProfileEdge;
         let &Node::Revolve {ref profile,origin,axis,angle} = self else { return Ok(None) };
@@ -887,7 +887,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                 let Some(radii) = circles.filter(|_| norm(cross(n,axis)) <= 1e-12) else {
                     return Err(refused(format!("`{name}` is a prism, not a revolution")))
                 };
-                let outer = (0..radii.len()).max_by(|&i,&j| radii[i].total_cmp(&radii[j])).ok_or("recipe: a prism of no loop")?;
+                let outer = (0..radii.len()).max_by(|&i,&j| radii[i].total_cmp(&radii[j])).ok_or_else(|| KernelError::failed("recipe: a prism of no loop"))?;
                 let holes: Vec<usize> = (0..radii.len()).filter(|&i| i != outer).collect();
                 if holes.len() > 1 || holes.iter().any(|&i| radii[i] >= radii[outer]) {
                     return Err(refused(format!("`{name}` is a prism of circles nested more than a rim and its hole")))
@@ -909,12 +909,12 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                     chart:None,tag:first+k as u32}).collect()])
             }
             Node::Body(b) => {
-                let mut region = regions.get(&b.stock).ok_or("recipe: a stock not built before its body")?.clone();
+                let mut region = regions.get(&b.stock).ok_or_else(|| KernelError::failed("recipe: a stock not built before its body"))?.clone();
                 // (no late set: a body of revolutions has no readers of its faces)
                 for ((key,list),op) in b.sets().into_iter().zip([super::planar::Op::Union,super::planar::Op::Cut,super::planar::Op::Common]) {
                     for x in list {
-                        let operand = regions.get(x).ok_or("recipe: an operand not built before its body")?;
-                        region = super::planar::boolean(&region,operand,op,tol).map_err(|e| format!("`{name}`'s meridian, {key}: {e}"))?;
+                        let operand = regions.get(x).ok_or_else(|| KernelError::failed("recipe: an operand not built before its body"))?;
+                        region = super::planar::boolean(&region,operand,op,tol).map_err(|e| e.saying(|e| format!("`{name}`'s meridian, {key}: {e}")))?;
                     }
                 }
                 region
@@ -923,7 +923,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
         };
         regions.insert(*id,region);
     }
-    let root = regions.remove(&recipe.root).ok_or("recipe: no root")?;
+    let root = regions.remove(&recipe.root).ok_or_else(|| KernelError::failed("recipe: no root"))?;
     if root.loops.is_empty() { return Err(refused("the meridian region is empty")) }
     let name = |t: u32| if t == 0 { String::new() } else { names.get(t as usize-1).cloned().unwrap_or_default() };
     Ok((region_profile(&root,origin,seam,axis,&name),origin,axis))
@@ -979,12 +979,12 @@ pub fn sphere_centres(recipe: &Recipe,frame: crate::swept::sector::Frame,size: f
 
 /// The blank of `recipe` as its meridian region turned once from the half-plane along `seam`, or
 /// by its Booleans turned about the axis till its seams lie there.
-pub fn blank_from(recipe: &Recipe,origin: V,axis: V,seam: V) -> Result<Brep,String> {
+pub fn blank_from(recipe: &Recipe,origin: V,axis: V,seam: V) -> Result<Brep,KernelError> {
     use crate::util::space::{cross,norm,sub};
     match recipe.meridian(seam) {
         Ok((b,o,a)) => {
             if norm(cross(a,axis)) > 1e-9 || norm(cross(sub(o,origin),axis)) > 1e-6 {
-                return Err("the blank's meridian is about another line than the indexing's".into())
+                return Err(KernelError::failed("the blank's meridian is about another line than the indexing's"))
             }
             Ok(b)
         }

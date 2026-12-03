@@ -7,6 +7,7 @@
 //! in lines, and a cone about a line its way in the spline carried onto the cone (`extruded`). The
 //! rest is left to be traced (`Ssi::Traced`) from seeds, and between analytic surfaces a curve no
 //! seed reaches is searched for (`unseen`).
+use crate::{KernelError,Kind,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Carry,Curve,Frame,Rigid,Surface,V};
@@ -2835,6 +2836,11 @@ impl std::fmt::Display for Shallow {
 
 impl From<Shallow> for String { fn from(s: Shallow) -> String { s.to_string() } }
 
+/// A shallow meeting, as the kernel's error: unproved (`Kind::Unproved`), its point the witness.
+impl From<Shallow> for KernelError {
+    fn from(s: Shallow) -> KernelError { KernelError::new(Kind::Unproved,s.to_string()).at(Witness::Point(s.at)).during("trace") }
+}
+
 /// The curves two surfaces meet in, traced through `seeds` (points on both) within the box
 /// `[lo, hi]`: from each seed not already on a traced curve, a march along `∇a × ∇b` both ways
 /// — each step predicted along the tangent and pulled onto both surfaces, shortened while the
@@ -3494,7 +3500,7 @@ fn samples_along(c: &Curve,spacing: f64) -> Vec<V> {
 /// few tolerances — below that its meeting with `b` is not resolved, and that is refused, never
 /// guessed. Two curves nearer than `leaf` are not told apart. `Ok(None)`: every part of the face is
 /// clear of `b` or beside a known curve. Both surfaces must be `searchable`.
-pub fn unseen(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &[Curve],lo: V,hi: V,tol: f64) -> Result<Option<V>,String> {
+pub fn unseen(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &[Curve],lo: V,hi: V,tol: f64) -> Result<Option<V>,KernelError> {
     unseen_beside(a,domain,b,known,&[],&mut |_| false,&mut |_,_| false,lo,hi,tol)
 }
 
@@ -3509,7 +3515,7 @@ pub fn unseen(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &[Curve],lo: V,
 /// boxes) nothing is clear.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &[Curve],stretches: &[(&Curve,[f64;2])],
-    beside: &mut dyn FnMut(V) -> bool,clear: &mut dyn FnMut(V,f64) -> bool,lo: V,hi: V,tol: f64) -> Result<Option<V>,String> {
+    beside: &mut dyn FnMut(V) -> bool,clear: &mut dyn FnMut(V,f64) -> bool,lo: V,hi: V,tol: f64) -> Result<Option<V>,KernelError> {
     // a cap on the cells asked, far past any face this kernel builds, that a pathology ends at
     const CELLS: usize = 4_000_000;
     let pad = 4.*tol;
@@ -3543,12 +3549,12 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
     while let Some([[u0,u1],[v0,v1]]) = cells.pop() {
         asked += 1;
         if asked > CELLS {
-            return Err(format!("a {} and a {}: the search for where they meet asked {CELLS} cells without settling, not built yet",
-                a.kind(),b.kind()))
+            return Err(KernelError::failed(format!("a {} and a {}: the search for where they meet asked {CELLS} cells without settling, not built yet",
+                a.kind(),b.kind())))
         }
         let bounds = match &carried { Some(k) => Some(k.over([v0,v1])),None => derivative_bounds(a,[v0,v1]) };
         let Some([mu,mv,muu,muv,mvv]) = bounds else {
-            return Err(format!("a {} cannot be searched for where it meets a {}",a.kind(),b.kind()))
+            return Err(KernelError::failed(format!("a {} cannot be searched for where it meets a {}",a.kind(),b.kind())))
         };
         let (hu,hv) = ((u1-u0)/2.,(v1-v0)/2.);
         let mid = [(u0+u1)/2.,(v0+v1)/2.];
@@ -3583,8 +3589,8 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
                 if !near_known(q,spacing) && !clear(q,16.*tol) { return Ok(Some(q)) }
             }
             if reach <= floor {
-                return Err(format!("a {} and a {} come within {:.1e} of each other at [{:.4}, {:.4}, {:.4}] and no meeting was \
-                    found there: whether they touch is not resolved, not built yet",a.kind(),b.kind(),g.abs(),p[0],p[1],p[2]))
+                return Err(KernelError::failed(format!("a {} and a {} come within {:.1e} of each other at [{:.4}, {:.4}, {:.4}] and no meeting was \
+                    found there: whether they touch is not resolved, not built yet",a.kind(),b.kind(),g.abs(),p[0],p[1],p[2])))
             }
         }
         if mu*hu >= mv*hv { cells.push([[mid[0],u1],[v0,v1]]); cells.push([[u0,mid[0]],[v0,v1]]); }

@@ -541,22 +541,22 @@ impl InnerEnvelope {
     /// (`point`), the loop extruded along the plane's normal through `heights` (model units, the
     /// blank's reach along it) and a hair past each way; millimetres, `scale` of them a model unit,
     /// refused naming the sweep `name`.
-    pub fn prism(&self,heights: [f64;2],fit: f64,scale: f64,name: &str) -> Result<crate::topo::Brep,String> {
+    pub fn prism(&self,heights: [f64;2],fit: f64,scale: f64,name: &str) -> Result<crate::topo::Brep,KernelError> {
         let n = self.normal();
         let lift = |p: (f64,f64)| self.world([p.0,p.1]).map(|x| x*scale);
         // one B-spline a piece, from its corner to the next
         let edges = (0..self.pieces.len()).map(|piece| {
             let ends = [self.point(piece,0.),self.point(piece,1.)];
             let (Some(a),Some(b)) = (ends[0],ends[1]) else {
-                return Err(format!("`{name}`: the envelope's piece {piece} has no ends"))
+                return Err(KernelError::failed(format!("`{name}`: the envelope's piece {piece} has no ends")))
             };
             let sweep = |lo: f64,hi: f64,m: usize| -> Vec<(f64,f64)> { (0..=m).map(|j| {
                 let p = self.point(piece,lo+(hi-lo)*j as f64/m as f64).unwrap_or([f64::NAN;2]);
                 (p[0],p[1])
             }).collect() };
             let (poles,knots,_) = crate::cubic::fit_sampled(&sweep,(0.,1.),Some(((a[0],a[1]),(b[0],b[1]))),fit)
-                .ok_or_else(|| format!("`{name}`: the envelope's piece {piece} could not be fitted within \
-                    {:.1e} mm",fit*scale))?;
+                .ok_or_else(|| KernelError::failed(format!("`{name}`: the envelope's piece {piece} could not be fitted within \
+                    {:.1e} mm",fit*scale)))?;
             crate::build::spline_edge(&poles,&knots,&lift)
         }).collect::<Result<Vec<_>,_>>()?;
         let origin = self.world([0.,0.]);

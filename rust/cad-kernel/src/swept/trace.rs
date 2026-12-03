@@ -10,6 +10,7 @@
 //! middles of its sides, for a sheet held to a tolerance and refined where its fit misses:
 //! `Layout`, `Grid`, `marked`). Positions are native millimetres, `scale` of them a model unit;
 //! the contact math runs in model units.
+use crate::KernelError;
 use super::generating::{Chart,PointContactError};
 use crate::util::space::{scale as scaled,distance,lerp,normalised};
 use std::{cell::RefCell,collections::BTreeMap,f64::consts::TAU,fmt,sync::{Arc,Mutex}};
@@ -55,21 +56,24 @@ pub enum TraceError {
     Degenerate(String),
     /// A station traced in the blank has no contact of its own there.
     Missed,
-    Failed(String),
+    Failed(KernelError),
 }
 
 impl fmt::Display for TraceError {
     fn fmt(&self,f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            TraceError::Degenerate(m) | TraceError::Failed(m) => f.write_str(m),
+            TraceError::Degenerate(m) => f.write_str(m),
+            TraceError::Failed(e) => f.write_str(&e.msg),
             TraceError::Missed => f.write_str("no contact of this station lies in the blank"),
         }
     }
 }
 
-impl From<String> for TraceError { fn from(m: String) -> Self { TraceError::Failed(m) } }
-impl From<&str> for TraceError { fn from(m: &str) -> Self { TraceError::Failed(m.into()) } }
+impl From<KernelError> for TraceError { fn from(e: KernelError) -> Self { TraceError::Failed(e) } }
 impl From<TraceError> for String { fn from(e: TraceError) -> String { e.to_string() } }
+impl From<TraceError> for KernelError {
+    fn from(e: TraceError) -> KernelError { match e { TraceError::Failed(e) => e,e => KernelError::failed(e.to_string()) } }
+}
 
 /// A cutter surface point with its outward normal (native millimetres).
 #[derive(Clone,Copy,Debug)]
@@ -310,7 +314,7 @@ struct Walked { out: Vec<Point>,within: f64,outside: f64,last: V,last_s: f64,tau
 impl Walked {
     /// One more point: `tau` moves by the walk length stepped, in the walk's sense from the
     /// anchor, so it keeps its direction through a fold where the walk length turns back.
-    fn push(&mut self,s: f64,f: Found,inside: Inside) -> Result<(),String> {
+    fn push(&mut self,s: f64,f: Found,inside: Inside) -> Result<(),KernelError> {
         let step = distance(self.last,f.position);
         if inside(&[f.position])?[0] { self.outside = 0.; self.within += step; } else { self.outside += step; }
         self.tau += self.sense*(s-self.last_s).abs();
@@ -357,7 +361,7 @@ impl Tracer<'_> {
                     construction needs one contact time per point",sample.position.map(|x| (x*1e4).round()/1e4),
                     sample.normal.map(|x| (x*1e4).round()/1e4))),
                 PointContactError::DegenerateNormal => TraceError::Degenerate(e.to_string()),
-                _ => TraceError::Failed(e.to_string()),
+                _ => TraceError::Failed(KernelError::failed(e.to_string())),
             })?;
         Ok(roots.iter().map(|r| Found {position:scaled(r.contact.position,scale),normal:r.contact.normal,
             time:r.root.time,branch:r.root.branch}).collect())
@@ -423,7 +427,7 @@ impl Tracer<'_> {
                 let near: Vec<(i64,Found)> = (i-8..=i+8).map(|k| roots(k).map(|rs| rs.into_iter().map(move |f| (k,f)).collect::<Vec<_>>()))
                     .collect::<Result<Vec<_>,_>>()?.into_iter().flatten().collect();
                 near.into_iter().min_by(|x,y| ((x.0-i).abs() as f64*h+(x.1.time-time).abs()).total_cmp(&((y.0-i).abs() as f64*h+(y.1.time-time).abs())))
-                    .ok_or("a station beside the blank has no contact near its neighbour's")?
+                    .ok_or_else(|| KernelError::failed("a station beside the blank has no contact near its neighbour's"))?
             }
         };
         // The same root carried from `s0` to `s1`: within a radian of its time, since near a fold
@@ -498,7 +502,7 @@ impl Tracer<'_> {
                                 inside(&[p.found.position])?[0],p.found.position.map(|x| (x*1e3).round()/1e3));
                         }
                     }
-                    return Err("a station's contact curve does not leave the blank".into());
+                    return Err(KernelError::failed("a station's contact curve does not leave the blank").into());
                 }
                 match extent {
                     Extent::Blank => if w.outside >= margin { break },
@@ -508,7 +512,7 @@ impl Tracer<'_> {
                 let on_grid = (s/h-here as f64).abs() < 1e-9;
                 if !w.out.is_empty() && on_grid && (here-a).rem_euclid(period) == 0 && f.branch == anchor.branch
                     && (f.time-anchor.time).abs() < 1e-6 {
-                    return Err("a station's contact curve closes on itself inside the blank".into());
+                    return Err(KernelError::failed("a station's contact curve closes on itself inside the blank").into());
                 }
                 let target = if on_grid { here+dir } else if dir > 0 { (s/h).ceil() as i64 } else { (s/h).floor() as i64 };
                 if let Some(path) = steep(s,f,target as f64*h,0)? {
@@ -665,10 +669,10 @@ impl Tracer<'_> {
         let step = (band.stations[1]-band.stations[0]).max(COLUMN_SPACING*self.unit/band.radius);
         let [mut lo,mut hi] = band.stations;
         while self.reaches(&station_at(lo-station_margin)?)? {
-            lo -= step; if hi-lo > band.limit { return Err("the sheet's band of stations does not leave the blank".into()); }
+            lo -= step; if hi-lo > band.limit { return Err(KernelError::failed("the sheet's band of stations does not leave the blank").into()); }
         }
         while self.reaches(&station_at(hi+station_margin)?)? {
-            hi += step; if hi-lo > band.limit { return Err("the sheet's band of stations does not leave the blank".into()); }
+            hi += step; if hi-lo > band.limit { return Err(KernelError::failed("the sheet's band of stations does not leave the blank").into()); }
         }
         let span = hi-lo+2.*station_margin;
         let columns = ((span*band.radius/(COLUMN_SPACING*self.unit)).ceil() as usize).clamp(24,200);
@@ -687,7 +691,7 @@ impl Tracer<'_> {
             }
         }
         let reached: Vec<usize> = (0..columns).filter(|&c| first[c].is_some()).collect();
-        if reached.is_empty() { return Err("no station of the sheet has a contact in the blank".into()); }
+        if reached.is_empty() { return Err(KernelError::failed("no station of the sheet has a contact in the blank").into()); }
         let reaching: Vec<bool> = first.iter().map(Option::is_some).collect();
         let angles: Vec<f64> = (0..columns).map(|c| angle_of(c as f64)).collect();
         // a lean turns the rows about the band's middle station
@@ -724,8 +728,8 @@ impl Tracer<'_> {
                 .fold((f64::NEG_INFINITY,f64::INFINITY),|(l,h),(a,b)| (l.max(a),h.min(b)));
             let held = in_blank.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&(c,lo,hi)| (l.min(lo-moved(c)),h.max(hi-moved(c))));
             if !(lo_tau < held.0 && hi_tau > held.1) {
-                return Err(format!("a station's contact curve ends inside the blank: the stations reach walk lengths \
-                    {lo_tau:.3} to {hi_tau:.3} where the blank holds contacts from {:.3} to {:.3}",held.0,held.1).into());
+                return Err(KernelError::failed(format!("a station's contact curve ends inside the blank: the stations reach walk lengths \
+                    {lo_tau:.3} to {hi_tau:.3} where the blank holds contacts from {:.3} to {:.3}",held.0,held.1)).into());
             }
             // as many rows as keep them `ROW_SPACING` apart; the curves' ends lie on the trace's grid of
             // walk lengths, four steps a spacing, so a span of whole spacings is one to rounding, and is
@@ -1015,8 +1019,8 @@ impl<'s> Layout<'_,'s> {
         });
         let mut data = Vec::with_capacity(columns);
         for &angle in &grid.columns {
-            let entry = self.station(angle)?.ok_or_else(|| TraceError::Failed(format!(
-                "the sheet's station at {:.4} degrees could not be traced over its rows",angle.to_degrees())))?;
+            let entry = self.station(angle)?.ok_or_else(|| TraceError::Failed(KernelError::failed(format!(
+                "the sheet's station at {:.4} degrees could not be traced over its rows",angle.to_degrees()))))?;
             data.push(self.at(angle,&entry,&grid.rows)?);
         }
         let mut sheet = Sheet {bands:self.bands(grid),points:Vec::new(),normals:Vec::new(),times:Vec::new(),rows,columns,
@@ -1062,9 +1066,9 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
     // the cut's own length: the faces its walk runs over at the band's middle station. A prism's
     // cut stays at unit one: its stations are millimetres along it and its crease's fan is laid
     // when the cutter is read (`CREASE_SCALE`), so its own scale is not yet the cutter's (open)
-    let carrying = |angle: f64| -> Result<Loop,String> {
+    let carrying = |angle: f64| -> Result<Loop,KernelError> {
         cutter.profile(angle)?.into_iter().find(|l| l.index_of(reach.start.face).is_some() && l.index_of(reach.end.face).is_some())
-            .ok_or_else(|| "no section loop carries the profile at a station of the band".to_string())
+            .ok_or_else(|| KernelError::failed("no section loop carries the profile at a station of the band"))
     };
     let walked = carrying(0.5*(reach.stations[0]+reach.stations[1])).and_then(|l| l.walked(&reach)).at(Stage::Reach)?;
     if cutter.revolved() { tracer.unit = walked/REFERENCE_WALK; }
@@ -1085,7 +1089,7 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
     };
     let band = Band {stations:reach.stations,radius:reach.radius,limit:cutter.station_limit()};
     let columns: std::cell::RefCell<Option<((f64,f64),Columns)>> = std::cell::RefCell::new(None);
-    let widened = |placement: Rows| -> Result<(Layout,Sheet),String> {
+    let widened = |placement: Rows| -> Result<(Layout,Sheet),KernelError> {
         // a curve first runs a millimetre out of the blank at unit one
         let (mut margin,mut station_margin) = (unit,(reach.stations[1]-reach.stations[0])*0.15);
         for _ in 0..6 {
@@ -1116,19 +1120,19 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
                     if t < declared[0] || t > declared[1] { late.get_or_insert((t,sheet.points[k])); } else { early += 1; }
                 } }
                 if early == 0 { if let Some((t,p)) = late {
-                    return Err(format!("`{name}`: the sheet, extended past the declared roll, comes back into the blank at {:?} \
+                    return Err(KernelError::failed(format!("`{name}`: the sheet, extended past the declared roll, comes back into the blank at {:?} \
                         (time {:.1} degrees, the roll being {:.1} to {:.1}); it needs trimming at the roll's limits",
-                        p.map(|x| (x*1e4).round()/1e4),t.to_degrees(),declared[0].to_degrees(),declared[1].to_degrees()))
+                        p.map(|x| (x*1e4).round()/1e4),t.to_degrees(),declared[0].to_degrees(),declared[1].to_degrees())))
                 } }
                 (say.stage)(&format!("`{name}`: the sheet's edge is in the blank (first row {}, last row {}, first column {}, last column {} \
                     points); widening its margins",within[0],within[1],within[2],within[3]));
                 margin *= 1.6; station_margin *= 1.6; continue
             }
-            if let Some(fault) = sheet.chart_fault(inside)? { return Err(format!("`{name}`: the sheet is not one regular chart: {fault}")) }
+            if let Some(fault) = sheet.chart_fault(inside)? { return Err(KernelError::failed(format!("`{name}`: the sheet is not one regular chart: {fault}"))) }
             (say.stage)(&format!("`{name}`: sheet {}x{}, one chart{}",sheet.rows,sheet.columns,layout.shear.said(cutter.revolved())));
             return Ok((layout,sheet))
         }
-        Err(format!("`{name}`: the candidate sheet cannot be widened out of the blank"))
+        Err(KernelError::failed(format!("`{name}`: the candidate sheet cannot be widened out of the blank")))
     };
     let mut refused: Option<Refused> = None;
     for placement in [Rows::Walk,Rows::Length] {
@@ -1136,7 +1140,7 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
         if let Some(refusal) = &refused { (say.stage)(&format!("{}; placing the sheet's rows by {by} instead",refusal.message)); }
         let (layout,first) = widened(placement).at(Stage::Sheet)?;
         (say.mark)(Stage::Sheet);
-        let lay = |grid: &Grid| layout.sheet(grid,Withheld::Sides).map_err(String::from);
+        let lay = |grid: &Grid| layout.sheet(grid,Withheld::Sides).map_err(KernelError::from);
         let settled = settle(name,scale,unit,first,&layout.grid,&lay,inside,near,tolerance,&format!("rows by {by}"),say)?;
         match settled {
             Ok((mut fitted,kind)) => {

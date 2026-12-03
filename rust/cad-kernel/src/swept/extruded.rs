@@ -11,6 +11,7 @@
 //! A prism leaned along a rack's slide under its roll (#826, `Screwed`) is read the same way in the
 //! plane square to the observer's axis, and its envelope carried up the helix every section's turns
 //! along rather than extruded (`screwed`).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::build::Seg;
@@ -61,7 +62,7 @@ impl Piece {
         Piece {tool,program:program.to_vec(),kind,run:None}
     }
     /// An edge, with the rolls within `roll` its cut lies on it.
-    fn edge(tool: Cutting,program: &[PlanarStep],kind: Kind,roll: [f64;2]) -> Result<Piece,String> {
+    fn edge(tool: Cutting,program: &[PlanarStep],kind: Kind,roll: [f64;2]) -> Result<Piece,KernelError> {
         let mut piece = Piece::new(tool,program,kind);
         piece.run = run(&piece,roll)?;
         Ok(piece)
@@ -88,14 +89,14 @@ struct Run { start: (f64,bool),end: (f64,bool) }
 
 /// The rolls over which an edge's cut lies on it, within `[a, b]` (degrees): none where it never
 /// does, refused where it does over two stretches.
-fn run(piece: &Piece,[a,b]: [f64;2]) -> Result<Option<Run>,String> {
+fn run(piece: &Piece,[a,b]: [f64;2]) -> Result<Option<Run>,KernelError> {
     let on = |t: f64| piece.fraction(t).is_some_and(|f| (0. ..=1.).contains(&f));
     let rolls: Vec<f64> = (0..=SCAN).map(|k| a+(b-a)*k as f64/SCAN as f64).collect();
     let marks: Vec<bool> = rolls.iter().map(|&t| on(t)).collect();
     let starts: Vec<usize> = (0..marks.len()).filter(|&k| marks[k] && (k == 0 || !marks[k-1])).collect();
     let [first] = starts[..] else {
         if starts.is_empty() { return Ok(None) }
-        return Err("an edge's cut lies on it over two stretches of the roll".into())
+        return Err(KernelError::failed("an edge's cut lies on it over two stretches of the roll"))
     };
     let last = (first..marks.len()).take_while(|&k| marks[k]).last().expect("a mark");
     // the boundary between a roll on the edge and one off it, from the side on it, to the last bit
@@ -323,13 +324,13 @@ const MOST_HELIX_SPANS: usize = 768;
 /// `θ` the section's turn there, interpolated at evenly spaced heights, doubled until a point
 /// `reach` from the axis carried by it stands within `bar` of where the helix carries it — its
 /// knots the heights, and the error read.
-fn helix_fit(helix: &Helix,[lo,hi]: [f64;2],reach: f64,bar: f64) -> Result<(crate::nurbs::BSpline,f64),String> {
+fn helix_fit(helix: &Helix,[lo,hi]: [f64;2],reach: f64,bar: f64) -> Result<(crate::nurbs::BSpline,f64),KernelError> {
     let exact = |s: f64| { let h = lo+(hi-lo)*s; let (sn,cs) = helix.angle(h).dsin_cos(); [cs,sn,h] };
     let mut n = 3;
     loop {
         let t: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
         let mut fit = crate::nurbs::interpolate(&t.iter().map(|&s| exact(s)).collect::<Vec<_>>(),&t,3)
-            .ok_or("the helix could not be interpolated")?;
+            .ok_or_else(|| KernelError::failed("the helix could not be interpolated"))?;
         let reads = HELIX_READS*n;
         let error = (0..=reads).map(|k| {
             let s = k as f64/reads as f64;
@@ -340,7 +341,7 @@ fn helix_fit(helix: &Helix,[lo,hi]: [f64;2],reach: f64,bar: f64) -> Result<(crat
             for k in &mut fit.knots { *k = lo+(hi-lo)**k; }
             return Ok((fit,error))
         }
-        if n >= MOST_HELIX_SPANS { return Err(format!("the helix needs more than {MOST_HELIX_SPANS} spans to keep within {bar:.2e} mm")) }
+        if n >= MOST_HELIX_SPANS { return Err(KernelError::failed(format!("the helix needs more than {MOST_HELIX_SPANS} spans to keep within {bar:.2e} mm"))) }
         n *= 2;
     }
 }
@@ -358,31 +359,31 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
         Along::Helix(helix) => { let q = helix.turn(p,h); frame.at([q[0],q[1],h]) }
     };
     let stations: Vec<f64> = (0..STATIONS).map(|j| extent[0]+(extent[1]-extent[0])*j as f64/(STATIONS-1) as f64).collect();
-    let in_blank = |points: &[P]| -> Result<bool,String> {
+    let in_blank = |points: &[P]| -> Result<bool,KernelError> {
         let lifted: Vec<V> = points.iter().flat_map(|&p| stations.iter().map(move |&h| lift(p,h))).collect();
         Ok(inside(&lifted)?.into_iter().any(|b| b))
     };
     // each piece's stretch of the roll in walk order — an edge's where its cut lies on it, a
     // corner's from where the edge before reaches it to where the edge after leaves it — or why
     // it has none
-    let stretch = |pieces: &[Piece],i: usize| -> Result<[f64;2],String> {
+    let stretch = |pieces: &[Piece],i: usize| -> Result<[f64;2],KernelError> {
         let n = pieces.len();
         match pieces[i].kind {
             Kind::Corner {at,convex} => {
                 let (Some(before),Some(after)) = (pieces[i-1].run,pieces[(i+1)%n].run) else {
-                    return Err(format!("a side of the corner at {at:?} does not cut within the declared roll"))
+                    return Err(KernelError::failed(format!("a side of the corner at {at:?} does not cut within the declared roll")))
                 };
                 if !(before.end.1 && after.start.1) {
-                    return Err(format!("the cut of a side of the corner at {at:?} leaves the declared roll before it reaches the corner"))
+                    return Err(KernelError::failed(format!("the cut of a side of the corner at {at:?} leaves the declared roll before it reaches the corner")))
                 }
                 if !convex {
-                    return Err(format!("the profile's corner at {at:?} is concave: its sides' cuts cross there, which one sheet does \
-                        not follow"))
+                    return Err(KernelError::failed(format!("the profile's corner at {at:?} is concave: its sides' cuts cross there, which one sheet does \
+                        not follow")))
                 }
                 Ok([before.end.0,after.start.0])
             }
             _ => pieces[i].run.map(|r| [r.start.0,r.end.0])
-                .ok_or_else(|| format!("edge {} of the profile does not cut within the declared roll",i/2)),
+                .ok_or_else(|| KernelError::failed(format!("edge {} of the profile does not cut within the declared roll",i/2))),
         }
     };
     // each loop's pieces, edge k then the corner after it
@@ -460,7 +461,7 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
         return Err(refused(Stage::Reach,"the profile's cut leaves the blank only along one edge, so its sheet would close".into()))
     }
     let stretches: Vec<(usize,[f64;2])> = order.iter().map(|&i| stretch(&pieces,i).map(|s| (i,s)))
-        .collect::<Result<_,_>>().map_err(|why| refused(Stage::Reach,why))?;
+        .collect::<Result<_,_>>().map_err(|why| refused(Stage::Reach,why.msg))?;
     (say.stage)(&format!("`{name}`: the profile cuts the blank over {} pieces of its loop in the plane its motion keeps ({:?})",
         order.len(),started.elapsed()));
     (say.mark)(Stage::Reach);
@@ -582,7 +583,7 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
         // axis within an eighth of the bar
         Along::Helix(helix) => {
             let reach = poles.iter().map(|p| (p[0]-helix.centre[0]).dhypot(p[1]-helix.centre[1])).fold(0.,f64::max);
-            let (fit,carried) = helix_fit(&helix,extent,reach,bar/8.).map_err(|why| refused(Stage::Fit,why))?;
+            let (fit,carried) = helix_fit(&helix,extent,reach,bar/8.).map_err(|why| refused(Stage::Fit,why.msg))?;
             let c = helix.centre;
             let poles = poles.iter().map(|&p| fit.poles.iter().map(|&[cs,sn,h]| {
                 let q = [p[0]-c[0],p[1]-c[1]];

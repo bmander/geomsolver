@@ -8,6 +8,7 @@
 //! reversed face's the other way round — which is what lets the volume be read off the loops alone
 //! (`props`). A closed shell uses every edge twice, once each way, except a degenerate edge (a
 //! pole or apex), which its one face uses once.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{include,second,solved,widen,Box3,Curve,Rigid,Surface,Uv,V,EMPTY};
@@ -662,7 +663,7 @@ impl Brep {
     /// material normal has against its surface's `S_u × S_v` — which the reflection turns, and a
     /// surface of revolution's `u` running the other way turns back — follows, its pcurves'
     /// `u` negated where it runs so. Every edge is still used once each way.
-    pub fn reflected(&self,m: &Rigid) -> Result<Brep,String> {
+    pub fn reflected(&self,m: &Rigid) -> Result<Brep,KernelError> {
         let mut b = self.clone();
         for v in &mut b.vertices { v.p = m.point(v.p); }
         for e in &mut b.edges { if let EdgeCurve::Curve(c) = &mut e.curve { *c = c.reflected(m)?; } }
@@ -839,20 +840,20 @@ impl Brep {
             if let EdgeCurve::Curve(_) = &e.curve {
                 for k in 0..2 {
                     let Some((d,held)) = self.vertex_off(e,k,tol) else { continue };
-                    if d > held { return Err(format!("edge {i}: its {} vertex is {d:e} off its curve",["first","last"][k]).into()) }
+                    if d > held { return Err(KernelError::failed(format!("edge {i}: its {} vertex is {d:e} off its curve",["first","last"][k]))) }
                 }
-                if !(e.t[1] > e.t[0]) { return Err(format!("edge {i}: its parameters do not increase").into()) }
+                if !(e.t[1] > e.t[0]) { return Err(KernelError::failed(format!("edge {i}: its parameters do not increase"))) }
             }
         }
         for (fi,f) in self.faces.iter().enumerate() {
-            if f.loops.is_empty() { return Err(format!("face {fi} ({}) has no loop",f.name).into()) }
+            if f.loops.is_empty() { return Err(KernelError::failed(format!("face {fi} ({}) has no loop",f.name))) }
             let settled = settled.get(fi) == Some(&true);
             for (li,l) in f.loops.iter().enumerate() {
-                if l.is_empty() { return Err(format!("face {fi} ({}): loop {li} is empty",f.name).into()) }
+                if l.is_empty() { return Err(KernelError::failed(format!("face {fi} ({}): loop {li} is empty",f.name))) }
                 for (k,c) in l.iter().enumerate() {
                     let next = &l[(k+1)%l.len()];
                     if self.ends(c)[1] != self.ends(next)[0] {
-                        return Err(format!("face {fi} ({}): loop {li} breaks after use {k}",f.name).into())
+                        return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks after use {k}",f.name)))
                     }
                     let u = &mut uses[c.edge as usize];
                     if c.reversed { u.1 += 1 } else { u.0 += 1 }
@@ -880,7 +881,7 @@ impl Brep {
                                 eprintln!("topo:   edge {} {what} over {:?}, its ends {:?}, its pcurve {:?}, used by {users:?}",x.edge,e.t,ends,x.pcurve);
                             }
                         }
-                        return Err(format!("face {fi} ({}): loop {li} breaks in parameters after use {k}: {a:?} to {b:?}",f.name).into())
+                        return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks in parameters after use {k}: {a:?} to {b:?}",f.name)))
                     }
                     let e = &self.edges[c.edge as usize];
                     for (j,on,of) in self.pcurve_readings(f,c) {
@@ -892,19 +893,19 @@ impl Brep {
                                 eprintln!("topo: face {fi} ({}) edge {} ({kind} over {:?}) its {pk} pcurve ends {:?}: at {j}/8 {on:?} against {of:?}",f.surface.kind(),c.edge,e.t,
                                     self.uv_ends(f,c));
                             }
-                            return Err(format!("face {fi} ({}): edge {}'s pcurve is {d:e} off it, at {j}/8 of its {kind}",f.name,c.edge).into())
+                            return Err(KernelError::failed(format!("face {fi} ({}): edge {}'s pcurve is {d:e} off it, at {j}/8 of its {kind}",f.name,c.edge)))
                         }
                     }
                 }
                 if settled { continue }
                 if let Some(area) = self.turned(fi,li,tol) {
-                    return Err(format!("face {fi} ({}): loop {li} turns the wrong way ({area:e} in its parameters)",f.name).into())
+                    return Err(KernelError::failed(format!("face {fi} ({}): loop {li} turns the wrong way ({area:e} in its parameters)",f.name)))
                 }
             }
         }
         for (i,(e,u)) in self.edges.iter().zip(&uses).enumerate() {
             match e.curve {
-                EdgeCurve::Degenerate => if u.0+u.1 != 1 { return Err(format!("degenerate edge {i} used {} times",u.0+u.1).into()) },
+                EdgeCurve::Degenerate => if u.0+u.1 != 1 { return Err(KernelError::failed(format!("degenerate edge {i} used {} times",u.0+u.1))) },
                 EdgeCurve::Curve(_) => if *u != (1,1) {
                     let (kind,says) = if u.0 == u.1 && u.0 > 1 { (super::Kind::NotManifold,NOT_MANIFOLD) } else { (super::Kind::Open,OPEN) };
                     if super::debug() {
@@ -930,7 +931,8 @@ impl Brep {
                     return Err(super::KernelError::new(kind,
                         format!("{says}edge {i} ({}) near {:?} used {} times along and {} against",
                         if let EdgeCurve::Curve(c) = &e.curve { c.kind() } else { "" },
-                        e.point(0.5*(e.t[0]+e.t[1]),&self.vertices).map(|x| (x*1e4).round()/1e4),u.0,u.1)))
+                        e.point(0.5*(e.t[0]+e.t[1]),&self.vertices).map(|x| (x*1e4).round()/1e4),u.0,u.1))
+                        .at(super::Witness::Point(e.point(0.5*(e.t[0]+e.t[1]),&self.vertices))).of(super::About::Edge(i)))
                 }
             }
         }
@@ -943,7 +945,7 @@ impl Brep {
     /// material between them — one along, one against — and the second pair given an edge of its
     /// own. Its ends are then pinches (`pinches`). How many edges it split, or `Err` where four
     /// uses pair no way a solid can (faces meeting tangent there, or material on both sides of one).
-    pub(crate) fn unpinched(&mut self) -> Result<usize,String> {
+    pub(crate) fn unpinched(&mut self) -> Result<usize,KernelError> {
         let uses = self.uses();
         let mut split = 0;
         for e in 0..self.edges.len() {
@@ -953,7 +955,7 @@ impl Brep {
             if along != 2 { continue }
             let t = 0.5*(self.edges[e].t[0]+self.edges[e].t[1]);
             let d = curve.tangent(t);
-            let Some(d) = crate::util::space::normalised(d) else { return Err(format!("edge {e} has no direction")) };
+            let Some(d) = crate::util::space::normalised(d) else { return Err(KernelError::failed(format!("edge {e} has no direction"))) };
             let (a,b) = crate::util::space::across(d);
             // each use's face: the way into it from the edge (left of the use, its material normal
             // up) as an angle about the edge, and whether its material lies on from there
@@ -962,7 +964,7 @@ impl Brep {
                 let face = &self.faces[f];
                 let co = &face.loops[l][c];
                 let uv = co.pcurve.at(t,&self.edges[e],&face.surface,&self.vertices);
-                let Some(n) = face.surface.normal(uv) else { return Err(format!("edge {e}: a face with no normal")) };
+                let Some(n) = face.surface.normal(uv) else { return Err(KernelError::failed(format!("edge {e}: a face with no normal"))) };
                 let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
                 let way = if co.reversed { crate::util::space::scale(d,-1.) } else { d };
                 let into = crate::util::space::cross(n,way);
@@ -974,17 +976,17 @@ impl Brep {
             round.sort_by(|x,y| x.0.total_cmp(&y.0));
             let gap = (0..4).map(|i| { let g = round[(i+1)%4].0-round[i].0; if i == 3 { g+std::f64::consts::TAU } else { g } })
                 .fold(f64::INFINITY,f64::min);
-            if gap < 1e-6 { return Err(format!("edge {e}: faces meeting tangent along it, used twice each way")) }
+            if gap < 1e-6 { return Err(KernelError::failed(format!("edge {e}: faces meeting tangent along it, used twice each way"))) }
             // the material wedges: from a face whose material lies on to the next, which must have
             // it behind
-            let start = (0..4).find(|&i| round[i].1).ok_or(format!("edge {e}: no material beside it"))?;
+            let start = (0..4).find(|&i| round[i].1).ok_or_else(|| KernelError::failed(format!("edge {e}: no material beside it")))?;
             let pairs = [[round[start].2,round[(start+1)%4].2],[round[(start+2)%4].2,round[(start+3)%4].2]];
             let alternate = (0..4).all(|i| round[(start+i)%4].1 == (i % 2 == 0));
             let opposed = pairs.iter().all(|&[x,y]| {
                 let r = |k: usize| { let (f,l,c) = uses[e][k]; self.faces[f].loops[l][c].reversed };
                 r(x) != r(y)
             });
-            if !alternate || !opposed { return Err(format!("edge {e}: four uses that pair no way a solid can")) }
+            if !alternate || !opposed { return Err(KernelError::failed(format!("edge {e}: four uses that pair no way a solid can"))) }
             let twin = self.edges[e].clone();
             self.edges.push(twin);
             let new = (self.edges.len()-1) as u32;

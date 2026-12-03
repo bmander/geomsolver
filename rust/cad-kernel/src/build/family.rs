@@ -14,6 +14,7 @@
 //! the whole section moves rigidly, by one screw or one straight step (`carried`, #243 L6), every
 //! other wall lies on the surface its first rim sweeps under that motion (`M(s)·C(u)`, a `Blend`
 //! of the rim with itself), held alike.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,Uv,V};
@@ -105,10 +106,10 @@ fn creases(loops: &[Vec<Wall>]) -> Vec<usize> {
 /// **The solid a face family's walls bound** (see the module): `loops` the section's loops, the
 /// outer first, each the walls of its edges in walk order; an edge's run at an end no longer than
 /// `vanish` (mm) is vanished there.
-pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<Brep,String> {
-    let first = &loops.first().and_then(|l| l.first()).ok_or("a face family has no walls")?.sheet;
+pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<Brep,KernelError> {
+    let first = &loops.first().and_then(|l| l.first()).ok_or_else(|| KernelError::failed("a face family has no walls"))?.sheet;
     let [a,b] = first.span();
-    if loops.iter().flatten().any(|w| w.sheet.span() != [a,b]) { return Err("a face family's walls run over different intervals".into()) }
+    if loops.iter().flatten().any(|w| w.sheet.span() != [a,b]) { return Err(KernelError::failed("a face family's walls run over different intervals")) }
     let mid = (a+b)/2.;
     // the section's normal at the middle, the walls' frames' axis
     let section = unit(newell(&loop_points(&loops[0],mid)));
@@ -137,7 +138,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     for (li,walls) in loops.iter().enumerate() {
         let m = walls.len();
         let closed = m == 1 && walls[0].sheet.closed;
-        if (m == 1) != closed { return Err("a face family's loop of one edge must run round".into()) }
+        if (m == 1) != closed { return Err(KernelError::failed("a face family's loop of one edge must run round")) }
         // each cut's corners — the ends' and each crease's — those an edge vanished between at an
         // end joined in one vertex
         let mut corner_ids: Vec<Vec<u32>> = Vec::with_capacity(cuts.len());
@@ -223,7 +224,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     // the caps: the start's material toward where the stations go, the end's behind it
     for (e,s,name) in [(0,a,"start"),(1,b,"end")] {
         if rims[0][e].is_empty() {
-            if rims.iter().any(|r| !r[e].is_empty()) { return Err(format!("a face family's section vanishes at its {name} but a hole of it does not")) }
+            if rims.iter().any(|r| !r[e].is_empty()) { return Err(KernelError::failed(format!("a face family's section vanishes at its {name} but a hole of it does not"))) }
             continue
         }
         let pts = loop_points(&loops[0],s);
@@ -282,20 +283,20 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
 /// Its walls run in walk order, each from its corner to the next's: one round wall alone running
 /// round, or two or more walls, none running round. Refused where the section does not come back
 /// to itself.
-pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,String> {
+pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
     let m = loop_.len();
     let alone = m == 1 && loop_[0].sheet.closed && matches!(loop_[0].sheet.run,Run::Round);
     if !(alone || m >= 2 && loop_.iter().all(|w| !w.sheet.closed)) {
-        return Err("a ring of a face family is one round wall, or a loop of walls none of which runs round".into())
+        return Err(KernelError::failed("a ring of a face family is one round wall, or a loop of walls none of which runs round"))
     }
     let walls: Vec<Wall> = loop_.iter().map(|w| Wall {sheet:Arc::new(Sheet {ring:true,..(*w.sheet).clone()}),name:w.name.clone()}).collect();
     let sheets: Vec<&Arc<Sheet>> = walls.iter().map(|w| &w.sheet).collect();
     let [a,b] = sheets[0].span();
-    if sheets.iter().any(|sh| sh.span() != [a,b]) { return Err("a face family's walls run over different intervals".into()) }
+    if sheets.iter().any(|sh| sh.span() != [a,b]) { return Err(KernelError::failed("a face family's walls run over different intervals")) }
     for &sheet in &sheets {
         let size = rim_length(sheet,a);
         if (0..=4).any(|j| distance(sheet.rim(j as f64/4.,a).0,sheet.rim(j as f64/4.,b).0) > AGREE*size) {
-            return Err("a face family's section does not come back to itself".into())
+            return Err(KernelError::failed("a face family's section does not come back to itself"))
         }
     }
     let m2 = 0.5*(a+b);
@@ -616,7 +617,7 @@ pub struct Family { pub spans: Vec<[f64;2]>,pub at: Vec<[f64;6]>,pub vanish: f64
 pub struct FamilyWall { pub name: String,pub run: crate::family::Run,pub closed: bool,pub nodes: Vec<Vec<f64>> }
 
 /// A family's walls, each loop's, every sheet over the family's one set of stations.
-pub(crate) fn walls(f: &Family) -> Result<Vec<Vec<Wall>>,String> {
+pub(crate) fn walls(f: &Family) -> Result<Vec<Vec<Wall>>,KernelError> {
     use crate::family::{Sheet,Stations,Wall};
     let stations = std::sync::Arc::new(Stations::new(f.spans.clone(),f.at.clone())?);
     f.loops.iter().map(|l| l.iter().map(|w| Ok(Wall {
@@ -627,9 +628,9 @@ pub(crate) fn walls(f: &Family) -> Result<Vec<Vec<Wall>>,String> {
 /// The solid a family's walls bound, with its end caps (`family::family`), or, where its section
 /// comes back to itself, closed on itself with none (`family::ring`, a ball's tube along a closed
 /// path).
-pub(crate) fn family_solid(f: &Family,ring: bool) -> Result<Brep,String> {
+pub(crate) fn family_solid(f: &Family,ring: bool) -> Result<Brep,KernelError> {
     let walls = walls(f)?;
     if !ring { return family(&walls,f.vanish,f.carry) }
-    let [w] = &walls[..] else { return Err("a ring of a face family is one loop".into()) };
+    let [w] = &walls[..] else { return Err(KernelError::failed("a ring of a face family is one loop")) };
     self::ring(w)
 }

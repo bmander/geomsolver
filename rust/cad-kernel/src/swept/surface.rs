@@ -2,6 +2,7 @@
 //! conic's arc) turned about an axis over a span, its points and their derivatives exact, its rings
 //! and their contact under a twist in closed form (`RingFrame`), and its signed support equation.
 //! The solver reads one off a drawing; nothing here knows how it was drawn.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::contact::{self,Contact,RingFrame,SurfacePoint,Sinusoid};
@@ -145,10 +146,10 @@ impl RevolvedSurface {
 
     /// The surface over an angular span of its revolution (radians from its chart's start), as a
     /// declaration's `from:`/`to:` restricts it (#212).
-    pub fn spanned(&self,span: [f64;2]) -> Result<Self,String> {
+    pub fn spanned(&self,span: [f64;2]) -> Result<Self,KernelError> {
         let sweep = self.sweep.abs();
         if !span.iter().all(|v| v.is_finite()) || span[0] < 0. || span[0] >= span[1] || span[1] > sweep {
-            return Err("a surface needs increasing angular bounds within its source sweep".into());
+            return Err(KernelError::failed("a surface needs increasing angular bounds within its source sweep"));
         }
         Ok(Self {v_domain:span.map(|a| a/sweep),..self.clone()})
     }
@@ -412,7 +413,7 @@ fn phase(angle: f64,sweep: f64) -> f64 {
 }
 
 impl RevolvedSurface {
-    pub fn projector(&self) -> Result<SurfaceProjector,String> {
+    pub fn projector(&self) -> Result<SurfaceProjector,KernelError> {
         let perp = |p: V| sub(p,scale(self.axis,dot(p,self.axis)));
         let candidates = match self.meridian {
             Meridian::Line {start,delta} => vec![sub(start,self.origin),delta],
@@ -421,7 +422,7 @@ impl RevolvedSurface {
         };
         let radial = candidates.iter().map(|&p| perp(p))
             .find(|&p| length(p) > 1e-12*candidates.iter().map(|&p| length(p)).fold(0.,f64::max))
-            .ok_or("a surface on its axis has no regular meridian")?;
+            .ok_or_else(|| KernelError::failed("a surface on its axis has no regular meridian"))?;
         let radial = scale(radial,1./length(radial));
         let coords = |p: V| [dot(p,radial),dot(p,self.axis)];
         let section = match self.meridian {
@@ -430,11 +431,11 @@ impl RevolvedSurface {
                 let delta = coords(delta);
                 let length = delta[0].dhypot(delta[1]);
                 if !length.is_finite() || length == 0. {
-                    return Err("a boundary meridian needs a nondegenerate line".into());
+                    return Err(KernelError::failed("a boundary meridian needs a nondegenerate line"));
                 }
                 let rmin = start[0].min(start[0]+delta[0]);
                 if rmin < -1e-12*length || start[0].max(start[0]+delta[0]) <= 0. {
-                    return Err("a boundary meridian must stay on one side of its axis".into());
+                    return Err(KernelError::failed("a boundary meridian must stay on one side of its axis"));
                 }
                 Section::Line {start,delta,length}
             }
@@ -444,7 +445,7 @@ impl RevolvedSurface {
                 let radius = a[0].dhypot(a[1]);
                 let det = a[0]*b[1]-a[1]*b[0];
                 if !radius.is_finite() || radius <= 0. || det == 0. {
-                    return Err("a boundary meridian needs a regular circle".into());
+                    return Err(KernelError::failed("a boundary meridian needs a regular circle"));
                 }
                 let r = |t: f64| center[0]+a[0]*t.dcos()+b[0]*t.dsin();
                 let mut rmin = r(0.).min(r(sweep));
@@ -453,7 +454,7 @@ impl RevolvedSurface {
                     if t <= sweep { rmin = rmin.min(r(t)); }
                 }
                 if rmin < -1e-12*radius {
-                    return Err("a boundary meridian must stay on one side of its axis".into());
+                    return Err(KernelError::failed("a boundary meridian must stay on one side of its axis"));
                 }
                 Section::Circle {center,a,b,radius,sweep,orientation:-det.signum()}
             }
@@ -461,7 +462,7 @@ impl RevolvedSurface {
                 let at = |p: V| coords(sub(p,self.origin));
                 let (a,m,b) = (at(a),at(m),at(b));
                 if a[0].min(m[0]).min(b[0]) < -1e-12*a[0].abs().max(b[0].abs()) {
-                    return Err("a boundary meridian must stay on one side of its axis".into());
+                    return Err(KernelError::failed("a boundary meridian must stay on one side of its axis"));
                 }
                 Section::Conic {seg:crate::planar::Seg::Conic {a,m,b,w}}
             }
@@ -530,28 +531,28 @@ impl RevolvedSurface {
     /// quadratic; return every root on the finite source edge, in parameter order.
     /// This is an exact geometric section, independent of any gear convention.
     pub fn line_on_sphere(&self, center: V, radius: f64, v: f64)
-        -> Result<Vec<SurfacePoint>,String> {
+        -> Result<Vec<SurfacePoint>,KernelError> {
         if !matches!(self.meridian,Meridian::Line {..}) {
-            return Err("a line/sphere section requires a straight meridian".into());
+            return Err(KernelError::failed("a line/sphere section requires a straight meridian"));
         }
         if !radius.is_finite() || radius <= 0. || !center.iter().all(|x| x.is_finite()) {
-            return Err("a sphere section needs a finite center and positive radius".into());
+            return Err(KernelError::failed("a sphere section needs a finite center and positive radius"));
         }
-        let start = self.at(0.,v).map_err(|e| format!("invalid section: {e:?}"))?;
-        let end = self.at(1.,v).map_err(|e| format!("invalid section: {e:?}"))?;
+        let start = self.at(0.,v).map_err(|e| KernelError::failed(format!("invalid section: {e:?}")))?;
+        let end = self.at(1.,v).map_err(|e| KernelError::failed(format!("invalid section: {e:?}")))?;
         let q = sub(start.position,center);
         let d = sub(end.position,start.position);
         let size = length(q).max(length(d)).max(radius);
         let q = scale(q,1./size); let d = scale(d,1./size); let r = radius/size;
         let a = dot(d,d); let b = dot(q,d); let c = dot(q,q)-r*r;
-        if !a.is_finite() || a <= 0. { return Err("a line section needs a regular meridian".into()); }
+        if !a.is_finite() || a <= 0. { return Err(KernelError::failed("a line section needs a regular meridian")); }
         let disc = b*b-a*c;
-        if !disc.is_finite() { return Err("a sphere section overflowed".into()); }
+        if !disc.is_finite() { return Err(KernelError::failed("a sphere section overflowed")); }
         if disc < 0. { return Ok(vec![]); }
         let k = -b-disc.sqrt().copysign(b);
         let mut roots = if disc == 0. { vec![-b/a] } else { vec![k/a,c/k] };
         roots.sort_by(f64::total_cmp);
         roots.retain(|&u| (0. ..=1.).contains(&u));
-        roots.into_iter().map(|u| self.at(u,v).map_err(|e| format!("invalid section: {e:?}"))).collect()
+        roots.into_iter().map(|u| self.at(u,v).map_err(|e| KernelError::failed(format!("invalid section: {e:?}")))).collect()
     }
 }

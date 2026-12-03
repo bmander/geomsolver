@@ -65,7 +65,8 @@ impl From<Refusal> for KernelError {
     fn from(r: Refusal) -> KernelError {
         let kind = match r.why { Why::Open => Kind::Open,Why::NotManifold => Kind::NotManifold,
             Why::Unsupported => Kind::Refused,Why::Malformed | Why::Empty | Why::Unsound => Kind::Failed };
-        KernelError::new(kind,r.to_string())
+        let e = KernelError::new(kind,r.to_string());
+        match r.entity { Some(n) => e.of(crate::About::Entity(n)),None => e }
     }
 }
 

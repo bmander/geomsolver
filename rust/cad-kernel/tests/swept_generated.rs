@@ -168,7 +168,7 @@ fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_ne
     let ring = Reach::Turned {o:[0.;3],z,inner:39.87,r:52.16,span};
     match cad_kernel::swept::generated::candidates(&thread,&path,ROLL,&ring,tol) {
         Err(cad_kernel::swept::closed::Unbuilt::Failed(why)) =>
-            assert!(why.starts_with("the thread's face 0 touches at no instant"),"refused otherwise: {why}"),
+            assert!(why.msg.starts_with("the thread's face 0 touches at no instant"),"refused otherwise: {why}"),
         Err(why) => panic!("refused otherwise: {why:?}"),
         Ok(found) => panic!("not refused: {}",found.map_or("not the road's".into(),|f| format!("{} candidates",f.candidates.len()))),
     }

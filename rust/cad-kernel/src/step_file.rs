@@ -25,6 +25,7 @@
 //! from its start on one core, and that parse's answer (an error, or the entities where a cut
 //! was wrong) is the answer. Every instance number must be defined once and every `#` reference
 //! resolve.
+use crate::{About,KernelError,Kind};
 use std::collections::BTreeMap;
 
 /// A parameter of an entity, borrowing the text it was read from.
@@ -159,6 +160,15 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// A text not read, as the kernel's error: refused (`Kind::Refused`) where it uses what the reader
+/// does not read yet, else failed; about its instance where it names one; its words as said.
+impl From<Error> for KernelError {
+    fn from(e: Error) -> KernelError {
+        let k = KernelError::new(if e.unsupported { Kind::Refused } else { Kind::Failed },e.to_string()).during("parse");
+        match e.entity { Some(n) => k.of(About::Entity(n)),None => k }
+    }
+}
 
 type Parsed<T> = Result<T,Error>;
 
@@ -505,8 +515,8 @@ pub struct File<'a> { pub entities: Vec<Entity<'a>>,pub header: Header<'a>,index
 
 impl<'a> File<'a> {
     /// Parse `text`; `lap` is told each phase as it ends (for a caller timing them).
-    pub(crate) fn parse(text: &'a str,lap: &dyn Fn(&str)) -> Result<File<'a>,String> {
-        File::read(text,crate::util::par::threads()*4,lap).map_err(|e| e.to_string())
+    pub(crate) fn parse(text: &'a str,lap: &dyn Fn(&str)) -> Result<File<'a>,KernelError> {
+        File::read(text,crate::util::par::threads()*4,lap).map_err(KernelError::from)
     }
     /// Parse `text`, its data section cut into `runs` runs (the answer is the same for any), the
     /// error saying where.
@@ -555,11 +565,11 @@ impl<'a> File<'a> {
     /// The entity `#r`, where the file defines it.
     pub fn find(&self,r: u32) -> Option<&Entity<'a>> { self.slot(r).map(|k| &self.entities[k]) }
     /// The simple entity `r` refers to, of one of `kinds`: its kind and parameters.
-    pub(crate) fn of(&self,r: Option<u32>,kinds: &[&str],what: &str) -> Result<(&'a str,&[Value<'a>]),String> {
-        let r = r.ok_or_else(|| format!("{what}: a reference expected"))?;
+    pub(crate) fn of(&self,r: Option<u32>,kinds: &[&str],what: &str) -> Result<(&'a str,&[Value<'a>]),KernelError> {
+        let r = r.ok_or_else(|| KernelError::failed(format!("{what}: a reference expected")))?;
         let e = self.get(r);
         match e.simple() { Some((name,values)) if kinds.contains(&name) => Ok((name,values)),
-            _ => Err(format!("{what}: #{r} is {}, not {}",e.kinds(),kinds.join(" or "))) }
+            _ => Err(KernelError::failed(format!("{what}: #{r} is {}, not {}",e.kinds(),kinds.join(" or ")))) }
     }
     /// How many entities are, or have a part that is, `name`.
     pub(crate) fn count(&self,name: &str) -> usize { self.entities.iter().filter(|e| e.is(name)).count() }

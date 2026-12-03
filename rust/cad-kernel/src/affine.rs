@@ -4,6 +4,7 @@
 //! written so (`Surface::mapped`, `Curve::mapped`); anything else is wrapped (`Mapped`,
 //! `MappedCurve`), measured in space (its foot in the true metric) and met in its preimage, where
 //! the closed forms are (`ssi::intersect`, `query::curve_surface`).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{conjugate_bounds,hull,Box3,Carry,Curve,Frame,Rigid,Surface,Traced,Uv,V};
@@ -25,18 +26,18 @@ impl Affine {
     pub const IDENTITY: Affine = Affine {m:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],t:[0.;3]};
     /// Refused where it is not finite or not invertible (its determinant nothing against its
     /// columns' sizes).
-    pub fn new(m: [[f64;3];3],t: V) -> Result<Affine,String> {
-        if !(m.iter().flatten().chain(&t).all(|x| x.is_finite())) { return Err("an affine map with an entry not finite".into()) }
+    pub fn new(m: [[f64;3];3],t: V) -> Result<Affine,KernelError> {
+        if !(m.iter().flatten().chain(&t).all(|x| x.is_finite())) { return Err(KernelError::failed("an affine map with an entry not finite")) }
         let a = Affine {m,t};
         let size = (0..3).map(|j| norm(a.column(j))).product::<f64>();
-        if !(a.det().abs() > 1e-12*size) { return Err(format!("an affine map that is not invertible: {m:?}")) }
+        if !(a.det().abs() > 1e-12*size) { return Err(KernelError::failed(format!("an affine map that is not invertible: {m:?}"))) }
         Ok(a)
     }
     /// The rigid motion as an affine map.
     pub fn of_rigid(r: &Rigid) -> Affine { Affine {m:r.r,t:r.t} }
     /// The stretch by `s[k]` along each of `f`'s axes about its origin (a ball's frame stretched
     /// into an ellipsoid's).
-    pub fn stretch(f: &Frame,s: [f64;3]) -> Result<Affine,String> {
+    pub fn stretch(f: &Frame,s: [f64;3]) -> Result<Affine,KernelError> {
         let m = outer(&[f.x,f.y,f.z],&s);
         let lin = Affine {m,t:[0.;3]};
         Affine::new(m,sub(f.o,lin.vector(f.o)))

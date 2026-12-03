@@ -5,6 +5,7 @@
 //! write circles, fillets and blends as. Without weights nothing here divides, so a polynomial
 //! spline reads the same bits it always did. Positive weights keep a span within its poles' hull,
 //! so every bound read off the poles holds for both.
+use crate::KernelError;
 use super::geom::{around,Frame,V};
 
 /// The greatest degree evaluated (on the stack): OCCT's own bound.
@@ -64,18 +65,18 @@ fn quotient(a: [V;3],w: [f64;3]) -> [V;3] {
 impl BSpline {
     /// A curve from its parts, refused unless its knots are non-decreasing and one more than its
     /// poles and degree.
-    pub fn new(degree: usize,knots: Vec<f64>,poles: Vec<V>) -> Result<BSpline,String> {
+    pub fn new(degree: usize,knots: Vec<f64>,poles: Vec<V>) -> Result<BSpline,KernelError> {
         if degree == 0 || degree > MAX_DEGREE || poles.len() <= degree || knots.len() != poles.len()+degree+1
             || knots.windows(2).any(|w| !(w[1] >= w[0])) || !(knots[degree] < knots[poles.len()]) {
-            return Err(format!("a B-spline needs a degree from 1 to {MAX_DEGREE}, more poles than its degree and non-decreasing knots, one more than both"))
+            return Err(KernelError::failed(format!("a B-spline needs a degree from 1 to {MAX_DEGREE}, more poles than its degree and non-decreasing knots, one more than both")))
         }
         Ok(BSpline {degree,knots,poles,weights:None,periodic:false})
     }
     /// A rational curve from its parts, refused as `new` refuses and unless each pole has a finite
     /// positive weight.
-    pub fn rational(degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Vec<f64>) -> Result<BSpline,String> {
+    pub fn rational(degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Vec<f64>) -> Result<BSpline,KernelError> {
         let s = BSpline::new(degree,knots,poles)?;
-        if !weighs(&weights,s.poles.len()) { return Err("a rational B-spline needs a finite positive weight for each pole".into()) }
+        if !weighs(&weights,s.poles.len()) { return Err(KernelError::failed("a rational B-spline needs a finite positive weight for each pole")) }
         Ok(BSpline {weights:Some(weights),..s})
     }
     pub fn is_rational(&self) -> bool { self.weights.is_some() }
@@ -857,15 +858,15 @@ impl Net {
     /// Refused unless its degrees are from 1 to `MAX_DEGREE`, its net is a grid with more poles each
     /// way than its degree, its knots are non-decreasing and one more than both, and a rational
     /// one's weights are a grid alike, each finite and positive.
-    pub fn check(&self) -> Result<(),String> {
+    pub fn check(&self) -> Result<(),KernelError> {
         let (nu,nv) = (self.poles.len(),self.poles.first().map_or(0,Vec::len));
         let knots = |k: &[f64],d: usize,n: usize| k.len() == n+d+1 && k.windows(2).all(|w| w[1] >= w[0]) && k[d] < k[n];
         if self.du == 0 || self.dv == 0 || self.du > MAX_DEGREE || self.dv > MAX_DEGREE || nu <= self.du || nv <= self.dv
             || self.poles.iter().any(|r| r.len() != nv) || !knots(&self.uknots,self.du,nu) || !knots(&self.vknots,self.dv,nv) {
-            return Err("a B-spline surface whose net and knots do not agree".into())
+            return Err(KernelError::failed("a B-spline surface whose net and knots do not agree"))
         }
         if let Some(w) = &self.weights {
-            if w.len() != nu || w.iter().any(|r| !weighs(r,nv)) { return Err("a rational B-spline surface needs a finite positive weight for each pole".into()) }
+            if w.len() != nu || w.iter().any(|r| !weighs(r,nv)) { return Err(KernelError::failed("a rational B-spline surface needs a finite positive weight for each pole")) }
         }
         Ok(())
     }
@@ -1309,9 +1310,9 @@ impl BSpline {
     /// homogeneous coordinates. Split into its Bézier pieces (`insert`), each piece raised by the
     /// Bernstein identity, and each inner knot taken out again (`remove`) as often as it went in,
     /// which the raised curve's continuity there makes exact. Refused past `MAX_DEGREE`.
-    pub fn elevated(&self,by: usize) -> Result<BSpline,String> {
+    pub fn elevated(&self,by: usize) -> Result<BSpline,KernelError> {
         if by == 0 { return Ok(self.clone()) }
-        if self.degree+by > MAX_DEGREE { return Err(format!("a B-spline raised past degree {MAX_DEGREE}")) }
+        if self.degree+by > MAX_DEGREE { return Err(KernelError::failed(format!("a B-spline raised past degree {MAX_DEGREE}"))) }
         let c = self.segment(self.domain());
         let (knots,h) = elevate(&c.knots,&c.lifted(),c.degree,by);
         Ok(BSpline {degree:c.degree+by,periodic:self.periodic,..c.dropped(knots,h)})
@@ -1393,14 +1394,14 @@ fn remove<const N: usize>(knots: &mut Vec<f64>,poles: &mut Vec<Vec<[f64;N]>>,p: 
 /// the patch's net is the three nets' sum, and its boundary rows the curves' own poles. Refused
 /// where a curve is rational (a sum of rational curves is no NURBS on their weights) or the loop
 /// does not close within `geom::tolerance` of its poles' box.
-pub fn coons(edges: [&BSpline;4]) -> Result<Net,String> {
-    if edges.iter().any(|c| c.is_rational()) { return Err("no Coons patch of rational curves".into()) }
+pub fn coons(edges: [&BSpline;4]) -> Result<Net,KernelError> {
+    if edges.iter().any(|c| c.is_rational()) { return Err(KernelError::failed("no Coons patch of rational curves")) }
     // each clamped, so its end poles are its ends
     let edges = edges.map(|c| c.segment(c.domain()));
     let last = |c: &BSpline| c.poles[c.poles.len()-1];
     let tol = super::geom::tolerance(super::geom::diagonal(super::geom::hull(edges.iter().flat_map(|c| c.poles.iter().copied()))));
     if let Some(k) = (0..4).position(|k| crate::util::space::distance(last(&edges[k]),edges[(k+1)%4].poles[0]) > tol) {
-        return Err(format!("no Coons patch of curves whose loop is open: curve {k} ends where curve {} does not start",(k+1)%4))
+        return Err(KernelError::failed(format!("no Coons patch of curves whose loop is open: curve {k} ends where curve {} does not start",(k+1)%4)))
     }
     let unit = [0.,1.];
     let (c0,c2) = compatible(&edges[0].over(unit),&edges[2].reversed().over(unit))?;
@@ -1425,7 +1426,7 @@ pub fn coons(edges: [&BSpline;4]) -> Result<Net,String> {
 
 /// Two curves over one domain made one space: the lower raised to the other's degree, and each
 /// given every inner knot of the other as many times as the other has it.
-pub(crate) fn compatible(a: &BSpline,b: &BSpline) -> Result<(BSpline,BSpline),String> {
+pub(crate) fn compatible(a: &BSpline,b: &BSpline) -> Result<(BSpline,BSpline),KernelError> {
     let p = a.degree.max(b.degree);
     let (a,b) = (a.elevated(p-a.degree)?,b.elevated(p-b.degree)?);
     // each lifted once, given every inner knot of the other it lacks, and dropped once

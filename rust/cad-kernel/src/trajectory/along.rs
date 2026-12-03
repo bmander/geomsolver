@@ -52,7 +52,7 @@ impl Guide for BSpline {
     fn jet(&self,u: f64,third: bool) -> Result<[V3;4],KernelError> {
         let (x,d,dd) = self.d2(u);
         let ddd = if third {
-            self.hodograph().ok_or("a rational or constant curve's third derivative is not read")?.d2(u).2
+            self.hodograph().ok_or_else(|| KernelError::failed("a rational or constant curve's third derivative is not read"))?.d2(u).2
         } else { [0.;3] };
         Ok([x,d,dd,ddd])
     }

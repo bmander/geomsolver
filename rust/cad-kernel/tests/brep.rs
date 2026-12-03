@@ -2285,7 +2285,7 @@ fn a_cylinders_rim_rounded_to_its_own_radius_is_a_dome() {
     // the ball reaches past a cylinder 4 high
     let short = prism(&disc([0.;3],[0.,0.,1.],5.),0.,4.).unwrap();
     let why = roll(&short,[0.,5.,4.],5.,1e-9*short.size()).unwrap_err();
-    assert!(why.contains("larger than"),"{why}");
+    assert!(why.msg.contains("larger than"),"{why}");
 }
 
 /// `b` with the edges through `ats` rounded to `r` in turn by `fillet::roll`: each piece cut off a
@@ -2478,11 +2478,11 @@ fn a_tilted_rim_chamfered_to_its_cylinders_radius_closes_onto_the_axis() {
     // a bore of radius 1 down the top's middle: the top holds its rim inside the loop
     let holed = combined(&prism(&disc([0.;3],[0.,0.,1.],5.),0.,10.).unwrap(),&rod([0.;3],1.,[6.,11.]),Op::Cut,0.).unwrap();
     let why = flat_along(&holed,[0.,5.,10.],[5.,5.],None,tol).unwrap_err();
-    assert!(why.contains("holds another edge"),"{why}");
+    assert!(why.msg.contains("holds another edge"),"{why}");
     // a leg past the radius: no point of the top stands that far in from the side
     let cylinder = prism(&disc([0.;3],[0.,0.,1.],5.),0.,10.).unwrap();
     let why = flat_along(&cylinder,[0.,5.,10.],[6.,6.],None,tol).unwrap_err();
-    assert!(why.contains("wider than"),"{why}");
+    assert!(why.msg.contains("wider than"),"{why}");
 }
 
 /// A hemisphere of radius 5 on its base, the rim chamfered 5 across the base and 3 up the sphere:
@@ -3997,5 +3997,5 @@ fn a_nearly_flat_ridge_is_rounded_by_a_ball_wide_enough() {
     close(total_area(&out),2.*section+6.*(18.+8./a.cos()-2.*r*a.tan()+2.*r*a));
     let (block,ridge) = roof(1e-7);
     let e = cad_kernel::fillet::roll(&block,[4.,ridge,3.],1.,cad_kernel::geom::tolerance(block.size())).unwrap_err();
-    assert!(e.contains("too nearly flat"),"{e}");
+    assert!(e.msg.contains("too nearly flat"),"{e}");
 }

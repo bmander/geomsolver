@@ -4,6 +4,7 @@
 //! (`settle`), and cut into the faces of the tool that made it (`Fitted::named`). How the contacts
 //! were found is the caller's: traced by the solver for the generating class, the characteristic
 //! carried for a constant twist (`helical`). A refusal says the stage it was met at (`Refused`).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::geom::Surface;
@@ -27,6 +28,16 @@ impl Refused {
     pub(crate) fn at(stage: Stage,message: impl Into<String>) -> Refused { Refused {stage,witness:None,message:message.into()} }
 }
 
+/// A sheet refused, as the kernel's error: its words as said, its point the witness and its stage
+/// the phase.
+impl From<Refused> for crate::KernelError {
+    fn from(r: Refused) -> crate::KernelError {
+        let phase = match r.stage { Stage::Reach => "reach",Stage::Sheet => "sheet",Stage::Fit => "fit",Stage::Withheld => "withheld" };
+        let e = crate::KernelError::failed(r.message).during(phase);
+        match r.witness { Some(p) => e.at(crate::Witness::Point(p)),None => e }
+    }
+}
+
 /// A result's error as a refusal at a stage.
 pub(crate) trait AtStage<T> {
     fn at(self,stage: Stage) -> Result<T,Refused>;
@@ -40,7 +51,7 @@ impl<T,E: Into<String>> AtStage<T> for Result<T,E> {
 pub struct Say<'a> { pub stage: &'a (dyn Fn(&str)+Sync),pub mark: &'a (dyn Fn(Stage)+Sync) }
 
 /// Whether points lie inside the blank, in native millimetres.
-pub type Inside<'a> = &'a (dyn Fn(&[V]) -> Result<Vec<bool>,String>+Sync);
+pub type Inside<'a> = &'a (dyn Fn(&[V]) -> Result<Vec<bool>,KernelError>+Sync);
 
 /// A sheet band's face where the stations do not say (#212).
 pub const UNNAMED: u32 = u32::MAX;
@@ -83,7 +94,7 @@ impl Sheet {
     /// outside the blank are the margin that carries the sheet's edge out, and bound nothing;
     /// a fault there that disturbs the fit inside is the fit contract's to find. The first
     /// violation, where it is.
-    pub fn chart_fault(&self,inside: Inside) -> Result<Option<String>,String> {
+    pub fn chart_fault(&self,inside: Inside) -> Result<Option<String>,KernelError> {
         let within = inside(&self.points)?;
         let mut faults = Vec::new();
         for c in 0..self.columns {
@@ -238,9 +249,9 @@ impl Tolerance {
     /// could stand in the kernel's own tolerance band rather than on one side of the surface.
     pub(crate) const LEAST_PROBE: f64 = 0.002;
 
-    pub fn new(millimetres: f64) -> Result<Tolerance,String> {
+    pub fn new(millimetres: f64) -> Result<Tolerance,KernelError> {
         if millimetres.is_finite() && millimetres > 0. { Ok(Tolerance {millimetres}) }
-        else { Err(format!("an export tolerance must be a positive length, not {millimetres} mm")) }
+        else { Err(KernelError::failed(format!("an export tolerance must be a positive length, not {millimetres} mm"))) }
     }
 
     /// How far a fitted sheet may pass from any withheld contact.
@@ -298,7 +309,7 @@ impl Fitted {
     /// columns, closing on itself (`build::grid_sheet`, #684 N). `closed`: the sheet's last row is
     /// its first, as a sheet along a characteristic that closes on itself is, and its last band
     /// closes on its first's edges (#684 W).
-    pub(crate) fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> String,around: Option<usize>,closed: bool) -> Result<Brep,String> {
+    pub(crate) fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> String,around: Option<usize>,closed: bool) -> Result<Brep,KernelError> {
         let bands = &self.sheet.bands;
         let Some(Surface::BSpline(_,net)) = self.face.faces.first().map(|f| &f.surface) else { return Ok(self.face.clone()) };
         if bands.len() < 2 && around.is_none() && !closed {
@@ -310,7 +321,7 @@ impl Fitted {
         let mut us = vec![a];
         if bands.len() > 1 {
             let (tu,_) = crate::nurbs::net_parameters(&self.sheet.points,self.sheet.rows,self.sheet.columns,kind)
-                .ok_or("the sheet's rows have no parameters")?;
+                .ok_or_else(|| KernelError::failed("the sheet's rows have no parameters"))?;
             us.extend(bands[1..].iter().map(|b| a+(z-a)*tu[b.0]));
         }
         us.push(z);
@@ -328,7 +339,7 @@ const SIDES: [(usize,bool);4] = [(1,false),(0,true),(1,true),(0,false)];
 
 /// The points of a sheet face's edges in the blank, with the side each is on (`SIDES`): each edge
 /// read at `EDGE_READS` points a span of the most `nodes` an edge of the grid has.
-fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V)>,String> {
+fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V)>,KernelError> {
     let n = EDGE_READS*nodes.max(2);
     let points: Vec<(usize,V)> = face.edges.iter().enumerate().flat_map(|(side,e)| (0..=n).map(move |k| {
         (side,e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64,&face.vertices))
@@ -346,7 +357,7 @@ fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V
 /// `allowance` of the blank's surface: what it bounds there in place of the corner's own sweep.
 /// Otherwise the sheet is left as it is.
 pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),allowance: f64,say: &Say)
-    -> Result<(),String> {
+    -> Result<(),KernelError> {
     let nodes = fitted.sheet.rows.max(fitted.sheet.columns);
     let within = edge_in_blank(&fitted.face,nodes,inside)?;
     if within.is_empty() { return Ok(()) }
@@ -392,14 +403,14 @@ pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dy
         // them (`u`) in the first or the last
         let count = fitted.faces.faces.len();
         let nets: Vec<(crate::nurbs::Net,String)> = fitted.faces.faces.iter().enumerate().map(|(i,f)| {
-            let Surface::BSpline(_,band) = &f.surface else { return Err("a sheet's face is not a B-spline".to_string()) };
+            let Surface::BSpline(_,band) = &f.surface else { return Err(KernelError::failed("a sheet's face is not a B-spline")) };
             let band = sides.iter().try_fold((**band).clone(),|b,&side| {
                 let (k,high) = SIDES[side];
                 if k == 0 && (if high { i+1 != count } else { i != 0 }) { return Some(b) }
                 b.extended(k,high,multiple*span(k,high))
-            }).ok_or("a sheet's face is rational")?;
+            }).ok_or_else(|| KernelError::failed("a sheet's face is rational"))?;
             Ok((band,f.name.clone()))
-        }).collect::<Result<_,String>>()?;
+        }).collect::<Result<_,KernelError>>()?;
         fitted.faces = if count < 2 {
             let mut faces = crate::build::sheet(nets[0].0.clone())?;
             faces.faces[0].name = nets[0].1.clone();
@@ -471,10 +482,10 @@ fn nearest_on(grid: &[(V,V)],nu: usize,nv: usize,points: &[V]) -> Vec<[f64;2]> {
 }
 
 /// A sheet grid interpolated as a face.
-fn fit(sheet: &Sheet,kind: Parametrization) -> Result<Brep,String> {
+fn fit(sheet: &Sheet,kind: Parametrization) -> Result<Brep,KernelError> {
     // creased where the sweep has a sharp edge (#684 O), smooth either side
     let net = interpolate_creased(&sheet.points,sheet.rows,sheet.columns,kind,&sheet.creases)
-        .ok_or("the sheet grid could not be interpolated")?;
+        .ok_or_else(|| KernelError::failed("the sheet grid could not be interpolated"))?;
     crate::build::sheet(net)
 }
 
@@ -610,7 +621,7 @@ fn judged(name: &str,sheet: &Sheet,scale: f64,unit: f64,near: &(dyn Fn(V) -> f64
 /// layout may fit), anything else the outer. `how` says how the grid was laid, for the refusal;
 /// `unit` is the sheet's own scale its gross bars are read at (`trace::Tracer::unit`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn settle(name: &str,scale: f64,unit: f64,first: Sheet,grid: &Grid,lay: &(dyn Fn(&Grid) -> Result<Sheet,String>+Sync),inside: Inside,
+pub(crate) fn settle(name: &str,scale: f64,unit: f64,first: Sheet,grid: &Grid,lay: &(dyn Fn(&Grid) -> Result<Sheet,KernelError>+Sync),inside: Inside,
     near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,how: &str,say: &Say)
     -> Result<Result<(Fitted,Parametrization),Refused>,Refused> {
     if tolerance.is_none() {

@@ -263,6 +263,15 @@ impl std::fmt::Display for Stopped {
 
 impl From<Stopped> for String { fn from(s: Stopped) -> String { s.to_string() } }
 
+/// A build stopped, as the kernel's error (`Kind::Stopped`): its words as said, the point it was
+/// working at its witness and its stage its phase.
+impl From<Stopped> for crate::error::KernelError {
+    fn from(s: Stopped) -> crate::error::KernelError {
+        let e = crate::error::KernelError::new(crate::error::Kind::Stopped,s.to_string()).during(s.0.stage.name());
+        if s.0.at.iter().all(|x| x.is_finite()) { e.at(crate::error::Witness::Point(s.0.at)) } else { e }
+    }
+}
+
 /// **Whether the thread's build goes on** (#780 R3): `Err` once a stage went past its limit, the one
 /// check a metered pipeline makes between its phases (`go_on()?`). With no meter, always on.
 #[inline]

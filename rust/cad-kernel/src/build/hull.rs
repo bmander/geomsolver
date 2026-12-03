@@ -16,6 +16,7 @@
 //! no corner of it). Points within the tolerance of one kept are merged into it
 //! (`tolerant::Pool`, the first given kept). Each face is the plane of its largest triangle, its
 //! edges lines between its corners.
+use crate::KernelError;
 use super::on_plane;
 use crate::geom::{tolerance,Curve,Frame,Surface,V};
 use crate::tolerant::Pool;
@@ -35,12 +36,12 @@ struct Facet { plane: (V,V),corners: Vec<usize> }
 /// **The convex hull of `points`**, a solid of plane faces (the module's rules). Refused where
 /// there are no four points standing apart from one plane by more than the tolerance, or where a
 /// point is not finite (or lies past 10¹², as `tolerant::Pool` holds).
-pub fn hull(points: &[V]) -> Result<Brep,String> {
-    if points.len() < 4 { return Err(format!("a hull of {} points: a solid needs four",points.len())) }
-    if points.iter().flatten().any(|x| !(x.abs() < 1e12)) { return Err("a hull of a point not finite".into()) }
+pub fn hull(points: &[V]) -> Result<Brep,KernelError> {
+    if points.len() < 4 { return Err(KernelError::failed(format!("a hull of {} points: a solid needs four",points.len()))) }
+    if points.iter().flatten().any(|x| !(x.abs() < 1e12)) { return Err(KernelError::failed("a hull of a point not finite")) }
     let (lo,hi) = crate::geom::hull(points.iter().copied());
     let tol = tolerance(distance(lo,hi));
-    if !(tol > 0.) { return Err("a hull of points that are one point".into()) }
+    if !(tol > 0.) { return Err(KernelError::failed("a hull of points that are one point")) }
     let mut pool = Pool::new(tol);
     for &p in points { pool.at(p); }
     let pts = pool.pts;
@@ -58,7 +59,7 @@ fn sees(pts: &[V],t: &Tri,p: usize) -> bool { orient(pts[t.v[0]],pts[t.v[1]],pts
 
 /// The hull of `pts` as triangles, by quickhull on the exact orientation test: those live are
 /// its boundary, each `across` naming its neighbours.
-fn triangles(pts: &[V],tol: f64) -> Result<Vec<Tri>,String> {
+fn triangles(pts: &[V],tol: f64) -> Result<Vec<Tri>,KernelError> {
     // the first tetrahedron: the point least in x, the farthest from it, the farthest from the
     // line through both, the farthest from the plane through the three (the first given of
     // those as far)
@@ -66,13 +67,13 @@ fn triangles(pts: &[V],tol: f64) -> Result<Vec<Tri>,String> {
         .fold((f64::NEG_INFINITY,0),|best,c| if c.0 > best.0 { c } else { best });
     let (_,a) = farthest(&|p| -p[0]);
     let (d,b) = farthest(&|p| distance(p,pts[a]));
-    if d <= tol { return Err("a hull of points that are one point".into()) }
+    if d <= tol { return Err(KernelError::failed("a hull of points that are one point")) }
     let along = unit(sub(pts[b],pts[a]));
     let (d,c) = farthest(&|p| norm(cross(sub(p,pts[a]),along)));
-    if d <= tol { return Err("a hull of points on one line: a solid needs four standing off a plane".into()) }
+    if d <= tol { return Err(KernelError::failed("a hull of points on one line: a solid needs four standing off a plane")) }
     let up = unit(cross(sub(pts[b],pts[a]),sub(pts[c],pts[a])));
     let (d,e) = farthest(&|p| dot(sub(p,pts[a]),up).abs());
-    if d <= tol { return Err("a hull of points on one plane: a solid needs four standing off it".into()) }
+    if d <= tol { return Err(KernelError::failed("a hull of points on one plane: a solid needs four standing off it")) }
     // its faces turned so that the fourth corner of each lies beneath it, each meeting the other
     // three across its edges
     let (b,c) = if orient(pts[a],pts[b],pts[c],pts[e]) > 0 { (c,b) } else { (b,c) };
@@ -102,7 +103,7 @@ fn triangles(pts: &[V],tol: f64) -> Result<Vec<Tri>,String> {
 
 /// The hull grown to take in point `p`, which face `from` sees: every face it sees taken off, and
 /// the rim they leave joined to `p`.
-fn add_point(pts: &[V],tris: &mut Vec<Tri>,from: usize,p: usize) -> Result<(),String> {
+fn add_point(pts: &[V],tris: &mut Vec<Tri>,from: usize,p: usize) -> Result<(),KernelError> {
     // the faces `p` sees, a connected cap of the hull reached from `from`
     let mut seen = vec![from];
     let mut sees_p = BTreeMap::from([(from,true)]);
@@ -128,15 +129,15 @@ fn add_point(pts: &[V],tris: &mut Vec<Tri>,from: usize,p: usize) -> Result<(),St
             let id = tris.len();
             tris.push(Tri {v:[a,b,p],across:[outside,0,0],beyond:Vec::new(),live:true});
             let o = &mut tris[outside];
-            let j = (0..3).find(|&j| o.v[j] == b && o.v[(j+1)%3] == a).ok_or("a hull whose rim does not close")?;
+            let j = (0..3).find(|&j| o.v[j] == b && o.v[(j+1)%3] == a).ok_or_else(|| KernelError::failed("a hull whose rim does not close"))?;
             o.across[j] = id;
-            if from_start.insert(a,id).is_some() { return Err("a hull whose rim is no cycle".into()) }
+            if from_start.insert(a,id).is_some() { return Err(KernelError::failed("a hull whose rim is no cycle")) }
             new.push(id);
         }
     }
     // the new faces meet one another across their edges to `p`: each the next round the rim
     for &t in &new {
-        let next = *from_start.get(&tris[t].v[1]).ok_or("a hull whose rim does not close")?;
+        let next = *from_start.get(&tris[t].v[1]).ok_or_else(|| KernelError::failed("a hull whose rim does not close"))?;
         tris[t].across[1] = next;
         tris[next].across[2] = t;
     }
@@ -152,7 +153,7 @@ fn add_point(pts: &[V],tris: &mut Vec<Tri>,from: usize,p: usize) -> Result<(),St
 }
 
 /// The live triangles gathered into faces (the module's rule), each read round its rim.
-fn faces(pts: &[V],tris: &[Tri],tol: f64) -> Result<Vec<Facet>,String> {
+fn faces(pts: &[V],tris: &[Tri],tol: f64) -> Result<Vec<Facet>,KernelError> {
     let normals: Vec<V> = tris.iter().map(|t| normal(pts,t)).collect();
     let mut order: Vec<usize> = (0..tris.len()).filter(|&t| tris[t].live).collect();
     order.sort_by(|&s,&t| norm(normals[t]).total_cmp(&norm(normals[s])).then(s.cmp(&t)));
@@ -189,7 +190,7 @@ fn faces(pts: &[V],tris: &[Tri],tol: f64) -> Result<Vec<Facet>,String> {
         let start = *next.keys().next().expect("a face has a rim");
         let mut ring = vec![start];
         while let Some(&v) = next.get(ring.last().unwrap()).filter(|&&v| v != start && ring.len() <= next.len()) { ring.push(v); }
-        if ring.len() != next.len() { return Err("a hull's face whose rim is no one cycle".into()) }
+        if ring.len() != next.len() { return Err(KernelError::failed("a hull's face whose rim is no one cycle")) }
         out.push(Facet {plane:(o,n),corners:ring});
     }
     Ok(out)
@@ -219,7 +220,7 @@ fn drop_straight(pts: &[V],faces: &mut [Facet],tol: f64) {
 
 /// The faces made a solid: a vertex at each corner, a line between corners for each edge, and
 /// a plane face for each facet.
-fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,String> {
+fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,KernelError> {
     let mut b = Brep::default();
     let mut vertex = BTreeMap::new();
     let mut edges: BTreeMap<(usize,usize),u32> = BTreeMap::new();
@@ -244,6 +245,6 @@ fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,String> {
         b.faces.push(Face {surface:Surface::Plane(Frame::about(o,n)),reversed:false,loops:vec![uses],name:String::new()});
     }
     b.measure_tolerances();
-    b.check(tol).map_err(|e| format!("a hull not closed: {e}"))?;
+    b.check(tol).map_err(|e| e.saying(|e| format!("a hull not closed: {e}")))?;
     Ok(b)
 }

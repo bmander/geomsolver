@@ -729,6 +729,6 @@ impl Assembly {
 
     /// Built by this kernel (lengths times `by`).
     pub fn brep(&self, by: f64) -> Result<crate::brep::topo::Brep, String> {
-        crate::brep::recipe::node(&recipe::Node::Lowered(self.node(&Writer::world(by))?), &Default::default())
+        crate::brep::recipe::node(&recipe::Node::Lowered(self.node(&Writer::world(by))?), &Default::default()).map_err(String::from)
     }
 }

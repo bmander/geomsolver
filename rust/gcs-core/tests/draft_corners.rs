@@ -151,8 +151,8 @@ fn a_corner_drafted_away_is_refused_saying_where() {
     let why = drafted(&d.profile(&placements()[0].1),0.,30.,3f64.to_radians()).unwrap_err();
     let at = 1./3f64.to_radians().tan();
     // (the chord comes to nothing where its line leaves the arc's circle: either is said)
-    assert!((why.contains("to nothing") || why.contains("parts")) && why.contains("from the parting plane"), "{why}");
-    assert!(why.contains(&format!("{:.2}",at)), "{why}: not at {at}");
+    assert!((why.msg.contains("to nothing") || why.msg.contains("parts")) && why.msg.contains("from the parting plane"), "{why}");
+    assert!(why.msg.contains(&format!("{:.2}",at)), "{why}: not at {at}");
     let e = crate::common::text::solved("unit mm
 use std
 use std.solids

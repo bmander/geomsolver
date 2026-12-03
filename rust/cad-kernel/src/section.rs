@@ -6,6 +6,7 @@
 //! its sections are exact this way, where a kernel cuts the solid with a plane at each station.
 //! Each step is tagged with the face it bounds (its revolution and its meridian's edge), the same
 //! at every station, and read exactly: its point and its surface's outward normal in space.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::V;
@@ -103,7 +104,7 @@ impl Sectioned {
     /// its neighbour (a spiral bevel's cutter) is sectioned by its faces as its recipe's Boolean is.
     /// Refused, saying why, for any other boundary: a face about a line not parallel to the first's,
     /// a plane along the lines, a face no closed form sections.
-    pub fn of_boundary(b: &crate::topo::Brep) -> Result<Sectioned,String> {
+    pub fn of_boundary(b: &crate::topo::Brep) -> Result<Sectioned,KernelError> {
         use super::geom::{Curve,Surface};
         use super::planar::Seg;
         use crate::topo::{joined,named_parts};
@@ -112,7 +113,7 @@ impl Sectioned {
         let frame = b.faces.iter().find_map(|f| match &f.surface {
             Surface::Cylinder(fr,..) | Surface::Cone(fr,..) | Surface::Sphere(fr,..) | Surface::Torus(fr,..) | Surface::Revolution(fr,..) => Some(*fr),
             _ => None,
-        }).ok_or("it has no face of revolution")?;
+        }).ok_or_else(|| KernelError::failed("it has no face of revolution"))?;
         let (origin,axis) = (frame.o,unit(frame.z));
         let along = |p: V| dot(sub(p,origin),axis);
         let on_line = |p: V,o: V| norm(cross(sub(p,o),axis)) <= 1e2*tol;
@@ -143,7 +144,7 @@ impl Sectioned {
             let [[u0,u1],[v0,v1]] = span;
             let part = match &f.surface {
                 Surface::Plane(fr) => {
-                    if norm(cross(fr.z,axis)) > 1e-9 { return Err(format!("its face `{named}` is a plane not square to its axis")) }
+                    if norm(cross(fr.z,axis)) > 1e-9 { return Err(KernelError::failed(format!("its face `{named}` is a plane not square to its axis"))) }
                     let z = along(fr.o);
                     // a disc or a ring about the first line: its radii; else its line across every
                     // half-plane, the B-rep telling where it is the face
@@ -161,7 +162,7 @@ impl Sectioned {
                     }
                 }
                 Surface::Cylinder(fr,..) | Surface::Cone(fr,..) | Surface::Sphere(fr,..) | Surface::Torus(fr,..) | Surface::Revolution(fr,..) => {
-                    if norm(cross(fr.z,axis)) > 1e-9 { return Err(format!("its face `{named}` turns about a line not parallel to its first face's")) }
+                    if norm(cross(fr.z,axis)) > 1e-9 { return Err(KernelError::failed(format!("its face `{named}` turns about a line not parallel to its first face's"))) }
                     let whole = u1-u0 >= std::f64::consts::TAU*(1.-1e-9);
                     let line = (fr.o,unit(fr.z));
                     let seg = match &f.surface {
@@ -185,8 +186,8 @@ impl Sectioned {
                                     let sense = (dp[0]*dq[1]-dp[1]*dq[0]).signum();
                                     Seg::Arc {c:centre,r,a0:dp[1].datan2(dp[0]),sweep:sense*(v1-v0)}
                                 }
-                                _ => return Err(format!("its face `{named}` turns {} {}, not a line or a circle",
-                                    if c.kind().starts_with(['a','e','i','o','u']) { "an" } else { "a" },c.kind())),
+                                _ => return Err(KernelError::failed(format!("its face `{named}` turns {} {}, not a line or a circle",
+                                    if c.kind().starts_with(['a','e','i','o','u']) { "an" } else { "a" },c.kind()))),
                             }
                         }
                         _ => unreachable!("a face of revolution"),
@@ -214,12 +215,12 @@ impl Sectioned {
                     };
                     Part {seg,line:Some(line),whole,face:fi}
                 }
-                other => return Err(format!("its face `{named}` is a {}, which no closed form sections",other.kind())),
+                other => return Err(KernelError::failed(format!("its face `{named}` is a {}, which no closed form sections",other.kind()))),
             };
             parts.push(part);
             names.push(f.name.clone());
         }
-        if parts.len() >= 1 << 10 { return Err("its faces are too many to tag".into()) }
+        if parts.len() >= 1 << 10 { return Err(KernelError::failed("its faces are too many to tag")) }
         let faces: Vec<(String,String)> = names.iter().map(|name| { let (key,face) = named_parts(name); (key.to_string(),face.to_string()) }).collect();
         let coaxial = parts.iter().all(|p| p.whole && p.line.is_some_and(|(o,_)| on_line(o,origin)));
         if !coaxial {
@@ -259,7 +260,7 @@ impl Sectioned {
         let mut alone: Vec<f64> = ends.iter().filter(|&&p| p[0] <= close && ends.iter().filter(|&&q| near(p,q)).count() == 1)
             .map(|p| p[1]).collect();
         alone.sort_by(f64::total_cmp);
-        if alone.len()%2 == 1 { return Err("its meridians do not close on its axis".into()) }
+        if alone.len()%2 == 1 { return Err(KernelError::failed("its meridians do not close on its axis")) }
         let mut faces = faces;
         for w in alone.chunks(2) { pieces.push(Seg::Line {a:[0.,w[0]],b:[0.,w[1]]}); faces.push(Default::default()) }
         let steps: Vec<Step> = pieces.iter().enumerate().map(|(k,s)| Step {seg:*s,chart:None,tag:edge_tag(0,k)}).collect();
@@ -271,7 +272,7 @@ impl Sectioned {
 
     /// The section by the half-plane of the line towards `side` (unit, square to the line), in its
     /// `(s, z)`: along `side` from the line, and along the line from `origin`.
-    pub fn section(&self,side: V) -> Result<Region,String> {
+    pub fn section(&self,side: V) -> Result<Region,KernelError> {
         if let Some(cut) = &self.cut { return Ok(self.cut_section(cut,side)) }
         let mut regions: BTreeMap<i64,Region> = BTreeMap::new();
         for (id,node) in &self.nodes {
@@ -288,16 +289,16 @@ impl Sectioned {
                     else { leaf.region.charted(Chart {beta:dot(side,perp),delta2:dot(perp,perp),shift:along,sign},&t) }
                 }
                 Term::Body {stock,ops} => {
-                    let mut region = regions.get(stock).ok_or("recipe: a stock before its body")?.clone();
+                    let mut region = regions.get(stock).ok_or_else(|| KernelError::failed("recipe: a stock before its body"))?.clone();
                     for (op,x) in ops {
-                        region = boolean(&region,regions.get(x).ok_or("recipe: an operand before its body")?,*op,self.tol)?;
+                        region = boolean(&region,regions.get(x).ok_or_else(|| KernelError::failed("recipe: an operand before its body"))?,*op,self.tol)?;
                     }
                     region
                 }
             };
             regions.insert(*id,region);
         }
-        regions.remove(&self.root).ok_or("recipe: no root".into())
+        regions.remove(&self.root).ok_or_else(|| KernelError::failed("recipe: no root"))
     }
 
     /// The half-plane toward `side` sectioned from a B-rep cutter's faces (`Cut`): each face's

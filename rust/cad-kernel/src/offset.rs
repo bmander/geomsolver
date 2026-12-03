@@ -32,6 +32,7 @@
 //! A face whose normal sweep has no exact construction here yet — a surface whose offset keeps no
 //! parameters of its own (an ellipse swept along a line) or is not read at all (a curve turned, a
 //! blend, a family's wall, an image with no exact net) — is refused, naming it and a point on it.
+use crate::{About,KernelError,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::boolean::{combined,combined_known,Known,Op};
@@ -70,7 +71,7 @@ enum By { Face(usize),Edge(usize),Corner(u32) }
 
 /// The solid `b` grown by `d` (> 0): every point within `d` of it (`Join::Round`), or with its
 /// faces moved out by `d` and extended until they meet (`Join::Sharp`).
-pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,String> {
+pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
     positive(d,"a growth")?;
     let b: &Brep = &on_spheres(b);
     let all = vec![true;b.faces.len()];
@@ -79,12 +80,12 @@ pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,String> {
 
 /// The solid `b` shrunk by `d` (> 0): every point of it at least `d` inside it (`Join::Round`),
 /// or with its faces moved in by `d` and extended until they meet (`Join::Sharp`).
-pub fn shrunk(b: &Brep,d: f64,join: Join) -> Result<Brep,String> {
+pub fn shrunk(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
     positive(d,"a shrinking")?;
     let b: &Brep = &on_spheres(b);
     let all = vec![true;b.faces.len()];
     let out = folded(b.clone(),pieces(b,&all,Side::In,d,join)?,Op::Cut)?;
-    if out.faces.is_empty() { return Err(format!("the solid shrunk by {d} is nothing: no point of it is that far inside")) }
+    if out.faces.is_empty() { return Err(KernelError::failed(format!("the solid shrunk by {d} is nothing: no point of it is that far inside"))) }
     Ok(out)
 }
 
@@ -92,7 +93,7 @@ pub fn shrunk(b: &Brep,d: f64,join: Join) -> Result<Brep,String> {
 /// (`Side::Out`), open at the faces `open`: the wall every point of the solid (or outside it)
 /// within `t` of its other faces, joined as `join` says.  A face left open is no part of the wall,
 /// so the cavity runs out through it (inside), or the wall ends where it is (outside).
-pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<Brep,String> {
+pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<Brep,KernelError> {
     let (b,walled) = walled(b,open,t)?;
     let b: &Brep = &b;
     let pieces = match side {
@@ -106,8 +107,8 @@ pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<B
     };
     let wall = united(pieces,"a shell with no wall")?;
     match side {
-        Side::In => combined(b,&wall,Op::Common,0.).map_err(|e| format!("the wall kept within the solid: {e}")),
-        Side::Out => combined(&wall,b,Op::Cut,0.).map_err(|e| format!("the solid cut from its wall: {e}")),
+        Side::In => combined(b,&wall,Op::Common,0.).map_err(|e| e.saying(|e| format!("the wall kept within the solid: {e}"))),
+        Side::Out => combined(&wall,b,Op::Cut,0.).map_err(|e| e.saying(|e| format!("the solid cut from its wall: {e}"))),
     }
 }
 
@@ -119,24 +120,24 @@ pub fn shelled(b: &Brep,open: &[usize],t: f64,side: Side,join: Join) -> Result<B
 /// what that face is, and each a join makes (a tube within a concave edge, a ball within a concave
 /// corner) nothing.  A wall at least as thick as the solid is deep leaves nothing: a B-rep with
 /// no faces.
-pub fn hollow(b: &Brep,open: &[usize],t: f64,join: Join) -> Result<Brep,String> {
+pub fn hollow(b: &Brep,open: &[usize],t: f64,join: Join) -> Result<Brep,KernelError> {
     let (b,walled) = walled(b,open,t)?;
     let b: &Brep = &b;
     let pieces = pieces(b,&walled,Side::In,t,join)?;
     // (a wall thick enough to fill the solid leaves no hollow: a solid with no faces, not a refusal)
     if open.is_empty() { return folded(b.clone(),pieces,Op::Cut) }
     let wall = united(pieces,"a shell with no wall")?;
-    combined(b,&wall,Op::Cut,0.).map_err(|e| format!("the wall cut from the solid: {e}"))
+    combined(b,&wall,Op::Cut,0.).map_err(|e| e.saying(|e| format!("the wall cut from the solid: {e}")))
 }
 
 /// A shell's solid as its offsets read it (`on_spheres`) and which of its faces are walled — all
 /// but `open` — for a wall `t` thick: refused for a thickness of nothing or less, a face open that
 /// is none of the solid's, or every face open.
-fn walled<'a>(b: &'a Brep,open: &[usize],t: f64) -> Result<(std::borrow::Cow<'a,Brep>,Vec<bool>),String> {
+fn walled<'a>(b: &'a Brep,open: &[usize],t: f64) -> Result<(std::borrow::Cow<'a,Brep>,Vec<bool>),KernelError> {
     positive(t,"a wall")?;
-    if let Some(&f) = open.iter().find(|&&f| f >= b.faces.len()) { return Err(format!("no face {f} to leave open")) }
+    if let Some(&f) = open.iter().find(|&&f| f >= b.faces.len()) { return Err(KernelError::failed(format!("no face {f} to leave open"))) }
     let walled: Vec<bool> = (0..b.faces.len()).map(|f| !open.contains(&f)).collect();
-    if !walled.contains(&true) { return Err("a shell open at every face has no wall".into()) }
+    if !walled.contains(&true) { return Err(KernelError::failed("a shell open at every face has no wall")) }
     Ok((on_spheres(b),walled))
 }
 
@@ -145,10 +146,10 @@ fn walled<'a>(b: &'a Brep,open: &[usize],t: f64) -> Result<(std::borrow::Cow<'a,
 struct Opening { face: usize,o: V,n: V,edges: BTreeSet<usize>,vertices: BTreeSet<u32> }
 
 impl Opening {
-    fn of(b: &Brep,o: usize) -> Result<Opening,String> {
+    fn of(b: &Brep,o: usize) -> Result<Opening,KernelError> {
         let f = &b.faces[o];
         let Surface::Plane(fr) = f.surface else {
-            return Err(format!("{} is left open on a wall outside the solid: only a plane cuts one off yet",face_name(b,o)))
+            return Err(KernelError::failed(format!("{} is left open on a wall outside the solid: only a plane cuts one off yet",face_name(b,o))))
         };
         let edges: BTreeSet<usize> = f.loops.iter().flatten().map(|c| c.edge as usize).collect();
         let vertices = edges.iter().flat_map(|&e| b.edges[e].v).collect();
@@ -180,7 +181,7 @@ impl Opening {
 ///   plane; where it falls short of the plane the opening's tube or corner ball, a round's, fills
 ///   the gap, and a sharp shell, whose moved walls would have to be carried on to the plane, and a
 ///   gap no such join fills, are refused, as is a wall aslant across the plane.
-fn ending(b: &Brep,o: &Opening,joined: &BTreeSet<By>,by: By,join: Join,tol: f64) -> Result<Option<(i8,bool)>,String> {
+fn ending(b: &Brep,o: &Opening,joined: &BTreeSet<By>,by: By,join: Join,tol: f64) -> Result<Option<(i8,bool)>,KernelError> {
     // what meets the opening: its points, whether it meets the plane square, and, aslant, whether
     // moved it runs past the plane, falls short of it, and what falls short is filled
     let (what,points,square,rates,filled): (&str,Vec<V>,bool,Vec<f64>,bool) = match by {
@@ -207,7 +208,7 @@ fn ending(b: &Brep,o: &Opening,joined: &BTreeSet<By>,by: By,join: Join,tol: f64)
             contact.extend(corners.iter().map(|&v| b.vertices[v as usize].p));
             let points = runs.iter().flat_map(|(_,run)| run.iter().map(|&uv| f.surface.point(uv))).collect();
             // how fast each point of contact runs past the plane as the face moves out
-            let rates = contact.iter().map(|&p| outward(b,fi,p).map(|n| dot(n,o.n))).collect::<Result<Vec<f64>,String>>()?;
+            let rates = contact.iter().map(|&p| outward(b,fi,p).map(|n| dot(n,o.n))).collect::<Result<Vec<f64>,KernelError>>()?;
             let square = rates.iter().all(|m| m.abs() <= 1e-9);
             // short of the plane: filled where the opening's own tube and corner balls are
             let filled = shared.iter().all(|&e| joined.contains(&By::Edge(e as usize))) && corners.iter().all(|&v| joined.contains(&By::Corner(v)));
@@ -217,16 +218,16 @@ fn ending(b: &Brep,o: &Opening,joined: &BTreeSet<By>,by: By,join: Join,tol: f64)
     match o.side(&points,tol) {
         Some(0) => Ok(None),
         None if square => Ok(None),
-        None => Err(format!("{what} runs across the plane of {}, left open, aslant",face_name(b,o.face))),
+        None => Err(KernelError::failed(format!("{what} runs across the plane of {}, left open, aslant",face_name(b,o.face)))),
         Some(s) if square => Ok(Some((s,false))),
         Some(s) => {
             // a rate along the side `s` falls short of the plane, against it runs past
             let k = s as f64;
             if join == Join::Sharp || rates.iter().any(|&m| k*m > 1e-9) && !filled {
-                return Err(format!("{what} meets {}, left open, aslant: {}",face_name(b,o.face),match join {
+                return Err(KernelError::failed(format!("{what} meets {}, left open, aslant: {}",face_name(b,o.face),match join {
                     Join::Sharp => "a sharp wall carried on to an opening's plane is built only where it meets it square, yet",
                     Join::Round => "what its moved wall leaves short of the plane no round of the opening fills",
-                }))
+                })))
             }
             Ok(Some((s,rates.iter().any(|&m| k*m < -1e-9))))
         }
@@ -236,7 +237,7 @@ fn ending(b: &Brep,o: &Opening,joined: &BTreeSet<By>,by: By,join: Join,tol: f64)
 /// **An outward shell's pieces ended at its openings** (`ending`): the pieces ended alike united
 /// first and cut once, so each opening's plane holds one face where it ends them all (a box's rim
 /// one ring, not a face for each piece that reaches it), and a piece no opening ends left whole.
-fn ended(b: &Brep,openings: &[Opening],made: Vec<(By,Piece)>,join: Join) -> Result<Vec<Piece>,String> {
+fn ended(b: &Brep,openings: &[Opening],made: Vec<(By,Piece)>,join: Join) -> Result<Vec<Piece>,KernelError> {
     let tol = tolerance(b.size());
     let joined: BTreeSet<By> = made.iter().map(|m| m.0).filter(|by| !matches!(by,By::Face(_))).collect();
     // the pieces by the cuts that end them, (opening, side) each, and the cuts any of them must take
@@ -244,7 +245,7 @@ fn ended(b: &Brep,openings: &[Opening],made: Vec<(By,Piece)>,join: Join) -> Resu
     for (by,(what,p)) in made {
         let (mut cuts,mut musts) = (Vec::new(),Vec::new());
         for (k,o) in openings.iter().enumerate() {
-            if let Some((s,must)) = ending(b,o,&joined,by,join,tol).map_err(|e| format!("{what}: {e}"))? {
+            if let Some((s,must)) = ending(b,o,&joined,by,join,tol).map_err(|e| e.saying(|e| format!("{what}: {e}")))? {
                 cuts.push((k,s));
                 if must { musts.push((k,s)); }
             }
@@ -259,7 +260,7 @@ fn ended(b: &Brep,openings: &[Opening],made: Vec<(By,Piece)>,join: Join) -> Resu
         let mut group = united(pieces,"no piece")?;
         for (k,s) in musts {
             let o = &openings[k];
-            group = kept(&group,o.o,scale(o.n,s as f64),0.).map_err(|e| format!("{what} cut off at the plane of {}: {e}",face_name(b,o.face)))?;
+            group = kept(&group,o.o,scale(o.n,s as f64),0.).map_err(|e| e.saying(|e| format!("{what} cut off at the plane of {}: {e}",face_name(b,o.face))))?;
             if group.faces.is_empty() { break }
         }
         if !group.faces.is_empty() { out.push((what,group)); }
@@ -271,13 +272,13 @@ fn ended(b: &Brep,openings: &[Opening],made: Vec<(By,Piece)>,join: Join) -> Resu
 /// over `s` along its faces' normals: every `q + s n(q)`, `s` from `s[0]` to `s[1]` (`s[0] < s[1]`,
 /// either side of the sheet), its creases joined as `join` says on the side where its moved faces
 /// part, and its rims the walls its boundary sweeps.
-pub fn thickened(sheet: &Brep,s: [f64;2],join: Join) -> Result<Brep,String> {
-    if !(s[0] < s[1] && s.iter().all(|x| x.is_finite())) { return Err(format!("a sheet thickened over {s:?}, no depth")) }
+pub fn thickened(sheet: &Brep,s: [f64;2],join: Join) -> Result<Brep,KernelError> {
+    if !(s[0] < s[1] && s.iter().all(|x| x.is_finite())) { return Err(KernelError::failed(format!("a sheet thickened over {s:?}, no depth"))) }
     let sheet: &Brep = &on_spheres(sheet);
     let all = vec![true;sheet.faces.len()];
     let uses = uses(sheet);
     let mut pieces = (0..sheet.faces.len()).map(|fi| normal_sweep(sheet,fi,s).map(|p| (face_name(sheet,fi),p)))
-        .collect::<Result<Vec<Piece>,String>>()?;
+        .collect::<Result<Vec<Piece>,KernelError>>()?;
     for (side,depth) in [(Side::Out,s[1]),(Side::In,-s[0])] {
         if depth > 0. { pieces.extend(joins(sheet,&uses,&all,side,depth,join,Of::Sheet)?.into_iter().map(|(_,p)| p)); }
     }
@@ -483,24 +484,24 @@ fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit:
 }
 
 /// Refused unless `d` is a positive length.
-fn positive(d: f64,what: &str) -> Result<(),String> {
-    if d > 0. && d.is_finite() { Ok(()) } else { Err(format!("{what} by {d}: the distance must be positive")) }
+fn positive(d: f64,what: &str) -> Result<(),KernelError> {
+    if d > 0. && d.is_finite() { Ok(()) } else { Err(KernelError::failed(format!("{what} by {d}: the distance must be positive"))) }
 }
 
 /// The pieces united, or refused as `none` where there are none.
-fn united(pieces: Vec<Piece>,none: &str) -> Result<Brep,String> {
+fn united(pieces: Vec<Piece>,none: &str) -> Result<Brep,KernelError> {
     let mut pieces = pieces.into_iter();
-    let (_,first) = pieces.next().ok_or(none)?;
+    let (_,first) = pieces.next().ok_or_else(|| KernelError::failed(none))?;
     folded(first,pieces.collect(),Op::Union)
 }
 
 /// `start` combined with each piece in turn by `op`, what each step knows of its faces handed to
 /// the next (#589), so a face far from every piece is boxed and checked once.
-fn folded(start: Brep,pieces: Vec<Piece>,op: Op) -> Result<Brep,String> {
+fn folded(start: Brep,pieces: Vec<Piece>,op: Op) -> Result<Brep,KernelError> {
     let (mut out,mut known): (Brep,Option<Known>) = (start,None);
     for (what,p) in pieces {
-        let (o,k) = combined_known(&out,known.as_ref(),&p,op,0.).map_err(|e| format!("{what} {}: {e}",match op {
-            Op::Union => "united",Op::Cut => "cut",Op::Common => "kept in common" }))?;
+        let (o,k) = combined_known(&out,known.as_ref(),&p,op,0.).map_err(|e| e.saying(|e| format!("{what} {}: {e}",match op {
+            Op::Union => "united",Op::Cut => "cut",Op::Common => "kept in common" })))?;
         (out,known) = (o,Some(k));
     }
     Ok(out)
@@ -514,12 +515,12 @@ fn face_name(b: &Brep,fi: usize) -> String {
 
 /// The pieces of the faces `faces` marks of `b` moved `d` to `side`: each face's normal sweep, and
 /// the joins where they part.
-fn pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<Vec<Piece>,String> {
+fn pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<Vec<Piece>,KernelError> {
     Ok(owned_pieces(b,faces,side,d,join)?.into_iter().map(|(_,p)| p).collect())
 }
 
 /// `pieces`, each with what it is made from.
-fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<Vec<(By,Piece)>,String> {
+fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<Vec<(By,Piece)>,KernelError> {
     let s = match side { Side::Out => [0.,d],Side::In => [-d,0.] };
     let uses = uses(b);
     let mut out = Vec::new();
@@ -552,7 +553,7 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
 /// open top) and no corner was joined, the ball about the vertex.  Each lies within `d` of the
 /// kept face, so adding one never adds a point that is not the wall's.  `made` says the joins
 /// already made.
-fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSet<By>) -> Result<Vec<(By,Piece)>,String> {
+fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSet<By>) -> Result<Vec<(By,Piece)>,KernelError> {
     let mut out = Vec::new();
     let mut tubed: BTreeSet<u32> = BTreeSet::new();
     for (ei,e) in b.edges.iter().enumerate() {
@@ -570,7 +571,7 @@ fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSe
         if crease.smooth() || !crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9 { continue }
         let (kept,open) = if faces[fa] { (fa,fb) } else { (fb,fa) };
         let what = format!("the rim of {} at {}, left open",face_name(b,kept),face_name(b,open));
-        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1]))).map_err(|no| format!("{what}: {}",String::from(no)))?;
+        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1]))).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
         tubed.extend(e.v);
         out.push((By::Edge(ei),(what,named(piece,""))));
     }
@@ -579,7 +580,7 @@ fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSe
         if made.contains(&By::Corner(v)) { continue }
         let (Some(fs),p) = (face_at.get(&v),b.vertices[v as usize].p) else { continue };
         let what = format!("the corner at {p:?} beside a face left open");
-        let ball = corner_ball(b,fs,p,Side::In.sign(),d).map_err(|m| format!("{what}: {m}"))?;
+        let ball = corner_ball(b,fs,p,Side::In.sign(),d).map_err(|m| m.saying(|m| format!("{what}: {m}")))?;
         out.push((By::Corner(v),(what,named(ball,""))));
     }
     Ok(out)
@@ -598,19 +599,19 @@ fn faces_at(b: &Brep) -> BTreeMap<u32,BTreeSet<usize>> {
 /// normal times `sign`: in the middle of what the ball keeps and off the circles where the tubes
 /// end on it, since a meeting through a sphere's pole is read less exactly than one clear of it (a
 /// known limit of the Booleans).
-fn corner_ball(b: &Brep,fs: &BTreeSet<usize>,p: V,sign: f64,d: f64) -> Result<Brep,String> {
+fn corner_ball(b: &Brep,fs: &BTreeSet<usize>,p: V,sign: f64,d: f64) -> Result<Brep,KernelError> {
     let mean = fs.iter().filter_map(|&f| b.faces[f].outward(p)).fold([0.;3],add);
     sphere(p,if norm(mean) > 1e-6 { scale(mean,sign) } else { [0.36,0.48,0.8] },d)
 }
 
 /// Face `fi`'s outward normal at `p` on it, or a refusal naming it.
-fn outward(b: &Brep,fi: usize,p: V) -> Result<V,String> {
-    b.faces[fi].outward(p).ok_or_else(|| format!("{} has no normal at {p:?}",face_name(b,fi)))
+fn outward(b: &Brep,fi: usize,p: V) -> Result<V,KernelError> {
+    b.faces[fi].outward(p).ok_or_else(|| KernelError::failed(format!("{} has no normal at {p:?}",face_name(b,fi))))
 }
 
 /// The outward normals of the faces `faces` at `p`, turned to `side`: three only.
-fn normals_to(b: &Brep,faces: &[usize],p: V,side: Side,what: &str) -> Result<[V;3],String> {
-    let [a,c,e] = faces[..] else { return Err(format!("no {what} of {} faces yet: one of three is",faces.len())) };
+fn normals_to(b: &Brep,faces: &[usize],p: V,side: Side,what: &str) -> Result<[V;3],KernelError> {
+    let [a,c,e] = faces[..] else { return Err(KernelError::failed(format!("no {what} of {} faces yet: one of three is",faces.len()))) };
     Ok([outward(b,a,p)?,outward(b,c,p)?,outward(b,e,p)?].map(|n| scale(n,side.sign())))
 }
 
@@ -648,7 +649,7 @@ enum Of { Solid,Sheet }
 /// The joins of the faces `faces` marks of `b` moved `d` to `side`, where they part: along each
 /// crease that turns away to that side, a tube (`Join::Round`) or a kite's prism (`Join::Sharp`);
 /// at each corner the points nearest which are nearest it, a ball or the corner's parallelepiped.
-fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,join: Join,of: Of) -> Result<Vec<(By,Piece)>,String> {
+fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,join: Join,of: Of) -> Result<Vec<(By,Piece)>,KernelError> {
     let mut out = Vec::new();
     // each vertex's creases: the tangent each leaves it by, whether it is joined, its faces
     let mut at: BTreeMap<u32,Vec<(V,bool,[usize;2])>> = BTreeMap::new();
@@ -676,7 +677,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             // built (it would fold where the edge turns tighter than `d`), the sector its faces'
             // normals span, which is all of it a point nearest the edge stands in
             Join::Round if of == Of::Solid => tube(c,e.t,d,Some(scale(add(crease.normals[0],crease.normals[1]),-side.sign()))).or_else(|no| match no {
-                Tubeless::Folds(why) => sectors(b,[fa,fb],side,c,e.t,d,closed,true).map_err(|w| format!("{why}; nor its faces' sector: {w}")),
+                Tubeless::Folds(why) => sectors(b,[fa,fb],side,c,e.t,d,closed,true).map_err(|w| why.saying(|why| format!("{why}; nor its faces' sector: {}",w.msg))),
                 Tubeless::Not(why) => Err(why),
             }),
             // a sheet's, only the wedge between its two moved faces (the rest lies across the
@@ -688,7 +689,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             // (a sharp join along a face left open is the opening's to cut off)
             Join::Sharp if !both => continue,
             Join::Sharp => kite(b,&crease,c,e.t,side,d),
-        }.map_err(|m| format!("{what}: {m}"))?;
+        }.map_err(|m| m.saying(|m| format!("{what}: {m}")))?;
         out.push((By::Edge(ei),(what,made)));
     }
     // the corners
@@ -715,7 +716,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             Join::Round => ball_sector(b,&joined,p,side,d),
             Join::Sharp if !joined.iter().all(|&f| faces[f]) => continue,
             Join::Sharp => corner(b,&joined,p,side,d),
-        }.map_err(|m| format!("{what}: {m}"))?;
+        }.map_err(|m| m.saying(|m| format!("{what}: {m}")))?;
         out.push((By::Corner(v),(what,piece)));
     }
     Ok(out)
@@ -812,10 +813,10 @@ fn tube(c: &Curve,t: [f64;2],d: f64,seam: Option<V>) -> Result<Brep,Tubeless> {
 
 /// Why a tube about a curve is not built: it would fold where the curve turns tighter than its
 /// radius (a crease's sector, clear of the fold, may join it instead), or anything else.
-enum Tubeless { Folds(String),Not(String) }
+enum Tubeless { Folds(KernelError),Not(KernelError) }
 
-impl From<Tubeless> for String {
-    fn from(t: Tubeless) -> String { match t { Tubeless::Folds(why) | Tubeless::Not(why) => why } }
+impl From<Tubeless> for KernelError {
+    fn from(t: Tubeless) -> KernelError { match t { Tubeless::Folds(why) | Tubeless::Not(why) => why } }
 }
 
 /// A path that steps along the curve `curve`: at `t` the translation from `start` to its point at
@@ -842,7 +843,8 @@ fn swept_tube(c: &Curve,t: [f64;2],d: f64) -> Result<Brep,Tubeless> {
     let (k,start) = (c.kind(),c.point(t[0]));
     let closed = distance(start,c.point(t[1])) <= tolerance(norm(start)+d);
     if closed && dot(unit(c.tangent(t[0])),unit(c.tangent(t[1]))) < 1.-1e-9 {
-        return Err(Tubeless::Not(format!("the {k} closes on itself at a corner at {start:?}: no ball's tube runs round it smoothly")))
+        return Err(Tubeless::Not(KernelError::failed(format!("the {k} closes on itself at a corner at {start:?}: no ball's tube runs round \
+            it smoothly")).at(Witness::Point(start))))
     }
     let path = Trajectory::General(Arc::new(Stepped {curve:c.clone(),start}));
     let walls = if closed { canal::ring(&path,start,d,"",t) } else {
@@ -851,30 +853,38 @@ fn swept_tube(c: &Curve,t: [f64;2],d: f64) -> Result<Brep,Tubeless> {
     let why = match walls {
         Ok(Some(f)) => return family_solid(&f,closed).map_err(Tubeless::Not),
         // the ball's own, where the centre never moves: an edge of no length
-        Ok(None) => return Err(Tubeless::Not(format!("the {k} has no length to carry the ball along"))),
+        Ok(None) => return Err(Tubeless::Not(KernelError::failed(format!("the {k} has no length to carry the ball along")))),
         Err(why) => why,
     };
     Err(match why {
-        canal::Why::Refused(r) => match r.seen {
-            canal::Seen::Turns {radius,..} => Tubeless::Folds(
-                format!("the {k} turns on a radius of {radius} at {:?}, tighter than the tube's {d}: the tube would fold",r.witness)),
-            canal::Seen::Stops {..} => Tubeless::Not(format!("the {k} stops at {:?}, where it has no tangent",r.witness)),
-            canal::Seen::Returns {distance,..} => Tubeless::Not(format!("the {k} comes back within {distance} of itself near {:?}, closer than \
-                the tube's diameter {}: the tube would cross itself",r.witness,2.*d)),
-        },
-        other => Tubeless::Not(format!("the ball's tube along the {k} is not built: {other:?}")),
+        canal::Why::Refused(r) => {
+            let at = Witness::Point(r.witness);
+            match r.seen {
+                canal::Seen::Turns {radius,..} => Tubeless::Folds(KernelError::failed(format!("the {k} turns on a radius of {radius} at \
+                    {:?}, tighter than the tube's {d}: the tube would fold",r.witness)).at(at)),
+                canal::Seen::Stops {..} => Tubeless::Not(KernelError::failed(format!("the {k} stops at {:?}, where it has no tangent",
+                    r.witness)).at(at)),
+                canal::Seen::Returns {distance,..} => Tubeless::Not(KernelError::failed(format!("the {k} comes back within {distance} of \
+                    itself near {:?}, closer than the tube's diameter {}: the tube would cross itself",r.witness,2.*d)).at(at)),
+            }
+        }
+        canal::Why::Path(e) => {
+            let said = format!("the ball's tube along the {k} is not built: {:?}",canal::Why::Path(e.clone()));
+            Tubeless::Not(e.saying(|_| said))
+        }
+        other => Tubeless::Not(KernelError::failed(format!("the ball's tube along the {k} is not built: {other:?}"))),
     })
 }
 
 /// The wedge of the tube of radius `d` about the stretch `t` of the curve `c` between the
 /// directions `n` (each square to the curve at its start), the round between two faces moved
 /// along them: a sector's prism along a line, turned about a circle.
-fn wedge(c: &Curve,t: [f64;2],d: f64,n: [V;2]) -> Result<Brep,String> {
+fn wedge(c: &Curve,t: [f64;2],d: f64,n: [V;2]) -> Result<Brep,KernelError> {
     let a = c.point(t[0]);
     // the sector turns from `n[0]` to `n[1]` about the side `n[0] × n[1]` points along
     let axis = unit(cross(n[0],n[1]));
     let angle = dot(n[0],n[1]).clamp(-1.,1.).dacos();
-    if !(angle > 1e-9) { return Err("its faces' normals are one: nothing to join".into()) }
+    if !(angle > 1e-9) { return Err(KernelError::failed("its faces' normals are one: nothing to join")) }
     let far = add(a,scale(n[1],d));
     let sector = profile(a,axis,vec![vec![ProfileEdge::Line {a,b:add(a,scale(n[0],d))},
         ProfileEdge::Arc {frame:Frame::new(a,axis,n[0]),r:d,span:Some([0.,angle])},ProfileEdge::Line {a:far,b:a}]]);
@@ -886,7 +896,7 @@ fn wedge(c: &Curve,t: [f64;2],d: f64,n: [V;2]) -> Result<Brep,String> {
             prism(&sector,from,to)
         }
         Curve::Circle(f,_) => revolve(&sector,f.o,f.z,(t[1]-t[0]).min(TAU)),
-        _ => Err(format!("no round is built along a {} yet: lines and circles are",c.kind())),
+        _ => Err(KernelError::failed(format!("no round is built along a {} yet: lines and circles are",c.kind()))),
     }
 }
 
@@ -906,17 +916,17 @@ fn wedge(c: &Curve,t: [f64;2],d: f64,n: [V;2]) -> Result<Brep,String> {
 /// outward side, clear of it; refused where it is not (the arc would fold too).  A closed crease's
 /// closes on itself with no end (`family::ring`), as its tube does, so each face's moved copy of
 /// the crease lies along its arc's wall whole.
-fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,closed: bool,widen: bool) -> Result<Brep,String> {
+fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,closed: bool,widen: bool) -> Result<Brep,KernelError> {
     use crate::family::Run;
-    if !(t[1] > t[0]) { return Err("the crease has no length".into()) }
+    if !(t[1] > t[0]) { return Err(KernelError::failed("the crease has no length")) }
     let turn = { let mid = 0.5*(t[0]+t[1]); let (_,[a,z]) = crease_at(b,faces,side,c,mid)?; dot(cross(a,z),c.tangent(mid)).signum() };
     // the arc at `s`: its point, the first normal and its quarter turn on about the tangent (the
     // way that turns it to the second), and the angle between the normals
-    let arc = |s: f64| -> Result<(V,V,V,f64),String> {
+    let arc = |s: f64| -> Result<(V,V,V,f64),KernelError> {
         let (p,[n0,n1]) = crease_at(b,faces,side,c,s)?;
         let axis = scale(unit(c.tangent(s)),turn);
         let angle = dot(cross(n0,n1),axis).datan2(dot(n0,n1));
-        if !(angle > 1e-9 && angle < PI-1e-9) { return Err(format!("its faces' normals do not part at {p:?}")) }
+        if !(angle > 1e-9 && angle < PI-1e-9) { return Err(KernelError::failed(format!("its faces' normals do not part at {p:?}"))) }
         Ok((p,n0,cross(axis,n0),angle))
     };
     // at points along the crease, the arc and the curvature vector, read once for every widening
@@ -925,9 +935,9 @@ fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,clos
         let s = t[0]+(t[1]-t[0])*k as f64/steps as f64;
         let (_,v,acc) = c.d2(s);
         let vv = dot(v,v);
-        if !(vv > 0.) { return Err(format!("it stops at {:?}, where it has no tangent",c.point(s))) }
+        if !(vv > 0.) { return Err(KernelError::failed(format!("it stops at {:?}, where it has no tangent",c.point(s)))) }
         Ok((arc(s)?,scale(sub(acc,scale(v,dot(acc,v)/vv)),1./vv)))
-    }).collect::<Result<Vec<_>,String>>()?;
+    }).collect::<Result<Vec<_>,KernelError>>()?;
     // how far the section's farthest point (on the arc widened by `m` each way, or the apex `back`
     // behind the crease along the arc's middle) reaches toward the centre of curvature, as a part of
     // the fold's distance there: the fold where it reaches 1
@@ -947,8 +957,8 @@ fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,clos
     } else { Vec::new() };
     let (m,back) = candidates.into_iter().find(|&(m,k)| bend(m,k) <= 0.5).unwrap_or((0.,0.));
     let worst = bend(m,back);
-    if !(worst < 1.-1e-6) { return Err(format!("its arc between its faces' normals reaches {worst} of the way to where it folds")) }
-    let section = |s: f64| -> Result<Vec<Vec<f64>>,String> {
+    if !(worst < 1.-1e-6) { return Err(KernelError::failed(format!("its arc between its faces' normals reaches {worst} of the way to where it folds"))) }
+    let section = |s: f64| -> Result<Vec<Vec<f64>>,KernelError> {
         let (p,n0,y,angle) = arc(s)?;
         let along = |th: f64| { let (sn,cs) = th.dsin_cos(); add(scale(n0,cs),scale(y,sn)) };
         let (u0,y0) = (along(-m),along(FRAC_PI_2-m));
@@ -962,7 +972,7 @@ fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,clos
 
 /// The point at `s` of the crease `c` between the faces `faces` of `b`, and their outward normals
 /// there turned to `side`.
-fn crease_at(b: &Brep,faces: [usize;2],side: Side,c: &Curve,s: f64) -> Result<(V,[V;2]),String> {
+fn crease_at(b: &Brep,faces: [usize;2],side: Side,c: &Curve,s: f64) -> Result<(V,[V;2]),KernelError> {
     let p = c.point(s);
     Ok((p,[outward(b,faces[0],p)?,outward(b,faces[1],p)?].map(|n| scale(n,side.sign()))))
 }
@@ -973,8 +983,8 @@ fn crease_at(b: &Brep,faces: [usize;2],side: Side,c: &Curve,s: f64) -> Result<(V
 /// section's within the family's `EXACT` of the size `d` (a plain number, an arc's sweep, counted
 /// as so much of `d`).  Where the section comes back to itself (`closed`), the last station is the
 /// first, to the bit.
-fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,String>,runs: Vec<crate::family::Run>,[from,to]: [f64;2],d: f64,closed: bool)
-    -> Result<crate::build::family::Family,String> {
+fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,KernelError>,runs: Vec<crate::family::Run>,[from,to]: [f64;2],d: f64,closed: bool)
+    -> Result<crate::build::family::Family,KernelError> {
     use crate::family::{EXACT,LONGEST_PIECE,NODES,weights};
     use crate::build::family::{Family,FamilyWall};
     const CHECKED_AT: [f64;3] = [0.06,0.5,0.94];
@@ -983,7 +993,7 @@ fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,String>,runs: Vec<crate:
     let first = section(from)?;
     let lens: Vec<usize> = first.iter().map(Vec::len).collect();
     let mut here = first.concat();
-    if lens.len() != runs.len() { return Err("a section's walls and their kinds differ in number".into()) }
+    if lens.len() != runs.len() { return Err(KernelError::failed("a section's walls and their kinds differ in number")) }
     // which numbers are plain (counted as so much of `d`): each wall's after its points and directions
     let plain: Vec<bool> = runs.iter().zip(&lens).flat_map(|(run,&len)| {
         let (p,dirs,_) = run.shape(len);
@@ -992,7 +1002,7 @@ fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,String>,runs: Vec<crate:
     let (mut h,mut s) = (span/16.,from);
     let (mut spans,mut at,mut nodes): (Vec<[f64;2]>,Vec<[f64;6]>,Vec<Vec<f64>>) = (Vec::new(),Vec::new(),Vec::new());
     while to-s > span*1e-12 {
-        if spans.len() >= 4096 { return Err(format!("its walls are not held within {tol} in 4096 pieces")) }
+        if spans.len() >= 4096 { return Err(KernelError::failed(format!("its walls are not held within {tol} in 4096 pieces"))) }
         let end = if h >= to-s { to } else { s+h };
         let ss: [f64;6] = NODES.map(|x| s+(end-s)*(x+1.)/2.);
         let mut piece = vec![here.clone()];
@@ -1011,7 +1021,7 @@ fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,String>,runs: Vec<crate:
         // (the step grown or shrunk as the error of a degree-five fit goes, its sixth power)
         let grow = if miss > 0. { 0.9*(tol/miss).dpowf(1./6.) } else { 2. };
         if miss > tol && end-s > span*1e-9 { h = (end-s)*grow.clamp(0.1,0.5); continue }
-        if miss > tol*1e3 { return Err(format!("its walls miss its section by {miss} between {s} and {end}")) }
+        if miss > tol*1e3 { return Err(KernelError::failed(format!("its walls miss its section by {miss} between {s} and {end}"))) }
         h = ((end-s)*grow.clamp(0.5,2.)).min(span*LONGEST_PIECE);
         spans.push([s,end]);
         at.push(ss);
@@ -1034,7 +1044,7 @@ fn fitted(section: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,String>,runs: Vec<crate:
 /// The sector of the ball of radius `d` about the corner `p` of the faces `faces` that their
 /// normals (to `side`) span: the ball kept on the inner side of the plane through each two of
 /// them.  Three faces only.
-fn ball_sector(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,String> {
+fn ball_sector(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,KernelError> {
     let ns = normals_to(b,faces,p,side,"round corner")?;
     let mut piece = sphere(p,ns.iter().fold([0.;3],|a,&n| add(a,n)),d)?;
     for k in 0..3 {
@@ -1046,14 +1056,14 @@ fn ball_sector(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,S
 
 /// The prism of the kite between a line edge of two planes, its two copies moved `d` along each
 /// plane's normal to `side`, and the line the moved planes meet in.
-fn kite(b: &Brep,crease: &Crease,c: &Curve,t: [f64;2],side: Side,d: f64) -> Result<Brep,String> {
-    let Curve::Line {..} = c else { return Err(format!("no sharp join along a {} yet: a line between two planes is", c.kind())) };
+fn kite(b: &Brep,crease: &Crease,c: &Curve,t: [f64;2],side: Side,d: f64) -> Result<Brep,KernelError> {
+    let Curve::Line {..} = c else { return Err(KernelError::failed(format!("no sharp join along a {} yet: a line between two planes is", c.kind()))) };
     if !crease.faces.iter().all(|&f| matches!(b.faces[f].surface,Surface::Plane(_))) {
-        return Err("no sharp join of curved faces yet: a line between two planes is".into())
+        return Err(KernelError::failed("no sharp join of curved faces yet: a line between two planes is"))
     }
     let [n1,n2] = crease.normals.map(|n| scale(n,side.sign()));
     let cos = dot(n1,n2);
-    if !(1.+cos > 1e-9) { return Err("the faces fold back on one another: their moved planes never meet".into()) }
+    if !(1.+cos > 1e-9) { return Err(KernelError::failed("the faces fold back on one another: their moved planes never meet")) }
     let (a,z) = (c.point(t[0]),c.point(t[1]));
     let kite = polygon(&[a,add(a,scale(n1,d)),add(a,scale(add(n1,n2),d/(1.+cos))),add(a,scale(n2,d))],0.);
     prism(&profile(a,unit(sub(z,a)),vec![kite]),0.,distance(a,z))
@@ -1062,14 +1072,14 @@ fn kite(b: &Brep,crease: &Crease,c: &Curve,t: [f64;2],side: Side,d: f64) -> Resu
 /// The corner of the planar faces `faces` at `p` moved `d` to `side` and extended until they meet:
 /// the parallelepiped every point of which stands between `0` and `d` from each face's plane to
 /// that side — the slab of the first plane cut by the other two's.  Three planes only.
-fn corner(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,String> {
+fn corner(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,KernelError> {
     if !faces.iter().all(|&f| matches!(b.faces[f].surface,Surface::Plane(_))) {
-        return Err("no sharp corner of curved faces yet: one of three planes is".into())
+        return Err(KernelError::failed("no sharp corner of curved faces yet: one of three planes is"))
     }
     let [n0,n1,n2] = normals_to(b,faces,p,side,"sharp corner")?;
     // the parallelepiped's far corner, where the three moved planes meet: its size
     let det = dot(n0,cross(n1,n2));
-    if !(det.abs() > 1e-9) { return Err("its three planes meet in no point".into()) }
+    if !(det.abs() > 1e-9) { return Err(KernelError::failed("its three planes meet in no point")) }
     let far = scale(add(add(cross(n1,n2),cross(n2,n0)),cross(n0,n1)),d/det);
     let reach = 2.*(norm(far)+d);
     let mut piece = prism(&square(p,n0,reach),0.,d)?;
@@ -1088,8 +1098,8 @@ fn corner(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,String
 /// the face family of its line's rectangle (`extruded_sweep`); any other face of those kinds, and a
 /// spline sheet's, the face carried between its moved copies (`carried_sweep`).  Refused where the
 /// sweep passes the surface's centre, or folds.
-pub fn normal_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,String> {
-    sweep(b,fi,s,Reach::default())?.ok_or_else(|| format!("{} is swept wholly past its axis",face_name(b,fi)))
+pub fn normal_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
+    sweep(b,fi,s,Reach::default())?.ok_or_else(|| KernelError::failed(format!("{} is swept wholly past its axis",face_name(b,fi))))
 }
 
 /// How far a face's sweep reaches past the face itself: across each side of its box of
@@ -1104,16 +1114,17 @@ struct Reach { across: [bool;4],cut_at_axis: bool,opening: bool }
 
 /// The sweep `normal_sweep` builds, reaching as `reach` says; none where it is cut away wholly at
 /// the axis.
-fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,String> {
+fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,KernelError> {
     let f = &b.faces[fi];
-    let refuse = |why: String| -> String {
+    let refuse = |why: KernelError| -> KernelError {
         let witness = f.loops.iter().flatten().next().map(|c| b.vertices[b.edges[c.edge as usize].v[0] as usize].p);
-        format!("{} is not swept along its normal: {why} (at {witness:?})",face_name(b,fi))
+        let why = why.saying(|why| format!("{} is not swept along its normal: {why} (at {witness:?})",face_name(b,fi))).of(About::Face(fi));
+        match witness { Some(p) => why.at(Witness::Point(p)),None => why }
     };
     // where the face's loops are no profile's or its boundary not its own parameter lines, the face
     // carried between its moved copies
-    let carried = |why: &str| if reach.opening { Err(format!("{why}, and it borders an opening")) } else {
-        carried_sweep(b,fi,s).map(Some).map_err(|m| format!("{why}, and carried between its moved copies, {m}"))
+    let carried = |why: &str| if reach.opening { Err(KernelError::failed(format!("{why}, and it borders an opening"))) } else {
+        carried_sweep(b,fi,s).map(Some).map_err(|m| m.saying(|m| format!("{why}, and carried between its moved copies, {m}")))
     };
     match f.surface {
         Surface::Plane(fr) => {
@@ -1128,7 +1139,7 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Stri
             None => carried("its boundary is not its own parameter lines"),
         },
         Surface::Extrusion(..) if reach.opening || reach.across.contains(&true) =>
-            Err("an extrusion's face bordering an opening is not swept yet".into()),
+            Err(KernelError::failed("an extrusion's face bordering an opening is not swept yet")),
         // (a piece cut at the axis is a distance set's, which may reach back past the face)
         Surface::Extrusion(..) => match iso_box(b,f) {
             Some(bx) => extruded_sweep(b,fi,bx,s,reach.cut_at_axis).map(Some),
@@ -1137,7 +1148,7 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Stri
         // a sheet's offset has no closed form, but is read exactly (`Surface::Offset`) over the
         // sheet's own parameters
         Surface::BSpline(..) | Surface::Offset(..) => carried("a sheet's offset has no closed form"),
-        _ => Err(format!("a {} has no offset in closed form",f.surface.kind())),
+        _ => Err(KernelError::failed(format!("a {} has no offset in closed form",f.surface.kind()))),
     }.map_err(refuse)
 }
 
@@ -1155,16 +1166,16 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Stri
 /// no Boolean meets the solid's face along it: every point within a distance less than `d` of a
 /// point of the face is within `d` of the solid.  Refused where the rectangle's moved side would
 /// pass the curve's centre of curvature (the sweep would fold).
-fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f64;2],overlap: bool) -> Result<Brep,String> {
+fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f64;2],overlap: bool) -> Result<Brep,KernelError> {
     use crate::family::Run;
     let f = &b.faces[fi];
-    let Surface::Extrusion(frame,ref curve) = f.surface else { return Err("no extrusion".into()) };
+    let Surface::Extrusion(frame,ref curve) = f.surface else { return Err(KernelError::failed("no extrusion")) };
     let out = if f.reversed { -1. } else { 1. };
     let z = unit(frame.z);
-    let normal = |u: f64| -> Result<(V,V),String> {
+    let normal = |u: f64| -> Result<(V,V),KernelError> {
         let (p,du) = curve.d1(u);
         let n = cross(du,z);
-        if !(norm(n) > 0.) { return Err(format!("its curve stops at {p:?}, where it has no normal")) }
+        if !(norm(n) > 0.) { return Err(KernelError::failed(format!("its curve stops at {p:?}, where it has no normal"))) }
         Ok((add(p,scale(frame.z,v0)),scale(unit(n),out)))
     };
     // the face closes round its curve where its two sides `u0`, `u1` are one line
@@ -1176,7 +1187,7 @@ fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f6
     for k in 0..=512 {
         let (_,du,ddu) = curve.d2(u0+(u1-u0)*k as f64/512.);
         let w = norm(cross(du,z));
-        if !(w > 0.) { return Err(format!("its curve stops at {:?}, where it has no normal",curve.point(u0+(u1-u0)*k as f64/512.))) }
+        if !(w > 0.) { return Err(KernelError::failed(format!("its curve stops at {:?}, where it has no normal",curve.point(u0+(u1-u0)*k as f64/512.)))) }
         let rate = out*dot(cross(ddu,z),du)/(w*dot(du,du));
         (lo,hi) = (lo.min(rate),hi.max(rate));
     }
@@ -1187,9 +1198,9 @@ fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f6
     let span = if overlap { [reach,reach/4.,reach/16.].into_iter().map(widened).find(|&x| unfolded(x) >= 0.25).unwrap_or(s) } else { s };
     let least = unfolded(span);
     if !(least > 1e-6) {
-        return Err(format!("its sweep to {} folds where its curve turns tighter than that (its rate across the fold {least})",if s[0] == 0. { s[1] } else { s[0] }))
+        return Err(KernelError::failed(format!("its sweep to {} folds where its curve turns tighter than that (its rate across the fold {least})",if s[0] == 0. { s[1] } else { s[0] })))
     }
-    let section = |u: f64| -> Result<Vec<Vec<f64>>,String> {
+    let section = |u: f64| -> Result<Vec<Vec<f64>>,KernelError> {
         let (p,n) = normal(u)?;
         let at = |v: f64,sd: f64| add(add(p,scale(frame.z,v-v0)),scale(n,sd));
         let c = [at(v0,span[0]),at(v1,span[0]),at(v1,span[1]),at(v0,span[1])];
@@ -1220,17 +1231,17 @@ fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f6
 /// line, read over its rational spline's), where the move takes it past its centre or axis or a
 /// cone's face reaches its apex (where it has no normal), or where the sweep folds (`unfolded`),
 /// past the face's least radius of curvature.
-fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,String> {
+fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
     let f = &b.faces[fi];
     let out = if f.reversed { -1. } else { 1. };
     if !f.surface.has_normal_moved() {
-        return Err(format!("its {}'s offset is read over no parameters of its own",f.surface.kind()))
+        return Err(KernelError::failed(format!("its {}'s offset is read over no parameters of its own",f.surface.kind())))
     }
     let sheet = sheet_of(b,&[fi])?;
     let [s0,s1] = unfolded(b,fi,[out*s[0],out*s[1]])?;
     // the face moved to `h`, onto `surface`: on its surface moved, an affine image where the move
     // is one
-    let moved = |h: f64,surface: Surface| -> Result<Brep,String> {
+    let moved = |h: f64,surface: Surface| -> Result<Brep,KernelError> {
         let d = out*h;
         let map = match f.surface {
             Surface::Plane(fr) => Affine::new(Affine::IDENTITY.m,scale(fr.z,d)),
@@ -1273,7 +1284,7 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,String> {
         let mid = 0.5*(e.t[0]+e.t[1]);
         let p = a.point(mid);
         let walk = scale(a.tangent(mid),if c.reversed { -1. } else { 1. });
-        let n = face.outward(p).ok_or_else(|| format!("no normal at {p:?} of its edge"))?;
+        let n = face.outward(p).ok_or_else(|| KernelError::failed(format!("no normal at {p:?} of its edge")))?;
         let away = cross(walk,n);
         let pts: Vec<V> = (0..=16).flat_map(|k| { let u = k as f64/16.; [a.point(e.t[0]+u*(e.t[1]-e.t[0])),z.point(tb[0]+u*(tb[1]-tb[0]))] }).collect();
         // the wall's surface, and its parameters at the edge's ends and their images (a plane's
@@ -1308,7 +1319,7 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,String> {
     // every rail between two walls, or the face's boundary is not one the walls close
     let uses = solid.uses();
     if let Some((_,&r)) = rails.iter().find(|&(_,&r)| uses[r as usize].len() != 2) {
-        return Err(format!("its walls do not close at the normal through {:?}",solid.vertices[solid.edges[r as usize].v[0] as usize].p))
+        return Err(KernelError::failed(format!("its walls do not close at the normal through {:?}",solid.vertices[solid.edges[r as usize].v[0] as usize].p)))
     }
     Ok(solid)
 }
@@ -1362,17 +1373,17 @@ fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
 /// one (at its middle, where the curvature is the same everywhere). A cone's face reaching its
 /// apex, where it has no normal, is refused too, and a surface moved past its centre. The surface
 /// moved to `s[0]` and to `s[1]`, read once.
-fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],String> {
+fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],KernelError> {
     let f = &b.faces[fi];
     let (_,[lo,hi]) = samples(b,f);
     let base = &f.surface;
     if let Surface::Cone(_,r,a) = *base {
         let (sa,_) = a.dsin_cos();
         let least = (r+lo[1]*sa).min(r+hi[1]*sa);
-        if !(least > tolerance(b.size())) { return Err("its face reaches its cone's apex, where it has no normal".into()) }
+        if !(least > tolerance(b.size())) { return Err(KernelError::failed("its face reaches its cone's apex, where it has no normal")) }
     }
     let [Some(e0),Some(e1),Some(e2)] = [s[0],0.5*(s[0]+s[1]),s[1]].map(|h| base.normal_moved(h)) else {
-        return Err(format!("swept past the centre of its {}: no point stands that far off it",base.kind()))
+        return Err(KernelError::failed(format!("swept past the centre of its {}: no point stands that far off it",base.kind())))
     };
     let constant = matches!(base,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Sphere(..));
     // where a torus's curvature across its tube, `cos v / (big + r cos v)`, turns
@@ -1400,7 +1411,7 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],String> {
         let (a2,a1) = (2.*(g0-2.*g1+g2),-3.*g0+4.*g1-g2);
         let least = if a2 > 0. && (0. ..1.).contains(&(-a1/(2.*a2))) { g0-a1*a1/(4.*a2) } else { g0.min(g2) };
         if !(least > 1e-6) {
-            return Err(format!("its sweep over {s:?} folds where the {} curves tighter than that, at {q:?} (its area stretched by {least:.3e} there)",base.kind()))
+            return Err(KernelError::failed(format!("its sweep over {s:?} folds where the {} curves tighter than that, at {q:?} (its area stretched by {least:.3e} there)",base.kind())))
         }
     } }
     Ok([e0,e2])
@@ -1410,7 +1421,7 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],String> {
 /// turned to the normal) and its whole splines; a degenerate edge is passed over. What a plane face
 /// is swept from (`sweep`), and what a tool's cap is read as one prism's profile from
 /// (`swept::admission::Lone::read`).
-pub(crate) fn plane_loop(b: &Brep,l: &[crate::topo::Coedge],normal: V) -> Result<Vec<ProfileEdge>,String> {
+pub(crate) fn plane_loop(b: &Brep,l: &[crate::topo::Coedge],normal: V) -> Result<Vec<ProfileEdge>,KernelError> {
     let mut edges = Vec::new();
     for c in l {
         let e = &b.edges[c.edge as usize];
@@ -1427,10 +1438,10 @@ pub(crate) fn plane_loop(b: &Brep,l: &[crate::topo::Coedge],normal: V) -> Result
             }
             Curve::BSpline(sp) => {
                 let [lo,hi] = sp.domain();
-                if (e.t[0]-lo).abs() > 1e-12 || (e.t[1]-hi).abs() > 1e-12 { return Err("an edge on a stretch of its spline".into()) }
+                if (e.t[0]-lo).abs() > 1e-12 || (e.t[1]-hi).abs() > 1e-12 { return Err(KernelError::failed("an edge on a stretch of its spline")) }
                 ProfileEdge::Spline(sp.clone())
             }
-            other => return Err(format!("an edge on a {}",other.kind())),
+            other => return Err(KernelError::failed(format!("an edge on a {}",other.kind()))),
         });
     }
     Ok(edges)
@@ -1438,7 +1449,7 @@ pub(crate) fn plane_loop(b: &Brep,l: &[crate::topo::Coedge],normal: V) -> Result
 
 /// A cylinder's, cone's, sphere's or torus's face's sweep: its meridian's section between its
 /// moved copies, turned through its span about the axis.
-fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64;2]),s: [f64;2],reach: Reach) -> Result<Option<Brep>,String> {
+fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64;2]),s: [f64;2],reach: Reach) -> Result<Option<Brep>,KernelError> {
     let fr = *f.surface.frame();
     let out = if f.reversed { -1. } else { 1. };
     let mut span = (u1-u0).min(TAU);
@@ -1460,7 +1471,7 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
     let e = add(scale(fr.x,u0.dcos()),scale(fr.y,u0.dsin()));
     let plane_normal = cross(fr.z,e);
     let at = |v: f64| f.surface.point([u0,v]);
-    let n_at = |v: f64| f.surface.normal([u0,v]).map(|n| scale(n,out)).ok_or("no normal");
+    let n_at = |v: f64| f.surface.normal([u0,v]).map(|n| scale(n,out)).ok_or_else(|| KernelError::failed("no normal"));
     let tol = tolerance(b.size());
     let turned = |loops| revolve(&profile(fr.o,plane_normal,loops),fr.o,fr.z,span);
     let (centre,r) = match f.surface {
@@ -1484,7 +1495,7 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
             let far = turned(vec![polygon(&past,tol)])?.moved(&Rigid::turn(fr.o,fr.z,PI));
             return match near {
                 None => Ok(Some(far)),
-                Some(near) => Ok(Some(combined(&near,&far,Op::Union,0.).map_err(|e| e.msg)?)),
+                Some(near) => Ok(Some(combined(&near,&far,Op::Union,0.)?)),
             }
         }
     };
@@ -1498,7 +1509,7 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
     let mut radii = [r+k*s[0],r+k*s[1]];
     if reach.cut_at_axis { radii = radii.map(|q| q.max(0.)); }
     if radii.iter().any(|&q| q < -tol) {
-        return Err(format!("swept past the centre of its {}: no point stands that far off it",f.surface.kind()))
+        return Err(KernelError::failed(format!("swept past the centre of its {}: no point stands that far off it",f.surface.kind())))
     }
     if v1-v0 >= TAU-1e-12 {
         // a whole tube's sweep: the tube of the far radius about its middle circle less the near
@@ -1506,10 +1517,10 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
         let Surface::Torus(tf,big,_) = f.surface else { unreachable!() };
         let middle = Curve::Circle(tf,big);
         let (near,far) = (radii[0].min(radii[1]),radii[0].max(radii[1]));
-        if far > big+tol && !reach.cut_at_axis { return Err("its sweep passes the axis of its torus".into()) }
-        let outer = tube(&middle,[u0,u0+span],far,None).map_err(String::from)?;
+        if far > big+tol && !reach.cut_at_axis { return Err(KernelError::failed("its sweep passes the axis of its torus")) }
+        let outer = tube(&middle,[u0,u0+span],far,None).map_err(KernelError::from)?;
         if near <= tol { return Ok(Some(outer)) }
-        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None).map_err(String::from)?,Op::Cut,0.).map_err(|e| e.msg)?))
+        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None).map_err(KernelError::from)?,Op::Cut,0.)?))
     }
     // the section's frame turns about the profile's normal, `z × e`, so its `y` is the axis's
     // opposite: the surface's `v` is the arc's `−v`
@@ -1517,7 +1528,7 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
     let pt = |q: f64,v: f64| add(centre,add(scale(e,q*v.dcos()),scale(fr.z,q*v.dsin())));
     if matches!(f.surface,Surface::Torus(..)) && [v0,v1].iter().flat_map(|&v| radii.map(|q| pt(q,v)))
         .chain(radii.iter().map(|&q| sub(centre,scale(e,q)))).any(|q| dot(sub(q,fr.o),e) < -tol) {
-        return Err("its sweep passes the axis of its torus".into())
+        return Err(KernelError::failed("its sweep passes the axis of its torus"))
     }
     let mut l: Vec<ProfileEdge> = radii.iter().filter(|&&q| q > tol).map(|&q| ProfileEdge::Arc {frame,r:q,span:Some([-v1,-v0])}).collect();
     for v in [v0,v1] {
@@ -1575,7 +1586,7 @@ fn iso_box(b: &Brep,f: &Face) -> Option<([f64;2],[f64;2])> {
 
 /// **The faces `faces` of `b` as a sheet**: those faces alone, with the edges and vertices they
 /// use, bounding no solid — a face of a solid lifted out to be thickened.
-pub fn sheet_of(b: &Brep,faces: &[usize]) -> Result<Brep,String> {
-    if let Some(&f) = faces.iter().find(|&&f| f >= b.faces.len()) { return Err(format!("no face {f} to lift out")) }
+pub fn sheet_of(b: &Brep,faces: &[usize]) -> Result<Brep,KernelError> {
+    if let Some(&f) = faces.iter().find(|&&f| f >= b.faces.len()) { return Err(KernelError::failed(format!("no face {f} to lift out"))) }
     Ok(Brep {faces:faces.iter().map(|&f| b.faces[f].clone()).collect(),..b.clone()}.compacted())
 }

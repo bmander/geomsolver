@@ -39,6 +39,7 @@ mod fillet_definition;
 mod fmath;
 mod interval;
 mod json_escapes;
+mod kernel_error;
 mod layers;
 mod linalg;
 mod meeting;

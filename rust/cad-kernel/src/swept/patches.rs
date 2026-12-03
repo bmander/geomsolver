@@ -38,6 +38,7 @@
 //! rims, on the tool: carried on past them, its flap and the end pose's section on a face of the
 //! blank (a block's top the tool stands across where it starts) are tangent there, and the cell
 //! between them was misread (refused by the judge, never returned wrong).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::topo::Given;
@@ -633,8 +634,8 @@ pub fn fitted(tool: &Revolved,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Resu
             return Ok(Fitted {net,on:(0..m).flat_map(|k| std::iter::repeat_n(on[k],per)).collect(),roll:[a,b]})
         }
         if grow_u && points >= MOST_POINTS || grow_t && rows >= MOST_ROWS {
-            return Err(Unbuilt::Failed(format!("the contact's sheet fits within {} only to {} along the loop and {} along the roll",
-                tol,err_u,err_t)))
+            return Err(Unbuilt::Failed(KernelError::failed(format!("the contact's sheet fits within {} only to {} along the loop and {} along the roll",
+                tol,err_u,err_t))))
         }
         if grow_u { points *= 2 }
         if grow_t { rows *= 2 }
@@ -717,7 +718,7 @@ const ROUND_DEGREE: usize = 5;
 /// pieces quintic through their points, joined by a knot five times over (continuous, each piece
 /// its own); then each pole's column quintic along the roll.
 pub(super) fn interpolated(grid: &[Vec<V>],us: &[f64],ts: &[f64],pieces: usize,points: usize) -> Result<Net,Unbuilt> {
-    let failed = || Unbuilt::Failed("the contact's sheet could not be interpolated".into());
+    let failed = || Unbuilt::Failed(KernelError::failed("the contact's sheet could not be interpolated"));
     let mut rows: Vec<(Vec<f64>,Vec<V>)> = Vec::with_capacity(grid.len());
     for r in grid {
         let (mut knots,mut poles): (Vec<f64>,Vec<V>) = (Vec::new(),Vec::new());

@@ -115,9 +115,9 @@ fn a_coons_patch_is_refused_an_open_loop_and_rational_curves() {
     let [a,b,c,_] = arcs();
     let short = bezier(&[[0.,10.,10.],[0.,5.,14.],[0.,0.5,10.]]);
     let e = coons([&a,&b,&c,&short]).unwrap_err();
-    assert!(e.contains("open") && e.contains("curve 3"),"{e}");
+    assert!(e.msg.contains("open") && e.msg.contains("curve 3"),"{e}");
     let quarter = &curves()[1];
-    assert!(coons([quarter,&b,&c,&a]).unwrap_err().contains("rational"));
+    assert!(coons([quarter,&b,&c,&a]).unwrap_err().msg.contains("rational"));
 }
 
 /// **The block the Coons patch of four parabolas caps** (fill/coons-patch-of-four-parabolas): the

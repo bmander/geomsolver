@@ -1062,26 +1062,26 @@ fn sampler<'a>(region: &'a SweptRegion,l: usize,k: usize) -> impl Fn(f64,f64,usi
 
 /// The region's loops as profiles (millimetres): each counter-clockwise loop with the clockwise
 /// loops within it as its holes.
-pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<Vec<crate::build::Profile>,String> {
+pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<Vec<crate::build::Profile>,KernelError> {
     use crate::build::{Profile,ProfileEdge};
     let plane = region.setting.plane;
     let lift = |p: (f64,f64)| plane.world([p.0,p.1],0.).map(|x| x*scale);
     let point = |p: P| lift((p[0],p[1]));
-    let edges = |l: usize| -> Result<Vec<ProfileEdge>,String> {
+    let edges = |l: usize| -> Result<Vec<ProfileEdge>,KernelError> {
         let lp = &region.loops[l];
         let n = lp.pieces.len();
         // a loop of one stretch (a whole ring) is split at its middle: an edge has two ends
         let halves: Vec<(usize,[f64;2])> = if n == 1 { vec![(0,[0.,0.5]),(0,[0.5,1.])] } else { (0..n).map(|k| (k,[0.,1.])).collect() };
         halves.into_iter().map(|(k,[f0,f1])| {
             let (Some(a),Some(b)) = (region.point(l,k,f0),region.point(l,k,f1)) else {
-                return Err(format!("`{name}`: its swept region's boundary cannot be read"))
+                return Err(KernelError::failed(format!("`{name}`: its swept region's boundary cannot be read")))
             };
             match lp.pieces[k] {
                 Piece::Side {..} => Ok(ProfileEdge::Line {a:point(a),b:point(b)}),
                 Piece::Run {..} => {
                     let (poles,knots,_) = crate::cubic::fit_sampled(&sampler(region,l,k),(f0,f1),Some(((a[0],a[1]),(b[0],b[1]))),fit)
-                        .ok_or_else(|| format!("`{name}`: a stretch of its swept region's boundary could \
-                            not be fitted within {:.1e} mm",fit*scale))?;
+                        .ok_or_else(|| KernelError::failed(format!("`{name}`: a stretch of its swept region's boundary could \
+                            not be fitted within {:.1e} mm",fit*scale)))?;
                     crate::build::spline_edge(&poles,&knots,&lift)
                 }
             }
@@ -1101,19 +1101,19 @@ pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<V
 /// its points at the same fractions at every station, cubic across them — and held at the stations
 /// between, within the fit's bar, at its quarter points and middle. A loop counter-clockwise is a
 /// cutter's outer loop, the clockwise loops within it its holes, as a prism's are.
-pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> Result<Vec<Brep>,String> {
+pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> Result<Vec<Brep>,KernelError> {
     use crate::nurbs::{BSpline,Net};
-    let refused = |why: String| format!("`{name}`: {why}");
+    let refused = |why: KernelError| why.saying(|why| format!("`{name}`: {why}"));
     let (base,first) = (&stations[0].1,stations[0].0);
     let plane = base.setting.plane;
     // each station's loop matching each of the first's, and how far round it starts: admission
     // read them alike (`planar_subtraction::Subtraction::check`)
     let matched: Vec<Vec<(usize,usize)>> = stations.iter().map(|(z,region)| region.matching(base)
-        .ok_or_else(|| refused(format!("its drafted tool's swept region changes its shape between heights {first:.4} and {z:.4}"))))
+        .ok_or_else(|| refused(KernelError::failed(format!("its drafted tool's swept region changes its shape between heights {first:.4} and {z:.4}")))))
         .collect::<Result<_,_>>()?;
     // the lofted stations, every other one; the ones between hold the loft to the bar
     let (lofted,held): (Vec<usize>,Vec<usize>) = (0..stations.len()).partition(|j| j%2 == 0);
-    if lofted.len() < 4 { return Err(refused("a drafted slab is lofted through four stations at least".into())) }
+    if lofted.len() < 4 { return Err(refused(KernelError::failed("a drafted slab is lofted through four stations at least"))) }
     let (z0,z1) = (stations[lofted[0]].0,stations[*lofted.last().expect("stations")].0);
     let along = |z: f64| (z-z0)/(z1-z0);
     let point = |j: usize,l: usize,k: usize,f: f64| -> Option<P> {
@@ -1123,12 +1123,12 @@ pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> 
         region.point(m,(k+r)%n,f)
     };
     let interpolate = |pts: &[(f64,f64)],at: &[f64]| crate::cubic::interpolating_ctrl_at(pts,at.to_vec())
-        .ok_or_else(|| refused("its drafted tool's swept region could not be interpolated".into()));
+        .ok_or_else(|| refused(KernelError::failed("its drafted tool's swept region could not be interpolated")));
     let vs: Vec<f64> = lofted.iter().map(|&j| along(stations[j].0)).collect();
     // across the stations each pole's column is interpolated, its heights the stations'
     let heights: Vec<(f64,f64)> = lofted.iter().map(|&j| (stations[j].0,0.)).collect();
     let (hs,vknots,_) = interpolate(&heights,&vs)?;
-    let net_of = |l: usize,k: usize| -> Result<Net,String> {
+    let net_of = |l: usize,k: usize| -> Result<Net,KernelError> {
         let mut samples = 8;
         loop {
             let fractions: Vec<f64> = (0..=samples).map(|i| i as f64/samples as f64).collect();
@@ -1138,7 +1138,7 @@ pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> 
             let mut worst: f64 = 0.;
             for &j in &lofted {
                 let pts: Vec<(f64,f64)> = fractions.iter().map(|&f| point(j,l,k,f).map(|p| (p[0],p[1]))
-                    .ok_or_else(|| refused("its drafted tool's swept region cannot be read".into()))).collect::<Result<_,_>>()?;
+                    .ok_or_else(|| refused(KernelError::failed("its drafted tool's swept region cannot be read")))).collect::<Result<_,_>>()?;
                 let (c,knots,t) = interpolate(&pts,&fractions)?;
                 let curve = BSpline::new(crate::cubic::DEGREE,knots.clone(),c.iter().map(|&(x,y)| [x,y,0.]).collect()).map_err(refused)?;
                 for i in 0..samples {
@@ -1176,8 +1176,8 @@ pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> 
                     let q = plane.page(q.map(|x| x/scale));
                     let off = (q[0]-e[0]).dhypot(q[1]-e[1]);
                     if off > fit.max(1e-9) {
-                        return Err(refused(format!("its drafted tool's swept region bends between its stations: lofted, it passes {:.2e} mm \
-                            from the region at height {:.4}",off*scale,stations[j].0)))
+                        return Err(refused(KernelError::failed(format!("its drafted tool's swept region bends between its stations: lofted, it passes {:.2e} mm \
+                            from the region at height {:.4}",off*scale,stations[j].0))))
                     }
                 }
             }

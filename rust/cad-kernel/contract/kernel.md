@@ -82,7 +82,8 @@ them, and seam curves), `recipe`.
 **Gate:** `layers::no_module_names_a_higher_layer`, `layers::every_module_stands_in_one_layer`,
 `layers::the_reader_finds_what_a_path_names`.
 
-**The kernel is layered** (#1079), lowest first: numerics (`util`); geometry (`geom`, `nurbs`,
+**The kernel is layered** (#1079), lowest first: numerics (`util`, and `error`, the one error every
+layer refuses by); geometry (`geom`, `nurbs`,
 `affine`, `enclose`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
@@ -141,9 +142,35 @@ way, more than once, is `NotManifold` (material touching along it: what `boolean
 body's stratum act on), one used more often one way or never `Open` (a face missing: the kernel's
 own failure, which the stratum never reads as rounds meeting;
 `brep::an_edge_used_twice_each_way_touches_and_one_used_once_is_open`), a recipe of another kind
-than a route builds (`Recipe::meridian`, `Sectioned`) is `Refused` (its caller builds it another
-way); its message is all it says, and it becomes a `String` where a caller outside `brep` wants one.
-Never match an error's text.
+than a route builds (`Recipe::meridian`, `Sectioned`) or a sweep refused by its road is `Refused`
+(its caller builds it another way), a search that proved nothing `Unproved`, a build past its budget
+`Stopped`; its message is all it says, and it becomes a `String` where a caller outside `brep` wants
+one. Never match an error's text.
+
+## The kernel has one error, from the innermost refusal to the door
+
+**Gate:** `kernel_error::a_meeting_the_trace_could_not_follow_reaches_combined_with_its_point`,
+`kernel_error::a_build_past_its_budget_reaches_combined_stopped_with_its_point`,
+`kernel_error::a_query_refusal_converts_keeping_its_kind_and_witness`,
+`kernel_error::a_shallow_march_converts_keeping_its_point`,
+`kernel_error::a_refusal_said_is_its_words_alone`.
+
+**Every fallible function of the kernel answers in `KernelError`** (#1080, `error.rs`): no
+signature returns `Result<_, String>`, and nothing converts a string into it — the compiler refuses a
+bare string as an error, so an error is built by its kind (`KernelError::failed`, `refused`, `new`).
+Beside its kind and its words it carries a witness where there is one (`Witness`: a point, a
+parameter, a point of a surface's parameters, the box a search could not settle), what it is about by
+id (`About`: a face, an edge, a vertex, a file's entity, a recipe's node) and the phase it stopped in
+(a Boolean's `"arrangement"`, `"selection"`, `"check"`; a sweep's stage); `at`, `of` and `during`
+add them and keep what an inner refusal named, and `saying` rewords an error and keeps the rest, so
+a caller that adds its own words loses nothing of the refusal it carries. A typed refusal stays where
+a caller matches on it (`query::Refusal`, `ssi::Shallow`, `swept::closed::Unbuilt`,
+`step_read::Refusal`, …) and converts into the one error keeping its witness (`From`): a refusal
+raised in `ssi` or `query` arrives at `combined`'s caller with its kind and witness (an edge's
+reading refused is `Unproved`, its box the witness, the edge and the face what it is about; a
+meeting no trace followed, the point where the surfaces meet). Said (`Display`),
+an error is its words alone, and written out (`Debug`) its kind and words as before the error carried
+more — as `Unbuilt::Failed`'s is its words — so no message the solver or `solventc` prints changes.
 
 ## A recipe is built from its root
 

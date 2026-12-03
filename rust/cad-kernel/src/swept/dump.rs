@@ -13,6 +13,7 @@
 //! B-spline, a face family's wall and the rails and rims along it (#942 F5), and a trace by its
 //! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
 //! surfaces with another's parameters) is refused by name.
+use crate::KernelError;
 use crate::{topo::Given,boolean::arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
@@ -23,20 +24,20 @@ use std::sync::Arc;
 
 fn v3(v: V) -> Json { Json::Arr(v.iter().map(|&x| Json::Num(x)).collect()) }
 fn reals(xs: &[f64]) -> Json { Json::Arr(xs.iter().map(|&x| Json::Num(x)).collect()) }
-fn field<'a>(j: &'a Json,k: &str) -> Result<&'a Json,String> { j.get(k).ok_or_else(|| format!("sweep dump: no `{k}`")) }
+fn field<'a>(j: &'a Json,k: &str) -> Result<&'a Json,KernelError> { j.get(k).ok_or_else(|| KernelError::failed(format!("sweep dump: no `{k}`"))) }
 fn rv3(j: &Json) -> V { let a = j.arr(); [a[0].as_f64(),a[1].as_f64(),a[2].as_f64()] }
 fn rreals(j: &Json) -> Vec<f64> { j.arr().iter().map(Json::as_f64).collect() }
-fn num(j: &Json,k: &str) -> Result<f64,String> { Ok(field(j,k)?.as_f64()) }
+fn num(j: &Json,k: &str) -> Result<f64,KernelError> { Ok(field(j,k)?.as_f64()) }
 
 fn frame(f: &Frame) -> Json { object([("o",v3(f.o)),("x",v3(f.x)),("y",v3(f.y)),("z",v3(f.z))]) }
-fn rframe(j: &Json) -> Result<Frame,String> {
+fn rframe(j: &Json) -> Result<Frame,KernelError> {
     Ok(Frame {o:rv3(field(j,"o")?),x:rv3(field(j,"x")?),y:rv3(field(j,"y")?),z:rv3(field(j,"z")?)})
 }
 
 fn affine(a: &crate::affine::Affine) -> Json {
     object([("m",Json::Arr(a.m.iter().map(|r| reals(r)).collect())),("t",v3(a.t))])
 }
-fn raffine(j: &Json) -> Result<crate::affine::Affine,String> {
+fn raffine(j: &Json) -> Result<crate::affine::Affine,KernelError> {
     let m = field(j,"m")?.arr();
     let row = |k: usize| -> [f64;3] { let r = rreals(&m[k]); [r[0],r[1],r[2]] };
     crate::affine::Affine::new([row(0),row(1),row(2)],rv3(field(j,"t")?))
@@ -47,13 +48,13 @@ fn bspline(b: &BSpline) -> Json {
     if let Some(w) = &b.weights { o.set("weights",reals(w)) }
     o
 }
-fn rbspline(j: &Json) -> Result<BSpline,String> {
+fn rbspline(j: &Json) -> Result<BSpline,KernelError> {
     let (degree,knots) = (field(j,"degree")?.as_i64() as usize,rreals(field(j,"knots")?));
     let poles = field(j,"poles")?.arr().iter().map(rv3).collect();
     match j.get("weights") { Some(w) => BSpline::rational(degree,knots,poles,rreals(w)),None => BSpline::new(degree,knots,poles) }
 }
 
-fn blend(b: &Blend) -> Result<Json,String> {
+fn blend(b: &Blend) -> Result<Json,KernelError> {
     let carry = match b.carry {
         Carry::Line {delta} => object([("kind","line".into()),("delta",v3(delta))]),
         Carry::Screw {center,axis,angle,advance} => object([("kind","screw".into()),("center",v3(center)),("axis",v3(axis)),
@@ -61,13 +62,13 @@ fn blend(b: &Blend) -> Result<Json,String> {
     };
     Ok(object([("a",curve(&b.a)?),("ta",reals(&b.ta)),("b",curve(&b.b)?),("tb",reals(&b.tb)),("carry",carry),("closed",b.closed.into())]))
 }
-fn rblend(j: &Json) -> Result<Blend,String> {
+fn rblend(j: &Json) -> Result<Blend,KernelError> {
     let c = field(j,"carry")?;
     let carry = match field(c,"kind")?.as_str() {
         "line" => Carry::Line {delta:rv3(field(c,"delta")?)},
         _ => Carry::Screw {center:rv3(field(c,"center")?),axis:rv3(field(c,"axis")?),angle:num(c,"angle")?,advance:num(c,"advance")?},
     };
-    let two = |k: &str| -> Result<[f64;2],String> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) };
+    let two = |k: &str| -> Result<[f64;2],KernelError> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) };
     Ok(Blend {a:rcurve(field(j,"a")?)?,ta:two("ta")?,b:rcurve(field(j,"b")?)?,tb:two("tb")?,carry,closed:field(j,"closed")?.as_bool()})
 }
 
@@ -93,14 +94,14 @@ fn sheet(w: &crate::family::Sheet) -> Json {
     if w.is_layered() { o.set("layered",true.into()) }
     o
 }
-fn rsheet(j: &Json) -> Result<crate::family::Sheet,String> {
+fn rsheet(j: &Json) -> Result<crate::family::Sheet,KernelError> {
     use crate::family::{Run,Sheet,Stations};
     let r = field(j,"run")?;
     let run = match field(r,"kind")?.as_str() {
         "line" => Run::Line,
         "round" => Run::Round,
         "spline" => Run::Spline {degree:field(r,"degree")?.as_i64() as usize,knots:rreals(field(r,"knots")?),weights:r.get("weights").map(rreals)},
-        k => return Err(format!("sweep dump: a face family's run of kind `{k}`")),
+        k => return Err(KernelError::failed(format!("sweep dump: a face family's run of kind `{k}`"))),
     };
     let spans = field(j,"spans")?.arr().iter().map(|s| { let s = rreals(s); [s[0],s[1]] }).collect();
     let at = field(j,"at")?.arr().iter().map(|a| { let a = rreals(a); std::array::from_fn(|k| a[k]) }).collect();
@@ -132,7 +133,7 @@ fn shared(w: &Arc<crate::family::Sheet>) -> Json {
 }
 /// A wall `shared` wrote, the one already read where its number was (a dump written before #942
 /// T1d-cube shares none).
-fn rshared(j: &Json) -> Result<Arc<crate::family::Sheet>,String> {
+fn rshared(j: &Json) -> Result<Arc<crate::family::Sheet>,KernelError> {
     let Some(id) = j.get("share").map(Json::as_i64) else { return Ok(Arc::new(rsheet(j)?)) };
     if let Some(w) = READ.with(|m| m.borrow().get(&id).cloned()) { return Ok(w) }
     let w = Arc::new(rsheet(j)?);
@@ -156,16 +157,16 @@ impl Walls {
 }
 impl Drop for Walls { fn drop(&mut self) { WHOLE.with(|w| w.set(false)); fresh_walls() } }
 
-fn pair(j: &Json,k: &str) -> Result<[f64;2],String> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) }
+fn pair(j: &Json,k: &str) -> Result<[f64;2],KernelError> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) }
 fn contact(c: &crate::turned::Contact) -> Json {
     object([("o",v3(c.o)),("a",v3(c.a)),("r",c.r.into()),("sa",c.sa.into()),("ca",c.ca.into()),("side",c.side.into())])
 }
-fn rcontact(j: &Json) -> Result<crate::turned::Contact,String> {
+fn rcontact(j: &Json) -> Result<crate::turned::Contact,KernelError> {
     Ok(crate::turned::Contact {o:rv3(field(j,"o")?),a:rv3(field(j,"a")?),r:num(j,"r")?,sa:num(j,"sa")?,ca:num(j,"ca")?,side:num(j,"side")?})
 }
 
 /// A curve written by its exact parameters.
-fn curve(c: &Curve) -> Result<Json,String> {
+fn curve(c: &Curve) -> Result<Json,KernelError> {
     Ok(match c {
         Curve::Line {p,d} => object([("kind","line".into()),("p",v3(*p)),("d",v3(*d))]),
         Curve::Circle(f,r) => object([("kind","circle".into()),("frame",frame(f)),("r",(*r).into())]),
@@ -201,10 +202,10 @@ fn curve(c: &Curve) -> Result<Json,String> {
         // another's parameters, which are not written
         Curve::Traced(t) if t.carried_at().is_none() => object([("kind","traced".into()),("a",surface(&t.a)?),("b",surface(&t.b)?),
             ("pts",Json::Arr(t.pts.iter().map(|&p| v3(p)).collect())),("closed",t.closed.into())]),
-        other => return Err(format!("sweep dump: a {} curve is not written",other.kind())),
+        other => return Err(KernelError::failed(format!("sweep dump: a {} curve is not written",other.kind()))),
     })
 }
-fn rcurve(j: &Json) -> Result<Curve,String> {
+fn rcurve(j: &Json) -> Result<Curve,KernelError> {
     Ok(match field(j,"kind")?.as_str() {
         "line" => Curve::Line {p:rv3(field(j,"p")?),d:rv3(field(j,"d")?)},
         "circle" => Curve::Circle(rframe(field(j,"frame")?)?,num(j,"r")?),
@@ -216,7 +217,7 @@ fn rcurve(j: &Json) -> Result<Curve,String> {
         kind @ ("turned" | "turned rim" | "turned section" | "turned crossing") => {
             use crate::turned::{Crossing,Rim,Section,Source,Turned};
             let (frame,span) = (rframe(field(j,"frame")?)?,pair(j,"span")?);
-            let unread = || format!("sweep dump: a {kind} curve its inputs do not make");
+            let unread = || KernelError::failed(format!("sweep dump: a {kind} curve its inputs do not make"));
             let (source,posed) = match kind {
                 "turned" => (Source::Contact(rcontact(j)?),j.get("posed").is_some_and(|p| p.as_bool())),
                 "turned rim" => (Source::Rim(Rim {o:rv3(field(j,"o")?),x:rv3(field(j,"x")?),y:rv3(field(j,"y")?),r:num(j,"r")?}),false),
@@ -234,12 +235,12 @@ fn rcurve(j: &Json) -> Result<Curve,String> {
         "rim" => Curve::Rim(rshared(field(j,"sheet")?)?,num(j,"s")?),
         "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(field(j,"a")?)?,rsurface(field(j,"b")?)?,
             field(j,"pts")?.arr().iter().map(rv3).collect(),field(j,"closed")?.as_bool()))),
-        k => return Err(format!("sweep dump: a curve of kind `{k}`")),
+        k => return Err(KernelError::failed(format!("sweep dump: a curve of kind `{k}`"))),
     })
 }
 
 /// A surface written by its exact parameters.
-fn surface(s: &Surface) -> Result<Json,String> {
+fn surface(s: &Surface) -> Result<Json,KernelError> {
     let with = |kind: &str,f: &Frame,more: Vec<(&str,Json)>| { let mut o = object([("kind",kind.into()),("frame",frame(f))]); for (k,v) in more { o.set(k,v) } o };
     Ok(match s {
         Surface::Plane(f) => with("plane",f,vec![]),
@@ -258,11 +259,11 @@ fn surface(s: &Surface) -> Result<Json,String> {
         }
         Surface::Affine(m) => object([("kind","affine".into()),("map",affine(&m.map)),("of",surface(&m.of)?)]),
         Surface::Family(f,w) => with("family",f,vec![("sheet",shared(w))]),
-        Surface::Offset(..) => return Err("sweep dump: an offset read by its signed distance is no face's surface".into()),
+        Surface::Offset(..) => return Err(KernelError::failed("sweep dump: an offset read by its signed distance is no face's surface")),
         Surface::Tube(f,c,r) => with("tube",f,vec![("curve",curve(c)?),("r",(*r).into())]),
     })
 }
-fn rsurface(j: &Json) -> Result<Surface,String> {
+fn rsurface(j: &Json) -> Result<Surface,KernelError> {
     let kind = field(j,"kind")?.as_str();
     if kind == "affine" { return Ok(Surface::Affine(Arc::new(crate::affine::Mapped::new(raffine(field(j,"map")?)?,rsurface(field(j,"of")?)?)))) }
     let f = rframe(field(j,"frame")?)?;
@@ -285,11 +286,11 @@ fn rsurface(j: &Json) -> Result<Surface,String> {
             net.check()?;
             Surface::BSpline(f,Arc::new(net))
         }
-        k => return Err(format!("sweep dump: a surface of kind `{k}`")),
+        k => return Err(KernelError::failed(format!("sweep dump: a surface of kind `{k}`"))),
     })
 }
 
-fn pcurve(p: &Pcurve) -> Result<Json,String> {
+fn pcurve(p: &Pcurve) -> Result<Json,KernelError> {
     let uv = |a: [f64;2]| reals(&a);
     Ok(match p {
         Pcurve::Line {a,b} => object([("kind","line".into()),("a",uv(*a)),("b",uv(*b))]),
@@ -297,8 +298,8 @@ fn pcurve(p: &Pcurve) -> Result<Json,String> {
         Pcurve::Curve(c) => object([("kind","curve".into()),("curve",curve(c)?)]),
     })
 }
-fn rpcurve(j: &Json) -> Result<Pcurve,String> {
-    let uv = |k: &str| -> Result<[f64;2],String> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) };
+fn rpcurve(j: &Json) -> Result<Pcurve,KernelError> {
+    let uv = |k: &str| -> Result<[f64;2],KernelError> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) };
     Ok(match field(j,"kind")?.as_str() {
         "line" => Pcurve::Line {a:uv("a")?,b:uv("b")?},
         "inverse" => Pcurve::Inverse {a:uv("a")?,b:uv("b")?},
@@ -308,16 +309,16 @@ fn rpcurve(j: &Json) -> Result<Pcurve,String> {
 
 /// **A B-rep written whole**: every vertex, edge and use as it is, each curve and surface by its
 /// exact parameters (`read` gives it back bit for bit).
-pub fn write(b: &Brep) -> Result<String,String> {
+pub fn write(b: &Brep) -> Result<String,KernelError> {
     Walls::alone();
     let vertices = Json::Arr(b.vertices.iter().map(|v| object([("p",v3(v.p)),("tol",v.tol.into())])).collect());
-    let edges = b.edges.iter().map(|e| -> Result<Json,String> {
+    let edges = b.edges.iter().map(|e| -> Result<Json,KernelError> {
         let c = match &e.curve { EdgeCurve::Curve(c) => curve(c)?,EdgeCurve::Degenerate => Json::Null };
         Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].into(),e.v[1].into()])),("tol",e.tol.into())]))
     }).collect::<Result<Vec<_>,_>>()?;
-    let faces = b.faces.iter().map(|f| -> Result<Json,String> {
-        let loops = f.loops.iter().map(|l| -> Result<Json,String> {
-            Ok(Json::Arr(l.iter().map(|c| -> Result<Json,String> {
+    let faces = b.faces.iter().map(|f| -> Result<Json,KernelError> {
+        let loops = f.loops.iter().map(|l| -> Result<Json,KernelError> {
+            Ok(Json::Arr(l.iter().map(|c| -> Result<Json,KernelError> {
                 Ok(object([("edge",c.edge.into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
             }).collect::<Result<Vec<_>,_>>()?))
         }).collect::<Result<Vec<_>,_>>()?;
@@ -327,18 +328,18 @@ pub fn write(b: &Brep) -> Result<String,String> {
 }
 
 /// The B-rep `write` wrote.
-pub fn read(text: &str) -> Result<Brep,String> {
+pub fn read(text: &str) -> Result<Brep,KernelError> {
     Walls::alone();
     let j = parse(text)?;
-    let vertices = field(&j,"vertices")?.arr().iter().map(|v| Ok(Vertex {p:rv3(field(v,"p")?),tol:num(v,"tol")?})).collect::<Result<Vec<_>,String>>()?;
-    let edges = field(&j,"edges")?.arr().iter().map(|e| -> Result<Edge,String> {
+    let vertices = field(&j,"vertices")?.arr().iter().map(|v| Ok(Vertex {p:rv3(field(v,"p")?),tol:num(v,"tol")?})).collect::<Result<Vec<_>,KernelError>>()?;
+    let edges = field(&j,"edges")?.arr().iter().map(|e| -> Result<Edge,KernelError> {
         let c = field(e,"curve")?;
         let curve = if matches!(c,Json::Null) { EdgeCurve::Degenerate } else { EdgeCurve::Curve(rcurve(c)?) };
         let (t,v) = (rreals(field(e,"t")?),field(e,"v")?.arr());
         Ok(Edge {curve,t:[t[0],t[1]],v:[v[0].as_i64() as u32,v[1].as_i64() as u32],tol:num(e,"tol")?})
     }).collect::<Result<Vec<_>,_>>()?;
-    let faces = field(&j,"faces")?.arr().iter().map(|f| -> Result<Face,String> {
-        let loops = field(f,"loops")?.arr().iter().map(|l| l.arr().iter().map(|c| -> Result<Coedge,String> {
+    let faces = field(&j,"faces")?.arr().iter().map(|f| -> Result<Face,KernelError> {
+        let loops = field(f,"loops")?.arr().iter().map(|l| l.arr().iter().map(|c| -> Result<Coedge,KernelError> {
             Ok(Coedge {edge:field(c,"edge")?.as_i64() as u32,reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(field(c,"pcurve")?)?})
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
         Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name:field(f,"name")?.as_str().to_string()})
@@ -355,7 +356,7 @@ pub struct Arrangement { pub domain: Brep,pub reach: Option<Brep>,pub candidates
 impl Arrangement {
     /// The arrangement run again (`boolean::arrangement_given`, or `arrangement_reached` within its
     /// reach) over the candidates `keep` keeps, with the meetings given it.
-    pub fn replay(&self,keep: &[usize]) -> Result<Complex,String> {
+    pub fn replay(&self,keep: &[usize]) -> Result<Complex,KernelError> {
         let refs: Vec<&Brep> = keep.iter().map(|&k| &self.candidates[k]).collect();
         crate::util::warm::fresh(|| arrangement_reached(&self.domain,self.reach.as_ref(),&refs,&self.given,self.tol))
     }
@@ -365,16 +366,16 @@ impl Arrangement {
 
 /// The meetings given an arrangement (#810), each by its two surfaces, its curves exactly, and the
 /// points where the two touch beside them (#942 F3; none written where there are none).
-fn givens(given: &[Given]) -> Result<Json,String> {
-    Ok(Json::Arr(given.iter().map(|g| -> Result<Json,String> {
+fn givens(given: &[Given]) -> Result<Json,KernelError> {
+    Ok(Json::Arr(given.iter().map(|g| -> Result<Json,KernelError> {
         let mut fields = vec![("surfaces",Json::Arr(vec![surface(&g.surfaces[0])?,surface(&g.surfaces[1])?])),
             ("curves",Json::Arr(g.curves.iter().map(curve).collect::<Result<Vec<_>,_>>()?))];
         if !g.touches.is_empty() { fields.push(("touches",Json::Arr(g.touches.iter().map(|&p| v3(p)).collect()))) }
         Ok(Json::Obj(fields.into_iter().map(|(k,v)| (k.to_string(),v)).collect()))
     }).collect::<Result<Vec<_>,_>>()?))
 }
-fn rgivens(j: &Json) -> Result<Vec<Given>,String> {
-    j.arr().iter().map(|g| -> Result<Given,String> {
+fn rgivens(j: &Json) -> Result<Vec<Given>,KernelError> {
+    j.arr().iter().map(|g| -> Result<Given,KernelError> {
         let s = field(g,"surfaces")?.arr();
         let touches = g.get("touches").map_or(Vec::new(),|t| t.arr().iter().map(rv3).collect());
         Ok(Given {surfaces:[rsurface(&s[0])?,rsurface(&s[1])?],curves:field(g,"curves")?.arr().iter().map(rcurve).collect::<Result<_,_>>()?,touches})
@@ -386,8 +387,8 @@ fn rgivens(j: &Json) -> Result<Vec<Given>,String> {
 /// it (#810) by their two surfaces and their curves exactly, and `why`, what the build was refused
 /// for).
 pub fn dump(dir: &std::path::Path,domain: &Brep,reach: Option<&Brep>,candidates: &[&Brep],given: &[Given],tol: f64,why: &str)
-    -> Result<(),String> {
-    let io = |e: std::io::Error| format!("sweep dump: {e}");
+    -> Result<(),KernelError> {
+    let io = |e: std::io::Error| KernelError::failed(format!("sweep dump: {e}"));
     let _walls = Walls::whole();
     std::fs::create_dir_all(dir).map_err(io)?;
     std::fs::write(dir.join("domain.json"),write(domain)?).map_err(io)?;
@@ -398,8 +399,8 @@ pub fn dump(dir: &std::path::Path,domain: &Brep,reach: Option<&Brep>,candidates:
 }
 
 /// The arrangement `dump` wrote into `dir`.
-pub fn load(dir: &std::path::Path) -> Result<Arrangement,String> {
-    let io = |e: std::io::Error| format!("sweep dump: {}: {e}",dir.display());
+pub fn load(dir: &std::path::Path) -> Result<Arrangement,KernelError> {
+    let io = |e: std::io::Error| KernelError::failed(format!("sweep dump: {}: {e}",dir.display()));
     let _walls = Walls::whole();
     let meta = parse(&std::fs::read_to_string(dir.join("arrangement.json")).map_err(io)?)?;
     let n = field(&meta,"candidates")?.as_i64() as usize;
@@ -420,7 +421,7 @@ pub fn load(dir: &std::path::Path) -> Result<Arrangement,String> {
 /// does): each candidate dropped in turn and kept out wherever the arrangement fails without it,
 /// until no one can be dropped — a set none of whose candidates can be left out, the smallest
 /// Boolean to keep as a fast test. Starts from every candidate, which must fail.
-pub fn reduce(a: &Arrangement,fails: &dyn Fn(&Result<Complex,String>) -> bool) -> Vec<usize> {
+pub fn reduce(a: &Arrangement,fails: &dyn Fn(&Result<Complex,KernelError>) -> bool) -> Vec<usize> {
     let mut keep = a.all();
     if !fails(&a.replay(&keep)) { return keep }
     loop {
@@ -441,7 +442,7 @@ pub(crate) fn dump_dir() -> Option<std::path::PathBuf> { std::env::var_os("SOLVE
 fn screw(s: &crate::trajectory::Screw) -> Json {
     object([("origin",v3(s.origin)),("axis",v3(s.axis)),("ratio",s.ratio.into()),("advance",s.advance.into())])
 }
-fn rscrew(j: &Json) -> Result<crate::trajectory::Screw,String> {
+fn rscrew(j: &Json) -> Result<crate::trajectory::Screw,KernelError> {
     Ok(crate::trajectory::Screw {origin:rv3(field(j,"origin")?),axis:rv3(field(j,"axis")?),ratio:num(j,"ratio")?,advance:num(j,"advance")?})
 }
 
@@ -450,25 +451,25 @@ fn rscrew(j: &Json) -> Result<crate::trajectory::Screw,String> {
 /// home, which frame and its name, the grid it is integrated over made again from them) — what it is
 /// made of exactly. A path of pieces (its joins checked to a tolerance not kept), a pace and any
 /// other path read only by evaluating it are refused by name.
-fn trajectory(t: &crate::trajectory::Trajectory) -> Result<Json,String> {
+fn trajectory(t: &crate::trajectory::Trajectory) -> Result<Json,KernelError> {
     use crate::trajectory::Trajectory;
     Ok(match t {
         Trajectory::Twist(s) => { let mut o = screw(s); o.set("kind","twist".into()); o }
         Trajectory::Relative {source,observer} => object([("kind","relative".into()),("source",trajectory(source)?),("observer",trajectory(observer)?)]),
         Trajectory::Placed {twist,at} => object([("kind","placed".into()),("twist",screw(twist)),
             ("r",Json::Arr(at.r.iter().map(|row| reals(row)).collect())),("p",v3(at.p))]),
-        Trajectory::Pieces(_) => return Err("sweep dump: a path of pieces is not written".into()),
-        Trajectory::Paced {..} => return Err("sweep dump: a paced path is not written".into()),
+        Trajectory::Pieces(_) => return Err(KernelError::failed("sweep dump: a path of pieces is not written")),
+        Trajectory::Paced {..} => return Err(KernelError::failed("sweep dump: a paced path is not written")),
         // (a frame carried along a B-spline by its curve and the frame's inputs, made again as it
         // was, #942 T1d-ring; any other path read only by evaluating it is refused)
         Trajectory::General(p) => match p.along() {
             Some((curve,home,frenet,name)) =>
                 object([("kind","along".into()),("curve",bspline(&curve)),("home",home.into()),("frenet",frenet.into()),("name",name.into())]),
-            None => return Err(format!("sweep dump: a path read only by evaluating it ({p:?}) is not written")),
+            None => return Err(KernelError::failed(format!("sweep dump: a path read only by evaluating it ({p:?}) is not written"))),
         },
     })
 }
-fn rtrajectory(j: &Json) -> Result<crate::trajectory::Trajectory,String> {
+fn rtrajectory(j: &Json) -> Result<crate::trajectory::Trajectory,KernelError> {
     use crate::trajectory::{Pose,Trajectory};
     Ok(match field(j,"kind")?.as_str() {
         "twist" => Trajectory::Twist(rscrew(j)?),
@@ -481,10 +482,10 @@ fn rtrajectory(j: &Json) -> Result<crate::trajectory::Trajectory,String> {
         "along" => {
             use crate::trajectory::Along;
             let along = Along::from(rbspline(field(j,"curve")?)?,num(j,"home")?,field(j,"frenet")?.as_bool(),field(j,"name")?.as_str())
-                .map_err(|e| format!("sweep dump: a frame along a curve not made again: {}",e.msg))?;
+                .map_err(|e| e.saying(|m| format!("sweep dump: a frame along a curve not made again: {}",m)))?;
             Trajectory::General(Arc::new(along))
         }
-        k => return Err(format!("sweep dump: a trajectory of kind `{k}`")),
+        k => return Err(KernelError::failed(format!("sweep dump: a trajectory of kind `{k}`"))),
     })
 }
 
@@ -519,7 +520,7 @@ impl Trimming {
     /// along `at + s·dir`, `s` over `[−reach, reach]`; wherever it changes, the change halved to the
     /// tolerance, and the candidates' faces passing within a thousandth of `reach` of it — the surface
     /// the true boundary lies on, and how far each candidate stands off it.
-    pub fn boundary_along(&self,at: V,dir: V,reach: f64,steps: usize) -> Result<Vec<Crossing>,String> {
+    pub fn boundary_along(&self,at: V,dir: V,reach: f64,steps: usize) -> Result<Vec<Crossing>,KernelError> {
         use super::member::{Solid,Swept};
         use crate::util::space::{add,scale};
         let solid = Solid::new(&self.tool,self.bar,1.)?;
@@ -588,8 +589,8 @@ pub struct Through { pub faces: Vec<Near>,pub edges: Vec<(usize,usize,&'static s
 /// what the build was refused for).
 #[allow(clippy::too_many_arguments)]
 pub fn dump_trim(dir: &std::path::Path,tool: &Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],candidates: &[Brep],given: &[Given],
-    bar: f64,tol: f64,trim: super::trim::Trim,why: &str) -> Result<(),String> {
-    let io = |e: std::io::Error| format!("sweep dump: {e}");
+    bar: f64,tol: f64,trim: super::trim::Trim,why: &str) -> Result<(),KernelError> {
+    let io = |e: std::io::Error| KernelError::failed(format!("sweep dump: {e}"));
     let _walls = Walls::whole();
     let path = trajectory(path)?;
     std::fs::create_dir_all(dir).map_err(io)?;
@@ -609,8 +610,8 @@ pub fn dump_trim(dir: &std::path::Path,tool: &Brep,path: &crate::trajectory::Tra
 }
 
 /// The trim `dump_trim` wrote into `dir`.
-pub fn load_trim(dir: &std::path::Path) -> Result<Trimming,String> {
-    let io = |e: std::io::Error| format!("sweep dump: {}: {e}",dir.display());
+pub fn load_trim(dir: &std::path::Path) -> Result<Trimming,KernelError> {
+    let io = |e: std::io::Error| KernelError::failed(format!("sweep dump: {}: {e}",dir.display()));
     let _walls = Walls::whole();
     let meta = parse(&std::fs::read_to_string(dir.join("trim.json")).map_err(io)?)?;
     let n = field(&meta,"candidates")?.as_i64() as usize;

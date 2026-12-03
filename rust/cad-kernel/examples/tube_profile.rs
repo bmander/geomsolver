@@ -381,7 +381,7 @@ fn main() {
         }
         let clock = Instant::now();
         let mut tb2 = Tube::pinched(&ring,&path,roll,tol,0.25*ring.thickness).unwrap();
-        let mut built = Err(cad_kernel::swept::closed::Unbuilt::Failed("not built".into()));
+        let mut built = Err(cad_kernel::swept::closed::Unbuilt::Failed(cad_kernel::KernelError::failed("not built")));
         for completed in [false,true] {
             tb2.completed = completed;
             built = tube::faces::solid(&tb2,tol).and_then(|s| tube::faces::held(&tb2,&s,tol).map(|_| s));
@@ -530,7 +530,7 @@ fn main() {
             let clock = Instant::now();
             // (`BENCH`: as brep-bench's runner asks it, `combined` at the kernel's own tolerance)
             let made = if std::env::var_os("BENCH").is_some() { cad_kernel::boolean::combined(&a,&b,op,std::env::var("BENCH_FLOOR").ok().and_then(|f| f.parse().ok()).unwrap_or(0.)).map_err(|e| format!("{e:?}")) }
-                else { cad_kernel::boolean::boolean(&a,&b,op,tol) };
+                else { cad_kernel::boolean::boolean(&a,&b,op,tol).map_err(String::from) };
             match made {
                 Ok(s) => { let v = cad_kernel::props::volume(&s); vs.push(v);
                     // (the mesh's volume beside it, at the bench's bar: a ten-thousandth of the size)

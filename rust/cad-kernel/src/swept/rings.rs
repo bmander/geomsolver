@@ -97,6 +97,7 @@
 //! refused by name (`closed::ring_entered`). A ring of several
 //! faces whose sheet crosses the tool at an end pose across two of them is refused by name: the
 //! crossing is not yet cut where it passes from face to face.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::{Det,HALF_READ,THIRD_READ};
 use crate::topo::Given;
@@ -1030,7 +1031,7 @@ impl<'a> Reader<'a> {
             let th = old+((th-old+std::f64::consts::PI).rem_euclid(TAU)-std::f64::consts::PI);
             if way.side == 0 { c[j].from = th; c[(j+n-1)%n].to += th-old } else { c[j].to = th; c[(j+1)%n].from += th-old }
             let ordered = c.iter().all(|p| p.to > p.from);
-            if !ordered { return Err(Unbuilt::Failed(format!("a bridge's end given way to a double curve at {t} passes the piece beside it"))) }
+            if !ordered { return Err(Unbuilt::Failed(KernelError::failed(format!("a bridge's end given way to a double curve at {t} passes the piece beside it")))) }
         }
         let r = Read {instant:i,pose,curves};
         self.cache.lock().unwrap().insert(t.to_bits(),r.clone());
@@ -1089,8 +1090,8 @@ impl<'a> Reader<'a> {
             if let Some(x) = hole.stand_in(self.ring,&r.instant.w,th.rem_euclid(TAU),t,p.label) {
                 let c = &r.curves[run.curve];
                 if !(p.side == Side::Touching || narrow(c,run.pieces[piece])) {
-                    return Err(Unbuilt::Failed("a dipped stretch of a ring's tube runs into the collar about a meridian touched \
-                        whole for an instant: not yet built".into()))
+                    return Err(Unbuilt::Failed(KernelError::failed("a dipped stretch of a ring's tube runs into the collar about a meridian touched \
+                        whole for an instant: not yet built")))
                 }
                 return Ok(r.pose.point(x))
             }
@@ -1230,7 +1231,7 @@ fn fitted_as(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: 
     reader.ways = ways;
     reader.hole = hole.clone();
     let runs = runs(&reader.first);
-    if runs.is_empty() { return Err(Unbuilt::Failed("no contact of the ring touches its sweep's boundary".into())) }
+    if runs.is_empty() { return Err(Unbuilt::Failed(KernelError::failed("no contact of the ring touches its sweep's boundary"))) }
     let mut nets = Vec::new();
     let mut on = Vec::new();
     let mut sides = Vec::new();
@@ -1313,8 +1314,8 @@ fn fitted_as(ring: &Ring,path: &Trajectory,whole: [f64;2],[a,b]: [f64;2],scale: 
             let refined_u: Vec<Vec<f64>> = fractions.iter().zip(&missed_u).map(|(fr,m)| halved(fr,m)).collect();
             let refined_t = halved(&ts,&missed_t);
             if refined_u.iter().any(|fr| fr.len()-1 > MOST_POINTS) || refined_t.len()-1 > MOST_ROWS {
-                return Err(Unbuilt::Failed(format!("a ring's contact's sheet fits within {tol} only to {:e} along the loop and \
-                    {:e} along the roll",err_u.iter().flatten().fold(0f64,|m,&e| m.max(e)),err_t.iter().fold(0f64,|m,&e| m.max(e)))))
+                return Err(Unbuilt::Failed(KernelError::failed(format!("a ring's contact's sheet fits within {tol} only to {:e} along the loop and \
+                    {:e} along the roll",err_u.iter().flatten().fold(0f64,|m,&e| m.max(e)),err_t.iter().fold(0f64,|m,&e| m.max(e))))))
             }
             (fractions,ts) = (refined_u,refined_t);
         };
@@ -1513,7 +1514,7 @@ fn strips(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],nets: &[Net],crossings: &
             let (theta,k,[p0,p1],..) = read(t)?;
             if k != arc { return Err(Unbuilt::Curved {at:path.pose(t)?.point(ring.meridian_point(theta,k))}) }
             let span = if sense > 0. { (p1-p0).rem_euclid(TAU) } else { -(p0-p1).rem_euclid(TAU) };
-            let r = ring.on_arc(theta,k,p0+v*span).ok_or(Unbuilt::Failed("a ring's whole-touched meridian is no arc".into()))?;
+            let r = ring.on_arc(theta,k,p0+v*span).ok_or(Unbuilt::Failed(KernelError::failed("a ring's whole-touched meridian is no arc")))?;
             Ok(path.pose(t)?.point(r.x))
         };
         let mut ts: Vec<f64> = (0..=FIRST_ROWS).map(|j| a+(b-a)*j as f64/FIRST_ROWS as f64).collect();
@@ -1538,8 +1539,8 @@ fn strips(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],nets: &[Net],crossings: &
             if !miss_u.contains(&true) && !miss_t.contains(&true) { break net }
             let (nu,nt) = (halved(&us,&miss_u),halved(&ts,&miss_t));
             if nu.len()-1 > MOST_POINTS || nt.len()-1 > MOST_ROWS {
-                return Err(Unbuilt::Failed(format!("a ring's whole-touched meridian's sheet fits within {tol} only to {:e} round it and {:e} along the roll",
-                    err_u.iter().fold(0f64,|m,&e| m.max(e)),err_t.iter().fold(0f64,|m,&e| m.max(e)))))
+                return Err(Unbuilt::Failed(KernelError::failed(format!("a ring's whole-touched meridian's sheet fits within {tol} only to {:e} round it and {:e} along the roll",
+                    err_u.iter().fold(0f64,|m,&e| m.max(e)),err_t.iter().fold(0f64,|m,&e| m.max(e))))))
             }
             (us,ts) = (nu,nt);
         };
@@ -1805,7 +1806,7 @@ fn settled_pair(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],th1: f64,z: [f64;3]
 /// birth one preimage lies in the stretch before the cut, which no stretch's net reaches (the half
 /// turn's, #942 T1d-tori). The point itself is on the curve, between its two preimages' points.
 pub fn double_curve_from_apex(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],apex: Apex,tol: f64) -> Result<Vec<(f64,f64,f64)>,Unbuilt> {
-    let failed = || Unbuilt::Failed("a ring's sheet's double curve not built from its swallowtail point".into());
+    let failed = || Unbuilt::Failed(KernelError::failed("a ring's sheet's double curve not built from its swallowtail point"));
     // (the double curve's own steps, `double_curve`'s: at most the angle over which the meridian's
     // chord sags the tolerance, at least the angle over which the meridian moves it)
     let (most,least) = ((8.*tol/ring.thickness).sqrt(),tol/ring.thickness);
@@ -1934,7 +1935,7 @@ pub(crate) fn joined_by_normal_form(d: [[f64;2];2],way: f64,span: f64,step: f64,
 /// `apex`, which then stands between the seed's two preimages.
 fn traced(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],seed: [(f64,f64,f64);2],apex: Option<(f64,f64,f64)>,ends: &[Apex],tol: f64)
     -> Result<Vec<(f64,f64,f64)>,Unbuilt> {
-    let failed = || Unbuilt::Failed("a ring's sheet's double curve about a fold pair not traced".into());
+    let failed = || Unbuilt::Failed(KernelError::failed("a ring's sheet's double curve about a fold pair not traced"));
     // (stepped round the axis, as the angle its first preimage moves, by as much as the angle over
     // which the meridian's chord sags the tolerance, `√(8 tol / r)`, and halved where the curve's
     // own chord sags more at its middle, down to the angle over which the meridian moves the
@@ -2331,7 +2332,7 @@ const ADMITTED_AT: usize = 65;
 pub fn admits(tool: &Brep,path: &Trajectory,[a,b]: [f64;2]) -> Result<(),Unbuilt> {
     let ring = Ring::read(tool)?;
     let reader = Reader::new(&ring,path,[a,b])?;
-    if runs(&reader.first).is_empty() { return Err(Unbuilt::Failed("no contact of the ring touches its sweep's boundary".into())) }
+    if runs(&reader.first).is_empty() { return Err(Unbuilt::Failed(KernelError::failed("no contact of the ring touches its sweep's boundary"))) }
     // (a meridian touched whole for an instant inside the roll, refused by name: `Ring::touched_once`)
     if let Some(&(t,theta,k)) = ring.touched_once(path,[a,b])?.first() {
         return Err(Unbuilt::Curved {at:path.pose(t)?.point(ring.meridian_point(theta,k))})
@@ -2473,8 +2474,8 @@ pub fn entered_at(fit: &Fitted,ring: &Ring,at: [Option<(&Brep,Pose)>;2],rimmed: 
                 let on: Vec<usize> = chords[e].iter().map(|(_,xs)| {
                     let mut on = xs.iter().map(|&x| ring.faces[ring.signed(back.point(x)).1]);
                     let first = on.next().unwrap_or(usize::MAX);
-                    if on.all(|g| g == first) { Ok(first) } else { Err(Unbuilt::Failed("a ring's sheet crosses the tool where it starts or \
-                        stops across two of its faces: not yet cut there".into())) }
+                    if on.all(|g| g == first) { Ok(first) } else { Err(Unbuilt::Failed(KernelError::failed("a ring's sheet crosses the tool where it starts or \
+                        stops across two of its faces: not yet cut there"))) }
                 }).collect::<Result<_,_>>()?;
                 for (f,face) in pose.faces.iter().enumerate() {
                     let mut curves: Vec<Curve> = Vec::new();
@@ -2507,8 +2508,8 @@ pub fn entered_at(fit: &Fitted,ring: &Ring,at: [Option<(&Brep,Pose)>;2],rimmed: 
 fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::geom::Surface>],at: [Option<(&Brep,Pose)>;2],rimmed: [bool;2])
     -> Result<(Brep,Vec<Given>),Unbuilt> {
     use crate::topo::{Coedge,EdgeCurve,Face,Pcurve};
-    if rimmed != [true,true] { return Err(Unbuilt::Failed("a ring's whole-touched meridian over a stretch cut where the contact changes \
-        shape: not yet entered".into())) }
+    if rimmed != [true,true] { return Err(Unbuilt::Failed(KernelError::failed("a ring's whole-touched meridian over a stretch cut where the contact changes \
+        shape: not yet entered"))) }
     let [a,b] = fit.roll;
     let seam = |i: usize,u: usize| -> Curve {
         let pieces = fit.on[i].len();
@@ -2550,8 +2551,8 @@ fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::g
             if inside(e,whole.point(ends[e])) { continue }
             // (halved to the rounding between the end and the middle of the roll)
             let mid = 0.5*(a+b);
-            if !inside(e,whole.point(mid)) { return Err(Unbuilt::Failed("a ring's whole-touched meridian's strip holds no stretch of a \
-                tube's far seam".into())) }
+            if !inside(e,whole.point(mid)) { return Err(Unbuilt::Failed(KernelError::failed("a ring's whole-touched meridian's strip holds no stretch of a \
+                tube's far seam"))) }
             let (_,hi) = crate::util::roots::bisect(ends[e],mid,|l,h| 0.5*(l+h),|l,h| { let m = 0.5*(l+h); m != l && m != h },
                 |m| !inside(e,whole.point(m)));
             span[e] = hi;
@@ -2944,8 +2945,8 @@ fn curve_through_at(xs: Vec<V>,params: &[f64],tol: f64) -> Result<(Curve,Vec<V>)
         let c = crate::nurbs::interpolate(&keep.iter().map(|&i| xs[i]).collect::<Vec<_>>(),&keep.iter().map(|&i| params[i]).collect::<Vec<_>>(),3)?;
         xs.iter().zip(params).all(|(&x,&t)| norm(crate::util::space::sub(c.point(t),x)) <= 0.25*tol).then_some(c)
     };
-    let curve = [64,32,16,8,4,2,1].into_iter().find_map(thinned).ok_or_else(|| Unbuilt::Failed("a ring's sheet's meeting with the \
-        tool could not be interpolated".into()))?;
+    let curve = [64,32,16,8,4,2,1].into_iter().find_map(thinned).ok_or_else(|| Unbuilt::Failed(KernelError::failed("a ring's sheet's meeting with the \
+        tool could not be interpolated")))?;
     Ok((Curve::BSpline(Arc::new(curve)),xs))
 }
 
@@ -2999,7 +3000,7 @@ fn pieces_of_square(chords: &[(usize,Vec<P2>)]) -> Result<Vec<Vec<Walk>>,Unbuilt
     for corner in 0..4 { if !marks.iter().any(|m| (m.0-corner as f64).abs() < ON_SIDE) { marks.push((corner as f64,None)) } }
     marks.sort_by(|a,b| a.0.total_cmp(&b.0));
     if marks.windows(2).any(|w| w[1].0-w[0].0 < ON_SIDE) {
-        return Err(Unbuilt::Failed("two of a ring's sheet's crossings of the tool end at one place on a face's rim".into()))
+        return Err(Unbuilt::Failed(KernelError::failed("two of a ring's sheet's crossings of the tool end at one place on a face's rim")))
     }
     let n = marks.len();
     let place = |end: (usize,usize)| marks.iter().position(|m| m.1 == Some(end)).unwrap();
@@ -3012,7 +3013,7 @@ fn pieces_of_square(chords: &[(usize,Vec<P2>)]) -> Result<Vec<Vec<Walk>>,Unbuilt
         loop {
             if walked[j] {
                 if j == first { break }
-                return Err(Unbuilt::Failed("a ring's sheet's face is cut by crossings of the tool that cross".into()))
+                return Err(Unbuilt::Failed(KernelError::failed("a ring's sheet's face is cut by crossings of the tool that cross")))
             }
             walked[j] = true;
             let next = (j+1)%n;
@@ -3162,10 +3163,10 @@ fn pieces_among(chords: &[(usize,Vec<P2>)]) -> Result<Vec<Vec<Walk>>,Unbuilt> {
             loop {
                 if !walked.insert(key(&w)) {
                     if key(&w) == key(&first) { break }
-                    return Err(Unbuilt::Failed("a ring's sheet's face's pieces among its chords do not close".into()))
+                    return Err(Unbuilt::Failed(KernelError::failed("a ring's sheet's face's pieces among its chords do not close")))
                 }
                 walk.push(w);
-                if walk.len() > 4*(chords.len()+nodes.len())+8 { return Err(Unbuilt::Failed("a ring's sheet's face's piece runs on".into())) }
+                if walk.len() > 4*(chords.len()+nodes.len())+8 { return Err(Unbuilt::Failed(KernelError::failed("a ring's sheet's face's piece runs on"))) }
                 // the first way out clockwise from the way back
                 let into = back(&w).unwrap();
                 let turn = |a: f64| (into-a).rem_euclid(std::f64::consts::TAU);
@@ -3176,7 +3177,7 @@ fn pieces_among(chords: &[(usize,Vec<P2>)]) -> Result<Vec<Vec<Walk>>,Unbuilt> {
                             eprintln!("ring: a face's piece ends at {:?} with no way on; its chords:",nodes[at]);
                             for (k,c) in chords { eprintln!("ring:   kind {k}, {} points from {:?} to {:?}",c.len(),c[0],c[c.len()-1]) }
                         }
-                        return Err(Unbuilt::Failed("a ring's sheet's face's piece ends at a place with no way on".into()))
+                        return Err(Unbuilt::Failed(KernelError::failed("a ring's sheet's face's piece ends at a place with no way on")))
                     };
                 if key(&next) == key(&first) { break }
                 (w,at) = (next,to);
@@ -3326,7 +3327,7 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
         .min_by(|x,z| (x.1-y).abs().total_cmp(&(z.1-y).abs())).map(|(i,_)| i)
         .ok_or_else(|| {
             if ring_debug() { eprintln!("ring: seam {s} has no place at {y}: {:?}",seams[s]) }
-            Unbuilt::Failed("a ring's sheet's crossing of the tool ends on a seam where the face beside finds none".into())
+            Unbuilt::Failed(KernelError::failed("a ring's sheet's crossing of the tool ends on a seam where the face beside finds none"))
         }) };
     for (k,face) in faces.iter_mut().enumerate() {
         for (_,c) in &mut face.chords {
@@ -3524,7 +3525,7 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
                                             // (both through every point at one parameter, a polyline each: they agree at
                                             // every point and part only by a chord's sag)
                                             let (Some(pc),Some(c3)) = (crate::nurbs::interpolate(&uvs,&params,1),crate::nurbs::interpolate(&xs,&params,1))
-                                                else { return Err(Unbuilt::Failed("a ring's sheet's double curve could not be drawn".into())) };
+                                                else { return Err(Unbuilt::Failed(KernelError::failed("a ring's sheet's double curve could not be drawn"))) };
                                             chord_pcurves[i] = Some(Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pc)))));
                                             (Curve::BSpline(Arc::new(c3)),xs)
                                         }
@@ -3771,7 +3772,7 @@ pub fn contacts(ring: &Ring,path: &Trajectory,roll: [f64;2],t: f64,n: usize) -> 
 /// (a row a roll `ts`, a point a fraction `us` round the loop), each row's pieces quintic through
 /// their points, joined by a knot five times over; then each pole's column quintic along the roll.
 fn interpolated_by(grid: &[Vec<V>],us: &[f64],ts: &[f64],counts: &[usize]) -> Result<Net,Unbuilt> {
-    let failed = || Unbuilt::Failed("a ring's contact's sheet could not be interpolated".into());
+    let failed = || Unbuilt::Failed(KernelError::failed("a ring's contact's sheet could not be interpolated"));
     let starts: Vec<usize> = counts.iter().scan(0,|at,&n| { let s = *at; *at += n; Some(s) }).collect();
     let pieces = counts.len();
     let mut rows: Vec<(Vec<f64>,Vec<V>)> = Vec::with_capacity(grid.len());
@@ -4046,7 +4047,7 @@ impl Collar<'_> {
 /// read to `within`.
 pub fn collar_meridian(collar: &Collar,psis: &[f64],within: f64) -> Result<Vec<(f64,V,super::depth::Reading)>,Unbuilt> {
     psis.iter().map(|&psi| {
-        let (x,[_,t]) = collar.point(psi,0.).ok_or_else(|| Unbuilt::Failed("the collar's meridian not read".into()))?;
+        let (x,[_,t]) = collar.point(psi,0.).ok_or_else(|| Unbuilt::Failed(KernelError::failed("the collar's meridian not read")))?;
         Ok((psi,x,super::depth::cover(collar.ring,collar.path,collar.roll,x,t,0.,within)?))
     }).collect()
 }

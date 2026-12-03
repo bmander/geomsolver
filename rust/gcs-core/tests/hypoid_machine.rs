@@ -119,7 +119,7 @@ fn the_gears_tool_builds_in_a_frame_turned_to_the_pair() {
     let volume = |turned: bool| -> f64 {
         let e = fixtures::solved_in_examples(&scaled_pair(turned));
         let tool = fixtures::solid(&e,"pair.gear_space.body");
-        let built = gcs_core::solid::cad::recipe(&e.sketch,tool).and_then(|j| gcs_core::brep::recipe::build(&j))
+        let built = gcs_core::solid::cad::recipe(&e.sketch,tool).and_then(|j| gcs_core::brep::recipe::build(&j).map_err(String::from))
             .unwrap_or_else(|e| panic!("turned {turned}: {e}"));
         gcs_core::brep::props::volume(&built)
     };

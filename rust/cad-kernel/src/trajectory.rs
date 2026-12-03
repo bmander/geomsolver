@@ -552,7 +552,7 @@ pub enum Trajectory {
 
 /// The parameter or the error a reading failed at, as the kernel says it.
 fn read(e: Error, t: f64) -> KernelError {
-    KernelError::new(Kind::Failed, format!("a trajectory's pose at {t} could not be read: {e:?}"))
+    KernelError::new(Kind::Failed, format!("a trajectory's pose at {t} could not be read: {e:?}")).at(crate::Witness::Param(t))
 }
 
 impl Trajectory {
@@ -596,9 +596,9 @@ impl Trajectory {
     /// **The pose at `t` alone**, without its rate: what a reading of many poses that needs no
     /// velocity asks (a field read point by point).
     pub fn pose(&self, t: f64) -> Result<Pose, KernelError> {
-        if !t.is_finite() { return Err("a motion angle must be finite".into()) }
+        if !t.is_finite() { return Err(KernelError::failed("a motion angle must be finite")) }
         let pose = self.pose_unchecked(t)?;
-        if !pose.r.iter().flatten().chain(&pose.p).all(|v| v.is_finite()) { return Err("a motion pose overflowed".into()) }
+        if !pose.r.iter().flatten().chain(&pose.p).all(|v| v.is_finite()) { return Err(KernelError::failed("a motion pose overflowed")) }
         Ok(pose)
     }
 

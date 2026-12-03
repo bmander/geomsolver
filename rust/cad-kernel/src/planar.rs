@@ -8,6 +8,7 @@
 //! meridian of a solid of revolution about a line parallel to the one a half-plane turns about,
 //! seen in that half-plane (`brep::section`). Such steps meet others by root-finding on the other's
 //! implicit along them, and are tagged, as every step is, with the face each bounds.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use std::f64::consts::{PI,TAU};
@@ -465,7 +466,7 @@ fn interior_point(p: &[P]) -> P {
 }
 
 /// `a` combined with `b` by `op`, within `tol` (a length).
-pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,String> {
+pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,KernelError> {
     let regions = [a,b];
     // every step split where the other region's steps meet it
     let mut cuts: [Vec<Vec<f64>>;2] = [a.loops.iter().flatten().map(|_| vec![0.,1.]).collect(),b.loops.iter().flatten().map(|_| vec![0.,1.]).collect()];
@@ -531,7 +532,7 @@ pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,String> {
             }
             let Some((_,i)) = best else {
                 if dist(last.end(),l[0].start()) <= tol { break }
-                return Err("a planar Boolean's pieces do not close".into())
+                return Err(KernelError::failed("a planar Boolean's pieces do not close"))
             };
             used[i] = true;
             l.push(kept[i]);

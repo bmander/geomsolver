@@ -45,7 +45,7 @@ use super::boolean::{arrangement,face_parameters,members};
 use super::defeature::{first,hosts,named,reach,run_on,run_on_sheets,selected,sheet,surface_classes};
 use super::geom::{Frame,Surface,V};
 use super::topo::Brep;
-use super::{KernelError,Kind};
+use super::KernelError;
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
 
@@ -64,16 +64,15 @@ pub struct Draft {
 
 /// **`solid` with `faces` drafted** as `draft` says (the module's account), to `tol`.
 pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Brep,KernelError> {
-    let failed = |m: String| KernelError::new(Kind::Failed,m);
     let turned: BTreeSet<usize> = faces.iter().copied().collect();
     if turned.is_empty() || draft.angle == 0. { return Ok(solid.clone()) }
     if let Some(&f) = turned.iter().find(|&&f| f >= solid.faces.len()) {
-        return Err(failed(format!("there is no face {f} to draft: the solid has {}",solid.faces.len())))
+        return Err(KernelError::failed(format!("there is no face {f} to draft: the solid has {}",solid.faces.len())))
     }
     if !(draft.angle.abs() < std::f64::consts::FRAC_PI_2) {
-        return Err(failed(format!("a draft of {:.4}° leans a face as far as the pull's square or past it",draft.angle.to_degrees())))
+        return Err(KernelError::failed(format!("a draft of {:.4}° leans a face as far as the pull's square or past it",draft.angle.to_degrees())))
     }
-    if !(norm(draft.pull) > 0.) { return Err(failed("a draft's pull has no direction".into())) }
+    if !(norm(draft.pull) > 0.) { return Err(KernelError::failed("a draft's pull has no direction")) }
     let pull = unit(draft.pull);
     // the faces drafted, a class for each surface they lie on, and each face's class
     let drafted_classes = surface_classes(solid,&turned,tol);
@@ -88,7 +87,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
         for &half in halves {
             let pulled = if half == Some(false) { scale(pull,-1.) } else { pull };
             let s = leaned(&face.surface,face.reversed,pulled,draft.neutral,draft.angle)
-                .map_err(|m| failed(format!("{} drafted: {m}",named(face))))?;
+                .map_err(|m| m.saying(|m| format!("{} drafted: {m}",named(face))))?;
             leans.push((i,half,s));
         }
     }
@@ -115,18 +114,18 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
             let [a,b] = s.inverse(face.surface.point([(u[0]+u[1])/2.,(v[0]+v[1])/2.]));
             [[a,a],[b,b]]
         }).collect();
-        let [u,v] = run_on(s,&own,&reach,solid.size()).map_err(|m| failed(format!("{} drafted: {m}",named(face))))?;
-        let mut b = sheet(s,face.reversed,u,v).map_err(|m| failed(format!("{} drafted: {m}",named(face))))?;
+        let [u,v] = run_on(s,&own,&reach,solid.size()).map_err(|m| m.saying(|m| format!("{} drafted: {m}",named(face))))?;
+        let mut b = sheet(s,face.reversed,u,v).map_err(|m| m.saying(|m| format!("{} drafted: {m}",named(face))))?;
         b.faces[0].name = face.name.clone();
         sheets.push(b);
     }
-    sheets.extend(run_on_sheets(solid,&round_classes,&reach,"drafted").map_err(failed)?);
+    sheets.extend(run_on_sheets(solid,&round_classes,&reach,"drafted")?);
     let n = leans.len();
     let mut operands: Vec<&Brep> = vec![solid];
     operands.extend(sheets.iter());
-    let complex = arrangement(&operands,tol).map_err(failed)?;
-    let inside = members(&complex,&[solid],tol).map_err(failed)?;
-    let cells = complex.cells().map_err(failed)?;
+    let complex = arrangement(&operands,tol)?;
+    let inside = members(&complex,&[solid],tol)?;
+    let cells = complex.cells()?;
     // which operands bound each class's wedges: the solid, the class's own drafted surfaces, and a
     // face round it, run on or drafted
     let bounding: Vec<Vec<bool>> = (0..drafted_classes.len()).map(|i| (0..operands.len()).map(|k| match k {
@@ -152,7 +151,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
         if was < 0. && is > 0. { Some(true) } else if was > 0. && is < 0. { Some(false) } else { None }
     };
     // a piece's point: the one the arrangement placed it by
-    let point = |f: usize| complex.inner.get(f).copied().ok_or_else(|| failed("the arrangement read no point inside a piece".into()));
+    let point = |f: usize| complex.inner.get(f).copied().ok_or_else(|| KernelError::failed("the arrangement read no point inside a piece"));
     let mut flipped = vec![false;cells.len()];
     for (l,(i,half,s)) in leans.iter().enumerate() {
         // each piece of the class's faces (on the lean's side) outside its drafted surface gives up
@@ -166,7 +165,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
             let is = s.implicit(p)*out(*i);
             if is.abs() <= tol { continue }
             let into = is > 0.;
-            for c in complex.sides(f).map_err(failed)? {
+            for c in complex.sides(f)? {
                 if c != 0 && inside[c][0] == into && seen.insert(c) { todo.push((c,into)); }
             }
         }
@@ -176,11 +175,11 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
             for &k in &cells[c].shells {
                 for &(f,_) in &complex.shells[k] {
                     if complex.origins[f].iter().any(|o| bounding[*i][o.operand]) { continue }
-                    let [a,b] = complex.sides(f).map_err(failed)?;
+                    let [a,b] = complex.sides(f)?;
                     let d = if a == c { b } else { a };
                     if d == c || seen.contains(&d) || side(l,point(f)?) != Some(into) { continue }
                     if d == 0 {
-                        return Err(failed(format!("{} drafted sweeps a wedge nothing closes: the faces round it, run on, do not bound it",
+                        return Err(KernelError::failed(format!("{} drafted sweeps a wedge nothing closes: the faces round it, run on, do not bound it",
                             named(&solid.faces[drafted_classes[*i][0]]))))
                     }
                     seen.insert(d);
@@ -196,9 +195,9 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
     // a drafted face left between a cell kept and one not is one its wedge did not take
     for (i,ps) in pieces.iter().enumerate() {
         for &f in ps {
-            let [a,b] = complex.sides(f).map_err(failed)?;
+            let [a,b] = complex.sides(f)?;
             if keep[a] != keep[b] {
-                return Err(failed(format!("{} drafted is left standing: the wedge it sweeps is not bounded by the faces round it",
+                return Err(KernelError::failed(format!("{} drafted is left standing: the wedge it sweeps is not bounded by the faces round it",
                     named(&solid.faces[drafted_classes[i][0]]))))
             }
         }
@@ -218,7 +217,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
 /// crosses the neutral plane through `neutral` square to `pull` (unit), leaning `angle` from the
 /// pull, its outward normal turned toward the pull. Its frame faces as `s`'s does, so a face on it
 /// faces out the way the face drafted did.
-fn leaned(s: &Surface,reversed: bool,pull: V,neutral: V,angle: f64) -> Result<Surface,String> {
+fn leaned(s: &Surface,reversed: bool,pull: V,neutral: V,angle: f64) -> Result<Surface,KernelError> {
     let out = if reversed { -1. } else { 1. };
     let (sa,ca) = angle.dsin_cos();
     // the height of `p` above the neutral plane
@@ -227,7 +226,7 @@ fn leaned(s: &Surface,reversed: bool,pull: V,neutral: V,angle: f64) -> Result<Su
         Surface::Plane(ref f) => {
             let n = scale(f.z,out);
             let level = sub(n,scale(pull,dot(n,pull)));
-            if norm(level) <= 1e-9 { return Err("a face square to the pull crosses the neutral plane nowhere: it has no draft".into()) }
+            if norm(level) <= 1e-9 { return Err(KernelError::failed("a face square to the pull crosses the neutral plane nowhere: it has no draft")) }
             let level = unit(level);
             // the steepest line of the plane, which reaches the neutral plane from the frame's origin
             let up = sub(pull,scale(f.z,dot(pull,f.z)));
@@ -236,13 +235,13 @@ fn leaned(s: &Surface,reversed: bool,pull: V,neutral: V,angle: f64) -> Result<Su
             Ok(Surface::Plane(Frame::new(o,scale(normal,out),cross(pull,normal))))
         }
         Surface::Cylinder(ref f,r) => {
-            if norm(cross(f.z,pull)) > 1e-9 { return Err("a cylinder whose axis does not run along the pull is not drafted".into()) }
+            if norm(cross(f.z,pull)) > 1e-9 { return Err(KernelError::failed("a cylinder whose axis does not run along the pull is not drafted")) }
             let o = add(f.o,scale(f.z,-height(f.o)/dot(f.z,pull)));
             // the radius changes with height as tan α: the cone's natural normal, cos α out less
             // sin α along its axis, is the outward normal turned toward the pull where α = −a out
             Ok(Surface::Cone(Frame::new(o,pull,f.x),r,-out*angle))
         }
-        _ => Err(format!("a {} face is not drafted",s.kind())),
+        _ => Err(KernelError::failed(format!("a {} face is not drafted",s.kind()))),
     }
 }
 

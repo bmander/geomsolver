@@ -26,6 +26,7 @@
 //! A corner turning by less than a tolerance's lune (`r δ²/8` under `tol`) is a hill's, its lune
 //! too thin to lay; steps along one line are one step; and a run ends where it would turn at a hill
 //! too sharply for its half cylinders' ends to stand apart (`laid`).
+use crate::KernelError;
 use crate::build::{face,kept,prism,revolve,seam,sphere,Profile,ProfileEdge,SEAM};
 use crate::geom::{Frame,Surface};
 use crate::query::{Located,Place};
@@ -85,14 +86,14 @@ fn straightened(cs: &[V],eps: f64) -> Vec<V> {
 
 /// The faces of `b` whose surfaces `which` takes, alone with the edges and vertices they use
 /// (`offset::sheet_of`).
-fn faces_of(b: &Brep,which: impl Fn(&Surface) -> bool) -> Result<Brep,String> {
+fn faces_of(b: &Brep,which: impl Fn(&Surface) -> bool) -> Result<Brep,KernelError> {
     let faces: Vec<usize> = (0..b.faces.len()).filter(|&k| which(&b.faces[k].surface)).collect();
-    if faces.is_empty() { return Err("a run's piece came out with no face on its surface".into()) }
+    if faces.is_empty() { return Err(KernelError::failed("a run's piece came out with no face on its surface")) }
     crate::offset::sheet_of(b,&faces)
 }
 
 /// `b`'s cylinder faces alone.
-fn cylinders(b: &Brep) -> Result<Brep,String> { faces_of(b,|s| matches!(s,Surface::Cylinder(..))) }
+fn cylinders(b: &Brep) -> Result<Brep,KernelError> { faces_of(b,|s| matches!(s,Surface::Cylinder(..))) }
 
 /// The polygon on `pts` (in a plane square to `normal`).
 fn polygon(pts: &[V],normal: V) -> Profile {
@@ -111,7 +112,7 @@ fn disc(c: V,n: V,x: V,r: f64) -> Profile {
 /// in `cuts` points to: a ball whose poles stand off every one of those planes (leaning by
 /// `build::SEAM` in three ways, the clearest taken), cut down (`build::kept`) — a plane through a
 /// pole is a meeting the Booleans do not split.
-pub(super) fn lune(c: V,r: f64,cuts: &[V],[e1,e2,a]: [V;3]) -> Result<Brep,String> {
+pub(super) fn lune(c: V,r: f64,cuts: &[V],[e1,e2,a]: [V;3]) -> Result<Brep,KernelError> {
     let candidates = [[SEAM,0.5*SEAM,1.],[-0.5*SEAM,SEAM,1.],[0.5*SEAM,-SEAM,1.]]
         .map(|w| unit(add(add(scale(e1,w[0]),scale(e2,w[1])),scale(a,w[2]))));
     let clear = |w: V| cuts.iter().map(|n| dot(w,unit(*n)).abs()).fold(f64::INFINITY,f64::min);
@@ -123,7 +124,7 @@ pub(super) fn lune(c: V,r: f64,cuts: &[V],[e1,e2,a]: [V;3]) -> Result<Brep,Strin
 
 /// **A run's sweep, cut off at `top`** (the module's account): the ball's centre at `cs` (two or
 /// more, along `across`, each step forward), the mill of radius `r` with its axis `a`.
-fn run_sweep(cs: &[V],across: V,a: V,r: f64,top: f64,back: bool,tol: f64) -> Result<Brep,String> {
+fn run_sweep(cs: &[V],across: V,a: V,r: f64,top: f64,back: bool,tol: f64) -> Result<Brep,KernelError> {
     let n = cs.len()-1;
     let e1 = across;
     let e2 = cross(a,e1);
@@ -164,7 +165,7 @@ fn run_sweep(cs: &[V],across: V,a: V,r: f64,top: f64,back: bool,tol: f64) -> Res
         faces.push(face(&polygon(&pts,e2))?);
     }
     // the shank's back half at the start and its front half at the end, up to `top`
-    let shank = |c: V,from: V| -> Result<Brep,String> {
+    let shank = |c: V,from: V| -> Result<Brep,KernelError> {
         let p = polygon(&[c,add(c,scale(from,r)),up(add(c,scale(from,r))),up(c)],cross(from,a));
         cylinders(&revolve(&p,c,a,PI)?)
     };
@@ -189,7 +190,7 @@ fn run_sweep(cs: &[V],across: V,a: V,r: f64,top: f64,back: bool,tol: f64) -> Res
         else { ProfileEdge::Arc {frame:Frame::new(p,a,x),r,span:Some([0.,PI])} },
         ProfileEdge::Line {a:add(p,scale(x,-r)),b:add(q,scale(x,-r))}]).collect();
     faces.push(face(&Profile {origin:t0,normal:a,names:Vec::new(),loops:vec![stadium]})?);
-    crate::sew::sewn(&faces,tol).map_err(|e| e.msg)
+    crate::sew::sewn(&faces,tol)
 }
 
 /// The bend at each corner of the run through `cs` (two or more, each step forward along `across`,
@@ -215,15 +216,15 @@ fn valleys(cs: &[V],across: V,a: V,r: f64,tol: f64) -> Vec<bool> {
 /// hundredth of the blank's size beyond the farthest of them along the axis — refused where the
 /// mill's top at a corner stands short of that, or the run turns too sharply to lay (`laid`) — and,
 /// where not `back`, shut where it starts by its section there, its half behind left out.
-pub(super) fn run(cs: &[V],axis: V,m: &Mill,blank: &Brep,back: bool,tol: f64) -> Result<Brep,String> {
+pub(super) fn run(cs: &[V],axis: V,m: &Mill,blank: &Brep,back: bool,tol: f64) -> Result<Brep,KernelError> {
     let along = |p: &V| dot(*p,axis);
     let highest = super::closed::corners_of(blank.bounds()).iter().chain(cs).map(along).fold(f64::NEG_INFINITY,f64::max);
     let top = highest+1e-2*blank.size();
-    if !(cs.iter().map(along).fold(f64::INFINITY,f64::min)+m.h > top) { return Err("the mill's top dips under the plane its sweep is cut off at".into()) }
+    if !(cs.iter().map(along).fold(f64::INFINITY,f64::min)+m.h > top) { return Err(KernelError::failed("the mill's top dips under the plane its sweep is cut off at")) }
     let d = sub(cs[1],cs[0]);
     let across = unit(sub(d,scale(axis,dot(d,axis))));
     let cs = straightened(cs,0.0625*tol);
-    if !laid(&cs,across,axis,m.r,tol) { return Err("the run turns at a hill too sharply for its half cylinders' ends to stand apart".into()) }
+    if !laid(&cs,across,axis,m.r,tol) { return Err(KernelError::failed("the run turns at a hill too sharply for its half cylinders' ends to stand apart")) }
     run_sweep(&cs,across,axis,m.r,top,back,tol)
 }
 

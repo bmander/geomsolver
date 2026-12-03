@@ -1,6 +1,7 @@
 //! The analytic geometry a B-rep face and edge lie on: frames, surfaces with their natural
 //! parameterisations and closed-form inverses, and curves. Every surface is parameterised as
 //! OCCT (and STEP) parameterise it, so a face written out is the face read in.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
@@ -2069,15 +2070,15 @@ impl Surface {
     /// refused saying why: `what` is wider than `face` holds past where the offset closes, and as
     /// wide as it where the offset closes onto what the surface is drawn about, which nothing is
     /// built against yet.
-    pub(crate) fn offset_surface(&self,d: f64,tol: f64,what: &str,face: &str) -> Result<Surface,String> {
+    pub(crate) fn offset_surface(&self,d: f64,tol: f64,what: &str,face: &str) -> Result<Surface,KernelError> {
         let onto = match self.offset(d,tol) {
             Some(Offset::Surface(s)) => return Ok(s),
             Some(Offset::Curve(Curve::Line {..})) => "its axis",
             Some(Offset::Curve(_)) => "its middle circle",
             Some(Offset::Point(_)) => "its centre",
-            None => return Err(format!("{what} is wider than {face} holds")),
+            None => return Err(KernelError::failed(format!("{what} is wider than {face} holds"))),
         };
-        Err(format!("{what} is as wide as {face} holds: its offset closes onto {onto}, which nothing is built against yet"))
+        Err(KernelError::failed(format!("{what} is as wide as {face} holds: its offset closes onto {onto}, which nothing is built against yet")))
     }
     /// A signed distance whose zero set is the surface (for a cone, the one sheet `ρ ≥ 0` its
     /// parameters reach), positive on the side its normal points to: exact for the plane,
@@ -2311,7 +2312,7 @@ impl Surface {
     /// which runs its `u` the other way — whether it does is returned beside it, so a face's
     /// pcurves follow.  Refused for a blend and a family's wall, whose sweeps a reflection
     /// would turn the other way.
-    pub fn reflected(&self,m: &Rigid) -> Result<(Surface,bool),String> {
+    pub fn reflected(&self,m: &Rigid) -> Result<(Surface,bool),KernelError> {
         let turned = |f: Frame| f.moved(m).rehanded(true);
         Ok(match *self {
             Surface::Plane(f) => (Surface::Plane(f.moved(m).rehanded(false).0),false),
@@ -2340,13 +2341,13 @@ impl Surface {
                 let c = match **c {
                     Curve::Circle(h,big) if h == f => Curve::Circle(g,big),
                     Curve::Ellipse(h,a,b) if h == f => Curve::Ellipse(g,a,b),
-                    ref other => return Err(format!("a tube about a {} not on its own frame is not reflected yet",other.kind())),
+                    ref other => return Err(KernelError::failed(format!("a tube about a {} not on its own frame is not reflected yet",other.kind()))),
                 };
                 (Surface::Tube(g,Arc::new(c),r),flip)
             }
-            Surface::Blend(..) | Surface::Family(..) => return Err(
+            Surface::Blend(..) | Surface::Family(..) => return Err(KernelError::failed(
                 "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
-                 surfaces of revolution, extrusions and B-spline sheets".to_string()),
+                 surfaces of revolution, extrusions and B-spline sheets")),
         })
     }
     /// Where, strictly inside `[a, b]` of parameter `k` (0 for u, 1 for v), the surface stops
@@ -3176,7 +3177,7 @@ impl Curve {
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
     /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
-    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Curve,String> {
+    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
         Ok(match *self {
             Curve::Line {..} | Curve::BSpline(_) => self.moved(m),
             Curve::Circle(f,r) => Curve::Circle(f.moved(m).rehanded(false).0,r),
@@ -3189,10 +3190,10 @@ impl Curve {
             // (a meridian's points read its frame's `x` and `z` alone: reflected, carried)
             Curve::Turned(ref t) => match t.moved(m) {
                 Some(t) => Curve::Turned(Arc::new(t)),
-                None => return Err("a turned contact posed is not reflected yet".to_string()),
+                None => return Err(KernelError::failed("a turned contact posed is not reflected yet")),
             },
             Curve::Iso(..) | Curve::Rail(..) | Curve::Rim(..) | Curve::SheetCut(..) => return Err(
-                "a swept section's edge is not reflected yet".to_string()),
+                KernelError::failed("a swept section's edge is not reflected yet")),
         })
     }
 }

@@ -84,7 +84,7 @@ fn a_drafted_ellipse_across_its_parting_plane_is_two_pieces() {
 #[test]
 fn a_draft_past_the_curves_bend_is_refused() {
     let why = drafted(&ellipse(false),0.,35.,10f64.to_radians()).unwrap_err();
-    assert!(why.contains("sharpest bend"),"{why}");
+    assert!(why.msg.contains("sharpest bend"),"{why}");
 }
 
 /// **The pad on its wall**: united with the plate it stands on, the plate and the pad's volumes.

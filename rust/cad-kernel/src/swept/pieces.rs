@@ -26,6 +26,7 @@
 //! Each is its faces sewn (`sew::sewn`), nothing intersected. Any other move is the closed class's
 //! own build of that piece alone (`closed::closed`). A path whose tool the road does not read, or
 //! that it could not sweep or cut, is the closed class's whole (`None`).
+use crate::KernelError;
 use crate::boolean::{combined_known,overlap,Known,Op};
 use crate::build::{prism,revolve,Profile,ProfileEdge};
 use crate::geom::{Frame,Surface};
@@ -122,7 +123,7 @@ fn section(rev: &Revolved,o: V,u: V,a: V,eps: f64) -> Profile {
 /// there on the side `m` points to — its meridian in the plane through `o` holding the axis `a`
 /// square to `m`, turned half a turn about the axis toward `m` (`wedge`) — or, not `whole` (a sweep
 /// before it holds that half), the tool's section there.
-fn cap(rev: &Revolved,o: V,a: V,m: V,whole: bool,eps: f64) -> Result<Vec<Brep>,String> {
+fn cap(rev: &Revolved,o: V,a: V,m: V,whole: bool,eps: f64) -> Result<Vec<Brep>,KernelError> {
     if whole { wedge(rev,o,cross(m,a),a,PI) } else { Ok(vec![crate::build::face(&section(rev,o,cross(a,m),a,eps))?]) }
 }
 
@@ -147,7 +148,7 @@ fn closes(rev: &Revolved,first: Move,last: Move,eps: f64) -> bool {
 /// planes (`raster::lune`): turned about the axis, its pole would stand on both sections, where a
 /// move after a corner touches the wedge along a great circle through it — a meeting through a
 /// pole, which the Booleans do not split.
-fn wedge(rev: &Revolved,o: V,u: V,a: V,phi: f64) -> Result<Vec<Brep>,String> {
+fn wedge(rev: &Revolved,o: V,u: V,a: V,phi: f64) -> Result<Vec<Brep>,KernelError> {
     let quarters: Vec<(V,f64,V)> = rev.elements.iter().filter_map(|e| match *e {
         Element::Arc {c,r,from,sweep} if c[0].abs() <= 1e-9*(1.+rev.size) => {
             let [s0,s1] = [from.min(from+sweep),from.max(from+sweep)];
@@ -193,7 +194,7 @@ fn half_section(rev: &Revolved,o: V,u: V,a: V,n: V) -> Profile {
 /// section, or slanted at a mitre — its edge along the axis (through `o` along `a`) sweeping
 /// nothing (the plane two halves share). A segment's side is a plane strip, an arc's a cylinder's,
 /// each cut at a slanted end along a line or an ellipse.
-fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,String> {
+fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,KernelError> {
     use crate::geom::Curve;
     use crate::topo::{Coedge,EdgeCurve,Face,Pcurve};
     let n = unit(p.normal);
@@ -204,7 +205,7 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,String> 
     // how far along `n` a point of the section's plane is carried to meet an end
     let height = |q: V,[c,k]: [V;2]| dot(sub(c,q),k)/dot(n,k);
     let hs: Vec<[f64;2]> = walk.iter().map(|s| ends.map(|e| height(s.start(),e))).collect();
-    if hs.iter().any(|h| !(h[1]-h[0] > eps)) { return Err("a strip's ends cross".into()) }
+    if hs.iter().any(|h| !(h[1]-h[0] > eps)) { return Err(KernelError::failed("a strip's ends cross")) }
     let lift = |q: V,h: f64| add(q,scale(n,h));
     let on_axis = |q: V| norm(cross(sub(q,o),a)) <= eps;
     let mut b = Brep::default();
@@ -217,7 +218,7 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,String> 
         if on_axis(s.start()) && on_axis(s.end()) { continue }
         // a step's edge at end `e`, from vertex `v0` to `v1` along the walk: its index, and whether
         // it is stored running the walk's way
-        let rim = |e: usize,[v0,v1]: [u32;2],b: &mut Brep| -> Result<(u32,bool),String> {
+        let rim = |e: usize,[v0,v1]: [u32;2],b: &mut Brep| -> Result<(u32,bool),KernelError> {
             let [ha,hb] = [hs[k][e],hs[k1][e]];
             match s.curve {
                 Curve::Line {..} => {
@@ -240,7 +241,7 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,String> 
                     let [ta,tb] = s.span();
                     Ok((b.edge(EdgeCurve::Curve(curve),[ta-t0,tb-t0],if s.forward() { [v0,v1] } else { [v1,v0] }),s.forward()))
                 }
-                _ => Err(format!("a {} in a tool's section is not carried",s.curve.kind())),
+                _ => Err(KernelError::failed(format!("a {} in a tool's section is not carried",s.curve.kind()))),
             }
         };
         let (bottom,b_along) = rim(0,[bv[k],bv[k1]],&mut b)?;
@@ -291,15 +292,15 @@ fn reach_of(rev: &Revolved) -> f64 {
 /// section they share at the corner. (`cut` runs slides on only while the run is laid so: each
 /// slide longer than its mitres take back on either side, and the run turning through no more than
 /// a right angle, so no two of its slides meet but where they join.)
-fn mitred(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Result<Brep,String> {
+fn mitred(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Result<Brep,KernelError> {
     let eps = 1e-9*(1.+rev.size);
-    let legs: Vec<(V,V,f64)> = moves.iter().map(|&mv| leg(rev,mv)).collect::<Option<_>>().ok_or("a mitred run of a move not square to the axis")?;
+    let legs: Vec<(V,V,f64)> = moves.iter().map(|&mv| leg(rev,mv)).collect::<Option<_>>().ok_or_else(|| KernelError::failed("a mitred run of a move not square to the axis"))?;
     let Move::Across {at,..} = moves[0] else { unreachable!("read as a leg") };
     let (n,a) = (legs.len(),at.vector(rev.frame.z));
     // the turn where each slide starts and ends (none at the run's ends)
     let turns: Vec<f64> = (0..=n).map(|i| if i == 0 || i == n { 0. } else { turn(a,legs[i-1].1,legs[i].1) }).collect();
     // each slide's halves and the wedge at the corner it starts at, apart from every other's
-    let pieces = crate::util::par::indices(n,|i| -> Result<Vec<Brep>,String> {
+    let pieces = crate::util::par::indices(n,|i| -> Result<Vec<Brep>,KernelError> {
         let (o,d,len) = legs[i];
         let e = add(o,scale(d,len));
         let left = cross(a,d);
@@ -323,22 +324,22 @@ fn mitred(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Resu
     let ((o0,d0,_),(on,dn,ln)) = (legs[0],legs[n-1]);
     faces.extend(cap(rev,o0,a,scale(d0,-1.),back,eps)?);
     faces.extend(cap(rev,add(on,scale(dn,ln)),a,dn,front,eps)?);
-    crate::sew::sewn(&faces,tol).map_err(|e| e.msg)
+    crate::sew::sewn(&faces,tol)
 }
 
 /// `b`'s faces but those on a plane square to `m`: what is left of a section carried along `m`
 /// without the section at either end.
-fn without_planes(b: &Brep,m: V) -> Result<Brep,String> { faces_but(b,|s| matches!(s,Surface::Plane(f) if norm(cross(unit(f.z),m)) <= 1e-9)) }
+fn without_planes(b: &Brep,m: V) -> Result<Brep,KernelError> { faces_but(b,|s| matches!(s,Surface::Plane(f) if norm(cross(unit(f.z),m)) <= 1e-9)) }
 
 /// Whether a surface is a plane holding the line along `w`: a section turned about `w`.
 fn holding(s: &Surface,w: V) -> bool { matches!(s,Surface::Plane(f) if dot(unit(f.z),w).abs() <= 1e-9) }
 
 /// `b`'s faces but those on a plane holding the line along `w`: what is left of a section turned
 /// about `w` without the section at either end.
-fn without_planes_holding(b: &Brep,w: V) -> Result<Brep,String> { faces_but(b,|s| holding(s,w)) }
+fn without_planes_holding(b: &Brep,w: V) -> Result<Brep,KernelError> { faces_but(b,|s| holding(s,w)) }
 
 /// `b`'s faces but those on a surface `drop` takes.
-fn faces_but(b: &Brep,drop: impl Fn(&Surface) -> bool) -> Result<Brep,String> {
+fn faces_but(b: &Brep,drop: impl Fn(&Surface) -> bool) -> Result<Brep,KernelError> {
     let keep: Vec<usize> = (0..b.faces.len()).filter(|&k| !drop(&b.faces[k].surface)).collect();
     crate::offset::sheet_of(b,&keep)
 }
@@ -346,7 +347,7 @@ fn faces_but(b: &Brep,drop: impl Fn(&Surface) -> bool) -> Result<Brep,String> {
 /// **The tool slid along its axis by `s`** from the pose `at`: its meridian parted where it reaches
 /// farthest from the axis (along a side running with the axis, its lower end) and drawn out there by
 /// the slide, turned once.
-fn along(rev: &Revolved,at_: Pose,s: f64,eps: f64) -> Result<Brep,String> {
+fn along(rev: &Revolved,at_: Pose,s: f64,eps: f64) -> Result<Brep,KernelError> {
     let (o,a) = (at_.point(rev.frame.o),at_.vector(rev.frame.z));
     let u = at_.vector(rev.frame.x);
     // slid down, the same as slid up from where it ends
@@ -382,7 +383,7 @@ fn along(rev: &Revolved,at_: Pose,s: f64,eps: f64) -> Result<Brep,String> {
             }
         }
     }
-    if !lifted { return Err("the tool's meridian reaches farthest nowhere it is read".into()) }
+    if !lifted { return Err(KernelError::failed("the tool's meridian reaches farthest nowhere it is read")) }
     // (a flat end's rim drawn out runs on into its side: one side)
     let mut merged: Vec<Element> = Vec::with_capacity(out.len());
     for e in out {
@@ -422,8 +423,8 @@ fn flat_top(rev: &Revolved) -> Option<(f64,f64)> {
 
 /// **A slide along the axis less the tool where it stands lowest**: the column the tool's flat top
 /// (`flat_top`) sweeps over the height `s`, standing on that top.
-fn lift(rev: &Revolved,at_: Pose,s: f64) -> Result<Brep,String> {
-    let (top,reach) = flat_top(rev).ok_or("a tool with no flat top as wide as it reaches")?;
+fn lift(rev: &Revolved,at_: Pose,s: f64) -> Result<Brep,KernelError> {
+    let (top,reach) = flat_top(rev).ok_or_else(|| KernelError::failed("a tool with no flat top as wide as it reaches"))?;
     let [o,a] = lowest(rev,at_,s);
     let x = at_.vector(rev.frame.x);
     let c = add(o,scale(a,top));
@@ -457,7 +458,7 @@ fn stands(rev: &Revolved,mv: Move) -> Option<[Stand;2]> {
 
 /// **A move's side**: its section through the axis square to the way it moves, carried along a
 /// slide or turned about a turn's line, without the section at either end.
-fn side(rev: &Revolved,mv: Move,eps: f64) -> Result<Brep,String> {
+fn side(rev: &Revolved,mv: Move,eps: f64) -> Result<Brep,KernelError> {
     match mv {
         Move::Across {at,d} => {
             let (o,a,m) = (at.point(rev.frame.o),at.vector(rev.frame.z),unit(d));
@@ -469,7 +470,7 @@ fn side(rev: &Revolved,mv: Move,eps: f64) -> Result<Brep,String> {
             let u = unit(sub(off,scale(w,dot(off,w))));
             without_planes_holding(&revolve(&section(rev,o,u,at.vector(rev.frame.z),eps),q,w,angle)?,w)
         }
-        _ => Err("a move along the axis or at a slant has no side of this kind".into()),
+        _ => Err(KernelError::failed("a move along the axis or at a slant has no side of this kind")),
     }
 }
 
@@ -479,22 +480,22 @@ fn side(rev: &Revolved,mv: Move,eps: f64) -> Result<Brep,String> {
 /// there — and its half ahead where it ends — or, not `front`, its section there. A smooth path's
 /// moves are swept as one: no two of their sweeps meet in a Boolean, where each would touch the
 /// other along that section.
-fn chain(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Result<Brep,String> {
+fn chain(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Result<Brep,KernelError> {
     let eps = 1e-9*(1.+rev.size);
-    let ([o,a,m],_) = stands(rev,moves[0]).map(|[s,e]| (s,e)).ok_or("a chain of no move square to the axis")?;
-    let [_,[o1,a1,m1]] = stands(rev,moves[moves.len()-1]).ok_or("a chain of no move square to the axis")?;
+    let ([o,a,m],_) = stands(rev,moves[0]).map(|[s,e]| (s,e)).ok_or_else(|| KernelError::failed("a chain of no move square to the axis"))?;
+    let [_,[o1,a1,m1]] = stands(rev,moves[moves.len()-1]).ok_or_else(|| KernelError::failed("a chain of no move square to the axis"))?;
     // (a chain closing on itself is its sides alone: a ring)
     let closed = moves.len() > 1 && closes(rev,moves[0],moves[moves.len()-1],eps);
     let mut faces = Vec::with_capacity(moves.len()+2);
     if !closed { faces.extend(cap(rev,o,a,scale(m,-1.),back,eps)?) }
     for &mv in moves { faces.push(side(rev,mv,eps)?); }
     if !closed { faces.extend(cap(rev,o1,a1,m1,front,eps)?) }
-    crate::sew::sewn(&faces,tol).map_err(|e| e.msg)
+    crate::sew::sewn(&faces,tol)
 }
 
 /// **The tool turned a whole turn or more about a line along its axis**: its section through both
 /// axes' solid of revolution.
-fn ring(rev: &Revolved,at_: Pose,q: V,w: V,angle: f64) -> Result<Brep,String> {
+fn ring(rev: &Revolved,at_: Pose,q: V,w: V,angle: f64) -> Result<Brep,KernelError> {
     let o = at_.point(rev.frame.o);
     let off = sub(o,q);
     let u = unit(sub(off,scale(w,dot(off,w))));
@@ -733,7 +734,7 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
             (1,_) => sweep(&rev,mill.as_ref(),tool,piece,mv,[back,front],blank,bar,tol),
             _ if cornered => mitred(&rev,&c.iter().map(|x| x.2).collect::<Vec<_>>(),back,front,tol),
             _ => chain(&rev,&c.iter().map(|x| x.2).collect::<Vec<_>>(),back,front,tol),
-        }.map_err(|why| Unbuilt::Failed(format!("piece {i} of the path: its sweep not built: {why}")))
+        }.map_err(|why| Unbuilt::Failed(KernelError::failed(format!("piece {i} of the path: its sweep not built: {why}"))))
     });
     let swept_at = clock.elapsed().as_secs_f64();
     let (mut out,mut known): (Option<Brep>,Option<Known>) = (None,None);
@@ -744,15 +745,15 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
             Err(why) => {
                 // (the two operands written where `SOLVENT_SWEEP_DUMP` asks, to be replayed alone)
                 if let Some(dir) = super::dump::dump_dir() {
-                    let wrote = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| {
+                    let wrote = std::fs::create_dir_all(&dir).map_err(|e| KernelError::failed(e.to_string())).and_then(|()| {
                         for (name,b) in [("blank",out.as_ref().unwrap_or(blank)),("tool",&sweep)] {
-                            std::fs::write(dir.join(format!("{name}.brep")),super::dump::write(b)?).map_err(|e| e.to_string())?;
+                            std::fs::write(dir.join(format!("{name}.brep")),super::dump::write(b)?).map_err(|e| KernelError::failed(e.to_string()))?;
                         }
                         Ok(())
                     });
                     if let Err(e) = wrote { eprintln!("pieces: the failed cut's operands not written: {e}") }
                 }
-                return fallen(Unbuilt::Failed(format!("piece {i} of the path: not cut: {}",why.msg)))
+                return fallen(Unbuilt::Failed(why.saying(|why| format!("piece {i} of the path: not cut: {why}"))))
             }
         }
     }
@@ -784,7 +785,7 @@ fn judged(out: Brep,blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar
 #[allow(clippy::too_many_arguments)]
 fn sweep(rev: &Revolved,mill: Option<&super::raster::Mill>,tool: &Brep,piece: &Trajectory,mv: Move,[back,front]: [bool;2],blank: &Brep,
     bar: f64,tol: f64)
-    -> Result<Brep,String> {
+    -> Result<Brep,KernelError> {
     let eps = 1e-9*(1.+rev.size);
     match mv {
         Move::Along {at,s} => along(rev,at,s,eps),
@@ -793,6 +794,9 @@ fn sweep(rev: &Revolved,mill: Option<&super::raster::Mill>,tool: &Brep,piece: &T
         Move::Turned {at,q,w,angle} if angle.abs() >= TAU*(1.-1e-12) => ring(rev,at,q,w,angle),
         Move::Turned {..} => chain(rev,&[mv],back,front,tol),
         Move::Slanted {from,to,axis} => super::raster::run(&[from,to],axis,mill.expect("a slanted move is read only of a mill"),blank,back,tol),
-        Move::Closed {roll} => super::closed::closed(tool,piece,roll,bar,tol).map_err(|e| format!("{e:?}")),
+        Move::Closed {roll} => super::closed::closed(tool,piece,roll,bar,tol).map_err(|e| {
+                let said = format!("{e:?}");
+                KernelError {kind:crate::Kind::Failed,msg:said,..KernelError::from(e)}
+            }),
     }
 }

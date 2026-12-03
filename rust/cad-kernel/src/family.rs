@@ -14,6 +14,7 @@
 //! plain numbers (`Run::shape`) — a line its two ends; an arc its centre, the radius vectors to its
 //! start and a quarter turn on, and its sweep (`C + cos(uΔ) R₀ + sin(uΔ) R₉₀`, which stays
 //! continuous where an angle would wrap); a B-spline its poles, then the span of its parameter.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{diagonal,hull,include,widen,BSpline,Box3,Rigid,Uv,V,EMPTY,NEAR};
@@ -98,17 +99,17 @@ pub struct Stations {
 }
 
 impl Stations {
-    pub fn new(spans: Vec<[f64;2]>,at: Vec<[f64;6]>) -> Result<Stations,String> {
-        if spans.is_empty() || spans.len() != at.len() { return Err("a face family has no pieces".into()) }
+    pub fn new(spans: Vec<[f64;2]>,at: Vec<[f64;6]>) -> Result<Stations,KernelError> {
+        if spans.is_empty() || spans.len() != at.len() { return Err(KernelError::failed("a face family has no pieces")) }
         if spans.windows(2).any(|w| w[0][1] != w[1][0]) || spans.iter().any(|s| !(s[1] > s[0])) {
-            return Err("a face family's pieces do not run on from each other".into())
+            return Err(KernelError::failed("a face family's pieces do not run on from each other"))
         }
         let mut inv = Vec::with_capacity(spans.len());
         for (sp,nodes) in spans.iter().zip(&at) {
             let (mid,half) = ((sp[0]+sp[1])/2.,(sp[1]-sp[0])/2.);
             let t: [f64;6] = nodes.map(|s| (s-mid)/half);
             inv.push(invert(&std::array::from_fn(|i| std::array::from_fn(|k| t[i].dpowi(k as i32))))
-                .ok_or("a face family's stations stand on one another")?);
+                .ok_or_else(|| KernelError::failed("a face family's stations stand on one another"))?);
         }
         Ok(Stations {spans,at,inv})
     }
@@ -190,7 +191,7 @@ pub struct Sheet {
 pub(crate) fn v3(n: &[f64],i: usize) -> V { [n[i],n[i+1],n[i+2]] }
 
 impl Sheet {
-    pub fn new(run: Run,stations: Arc<Stations>,nodes: Vec<Vec<f64>>,closed: bool) -> Result<Sheet,String> {
+    pub fn new(run: Run,stations: Arc<Stations>,nodes: Vec<Vec<f64>>,closed: bool) -> Result<Sheet,KernelError> {
         let len = nodes.first().map_or(0,Vec::len);
         let ok = match &run {
             Run::Line => len == 6,
@@ -199,7 +200,7 @@ impl Sheet {
                 && weights.as_ref().is_none_or(|w| w.len() == (len-2)/3 && w.iter().all(|&w| w.is_finite() && w > 0.)),
         };
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
-            return Err(format!("a face family's {} wall has numbers of the wrong count",run.kind()))
+            return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
         Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false}.boxed())
     }
@@ -229,10 +230,10 @@ impl Sheet {
     /// first and last cut short there, each still the polynomial through its own six nodes — the
     /// same wall there to the rounding, and a surface of its own: an edge's fan that passes back
     /// through itself is two of them where it crosses, whose meeting can be read and given.
-    pub(crate) fn restricted(&self,[s0,s1]: [f64;2]) -> Result<Sheet,String> {
+    pub(crate) fn restricted(&self,[s0,s1]: [f64;2]) -> Result<Sheet,KernelError> {
         let st = &self.stations;
         let js: Vec<usize> = (0..st.spans.len()).filter(|&j| st.spans[j][1] > s0 && st.spans[j][0] < s1).collect();
-        let (Some(&first),Some(&last)) = (js.first(),js.last()) else { return Err("a wall restricted to a stretch it does not run over".into()) };
+        let (Some(&first),Some(&last)) = (js.first(),js.last()) else { return Err(KernelError::failed("a wall restricted to a stretch it does not run over")) };
         let mut spans: Vec<[f64;2]> = st.spans[first..=last].to_vec();
         spans[0][0] = s0;
         let n = spans.len();
