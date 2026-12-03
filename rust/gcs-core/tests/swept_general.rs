@@ -713,6 +713,98 @@ fn the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from() {
     assert!(chains.iter().any(|(_,s,r)| *r && s.is_empty()),"no chain from the toe's corner lies on both walls within the fan's face:\n{said}");
 }
 
+/// **The toe's crossing ends on its rail whichever side of it the trace falls** (#1038,
+/// `general::ended_on_rail_of`): the toe's crossing as given over −27° to −19° — the chain from its
+/// corner of `the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from`, its branch, chord and the
+/// rail's stretch — laid as one polyline and moved across the walls' meeting by `f` of the reach a
+/// point within `ON_CURVE` tolerances of both may stray by there (`ON_CURVE tol / sine`, along the
+/// two normals' difference; no farther than `|f|/100` of its distance from the corner, where the
+/// sine goes to nought), for `f` from −3/4 to 3/4: each so moved stands within the tolerance of
+/// both walls, a trace either side of the fan's rail and of the flank's fold rail (2.3e-4 across
+/// beside `P`, the first trace 2.8e-5 across), and is ended on the rail; each piece it is given as
+/// stands within `ON_CURVE` tolerances of both walls and no farther than `FLAT` tolerances out of
+/// either wall's faces, within a hundredth of the tool's size of the corner. (Now: moved by a
+/// quarter of its reach outward it is ended, by a chord 1.9e-2 long; moved otherwise, no point of
+/// it out from the rail stands in both walls' faces with a chord to `P` on both walls, and it is
+/// left to `completed`'s march: the rule holds where it is taken, but is not taken whichever side
+/// the trace falls.)
+#[test]
+#[ignore = "red: #1038, the toe's crossing moved within its reach is ended on its rail at one of six offsets"]
+fn the_toes_crossing_ends_on_its_rail_whichever_side_it_falls() {
+    use gcs_core::brep::geom::Curve;
+    use gcs_core::space::{add,cross,distance,dot,norm,normalised,scale,sub};
+    use std::sync::Arc;
+    let (tooth,path) = hypoid_tooth();
+    let tol = tolerance_of(&hypoid_blank());
+    let q = HYPOID_CORNERS[0];
+    let within = 1e-2*tooth.size();
+    let (on,flat) = (gcs_core::brep::tolerant::ON_CURVE*tol,gcs_core::brep::tolerant::FLAT*tol);
+    let (candidates,given) = gcs_core::brep::swept::general::candidates(&tooth,&path,[-27f64.to_radians(),-19f64.to_radians()],tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let crossings = fan_crossings(&candidates,&given);
+    let ends = |c: &Curve| { let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap(); [c.point(t0),c.point(t1)] };
+    // the chain from the corner, its first piece the longest ending there: the rail's stretch
+    let start = (0..crossings.len()).filter(|&k| ends(crossings[k].1).iter().any(|&p| distance(p,q) <= on))
+        .max_by(|&x,&y| { let l = |k: usize| { let [a,b] = ends(crossings[k].1); distance(a,b) }; l(x).total_cmp(&l(y)) }).expect("no crossing ends on the toe's corner");
+    let (_,_,walls,_,cands) = &crossings[start];
+    let mut chain = vec![start];
+    let mut far = q;
+    loop {
+        let last = *chain.last().unwrap();
+        far = ends(crossings[last].1).into_iter().max_by(|a,b| distance(*a,far).total_cmp(&distance(*b,far))).unwrap();
+        if distance(far,q) > within { break }
+        let Some(next) = (0..crossings.len()).find(|j| !chain.contains(j) && ends(crossings[*j].1).iter().any(|&p| distance(p,far) <= on)) else { break };
+        chain.push(next);
+    }
+    assert!(chain.len() >= 2,"the toe's crossing is not chained from its corner: {chain:?}");
+    // its points from the far end to the corner, each with both walls' feet (`read_crossing`)
+    let mut pts: Vec<([f64;3],[[f64;2];2])> = Vec::new();
+    for &k in chain.iter().rev() {
+        let c = crossings[k].1;
+        let reads = read_crossing(c,walls,*cands,q,64,tol);
+        // (`read_crossing` reads from the far end in; its points are the curve's at the same spread)
+        let [t0,t1] = gcs_core::brep::query::curve_domain(c).unwrap();
+        let (fa,ne) = if distance(c.point(t0),q) >= distance(c.point(t1),q) { (t0,t1) } else { (t1,t0) };
+        let mut fs: Vec<f64> = (0..=64).map(|k| k as f64/64.).collect();
+        for k in 0..64 { let g = 10f64.powf(-7.*k as f64/64.); fs.push(g); fs.push(1.-g) }
+        fs.sort_by(|a,b| a.total_cmp(b));
+        fs.dedup();
+        assert_eq!(fs.len(),reads.len());
+        for (f,r) in fs.iter().zip(&reads) {
+            let x = c.point(fa+(ne-fa)*f);
+            if pts.last().is_none_or(|p| distance(p.0,x) > 1e-3*tol) { pts.push((x,r.foot)) }
+        }
+    }
+    let normal = |i: usize,uv: [f64;2]| { let (_,du,dv) = walls[i].d1(uv); normalised(cross(du,dv)).unwrap() };
+    let mut failures = Vec::new();
+    for f in [-0.75,-0.5,-0.25,0.25,0.5,0.75] {
+        let moved: Vec<[f64;3]> = pts.iter().map(|&(x,feet)| {
+            let (na,nb) = (normal(0,feet[0]),normal(1,feet[1]));
+            let na = if dot(na,nb) < 0. { scale(na,-1.) } else { na };
+            let sine = norm(cross(na,nb));
+            let Some(d) = normalised(sub(na,nb)) else { return x };
+            add(x,scale(d,(f*on/sine.max(1e-300)).abs().min(0.01*f.abs()*distance(x,q))*f.signum()))
+        }).collect();
+        let mut params = vec![0.];
+        for w in moved.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(1e-300)) }
+        let c = Curve::BSpline(Arc::new(gcs_core::brep::nurbs::interpolate(&moved,&params,1).unwrap()));
+        let ([a,b],[sa,sb]) = ([cands[0].unwrap(),cands[1].unwrap()],[&walls[0],&walls[1]]);
+        let Some((kept,end)) = gcs_core::brep::swept::general::ended_on_rail_of(&c,[sa,sb],[a,b],q,tooth.size(),tol) else {
+            failures.push(format!("moved by {f} of its reach: not ended on the rail"));
+            continue
+        };
+        for piece in std::iter::once(&kept).chain(&end) {
+            let [p0,p1] = ends(piece);
+            let gap = distance(p0,q).min(distance(p1,q));
+            let (off,off_at,out,out_at) = worst(&read_crossing(piece,walls,*cands,q,64,tol),gap,within);
+            for i in 0..2 {
+                if off[i] > on { failures.push(format!("moved by {f}: a piece from {p0:?} to {p1:?} stands {:.2e} off wall {i} {:.2e} along it",off[i],off_at[i])) }
+                if out[i] > flat { failures.push(format!("moved by {f}: a piece from {p0:?} to {p1:?} stands {:.2e} out of wall {i}'s faces {:.2e} along it",out[i],out_at[i])) }
+            }
+        }
+    }
+    assert!(failures.is_empty(),"{}",failures.join("\n"));
+}
+
 /// **Every crossing an edge's fan and its face's wall are given beside a corner lies on both, within
 /// the fan's face** (#1038): the fast test's reading (`strays_beside_corners`) over −30° to −15°,
 /// nothing left out. (Now: two branches traced from a seed on the next stretch's rail 2.3e-2 from

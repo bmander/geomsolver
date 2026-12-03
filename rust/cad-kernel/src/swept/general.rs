@@ -376,11 +376,11 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
     let reach_p = reach(sa,sb,p,tol);
     let (sp,near) = nearest_along(c,[t0,t1],p);
     // a chord from `x` to `P` within `ON_CURVE` tolerances of both walls, by feet walked from `P`'s,
-    // and in or on both walls' faces, at nine points
+    // and in or on both walls' faces, at 65 points
     let chord_holds = |x: V| -> bool {
         let mut h = at_p;
-        (0..=8).all(|j| {
-            let y = add(p,scale(sub(x,p),j as f64/8.));
+        (0..=64).all(|j| {
+            let y = add(p,scale(sub(x,p),j as f64/64.));
             (0..2).all(|k| read(k,y,&mut h[k],true) <= ON_CURVE*tol && place(k,y) != Place::Out)
         })
     };
@@ -417,6 +417,14 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],boxes: [[[f64;
     };
     end.push(stretch);
     Some((kept,end))
+}
+
+/// **`ended_on_rail` asked of a branch** (#1038, for the tests): `c` a branch of the meeting of wall
+/// `sa` of `a` and `sb` of `b` born at the corner `q`, the tool `size` across — what a branch so
+/// traced is ended as, or none where it is not.
+#[doc(hidden)]
+pub fn ended_on_rail_of(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],q: V,size: f64,tol: f64) -> Option<(Curve,Vec<Curve>)> {
+    ended_on_rail(c,[sa,sb],[a,b],[parameters(a,tol),parameters(b,tol)],q,size,tol)
 }
 
 /// How near the other wall, of the tolerance, a wall's edge through a corner lies where a branch
