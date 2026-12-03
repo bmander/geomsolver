@@ -152,8 +152,8 @@ cubics within it.
 **A loft face whose rails are lines or B-splines is written on the rails' own poles**
 (`step::blend_net`, `rails_carried`): its surface is `Σ Nᵢ(u) carry_v((1 − v) Pᵢ + v Qᵢ)`, the carry
 affine and the basis summing to one, so along `u` the net is the rails' knots and poles exactly, the
-two rails raised to one degree and each given the other's knots (one rational rail only where both
-are the same curve over the same stretch), at the face's own `u`; and each pole's path is its row
+two rails raised to one degree and each given the other's knots (`nurbs::compatible`; rational
+rails only where they then weigh their poles alike), at the face's own `u`; and each pole's path is its row
 along `v`. A line's carry is written exactly, two rows. A screw's is no rational curve: every pole's
 helix is interpolated on one clamped, uniform knot vector of degree nine, over `[0, 1]` widened by
 nine spans each way and cut back to it (an interpolant clamped at its ends bows most just inside
