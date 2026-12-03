@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **Two surfaces meeting in a small loop no edge crosses, at under a degree, are built**: the point
+  where the march along both normals was refused as nearly touching is marched in both surfaces'
+  parameters, as an edge's seed is. Two cylinders crossed square and sunk 1e-6 to 3e-4 into each
+  other (radii 2 and 5.5, a loop 0.015 across met at 0.08°) were refused ("their meeting is
+  ill-conditioned there").
+- **A meeting marched in both surfaces' parameters keeps to a few degrees' turn a step**: a loop
+  smaller than its longest step was marched round twice and its hole cut twice from each face's
+  area.
+
 ## [0.31.0] - 2026-12-02
 
 - **An offset's faces keep the names of the faces they were moved from** (`offset::grown`,

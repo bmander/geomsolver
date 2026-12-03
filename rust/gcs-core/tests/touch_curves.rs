@@ -398,3 +398,53 @@ fn a_rims_round_crossing_a_blends_foot_touches_it_at_a_point_alone() {
     assert!(failed.is_empty(),"{}",failed.join("\n"));
 }
 
+/// **A loop no edge crosses, too shallow to march, is marched in both surfaces' parameters**
+/// (brep-bench's `tangent/crossed-cylinders-a-hair-deep-*`): the cylinder of radius 2 along `x`
+/// and the one of radius 5.5 along `y` whose axis stands `depth` nearer than the sum of their radii
+/// meet in one small loop about `(0, 0, 2)` inside both walls, at under a fifth of a degree for a
+/// depth of 3e-5 or less. The search inside both faces finds a point of it and the march along
+/// `∇a × ∇b` is refused there, with no ridge and no edge's seed to read past it: the point the
+/// march was refused at is the fallback's seed (`meeting::marched`). And a march in both
+/// parameters turns through no more than the trace's few degrees a step: bounded by its length
+/// alone it went round the loop twice, and each wall's hole was cut from its area twice. Union,
+/// cut and common, each to its closed form: the lateral areas less the hole's `A_k`, and the common
+/// part's volume, each a quadrature over the angle (or height) where its root is real.
+#[test]
+fn two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop() {
+    use crate::common::rounds::{composite,gauss_legendre,rods_shared};
+    use gcs_core::brep::boolean::{combined,Op};
+    use gcs_core::brep::build::disc;
+    use std::f64::consts::{FRAC_PI_2,PI};
+    let (r1,r2,half) = (2.,5.5,13.);
+    // `∫ f` over `[m − w, m + w]` where `f` has a square root's end at each, by `m + w sin φ`
+    let rooted = |f: &dyn Fn(f64) -> f64,m: f64,w: f64|
+        composite(&gauss_legendre(8),-FRAC_PI_2,FRAC_PI_2,400,&|p| f(m+w*p.sin())*w*p.cos());
+    for depth in [3e-4,3e-5,5e-6,1e-6] {
+        let c = r1+r2-depth;
+        let along_x = prism(&disc([-half,0.,0.],[1.,0.,0.],r1),0.,2.*half).unwrap();
+        let along_y = prism(&disc([0.,-half,c],[0.,1.,0.],r2),0.,2.*half).unwrap();
+        // the wall of each inside the other, over its own angle: the other's chord through it
+        let (w1,w2) = ((1.-depth/r1).acos(),(1.-depth/r2).acos());
+        let a1 = rooted(&|t: f64| 2.*r1*(r2*r2-(r1*t.sin()-c).powi(2)).max(0.).sqrt(),FRAC_PI_2,w1);
+        let a2 = rooted(&|u: f64| 2.*r2*(r1*r1-(c+r2*u.sin()).powi(2)).max(0.).sqrt(),-FRAC_PI_2,w2);
+        let common = rods_shared(r1,r2,FRAC_PI_2,c);
+        let (lateral,ends) = ([2.*PI*r1*2.*half,2.*PI*r2*2.*half],[PI*r1*r1,PI*r2*r2]);
+        let whole = [ends[0]*2.*half,ends[1]*2.*half];
+        let cases = [
+            (Op::Union,whole[0]+whole[1]-common,lateral[0]+lateral[1]+2.*(ends[0]+ends[1])-a1-a2),
+            (Op::Cut,whole[0]-common,lateral[0]+2.*ends[0]-a1+a2),
+            (Op::Common,common,a1+a2),
+        ];
+        for (op,v,a) in cases {
+            let s = combined(&along_x,&along_y,op,0.).unwrap_or_else(|e| panic!("{depth:e} {op:?}: {e}"));
+            let got = s.faces.iter().map(|f| area(&s,f)).sum::<f64>();
+            // (the holes are a ten-thousandth or less: held to a thousandth of them)
+            assert!((got-a).abs() <= 1e-3*a1.min(a2),"{depth:e} {op:?}: area {got} against {a}, the holes {a1:e} and {a2:e}");
+            // (the common part, under a millionth, to a thousandth of itself)
+            let vol = volume(&s);
+            let room = if op == Op::Common { 1e-3*v } else { 1e-9*v };
+            assert!((vol-v).abs() <= room,"{depth:e} {op:?}: volume {vol} against {v}");
+            s.check(1e-7).unwrap_or_else(|e| panic!("{depth:e} {op:?}: {}",e.msg));
+        }
+    }
+}

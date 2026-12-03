@@ -788,7 +788,18 @@ F1): the solutions of `A(u_a, v_a) = B(u_b, v_b)` followed along the null vector
 Jacobian, each point settled by minimum-norm Newton — no foot read on either surface, so it holds
 at a pinch of two fitted sheets and where one surface's parameters degenerate, held to within a
 quarter of `tol` by the cubic through its points (a polyline where none follows), bounded by both
-surfaces' boxes of parameters and closed where it comes back to its start. It replaced the level
+surfaces' boxes of parameters and closed where it comes back to its start. Each step turns through
+no more than the trace's few degrees (its tangent in space at either end): bounded by its length
+alone, a loop smaller than the box's thousandth step went round in seven steps, passed its start
+before a close was looked for, and was laid twice, its hole cut twice from each face's area; a step
+shortened for its turn whose shorter steps do not land (the tangent swinging beside a touch) is
+taken as it was, so the bound leaves no march worse off. **The point the march was refused at is a
+seed too**, counted only for what it finds (at a touch it settles nowhere, and holds nothing up): a loop no edge crosses, found by the search inside
+both faces (`ssi::unseen_beside`) and too shallow to march, has no ridge and no edge's seed, and was
+refused (brep-bench's `tangent/crossed-cylinders-a-hair-deep-*`: radii 2 and 5.5 crossed square,
+sunk 1e-6 to 3e-4 into each other, a loop 0.015 across met at 0.08°). Gate: the union, cut and
+common at four depths, each face's area and the common volume to their quadratures
+(`touch_curves::two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop`). It replaced the level
 curves `f = 0` in one surface's parameters, which strayed from the meeting by 1e-4 at the 75°
 cube's 0.02° pinch, read a curve of the other wall's extension past its patch, and closed on
 themselves round each seed near a ball's pole; across the suite they read no branch the march
