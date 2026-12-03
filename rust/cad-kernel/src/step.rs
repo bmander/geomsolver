@@ -318,12 +318,7 @@ pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),Strin
 /// fitted within `FIT` as a loft face is, cubic each way, its parameters the tube's — the face's
 /// pcurves read on it as on the tube. With how far the net was measured off the tube.
 pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Net,f64),String> {
-    use std::f64::consts::TAU;
-    let [[u0,u1],[v0,v1]] = match (at,s) {
-        (Some(at),_) => at,
-        (None,Surface::Tube(_,c,_)) => [super::query::curve_domain(c).ok_or("a tube about a curve of no bounded stretch")?,[0.,TAU]],
-        (None,_) => return Err(format!("a {} written as a tube",s.kind())),
-    };
+    let [[u0,u1],[v0,v1]] = at.or_else(|| super::query::domain(s)).ok_or("a tube about a curve of no bounded stretch")?;
     let f = |u: f64,v: f64| s.point([u0+(u1-u0)*u,v0+(v1-v0)*v]);
     match super::nurbs::fit_net(&f,3,3,8,8,FIT) {
         Some((mut net,err)) if err <= FIT => {

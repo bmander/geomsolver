@@ -1173,9 +1173,9 @@ impl Enclosed<2> for Surface {
 fn tube_enclosed(h: &Frame,[a,b]: [f64;2],sigma: f64,r: f64,[u,v]: [Iv;2]) -> Patch<2> {
     let ((s,c),(sv,cv)) = (u.sin_cos(),v.sin_cos());
     let (a,b,r,sg,zero) = (Iv::point(a),Iv::point(b),Iv::point(r),Iv::point(sigma),Iv::point(0.));
-    // (`a² sin² u + b² cos² u` read as `b² + (a² − b²) sin² u`: over a box holding both a quarter
-    // turn and a half, where each square is nought, the sum would read its least as nought, rounded
-    // below it)
+    // (`a² sin² u + b² cos² u` read as `b² + (a² − b²) sin² u`, so that `sin² + cos² = 1` is kept:
+    // over a box holding both a quarter turn and a half, where each square reads nought, the sum
+    // would read its least as nought, the speed unknown)
     let len = (b*b+(a*a-b*b)*s.square()).sqrt();
     if !(len.lo() > 0.) { return Patch::ANY }
     let dlen = (a*a-b*b)*s*c/len;

@@ -377,7 +377,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                 // the conic the pair's ball runs on has semi-axes `2r` and `2r / cos ψ`, `ψ` the lone
                 // axis's lean from the shared face's normal, and bends tightest `2r cos ψ` round: the
                 // tube of radius `r` about it folds on itself where the lean reaches 60°
-                if !(dot(rounds[lone].d,nf).abs() > 0.5+1e-9) {
+                if !super::geom::tube_regular(2.*r*dot(rounds[lone].d,nf).abs(),r) {
                     return Err(format!("convex and concave rounds meeting at {p:?}, `{}` and `{}` leaning to `{}` by 60° or \
                         more: the pair's ball would roll round the one round on a pipe folding on itself",b.faces[fa].name,
                         b.faces[fb].name,b.faces[shared].name))
@@ -552,11 +552,8 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let [t0,t1] = rd.faces.map(|f| c.touches[&(lone,f)]);
         let [g0,g1] = pairs.map(|k| c.touches[&(k,shared)]);
         let (spine,[u0,u1]) = conic(rd,c.centre,(c.centre,nf),2.*r);
-        let (frame,foot) = match spine {
-            Curve::Circle(f,big) => (f,Curve::Circle(Frame {o:sub(f.o,scale(nf,sign*r)),..f},big)),
-            Curve::Ellipse(f,a,big) => (f,Curve::Ellipse(Frame {o:sub(f.o,scale(nf,sign*r)),..f},a,big)),
-            _ => unreachable!("a plane section of a cylinder is a conic"),
-        };
+        let (Curve::Circle(frame,_) | Curve::Ellipse(frame,..)) = spine else { unreachable!("a plane section of a cylinder is a conic") };
+        let foot = spine.moved(&super::geom::Rigid {t:scale(nf,-sign*r),..super::geom::Rigid::identity()});
         for (u,w) in [(u0,g0),(u1,g1)] {
             let gap = distance(foot.point(u),out.vertices[w as usize].p);
             if gap > 1e3*tol { return Err(format!("a corner's foot, its conic moved onto the face it stands on, stands {gap:e} \
@@ -567,7 +564,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let surface = Surface::tube(frame,spine,r);
         let down = if -sign*dot(nf,frame.z) > 0. { PI/2. } else { 1.5*PI };
         // the lone round's touches round the tube from its spine, beside `v = π` (on it, on a torus)
-        let inner = |w: u32| { let v = surface.inverse(out.vertices[w as usize].p)[1]; v+TAU*((PI-v)/TAU).round() };
+        let inner = |w: u32| around(surface.inverse(out.vertices[w as usize].p)[1],0.,TAU);
         let end = |k: usize| arcs[k][usize::from(b.edges[rounds[k].edge].v[1] == v)].0;
         let uv: BTreeMap<u32,Uv> = BTreeMap::from([(t0,[u0,inner(t0)]),(t1,[u1,inner(t1)]),(g0,[u0,down]),(g1,[u1,down])]);
         let walk = |e: u32,from: u32| {

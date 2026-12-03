@@ -408,7 +408,7 @@ pub(crate) fn poleless(surface: &Surface) -> bool {
         Surface::Plane(_) | Surface::Cylinder(..) | Surface::Extrusion(..) => true,
         Surface::Torus(_,big,small) => big-small.abs() > 1e-6*big,
         // a tube thinner than its curve bends, as a ring torus is
-        Surface::Tube(_,ref c,r) => { let bend = super::geom::tube_bend(c); bend-r.abs() > 1e-6*bend }
+        Surface::Tube(_,ref c,r) => super::geom::tube_regular(super::geom::tube_bend(c),r),
         _ => false,
     }
 }

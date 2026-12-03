@@ -1522,6 +1522,11 @@ pub(crate) fn tube_bend(c: &Curve) -> f64 {
     }
 }
 
+/// Whether a tube of radius `r` about a curve bending no tighter than `bend` round
+/// (`tube_bend`) is regular, its pipe folding nowhere on itself — as a ring torus is
+/// (`topo::poleless`), and what `rounds` admits a corner's pipe by.
+pub(crate) fn tube_regular(bend: f64,r: f64) -> bool { bend-r.abs() > 1e-6*bend }
+
 /// A tube's spine at `u` (`Surface::Tube`, about `c` in the plane square to `z`): its point, its
 /// rate, the unit normal `n = C' / |C'| × z` in the plane and that normal's rate,
 /// `(C'' − (C''·t) t) / |C'| × z` (`t` the unit tangent). The normal is `z`'s cross with nothing
@@ -2311,8 +2316,8 @@ impl Surface {
             Surface::Tube(f,ref c,r) => {
                 let (g,flip) = turned(f);
                 let c = match **c {
-                    Curve::Circle(h,big) if h.o == f.o && h.z == f.z && h.x == f.x => Curve::Circle(g,big),
-                    Curve::Ellipse(h,a,b) if h.o == f.o && h.z == f.z && h.x == f.x => Curve::Ellipse(g,a,b),
+                    Curve::Circle(h,big) if h == f => Curve::Circle(g,big),
+                    Curve::Ellipse(h,a,b) if h == f => Curve::Ellipse(g,a,b),
                     ref other => return Err(format!("a tube about a {} not on its own frame is not reflected yet",other.kind())),
                 };
                 (Surface::Tube(g,Arc::new(c),r),flip)

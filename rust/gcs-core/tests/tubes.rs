@@ -5,13 +5,9 @@
 //! states the property: every point `r` off the curve square to it, the partials the point's
 //! rates, the foot the parameters, the signed distance a distance, the offset a tube grown.
 use gcs_core::brep::geom::{Curve,Frame,Rigid,Surface};
-use gcs_core::space::{add,cross,distance,dot,norm,scale,sub};
+use gcs_core::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::f64::consts::{PI,TAU};
 use std::sync::Arc;
-
-type V = [f64;3];
-
-fn unit(v: V) -> V { gcs_core::space::normalised(v).unwrap() }
 
 /// A frame off every axis, its plane leaning.
 fn leaning() -> Frame {
