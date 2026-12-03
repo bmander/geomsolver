@@ -542,7 +542,9 @@ fn bevel_shell() -> gcs_core::brep::swept::trim::Reach {
 /// contact is read without them — no slide, no cap's wall, none of its edges' fans — and what is left
 /// is the flanks' walls and the fans of the edges through O, every one a cone with apex O: the
 /// line of each wall through each of its points passes through O (its rate across the lines,
-/// `S_u`, along the point), to a millionth. The shell itself is the ball less the ball.
+/// `S_u`, along the point), to a millionth. The motion holds O still by its structure
+/// (`Trajectory::fixed_point`), the hypoid's, its axes 12 apart, no point; and the shell itself is
+/// the ball less the ball.
 #[test]
 fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
     use gcs_core::space::{cross,norm};
@@ -550,7 +552,11 @@ fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
     let roll = [-60f64.to_radians(),60f64.to_radians()];
     let tol = tolerance_of(&hypoid_blank());
     let shell = bevel_shell();
-    let (candidates,_) = gcs_core::brep::swept::general::candidates_within(&tooth,&path,roll,tol,Some(&shell)).unwrap_or_else(|u| panic!("{u:?}"));
+    let (candidates,_,culled) = gcs_core::brep::swept::general::candidates_within(&tooth,&path,roll,tol,Some(([0.;3],[23.44,34.2])))
+        .unwrap_or_else(|u| panic!("{u:?}"));
+    assert!(culled,"the caps read as within the shell");
+    assert_eq!(path.fixed_point(),Some([0.;3]),"the bevel pair's motion holds O still");
+    assert_eq!(hypoid_tooth().1.fixed_point(),None,"the hypoid's motion holds a point still");
     // (the walls, then the tool at either end of the roll, and no cap posed at its slide)
     let walls = &candidates[..candidates.len()-2];
     assert_eq!(walls.len(),7,"four edges' fans and three flanks' walls");

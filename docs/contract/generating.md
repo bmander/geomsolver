@@ -2372,8 +2372,8 @@ it, which runs from `P*` to a corner of the strip at the next event, `(19.2646, 
 and the fans' passes back through themselves (`crossed`) take most of the candidates' time.
 **A sweep under a motion holding a point still is wanted within the shell about it** (#1040,
 `closed::shell_reach`, `trim::Reach::Shell`, `general::candidates_within`): cut from a blank,
-under two turns about axes meeting at a point (`closed::fixed_point`, held still at nine instants
-of the roll to a billionth), the general road trims within the ball about it just past the blank's
+under two turns about axes meeting at a point (`Trajectory::fixed_point`, read off the motion's
+structure: their meeting to a billionth of the axes' reach), the general road trims within the ball about it just past the blank's
 greatest distance from it, less the ball just within its least (`HUGGED` either way, read off the
 blank meshed: each triangle's nearest point and farthest corner, the sag either way), its spheres'
 poles along the observer's axis and their seams on the side away from the tool at the roll's
@@ -2381,16 +2381,19 @@ middle. The motion keeps every point's distance from the fixed point, so it carr
 itself, and a face of the tool wholly nearer than its hole (every corner) or wholly past it (its
 plane) never enters it, nor an edge wholly so: each is read as no part of the contact
 (`Tool::away`) — no chord, no stretch, no slide, no wall — and what it would bound lies outside the
-shell, where the trim builds nothing. The shell's trim is the build: where it refuses, the whole
-is not asked (its candidates, the dropped faces' walls missing, close nothing outside the shell).
+shell, where the trim builds nothing. Where any was left out the shell's trim is the build: where
+it refuses (its trim dumped as any other's), the whole is not asked — its candidates, the dropped
+faces' walls missing, close nothing outside the shell; where none was, the whole is asked as
+before.
 So the straight bevel's toe and heel, 21.5–21.7 and 35.5 and past from O where the blank lies
 between 23.5 and 34.1, are never read: what is left is the flanks' walls and the fans of the edges
 through O, every one a cone with apex O, the space between the tooth's ends a cone as the case
 says. brep-bench's `straight-bevel-gear-cut-by-its-pinion`, which hung halving its caps' walls
-toward the slide and then refused in its trim (some twenty minutes), is built in about 11 s on four
-cores, its volume and area cadrs's within 2.2e-11 and 2.7e-11. Gates:
+toward the slide and then refused in its trim (some twenty minutes), is built in about 8 s on four
+cores (its exact volume, read after, ten times that), its volume and area cadrs's within 2.2e-11 and 2.7e-11. Gates:
 `swept_general::a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall` (the bevel's seven
-walls, its caps' none, each a cone through O to a millionth; the shell's volume),
+walls, its caps' none, each a cone through O to a millionth; the pair's motion holding O still, the
+hypoid's none; the shell's volume),
 `the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion` (slow: held to cadrs at 1e-8).
 **A thread hobbing a wheel (`brep::swept::generated`, the rack's road):** a tool a screw carries onto
 itself — every face a screw's sheet of one generator (`Blend` under `Carry::Screw`), on one line at
