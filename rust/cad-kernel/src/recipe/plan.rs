@@ -46,6 +46,14 @@
 //!    (`closed::contacts_within`). Its first step is the sweep's own road for such a tool, so its
 //!    refusal is the node's.
 //!
+//! **A writer's rules** (`Rules`, #1068 G4) come before all of these, at a body: what reads what
+//! the kernel does not know — a drawing's classes of sweep, read off its field and its contacts —
+//! answers the body's stock and the steps cutting sweeps it takes, at once, and never builds the
+//! stock's node: `Envelope` (a planar sweep's envelope kept), `Region` (a subtraction sweep's
+//! region taken) and `Sheet` (the generating class's and the constant twist's sheets, fitted only
+//! where they pass through the blank). The steps it leaves go to the rules above, from what it
+//! built.
+//!
 //! Each answer is judged inside its region by its own road, as each judged it when it read a blank
 //! (`judge`, the trim's own, the shadow's grid): nothing is built wrong. **The plan with no rule
 //! applied** (`Mode::Plain`: every node whole, a sweep by the door and then the Boolean) is always
@@ -185,9 +193,26 @@ impl Reaches for Region {
 }
 
 /// **A way to answer a request**, its precondition read before it builds, its identity why its
-/// answer meets the request's contract (the module's list, in its order).
+/// answer meets the request's contract (the module's list, in its order): a writer's three
+/// (`Rules`) first, then the kernel's own.
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
-pub enum Rule { Pieces,Arrangement,Shadow,Clip,ReachTrim }
+pub enum Rule { Envelope,Region,Sheet,Pieces,Arrangement,Shadow,Clip,ReachTrim }
+
+/// **Rules a graph's writer brings** (#1068 G4): ways to answer a body that read what the kernel
+/// is not handed — a drawing's classes of sweep, admitted against its field (`dispatch::sweep`'s
+/// rows their preconditions) — asked of a planned body (`Mode::Planned`) with nothing put on it
+/// and no late term, before anything of it is built. `body` answers the body's stock and the steps
+/// cutting sweeps it takes, at once (`Brought`), or nothing (`None`): every step it leaves is
+/// asked of the kernel's rules in turn, from the body as it left it. Its precondition and its
+/// identity are the writer's to state; an answer is the body's stock less the cuts it names, to
+/// the graph's tolerance, and its refusal the body's.
+pub trait Rules {
+    fn body(&self,id: i64,body: &Body) -> Option<Result<Brought,KernelError>>;
+}
+
+/// **A body's stock and some of its cuts, answered at once** by a writer's rules: the stock less
+/// those cuts, and each cut (a step's operand) with the rule that answered it.
+pub struct Brought { pub solid: Brep,pub cuts: Vec<(i64,Rule)> }
 
 /// How a node's request was answered.
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
@@ -266,6 +291,8 @@ pub struct Plan<'r> {
     /// Each node's identity (`recipe::identities`).
     ids: BTreeMap<i64,u64>,
     taken: Vec<Taken>,
+    /// The writer's rules, asked of each body first (`Rules`).
+    rules: Option<&'r dyn Rules>,
 }
 
 impl<'r> Plan<'r> {
@@ -277,7 +304,7 @@ impl<'r> Plan<'r> {
         let ids = super::identities(recipe);
         let mut plan = Plan {recipe,of,called,mode,floor:0.,named:true,budget:closed::BUDGET,routes:routes(recipe),
             asked:BTreeMap::new(),whole:BTreeMap::new(),same:BTreeMap::new(),within:BTreeMap::new(),door:BTreeMap::new(),
-            closed:BTreeMap::new(),strata:Strata::by(ids.clone()),ids,taken:Vec::new()};
+            closed:BTreeMap::new(),strata:Strata::by(ids.clone()),ids,taken:Vec::new(),rules:None};
         plan.asked = plan.asks();
         plan
     }
@@ -287,6 +314,8 @@ impl<'r> Plan<'r> {
     pub fn floor(mut self,floor: f64) -> Plan<'r> { self.floor = floor; self }
     /// The same, each sweep's road and each rule's answer metered against `budget`.
     pub fn budget(mut self,budget: Budget) -> Plan<'r> { self.budget = budget; self }
+    /// The same, `rules` the writer's, asked of each body before the kernel's (`Rules`).
+    pub fn rules(mut self,rules: &'r dyn Rules) -> Plan<'r> { self.rules = Some(rules); self }
 
     /// **What each node is asked for**, read off the graph before anything is built (the module's
     /// table): from the root, whole; `true` where any reader asks it whole.
@@ -410,13 +439,32 @@ impl<'r> Plan<'r> {
     /// bounds it within the reach of the body built so far (met with the request), a cut by a sweep
     /// asked of the fused rules first; its late terms whole.
     fn body(&mut self,id: i64,b: &'r Body,request: &Request) -> Result<Brep,Refusal> {
+        // the writer's rules first, where they read the body: its stock and the cuts they take
+        let brought = match (self.mode,self.rules) {
+            (Mode::Planned,Some(rules)) if b.on.is_empty() && b.on_late.is_empty() && b.cut_late.is_empty() =>
+                rules.body(id,b).transpose().map_err(|e| self.refusal(id,Why::Kernel(e)))?,
+            _ => None,
+        };
+        // (and the body walked over the cuts they left)
+        let (mut stocked,left) = match brought {
+            Some(Brought {solid,cuts}) => {
+                for &(x,rule) in &cuts { self.taken.push(Taken {node:x,within:false,by:By::Rule(rule)}) }
+                let cut = b.cut.iter().copied().filter(|x| !cuts.iter().any(|(c,_)| c == x)).collect();
+                (Some(solid),Some(Body {cut,..b.clone()}))
+            }
+            None => (None,None),
+        };
+        let b = left.as_ref().unwrap_or(b);
         let called = self.called.clone();
         let floor = self.floor;
         let mut strata = std::mem::take(&mut self.strata);
         let request = request.clone();
         let out = {
             let cell = std::cell::RefCell::new(&mut *self);
-            let mut stock = || cell.borrow_mut().eval(b.stock,request.clone()).map_err(Failed::Refused);
+            let mut stock = || match stocked.take() {
+                Some(solid) => Ok(solid),
+                None => cell.borrow_mut().eval(b.stock,request.clone()).map_err(Failed::Refused),
+            };
             let mut fetch = |x: i64,op: Op,solid: &Brep| -> Result<Fetched<'static>,Failed> {
                 cell.borrow_mut().operand(id,x,op,solid,&request).map_err(Failed::Refused)
             };

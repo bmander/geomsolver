@@ -312,7 +312,7 @@ fn the_fast_path_and_the_one_arrangement_agree_where_both_build() {
 /// lies in, a fitted sheet, met there as one surface with it (#780 C4,
 /// `a_fitted_sheet_lying_in_a_candidates_plane_is_one_surface_with_it`). The body is built by the
 /// other class's road first, then the closed sweep cut from what it leaves on one arrangement
-/// (`brep::sweep`'s `mixed_cut`). Apart from the build, the plate loses the drum's shadow, 128, and
+/// (`brep::sweep`'s `Drawn::others`, then the kernel's rules). Apart from the build, the plate loses the drum's shadow, 128, and
 /// the bar's plunge (`plunged_away(8)`).
 #[test]
 fn a_closed_sweep_is_cut_from_what_another_classs_sweep_leaves() {
