@@ -2398,9 +2398,12 @@ face); `swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from
 the toe's corner over −27° to −19°, its stretch, chord and branch, on both walls and in the fan's
 face); red and ignored, `the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`. Verified once
 by hand for #1038, not gated: the tooth space built under both orderings of the fold root, in the
-test profile and in release (brep-bench's runner), and with the root moved by up to 64 ulps of
-the reach. **Not yet built**: brep-bench's
-`straight-bevel-gear-cut-by-its-pinion`, which hung in `general::sheets` halving its caps' walls
+test profile and in release (brep-bench's runner), and with the root moved by ±1, +8 and ±64 ulps
+of the reach; moved by −8 its trim refuses, "the boundary is open along a rail edge" through
+(30.0773, 10.3028, 15.5420), where without the rule it builds — and without it the root as written
+refuses and every other of those seven builds. The rule moves the knife edge; it does not remove
+it. **Not yet built**: brep-bench's `straight-bevel-gear-cut-by-its-pinion`, which hung in
+`general::sheets` halving its caps' walls
 toward the instant (its memory growing past the machine's) and now reads its candidates in about
 three minutes on a loaded machine; its trim within the blank's reach refuses "a family has a hole
 in no piece" — on a cap's wall just past the slide, a cycle of its strip's end rim, a rail and the

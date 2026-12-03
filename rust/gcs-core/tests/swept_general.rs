@@ -827,7 +827,7 @@ fn an_edges_fan_and_its_faces_wall_are_given_crossings_beside_the_corner_on_both
 /// the toe edge's fan's face across its rail 4.2e-3 behind that end; the heel's, carried on to its
 /// corner, 8.5e-6 out.)
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, 15 s: the hypoid's candidates over its whole roll")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, 20 s: the hypoid's candidates over its whole roll")]
 fn the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face() {
     let (read,strays) = strays_beside_corners([-70f64.to_radians(),70f64.to_radians()]);
     assert!(read > 0,"no crossing given beside a corner");
