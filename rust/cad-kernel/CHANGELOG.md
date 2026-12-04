@@ -41,7 +41,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   screw where their rules agree (`query::screwed_crossings`) — where each was sampled and polished,
   every polish inverting the cut, more than half the arrangement's edges' time. The search for where
   the edge meets the surface is still read beside them, its roots taken onto the crossings.
-- **One error, from the innermost refusal to the door** (#1080): every fallible function of the
+- **One error, from the innermost refusal to the door** (#1080). **Breaking:** every fallible function of the
   crate answers in `KernelError` — no signature returns `Result<_, String>`, and `From<String>` and
   `From<&str>` for it are gone, so the compiler refuses a bare string as an error (build one by its
   kind: `KernelError::failed`, `refused`, `new`). It carries, beside its kind and words, a
