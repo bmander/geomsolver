@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.33.0] - 2026-12-04
+
 - **A ball rolls onto a drafted curve's face** (#1097): `fillet::roll`, and so `rounds::rounded`,
   round an edge on the side `build::drafted` makes of a curve closing with no corner (an ellipse,
   a spline round on itself), which was refused for a `Blend` with no offset. The offset of a draft
