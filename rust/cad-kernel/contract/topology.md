@@ -522,7 +522,10 @@ normal (`Curve::Parallel` over `Surface::Extrusion`'s offset), exactly, each poi
 parameter. Its side between two ordinates is the `Blend` of their sections, its ruling at `t` the
 segment joining their points at `t` — the drafted surface itself, a ruled developable, nothing
 fitted (the ellipse with its semi-axes grown, the workaround, is not it: an ellipse's parallel is no
-ellipse) — seamed along the ruling at the curve's start, its caps planes, and across the parting
+ellipse) — built as a `parallel::Draft` (#1097), so it is known for one again (its offset a draft,
+[geometry.md](geometry.md)), periodic along the curve (`Blend::closed`: a foot is found across the
+seam as anywhere else, where a patch held at its ends gave a ball's centre beside the seam a foot
+0.02 off), seamed along the ruling at the curve's start, its caps planes, and across the parting
 plane two pieces glued at the section they share. Refused where a section would pass the centre of
 the curve's sharpest bend the material's way (an ellipse drafted in past `b²/a`). `drafted_curves`
 is the gate: the ellipse 20 by 12 drafted 3° over 35, in and out, as itself and as its rational

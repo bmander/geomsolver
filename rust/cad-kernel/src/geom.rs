@@ -1986,21 +1986,31 @@ impl Surface {
     pub(crate) fn continued_inverse(&self,p: V) -> Uv {
         match self { Surface::BSpline(_,n) => offset_foot(n,p,0.),Surface::Offset(_,n,d) => offset_foot(n,p,*d),s => s.inverse(p) }
     }
-    /// Whether `parallel` reads the surface's offsets: in closed form, or by its signed distance.
+    /// Whether `parallel` reads the surface's offsets: in closed form, by its signed distance, or
+    /// as the draft it is.
     pub fn has_parallel(&self) -> bool {
         matches!(self,Surface::BSpline(..) | Surface::Offset(..)) || self.has_offset() || self.swept_spline().is_some()
+            || matches!(self,Surface::Blend(_,b) if super::parallel::Draft::of(b).is_some())
     }
     /// **What stands `d` off the surface, exactly, whatever its kind**: `offset`, in closed form,
     /// else a sheet's offset read by its signed distance (`Surface::Offset`), its points and
     /// partials from the sheet's own and its second partials (an offset's offset by the sum) — a
-    /// spline or an ellipse swept along a line read as the sheet it is (`swept_net`). `None` where
-    /// `offset` has none, and for a kind whose second partials are not read (any other curve
-    /// swept, a curve turned, a blend, a family's wall, an image).
+    /// spline or an ellipse swept along a line read as the sheet it is (`swept_net`), and a
+    /// drafted curve's side as the draft it is (`parallel::Draft`: the blend of the curve's
+    /// parallels moved on, exactly). `None` where `offset` has none, where a draft's offset would
+    /// fold, and for a kind whose second partials are not read (any other curve swept, a curve
+    /// turned, any other blend, a family's wall, an image).
     pub fn parallel(&self,d: f64,tol: f64) -> Option<Offset> {
         match self {
             Surface::BSpline(f,n) => Some(Offset::Surface(Surface::Offset(*f,n.clone(),d))),
             Surface::Offset(f,n,e) => Some(Offset::Surface(Surface::Offset(*f,n.clone(),e+d))),
             Surface::Extrusion(f,_) => self.swept_net().map(|n| Offset::Surface(Surface::Offset(*f,Arc::new(n),d))),
+            // a draft's offset is a draft (`parallel::Draft`): the blend of its sections moved on
+            Surface::Blend(f,b) => {
+                let (from,to) = { let draft = super::parallel::Draft::of(b)?; let to = draft.offset(d)?; (draft,to) };
+                let pull = from.base.frame().z;
+                Some(Offset::Surface(Surface::Blend(Frame {o:add(f.o,scale(pull,to.ends[0][0]-from.ends[0][0])),..*f},Arc::new(to.blend()?))))
+            }
             s => s.offset(d,tol),
         }
     }
