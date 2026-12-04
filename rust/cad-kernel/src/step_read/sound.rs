@@ -74,9 +74,7 @@ impl Unsound {
 /// (`Refusal`'s), about the face and the edge that witness it.
 impl From<Unsound> for crate::KernelError {
     fn from(u: Unsound) -> crate::KernelError {
-        let kind = match u.why { Why::Open => crate::Kind::Open,Why::NotManifold => crate::Kind::NotManifold,
-            Why::Unsupported => crate::Kind::Refused,Why::Malformed | Why::Empty | Why::Unsound => crate::Kind::Failed };
-        let mut e = crate::KernelError::new(kind,u.msg);
+        let mut e = crate::KernelError::new(u.why.kind(),u.msg);
         if let Some(f) = u.face { e = e.of(crate::About::Face(f)) }
         if let Some(x) = u.edge { e = e.of(crate::About::Edge(x)) }
         e

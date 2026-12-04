@@ -3,7 +3,7 @@
 //! and a typed refusal converts into it keeping its witness, so what a search inside a Boolean
 //! refused arrives at `combined`'s caller with its kind and its point; said, it is its words alone.
 use cad_kernel::query::{curve_surface_by,Meets,Reader,Uncertified};
-use cad_kernel::space::{distance,dot,norm,scale,sub};
+use cad_kernel::space::distance;
 use cad_kernel::util::meter::{self as meter,Budget,Meter,Stage};
 use cad_kernel::{combined,prism,square,torus,Brep,Curve,Frame,KernelError,Kind,Op,Surface,Unbuilt,Witness};
 
@@ -14,15 +14,6 @@ fn block_and_ring() -> (Brep,Brep,[f64;3],[f64;3],f64,f64) {
     let block = prism(&square([0.,0.,0.],[0.,0.,1.],5.),0.,10.).unwrap();
     let (centre,axis,major,minor) = ([0.,0.,5.],[0.3,0.2,1.],5.,1.5);
     (block,torus(centre,axis,major,minor).unwrap(),centre,axis,major,minor)
-}
-
-/// How far `p` stands off the torus about `axis` through `centre`.
-fn off_torus(p: [f64;3],centre: [f64;3],axis: [f64;3],major: f64,minor: f64) -> f64 {
-    let a = scale(axis,1./norm(axis));
-    let w = sub(p,centre);
-    let h = dot(w,a);
-    let radial = norm(sub(w,scale(a,h)));
-    ((radial-major).powi(2)+h*h).sqrt()-minor
 }
 
 /// **A meeting the trace could not follow reaches `combined`'s caller with its point** (#1080): the
@@ -37,7 +28,7 @@ fn a_meeting_the_trace_could_not_follow_reaches_combined_with_its_point() {
     let e = meter::within(&m,|| combined(&block,&ring,Op::Union,0.)).expect_err("a trace with no steps follows nothing");
     assert_eq!((e.kind,e.phase),(Kind::Failed,Some("arrangement")),"{e:?}");
     let Some(Witness::Point(p)) = e.witness else { panic!("no point: {e:?} {:?}",e.witness) };
-    assert!((p[1]+5.).abs() <= 1e-9 && off_torus(p,centre,axis,major,minor).abs() <= 1e-6,"{p:?} is on neither");
+    assert!((p[1]+5.).abs() <= 1e-9 && Surface::Torus(Frame::about(centre,axis),major,minor).implicit(p).abs() <= 1e-6,"{p:?} is on neither");
     assert!(e.msg.contains(&format!("{p:?}")),"{}",e.msg);
 }
 

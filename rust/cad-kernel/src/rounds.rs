@@ -413,7 +413,7 @@ fn rolled_in_turn(b: &Brep,edges: &[usize],r: f64) -> Result<Brep,KernelError> {
     let mut solid = b.clone();
     for at in middles {
         let round = super::fillet::roll(&solid,at,r,super::geom::tolerance(solid.size()))?;
-        solid = combined(&solid,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).map_err(KernelError::from)?;
+        solid = combined(&solid,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.)?;
     }
     Ok(solid)
 }

@@ -734,7 +734,7 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
             (1,_) => sweep(&rev,mill.as_ref(),tool,piece,mv,[back,front],blank,bar,tol),
             _ if cornered => mitred(&rev,&c.iter().map(|x| x.2).collect::<Vec<_>>(),back,front,tol),
             _ => chain(&rev,&c.iter().map(|x| x.2).collect::<Vec<_>>(),back,front,tol),
-        }.map_err(|why| Unbuilt::Failed(KernelError::failed(format!("piece {i} of the path: its sweep not built: {why}"))))
+        }.map_err(|why| Unbuilt::Failed(why.saying(|why| format!("piece {i} of the path: its sweep not built: {why}"))))
     });
     let swept_at = clock.elapsed().as_secs_f64();
     let (mut out,mut known): (Option<Brep>,Option<Known>) = (None,None);
@@ -794,9 +794,6 @@ fn sweep(rev: &Revolved,mill: Option<&super::raster::Mill>,tool: &Brep,piece: &T
         Move::Turned {at,q,w,angle} if angle.abs() >= TAU*(1.-1e-12) => ring(rev,at,q,w,angle),
         Move::Turned {..} => chain(rev,&[mv],back,front,tol),
         Move::Slanted {from,to,axis} => super::raster::run(&[from,to],axis,mill.expect("a slanted move is read only of a mill"),blank,back,tol),
-        Move::Closed {roll} => super::closed::closed(tool,piece,roll,bar,tol).map_err(|e| {
-                let said = format!("{e:?}");
-                KernelError {kind:crate::Kind::Failed,msg:said,..KernelError::from(e)}
-            }),
+        Move::Closed {roll} => super::closed::closed(tool,piece,roll,bar,tol).map_err(|e| { let said = format!("{e:?}"); e.error(crate::Kind::Failed,said) }),
     }
 }

@@ -37,7 +37,6 @@
 //! curvature (6.6e-4) it builds the solid the bench's own 0.01 built.
 //! What reads a blank — `graph::cut_from`, `dispatch::sweep` and the blank-scoped classes — is
 //! #699's, kept beside the door as measured optimisations of the sweep and then the Boolean.
-use crate::KernelError;
 use crate::geom::{Curve,Surface};
 use crate::topo::{Brep,EdgeCurve};
 use crate::util::space::{cross,norm};
@@ -58,10 +57,10 @@ pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Bre
 /// The door's bar for `tool` (`bar`), refused by what is cheap and reads nothing else: a tool with
 /// no face, a roll that is not finite, a tool too small to bar.
 pub(crate) fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::Failed(KernelError::failed("the tool has no face"))) }
-    if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed(KernelError::failed("the roll is not finite"))) }
+    if tool.faces.is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
+    if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::failed("the roll is not finite")) }
     let bar = bar(tool);
-    if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed(KernelError::failed("the membership bar is not a length"))) }
+    if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::failed("the membership bar is not a length")) }
     Ok(bar)
 }
 

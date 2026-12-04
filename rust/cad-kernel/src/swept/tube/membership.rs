@@ -274,7 +274,7 @@ pub fn stretches(field: &Depth,folds: &[Vec<[f64;2]>],patches: &Patches,read: &[
     -> Result<Vec<Stretch>,KernelError> {
     let (tube,chart,tol) = (field.tube,field.chart,field.within);
     // (the inner edges and their sides, as `seams` gives them)
-    let (inner,boxed) = super::inner_edges(tube,chart,folds,field.holes).map_err(|e| KernelError::failed(format!("{e:?}")))?;
+    let (inner,boxed) = super::inner_edges(tube,chart,folds,field.holes).map_err(|e| { let said = format!("{e:?}"); e.error(crate::Kind::Failed,said) })?;
     let x = |uv: [f64;2]| tube.at(chart,uv).map(|p| p.x);
     let across = |uv: [f64;2],c: &Cover| x(uv).and_then(|x| tube.partner(x,c)).map(|(ch,_)| ch);
     let turn = |uv: [f64;2],c: &Cover| (c.at-tube.own(chart,uv)).signum();

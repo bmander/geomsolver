@@ -93,9 +93,9 @@ impl Solid {
     /// `swept`, the tool meshed for membership within `bar` (mm) rather than the door's own bar
     /// (`swept::door::bar`).
     pub fn swept_at(tool: &Solid,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64) -> Result<Solid,Unbuilt> {
-        if tool.brep().is_some_and(|b| b.faces.is_empty()) { return Err(Unbuilt::Failed(KernelError::failed("the tool has no face"))) }
-        if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed(KernelError::failed("the roll is not finite"))) }
-        if let Some(bar) = bar { if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed(KernelError::failed("the membership bar is not a length"))) } }
+        if tool.brep().is_some_and(|b| b.faces.is_empty()) { return Err(Unbuilt::failed("the tool has no face")) }
+        if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::failed("the roll is not finite")) }
+        if let Some(bar) = bar { if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::failed("the membership bar is not a length")) } }
         Ok(Solid::of(Kind::Swept {tool:tool.clone(),path:path.clone(),roll,bar,tol}))
     }
 

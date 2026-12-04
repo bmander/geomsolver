@@ -869,7 +869,7 @@ fn swept_tube(c: &Curve,t: [f64;2],d: f64) -> Result<Brep,Tubeless> {
             }
         }
         canal::Why::Path(e) => {
-            let said = format!("the ball's tube along the {k} is not built: {:?}",canal::Why::Path(e.clone()));
+            let said = format!("the ball's tube along the {k} is not built: Path({e:?})");
             Tubeless::Not(e.saying(|_| said))
         }
         other => Tubeless::Not(KernelError::failed(format!("the ball's tube along the {k} is not built: {other:?}"))),
@@ -1518,9 +1518,9 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
         let middle = Curve::Circle(tf,big);
         let (near,far) = (radii[0].min(radii[1]),radii[0].max(radii[1]));
         if far > big+tol && !reach.cut_at_axis { return Err(KernelError::failed("its sweep passes the axis of its torus")) }
-        let outer = tube(&middle,[u0,u0+span],far,None).map_err(KernelError::from)?;
+        let outer = tube(&middle,[u0,u0+span],far,None)?;
         if near <= tol { return Ok(Some(outer)) }
-        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None).map_err(KernelError::from)?,Op::Cut,0.)?))
+        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None)?,Op::Cut,0.)?))
     }
     // the section's frame turns about the profile's normal, `z × e`, so its `y` is the axis's
     // opposite: the surface's `v` is the arc's `−v`

@@ -24,7 +24,6 @@
 //! them. Each window's edges are walked as a planar graph, and each part kept where its inner point
 //! bounds the sweep (`Tube::side` above nought, and no other instant holding it). A sheet's face
 //! lies on a net fitted over its window as a map (`nurbs::fit_net`), an end pose's on its torus.
-use crate::KernelError;
 use super::{Chart,Depth,Disc,Tube,edges,seams,swallowtails,swallowtails_on};
 use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::BSpline;
@@ -57,7 +56,7 @@ const CORRECTIONS: usize = 32;
 
 fn debug() -> bool { std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() }
 
-fn failed(why: String) -> Unbuilt { Unbuilt::Failed(KernelError::failed(format!("the tube road: {why}"))) }
+fn failed(why: String) -> Unbuilt { Unbuilt::failed(format!("the tube road: {why}")) }
 
 impl Tube<'_> {
     /// **The end pose `k`'s parameters `(θ, ψ)` of a point on its torus**, in closed form (`ψ`

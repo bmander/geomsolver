@@ -7,7 +7,7 @@ use crate::section::{edge_tag,reach,Leaf,Sectioned,Term};
 use crate::util::space::{cross,norm,sub,unit};
 use crate::KernelError;
 use std::collections::BTreeMap;
-use super::{meridian_of,refused,revolutions_tolerance,whole_turn,Named,Node,Recipe,Unread};
+use super::{meridian_of,revolutions_tolerance,whole_turn,Named,Node,Recipe,Unread};
 
 impl Sectioned {
     /// The recipe read, or a `Kind::Refused` error naming why it is not of this kind.
@@ -28,7 +28,7 @@ impl Sectioned {
                     out.push((*id,Term::Leaf(profiles.len()-1)));
                 }
                 Node::Placed {source,matrix} => {
-                    let Some(&k) = placed.get(source) else { return Err(refused(format!("`{name}` places something not a revolution"))) };
+                    let Some(&k) = placed.get(source) else { return Err(KernelError::refused(format!("`{name}` places something not a revolution"))) };
                     let m = Rigid::from_rows(matrix);
                     let (o,a,so,sa,p,_) = profiles[k].clone();
                     profiles.push((m.point(o),m.vector(a),so,sa,p,name.to_string()));
@@ -42,19 +42,19 @@ impl Sectioned {
                     }
                     out.push((*id,Term::Body {stock:b.stock,ops}));
                 }
-                node => return Err(refused(format!("`{name}` is a {}, not a revolution",node.kind()))),
+                node => return Err(KernelError::refused(format!("`{name}` is a {}, not a revolution",node.kind()))),
             }
         }
-        let Some(&(origin,axis,..)) = profiles.first() else { return Err(refused("no revolution")) };
+        let Some(&(origin,axis,..)) = profiles.first() else { return Err(KernelError::refused("no revolution")) };
         let mut leaves = Vec::new();
         for (o,a,so,sa,profile,name) in profiles {
             // the meridian in its own (r, z), read where it was drawn: a placement is rigid, and
             // moves only the line
             let loops = match meridian_of(&profile,so,sa,tol,false) {
                 Ok(loops) => loops,
-                Err(Unread::Spline) => return Err(refused("a profile with a spline")),
-                Err(Unread::Crosses) => return Err(refused("a profile crossing its line")),
-                Err(Unread::OnLine) => return Err(refused("a profile on its line")),
+                Err(Unread::Spline) => return Err(KernelError::refused("a profile with a spline")),
+                Err(Unread::Crosses) => return Err(KernelError::refused("a profile crossing its line")),
+                Err(Unread::OnLine) => return Err(KernelError::refused("a profile on its line")),
             };
             let region = Region::new(loops.into_iter().enumerate()
                 .map(|(li,l)| l.into_iter().enumerate().map(|(k,seg)| Step {seg,chart:None,tag:edge_tag(li,k)}).collect()).collect());
@@ -62,7 +62,7 @@ impl Sectioned {
             // of the revolution moves by the sine between the lines times its reach from where they
             // are compared — a solved line is parallel to its rounding, not exactly
             if norm(cross(a,axis))*reach(&region,norm(sub(o,origin))) > tol {
-                return Err(refused("a revolution about a line not parallel to the first's"))
+                return Err(KernelError::refused("a revolution about a line not parallel to the first's"))
             }
             leaves.push(Leaf {o,a,region,name,edges:profile.names.clone()});
         }

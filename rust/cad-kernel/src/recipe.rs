@@ -196,7 +196,7 @@ impl Node {
             // a tool swept (#1068 G1), whole: the door's own road (`plan::door`)
             Node::Swept(s) => {
                 let tool = built.get(&s.tool).ok_or_else(|| KernelError::failed("recipe: a sweep's `tool` not built before it"))?;
-                plan::door(tool,s,crate::swept::closed::BUDGET).map_err(|u| KernelError::new(Kind::Refused,plan::unbuilt_said(&u)))
+                plan::door(tool,s,crate::swept::closed::BUDGET).map_err(KernelError::from)
             }
         }
     }
@@ -706,9 +706,6 @@ impl Recipe {
     }
 }
 
-/// Not of the kind a route builds, saying why (`Kind::Refused`).
-pub(super) fn refused(why: impl Into<String>) -> KernelError { KernelError::new(Kind::Refused,why) }
-
 impl Node {
     /// A ball, where the node is one: a whole revolution of a profile of lines on its axis and arcs
     /// of one circle centred on it (`tol` mm) — its centre and its radius.
@@ -749,7 +746,7 @@ pub(super) fn revolutions_tolerance(nodes: &[Named]) -> f64 {
 /// Whether a revolution turning by `angle` (called `name`) is a whole turn: `Err` refuses it, by
 /// name.
 pub(super) fn whole_turn(angle: f64,name: &str) -> Result<(),KernelError> {
-    if (angle.abs()-std::f64::consts::TAU).abs() > 1e-9 { Err(refused(format!("`{name}` is a partial revolution"))) } else { Ok(()) }
+    if (angle.abs()-std::f64::consts::TAU).abs() > 1e-9 { Err(KernelError::refused(format!("`{name}` is a partial revolution"))) } else { Ok(()) }
 }
 /// Why a revolution's profile is no meridian (`meridian_of`).
 pub(super) enum Unread {
@@ -833,7 +830,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
     for Named {node,..} in nodes {
         if let Node::Revolve {origin,axis,..} = node { if ball(node)?.is_none() { line = Some((*origin,unit(*axis))); break } }
     }
-    let Some((origin,axis)) = line else { return Err(refused("no revolution of it is about a line of its own")) };
+    let Some((origin,axis)) = line else { return Err(KernelError::refused("no revolution of it is about a line of its own")) };
     let on_line = |p: V| norm(cross(sub(p,origin),axis)) <= tol;
     let seam = unit(sub(seam,scale(axis,dot(seam,axis))));
     // the half-plane's coordinates: along `seam` from the line, and along it
@@ -847,7 +844,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                 whole_turn(*angle,name)?;
                 let profile = Profile::of(profile)?;
                 if let Some((c,r)) = ball(node)? {
-                    if !on_line(c) { return Err(refused(format!("`{name}` is a ball off the line"))) }
+                    if !on_line(c) { return Err(KernelError::refused(format!("`{name}` is a ball off the line"))) }
                     // its half-disc: from the axis round through the half-plane and back along it
                     let z = dot(sub(c,origin),axis);
                     let arc = (0..profile.loops.len()).flat_map(|l| (0..profile.loops[l].len()).map(move |k| (l,k)))
@@ -858,13 +855,13 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                 } else {
                     let a = unit(*a);
                     if norm(cross(a,axis)) > 1e-12 || !on_line(*o) {
-                        return Err(refused(format!("`{name}` is a revolution about another line")))
+                        return Err(KernelError::refused(format!("`{name}` is a revolution about another line")))
                     }
                     let loops = match meridian_of(&profile,origin,axis,tol,true) {
                         Ok(loops) => loops,
-                        Err(Unread::Spline) => return Err(refused(format!("`{name}`'s profile has a spline"))),
-                        Err(Unread::Crosses) => return Err(refused(format!("`{name}`'s section crosses its axis"))),
-                        Err(Unread::OnLine) => return Err(refused(format!("`{name}` has no section off its axis"))),
+                        Err(Unread::Spline) => return Err(KernelError::refused(format!("`{name}`'s profile has a spline"))),
+                        Err(Unread::Crosses) => return Err(KernelError::refused(format!("`{name}`'s section crosses its axis"))),
+                        Err(Unread::OnLine) => return Err(KernelError::refused(format!("`{name}` has no section off its axis"))),
                     };
                     let first = names.len() as u32+1;
                     for (l,edges) in profile.loops.iter().enumerate() {
@@ -885,12 +882,12 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                     _ => None,
                 }).collect();
                 let Some(radii) = circles.filter(|_| norm(cross(n,axis)) <= 1e-12) else {
-                    return Err(refused(format!("`{name}` is a prism, not a revolution")))
+                    return Err(KernelError::refused(format!("`{name}` is a prism, not a revolution")))
                 };
                 let outer = (0..radii.len()).max_by(|&i,&j| radii[i].total_cmp(&radii[j])).ok_or_else(|| KernelError::failed("recipe: a prism of no loop"))?;
                 let holes: Vec<usize> = (0..radii.len()).filter(|&i| i != outer).collect();
                 if holes.len() > 1 || holes.iter().any(|&i| radii[i] >= radii[outer]) {
-                    return Err(refused(format!("`{name}` is a prism of circles nested more than a rim and its hole")))
+                    return Err(KernelError::refused(format!("`{name}` is a prism of circles nested more than a rim and its hole")))
                 }
                 let base = dot(sub(profile.origin,origin),axis);
                 let along = dot(n,axis);
@@ -919,12 +916,12 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                 }
                 region
             }
-            node => return Err(refused(format!("`{name}` is a {}, not a revolution",node.kind()))),
+            node => return Err(KernelError::refused(format!("`{name}` is a {}, not a revolution",node.kind()))),
         };
         regions.insert(*id,region);
     }
     let root = regions.remove(&recipe.root).ok_or_else(|| KernelError::failed("recipe: no root"))?;
-    if root.loops.is_empty() { return Err(refused("the meridian region is empty")) }
+    if root.loops.is_empty() { return Err(KernelError::refused("the meridian region is empty")) }
     let name = |t: u32| if t == 0 { String::new() } else { names.get(t as usize-1).cloned().unwrap_or_default() };
     Ok((region_profile(&root,origin,seam,axis,&name),origin,axis))
 }

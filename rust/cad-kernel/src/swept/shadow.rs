@@ -760,7 +760,7 @@ pub(super) fn arranged<C: Candidate>(cands: &[C],near: f64,sag: f64,size: f64,sh
         if !twin { unique.push(k) }
     }
     let kept = unique;
-    if kept.is_empty() { return Err(Unbuilt::Failed(KernelError::failed("the tool's shadow has no boundary"))) }
+    if kept.is_empty() { return Err(Unbuilt::failed("the tool's shadow has no boundary")) }
     // (4) linked into loops, the shadow on their left
     let tangent = |k: &Kept,at_end: bool| -> P {
         let (_,d) = cands[k.m].at(if at_end { k.t[1] } else { k.t[0] });
@@ -784,7 +784,7 @@ pub(super) fn arranged<C: Candidate>(cands: &[C],near: f64,sag: f64,size: f64,sh
                 });
             let Some(next) = next else {
                 let at = vertices[last.ends[1]];
-                return Err(Unbuilt::Failed(KernelError::failed(format!("the tool's shadow's boundary does not close at ({}, {})",at[0],at[1]))))
+                return Err(Unbuilt::failed(format!("the tool's shadow's boundary does not close at ({}, {})",at[0],at[1])))
             };
             used[next] = true;
             walk.push(next);
@@ -809,7 +809,7 @@ pub(super) fn arranged<C: Candidate>(cands: &[C],near: f64,sag: f64,size: f64,sh
     for h in (0..loops.len()).filter(|&i| areas[i] < 0.) {
         let probe = polys[h][0];
         let inside = outers.iter().copied().filter(|&o| super::region::parity(&polys[o],probe)).min_by(|&a,&b| areas[a].total_cmp(&areas[b]));
-        let Some(o) = inside else { return Err(Unbuilt::Failed(KernelError::failed("a hole in the tool's shadow lies in no region of it"))) };
+        let Some(o) = inside else { return Err(Unbuilt::failed("a hole in the tool's shadow lies in no region of it")) };
         holes[o].push(h);
     }
     let regions = outers.into_iter().map(|o| std::iter::once(o).chain(std::mem::take(&mut holes[o])).collect()).collect();
@@ -842,7 +842,7 @@ pub fn turned(tool: &Brep,c: V,axis: V,bar: f64,tol: f64) -> Result<Brep,Unbuilt
         let solid = crate::build::revolve(&profile,g.o,g.z,TAU).map_err(Unbuilt::Failed)?;
         out.join(&solid);
     }
-    out.check(tol).map_err(|e| Unbuilt::Failed(e))?;
+    out.check(tol)?;
     // judged by the definition before it is returned
     // (the box holding it read in the half-plane: its reach from the axis and its heights)
     let reach = vertices.iter().chain(polys.iter().flatten()).fold(0_f64,|r,p| r.max(p[0]));

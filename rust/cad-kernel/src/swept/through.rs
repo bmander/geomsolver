@@ -31,7 +31,6 @@
 //! the tool's box seen along the slide (`span_within`). Anything else is left to the other roads
 //! (`None`), as is a tool with an edge of a curve it does not carry (no line, circle or B-spline),
 //! a contact it does not fit, or a shadow it does not arrange or judge.
-use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::build::{Profile,ProfileEdge,prism};
@@ -227,7 +226,7 @@ fn shadow(tool: &Brep,screw: &Screw,g: &Frame,bar: f64,tol: f64) -> Result<Vec<P
         .filter(|p| !super::contacts::buried_on(tool,size,&p.points,&[p.face],screw)).collect();
     let fitted = crate::util::par::indices(pieces.len(),|k| match super::contacts::piece_curve(tool,&located,&pieces[k],&twist,tol) {
         Some(Curve::BSpline(s)) => Ok(Plan::carried(&s,g)),
-        _ => Err(Unbuilt::Failed(KernelError::failed("a piece of contact not fitted"))),
+        _ => Err(Unbuilt::failed("a piece of contact not fitted")),
     });
     cands.extend(fitted.into_iter().collect::<Result<Vec<_>,_>>()?);
     if crate::debug() { eprintln!("through: {} candidates of the shadow's boundary",cands.len()) }

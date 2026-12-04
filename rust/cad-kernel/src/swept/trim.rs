@@ -170,7 +170,7 @@ impl Reach {
             Reach::Shell {o,z,x,inner,r} => {
                 let frame = crate::geom::Frame::new(o,z,x);
                 let (outer,hole) = (crate::build::ball(&frame,r)?,crate::build::ball(&frame,inner)?);
-                crate::boolean::combined(&outer,&hole,crate::boolean::Op::Cut,0.).map_err(KernelError::from)
+                crate::boolean::combined(&outer,&hole,crate::boolean::Op::Cut,0.)
             }
         }
     }
@@ -798,7 +798,7 @@ fn zoned(swept: &Swept,t: [V;3],sag: f64,resolution: f64) -> Result<(Vec<Ball>,[
     while let Some(t) = stack.pop() {
         let c = scale(add(add(t[0],t[1]),t[2]),1./3.);
         let r = t.iter().map(|&p| distance(p,c)).fold(0.,f64::max)+sag;
-        match swept.beyond(c,r).map_err(|e| Unbuilt::Failed(KernelError::failed(format!("a candidate's zone not read: {e:?}"))))? {
+        match swept.beyond(c,r).map_err(|e| Unbuilt::failed(format!("a candidate's zone not read: {e:?}")))? {
             Some(true) => zones[0] += 1,
             Some(false) => zones[1] += 1,
             None if r <= resolution => { zones[2] += 1; balls.push(Ball {c,r}) }

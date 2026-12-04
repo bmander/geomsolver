@@ -38,7 +38,6 @@
 //!
 //! What the road does not read is refused by name: a double curve closing on itself, a cut from a
 //! birth meeting another curve, a part of a sheet whose neighbours across a curve are both kept.
-use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::util::fmath::{HALF_READ,THIRD_READ};
@@ -140,7 +139,7 @@ impl<'a> Stand<'a> {
         let slabs = rev.elements.iter().zip(&rev.faces).map(|(&element,&face)| Slab {element,face}).collect();
         let mut stand = Stand {path,roll,plane,slabs,tool,ends:[[0.;2];2],heads:[[0.;2];2],feet:Vec::new(),reach:0.,grain:0.,tol,scale:size};
         let feet: Vec<(f64,P)> = (0..=FEET).map(|i| { let t = roll[0]+(roll[1]-roll[0])*i as f64/FEET as f64; (t,stand.foot(t).0) }).collect();
-        if feet.iter().any(|f| !f.1[0].is_finite() || !f.1[1].is_finite()) { return Err(Unbuilt::Failed(KernelError::failed("the path cannot be read over its roll"))) }
+        if feet.iter().any(|f| !f.1[0].is_finite() || !f.1[1].is_finite()) { return Err(Unbuilt::failed("the path cannot be read over its roll")) }
         stand.reach = feet.windows(2).map(|w| p_len(p_sub(w[1].1,w[0].1))).fold(0.,f64::max);
         // (the bound between two samples: a stretch moves at most its speed times its length, read
         // here as the greatest step sampled grown by the path's own enclosure where it gives one)
@@ -151,7 +150,7 @@ impl<'a> Stand<'a> {
             let (c,v) = stand.foot(roll[e]);
             stand.ends[e] = c;
             let l = p_len(v);
-            if !(l > 0.) { return Err(Unbuilt::Failed(KernelError::failed(format!("the path stands still at its {}",["start","end"][e])))) }
+            if !(l > 0.) { return Err(Unbuilt::failed(format!("the path stands still at its {}",["start","end"][e]))) }
             stand.heads[e] = p_scale(v,1./l);
         }
         Ok(Some(stand))
@@ -503,8 +502,8 @@ impl Stand<'_> {
         let setting = super::region::Setting {section,path:self.path.clone(),plane:self.plane,roll:self.roll,scale:self.scale};
         let whole = setting.alike(self.roll[0],self.roll[1]);
         let bounds = super::planar_solid::holding(&setting,self.roll);
-        SweptRegion::read(setting,bounds,whole).map_err(|r| Unbuilt::Failed(KernelError::failed(format!("the region a disc of radius {rho} sweeps: {}",
-            r.words("the motion")))))
+        SweptRegion::read(setting,bounds,whole).map_err(|r| Unbuilt::failed(format!("the region a disc of radius {rho} sweeps: {}",
+            r.words("the motion"))))
     }
 
     /// The region's loops as runs of the sheets, each run's ends its corners'.
@@ -515,7 +514,7 @@ impl Stand<'_> {
             let mut runs = Vec::with_capacity(n);
             for (k,piece) in lp.pieces.iter().enumerate() {
                 let Piece::Run {candidate,from,to} = *piece else {
-                    return Err(Unbuilt::Failed(KernelError::failed(format!("the region a disc of radius {rho} sweeps reaches past the box held about it"))))
+                    return Err(Unbuilt::failed(format!("the region a disc of radius {rho} sweeps reaches past the box held about it")))
                 };
                 let (a,b) = (lp.corners[k],lp.corners[(k+1)%n]);
                 runs.push(match region.held(candidate) {
@@ -526,7 +525,7 @@ impl Stand<'_> {
                         Run {sheet,p:[angle(a),angle(b)]}
                     }
                     None => {
-                        let mid = region.point(l,k,0.5).ok_or_else(|| Unbuilt::Failed(KernelError::failed("a region's run cannot be read")))?;
+                        let mid = region.point(l,k,0.5).ok_or_else(|| Unbuilt::failed("a region's run cannot be read"))?;
                         let t = 0.5*(from+to);
                         let off = |s: i8| p_len(p_sub(self.at(Sheet::Side(s),t,rho),mid));
                         Run {sheet:Sheet::Side(if off(1) <= off(-1) { 1 } else { -1 }),p:[from,to]}
@@ -568,7 +567,7 @@ impl Stand<'_> {
                 let ((a,pa),(b,pb)) = if a <= b { (a,b) } else { (b,a) };
                 let pair = Pair {a,b};
                 let x = self.settle(k,pair,[pa,pb,s],[0.,0.,1.],s)
-                    .ok_or_else(|| Unbuilt::Failed(KernelError::failed(format!("a corner of the region at σ {s} of slab {k} cannot be settled"))))?;
+                    .ok_or_else(|| Unbuilt::failed(format!("a corner of the region at σ {s} of slab {k} cannot be settled")))?;
                 out.push(Corner {pair,x});
             }
         }
@@ -608,7 +607,7 @@ impl Stand<'_> {
     /// The double curve through `corner`, traced both ways to its ends.
     fn trace(&self,k: usize,c: &mut Curves,corner: Corner) -> Result<(),Unbuilt> {
         let pair = corner.pair;
-        let w = self.way(k,pair,corner.x).ok_or_else(|| Unbuilt::Failed(KernelError::failed(format!("a double curve's way at {:?} cannot be read",corner.x))))?;
+        let w = self.way(k,pair,corner.x).ok_or_else(|| Unbuilt::failed(format!("a double curve's way at {:?} cannot be read",corner.x)))?;
         let (mut back,e0) = self.walk(k,c,pair,corner.x,crate::util::space::scale(w,-1.))?;
         let (ahead,e1) = self.walk(k,c,pair,corner.x,w)?;
         back.reverse();
@@ -622,7 +621,7 @@ impl Stand<'_> {
 
     /// One way of a double curve from `x` along `w`: its points past `x` and how it ends.
     fn walk(&self,k: usize,c: &mut Curves,pair: Pair,x0: X,w0: X) -> Result<(Vec<X>,End),Unbuilt> {
-        let refused = |why: &str,x: X| Unbuilt::Failed(KernelError::failed(format!("a double curve of slab {k} ({:?}) {why} at {:?}",pair,x)));
+        let refused = |why: &str,x: X| Unbuilt::failed(format!("a double curve of slab {k} ({:?}) {why} at {:?}",pair,x));
         let (mut x,mut w) = (x0,w0);
         let mut h = MOST_STEP/4.;
         let mut out: Vec<X> = Vec::new();
@@ -772,7 +771,7 @@ impl Stand<'_> {
     /// with the point inside it, and whether the cover keeps it. Refused where a curve closes
     /// inside the domain, or where a curve's two sides are both kept or both dropped.
     fn parts(&self,k: usize,c: &Curves,sheet: Sheet) -> Result<(Vec<Arc2>,Vec<(Part,bool)>),Unbuilt> {
-        let refused = |why: String| Unbuilt::Failed(KernelError::failed(format!("slab {k}'s sheet {sheet:?}: {why}")));
+        let refused = |why: String| Unbuilt::failed(format!("slab {k}'s sheet {sheet:?}: {why}"));
         let [p0,p1] = self.domain(sheet);
         let mut arcs: Vec<Arc2> = Vec::new();
         for (i,t) in c.traces.iter().enumerate() {
@@ -908,12 +907,12 @@ fn fitted_within(f: &dyn Fn(f64) -> V,fit: f64,most: usize) -> Result<BSpline,Un
         let ts: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
         let pts: Vec<V> = ts.iter().map(|&t| f(t)).collect();
         // (a point that could not be read is no point to fit through)
-        if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(Unbuilt::Failed(KernelError::failed("a curve could not be read"))) }
-        let b = crate::nurbs::interpolate(&pts,&ts,DEGREE).ok_or_else(|| Unbuilt::Failed(KernelError::failed("a curve could not be interpolated")))?;
+        if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(Unbuilt::failed("a curve could not be read")) }
+        let b = crate::nurbs::interpolate(&pts,&ts,DEGREE).ok_or_else(|| Unbuilt::failed("a curve could not be interpolated"))?;
         let worst = (0..n).flat_map(|i| [0.25,0.5,0.75].map(|q| (i as f64+q)/n as f64))
             .map(|t| crate::util::space::distance(b.point(t),f(t))).fold(0.,|m: f64,d| if d.is_nan() { f64::INFINITY } else { m.max(d) });
         if worst <= fit { return Ok(b) }
-        if n >= most { return Err(Unbuilt::Failed(KernelError::failed(format!("a curve fits within {fit:e} only to {worst:e}")))) }
+        if n >= most { return Err(Unbuilt::failed(format!("a curve fits within {fit:e} only to {worst:e}"))) }
         n *= 2;
     }
 }
@@ -922,7 +921,7 @@ fn fitted_within(f: &dyn Fn(f64) -> V,fit: f64,most: usize) -> Result<BSpline,Un
 /// their poles' columns along `v`, each way doubled until the net holds `f` within `fit` at the
 /// middles of its cells and of their sides.
 fn fitted_net(f: &dyn Fn(f64,f64) -> V,[u0,u1]: [f64;2],[v0,v1]: [f64;2],fit: f64) -> Result<Net,Unbuilt> {
-    let failed = || Unbuilt::Failed(KernelError::failed("a sheet could not be interpolated"));
+    let failed = || Unbuilt::failed("a sheet could not be interpolated");
     let (mut nu,mut nv) = (8,8);
     loop {
         let us: Vec<f64> = (0..=nu).map(|i| u0+(u1-u0)*i as f64/nu as f64).collect();
@@ -947,7 +946,7 @@ fn fitted_net(f: &dyn Fn(f64,f64) -> V,[u0,u1]: [f64;2],[v0,v1]: [f64;2],fit: f6
             return Ok(net)
         }
         if (grow_u && nu >= MOST_FIT) || (grow_v && nv >= MOST_FIT) {
-            return Err(Unbuilt::Failed(KernelError::failed(format!("a sheet fits within {fit:e} only to {:e}",err_u.max(err_v).max(err_c)))))
+            return Err(Unbuilt::failed(format!("a sheet fits within {fit:e} only to {:e}",err_u.max(err_v).max(err_c))))
         }
         if grow_u { nu *= 2 }
         if grow_v { nv *= 2 }
@@ -1205,7 +1204,7 @@ impl Stand<'_> {
                     let swap = a > b2;
                     let ((sa,pa),(sb,pb)) = if swap { (b2,a) } else { (a,b2) };
                     let x = self.settle(k,Pair {a:sa,b:sb},[pa,pb,s],[0.,0.,1.],s)
-                        .ok_or_else(|| Unbuilt::Failed(KernelError::failed(format!("a corner of the cap at height {h} cannot be settled"))))?;
+                        .ok_or_else(|| Unbuilt::failed(format!("a corner of the cap at height {h} cannot be settled")))?;
                     let (xa,xb) = if swap { (x[1],x[0]) } else { (x[0],x[1]) };
                     runs[j].p[1] = xa;
                     runs[i].p[0] = xb;
@@ -1244,7 +1243,7 @@ impl Stand<'_> {
             if self.slabs[k].level() {
                 // a flat end, read on the slab beside it
                 let (j,s) = if k == 0 { (1,0.) } else if k+1 == n { (n-2,1.) } else {
-                    return Err(Unbuilt::Failed(KernelError::failed("a tool of revolution with a flat step inside its ends")))
+                    return Err(Unbuilt::failed("a tool of revolution with a flat step inside its ends"))
                 };
                 pieces.push(self.cap(j,s)?);
             } else {

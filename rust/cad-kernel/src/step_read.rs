@@ -40,6 +40,16 @@ pub enum Why {
     Unsound,
 }
 
+impl Why {
+    /// The kernel's kind of a refusal for this reason: a shell open `Open`, no manifold
+    /// `NotManifold`, unread `Refused`, the rest `Failed` — and back, a kind the check gives.
+    pub(crate) fn kind(self) -> Kind {
+        match self { Why::Open => Kind::Open,Why::NotManifold => Kind::NotManifold,Why::Unsupported => Kind::Refused,
+            Why::Malformed | Why::Empty | Why::Unsound => Kind::Failed }
+    }
+    pub(crate) fn of(kind: Kind) -> Why { match kind { Kind::Open => Why::Open,Kind::NotManifold => Why::NotManifold,_ => Why::Unsound } }
+}
+
 /// A file refused: why, the entity that witnesses it (the file's `#n`; none where the witness is
 /// the file itself, as a text that does not parse), and what there is to say.
 #[derive(Clone,Debug,PartialEq)]
@@ -63,9 +73,7 @@ impl std::error::Error for Refusal {}
 
 impl From<Refusal> for KernelError {
     fn from(r: Refusal) -> KernelError {
-        let kind = match r.why { Why::Open => Kind::Open,Why::NotManifold => Kind::NotManifold,
-            Why::Unsupported => Kind::Refused,Why::Malformed | Why::Empty | Why::Unsound => Kind::Failed };
-        let e = KernelError::new(kind,r.to_string());
+        let e = KernelError::new(r.why.kind(),r.to_string());
         match r.entity { Some(n) => e.of(crate::About::Entity(n)),None => e }
     }
 }

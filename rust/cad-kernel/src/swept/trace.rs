@@ -70,7 +70,6 @@ impl fmt::Display for TraceError {
 }
 
 impl From<KernelError> for TraceError { fn from(e: KernelError) -> Self { TraceError::Failed(e) } }
-impl From<TraceError> for String { fn from(e: TraceError) -> String { e.to_string() } }
 impl From<TraceError> for KernelError {
     fn from(e: TraceError) -> KernelError { match e { TraceError::Failed(e) => e,e => KernelError::failed(e.to_string()) } }
 }
@@ -361,7 +360,7 @@ impl Tracer<'_> {
                     construction needs one contact time per point",sample.position.map(|x| (x*1e4).round()/1e4),
                     sample.normal.map(|x| (x*1e4).round()/1e4))),
                 PointContactError::DegenerateNormal => TraceError::Degenerate(e.to_string()),
-                _ => TraceError::Failed(KernelError::failed(e.to_string())),
+                _ => TraceError::Failed(e.into()),
             })?;
         Ok(roots.iter().map(|r| Found {position:scaled(r.contact.position,scale),normal:r.contact.normal,
             time:r.root.time,branch:r.root.branch}).collect())

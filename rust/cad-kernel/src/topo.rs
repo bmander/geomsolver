@@ -928,11 +928,12 @@ impl Brep {
                                 self.vertices[g.v[0] as usize].p,self.vertices[g.v[1] as usize].p);
                         }
                     }
+                    let mid = e.point(0.5*(e.t[0]+e.t[1]),&self.vertices);
                     return Err(super::KernelError::new(kind,
                         format!("{says}edge {i} ({}) near {:?} used {} times along and {} against",
                         if let EdgeCurve::Curve(c) = &e.curve { c.kind() } else { "" },
-                        e.point(0.5*(e.t[0]+e.t[1]),&self.vertices).map(|x| (x*1e4).round()/1e4),u.0,u.1))
-                        .at(super::Witness::Point(e.point(0.5*(e.t[0]+e.t[1]),&self.vertices))).of(super::About::Edge(i)))
+                        mid.map(|x| (x*1e4).round()/1e4),u.0,u.1))
+                        .at(super::Witness::Point(mid)).of(super::About::Edge(i)))
                 }
             }
         }

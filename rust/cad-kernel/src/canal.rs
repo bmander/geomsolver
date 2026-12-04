@@ -95,13 +95,12 @@ impl From<KernelError> for Why {
 /// value is, a row's point or the roll where it stops the witness.
 impl From<Why> for KernelError {
     fn from(w: Why) -> KernelError {
-        let said = format!("{w:?}");
         match w {
             Why::Path(e) => e,
-            Why::Refused(r) => KernelError::refused(said).at(crate::Witness::Point(r.witness)),
-            Why::Stops(t) => KernelError::refused(said).at(crate::Witness::Param(t)),
-            Why::Rough {from,..} => KernelError::refused(said).at(crate::Witness::Param(from)),
-            Why::Pieces {..} => KernelError::refused(said),
+            Why::Refused(ref r) => KernelError::refused(format!("{w:?}")).at(crate::Witness::Point(r.witness)),
+            Why::Stops(t) => KernelError::refused(format!("{w:?}")).at(crate::Witness::Param(t)),
+            Why::Rough {from,..} => KernelError::refused(format!("{w:?}")).at(crate::Witness::Param(from)),
+            Why::Pieces {..} => KernelError::refused(format!("{w:?}")),
         }
     }
 }

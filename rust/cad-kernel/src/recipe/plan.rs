@@ -239,7 +239,7 @@ pub enum Why { Swept(Unbuilt),Kernel(KernelError) }
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let why = match &self.why { Why::Swept(u) => unbuilt_said(u),Why::Kernel(e) => e.msg.clone() };
+        let why = match &self.why { Why::Swept(u) => crate::swept::closed::said(u),Why::Kernel(e) => e.msg.clone() };
         if self.called.is_empty() { f.write_str(&why) } else { write!(f,"{}: {why}",self.called) }
     }
 }
@@ -248,16 +248,12 @@ impl std::fmt::Display for Refusal {
 /// and the kernel's its own kind, the witness kept, about the node it stopped at.
 impl From<Refusal> for KernelError {
     fn from(r: Refusal) -> KernelError {
-        let msg = r.to_string();
         let e = match r.why { Why::Swept(u) => KernelError::from(u),Why::Kernel(e) => e };
-        KernelError {msg,..e}.of(crate::About::Node(r.node))
+        let e = if r.called.is_empty() { e } else { e.saying(|m| format!("{}: {m}",r.called)) };
+        e.of(crate::About::Node(r.node))
     }
 }
 
-impl From<Refusal> for String { fn from(r: Refusal) -> String { r.to_string() } }
-
-/// A sweep's refusal in words (`swept::closed::said`).
-pub(crate) use crate::swept::closed::said as unbuilt_said;
 
 /// What a rule did with a request.
 enum Answer { Built(Brep),Declined,Refused(Unbuilt) }
@@ -714,7 +710,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
 /// **A sweep's own road** (the door's): the closed solid its tool sweeps, whole, metered against
 /// `budget`, membership read at the sweep's bar or the door's (`door::bar`).
 pub(crate) fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::Failed(KernelError::failed("the tool has no face"))) }
+    if tool.faces.is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
     let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(tool));
     closed::closed_within(tool,&s.path,s.roll,bar,s.tol,budget)
 }

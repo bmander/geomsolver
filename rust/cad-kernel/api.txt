@@ -710,7 +710,6 @@ impl From<KernelError> for cad_kernel::Unbuilt
 impl From<KernelError> for cad_kernel::sweeps::Why
 impl From<PointContactError> for cad_kernel::KernelError
 impl From<Refusal> for KernelError
-impl From<Refusal> for String
 impl From<Refusal> for cad_kernel::KernelError
 impl From<Refused> for cad_kernel::KernelError
 impl From<Seg> for Step

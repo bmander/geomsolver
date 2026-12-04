@@ -1107,7 +1107,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
     // where two branches of a closed form cross (two cylinders of one radius whose axes cross)
     for i in 0..curves.len() { for j in i+1..curves.len() {
         let (Some(pi),Some(pj)) = (curves[i].period(),curves[j].period()) else { continue };
-        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol).map_err(KernelError::from)?.unwrap_or_default() {
+        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol)?.unwrap_or_default() {
             if singular.iter().any(|s| distance(s.at,q) <= 1e3*tol) { continue }
             let ds = [curves[i].tangent(curves[i].inverse(q)),curves[j].tangent(curves[j].inverse(q))];
             singular.push(Point {at:q,kind:Singular::Crossing(ds.iter().flat_map(|&d| [d,scale(d,-1.)]).collect())});

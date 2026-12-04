@@ -1,7 +1,7 @@
 //! The questions a Boolean asks of geometry and of a boundary: where a curve meets a surface,
 //! whether a point of a face's surface is inside the face, and whether a point of space is inside
 //! a solid.
-use crate::KernelError;
+use crate::{KernelError,Kind,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{curve_domain,Curve,Surface,Uv,V};
@@ -48,10 +48,11 @@ impl std::fmt::Display for Refusal {
 
 /// A reading refused, as the kernel's error: unproved (`Kind::Unproved`), its witness the box the
 /// search could not settle, or the stretch read where it names none.
-impl From<Refusal> for crate::KernelError {
-    fn from(r: Refusal) -> crate::KernelError {
-        let at = if r.at.is_empty() { vec![r.stretch] } else { r.at.clone() };
-        crate::KernelError::new(crate::Kind::Unproved,r.to_string()).at(crate::Witness::Box(at)).during("query")
+impl From<Refusal> for KernelError {
+    fn from(r: Refusal) -> KernelError {
+        let said = r.to_string();
+        let at = if r.at.is_empty() { vec![r.stretch] } else { r.at };
+        KernelError::new(Kind::Unproved,said).at(Witness::Box(at)).during("query")
     }
 }
 

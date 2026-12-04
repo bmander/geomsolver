@@ -1646,7 +1646,7 @@ impl<'a> Arrangement<'a> {
                         // (where neither is a line or a conic — a round's contact along a sheet
                         // crossing the sheet's rail — by their enclosures; left unsplit where those
                         // say one runs along the other, as every edge along a face was before)
-                        let crossed = crossings_in(&f.surface,c,e.t,gc,ge.t,tol).map_err(KernelError::from)?
+                        let crossed = crossings_in(&f.surface,c,e.t,gc,ge.t,tol)?
                             .or_else(|| super::query::enclosed_crossings(c,e.t,gc,ge.t,tol)).unwrap_or_default();
                         for (t,q) in crossed {
                             self.say.along_crosses(s,i,c,fi,g,q);
@@ -2119,7 +2119,7 @@ impl<'a> Arrangement<'a> {
             let reach_j = |p: V| if known[1] { exact } else { reach_of(surface,sj,p) };
             let widest = if known[0] && known[1] { exact }
                 else { super::meeting::reach_along(&[(ci,ti,si),(cj,tj,sj)],&|o,p| reach_of(surface,o,p)) };
-            Ok(crossings_in(surface,ci,ti,cj,tj,tol).map_err(KernelError::from)?.unwrap_or_else(||
+            Ok(crossings_in(surface,ci,ti,cj,tj,tol)?.unwrap_or_else(||
                 super::meeting::crossings(ci,ti,cj,tj,widest).into_iter()
                     .filter(|&(t,u,_)| distance(ci.point(t),cj.point(u)) <= reach_i(ci.point(t)).max(reach_j(cj.point(u))))
                     .map(|(t,_,q)| (t,q)).collect()))
@@ -3781,7 +3781,7 @@ fn crossings_among(surface: &super::geom::Surface,curves: &[super::geom::Curve],
     for i in 0..curves.len() {
         for j in i+1..curves.len() {
             let (Some(ti),Some(tj)) = (stretches[i],stretches[j]) else { continue };
-            let found = match crossings_in(surface,&curves[i],ti,&curves[j],tj,tol).map_err(KernelError::from)? {
+            let found = match crossings_in(surface,&curves[i],ti,&curves[j],tj,tol)? {
                 Some(found) => found,
                 None if curves[i].period().is_none() && curves[j].period().is_none() =>
                     super::query::enclosed_crossings(&curves[i],held(&curves[i],ti,&curves[j]),&curves[j],held(&curves[j],tj,&curves[i]),tol)

@@ -89,11 +89,11 @@ impl<'a> Tube<'a> {
     /// circle about the ring's axis. Refused by name otherwise.
     pub fn new(ring: &'a Ring,path: &'a Trajectory,roll: [f64;2]) -> Result<Tube<'a>,Unbuilt> {
         let [Element::Arc {c,r,sweep,..}] = ring.elements[..] else {
-            return Err(Unbuilt::Failed(KernelError::failed("the tube road: a tool whose meridian is not one circle")))
+            return Err(Unbuilt::failed("the tube road: a tool whose meridian is not one circle"))
         };
         // (a whole turn of the meridian: its sweep a full turn to the rounding of an angle)
         if (sweep.abs()-TAU).abs() > 16.*f64::EPSILON*TAU || !(c[0] > r) {
-            return Err(Unbuilt::Failed(KernelError::failed("the tube road: a tool whose meridian is not one circle clear of its axis")))
+            return Err(Unbuilt::failed("the tube road: a tool whose meridian is not one circle clear of its axis"))
         }
         let [a,b] = roll;
         let roll = [a.min(b),a.max(b)];
@@ -836,7 +836,7 @@ pub fn edges(tube: &Tube,chart: Chart,tol: f64,feature: f64) -> Result<(Vec<crat
     let rims: Vec<Box<dyn Fn([f64;2]) -> f64>> = (0..hole.len()).map(|k| Box::new(move |uv: [f64;2]| tube.hole_side(chart,k,uv)) as Box<dyn Fn([f64;2]) -> f64>).collect();
     let sides: Vec<&dyn Fn([f64;2]) -> f64> = rims.iter().map(|s| &**s).collect();
     round(&Edge {tube,chart},tube.rect(chart),periodic,&[],&hole,&sides,tol,feature)
-        .map_err(|why| Unbuilt::Failed(KernelError::failed(format!("the tube road's chart {chart:?}: where it stops bounding the sweep: {why}"))))
+        .map_err(|why| Unbuilt::Failed(why.saying(|why| format!("the tube road's chart {chart:?}: where it stops bounding the sweep: {why}"))))
 }
 
 /// **A disc of a chart's parameters about a swallowtail point**, cut from the depth's domain: an
@@ -892,7 +892,7 @@ const RIM: usize = 64;
 /// until every far cover read on its rim (`RIM` points) is within `tol`; refused where that asks a
 /// disc under the tolerance.
 pub(crate) fn disc(tube: &Tube,chart: Chart,at: [f64;2],tol: f64,feature: f64) -> Result<Disc,Unbuilt> {
-    let Some((_,su,sv)) = tube.spine_on(chart,at) else { return Err(Unbuilt::Failed(KernelError::failed(format!("the tube road: no spine at the swallowtail point {at:?}")))) };
+    let Some((_,su,sv)) = tube.spine_on(chart,at) else { return Err(Unbuilt::failed(format!("the tube road: no spine at the swallowtail point {at:?}"))) };
     let metric = [[dot(su,su),dot(su,sv)],[dot(su,sv),dot(sv,sv)]];
     let field = Depth {tube,chart,within:tol,holes:&[]};
     let mut radius = feature;
@@ -911,7 +911,7 @@ pub(crate) fn disc(tube: &Tube,chart: Chart,at: [f64;2],tol: f64,feature: f64) -
         if !deep { return Ok(if let Chart::Band(..) = chart { Disc {radius:0.5*radius,..d} } else { d }) }
         radius *= 0.5;
     }
-    Err(Unbuilt::Failed(KernelError::failed(format!("the tube road: the depth about the swallowtail point {at:?} is not within the tolerance on any disc"))))
+    Err(Unbuilt::failed(format!("the tube road: the depth about the swallowtail point {at:?} is not within the tolerance on any disc")))
 }
 
 /// **The depth's zero set over a chart** (`Depth`, `round`) to `tol`, `feature` its longest step,
@@ -941,7 +941,7 @@ pub fn seams(tube: &Tube,chart: Chart,edges: &[Vec<[f64;2]>],tails: &[[f64;2]],s
     let clock = std::time::Instant::now();
     let field = Depth {tube,chart,within:tol,holes:&holes};
     let traced = |seeds: &[[f64;2]]| round(&field,tube.rect(chart),periodic,seeds,&inner,&sides,tol,feature)
-        .map_err(|why| Unbuilt::Failed(KernelError::failed(format!("the tube road's chart {chart:?}: its depth's zero set: {why}"))));
+        .map_err(|why| Unbuilt::Failed(why.saying(|why| format!("the tube road's chart {chart:?}: its depth's zero set: {why}"))));
     let (mut pieces,mut search) = traced(&seeds)?;
     // (the search's answer held to the grid at the feature: each crossing between a covered place and
     // a clear one that no piece crosses seeds the chart's trace again — a cell nothing else covers is
@@ -1180,10 +1180,10 @@ impl<'a> Tube<'a> {
         let event = match events[..] {
             [] => return Ok(tube),
             [e] => e,
-            _ => return Err(Unbuilt::Failed(KernelError::failed(format!("the tube road: {} instants touch a meridian whole, not one",events.len())))),
+            _ => return Err(Unbuilt::failed(format!("the tube road: {} instants touch a meridian whole, not one",events.len()))),
         };
         let fresh = || Collar::new(ring,path,tube.roll,event)
-            .ok_or_else(|| Unbuilt::Failed(KernelError::failed(format!("the tube road: the collar about the meridian touched whole at {event:?} is not regular"))));
+            .ok_or_else(|| Unbuilt::failed(format!("the tube road: the collar about the meridian touched whole at {event:?} is not regular")));
         let collar = fresh()?;
         // (the reach: the terms' scale halved until the rim is read whole)
         let whole = |rho: f64| (0..HOLE_RIM).all(|i| { let psi = TAU*i as f64/HOLE_RIM as f64;
@@ -1191,14 +1191,14 @@ impl<'a> Tube<'a> {
         let mut reach = collar.size;
         while !whole(reach) {
             reach *= 0.5;
-            if !(reach > tol) { return Err(Unbuilt::Failed(KernelError::failed(format!("the tube road: the collar at {event:?} is read whole on no rim")))) }
+            if !(reach > tol) { return Err(Unbuilt::failed(format!("the tube road: the collar at {event:?} is read whole on no rim"))) }
         }
         tube.pinch = Pinch::new(collar,reach);
         let (folds,_) = edges(&tube,Chart::Collar,tol,feature)?;
         let tails: Vec<[f64;2]> = folds.iter().flat_map(|f| swallowtails_on(&tube,Chart::Collar,&f.uv)).collect();
         let least = tails.iter().map(|p| p[1].abs()).fold(reach,f64::min);
         tube.pinch = Pinch::new(fresh()?,0.5*least);
-        if tube.pinch.is_none() { return Err(Unbuilt::Failed(KernelError::failed(format!("the tube road: the collar at {event:?} not read on its rim")))) }
+        if tube.pinch.is_none() { return Err(Unbuilt::failed(format!("the tube road: the collar at {event:?} not read on its rim"))) }
         if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() {
             eprintln!("pinch at {event:?}: reach {reach}, the collar's swallowtail points {tails:?}, ρ₀ {}",0.5*least)
         }
@@ -1214,7 +1214,7 @@ impl<'a> Tube<'a> {
         let mut out = Vec::new();
         if let Some(p) = &self.pinch {
             let line: Option<Vec<[f64;2]>> = (0..=HOLE_RIM).map(|i| p.rim(side,TAU*i as f64/HOLE_RIM as f64)).collect();
-            let mut line = line.ok_or_else(|| Unbuilt::Failed(KernelError::failed("the tube road: the pinch's rim not read")))?;
+            let mut line = line.ok_or_else(|| Unbuilt::failed("the tube road: the pinch's rim not read"))?;
             for j in 1..line.len() { line[j][0] = line[j-1][0]+(line[j][0]-line[j-1][0]+std::f64::consts::PI).rem_euclid(TAU)-std::f64::consts::PI }
             out.push(line);
         }
