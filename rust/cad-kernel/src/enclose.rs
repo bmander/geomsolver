@@ -1034,6 +1034,24 @@ impl SheetCut {
             +v.times(crate::util::space::dot(n,k)*l.rise);
         (alpha,turned(l.run))
     }
+    /// **`α` and `β` over `[a, b]` with their rates, each the tighter of its natural enclosure and
+    /// its Taylor form about the middle `m`**: `α ∈ α(m) + α'(m) δ + α''([a, b]) δ²/2` and
+    /// `α' ∈ α'(m) + α''([a, b]) δ`, `δ ∈ [a, b] − m` (Taylor's theorem with Lagrange's remainder),
+    /// likewise `β`; with the jets at the middle, and `δ`. The natural enclosure overestimates by the
+    /// stretch's width, the Taylor form by its cube: beside a double root of `β` (a ruling that
+    /// turns parallel to the plane and back, `β` growing as the square of the way from it) the
+    /// natural one held nought over a stretch as wide as the square root of its own width, and
+    /// `on_patch` halved twice as many stretches every second level down — a tetrahedron screwed a
+    /// turn and a half read 2.4 million at its finest, nine seconds for one plane's cut.
+    fn centred(&self,[a,b]: [f64;2]) -> ((Jet<Iv>,Jet<Iv>),(Jet<Iv>,Jet<Iv>),Iv) {
+        let (al,be) = self.alpha_beta(Jet::at(Iv::new(a,b)));
+        let m = 0.5*(a+b);
+        let (am,bm) = self.alpha_beta(Jet::at(Iv::point(m)));
+        let off = Iv::new(a,b)-Iv::point(m);
+        let half = Iv::point(0.5)*off.square();
+        let tight = |w: Jet<Iv>,c: Jet<Iv>| Jet {v:w.v.meet(c.v+c.d*off+w.dd*half),d:w.d.meet(c.d+w.dd*off),dd:w.dd};
+        ((tight(al,am),tight(be,bm)),(am,bm),off)
+    }
     /// **`u` and its rate over `[a, b]`, enclosed**: `−α/β` and `−(α'β − αβ')/β²` read in intervals;
     /// beside a held ruling `r` — where `α` and `β` both vanish and the quotient is the limit `−α'/β'`
     /// — the divided differences `A = α/(v − r)` and `B = β/(v − r)` over the hull of the stretch
@@ -1052,10 +1070,11 @@ impl SheetCut {
     }
     /// **The stretches of `[0, 1]` where the cut may stand on its sheet's `u` within `[lo, hi]`**:
     /// `[0, 1]` halved where `u` enclosed over a stretch (`u_once`) reaches past `[lo, hi]` without
-    /// lying clear of it, or is not enclosed (a pole, where `β` vanishes), to a width of
-    /// `2^-ON_PATCH_DEPTH` at the finest — a stretch that fine and still unsettled kept — and the
-    /// stretches kept side by side joined. However narrow the cut's stretch on its patch is (beside
-    /// a pole, where its ruling runs nearly parallel to the plane), it is among them.
+    /// lying clear of it, or is not enclosed (a pole, where `β` vanishes) unless proved past it
+    /// however near nought `β` comes (`beyond`), to a width of `2^-ON_PATCH_DEPTH` at the finest — a
+    /// stretch that fine and still unsettled kept — and the stretches kept side by side joined.
+    /// However narrow the cut's stretch on its patch is (beside a pole, where its ruling runs nearly
+    /// parallel to the plane), it is among them.
     pub fn on_patch(&self,[lo,hi]: [f64;2]) -> Vec<[f64;2]> {
         let mut out: Vec<[f64;2]> = Vec::new();
         let mut stack = vec![([0.,1.],0usize)];
@@ -1063,6 +1082,7 @@ impl SheetCut {
             match self.u_once([a,b]) {
                 Some((u,_)) if u.hi() < lo || u.lo() > hi => continue,
                 Some((u,_)) if u.lo() >= lo && u.hi() <= hi => {}
+                None if self.beyond([a,b],lo.abs().max(hi.abs())) => continue,
                 _ if depth < ON_PATCH_DEPTH => {
                     let m = 0.5*(a+b);
                     // (the right half popped after the left, so the stretches come out in order)
@@ -1079,12 +1099,28 @@ impl SheetCut {
         }
         out
     }
-    /// `u_enclosed` over the stretch at once, or `None`.
+    /// **Whether `|u|` is proved past `bound` all over `[a, b]`, `β` enclosing nought or not**: the
+    /// least `|α|` over the most `|β|` past it, so `u` is, or the cut runs off to infinity — a
+    /// stretch beside a pole off the patch either way. Within a few hundred-millionths of a double
+    /// root of `β` (a ruling turning parallel to the plane and back) `β` is below its own rounding,
+    /// nought in every enclosure however narrow the stretch, where `α` is far from it: halved for
+    /// that alone, every stretch there was halved on to `on_patch`'s finest. Not where `α` may
+    /// vanish too: a held ruling's, read by its limit (`u_once`).
+    fn beyond(&self,[a,b]: [f64;2],bound: f64) -> bool {
+        let ((al,be),..) = self.centred([a,b]);
+        if al.v.has_zero() { return false }
+        let least = al.v.lo().abs().min(al.v.hi().abs());
+        Iv::point(be.v.mag()).times(bound).hi() < least
+    }
+    /// `u_enclosed` over the stretch at once, or `None`. `u` is the tighter of the quotient and its
+    /// mean value about the middle, `u(m) + u'([a, b]) δ` (`centred`'s `δ`): beside a crossing of
+    /// `u` with `on_patch`'s bounds the two are alike, beside a touch of them the quotient's
+    /// overestimate is the stretch's width where `u` stands from them by the square of the way.
     fn u_once(&self,[a,b]: [f64;2]) -> Option<(Iv,Iv)> {
-        let (al,be) = self.alpha_beta(Jet::at(Iv::new(a,b)));
+        let ((al,be),(am,bm),off) = self.centred([a,b]);
         if !be.v.has_zero() {
-            let u = -(al.v/be.v);
             let du = -((al.d*be.v-al.v*be.d)/(be.v*be.v));
+            let u = (-(al.v/be.v)).meet(-(am.v/bm.v)+du*off);
             return (u.0.is_some() && du.0.is_some()).then_some((u,du))
         }
         // (only a held ruling within the stretch's reach is read so: beside a far one, halve)

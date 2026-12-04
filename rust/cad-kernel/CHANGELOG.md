@@ -8,6 +8,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A plane's cut of a screwed sheet is read off its patch beside a double root at once**
+  (`SheetCut::on_patch`; brep-bench's swept/tetrahedron-screwed, 48 s to 1.9 s on four cores, the
+  same solid to the byte): where the sheet's rulings turn parallel to the plane and back, `β`
+  vanishing to second order, the halving that finds where the cut stands on its patch read `β` by
+  its natural interval enclosure, which held nought over a stretch as wide as the square root of
+  its own width and, within rounding of the root, over every stretch, so it kept twice as many
+  stretches every second level down to its finest: 2.4 million, nine seconds for one plane's cut,
+  forty-six of the build's forty-eight. A stretch's `α` and `β` are now the tighter of that and
+  their Taylor forms about its middle, `u` the tighter of the quotient and its mean value, and a
+  stretch whose `β` may still vanish is past the patch where the least `|α|` over the most `|β|`
+  is past its bounds — the cut there either beyond them or run off to infinity.
+- **An edge crosses a plane's cut of a screwed sheet in closed form** (`boolean`'s `cut_crossings`,
+  read against a known meeting; the same bench case, 1.85 s to 1.55 s, the same solid to the byte):
+  a line lying in the cut's plane as two curves on that plane cross (`query::crossings_in`), any other
+  line where it meets the plane if that point lies on the cut, a helix or a cut of a sheet of the
+  screw where their rules agree (`query::screwed_crossings`) — where each was sampled and polished,
+  every polish inverting the cut, more than half the arrangement's edges' time. The search for where
+  the edge meets the surface is still read beside them, its roots taken onto the crossings.
 - **One error, from the innermost refusal to the door** (#1080): every fallible function of the
   crate answers in `KernelError` — no signature returns `Result<_, String>`, and `From<String>` and
   `From<&str>` for it are gone, so the compiler refuses a bare string as an error (build one by its

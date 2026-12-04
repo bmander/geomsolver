@@ -1457,6 +1457,26 @@ wrong (`enclosures::a_planes_cut_beside_its_pole_is_read_on_its_patch`,
 `swept_closed::a_frustum_screwed_across_a_ring_sector_mills_its_tapered_groove`, the bench's volume
 and area to 1e-6).
 
+## A cut is read off its patch beside a double root of β at once, however near nought β comes
+
+**Gate:** `enclosures::a_planes_cut_beside_a_double_pole_is_read_off_its_patch_at_once`,
+`swept_closed::a_tetrahedron_screwed_is_built_to_the_benchs_measures`.
+
+**A cut is read off its patch beside a double root of `β` at once, however near nought `β` comes**:
+where a sheet's rulings turn parallel to the plane and back (`β` nought to second order, `α` far
+from it: a tetrahedron's edges screwed past the planes of its faces), `SheetCut::on_patch` reads
+each stretch's `α` and `β` as the tighter of their natural enclosures and their Taylor forms about
+its middle (`SheetCut::centred`; `u` likewise by its mean value), the one overestimating by the
+stretch's width and the other by its cube; and a stretch whose `β` may still vanish — within
+rounding of the root, where no enclosure keeps it from nought however narrow the stretch — is past
+the patch where the least `|α|` over the most `|β|` is past its bounds (`SheetCut::beyond`), `u`
+there or the cut run off to infinity. Read by the natural enclosure alone, `β` held nought over a
+stretch as wide as the square root of its own width and over every stretch within rounding, so the
+halving kept twice as many stretches every second level down to its finest: 2.4 million at its
+last, nine seconds for one plane's cut, and brep-bench's swept/tetrahedron-screwed took 48 s where
+it now takes under 2, the same solid to the byte. A held ruling, where `α` vanishes too, is still
+read by its limit (`u_once`).
+
 ## curve_surface drops roots off the surface
 
 **Gate:** none yet.

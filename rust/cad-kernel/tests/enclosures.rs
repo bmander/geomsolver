@@ -162,6 +162,44 @@ fn a_planes_cut_beside_its_pole_is_read_on_its_patch() {
     assert!(curve.speed() <= most*(1.+1e-3),"speed {} against {most}",curve.speed());
 }
 
+/// **A plane's cut beside a double root of `β` is read off its patch at once** (brep-bench's
+/// swept/tetrahedron-screwed, whose edges' sheets meet its faces' planes so: 41 s, one plane's cut
+/// nine): a line rising as far as it runs out from the axis, screwed a turn and a half, cut by a
+/// plane its rulings turn parallel to and back at `v₀` — `β = (1 − cos(θ − θ₀))/√2`, nought to
+/// second order there, where `α` is far from nought. The natural enclosure of `β` held nought over
+/// a stretch as wide as the square root of its own width, and within rounding of `v₀` over every
+/// stretch, so `on_patch` halved twice as many stretches every second level down to its finest:
+/// read now by `β`'s Taylor form, and past the patch by `|α|` over the most `|β|` however near
+/// nought `β` comes, it keeps no stretch beside `v₀`, finds the one the cut stands on the patch
+/// over (`α` nought half a turn on) as a million samples do, and in a fraction of a second.
+#[test]
+fn a_planes_cut_beside_a_double_pole_is_read_off_its_patch_at_once() {
+    use std::f64::consts::PI;
+    let angle = 3.*PI;
+    let line = Curve::Line {p:[4.,0.,0.],d:unit([1.,0.,1.])};
+    let sheet = Arc::new(Blend {a:line.clone(),ta:[0.,2f64.sqrt()],b:line,tb:[0.,2f64.sqrt()],
+        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:7.5},closed:false});
+    let v0 = 0.4;
+    let theta = v0*angle;
+    // (half a turn past `v₀` the ruling stands from the axis by 4 + 1 across, risen 7.5 (v₀ + 1/3))
+    let h = (4.+7.5*(v0+1./3.))/2f64.sqrt();
+    let cut = SheetCut::new(sheet,unit([-theta.cos(),-theta.sin(),1.]),h,Vec::new()).expect("a screwed line's sheet");
+    // the premise: a double root, `u` running off the same way either side of `v₀`
+    for d in [1e-4,1e-3] {
+        let (below,above) = (cut.u(v0-d).0,cut.u(v0+d).0);
+        assert!(below.abs() > 1e5 && above.abs() > 1e5 && below.signum() == above.signum(),"u {below} and {above} at {d} either side");
+    }
+    let clock = std::time::Instant::now();
+    let stretches = cut.on_patch([-1.,2.]);
+    let took = clock.elapsed();
+    assert!(took.as_secs_f64() < 0.5,"read in {took:?}");
+    assert!(stretches.iter().all(|&[a,b]| b < v0-1e-3 || a > v0+1e-3),"a stretch beside v₀ = {v0}: {stretches:?}");
+    let n = 1_000_000;
+    let on: Vec<f64> = (0..=n).map(|j| j as f64/n as f64).filter(|&v| (-1.0..=2.).contains(&cut.u(v).0)).collect();
+    assert!(!on.is_empty(),"the premise: the cut stands on its patch somewhere");
+    assert!(on.iter().all(|&v| stretches.iter().any(|&[a,b]| a <= v && v <= b)),"{} samples on the patch, stretches {stretches:?}",on.len());
+}
+
 /// The surfaces of every kind, each with the parameters it is read over.
 pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
     use std::f64::consts::{FRAC_PI_2,TAU};

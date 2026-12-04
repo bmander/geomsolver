@@ -3017,6 +3017,50 @@ fn resting_on(c: &Curve,t: [f64;2],own: &[&Surface],surface: &Surface,tol: f64,s
     Some(Meets::At(roots))
 }
 
+/// **Where an edge crosses a meeting curve that is a plane's cut of a screwed sheet, in closed
+/// form** (`on_known`; `None` where the edge is none of these, left to `meeting::crossings`): the
+/// cut lies in its plane, so the edge crosses it only where it crosses the plane. A line lying in
+/// that plane crosses it as two curves on the plane do (`query::crossings_in`: the cut's roots on a
+/// plane through the line); any other line meets the plane once, a crossing where that point lies on
+/// the cut, within its stretch; a helix of the sheet, or a cut of it or of another sheet of the
+/// screw on the same plane, where their rules agree (`query::screwed_crossings`). Each crossing's
+/// parameter on the edge. Sampled and polished instead (each polish inverting the cut), the 236
+/// such crossings of brep-bench's swept/tetrahedron-screwed were more than half its arrangement's
+/// edges' time.
+fn cut_crossings(c: &Curve,t: [f64;2],g: &Curve,span: [f64;2],tol: f64) -> Option<Vec<f64>> {
+    use crate::util::space::dot;
+    let reach = ON_CURVE*tol;
+    let Curve::SheetCut(cut) = g else { return None };
+    if let Curve::Line {p,d} = *c {
+        if !(t[0].is_finite() && t[1].is_finite()) { return None }
+        let m = norm(cut.n);
+        if !(m > 0.) { return None }
+        let n = scale(cut.n,1./m);
+        let h = cut.h/m;
+        let off = |s: f64| dot(n,c.point(s))-h;
+        if off(t[0]).abs() <= reach && off(t[1]).abs() <= reach {
+            let plane = Surface::Plane(super::geom::Frame::about(scale(n,h),n));
+            return match super::query::crossings_in(&plane,c,t,g,span,tol) {
+                Ok(Some(found)) => Some(found.into_iter().map(|(s,_)| s).collect()),
+                _ => None,
+            }
+        }
+        let along = dot(n,d);
+        // (parallel to the plane and off it by more than the reach: nowhere near the cut)
+        if along == 0. { return Some(Vec::new()) }
+        let s = (h-dot(n,p))/along;
+        let slack = reach/c.speed().max(1e-300);
+        if !(s >= t[0]-slack && s <= t[1]+slack) { return Some(Vec::new()) }
+        let s = s.clamp(t[0],t[1]);
+        let x = c.point(s);
+        let v = cut.blend.inverse(x)[1];
+        let vs = 1e-12*(1.+v.abs());
+        let on = v >= span[0]-vs && v <= span[1]+vs && distance(cut.point(v.clamp(span[0],span[1])),x) <= reach;
+        return Some(if on { vec![s] } else { Vec::new() })
+    }
+    super::query::screwed_crossings(c,t,g,span,tol,reach).map(|found| found.into_iter().map(|(s,_)| s).collect())
+}
+
 /// **Where an edge meets a surface it is known to meet on** (#990, `crossings`): along it where
 /// it lies within `ON_CURVE` tolerances of one of `curves` all its stretch `t`; else at each of its
 /// crossings with them, and where it passes through a point of `touches` — a touch where the
@@ -3024,7 +3068,8 @@ fn resting_on(c: &Curve,t: [f64;2],own: &[&Surface],surface: &Surface,tol: f64,s
 /// or circles their crossings are read in closed form (`query::curve_curve`), a tangency among them
 /// (#962's 7: a rim in a plane, touching the line a wall touches that plane along), and a meeting's
 /// line runs on without end; where every crossing is, that is the reading, whatever a search for a
-/// double root among them would settle at this tolerance. Any other crossing is only sampled
+/// double root among them would settle at this tolerance. Any other crossing is read by
+/// `cut_crossings` where the meeting's curve is a plane's cut of a screwed sheet, else only sampled
 /// (`meeting::crossings`), and there the `search` for where the edge meets the surface is read
 /// first — a crossing of two curves all but tangent (a rim crossing a path near a fold of its
 /// contact) it settles where the sampled polish misses it — each of its roots taken onto the
@@ -3136,7 +3181,11 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],surface: &Surfac
             let pad = 1.+(hi-lo);
             [lo-pad,hi+pad]
         } else { domain(g) };
-        found.extend(super::meeting::crossings(c,t,g,span,reach).into_iter().map(|(s,..)| s));
+        let at = match cut_crossings(c,t,g,span,tol) {
+            Some(at) => at,
+            None => super::meeting::crossings(c,t,g,span,reach).into_iter().map(|(s,..)| s).collect(),
+        };
+        found.extend(at);
     }
     let mut roots: Vec<(f64,bool)> = Vec::new();
     // (each root's point, and whether a crossing was read already: the two points within `reach`
