@@ -407,7 +407,8 @@ it).
 
 **Gate:** `arrangement::a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search`,
 `brep::a_cap_in_a_plane_a_torus_touches_round_a_circle_meets_it_on_that_circle`,
-`cylinders_touching::rods_resting_on_one_another_are_known_to_meet_at_their_touch`.
+`cylinders_touching::rods_resting_on_one_another_are_known_to_meet_at_their_touch`,
+`swept_closed::a_tetrahedron_screwed_is_built_to_the_benchs_measures`.
 
 **An edge is read against a known meeting by one rule** (#990, `Arrangement::known`,
 `meeting::Shared::known`, `on_known`): it lies in each of its own faces' surfaces, so it meets
@@ -422,11 +423,17 @@ among the crossings, and a meeting's line running on without end) that is the re
 search; the search would read a double root it cannot settle at the kernel's tolerance (a fill's cap
 in the plane of a vane's end, which the next fill's torus touches round its contact circle: "read
 more boxes than any search may"), and a touch it did settle was placed only to the square root of
-the tolerance. Where a crossing is only sampled (`meeting::crossings`) the search is read first, and
+the tolerance. Where any other crossing is read — a meeting's curve that
+is a plane's cut of a screwed sheet in closed form (`cut_crossings`: a line in the cut's plane as two
+curves on that plane cross, `query::crossings_in`; any other line where it meets the plane, if that
+point lies on the cut; a helix or a cut of a sheet of the screw where their rules agree,
+`query::screwed_crossings`), else sampled (`meeting::crossings`) — the search is read first, and
 each of its roots taken onto the crossing nearest it (a crossing of two curves all but tangent — a
 rim crossing a path near a fold of its contact — the search settles where the sampled polish misses
 it), or read off the crossings alone where the search is refused (a swept sheet's rail leaves the
-tool posed at its end tangent to it).
+tool posed at its end tangent to it). Sampled, the 236 cuts' crossings of brep-bench's
+swept/tetrahedron-screwed were more than half its arrangement's edges' time, the solid the same
+either way.
 
 A closed form meeting in no curve is no knowledge of it: it leaves out a point the two touch at,
 which the edge may pass (`a_cap_in_a_plane_a_torus_touches_round_a_circle_meets_it_on_that_circle`).

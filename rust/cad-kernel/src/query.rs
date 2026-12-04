@@ -212,7 +212,7 @@ fn within_stretch(c: &Curve,t: f64,span: [f64;2],tol: f64) -> Option<f64> {
 /// by the two curves' points standing apart there. `None` where the two are none of these.
 /// `tol` reads whether the two are of one sheet, one screw or one plane; `reach` whether a
 /// crossing lies on the other curve within its stretch (`crossings_in`).
-fn screwed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64,reach: f64) -> Option<Vec<(f64,V)>> {
+pub(crate) fn screwed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64,reach: f64) -> Option<Vec<(f64,V)>> {
     use super::geom::SheetCut;
     // the cut whose rule is read, the other curve, and their stretches
     let (cut,other,cut_is_a,cut_t,other_t) = match (a,b) {
