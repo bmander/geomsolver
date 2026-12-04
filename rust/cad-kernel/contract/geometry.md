@@ -369,12 +369,14 @@ the side (1e-11) along the side's normal at the same parameters, and 30 in, past
 `drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
 
 **A parallel of a curve closed on itself is read on the turn its foot is written over** (#1097;
-`Parallel::turn`, `enclose::parallel_enclosed`): a `Curve::Parallel` has its curve's period, and a
+`Parallel::round`, `enclose::parallel_enclosed`): a `Curve::Parallel` has its curve's period, and a
 Boolean reads an edge on it a turn or more past the stretch it was made over; its foot along a line
-of the sheet (`Foot::Line`) is written over one turn and is linear in the parameter, so read a turn
+of the sheet (`Foot::Line`) written over exactly one turn is linear in the parameter, so read a turn
 on it stood a period along the sheet, off its domain, and the point came back wherever the sheet's
 continuation put it. The parameter is taken back whole turns onto the foot's own before its point
-and its rate are read, and so is its enclosure: a stretch within a turn is enclosed there, one
+and its rate are read, and so is its enclosure, by the one rule (`round`, the turn's start and
+length) — a foot over a stretch of the curve shorter than its turn is read on along its line as
+before: a stretch within a turn is enclosed there, one
 across the turn's end as the hull of its two pieces, each on its own side of the end (a box
 straddling it was left the curve's own grown by the distance, which no search of the edge against a
 face settles on), and one a whole turn long or more as that grown box. The gate reads the pad's

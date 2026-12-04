@@ -15,6 +15,7 @@ use cad_kernel::geom::{tolerance,Curve,Frame,Rigid,Surface};
 use cad_kernel::props::volume;
 use cad_kernel::ssi::{intersect,Ssi};
 use cad_kernel::topo::{Brep,EdgeCurve};
+use cad_kernel::util::space::{cross,distance,norm,polyline_length};
 use std::f64::consts::{PI,TAU};
 
 use crate::brep::{block,ellipse_perimeter,total_area};
@@ -90,14 +91,20 @@ fn rounded_at(b: &Brep,at: [f64;3],r: f64,p: f64) -> Brep {
     assert!(round.trims.is_empty());
     let way = if round.concave { 1. } else { -1. };
     let out = combined(b,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap_or_else(|e| panic!("{e}"));
-    out.check(tolerance(out.size())).unwrap_or_else(|e| panic!("{e}"));
-    let (v,canal,plane,side) = section(p,r,way);
-    close("the rounded volume",volume(&out),volume(b)+way*v,1e-9);
-    close("the rounded area",total_area(&out),total_area(b)+canal-plane-side,1e-9);
+    held(b,&out,p,r,way);
     assert_eq!(out.faces.iter().filter(|f| f.surface.kind() == "bspline").count(),1);
     let turn = turn_across(&out,"bspline");
     assert!(turn <= 1e-6,"the round of {r} turns {turn:e} from a face it touches");
     out
+}
+
+/// `out`, `b` with an edge of perimeter `p` rounded `r` (filled at a foot, `way` 1, cut at a rim,
+/// −1): valid, its volume and area `b`'s changed by the section's closed forms (1e-9).
+fn held(b: &Brep,out: &Brep,p: f64,r: f64,way: f64) {
+    out.check(tolerance(out.size())).unwrap_or_else(|e| panic!("{e}"));
+    let (v,canal,plane,side) = section(p,r,way);
+    close("the rounded volume",volume(out),volume(b)+way*v,1e-9);
+    close("the rounded area",total_area(out),total_area(b)+canal-plane-side,1e-9);
 }
 
 /// The greatest sine of the angle between the canal's normal and its neighbour's along every edge
@@ -114,9 +121,7 @@ fn turn_across(b: &Brep,kind: &str) -> f64 {
         edges += 1;
         for k in 0..=64 {
             let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,&b.vertices);
-            let (n,m) = (b.faces[canal].surface.gradient(p),other.1.surface.gradient(p));
-            let cross = [n[1]*m[2]-n[2]*m[1],n[2]*m[0]-n[0]*m[2],n[0]*m[1]-n[1]*m[0]];
-            worst = worst.max(cross.iter().map(|x| x*x).sum::<f64>().sqrt());
+            worst = worst.max(norm(cross(b.faces[canal].surface.gradient(p),other.1.surface.gradient(p))));
         }
     }
     assert!(edges >= 2,"the canal meets {edges} faces");
@@ -173,9 +178,7 @@ fn a_plane_square_to_the_pull_cuts_a_draft_in_its_section() {
         assert!((0..3).all(|i| (q[i]-again[i]).abs() <= 1e-11),"a turn on, {q:?} against {again:?}");
     }
     // its length the ellipse's parallel's, `out` from it
-    let n = 4096;
-    let length: f64 = (0..n).map(|k| { let (p,q) = (c.point(period*k as f64/n as f64),c.point(period*(k+1) as f64/n as f64));
-        (0..3).map(|i| (p[i]-q[i]).powi(2)).sum::<f64>().sqrt() }).sum();
+    let length = polyline_length(&(0..=4096).map(|k| c.point(period*f64::from(k)/4096.)).collect::<Vec<_>>());
     close("the section's length",length,ellipse_perimeter(60.,40.)+TAU*out(),1e-6);
     // a plane leaning to the pull, and one past the face, have no such section
     let leaning = Surface::Plane(Frame::new([0.;3],[0.02,0.,1.],[0.,1.,0.]));
@@ -209,7 +212,7 @@ fn a_closed_parallel_is_enclosed_on_the_turn_its_foot_is_written_over() {
                 for k in 0..=16 {
                     let p = foot.point(t[0]+w*f64::from(k)/16.);
                     assert!((0..3).all(|i| e.at[i].lo()-1e-9 <= p[i] && p[i] <= e.at[i].hi()+1e-9),"{p:?} is outside its enclosure over {t:?}");
-                    chord = chord.max((0..3).map(|i| (p[i]-start[i]).powi(2)).sum::<f64>().sqrt());
+                    chord = chord.max(distance(p,start));
                 }
                 let width = (0..3).map(|i| e.at[i].hi()-e.at[i].lo()).fold(0.,f64::max);
                 assert!(width <= 6.*chord,"over {t:?} the enclosure is {width} wide, the stretch {chord} long");
@@ -244,10 +247,7 @@ fn a_closed_foot_is_rounded_by_its_edge() {
     let foot = b.edges.iter().position(|e| matches!(&e.curve,EdgeCurve::Curve(c) if c.kind() == "parallel")).expect("the pad's foot");
     assert_eq!(b.edges[foot].v[0],b.edges[foot].v[1]);
     let asked = cad_kernel::rounds::rounded(&b,&[foot],5.,tolerance(b.size())).unwrap_or_else(|e| panic!("{e}"));
-    asked.check(tolerance(asked.size())).unwrap_or_else(|e| panic!("{e}"));
-    let (v,canal,plane,side) = section(ellipse_perimeter(60.,40.)+TAU*out(),5.,1.);
-    close("the foot rounded by its edge",volume(&asked),volume(&b)+v,1e-9);
-    close("its area",total_area(&asked),total_area(&b)+canal-plane-side,1e-9);
+    held(&b,&asked,ellipse_perimeter(60.,40.)+TAU*out(),5.,1.);
 }
 
 /// **A drafted circle through the same path** — the circle as its rational spline, its side a
@@ -257,7 +257,7 @@ fn a_drafted_circles_fill_is_the_cones_torus() {
     let (radius,r) = (40.,5.);
     let at = [radius+out(),0.,0.];
     let p = TAU*(radius+out());
-    let spline = padded(ProfileEdge::Spline(std::sync::Arc::new(cad_kernel::nurbs::ellipse_arc(&frame(),radius,radius,[0.,TAU]))));
+    let spline = padded(ellipse(radius,radius,true));
     let cone = padded(ProfileEdge::Arc {frame:frame(),r:radius,span:None});
     assert!(spline.faces.iter().any(|f| f.surface.kind() == "blend") && cone.faces.iter().any(|f| f.surface.kind() == "cone"));
     let ruled = rounded_at(&spline,at,r,p);
@@ -298,10 +298,7 @@ fn a_drafted_beans_foot_is_filled() {
     // (the profile looks down: its `y` is the world's `−y`)
     let poles = (0..11).map(|i| { let [x,y] = POLES[i%8]; frame().at([4.*x,4.*y,0.]) }).collect();
     let bean = cad_kernel::nurbs::BSpline::new(3,(0..15).map(f64::from).collect(),poles).unwrap();
-    let length: f64 = (3..11).map(|k| crate::brep::simpson(f64::from(k),f64::from(k+1),256,|t| {
-        let d = bean.d2(t).1;
-        (d[0]*d[0]+d[1]*d[1]+d[2]*d[2]).sqrt()
-    })).sum();
+    let length: f64 = (3..11).map(|k| crate::brep::simpson(f64::from(k),f64::from(k+1),256,|t| norm(bean.d2(t).1))).sum();
     let start = bean.point(3.);
     let b = padded(ProfileEdge::Spline(std::sync::Arc::new(bean)));
     // the foot under the curve's start, `out` from it along the plate (the curve runs along `x` there)

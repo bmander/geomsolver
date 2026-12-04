@@ -740,7 +740,6 @@ impl Enclosed<1> for Curve {
 /// which encloses its point and not its partials, its rate not read). Where its foot is searched
 /// for, or a surface encloses nothing, only the grown `q`: its rate not read.
 fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
-    use crate::parallel::Foot;
     let e = m.of.enclose([t]);
     let r = Iv::new(-m.d.abs(),m.d.abs());
     let near = add3(e.at,[r;3]);
@@ -753,28 +752,27 @@ fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
         if p.bounded() { return p }
     }
     // **a curve closed on itself is read on the turn its foot is written over**
-    // (`Parallel::turn`): a stretch whole turns on is taken back by them, and one across the
+    // (`Parallel::round`): a stretch whole turns on is taken back by them, and one across the
     // turn's end is its two pieces, each on its own side of it
-    if let (Some(Foot::Line {t:[t0,_],..}),Some(p)) = (&m.foot,m.of.period()) {
+    if let Some((t0,p)) = m.round() {
         let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
         let back = ((lo-t0)/p).floor()*p;
         let end = t0+back+p;
         if hi-lo >= p { return rough }
         if hi > end {
-            let pieces = [parallel_on_foot(m,[lo,end],back),parallel_on_foot(m,[end,hi],back+p)];
-            return match pieces { [Some(a),Some(b)] => a.hull(b),_ => rough }
+            let piece = |t: [f64;2],back: f64| parallel_on_foot(m,&m.of.enclose([t]),t,back);
+            return match [piece([lo,end],back),piece([end,hi],back+p)] { [Some(a),Some(b)] => a.hull(b),_ => rough }
         }
-        return parallel_on_foot(m,[lo,hi],back).unwrap_or(rough)
+        return parallel_on_foot(m,&e,[lo,hi],back).unwrap_or(rough)
     }
-    parallel_on_foot(m,t,0.).unwrap_or(rough)
+    parallel_on_foot(m,&e,t,0.).unwrap_or(rough)
 }
 
-/// `parallel_enclosed` through the curve's foot over `t`, read `back` before it (the turns a
-/// closed curve's stretch stands past the one its foot is written over): `None` where its foot
-/// is searched for or a surface encloses no point.
-fn parallel_on_foot(m: &crate::parallel::Parallel,t: [f64;2],back: f64) -> Option<Patch<1>> {
+/// `parallel_enclosed` through the curve's foot over `t`, `e` the curve's own enclosure there,
+/// read `back` before it (the turns a closed curve's stretch stands past the one its foot is
+/// written over): `None` where its foot is searched for or a surface encloses no point.
+fn parallel_on_foot(m: &crate::parallel::Parallel,e: &Patch<1>,t: [f64;2],back: f64) -> Option<Patch<1>> {
     use crate::parallel::Foot;
-    let e = m.of.enclose([t]);
     let r = Iv::new(-m.d.abs(),m.d.abs());
     let near = add3(e.at,[r;3]);
     let (uv,rate): ([Iv;2],[Iv;2]) = match m.foot {
