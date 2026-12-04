@@ -425,7 +425,7 @@ fn closed_smooth(p: &Profile) -> Option<BSpline> {
 /// a centre of the curve's curvature (an ellipse drafted in past `b²/a`), its parallel turning back
 /// on itself there.
 fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Result<Brep,KernelError> {
-    use super::parallel::{Foot,Parallel};
+    use super::parallel::{bends,Draft};
     let n = unit(p.normal);
     let plane = Frame::about(p.origin,n);
     let [t0,t1] = round.domain();
@@ -439,34 +439,27 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
     // the farthest section's move into the material (out of it where less than nothing), against
     // the curve's bend the way it moves: moved past a centre of curvature, a section turns back
     let worst = h0.abs().max(h1.abs())*taper;
-    let bend = (0..=512).map(|k| {
-        let (_,d1,d2) = curve.d2(t0+(t1-t0)*k as f64/512.);
-        dot(cross(d1,d2),n)/norm(d1).powi(3)
-    }).max_by(|a,b| (worst*a).total_cmp(&(worst*b))).unwrap_or(0.);
+    let [least,most] = bends(&base,[t0,t1]).ok_or_else(|| KernelError::failed("a drafted curve's sheet has no curvature read"))?;
+    let bend = if worst*least > worst*most { least } else { most };
     if worst*bend >= 1. {
         return Err(KernelError::failed(format!("a draft moves the curve {} {} its material, past the centre of its sharpest bend ({}): its \
             section turns back on itself",worst.abs(),if worst > 0. { "into" } else { "out of" },1./bend.abs())))
     }
-    let lift = |h: f64| Rigid {r:Rigid::identity().r,t:scale(n,h)};
-    // the section the draft makes at ordinate `h`, placed at ordinate `at`
-    let section = |h: f64,at: f64| -> Result<Curve,KernelError> {
-        let d = h.abs()*taper;
-        if d == 0. { return Ok(curve.moved(&lift(at))) }
-        let under = base.normal_moved(into*d).ok_or_else(|| KernelError::failed("a drafted curve's sheet has no parallel"))?;
-        let foot = Foot::Line {t:[t0,t1],a:[t0,at],b:[t1,at]};
-        Ok(Curve::Parallel(Arc::new(Parallel::new(curve.moved(&lift(at)),base.clone(),under,into*d,Some(foot)))))
-    };
+    // the draft between two ordinates on one side of the parting plane (`parallel::Draft`): its
+    // section at ordinate `h` the curve moved `|h| taper` into its material
+    let moved = |h: f64| into*h.abs()*taper;
+    let unread = || KernelError::failed("a drafted curve's sheet has no parallel");
     // one piece, between ordinates on one side of the parting plane
     let piece = |a: f64,b: f64| -> Result<Brep,KernelError> {
         let mut s = Brep::default();
-        let (lo,hi) = (section(a,a)?,section(b,b)?);
+        let draft = Draft {base:base.clone(),t:[t0,t1],ends:[[a,moved(a)],[b,moved(b)]]};
+        let blend = draft.blend().ok_or_else(unread)?;
+        let (lo,hi) = (blend.a.clone(),draft.section(moved(b),b).ok_or_else(unread)?);
         let (pa,pb) = (lo.point(t0),hi.point(t0));
         let (va,vb) = (s.vertex(pa),s.vertex(pb));
         let rim_a = s.edge(EdgeCurve::Curve(lo.clone()),[t0,t1],[va,va]);
         let rim_b = s.edge(EdgeCurve::Curve(hi.clone()),[t0,t1],[vb,vb]);
         let seam = s.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pb,pa))}),[0.,distance(pa,pb)],[va,vb]);
-        let blend = Blend {a:lo.clone(),ta:[t0,t1],b:section(b,a)?,tb:[t0,t1],carry:Carry::Line {delta:scale(n,b-a)},
-            closed:false};
         let surface = Surface::Blend(Frame::about(add(p.origin,scale(n,a)),n),Arc::new(blend));
         // (a parallel runs the curve's way: its side into the material is the curve's, at `u = ½`)
         let reversed = dot(surface.normal_raw([0.5,0.]),inward) > 0.;

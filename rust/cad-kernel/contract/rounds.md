@@ -22,6 +22,52 @@ edge), and a run that ends lays each sheet's strip on the sheet extended as far 
 (`Net::extended`, exactly the sheet over its domain), the faces' meeting past the ends read on
 those, not on a net held at its edge.
 
+## A ball rolls on a drafted curve's face on the draft's exact offset, its spine closing with the curve
+
+**Gate:** `drafted_rounds::a_drafted_pad_is_filled_into_its_plate`,
+`drafted_rounds::a_pad_drafted_from_its_spline_is_filled_the_same`,
+`drafted_rounds::a_drafted_circles_fill_is_the_cones_torus`,
+`drafted_rounds::a_drafted_pads_rim_is_rounded`,
+`drafted_rounds::a_pad_across_its_parting_plane_is_filled_wherever_it_stands`,
+`drafted_rounds::a_drafted_beans_foot_is_filled`,
+`drafted_rounds::a_ball_a_drafted_face_cannot_hold_is_refused`.
+
+**A ball rolls on a drafted curve's face** (#1097, NIST CTC-02's elliptic side pads rounded to their
+plate; `fillet::roll`): the side `build::drafted` makes of a curve closing with no corner is a
+`Blend`, which had no offset and refused every edge on it. The offset of a draft is a draft
+([geometry.md](geometry.md)), so the ball's centre stands on the blend of the curve's parallels
+moved on, exactly; against a plane square to the pull — the plate a pad stands on, the pad's own
+cap — the spine is that draft's section ([intersection.md](intersection.md)), the curve's parallel
+again, one closed curve with its period and no trace, so the round runs whole round the crease.
+The canal is the ball's arc across and fitted along as any is; its seam's iso line on the draft is
+the draft's ruling (`fillet::iso`, a blend carried along a line being ruled along `v`); and the
+draft is a surface the piece gives its contact on (`canal_given`: the ball touches it along the
+contact and nowhere else), so the Boolean that takes the piece lays that contact with no search.
+Refused, saying which: a ball whose centre's section would pass the centre of the curve's sharpest
+bend, where the draft's offset folds (`… is larger than one of them can hold`), and a ball that
+touches the draft past the end of its face — beyond a pad's parting plane, where the drafted face
+is not carried on — named by the face (`larger than `side` can hold: it touches the face's surface
+past the face's own end`), where the centre found on the offsets with no ball on the faces read
+"rolls nowhere". The gates: the issue's pad — the ellipse 60 by 40 drafted 3° onto its plate —
+filled to 5 and to 10, as itself and as its rational spline: a valid solid, its volume and area the
+closed forms of the section square to the edge (the kite between the edge, the contacts and the
+centre, less the ball's sector, times the edge's perimeter and — a point `x` out running `P + 2πx`
+round — its first moment times `2π`) to 1e-9, the canal's normal within 1e-6 of each face's along
+both contacts; the circle drafted as its rational spline filled to the solid the cone's torus fill
+is (1e-9); the pad's rim, convex, cut to the same forms the other way round; a pad across its
+parting plane, turned and moved; a bean (a periodic cubic with a hollow in its side, its parallel's
+rate jumping at every knot); and the two refusals.
+
+## A lone edge closed on itself is rolled where it runs, in a call of rounds
+
+**Gate:** `drafted_rounds::a_closed_foot_is_rounded_by_its_edge`.
+
+**A lone edge closed on itself is rolled in a call of rounds** (#1097; `rounds::rounded`): edges
+that meet no other chosen edge at either end are each rolled in turn, and a closed edge has one
+vertex, both its ends: counted once it is an edge alone (counted as two ends it was sent to the
+surgery, which refused a foot that is no line). The pad's foot asked for by its edge is the filled
+solid, to its closed forms.
+
 ## A canal is its ball's arc across, exactly, and fitted along only where it misses
 
 **Gate:** `sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`,
@@ -55,8 +101,8 @@ cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 6
 canal touches each face it rounds along its contact and meets that face's surface nowhere else — the
 ball lies on one side of the surface where it touches it, every section an arc of the ball — so the
 piece carries each contact as the canal's whole meeting with the face's surface (a
-`topo::Given`), where that surface is analytic (a sheet's is read on past its domain where the
-run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
+`topo::Given`), where that surface is analytic or a drafted curve's side (a sheet's is read on
+past its domain where the run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
 meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand them
 on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and `Brep::join`
 do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are

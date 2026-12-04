@@ -32,6 +32,7 @@ mod cylinders_touching;
 mod defeature;
 mod draft_corners;
 mod drafted_curves;
+mod drafted_rounds;
 mod ellipsoid;
 mod enclosures;
 mod far_from_origin;

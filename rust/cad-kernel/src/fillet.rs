@@ -83,12 +83,12 @@ fn meeting<'b>(b: &'b Brep,at: V,tol: f64) -> Result<Meeting<'b>,KernelError> {
     let names = || format!("`{}` with `{}`",face_a.name,face_b.name);
     // a ball's centre stands off each face along its normal: a sheet's offset is read by its signed
     // distance (`Surface::parallel`), a spline or an ellipse swept along a line as the sheet it is,
-    // and a surface with no offset read (any other curve swept, a blend, a family's wall, an image)
-    // is not rounded yet
+    // a drafted curve's side as the draft it is, and a surface with no offset read (any other
+    // curve swept, any other blend, a family's wall, an image) is not rounded yet
     for f in [face_a,face_b] {
         if !f.surface.has_parallel() {
             return Err(KernelError::failed(format!("`{}` ({}) has no offset read yet, so no ball rolls on it: planes, cylinders, cones, \
-                spheres, tori, B-spline sheets and a spline or an ellipse swept along a line are rounded",f.name,
+                spheres, tori, B-spline sheets, a spline or an ellipse swept along a line and a drafted curve's side are rounded",f.name,
                 f.surface.kind())));
         }
     }
@@ -317,10 +317,12 @@ fn polynomial(c: BSpline) -> BSpline {
     }
 }
 
-/// A surface a canal's contact is given against (`canal_given`): one of closed form, whose meeting
+/// A surface a canal's contact is given against (`canal_given`): one of closed form — a draft
+/// too, its offset a draft and the ball's contact on it exact (`parallel::Draft`) — whose meeting
 /// with the canal a Boolean would otherwise march along the tangency.
 fn analytic(s: &Surface) -> bool {
     matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..))
+        || s.draft().is_some()
 }
 
 /// **What a round's piece knows of its canal's meetings by construction** (`Brep::given`): the
@@ -657,6 +659,10 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     let names = || names.clone();
     // the spine: the offsets' meeting through the ball's centre in the corner at `p`
     let (oa,ob) = (&onto.a,&onto.b);
+    // where the ball touches each face, and the direction from its centre to there: the offset's
+    // gradient, the face's own where it has one in closed form, and where a sheet's is read past
+    // its domain, its continuation's (`Surface::Offset`), as the ball's centre runs on it
+    let toward = |k: usize,c: V| scale(unit([oa,ob][k].gradient(c)),-sides[k]);
     let guess = add(p,scale(unit(add(da,db)),r/(0.5*theta).dsin()));
     let seed = onto.project(guess);
     let spine = match super::ssi::intersect(oa,ob,tol) {
@@ -677,11 +683,21 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     }.into_iter().min_by(|x,y| {
         let off = |c: &Curve| distance(c.point(c.inverse(seed)),seed);
         off(x).total_cmp(&off(y))
-    }).ok_or_else(|| KernelError::failed(format!("the ball between {} rolls nowhere",names())))?;
-    // where the ball touches each face, and the direction from its centre to there: the offset's
-    // gradient, the face's own where it has one in closed form, and where a sheet's is read past
-    // its domain, its continuation's (`Surface::Offset`), as the ball's centre runs on it
-    let toward = |k: usize,c: V| scale(unit([oa,ob][k].gradient(c)),-sides[k]);
+    }).ok_or_else(|| {
+        // (a ball touching a face past its edge has no spine on a patch's offset — a draft ends
+        // at its end sections: said of the face it runs off)
+        let off = (0..2).map(|k| (k,add(seed,scale(toward(k,seed),r))))
+            .find(|&(k,touch)| surfaces[k].off_patch(touch).is_some_and(|d| d > tol));
+        match off {
+            Some((k,touch)) => {
+                let face = [face_a,face_b][k];
+                let why = KernelError::failed(format!("the ball between {}, of radius {r}, is larger than `{}` can hold: it touches the \
+                    face's surface past the face's own end, where it is not carried on",names(),face.name)).at(Witness::Point(touch));
+                match b.faces.iter().position(|f| std::ptr::eq(f,face)) { Some(fi) => why.of(About::Face(fi)),None => why }
+            }
+            None => KernelError::failed(format!("the ball between {} rolls nowhere",names())),
+        }
+    })?;
     // **a run that ends**: at each end the faces there besides the two lie in one plane, which cuts
     // the fillet off; the ball rolls on past it and the piece is trimmed there
     let mut ends: Vec<Stop> = Vec::new();
@@ -3183,11 +3199,12 @@ fn seamed(out: &mut Brep,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Result<
     Ok(if ccw == !reversed { l } else { reverse_loop(l) })
 }
 
-/// The iso line of `s` at first parameter `u` from `p` to `q` (both on it): a generator of a
-/// cylinder, a cone or a swept curve, a meridian circle of a sphere or a torus.
+/// The iso line of `s` at first parameter `u` from `p` to `q` (both on it): the line of a surface
+/// straight along `v` (`Surface::ruled`: a generator of a cylinder, a cone or a swept curve, the
+/// ruling of a blend carried along a line, a draft's), a meridian circle of a sphere or a torus.
 fn iso(s: &Surface,u: f64,p: V,q: V) -> Result<Curve,KernelError> {
+    if s.ruled() { return Ok(Curve::Line {p,d:unit(sub(q,p))}) }
     match *s {
-        Surface::Cylinder(..) | Surface::Cone(..) | Surface::Extrusion(..) => Ok(Curve::Line {p,d:unit(sub(q,p))}),
         Surface::Sphere(f,r) | Surface::Torus(f,_,r) => {
             let (su,cu) = u.dsin_cos();
             let radial = f.dir([cu,su,0.]);

@@ -395,8 +395,10 @@ fn rounded_as_given(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,Ker
     for (e,ed) in b.edges.iter().enumerate() { for v in ed.v { at.entry(v).or_default().push(e); } }
     let reached: BTreeSet<u32> = edges.iter().flat_map(|&e| b.edges[e].v).collect();
     let whole = |v: &u32| { let es = &at[v]; es.len() == 3 && es.iter().all(|e| edges.binary_search(e).is_ok()) };
-    // no two rounds meet, and some runs out: each rolled on its own, between any faces
-    if !reached.iter().all(whole) && reached.len() == 2*edges.len() {
+    // no two rounds meet, and some runs out: each rolled on its own, between any faces (an edge
+    // closing on itself reaches its one vertex from both ends, and meets no other round there)
+    let ends: usize = edges.iter().map(|&e| if b.edges[e].v[0] == b.edges[e].v[1] { 1 } else { 2 }).sum();
+    if !reached.iter().all(whole) && reached.len() == ends {
         return rolled_in_turn(b,&edges,r)
     }
     if let Some(v) = reached.iter().find(|v| at[*v].len() != 3) {
