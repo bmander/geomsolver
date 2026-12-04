@@ -601,7 +601,7 @@ fn trip_in(b: &Brep,name: &str,tol: f64,fit: Fit,found: &mut Found) -> Outcome {
         std::thread::spawn(move || { let _ = tx.send(std::panic::catch_unwind(|| write(&owned,&called,tol,fit))); });
         match rx.recv_timeout(BOUND) {
             Ok(Ok(Ok(t))) => t,
-            Ok(Ok(Err(e))) => return Outcome::NotWritten(e),
+            Ok(Ok(Err(e))) => return Outcome::NotWritten(e.msg),
             Ok(Err(p)) => return Outcome::Panicked(format!("writing: {}",said(p))),
             Err(_) => return Outcome::Slow(format!("not written within {BOUND:?}")),
         }

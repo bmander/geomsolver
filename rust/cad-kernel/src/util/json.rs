@@ -6,6 +6,7 @@
 //! wherever it is opened.  No external crates: the WebAssembly build has no build step
 //! beyond `cargo build`.
 
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use std::fmt::Write as _;
@@ -247,14 +248,14 @@ fn write_json(out: &mut String, v: &Json, indent: Option<usize>, depth: usize) {
 
 /* -- parser ---------------------------------------------------------------- */
 
-pub fn parse(s: &str) -> Result<Json, String> {
+pub fn parse(s: &str) -> Result<Json,KernelError> {
     let b: Vec<char> = s.chars().collect();
     let mut p = Parser { b, i: 0 };
     p.ws();
     let v = p.value()?;
     p.ws();
     if p.i != p.b.len() {
-        return Err(format!("trailing data at {}", p.i));
+        return Err(KernelError::failed(format!("trailing data at {}", p.i)));
     }
     Ok(v)
 }
@@ -275,12 +276,12 @@ impl Parser {
         self.b.get(self.i).copied()
     }
 
-    fn expect(&mut self, c: char) -> Result<(), String> {
+    fn expect(&mut self, c: char) -> Result<(),KernelError> {
         if self.peek() == Some(c) {
             self.i += 1;
             Ok(())
         } else {
-            Err(format!("expected {c:?} at {}", self.i))
+            Err(KernelError::failed(format!("expected {c:?} at {}", self.i)))
         }
     }
 
@@ -293,10 +294,10 @@ impl Parser {
         }
     }
 
-    fn value(&mut self) -> Result<Json, String> {
+    fn value(&mut self) -> Result<Json,KernelError> {
         self.ws();
         match self.peek() {
-            None => Err("unexpected end of input".into()),
+            None => Err(KernelError::failed("unexpected end of input")),
             Some('{') => self.object(),
             Some('[') => self.array(),
             Some('"') => Ok(Json::Str(self.string()?)),
@@ -309,7 +310,7 @@ impl Parser {
         }
     }
 
-    fn object(&mut self) -> Result<Json, String> {
+    fn object(&mut self) -> Result<Json,KernelError> {
         self.expect('{')?;
         let mut kv = Vec::new();
         self.ws();
@@ -331,12 +332,12 @@ impl Parser {
                     self.i += 1;
                     return Ok(Json::Obj(kv));
                 }
-                _ => return Err(format!("expected ',' or '}}' at {}", self.i)),
+                _ => return Err(KernelError::failed(format!("expected ',' or '}}' at {}", self.i))),
             }
         }
     }
 
-    fn array(&mut self) -> Result<Json, String> {
+    fn array(&mut self) -> Result<Json,KernelError> {
         self.expect('[')?;
         let mut a = Vec::new();
         self.ws();
@@ -353,7 +354,7 @@ impl Parser {
                     self.i += 1;
                     return Ok(Json::Arr(a));
                 }
-                _ => return Err(format!("expected ',' or ']' at {}", self.i)),
+                _ => return Err(KernelError::failed(format!("expected ',' or ']' at {}", self.i))),
             }
         }
     }
@@ -368,22 +369,22 @@ impl Parser {
     }
 
     /// The four hex digits of a `\u` escape, consumed.
-    fn hex4(&mut self) -> Result<u32, String> {
-        let cp = self.hex4_at(self.i).ok_or_else(|| format!("bad \\u escape at {}", self.i))?;
+    fn hex4(&mut self) -> Result<u32,KernelError> {
+        let cp = self.hex4_at(self.i).ok_or_else(|| KernelError::failed(format!("bad \\u escape at {}", self.i)))?;
         self.i += 4;
         Ok(cp)
     }
 
-    fn string(&mut self) -> Result<String, String> {
+    fn string(&mut self) -> Result<String,KernelError> {
         self.expect('"')?;
         let mut out = String::new();
         loop {
-            let Some(c) = self.peek() else { return Err("unterminated string".into()) };
+            let Some(c) = self.peek() else { return Err(KernelError::failed("unterminated string")) };
             self.i += 1;
             match c {
                 '"' => return Ok(out),
                 '\\' => {
-                    let Some(e) = self.peek() else { return Err("bad escape".into()) };
+                    let Some(e) = self.peek() else { return Err(KernelError::failed("bad escape")) };
                     self.i += 1;
                     out.push(match e {
                         'n' => '\n',
@@ -414,7 +415,7 @@ impl Parser {
         }
     }
 
-    fn number(&mut self) -> Result<Json, String> {
+    fn number(&mut self) -> Result<Json,KernelError> {
         let start = self.i;
         if self.peek() == Some('-') {
             self.i += 1;
@@ -435,14 +436,14 @@ impl Parser {
         }
         let s: String = self.b[start..self.i].iter().collect();
         if s.is_empty() {
-            return Err(format!("expected a number at {start}"));
+            return Err(KernelError::failed(format!("expected a number at {start}")));
         }
         if !is_float {
             if let Ok(i) = s.parse::<i64>() {
                 return Ok(Json::Int(i));
             }
         }
-        s.parse::<f64>().map(Json::Num).map_err(|e| e.to_string())
+        s.parse::<f64>().map(Json::Num).map_err(|e| KernelError::failed(e.to_string()))
     }
 }
 

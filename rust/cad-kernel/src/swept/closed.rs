@@ -177,6 +177,7 @@
 //! fold, the trim keeping of each what bounds the sweep (to about 1e-7 of it: near a cusp's path
 //! the two leaves stand nearly tangent, the fold cut proper's to close). Where that road refuses
 //! too, the closed class's refusal stands.
+use crate::{KernelError,Kind,Witness};
 use crate::build::{Profile,ProfileEdge,disc,prism,square};
 use crate::geom::{Curve,Frame,Surface};
 use crate::turned::Exact;
@@ -198,7 +199,7 @@ type V = [f64;3];
 type Legs = Vec<(Screw,[f64;2],Option<Pose>)>;
 
 /// Why the closed swept solid is not built.
-#[derive(Clone,Debug,PartialEq)]
+#[derive(Clone,PartialEq)]
 pub enum Unbuilt {
     /// The tool has a face that is no plane, or an edge that is no line, at `at` — under a slide,
     /// a face no plane, cylinder, cone, ball or torus, a torus's leaning to the slide that is
@@ -237,13 +238,55 @@ pub enum Unbuilt {
     /// The built solid disagrees with the sweep's definition (#777 V2): at the witness `at`, the
     /// solid holds it (`held`) where membership says the opposite. Never returned built wrong.
     Wrong { at: V,held: bool },
-    /// The kernel could not do it.
-    Failed(String),
+    /// The kernel could not do it: its error, kind and witness kept (#1080).
+    Failed(KernelError),
 }
 
-impl From<String> for Unbuilt { fn from(m: String) -> Unbuilt { Unbuilt::Failed(m) } }
+/// Written out as it always was, a failure by its words alone (`Failed("…")`): a refusal said as
+/// its typed value (`said`) says what it said before its failure carried the
+/// kernel's error.
+impl std::fmt::Debug for Unbuilt {
+    fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Unbuilt::Curved {at} => f.debug_struct("Curved").field("at",at).finish(),
+            Unbuilt::Folded {at} => f.debug_struct("Folded").field("at",at).finish(),
+            Unbuilt::Returns {at} => f.debug_struct("Returns").field("at",at).finish(),
+            Unbuilt::Motion => f.write_str("Motion"),
+            Unbuilt::Unsettled {at} => f.debug_struct("Unsettled").field("at",at).finish(),
+            Unbuilt::Budget {stage,at,what} => f.debug_struct("Budget").field("stage",stage).field("at",at).field("what",what).finish(),
+            Unbuilt::Wrong {at,held} => f.debug_struct("Wrong").field("at",at).field("held",held).finish(),
+            Unbuilt::Failed(e) => f.debug_tuple("Failed").field(&e.msg).finish(),
+        }
+    }
+}
 
-impl From<crate::KernelError> for Unbuilt { fn from(e: crate::KernelError) -> Unbuilt { Unbuilt::Failed(e.msg) } }
+impl From<KernelError> for Unbuilt { fn from(e: KernelError) -> Unbuilt { Unbuilt::Failed(e) } }
+
+impl Unbuilt {
+    /// The kernel could not do it, in its words (`KernelError::failed`).
+    pub(crate) fn failed(msg: impl Into<String>) -> Unbuilt { Unbuilt::Failed(KernelError::failed(msg)) }
+    /// As the kernel's error of `kind`, saying `msg`: a failure's witness, what it is about and its
+    /// phase kept, any other refusal's point its witness, a budget's stage its phase.
+    pub(crate) fn error(self,kind: Kind,msg: String) -> KernelError {
+        match self {
+            Unbuilt::Failed(e) => KernelError {kind,msg,..e},
+            Unbuilt::Motion => KernelError::new(kind,msg),
+            Unbuilt::Budget {stage,at,..} => KernelError::new(kind,msg).at(Witness::Point(at)).during(stage.name()),
+            Unbuilt::Curved {at} | Unbuilt::Folded {at} | Unbuilt::Returns {at} | Unbuilt::Unsettled {at} | Unbuilt::Wrong {at,..} =>
+                KernelError::new(kind,msg).at(Witness::Point(at)),
+        }
+    }
+}
+
+/// A sweep not built, as the kernel's error: refused by the sweep's road (`Kind::Refused`, whatever
+/// stopped it: its caller builds it another way), said as its typed value is (`said`).
+impl From<Unbuilt> for KernelError {
+    fn from(u: Unbuilt) -> KernelError { let said = said(&u); u.error(Kind::Refused,said) }
+}
+
+/// A sweep's refusal in words: its typed value as written (`Debug`), which a reader reads its kind
+/// and witness off.
+pub(crate) fn said(u: &Unbuilt) -> String { format!("the sweep not built: {u:?}") }
 
 /// A build stopped past its budget is refused by it, naming the stage that ran away (#780 R3).
 impl From<crate::util::meter::Stopped> for Unbuilt {
@@ -466,7 +509,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
         if matches!(edge.curve,EdgeCurve::Degenerate) { continue }
         let (p,q) = (edge.point(edge.t[0],&tool.vertices),edge.point(edge.t[1],&tool.vertices));
         let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&tool.vertices);
-        let [(f1,..),(f2,..)] = uses[e][..] else { return Err(Unbuilt::Failed(format!("edge {e} bounds {} faces",uses[e].len()))) };
+        let [(f1,..),(f2,..)] = uses[e][..] else { return Err(Unbuilt::failed(format!("edge {e} bounds {} faces",uses[e].len()))) };
         // a seam, one face on both sides of it: no edge of the solid
         if f1 == f2 { continue }
         // where its two faces meet smoothly, its fan one normal, the faces' own contacts'
@@ -741,7 +784,7 @@ fn united(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Opti
             out = Some(match out {
                 None => swept,
                 Some(o) => crate::boolean::combined(&o,&swept,crate::boolean::Op::Union,tol)
-                    .map_err(|e| Unbuilt::Failed(format!("piece {k} of the path: its sweep not united with those before it: {e}")))?,
+                    .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("piece {k} of the path: its sweep not united with those before it: {e}"))))?,
             });
             crate::util::meter::go_on()?;
         }
@@ -957,7 +1000,7 @@ pub(crate) fn box_radial(x: crate::geom::Box3,o: V,z: V) -> f64 {
 fn cut_blank(swept: Brep,blank: Option<&Brep>,tol: f64) -> Result<Brep,Unbuilt> {
     match blank {
         None => Ok(swept),
-        Some(b) => crate::boolean::combined(b,&swept,crate::boolean::Op::Cut,tol).map_err(|e| Unbuilt::Failed(format!("the sweep cut from the blank: {e}"))),
+        Some(b) => crate::boolean::combined(b,&swept,crate::boolean::Op::Cut,tol).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the sweep cut from the blank: {e}")))),
     }
 }
 
@@ -1365,12 +1408,12 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 #[allow(clippy::too_many_arguments)]
 fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
     count: usize) -> Result<Brep,Unbuilt> {
-    let super::trim::Reach::Sector {o,z,..} = within else { return Err(Unbuilt::Failed("a sector cut within no sector".into())) };
+    let super::trim::Reach::Sector {o,z,..} = within else { return Err(Unbuilt::failed("a sector cut within no sector")) };
     let swept = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
-    let sector = within.solid().and_then(|wedge| crate::boolean::combined(blank,&wedge,crate::boolean::Op::Common,tol).map_err(|e| e.to_string()))
-        .map_err(|e| Unbuilt::Failed(format!("the blank's sector: {e}")))?;
+    let sector = within.solid().and_then(|wedge| crate::boolean::combined(blank,&wedge,crate::boolean::Op::Common,tol))
+        .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the blank's sector: {e}"))))?;
     let cut = cut_blank(swept,Some(&sector),tol)?;
-    crate::pattern::pattern(&cut,o,z,count,tol).map(|p| p.solid).map_err(|e| Unbuilt::Failed(format!("the cut sector patterned: {e}")))
+    crate::pattern::pattern(&cut,o,z,count,tol).map(|p| p.solid).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the cut sector patterned: {e}"))))
 }
 
 
@@ -1629,7 +1672,7 @@ fn entered_from(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64,ring: supe
         let rows: Vec<f64> = fits.windows(2).map(|w| 0.5*(w[0].roll[1]+w[1].roll[0])).collect();
         // (a parameter on a cut's row: within its stretches' clearance of the cut, twice over)
         let across = |uv: crate::geom::Uv| rows.iter().position(|&r| (uv[1]-r).abs() <= 2.*eps);
-        let sewn = crate::sew::sewn_open(&pieces,tol,&across).map_err(|e| Unbuilt::Failed(format!("a ring's tubes not sewn across the cuts: {}",e.msg)))?;
+        let sewn = crate::sew::sewn_open(&pieces,tol,&across).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("a ring's tubes not sewn across the cuts: {e}"))))?;
         let parts = crate::sew::parts(&sewn);
         if crate::debug() {
             let free = |b: &Brep| { let u = b.uses(); u.iter().filter(|x| x.len() == 1).count() };
@@ -1952,7 +1995,7 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::to
         if let Some((kept,more)) = r? { keep[i+1] = kept; witnesses.extend(more) }
     }
     if crate::timing() { eprintln!("closed: {} cells classified in {:?}",cells,clock.elapsed()) }
-    if blank.is_none() && !keep.iter().any(|&k| k) { return Err(Unbuilt::Failed("no cell of the arrangement is swept".into())) }
+    if blank.is_none() && !keep.iter().any(|&k| k) { return Err(Unbuilt::failed("no cell of the arrangement is swept")) }
     let out = crate::boolean::selection(&complex,&|c| keep[c])?;
     if crate::timing() { eprintln!("closed: selected in {:?}",clock.elapsed()) }
     if let Err(e) = out.check(tol) {
@@ -2247,7 +2290,7 @@ pub(super) fn meridian(o: V,axis: V,p: V,e: V) -> (f64,f64,f64) {
 /// down the axis at both heights and turned once. A hyperboloid's meridian is one rational
 /// quadratic (`meridian_arc`); a cone's a line, a solid on either side of its apex where the span
 /// holds it.
-pub fn revolved(o: V,axis: V,p: V,e: V,[z0,z1]: [f64;2],eps: f64) -> Result<Vec<Brep>,String> {
+pub fn revolved(o: V,axis: V,p: V,e: V,[z0,z1]: [f64;2],eps: f64) -> Result<Vec<Brep>,KernelError> {
     let m = meridian(o,axis,p,e);
     let (throat,height,_) = m;
     if throat <= eps {
@@ -2290,7 +2333,7 @@ pub(super) fn foot_on(o: V,a: V,c: V,z: V) -> Option<f64> {
 /// about the axis — exact, its side the surface of revolution of the meridian itself
 /// (`geom::Curve::Turned`). A sharp circle's meridian is closed already (#780 L2): turned once, a
 /// ring.
-fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,String> {
+fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,KernelError> {
     let g = t.frame;
     // a closed meridian, a sharp circle's (#780 L2): turned once, a ring
     if t.period().is_some() {
@@ -2309,7 +2352,7 @@ fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,String> {
 /// within the contact's apparent contour, its two halves read in the plane through the torus's
 /// centre square to the slide, extruded along the slide over `[h0, h1]` — exact, its side the
 /// cylinder over the contour (`Surface::Extrusion` of `geom::Curve::Slid`).
-pub(crate) fn contour_solid(halves: &[crate::slid::Slid;2],[h0,h1]: [f64;2]) -> Result<Brep,String> {
+pub(crate) fn contour_solid(halves: &[crate::slid::Slid;2],[h0,h1]: [f64;2]) -> Result<Brep,KernelError> {
     let profile = Profile {origin:halves[0].frame.o,normal:halves[0].slide(),names:Vec::new(),
         loops:vec![halves.iter().map(|h| ProfileEdge::Exact(Curve::Slid(std::sync::Arc::new(*h)))).collect()]};
     prism(&profile,h0,h1)
@@ -2352,7 +2395,7 @@ fn only_sheet(mut solid: Brep) -> Brep {
 /// **The sheet a slid torus band's contact sweeps** (#810, `Cutter::Sheet`): the cylinder over the
 /// arc `arc` of the contour, extruded along the slide over `[h0, h1]` — its one face, the other
 /// faces of the prism on the arc and its chord left off, as a patch is (`patch`).
-pub(crate) fn contour_sheet(arc: &crate::slid::Slid,[h0,h1]: [f64;2]) -> Result<Brep,String> {
+pub(crate) fn contour_sheet(arc: &crate::slid::Slid,[h0,h1]: [f64;2]) -> Result<Brep,KernelError> {
     let [a,b] = arc.span;
     let (p,q) = (arc.d2(a).0,arc.d2(b).0);
     let profile = Profile {origin:arc.frame.o,normal:arc.slide(),names:vec![vec!["sheet".into(),String::new()]],
@@ -2541,7 +2584,7 @@ fn turned_whole(faces: &[(V,V)],edges: &[(V,V,[usize;2])],c: V,axis: V,eps: f64,
     let mut heights: Vec<f64> = edges.iter().flat_map(|&(p,q,_)| [height(p),height(q)]).collect();
     heights.sort_by(f64::total_cmp);
     heights.dedup_by(|x,y| (*x-*y).abs() <= eps);
-    if heights.len() < 2 { return Err(Unbuilt::Failed("the tool has no height along the axis".into())) }
+    if heights.len() < 2 { return Err(Unbuilt::failed("the tool has no height along the axis")) }
     // each edge's meridian (a line along the axis: a cylinder, its lean none)
     let meridians: Vec<(f64,f64,f64)> = edges.iter().map(|&(p,q,_)| {
         let e = unit(sub(q,p));
@@ -2612,7 +2655,7 @@ fn turned_whole(faces: &[(V,V)],edges: &[(V,V,[usize;2])],c: V,axis: V,eps: f64,
                 [dot(r,f.x),dot(r,f.y)]
             };
             let far = cut.iter().copied().max_by(|&i,&j| rho(Reach::Edge(i),z).total_cmp(&rho(Reach::Edge(j),z)))
-                .ok_or_else(|| Unbuilt::Failed("a slab of the tool cuts no edge".into()))?;
+                .ok_or_else(|| Unbuilt::failed("a slab of the tool cuts no edge"))?;
             let holds = sides.iter().all(|&(f,_)| { let (al,be) = lines[f].unwrap(); al*z+be <= 0. });
             let near = if holds { Reach::Axis } else {
                 // the nearest feature of the slice: a side where the axis's foot falls within it, else
@@ -2686,7 +2729,7 @@ fn turned_whole(faces: &[(V,V)],edges: &[(V,V,[usize;2])],c: V,axis: V,eps: f64,
 /// edge in the plane `at` maps `(ρ, z)` into: a line where it runs straight (a cylinder's, a cone's,
 /// or its tangents parallel), else one rational quadratic, the conic through its ends, its end
 /// tangents' meeting and its shoulder (the shoulder's weight `u / (1 − u)`).
-pub(super) fn meridian_arc(at: &dyn Fn(f64,f64) -> V,(throat,height,k): (f64,f64,f64),a: [f64;2],b: [f64;2]) -> Result<ProfileEdge,String> {
+pub(super) fn meridian_arc(at: &dyn Fn(f64,f64) -> V,(throat,height,k): (f64,f64,f64),a: [f64;2],b: [f64;2]) -> Result<ProfileEdge,KernelError> {
     let line = ProfileEdge::Line {a:at(a[0],a[1]),b:at(b[0],b[1])};
     if k == 0. || throat <= 1e-12*(1.+a[0].max(b[0])) { return Ok(line) }
     let slope = |z: f64| k*k*(z-height)/radius((throat,height,k),z);
@@ -2700,7 +2743,7 @@ pub(super) fn meridian_arc(at: &dyn Fn(f64,f64) -> V,(throat,height,k): (f64,f64
     let (dr,dz,zr) = (m[0]-mid[0],m[1]-mid[1],mid[1]-height);
     let (qa,qb,qc) = (dr*dr-k*k*dz*dz,2.*(mid[0]*dr-k*k*zr*dz),mid[0]*mid[0]-throat*throat-k*k*zr*zr);
     let Some(u) = crate::util::roots::quadratic(qa,qb,qc).into_iter().find(|u| *u > 0. && *u < 1.) else {
-        return Err("a hyperboloid's meridian has no shoulder between its chord and its tangents".into())
+        return Err(KernelError::failed("a hyperboloid's meridian has no shoulder between its chord and its tangents"))
     };
     let conic = crate::nurbs::BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![at(a[0],a[1]),at(m[0],m[1]),at(b[0],b[1])],vec![1.,u/(1.-u),1.])?;
     Ok(ProfileEdge::Spline(std::sync::Arc::new(conic)))

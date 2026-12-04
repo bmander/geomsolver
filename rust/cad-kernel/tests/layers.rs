@@ -12,8 +12,9 @@ use std::path::{Path,PathBuf};
 
 /// **The layers, lowest first**: a module names only those of its own layer and the ones before it.
 const LAYERS: &[(&str,&[&str])] = &[
-    // the numerical ground: elementary functions, vectors, intervals, roots, linear algebra
-    ("numerics",&["util"]),
+    // the numerical ground: elementary functions, vectors, intervals, roots, linear algebra; and the
+    // one error every layer refuses by
+    ("numerics",&["util","error"]),
     // curves and surfaces, and what a curve or surface is defined by
     ("geometry",&["geom","nurbs","affine","enclose","plane2","planar","cubic","turned","slid","trochoid",
         "traced","parallel","family","trajectory"]),

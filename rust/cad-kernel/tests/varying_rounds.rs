@@ -80,12 +80,12 @@ fn a_half_cylinders_rim_rounded_by_a_radius_growing_round_it_is_its_sections() {
 fn a_radius_of_no_size_a_closed_rim_and_a_crease_off_the_run_are_refused() {
     let cube = block([0.;3],[10.;3]);
     let e = roll_varying(&cube,[10.,10.,5.],&|p| p[2]/10.,tolerance(cube.size())).unwrap_err();
-    assert!(e.contains("radius of no size"),"{e}");
+    assert!(e.msg.contains("radius of no size"),"{e}");
     let rod = prism(&disc([0.;3],[0.,0.,1.],5.),0.,6.).unwrap();
     let e = roll_varying(&rod,[0.,5.,6.],&|_| 1.,tolerance(rod.size())).unwrap_err();
-    assert!(e.contains("closes on itself"),"{e}");
+    assert!(e.msg.contains("closes on itself"),"{e}");
     let e = roll_varying_creased(&cube,[10.,10.,5.],&|_| 1.,&[[10.,9.,5.]],tolerance(cube.size())).unwrap_err();
-    assert!(e.contains("off its run"),"{e}");
+    assert!(e.msg.contains("off its run"),"{e}");
 }
 
 /// **A pocket's floor round eased through corners tighter than it** (#1065's item 3, brep-bench's

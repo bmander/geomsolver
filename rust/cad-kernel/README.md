@@ -48,8 +48,11 @@ it to crates.io; what changes in each release is in [CHANGELOG.md](CHANGELOG.md)
   fault (`Refusal`); its units and stated uncertainty are read, its tolerances measured. A
   solid a mapped item places is read moved; an assembly's product structure is refused, not read
   yet.
-- **Errors** carry a kind (`NotManifold`, `Open`, `Refused`, …). A caller can act on the kind
-  without parsing the message.
+- **One error**, `KernelError`, from the innermost refusal to the door: its kind (`NotManifold`,
+  `Open`, `Refused`, `Unproved`, `Stopped`, `Failed`), what it says, a witness where there is one
+  (a point, a parameter, the box a search could not settle), what it is about (a face, an edge, an
+  entity of a file, a node of the recipe) and the phase it stopped in. A caller can act on all of
+  it without parsing the message.
 - **Determinism:** the elementary functions are the crate's own (its own `fmath`), so the same input
   gives the same bits on every target.
 

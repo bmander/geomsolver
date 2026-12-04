@@ -23,7 +23,7 @@ fn rectangle(a: f64,b: f64) -> Profile {
 fn bar(a: f64,b: f64) -> Result<Brep,String> {
     let sharp = drafted(&rectangle(a,b),0.,HEIGHT,DRAFT.to_radians())?;
     let edges: Vec<usize> = (0..sharp.edges.len()).collect();
-    rounded(&sharp,&edges,ROUND,tolerance(sharp.size()))
+    rounded(&sharp,&edges,ROUND,tolerance(sharp.size())).map_err(String::from)
 }
 
 fn main() -> Result<(),String> {

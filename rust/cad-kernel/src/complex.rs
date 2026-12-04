@@ -17,6 +17,7 @@
 //! boundary touches itself along an edge (kept cells meeting there across unkept ones), each kept
 //! wedge's two faces take an edge of their own, so the result is a valid boundary, and it says so
 //! (`Touch`); where it touches itself at a point, it says that too.
+use crate::KernelError;
 use super::geom::{Surface,V};
 use super::query::{Located,Place};
 use super::topo::{reverse_loop,Brep,EdgeCurve,Face};
@@ -140,7 +141,7 @@ pub struct Complex {
     pub inner: Vec<V>,
     /// The cells the shells bound, found the first time they are asked for: a shell's volume and
     /// which shell holds a void are measured, which a Boolean selecting by shells never asks.
-    cells: std::sync::OnceLock<Result<Cells,String>>,
+    cells: std::sync::OnceLock<Result<Cells,KernelError>>,
 }
 
 /// Where a boundary selected from a complex touches itself.
@@ -208,7 +209,7 @@ impl Complex {
     /// origins as `origins` says (one per face), the uses round each edge ordered and the sides
     /// joined into cells, to `tol`. Refused where two faces round an edge cannot be ordered (they
     /// coincide there, which the caller should have merged into one face).
-    pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: f64) -> Result<Complex,String> {
+    pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: f64) -> Result<Complex,KernelError> {
         assert_eq!(origins.len(),b.faces.len(),"one list of origins a face");
         let (shell_sides,shells,radial) = Complex::ordered(&b,tol)?;
         let met = vec![false;b.edges.len()];
@@ -217,7 +218,7 @@ impl Complex {
 
     /// `new`'s work: each face's two shells, the shells, and each edge's uses in order round it.
     #[allow(clippy::type_complexity)]
-    fn ordered(b: &Brep,tol: f64) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>),String> {
+    fn ordered(b: &Brep,tol: f64) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>),KernelError> {
         let nf = b.faces.len();
         // a step into each face, where two faces tangent along an edge have parted by their
         // curvatures' difference times its square: far past the tolerance, well inside the scale
@@ -259,9 +260,9 @@ impl Complex {
             // that far off the face turns its way by as much as the step is short (a boss a micron
             // wider than a plate's lobe it is one surface with, its wall read 0.12 rad off its way
             // sixty-four tolerances in, ordered across the blend it touches)
-            let read = |at: f64| -> Result<(V,V,Vec<(f64,f64,usize,V,V,[f64;2])>),String> {
+            let read = |at: f64| -> Result<(V,V,Vec<(f64,f64,usize,V,V,[f64;2])>),KernelError> {
                 let tm = edge.t[0]+(edge.t[1]-edge.t[0])*at;
-                let t = normalised(curve.tangent(tm)).ok_or_else(|| format!("edge {e} has no direction"))?;
+                let t = normalised(curve.tangent(tm)).ok_or_else(|| KernelError::failed(format!("edge {e} has no direction")))?;
                 let m = curve.point(tm);
                 let (b1,b2) = crate::util::space::across(t);
                 let mut round: Vec<(f64,f64,usize,V,V,[f64;2])> = Vec::with_capacity(uses[e].len());
@@ -269,7 +270,7 @@ impl Complex {
                     let f = &b.faces[fi];
                     let co = &f.loops[li][ci];
                     let uv = co.pcurve.at(tm,edge,&f.surface,&b.vertices);
-                    let n = outward(f,uv).ok_or_else(|| format!("edge {e}: a {} with no normal at {m:?}",f.surface.kind()))?;
+                    let n = outward(f,uv).ok_or_else(|| KernelError::failed(format!("edge {e}: a {} with no normal at {m:?}",f.surface.kind())))?;
                     let walk = if co.reversed { scale(t,-1.) } else { t };
                     let d = cross(n,walk);
                     let d = sub(d,scale(t,dot(d,t)));
@@ -316,7 +317,7 @@ impl Complex {
                 g <= tie_between(radii[x.2],radii[y.2],tol) || turned_back(g,wrapped(y.1-x.1),step,tol)
             };
             let Some(s) = (0..k).find(|&i| !tied(&round[i],&round[(i+1)%k])) else {
-                return Err(format!("edge {e} near {m:?}: every face round it is tangent to every other"))
+                return Err(KernelError::failed(format!("edge {e} near {m:?}: every face round it is tangent to every other")))
             };
             // start after a gap wider than `TANGENT`, so no run is cut by the wrap
             round.rotate_left((s+1)%k);
@@ -366,8 +367,8 @@ impl Complex {
                         if (wrapped(w[1].1-base)-wrapped(w[0].1-base)).abs() <= 1e-9 {
                             let (f,g) = (uses[e][w[0].2].0,uses[e][w[1].2].0);
                             if f != g {
-                                return Err(format!("edge {e} near {m:?}: faces {f} and {g} (a {} and a {}) coincide along it",
-                                    b.faces[f].surface.kind(),b.faces[g].surface.kind()))
+                                return Err(KernelError::failed(format!("edge {e} near {m:?}: faces {f} and {g} (a {} and a {}) coincide along it",
+                                    b.faces[f].surface.kind(),b.faces[g].surface.kind())))
                             }
                         }
                     }
@@ -438,7 +439,7 @@ impl Complex {
     /// **The cells the shells bound**, found once: each shell wound positively (its faces turned
     /// out of it bound a positive volume) the outer shell of a bounded cell; each other the boundary
     /// of a void in the smallest such holding a point of it, or of the unbounded cell, `0`.
-    fn cells_found(&self) -> Result<&Cells,String> {
+    fn cells_found(&self) -> Result<&Cells,KernelError> {
         self.cells.get_or_init(|| {
             let size = self.b.size().max(self.tol);
             let shells: Vec<Brep> = (0..self.shells.len()).map(|k| self.shell(k)).collect();
@@ -497,49 +498,49 @@ impl Complex {
     }
 
     /// The cells (`0` the unbounded one), each its shells and volume.
-    pub fn cells(&self) -> Result<&[Cell],String> { Ok(&self.cells_found()?.cells) }
+    pub fn cells(&self) -> Result<&[Cell],KernelError> { Ok(&self.cells_found()?.cells) }
 
     /// The cell shell `k` bounds.
-    pub fn cell_of_shell(&self,k: usize) -> Result<usize,String> { Ok(self.cells_found()?.of_shell[k]) }
+    pub fn cell_of_shell(&self,k: usize) -> Result<usize,KernelError> { Ok(self.cells_found()?.of_shell[k]) }
 
     /// Face `f`'s two cells: behind it, then in front of it.
-    pub(crate) fn sides(&self,f: usize) -> Result<[usize;2],String> {
+    pub(crate) fn sides(&self,f: usize) -> Result<[usize;2],KernelError> {
         let c = self.cells_found()?;
         Ok(self.shell_sides[f].map(|k| c.of_shell[k]))
     }
 
     /// **The complex one boundary parts space into** (a solid's, a manifold or not): its faces as
     /// they are, each its own origin (operand 0).
-    pub fn of(b: &Brep,tol: f64) -> Result<Complex,String> {
+    pub fn of(b: &Brep,tol: f64) -> Result<Complex,KernelError> {
         let origins = (0..b.faces.len()).map(|face| vec![Origin {operand:0,face,alike:true}]).collect();
         Complex::new(b.clone(),origins,tol)
     }
 
     /// The bounded cells' indices.
-    pub fn bounded(&self) -> Result<std::ops::Range<usize>,String> { Ok(1..self.cells()?.len()) }
+    pub fn bounded(&self) -> Result<std::ops::Range<usize>,KernelError> { Ok(1..self.cells()?.len()) }
 
     /// **Everything the complex promises, checked**: every loop closed; every non-degenerate edge
     /// used by some face; each wedge round an edge one shell, bounded by the sides facing it; every
     /// shell's boundary closed — each edge it uses used as often along as against by its sides;
     /// every bounded cell's volume positive; and the bounded cells filling, together, what the
     /// unbounded cell's shells enclose (to `tol`, a length, over their area).
-    pub fn check(&self,tol: f64) -> Result<(),String> {
+    pub fn check(&self,tol: f64) -> Result<(),KernelError> {
         let b = &self.b;
         for (fi,f) in b.faces.iter().enumerate() {
-            if f.loops.is_empty() { return Err(format!("face {fi} has no loop")) }
+            if f.loops.is_empty() { return Err(KernelError::failed(format!("face {fi} has no loop"))) }
             for (li,l) in f.loops.iter().enumerate() {
                 for (k,c) in l.iter().enumerate() {
-                    if b.ends(c)[1] != b.ends(&l[(k+1)%l.len()])[0] { return Err(format!("face {fi}: loop {li} breaks after use {k}")) }
+                    if b.ends(c)[1] != b.ends(&l[(k+1)%l.len()])[0] { return Err(KernelError::failed(format!("face {fi}: loop {li} breaks after use {k}"))) }
                 }
             }
         }
         let mut used = vec![false;b.edges.len()];
         for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge as usize] = true; }
-        if let Some(e) = (0..b.edges.len()).find(|&e| !used[e]) { return Err(format!("edge {e} bounds no face")) }
+        if let Some(e) = (0..b.edges.len()).find(|&e| !used[e]) { return Err(KernelError::failed(format!("edge {e} bounds no face"))) }
         for (e,round) in self.radial.iter().enumerate() {
             for (i,u) in round.iter().enumerate() {
                 let next = &round[(i+1)%round.len()];
-                if u.ahead != next.behind { return Err(format!("edge {e}: the wedge after use {i} is two shells")) }
+                if u.ahead != next.behind { return Err(KernelError::failed(format!("edge {e}: the wedge after use {i} is two shells"))) }
             }
         }
         for (k,shell) in self.shells.iter().enumerate() {
@@ -552,27 +553,27 @@ impl Complex {
                 }
             }
             if let Some((e,n)) = count.iter().find(|(_,n)| n.0 != n.1) {
-                return Err(format!("shell {k}: its boundary is open at edge {e}, used {} times along and {} against",n.0,n.1))
+                return Err(KernelError::failed(format!("shell {k}: its boundary is open at edge {e}, used {} times along and {} against",n.0,n.1)))
             }
         }
         let found = self.cells_found()?;
         for (ci,cell) in found.cells.iter().enumerate().skip(1) {
-            if !(cell.volume > 0.) { return Err(format!("cell {ci} has volume {:e}",cell.volume)) }
+            if !(cell.volume > 0.) { return Err(KernelError::failed(format!("cell {ci} has volume {:e}",cell.volume))) }
         }
         let filled: f64 = found.cells[1..].iter().map(|c| c.volume).sum();
         let enclosed: f64 = -found.cells[0].shells.iter().map(|&k| found.volumes[k]).sum::<f64>();
         let area: f64 = b.faces.iter().map(|f| super::props::area(b,f)).sum();
         if (filled-enclosed).abs() > 1e-9*enclosed.abs()+tol*area {
-            return Err(format!("the bounded cells fill {filled:e}, their outer boundary encloses {enclosed:e}"))
+            return Err(KernelError::failed(format!("the bounded cells fill {filled:e}, their outer boundary encloses {enclosed:e}")))
         }
         Ok(())
     }
 
     /// The cell a point lies in: the smallest bounded cell whose outer shell holds it and none of
-    /// whose voids does, else the unbounded one (`None` where it lies on the complex's faces, or
-    /// the cells could not be found).
-    pub fn cell_at(&self,p: V) -> Option<usize> {
-        let cells = self.cells().ok()?;
+    /// whose voids does, else the unbounded one (`None` where it lies on the complex's faces; the
+    /// cells' refusal where they could not be found, #1080).
+    pub fn cell_at(&self,p: V) -> Result<Option<usize>,KernelError> {
+        let cells = self.cells()?;
         let place = |k: usize,turn: bool| {
             let sides: Vec<(usize,bool)> = self.shells[k].iter().map(|&(f,front)| (f,front != turn)).collect();
             Located::owned(self.boundary_of(&sides),self.tol).solid_place(p)
@@ -580,30 +581,30 @@ impl Complex {
         let mut best: Option<(f64,usize)> = None;
         for (c,cell) in cells.iter().enumerate().skip(1) {
             match place(cell.shells[0],false) {
-                Place::On => return None,
+                Place::On => return Ok(None),
                 Place::Out => continue,
                 Place::In => {}
             }
             let mut inside = true;
             // a void's sides face into the cell; turned, they bound the void
             for &void in &cell.shells[1..] {
-                match place(void,true) { Place::On => return None,Place::In => { inside = false; break }
+                match place(void,true) { Place::On => return Ok(None),Place::In => { inside = false; break }
                     Place::Out => {} }
             }
             if inside && best.is_none_or(|(v,_)| cell.volume < v) { best = Some((cell.volume,c)); }
         }
-        Some(best.map_or(0,|(_,c)| c))
+        Ok(Some(best.map_or(0,|(_,c)| c)))
     }
 
     /// **The boundary between the cells `keep` keeps and the rest** (the module's account), the
     /// cells found first (`cells`).
-    pub fn select(&self,keep: &dyn Fn(usize) -> bool) -> Result<Selected,String> {
+    pub fn select(&self,keep: &dyn Fn(usize) -> bool) -> Result<Selected,KernelError> {
         let found = self.cells_found()?;
         Ok(self.select_shells(&|k| keep(found.of_shell[k])))
     }
 
     /// `select`'s faces before they are assembled (`select_parts`), the cells `keep` keeps.
-    pub(crate) fn select_cells(&self,keep: &dyn Fn(usize) -> bool) -> Result<Parts,String> {
+    pub(crate) fn select_cells(&self,keep: &dyn Fn(usize) -> bool) -> Result<Parts,KernelError> {
         let found = self.cells_found()?;
         Ok(self.select_parts(&|k| keep(found.of_shell[k])))
     }
@@ -669,14 +670,14 @@ impl Complex {
 
 
     /// A point deep inside bounded cell `c`: the deepest of its points `inside_points` reads.
-    pub fn inside(&self,c: usize) -> Result<Option<V>,String> { Ok(self.inside_points(c,1)?.first().copied()) }
+    pub fn inside(&self,c: usize) -> Result<Option<V>,KernelError> { Ok(self.inside_points(c,1)?.first().copied()) }
 
     /// **Points inside bounded cell `c`**, the deepest first: its solid's interior points
     /// (`query::interior`, read off its mesh); and where its boundary cannot be meshed — a cell
     /// thinner than the mesh's bar, a cusp between two surfaces tangent at its end — points of its
     /// faces stepped into it by a quarter of its size, then a quarter of that and so on, each kept
     /// where the cell's own boundary reads it inside.
-    pub fn inside_points(&self,c: usize,capacity: usize) -> Result<Vec<V>,String> {
+    pub fn inside_points(&self,c: usize,capacity: usize) -> Result<Vec<V>,KernelError> {
         let cells = self.cells()?;
         let solid = self.boundary_of(&self.cell_sides(cells,c));
         let located = Located::new(&solid,self.tol);

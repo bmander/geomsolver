@@ -70,6 +70,17 @@ impl Unsound {
     fn edge(ei: usize,msg: String) -> Unsound { Unsound {why:Why::Unsound,face:None,edge:Some(ei),msg} }
 }
 
+/// A boundary that is no solid's, as the kernel's error: its kind as its file's refusal says it
+/// (`Refusal`'s), about the face and the edge that witness it.
+impl From<Unsound> for crate::KernelError {
+    fn from(u: Unsound) -> crate::KernelError {
+        let mut e = crate::KernelError::new(u.why.kind(),u.msg);
+        if let Some(f) = u.face { e = e.of(crate::About::Face(f)) }
+        if let Some(x) = u.edge { e = e.of(crate::About::Edge(x)) }
+        e
+    }
+}
+
 /// The most any tolerance may be of the boundary's size (the diagonal of its box): a gap of a
 /// thousandth of the part is a shape the file draws, not a tolerance it keeps.
 pub const LOOSE: f64 = 1e-3;

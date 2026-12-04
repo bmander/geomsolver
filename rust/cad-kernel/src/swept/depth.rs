@@ -77,8 +77,8 @@ fn least(f: &dyn Fn(f64) -> f64,mut lo: f64,mut hi: f64) -> f64 {
 /// on each side while `d` climbs, its end (the greatest) settled by golden sections, and the least
 /// of `d` past both ends settled the same way about the least sample.
 pub fn cover(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],x: V,own: f64,off: f64,within: f64) -> Result<Reading,Unbuilt> {
-    let domain = crate::util::interval::Interval::new(a,b).map_err(|_| Unbuilt::Failed("a roll with no extent".into()))?;
-    let speed = path.inverse_point_speed_bound(x,domain).map_err(|_| Unbuilt::Failed("a point's speed under the motion unbounded".into()))?;
+    let domain = crate::util::interval::Interval::new(a,b).map_err(|_| Unbuilt::failed("a roll with no extent"))?;
+    let speed = path.inverse_point_speed_bound(x,domain).map_err(|_| Unbuilt::failed("a point's speed under the motion unbounded"))?;
     let most = if speed > 0. { 0.25*ring.thickness/speed } else { b-a };
     let first = HALF_READ*(b-a);
     let d = |t: f64| depth_at(ring,path,x,t).map_or(f64::INFINITY,|r| r.0);
@@ -147,7 +147,7 @@ pub fn cover(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],x: V,own: f64,off: f64
         if best.is_none_or(|b| v < b.1) { best = Some((t,v,r)) }
     }
     let Some((t,_,r)) = best else { return Ok(Reading::Alone) };
-    let Some((depth,point,piece)) = r.or_else(|| depth_at(ring,path,x,t)) else { return Err(Unbuilt::Failed("a pose not read".into())) };
+    let Some((depth,point,piece)) = r.or_else(|| depth_at(ring,path,x,t)) else { return Err(Unbuilt::failed("a pose not read")) };
     Ok(Reading::Far(Cover {depth,at:t,point,piece}))
 }
 
@@ -541,9 +541,9 @@ pub fn seams(ring: &Ring,path: &Trajectory,roll: [f64;2],label: Label,rect: crat
     -> Result<Vec<Seam>,Unbuilt> {
     let field = Covered {ring,path,roll,label,within};
     let q = crate::zero_set::Question {rect,edges:&[],seeds,tol:within,feature};
-    let traced = crate::zero_set::trace(&field,&q).map_err(|why| Unbuilt::Failed(format!("the cover's boundary on a sheet: {why}")))?;
+    let traced = crate::zero_set::trace(&field,&q).map_err(|why| Unbuilt::Failed(why.saying(|why| format!("the cover's boundary on a sheet: {why}"))))?;
     if let Some(cell) = traced.search.unresolved.first() {
-        return Err(Unbuilt::Failed(format!("the cover's boundary on a sheet: the cell {cell:?} of its (θ, t) not resolved")))
+        return Err(Unbuilt::failed(format!("the cover's boundary on a sheet: the cell {cell:?} of its (θ, t) not resolved")))
     }
     seamed(&field,&traced,within,feature)
 }
@@ -557,7 +557,7 @@ pub fn seams_through(ring: &Ring,path: &Trajectory,roll: [f64;2],label: Label,re
     -> Result<Vec<Seam>,Unbuilt> {
     let field = Covered {ring,path,roll,label,within};
     let q = crate::zero_set::Question {rect,edges:&[],seeds,tol:within,feature};
-    let traced = crate::zero_set::through(&field,&q).map_err(|why| Unbuilt::Failed(format!("the cover's boundary on a sheet: {why}")))?;
+    let traced = crate::zero_set::through(&field,&q).map_err(|why| Unbuilt::Failed(why.saying(|why| format!("the cover's boundary on a sheet: {why}"))))?;
     seamed(&field,&traced,within,feature)
 }
 
@@ -571,7 +571,7 @@ fn seamed(field: &Covered,traced: &crate::zero_set::Traced<Cover>,within: f64,fe
         let (uvs,ats) = refined(field,&p.uv,&p.at)?;
         let mut sheet = Vec::with_capacity(uvs.len());
         for &uv in &uvs {
-            let Some(sg) = field.sigma(uv) else { return Err(Unbuilt::Failed(format!("the cover's boundary at {uv:?}: no root of the sheet"))) };
+            let Some(sg) = field.sigma(uv) else { return Err(Unbuilt::failed(format!("the cover's boundary at {uv:?}: no root of the sheet"))) };
             sheet.push((uv[0],uv[1],sg));
         }
         // (each run of points a covering instant inside the roll holds; where it passes to an end
@@ -782,14 +782,14 @@ fn refined(field: &Covered,uv: &[[f64;2]],at: &[Cover]) -> Result<(Vec<[f64;2]>,
             let cp = *ats.last().unwrap();
             let m = [0.5*(p[0]+q[0]),0.5*(p[1]+q[1])];
             let Some((z,cz)) = pulled(m,&cp) else {
-                return Err(Unbuilt::Failed(format!("the cover's boundary on a sheet: the middle {m:?} of a chord not pulled onto it")))
+                return Err(Unbuilt::failed(format!("the cover's boundary on a sheet: the middle {m:?} of a chord not pulled onto it")))
             };
             let (Some(xm),Some(xz)) = (field.point(m),field.point(z)) else {
-                return Err(Unbuilt::Failed(format!("the cover's boundary on a sheet: no point of it at {m:?}")))
+                return Err(Unbuilt::failed(format!("the cover's boundary on a sheet: no point of it at {m:?}")))
             };
             let _ = cq;
             if crate::util::space::distance(xm,xz) <= field.within { uvs.push(q); ats.push(cq); stack.pop(); }
-            else if stack.len() > PULLS*4 { return Err(Unbuilt::Failed(format!("the cover's boundary on a sheet: a chord at {m:?} halved \
+            else if stack.len() > PULLS*4 { return Err(Unbuilt::failed(format!("the cover's boundary on a sheet: a chord at {m:?} halved \
                 {} times and still off it",PULLS*4))) }
             else { stack.push((z,cz)) }
         }
@@ -818,7 +818,7 @@ impl<'a> Sampled<'a> {
     pub fn new(ring: &'a Ring,path: &'a Trajectory,roll: [f64;2],n: usize) -> Result<Sampled<'a>,Unbuilt> {
         let ts: Vec<f64> = (0..=n).map(|i| roll[0]+(roll[1]-roll[0])*i as f64/n as f64).collect();
         let inv = ts.iter().map(|&t| path.pose(t).map(Pose::inverse)).collect::<Result<Vec<_>,_>>()
-            .map_err(|e| Unbuilt::Failed(format!("a pose for depth: {e}")))?;
+            .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("a pose for depth: {e}"))))?;
         Ok(Sampled {ring,path,roll,ts,inv})
     }
 
@@ -951,7 +951,7 @@ impl Sampled<'_> {
             let (Some(p),Some(m)) = (at(e),at(0.5*(last.e+e))) else { break };
             if distance(crate::util::space::lerp(last.x,p.x,0.5),m.x) > tol {
                 step *= 0.5;
-                if last.e+step == last.e { return Err(Unbuilt::Failed("a seam of the depth trim not traced: its step no longer halves".into())) }
+                if last.e+step == last.e { return Err(Unbuilt::failed("a seam of the depth trim not traced: its step no longer halves")) }
                 continue
             }
             out.push(m);

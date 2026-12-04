@@ -1551,7 +1551,7 @@ fn a_failed_builds_arrangement_is_dumped_replayed_and_reduced() {
     let replayed = loaded.replay(&[0,1,2]).unwrap();
     assert_eq!(replayed.cells().unwrap().len(),direct.cells().unwrap().len());
     // a failure that needs the ramp and the torus both: reduced to those two
-    let fails = |r: &Result<cad_kernel::complex::Complex,String>| r.as_ref().is_ok_and(|c| {
+    let fails = |r: &Result<cad_kernel::complex::Complex,cad_kernel::KernelError>| r.as_ref().is_ok_and(|c| {
         let names: std::collections::BTreeSet<usize> = c.origins.iter().flatten().map(|o| o.operand).collect();
         let kinds: std::collections::BTreeSet<&str> = c.b.faces.iter().map(|f| f.surface.kind()).collect();
         names.len() > 1 && kinds.contains("blend") && kinds.contains("torus")

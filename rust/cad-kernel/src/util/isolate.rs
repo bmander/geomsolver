@@ -78,6 +78,19 @@ pub enum GaveUp {
     Unsettled { at: Vec<[f64;2]> },
 }
 
+/// A search given up, as the kernel's error: unproved (`Kind::Unproved`), the box it could not
+/// settle its witness; or stopped with its build (`Kind::Stopped`).
+impl From<GaveUp> for crate::error::KernelError {
+    fn from(g: GaveUp) -> crate::error::KernelError {
+        use crate::error::{KernelError,Kind,Witness};
+        match g {
+            GaveUp::Most => KernelError::new(Kind::Unproved,"the search read more boxes than any search may"),
+            GaveUp::Stopped => KernelError::new(Kind::Stopped,"the search was stopped by its build's budget"),
+            GaveUp::Unsettled {at} => KernelError::new(Kind::Unproved,"the search could not settle a box").at(Witness::Box(at)),
+        }
+    }
+}
+
 /// One more stretch or box read: `read` of them so far, the search giving up past `MOST` or under
 /// a stopped build, told where (`at`) should it stop there.
 fn read_at(read: &mut usize,stage: super::meter::Stage,at: &dyn Fn() -> ([f64;3],String)) -> Result<(),GaveUp> {

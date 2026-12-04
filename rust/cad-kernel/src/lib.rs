@@ -27,6 +27,7 @@
 //! knows the solver or Solvent; the compiler holds that line.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments, clippy::type_complexity)]
 #[doc(hidden)] pub mod util;
+#[doc(hidden)] pub mod error;
 #[doc(hidden)] pub mod geom;
 #[doc(hidden)] pub mod affine;
 #[doc(hidden)] pub mod mesh;
@@ -80,6 +81,8 @@ pub(crate) mod traced;
 // ---- The public surface (#1078): what a stranger builds on, named from the root ----------------
 // A line added here is a public item added; `api.txt` lists them all, and CI holds the two equal.
 
+// the one error, from the innermost refusal to the door (#1080)
+#[doc(inline)] pub use error::{About,KernelError,Kind,Witness};
 // the B-rep and its parts
 #[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
 // geometry: frames, motions, surfaces and curves, splines, affine images
@@ -150,44 +153,6 @@ pub mod plane {
 }
 
 use std::sync::OnceLock;
-
-/// What a kernel error is, where a caller acts on it rather than only saying it.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Kind {
-    /// A boundary that is no manifold: an edge used as often along as against, more than once
-    /// (`topo::Brep::check`), as where two pieces of material touch along it.
-    NotManifold,
-    /// A boundary that does not close: an edge used more often one way than the other, or by no
-    /// face (`topo::Brep::check`), where a face is missing — never what two bodies touching leave, so
-    /// the kernel's own failure.
-    Open,
-    /// A recipe of another kind than a route builds (`recipe::Recipe::meridian`,
-    /// `section::Sectioned`): its caller builds it another way.
-    Refused,
-    /// Anything else this kernel could not do.
-    Failed,
-}
-
-/// An error of this kernel: what kind it is, and what it says. Said, it is its message alone, and
-/// a caller wanting a `String` takes that (`From`).
-#[derive(Clone,Debug,PartialEq)]
-pub struct KernelError { pub kind: Kind,pub msg: String }
-
-impl KernelError {
-    pub fn new(kind: Kind,msg: impl Into<String>) -> KernelError { KernelError {kind,msg:msg.into()} }
-    /// The same error saying `f` of what it said, its kind kept.
-    pub(crate) fn saying(self,f: impl FnOnce(&str) -> String) -> KernelError { KernelError {msg:f(&self.msg),..self} }
-}
-
-impl std::fmt::Display for KernelError {
-    fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(&self.msg) }
-}
-
-impl std::error::Error for KernelError {}
-
-impl From<String> for KernelError { fn from(msg: String) -> KernelError { KernelError {kind:Kind::Failed,msg} } }
-impl From<&str> for KernelError { fn from(msg: &str) -> KernelError { KernelError {kind:Kind::Failed,msg:msg.into()} } }
-impl From<KernelError> for String { fn from(e: KernelError) -> String { e.msg } }
 
 /// `SOLVENT_BREP_DEBUG` is set: the kernel narrates its Booleans and traces (read once).
 pub(crate) fn debug() -> bool {

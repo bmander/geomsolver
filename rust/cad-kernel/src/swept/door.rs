@@ -57,10 +57,10 @@ pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Bre
 /// The door's bar for `tool` (`bar`), refused by what is cheap and reads nothing else: a tool with
 /// no face, a roll that is not finite, a tool too small to bar.
 pub(crate) fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
-    if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::Failed("the roll is not finite".into())) }
+    if tool.faces.is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
+    if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::failed("the roll is not finite")) }
     let bar = bar(tool);
-    if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::Failed("the membership bar is not a length".into())) }
+    if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::failed("the membership bar is not a length")) }
     Ok(bar)
 }
 

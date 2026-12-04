@@ -55,6 +55,7 @@
 //! The walk is the kernel's (#721 F2b): it reads the tool as a `Tool` and the motion as a
 //! `Trajectory` (`Sweep`), and refuses by the class's `Row` with a witness, which the solver says
 //! in its admission's words.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::surface::RevolvedSurface;
@@ -839,7 +840,7 @@ impl Characteristic {
     }
 
     /// The point of the characteristic at `s` (0 to `nodes.len() - 1`) on the tool, and its normal.
-    pub fn at(&self,s: f64) -> Result<(V,V),String> {
+    pub fn at(&self,s: f64) -> Result<(V,V),KernelError> {
         let last = self.nodes.len()-1;
         let s = s.clamp(0.,last as f64);
         let j = (s.ceil() as usize).max(1).min(last);
@@ -855,10 +856,10 @@ impl Characteristic {
         // amplitude turns, positions do not jump
         let guess = crate::util::space::lerp(a.position,b.position,f);
         let Ring::Roots(roots) = ring(&self.pieces[b.patch],u,self.motion,self.tolerance,&|p,n| outward(&*self.tool,p,n),&|_| None) else {
-            return Err(format!("the characteristic on {} has no regular ring at {u:.6}",self.pieces[b.patch].named()))
+            return Err(KernelError::failed(format!("the characteristic on {} has no regular ring at {u:.6}",self.pieces[b.patch].named())))
         };
         roots.iter().min_by(|x,y| distance(x.position,guess).total_cmp(&distance(y.position,guess)))
-            .map(|r| (r.position,r.normal)).ok_or_else(|| format!("the characteristic on {} has no point at {u:.6}",self.pieces[b.patch].named()))
+            .map(|r| (r.position,r.normal)).ok_or_else(|| KernelError::failed(format!("the characteristic on {} has no point at {u:.6}",self.pieces[b.patch].named())))
     }
 
     /// The convex corners whose fans the characteristic runs round, each as a message names it.
@@ -962,7 +963,7 @@ impl Characteristic {
     /// turned with it: the sheet's section there, which is as smooth as the sheet is. (The
     /// characteristic itself is not: where the tool's profile changes curvature its direction
     /// jumps, by a step along the motion's path, which the sweep does not see.)
-    pub(crate) fn on_section(&self,s: f64,station: f64) -> Result<(V,V),String> {
+    pub(crate) fn on_section(&self,s: f64,station: f64) -> Result<(V,V),KernelError> {
         let (p,n) = self.at(s)?;
         let t = self.screw.time_to_station(p,station,0.);
         Ok((self.screw.carry(p,t),self.screw.turn(n,t)))
@@ -976,7 +977,7 @@ impl Characteristic {
         let [first,last] = self.reach;
         let station = self.screw.station(self.nodes[first].position);
         let points: Vec<V> = (first..=last).map(|w| self.on_section(w as f64,station).map(|(p,_)| p)).collect::<Result<_,_>>()
-            .map_err(|m| (Row::Motion,m,None))?;
+            .map_err(|m| (Row::Motion,m.msg,None))?;
         let crate::geom::Frame {x:e1,y:e2,..} = crate::geom::Frame::about([0.;3],self.screw.axis);
         let flat: Vec<[f64;2]> = points.iter().map(|&p| if self.screw.is_turn() { [self.screw.radius(p),self.screw.height(p)] }
             else { [dot(p,e1),dot(p,e2)] }).collect();
@@ -1259,7 +1260,7 @@ fn ring(piece: &Piece,u: f64,motion: Motion,tolerance: f64,outward: &dyn Fn(V,V)
         // a flat face's line across it, all in contact (#684 O)
         Piece::Flat(flat) => match &flat.line {
             Ok([a,b]) => Ring::Roots(vec![root(crate::util::space::lerp(*a,*b,u),flat.normal,1.)]),
-            Err(why) => Ring::Degenerate(Unrooted::Unread(why.clone())),
+            Err(why) => Ring::Degenerate(Unrooted::Unread(why.msg.clone())),
         },
         // a ring in contact all round, read round it (#684 X)
         Piece::Round(round) => { let (p,n) = round.at(u); Ring::Roots(vec![root(p,n,1.)]) }
@@ -1679,7 +1680,7 @@ impl Walker<'_> {
         // first that could not be read
         let first = |candidates: &[(usize,f64)]| taken(candidates.iter().map(|&(other,their)| onto(other,their)));
         // the line of flat face `l`, and which of its ends is this point, where one is
-        let flat_end = |l: usize| -> (&Result<[V;2],String>,Option<usize>) {
+        let flat_end = |l: usize| -> (&Result<[V;2],KernelError>,Option<usize>) {
             let Piece::Flat(Flat {line,..}) = &pieces[l] else { unreachable!("a flat face's piece") };
             (line,line.as_ref().ok().and_then(|ends| ends.iter().position(|&p| near(p))))
         };
@@ -1688,7 +1689,7 @@ impl Walker<'_> {
         // sections, so elsewhere the class does not cross it
         let onto_flat = |l: usize| -> Step {
             let (line,end) = flat_end(l);
-            if let Err(why) = line { return Step::End(why.clone()) }
+            if let Err(why) = line { return Step::End(why.msg.clone()) }
             let Some(end) = end else {
                 return Step::End(format!("meets {} away from where it stands least or most across the motion's sections, where \
                     the class does not cross it",pieces[l].named()))
@@ -1984,7 +1985,7 @@ fn arm(stations: &[Vec<f64>],rings: &[Vec<Ring>],round: &Round,end: usize,dir: i
 /// there is no such line, `line` says why: a ring, its hole across it; a revolution only partway
 /// round; a face a turn's axis passes through.
 #[derive(Clone,Debug)]
-struct Flat { patch: usize,named: String,line: Result<[V;2],String>,normal: V,
+struct Flat { patch: usize,named: String,line: Result<[V;2],KernelError>,normal: V,
     /// Side-chart corners at the line's endpoints, retained by `side_line`.
     /// An endpoint in the interior of an edge, or on a disc, has no vertex.
     vertices: [Option<[usize;3]>;2] }
@@ -2443,13 +2444,13 @@ fn revolved_flat(k: usize,s: &RevolvedSurface,tool: &dyn Material,motion: Motion
     let middle = s.at(0.5,v0+(v1-v0)*0.5).ok()?.position;
     let normal = outward(tool,middle,axis);
     let radius = radii[0].max(radii[1]);
-    let line = if !whole { Err("is kept in its own plane but turned only partway round, which the class does not read across".into()) }
-        else if radii[0].min(radii[1]) > 1e-9*radius { Err("is a ring kept in its own plane, the line across it crossing its hole, \
-            which the class does not read across".into()) }
+    let line = if !whole { Err(KernelError::failed("is kept in its own plane but turned only partway round, which the class does not read across")) }
+        else if radii[0].min(radii[1]) > 1e-9*radius { Err(KernelError::failed("is a ring kept in its own plane, the line across it crossing its hole, \
+            which the class does not read across")) }
         else {
             let w = if screw.is_turn() { let q = sub(centre,screw.origin); sub(q,scale(screw.axis,dot(q,screw.axis))) }
                 else { cross(screw.axis,normal) };
-            if screw.is_turn() && !(norm(w) > radius*(1.+1e-9)) { Err(THROUGH.into()) } else {
+            if screw.is_turn() && !(norm(w) > radius*(1.+1e-9)) { Err(KernelError::failed(THROUGH)) } else {
                 let w = scale(crate::util::space::unit(w),radius);
                 Ok([sub(centre,w),crate::util::space::add(centre,w)])
             }
@@ -2462,7 +2463,7 @@ fn revolved_flat(k: usize,s: &RevolvedSurface,tool: &dyn Material,motion: Motion
 /// (on one of its edges, the axis passing outside it) to its corner farthest, or from its corner
 /// least across a slide to its corner most. Every point between is on the side (it is convex),
 /// and the line's distance from the axis only grows along it.
-fn side_line(screw: &Screw,n: V,q: [V;4]) -> Result<([V;2],[Option<usize>;2]),String> {
+fn side_line(screw: &Screw,n: V,q: [V;4]) -> Result<([V;2],[Option<usize>;2]),KernelError> {
     let at = |p: V| across(screw,n,p);
     let far = (0..4).fold(0,|a,b| if at(q[b]) > at(q[a]) { b } else { a });
     if !screw.is_turn() {
@@ -2472,7 +2473,7 @@ fn side_line(screw: &Screw,n: V,q: [V;4]) -> Result<([V;2],[Option<usize>;2]),St
     // the axis's foot in the side's plane, outside the side
     let foot = crate::util::space::add(screw.origin,scale(screw.axis,screw.height(q[0])));
     let sides: Vec<f64> = (0..4).map(|k| dot(cross(sub(q[(k+1)%4],q[k]),sub(foot,q[k])),n)).collect();
-    if sides.iter().all(|&x| x >= 0.) || sides.iter().all(|&x| x <= 0.) { return Err(THROUGH.into()) }
+    if sides.iter().all(|&x| x >= 0.) || sides.iter().all(|&x| x <= 0.) { return Err(KernelError::failed(THROUGH)) }
     let nearest = (0..4).map(|k| {
         let next = (k+1)%4;
         let d = sub(q[next],q[k]);
@@ -2624,7 +2625,7 @@ fn prism(contacts: &Sweep,tool: &dyn Material,motion: Motion,screw: &Screw,speed
         Ruling::Side {patch,ref surface,..} if flat.contains(&patch) => {
             let Some((_,_,n)) = r.line(0.5) else { continue };
             let corners = [(0.,0.),(1.,0.),(1.,1.),(0.,1.)].map(|(x,y)| surface.at(x,y).map(|p| p.position));
-            let found = match corners { [Ok(a),Ok(b),Ok(c),Ok(d)] => side_line(screw,n,[a,b,c,d]),_ => Err("is read off its side".into()) };
+            let found = match corners { [Ok(a),Ok(b),Ok(c),Ok(d)] => side_line(screw,n,[a,b,c,d]),_ => Err(KernelError::failed("is read off its side")) };
             let vertices = found.as_ref().map_or([None;2],|(_,ends)| ends.map(|end| end.map(|i| {
                 let [u,v] = [[0,0],[1,0],[1,1],[0,1]][i];
                 [patch,u,v]

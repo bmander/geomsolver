@@ -11,6 +11,7 @@
 //!
 //! What a round or a chamfer *is* is said in `rust/lib/std/rounds.sv`; this builds exactly what
 //! such a set says at a meridian's corner, which `solid::region` checks before it calls it.
+use crate::KernelError;
 use super::planar::{Region, Seg, Step};
 use crate::util::fmath::Det;
 use std::f64::consts::TAU;
@@ -70,13 +71,13 @@ pub type Cut = (f64, f64, Seg);
 
 /// The ball of radius `r` rolled into the corner where `s` arrives and `n` leaves, on side `side`
 /// (+1 the left: inside the material at a convex corner, outside it at a concave one).
-pub(crate) fn ball(s: &Seg, n: &Seg, side: f64, r: f64) -> Result<Cut, String> {
+pub(crate) fn ball(s: &Seg, n: &Seg, side: f64, r: f64) -> Result<Cut,KernelError> {
     let x = s.end();
     let (ts, tn) = (unit(s.tangent(1.0)), unit(n.tangent(0.0)));
-    let off = |c: Carrier, t: P| c.offset(t, x, side * r).ok_or("a face too curved for the ball");
+    let off = |c: Carrier, t: P| c.offset(t, x, side * r).ok_or_else(|| KernelError::failed("a face too curved for the ball"));
     let (cs, cn) = (off(Carrier::of(s), ts)?, off(Carrier::of(n), tn)?);
     let centre = cs.meet(cn).into_iter().min_by(|a, b| dist(*a, x).total_cmp(&dist(*b, x)))
-        .ok_or("the faces' offsets do not meet")?;
+        .ok_or_else(|| KernelError::failed("the faces' offsets do not meet"))?;
     let (fs, fn_) = (Carrier::of(s).foot(centre), Carrier::of(n).foot(centre));
     Ok((s.param(fs), n.param(fn_), arc_between(centre, r, fs, fn_, side)))
 }
@@ -95,16 +96,16 @@ pub fn arc_between(c: P, r: f64, from: P, to: P, side: f64) -> Seg {
 
 /// The flat across the corner where `s` arrives and `n` leaves, its leg on `s` measured by
 /// `legs[0]` and on `n` by `legs[1]`.
-pub fn flat(s: &Seg, n: &Seg, side: f64, legs: [Leg; 2]) -> Result<Cut, String> {
+pub fn flat(s: &Seg, n: &Seg, side: f64, legs: [Leg; 2]) -> Result<Cut,KernelError> {
     let x = s.end();
     let (ts, tn) = (unit(s.tangent(1.0)), unit(n.tangent(0.0)));
     // the leg's end on `on`, by `leg`: of the crossings of `on`'s carrier, the one nearest the
     // corner along `on` (`before`: on the step arriving at the corner)
-    let end = |on: &Seg, other: &Seg, t_other: P, leg: Leg, before: bool| -> Result<f64, String> {
+    let end = |on: &Seg, other: &Seg, t_other: P, leg: Leg, before: bool| -> Result<f64,KernelError> {
         let crossing = match leg {
             Leg::FromEdge(d) => Carrier::Circle { c: x, r: d },
             Leg::FromOther(d) => Carrier::of(other).offset(t_other, x, side * d)
-                .ok_or("a face too curved for the leg")?,
+                .ok_or_else(|| KernelError::failed("a face too curved for the leg"))?,
         };
         Carrier::of(on).meet(crossing).into_iter().map(|p| on.param(p))
             .filter(|&t| if before { t < 1.0 } else { t > 0.0 })
@@ -112,7 +113,7 @@ pub fn flat(s: &Seg, n: &Seg, side: f64, legs: [Leg; 2]) -> Result<Cut, String> 
                 let off = |t: f64| if before { 1.0 - t } else { t };
                 off(*a).total_cmp(&off(*b))
             })
-            .ok_or_else(|| "the leg does not reach the face".to_string())
+            .ok_or_else(|| KernelError::failed("the leg does not reach the face"))
     };
     let t_s = end(s, n, tn, legs[0], true)?;
     let t_n = end(n, s, ts, legs[1], false)?;
@@ -123,7 +124,7 @@ pub fn flat(s: &Seg, n: &Seg, side: f64, legs: [Leg; 2]) -> Result<Cut, String> 
 /// leaves: the points whose distances from the two carriers, each toward side `side`, make
 /// `d_s / legs[1] + d_n / legs[0]` one — through the ends `flat` finds with both legs measured from
 /// the other face (`sum_between`).
-pub(crate) fn sum(s: &Seg, n: &Seg, side: f64, legs: [f64; 2]) -> Result<Cut, String> {
+pub(crate) fn sum(s: &Seg, n: &Seg, side: f64, legs: [f64; 2]) -> Result<Cut,KernelError> {
     let (t_s, t_n, _) = flat(s, n, side, [Leg::FromOther(legs[0]), Leg::FromOther(legs[1])])?;
     let (ds, dn) = (Signed::of(s, side), Signed::of(n, side));
     Ok((t_s, t_n, sum_between(s.point(t_s), n.point(t_n), ds, dn, [legs[1], legs[0]])?))
@@ -171,12 +172,12 @@ impl Signed {
 /// hyperbola's branch where they differ: either the rational quadratic Bézier `conic_between`
 /// makes.  Between circles divided unlike it is a Cartesian oval, a quartic of genus one, which no
 /// rational curve parametrises: refused.
-pub fn sum_between(p0: P, p2: P, a: Signed, b: Signed, over: [f64; 2]) -> Result<Seg, String> {
+pub fn sum_between(p0: P, p2: P, a: Signed, b: Signed, over: [f64; 2]) -> Result<Seg,KernelError> {
     match (a, b) {
         (Signed::Line { .. }, Signed::Line { .. }) => return Ok(Seg::Line { a: p0, b: p2 }),
         (Signed::Circle { .. }, Signed::Circle { .. }) if (over[0] - over[1]).abs() > 1e-12 * over[0].max(over[1]) => {
-            return Err("a flat between two curved faces with unequal legs is a Cartesian oval, which no rational curve \
-                holds".into());
+            return Err(KernelError::failed("a flat between two curved faces with unequal legs is a Cartesian oval, which no rational curve \
+                holds"));
         }
         _ => {}
     }
@@ -188,11 +189,11 @@ pub fn sum_between(p0: P, p2: P, a: Signed, b: Signed, over: [f64; 2]) -> Result
 /// The arc from `p0` to `p2` of the conic where `f` is nothing (`grad` its gradient): the rational
 /// quadratic Bézier over its ends and where their tangents meet, its middle weighed by the point
 /// it passes between the chord's middle and there.
-pub(crate) fn conic_between(p0: P, p2: P, f: &dyn Fn(P) -> f64, grad: &dyn Fn(P) -> P) -> Result<Seg, String> {
+pub(crate) fn conic_between(p0: P, p2: P, f: &dyn Fn(P) -> f64, grad: &dyn Fn(P) -> P) -> Result<Seg,KernelError> {
     let (d0, d2) = (left(grad(p0)), left(grad(p2)));
     let den = cross(d0, d2);
     if den.abs() <= 1e-12 * norm(d0) * norm(d2) {
-        return Err("the flat's tangents at its ends do not meet".into());
+        return Err(KernelError::failed("the flat's tangents at its ends do not meet"));
     }
     let m = add(p0, scale(d0, cross(sub(p2, p0), d2) / den));
     // the shoulder: where the conic crosses the line from the chord's middle toward `m`
@@ -201,7 +202,7 @@ pub(crate) fn conic_between(p0: P, p2: P, f: &dyn Fn(P) -> f64, grad: &dyn Fn(P)
     let along = |u: f64| f(add(mid, scale(v, u)));
     let (f0, f1) = (along(0.0), along(1.0));
     if !(f0 * f1 < 0.0) {
-        return Err("the flat's conic leaves its control triangle".into());
+        return Err(KernelError::failed("the flat's conic leaves its control triangle"));
     }
     let u = crate::util::roots::bracketed_root(|u| Some(along(u)), 0.0, f0, 1.0, f1, 1e-15);
     Ok(Seg::Conic { a: p0, m, b: p2, w: u / (1.0 - u) })
@@ -213,7 +214,7 @@ pub(crate) fn conic_between(p0: P, p2: P, f: &dyn Fn(P) -> f64, grad: &dyn Fn(P)
 /// cut does not fit on a face: its foot past the far end of a step, or two cuts meeting
 /// within one (a face the rounds would consume, #183 X0's finding 9).
 pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
-           cut: &dyn Fn(&Step, &Step, f64) -> Result<Cut, String>) -> Result<Region, String> {
+           cut: &dyn Fn(&Step, &Step, f64) -> Result<Cut,KernelError>) -> Result<Region,KernelError> {
     let mut loops = Vec::new();
     for l in &region.loops {
         let k = l.len();
@@ -228,11 +229,11 @@ pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
                 continue;
             }
             if s.chart.is_some() || n.chart.is_some() {
-                return Err(format!("the corner between faces {} and {} is charted", s.tag, n.tag));
+                return Err(KernelError::failed(format!("the corner between faces {} and {} is charted", s.tag, n.tag)));
             }
             if matches!(s.seg, Seg::Conic { .. }) || matches!(n.seg, Seg::Conic { .. }) {
-                return Err(format!("faces {} and {} meet at a conic's end, which takes no cut",
-                    s.tag, n.tag));
+                return Err(KernelError::failed(format!("faces {} and {} meet at a conic's end, which takes no cut",
+                    s.tag, n.tag)));
             }
             let (ts, tn) = (unit(s.seg.tangent(1.0)), unit(n.seg.tangent(0.0)));
             let turn = cross(ts, tn);
@@ -241,8 +242,8 @@ pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
             }
             let (t_s, t_n, seg) = cut(s, n, turn.signum())?;
             if !(0.0..=1.0).contains(&t_s) || !(0.0..=1.0).contains(&t_n) {
-                return Err(format!("the cut between faces {} and {} does not fit on them",
-                    s.tag, n.tag));
+                return Err(KernelError::failed(format!("the cut between faces {} and {} does not fit on them",
+                    s.tag, n.tag)));
             }
             keep[i].1 = t_s;
             keep[(i + 1) % k].0 = t_n;
@@ -252,7 +253,7 @@ pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
         for i in 0..k {
             let (t0, t1) = keep[i];
             if t0 >= t1 {
-                return Err(format!("the cuts at both ends of face {} meet within it", l[i].tag));
+                return Err(KernelError::failed(format!("the cuts at both ends of face {} meet within it", l[i].tag)));
             }
             walk.push(Step { seg: l[i].seg.part(t0, t1), ..l[i] });
             if let Some(seg) = after[i] {
@@ -266,7 +267,7 @@ pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
 
 /// `A round(r) B`: every corner between faces `a` and `b` rounded by the ball of radius `r`, filled
 /// where concave and taken off where convex; a radius of zero the region as it was.
-pub fn round(region: &Region, a: &[u32], b: &[u32], r: f64, tag: u32) -> Result<Region, String> {
+pub fn round(region: &Region, a: &[u32], b: &[u32], r: f64, tag: u32) -> Result<Region,KernelError> {
     if r == 0.0 {
         return Ok(region.clone());
     }
@@ -277,7 +278,7 @@ pub fn round(region: &Region, a: &[u32], b: &[u32], r: f64, tag: u32) -> Result<
 /// distances bounds (`sum`), the leg on the face of `a` `legs[0]` from the face of `b`, and on
 /// `b`'s `legs[1]`.
 pub fn summed(region: &Region, a: &[u32], b: &[u32], legs: [f64; 2], tag: u32)
-    -> Result<Region, String> {
+    -> Result<Region,KernelError> {
     corners(region, a, b, tag, &|s, n, side| {
         let legs = if a.contains(&s.tag) { legs } else { [legs[1], legs[0]] };
         sum(&s.seg, &n.seg, side, legs)
@@ -287,7 +288,7 @@ pub fn summed(region: &Region, a: &[u32], b: &[u32], legs: [f64; 2], tag: u32)
 /// `A chamfer(…) B`: every corner between faces `a` and `b` cut flat, the leg on the face of `a`
 /// by `legs[0]` and on the face of `b` by `legs[1]`.
 pub fn chamfer(region: &Region, a: &[u32], b: &[u32], legs: [Leg; 2], tag: u32)
-    -> Result<Region, String> {
+    -> Result<Region,KernelError> {
     corners(region, a, b, tag, &|s, n, side| {
         let legs = if a.contains(&s.tag) { legs } else { [legs[1], legs[0]] };
         flat(&s.seg, &n.seg, side, legs)

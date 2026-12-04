@@ -5,6 +5,7 @@
 //! too. A row that fails says so by `constant_twist::Row`, with the words and a point; the reads
 //! made of the blank are returned (`Reads`), so the caller can tell whether another placement
 //! reads it alike.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::contact::SurfacePoint;
@@ -56,9 +57,9 @@ impl Generating<'_> {
 }
 
 /// The trajectory's pose at the roll `t`, or why not, in the words a motion is read in.
-fn pose_at(path: &Trajectory,t: f64) -> Result<Motion,String> {
-    if !t.is_finite() { return Err("a motion angle must be finite".into()) }
-    path.at(t).map_err(|e| e.msg)
+fn pose_at(path: &Trajectory,t: f64) -> Result<Motion,KernelError> {
+    if !t.is_finite() { return Err(KernelError::failed("a motion angle must be finite")) }
+    path.at(t)
 }
 
 /// How finely the rows sample the tool: the fine pass's rows along a face and columns round it, the
@@ -248,7 +249,7 @@ fn ends(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &Sampling,lone
     let tool = c.source_material();
     let on_tool = |p: V| c.tool.on(p);
     let domain = c.domain();
-    let pose = |t: f64| pose_at(c.motion(),t).map_err(|m| (Row::Motion,m,None));
+    let pose = |t: f64| pose_at(c.motion(),t).map_err(|m| (Row::Motion,m.msg,None));
     let limits = if c.whole() { Vec::new() } else { vec![pose(domain[0])?,pose(domain[1])?] };
     let mut reads = Reads::new();
     // T2: a concave corner carried through the blank trims two envelopes against each other.
@@ -591,7 +592,7 @@ pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &S
     let on_tool = |p: V| c.tool.on(p);
     let domain = c.domain();
     let middle = 0.5*(domain[0]+domain[1]);
-    let pose = |t: f64| pose_at(c.motion(),t).map_err(|m| (Row::Motion,m,None));
+    let pose = |t: f64| pose_at(c.motion(),t).map_err(|m| (Row::Motion,m.msg,None));
     let times = [pose(domain[0])?,pose(middle)?,pose(domain[1])?];
     let roots = |patch: usize,u: f64,v: f64| c.at_source_over(patch,u,v,domain,options.root_tolerance);
     // (a lone prism's cap is cut where it is sectioned across: undrafted, one loop)

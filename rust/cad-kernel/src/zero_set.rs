@@ -51,6 +51,7 @@
 //! surfaces meet, a curve in space with a predictor along the normals' cross product; this marches
 //! one function's zero in one surface's parameters with branches, and `ssi::unseen`'s cell classes
 //! (cleared, beside a known curve, a point pulled onto it) are the search's.
+use crate::KernelError;
 use crate::geom::{Uv,V};
 use crate::plane2::{dot,lerp};
 use crate::util::fmath::{HALF_READ,THIRD_READ};
@@ -230,18 +231,18 @@ struct Tracer<'a,F: Field> {
 /// **The zero set of `field` over the question's domain, traced** (see the module): every piece,
 /// and what the search for closed curves showed. Refused, by name, where a march's step falls
 /// under the rounding or a march or search runs past the cap.
-pub fn trace<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,String> { traced(field,q,true) }
+pub fn trace<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> { traced(field,q,true) }
 
 /// **The pieces through the caller's seeds alone** (#942): each seed pulled onto the zero set and
 /// marched both ways, ending as `trace`'s pieces do, with no seeds sought on the boundary and no
 /// search for the rest — for a caller that knows where its curves are (a meeting's corners) and
 /// cannot pay for the proof. `Search::sought` is false: nothing is claimed complete.
-pub fn through<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,String> { traced(field,q,false) }
+pub fn through<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> { traced(field,q,false) }
 
-fn traced<F: Field>(field: &F,q: &Question,complete: bool) -> Result<Traced<F::At>,String> {
+fn traced<F: Field>(field: &F,q: &Question,complete: bool) -> Result<Traced<F::At>,KernelError> {
     if !(q.tol > 0. && q.feature >= q.tol) {
-        return Err(format!("a zero set traced to a tolerance of {:e} with a feature size of {:e}: the feature must be \
-            no less than the tolerance",q.tol,q.feature))
+        return Err(KernelError::failed(format!("a zero set traced to a tolerance of {:e} with a feature size of {:e}: the feature must be \
+            no less than the tolerance",q.tol,q.feature)))
     }
     let r = q.rect;
     let mut t = Tracer {field,q,step:[THIRD_READ*(r[0][1]-r[0][0]),THIRD_READ*(r[1][1]-r[1][0])],seeds:Vec::new(),
@@ -606,7 +607,7 @@ impl<'a,F: Field> Tracer<'a,F> {
 
     /// **From one seed, the pieces through it**, both ways, recorded. A boundary seed's pieces each
     /// start there; an interior seed's two ways are joined, or close on it.
-    fn from_seed(&mut self,uv: Uv,boundary: Option<End>) -> Result<(),String> {
+    fn from_seed(&mut self,uv: Uv,boundary: Option<End>) -> Result<(),KernelError> {
         if self.near_traced(uv,2.*self.q.tol) { return Ok(()) }
         let Some(l) = self.least(uv) else { return Ok(()) };
         let own = boundary.is_none();
@@ -673,13 +674,13 @@ impl<'a,F: Field> Tracer<'a,F> {
     }
 
     /// The step halved, refused once it falls under the rounding of the parameters at `p`.
-    fn halve(&self,h: &mut f64,p: Uv,t: [f64;2]) -> Result<(),String> {
+    fn halve(&self,h: &mut f64,p: Uv,t: [f64;2]) -> Result<(),KernelError> {
         *h /= 2.;
         let r = self.q.rect;
         let room = f64::EPSILON*(p[0].abs()+p[1].abs()+(r[0][1]-r[0][0])+(r[1][1]-r[1][0]));
         if *h*(t[0].abs()+t[1].abs()) <= room {
-            return Err(format!("the zero set's march stalled at ({:.9}, {:.9}): its step fell under the rounding there \
-                (a singular point of the zero set the tolerance does not resolve), not traced",p[0],p[1]))
+            return Err(KernelError::failed(format!("the zero set's march stalled at ({:.9}, {:.9}): its step fell under the rounding there \
+                (a singular point of the zero set the tolerance does not resolve), not traced",p[0],p[1])))
         }
         Ok(())
     }
@@ -687,7 +688,7 @@ impl<'a,F: Field> Tracer<'a,F> {
     /// **One way of the march** from `start` on the branch `at`, the tangent's sense `sign`: its
     /// runs (cut at corners), and whether it closed on `start` (`own`: an interior seed).
     #[allow(clippy::type_complexity)]
-    fn march(&mut self,start: Uv,at: F::At,sign: f64,own: bool,first: Option<End>) -> Result<(Vec<Run<F::At>>,bool),String> {
+    fn march(&mut self,start: Uv,at: F::At,sign: f64,own: bool,first: Option<End>) -> Result<(Vec<Run<F::At>>,bool),KernelError> {
         let (tol,feature) = (self.q.tol,self.q.feature);
         let mut runs = Vec::new();
         let Some(r0) = self.along(start,&at) else { return Ok((runs,false)) };
@@ -718,7 +719,7 @@ impl<'a,F: Field> Tracer<'a,F> {
         loop {
             self.steps += 1;
             if self.steps > CAP {
-                return Err(format!("the zero set's march took {CAP} steps without ending, at ({:.9}, {:.9}), not traced",p[0],p[1]))
+                return Err(KernelError::failed(format!("the zero set's march took {CAP} steps without ending, at ({:.9}, {:.9}), not traced",p[0],p[1])))
             }
             let xp = self.point(p);
             // a boundary seed, or the start, within the step ahead: arrived (a tangential end is
@@ -784,7 +785,7 @@ impl<'a,F: Field> Tracer<'a,F> {
                         run.end = End::Switch;
                         runs.push(run);
                         let Some(tc) = self.tangent(c,other.grad) else {
-                            return Err(format!("the zero set's corner at ({:.9}, {:.9}) leaves along no tangent, not traced",c[0],c[1]))
+                            return Err(KernelError::failed(format!("the zero set's corner at ({:.9}, {:.9}) leaves along no tangent, not traced",c[0],c[1])))
                         };
                         // along the other branch into where the first stands above nought
                         let s = if dot(mine.grad,tc) >= 0. { 1. } else { -1. };
@@ -912,7 +913,7 @@ impl<'a,F: Field> Tracer<'a,F> {
     /// **The search for closed curves** (see the module): the rectangle halved, each cell cleared
     /// by the bound, shown monotone (its edges seeded), answered beside a traced piece, or pulled
     /// onto the zero set from its middle; seeds found are traced at once.
-    fn search(&mut self) -> Result<Search,String> {
+    fn search(&mut self) -> Result<Search,KernelError> {
         let (tol,feature) = (self.q.tol,self.q.feature);
         let mut out = Search::default();
         let mut cells = vec![self.q.rect];
@@ -920,7 +921,7 @@ impl<'a,F: Field> Tracer<'a,F> {
         while let Some(c) = cells.pop() {
             asked += 1;
             if asked > CAP {
-                return Err(format!("the search for the zero set's closed curves asked {CAP} cells without settling, not traced"))
+                return Err(KernelError::failed(format!("the search for the zero set's closed curves asked {CAP} cells without settling, not traced")))
             }
             let mid = [(c[0][0]+c[0][1])/2.,(c[1][0]+c[1][1])/2.];
             let reach = self.reach(c);

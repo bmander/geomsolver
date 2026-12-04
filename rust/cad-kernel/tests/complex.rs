@@ -78,9 +78,9 @@ fn a_void_is_a_shell_of_the_cell_holding_it() {
     close(v[1],62.);
     let (material,void) = (cell_of(&c,62.),cell_of(&c,2.));
     assert_eq!(c.cells().unwrap()[material].shells.len(),2,"the material's outer shell and its void");
-    assert_eq!(c.cell_at([0.5,0.5,0.5]),Some(material));
-    assert_eq!(c.cell_at([1.5,2.,1.5]),Some(void));
-    assert_eq!(c.cell_at([5.,0.,0.]),Some(0));
+    assert_eq!(c.cell_at([0.5,0.5,0.5]).unwrap(),Some(material));
+    assert_eq!(c.cell_at([1.5,2.,1.5]).unwrap(),Some(void));
+    assert_eq!(c.cell_at([5.,0.,0.]).unwrap(),Some(0));
     let solid = c.select(&|k| k == material).unwrap();
     solid.brep.check(1e-9).unwrap();
     close(volume(&solid.brep),62.);

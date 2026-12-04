@@ -396,7 +396,7 @@ impl Tube<'_> {
     /// bend does not follow the floor.
     pub fn bands(&self) -> Result<Vec<Band>,Unbuilt> {
         let [a,b] = self.roll;
-        let failed = |why: String| Unbuilt::Failed(format!("the tube road's band: {why}"));
+        let failed = |why: String| Unbuilt::failed(format!("the tube road's band: {why}"));
         let looks = super::super::rings::SHAPE_LOOKS;
         let at = |i: usize| if i == looks { b } else { a+(b-a)*i as f64/looks as f64 };
         let read = |t: f64| self.ring.a_vanishes(self.path,0,t).ok_or_else(|| failed(format!("no terms at {t}")));

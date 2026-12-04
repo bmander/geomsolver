@@ -536,8 +536,8 @@ fn quartered(written: &[[f64; 4]], late: &[[f64; 4]]) -> gcs_core::brep::recipe:
 fn a_round_alone_touching_the_body_along_a_line_is_refused_by_its_name() {
     let (a, b) = ([1.0, 3.0, -1.0, 1.0], [-1.0, 1.0, 1.0, 3.0]);
     let why = gcs_core::brep::recipe::build(&quartered(&[a], &[b])).expect_err("a round alone touching the body");
-    assert!(why.contains("`part`'s round or chamfer `r1.taken`") && why.contains("touching itself along a line")
-        && why.contains("[1.0000, 1.0000,"), "{why}");
+    assert!(why.msg.contains("`part`'s round or chamfer `r1.taken`") && why.msg.contains("touching itself along a line")
+        && why.msg.contains("[1.0000, 1.0000,"), "{why}");
     let built = gcs_core::brep::recipe::build(&quartered(&[], &[a, b])).expect("two rounds meeting");
     assert!(!built.self_touching(1e-9).is_empty());
     close(props::volume(&built), 2.0);

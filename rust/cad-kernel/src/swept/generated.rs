@@ -553,7 +553,7 @@ fn touching(thread: &Thread,rack: &Rack,run: &[Element],window: [f64;2]) -> Resu
                     let s = rack.slope(x,n).signum();
                     if sign == 0. { sign = s }
                     if s == 0. || s != sign {
-                        return Err(Unbuilt::Failed(format!("the thread's face {k} touches at no instant at {:?} (its turn {phi:.6} within \
+                        return Err(Unbuilt::failed(format!("the thread's face {k} touches at no instant at {:?} (its turn {phi:.6} within \
                             its window): its sheet runs off along the endless roll, which the turn's chart does not hold",thread.own(x))))
                     }
                 },
@@ -561,7 +561,7 @@ fn touching(thread: &Thread,rack: &Rack,run: &[Element],window: [f64;2]) -> Resu
                     let before = thread.at((k+m-1)%m,1.,phi).2;
                     let (x,_,after) = thread.at(k,0.,phi);
                     if !(rack.slope(x,before)*rack.slope(x,after) > 0.) {
-                        return Err(Unbuilt::Failed(format!("the thread's corner {k} at {:?} (its turn {phi:.6} within its window) bounds \
+                        return Err(Unbuilt::failed(format!("the thread's corner {k} at {:?} (its turn {phi:.6} within its window) bounds \
                             the sweep on two rays of the roll, not between the instants its faces touch",thread.own(x))))
                     }
                 }
@@ -579,12 +579,12 @@ fn window_of(looked: &[bool]) -> Result<[f64;2],Unbuilt> {
         .map(|j| (j,(0..LOOKS).take_while(|&i| !looked[(j+i)%LOOKS]).count()));
     // (the longest gap, the first of equals)
     let (gap,gap_len) = gaps.fold((0,0),|best,(j,l)| if l > best.1 { (j,l) } else { best });
-    if gap_len == 0 { return Err(Unbuilt::Failed("the thread's window spans its period".into())) }
+    if gap_len == 0 { return Err(Unbuilt::failed("the thread's window spans its period")) }
     let (start,len) = ((gap+gap_len)%LOOKS,LOOKS-gap_len);
     let dphi = TAU/LOOKS as f64;
     let spare = 2.+0.05*len as f64;
     let window = [-PI+dphi*(start as f64-spare),-PI+dphi*((start+len) as f64-1.+spare)];
-    if window[1]-window[0] >= TAU-2.*dphi { return Err(Unbuilt::Failed("the thread's window spans its period".into())) }
+    if window[1]-window[0] >= TAU-2.*dphi { return Err(Unbuilt::failed("the thread's window spans its period")) }
     Ok(window)
 }
 
@@ -634,7 +634,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     for e in 0..n {
         if matches!(elements[e],Element::Fan(_)) && reaching[(e+n-1)%n] && reaching[(e+1)%n] { reaching[e] = true }
     }
-    if reaching.iter().all(|&x| x) { return Err(Unbuilt::Failed("the thread's whole section reaches the blank".into())) }
+    if reaching.iter().all(|&x| x) { return Err(Unbuilt::failed("the thread's whole section reaches the blank")) }
     let first = (0..n).find(|&e| reaching[e] && !reaching[(e+n-1)%n]).expect("a run begins");
     let mut found: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
@@ -679,7 +679,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
         };
         let named = nets.into_iter().zip(run).map(|(net,el)| (net,match el {
             Element::Face(k) => format!("generated face {k}"),Element::Fan(k) => format!("generated fan {k}") })).collect();
-        crate::build::sheets(named).map_err(|e| unfitted(&e))
+        crate::build::sheets(named).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the thread's generated sheets: {e}"))))
     }).collect::<Result<_,_>>()?;
     // **one copy's sector, where the copies stand apart**: the turns about the observer's axis the
     // period's sheets take within the reach, read at their exact points; where they span less than
@@ -813,7 +813,7 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: 
 }
 
 /// The road's refusal of a sheet it could not fit or lay.
-fn unfitted(why: &str) -> Unbuilt { Unbuilt::Failed(format!("the thread's generated sheets: {why}")) }
+fn unfitted(why: &str) -> Unbuilt { Unbuilt::failed(format!("the thread's generated sheets: {why}")) }
 
 /// **The run's sheets fitted on one grid along them** (`chart`'s: the slices', or the turn's), each
 /// within `tol`: each element's rows across it interpolated at every site of the grid, through its

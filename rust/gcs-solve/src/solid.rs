@@ -651,7 +651,7 @@ fn validate_at(sk: &Sketch, si: usize, unit: f64) -> Result<std::collections::BT
                 .all(|e| matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle)));
             let exact = lines_and_arcs.then(|| {
                 cad::profile(sk, face as usize, &crate::brep::recipe::Writer::world(1.0))
-                    .and_then(|s| crate::brep::build::Profile::of(&s)).ok()
+                    .and_then(|s| crate::brep::build::Profile::of(&s).map_err(String::from)).ok()
             }).flatten();
             let away = match exact {
                 // (a profile the rule moves not at all, a corner turning straight back, is refused

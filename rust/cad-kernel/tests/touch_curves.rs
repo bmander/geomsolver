@@ -108,7 +108,7 @@ fn a_vaults_crown_on_its_tangent_plane_reads_as_a_critical_curve() {
 }
 
 /// The vault `block` with everything past the plane through `o` along `out` cut away.
-fn cut(block: &Brep,o: V,out: V) -> Result<Brep,String> { kept(block,o,[-out[0],-out[1],-out[2]],0.) }
+fn cut(block: &Brep,o: V,out: V) -> Result<Brep,cad_kernel::KernelError> { kept(block,o,[-out[0],-out[1],-out[2]],0.) }
 
 /// **The vault cut at and a hair below its crown is the vault less its segment** (#778 T2, T3's
 /// gate): the block, as a prism of the arc and as the rational sheet, less everything above z = 16 −

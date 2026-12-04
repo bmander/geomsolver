@@ -8,6 +8,29 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **One error, from the innermost refusal to the door** (#1080): every fallible function of the
+  crate answers in `KernelError` — no signature returns `Result<_, String>`, and `From<String>` and
+  `From<&str>` for it are gone, so the compiler refuses a bare string as an error (build one by its
+  kind: `KernelError::failed`, `refused`, `new`). It carries, beside its kind and words, a
+  `witness` (`Witness`: a point, a parameter, a point of a surface's parameters, a box), what it is
+  `about` (`About`: a face, an edge, a vertex, a file's entity, a recipe's node) and the `phase` it
+  stopped in (a Boolean's `"arrangement"`, `"selection"`, `"check"`; a sweep's stage); `at`, `of`
+  and `during` add them, keeping an inner refusal's, and `saying` (now public) rewords it, keeping
+  the rest. Two kinds are new: `Unproved` (a search proved nothing: `query::Refusal`,
+  `util::isolate::GaveUp`, `ssi::Shallow`) and `Stopped` (a build past its budget). The typed
+  refusals stay where a caller matches on them, and each converts into the one error keeping its
+  witness (`query::Refusal`, `ssi::Shallow`, `util::meter::Stopped`, `util::isolate::GaveUp`,
+  `swept::closed::Unbuilt`, `recipe::plan::Refusal`, `step_read::Refusal`, `step_read::sound::Unsound`,
+  `step_file::Error`, `swept::sheet::Refused`, `swept::trace::TraceError`, `canal::Why`,
+  `PointContactError`); so a refusal raised in `ssi` or `query` arrives at `combined`'s caller with
+  its kind and witness, where it arrived as `Kind::Failed` and words. `Unbuilt::Failed` carries a
+  `KernelError` (its `Debug` is the words alone, as before) and `From<String> for Unbuilt` is gone;
+  `TraceError::Failed` likewise. Said, an error is its words alone, and its `Debug` its kind and
+  words as before, so no message changes. `Complex::cell_at` answers `Result<Option<usize>, _>`:
+  `None` on the complex's faces, the cells' refusal where they could not be found. The crate's other
+  public `Option`s were read once (`docs/kernel-option-review.md`); those whose `None` refuses are
+  converted where their callers' words are meant to change.
+
 ## [0.32.0] - 2026-12-03
 
 - **Layers the suite holds** (#1079): each module stands in one layer — numerics, geometry,

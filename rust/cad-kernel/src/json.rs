@@ -10,6 +10,7 @@
 //! other way, so its pcurves' `u` is negated and the face's sense turned with it. And each edge's
 //! tolerance is *measured* — the largest gap between its curve and its pcurves' images, and between
 //! its curve's ends and its vertices — never taken from the kernel's own bookkeeping.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{BSpline,Curve,Frame,Surface,V};
@@ -18,19 +19,19 @@ use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::json::Json;
 use std::sync::Arc;
 
-fn field<'a>(j: &'a Json,k: &str) -> Result<&'a Json,String> { j.get(k).ok_or(format!("brep json: no `{k}`")) }
+fn field<'a>(j: &'a Json,k: &str) -> Result<&'a Json,KernelError> { j.get(k).ok_or_else(|| KernelError::failed(format!("brep json: no `{k}`"))) }
 /// Three numbers (`[x, y, z]`).
 fn vec3(j: &Json) -> V { let a = j.arr(); [a[0].as_f64(),a[1].as_f64(),a[2].as_f64()] }
 fn reals(j: &Json) -> Vec<f64> { j.arr().iter().map(Json::as_f64).collect() }
 
 /// A placement's axes as written, right-handed or not (`Frame::right`).
-fn axes(j: &Json) -> Result<Frame,String> {
+fn axes(j: &Json) -> Result<Frame,KernelError> {
     let f = field(j,"frame")?;
     let (o,x,y,z) = (vec3(field(f,"o")?),vec3(field(f,"x")?),vec3(field(f,"y")?),vec3(field(f,"z")?));
     Ok(Frame {o,x,y,z})
 }
 
-fn curve(j: &Json) -> Result<Curve,String> {
+fn curve(j: &Json) -> Result<Curve,KernelError> {
     Ok(match field(j,"kind")?.as_str() {
         "line" => Curve::Line {p:vec3(field(j,"p")?),d:vec3(field(j,"d")?)},
         "circle" => Curve::Circle(axes(j)?,field(j,"r")?.as_f64()),
@@ -43,20 +44,20 @@ fn curve(j: &Json) -> Result<Curve,String> {
                 None => BSpline::new(degree,knots,poles)?,
             }))
         }
-        k => return Err(format!("brep json: a curve of kind `{k}`")),
+        k => return Err(KernelError::failed(format!("brep json: a curve of kind `{k}`"))),
     })
 }
 
 /// A surface, and whether its `u` runs against the written placement's (a left-handed placement
 /// of a surface of revolution, turned right-handed).
-fn surface(j: &Json) -> Result<(Surface,bool),String> {
+fn surface(j: &Json) -> Result<(Surface,bool),KernelError> {
     let kind = field(j,"kind")?.as_str();
     if kind == "bspline" {
         let poles: Vec<Vec<V>> = field(j,"poles")?.arr().iter().map(|row| row.arr().iter().map(vec3).collect()).collect();
         let weights = j.get("weights").map(|w| w.arr().iter().map(reals).collect());
         let net = Net {du:field(j,"du")?.as_f64() as usize,dv:field(j,"dv")?.as_f64() as usize,
             uknots:reals(field(j,"uknots")?),vknots:reals(field(j,"vknots")?),poles,weights};
-        net.check().map_err(|m| format!("brep json: {m}"))?;
+        net.check().map_err(|m| m.saying(|m| format!("brep json: {m}")))?;
         return Ok((Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),false))
     }
     let f = axes(j)?;
@@ -69,27 +70,27 @@ fn surface(j: &Json) -> Result<(Surface,bool),String> {
         "cone" => Surface::Cone(turned,num("r")?,num("angle")?),
         "sphere" => Surface::Sphere(turned,num("r")?),
         "torus" => Surface::Torus(turned,num("big")?,num("r")?),
-        k => return Err(format!("brep json: a surface of kind `{k}`")),
+        k => return Err(KernelError::failed(format!("brep json: a surface of kind `{k}`"))),
     };
     Ok((s,flip))
 }
 
 /// A curve in a face's parameters, its `u` negated where the face's surface runs it the other way
 /// (`Pcurve::u_negated`).
-fn pcurve(j: &Json,flip: bool) -> Result<Pcurve,String> {
+fn pcurve(j: &Json,flip: bool) -> Result<Pcurve,KernelError> {
     let c = Pcurve::Curve(Arc::new(curve(j)?));
     Ok(if flip { c.u_negated() } else { c })
 }
 
 /// The B-rep the JSON describes, each edge's tolerance measured.
-pub fn read(text: &str) -> Result<Brep,String> {
+pub fn read(text: &str) -> Result<Brep,KernelError> {
     let j = crate::util::json::parse(text)?;
     let mut b = Brep::default();
     for v in field(&j,"vertices")?.arr() { b.vertex(vec3(field(v,"p")?)); }
     for e in field(&j,"edges")?.arr() {
         let v = field(e,"v")?.arr();
         let (v0,v1) = (v[0].as_i64() as u32,v[1].as_i64() as u32);
-        if v0 as usize >= b.vertices.len() || v1 as usize >= b.vertices.len() { return Err("brep json: an edge's vertex out of range".into()) }
+        if v0 as usize >= b.vertices.len() || v1 as usize >= b.vertices.len() { return Err(KernelError::failed("brep json: an edge's vertex out of range")) }
         let t = reals(field(e,"t")?);
         let c = if e.get("degenerate").is_some_and(Json::as_bool) { EdgeCurve::Degenerate } else { EdgeCurve::Curve(curve(field(e,"curve")?)?) };
         b.edge(c,[t[0],t[1]],[v0,v1]);
@@ -102,7 +103,7 @@ pub fn read(text: &str) -> Result<Brep,String> {
             let mut found = Vec::new();
             for u in field(l,"uses")?.arr() {
                 let edge = field(u,"edge")?.as_i64() as u32;
-                if edge as usize >= b.edges.len() { return Err("brep json: a use's edge out of range".into()) }
+                if edge as usize >= b.edges.len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
                 found.push(Coedge {edge,reversed:field(u,"reversed")?.as_bool(),pcurve:pcurve(field(u,"pcurve")?,flip)?});
             }
             let mut uses = chained(found,&b,&s);

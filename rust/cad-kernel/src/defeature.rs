@@ -32,20 +32,19 @@ use super::complex::Complex;
 use super::fillet::one_surface;
 use super::geom::{Curve,Frame,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
-use super::{KernelError,Kind};
+use super::KernelError;
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,dot,scale,sub};
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 /// **`solid` with `faces` deleted** (the module's account), to `tol`.
 pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError> {
-    let failed = |m: String| KernelError::new(Kind::Failed,m);
     let gone: BTreeSet<usize> = faces.iter().copied().collect();
     if gone.is_empty() { return Ok(solid.clone()) }
     if let Some(&f) = gone.iter().find(|&&f| f >= solid.faces.len()) {
-        return Err(failed(format!("there is no face {f} to delete: the solid has {}",solid.faces.len())))
+        return Err(KernelError::failed(format!("there is no face {f} to delete: the solid has {}",solid.faces.len())))
     }
-    if gone.len() == solid.faces.len() { return Err(failed("deleting every face of a solid leaves nothing to close the gap".into())) }
+    if gone.len() == solid.faces.len() { return Err(KernelError::failed("deleting every face of a solid leaves nothing to close the gap")) }
     // the faces round the deleted ones: each sharing an edge with one
     let uses = solid.uses();
     let mut round: BTreeSet<usize> = BTreeSet::new();
@@ -53,15 +52,15 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         if !u.iter().any(|&(f,..)| gone.contains(&f)) { continue }
         round.extend(u.iter().map(|&(f,..)| f).filter(|f| !gone.contains(f)));
     }
-    if round.is_empty() { return Err(failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap".into())) }
+    if round.is_empty() { return Err(KernelError::failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap")) }
     // one sheet for each surface they lie on, the faces on it its class
     let classes = surface_classes(solid,&round,tol);
-    let sheets = run_on_sheets(solid,&classes,&reach(solid),"deleted").map_err(failed)?;
+    let sheets = run_on_sheets(solid,&classes,&reach(solid),"deleted")?;
     let mut operands: Vec<&Brep> = vec![solid];
     operands.extend(sheets.iter());
-    let complex = arrangement(&operands,tol).map_err(failed)?;
-    let inside = members(&complex,&[solid],tol).map_err(failed)?;
-    let cells = complex.cells().map_err(failed)?;
+    let complex = arrangement(&operands,tol)?;
+    let inside = members(&complex,&[solid],tol)?;
+    let cells = complex.cells()?;
     // each face of the complex: a piece of a face kept, of one round the deleted ones, of a deleted
     // one, or of a sheet alone
     #[derive(Clone,Copy,PartialEq)]
@@ -85,9 +84,9 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
     // a deleted face left between a cell kept and one not is one no gap closed
     for (f,p) in piece.iter().enumerate() {
         let Piece::Deleted(o) = *p else { continue };
-        let [a,b] = complex.sides(f).map_err(failed)?;
+        let [a,b] = complex.sides(f)?;
         if keep[a] != keep[b] {
-            return Err(failed(format!("{} closes no gap: the faces round it, run on, do not meet past it",named(&solid.faces[o]))))
+            return Err(KernelError::failed(format!("{} closes no gap: the faces round it, run on, do not meet past it",named(&solid.faces[o]))))
         }
     }
     // each sheet's piece a piece of its class's first face, and each face of a class on that face's
@@ -124,12 +123,12 @@ pub(crate) fn reach(solid: &Brep) -> Vec<V> {
 
 /// **Each class's faces run on as one sheet** of their surface (`run_on`, `sheet`), as far as
 /// `reach`: the faces round those an edit (`what`, "deleted") takes.
-pub(crate) fn run_on_sheets(solid: &Brep,classes: &[Vec<usize>],reach: &[V],what: &str) -> Result<Vec<Brep>,String> {
+pub(crate) fn run_on_sheets(solid: &Brep,classes: &[Vec<usize>],reach: &[V],what: &str) -> Result<Vec<Brep>,KernelError> {
     classes.iter().map(|class| {
         let face = &solid.faces[class[0]];
         let own: Vec<[[f64;2];2]> = class.iter().map(|&f| face_parameters(solid,f)).collect();
-        let [u,v] = run_on(&face.surface,&own,reach,solid.size()).map_err(|m| format!("{} round the faces {what}: {m}",named(face)))?;
-        sheet(&face.surface,face.reversed,u,v).map_err(|m| format!("{} run on: {m}",named(face)))
+        let [u,v] = run_on(&face.surface,&own,reach,solid.size()).map_err(|m| m.saying(|m| format!("{} round the faces {what}: {m}",named(face))))?;
+        sheet(&face.surface,face.reversed,u,v).map_err(|m| m.saying(|m| format!("{} run on: {m}",named(face))))
     }).collect()
 }
 
@@ -149,7 +148,7 @@ pub(crate) fn first(complex: &Complex,f: usize) -> (usize,usize) { (complex.orig
 pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) -> (usize,usize),tol: f64,what: &str)
     -> Result<Brep,KernelError> {
     let laid = laid_between(complex,origin);
-    let out = selection_by(complex,&|c| keep[c],origin,&|e| laid[e]).map_err(|m| KernelError::new(Kind::Failed,m))?;
+    let out = selection_by(complex,&|c| keep[c],origin,&|e| laid[e])?;
     out.check(tol).map_err(|e| e.saying(|m| format!("{what}: {m}")))?;
     Ok(out)
 }
@@ -188,7 +187,7 @@ pub(crate) fn named(f: &Face) -> String {
 /// a cylinder or a cone along their straight parameters over the reach's extent; a closed
 /// parameter (a turn, a sphere's latitude, a torus's tube) whole. A cone is run on toward its apex
 /// no nearer it than a twentieth of `size`, unless a face reaches nearer.
-pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> Result<[[f64;2];2],String> {
+pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> Result<[[f64;2];2],KernelError> {
     let mut u = [f64::INFINITY,f64::NEG_INFINITY];
     let mut v = [f64::INFINITY,f64::NEG_INFINITY];
     for b in own {
@@ -217,7 +216,7 @@ pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> R
         }
         Surface::Sphere(..) => [whole(u),[-FRAC_PI_2,FRAC_PI_2]],
         Surface::Torus(..) => [whole(u),whole(v)],
-        _ => return Err(format!("a {} face is not run on past its edges",s.kind())),
+        _ => return Err(KernelError::failed(format!("a {} face is not run on past its edges",s.kind()))),
     })
 }
 
@@ -226,8 +225,8 @@ pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> R
 /// used both ways, a sphere's latitude at a pole a degenerate edge. Every edge's curve is the
 /// surface's own parameter line, read at the parameter running along it, and every pcurve the
 /// segment it is.
-pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<Brep,String> {
-    if !(u[1] > u[0] && v[1] > v[0]) { return Err(format!("no sheet over {u:?} × {v:?}")) }
+pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<Brep,KernelError> {
+    if !(u[1] > u[0] && v[1] > v[0]) { return Err(KernelError::failed(format!("no sheet over {u:?} × {v:?}"))) }
     let periods = s.periods();
     let span = [u[1]-u[0],v[1]-v[0]];
     let closed = [0,1].map(|k| periods[k].is_some_and(|p| (span[k]-p).abs() <= 1e-12*p));
@@ -240,7 +239,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let c01 = if closed[1] { c00 } else { b.vertex(s.point([u[0],v[1]])) };
     let c11 = if closed[1] { c10 } else if closed[0] || pole(v[1]) { c01 } else { b.vertex(s.point([u[1],v[1]])) };
     // the line of constant v (`along_u`) or u, from its first parameter to its last
-    let iso = |b: &mut Brep,along_u: bool,at: f64,ends: [u32;2]| -> Result<u32,String> {
+    let iso = |b: &mut Brep,along_u: bool,at: f64,ends: [u32;2]| -> Result<u32,KernelError> {
         let t = if along_u { u } else { v };
         if along_u && pole(at) { return Ok(b.edge(EdgeCurve::Degenerate,t,ends)) }
         Ok(b.edge(EdgeCurve::Curve(parameter_line(s,along_u,at)?),t,ends))
@@ -265,7 +264,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
 
 /// The line of `s`'s parameters at `at` — of constant `v` where `along_u`, read at `u`, else of
 /// constant `u`, read at `v` — as a curve whose parameter is that one.
-fn parameter_line(s: &Surface,along_u: bool,at: f64) -> Result<Curve,String> {
+fn parameter_line(s: &Surface,along_u: bool,at: f64) -> Result<Curve,KernelError> {
     let round = |f: &Frame,u: f64| add(scale(f.x,u.dcos()),scale(f.y,u.dsin()));
     let meridian = |o: V,e: V,z: V,r: f64| Curve::Circle(Frame {o,x:e,y:z,z:cross(e,z)},r);
     Ok(match (s,along_u) {
@@ -275,7 +274,7 @@ fn parameter_line(s: &Surface,along_u: bool,at: f64) -> Result<Curve,String> {
         (Surface::Cylinder(f,r),false) => Curve::Line {p:add(f.o,scale(round(f,at),*r)),d:f.z},
         (&Surface::Cone(ref f,r,a),true) => {
             let rho = r+at*a.dsin();
-            if !(rho > 0.) { return Err(format!("a cone's parallel at {at} has no radius")) }
+            if !(rho > 0.) { return Err(KernelError::failed(format!("a cone's parallel at {at} has no radius"))) }
             Curve::Circle(Frame {o:add(f.o,scale(f.z,at*a.dcos())),..*f},rho)
         }
         (&Surface::Cone(ref f,r,a),false) => {
@@ -286,6 +285,6 @@ fn parameter_line(s: &Surface,along_u: bool,at: f64) -> Result<Curve,String> {
         (&Surface::Sphere(ref f,r),false) => meridian(f.o,round(f,at),f.z,r),
         (&Surface::Torus(ref f,big,r),true) => Curve::Circle(Frame {o:add(f.o,scale(f.z,r*at.dsin())),..*f},big+r*at.dcos()),
         (&Surface::Torus(ref f,big,r),false) => { let e = round(f,at); meridian(add(f.o,scale(e,big)),e,f.z,r) }
-        _ => return Err(format!("a {} surface's parameter lines are not drawn",s.kind())),
+        _ => return Err(KernelError::failed(format!("a {} surface's parameter lines are not drawn",s.kind()))),
     })
 }

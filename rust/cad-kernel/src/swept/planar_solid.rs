@@ -68,7 +68,7 @@ pub fn swept(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let mut held: Vec<V> = Vec::new();
     for &[h0,h1] in &slabs {
         let h = 0.5*(h0+h1);
-        let setting = standing.setting(h,true,path,roll).map_err(|e| Unbuilt::Failed(format!("the tool's section at height {h}: {e}")))?;
+        let setting = standing.setting(h,true,path,roll).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the tool's section at height {h}: {e}"))))?;
         if setting.section.is_empty() { continue }
         let whole = setting.alike(roll[0],roll[1]);
         let bounds = holding(&setting,roll);
@@ -76,24 +76,24 @@ pub fn swept(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
             let at = r.witness.map(|p| plane.world(p,h));
             match (&r.seen,at) {
                 (super::region::Seen::Folds,Some(at)) => Unbuilt::Folded {at},
-                _ => Unbuilt::Failed(format!("the region the tool's section at height {h:.6} sweeps: {}{}",r.words("the motion"),
+                _ => Unbuilt::failed(format!("the region the tool's section at height {h:.6} sweeps: {}{}",r.words("the motion"),
                     at.map_or(String::new(),|p| format!(", at ({:.6}, {:.6}, {:.6})",p[0],p[1],p[2])))),
             }
         })?;
         crate::util::meter::go_on()?;
         // a loop along the box is the box's, not the region's: the box was to hold it all
         if let Some(p) = region.loops.iter().flat_map(|l| &l.pieces).find_map(|p| match *p { Piece::Side {a,..} => Some(a),_ => None }) {
-            return Err(Unbuilt::Failed(format!("the region the tool's section at height {h:.6} sweeps reaches past the box held \
+            return Err(Unbuilt::failed(format!("the region the tool's section at height {h:.6} sweeps reaches past the box held \
                 about every pose of it, at {:?}",plane.world(p,h))))
         }
-        if region.loops.is_empty() { return Err(Unbuilt::Failed(format!("the tool's section at height {h:.6} sweeps no region"))) }
+        if region.loops.is_empty() { return Err(Unbuilt::failed(format!("the tool's section at height {h:.6} sweeps no region"))) }
         for profile in profiles(&region,1.,FIT*tol,"the sweep")? {
             solids.push(prism(&profile,h0,h1)?);
         }
         held.extend([bounds[0],bounds[1]].iter().flat_map(|&p| [plane.world(p,h0),plane.world(p,h1)]));
     }
     let out = solids.into_iter().map(Ok).reduce(|a: Result<Brep,Unbuilt>,b| Ok(crate::boolean::combined(&a?,&b?,crate::boolean::Op::Union,tol)?))
-        .ok_or_else(|| Unbuilt::Failed("the tool has no section".into()))??;
+        .ok_or_else(|| Unbuilt::failed("the tool has no section"))??;
     out.check(tol)?;
     // **judged by its definition before it is returned** (#777 V2), over a box holding it
     let (domain,..) = super::closed::cube_holding(&held,tol)?;

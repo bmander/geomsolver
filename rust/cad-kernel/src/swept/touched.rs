@@ -164,10 +164,10 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
             let grid: Vec<Vec<V>> = vv.iter().map(|&v| column(v,&uu)).collect::<Result<_,_>>()?;
             // the nodes' points, row by row along `v`
             let rows: Vec<BSpline> = (0..u.len()).map(|i| crate::nurbs::interpolate(&(0..vs.len()).map(|j| grid[2*j][2*i]).collect::<Vec<_>>(),vs,DEGREE))
-                .collect::<Option<_>>().ok_or_else(|| Unbuilt::Failed("a ring's touched sheet not interpolated".into()))?;
+                .collect::<Option<_>>().ok_or_else(|| Unbuilt::failed("a ring's touched sheet not interpolated"))?;
             let nv = rows[0].poles.len();
             let cols: Vec<BSpline> = (0..nv).map(|j| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[j]).collect::<Vec<_>>(),u,DEGREE))
-                .collect::<Option<_>>().ok_or_else(|| Unbuilt::Failed("a ring's touched sheet not interpolated".into()))?;
+                .collect::<Option<_>>().ok_or_else(|| Unbuilt::failed("a ring's touched sheet not interpolated"))?;
             let poles: Vec<Vec<V>> = (0..cols[0].poles.len()).map(|i| cols.iter().map(|c| c.poles[i]).collect()).collect();
             let net = Net {du:cols[0].degree,dv:rows[0].degree,uknots:cols[0].knots.clone(),vknots:rows[0].knots.clone(),poles,weights:None};
             let mut split_u = vec![false;u.len()-1];
@@ -203,7 +203,7 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
         *vs = halved(vs,&split_v);
         for (u,s) in us.iter_mut().zip(&splits_u) { *u = halved(u,s) }
         if vs.len() > MOST || us.iter().any(|u| u.len() > MOST) {
-            return Err(Unbuilt::Failed("a ring's touched sheet not fitted within a thousand nodes".into()))
+            return Err(Unbuilt::failed("a ring's touched sheet not fitted within a thousand nodes"))
         }
     }
 }
@@ -262,7 +262,7 @@ fn kept_end(surf: &Surface,loops: &[(Vec<Side>,[f64;2])],name: &str,tol: f64) ->
         // (the loop's area in parameters, read at eight places a side)
         let uv: Vec<[f64;2]> = sides.iter().flat_map(|s| (0..8).map(|i| uv_near(surf,s.at(i as f64/8.),*mid))).collect();
         let area = crate::planar::signed_area(&uv);
-        if !(area.abs() > 0.) { return Err(Unbuilt::Failed("a ring's kept end of no area".into())) }
+        if !(area.abs() > 0.) { return Err(Unbuilt::failed("a ring's kept end of no area")) }
         let corners: Vec<u32> = sides.iter().map(|s| vertex(&mut out,s.first())).collect();
         let mut lp = Vec::new();
         for (i,s) in sides.iter().enumerate() {
@@ -594,7 +594,7 @@ pub(super) fn entered(tool: &Brep,ring: &Ring,touched: &[(f64,f64,usize)],path: 
         let loops: Vec<(Vec<Side>,[f64;2])> = loops.into_iter().map(|(s,[u,v])| (s,[u,v.rem_euclid(TAU)])).collect();
         ends.push(kept_end(&surf,&loops,&name,tol)?);
     }
-    let ends: [Brep;2] = ends.try_into().map_err(|_| Unbuilt::Failed("no end".into()))?;
+    let ends: [Brep;2] = ends.try_into().map_err(|_| Unbuilt::failed("no end"))?;
     let surface = |x: &Brep| x.faces[0].surface.clone();
     let mut sheets = Vec::new();
     for (i,net) in nets.iter().enumerate() { sheets.push(sheet(net,["touched leaf 0","touched leaf 1","touched strip"][i])?) }

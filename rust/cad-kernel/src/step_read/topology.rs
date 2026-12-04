@@ -2014,7 +2014,7 @@ impl Prepared {
                 format!("an edge stands {:.3e} mm off its faces or its vertices, past the {far:.3e} mm the reader accepts",e.tol)))
         }
         if let Err(e) = given.brep.check(self.within) {
-            let why = match e.kind { crate::Kind::Open => Why::Open,crate::Kind::NotManifold => Why::NotManifold,_ => Why::Unsound };
+            let why = Why::of(e.kind);
             let entity = witness(&e.msg,&given).or(Some(self.entity));
             return Err(Refusal::new(why,entity,e.msg))
         }

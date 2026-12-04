@@ -8,6 +8,7 @@
 //! corner the turning of the normal across its fan — and where the cutter's contacts within the
 //! declared roll enter the blank fixes the band of stations and the stretch of the walk the sheet
 //! spans (`Cutter::reach`).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::build::{offset,walks as walks_of,Profile,Seg};
@@ -59,9 +60,9 @@ const OCCURRENCE: u32 = 26;
 /// A convex corner's fan as `Loop::starts` tags it: the face before it, with this bit.
 pub(crate) const FAN: u32 = 1 << 31;
 
-fn unit(a: V) -> Result<V,String> {
+fn unit(a: V) -> Result<V,KernelError> {
     let n = norm(a);
-    if !(n > 0.) || !n.is_finite() { return Err("degenerate direction".into()) }
+    if !(n > 0.) || !n.is_finite() { return Err(KernelError::failed("degenerate direction")) }
     Ok(a.map(|x| x/n))
 }
 
@@ -131,9 +132,9 @@ impl Loop {
     /// The length of the pieces a reach's walk runs over, from its start face's to its end face's
     /// in loop order, each whole and no fan counted: the cut's own length (`Tracer::unit`), which
     /// a cutter scaled scales, and which moves with no fraction of a face a sampling reads.
-    pub(crate) fn walked(&self,reach: &Reach) -> Result<f64,String> {
-        let missing = "a profile face is missing at this station";
-        let (first,last) = (self.index_of(reach.start.face).ok_or(missing)?,self.index_of(reach.end.face).ok_or(missing)?);
+    pub(crate) fn walked(&self,reach: &Reach) -> Result<f64,KernelError> {
+        let missing = || KernelError::failed("a profile face is missing at this station");
+        let (first,last) = (self.index_of(reach.start.face).ok_or_else(missing)?,self.index_of(reach.end.face).ok_or_else(missing)?);
         let n = self.pieces.len();
         Ok((0..=(last+n-first)%n).map(|k| self.pieces[(first+k)%n].length()).sum())
     }
@@ -162,8 +163,8 @@ impl Loop {
     }
     /// Whether the corner after each piece is convex: where the walk turns left, carrying a fan.
     pub fn convex(&self) -> Vec<bool> { self.corners.iter().map(|c| c.angle > 0.).collect() }
-    fn resolve(&self,anchor: Anchor) -> Result<f64,String> {
-        let index = self.index_of(anchor.face).ok_or("a profile face is missing at this station")?;
+    fn resolve(&self,anchor: Anchor) -> Result<f64,KernelError> {
+        let index = self.index_of(anchor.face).ok_or_else(|| KernelError::failed("a profile face is missing at this station"))?;
         Ok(self.start_of(index)+anchor.fraction.clamp(0.,1.)*self.pieces[index].length())
     }
 }
@@ -371,7 +372,7 @@ impl Cutter {
     /// its section by every half-plane of the first line read from its faces
     /// (`Sectioned::of_boundary`), however it was drawn, or why it is not one. (No recipe is read:
     /// a prism's cutter is its B-rep's too, `admission::Lone::read`.)
-    pub fn of_boundary(b: &crate::topo::Brep) -> Result<Cutter,String> {
+    pub fn of_boundary(b: &crate::topo::Brep) -> Result<Cutter,KernelError> {
         let sec = Sectioned::of_boundary(b)?;
         let (origin,axis) = (sec.origin,unit(sec.axis)?);
         // the half-plane its stations are counted from; the grid its band is read on is the reach's
@@ -391,13 +392,13 @@ impl Cutter {
     /// The prism of `profile` (millimetres) from `from` to `to` along its normal, drafted `draft`
     /// where it is, as its sections: what a tool's B-rep read as one prism standing alone is
     /// (`admission::Lone::read`, #721 F1b, F1d).
-    pub(crate) fn extruded(profile: Profile,from: f64,to: f64,draft: Option<f64>) -> Result<Cutter,String> {
+    pub(crate) fn extruded(profile: Profile,from: f64,to: f64,draft: Option<f64>) -> Result<Cutter,KernelError> {
         let axis = unit(profile.normal)?;
         let plane = Frame::about(profile.origin,axis);
         let coords = |q: V| { let l = plane.local(q); [l[0],l[1]] };
         let walks = walks_of(&profile,&coords)?;
         if walks.iter().flatten().any(|s| matches!(s.curve,crate::geom::Curve::BSpline(_))) {
-            return Err("the core sections a prism of lines and arcs only".into())
+            return Err(KernelError::failed("the core sections a prism of lines and arcs only"))
         }
         let extent = [from.min(to),from.max(to)];
         let draft = draft.unwrap_or(0.);
@@ -405,20 +406,20 @@ impl Cutter {
             let parted = extent[0] < 0. && extent[1] > 0.;
             // admission refuses such a tool at T1 (`ExtrudedSurface::drafted`); the kernel says so too
             if parted && draft < 0. {
-                return Err("the core sections no drafted prism whose sides meet at its parting plane in a concave crease".into())
+                return Err(KernelError::failed("the core sections no drafted prism whose sides meet at its parting plane in a concave crease"))
             }
             // a corner where an arc meets a side at an angle moves along a conic (`build::offset`),
             // so a section between two is not their blend (the reader refuses such a tool first
             // today, `Tool::read`; this guards the cutter for when it pairs conic corners, G8)
             if !crate::build::corners_move_straight(&profile)? {
-                return Err("the core sections no drafted prism with a corner where an arc meets a side at an angle".into())
+                return Err(KernelError::failed("the core sections no drafted prism with a corner where an arc meets a side at an angle"))
             }
             let taper = draft.dtan();
             // the step of a moved walk that is `s`, walked the same way
             let same = |moved: &[Seg],s: &Seg| moved.iter().find(|m| m.source == s.source && m.forward() == s.forward()).cloned()
-                .ok_or_else(|| "a drafted section's walk is not its profile's".to_string());
+                .ok_or_else(|| KernelError::failed("a drafted section's walk is not its profile's"));
             // each end's section walked, its steps put in the profile's walks' order
-            let end = |h: f64| -> Result<Vec<Vec<Seg>>,String> {
+            let end = |h: f64| -> Result<Vec<Vec<Seg>>,KernelError> {
                 let moved = walks_of(&offset(&profile,h.abs()*taper)?,&coords)?;
                 walks.iter().zip(moved).map(|(walk,moved)| walk.iter().map(|s| same(&moved,s)).collect()).collect()
             };
@@ -428,7 +429,7 @@ impl Cutter {
             // one half, or two meeting at the parting plane, where the profile is their section
             let heights = if parted { vec![[extent[0],0.],[0.,extent[1]]] } else { vec![extent] };
             let halves = heights.into_iter().map(|[h0,h1]| Ok(Half {heights:[h0,h1],ends:[end(h0)?,end(h1)?]}))
-                .collect::<Result<_,String>>()?;
+                .collect::<Result<_,KernelError>>()?;
             Some(Drafted {halves,fan:if parted { 2.*draft*CREASE_SCALE } else { 0. },lengths})
         };
         Ok(Cutter {origin:profile.origin,axis,kind:Kind::Extruded(Extruded {walks,extent,drafted}),
@@ -493,9 +494,9 @@ impl Cutter {
     /// each section its chords carried along the extrusion, one a hole parts the section at each,
     /// every chord walked as long as it is at the station `reference` (the middle of the band the
     /// sheet spans). A prism undrafted, or drafted with sides of lines (#721 F1d).
-    pub fn across(&self,across: V,reference: f64) -> Result<Cutter,String> {
+    pub fn across(&self,across: V,reference: f64) -> Result<Cutter,KernelError> {
         let Spread {across,range,..} = self.spread(across)
-            .ok_or("a prism is sectioned across only undrafted, or drafted with sides of lines")?;
+            .ok_or_else(|| KernelError::failed("a prism is sectioned across only undrafted, or drafted with sides of lines"))?;
         let halves = self.straight_ends().expect("a spread is such a prism's");
         // the stations run between the nearest ends of the holes either side of `reference`, where
         // the section's chords part or join, as they run between the outline's ends
@@ -504,23 +505,23 @@ impl Cutter {
             let [(lo,_),(hi,_)] = extremes(walk,&|p| dot(across,sub(p,self.origin)),across);
             if !(lo > range[0] && hi < range[1]) { continue }
             if lo >= reference { range[1] = range[1].min(lo) } else if hi <= reference { range[0] = range[0].max(hi) }
-            else { return Err(format!("the prism's section {reference:.4} mm across its profile passes through a hole")) }
+            else { return Err(KernelError::failed(format!("the prism's section {reference:.4} mm across its profile passes through a hole"))) }
         }
         let (first,last) = (&halves[0].1[0],&halves[halves.len()-1].1[1]);
         let (low,high) = (Self::chords(first,self.origin,self.axis,across,reference)?,Self::chords(last,self.origin,self.axis,across,reference)?);
-        if low.len() != high.len() { return Err(format!("the prism's caps' sections {reference:.4} mm across its profile differ")) }
+        if low.len() != high.len() { return Err(KernelError::failed(format!("the prism's caps' sections {reference:.4} mm across its profile differ"))) }
         let chords = low.iter().zip(&high).map(|(a,b)| [distance(a[0].2,a[1].2),distance(b[0].2,b[1].2)]).collect();
         Ok(Cutter {origin:self.origin,axis:self.axis,kind:Kind::Across(Across {halves,across,range,chords}),sections:Default::default()})
     }
     /// Where the plane `across·(x − origin) = c` meets `walks`' loops, paired into the chords the
     /// prism's material spans, in order along the extrusion crossed with `across`: each end its
     /// loop's side's tag (`(loop + 1) << 16 | edge`), its parameter and its point.
-    fn chords(walks: &[Vec<Seg>],origin: V,axis: V,across: V,c: f64) -> Result<Vec<[(u32,f64,V);2]>,String> {
+    fn chords(walks: &[Vec<Seg>],origin: V,axis: V,across: V,c: f64) -> Result<Vec<[(u32,f64,V);2]>,KernelError> {
         let mut found: Vec<(u32,f64,V)> = walks.iter().enumerate()
             .flat_map(|(l,walk)| meets(walk,origin,across,c).into_iter().map(move |(k,w,p)| ((((l+1) as u32) << 16) | k as u32,w,p)))
             .collect();
         if found.is_empty() || found.len()%2 == 1 {
-            return Err(format!("the prism's section {c:.4} mm across its profile meets it at {} points, no ends of chords",found.len()))
+            return Err(KernelError::failed(format!("the prism's section {c:.4} mm across its profile meets it at {} points, no ends of chords",found.len())))
         }
         let along = cross(axis,across);
         found.sort_by(|a,b| dot(along,a.2).total_cmp(&dot(along,b.2)));
@@ -556,7 +557,7 @@ impl Cutter {
     }
     /// The section loops at the station `angle`, each with its pieces oriented as the walk goes and
     /// its corners' fans (kept: the stations a sheet is traced at are asked for repeatedly).
-    pub fn profile(&self,angle: f64) -> Result<Vec<Loop>,String> {
+    pub fn profile(&self,angle: f64) -> Result<Vec<Loop>,KernelError> {
         if let Some(loops) = self.sections.lock().unwrap_or_else(|e| e.into_inner()).get(&angle.to_bits()) { return Ok(loops.clone()) }
         let loops = match &self.kind {
             Kind::Revolved {side,sec,..} => self.loops(sec,Cutter::side_at(*side,self.axis,angle))?,
@@ -598,13 +599,13 @@ impl Cutter {
     /// at the chord's far end (along `along`), the high cap's chord back and the ruling at its near
     /// end, each corner a cap's rim and convex. Refused where the plane does not cut the profile in
     /// one chord.
-    fn across_loops(&self,x: &Across,c: f64) -> Result<Vec<Loop>,String> {
+    fn across_loops(&self,x: &Across,c: f64) -> Result<Vec<Loop>,KernelError> {
         // each half's chords at its two ends, alike in number and in the sides they end on
         let ends: Vec<[Vec<[(u32,f64,V);2]>;2]> = x.halves.iter().map(|(_,w)| Ok([Self::chords(&w[0],self.origin,self.axis,x.across,c)?,
-            Self::chords(&w[1],self.origin,self.axis,x.across,c)?])).collect::<Result<_,String>>()?;
+            Self::chords(&w[1],self.origin,self.axis,x.across,c)?])).collect::<Result<_,KernelError>>()?;
         let alike = |a: &[[(u32,f64,V);2]],b: &[[(u32,f64,V);2]]| a.len() == b.len() && a.iter().zip(b).all(|(p,q)| p[0].0 == q[0].0 && p[1].0 == q[1].0);
         if ends.iter().any(|e| e[0].len() != x.chords.len() || !alike(&e[0],&e[1])) {
-            return Err(format!("the prism's section {c:.4} mm across its profile is not the {} chords of its band",x.chords.len()))
+            return Err(KernelError::failed(format!("the prism's section {c:.4} mm across its profile is not the {} chords of its band",x.chords.len())))
         }
         let lift = |p: V,h: f64| add(p,scale(self.axis,h));
         let edge = |tag: u32,half: usize| &x.halves[half].1[0][((tag >> 16)-1) as usize][(tag & 0x7fff) as usize];
@@ -613,7 +614,7 @@ impl Cutter {
         (0..x.chords.len()).map(|i| {
             // each side's rulings up the halves at chord end `e`: its tag, its ends, its normal (the
             // edge's tangent crossed with the ruling up, outward as the walk turns counter-clockwise)
-            let side = |e: usize,half: usize| -> Result<(u32,V,V,V),String> {
+            let side = |e: usize,half: usize| -> Result<(u32,V,V,V),KernelError> {
                 let ([h0,h1],_) = x.halves[half];
                 let ((tag,w,p),(_,_,q)) = (ends[half][0][i][e],ends[half][1][i][e]);
                 let (a,b) = (lift(p,h0),lift(q,h1));
@@ -628,7 +629,7 @@ impl Cutter {
             segments.extend(far.iter().map(|&(tag,a,b,normal)| (tag,a,b,normal,distance(a,b))));
             segments.push((CAP_HIGH,far[n-1].2,near[n-1].2,self.axis,x.chords[i][1]));
             segments.extend(near.iter().rev().map(|&(tag,a,b,normal)| (tag,b,a,normal,distance(a,b))));
-            if segments.iter().any(|s| !(distance(s.1,s.2) > 0.)) { return Err(format!("the prism's section {c:.4} mm across its profile has no width")) }
+            if segments.iter().any(|s| !(distance(s.1,s.2) > 0.)) { return Err(KernelError::failed(format!("the prism's section {c:.4} mm across its profile has no width"))) }
             let pieces: Vec<Piece> = segments.iter().map(|&(face,a,b,normal,walked)| {
                 let points: Vec<V> = (0..=SAMPLES_PER_PIECE).map(|j| lerp(a,b,j as f64/SAMPLES_PER_PIECE as f64)).collect();
                 let lengths = (0..=SAMPLES_PER_PIECE).map(|j| walked*j as f64/SAMPLES_PER_PIECE as f64).collect();
@@ -642,7 +643,7 @@ impl Cutter {
             Ok(Loop {pieces,corners,cut,turn:RIM_SCALE})
         }).collect()
     }
-    fn loops(&self,sec: &Sectioned,side: V) -> Result<Vec<Loop>,String> {
+    fn loops(&self,sec: &Sectioned,side: V) -> Result<Vec<Loop>,KernelError> {
         let region = sec.section(side)?;
         let cut = Cut::Side(side);
         let plane_normal = unit(cross(self.axis,side))?;
@@ -724,7 +725,7 @@ impl Cutter {
             Place::Fan {index,fraction} => {
                 let corner = &profile.corners[index];
                 let [a,b] = corner.normals;
-                let normal = unit(std::array::from_fn(|i| (1.-fraction)*a[i]+fraction*b[i])).map_err(TraceError::Degenerate)?;
+                let normal = unit(std::array::from_fn(|i| (1.-fraction)*a[i]+fraction*b[i])).map_err(|e| TraceError::Degenerate(e.msg))?;
                 Ok(Sample {position:corner.position,normal})
             }
         }
@@ -733,7 +734,7 @@ impl Cutter {
     /// each its walk length and its sample, read at `REACH_SAMPLES` places a piece; what was spent
     /// sampling and asking the blank, and how many points it was asked, added to `spent` and
     /// `queried`.
-    fn reached(&self,tracer: &Tracer,profile: &Loop,spent: &mut [f64;3],queried: &mut usize) -> Result<Vec<(f64,Sample)>,String> {
+    fn reached(&self,tracer: &Tracer,profile: &Loop,spent: &mut [f64;3],queried: &mut usize) -> Result<Vec<(f64,Sample)>,KernelError> {
         let (chart,mm,inside) = (tracer.chart,tracer.scale,tracer.inside);
         let declared = chart.domain();
         let mut queries = Vec::new();
@@ -747,7 +748,7 @@ impl Cutter {
                 // time) matters only if its path enters the blank
                 Err(error) => {
                     let path: Vec<V> = (0..=64).map(|k| declared[0]+(declared[1]-declared[0])*k as f64/64.)
-                        .map(|t| chart.path.at(t).map(|m| scale(m.point(scale(sample.position,1./mm)),mm)).map_err(|e| e.msg))
+                        .map(|t| chart.path.at(t).map(|m| scale(m.point(scale(sample.position,1./mm)),mm)))
                         .collect::<Result<_,_>>()?;
                     if inside(&path)?.iter().any(|b| *b) { return Err(error.into()) }
                 }
@@ -761,7 +762,7 @@ impl Cutter {
         Ok(queries.into_iter().zip(states).filter(|(_,state)| *state).map(|((s,sample,_),_)| (s,sample)).collect())
     }
     /// Whether any section loop at the station `angle` reaches the blank (`reached`).
-    fn reaches_at(&self,tracer: &Tracer,angle: f64) -> Result<bool,String> {
+    fn reaches_at(&self,tracer: &Tracer,angle: f64) -> Result<bool,KernelError> {
         let (mut spent,mut queried) = ([0.;3],0);
         for profile in &self.profile(angle)? {
             if !self.reached(tracer,profile,&mut spent,&mut queried)?.is_empty() { return Ok(true) }
@@ -777,7 +778,7 @@ impl Cutter {
     /// together, the band and every station traced across it stand alike. Counted from that
     /// half-plane, the stations the traced sheet's grid falls on moved against the cutter with a
     /// turn of the pair, and the sheet was built at some of its phases and refused at others.
-    pub(crate) fn reach(&self,tracer: &Tracer) -> Result<Reach,String> {
+    pub(crate) fn reach(&self,tracer: &Tracer) -> Result<Reach,KernelError> {
         let Kind::Revolved {phase,..} = self.kind else { return self.reach_on(tracer,None) };
         let coarse = self.reach_on(tracer,None)?;
         let (mut miss,mut hit) = (coarse.stations[0]-TAU/STATIONS as f64,coarse.stations[0]);
@@ -791,7 +792,7 @@ impl Cutter {
     }
     /// `reach` read at `STATIONS` stations: round the axis from `start` a step apart, or from half a
     /// step off the cutter's own half-plane where none is given; along a prism, over its extent.
-    fn reach_on(&self,tracer: &Tracer,start: Option<f64>) -> Result<Reach,String> {
+    fn reach_on(&self,tracer: &Tracer,start: Option<f64>) -> Result<Reach,KernelError> {
         let stations = STATIONS;
         // half a step in from either end, round the axis or along the prism
         let (cyclic,station) = match &self.kind {
@@ -828,14 +829,14 @@ impl Cutter {
                     }
                 }
                 if !hits.is_empty() {
-                    if hit_here { return Err("two section loops of the cutter reach the blank at one station".into()) }
+                    if hit_here { return Err(KernelError::failed("two section loops of the cutter reach the blank at one station")) }
                     hit_here = true;
                     if order.is_none() { order = Some(profile.pieces.iter().map(|p| (p.face,p.length())).collect()); }
                 }
             }
             if hit_here { inside_stations.push(c); }
         }
-        let order = order.ok_or("no contact of the cutter within its declared roll lies inside the blank")?;
+        let order = order.ok_or_else(|| KernelError::failed("no contact of the cutter within its declared roll lies inside the blank"))?;
         // the station band: round the axis, the complement of the largest gap between hits; along a
         // prism, from the first hit to the last
         let (first,span) = if cyclic {
@@ -870,12 +871,12 @@ impl Cutter {
             end:Anchor {face:end_face,fraction:face_hits[&end_face].1},faces:hit.len(),radius,spent,queried})
     }
     /// The augmented range between the anchors on a station's loop, widened by `margin` each side.
-    pub(crate) fn range(profile: &Loop,reach: &Reach,margin: f64) -> Result<[f64;2],String> {
+    pub(crate) fn range(profile: &Loop,reach: &Reach,margin: f64) -> Result<[f64;2],KernelError> {
         let s0 = profile.resolve(reach.start)?-margin;
         let mut s1 = profile.resolve(reach.end)?+margin;
         let total = profile.augmented_length();
         if s1 < s0 { s1 += total; }
-        if s1-s0 >= total { return Err("the profile walk covers the whole section; the sheet cannot leave the blank".into()) }
+        if s1-s0 >= total { return Err(KernelError::failed("the profile walk covers the whole section; the sheet cannot leave the blank")) }
         Ok([s0,s1])
     }
 }

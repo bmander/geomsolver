@@ -4,6 +4,7 @@
 //! (`solid::cad::recipe`); the sphere, the cone and the torus by their numbers (`sphere`,
 //! `cone`, `torus`), each its meridian turned; and the convex hull of points (`hull`), a face for
 //! each of its facets.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{tolerance,BSpline,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
@@ -58,7 +59,7 @@ impl Profile {
     /// A recipe's profile as this kernel reads it (millimetres): each arc's angles as the span it
     /// turns through counter-clockwise, its normal made unit.
     #[doc(hidden)]
-    pub fn of(s: &written::Section) -> Result<Profile,String> {
+    pub fn of(s: &written::Section) -> Result<Profile,KernelError> {
         use written::Stroke;
         let mut loops = Vec::new();
         let mut names = Vec::new();
@@ -82,7 +83,7 @@ impl Profile {
                             Some(w) => BSpline::rational(degree,knots,poles,w.clone()),
                             None => BSpline::new(degree,knots,poles),
                         };
-                        ProfileEdge::Spline(Arc::new(b.map_err(|m| format!("profile: {m}"))?))
+                        ProfileEdge::Spline(Arc::new(b.map_err(|m| m.saying(|m| format!("profile: {m}")))?))
                     }
                     Stroke::Trochoid {origin,x_dir,y_dir,terms,span} => {
                         let (x,y) = (unit(*x_dir),unit(*y_dir));
@@ -101,7 +102,7 @@ impl Profile {
     /// arcs, B-splines (their weights where rational) and trochoids, each named where it is; any
     /// other exact curve has no recipe's form.
     #[doc(hidden)]
-    pub fn section(&self,w: &Writer) -> Result<written::Section,String> {
+    pub fn section(&self,w: &Writer) -> Result<written::Section,KernelError> {
         use written::{Edge,Section,Stroke};
         let scale = w.scale;
         let at = |p: V| w.moved(p.map(|x| x*scale));
@@ -121,7 +122,7 @@ impl Profile {
                         let terms = t.terms.iter().map(|q| [q.a[0]*scale,q.a[1]*scale,q.b[0]*scale,q.b[1]*scale,q.w]).collect();
                         Stroke::Trochoid {origin:at(f.o),x_dir:f.x,y_dir:f.y,terms,span:t.span}
                     }
-                    ProfileEdge::Exact(ref curve) => return Err(format!("a {} curve has no recipe's form",curve.kind())),
+                    ProfileEdge::Exact(ref curve) => return Err(KernelError::failed(format!("a {} curve has no recipe's form",curve.kind()))),
                 };
                 out.push(Edge {name:self.name(l,k),shape});
             }
@@ -208,7 +209,7 @@ pub fn no_length(length: f64,size: f64) -> bool { !(length > tolerance(size)) }
 
 /// Each loop of a profile as a closed walk, the outer one counter-clockwise in `(x, y)` and the
 /// holes clockwise, where `coords` reads a point's coordinates in the plane.
-pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,String> {
+pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec<Seg>>,KernelError> {
     let size = p.size();
     let tol = tolerance(size);
     let mut out = Vec::new();
@@ -230,7 +231,7 @@ pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec
         if let Some(s) = segs.iter().find(|s| no_length(s.length(),size)) {
             let name = p.name(li,s.source);
             let edge = if name.is_empty() { format!("edge {}",s.source) } else { format!("edge `{name}`") };
-            return Err(format!("loop {li}'s {edge} has no length"))
+            return Err(KernelError::failed(format!("loop {li}'s {edge} has no length")))
         }
         let mut used = vec![false;segs.len()];
         let mut walk = vec![segs[0].clone()];
@@ -242,15 +243,15 @@ pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec
                 else if distance(segs[i].end(),end) <= tol { Some((i,segs[i].reversed())) }
                 else { None }
             });
-            let Some((i,s)) = next else { return Err(format!("loop {li} does not close: nothing continues it")) };
+            let Some((i,s)) = next else { return Err(KernelError::failed(format!("loop {li} does not close: nothing continues it"))) };
             used[i] = true;
             walk.push(s);
         }
-        if distance(walk.last().unwrap().end(),walk[0].start()) > tol { return Err(format!("loop {li} does not close")) }
+        if distance(walk.last().unwrap().end(),walk[0].start()) > tol { return Err(KernelError::failed(format!("loop {li} does not close"))) }
         let pts: Vec<[f64;2]> = walk.iter().flat_map(|s| s.samples(64)).map(|q| coords(q)).collect();
         let n = pts.len();
         let area = (0..n).map(|i| pts[i][0]*pts[(i+1)%n][1]-pts[i][1]*pts[(i+1)%n][0]).sum::<f64>()/2.;
-        if area == 0. { return Err(format!("loop {li} encloses nothing")) }
+        if area == 0. { return Err(KernelError::failed(format!("loop {li} encloses nothing"))) }
         if (area > 0.) != (li == 0) { walk = walk.iter().rev().map(Seg::reversed).collect(); }
         out.push(walk);
     }
@@ -264,9 +265,9 @@ fn use_of(edge: u32,s: &Seg,along: bool,pcurve: Pcurve) -> Coedge { Coedge {edge
 fn on_plane() -> Pcurve { Pcurve::Inverse {a:[0.;2],b:[0.;2]} }
 
 /// The profile swept along its normal from `from` to `to` (ordinates along the normal).
-pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,String> {
+pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
     let (h0,h1) = (from.min(to),from.max(to));
-    if !(h1 > h0) { return Err("a prism of no depth".into()) }
+    if !(h1 > h0) { return Err(KernelError::failed("a prism of no depth")) }
     let n = unit(p.normal);
     let plane = Frame::about(p.origin,n);
     let walks: Vec<Vec<Seg>> = walks(p,&|q| { let l = plane.local(q); [l[0],l[1]] })?
@@ -301,7 +302,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,String> {
                 // closed round it, as a file's elliptic cylinder is)
                 Curve::BSpline(_) | Curve::Slid(_) | Curve::Trochoid(_) | Curve::Ellipse(..) =>
                     (Surface::Extrusion(plane,Arc::new(s.curve.clone())),!s.forward(),s.t[0],s.t[1]),
-                Curve::Turned(..) => return Err("a turned contact's meridian is turned, not swept along a line".into()),
+                Curve::Turned(..) => return Err(KernelError::failed("a turned contact's meridian is turned, not swept along a line")),
                 Curve::Traced(..) | Curve::Iso(..) | Curve::Rail(..) | Curve::Rim(..) | Curve::Affine(..)
                 | Curve::SheetCut(..) | Curve::Parallel(..) =>
                     unreachable!("a profile has only lines, circles, splines, ellipses and curves read exactly"),
@@ -344,10 +345,10 @@ const PARTING: &str = "#parting";
 /// corner's sides in, is refused, saying how far from the parting plane it comes to that. A profile
 /// that is one curve closing with no corner — an ellipse, a spline round on itself — is drafted by
 /// its exact parallels (`drafted_round`); a spline among other sides is not drafted yet.
-pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,String> {
+pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelError> {
     if draft == 0. { return prism(p,from,to) }
     let (h0,h1) = (from.min(to),from.max(to));
-    if !(h1 > h0) { return Err("a prism of no depth".into()) }
+    if !(h1 > h0) { return Err(KernelError::failed("a prism of no depth")) }
     let n = unit(p.normal);
     let taper = draft.dtan();
     if let Some(round) = closed_smooth(p) { return drafted_round(p,round,h0,h1,taper) }
@@ -355,18 +356,18 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,String> 
     // every section between the ends is offset no further than the farther end's is (the offset
     // grows with |h|); where that one fails, the ordinate's size at which the failure begins
     if let Some((what,at)) = away_with(p,&walks,&moving,h0.abs().max(h1.abs()),taper) {
-        return Err(format!("a draft {what} {at:.4} from the parting plane, the plane its face is drawn in, within the \
-            prism's ordinates ({h0} to {h1})"))
+        return Err(KernelError::failed(format!("a draft {what} {at:.4} from the parting plane, the plane its face is drawn in, within the \
+            prism's ordinates ({h0} to {h1})")))
     }
-    let section = |h: f64| -> Result<(f64,Profile),String> {
+    let section = |h: f64| -> Result<(f64,Profile),KernelError> {
         let q = offset_with(p,&walks,&moving,h.abs()*taper)?;
         Ok((h,q.moved(&Rigid {r:Rigid::identity().r,t:scale(n,h)})))
     };
-    let piece = |(a,start): &(f64,Profile),(b,end): &(f64,Profile)| -> Result<Brep,String> {
+    let piece = |(a,start): &(f64,Profile),(b,end): &(f64,Profile)| -> Result<Brep,KernelError> {
         // within a piece the offset runs `kappa` a unit of ordinate: one sign of `h`
         let kappa = if a+b < 0. { -taper } else { taper };
-        let rail = |li: usize,source: usize| -> Result<Option<Curve>,String> {
-            moving[li].get(source).ok_or("a drafted section's corner is not its profile's")?.path(n,kappa,[*a,*b])
+        let rail = |li: usize,source: usize| -> Result<Option<Curve>,KernelError> {
+            moving[li].get(source).ok_or_else(|| KernelError::failed("a drafted section's corner is not its profile's"))?.path(n,kappa,[*a,*b])
         };
         let mut s = ruled_by(start,end,Carry::Line {delta:scale(n,b-a)},Some(&rail))?;
         let k = s.faces.len();
@@ -382,9 +383,9 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,String> 
 
 /// A drafted prism's two pieces, either side of its parting plane, glued at the section they share
 /// there, the faces they cap it with gone.
-fn parted(lo: &Brep,hi: &Brep,tol: f64) -> Result<Brep,String> {
-    let b = super::boolean::glued(lo,hi,tol).ok_or("a drafted prism's halves do not meet at its parting plane")?;
-    if b.faces.iter().any(|f| f.name == PARTING) { return Err("a drafted prism's halves meet across more than its parting plane".into()) }
+fn parted(lo: &Brep,hi: &Brep,tol: f64) -> Result<Brep,KernelError> {
+    let b = super::boolean::glued(lo,hi,tol).ok_or_else(|| KernelError::failed("a drafted prism's halves do not meet at its parting plane"))?;
+    if b.faces.iter().any(|f| f.name == PARTING) { return Err(KernelError::failed("a drafted prism's halves meet across more than its parting plane")) }
     Ok(b)
 }
 
@@ -423,7 +424,7 @@ fn closed_smooth(p: &Profile) -> Option<BSpline> {
 /// pieces glued at the section they share, as any drafted prism. Refused where a section would pass
 /// a centre of the curve's curvature (an ellipse drafted in past `b²/a`), its parallel turning back
 /// on itself there.
-fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Result<Brep,String> {
+fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Result<Brep,KernelError> {
     use super::parallel::{Foot,Parallel};
     let n = unit(p.normal);
     let plane = Frame::about(p.origin,n);
@@ -434,7 +435,7 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
     let base = Surface::Extrusion(plane,Arc::new(curve.clone()));
     let mid = 0.5*(t0+t1);
     let inward = cross(n,unit(curve.tangent(mid)));
-    let into = dot(base.normal([mid,0.]).ok_or("a drafted curve with no normal")?,inward).signum();
+    let into = dot(base.normal([mid,0.]).ok_or_else(|| KernelError::failed("a drafted curve with no normal"))?,inward).signum();
     // the farthest section's move into the material (out of it where less than nothing), against
     // the curve's bend the way it moves: moved past a centre of curvature, a section turns back
     let worst = h0.abs().max(h1.abs())*taper;
@@ -443,20 +444,20 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
         dot(cross(d1,d2),n)/norm(d1).powi(3)
     }).max_by(|a,b| (worst*a).total_cmp(&(worst*b))).unwrap_or(0.);
     if worst*bend >= 1. {
-        return Err(format!("a draft moves the curve {} {} its material, past the centre of its sharpest bend ({}): its \
-            section turns back on itself",worst.abs(),if worst > 0. { "into" } else { "out of" },1./bend.abs()))
+        return Err(KernelError::failed(format!("a draft moves the curve {} {} its material, past the centre of its sharpest bend ({}): its \
+            section turns back on itself",worst.abs(),if worst > 0. { "into" } else { "out of" },1./bend.abs())))
     }
     let lift = |h: f64| Rigid {r:Rigid::identity().r,t:scale(n,h)};
     // the section the draft makes at ordinate `h`, placed at ordinate `at`
-    let section = |h: f64,at: f64| -> Result<Curve,String> {
+    let section = |h: f64,at: f64| -> Result<Curve,KernelError> {
         let d = h.abs()*taper;
         if d == 0. { return Ok(curve.moved(&lift(at))) }
-        let under = base.normal_moved(into*d).ok_or("a drafted curve's sheet has no parallel")?;
+        let under = base.normal_moved(into*d).ok_or_else(|| KernelError::failed("a drafted curve's sheet has no parallel"))?;
         let foot = Foot::Line {t:[t0,t1],a:[t0,at],b:[t1,at]};
         Ok(Curve::Parallel(Arc::new(Parallel::new(curve.moved(&lift(at)),base.clone(),under,into*d,Some(foot)))))
     };
     // one piece, between ordinates on one side of the parting plane
-    let piece = |a: f64,b: f64| -> Result<Brep,String> {
+    let piece = |a: f64,b: f64| -> Result<Brep,KernelError> {
         let mut s = Brep::default();
         let (lo,hi) = (section(a,a)?,section(b,b)?);
         let (pa,pb) = (lo.point(t0),hi.point(t0));
@@ -531,8 +532,8 @@ enum Moving { Straight { c: V,m: V },Conic { o: V,k: V,e: V,q: [f64;3],sign: f64
 impl Moving {
     /// The corner where step `b` starts, after step `a` ends, in a walk about `n` (its material on
     /// its left), and how it moves; `named` says a step as the author does.
-    fn of(a: &Seg,b: &Seg,n: V,named: &dyn Fn(&Seg) -> String) -> Result<Moving,String> {
-        let back = || format!("{} turns straight back at a corner",named(b));
+    fn of(a: &Seg,b: &Seg,n: V,named: &dyn Fn(&Seg) -> String) -> Result<Moving,KernelError> {
+        let back = || KernelError::failed(format!("{} turns straight back at a corner",named(b)));
         let c = b.start();
         let (ta,tb) = (a.along(a.t[1]),b.along(b.t[0]));
         if norm(cross(ta,tb)) <= 1e-9 {
@@ -609,18 +610,18 @@ impl Moving {
     /// meeting a circle moves along a parabola, which is the polynomial Bézier whose middle pole is
     /// `P₀ + Δh P′(h₀) |y₀| / (|y₀| + |y₁|)` (with `u = |y|` the parabola is quadratic in `u`, and `Δu
     /// = Δy²/(u₀ + u₁)`), read without the crossing of two near-parallel tangents.
-    fn path(&self,n: V,kappa: f64,h: [f64;2]) -> Result<Option<Curve>,String> {
+    fn path(&self,n: V,kappa: f64,h: [f64;2]) -> Result<Option<Curve>,KernelError> {
         let Moving::Conic {q,..} = *self else { return Ok(None) };
-        let parted = || "a draft parts a corner's sides between its sections".to_string();
+        let parted = || KernelError::failed("a draft parts a corner's sides between its sections");
         if !self.holds(kappa*h[0],kappa*h[1]) { return Err(parted()) }
         let point = |h: f64| self.at(kappa*h).map(|c| add(c,scale(n,h))).ok_or_else(parted);
         let tangent = |h: f64| self.rate(kappa*h).map(|r| add(scale(r,kappa),n)).ok_or_else(parted);
         let (p0,p2) = (point(h[0])?,point(h[1])?);
         let (t0,t2) = (tangent(h[0])?,tangent(h[1])?);
-        let curve = |poles: Vec<V>,weights: Option<Vec<f64>>| -> Result<Option<Curve>,String> {
+        let curve = |poles: Vec<V>,weights: Option<Vec<f64>>| -> Result<Option<Curve>,KernelError> {
             let knots = vec![0.,0.,0.,1.,1.,1.];
             let b = match weights { Some(w) => BSpline::rational(2,knots,poles,w),None => BSpline::new(2,knots,poles) };
-            Ok(Some(Curve::BSpline(Arc::new(b.map_err(|m| format!("a drafted corner's edge: {m}"))?))))
+            Ok(Some(Curve::BSpline(Arc::new(b.map_err(|m| m.saying(|m| format!("a drafted corner's edge: {m}")))?))))
         };
         if q[2] == 0. {
             let u = |h: f64| Moving::square(q,kappa*h).0.sqrt();
@@ -646,7 +647,7 @@ impl Moving {
         let be = 1.-al-ga;
         let w = be/(2.*(al*ga).sqrt());
         if !(lam > 0. && mu < 0. && al > 0. && ga > 0. && w.is_finite() && w > 0.) {
-            return Err("a drafted corner's edge is no conic arc between its sections".into())
+            return Err(KernelError::failed("a drafted corner's edge is no conic arc between its sections"))
         }
         curve(vec![p0,p1,p2],Some(vec![1.,w,1.]))
     }
@@ -655,7 +656,7 @@ impl Moving {
 /// Each loop of a profile walked with its material on its left (`walks` in its own plane), and how
 /// each corner moves as a draft offsets it (`Moving`), the one where edge `source` starts at
 /// `source`. Refused for a spline or an exact curve, and a walk turning straight back.
-fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),String> {
+fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),KernelError> {
     let n = unit(p.normal);
     let frame = Frame::about(p.origin,n);
     let walks = walks(p,&|q| { let l = frame.local(q); [l[0],l[1]] })?;
@@ -664,14 +665,14 @@ fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),String> {
         let m = walk.len();
         let named = |s: &Seg| said(&p.name(li,s.source));
         for s in walk {
-            if let ProfileEdge::Exact(ref curve) = p.loops[li][s.source] { return Err(format!("a {} curve is not drafted",curve.kind())) }
+            if let ProfileEdge::Exact(ref curve) = p.loops[li][s.source] { return Err(KernelError::failed(format!("a {} curve is not drafted",curve.kind()))) }
             if !matches!(s.curve,Curve::Line {..} | Curve::Circle(..)) {
-                return Err(format!("{}: a drafted side of a spline is not built yet",named(s)))
+                return Err(KernelError::failed(format!("{}: a drafted side of a spline is not built yet",named(s))))
             }
         }
         // each corner, by the edge that starts there (a walk steps along every edge of its loop once)
         let mut corners = (0..m).map(|k| Ok((walk[k].source,Moving::of(&walk[(k+m-1)%m],&walk[k],n,&named)?)))
-            .collect::<Result<Vec<_>,String>>()?;
+            .collect::<Result<Vec<_>,KernelError>>()?;
         corners.sort_by_key(|&(source,_)| source);
         moving.push(corners.into_iter().map(|(_,c)| c).collect());
     }
@@ -681,7 +682,7 @@ fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),String> {
 /// Whether every corner of the profile moves along a line as a draft offsets it — where two lines
 /// meet, or the sides go on tangent — so that a section between two is their blend, as a drafted
 /// tool's sections are read (`swept::cutter`); not where an arc meets a side at an angle (a conic).
-pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,String> {
+pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,KernelError> {
     Ok(movements(p)?.1.iter().flatten().all(|m| matches!(m,Moving::Straight {..})))
 }
 
@@ -693,15 +694,15 @@ pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,String> {
 /// through the drawn corner — at a reflex corner as at a convex one, the sides' carriers met beyond
 /// their ends as two lines' are. Refused for a spline, a side the move takes to nothing, and a
 /// corner whose moved sides part.
-pub fn offset(p: &Profile,d: f64) -> Result<Profile,String> {
+pub fn offset(p: &Profile,d: f64) -> Result<Profile,KernelError> {
     if d == 0. { return Ok(p.clone()) }
     let (walks,moving) = movements(p)?;
     offset_with(p,&walks,&moving,d)
 }
 
 /// `offset`, the profile's walks and corners' movements (`movements`) in hand.
-fn offset_with(p: &Profile,walks: &[Vec<Seg>],moving: &[Vec<Moving>],d: f64) -> Result<Profile,String> {
-    moved_with(p,walks,moving,d).map_err(|f| format!("a draft {}",f.said("")))
+fn offset_with(p: &Profile,walks: &[Vec<Seg>],moving: &[Vec<Moving>],d: f64) -> Result<Profile,KernelError> {
+    moved_with(p,walks,moving,d).map_err(|f| KernelError::failed(format!("a draft {}",f.said(""))))
 }
 
 /// Why a profile is not moved: a side the move takes to nothing, or a corner whose moved sides
@@ -732,7 +733,7 @@ fn said(name: &str) -> String { if name.is_empty() { "a side".into() } else { fo
 /// sliding along an arc eats the arc as the set does, never a tessellation's chords. Refused, as
 /// `offset` refuses it, for a profile the rule does not move at all (a spline, an exact curve, a
 /// walk turning straight back).
-pub fn drafted_away(p: &Profile,reach: f64,taper: f64) -> Result<Option<(String,f64)>,String> {
+pub fn drafted_away(p: &Profile,reach: f64,taper: f64) -> Result<Option<(String,f64)>,KernelError> {
     let (walks,moving) = movements(p)?;
     Ok(away_with(p,&walks,&moving,reach,taper))
 }
@@ -800,15 +801,15 @@ enum Swept { Axis,Disk,Cylinder,Cone,Sphere,Torus,Spline }
 
 /// The profile turned about the line through `origin` along `axis` by `angle` (right-handed; a
 /// negative angle turns the other way, and anything past a turn is a whole one).
-pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,String> {
+pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelError> {
     let z = scale(unit(axis),angle.signum());
     let theta = angle.abs().min(TAU);
-    if !(theta > 0.) { return Err("a revolution through no angle".into()) }
+    if !(theta > 0.) { return Err(KernelError::failed("a revolution through no angle")) }
     let full = theta >= TAU-1e-12;
     let tol = tolerance(p.size());
     let normal = unit(p.normal);
     if dot(normal,z).abs() > 1e-9 || dot(sub(origin,p.origin),normal).abs() > tol {
-        return Err("a revolution's axis must lie in its profile's plane".into())
+        return Err(KernelError::failed("a revolution's axis must lie in its profile's plane"))
     }
     // x: square to the axis in the profile's plane, toward the profile
     let mut x = unit(cross(z,normal));
@@ -829,9 +830,9 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,String> 
     for s in walks.iter().flatten() {
         // (what a revolution turns: a line, a circle, a spline, a turned contact's meridian)
         if !matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_) | Curve::Turned(_)) {
-            return Err(format!("a {} curve is not turned",s.curve.kind()))
+            return Err(KernelError::failed(format!("a {} curve is not turned",s.curve.kind())))
         }
-        if s.samples(64).chain([s.end()]).any(|q| rz(q)[0] < -tol) { return Err("a revolution's profile crosses its axis".into()) }
+        if s.samples(64).chain([s.end()]).any(|q| rz(q)[0] < -tol) { return Err(KernelError::failed("a revolution's profile crosses its axis")) }
     }
     let turn = Rigid::turn(origin,z,theta);
     let mut b = Brep::default();
@@ -982,7 +983,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,String> 
 /// half ball beyond its disc united with it. Every face is named `name`. The caller's to know the
 /// tube meets itself nowhere: the path's centre stands off the axis by more than `r`, and a helix
 /// of more than a turn climbs more than `2 r` a turn.
-pub fn canal(c: V,r: f64,origin: V,axis: V,angle: f64,advance: f64,name: &str) -> Result<Brep,String> {
+pub fn canal(c: V,r: f64,origin: V,axis: V,angle: f64,advance: f64,name: &str) -> Result<Brep,KernelError> {
     let a = unit(axis);
     let radial = sub(c,add(origin,scale(a,dot(sub(c,origin),a))));
     // the centre's velocity at the start, square to the radial line
@@ -1011,8 +1012,8 @@ pub fn canal(c: V,r: f64,origin: V,axis: V,angle: f64,advance: f64,name: &str) -
 /// section where it starts and where it ends and each edge's sheet between them, its rails the
 /// screw's iso-curves (`ruled`'s `Blend`s), exact. The caller's to know it meets itself nowhere: a
 /// section square to the axis never does, a helix crossing each level once.
-pub fn screwed(p: &Profile,origin: V,axis: V,angle: f64,advance: f64) -> Result<Brep,String> {
-    if angle == 0. || advance == 0. { return Err("a screw turns and steps both".into()) }
+pub fn screwed(p: &Profile,origin: V,axis: V,angle: f64,advance: f64) -> Result<Brep,KernelError> {
+    if angle == 0. || advance == 0. { return Err(KernelError::failed("a screw turns and steps both")) }
     let a = unit(axis);
     ruled(p,&p.moved(&screw(origin,a,angle,advance)),Carry::Screw {center:origin,axis:a,angle,advance})
 }
@@ -1022,10 +1023,10 @@ pub fn screwed(p: &Profile,origin: V,axis: V,angle: f64,advance: f64) -> Result<
 /// crossing the profile's plane (`ruled`). Its faces are the section where it starts (`start`) and
 /// where it ends (`end`) and each edge's sheet between them, named by the edge. The caller's to know
 /// it meets itself nowhere: a section square to a screw's axis never does, nor one a slide crosses.
-pub fn carried(p: &Profile,carry: Carry) -> Result<Brep,String> {
+pub fn carried(p: &Profile,carry: Carry) -> Result<Brep,KernelError> {
     match carry {
         Carry::Line {delta} => {
-            if dot(delta,unit(p.normal)).abs() <= 1e-12*norm(delta) { return Err("a slide along its profile's plane sweeps no volume".into()) }
+            if dot(delta,unit(p.normal)).abs() <= 1e-12*norm(delta) { return Err(KernelError::failed("a slide along its profile's plane sweeps no volume")) }
             ruled(p,&p.moved(&Rigid {r:Rigid::identity().r,t:delta}),carry)
         }
         Carry::Screw {axis,angle,advance,..} if angle == 0. => carried(p,Carry::Line {delta:scale(unit(axis),advance)}),
@@ -1040,15 +1041,15 @@ pub fn carried(p: &Profile,carry: Carry) -> Result<Brep,String> {
 /// disc, as `canal`'s are: each ball's poles leaning off the path toward the wall's seam, which the
 /// disc's first radius vector names. Every face is named `name`. The caller's to know the tube
 /// meets itself nowhere.
-pub fn capped(tube: Brep,loops: &[Vec<family::FamilyWall>],r: f64,name: &str) -> Result<Brep,String> {
-    let [walls] = loops else { return Err("a ball's tube is one round wall".into()) };
-    let [wall] = &walls[..] else { return Err("a ball's tube is one round wall".into()) };
-    let [first,..,last] = &wall.nodes[..] else { return Err("a ball's tube has no stations".into()) };
+pub fn capped(tube: Brep,loops: &[Vec<family::FamilyWall>],r: f64,name: &str) -> Result<Brep,KernelError> {
+    let [walls] = loops else { return Err(KernelError::failed("a ball's tube is one round wall")) };
+    let [wall] = &walls[..] else { return Err(KernelError::failed("a ball's tube is one round wall")) };
+    let [first,..,last] = &wall.nodes[..] else { return Err(KernelError::failed("a ball's tube has no stations")) };
     // the half ball beyond an end disc, `out` along the path's tangent there (the disc turns
     // counter-clockwise about it): its centre, its tangent and its first radius vector, where the
     // wall's seam runs
-    let half = |n: &[f64],out: f64| -> Result<Brep,String> {
-        if n.len() != 10 { return Err("a ball's tube's wall is no round".into()) }
+    let half = |n: &[f64],out: f64| -> Result<Brep,KernelError> {
+        if n.len() != 10 { return Err(KernelError::failed("a ball's tube's wall is no round")) }
         let v = |k: usize| [n[k],n[k+1],n[k+2]];
         let t = scale(unit(cross(v(3),v(6))),n[9].signum());
         half_ball(v(0),scale(t,out),poles(t,unit(v(3))),r)
@@ -1066,14 +1067,14 @@ pub(crate) fn named(mut b: Brep,name: &str) -> Brep {
 /// half ball's flat face is the tube's end disc there, so the three are sewn where those discs were,
 /// the discs left out (`sew::sewn`): nothing is met in space — united by the Boolean, the tube's wall
 /// was traced against each disc's plane, which a coil's later turns cross again and again.
-fn ended(tube: Brep,start: Brep,end: Brep,name: &str) -> Result<Brep,String> {
+fn ended(tube: Brep,start: Brep,end: Brep,name: &str) -> Result<Brep,KernelError> {
     let tol = tolerance(tube.size()+start.size()+end.size());
     // (the tube's discs its caps, "start" and "end", as every sweep of a section names them; a half
     // ball's its one flat face)
     let walls = |mut b: Brep,disc: &dyn Fn(&Face) -> bool| { b.faces.retain(|f| !disc(f)); named(b.compacted(),name) };
     let cap = |f: &Face| f.name == "start" || f.name == "end";
     let flat = |f: &Face| matches!(f.surface,Surface::Plane(..));
-    super::sew::sewn(&[walls(tube,&cap),walls(start,&flat),walls(end,&flat)],tol).map_err(|e| e.msg)
+    super::sew::sewn(&[walls(tube,&cap),walls(start,&flat),walls(end,&flat)],tol)
 }
 
 /// Where a ball's tube's seam runs, square to the path's unit tangent `t`: the unit `x0` square to
@@ -1099,14 +1100,14 @@ pub(crate) const SEAM: f64 = 0.6180339887498949;
 /// `Frame::about(c, axis)`'s `x` points to. One face, bounded by its seam and a degenerate edge at
 /// each pole. A plane through a pole is a meeting this kernel's Booleans do not split, so a caller
 /// lays `axis` off the planes the ball will meet.
-pub fn sphere(c: V,axis: V,r: f64) -> Result<Brep,String> {
-    if !(r > 0. && r.is_finite()) { return Err(format!("a sphere's radius must be positive, not {r}")) }
-    if !(norm(axis) > 0.) { return Err("a sphere's axis has no direction".into()) }
+pub fn sphere(c: V,axis: V,r: f64) -> Result<Brep,KernelError> {
+    if !(r > 0. && r.is_finite()) { return Err(KernelError::failed(format!("a sphere's radius must be positive, not {r}"))) }
+    if !(norm(axis) > 0.) { return Err(KernelError::failed("a sphere's axis has no direction")) }
     ball(&Frame::about(c,axis),r)
 }
 
 /// The ball of radius `r` about `f`'s origin, its poles on `f.z` and its seam on `f.x`'s side.
-pub(crate) fn ball(f: &Frame,r: f64) -> Result<Brep,String> {
+pub(crate) fn ball(f: &Frame,r: f64) -> Result<Brep,KernelError> {
     let c = f.o;
     let arc = ProfileEdge::Arc {frame:Frame::new(c,f.y,f.z),r,span:Some([0.,std::f64::consts::PI])};
     let shut = ProfileEdge::Line {a:f.at([0.,0.,-r]),b:f.at([0.,0.,r])};
@@ -1119,13 +1120,13 @@ pub(crate) fn ball(f: &Frame,r: f64) -> Result<Brep,String> {
 /// one face, the sphere's image, its poles where `axis` meets it, each a degenerate edge, and its
 /// seam the half ellipse through them on the side `x` points to (a sphere where the three are
 /// equal). As there, a plane through a pole is a meeting the Booleans do not split.
-pub fn ellipsoid(c: V,axis: V,x: V,semi: [f64;3]) -> Result<Brep,String> {
+pub fn ellipsoid(c: V,axis: V,x: V,semi: [f64;3]) -> Result<Brep,KernelError> {
     if !semi.iter().all(|e| *e > 0. && e.is_finite()) {
-        return Err(format!("an ellipsoid's semi-axes must be positive, not {semi:?}"))
+        return Err(KernelError::failed(format!("an ellipsoid's semi-axes must be positive, not {semi:?}")))
     }
-    if !(norm(axis) > 0.) { return Err("an ellipsoid's axis has no direction".into()) }
+    if !(norm(axis) > 0.) { return Err(KernelError::failed("an ellipsoid's axis has no direction")) }
     if !(norm(cross(axis,x)) > 1e-12*norm(axis)*norm(x)) {
-        return Err("an ellipsoid's first axis lies along its third".into())
+        return Err(KernelError::failed("an ellipsoid's first axis lies along its third"))
     }
     let f = Frame::new(c,axis,x);
     Ok(ball(&f,1.)?.mapped(&super::affine::Affine::stretch(&f,semi)?))
@@ -1135,13 +1136,13 @@ pub fn ellipsoid(c: V,axis: V,x: V,semi: [f64;3]) -> Result<Brep,String> {
 /// `axis` from it, its meridian turned once (OCCT's `MakeCone`). Either radius may be nothing, an
 /// apex there; equal radii make a cylinder. Its side's seam lies in the half plane
 /// `Frame::about(o, axis)`'s `x` points to.
-pub fn cone(o: V,axis: V,r0: f64,r1: f64,h: f64) -> Result<Brep,String> {
+pub fn cone(o: V,axis: V,r0: f64,r1: f64,h: f64) -> Result<Brep,KernelError> {
     if !(r0 >= 0. && r1 >= 0. && r0.is_finite() && r1.is_finite()) {
-        return Err(format!("a cone's radii must be positive or nothing, not {r0} and {r1}"))
+        return Err(KernelError::failed(format!("a cone's radii must be positive or nothing, not {r0} and {r1}")))
     }
-    if !(r0.max(r1) > 0.) { return Err("a cone with no radius at either end has no volume".into()) }
-    if !(h > 0. && h.is_finite()) { return Err(format!("a cone's height must be positive, not {h}")) }
-    if !(norm(axis) > 0.) { return Err("a cone's axis has no direction".into()) }
+    if !(r0.max(r1) > 0.) { return Err(KernelError::failed("a cone with no radius at either end has no volume")) }
+    if !(h > 0. && h.is_finite()) { return Err(KernelError::failed(format!("a cone's height must be positive, not {h}"))) }
+    if !(norm(axis) > 0.) { return Err(KernelError::failed("a cone's axis has no direction")) }
     let f = Frame::about(o,axis);
     // the meridian in the plane of the axis and `x`: down the axis, out along the base, up the
     // side, back along the top; an end of no radius is its apex, on the axis
@@ -1158,12 +1159,12 @@ pub fn cone(o: V,axis: V,r0: f64,r1: f64,h: f64) -> Result<Brep,String> {
 /// `major` about `c` square to `axis`, its tube of radius `minor` (OCCT's `MakeTorus`). A ring
 /// torus only: `minor` under `major`, so the tube clears the axis. One face, its two seams the
 /// tube's circle on the side `Frame::about(c, axis)`'s `x` points to and the outer equator.
-pub fn torus(c: V,axis: V,major: f64,minor: f64) -> Result<Brep,String> {
-    if !(minor > 0. && minor.is_finite()) { return Err(format!("a torus's tube's radius must be positive, not {minor}")) }
+pub fn torus(c: V,axis: V,major: f64,minor: f64) -> Result<Brep,KernelError> {
+    if !(minor > 0. && minor.is_finite()) { return Err(KernelError::failed(format!("a torus's tube's radius must be positive, not {minor}"))) }
     if !(major > minor && major.is_finite()) {
-        return Err(format!("a torus's middle radius {major} must exceed its tube's {minor}: the tube would cross the axis"))
+        return Err(KernelError::failed(format!("a torus's middle radius {major} must exceed its tube's {minor}: the tube would cross the axis")))
     }
-    if !(norm(axis) > 0.) { return Err("a torus's axis has no direction".into()) }
+    if !(norm(axis) > 0.) { return Err(KernelError::failed("a torus's axis has no direction")) }
     let f = Frame::about(c,axis);
     let centre = f.at([major,0.,0.]);
     let section = ProfileEdge::Arc {frame:Frame::new(centre,f.y,f.x),r:minor,span:None};
@@ -1175,7 +1176,7 @@ pub fn torus(c: V,axis: V,major: f64,minor: f64) -> Result<Brep,String> {
 /// that plane, so neither of the sphere's poles is on the disc's circle or on the line through the
 /// centre along the path — which lies in the path's plane, as a face of the design often does,
 /// and a plane through a pole is a meeting this kernel's Booleans do not split.
-fn half_ball(c: V,n: V,w: V,r: f64) -> Result<Brep,String> {
+fn half_ball(c: V,n: V,w: V,r: f64) -> Result<Brep,KernelError> {
     kept(&sphere(c,w,r)?,c,n,0.)
 }
 
@@ -1193,17 +1194,17 @@ fn screw(c: V,a: V,angle: f64,advance: f64) -> Rigid {
 /// a line, edges that are coplanar lines join in a plane and coaxial circles and arcs in step in a
 /// cone or a cylinder, and the rails between them are straight; everything else is a `Blend`, and
 /// screwed about an axis the rails are its iso-curves.
-fn ruled(start: &Profile,end: &Profile,carry: Carry) -> Result<Brep,String> { ruled_by(start,end,carry,None) }
+fn ruled(start: &Profile,end: &Profile,carry: Carry) -> Result<Brep,KernelError> { ruled_by(start,end,carry,None) }
 
 /// What a drafted piece's corner edges are: for loop `l`'s corner where its edge `source` starts,
 /// the curve from the start section's corner to the end's over parameters 0 to 1, or none for the
 /// line between them.
-type Rails<'a> = &'a dyn Fn(usize,usize) -> Result<Option<Curve>,String>;
+type Rails<'a> = &'a dyn Fn(usize,usize) -> Result<Option<Curve>,KernelError>;
 
 /// `ruled`, its corners' rails given (a drafted prism's, `Moving::path`) where they are not lines:
 /// then each side is a plane or a cone along the carry, joined to its neighbours along those
 /// rails, its ends at whatever angles the end section's corners stand (refused otherwise).
-fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> Result<Brep,String> {
+fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> Result<Brep,KernelError> {
     let n = unit(start.normal);
     // what carries the end section back to the start, and the direction a line carries along
     let (back,line) = match carry {
@@ -1215,19 +1216,19 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
     let frame = Frame::about(start.origin,n);
     let starts = walks(start,&|q| { let l = frame.local(q); [l[0],l[1]] })?;
     let ends = walks(end,&|q| { let l = frame.local(back.point(q)); [l[0],l[1]] })?;
-    if starts.len() != ends.len() { return Err("a swept section's image has another number of holes".into()) }
+    if starts.len() != ends.len() { return Err(KernelError::failed("a swept section's image has another number of holes")) }
     let mut b = Brep::default();
     let (mut start_loops,mut end_loops) = (Vec::new(),Vec::new());
     for (li,(sw,ew)) in starts.iter().zip(&ends).enumerate() {
         let m = sw.len();
-        if ew.len() != m { return Err(format!("a swept section's loop {li} has {} edges and its image {}",m,ew.len())) }
+        if ew.len() != m { return Err(KernelError::failed(format!("a swept section's loop {li} has {} edges and its image {}",m,ew.len()))) }
         // the image's steps in the start walk's order, each edge by the edge it is the image of
         // (a whole circle's image keeps its frame, so it starts where the circle does)
         let ew: Vec<Seg> = sw.iter().map(|s| ew.iter().find(|x| x.source == s.source).cloned()
-            .ok_or("a swept section's image has lost an edge")).collect::<Result<_,_>>()?;
+            .ok_or_else(|| KernelError::failed("a swept section's image has lost an edge"))).collect::<Result<_,_>>()?;
         for k in 0..m {
             if distance(ew[k].end(),ew[(k+1)%m].start()) > 1e3*tol {
-                return Err("a swept section's image does not run edge for edge with it".into())
+                return Err(KernelError::failed("a swept section's image does not run edge for edge with it"))
             }
         }
         let pv: Vec<u32> = sw.iter().map(|s| b.vertex(s.start())).collect();
@@ -1242,11 +1243,11 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
             closed:m == 1 && matches!(sw[k].curve,Curve::Circle(..)) && matches!(ew[k].curve,Curve::Circle(..))};
         // the rails, each where an edge of the start section begins: straight along a line, the
         // blend's own iso-curve turned about an axis
-        let rails: Vec<u32> = (0..m).map(|k| -> Result<u32,String> {
+        let rails: Vec<u32> = (0..m).map(|k| -> Result<u32,KernelError> {
             let (p,q) = (sw[k].start(),ew[k].start());
             if let Some(curve) = given.map(|rail| rail(li,sw[k].source)).transpose()?.flatten() {
                 if distance(curve.point(0.),p) > 1e3*tol || distance(curve.point(1.),q) > 1e3*tol {
-                    return Err("a drafted corner's edge does not run between its sections' corners".into())
+                    return Err(KernelError::failed("a drafted corner's edge does not run between its sections' corners"))
                 }
                 return Ok(b.edge(EdgeCurve::Curve(curve),[0.,1.],[pv[k],qv[k]]))
             }
@@ -1262,7 +1263,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
             let mid = (a.t[0]+a.t[1])/2.;
             let outward = cross(a.along(mid),n);
             let analytic = line.and_then(|e| analytic_ruled(a,z,e,outward,tol,drafting));
-            if drafting && analytic.is_none() { return Err("a drafted side is neither a plane nor a cone".into()) }
+            if drafting && analytic.is_none() { return Err(KernelError::failed("a drafted side is neither a plane nor a cone")) }
             let (surface,mut l) = match analytic {
                 Some((surface,rim)) => {
                     let at = |p: V| surface.inverse(p);
@@ -1371,8 +1372,8 @@ fn analytic_ruled(a: &Seg,z: &Seg,e: V,outward: V,tol: f64,free: bool) -> Option
 /// last iso-`u` curve the next one's first (each a segment of one net, `Net::segment`, at a shared
 /// `v` domain), each named. The faces share those edges and their ends — the first's curve standing
 /// for both — so a split by it never meets their seams; each face's sense is its net's own.
-pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,String> {
-    let Some((first,_)) = nets.first() else { return Err("a sheet of no faces".into()) };
+pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,KernelError> {
+    let Some((first,_)) = nets.first() else { return Err(KernelError::failed("a sheet of no faces")) };
     let [_,[v0,v1]] = first.domain();
     let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));
     let column = |net: &crate::nurbs::Net,j: usize| Curve::BSpline(Arc::new(net.column(j)));
@@ -1385,7 +1386,7 @@ pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,Strin
     for (net,name) in nets {
         let [[u0,u1],[w0,w1]] = net.domain();
         if (w0-v0).abs() > 1e-12*(1.+v0.abs()) || (w1-v1).abs() > 1e-12*(1.+v1.abs()) {
-            return Err("a sheet's faces must share their v domain".into())
+            return Err(KernelError::failed("a sheet's faces must share their v domain"))
         }
         let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
         let high = [b.vertex(net.point(u1,v0)),b.vertex(net.point(u1,v1))];
@@ -1414,10 +1415,10 @@ pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,Strin
 /// the first's edges, a ring. An iso-`v` curve that collapses to a point — a row of poles all at
 /// one place, a sphere's pole — is that point: one vertex, and a degenerate edge in each face it
 /// bounds, as `sew::sewn` makes a pole.
-pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String],closed: [bool;2]) -> Result<Brep,String> {
+pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String],closed: [bool;2]) -> Result<Brep,KernelError> {
     let (nu,nv) = (us.len().saturating_sub(1),vs.len().saturating_sub(1));
-    if nu == 0 || nv == 0 || names.len() != nu { return Err("a sheet's grid of faces must have a face each way, and a name a band".into()) }
-    if (closed[0] && nu < 2) || (closed[1] && nv < 2) { return Err("a closed sheet must have two faces round".into()) }
+    if nu == 0 || nv == 0 || names.len() != nu { return Err(KernelError::failed("a sheet's grid of faces must have a face each way, and a name a band")) }
+    if (closed[0] && nu < 2) || (closed[1] && nv < 2) { return Err(KernelError::failed("a closed sheet must have two faces round")) }
     // each band cut along u once, then round along v
     let nets: Vec<Vec<crate::nurbs::Net>> = (0..nu).map(|i| {
         let band = net.segment([us[i],us[i+1]],[vs[0],vs[nv]]);
@@ -1472,7 +1473,7 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
 /// ordinate `h[0]` about `origin` to the one at `h[1]`, every net's first and last rows of poles in
 /// those planes; capped by those planes. The first loop is the outer one, walked with the material
 /// on its left (counter-clockwise about `n`), the rest its holes (clockwise).
-pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> Result<Brep,String> {
+pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> Result<Brep,KernelError> {
     let n = unit(n);
     let plane = Frame::about(origin,n);
     let mut b = Brep::default();
@@ -1485,7 +1486,7 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
     let (mut bottom_loops,mut top_loops) = (Vec::new(),Vec::new());
     for nets in &loops {
         let m = nets.len();
-        if m == 0 { return Err("a lofted loop of no faces".into()) }
+        if m == 0 { return Err(KernelError::failed("a lofted loop of no faces")) }
         for net in nets { net.check()?; }
         let [_,[v0,v1]] = nets[0].domain();
         let bv: Vec<u32> = nets.iter().map(|net| { let [[u0,_],_] = net.domain(); b.vertex(net.point(u0,v0)) }).collect();
@@ -1498,7 +1499,7 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
             let net = &nets[k];
             let [[u0,u1],[w0,w1]] = net.domain();
             if (w0-v0).abs() > 1e-12*(1.+v0.abs()) || (w1-v1).abs() > 1e-12*(1.+v1.abs()) {
-                return Err("a lofted loop's faces must share their v domain".into())
+                return Err(KernelError::failed("a lofted loop's faces must share their v domain"))
             }
             let k1 = (k+1)%m;
             let last = net.poles[0].len()-1;
@@ -1525,7 +1526,7 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
 
 /// A sheet: the whole of a B-spline surface as one face, bounded by its four boundary curves
 /// (each its net's outermost row or column of poles, exactly), its sense the net's own.
-pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,String> {
+pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,KernelError> {
     net.check()?;
     let [[u0,u1],[v0,v1]] = net.domain();
     // a rational net's boundary rows and columns weighed as the net weighs them
@@ -1554,9 +1555,9 @@ pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,String> {
 /// A face: the profile's region of its plane, alone, its material normal the profile's normal —
 /// a sheet of one planar face, bounded by the profile's edges exactly, to be sewn to others
 /// (`sew::sewn`) as a disc closes a cone's side.
-pub fn face(p: &Profile) -> Result<Brep,String> {
+pub fn face(p: &Profile) -> Result<Brep,KernelError> {
     let n = unit(p.normal);
-    if !n.iter().all(|x| x.is_finite()) { return Err("a face's profile has no normal".into()) }
+    if !n.iter().all(|x| x.is_finite()) { return Err(KernelError::failed("a face's profile has no normal")) }
     let plane = Frame::about(p.origin,n);
     let walks = walks(p,&|q| { let l = plane.local(q); [l[0],l[1]] })?;
     let mut b = Brep::default();
@@ -1576,7 +1577,7 @@ pub fn face(p: &Profile) -> Result<Brep,String> {
 }
 
 /// The box from `lo` to `hi`, its faces square to the world's axes.
-pub fn block(lo: V,hi: V) -> Result<Brep,String> {
+pub fn block(lo: V,hi: V) -> Result<Brep,KernelError> {
     let at = |x: f64,y: f64| [x,y,lo[2]];
     let corners = [at(lo[0],lo[1]),at(hi[0],lo[1]),at(hi[0],hi[1]),at(lo[0],hi[1])];
     let edges = (0..4).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%4]}).collect();
@@ -1597,8 +1598,8 @@ pub fn square(o: V,n: V,half: f64) -> Profile {
 /// along `n`, open at both ends: a sheet of `pieces` faces round it, each a stretch of the one
 /// cylinder between two lines along it, its edges at the ends arcs (a prism of the disc's arcs, its
 /// caps left off). A tool slid along its own axis sweeps one (#684 X).
-pub fn tube(o: V,n: V,r: f64,depth: f64,pieces: usize) -> Result<Brep,String> {
-    if pieces < 2 { return Err("a tube must have two faces round".into()) }
+pub fn tube(o: V,n: V,r: f64,depth: f64,pieces: usize) -> Result<Brep,KernelError> {
+    if pieces < 2 { return Err(KernelError::failed("a tube must have two faces round")) }
     let frame = Frame::about(o,unit(n));
     let step = std::f64::consts::TAU/pieces as f64;
     let arcs = (0..pieces).map(|k| ProfileEdge::Arc {frame,r,span:Some([k as f64*step,(k+1) as f64*step])}).collect();
@@ -1623,9 +1624,9 @@ pub fn ball_section(f: &Frame,r: f64) -> Profile {
 
 /// `piece` kept on the side `keep` (a unit normal) of the plane through `o`: in common with a block
 /// standing on the plane under the piece's middle, reaching past the piece on every other side.
-pub fn kept(piece: &Brep,o: V,keep: V,floor: f64) -> Result<Brep,String> {
+pub fn kept(piece: &Brep,o: V,keep: V,floor: f64) -> Result<Brep,KernelError> {
     let (lo,hi) = piece.bounds();
-    if !lo[0].is_finite() { return Err("a piece of nothing cut off at a plane".into()) }
+    if !lo[0].is_finite() { return Err(KernelError::failed("a piece of nothing cut off at a plane")) }
     let middle = scale(add(lo,hi),0.5);
     let foot = sub(middle,scale(keep,dot(sub(middle,o),keep)));
     let size = 2.*distance(lo,hi)+distance(middle,foot);
@@ -1637,7 +1638,7 @@ pub fn kept(piece: &Brep,o: V,keep: V,floor: f64) -> Result<Brep,String> {
 /// `reach` of `o`: a block standing on the plane, `reach` deep and as wide either way — a rolled
 /// run cut short at the section of the corner at its end, the cell taking what lies between there
 /// and the vertex, and nothing of the run elsewhere (a rim round a hole comes back past the plane).
-pub fn cut_before(piece: &Brep,o: V,keep: V,reach: f64,floor: f64) -> Result<Brep,String> {
+pub fn cut_before(piece: &Brep,o: V,keep: V,reach: f64,floor: f64) -> Result<Brep,KernelError> {
     let block = prism(&square(o,keep,reach),-reach,0.)?;
     Ok(super::boolean::combined(piece,&block,super::boolean::Op::Cut,floor)?)
 }
@@ -1645,15 +1646,15 @@ pub fn cut_before(piece: &Brep,o: V,keep: V,reach: f64,floor: f64) -> Result<Bre
 /// `piece` kept within (`inside`) or outside the solid a cylinder, a cone, a sphere or an affine
 /// image of one bounds: in common with it, or less it, the cylinder or the cone long enough to reach
 /// past the piece either way (a cone short of its apex).
-pub fn kept_by_solid(piece: &Brep,surface: &Surface,inside: bool,floor: f64) -> Result<Brep,String> {
+pub fn kept_by_solid(piece: &Brep,surface: &Surface,inside: bool,floor: f64) -> Result<Brep,KernelError> {
     let op = if inside { super::boolean::Op::Common } else { super::boolean::Op::Cut };
     Ok(super::boolean::combined(piece,&bounded_by(piece.bounds(),surface)?,op,floor)?)
 }
 
 /// The solid `surface` bounds, reaching past the box `(lo, hi)` either way where it is unbounded:
 /// an affine image's the image of its preimage's, reaching past the box carried back.
-fn bounded_by((lo,hi): super::geom::Box3,surface: &Surface) -> Result<Brep,String> {
-    if !lo[0].is_finite() { return Err("a piece of nothing cut off at a curved face".into()) }
+fn bounded_by((lo,hi): super::geom::Box3,surface: &Surface) -> Result<Brep,KernelError> {
+    if !lo[0].is_finite() { return Err(KernelError::failed("a piece of nothing cut off at a curved face")) }
     if let Surface::Affine(m) = surface { return Ok(bounded_by(super::geom::boxed(&m.back,(lo,hi)),&m.of)?.mapped(&m.map)) }
     let middle = scale(add(lo,hi),0.5);
     Ok(match *surface {
@@ -1680,7 +1681,7 @@ fn bounded_by((lo,hi): super::geom::Box3,surface: &Surface) -> Result<Brep,Strin
             let apex = if slope.abs() > 1e-12 { -radius/slope } else { f64::NAN };
             if slope > 1e-12 { from = from.max(apex+1e-6*span.max(1.)) }
             if slope < -1e-12 { to = to.min(apex-1e-6*span.max(1.)) }
-            if !(to > from) { return Err("a piece kept within a cone it does not reach".into()) }
+            if !(to > from) { return Err(KernelError::failed("a piece kept within a cone it does not reach")) }
             let at = |rho: f64,h: f64| add(f.o,add(scale(f.x,rho),scale(f.z,h)));
             let (r0,r1) = (radius+slope*from,radius+slope*to);
             let pts = [at(0.,from),at(r0,from),at(r1,to),at(0.,to)];
@@ -1688,15 +1689,15 @@ fn bounded_by((lo,hi): super::geom::Box3,surface: &Surface) -> Result<Brep,Strin
             let section = Profile {origin:f.o,normal:f.y,loops:vec![edges],names:Vec::new()};
             revolve(&section,f.o,f.z,TAU)?
         }
-        _ => return Err(format!("a piece kept within a {}",surface.kind())),
+        _ => return Err(KernelError::failed(format!("a piece kept within a {}",surface.kind()))),
     })
 }
 
 /// The same cubic as an edge of a profile this kernel sweeps (`build::ProfileEdge`), its poles lifted
 /// into space (millimetres).
 pub(crate) fn spline_edge(poles: &[(f64,f64)],knots: &[f64],lift: &dyn Fn((f64,f64)) -> [f64;3])
-    -> Result<ProfileEdge,String> {
+    -> Result<ProfileEdge,KernelError> {
     let b = crate::nurbs::BSpline::new(crate::cubic::DEGREE,knots.to_vec(),poles.iter().map(|&c| lift(c)).collect())
-        .map_err(|m| format!("profile: {m}"))?;
+        .map_err(|m| m.saying(|m| format!("profile: {m}")))?;
     Ok(ProfileEdge::Spline(std::sync::Arc::new(b)))
 }

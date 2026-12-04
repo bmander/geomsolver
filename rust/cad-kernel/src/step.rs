@@ -7,6 +7,7 @@
 //! that uses it (its pcurve, a seam's two) written beside it, so a reader need not project its
 //! own, where it can be in at most `3 MOST + 1` points; a pole's degenerate edge left out of its
 //! loop, as a reader rebuilds it; and an uncertainty stated no less than what it all holds.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{cone_written,Curve,Frame,Surface,V};
@@ -70,7 +71,7 @@ impl Out {
     }
     /// A surface written as itself, and how far the file's stands off it (a swept surface's fitted
     /// curve's miss; else nought).
-    fn surface(&mut self,s: &Surface) -> Result<(usize,f64),String> {
+    fn surface(&mut self,s: &Surface) -> Result<(usize,f64),KernelError> {
         match s {
             Surface::Extrusion(f,c) => {
                 let (c,off) = self.swept(c)?;
@@ -111,7 +112,7 @@ impl Out {
             // (written above, or as its face's net: `solid` writes a face here only where
             // `face_net` gives none, and it gives one for each of these)
             Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
-                | Surface::Affine(..) | Surface::Tube(..) => return Err(format!("a {} written as no net",s.kind())),
+                | Surface::Affine(..) | Surface::Tube(..) => return Err(KernelError::failed(format!("a {} written as no net",s.kind()))),
             // a sheet's offset read from a file (`OFFSET_SURFACE` of a net), written so again:
             // `S + d N`, `N` the unit `S_u × S_v`, as the standard's and the reader's
             Surface::Offset(_,ref n,d) => {
@@ -151,7 +152,7 @@ impl Out {
     /// `Extrusion` and `Revolution` do, so the face's parameters are the file's and its pcurves are
     /// written in them unchanged); refused for any other curve, which no reading or construction
     /// sweeps.
-    fn swept(&mut self,c: &Curve) -> Result<(usize,f64),String> {
+    fn swept(&mut self,c: &Curve) -> Result<(usize,f64),KernelError> {
         // a curve read exactly in a frame (a turned contact's meridian, #780 C3; a slid torus's
         // contour, #805), which no entity of the standard writes: the cubic through it over its
         // span, fitted within `FIT`, its knots its own parameters
@@ -165,14 +166,14 @@ impl Out {
             // the line's: `p + t d`)
             Curve::Line {p,d} => {
                 let l = norm(*d);
-                if !(l > 0. && l.is_finite()) { return Err("a swept surface's line has no direction".into()) }
+                if !(l > 0. && l.is_finite()) { return Err(KernelError::failed("a swept surface's line has no direction")) }
                 let (p,d) = (self.point(*p),self.direction(scale(*d,1./l)));
                 let v = self.add(format!("VECTOR('',#{d},{})",real(l)));
                 self.add(format!("LINE('',#{p},#{v})"))
             }
             Curve::Circle(f,r) => { let a = self.placement(f); self.add(format!("CIRCLE('',#{a},{})",real(*r))) }
             Curve::Ellipse(f,a,b) => { let p = self.placement(f); self.add(format!("ELLIPSE('',#{p},{},{})",real(*a),real(*b))) }
-            other => return Err(format!("a surface swept or turned from a {} curve has no entity of the standard to write it",other.kind())),
+            other => return Err(KernelError::failed(format!("a surface swept or turned from a {} curve has no entity of the standard to write it",other.kind()))),
         },0.))
     }
 }
@@ -189,16 +190,16 @@ fn whose(c: &Curve) -> &'static str {
 /// standard writes: a family's rail or rim, an affine image, a screwed sheet's cut, a turned
 /// contact's meridian), its knots the curve's own parameters, and how far it was measured off;
 /// refused naming `whose` it is.
-fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f64),String> {
+fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
     let (fit,miss) = match super::nurbs::fit_curve(&|f| c.point(t0+(t1-t0)*f),3,8,FIT) {
         Some((mut fit,err)) if err <= FIT => { for k in &mut fit.knots { *k = t0+(t1-t0)**k; } (fit,err) }
         // (a curve that turns at its breaks — a family's rail at its stations' joints — fitted
         // stretch by stretch between them, the stretches joined in value)
         Some((_,err)) => match fitted_stretches(c,[t0,t1]) {
             Some((fit,miss)) if miss <= FIT => (fit,miss),
-            _ => return Err(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}",c.kind())),
+            _ => return Err(KernelError::failed(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}",c.kind()))),
         },
-        None => return Err(format!("{whose} {} could not be fitted (it is degenerate)",c.kind())),
+        None => return Err(KernelError::failed(format!("{whose} {} could not be fitted (it is degenerate)",c.kind()))),
     };
     let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
     Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
@@ -344,8 +345,8 @@ pub(crate) fn turned(s: &Surface) -> bool { matches!(*s,Surface::Torus(_,big,_) 
 /// sheet's double curve the edge's two pcurves lie on two layers of the net, and only their
 /// surfaces tell a reader which is whose. Nor two faces of two lumps (`written_lumps`): each solid
 /// is read on its own surfaces. Faces not on a sheet's net as `face_net` writes them.
-pub fn face_nets(b: &Brep) -> Vec<Option<Result<OnNet,String>>> {
-    let mut out: Vec<Option<Result<OnNet,String>>> = Vec::with_capacity(b.faces.len());
+pub fn face_nets(b: &Brep) -> Vec<Option<Result<OnNet,KernelError>>> {
+    let mut out: Vec<Option<Result<OnNet,KernelError>>> = Vec::with_capacity(b.faces.len());
     // (each stretch: its net and frame, its faces' lump, the box, and its faces' edges)
     struct Stretch { net: Arc<super::nurbs::Net>,frame: Frame,lump: usize,at: Option<[[f64;2];2]>,edges: std::collections::BTreeSet<u32> }
     let mut stretches: Vec<Stretch> = Vec::new();
@@ -777,7 +778,7 @@ fn pcurve_written(o: &mut Out,plan: PcurvePlan,surface: usize,context2: usize) -
 /// finer than 1e-7) or, where its geometry holds no nearer, what it holds (`write_stating`), its
 /// fitted curves held as `fit` says — `Fit::Exact` where no tolerance was asked. Refused where a
 /// loft's face or rail cannot be fitted within `FIT`.
-pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,String> { write_stating(b,name,tol,fit).map(|w| w.0) }
+pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,KernelError> { write_stating(b,name,tol,fit).map(|w| w.0) }
 
 /// **`write`, and the uncertainty the file states** (millimetres). **The file never states less
 /// than it holds** (#993 stage 1): it states `tol` (no finer than 1e-7) where that covers the most
@@ -790,7 +791,7 @@ pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,String> { w
 /// 2e-5 off its net): a file of either asked at 1e-7 states what it holds, and the caller is told
 /// it here; and the lumps written (`lumps`), which a check of the file reads its faces by
 /// (`step_check::Solid::of_lumps`).
-pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),String> {
+pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
     let name = name.replace('\'',"''");
     let mut o = begun(&name);
     let context = application(&mut o);
@@ -801,7 +802,7 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
     let origin = o.placement(&Frame::WORLD);
     let rep = o.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({}),#{gctx})",items(origin,&solids)));
     o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
-    if !held.is_finite() { return Err("the solid's geometry is not finite: no uncertainty covers it".into()) }
+    if !held.is_finite() { return Err(KernelError::failed("the solid's geometry is not finite: no uncertainty covers it")) }
     let stated = statement(tol,held);
     gctx.state(&mut o,stated);
     Ok((ended(o),stated,lumps))
@@ -839,14 +840,14 @@ impl Assembly {
     /// Refused where it is not a tree laid out top down: a use of a product not after its
     /// parent, a part used as an assembly, a product other than the root no assembly uses, or an
     /// assembly with nothing in it; or where a colour is not a part's three numbers in 0..=1.
-    pub fn check(&self) -> Result<(),String> {
+    pub fn check(&self) -> Result<(),KernelError> {
         let n = self.products.len();
-        if n == 0 { return Err("an assembly has no product".into()) }
+        if n == 0 { return Err(KernelError::failed("an assembly has no product")) }
         for p in &self.products {
             match p.colour {
-                Some(_) if p.solid.is_none() => return Err(format!("the assembly `{}` is coloured, and only a part is",p.name)),
+                Some(_) if p.solid.is_none() => return Err(KernelError::failed(format!("the assembly `{}` is coloured, and only a part is",p.name))),
                 Some(c) if !c.iter().all(|x| (0. ..=1.).contains(x)) => {
-                    return Err(format!("the part `{}`'s colour {c:?} is not three numbers in 0..=1",p.name))
+                    return Err(KernelError::failed(format!("the part `{}`'s colour {c:?} is not three numbers in 0..=1",p.name)))
                 }
                 _ => {}
             }
@@ -855,17 +856,17 @@ impl Assembly {
         let mut parent = vec![false;n];
         for u in &self.uses {
             if u.parent >= u.child || u.child >= n {
-                return Err(format!("the use `{}` places product {} in product {}, which does not come before it",u.name,u.child,u.parent))
+                return Err(KernelError::failed(format!("the use `{}` places product {} in product {}, which does not come before it",u.name,u.child,u.parent)))
             }
             if self.products[u.parent].solid.is_some() {
-                return Err(format!("the part `{}` is used as an assembly, of `{}`",self.products[u.parent].name,self.products[u.child].name))
+                return Err(KernelError::failed(format!("the part `{}` is used as an assembly, of `{}`",self.products[u.parent].name,self.products[u.child].name)))
             }
             used[u.child] = true;
             parent[u.parent] = true;
         }
-        if let Some(k) = (1..n).find(|&k| !used[k]) { return Err(format!("`{}` is in no assembly",self.products[k].name)) }
+        if let Some(k) = (1..n).find(|&k| !used[k]) { return Err(KernelError::failed(format!("`{}` is in no assembly",self.products[k].name))) }
         if let Some(k) = (0..n).find(|&k| self.products[k].solid.is_none() && !parent[k]) {
-            return Err(format!("the assembly `{}` has nothing in it",self.products[k].name))
+            return Err(KernelError::failed(format!("the assembly `{}` has nothing in it",self.products[k].name)))
         }
         Ok(())
     }
@@ -880,7 +881,7 @@ impl Assembly {
 /// of a styled item, its surfaces filled with the colour on both sides (AP214's presentation, the
 /// chain CAD readers take a part's colour from), the styles of one colour written once and
 /// shared; the styled items are listed by one presentation representation in the shapes' context.
-pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<String,String> {
+pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<String,KernelError> {
     a.check()?;
     let mut o = begun(&name.replace('\'',"''"));
     let context = application(&mut o);
@@ -940,7 +941,7 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
     if !styled.is_empty() {
         o.add(format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{gctx})",styled.join(",")));
     }
-    if !held.is_finite() { return Err("a part's geometry is not finite: no uncertainty covers it".into()) }
+    if !held.is_finite() { return Err(KernelError::failed("a part's geometry is not finite: no uncertainty covers it")) }
     gctx.state(&mut o,statement(tol,held));
     Ok(ended(o))
 }
@@ -1023,14 +1024,14 @@ pub struct Lump { pub outer: Vec<usize>,pub voids: Vec<Vec<usize>> }
 /// — the voids each the void nearest inside it — and the lumps in the order of their first faces.
 /// A `Brep` of one shell is one lump whatever it faces (nothing is decided that a reader does not
 /// decide itself). Refused, never written as one shell, where its shells nest as no solid's do.
-pub fn lumps(b: &Brep) -> Result<Vec<Lump>,String> {
+pub fn lumps(b: &Brep) -> Result<Vec<Lump>,KernelError> {
     let ne = b.edges.len();
     if let Some(fi) = b.faces.iter().position(|f| f.loops.iter().flatten().any(|c| c.edge as usize >= ne)) {
-        return Err(format!("face {fi} uses no edge of the solid"))
+        return Err(KernelError::failed(format!("face {fi} uses no edge of the solid")))
     }
     let shells = super::step_read::sound::shells_of(b);
     if shells.len() <= 1 { return Ok(vec![Lump {outer:(0..b.faces.len()).collect(),voids:Vec::new()}]) }
-    let n = super::step_read::sound::nesting(b,shells).map_err(|u| format!("its shells nest as no solid's do: {}",u.msg))?;
+    let n = super::step_read::sound::nesting(b,shells).map_err(|u| KernelError::from(u).saying(|m| format!("its shells nest as no solid's do: {m}")))?;
     Ok((0..n.shells.len()).filter(|&x| n.outward[x]).map(|x| Lump {outer:n.shells[x].clone(),
         voids:(0..n.shells.len()).filter(|&y| !n.outward[y] && n.about[y] == Some(x)).map(|y| n.shells[y].clone()).collect()}).collect())
 }
@@ -1055,11 +1056,11 @@ pub fn written_order(b: &Brep) -> Vec<usize> {
 /// The solid's topology and geometry, bottom up, to its manifold solids (one a lump, `lumps`, its
 /// voids a `BREP_WITH_VOIDS`'s): their ids, the most anything written stands off what it stands
 /// for (`held`), and the lumps.
-fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<Lump>),String> {
+fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<Lump>),KernelError> {
     // (every index in range: a `Brep` handed in from outside the kernel's own construction — read
     // from a file, from JSON — is refused, not followed past its arrays)
     let nv = b.vertices.len();
-    if let Some(ei) = b.edges.iter().position(|e| e.v.iter().any(|&v| v as usize >= nv)) { return Err(format!("edge {ei} ends on no vertex of the solid")) }
+    if let Some(ei) = b.edges.iter().position(|e| e.v.iter().any(|&v| v as usize >= nv)) { return Err(KernelError::failed(format!("edge {ei} ends on no vertex of the solid"))) }
     // (and a face's edges, by `lumps`)
     let lumps = lumps(b)?;
     // the topology, bottom up
@@ -1083,7 +1084,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             Ok((id,n.fit))
         }
         None => o.surface(&f.surface),
-    }).collect::<Result<Vec<_>,String>>()?.into_iter().unzip();
+    }).collect::<Result<Vec<_>,KernelError>>()?.into_iter().unzip();
     let context2 = o.add("( GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE','') )".into());
     // the edge's uses in the faces, each its face and coedge: a seam's two in one face, or one in each
     let mut uses_of: Vec<Vec<(usize,&super::topo::Coedge)>> = vec![Vec::new();b.edges.len()];
@@ -1116,7 +1117,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     let mut read_of: Vec<Vec<(f64,bool,Option<PcurvePlan>)>> = (0..b.edges.len()).map(|_| Vec::new()).collect();
     for (&(ei,..),r) in flat.iter().zip(read) { read_of[ei].push(r) }
     let mut read_of = read_of.into_iter();
-    let edges: Vec<Option<usize>> = b.edges.iter().enumerate().map(|(ei,e)| -> Result<Option<usize>,String> {
+    let edges: Vec<Option<usize>> = b.edges.iter().enumerate().map(|(ei,e)| -> Result<Option<usize>,KernelError> {
         let read = read_of.next().expect("an edge's reading");
         let EdgeCurve::Curve(c) = &e.curve else { return Ok(None) };
         // the curve, and how far it was measured off the edge's
@@ -1141,8 +1142,8 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             Curve::Iso(bl,u) => {
                 let (fit,err) = match super::nurbs::fit_curve(&|v| bl.d1([*u,v]).0,3,8,FIT) {
                     Some((fit,err)) if err <= FIT => (fit,err),
-                    Some((_,err)) => return Err(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}")),
-                    None => return Err("a loft's rail could not be fitted (it is degenerate)".into()),
+                    Some((_,err)) => return Err(KernelError::failed(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}"))),
+                    None => return Err(KernelError::failed("a loft's rail could not be fitted (it is degenerate)")),
                 };
                 let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
                 (spline(o,fit.degree,&ids,&fit.knots,None),err)
@@ -1165,7 +1166,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
                     if let Some(fitted) = bezier_curve(c,e.t,within) { break fitted }
                     within = if within < fit.polyline(tol) { fit.polyline(tol) } else { 2.*within };
                     if !(within <= 1e-2*e.tol.max(tol).max(1.)) {
-                        return Err(format!("a traced curve could not be fitted in {MOST} pieces"))
+                        return Err(KernelError::failed(format!("a traced curve could not be fitted in {MOST} pieces")))
                     }
                 };
                 let ids: Vec<String> = poles.iter().map(|&p| format!("#{}",o.point(p))).collect();

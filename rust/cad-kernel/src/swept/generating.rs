@@ -251,6 +251,11 @@ impl PointContactError {
     }
 }
 
+/// A point with no contact times, as the kernel's error: its words as said (`Display`).
+impl From<PointContactError> for crate::KernelError {
+    fn from(e: PointContactError) -> crate::KernelError { crate::KernelError::failed(e.to_string()) }
+}
+
 impl std::fmt::Display for PointContactError {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {

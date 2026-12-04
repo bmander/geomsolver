@@ -19,6 +19,7 @@
 //! surfaces are the faces' own, and the seam is the circle it is.  An edge is kept exact wherever
 //! `ssi::intersect` gives the surfaces' meeting in closed form (a ring's crease its circle, a
 //! cap's line down a cylinder's wall), and fitted only where the meeting must be traced.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::fillet::{column, crossing_plane, face_out};
@@ -141,8 +142,8 @@ fn onto(s: &Surface, mut p: V) -> V {
 /// along ends) cuts it without carrying it.  The two points of the edge's line it is carried to.
 /// Refused where a plane at an end runs along the edge (the run carried on along the face it ends
 /// on) or the section never lies past it.
-fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -> Result<Vec<V>, String>)
-    -> Result<[V; 2], String> {
+fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -> Result<Vec<V>,KernelError>)
+    -> Result<[V; 2],KernelError> {
     let length = distance(ends[0], ends[1]);
     let d = unit(sub(ends[1], ends[0]));
     let at = |s: f64| add(ends[0], scale(d, s));
@@ -151,7 +152,7 @@ fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -
     for &(o, n) in halves.iter().filter(|&&(o, n)| standing(o, n)) {
         let slope = dot(n, d);
         if slope.abs() < 1e-6 {
-            return Err("a piece beyond a seam carried on along the face it ends on".into());
+            return Err(KernelError::failed("a piece beyond a seam carried on along the face it ends on"));
         }
         let mut s = if slope > 0.0 { length } else { 0.0 };
         let mut past = false;
@@ -165,7 +166,7 @@ fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -
             s += 1.01 * short / slope + slope.signum() * 1e-9 * (1.0 + length);
         }
         if !past {
-            return Err("a piece beyond a seam whose section never lies past the face it ends on".into());
+            return Err(KernelError::failed("a piece beyond a seam whose section never lies past the face it ends on"));
         }
         if slope > 0.0 { hi = hi.max(s) } else { lo = lo.min(s) }
     }
@@ -175,21 +176,21 @@ fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -
 /// `b`'s sections between the two through `through` (its ends, or the ball's centres there): the
 /// planes square to the face's meeting with the wall, along the stretch of it between them whose
 /// middle stands nearer theirs.
-fn sections<'a>(b: &'a Beyond, through: [V; 2], tol: f64) -> Result<Sections<'a>, String> {
+fn sections<'a>(b: &'a Beyond, through: [V; 2], tol: f64) -> Result<Sections<'a>,KernelError> {
     let face = &b.face;
     let meet = Traced::new(face.clone(), b.wall.clone(), Vec::new(), false);
     let feet = through.map(|q| meet.project(q));
     let size = distance(b.ends[0], b.ends[1]) + b.section.size();
     let (curves, exact) = match super::ssi::intersect(face, &b.wall, tol) {
         super::ssi::Ssi::Curves(cs) => (cs, true),
-        super::ssi::Ssi::Same => return Err("a face and a wall on one surface".into()),
+        super::ssi::Ssi::Same => return Err(KernelError::failed("a face and a wall on one surface")),
         super::ssi::Ssi::Traced => {
             let lo = [0, 1, 2].map(|k| feet[0][k].min(feet[1][k]) - 4.0 * size);
             let hi = [0, 1, 2].map(|k| feet[0][k].max(feet[1][k]) + 4.0 * size);
             (super::ssi::trace(face, &b.wall, &feet, lo, hi, tol)?, false)
         }
     };
-    let curve = nearest(curves, &feet).ok_or("a face and a wall that meet nowhere")?;
+    let curve = nearest(curves, &feet).ok_or_else(|| KernelError::failed("a face and a wall that meet nowhere"))?;
     // the stretch between the ends' sections — each end's nearest point of the meeting, the plane
     // square to it there through the end — the one whose middle stands nearer the ends'
     let t = through.map(|p| curve.inverse(p));
@@ -203,10 +204,10 @@ fn sections<'a>(b: &'a Beyond, through: [V; 2], tol: f64) -> Result<Sections<'a>
         None => (t[0].min(t[1]), (t[1] - t[0]).abs()),
     };
     if span <= 1e-9 * (1.0 + t0.abs()) {
-        return Err("a piece beyond a seam whose ends stand at one section".into());
+        return Err(KernelError::failed("a piece beyond a seam whose ends stand at one section"));
     }
     let flipped = (t0 - t[0]).abs() > 1e-12 * (1.0 + t0.abs());
-    let guide = super::fillet::smooth_guide(&curve, t0, span).ok_or("the meeting could not be read smoothly")?;
+    let guide = super::fillet::smooth_guide(&curve, t0, span).ok_or_else(|| KernelError::failed("the meeting could not be read smoothly"))?;
     let (fa, wall) = (face.clone(), b.wall.clone());
     Ok(Sections {
         at: Box::new(move |u: f64| {
@@ -290,7 +291,7 @@ fn seam_edge(out: &mut Brep, seam: Seam, q: [V; 2], vq: [u32; 2], near: V) -> us
 /// points of the straight line between projected onto both; and how far the fit misses.
 #[allow(clippy::too_many_arguments)]
 fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [u32; 2], tol: f64)
-    -> Result<(usize, f64), String> {
+    -> Result<(usize, f64),KernelError> {
     let cap = Surface::Plane(Frame::about(o, n));
     let mid = crate::util::space::lerp(a, z, 0.5);
     if let Some(e) = exact_meeting(out, s, &cap, [a, z], [va, vz], mid, tol) {
@@ -298,7 +299,7 @@ fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [
     }
     let on = Traced::new(s.clone(), cap, Vec::new(), false);
     let at = |t: f64| if t <= 0.0 { a } else if t >= 1.0 { z } else { on.project(crate::util::space::lerp(a, z, t)) };
-    let (curve, err) = fit_curve(&at, 3, 16, tol).ok_or("an edge of a piece beyond a seam could not be fitted")?;
+    let (curve, err) = fit_curve(&at, 3, 16, tol).ok_or_else(|| KernelError::failed("an edge of a piece beyond a seam could not be fitted"))?;
     let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
     out.edges[e].tol = out.edges[e].tol.max(err);
     Ok((e, err))
@@ -310,12 +311,12 @@ fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [
 /// faces — the chain's strip from the seam to the leg, the flat from the leg to where it crosses the
 /// normal surface, that surface back to the seam — capped in the sections square to the edge where
 /// it is carried to, and cut off by the planes its run is kept behind.
-pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
+pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
     let Across::Flat { legs: [lc, lw], ref split } = b.section else {
-        return Err("a round's piece built as a flat's".into());
+        return Err(KernelError::failed("a round's piece built as a flat's"));
     };
     if b.run.is_some() && b.seamed.iter().any(|&x| x) {
-        return Err("a flat's piece starting where its leg crosses a seam aslant its edge".into());
+        return Err(KernelError::failed("a flat's piece starting where its leg crosses a seam aslant its edge"));
     }
     let [sc, sw] = b.sides;
     let size = lc.max(lw);
@@ -352,10 +353,10 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
         None => b.ends,
         Some(halves) => carried_past(b.ends, halves, 0.1 * size, &|p: V| {
             let n = square(p);
-            let s = seam_in(b.seam, p, n).ok_or("a piece the length of an edge beside a seam no line along it")?;
+            let s = seam_in(b.seam, p, n).ok_or_else(|| KernelError::failed("a piece the length of an edge beside a seam no line along it"))?;
             let [pa, pb] = legs_in(p, n);
             let x = crossing_in(p, n, crate::util::space::lerp(s, pb, 0.5))
-                .ok_or("the flat beyond the seam never crosses its normal surface")?;
+                .ok_or_else(|| KernelError::failed("the flat beyond the seam never crosses its normal surface"))?;
             Ok(vec![s, onto(&b.chain, crate::util::space::lerp(s, pa, 0.5)), pa, x])
         })?,
     };
@@ -403,8 +404,8 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
         for (k, &end) in q.iter().enumerate() {
             let leg = frame_at(k as f64).1[0];
             if distance(leg, end) > ON_CURVE * tol {
-                return Err(format!("the leg on the chain's next face misses the seam where the flat crosses it ({:.2e} off)",
-                    distance(leg, end)));
+                return Err(KernelError::failed(format!("the leg on the chain's next face misses the seam where the flat crosses it ({:.2e} off)",
+                    distance(leg, end))));
             }
         }
     }
@@ -424,7 +425,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
         let p = if !along && k == 0 { q[0] } else if !along && k == steps { q[1] } else {
             // (a step up off the seam, toward the region, so the march leaves the end it starts at)
             let guess = if !along { add(last, scale(b.toward, 1e-3 * size / steps as f64)) } else { last };
-            crossing_in(o, n, guess).ok_or("the flat beyond the seam never crosses its normal surface")?
+            crossing_in(o, n, guess).ok_or_else(|| KernelError::failed("the flat beyond the seam never crosses its normal surface"))?
         };
         table.push(p);
         last = p;
@@ -459,9 +460,9 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
         if along { pulled(t, pa, cut_cached(u), v) } else { pulled(t, pa, pb, v) }
     };
     let bar = tol.max(1e-7 * (size + norm(q[0])));
-    let (net, net_err) = fit_net(&flat, 3, 3, 64, 4, tol).ok_or("the flat beyond the seam could not be fitted")?;
+    let (net, net_err) = fit_net(&flat, 3, 3, 64, 4, tol).ok_or_else(|| KernelError::failed("the flat beyond the seam could not be fitted"))?;
     if net_err > bar {
-        return Err(format!("the flat beyond the seam misses its fit by {net_err:e}"));
+        return Err(KernelError::failed(format!("the flat beyond the seam misses its fit by {net_err:e}")));
     }
     let mut out = Brep::default();
     let middle = flat(0.5, 0.0);
@@ -475,7 +476,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
         let ends = [0.0, 1.0].map(|u| section(u));
         let seams = ends.map(|(o, n)| seam_in(b.seam, o, n));
         let [Some(s0), Some(s1)] = seams else {
-            return Err("a piece the length of an edge beside a seam no line along it".into());
+            return Err(KernelError::failed("a piece the length of an edge beside a seam no line along it"));
         };
         let s = [s0, s1];
         let vs = s.map(|p| out.vertex(p));
@@ -511,12 +512,12 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
             let t = &mut out.edges[e].tol;
             *t = t.max(net_err);
         }
-        out.check(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| format!("the flat beyond the seam: {e}"))?;
+        out.check(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the flat beyond the seam: {e}")))?;
         return Ok(out);
     }
-    let (cut_curve, cut_err) = fit_curve(&cut_at, 3, 64, tol).ok_or("the flat's crossing could not be fitted")?;
+    let (cut_curve, cut_err) = fit_curve(&cut_at, 3, 64, tol).ok_or_else(|| KernelError::failed("the flat's crossing could not be fitted"))?;
     if cut_err > bar {
-        return Err(format!("the flat's crossing with the seam's normal surface misses its fit by {cut_err:e}"));
+        return Err(KernelError::failed(format!("the flat's crossing with the seam's normal surface misses its fit by {cut_err:e}")));
     }
     let vq = q.map(|p| out.vertex(p));
     let seam = seam_edge(&mut out, b.seam, q, vq, section(0.5).0);
@@ -532,7 +533,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
         let t = &mut out.edges[e].tol;
         *t = t.max(net_err).max(cut_err);
     }
-    out.check(10.0 * tol.max(net_err).max(cut_err)).map_err(|e| format!("the flat beyond the seam: {e}"))?;
+    out.check(10.0 * tol.max(net_err).max(cut_err)).map_err(|e| e.saying(|e| format!("the flat beyond the seam: {e}")))?;
     Ok(out)
 }
 
@@ -556,8 +557,8 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep, String> {
 /// ends and cut off by the planes its run is kept behind, and by the planes square to the edge it
 /// was carried to (the second of what it returns; none between seam crossings): its caps stand in
 /// the planes of the ball's arc, which are not those.
-pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), String> {
-    let Across::Round { radius: r } = b.section else { return Err("a flat's piece built as a round's".into()) };
+pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),KernelError> {
+    let Across::Round { radius: r } = b.section else { return Err(KernelError::failed("a flat's piece built as a round's")) };
     let [sc, sw] = b.sides;
     // the ball's centre in each section: where the wall's offset meets the chain's, from the edge's
     // point stepped off both faces
@@ -578,9 +579,9 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
     // strip, the ball's arc and its centre lie past its planes — and there, as a run's prism, ending
     // square to the edge (`square`): the caps, in the planes of the ball's arc, carried on past
     // those planes too, to be cut off by them
-    let hull = |p: V| -> Result<Vec<V>, String> {
+    let hull = |p: V| -> Result<Vec<V>,KernelError> {
         let n = unit(cross(b.face.gradient(p), b.wall.gradient(p)));
-        let s = seam_in(b.seam, p, n).ok_or("a piece the length of an edge beside a seam no line along it")?;
+        let s = seam_in(b.seam, p, n).ok_or_else(|| KernelError::failed("a piece the length of an edge beside a seam no line along it"))?;
         let (c, e) = ball_in(p, n);
         let touch = add(c, scale(e[0], r));
         let mut pts = vec![p, s, onto(&b.chain, crate::util::space::lerp(s, touch, 0.5)), c];
@@ -622,7 +623,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
             let (c, [et, _]) = frame_at(k as f64);
             let touch = add(c, scale(et, r));
             if distance(touch, end) > ON_CURVE * tol {
-                return Err(format!("the ball beyond the seam misses the seam at its end ({:.2e} off)", distance(touch, end)));
+                return Err(KernelError::failed(format!("the ball beyond the seam misses the seam at its end ({:.2e} off)", distance(touch, end))));
             }
         }
     }
@@ -630,9 +631,9 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
     let canal = |u: f64, v: f64| { let (c, e) = frame_at(u); add(c, scale(crate::util::space::slerp(e[0], e[1], v), r)) };
     let super::fillet::Canal { net, err: net_err, .. } =
         super::fillet::canal_fitted(&|u| { let (c, e) = frame_at(u); (c, e, r) }, tol, size + norm(q[0]), &[])
-            .ok_or("the canal beyond the seam could not be fitted")?;
+            .ok_or_else(|| KernelError::failed("the canal beyond the seam could not be fitted"))?;
     if net_err > bar {
-        return Err(format!("the canal beyond the seam misses its fit by {net_err:e}"));
+        return Err(KernelError::failed(format!("the canal beyond the seam misses its fit by {net_err:e}")));
     }
     let [[u0, u1], [v0, v1]] = net.domain();
     let last_v = net.poles[0].len() - 1;
@@ -652,7 +653,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
     let seam_at = if along {
         let at = caps_at.map(|(c, _, d)| seam_in(b.seam, c, d));
         let [Some(a), Some(z)] = at else {
-            return Err("a piece the length of an edge beside a seam no line along it".into());
+            return Err(KernelError::failed("a piece the length of an edge beside a seam no line along it"));
         };
         // an end where the touch crosses the seam (#994): the touch itself, on the seam within the
         // reach a vertex is on a curve by
@@ -661,8 +662,8 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
             let (c, [et, _]) = frame_at(k as f64);
             let touch = add(c, scale(et, r));
             if distance(touch, at[k]) > ON_CURVE * tol {
-                return Err(format!("the ball beyond the seam misses the seam where it starts ({:.2e} off)",
-                    distance(touch, at[k])));
+                return Err(KernelError::failed(format!("the ball beyond the seam misses the seam where it starts ({:.2e} off)",
+                    distance(touch, at[k]))));
             }
             at[k] = touch;
         }
@@ -679,7 +680,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
         ]), |at| at.iter().all(|(_, m)| m.abs() <= 1e-13 * (size + norm(c))))
     };
     let crease = [0, 1].map(|k| crease_in(caps_at[k].0, caps_at[k].2));
-    let [Some(k0), Some(k1)] = crease else { return Err("the round's caps meet no edge".into()) };
+    let [Some(k0), Some(k1)] = crease else { return Err(KernelError::failed("the round's caps meet no edge")) };
     let crease = [k0, k1];
     let mut out = Brep::default();
     let vc = [0, 1].map(|k| out.vertex(crease[k]));
@@ -690,13 +691,13 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
     for k in (0..2).filter(|&k| along && !seamed[k]) {
         let touch = out.vertices[vq[k] as usize].p;
         if distance(seam_at[k], touch) <= 10.0 * tol {
-            return Err("a ball beyond a seam along its edge touching the chain on the seam".into());
+            return Err(KernelError::failed("a ball beyond a seam along its edge touching the chain on the seam"));
         }
         // the chain's strip from the seam on to the touch, away from the edge (#994: a seam crossing
         // the edge's footprint aslant comes back past the touch somewhere along the line)
         if dot(sub(touch, seam_at[k]), sub(seam_at[k], crease[k])) <= 0.0 {
-            return Err("a ball beyond a seam whose touch comes back short of the seam where its piece is carried \
-                past the edge's end".into());
+            return Err(KernelError::failed("a ball beyond a seam whose touch comes back short of the seam where its piece is carried \
+                past the edge's end"));
         }
     }
     // a circle's arc from `a` to `z_` the short way about `c`, turning about `n` or against it
@@ -709,8 +710,8 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
         out.edge(EdgeCurve::Curve(Curve::Circle(frame, distance(a, c))), [0.0, end], [va, vz]) as usize
     };
     // a curve through `at(s)` from its start to its end, fitted, its ends exactly those
-    let fitted = |out: &mut Brep, at: &dyn Fn(f64) -> V, va: u32, vz: u32| -> Result<(usize, f64), String> {
-        let (curve, err) = fit_curve(at, 3, 16, tol).ok_or("a round's edge could not be fitted")?;
+    let fitted = |out: &mut Brep, at: &dyn Fn(f64) -> V, va: u32, vz: u32| -> Result<(usize, f64),KernelError> {
+        let (curve, err) = fit_curve(at, 3, 16, tol).ok_or_else(|| KernelError::failed("a round's edge could not be fitted"))?;
         let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
         out.edges[e].tol = out.edges[e].tol.max(err);
         Ok((e, err))
@@ -785,7 +786,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>), 
         let t = &mut out.edges[e].tol;
         *t = t.max(net_err);
     }
-    out.check(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| format!("the round beyond the seam: {e}"))?;
+    out.check(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the round beyond the seam: {e}")))?;
     Ok((out, square))
 }
 

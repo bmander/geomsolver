@@ -99,7 +99,7 @@ pub fn swept_sheet_turned(cut: &SweptCut,phase: f64,inside: Inside,near: &(dyn F
 pub fn capped_sheet(cut: &SweptCut,capped: &crate::solid::admission::Capped,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),
     tolerance: Option<Tolerance>,say: &Say) -> Result<Fitted,ExportRefusal> {
     let middle = 0.5*(capped.band[0]+capped.band[1]);
-    let cutter = cut.cutter().and_then(|c| c.across(capped.across,middle)).at(Stage::Reach)?;
+    let cutter = cut.cutter().and_then(|c| c.across(capped.across,middle).map_err(String::from)).at(Stage::Reach)?;
     traced_sheet(cut,&cutter,inside,near,tolerance,say)
 }
 

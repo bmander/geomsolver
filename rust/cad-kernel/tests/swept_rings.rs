@@ -433,7 +433,7 @@ fn a_frame_carried_along_a_spline_is_written_and_read_back_whole() {
     let own = Trajectory::General(std::sync::Arc::new(Still));
     let refused = dump_trim(&dir,&tool,&own,[0.,1.],&[],&[],0.01,tol,trim,"a test").unwrap_err();
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(refused.contains("read only by evaluating it"),"{refused}");
+    assert!(refused.msg.contains("read only by evaluating it"),"{refused}");
 }
 
 /// **A ring's tubes beside the corners its meridians are touched whole at are arranged with it at

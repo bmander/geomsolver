@@ -27,6 +27,7 @@
 //!
 //! Candidates are entered by hand in E1 (`planes_past`, `screwed_segment`, `sheet_of`,
 //! `contour_cylinder`, `contour_arc`); #880 T1 makes them from any face under any trajectory.
+use crate::KernelError;
 use crate::topo::Given;
 use crate::tolerant::ON_CURVE;
 use crate::topo::Brep;
@@ -142,7 +143,7 @@ impl Reach {
         }
     }
     /// The region as a solid.
-    pub fn solid(&self) -> Result<Brep,String> {
+    pub fn solid(&self) -> Result<Brep,KernelError> {
         match *self {
             Reach::Box(lo,hi) => crate::build::block(lo,hi),
             Reach::Turned {o,z,inner,r,span} => {
@@ -169,7 +170,7 @@ impl Reach {
             Reach::Shell {o,z,x,inner,r} => {
                 let frame = crate::geom::Frame::new(o,z,x);
                 let (outer,hole) = (crate::build::ball(&frame,r)?,crate::build::ball(&frame,inner)?);
-                crate::boolean::combined(&outer,&hole,crate::boolean::Op::Cut,0.).map_err(|e| e.to_string())
+                crate::boolean::combined(&outer,&hole,crate::boolean::Op::Cut,0.)
             }
         }
     }
@@ -282,7 +283,7 @@ struct Witness { face: (usize,usize),at: [V;2],said: String }
 #[allow(clippy::too_many_arguments)]
 fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],bounding: &BTreeSet<(usize,usize)>,
     boxes: &[Vec<(V,V)>],given: &mut Vec<Given>,pairs: &mut BTreeSet<([usize;2],[usize;2])>,buried: &dyn Fn(V) -> bool,hair: f64,tol: f64)
-    -> Result<usize,String> {
+    -> Result<usize,KernelError> {
     const WALK: usize = 64;
     let (k,i) = w.face;
     let s = &candidates[k].faces[i].surface;
@@ -308,8 +309,8 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
             let sg = &face.surface;
             if alike(sg,s,tol) {
                 if let Some(x) = crossed_by_itself(&walk,sg,&located[k2],g) {
-                    return Err(format!("{}; there face ({k2}, {g}) of the same {} crosses it at {x:?}, the surface passing back through \
-                        itself: a meeting of a surface with itself, which the trim is not given",w.said,s.kind()))
+                    return Err(KernelError::failed(format!("{}; there face ({k2}, {g}) of the same {} crosses it at {x:?}, the surface passing back through \
+                        itself: a meeting of a surface with itself, which the trim is not given",w.said,s.kind())))
                 }
                 continue
             }
@@ -369,8 +370,8 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
         }
     }
     match missed {
-        Some((k2,g,x)) if gave == 0 => Err(format!("{}; there face ({k2}, {g}), a {}, crosses it at {x:?}: the two were met by search, \
-            which missed that",w.said,candidates[k2].faces[g].surface.kind())),
+        Some((k2,g,x)) if gave == 0 => Err(KernelError::failed(format!("{}; there face ({k2}, {g}), a {}, crosses it at {x:?}: the two were met by search, \
+            which missed that",w.said,candidates[k2].faces[g].surface.kind()))),
         _ => Ok(gave),
     }
 }
@@ -612,7 +613,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // with the two points, the witness where that meeting crosses between them; kept or dropped
     // whole, it left the boundary open there without saying where (the cube tumbling 75°: 28 open
     // edges)
-    let sided = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,String> {
+    let sided = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,KernelError> {
         read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         let mut first = None;
         let own = boxed.is_some_and(|b| candidates[b].faces.iter().any(|g| std::ptr::eq(g,f)));
@@ -639,7 +640,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                     let said = format!("a piece of a {} (candidate and face {:?}) is {} at {q:?} and {} at {p:?}: a meeting the trim was \
                         not given parts them",f.surface.kind(),of(f),say(there),say(here));
                     if let Some(face) = of(f) { witnesses.lock().unwrap().push(Witness {face,at:[q,p],said:said.clone()}); }
-                    return Err(said)
+                    return Err(KernelError::failed(said).at(crate::Witness::Point(p)))
                 }
                 Some(_) => { confirmed += 1; if confirmed >= CONFIRMED { break } }
             }
@@ -650,13 +651,13 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                 if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,v)); }
                 Ok(v)
             }
-            None => Err(format!("a piece of a {} whose sides membership does not settle, at {first:?}",f.surface.kind())),
+            None => Err(KernelError::failed(format!("a piece of a {} whose sides membership does not settle, at {first:?}",f.surface.kind()))),
         }
     };
     // (each piece's reading timed, where `SOLVENT_BREP_TIME` is set: what membership costs beside the
     // Boolean's own meetings, #942 F4)
     let reading = std::sync::atomic::AtomicU64::new(0);
-    let side = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,String> {
+    let side = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,KernelError> {
         let at = crate::util::clock::Instant::now();
         let out = sided(f,points);
         reading.fetch_add(at.elapsed().as_nanos() as u64,std::sync::atomic::Ordering::Relaxed);
@@ -682,7 +683,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         let seen = match out {
             // (the witness the refusal said: the pieces are read across the cores, and the Boolean
             // says the first refusal in its own order)
-            Err(why) => match witnesses.lock().unwrap().iter().find(|w| w.said == why) { Some(w) => w.clone(),None => return Err(why.into()) },
+            Err(why) => match witnesses.lock().unwrap().iter().find(|w| w.said == why.msg) { Some(w) => w.clone(),None => return Err(why.into()) },
             Ok(out) => match out.check(tol) {
                 Ok(()) => break out,
                 Err(why) => {
@@ -705,7 +706,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             completed(&seen,&candidates,&completing,&bounding,&boxes,&mut given,&mut pairs,&|x| matches!(swept.beyond(x,ON_CURVE*tol),Ok(Some(_))),hair,tol).map_err(Unbuilt::Failed)?
         };
         if debug() || crate::timing() { eprintln!("trim: round {round}: {} curves completed from {:?}",gave,seen.at) }
-        if gave == 0 { return Err(Unbuilt::Failed(seen.said)) }
+        if gave == 0 { return Err(Unbuilt::Failed(KernelError::failed(seen.said).at(crate::Witness::Point(seen.at[0])))) }
         report.completed += gave;
     };
     report.pieces = [kept.into_inner(),read.into_inner()];
@@ -797,7 +798,7 @@ fn zoned(swept: &Swept,t: [V;3],sag: f64,resolution: f64) -> Result<(Vec<Ball>,[
     while let Some(t) = stack.pop() {
         let c = scale(add(add(t[0],t[1]),t[2]),1./3.);
         let r = t.iter().map(|&p| distance(p,c)).fold(0.,f64::max)+sag;
-        match swept.beyond(c,r).map_err(|e| Unbuilt::Failed(format!("a candidate's zone not read: {e:?}")))? {
+        match swept.beyond(c,r).map_err(|e| Unbuilt::failed(format!("a candidate's zone not read: {e:?}")))? {
             Some(true) => zones[0] += 1,
             Some(false) => zones[1] += 1,
             None if r <= resolution => { zones[2] += 1; balls.push(Ball {c,r}) }

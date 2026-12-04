@@ -120,7 +120,7 @@ fn rounds_that_meet_no_other_are_rolled_in_turn() {
 fn rounds_it_cannot_close_are_refused_by_name() {
     let cube = block([0.;3],[10.;3]);
     let why = rounded(&cube,&all(&cube),5.5,tolerance(cube.size())).unwrap_err();
-    assert!(why.contains("larger than the face"),"{why}");
+    assert!(why.msg.contains("larger than the face"),"{why}");
 }
 
 /// The stack's mitre's area: a convex polygon's prism, its cap's rim rounded alone to `r` and its
@@ -477,7 +477,7 @@ fn a_corner_whose_tube_would_fold_is_refused() {
     let (a,h,r,draft) = (40.,4.,1.,52f64.to_radians());
     let (plated,edges) = plated_drafted_boss(a,h,draft,30.);
     let why = rounded(&plated,&edges,r,tolerance(plated.size())).unwrap_err();
-    assert!(why.contains("folding on itself"),"{why}");
+    assert!(why.msg.contains("folding on itself"),"{why}");
 }
 
 /// **NIST CTC-02's shell rounded in one call** (#1076; brep-bench's integration/nist-ctc-02): its plan
@@ -522,7 +522,7 @@ fn a_plate_rounded_to_half_its_thickness_loses_its_sides() {
     close("the plate's area",total_area(&round),1632.+384.*PI);
     let cube = block([0.;3],[10.;3]);
     let e = rounded(&cube,&all(&cube),5.,tolerance(cube.size())).unwrap_err();
-    assert!(e.contains("rounded away to nothing"),"{e}");
+    assert!(e.msg.contains("rounded away to nothing"),"{e}");
 }
 
 /// **A round swallowing a flat thinner than its ball** (brep-bench's

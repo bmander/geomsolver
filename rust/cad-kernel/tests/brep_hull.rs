@@ -172,6 +172,6 @@ fn points_bounding_nothing_are_refused() {
         (vec![[0.;3],[1.,0.,0.],[0.,1.,0.],[0.,0.,f64::NAN]],"not finite"),
     ] {
         let e = hull(&points).err().unwrap_or_else(|| panic!("{points:?} built"));
-        assert!(e.contains(says),"{e}");
+        assert!(e.msg.contains(says),"{e}");
     }
 }

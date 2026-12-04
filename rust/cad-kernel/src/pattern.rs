@@ -8,6 +8,7 @@
 //! turn too: its pieces' pcurves turn about the axis's foot in its parameters, and a ring of it is an
 //! annulus, its junctions all left out. Nothing is intersected or sewn: every vertex on the far side is
 //! the near side's turned, matched once in the sector, and every other point is the sector's turned.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Rigid,Surface,Uv,V};
@@ -50,7 +51,7 @@ impl Built {
     /// The solid's mesh within `bar` (`mesh::mesh`), made as the sector's — its sides left out, its far
     /// side sampled as its near side turned — turned into every copy, the copies sharing their seam
     /// points by index: the same in every copy to the turn's rounding, as the solid is.
-    pub fn mesh(&self,bar: f64,angular: f64) -> Result<super::mesh::Mesh,String> {
+    pub fn mesh(&self,bar: f64,angular: f64) -> Result<super::mesh::Mesh,KernelError> {
         let turned = super::mesh::Turned {turn:Rigid::turn(self.o,self.a,self.step),vertex:&self.partner,edge:&self.edge_partner};
         let (one,alias) = super::mesh::mesh_with(&self.sector,bar,angular,&|f| f != self.sides[0] && f != self.sides[1],Some(&turned))?;
         let (n,l) = (self.count,one.pts.len());
@@ -101,12 +102,12 @@ pub(crate) fn kept_by_turns(b: &Brep,o: V,a: V,tol: f64) -> bool {
 
 /// The shift along `u` that turning surface `s` (of revolution about the axis) by `angle` makes:
 /// `+angle` or `-angle`, read off one of its points.
-fn shift(s: &Surface,turn: &Rigid,angle: f64,uv: Uv,tol: f64) -> Result<f64,String> {
+fn shift(s: &Surface,turn: &Rigid,angle: f64,uv: Uv,tol: f64) -> Result<f64,KernelError> {
     let p = turn.point(s.point(uv));
     for sign in [1.,-1.] {
         if distance(s.point([uv[0]+sign*angle,uv[1]]),p) <= tol { return Ok(sign*angle) }
     }
-    Err(format!("a {} about the axis does not turn along its own u",s.kind()))
+    Err(KernelError::failed(format!("a {} about the axis does not turn along its own u",s.kind())))
 }
 
 /// A pcurve moved by a rigid map of the parameters (`z` 0).
@@ -128,8 +129,8 @@ fn same_surface(a: &Surface,b: &Surface) -> bool {
 /// its two sides found as the one pair of faces (not of revolution about the axis) one of which,
 /// turned a pitch either way, lies on the other within `tol`; vertices matched across a side within
 /// `tol` too.
-pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built,String> {
-    if count < 2 { return Err("a pattern needs at least two copies".into()) }
+pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built,KernelError> {
+    if count < 2 { return Err(KernelError::failed("a pattern needs at least two copies")) }
     let a = { let l = norm(axis); [axis[0]/l,axis[1]/l,axis[2]/l] };
     let pitch = TAU/count as f64;
     let faces = &sector.faces;
@@ -152,7 +153,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
             }
         }
     }
-    let Some((sides,step)) = sides else { return Err("the sector has no pair of sides, one the other turned a pitch".into()) };
+    let Some((sides,step)) = sides else { return Err(KernelError::failed("the sector has no pair of sides, one the other turned a pitch")) };
     let turn = |k: usize| Rigid::turn(o,a,step*k as f64);
     // each side's edges and vertices
     let side_edges = |s: usize| -> Vec<u32> { let mut v: Vec<u32> = faces[s].loops.iter().flatten().map(|c| c.edge).collect(); v.sort(); v.dedup(); v };
@@ -171,8 +172,8 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     for &v in &far_vs {
         let p = sector.vertices[v as usize].p;
         let (d,w) = near_vs.iter().map(|&w| (distance(one.point(sector.vertices[w as usize].p),p),w)).min_by(|x,y| x.0.total_cmp(&y.0))
-            .ok_or("a side without vertices")?;
-        if d > tol { return Err(format!("a vertex of the far side is {d:e} from every near one turned")) }
+            .ok_or_else(|| KernelError::failed("a side without vertices"))?;
+        if d > tol { return Err(KernelError::failed(format!("a vertex of the far side is {d:e} from every near one turned"))) }
         partner[v as usize] = Some(w);
         matched = matched.max(d);
     }
@@ -191,14 +192,14 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
             if !same && !other { return None }
             let d = distance(one.point(en.point((en.t[0]+en.t[1])/2.,&sector.vertices)),m);
             Some((d,n,same))
-        }).min_by(|x,y| x.0.total_cmp(&y.0)).ok_or("an edge of the far side is no near one turned")?;
+        }).min_by(|x,y| x.0.total_cmp(&y.0)).ok_or_else(|| KernelError::failed("an edge of the far side is no near one turned"))?;
         edge_partner[e as usize] = Some((found.1,found.2));
     }
     // the face across each side edge, and which pieces are one face: copy k's piece across the far
     // side and copy k + 1's across the near, where both lie on one surface the turn keeps
-    let across = |e: u32,side: usize| -> Result<usize,String> {
+    let across = |e: u32,side: usize| -> Result<usize,KernelError> {
         let mut by = faces.iter().enumerate().filter(|&(fi,f)| fi != side && f.loops.iter().flatten().any(|c| c.edge == e)).map(|(fi,_)| fi);
-        by.next().ok_or_else(|| "a side edge with no face across it".to_string())
+        by.next().ok_or_else(|| KernelError::failed("a side edge with no face across it"))
     };
     let node = |k: usize,f: usize| k*faces.len()+f;
     let mut parent: Vec<usize> = (0..count*faces.len()).collect();
@@ -211,9 +212,9 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         let (fa,fb) = (across(e,sides[1])?,across(n,sides[0])?);
         if !(kept[fa].kept() && kept[fa] == kept[fb] && same_surface(&faces[fa].surface,&faces[fb].surface)
             && faces[fa].reversed == faces[fb].reversed) {
-            return Err(format!("across a side, a {} meets a {}: only pieces of one surface the turn keeps (of revolution about \
+            return Err(KernelError::failed(format!("across a side, a {} meets a {}: only pieces of one surface the turn keeps (of revolution about \
                 the axis, or a plane square to it) are joined",
-                faces[fa].surface.kind(),faces[fb].surface.kind()))
+                faces[fa].surface.kind(),faces[fb].surface.kind())))
         }
         if fa == fb { ring[fa] = true; }
         for k in 0..count {
@@ -238,7 +239,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     }).collect();
     // the turn's shift along u of each face of revolution
     let size = sector.size();
-    let du: Vec<f64> = faces.iter().enumerate().map(|(fi,f)| -> Result<f64,String> {
+    let du: Vec<f64> = faces.iter().enumerate().map(|(fi,f)| -> Result<f64,KernelError> {
         if !revolved[fi] { return Ok(0.) }
         let c = &f.loops[0][0];
         let e = &sector.edges[c.edge as usize];
@@ -330,7 +331,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
                     // the far side: a ring's last junction is its seam, copy 0's near edge, read a period on
                     if !(seam && k == count-1) { continue }
                     let (n,same) = edge_partner[c.edge as usize].unwrap();
-                    let near_use = faces[f].loops.iter().flatten().find(|u| u.edge == n).ok_or("a ring's piece without its near edge")?;
+                    let near_use = faces[f].loops.iter().flatten().find(|u| u.edge == n).ok_or_else(|| KernelError::failed("a ring's piece without its near edge"))?;
                     (eid[n as usize],if same { c.reversed } else { !c.reversed },moved_pcurve(&near_use.pcurve,&moved(f,count as f64)))
                 } else if near_edges.binary_search(&c.edge).is_ok() {
                     if !(seam && k == 0) { continue }
@@ -359,7 +360,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
 /// A face's uses walked into closed loops: each the next whose start is the last one's end vertex,
 /// nearest it in the face's parameters, a loop closing where its first use is the nearest; the loop
 /// enclosing the most of the face's parameters first.
-fn loops_of(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Result<Vec<Vec<Coedge>>,String> {
+fn loops_of(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Result<Vec<Vec<Coedge>>,KernelError> {
     let ends = |c: &Coedge| {
         let e = &b.edges[c.edge as usize];
         let (t0,t1) = if c.reversed { (e.t[1],e.t[0]) } else { (e.t[0],e.t[1]) };
@@ -378,7 +379,7 @@ fn loops_of(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Result<Vec<Vec<Coedge
             match best {
                 Some(i) if !closes || gap(ends(&left[i]).0.1,uv) < gap(start.1,uv) => walk.push(left.remove(i)),
                 _ if closes => break,
-                _ => return Err("a face's uses do not walk into closed loops".into()),
+                _ => return Err(KernelError::failed("a face's uses do not walk into closed loops")),
             }
         }
         loops.push(walk);

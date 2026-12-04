@@ -975,7 +975,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
         let p = a.point(k as f64/8.);
         let (x,y) = (carry.at(p,1.),whole.point(p));
         if distance(x,y) > 1e-9*(1.+crate::util::space::norm(p)) {
-            return Err(Unbuilt::Failed(format!("a contact's carry is not the path's: {x:?} against {y:?}")))
+            return Err(Unbuilt::failed(format!("a contact's carry is not the path's: {x:?} against {y:?}")))
         }
     }
     let image = a.moved(&whole);
@@ -2049,7 +2049,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     let mut made: Vec<(Surface,Vec<[f64;2]>)> = Vec::new();
     let mut on = |curve: &crate::geom::Curve| -> Result<Option<Surface>,Unbuilt> {
         if !turn { return Ok(None) }
-        meridian_surface(curve,axis_o,axis_z,tol,&mut made).map(Some).ok_or_else(|| Unbuilt::Failed("a turned section's meridian not fitted".into()))
+        meridian_surface(curve,axis_o,axis_z,tol,&mut made).map(Some).ok_or_else(|| Unbuilt::failed("a turned section's meridian not fitted"))
     };
     // every stretch's sheet, the sheet following it along its piece, the faces its section lies on and
     // the order it touches them in (a contact's two, an edge's fan's one), and how its section ends
@@ -2080,7 +2080,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
                 let whole = whole && parts.len() == 1;
                 let mut sheets: Vec<Carried> = Vec::new();
                 for (part,_) in &parts {
-                    let curve = piece_curve(tool,&located,part,&twist,tol).ok_or_else(|| Unbuilt::Failed("a piece of contact not fitted".into()))?;
+                    let curve = piece_curve(tool,&located,part,&twist,tol).ok_or_else(|| Unbuilt::failed("a piece of contact not fitted"))?;
                     let surface = on(&curve)?;
                     sheets.push(carried(&curve,whole && p.closed,path,roll,surface,tol)?);
                 }
@@ -2154,7 +2154,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
                 let mut ts: Vec<f64> = part.uv.iter().map(|u| u[0]).collect();
                 if edge.closed() { for i in 1..ts.len() { ts[i] += period*((ts[i-1]-ts[i])/period).round() } }
                 let nodes: Vec<(Uv,V)> = ts.iter().zip(&part.points).map(|(&t,&p)| ([t,0.],p)).collect();
-                let curve = fitted(nodes,&between,tol).ok_or_else(|| Unbuilt::Failed("an edge's fan not fitted".into()))?;
+                let curve = fitted(nodes,&between,tol).ok_or_else(|| Unbuilt::failed("an edge's fan not fitted"))?;
                 let surface = on(&curve)?;
                 carried_all.push((carried(&curve,one && whole,path,roll,surface,tol)?,next.map(|j| first+j),vec![f1,f2],1,part.ends));
             }

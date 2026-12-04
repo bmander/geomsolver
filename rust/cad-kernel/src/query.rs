@@ -1,6 +1,7 @@
 //! The questions a Boolean asks of geometry and of a boundary: where a curve meets a surface,
 //! whether a point of a face's surface is inside the face, and whether a point of space is inside
 //! a solid.
+use crate::{KernelError,Kind,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{curve_domain,Curve,Surface,Uv,V};
@@ -42,6 +43,16 @@ impl std::fmt::Display for Refusal {
             write!(f," (the box {})",b.join(" × "))?;
         }
         Ok(())
+    }
+}
+
+/// A reading refused, as the kernel's error: unproved (`Kind::Unproved`), its witness the box the
+/// search could not settle, or the stretch read where it names none.
+impl From<Refusal> for KernelError {
+    fn from(r: Refusal) -> KernelError {
+        let said = r.to_string();
+        let at = if r.at.is_empty() { vec![r.stretch] } else { r.at };
+        KernelError::new(Kind::Unproved,said).at(Witness::Box(at)).during("query")
     }
 }
 
@@ -2847,7 +2858,7 @@ impl<'a> Located<'a> {
 /// holds (`Located::face_place`) — so the face is named again, in another build of the same solid,
 /// by a point of it (`faces_through`), whatever order that build's faces stand in.  `None` for a
 /// face none of whose triangles' middles it holds.
-pub fn face_points(b: &Brep,faces: &[usize]) -> Result<Vec<Option<V>>,String> {
+pub fn face_points(b: &Brep,faces: &[usize]) -> Result<Vec<Option<V>>,KernelError> {
     if faces.is_empty() { return Ok(Vec::new()) }
     let size = b.size();
     let (m,_) = super::mesh::mesh_with(b,size*1e-3,0.2,&|fi| faces.contains(&fi),None)?;
@@ -2869,7 +2880,7 @@ pub fn face_points(b: &Brep,faces: &[usize]) -> Result<Vec<Option<V>>,String> {
 /// **The face of `b` through each of the points `on`**: one whose box holds it within the
 /// tolerance, on whose surface it lies, and that holds it (`Located::face_place`) — the faces
 /// `face_points` named, in this build of the solid.  Refused, naming the point, where no face is.
-pub fn faces_through(b: &Brep,on: &[V]) -> Result<Vec<usize>,String> {
+pub fn faces_through(b: &Brep,on: &[V]) -> Result<Vec<usize>,KernelError> {
     if on.is_empty() { return Ok(Vec::new()) }
     let size = b.size();
     let tol = super::geom::tolerance(size);
@@ -2879,7 +2890,7 @@ pub fn faces_through(b: &Brep,on: &[V]) -> Result<Vec<usize>,String> {
         (0..b.faces.len()).find(|&fi| {
             located.face_gap(fi,p) <= tol && distance(b.faces[fi].surface.point(located.uv(fi,p)),p) <= near
                 && located.face_holds(fi,p)
-        }).ok_or_else(|| format!("no face through {p:?}"))
+        }).ok_or_else(|| KernelError::failed(format!("no face through {p:?}")))
     }).collect()
 }
 
@@ -2892,7 +2903,7 @@ pub fn faces_through(b: &Brep,on: &[V]) -> Result<Vec<usize>,String> {
 /// nothing returned is a guess.  A cell thinner than its first mesh's sag everywhere has no point
 /// that mesh can vouch for (the tip relief a hypoid's flank keeps where its mill leaves it a hundredth
 /// of a millimetre thick, #904 A1/A2): it is read again on a mesh ten times finer (`SAGS`).
-pub fn interior(b: &Brep,capacity: usize) -> Result<Vec<(V,f64)>,String> {
+pub fn interior(b: &Brep,capacity: usize) -> Result<Vec<(V,f64)>,KernelError> {
     let mut chosen = Vec::new();
     for sag in SAGS {
         chosen = interior_at(b,capacity,sag)?;
@@ -2906,7 +2917,7 @@ pub fn interior(b: &Brep,capacity: usize) -> Result<Vec<(V,f64)>,String> {
 const SAGS: [f64;2] = [5e-4,5e-5];
 
 /// `interior` on a mesh of `b` whose sag is `sag` of its box's diagonal.
-fn interior_at(b: &Brep,capacity: usize,sag: f64) -> Result<Vec<(V,f64)>,String> {
+fn interior_at(b: &Brep,capacity: usize,sag: f64) -> Result<Vec<(V,f64)>,KernelError> {
     let (lo,hi) = b.bounds();
     let size = distance(lo,hi);
     let m = super::mesh::mesh(b,size*sag,0.2)?;

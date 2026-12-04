@@ -136,7 +136,7 @@ pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol
     };
     if prisms.faces.is_empty() { return Some(Ok(blank.clone())) }
     Some(crate::boolean::combined(blank,&prisms,crate::boolean::Op::Cut,tol)
-        .map_err(|e| Unbuilt::Failed(format!("the shadow's prism cut from the blank: {e}"))))
+        .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the shadow's prism cut from the blank: {e}")))))
 }
 
 /// **The sweep within a region, by its shadow** (the rule `Shadow`, #1068): where the slide carries
@@ -226,7 +226,7 @@ fn shadow(tool: &Brep,screw: &Screw,g: &Frame,bar: f64,tol: f64) -> Result<Vec<P
         .filter(|p| !super::contacts::buried_on(tool,size,&p.points,&[p.face],screw)).collect();
     let fitted = crate::util::par::indices(pieces.len(),|k| match super::contacts::piece_curve(tool,&located,&pieces[k],&twist,tol) {
         Some(Curve::BSpline(s)) => Ok(Plan::carried(&s,g)),
-        _ => Err(Unbuilt::Failed("a piece of contact not fitted".into())),
+        _ => Err(Unbuilt::failed("a piece of contact not fitted")),
     });
     cands.extend(fitted.into_iter().collect::<Result<Vec<_>,_>>()?);
     if crate::debug() { eprintln!("through: {} candidates of the shadow's boundary",cands.len()) }

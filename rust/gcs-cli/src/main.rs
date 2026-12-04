@@ -1564,7 +1564,7 @@ fn cut_plane(sk: &Sketch, map: &gcs_core::program::SourceMap, text: &str, toward
 fn tolerance(sk: &Sketch,opts: &Opts) -> Result<Option<gcs_core::solid::export::Tolerance>,String> {
     let Some((value,per)) = opts.tolerance else { return Ok(None) };
     let per = match per { Some(p) => p, None => gcs_core::solid::cad::millimetres(sk) };
-    gcs_core::solid::export::Tolerance::new(value*per).map(Some)
+    gcs_core::solid::export::Tolerance::new(value*per).map(Some).map_err(String::from)
 }
 
 /// `--step-assembly PATH` (`cad::brep::export_assembly`): the objects under `solid`, else every

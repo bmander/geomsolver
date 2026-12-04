@@ -59,7 +59,7 @@ fn what_is_not_one_indexing_is_refused_with_its_reason() {
     let first = Motion::translation([4.,0.,0.],[0.;3]).unwrap();
     let refused = |sweeps: &[Vec<Motion>],why: &str| {
         let e = sector::indexing(sweeps,10.).unwrap_err();
-        assert!(e.contains(why),"{e}");
+        assert!(e.msg.contains(why),"{e}");
     };
     refused(&[placements(first,o,a,2)],"three or more");
     refused(&[placements(first,o,a,6),placements(first,o,a,5)],"no one indexing");

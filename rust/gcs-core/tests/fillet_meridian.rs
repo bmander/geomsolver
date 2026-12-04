@@ -179,10 +179,10 @@ fn zero_is_the_identity_and_a_ball_too_big_is_refused() {
     let same = round(&frustum, &[12], &[13], 0.0, 100).unwrap();
     assert_eq!(turned(&same), turned(&frustum));
     let why = round(&frustum, &[12], &[13], 20.0, 100).unwrap_err();
-    assert!(why.contains("12") && why.contains("13"), "{why}");
+    assert!(why.msg.contains("12") && why.msg.contains("13"), "{why}");
     // a disc's side is 10 tall: rounds of 6 at both its ends meet within it
     let why = round(&slab(40.0, 0.0, 10.0, 1), &[2], &[1, 3], 6.0, 100).unwrap_err();
-    assert!(why.contains("meet within it"), "{why}");
+    assert!(why.msg.contains("meet within it"), "{why}");
 }
 
 // -- the hypoid's drawn rounding and end chamfer -------------------------------------------------

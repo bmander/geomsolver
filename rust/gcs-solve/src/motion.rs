@@ -81,9 +81,9 @@ impl Step {
 struct Paced(Law);
 
 impl crate::brep::trajectory::Pace for Paced {
-    fn jet(&self,t: f64) -> Result<[f64;2],crate::brep::KernelError> { Ok(self.0.jet(t)?) }
-    fn range(&self,roll: [f64;2]) -> Result<[f64;2],crate::brep::KernelError> { Ok(self.0.range(roll)?) }
-    fn value(&self,t: f64) -> Result<f64,crate::brep::KernelError> { Ok(self.0.value(t)?) }
+    fn jet(&self,t: f64) -> Result<[f64;2],crate::brep::KernelError> { self.0.jet(t).map_err(crate::brep::KernelError::failed) }
+    fn range(&self,roll: [f64;2]) -> Result<[f64;2],crate::brep::KernelError> { self.0.range(roll).map_err(crate::brep::KernelError::failed) }
+    fn value(&self,t: f64) -> Result<f64,crate::brep::KernelError> { self.0.value(t).map_err(crate::brep::KernelError::failed) }
     fn enclose(&self,roll: crate::interval::Interval) -> Result<[crate::interval::Interval;2],crate::interval::Error> {
         self.0.enclose(roll)
     }
@@ -100,11 +100,11 @@ enum Carrier { Guide(std::sync::Arc<Guide>),Ride(std::sync::Arc<Ride>) }
 
 impl crate::brep::trajectory::Path for Evaluated {
     fn at(&self,t: f64) -> Result<Motion,crate::brep::KernelError> {
-        let m = match &self.carrier { Carrier::Guide(g) => g.at(t)?, Carrier::Ride(r) => r.motion(t)? };
+        let m = match &self.carrier { Carrier::Guide(g) => g.at(t)?,Carrier::Ride(r) => r.motion(t).map_err(crate::brep::KernelError::failed)? };
         Ok(if self.back { m.inverse() } else { m })
     }
     fn pose(&self,t: f64) -> Result<Pose,crate::brep::KernelError> {
-        let p = match &self.carrier { Carrier::Guide(g) => g.pose(t)?, Carrier::Ride(r) => r.pose(t)? };
+        let p = match &self.carrier { Carrier::Guide(g) => g.pose(t)?,Carrier::Ride(r) => r.pose(t).map_err(crate::brep::KernelError::failed)? };
         Ok(if self.back { p.inverse() } else { p })
     }
     fn stretch(&self,a: f64,b: f64) -> Option<Stretch> {

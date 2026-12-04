@@ -3,6 +3,7 @@
 //! both, every face split by what now lies on it — traced in its own parameters, the material on
 //! the left — each piece placed against the other solid, and the pieces the operation keeps
 //! assembled, their edges shared by construction.
+use crate::{About,KernelError,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{around,Box3,Curve,Surface,Uv,V};
@@ -374,7 +375,7 @@ pub fn glued(a: &Brep,b: &Brep,tol: f64) -> Option<Brep> {
 /// uses read onto it, the outer loop first.  Edges and vertices left bounding nothing stay for
 /// `Brep::compacted`.  A vertex the joined loops leave by more than one use is refused: no walk
 /// round the face is one there.
-pub(crate) fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,String> {
+pub(crate) fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,KernelError> {
     let n = b.faces.len();
     let outward = |f: &Face| -> Option<V> {
         let Surface::Plane(fr) = f.surface else { return None };
@@ -425,7 +426,7 @@ pub(crate) fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,String> {
         let mut leaving: BTreeMap<u32,usize> = BTreeMap::new();
         for (k,c) in uses.iter().enumerate() {
             if leaving.insert(b.ends(c)[0],k).is_some() {
-                return Err(format!("faces joined on one plane ({}) pass a vertex twice",b.faces[host].name))
+                return Err(KernelError::failed(format!("faces joined on one plane ({}) pass a vertex twice",b.faces[host].name)))
             }
         }
         let mut walked = vec![false;uses.len()];
@@ -436,9 +437,9 @@ pub(crate) fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,String> {
             while !walked[k] {
                 walked[k] = true;
                 l.push(uses[k].clone());
-                k = *leaving.get(&b.ends(&uses[k])[1]).ok_or("faces joined on one plane leave a loop open")?;
+                k = *leaving.get(&b.ends(&uses[k])[1]).ok_or_else(|| KernelError::failed("faces joined on one plane leave a loop open"))?;
             }
-            if k != k0 && !l.is_empty() { return Err("faces joined on one plane leave a loop open".into()) }
+            if k != k0 && !l.is_empty() { return Err(KernelError::failed("faces joined on one plane leave a loop open")) }
             if !l.is_empty() { loops.push(l); }
         }
         let face = Face {loops:Vec::new(),..b.faces[host].clone()};
@@ -572,8 +573,8 @@ fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: f64
     // body they each read leaves them so, #218): each such edge held twice, a solid's boundary
     // pinched there
     if let Err(e) = out.check_settled(10.*tol,&known.checked) {
-        if e.kind != super::Kind::NotManifold || !matches!(out.unpinched(),Ok(n) if n > 0) { return Err(e) }
-        out.check(10.*tol)?;
+        if e.kind != super::Kind::NotManifold || !matches!(out.unpinched(),Ok(n) if n > 0) { return Err(e.during("check")) }
+        out.check(10.*tol).map_err(|e| e.during("check"))?;
         // its edges split: nothing of it is handed on
         known.boxes.clear();
     }
@@ -582,14 +583,15 @@ fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: f64
 }
 
 /// `a` combined with `b` by `op`, to `tol` (a length).
-pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,String> { Ok(boolean_known(a,None,b,op,tol)?.0) }
+pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,KernelError> { Ok(boolean_known(a,None,b,op,tol)?.0) }
 
 /// `boolean`, `a`'s faces known as `known` says, and what the result's are (`Known`): the boxes
 /// of those carried whole, and which of them were checked (`a`'s that were).
-fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Result<(Brep,Known),String> {
+fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Result<(Brep,Known),KernelError> {
     // touches laid as edges, so the complex is split along them as any arrangement is, and every
     // meeting's edge taken back out of the result where a face is kept on both sides of it (`heal`)
-    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given} = arrange(&[a,b],known,&[],tol)?;
+    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given} = arrange(&[a,b],known,&[],tol)
+        .map_err(|e| e.during("arrangement"))?;
     // the faces of the complex the two part space into (#735 A4): every piece but those with no
     // inside and those a coincident piece of A stands for, each with what it is known by — its box
     // and whether it was checked, for a face carried whole — and whether each of its sides, behind
@@ -651,8 +653,8 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
                         .filter(|&(g,h)| h.surface.implicit(p).abs() <= tol && located[other].face_place(g,p) != Place::Out)
                         .map(|(_,h)| named(h)).collect();
                     let near = if near.is_empty() { "the other solid's boundary".to_string() } else { near.join(" and ") };
-                    return Err(format!("a piece of {} touches {near} at {p:?} along no face of either: \
-                        move the one off the other's face, or into it",named(f)))
+                    return Err(KernelError::failed(format!("a piece of {} touches {near} at {p:?} along no face of either: \
+                        move the one off the other's face, or into it",named(f))).at(Witness::Point(p)).during("selection"))
                 };
                 if s != Side::A { continue }
                 let alike = facing_alike(f,&solids[other].faces[g],p);
@@ -666,7 +668,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
     // where kept cells meet along an edge across cells not kept, each wedge there its own edge
     let n = faces.len();
     let origin: Vec<(usize,usize)> = origins.iter().map(|o| (o[0].operand,o[0].face)).collect();
-    let mut c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol)?;
+    let mut c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| e.during("arrangement"))?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
     for f in 0..n {
         for k in 0..2 {
@@ -724,8 +726,9 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
                         }
                     }
                     let f = &c.b.faces[f];
-                    return Err(format!("a shell of the arrangement is kept on one side of a {}{} and dropped on another: \
+                    return Err(KernelError::failed(format!("a shell of the arrangement is kept on one side of a {}{} and dropped on another: \
                         two of its cells joined round an edge",f.surface.kind(),if f.name.is_empty() { String::new() } else { format!(" (`{}`)",f.name) }))
+                        .during("selection"))
                 }
                 _ => {}
             }
@@ -893,13 +896,13 @@ fn facing_alike(f: &Face,g: &Face,p: V) -> bool {
 /// where pieces of several operands lie on one surface over one region, the lowest operand's piece
 /// standing for all, each named among its origins with whether it faces the same way. Nothing is
 /// kept or dropped by any operation: that is a selection over it (`selected`, `Complex::select`).
-pub fn arrangement(operands: &[&Brep],tol: f64) -> Result<Complex,String> { arranged(operands,&[],0,tol) }
+pub fn arrangement(operands: &[&Brep],tol: f64) -> Result<Complex,KernelError> { arranged(operands,&[],0,tol) }
 
 /// **The cell complex solids part a domain into** (`arrangement`, its first operand the domain):
 /// every piece of the others lying outside the domain left out, so the complex's bounded cells
 /// are the domain's, each bounded by the domain's faces and the others' pieces within it (#721's
 /// X6: a box holding a sweep, split by the sweep's candidate surfaces at once).
-pub fn arrangement_within(domain: &Brep,operands: &[&Brep],tol: f64) -> Result<Complex,String> {
+pub fn arrangement_within(domain: &Brep,operands: &[&Brep],tol: f64) -> Result<Complex,KernelError> {
     arrangement_given(domain,operands,&[],tol)
 }
 
@@ -911,7 +914,7 @@ pub(crate) fn given_on(given: Vec<Given>,faces: &[Face]) -> Vec<Given> {
 
 /// **`arrangement_within`, with meetings given** (#810): the domain split by the operands at once,
 /// each pair of surfaces a `Given` names met in the curves it gives, with no search.
-pub fn arrangement_given(domain: &Brep,operands: &[&Brep],given: &[Given],tol: f64) -> Result<Complex,String> {
+pub fn arrangement_given(domain: &Brep,operands: &[&Brep],given: &[Given],tol: f64) -> Result<Complex,KernelError> {
     arrangement_reached(domain,None,operands,given,tol)
 }
 
@@ -922,14 +925,14 @@ pub fn arrangement_given(domain: &Brep,operands: &[&Brep],given: &[Given],tol: f
 /// (a blank's earlier cuts) is met by `reach` alone: a sweep cut from a blank, the box holding the
 /// sweep its reach, splits the part of the blank it can reach and leaves the rest whole, whatever
 /// the rest holds. With no reach, `arrangement_given`.
-pub(crate) fn arrangement_reached(domain: &Brep,reach: Option<&Brep>,operands: &[&Brep],given: &[Given],tol: f64) -> Result<Complex,String> {
+pub(crate) fn arrangement_reached(domain: &Brep,reach: Option<&Brep>,operands: &[&Brep],given: &[Given],tol: f64) -> Result<Complex,KernelError> {
     let all: Vec<&Brep> = std::iter::once(domain).chain(reach).chain(operands.iter().copied()).collect();
     arranged(&all,given,1+usize::from(reach.is_some()),tol)
 }
 
 /// `arrangement`, every piece of an operand lying outside any of the first `clips` before it left
 /// out (the domain, then a reach); the meetings `given` known.
-fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<Complex,String> {
+fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<Complex,KernelError> {
     let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = arrange(operands,None,given,tol)?;
     // each piece read on its own, across the cores (`util::par`, in the pieces' order): a point
     // inside it, where it stands against the domain and the reach — the reach first, a box most
@@ -988,12 +991,12 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
 /// pieces are assembled on their shared edges, the meetings that part nothing healed out
 /// (`heal`, `rejoined`), as a selection's are. What it returns is the caller's to check: a piece
 /// whose meeting `meet` left out, kept, leaves the boundary open, which `Brep::check` says.
-pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,String>+Sync),
-    tol: f64) -> Result<Brep,String> {
+pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,KernelError>+Sync),
+    tol: f64) -> Result<Brep,KernelError> {
     let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
     // each piece read on its own, across the cores: stood for by a lower operand's on its surface,
     // or read by `side` at its inner points
-    let read = crate::util::par::map(&pieces,|&(s,fi,ref piece)| -> Result<Option<bool>,String> {
+    let read = crate::util::par::map(&pieces,|&(s,fi,ref piece)| -> Result<Option<bool>,KernelError> {
         let f = &solids[s].faces[fi];
         let mut inner = reading::inside(piece,f,&out,&pool).map(|q| q.point()).peekable();
         let Some(&p) = inner.peek() else {
@@ -1024,7 +1027,7 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
 /// where one face of an operand is kept on both sides of one), so it is the manifold B-rep the
 /// selection is wherever it is one — each face as whole as its operand's, crossed by no candidate
 /// that bounds nothing there. What a swept solid built or cut on one arrangement returns.
-pub fn selection(complex: &Complex,keep: &dyn Fn(usize) -> bool) -> Result<Brep,String> {
+pub fn selection(complex: &Complex,keep: &dyn Fn(usize) -> bool) -> Result<Brep,KernelError> {
     let origin = |f: usize| (complex.origins[f][0].operand,complex.origins[f][0].face);
     selection_by(complex,keep,&origin,&|e| complex.met.get(e).copied().unwrap_or(false))
 }
@@ -1034,7 +1037,7 @@ pub fn selection(complex: &Complex,keep: &dyn Fn(usize) -> bool) -> Result<Brep,
 /// reading pieces of several operands as one face's (`defeature`, a sheet run on past its face)
 /// says without rewriting the complex.
 pub(crate) fn selection_by(complex: &Complex,keep: &dyn Fn(usize) -> bool,origin: &dyn Fn(usize) -> (usize,usize),
-    laid: &dyn Fn(usize) -> bool) -> Result<Brep,String> {
+    laid: &dyn Fn(usize) -> bool) -> Result<Brep,KernelError> {
     let parts = complex.select_cells(keep)?;
     let mut laid: Vec<Option<u32>> = (0..complex.b.edges.len()).map(|e| laid(e).then_some(e as u32)).collect();
     let twins: Vec<Option<u32>> = parts.twin_of.iter().map(|&e| laid[e]).collect();
@@ -1142,7 +1145,7 @@ fn outer_first(b: &mut Brep,parted: &[usize]) {
 /// **Whether each cell of an arrangement lies in each of its operands** (closed solids): read off a
 /// face of the operand bounding the cell where one does — behind it where the face faces the way
 /// the operand's did — else at a point deep inside the cell placed against the operand.
-pub fn members(complex: &Complex,operands: &[&Brep],tol: f64) -> Result<Vec<Vec<bool>>,String> {
+pub fn members(complex: &Complex,operands: &[&Brep],tol: f64) -> Result<Vec<Vec<bool>>,KernelError> {
     let cells = complex.cells()?;
     let located: Vec<Located> = operands.iter().map(|b| Located::new(b,tol)).collect();
     let mut out = vec![vec![false;operands.len()];cells.len()];
@@ -1154,7 +1157,7 @@ pub fn members(complex: &Complex,operands: &[&Brep],tol: f64) -> Result<Vec<Vec<
                 Some(inside) => inside,
                 None => {
                     let p = *deep.get_or_insert_with(|| complex.inside(c).ok().flatten());
-                    let Some(p) = p else { return Err(format!("cell {c} of the arrangement has no inside to read")) };
+                    let Some(p) = p else { return Err(KernelError::failed(format!("cell {c} of the arrangement has no inside to read"))) };
                     located[k].solid_place(p) == Place::In
                 }
             };
@@ -1167,7 +1170,7 @@ pub fn members(complex: &Complex,operands: &[&Brep],tol: f64) -> Result<Vec<Vec<
 /// says of whether it lies in each (`members`), and the boundary between kept cells and the rest
 /// (`Complex::select`), touching itself where kept cells meet along an edge or at a point and
 /// saying so.
-pub fn selected(operands: &[&Brep],keep: &dyn Fn(&[bool]) -> bool,tol: f64) -> Result<super::complex::Selected,String> {
+pub fn selected(operands: &[&Brep],keep: &dyn Fn(&[bool]) -> bool,tol: f64) -> Result<super::complex::Selected,KernelError> {
     let complex = arrangement(operands,tol)?;
     let inside = members(&complex,operands,tol)?;
     complex.select(&|c| c != 0 && keep(&inside[c]))
@@ -1190,7 +1193,7 @@ fn piece_face(f: &Face,piece: &[Vec<Half>],flip: bool) -> Face {
 /// share (`Arrangement`). The first operand's faces' boxes are taken from `known` where it has
 /// them (`Known`). From no warm start, whatever the thread asked before, and its caller's left as
 /// they were: what an arrangement is depends on its operands alone (`util::warm`).
-fn arrange<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],tol: f64) -> Result<Arranged<'a>,String> {
+fn arrange<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],tol: f64) -> Result<Arranged<'a>,KernelError> {
     crate::util::warm::fresh(|| arrange_phases(solids,known,given,None,tol))
 }
 
@@ -1200,7 +1203,7 @@ fn arrange<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],tol: f6
 pub(crate) type Meet<'m> = &'m (dyn Fn([usize;2],[usize;2]) -> bool+Sync);
 
 /// `arrange`'s phases, the meetings `given` known before any is sought (#810).
-fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],meet: Option<Meet<'a>>,tol: f64) -> Result<Arranged<'a>,String> {
+fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],meet: Option<Meet<'a>>,tol: f64) -> Result<Arranged<'a>,KernelError> {
     ARRANGEMENT.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
     let mut arr = Arrangement::new(solids,known,tol);
     arr.meet = meet;
@@ -1528,7 +1531,7 @@ impl<'a> Arrangement<'a> {
     /// **Phase 1**: every edge against every face of the other solid. Where it crosses, a vertex
     /// on both, the edge cut there; where it lies in the face's surface, cut only where it crosses
     /// the face's own edges.
-    fn crossings(&mut self) -> Result<Crossings,String> {
+    fn crossings(&mut self) -> Result<Crossings,KernelError> {
         let (tol,pad) = (self.tol,self.pad);
         let n = self.solids.0.len();
         let mut found = Crossings {
@@ -1643,7 +1646,7 @@ impl<'a> Arrangement<'a> {
                         // (where neither is a line or a conic — a round's contact along a sheet
                         // crossing the sheet's rail — by their enclosures; left unsplit where those
                         // say one runs along the other, as every edge along a face was before)
-                        let crossed = crossings_in(&f.surface,c,e.t,gc,ge.t,tol).map_err(|r| r.to_string())?
+                        let crossed = crossings_in(&f.surface,c,e.t,gc,ge.t,tol)?
                             .or_else(|| super::query::enclosed_crossings(c,e.t,gc,ge.t,tol)).unwrap_or_default();
                         for (t,q) in crossed {
                             self.say.along_crosses(s,i,c,fi,g,q);
@@ -1669,7 +1672,8 @@ impl<'a> Arrangement<'a> {
                         let of: Vec<&str> = bounded[s][i].iter().map(|&h| self.solids[s].faces[h].name.as_str()).collect();
                         eprintln!("brep:   the edge bounding {of:?}, the face named {:?}",f.name);
                     }
-                    return Err(format!("an edge met with a face: {r}"))
+                    return Err(KernelError::from(r).saying(|m| format!("an edge met with a face: {m}"))
+                        .of(About::Edge(i)).of(About::Face(fi)))
                 }
                 // (a touch is a double root, placed only to the square root of the tolerance:
                 // where a face of the edge's own touches the surface along a curve, its crossing
@@ -1766,7 +1770,7 @@ impl<'a> Arrangement<'a> {
     /// **Phase 2**: every pair of faces whose boxes meet, their surfaces' meeting — in closed
     /// form, or traced (`traced_meeting`) — cut at the points both faces put on it, its spans
     /// laid as working edges where they lie in both faces.
-    fn meetings(&mut self,crossings: &Crossings) -> Result<Meetings,String> {
+    fn meetings(&mut self,crossings: &Crossings) -> Result<Meetings,KernelError> {
         let mut found = Meetings {ssi_edges:Vec::new(),same_pairs:Vec::new(),along_edges:Vec::new(),given_along:Vec::new()};
         let sides: Vec<Side> = self.solids.all().collect();
         // every two faces of two operands whose boxes meet, the lower operand first
@@ -1799,7 +1803,7 @@ impl<'a> Arrangement<'a> {
         // findings alone, from no warm start (`util::par`), so the arrangement is the same however
         // they were shared out. A build under a budget (`util::meter`) traces them in order, so that
         // it stops where it always does.
-        let mut first: BTreeMap<usize,Result<Vec<Curve>,String>> = BTreeMap::new();
+        let mut first: BTreeMap<usize,Result<Vec<Curve>,KernelError>> = BTreeMap::new();
         if crate::util::meter::current().is_none() && crate::util::par::threads() > 1 {
             let mut group_of: BTreeMap<(usize,usize),usize> = BTreeMap::new();
             let mut groups: Vec<(Box3,Vec<(usize,Two)>)> = Vec::new();
@@ -2050,7 +2054,7 @@ impl<'a> Arrangement<'a> {
     /// face, every two meetings laid across it with faces of two other operands, crossing — a
     /// point no edge of any operand passes, so no crossing of phase 1 made it — cut at a vertex
     /// they share.
-    fn triple_points(&mut self,meetings: &Meetings) -> Result<(),String> {
+    fn triple_points(&mut self,meetings: &Meetings) -> Result<(),KernelError> {
         let tol = self.tol;
         // **each point three surfaces share computed once** (#711, #777 M2): found from each of the
         // three faces it lies on (each holds two of its three meetings), it is solved the first
@@ -2097,7 +2101,7 @@ impl<'a> Arrangement<'a> {
             [faces[1],faces[2]].map(|o| match (base,index(o)) { (Some(a),Some(b)) => self.shared.given(a,b),_ => false })
         }).collect();
         let sought = crate::util::par::map_in_order(&asked.iter().zip(&given).collect::<Vec<_>>(),
-            |&(&(_,[(_,ci,ti),(_,cj,tj)],[surface,si,sj]),&known)| -> Result<Vec<(f64,V)>,String> {
+            |&(&(_,[(_,ci,ti),(_,cj,tj)],[surface,si,sj]),&known)| -> Result<Vec<(f64,V)>,KernelError> {
             if !overlap(&ci.bounds(ti),&cj.bounds(tj),pad) { return Ok(Vec::new()) }
             // two meetings lying along one another cross nowhere (#847: a screwed level edge's
             // sheet touching the cylinder its foot runs on along that foot's helix, which a
@@ -2115,7 +2119,7 @@ impl<'a> Arrangement<'a> {
             let reach_j = |p: V| if known[1] { exact } else { reach_of(surface,sj,p) };
             let widest = if known[0] && known[1] { exact }
                 else { super::meeting::reach_along(&[(ci,ti,si),(cj,tj,sj)],&|o,p| reach_of(surface,o,p)) };
-            Ok(crossings_in(surface,ci,ti,cj,tj,tol).map_err(|r| r.to_string())?.unwrap_or_else(||
+            Ok(crossings_in(surface,ci,ti,cj,tj,tol)?.unwrap_or_else(||
                 super::meeting::crossings(ci,ti,cj,tj,widest).into_iter()
                     .filter(|&(t,u,_)| distance(ci.point(t),cj.point(u)) <= reach_i(ci.point(t)).max(reach_j(cj.point(u))))
                     .map(|(t,_,q)| (t,q)).collect()))
@@ -2330,7 +2334,7 @@ impl<'a> Arrangement<'a> {
     /// for what no curve yet passes, each found traced in turn, until the search shows nothing
     /// else is there. Where the two only touch is a meeting already known (`Touches`): no trace
     /// starts or passes there.
-    fn traced_meeting(&self,faces: Two,crossings: &Crossings,known: &[Curve],bx: Box3) -> Result<Vec<Curve>,String> {
+    fn traced_meeting(&self,faces: Two,crossings: &Crossings,known: &[Curve],bx: Box3) -> Result<Vec<Curve>,KernelError> {
         // **a meeting the march finds nearly touching is read from its critical set** (#778 T3, T4;
         // `meeting::marched`, the one fallback): the ridges of one face's distance from the other
         // over its parameters — the touches along curves through the inside of both faces, and the
@@ -2462,8 +2466,8 @@ impl<'a> Arrangement<'a> {
                 self.say.unseen(faces,surfaces,p);
                 found += 1;
                 if found > LOOPS {
-                    return Err(format!("a {} and a {} meet in more than {LOOPS} curves no edge crosses, not built yet",
-                        sa.kind(),sb.kind()).into())
+                    return Err(KernelError::failed(format!("a {} and a {} meet in more than {LOOPS} curves no edge crosses, not built yet",
+                        sa.kind(),sb.kind())).into())
                 }
                 let more = match super::ssi::trace_landing(sa,sb,&[p],beside,land,lo,hi,tol) {
                     // past a refusal, one refused again stands where the branches read it
@@ -2471,8 +2475,8 @@ impl<'a> Arrangement<'a> {
                     other => other?,
                 };
                 if more.is_empty() {
-                    return Err(format!("a {} and a {} meet at {p:?}, where no edge crosses, in a curve that could not be \
-                        traced, not built yet",sa.kind(),sb.kind()).into())
+                    return Err(KernelError::failed(format!("a {} and a {} meet at {p:?}, where no edge crosses, in a curve that could not be \
+                        traced, not built yet",sa.kind(),sb.kind())).at(Witness::Point(p)).into())
                 }
                 traced.extend(more);
             }
@@ -2484,7 +2488,7 @@ impl<'a> Arrangement<'a> {
     /// **Phase 5**: each face split by what lies on it — its boundary's pieces, the meetings laid
     /// across it and a coincident face's boundary within it — traced in its parameters, each
     /// piece with its solid and face.
-    fn faces_split(&self,meetings: &Meetings,split: &Split) -> Result<Vec<(Side,usize,Vec<Vec<Half>>)>,String> {
+    fn faces_split(&self,meetings: &Meetings,split: &Split) -> Result<Vec<(Side,usize,Vec<Vec<Half>>)>,KernelError> {
         let mut pieces: Vec<(Side,usize,Vec<Vec<Half>>)> = Vec::new();
         for s in self.solids.all() {
             for (fi,f) in self.solids[s].faces.iter().enumerate() {
@@ -3753,7 +3757,7 @@ fn merged(out: &[WEdge],tol: f64) -> Vec<(u32,bool)> {
 /// `ends_on_one_another` lays and where the two may leave one another tangent: a swallowtail's
 /// leaves cross over its double point, and on the tool posed at an end of the roll the rim of one
 /// crosses the other's branch there, the two touching where each leaves a fold.
-fn crossings_among(surface: &super::geom::Surface,curves: &[super::geom::Curve],bx: Box3,pad: f64,tol: f64) -> Result<Vec<Vec<V>>,String> {
+fn crossings_among(surface: &super::geom::Surface,curves: &[super::geom::Curve],bx: Box3,pad: f64,tol: f64) -> Result<Vec<Vec<V>>,KernelError> {
     let mut crossed = vec![Vec::new();curves.len()];
     let stretches: Vec<Option<[f64;2]>> = curves.iter().map(|c| stretch_in(c,bx,pad)).collect();
     // (a crossing parts the two: a thousand tolerances along `c` either way from it, `c` stands more
@@ -3777,7 +3781,7 @@ fn crossings_among(surface: &super::geom::Surface,curves: &[super::geom::Curve],
     for i in 0..curves.len() {
         for j in i+1..curves.len() {
             let (Some(ti),Some(tj)) = (stretches[i],stretches[j]) else { continue };
-            let found = match crossings_in(surface,&curves[i],ti,&curves[j],tj,tol).map_err(|r| r.to_string())? {
+            let found = match crossings_in(surface,&curves[i],ti,&curves[j],tj,tol)? {
                 Some(found) => found,
                 None if curves[i].period().is_none() && curves[j].period().is_none() =>
                     super::query::enclosed_crossings(&curves[i],held(&curves[i],ti,&curves[j]),&curves[j],held(&curves[j],tj,&curves[i]),tol)
@@ -4030,7 +4034,7 @@ fn fine_area(cycle: &[Half],f: &Face,out: &[WEdge],pool: &Pool) -> f64 {
 const TANGENT_TIE: f64 = 1e-3;
 
 /// The face split into pieces by its halves: each piece its outer cycle and its holes.
-fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -> Result<Vec<Vec<Vec<Half>>>,String> {
+fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
     // (an edge all within the tolerance of one point bounds nothing: a piece of a
     // curve within reach of a pole, inverted onto a surface whose parameters run round the pole — a
     // sheet's rim on a coincident face beside the turn's axis — spanning the pole's line in them)
@@ -4148,7 +4152,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
         if !pruned { break }
     }
     let spurs = dead;
-    let walk = |dead: &[bool]| -> Result<Vec<Vec<usize>>,String> {
+    let walk = |dead: &[bool]| -> Result<Vec<Vec<usize>>,KernelError> {
         let mut outgoing: Vec<Vec<usize>> = vec![Vec::new();nodes.len()];
         for (i,&(s,_)) in ends.iter().enumerate() { if !dead[i] { outgoing[s].push(i); } }
         let mut seen = dead.to_vec();
@@ -4169,7 +4173,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
                                 e.t,match &e.curve { EdgeCurve::Curve(c) => format!("{c:?}").chars().take(260).collect::<String>(),_ => String::new() });
                         }
                     }
-                    return Err(format!("a {}'s pieces do not close",f.surface.kind()))
+                    return Err(KernelError::failed(format!("a {}'s pieces do not close",f.surface.kind())))
                 }
                 seen[h] = true;
                 cycle.push(h);
@@ -4225,7 +4229,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
                                 x.along,ends[k],x.from,x.to,if k == h { " (arriving at the node no half leaves)" } else { "" });
                         }
                     }
-                    return Err(format!("a {}'s pieces end nowhere",f.surface.kind()))
+                    return Err(KernelError::failed(format!("a {}'s pieces end nowhere",f.surface.kind())))
                 };
                 h = g;
             }
@@ -4278,7 +4282,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
         // (`reading::holds`). An outer cycle sharing one of its edges is on that edge's other
         // side, and is never its host.
         let Some(first) = cycles[i].iter().find(|h| matches!(out[h.edge as usize].curve,EdgeCurve::Curve(_))) else {
-            return Err(format!("a {} has a hole of no curve",f.surface.kind()))
+            return Err(KernelError::failed(format!("a {} has a hole of no curve",f.surface.kind())))
         };
         let probe = at_point(first,f,out,pool,0.5);
         let mut host: Option<usize> = None;
@@ -4306,7 +4310,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: f64) -
                         eprintln!("pieces: cycle {k}, area {:.3e}, {kinds:?} along {uv:?}{}",areas[k],if k == i { " (the hole)" } else { "" });
                     }
                 }
-                return Err(format!("a {} has a hole in no piece",f.surface.kind()))
+                return Err(KernelError::failed(format!("a {} has a hole in no piece",f.surface.kind())))
             }
         }
     }
@@ -4497,7 +4501,7 @@ mod reading {
 /// which it holds by both sides — a sheet's piece inside a cell that parts nothing, a fin with no
 /// edge on the cell's boundary (one an earlier sheet cut off already reaching it, #812): it bounds
 /// nothing, and is no cell. A piece slit into a cell from its boundary is of the cell's shell.
-pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,String> {
+pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,KernelError> {
     // a sheet has no material side, but its faces are split as any face is, the material left of its
     // outer loop in its parameters: one handed over wound the other way is turned round
     let mut sheets = sheets.clone();

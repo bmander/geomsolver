@@ -9,6 +9,7 @@
 //! they meet on **the branch locus**, `A² + B² = C²`, where the ring's roots are one (`Double`) and
 //! beyond which it has none. The chart is the patch the pipeline's arrangement takes (§2's K2 row);
 //! the branch locus, a curve in `(t, h)`, is where the patch is cut (§3).
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::contact::RingRoots;
@@ -33,18 +34,18 @@ pub struct RingChart {
 fn grid([a,b]: [f64;2],n: usize) -> Vec<f64> { let n = n.max(2); (0..n).map(|i| a+(b-a)*i as f64/(n-1) as f64).collect() }
 
 /// The trajectory's twist at roll `t`, read on what it carries.
-fn twist_at(path: &Trajectory,t: f64) -> Result<Twist,String> { Ok(Twist::body(path.at(t).map_err(|e| e.msg)?)) }
+fn twist_at(path: &Trajectory,t: f64) -> Result<Twist,KernelError> { Ok(Twist::body(path.at(t)?)) }
 
 /// **The face's chart** over `nt × nh` nodes of `roll × heights` (each end included), its roots
 /// read to `tolerance` (a velocity along the normal, as `Sinusoid::roots` reads it). Refused where
 /// the face is no surface of revolution, or the trajectory cannot be read.
 pub fn ring_chart(face: &Surface,path: &Trajectory,roll: [f64;2],heights: [f64;2],nt: usize,nh: usize,tolerance: f64)
-    -> Result<RingChart,String> {
-    if !matches!(face.contact_form(),crate::contact::Form::Rings {..}) { return Err(format!("a {} has no rings",face.kind())) }
+    -> Result<RingChart,KernelError> {
+    if !matches!(face.contact_form(),crate::contact::Form::Rings {..}) { return Err(KernelError::failed(format!("a {} has no rings",face.kind()))) }
     let (times,hs) = (grid(roll,nt),grid(heights,nh));
     let mut roots = Vec::with_capacity(times.len()*hs.len());
     for &t in &times {
-        let pose = path.pose(t).map_err(|e| e.msg)?;
+        let pose = path.pose(t)?;
         let twist = twist_at(path,t)?;
         for &h in &hs {
             let Some(k) = face.ring_contact(h,&twist) else { roots.push([None,None]); continue };
@@ -73,7 +74,7 @@ pub fn ring_chart(face: &Surface,path: &Trajectory,roll: [f64;2],heights: [f64;2
 /// sign between `nh` heights and settled within that bracket (`roots::bracketed_root`), as
 /// `(t, h)` pairs.
 pub fn branch_locus(face: &Surface,path: &Trajectory,roll: [f64;2],heights: [f64;2],nt: usize,nh: usize)
-    -> Result<Vec<(f64,f64)>,String> {
+    -> Result<Vec<(f64,f64)>,KernelError> {
     let hs = grid(heights,nh);
     let mut out = Vec::new();
     for t in grid(roll,nt) {
@@ -92,7 +93,7 @@ pub fn branch_locus(face: &Surface,path: &Trajectory,roll: [f64;2],heights: [f64
 
 /// Whether a chart's point is grazing at its instant, read in the world apart from the chart: its
 /// normal dotted with the world velocity of the motion there (`Twist::spatial`), over the speed.
-pub fn grazing(path: &Trajectory,t: f64,p: V,n: V) -> Result<f64,String> {
-    let v = Twist::spatial(path.at(t).map_err(|e| e.msg)?).velocity(p);
+pub fn grazing(path: &Trajectory,t: f64,p: V,n: V) -> Result<f64,KernelError> {
+    let v = Twist::spatial(path.at(t)?).velocity(p);
     Ok(dot(n,v)/(1e-300+dot(v,v).sqrt()))
 }

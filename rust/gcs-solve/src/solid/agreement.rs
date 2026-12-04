@@ -133,7 +133,7 @@ pub fn gate_over(sk: &crate::model::Sketch,solid: usize,faces: &super::faces::Bo
 /// `b` meshed as `gate` probes it: no coarser than a twentieth of the probes' offset.
 pub fn gate_mesh(b: &crate::brep::topo::Brep) -> Result<crate::brep::mesh::Mesh,String> {
     let size = b.size().max(f64::MIN_POSITIVE);
-    crate::brep::mesh::mesh(b,2e-3*size/20.0,crate::brep::export::ANGULAR)
+    crate::brep::mesh::mesh(b,2e-3*size/20.0,crate::brep::export::ANGULAR).map_err(String::from)
 }
 
 /// `gate` over `b` already meshed (`gate_mesh`): what a construction gated for several solids

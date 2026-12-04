@@ -1254,7 +1254,7 @@ fn a_face_sliding_in_its_own_plane_is_found_at_its_instant() {
     let block = crate::brep::block([1.,1.,0.],[2.,2.,1.]);
     let turned = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.});
     match cad_kernel::swept::general::sliding(&block,&turned,[0.,1.]) {
-        Err(cad_kernel::swept::closed::Unbuilt::Failed(why)) => assert!(why.contains("slides in its own plane over"),"{why}"),
+        Err(cad_kernel::swept::closed::Unbuilt::Failed(why)) => assert!(why.msg.contains("slides in its own plane over"),"{why}"),
         other => panic!("a block turned about its top's normal: {other:?}"),
     }
 }

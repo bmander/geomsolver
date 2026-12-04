@@ -90,6 +90,21 @@ impl From<KernelError> for Why {
     fn from(e: KernelError) -> Why { Why::Path(e) }
 }
 
+/// A ball's sweep that is no tube, as the kernel's error: the path's own error where the path could
+/// not be read; else refused (`Kind::Refused`: its caller builds it another way), said as its typed
+/// value is, a row's point or the roll where it stops the witness.
+impl From<Why> for KernelError {
+    fn from(w: Why) -> KernelError {
+        match w {
+            Why::Path(e) => e,
+            Why::Refused(ref r) => KernelError::refused(format!("{w:?}")).at(crate::Witness::Point(r.witness)),
+            Why::Stops(t) => KernelError::refused(format!("{w:?}")).at(crate::Witness::Param(t)),
+            Why::Rough {from,..} => KernelError::refused(format!("{w:?}")).at(crate::Witness::Param(from)),
+            Why::Pieces {..} => KernelError::refused(format!("{w:?}")),
+        }
+    }
+}
+
 /// How many pieces a tube along a path no closed form carries may have.
 pub(crate) const MOST_PIECES: usize = 4096;
 

@@ -20,6 +20,7 @@
 //! already traced, and any it cannot clear is traced from in turn, until none is left. Closed forms
 //! (`ssi::intersect`: the quadric pairs, coaxial surfaces of revolution, a screwed line's sheets)
 //! are taken where they exist; the search still runs over them for the critical points.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Curve,Surface,Uv,V};
@@ -257,14 +258,14 @@ const STEEP: f64 = 10.*super::ssi::SHALLOW;
 /// (2|κ|)`), the ridge traced by predicting a step along `e` and settling across it by Newton on
 /// `∂f/∂n`, each ridge once. A rank-0 zero is refused, typed, naming the surfaces and the point: the
 /// two coincide there, or touch to higher order (#717).
-pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Result<Vec<Ridge>,String> {
+pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Result<Vec<Ridge>,KernelError> {
     ridges_from(a,d,b,&critical_set(a,d,b,tol),tol)
 }
 
 /// `ridges`, from the critical set `set` of `f` over the box already found (`critical_set(a, d, b,
 /// tol)`): a meeting reads its critical set once a side, for its singular points, its ridges and
 /// its seeds alike (#780 R4).
-pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: f64) -> Result<Vec<Ridge>,String> {
+pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: f64) -> Result<Vec<Ridge>,KernelError> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
     let h = [w[0]*1e-5,w[1]*1e-5];
     let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(1e-300) };
@@ -279,7 +280,7 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
             // the sheet: `f` reads nought all over where the sheet's normal there is the other's, a
             // fillet's exact arc at its contact, and nothing coincides)
             if b.off_patch(p).is_some_and(|d| d > 8.*tol) { continue }
-            return Err(format!("a {} and a {} coincide or touch to higher order at [{:.4}, {:.4}, {:.4}]: refused (#717)",a.kind(),b.kind(),p[0],p[1],p[2]))
+            return Err(KernelError::failed(format!("a {} and a {} coincide or touch to higher order at [{:.4}, {:.4}, {:.4}]: refused (#717)",a.kind(),b.kind(),p[0],p[1],p[2])))
         }
         if c.rank != 1 || c.value.abs() > STEEP*STEEP/(2.*c.curvature.abs()) { continue }
         let p = a.point(c.uv);
@@ -630,12 +631,12 @@ fn contact(a: &Surface,b: &Surface,c: &Curve,(lo,hi): (V,V)) -> Contact {
 /// **Why a meeting's march answered nothing** (#780 R3): refused as shallow (`ssi::Shallow`), which
 /// the meeting is read past (`marched`), or for any other reason, which stands.
 #[derive(Debug)]
-pub(crate) enum Unmarched { Shallow(super::ssi::Shallow),Failed(String) }
+pub(crate) enum Unmarched { Shallow(super::ssi::Shallow),Failed(KernelError) }
 
 impl From<super::ssi::Shallow> for Unmarched { fn from(e: super::ssi::Shallow) -> Unmarched { Unmarched::Shallow(e) } }
-impl From<String> for Unmarched { fn from(e: String) -> Unmarched { Unmarched::Failed(e) } }
-impl From<Unmarched> for String {
-    fn from(e: Unmarched) -> String { match e { Unmarched::Shallow(e) => e.into(),Unmarched::Failed(e) => e } }
+impl From<KernelError> for Unmarched { fn from(e: KernelError) -> Unmarched { Unmarched::Failed(e) } }
+impl From<Unmarched> for KernelError {
+    fn from(e: Unmarched) -> KernelError { match e { Unmarched::Shallow(e) => e.into(),Unmarched::Failed(e) => e } }
 }
 
 /// **A meeting marched, and read past a march refused as shallow** (#778 T3, T4): the one fallback
@@ -656,7 +657,7 @@ impl From<Unmarched> for String {
 /// the march does not settle stands on the meeting, held by no branch, or where there was no seed to
 /// read past. The march's curves, and every branch known.
 pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnOnce() -> ([(&'s Surface,[[f64;2];2]);2],Vec<V>),
-    march: &mut dyn FnMut(&Sampled,bool) -> Result<Vec<Curve>,Unmarched>) -> Result<(Vec<Curve>,Vec<Branch>),String> {
+    march: &mut dyn FnMut(&Sampled,bool) -> Result<Vec<Curve>,Unmarched>) -> Result<(Vec<Curve>,Vec<Branch>),KernelError> {
     let read = ridged.is_some();
     let mut branches = ridged.unwrap_or_else(|| Sampled::new(Vec::new()));
     let refused = match march(&branches,false) {
@@ -959,7 +960,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
 /// read; refused where a seed stands on the meeting and nothing reads its branch.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn through(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],seeds: &[V],lo: V,hi: V,tol: f64)
-    -> Result<Vec<Curve>,String> {
+    -> Result<Vec<Curve>,KernelError> {
     let (traced,branches) = marched(Some(Sampled::new(Vec::new())),tol,|| ([(a,da),(b,db)],seeds.to_vec()),&mut |known,past| {
         if !past { return Ok(super::ssi::trace(a,b,seeds,lo,hi,tol)?) }
         // (past a refusal, each seed no branch holds traced alone, one refused again passed by)
@@ -991,11 +992,11 @@ pub(crate) fn traced_alone(seeds: &[V],found: &mut Vec<Curve>,trace: &mut dyn Fn
 
 /// **The meeting of `a` over the box `da` of its parameters and `b` over `db`**, to `tol` (the
 /// module's account).
-pub fn meet(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64) -> Result<Meeting,String> { meet_with(a,da,b,db,tol,true) }
+pub fn meet(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64) -> Result<Meeting,KernelError> { meet_with(a,da,b,db,tol,true) }
 
 /// `meet`, its closed forms taken where `closed_forms`, else bypassed: the general method alone,
 /// what each closed form is held to (#778 T5). An argument, not a switch, so nothing else changes.
-pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64,closed_forms: bool) -> Result<Meeting,String> {
+pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64,closed_forms: bool) -> Result<Meeting,KernelError> {
     if super::ssi::same(a,b,tol) { return Ok(Meeting {same:true,branches:Vec::new(),singular:Vec::new(),closed_form:true}) }
     let (ra,rb) = (reach(a,da),reach(b,db));
     let (lo,hi) = shared(ra,rb);
@@ -1085,14 +1086,15 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
                     while let Some(p) = super::ssi::unseen_beside(a,da,b,&[traced.clone(),curves.clone()].concat(),&stretches,&mut beside,
                         &mut |_,_| false,lo,hi,tol)? {
                         more += 1;
-                        if more > 64 { return Err(format!("a {} and a {} meet in more than 64 curves no seed reaches",a.kind(),b.kind()).into()) }
+                        if more > 64 { return Err(KernelError::failed(format!("a {} and a {} meet in more than 64 curves no seed reaches",a.kind(),b.kind())).into()) }
                         let found = match super::ssi::trace(a,b,&[p],lo,hi,tol) {
                             // past a refusal, one refused again stands where the branches read it
                             Err(_) if past => break,
                             found => found?,
                         };
                         if found.is_empty() {
-                            return Err(format!("a {} and a {} meet at {p:?} in a curve that could not be traced",a.kind(),b.kind()).into())
+                            return Err(KernelError::failed(format!("a {} and a {} meet at {p:?} in a curve that could not be traced",a.kind(),b.kind()))
+                .at(crate::Witness::Point(p)).into())
                         }
                         traced.extend(found);
                     }
@@ -1105,7 +1107,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
     // where two branches of a closed form cross (two cylinders of one radius whose axes cross)
     for i in 0..curves.len() { for j in i+1..curves.len() {
         let (Some(pi),Some(pj)) = (curves[i].period(),curves[j].period()) else { continue };
-        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol).map_err(|r| r.to_string())?.unwrap_or_default() {
+        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol)?.unwrap_or_default() {
             if singular.iter().any(|s| distance(s.at,q) <= 1e3*tol) { continue }
             let ds = [curves[i].tangent(curves[i].inverse(q)),curves[j].tangent(curves[j].inverse(q))];
             singular.push(Point {at:q,kind:Singular::Crossing(ds.iter().flat_map(|&d| [d,scale(d,-1.)]).collect())});

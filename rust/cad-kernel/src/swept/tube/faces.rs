@@ -56,7 +56,7 @@ const CORRECTIONS: usize = 32;
 
 fn debug() -> bool { std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() }
 
-fn failed(why: String) -> Unbuilt { Unbuilt::Failed(format!("the tube road: {why}")) }
+fn failed(why: String) -> Unbuilt { Unbuilt::failed(format!("the tube road: {why}")) }
 
 impl Tube<'_> {
     /// **The end pose `k`'s parameters `(θ, ψ)` of a point on its torus**, in closed form (`ψ`

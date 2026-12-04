@@ -75,7 +75,7 @@ use crate::swept::closed::{self,Reaches,Unbuilt};
 use crate::topo::Brep;
 use crate::trajectory::Trajectory;
 use crate::util::meter::Budget;
-use crate::{KernelError,Kind};
+use crate::KernelError;
 use super::{Body,Fetched,Named,Node,Recipe,Strata,Swept};
 
 /// How a graph is planned.
@@ -239,23 +239,21 @@ pub enum Why { Swept(Unbuilt),Kernel(KernelError) }
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let why = match &self.why { Why::Swept(u) => unbuilt_said(u),Why::Kernel(e) => e.msg.clone() };
+        let why = match &self.why { Why::Swept(u) => crate::swept::closed::said(u),Why::Kernel(e) => e.msg.clone() };
         if self.called.is_empty() { f.write_str(&why) } else { write!(f,"{}: {why}",self.called) }
     }
 }
 
+/// A node refused, as the kernel's error: its words as said, a sweep's refusal `Kind::Refused`
+/// and the kernel's its own kind, the witness kept, about the node it stopped at.
 impl From<Refusal> for KernelError {
     fn from(r: Refusal) -> KernelError {
-        let kind = match &r.why { Why::Swept(_) => Kind::Refused,Why::Kernel(e) => e.kind };
-        KernelError::new(kind,r.to_string())
+        let e = match r.why { Why::Swept(u) => KernelError::from(u),Why::Kernel(e) => e };
+        let e = if r.called.is_empty() { e } else { e.saying(|m| format!("{}: {m}",r.called)) };
+        e.of(crate::About::Node(r.node))
     }
 }
 
-impl From<Refusal> for String { fn from(r: Refusal) -> String { r.to_string() } }
-
-/// A sweep's refusal in words: its typed value as written (`Debug`), which a reader reads its kind
-/// and witness off.
-pub(crate) fn unbuilt_said(u: &Unbuilt) -> String { format!("the sweep not built: {u:?}") }
 
 /// What a rule did with a request.
 enum Answer { Built(Brep),Declined,Refused(Unbuilt) }
@@ -355,7 +353,7 @@ impl<'r> Plan<'r> {
     pub fn built(&mut self) -> Result<Brep,Refusal> {
         let root = self.recipe.root;
         if !self.of.contains_key(&root) {
-            return Err(Refusal {node:root,called:String::new(),why:Why::Kernel("recipe: no root".into())})
+            return Err(Refusal {node:root,called:String::new(),why:Why::Kernel(KernelError::failed("recipe: no root"))})
         }
         let out = self.eval(root,Request::Whole);
         // (what each node was answered by, where `SOLVENT_PLAN_SAY` asks: how a rule's case is found)
@@ -378,7 +376,7 @@ impl<'r> Plan<'r> {
         let whole = self.asked.get(&id).copied().unwrap_or(true);
         let mut request = if whole { Request::Whole } else { request };
         if let Request::Within(r) = &request { if r.empty() { return Ok(Brep::default()) } }
-        let named = *self.of.get(&id).ok_or_else(|| self.refusal(id,Why::Kernel("recipe: a node read before it is written".into())))?;
+        let named = *self.of.get(&id).ok_or_else(|| self.refusal(id,Why::Kernel(KernelError::failed("recipe: a node read before it is written"))))?;
         // (what a region does not narrow is built whole, once, whatever region its readers ask)
         if !self.narrows(id) { request = Request::Whole }
         if let Request::Within(r) = &request {
@@ -712,7 +710,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
 /// **A sweep's own road** (the door's): the closed solid its tool sweeps, whole, metered against
 /// `budget`, membership read at the sweep's bar or the door's (`door::bar`).
 pub(crate) fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::Failed("the tool has no face".into())) }
+    if tool.faces.is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
     let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(tool));
     closed::closed_within(tool,&s.path,s.roll,bar,s.tol,budget)
 }
@@ -724,7 +722,7 @@ pub(crate) fn cut_by_sweep(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64
     -> Result<Brep,Unbuilt> {
     let recipe = cut_recipe(blank,tool,path,roll,bar,tol);
     let mut plan = Plan::new(&recipe,Mode::asked()).unnamed().budget(budget);
-    plan.built().map_err(|r| match r.why { Why::Swept(u) => u,Why::Kernel(e) => Unbuilt::Failed(e.msg) })
+    plan.built().map_err(|r| match r.why { Why::Swept(u) => u,Why::Kernel(e) => Unbuilt::Failed(e) })
 }
 
 /// The graph `blank − sweep(tool, path, roll)`: the blank and the tool as leaves (`Given`), the

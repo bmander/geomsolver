@@ -16,6 +16,7 @@
 //! Sampled, like the admission, and says so: a gap is read at the contacts the host traced, and a
 //! host checks the surface it builds from the boundary against the gaps (`clearance_of`) and the
 //! material field before it is used.
+use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::trajectory::Motion;
@@ -67,13 +68,13 @@ fn square_to(a: V) -> V {
 /// tolerance: a pose off its turn by more than 1e-9 of it is not one). Refused, with the reason,
 /// where the placements are not one indexing of at least three: a body cut once, or twice (the
 /// two halves then cannot be told apart by their volume), is not worth a sector.
-pub fn indexing(sweeps: &[Vec<Motion>],size: f64) -> Result<Indexing,String> {
+pub fn indexing(sweeps: &[Vec<Motion>],size: f64) -> Result<Indexing,KernelError> {
     let tolerance = 1e-9*size.max(1.);
-    let Some(first) = sweeps.first() else { return Err("the body has no swept cut".into()) };
+    let Some(first) = sweeps.first() else { return Err(KernelError::failed("the body has no swept cut")) };
     let count = first.len();
-    if count < 3 { return Err(format!("the sweep is placed {count} times; a sector needs three or more")); }
+    if count < 3 { return Err(KernelError::failed(format!("the sweep is placed {count} times; a sector needs three or more"))); }
     if let Some(s) = sweeps.iter().find(|s| s.len() != count) {
-        return Err(format!("the sweeps are placed {count} and {} times: no one indexing",s.len()));
+        return Err(KernelError::failed(format!("the sweeps are placed {count} and {} times: no one indexing",s.len())));
     }
     let pitch = TAU/count as f64;
     // the axis from the placement turned furthest from a half turn's ambiguity
@@ -84,11 +85,11 @@ pub fn indexing(sweeps: &[Vec<Motion>],size: f64) -> Result<Indexing,String> {
         let w = [r[2][1]-r[1][2],r[0][2]-r[2][0],r[1][0]-r[0][1]];
         if norm(w) > best { best = norm(w); axis = scale(w,1./norm(w)); }
     }
-    if best < 1e-6 { return Err("the placements do not turn".into()); }
+    if best < 1e-6 { return Err(KernelError::failed("the placements do not turn")); }
     // the line: (I - R) o = t on the plane square to the axis, for that placement
     let e1 = square_to(axis);
     let e2 = cross(axis,e1);
-    let line = |m: Motion| -> Result<(V,f64,f64),String> {
+    let line = |m: Motion| -> Result<(V,f64,f64),KernelError> {
         let r = matrix(m);
         let re1 = [dot(r[0],e1),dot(r[1],e1),dot(r[2],e1)];
         let (c,s) = (dot(re1,e1),dot(re1,e2));
@@ -118,20 +119,20 @@ pub fn indexing(sweeps: &[Vec<Motion>],size: f64) -> Result<Indexing,String> {
             let m = relative(s,j);
             let (_,angle,slide) = line(m)?;
             if slide.abs() > tolerance {
-                return Err(format!("placement {j} of sweep {n} slides {slide:.3e} along the axis as it turns"));
+                return Err(KernelError::failed(format!("placement {j} of sweep {n} slides {slide:.3e} along the axis as it turns")));
             }
             let k = ((angle/pitch).round() as usize) % count;
             if (angle-k as f64*pitch).abs().min((angle-k as f64*pitch-TAU).abs()) > 1e-9 {
-                return Err(format!("placement {j} of sweep {n} turns {:.6} degrees, not a whole number of {:.6} degree pitches",
-                    angle.to_degrees(),pitch.to_degrees()));
+                return Err(KernelError::failed(format!("placement {j} of sweep {n} turns {:.6} degrees, not a whole number of {:.6} degree pitches",
+                    angle.to_degrees(),pitch.to_degrees())));
             }
             let expected = indexing.turn(k);
             if let Some(p) = probes(origin).into_iter().find(|&p| norm(sub(m.point(p),expected.point(p))) > tolerance) {
-                return Err(format!("placement {j} of sweep {n} is not a turn about the indexing axis (off by {:.3e} at {p:?})",
-                    norm(sub(m.point(p),expected.point(p)))));
+                return Err(KernelError::failed(format!("placement {j} of sweep {n} is not a turn about the indexing axis (off by {:.3e} at {p:?})",
+                    norm(sub(m.point(p),expected.point(p))))));
             }
             if std::mem::replace(&mut seen[k],true) {
-                return Err(format!("sweep {n} is placed twice at {k} pitches"));
+                return Err(KernelError::failed(format!("sweep {n} is placed twice at {k} pitches")));
             }
             indices.push(k);
         }
@@ -237,8 +238,8 @@ impl Boundary {
     /// The side through the gaps `cuts` leave (each sweep's contacts at one of its placements,
     /// the ones in the blank), about `indexing`'s axis, read in each of `candidates` slicings; the
     /// one with the widest least gap. Refused where no slicing leaves a gap in every slice.
-    pub fn choose(indexing: &Indexing,cuts: &[V],candidates: &[Slices]) -> Result<Boundary,String> {
-        if cuts.is_empty() { return Err("no contact of any cut lies in the blank".into()); }
+    pub fn choose(indexing: &Indexing,cuts: &[V],candidates: &[Slices]) -> Result<Boundary,KernelError> {
+        if cuts.is_empty() { return Err(KernelError::failed("no contact of any cut lies in the blank")); }
         let frame = Frame::new(indexing.origin,indexing.axis);
         let pitch = indexing.pitch();
         let mut best: Option<Boundary> = None;
@@ -249,14 +250,14 @@ impl Boundary {
                 Err(e) => reasons.push(format!("{slices:?}: {e}")),
             }
         }
-        best.ok_or_else(|| reasons.join("; "))
+        best.ok_or_else(|| KernelError::failed(reasons.join("; ")))
     }
 
-    fn read(frame: Frame,slices: Slices,pitch: f64,cuts: &[V]) -> Result<Boundary,String> {
+    fn read(frame: Frame,slices: Slices,pitch: f64,cuts: &[V]) -> Result<Boundary,KernelError> {
         let read: Vec<(f64,f64,f64)> = cuts.iter().map(|&p| { let [s,_,phi] = frame.coordinates(slices,p); (s,phi,frame.radius(p)) }).collect();
         let lo = read.iter().map(|r| r.0).fold(f64::INFINITY,f64::min);
         let hi = read.iter().map(|r| r.0).fold(f64::NEG_INFINITY,f64::max);
-        if !(hi > lo) { return Err("the cuts span no slices".into()); }
+        if !(hi > lo) { return Err(KernelError::failed("the cuts span no slices")); }
         let h = (hi-lo)/SLICES as f64;
         // First the middle of each slice's widest gap, unwrapped from slice to slice.
         let (mut knots,mut phase): (Vec<f64>,Vec<f64>) = (Vec::new(),Vec::new());
@@ -269,7 +270,7 @@ impl Boundary {
             knots.push(middle);
             phase.push(match phase.last() { Some(&previous) => angle+((previous-angle)/pitch).round()*pitch, None => angle });
         }
-        if knots.is_empty() { return Err("no slice holds a contact".into()); }
+        if knots.is_empty() { return Err(KernelError::failed("no slice holds a contact")); }
         let mut b = Boundary {frame,slices,pitch,knots,phase,curve:[0.;4],gaps:Vec::new(),inner:Vec::new(),span:[lo,hi],
             clearance:f64::INFINITY};
         b.fit();
@@ -355,7 +356,7 @@ impl Boundary {
     /// the axis than every contact of the slice, how much nearer, where that is more (a spoked
     /// wheel's side runs in to its bore, where the gap's angle is a hair). A point outside the
     /// cuts' span is clear of every cut. Refused at a point outside a gap.
-    pub fn clearance_of(&self,points: &[V]) -> Result<f64,String> {
+    pub fn clearance_of(&self,points: &[V]) -> Result<f64,KernelError> {
         let h = (self.span[1]-self.span[0])/SLICES as f64;
         let mut least = f64::INFINITY;
         for &p in points {
@@ -372,8 +373,8 @@ impl Boundary {
             }
             if !any { continue; }
             if clear <= 0. {
-                return Err(format!("the side at {:?} lies {:.4} mm into a cut's slice ({:.3} degrees off its angle there, at slice {s:.3})",
-                    p.map(|x| (x*1e3).round()/1e3),-clear,off.to_degrees()));
+                return Err(KernelError::failed(format!("the side at {:?} lies {:.4} mm into a cut's slice ({:.3} degrees off its angle there, at slice {s:.3})",
+                    p.map(|x| (x*1e3).round()/1e3),-clear,off.to_degrees())));
             }
             least = least.min(clear);
         }
@@ -393,7 +394,7 @@ impl Boundary {
 /// the box `bounds`, and widened by a twentieth and two samples each way. Refused where the
 /// widened span reaches the axis: the sides of neighbouring sectors would meet there, in the
 /// blank.
-pub fn section_span(frame: Frame,slices: Slices,bounds: [V;2],inside: &dyn Fn(V) -> bool) -> Result<([f64;2],[f64;2]),String> {
+pub fn section_span(frame: Frame,slices: Slices,bounds: [V;2],inside: &dyn Fn(V) -> bool) -> Result<([f64;2],[f64;2]),KernelError> {
     let corners: Vec<V> = (0..8).map(|k| std::array::from_fn(|i| bounds[(k >> i) & 1][i])).collect();
     let (s,w) = match slices {
         Slices::Spheres(c) => ([0.,corners.iter().map(|&p| norm(sub(p,c))).fold(0.,f64::max)],[0.,PI]),
@@ -412,12 +413,12 @@ pub fn section_span(frame: Frame,slices: Slices,bounds: [V;2],inside: &dyn Fn(V)
             w_in = [w_in[0].min(wj),w_in[1].max(wj)];
         }
     } }
-    if !(s_in[1] >= s_in[0]) { return Err("the blank's section holds no sample".into()); }
+    if !(s_in[1] >= s_in[0]) { return Err(KernelError::failed("the blank's section holds no sample")); }
     let pad = |r: [f64;2],step: f64| { let d = 0.05*(r[1]-r[0])+2.*step; [r[0]-d,r[1]+d] };
     let (s_out,w_out) = (pad(s_in,(s[1]-s[0])/N as f64),pad(w_in,(w[1]-w[0])/N as f64));
-    if w_out[0] <= 0. { return Err("the blank reaches its axis: neighbouring sectors' sides would meet in it".into()); }
+    if w_out[0] <= 0. { return Err(KernelError::failed("the blank reaches its axis: neighbouring sectors' sides would meet in it")); }
     if matches!(slices,Slices::Spheres(_)) && (w_out[1] >= PI || s_out[0] <= 0.) {
-        return Err("the blank reaches its axis or the slices' centre".into());
+        return Err(KernelError::failed("the blank reaches its axis or the slices' centre"));
     }
     Ok((s_out,w_out))
 }
@@ -438,7 +439,7 @@ pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
 /// each other, so one split by all of them at once is the splits by each in turn, and a cell is
 /// arranged against a batch where it was against a sheet. The cells, and the most sheets a split
 /// took at once.
-pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(Vec<Brep>,usize),String> {
+pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(Vec<Brep>,usize),KernelError> {
     let mut batches: Vec<Vec<usize>> = Vec::new();
     for k in 0..tools.len() {
         match batches.iter_mut().find(|b| b.iter().all(|&j| !overlap(&tools[k].1,&tools[j].1,gap))) {
@@ -457,7 +458,7 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
 
 /// A solid of revolution about the line through `origin` along `axis` turned about it until its
 /// faces' seams lie in the half-plane along `seam`; refused where its seams are not in one.
-pub(crate) fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,String> {
+pub(crate) fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,KernelError> {
     let mut found: Option<V> = None;
     for f in &b.faces {
         let uses: Vec<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();
@@ -471,7 +472,7 @@ pub(crate) fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,Strin
             let l = norm(r);
             if l < 1e-9 { continue }
             let r = r.map(|x| x/l);
-            match found { None => found = Some(r),Some(q) if dot(q,r) < 1.-1e-12 => return Err("the blank's seams are not in one half-plane".into()),_ => {} }
+            match found { None => found = Some(r),Some(q) if dot(q,r) < 1.-1e-12 => return Err(KernelError::failed("the blank's seams are not in one half-plane")),_ => {} }
         }
     }
     let Some(r) = found else { return Ok(b.clone()) };

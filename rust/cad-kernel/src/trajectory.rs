@@ -552,7 +552,7 @@ pub enum Trajectory {
 
 /// The parameter or the error a reading failed at, as the kernel says it.
 fn read(e: Error, t: f64) -> KernelError {
-    KernelError::new(Kind::Failed, format!("a trajectory's pose at {t} could not be read: {e:?}"))
+    KernelError::failed(format!("a trajectory's pose at {t} could not be read: {e:?}")).at(crate::Witness::Param(t))
 }
 
 impl Trajectory {
@@ -596,9 +596,9 @@ impl Trajectory {
     /// **The pose at `t` alone**, without its rate: what a reading of many poses that needs no
     /// velocity asks (a field read point by point).
     pub fn pose(&self, t: f64) -> Result<Pose, KernelError> {
-        if !t.is_finite() { return Err("a motion angle must be finite".into()) }
+        if !t.is_finite() { return Err(KernelError::failed("a motion angle must be finite")) }
         let pose = self.pose_unchecked(t)?;
-        if !pose.r.iter().flatten().chain(&pose.p).all(|v| v.is_finite()) { return Err("a motion pose overflowed".into()) }
+        if !pose.r.iter().flatten().chain(&pose.p).all(|v| v.is_finite()) { return Err(KernelError::failed("a motion pose overflowed")) }
         Ok(pose)
     }
 
@@ -731,15 +731,14 @@ impl Trajectory {
     /// at the same pose there to `tolerance`, the distance a point at `reach` from the origin may
     /// stand apart (the witness the parameter where they part).
     pub fn pieces(pieces: Vec<Piece>, tolerance: f64, reach: f64) -> Result<Trajectory, KernelError> {
-        let refused = |m: String| KernelError::new(Kind::Refused, m);
-        if pieces.is_empty() { return Err(refused("a path of pieces has none".into())) }
+        if pieces.is_empty() { return Err(KernelError::refused("a path of pieces has none")) }
         for p in &pieces {
-            if !(p.over[0] < p.over[1]) { return Err(refused(format!("a piece over [{}, {}] spans nothing", p.over[0], p.over[1]))) }
+            if !(p.over[0] < p.over[1]) { return Err(KernelError::refused(format!("a piece over [{}, {}] spans nothing", p.over[0], p.over[1]))) }
         }
         for w in pieces.windows(2) {
             let t = w[0].over[1];
             if w[1].over[0] != t {
-                return Err(refused(format!("a piece ending at {t} is followed by one beginning at {}", w[1].over[0])))
+                return Err(KernelError::refused(format!("a piece ending at {t} is followed by one beginning at {}", w[1].over[0])))
             }
             let (a, b) = (w[0].path.at(t)?, w[1].path.at(t)?);
             // the farthest two poses carry a point within `reach` apart: the offsets' and the
@@ -747,7 +746,7 @@ impl Trajectory {
             let turn = (0..3).map(|i| (0..3).map(|j| (a.r[i][j]-b.r[i][j]).powi(2)).sum::<f64>()).sum::<f64>().sqrt();
             let apart = length(sub(a.p, b.p))+turn*reach;
             if !(apart <= tolerance) {
-                return Err(refused(format!("two pieces part by {apart} where they meet at {t}")))
+                return Err(KernelError::refused(format!("two pieces part by {apart} where they meet at {t}")))
             }
         }
         Ok(Trajectory::Pieces(Pieces(pieces)))

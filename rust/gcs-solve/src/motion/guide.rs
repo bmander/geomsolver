@@ -28,7 +28,7 @@ impl Curve for Path {
         [lo, hi]
     }
     fn jet(&self, u: f64, third: bool) -> Result<[V; 4], KernelError> {
-        Ok(Path::jet(self, u, third)?)
+        Path::jet(self, u, third).map_err(KernelError::failed)
     }
     fn derivative_bounds(&self) -> Option<[f64; 2]> {
         Path::derivative_bounds(self)

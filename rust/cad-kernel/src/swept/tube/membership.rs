@@ -13,6 +13,7 @@
 //! **shared** by the patches beside them: what crosses an edge is read once, on the edge
 //! (`crossings`), and is the same for both.
 
+use crate::KernelError;
 use super::{Chart,Depth,Tube};
 use crate::swept::depth::{Cover,Reading};
 use crate::util::space::distance;
@@ -270,10 +271,10 @@ const CUT_HALVINGS: usize = 48;
 /// (the double curve turning back on its sheet), each cut halved toward its place along the chord.
 /// A piece's end on the patch's rim is on one of its edges, named.
 pub fn stretches(field: &Depth,folds: &[Vec<[f64;2]>],patches: &Patches,read: &[(Line,Vec<Crossing>)],feature: f64)
-    -> Result<Vec<Stretch>,String> {
+    -> Result<Vec<Stretch>,KernelError> {
     let (tube,chart,tol) = (field.tube,field.chart,field.within);
     // (the inner edges and their sides, as `seams` gives them)
-    let (inner,boxed) = super::inner_edges(tube,chart,folds,field.holes).map_err(|e| format!("{e:?}"))?;
+    let (inner,boxed) = super::inner_edges(tube,chart,folds,field.holes).map_err(|e| { let said = format!("{e:?}"); e.error(crate::Kind::Failed,said) })?;
     let x = |uv: [f64;2]| tube.at(chart,uv).map(|p| p.x);
     let across = |uv: [f64;2],c: &Cover| x(uv).and_then(|x| tube.partner(x,c)).map(|(ch,_)| ch);
     let turn = |uv: [f64;2],c: &Cover| (c.at-tube.own(chart,uv)).signum();
@@ -291,7 +292,7 @@ pub fn stretches(field: &Depth,folds: &[Vec<[f64;2]>],patches: &Patches,read: &[
     };
     let [nu,nv] = patches.count();
     // (each patch traced on its own, on every core, read in order)
-    let each = crate::util::par::indices(nu*nv,|n| -> Result<Vec<Stretch>,String> {
+    let each = crate::util::par::indices(nu*nv,|n| -> Result<Vec<Stretch>,KernelError> {
         let (i,j) = (n/nv,n%nv);
         let mut out = Vec::new();
         let rect = patches.rect(i,j);

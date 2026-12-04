@@ -14,6 +14,7 @@
 //! another there (a cross's inside corner between its bars' rounds of their top edges, thinning to
 //! nothing at the top face): the canal closes on a point there, its arc of no turn. A run carried
 //! across a seam and cut off by a face at an end is not built yet.
+use crate::KernelError;
 use super::*;
 use crate::util::space::polyline_length;
 
@@ -61,10 +62,10 @@ pub(super) struct Crease { links: Vec<Link>,ends: [u32;2],changes: [Vec<Change>;
 /// The vertex link `l` is walked to (`last`) or from.
 fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges[l.edge].v; if l.back == last { v[0] } else { v[1] } }
 
-fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
+fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
     let names = &m.names;
     if m.stops.len() != 2 {
-        return Err(format!("the fillet of {names} runs on across a seam round a loop that closes, which is not built yet"))
+        return Err(KernelError::failed(format!("the fillet of {names} runs on across a seam round a loop that closes, which is not built yet")))
     }
     // which side a face of the run's own is on
     let side_of = |f: usize| (0..2).find(|&k| m.sides_faces[k].contains(&f));
@@ -102,9 +103,9 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
             };
             let [ga,gb] = [going(0),going(1)];
             if let Some(&g) = faces_at.iter().find(|g| !ga.contains(g) && !gb.contains(g)) {
-                return Err(format!("the fillet of {names} runs on across a seam to where `{}` cuts it off, which is not \
+                return Err(KernelError::failed(format!("the fillet of {names} runs on across a seam to where `{}` cuts it off, which is not \
                     built yet: a run carried across a seam is built where its crease comes to nothing at both ends",
-                    b.faces[g].name))
+                    b.faces[g].name)))
             }
             let next: Vec<(usize,[usize;2])> = at_v.iter().copied().filter(|&e| e != last.edge).filter_map(|e| {
                 let [x,y] = match m.by[e][..] { [x,y] if x != y => [x,y],_ => return None };
@@ -112,12 +113,12 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
                 else if ga.contains(&y) && gb.contains(&x) { Some((e,[y,x])) } else { None }
             }).collect();
             let [(e,faces)] = next[..] else {
-                return Err(format!("the fillet of {names} runs on across a seam at {p:?}, where its crease goes on along \
-                    {} edges, not one",next.len()))
+                return Err(KernelError::failed(format!("the fillet of {names} runs on across a seam at {p:?}, where its crease goes on along \
+                    {} edges, not one",next.len())))
             };
             if links.iter().any(|l| l.edge == e) {
-                return Err(format!("the fillet of {names} runs on across its seams round a loop that closes, which is \
-                    not built yet"))
+                return Err(KernelError::failed(format!("the fillet of {names} runs on across its seams round a loop that closes, which is \
+                    not built yet")))
             }
             let ed = &b.edges[e];
             let back = if forward { ed.v[1] == v && ed.v[0] != v } else { ed.v[0] == v && ed.v[1] != v };
@@ -144,8 +145,8 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
             let (from,into) = (w[0].faces[k],w[1].faces[k]);
             if from == into { continue }
             let seam = (0..b.edges.len()).find(|&e| b.edges[e].v.contains(&v) && m.by[e].contains(&from) && m.by[e].contains(&into))
-                .ok_or_else(|| format!("the fillet of {names} goes on from `{}` into `{}` along no seam",
-                    b.faces[from].name,b.faces[into].name))?;
+                .ok_or_else(|| KernelError::failed(format!("the fillet of {names} goes on from `{}` into `{}` along no seam",
+                    b.faces[from].name,b.faces[into].name)))?;
             changes[k].push(Change {vertex:v,seam,into});
         }
     }
@@ -159,45 +160,45 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,String> {
     // back to is no strip of one face)
     for k in 0..2 {
         if (1..side_faces[k].len()).any(|i| side_faces[k][..i].contains(&side_faces[k][i])) {
-            return Err(format!("the fillet of {names} goes on across a seam back onto a face it left"))
+            return Err(KernelError::failed(format!("the fillet of {names} goes on across a seam back onto a face it left")))
         }
     }
     if side_faces.iter().all(|fs| fs.len() == 1) {
-        return Err(format!("the fillet of {names} goes on across no seam"))
+        return Err(KernelError::failed(format!("the fillet of {names} goes on across no seam")))
     }
     Ok(Crease {links,ends,changes,side_faces})
 }
 
 /// `roll` along a crease that runs on tangent across its vertices, the ball's contacts crossing
 /// the seams there in other sections than the vertices' (see the module).
-pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,String> {
+pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let names = &m.names;
     let concave = m.concave;
     let Crease {links,ends,changes,side_faces} = crease;
     // a face's offset toward the ball, and the way from the ball's centre to its contact with it
     let side = |f: usize| { let out = if b.faces[f].reversed { -1. } else { 1. }; if concave { out } else { -out } };
-    let offset = |f: usize| -> Result<Surface,String> {
+    let offset = |f: usize| -> Result<Surface,KernelError> {
         if !b.faces[f].surface.has_parallel() {
-            return Err(format!("`{}` ({}) has no offset read yet, so no ball rolls on it",b.faces[f].name,b.faces[f].surface.kind()))
+            return Err(KernelError::failed(format!("`{}` ({}) has no offset read yet, so no ball rolls on it",b.faces[f].name,b.faces[f].surface.kind())))
         }
         match b.faces[f].surface.parallel(side(f)*r,tol) {
             Some(Offset::Surface(s)) => Ok(s),
-            _ => Err(format!("the ball of {names} of radius {r} closes `{}`'s offset onto a curve or a point: a ball \
-                standing still is not rolled on across a seam",b.faces[f].name)),
+            _ => Err(KernelError::failed(format!("the ball of {names} of radius {r} closes `{}`'s offset onto a curve or a point: a ball \
+                standing still is not rolled on across a seam",b.faces[f].name))),
         }
     };
     let toward = |o: &Surface,f: usize,c: V| scale(unit(o.gradient(c)),-side(f));
     // the ball's centre over each end, `r` off both faces there (they are tangent, so from either)
-    let centre_over = |v: u32,f: usize| -> Result<V,String> {
+    let centre_over = |v: u32,f: usize| -> Result<V,KernelError> {
         let p = b.vertices[v as usize].p;
         Ok(sub(p,scale(toward(&offset(f)?,f,p),r)))
     };
     let c_start = centre_over(ends[0],links[0].faces[0])?;
     let c_end = centre_over(ends[1],links.last().unwrap().faces[0])?;
     // the crease's way at its start, into the run
-    let crease_way = |l: &Link,at_end: bool| -> Result<V,String> {
+    let crease_way = |l: &Link,at_end: bool| -> Result<V,KernelError> {
         let ed = &b.edges[l.edge];
-        let EdgeCurve::Curve(c) = &ed.curve else { return Err(format!("{names} meet at a point")) };
+        let EdgeCurve::Curve(c) = &ed.curve else { return Err(KernelError::failed(format!("{names} meet at a point"))) };
         let t = if l.back == at_end { ed.t[0] } else { ed.t[1] };
         Ok(scale(unit(c.tangent(t)),if l.back { -1. } else { 1. }))
     };
@@ -210,7 +211,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         for k in 0..2 {
             for (i,c) in changes[k].iter().enumerate() {
                 let EdgeCurve::Curve(curve) = &b.edges[c.seam].curve else {
-                    return Err(format!("the fillet of {names} goes on across a seam of no curve"))
+                    return Err(KernelError::failed(format!("the fillet of {names} goes on across a seam of no curve")))
                 };
                 let from = side_faces[k][i];
                 let p = b.vertices[c.vertex as usize].p;
@@ -220,7 +221,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 let way = crease_way(&links[li],true)?;
                 let sign = if dot(w,way) > 0. { 1. } else { -1. };
                 if dot(unit(w),way).abs() < 1e-6 {
-                    return Err(format!("the crease of {names} runs along a seam it goes on across"))
+                    return Err(KernelError::failed(format!("the crease of {names} runs along a seam it goes on across")))
                 }
                 out[k].push(Seam {curve:curve.clone(),sign,from});
             }
@@ -248,12 +249,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         // the offsets' meeting through `c`, the one going on along `way` there
         let curves = match super::super::ssi::intersect(&oa,&ob,tol) {
             super::super::ssi::Ssi::Curves(cs) => cs,
-            super::super::ssi::Ssi::Same => return Err(format!("{names} lie on one surface")),
+            super::super::ssi::Ssi::Same => return Err(KernelError::failed(format!("{names} lie on one surface"))),
             super::super::ssi::Ssi::Traced => {
                 let grow = 4.*r+size;
                 let (lo,hi) = b.bounds();
                 super::super::ssi::trace(&oa,&ob,&[c],lo.map(|x| x-grow),hi.map(|x| x+grow),tol)
-                    .map_err(|e| format!("the ball of {names} rolls nowhere: {e:?}"))?
+                    .map_err(|e| { let said = format!("the ball of {names} rolls nowhere: {e:?}"); KernelError::from(e).saying(|_| said) })?
             }
         };
         let near = |cv: &Curve| { let t = cv.inverse(c); (distance(cv.point(t),c),t) };
@@ -266,7 +267,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             Some((cv,t,along))
         }).max_by(|x,y| x.2.abs().total_cmp(&y.2.abs()))
             .map(|(cv,t,along)| (cv,t,if along < 0. { -1. } else { 1. }))
-            .ok_or_else(|| format!("the ball of {names} rolls off its offsets' meeting"))?;
+            .ok_or_else(|| KernelError::failed(format!("the ball of {names} rolls off its offsets' meeting")))?;
         let centre = |t: f64| curve.point(t);
         let contacts = |c: V| [add(c,scale(toward(&oa,faces[0],c),r)),add(c,scale(toward(&ob,faces[1],c),r))];
         // what ends this stretch between `t` and `t'`: a contact crossing its next seam, the end
@@ -287,7 +288,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             if let Some(te) = t_end {
                 if (te-t)*dir >= 0. && (te-t1)*dir <= 0. {
                     if distance(centre(te),c_end) > 1e3*tol.max(1e-9*(1.+norm(c_end))) {
-                        return Err(format!("the ball of {names} misses the end of its run"))
+                        return Err(KernelError::failed(format!("the ball of {names} misses the end of its run")))
                     }
                     found = Some((te,[false,false]));
                     break;
@@ -315,11 +316,11 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             t = t1;
         }
         let Some((t_out,switch)) = found else {
-            return Err(format!("the ball of {names} rolls on and never reaches its run's end"))
+            return Err(KernelError::failed(format!("the ball of {names} rolls on and never reaches its run's end")))
         };
         let guide = match &curve {
             Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) => None,
-            _ => Some(smooth_guide(&curve,t0,t_out-t0).ok_or("the spine could not be read smoothly")?),
+            _ => Some(smooth_guide(&curve,t0,t_out-t0).ok_or_else(|| KernelError::failed("the spine could not be read smoothly"))?),
         };
         stretches.push(Stretch {faces,onto,curve:curve.clone(),t:[t0,t_out],guide});
         if !switch.iter().any(|&s| s) { break }
@@ -355,9 +356,9 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let reach = corner_reach_over(&frame_at,&|_| r,names,1..256)?;
     let bar = tol.max(1e-7*size);
     let Canal {net,err:net_err,spine,spine_err,contacts} =
-        canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,size,&bounds[1..bounds.len()-1]).ok_or("the canal could not be fitted")?;
-    if net_err > bar { return Err(format!("the canal between {names} misses its fit by {net_err:e}")) }
-    if spine_err > bar { return Err(format!("the spine between {names} misses its fit by {spine_err:e}")) }
+        canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,size,&bounds[1..bounds.len()-1]).ok_or_else(|| KernelError::failed("the canal could not be fitted"))?;
+    if net_err > bar { return Err(KernelError::failed(format!("the canal between {names} misses its fit by {net_err:e}"))) }
+    if spine_err > bar { return Err(KernelError::failed(format!("the spine between {names} misses its fit by {spine_err:e}"))) }
     // **the piece**: the canal, closing on a point at each end, and on each face of each side the
     // strip between the crease, its seams and the contact
     let [[u0,u1],[v0,v1]] = net.domain();

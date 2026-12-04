@@ -42,7 +42,7 @@ impl ReadRevolved for RevolvedSurface {
         let s = sk.surfaces.get(surface).ok_or("no such surface")?;
         let mut patch = Self::read(sk,s.solid as usize,s.edge)?;
         patch.name = s.name.clone();
-        match s.span { Some(span) => patch.spanned(span),None => Ok(patch) }
+        match s.span { Some(span) => patch.spanned(span).map_err(String::from),None => Ok(patch) }
     }
 
     fn read(sk: &Sketch, solid: usize, edge: EntRef) -> Result<Self, String> {
@@ -132,7 +132,7 @@ pub trait ReadProjector: Sized {
 
 impl ReadProjector for SurfaceProjector {
     fn named(sk: &Sketch, index: usize) -> Result<Self,String> {
-        RevolvedSurface::named(sk,index)?.projector()
+        RevolvedSurface::named(sk,index)?.projector().map_err(String::from)
     }
 
 }
