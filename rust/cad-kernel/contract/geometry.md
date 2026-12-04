@@ -318,8 +318,8 @@ it), where the sheet's own signed distance runs on along the tangent extension: 
 is switched off at the edge, and a ball's centre rolling on past a face's edge on it turned its
 curvature from 25 to 9 at once, which no cubic net fits (the canal missed its bar by 1.7e-4).
 `Surface::parallel` is `offset`, in closed form, else a sheet's offset (an offset's offset by the
-sum), and none for the kinds whose second partials are not read (any other curve swept, a curve
-turned, a blend, a family's wall, an image).
+sum), a draft's the draft below, and none for the kinds whose second partials are not read (any
+other curve swept, a curve turned, any other blend, a family's wall, an image).
 
 ## A spline or an ellipse swept along a line is the sheet it is
 
@@ -336,6 +336,53 @@ holds a foot to the domain's width past it along every other way only.
 `sheet_rounds::a_sheets_offset_stands_its_distance_off_along_its_normal` is the gate, and
 `brep::an_ellipses_foot_is_its_nearest_point` the swept ellipse's (its offset 2 in stands its
 distance off with its foot at the point's own height, 3000 up the sweep and 500 below).
+
+## The offset of a draft is a draft
+
+**Gate:** `drafted_rounds::a_drafts_offset_is_the_draft_of_its_curves_parallel`,
+`drafted_rounds::a_pad_across_its_parting_plane_is_filled_wherever_it_stands`.
+
+**The offset of a draft is a draft** (#1097; `parallel::Draft`, `Surface::parallel`): a drafted
+curve's side is `C(t) + h(v) z + d(v) n(t)` — `z` the pull, `n = C' / |C'| × z` the curve's normal
+in its plane, `h` and `d` running evenly in `v` — the `Blend` of the curve's parallel `d₀` at the
+ordinate `h₀` with its parallel `d₁` at `h₁`. Its normal lies along `Δh n − Δd z`, the same all
+along a ruling, so what stands `e` off it is every section moved `e Δh / l` farther along `n` and
+`e Δd / l` back along the pull (`l = hypot(Δh, Δd)`, the ruling's length: `e cos θ` and `e sin θ`
+at a draft of `θ`), each point at its own parameter: the blend of two parallels of the same curve
+again, at the same angle, exact — no second partial read, nothing fitted, and closed round wherever
+the curve is. `Draft::of` reads a blend as a draft by what it is made of — carried along a line,
+that line the pull of the sheet the curve sweeps, both sections over one stretch of the curve's
+parameter, each the curve's `Parallel` over that sheet with its foot along one level of it, or the
+sheet's own curve lifted (a section the draft moves nowhere, at a parting plane: the same degree,
+knots and weights, its poles the sheet's one step along the pull, to the rounding of a rigid move)
+— so a draft moved with its body is a draft still, and `build::drafted` builds its side through the
+same type (`Draft::blend`). There is none where a section of it would pass a centre of the curve's
+curvature, `1 + d κ ≤ 0` somewhere round it (read at 513 places, as the draft itself is refused
+past its bend): there the offset folds as the parallel does, and a ball that large has nowhere to
+roll. `drafted_rounds::a_drafts_offset_is_the_draft_of_its_curves_parallel` is the gate — the
+ellipse 60 by 40 drafted 3°, 5 and 10 off either way: a draft again, every point its distance off
+the side (1e-11) along the side's normal at the same parameters, and 30 in, past `40² / 60`, none.
+
+## A parallel of a curve closed on itself is read on the turn its foot is written over
+
+**Gate:** `drafted_rounds::a_closed_parallel_is_enclosed_on_the_turn_its_foot_is_written_over`,
+`drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
+
+**A parallel of a curve closed on itself is read on the turn its foot is written over** (#1097;
+`Parallel::round`, `enclose::parallel_enclosed`): a `Curve::Parallel` has its curve's period, and a
+Boolean reads an edge on it a turn or more past the stretch it was made over; its foot along a line
+of the sheet (`Foot::Line`) written over exactly one turn is linear in the parameter, so read a turn
+on it stood a period along the sheet, off its domain, and the point came back wherever the sheet's
+continuation put it. The parameter is taken back whole turns onto the foot's own before its point
+and its rate are read, and so is its enclosure, by the one rule (`round`, the turn's start and
+length) — a foot over a stretch of the curve shorter than its turn is read on along its line as
+before: a stretch within a turn is enclosed there, one
+across the turn's end as the hull of its two pieces, each on its own side of the end (a box
+straddling it was left the curve's own grown by the distance, which no search of the edge against a
+face settles on), and one a whole turn long or more as that grown box. The gate reads the pad's
+foot over stretches a 512th, an 8192nd and a 131072nd of its turn long — within the turn, whole
+turns before and after, and across its end — each held by its enclosure, in a box no more than six
+times the stretch's own length.
 
 ## A rational net is read as tightly as a polynomial one
 

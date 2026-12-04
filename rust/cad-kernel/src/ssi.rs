@@ -328,7 +328,9 @@ pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool {
             && same_curve(&c,&d,tol,&|p| sub(p,scale(f.z,dot(p,f.z)))),
         (Surface::Revolution(_,c),Surface::Revolution(_,d)) => parallel && on_axis
             && same_curve(&c,&d,tol,&|p| { let q = sub(p,f.o); let h = dot(q,f.z); [norm(sub(q,scale(f.z,h))),h,0.] }),
-        (Surface::Blend(_,x),Surface::Blend(_,y)) => one_screwed_circle(&x,&y,tol),
+        // (a blend written as another is, section for section and carry for carry: a face's strip
+        // cut from its own surface, a round's on a draft)
+        (Surface::Blend(_,x),Surface::Blend(_,y)) => std::sync::Arc::ptr_eq(&x,&y) || *x == *y || one_screwed_circle(&x,&y,tol),
         (Surface::Plane(p),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Plane(p)) => net_in_plane(&n,&p,tol),
         (Surface::BSpline(_,m),Surface::BSpline(_,n)) => one_net(&m,&n,tol) || nets_in_one_plane(&m,&n,tol),
         (Surface::Cylinder(c,r),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Cylinder(c,r)) => {
@@ -907,6 +909,9 @@ fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
         // other crosses it
         (Surface::Plane(pl),Surface::Blend(_,bl)) | (Surface::Blend(_,bl),Surface::Plane(pl))
             if let Some(curves) = recognised(Recognised::RailInPlane,|| rail_in_plane(&pl,&bl,tol)) => Ssi::Curves(curves),
+        // a draft cut square to its pull: its section there, the curve's exact parallel
+        (Surface::Plane(pl),Surface::Blend(_,bl)) | (Surface::Blend(_,bl),Surface::Plane(pl))
+            if let Some(section) = crate::parallel::Draft::of(&bl).and_then(|d| d.cut(pl.o,pl.z,tol)) => Ssi::Curves(vec![section]),
         // (a section the closed forms do not read, carried round a cylinder about its axis: its
         // paths)
         (Surface::Blend(..),_) | (_,Surface::Blend(..)) => match screwed_meeting(a,b,tol).or_else(|| carried_round(a,b,tol)) {

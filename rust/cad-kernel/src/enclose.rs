@@ -42,8 +42,9 @@
 //!   enclosed through that point as anywhere.
 //! * **A curve carried along its surface's normal** (`parallel::Parallel`): `q + d N(q)` and its
 //!   rate, the unit normal of a plane, cylinder, cone, sphere or torus a closed form of the point
-//!   (`normal_at`); on a sheet, through the face's pcurve and the surfaces' enclosures; within
-//!   `|d|` of `q`, its rate unread, where neither is known.
+//!   (`normal_at`); on a sheet, through the face's pcurve and the surfaces' enclosures — a curve
+//!   closed on itself on the turn its foot is written over, a stretch across the turn's end as
+//!   its two pieces; within `|d|` of `q`, its rate unread, where neither is known.
 //! * **Traced curves** (`Traced`, #1034): a trace is the meeting of two surfaces, whose tangent
 //!   `∇a × ∇b` is a closed form of the point: over a piece of it, the ball its arc cannot leave
 //!   and the cone its tangent cannot leave, from how fast each surface's normal turns
@@ -739,7 +740,6 @@ impl Enclosed<1> for Curve {
 /// which encloses its point and not its partials, its rate not read). Where its foot is searched
 /// for, or a surface encloses nothing, only the grown `q`: its rate not read.
 fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
-    use crate::parallel::Foot;
     let e = m.of.enclose([t]);
     let r = Iv::new(-m.d.abs(),m.d.abs());
     let near = add3(e.at,[r;3]);
@@ -751,25 +751,49 @@ fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
         let p = Patch {at:meet3(at,near),d:[rate],proved:e.proved};
         if p.bounded() { return p }
     }
+    // **a curve closed on itself is read on the turn its foot is written over**
+    // (`Parallel::round`): a stretch whole turns on is taken back by them, and one across the
+    // turn's end is its two pieces, each on its own side of it
+    if let Some((t0,p)) = m.round() {
+        let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
+        let back = ((lo-t0)/p).floor()*p;
+        let end = t0+back+p;
+        if hi-lo >= p { return rough }
+        if hi > end {
+            let piece = |t: [f64;2],back: f64| parallel_on_foot(m,&m.of.enclose([t]),t,back);
+            return match [piece([lo,end],back),piece([end,hi],back+p)] { [Some(a),Some(b)] => a.hull(b),_ => rough }
+        }
+        return parallel_on_foot(m,&e,[lo,hi],back).unwrap_or(rough)
+    }
+    parallel_on_foot(m,&e,t,0.).unwrap_or(rough)
+}
+
+/// `parallel_enclosed` through the curve's foot over `t`, `e` the curve's own enclosure there,
+/// read `back` before it (the turns a closed curve's stretch stands past the one its foot is
+/// written over): `None` where its foot is searched for or a surface encloses no point.
+fn parallel_on_foot(m: &crate::parallel::Parallel,e: &Patch<1>,t: [f64;2],back: f64) -> Option<Patch<1>> {
+    use crate::parallel::Foot;
+    let r = Iv::new(-m.d.abs(),m.d.abs());
+    let near = add3(e.at,[r;3]);
     let (uv,rate): ([Iv;2],[Iv;2]) = match m.foot {
         Some(Foot::Line {t:[t0,t1],a,b}) => {
             let k = std::array::from_fn(|i| Iv::point(b[i]-a[i])/(Iv::point(t1)-Iv::point(t0)));
-            let s = iv(t)-Iv::point(t0);
+            let s = iv(t)-Iv::point(back)-Iv::point(t0);
             (std::array::from_fn(|i| Iv::point(a[i])+k[i]*s),k)
         }
         Some(Foot::Curve(ref c)) => { let f = c.enclose([t]); ([f.at[0],f.at[1]],[f.d[0][0],f.d[0][1]]) }
-        None => return rough,
+        None => return None,
     };
-    let (Some(us),Some(vs)) = (uv[0].bounds(),uv[1].bounds()) else { return rough };
+    let (us,vs) = (uv[0].bounds()?,uv[1].bounds()?);
     let (b,p) = (m.base.enclose([us,vs]),m.under.enclose([us,vs]));
     let point = |x: &I3| x.iter().all(|c| c.0.is_some());
-    if !(point(&b.at) && point(&p.at)) { return rough }
+    if !(point(&b.at) && point(&p.at)) { return None }
     let at = add3(e.at,sub3(p.at,b.at));
     // (a sheet's offset encloses its point, not its partials: the rate then unread)
     let d = if b.bounded() && p.bounded() {
         add3(e.d[0],add3(scale3(sub3(p.d[0],b.d[0]),rate[0]),scale3(sub3(p.d[1],b.d[1]),rate[1])))
     } else { [Iv::ANY;3] };
-    Patch {at:meet3(at,near),d:[d],proved:e.proved && b.proved && p.proved}
+    Some(Patch {at:meet3(at,near),d:[d],proved:e.proved && b.proved && p.proved})
 }
 
 /// **The unit normal of an analytic surface at a point of it, and its rate along a curve on it**:

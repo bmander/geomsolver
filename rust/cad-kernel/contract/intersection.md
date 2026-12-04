@@ -1475,3 +1475,27 @@ aslant through its apex crowded its steps toward the apex past a hundred thousan
 refused there as a near touch. `brep::a_ball_cut_through_its_poles_is_its_part`,
 `meetings_through_a_balls_pole_split_it` and `a_cone_cut_through_its_apex_is_its_part` are the gate,
 each case to its closed forms to 1e-9 and meshed closed at the bench's sag.
+
+## A plane square to a draft's pull cuts it in its section, the curve's exact parallel
+
+**Gate:** `drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
+
+**A plane square to a draft's pull cuts it in its section** (#1097; `parallel::Draft::cut`, in
+`ssi::intersect`): a drafted curve's side (`Surface::Blend` read as a draft,
+[geometry.md](geometry.md)) meets a plane square to its pull in the curve's parallel at that
+ordinate — `Curve::Parallel`, exact, one curve closing wherever the drafted curve does, an end's own
+section where the plane holds that end within the tolerance — and no trace: a pad's foot on the
+plate it stands on is that curve, and so is a ball's spine where it rolls between the two (the
+plate's offset is such a plane and the side's a draft). A plane leaning to the pull, and one
+passing the face by, are read as any blend's. Traced, the foot was a fitted curve with two ends at
+the seam, which a closed round has no period to run on.
+
+## Two blends made alike are one surface
+
+**Gate:** `drafted_rounds::a_drafted_pad_is_filled_into_its_plate`.
+
+**Two blends made alike are one surface** (#1097; `ssi::same`): the same sections over the same
+stretches under the same carry (a blend's sections stand in space; its frame places nothing) — a
+face of a round's piece lying on the drafted side it rolls on, a copy of that side's surface —
+where only two sheets of one screwed circle were known for one, and the two faces were traced
+against one another from no seed, their shared stretch left an edge with one use.

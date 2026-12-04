@@ -8,6 +8,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A ball rolls onto a drafted curve's face** (#1097): `fillet::roll`, and so `rounds::rounded`,
+  round an edge on the side `build::drafted` makes of a curve closing with no corner (an ellipse,
+  a spline round on itself), which was refused for a `Blend` with no offset. The offset of a draft
+  is a draft: `Surface::parallel` answers such a blend with the blend of the curve's parallels
+  moved on, exactly (`has_parallel` says so), and none where it would fold past the curve's
+  sharpest bend. `ssi::intersect` meets a draft with a plane square to its pull in its section
+  there, the curve's exact `Curve::Parallel`, closed — so a pad's foot on its plate is that curve
+  where it was a trace with two ends, and a round's spine round it is one closed curve. The
+  drafted side is periodic along the curve (`Blend::closed`), a foot read across its seam as
+  anywhere else. A `Curve::Parallel` of a curve closed on itself is read, and enclosed, on the turn
+  its foot is written over, whatever turn it is asked on (it read off its sheet's domain a turn on,
+  and its enclosure there settled no search). `ssi::same` knows two blends made alike for one
+  surface. `rounds::rounded` rolls a lone edge closed on itself (it was sent to the surgery and
+  refused as no line). A ball touching a face's surface past the face's own end is refused naming
+  that face, where it read "rolls nowhere". No public item is added or removed.
 - **One error, from the innermost refusal to the door** (#1080): every fallible function of the
   crate answers in `KernelError` — no signature returns `Result<_, String>`, and `From<String>` and
   `From<&str>` for it are gone, so the compiler refuses a bare string as an error (build one by its
