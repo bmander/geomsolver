@@ -43,7 +43,7 @@ const ROLL: [f64;2] = [0.,60.*PI];
 
 /// The cylinder just past the wheel the road reads within.
 fn reach() -> cad_kernel::swept::trim::Reach {
-    cad_kernel::swept::trim::Reach::Turned {o:[0.;3],z:[0.,0.,1.],inner:0.,r:32.1,span:[-6.1,6.1]}
+    cad_kernel::swept::trim::Reach::Turned {o:[0.;3],z:[0.,0.,1.],inner:0.,r:32.1,span:[-6.1,6.1],lean:[0.;2]}
 }
 
 /// **Each sheet of a tooth space lies on the worm wheel's boundary**: one candidate — the worm's two
@@ -163,9 +163,9 @@ fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_ne
     let (thread,path) = (worm_thread(at,0.,52.),in_mesh(at));
     let tol = cad_kernel::geom::tolerance(face_gear().size());
     let (z,span) = ([0.,0.,1.],[-6.03,2.03]);
-    let whole = Reach::Turned {o:[0.;3],z,inner:0.,r:52.16,span};
+    let whole = Reach::Turned {o:[0.;3],z,inner:0.,r:52.16,span,lean:[0.;2]};
     assert!(cad_kernel::swept::generated::candidates(&thread,&path,ROLL,&whole,tol).unwrap().is_none());
-    let ring = Reach::Turned {o:[0.;3],z,inner:39.87,r:52.16,span};
+    let ring = Reach::Turned {o:[0.;3],z,inner:39.87,r:52.16,span,lean:[0.;2]};
     match cad_kernel::swept::generated::candidates(&thread,&path,ROLL,&ring,tol) {
         Err(cad_kernel::swept::closed::Unbuilt::Failed(why)) =>
             assert!(why.msg.starts_with("the thread's face 0 touches at no instant"),"refused otherwise: {why}"),

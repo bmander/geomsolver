@@ -839,7 +839,7 @@ fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
                 // a slid torus's contour (#805) carried along the slide onto the plane
                 Curve::Slid(h) => Ssi::Curves(vec![Curve::Slid(std::sync::Arc::new(h.at(lift(h.frame.o),h.contour)))]),
                 // a point's path under turns and slides (#721 F1d), its frame carried onto the plane
-                Curve::Trochoid(t) => Ssi::Curves(vec![Curve::Trochoid(std::sync::Arc::new(super::trochoid::Trochoid {
+                Curve::Trochoid(t) if t.planar() => Ssi::Curves(vec![Curve::Trochoid(std::sync::Arc::new(super::trochoid::Trochoid {
                     frame:Frame {o:lift(t.frame.o),..t.frame},..(**t).clone()}))]),
                 _ => Ssi::Traced,
             }
@@ -850,6 +850,9 @@ fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
         (Surface::Extrusion(_,c),ref s) if let Curve::Slid(h) = &*c && let Some(curves) = slid_meeting(h,s,tol) => Ssi::Curves(curves),
         (ref s,Surface::Extrusion(_,c)) if !matches!(s,Surface::Extrusion(..)) && let Curve::Slid(h) = &*c
             && let Some(curves) = slid_meeting(h,s,tol) => Ssi::Curves(curves),
+        // a flat face's wall, its rulings chords, cut by a plane in closed form (`wall_plane`)
+        (Surface::Plane(pl),Surface::Family(_,w)) | (Surface::Family(_,w),Surface::Plane(pl))
+            if let Some(curves) = wall_plane(&w,pl.z,dot(pl.z,pl.o),tol) => Ssi::Curves(curves),
         (Surface::Plane(pl),Surface::BSpline(_,net)) | (Surface::BSpline(_,net),Surface::Plane(pl)) => {
             // a sheet one linear span across, its second row its first moved by one step `d` (a
             // curve swept along a line, as a generating sweep's sheet is), and a plane the step
@@ -1832,6 +1835,110 @@ fn screwed_meeting(a: &Surface,b: &Surface,tol: f64) -> Option<Vec<Curve>> {
         },
         _ => None,
     }
+}
+
+/// **A plane's meeting with a wall whose run is a line, in closed form**: a flat face's family wall
+/// (#880 T1d, `swept::general`), its rulings the face's characteristic chords, `S(u, s) = A(s) +
+/// u (B(s) − A(s))`. The chord at `s` crosses the plane `n·x = h` at `u = α/(α − γ)`, `α = n·A − h`
+/// and `γ = n·B − h`, wherever the two differ in sign: the meeting is `C(s) = A + u (B − A)` over
+/// each stretch of the interval where they do, ended where a rail crosses the plane (`α` or `γ`
+/// nought, its root found by halving) or at the interval's end. `C` runs as smoothly in `s` as the
+/// wall does, through the cusp it has in space where the plane crosses the wall's fold — the rail
+/// there the wall's edge of regression, the chords tangent to it, `C′` nought: marched along
+/// `∇a × ∇b`, the turn grew without bound toward it, the march stopped short of it and the fit by
+/// chord length strayed off the surfaces (the helical rack of 14 teeth, its reach's end plane
+/// across the flank's wall beside the undercut). Each stretch is the cubic interpolating `C` at
+/// parameters `s`, samples halved until it stands within a quarter of `tol` of `C` between them.
+/// `None`, traced, for any other wall, a ring's, where a rail touches the plane without crossing
+/// it, or the plane holds a chord.
+fn wall_plane(w: &super::family::Sheet,n: V,h: f64,tol: f64) -> Option<Vec<Curve>> {
+    use super::family::Run;
+    if !matches!(w.run,Run::Line) || w.is_ring() || w.closed { return None }
+    let [a,b] = w.span();
+    if !(b > a) { return None }
+    let ends = |s: f64| { let k = w.numbers(s); (super::family::v3(&k,0),super::family::v3(&k,3)) };
+    let reach = |s: f64| { let (p,q) = ends(s); (dot(n,p)-h,dot(n,q)-h) };
+    let size = w.size().max(tol);
+    // the interval sampled piece by piece, its joints among the samples
+    let mut ss: Vec<f64> = Vec::new();
+    for sp in &w.stations.spans {
+        for k in 0..32 { ss.push(sp[0]+(sp[1]-sp[0])*k as f64/32.) }
+    }
+    ss.push(b);
+    ss.dedup_by(|x,y| (*x-*y).abs() <= 1e-15*(b-a));
+    let at: Vec<(f64,f64)> = ss.iter().map(|&s| reach(s)).collect();
+    // (refused where a rail comes to the plane without crossing it, or the plane holds a chord:
+    // a stretch pinched to a point, or a chord with no one crossing)
+    let near = 1e-6*size;
+    for k in 0..at.len() {
+        let (x,y) = at[k];
+        if x.abs() <= near && y.abs() <= near { return None }
+        if k > 0 && k+1 < at.len() {
+            for f in [|p: (f64,f64)| p.0,|p: (f64,f64)| p.1] {
+                let (l,m,r) = (f(at[k-1]),f(at[k]),f(at[k+1]));
+                if m.abs() <= near && l.signum() == r.signum() && l.abs() > m.abs() && r.abs() > m.abs() { return None }
+            }
+        }
+    }
+    // where `f` changes sign between `s0` and `s1`, halved to the rounding
+    let root = |f: &dyn Fn(f64) -> f64,mut lo: f64,mut hi: f64| {
+        let flo = f(lo);
+        for _ in 0..200 {
+            let m = 0.5*(lo+hi);
+            if !(m > lo && m < hi) { break }
+            if (f(m) > 0.) == (flo > 0.) { lo = m } else { hi = m }
+        }
+        0.5*(lo+hi)
+    };
+    let crosses = |(x,y): (f64,f64)| (x > 0.) != (y > 0.);
+    // the stretches, each from where the chord comes to cross the plane to where it stops
+    let mut stretches: Vec<[f64;2]> = Vec::new();
+    let mut open: Option<f64> = crosses(at[0]).then_some(a);
+    for k in 1..at.len() {
+        let (s0,s1) = (ss[k-1],ss[k]);
+        let (was,is) = (crosses(at[k-1]),crosses(at[k]));
+        if was == is {
+            // (both ends of the chord crossing the plane together within a sample step: a stretch
+            // too short to sample, refused)
+            if (at[k-1].0 > 0.) != (at[k].0 > 0.) && (at[k-1].1 > 0.) != (at[k].1 > 0.) { return None }
+            continue
+        }
+        // the rail whose reach changed sign there
+        let s = if (at[k-1].0 > 0.) != (at[k].0 > 0.) { root(&|s| reach(s).0,s0,s1) } else { root(&|s| reach(s).1,s0,s1) };
+        if is { open = Some(s) } else if let Some(o) = open.take() { stretches.push([o,s]) }
+    }
+    if let Some(o) = open { stretches.push([o,b]) }
+    let point = |s: f64| { let (p,q) = ends(s); let (x,y) = (dot(n,p)-h,dot(n,q)-h);
+        let u = if x == y { 0. } else { (x/(x-y)).clamp(0.,1.) }; add(p,scale(sub(q,p),u)) };
+    let mut out = Vec::new();
+    for [s0,s1] in stretches {
+        if !(s1 > s0) { continue }
+        // the samples: the stretch's ends, the wall's joints inside it, and 16 a piece between
+        let mut ts: Vec<f64> = vec![s0];
+        for sp in &w.stations.spans {
+            for k in 0..16 { let s = sp[0]+(sp[1]-sp[0])*k as f64/16.; if s > s0 && s < s1 { ts.push(s) } }
+        }
+        ts.push(s1);
+        ts.sort_by(f64::total_cmp);
+        ts.dedup_by(|x,y| (*x-*y).abs() <= 1e-12*(s1-s0));
+        let mut fitted = None;
+        for _ in 0..24 {
+            if ts.len() > 1 << 15 { return None }
+            let pts: Vec<V> = ts.iter().map(|&s| point(s)).collect();
+            let spline = super::nurbs::interpolate(&pts,&ts,3.min(ts.len()-1))?;
+            // each gap read at its quarters, and halved where the cubic strays from `C`
+            let off: Vec<bool> = ts.windows(2).map(|g| (1..4).any(|j| {
+                let s = g[0]+(g[1]-g[0])*j as f64/4.;
+                distance(spline.point(s),point(s)) > 0.25*tol
+            })).collect();
+            if !off.contains(&true) { fitted = Some(spline); break }
+            let mut next = vec![ts[0]];
+            for (k,g) in ts.windows(2).enumerate() { if off[k] { next.push(0.5*(g[0]+g[1])) } next.push(g[1]) }
+            ts = next;
+        }
+        out.push(Curve::BSpline(std::sync::Arc::new(fitted?)));
+    }
+    Some(out)
 }
 
 /// **A sheet a line screws into meets a cone in closed form** (#780 C2: a cone's contact ruling

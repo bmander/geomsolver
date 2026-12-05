@@ -599,9 +599,10 @@ pub fn dump_trim(dir: &std::path::Path,tool: &Brep,path: &crate::trajectory::Tra
     let reading = object([("resolution",trim.resolution.into()),("hair",trim.hair.into()),
         ("reach",trim.reach.map_or(Json::Null,|r| match r {
             super::trim::Reach::Box(lo,hi) => Json::Arr(vec![v3(lo),v3(hi)]),
-            super::trim::Reach::Turned {o,z,inner,r,span} => object([("o",v3(o)),("z",v3(z)),("inner",inner.into()),("r",r.into()),("span",reals(&span))]),
-            super::trim::Reach::Sector {o,z,x,inner,r,span,from,pitch} => object([("o",v3(o)),("z",v3(z)),("x",v3(x)),("inner",inner.into()),("r",r.into()),
-                ("span",reals(&span)),("from",from.into()),("pitch",pitch.into())]),
+            super::trim::Reach::Turned {o,z,inner,r,span,lean} => object([("o",v3(o)),("z",v3(z)),("inner",inner.into()),("r",r.into()),("span",reals(&span)),
+                ("lean",reals(&lean))]),
+            super::trim::Reach::Sector {o,z,x,inner,r,span,lean,from,pitch} => object([("o",v3(o)),("z",v3(z)),("x",v3(x)),("inner",inner.into()),("r",r.into()),
+                ("span",reals(&span)),("lean",reals(&lean)),("from",from.into()),("pitch",pitch.into())]),
             super::trim::Reach::Shell {o,z,x,inner,r} => object([("shell",true.into()),("o",v3(o)),("z",v3(z)),("x",v3(x)),("inner",inner.into()),("r",r.into())]),
         }))]);
     let meta = object([("tol",tol.into()),("bar",bar.into()),("roll",reals(&roll)),("trim",reading),("trajectory",path),
@@ -619,16 +620,17 @@ pub fn load_trim(dir: &std::path::Path) -> Result<Trimming,KernelError> {
     let candidates = (0..n).map(|k| read(&std::fs::read_to_string(dir.join(format!("candidate-{k}.json"))).map_err(io)?)).collect::<Result<Vec<_>,_>>()?;
     let t = field(&meta,"trim")?;
     // (a box its two corners; a cylinder about an axis its line, radius and span along it, and the
-    // radius of its hole where it is a ring — none in a dump written before rings were)
+    // radius of its hole where it is a ring — none in a dump written before rings were — and the
+    // lean of its ends, none in one written before they leaned)
     let reach = match field(t,"reach")? {
         Json::Null => None,
         r @ Json::Arr(_) => { let r = r.arr(); Some(super::trim::Reach::Box(rv3(&r[0]),rv3(&r[1]))) }
         r if field(r,"shell").is_ok() => Some(super::trim::Reach::Shell {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),x:rv3(field(r,"x")?),
             inner:num(r,"inner")?,r:num(r,"r")?}),
         r if field(r,"x").is_ok() => Some(super::trim::Reach::Sector {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),x:rv3(field(r,"x")?),
-            inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,span:pair(r,"span")?,from:num(r,"from")?,pitch:num(r,"pitch")?}),
+            inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,span:pair(r,"span")?,lean:pair(r,"lean").unwrap_or([0.;2]),from:num(r,"from")?,pitch:num(r,"pitch")?}),
         r => Some(super::trim::Reach::Turned {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,
-            span:pair(r,"span")?}),
+            span:pair(r,"span")?,lean:pair(r,"lean").unwrap_or([0.;2])}),
     };
     let trim = super::trim::Trim {resolution:num(t,"resolution")?,hair:num(t,"hair")?,reach};
     Ok(Trimming {tool,path:rtrajectory(field(&meta,"trajectory")?)?,roll:pair(&meta,"roll")?,candidates,given:rgivens(field(&meta,"given")?)?,

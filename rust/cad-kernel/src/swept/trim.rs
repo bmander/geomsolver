@@ -36,6 +36,7 @@ use crate::util::space::{add,distance,scale,sub};
 use super::closed::Unbuilt;
 use super::member::{Solid,Swept};
 use std::collections::{BTreeMap,BTreeSet};
+use std::f64::consts::{PI,TAU};
 
 type V = [f64;3];
 
@@ -89,13 +90,16 @@ pub enum Reach {
     /// The box from `lo` to `hi`.
     Box(V,V),
     /// The cylinder of radius `r` about the line through `o` along the unit `z`, from `span[0]` to
-    /// `span[1]` along it, less the cylinder of radius `inner` (none where it is zero).
-    Turned { o: V,z: V,inner: f64,r: f64,span: [f64;2] },
+    /// `span[1]` along it, less the cylinder of radius `inner` (none where it is zero) — **each end
+    /// leaning** by `lean`, its rise along `z` per unit out from the axis: end `k` the cone through
+    /// `span[k]` on the axis rising `lean[k]` per unit out (a plane where it is nought), so that the
+    /// region hugs a blank whose face is a cone (a spiroid's face gear) as near as a flat one.
+    Turned { o: V,z: V,inner: f64,r: f64,span: [f64;2],lean: [f64;2] },
     /// **One sector of that cylinder (or ring)**: the part between the half-planes through its axis
     /// at `from` and `from + pitch` radians about `z` from the unit `x` square to it — where a sweep
     /// a turn about the axis carries onto itself `count` times is wanted one copy at a time, its
     /// sides standing where the sweep is not.
-    Sector { o: V,z: V,x: V,inner: f64,r: f64,span: [f64;2],from: f64,pitch: f64 },
+    Sector { o: V,z: V,x: V,inner: f64,r: f64,span: [f64;2],lean: [f64;2],from: f64,pitch: f64 },
     /// **The ball of radius `r` about `o`, less the ball of radius `inner`** (#1040): a motion that
     /// holds `o` still — two turns about axes meeting there, a bevel pair's — keeps every point's
     /// distance from it, so carries the shell onto itself, and a face of the tool wholly nearer `o`
@@ -106,12 +110,33 @@ pub enum Reach {
 }
 
 impl Reach {
+    /// **How far along its axis a cylinder's region runs**, from its lower end's least height over
+    /// its radii to its upper end's greatest (its `span` where neither end leans); None for a box or
+    /// a shell.
+    pub fn heights(&self) -> Option<[f64;2]> {
+        match *self {
+            Reach::Turned {inner,r,span,lean,..} | Reach::Sector {inner,r,span,lean,..} => {
+                let at = |k: usize,rho: f64| span[k]+lean[k]*rho;
+                Some([at(0,inner).min(at(0,r)),at(1,inner).max(at(1,r))])
+            }
+            Reach::Box(..) | Reach::Shell {..} => None,
+        }
+    }
+    /// **Whether a cylinder's region holds the point `h` along its axis and `rho` from it**: within
+    /// its radii and between its ends there, sectors' turns aside; None for a box or a shell.
+    pub fn holds(&self,h: f64,rho: f64) -> Option<bool> {
+        match *self {
+            Reach::Turned {inner,r,span,lean,..} | Reach::Sector {inner,r,span,lean,..} =>
+                Some(rho <= r && rho >= inner && h >= span[0]+lean[0]*rho && h <= span[1]+lean[1]*rho),
+            Reach::Box(..) | Reach::Shell {..} => None,
+        }
+    }
     /// A box holding the region.
     pub(crate) fn bounds(&self) -> (V,V) {
         match *self {
             Reach::Box(lo,hi) => (lo,hi),
-            Reach::Turned {o,z,r,span,..} | Reach::Sector {o,z,r,span,..} => {
-                let ends = span.map(|t| add(o,scale(z,t)));
+            Reach::Turned {o,z,r,..} | Reach::Sector {o,z,r,..} => {
+                let ends = self.heights().expect("a cylinder's heights").map(|t| add(o,scale(z,t)));
                 // (a circle of radius `r` square to `z` reaches `r √(1 − z_k²)` along axis `k`)
                 let reach: V = std::array::from_fn(|k| r*(1.-z[k]*z[k]).max(0.).sqrt());
                 (std::array::from_fn(|k| ends[0][k].min(ends[1][k])-reach[k]),std::array::from_fn(|k| ends[0][k].max(ends[1][k])+reach[k]))
@@ -126,12 +151,49 @@ impl Reach {
     /// middle plus its half diagonal).
     pub(crate) fn reaches(&self,own: (V,V),b: (V,V),r: f64) -> bool {
         if !crate::boolean::overlap(&b,&own,r) { return false }
+        // (a leaning end: the box's heights along the axis against the end's over the radii the box
+        // spans, padded by `r` slanted with the cone — the box's own where neither leans)
+        let ends = |o: V,z: V,inner: f64,radius: f64,span: [f64;2],lean: [f64;2],rho: [f64;2]| -> bool {
+            if lean == [0.;2] { return true }
+            let mut along = [f64::INFINITY,f64::NEG_INFINITY];
+            for k in 0..8 {
+                let c: V = std::array::from_fn(|d| if k>>d & 1 == 0 { b.0[d] } else { b.1[d] });
+                let h = crate::util::space::dot(sub(c,o),z);
+                along = [along[0].min(h),along[1].max(h)];
+            }
+            let rho = rho.map(|x| x.clamp(inner,radius));
+            let at = |k: usize,x: f64| span[k]+lean[k]*x;
+            let pad = |k: usize| r*(1.+lean[k]*lean[k]).sqrt();
+            along[1] >= at(0,rho[0]).min(at(0,rho[1]))-pad(0) && along[0] <= at(1,rho[0]).max(at(1,rho[1]))+pad(1)
+        };
         match *self {
             Reach::Box(..) => true,
-            // (a sector's no nearer than its cylinder's: its candidates are one copy's, within it)
-            Reach::Turned {o,z,inner,r: radius,..} | Reach::Sector {o,z,inner,r: radius,..} => {
+            Reach::Turned {o,z,inner,r: radius,span,lean} => {
                 let (mid,half) = (crate::geom::off_axis(scale(add(b.0,b.1),0.5),o,z),0.5*distance(b.0,b.1));
-                mid-half <= radius+r && mid+half >= inner-r
+                mid-half <= radius+r && mid+half >= inner-r && ends(o,z,inner,radius,span,lean,[mid-half,mid+half])
+            }
+            // (a sector's within its cylinder's, and within its turns: the box's turns about the axis
+            // those of its corners, where it stands clear of the axis — a box holding none of the axis
+            // takes its least and greatest turn at a corner — padded by the turn `r` makes there; its
+            // candidates may be several copies', each reaching past it)
+            Reach::Sector {o,z,x,inner,r: radius,span,lean,from,pitch} => {
+                let (mid,half) = (crate::geom::off_axis(scale(add(b.0,b.1),0.5),o,z),0.5*distance(b.0,b.1));
+                if !(mid-half <= radius+r && mid+half >= inner-r && ends(o,z,inner,radius,span,lean,[mid-half,mid+half])) { return false }
+                let near = mid-half-r;
+                if !(near > 0.) { return true }
+                let y = crate::util::space::cross(z,x);
+                let turn = |p: V| { let q = sub(p,o); crate::util::space::dot(q,y).atan2(crate::util::space::dot(q,x)) };
+                let centre = turn(scale(add(b.0,b.1),0.5));
+                let (mut lo,mut hi) = (0f64,0f64);
+                for k in 0..8 {
+                    let c: V = std::array::from_fn(|d| if k>>d & 1 == 0 { b.0[d] } else { b.1[d] });
+                    let d = (turn(c)-centre+PI).rem_euclid(TAU)-PI;
+                    (lo,hi) = (lo.min(d),hi.max(d));
+                }
+                let pad = (r/(mid-half)).min(1.).asin();
+                // (the box's turns from the sector's start, the way round that meets it if any)
+                let start = (centre+lo-pad-from).rem_euclid(TAU);
+                start <= pitch || start+(hi-lo)+2.*pad >= TAU
             }
             // (the box's nearest point to the middle within the outer ball, its farthest corner
             // outside the inner one)
@@ -146,12 +208,21 @@ impl Reach {
     pub fn solid(&self) -> Result<Brep,KernelError> {
         match *self {
             Reach::Box(lo,hi) => crate::build::block(lo,hi),
-            Reach::Turned {o,z,inner,r,span} => {
+            // (a leaning end: the region's section in a half-plane through its axis turned about it)
+            Reach::Turned {o,z,lean,..} if lean != [0.;2] => {
+                let x = crate::geom::Frame::about(o,z).x;
+                crate::build::revolve(&self.section(o,z,x),o,z,TAU)
+            }
+            Reach::Sector {o,z,x,lean,from,pitch,..} if lean != [0.;2] => {
+                let y = crate::util::space::cross(z,x);
+                crate::build::revolve(&self.section(o,z,add(scale(x,from.cos()),scale(y,from.sin()))),o,z,pitch)
+            }
+            Reach::Turned {o,z,inner,r,span,..} => {
                 let mut ring = crate::build::disc(o,z,r);
                 if inner > 0. { ring.loops.extend(crate::build::disc(o,z,inner).loops) }
                 crate::build::prism(&ring,span[0],span[1])
             }
-            Reach::Sector {o,z,x,inner,r,span,from,pitch} => {
+            Reach::Sector {o,z,x,inner,r,span,from,pitch,..} => {
                 use crate::build::{Profile,ProfileEdge};
                 let y = crate::util::space::cross(z,x);
                 let dir = |a: f64| add(scale(x,a.cos()),scale(y,a.sin()));
@@ -173,6 +244,16 @@ impl Reach {
                 crate::boolean::combined(&outer,&hole,crate::boolean::Op::Cut,0.)
             }
         }
+    }
+    /// A cylinder's section in the half-plane through its axis toward the unit `x` square to it:
+    /// from its hole (or the axis) out to its radius along its lower end, up its side, back along
+    /// its upper end.
+    fn section(&self,o: V,z: V,x: V) -> crate::build::Profile {
+        let (Reach::Turned {inner,r,span,lean,..} | Reach::Sector {inner,r,span,lean,..}) = *self else { unreachable!("a cylinder's section") };
+        let at = |rho: f64,k: usize| add(o,add(scale(x,rho),scale(z,span[k]+lean[k]*rho)));
+        let corners = [at(inner,0),at(r,0),at(r,1),at(inner,1)];
+        crate::build::Profile {origin:o,normal:crate::util::space::cross(z,x),names:Vec::new(),
+            loops:vec![(0..4).map(|i| crate::build::ProfileEdge::Line {a:corners[i],b:corners[(i+1)%4]}).collect()]}
     }
 }
 
@@ -553,9 +634,21 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     let readings: std::sync::Mutex<Vec<((usize,usize),V,Option<bool>)>> = std::sync::Mutex::new(Vec::new());
     // what one point of a piece says of it: dropped (`None`, and why), kept facing out ahead or
     // behind, or nothing settled there (`Err`)
+    // (each candidate located, to read a face's point on its own stretch of a sheet and to complete
+    // a meeting from a witness)
+    let completing: Vec<crate::query::Located> = candidates.iter().map(|c| crate::query::Located::new(c,tol)).collect();
+    // **a piece's normal read on its face's own stretch of a sheet** (`Located::read_surface`): a
+    // face family's wall folds back through itself past its fold, and its foot read on the whole
+    // wall found the layer folded back across the point, its normal turned about — the piece of
+    // the flank's wall beside the helical rack's undercut was settled facing behind at its first
+    // point and ahead at every other, and kept turned about against the face beside it
+    let outward = |f: &crate::topo::Face,p: V| -> Option<V> {
+        let Some((k,i)) = of(f) else { return f.outward(p) };
+        completing[k].outward(i,p)
+    };
     let verdict = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
         if !reaches((p,p),tol) { return Ok(None) }
-        let Some(n) = f.outward(p) else { return Err("no normal") };
+        let Some(n) = outward(f,p) else { return Err("no normal") };
         // **a piece proved inside or outside the sweep at a point of it bounds nothing** (#880
         // Q1b): the sweep's depth there more than a few tolerances from nought, a piece of the
         // boundary standing on it to its fit — read before its sides, which a hair either side
@@ -667,7 +760,6 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // or the boundary left open beside a piece read so, its missing meeting traced from where it
     // crosses between the two points and given, and the trim run again — up to `ROUNDS` times; a
     // witness nothing missing crosses is the refusal
-    let completing: Vec<crate::query::Located> = candidates.iter().map(|c| crate::query::Located::new(c,tol)).collect();
     let mut given: Vec<Given> = given.to_vec();
     let mut round = 0;
     let out = loop {
@@ -689,7 +781,14 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                 Err(why) => {
                     if debug() { eprintln!("trim: the check refused: {why}"); narrate_open(&out,tol) }
                     let readings = readings.lock().unwrap().clone();
+                    // (a face of the reach read as the trim keeps its pieces, by membership alone:
+                    // kept, facing out, where the sweep holds it — read as the sweep's own boundary,
+                    // the reach's cylinder inside the sweep is "not the boundary" anywhere, and the
+                    // witness falls on the reach rather than on the meeting missing; the helical
+                    // rack of 14 teeth)
+                    let own = |f: &crate::topo::Face| boxed.is_some_and(|b| candidates[b].faces.iter().any(|g| std::ptr::eq(g,f)));
                     let across = missing_across(&out,&candidates,&|f,p| match verdict(f,p) {
+                        _ if own(f) => match swept.member(p) { Ok(true) => Some(Some(false)),Ok(false) => Some(None),Err(_) => None },
                         Ok(None) if !matches!(swept.beyond(p,CLEAR*hair),Ok(Some(_))) => None,
                         Ok(v) => Some(v),
                         Err(_) => None,

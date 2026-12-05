@@ -61,7 +61,8 @@ fn main() {
     match args.get(1).map(|s| s.as_str()) {
         Some("candidates") => {
             // (within the shell about O the blank lies in, `closed::shell_reach`'s, where SHELL_REACH is set)
-            let around = std::env::var_os("SHELL_REACH").is_some().then_some(([0.;3],[23.44,34.2]));
+            let around = std::env::var_os("SHELL_REACH").is_some()
+                .then_some(cad_kernel::swept::general::Within::Shell {o:[0.;3],inner:23.44,r:34.2});
             let r = cad_kernel::swept::general::candidates_within(&tooth,&path,roll,tol,around);
             println!("{:?} in {:?}",r.as_ref().map(|x| (x.0.len(),x.1.len())),t.elapsed());
         }

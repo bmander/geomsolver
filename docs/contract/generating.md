@@ -2458,13 +2458,42 @@ cores (its exact volume, read after, ten times that), its volume and area cadrs'
 walls, its caps' none, each a cone through O to a millionth; the pair's motion holding O still, the
 hypoid's none; the shell's volume),
 `the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion` (slow: held to cadrs at 1e-8).
+**A sweep under a motion keeping every point's height along the turn's axis is wanted between
+the reach's ends** (`closed::keeps_heights`, `general::Within::Level`): cut from a blank seen from a
+turn, where at 65 instants over the roll the twist moves no corner of the tool's box, posed there,
+along the axis by more than a ten-billionth of the fastest's speed (its velocity affine in the
+point, so neither does any point within) — a tooth in mesh with a rack's or a spur's — a face of the
+tool wholly past either end of the reach's cylinder, read at the roll's start, never enters it and
+is read as no part of the contact (`Tool::level`), as the shell's are. So a helical rack's leaned
+straight tooth, carried along the rack as the blank turns under it, is the general road's: the
+tooth's ends, whose contact is one line across each the whole roll, bear no wall, and its flanks'
+and edges' walls are trimmed within the blank's reach. **A face of the reach is read by membership
+alone where the trim looks for a meeting it is missing** (`trim::missing_across`): kept, facing out,
+where the sweep holds it — read as the sweep's boundary, the reach's cylinder within the sweep is
+its boundary nowhere and the witness fell on it, not on the meeting missing. Under fourteen teeth
+the flank's wall folds back through itself within the blank (the rack's undercut), its fold a few
+thousandths from the crease the tip's strip cuts it along; the reach's end planes meet it in closed
+form through the cusp their section has there (`ssi::wall_plane`), a warm foot settled on the fold's
+rail is not believed off it (`Sheet::inverse_from`), and each face's side is read on its own stretch
+of the wall (`Located::outward`). Each tooth count's gear takes the volume the tooth's transverse
+section, unleaned, takes — the slice of the leaned tooth across the blank is the transverse section
+moved along the rack, the same gap turned by the roll — held to a ten-billionth (the straight
+tooth's built by the planar road; 8, 14 and 20 teeth at a 15° lean within 1e-12 of it). Gates:
+`swept_helical_rack::a_helical_rack_hobbing_twenty_teeth_takes_its_transverse_sections_volume`,
+`…_fourteen_teeth_…` and `…_eight_teeth_…` (slow tier, 8–16 s each),
+`swept_helical_rack::a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold`.
 **A thread hobbing a wheel (`brep::swept::generated`, the rack's road):** a tool a screw carries onto
 itself — every face a screw's sheet of one generator (`Blend` under `Carry::Screw`), on one line at
 one rise, or a plane square to it, the generators one closed loop (`Thread::read`) — turned about
 that line (or screwed) seen from a turn is the endless thread slid along it at `δ = α − kρ`, wherever
 its ends play no part: the cylinder about its axis holding it meets the reach (a cylinder about the
 observer's axis, square to the thread's — or the ring of it past the blank's hole, `trim::Reach::Turned`'s
-`inner`, as near the axis as the blank comes less `HUGGED` of it, `closed::radial_least`) in one
+`inner`, as near the axis as the blank comes less `HUGGED` of it, `closed::radial_least`; its ends
+leaning, `lean`, to the cone through the blank's farthest points along the axis at its least and
+greatest radius, raised past the blank's mesh by its sag and as far as the flat end stands past it,
+where that cone stands nearer the blank over the ring than the flat end — a cone-faced blank's, a
+spiroid's face gear — `closed::hugged_ends`, gated by
+`swept_reach::a_rings_leaning_ends_bound_what_it_holds_and_its_solid`) in one
 stretch along the thread's axis or two, each within its length or wholly past an end, one within,
 read in closed form (`Thread::stretches`, `Thread::ends_clear`). A point of the endless thread is
 the thread's only where the slide has carried it, at the instant it touches, between the ends

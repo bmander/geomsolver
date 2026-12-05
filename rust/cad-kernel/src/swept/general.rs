@@ -903,6 +903,32 @@ impl<'a> Tool<'a> {
         }
     }
 
+    /// **The faces and edges that never enter the slab between heights `span` along `z` from `o`**,
+    /// under a motion keeping every point's height along `z` (`candidates_within`): an edge whose
+    /// two ends, or a face whose corners, all stand below the slab, or all above it, the tool posed
+    /// `at` the roll's start. Read with no margin: the slab itself stands a few thousandths past
+    /// what it holds.
+    fn level(&mut self,o: V,z: V,[lo,hi]: [f64;2],at: Rigid) {
+        let brep = self.brep;
+        let height = |p: V| dot(sub(at.point(p),o),z);
+        let out = |hs: &mut dyn Iterator<Item = f64>| {
+            let (least,most) = hs.fold((f64::INFINITY,f64::NEG_INFINITY),|(a,b),h| (a.min(h),b.max(h)));
+            most < lo || least > hi
+        };
+        for (e,x) in self.edges.iter().enumerate() {
+            let Some((ends,_)) = *x else { continue };
+            self.away_edges[e] = out(&mut ends.into_iter().map(height));
+        }
+        for f in 0..self.faces.len() {
+            let mut corners = brep.faces[f].loops.iter().flatten().map(|c| height(brep.vertices[brep.ends(c)[0] as usize].p));
+            self.away_faces[f] = out(&mut corners);
+        }
+        if crate::debug() {
+            let named = |away: &[bool]| away.iter().enumerate().filter(|x| *x.1).map(|x| x.0).collect::<Vec<_>>();
+            eprintln!("general: never between heights {lo} and {hi} along {z:?}: faces {:?}, edges {:?}",named(&self.away_faces),named(&self.away_edges));
+        }
+    }
+
     /// The side `m` is read from and the twist's second rate, where face `f` slides in its own
     /// plane at `m`'s instant (`slides`).
     fn sliding(&self,m: &Moving,f: usize) -> Option<(f64,Twist)> {
@@ -1141,6 +1167,21 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     candidates_within(tool,path,roll,tol,None).map(|(c,g,_)| (c,g))
 }
 
+/// **Where the sweep is wanted, read on the tool** (`candidates_within`): a part of space every
+/// point of the tool stays in or out of the whole roll, so a face or an edge wholly out of it never
+/// enters it (`Tool::away`, `Tool::level`).
+#[derive(Clone,Copy,Debug)]
+pub enum Within {
+    /// Within distances `[inner, r]` of a point `o` the motion holds still: every point of the tool
+    /// keeps its distance from `o`.
+    Shell { o: V,inner: f64,r: f64 },
+    /// Between heights `span` along the unit `z` from `o`, under a motion keeping every point's
+    /// height along `z` — a turn about `z` while the tool slides square to it or turns about a line
+    /// along it (`closed::keeps_heights`): each point's height read with the tool posed `at` the
+    /// roll's start.
+    Level { o: V,z: V,span: [f64;2],at: Rigid },
+}
+
 /// **`candidates`, the sweep wanted only within distances `[inner, r]` of a point `o` the motion
 /// holds still** (#1040, `around`; the shell `trim::Reach::Shell` is): every point of the tool keeps
 /// its distance from `o`, so a face or an edge of the tool wholly nearer it than `inner` or wholly
@@ -1148,16 +1189,24 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
 /// and bears no wall. So the straight bevel's toe and heel, square to the pitch line and sliding in
 /// their own planes as the tooth passes the middle of its mesh (`slides`), 21.7 and 35.5 from O where
 /// the blank lies between 23.5 and 34.1, are not read at all: what they sweep the blank never meets.
+/// Or **between two heights along an axis a motion keeps every point's height along** (`Level`):
+/// a face or an edge wholly below or wholly above them never enters the slab between — the
+/// helical rack's ends, square to its leaning tooth, whose contact under the roll is the one line
+/// across each, where its pitch plane cuts it, the whole roll, and which stand past the gear's faces.
 /// Whether any face or edge was so left out is said beside the candidates: where one was, they are
-/// the sweep's only within the shell, and a trim of them is asked nowhere else.
-pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<(V,[f64;2])>)
+/// the sweep's only within that part of space, and a trim of them is asked nowhere else.
+pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<Within>)
     -> Result<(Vec<Brep>,Vec<crate::topo::Given>,bool),Unbuilt> {
     use crate::topo::Given;
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = tool.size();
     let exact = crate::family::EXACT*size.max(1.);
     let mut read = Tool::read(tool)?;
-    if let Some((o,[inner,r])) = around { read.away(o,inner,r) }
+    match around {
+        Some(Within::Shell {o,inner,r}) => read.away(o,inner,r),
+        Some(Within::Level {o,z,span,at}) => read.level(o,z,span,at),
+        None => {}
+    }
     let culled = read.away_faces.iter().chain(&read.away_edges).any(|&x| x);
     read.slides = slides(&read,path,[a,b])?;
     let read = read;
@@ -1435,8 +1484,31 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         let mut per_run: Vec<Given> = Vec::new();
         let (bi,bj) = (held[x],held[y]);
         let mut curves = Vec::new();
+        let mut touches: Vec<V> = Vec::new();
         let mut births: Vec<V> = Vec::new();
         match (bearers[bi].of,bearers[bj].of) {
+            // **two faces with an edge in common**: where their chords' ends on it meet — the
+            // instant the roots of their `n · v` along it cross, which ends a stretch of the edge —
+            // the two walls touch, each resting there on the edge's fan: each such point given as
+            // a touch (the helical rack's flank and cap, the flank's rail ending on the cap's wall
+            // where the cap's chord is born, a double root the trim's search could not prove)
+            (Bears::Face {face:f},Bears::Face {face:g}) => {
+                let has = |shape: &[Piece],end: End| shape.iter().any(|p| p.ends().contains(&end));
+                for &e in read.faces[f].1.iter().filter(|e| read.faces[g].1.contains(e)) {
+                    let ends = [End::Root {edge:e,face:f},End::Root {edge:e,face:g}];
+                    for k in 1..shapes.len() {
+                        let either = |end: End| has(&shapes[k-1],end) || has(&shapes[k],end);
+                        if !(either(ends[0]) && either(ends[1])) { continue }
+                        let m = posed(cuts[k])?;
+                        for side in [-1.,1.] {
+                            let w = twist(cuts[k],side)?;
+                            let [p,q] = ends.map(|end| m.point(read.point(&w,end)));
+                            if distance(p,q) > 4.*tol { continue }
+                            for x in [p,q] { if !touches.contains(&x) { touches.push(x) } }
+                        }
+                    }
+                }
+            }
             // **two edges with a vertex in common**: its path, a rail of both
             (Bears::Edge(e),Bears::Edge(e2)) => {
                 let (v,v2) = (tool.edges[e].v,tool.edges[e2].v);
@@ -1467,7 +1539,6 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                     curves.push(Curve::Rail(Arc::new(sheets(1,&numbers,[cuts[k],cuts[k+1]],exact,&[])?.remove(0)),0.));
                 }
             }
-            _ => {}
         }
         // **where two walls sharing a rail cross away from it**: a given meeting is the whole of it,
         // and two edges' fans from one corner cross a second time beside its path — the cube
@@ -1488,8 +1559,9 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             (Bears::Edge(e),Bears::Face {face}) | (Bears::Face {face},Bears::Edge(e)) => read.faces[face].1.contains(&e),
             _ => false,
         };
-        if !curves.is_empty() || of_face {
-            let shallowest = if of_face { SHALLOWEST } else { 0. };
+        // (two faces' walls touching where their chords' ends meet: a seed there is shallow)
+        if !curves.is_empty() || of_face || !touches.is_empty() {
+            let shallowest = if of_face || !touches.is_empty() { SHALLOWEST } else { 0. };
             let beside = |a: &Brep,sa: &Surface,b: &Brep,sb: &Surface| -> Vec<Curve> {
                 // (an edge's fan and its face's wall: each branch cut to the stretches of it lying on
                 // both walls — a trace runs on past where a wall ends, over its sheet carried on, 1.5e-2
@@ -1525,7 +1597,8 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             }
         }
         if crate::debug() { for c in &curves { eprintln!("general: given between bearers {bi} and {bj}: {} from {:?} to {:?}",c.kind(),crate::geom::curve_domain(c).map(|d| c.point(d[0])),crate::geom::curve_domain(c).map(|d| c.point(d[1]))) } }
-        let given = (!curves.is_empty() || of_face).then(|| Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches:Vec::new()});
+        if crate::debug() && !touches.is_empty() { eprintln!("general: given between bearers {bi} and {bj}: touches {touches:?}") }
+        let given = (!curves.is_empty() || of_face || !touches.is_empty()).then(|| Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches});
         Ok((given,per_run))
     });
     let mut given: Vec<Given> = Vec::new();

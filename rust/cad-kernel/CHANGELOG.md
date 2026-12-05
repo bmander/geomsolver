@@ -8,6 +8,34 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A helical rack's tooth hobbing a gear is built by the general road** (brep-bench's minimal case
+  of the spiroid's: a leaned straight tooth carried along the rack as the blank turns under it). Cut
+  from a blank seen from a turn under a motion keeping every point's height along its axis
+  (`closed::keeps_heights`), a face of the tool wholly past either end of the reach's cylinder bears
+  no wall (`swept::general::Within::Level`; `candidates_within` now takes a `Within`, the shell's
+  `(o, [inner, r])` its `Within::Shell`). 8, 14 and 20 teeth at a 15° lean take the volume the
+  unleaned transverse section's gear does within 1e-12. Two faces' walls whose roots on their shared
+  edge meet at a cut instant are given touching there. Under fourteen teeth the flank's wall folds
+  back through itself within the blank, and:
+  - **a plane meets a face family's wall of lines in closed form** (`ssi::intersect`, a line-run
+    wall neither a ring nor closed): each chord's crossing, `u = α / (α − γ)`, over the stretches
+    where the rails stand either side, fitted at the wall's own parameter — through the cusp the
+    section has on the fold, where the march stopped 1.3e-3 short of the rail;
+  - **a wall's warm foot held at the edge of its domain is believed only on its point**
+    (`Sheet::inverse_from`): one settled on a fold's rail read a point beside it 1.3e-3 off the wall;
+  - **a face's normal is read on its own stretch of a wall** (`Located::outward`, new; the trim's
+    verdict and the judge's reading of a face's side): read on the whole wall, a flank's face was
+    judged turned against its solid; `Located::read_surface` cuts a face family's wall to the face's
+    grown stretch, as it cut a net;
+  - **the trim reads the reach's own faces by membership alone** where it looks for a meeting it is
+    missing: read as the sweep's boundary, the reach's cylinder within the sweep was the witness.
+- **A ring's ends may lean** (`swept::trim::Reach::Turned` and `Sector` carry `lean`, each end the
+  cone through its height on the axis rising `lean` per unit out; `heights` and `holds` read it):
+  the thread road's ring hugs a cone-faced blank (a spiroid's face gear) as near as a flat one.
+- **A section screwed along a cone** (`build::tapered`, the spiroid's worm) is built exact
+  throughout, its corners conical helices (a `Curve::Trochoid` lifted along its
+  frame's normal, its new `lift`).
+
 ## [0.33.0] - 2026-12-04
 
 - **A ball rolls onto a drafted curve's face** (#1097): `fillet::roll`, and so `rounds::rounded`,

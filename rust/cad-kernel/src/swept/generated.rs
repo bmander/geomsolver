@@ -597,7 +597,9 @@ fn window_of(looked: &[bool]) -> Result<[f64;2],Unbuilt> {
 /// where one copy's sector holds it apart, that one copy and its sector. No meeting is given: the
 /// elements of one candidate share their rails, and two copies meet nowhere the trim does not find.
 pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol: f64) -> Result<Option<Generated>,Unbuilt> {
-    let Reach::Turned {o,z,inner,r,span} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,inner,r,..} = *reach else { return Ok(None) };
+    // (how far along the axis the reach runs, its ends leaning or not)
+    let span = reach.heights().expect("a cylinder's heights");
     let Some(thread) = Thread::read(tool) else { return Ok(None) };
     let Some(rack) = Rack::read(&thread,path,roll)? else { return Ok(None) };
     if !thread.ends_clear(o,z,inner,r,span) {
@@ -606,7 +608,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     }
     let m = thread.generators.len();
     let elements: Vec<Element> = (0..m).flat_map(|k| [Element::Fan(k),Element::Face(k)]).collect();
-    let inside = |p: V| { let (h,rho) = (dot(sub(p,o),z),off_axis(p,o,z)); rho <= r && rho >= inner && h >= span[0] && h <= span[1] };
+    let inside = |p: V| reach.holds(dot(sub(p,o),z),off_axis(p,o,z)) == Some(true);
     // **the windows**: the turns of one period at which each element's sheet reaches the reach
     let seen: Vec<Vec<bool>> = {
         let mut seen = vec![vec![false;LOOKS];elements.len()];
@@ -786,7 +788,7 @@ const SPREAD: [usize;2] = [384,48];
 /// from the first.
 fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: &Reach,inside: &dyn Fn(V) -> bool)
     -> Result<Option<Reach>,Unbuilt> {
-    let Reach::Turned {o,z,inner,r,span} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,inner,r,span,lean} = *reach else { return Ok(None) };
     if rack.copies < 2 { return Ok(None) }
     let pitch = TAU/rack.copies as f64;
     // (the observer's axis must be the reach's: the copies turn about it)
@@ -809,7 +811,7 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: 
         if crate::debug() { eprintln!("generated: a copy within the reach spans {:.6} of a pitch {pitch:.6}: no sector",hi-lo) }
         return Ok(None)
     }
-    Ok(Some(Reach::Sector {o,z,x,inner,r,span,from:first+0.5*(lo+hi)-0.5*pitch,pitch}))
+    Ok(Some(Reach::Sector {o,z,x,inner,r,span,lean,from:first+0.5*(lo+hi)-0.5*pitch,pitch}))
 }
 
 /// The road's refusal of a sheet it could not fit or lay.

@@ -879,7 +879,7 @@ pub(crate) fn clipped_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f6
     let clipped = crate::boolean::combined(tool,&prism_about,crate::boolean::Op::Common,tol).ok()?;
     if clipped.faces.is_empty() { return None }
     let g = REACH*size;
-    let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g]};
+    let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g],lean:[0.;2]};
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
     let built = super::contacts::candidates_beyond(&clipped,path,roll,tol,Some(reach))
         .and_then(|(candidates,given)| super::trim::trim(&clipped,path,roll,&candidates,&given,bar,tol,trim))
@@ -1358,7 +1358,17 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         let g = REACH*b.size();
         super::trim::Reach::Box(lo.map(|x| x-g),hi.map(|x| x+g))
     }));
-    let around = match shell { Some(super::trim::Reach::Shell {o,inner,r,..}) => Some((o,[inner,r])),_ => None };
+    // (**seen from a turn under a motion keeping every point's height along its axis**, between the
+    // ends of the ring: the tool's faces wholly past either read as no part of the contact as well —
+    // the helical rack's ends, whose contact is one line across each the whole roll)
+    let around = match (shell,reach) {
+        (Some(super::trim::Reach::Shell {o,inner,r,..}),_) => Some(super::general::Within::Shell {o,inner,r}),
+        (_,Some(turned @ super::trim::Reach::Turned {o,z,..})) if keeps_heights(tool,path,roll,z)? => {
+            let at = path.pose(roll[0].min(roll[1]))?;
+            turned.heights().map(|span| super::general::Within::Level {o,z,span,at:crate::geom::Rigid {r:at.r,t:at.p}})
+        }
+        _ => None,
+    };
     let (candidates,given,culled) = super::general::candidates_within(tool,path,roll,tol,around)?;
     crate::util::meter::go_on()?;
     let within = |reach| super::trim::Trim {reach:Some(reach),..trim};
@@ -1390,7 +1400,8 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
     let Some(super::trim::Reach::Turned {o,z,r,span,..}) = turned_reach(b,path) else { return Ok(None) };
     // (the ring about the observer's axis the blank stands in, a face gear's: as near the axis as
     // the blank comes, less as much as the cylinder stands past it)
-    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span};
+    let (span,lean) = hugged_ends(b,o,z,span,r)?;
+    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span,lean};
     let Some(found) = super::generated::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
     if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
@@ -1416,6 +1427,24 @@ fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],ba
     crate::pattern::pattern(&cut,o,z,count,tol).map(|p| p.solid).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the cut sector patterned: {e}"))))
 }
 
+/// **Whether the motion keeps every point's height along `z`** (`general_built`): at each of 65
+/// instants over the roll its twist moves no corner of the tool's box, posed there, along `z` — the
+/// twist's velocity is affine in the point, so neither does any point within — by more than a
+/// ten-billionth of the fastest's speed. A turn about `z` while the tool slides square to it, or
+/// turns about a line along it: a gear's tooth in mesh with a rack's, or a spur's.
+fn keeps_heights(tool: &Brep,path: &Trajectory,roll: [f64;2],z: V) -> Result<bool,Unbuilt> {
+    let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    let (lo,hi) = tool.bounds();
+    let corners: Vec<V> = (0..8).map(|k| std::array::from_fn(|i| if (k>>i)&1 == 1 { hi[i] } else { lo[i] })).collect();
+    for j in 0..=64 {
+        let s = a+(b-a)*j as f64/64.;
+        let (m,w) = (path.pose(s)?,crate::trajectory::Twist::spatial(path.at(s)?));
+        let v: Vec<V> = corners.iter().map(|&c| w.velocity(m.point(c))).collect();
+        let fastest = v.iter().map(|&x| norm(x)).fold(0.,f64::max);
+        if v.iter().any(|&x| dot(x,z).abs() > 1e-10*fastest) { return Ok(false) }
+    }
+    Ok(true)
+}
 
 /// **The cylinder a sweep seen from a turn is trimmed within, cut from `b`** (the general road's and
 /// the rack's): about the observer's axis, just past the blank's reach from it and its span along it
@@ -1428,7 +1457,40 @@ fn turned_reach(b: &Brep,path: &Trajectory) -> Option<super::trim::Reach> {
     let (o,z) = (s.origin,unit(s.axis));
     let [lo,hi] = axial_span(b,o,z);
     let r = radial_reach(b,o,z);
-    Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
+    Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r],lean:[0.;2]})
+}
+
+/// **The ends of the ring a face gear's sweep is trimmed within, leaning to hug its blank's face**
+/// (the spiroid's, a cone falling across the ring): each end of `span` (the blank's own, `HUGGED`
+/// past it) leant to the cone through the blank's farthest points along the axis at its least and
+/// its greatest radius, raised past every point of it (its mesh's, by the mesh's sag) by as much as
+/// the flat end stands past it — where that cone stands nearer the blank than the flat end over the
+/// ring, on the whole; else the flat end. What the sweep does above a cone-faced blank and below
+/// the flat end its highest edge would have (the spiroid's worm root, half a millimetre over the
+/// face, folding back on its flank) is not asked: a flat end there left it open in the trim. `r`
+/// the ring's radius; the ends' rise per unit out from the axis returned with them.
+fn hugged_ends(b: &Brep,o: V,z: V,span: [f64;2],r: f64) -> Result<([f64;2],[f64;2]),Unbuilt> {
+    let mesh = crate::mesh::mesh(b,b.size()/16.,0.25)?;
+    let at: Vec<(f64,f64)> = mesh.pts.iter().map(|&p| (crate::geom::off_axis(p,o,z),dot(sub(p,o),z))).collect();
+    let (least,most) = at.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,m),&(rho,_)| (l.min(rho),m.max(rho)));
+    let (mut span,mut lean) = (span,[0.;2]);
+    if !(most-least > 1e-6*b.size()) { return Ok((span,lean)) }
+    let band = 1e-6*(most-least);
+    for k in 0..2 {
+        // (the upper end the greatest heights, the lower the least: read as the upper's, negated)
+        let sign = if k == 1 { 1. } else { -1. };
+        let top = |near: &dyn Fn(f64) -> bool| at.iter().filter(|&&(rho,_)| near(rho)).map(|&(_,h)| sign*h).fold(f64::NEG_INFINITY,f64::max);
+        let (inside,outside) = (top(&|rho| rho <= least+band),top(&|rho| rho >= most-band));
+        let slope = (outside-inside)/(most-least);
+        if !(slope.abs() > 1e-9) { continue }
+        let slant = (1.+slope*slope).sqrt();
+        let past = sign*span[k]-at.iter().map(|&(_,h)| sign*h).fold(f64::NEG_INFINITY,f64::max);
+        let foot = at.iter().map(|&(rho,h)| sign*h-slope*rho).fold(f64::NEG_INFINITY,f64::max)+(mesh.sag+past)*slant;
+        // (the cone's mean height over the ring under the flat end's: the nearer)
+        if foot+slope*0.5*(least+most) < sign*span[k] { (span[k],lean[k]) = (sign*foot,sign*slope) }
+    }
+    if crate::debug() { eprintln!("swept: the ring's ends from {span:?} along the axis, leaning {lean:?}, out to {r}") }
+    Ok((span,lean))
 }
 
 /// **The shell a sweep under a motion holding a point still is trimmed within, cut from `b`**
@@ -2088,7 +2150,7 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
         let at = |i: usize,n: usize,a: f64,b: f64| a+(b-a)*i as f64/n as f64;
         (1..BESIDE).flat_map(|i| (1..BESIDE).map(move |j| [at(i,BESIDE,u0,u1),at(j,BESIDE,v0,v1)]))
             .map(|uv| f.surface.point(uv)).filter(|&p| solid.face_place(fi,p) == Place::In)
-            .filter_map(|p| f.outward(p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
+            .filter_map(|p| solid.outward(fi,p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
     });
     points.extend(beside.into_iter().flatten());
     let blank = blank.map(|b| Located::new(b,tol));
@@ -2134,7 +2196,7 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
         let p = (1..4).flat_map(|i| (1..4).map(move |j| [u0+(u1-u0)*i as f64/4.,v0+(v1-v0)*j as f64/4.]))
             .map(|uv| f.surface.point(uv)).find(|&p| solid.face_place(fi,p) == Place::In)?;
-        let n = f.outward(p)?;
+        let n = solid.outward(fi,p)?;
         let (outside,inside) = (add(p,scale(n,hair)),sub(p,scale(n,hair)));
         match (solid.solid_place(outside),solid.solid_place(inside)) {
             (Place::In,Place::Out) => Some(Err(inside)),

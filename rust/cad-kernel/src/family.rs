@@ -21,6 +21,10 @@ use super::geom::{diagonal,hull,include,widen,BSpline,Box3,Rigid,Uv,V,EMPTY,NEAR
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 
+/// How near its point a warm foot held at the domain's bound stands to be believed there, as a part
+/// of the wall's size (`Sheet::inverse`): on the point itself, to the rounding of its reading.
+const ON_FOOT: f64 = 1e-10;
+
 /// The six Gauss–Lobatto points of degree five on `[−1, 1]`: where a piece's stations are solved.
 pub const NODES: [f64;6] = [-1.,-0.7650553239294647,-0.2852315164806451,0.2852315164806451,0.7650553239294647,1.];
 
@@ -221,6 +225,8 @@ impl Sheet {
     pub(crate) fn layered(self) -> Sheet { Sheet {layered:true,..self} }
     /// Whether the wall is marked as one that may pass within a grid's step of itself.
     pub(crate) fn is_layered(&self) -> bool { self.layered }
+    /// Whether `s` runs round the interval.
+    pub(crate) fn is_ring(&self) -> bool { self.ring }
     pub(crate) fn ring_period(&self) -> Option<f64> { let [a,b] = self.span(); self.ring.then_some(b-a) }
     /// The interval the wall runs over.
     pub fn span(&self) -> [f64;2] { self.stations.span() }
@@ -341,8 +347,12 @@ impl Sheet {
         let (on,starts) = if self.layered { (crate::util::fmath::HALF_READ*self.size,4) } else { (NEAR*self.size,1) };
         let last = if warmed { crate::util::warm::get(crate::util::warm::Kind::Wall,key) } else { None };
         let warm = last.map(|f| self.settled(p,f));
+        // (a warm foot held at the domain's bound — on a rim, or on a rail beside a fold, where the
+        // two rates all but run together — believed only where it stands on `p`: kept within `NEAR`
+        // of the wall's size, one settled on a fold's rail read a point of the patch 1.3e-3 off it,
+        // and a march across the patch ended there, the helical rack of 14 teeth)
         let (uv,_) = match warm {
-            Some((uv,d)) if d <= on => (uv,d),
+            Some((uv,d)) if d <= on && (self.layered || d <= ON_FOOT*self.size || self.inside(uv)) => (uv,d),
             _ => {
                 let found = self.searched(p,warm.map_or(f64::INFINITY,|w| w.1),starts);
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
@@ -350,6 +360,12 @@ impl Sheet {
         };
         if warmed { crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv) }
         uv
+    }
+    /// Whether `uv` stands inside the wall's domain, held at none of its bounds (a ring's interval and
+    /// a closed run have none).
+    fn inside(&self,[u,s]: Uv) -> bool {
+        let [a,b] = self.span();
+        (self.closed || (u > 0. && u < 1.)) && (self.ring || (s > a && s < b))
     }
     /// `inverse`'s search: the nearest `starts` of the grid, read no farther than `within` (where
     /// a foot that near is in hand), each settled and the nearest kept. (A wall passing within a
