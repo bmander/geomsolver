@@ -1514,8 +1514,10 @@ fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Gi
             let (fa,fb) = (face(a),face(b));
             let near: &[Curve] = rails.get(&(tags[a].min(tags[b]),tags[a].max(tags[b]))).map_or(&[],|r| r.as_slice());
             let mut curves = along;
+            let shared: Vec<V> = at.iter().map(|&v| whole.vertices[v as usize].p).collect();
             curves.extend(super::general::beside_rails(&fa,sa,&fb,sb,near,0.,tol).into_iter()
-                .map(|c| super::general::ended_on_rails(c,&fa,sa,&fb,sb,near,tol)));
+                .map(|c| super::general::ended_on_rails(c,&fa,sa,&fb,sb,near,tol))
+                .map(|c| super::general::ended_at_corners(c,&fa,sa,&fb,sb,&shared,tol)));
             let touches = if curves.is_empty() { at.iter().map(|&v| whole.vertices[v as usize].p).collect() } else { Vec::new() };
             if crate::debug() { eprintln!("smooth: faces {a} and {b} of pieces {} and {} given {} curves, {} touches",tags[a],tags[b],curves.len(),touches.len()) }
             out.push(crate::topo::Given {surfaces:[sa.clone(),sb.clone()],curves,touches});

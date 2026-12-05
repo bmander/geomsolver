@@ -173,8 +173,22 @@ pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surfac
             let w = reach/norm(r.d1(f).1).max(1e-300);
             let s = changed(signed,f,[(f-w).max(r0),(f+w).min(r1)])?;
             let q = r.point(s);
-            (distance(q,p) <= reach).then_some((q,r))
+            (distance(q,p) <= reach).then_some((q,Some(r)))
         })
+    })
+}
+
+/// **A branch ends at the corner two walls share where it is born there** (#1068): two walls'
+/// crossing beside the rail they share is born where they touch, and where that is a corner of both
+/// — the instant a fold enters a contact curve at the root it shares with its neighbour, where the
+/// curve's wall is parted (`smooth`'s bands) — the trace, its walls meeting ever more shallowly,
+/// stops short of it (the spiroid's flank wall and its neighbour's, 1.1e-5 short: the crossing laid
+/// through one point, and neither wall parted by it), and the rail's own touch is past its end. An
+/// end within its meeting's reach of a corner both walls share (`corners`) is carried to it.
+pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],tol: f64) -> Curve {
+    ended_on(c,a,b,tol,"at a corner both walls share",&|p: V| {
+        let reach = reach(sa,sb,p,tol);
+        corners.iter().copied().filter(|&q| distance(q,p) <= reach).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
     })
 }
 
@@ -593,7 +607,7 @@ fn ended_at_pinch(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rim: &Cur
             w *= 2.;
         };
         let q = sheet.d1([u,at]).0;
-        (on || distance(q,p) <= reach).then_some((q,rim))
+        (on || distance(q,p) <= reach).then_some((q,Some(rim)))
     })
 }
 
@@ -743,16 +757,16 @@ fn changed(signed: impl Fn(f64) -> f64,f: f64,[lo,hi]: [f64;2]) -> Option<f64> {
     Some(crate::util::roots::bisect(from.0,to.0,|x,y| 0.5*(x+y),|x,y| y-x > f64::EPSILON*(x.abs()+y.abs()),|m| signed(m)*from.1 > 0.).0)
 }
 
-/// `c` with each end that `touch` carries somewhere (to a point and the curve it lies on) ended
-/// there — at the corner of either wall on that curve, where one stands nearer the point than the
-/// end did (the road's own, its stretches cut where the contact changes) — and the curve cut there
-/// (`BSpline::segment`, a trace at its points).
-fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn Fn(V) -> Option<(V,&'r Curve)>) -> Curve {
+/// `c` with each end that `touch` carries somewhere (to a point and the curve it lies on, if any)
+/// ended there — at the corner of either wall on that curve, where one stands nearer the point than
+/// the end did (the road's own, its stretches cut where the contact changes) — and the curve cut
+/// there (`BSpline::segment`, a trace at its points).
+fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn Fn(V) -> Option<(V,Option<&'r Curve>)>) -> Curve {
     for high in [false,true] {
         let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return c };
         let p = c.point(if high { t1 } else { t0 });
         let Some((q,r)) = touch(p) else { continue };
-        let q = corner_on(a,b,r,q,distance(p,q),tol).unwrap_or(q);
+        let q = r.and_then(|r| corner_on(a,b,r,q,distance(p,q),tol)).unwrap_or(q);
         let tc = c.inverse(q);
         // (cut only within the end's half: the branch's other end is never the touch's)
         let mid = 0.5*(t0+t1);
