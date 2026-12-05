@@ -1,0 +1,1136 @@
+//! **The contact's road over a smooth tool** (the general road's, `general`, where a face is no
+//! plane or an edge no line): the contact at an instant read on each smooth piece of the tool, and
+//! carried over the roll.
+//!
+//! Under a rigid motion the tool touches its sweep where its outward normal is square to the
+//! instant's velocity, `g = n · v_s(x) = 0` (`general`). On a plane `g` is affine and the contact a
+//! chord; on any other surface it is a curve, the zero set of `g` over the surface, and along a
+//! curved edge `g` of either face has roots wherever they fall.
+//!
+//! **The tool read as smooth pieces** (`Smooth::read`): its faces joined across every edge that is
+//! not sharp (`contacts::sharp_edges`) into **groups**, each read on one surface — its first face's,
+//! carried on past that face's parameters, which every other face of the group is checked to lie on
+//! (a B-rep parts one smooth surface into faces where it cannot run round a period, a thread's flank
+//! each half turn; the parting is the B-rep's, not the surface's, and the contact runs across it
+//! with no event). Its sharp edges are joined at every vertex where one runs on into the next
+//! between the same two groups into **chains**: a thread's corner, a conical helix parted each half
+//! turn, is one chain.
+//!
+//! **The contact at an instant** (`Smooth::contact`): on each group, the zero set of `g` over each of
+//! its faces (`contacts::face_contact`), joined across the group's own seams into **curves**, each
+//! from a root of `g` on a chain to another; along each chain, the roots of either group's `g`, and
+//! its **stretches**, where the two groups' `g` differ in sign (L2's rule: the sharp edge bounds the
+//! sweep there), each from a root or an end of the chain to another. A curve's end on a chain is
+//! the root of its group's `g` there, so a curve and a stretch meeting at a root share that end.
+use crate::geom::{Surface,Uv};
+use crate::query::Located;
+use crate::topo::{Brep,EdgeCurve};
+use crate::trajectory::Twist;
+use crate::util::space::{distance,dot,norm,scale,sub};
+use super::closed::Unbuilt;
+use super::trim::Reach;
+use crate::trajectory::Trajectory;
+use std::f64::consts::{PI,TAU};
+
+type V = [f64;3];
+
+/// A smooth piece of the tool: its faces, all on its first face's surface carried on (`Smooth::read`).
+#[derive(Clone,Debug)]
+pub struct Group {
+    pub faces: Vec<usize>,
+    /// Per face of the group, the parameters on the group's surface of the face's middle: where a
+    /// foot on the group's surface of a point of that face is sought from.
+    pub seeds: Vec<Uv>,
+}
+
+/// A run of sharp edges, each running on into the next at a vertex between the same two groups:
+/// each edge and whether it is walked against its own direction, and the groups either side.
+#[derive(Clone,Debug)]
+pub struct Chain { pub edges: Vec<(usize,bool)>,pub groups: [usize;2] }
+
+/// Where along a chain: the edge's place in the chain and the fraction of the way along it, walked
+/// the chain's way.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Along { pub at: usize,pub t: f64 }
+
+impl Along {
+    /// The place read as one number, increasing along the chain.
+    pub fn number(&self) -> f64 { self.at as f64+self.t }
+}
+
+/// How an end of a piece of the contact stands.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub enum End {
+    /// On chain `chain`, where group `group`'s `g` vanishes.
+    Root { chain: usize,group: usize,along: Along },
+    /// At an end of chain `chain` (its first if `last` is false).
+    Tip { chain: usize,last: bool },
+}
+
+/// A piece of the contact at an instant.
+#[derive(Clone,Debug)]
+pub enum Piece {
+    /// A curve on group `group`, its points and their parameters on the group's surface in order,
+    /// from its first end to its second.
+    Curve { group: usize,points: Vec<V>,uv: Vec<Uv>,ends: [End;2] },
+    /// A stretch of chain `chain`, from its first end to its second, the chain's way.
+    Stretch { chain: usize,ends: [End;2] },
+}
+
+/// The tool read as smooth pieces (see the module).
+pub struct Smooth<'a> {
+    pub brep: &'a Brep,
+    pub located: Located<'a>,
+    pub groups: Vec<Group>,
+    /// Per face, its group and its place in it.
+    pub of_face: Vec<(usize,usize)>,
+    pub chains: Vec<Chain>,
+    /// Per edge, the chain it is in and its place there, where it is sharp.
+    pub of_edge: Vec<Option<(usize,usize)>>,
+    /// Per sharp edge, its two faces.
+    pub sides: Vec<Option<[usize;2]>>,
+    /// Per chain, its places read at `CHAIN_LOOKS` an edge: each its number, its point, and each of
+    /// its two groups' outward normal there (`Chain::groups`' order) — the tool's own, so read once.
+    pub places: Vec<Vec<(f64,V,[Option<V>;2])>>,
+    pub tol: f64,
+}
+
+/// How near a point a foot on a group's surface stands to be the point's, as a part of the tool's
+/// size: the group's faces lie on its surface to the kernel's own reading.
+const ON_GROUP: f64 = 1e-9;
+
+/// **The foot of `p` on `s` from `seed`**, its parameters carried on past the surface's own box (a
+/// face's surface read past the face, its group's other faces): Gauss–Newton on `|S(u, v) − p|²`,
+/// each step halved while it does not bring the foot nearer. The foot and its distance.
+pub fn foot(s: &Surface,p: V,seed: Uv) -> (Uv,f64) {
+    let mut uv = seed;
+    let mut d = distance(s.point(uv),p);
+    for _ in 0..40 {
+        let (q,su,sv) = s.d1(uv);
+        let r = sub(p,q);
+        let (a,b,c) = (dot(su,su),dot(su,sv),dot(sv,sv));
+        let (x,y) = (dot(su,r),dot(sv,r));
+        let det = a*c-b*b;
+        if !(det.abs() > 0.) { break }
+        let mut step = [(c*x-b*y)/det,(a*y-b*x)/det];
+        let mut moved = false;
+        for _ in 0..30 {
+            let next = [uv[0]+step[0],uv[1]+step[1]];
+            let e = distance(s.point(next),p);
+            if e < d { uv = next; d = e; moved = true; break }
+            step = scale2(step,0.5);
+        }
+        if !moved || norm([step[0],step[1],0.]) <= 1e-15*(1.+uv[0].abs()+uv[1].abs()) { break }
+    }
+    (uv,d)
+}
+
+fn scale2(x: [f64;2],k: f64) -> [f64;2] { [x[0]*k,x[1]*k] }
+
+impl<'a> Smooth<'a> {
+    /// **The tool read as smooth pieces** (see the module): refused where a group's face does not lie
+    /// on the group's surface carried on (two surfaces meeting tangentially, not one surface parted).
+    pub fn read(brep: &'a Brep,tol: f64) -> Result<Smooth<'a>,Unbuilt> {
+        let located = Located::new(brep,tol);
+        let sharp = super::contacts::sharp_edges(brep).map_err(|at| Unbuilt::Curved {at})?;
+        let uses = brep.uses();
+        let nf = brep.faces.len();
+        // the groups: faces joined across each edge two of them share that is not sharp
+        let mut parent: Vec<usize> = (0..nf).collect();
+        fn root(parent: &mut [usize],mut x: usize) -> usize { while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] } x }
+        let mut seams: Vec<(usize,usize,usize)> = Vec::new();
+        for (e,edge) in brep.edges.iter().enumerate() {
+            if matches!(edge.curve,EdgeCurve::Degenerate) || sharp.iter().any(|x| x.0 == e) { continue }
+            let [(f1,..),(f2,..)] = uses[e][..] else { continue };
+            if f1 == f2 { continue }
+            seams.push((e,f1,f2));
+            let (a,b) = (root(&mut parent,f1),root(&mut parent,f2));
+            if a != b { parent[a.max(b)] = a.min(b) }
+        }
+        let mut groups: Vec<Group> = Vec::new();
+        let mut of_face = vec![(usize::MAX,0);nf];
+        for f in 0..nf {
+            let r = root(&mut parent,f);
+            if of_face[r].0 == usize::MAX {
+                groups.push(Group {faces:Vec::new(),seeds:Vec::new()});
+                of_face[r].0 = groups.len()-1;
+            }
+            let g = of_face[r].0;
+            of_face[f] = (g,groups[g].faces.len());
+            groups[g].faces.push(f);
+        }
+        let size = brep.size().max(1e-300);
+        // each group's faces' middles on its surface: from the first face's own, walked across the
+        // seams in turn — along the face already read from its middle to the seam's middle, then
+        // along the next from there to its middle, each step's foot sought from the last
+        let middle_uv = |f: usize| -> Uv { let [lo,hi] = located.parameter_box(f); [0.5*(lo[0]+hi[0]),0.5*(lo[1]+hi[1])] };
+        for g in 0..groups.len() {
+            let first = groups[g].faces[0];
+            let s = &brep.faces[first].surface;
+            let mut seeds: Vec<Option<Uv>> = vec![None;groups[g].faces.len()];
+            seeds[0] = Some(middle_uv(first));
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for &(e,f1,f2) in &seams {
+                    if of_face[f1].0 != g { continue }
+                    for (from,to) in [(f1,f2),(f2,f1)] {
+                        let (Some(start),None) = (seeds[of_face[from].1],seeds[of_face[to].1]) else { continue };
+                        let edge = &brep.edges[e];
+                        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&brep.vertices);
+                        let walk = |f: usize,a: Uv,b: Uv| -> Vec<V> { (0..=16).map(|k| {
+                            let x = k as f64/16.;
+                            brep.faces[f].surface.point([a[0]+(b[0]-a[0])*x,a[1]+(b[1]-a[1])*x])
+                        }).collect() };
+                        let (mf,mt) = (middle_uv(from),middle_uv(to));
+                        let (sf,st) = (located.uv(from,mid),located.uv(to,mid));
+                        let mut uv = start;
+                        let mut worst = 0f64;
+                        for p in walk(from,mf,sf).into_iter().chain(walk(to,st,mt)) {
+                            let (next,d) = foot(s,p,uv);
+                            uv = next;
+                            worst = worst.max(d);
+                        }
+                        if worst > ON_GROUP*size.max(1.)*1e3 {
+                            return Err(Unbuilt::Curved {at:mid})
+                        }
+                        seeds[of_face[to].1] = Some(uv);
+                        changed = true;
+                    }
+                }
+            }
+            groups[g].seeds = seeds.into_iter().map(|x| x.unwrap_or([0.;2])).collect();
+        }
+        // the chains: sharp edges joined at each vertex where exactly one other sharp edge between
+        // the same two groups meets it
+        let mut sides: Vec<Option<[usize;2]>> = vec![None;brep.edges.len()];
+        for &(e,fs) in &sharp { sides[e] = Some(fs) }
+        let pair = |e: usize| -> Option<[usize;2]> { sides[e].map(|[a,b]| { let (x,y) = (of_face[a].0,of_face[b].0); [x.min(y),x.max(y)] }) };
+        let next_at = |e: usize,v: u32| -> Option<usize> {
+            let p = pair(e)?;
+            let others: Vec<usize> = (0..brep.edges.len()).filter(|&o| o != e && pair(o) == Some(p) && brep.edges[o].v.contains(&v)).collect();
+            if others.len() == 1 { Some(others[0]) } else { None }
+        };
+        let mut of_edge: Vec<Option<(usize,usize)>> = vec![None;brep.edges.len()];
+        let mut chains: Vec<Chain> = Vec::new();
+        for &(e0,_) in &sharp {
+            if of_edge[e0].is_some() { continue }
+            // walk back to the chain's start (or round a closed one)
+            let (mut e,mut rev) = (e0,false);
+            loop {
+                let v = brep.edges[e].v[if rev { 1 } else { 0 }];
+                let Some(prev) = next_at(e,v) else { break };
+                if prev == e0 { break }
+                rev = brep.edges[prev].v[0] == v;
+                e = prev;
+            }
+            let start = (e,rev);
+            let mut edges = vec![start];
+            let (mut e,mut rev) = start;
+            loop {
+                let v = brep.edges[e].v[if rev { 0 } else { 1 }];
+                let Some(next) = next_at(e,v) else { break };
+                if next == start.0 { break }
+                rev = brep.edges[next].v[1] == v;
+                e = next;
+                edges.push((e,rev));
+            }
+            let c = chains.len();
+            for (k,&(x,_)) in edges.iter().enumerate() { of_edge[x] = Some((c,k)) }
+            chains.push(Chain {groups:pair(e0).unwrap(),edges});
+        }
+        let mut read = Smooth {brep,located,groups,of_face,chains,of_edge,sides,places:Vec::new(),tol};
+        read.places = (0..read.chains.len()).map(|c| {
+            let n = read.chains[c].edges.len();
+            let looks = CHAIN_LOOKS*n;
+            crate::util::par::indices(looks+1,|i| {
+                let x = n as f64*i as f64/looks as f64;
+                let at = Along::of(x,n);
+                let p = read.chain_point(c,at);
+                let (e,_) = read.chains[c].edges[at.at];
+                let normals = read.chains[c].groups.map(|g| read.sides[e].and_then(|fs| fs.into_iter().find(|&f| read.of_face[f].0 == g))
+                    .and_then(|f| read.located.outward(f,p)));
+                (x,p,normals)
+            })
+        }).collect();
+        Ok(read)
+    }
+
+    /// The point of chain `c` at `at`.
+    pub fn chain_point(&self,c: usize,at: Along) -> V {
+        let (e,rev) = self.chains[c].edges[at.at];
+        let edge = &self.brep.edges[e];
+        let t = if rev { 1.-at.t } else { at.t };
+        edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*t,&self.brep.vertices)
+    }
+
+    /// Group `g`'s `g = n · v` at `p` of its face `f` (`p` on it): `f`'s outward normal there.
+    fn g_on_face(&self,f: usize,p: V,w: &Twist) -> Option<f64> {
+        let n = self.located.outward(f,p)?;
+        Some(dot(n,w.velocity(p)))
+    }
+
+    /// **The roots along chain `c` of each of its two groups' `g`**, in order along it: each edge
+    /// read at `looks` places, each change of sign closed on by halving.
+    pub fn roots(&self,c: usize,w: &Twist,looks: usize) -> Vec<(usize,Along)> {
+        let mut out = Vec::new();
+        for (k,&(e,_)) in self.chains[c].edges.iter().enumerate() {
+            let fs = self.sides[e].expect("a chain's edge is sharp");
+            for f in fs {
+                let group = self.of_face[f].0;
+                let g = |t: f64| self.g_on_face(f,self.chain_point(c,Along {at:k,t}),w);
+                let mut last: Option<(f64,f64)> = None;
+                for i in 0..=looks {
+                    let t = i as f64/looks as f64;
+                    let Some(v) = g(t) else { last = None; continue };
+                    if let Some((a,ga)) = last {
+                        if (ga < 0.) != (v < 0.) && !(ga == 0. && v == 0.) {
+                            let r = crate::util::roots::bracketed_root(&g,a,ga,t,v,1e-14);
+                            out.push((group,Along {at:k,t:r}));
+                        }
+                    }
+                    last = Some((t,v));
+                }
+            }
+        }
+        out.sort_by(|x,y| x.1.number().total_cmp(&y.1.number()));
+        out
+    }
+
+    /// **The stretches of chain `c` in contact under `w`**: where its two groups' `g` differ in sign,
+    /// each from a root or an end of the chain to the next.
+    pub fn stretches(&self,c: usize,w: &Twist,roots: &[(usize,Along)]) -> Vec<Piece> {
+        let chain = &self.chains[c];
+        let sign = |at: Along| -> Option<bool> {
+            let (e,_) = chain.edges[at.at];
+            let [f1,f2] = self.sides[e]?;
+            let p = self.chain_point(c,at);
+            Some(self.g_on_face(f1,p,w)?*self.g_on_face(f2,p,w)? < 0.)
+        };
+        let last = Along {at:chain.edges.len()-1,t:1.};
+        let mut cuts: Vec<(Along,End)> = vec![(Along {at:0,t:0.},End::Tip {chain:c,last:false})];
+        cuts.extend(roots.iter().map(|&(group,along)| (along,End::Root {chain:c,group,along})));
+        cuts.push((last,End::Tip {chain:c,last:true}));
+        let mut out = Vec::new();
+        let mut run: Option<End> = None;
+        for k in 0..cuts.len()-1 {
+            let (a,b) = (cuts[k].0.number(),cuts[k+1].0.number());
+            if !(b > a) { continue }
+            let m = 0.5*(a+b);
+            let at = Along {at:(m.floor() as usize).min(chain.edges.len()-1),t:m-(m.floor()).min((chain.edges.len()-1) as f64)};
+            let inside = sign(at).unwrap_or(false);
+            match (inside,run) {
+                (true,None) => run = Some(cuts[k].1),
+                (false,Some(first)) => { out.push(Piece::Stretch {chain:c,ends:[first,cuts[k].1]}); run = None }
+                _ => {}
+            }
+        }
+        if let Some(first) = run { out.push(Piece::Stretch {chain:c,ends:[first,cuts[cuts.len()-1].1]}) }
+        out
+    }
+
+    /// **The contact under body twist `w`** (see the module), its faces read on grids of `cells`
+    /// each way at least: refused where a face's contact branches or reaches a pole, or a curve's
+    /// end is on no chain.
+    pub fn contact(&self,w: &Twist,cells: usize,looks: usize) -> Result<Vec<Piece>,Unbuilt> {
+        let roots: Vec<Vec<(usize,Along)>> = (0..self.chains.len()).map(|c| self.roots(c,w,looks)).collect();
+        let mut out: Vec<Piece> = Vec::new();
+        for c in 0..self.chains.len() { out.extend(self.stretches(c,w,&roots[c])) }
+        let tol = self.tol;
+        // the root nearest `p` of group `g`'s `g` on a chain bounding face `f`
+        let root_at = |f: usize,g: usize,p: V| -> Option<End> {
+            let mut best: Option<(f64,End)> = None;
+            for (c,rs) in roots.iter().enumerate() {
+                if !self.chains[c].groups.contains(&g) { continue }
+                for &(group,along) in rs {
+                    if group != g { continue }
+                    let (e,_) = self.chains[c].edges[along.at];
+                    if !self.sides[e].is_some_and(|s| s.contains(&f)) { continue }
+                    let d = distance(self.chain_point(c,along),p);
+                    if best.is_none_or(|b| d < b.0) { best = Some((d,End::Root {chain:c,group,along})) }
+                }
+            }
+            best.filter(|b| b.0 <= 1e3*tol).map(|b| b.1)
+        };
+        for (g,group) in self.groups.iter().enumerate() {
+            let s = &self.brep.faces[group.faces[0]].surface;
+            // each face's pieces, their points' feet on the group's surface
+            let mut pieces: Vec<(usize,Vec<V>,Vec<Uv>,[super::contacts::End;2])> = Vec::new();
+            for (k,&f) in group.faces.iter().enumerate() {
+                let super::contacts::Contact::Pieces(found) = super::contacts::face_contact(self.brep,&self.located,f,w,tol,cells) else {
+                    return Err(Unbuilt::failed(format!("a face of the tool in contact all over at an instant (face {f})")))
+                };
+                for p in found {
+                    if p.closed { return Err(Unbuilt::Curved {at:p.points[0]}) }
+                    let mut uv = group.seeds[k];
+                    // (from the face's middle to the piece's first point, along the face)
+                    let [lo,hi] = self.located.parameter_box(f);
+                    let mid = [0.5*(lo[0]+hi[0]),0.5*(lo[1]+hi[1])];
+                    for j in 1..=16 {
+                        let x = j as f64/16.;
+                        let q = self.brep.faces[f].surface.point([mid[0]+(p.uv[0][0]-mid[0])*x,mid[1]+(p.uv[0][1]-mid[1])*x]);
+                        uv = foot(s,q,uv).0;
+                    }
+                    let mut uvs = Vec::with_capacity(p.points.len());
+                    for &q in &p.points { uv = foot(s,q,uv).0; uvs.push(uv) }
+                    pieces.push((f,p.points,uvs,p.ends));
+                }
+            }
+            // joined across the group's seams: an end on the face's boundary at another's end
+            let n = pieces.len();
+            let mut used = vec![false;n];
+            let near = |a: V,b: V| distance(a,b) <= 1e2*tol;
+            let first = |i: usize| pieces[i].1[0];
+            let last = |i: usize| *pieces[i].1.last().unwrap();
+            for i in 0..n {
+                if used[i] { continue }
+                used[i] = true;
+                let (mut pts,mut uvs) = (pieces[i].1.clone(),pieces[i].2.clone());
+                let (mut f_first,mut f_last) = (pieces[i].0,pieces[i].0);
+                // run on from the last end, then back from the first
+                loop {
+                    let Some(j) = (0..n).find(|&j| !used[j] && (near(first(j),*pts.last().unwrap()) || near(last(j),*pts.last().unwrap()))) else { break };
+                    used[j] = true;
+                    let (mut p2,mut u2) = (pieces[j].1.clone(),pieces[j].2.clone());
+                    if !near(p2[0],*pts.last().unwrap()) { p2.reverse(); u2.reverse() }
+                    pts.extend_from_slice(&p2[1..]);
+                    uvs.extend_from_slice(&u2[1..]);
+                    f_last = pieces[j].0;
+                }
+                loop {
+                    let Some(j) = (0..n).find(|&j| !used[j] && (near(first(j),pts[0]) || near(last(j),pts[0]))) else { break };
+                    used[j] = true;
+                    let (mut p2,mut u2) = (pieces[j].1.clone(),pieces[j].2.clone());
+                    if !near(*p2.last().unwrap(),pts[0]) { p2.reverse(); u2.reverse() }
+                    p2.pop(); u2.pop();
+                    p2.extend(pts); u2.extend(uvs);
+                    (pts,uvs) = (p2,u2);
+                    f_first = pieces[j].0;
+                }
+                let a = root_at(f_first,g,pts[0]).ok_or(Unbuilt::Curved {at:pts[0]})?;
+                let b = root_at(f_last,g,*pts.last().unwrap()).ok_or(Unbuilt::Curved {at:*pts.last().unwrap()})?;
+                out.push(Piece::Curve {group:g,points:pts,uv:uvs,ends:[a,b]});
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// How many points within each contact curve a tracked instant holds (`State`), at even fractions of
+/// the way along it (`fraction`): where each is sought from at the next.
+
+/// **How far along from `a` to `b` the point `x` stands**: `|x − a| / (|x − a| + |x − b|)`, nought at
+/// `a` and one at `b`, its levels the spheres of Apollonius about them. A contact curve's place by
+/// it: a curve from root to root is met once by each sphere where it leaves the one and nears the
+/// other, as it does beside a sharp edge it meets aslant — where read by its chord's projection
+/// instead it ran a fifty-thousandth past its end's square and back (the spiroid's flank).
+pub fn fraction(x: V,a: V,b: V) -> f64 {
+    let (da,db) = (distance(x,a),distance(x,b));
+    if da+db > 0. { da/(da+db) } else { 0.5 }
+}
+
+/// The gradient of `fraction` at `x`, none at `a` or `b`.
+fn fraction_gradient(x: V,a: V,b: V) -> Option<V> {
+    let (da,db) = (distance(x,a),distance(x,b));
+    if !(da > 0. && db > 0.) { return None }
+    let k = 1./((da+db)*(da+db));
+    Some(sub(scale(sub(x,a),db/da*k),scale(sub(x,b),da/db*k)))
+}
+pub const HELD: usize = 7;
+
+/// How many places along each edge of a chain its two groups' `g` is read at, for roots the
+/// tracking holds none of (`Smooth::advance`).
+const CHAIN_LOOKS: usize = 64;
+
+/// A root of a group's `g` along a chain, tracked: its place as one number (`Along::number`).
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Root { pub chain: usize,pub group: usize,pub x: f64 }
+
+/// An end of a tracked piece: a root (by its place in `State::roots`), or a chain's end.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub enum Tie { Root(usize),Tip { chain: usize,last: bool } }
+
+/// A tracked piece of the contact: a curve on a group, its points at the fractions `w = i/(HELD+1)`
+/// of its chord from its first end's root to its second's, or a stretch of a chain.
+#[derive(Clone,Debug,PartialEq)]
+pub enum Held { Curve { group: usize,ends: [usize;2],uv: Vec<Uv> },Stretch { chain: usize,ends: [Tie;2] } }
+
+/// **The contact at an instant, held so the next instant's is found from it** (`Smooth::advance`):
+/// its roots along the chains and its pieces, each alive until it could not be followed.
+#[derive(Clone,Debug)]
+pub struct State { pub roots: Vec<Root>,pub pieces: Vec<Held>,pub alive: Vec<bool> }
+
+impl Along {
+    /// The place `x` read as one number (`number`), on a chain of `n` edges.
+    pub fn of(x: f64,n: usize) -> Along { let at = (x.floor().max(0.) as usize).min(n-1); Along {at,t:x-at as f64} }
+}
+
+impl<'a> Smooth<'a> {
+    /// The point of chain `c` at the number `x`.
+    pub fn chain_at(&self,c: usize,x: f64) -> V { self.chain_point(c,Along::of(x,self.chains[c].edges.len())) }
+
+    /// Group `group`'s `g` at the number `x` along chain `c`: its face there's outward normal.
+    pub fn chain_g(&self,c: usize,group: usize,x: f64,w: &Twist) -> Option<f64> {
+        let at = Along::of(x,self.chains[c].edges.len());
+        let (e,_) = self.chains[c].edges[at.at];
+        let f = self.sides[e]?.into_iter().find(|&f| self.of_face[f].0 == group)?;
+        self.g_on_face(f,self.chain_point(c,at),w)
+    }
+
+    /// **The root of `group`'s `g` along chain `c` nearest `x0`**: read out either way from it, the
+    /// step doubling from a thousandth of an edge to half of one, the first change of sign closed
+    /// on by halving. None where there is none so near: the root has met another, or run off the
+    /// chain.
+    pub fn root_near(&self,c: usize,group: usize,x0: f64,w: &Twist) -> Option<f64> {
+        let n = self.chains[c].edges.len() as f64;
+        let g = |x: f64| self.chain_g(c,group,x,w);
+        let g0 = g(x0)?;
+        if g0 == 0. { return Some(x0) }
+        let mut d = 1e-3;
+        let (mut lo,mut hi) = (x0,x0);
+        let (mut glo,mut ghi) = (g0,g0);
+        while d <= 0.5 {
+            for side in [-1.,1.] {
+                let (from,gf) = if side < 0. { (lo,glo) } else { (hi,ghi) };
+                let to = (x0+side*d).clamp(0.,n);
+                if to == from { continue }
+                let Some(gt) = g(to) else { continue };
+                if (gt < 0.) != (gf < 0.) {
+                    let (a,ga,b,gb) = if side < 0. { (to,gt,from,gf) } else { (from,gf,to,gt) };
+                    return Some(crate::util::roots::bracketed_root(&g,a,ga,b,gb,1e-15*n))
+                }
+                if side < 0. { lo = to; glo = gt } else { hi = to; ghi = gt }
+            }
+            d *= 2.;
+        }
+        None
+    }
+
+    /// The group's surface, its parameters' steps for differences, and its size: what a curve on
+    /// it is solved on.
+    fn group_surface(&self,group: usize) -> (&Surface,[f64;2]) {
+        let f = self.groups[group].faces[0];
+        let [lo,hi] = self.located.parameter_box(f);
+        (&self.brep.faces[f].surface,[1e-7*(hi[0]-lo[0]).max(1e-300),1e-7*(hi[1]-lo[1]).max(1e-300)])
+    }
+
+    /// **The point of a contact curve on `group` at the fraction `frac` of the way from `a` to `b`**,
+    /// the way read as `φ = |x − a| / (|x − a| + |x − b|)` (`fraction`): `g = 0` and `φ = frac`
+    /// solved by Newton from `seed`, each step halved while it does not lessen the residual. None
+    /// where it does not settle.
+    pub fn on_curve(&self,group: usize,w: &Twist,a: V,b: V,frac: f64,seed: Uv) -> Option<Uv> {
+        let (s,h) = self.group_surface(group);
+        let ab = distance(a,b);
+        if !(ab > 0.) { return None }
+        let residual = |uv: Uv| -> Option<([f64;2],V,V,V)> {
+            let (x,su,sv) = s.d1(uv);
+            Some(([s.normal_velocity(uv,w)?,fraction(x,a,b)-frac],x,su,sv))
+        };
+        let scale_g = norm(w.velocity(a)).max(norm(w.omega)*ab).max(1e-300);
+        let size = |r: [f64;2]| (r[0]/scale_g).abs().max(r[1].abs());
+        let mut uv = seed;
+        let (mut r,mut x,mut su,mut sv) = residual(uv)?;
+        for _ in 0..40 {
+            if size(r) <= 1e-14 { return Some(uv) }
+            let gr = super::contacts::gradient(s,w,uv,h)?;
+            let dphi = fraction_gradient(x,a,b)?;
+            let (j21,j22) = (dot(su,dphi),dot(sv,dphi));
+            let det = gr[0]*j22-gr[1]*j21;
+            if !(det.abs() > 0.) { return None }
+            let step = [(r[0]*j22-gr[1]*r[1])/det,(gr[0]*r[1]-j21*r[0])/det];
+            let mut k = 1.;
+            let mut moved = false;
+            for _ in 0..20 {
+                let next = [uv[0]-k*step[0],uv[1]-k*step[1]];
+                if let Some((rn,xn,sun,svn)) = residual(next) {
+                    if size(rn) < size(r) { uv = next; (r,x,su,sv) = (rn,xn,sun,svn); moved = true; break }
+                }
+                k *= 0.5;
+            }
+            if !moved { return (size(r) <= 1e-11).then_some(uv) }
+        }
+        (size(r) <= 1e-11).then_some(uv)
+    }
+
+    /// **The contact read at an instant, held for tracking** (`State`): its roots, and each curve's
+    /// points at even fractions of the way from its first root to its second (`fraction`), each
+    /// sought from the curve's read point nearest that fraction — refused where a curve does not
+    /// run that way (its points' fractions not rising along it), so no fraction names one point.
+    pub fn held(&self,pieces: &[Piece],w: &Twist) -> Result<State,Unbuilt> {
+        let mut roots: Vec<Root> = Vec::new();
+        fn root_of(roots: &mut Vec<Root>,e: &End) -> Option<Tie> {
+            match *e {
+                End::Root {chain,group,along} => {
+                    let x = along.number();
+                    let k = roots.iter().position(|r| r.chain == chain && r.group == group && (r.x-x).abs() <= 1e-9).unwrap_or_else(|| {
+                        roots.push(Root {chain,group,x}); roots.len()-1 });
+                    Some(Tie::Root(k))
+                }
+                End::Tip {chain,last} => Some(Tie::Tip {chain,last}),
+            }
+        }
+        let mut out: Vec<Held> = Vec::new();
+        for p in pieces {
+            match p {
+                Piece::Stretch {chain,ends} => {
+                    let ends = [root_of(&mut roots,&ends[0]).unwrap(),root_of(&mut roots,&ends[1]).unwrap()];
+                    out.push(Held::Stretch {chain:*chain,ends});
+                }
+                Piece::Curve {group,points,uv,ends} => {
+                    let (Some(Tie::Root(i)),Some(Tie::Root(j))) = (root_of(&mut roots,&ends[0]),root_of(&mut roots,&ends[1])) else { unreachable!("a curve ends at roots") };
+                    out.push(Held::Curve {group:*group,ends:[i,j],uv:Vec::new()});
+                    let k = out.len()-1;
+                    let (a,b) = (self.chain_at(roots[i].chain,roots[i].x),self.chain_at(roots[j].chain,roots[j].x));
+                    let fr: Vec<f64> = points.iter().map(|&q| fraction(q,a,b)).collect();
+                    if fr.windows(2).any(|x| x[1] < x[0]-1e-9) {
+                        let at = fr.windows(2).position(|x| x[1] < x[0]-1e-9).unwrap();
+                        return Err(Unbuilt::Curved {at:points[at]})
+                    }
+                    let mut held = Vec::with_capacity(HELD);
+                    for i in 1..=HELD {
+                        let f = i as f64/(HELD+1) as f64;
+                        let seed = uv[fr.partition_point(|&x| x < f).min(uv.len()-1)];
+                        held.push(self.on_curve(*group,w,a,b,f,seed).ok_or(Unbuilt::Curved {at:points[0]})?);
+                    }
+                    if let Held::Curve {uv,..} = &mut out[k] { *uv = held }
+                }
+            }
+        }
+        let alive = vec![true;out.len()];
+        Ok(State {roots,pieces:out,alive})
+    }
+
+    /// The number along chain `c` of tie `t` in `state`.
+    pub fn tie_x(&self,state: &State,t: Tie) -> f64 {
+        match t { Tie::Root(k) => state.roots[k].x,Tie::Tip {chain,last} => if last { self.chains[chain].edges.len() as f64 } else { 0. } }
+    }
+
+    /// **The tracked contact carried on to the instant `w`** (`State`): each root sought along its
+    /// chain from where it was, each curve's points from where they were, the chord's ends moved;
+    /// a piece whose root or point is lost, whose roots on a chain pass one another or meet, or
+    /// beside which a root it holds none of shows itself (a change of sign of a group's `g`
+    /// between two of the chain's places read, its roots there not as many by their parity) is
+    /// no longer alive.
+    pub fn advance(&self,state: &State,w: &Twist) -> State {
+        let size = self.brep.size();
+        let roots: Vec<Option<f64>> = state.roots.iter().map(|r| self.root_near(r.chain,r.group,r.x,w)).collect();
+        let mut alive = state.alive.clone();
+        let mut next = state.clone();
+        for (k,r) in roots.iter().enumerate() { if let Some(x) = r { next.roots[k].x = *x } }
+        // (roots on one chain in their order, kept, and apart)
+        let mut lost_roots: Vec<bool> = roots.iter().map(Option::is_none).collect();
+        for c in 0..self.chains.len() {
+            let mut on: Vec<usize> = (0..state.roots.len()).filter(|&k| state.roots[k].chain == c && roots[k].is_some()).collect();
+            on.sort_by(|&a,&b| state.roots[a].x.total_cmp(&state.roots[b].x));
+            for wnd in on.windows(2) {
+                let (a,b) = (next.roots[wnd[0]].x,next.roots[wnd[1]].x);
+                if !(b-a > 1e-9) { lost_roots[wnd[0]] = true; lost_roots[wnd[1]] = true }
+            }
+            // (each place between two read: as many roots of each group there as its sign changes,
+            // by parity)
+            for (side,&group) in self.chains[c].groups.iter().enumerate() {
+                let places = &self.places[c];
+                let g = |i: usize| places[i].2[side].map(|n| dot(n,w.velocity(places[i].1)));
+                for i in 1..places.len() {
+                    let (Some(u),Some(v)) = (g(i-1),g(i)) else { continue };
+                    let (x0,x) = (places[i-1].0,places[i].0);
+                    let held = (0..state.roots.len()).filter(|&k| next.roots[k].chain == c && next.roots[k].group == group
+                        && roots[k].is_some() && next.roots[k].x > x0 && next.roots[k].x <= x).count();
+                    if ((u < 0.) != (v < 0.)) == (held%2 == 1) { continue }
+                    // a root none holds: every piece with a root on this stretch of the chain lost
+                    for k in 0..state.roots.len() {
+                        if next.roots[k].chain == c && (next.roots[k].x-x0).abs().min((next.roots[k].x-x).abs()) <= 1. { lost_roots[k] = true }
+                    }
+                    for (p,piece) in state.pieces.iter().enumerate() {
+                        if let Held::Stretch {chain,ends} = piece {
+                            let (a,b) = (self.tie_x(&next,ends[0]),self.tie_x(&next,ends[1]));
+                            if *chain == c && a.min(b) <= x && a.max(b) >= x0 { alive[p] = false }
+                        }
+                    }
+                }
+            }
+        }
+        for (p,piece) in state.pieces.iter().enumerate() {
+            if !alive[p] { continue }
+            match piece {
+                Held::Stretch {ends,..} => {
+                    if ends.iter().any(|t| matches!(t,Tie::Root(k) if lost_roots[*k])) { alive[p] = false }
+                }
+                Held::Curve {group,ends,uv} => {
+                    if lost_roots[ends[0]] || lost_roots[ends[1]] { alive[p] = false; continue }
+                    let (ra,rb) = (next.roots[ends[0]],next.roots[ends[1]]);
+                    let (a,b) = (self.chain_at(ra.chain,ra.x),self.chain_at(rb.chain,rb.x));
+                    if !(distance(a,b) > 1e-6*size) { alive[p] = false; continue }
+                    let mut held = Vec::with_capacity(uv.len());
+                    for (i,&u) in uv.iter().enumerate() {
+                        match self.on_curve(*group,w,a,b,(i+1) as f64/(uv.len()+1) as f64,u) {
+                            Some(x) => held.push(x),
+                            None => break,
+                        }
+                    }
+                    if held.len() < uv.len() { alive[p] = false; continue }
+                    if let Held::Curve {uv,..} = &mut next.pieces[p] { *uv = held }
+                }
+            }
+        }
+        next.alive = alive;
+        next
+    }
+
+    /// The points of a tracked piece at even fractions of it, `n` across (a curve's its held points
+    /// and its ends'): where it stands, for whether it reaches.
+    pub fn piece_points(&self,state: &State,p: usize,n: usize) -> Vec<V> {
+        match &state.pieces[p] {
+            Held::Curve {group,ends,uv} => {
+                let (ra,rb) = (state.roots[ends[0]],state.roots[ends[1]]);
+                let s = self.group_surface(*group).0;
+                std::iter::once(self.chain_at(ra.chain,ra.x)).chain(uv.iter().map(|&u| s.point(u))).chain(std::iter::once(self.chain_at(rb.chain,rb.x))).collect()
+            }
+            Held::Stretch {chain,ends} => {
+                let (a,b) = (self.tie_x(state,ends[0]),self.tie_x(state,ends[1]));
+                (0..=n).map(|i| self.chain_at(*chain,a+(b-a)*i as f64/n as f64)).collect()
+            }
+        }
+    }
+}
+
+/// How many stations a period is tracked over (`Smooth::period`).
+pub const STATIONS: usize = 64;
+
+/// **The contact tracked over one period** (`Smooth::period`): the instants, and the contact held
+/// at each, its pieces the first's by their places.
+pub struct Period { pub at: Vec<f64>,pub states: Vec<State> }
+
+impl<'a> Smooth<'a> {
+    /// **The contact tracked from `state` at `s0` to `s0 + t`** (`Period`): `STATIONS` steps, each
+    /// read again in eighths where it lost a piece, so a piece lost is lost where its root or point
+    /// is, not where a step jumped too far.
+    pub fn period(&self,state: State,path: &crate::trajectory::Trajectory,s0: f64,t: f64) -> Result<Period,Unbuilt> {
+        let mut at = vec![s0];
+        let mut states = vec![state];
+        let twist = |s: f64| -> Result<Twist,Unbuilt> { Ok(Twist::body(path.at(s)?)) };
+        for j in 1..=STATIONS {
+            let s1 = s0+t*j as f64/STATIONS as f64;
+            let from = states.last().unwrap();
+            let whole = self.advance(from,&twist(s1)?);
+            let lost = |x: &State| x.alive.iter().filter(|&&a| !a).count();
+            let next = if lost(&whole) == lost(from) { whole } else {
+                let mut x = from.clone();
+                let sa = *at.last().unwrap();
+                for k in 1..=8 { x = self.advance(&x,&twist(sa+(s1-sa)*k as f64/8.)?) }
+                x
+            };
+            at.push(s1);
+            states.push(next);
+        }
+        Ok(Period {at,states})
+    }
+
+    /// **Which piece of the first instant each becomes a period on** (the motion carries the
+    /// contact onto itself, `Period`): its roots matched to the first instant's by where they stand
+    /// on their chains, within a millionth of the tool, and its pieces by their ends; None for one
+    /// lost on the way or matching none.
+    pub fn shift(&self,period: &Period) -> Vec<Option<usize>> {
+        let (first,last) = (&period.states[0],period.states.last().unwrap());
+        let size = self.brep.size();
+        let root_map: Vec<Option<usize>> = last.roots.iter().map(|r| {
+            let x = self.chain_at(r.chain,r.x);
+            first.roots.iter().position(|q| q.chain == r.chain && q.group == r.group && distance(self.chain_at(q.chain,q.x),x) <= 1e-6*size)
+        }).collect();
+        let tie = |t: Tie| -> Option<Tie> { match t { Tie::Root(k) => root_map[k].map(Tie::Root),tip => Some(tip) } };
+        last.pieces.iter().enumerate().map(|(p,piece)| {
+            if !last.alive[p] { return None }
+            match piece {
+                Held::Curve {group,ends,..} => {
+                    let e = [root_map[ends[0]]?,root_map[ends[1]]?];
+                    first.pieces.iter().position(|q| matches!(q,Held::Curve {group:g,ends:f,..} if g == group && *f == e))
+                }
+                Held::Stretch {chain,ends} => {
+                    let e = [tie(ends[0])?,tie(ends[1])?];
+                    first.pieces.iter().position(|q| matches!(q,Held::Stretch {chain:c,ends:f} if c == chain && *f == e))
+                }
+            }
+        }).collect()
+    }
+}
+
+/// **A motion that comes back to itself turned** (`periodic`): after each period `t` of the roll the
+/// motion is what it was, turned by `step` about the observer's axis (through `o` along `z`), so
+/// the sweep is `copies` copies of one, turned on by `step` each.
+#[derive(Clone,Copy,Debug)]
+pub struct Periodic { pub t: f64,pub o: V,pub z: V,pub step: f64,pub copies: usize }
+
+/// **The period of a motion that comes back to itself turned** (`Periodic`): a turn (no advance) seen
+/// from a turn about another line, over a roll whole turns of the observer; the source's turn
+/// brings the tool back to itself after `2π` of it, the observer having turned on by a whole part
+/// of a turn. Read off the motion and checked where it is posed: `M(s + t) = G M(s)` at the roll's
+/// ends and middle. None for any other motion.
+pub fn periodic(path: &Trajectory,roll: [f64;2]) -> Result<Option<Periodic>,Unbuilt> {
+    let Trajectory::Relative {source,observer} = path else { return Ok(None) };
+    let (Some(s),Some(o)) = (source.screw(),observer.screw()) else { return Ok(None) };
+    if s.advance != 0. || o.advance != 0. || s.ratio == 0. || o.ratio == 0. { return Ok(None) }
+    let t = TAU/s.ratio.abs();
+    let step = -t*o.ratio;
+    let copies = TAU/step.abs();
+    let length = (roll[1]-roll[0]).abs();
+    let whole = |x: f64| x >= 0.5 && (x-x.round()).abs() <= 1e-9*x.max(1.);
+    if !whole(copies) || !whole(length*o.ratio.abs()/TAU) { return Ok(None) }
+    let z = crate::util::space::unit(o.axis);
+    let g = crate::geom::Rigid::turn(o.origin,z,step);
+    let size = 1.+norm(s.origin)+norm(o.origin);
+    for x in [roll[0],0.5*(roll[0]+roll[1]),roll[1]] {
+        let (a,b) = (path.pose(x)?,path.pose(x+t)?);
+        for q in [[0.;3],[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]].map(|e| crate::util::space::add(s.origin,scale(e,size))) {
+            if distance(g.point(a.point(q)),b.point(q)) > 1e-9*size { return Ok(None) }
+        }
+    }
+    Ok(Some(Periodic {t,o:o.origin,z,step,copies:copies.round() as usize}))
+}
+
+/// **The contact's lives** (`Lives::read`): the contact read at `s0`, tracked a period ahead of it
+/// and a period behind, and which piece each becomes a period on (`next`) and which became it
+/// (`before`). A piece's life runs through the pieces it becomes, period after period: at
+/// `s0 + k t + τ` it is the piece `next` carries it to `k` times, at `τ` into the period ahead —
+/// before `s0`, the piece that became it, and before the first of those, its own history behind.
+pub struct Lives { pub s0: f64,pub t: f64,pub ahead: Period,pub behind: Period,pub next: Vec<Option<usize>>,pub before: Vec<Option<usize>> }
+
+impl Lives {
+    /// The contact of `read` under `path` tracked about `s0`, a period `t` each way.
+    pub fn read(read: &Smooth,path: &Trajectory,s0: f64,t: f64,cells: usize) -> Result<Lives,Unbuilt> {
+        let w = Twist::body(path.at(s0)?);
+        let state = read.held(&read.contact(&w,cells,64)?,&w)?;
+        let ahead = read.period(state.clone(),path,s0,t)?;
+        let behind = read.period(state,path,s0,-t)?;
+        let next = read.shift(&ahead);
+        let mut before = vec![None;next.len()];
+        for (p,q) in next.iter().enumerate() { if let Some(q) = q { before[*q] = Some(p) } }
+        Ok(Lives {s0,t,ahead,behind,next,before})
+    }
+
+    /// **Where the life of the piece `p` (of the contact at `s0`) is at the station `m`** (the
+    /// instant `s0 + m t / STATIONS`): the tracking holding it there, its piece there, and that
+    /// tracking's station. None where it is not alive.
+    pub fn member(&self,p: usize,m: i64) -> Option<(&Period,usize,usize)> {
+        let n = STATIONS as i64;
+        let (k,j) = (m.div_euclid(n),m.rem_euclid(n) as usize);
+        let mut q = p;
+        if k >= 0 {
+            for _ in 0..k { q = self.next[q]? }
+            return self.ahead.states[j].alive[q].then_some((&self.ahead,q,j))
+        }
+        for i in 1..=-k {
+            match self.before[q] {
+                Some(r) => q = r,
+                // (before the first piece that became it: its own history behind `s0`, the
+                // period just before its own start)
+                None if i == -k => {
+                    let jb = STATIONS-j;
+                    return self.behind.states[jb].alive[q].then_some((&self.behind,q,jb))
+                }
+                None => return None,
+            }
+        }
+        self.ahead.states[j].alive[q].then_some((&self.ahead,q,j))
+    }
+
+    /// The instant of station `m`.
+    pub fn instant(&self,m: i64) -> f64 { self.s0+self.t*m as f64/STATIONS as f64 }
+}
+
+/// How far past the reach a piece is read as reaching it (`Smooth::reaching`), as a part of the
+/// reach's radius: the stations read it only where they stand.
+const NEAR_REACH: f64 = 0.02;
+
+impl<'a> Smooth<'a> {
+    /// **Whether piece `q` of `state` stands within `reach` posed at `s`**, or near it (`NEAR_REACH`).
+    pub fn reaching(&self,state: &State,q: usize,pose: &crate::trajectory::Pose,reach: &Reach) -> bool {
+        let Reach::Turned {o,z,inner,r,span,lean} = *reach else { return true };
+        let m = NEAR_REACH*r;
+        let near = Reach::Turned {o,z,inner:inner-m,r:r+m,span:[span[0]-m,span[1]+m],lean};
+        self.piece_points(state,q,8).iter().any(|&x| { let y = pose.point(x); near.holds(dot(sub(y,o),z),crate::geom::off_axis(y,o,z)) == Some(true) })
+    }
+
+    /// The posed tracked piece `q` of `state` followed on to `s` exactly (`Row` piece): its ends'
+    /// roots sought from where they were, its points from where they were.
+    fn followed(&self,state: &State,q: usize,w: &Twist) -> Result<Followed,Unbuilt> {
+        let lost = || Unbuilt::failed("a piece of the contact lost between two stations");
+        let root = |k: usize| -> Result<f64,Unbuilt> { let r = state.roots[k]; self.root_near(r.chain,r.group,r.x,w).ok_or_else(lost) };
+        Ok(match &state.pieces[q] {
+            Held::Curve {group,ends,uv} => {
+                let x = [root(ends[0])?,root(ends[1])?];
+                let ends_at = [self.chain_at(state.roots[ends[0]].chain,x[0]),self.chain_at(state.roots[ends[1]].chain,x[1])];
+                let n = uv.len();
+                let held = uv.iter().enumerate().map(|(i,&u)| self.on_curve(*group,w,ends_at[0],ends_at[1],(i+1) as f64/(n+1) as f64,u).ok_or_else(lost))
+                    .collect::<Result<Vec<Uv>,_>>()?;
+                Followed::Curve {group:*group,ends:ends_at,uv:held}
+            }
+            Held::Stretch {chain,ends} => {
+                let x = |t: Tie| -> Result<f64,Unbuilt> { match t { Tie::Root(k) => root(k),tip => Ok(self.tie_x(state,tip)) } };
+                Followed::Stretch {chain:*chain,x:[x(ends[0])?,x(ends[1])?]}
+            }
+        })
+    }
+
+    /// The point of a followed piece at `w` of the way along it (`fraction` for a curve, its number
+    /// along the chain for a stretch), in the tool's own place.
+    fn along(&self,f: &Followed,w: f64,twist: &Twist) -> Result<V,Unbuilt> {
+        match f {
+            Followed::Curve {group,ends,uv} => {
+                if w <= 0. { return Ok(ends[0]) }
+                if w >= 1. { return Ok(ends[1]) }
+                let n = uv.len();
+                let i = ((w*(n+1) as f64).round() as usize).clamp(1,n);
+                let at = self.on_curve(*group,twist,ends[0],ends[1],w,uv[i-1]).ok_or_else(|| Unbuilt::failed("a point of a contact curve not found"))?;
+                Ok(self.group_surface(*group).0.point(at))
+            }
+            Followed::Stretch {chain,x} => Ok(self.chain_at(*chain,x[0]+w*(x[1]-x[0]))),
+        }
+    }
+}
+
+/// A tracked piece followed on to an instant (`Smooth::followed`): a curve's ends and held points,
+/// or a stretch's ends' numbers along its chain.
+#[derive(Clone,Debug)]
+enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: usize,x: [f64;2] } }
+
+impl Followed {
+    /// The piece walked the other way.
+    fn turned(self) -> Followed {
+        match self {
+            Followed::Curve {group,ends,mut uv} => { uv.reverse(); Followed::Curve {group,ends:[ends[1],ends[0]],uv} }
+            Followed::Stretch {chain,x} => Followed::Stretch {chain,x:[x[1],x[0]]},
+        }
+    }
+}
+
+/// **A run's walls charted over the roll** (`fit::Chart`): a row the run's pieces followed on to the
+/// instant, each walked from the end it shares with the piece before it, and the motion's pose
+/// there; a point the piece's at `w` of the way along it, posed.
+struct Walls<'a,'b> { read: &'b Smooth<'a>,lives: &'b Lives,path: &'b Trajectory,run: Vec<(usize,bool)>,span: [f64;2] }
+
+impl super::fit::Chart for Walls<'_,'_> {
+    type Row = (Twist,crate::trajectory::Pose,Vec<Followed>);
+    fn row(&self,x: f64) -> Result<Self::Row,Unbuilt> {
+        let s = self.span[0]+x*(self.span[1]-self.span[0]);
+        let (w,pose) = (Twist::body(self.path.at(s)?),self.path.pose(s)?);
+        let m = ((s-self.lives.s0)/self.lives.t*STATIONS as f64).round() as i64;
+        let pieces = self.run.iter().map(|&(p,turn)| {
+            let (data,q,j) = self.lives.member(p,m).ok_or_else(|| Unbuilt::failed("a piece of a run not alive over its walls"))?;
+            let f = self.read.followed(&data.states[j],q,&w)?;
+            Ok(if turn { f.turned() } else { f })
+        }).collect::<Result<Vec<_>,Unbuilt>>()?;
+        Ok((w,pose,pieces))
+    }
+    fn point(&self,(w,pose,pieces): &Self::Row,e: usize,u: f64) -> Result<V,Unbuilt> {
+        Ok(pose.point(self.read.along(&pieces[e],u,w)?))
+    }
+}
+
+/// How finely one copy's walls are read for the turns they take about the observer's axis
+/// (`candidates`): along the roll, and across each piece.
+const SPREAD: [usize;2] = [256,16];
+
+/// The share of a pitch a copy's turns must stand clear of each side of its sector by.
+const CLEAR: f64 = 0.04;
+
+/// **The candidates of a smooth tool's sweep under a periodic motion, within `reach`** (the smooth
+/// road): the contact read and tracked a period either way (`Lives`), its pieces joined end to end
+/// into the contact's paths, and the run of one period of each path whose lives come within the
+/// reach — each piece's life read over the instants any piece of the run stands within it, a
+/// station either side — their walls fitted on one grid along the roll, each two neighbours
+/// sharing their rail (`fit::fitted`), one candidate. Where one copy's turns about the observer's
+/// axis within the reach span less than a pitch by `CLEAR` of it either way, that copy within its
+/// sector (`Reach::Sector`); else every copy. None where the motion is not periodic or the reach
+/// no cylinder about the observer's axis.
+pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol: f64) -> Result<Option<super::generated::Generated>,Unbuilt> {
+    let Reach::Turned {o,z,inner,r,span,lean} = *reach else { return Ok(None) };
+    let Some(per) = periodic(path,roll)? else { return Ok(None) };
+    if crate::geom::off_axis(per.o,o,z) > 1e-9*(1.+r) || (dot(per.z,z).abs()-1.).abs() > 1e-12 { return Ok(None) }
+    let read = Smooth::read(tool,tol)?;
+    let lives = Lives::read(&read,path,roll[0],per.t,24)?;
+    let first = &lives.ahead.states[0];
+    // each piece's stations within the reach, over its life
+    let reaches: Vec<Vec<i64>> = crate::util::par::indices(first.pieces.len(),|p| {
+        let mut out = Vec::new();
+        let mut m = 0i64;
+        while let Some((data,q,j)) = lives.member(p,m) {
+            if read.reaching(&data.states[j],q,&path.pose(lives.instant(m)).unwrap(),reach) { out.push(m) }
+            m += 1;
+        }
+        let mut m = -1i64;
+        while let Some((data,q,j)) = lives.member(p,m) {
+            if read.reaching(&data.states[j],q,&path.pose(lives.instant(m)).unwrap(),reach) { out.push(m) }
+            m -= 1;
+        }
+        out
+    });
+    // the contact's paths: its pieces end to end through the roots they share
+    let paths = contact_paths(first)?;
+    let mut candidates: Vec<Brep> = Vec::new();
+    let mut runs_read: Vec<(Vec<(usize,bool)>,[f64;2])> = Vec::new();
+    for line in &paths {
+        let at: std::collections::BTreeMap<usize,usize> = line.iter().enumerate().map(|(i,&(p,_))| (p,i)).collect();
+        // (one period of the path: how far along it `next` carries a piece)
+        let shifts: Vec<i64> = line.iter().filter_map(|&(p,_)| lives.next[p].and_then(|q| at.get(&q)).map(|&i| i as i64-at[&p] as i64)).collect();
+        let Some(&d) = shifts.first() else { continue };
+        if shifts.iter().any(|&x| x != d) || d == 0 { return Err(Unbuilt::failed("the contact's pieces not carried along their path by a period")) }
+        let len = d.unsigned_abs() as usize;
+        let reaching = |i: usize| !reaches[line[i].0].is_empty();
+        if !(0..line.len()).any(reaching) { continue }
+        // a window of one period from a piece that reaches after one that does not
+        let Some(i0) = (1..line.len()).find(|&i| reaching(i) && !reaching(i-1)) else {
+            return Err(Unbuilt::failed("the contact's path reaches the blank all along"))
+        };
+        if i0+len > line.len() { return Err(Unbuilt::failed("the contact's path ends within a period of a piece reaching the blank")) }
+        if (i0..i0+len).all(reaching) { return Err(Unbuilt::failed("one period of the contact's path reaches the blank all along")) }
+        let mut i = i0;
+        while i < i0+len {
+            if !reaching(i) { i += 1; continue }
+            let start = i;
+            while i < i0+len && reaching(i) { i += 1 }
+            let run: Vec<(usize,bool)> = line[start..i].to_vec();
+            let stations: Vec<i64> = run.iter().flat_map(|&(p,_)| reaches[p].iter().copied()).collect();
+            let (m0,m1) = (stations.iter().min().unwrap()-1,stations.iter().max().unwrap()+1);
+            for m in m0..=m1 {
+                if run.iter().any(|&(p,_)| lives.member(p,m).is_none()) {
+                    return Err(Unbuilt::failed(format!("a piece of the contact reaching the blank is not followed over its life, at {}",lives.instant(m))))
+                }
+            }
+            runs_read.push((run,[lives.instant(m0),lives.instant(m1)]));
+        }
+    }
+    if runs_read.is_empty() { return Ok(None) }
+    let names = |run: &[(usize,bool)]| -> Vec<String> { run.iter().map(|&(p,_)| match &first.pieces[p] {
+        Held::Curve {group,..} => format!("contact curve on group {group}"),Held::Stretch {chain,..} => format!("contact stretch of chain {chain}") }).collect() };
+    let mut turns: Vec<f64> = Vec::new();
+    let x_axis = {
+        let probe = Walls {read:&read,lives:&lives,path,run:runs_read[0].0.clone(),span:runs_read[0].1};
+        let row = super::fit::Chart::row(&probe,0.5)?;
+        let q = sub(super::fit::Chart::point(&probe,&row,0,0.5)?,o);
+        let q = sub(q,scale(z,dot(q,z)));
+        if norm(q) > 0. { crate::util::space::unit(q) } else { return Ok(None) }
+    };
+    let y_axis = crate::util::space::cross(z,x_axis);
+    for (run,span) in &runs_read {
+        if crate::debug() { eprintln!("smooth: a run of {} pieces over [{:.6}, {:.6}]: {:?}",run.len(),span[0],span[1],names(run)) }
+        let walls = Walls {read:&read,lives:&lives,path,run:run.clone(),span:*span};
+        let nets = super::fit::fitted(&names(run),&walls,0.25*tol)?;
+        let named = nets.into_iter().zip(names(run)).collect();
+        candidates.push(crate::build::sheets(named).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?);
+        // (the turns about the observer's axis the run's walls take within the reach)
+        let rows: Vec<Result<Vec<f64>,Unbuilt>> = crate::util::par::indices(SPREAD[0]+1,|i| {
+            let row = super::fit::Chart::row(&walls,i as f64/SPREAD[0] as f64)?;
+            let mut out = Vec::new();
+            for e in 0..run.len() {
+                for j in 0..=SPREAD[1] {
+                    let p = super::fit::Chart::point(&walls,&row,e,j as f64/SPREAD[1] as f64)?;
+                    if reach.holds(dot(sub(p,o),z),crate::geom::off_axis(p,o,z)) == Some(true) {
+                        let q = sub(p,o);
+                        out.push(dot(q,y_axis).atan2(dot(q,x_axis)));
+                    }
+                }
+            }
+            Ok(out)
+        });
+        for r in rows { turns.extend(r?) }
+    }
+    let pitch = TAU/per.copies as f64;
+    if let Some(&first_turn) = turns.first() {
+        let (lo,hi) = turns.iter().map(|&a| (a-first_turn+PI).rem_euclid(TAU)-PI).fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
+        if crate::debug() { eprintln!("smooth: one copy within the reach spans {:.6} of a pitch {pitch:.6}",hi-lo) }
+        if hi-lo <= pitch*(1.-2.*CLEAR) {
+            let sector = Reach::Sector {o,z,x:x_axis,inner,r,span,lean,from:first_turn+0.5*(lo+hi)-0.5*pitch,pitch};
+            return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies))}))
+        }
+    }
+    let mut out = Vec::new();
+    for c in 0..per.copies {
+        let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
+        out.extend(candidates.iter().map(|b| b.moved(&g)));
+    }
+    Ok(Some(super::generated::Generated {candidates:out,sector:None}))
+}
+
+/// **The contact's paths** (`candidates`): its pieces end to end, each root an end of one curve and
+/// one stretch, each piece walked from the end it shares with the one before (`true` where that is
+/// its second end); from a chain's end where a path has one. Refused where a root ends other than
+/// two pieces.
+fn contact_paths(state: &State) -> Result<Vec<Vec<(usize,bool)>>,Unbuilt> {
+    let ends = |p: usize| -> [Tie;2] { match &state.pieces[p] { Held::Curve {ends,..} => ends.map(Tie::Root),Held::Stretch {ends,..} => *ends } };
+    let mut at: Vec<Vec<usize>> = vec![Vec::new();state.roots.len()];
+    for p in 0..state.pieces.len() { for t in ends(p) { if let Tie::Root(k) = t { at[k].push(p) } } }
+    if at.iter().any(|x| x.len() != 2) { return Err(Unbuilt::failed("a root of the contact ends other than one curve and one stretch")) }
+    let mut used = vec![false;state.pieces.len()];
+    let mut out = Vec::new();
+    let starts: Vec<usize> = (0..state.pieces.len()).filter(|&p| ends(p).iter().any(|t| matches!(t,Tie::Tip {..}))).chain(0..state.pieces.len()).collect();
+    for start in starts {
+        if used[start] { continue }
+        // (walked from its tip, or from its first end round a loop)
+        let mut turn = matches!(ends(start)[1],Tie::Tip {..}) && !matches!(ends(start)[0],Tie::Tip {..});
+        let mut line = Vec::new();
+        let mut p = start;
+        loop {
+            used[p] = true;
+            line.push((p,turn));
+            let out_end = ends(p)[if turn { 0 } else { 1 }];
+            let Tie::Root(k) = out_end else { break };
+            let q = if at[k][0] == p { at[k][1] } else { at[k][0] };
+            if used[q] { break }
+            turn = ends(q)[1] == Tie::Root(k);
+            p = q;
+        }
+        out.push(line);
+    }
+    Ok(out)
+}
+
+/// **A report of the contact tracked over a period** (a probe): per piece of the first instant,
+/// what it is, whether it lived, which it became, and whether it ever stood within `reach`
+/// (posed); and the time each stage took.
+#[doc(hidden)]
+pub fn period_report(tool: &Brep,path: &crate::trajectory::Trajectory,s0: f64,t: f64,tol: f64,reach: &super::trim::Reach) -> Result<String,Unbuilt> {
+    let clock = std::time::Instant::now();
+    let read = Smooth::read(tool,tol)?;
+    let w = Twist::body(path.at(s0)?);
+    let pieces = read.contact(&w,24,64)?;
+    let state = read.held(&pieces,&w)?;
+    let t_read = clock.elapsed();
+    let period = read.period(state,path,s0,t)?;
+    let t_track = clock.elapsed();
+    let shift = read.shift(&period);
+    let (o,z) = match reach { super::trim::Reach::Turned {o,z,..} | super::trim::Reach::Sector {o,z,..} | super::trim::Reach::Shell {o,z,..} => (*o,*z),_ => ([0.;3],[0.,0.,1.]) };
+    let hits: Vec<bool> = (0..period.states[0].pieces.len()).map(|p| period.states.iter().zip(&period.at).any(|(st,&s)| {
+        if !st.alive[p] { return false }
+        let pose = path.pose(s).unwrap();
+        read.piece_points(st,p,8).iter().any(|&q| { let x = pose.point(q); reach.holds(dot(sub(x,o),z),crate::geom::off_axis(x,o,z)) == Some(true) })
+    })).collect();
+    let mut out = format!("read {t_read:?}, tracked {:?}; {} pieces\n",t_track-t_read,shift.len());
+    for (p,piece) in period.states[0].pieces.iter().enumerate() {
+        let lived = period.states.last().unwrap().alive[p];
+        let kind = match piece { Held::Curve {group,..} => format!("curve on {group}"),Held::Stretch {chain,..} => format!("stretch of {chain}") };
+        out += &format!("{p:3} {kind:14} lived {lived:5} becomes {:?} reaches {}\n",shift[p],hits[p]);
+    }
+    Ok(out)
+}
+
+/// **A report of the contact of `tool` under `path` at `s`** (a probe): the groups and chains, then
+/// each piece, its kind, its ends and its points' reach in the posed tool from `o` about `z`.
+#[doc(hidden)]
+pub fn report(tool: &Brep,path: &crate::trajectory::Trajectory,s: f64,tol: f64,cells: usize) -> Result<String,Unbuilt> {
+    let read = Smooth::read(tool,tol)?;
+    let w = Twist::body(path.at(s)?);
+    let mut out = format!("{} groups {:?}\n{} chains\n",read.groups.len(),read.groups.iter().map(|g| g.faces.len()).collect::<Vec<_>>(),read.chains.len());
+    for (c,ch) in read.chains.iter().enumerate() { out += &format!("  chain {c}: {} edges between groups {:?}\n",ch.edges.len(),ch.groups) }
+    let pose = path.pose(s)?;
+    for p in read.contact(&w,cells,64)? {
+        match p {
+            Piece::Curve {group,points,ends,..} => {
+                let rho: Vec<f64> = points.iter().map(|&q| { let x = pose.point(q); x[0].hypot(x[1]) }).collect();
+                out += &format!("curve on {group}: {} points, ends {ends:?}, from z-axis {:.2}..{:.2}\n",points.len(),
+                    rho.iter().copied().fold(f64::INFINITY,f64::min),rho.iter().copied().fold(0.,f64::max));
+            }
+            Piece::Stretch {chain,ends} => out += &format!("stretch of {chain}: {ends:?}\n"),
+        }
+    }
+    Ok(out)
+}

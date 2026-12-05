@@ -78,12 +78,12 @@
 //! every instant), the elements meeting along rails read in both. Not built.
 
 use crate::geom::{off_axis,Carry,Curve,Rigid,Surface};
-use crate::nurbs::{interpolate,BSpline,Net};
 use crate::topo::Brep;
 use crate::trajectory::{Screw,Trajectory,Twist};
 use crate::util::space::{cross,distance,dot,norm,scale,sub,unit};
 use super::closed::Unbuilt;
 use super::trim::Reach;
+use super::fit::{fitted,Chart};
 use crate::util::fmath::Det;
 use std::collections::BTreeMap;
 use std::f64::consts::{PI,TAU};
@@ -416,13 +416,6 @@ impl Slices {
     }
 }
 
-/// **A way the run's sheets are charted** (`fitted`): one row read at each site along (`row`: the
-/// readings every point of it shares, read once), and each element's point of it at `w` across.
-trait Chart: Sync {
-    type Row: Send+Sync;
-    fn row(&self,s: f64) -> Result<Self::Row,Unbuilt>;
-    fn point(&self,row: &Self::Row,e: usize,w: f64) -> Result<V,Unbuilt>;
-}
 
 /// **Over the screw's turn** across the window: a row is the turn and its corners.
 struct Turns<'a> { thread: &'a Thread,rack: &'a Rack,run: &'a [Element],window: [f64;2] }
@@ -521,8 +514,6 @@ fn reached<'a>(thread: &'a Thread,rack: &'a Rack,el: Element,phi: f64,at: &'a [C
     }).filter(move |&p| inside(p))
 }
 
-/// The degree the sheets are fitted at, both ways.
-const DEGREE: usize = 5;
 
 /// How many turns of one period the window is looked for at, and how many points across each
 /// element at each.
@@ -817,86 +808,4 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: 
 /// The road's refusal of a sheet it could not fit or lay.
 fn unfitted(why: &str) -> Unbuilt { Unbuilt::failed(format!("the thread's generated sheets: {why}")) }
 
-/// **The run's sheets fitted on one grid along them** (`chart`'s: the slices', or the turn's), each
-/// within `tol`: each element's rows across it interpolated at every site of the grid, through its
-/// exact points (its rails the corners' points, shared with its neighbours), then their poles along
-/// it (`nurbs::net_of_rows`). Each element's sites across it, and the run's sites along it, start
-/// as few as the degree takes and are halved only where a point between two of them misses
-/// (`refined`): a sheet bends harder in some places than others — a flank over the turn hardest at
-/// the window's ends, where its miss at the middle of a span stood five orders of magnitude over
-/// the miss at the window's middle, so a grid doubled all over to fit its ends (64 × 256, 108 MB
-/// of STEP) carried eight times the poles one halved where it misses does (27 × 72). Each two
-/// neighbours' shared rail is then one curve, laid as both nets' edge row.
-fn fitted<C: Chart>(run: &[Element],chart: &C,tol: f64) -> Result<Vec<Net>,Unbuilt> {
-    let even = |n: usize| -> Vec<f64> { (0..=n).map(|i| i as f64/n as f64).collect() };
-    let mut across: Vec<Vec<f64>> = vec![even(DEGREE);run.len()];
-    let mut along = even(DEGREE);
-    loop {
-        // every site along and halfway between each two (the misses along read there), each row
-        // read once
-        let halves: Vec<f64> = along.windows(2).flat_map(|w| [w[0],0.5*(w[0]+w[1])]).chain(along.last().copied()).collect();
-        let rows: Vec<C::Row> = crate::util::par::map(&halves,|&s| chart.row(s)).into_iter().collect::<Result<_,_>>()?;
-        let mut nets = Vec::with_capacity(run.len());
-        let mut grown = false;
-        let mut missed_along = vec![false;along.len()-1];
-        for (e,&el) in run.iter().enumerate() {
-            let tu = &across[e];
-            let lines: Vec<BSpline> = crate::util::par::indices(along.len(),|i| {
-                let pts = tu.iter().map(|&w| chart.point(&rows[2*i],e,w)).collect::<Result<Vec<V>,_>>()?;
-                interpolate(&pts,tu,DEGREE).ok_or_else(|| unfitted("a row not interpolated"))
-            }).into_iter().collect::<Result<_,_>>()?;
-            let net = crate::nurbs::net_of_rows(&lines,&along,DEGREE).ok_or_else(|| unfitted("a column not interpolated"))?;
-            let off = |u: f64,j: usize| -> Result<f64,Unbuilt> { Ok(distance(net.point(u,halves[j]),chart.point(&rows[j],e,u)?)) };
-            // across: at the middle of each span of its sites, at every site along; along: at every
-            // site across, halfway between each two sites along
-            let read: Vec<(Vec<f64>,Vec<f64>)> = crate::util::par::indices(halves.len(),|j| -> Result<_,Unbuilt> {
-                if j%2 == 0 { Ok((tu.windows(2).map(|w| off(0.5*(w[0]+w[1]),j)).collect::<Result<_,_>>()?,Vec::new())) }
-                else { Ok((Vec::new(),tu.iter().map(|&u| off(u,j)).collect::<Result<_,_>>()?)) }
-            }).into_iter().collect::<Result<_,_>>()?;
-            let mut missed_across = vec![false;tu.len()-1];
-            let (mut most_across,mut most_along) = (0f64,0f64);
-            for (j,(a,b)) in read.iter().enumerate() {
-                for (i,&miss) in a.iter().enumerate() { most_across = most_across.max(miss); missed_across[i] |= miss > tol; }
-                for &miss in b { most_along = most_along.max(miss); missed_along[j/2] |= miss > tol; }
-            }
-            if crate::debug() { eprintln!("generated: {el:?} on {} × {}: misses {most_across:.2e} across, {most_along:.2e} along",tu.len()-1,along.len()-1) }
-            if missed_across.iter().any(|&m| m) {
-                across[e] = refined(tu,&missed_across);
-                if across[e].len() > 513 { return Err(unfitted("a sheet not fitted across within the tolerance")) }
-                grown = true;
-            }
-            nets.push(net);
-        }
-        if missed_along.iter().any(|&m| m) {
-            along = refined(&along,&missed_along);
-            if along.len() > 1025 { return Err(unfitted("a sheet not fitted along within the tolerance")) }
-            grown = true;
-        }
-        if grown { continue }
-        // each shared rail one curve, the edge row of both its nets
-        for r in 1..run.len() {
-            let rail = nets[r-1].poles.last().expect("a row of poles").clone();
-            nets[r].poles[0] = rail;
-        }
-        return Ok(nets)
-    }
-}
 
-/// **Interpolation sites halved where they miss** (`fitted`): each span of `sites` that `missed`
-/// halved, then any span more than twice as long as a neighbour halved too, until none is — an
-/// interpolant through sites crowded beside sparse ones sways between the sparse ones.
-fn refined(sites: &[f64],missed: &[bool]) -> Vec<f64> {
-    let mut out: Vec<f64> = vec![sites[0]];
-    for (w,&m) in sites.windows(2).zip(missed) {
-        if m { out.push(0.5*(w[0]+w[1])) }
-        out.push(w[1]);
-    }
-    loop {
-        let span = |k: usize,o: &[f64]| o[k+1]-o[k];
-        let n = out.len()-1;
-        let wide: Vec<usize> = (0..n).filter(|&k| (k > 0 && span(k,&out) > 2.*span(k-1,&out)*(1.+1e-12))
-            || (k+1 < n && span(k,&out) > 2.*span(k+1,&out)*(1.+1e-12))).collect();
-        if wide.is_empty() { return out }
-        for &k in wide.iter().rev() { let m = 0.5*(out[k]+out[k+1]); out.insert(k+1,m) }
-    }
-}

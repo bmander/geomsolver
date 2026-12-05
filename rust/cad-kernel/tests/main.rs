@@ -84,6 +84,7 @@ mod swept_door;
 mod swept_general;
 mod swept_generated;
 mod swept_helical_rack;
+mod swept_smooth;
 mod swept_instant;
 mod swept_loci;
 mod swept_member;

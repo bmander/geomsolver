@@ -300,35 +300,100 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
     let edges_of: Vec<(u32,&crate::geom::Curve)> = tool.faces[fi].loops.iter().flatten().filter_map(|co| match &tool.edges[co.edge as usize].curve {
         crate::topo::EdgeCurve::Curve(c) => Some((co.edge,c)),_ => None }).collect();
     let (periods,size) = (surface.periods(),tool.size());
+    let place_end = |p: &mut Piece,end: usize| {
+        let k = if end == 0 { 0 } else { p.uv.len()-1 };
+        let (uv,x) = (p.uv[k],surface.point(p.uv[k]));
+        let Some((e,c,t0,_)) = edges_of.iter().map(|&(e,c)| { let (t,d) = located.nearest(e,x); (e,c,t,d) }).min_by(|a,b| a.3.total_cmp(&b.3)) else { return };
+        let edge = &tool.edges[e as usize];
+        let at = |t: f64| -> Uv { crate::topo::unwrap(surface.inverse_near(c.point(t),uv),uv,periods) };
+        let gt = |t: f64| surface.normal_velocity(at(t),twist);
+        let Some(g0) = gt(t0) else { return };
+        let width = edge.t[1]-edge.t[0];
+        // bracketed out from the foot, doubling, as far as a hundredth of the edge
+        let mut d = 1e-9*width;
+        let found = loop {
+            if d > 1e-2*width { break None }
+            let (a,b) = ((t0-d).max(edge.t[0]),(t0+d).min(edge.t[1]));
+            match (gt(a),gt(b)) {
+                (Some(ga),_) if (ga < 0.) != (g0 < 0.) => break Some((a,ga,t0,g0)),
+                (_,Some(gb)) if (gb < 0.) != (g0 < 0.) => break Some((t0,g0,b,gb)),
+                _ => d *= 2.,
+            }
+        };
+        let Some((a,ga,b,gb)) = found else { return };
+        let t = crate::util::roots::bracketed_root(gt,a,ga,b,gb,1e-14*width);
+        let q = at(t);
+        // (within a thousandth of the tool of where halving put it, as coarsely as a ball's cap
+        // placed it, 4.2e-5 off at the kernel's tolerance)
+        if distance(surface.point(q),x) <= 1e-3*size { p.uv[k] = q }
+    };
     for p in pieces.iter_mut().filter(|p| !p.closed) {
-        for end in 0..2 {
-            if !matches!(p.ends[end],End::Boundary) { continue }
-            let k = if end == 0 { 0 } else { p.uv.len()-1 };
-            let (uv,x) = (p.uv[k],surface.point(p.uv[k]));
-            let Some((e,c,t0,_)) = edges_of.iter().map(|&(e,c)| { let (t,d) = located.nearest(e,x); (e,c,t,d) }).min_by(|a,b| a.3.total_cmp(&b.3)) else { continue };
-            let edge = &tool.edges[e as usize];
-            let at = |t: f64| -> Uv { crate::topo::unwrap(surface.inverse_near(c.point(t),uv),uv,periods) };
-            let gt = |t: f64| surface.normal_velocity(at(t),twist);
-            let Some(g0) = gt(t0) else { continue };
-            let width = edge.t[1]-edge.t[0];
-            // bracketed out from the foot, doubling, as far as a hundredth of the edge
-            let mut d = 1e-9*width;
-            let found = loop {
-                if d > 1e-2*width { break None }
-                let (a,b) = ((t0-d).max(edge.t[0]),(t0+d).min(edge.t[1]));
-                match (gt(a),gt(b)) {
-                    (Some(ga),_) if (ga < 0.) != (g0 < 0.) => break Some((a,ga,t0,g0)),
-                    (_,Some(gb)) if (gb < 0.) != (g0 < 0.) => break Some((t0,g0,b,gb)),
-                    _ => d *= 2.,
-                }
-            };
-            let Some((a,ga,b,gb)) = found else { continue };
-            let t = crate::util::roots::bracketed_root(gt,a,ga,b,gb,1e-14*width);
+        for end in 0..2 { if matches!(p.ends[end],End::Boundary) { place_end(p,end) } }
+    }
+    // **a piece crossing no line of the grid within the face is found from its root on the
+    // boundary**: the grid sees a piece by its crossings of the cells' sides, and one whose
+    // crossings all fall outside the face — a short one across a corner, entering on one edge and
+    // leaving by the next within a cell (a worm's flank, parted each half turn, its contact passing
+    // the parting a hair from the crest, in contact on this side of it only in the corner) — was not
+    // read, and the contact the next face carried on to it ended at the parting with nothing beyond.
+    // Every piece ending on the boundary ends at a root of `g` along an edge of it; each edge (not a
+    // seam of the face's own, which its pieces are joined across) is read for them, and from each no
+    // piece ends at, the contact is walked into the face until it leaves it — within the one cell,
+    // a curve crossing none of their sides
+    let own_seam = |e: u32| tool.faces[fi].loops.iter().flatten().filter(|co| co.edge == e).count() > 1;
+    let looks = 4*n[0].max(n[1]);
+    let mut seeds: Vec<Uv> = Vec::new();
+    for &(e,c) in edges_of.iter().filter(|&&(e,_)| !own_seam(e)) {
+        let edge = &tool.edges[e as usize];
+        let width = edge.t[1]-edge.t[0];
+        let mut uv = located.uv(fi,c.point(edge.t[0]));
+        let mut at = |t: f64| -> Uv { uv = crate::topo::unwrap(surface.inverse_near(c.point(t),uv),uv,periods); uv };
+        let read: Vec<(f64,Uv,Option<f64>)> = (0..=looks).map(|i| {
+            let t = edge.t[0]+width*i as f64/looks as f64;
             let q = at(t);
-            // (within a thousandth of the tool of where halving put it, as coarsely as a ball's cap
-            // placed it, 4.2e-5 off at the kernel's tolerance)
-            if distance(surface.point(q),x) <= 1e-3*size { p.uv[k] = q }
+            (t,q,surface.normal_velocity(q,twist))
+        }).collect();
+        for w in read.windows(2) {
+            let ((a,ua,Some(ga)),(b,_,Some(gb))) = (w[0],w[1]) else { continue };
+            if (ga < 0.) == (gb < 0.) || ga == 0. && gb == 0. { continue }
+            let near_t = |t: f64| crate::topo::unwrap(surface.inverse_near(c.point(t),ua),ua,periods);
+            let t = crate::util::roots::bracketed_root(|t: f64| surface.normal_velocity(near_t(t),twist),a,ga,b,gb,1e-14*width);
+            seeds.push(near_t(t));
         }
+    }
+    for r in seeds {
+        let x = surface.point(r);
+        let reached = |pieces: &[Piece]| pieces.iter().filter(|p| !p.closed).any(|p| {
+            [p.uv[0],*p.uv.last().unwrap()].iter().any(|&u| distance(surface.point(u),x) <= 1e-7*size)
+        });
+        if reached(&pieces) { continue }
+        // the walk: along the curve's tangent in the cell's own measure, an eighth of a cell a step,
+        // each step settled on `g = 0`, into the face
+        let step = 0.125/n[0].max(n[1]) as f64;
+        let tangent = |uv: Uv| -> Option<Uv> {
+            let d = grad(uv)?;
+            let (x,y) = (d[0]*span[0],d[1]*span[1]);
+            let l = x.hypot(y);
+            (l > 0.).then(|| [-y/l*span[0],x/l*span[1]])
+        };
+        let Some(t0) = tangent(r) else { continue };
+        let ahead = |uv: Uv,t: Uv,k: f64| settle([uv[0]+k*step*t[0],uv[1]+k*step*t[1]]);
+        let sign = if holds(ahead(r,t0,0.5)) { 1. } else if holds(ahead(r,t0,-0.5)) { -1. } else { continue };
+        let mut walked = vec![r];
+        let mut dir = [sign*t0[0],sign*t0[1]];
+        let mut out = false;
+        for _ in 0..64*n[0].max(n[1]) {
+            let p = *walked.last().unwrap();
+            let q = ahead(p,dir,1.);
+            if !holds(q) { walked.push(boundary_between(p,q)); out = true; break }
+            let Some(t) = tangent(q) else { break };
+            dir = if t[0]*dir[0]/span[0]/span[0]+t[1]*dir[1]/span[1]/span[1] < 0. { [-t[0],-t[1]] } else { t };
+            walked.push(q);
+        }
+        if !out { continue }
+        let mut piece = Piece {face:fi,uv:walked,points:Vec::new(),ends:[End::Boundary;2],closed:false};
+        place_end(&mut piece,1);
+        pieces.push(piece);
     }
     // every chord within the tolerance of the curve: points added between, settled (each chord
     // filled apart from the others, spread over the cores, and laid in order)
@@ -440,7 +505,7 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
 
 /// The gradient of the contact `g` of `surface` under `twist` in its parameters at `uv`, by central
 /// differences `h` apart; none where the normal is not defined there.
-fn gradient(surface: &Surface,twist: &Twist,uv: Uv,h: [f64;2]) -> Option<[f64;2]> {
+pub(crate) fn gradient(surface: &Surface,twist: &Twist,uv: Uv,h: [f64;2]) -> Option<[f64;2]> {
     let g = |uv: Uv| surface.normal_velocity(uv,twist);
     Some([(g([uv[0]+h[0],uv[1]])?-g([uv[0]-h[0],uv[1]])?)/(2.*h[0]),(g([uv[0],uv[1]+h[1]])?-g([uv[0],uv[1]-h[1]])?)/(2.*h[1])])
 }
