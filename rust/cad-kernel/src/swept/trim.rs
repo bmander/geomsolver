@@ -715,9 +715,12 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         for p in points.take(8) {
             first.get_or_insert(p);
             if own {
-                // (a piece of the box: kept, facing out, where the sweep holds it)
-                match swept.member(p) { Ok(true) => { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); return Ok(Some(false)) },
-                    Ok(false) => return Ok(None),Err(_) => continue }
+                // (a piece of the box: kept, facing out, where the sweep holds it — and its reading
+                // kept, as any piece's is, for a meeting completed from it)
+                let held = match swept.member(p) { Ok(true) => Some(false),Ok(false) => None,Err(_) => continue };
+                if held.is_some() { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); }
+                if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,held)); }
+                return Ok(held)
             }
             let Ok(here) = verdict(f,p) else { continue };
             // (a point read off the boundary witnesses a piece mixed only where it stands clear of

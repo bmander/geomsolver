@@ -1551,6 +1551,60 @@ pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,Kerne
     Ok(b)
 }
 
+/// **Sheets in bands** (the smooth road's walls parted where a curve's fold enters it, `swept::smooth`):
+/// bands one after another along `v`, each of runs of nets one after another along `u` as
+/// `sheets`' are — each run's faces sharing their iso-`u` edges, a band's runs apart — each net named
+/// and tagged with what it carries on: a net tagged as one of the band before, whose first corner is
+/// its own already or comes with it, shares that net's last iso-`v` edge as its first, and so the
+/// two bands are one sheet across the instant between them; any other starts an edge of its own.
+/// Every net's domain along `v` is its band's; each face's sense is its net's own.
+pub(crate) fn banded(bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>>) -> Result<Brep,KernelError> {
+    let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));
+    let column = |net: &crate::nurbs::Net,j: usize| Curve::BSpline(Arc::new(net.column(j)));
+    let line = |a: [f64;2],z: [f64;2]| Pcurve::Line {a,b:z};
+    let mut b = Brep::default();
+    // each tag's last iso-v edge in the band before, and its two corners
+    let mut tops: std::collections::BTreeMap<usize,(u32,[u32;2])> = std::collections::BTreeMap::new();
+    for band in bands {
+        let mut next: std::collections::BTreeMap<usize,(u32,[u32;2])> = std::collections::BTreeMap::new();
+        for run in band {
+            // the face before's iso-u edge at its last u, and its two corners
+            let mut before: Option<(u32,[u32;2])> = None;
+            for (net,name,tag) in run {
+                let [[u0,u1],[v0,v1]] = net.domain();
+                let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
+                let bottom = tops.get(&tag).copied().filter(|&(_,c)| before.is_none_or(|(_,r)| r[0] == c[0]));
+                // (a first or last row whose poles are all one point, where a wall pinches: that point,
+                // one vertex and a degenerate edge, as `grid_sheet` lays a pole)
+                let size = net.poles.iter().flatten().map(|&q| distance(q,net.poles[0][0])).fold(0.,f64::max);
+                let pinched = |j: usize| net.poles.iter().all(|r| distance(r[j],net.poles[0][j]) <= 1e-12*size.max(1e-300));
+                let (p0,p1) = (pinched(0),pinched(last_v));
+                let a = match (before,bottom) { (Some((_,r)),_) => r[0],(None,Some((_,c))) => c[0],_ => b.vertex(net.point(u0,v0)) };
+                let c = match before { Some((_,r)) => r[1],None => b.vertex(net.point(u0,v1)) };
+                let bb = match bottom { Some((_,k)) => k[1],None if p0 => a,None => b.vertex(net.point(u1,v0)) };
+                let d = if p1 { c } else { b.vertex(net.point(u1,v1)) };
+                let across = |j: usize| if if j == 0 { p0 } else { p1 } { EdgeCurve::Degenerate } else { EdgeCurve::Curve(column(&net,j)) };
+                let e0 = match bottom { Some((e,_)) => e,None => { let x = across(0); b.edge(x,[u0,u1],[a,bb]) } };
+                let iso = match before { Some((e,_)) => e,None => b.edge(EdgeCurve::Curve(row(&net,0)),[v0,v1],[a,c]) };
+                let e1 = b.edge(EdgeCurve::Curve(row(&net,last_u)),[v0,v1],[bb,d]);
+                let e2 = { let x = across(last_v); b.edge(x,[u0,u1],[c,d]) };
+                let lp = vec![
+                    Coedge {edge:e0,reversed:false,pcurve:line([u0,v0],[u1,v0])},
+                    Coedge {edge:e1,reversed:false,pcurve:line([u1,v0],[u1,v1])},
+                    Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
+                    Coedge {edge:iso,reversed:true,pcurve:line([u0,v0],[u0,v1])},
+                ];
+                b.faces.push(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name});
+                next.insert(tag,(e2,[c,d]));
+                before = Some((e1,[bb,d]));
+            }
+        }
+        tops = next;
+    }
+    if b.faces.is_empty() { return Err(KernelError::failed("a sheet of no faces")) }
+    Ok(b)
+}
+
 /// A sheet of one net cut into a grid of faces (#684 N): at the parameters `us` along `u` and `vs`
 /// along `v`, each from its domain's start to its end, the faces of a band between two of `us`
 /// named by `names`. Each face is the net's segment there (`Net::segment`); neighbours share their

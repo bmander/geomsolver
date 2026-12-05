@@ -2270,7 +2270,7 @@ fn characteristic(n: V,q: V,w: &Twist) -> Option<(V,V)> {
 /// `[V, ξ] = (ω × ω_ξ, ω × v_ξ − ω_ξ × v₀)`; a path of pieces its piece's. Any other motion is read
 /// by Richardson's extrapolation of central differences, which a twist read at a thousandth of the
 /// roll either way carries to the rounding's square root and past.
-fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> { jet(path,s,1) }
+pub(super) fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> { jet(path,s,1) }
 
 /// **The second rate by the roll of the body twist** at `s` (`rate`'s rate), what a face sliding in
 /// its own plane is read from there (`Tool::fold`). Nought for a constant twist, or one placed first;

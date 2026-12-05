@@ -532,6 +532,9 @@ impl<'a> Smooth<'a> {
         };
         let scale_g = norm(w.velocity(a)).max(norm(w.omega)*ab).max(1e-300);
         let size = |r: [f64;2]| (r[0]/scale_g).abs().max(r[1].abs());
+        // (the fraction read from points to their rounding: on a curve short beside the size of its
+        // place, no nearer than that rounding over its length)
+        let settled = 1e-11f64.max(1e-13*(1.+norm(a))/ab);
         let mut uv = seed;
         let (mut r,mut x,mut su,mut sv) = residual(uv)?;
         for _ in 0..40 {
@@ -551,9 +554,9 @@ impl<'a> Smooth<'a> {
                 }
                 k *= 0.5;
             }
-            if !moved { return (size(r) <= 1e-11).then_some(uv) }
+            if !moved { return (size(r) <= settled).then_some(uv) }
         }
-        (size(r) <= 1e-11).then_some(uv)
+        (size(r) <= settled).then_some(uv)
     }
 
     /// **A curve's held points, on the one curve from `a` to `b`** (`advance`, `followed`): each
@@ -596,6 +599,115 @@ impl<'a> Smooth<'a> {
     pub fn on_group(&self,group: usize,x: V) -> bool {
         let near = self.tol.max(1e-9*self.brep.size());
         self.groups[group].faces.iter().any(|&f| self.located.face_gap(f,x) <= near && self.located.face_place(f,x) != crate::query::Place::Out)
+    }
+
+    /// **Where the sweep folds at a point of the contact** (`general`'s `Tool::fold`, on a curved
+    /// face): `F″`, the second rate by the roll of the signed distance of a fixed point from the
+    /// tool, read at the tool's point `x` of group `group` at `uv` where it touches (`n · v = 0`),
+    /// under twist `w` turning at `dw` (the body twist's rate). The point's place in the tool moves
+    /// by `ẋ = −v(x)`, so its distance runs on at `−n · v` and turns at
+    /// `F″ = II(v, v) − n · (v₀′ + ω′ × x) + n · (ω × v(x))`, `II` the surface's second form with `n`
+    /// outward — nought on a plane, where this is `general`'s. Where `F″ < 0` the tool at its own
+    /// neighbouring instants holds the point inside: the wall the contact sweeps there is its sheet
+    /// past its fold, buried, and bounds nothing. None where the normal is not defined.
+    pub fn second_rate(&self,group: usize,uv: Uv,w: &Twist,dw: &Twist) -> Option<f64> {
+        let s = self.group_surface(group).0;
+        let (x,su,sv) = s.d1(uv);
+        let n = crate::util::space::cross(su,sv);
+        let size = norm(n);
+        if !(size > 0.) { return None }
+        let n = scale(n,1./size);
+        let v = w.velocity(x);
+        let (suu,suv,svv) = crate::geom::second(s,uv);
+        let [a,b] = crate::geom::solved(su,sv,v);
+        let curving = crate::util::space::add(crate::util::space::add(scale(suu,a*a),scale(suv,2.*a*b)),scale(svv,b*b));
+        let f = -dot(n,curving)-dot(n,crate::util::space::add(dw.v0,crate::util::space::cross(dw.omega,x)))
+            +dot(n,crate::util::space::cross(w.omega,v));
+        let outward = if self.brep.faces[self.groups[group].faces[0]].reversed { -1. } else { 1. };
+        Some(outward*f)
+    }
+
+    /// **How a followed curve stands to its fold** (`second_rate`, `Folding`): read at its ends and
+    /// held points, `F″` within `FOLD_ROUNDING` of the terms it is made of read as nought.
+    fn folding(&self,f: &Followed,w: &Twist,dw: &Twist) -> Result<Folding,Unbuilt> {
+        let Followed::Curve {group,ends,uv} = f else { return Ok(Folding::Real) };
+        let s = self.group_surface(*group).0;
+        let unread = || Unbuilt::failed("the fold of a contact curve not read");
+        let at = |u: Uv| -> Result<f64,Unbuilt> { self.second_rate(*group,u,w,dw).ok_or_else(unread) };
+        let (ua,_) = foot(s,ends[0],uv[0]);
+        let (ub,_) = foot(s,ends[1],uv[uv.len()-1]);
+        let values: Vec<f64> = std::iter::once(ua).chain(uv.iter().copied()).chain(std::iter::once(ub)).map(at).collect::<Result<_,_>>()?;
+        let x = s.point(uv[uv.len()/2]);
+        let least = FOLD_ROUNDING*(norm(w.omega)*norm(w.velocity(x))+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0)+1e-300);
+        let sign = |v: f64| if v < -least { -1 } else { 1 };
+        let changes: Vec<usize> = values.windows(2).enumerate().filter(|(_,x)| sign(x[0]) != sign(x[1])).map(|(i,_)| i).collect();
+        Ok(match (changes.as_slice(),sign(values[0])) {
+            ([],1) => Folding::Real,
+            ([],_) => Folding::Buried,
+            ([_],-1) => Folding::Folded(0),
+            ([_],_) => Folding::Folded(1),
+            _ => Folding::Mixed,
+        })
+    }
+
+    /// **A followed curve clipped at its fold** (`folding`'s `Folded(end)`): its end `end` moved to
+    /// the point between where `F″` changes sign, found along the curve by its fraction
+    /// (`on_curve`), the root of `F″` by false position, and its held points read again from there
+    /// to its other end.
+    fn clipped(&self,f: Followed,end: usize,w: &Twist,dw: &Twist) -> Result<Followed,Unbuilt> {
+        let Followed::Curve {group,ends,uv} = f else { return Ok(f) };
+        let lost = || Unbuilt::failed("the fold of a contact curve not found");
+        let n = uv.len();
+        let rate = |u: Uv| self.second_rate(group,u,w,dw).ok_or_else(lost);
+        // (the held points' fractions and `F″` there, the ends' with them)
+        let s = self.group_surface(group).0;
+        let (ua,_) = foot(s,ends[0],uv[0]);
+        let (ub,_) = foot(s,ends[1],uv[n-1]);
+        let at: Vec<(f64,Uv)> = std::iter::once((0.,ua)).chain(uv.iter().enumerate().map(|(i,&u)| ((i+1) as f64/(n+1) as f64,u)))
+            .chain(std::iter::once((1.,ub))).collect();
+        let values: Vec<f64> = at.iter().map(|&(_,u)| rate(u)).collect::<Result<_,_>>()?;
+        let at_uv = |k: usize| at[k].1;
+        // (none, its fold at its root within the rounding of the instant the fold enters or leaves
+        // it, `candidates`' bands: the whole curve)
+        let Some(k) = values.windows(2).position(|x| (x[0] < 0.) != (x[1] < 0.)) else {
+            let most = values.iter().fold(0f64,|m,v| m.max(v.abs()));
+            let at = values[if end == 0 { 0 } else { values.len()-1 }];
+            if at >= -1e-4*most { return Ok(Followed::Curve {group,ends,uv}) }
+            // (or at its other end, past which it is buried: the curve shrunk to that end, the
+            // wall's row a point where it pinches)
+            let (k,q) = if end == 0 { (values.len()-1,ends[1]) } else { (0,ends[0]) };
+            if values[k] >= -1e-4*most { return Ok(Followed::Curve {group,ends:[q,q],uv:vec![at_uv(k);n]}) }
+            return Err(Unbuilt::failed(format!("the fold of a contact curve not found: F″ {values:?} along it, its end {end} buried")))
+        };
+        let ((mut f0,mut u0),(mut f1,_)) = (at[k],at[k+1]);
+        let (mut v0,mut v1) = (values[k],values[k+1]);
+        let mut fold = u0;
+        for _ in 0..80 {
+            let fm = (f0-v0*(f1-f0)/(v1-v0)).clamp(f0+(f1-f0)/64.,f1-(f1-f0)/64.);
+            // (from the chord's point there where the bracket starts at an end, where the fraction
+            // has no gradient)
+            let seed = if f0 == 0. || f1 == 1. { foot(s,crate::util::space::lerp(ends[0],ends[1],fm),u0).0 } else { u0 };
+            fold = self.on_curve(group,w,ends[0],ends[1],fm,seed).ok_or_else(|| Unbuilt::failed(format!("the fold of a contact curve not followed, at {fm} between {f0} and {f1}")))?;
+            let vm = rate(fold)?;
+            if vm == 0. || (f1-f0) <= 1e-15 { break }
+            if (vm < 0.) == (v0 < 0.) { (f0,u0,v0) = (fm,fold,vm) } else { (f1,v1) = (fm,vm) }
+        }
+        let x = s.point(fold);
+        let new = if end == 0 { [x,ends[1]] } else { [ends[0],x] };
+        let seeds: Vec<Uv> = (0..n).map(|i| {
+            let f = (i+1) as f64/(n+1) as f64;
+            let whole = if end == 0 { f0+(1.-f0)*f } else { f1*f };
+            at.iter().min_by(|x,y| (x.0-whole).abs().total_cmp(&(y.0-whole).abs())).unwrap().1
+        }).collect();
+        let held: Vec<Option<Uv>> = seeds.iter().enumerate().map(|(i,&u)| self.on_curve(group,w,new[0],new[1],(i+1) as f64/(n+1) as f64,u)).collect();
+        // (else from the feet of the chord's points: a curve clipped short beside a pinch, where the
+        // held points of the whole lie far from it)
+        let held = self.threaded(group,w,new[0],new[1],held,seeds[0]).or_else(|| {
+            let chord: Vec<Uv> = (0..n).map(|i| foot(s,crate::util::space::lerp(new[0],new[1],(i+1) as f64/(n+1) as f64),fold).0).collect();
+            let held = chord.iter().enumerate().map(|(i,&u)| self.on_curve(group,w,new[0],new[1],(i+1) as f64/(n+1) as f64,u)).collect();
+            self.threaded(group,w,new[0],new[1],held,chord[0])
+        }).ok_or_else(|| Unbuilt::failed(format!("a contact curve clipped at its fold not read, {} long, the fold at {f0}",distance(new[0],new[1]))))?;
+        Ok(Followed::Curve {group,ends:new,uv:held})
     }
 
     /// **The contact read at an instant, held for tracking** (`State`): its roots, and each curve's
@@ -927,7 +1039,8 @@ impl<'a> Smooth<'a> {
     fn along(&self,f: &Followed,w: f64,twist: &Twist) -> Result<V,Unbuilt> {
         match f {
             Followed::Curve {group,ends,uv} => {
-                if w <= 0. { return Ok(ends[0]) }
+                // (a curve shrunk to a point, where its wall pinches: `Smooth::clipped`)
+                if w <= 0. || ends[0] == ends[1] { return Ok(ends[0]) }
                 if w >= 1. { return Ok(ends[1]) }
                 let n = uv.len();
                 let i = ((w*(n+1) as f64).round() as usize).clamp(1,n);
@@ -956,6 +1069,16 @@ impl<'a> Smooth<'a> {
 #[derive(Clone,Debug)]
 enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: usize,x: [f64;2] } }
 
+/// **How a contact curve stands to its sweep's fold** (`Smooth::folding`): wholly where the wall it
+/// sweeps is the boundary (`F″ ≥ 0`), wholly buried past the fold, folded once with the buried
+/// stretch at its end `0` or `1`, or folded more than once.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Folding { Real,Buried,Folded(usize),Mixed }
+
+/// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve
+/// whose fold stands at its root, at the instant the fold enters it, is folded at neither end.
+const FOLD_ROUNDING: f64 = 1e-9;
+
 impl Followed {
     /// The piece walked the other way.
     fn turned(self) -> Followed {
@@ -969,7 +1092,7 @@ impl Followed {
 /// **A run's walls charted over the roll** (`fit::Chart`): a row the run's pieces followed on to the
 /// instant, each walked from the end it shares with the piece before it, and the motion's pose
 /// there; a point the piece's at `w` of the way along it, posed.
-struct Walls<'a,'b> { read: &'b Smooth<'a>,lives: &'b Lives,path: &'b Trajectory,run: Vec<(usize,bool)>,span: [f64;2] }
+struct Walls<'a,'b> { read: &'b Smooth<'a>,lives: &'b Lives,path: &'b Trajectory,run: Vec<(usize,bool)>,fold: Vec<Option<usize>>,span: [f64;2] }
 
 impl super::fit::Chart for Walls<'_,'_> {
     type Row = (Twist,crate::trajectory::Pose,Vec<Followed>);
@@ -977,9 +1100,12 @@ impl super::fit::Chart for Walls<'_,'_> {
         let s = self.span[0]+x*(self.span[1]-self.span[0]);
         let (w,pose) = (Twist::body(self.path.at(s)?),self.path.pose(s)?);
         let m = ((s-self.lives.s0)/self.lives.t*STATIONS as f64).round() as i64;
-        let pieces = self.run.iter().map(|&(p,turn)| {
+        let dw = if self.fold.iter().any(|f| f.is_some()) { super::general::rate(self.path,s)? } else { Twist {omega:[0.;3],v0:[0.;3]} };
+        let pieces = self.run.iter().zip(&self.fold).map(|(&(p,turn),&fold)| {
             let (data,q,j) = self.lives.member(p,m).ok_or_else(|| Unbuilt::failed("a piece of a run not alive over its walls"))?;
             let f = self.read.followed(&data.states[j],q,&w)?;
+            // (a curve folded at an end clipped there, `Smooth::clipped`)
+            let f = match fold { Some(e) => self.read.clipped(f,e,&w,&dw)?,None => f };
             Ok(if turn { f.turned() } else { f })
         }).collect::<Result<Vec<_>,Unbuilt>>()?;
         Ok((w,pose,pieces))
@@ -988,6 +1114,12 @@ impl super::fit::Chart for Walls<'_,'_> {
         Ok(pose.point(self.read.along(&pieces[e],u,w)?))
     }
 }
+
+/// **A part of a run's walls** (`candidates`): pieces of the contact one after another, each clipped
+/// at the end its fold buries (`fold`, `Smooth::clipped`) and tagged with its place in the whole run
+/// (`tags`), over one band of the roll (`span`) of one shape; the whole run's number, and its band.
+#[derive(Clone,Debug)]
+struct Part { run: Vec<(usize,bool)>,fold: Vec<Option<usize>>,tags: Vec<usize>,span: [f64;2],whole: usize,band: usize }
 
 /// How finely one copy's walls are read for the turns they take about the observer's axis
 /// (`candidates`): along the roll, and across each piece.
@@ -1042,7 +1174,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // the contact's paths: its pieces end to end through the roots they share
     let paths = contact_paths(first)?;
     let mut candidates: Vec<Brep> = Vec::new();
-    let mut runs_read: Vec<(Vec<(usize,bool)>,[f64;2])> = Vec::new();
+    let mut runs_read: Vec<Part> = Vec::new();
     let mut taken: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     for line in &paths {
         let n = line.len();
@@ -1085,7 +1217,100 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     return Err(Unbuilt::failed(format!("a piece of the contact within the blank's reach is not followed over its life, at {}",lives.instant(m))))
                 }
                 if crate::debug() && (a,b) != (m0,m1) { eprintln!("smooth: a run's span [{m0}, {m1}] followed over [{a}, {b}]") }
-                runs_read.push((run,[lives.instant(a),lives.instant(b)]));
+                // **each curve clipped at its sweep's fold** (`Smooth::folding`, `general`'s chords
+                // clipped to theirs): read at every station of the span, one way all along it — a
+                // curve folded at an end a run's end there, its neighbour beyond it another run's,
+                // and one buried all along it none
+                // (each piece's at an instant, followed from the station nearest)
+                let shape = |at: f64| -> Result<Vec<Folding>,Unbuilt> {
+                    let m = ((at-lives.s0)/lives.t*STATIONS as f64).round() as i64;
+                    let w = Twist::body(path.at(at)?);
+                    let dw = super::general::rate(path,at)?;
+                    run.iter().map(|&(p,_)| {
+                        if !matches!(first.pieces[p],Held::Curve {..}) { return Ok(Folding::Real) }
+                        let (data,q,j) = lives.member(p,m).ok_or_else(|| Unbuilt::failed("a piece of a run not alive over its walls"))?;
+                        read.folding(&read.followed(&data.states[j],q,&w)?,&w,&dw)
+                    }).collect()
+                };
+                let shapes: Vec<Vec<Folding>> = (a..=b).map(|m| shape(lives.instant(m))).collect::<Result<_,_>>()?;
+                // **the span parted where a fold enters or leaves a curve** (`general`'s walls parted
+                // at its events): each band of one shape from the instant it starts, halved to the
+                // rounding of the roll between the two stations either side, to the instant it ends;
+                // the walls of two bands one sheet across the instant between (`build::banded`)
+                // (the first instant past `x`, whose shape is `here`, of another shape, before `y`)
+                let parted = |here: &Vec<Folding>,mut x: f64,mut y: f64| -> Result<(f64,f64),Unbuilt> {
+                    for _ in 0..80 {
+                        let m = 0.5*(x+y);
+                        if m == x || m == y { break }
+                        if shape(m)? == *here { x = m } else { y = m }
+                    }
+                    Ok((x,y))
+                };
+                let mut bands: Vec<([f64;2],Vec<Folding>)> = Vec::new();
+                let (mut start,mut here) = (lives.instant(a),shapes[0].clone());
+                for m in a..b {
+                    let (mut x,y) = (lives.instant(m),lives.instant(m+1));
+                    // (as often as it changes between the two stations)
+                    while here != shapes[(m+1-a) as usize] {
+                        let (end,next) = parted(&here,x,y)?;
+                        if !(next < y) && shape(next)? == here { break }
+                        bands.push(([start,end],std::mem::replace(&mut here,shape(next)?)));
+                        (start,x) = (next,next);
+                    }
+                }
+                bands.push(([start,lives.instant(b)],here));
+                // (an instant read within the rounding of an event reads either shape, the feet it is
+                // read from warm from what was read before: two bands of one shape either side of a
+                // sliver of another, or of the same, are one)
+                let grain = 1e-6*lives.t/STATIONS as f64;
+                let mut k = 1;
+                while k < bands.len() {
+                    if bands[k].0[1]-bands[k].0[0] <= grain && k+1 < bands.len() && bands[k+1].1 == bands[k-1].1 {
+                        let next = bands.remove(k+1);
+                        bands.remove(k);
+                        bands[k-1].0[1] = next.0[1];
+                    } else if bands[k].1 == bands[k-1].1 || bands[k].0[1]-bands[k].0[0] <= grain {
+                        let this = bands.remove(k);
+                        bands[k-1].0[1] = this.0[1];
+                    } else { k += 1 }
+                }
+                if crate::debug() && bands.len() > 1 {
+                    for (span,shape) in &bands {
+                        let folded: Vec<(usize,Folding)> = shape.iter().enumerate().filter(|x| *x.1 != Folding::Real).map(|(k,&f)| (run[k].0,f)).collect();
+                        eprintln!("smooth: a band of a run's span [{a}, {b}] over [{}, {}]: {folded:?}",span[0],span[1])
+                    }
+                }
+                let whole = runs_read.iter().map(|x| x.whole+1).max().unwrap_or(0);
+                for (band,(span,folding)) in bands.into_iter().enumerate() {
+                    let mut part = Part {run:Vec::new(),fold:Vec::new(),tags:Vec::new(),span,whole,band};
+                    let mut parts: Vec<Part> = Vec::new();
+                    let close = |part: &mut Part,parts: &mut Vec<Part>| if !part.run.is_empty() {
+                        parts.push(Part {run:std::mem::take(&mut part.run),fold:std::mem::take(&mut part.fold),tags:std::mem::take(&mut part.tags),..*part})
+                    };
+                    for (k,&(p,turn)) in run.iter().enumerate() {
+                        let fold = match folding[k] {
+                            Folding::Real => None,
+                            Folding::Folded(e) => Some(e),
+                            Folding::Buried => {
+                                if crate::debug() { eprintln!("smooth: piece {p} buried past its fold over [{}, {}]: left out",span[0],span[1]) }
+                                close(&mut part,&mut parts);
+                                continue
+                            }
+                            Folding::Mixed => return Err(Unbuilt::failed(format!("a contact curve folded more than once, over [{}, {}]: its wall \
+                                not parted there yet",span[0],span[1]))),
+                        };
+                        // (its end walked first, and last)
+                        let first_end = if turn { 1 } else { 0 };
+                        if fold == Some(first_end) { close(&mut part,&mut parts) }
+                        if crate::debug() && fold.is_some() { eprintln!("smooth: piece {p} clipped at its fold, end {fold:?}, over [{}, {}]",span[0],span[1]) }
+                        part.run.push((p,turn));
+                        part.fold.push(fold);
+                        part.tags.push(k);
+                        if fold == Some(1-first_end) { close(&mut part,&mut parts) }
+                    }
+                    close(&mut part,&mut parts);
+                    runs_read.extend(parts);
+                }
             }
             i0 += len;
         }
@@ -1107,24 +1332,30 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
         Held::Curve {group,..} => format!("contact curve on group {group}"),Held::Stretch {chain,..} => format!("contact stretch of chain {chain}") }).collect() };
     let mut turns: Vec<f64> = Vec::new();
     let x_axis = {
-        let probe = Walls {read:&read,lives:&lives,path,run:runs_read[0].0.clone(),span:runs_read[0].1};
+        let first_part = &runs_read[0];
+        let probe = Walls {read:&read,lives:&lives,path,run:first_part.run.clone(),fold:first_part.fold.clone(),span:first_part.span};
         let row = super::fit::Chart::row(&probe,0.5)?;
         let q = sub(super::fit::Chart::point(&probe,&row,0,0.5)?,o);
         let q = sub(q,scale(z,dot(q,z)));
         if norm(q) > 0. { crate::util::space::unit(q) } else { return Ok(None) }
     };
     let y_axis = crate::util::space::cross(z,x_axis);
-    for (run,span) in &runs_read {
-        if crate::debug() { eprintln!("smooth: a run of {} pieces over [{:.6}, {:.6}]: {:?}",run.len(),span[0],span[1],names(run)) }
-        let walls = Walls {read:&read,lives:&lives,path,run:run.clone(),span:*span};
-        let nets = super::fit::fitted(&names(run),&walls,0.25*tol)?;
-        let named = nets.into_iter().zip(names(run)).collect();
-        candidates.push(crate::build::sheets(named).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?);
+    // each run's walls, band by band, one sheet (`build::banded`)
+    let mut bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>> = Vec::new();
+    for (i,part) in runs_read.iter().enumerate() {
+        if crate::debug() { eprintln!("smooth: a run of {} pieces over [{:.6}, {:.6}]: {:?}",part.run.len(),part.span[0],part.span[1],names(&part.run)) }
+        let walls = Walls {read:&read,lives:&lives,path,run:part.run.clone(),fold:part.fold.clone(),span:part.span};
+        let nets = super::fit::fitted(&names(&part.run),&walls,0.25*tol)?;
+        if bands.len() <= part.band { bands.resize(part.band+1,Vec::new()) }
+        bands[part.band].push(nets.into_iter().zip(names(&part.run)).zip(part.tags.iter().copied()).map(|((n,s),t)| (n,s,t)).collect());
+        if runs_read.get(i+1).is_none_or(|next| next.whole != part.whole) {
+            candidates.push(crate::build::banded(std::mem::take(&mut bands)).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?);
+        }
         // (the turns about the observer's axis the run's walls take within the reach)
         let rows: Vec<Result<Vec<f64>,Unbuilt>> = crate::util::par::indices(SPREAD[0]+1,|i| {
             let row = super::fit::Chart::row(&walls,i as f64/SPREAD[0] as f64)?;
             let mut out = Vec::new();
-            for e in 0..run.len() {
+            for e in 0..part.run.len() {
                 for j in 0..=SPREAD[1] {
                     let p = super::fit::Chart::point(&walls,&row,e,j as f64/SPREAD[1] as f64)?;
                     if reach.holds(dot(sub(p,o),z),crate::geom::off_axis(p,o,z)) == Some(true) {
