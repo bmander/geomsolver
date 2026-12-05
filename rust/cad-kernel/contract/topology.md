@@ -755,3 +755,36 @@ Measures read a net's face cut where its normal turns over along a use (its area
 spindle torus's net crossing its axis), and an inverse curve's foot held on a sheet's domain edge —
 the edge standing off its face past it — runs along that edge alone (CADGenBench 246's whole-domain
 face read 6.5e-4 over it).
+
+## A B-rep keeps its own invariants behind Editor: private fields, typed ids, certified shells, cached adjacency, and typed provenance
+
+**Gate:** `topo_invariants::editor_maintains_edge_use_counts_and_closure`,
+`topo_invariants::shells_and_lumps_are_kept_and_invalidated_on_edit`,
+`topo_invariants::cached_adjacency_matches_uses_and_invalidates_on_edit_and_clone`,
+`topo_invariants::typed_ids_index_brep_and_editor_and_keep_tables_separate`,
+`topo_invariants::face_origin_separates_solid_and_face_without_control_chars`,
+`topo_invariants::face_source_history_is_carried_by_booleans_rounds_and_offsets`.
+
+**A B-rep keeps its own invariants** (#1081, `topo`):
+
+- **Private fields behind one writer (`topo::Editor`)**: `Brep`'s tables (`vertices`, `edges`,
+  `faces`, `given`, `shells`, `lumps`, `history`) and the measured tolerances (`Vertex::tol`,
+  `Edge::tol`) are private, read through slice accessors (`vertices()`, `edges()`, `faces()`, …)
+  and typed indexing (`b[v]`, `b[e]`, `b[f]`, `b[s]`). Every mutation goes through `Editor`, which
+  checks index bounds, maintains per-edge `(along, against)` use counts (`edge_use_count`,
+  `is_closed`, `check_topology`), and only ever measures or carries tolerances from geometry —
+  never allowing arbitrary widening to make a check pass.
+- **Typed ids (`VertexId`, `EdgeId`, `FaceId`, `ShellId`)**: newtypes over `u32` separate the four
+  topology tables in every stored link (`Edge::v`, `Coedge::edge`, `EdgeUse::face`, `Shell::faces`,
+  `Lump::{outer, voids}`) and index `Brep` and `Editor` directly.
+- **Certified shells and lumps (`Shell`, `Lump`)**: solids built by `build`, `boolean`, `sew`,
+  `rounds`, `pattern`, and `step_read` carry their certified outward shells and nested voids on the
+  `Brep` itself (`shells()`, `lumps()`), preserved across rigid motions, reflections, affine maps,
+  and compaction, and cleared automatically on any structural `Editor` mutation.
+- **Cached per-edge adjacency (`Brep::uses`, `Brep::edge_uses`, `EdgeUse`)**: computed once on
+  first read in a `OnceLock` and dropped on every structural `Editor` edit and `Clone`, so callers
+  never rebuild an edge-to-face incidence table on every query.
+- **Typed face provenance (`FaceOrigin`, `FaceSource`)**: a face's name is a structured
+  `FaceOrigin { solid, face }` with no `'\u{1}'` control character anywhere, and Booleans, rounds,
+  and offsets carry per-face derivation history (`Brep::history`, `Brep::face_source`) in one
+  channel rather than ad-hoc side tables.

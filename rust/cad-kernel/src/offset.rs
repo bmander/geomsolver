@@ -1140,7 +1140,7 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
     let carried = |why: &str| if reach.opening { Err(KernelError::failed(format!("{why}, and it borders an opening"))) } else {
         carried_sweep(b,fi,s).map(Some).map_err(|m| m.saying(|m| format!("{why}, and carried between its moved copies, {m}")))
     };
-    match f.surface {
+    let built = match f.surface {
         Surface::Plane(fr) => {
             let normal = scale(fr.z,if f.reversed { -1. } else { 1. });
             match f.loops.iter().map(|l| plane_loop(b,l,normal)).collect::<Result<Vec<_>,_>>() {
@@ -1163,7 +1163,23 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
         // sheet's own parameters
         Surface::BSpline(..) | Surface::Offset(..) => carried("a sheet's offset has no closed form"),
         _ => Err(KernelError::failed(format!("a {} has no offset in closed form",f.surface.kind()))),
-    }.map_err(refuse)
+    }.map_err(refuse)?;
+    let Some(mut swept) = built else { return Ok(None) };
+    if swept.history().is_empty() {
+        let src = FaceId::new(fi);
+        let kind = f.surface.kind();
+        let history: Vec<FaceSource> = swept.faces().iter().map(|sf| {
+            if sf.name == "far" { FaceSource::Offset {face:src,reversed:true} }
+            else if sf.name == "near" { FaceSource::Offset {face:src,reversed:false} }
+            else if !matches!(f.surface,Surface::Plane(_)) && sf.surface.kind() == kind {
+                FaceSource::Offset {face:src,reversed:sf.reversed != f.reversed}
+            } else { FaceSource::Generated {parents:vec![src]} }
+        }).collect();
+        let mut ed = swept.edit();
+        ed.set_history(history);
+        swept = ed.finish();
+    }
+    Ok(Some(swept))
 }
 
 /// **An extrusion's face swept along its normal**: a curve `c(u)` swept along a line `z`,

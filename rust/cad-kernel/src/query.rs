@@ -3038,7 +3038,7 @@ fn triangle_distance2(p: V,t: &[V;3]) -> f64 {
 pub struct Nesting { pub shells: Vec<Vec<FaceId>>,pub outward: Vec<bool>,pub about: Vec<Option<usize>> }
 
 impl Nesting {
-    /// Convert this verified nesting into certified [`topo::Shell`] and [`topo::Lump`] tables.
+    /// Convert this verified nesting into certified [`crate::topo::Shell`] and [`crate::topo::Lump`] tables.
     pub fn into_shells_lumps(self) -> (Vec<crate::topo::Shell>,Vec<crate::topo::Lump>) {
         let lumps = (0..self.shells.len()).filter(|&x| self.outward[x]).map(|x| crate::topo::Lump {
             outer:ShellId::new(x),
