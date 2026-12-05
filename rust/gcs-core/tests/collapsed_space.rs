@@ -2,7 +2,8 @@
 //! `parallel` written across views lower to `Perpendicular3` and `Parallel3`, whose rows read the
 //! two lines' unit directions — `â·b̂` and `(â × b̂)·e_k` — so, like the words in a view (#479),
 //! they hold at a line whose ends are together whatever the other line, and so does a point on a
-//! line in space and a line along a plane's normal.  Which lines a row reads so was a hand list
+//! line in space, a line along a plane's normal and a line touching a round at a point of it
+//! across planes (`TangentCircleAt3`, #521).  Which lines a row reads so was a hand list
 //! that named the words in a view only, and such a figure was reported solved; the list is now
 //! exhaustive over the kinds (`Constraint::direction_lines`), and the solve fails `COLLAPSED`,
 //! the relations named (`Diagnosis::collapsed`).
@@ -93,6 +94,17 @@ fn a_line_held_at_a_point_is_not_tangent_in_space() {
     let mut e = read(control);
     let r = solve(&mut e.sketch, SolveOpts::default());
     assert!(r.success, "{r:?}");
+    // what was solved is the tangency: the line keeps its length, runs square to the radius at
+    // `p` and lies in the circle's plane, `std.side`, whose normal is `x`
+    let at = |n: &str| e.sketch.world_point(e.map.ent_named(n).unwrap().i());
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (d, r) = (sub(at("la.p2"), at("la.p1")), sub(at("p"), at("c")));
+    let (len, rad) = (dot(d, d).sqrt(), dot(r, r).sqrt());
+    assert!((len - 10.0).abs() <= 1e-9, "the line is {len} long");
+    assert!((rad - 5.0).abs() <= 1e-9, "the radius is {rad}");
+    assert!((dot(r, d) / (rad * len)).abs() <= 1e-9, "not square to the radius: {r:?} {d:?}");
+    assert!((d[0] / len).abs() <= 1e-9, "not in the circle's plane: {d:?}");
     let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
     assert!(d.collapsed.is_empty(), "{d:?}");
 }
