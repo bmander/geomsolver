@@ -2583,7 +2583,43 @@ written as STEP in 1.6 s on four cores, 12.7 MB (29 s and 108 MB before membersh
 side by its nearest feature and the sheets were charted by slices on sites halved where they miss;
 278 s trimming the thirty copies at once, nearly all of it membership over the thirty-turn roll);
 `a_tooth_spaces_sheets_are_charted_by_slices_on_sites_halved_where_they_miss` holds its tooth
-space's five sheets to some 3 000 poles. **A
+space's five sheets to some 3 000 poles.
+**A smooth tool cutting a blank under a motion that comes back to itself turned
+(`brep::swept::smooth`, the smooth road, #1068):** asked by `closed::k2` where every other road
+refuses a curved tool (`Unbuilt::Curved`): a tool with a face no plane, a motion periodic up to a
+turn about the observer's axis (`smooth::periodic`), and a blank seen from that turn. The tool is
+read as smooth groups of faces and the chains of its sharp edges between them (`Smooth::read`); its
+contact at an instant is curves on the groups and stretches of the chains, each root of a group's
+`n · v` on a chain the end of one curve and one stretch; tracked over the roll (`Lives`), a period
+on each piece is the one a turn along the tool. Each run of pieces is cut where the contact changes
+shape — a fold entering a curve, or the pieces' adjacency changing (`Shape {fold, joined}`) — into
+bands, a curve's wall clipped at its fold and the band past it left out where it is buried
+(`Folding`), and each piece's wall fitted alone; two walls that share an edge or a corner are given
+their rail, their touches, and their crossing beside the rail (`smooth::apart`, through `general`'s
+`beside_rails`). **A branch runs on to the corner both walls share where it is born there**
+(`general::ended_at_corners`): the swallowtail's crossing is born at the corner where a fold enters
+a curve beside its neighbour's root, and the march stops short of it by its last step, not by the
+tolerance — an end is carried to a shared corner within its meeting's reach of the line the end runs
+along, ahead of it, within a sixty-fourth of the branch. **The latent plug** (`closed::plug_cut`):
+the walls of five neighbouring copies (`PLUGGED` either side) are trimmed within the ring as a plug
+(`trim::Trim::plug`: the reach's own pieces held only where the sweep holds them at every point
+read), the shells their kept pieces close kept (`closed_shells`), one of them (`first_shell`) turned
+into the turn's `count` copies, and those cut from the blank at once and judged against the whole
+sweep's membership: a shell two copies, or less than one, is refused there. **A piece proved off the
+boundary at a point of it, nearer the boundary than a witness stands, is off it** (`trim::trim`'s
+`sided`): the proof (`Swept::beyond`, or inside an end pose) is sound at any bar, a hair's reading
+is not where another wall stands nearer than the hair (the spiroid's flank wall past its crossing
+with its neighbour's, 0.006 from it, read as the boundary a hair of 0.04 to either side at every
+point but the one proved inside the sweep); where the proved point stands clear of the boundary by
+`CLEAR` hairs the piece is a witness, as before, and its missing meeting completed. brep-bench's
+`spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
+cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
+the only other build), the same solid within 1e-10 whether the worm's faces are parted every half
+turn from one turn or another, in 37 s with its STEP (74 MB) through the bench's runner on four
+cores. Gate: `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow tier, about 100 s); the contact read and tracked:
+`swept_smooth::a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root` and
+`…_comes_back_a_turn_along_after_a_period`. **A
 ring's fold pair born partway**
 (`brep::swept::rings`): a pair narrower than its band read by its least `s''` along the band, on the
 curve's own branch; the roll cut where the contact changes shape (`rings::changes`), each stretch

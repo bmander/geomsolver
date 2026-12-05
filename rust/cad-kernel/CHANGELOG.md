@@ -8,6 +8,23 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A smooth tool cutting a blank under a motion that comes back to itself turned is built**
+  (`swept::smooth`, the smooth road, asked by `closed::k2` where every other road refuses a curved
+  tool): brep-bench's spiroid — a tapered worm (`build::tapered`) hobbing a cone-faced face gear of
+  30 teeth through `sweeps::cut_from` — 365 faces, its volume cadrs's within 1.7e-8, in 37 s with its
+  STEP on four cores. Its walls are trimmed as a latent plug of five neighbouring tooth spaces, one
+  closed shell of it turned into the 30 copies and those cut from the blank at once. Along the way:
+  - **a branch runs on to the corner both walls share where it is born there**, read along the line
+    its end runs on (`general::ended_at_corners`): a march stops short of the corner by its last step,
+    not by the tolerance, and the same worm cut at its ends a rounding apart closed no shell;
+  - **a piece of a trim proved off the sweep's boundary at a point of it nearer than a witness stands
+    is off it** (`trim::trim`): a hair's reading misreads a wall where another stands nearer than
+    the hair;
+  - **a metered arrangement traces its meetings on every core** (`boolean`'s `meetings`), in order
+    only where its budget stops it: under `cut_from`'s budget they were traced on one core;
+  - **a vertex farther from a meeting's box than any reach is not on it** (`boolean`'s `points_on`):
+    a blank cut by thirty copies at once inverted every copy's crossings onto each meeting.
+
 - **A helical rack's tooth hobbing a gear is built by the general road** (brep-bench's minimal case
   of the spiroid's: a leaned straight tooth carried along the rack as the blank turns under it). Cut
   from a blank seen from a turn under a motion keeping every point's height along its axis

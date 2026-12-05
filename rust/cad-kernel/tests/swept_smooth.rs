@@ -17,9 +17,12 @@ fn polygon(pts: &[V]) -> Profile {
 
 /// The spiroid's worm: a trapezoidal section (20° flanks) screwed along the 5° cone about the line
 /// through `(0, 30, 6)` along `x`, a turn a radian of rise, cut off at `x = 0` and `x = 52`.
-fn thread() -> Brep {
+fn thread() -> Brep { thread_over(-3.5,55.5) }
+
+/// The same worm screwed from its section at the turn `s0` (where it stands at `x = s0`) to `s1`:
+/// each of its faces parted every half turn from `s0`.
+fn thread_over(s0: f64,s1: f64) -> Brep {
     let (t5,t20) = (5f64.to_radians().tan(),20f64.to_radians().tan());
-    let (s0,s1) = (-3.5,55.5);
     let corner = |r0: f64,x: f64| { let (x,r) = (x+s0,r0+(x+s0)*t5); [x,30.+r*f64::cos(s0),6.+r*f64::sin(s0)] };
     let (xa,xb) = (FRAC_PI_2+2.5*t20,FRAC_PI_2-2.5*t20);
     let p = polygon(&[corner(3.5,-xa),corner(8.5,-xb),corner(8.5,xb),corner(3.5,xa)]);
@@ -123,4 +126,32 @@ fn a_smooth_tools_contact_comes_back_a_turn_along_after_a_period() {
         }
     }
     assert!(middle > 30,"{middle} pieces in the middle");
+}
+
+/// **The spiroid's face gear is hobbed whole, however its worm's faces are parted** (#1068, the
+/// smooth road and its latent plug through `sweeps::cut_from`): the ring between radii 40 and 52
+/// whose face is a cone falling 1.4 across it, cut by the worm turning 30 times as the gear turns
+/// once, built and judged — its 30 tooth spaces, 365 faces — with the worm screwed from its section
+/// at two turns a radian and more apart, each face of it parted every half turn from there, so its
+/// pieces of contact, their walls and the crossings between them are fitted differently: the same
+/// solid, its volume within 1e-10 of the other's, and within 1e-7 of cadrs's (19123.820876361762,
+/// brep-bench's `swept/spiroid-face-gear-hobbed-by-its-worm`, which no third kernel has built).
+/// The first was refused before a crossing's end was read along the way it runs
+/// (`general::ended_at_corners`), its march 1.3e-5 short of its walls' shared corner.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 100 s: the spiroid hobbed whole twice")]
+fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
+    use cad_kernel::build::revolve;
+    let quad = polygon(&[[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]]);
+    let ring = revolve(&quad,[0.;3],[0.,0.,1.],TAU).unwrap();
+    let tol = cad_kernel::geom::tolerance(ring.size());
+    let mut volumes = Vec::new();
+    for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.)] {
+        let cut = cad_kernel::sweeps::cut_from(&ring,&thread_over(s0,s1),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
+            .unwrap_or_else(|e| panic!("the worm screwed from {s0}: {e:?}"));
+        assert_eq!(cut.faces.len(),365,"the worm screwed from {s0}");
+        volumes.push(cad_kernel::props::volume(&cut));
+    }
+    assert!((volumes[0]-volumes[1]).abs() <= 1e-10*volumes[0],"{volumes:?}");
+    assert!((volumes[0]/19123.820876361762-1.).abs() <= 1e-7,"{volumes:?}");
 }
