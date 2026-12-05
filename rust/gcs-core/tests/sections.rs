@@ -354,7 +354,7 @@ single := solid({ p | some s2: p in Ring(whole, std.y, std.front, rail, s: s2).f
          "the ruled bottle");
     near(volume(&e, "smooth"), volume(&e, "single"), 1e-9, "the smooth bottle, cut or whole");
     let x = exact(&e, "ruled");
-    let walls: Vec<_> = x.brep.faces().iter().filter(|f| f.name == "ruled.k").collect();
+    let walls: Vec<_> = x.brep.faces().iter().filter(|f| f.name.joined() == "ruled.k").collect();
     assert_eq!(walls.len(), 2, "a wall a link: {:?}",
                x.brep.faces().iter().map(|f| &f.name).collect::<Vec<_>>());
     assert!(walls.iter().all(|f| f.surface.kind() == "cone"),
@@ -376,7 +376,7 @@ fn a_loft_with_no_guide_is_its_prismatoids() {
          "the squares");
     let x = exact(&e, "body");
     // a wall a link for each of the section's four edges, the section between an edge
-    let walls = x.brep.faces().iter().filter(|f| f.name != "body.start" && f.name != "body.end");
+    let walls = x.brep.faces().iter().filter(|f| f.name.joined() != "body.start" && f.name.joined() != "body.end");
     assert_eq!(walls.count(), 8, "{:?}", x.brep.faces().iter().map(|f| &f.name).collect::<Vec<_>>());
 }
 
@@ -406,7 +406,7 @@ fn a_smooth_loft_meets_the_faces_at_its_ends() {
     })).sum();
     near(volume(&e, "bottle"), want, 1e-9, "the bottle");
     let x = exact(&e, "bottle");
-    let face = |name: &str| &x.brep.faces().iter().find(|f| f.name == name)
+    let face = |name: &str| &x.brep.faces().iter().find(|f| f.name.joined() == name)
         .unwrap_or_else(|| panic!("no `{name}`")).surface;
     // at the base, square to the cap
     let base = brep_point(&x, [30.0, 0.0, 0.0]);
@@ -417,7 +417,7 @@ fn a_smooth_loft_meets_the_faces_at_its_ends() {
     let n = exact(&e, "neck");
     let top = brep_point(&x, [12.0, 0.0, 90.0]);
     let names: Vec<String> = n.brep.faces().iter().map(|f| f.name.joined()).collect();
-    let cone = n.brep.faces().iter().find(|f| f.name == "neck.slope")
+    let cone = n.brep.faces().iter().find(|f| f.name.joined() == "neck.slope")
         .unwrap_or_else(|| panic!("no `neck.slope` in {names:?}"));
     let a = normal(face("bottle.k"), top);
     let b = normal(&cone.surface, brep_point(&n, [12.0, 0.0, 90.0]));
