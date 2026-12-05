@@ -42,7 +42,7 @@ fn a_spring_is_a_ball_carried_along_a_helix() {
     // its faces are the tube and the two half balls, each the ball's face that made it
     let kinds: Vec<_> = b.faces().iter().map(|f| f.surface.kind()).collect();
     assert_eq!(kinds.iter().filter(|k| **k == "sphere").count(), 2, "{kinds:?}");
-    assert!(b.faces().iter().all(|f| gcs_core::brep::recipe::named_parts(&f.name).1 == "meridian"),
+    assert!(b.faces().iter().all(|f| f.name.parts().1 == "meridian"),
             "{:?}", b.faces().iter().map(|f| &f.name).collect::<Vec<_>>());
 }
 

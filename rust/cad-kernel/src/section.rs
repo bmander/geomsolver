@@ -107,8 +107,7 @@ impl Sectioned {
     pub fn of_boundary(b: &crate::topo::Brep) -> Result<Sectioned,KernelError> {
         use super::geom::{Curve,Surface};
         use super::planar::Seg;
-        use crate::topo::{joined,named_parts};
-        use crate::topo::{unwrap,EdgeCurve};
+        use crate::topo::{unwrap,EdgeCurve,FaceOrigin};
         let tol = super::geom::tolerance(b.size());
         let frame = b.faces().iter().find_map(|f| match &f.surface {
             Surface::Cylinder(fr,..) | Surface::Cone(fr,..) | Surface::Sphere(fr,..) | Surface::Torus(fr,..) | Surface::Revolution(fr,..) => Some(*fr),
@@ -122,9 +121,9 @@ impl Sectioned {
         // line's point along its own direction), the line (none for a plane's line across the
         // half-plane, read in the section's own `(s, z)`), whether it is a whole turn, and its name
         let mut parts: Vec<Part> = Vec::new();
-        let mut names: Vec<String> = Vec::new();
+        let mut names: Vec<FaceOrigin> = Vec::new();
         for (fi,f) in b.faces().iter().enumerate() {
-            let named = joined(&f.name);
+            let named = f.name.joined();
             // the face's parameters over its loops, each loop unwrapped along itself
             let mut span = [[f64::INFINITY,f64::NEG_INFINITY];2];
             for l in &f.loops {
@@ -221,7 +220,7 @@ impl Sectioned {
             names.push(f.name.clone());
         }
         if parts.len() >= 1 << 10 { return Err(KernelError::failed("its faces are too many to tag")) }
-        let faces: Vec<(String,String)> = names.iter().map(|name| { let (key,face) = named_parts(name); (key.to_string(),face.to_string()) }).collect();
+        let faces: Vec<(String,String)> = names.iter().map(|name| { let (key,face) = name.parts(); (key.to_string(),face.to_string()) }).collect();
         let coaxial = parts.iter().all(|p| p.whole && p.line.is_some_and(|(o,_)| on_line(o,origin)));
         if !coaxial {
             // a face about the first line read in its own `(s, z)`, carried by no chart

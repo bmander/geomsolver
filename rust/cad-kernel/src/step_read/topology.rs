@@ -1027,7 +1027,7 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
     let p = periods[k]?;
     if wb.k != k || (wa.turn+wb.turn).abs() > 1e-6*p { return None }
     let b = st.b;
-    let f = Face {surface:s.clone(),reversed,loops:vec![],name:String::new()};
+    let f = Face {surface:s.clone(),reversed,loops:vec![],name:Default::default()};
     // each loop's vertices, where its uses start, at their parameters on its walk
     let starts = |l: &[Coedge],u: &[(usize,bool)]| -> Vec<(usize,VertexId,Uv)> {
         l.iter().zip(u).enumerate().map(|(i,(c,&(e,rev)))| (i,b.edges()[e].v[rev as usize],b.uv_ends(&f,c)[0])).collect()
@@ -1325,7 +1325,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
     } else if poles.is_empty() && laid.is_empty() && matches!(s,Surface::Sphere(..)) {
         // a sphere's face whose every loop turns as a hole does (a ball less a cap, written with no
         // seam): the whole sphere its outer loop, both poles laid
-        let g = Face {surface:s.clone(),reversed,loops:loops.clone(),name:String::new()};
+        let g = Face {surface:s.clone(),reversed,loops:loops.clone(),name:Default::default()};
         if loops.iter().all(|l| (b.loop_area(&g,l) > 0.) == reversed) {
             let p = s.point([0.,std::f64::consts::FRAC_PI_2]);
             if let Some(x) = whole_sphere(s,p,LAID-1,None,reversed,&w.name,st.within) {
@@ -1336,7 +1336,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
             }
         }
     }
-    let mut f = Face {surface:s.clone(),reversed,loops,name:w.name.clone()};
+    let mut f = Face {surface:s.clone(),reversed,loops,name:w.name.clone().into()};
     // (on a closed sheet rolled out, the face read on the window of the sheet its loops lie in,
     // which has no period)
     let periods = match st.rolled.get(&w.surface) {
@@ -1484,7 +1484,7 @@ fn whole_torus(s: &Surface,p: V,v: u32,reversed: bool,name: &str) -> Built {
     let mut l = vec![Coedge {edge:EdgeId(LAID),reversed:false,pcurve:line(a,bu)},Coedge {edge:EdgeId(LAID-1),reversed:false,pcurve:line(bu,c)},
         Coedge {edge:EdgeId(LAID),reversed:true,pcurve:line(d,c)},Coedge {edge:EdgeId(LAID-1),reversed:true,pcurve:line(a,d)}];
     if reversed { l = reverse_loop(l); }
-    Built {face:Face {surface:s.clone(),reversed,loops:vec![l],name:name.to_string()},laid,poles:Vec::new(),cuts:Vec::new(),names:Vec::new()}
+    Built {face:Face {surface:s.clone(),reversed,loops:vec![l],name:name.into()},laid,poles:Vec::new(),cuts:Vec::new(),names:Vec::new()}
 }
 
 /// **A whole sphere**, bounded by the vertex at one of its poles alone (Open CASCADE writes one
@@ -1508,7 +1508,7 @@ fn whole_sphere(s: &Surface,p: V,v: u32,other: Option<u32>,reversed: bool,name: 
     let mut l = vec![Coedge {edge:EdgeId(LAID),reversed:false,pcurve:side(TAU)},Coedge {edge:EdgeId(LAID),reversed:true,pcurve:side(0.)}];
     if reversed { l = reverse_loop(l); }
     let poles = if other.is_some() { vec![] } else { vec![far_point] };
-    Some(Built {face:Face {surface:s.clone(),reversed,loops:vec![l],name:name.to_string()},laid:vec![edge],poles,cuts:Vec::new(),names:Vec::new()})
+    Some(Built {face:Face {surface:s.clone(),reversed,loops:vec![l],name:name.into()},laid:vec![edge],poles,cuts:Vec::new(),names:Vec::new()})
 }
 
 /// **A whole closed spline sheet**, bounded by the vertices at its poles alone (a net closed round
@@ -1551,7 +1551,7 @@ fn whole_sheet(s: &Surface,lone: &[u32],b: &Brep,reversed: bool,name: &str,withi
         let mut l = if c == 0 { vec![Coedge {edge:EdgeId(LAID),reversed:false,pcurve:line(c1)},Coedge {edge:EdgeId(LAID),reversed:true,pcurve:line(c0)}] }
             else { vec![Coedge {edge:EdgeId(LAID),reversed:false,pcurve:line(c0)},Coedge {edge:EdgeId(LAID),reversed:true,pcurve:line(c1)}] };
         if reversed { l = reverse_loop(l); }
-        return Some(Built {face:Face {surface:s.clone(),reversed,loops:vec![l],name:name.to_string()},laid:vec![edge],poles,cuts:Vec::new(),names:Vec::new()})
+        return Some(Built {face:Face {surface:s.clone(),reversed,loops:vec![l],name:name.into()},laid:vec![edge],poles,cuts:Vec::new(),names:Vec::new()})
     }
     None
 }

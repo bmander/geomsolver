@@ -18,9 +18,11 @@ use crate::util::space::{add,distance,dot,norm,normalised,scale,segment_distance
 
 mod editor;
 mod id;
+mod provenance;
 mod shell;
 pub use editor::Editor;
 pub use id::{EdgeId,FaceId,ShellId,VertexId};
+pub use provenance::{FaceOrigin,FaceSource};
 pub use shell::{Lump,Shell};
 
 /// A point of the boundary, and the tolerance it was built to (#735 A3): the farthest any point
@@ -468,9 +470,9 @@ pub fn reverse_loop(l: Vec<Coedge>) -> Vec<Coedge> {
     l.into_iter().rev().map(|c| Coedge {reversed:!c.reversed,..c}).collect()
 }
 
-/// A face: a surface, which side is material, and its loops (the first outer).
+/// A face: a surface, which side is material, its loops (the first outer), and its structured origin.
 #[derive(Clone,Debug)]
-pub struct Face { pub surface: Surface,pub reversed: bool,pub loops: Vec<Vec<Coedge>>,pub name: String }
+pub struct Face { pub surface: Surface,pub reversed: bool,pub loops: Vec<Vec<Coedge>>,pub name: FaceOrigin }
 
 impl Face {
     /// The face's outward normal at `p` (on its surface, or near it): its surface's, turned where
@@ -516,6 +518,7 @@ pub struct Brep {
     given: Vec<Given>,
     shells: Vec<Shell>,
     lumps: Vec<Lump>,
+    history: Vec<FaceSource>,
     uses: std::sync::OnceLock<Vec<Vec<EdgeUse>>>,
 }
 
@@ -528,6 +531,7 @@ impl Clone for Brep {
             given:self.given.clone(),
             shells:self.shells.clone(),
             lumps:self.lumps.clone(),
+            history:self.history.clone(),
             uses:std::sync::OnceLock::new(),
         }
     }
@@ -542,6 +546,7 @@ impl std::fmt::Debug for Brep {
             .field("given",&self.given)
             .field("shells",&self.shells)
             .field("lumps",&self.lumps)
+            .field("history",&self.history)
             .finish()
     }
 }
@@ -580,6 +585,11 @@ impl Brep {
     pub fn shells(&self) -> &[Shell] { &self.shells }
     /// The certified solid lumps of this boundary (empty when not certified).
     pub fn lumps(&self) -> &[Lump] { &self.lumps }
+    /// Per-face derivation history from the operation that produced this boundary (empty when none
+    /// was recorded, or one entry per face matching `faces()`).
+    pub fn history(&self) -> &[FaceSource] { &self.history }
+    /// Derivation source of face `id`, if history was recorded.
+    #[inline] pub fn face_source(&self,id: FaceId) -> Option<&FaceSource> { self.history.get(id.index()) }
     /// Look up vertex `id`.
     #[inline] pub fn vertex(&self,id: VertexId) -> &Vertex { &self.vertices[id.index()] }
     /// Look up edge `id`.
@@ -600,8 +610,8 @@ impl Brep {
     pub fn connected_shells(&self) -> Vec<Vec<FaceId>> { shell::connected_shells(self) }
     /// Drop cached per-edge adjacency (called by [`Editor`] whenever edges or loops change).
     pub(super) fn invalidate_uses(&mut self) { self.uses.take(); }
-    /// Update each face's name in place without altering topology or geometry.
-    pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut String)) {
+    /// Update each face's origin in place without altering topology or geometry.
+    pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut FaceOrigin)) {
         for (i,face) in self.faces.iter_mut().enumerate() { f(FaceId::new(i),&mut face.name); }
     }
     /// A boundary holding only the faces listed in `faces` (in that order), compacted to the edges
@@ -615,12 +625,15 @@ impl Brep {
         let (edge_at,vertex_at) = (at(&used),at(&held));
         let vertices = self.vertices.iter().zip(&held).filter(|x| *x.1).map(|(v,_)| *v).collect();
         let edges = self.edges.iter().zip(&used).filter(|x| *x.1).map(|(e,_)| Edge {v:e.v.map(|v| VertexId(vertex_at[v.index()])),..e.clone()}).collect();
-        let faces = faces.iter().map(|&f| {
+        let kept_faces = faces.iter().map(|&f| {
             let mut f = self.faces[f.index()].clone();
             for c in f.loops.iter_mut().flatten() { c.edge = EdgeId(edge_at[c.edge.index()]); }
             f
         }).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),uses:std::sync::OnceLock::new()}
+        let history = if self.history.len() == self.faces.len() {
+            faces.iter().map(|&f| self.history[f.index()].clone()).collect()
+        } else { Vec::new() };
+        Brep {vertices,edges,faces:kept_faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history,uses:std::sync::OnceLock::new()}
     }
     /// A boundary holding only the faces matching `keep`, compacted to the edges and vertices they
     /// use (keeping any known meetings).
@@ -891,7 +904,7 @@ impl Brep {
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
         let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| VertexId(vertex_at[v.index()])),..e}).collect();
         for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = EdgeId(edge_at[c.edge.index()]); }
-        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,uses:std::sync::OnceLock::new()}
+        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,history:self.history,uses:std::sync::OnceLock::new()}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each
@@ -1008,8 +1021,8 @@ impl Brep {
                                     },[cv.point(e.t[0]),cv.point(e.t[1])]),
                                     EdgeCurve::Degenerate => (String::new(),[[0.;3];2]),
                                 };
-                                let users: Vec<(usize,&str)> = self.faces.iter().enumerate().filter(|(_,g)| g.loops.iter().flatten().any(|y| y.edge == x.edge))
-                                    .map(|(gi,g)| (gi,g.name.as_str())).collect();
+                                let users: Vec<(usize,String)> = self.faces.iter().enumerate().filter(|(_,g)| g.loops.iter().flatten().any(|y| y.edge == x.edge))
+                                    .map(|(gi,g)| (gi,g.name.joined())).collect();
                                 eprintln!("topo:   edge {} {what} over {:?}, its ends {:?}, its pcurve {:?}, used by {users:?}",x.edge,e.t,ends,x.pcurve);
                             }
                         }
@@ -1443,25 +1456,3 @@ fn rerun(pc: &Curve,phi: &UvMap,[al,be]: [f64;2]) -> Curve {
         other => Curve::Affine(Arc::new(MappedCurve::new(Affine::IDENTITY,other,[1./r0,-r1/r0]))),
     }
 }
-
-/// Between a face's solid and its own name while a recipe is built (`build`, `meridian`,
-/// `solid::exact`): the solid half keyed as `document::operand_primitives` keys it, the face half
-/// as its primitive names it (`pocket` and `near`). A placement renames the solid half and leaves
-/// the face half alone, and neither half may hold it.
-pub(crate) const NAMED: char = '\u{1}';
-
-/// The key of a face's solid and its own name, as a recipe's build names it (`NAMED`): the whole
-/// name and nothing where it was not built so.
-pub fn named_parts(name: &str) -> (&str,&str) { name.split_once(NAMED).unwrap_or((name,"")) }
-
-/// A face's name as a build named it in two halves (`NAMED`), the two joined by a dot: the name
-/// every reader of a B-rep's faces knows it by (`mill.bottom`).
-pub fn joined(name: &str) -> String {
-    match named_parts(name) {
-        (of,"") => of.to_string(),
-        (of,face) => format!("{of}.{face}"),
-    }
-}
-
-/// A face's name under its solid's key (`NAMED`), the inverse of `named_parts`.
-pub fn name_under(key: &str,face: &str) -> String { format!("{key}{NAMED}{face}") }

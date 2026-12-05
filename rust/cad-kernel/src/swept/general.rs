@@ -1966,7 +1966,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
         }
         let name = match bearer.of { Bears::Edge(e) => format!("edge {e} over [{:.4}, {:.4}]",st.span[0],st.span[1]),
             Bears::Face {face,..} => format!("face {face} over [{:.4}, {:.4}]",st.span[0],st.span[1]) };
-        out.face(Face {surface:surface.clone(),reversed:false,loops:vec![l],name});
+        out.face(Face {surface:surface.clone(),reversed:false,loops:vec![l],name:name.into()});
     }
     if let Some(Surface::Cylinder(frame,_)) = &cylinder { on_cylinder(&mut out,sheet,frame) }
     Ok(out.finish())

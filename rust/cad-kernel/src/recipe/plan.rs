@@ -616,33 +616,42 @@ impl<'r> Plan<'r> {
         let tool_key = self.of.get(&tool_id).map_or(String::new(),|n| n.name.clone());
         let mut tool = tool.clone();
         tool.rename_faces(|_,name| {
-            let (of,face) = super::named_parts(name);
-            if of == tool_key { *name = super::name_under(&key,if face.is_empty() { of } else { face }); }
+            let (of,face) = name.parts();
+            if of == tool_key {
+                let own = if face.is_empty() { of.to_string() } else { face.to_string() };
+                *name = crate::topo::FaceOrigin::under(key.clone(),own);
+            }
         });
         tool
     }
 
-    /// `b`, built for node `n`, its faces named by `n` (`NAMED`): a primitive's by the node's name,
-    /// a placement's copies by the placement and the route to the primitive in its source, a
-    /// sweep's by the sweep and its tool's face — the walk `solid::document::operand_primitives`
-    /// makes over the solids, made over the nodes, so the names are `solid::exact`'s.
+    /// `b`, built for node `n`, its faces named by `n` ([`crate::topo::FaceOrigin`]): a primitive's
+    /// by the node's name, a placement's copies by the placement and the route to the primitive in
+    /// its source, a sweep's by the sweep and its tool's face — the walk
+    /// `solid::document::operand_primitives` makes over the solids, made over the nodes, so the
+    /// names are `solid::exact`'s.
     fn name(&self,n: &Named,mut b: Brep) -> Brep {
         match &n.node {
             Node::Lowered(_) | Node::Body(_) => {}
             Node::Placed {source,..} => {
                 let source = self.routes.get(source).map(|(_,p)| p);
                 b.rename_faces(|_,name| {
-                    let (of,face) = super::named_parts(name);
+                    let (of,face) = name.parts();
                     let path = source.and_then(|p| p.get(of)).map_or(of,String::as_str);
-                    *name = super::name_under(&super::placed_name(&n.name,path),face);
+                    *name = crate::topo::FaceOrigin::under(super::placed_name(&n.name,path),face);
                 });
             }
             Node::Swept(_) => b.rename_faces(|_,name| {
-                let (of,face) = super::named_parts(name);
-                let face = if face.is_empty() { of.to_string() } else { face.to_string() };
-                if super::named_parts(name).0 != n.name { *name = super::name_under(&n.name,&face); }
+                let (of,face) = name.parts();
+                if of != n.name {
+                    let own = if face.is_empty() { of.to_string() } else { face.to_string() };
+                    *name = crate::topo::FaceOrigin::under(n.name.clone(),own);
+                }
             }),
-            _ => b.rename_faces(|_,name| *name = super::name_under(&n.name,name)),
+            _ => b.rename_faces(|_,name| {
+                let face = name.joined();
+                *name = crate::topo::FaceOrigin::under(n.name.clone(),face);
+            }),
         }
         b
     }

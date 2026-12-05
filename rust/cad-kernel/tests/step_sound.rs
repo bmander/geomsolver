@@ -228,7 +228,7 @@ fn sheet(pts: &[V],tol: f64) -> Brep {
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p:al,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%n]]);
         Coedge {edge:e,reversed:false,pcurve:Pcurve::Line {a:[a[0],a[1]],b:[z[0],z[1]]}}
     }).collect();
-    b.face(Face {surface:Surface::Plane(Frame::new([0.;3],UP,[1.,0.,0.])),reversed:false,loops:vec![uses],name:String::new()});
+    b.face(Face {surface:Surface::Plane(Frame::new([0.;3],UP,[1.,0.,0.])),reversed:false,loops:vec![uses],name:Default::default()});
     b.measure_tolerances();
     b.finish()
 }
@@ -275,7 +275,7 @@ fn band(turns: f64,pitch: f64,width: f64) -> Brep {
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%4]]);
         Coedge {edge:e,reversed:false,pcurve:Pcurve::Line {a,b:z}}
     }).collect();
-    b.face(Face {surface:Surface::Cylinder(Frame::new([0.;3],UP,[1.,0.,0.]),2.),reversed:false,loops:vec![uses],name:String::new()});
+    b.face(Face {surface:Surface::Cylinder(Frame::new([0.;3],UP,[1.,0.,0.]),2.),reversed:false,loops:vec![uses],name:Default::default()});
     b.finish()
 }
 
@@ -309,7 +309,7 @@ fn on_cylinder(at: &[[f64;2]],seam: bool) -> Brep {
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%n]]);
         uses.push(Coedge {edge:e,reversed:false,pcurve:Pcurve::Line {a,b:z}});
     }
-    b.face(Face {surface:Surface::Cylinder(Frame::new([0.;3],UP,[1.,0.,0.]),2.),reversed:false,loops:vec![uses],name:String::new()});
+    b.face(Face {surface:Surface::Cylinder(Frame::new([0.;3],UP,[1.,0.,0.]),2.),reversed:false,loops:vec![uses],name:Default::default()});
     b.finish()
 }
 
@@ -346,7 +346,7 @@ fn a_use_leaping_a_period_is_refused() {
         Coedge {edge:e2,reversed:true,pcurve:Pcurve::Line {a:[0.,1.],b:[1.5*PI,1.]}},
         Coedge {edge:e3,reversed:false,pcurve:Pcurve::Line {a:[0.,1.],b:[0.,0.]}},
     ]];
-    b.face(Face {surface:Surface::Cylinder(frame,2.),reversed:false,loops,name:String::new()});
+    b.face(Face {surface:Surface::Cylinder(frame,2.),reversed:false,loops,name:Default::default()});
     let b = b.finish();
     refused(&b,Some(0),None,"a period");
 }
@@ -378,7 +378,7 @@ fn a_use_swinging_round_a_pole_it_ends_at_is_read() {
         let sphere = vec![Coedge {edge:e0,reversed:false,pcurve:Pcurve::Inverse {a:[0.,0.],b:[top,0.]}},
             Coedge {edge:e1,reversed:false,pcurve:Pcurve::Inverse {a:[top,0.],b:[top+delta,top]}},
             Coedge {edge:e2,reversed:true,pcurve:Pcurve::Inverse {a:[0.,0.],b:[0.,top]}}];
-        b.face(Face {surface:ball,reversed:false,loops:vec![sphere],name:String::new()});
+        b.face(Face {surface:ball,reversed:false,loops:vec![sphere],name:Default::default()});
         // the three planes, each facing out of the eighth (against its own normal), its uses
         // read by inverting its edges' ends
         for (z,x,uses) in [(UP,[1.,0.,0.],vec![(ob,false),(e0,true),(oa,true)]),([1.,0.,0.],[0.,1.,0.],vec![(on,false),(e1,true),(ob,true)]),
@@ -388,7 +388,7 @@ fn a_use_swinging_round_a_pole_it_ends_at_is_read() {
                 let ed = &b[e];
                 Coedge {edge:e,reversed:r,pcurve:Pcurve::Inverse {a:s.inverse(ed.point(ed.t[0],b.vertices())),b:s.inverse(ed.point(ed.t[1],b.vertices()))}}
             }).collect();
-            b.face(Face {surface:s,reversed:true,loops:vec![l],name:String::new()});
+            b.face(Face {surface:s,reversed:true,loops:vec![l],name:Default::default()});
         }
         b.close_poles();
         b.measure_tolerances();

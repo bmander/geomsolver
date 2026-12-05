@@ -416,7 +416,7 @@ fn a_smooth_loft_meets_the_faces_at_its_ends() {
     // at the neck, tangent to the cone
     let n = exact(&e, "neck");
     let top = brep_point(&x, [12.0, 0.0, 90.0]);
-    let names: Vec<&String> = n.brep.faces().iter().map(|f| &f.name).collect();
+    let names: Vec<String> = n.brep.faces().iter().map(|f| f.name.joined()).collect();
     let cone = n.brep.faces().iter().find(|f| f.name == "neck.slope")
         .unwrap_or_else(|| panic!("no `neck.slope` in {names:?}"));
     let a = normal(face("bottle.k"), top);

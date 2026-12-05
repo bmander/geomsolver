@@ -74,7 +74,7 @@ fn a_given_body_is_its_b_rep_untouched() {
     let x = sk.exact_solid(i).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((x.mm,x.origin),(1.,[0.;3]));
     assert!(untouched(&x.brep,&b),"the exact build is not the B-rep read");
-    let names: Vec<&str> = x.brep.faces().iter().map(|f| f.name.as_str()).collect();
+    let names: Vec<String> = x.brep.faces().iter().map(|f| f.name.joined()).collect();
     let want: Vec<String> = (0..b.faces().len()).map(|k| format!("bracket.{}",Given::face_name(k))).collect();
     assert_eq!(names,want);
     assert!(near(gcs_core::brep::props::volume(&x.brep),DRILLED_VOLUME,1e-9));
@@ -123,8 +123,8 @@ fn a_slot_is_cut_from_a_given_body() {
     let x = sk.exact_solid(part).unwrap_or_else(|e| panic!("{e}"));
     assert!(near(gcs_core::brep::props::volume(&x.brep)/(x.mm*x.mm*x.mm),want,1e-9));
     // the block's faces keep their names through the cut, the slot's are its own
-    let names: std::collections::BTreeSet<&str> = x.brep.faces().iter().map(|f| f.name.as_str()).collect();
-    assert!(names.contains(format!("block.{}",Given::face_name(0)).as_str()),"{names:?}");
+    let names: std::collections::BTreeSet<String> = x.brep.faces().iter().map(|f| f.name.joined()).collect();
+    assert!(names.contains(&format!("block.{}",Given::face_name(0))),"{names:?}");
     assert!(names.iter().any(|n| n.starts_with("slot.")),"{names:?}");
     let solid = sk.evaluated_solid(part,gcs_core::solid::ApproximationPolicy::Report).unwrap_or_else(|e| panic!("{e}"));
     assert!(near(solid.volume(),want,1e-9),"{}",solid.volume());

@@ -316,7 +316,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
                 use_of(top[k],&s,false,Pcurve::Line {a:[u_at(ta),h1],b:[u_at(tb),h1]}),
                 Coedge {edge:up[k],reversed:true,pcurve:Pcurve::Line {a:[u0,h0],b:[u0,h1]}},
             ];
-            b.face(Face {surface,reversed,loops:vec![side],name:named(li,&s)});
+            b.face(Face {surface,reversed,loops:vec![side],name:named(li,&s).into()});
         }
         bottom_loops.push((0..m).rev().map(|k| use_of(bottom[k],&walk[k],false,on_plane())).collect::<Vec<_>>());
         top_loops.push((0..m).map(|k| use_of(top[k],&walk[k],true,on_plane())).collect::<Vec<_>>());
@@ -371,8 +371,8 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelEr
         };
         let mut s = ruled_by(start,end,Carry::Line {delta:scale(n,b-a)},Some(&rail))?.edit();
         let k = s.faces().len();
-        s.set_face_name(FaceId::new(k-2),if *a == h0 { "far".into() } else { PARTING.into() });
-        s.set_face_name(FaceId::new(k-1),if *b == h1 { "near".into() } else { PARTING.into() });
+        s.set_face_name(FaceId::new(k-2),if *a == h0 { "far" } else { PARTING });
+        s.set_face_name(FaceId::new(k-1),if *b == h1 { "near" } else { PARTING });
         Ok(super::query::certify_shells(s.finish()))
     };
     let (lo,hi) = (section(h0)?,section(h1)?);
@@ -463,7 +463,7 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
         let surface = Surface::Blend(Frame::about(add(p.origin,scale(n,a)),n),Arc::new(blend));
         // (a parallel runs the curve's way: its side into the material is the curve's, at `u = ½`)
         let reversed = dot(surface.normal_raw([0.5,0.]),inward) > 0.;
-        let face = Face {surface,reversed,loops:vec![],name:p.name(0,0)};
+        let face = Face {surface,reversed,loops:vec![],name:p.name(0,0).into()};
         let mut l = vec![
             Coedge {edge:rim_a,reversed:false,pcurve:Pcurve::Line {a:[0.,0.],b:[1.,0.]}},
             Coedge {edge:seam,reversed:false,pcurve:Pcurve::Line {a:[1.,0.],b:[1.,1.]}},
@@ -928,7 +928,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
                     let rim = |i: usize,outer: bool| Coedge {edge:circles[i].unwrap(),reversed:(outer == reversed),pcurve:on_plane()};
                     let mut loops = vec![vec![rim(outer,true)]];
                     if let Some(_) = circles[inner] { loops.push(vec![rim(inner,false)]); }
-                    b.face(Face {surface,reversed,loops,name:p.name(li,s.source)});
+                    b.face(Face {surface,reversed,loops,name:p.name(li,s.source).into()});
                     continue;
                 }
                 l.push(use_of(first[k].unwrap(),&s,true,on_plane()));
@@ -950,9 +950,9 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
                 l.push(use_of(last[k].unwrap(),&s,false,Pcurve::Line {a:[theta,va],b:[theta,vb]}));
                 l.push(rim(k,vs,true,&mut b));
             }
-            let ccw = b.loop_area(&Face {surface:surface.clone(),reversed,loops:vec![],name:String::new()},&l) > 0.;
+            let ccw = b.loop_area(&Face {surface:surface.clone(),reversed,loops:vec![],name:Default::default()},&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
-            b.face(Face {surface,reversed,loops:vec![l],name:p.name(li,s.source)});
+            b.face(Face {surface,reversed,loops:vec![l],name:p.name(li,s.source).into()});
         }
         if !full {
             cap0.push((0..m).map(|k| use_of(first[k].unwrap(),&walk[k],true,on_plane())).collect::<Vec<_>>());
@@ -1052,8 +1052,9 @@ pub fn capped(tube: Brep,loops: &[Vec<family::FamilyWall>],r: f64,name: &str) ->
 }
 
 /// Every face of `b` named `name`.
-pub(crate) fn named(mut b: Brep,name: &str) -> Brep {
-    b.rename_faces(|_,n| *n = name.to_string());
+pub(crate) fn named(mut b: Brep,name: impl Into<crate::topo::FaceOrigin>) -> Brep {
+    let origin = name.into();
+    b.rename_faces(|_,n| *n = origin.clone());
     b
 }
 
@@ -1296,7 +1297,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
                 Surface::Blend(..) => dot(surface.normal_raw([0.5,0.]),outward) < 0.,
                 _ => dot(surface.normal_raw(surface.inverse(a.curve.point(mid))),outward) < 0.,
             };
-            let face = Face {surface,reversed,loops:vec![],name:start.name(li,a.source)};
+            let face = Face {surface,reversed,loops:vec![],name:start.name(li,a.source).into()};
             let ccw = b.loop_area(&face,&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
             b.face(Face {loops:vec![l],..face});
@@ -1366,7 +1367,7 @@ fn analytic_ruled(a: &Seg,z: &Seg,e: V,outward: V,tol: f64,free: bool) -> Option
 /// last iso-`u` curve the next one's first (each a segment of one net, `Net::segment`, at a shared
 /// `v` domain), each named. The faces share those edges and their ends — the first's curve standing
 /// for both — so a split by it never meets their seams; each face's sense is its net's own.
-pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,KernelError> {
+pub(crate) fn sheets<N: Into<crate::topo::FaceOrigin>>(nets: Vec<(crate::nurbs::Net,N)>) -> Result<Brep,KernelError> {
     let Some((first,_)) = nets.first() else { return Err(KernelError::failed("a sheet of no faces")) };
     let [_,[v0,v1]] = first.domain();
     let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));
@@ -1393,7 +1394,7 @@ pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,Kerne
             Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
             Coedge {edge:iso,reversed:true,pcurve:line([u0,v0],[u0,v1])},
         ];
-        b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name});
+        b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:name.into()});
         (low,iso) = (high,e1);
     }
     Ok(b.finish())
@@ -1456,7 +1457,7 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
             Coedge {edge:along_v[i][j],reversed:true,pcurve:line([u0,v0],[u0,v1])},
         ];
         b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],
-            name:names[i].clone()});
+            name:names[i].clone().into()});
     } }
     Ok(b.finish())
 }
@@ -1507,7 +1508,7 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
                 Coedge {edge:rails[k],reversed:true,pcurve:line([u0,v0],[u0,v1])},
             ];
             b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net.clone())),reversed:false,
-                loops:vec![lp],name:String::new()});
+                loops:vec![lp],name:Default::default()});
         }
         bottom_loops.push((0..m).rev().map(|k| Coedge {edge:bottom[k],reversed:true,pcurve:on_plane()}).collect::<Vec<_>>());
         top_loops.push((0..m).map(|k| Coedge {edge:top[k],reversed:false,pcurve:on_plane()}).collect::<Vec<_>>());
@@ -1542,7 +1543,7 @@ pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,KernelError> {
         Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
         Coedge {edge:e3,reversed:true,pcurve:line([u0,v0],[u0,v1])},
     ];
-    b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:String::new()});
+    b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:Default::default()});
     Ok(b.finish())
 }
 
@@ -1566,7 +1567,7 @@ pub fn face(p: &Profile) -> Result<Brep,KernelError> {
             use_of(e,s,true,on_plane())
         }).collect::<Vec<_>>());
     }
-    b.face(Face {surface:Surface::Plane(plane),reversed:false,loops,name:String::new()});
+    b.face(Face {surface:Surface::Plane(plane),reversed:false,loops,name:Default::default()});
     Ok(b.finish())
 }
 

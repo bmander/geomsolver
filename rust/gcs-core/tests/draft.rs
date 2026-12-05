@@ -99,7 +99,7 @@ fn a_drafted_prisms_faces_keep_their_names() {
                             ("std.solids.Drafted(f, from: 0, to: 5, draft: 3deg)", 1)] {
         let e = solved(&block(sweep, ""));
         let b = exact(&e, "blk").unwrap();
-        let named = |n: &str| b.faces().iter().filter(|f| f.name.ends_with(n)).count();
+        let named = |n: &str| b.faces().iter().filter(|f| f.name.joined().ends_with(n)).count();
         for side in ["ab", "bc", "cd", "da"] {
             assert_eq!(named(side), pieces, "{sweep}: `{side}` in {:?}",
                        b.faces().iter().map(|f| &f.name).collect::<Vec<_>>());

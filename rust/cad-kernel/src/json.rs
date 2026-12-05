@@ -114,7 +114,7 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
             // the outer loop first
             if field(l,"outer")?.as_bool() { loops.insert(0,uses) } else { loops.push(uses) }
         }
-        b.face(Face {surface:s,reversed,loops,name:String::new()});
+        b.face(Face {surface:s,reversed,loops,name:Default::default()});
     }
     b.measure_tolerances();
     Ok(b.finish())

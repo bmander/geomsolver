@@ -221,7 +221,7 @@ fn sphere_like(st: &Setting,s: &Surface,w: &Walked,vs: &[(u32,usize,V)],c: usize
     let mut l: Vec<Coedge> = laid.iter().enumerate().map(|(j,e)| Coedge {edge:EdgeId(LAID-j as u32),reversed:false,pcurve:line(along,e)}).collect();
     l.extend(laid.iter().enumerate().rev().map(|(j,e)| Coedge {edge:EdgeId(LAID-j as u32),reversed:true,pcurve:line(back,e)}));
     if w.reversed { l = reverse_loop(l); }
-    Ok(Built {face:Face {surface:s.clone(),reversed:w.reversed,loops:vec![l],name:w.name.clone()},laid,poles,cuts:Vec::new(),names:w.points.clone()})
+    Ok(Built {face:Face {surface:s.clone(),reversed:w.reversed,loops:vec![l],name:w.name.clone().into()},laid,poles,cuts:Vec::new(),names:w.points.clone()})
 }
 
 fn torus_like(st: &Setting,s: &Surface,w: &Walked,vs: &[(u32,usize,V)],d: [[f64;2];2]) -> Result<Built,Refusal> {
@@ -252,7 +252,7 @@ fn torus_like(st: &Setting,s: &Surface,w: &Walked,vs: &[(u32,usize,V)],d: [[f64;
     if w.reversed { l = reverse_loop(l); }
     let mut laid = la;
     laid.extend(lb);
-    Ok(Built {face:Face {surface:s.clone(),reversed:w.reversed,loops:vec![l],name:w.name.clone()},laid,poles,cuts:Vec::new(),names:w.points.clone()})
+    Ok(Built {face:Face {surface:s.clone(),reversed:w.reversed,loops:vec![l],name:w.name.clone().into()},laid,poles,cuts:Vec::new(),names:w.points.clone()})
 }
 
 /// **A closed edge on a closed spline whose vertex stands off its ends** (#993): the spline

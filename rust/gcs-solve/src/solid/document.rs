@@ -541,7 +541,7 @@ fn build(
     if let SolidDef::Given(g) = &sol.def {
         let b = g.brep();
         let face = |k: usize| {
-            super::exact::joined(&crate::brep::recipe::name_under(&name, &b.faces()[k].name))
+            crate::brep::topo::FaceOrigin::under(&name, b.faces()[k].name.joined()).joined()
         };
         let mm = super::cad::millimetres(sk);
         if boxed {

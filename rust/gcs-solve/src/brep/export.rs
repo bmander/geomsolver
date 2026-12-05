@@ -90,7 +90,11 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         let mm = cad::millimetres(sk);
         let mut placed = built.moved(&super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|k| k*mm)});
         placed.solid.rename_faces(|_,name| {
-            if let Some(rest) = name.strip_prefix(b.from.as_str()) { *name = format!("{}{rest}",b.to); }
+            if !name.solid.is_empty() {
+                if let Some(rest) = name.solid.strip_prefix(b.from.as_str()) { name.solid = format!("{}{rest}",b.to); }
+            } else if let Some(rest) = name.face.strip_prefix(b.from.as_str()) {
+                name.face = format!("{}{rest}",b.to);
+            }
         });
         (say.stage)(&format!("`{}` is `{}` placed: one build of their binding",sk.solid_name(body),sk.solid_name(rep)));
         return Ok(placed)

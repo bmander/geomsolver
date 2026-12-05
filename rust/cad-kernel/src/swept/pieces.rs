@@ -267,7 +267,7 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,KernelEr
             Coedge {edge:top,reversed:t_along,pcurve:t_uv},
             Coedge {edge:up[k],reversed:true,pcurve:ups(k)},
         ];
-        b.face(Face {surface,reversed,loops:vec![side],name:String::new()});
+        b.face(Face {surface,reversed,loops:vec![side],name:Default::default()});
     }
     Ok(b.finish())
 }

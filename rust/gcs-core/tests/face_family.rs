@@ -69,7 +69,7 @@ fn volume(e: &Elaborated, name: &str) -> Result<f64, String> {
 /// The kinds of the surfaces of the exact solid `name`'s faces, by face.
 fn kinds(e: &Elaborated, name: &str) -> std::collections::BTreeMap<String, &'static str> {
     let x = e.sketch.exact_solid(index(e, name)).unwrap();
-    x.brep.faces().iter().map(|f| (f.name.clone(), f.surface.kind())).collect()
+    x.brep.faces().iter().map(|f| (f.name.joined(), f.surface.kind())).collect()
 }
 
 /// `got` within `rel` of `want`, said with both.

@@ -242,7 +242,7 @@ fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,KernelError> {
             Coedge {edge,reversed,pcurve:on_plane()}
         }).collect();
         let (o,n) = face.plane;
-        b.face(Face {surface:Surface::Plane(Frame::about(o,n)),reversed:false,loops:vec![uses],name:String::new()});
+        b.face(Face {surface:Surface::Plane(Frame::about(o,n)),reversed:false,loops:vec![uses],name:Default::default()});
     }
     b.measure_tolerances();
     b.certify_single_shell();

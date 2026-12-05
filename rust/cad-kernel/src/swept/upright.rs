@@ -1167,7 +1167,7 @@ impl Stand<'_> {
         // (the places' polygon's area says which way round the loop turns in them)
         let area: f64 = (0..n).map(|j| { let (p,q) = (places[j],places[j+1]); p[0]*q[1]-p[1]*q[0] }).sum();
         if area < 0. { uses = crate::topo::reverse_loop(uses) }
-        b.face(Face {surface,reversed:false,loops:vec![uses],name:format!("{sheet:?}")});
+        b.face(Face {surface,reversed:false,loops:vec![uses],name:format!("{sheet:?}").into()});
         Ok(b.finish())
     }
 }

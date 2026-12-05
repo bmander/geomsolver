@@ -568,7 +568,7 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
         lp.push(Coedge {edge,reversed:false,pcurve:Pcurve::Line {a,b}});
     }
     let plane = Surface::Plane(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]));
-    sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+    sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:Default::default()});
     let sheet = sheet.finish();
     let below = block([-0.5,-1.,-1.],[2.5,0.,1.]);
     let wall = below.faces().iter().map(|f| &f.surface)
@@ -622,7 +622,7 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
             lp.push(Coedge {edge,reversed:false,pcurve:Pcurve::Line {a,b}});
         }
         let plane = Surface::Plane(Frame::new([0.;3],normal,d));
-        sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+        sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:Default::default()});
         (plane,foot)
     };
     let (px,fx) = stand([1.,0.,0.],[0.,-1.,0.]);

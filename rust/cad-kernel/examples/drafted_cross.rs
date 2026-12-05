@@ -29,7 +29,7 @@ fn bar(a: f64,b: f64) -> Result<Brep,String> {
 fn main() -> Result<(),String> {
     let corners: usize = std::env::args().nth(1).map_or(4,|s| s.parse().unwrap());
     let mut cross = combined(&bar(60.,20.)?,&bar(20.,60.)?,Op::Union,0.).map_err(|e| format!("{e:?}"))?;
-    cross.rename_faces(|i,n| *n = format!("face {i}"));
+    cross.rename_faces(|i,n| *n = format!("face {i}").into());
     let tol = tolerance(cross.size());
     println!("cross: volume {:.9}, {} faces",cad_kernel::props::volume(&cross),cross.faces().len());
     let c = 20.-HEIGHT/2.*DRAFT.to_radians().tan();

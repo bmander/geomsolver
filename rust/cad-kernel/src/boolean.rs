@@ -11,7 +11,7 @@ use super::query::{crossings_in,curve_surface_within,Located,Meets,Outline,Place
 use super::ssi::Ssi;
 use super::meeting::Met;
 use super::complex::{Complex,Origin};
-use super::topo::{give_all,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,EdgeId,Editor,Face,FaceId,Given,Pcurve,VertexId};
+use super::topo::{give_all,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,EdgeId,Editor,Face,FaceId,FaceSource,Given,Pcurve,VertexId};
 use crate::util::space::{distance,norm,scale};
 use std::collections::BTreeMap;
 
@@ -629,7 +629,11 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
     // operation keeps its sides, which agree round it; its boundary the result, touching itself
     // where kept cells meet along an edge across cells not kept, each wedge there its own edge
     let n = faces.len();
-    let origin: Vec<(usize,usize)> = origins.iter().map(|o| (o[0].operand,o[0].face)).collect();
+    let sources: Vec<FaceSource> = origins.iter().map(|o| match o.as_slice() {
+        [a,b,..] => FaceSource::Coincident {a:(a.operand,FaceId::new(a.face)),b:(b.operand,FaceId::new(b.face))},
+        [a] => FaceSource::From {operand:a.operand,face:FaceId::new(a.face)},
+        [] => FaceSource::Primitive,
+    }).collect();
     let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| e.during("arrangement"))?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
     for f in 0..n {
@@ -699,7 +703,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
     let parts = c.select_parts(&|k| keep[k] == Some(true));
     let mut handed = Known::default();
     let mut kept: Vec<Face> = Vec::new();
-    let mut kept_origin: Vec<(usize,usize)> = Vec::new();
+    let mut history: Vec<FaceSource> = Vec::new();
     // each edge a meeting laid, as the edge it is: itself, or for a twin the edge it is a twin of
     let mut laid: Vec<Option<u32>> = (0..out.len()).map(|e| met[e].then_some(e as u32)).collect();
     let twins: Vec<Option<u32>> = parts.twin_of.iter().map(|&e| laid[e]).collect();
@@ -716,23 +720,24 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
         handed.boxes.push(if touched { None } else { meta[f].0 });
         handed.checked.push(meta[f].1);
         kept.push(face);
-        kept_origin.push(origin[f]);
+        history.push(sources[f].clone());
     }
     let given = c.b.given().to_vec();
-    Ok((healed(&edges,&pool,kept,&kept_origin,&laid,&mut handed,given),handed))
+    Ok((healed(&edges,&pool,kept,history,&laid,&mut handed,given),handed))
 }
 
 /// `faces` as one boundary over `edges` (`assemble`), the meetings that part nothing healed out
-/// first (`heal`, each face's operand face `origin`, each edge's meeting `laid`), a loop a healed
+/// first (`heal`, each face's provenance `history`, each edge's meeting `laid`), a loop a healed
 /// meeting parted in two given the one enclosing the other as its outer, and a loop through a pole
 /// closed along it (`Editor::close_poles`).
-fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,origin: &[(usize,usize)],laid: &[Option<u32>],handed: &mut Known,
+fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,mut history: Vec<FaceSource>,laid: &[Option<u32>],handed: &mut Known,
     given: Vec<Given>) -> Brep {
-    let parted = heal(&mut faces,handed,origin,laid);
+    let parted = heal(&mut faces,handed,&mut history,laid);
     let mut result = assemble(edges,pool,faces).edit();
     // (what is known of its surfaces' meetings, where a face of it still lies on the first)
     let kept_given = given_on(given,result.faces());
     result.set_given(kept_given);
+    result.set_history(history);
     outer_first(&mut result,&parted);
     // a loop through a pole of its surface, a meeting arriving there, closed along it (#797)
     result.close_poles();
@@ -741,27 +746,28 @@ fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,origin: &[(usize,usiz
 
 /// **A selection's meetings taken back out of its result where they part nothing** (#735): an edge
 /// a meeting laid (`laid`, each such edge as itself, a twin as the edge it twins) is no edge of the
-/// result where one face of an operand (`origin`, each kept face's) is kept on both sides of it —
-/// a touch along the face, or another operand's surface crossing it where none of that operand is
-/// kept — the face's pieces either side joined again across it, and a slit it leaves inside the
-/// face (both its sides one face's) closed: the result is the manifold B-rep it would be had the
-/// meeting never been laid, its faces whole and touching where they touch. A meeting bounding a
-/// face kept on one side only is an edge of the result, as any edge between two of its faces is;
-/// an operand's own edge (a seam) is never taken out. The faces gone (joined into another) are
-/// dropped with what is known of them; the faces whose loops were parted are returned (by their
-/// places after the drop), each loop's outer one for the caller to read again.
-fn heal(faces: &mut Vec<Face>,handed: &mut Known,origin: &[(usize,usize)],laid: &[Option<u32>]) -> Vec<usize> {
+/// result where one face of an operand (`history`, each kept face's source) is kept on both sides
+/// of it — a touch along the face, or another operand's surface crossing it where none of that
+/// operand is kept — the face's pieces either side joined again across it, and a slit it leaves
+/// inside the face (both its sides one face's) closed: the result is the manifold B-rep it would
+/// be had the meeting never been laid, its faces whole and touching where they touch. A meeting
+/// bounding a face kept on one side only is an edge of the result, as any edge between two of its
+/// faces is; an operand's own edge (a seam) is never taken out. The faces gone (joined into another)
+/// are dropped with their history and what is known of them; the faces whose loops were parted are
+/// returned (by their places after the drop), each loop's outer one for the caller to read again.
+fn heal(faces: &mut Vec<Face>,handed: &mut Known,history: &mut Vec<FaceSource>,laid: &[Option<u32>]) -> Vec<usize> {
     let laid_by = |e: EdgeId| laid.get(e.index()).copied().flatten();
     let mut gone = vec![false;faces.len()];
     let mut parted = vec![false;faces.len()];
     loop {
         // the uses of each laid edge by each operand's face: (face, loop, place)
-        let mut uses: BTreeMap<(u32,(usize,usize)),Vec<(usize,usize,usize)>> = BTreeMap::new();
+        let mut uses: BTreeMap<(u32,(usize,FaceId)),Vec<(usize,usize,usize)>> = BTreeMap::new();
         for (f,face) in faces.iter().enumerate() {
             if gone[f] { continue }
+            let Some(key) = history[f].origin_key() else { continue };
             for (l,lp) in face.loops.iter().enumerate() {
                 for (k,c) in lp.iter().enumerate() {
-                    if let Some(t) = laid_by(c.edge) { uses.entry((t,origin[f])).or_default().push((f,l,k)); }
+                    if let Some(t) = laid_by(c.edge) { uses.entry((t,key)).or_default().push((f,l,k)); }
                 }
             }
         }
@@ -825,6 +831,7 @@ fn heal(faces: &mut Vec<Face>,handed: &mut Known,origin: &[(usize,usize)],laid: 
     }
     fn kept<T>(v: &mut Vec<T>,gone: &[bool]) { let mut i = 0; v.retain(|_| { i += 1; !gone[i-1] }); }
     kept(faces,&gone);
+    kept(history,&gone);
     if handed.boxes.len() == gone.len() { kept(&mut handed.boxes,&gone) }
     if handed.checked.len() == gone.len() { kept(&mut handed.checked,&gone) }
     out
@@ -984,14 +991,14 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
         side(f,&mut inner)
     });
     let mut kept: Vec<Face> = Vec::new();
-    let mut origin: Vec<(usize,usize)> = Vec::new();
+    let mut history: Vec<FaceSource> = Vec::new();
     for ((s,fi,piece),r) in pieces.into_iter().zip(read) {
         let Some(turn) = r? else { continue };
         kept.push(piece_face(&solids[s].faces()[fi],&piece,turn));
-        origin.push((s.0,fi));
+        history.push(FaceSource::From {operand:s.0,face:FaceId::new(fi)});
     }
     let laid: Vec<Option<u32>> = met.iter().enumerate().map(|(e,&m)| m.then_some(e as u32)).collect();
-    Ok(rejoined(healed(&out,&pool,kept,&origin,&laid,&mut Known::default(),given).compacted()))
+    Ok(rejoined(healed(&out,&pool,kept,history,&laid,&mut Known::default(),given).compacted()))
 }
 
 /// **A selection's boundary, whole** (#735): the faces between the cells `keep` keeps and the rest
@@ -1014,13 +1021,17 @@ pub(crate) fn selection_by(complex: &Complex,keep: &dyn Fn(usize) -> bool,origin
     let mut laid: Vec<Option<u32>> = (0..complex.b.edges().len()).map(|e| laid(e).then_some(e as u32)).collect();
     let twins: Vec<Option<u32>> = parts.twin_of.iter().map(|&e| laid[e]).collect();
     laid.extend(twins);
-    let origin: Vec<(usize,usize)> = parts.faces.iter().map(|(f,_,_)| origin(*f)).collect();
+    let mut history: Vec<FaceSource> = parts.faces.iter().map(|&(f,_,_)| {
+        let (operand,face) = origin(f);
+        FaceSource::From {operand,face:FaceId::new(face)}
+    }).collect();
     let mut faces: Vec<Face> = parts.faces.into_iter().map(|(_,face,_)| face).collect();
-    let parted = heal(&mut faces,&mut Known::default(),&origin,&laid);
+    let parted = heal(&mut faces,&mut Known::default(),&mut history,&laid);
     let given = given_on(complex.b.given().to_vec(),&faces);
     let mut out = complex.b.clone().edit();
     for e in &parts.twins { out.copy_edge(e,e.v); }
     out.replace_faces(faces);
+    out.set_history(history);
     out.set_given(given);
     out.compacted();
     outer_first(&mut out,&parted);
@@ -1664,7 +1675,7 @@ impl<'a> Arrangement<'a> {
                         eprintln!("brep: edge {i} of {} ({}) against face {fi} of {} ({}) refused: {r}",s.name(),c.kind(),other.name(),f.surface.kind());
                         let off: Vec<String> = (0..=8).map(|k| { let x = c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.); format!("{:.2e}",f.surface.implicit(x)) }).collect();
                         eprintln!("brep:   the edge from {:?} to {:?}, off the surface {}",c.point(e.t[0]),c.point(e.t[1]),off.join(" "));
-                        let of: Vec<&str> = bounded[s][i].iter().map(|&h| self.solids[s].faces()[h].name.as_str()).collect();
+                        let of: Vec<String> = bounded[s][i].iter().map(|&h| self.solids[s].faces()[h].name.joined()).collect();
                         eprintln!("brep:   the edge bounding {of:?}, the face named {:?}",f.name);
                     }
                     return Err(KernelError::from(r).saying(|m| format!("an edge met with a face: {m}"))
@@ -4614,8 +4625,8 @@ pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,KernelErro
         let own: Vec<usize> = shell.iter().filter(|&&(f,front)| !(front && pieces[kept[f]].0 == Side::A)).map(|&(f,_)| f).collect();
         let faces: Vec<Face> = shell.iter().filter(|&&(f,front)| !(front && pieces[kept[f]].0 == Side::A))
             .map(|&(f,front)| face_of(kept[f],front)).collect();
-        let origin: Vec<(usize,usize)> = own.iter().map(|&f| (pieces[kept[f]].0.0,pieces[kept[f]].1)).collect();
-        cells.push(healed(&out,&pool,faces,&origin,&laid,&mut Known::default(),complex.b.given().to_vec()));
+        let history: Vec<FaceSource> = own.iter().map(|&f| FaceSource::From {operand:pieces[kept[f]].0.0,face:FaceId::new(pieces[kept[f]].1)}).collect();
+        cells.push(healed(&out,&pool,faces,history,&laid,&mut Known::default(),complex.b.given().to_vec()));
     }
     Ok(cells)
 }

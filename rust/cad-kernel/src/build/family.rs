@@ -210,7 +210,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
                 let outward = if li == 0 { cross(tangent,n_loop) } else { cross(n_loop,tangent) };
                 let surface = Surface::Family(Frame::about(w.sheet.rim(0.,a).0,section),sheet.clone());
                 let reversed = dot(surface.normal_raw([0.5,middle]),outward) < 0.;
-                let face = Face {surface,reversed,loops:vec![],name:w.name.clone()};
+                let face = Face {surface,reversed,loops:vec![],name:w.name.clone().into()};
                 let ccw = out.loop_area(&face,&l) > 0.;
                 if ccw == reversed { l = reverse_loop(l); }
                 out.face(Face {loops:vec![l],..face});
@@ -330,7 +330,7 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
             let (_,tangent,_) = sheets[k].d1([0.5,middle]);
             let outward = cross(tangent,unit(newell(&loop_points(&walls,middle))));
             let reversed = dot(surface.normal_raw([0.5,middle]),outward) < 0.;
-            let face = Face {surface:surface.clone(),reversed,loops:vec![],name:walls[k].name.clone()};
+            let face = Face {surface:surface.clone(),reversed,loops:vec![],name:walls[k].name.clone().into()};
             let ccw = out.loop_area(&face,&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
             out.face(Face {loops:vec![l],..face});

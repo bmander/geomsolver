@@ -47,7 +47,7 @@ use crate::KernelError;
 use super::boolean::{combined,Op};
 use super::geom::{around,Curve,Frame,Offset,Surface,Uv,V};
 use super::ssi::Ssi;
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceSource,Pcurve,VertexId};
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::collections::{BTreeMap,BTreeSet};
@@ -735,7 +735,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
     // along, inverted), the pair's end circles (lines of `u` at the conic's ends) and its foot (a
     // line of `v`, a quarter turn round the tube toward the shared face), its material on the
     // pair's side
-    let mut tori: Vec<Face> = Vec::new();
+    let mut tori: Vec<(Face,Vec<FaceId>)> = Vec::new();
     for (&v,c) in &corners {
         let Close::Torus {lone,shared,n:nf} = c.close else { continue };
         let rd = &rounds[lone];
@@ -770,7 +770,10 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
         let area: f64 = (0..4).map(|i| { let (p,q) = (at[i],at[(i+1)%4]); p[0]*q[1]-p[1]*q[0] }).sum();
         let reversed = !convex;
         if (area > 0.) == reversed { l = reverse_loop(l); }
-        tori.push(Face {surface,reversed,loops:vec![l],name:"corner".into()});
+        let mut parents: Vec<FaceId> = [rd.faces[0],rd.faces[1],shared].into_iter().map(FaceId::new).collect();
+        parents.sort();
+        parents.dedup();
+        tori.push((Face {surface,reversed,loops:vec![l],name:"corner".into()},parents));
     }
     // the faces: each use of a rounded edge walked along its contact line instead, in the same
     // sense, and past a round that vanished; each edge a corner shortened along its line, and where
@@ -779,6 +782,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
     // a plate rounded to half its thickness — is gone, and the two rounds either side of it meet
     // along the one line
     let mut same: BTreeMap<EdgeId,EdgeId> = BTreeMap::new();
+    let mut history: Vec<FaceSource> = Vec::new();
     for (fi,f) in b.faces().iter().enumerate() {
         let mut loops: Vec<Vec<Coedge>> = f.loops.iter().map(|l| l.iter().filter(|c| !gone.contains(&c.edge.index()))
             .map(|c| match contact.get(&(c.edge.index(),fi)) {
@@ -816,6 +820,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
             continue
         }
         out.face(Face {loops,..f.clone()});
+        history.push(FaceSource::From {operand:0,face:FaceId::new(fi)});
     }
     // each round's cylinder: its end at its first corner, far contact, its end at the other walked
     // back, near contact back — counter-clockwise in its parameters where the run's sense and the
@@ -850,8 +855,12 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
         let reversed = !rd.convex;
         if (va[1] > va[0]) == reversed { l = reverse_loop(l); }
         out.face(Face {surface:Surface::Cylinder(frame,r),reversed,loops:vec![l],name:"round".into()});
+        history.push(FaceSource::Generated {parents:rd.faces.into_iter().map(FaceId::new).collect()});
     }
-    for face in tori { out.face(face); }
+    for (face,parents) in tori {
+        out.face(face);
+        history.push(FaceSource::Generated {parents});
+    }
     // each corner's sphere where three rounds meet: its frame's poles and seam turned away from the
     // triangle, which stands about `u = π` on its equator; the three arcs walked end to start
     for (&v,ball) in corners.iter().filter(|(_,c)| matches!(c.close,Close::Ball)) {
@@ -879,7 +888,11 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
         let area: f64 = (0..3).map(|i| { let (p,q) = (corners[i],corners[(i+1)%3]); p[0]*q[1]-p[1]*q[0] }).sum();
         let reversed = !rounds[ball.here[0]].convex;
         if (area > 0.) == reversed { l = reverse_loop(l); }
+        let mut parents: Vec<FaceId> = ball.here.iter().flat_map(|&k| rounds[k].faces).map(FaceId::new).collect();
+        parents.sort();
+        parents.dedup();
         out.face(Face {surface:sphere,reversed,loops:vec![l],name:"corner".into()});
+        history.push(FaceSource::Generated {parents});
     }
     // each line a face closed on itself left used by the round beside it as the other's, its
     // pcurve's ends in that edge's order where it runs the other way (a contact's pcurve is a line)
@@ -898,6 +911,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
         c.edge = e;
     });
     if bad_pcurve { return Err(KernelError::failed("a round's contact laid by a curve of its own")) }
+    out.set_history(history);
     if !(gone.is_empty() && same.is_empty()) { out.compacted(); }
-    out.finish_checked(tol).map_err(|e| e.saying(|e| format!("the rounded solid: {e}")))
+    out.finish_checked(tol).map(super::query::certify_shells).map_err(|e| e.saying(|e| format!("the rounded solid: {e}")))
 }

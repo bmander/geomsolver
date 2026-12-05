@@ -281,6 +281,6 @@ fn volume(e: &Elaborated, name: &str) -> f64 {
 /// The names of the faces of the exact solid `name`.
 fn faces(e: &Elaborated, name: &str) -> std::collections::BTreeSet<String> {
     let x = e.sketch.exact_solid(index(e, name)).unwrap();
-    x.brep.faces().iter().map(|f| f.name.clone()).collect()
+    x.brep.faces().iter().map(|f| f.name.joined()).collect()
 }
 

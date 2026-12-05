@@ -6,7 +6,7 @@ use crate::util::fmath::Det;
 use super::boolean::{combined,Op};
 use super::build::{cut_before,drafted,kept,kept_by_solid,prism,revolve,Profile};
 use super::geom::{through_span,tolerance,tolerance_over,widen,Rigid,V,EMPTY};
-use super::topo::{Brep,EdgeId};
+use super::topo::{Brep,EdgeId,FaceOrigin};
 use super::{KernelError,Kind};
 use std::collections::BTreeMap;
 
@@ -17,12 +17,11 @@ mod node;
 pub mod plan;
 mod sectioned;
 pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use};
-// a profile as written, a face family's walls and a face's name in two halves are what `build`
-// takes and makes (#1079): the recipe names them as it always did
+// a profile as written and a face family's walls are what `build` takes and makes (#1079): the
+// recipe names them as it always did
 pub use crate::build::written::{Edge,Section,Stroke,Writer};
 pub use crate::build::family::{Family,FamilyWall,Spine};
 pub(crate) use crate::build::family::walls;
-pub use crate::topo::{joined,name_under,named_parts};
 
 /// One node of a recipe built from the nodes before it; `Err` names what this kernel does not
 /// build yet.
@@ -161,7 +160,7 @@ impl Node {
             // the hull of points, each face called what the set it was read from is
             Node::Hull {points,face} => {
                 let mut b = crate::build::hull(points)?;
-                b.rename_faces(|_,n| *n = face.clone());
+                b.rename_faces(|_,n| *n = FaceOrigin::face(face.clone()));
                 Ok(b)
             }
             Node::Half {origin,keep,sources,face} => half_node(*origin,*keep,sources,face,built),
@@ -215,9 +214,9 @@ fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
     };
     out.rename_faces(|_,name| {
         *name = match names {
-            Names::Every(n) => n.clone(),
-            Names::ByFace {joins} if name.is_empty() => joins.clone(),
-            Names::ByFace {..} => match named_parts(name) { (of,"") => of.to_string(),(_,face) => face.to_string() },
+            Names::Every(n) => FaceOrigin::face(n.clone()),
+            Names::ByFace {joins} if name.is_empty() => FaceOrigin::face(joins.clone()),
+            Names::ByFace {..} => FaceOrigin::face(name.own().to_string()),
         };
     });
     Ok(out)
@@ -247,7 +246,7 @@ fn half_node(origin: V,keep: V,sources: &[i64],face: &str,built: &BTreeMap<i64,B
     let p = super::build::square(foot,keep,reach);
     let names = vec![vec![face.to_string();p.loops[0].len()]];
     let mut b = prism(&Profile {names,..p},0.,reach)?;
-    b.rename_faces(|_,n| *n = face.to_string());
+    b.rename_faces(|_,n| *n = FaceOrigin::face(face));
     Ok(b)
 }
 
@@ -261,7 +260,7 @@ fn sewn_node(pieces: &[SewnPiece],tol: f64) -> Built {
             SewnPiece::Face {profile,face} => (super::build::face(&Profile::of(profile)?)?,face),
             SewnPiece::Net {net,face} => (super::build::sheet(net.clone())?,face),
         };
-        b.rename_faces(|_,n| *n = face.clone());
+        b.rename_faces(|_,n| *n = FaceOrigin::face(face.clone()));
         made.push(b);
     }
     super::sew::sewn(&made,tol)
@@ -651,13 +650,13 @@ fn touching_alone(before: &Brep,after: &Brep,late: &[&Brep]) -> Option<String> {
     let tol = 1e-9*after.size().max(1.);
     let lines = after.self_touching_edges(tol);
     if lines.is_empty() { return None }
-    fn names(b: &Brep) -> BTreeSet<&str> { b.faces().iter().map(|f| f.name.as_str()).collect() }
+    fn names(b: &Brep) -> BTreeSet<&FaceOrigin> { b.faces().iter().map(|f| &f.name).collect() }
     let had = names(before);
-    let earlier: BTreeSet<&str> = late.iter().flat_map(|&b| names(b)).collect();
+    let earlier: BTreeSet<&FaceOrigin> = late.iter().flat_map(|&b| names(b)).collect();
     // the names of the faces at the line, its two edges' faces
-    let at = |es: [EdgeId;2]| -> Vec<&str> {
+    let at = |es: [EdgeId;2]| -> Vec<&FaceOrigin> {
         after.faces().iter().filter(|f| f.loops.iter().flatten().any(|c| es.contains(&c.edge)))
-            .map(|f| f.name.as_str()).collect()
+            .map(|f| &f.name).collect()
     };
     let alone = |&[e,f]: &[EdgeId;2]| {
         let named = at([e,f]);
@@ -673,9 +672,9 @@ fn touching_alone(before: &Brep,after: &Brep,late: &[&Brep]) -> Option<String> {
         chamfer: no manifold solid is that, and the round or chamfer is not built so",a[0],a[1],a[2],b[0],b[1],b[2]))
 }
 
-/// The recipe's root, built, each face named by its node (`NAMED`): a primitive's by the node's
-/// name, a placement's copies by the placement and the route to the primitive in its source —
-/// the walk `solid::document::operand_primitives` makes over the solids, made over the nodes, so
+/// The recipe's root, built, each face named by its node ([`FaceOrigin`]): a primitive's by the
+/// node's name, a placement's copies by the placement and the route to the primitive in its source
+/// — the walk `solid::document::operand_primitives` makes over the solids, made over the nodes, so
 /// the names are `solid::exact`'s.
 pub fn build(recipe: &Recipe) -> Result<Brep,KernelError> { Ok(recipe.build()?) }
 
@@ -701,8 +700,14 @@ impl Recipe {
     /// and cylinders, exact), and the root's cap is the region. A `Kind::Refused` error says why a
     /// recipe is not such a solid, so a caller builds it by its Booleans instead.
     pub fn meridian(&self,seam: V) -> Result<(Brep,V,V),KernelError> {
-        let (profile,origin,axis) = meridian_region(self,seam)?;
-        Ok((revolve(&profile,origin,axis,std::f64::consts::TAU)?,origin,axis))
+        let (profile,origins,origin,axis) = meridian_region(self,seam)?;
+        let mut b = revolve(&profile,origin,axis,std::f64::consts::TAU)?;
+        b.rename_faces(|_,n| {
+            if let Ok(t) = n.face.parse::<usize>() {
+                *n = if t == 0 { FaceOrigin::empty() } else { origins.get(t-1).cloned().unwrap_or_default() };
+            }
+        });
+        Ok((b,origin,axis))
     }
 }
 
@@ -818,7 +823,7 @@ pub(super) fn meridian_of(profile: &Profile,o: V,a: V,tol: f64,conics: bool) -> 
 
 /// `meridian`'s region: a profile in the half-plane of its line towards `seam` (its outer loop
 /// first), with the line's point and direction.
-fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError> {
+fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,Vec<FaceOrigin>,V,V),KernelError> {
     use crate::util::space::{cross,dot,norm,scale,sub};
     use super::build::ProfileEdge;
     use super::planar::Region;
@@ -835,9 +840,9 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
     let seam = unit(sub(seam,scale(axis,dot(seam,axis))));
     // the half-plane's coordinates: along `seam` from the line, and along it
     let mut regions: BTreeMap<i64,Region> = BTreeMap::new();
-    // each step tagged by its face's name (`NAMED`), one past its place here: the Booleans keep a
-    // step's tag
-    let mut names: Vec<String> = Vec::new();
+    // each step tagged by its face's origin, one past its place here: the Booleans keep a step's
+    // tag
+    let mut names: Vec<FaceOrigin> = Vec::new();
     for Named {id,name,node,..} in nodes {
         let region = match node {
             Node::Revolve {profile,origin: o,axis: a,angle} => {
@@ -849,7 +854,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                     let z = dot(sub(c,origin),axis);
                     let arc = (0..profile.loops.len()).flat_map(|l| (0..profile.loops[l].len()).map(move |k| (l,k)))
                         .find(|&(l,k)| matches!(profile.loops[l][k],ProfileEdge::Arc {..})).map_or(String::new(),|(l,k)| profile.name(l,k));
-                    names.push(name_under(name,&arc));
+                    names.push(FaceOrigin::under(name,arc));
                     let tag = names.len() as u32;
                     Region::half_disc(z,r).tagged(&|_,_| tag)
                 } else {
@@ -865,7 +870,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                     };
                     let first = names.len() as u32+1;
                     for (l,edges) in profile.loops.iter().enumerate() {
-                        for k in 0..edges.len() { names.push(name_under(name,&profile.name(l,k))); }
+                        for k in 0..edges.len() { names.push(FaceOrigin::under(name,profile.name(l,k))); }
                     }
                     let mut tag = first;
                     Region::new(loops.into_iter().map(|l| l.into_iter()
@@ -897,10 +902,10 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
                 };
                 let (rim,hole) = (radii[outer],holes.first().map_or(0.,|&i| radii[i]));
                 let first = names.len() as u32+1;
-                names.push(name_under(name,far));
-                names.push(name_under(name,&profile.name(outer,0)));
-                names.push(name_under(name,near));
-                names.push(holes.first().map_or(String::new(),|&i| name_under(name,&profile.name(i,0))));
+                names.push(FaceOrigin::under(name,far));
+                names.push(FaceOrigin::under(name,profile.name(outer,0)));
+                names.push(FaceOrigin::under(name,near));
+                names.push(holes.first().map_or_else(FaceOrigin::empty,|&i| FaceOrigin::under(name,profile.name(i,0))));
                 let corners = [[hole,z0],[rim,z0],[rim,z1],[hole,z1]];
                 Region::new(vec![(0..4).map(|k| super::planar::Step {seg:super::planar::Seg::Line {a:corners[k],b:corners[(k+1)%4]},
                     chart:None,tag:first+k as u32}).collect()])
@@ -922,8 +927,8 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,V,V),KernelError>
     }
     let root = regions.remove(&recipe.root).ok_or_else(|| KernelError::failed("recipe: no root"))?;
     if root.loops.is_empty() { return Err(KernelError::refused("the meridian region is empty")) }
-    let name = |t: u32| if t == 0 { String::new() } else { names.get(t as usize-1).cloned().unwrap_or_default() };
-    Ok((region_profile(&root,origin,seam,axis,&name),origin,axis))
+    let tag_str = |t: u32| t.to_string();
+    Ok((region_profile(&root,origin,seam,axis,&tag_str),names,origin,axis))
 }
 
 /// A meridian region as the profile a revolution turns: back into the half-plane through `origin`

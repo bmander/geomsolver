@@ -747,7 +747,7 @@ fn two_spellings_of_a_given_body_are_one_solid() {
     // the built B-rep's names, which the report reads (no written path reaches a given face)
     let names = |n: &str| -> Vec<String> {
         let x = e.sketch.exact_solid(solid_named(&e, n)).unwrap_or_else(|m| panic!("`{n}`: {m}"));
-        x.brep.faces().iter().map(|f| f.name.clone()).collect()
+        x.brep.faces().iter().map(|f| f.name.joined()).collect()
     };
     assert_eq!(names("whole"), names("set"));
     assert_eq!(names("set").len(), 7);

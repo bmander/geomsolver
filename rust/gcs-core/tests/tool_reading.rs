@@ -141,7 +141,7 @@ fn reads_every_tool((cases,refused): &Cases) -> usize {
     for (what,b,mm,why) in refused {
         eprintln!("refused: {what}: {why}");
         let (Unread::FreeForm {face,at,..} | Unread::Meridian {face,at,..}) = why else { continue };
-        let f = b.faces().iter().find(|f| gcs_core::brep::recipe::joined(&f.name) == *face)
+        let f = b.faces().iter().find(|f| f.name.joined() == *face)
             .unwrap_or_else(|| panic!("{what}: the refusal names `{face}`, no face of the B-rep"));
         let q = at.map(|x| x*mm);
         assert!(norm(sub(f.surface.point(f.surface.inverse(q)),q)) <= 1e-6,"{what}: its witness {at:?} is off `{face}`");
@@ -260,7 +260,7 @@ fn a_face_no_closed_form_reads_is_refused_by_name() {
     let why = Tool::read(&b,mm).expect_err("an extrusion of an epitrochoid is read");
     let Unread::FreeForm {face,kind,at} = &why else { panic!("refused as {why:?}") };
     assert_eq!(*kind,"extrusion");
-    let f = b.faces().iter().find(|f| gcs_core::brep::recipe::joined(&f.name) == *face).expect("the face it names");
+    let f = b.faces().iter().find(|f| f.name.joined() == *face).expect("the face it names");
     let q = at.map(|x| x*mm);
     assert!(norm(sub(f.surface.point(f.surface.inverse(q)),q)) <= 1e-6,"its witness {at:?} is off `{face}`");
     assert_eq!(why.witness(),Some(*at));

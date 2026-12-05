@@ -258,7 +258,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     // counter-clockwise in the parameters as built: the face's material normal the surface's;
     // walked the other way for a reversed face
     if reversed { l = reverse_loop(l); }
-    b.face(Face {surface:s.clone(),reversed,loops:vec![l],name:String::new()});
+    b.face(Face {surface:s.clone(),reversed,loops:vec![l],name:Default::default()});
     Ok(b.finish())
 }
 

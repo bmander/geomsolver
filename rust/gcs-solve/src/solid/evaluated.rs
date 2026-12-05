@@ -503,13 +503,17 @@ impl EvaluatedSolid {
         // one face index a path, so the pieces of one face split by a boolean or a seam are one;
         // the leading faces' first, so an edge is named by the face the facet term named it by
         let mut faces: Vec<String> = Vec::new();
-        for f in b.faces().iter().filter(|f| exact.leading.contains(&f.name)) {
-            if !faces.contains(&f.name) { faces.push(f.name.clone()); }
+        for f in b.faces() {
+            let n = f.name.joined();
+            if exact.leading.contains(&n) && !faces.contains(&n) { faces.push(n); }
         }
         let index: Vec<usize> = b.faces().iter()
-            .map(|f| match faces.iter().position(|n| *n == f.name) {
-                Some(k) => k,
-                None => { faces.push(f.name.clone()); faces.len() - 1 }
+            .map(|f| {
+                let n = f.name.joined();
+                match faces.iter().position(|x| *x == n) {
+                    Some(k) => k,
+                    None => { faces.push(n); faces.len() - 1 }
+                }
             })
             .collect();
         // the B-rep stands about the solid's origin already

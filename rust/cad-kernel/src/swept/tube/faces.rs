@@ -1921,7 +1921,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
     if (area < 0.) == (n == 0) { uses = crate::topo::reverse_loop(uses) }
     rings.push(uses);
     }
-    out.face(Face {surface,reversed:false,loops:rings,name:format!("{chart:?}")});
+    out.face(Face {surface,reversed:false,loops:rings,name:format!("{chart:?}").into()});
     Ok(out.finish())
 }
 

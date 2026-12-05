@@ -430,7 +430,7 @@ pub const SPLIT_TOL: f64 = 1e-6;
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
 /// names a placed copy's.
 pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
-    sheet.rename_faces(|_,name| *name = crate::topo::name_under(key,name));
+    sheet.rename_faces(|_,name| *name = crate::topo::FaceOrigin::under(key,name.joined()));
     sheet
 }
 

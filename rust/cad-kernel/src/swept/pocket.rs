@@ -155,7 +155,6 @@ impl Pocket {
     /// envelope is none.
     pub(crate) fn read(b: &crate::topo::Brep,path: &crate::trajectory::Trajectory,roll: [f64;2],mm: f64) -> Option<Result<Pocket,Unread>> {
         use crate::geom::{Curve,Surface};
-        use crate::topo::named_parts;
         use crate::topo::EdgeCurve;
         // the caps: planes with an outline and one hole, square to one direction
         let caps: Vec<usize> = (0..b.faces().len()).filter(|&fi| matches!(b.faces()[fi].surface,Surface::Plane(_)) && b.faces()[fi].loops.len() == 2)
@@ -234,7 +233,7 @@ impl Pocket {
         // the stock's and the pocket's names: the outline's walls' solid and the hole's
         let uses = b.uses();
         let wall = |l: &Vec<crate::topo::Coedge>| l.iter().find_map(|c| uses[c.edge.index()].iter().map(|u| u.face)
-            .find(|&g| g.index() != c0 && g.index() != c1).map(|g| named_parts(&b[g].name).0.to_string())).unwrap_or_default();
+            .find(|&g| g.index() != c0 && g.index() != c1).map(|g| b[g].name.parts().0.to_string())).unwrap_or_default();
         let names = [wall(outline),wall(hole)];
         let roll_of = whole.unwrap_or([0.,pieces.len() as f64]);
         let source = Hole {pieces,whole:whole.is_some(),view,mm};

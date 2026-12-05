@@ -315,7 +315,7 @@ impl Fitted {
         if bands.len() < 2 && around.is_none() && !closed {
             let mut faces = self.face.clone();
             let label = bands.first().map_or(String::new(),|b| name(b.1));
-            faces.rename_faces(|i,n| if i.index() == 0 { *n = label.clone() });
+            faces.rename_faces(|i,n| if i.index() == 0 { *n = label.clone().into() });
             return Ok(faces)
         }
         let [[a,z],[c,d]] = net.domain();
@@ -403,7 +403,7 @@ pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dy
         // the faces the cutter's faces made: a side across the bands (`v`) carried on in each, one along
         // them (`u`) in the first or the last
         let count = fitted.faces.faces().len();
-        let nets: Vec<(crate::nurbs::Net,String)> = fitted.faces.faces().iter().enumerate().map(|(i,f)| {
+        let nets: Vec<(crate::nurbs::Net,crate::topo::FaceOrigin)> = fitted.faces.faces().iter().enumerate().map(|(i,f)| {
             let Surface::BSpline(_,band) = &f.surface else { return Err(KernelError::failed("a sheet's face is not a B-spline")) };
             let band = sides.iter().try_fold((**band).clone(),|b,&side| {
                 let (k,high) = SIDES[side];

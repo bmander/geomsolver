@@ -132,7 +132,7 @@ fn every_image_vertex_is_its_preimages_reflection_and_the_volume_is_equal() {
         assert!((ml - mr).abs() <= 1e-6 * mr.abs() && ml > 0.0,
                 "mirrored({word}): {ml} against {mr}");
         // its faces go by the image's names, which are the preimage's
-        assert!(left.brep.faces().iter().all(|f| f.name.starts_with("left.")));
+        assert!(left.brep.faces().iter().all(|f| f.name.joined().starts_with("left.")));
     }
 }
 
@@ -161,7 +161,7 @@ fn a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus() {
     assert!(vl > 0.0 && (vl - vr).abs() <= 1e-9 * vr, "{vl} against {vr}");
     // and a point on each image face is its preimage face's reflected
     for (a, b) in right.brep.faces().iter().zip(left.brep.faces()) {
-        assert_eq!(a.name.replacen("right.", "left.", 1), b.name);
+        assert_eq!(a.name.joined().replacen("right.", "left.", 1), b.name.joined());
     }
 }
 

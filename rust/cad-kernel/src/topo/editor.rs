@@ -6,7 +6,7 @@ use crate::geom::{Surface,Uv,V};
 use crate::util::space::{distance,norm};
 use crate::KernelError;
 use std::collections::BTreeMap;
-use super::{give_all,pole_at,reverse_loop,shell,Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Face,FaceId,Given,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
+use super::{give_all,pole_at,reverse_loop,shell,Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Face,FaceId,FaceOrigin,FaceSource,Given,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
 
 /// A mutable builder/editor for a [`Brep`].
 ///
@@ -345,6 +345,7 @@ impl Editor {
     /// Add a face, validating all coedge edge indices and updating edge use counts.
     pub fn face(&mut self,face: Face) -> FaceId {
         self.clear_shells();
+        self.b.history.clear();
         self.add_loops_counts(&face.loops);
         self.b.faces.push(face);
         FaceId::new(self.b.faces.len()-1)
@@ -353,6 +354,7 @@ impl Editor {
     /// Replace face `fi` wholesale, updating edge use counts.
     pub fn set_face(&mut self,fi: FaceId,face: Face) {
         self.clear_shells();
+        self.b.history.clear();
         let old = std::mem::replace(&mut self.b.faces[fi.index()],face);
         self.sub_loops_counts(&old.loops);
         let loops_ref: Vec<(EdgeId,bool)> = self.b.faces[fi.index()].loops.iter().flatten().map(|c| (c.edge,c.reversed)).collect();
@@ -367,6 +369,7 @@ impl Editor {
     /// Replace all faces wholesale, validating coedge edge indices and recomputing edge use counts.
     pub fn replace_faces(&mut self,faces: Vec<Face>) {
         self.clear_shells();
+        self.b.history.clear();
         let ne = self.b.edges.len();
         for c in faces.iter().flat_map(|f| f.loops.iter().flatten()) {
             assert!(c.edge.index() < ne,"coedge edge {} out of range ({ne})",c.edge);
@@ -394,13 +397,13 @@ impl Editor {
         }
     }
 
-    /// Update face `fi`'s name.
-    pub fn set_face_name(&mut self,fi: FaceId,name: String) {
-        self.b.faces[fi.index()].name = name;
+    /// Update face `fi`'s origin.
+    pub fn set_face_name(&mut self,fi: FaceId,name: impl Into<FaceOrigin>) {
+        self.b.faces[fi.index()].name = name.into();
     }
 
     /// Rename faces in place.
-    pub fn rename_faces(&mut self,f: impl FnMut(FaceId,&mut String)) {
+    pub fn rename_faces(&mut self,f: impl FnMut(FaceId,&mut FaceOrigin)) {
         self.b.rename_faces(f);
     }
 
@@ -479,27 +482,48 @@ impl Editor {
         self.recount();
     }
 
-    /// Keep only faces matching `keep(fi, face)`, updating edge use counts.
+    /// Keep only faces matching `keep(fi, face)`, updating edge use counts and history.
     pub fn retain_faces(&mut self,mut keep: impl FnMut(FaceId,&Face) -> bool) {
         self.clear_shells();
+        let keep_mask: Vec<bool> = self.b.faces.iter().enumerate().map(|(i,f)| keep(FaceId::new(i),f)).collect();
         let mut i = 0;
-        self.b.faces.retain(|f| { let k = keep(FaceId::new(i),f); i += 1; k });
+        self.b.faces.retain(|_| { let k = keep_mask[i]; i += 1; k });
+        if self.b.history.len() == keep_mask.len() {
+            let mut j = 0;
+            self.b.history.retain(|_| { let k = keep_mask[j]; j += 1; k });
+        }
         self.recount();
     }
 
-    /// Truncate the face list to `len`, updating edge use counts.
+    /// Truncate the face list to `len`, updating edge use counts and history.
     pub fn truncate_faces(&mut self,len: usize) {
         self.clear_shells();
         self.b.faces.truncate(len);
+        if self.b.history.len() > len { self.b.history.truncate(len); }
         self.recount();
     }
 
-    /// Remove and return the last face, updating edge use counts.
+    /// Remove and return the last face, updating edge use counts and history.
     pub fn pop_face(&mut self) -> Option<Face> {
         let f = self.b.faces.pop()?;
         self.clear_shells();
+        if self.b.history.len() > self.b.faces.len() { self.b.history.pop(); }
         self.sub_loops_counts(&f.loops);
         Some(f)
+    }
+
+    // ---- Provenance history ---------------------------------------------------------------------
+
+    /// Record per-face derivation history (either empty, or one [`FaceSource`] per face).
+    pub fn set_history(&mut self,history: Vec<FaceSource>) {
+        assert!(history.is_empty() || history.len() == self.b.faces.len(),
+            "history length ({}) must be empty or match face count ({})",history.len(),self.b.faces.len());
+        self.b.history = history;
+    }
+
+    /// Clear per-face derivation history.
+    pub fn clear_history(&mut self) {
+        self.b.history.clear();
     }
 
     // ---- Shells and lumps -----------------------------------------------------------------------
@@ -531,9 +555,10 @@ impl Editor {
     // ---- Whole-boundary operations --------------------------------------------------------------
 
     /// Append `other`'s vertices, edges, faces, and known meetings (sharing nothing). Clears any
-    /// certified shell nesting since the combined shells have not been checked against each other.
+    /// certified shell nesting and history since the combined boundaries have not been checked.
     pub fn join(&mut self,other: &Brep) {
         self.clear_shells();
+        self.b.history.clear();
         let (nv,ne) = (self.b.vertices.len() as u32,self.b.edges.len() as u32);
         self.b.vertices.extend(other.vertices.iter().copied());
         self.b.edges.extend(other.edges.iter().cloned().map(|mut e| { e.v = e.v.map(|v| VertexId(v.0+nv)); e }));
@@ -656,6 +681,6 @@ impl Editor {
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v:v.map(VertexId),tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),uses:std::sync::OnceLock::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new()}
     }
 }

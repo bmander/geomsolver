@@ -84,7 +84,7 @@ pub(crate) mod traced;
 // the one error, from the innermost refusal to the door (#1080)
 #[doc(inline)] pub use error::{About,KernelError,Kind,Witness};
 // the B-rep and its parts
-#[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
+#[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,FaceOrigin,FaceSource,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
 // geometry: frames, motions, surfaces and curves, splines, affine images
 #[doc(inline)] pub use geom::{tolerance,tolerance_over,Box3,Carry,Curve,Frame,Rigid,Surface,V};
 #[doc(inline)] pub use nurbs::{arc,coons,interpolate,interpolate_net,BSpline,Net,Parametrization};

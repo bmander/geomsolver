@@ -573,7 +573,7 @@ type Crossing<'g> = (usize,&'g cad_kernel::geom::Curve,[cad_kernel::geom::Surfac
 fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_kernel::topo::Given]) -> Vec<Crossing<'g>> {
     use cad_kernel::geom::Curve;
     let of = |s: &cad_kernel::geom::Surface| candidates.iter().find(|c| c.faces().iter().any(|f| f.surface == *s));
-    let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces().iter().all(|f| f.name.starts_with(what)));
+    let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces().iter().all(|f| f.name.joined().starts_with(what)));
     let mut out = Vec::new();
     for (g,m) in given.iter().enumerate() {
         let [a,b] = [of(&m.surfaces[0]),of(&m.surfaces[1])];

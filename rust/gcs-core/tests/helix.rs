@@ -104,8 +104,8 @@ fn exact(e: &Elaborated, name: &str) -> f64 {
 /// The kinds of the surfaces of the solid `name`'s walls (its caps left out), by face.
 fn walls(e: &Elaborated, name: &str) -> BTreeMap<String, &'static str> {
     brep(e, name).faces().iter()
-        .filter(|f| !f.name.ends_with(".start") && !f.name.ends_with(".end"))
-        .map(|f| (f.name.clone(), f.surface.kind()))
+        .filter(|f| { let n = f.name.joined(); !n.ends_with(".start") && !n.ends_with(".end") })
+        .map(|f| (f.name.joined(), f.surface.kind()))
         .collect()
 }
 

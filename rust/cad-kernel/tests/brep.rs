@@ -2920,7 +2920,7 @@ fn rounds_between_planes_are_cylinders() {
     let centre = [13.;3];
     // (each face its own name: faces of one name are read as pieces of one face)
     let mut notched = combined(&block([0.;3],[20.;3]),&block([10.;3],[20.;3]),Op::Cut,0.).unwrap();
-    notched.rename_faces(|i,n| *n = format!("face {i}"));
+    notched.rename_faces(|i,n| *n = format!("face {i}").into());
     let tol = cad_kernel::geom::tolerance(notched.size());
     let mut solid = notched.clone();
     for k in 0..3 {
@@ -3772,7 +3772,7 @@ fn a_lunes_two_sides_do_not_touch() {
     use cad_kernel::geom::{Curve,Surface};
     use cad_kernel::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve};
     let usage = |e: u32,reversed: bool| Coedge {edge:EdgeId(e),reversed,pcurve:Pcurve::Line {a:[0.;2],b:[10.,0.]}};
-    let face = |loops: Vec<Vec<Coedge>>| Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops,name:String::new()};
+    let face = |loops: Vec<Vec<Coedge>>| Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops,name:Default::default()};
     let build = |faces: Vec<Face>| {
         let mut ed = Brep::editor();
         let (v0,v1) = (ed.vertex([0.,0.,1e-6]),ed.vertex([10.,0.,1e-6]));
@@ -3814,7 +3814,7 @@ fn a_face_thinner_than_its_tolerance_turns_no_way() {
         // whose sense asks the other turn)
         let uv = [[0.,0.],[10.,0.],[5.,1.]];
         let l = (0..3).map(|k| Coedge {edge:EdgeId::new(k),reversed:false,pcurve:Pcurve::Line {a:uv[k],b:uv[(k+1)%3]}}).collect();
-        ed.face(Face {surface:Surface::Plane(Frame::WORLD),reversed:true,loops:vec![l],name:String::new()});
+        ed.face(Face {surface:Surface::Plane(Frame::WORLD),reversed:true,loops:vec![l],name:Default::default()});
         ed.measure_tolerances();
         ed.finish()
     };
@@ -3843,7 +3843,7 @@ fn a_crescent_whose_ends_stand_apart_at_a_vertex_meshes() {
     let e1 = side(w,a,[v1,v0]);
     let l = vec![Coedge {edge:e0,reversed:false,pcurve:Pcurve::Line {a:[0.;2],b:[10.,0.]}},
         Coedge {edge:e1,reversed:false,pcurve:Pcurve::Line {a:[10.,0.003],b:[0.;2]}}];
-    ed.face(Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops:vec![l],name:String::new()});
+    ed.face(Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops:vec![l],name:Default::default()});
     ed.measure_tolerances();
     let b = ed.finish();
     let m = cad_kernel::mesh::mesh(&b,0.01,0.2).unwrap_or_else(|e| panic!("{e}"));

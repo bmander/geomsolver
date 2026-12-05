@@ -252,7 +252,7 @@ fn uv_near(surf: &Surface,p: V,near_uv: [f64;2]) -> [f64;2] {
 /// ending where the next starts, walked counter-clockwise in the surface's parameters — each the
 /// branch nearest the loop's own `(u, v)`, so no face crosses the surface's seams — each use's
 /// parameters its curve's points inverted onto it; corners within `tol` of one another one vertex.
-fn kept_end(surf: &Surface,loops: &[(Vec<Side>,[f64;2])],name: &str,tol: f64) -> Result<Brep,Unbuilt> {
+fn kept_end(surf: &Surface,loops: &[(Vec<Side>,[f64;2])],name: &crate::topo::FaceOrigin,tol: f64) -> Result<Brep,Unbuilt> {
     use crate::topo::{Coedge,EdgeCurve,Editor,Pcurve,VertexId,reverse_loop};
     let mut out = Brep::editor();
     let vertex = |out: &mut Editor,p: V| -> VertexId {
@@ -272,7 +272,7 @@ fn kept_end(surf: &Surface,loops: &[(Vec<Side>,[f64;2])],name: &str,tol: f64) ->
             lp.push(Coedge {edge,reversed:!s.forward,pcurve});
         }
         let lp = if area < 0. { reverse_loop(lp) } else { lp };
-        out.face(crate::topo::Face {surface:surf.clone(),reversed:false,loops:vec![lp],name:name.to_string()});
+        out.face(crate::topo::Face {surface:surf.clone(),reversed:false,loops:vec![lp],name:name.clone()});
     }
     Ok(out.finish())
 }

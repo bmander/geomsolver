@@ -121,7 +121,7 @@ fn two_closed_instances_with_equal_arguments_in_two_frames_are_built_once() {
     // the exact B-rep likewise: built once, the copy's moved and renamed
     let (exact, builds) = counted(|| sk.exact_solid(two).unwrap());
     assert!(builds.is_empty(), "{builds:?}");
-    assert!(exact.brep.faces().iter().all(|f| f.name.starts_with("two.")));
+    assert!(exact.brep.faces().iter().all(|f| f.name.joined().starts_with("two.")));
     let theirs = unbound(&sk).exact_solid(two).unwrap();
     let corners = |x: &gcs_core::solid::Exact| {
         let mut c: Vec<[i64; 3]> = x.brep.vertices().iter()

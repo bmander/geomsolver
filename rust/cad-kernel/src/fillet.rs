@@ -1012,7 +1012,7 @@ fn hemisphere(mut out: Editor,edge_of: &[usize],m: &Meeting,k: usize,ring: Frame
         Coedge {edge:tip,reversed:true,pcurve:line([0.,quarter],[TAU,quarter])},
         Coedge {edge:seam,reversed:true,pcurve:line([0.,0.],[0.,quarter])}];
     // the piece lies outside the ball, so its face looks toward the centre
-    let ccw = out.as_brep().loop_area(&Face {surface:sphere.clone(),reversed:true,loops:vec![],name:String::new()},&l) > 0.;
+    let ccw = out.as_brep().loop_area(&Face {surface:sphere.clone(),reversed:true,loops:vec![],name:Default::default()},&l) > 0.;
     if ccw { l = reverse_loop(l); }
     out.face(Face {surface:sphere,reversed:true,loops:vec![l],name:"round".into()});
     for side in [k,o] {
@@ -1979,13 +1979,13 @@ fn holds_ball_by(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<u
             if band.enters(gc,g.t,&skip,face_consumed(tol,g.tol())) {
                 // (said by the face that bounds the ball there: the one across the edge entering the
                 // band, how far that edge stands off the other face, and how far the ball touches)
-                let across = uses[e].iter().map(|u| u.0).find(|&f| f != fi).map(|f| b.faces()[f].name.as_str());
-                let other = b.faces()[sides_faces[o][0]].name.as_str();
+                let across = uses[e].iter().map(|u| u.0).find(|&f| f != fi).map(|f| b.faces()[f].name.joined());
+                let other = b.faces()[sides_faces[o][0]].name.joined();
                 let figure = |x: f64| crate::util::json::fmt_g(x,6);
                 let quoted = |name: &str| format!("`{name}`");
                 return Err(match (band.deepest(gc,g.t,&skip),across) {
                     (Some((p,h,near)),Some(g)) => KernelError::failed(larger_than_face(&format!("the ball of {names}"),&figure(r),
-                        &quoted(&b.faces()[fi].name),&quoted(g),&figure(h),&quoted(other),p.map(figure),&figure(near)))
+                        &quoted(&b.faces()[fi].name.joined()),&quoted(&g),&figure(h),&quoted(&other),p.map(figure),&figure(near)))
                         .at(Witness::Point(p)),
                     _ => KernelError::failed(format!("the ball of {names} is larger than `{}` can hold",b.faces()[fi].name)),
                 }.of(About::Face(fi)));

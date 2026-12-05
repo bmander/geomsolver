@@ -322,7 +322,7 @@ pub fn write(b: &Brep) -> Result<String,KernelError> {
                 Ok(object([("edge",c.edge.raw().into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
             }).collect::<Result<Vec<_>,_>>()?))
         }).collect::<Result<Vec<_>,_>>()?;
-        Ok(object([("surface",surface(&f.surface)?),("reversed",f.reversed.into()),("name",f.name.clone().into()),("loops",Json::Arr(loops))]))
+        Ok(object([("surface",surface(&f.surface)?),("reversed",f.reversed.into()),("solid",f.name.solid.clone().into()),("name",f.name.face.clone().into()),("loops",Json::Arr(loops))]))
     }).collect::<Result<Vec<_>,_>>()?;
     Ok(object([("vertices",vertices),("edges",Json::Arr(edges)),("faces",Json::Arr(faces))]).dump(None))
 }
@@ -342,7 +342,12 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
         let loops = field(f,"loops")?.arr().iter().map(|l| l.arr().iter().map(|c| -> Result<Coedge,KernelError> {
             Ok(Coedge {edge:EdgeId(field(c,"edge")?.as_i64() as u32),reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(field(c,"pcurve")?)?})
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
-        Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name:field(f,"name")?.as_str().to_string()})
+        let face_name = field(f,"name")?.as_str().to_string();
+        let name = match f.get("solid") {
+            Some(s) if !s.as_str().is_empty() => crate::topo::FaceOrigin::under(s.as_str(),face_name),
+            _ => crate::topo::FaceOrigin::face(face_name),
+        };
+        Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name})
     }).collect::<Result<Vec<_>,_>>()?;
     Ok(crate::topo::Editor::from_dump(vertices,edges,faces))
 }
@@ -510,7 +515,7 @@ impl Trimming {
         let mut out: Vec<Near> = self.candidates.iter().enumerate().flat_map(|(c,b)| b.faces().iter().enumerate().map(move |(f,face)| (c,f,face)))
             .filter_map(|(candidate,face,f)| {
                 let off = f.surface.implicit(p);
-                (off.abs() <= within).then(|| Near {candidate,face,kind:f.surface.kind(),name:f.name.clone(),off})
+                (off.abs() <= within).then(|| Near {candidate,face,kind:f.surface.kind(),name:f.name.joined(),off})
             }).collect();
         out.sort_by(|a,b| a.off.abs().total_cmp(&b.off.abs()));
         out

@@ -30,7 +30,6 @@
 use crate::util::fmath::Det;
 use crate::geom::{Curve,Frame,Surface,Uv};
 use crate::query::{Located,Place};
-use crate::topo::joined;
 use crate::topo::{unwrap,Brep,EdgeCurve,EdgeId,Face,VertexId};
 use crate::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
 use super::surface::{Meridian,RevolvedSurface};
@@ -105,7 +104,7 @@ impl Tool {
             if [f,g].iter().all(|&k| matches!(b.faces()[k].surface,Surface::Plane(_) | Surface::Cone(..)))
                 && [f,g].iter().any(|&k| matches!(b.faces()[k].surface,Surface::Cone(..))) {
                 return Err(Unread::Boundary(format!("its faces `{}` and `{}` meet in a drafted corner where an arc meets a side \
-                    at an angle, a conic, which the class reads no corner of yet",joined(&b.faces()[f].name),joined(&b.faces()[g].name))))
+                    at an angle, a conic, which the class reads no corner of yet",b.faces()[f].name.joined(),b.faces()[g].name.joined())))
             }
         }
         let order: Vec<usize> = (0..b.faces().len()).filter(|&fi| !matches!(b.faces()[fi].surface,Surface::Plane(_)))
@@ -181,7 +180,7 @@ impl Tool {
             if read[fi].is_some() { continue }
             if reader.read_flats(fi,&mut read,&mut more) { continue }
             let f = &b.faces()[fi];
-            let (face,kind,at) = (joined(&f.name),f.surface.kind(),witness(fi));
+            let (face,kind,at) = (f.name.joined(),f.surface.kind(),witness(fi));
             read[fi] = Some(match &f.surface {
                 Surface::Plane(frame) => reader.cap(fi,frame,&read),
                 Surface::Revolution(_,c) if !matches!(**c,Curve::Line {..} | Curve::Circle(..)) =>
@@ -338,13 +337,13 @@ impl Read {
                     Meridian::Round {center,a,b,sweep} => Meridian::Round {center:v(center),a:v(a),b:v(b),sweep},
                     Meridian::Conic {a,m,b,w} => Meridian::Conic {a:v(a),m:v(m),b:v(b),w},
                 };
-                ToolSurface::Revolved(RevolvedSurface::new(joined(&f.name),meridian,v(s.origin()),s.axis_direction(),s.sweep()))
+                ToolSurface::Revolved(RevolvedSurface::new(f.name.joined(),meridian,v(s.origin()),s.axis_direction(),s.sweep()))
             }
-            Read::Strip(s) => ToolSurface::Extruded(ExtrudedSurface::new(joined(&f.name),edge(s.edge),match s.side {
+            Read::Strip(s) => ToolSurface::Extruded(ExtrudedSurface::new(f.name.joined(),edge(s.edge),match s.side {
                 Side::Straight(d) => Side::Straight(v(d)),
                 Side::Leaning(far) => Side::Leaning(edge(far)),
             })),
-            Read::Cap {end,corner,du,dv} => ToolSurface::Cap(CapSurface::new(joined(&f.name),end,v(corner),v(du),v(dv))),
+            Read::Cap {end,corner,du,dv} => ToolSurface::Cap(CapSurface::new(f.name.joined(),end,v(corner),v(du),v(dv))),
         }
     }
 }
@@ -449,7 +448,7 @@ impl Reader<'_> {
             }
             _ => return None,
         };
-        self.outward(fi,RevolvedSurface::new(f.name.clone(),meridian,o,a,TAU))
+        self.outward(fi,RevolvedSurface::new(f.name.joined(),meridian,o,a,TAU))
     }
 
     /// A plane face bounded by circles about one centre, square to it: a disc, or a ring between
@@ -483,7 +482,7 @@ impl Reader<'_> {
         if !(outer-inner > self.tol) { return None }
         let (a,x) = self.start(&Frame {o,..*frame});
         let meridian = Meridian::Line {start:add(o,scale(x,inner)),delta:scale(x,outer-inner)};
-        self.outward(fi,RevolvedSurface::new(self.b.faces()[fi].name.clone(),meridian,o,a,TAU))
+        self.outward(fi,RevolvedSurface::new(self.b.faces()[fi].name.joined(),meridian,o,a,TAU))
     }
 
     /// Plane face `fi` as a flat of each revolution it shares a circle with, about that circle's

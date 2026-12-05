@@ -843,7 +843,7 @@ fn edges_chamfered_one_after_another_mitre_at_their_corners() {
     use cad_kernel::geom::tolerance;
     let chamfered = |mut b: Brep,edges: &[V],leg: f64| -> Brep {
         for &at in edges {
-            b.rename_faces(|i,n| *n = format!("face {i}"));
+            b.rename_faces(|i,n| *n = format!("face {i}").into());
             let flat = flat_along(&b,at,[leg,leg],None,tolerance(b.size())).unwrap();
             b = combined(&b,&flat,Op::Cut,0.).unwrap();
         }
@@ -886,12 +886,12 @@ fn outward_at_a_vertex(b: &Brep,fi: usize) -> V {
 #[test]
 fn an_offsets_faces_are_named_for_the_faces_they_were_moved_from() {
     let mut b = block([0.,0.,0.],[10.,8.,6.]);
-    b.rename_faces(|k,n| *n = format!("f{k}"));
+    b.rename_faces(|k,n| *n = format!("f{k}").into());
     let source = |name: &str| -> usize { name.strip_prefix('f').and_then(|k| k.parse().ok()).unwrap_or_else(|| panic!("{name:?}")) };
     let s = shrunk(&b,1.,Join::Round).unwrap();
     assert_eq!(s.faces().len(),6);
     for fi in 0..s.faces().len() {
-        let k = source(&s.faces()[fi].name);
+        let k = source(&s.faces()[fi].name.joined());
         let (n,m) = (outward_at_a_vertex(&s,fi),outward_at_a_vertex(&b,k));
         assert!((0..3).map(|i| n[i]*m[i]).sum::<f64>() > 1.-1e-9,"`{}` faces {n:?}, its face {m:?}",s.faces()[fi].name);
     }
@@ -899,7 +899,7 @@ fn an_offsets_faces_are_named_for_the_faces_they_were_moved_from() {
     let mut planes = std::collections::BTreeSet::new();
     for f in g.faces() {
         match f.surface {
-            cad_kernel::geom::Surface::Plane(_) => { planes.insert(source(&f.name)); }
+            cad_kernel::geom::Surface::Plane(_) => { planes.insert(source(&f.name.joined())); }
             _ => assert!(f.name.is_empty(),"a join called {:?}",f.name),
         }
     }

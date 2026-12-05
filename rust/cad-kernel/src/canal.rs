@@ -123,7 +123,7 @@ pub fn ball(b: &crate::topo::Brep, mm: f64) -> Option<(V, f64, String)> {
         }
     }
     let (c, r) = found?;
-    let name = b.faces().first().map_or(String::new(), |f| crate::topo::named_parts(&f.name).1.to_string());
+    let name = b.faces().first().map_or(String::new(), |f| f.name.parts().1.to_string());
     Some((scale(c, 1.0 / mm), r / mm, name))
 }
 

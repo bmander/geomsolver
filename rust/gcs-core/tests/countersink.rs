@@ -51,7 +51,7 @@ fn exact(e: &Elaborated, name: &str) -> Result<gcs_core::brep::topo::Brep, Strin
 
 /// The exact solid's faces by their last names, in order.
 fn names(b: &gcs_core::brep::topo::Brep) -> Vec<&str> {
-    let mut names: Vec<&str> = b.faces().iter().map(|f| f.name.rsplit(['.', '\u{1}']).next().unwrap()).collect();
+    let mut names: Vec<&str> = b.faces().iter().map(|f| f.name.own().rsplit('.').next().unwrap()).collect();
     names.sort_unstable();
     names
 }

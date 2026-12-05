@@ -39,7 +39,7 @@ use super::boolean::{combined,combined_known,Known,Op};
 use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
 use super::affine::Affine;
 use super::geom::{flat,tolerance,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
 use std::sync::Arc;
 use super::build::family::{family_solid,Spine};
 use super::canal;
@@ -544,7 +544,7 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
             Side::Out => ([false;4],false),
         };
         if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening})? {
-            out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),named(p,&b.faces()[fi].name))));
+            out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),named(p,b.faces()[fi].name.clone()))));
         }
     }
     // a join is no face's: its faces unnamed, whatever the solid it was built as called them
@@ -1321,7 +1321,7 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
             vec![vec![used(lo,false,0,1),used(r1,false,1,3),used(hi,true,2,3),used(r0,true,0,2)]]
         };
         let reversed = dot(surface.normal_raw(surface.inverse(p)),away) < 0.;
-        let wall = Face {surface,reversed,loops:vec![],name:String::new()};
+        let wall = Face {surface,reversed,loops:vec![],name:FaceOrigin::empty()};
         // the outer loop counter-clockwise about the material's side, a hole's the other way
         let areas: Vec<f64> = loops.iter().map(|l| solid.loop_area(&wall,l)).collect();
         let outer = (0..loops.len()).max_by(|&i,&j| areas[i].abs().total_cmp(&areas[j].abs())).unwrap_or(0);
@@ -1336,6 +1336,10 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
     if let Some((_,&r)) = rails.iter().find(|&(_,&r)| uses[r.index()].len() != 2) {
         return Err(KernelError::failed(format!("its walls do not close at the normal through {:?}",solid[solid[r].v[0]].p)))
     }
+    let src = FaceId::new(fi);
+    let mut history = vec![FaceSource::Offset {face:src,reversed:true},FaceSource::Offset {face:src,reversed:false}];
+    history.resize(solid.faces().len(),FaceSource::Generated {parents:vec![src]});
+    solid.set_history(history);
     Ok(solid.finish())
 }
 
