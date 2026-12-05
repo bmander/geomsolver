@@ -325,7 +325,7 @@ pub fn reentrant(body: &BodyFaces) -> Vec<Reentrant> {
 /// edge has a greatest stress a finer mesh converges to, however sharp the body is elsewhere.
 pub fn reentrant_touching(body: &BodyFaces, faces: &[usize]) -> Vec<Reentrant> {
     let b = body.brep().0;
-    let corners: BTreeSet<u32> = faces.iter()
+    let corners: BTreeSet<_> = faces.iter()
         .flat_map(|&fi| body.edges_of(fi).iter().flat_map(|&e| b.edges()[e as usize].v))
         .collect();
     sharp(body, |e| {

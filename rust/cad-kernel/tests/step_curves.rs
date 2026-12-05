@@ -154,7 +154,7 @@ fn read(b: &Brep, text: &str) -> Read {
     let mut r = Read::default();
     for (e, (curve, ends, pcurves)) in edges.iter().zip(&written) {
         // the vertices are the solid's
-        for k in 0..2 { assert!(distance(ends[k], b.vertices()[e.v[k] as usize].p) <= 1e-9, "a vertex moved"); }
+        for k in 0..2 { assert!(distance(ends[k], b.vertices()[e.v[k].index()].p) <= 1e-9, "a vertex moved"); }
         let EdgeCurve::Curve(Curve::Traced(t)) = &e.curve else { continue };
         r.traced += 1;
         r.marched += t.pts.len();

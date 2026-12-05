@@ -368,7 +368,7 @@ impl Given {
     /// `brep` as `brep::step_read` gives it: millimetres and radians, about the world origin.
     /// `digest` is a digest of the file's text, the same on every target.
     pub fn new(mut brep: crate::brep::topo::Brep, digest: u64) -> Given {
-        brep.rename_faces(|k, name| { *name = Given::face_name(k); });
+        brep.rename_faces(|k, name| { *name = Given::face_name(k.index()); });
         let (lo, hi) = brep.edge_bounds();
         let extent = if lo[0].is_finite() { (lo, hi) } else { brep.bounds() };
         let brep = std::sync::Arc::new(brep);

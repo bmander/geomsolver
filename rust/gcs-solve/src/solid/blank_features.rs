@@ -50,7 +50,7 @@ pub trait BlankTopology {
 pub struct KernelBlank {
     located: crate::brep::query::Located<'static>,
     edges: Vec<(u32,[crate::brep::topo::EdgeUse;2])>,
-    seams: Vec<std::collections::BTreeSet<u32>>,
+    seams: Vec<std::collections::BTreeSet<crate::brep::topo::EdgeId>>,
 }
 
 impl KernelBlank {
@@ -90,7 +90,7 @@ impl BlankTopology for KernelBlank {
         let tangent = normalised(curve.tangent(t)).ok_or("the blank's edge has no tangent there")?;
         // each face's outward normal at the edge, read at its use's parameters
         let normal = |u: EdgeUse| -> Result<P,String> {
-            let f = &b.faces()[u.face];
+            let f = &b[u.face];
             let uv = f.loops[u.lp][u.at].pcurve.at(t,e,&f.surface,b.vertices());
             let n = f.surface.normal(uv).map(|n| if f.reversed { n.map(|x| -x) } else { n })
                 .or_else(|| f.outward(position));
@@ -101,7 +101,7 @@ impl BlankTopology for KernelBlank {
         // across the edge's direction in the first face's loop points into that face; where that
         // enters the second face's material the edge is convex (negative)
         let u0 = uses[0];
-        let along = if b.faces()[u0.face].loops[u0.lp][u0.at].reversed { tangent.map(|x| -x) } else { tangent };
+        let along = if b[u0.face].loops[u0.lp][u0.at].reversed { tangent.map(|x| -x) } else { tangent };
         let into = cross(normals[0],along);
         let dihedral = dot(normals[1],into).atan2(dot(normals[0],normals[1]));
         Ok(EdgePoint {position,normals,dihedral})
@@ -130,8 +130,8 @@ impl BlankTopology for KernelBlank {
         let tol = tolerance.max(self.located.tol);
         let seams = &self.seams[face];
         let on_trim = f.loops.iter().flatten().filter(|c| !seams.contains(&c.edge))
-            .filter(|c| !matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate) && self.located.edge_gap(c.edge,position) <= tol)
-            .any(|c| self.located.nearest(c.edge,position).1 <= tol);
+            .filter(|c| !matches!(b[c.edge].curve,EdgeCurve::Degenerate) && self.located.edge_gap(c.edge.raw(),position) <= tol)
+            .any(|c| self.located.nearest(c.edge.raw(),position).1 <= tol);
         if !on_trim && !self.located.holds_parameters(face,uv) { return Ok(None) }
         Ok(Some(FacePoint {position,normal,on_trim}))
     }

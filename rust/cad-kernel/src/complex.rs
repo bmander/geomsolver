@@ -20,7 +20,7 @@
 use crate::KernelError;
 use super::geom::{Surface,V};
 use super::query::{Located,Place};
-use super::topo::{reverse_loop,Brep,EdgeCurve,Face};
+use super::topo::{reverse_loop,Brep,EdgeCurve,EdgeId,Face};
 use crate::util::fmath::Det;
 use crate::util::space::{cross,dot,norm,normalised,scale,sub};
 use std::collections::BTreeMap;
@@ -239,16 +239,17 @@ impl Complex {
                 // back and front to front where they walk the edge opposite ways, back to front
                 // where the same way: no geometry tells more
                 let (u,w) = (uses[e][0],uses[e][uses[e].len()-1]);
-                let r = |x: crate::topo::EdgeUse| b.faces()[x.face].loops[x.lp][x.at].reversed;
+                let r = |x: crate::topo::EdgeUse| b[x.face].loops[x.lp][x.at].reversed;
                 let opposite = uses[e].len() == 1 || r(u) != r(w);
-                let pairs = if uses[e].len() == 1 { vec![(2*u.face,2*u.face+1)] }
-                    else if opposite { vec![(2*u.face,2*w.face),(2*u.face+1,2*w.face+1)] } else { vec![(2*u.face,2*w.face+1),(2*u.face+1,2*w.face)] };
+                let (uf,wf) = (u.face.index(),w.face.index());
+                let pairs = if uses[e].len() == 1 { vec![(2*uf,2*uf+1)] }
+                    else if opposite { vec![(2*uf,2*wf),(2*uf+1,2*wf+1)] } else { vec![(2*uf,2*wf+1),(2*uf+1,2*wf)] };
                 for (x,y) in pairs { sides_joined.union(x,y); if super::debug() { JOINS.with(|j| j.borrow_mut().push((e,x,y))); } }
                 // the wedge ahead of the first is behind one of its sides; which, no order says, so
                 // the first's back is taken to face it (a selection asks only where kept faces
                 // meet more than twice)
-                radial[e] = uses[e].iter().map(|&x| Use {face:x.face,lp:x.lp,at:x.at,angle:f64::NAN,ahead:0,behind:0}).collect();
-                wedges[e] = if uses[e].len() == 1 { vec![2*u.face] } else if opposite { vec![2*u.face,2*w.face+1] } else { vec![2*u.face,2*w.face] };
+                radial[e] = uses[e].iter().map(|&x| Use {face:x.face.index(),lp:x.lp,at:x.at,angle:f64::NAN,ahead:0,behind:0}).collect();
+                wedges[e] = if uses[e].len() == 1 { vec![2*uf] } else if opposite { vec![2*uf,2*wf+1] } else { vec![2*uf,2*wf] };
                 continue
             }
             let step = *step.get_or_insert_with(|| (1e-3*b.size().max(tol)).max(64.*tol));
@@ -267,7 +268,7 @@ impl Complex {
                 let (b1,b2) = crate::util::space::across(t);
                 let mut round: Vec<(f64,f64,usize,V,V,[f64;2])> = Vec::with_capacity(uses[e].len());
                 for &x in &uses[e] {
-                    let f = &b.faces()[x.face];
+                    let f = &b[x.face];
                     let co = &f.loops[x.lp][x.at];
                     let uv = co.pcurve.at(tm,edge,&f.surface,b.vertices());
                     let n = outward(f,uv).ok_or_else(|| KernelError::failed(format!("edge {e}: a {} with no normal at {m:?}",f.surface.kind())))?;
@@ -308,7 +309,7 @@ impl Complex {
             // runs of ways in closer than two uses can be told apart (wrapping round): ordered by the
             // way a step in
             let k = round.len();
-            let radii: Vec<Option<f64>> = uses[e].iter().map(|x| exact_radius(&b.faces()[x.face].surface)).collect();
+            let radii: Vec<Option<f64>> = uses[e].iter().map(|x| exact_radius(&b[x.face].surface)).collect();
             // two ways in, the second the next on from the first round the edge, are one way where
             // they stand within `tie_between`, or where they are tangent at the tolerance
             // (`turned_back`); the gap read on round the edge, so the wrap's is the rest of a turn
@@ -342,11 +343,11 @@ impl Complex {
                     let (b1,b2) = crate::util::space::across(t);
                     // (each use's way into its face in its parameters, read once: it is the same at
                     // every depth)
-                    let ways: Vec<(usize,Option<[f64;2]>)> = run.iter().map(|x| (x.2,in_parameters(&b.faces()[uses[e][x.2].face].surface,x.5,x.3))).collect();
+                    let ways: Vec<(usize,Option<[f64;2]>)> = run.iter().map(|x| (x.2,in_parameters(&b[uses[e][x.2].face].surface,x.5,x.3))).collect();
                     let mut near = 64.*tol;
                     loop {
                         for x in run.iter_mut() {
-                            let f = &b.faces()[uses[e][x.2].face];
+                            let f = &b[uses[e][x.2].face];
                             if let Some(dx) = ways.iter().find(|w| w.0 == x.2).and_then(|w| w.1) {
                                 let p = f.surface.point([x.5[0]+near*dx[0],x.5[1]+near*dx[1]]);
                                 let q = sub(p,f.surface.point(x.5));
@@ -360,7 +361,7 @@ impl Complex {
                         near = (10.*near).min(far);
                     }
                     if super::debug() {
-                        eprintln!("complex: edge {e} near {m:?} ties {:?}",run.iter().map(|x| (b.faces()[uses[e][x.2].face].surface.kind(),uses[e][x.2].face,
+                        eprintln!("complex: edge {e} near {m:?} ties {:?}",run.iter().map(|x| (b[uses[e][x.2].face].surface.kind(),uses[e][x.2].face,
                             wrapped(x.0-base),wrapped(x.1-base),radii[x.2])).collect::<Vec<_>>());
                     }
                     for w in run.windows(2) {
@@ -368,7 +369,7 @@ impl Complex {
                             let (f,g) = (uses[e][w[0].2].face,uses[e][w[1].2].face);
                             if f != g {
                                 return Err(KernelError::failed(format!("edge {e} near {m:?}: faces {f} and {g} (a {} and a {}) coincide along it",
-                                    b.faces()[f].surface.kind(),b.faces()[g].surface.kind())))
+                                    b[f].surface.kind(),b[g].surface.kind())))
                             }
                         }
                     }
@@ -383,8 +384,8 @@ impl Complex {
                 // facing the turn, j by the side facing back against it
                 let r = cross(t,d);
                 let rj = cross(t,dj);
-                let fi = uses[e][ui].face;
-                let fj = uses[e][uj].face;
+                let fi = uses[e][ui].face.index();
+                let fj = uses[e][uj].face.index();
                 let side_i = 2*fi+usize::from(dot(n,r) > 0.);
                 let side_j = 2*fj+usize::from(dot(nj,rj) < 0.);
                 sides_joined.union(side_i,side_j);
@@ -393,7 +394,7 @@ impl Complex {
             }
             radial[e] = round.iter().map(|&(angle,_,u,_,_,_)| {
                 let x = uses[e][u];
-                Use {face:x.face,lp:x.lp,at:x.at,angle,ahead:0,behind:0}
+                Use {face:x.face.index(),lp:x.lp,at:x.at,angle,ahead:0,behind:0}
             }).collect();
             wedges[e] = sides;
         }
@@ -538,7 +539,7 @@ impl Complex {
             }
         }
         let mut used = vec![false;b.edges().len()];
-        for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge as usize] = true; }
+        for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge.index()] = true; }
         if let Some(e) = (0..b.edges().len()).find(|&e| !used[e]) { return Err(KernelError::failed(format!("edge {e} bounds no face"))) }
         for (e,round) in self.radial.iter().enumerate() {
             for (i,u) in round.iter().enumerate() {
@@ -547,10 +548,10 @@ impl Complex {
             }
         }
         for (k,shell) in self.shells.iter().enumerate() {
-            let mut count: BTreeMap<u32,(usize,usize)> = BTreeMap::new();
+            let mut count: BTreeMap<EdgeId,(usize,usize)> = BTreeMap::new();
             for &(f,front) in shell {
                 for c in self.b.faces()[f].loops.iter().flatten() {
-                    if matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate) { continue }
+                    if matches!(b.edges()[c.edge.index()].curve,EdgeCurve::Degenerate) { continue }
                     let n = count.entry(c.edge).or_default();
                     if c.reversed == front { n.0 += 1 } else { n.1 += 1 }
                 }
@@ -654,12 +655,12 @@ impl Complex {
             if mine.len() <= 2 { continue }
             let k = mine.len();
             let pairs: Vec<(&Use,&Use)> = (0..k).filter(|&i| kept[mine[i].ahead]).map(|i| (mine[i],mine[(i+1)%k])).collect();
-            let ends = self.b.edges()[e].v.map(|v| self.b.vertices()[v as usize].p);
+            let ends = self.b.edges()[e].v.map(|v| self.b.vertices()[v.index()].p);
             touches.push(Touch::Along {ends,faces:k});
             for &(x,y) in pairs.iter().skip(1) {
                 twins.push(self.b.edges()[e].clone());
                 twin_of.push(e);
-                let new = (self.b.edges().len()+twins.len()-1) as u32;
+                let new = EdgeId::new(self.b.edges().len()+twins.len()-1);
                 for u in [x,y] {
                     // the use's place in the kept face: its loop is the same, turned or not
                     faces[at[u.face]].2 = true;

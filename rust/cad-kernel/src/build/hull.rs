@@ -20,7 +20,7 @@ use crate::KernelError;
 use super::on_plane;
 use crate::geom::{tolerance,Curve,Frame,Surface,V};
 use crate::tolerant::Pool;
-use crate::topo::{Brep,Coedge,EdgeCurve,Face};
+use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face};
 use crate::util::predicates::orient;
 use crate::util::space::{cross,distance,dot,norm,segment_distance,sub,unit};
 use std::collections::{BTreeMap,BTreeSet};
@@ -223,7 +223,7 @@ fn drop_straight(pts: &[V],faces: &mut [Facet],tol: f64) {
 fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,KernelError> {
     let mut b = Brep::editor();
     let mut vertex = BTreeMap::new();
-    let mut edges: BTreeMap<(usize,usize),u32> = BTreeMap::new();
+    let mut edges: BTreeMap<(usize,usize),EdgeId> = BTreeMap::new();
     for face in faces {
         let m = face.corners.len();
         let uses = (0..m).map(|k| {

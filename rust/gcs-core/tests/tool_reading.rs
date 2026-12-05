@@ -171,7 +171,7 @@ fn bound_its_brep(cases: &[Case]) -> usize {
             let [[u0,u1],[v0,v1]] = gcs_core::brep::boolean::face_parameters(b,fi);
             // the face's edges, a point read on one of which is two faces' and passed over
             let rim: Vec<V> = face.loops.iter().flatten().flat_map(|e| {
-                let e = &b.edges()[e.edge as usize];
+                let e = &b.edges()[e.edge.index()];
                 (0..=32).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/32.,b.vertices()))
             }).collect();
             // (off the middle of the face's box, where a disc's centre is its reading's pole)

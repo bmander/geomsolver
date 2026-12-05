@@ -261,7 +261,7 @@ fn brep_body_debug() {
         }
         for (i,e) in b.edges().iter().enumerate() {
             let kind = match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "pole" };
-            eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices()[e.v[0] as usize].p,b.vertices()[e.v[1] as usize].p);
+            eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices()[e.v[0].index()].p,b.vertices()[e.v[1].index()].p);
         }
     };
     // the solid meshed, timed, with any triangle of no area named
@@ -371,7 +371,7 @@ fn brep_json_debug() {
         let o = gcs_core::brep::json::read(&std::fs::read_to_string(&other).unwrap()).unwrap();
         let (fa,fb) = (gcs_core::brep::props::fluxes(&b),gcs_core::brep::props::fluxes(&o));
         let at = |b: &gcs_core::brep::topo::Brep,f: usize| -> Vec<[f64;3]> {
-            b.faces()[f].loops.iter().flatten().map(|c| { let e = &b.edges()[c.edge as usize]; e.point((e.t[0]+e.t[1])/2.,b.vertices()) }).collect()
+            b.faces()[f].loops.iter().flatten().map(|c| { let e = &b.edges()[c.edge.index()]; e.point((e.t[0]+e.t[1])/2.,b.vertices()) }).collect()
         };
         let mut worst = Vec::new();
         for i in 0..b.faces().len() {
@@ -402,7 +402,7 @@ fn brep_json_debug() {
                     let f = &w.faces()[std::env::var("PATTERN_FACE").unwrap().parse::<usize>().unwrap()];
                     eprintln!("face {} reversed {} loops {:?}",f.surface.kind(),f.reversed,f.loops.iter().map(|l| l.len()).collect::<Vec<_>>());
                     for c in f.loops.iter().flatten().take(14) {
-                        let e = &w.edges()[c.edge as usize];
+                        let e = &w.edges()[c.edge.index()];
                         let (a,z) = (c.pcurve.at(e.t[0],e,&f.surface,w.vertices()),c.pcurve.at(e.t[1],e,&f.surface,w.vertices()));
                         eprintln!("  edge {} rev {} v {:?} uv {:?} -> {:?}",c.edge,c.reversed,e.v,a,z);
                     }

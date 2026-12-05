@@ -89,7 +89,7 @@ fn whole(sk: &Sketch, p: usize) -> bool {
 fn connected(b: &crate::brep::topo::Brep) -> bool {
     let mut joined = crate::graph::UnionFind::new(b.faces().len());
     for uses in b.uses() {
-        for w in uses.windows(2) { joined.union(w[0].face, w[1].face) }
+        for w in uses.windows(2) { joined.union(w[0].face.index(), w[1].face.index()) }
     }
     !b.faces().is_empty() && joined.labels().1 == 1
 }

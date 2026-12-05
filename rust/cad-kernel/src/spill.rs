@@ -26,7 +26,7 @@ use super::fillet::{column, crossing_plane, face_out};
 use super::geom::{Curve, Frame, Surface, Traced, V};
 use super::nurbs::{fit_curve, fit_net};
 use super::tolerant::ON_CURVE;
-use super::topo::{Brep, EdgeCurve, Editor};
+use super::topo::{Brep, EdgeCurve, Editor, VertexId};
 use crate::util::space::{add, cross, distance, dot, norm, scale, sub, unit};
 use std::sync::Arc;
 
@@ -230,7 +230,7 @@ fn nearest(curves: Vec<Curve>, by: &[V]) -> Option<Curve> {
 /// The stretch of the closed-form curve `c` from `a` to `z` as an edge of `out`, from `va` to `vz`:
 /// a line's segment, or a circle's or an ellipse's arc, the way round passing nearer `near`.
 /// Nothing for any other curve, or where `a` or `z` stands off it by more than `tol`.
-fn exact_edge(out: &mut Editor, c: &Curve, [a, z]: [V; 2], [va, vz]: [u32; 2], near: V, tol: f64)
+fn exact_edge(out: &mut Editor, c: &Curve, [a, z]: [V; 2], [va, vz]: [VertexId; 2], near: V, tol: f64)
     -> Option<usize> {
     if [a, z].iter().any(|&p| distance(c.point(c.inverse(p)), p) > tol) {
         return None;
@@ -264,13 +264,13 @@ fn exact_edge(out: &mut Editor, c: &Curve, [a, z]: [V; 2], [va, vz]: [u32; 2], n
         }
         _ => return None,
     };
-    Some(e as usize)
+    Some(e.index())
 }
 
 /// Where the surfaces `s` and `t` meet from `a` to `z`, as an edge of `out` from `va` to `vz`, the
 /// way passing nearer `near`: the meeting's closed form where `ssi::intersect` gives one through
 /// both, else nothing.
-fn exact_meeting(out: &mut Editor, s: &Surface, t: &Surface, ends: [V; 2], vs: [u32; 2], near: V, tol: f64)
+fn exact_meeting(out: &mut Editor, s: &Surface, t: &Surface, ends: [V; 2], vs: [VertexId; 2], near: V, tol: f64)
     -> Option<usize> {
     let super::ssi::Ssi::Curves(cs) = super::ssi::intersect(s, t, tol) else { return None };
     exact_edge(out, &nearest(cs, &ends)?, ends, vs, near, tol)
@@ -278,7 +278,7 @@ fn exact_meeting(out: &mut Editor, s: &Surface, t: &Surface, ends: [V; 2], vs: [
 
 /// The seam's stretch between the ends `q` as an edge of `out`, from `vq[0]` to `vq[1]`: a circle's
 /// arc (the shorter, nearer the edge `near`), or a line's.
-fn seam_edge(out: &mut Editor, seam: Seam, q: [V; 2], vq: [u32; 2], near: V) -> usize {
+fn seam_edge(out: &mut Editor, seam: Seam, q: [V; 2], vq: [VertexId; 2], near: V) -> usize {
     let curve = match seam {
         Seam::Line(p, d) => Curve::Line { p, d },
         Seam::Circle(o, n, r) => Curve::Circle(Frame::about(o, n), r),
@@ -290,7 +290,7 @@ fn seam_edge(out: &mut Editor, seam: Seam, q: [V; 2], vq: [u32; 2], near: V) -> 
 /// square to `n`: their meeting's closed form where `ssi::intersect` gives one, else fitted through
 /// points of the straight line between projected onto both; and how far the fit misses.
 #[allow(clippy::too_many_arguments)]
-fn in_plane(out: &mut Editor, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [u32; 2], tol: f64)
+fn in_plane(out: &mut Editor, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [VertexId; 2], tol: f64)
     -> Result<(usize, f64),KernelError> {
     let cap = Surface::Plane(Frame::about(o, n));
     let mid = crate::util::space::lerp(a, z, 0.5);
@@ -300,7 +300,7 @@ fn in_plane(out: &mut Editor, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]:
     let on = Traced::new(s.clone(), cap, Vec::new(), false);
     let at = |t: f64| if t <= 0.0 { a } else if t >= 1.0 { z } else { on.project(crate::util::space::lerp(a, z, t)) };
     let (curve, err) = fit_curve(&at, 3, 16, tol).ok_or_else(|| KernelError::failed("an edge of a piece beyond a seam could not be fitted"))?;
-    let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
+    let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]).index();
     Ok((e, err))
 }
 
@@ -482,19 +482,19 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
         let vl = [u0, u1].map(|u| out.vertex(net.point(u, v0)));
         let vx = [u0, u1].map(|u| out.vertex(net.point(u, v1)));
         let seam = seam_edge(&mut out, b.seam, s, vs, section(0.5).0);
-        let leg = out.edge(EdgeCurve::Curve(column(&net, 0)), [u0, u1], vl) as usize;
-        let cut = out.edge(EdgeCurve::Curve(column(&net, net.poles[0].len() - 1)), [u0, u1], vx) as usize;
+        let leg = out.edge(EdgeCurve::Curve(column(&net, 0)), [u0, u1], vl).index();
+        let cut = out.edge(EdgeCurve::Curve(column(&net, net.poles[0].len() - 1)), [u0, u1], vx).index();
         let mut fit_err: f64 = 0.0;
         let mut caps = Vec::new();
         for k in 0..2 {
             let (o, n) = ends[k];
-            let (leg_at, cut_at) = (out.vertices()[vl[k] as usize].p, out.vertices()[vx[k] as usize].p);
+            let (leg_at, cut_at) = (out.vertices()[vl[k].index()].p, out.vertices()[vx[k].index()].p);
             let (chainside, err) = in_plane(&mut out, &b.chain, o, n, [s[k], leg_at], [vs[k], vl[k]], tol)?;
             fit_err = fit_err.max(err);
             let i = if k == 0 { 0 } else { net.poles.len() - 1 };
-            let row = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(net.row(i)))), [v0, v1], [vl[k], vx[k]]) as usize;
+            let row = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(net.row(i)))), [v0, v1], [vl[k], vx[k]]).index();
             let back = out.edge(EdgeCurve::Curve(Curve::Line { p: cut_at, d: unit(sub(s[k], cut_at)) }),
-                [0.0, distance(cut_at, s[k])], [vx[k], vs[k]]) as usize;
+                [0.0, distance(cut_at, s[k])], [vx[k], vs[k]]).index();
             caps.push([chainside, row, back]);
         }
         let p = s[0];
@@ -515,8 +515,8 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
     }
     let vq = q.map(|p| out.vertex(p));
     let seam = seam_edge(&mut out, b.seam, q, vq, section(0.5).0);
-    let leg = out.edge(EdgeCurve::Curve(column(&net, 0)), [u0, u1], vq) as usize;
-    let cut = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(cut_curve))), [0.0, 1.0], vq) as usize;
+    let leg = out.edge(EdgeCurve::Curve(column(&net, 0)), [u0, u1], vq).index();
+    let cut = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(cut_curve))), [0.0, 1.0], vq).index();
     // each face's surface with its seam turned away from the piece
     let p = q[0];
     face_out(&mut out, chain, scale(b.chain.gradient(p), -sc), &[seam, leg], "a")?;
@@ -678,7 +678,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
     // the seam's own vertices where it runs past the touch (an edge's whole length); else the touch's
     let vs = if along { [0, 1].map(|k| if seamed[k] { vq[k] } else { out.vertex(seam_at[k]) }) } else { vq };
     for k in (0..2).filter(|&k| along && !seamed[k]) {
-        let touch = out.vertices()[vq[k] as usize].p;
+        let touch = out.vertices()[vq[k].index()].p;
         if distance(seam_at[k], touch) <= 10.0 * tol {
             return Err(KernelError::failed("a ball beyond a seam along its edge touching the chain on the seam"));
         }
@@ -690,18 +690,18 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         }
     }
     // a circle's arc from `a` to `z_` the short way about `c`, turning about `n` or against it
-    let arc = |out: &mut Editor, c: V, n: V, a: V, z_: V, va: u32, vz: u32| -> usize {
+    let arc = |out: &mut Editor, c: V, n: V, a: V, z_: V, va: VertexId, vz: VertexId| -> usize {
         let x = unit(sub(a, c));
         let n = if dot(cross(x, sub(z_, c)), n) < 0.0 { scale(n, -1.0) } else { n };
         let frame = Frame { o: c, x, y: cross(n, x), z: n };
         let w = sub(z_, c);
         let end = dot(w, frame.y).datan2(dot(w, frame.x));
-        out.edge(EdgeCurve::Curve(Curve::Circle(frame, distance(a, c))), [0.0, end], [va, vz]) as usize
+        out.edge(EdgeCurve::Curve(Curve::Circle(frame, distance(a, c))), [0.0, end], [va, vz]).index()
     };
     // a curve through `at(s)` from its start to its end, fitted, its ends exactly those
-    let fitted = |out: &mut Editor, at: &dyn Fn(f64) -> V, va: u32, vz: u32| -> Result<(usize, f64),KernelError> {
+    let fitted = |out: &mut Editor, at: &dyn Fn(f64) -> V, va: VertexId, vz: VertexId| -> Result<(usize, f64),KernelError> {
         let (curve, err) = fit_curve(at, 3, 16, tol).ok_or_else(|| KernelError::failed("a round's edge could not be fitted"))?;
-        let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
+        let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]).index();
         Ok((e, err))
     };
     let mut fit_err: f64 = 0.0;
@@ -722,16 +722,16 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         }
     };
     let seam_arc = seam_edge(&mut out, b.seam, seam_at, vs, section(0.5).0);
-    let touch_chain = out.edge(EdgeCurve::Curve(column(&net, 0)), [u0, u1], vq) as usize;
-    let touch_wall = out.edge(EdgeCurve::Curve(column(&net, last_v)), [u0, u1], vw) as usize;
+    let touch_chain = out.edge(EdgeCurve::Curve(column(&net, 0)), [u0, u1], vq).index();
+    let touch_wall = out.edge(EdgeCurve::Curve(column(&net, last_v)), [u0, u1], vw).index();
     // each cap: along the face from the edge to the seam, (along the chain from the seam to the
     // touch,) the ball's arc, back down the wall
     let mut caps: Vec<Vec<usize>> = Vec::new();
     for k in 0..2 {
         let (c, w, d) = caps_at[k];
         let bottom = out.edge(EdgeCurve::Curve(Curve::Line { p: crease[k], d: unit(sub(seam_at[k], crease[k])) }),
-            [0.0, distance(crease[k], seam_at[k])], [vc[k], vs[k]]) as usize;
-        let touch = out.vertices()[vq[k] as usize].p;
+            [0.0, distance(crease[k], seam_at[k])], [vc[k], vs[k]]).index();
+        let touch = out.vertices()[vq[k].index()].p;
         // where the cap's plane cuts the chain, from the seam to the ball's touch
         let chainside = if along && !seamed[k] {
             let (e, err) = in_plane(&mut out, &b.chain, c, d, [seam_at[k], touch], [vs[k], vq[k]], tol)?;
@@ -762,7 +762,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         face_out(&mut out, chain, toward(&b.chain, sc, q[0]), &[seam_arc, touch_chain], "a")?;
     }
     face_out(&mut out, wall, toward(&b.wall, sw, crease[0]), &[crease_edge, side_of(1), touch_wall, side_of(0)], "b")?;
-    let first = out.vertices()[vq[0] as usize].p;
+    let first = out.vertices()[vq[0].index()].p;
     face_out(&mut out, sheet, sub(caps_at[0].0, first), &[touch_chain, ball_of(1), touch_wall, ball_of(0)], "round")?;
     for k in 0..2 {
         let (c, _, d) = caps_at[k];

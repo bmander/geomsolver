@@ -9,7 +9,7 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use super::geom::{tolerance,BSpline,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use std::sync::Arc;
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Editor,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Editor,Face,FaceId,Pcurve,VertexId};
 use written::Writer;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 mod hull;
@@ -259,7 +259,7 @@ pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec
 }
 
 /// The use of a walk's step in the walk's direction (`along`) or against it.
-fn use_of(edge: u32,s: &Seg,along: bool,pcurve: Pcurve) -> Coedge { Coedge {edge,reversed:s.forward() != along,pcurve} }
+fn use_of(edge: EdgeId,s: &Seg,along: bool,pcurve: Pcurve) -> Coedge { Coedge {edge,reversed:s.forward() != along,pcurve} }
 
 /// A plane's pcurve for an edge: its inverse (a plane has no branches).
 fn on_plane() -> Pcurve { Pcurve::Inverse {a:[0.;2],b:[0.;2]} }
@@ -278,10 +278,10 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
     let (mut bottom_loops,mut top_loops) = (Vec::new(),Vec::new());
     for (li,walk) in walks.iter().enumerate() {
         let m = walk.len();
-        let bv: Vec<u32> = walk.iter().map(|s| b.vertex(lift(s.start(),h0))).collect();
-        let tv: Vec<u32> = walk.iter().map(|s| b.vertex(lift(s.start(),h1))).collect();
-        let up: Vec<u32> = (0..m).map(|k| b.edge(EdgeCurve::Curve(Curve::Line {p:walk[k].start(),d:n}),[h0,h1],[bv[k],tv[k]])).collect();
-        let rim = |h: f64,v: &[u32],b: &mut Editor| -> Vec<u32> { (0..m).map(|k| {
+        let bv: Vec<VertexId> = walk.iter().map(|s| b.vertex(lift(s.start(),h0))).collect();
+        let tv: Vec<VertexId> = walk.iter().map(|s| b.vertex(lift(s.start(),h1))).collect();
+        let up: Vec<EdgeId> = (0..m).map(|k| b.edge(EdgeCurve::Curve(Curve::Line {p:walk[k].start(),d:n}),[h0,h1],[bv[k],tv[k]])).collect();
+        let rim = |h: f64,v: &[VertexId],b: &mut Editor| -> Vec<EdgeId> { (0..m).map(|k| {
             let s = &walk[k];
             let curve = s.curve.moved(&Rigid {r:Rigid::identity().r,t:scale(n,h)});
             let ends = [v[k],v[(k+1)%m]];
@@ -371,8 +371,8 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelEr
         };
         let mut s = ruled_by(start,end,Carry::Line {delta:scale(n,b-a)},Some(&rail))?.edit();
         let k = s.faces().len();
-        s.set_face_name(k-2,if *a == h0 { "far".into() } else { PARTING.into() });
-        s.set_face_name(k-1,if *b == h1 { "near".into() } else { PARTING.into() });
+        s.set_face_name(FaceId::new(k-2),if *a == h0 { "far".into() } else { PARTING.into() });
+        s.set_face_name(FaceId::new(k-1),if *b == h1 { "near".into() } else { PARTING.into() });
         Ok(super::query::certify_shells(s.finish()))
     };
     let (lo,hi) = (section(h0)?,section(h1)?);
@@ -835,8 +835,8 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
         let m = walk.len();
         let pts: Vec<V> = walk.iter().map(|s| s.start()).collect();
         let on_axis: Vec<bool> = pts.iter().map(|&q| rz(q)[0] <= tol).collect();
-        let v0: Vec<u32> = pts.iter().map(|&q| b.vertex(q)).collect();
-        let v1: Vec<u32> = (0..m).map(|k| if full || on_axis[k] { v0[k] } else { b.vertex(turn.point(pts[k])) }).collect();
+        let v0: Vec<VertexId> = pts.iter().map(|&q| b.vertex(q)).collect();
+        let v1: Vec<VertexId> = (0..m).map(|k| if full || on_axis[k] { v0[k] } else { b.vertex(turn.point(pts[k])) }).collect();
         let kinds: Vec<Swept> = walk.iter().enumerate().map(|(k,s)| {
             // an end on the axis to the tolerance is on it: a cone placed at its apex has radius
             // zero there, never the rounding either side of it (a negative one no reader takes)
@@ -855,19 +855,19 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
             }
         }).collect();
         // the circle each profile vertex off the axis turns through
-        let circles: Vec<Option<u32>> = (0..m).map(|k| (!on_axis[k]).then(|| {
+        let circles: Vec<Option<EdgeId>> = (0..m).map(|k| (!on_axis[k]).then(|| {
             let [r,h] = rz(pts[k]);
             let c = Curve::Circle(Frame {o:f.at([0.,0.,h]),..f},r);
             b.edge(EdgeCurve::Curve(c),[0.,theta],[v0[k],v1[k]])
         })).collect();
         // each step where it starts (φ = 0) and, turned whole, where it ends (φ = θ)
         let needs = |k: usize| !full || !matches!(kinds[k],Swept::Disk | Swept::Axis);
-        let first: Vec<Option<u32>> = (0..m).map(|k| needs(k).then(|| {
+        let first: Vec<Option<EdgeId>> = (0..m).map(|k| needs(k).then(|| {
             let s = &walk[k];
             let ends = [v0[k],v0[(k+1)%m]];
             b.edge(EdgeCurve::Curve(s.curve.clone()),s.span(),if s.forward() { ends } else { [ends[1],ends[0]] })
         })).collect();
-        let last: Vec<Option<u32>> = (0..m).map(|k| if full || kinds[k] == Swept::Axis { first[k] } else {
+        let last: Vec<Option<EdgeId>> = (0..m).map(|k| if full || kinds[k] == Swept::Axis { first[k] } else {
             let s = &walk[k];
             let ends = [v1[k],v1[(k+1)%m]];
             Some(b.edge(EdgeCurve::Curve(s.curve.moved(&turn)),s.span(),if s.forward() { ends } else { [ends[1],ends[0]] }))
@@ -1225,19 +1225,19 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
                 return Err(KernelError::failed("a swept section's image does not run edge for edge with it"))
             }
         }
-        let pv: Vec<u32> = sw.iter().map(|s| b.vertex(s.start())).collect();
-        let qv: Vec<u32> = ew.iter().map(|s| b.vertex(s.start())).collect();
-        let curve_edge = |b: &mut Editor,s: &Seg,v: &[u32],k: usize| {
+        let pv: Vec<VertexId> = sw.iter().map(|s| b.vertex(s.start())).collect();
+        let qv: Vec<VertexId> = ew.iter().map(|s| b.vertex(s.start())).collect();
+        let curve_edge = |b: &mut Editor,s: &Seg,v: &[VertexId],k: usize| {
             let ends = [v[k],v[(k+1)%m]];
             b.edge(EdgeCurve::Curve(s.curve.clone()),s.span(),if s.forward() { ends } else { [ends[1],ends[0]] })
         };
-        let se: Vec<u32> = (0..m).map(|k| curve_edge(&mut b,&sw[k],&pv,k)).collect();
-        let ee: Vec<u32> = (0..m).map(|k| curve_edge(&mut b,&ew[k],&qv,k)).collect();
+        let se: Vec<EdgeId> = (0..m).map(|k| curve_edge(&mut b,&sw[k],&pv,k)).collect();
+        let ee: Vec<EdgeId> = (0..m).map(|k| curve_edge(&mut b,&ew[k],&qv,k)).collect();
         let blend = |k: usize| Blend {a:sw[k].curve.clone(),ta:sw[k].t,b:ew[k].curve.moved(&back),tb:ew[k].t,carry,
             closed:m == 1 && matches!(sw[k].curve,Curve::Circle(..)) && matches!(ew[k].curve,Curve::Circle(..))};
         // the rails, each where an edge of the start section begins: straight along a line, the
         // blend's own iso-curve turned about an axis
-        let rails: Vec<u32> = (0..m).map(|k| -> Result<u32,KernelError> {
+        let rails: Vec<EdgeId> = (0..m).map(|k| -> Result<EdgeId,KernelError> {
             let (p,q) = (sw[k].start(),ew[k].start());
             if let Some(curve) = given.map(|rail| rail(li,sw[k].source)).transpose()?.flatten() {
                 if distance(curve.point(0.),p) > 1e3*tol || distance(curve.point(1.),q) > 1e3*tol {
@@ -1431,18 +1431,18 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
         let at = net.point(us[0],vs[j]);
         (0..nu).all(|i| iso_u(i,j).poles.iter().all(|&q| distance(q,at) <= tol))
     }).collect();
-    let corners: Vec<Vec<u32>> = {
-        let mut corners = vec![vec![0;mv];mu];
+    let corners: Vec<Vec<VertexId>> = {
+        let mut corners = vec![vec![VertexId(0);mv];mu];
         for j in 0..mv { for i in 0..mu {
             corners[i][j] = if pole[j] && i > 0 { corners[0][j] } else { b.vertex(net.point(us[i],vs[j])) };
         } }
         corners
     };
-    let along_u: Vec<Vec<u32>> = (0..nu).map(|i| (0..mv).map(|j| {
+    let along_u: Vec<Vec<EdgeId>> = (0..nu).map(|i| (0..mv).map(|j| {
         let ends = [corners[i][j],corners[(i+1)%mu][j]];
         if pole[j] { b.edge(EdgeCurve::Degenerate,[us[i],us[i+1]],ends) } else { b.edge(curve(iso_u(i,j)),[us[i],us[i+1]],ends) }
     }).collect()).collect();
-    let along_v: Vec<Vec<u32>> = (0..mu).map(|i| (0..nv).map(|j| {
+    let along_v: Vec<Vec<EdgeId>> = (0..mu).map(|i| (0..nv).map(|j| {
         let iso = if i < nu { nets[i][j].row(0) } else { let n = &nets[nu-1][j]; n.row(n.poles.len()-1) };
         b.edge(curve(iso),[vs[j],vs[j+1]],[corners[i][j],corners[i][(j+1)%mv]])
     }).collect()).collect();
@@ -1483,10 +1483,10 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
         if m == 0 { return Err(KernelError::failed("a lofted loop of no faces")) }
         for net in nets { net.check()?; }
         let [_,[v0,v1]] = nets[0].domain();
-        let bv: Vec<u32> = nets.iter().map(|net| { let [[u0,_],_] = net.domain(); b.vertex(net.point(u0,v0)) }).collect();
-        let tv: Vec<u32> = nets.iter().map(|net| { let [[u0,_],_] = net.domain(); b.vertex(net.point(u0,v1)) }).collect();
+        let bv: Vec<VertexId> = nets.iter().map(|net| { let [[u0,_],_] = net.domain(); b.vertex(net.point(u0,v0)) }).collect();
+        let tv: Vec<VertexId> = nets.iter().map(|net| { let [[u0,_],_] = net.domain(); b.vertex(net.point(u0,v1)) }).collect();
         // the rails, each net's first iso-u curve; the last's last is the first's first
-        let rails: Vec<u32> = (0..m).map(|k| b.edge(EdgeCurve::Curve(row(&nets[k],0)),[v0,v1],[bv[k],tv[k]])).collect();
+        let rails: Vec<EdgeId> = (0..m).map(|k| b.edge(EdgeCurve::Curve(row(&nets[k],0)),[v0,v1],[bv[k],tv[k]])).collect();
         let mut bottom = Vec::new();
         let mut top = Vec::new();
         for k in 0..m {
@@ -1529,7 +1529,7 @@ pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,KernelError> {
     let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
     let mut b = Brep::editor();
     let corner = [net.point(u0,v0),net.point(u1,v0),net.point(u1,v1),net.point(u0,v1)];
-    let vs: Vec<u32> = corner.iter().map(|&p| b.vertex(p)).collect();
+    let vs: Vec<VertexId> = corner.iter().map(|&p| b.vertex(p)).collect();
     // the loop u0v0 → u1v0 → u1v1 → u0v1 → back, counter-clockwise in (u, v)
     let e0 = b.edge(EdgeCurve::Curve(column(0)),[u0,u1],[vs[0],vs[1]]);
     let e1 = b.edge(EdgeCurve::Curve(row(last_u)),[v0,v1],[vs[1],vs[2]]);
@@ -1558,7 +1558,7 @@ pub fn face(p: &Profile) -> Result<Brep,KernelError> {
     let mut loops = Vec::new();
     for walk in &walks {
         let m = walk.len();
-        let vs: Vec<u32> = walk.iter().map(|s| b.vertex(s.start())).collect();
+        let vs: Vec<VertexId> = walk.iter().map(|s| b.vertex(s.start())).collect();
         loops.push((0..m).map(|k| {
             let s = &walk[k];
             let ends = [vs[k],vs[(k+1)%m]];

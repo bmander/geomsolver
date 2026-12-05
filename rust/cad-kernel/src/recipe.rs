@@ -6,7 +6,7 @@ use crate::util::fmath::Det;
 use super::boolean::{combined,Op};
 use super::build::{cut_before,drafted,kept,kept_by_solid,prism,revolve,Profile};
 use super::geom::{through_span,tolerance,tolerance_over,widen,Rigid,V,EMPTY};
-use super::topo::Brep;
+use super::topo::{Brep,EdgeId};
 use super::{KernelError,Kind};
 use std::collections::BTreeMap;
 
@@ -655,19 +655,19 @@ fn touching_alone(before: &Brep,after: &Brep,late: &[&Brep]) -> Option<String> {
     let had = names(before);
     let earlier: BTreeSet<&str> = late.iter().flat_map(|&b| names(b)).collect();
     // the names of the faces at the line, its two edges' faces
-    let at = |es: [u32;2]| -> Vec<&str> {
+    let at = |es: [EdgeId;2]| -> Vec<&str> {
         after.faces().iter().filter(|f| f.loops.iter().flatten().any(|c| es.contains(&c.edge)))
             .map(|f| f.name.as_str()).collect()
     };
-    let alone = |&[e,f]: &[u32;2]| {
+    let alone = |&[e,f]: &[EdgeId;2]| {
         let named = at([e,f]);
         if !named.iter().any(|n| !had.contains(n)) || named.iter().any(|n| earlier.contains(n)) { return false }
-        let edge = &after.edges()[e as usize];
+        let edge = &after.edges()[e.index()];
         let middle = edge.point(0.5*(edge.t[0]+edge.t[1]),after.vertices());
         !late.iter().any(|&o| Located::new(o,tol).solid_place(middle) != Place::Out)
     };
     let [e,_] = lines.into_iter().find(alone)?;
-    let [a,b] = after.edges()[e as usize].v.map(|v| after.vertices()[v as usize].p);
+    let [a,b] = after.edges()[e.index()].v.map(|v| after.vertices()[v.index()].p);
     Some(format!("it leaves the solid touching itself along a line from [{:.4}, {:.4}, {:.4}] to [{:.4}, {:.4}, {:.4}] mm, \
         where its material, read off the body as its other terms leave it, meets the body's own and no other round or \
         chamfer: no manifold solid is that, and the round or chamfer is not built so",a[0],a[1],a[2],b[0],b[1],b[2]))

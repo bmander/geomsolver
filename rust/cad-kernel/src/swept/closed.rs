@@ -417,7 +417,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
     let mut bands = Vec::new();
     let uses = tool.uses();
     for (k,f) in tool.faces().iter().enumerate() {
-        let at = f.loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices()[tool.ends(c)[0] as usize].p);
+        let at = f.loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices()[tool.ends(c)[0].index()].p);
         match &f.surface {
             Surface::Plane(frame) => {
                 // (a face leaning to a screw's axis touches along a leaning line, screwed into a patch
@@ -510,7 +510,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
         let (p,q) = (edge.point(edge.t[0],tool.vertices()),edge.point(edge.t[1],tool.vertices()));
         let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
         let [u1,u2] = uses[e][..] else { return Err(Unbuilt::failed(format!("edge {e} bounds {} faces",uses[e].len()))) };
-        let (f1,f2) = (u1.face,u2.face);
+        let (f1,f2) = (u1.face.index(),u2.face.index());
         // a seam, one face on both sides of it: no edge of the solid
         if f1 == f2 { continue }
         // where its two faces meet smoothly, its fan one normal, the faces' own contacts'
@@ -909,12 +909,12 @@ pub(crate) fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
     // (the solid's box's corners read only where a face asks)
     let whole = std::cell::OnceCell::new();
     let edge = |e: &crate::topo::Edge| match &e.curve {
-        EdgeCurve::Curve(Curve::Line {..}) => radial(b.vertices()[e.v[0] as usize].p).max(radial(b.vertices()[e.v[1] as usize].p)),
+        EdgeCurve::Curve(Curve::Line {..}) => radial(b.vertices()[e.v[0].index()].p).max(radial(b.vertices()[e.v[1].index()].p)),
         EdgeCurve::Curve(Curve::Circle(f,r)) if coaxial(f) => r.abs(),
         EdgeCurve::Curve(c) => corners(c.bounds(e.t)),
-        EdgeCurve::Degenerate => radial(b.vertices()[e.v[0] as usize].p),
+        EdgeCurve::Degenerate => radial(b.vertices()[e.v[0].index()].p),
     };
-    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges()[c.edge as usize])).fold(0.,f64::max);
+    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges()[c.edge.index()])).fold(0.,f64::max);
     b.faces().iter().map(|f| match &f.surface {
         Surface::Cylinder(frame,r) if coaxial(frame) => r.abs(),
         // (a cone about the line: its distance from it affine along each line of the cone, so at
@@ -941,7 +941,7 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
     let coaxial = |f: &Frame| about_axis(f,o,z,tol);
     let across = |p: V| { let q = sub(p,o); sub(q,scale(z,dot(q,z))) };
     let edge = |e: &crate::topo::Edge| -> f64 {
-        let ends = e.v.map(|v| b.vertices()[v as usize].p);
+        let ends = e.v.map(|v| b.vertices()[v.index()].p);
         match &e.curve {
             // (the offset from the line affine along the edge: least where its square is)
             EdgeCurve::Curve(Curve::Line {..}) => crate::util::space::segment_distance([0.;3],across(ends[0]),across(ends[1])),
@@ -950,14 +950,14 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
             _ => 0.,
         }
     };
-    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges()[c.edge as usize])).fold(f64::INFINITY,f64::min);
+    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges()[c.edge.index()])).fold(f64::INFINITY,f64::min);
     // how many times a plane face's loops wind about the line's foot on it, none where an edge is
     // neither a line nor a circle about the line, or passes through the foot
     let winding = |f: &crate::topo::Face| -> Option<f64> {
         let mut turned = 0.;
         for c in f.loops.iter().flatten() {
-            let e = &b.edges()[c.edge as usize];
-            let [p,q] = { let ends = e.v.map(|v| across(b.vertices()[v as usize].p)); if c.reversed { [ends[1],ends[0]] } else { ends } };
+            let e = &b.edges()[c.edge.index()];
+            let [p,q] = { let ends = e.v.map(|v| across(b.vertices()[v.index()].p)); if c.reversed { [ends[1],ends[0]] } else { ends } };
             match &e.curve {
                 EdgeCurve::Curve(Curve::Line {..}) => {
                     if !(norm(p) > tol && norm(q) > tol) || norm(cross(p,q)) <= tol*norm(sub(p,q)) && dot(p,q) < 0. { return None }
@@ -2188,7 +2188,7 @@ fn inside_out(built: &Brep) -> bool {
 pub(super) fn rulings_span(tool: &Brep,k: usize) -> (f64,f64) {
     let face = &tool.faces()[k];
     face.loops.iter().flatten().flat_map(|c| {
-        let e = &tool.edges()[c.edge as usize];
+        let e = &tool.edges()[c.edge.index()];
         (0..=8).map(move |i| e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/8.,tool.vertices()))
     }).fold((f64::INFINITY,f64::NEG_INFINITY),|(lo,hi),p| { let v = face.surface.inverse(p)[1]; (lo.min(v),hi.max(v)) })
 }
@@ -2461,14 +2461,14 @@ impl Band {
         let mut lats: Vec<(f64,usize)> = Vec::new();
         for c in face.loops.iter().flatten() {
             if seams.contains(&c.edge) { continue }
-            let edge = &tool.edges()[c.edge as usize];
+            let edge = &tool.edges()[c.edge.index()];
             let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
             let at = Unbuilt::Curved {at:mid};
             // a latitude: a circle about the torus's axis
             let EdgeCurve::Curve(Curve::Circle(cf,_)) = &edge.curve else { return Err(at) };
             if norm(cross(unit(cf.z),z)) > 1e-9 || norm(cross(sub(cf.o,frame.o),z)) > 1e-9*(1.+big) { return Err(at) }
-            let Some(&u) = uses[c.edge as usize].iter().find(|u| u.face != k) else { return Err(at) };
-            let other = u.face;
+            let Some(&u) = uses[c.edge.index()].iter().find(|u| u.face.index() != k) else { return Err(at) };
+            let other = u.face.index();
             // a smooth seam: the neighbour's normal the band's there (a sharp rim's fan is not
             // entered yet, #810's negative control)
             let (n1,n2) = (outward(face,mid),outward(&tool.faces()[other],mid));

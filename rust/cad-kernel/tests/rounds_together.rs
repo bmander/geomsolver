@@ -391,17 +391,17 @@ fn tubes_meet_smoothly(b: &Brep) -> usize {
     for (fi,f) in b.faces().iter().enumerate().filter(|(_,f)| f.surface.kind() == "tube") {
         tubes += 1;
         for c in f.loops.iter().flatten() {
-            let ed = &b.edges()[c.edge as usize];
-            let other = uses[c.edge as usize].iter().map(|u| u.face).find(|&g| g != fi).expect("an edge between two faces");
+            let ed = &b.edges()[c.edge.index()];
+            let other = uses[c.edge.index()].iter().map(|u| u.face).find(|&g| g.index() != fi).expect("an edge between two faces");
             for k in 0..=8 {
                 let t = ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/8.;
                 let p = ed.point(t,b.vertices());
                 let uv = c.pcurve.at(t,ed,&f.surface,b.vertices());
                 let off = cad_kernel::util::space::distance(f.surface.point(uv),p);
                 assert!(off <= bar,"the tube's point at its use's parameters stands {off:e} off its edge");
-                let (n,m) = (f.surface.gradient(p),b.faces()[other].surface.gradient(p));
+                let (n,m) = (f.surface.gradient(p),b[other].surface.gradient(p));
                 let kink = cad_kernel::util::space::norm(cad_kernel::util::space::cross(n,m));
-                assert!(kink <= 1e-9,"the tube meets `{}` at {kink:e} rad",b.faces()[other].name);
+                assert!(kink <= 1e-9,"the tube meets `{}` at {kink:e} rad",b[other].name);
             }
         }
     }

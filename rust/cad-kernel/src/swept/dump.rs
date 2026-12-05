@@ -18,7 +18,7 @@ use crate::{topo::Given,boolean::arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
 use crate::nurbs::{BSpline,Net};
-use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve};
 use crate::util::json::{Json,object,parse};
 use std::sync::Arc;
 
@@ -314,12 +314,12 @@ pub fn write(b: &Brep) -> Result<String,KernelError> {
     let vertices = Json::Arr(b.vertices().iter().map(|v| object([("p",v3(v.p)),("tol",v.tol().into())])).collect());
     let edges = b.edges().iter().map(|e| -> Result<Json,KernelError> {
         let c = match &e.curve { EdgeCurve::Curve(c) => curve(c)?,EdgeCurve::Degenerate => Json::Null };
-        Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].into(),e.v[1].into()])),("tol",e.tol().into())]))
+        Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].raw().into(),e.v[1].raw().into()])),("tol",e.tol().into())]))
     }).collect::<Result<Vec<_>,_>>()?;
     let faces = b.faces().iter().map(|f| -> Result<Json,KernelError> {
         let loops = f.loops.iter().map(|l| -> Result<Json,KernelError> {
             Ok(Json::Arr(l.iter().map(|c| -> Result<Json,KernelError> {
-                Ok(object([("edge",c.edge.into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
+                Ok(object([("edge",c.edge.raw().into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
             }).collect::<Result<Vec<_>,_>>()?))
         }).collect::<Result<Vec<_>,_>>()?;
         Ok(object([("surface",surface(&f.surface)?),("reversed",f.reversed.into()),("name",f.name.clone().into()),("loops",Json::Arr(loops))]))
@@ -340,7 +340,7 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
     }).collect::<Result<Vec<_>,_>>()?;
     let faces = field(&j,"faces")?.arr().iter().map(|f| -> Result<Face,KernelError> {
         let loops = field(f,"loops")?.arr().iter().map(|l| l.arr().iter().map(|c| -> Result<Coedge,KernelError> {
-            Ok(Coedge {edge:field(c,"edge")?.as_i64() as u32,reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(field(c,"pcurve")?)?})
+            Ok(Coedge {edge:EdgeId(field(c,"edge")?.as_i64() as u32),reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(field(c,"pcurve")?)?})
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
         Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name:field(f,"name")?.as_str().to_string()})
     }).collect::<Result<Vec<_>,_>>()?;

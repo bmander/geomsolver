@@ -5,7 +5,7 @@
 use cad_kernel::build::hull;
 use cad_kernel::geom::{tolerance,Surface,V};
 use cad_kernel::props::volume;
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep,VertexId};
 use cad_kernel::util::rng::Rng;
 use cad_kernel::util::space::{add,dot,norm,scale,sub};
 use crate::brep::total_area;
@@ -22,8 +22,8 @@ fn planes(b: &Brep) -> Vec<(V,V)> {
 }
 
 /// The vertices each face's loops pass through.
-fn corners(b: &Brep) -> Vec<BTreeSet<u32>> {
-    b.faces().iter().map(|f| f.loops.iter().flatten().flat_map(|c| b.edges()[c.edge as usize].v).collect()).collect()
+fn corners(b: &Brep) -> Vec<BTreeSet<VertexId>> {
+    b.faces().iter().map(|f| f.loops.iter().flatten().flat_map(|c| b.edges()[c.edge.index()].v).collect()).collect()
 }
 
 /// What every hull holds (the module's properties), and its volume and area.
@@ -42,13 +42,13 @@ fn holds(b: &Brep,points: &[V]) -> (f64,f64) {
     // the one stands clear beneath the other
     let corners = corners(b);
     for (f,(n,o)) in planes.iter().enumerate() {
-        for &v in &corners[f] { assert!(dot(sub(b.vertices()[v as usize].p,*o),*n).abs() <= tol,"face {f}: a corner off its plane"); }
+        for &v in &corners[f] { assert!(dot(sub(b[v].p,*o),*n).abs() <= tol,"face {f}: a corner off its plane"); }
     }
     for (e,uses) in b.uses().iter().enumerate() {
-        let fs: Vec<usize> = uses.iter().map(|u| u.face).collect();
+        let fs: Vec<usize> = uses.iter().map(|u| u.face.index()).collect();
         assert_eq!(fs.len(),2);
         let (n,o) = planes[fs[0]];
-        let below = corners[fs[1]].iter().map(|&v| -dot(sub(b.vertices()[v as usize].p,o),n)).fold(0.,f64::max);
+        let below = corners[fs[1]].iter().map(|&v| -dot(sub(b[v].p,o),n)).fold(0.,f64::max);
         assert!(below > tol,"edge {e}: faces {} and {} are one plane",fs[0],fs[1]);
     }
     (volume(b),total_area(b))

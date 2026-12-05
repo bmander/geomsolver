@@ -31,7 +31,7 @@ use super::boolean::{arrangement,face_parameters,members,selection_by};
 use super::complex::Complex;
 use super::fillet::one_surface;
 use super::geom::{Curve,Frame,Surface,Uv,V};
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use super::KernelError;
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,dot,scale,sub};
@@ -49,8 +49,8 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
     let uses = solid.uses();
     let mut round: BTreeSet<usize> = BTreeSet::new();
     for u in uses {
-        if !u.iter().any(|x| gone.contains(&x.face)) { continue }
-        round.extend(u.iter().map(|x| x.face).filter(|f| !gone.contains(f)));
+        if !u.iter().any(|x| gone.contains(&x.face.index())) { continue }
+        round.extend(u.iter().map(|x| x.face.index()).filter(|f| !gone.contains(f)));
     }
     if round.is_empty() { return Err(KernelError::failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap")) }
     // one sheet for each surface they lie on, the faces on it its class
@@ -161,14 +161,14 @@ fn laid_between(complex: &Complex,origin: &dyn Fn(usize) -> (usize,usize)) -> Ve
     let first = |f: usize| first(complex,f);
     complex.b.uses().iter().enumerate().map(|(e,u)| complex.met[e] || {
         let mut by_origin: BTreeMap<(usize,usize),Vec<crate::topo::EdgeUse>> = BTreeMap::new();
-        for &x in u { by_origin.entry(origin(x.face)).or_default().push(x); }
+        for &x in u { by_origin.entry(origin(x.face.index())).or_default().push(x); }
         by_origin.values().any(|w| {
             let &[a,b] = &w[..] else { return false };
-            if a.face == b.face || first(a.face) == first(b.face) || complex.b.faces()[a.face].reversed != complex.b.faces()[b.face].reversed { return false }
+            if a.face == b.face || first(a.face.index()) == first(b.face.index()) || complex.b[a.face].reversed != complex.b[b.face].reversed { return false }
             let edge = &complex.b.edges()[e];
             let t = (edge.t[0]+edge.t[1])/2.;
             let at = |x: crate::topo::EdgeUse| {
-                let face = &complex.b.faces()[x.face];
+                let face = &complex.b[x.face];
                 face.loops[x.lp][x.at].pcurve.at(t,edge,&face.surface,complex.b.vertices())
             };
             let (p,q) = (at(a),at(b));
@@ -239,7 +239,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let c01 = if closed[1] { c00 } else { b.vertex(s.point([u[0],v[1]])) };
     let c11 = if closed[1] { c10 } else if closed[0] || pole(v[1]) { c01 } else { b.vertex(s.point([u[1],v[1]])) };
     // the line of constant v (`along_u`) or u, from its first parameter to its last
-    let iso = |b: &mut super::topo::Editor,along_u: bool,at: f64,ends: [u32;2]| -> Result<u32,KernelError> {
+    let iso = |b: &mut super::topo::Editor,along_u: bool,at: f64,ends: [VertexId;2]| -> Result<EdgeId,KernelError> {
         let t = if along_u { u } else { v };
         if along_u && pole(at) { return Ok(b.edge(EdgeCurve::Degenerate,t,ends)) }
         Ok(b.edge(EdgeCurve::Curve(parameter_line(s,along_u,at)?),t,ends))

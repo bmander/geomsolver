@@ -43,7 +43,7 @@ use crate::util::fmath::Det;
 use crate::util::fmath::{HALF_READ,THIRD_READ};
 use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::{BSpline,Net};
-use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve,VertexId};
 use crate::trajectory::Trajectory;
 use crate::util::space::{dot,sub};
 use super::closed::Unbuilt;
@@ -1150,7 +1150,7 @@ impl Stand<'_> {
         }
         let mut uses = Vec::with_capacity(n);
         for (j,(curve,own,_,_,fwd)) in segments.into_iter().enumerate() {
-            let (v0,v1) = (j as u32,((j+1)%n) as u32);
+            let (v0,v1) = (VertexId::new(j),VertexId::new((j+1)%n));
             let (u0,u1) = (places[j],places[j+1]);
             let (ends,pc) = if fwd { ([v0,v1],Pcurve::Inverse {a:u0,b:u1}) } else { ([v1,v0],Pcurve::Inverse {a:u1,b:u0}) };
             // (on a side's net its place is known: a double curve's own, any other edge straight
@@ -1216,10 +1216,10 @@ impl Stand<'_> {
                     vec![(runs[0].sheet,[p0,m]),(runs[0].sheet,[m,p1])]
                 } else { runs.iter().map(|r| (r.sheet,r.p)).collect() };
                 let mut uses = Vec::new();
-                let first = b.vertices().len() as u32;
+                let first = VertexId::new(b.vertices().len());
                 let m = pieces.len();
                 for (i,&(sheet,[p0,p1])) in pieces.iter().enumerate() {
-                    let v0 = if i == 0 { b.vertex(self.point(k,sheet,p0,s)) } else { (b.vertices().len()-1) as u32 };
+                    let v0 = if i == 0 { b.vertex(self.point(k,sheet,p0,s)) } else { VertexId::new(b.vertices().len()-1) };
                     let v1 = if i+1 == m { first } else { b.vertex(self.point(k,sheet,p1,s)) };
                     let curve = fitted_curve(&|f| self.point(k,sheet,p0+(p1-p0)*f,s),fit)?;
                     let (a,z) = (self.plane.page(curve.point(0.)),self.plane.page(curve.point(1.)));

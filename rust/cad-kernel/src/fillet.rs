@@ -12,7 +12,7 @@ use crate::util::fmath::Det;
 use super::geom::{around,tolerance,Curve,Frame,Offset,Surface,Uv,V};
 use super::nurbs::{fit_curve,fit_net_refined,BSpline,Net};
 use super::query::Located;
-use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,Editor,Face,Pcurve};
+use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,EdgeId,Editor,Face,Pcurve,VertexId};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
 use std::sync::Arc;
 
@@ -68,7 +68,7 @@ fn meeting<'b>(b: &'b Brep,at: V,tol: f64) -> Result<Meeting<'b>,KernelError> {
     // the uses of every edge
     let mut uses: Vec<Vec<(usize,usize,usize)>> = vec![Vec::new();b.edges().len()];
     for (fi,f) in b.faces().iter().enumerate() {
-        for (li,l) in f.loops.iter().enumerate() { for (ci,c) in l.iter().enumerate() { uses[c.edge as usize].push((fi,li,ci)); } }
+        for (li,l) in f.loops.iter().enumerate() { for (ci,c) in l.iter().enumerate() { uses[c.edge.index()].push((fi,li,ci)); } }
     }
     // the edge nearest `at` between two faces
     let nearest = (0..b.edges().len()).filter(|&e| matches!(uses[e].as_slice(),[x,y] if x.0 != y.0))
@@ -122,7 +122,7 @@ fn meeting<'b>(b: &'b Brep,at: V,tol: f64) -> Result<Meeting<'b>,KernelError> {
     }
     chain.sort();
     let mut degree = std::collections::BTreeMap::<u32,usize>::new();
-    for &e in &chain { for v in b.edges()[e].v { *degree.entry(v).or_default() += 1; } }
+    for &e in &chain { for v in b.edges()[e].v { *degree.entry(v.raw()).or_default() += 1; } }
     let stops: Vec<u32> = degree.iter().filter(|(_,&d)| d % 2 != 0).map(|(&v,_)| v).collect();
     if !(stops.is_empty() || stops.len() == 2 && degree.values().all(|&d| d <= 2)) {
         // (a meeting branches only where the two surfaces touch: there they are tangent, and no
@@ -177,7 +177,7 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
     let mut sheet: Net = (**net).clone();
     loop {
         // a face across an edge of the ring so far, not yet in it
-        let next = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten().map(|c| c.edge as usize))
+        let next = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten().map(|c| c.edge.index()))
             .flat_map(|e| uses[e].iter().map(|u| u.0))
             .filter(|&g| !faces.contains(&g) && !other.contains(&g) && b.faces()[g].reversed == reversed)
             .find_map(|g| {
@@ -472,7 +472,7 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
     // past the run's ends by their own curves
     // (`meeting` holds the run a chain from one stop to the other)
     let mut walk: Vec<(&Curve,[f64;2],bool,usize)> = Vec::new();
-    let mut tip = m.stops[0];
+    let mut tip = VertexId(m.stops[0]);
     let mut left = m.chain.clone();
     while let Some(i) = left.iter().position(|&e| b.edges()[e].v.contains(&tip)) {
         let e = left.remove(i);
@@ -753,7 +753,7 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         // through a vertex of the loop, so the strip's seam runs between vertices both already have
         // — or where its contact with a side of faces of one sheet crosses an edge between them
         let mut t0 = spine.inverse(seed);
-        let vertex = b.vertices()[b.edges()[chain[0]].v[0] as usize].p;
+        let vertex = b.vertices()[b.edges()[chain[0]].v[0].index()].p;
         let contact = |k: usize,t: f64| { let c = spine.point(t); add(c,scale(toward(k,c),r)) };
         if let Some(k) = (0..2).find(|&k| !joints[k].is_empty()) {
             let s = &surfaces[k];
@@ -870,7 +870,7 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     // iso line through the loop's first vertex (the first's starts there already)
     let split = if winding[0] && winding[1] {
         let s = &strips[1];
-        let vertex = b.vertices()[b.edges()[chain[0]].v[0] as usize].p;
+        let vertex = b.vertices()[b.edges()[chain[0]].v[0].index()].p;
         let contact = |u: f64| canal(u,1.);
         Some(crossing(&|u| s.inverse(contact(u))[0],s.inverse(vertex)[0],s.periods()[0].unwrap_or(TAU),0.,1.)
             .ok_or_else(|| KernelError::failed(format!("the fillet of {}: its second contact never crosses its strip's seam",names())))?)
@@ -959,7 +959,7 @@ fn standing(b: &Brep,m: &Meeting,offsets: [Offset;2],r: f64,tol: f64,wedge: &[(V
     // it touches the first face round the circle square to the curve through its centre, from the
     // meridian through the loop's first vertex, and the other at the foot of its normal
     let axis = unit(closed.tangent(closed.inverse(centre)));
-    let w = sub(b.vertices()[b.edges()[chain[0]].v[0] as usize].p,centre);
+    let w = sub(b.vertices()[b.edges()[chain[0]].v[0].index()].p,centre);
     let x = unit(sub(w,scale(axis,dot(w,axis))));
     let foot = unit(scale(surfaces[o].gradient(centre),-sides[o]));
     let touch = add(centre,scale(foot,r));
@@ -1001,13 +1001,13 @@ fn hemisphere(mut out: Editor,edge_of: &[usize],m: &Meeting,k: usize,ring: Frame
     // pole, back down — its loop counter-clockwise in its parameters (u round, v up from the circle)
     let start = out.vertex(ring.at([r,0.,0.]));
     let pole = out.vertex(add(centre,scale(up,r)));
-    let circle = out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[0.,TAU],[start,start]) as usize;
+    let circle = out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[0.,TAU],[start,start]);
     let quarter = 0.25*TAU;
     let seam = out.edge(EdgeCurve::Curve(Curve::Circle(Frame::new(centre,cross(x,up),x),r)),[0.,quarter],[start,pole]);
     let tip = out.edge(EdgeCurve::Degenerate,[0.,TAU],[pole,pole]);
     let line = |a: Uv,z: Uv| Pcurve::Line {a,b:z};
     let sphere = Surface::Sphere(ring,r);
-    let mut l = vec![Coedge {edge:circle as u32,reversed:false,pcurve:line([0.,0.],[TAU,0.])},
+    let mut l = vec![Coedge {edge:circle,reversed:false,pcurve:line([0.,0.],[TAU,0.])},
         Coedge {edge:seam,reversed:false,pcurve:line([TAU,0.],[TAU,quarter])},
         Coedge {edge:tip,reversed:true,pcurve:line([0.,quarter],[TAU,quarter])},
         Coedge {edge:seam,reversed:true,pcurve:line([0.,0.],[0.,quarter])}];
@@ -1016,7 +1016,7 @@ fn hemisphere(mut out: Editor,edge_of: &[usize],m: &Meeting,k: usize,ring: Frame
     if ccw { l = reverse_loop(l); }
     out.face(Face {surface:sphere,reversed:true,loops:vec![l],name:"round".into()});
     for side in [k,o] {
-        let contact: &[usize] = if side == k { &[circle] } else { &[] };
+        let contact: &[usize] = if side == k { &[circle.index()] } else { &[] };
         strip(&mut out,contact,edge_of,&surfaces[side],faces[side].reversed != *concave,["a","b"][side])?;
     }
     out.measure_tolerances();
@@ -1060,9 +1060,9 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
     let both = sides_faces.concat();
     for &v in stops {
         let pv = b.vertices()[v as usize].p;
-        let e = &b.edges()[*chain.iter().find(|&&e| b.edges()[e].v.contains(&v)).ok_or_else(|| KernelError::failed("a stretch's end on no edge"))?];
+        let e = &b.edges()[*chain.iter().find(|&&e| b.edges()[e].v.contains(&VertexId(v))).ok_or_else(|| KernelError::failed("a stretch's end on no edge"))?];
         let EdgeCurve::Curve(c) = &e.curve else { return Err(KernelError::failed(format!("{names} meet at a point"))) };
-        let leaving = if e.v[0] == v { unit(c.tangent(e.t[0])) } else { scale(unit(c.tangent(e.t[1])),-1.) };
+        let leaving = if e.v[0] == VertexId(v) { unit(c.tangent(e.t[0])) } else { scale(unit(c.tangent(e.t[1])),-1.) };
         // the faces there besides the stretch's two: each goes on tangent from one of them, or
         // every one cuts across it (`dome_cut`)
         let mk = [0,1].map(|j| scale(unit(surfaces[j].gradient(pv)),sides[j]));
@@ -1082,7 +1082,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
                 `{}`",b.faces()[sides_faces[k][0]].name)));
         };
         // the seam between face `k` and the face going on, and where the ball's circle touches it
-        let seam = (0..b.edges().len()).find(|&x| b.edges()[x].v.contains(&v) && uses[x].iter().any(|u| u.0 == going)
+        let seam = (0..b.edges().len()).find(|&x| b.edges()[x].v.contains(&VertexId(v)) && uses[x].iter().any(|u| u.0 == going)
             && uses[x].iter().any(|u| sides_faces[k].contains(&u.0)))
             .and_then(|x| match &b.edges()[x].curve { EdgeCurve::Curve(c) => Some(c.clone()),_ => None })
             .ok_or_else(|| KernelError::failed(format!("the ball between {names} stands still beside no seam of `{}`",b.faces()[going].name)))?;
@@ -1173,7 +1173,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
 /// `out`, `keeps` each section's normal into the stretch, and `run` the edges of `out` from one
 /// corner to the other along the faces' meeting. Each strip exact, nothing fitted.
 #[allow(clippy::too_many_arguments)]
-fn dome_piece(mut out: Editor,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m: &Meeting,k: usize,ring: Frame,foot: V,
+fn dome_piece(mut out: Editor,run: &[usize],corners: [(V,VertexId);2],keeps: [V;2],m: &Meeting,k: usize,ring: Frame,foot: V,
     r: f64,tol: f64,turn: [f64;2]) -> Result<Brep,KernelError> {
     let Meeting {faces,concave,surfaces,..} = m;
     let o = 1-k;
@@ -1184,7 +1184,7 @@ fn dome_piece(mut out: Editor,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m:
     let es = [way(from),way(from+span)];
     let fv = out.vertex(touch);
     let av = es.map(|e| out.vertex(add(centre,scale(e,r))));
-    let contact = out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[from,from+span],av) as usize;
+    let contact = out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[from,from+span],av).index();
     let mut worst: f64 = 0.;
     // what each end gives the strips: face `k`'s edge to the circle, the other face's to the foot,
     // and the arc on the sphere
@@ -1195,14 +1195,14 @@ fn dome_piece(mut out: Editor,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m:
         let e = es[j];
         let z = unit(cross(e,foot));
         let arc = out.edge(EdgeCurve::Curve(Curve::Circle(Frame::new(centre,z,e),r)),
-            [0.,dot(e,foot).clamp(-1.,1.).dacos()],[av[j],fv]) as usize;
+            [0.,dot(e,foot).clamp(-1.,1.).dacos()],[av[j],fv]).index();
         arcs.push(arc);
         let plane = Surface::Plane(Frame::about(centre,keeps[j]));
-        let mut leg = |out: &mut Editor,s: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
+        let mut leg = |out: &mut Editor,s: &Surface,from: (V,VertexId),to: (V,VertexId)| -> Result<usize,KernelError> {
             let (curve,t,err) = across_plane(s,&plane,from.0,to.0,tol)?;
             worst = worst.max(err);
             let (t,vs) = if t[0] <= t[1] { (t,[from.1,to.1]) } else { ([t[1],t[0]],[to.1,from.1]) };
-            let id = out.edge(EdgeCurve::Curve(curve),t,vs) as usize;
+            let id = out.edge(EdgeCurve::Curve(curve),t,vs).index();
             Ok(id)
         };
         let a = (add(centre,scale(e,r)),av[j]);
@@ -1377,7 +1377,7 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
             let mut out = Brep::editor();
             let tp = met.inverse(*p);
             let v = out.vertex(*p);
-            let e = out.edge(EdgeCurve::Curve(met.clone()),[tp,tp+period],[v,v]) as usize;
+            let e = out.edge(EdgeCurve::Curve(met.clone()),[tp,tp+period],[v,v]).index();
             hemisphere(out,&[e],m,k,whole,r,tol)?
         }
         Some(j) => {
@@ -1403,7 +1403,7 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
             let starts = around(tv-g0,-0.5*period,period).abs() <= around(tv-(g0+gap),-0.5*period,period).abs();
             let vv = *copied.get(&ends[i].stop.trim.vertex).ok_or_else(|| KernelError::failed("a stretch's end off its run"))?;
             let ext = if starts { out.edge(EdgeCurve::Curve(met.clone()),[tv,tv+(tc-tv).rem_euclid(period)],[vv,cv]) }
-                else { out.edge(EdgeCurve::Curve(met.clone()),[tv-(tv-tc).rem_euclid(period),tv],[cv,vv]) } as usize;
+                else { out.edge(EdgeCurve::Curve(met.clone()),[tv-(tv-tc).rem_euclid(period),tv],[cv,vv]) }.index();
             run.push(ext);
             let tangent_corner = (t.pv,copied[&t.v]);
             let (corners,turns) = if j == 0 { ([tangent_corner,(corner,cv)],[from,far]) }
@@ -1483,12 +1483,12 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let mut out = Brep::editor();
     let mut worst = leg_err;
     // an edge over a curve between two of `out`'s vertices, its parameters given at each
-    let edge = |out: &mut Editor,c: Curve,ta: f64,tz: f64,va: u32,vz: u32| -> usize {
-        if ta <= tz { out.edge(EdgeCurve::Curve(c),[ta,tz],[va,vz]) as usize }
-        else { out.edge(EdgeCurve::Curve(c),[tz,ta],[vz,va]) as usize }
+    let edge = |out: &mut Editor,c: Curve,ta: f64,tz: f64,va: VertexId,vz: VertexId| -> usize {
+        if ta <= tz { out.edge(EdgeCurve::Curve(c),[ta,tz],[va,vz]).index() }
+        else { out.edge(EdgeCurve::Curve(c),[tz,ta],[vz,va]).index() }
     };
     // a plane's or surface's meeting with another between two vertices
-    let mut met = |out: &mut Editor,a: &Surface,p: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
+    let mut met = |out: &mut Editor,a: &Surface,p: &Surface,from: (V,VertexId),to: (V,VertexId)| -> Result<usize,KernelError> {
         let (c,t,err) = across_plane(a,p,from.0,to.0,tol)?;
         worst = worst.max(err);
         let (ta,tz) = if distance(c.point(t[0]),from.0) <= distance(c.point(t[1]),from.0) { (t[0],t[1]) } else { (t[1],t[0]) };
@@ -1497,7 +1497,7 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     };
     // a face of `out` on `s` bounded by `es`, its outward side at the first edge's first vertex
     let bounded = |out: &mut Editor,s: Surface,outward: &dyn Fn(V) -> V,es: &[usize],name: &str| -> Result<(),KernelError> {
-        let p = out.vertices()[out.edges()[es[0]].v[0] as usize].p;
+        let p = out.vertices()[out.edges()[es[0]].v[0].index()].p;
         face_out(out,s,outward(p),es,name)
     };
     let strip = |out: &mut Editor,side: usize,s: &Surface,es: &[usize]| -> Result<(),KernelError> {
@@ -1552,7 +1552,7 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
             let on_o = met(&mut out,&surfaces[o],&section,(pv,vf),(tp,tv))?;
             let on_k = met(&mut out,&surfaces[k],&section,(pv,vf),(q,qv))?;
             // the corner where the other face's edge with the face going on crosses the end's section
-            let crease = (0..b.edges().len()).find(|&x| b.edges()[x].v.contains(&cut.v)
+            let crease = (0..b.edges().len()).find(|&x| b.edges()[x].v.contains(&VertexId(cut.v))
                 && uses[x].iter().any(|u| u.0 == cut.going) && uses[x].iter().any(|u| sides_faces[o].contains(&u.0)))
                 .and_then(|x| match &b.edges()[x].curve { EdgeCurve::Curve(c) => Some(c.clone()),_ => None })
                 .ok_or_else(|| KernelError::failed(format!("the ball between {names} stands beside no edge of `{}` with `{}`",
@@ -1670,23 +1670,23 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let [fv,bv,aj,ai,tv] = [f_v,b_v,a_j,a_i,touch].map(|p| out.vertex(p));
     let mut worst: f64 = 0.;
     // an edge over a curve from `a` to `z` (the short way round a closed one)
-    let stretch = |out: &mut Editor,c: &Curve,a: (V,u32),z: (V,u32)| -> usize {
+    let stretch = |out: &mut Editor,c: &Curve,a: (V,VertexId),z: (V,VertexId)| -> usize {
         let (t0,mut t1) = (c.inverse(a.0),c.inverse(z.0));
         if let Some(period) = c.period() { t1 = t0+around(t1-t0,-0.5*period,period); }
-        if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[a.1,z.1]) as usize }
-        else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[z.1,a.1]) as usize }
+        if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[a.1,z.1]).index() }
+        else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[z.1,a.1]).index() }
     };
-    let mut met = |out: &mut Editor,s: &Surface,p: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
+    let mut met = |out: &mut Editor,s: &Surface,p: &Surface,from: (V,VertexId),to: (V,VertexId)| -> Result<usize,KernelError> {
         let (c,t,err) = across_plane(s,p,from.0,to.0,tol)?;
         worst = worst.max(err);
-        let id = if t[0] <= t[1] { out.edge(EdgeCurve::Curve(c),t,[from.1,to.1]) } else { out.edge(EdgeCurve::Curve(c),[t[1],t[0]],[to.1,from.1]) } as usize;
+        let id = if t[0] <= t[1] { out.edge(EdgeCurve::Curve(c),t,[from.1,to.1]) } else { out.edge(EdgeCurve::Curve(c),[t[1],t[0]],[to.1,from.1]) }.index();
         Ok(id)
     };
     // the vertex's section: square to the stretch's edge there, holding the run's ball over it
     let section = Surface::Plane(Frame::about(pv,cut.square));
     let arc_frame = Frame::new(over,unit(cross(sub(f_v,over),sub(b_v,over))),unit(sub(f_v,over)));
     let sweep = dot(unit(sub(f_v,over)),unit(sub(b_v,over))).clamp(-1.,1.).dacos();
-    let arc_v = out.edge(EdgeCurve::Curve(Curve::Circle(arc_frame,r)),[0.,sweep],[fv,bv]) as usize;
+    let arc_v = out.edge(EdgeCurve::Curve(Curve::Circle(arc_frame,r)),[0.,sweep],[fv,bv]).index();
     let leg_g = met(&mut out,&going.surface,&section,(pv,vf),(f_v,fv))?;
     let leg_o = met(&mut out,&surfaces[o],&section,(pv,vf),(b_v,bv))?;
     // the canal's contacts, to the standing ball's section; the seam from the vertex to the circle
@@ -1696,19 +1696,19 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     // the standing ball's section's arc, the canal's and the sphere's shared edge; its circle; the
     // other end's arc and cap legs
     let arc_c = out.edge(EdgeCurve::Curve(Curve::Circle(Frame::new(centre,unit(cross(cut.e,foot)),cut.e),r)),
-        [0.,dot(cut.e,foot).clamp(-1.,1.).dacos()],[aj,tv]) as usize;
+        [0.,dot(cut.e,foot).clamp(-1.,1.).dacos()],[aj,tv]).index();
     let (t0,t1) = if j == 0 { (turn[0],turn[1]) } else { (turn[1],turn[0]) };
     let contact = if t0 <= t1 { out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[t0,t1],[aj,ai]) }
-        else { out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[t1,t0],[ai,aj]) } as usize;
+        else { out.edge(EdgeCurve::Curve(Curve::Circle(ring,r)),[t1,t0],[ai,aj]) }.index();
     let ei = way(turn[i]);
     let arc_i = out.edge(EdgeCurve::Curve(Curve::Circle(Frame::new(centre,unit(cross(ei,foot)),ei),r)),
-        [0.,dot(ei,foot).clamp(-1.,1.).dacos()],[ai,tv]) as usize;
+        [0.,dot(ei,foot).clamp(-1.,1.).dacos()],[ai,tv]).index();
     let cap_i = Surface::Plane(Frame::about(centre,other.keep));
     let leg_k_i = met(&mut out,&surfaces[k],&cap_i,(other.pv,vw),(a_i,ai))?;
     let leg_o_i = met(&mut out,&surfaces[o],&cap_i,(other.pv,vw),(touch,tv))?;
     // the faces
     let bounded = |out: &mut Editor,s: Surface,outward: &dyn Fn(V) -> V,es: &[usize],name: &str| -> Result<(),KernelError> {
-        let p = out.vertices()[out.edges()[es[0]].v[0] as usize].p;
+        let p = out.vertices()[out.edges()[es[0]].v[0].index()].p;
         face_out(out,s,outward(p),es,name)
     };
     let strip = |out: &mut Editor,face: usize,s: &Surface,es: &[usize],name: &str| -> Result<(),KernelError> {
@@ -1793,7 +1793,7 @@ fn revolved(b: &Brep,m: &Meeting,onto: &super::geom::Traced,o: V,z: V,r: f64,tol
     let toward = |c: V| [0,1].map(|k| scale(unit(surfaces[k].gradient(c)),-sides[k]));
     // the meridian's plane: the axis, and the way out from it to the loop's vertex (its `y` square
     // to the plane)
-    let at = b.vertices()[b.edges()[chain[0]].v[0] as usize].p;
+    let at = b.vertices()[b.edges()[chain[0]].v[0].index()].p;
     if norm(cross(sub(at,o),z)) <= tol { return Err(KernelError::failed(format!("the loop between {names} stands on their axis"))) }
     let meridian = Frame::new(o,z,sub(at,o));
     let n = meridian.y;
@@ -1894,7 +1894,7 @@ fn others<'b>(b: &'b Brep,uses: &'b [Vec<(usize,usize,usize)>],side: &'b [usize]
     side.iter().flat_map(move |&fi| {
         let seams = b.faces()[fi].seams();
         b.faces()[fi].loops.iter().flatten().filter_map(move |c| {
-            let e = c.edge as usize;
+            let e = c.edge.index();
             if chain.contains(&e) || seams.contains(&c.edge) || skip(e) { return None }
             match &b.edges()[e].curve { EdgeCurve::Curve(gc) => Some((fi,e,gc)),EdgeCurve::Degenerate => None }
         })
@@ -2295,7 +2295,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
         // the flat starts where its leg on a winding strip crosses the strip's iso line through a
         // vertex of the loop, so the strip's seam runs between vertices both already have
         let mut t0 = edge.inverse(seed);
-        let vertex = b.vertices()[b.edges()[chain[0]].v[0] as usize].p;
+        let vertex = b.vertices()[b.edges()[chain[0]].v[0].index()].p;
         if let Some(k) = (0..2).find(|&k| winding[k]) {
             let s = &strips[k];
             let target = s.inverse(vertex)[0];
@@ -2394,7 +2394,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
         // winding round both strips: the second's leg split where it is seamed, as `roll`'s contact
         let split = if winding[0] && winding[1] {
             let s = &strips[1];
-            let vertex = b.vertices()[b.edges()[chain[0]].v[0] as usize].p;
+            let vertex = b.vertices()[b.edges()[chain[0]].v[0].index()].p;
             Some(crossing(&|u| s.inverse(flat(u,1.))[0],s.inverse(vertex)[0],s.periods()[0].unwrap_or(TAU),0.,1.)
                 .ok_or_else(|| KernelError::failed(format!("the flat of {names}: its second leg never crosses its strip's seam")))?)
                 .filter(|&u| u > 1e-9 && u < 1.-1e-9)
@@ -2484,9 +2484,9 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
     let faces: Vec<usize> = others_at(b,by,&sides,v);
     if faces.is_empty() { return Err(KernelError::failed(format!("the run of {} ends where nothing meets it",names()))) }
     // the run's way leaving the vertex, along its edge
-    let e = &b.edges()[*chain.iter().find(|&&e| b.edges()[e].v.contains(&v)).unwrap()];
+    let e = &b.edges()[*chain.iter().find(|&&e| b.edges()[e].v.contains(&VertexId(v))).unwrap()];
     let EdgeCurve::Curve(c) = &e.curve else { return Err(KernelError::failed(format!("{} meet at a point",names()))) };
-    let leaving = if e.v[0] == v { unit(c.tangent(e.t[0])) } else { scale(unit(c.tangent(e.t[1])),-1.) };
+    let leaving = if e.v[0] == VertexId(v) { unit(c.tangent(e.t[0])) } else { scale(unit(c.tangent(e.t[1])),-1.) };
     // the two faces' own other pieces alone, meeting the run at an angle: a drafted side crossing
     // its parting plane (#245), where the run turns and the canal each side would meet the other's
     // in a mitre
@@ -2556,7 +2556,7 @@ fn faces_on(out: V,leaving: V) -> bool { dot(unit(out),leaving) < -MIN_TURN.dsin
 /// **The faces at vertex `v` of `b` besides `sides`**, each once, in order: `by[e]` the faces edge
 /// `e` bounds.
 pub fn others_at(b: &Brep,by: &[Vec<usize>],sides: &[usize],v: u32) -> Vec<usize> {
-    b.edges().iter().enumerate().filter(|(_,ed)| ed.v.contains(&v)).flat_map(|(e,_)| by[e].iter().copied())
+    b.edges().iter().enumerate().filter(|(_,ed)| ed.v.contains(&VertexId(v))).flat_map(|(e,_)| by[e].iter().copied())
         .filter(|f| !sides.contains(f)).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
 }
 
@@ -2585,27 +2585,27 @@ pub fn beyond_end(b: &Brep,by: &[Vec<usize>],sides: &[usize],v: u32,m: [V;2],lea
     -> Vec<(usize,u32)> {
     let p = b.vertices()[v as usize].p;
     let mut ending: Vec<usize> = others_at(b,by,sides,v).into_iter().filter(|&f| !goes_on(b,f,p,m)).collect();
-    let (mut reached,mut beyond): (Vec<u32>,Vec<(usize,u32)>) = (vec![v],Vec::new());
+    let (mut reached,mut beyond): (Vec<VertexId>,Vec<(usize,u32)>) = (vec![VertexId(v)],Vec::new());
     let mut k = 0;
     while k < ending.len() {
         let f = ending[k];
         k += 1;
         // (its own edges, in order)
         let own: std::collections::BTreeSet<usize> =
-            b.faces()[f].loops.iter().flatten().map(|c| c.edge as usize).collect();
+            b.faces()[f].loops.iter().flatten().map(|c| c.edge.index()).collect();
         for e in own {
             let [x,y] = b.edges()[e].v;
             if !by[e].iter().any(|g| sides.contains(g)) { continue }
             let w = match (reached.contains(&x),reached.contains(&y)) { (true,false) => y,(false,true) => x,_ => continue };
-            if distance(b.vertices()[x as usize].p,b.vertices()[y as usize].p) > size { continue }
-            let q = b.vertices()[w as usize].p;
+            if distance(b.vertices()[x.index()].p,b.vertices()[y.index()].p) > size { continue }
+            let q = b.vertices()[w.index()].p;
             reached.push(w);
-            for g in others_at(b,by,sides,w) {
+            for g in others_at(b,by,sides,w.raw()) {
                 let face = &b.faces()[g];
                 let out = face.outward_gradient(q);
                 if ending.contains(&g) || !faces_on(out,leaving) || !cuts_off(&face.surface) { continue }
                 ending.push(g);
-                beyond.push((g,w));
+                beyond.push((g,w.raw()));
             }
         }
     }
@@ -2627,7 +2627,7 @@ pub fn one_surface(b: &Brep,f: usize,g: usize,tol: f64) -> bool {
     } else { super::ssi::same(&a.surface,&c.surface,tol) };
     if !one { return false }
     // (a point of `f`: its first edge's middle, else its surface's origin of parameters)
-    let at = a.loops.iter().flatten().find_map(|co| match &b.edges()[co.edge as usize] {
+    let at = a.loops.iter().flatten().find_map(|co| match &b.edges()[co.edge.index()] {
         ed @ super::topo::Edge { curve: EdgeCurve::Curve(cv),.. } => Some(cv.point(0.5*(ed.t[0]+ed.t[1]))),
         _ => None,
     }).unwrap_or_else(|| a.surface.point([0.,0.]));
@@ -2652,7 +2652,7 @@ fn cuts_off(s: &Surface) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn seam_aligned(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],going: usize,v: u32,contact: V,tol: f64,names: &str)
     -> Result<(),KernelError> {
-    let seams: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&v)
+    let seams: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&VertexId(v))
         && uses[e].iter().any(|u| u.0 == going) && uses[e].iter().any(|u| side.contains(&u.0))).collect();
     let off = seams.iter().filter_map(|&e| match &b.edges()[e].curve {
         EdgeCurve::Curve(c) => Some(distance(c.point(c.inverse(contact)),contact)),
@@ -2789,8 +2789,8 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
     // the net's corners: contact `k` at each end
     let ct = [[net.point(u0,v0),net.point(u1,v0)],[net.point(u0,v1),net.point(u1,v1)]];
     let cv = ct.map(|p| p.map(|q| out.vertex(q)));
-    let contact = [0,1].map(|k| out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[u0,u1],cv[k]) as usize);
-    let arc = [0,1].map(|j| out.edge(EdgeCurve::Curve(row(net,[0,last_u][j])),[v0,v1],[cv[0][j],cv[1][j]]) as usize);
+    let contact = [0,1].map(|k| out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[u0,u1],cv[k]).index());
+    let arc = [0,1].map(|j| out.edge(EdgeCurve::Curve(row(net,[0,last_u][j])),[v0,v1],[cv[0][j],cv[1][j]]).index());
     let (copied,mut run) = copy_run(b,chain,&mut out);
     // at each end: the section through the vertex (where the corner passes it), the run on along
     // the faces' meeting from the cap's corner to the vertex, and on each face the cap's curve from
@@ -2810,7 +2810,7 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
         let k_v = out.vertex(k_end);
         let (curve,err) = fitted(meeting,k_end,vertex,&|s| corner(end+(at-end)*s),tol)?;
         worst = worst.max(err);
-        let ext = out.edge(EdgeCurve::Curve(curve),[0.,1.],[k_v,copied[&stop]]) as usize;
+        let ext = out.edge(EdgeCurve::Curve(curve),[0.,1.],[k_v,copied[&stop]]).index();
         run.push(ext);
         let (c,nrm) = section(end);
         let cap_plane = Surface::Plane(Frame::about(c,nrm));
@@ -2820,14 +2820,14 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
             let p = ct[k][j];
             let (curve,err) = fitted(&on,p,k_end,&|s| crate::util::space::lerp(p,k_end,s),tol)?;
             worst = worst.max(err);
-            let e = out.edge(EdgeCurve::Curve(curve),[0.,1.],[cv[k][j],k_v]) as usize;
+            let e = out.edge(EdgeCurve::Curve(curve),[0.,1.],[cv[k][j],k_v]).index();
             cap.push(e);
         }
         // the cap: its piece lies toward the run, its outward normal away along the spine
         face_out(&mut out,cap_plane,if j == 0 { scale(nrm,-1.) } else { nrm },&cap,["start","end"][j])?;
         caps.push([cap[0],cap[1],cap[2]]);
     }
-    surface_face(&mut out,net,[contact[0] as u32,contact[1] as u32],[arc[0] as u32,arc[1] as u32],edge);
+    surface_face(&mut out,net,contact.map(EdgeId::new),arc.map(EdgeId::new),edge);
     // each strip: the run (on past both ends), a cap's curve, the contact, the other cap's curve
     for k in 0..2 {
         let reversed = face_reversed[k] != concave;
@@ -2889,14 +2889,14 @@ fn row(net: &Net,i: usize) -> Curve { Curve::BSpline(Arc::new(net.row(i))) }
 
 /// The edges `chain` of `b` copied into `out` with their vertices: which of `out`'s each vertex of
 /// `b` became, and the copies.
-fn copy_run(b: &Brep,chain: &[usize],out: &mut Editor) -> (std::collections::BTreeMap<u32,u32>,Vec<usize>) {
-    let mut copied = std::collections::BTreeMap::<u32,u32>::new();
+fn copy_run(b: &Brep,chain: &[usize],out: &mut Editor) -> (std::collections::BTreeMap<u32,VertexId>,Vec<usize>) {
+    let mut copied = std::collections::BTreeMap::<u32,VertexId>::new();
     let mut run = Vec::new();
     for &e in chain {
         let ed = &b.edges()[e];
-        let vs = ed.v.map(|v| *copied.entry(v).or_insert_with(|| out.copy_vertex(&b.vertices()[v as usize])));
+        let vs = ed.v.map(|v| *copied.entry(v.raw()).or_insert_with(|| out.copy_vertex(&b.vertices()[v.index()])));
         let id = out.copy_edge(ed,vs);
-        run.push(id as usize);
+        run.push(id.index());
     }
     (copied,run)
 }
@@ -2906,13 +2906,13 @@ fn copy_run(b: &Brep,chain: &[usize],out: &mut Editor) -> (std::collections::BTr
 /// round's canal (`edge` none: its piece lies outside the ball, so it looks toward the spine,
 /// behind the middle of its arc), or a flat, its piece looking away from `edge`, the point of the
 /// faces' meeting in its middle section.
-fn surface_face(out: &mut Editor,net: &Net,contact: [u32;2],ends: [u32;2],edge: Option<V>) {
+fn surface_face(out: &mut Editor,net: &Net,contact: [EdgeId;2],ends: [EdgeId;2],edge: Option<V>) {
     let [[u0,u1],_] = net.domain();
     surface_face_of(out,net,[&[(contact[0],[u0,u1])],&[(contact[1],[u0,u1])]],ends,edge)
 }
 
 /// `surface_face` with each contact in pieces, each an edge over a stretch of `u`, in order.
-fn surface_face_of(out: &mut Editor,net: &Net,contact: [&[(u32,[f64;2])];2],ends: [u32;2],edge: Option<V>) {
+fn surface_face_of(out: &mut Editor,net: &Net,contact: [&[(EdgeId,[f64;2])];2],ends: [EdgeId;2],edge: Option<V>) {
     let [[u0,u1],[v0,v1]] = net.domain();
     let line = |a: Uv,z: Uv| Pcurve::Line {a,b:z};
     let mut canal_loop: Vec<Coedge> = contact[0].iter()
@@ -2933,7 +2933,7 @@ fn surface_face_of(out: &mut Editor,net: &Net,contact: [&[(u32,[f64;2])];2],ends
 /// its outward side `outward`.
 pub(super) fn face_out(out: &mut Editor,s: Surface,outward: V,es: &[usize],name: &str) -> Result<(),KernelError> {
     let l = closed_loop(out.as_brep(),es,&s)?;
-    let (_,su,sv) = s.d1(s.inverse(out.vertices()[out.edges()[es[0]].v[0] as usize].p));
+    let (_,su,sv) = s.d1(s.inverse(out.vertices()[out.edges()[es[0]].v[0].index()].p));
     let reversed = dot(cross(su,sv),outward) < 0.;
     out.face(Face {surface:s,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],name:name.into()});
     Ok(())
@@ -2959,10 +2959,10 @@ fn build_with(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
     let (va,vb) = (out.vertex(net.point(u0,v0)),out.vertex(net.point(u0,v1)));
     // the contacts, each one closed edge (the second in two where it is split; one standing at a
     // point degenerate), and the canal's seam between them
-    let closed = |out: &mut Editor,k: usize,v: u32| if point == Some(k) { out.edge(EdgeCurve::Degenerate,[u0,u1],[v,v]) }
+    let closed = |out: &mut Editor,k: usize,v: VertexId| if point == Some(k) { out.edge(EdgeCurve::Degenerate,[u0,u1],[v,v]) }
         else { out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[u0,u1],[v,v]) };
     let first = closed(&mut out,0,va);
-    let second: Vec<(u32,[f64;2])> = match split {
+    let second: Vec<(EdgeId,[f64;2])> = match split {
         None => vec![(closed(&mut out,1,vb),[u0,u1])],
         Some(us) => {
             let vs = out.vertex(net.point(us,v1));
@@ -2971,7 +2971,7 @@ fn build_with(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
         }
     };
     // (a contact standing at a point is no edge a strip walks, nor one the fit is off its face by)
-    let contact: [Vec<u32>;2] = [vec![first],second.iter().map(|&(e,_)| e).collect()];
+    let contact: [Vec<EdgeId>;2] = [vec![first],second.iter().map(|&(e,_)| e).collect()];
     let contact = [0,1].map(|k| if point == Some(k) { Vec::new() } else { contact[k].clone() });
     let seam = out.edge(EdgeCurve::Curve(row(net,0)),[v0,v1],[va,vb]);
     surface_face_of(&mut out,net,[&[(first,[u0,u1])],&second],[seam,seam],edge);
@@ -2979,7 +2979,7 @@ fn build_with(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
     for k in 0..2 {
         // the strip's surface: the face's own, its material away from the piece at a concave edge
         // (a split contact walked from where it is split, where its seam reaches it)
-        let walk: Vec<usize> = contact[k].iter().rev().map(|&e| e as usize).collect();
+        let walk: Vec<usize> = contact[k].iter().rev().map(|&e| e.index()).collect();
         strip(&mut out,&walk,&edge_of,&surfaces[k],face_reversed[k] != concave,["a","b"][k])?;
     }
     out.measure_tolerances();
@@ -2999,10 +2999,10 @@ fn build_ring(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
     let last_v = net.poles[0].len()-1;
     let starts = [out.vertex(net.point(u0,v0)),out.vertex(net.point(u0,v1))];
     // each contact, cut at its crossings; each edge it crosses, with the vertex where it does
-    let mut crossed: [Vec<(usize,u32)>;2] = [Vec::new(),Vec::new()];
-    let mut contact: [Vec<(u32,[f64;2])>;2] = [Vec::new(),Vec::new()];
+    let mut crossed: [Vec<(usize,VertexId)>;2] = [Vec::new(),Vec::new()];
+    let mut contact: [Vec<(EdgeId,[f64;2])>;2] = [Vec::new(),Vec::new()];
     for k in 0..2 {
-        let mut stations: Vec<(f64,u32)> = vec![(u0,starts[k])];
+        let mut stations: Vec<(f64,VertexId)> = vec![(u0,starts[k])];
         let mut at: Vec<(f64,usize)> = cuts[k].clone();
         at.sort_by(|x,y| x.0.total_cmp(&y.0));
         for (u,e) in at {
@@ -3025,7 +3025,7 @@ fn build_ring(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
     for k in 0..2 {
         let reversed = face_reversed[k] != concave;
         if cuts[k].is_empty() {
-            let walk: Vec<usize> = contact[k].iter().rev().map(|&(e,_)| e as usize).collect();
+            let walk: Vec<usize> = contact[k].iter().rev().map(|&(e,_)| e.index()).collect();
             strip(&mut out,&walk,&edge_of,&surfaces[k],reversed,["a","b"][k])?;
             continue
         }
@@ -3034,22 +3034,22 @@ fn build_ring(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
         for &(e,w) in &crossed[k] {
             let ed = &b.edges()[e];
             let EdgeCurve::Curve(c) = &ed.curve else { return Err(KernelError::failed("an edge of a sheet's faces is degenerate")) };
-            let v = *ed.v.iter().find(|v| copied.contains_key(v)).ok_or_else(|| KernelError::failed("an edge of a sheet's faces leaves the run"))?;
+            let v = *ed.v.iter().find(|v| copied.contains_key(&v.raw())).ok_or_else(|| KernelError::failed("an edge of a sheet's faces leaves the run"))?;
             let t_run = if ed.v[0] == v { ed.t[0] } else { ed.t[1] };
-            let mut t_up = c.inverse(out.vertices()[w as usize].p);
+            let mut t_up = c.inverse(out.vertices()[w.index()].p);
             if let Some(p) = c.period() { t_up = around(t_up,ed.t[0],p); }
-            let (t,vs) = if t_run <= t_up { ([t_run,t_up],[copied[&v],w]) } else { ([t_up,t_run],[w,copied[&v]]) };
-            up.push((e,out.edge(EdgeCurve::Curve(c.clone()),t,vs) as usize));
+            let (t,vs) = if t_run <= t_up { ([t_run,t_up],[copied[&v.raw()],w]) } else { ([t_up,t_run],[w,copied[&v.raw()]]) };
+            up.push((e,out.edge(EdgeCurve::Curve(c.clone()),t,vs).index()));
         }
         // a strip on each face of the ring the run bounds and the contact crosses an edge of
-        let uses_edge = |f: usize,e: usize| b.faces()[f].loops.iter().flatten().any(|c| c.edge as usize == e);
+        let uses_edge = |f: usize,e: usize| b.faces()[f].loops.iter().flatten().any(|c| c.edge.index() == e);
         let faces = (0..b.faces().len()).filter(|&f| chain.iter().any(|&e| uses_edge(f,e)) && up.iter().any(|&(e,_)| uses_edge(f,e)));
         for f in faces {
             let mut es: Vec<usize> = chain.iter().zip(&edge_of).filter(|(&e,_)| uses_edge(f,e)).map(|(_,&o)| o).collect();
             es.extend(up.iter().filter(|&&(e,_)| uses_edge(f,e)).map(|&(_,o)| o));
             for &(e,[a,z]) in &contact[k] {
                 let mid = net.point(0.5*(a+z),[v0,v1][k]);
-                if located.face_place(f,mid) == super::query::Place::In { es.push(e as usize); }
+                if located.face_place(f,mid) == super::query::Place::In { es.push(e.index()); }
             }
             strip(&mut out,&[],&es,&b.faces()[f].surface,reversed,["a","b"][k])?;
         }
@@ -3129,7 +3129,7 @@ fn closed_loop(b: &Brep,es: &[usize],s: &Surface) -> Result<Loop,KernelError> {
         let (from,to) = (run[0],*run.last().unwrap());
         // the pcurve runs in the edge's own direction
         let (a,z) = if rev { (to,from) } else { (from,to) };
-        coedges.push(Coedge {edge:e as u32,reversed:rev,pcurve:Pcurve::Inverse {a,b:z}});
+        coedges.push(Coedge {edge:EdgeId::new(e),reversed:rev,pcurve:Pcurve::Inverse {a,b:z}});
         pts.extend(run);
     }
     let turn = { let s0 = start.unwrap(); let e = prev.unwrap(); [e[0]-s0[0],e[1]-s0[1]] };
@@ -3148,16 +3148,16 @@ fn turned(l: Vec<Coedge>,reversed: bool) -> Vec<Coedge> { if reversed { reverse_
 fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Result<Vec<Coedge>,KernelError> {
     let [contact,edges]: [Loop;2] = loops.try_into().map_err(|_| KernelError::failed("a strip has two loops"))?;
     let period = s.periods()[0].ok_or_else(|| KernelError::failed("a winding strip is on a periodic surface"))?;
-    let start = |l: &Loop| -> (Uv,u32) {
+    let start = |l: &Loop| -> (Uv,VertexId) {
         let c = &l.coedges[0];
-        let (e,v) = (&out.edges()[c.edge as usize],out.as_brep().ends(c)[0]);
+        let (e,v) = (&out.edges()[c.edge.index()],out.as_brep().ends(c)[0]);
         let t = if c.reversed { e.t[1] } else { e.t[0] };
         (c.pcurve.at(t,e,s,out.vertices()),v)
     };
     let (low,v_low) = start(&edges);
     let (high,v_high) = start(&contact);
     // the seam, along the iso line from the loop's vertex to the contact's
-    let (p,q) = (out.vertices()[v_low as usize].p,out.vertices()[v_high as usize].p);
+    let (p,q) = (out.vertices()[v_low.index()].p,out.vertices()[v_high.index()].p);
     let curve = iso(s,low[0],p,q)?;
     let t = [curve.inverse(p),curve.inverse(q)];
     let seam = out.edge(EdgeCurve::Curve(curve),t,[v_low,v_high]);
@@ -3172,7 +3172,7 @@ fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Resul
     let contact: Vec<Coedge> = {
         // its first use starts where the seam arrives, `u_end`
         let first = &contact[0];
-        let e = &out.edges()[first.edge as usize];
+        let e = &out.edges()[first.edge.index()];
         let t = if first.reversed { e.t[1] } else { e.t[0] };
         let at = first.pcurve.at(t,e,s,out.vertices())[0];
         let du = u_end-at;
@@ -3351,11 +3351,11 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
     let fv = feet.map(|p| out.vertex(p));
     let tv = touches.map(|p| out.vertex(p));
     // a stretch of a curve from `a` to `z` (the short way round a closed one)
-    let stretch = |out: &mut Editor,c: &Curve,a: V,z: V,va: u32,vz: u32| -> usize {
+    let stretch = |out: &mut Editor,c: &Curve,a: V,z: V,va: VertexId,vz: VertexId| -> usize {
         let (t0,mut t1) = (c.inverse(a),c.inverse(z));
         if let Some(period) = c.period() { t1 = t0+around(t1-t0,-0.5*period,period); }
-        if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[va,vz]) as usize }
-        else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[vz,va]) as usize }
+        if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[va,vz]).index() }
+        else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[vz,va]).index() }
     };
     // along each edge from the vertex to its foot; across each face from a foot to its touch
     let runs: Vec<usize> = (0..3).map(|k| stretch(&mut out,&edges[k],vertex,feet[k],pv,fv[k])).collect();
@@ -3379,14 +3379,14 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
         let frame = Frame {o:centre,x,y:cross(z,x),z};
         let w = sub(touches[j],centre);
         let end = dot(w,frame.y).datan2(dot(w,frame.x));
-        out.edge(EdgeCurve::Curve(Curve::Circle(frame,r)),[0.,end],[tv[i],tv[j]]) as usize
+        out.edge(EdgeCurve::Curve(Curve::Circle(frame,r)),[0.,end],[tv[i],tv[j]]).index()
     }).collect();
     // on each face, the piece toward the ball from it: outward, away from the ball, where the loop
     // starts
     for (i,name) in ["a","b","c"].into_iter().enumerate() {
         let (k0,k1) = ((i+2)%3,i);
         let es = [runs[k0],across[k0][1],across[k1][0],runs[k1]];
-        let at = out.vertices()[out.edges()[es[0]].v[0] as usize].p;
+        let at = out.vertices()[out.edges()[es[0]].v[0].index()].p;
         let g = unit(faces[i].gradient(at));
         let away = if dot(unit(faces[i].gradient(touches[i])),toward[i]) > 0. { scale(g,-1.) } else { g };
         face_out(&mut out,faces[i].clone(),away,&es,name)?;

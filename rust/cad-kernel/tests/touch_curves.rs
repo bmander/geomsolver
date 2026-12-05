@@ -10,7 +10,7 @@ use cad_kernel::geom::{Curve,Frame,Surface,V};
 use cad_kernel::meeting::{critical_set,meet_with,Contact};
 use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::props::{area,volume};
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep,FaceId};
 use cad_kernel::util::space::{cross,distance,dot,norm,unit};
 use std::f64::consts::{FRAC_PI_4,TAU};
 use std::sync::Arc;
@@ -291,7 +291,7 @@ fn the_boolean_reads_touches_and_shallow_crossings_through_each_road() {
             let by_combined = combined(&block,&above,Op::Cut,0.).unwrap_or_else(|e| panic!("{what} {case}, combined: {}",e.msg));
             let sheet = { let s = prism(&square(o,out,40.),0.,1.).unwrap(); let base = s.faces().iter().position(|f| {
                 let n = f.outward(o).unwrap_or([0.;3]); f.surface.implicit(o).abs() < 1e-9 && dot(n,out) < 0. }).unwrap();
-                s.sub(&[base]) };
+                s.sub(&[FaceId::new(base)]) };
             let pieces = split(&block,&sheet,1e-7).unwrap_or_else(|e| panic!("{what} {case}, split: {e}"));
             // the piece below: the one with the block's floor
             let below = pieces.iter().find(|p| p.bounds().0[2] < 1.).unwrap_or_else(|| panic!("{what} {case}: no piece below"));

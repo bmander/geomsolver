@@ -13,7 +13,7 @@ use cad_kernel::boolean::{Op,combined};
 use cad_kernel::props::volume;
 use cad_kernel::swept::closed::{closed,slid};
 use cad_kernel::swept::member::{Solid,Swept};
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep,FaceId};
 use cad_kernel::trajectory::{Screw,Trajectory};
 use cad_kernel::util::space::{norm,unit};
 
@@ -1472,7 +1472,7 @@ fn inside_out(b: &Brep) -> Brep {
         let mut f = b.faces()[fi].clone();
         f.reversed = !f.reversed;
         f.loops = f.loops.drain(..).map(cad_kernel::topo::reverse_loop).collect();
-        ed.set_face(fi,f);
+        ed.set_face(FaceId::new(fi),f);
     }
     ed.finish()
 }

@@ -440,7 +440,7 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
         let b = &c.b;
         let at = |p: [f64;3],q: [f64;3]| distance(p,q) <= 1e-6;
         let joins = |e: &Edge,p,q| {
-            let [a,z] = e.v.map(|v| b.vertices()[v as usize].p);
+            let [a,z] = e.v.map(|v| b.vertices()[v.index()].p);
             (at(a,p) && at(z,q)) || (at(a,q) && at(z,p))
         };
         // a cut of the sheet lying in the plane y = −12 (the plane x = −8 of the face beside it
@@ -552,11 +552,11 @@ fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
 fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
     use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
-    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
+    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve,VertexId};
     let line = Curve::Line {p:[0.;3],d:[1.,0.,0.]};
     let mut sheet = Brep::editor();
     let corners: [[f64;2];8] = [[-1.,0.],[0.5,0.],[0.5,0.4],[1.5,0.4],[1.5,0.],[3.,0.],[3.,1.],[-1.,1.]];
-    let vs: Vec<u32> = corners.iter().map(|&[x,y]| sheet.vertex([x,y,0.])).collect();
+    let vs: Vec<VertexId> = corners.iter().map(|&[x,y]| sheet.vertex([x,y,0.])).collect();
     let mut lp = Vec::new();
     for i in 0..corners.len() {
         let (a,b) = (corners[i],corners[(i+1)%corners.len()]);
@@ -581,7 +581,7 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
     let mut laid: Vec<[f64;2]> = Vec::new();
     for f in complex.b.faces().iter().filter(|f| f.surface == wall) {
         for c in f.loops.iter().flatten() {
-            let e = &complex.b.edges()[c.edge as usize];
+            let e = &complex.b.edges()[c.edge.index()];
             if matches!(&e.curve,EdgeCurve::Curve(ec) if *ec == line) { laid.push([e.t[0].min(e.t[1]),e.t[0].max(e.t[1])]) }
         }
     }
@@ -604,14 +604,14 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
     use cad_kernel::util::space::distance;
     use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
-    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
+    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve,VertexId};
     let mut sheet = Brep::editor();
     // a square standing on its foot, the line through the origin along `d`, up to `z = 1`
     let mut stand = |d: [f64;3],normal: [f64;3]| -> (Surface,Curve) {
         let foot = Curve::Line {p:[0.;3],d};
         let corners = [[-1.,0.],[1.,0.],[1.,1.],[-1.,1.]];
         let at = |[s,z]: [f64;2]| [d[0]*s,d[1]*s,z];
-        let vs: Vec<u32> = corners.iter().map(|&c| sheet.vertex(at(c))).collect();
+        let vs: Vec<VertexId> = corners.iter().map(|&c| sheet.vertex(at(c))).collect();
         let mut lp = Vec::new();
         for i in 0..4 {
             let (a,b) = (corners[i],corners[(i+1)%4]);

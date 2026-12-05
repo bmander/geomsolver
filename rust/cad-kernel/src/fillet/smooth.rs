@@ -60,7 +60,7 @@ fn tangent_at(b: &Brep,f: usize,g: usize,p: V) -> bool {
 pub(super) struct Crease { links: Vec<Link>,ends: [u32;2],changes: [Vec<Change>;2],side_faces: [Vec<usize>;2] }
 
 /// The vertex link `l` is walked to (`last`) or from.
-fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges()[l.edge].v; if l.back == last { v[0] } else { v[1] } }
+fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges()[l.edge].v; if l.back == last { v[0].raw() } else { v[1].raw() } }
 
 fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
     let names = &m.names;
@@ -71,7 +71,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
     let side_of = |f: usize| (0..2).find(|&k| m.sides_faces[k].contains(&f));
     // **the run in order**, from its first stop to its second, each edge with its two faces
     let mut links: Vec<Link> = Vec::new();
-    let mut tip = m.stops[0];
+    let mut tip = VertexId(m.stops[0]);
     let mut left = m.chain.clone();
     while let Some(i) = left.iter().position(|&e| b.edges()[e].v.contains(&tip)) {
         let e = left.remove(i);
@@ -96,7 +96,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
                 break;
             }
             // the faces at `v` going on from each side, the side's own face among them
-            let at_v: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&v)).collect();
+            let at_v: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&VertexId(v))).collect();
             let faces_at = others_at(b,&m.by,&[],v);
             let going = |k: usize| -> Vec<usize> {
                 faces_at.iter().copied().filter(|&g| g == last.faces[k] || tangent_at(b,last.faces[k],g,p)).collect()
@@ -121,7 +121,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
                     not built yet")))
             }
             let ed = &b.edges()[e];
-            let back = if forward { ed.v[1] == v && ed.v[0] != v } else { ed.v[0] == v && ed.v[1] != v };
+            let back = if forward { ed.v[1] == VertexId(v) && ed.v[0] != VertexId(v) } else { ed.v[0] == VertexId(v) && ed.v[1] != VertexId(v) };
             let link = Link {edge:e,faces,back};
             if forward { links.push(link) } else { links.insert(0,link) }
         }
@@ -144,7 +144,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
         for k in 0..2 {
             let (from,into) = (w[0].faces[k],w[1].faces[k]);
             if from == into { continue }
-            let seam = (0..b.edges().len()).find(|&e| b.edges()[e].v.contains(&v) && m.by[e].contains(&from) && m.by[e].contains(&into))
+            let seam = (0..b.edges().len()).find(|&e| b.edges()[e].v.contains(&VertexId(v)) && m.by[e].contains(&from) && m.by[e].contains(&into))
                 .ok_or_else(|| KernelError::failed(format!("the fillet of {names} goes on from `{}` into `{}` along no seam",
                     b.faces()[from].name,b.faces()[into].name)))?;
             changes[k].push(Change {vertex:v,seam,into});
@@ -377,7 +377,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         out
     };
     let mut seam_edges: [Vec<Option<usize>>;2] = [Vec::new(),Vec::new()];
-    let mut contact_edges: [Vec<(u32,[f64;2])>;2] = [Vec::new(),Vec::new()];
+    let mut contact_edges: [Vec<(EdgeId,[f64;2])>;2] = [Vec::new(),Vec::new()];
     for k in 0..2 {
         let mut prev = (point_ends[0],at_u(0.));
         for (i,&u) in switches[k].iter().enumerate() {
@@ -392,7 +392,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 let (tv,tx) = (curve.inverse(vp),curve.inverse(x));
                 let e = if tv <= tx { out.edge(EdgeCurve::Curve(curve.clone()),[tv,tx],[v,xv]) }
                     else { out.edge(EdgeCurve::Curve(curve.clone()),[tx,tv],[xv,v]) };
-                (xv,Some(e as usize))
+                (xv,Some(e.index()))
             };
             let e = out.edge(EdgeCurve::Curve(column(&net,[0,last_v][k])),[prev.1,at_u(u)],[prev.0,xv]);
             contact_edges[k].push((e,[prev.1,at_u(u)]));
@@ -410,7 +410,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             let mut es: Vec<usize> = links.iter().zip(&run).filter(|(l,_)| l.faces[k] == f).map(|(_,&e)| e).collect();
             if i > 0 { es.extend(seam_edges[k][i-1]) }
             if i < seam_edges[k].len() { es.extend(seam_edges[k][i]) }
-            es.push(contact_edges[k][i].0 as usize);
+            es.push(contact_edges[k][i].0.index());
             let (edges,vertices) = (out.edges(),out.vertices());
             let pts: Vec<V> = es.iter().flat_map(|&e| { let ed = &edges[e];
                 (0..8).map(move |j| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*j as f64/8.,vertices)) }).collect();

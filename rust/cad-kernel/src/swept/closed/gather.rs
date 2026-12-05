@@ -133,11 +133,11 @@ impl<'a> Leg<'a> {
         let path = Trajectory::Twist(screw);
         let read = read(tool,&path)?;
         let corners = tool.faces().iter().map(|f| f.loops.iter().flatten()
-            .map(|c| tool.vertices()[tool.ends(c)[0] as usize].p).collect()).collect();
+            .map(|c| tool.vertices()[tool.ends(c)[0].index()].p).collect()).collect();
         let outlines = tool.faces().iter().map(|f| {
-            let straight = |c: &crate::topo::Coedge| matches!(tool.edges()[c.edge as usize].curve,EdgeCurve::Curve(Curve::Line {..}));
+            let straight = |c: &crate::topo::Coedge| matches!(tool.edges()[c.edge.index()].curve,EdgeCurve::Curve(Curve::Line {..}));
             (!f.loops.iter().flatten().all(straight)).then(|| f.loops.iter().flatten().flat_map(|c| {
-                let e = &tool.edges()[c.edge as usize];
+                let e = &tool.edges()[c.edge.index()];
                 let [t0,t1] = if c.reversed { [e.t[1],e.t[0]] } else { e.t };
                 let n = if straight(c) { 1 } else { 32 };
                 (0..n).map(move |i| e.point(t0+(t1-t0)*i as f64/n as f64,tool.vertices()))

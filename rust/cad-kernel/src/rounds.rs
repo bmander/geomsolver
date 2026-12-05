@@ -47,7 +47,7 @@ use crate::KernelError;
 use super::boolean::{combined,Op};
 use super::geom::{around,Curve,Frame,Offset,Surface,Uv,V};
 use super::ssi::Ssi;
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::collections::{BTreeMap,BTreeSet};
@@ -113,12 +113,12 @@ enum Close {
 /// and how it is closed. Each round's own point on its axis is the centre but at a torus's corner
 /// (`axis`), and each round's touches are keyed by the round and the face (a torus's pair touch the
 /// face they share at two points).
-struct Corner { centre: V,here: Vec<usize>,axis: BTreeMap<usize,V>,touches: BTreeMap<(usize,usize),u32>,close: Close }
+struct Corner { centre: V,here: Vec<usize>,axis: BTreeMap<usize,V>,touches: BTreeMap<(usize,usize),VertexId>,close: Close }
 
 impl Corner {
     /// Where the rounds here touch face `f`, read by any of them (they touch it at one vertex but a
     /// torus's shared face).
-    fn on(&self,f: usize) -> Option<u32> { self.touches.iter().find(|((_,g),_)| *g == f).map(|(_,&w)| w) }
+    fn on(&self,f: usize) -> Option<VertexId> { self.touches.iter().find(|((_,g),_)| *g == f).map(|(_,&w)| w) }
 }
 
 /// Where the line through `p` along `d` meets the plane through `q` square to `m` (`d` not square
@@ -206,10 +206,10 @@ fn spine_of(b: &Brep,faces: [usize;2],o: V,d: V,side: f64,r: f64,tol: f64) -> Re
 /// cos φ` (`φ` the plane's lean from square), its parameter the cylinder's angle measured from
 /// where its major axis stands.
 #[allow(clippy::too_many_arguments)]
-fn section(out: &mut super::topo::Editor,rd: &Round,o: V,plane: (V,V),ends: [u32;2],span: [f64;2],r: f64,tol: f64) -> Result<u32,KernelError> {
+fn section(out: &mut super::topo::Editor,rd: &Round,o: V,plane: (V,V),ends: [VertexId;2],span: [f64;2],r: f64,tol: f64) -> Result<EdgeId,KernelError> {
     let (curve,t) = conic(rd,o,plane,span,r);
     for (k,&w) in ends.iter().enumerate() {
-        let gap = distance(curve.point(t[k]),out.vertices()[w as usize].p);
+        let gap = distance(curve.point(t[k]),out[w].p);
         if gap > 1e3*tol { return Err(KernelError::failed(format!("a round's end, where its cylinder meets a plane, stands {gap:e} off its contact"))) }
     }
     Ok(out.edge(EdgeCurve::Curve(curve),t,ends))
@@ -247,12 +247,12 @@ fn lone_end(centre: V,n: V,d: V) -> (V,V) { (centre,unit(sub(scale(n,2.),scale(d
 /// (`hit`, within `reach`) — each on it exactly, so the trace lies on both surfaces, nothing
 /// fitted. Refused where a ruling between them misses `s`.
 #[allow(clippy::too_many_arguments)]
-fn run_out(out: &mut super::topo::Editor,rd: &Round,o: V,s: &Surface,ends: [u32;2],r: f64,reach: f64,tol: f64) -> Result<u32,KernelError> {
+fn run_out(out: &mut super::topo::Editor,rd: &Round,o: V,s: &Surface,ends: [VertexId;2],r: f64,reach: f64,tol: f64) -> Result<EdgeId,KernelError> {
     let frame = Frame {o,..rd.axes};
-    let [a0,a1] = ends.map(|w| { let [x,y,_] = frame.local(out.vertices()[w as usize].p); y.datan2(x) });
+    let [a0,a1] = ends.map(|w| { let [x,y,_] = frame.local(out[w].p); y.datan2(x) });
     let (ends,span) = if a0 <= a1 { (ends,[a0,a1]) } else { ([ends[1],ends[0]],[a1,a0]) };
     if let Surface::Plane(fr) = *s { return section(out,rd,o,(fr.o,fr.z),ends,span,r,tol) }
-    let [p0,p1] = ends.map(|w| out.vertices()[w as usize].p);
+    let [p0,p1] = ends.map(|w| out[w].p);
     let cylinder = Surface::Cylinder(frame,r);
     if let Ssi::Curves(cs) = super::ssi::intersect(&cylinder,s,tol) {
         let on = |c: &Curve,q: V| distance(c.point(c.inverse(q)),q) <= 1e3*tol;
@@ -283,19 +283,19 @@ fn run_out(out: &mut super::topo::Editor,rd: &Round,o: V,s: &Surface,ends: [u32;
 /// Loop `l` closed where a round runs out on its face `f`: between a use ending at one end of one
 /// of `arcs` and the next starting at its other, that arc, its pcurve its inverse on `f`'s surface,
 /// each end read beside the use it meets there.
-fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[u32],f: &Face) -> Result<Vec<Coedge>,KernelError> {
+fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[EdgeId],f: &Face) -> Result<Vec<Coedge>,KernelError> {
     let mut closed = Vec::new();
     for (i,c) in l.iter().enumerate() {
         closed.push(c.clone());
         let next = &l[(i+1)%l.len()];
         let (to,from) = (out.ends(c)[1],out.ends(next)[0]);
         if to == from { continue }
-        let e = arcs.iter().copied().find(|&e| { let v = out.edges()[e as usize].v; v == [to,from] || v == [from,to] })
+        let e = arcs.iter().copied().find(|&e| { let v = out[e].v; v == [to,from] || v == [from,to] })
             .ok_or_else(|| KernelError::failed(format!("the face `{}` is left open where a round runs out on it",f.name)))?;
-        let ed = &out.edges()[e as usize];
+        let ed = &out[e];
         let beside = ed.v.map(|w| if w == to { out.uv_ends(f,c)[1] } else { out.uv_ends(f,next)[0] });
         let line = matches!(ed.curve,EdgeCurve::Curve(Curve::Line {..}));
-        let pcurve = pcurve_on(f,line,ed.v.map(|w| out.vertices()[w as usize].p),beside);
+        let pcurve = pcurve_on(f,line,ed.v.map(|w| out[w].p),beside);
         closed.push(Coedge {edge:e,reversed:ed.v[0] != to,pcurve});
     }
     Ok(closed)
@@ -324,8 +324,8 @@ fn narrow_face(b: &Brep,edges: &[usize],r: f64) -> Option<(usize,BTreeMap<usize,
     (0..b.faces().len()).find_map(|f| {
         // the faces across each chosen edge of `f`
         let across: BTreeMap<usize,usize> = chosen.iter().filter_map(|&e| match uses[e][..] {
-            [x,y] if x.face == f && y.face != f => Some((e,y.face)),
-            [x,y] if y.face == f && x.face != f => Some((e,x.face)),
+            [x,y] if x.face.index() == f && y.face.index() != f => Some((e,y.face.index())),
+            [x,y] if y.face.index() == f && x.face.index() != f => Some((e,x.face.index())),
             _ => None,
         }).collect();
         let narrow = across.iter().any(|(&e,&g)| across.iter().any(|(&h,&k)| k != g && near(e,h)));
@@ -373,7 +373,7 @@ fn swallowed(b: &Brep,edges: &[usize],f: usize,beside: &BTreeMap<usize,usize>,r:
     // `F` gone: read along each of its edges, clear of the result's boundary and on one side
     let located = Located::new(&out,tol);
     let mut places = b.faces()[f].loops.iter().flatten().flat_map(|c| {
-        let ed = &b.edges()[c.edge as usize];
+        let ed = &b.edges()[c.edge.index()];
         (1..8).map(move |k| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/8.,b.vertices()))
     }).map(|p| located.solid_place(p));
     let first = places.next();
@@ -391,19 +391,19 @@ fn rounded_as_given(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,Ker
     if let Some(&e) = edges.iter().find(|&&e| e >= b.edges().len()) { return Err(KernelError::failed(format!("no edge {e} to round"))) }
     if edges.is_empty() { return Ok(b.clone()) }
     // the edges at each vertex the rounds reach, and whether all three of them are rounded
-    let mut at: BTreeMap<u32,Vec<usize>> = BTreeMap::new();
+    let mut at: BTreeMap<VertexId,Vec<usize>> = BTreeMap::new();
     for (e,ed) in b.edges().iter().enumerate() { for v in ed.v { at.entry(v).or_default().push(e); } }
-    let reached: BTreeSet<u32> = edges.iter().flat_map(|&e| b.edges()[e].v).collect();
-    let whole = |v: &u32| { let es = &at[v]; es.len() == 3 && es.iter().all(|e| edges.binary_search(e).is_ok()) };
+    let reached: BTreeSet<VertexId> = edges.iter().flat_map(|&e| b.edges()[e].v).collect();
+    let whole = |v: &VertexId| { let es = &at[v]; es.len() == 3 && es.iter().all(|e| edges.binary_search(e).is_ok()) };
     // no two rounds meet, and some runs out: each rolled on its own, between any faces (an edge
     // closing on itself reaches its one vertex from both ends, and meets no other round there)
     let ends: usize = edges.iter().map(|&e| if b.edges()[e].v[0] == b.edges()[e].v[1] { 1 } else { 2 }).sum();
     if !reached.iter().all(whole) && reached.len() == ends {
         return rolled_in_turn(b,&edges,r)
     }
-    if let Some(v) = reached.iter().find(|v| at[*v].len() != 3) {
+    if let Some(&v) = reached.iter().find(|v| at[*v].len() != 3) {
         return Err(KernelError::failed(format!("rounds meeting at {:?}, where {} edges meet: only a corner of three edges is closed by its \
-            rounds",b.vertices()[*v as usize].p,at[v].len())))
+            rounds",b[v].p,at[&v].len())))
     }
     surgery(b,&edges,&at,&reached,r,tol)
 }
@@ -437,7 +437,7 @@ fn corner_planes(b: &Brep,ids: &[usize],p: V) -> Result<BTreeMap<usize,V>,Kernel
     Ok(faces)
 }
 
-fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTreeSet<u32>,r: f64,tol: f64)
+fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: &BTreeSet<VertexId>,r: f64,tol: f64)
     -> Result<Brep,KernelError> {
     let is_round = |e: usize| edges.binary_search(&e).is_ok();
     let uses = b.uses();
@@ -447,7 +447,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     let mut rounds: Vec<Round> = Vec::new();
     for &e in edges {
         let ed = &b.edges()[e];
-        let (p0,p1) = (b.vertices()[ed.v[0] as usize].p,b.vertices()[ed.v[1] as usize].p);
+        let (p0,p1) = (b[ed.v[0]].p,b[ed.v[1]].p);
         if !matches!(ed.curve,EdgeCurve::Curve(Curve::Line {..})) {
             return Err(KernelError::failed(format!("a round along an edge from {p0:?} to {p1:?} that is no line: only straight edges are \
                 rounded in one call")))
@@ -458,11 +458,11 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         if !(len > tol) { return Err(KernelError::failed(format!("a round along an edge of no length at {p0:?}"))) }
         let d = scale(sub(p1,p0),1./len);
         // across from the edge into each face: its interior is on the left of a use, seen from outside
-        let faces = [ua.face,ub.face];
+        let faces = [ua.face.index(),ub.face.index()];
         let mut across = [[0.;3];2];
         let mut at_edge = [[0.;3];2];
         for (k,u) in [ua,ub].into_iter().enumerate() {
-            let (fi,li,ci) = (u.face,u.lp,u.at);
+            let (fi,li,ci) = (u.face.index(),u.lp,u.at);
             at_edge[k] = outward(&b.faces()[fi],p0)?;
             let along = if b.faces()[fi].loops[li][ci].reversed { scale(d,-1.) } else { d };
             across[k] = unit(cross(at_edge[k],along));
@@ -486,14 +486,15 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     // the new boundary: untouched vertices kept; each corner's rounds touching its faces where
     // their contacts end
     let mut out = Brep::editor();
-    let mut kept_vertex: BTreeMap<u32,u32> = BTreeMap::new();
+    let mut kept_vertex: BTreeMap<VertexId,VertexId> = BTreeMap::new();
     for (v,vx) in b.vertices().iter().enumerate() {
-        if !reached.contains(&(v as u32)) { let id = out.copy_vertex(vx); kept_vertex.insert(v as u32,id); }
+        let vid = VertexId::new(v);
+        if !reached.contains(&vid) { let id = out.copy_vertex(vx); kept_vertex.insert(vid,id); }
     }
-    let mut corners: BTreeMap<u32,Corner> = BTreeMap::new();
-    let mut touched: Vec<u32> = Vec::new();
+    let mut corners: BTreeMap<VertexId,Corner> = BTreeMap::new();
+    let mut touched: Vec<VertexId> = Vec::new();
     for &v in reached {
-        let p = b.vertices()[v as usize].p;
+        let p = b[v].p;
         let here: Vec<usize> = (0..rounds.len()).filter(|&k| b.edges()[rounds[k].edge].v.contains(&v)).collect();
         // one round of the other convexity from the rest, where three meet
         let lone = here.iter().copied().find(|&k| here.iter().filter(|&&j| rounds[j].convex == rounds[k].convex).count() == 1)
@@ -503,7 +504,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                 them is closed only where all three of its edges are rounded")))
         }
         // the three faces there, planes where three rounds meet
-        let ids: Vec<usize> = at[&v].iter().flat_map(|&e| uses[e].iter().map(|u| u.face)).collect::<BTreeSet<_>>().into_iter().collect();
+        let ids: Vec<usize> = at[&v].iter().flat_map(|&e| uses[e].iter().map(|u| u.face.index())).collect::<BTreeSet<_>>().into_iter().collect();
         if ids.len() != 3 { return Err(KernelError::failed(format!("the corner at {p:?} lies between {} faces, not three",ids.len()))) }
         let faces = if here.len() == 3 { corner_planes(b,&ids,p)? } else { BTreeMap::new() };
         // the centre `r` inside each face a round lies beside at a convex corner, outside at a
@@ -587,7 +588,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                     Close::Mitre {m,..} => cut((corner.centre,m))?,
                     Close::End {face} => onto(face)?,
                 };
-                let same = touched.iter().copied().find(|&w| distance(out.vertices()[w as usize].p,q) <= tol);
+                let same = touched.iter().copied().find(|&w| distance(out[w].p,q) <= tol);
                 let w = same.unwrap_or_else(|| { let w = out.vertex(q); touched.push(w); w });
                 let shared = matches!(corner.close,Close::Torus {shared,..} if shared == f);
                 if !shared && corner.on(f).is_some_and(|was| was != w) {
@@ -598,7 +599,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         }
         // a mitre's sharp edge ends where its second round's contact meets it, on its curve
         if let Close::Mitre {sharp,shared,pair:[_,second],..} = corner.close {
-            let q = out.vertices()[corner.touches[&(second,rounds[second].far(shared))] as usize].p;
+            let q = out[corner.touches[&(second,rounds[second].far(shared))]].p;
             if let EdgeCurve::Curve(ref c) = b.edges()[sharp].curve {
                 let gap = distance(c.point(c.inverse(q)),q);
                 if gap > 1e3*tol {
@@ -610,10 +611,10 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     }
     // the edges kept, those a corner reached ending where the rounds touch them now (a mitre's
     // sharp edge, the edges a run ends between), along the same curve
-    let mut kept_edge: BTreeMap<usize,u32> = BTreeMap::new();
+    let mut kept_edge: BTreeMap<usize,EdgeId> = BTreeMap::new();
     for (e,ed) in b.edges().iter().enumerate() {
         if is_round(e) { continue }
-        kept_edge.insert(e,out.edges().len() as u32);
+        kept_edge.insert(e,EdgeId::new(out.edges().len()));
         if ed.v.iter().all(|w| !corners.contains_key(w)) {
             out.copy_edge(ed,ed.v.map(|v| kept_vertex[&v]));
             continue
@@ -622,10 +623,10 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             None => kept_vertex[&w],
             Some(c) => match c.close {
                 Close::Mitre {sharp,shared,pair:[_,second],..} if sharp == e => c.touches[&(second,rounds[second].far(shared))],
-                _ => uses[e].iter().find_map(|u| c.on(u.face)).expect("a sharp edge beside a round"),
+                _ => uses[e].iter().find_map(|u| c.on(u.face.index())).expect("a sharp edge beside a round"),
             },
         });
-        let (was,now) = (ed.v.map(|w| b.vertices()[w as usize].p),ends.map(|w| out.vertices()[w as usize].p));
+        let (was,now) = (ed.v.map(|w| b[w].p),ends.map(|w| out[w].p));
         let held = || KernelError::failed(format!("a round of {r} is larger than the faces beside the edge from {:?} to {:?} can hold: it \
             takes the edge, which it leaves sharp, to nothing",was[0],was[1]));
         match ed.curve {
@@ -654,10 +655,10 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     // parameters, and the edges at its two ends, each from the touch on its first face to the
     // other's: an arc, a mitre's ellipse (and past it a second round's run out on the face beyond),
     // or its end on the face it runs out on
-    let mut contact: BTreeMap<(usize,usize),(u32,Pcurve)> = BTreeMap::new();
-    let mut arcs: Vec<[Vec<u32>;2]> = Vec::new();
-    let mut mitres: BTreeMap<u32,u32> = BTreeMap::new();
-    let mut runs_out: BTreeMap<usize,Vec<u32>> = BTreeMap::new();
+    let mut contact: BTreeMap<(usize,usize),(EdgeId,Pcurve)> = BTreeMap::new();
+    let mut arcs: Vec<[Vec<EdgeId>;2]> = Vec::new();
+    let mut mitres: BTreeMap<VertexId,EdgeId> = BTreeMap::new();
+    let mut runs_out: BTreeMap<usize,Vec<EdgeId>> = BTreeMap::new();
     // a round whose corners' balls are one has no length: it vanishes, its arc at either end the
     // same edge, and its faces' loops go straight on past it (an upright edge of a plate rounded to
     // half its thickness)
@@ -673,13 +674,13 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             continue
         }
         for (f,&u) in rd.faces.into_iter().zip(&uses[rd.edge]) {
-            let (fi,li,ci) = (u.face,u.lp,u.at);
+            let (fi,li,ci) = (u.face.index(),u.lp,u.at);
             debug_assert_eq!(f,fi);
             let (a,z) = (c0.touches[&(k,f)],c1.touches[&(k,f)]);
-            let (pa,pz) = (out.vertices()[a as usize].p,out.vertices()[z as usize].p);
+            let (pa,pz) = (out[a].p,out[z].p);
             if !(dot(sub(pz,pa),rd.d) > tol) {
                 return Err(KernelError::failed(format!("a round of {r} along {:?}–{:?} is larger than the face `{}` can hold: its contact runs \
-                    past the corners",b.vertices()[ed.v[0] as usize].p,b.vertices()[ed.v[1] as usize].p,b.faces()[f].name)))
+                    past the corners",b[ed.v[0]].p,b[ed.v[1]].p,b.faces()[f].name)))
             }
             let e = out.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pz,pa))}),[0.,distance(pa,pz)],[a,z]);
             // read on the turn the edge it stands for was
@@ -687,7 +688,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             let near = ed.t.map(|t| face.loops[li][ci].pcurve.at(t,ed,&face.surface,b.vertices()));
             contact.insert((rd.edge,f),(e,pcurve_on(face,true,[pa,pz],near)));
         }
-        let mut ends: [Vec<u32>;2] = [vec![],vec![]];
+        let mut ends: [Vec<EdgeId>;2] = [vec![],vec![]];
         for (end,&v) in ed.v.iter().enumerate() {
             let c = &corners[&v];
             let touches = [c.touches[&(k,rd.faces[0])],c.touches[&(k,rd.faces[1])]];
@@ -748,7 +749,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let (Curve::Circle(frame,_) | Curve::Ellipse(frame,..)) = spine else { unreachable!("a plane section of a cylinder is a conic") };
         let foot = spine.moved(&super::geom::Rigid {t:scale(nf,-sign*r),..super::geom::Rigid::identity()});
         for (u,w) in [(u0,g0),(u1,g1)] {
-            let gap = distance(foot.point(u),out.vertices()[w as usize].p);
+            let gap = distance(foot.point(u),out[w].p);
             if gap > 1e3*tol { return Err(KernelError::failed(format!("a corner's foot, its conic moved onto the face it stands on, stands {gap:e} \
                 off the pair's touch there"))) }
         }
@@ -757,11 +758,11 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let surface = Surface::tube(frame,spine,r);
         let down = if -sign*dot(nf,frame.z) > 0. { PI/2. } else { 1.5*PI };
         // the lone round's touches round the tube from its spine, beside `v = π` (on it, on a torus)
-        let inner = |w: u32| around(surface.inverse(out.vertices()[w as usize].p)[1],0.,TAU);
+        let inner = |w: VertexId| around(surface.inverse(out[w].p)[1],0.,TAU);
         let end = |k: usize| arcs[k][usize::from(b.edges()[rounds[k].edge].v[1] == v)][0];
-        let uv: BTreeMap<u32,Uv> = BTreeMap::from([(t0,[u0,inner(t0)]),(t1,[u1,inner(t1)]),(g0,[u0,down]),(g1,[u1,down])]);
-        let walk = |e: u32,from: u32| {
-            let ed = &out.edges()[e as usize];
+        let uv: BTreeMap<VertexId,Uv> = BTreeMap::from([(t0,[u0,inner(t0)]),(t1,[u1,inner(t1)]),(g0,[u0,down]),(g1,[u1,down])]);
+        let walk = |e: EdgeId,from: VertexId| {
+            let ed = &out[e];
             Coedge {edge:e,reversed:ed.v[0] != from,pcurve:Pcurve::Inverse {a:uv[&ed.v[0]],b:uv[&ed.v[1]]}}
         };
         let mut l = vec![walk(end(lone),t0),walk(end(pairs[1]),t1),walk(foot,g1),walk(end(pairs[0]),g0)];
@@ -777,28 +778,28 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     // closes on itself with no area — two contact lines between the same two vertices, the side of
     // a plate rounded to half its thickness — is gone, and the two rounds either side of it meet
     // along the one line
-    let mut same: BTreeMap<u32,u32> = BTreeMap::new();
+    let mut same: BTreeMap<EdgeId,EdgeId> = BTreeMap::new();
     for (fi,f) in b.faces().iter().enumerate() {
-        let mut loops: Vec<Vec<Coedge>> = f.loops.iter().map(|l| l.iter().filter(|c| !gone.contains(&(c.edge as usize)))
-            .map(|c| match contact.get(&(c.edge as usize,fi)) {
+        let mut loops: Vec<Vec<Coedge>> = f.loops.iter().map(|l| l.iter().filter(|c| !gone.contains(&c.edge.index()))
+            .map(|c| match contact.get(&(c.edge.index(),fi)) {
                 Some((e,pc)) => Coedge {edge:*e,reversed:c.reversed,pcurve:pc.clone()},
-                None if b.edges()[c.edge as usize].v.iter().any(|w| corners.contains_key(w)) => {
-                    let e = kept_edge[&(c.edge as usize)];
+                None if b[c.edge].v.iter().any(|w| corners.contains_key(w)) => {
+                    let e = kept_edge[&c.edge.index()];
                     // each end read on the turn the use's own end was on
-                    let (now,was) = (&out.edges()[e as usize],&b.edges()[c.edge as usize]);
+                    let (now,was) = (&out[e],&b[c.edge]);
                     let line = matches!(now.curve,EdgeCurve::Curve(Curve::Line {..}));
                     let near = was.t.map(|t| c.pcurve.at(t,was,&f.surface,b.vertices()));
-                    let pcurve = pcurve_on(f,line,now.v.map(|w| out.vertices()[w as usize].p),near);
+                    let pcurve = pcurve_on(f,line,now.v.map(|w| out[w].p),near);
                     Coedge {edge:e,reversed:c.reversed,pcurve}
                 }
-                None => Coedge {edge:kept_edge[&(c.edge as usize)],..c.clone()},
+                None => Coedge {edge:kept_edge[&c.edge.index()],..c.clone()},
             }).collect()).collect();
         if let Some(ends) = runs_out.get(&fi) {
             loops = loops.into_iter().map(|l| closed_by(out.as_brep(),l,ends,f)).collect::<Result<_,_>>()?;
         }
         let closed_on_itself = |l: &[Coedge]| match l {
             [x,y] => {
-                let (ex,ey) = (&out.edges()[x.edge as usize],&out.edges()[y.edge as usize]);
+                let (ex,ey) = (&out[x.edge],&out[y.edge]);
                 (ex.v == ey.v || ex.v == [ey.v[1],ey.v[0]])
                     && [ex,ey].iter().all(|e| matches!(e.curve,EdgeCurve::Curve(Curve::Line {..})))
             }
@@ -828,14 +829,14 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         // from the first corner's point on the axis
         let frame = Frame {o:corners[&ed.v[0]].axis[&k],..rd.axes};
         let (la,lb) = (contact[&(rd.edge,rd.faces[0])].0,contact[&(rd.edge,rd.faces[1])].0);
-        let uv = |w: u32| -> Uv { let [x,y,z] = frame.local(out.vertices()[w as usize].p); [y.datan2(x),z] };
+        let uv = |w: VertexId| -> Uv { let [x,y,z] = frame.local(out[w].p); [y.datan2(x),z] };
         // its end at the first corner, the far contact, its end at the other back, the near contact
         // back: each edge walked on from where the last ended, a line or an arc square to the spine a
         // line of the cylinder's parameters
         let mut l = Vec::new();
-        let mut tip = out.edges()[la as usize].v[0];
+        let mut tip = out[la].v[0];
         for &e in arcs[k][0].iter().chain([&lb]).chain(arcs[k][1].iter().rev()).chain([&la]) {
-            let ed = &out.edges()[e as usize];
+            let ed = &out[e];
             let (a,b) = (uv(ed.v[0]),uv(ed.v[1]));
             let pcurve = match ed.curve {
                 EdgeCurve::Curve(Curve::Line {..} | Curve::Circle(..)) => Pcurve::Line {a,b},
@@ -845,7 +846,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             tip = out.ends(&c)[1];
             l.push(c);
         }
-        let va = out.edges()[la as usize].v.map(|w| uv(w)[1]);
+        let va = out[la].v.map(|w| uv(w)[1]);
         let reversed = !rd.convex;
         if (va[1] > va[0]) == reversed { l = reverse_loop(l); }
         out.face(Face {surface:Surface::Cylinder(frame,r),reversed,loops:vec![l],name:"round".into()});
@@ -854,24 +855,24 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     // each corner's sphere where three rounds meet: its frame's poles and seam turned away from the
     // triangle, which stands about `u = π` on its equator; the three arcs walked end to start
     for (&v,ball) in corners.iter().filter(|(_,c)| matches!(c.close,Close::Ball)) {
-        let middle = unit(ball.touches.values().fold([0.;3],|s,&t| add(s,sub(out.vertices()[t as usize].p,ball.centre))));
+        let middle = unit(ball.touches.values().fold([0.;3],|s,&t| add(s,sub(out[t].p,ball.centre))));
         let frame = Frame::new(ball.centre,Frame::about(ball.centre,middle).x,scale(middle,-1.));
         let sphere = Surface::Sphere(frame,r);
         // each arc's use, from one touch to the other, in its edge's sense
         let arc_of = |k: usize| { let end = usize::from(b.edges()[rounds[k].edge].v[1] == v); arcs[k][end][0] };
-        let mut walk: Vec<(u32,bool)> = vec![(arc_of(ball.here[0]),false)];
-        let mut left: Vec<u32> = ball.here[1..].iter().map(|&k| arc_of(k)).collect();
-        let mut tip = out.edges()[walk[0].0 as usize].v[1];
+        let mut walk: Vec<(EdgeId,bool)> = vec![(arc_of(ball.here[0]),false)];
+        let mut left: Vec<EdgeId> = ball.here[1..].iter().map(|&k| arc_of(k)).collect();
+        let mut tip = out[walk[0].0].v[1];
         while !left.is_empty() {
-            let i = left.iter().position(|&e| out.edges()[e as usize].v.contains(&tip)).ok_or_else(|| KernelError::failed("a corner's arcs do not close"))?;
+            let i = left.iter().position(|&e| out[e].v.contains(&tip)).ok_or_else(|| KernelError::failed("a corner's arcs do not close"))?;
             let e = left.remove(i);
-            let rev = out.edges()[e as usize].v[1] == tip;
-            tip = out.edges()[e as usize].v[usize::from(!rev)];
+            let rev = out[e].v[1] == tip;
+            tip = out[e].v[usize::from(!rev)];
             walk.push((e,rev));
         }
         // each use's ends on the sphere, and where it starts
         let (mut l,corners): (Vec<Coedge>,Vec<Uv>) = walk.iter().map(|&(e,rev)| {
-            let ends = out.edges()[e as usize].v.map(|w| sphere.inverse(out.vertices()[w as usize].p));
+            let ends = out[e].v.map(|w| sphere.inverse(out[w].p));
             (Coedge {edge:e,reversed:rev,pcurve:Pcurve::Inverse {a:ends[0],b:ends[1]}},ends[usize::from(rev)])
         }).unzip();
         // the triangle's turn in the sphere's parameters, from its corners
@@ -882,7 +883,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     }
     // each line a face closed on itself left used by the round beside it as the other's, its
     // pcurve's ends in that edge's order where it runs the other way (a contact's pcurve is a line)
-    let flipped: BTreeMap<u32,(u32,bool)> = same.iter().map(|(&old,&new)| (old,(new,out.edges()[new as usize].v != out.edges()[old as usize].v))).collect();
+    let flipped: BTreeMap<EdgeId,(EdgeId,bool)> = same.iter().map(|(&old,&new)| (old,(new,out[new].v != out[old].v))).collect();
     let mut bad_pcurve = false;
     out.map_coedges(|_,_,_,c| {
         let Some(&(e,flip)) = flipped.get(&c.edge) else { return };

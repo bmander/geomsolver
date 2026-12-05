@@ -182,7 +182,7 @@ fn reflected_faces_hold(b: &gcs_core::brep::topo::Brep, rb: &gcs_core::brep::top
     let area = |b: &Brep, f: &Face, l: &[Coedge]| {
         let mut pts = Vec::new();
         for c in l {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let mut ts: Vec<f64> =
                 (0..16).map(|k| e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 16.0).collect();
             if c.reversed {
@@ -198,7 +198,7 @@ fn reflected_faces_hold(b: &gcs_core::brep::topo::Brep, rb: &gcs_core::brep::top
     assert_eq!(b.faces().len(), rb.faces().len());
     for (f, g) in b.faces().iter().zip(rb.faces()) {
         let c = &f.loops[0][0];
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         let uv = c.pcurve.at(0.5 * (e.t[0] + e.t[1]), e, &f.surface, b.vertices());
         // a step inside the face from its edge, along its material side
         let p = f.surface.point(uv);
@@ -214,7 +214,7 @@ fn reflected_faces_hold(b: &gcs_core::brep::topo::Brep, rb: &gcs_core::brep::top
             assert_eq!((a > 0.0) != f.reversed, (ag > 0.0) != g.reversed,
                        "{}: the loop is walked against its sense", f.name);
             for cg in lg {
-                let e = &rb.edges()[cg.edge as usize];
+                let e = &rb.edges()[cg.edge.index()];
                 for t in [0.1, 0.5, 0.9] {
                     let x = e.t[0] + (e.t[1] - e.t[0]) * t;
                     let at = g.surface.point(cg.pcurve.at(x, e, &g.surface, rb.vertices()));

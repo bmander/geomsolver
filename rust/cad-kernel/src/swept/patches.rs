@@ -162,7 +162,7 @@ pub(super) fn meridian(tool: &Brep) -> Result<Meridian,Unbuilt> {
     let eps = 1e-9*(1.+size);
     let at_face = |k: usize| -> V {
         tool.faces()[k].loops.iter().flatten().next().map_or_else(|| tool.faces()[k].surface.point([0.,0.]),
-            |c| tool.vertices()[tool.ends(c)[0] as usize].p)
+            |c| tool.vertices()[tool.ends(c)[0].index()].p)
     };
     let at: Vec<V> = (0..tool.faces().len()).map(at_face).collect();
     // the axis: a round face's own, or through a ball's centre along a plane's normal or the
@@ -193,14 +193,14 @@ pub(super) fn meridian(tool: &Brep) -> Result<Meridian,Unbuilt> {
         // the meridian points of its boundary: each edge's (a seam, one face both sides, none)
         let mut pts: Vec<P2> = Vec::new();
         for c in f.loops.iter().flatten() {
-            let e = &tool.edges()[c.edge as usize];
+            let e = &tool.edges()[c.edge.index()];
             // (a cone's apex, its degenerate edge's one point: a drill's point, on the axis — a
             // ball's poles are read as its arc's ends are, below)
             if matches!(e.curve,EdgeCurve::Degenerate) {
-                if matches!(f.surface,Surface::Cone(..)) { pts.push(rz(tool.vertices()[e.v[0] as usize].p)) }
+                if matches!(f.surface,Surface::Cone(..)) { pts.push(rz(tool.vertices()[e.v[0].index()].p)) }
                 continue
             }
-            if uses[c.edge as usize].iter().all(|u| u.face == k) { continue }
+            if uses[c.edge.index()].iter().all(|u| u.face.index() == k) { continue }
             for i in 0..=4 { pts.push(rz(e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/4.,tool.vertices()))) }
         }
         let distinct = |pts: &[P2]| -> Vec<P2> {

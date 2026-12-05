@@ -196,7 +196,7 @@ fn half_section(rev: &Revolved,o: V,u: V,a: V,n: V) -> Profile {
 /// each cut at a slanted end along a line or an ellipse.
 fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,KernelError> {
     use crate::geom::Curve;
-    use crate::topo::{Coedge,EdgeCurve,Face,Pcurve};
+    use crate::topo::{Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
     let n = unit(p.normal);
     let plane = Frame::about(p.origin,n);
     let walks = crate::build::walks(p,&|q| { let l = plane.local(q); [l[0],l[1]] })?;
@@ -209,16 +209,16 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,KernelEr
     let lift = |q: V,h: f64| add(q,scale(n,h));
     let on_axis = |q: V| norm(cross(sub(q,o),a)) <= eps;
     let mut b = Brep::editor();
-    let bv: Vec<u32> = (0..m).map(|k| b.vertex(lift(walk[k].start(),hs[k][0]))).collect();
-    let tv: Vec<u32> = (0..m).map(|k| b.vertex(lift(walk[k].start(),hs[k][1]))).collect();
-    let up: Vec<u32> = (0..m).map(|k| b.edge(EdgeCurve::Curve(Curve::Line {p:walk[k].start(),d:n}),hs[k],[bv[k],tv[k]])).collect();
+    let bv: Vec<VertexId> = (0..m).map(|k| b.vertex(lift(walk[k].start(),hs[k][0]))).collect();
+    let tv: Vec<VertexId> = (0..m).map(|k| b.vertex(lift(walk[k].start(),hs[k][1]))).collect();
+    let up: Vec<EdgeId> = (0..m).map(|k| b.edge(EdgeCurve::Curve(Curve::Line {p:walk[k].start(),d:n}),hs[k],[bv[k],tv[k]])).collect();
     for k in 0..m {
         let s = &walk[k];
         let k1 = (k+1)%m;
         if on_axis(s.start()) && on_axis(s.end()) { continue }
         // a step's edge at end `e`, from vertex `v0` to `v1` along the walk: its index, and whether
         // it is stored running the walk's way
-        let rim = |e: usize,[v0,v1]: [u32;2],b: &mut crate::topo::Editor| -> Result<(u32,bool),KernelError> {
+        let rim = |e: usize,[v0,v1]: [VertexId;2],b: &mut crate::topo::Editor| -> Result<(EdgeId,bool),KernelError> {
             let [ha,hb] = [hs[k][e],hs[k1][e]];
             match s.curve {
                 Curve::Line {..} => {

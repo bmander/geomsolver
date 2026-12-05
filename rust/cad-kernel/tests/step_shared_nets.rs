@@ -13,6 +13,7 @@ use cad_kernel::boolean::{boolean,Op};
 use cad_kernel::build::block;
 use cad_kernel::geom::Surface;
 use cad_kernel::step::{face_nets,write,Fit};
+use cad_kernel::topo::EdgeId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ fn faces_on_one_net_sharing_no_edge_are_written_on_one_surface() {
     let b = slotted(0.3);
     b.check(1e-7).unwrap();
     let nets = face_nets(&b);
-    let edges = |fi: usize| b.faces()[fi].loops.iter().flatten().map(|c| c.edge).collect::<BTreeSet<u32>>();
+    let edges = |fi: usize| b.faces()[fi].loops.iter().flatten().map(|c| c.edge).collect::<BTreeSet<EdgeId>>();
     let mut pairs = 0;
     for i in 0..b.faces().len() { for j in i+1..b.faces().len() {
         let (Surface::BSpline(_,m),Surface::BSpline(_,n)) = (&b.faces()[i].surface,&b.faces()[j].surface) else { continue };

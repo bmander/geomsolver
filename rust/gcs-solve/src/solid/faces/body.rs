@@ -186,7 +186,7 @@ impl BodyFaces {
         let (mm, origin) = (ex.mm, ex.origin);
         let loc = Located::owned(ex.brep, tol);
         let edges: Vec<Vec<u32>> = loc.b.faces().iter().map(|f| {
-            let set: BTreeSet<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();
+            let set: BTreeSet<u32> = f.loops.iter().flatten().map(|c| c.edge.raw()).collect();
             set.into_iter().collect()
         }).collect();
         let mut bounding = vec![Vec::new(); loc.b.edges().len()];
@@ -669,7 +669,7 @@ impl BodyFaces {
     pub fn shells(&self) -> (&[usize], usize) { (&self.shells.0, self.shells.1) }
 
     /// Edge `e`'s vertices, first to last.
-    pub fn ends(&self, e: u32) -> [u32; 2] { self.loc.b.edges()[e as usize].v }
+    pub fn ends(&self, e: u32) -> [u32; 2] { self.loc.b.edges()[e as usize].v.map(|v| v.raw()) }
 
     /// Whether edge `e` ends at vertex `vid`.
     fn touches(&self, e: u32, vid: u32) -> bool { self.ends(e).contains(&vid) }
@@ -1042,7 +1042,7 @@ impl BodyFaces {
     /// each group standing there (model units).
     pub fn vertices_among(&self, groups: &[&[usize]]) -> Vec<(V, Vec<Vec<usize>>)> {
         let at = |fi: usize| -> BTreeSet<u32> {
-            self.edges[fi].iter().flat_map(|&e| self.loc.b.edges()[e as usize].v).collect()
+            self.edges[fi].iter().flat_map(|&e| self.loc.b.edges()[e as usize].v.map(|v| v.raw())).collect()
         };
         let of = |fs: &[usize]| -> BTreeSet<u32> { fs.iter().flat_map(|&fi| at(fi)).collect() };
         let mut common = of(groups[0]);
@@ -1081,7 +1081,7 @@ impl BodyFaces {
             }
             let edge = &self.loc.b.edges()[e as usize];
             for (k, v) in edge.v.iter().enumerate() {
-                count.entry(*v).or_default().push((e, k));
+                count.entry(v.raw()).or_default().push((e, k));
             }
         }
         count.into_iter().filter(|(_, at)| at.len() == 1).filter_map(|(v, at)| {
@@ -1311,7 +1311,7 @@ impl BodyFaces {
     pub fn segment(&self, e: u32) -> Option<[V; 2]> {
         let edge = &self.loc.b.edges()[e as usize];
         let EdgeCurve::Curve(crate::brep::geom::Curve::Line { .. }) = &edge.curve else { return None };
-        Some(edge.v.map(|v| self.back(self.loc.b.vertices()[v as usize].p)))
+        Some(edge.v.map(|v| self.back(self.loc.b[v].p)))
     }
 
     /// Edge `e`'s circle, where it is one (a whole turn or a stretch): its centre, unit normal and

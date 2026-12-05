@@ -23,11 +23,11 @@ fn main() {
         let r: f64 = args[4].parse().unwrap();
         let uses = b.uses();
         for (ei,e) in b.edges().iter().enumerate() {
-            let p = e.v.map(|v| b.vertices()[v as usize].p);
+            let p = e.v.map(|v| b.vertices()[v.index()].p);
             if !p.iter().any(|p| cad_kernel::util::space::distance(*p,[x[0],x[1],x[2]]) <= r) { continue }
             println!("edge {ei} vertices {:?} at {:?}",e.v,p);
             for &u in &uses[ei] {
-                let f = &b.faces()[u.face];
+                let f = &b[u.face];
                 println!("  face {} loop {}: {:?}",u.face,u.lp,b.uv_ends(f,&f.loops[u.lp][u.at]));
             }
         }

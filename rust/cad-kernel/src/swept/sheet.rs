@@ -315,7 +315,7 @@ impl Fitted {
         if bands.len() < 2 && around.is_none() && !closed {
             let mut faces = self.face.clone();
             let label = bands.first().map_or(String::new(),|b| name(b.1));
-            faces.rename_faces(|i,n| if i == 0 { *n = label.clone() });
+            faces.rename_faces(|i,n| if i.index() == 0 { *n = label.clone() });
             return Ok(faces)
         }
         let [[a,z],[c,d]] = net.domain();

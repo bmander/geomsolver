@@ -11,7 +11,7 @@
 //! are its slots' corners alone.
 use gcs_core::brep::props::volume;
 use gcs_core::brep::sliver::slivers;
-use gcs_core::brep::topo::{Brep,Edge,EdgeCurve};
+use gcs_core::brep::topo::{Brep,Edge,EdgeCurve,VertexId};
 use gcs_core::solid::admission::Class;
 use crate::solid_sweeps_examples::class;
 use crate::turns_and_slides::exported_within;
@@ -63,7 +63,7 @@ fn slotted(angles: &[f64]) -> Brep {
 /// `rejoined` makes one.
 fn split_curves(b: &Brep) -> Vec<V> {
     (0..b.vertices().len()).filter_map(|v| {
-        let at: Vec<&Edge> = b.edges().iter().filter(|e| e.v.contains(&(v as u32))).collect();
+        let at: Vec<&Edge> = b.edges().iter().filter(|e| e.v.contains(&VertexId::new(v))).collect();
         let [x,y] = at[..] else { return None };
         let (EdgeCurve::Curve(cx),EdgeCurve::Curve(cy)) = (&x.curve,&y.curve) else { return None };
         (cx == cy && x.v[0] != x.v[1]).then_some(b.vertices()[v].p)

@@ -116,7 +116,7 @@ fn turn_across(b: &Brep,kind: &str) -> f64 {
     for c in b.faces()[canal].loops.iter().flatten() {
         let Some(other) = b.faces().iter().enumerate().find(|(i,f)| *i != canal && f.loops.iter().flatten().any(|d| d.edge == c.edge))
             else { continue };
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         if !matches!(e.curve,EdgeCurve::Curve(_)) { continue }
         edges += 1;
         for k in 0..=64 {

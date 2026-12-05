@@ -420,7 +420,7 @@ fn main() {
             for (name,m) in [("A",&a),("B",&b)] {
                 for (fi,f) in m.faces().iter().enumerate() {
                     for c in f.loops.iter().flatten() {
-                        let e = &m.edges()[c.edge as usize];
+                        let e = &m.edges()[c.edge.index()];
                         let cad_kernel::topo::EdgeCurve::Curve(cv) = &e.curve else { continue };
                         let worst = (0..=64).map(|j| {
                             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/64.;

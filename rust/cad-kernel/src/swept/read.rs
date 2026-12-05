@@ -31,7 +31,7 @@ use crate::util::fmath::Det;
 use crate::geom::{Curve,Frame,Surface,Uv};
 use crate::query::{Located,Place};
 use crate::topo::joined;
-use crate::topo::{unwrap,Brep,EdgeCurve,Face};
+use crate::topo::{unwrap,Brep,EdgeCurve,EdgeId,Face,VertexId};
 use crate::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
 use super::surface::{Meridian,RevolvedSurface};
 use super::tool::{CapSurface,Edge,ExtrudedSurface,Material,PatchEdge,Side,Tool,ToolSurface};
@@ -90,7 +90,7 @@ impl Tool {
         let reader = Reader {b,tol,uses:b.uses(),parameters:vec![Default::default();b.faces().len()]};
         // the faces each edge is used by, each once
         let sharing: Vec<Vec<usize>> = reader.uses.iter()
-            .map(|uses| uses.iter().map(|u| u.face).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect();
+            .map(|uses| uses.iter().map(|u| u.face.index()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect();
         // a drafted corner where an arc meets a side at an angle (#962): a plane and a cone (or two
         // cones) meeting in a conic the corner moves along — one quadratic span, rational or not,
         // which every conic arc is and no other curve — which no strip's ruling or meridian's end is:
@@ -153,8 +153,8 @@ impl Tool {
             let mut pending = vec![(seed,s)];
             while let Some((fi,s)) = pending.pop() {
                 for &e in s.rulings.iter().chain(&s.rims) {
-                    for &u in &reader.uses[e as usize] {
-                        let g = u.face;
+                    for &u in &reader.uses[e.index()] {
+                        let g = u.face.index();
                         if g == fi || read[g].is_some() { continue }
                         let Some(t) = options[g].iter().find(|t| (t.rulings.contains(&e) || reader.continues(&s,t,e))
                             && reader.fits(t,g,&read)).cloned() else { continue };
@@ -203,9 +203,9 @@ impl Tool {
         // two strips sharing an edge, the one's far rim and the other's near, their rulings going on
         let (mut edges,mut creases) = (Vec::new(),Vec::new());
         for (e,(uses,faces)) in reader.uses.iter().zip(&sharing).enumerate() {
-            let e = e as u32;
+            let e = EdgeId::new(e);
             // (the middle of the edge: a point of the corner on the tool, within both faces)
-            let at = { let edge = &reader.b.edges()[e as usize]; edge.point(0.5*(edge.t[0]+edge.t[1]),reader.b.vertices()).map(|x| x/scale) };
+            let at = { let edge = &reader.b[e]; edge.point(0.5*(edge.t[0]+edge.t[1]),reader.b.vertices()).map(|x| x/scale) };
             // a meridian closed on itself (a ring's circle turned whole) meets itself at its seam
             if let ([a],2) = (&faces[..],uses.len()) {
                 for &k in &of[*a] {
@@ -354,7 +354,7 @@ impl Read {
 /// `u = 0` then `u = 1`) and at its ends in `v` (`rims`), the vertex each ruling leaves its near
 /// rim from, and the way its rulings run (the sum of its two end rulings' directions).
 #[derive(Clone,Debug)]
-struct Strip { edge: Edge,side: Side,rulings: [u32;2],rims: [u32;2],bases: [u32;2],along: V }
+struct Strip { edge: Edge,side: Side,rulings: [EdgeId;2],rims: [EdgeId;2],bases: [VertexId;2],along: V }
 
 /// What reads a boundary: it, the tolerance its points are matched to, each edge's uses, and each
 /// face's parameters.
@@ -371,7 +371,7 @@ impl Reader<'_> {
     fn witness(&self,fi: usize) -> V {
         let f = &self.b.faces()[fi];
         f.loops.iter().flatten().find_map(|c| {
-            let e = &self.b.edges()[c.edge as usize];
+            let e = &self.b.edges()[c.edge.index()];
             matches!(e.curve,EdgeCurve::Curve(_)).then(|| e.point(0.5*(e.t[0]+e.t[1]),self.b.vertices()))
         }).unwrap_or_else(|| f.surface.point([0.;2]))
     }
@@ -386,7 +386,7 @@ impl Reader<'_> {
         for l in &f.loops {
             let mut last: Option<Uv> = None;
             for c in l {
-                let e = &self.b.edges()[c.edge as usize];
+                let e = &self.b.edges()[c.edge.index()];
                 for k in 0..=8 {
                     let s = k as f64/8.;
                     let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
@@ -461,7 +461,7 @@ impl Reader<'_> {
         for l in &f.loops {
             let mut radius: Option<f64> = None;
             for c in l {
-                let EdgeCurve::Curve(Curve::Circle(cf,r)) = &self.b.edges()[c.edge as usize].curve else { return None };
+                let EdgeCurve::Curve(Curve::Circle(cf,r)) = &self.b.edges()[c.edge.index()].curve else { return None };
                 if norm(cross(cf.z,frame.z)) > 1e-9 { return None }
                 match centre { Some(o) if distance(o,cf.o) > self.tol => return None,_ => centre = Some(cf.o) }
                 match radius { Some(q) if (q-r).abs() > self.tol => return None,_ => radius = Some(*r) }
@@ -504,7 +504,7 @@ impl Reader<'_> {
             for l in &f.loops {
                 let mut last: Option<f64> = None;
                 for c in l {
-                    let e = &self.b.edges()[c.edge as usize];
+                    let e = &self.b.edges()[c.edge.index()];
                     for k in 0..=32 {
                         let s = k as f64/32.;
                         let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
@@ -543,8 +543,8 @@ impl Reader<'_> {
     /// the circle's axis, each its frame.
     fn shared_circles(&self,fi: usize,read: &[Option<Read>]) -> Vec<Frame> {
         self.b.faces()[fi].loops.iter().flatten().filter_map(|c| {
-            let EdgeCurve::Curve(Curve::Circle(cf,_)) = &self.b.edges()[c.edge as usize].curve else { return None };
-            self.uses[c.edge as usize].iter().any(|u| u.face != fi && matches!(&read[u.face],Some(Read::Revolved(t))
+            let EdgeCurve::Curve(Curve::Circle(cf,_)) = &self.b.edges()[c.edge.index()].curve else { return None };
+            self.uses[c.edge.index()].iter().any(|u| u.face.index() != fi && matches!(&read[u.face.index()],Some(Read::Revolved(t))
                 if norm(cross(t.axis_direction(),cf.z)) <= 1e-9 && t.polar(cf.o).is_some_and(|q| q[0] <= 1e2*self.tol))).then_some(*cf)
         }).collect()
     }
@@ -565,12 +565,12 @@ impl Reader<'_> {
         let f = &self.b.faces()[fi];
         if f.loops.len() != 1 || f.loops[0].len() != 4 { return Vec::new() }
         let l = &f.loops[0];
-        let line = |k: usize| matches!(self.b.edges()[l[k%4].edge as usize].curve,EdgeCurve::Curve(Curve::Line {..}));
+        let line = |k: usize| matches!(self.b.edges()[l[k%4].edge.index()].curve,EdgeCurve::Curve(Curve::Line {..}));
         // a use's ends and its edge's curve walked as the loop walks it: a line, or an arc
         let walked = |k: usize| -> Option<Edge> {
             let c = &l[k%4];
-            let e = &self.b.edges()[c.edge as usize];
-            let [p,q] = self.b.ends(c).map(|v| self.b.vertices()[v as usize].p);
+            let e = &self.b.edges()[c.edge.index()];
+            let [p,q] = self.b.ends(c).map(|v| self.b.vertices()[v.index()].p);
             match &e.curve {
                 EdgeCurve::Curve(Curve::Line {..}) => Some(Edge::Line {start:p,delta:sub(q,p)}),
                 EdgeCurve::Curve(Curve::Circle(cf,r)) => {
@@ -621,8 +621,8 @@ impl Reader<'_> {
     /// rulings going on across it) the one's far rim and the other's near.
     fn fits(&self,s: &Strip,fi: usize,read: &[Option<Read>]) -> bool {
         let f = &self.b.faces()[fi];
-        f.loops.iter().flatten().all(|c| self.uses[c.edge as usize].iter().all(|u| {
-            let g = u.face;
+        f.loops.iter().flatten().all(|c| self.uses[c.edge.index()].iter().all(|u| {
+            let g = u.face.index();
             let (true,Some(Read::Strip(t))) = (g != fi,&read[g]) else { return true };
             let e = c.edge;
             match (s.rulings.iter().position(|&x| x == e),t.rulings.iter().position(|&x| x == e)) {
@@ -636,7 +636,7 @@ impl Reader<'_> {
 
     /// Whether strips `s` and `t`, sharing the rim `e`, go on across it: their rulings there
     /// within a right angle of each other, one leaving the edge as the other arrives.
-    fn continues(&self,s: &Strip,t: &Strip,e: u32) -> bool {
+    fn continues(&self,s: &Strip,t: &Strip,e: EdgeId) -> bool {
         let (Some(i),Some(j)) = (s.rims.iter().position(|&x| x == e),t.rims.iter().position(|&x| x == e)) else { return false };
         if i == j { return false }
         dot(s.along,t.along) > 0.5*norm(s.along)*norm(t.along)
@@ -648,7 +648,7 @@ impl Reader<'_> {
         let f = &self.b.faces()[fi];
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
         for c in f.loops.iter().flatten() {
-            let e = &self.b.edges()[c.edge as usize];
+            let e = &self.b.edges()[c.edge.index()];
             for k in 0..=16 {
                 let q = frame.local(e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/16.,self.b.vertices()));
                 lo = [lo[0].min(q[0]),lo[1].min(q[1])];
@@ -660,21 +660,21 @@ impl Reader<'_> {
         let (lo,hi) = (lo.map(|x| x-pad),hi.map(|x| x+pad));
         let lift = |x: f64,y: f64| frame.at([x,y,0.]);
         let (du,dv) = (scale(frame.x,hi[0]-lo[0]),scale(frame.y,hi[1]-lo[1]));
-        let end = f.loops.iter().flatten().any(|c| self.uses[c.edge as usize].iter()
-            .any(|u| matches!(&read[u.face],Some(Read::Strip(t)) if t.rims[1] == c.edge)));
+        let end = f.loops.iter().flatten().any(|c| self.uses[c.edge.index()].iter()
+            .any(|u| matches!(&read[u.face.index()],Some(Read::Strip(t)) if t.rims[1] == c.edge)));
         if f.reversed { Read::Cap {end,corner:lift(lo[0],hi[1]),du,dv:scale(dv,-1.)} }
         else { Read::Cap {end,corner:lift(lo[0],lo[1]),du,dv} }
     }
 
     /// The end in `u` of face `r` edge `e` lies along, where it lies along one: a strip's ruling,
     /// or the circle a revolution's meridian's end turns.
-    fn end_of(&self,r: &Read,e: u32) -> Option<f64> {
+    fn end_of(&self,r: &Read,e: EdgeId) -> Option<f64> {
         match r {
             Read::Strip(s) => s.rulings.iter().position(|&x| x == e).map(|i| i as f64),
             // (or a ring partway along its meridian, where a Boolean cuts the face there over part
             // of its turn: the walk reads the corner there, #721 F1d)
             Read::Revolved(s) => [0.,1.].into_iter().find(|&u| self.on_end(s,e,u)).or_else(|| {
-                let edge = &self.b.edges()[e as usize];
+                let edge = &self.b[e];
                 let EdgeCurve::Curve(curve) = &edge.curve else { return None };
                 let u = s.meridian_param(curve.point(0.5*(edge.t[0]+edge.t[1])))?;
                 (u > 1e-9 && u < 1.-1e-9 && self.on_end(s,e,u)).then_some(u)
@@ -686,8 +686,8 @@ impl Reader<'_> {
 
 impl Reader<'_> {
     /// Whether edge `e` lies along the circle the meridian of `s` turns at `u` (an end, or partway).
-    fn on_end(&self,s: &RevolvedSurface,e: u32,u: f64) -> bool {
-        let edge = &self.b.edges()[e as usize];
+    fn on_end(&self,s: &RevolvedSurface,e: EdgeId,u: f64) -> bool {
+        let edge = &self.b[e];
         let EdgeCurve::Curve(curve) = &edge.curve else { return false };
         let a = s.axis_direction();
         let polar = |p: V| { let q = sub(p,s.origin()); let h = dot(q,a); [norm(sub(q,scale(a,h))),h] };
@@ -743,11 +743,11 @@ impl Boundary {
     /// `b`'s material, read in units `1/scale` of its own, its points within `tol` (its units) of
     /// a face on it; `uses` its edges' (`Brep::uses`).
     pub(crate) fn new(b: &Brep,scale: f64,tol: f64,uses: &[Vec<crate::topo::EdgeUse>]) -> Boundary {
-        let seams: std::collections::BTreeSet<u32> = b.faces().iter().flat_map(Face::seams).collect();
-        let faces = uses.iter().map(|u| u.iter().map(|x| x.face).collect::<std::collections::BTreeSet<_>>().into_iter().collect())
+        let seams: std::collections::BTreeSet<u32> = b.faces().iter().flat_map(Face::seams).map(|e| e.raw()).collect();
+        let faces = uses.iter().map(|u| u.iter().map(|x| x.face.index()).collect::<std::collections::BTreeSet<_>>().into_iter().collect())
             .collect();
         let bounding = (0..b.edges().len() as u32).filter(|e| !seams.contains(e)).collect();
-        let poles = b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).map(|e| b.vertices()[e.v[0] as usize].p).collect();
+        let poles = b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).map(|e| b.vertices()[e.v[0].index()].p).collect();
         Boundary {located:Located::owned(b.clone(),tol),scale,faces,bounding,corners:pseudo_normals(b),poles}
     }
 
@@ -774,7 +774,7 @@ impl Boundary {
                     let n = self.faces[e as usize].iter().filter_map(|&fi| b.faces()[fi].outward(x)).fold([0.;3],add);
                     Some(dot(sub(q,x),n))
                 } else {
-                    let v = edge.v[if t <= edge.t[0] { 0 } else { 1 }] as usize;
+                    let v = edge.v[if t <= edge.t[0] { 0 } else { 1 }].index();
                     self.corners[v].map(|n| dot(sub(q,b.vertices()[v].p),n))
                 }.filter(|s| s.abs() > 0.)
             }
@@ -823,7 +823,7 @@ fn pseudo_normals(b: &Brep) -> Vec<Option<V>> {
     let mut sum: Vec<Option<V>> = vec![Some([0.;3]);b.vertices().len()];
     // a use's unit direction where it leaves its start (`end` 0) or arrives at its end (1)
     let direction = |c: &crate::topo::Coedge,end: usize| -> Option<V> {
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         let EdgeCurve::Curve(curve) = &e.curve else { return None };
         let at = if c.reversed { e.t[1-end] } else { e.t[end] };
         let d = curve.tangent(at);
@@ -833,8 +833,8 @@ fn pseudo_normals(b: &Brep) -> Vec<Option<V>> {
         for l in &f.loops {
             for (i,c) in l.iter().enumerate() {
                 let next = &l[(i+1)%l.len()];
-                let v = b.ends(c)[1] as usize;
-                if b.ends(next)[0] as usize != v { continue }
+                let v = b.ends(c)[1].index();
+                if b.ends(next)[0].index() != v { continue }
                 let p = b.vertices()[v].p;
                 let read = (|| -> Option<V> {
                     let n = f.outward(p)?;

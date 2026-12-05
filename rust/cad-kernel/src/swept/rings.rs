@@ -102,7 +102,7 @@ use crate::util::fmath::{Det,HALF_READ,THIRD_READ};
 use crate::topo::Given;
 use crate::geom::{Curve,Frame};
 use crate::nurbs::Net;
-use crate::topo::Brep;
+use crate::topo::{Brep,EdgeId,VertexId};
 use crate::trajectory::{Pose,Trajectory,Twist};
 use crate::util::space::{add,cross,dot,norm,scale};
 use super::closed::Unbuilt;
@@ -2311,7 +2311,7 @@ pub(crate) fn seams_first(b: Brep) -> Brep {
     use crate::topo::Pcurve;
     let mut line = vec![true;b.edges().len()];
     for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) {
-        if !matches!(c.pcurve,Pcurve::Line {a,b} if a[0] == b[0]) { line[c.edge as usize] = false }
+        if !matches!(c.pcurve,Pcurve::Line {a,b} if a[0] == b[0]) { line[c.edge.index()] = false }
     }
     let order: Vec<usize> = (0..b.edges().len()).filter(|&e| line[e]).chain((0..b.edges().len()).filter(|&e| !line[e])).collect();
     let mut ed = b.edit();
@@ -2567,7 +2567,7 @@ fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::g
         // the rim at the start forward, at the stop back (where a far seam crosses it, 3e-5 off the
         // corner along a rim the strip and the ring touch along, the arrangement's reach there takes
         // the two for one place: the rim is not cut there)
-        let places: Vec<(f64,u32)> = vec![(0.,v[e][0]),(1.,v[e][1])];
+        let places: Vec<(f64,VertexId)> = vec![(0.,v[e][0]),(1.,v[e][1])];
         let t = ends[e];
         let mut rim: Vec<Coedge> = places.windows(2).map(|w| {
             let edge = out.edge(EdgeCurve::Curve(rims[e].clone()),[w[0].0,w[1].0],[w[0].1,w[1].1]);
@@ -3338,10 +3338,10 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
     let mut out = Brep::editor();
     let frame = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
     // the vertices: a seam's at its places, a rim's at a chord's end on it
-    let mut at_seam: std::collections::BTreeMap<(usize,usize),u32> = std::collections::BTreeMap::new();
-    let mut at_rim: Vec<(usize,usize,f64,u32)> = Vec::new();
-    let mut inside: Vec<(usize,P2,u32)> = Vec::new();
-    let mut vertex = |out: &mut crate::topo::Editor,k: usize,[x,y]: P2| -> Result<u32,Unbuilt> {
+    let mut at_seam: std::collections::BTreeMap<(usize,usize),VertexId> = std::collections::BTreeMap::new();
+    let mut at_rim: Vec<(usize,usize,f64,VertexId)> = Vec::new();
+    let mut inside: Vec<(usize,P2,VertexId)> = Vec::new();
+    let mut vertex = |out: &mut crate::topo::Editor,k: usize,[x,y]: P2| -> Result<VertexId,Unbuilt> {
         Ok(match seam_of(k,x) {
             Some(s) => {
                 let i = place(s,y)?;
@@ -3349,7 +3349,7 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
             }
             None if y > ON_SIDE && y < 1.-ON_SIDE => {
                 // (a place inside the square, where chords meet)
-                if let Some(&(_,_,v)) = inside.iter().find(|q: &&(usize,P2,u32)| q.0 == k && (q.1[0]-x).hypot(q.1[1]-y) <= ON_SIDE) { return Ok(v) }
+                if let Some(&(_,_,v)) = inside.iter().find(|q: &&(usize,P2,VertexId)| q.0 == k && (q.1[0]-x).hypot(q.1[1]-y) <= ON_SIDE) { return Ok(v) }
                 let v = out.vertex(net.point(k as f64+x,t_of(y)));
                 inside.push((k,[x,y],v));
                 v
@@ -3367,7 +3367,7 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
     // are first walked
     let nets: Vec<Net> = (0..pieces).map(|k| net.segment([k as f64,k as f64+1.],roll)).collect();
     let seam_curve: Vec<Curve> = nets.iter().map(|n| Curve::BSpline(Arc::new(n.row(0)))).collect();
-    let mut seam_edges: std::collections::BTreeMap<(usize,usize),u32> = std::collections::BTreeMap::new();
+    let mut seam_edges: std::collections::BTreeMap<(usize,usize),EdgeId> = std::collections::BTreeMap::new();
     let mut cut = Cut {surfaces:Vec::new(),rims:Vec::new(),chords:Vec::new()};
     for ((k,face),piece) in faces.iter().enumerate().zip(nets) {
         let rim: [Curve;2] = [Curve::BSpline(Arc::new(piece.column(0))),Curve::BSpline(Arc::new(piece.column(piece.poles[0].len()-1)))];
@@ -3396,7 +3396,7 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
             for w in &walks { eprintln!("trim:   walk {w:?}") }
         }
         // the chords' edges, made once, each walked by the two pieces either side
-        let mut chord_edges: Vec<Option<u32>> = vec![None;chords.len()];
+        let mut chord_edges: Vec<Option<EdgeId>> = vec![None;chords.len()];
         // (a double curve's chord carries its own curve in the face's parameters, on its curve's
         // chord-length parameter: the face's surface still holds the fold just past it, where an
         // inversion onto it may land on the leaf beyond, #880 T1d)

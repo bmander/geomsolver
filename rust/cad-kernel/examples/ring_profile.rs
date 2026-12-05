@@ -175,7 +175,7 @@ fn main() {
             }
             for (li,(l,t)) in f.loops.iter().zip(cad_kernel::props::terms(b,fi)).enumerate() {
                 for (c,t) in l.iter().zip(t) {
-                    let e = &b.edges()[c.edge as usize];
+                    let e = &b.edges()[c.edge.index()];
                     let pc = format!("{:?}",c.pcurve);
                     println!("  loop {li} edge {} ({}) reversed {}: {:?}, terms {:+.4e} {:+.4e}; pcurve {}",c.edge,e.curve.kind(),c.reversed,b.uv_ends(f,c),t.0,t.1,
                         &pc[..pc.len().min(60)]);

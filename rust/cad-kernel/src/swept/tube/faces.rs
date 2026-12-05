@@ -29,7 +29,7 @@ use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::BSpline;
 use crate::swept::closed::Unbuilt;
 use crate::swept::depth::{Cover,Reading};
-use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve,VertexId};
 use crate::util::fmath::{Det,HALF_READ};
 use crate::util::space::{distance,dot,sub};
 use crate::zero_set::Field;
@@ -1882,7 +1882,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
     let mut uses = Vec::new();
     // (an end pose's pcurves each moved by whole turns of `ψ` to start where the last ended)
     let mut last: Option<P> = start;
-    let mut first: Option<u32> = None;
+    let mut first: Option<VertexId> = None;
     for (j,&(e,fwd)) in l.iter().enumerate() {
         let (i,u,ref placed) = lines[e];
         let arc = &arcs[i];
@@ -1904,7 +1904,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
         last = Some([end[0],end[1]]);
         let [v0,v1] = arc.v;
         let (vs,ve) = if fwd { (v0,v1) } else { (v1,v0) };
-        let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { (out.vertices().len()-1) as u32 };
+        let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { VertexId::new(out.vertices().len()-1) };
         let end_v = if j+1 == l.len() { first.expect("a first vertex") } else { out.vertex(vertices[ve].x) };
         let ends = if fwd { [start_v,end_v] } else { [end_v,start_v] };
         let eid = out.edge(EdgeCurve::Curve((**curve).clone()),[0.,1.],ends);

@@ -814,7 +814,7 @@ fn a_flanks_prism_meets_the_tip_and_the_chamfers_in_closed_form() {
     solid.check(1e-6).unwrap();
     // each edge's two faces' surfaces
     let faces = |ei: usize| -> Vec<&Surface> {
-        solid.faces().iter().filter(|f| f.loops.iter().flatten().any(|c| c.edge as usize == ei)).map(|f| &f.surface).collect()
+        solid.faces().iter().filter(|f| f.loops.iter().flatten().any(|c| c.edge.index() == ei)).map(|f| &f.surface).collect()
     };
     let (mut lines, mut lifted) = (0, 0);
     for (ei, edge) in solid.edges().iter().enumerate() {

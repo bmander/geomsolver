@@ -129,7 +129,7 @@ fn by_columns(b: &Brep,f: &Face,what: What,lo: Uv,hi: Uv) -> Option<f64> {
     // each use, its curve in the parameters read at points along its edge (in the loop's order)
     const N: usize = 256;
     let uses: Vec<(&Pcurve,&super::topo::Edge,Vec<(f64,Uv)>)> = f.loops.iter().flatten().map(|c| {
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         let mut pts: Vec<(f64,Uv)> = (0..=N).map(|k| { let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/N as f64; (t,c.pcurve.at(t,e,s,b.vertices())) }).collect();
         if c.reversed { pts.reverse() }
         (&c.pcurve,e,pts)
@@ -1137,7 +1137,7 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
         let mut stretches: Vec<(usize,f64,usize,bool)> = Vec::new();
         // each use's ends, and where its curve arrives a hair in from them (`integrated`'s)
         let ends: Vec<[Uv;4]> = l.iter().map(|c| {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let (a,z) = (c.pcurve.at(e.t[0],e,s,b.vertices()),c.pcurve.at(e.t[1],e,s,b.vertices()));
             let inside = |t: f64,end: Uv,h: f64| {
                 if !matches!(c.pcurve,Pcurve::Inverse {..}) { return end }
@@ -1151,7 +1151,7 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
             if c.reversed { [z,zi,ai,a] } else { [a,ai,zi,z] }
         }).collect();
         for (k,(c,uvs)) in l.iter().zip(uvs).enumerate() {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             // a pole's degenerate edge counts by its line in the face's parameters (`integrated`'s)
             if matches!(e.curve,EdgeCurve::Degenerate) && !matches!(c.pcurve,Pcurve::Line {..}) { row.push((0.,0.)); continue }
             let at = |t: f64| c.pcurve.at(t,e,s,b.vertices());
@@ -1261,7 +1261,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // (each use's parameters at sixteenths of its span where `crossings` reads them, the
         // box their even ones, at eighths otherwise: the same parameters)
         let uvs: Vec<Vec<Vec<Uv>>> = f.loops.iter().map(|l| l.iter().map(|c| {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let n = if sixteenths(c,e,s) { 16 } else { 8 };
             (0..=n).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/n as f64,e,s,b.vertices())).collect()
         }).collect()).collect();
@@ -1290,7 +1290,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // — a sheet's row or column all but collapsed where the boundary reaches it too (one of
         // its derivatives a thousandth of the other's there: a fillet's net run into a corner),
         // where the parameter along it is read off its edges' feet as ill as at a pole
-        let collapsed = f.loops.iter().flatten().find_map(|c| match (&b.edges()[c.edge as usize].curve,&c.pcurve) {
+        let collapsed = f.loops.iter().flatten().find_map(|c| match (&b.edges()[c.edge.index()].curve,&c.pcurve) {
             (EdgeCurve::Degenerate,&Pcurve::Line {a,b}) => (0..2).max_by(|&i,&j| (a[i]-b[i]).abs().total_cmp(&(a[j]-b[j]).abs())),
             _ => None,
         }).or_else(|| (0..2).filter(|&k| thin[k] < 1e-3).min_by(|&i,&j| thin[i].total_cmp(&thin[j])));
@@ -1364,7 +1364,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         for (l,uvs) in f.loops.iter().zip(&uvs) {
             let mut row: Vec<(f64,f64)> = Vec::new();
             for (c,uvs) in l.iter().zip(uvs) {
-                let e = &b.edges()[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 // a pole's degenerate edge counts by its line in the face's parameters: along `u` (a
                 // sphere's, a cone's) nothing in dv but its du, along `v` (a spline's collapsed row,
                 // #993) its dv, `G` there the face's width up to it
@@ -1423,7 +1423,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
             // so the chord between the two is the face's boundary there (`sound`'s `Drawn::leap`
             // reads the region it closes)
             let ends: Vec<[Uv;4]> = l.iter().map(|c| {
-                let e = &b.edges()[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 let (a,z) = (c.pcurve.at(e.t[0],e,s,b.vertices()),c.pcurve.at(e.t[1],e,s,b.vertices()));
                 let inside = |t: f64,end: Uv,h: f64| {
                     if !matches!(c.pcurve,Pcurve::Inverse {..}) { return end }
@@ -1488,7 +1488,7 @@ fn estimated(b: &Brep,f: &Face) -> Option<(f64,f64)> {
     for l in &f.loops {
         let mut ring: Vec<Uv> = Vec::new();
         for c in l {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let mut pts: Vec<Uv> = (0..=PER_USE).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/PER_USE as f64,e,s,b.vertices())).collect();
             if c.reversed { pts.reverse() }
             ring.extend(pts);

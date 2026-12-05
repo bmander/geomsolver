@@ -14,7 +14,7 @@ use gcs_core::brep::geom::{Curve, Surface};
 use gcs_core::brep::nurbs::BSpline;
 use gcs_core::brep::step::{write, Fit};
 use gcs_core::brep::props::{area, volume};
-use gcs_core::brep::topo::{Brep, EdgeCurve, Pcurve};
+use gcs_core::brep::topo::{Brep, EdgeCurve, EdgeId, FaceId, Pcurve};
 use gcs_core::space::{distance, norm};
 use std::collections::BTreeMap;
 
@@ -155,7 +155,7 @@ fn read(b: &Brep, text: &str) -> Read {
     let mut r = Read::default();
     for (e, (curve, ends, pcurves)) in edges.iter().zip(&written) {
         // the vertices are the solid's
-        for k in 0..2 { assert!(distance(ends[k], b.vertices()[e.v[k] as usize].p) <= 1e-9, "a vertex moved"); }
+        for k in 0..2 { assert!(distance(ends[k], b.vertices()[e.v[k].index()].p) <= 1e-9, "a vertex moved"); }
         let EdgeCurve::Curve(Curve::Traced(t)) = &e.curve else { continue };
         r.traced += 1;
         r.marched += t.pts.len();
@@ -297,20 +297,20 @@ fn read_as(b: &Brep, text: Option<&str>) -> (Brep, f64, f64) {
         for fi in 0..b.faces().len() {
             let mut face = ed.faces()[fi].clone();
             let mut changed = false;
-            for c in face.loops.iter_mut().flatten().filter(|c| c.edge as usize == ei) {
+            for c in face.loops.iter_mut().flatten().filter(|c| c.edge.index() == ei) {
                 let surface = &b.faces()[fi].surface;
                 let (a, z) = (c.pcurve.at(e.t[0], e, surface, b.vertices()), c.pcurve.at(e.t[1], e, surface, b.vertices()));
                 c.pcurve = Pcurve::Inverse { a, b: z };
                 changed = true;
             }
-            if changed { ed.set_face(fi, face); }
+            if changed { ed.set_face(FaceId::new(fi), face); }
         }
         let Some(s) = s else { continue };
         let ts = dense(&s);
         length += ts.windows(2).map(|w| distance(s.point(w[0]), s.point(w[1]))).sum::<f64>();
         reach = ts.iter().map(|&x| norm(s.point(x))).fold(reach, f64::max);
-        ed.set_edge_span(ei as u32, [s.knots[0], s.knots[s.knots.len() - 1]]);
-        ed.set_edge_curve(ei as u32, EdgeCurve::Curve(Curve::BSpline(std::sync::Arc::new(s))));
+        ed.set_edge_span(EdgeId::new(ei), [s.knots[0], s.knots[s.knots.len() - 1]]);
+        ed.set_edge_curve(EdgeId::new(ei), EdgeCurve::Curve(Curve::BSpline(std::sync::Arc::new(s))));
     }
     (ed.finish(), length, reach)
 }

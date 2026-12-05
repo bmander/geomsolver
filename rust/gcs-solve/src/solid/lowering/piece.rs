@@ -582,7 +582,7 @@ fn reaching(body: &crate::solid::faces::BodyFaces, f: usize, other: usize, h: f6
                 crate::brep::fillet::reaches(c, edge.t, surface, h * mm, body.tolerance() * mm)
             }
             crate::brep::topo::EdgeCurve::Degenerate => {
-                surface.implicit(brep.vertices()[edge.v[0] as usize].p).abs() >= h * mm
+                surface.implicit(brep[edge.v[0]].p).abs() >= h * mm
             }
         }
     })

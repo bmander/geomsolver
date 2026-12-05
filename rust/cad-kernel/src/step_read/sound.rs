@@ -48,7 +48,7 @@
 use super::context::Context;
 use super::{Given,Refusal,Why};
 use crate::geom::Uv;
-use crate::topo::{unwrap,Brep,Coedge,Edge,EdgeCurve,Pcurve};
+use crate::topo::{unwrap,Brep,Coedge,Edge,EdgeCurve,FaceId,Pcurve,VertexId};
 use crate::util::space::{distance,norm,segment_distance};
 use crate::geom::V;
 use crate::plane2::{self,dist};
@@ -117,15 +117,15 @@ pub(crate) fn sound_nesting(b: &Brep,context: &Context) -> Result<crate::query::
 fn indexed(b: &Brep) -> Result<(),Unsound> {
     let (nv,ne) = (b.vertices().len(),b.edges().len());
     for (ei,e) in b.edges().iter().enumerate() {
-        if e.v.iter().any(|&v| v as usize >= nv) { return Err(Unsound::edge(ei,format!("edge {ei} ends on no vertex of the boundary"))) }
+        if e.v.iter().any(|&v| v.index() >= nv) { return Err(Unsound::edge(ei,format!("edge {ei} ends on no vertex of the boundary"))) }
         if !(e.t.iter().all(|t| t.is_finite()) && e.tol().is_finite()) { return Err(Unsound::edge(ei,format!("edge {ei}'s parameters are not finite"))) }
     }
     if let Some(vi) = b.vertices().iter().position(|v| !(v.p.iter().all(|x| x.is_finite()) && v.tol().is_finite())) {
-        let ei = b.edges().iter().position(|e| e.v.contains(&(vi as u32)));
+        let ei = b.edges().iter().position(|e| e.v.contains(&VertexId::new(vi)));
         return Err(Unsound {why:Why::Unsound,face:None,edge:ei,msg:format!("vertex {vi} is not finite")})
     }
     for (fi,f) in b.faces().iter().enumerate() {
-        if f.loops.iter().flatten().any(|c| c.edge as usize >= ne) { return Err(Unsound::face(fi,format!("face {fi} uses no edge of the boundary"))) }
+        if f.loops.iter().flatten().any(|c| c.edge.index() >= ne) { return Err(Unsound::face(fi,format!("face {fi} uses no edge of the boundary"))) }
     }
     Ok(())
 }
@@ -165,7 +165,7 @@ fn edges(b: &Brep,context: &Context,size: f64) -> Result<(),Unsound> {
     for r in found { r? }
     for (vi,v) in b.vertices().iter().enumerate() {
         if v.tol() > loose {
-            let ei = b.edges().iter().position(|e| e.v.contains(&(vi as u32)));
+            let ei = b.edges().iter().position(|e| e.v.contains(&VertexId::new(vi)));
             return Err(Unsound {why:Why::Unsound,face:None,edge:ei,msg:format!("vertex {vi} gathers points {} apart: more than {LOOSE:e} of the solid's size {size:e} mm",
                 stated(v.tol(),context))})
         }
@@ -190,7 +190,7 @@ fn face(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
     d.holes()?;
     d.turns()?;
     for li in 0..f.loops.len() {
-        if let Some(area) = b.turned(fi,li,floor) {
+        if let Some(area) = b.turned(FaceId::new(fi),li,floor) {
             let which = if li == 0 { "its outer loop".to_string() } else { format!("its hole {li}") };
             return Err(Unsound::face(fi,format!("face {fi}: {which} turns against the face's sense ({area:e} enclosed in its \
                 parameters): the face's normal points into the material its edges bound it on")))
@@ -272,12 +272,12 @@ impl<'a> Drawn<'a> {
             let start = d.pieces.len();
             // the corners after each use: use k runs from corner k − 1 to corner k
             let corner = d.joints.len() as u32;
-            d.joints.extend(l.iter().map(|c| b.ends(c)[1]));
+            d.joints.extend(l.iter().map(|c| b.ends(c)[1].raw()));
             let n = l.len() as u32;
             d.rings.push((corner,n));
             let mut shift = [0.;2];
             for (k,c) in l.iter().enumerate() {
-                let e = &b.edges()[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 let straight = c.pcurve.straight(e,&f.surface) || matches!(&c.pcurve,Pcurve::Curve(x) if matches!(**x,crate::geom::Curve::Line {..}));
                 let mut run = Run {c,e,straight,ends:[[0.;2];2],shift:[0.;2],tau:floor.max(e.tol())};
                 run.ends = [run.raw(0.,b,f),run.raw(1.,b,f)];
@@ -398,7 +398,7 @@ impl<'a> Drawn<'a> {
                     // (the edge's tolerance and its vertices': a use's end is read at its
                     // vertex, which may stand off its curve by the vertex's tolerance)
                     let e = self.runs[r].e;
-                    let (by,tau) = (dist(from,to),self.runs[r].tau+e.v.iter().map(|&v| self.b.vertices()[v as usize].tol()).fold(0.,f64::max));
+                    let (by,tau) = (dist(from,to),self.runs[r].tau+e.v.iter().map(|&v| self.b.vertices()[v.index()].tol()).fold(0.,f64::max));
                     let apart = distance(surface.point(from),surface.point(to));
                     let period = (0..2).find(|&k| periods[k].is_some_and(|t| ((to[k]-from[k]).abs()/t-1.).abs() < 1e-3));
                     // **What the leap does to the face's region**: the face is read as the use

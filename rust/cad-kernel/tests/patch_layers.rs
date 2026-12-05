@@ -21,7 +21,7 @@ use cad_kernel::build::{block,kept,sheet};
 use cad_kernel::geom::{Surface,V};
 use cad_kernel::nurbs::Net;
 use cad_kernel::props::volume;
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep,FaceId};
 use std::sync::Arc;
 
 const TOL: f64 = 1e-7;
@@ -66,7 +66,7 @@ pub fn under(patch: &Net,us: [f64;2],vs: [f64;2],whole: bool) -> Brep {
         let Surface::BSpline(frame,_) = f.surface else { unreachable!("the top on its patch") };
         f.surface = Surface::BSpline(frame,Arc::new(patch.clone()));
         let mut ed = b.edit();
-        ed.set_face(fi,f);
+        ed.set_face(FaceId::new(fi),f);
         b = ed.finish();
     }
     b

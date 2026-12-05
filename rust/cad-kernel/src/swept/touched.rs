@@ -253,17 +253,17 @@ fn uv_near(surf: &Surface,p: V,near_uv: [f64;2]) -> [f64;2] {
 /// branch nearest the loop's own `(u, v)`, so no face crosses the surface's seams — each use's
 /// parameters its curve's points inverted onto it; corners within `tol` of one another one vertex.
 fn kept_end(surf: &Surface,loops: &[(Vec<Side>,[f64;2])],name: &str,tol: f64) -> Result<Brep,Unbuilt> {
-    use crate::topo::{Coedge,EdgeCurve,Editor,Pcurve,reverse_loop};
+    use crate::topo::{Coedge,EdgeCurve,Editor,Pcurve,VertexId,reverse_loop};
     let mut out = Brep::editor();
-    let vertex = |out: &mut Editor,p: V| -> u32 {
-        match out.vertices().iter().position(|v| distance(v.p,p) <= tol) { Some(i) => i as u32,None => out.vertex(p) }
+    let vertex = |out: &mut Editor,p: V| -> VertexId {
+        match out.vertices().iter().position(|v| distance(v.p,p) <= tol) { Some(i) => VertexId::new(i),None => out.vertex(p) }
     };
     for (sides,mid) in loops {
         // (the loop's area in parameters, read at eight places a side)
         let uv: Vec<[f64;2]> = sides.iter().flat_map(|s| (0..8).map(|i| uv_near(surf,s.at(i as f64/8.),*mid))).collect();
         let area = crate::planar::signed_area(&uv);
         if !(area.abs() > 0.) { return Err(Unbuilt::failed("a ring's kept end of no area")) }
-        let corners: Vec<u32> = sides.iter().map(|s| vertex(&mut out,s.first())).collect();
+        let corners: Vec<VertexId> = sides.iter().map(|s| vertex(&mut out,s.first())).collect();
         let mut lp = Vec::new();
         for (i,s) in sides.iter().enumerate() {
             let (v0,v1) = (corners[i],corners[(i+1)%sides.len()]);

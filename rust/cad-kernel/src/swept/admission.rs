@@ -487,7 +487,7 @@ impl Lone {
         // and its height along the sides, the nearer first
         let mut ends: Vec<(f64,V,usize)> = b.faces().iter().enumerate().filter_map(|(fi,f)| match &f.surface {
             Surface::Plane(frame) if norm(cross(frame.z,axis)) <= 1e-9 && !f.loops.is_empty() => {
-                let p = b.vertices()[b.edges()[f.loops[0][0].edge as usize].v[0] as usize].p;
+                let p = b.vertices()[b.edges()[f.loops[0][0].edge.index()].v[0].index()].p;
                 Some((dot(p,axis),p,fi))
             }
             _ => None,

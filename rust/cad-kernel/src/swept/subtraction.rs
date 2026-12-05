@@ -70,7 +70,7 @@ fn along(s: &Surface,n: V) -> Option<Along> {
 /// Points along face `fi`'s loops (millimetres): each edge's ends and 31 places between.
 fn face_points(b: &Brep,fi: usize) -> Vec<V> {
     b.faces()[fi].loops.iter().flatten().flat_map(|c| {
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         (0..=32).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/32.,b.vertices()))
     }).collect()
 }

@@ -239,11 +239,11 @@ fn missing_across(out: &Brep,candidates: &[&Brep],read: &dyn Fn(&crate::topo::Fa
                     let on_kept = out.faces().iter().enumerate().any(|(j,g)| g.surface == f.surface && kept.face_holds(j,q));
                     if debug() && on_kept && matches!(read(f,q),Some(None)) {
                         // (the kept face's loops: where its piece is bounded)
-                        let kf = &out.faces()[u[0].face];
+                        let kf = &out[u[0].face];
                         for (li,l) in kf.loops.iter().enumerate() { for c in l {
-                            let e = &out.edges()[c.edge as usize];
+                            let e = &out[c.edge];
                             eprintln!("trim: the kept face {} loop {li}: edge {} ({}) from {:?} to {:?}, used {}",u[0].face,c.edge,e.curve.kind(),
-                                out.vertices()[e.v[0] as usize].p,out.vertices()[e.v[1] as usize].p,uses[c.edge as usize].len());
+                                out[e.v[0]].p,out[e.v[1]].p,uses[c.edge.index()].len());
                         } }
                     }
                     match read(f,q) {
@@ -719,10 +719,10 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             let f = &out.faces()[i];
             eprintln!("trim:   face {i} ({}): flux {x}, {} loops",f.surface.kind(),f.loops.len());
             for c in f.loops.iter().flatten() {
-                let e = &out.edges()[c.edge as usize];
+                let e = &out.edges()[c.edge.index()];
                 let ends = [c.pcurve.at(e.t[0],e,&f.surface,out.vertices()),c.pcurve.at(e.t[1],e,&f.surface,out.vertices())];
                 let kind = match &e.curve { crate::topo::EdgeCurve::Curve(cv) => cv.kind(),_ => "degenerate" };
-                eprintln!("trim:     edge {} ({kind}) over {:?}, reversed {}, from {:?} to {:?}, ends in its face {:?}",c.edge,e.t,c.reversed,out.vertices()[e.v[0] as usize].p,out.vertices()[e.v[1] as usize].p,ends);
+                eprintln!("trim:     edge {} ({kind}) over {:?}, reversed {}, from {:?} to {:?}, ends in its face {:?}",c.edge,e.t,c.reversed,out.vertices()[e.v[0].index()].p,out.vertices()[e.v[1].index()].p,ends);
             }
         }
     }
@@ -755,10 +755,10 @@ fn narrate_open(out: &Brep,tol: f64) {
         for (e,u) in uses.iter().enumerate() {
             if u.len() == 2 { continue }
             let edge = &out.edges()[e];
-            let ends = edge.v.map(|v| out.vertices()[v as usize].p);
+            let ends = edge.v.map(|v| out.vertices()[v.index()].p);
             let kind = match &edge.curve { crate::topo::EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" };
             eprintln!("trim: edge {e} ({kind}) from {:.4?} to {:.4?} through {:.6?} used by {:?}",ends[0],ends[1],edge.point(0.5*(edge.t[0]+edge.t[1]),out.vertices()),
-                u.iter().map(|x| (x.face,out.faces()[x.face].surface.kind())).collect::<Vec<_>>());
+                u.iter().map(|x| (x.face,out[x.face].surface.kind())).collect::<Vec<_>>());
             // (and any other edge running along it: a meeting laid twice, each copy used once)
             let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),out.vertices());
             for (g,other) in out.edges().iter().enumerate() {
@@ -772,17 +772,17 @@ fn narrate_open(out: &Brep,tol: f64) {
     {
             for (fi,f) in out.faces().iter().enumerate().filter(|(_,f)| f.loops.len() > 1) {
                 for (li,l) in f.loops.iter().enumerate() {
-                    let ends: Vec<_> = l.iter().map(|c| { let e = &out.edges()[c.edge as usize]; let kind = e.curve.kind();
+                    let ends: Vec<_> = l.iter().map(|c| { let e = &out.edges()[c.edge.index()]; let kind = e.curve.kind();
                         (c.edge,kind,c.pcurve.at(e.t[0],e,&f.surface,out.vertices()),c.pcurve.at(e.t[1],e,&f.surface,out.vertices()),c.reversed) }).collect();
                     eprintln!("trim: face {fi} ({}) loop {li}: {ends:?}",f.surface.kind());
                 }
             }
             for (fi,f) in out.faces().iter().enumerate() {
                 for c in f.loops.iter().flatten() {
-                    let e = &out.edges()[c.edge as usize];
+                    let e = &out.edges()[c.edge.index()];
                     let crate::topo::EdgeCurve::Curve(cv) = &e.curve else { continue };
                     let off = (0..=64).map(|k| { let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,out.vertices()); (f.surface.implicit(p).abs(),k) }).max_by(|x,y| x.0.total_cmp(&y.0)).unwrap();
-                    if off.0 > 0.5*tol { eprintln!("trim: face {fi} ({}) edge {} ({}) over {:?} from {:?} to {:?}: {:.2e} off the face at {}/64",f.surface.kind(),c.edge,cv.kind(),e.t,out.vertices()[e.v[0] as usize].p,out.vertices()[e.v[1] as usize].p,off.0,off.1) }
+                    if off.0 > 0.5*tol { eprintln!("trim: face {fi} ({}) edge {} ({}) over {:?} from {:?} to {:?}: {:.2e} off the face at {}/64",f.surface.kind(),c.edge,cv.kind(),e.t,out.vertices()[e.v[0].index()].p,out.vertices()[e.v[1].index()].p,off.0,off.1) }
                 }
             }
             }
@@ -857,7 +857,7 @@ pub fn planes_past(tool: &Brep,margin: f64) -> Result<Vec<Brep>,Unbuilt> {
         let mut ed = sheet_of(&slab,&|g| g.surface.implicit(o).abs() <= 1e-9*(1.+half) && matches!(g.surface,crate::geom::Surface::Plane(_))).edit();
         for fi in 0..ed.faces().len() {
             let m = ed.faces()[fi].outward(o).unwrap_or(n);
-            if crate::util::space::dot(m,n) < 0. { ed.flip_face(fi); }
+            if crate::util::space::dot(m,n) < 0. { ed.flip_face(crate::topo::FaceId::new(fi)); }
         }
         out.push(ed.finish());
     }

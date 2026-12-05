@@ -130,7 +130,7 @@ impl Sectioned {
             for l in &f.loops {
                 let mut last: Option<[f64;2]> = None;
                 for c in l {
-                    let e = &b.edges()[c.edge as usize];
+                    let e = &b.edges()[c.edge.index()];
                     for k in 0..=8 {
                         let s = k as f64/8.;
                         let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
@@ -149,7 +149,7 @@ impl Sectioned {
                     // a disc or a ring about the first line: its radii; else its line across every
                     // half-plane, the B-rep telling where it is the face
                     let mut radii: Vec<f64> = Vec::new();
-                    let circles = f.loops.iter().flatten().all(|c| match &b.edges()[c.edge as usize].curve {
+                    let circles = f.loops.iter().flatten().all(|c| match &b.edges()[c.edge.index()].curve {
                         EdgeCurve::Curve(Curve::Circle(cf,r)) if norm(cross(cf.z,axis)) <= 1e-9 && on_line(cf.o,origin) => { radii.push(*r); true }
                         _ => false,
                     });
@@ -194,7 +194,7 @@ impl Sectioned {
                     };
                     // its ends on the circles about its line its edges lie on, exactly: the span
                     // read off its loops' parameter curves is only as near as they are
-                    let rims: Vec<[f64;2]> = f.loops.iter().flatten().filter_map(|c| match &b.edges()[c.edge as usize].curve {
+                    let rims: Vec<[f64;2]> = f.loops.iter().flatten().filter_map(|c| match &b.edges()[c.edge.index()].curve {
                         EdgeCurve::Curve(Curve::Circle(cf,r)) if norm(cross(cf.z,line.1)) <= 1e-9 && on_line(cf.o,line.0) =>
                             Some([*r,dot(sub(cf.o,line.0),line.1)]),
                         _ => None,

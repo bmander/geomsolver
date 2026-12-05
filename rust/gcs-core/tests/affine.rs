@@ -86,7 +86,7 @@ fn every_kind_of_face_maps_to_its_image() {
                 let near = if matches!(of,Surface::Blend(..) | Surface::Family(..)) { 4.*gcs_core::brep::step::FIT*stretch }
                     else { 1e-9*m.size() };
                 for c in f.loops.iter().flatten() {
-                    let e = &m.edges()[c.edge as usize];
+                    let e = &m.edges()[c.edge.index()];
                     for k in 0..=8 {
                         let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/8.;
                         let uv = c.pcurve.at(t,e,&f.surface,m.vertices());

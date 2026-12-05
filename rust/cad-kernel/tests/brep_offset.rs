@@ -874,7 +874,7 @@ fn edges_chamfered_one_after_another_mitre_at_their_corners() {
 /// Face `fi`'s outward normal at the first vertex of its loops.
 fn outward_at_a_vertex(b: &Brep,fi: usize) -> V {
     let f = &b.faces()[fi];
-    let v = b.vertices()[b.edges()[f.loops[0][0].edge as usize].v[0] as usize].p;
+    let v = b.vertices()[b.edges()[f.loops[0][0].edge.index()].v[0].index()].p;
     f.outward(v).unwrap()
 }
 

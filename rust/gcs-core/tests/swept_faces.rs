@@ -28,7 +28,7 @@ fn inside(faces: &BodyFaces,fi: usize) -> (V,V) {
     let mut uv = [0.;2];
     let mut n = 0.;
     for c in uses {
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         for k in 0..8 {
             let t = e.t[0]+(e.t[1]-e.t[0])*(k as f64+0.5)/8.;
             let q = c.pcurve.at(t,e,&f.surface,b.vertices());

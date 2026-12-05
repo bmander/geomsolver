@@ -49,7 +49,7 @@ fn main() {
                     let c = std::time::Instant::now();
                     let a = cad_kernel::props::area(&b,f);
                     let net = match &f.surface { cad_kernel::geom::Surface::BSpline(_,n) => format!("net {}x{}",n.poles.len(),n.poles[0].len()),_ => String::new() };
-                    let spans: Vec<String> = f.loops.iter().flatten().map(|c| { let e = &b.edges()[c.edge as usize];
+                    let spans: Vec<String> = f.loops.iter().flatten().map(|c| { let e = &b[c.edge];
                         let k = match &e.curve { cad_kernel::topo::EdgeCurve::Curve(cad_kernel::geom::Curve::BSpline(s)) => s.poles.len(),_ => 0 };
                         let p = match &c.pcurve { cad_kernel::topo::Pcurve::Curve(c) => match &**c { cad_kernel::geom::Curve::BSpline(s) => format!("/{}",s.poles.len()),_ => "/c".into() },cad_kernel::topo::Pcurve::Inverse {..} => "/inv".into(),_ => "/l".into() };
                         format!("{k}{p}") }).collect();
@@ -61,7 +61,7 @@ fn main() {
                 let f = &b.faces()[fi];
                 println!("face {fi}: {:?} reversed {}",f.surface,f.reversed);
                 for l in &f.loops { for c in l {
-                    let e = &b.edges()[c.edge as usize];
+                    let e = &b[c.edge];
                     let uv = |t: f64| c.pcurve.at(t,e,&f.surface,b.vertices());
                     println!("  edge {} {} rev {}: uv {:?} .. {:?} mid {:?}; {:?}..{:?}",c.edge,e.curve.kind(),c.reversed,uv(e.t[0]),uv(e.t[1]),uv(0.5*(e.t[0]+e.t[1])),e.point(e.t[0],b.vertices()),e.point(e.t[1],b.vertices()));
                 } }

@@ -44,7 +44,7 @@ fn main() {
         let f = &s.faces()[fi];
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
         for c in f.loops.iter().flatten() {
-            let e = &s.edges()[c.edge as usize];
+            let e = &s.edges()[c.edge.index()];
             for j in 0..=64 { let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/64.,e,&f.surface,s.vertices());
                 for k in 0..2 { lo[k] = lo[k].min(uv[k]); hi[k] = hi[k].max(uv[k]); } }
         }
@@ -79,8 +79,8 @@ fn main() {
         let face = &s.faces()[f as usize];
         println!("face {f} ({}, {}): {tris} triangles, {dup} drawn again; loops {:?}",face.surface.kind(),face.name,face.loops.iter().map(Vec::len).collect::<Vec<_>>());
         for c in face.loops.iter().flatten() {
-            let e = &s.edges()[c.edge as usize];
-            println!("  edge {} reversed {} vertices {:?} {:?} {:?} over {:?}",c.edge,c.reversed,e.v,s.vertices()[e.v[0] as usize].p,s.vertices()[e.v[1] as usize].p,e.t);
+            let e = &s.edges()[c.edge.index()];
+            println!("  edge {} reversed {} vertices {:?} {:?} {:?} over {:?}",c.edge,c.reversed,e.v,s.vertices()[e.v[0].index()].p,s.vertices()[e.v[1].index()].p,e.t);
         }
     } }
 }

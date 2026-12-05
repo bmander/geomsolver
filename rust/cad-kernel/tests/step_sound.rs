@@ -14,7 +14,7 @@ use cad_kernel::offset::{shelled,Join,Side};
 use cad_kernel::step_read::context::Context;
 use cad_kernel::step_read::sound::{sound,Unsound,LOOSE};
 use cad_kernel::step_read::Why;
-use cad_kernel::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use cad_kernel::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
 use crate::brep::{block,poly};
 use std::f64::consts::{PI,TAU};
 
@@ -58,18 +58,18 @@ fn walls(b: &Brep) -> Vec<usize> { (0..b.faces().len()).filter(|&f| matches!(b.f
 /// them), carried by `m`: a hole's wall moved with its rims, a shell moved whole.
 fn carried(b: &Brep,faces: &[usize],m: &Rigid) -> Brep {
     let mut ed = b.clone().edit();
-    let mut edges: Vec<usize> = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten().map(|c| c.edge as usize)).collect();
+    let mut edges: Vec<usize> = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten().map(|c| c.edge.index())).collect();
     edges.sort_unstable();
     edges.dedup();
-    let mut vertices: Vec<usize> = edges.iter().flat_map(|&e| b.edges()[e].v.map(|v| v as usize)).collect();
+    let mut vertices: Vec<usize> = edges.iter().flat_map(|&e| b.edges()[e].v.map(|v| v.index())).collect();
     vertices.sort_unstable();
     vertices.dedup();
-    for &v in &vertices { ed.move_vertex(v as u32,m.point(b.vertices()[v].p)); }
-    for &e in &edges { if let EdgeCurve::Curve(c) = &b.edges()[e].curve { ed.set_edge_curve(e as u32,EdgeCurve::Curve(c.moved(m))); } }
+    for &v in &vertices { ed.move_vertex(VertexId::new(v),m.point(b.vertices()[v].p)); }
+    for &e in &edges { if let EdgeCurve::Curve(c) = &b.edges()[e].curve { ed.set_edge_curve(EdgeId::new(e),EdgeCurve::Curve(c.moved(m))); } }
     for &f in faces {
         let mut face = b.faces()[f].clone();
         face.surface = b.faces()[f].surface.moved(m);
-        ed.set_face(f,face);
+        ed.set_face(FaceId::new(f),face);
     }
     ed.finish()
 }
@@ -81,7 +81,7 @@ fn flipped(b: &Brep,faces: &[usize]) -> Brep {
         let mut face = b.faces()[f].clone();
         face.reversed = !face.reversed;
         face.loops = std::mem::take(&mut face.loops).into_iter().map(reverse_loop).collect();
-        ed.set_face(f,face);
+        ed.set_face(FaceId::new(f),face);
     }
     ed.finish()
 }
@@ -142,7 +142,7 @@ fn the_kernels_own_solids_are_sound() {
     is_sound("a bore's floor filled",&combined(&bored,&fill.piece,if fill.concave { Op::Union } else { Op::Cut },0.).unwrap());
     let side_names = ["front","right","back","left"];
     let mut boxed = block([0.;3],[10.,4.,6.]);
-    boxed.rename_faces(|i,n| if let Some(&s) = side_names.get(i) { *n = s.into() });
+    boxed.rename_faces(|i,n| if let Some(&s) = side_names.get(i.index()) { *n = s.into() });
     let rounded = [[5.,0.,6.],[5.,4.,6.]].iter().fold(boxed,|b,&at| {
         let round = cad_kernel::fillet::roll(&b,at,1.,cad_kernel::geom::tolerance(b.size())).unwrap();
         combined(&b,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap()
@@ -218,7 +218,7 @@ fn holes_crossing_outside_or_overlapping_are_refused() {
 /// (so its measured edge tolerance is `tol`).
 fn sheet(pts: &[V],tol: f64) -> Brep {
     let mut b = Brep::editor();
-    let vs: Vec<u32> = pts.iter().map(|&p| b.vertex([p[0],p[1],p[2]+tol])).collect();
+    let vs: Vec<VertexId> = pts.iter().map(|&p| b.vertex([p[0],p[1],p[2]+tol])).collect();
     let n = vs.len();
     let uses = (0..n).map(|i| {
         let (a,z) = (pts[i],pts[(i+1)%n]);
@@ -266,10 +266,10 @@ fn band(turns: f64,pitch: f64,width: f64) -> Brep {
     let mut b = Brep::editor();
     let (u,v) = (TAU*turns,pitch*turns);
     let at: [[f64;2];4] = [[0.,0.],[u,v],[u,v+width],[0.,width]];
-    let vs: Vec<u32> = at.iter().map(|p| b.vertex([2.*p[0].cos(),2.*p[0].sin(),p[1]])).collect();
+    let vs: Vec<VertexId> = at.iter().map(|p| b.vertex([2.*p[0].cos(),2.*p[0].sin(),p[1]])).collect();
     let uses = (0..4).map(|i| {
         let (a,z) = (at[i],at[(i+1)%4]);
-        let (p,q) = (b.vertices()[vs[i] as usize].p,b.vertices()[vs[(i+1)%4] as usize].p);
+        let (p,q) = (b[vs[i]].p,b[vs[(i+1)%4]].p);
         let d = cad_kernel::util::space::sub(q,p);
         let l = cad_kernel::util::space::norm(d).max(1e-9);
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%4]]);
@@ -294,7 +294,7 @@ fn a_band_wound_round_a_cylinder_overlaps_itself_only_where_its_turns_meet() {
 fn on_cylinder(at: &[[f64;2]],seam: bool) -> Brep {
     let mut b = Brep::editor();
     let n = at.len();
-    let vs: Vec<u32> = at.iter().map(|p| b.vertex([2.*p[0].cos(),2.*p[0].sin(),p[1]])).collect();
+    let vs: Vec<VertexId> = at.iter().map(|p| b.vertex([2.*p[0].cos(),2.*p[0].sin(),p[1]])).collect();
     let mut uses = Vec::new();
     for i in 0..n {
         let (a,z) = (at[i],at[(i+1)%n]);
@@ -303,7 +303,7 @@ fn on_cylinder(at: &[[f64;2]],seam: bool) -> Brep {
             uses.push(Coedge {edge:e,reversed:true,pcurve:Pcurve::Line {a:z,b:a}});
             continue
         }
-        let (p,q) = (b.vertices()[vs[i] as usize].p,b.vertices()[vs[(i+1)%n] as usize].p);
+        let (p,q) = (b[vs[i]].p,b[vs[(i+1)%n]].p);
         let d = cad_kernel::util::space::sub(q,p);
         let l = cad_kernel::util::space::norm(d).max(1e-9);
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%n]]);
@@ -384,8 +384,8 @@ fn a_use_swinging_round_a_pole_it_ends_at_is_read() {
         for (z,x,uses) in [(UP,[1.,0.,0.],vec![(ob,false),(e0,true),(oa,true)]),([1.,0.,0.],[0.,1.,0.],vec![(on,false),(e1,true),(ob,true)]),
             ([0.,1.,0.],[0.,0.,1.],vec![(oa,false),(e2,false),(on,true)])] {
             let s = Surface::Plane(Frame::new(o,z,x));
-            let l = uses.into_iter().map(|(e,r): (u32,bool)| {
-                let ed = &b.edges()[e as usize];
+            let l = uses.into_iter().map(|(e,r): (EdgeId,bool)| {
+                let ed = &b[e];
                 Coedge {edge:e,reversed:r,pcurve:Pcurve::Inverse {a:s.inverse(ed.point(ed.t[0],b.vertices())),b:s.inverse(ed.point(ed.t[1],b.vertices()))}}
             }).collect();
             b.face(Face {surface:s,reversed:true,loops:vec![l],name:String::new()});
@@ -495,7 +495,7 @@ fn tolerances_past_the_geometry_are_refused() {
         let mut ed = cube.clone().edit();
         let mut p = cube.vertices()[0].p;
         p[2] += d;
-        ed.move_vertex(0,p);
+        ed.move_vertex(VertexId(0),p);
         ed.measure_tolerances();
         ed.finish()
     };
@@ -505,12 +505,12 @@ fn tolerances_past_the_geometry_are_refused() {
     let u = sound(&off,&context()).unwrap_err();
     assert_eq!(u.why,Why::Unsound);
     let e = u.edge.unwrap();
-    assert!(cube.edges()[e].v.contains(&0),"{u:?}");
+    assert!(cube.edges()[e].v.contains(&VertexId(0)),"{u:?}");
     assert!(u.msg.contains("times the uncertainty the file states"),"{u:?}");
     // an edge's line moved off its two faces
     let mut ed = cube.clone().edit();
     let e = 3;
-    if let EdgeCurve::Curve(c) = &cube.edges()[e].curve { ed.set_edge_curve(e as u32,EdgeCurve::Curve(c.moved(&shift([0.,0.,2.*bar])))); }
+    if let EdgeCurve::Curve(c) = &cube.edges()[e].curve { ed.set_edge_curve(EdgeId::new(e),EdgeCurve::Curve(c.moved(&shift([0.,0.,2.*bar])))); }
     ed.measure_tolerances();
     let lifted = ed.finish();
     lifted.check(1e-7).unwrap();
@@ -521,18 +521,18 @@ fn tolerances_past_the_geometry_are_refused() {
     let short = prism(&Profile {names:vec![],origin:[0.;3],normal:UP,loops:vec![poly(&[[0.,0.,0.],[50.,0.,0.],[50.,30.,0.],[0.01,30.,0.],[0.,30.,0.]])]},0.,20.).unwrap();
     is_sound("a prism with a short edge",&short);
     let e = (0..short.edges().len()).find(|&e| {
-        let [a,z] = short.edges()[e].v.map(|v| short.vertices()[v as usize].p);
+        let [a,z] = short.edges()[e].v.map(|v| short.vertices()[v.index()].p);
         (cad_kernel::util::space::distance(a,z)-0.01).abs() < 1e-9
     }).unwrap();
     let mut ed = short.clone().edit();
-    if let EdgeCurve::Curve(c) = &short.edges()[e].curve { ed.set_edge_curve(e as u32,EdgeCurve::Curve(c.moved(&shift([0.,0.,0.6*0.01])))); }
+    if let EdgeCurve::Curve(c) = &short.edges()[e].curve { ed.set_edge_curve(EdgeId::new(e),EdgeCurve::Curve(c.moved(&shift([0.,0.,0.6*0.01])))); }
     ed.measure_tolerances();
     let thin = ed.finish();
     assert!(thin.edges()[e].tol() >= 0.59*0.01);
     sound(&thin,&context()).unwrap();
     let mut ed = short.clone().edit();
     for v in short.edges()[e].v {
-        let p = short.vertices()[v as usize].p;
+        let p = short.vertices()[v.index()].p;
         ed.record_vertex_merge(v,[p[0],p[1],p[2]+0.006]);
     }
     let near = ed.finish();
@@ -584,12 +584,12 @@ fn in_parameters(b: &Brep) -> Brep {
         let Surface::Plane(pf) = f.surface else { continue };
         let local = |d: V| [cad_kernel::util::space::dot(d,pf.x),cad_kernel::util::space::dot(d,pf.y),0.];
         for c in f.loops.iter_mut().flatten() {
-            let EdgeCurve::Curve(Curve::Circle(cf,r)) = b.edges()[c.edge as usize].curve else { continue };
+            let EdgeCurve::Curve(Curve::Circle(cf,r)) = b.edges()[c.edge.index()].curve else { continue };
             let o = local(cad_kernel::util::space::sub(cf.o,pf.o));
             let frame = Frame {o,x:local(cf.x),y:local(cf.y),z:[0.,0.,1.]};
             c.pcurve = Pcurve::Curve(std::sync::Arc::new(Curve::Circle(frame,r)));
         }
-        ed.set_face(fi,f);
+        ed.set_face(FaceId::new(fi),f);
     }
     ed.finish()
 }
@@ -663,7 +663,7 @@ fn a_face_turned_against_its_loops_is_refused() {
     let mut f2 = b.faces()[2].clone();
     f2.reversed = !f2.reversed;
     let mut ed = b.edit();
-    ed.set_face(2,f2);
+    ed.set_face(FaceId(2),f2);
     let b = ed.finish();
     refused(&b,Some(2),None,"its outer loop turns against the face's sense");
 }

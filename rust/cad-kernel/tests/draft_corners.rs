@@ -118,7 +118,7 @@ fn holds(what: &str,b: &Brep,want: f64,names: &[&str]) -> usize {
     for (ei,e) in b.edges().iter().enumerate() {
         let EdgeCurve::Curve(c @ Curve::BSpline(_)) = &e.curve else { continue };
         conics += 1;
-        let faces: Vec<&Surface> = b.faces().iter().filter(|f| f.loops.iter().flatten().any(|u| u.edge as usize == ei))
+        let faces: Vec<&Surface> = b.faces().iter().filter(|f| f.loops.iter().flatten().any(|u| u.edge.index() == ei))
             .map(|f| &f.surface).collect();
         assert_eq!(faces.len(),2,"{what}: a corner edge on {} faces",faces.len());
         for k in 0..=16 {

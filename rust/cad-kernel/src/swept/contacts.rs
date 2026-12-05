@@ -297,8 +297,8 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
     // from one face to the next — the coil spring's tube into its ball ends, 4.3e-5 apart at 1e-5,
     // two sheets' rails a hair apart along one path. Read along the edge itself, `g` with this face's
     // normal, the two faces' roots are one where they are tangent, and each its own across a crease
-    let edges_of: Vec<(u32,&crate::geom::Curve)> = tool.faces()[fi].loops.iter().flatten().filter_map(|co| match &tool.edges()[co.edge as usize].curve {
-        crate::topo::EdgeCurve::Curve(c) => Some((co.edge,c)),_ => None }).collect();
+    let edges_of: Vec<(u32,&crate::geom::Curve)> = tool.faces()[fi].loops.iter().flatten().filter_map(|co| match &tool.edges()[co.edge.index()].curve {
+        crate::topo::EdgeCurve::Curve(c) => Some((co.edge.raw(),c)),_ => None }).collect();
     let (periods,size) = (surface.periods(),tool.size());
     for p in pieces.iter_mut().filter(|p| !p.closed) {
         for end in 0..2 {
@@ -429,7 +429,7 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
     // whose side is in contact all round its rim on the plane through the axis) — but not along its
     // seam, which bounds it on both sides and has no fan (the cone spun about a line through it, whose
     // seam's generator is in contact)
-    let all: Vec<u32> = tool.faces()[fi].loops.iter().flatten().map(|c| c.edge).collect();
+    let all: Vec<u32> = tool.faces()[fi].loops.iter().flatten().map(|c| c.edge.raw()).collect();
     let edges: Vec<u32> = all.iter().copied().filter(|&e| all.iter().filter(|&&x| x == e).count() == 1).collect();
     let along = |x: V| edges.iter().any(|&e| !matches!(tool.edges()[e as usize].curve,crate::topo::EdgeCurve::Degenerate) && located.nearest(e,x).1 <= tol);
     split.retain(|p| { let m = p.points.len(); !(0..=4).all(|k| along(p.points[(k*(m-1))/4])) });
@@ -994,7 +994,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     let q1 = if closed { q0 } else if pole(1.) { p1 } else { b.vertex(image.point(1.)) };
     let ea = b.edge(EdgeCurve::Curve(a.clone()),[0.,1.],[p0,p1]);
     let eb = b.edge(EdgeCurve::Curve(image.clone()),[0.,1.],[q0,q1]);
-    let rail = |b: &mut crate::topo::Editor,t: f64,ends: [u32;2]| if pole(t) { b.edge(EdgeCurve::Degenerate,[0.,1.],ends) }
+    let rail = |b: &mut crate::topo::Editor,t: f64,ends: [crate::topo::VertexId;2]| if pole(t) { b.edge(EdgeCurve::Degenerate,[0.,1.],ends) }
         else { b.edge(EdgeCurve::Curve(Curve::Iso(blend.clone(),t)),[0.,1.],ends) };
     let line = |x: [f64;2],y: [f64;2]| Pcurve::Line {a:x,b:y};
     let mid = a.point(0.5);
@@ -1098,7 +1098,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
             let pole_on = |t: f64| { let (_,su,_) = s.d1(s.inverse(a.point(t))); norm_of(su) <= 1e-9*size };
             let mut l = vec![Coedge {edge:ea,reversed:false,pcurve:rim_on(&a,s0,s1)}];
             // the rail at the section's end, then the end rim back, then the rail at its start
-            let rail_on = |b: &mut crate::topo::Editor,t: f64,ends: [u32;2],[x,y]: [Uv;2]| -> Option<Coedge> {
+            let rail_on = |b: &mut crate::topo::Editor,t: f64,ends: [crate::topo::VertexId;2],[x,y]: [Uv;2]| -> Option<Coedge> {
                 if pole(t) {
                     if !pole_on(t) { return None }
                     // (at the pole's own `v`: read a hair inside a rim it stood that hair along the tube off)
@@ -1961,7 +1961,7 @@ pub fn sharp_edges(tool: &Brep) -> Result<Vec<(usize,[usize;2])>,V> {
     for (e,edge) in tool.edges().iter().enumerate() {
         if matches!(edge.curve,crate::topo::EdgeCurve::Degenerate) { continue }
         let [u1,u2] = uses[e][..] else { continue };
-        let (f1,f2) = (u1.face,u2.face);
+        let (f1,f2) = (u1.face.index(),u2.face.index());
         if f1 == f2 { continue }
         let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
         let (Some(n1),Some(n2)) = (tool.faces()[f1].outward(mid),tool.faces()[f2].outward(mid)) else { return Err(mid) };
@@ -2063,7 +2063,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
         if off[fi] { continue }
         match contact {
             Contact::Whole => {
-                let at = tool.faces()[fi].loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices()[tool.ends(c)[0] as usize].p);
+                let at = tool.faces()[fi].loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices()[tool.ends(c)[0].index()].p);
                 return Err(Unbuilt::Curved {at})
             }
             Contact::Pieces(pieces) => for p in pieces {

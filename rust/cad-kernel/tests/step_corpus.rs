@@ -203,8 +203,8 @@ fn faces_of(given: &[Given]) -> Vec<Face> {
         let u = g.context.uncertainty.unwrap_or(0.);
         b.faces().iter().enumerate().map(move |(k,f)| Face {entity: g.faces.get(k).copied().unwrap_or(0),
             kind: f.surface.kind(),area: area(b,f),
-            slack: f.loops.iter().flatten().map(|c| b.edges()[c.edge as usize].tol().max(u)*lengths[c.edge as usize]).sum(),
-            measured: f.loops.iter().flatten().map(|c| b.edges()[c.edge as usize].tol()*lengths[c.edge as usize]).sum()})
+            slack: f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol().max(u)*lengths[c.edge.index()]).sum(),
+            measured: f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol()*lengths[c.edge.index()]).sum()})
             .collect::<Vec<_>>()
     }).collect()
 }

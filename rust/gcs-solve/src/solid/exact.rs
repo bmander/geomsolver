@@ -33,7 +33,7 @@ impl Exact {
     pub(crate) fn halved(&self, by: &geom::Rigid) -> Brep {
         let mut brep = self.brep.moved(by);
         brep.rename_faces(|i, name| {
-            let (of, face) = &self.named[i];
+            let (of, face) = &self.named[i.index()];
             *name = name_under(of, face);
         });
         brep

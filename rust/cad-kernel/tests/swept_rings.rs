@@ -555,7 +555,7 @@ fn the_half_turns_stretches_are_sewn_across_its_cut_into_one_tube_a_contact_curv
     for piece in &pieces {
         for f in piece.faces() {
             for c in f.loops.iter().flatten() {
-                let e = &piece.edges()[c.edge as usize];
+                let e = &piece.edges()[c.edge.index()];
                 let cad_kernel::topo::Pcurve::Curve(_) = &c.pcurve else { continue };
                 chords += 1;
                 for j in 0..=64 {
@@ -576,7 +576,7 @@ fn the_half_turns_stretches_are_sewn_across_its_cut_into_one_tube_a_contact_curv
     let uses = sewn.uses();
     for (i,e) in sewn.edges().iter().enumerate() {
         let u = uses[i][0];
-        let f = &sewn.faces()[u.face];
+        let f = &sewn[u.face];
         let uv = f.loops[u.lp][u.at].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices());
         if across(uv).is_none() { continue }
         assert_eq!(uses[i].len(),2,"row edge {i} bounds {} faces",uses[i].len());
@@ -655,7 +655,7 @@ fn the_full_turns_tube_is_holed_where_the_end_torus_crosses_it() {
                 holes += 1;
                 let mut on_torus = 0;
                 for c in l {
-                    let e = &b.edges()[c.edge as usize];
+                    let e = &b.edges()[c.edge.index()];
                     let xs: Vec<[f64;3]> = (0..=8).map(|k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,b.vertices())).collect();
                     if xs.iter().all(|&x| ring.signed(end.point(x)).0.abs() <= tol) { on_torus += 1; continue }
                     for &x in &xs[1..8] {

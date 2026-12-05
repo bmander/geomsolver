@@ -117,7 +117,7 @@ fn the_blank_is_held_to_its_own_faces() {
             let size = closed.heel;
             for (f, (_, name)) in x.brep.faces().iter().zip(&x.named) {
                 for c in f.loops.iter().flatten() {
-                    let edge = &x.brep.edges()[c.edge as usize];
+                    let edge = &x.brep.edges()[c.edge.index()];
                     for k in 0..=8 {
                         let t = edge.t[0] + (edge.t[1] - edge.t[0]) * k as f64 / 8.0;
                         let p = add(scale(edge.point(t, x.brep.vertices()), 1.0 / x.mm), x.origin);

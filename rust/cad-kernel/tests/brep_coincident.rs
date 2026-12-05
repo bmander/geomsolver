@@ -38,7 +38,7 @@ fn built(a: &Brep,b: &Brep,op: Op,what: &str) -> Brep {
     let reach = cad_kernel::tolerant::ON_CURVE*tol;
     for (fi,f) in out.faces().iter().enumerate() {
         for c in f.loops.iter().flatten() {
-            let e = &out.edges()[c.edge as usize];
+            let e = &out.edges()[c.edge.index()];
             for k in 0..=8 {
                 let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,out.vertices());
                 let off = cad_kernel::util::space::distance(f.surface.point(f.surface.inverse(p)),p);

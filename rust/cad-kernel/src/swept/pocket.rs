@@ -181,7 +181,7 @@ impl Pocket {
         let (hole,outline) = if b.loop_area(face,first).abs() <= b.loop_area(face,second).abs() { (first,second) } else { (second,first) };
         let mut pieces: Vec<(Curve,[f64;2])> = Vec::new();
         for c in hole {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let EdgeCurve::Curve(curve) = &e.curve else { return None };
             pieces.push((curve.clone(),if c.reversed { [e.t[1],e.t[0]] } else { e.t }));
         }
@@ -193,13 +193,13 @@ impl Pocket {
         };
         let whole = one.then(|| pieces.iter().fold([f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],(_,[a,b])| [lo.min(a.min(*b)),hi.max(a.max(*b))]));
         // the cap's plane in model units, its page its own coordinates
-        let o = b.vertices()[b.edges()[hole[0].edge as usize].v[0] as usize].p.map(|x| x/mm);
+        let o = b.vertices()[b.edges()[hole[0].edge.index()].v[0].index()].p.map(|x| x/mm);
         // (laid as the curve's own frame is where it is a point's path, so the page turns as the
         // drawing's did; else square to the caps)
         let (x,y) = pieces.iter().find_map(|(c,_)| match c { Curve::Trochoid(t) => Some((t.frame.x,t.frame.y)),_ => None })
             .unwrap_or_else(|| crate::util::space::across(n));
         let view = super::planar::View {o,cols:[x,y],at:[-dot(x,o),-dot(y,o)],rows:[x,y]};
-        let height = |fi: usize| dot(b.vertices()[b.edges()[b.faces()[fi].loops[0][0].edge as usize].v[0] as usize].p,n)/mm;
+        let height = |fi: usize| dot(b.vertices()[b.edges()[b.faces()[fi].loops[0][0].edge.index()].v[0].index()].p,n)/mm;
         let (h0,h1) = (height(c0),height(c1));
         let span = [h0.min(h1),h0.max(h1)];
         // a loop's material in the cap's plane: its chords, its edges sampled finely as it walks them
@@ -209,7 +209,7 @@ impl Pocket {
         let region = |l: &Vec<crate::topo::Coedge>| -> (f64,Loops) {
             let mut edges = Vec::new();
             for c in l {
-                let e = &b.edges()[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 let [t0,t1] = if c.reversed { [e.t[1],e.t[0]] } else { e.t };
                 let ends = [page(e.point(t0,b.vertices())),page(e.point(t1,b.vertices()))];
                 match &e.curve {
@@ -233,8 +233,8 @@ impl Pocket {
         let scale = scale.max(1e-300);
         // the stock's and the pocket's names: the outline's walls' solid and the hole's
         let uses = b.uses();
-        let wall = |l: &Vec<crate::topo::Coedge>| l.iter().find_map(|c| uses[c.edge as usize].iter().map(|u| u.face)
-            .find(|&g| g != c0 && g != c1).map(|g| named_parts(&b.faces()[g].name).0.to_string())).unwrap_or_default();
+        let wall = |l: &Vec<crate::topo::Coedge>| l.iter().find_map(|c| uses[c.edge.index()].iter().map(|u| u.face)
+            .find(|&g| g.index() != c0 && g.index() != c1).map(|g| named_parts(&b[g].name).0.to_string())).unwrap_or_default();
         let names = [wall(outline),wall(hole)];
         let roll_of = whole.unwrap_or([0.,pieces.len() as f64]);
         let source = Hole {pieces,whole:whole.is_some(),view,mm};

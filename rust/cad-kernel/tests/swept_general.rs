@@ -517,7 +517,7 @@ fn read_crossing(c: &cad_kernel::geom::Curve,walls: &[cad_kernel::geom::Surface;
         let out_of = |i: usize,q: [f64;3]| -> Option<(f64,u32)> {
             let (located,faces) = located[i].as_ref()?;
             let b = cands[i]?;
-            let (edge,e) = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge,q).1,u.edge))
+            let (edge,e) = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge.raw(),q).1,u.edge.raw()))
                 .min_by(|a,b| a.0.total_cmp(&b.0))?;
             Some((if wall_place(located,faces,q) != Place::Out { -edge } else { edge },e))
         };
@@ -883,8 +883,8 @@ fn the_hypoid_fans_crossings_read() {
             let at = |p: [f64;3]| walls[0].foot_from(p,walls[0].inverse(p)).unwrap_or([f64::NAN;2]);
             for f in (0..b.faces().len()).filter(|&f| b.faces()[f].surface == walls[0]) {
                 for u in b.faces()[f].loops.iter().flatten() {
-                    let e = &b.edges()[u.edge as usize];
-                    let [p0,p1] = e.v.map(|v| b.vertices()[v as usize].p);
+                    let e = &b.edges()[u.edge.index()];
+                    let [p0,p1] = e.v.map(|v| b.vertices()[v.index()].p);
                     let gap = cad_kernel::util::space::distance(p0,q).min(cad_kernel::util::space::distance(p1,q));
                     if gap > near { continue }
                     println!("  fan's face {f} ({}) edge {}: {:?} from {p0:?} (u, s) {:?} to {p1:?} {:?}",b.faces()[f].name,u.edge,
@@ -1048,13 +1048,13 @@ fn the_exact_meeting_beside_a_corner_read() {
         let br = [a,b][w];
         let mut seen = std::collections::BTreeSet::new();
         for &f in &faces[w] { for u in br.faces()[f].loops.iter().flatten() {
-            let e = &br.edges()[u.edge as usize];
-            let ends = e.v.map(|v| br.vertices()[v as usize].p);
+            let e = &br.edges()[u.edge.index()];
+            let ends = e.v.map(|v| br.vertices()[v.index()].p);
             if !ends.iter().any(|&p| distance(p,q) <= 4.*tol) || !seen.insert(u.edge) { continue }
             let far = if distance(ends[0],q) <= distance(ends[1],q) { ends[1] } else { ends[0] };
             let name = format!("{}{}",["F","W"][w],edges.iter().filter(|x| x.0 == w).count());
             println!("{name}: {} edge {} of face {} ({}), on to {far:?}, {:.3e} long",["the fan's","the flank's"][w],e.curve.kind(),f,br.faces()[f].name,distance(far,q));
-            edges.push((w,u.edge,name));
+            edges.push((w,u.edge.raw(),name));
         } }
     }
     let place = |w: usize,p: [f64;3]| -> Place { wall_place(&located[w],&faces[w],p) };
@@ -1117,8 +1117,8 @@ fn the_exact_meeting_beside_a_corner_read() {
         let near: String = (0..2).map(|w| {
             let (br,p) = ([a,b][w],[m,mb][w]);
             let Some((d,f,u,t)) = faces[w].iter().flat_map(|&f| br.faces()[f].loops.iter().flatten().map(move |u| (f,u)))
-                .map(|(f,u)| { let (t,d) = located[w].nearest(u.edge,p); (d,f,u,t) }).min_by(|x,y| x.0.total_cmp(&y.0)) else { return String::new() };
-            let e = &br.edges()[u.edge as usize];
+                .map(|(f,u)| { let (t,d) = located[w].nearest(u.edge.raw(),p); (d,f,u,t) }).min_by(|x,y| x.0.total_cmp(&y.0)) else { return String::new() };
+            let e = &br.edges()[u.edge.index()];
             let hint = u.pcurve.at(t,e,&br.faces()[f].surface,br.vertices());
             let raw = walls[w].inverse_near(p,hint);
             let (_,su,sv) = walls[w].d1(raw);
@@ -1161,10 +1161,10 @@ fn the_hypoid_cut_beside_its_corners_read() {
         println!("beside {q:?}:");
         for (i,x) in cut.vertices().iter().enumerate() { if distance(x.p,q) <= near { println!("  vertex {i} {:?} {:.3e} from it",x.p,distance(x.p,q)) } }
         for (i,e) in cut.edges().iter().enumerate() {
-            let [p0,p1] = e.v.map(|v| cut.vertices()[v as usize].p);
+            let [p0,p1] = e.v.map(|v| cut.vertices()[v.index()].p);
             let mid = match &e.curve { cad_kernel::topo::EdgeCurve::Curve(c) => c.point(0.5*(e.t[0]+e.t[1])),_ => p0 };
             if [p0,p1,mid].iter().all(|&p| distance(p,q) > near) { continue }
-            let faces: Vec<String> = cut.faces().iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|u| u.edge as usize == i))
+            let faces: Vec<String> = cut.faces().iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|u| u.edge.index() == i))
                 .map(|(k,f)| format!("{k} {} ({})",f.name,f.surface.kind())).collect();
             println!("  edge {i} {} v{}..v{} ({:.3e}, {:.3e} from it): {}",e.curve.kind(),e.v[0],e.v[1],distance(p0,q),distance(p1,q),faces.join("; "));
         }

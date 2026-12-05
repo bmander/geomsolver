@@ -174,7 +174,7 @@ impl Exact {
             let mut t = c.inverse(q);
             if let Some(period) = c.period() { while t < e.t[0] { t += period; } }
             let foot = c.point(t.clamp(e.t[0],e.t[1]));
-            let Some(face) = b.faces().iter().position(|f| f.loops.iter().flatten().any(|u| u.edge as usize == ei)) else { continue };
+            let Some(face) = b.faces().iter().position(|f| f.loops.iter().flatten().any(|u| u.edge.index() == ei)) else { continue };
             let d = distance(q,foot);
             keep(d,face,foot,crate::space::normalised(sub(q,foot)).unwrap_or([0.;3]));
         }

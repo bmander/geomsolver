@@ -159,7 +159,7 @@ fn a_rational_net_cut_is_the_same_surface() {
         let b = sheet(cut).unwrap();
         let f = &b.faces()[0];
         for c in &f.loops[0] {
-            let e = &b.edges()[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             for k in 0..=10 {
                 let x = e.t[0]+(e.t[1]-e.t[0])*k as f64/10.;
                 near(f.surface.point(c.pcurve.at(x,e,&f.surface,b.vertices())),e.point(x,b.vertices()),1e-12,"a sheet's edge");

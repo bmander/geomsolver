@@ -247,7 +247,7 @@ fn exactly(b: &Brep,boundary: &[V]) -> Option<Vec<(crate::geom::Surface,f64)>> {
     for f in b.faces() {
         if !matches!(f.surface,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) { return None }
         // the sign that reads the face's outward side positive, at a point of the face
-        let p = f.loops.iter().flatten().next().map(|c| { let e = &b.edges()[c.edge as usize]; e.point(0.5*(e.t[0]+e.t[1]),b.vertices()) })?;
+        let p = f.loops.iter().flatten().next().map(|c| { let e = &b.edges()[c.edge.index()]; e.point(0.5*(e.t[0]+e.t[1]),b.vertices()) })?;
         let n = f.outward(p)?;
         let g = f.surface.gradient(p);
         let sign = if crate::util::space::dot(n,g) < 0. { -1. } else { 1. };

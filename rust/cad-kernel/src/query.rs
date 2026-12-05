@@ -6,7 +6,7 @@ use crate::{KernelError,Kind,Witness};
 use crate::util::fmath::Det;
 use super::geom::{curve_domain,Curve,Surface,Uv,V};
 use super::nurbs::{blossom,net_index};
-use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,Face};
+use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,EdgeId,Face,FaceId,ShellId,VertexId};
 use super::plane2::{chord,Chord,Touch};
 use crate::util::isolate::GaveUp;
 use crate::util::interval::{Iv,Num};
@@ -2251,7 +2251,7 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
     };
     let (mut ulo,mut uhi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
     for l in &f.loops { for c in l {
-        let e = &b.edges()[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         let mut last = None;
         for j in 0..=16 {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/16.;
@@ -2283,7 +2283,7 @@ pub(crate) fn edge_box(b: &Brep,e: usize,size: f64) -> ([f64;3],[f64;3]) {
     let edge = &b.edges()[e];
     let (lo,hi) = match &edge.curve {
         EdgeCurve::Curve(c) => c.bounds(edge.t),
-        EdgeCurve::Degenerate => { let p = b.vertices()[edge.v[0] as usize].p; (p,p) }
+        EdgeCurve::Degenerate => { let p = b.vertices()[edge.v[0].index()].p; (p,p) }
     };
     let pad = edge.tol()+1e-9*size.max(1.);
     (lo.map(|x| x-pad),hi.map(|x| x+pad))
@@ -2500,7 +2500,7 @@ pub struct Located<'a> {
     /// Each face's box in space (`face_box`).
     space: Vec<([f64;3],[f64;3])>,
     /// Each face's seams (`Face::seams`), which bound nothing.
-    seams: Vec<std::collections::BTreeSet<u32>>,
+    seams: Vec<std::collections::BTreeSet<EdgeId>>,
     /// Each edge's box in space (`edge_box`).
     edge_space: Vec<([f64;3],[f64;3])>,
     /// The solid's size (`Brep::size`), read once.
@@ -2586,7 +2586,7 @@ impl<'a> Located<'a> {
         self.drawn[fi].get_or_init(|| {
             let (b,f) = (&*self.b,&self.b.faces()[fi]);
             let outline = Outline::of(&f.surface,self.coarse/8.,f.loops.iter().map(|l| l.iter().map(|c| {
-                let e = &b.edges()[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 move |s: f64,_: Uv| {
                     let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
                     (c.pcurve.at(t,e,&f.surface,b.vertices()),e.point(t,b.vertices()))
@@ -2718,7 +2718,7 @@ impl<'a> Located<'a> {
     /// The point of an edge nearest `p`: its parameter and distance.
     pub fn nearest(&self,e: u32,p: V) -> (f64,f64) {
         let e = &self.b.edges()[e as usize];
-        nearest_on(&e.curve,e.t,self.b.vertices()[e.v[0] as usize].p,p)
+        nearest_on(&e.curve,e.t,self.b.vertices()[e.v[0].index()].p,p)
     }
 
     /// **Whether face `fi` holds `p`, a point of a surface the same as the face's** (`ssi::same`):
@@ -2737,7 +2737,7 @@ impl<'a> Located<'a> {
     pub fn face_clear(&self,fi: usize,p: V,r: f64) -> bool {
         let f: &Face = &self.b.faces()[fi];
         let Some(reach) = super::ssi::disc_reach(&f.surface,p,r) else { return false };
-        f.loops.iter().flatten().all(|c| self.edge_gap(c.edge,p) > reach) && self.face_place(fi,p) == Place::Out
+        f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),p) > reach) && self.face_place(fi,p) == Place::Out
     }
 
     /// Where a point of face `fi`'s surface stands against the face: `On` within `tol` of its
@@ -2755,7 +2755,7 @@ impl<'a> Located<'a> {
         // read from the parameters in hand and held to the surface's own foot read cold before
         // refused (`foot`, which reads it wherever Newton's from those parameters is off)
         let past = |uv: Uv| f.surface.bounded() && distance(f.surface.point(uv),p) > self.tol.max(1e-9*(1.+norm(p)));
-        if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge,p) > near) {
+        if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),p) > near) {
             let uv = self.uv(fi,p);
             if past(uv) { return Place::Out }
             let winding = self.drawn(fi).0.winding(uv);
@@ -2767,10 +2767,10 @@ impl<'a> Located<'a> {
         // (whether a degenerate edge, a pole or an apex, is within the near-edge reading's reach)
         let mut pole = false;
         for l in &f.loops { for c in l {
-            let (t,d) = self.nearest(c.edge,p);
+            let (t,d) = self.nearest(c.edge.raw(),p);
             if !self.seams[fi].contains(&c.edge) { boundary = boundary.min(d); }
             if closest.is_none_or(|(best,_,_)| d < best) { closest = Some((d,c,t)); }
-            pole |= d <= near && matches!(self.b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate);
+            pole |= d <= near && matches!(self.b.edges()[c.edge.index()].curve,EdgeCurve::Degenerate);
         } }
         let Some((d,c,t)) = closest else { return Place::Out };
         if boundary <= self.tol { return Place::On }
@@ -2778,7 +2778,7 @@ impl<'a> Located<'a> {
         let uv = self.uv(fi,p);
         // (past the rim, however near its edge)
         if past(uv) { return Place::Out }
-        let e = &self.b.edges()[c.edge as usize];
+        let e = &self.b.edges()[c.edge.index()];
         // near a pole or an apex, a degenerate edge, every edge of the face meets in space, so the
         // nearest there need be no nearest in the face's parameters: a point of a cone's other nappe
         // just past its apex was read beside its seam and in the face (#721 G5). There the
@@ -3035,14 +3035,14 @@ fn triangle_distance2(p: V,t: &[V;3]) -> f64 {
 /// the order of their first faces; whether each faces out (a lump) or in (a void); and the shell
 /// nearest about each, where one is — a void's the lump it lies in, a lump's the void it lies in.
 #[derive(Clone,Debug)]
-pub struct Nesting { pub shells: Vec<Vec<usize>>,pub outward: Vec<bool>,pub about: Vec<Option<usize>> }
+pub struct Nesting { pub shells: Vec<Vec<FaceId>>,pub outward: Vec<bool>,pub about: Vec<Option<usize>> }
 
 impl Nesting {
     /// Convert this verified nesting into certified [`topo::Shell`] and [`topo::Lump`] tables.
     pub fn into_shells_lumps(self) -> (Vec<crate::topo::Shell>,Vec<crate::topo::Lump>) {
         let lumps = (0..self.shells.len()).filter(|&x| self.outward[x]).map(|x| crate::topo::Lump {
-            outer:x,
-            voids:(0..self.shells.len()).filter(|&y| !self.outward[y] && self.about[y] == Some(x)).collect(),
+            outer:ShellId::new(x),
+            voids:(0..self.shells.len()).filter(|&y| !self.outward[y] && self.about[y] == Some(x)).map(ShellId::new).collect(),
         }).collect();
         let shells = self.shells.into_iter().zip(self.outward)
             .map(|(faces,outward)| crate::topo::Shell {faces,outward}).collect();
@@ -3055,7 +3055,7 @@ impl Nesting {
 pub struct NestingError { pub open: bool,pub face: Option<usize>,pub msg: String }
 
 impl NestingError {
-    fn face(fi: usize,msg: String) -> NestingError { NestingError {open:false,face:Some(fi),msg} }
+    fn face(fi: FaceId,msg: String) -> NestingError { NestingError {open:false,face:Some(fi.index()),msg} }
 }
 
 impl From<NestingError> for KernelError {
@@ -3069,7 +3069,7 @@ impl From<NestingError> for KernelError {
 /// The nesting of `b`'s shells (`Nesting`), `shells` its faces' components (`Brep::connected_shells`),
 /// each judged by outward/inward facing and enclosure: refused where a shell faces neither way, a
 /// void lies outside every lump or inside another void, a lump inside a lump, or two shells cross.
-pub fn nesting(b: &Brep,shells: Vec<Vec<usize>>) -> Result<Nesting,NestingError> {
+pub fn nesting(b: &Brep,shells: Vec<Vec<FaceId>>) -> Result<Nesting,NestingError> {
     if b.faces().is_empty() {
         return Err(NestingError {open:true,face:None,msg:"the boundary has no faces: it bounds nothing".into()})
     }
@@ -3108,8 +3108,8 @@ pub(crate) fn certify_shells(b: Brep) -> Brep {
 /// way, out or in (`facing`); the outward ones (lumps) and the inward ones (voids) nested so that
 /// the shell nearest about each is of the other sense — a lump inside nothing or inside a void, a
 /// void inside a lump — and no two crossing.
-pub(crate) fn nesting_with(b: &Brep,shells: Vec<Vec<usize>>,size: f64,floor: f64) -> Result<Nesting,NestingError> {
-    let tol_of = |s: &[usize]| s.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()).map(|c| b.edges()[c.edge as usize].tol()).fold(floor,f64::max);
+pub(crate) fn nesting_with(b: &Brep,shells: Vec<Vec<FaceId>>,size: f64,floor: f64) -> Result<Nesting,NestingError> {
+    let tol_of = |s: &[FaceId]| s.iter().flat_map(|&f| b[f].loops.iter().flatten()).map(|c| b[c.edge].tol()).fold(floor,f64::max);
     // each shell alone, and where a point stands against it
     let parts: Vec<Brep> = if shells.len() == 1 { Vec::new() } else {
         shells.iter().map(|s| b.sub(s)).collect()
@@ -3121,21 +3121,21 @@ pub(crate) fn nesting_with(b: &Brep,shells: Vec<Vec<usize>>,size: f64,floor: f64
         return Err(NestingError::face(shells[0][0],format!("the shell of face {} is inside out: a point just outside each face it is read at lies inside it",shells[0][0])))
     }
     if shells.len() == 1 { return Ok(Nesting {shells,outward,about:vec![None]}) }
-    let vertices_of = |k: usize| -> Vec<u32> {
-        let mut vs: Vec<u32> = shells[k].iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()).flat_map(|c| b.edges()[c.edge as usize].v).collect();
+    let vertices_of = |k: usize| -> Vec<VertexId> {
+        let mut vs: Vec<VertexId> = shells[k].iter().flat_map(|&f| b[f].loops.iter().flatten()).flat_map(|c| b[c.edge].v).collect();
         vs.sort_unstable();
         vs.dedup();
         vs
     };
     let boxes: Vec<crate::geom::Box3> = shells.iter().map(|s| {
         let mut bx = crate::geom::EMPTY;
-        for &fi in s { crate::geom::widen(&mut bx,face_box(b,fi)); }
+        for &fi in s { crate::geom::widen(&mut bx,face_box(b,fi.index())); }
         bx
     }).collect();
     let grow = |k: usize| tol_of(&shells[k]).max(floor);
     let within = |x: usize,y: usize| { let g = grow(y); (0..3).all(|i| boxes[x].0[i] >= boxes[y].0[i]-g && boxes[x].1[i] <= boxes[y].1[i]+g) };
     let meet = |x: usize,y: usize| { let g = grow(x)+grow(y); (0..3).all(|i| boxes[x].0[i] <= boxes[y].1[i]+g && boxes[y].0[i] <= boxes[x].1[i]+g) };
-    let vs: Vec<Vec<u32>> = (0..shells.len()).map(vertices_of).collect();
+    let vs: Vec<Vec<VertexId>> = (0..shells.len()).map(vertices_of).collect();
     // `inside[x]`: the shells `x` lies inside
     let mut inside: Vec<Vec<usize>> = vec![Vec::new();shells.len()];
     for y in 0..shells.len() {
@@ -3144,7 +3144,7 @@ pub(crate) fn nesting_with(b: &Brep,shells: Vec<Vec<usize>>,size: f64,floor: f64
             // (a pinch) on it; read alike, or the two cross
             let mut read: Option<Place> = None;
             for &v in vs[x].iter().filter(|v| vs[y].binary_search(v).is_err()).take(16) {
-                let at = located[y].solid_place(b.vertices()[v as usize].p);
+                let at = located[y].solid_place(b[v].p);
                 if at == Place::On { continue }
                 match read {
                     None => read = Some(at),
@@ -3186,27 +3186,27 @@ pub(crate) fn nesting_with(b: &Brep,shells: Vec<Vec<usize>>,size: f64,floor: f64
 /// three read alike and none against) along the face's outward normal, from a point of the face
 /// beside the middle of the edge, located against the shell alone: outside, the shell faces out
 /// (a lump); inside, in (a void, or a boundary inside out).
-fn facing(b: &Brep,shell: &[usize],located: &Located,tau: f64,size: f64,floor: f64) -> Result<bool,NestingError> {
+fn facing(b: &Brep,shell: &[FaceId],located: &Located,tau: f64,size: f64,floor: f64) -> Result<bool,NestingError> {
     use crate::topo::Coedge;
     use crate::util::space::cross;
-    let mut picks: Vec<(f64,usize)> = shell.iter().map(|&fi| { let (lo,hi) = face_box(b,fi); (distance(lo,hi),fi) }).collect();
+    let mut picks: Vec<(f64,FaceId)> = shell.iter().map(|&fi| { let (lo,hi) = face_box(b,fi.index()); (distance(lo,hi),fi) }).collect();
     picks.sort_by(|a,b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let (mut out,mut inward) = (0,0);
-    let probes: Vec<(usize,&Coedge)> = picks.iter().take(7).flat_map(|&(_,fi)| {
-        let f = &b.faces()[fi];
-        let uses = |e: u32| f.loops.iter().flatten().filter(|c| c.edge == e).count();
-        let mut cs: Vec<(f64,&Coedge)> = f.loops.iter().flatten().filter(|c| !matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate) && uses(c.edge) == 1)
-            .map(|c| { let e = &b.edges()[c.edge as usize]; (distance(e.point(e.t[0],b.vertices()),e.point((e.t[0]+e.t[1])/2.,b.vertices())),c) }).collect();
+    let probes: Vec<(FaceId,&Coedge)> = picks.iter().take(7).flat_map(|&(_,fi)| {
+        let f = &b[fi];
+        let uses = |e: EdgeId| f.loops.iter().flatten().filter(|c| c.edge == e).count();
+        let mut cs: Vec<(f64,&Coedge)> = f.loops.iter().flatten().filter(|c| !matches!(b[c.edge].curve,EdgeCurve::Degenerate) && uses(c.edge) == 1)
+            .map(|c| { let e = &b[c.edge]; (distance(e.point(e.t[0],b.vertices()),e.point((e.t[0]+e.t[1])/2.,b.vertices())),c) }).collect();
         cs.sort_by(|x,y| y.0.total_cmp(&x.0));
         cs.into_iter().take(2).map(move |(_,c)| (fi,c))
     }).collect();
-    let probes: Vec<(usize,&Coedge)> = if !probes.is_empty() { probes } else {
-        picks.iter().take(7).flat_map(|&(_,fi)| b.faces()[fi].loops.iter().flatten().filter(|c| !matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate)).take(2).map(move |c| (fi,c))).collect()
+    let probes: Vec<(FaceId,&Coedge)> = if !probes.is_empty() { probes } else {
+        picks.iter().take(7).flat_map(|&(_,fi)| b[fi].loops.iter().flatten().filter(|c| !matches!(b[c.edge].curve,EdgeCurve::Degenerate)).take(2).map(move |c| (fi,c))).collect()
     };
     for (fi,c) in probes {
         if (out >= 3 || inward >= 3) && out.min(inward) == 0 { break }
-        let f = &b.faces()[fi];
-        let e = &b.edges()[c.edge as usize];
+        let f = &b[fi];
+        let e = &b[c.edge];
         let (tm,dt) = ((e.t[0]+e.t[1])/2.,(e.t[1]-e.t[0])*1e-4);
         let at = |t: f64| c.pcurve.at(t,e,&f.surface,b.vertices());
         let (uv,a,z) = (at(tm),at(tm-dt),at(tm+dt));
@@ -3239,7 +3239,7 @@ fn facing(b: &Brep,shell: &[usize],located: &Located,tau: f64,size: f64,floor: f
     if out > inward { return Ok(true) }
     if inward > out { return Ok(false) }
     let f = shell[0];
-    let volume: f64 = shell.iter().map(|&fi| crate::props::terms(b,fi).iter().flatten().map(|t| t.0+t.1).sum::<f64>()).sum::<f64>()/3.;
+    let volume: f64 = shell.iter().map(|&fi| crate::props::terms(b,fi.index()).iter().flatten().map(|t| t.0+t.1).sum::<f64>()).sum::<f64>()/3.;
     if !(volume.abs() > floor*size.powi(2)) {
         return Err(NestingError::face(f,format!("the shell of face {f} bounds no volume ({volume:e} mm³)")))
     }

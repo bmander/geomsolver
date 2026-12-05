@@ -10,7 +10,7 @@ use cad_kernel::props::{area, volume};
 use cad_kernel::step::{write, Fit};
 use cad_kernel::step_check::{verify, Solid};
 use cad_kernel::step_read::{read, Refusal, Why};
-use cad_kernel::topo::{Brep, EdgeCurve};
+use cad_kernel::topo::{Brep, EdgeCurve, FaceId};
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 use std::sync::Arc;
 
@@ -370,7 +370,7 @@ fn the_value_a_use_arrives_at_a_pole_along_weighs_nothing() {
         let mut f = b.faces()[fi].clone();
         let mut changed = false;
         for c in f.loops.iter_mut().flatten() {
-            if !matches!(b.edges()[c.edge as usize].curve, EdgeCurve::Degenerate) { continue }
+            if !matches!(b.edges()[c.edge.index()].curve, EdgeCurve::Degenerate) { continue }
             let Pcurve::Line { a, b: z } = c.pcurve else { continue };
             let k = if (a[0] - z[0]).abs() > (a[1] - z[1]).abs() { 0 } else { 1 };
             let mut z = z;
@@ -379,7 +379,7 @@ fn the_value_a_use_arrives_at_a_pole_along_weighs_nothing() {
             jumps += 1;
             changed = true;
         }
-        if changed { ed.set_face(fi, f); }
+        if changed { ed.set_face(FaceId::new(fi), f); }
     }
     let moved = ed.finish();
     assert!(jumps > 0, "a ball with no pole edge");
@@ -456,10 +456,10 @@ fn a_spheres_curve_a_turn_off_in_v_reads_where_the_face_is() {
 #[test]
 fn an_edges_feet_off_its_face_run_at_their_own_rate() {
     use cad_kernel::geom::{Frame, Surface};
-    use cad_kernel::topo::{Edge, Pcurve, Vertex};
+    use cad_kernel::topo::{Edge, Pcurve, Vertex, VertexId};
     let sphere = Surface::Sphere(Frame::new([0.; 3], [0., 0., 1.], [1., 0., 0.]), 5.);
     let circle = Curve::Circle(Frame::new([0.3, -0.2, 2.], [0.1, 0.2, 1.], [1., 0., -0.1]), 4.9);
-    let edge = Edge::new(EdgeCurve::Curve(circle.clone()), [0.2, 2.9], [0, 1]);
+    let edge = Edge::new(EdgeCurve::Curve(circle.clone()), [0.2, 2.9], [VertexId(0), VertexId(1)]);
     let vs = [Vertex::new(circle.point(0.2)), Vertex::new(circle.point(2.9))];
     let (a, z) = (sphere.inverse(circle.point(0.2)), sphere.inverse(circle.point(2.9)));
     let pc = Pcurve::Inverse { a, b: z };
@@ -485,14 +485,14 @@ fn an_edges_feet_off_its_face_run_at_their_own_rate() {
 fn a_foot_just_past_a_joint_runs_at_its_own_rate() {
     use cad_kernel::geom::{Frame, Surface};
     use cad_kernel::nurbs::Net;
-    use cad_kernel::topo::{Edge, Pcurve, Vertex};
+    use cad_kernel::topo::{Edge, Pcurve, Vertex, VertexId};
     let col = |x: f64, z: f64| vec![[x, 0., z], [x, 1., z]];
     let net = Net { du: 2, dv: 1, uknots: vec![0., 0., 0., 0.5, 1., 1., 1.], vknots: vec![0., 0., 1., 1.],
         poles: vec![col(0., 0.), col(0.6, 0.), col(1.4, 0.4), col(2., 1.6)], weights: None };
     let s = Surface::BSpline(Frame::WORLD, Arc::new(net));
     let (p0, p1) = ([0.5, 0.1, 0.3], [1.6, 0.9, 0.5]);
     let line = Curve::Line { p: p0, d: [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]] };
-    let edge = Edge::new(EdgeCurve::Curve(line), [0., 1.], [0, 1]);
+    let edge = Edge::new(EdgeCurve::Curve(line), [0., 1.], [VertexId(0), VertexId(1)]);
     let vs = [Vertex::new(p0), Vertex::new(p1)];
     let pc = Pcurve::Inverse { a: s.inverse(p0), b: s.inverse(p1) };
     // where the feet cross the knot

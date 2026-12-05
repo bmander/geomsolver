@@ -93,7 +93,7 @@ impl Solid {
         // a pole's degenerate edge is not written, nor a vertex only it ends at
         let written: Vec<&crate::topo::Edge> = b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Curve(_))).collect();
         let mut used = vec![false;b.vertices().len()];
-        for e in &written { for v in e.v { used[v as usize] = true; } }
+        for e in &written { for v in e.v { used[v.index()] = true; } }
         Solid {solids:lumps.len(),shells:lumps.iter().map(|l| 1+l.voids.len()).sum(),edges:written.len(),vertices:used.iter().filter(|&&u| u).count(),faces}
     }
     /// Read the kernel's summary.

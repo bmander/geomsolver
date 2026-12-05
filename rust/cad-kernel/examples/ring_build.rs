@@ -27,9 +27,9 @@ fn main() {
                 for (fi,f) in b.faces().iter().enumerate().filter(|(_,f)| f.surface.kind() == "torus") {
                     println!("face {fi} ({}): area {:.6}",f.name,cad_kernel::props::area(&b,f));
                     for co in f.loops.iter().flatten() {
-                        let e = &b.edges()[co.edge as usize];
+                        let e = &b.edges()[co.edge.index()];
                         let [p,q] = e.t.map(|t| e.point(t,b.vertices()));
-                        let other: Vec<String> = uses[co.edge as usize].iter().filter(|u| u.face != fi).map(|u| format!("{} {}",u.face,b.faces()[u.face].surface.kind())).collect();
+                        let other: Vec<String> = uses[co.edge.index()].iter().filter(|u| u.face.index() != fi).map(|u| format!("{} {}",u.face,b[u.face].surface.kind())).collect();
                         println!("  edge {} ({}): {:.4?} .. {:.4?}, beside {other:?}",co.edge,e.curve.kind(),p,q);
                     }
                 }

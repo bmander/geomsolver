@@ -462,10 +462,10 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
 pub(crate) fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,KernelError> {
     let mut found: Option<V> = None;
     for f in b.faces() {
-        let uses: Vec<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();
+        let uses: Vec<_> = f.loops.iter().flatten().map(|c| c.edge).collect();
         for (k,&e) in uses.iter().enumerate() {
             if !uses[k+1..].contains(&e) { continue }
-            let edge = &b.edges()[e as usize];
+            let edge = &b.edges()[e.index()];
             let crate::topo::EdgeCurve::Curve(_) = &edge.curve else { continue };
             let p = edge.point((edge.t[0]+edge.t[1])/2.,b.vertices());
             let r = sub(p,origin);

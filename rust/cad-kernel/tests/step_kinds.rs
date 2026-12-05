@@ -1001,7 +1001,7 @@ fn a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them() {
                 along += w * dot(cross(su, sv), d) * if f.reversed { -1. } else { 1. };
             } }
         } }
-        let edges: std::collections::BTreeSet<usize> = f.loops.iter().flatten().map(|c| c.edge as usize).collect();
+        let edges: std::collections::BTreeSet<usize> = f.loops.iter().flatten().map(|c| c.edge.index()).collect();
         let bar: f64 = edges.iter().map(|&e| b.edges()[e].tol() * length(e)).sum::<f64>() + 1e-9;
         let got = area(b, f);
         assert!((got - whole).abs() <= bar, "face {fi} (#{}): {got} read, its domain {whole} (bar {bar:e})", g.faces[fi]);
@@ -1012,7 +1012,7 @@ fn a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them() {
     }
     assert_eq!(nets, 2);
     let fi = g.faces.iter().position(|&x| x == 27487).unwrap();
-    let edges: std::collections::BTreeSet<usize> = b.faces()[fi].loops.iter().flatten().map(|c| c.edge as usize).collect();
+    let edges: std::collections::BTreeSet<usize> = b.faces()[fi].loops.iter().flatten().map(|c| c.edge.index()).collect();
     let bar: f64 = edges.iter().map(|&e| b.edges()[e].tol() * length(e)).sum::<f64>() * h;
     close("the slab's volume", volume(b), h * flux, bar / (h * flux).abs());
 }

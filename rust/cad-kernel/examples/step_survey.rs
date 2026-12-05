@@ -198,8 +198,8 @@ fn main() {
                     let b = &g.brep;
                     let u = g.context.uncertainty.unwrap_or(0.);
                     let lengths: Vec<f64> = (0..b.edges().len()).map(|e| length(b,e)).collect();
-                    b.faces().iter().map(|f| face_bar(f.loops.iter().flatten().map(|c| b.edges()[c.edge as usize].tol().max(u)
-                        *lengths[c.edge as usize]).sum(),area(b,f))).sum::<f64>()
+                    b.faces().iter().map(|f| face_bar(f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol().max(u)
+                        *lengths[c.edge.index()]).sum(),area(b,f))).sum::<f64>()
                 }).sum();
                 let outside = row.map_or(false,|r| !((v-r.volume).abs()/r.volume.abs() <= r.bar_volume));
                 if outside || moved.is_some() {
@@ -233,7 +233,7 @@ fn main() {
                             let e = g.faces.get(k).copied().unwrap_or(0);
                             let a = area(b,f);
                             let u = g.context.uncertainty.unwrap_or(0.);
-                            let slack: f64 = f.loops.iter().flatten().map(|c| b.edges()[c.edge as usize].tol().max(u)*lengths[c.edge as usize]).sum();
+                            let slack: f64 = f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol().max(u)*lengths[c.edge.index()]).sum();
                             let mut line = format!("  {k}\t#{e}\t{}\t{}\t{a:.12e}",f.surface.kind(),if f.reversed { "reversed" } else { "forward" });
                             if let Some((occt,mass,quad)) = &refs {
                                 let bar = face_bar(slack,a);

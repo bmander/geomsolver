@@ -6,7 +6,7 @@ use super::{iso,moved,Bound,Built,Setting,Walked,Written,LAID};
 use super::super::geometry::{Flat,Spatial};
 use super::super::Refusal;
 use crate::geom::{Curve,Frame,Rigid,Surface,Uv,V};
-use crate::topo::{reverse_loop,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
+use crate::topo::{reverse_loop,Coedge,Edge,EdgeCurve,EdgeId,Face,Pcurve,Vertex,VertexId};
 use crate::util::space::{add,distance,norm,scale};
 use std::sync::Arc;
 
@@ -181,7 +181,7 @@ fn pieces(curve: &Curve,[lo,hi]: [f64;2],mut cut: Vec<(f64,u32)>,start: u32,end:
     let mut knots = vec![(lo,start)];
     knots.extend(cut);
     knots.push((hi,end));
-    knots.windows(2).map(|w| Edge::new(EdgeCurve::Curve(curve.clone()),[w[0].0,w[1].0],[w[0].1,w[1].1])).collect()
+    knots.windows(2).map(|w| Edge::new(EdgeCurve::Curve(curve.clone()),[w[0].0,w[1].0],[VertexId(w[0].1),VertexId(w[1].1)])).collect()
 }
 
 /// Where a vertex stands on a seam: its parameter along it strictly inside `[lo, hi]`.
@@ -218,8 +218,8 @@ fn sphere_like(st: &Setting,s: &Surface,w: &Walked,vs: &[(u32,usize,V)],c: usize
     let line = |x: f64,e: &Edge| Pcurve::Line {a:uv(x,e.t[0]),b:uv(x,e.t[1])};
     // closed round `u`: up its far side, down its near; round `v`: along its near side, back its far
     let (along,back) = if c == 0 { (d[c][1],d[c][0]) } else { (d[c][0],d[c][1]) };
-    let mut l: Vec<Coedge> = laid.iter().enumerate().map(|(j,e)| Coedge {edge:LAID-j as u32,reversed:false,pcurve:line(along,e)}).collect();
-    l.extend(laid.iter().enumerate().rev().map(|(j,e)| Coedge {edge:LAID-j as u32,reversed:true,pcurve:line(back,e)}));
+    let mut l: Vec<Coedge> = laid.iter().enumerate().map(|(j,e)| Coedge {edge:EdgeId(LAID-j as u32),reversed:false,pcurve:line(along,e)}).collect();
+    l.extend(laid.iter().enumerate().rev().map(|(j,e)| Coedge {edge:EdgeId(LAID-j as u32),reversed:true,pcurve:line(back,e)}));
     if w.reversed { l = reverse_loop(l); }
     Ok(Built {face:Face {surface:s.clone(),reversed:w.reversed,loops:vec![l],name:w.name.clone()},laid,poles,cuts:Vec::new(),names:w.points.clone()})
 }
@@ -242,7 +242,7 @@ fn torus_like(st: &Setting,s: &Surface,w: &Walked,vs: &[(u32,usize,V)],d: [[f64;
     let v0 = v0.unwrap_or_else(|| { poles.push(corner); LAID });
     let (la,lb) = (pieces(&a,d[1],ca,v0,v0),pieces(&bs,d[0],cb,v0,v0));
     let na = la.len() as u32;
-    let id = |j: usize,second: bool| LAID-(j as u32+if second { na } else { 0 });
+    let id = |j: usize,second: bool| EdgeId(LAID-(j as u32+if second { na } else { 0 }));
     let line = |p: Uv,q: Uv| Pcurve::Line {a:p,b:q};
     let mut l = Vec::new();
     for (j,e) in lb.iter().enumerate() { l.push(Coedge {edge:id(j,true),reversed:false,pcurve:line([e.t[0],d[1][0]],[e.t[1],d[1][0]])}); }

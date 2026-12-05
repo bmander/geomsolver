@@ -12,7 +12,7 @@ use crate::common::gestures::near;
 use crate::step_roundtrip::{measured,same,stages,Found};
 use gcs_core::brep::export;
 use gcs_core::brep::sweep::Say;
-use gcs_core::brep::topo::Brep;
+use gcs_core::brep::topo::{Brep,VertexId};
 use gcs_core::model::{EntRef,Extent,Given,Sketch,SolidDef};
 use gcs_core::modules::digest;
 use std::f64::consts::PI;
@@ -281,7 +281,7 @@ fn a_given_body_is_held_to_its_measured_tolerances() {
     let b0 = read(DRILLED);
     let v = b0.vertices().iter().position(|v| gcs_core::space::norm(v.p) < 1e-9).expect("a corner at the origin");
     let mut ed = b0.edit();
-    ed.move_vertex(v as u32,[2e-4,0.,0.]);
+    ed.move_vertex(VertexId::new(v),[2e-4,0.,0.]);
     ed.measure_tolerances();
     let b = ed.finish();
     b.check(1e-7).expect("the B-rep is sound to its tolerances");

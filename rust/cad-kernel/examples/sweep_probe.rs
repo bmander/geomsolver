@@ -75,14 +75,14 @@ fn main() {
             for (k,b) in t.candidates.iter().enumerate() {
                 println!("candidate {k}: {} faces, check {:?}",b.faces().len(),b.check(t.tol));
                 for (i,f) in b.faces().iter().enumerate() {
-                    let near = f.loops.iter().flatten().any(|c| { let e = &b.edges()[c.edge as usize];
+                    let near = f.loops.iter().flatten().any(|c| { let e = &b.edges()[c.edge.index()];
                         matches!(&e.curve,cad_kernel::topo::EdgeCurve::Curve(cv) if (0..=64).any(|j| cad_kernel::util::space::distance(cv.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/64.),p) <= within)) });
                     if !near { continue }
                     println!("  face {i} ({}):",f.surface.kind());
                     for (li,l) in f.loops.iter().enumerate() { for c in l {
-                        let e = &b.edges()[c.edge as usize];
+                        let e = &b.edges()[c.edge.index()];
                         let ends = [c.pcurve.at(e.t[0],e,&f.surface,b.vertices()),c.pcurve.at(e.t[1],e,&f.surface,b.vertices())];
-                        let (a,z) = (b.vertices()[e.v[0] as usize].p,b.vertices()[e.v[1] as usize].p);
+                        let (a,z) = (b.vertices()[e.v[0].index()].p,b.vertices()[e.v[1].index()].p);
                         println!("    loop {li} edge {} reversed {} over {:?}: {a:.6?} to {z:.6?}, in the face {ends:.6?}",c.edge,c.reversed,e.t);
                     } }
                 }

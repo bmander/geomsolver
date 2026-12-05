@@ -124,7 +124,7 @@ fn dump(b: &gcs_core::brep::topo::Brep) {
     }
     for (i,e) in b.edges().iter().enumerate() {
         let kind = match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "pole" };
-        eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices()[e.v[0] as usize].p,b.vertices()[e.v[1] as usize].p);
+        eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices()[e.v[0].index()].p,b.vertices()[e.v[1].index()].p);
     }
 }
 
@@ -367,7 +367,7 @@ fn two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed() {
     let straight = common.edges().iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Line {..}))).count();
     assert_eq!(straight,3,"the seam and the two generators the cones meet in: {straight} lines");
     for f in common.faces().iter().filter(|f| matches!(f.surface,Surface::Cone(..))) {
-        let poles = f.loops.iter().flatten().filter(|c| matches!(common.edges()[c.edge as usize].curve,EdgeCurve::Degenerate)).count();
+        let poles = f.loops.iter().flatten().filter(|c| matches!(common.edges()[c.edge.index()].curve,EdgeCurve::Degenerate)).count();
         assert_eq!(poles,1,"a cone's piece through the apex has one pole edge");
     }
     held_to_the_bench(&common,r.powi(3)*omega/3.,r*r*omega+2.*r*r*theta*alpha.sin());
@@ -401,7 +401,7 @@ fn held_to_the_bench(b: &gcs_core::brep::topo::Brep,v: f64,a: f64) {
 fn poles_of(b: &gcs_core::brep::topo::Brep,kind: &str) -> usize {
     use gcs_core::brep::topo::EdgeCurve;
     b.faces().iter().filter(|f| f.surface.kind() == kind).flat_map(|f| f.loops.iter().flatten())
-        .filter(|c| matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate)).count()
+        .filter(|c| matches!(b.edges()[c.edge.index()].curve,EdgeCurve::Degenerate)).count()
 }
 
 /// **A ball cut through its poles** (brep-bench's singular/ball-halved-through-its-poles and
