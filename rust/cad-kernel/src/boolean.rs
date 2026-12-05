@@ -733,7 +733,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
 fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,mut history: Vec<FaceSource>,laid: &[Option<u32>],handed: &mut Known,
     given: Vec<Given>) -> Brep {
     let parted = heal(&mut faces,handed,&mut history,laid);
-    let mut result = assemble(edges,pool,faces).edit();
+    let mut result = assemble(edges,pool,faces);
     // (what is known of its surfaces' meetings, where a face of it still lies on the first)
     let kept_given = given_on(given,result.faces());
     result.set_given(kept_given);
@@ -3919,7 +3919,7 @@ fn ends_met(curves: &[super::geom::Curve],tol: f64) -> Vec<Vec<V>> {
 
 /// The B-rep of `faces`, their edges among `out` (vertices in `pool`), with the vertices and edges
 /// they use renumbered.
-fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Brep {
+fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
     let mut used = vec![false;out.len()];
     for f in &kept { for c in f.loops.iter().flatten() { used[c.edge.index()] = true; } }
     let mut result = Brep::editor();
@@ -3936,7 +3936,7 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Brep {
         for l in &mut f.loops { for c in l { c.edge = emap[&c.edge]; } }
         result.face(f);
     }
-    result.finish()
+    result
 }
 
 /// How near in a face's parameters two uses of one vertex are one node of its pieces' graph

@@ -3087,19 +3087,20 @@ pub fn classify_shells(b: &Brep) -> Result<(Vec<crate::topo::Shell>,Vec<crate::t
 /// Certify shells and lumps on a closed solid `Brep` (O(F) fast path for single connected shells;
 /// full geometric nesting classification for multi-shell solids). Leaves `b` uncertified if empty
 /// or if nesting fails on an open/unclassified boundary.
-pub(crate) fn certify_shells(b: Brep) -> Brep {
+pub(crate) fn certify_shells(mut b: Brep) -> Brep {
     if b.faces().is_empty() { return b }
     let cs = b.connected_shells();
     if cs.len() == 1 {
-        let mut ed = b.edit();
-        ed.certify_single_shell();
-        return ed.finish()
+        let faces = cs.into_iter().next().unwrap();
+        b.set_certified_shells(
+            vec![crate::topo::Shell {faces,outward:true}],
+            vec![crate::topo::Lump {outer:ShellId(0),voids:Vec::new()}],
+        );
+        return b
     }
     if let Ok(n) = nesting(&b,cs) {
         let (shells,lumps) = n.into_shells_lumps();
-        let mut ed = b.edit();
-        ed.set_shells(shells,lumps);
-        return ed.finish()
+        b.set_certified_shells(shells,lumps);
     }
     b
 }

@@ -585,8 +585,7 @@ impl Editor {
 
     /// Close loops passing through surface poles by inserting degenerate pole edges where needed.
     pub fn close_poles(&mut self) {
-        self.b.close_poles_inner();
-        self.recount();
+        if self.b.close_poles_inner() { self.recount(); }
     }
 
     /// Measure every edge's and vertex's tolerance directly from the geometry (`standing` and

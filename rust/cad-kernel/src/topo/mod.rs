@@ -680,10 +680,20 @@ impl Brep {
         let e = &self.edges[c.edge.index()];
         c.pcurve.at(e.t[(last != c.reversed) as usize],e,&face.surface,&self.vertices)
     }
+    /// Attach verified shells and lumps in place without dropping cached adjacency (crate-internal;
+    /// callers outside the crate use [`Editor::set_shells`]).
+    pub(crate) fn set_certified_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
+        shell::verify_shells(self,&shells,&lumps);
+        self.shells = shells;
+        self.lumps = lumps;
+    }
     /// Close loops passing through surface poles (internal; callers use [`Editor::close_poles`]).
-    pub(super) fn close_poles_inner(&mut self) {
+    /// Returns true if any non-poleless face was visited and may have changed.
+    pub(super) fn close_poles_inner(&mut self) -> bool {
+        let mut touched = false;
         for fi in 0..self.faces.len() {
             if poleless(&self.faces[fi].surface) { continue }
+            touched = true;
             for li in 0..self.faces[fi].loops.len() {
                 // (the loop grows where an edge is laid, which the next corner then passes by)
                 let mut k = 0;
@@ -693,7 +703,8 @@ impl Brep {
                 }
             }
         }
-        self.invalidate_uses();
+        if touched { self.invalidate_uses(); }
+        touched
     }
 
     /// `close_poles` at the corner after use `k` of face `fi`'s loop `li`.
