@@ -2302,9 +2302,27 @@ impl<'a> Arrangement<'a> {
         // onto one found in closed form, as exact: a cylinder touching a ball round a great circle,
         // a vertex of the ball's a millimetre off the circle stood within the tolerance of both)
         let given = self.shared.given(ids[0],ids[1]) || self.shared.closed_form(ids[0],ids[1]);
+        // **a vertex farther from the curve's box than any reach is not on it** (#1068): read before
+        // the curve's inverse, which for a trace is a walk along it — the blank a plug's 30 copies
+        // are cut from holds every copy's crossings on each of its faces, and each copy's meeting
+        // with it inverted all of them, 11.6 s of the cut's 22. Only a curve whose box is exact,
+        // its poles' hull or its trace's points grown by its sag (`Curve::bounds`) is read so: a
+        // line runs on without end, and a sheet's cut by a plane is boxed by samples of its ruling,
+        // which miss where that ruling runs nearly parallel to the plane (a frustum screwed across
+        // a ring: a vertex on its cut 0.8 below the box)
+        let near: Option<Box3> = match c {
+            Curve::BSpline(_) | Curve::Traced(_) | Curve::Circle(..) | Curve::Ellipse(..) =>
+                super::geom::curve_domain(c).map(|d| {
+                let (lo,hi) = c.bounds(d);
+                let pad = 2.*on_meeting(self.tol,0.);
+                (lo.map(|x| x-pad),hi.map(|x| x+pad))
+            }),
+            _ => None,
+        };
         let mut ts: Vec<(f64,u32)> = Vec::new();
         for &v in on_b.iter().chain(on_a) {
             let p = self.pool.pts[v as usize];
+            if near.is_some_and(|(lo,hi)| (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k])) { continue }
             let t = c.inverse(p);
             // a point within the tolerance of both surfaces is that over the sine of the angle
             // they meet at off their meeting
