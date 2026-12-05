@@ -1960,7 +1960,8 @@ pub fn sharp_edges(tool: &Brep) -> Result<Vec<(usize,[usize;2])>,V> {
     let mut sharp = Vec::new();
     for (e,edge) in tool.edges().iter().enumerate() {
         if matches!(edge.curve,crate::topo::EdgeCurve::Degenerate) { continue }
-        let [(f1,..),(f2,..)] = uses[e][..] else { continue };
+        let [u1,u2] = uses[e][..] else { continue };
+        let (f1,f2) = (u1.face,u2.face);
         if f1 == f2 { continue }
         let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
         let (Some(n1),Some(n2)) = (tool.faces()[f1].outward(mid),tool.faces()[f2].outward(mid)) else { return Err(mid) };

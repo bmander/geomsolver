@@ -233,7 +233,7 @@ impl Pocket {
         let scale = scale.max(1e-300);
         // the stock's and the pocket's names: the outline's walls' solid and the hole's
         let uses = b.uses();
-        let wall = |l: &Vec<crate::topo::Coedge>| l.iter().find_map(|c| uses[c.edge as usize].iter().map(|u| u.0)
+        let wall = |l: &Vec<crate::topo::Coedge>| l.iter().find_map(|c| uses[c.edge as usize].iter().map(|u| u.face)
             .find(|&g| g != c0 && g != c1).map(|g| named_parts(&b.faces()[g].name).0.to_string())).unwrap_or_default();
         let names = [wall(outline),wall(hole)];
         let roll_of = whole.unwrap_or([0.,pieces.len() as f64]);

@@ -41,7 +41,7 @@ const ROUND_RATIO: f64 = 16.;
 pub fn slivers(b: &Brep,bar: f64) -> Vec<Sliver> {
     let lines: Vec<Vec<V>> = crate::util::par::indices(b.edges().len(),|e| polyline(&b.edges()[e],b.vertices()));
     // the faces using each edge
-    let users: Vec<Vec<usize>> = b.uses().into_iter().map(|u| { let mut f: Vec<usize> = u.into_iter().map(|x| x.0).collect(); f.dedup(); f }).collect();
+    let users: Vec<Vec<usize>> = b.uses().iter().map(|u| { let mut f: Vec<usize> = u.iter().map(|x| x.face).collect(); f.dedup(); f }).collect();
     // the faces using any of `edges`, but `but`
     let around = |edges: &mut dyn Iterator<Item=usize>,but: &[usize]| -> Vec<usize> {
         let mut out: Vec<usize> = edges.flat_map(|e| users[e].iter().copied()).filter(|f| !but.contains(f)).collect();

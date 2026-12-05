@@ -29,7 +29,7 @@ fn main() {
                     for co in f.loops.iter().flatten() {
                         let e = &b.edges()[co.edge as usize];
                         let [p,q] = e.t.map(|t| e.point(t,b.vertices()));
-                        let other: Vec<String> = uses[co.edge as usize].iter().filter(|u| u.0 != fi).map(|u| format!("{} {}",u.0,b.faces()[u.0].surface.kind())).collect();
+                        let other: Vec<String> = uses[co.edge as usize].iter().filter(|u| u.face != fi).map(|u| format!("{} {}",u.face,b.faces()[u.face].surface.kind())).collect();
                         println!("  edge {} ({}): {:.4?} .. {:.4?}, beside {other:?}",co.edge,e.curve.kind(),p,q);
                     }
                 }

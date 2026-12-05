@@ -724,7 +724,7 @@ pub fn paths(b: &Brep,text: &str) -> BTreeSet<String> {
     // the shells: faces joined by their edges
     let mut parent: Vec<usize> = (0..b.faces().len()).collect();
     fn root(p: &mut Vec<usize>,x: usize) -> usize { let mut x = x; while p[x] != x { p[x] = p[p[x]]; x = p[x]; } x }
-    for uses in b.uses() { for w in uses.windows(2) { let (a,z) = (root(&mut parent,w[0].0),root(&mut parent,w[1].0)); parent[a] = z; } }
+    for uses in b.uses() { for w in uses.windows(2) { let (a,z) = (root(&mut parent,w[0].face),root(&mut parent,w[1].face)); parent[a] = z; } }
     let shells = (0..b.faces().len()).filter(|&f| root(&mut parent,f) == f).count();
     if shells > 1 { out.insert("several shells".into()); }
     // what the file writes for each pcurve: its form, on what surface entity

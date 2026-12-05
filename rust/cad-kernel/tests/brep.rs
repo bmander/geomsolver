@@ -340,9 +340,9 @@ fn two_stretches_of_a_sheet_fitted_either_side_of_a_cut_are_sewn_along_it_as_one
     assert_eq!(parts(&sewn).len(),1,"one sheet");
     let uses = sewn.uses();
     let on_row = |i: usize| {
-        let (fi,li,ci) = uses[i][0];
-        let (f,e) = (&sewn.faces()[fi],&sewn.edges()[i]);
-        across(f.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices())).is_some()
+        let u = uses[i][0];
+        let (f,e) = (&sewn.faces()[u.face],&sewn.edges()[i]);
+        across(f.loops[u.lp][u.at].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices())).is_some()
     };
     let row: Vec<usize> = (0..sewn.edges().len()).filter(|&i| on_row(i)).collect();
     // the row cut at both stretches' corners (at 0.3, 0.4 and 0.7): four edges, each bounding two

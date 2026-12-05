@@ -324,8 +324,8 @@ fn narrow_face(b: &Brep,edges: &[usize],r: f64) -> Option<(usize,BTreeMap<usize,
     (0..b.faces().len()).find_map(|f| {
         // the faces across each chosen edge of `f`
         let across: BTreeMap<usize,usize> = chosen.iter().filter_map(|&e| match uses[e][..] {
-            [(x,..),(y,..)] if x == f && y != f => Some((e,y)),
-            [(x,..),(y,..)] if y == f && x != f => Some((e,x)),
+            [x,y] if x.face == f && y.face != f => Some((e,y.face)),
+            [x,y] if y.face == f && x.face != f => Some((e,x.face)),
             _ => None,
         }).collect();
         let narrow = across.iter().any(|(&e,&g)| across.iter().any(|(&h,&k)| k != g && near(e,h)));
@@ -452,16 +452,17 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             return Err(KernelError::failed(format!("a round along an edge from {p0:?} to {p1:?} that is no line: only straight edges are \
                 rounded in one call")))
         }
-        let [ua,ub] = match uses[e][..] { [a,b] if a.0 != b.0 => [a,b],_ => return Err(KernelError::failed(format!("the edge from {p0:?} to {p1:?} \
+        let [ua,ub] = match uses[e][..] { [a,b] if a.face != b.face => [a,b],_ => return Err(KernelError::failed(format!("the edge from {p0:?} to {p1:?} \
             bounds {} uses of faces, not two faces",uses[e].len()))) };
         let len = distance(p0,p1);
         if !(len > tol) { return Err(KernelError::failed(format!("a round along an edge of no length at {p0:?}"))) }
         let d = scale(sub(p1,p0),1./len);
         // across from the edge into each face: its interior is on the left of a use, seen from outside
-        let faces = [ua.0,ub.0];
+        let faces = [ua.face,ub.face];
         let mut across = [[0.;3];2];
         let mut at_edge = [[0.;3];2];
-        for (k,(fi,li,ci)) in [ua,ub].into_iter().enumerate() {
+        for (k,u) in [ua,ub].into_iter().enumerate() {
+            let (fi,li,ci) = (u.face,u.lp,u.at);
             at_edge[k] = outward(&b.faces()[fi],p0)?;
             let along = if b.faces()[fi].loops[li][ci].reversed { scale(d,-1.) } else { d };
             across[k] = unit(cross(at_edge[k],along));
@@ -502,7 +503,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                 them is closed only where all three of its edges are rounded")))
         }
         // the three faces there, planes where three rounds meet
-        let ids: Vec<usize> = at[&v].iter().flat_map(|&e| uses[e].iter().map(|u| u.0)).collect::<BTreeSet<_>>().into_iter().collect();
+        let ids: Vec<usize> = at[&v].iter().flat_map(|&e| uses[e].iter().map(|u| u.face)).collect::<BTreeSet<_>>().into_iter().collect();
         if ids.len() != 3 { return Err(KernelError::failed(format!("the corner at {p:?} lies between {} faces, not three",ids.len()))) }
         let faces = if here.len() == 3 { corner_planes(b,&ids,p)? } else { BTreeMap::new() };
         // the centre `r` inside each face a round lies beside at a convex corner, outside at a
@@ -621,7 +622,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             None => kept_vertex[&w],
             Some(c) => match c.close {
                 Close::Mitre {sharp,shared,pair:[_,second],..} if sharp == e => c.touches[&(second,rounds[second].far(shared))],
-                _ => uses[e].iter().find_map(|&(f,..)| c.on(f)).expect("a sharp edge beside a round"),
+                _ => uses[e].iter().find_map(|u| c.on(u.face)).expect("a sharp edge beside a round"),
             },
         });
         let (was,now) = (ed.v.map(|w| b.vertices()[w as usize].p),ends.map(|w| out.vertices()[w as usize].p));
@@ -671,7 +672,8 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             arcs.push([vec![arc],vec![arc]]);
             continue
         }
-        for (f,&(fi,li,ci)) in rd.faces.into_iter().zip(&uses[rd.edge]) {
+        for (f,&u) in rd.faces.into_iter().zip(&uses[rd.edge]) {
+            let (fi,li,ci) = (u.face,u.lp,u.at);
             debug_assert_eq!(f,fi);
             let (a,z) = (c0.touches[&(k,f)],c1.touches[&(k,f)]);
             let (pa,pz) = (out.vertices()[a as usize].p,out.vertices()[z as usize].p);

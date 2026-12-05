@@ -90,7 +90,7 @@ impl Tool {
         let reader = Reader {b,tol,uses:b.uses(),parameters:vec![Default::default();b.faces().len()]};
         // the faces each edge is used by, each once
         let sharing: Vec<Vec<usize>> = reader.uses.iter()
-            .map(|uses| uses.iter().map(|u| u.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect();
+            .map(|uses| uses.iter().map(|u| u.face).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect();
         // a drafted corner where an arc meets a side at an angle (#962): a plane and a cone (or two
         // cones) meeting in a conic the corner moves along — one quadratic span, rational or not,
         // which every conic arc is and no other curve — which no strip's ruling or meridian's end is:
@@ -153,7 +153,8 @@ impl Tool {
             let mut pending = vec![(seed,s)];
             while let Some((fi,s)) = pending.pop() {
                 for &e in s.rulings.iter().chain(&s.rims) {
-                    for &(g,_,_) in &reader.uses[e as usize] {
+                    for &u in &reader.uses[e as usize] {
+                        let g = u.face;
                         if g == fi || read[g].is_some() { continue }
                         let Some(t) = options[g].iter().find(|t| (t.rulings.contains(&e) || reader.continues(&s,t,e))
                             && reader.fits(t,g,&read)).cloned() else { continue };
@@ -229,7 +230,7 @@ impl Tool {
         }
         let faces = read.into_iter().map(|(fi,r)| r.surface(&b.faces()[fi],scale)).collect();
         let (faces,edges,creases) = once_a_surface(faces,edges,creases,1e2*tol/scale);
-        Ok(Tool {faces,edges,creases,material:Arc::new(Boundary::new(b,scale,tol,&reader.uses))})
+        Ok(Tool {faces,edges,creases,material:Arc::new(Boundary::new(b,scale,tol,reader.uses))})
     }
 }
 
@@ -360,7 +361,7 @@ struct Strip { edge: Edge,side: Side,rulings: [u32;2],rims: [u32;2],bases: [u32;
 struct Reader<'a> {
     b: &'a Brep,
     tol: f64,
-    uses: Vec<Vec<(usize,usize,usize)>>,
+    uses: &'a [Vec<crate::topo::EdgeUse>],
     /// Each face's parameters (`parameters`), read once.
     parameters: Vec<std::cell::OnceCell<[[f64;2];2]>>,
 }
@@ -543,7 +544,7 @@ impl Reader<'_> {
     fn shared_circles(&self,fi: usize,read: &[Option<Read>]) -> Vec<Frame> {
         self.b.faces()[fi].loops.iter().flatten().filter_map(|c| {
             let EdgeCurve::Curve(Curve::Circle(cf,_)) = &self.b.edges()[c.edge as usize].curve else { return None };
-            self.uses[c.edge as usize].iter().any(|&(g,_,_)| g != fi && matches!(&read[g],Some(Read::Revolved(t))
+            self.uses[c.edge as usize].iter().any(|u| u.face != fi && matches!(&read[u.face],Some(Read::Revolved(t))
                 if norm(cross(t.axis_direction(),cf.z)) <= 1e-9 && t.polar(cf.o).is_some_and(|q| q[0] <= 1e2*self.tol))).then_some(*cf)
         }).collect()
     }
@@ -620,7 +621,8 @@ impl Reader<'_> {
     /// rulings going on across it) the one's far rim and the other's near.
     fn fits(&self,s: &Strip,fi: usize,read: &[Option<Read>]) -> bool {
         let f = &self.b.faces()[fi];
-        f.loops.iter().flatten().all(|c| self.uses[c.edge as usize].iter().all(|&(g,_,_)| {
+        f.loops.iter().flatten().all(|c| self.uses[c.edge as usize].iter().all(|u| {
+            let g = u.face;
             let (true,Some(Read::Strip(t))) = (g != fi,&read[g]) else { return true };
             let e = c.edge;
             match (s.rulings.iter().position(|&x| x == e),t.rulings.iter().position(|&x| x == e)) {
@@ -659,7 +661,7 @@ impl Reader<'_> {
         let lift = |x: f64,y: f64| frame.at([x,y,0.]);
         let (du,dv) = (scale(frame.x,hi[0]-lo[0]),scale(frame.y,hi[1]-lo[1]));
         let end = f.loops.iter().flatten().any(|c| self.uses[c.edge as usize].iter()
-            .any(|&(g,_,_)| matches!(&read[g],Some(Read::Strip(t)) if t.rims[1] == c.edge)));
+            .any(|u| matches!(&read[u.face],Some(Read::Strip(t)) if t.rims[1] == c.edge)));
         if f.reversed { Read::Cap {end,corner:lift(lo[0],hi[1]),du,dv:scale(dv,-1.)} }
         else { Read::Cap {end,corner:lift(lo[0],lo[1]),du,dv} }
     }
@@ -740,9 +742,9 @@ enum Foot { Face(usize,Uv),Edge(u32,f64) }
 impl Boundary {
     /// `b`'s material, read in units `1/scale` of its own, its points within `tol` (its units) of
     /// a face on it; `uses` its edges' (`Brep::uses`).
-    pub(crate) fn new(b: &Brep,scale: f64,tol: f64,uses: &[Vec<(usize,usize,usize)>]) -> Boundary {
+    pub(crate) fn new(b: &Brep,scale: f64,tol: f64,uses: &[Vec<crate::topo::EdgeUse>]) -> Boundary {
         let seams: std::collections::BTreeSet<u32> = b.faces().iter().flat_map(Face::seams).collect();
-        let faces = uses.iter().map(|u| u.iter().map(|x| x.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect())
+        let faces = uses.iter().map(|u| u.iter().map(|x| x.face).collect::<std::collections::BTreeSet<_>>().into_iter().collect())
             .collect();
         let bounding = (0..b.edges().len() as u32).filter(|e| !seams.contains(e)).collect();
         let poles = b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).map(|e| b.vertices()[e.v[0] as usize].p).collect();

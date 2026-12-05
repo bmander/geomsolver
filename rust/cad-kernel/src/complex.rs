@@ -239,16 +239,16 @@ impl Complex {
                 // back and front to front where they walk the edge opposite ways, back to front
                 // where the same way: no geometry tells more
                 let (u,w) = (uses[e][0],uses[e][uses[e].len()-1]);
-                let r = |(f,l,c): (usize,usize,usize)| b.faces()[f].loops[l][c].reversed;
+                let r = |x: crate::topo::EdgeUse| b.faces()[x.face].loops[x.lp][x.at].reversed;
                 let opposite = uses[e].len() == 1 || r(u) != r(w);
-                let pairs = if uses[e].len() == 1 { vec![(2*u.0,2*u.0+1)] }
-                    else if opposite { vec![(2*u.0,2*w.0),(2*u.0+1,2*w.0+1)] } else { vec![(2*u.0,2*w.0+1),(2*u.0+1,2*w.0)] };
+                let pairs = if uses[e].len() == 1 { vec![(2*u.face,2*u.face+1)] }
+                    else if opposite { vec![(2*u.face,2*w.face),(2*u.face+1,2*w.face+1)] } else { vec![(2*u.face,2*w.face+1),(2*u.face+1,2*w.face)] };
                 for (x,y) in pairs { sides_joined.union(x,y); if super::debug() { JOINS.with(|j| j.borrow_mut().push((e,x,y))); } }
                 // the wedge ahead of the first is behind one of its sides; which, no order says, so
                 // the first's back is taken to face it (a selection asks only where kept faces
                 // meet more than twice)
-                radial[e] = uses[e].iter().map(|&(face,lp,at)| Use {face,lp,at,angle:f64::NAN,ahead:0,behind:0}).collect();
-                wedges[e] = if uses[e].len() == 1 { vec![2*u.0] } else if opposite { vec![2*u.0,2*w.0+1] } else { vec![2*u.0,2*w.0] };
+                radial[e] = uses[e].iter().map(|&x| Use {face:x.face,lp:x.lp,at:x.at,angle:f64::NAN,ahead:0,behind:0}).collect();
+                wedges[e] = if uses[e].len() == 1 { vec![2*u.face] } else if opposite { vec![2*u.face,2*w.face+1] } else { vec![2*u.face,2*w.face] };
                 continue
             }
             let step = *step.get_or_insert_with(|| (1e-3*b.size().max(tol)).max(64.*tol));
@@ -266,9 +266,9 @@ impl Complex {
                 let m = curve.point(tm);
                 let (b1,b2) = crate::util::space::across(t);
                 let mut round: Vec<(f64,f64,usize,V,V,[f64;2])> = Vec::with_capacity(uses[e].len());
-                for &(fi,li,ci) in &uses[e] {
-                    let f = &b.faces()[fi];
-                    let co = &f.loops[li][ci];
+                for &x in &uses[e] {
+                    let f = &b.faces()[x.face];
+                    let co = &f.loops[x.lp][x.at];
                     let uv = co.pcurve.at(tm,edge,&f.surface,b.vertices());
                     let n = outward(f,uv).ok_or_else(|| KernelError::failed(format!("edge {e}: a {} with no normal at {m:?}",f.surface.kind())))?;
                     let walk = if co.reversed { scale(t,-1.) } else { t };
@@ -308,7 +308,7 @@ impl Complex {
             // runs of ways in closer than two uses can be told apart (wrapping round): ordered by the
             // way a step in
             let k = round.len();
-            let radii: Vec<Option<f64>> = uses[e].iter().map(|&(fi,..)| exact_radius(&b.faces()[fi].surface)).collect();
+            let radii: Vec<Option<f64>> = uses[e].iter().map(|x| exact_radius(&b.faces()[x.face].surface)).collect();
             // two ways in, the second the next on from the first round the edge, are one way where
             // they stand within `tie_between`, or where they are tangent at the tolerance
             // (`turned_back`); the gap read on round the edge, so the wrap's is the rest of a turn
@@ -342,11 +342,11 @@ impl Complex {
                     let (b1,b2) = crate::util::space::across(t);
                     // (each use's way into its face in its parameters, read once: it is the same at
                     // every depth)
-                    let ways: Vec<(usize,Option<[f64;2]>)> = run.iter().map(|x| (x.2,in_parameters(&b.faces()[uses[e][x.2].0].surface,x.5,x.3))).collect();
+                    let ways: Vec<(usize,Option<[f64;2]>)> = run.iter().map(|x| (x.2,in_parameters(&b.faces()[uses[e][x.2].face].surface,x.5,x.3))).collect();
                     let mut near = 64.*tol;
                     loop {
                         for x in run.iter_mut() {
-                            let f = &b.faces()[uses[e][x.2].0];
+                            let f = &b.faces()[uses[e][x.2].face];
                             if let Some(dx) = ways.iter().find(|w| w.0 == x.2).and_then(|w| w.1) {
                                 let p = f.surface.point([x.5[0]+near*dx[0],x.5[1]+near*dx[1]]);
                                 let q = sub(p,f.surface.point(x.5));
@@ -360,12 +360,12 @@ impl Complex {
                         near = (10.*near).min(far);
                     }
                     if super::debug() {
-                        eprintln!("complex: edge {e} near {m:?} ties {:?}",run.iter().map(|x| (b.faces()[uses[e][x.2].0].surface.kind(),uses[e][x.2].0,
+                        eprintln!("complex: edge {e} near {m:?} ties {:?}",run.iter().map(|x| (b.faces()[uses[e][x.2].face].surface.kind(),uses[e][x.2].face,
                             wrapped(x.0-base),wrapped(x.1-base),radii[x.2])).collect::<Vec<_>>());
                     }
                     for w in run.windows(2) {
                         if (wrapped(w[1].1-base)-wrapped(w[0].1-base)).abs() <= 1e-9 {
-                            let (f,g) = (uses[e][w[0].2].0,uses[e][w[1].2].0);
+                            let (f,g) = (uses[e][w[0].2].face,uses[e][w[1].2].face);
                             if f != g {
                                 return Err(KernelError::failed(format!("edge {e} near {m:?}: faces {f} and {g} (a {} and a {}) coincide along it",
                                     b.faces()[f].surface.kind(),b.faces()[g].surface.kind())))
@@ -383,8 +383,8 @@ impl Complex {
                 // facing the turn, j by the side facing back against it
                 let r = cross(t,d);
                 let rj = cross(t,dj);
-                let (fi,_,_) = uses[e][ui];
-                let (fj,_,_) = uses[e][uj];
+                let fi = uses[e][ui].face;
+                let fj = uses[e][uj].face;
                 let side_i = 2*fi+usize::from(dot(n,r) > 0.);
                 let side_j = 2*fj+usize::from(dot(nj,rj) < 0.);
                 sides_joined.union(side_i,side_j);
@@ -392,8 +392,8 @@ impl Complex {
                 sides.push(side_i);
             }
             radial[e] = round.iter().map(|&(angle,_,u,_,_,_)| {
-                let (face,lp,at) = uses[e][u];
-                Use {face,lp,at,angle,ahead:0,behind:0}
+                let x = uses[e][u];
+                Use {face:x.face,lp:x.lp,at:x.at,angle,ahead:0,behind:0}
             }).collect();
             wedges[e] = sides;
         }

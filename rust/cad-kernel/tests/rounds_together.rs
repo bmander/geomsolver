@@ -392,7 +392,7 @@ fn tubes_meet_smoothly(b: &Brep) -> usize {
         tubes += 1;
         for c in f.loops.iter().flatten() {
             let ed = &b.edges()[c.edge as usize];
-            let other = uses[c.edge as usize].iter().map(|u| u.0).find(|&g| g != fi).expect("an edge between two faces");
+            let other = uses[c.edge as usize].iter().map(|u| u.face).find(|&g| g != fi).expect("an edge between two faces");
             for k in 0..=8 {
                 let t = ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/8.;
                 let p = ed.point(t,b.vertices());

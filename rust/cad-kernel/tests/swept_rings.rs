@@ -575,9 +575,9 @@ fn the_half_turns_stretches_are_sewn_across_its_cut_into_one_tube_a_contact_curv
     assert_eq!(cad_kernel::sew::parts(&sewn).len(),2,"one tube a contact curve");
     let uses = sewn.uses();
     for (i,e) in sewn.edges().iter().enumerate() {
-        let (fi,li,ci) = uses[i][0];
-        let f = &sewn.faces()[fi];
-        let uv = f.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices());
+        let u = uses[i][0];
+        let f = &sewn.faces()[u.face];
+        let uv = f.loops[u.lp][u.at].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices());
         if across(uv).is_none() { continue }
         assert_eq!(uses[i].len(),2,"row edge {i} bounds {} faces",uses[i].len());
     }

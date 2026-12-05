@@ -48,9 +48,9 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
     // the faces round the deleted ones: each sharing an edge with one
     let uses = solid.uses();
     let mut round: BTreeSet<usize> = BTreeSet::new();
-    for u in &uses {
-        if !u.iter().any(|&(f,..)| gone.contains(&f)) { continue }
-        round.extend(u.iter().map(|&(f,..)| f).filter(|f| !gone.contains(f)));
+    for u in uses {
+        if !u.iter().any(|x| gone.contains(&x.face)) { continue }
+        round.extend(u.iter().map(|x| x.face).filter(|f| !gone.contains(f)));
     }
     if round.is_empty() { return Err(KernelError::failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap")) }
     // one sheet for each surface they lie on, the faces on it its class
@@ -160,18 +160,18 @@ pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) ->
 fn laid_between(complex: &Complex,origin: &dyn Fn(usize) -> (usize,usize)) -> Vec<bool> {
     let first = |f: usize| first(complex,f);
     complex.b.uses().iter().enumerate().map(|(e,u)| complex.met[e] || {
-        let mut by_origin: BTreeMap<(usize,usize),Vec<(usize,usize,usize)>> = BTreeMap::new();
-        for &(f,l,k) in u { by_origin.entry(origin(f)).or_default().push((f,l,k)); }
+        let mut by_origin: BTreeMap<(usize,usize),Vec<crate::topo::EdgeUse>> = BTreeMap::new();
+        for &x in u { by_origin.entry(origin(x.face)).or_default().push(x); }
         by_origin.values().any(|w| {
-            let &[(fa,la,ka),(fb,lb,kb)] = &w[..] else { return false };
-            if fa == fb || first(fa) == first(fb) || complex.b.faces()[fa].reversed != complex.b.faces()[fb].reversed { return false }
+            let &[a,b] = &w[..] else { return false };
+            if a.face == b.face || first(a.face) == first(b.face) || complex.b.faces()[a.face].reversed != complex.b.faces()[b.face].reversed { return false }
             let edge = &complex.b.edges()[e];
             let t = (edge.t[0]+edge.t[1])/2.;
-            let at = |f: usize,l: usize,k: usize| {
-                let face = &complex.b.faces()[f];
-                face.loops[l][k].pcurve.at(t,edge,&face.surface,complex.b.vertices())
+            let at = |x: crate::topo::EdgeUse| {
+                let face = &complex.b.faces()[x.face];
+                face.loops[x.lp][x.at].pcurve.at(t,edge,&face.surface,complex.b.vertices())
             };
-            let (p,q) = (at(fa,la,ka),at(fb,lb,kb));
+            let (p,q) = (at(a),at(b));
             (p[0]-q[0]).abs().max((p[1]-q[1]).abs()) <= 1e-9*(1.+p[0].abs().max(p[1].abs()))
         })
     }).collect()

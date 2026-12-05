@@ -93,10 +93,10 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
     }
     // the faces round each class, and round any: each sharing an edge with a face of it
     let mut beside: Vec<BTreeSet<usize>> = vec![BTreeSet::new();drafted_classes.len()];
-    for u in &solid.uses() {
-        for &(f,..) in u {
-            let Some(i) = class_of[f] else { continue };
-            beside[i].extend(u.iter().map(|&(g,..)| g).filter(|&g| class_of[g] != Some(i)));
+    for u in solid.uses() {
+        for x in u {
+            let Some(i) = class_of[x.face] else { continue };
+            beside[i].extend(u.iter().map(|y| y.face).filter(|&g| class_of[g] != Some(i)));
         }
     }
     let round: BTreeSet<usize> = beside.iter().flatten().filter(|g| class_of[**g].is_none()).copied().collect();

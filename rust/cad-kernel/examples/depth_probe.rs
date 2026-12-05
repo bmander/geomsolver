@@ -26,9 +26,9 @@ fn main() {
             let p = e.v.map(|v| b.vertices()[v as usize].p);
             if !p.iter().any(|p| cad_kernel::util::space::distance(*p,[x[0],x[1],x[2]]) <= r) { continue }
             println!("edge {ei} vertices {:?} at {:?}",e.v,p);
-            for &(fi,li,ci) in &uses[ei] {
-                let f = &b.faces()[fi];
-                println!("  face {fi} loop {li}: {:?}",b.uv_ends(f,&f.loops[li][ci]));
+            for &u in &uses[ei] {
+                let f = &b.faces()[u.face];
+                println!("  face {} loop {}: {:?}",u.face,u.lp,b.uv_ends(f,&f.loops[u.lp][u.at]));
             }
         }
         return

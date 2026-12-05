@@ -210,7 +210,7 @@ fn shadow(tool: &Brep,screw: &Screw,g: &Frame,bar: f64,tol: f64) -> Result<Vec<P
     let mut cands: Vec<Plan> = Vec::new();
     for (ei,e) in tool.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
-        if !sharp.contains(&ei) && !uses[ei].iter().any(|u| whole[u.0]) { continue }
+        if !sharp.contains(&ei) && !uses[ei].iter().any(|u| whole[u.face]) { continue }
         match curve {
             Curve::Line {..} => {
                 let (a,b) = (flat(e.point(e.t[0],tool.vertices())),flat(e.point(e.t[1],tool.vertices())));

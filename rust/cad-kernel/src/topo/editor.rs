@@ -6,7 +6,7 @@ use crate::geom::{Surface,Uv,V};
 use crate::util::space::{distance,norm};
 use crate::KernelError;
 use std::collections::BTreeMap;
-use super::{give_all,pole_at,reverse_loop,shell,Brep,Coedge,Edge,EdgeCurve,Face,Given,Lump,Pcurve,Shell,Vertex};
+use super::{give_all,pole_at,reverse_loop,shell,Brep,Coedge,Edge,EdgeCurve,EdgeUse,Face,Given,Lump,Pcurve,Shell,Vertex};
 
 /// A mutable builder/editor for a [`Brep`].
 ///
@@ -25,7 +25,8 @@ impl Editor {
     pub fn new() -> Editor { Editor::default() }
 
     /// Open an existing [`Brep`] for editing.
-    pub fn from_brep(b: Brep) -> Editor {
+    pub fn from_brep(mut b: Brep) -> Editor {
+        b.invalidate_uses();
         let mut use_counts = vec![(0u32,0u32);b.edges.len()];
         for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
             let u = &mut use_counts[c.edge as usize];
@@ -55,7 +56,9 @@ impl Editor {
     /// Signed area of `l` in `f`'s parameter space.
     pub(crate) fn loop_area(&self,f: &Face,l: &[Coedge]) -> f64 { self.b.loop_area(f,l) }
     /// Each edge's uses across the current faces.
-    pub fn uses(&self) -> Vec<Vec<(usize,usize,usize)>> { self.b.uses() }
+    pub fn uses(&self) -> &[Vec<EdgeUse>] { self.b.uses() }
+    /// The uses of edge `e` across the current faces.
+    pub fn edge_uses(&self,e: usize) -> &[EdgeUse] { self.b.edge_uses(e) }
 
     /// Whether every face has non-empty closed vertex loops, every non-degenerate edge is used
     /// once along and once against `(1, 1)`, and every degenerate edge is used once.
@@ -164,6 +167,7 @@ impl Editor {
     pub fn edge(&mut self,curve: EdgeCurve,t: [f64;2],v: [u32;2]) -> u32 {
         let nv = self.b.vertices.len();
         assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.invalidate_uses();
         self.b.edges.push(Edge {curve,t,v,tol:0.});
         self.use_counts.push((0,0));
         (self.b.edges.len()-1) as u32
@@ -174,6 +178,7 @@ impl Editor {
     pub fn copy_edge(&mut self,e: &Edge,v: [u32;2]) -> u32 {
         let nv = self.b.vertices.len();
         assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.invalidate_uses();
         self.b.edges.push(Edge {curve:e.curve.clone(),t:e.t,v,tol:e.tol});
         self.use_counts.push((0,0));
         (self.b.edges.len()-1) as u32
@@ -184,6 +189,7 @@ impl Editor {
     pub fn copy_edge_span(&mut self,e: &Edge,t: [f64;2],v: [u32;2]) -> u32 {
         let nv = self.b.vertices.len();
         assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.invalidate_uses();
         self.b.edges.push(Edge {curve:e.curve.clone(),t,v,tol:e.tol});
         self.use_counts.push((0,0));
         (self.b.edges.len()-1) as u32
@@ -236,6 +242,7 @@ impl Editor {
     /// keeps its first piece at its original id and appends the remaining pieces, updating every
     /// face's coedges and their pcurves, and keeping edge use counts in sync.
     pub fn cut_edges(&mut self,cuts: &BTreeMap<u32,Vec<(f64,u32)>>) -> BTreeMap<u32,Vec<u32>> {
+        if !cuts.is_empty() { self.b.invalidate_uses(); }
         let mut pieces = BTreeMap::new();
         for (&e,at) in cuts {
             let edge = self.b.edges[e as usize].clone();
@@ -284,6 +291,7 @@ impl Editor {
     /// coedges and use counts accordingly.
     pub(crate) fn reorder_edges(&mut self,order: &[usize]) {
         assert_eq!(order.len(),self.b.edges.len());
+        self.b.invalidate_uses();
         let mut to = vec![0u32;order.len()];
         for (k,&e) in order.iter().enumerate() { to[e] = k as u32; }
         self.b.edges = order.iter().map(|&e| self.b.edges[e].clone()).collect();
@@ -408,6 +416,7 @@ impl Editor {
 
     /// Swap two loops of face `fi` (e.g. moving the outer loop into slot `0`).
     pub fn swap_face_loops(&mut self,fi: usize,a: usize,b: usize) {
+        self.b.invalidate_uses();
         self.b.faces[fi].loops.swap(a,b);
     }
 
@@ -498,6 +507,7 @@ impl Editor {
 
     /// Clear certified shells and lumps (called automatically on structural edits).
     pub fn clear_shells(&mut self) {
+        self.b.invalidate_uses();
         self.b.shells.clear();
         self.b.lumps.clear();
     }
@@ -630,6 +640,6 @@ impl Editor {
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v,tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),uses:std::sync::OnceLock::new()}
     }
 }

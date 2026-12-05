@@ -200,7 +200,7 @@ pub(super) fn meridian(tool: &Brep) -> Result<Meridian,Unbuilt> {
                 if matches!(f.surface,Surface::Cone(..)) { pts.push(rz(tool.vertices()[e.v[0] as usize].p)) }
                 continue
             }
-            if uses[c.edge as usize].iter().all(|u| u.0 == k) { continue }
+            if uses[c.edge as usize].iter().all(|u| u.face == k) { continue }
             for i in 0..=4 { pts.push(rz(e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/4.,tool.vertices()))) }
         }
         let distinct = |pts: &[P2]| -> Vec<P2> {

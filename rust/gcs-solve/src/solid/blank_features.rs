@@ -49,7 +49,7 @@ pub trait BlankTopology {
 /// What a host's native kernel supplies otherwise, read without one.
 pub struct KernelBlank {
     located: crate::brep::query::Located<'static>,
-    edges: Vec<(u32,[(usize,usize,usize);2])>,
+    edges: Vec<(u32,[crate::brep::topo::EdgeUse;2])>,
     seams: Vec<std::collections::BTreeSet<u32>>,
 }
 
@@ -61,10 +61,10 @@ impl KernelBlank {
     pub fn new(b: crate::brep::topo::Brep) -> Result<KernelBlank,String> {
         use crate::brep::topo::EdgeCurve;
         let mut edges = Vec::new();
-        for (e,uses) in b.uses().into_iter().enumerate() {
+        for (e,uses) in b.uses().iter().enumerate() {
             if matches!(b.edges()[e].curve,EdgeCurve::Degenerate) || uses.is_empty() { continue }
             match uses[..] {
-                [x,y] if x.0 != y.0 => edges.push((e as u32,[x,y])),
+                [x,y] if x.face != y.face => edges.push((e as u32,[x,y])),
                 [_,_] => {}
                 _ => return Err(format!("the blank's edge {e} bounds {} faces, not two",uses.len())),
             }
@@ -79,7 +79,7 @@ impl BlankTopology for KernelBlank {
     fn edges(&self) -> Result<usize,String> { Ok(self.edges.len()) }
 
     fn edge_point(&self,edge: usize,fraction: f64) -> Result<EdgePoint,String> {
-        use crate::brep::topo::EdgeCurve;
+        use crate::brep::topo::{EdgeCurve,EdgeUse};
         use crate::space::{cross,dot,normalised};
         let b = &*self.located.b;
         let (index,uses) = self.edges[edge];
@@ -89,9 +89,9 @@ impl BlankTopology for KernelBlank {
         let position = curve.point(t);
         let tangent = normalised(curve.tangent(t)).ok_or("the blank's edge has no tangent there")?;
         // each face's outward normal at the edge, read at its use's parameters
-        let normal = |(fi,li,ci): (usize,usize,usize)| -> Result<P,String> {
-            let f = &b.faces()[fi];
-            let uv = f.loops[li][ci].pcurve.at(t,e,&f.surface,b.vertices());
+        let normal = |u: EdgeUse| -> Result<P,String> {
+            let f = &b.faces()[u.face];
+            let uv = f.loops[u.lp][u.at].pcurve.at(t,e,&f.surface,b.vertices());
             let n = f.surface.normal(uv).map(|n| if f.reversed { n.map(|x| -x) } else { n })
                 .or_else(|| f.outward(position));
             n.ok_or_else(|| format!("the blank's face `{}` has no normal at its edge",f.name))
@@ -100,8 +100,8 @@ impl BlankTopology for KernelBlank {
         // a face's loops run with its material on their left seen from outside, so its normal
         // across the edge's direction in the first face's loop points into that face; where that
         // enters the second face's material the edge is convex (negative)
-        let (fi,li,ci) = uses[0];
-        let along = if b.faces()[fi].loops[li][ci].reversed { tangent.map(|x| -x) } else { tangent };
+        let u0 = uses[0];
+        let along = if b.faces()[u0.face].loops[u0.lp][u0.at].reversed { tangent.map(|x| -x) } else { tangent };
         let into = cross(normals[0],along);
         let dihedral = dot(normals[1],into).atan2(dot(normals[0],normals[1]));
         Ok(EdgePoint {position,normals,dihedral})

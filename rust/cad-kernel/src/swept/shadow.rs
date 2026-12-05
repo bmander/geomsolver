@@ -329,7 +329,7 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
     let uses = tool.uses();
     for (ei,e) in tool.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
-        let faces: Vec<usize> = uses[ei].iter().map(|u| u.0).collect();
+        let faces: Vec<usize> = uses[ei].iter().map(|u| u.face).collect();
         // a seam (one face on both sides) bounds nothing
         if faces.len() == 2 && faces[0] == faces[1] { continue }
         let mid = e.point(0.5*(e.t[0]+e.t[1]),tool.vertices());

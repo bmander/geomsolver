@@ -31,7 +31,7 @@
 //! passes `Brep::check` at `tol`.
 use super::geom::{Curve,Uv,V};
 use super::query::{Located,Place};
-use super::topo::{Brep,Coedge,EdgeCurve,Editor,Pcurve,Vertex};
+use super::topo::{Brep,Coedge,EdgeCurve,EdgeUse,Editor,Pcurve,Vertex};
 use super::tolerant::{on_stretch,same_edge,Pool,ON_CURVE};
 use super::{KernelError,Kind};
 use crate::util::bvh::{Bounds,Bvh};
@@ -39,7 +39,7 @@ use crate::util::space::distance;
 use std::collections::BTreeMap;
 
 /// Where a use is: `(face, loop, use)`.
-type At = (usize,usize,usize);
+type At = EdgeUse;
 
 /// **The pieces' faces sewn into one solid's boundary**, to the tolerance `tol` they were built to
 /// (the module's rules). `Kind::Open` where an edge bounds one face only, `Kind::NotManifold` where
@@ -99,8 +99,8 @@ pub fn parts(b: &Brep) -> Vec<Brep> {
     let n = b.faces().len();
     let mut root: Vec<usize> = (0..n).collect();
     fn find(r: &mut Vec<usize>,x: usize) -> usize { let mut x = x; while r[x] != x { r[x] = r[r[x]]; x = r[x] } x }
-    for u in &uses {
-        for w in u.windows(2) { let (x,y) = (find(&mut root,w[0].0),find(&mut root,w[1].0)); if x != y { root[x] = y } }
+    for u in uses {
+        for w in u.windows(2) { let (x,y) = (find(&mut root,w[0].face),find(&mut root,w[1].face)); if x != y { root[x] = y } }
     }
     let mut groups: BTreeMap<usize,Vec<usize>> = BTreeMap::new();
     for f in 0..n { let r = find(&mut root,f); groups.entry(r).or_default().push(f) }
@@ -109,7 +109,7 @@ pub fn parts(b: &Brep) -> Vec<Brep> {
 
 /// Every boundary edge whose curve lies within `tol` of its start made degenerate: a pole.
 fn poles(b: &mut Editor,tol: f64) {
-    let free = free(b.as_brep(),&b.uses(),None);
+    let free = free(b.as_brep(),b.uses(),None);
     let collapsed: Vec<u32> = b.edges().iter().enumerate().zip(free).filter(|((_,_),f)| *f).filter_map(|((ei,e),_)| {
         let EdgeCurve::Curve(c) = &e.curve else { return None };
         let at = c.point(e.t[0]);
@@ -174,9 +174,9 @@ fn merge_vertices(b: &mut Editor,tol: f64) {
 /// `across` is given, its middle where it holds of the face's parameters).
 fn free(b: &Brep,uses: &[Vec<At>],across: Option<&dyn Fn(Uv) -> Option<usize>>) -> Vec<bool> {
     b.edges().iter().zip(uses).map(|(e,u)| matches!(e.curve,EdgeCurve::Curve(_)) && u.len() == 1 && across.is_none_or(|f| {
-        let (fi,li,ci) = u[0];
-        let face = &b.faces()[fi];
-        f(face.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,b.vertices())).is_some()
+        let u0 = u[0];
+        let face = &b.faces()[u0.face];
+        f(face.loops[u0.lp][u0.at].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,b.vertices())).is_some()
     })).collect()
 }
 
@@ -187,12 +187,12 @@ fn free(b: &Brep,uses: &[Vec<At>],across: Option<&dyn Fn(Uv) -> Option<usize>>) 
 fn split_at_vertices(b: &mut Editor,tol: f64,across: Option<&dyn Fn(Uv) -> Option<usize>>,rows: Option<&[Option<usize>]>) {
     let reach = ON_CURVE*tol;
     let uses = b.uses();
-    let free = free(b.as_brep(),&uses,across);
+    let free = free(b.as_brep(),uses,across);
     // each free edge's row: its middle's, where `across` holds there
     let edge_row = |i: usize| -> Option<usize> {
-        let (fi,li,ci) = uses[i][0];
-        let (face,e) = (&b.faces()[fi],&b.edges()[i]);
-        let uv = face.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,b.vertices());
+        let u0 = uses[i][0];
+        let (face,e) = (&b.faces()[u0.face],&b.edges()[i]);
+        let uv = face.loops[u0.lp][u0.at].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,b.vertices());
         across.and_then(|f| f(uv))
     };
     let edges: Vec<usize> = (0..b.edges().len()).filter(|&i| free[i]).collect();
@@ -222,7 +222,7 @@ fn split_at_vertices(b: &mut Editor,tol: f64,across: Option<&dyn Fn(Uv) -> Optio
 
 /// Each two boundary edges lying along one another made one (the module's rules).
 fn pair_edges(b: &mut Editor,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> Option<usize>>) -> Result<(),KernelError> {
-    let uses = b.uses();
+    let uses = b.uses().to_vec();
     let free = free(b.as_brep(),&uses,across);
     // the boundary edges by the vertices they join
     let mut by_ends: BTreeMap<[u32;2],Vec<usize>> = BTreeMap::new();
@@ -235,7 +235,7 @@ fn pair_edges(b: &mut Editor,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> O
         let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { return None };
         same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,tol)
     };
-    let face_of = |e: usize| uses[e][0].0;
+    let face_of = |e: usize| uses[e][0].face;
     // the edge kept: the one bounding the face hardest to invert onto, else the face given first
     let rank = |b: &Brep,e: usize| (std::cmp::Reverse(b.faces()[face_of(e)].surface.inversion()),face_of(e));
     for group in by_ends.into_values() {
@@ -291,7 +291,8 @@ fn pair_edges(b: &mut Editor,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> O
 }
 
 /// The use of `drop` at `at` given to `keep`, which lies along it, running the same way where `same`.
-fn joined(b: &mut Editor,keep: usize,drop: usize,same: bool,(fi,li,ci): At,tol: f64) {
+fn joined(b: &mut Editor,keep: usize,drop: usize,same: bool,at: At,tol: f64) {
+    let (fi,li,ci) = (at.face,at.lp,at.at);
     let (k,d) = (&b.edges()[keep],&b.edges()[drop]);
     let (EdgeCurve::Curve(ck),EdgeCurve::Curve(cd)) = (&k.curve,&d.curve) else { unreachable!("boundary edges lie on curves") };
     let face = &b.faces()[fi];
@@ -328,9 +329,9 @@ fn orient(b: &mut Editor,tol: f64) -> Result<(),KernelError> {
             for c in b.faces()[f].loops.iter().flatten() {
                 let &[x,y] = &uses[c.edge as usize][..] else { continue };
                 // the way a use runs once its face is turned
-                let runs = |(fi,li,ci): At,flipped: bool| b.faces()[fi].loops[li][ci].reversed != flipped;
-                let (mine,theirs) = if x.0 == f { (x,y) } else { (y,x) };
-                let other = theirs.0;
+                let runs = |u: At,flipped: bool| b.faces()[u.face].loops[u.lp][u.at].reversed != flipped;
+                let (mine,theirs) = if x.face == f { (x,y) } else { (y,x) };
+                let other = theirs.face;
                 if shell[other] == usize::MAX {
                     // turned so its use runs against this one's
                     shell[other] = shells;

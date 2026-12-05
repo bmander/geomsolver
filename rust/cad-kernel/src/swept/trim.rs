@@ -239,10 +239,10 @@ fn missing_across(out: &Brep,candidates: &[&Brep],read: &dyn Fn(&crate::topo::Fa
                     let on_kept = out.faces().iter().enumerate().any(|(j,g)| g.surface == f.surface && kept.face_holds(j,q));
                     if debug() && on_kept && matches!(read(f,q),Some(None)) {
                         // (the kept face's loops: where its piece is bounded)
-                        let kf = &out.faces()[u[0].0];
+                        let kf = &out.faces()[u[0].face];
                         for (li,l) in kf.loops.iter().enumerate() { for c in l {
                             let e = &out.edges()[c.edge as usize];
-                            eprintln!("trim: the kept face {} loop {li}: edge {} ({}) from {:?} to {:?}, used {}",u[0].0,c.edge,e.curve.kind(),
+                            eprintln!("trim: the kept face {} loop {li}: edge {} ({}) from {:?} to {:?}, used {}",u[0].face,c.edge,e.curve.kind(),
                                 out.vertices()[e.v[0] as usize].p,out.vertices()[e.v[1] as usize].p,uses[c.edge as usize].len());
                         } }
                     }
@@ -758,14 +758,14 @@ fn narrate_open(out: &Brep,tol: f64) {
             let ends = edge.v.map(|v| out.vertices()[v as usize].p);
             let kind = match &edge.curve { crate::topo::EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" };
             eprintln!("trim: edge {e} ({kind}) from {:.4?} to {:.4?} through {:.6?} used by {:?}",ends[0],ends[1],edge.point(0.5*(edge.t[0]+edge.t[1]),out.vertices()),
-                u.iter().map(|&(f,_,_)| (f,out.faces()[f].surface.kind())).collect::<Vec<_>>());
+                u.iter().map(|x| (x.face,out.faces()[x.face].surface.kind())).collect::<Vec<_>>());
             // (and any other edge running along it: a meeting laid twice, each copy used once)
             let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),out.vertices());
             for (g,other) in out.edges().iter().enumerate() {
                 if g == e { continue }
                 let crate::topo::EdgeCurve::Curve(c) = &other.curve else { continue };
                 let near = (0..=64).map(|k| crate::util::space::distance(other.point(other.t[0]+(other.t[1]-other.t[0])*k as f64/64.,out.vertices()),mid)).fold(f64::INFINITY,f64::min);
-                if near <= 1e-3 { eprintln!("trim:   beside it, edge {g} ({}) {near:.2e} off, used by {:?}",c.kind(),uses[g].iter().map(|&(f,_,_)| f).collect::<Vec<_>>()) }
+                if near <= 1e-3 { eprintln!("trim:   beside it, edge {g} ({}) {near:.2e} off, used by {:?}",c.kind(),uses[g].iter().map(|x| x.face).collect::<Vec<_>>()) }
             }
         }
         }

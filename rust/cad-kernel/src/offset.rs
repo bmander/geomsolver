@@ -427,7 +427,7 @@ fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
         if !matches!(cur.faces()[fi].surface,Surface::Affine(_)) { continue }
         let Some(Ok(net)) = crate::fit::face_net(cur,fi) else { continue };
         if net.fit != 0. { continue }
-        let Some((face,seams)) = on_net(cur,&uses,fi,&net) else { continue };
+        let Some((face,seams)) = on_net(cur,uses,fi,&net) else { continue };
         let o = ed.get_or_insert_with(|| b.clone().edit());
         o.set_face(fi,face);
         for (e,curve,t) in seams {
@@ -452,7 +452,7 @@ fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
 /// normal (`parallel::Foot`), which an inverted pcurve's is not.  Its sense its outward normal's.
 /// `None` where it has no outward normal inside it, or its area on the net is not its area on its
 /// own surface.
-fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit::OnNet) -> Option<(Face,Vec<(u32,EdgeCurve,[f64;2])>)> {
+fn on_net(b: &Brep,uses: &[Vec<crate::topo::EdgeUse>],fi: usize,net: &crate::fit::OnNet) -> Option<(Face,Vec<(u32,EdgeCurve,[f64;2])>)> {
     let old = &b.faces()[fi];
     let mut face = old.clone();
     // each use's ends on the net, and whether its pcurve was a line
@@ -470,7 +470,7 @@ fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit:
     let mut seams = Vec::new();
     for (&ei,at) in &ends {
         let e = &b.edges()[ei as usize];
-        if matches!(e.curve,EdgeCurve::Degenerate) || uses[ei as usize].iter().any(|&(f,..)| f != fi) { continue }
+        if matches!(e.curve,EdgeCurve::Degenerate) || uses[ei as usize].iter().any(|u| u.face != fi) { continue }
         let (va,vb) = (at[0].0[1],at[0].1[1]);
         let iso = |&(a,z,line): &(Uv,Uv,bool)| line && a[0] == z[0] && (a[0] == u0 || a[0] == u1) && a[1] == va && z[1] == vb;
         if !(va != vb && at.iter().all(iso)) { continue }

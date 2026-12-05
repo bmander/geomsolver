@@ -496,12 +496,17 @@ const NOT_MANIFOLD: &str = "not a manifold: ";
 /// (a face of it missing, or one too many).
 const OPEN: &str = "not closed: ";
 
+/// One use of an edge in a [`Brep`]: the face index, the loop index within that face, and the
+/// coedge index within that loop.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord,Hash)]
+pub struct EdgeUse { pub face: usize,pub lp: usize,pub at: usize }
+
 /// A solid's boundary: one or more closed shells, its faces in any order; and **the meetings of
 /// its surfaces with others known by construction** (`given`, `topo::Given`): a round's canal
 /// touching each face it rounds along its contact. Each is the whole meeting of its two surfaces,
 /// whatever faces lie on them, so every Boolean the solid goes through lays it with no search for
 /// it and hands it on with its result.
-#[derive(Clone,Debug,Default)]
+#[derive(Default)]
 pub struct Brep {
     vertices: Vec<Vertex>,
     edges: Vec<Edge>,
@@ -509,6 +514,34 @@ pub struct Brep {
     given: Vec<Given>,
     shells: Vec<Shell>,
     lumps: Vec<Lump>,
+    uses: std::sync::OnceLock<Vec<Vec<EdgeUse>>>,
+}
+
+impl Clone for Brep {
+    fn clone(&self) -> Brep {
+        Brep {
+            vertices:self.vertices.clone(),
+            edges:self.edges.clone(),
+            faces:self.faces.clone(),
+            given:self.given.clone(),
+            shells:self.shells.clone(),
+            lumps:self.lumps.clone(),
+            uses:std::sync::OnceLock::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Brep {
+    fn fmt(&self,f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Brep")
+            .field("vertices",&self.vertices)
+            .field("edges",&self.edges)
+            .field("faces",&self.faces)
+            .field("given",&self.given)
+            .field("shells",&self.shells)
+            .field("lumps",&self.lumps)
+            .finish()
+    }
 }
 
 impl Brep {
@@ -530,6 +563,8 @@ impl Brep {
     pub fn lumps(&self) -> &[Lump] { &self.lumps }
     /// The faces' connected components by shared edges, numbered in order of their first faces.
     pub fn connected_shells(&self) -> Vec<Vec<usize>> { shell::connected_shells(self) }
+    /// Drop cached per-edge adjacency (called by [`Editor`] whenever edges or loops change).
+    pub(super) fn invalidate_uses(&mut self) { self.uses.take(); }
     /// Update each face's name in place without altering topology or geometry.
     pub fn rename_faces(&mut self,mut f: impl FnMut(usize,&mut String)) {
         for (i,face) in self.faces.iter_mut().enumerate() { f(i,&mut face.name); }
@@ -550,7 +585,7 @@ impl Brep {
             for c in f.loops.iter_mut().flatten() { c.edge = edge_at[c.edge as usize]; }
             f
         }).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),uses:std::sync::OnceLock::new()}
     }
     /// A boundary holding only the faces matching `keep`, compacted to the edges and vertices they
     /// use (keeping any known meetings).
@@ -566,16 +601,20 @@ impl Brep {
         ed.join(other);
         ed.finish()
     }
-    /// Each edge's uses, as `(face, loop, use)` in the order the faces walk them.
-    pub fn uses(&self) -> Vec<Vec<(usize,usize,usize)>> {
-        let mut uses = vec![Vec::new();self.edges.len()];
-        for (fi,f) in self.faces.iter().enumerate() {
-            for (li,l) in f.loops.iter().enumerate() {
-                for (ci,c) in l.iter().enumerate() { uses[c.edge as usize].push((fi,li,ci)); }
+    /// Each edge's uses across the boundary's faces, cached on first read and dropped when edited.
+    pub fn uses(&self) -> &[Vec<EdgeUse>] {
+        self.uses.get_or_init(|| {
+            let mut uses = vec![Vec::new();self.edges.len()];
+            for (fi,f) in self.faces.iter().enumerate() {
+                for (li,l) in f.loops.iter().enumerate() {
+                    for (ci,c) in l.iter().enumerate() { uses[c.edge as usize].push(EdgeUse {face:fi,lp:li,at:ci}); }
+                }
             }
-        }
-        uses
+            uses
+        })
     }
+    /// The uses of edge `e` across the boundary's faces.
+    pub fn edge_uses(&self,e: usize) -> &[EdgeUse] { &self.uses()[e] }
     /// The first and last point of a use of an edge, in the use's direction.
     pub(crate) fn ends(&self,c: &Coedge) -> [u32;2] {
         let e = &self.edges[c.edge as usize];
@@ -605,6 +644,7 @@ impl Brep {
                 }
             }
         }
+        self.invalidate_uses();
     }
 
     /// `close_poles` at the corner after use `k` of face `fi`'s loop `li`.
@@ -815,7 +855,7 @@ impl Brep {
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
         let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| vertex_at[v as usize]),..e}).collect();
         for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = edge_at[c.edge as usize]; }
-        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps}
+        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,uses:std::sync::OnceLock::new()}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each
@@ -1003,12 +1043,12 @@ impl Brep {
     /// own. Its ends are then pinches (`pinches`). How many edges it split, or `Err` where four
     /// uses pair no way a solid can (faces meeting tangent there, or material on both sides of one).
     pub(crate) fn unpinched(&mut self) -> Result<usize,KernelError> {
-        let uses = self.uses();
+        let uses = self.uses().to_vec();
         let mut split = 0;
         for e in 0..self.edges.len() {
             if uses[e].len() != 4 { continue }
             let EdgeCurve::Curve(curve) = &self.edges[e].curve else { continue };
-            let along = uses[e].iter().filter(|&&(f,l,c)| !self.faces[f].loops[l][c].reversed).count();
+            let along = uses[e].iter().filter(|&&u| !self.faces[u.face].loops[u.lp][u.at].reversed).count();
             if along != 2 { continue }
             let t = 0.5*(self.edges[e].t[0]+self.edges[e].t[1]);
             let d = curve.tangent(t);
@@ -1017,9 +1057,9 @@ impl Brep {
             // each use's face: the way into it from the edge (left of the use, its material normal
             // up) as an angle about the edge, and whether its material lies on from there
             let mut round: Vec<(f64,bool,usize)> = Vec::new();
-            for (k,&(f,l,c)) in uses[e].iter().enumerate() {
-                let face = &self.faces[f];
-                let co = &face.loops[l][c];
+            for (k,&u) in uses[e].iter().enumerate() {
+                let face = &self.faces[u.face];
+                let co = &face.loops[u.lp][u.at];
                 let uv = co.pcurve.at(t,&self.edges[e],&face.surface,&self.vertices);
                 let Some(n) = face.surface.normal(uv) else { return Err(KernelError::failed(format!("edge {e}: a face with no normal"))) };
                 let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
@@ -1040,16 +1080,17 @@ impl Brep {
             let pairs = [[round[start].2,round[(start+1)%4].2],[round[(start+2)%4].2,round[(start+3)%4].2]];
             let alternate = (0..4).all(|i| round[(start+i)%4].1 == (i % 2 == 0));
             let opposed = pairs.iter().all(|&[x,y]| {
-                let r = |k: usize| { let (f,l,c) = uses[e][k]; self.faces[f].loops[l][c].reversed };
+                let r = |k: usize| { let u = uses[e][k]; self.faces[u.face].loops[u.lp][u.at].reversed };
                 r(x) != r(y)
             });
             if !alternate || !opposed { return Err(KernelError::failed(format!("edge {e}: four uses that pair no way a solid can"))) }
             let twin = self.edges[e].clone();
             self.edges.push(twin);
             let new = (self.edges.len()-1) as u32;
-            for k in pairs[1] { let (f,l,c) = uses[e][k]; self.faces[f].loops[l][c].edge = new; }
+            for k in pairs[1] { let u = uses[e][k]; self.faces[u.face].loops[u.lp][u.at].edge = new; }
             split += 1;
         }
+        if split > 0 { self.invalidate_uses(); }
         Ok(split)
     }
 

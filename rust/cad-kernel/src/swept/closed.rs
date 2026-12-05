@@ -472,7 +472,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
             // contact's arc on the band, crossing a seam into a cylinder's or a cone's contact there
             // (`Band`) — refused by name at a sharp rim, whose fan is not entered yet
             Surface::Torus(..) if screw.is_slide() => {
-                let band = Band::of(tool,k,&uses)?;
+                let band = Band::of(tool,k,uses)?;
                 bands.push((k,band,band.contact(screw.axis)?));
                 round.push(k);
                 faces.push((at,[0.;3]));
@@ -509,7 +509,8 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
         if matches!(edge.curve,EdgeCurve::Degenerate) { continue }
         let (p,q) = (edge.point(edge.t[0],tool.vertices()),edge.point(edge.t[1],tool.vertices()));
         let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
-        let [(f1,..),(f2,..)] = uses[e][..] else { return Err(Unbuilt::failed(format!("edge {e} bounds {} faces",uses[e].len()))) };
+        let [u1,u2] = uses[e][..] else { return Err(Unbuilt::failed(format!("edge {e} bounds {} faces",uses[e].len()))) };
+        let (f1,f2) = (u1.face,u2.face);
         // a seam, one face on both sides of it: no edge of the solid
         if f1 == f2 { continue }
         // where its two faces meet smoothly, its fan one normal, the faces' own contacts'
@@ -531,7 +532,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
                 // turn (a stem entering a ball). Its first face's way in from it, square to the edge
                 // (the face on the left of its use), leans along the second's outward normal there
                 let convex = {
-                    let use1 = &tool.faces()[f1].loops[uses[e][0].1][uses[e][0].2];
+                    let use1 = &tool.faces()[f1].loops[u1.lp][u1.at];
                     let along = c.tangent(0.5*(edge.t[0]+edge.t[1]));
                     let along = if use1.reversed { scale(along,-1.) } else { along };
                     dot(cross(n1,along),n2) <= 1e-9
@@ -2451,7 +2452,7 @@ impl Band {
     /// The band face `k` of `tool` is (`uses` the tool's edges' uses), or the first reason it is
     /// none, by name: an edge that is no latitude or seam, a sharp rim (its fan not entered yet), a
     /// face reaching into the tube's inner half or curving in.
-    fn of(tool: &Brep,k: usize,uses: &[Vec<(usize,usize,usize)>]) -> Result<Band,Unbuilt> {
+    fn of(tool: &Brep,k: usize,uses: &[Vec<crate::topo::EdgeUse>]) -> Result<Band,Unbuilt> {
         let face = &tool.faces()[k];
         let Surface::Torus(frame,big,small) = face.surface else { unreachable!("a band is a torus's face") };
         let (big,small) = (big.abs(),small.abs());
@@ -2466,7 +2467,8 @@ impl Band {
             // a latitude: a circle about the torus's axis
             let EdgeCurve::Curve(Curve::Circle(cf,_)) = &edge.curve else { return Err(at) };
             if norm(cross(unit(cf.z),z)) > 1e-9 || norm(cross(sub(cf.o,frame.o),z)) > 1e-9*(1.+big) { return Err(at) }
-            let Some(&(other,..)) = uses[c.edge as usize].iter().find(|u| u.0 != k) else { return Err(at) };
+            let Some(&u) = uses[c.edge as usize].iter().find(|u| u.face != k) else { return Err(at) };
+            let other = u.face;
             // a smooth seam: the neighbour's normal the band's there (a sharp rim's fan is not
             // entered yet, #810's negative control)
             let (n1,n2) = (outward(face,mid),outward(&tool.faces()[other],mid));

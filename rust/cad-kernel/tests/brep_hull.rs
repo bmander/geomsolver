@@ -44,8 +44,8 @@ fn holds(b: &Brep,points: &[V]) -> (f64,f64) {
     for (f,(n,o)) in planes.iter().enumerate() {
         for &v in &corners[f] { assert!(dot(sub(b.vertices()[v as usize].p,*o),*n).abs() <= tol,"face {f}: a corner off its plane"); }
     }
-    for (e,uses) in b.uses().into_iter().enumerate() {
-        let fs: Vec<usize> = uses.iter().map(|u| u.0).collect();
+    for (e,uses) in b.uses().iter().enumerate() {
+        let fs: Vec<usize> = uses.iter().map(|u| u.face).collect();
         assert_eq!(fs.len(),2);
         let (n,o) = planes[fs[0]];
         let below = corners[fs[1]].iter().map(|&v| -dot(sub(b.vertices()[v as usize].p,o),n)).fold(0.,f64::max);

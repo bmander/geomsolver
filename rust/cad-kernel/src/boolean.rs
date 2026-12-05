@@ -1058,10 +1058,10 @@ fn rejoined(mut b: Brep) -> Brep {
             // every use of the lower one walked with the upper one beside it, the same way (a seam's
             // two uses in one loop each so)
             if uses[lo].len() != uses[hi].len() || uses[lo].is_empty() { return None }
-            uses[lo].iter().all(|&(f,l,k)| {
-                let lp = &b.faces()[f].loops[l];
-                let next = after(lp,k);
-                lp[next].edge as usize == hi && lp[next].reversed == lp[k].reversed
+            uses[lo].iter().all(|&u| {
+                let lp = &b.faces()[u.face].loops[u.lp];
+                let next = after(lp,u.at);
+                lp[next].edge as usize == hi && lp[next].reversed == lp[u.at].reversed
             }).then_some((lo,hi))
         };
         let mut taken = vec![false;b.edges().len()];
@@ -1071,12 +1071,14 @@ fn rejoined(mut b: Brep) -> Brep {
             free
         }).collect();
         if pairs.is_empty() { return b }
+        let pair_uses: Vec<Vec<crate::topo::EdgeUse>> = pairs.iter().map(|&(lo,_)| uses[lo].clone()).collect();
         let mut pcurves: BTreeMap<(usize,usize,usize),Pcurve> = BTreeMap::new();
         let mut drop: std::collections::BTreeSet<(usize,usize,usize)> = std::collections::BTreeSet::new();
         let mut ed = b.edit();
-        for (lo,hi) in pairs {
+        for ((lo,hi),lo_uses) in pairs.into_iter().zip(pair_uses) {
             let (el,eh) = (ed.edges()[lo].clone(),ed.edges()[hi].clone());
-            for &(f,l,k) in &uses[lo] {
+            for u in lo_uses {
+                let (f,l,k) = (u.face,u.lp,u.at);
                 let face = &ed.faces()[f];
                 let lp = &face.loops[l];
                 let next = after(lp,k);
