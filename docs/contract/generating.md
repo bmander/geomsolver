@@ -2591,7 +2591,18 @@ turn about the observer's axis (`smooth::periodic`), and a blank seen from that 
 read as smooth groups of faces and the chains of its sharp edges between them (`Smooth::read`); its
 contact at an instant is curves on the groups and stretches of the chains, each root of a group's
 `n · v` on a chain the end of one curve and one stretch; tracked over the roll (`Lives`), a period
-on each piece is the one a turn along the tool. Each run of pieces is cut where the contact changes
+on each piece is the one a turn along the tool. **A life runs on through a period's end in the
+order it was held** (`Lives::turned`, `Lives::walked`): a piece carried onto one held from the other
+end — a curve the reading held the other way, a stretch whose two roots passed through each other
+on the way — is that one walked back, not let go. **A root is sought no farther than half way to
+its group's neighbours on its chain** (`Smooth::root_between`): one run off the chain or met another
+is lost, not taken for its neighbour; two of one group closed on one root lose the one that jumped,
+and a sign change of one group's `n · v` that no held root accounts for loses that group's roots
+near it, never the other group's. **A stretch is walked by its length along its chain**
+(`Smooth::arc`), smooth across the chain's vertices where the speed of the edges' own fractions
+jumps. Gates: `swept_smooth::a_life_runs_on_through_a_periods_end_walked_back_where_it_comes_back_turned`,
+`…::a_root_is_sought_no_farther_than_half_way_to_its_neighbours`,
+`…::a_stretch_is_walked_by_its_length_smooth_across_its_chains_vertices`. Each run of pieces is cut where the contact changes
 shape — a fold entering a curve, or the pieces' adjacency changing (`Shape {fold, joined}`) — into
 bands, a curve's wall clipped at its fold and the band past it left out where it is buried
 (`Folding`), and each piece's wall fitted alone; two walls that share an edge or a corner are given
@@ -2615,9 +2626,9 @@ point but the one proved inside the sweep); where the proved point stands clear 
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half
-turn from one turn or another, in 37 s with its STEP (74 MB) through the bench's runner on four
+turn from one of three turns or another, in 37 s with its STEP (74 MB) through the bench's runner on four
 cores. Gate: `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
-(slow tier, about 100 s); the contact read and tracked:
+(slow tier, about 170 s); the contact read and tracked:
 `swept_smooth::a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root` and
 `…_comes_back_a_turn_along_after_a_period`. **A
 ring's fold pair born partway**

@@ -115,7 +115,10 @@ fn a_smooth_tools_contact_comes_back_a_turn_along_after_a_period() {
         let ties = |p: usize| -> Vec<Tie> { match &first.pieces[p] { Held::Curve {ends,..} => ends.map(Tie::Root).to_vec(),Held::Stretch {ends,..} => ends.to_vec() } };
         let roots = |p: usize| -> Vec<f64> { ties(p).into_iter().filter_map(|t| match t { Tie::Root(k) => Some(first.roots[k].x),_ => None }).collect() };
         if roots(p).is_empty() { assert_eq!(p,q,"a stretch from tip to tip carried onto another"); continue }
-        for (a,b) in roots(p).into_iter().zip(roots(q)) {
+        // (a piece carried onto one held from the other end, its roots in the other order)
+        let mut to = roots(q);
+        if lives.turned[p] { to.reverse() }
+        for (a,b) in roots(p).into_iter().zip(to) {
             let along = (a-b).abs();
             assert!((along-2.).abs() < 0.5,"piece {p}'s root carried {along} edges along its chain, to piece {q}'s");
         }
@@ -128,30 +131,126 @@ fn a_smooth_tools_contact_comes_back_a_turn_along_after_a_period() {
     assert!(middle > 30,"{middle} pieces in the middle");
 }
 
+/// **A life runs on through a period's end in the order it was held, walked back where the period
+/// carries it onto a piece held from the other end** (`Lives::turned`, `Lives::walked`): each end
+/// of a piece a period on stands where the end it carries it onto does, that piece's ends swapped
+/// where it is turned — a curve the reading held the other way, or a stretch of a chain whose two
+/// roots passed through each other on the way, shrunk to a point and grown again the other way,
+/// which a period's end once let go, the run it was in no longer followed (#1068's fuzz: the worm
+/// of an eighth more taper, its stretches on the crest's edge refused).
+#[test]
+fn a_life_runs_on_through_a_periods_end_walked_back_where_it_comes_back_turned() {
+    let tool = thread();
+    let read = Smooth::read(&tool,TOL).unwrap();
+    let lives = Lives::read(&read,&path(),1.,TAU,24).unwrap();
+    let (first,last) = (&lives.ahead.states[0],lives.ahead.states.last().unwrap());
+    let ends = |state: &cad_kernel::swept::smooth::State,p: usize| -> [V;2] {
+        let ties: [Tie;2] = match &state.pieces[p] { Held::Curve {ends,..} => ends.map(Tie::Root),Held::Stretch {ends,..} => *ends };
+        let chain = |t: Tie| match (t,&state.pieces[p]) { (Tie::Root(k),_) => state.roots[k].chain,(Tie::Tip {chain,..},_) => chain };
+        ties.map(|t| read.chain_at(chain(t),read.tie_x(state,t)))
+    };
+    let mut stretches = 0;
+    for (p,q) in lives.next.iter().enumerate() {
+        let Some(q) = *q else { continue };
+        let (mut a,b) = (ends(last,p),ends(first,q));
+        if lives.turned[p] { a.swap(0,1) }
+        assert!(distance(a[0],b[0]).max(distance(a[1],b[1])) <= 1e-6*tool.size(),"piece {p} carried onto {q} out of its order");
+        assert_eq!(lives.walked(p,STATIONS as i64),lives.turned[p]);
+        if let (true,Held::Stretch {ends:[Tie::Root(e0),Tie::Root(e1)],..}) = (lives.turned[p],&first.pieces[p]) {
+            // (the stretch's roots in the other order along its chain a period on)
+            stretches += 1;
+            let along = |s: &cad_kernel::swept::smooth::State| s.roots[*e1].x-s.roots[*e0].x;
+            assert!(along(first)*along(last) < 0.,"stretch {p} carried turned, its roots in their order");
+        }
+    }
+    assert!(stretches >= 1,"no stretch whose roots passed through each other");
+}
+
+/// **A stretch of a chain is walked by its length** (`Smooth::arc`, `Smooth::at_arc`): the length
+/// from the chain's start read back to its number, and a step of the length the same distance
+/// along the chain either side of each vertex — where the speed of the edges' own fractions jumps
+/// from one half turn of the worm's crest to the next, and a sheet walked by them would kink
+/// across the roll as the vertex passes along the stretch (#1068's fuzz: a worm screwed from
+/// another turn, its crest's stretch never fitted).
+#[test]
+fn a_stretch_is_walked_by_its_length_smooth_across_its_chains_vertices() {
+    let tool = thread();
+    let read = Smooth::read(&tool,TOL).unwrap();
+    for c in 0..read.chains.len() {
+        let n = read.chains[c].edges.len();
+        if n < 2 { continue }
+        for k in 0..=8*n {
+            let x = k as f64/8.;
+            assert!((read.at_arc(c,read.arc(c,x))-x).abs() <= 1e-10,"chain {c} at {x}");
+        }
+        let h = 1e-3*read.lengths[c][n]/n as f64;
+        for v in 1..n {
+            let s = read.lengths[c][v];
+            let step = |a: f64,b: f64| distance(read.chain_at(c,read.at_arc(c,a)),read.chain_at(c,read.at_arc(c,b)));
+            let (before,after) = (step(s-h,s),step(s,s+h));
+            assert!((before/h-1.).abs() <= 1e-6 && (after/h-1.).abs() <= 1e-6,"chain {c}'s vertex {v}: steps {before:e}, {after:e} of {h:e}");
+        }
+    }
+}
+
+/// **A root is sought no farther than half way to its group's neighbours on its chain**
+/// (`Smooth::root_between`): one that ran off the chain or met another is lost rather than taken
+/// for its neighbour, which a period's tracking once did, the neighbour then lost with it as two
+/// roots met (#1068's fuzz: the worm of an eighth more taper, its crest's stretch lost at the
+/// worm's end).
+#[test]
+fn a_root_is_sought_no_farther_than_half_way_to_its_neighbours() {
+    let tool = thread();
+    let read = Smooth::read(&tool,TOL).unwrap();
+    let w = Twist::body(path().at(1.).unwrap());
+    let mut checked = 0;
+    for c in 0..read.chains.len() {
+        let roots = read.roots(c,&w,64);
+        for g in read.chains[c].groups {
+            let xs: Vec<f64> = roots.iter().filter(|r| r.0 == g).map(|r| r.1.number()).collect();
+            for k in 1..xs.len() {
+                let (a,b) = (xs[k-1],xs[k]);
+                if b-a > 0.9 { continue }
+                let mid = 0.5*(a+b);
+                // (from beyond the half way to `b`, sought within `a`'s half: none; unbounded, `b`)
+                let from = mid+0.25*(b-a);
+                assert_eq!(read.root_between(c,g,from,&w,[f64::NEG_INFINITY,mid]),None,"chain {c} group {g}: from {from}");
+                let near = read.root_near(c,g,from,&w).unwrap();
+                assert!((near-b).abs() <= 1e-9,"chain {c} group {g}: {near} for {b}");
+                assert!((read.root_between(c,g,a+0.1*(b-a),&w,[f64::NEG_INFINITY,mid]).unwrap()-a).abs() <= 1e-9);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 4,"{checked} pairs of near roots");
+}
+
 /// **The spiroid's face gear is hobbed whole, however its worm's faces are parted** (#1068, the
 /// smooth road and its latent plug through `sweeps::cut_from`): the ring between radii 40 and 52
 /// whose face is a cone falling 1.4 across it, cut by the worm turning 30 times as the gear turns
 /// once, built and judged — its 30 tooth spaces, 365 faces — with the worm screwed from its section
-/// at two turns a radian and more apart, each face of it parted every half turn from there, so its
-/// pieces of contact, their walls and the crossings between them are fitted differently: the same
-/// solid, its volume within 1e-10 of the other's, and within 1e-7 of cadrs's (19123.820876361762,
-/// brep-bench's `swept/spiroid-face-gear-hobbed-by-its-worm`, which no third kernel has built).
-/// The first was refused before a crossing's end was read along the way it runs
-/// (`general::ended_at_corners`), its march 1.3e-5 short of its walls' shared corner.
+/// at three turns, a radian and more apart, each face of it parted every half turn from there, so
+/// its pieces of contact, their walls and the crossings between them are fitted differently: the
+/// same solid, each volume within 1e-10 of the first's, and within 1e-7 of cadrs's
+/// (19123.820876361762, brep-bench's `swept/spiroid-face-gear-hobbed-by-its-worm`, which no third
+/// kernel has built). The first was refused before a crossing's end was read along the way it runs
+/// (`general::ended_at_corners`), its march 1.3e-5 short of its walls' shared corner; the third
+/// before a stretch of the crest's edge was walked by its length (`Smooth::arc`), the vertex
+/// between two half turns of the edge passing along it across the roll.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 100 s: the spiroid hobbed whole twice")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 170 s: the spiroid hobbed whole three times")]
 fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
     use cad_kernel::build::revolve;
     let quad = polygon(&[[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]]);
     let ring = revolve(&quad,[0.;3],[0.,0.,1.],TAU).unwrap();
     let tol = cad_kernel::geom::tolerance(ring.size());
     let mut volumes = Vec::new();
-    for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.)] {
+    for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.),(-TAU/2.-FRAC_PI_2-2.9,52.+TAU/2.+FRAC_PI_2+1.)] {
         let cut = cad_kernel::sweeps::cut_from(&ring,&thread_over(s0,s1),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
             .unwrap_or_else(|e| panic!("the worm screwed from {s0}: {e:?}"));
         assert_eq!(cut.faces.len(),365,"the worm screwed from {s0}");
         volumes.push(cad_kernel::props::volume(&cut));
     }
-    assert!((volumes[0]-volumes[1]).abs() <= 1e-10*volumes[0],"{volumes:?}");
+    assert!(volumes.iter().all(|v| (v-volumes[0]).abs() <= 1e-10*volumes[0]),"{volumes:?}");
     assert!((volumes[0]/19123.820876361762-1.).abs() <= 1e-7,"{volumes:?}");
 }

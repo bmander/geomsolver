@@ -24,6 +24,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
     only where its budget stops it: under `cut_from`'s budget they were traced on one core;
   - **a vertex farther from a meeting's box than any reach is not on it** (`boolean`'s `points_on`):
     a blank cut by thirty copies at once inverted every copy's crossings onto each meeting.
+  - **the contact's tracking lets a piece go only where its own roots are lost**, found by fuzzing
+    the spiroid's neighbourhood (taper, pressure angle, teeth, the worm's place and extent, the
+    blank, the parting, a turn of the whole): a period's end carries a piece onto one held from the
+    other end (`smooth::Lives::turned`, `Lives::walked`; `Smooth::shift` now says which); a root is
+    sought no farther than half way to its group's neighbours (`Smooth::root_between`), two of one
+    group closed on one root losing only the one that jumped; a sign change of one group's `n · v`
+    no held root accounts for loses that group's roots near it, not the other's;
+  - **a stretch of a chain is walked by its length** (`Smooth::arc`, `Smooth::at_arc`), so its wall
+    runs smooth as the chain's vertices pass along it: a worm parted from another turn was refused,
+    its crest's sheet never fitted across.
 
 - **A helical rack's tooth hobbing a gear is built by the general road** (brep-bench's minimal case
   of the spiroid's: a leaned straight tooth carried along the rack as the blank turns under it). Cut

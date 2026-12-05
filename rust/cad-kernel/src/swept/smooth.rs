@@ -92,6 +92,8 @@ pub struct Smooth<'a> {
     /// Per chain, its places read at `CHAIN_LOOKS` an edge: each its number, its point, and each of
     /// its two groups' outward normal there (`Chain::groups`' order) — the tool's own, so read once.
     pub places: Vec<Vec<(f64,V,[Option<V>;2])>>,
+    /// Per chain, its length from its start to each of its vertices (`Smooth::arc`).
+    pub lengths: Vec<Vec<f64>>,
     pub tol: f64,
 }
 
@@ -239,7 +241,12 @@ impl<'a> Smooth<'a> {
             for (k,&(x,_)) in edges.iter().enumerate() { of_edge[x] = Some((c,k)) }
             chains.push(Chain {groups:pair(e0).unwrap(),edges});
         }
-        let mut read = Smooth {brep,located,groups,of_face,chains,of_edge,sides,places:Vec::new(),tol};
+        let mut read = Smooth {brep,located,groups,of_face,chains,of_edge,sides,places:Vec::new(),lengths:Vec::new(),tol};
+        read.lengths = (0..read.chains.len()).map(|c| {
+            let mut out = vec![0.];
+            for i in 0..read.chains[c].edges.len() { out.push(out[i]+read.edge_length(c,i,1.)) }
+            out
+        }).collect();
         read.places = (0..read.chains.len()).map(|c| {
             let n = read.chains[c].edges.len();
             let looks = CHAIN_LOOKS*n;
@@ -262,6 +269,52 @@ impl<'a> Smooth<'a> {
         let edge = &self.brep.edges[e];
         let t = if rev { 1.-at.t } else { at.t };
         edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*t,&self.brep.vertices)
+    }
+
+    /// The speed of chain `c`'s edge `i` walked by its fraction `t` (the chain's way).
+    fn edge_speed(&self,c: usize,i: usize,t: f64) -> f64 {
+        let (e,rev) = self.chains[c].edges[i];
+        let edge = &self.brep.edges[e];
+        let EdgeCurve::Curve(curve) = &edge.curve else { return 0. };
+        let t = if rev { 1.-t } else { t };
+        norm(curve.d1(edge.t[0]+(edge.t[1]-edge.t[0])*t).1)*(edge.t[1]-edge.t[0]).abs()
+    }
+
+    /// The length of chain `c`'s edge `i` from its start (the chain's way) to its fraction `t`:
+    /// Gauss–Legendre over eight parts.
+    fn edge_length(&self,c: usize,i: usize,t: f64) -> f64 {
+        const PARTS: usize = 8;
+        let h = t/PARTS as f64;
+        (0..PARTS).map(|k| crate::util::quadrature::GAUSS8.iter()
+            .map(|&(x,wt)| wt*self.edge_speed(c,i,h*(k as f64+0.5*(x+1.)))).sum::<f64>()*0.5*h).sum()
+    }
+
+    /// **The length along chain `c` from its start to the number `x`**: walked by it a stretch's
+    /// wall runs smooth across the chain's vertices, where the speed of its edges' fractions jumps
+    /// (`Smooth::along`).
+    pub fn arc(&self,c: usize,x: f64) -> f64 {
+        let at = Along::of(x,self.chains[c].edges.len());
+        self.lengths[c][at.at]+self.edge_length(c,at.at,at.t)
+    }
+
+    /// **The number along chain `c` its length `s` from its start reaches** (`Smooth::arc`
+    /// inverted): within its edge by Newton's steps kept to a bracket.
+    pub fn at_arc(&self,c: usize,s: f64) -> f64 {
+        let l = &self.lengths[c];
+        let n = l.len()-1;
+        let i = l[1..n].partition_point(|&x| x <= s);
+        let target = s-l[i];
+        let (mut lo,mut hi) = (0.,1.);
+        let mut t = if l[i+1] > l[i] { (target/(l[i+1]-l[i])).clamp(0.,1.) } else { 0. };
+        for _ in 0..60 {
+            let f = self.edge_length(c,i,t)-target;
+            if f.abs() <= 1e-15*l[n].max(1.) { break }
+            if f > 0. { hi = t } else { lo = t }
+            let v = self.edge_speed(c,i,t);
+            let step = if v > 0. { t-f/v } else { f64::NAN };
+            t = if step > lo && step < hi { step } else { 0.5*(lo+hi) };
+        }
+        i as f64+t
     }
 
     /// Group `g`'s `g = n · v` at `p` of its face `f` (`p` on it): `f`'s outward normal there.
@@ -486,6 +539,14 @@ impl<'a> Smooth<'a> {
     /// on by halving. None where there is none so near: the root has met another, or run off the
     /// chain.
     pub fn root_near(&self,c: usize,group: usize,x0: f64,w: &Twist) -> Option<f64> {
+        self.root_between(c,group,x0,w,[0.,self.chains[c].edges.len() as f64])
+    }
+
+    /// **The root of `group`'s `g` along chain `c` nearest `x0`, within `within`** (`root_near`):
+    /// where the tracking holds other roots of the group on the chain, each sought no farther than
+    /// half way to its neighbours, so a root that ran off the chain or met another is lost, not
+    /// taken for its neighbour.
+    pub fn root_between(&self,c: usize,group: usize,x0: f64,w: &Twist,within: [f64;2]) -> Option<f64> {
         let n = self.chains[c].edges.len() as f64;
         let g = |x: f64| self.chain_g(c,group,x,w);
         let g0 = g(x0)?;
@@ -496,7 +557,7 @@ impl<'a> Smooth<'a> {
         while d <= 0.5 {
             for side in [-1.,1.] {
                 let (from,gf) = if side < 0. { (lo,glo) } else { (hi,ghi) };
-                let to = (x0+side*d).clamp(0.,n);
+                let to = (x0+side*d).clamp(within[0].max(0.),within[1].min(n));
                 if to == from { continue }
                 let Some(gt) = g(to) else { continue };
                 if (gt < 0.) != (gf < 0.) {
@@ -771,7 +832,22 @@ impl<'a> Smooth<'a> {
     /// no longer alive.
     pub fn advance(&self,state: &State,w: &Twist) -> State {
         let size = self.brep.size();
-        let roots: Vec<Option<f64>> = state.roots.iter().map(|r| self.root_near(r.chain,r.group,r.x,w)).collect();
+        // (each root sought no farther than half way to its group's next on the chain either way,
+        // of those an alive piece ends at)
+        let mut live = vec![false;state.roots.len()];
+        for (piece,_) in state.pieces.iter().zip(&state.alive).filter(|x| *x.1) {
+            let ends: Vec<Tie> = match piece { Held::Curve {ends,..} => ends.map(Tie::Root).to_vec(),Held::Stretch {ends,..} => ends.to_vec() };
+            for t in ends { if let Tie::Root(k) = t { live[k] = true } }
+        }
+        let roots: Vec<Option<f64>> = state.roots.iter().enumerate().map(|(k,r)| {
+            let mut within = [f64::NEG_INFINITY,f64::INFINITY];
+            for (i,q) in state.roots.iter().enumerate() {
+                if i == k || q.chain != r.chain || q.group != r.group || !live[i] { continue }
+                let mid = 0.5*(q.x+r.x);
+                if q.x < r.x { within[0] = within[0].max(mid) } else if q.x > r.x { within[1] = within[1].min(mid) }
+            }
+            self.root_between(r.chain,r.group,r.x,w,within)
+        }).collect();
         let mut alive = state.alive.clone();
         let mut next = state.clone();
         for (k,r) in roots.iter().enumerate() { if let Some(x) = r { next.roots[k].x = *x } }
@@ -820,6 +896,15 @@ impl<'a> Smooth<'a> {
                         }
                     }
                 }
+                if !through && state.roots[wnd[0]].group == state.roots[wnd[1]].group {
+                    // (two roots of one group's `g` closed on one simple root: one of them jumped
+                    // to it — one no alive piece holds, sought unbounded, or else the one that
+                    // moved the farther — lost, the other its own)
+                    let moved = |k: usize| (next.roots[k].x-state.roots[k].x).abs();
+                    let far = if !live[wnd[0]] || (live[wnd[1]] && moved(wnd[0]) >= moved(wnd[1])) { wnd[0] } else { wnd[1] };
+                    lost_roots[far] = true;
+                    continue
+                }
                 if !through { lost_roots[wnd[0]] = true; lost_roots[wnd[1]] = true }
             }
             // (each place between two read: as many roots of each group there as its sign changes,
@@ -831,11 +916,13 @@ impl<'a> Smooth<'a> {
                     let (Some(u),Some(v)) = (g(i-1),g(i)) else { continue };
                     let (x0,x) = (places[i-1].0,places[i].0);
                     let held = (0..state.roots.len()).filter(|&k| next.roots[k].chain == c && next.roots[k].group == group
-                        && roots[k].is_some() && next.roots[k].x > x0 && next.roots[k].x <= x).count();
+                        && !lost_roots[k] && next.roots[k].x > x0 && next.roots[k].x <= x).count();
                     if ((u < 0.) != (v < 0.)) == (held%2 == 1) { continue }
-                    // a root none holds: every piece with a root on this stretch of the chain lost
+                    // a root none holds: every piece with a root of this group on this stretch of
+                    // the chain lost (the other group's roots are its own `g`'s, read apart)
                     for k in 0..state.roots.len() {
-                        if next.roots[k].chain == c && (next.roots[k].x-x0).abs().min((next.roots[k].x-x).abs()) <= 1. { lost_roots[k] = true }
+                        if next.roots[k].chain == c && next.roots[k].group == group
+                            && (next.roots[k].x-x0).abs().min((next.roots[k].x-x).abs()) <= 1. { lost_roots[k] = true }
                     }
                     for (p,piece) in state.pieces.iter().enumerate() {
                         if let Held::Stretch {chain,ends} = piece {
@@ -921,9 +1008,11 @@ impl<'a> Smooth<'a> {
 
     /// **Which piece of the first instant each becomes a period on** (the motion carries the
     /// contact onto itself, `Period`): its roots matched to the first instant's by where they stand
-    /// on their chains, within a millionth of the tool, and its pieces by their ends; None for one
-    /// lost on the way or matching none.
-    pub fn shift(&self,period: &Period) -> Vec<Option<usize>> {
+    /// on their chains, within a millionth of the tool, and its pieces by their ends — in either
+    /// order, and whether the other (a stretch whose two roots passed through each other on the
+    /// way, shrunk to a point and grown again, `Smooth::advance`, comes back walked from the end
+    /// it was walked to); None for one lost on the way or matching none.
+    pub fn shift(&self,period: &Period) -> Vec<Option<(usize,bool)>> {
         let (first,last) = (&period.states[0],period.states.last().unwrap());
         let size = self.brep.size();
         let root_map: Vec<Option<usize>> = last.roots.iter().map(|r| {
@@ -931,16 +1020,23 @@ impl<'a> Smooth<'a> {
             first.roots.iter().position(|q| q.chain == r.chain && q.group == r.group && distance(self.chain_at(q.chain,q.x),x) <= 1e-6*size)
         }).collect();
         let tie = |t: Tie| -> Option<Tie> { match t { Tie::Root(k) => root_map[k].map(Tie::Root),tip => Some(tip) } };
+        let either = |f: [Tie;2],e: [Tie;2]| -> Option<bool> { if f == e { Some(false) } else if f == [e[1],e[0]] { Some(true) } else { None } };
         last.pieces.iter().enumerate().map(|(p,piece)| {
             if !last.alive[p] { return None }
             match piece {
                 Held::Curve {group,ends,..} => {
-                    let e = [root_map[ends[0]]?,root_map[ends[1]]?];
-                    first.pieces.iter().position(|q| matches!(q,Held::Curve {group:g,ends:f,..} if g == group && *f == e))
+                    let e = [root_map[ends[0]]?,root_map[ends[1]]?].map(Tie::Root);
+                    first.pieces.iter().enumerate().find_map(|(q,x)| match x {
+                        Held::Curve {group:g,ends:f,..} if g == group => either(f.map(Tie::Root),e).map(|turned| (q,turned)),
+                        _ => None,
+                    })
                 }
                 Held::Stretch {chain,ends} => {
                     let e = [tie(ends[0])?,tie(ends[1])?];
-                    first.pieces.iter().position(|q| matches!(q,Held::Stretch {chain:c,ends:f} if c == chain && *f == e))
+                    first.pieces.iter().enumerate().find_map(|(q,x)| match x {
+                        Held::Stretch {chain:c,ends:f} if c == chain => either(*f,e).map(|turned| (q,turned)),
+                        _ => None,
+                    })
                 }
             }
         }).collect()
@@ -985,7 +1081,9 @@ pub fn periodic(path: &Trajectory,roll: [f64;2]) -> Result<Option<Periodic>,Unbu
 /// (`before`). A piece's life runs through the pieces it becomes, period after period: at
 /// `s0 + k t + τ` it is the piece `next` carries it to `k` times, at `τ` into the period ahead —
 /// before `s0`, the piece that became it, and before the first of those, its own history behind.
-pub struct Lives { pub s0: f64,pub t: f64,pub ahead: Period,pub behind: Period,pub next: Vec<Option<usize>>,pub before: Vec<Option<usize>> }
+/// A piece `next` carries onto one held from the other end (`turned`: a stretch whose roots
+/// passed through each other on the way) is that one walked back (`Lives::walked`).
+pub struct Lives { pub s0: f64,pub t: f64,pub ahead: Period,pub behind: Period,pub next: Vec<Option<usize>>,pub before: Vec<Option<usize>>,pub turned: Vec<bool> }
 
 impl Lives {
     /// The contact of `read` under `path` tracked about `s0`, a period `t` each way.
@@ -994,10 +1092,12 @@ impl Lives {
         let state = read.held(&read.contact(&w,cells,64)?,&w)?;
         let ahead = read.period(state.clone(),path,s0,t)?;
         let behind = read.period(state,path,s0,-t)?;
-        let next = read.shift(&ahead);
+        let shift = read.shift(&ahead);
+        let next: Vec<Option<usize>> = shift.iter().map(|x| x.map(|x| x.0)).collect();
+        let turned: Vec<bool> = shift.iter().map(|x| x.is_some_and(|x| x.1)).collect();
         let mut before = vec![None;next.len()];
         for (p,q) in next.iter().enumerate() { if let Some(q) = q { before[*q] = Some(p) } }
-        Ok(Lives {s0,t,ahead,behind,next,before})
+        Ok(Lives {s0,t,ahead,behind,next,before,turned})
     }
 
     /// **Where the life of the piece `p` (of the contact at `s0`) is at the station `m`** (the
@@ -1024,6 +1124,20 @@ impl Lives {
             }
         }
         self.ahead.states[j].alive[q].then_some((&self.ahead,q,j))
+    }
+
+    /// **Whether the life of the piece `p` is, at the station `m`, its piece there walked back**
+    /// (`Lives::member`): carried onto one held from the other end an odd number of times on the
+    /// way, either side of `s0`.
+    pub fn walked(&self,p: usize,m: i64) -> bool {
+        let k = m.div_euclid(STATIONS as i64);
+        let (mut q,mut back) = (p,false);
+        if k >= 0 {
+            for _ in 0..k { let Some(r) = self.next[q] else { break }; back ^= self.turned[q]; q = r }
+        } else {
+            for _ in 0..-k { let Some(r) = self.before[q] else { break }; back ^= self.turned[r]; q = r }
+        }
+        back
     }
 
     /// The instant of station `m`.
@@ -1107,7 +1221,12 @@ impl<'a> Smooth<'a> {
                 if distance(x,ends[0]).max(distance(x,ends[1])) > ab && !self.on_group(*group,x) { return Err(missing()) }
                 Ok(x)
             }
-            Followed::Stretch {chain,x} => Ok(self.chain_at(*chain,x[0]+w*(x[1]-x[0]))),
+            // (walked by its length, smooth across the chain's vertices)
+            Followed::Stretch {chain,x} => {
+                if w <= 0. || w >= 1. { return Ok(self.chain_at(*chain,x[if w <= 0. { 0 } else { 1 }])) }
+                let (a,b) = (self.arc(*chain,x[0]),self.arc(*chain,x[1]));
+                Ok(self.chain_at(*chain,self.at_arc(*chain,a+w*(b-a))))
+            }
         }
     }
 }
@@ -1162,6 +1281,7 @@ impl super::fit::Chart for Walls<'_,'_> {
         let pieces = self.run.iter().zip(&self.fold).map(|(&(p,turn),&fold)| {
             let (data,q,j) = self.lives.member(p,m).ok_or_else(|| Unbuilt::failed("a piece of a run not alive over its walls"))?;
             let f = self.read.followed(&data.states[j],q,&w)?;
+            let f = if self.lives.walked(p,m) { f.turned() } else { f };
             // (a curve folded at an end clipped there, `Smooth::clipped`)
             let f = match fold { Some(e) => self.read.clipped(f,e,&w,&dw)?,None => f };
             Ok(if turn { f.turned() } else { f })
@@ -1294,6 +1414,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     for &(p,turn) in &run {
                         let (data,q,j) = lives.member(p,m).ok_or_else(|| Unbuilt::failed("a piece of a run not alive over its walls"))?;
                         let f = read.followed(&data.states[j],q,&w)?;
+                        let f = if lives.walked(p,m) { f.turned() } else { f };
                         fold.push(if matches!(f,Followed::Curve {..}) { read.folding(&f,&w,&dw)? } else { Folding::Real });
                         let f = if turn { f.turned() } else { f };
                         ends.push([read.along(&f,0.,&w)?,read.along(&f,1.,&w)?]);
