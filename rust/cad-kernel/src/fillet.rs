@@ -12,7 +12,7 @@ use crate::util::fmath::Det;
 use super::geom::{around,tolerance,Curve,Frame,Offset,Surface,Uv,V};
 use super::nurbs::{fit_curve,fit_net_refined,BSpline,Net};
 use super::query::Located;
-use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,Editor,Face,Pcurve};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
 use std::sync::Arc;
 
@@ -584,10 +584,13 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
     let loop_pts: Vec<V> = (0..16*walk.len()).map(|k| point_at(k as f64/16.)).collect();
     let strips = [0,1].map(|k| reframed(&surfaces[k],&loop_pts));
     let reversed = [m.faces[0].reversed,m.faces[1].reversed];
-    let mut piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
+    let piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
         tol)?;
     found()?;
-    piece.given = canal_given(&piece,&net,&contacts,&surfaces);
+    let given = canal_given(&piece,&net,&contacts,&surfaces);
+    let mut ed = piece.edit();
+    ed.give_all(&given);
+    let piece = ed.finish();
     Ok(Rolled {piece,chain:m.chain.clone(),spine:spine_fit,contacts,concave:m.concave,r:r_most,reach,trims})
 }
 
@@ -602,8 +605,9 @@ pub fn joined(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
         chain = super::boolean::glued(&chain,p,join_bar(chain.size().max(p.size()),tol))
             .ok_or_else(|| KernelError::failed(format!("rolled piece {} shares no section with those before it",k+1)))?;
     }
-    chain.measure_tolerances();
-    Ok(chain)
+    let mut ed = chain.edit();
+    ed.measure_tolerances();
+    Ok(ed.finish())
 }
 
 /// How far apart two rolled pieces' shared section may stand and be glued, the larger of the two
@@ -880,12 +884,15 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     }).collect::<Option<Vec<_>>>()
         .ok_or_else(|| KernelError::failed(format!("the fillet of {}: its contact misses an edge of its side's sheet",names())));
     let cuts: [Vec<(f64,usize)>;2] = [cut(0)?,cut(1)?];
-    let mut piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
+    let piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
         build_ring(b,&chain,&net,&strips,reversed,concave,tol,net_err,&cuts)?
     } else if ends.is_empty() { build(b,&chain,&net,&strips,reversed,concave,tol,net_err,split)? } else {
         open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol)?
     };
-    piece.given = canal_given(&piece,&net,&contacts,&surfaces);
+    let given = canal_given(&piece,&net,&contacts,&surfaces);
+    let mut ed = piece.edit();
+    ed.give_all(&given);
+    let piece = ed.finish();
     Ok(Rolled {piece,chain,spine:spine_fit,contacts,concave,r,reach,trims})
 }
 
@@ -973,7 +980,7 @@ fn standing(b: &Brep,m: &Meeting,offsets: [Offset;2],r: f64,tol: f64,wedge: &[(V
     };
     let reach = corner_reach(&frame_at,r,names)?;
     holds_ball(b,uses,sides_faces,chain,&[],&frame_at,surfaces,*sides,r,reach,tol,names,wedge)?;
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let (_,edge_of) = copy_run(b,chain,&mut out);
     let out = hemisphere(out,&edge_of,m,k,ring,r,tol)?;
     // the spine and the other's contact a point held still, the first's contact the circle
@@ -986,7 +993,7 @@ fn standing(b: &Brep,m: &Meeting,offsets: [Offset;2],r: f64,tol: f64,wedge: &[(V
 /// face `k`'s surface where its ring, about `ring`'s origin square to its `z` — the way to the
 /// ball's touch on the other face — starts at `ring.x`), the circle, and the hemisphere over the
 /// circle, and on each face the strip between the loop and its contact.
-fn hemisphere(mut out: Brep,edge_of: &[usize],m: &Meeting,k: usize,ring: Frame,r: f64,tol: f64) -> Result<Brep,KernelError> {
+fn hemisphere(mut out: Editor,edge_of: &[usize],m: &Meeting,k: usize,ring: Frame,r: f64,tol: f64) -> Result<Brep,KernelError> {
     let Meeting {faces,concave,surfaces,..} = m;
     let o = 1-k;
     let (centre,up,x) = (ring.o,ring.z,ring.x);
@@ -1005,16 +1012,15 @@ fn hemisphere(mut out: Brep,edge_of: &[usize],m: &Meeting,k: usize,ring: Frame,r
         Coedge {edge:tip,reversed:true,pcurve:line([0.,quarter],[TAU,quarter])},
         Coedge {edge:seam,reversed:true,pcurve:line([0.,0.],[0.,quarter])}];
     // the piece lies outside the ball, so its face looks toward the centre
-    let ccw = out.loop_area(&Face {surface:sphere.clone(),reversed:true,loops:vec![],name:String::new()},&l) > 0.;
+    let ccw = out.as_brep().loop_area(&Face {surface:sphere.clone(),reversed:true,loops:vec![],name:String::new()},&l) > 0.;
     if ccw { l = reverse_loop(l); }
-    out.faces.push(Face {surface:sphere,reversed:true,loops:vec![l],name:"round".into()});
+    out.face(Face {surface:sphere,reversed:true,loops:vec![l],name:"round".into()});
     for side in [k,o] {
         let contact: &[usize] = if side == k { &[circle] } else { &[] };
         strip(&mut out,contact,edge_of,&surfaces[side],faces[side].reversed != *concave,["a","b"][side])?;
     }
     out.measure_tolerances();
-    out.check(10.*tol)?;
-    Ok(out)
+    out.finish_checked(10.*tol)
 }
 
 /// **A standing ball's dome over a stretch of its loop** (#962): where the meeting of the two faces
@@ -1150,7 +1156,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
             meeting end apart from its sections: not built yet"))),
     }
     // the piece: the patch of the sphere, the strips, the caps
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let (copied,run) = copy_run(b,chain,&mut out);
     let corners = [0,1].map(|j| (ends[j].pv,copied[&ends[j].v]));
     let piece = dome_piece(out,&run,corners,[ends[0].keep,ends[1].keep],m,k,ring,foot,r,tol,[from,from+span])?;
@@ -1167,7 +1173,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
 /// `out`, `keeps` each section's normal into the stretch, and `run` the edges of `out` from one
 /// corner to the other along the faces' meeting. Each strip exact, nothing fitted.
 #[allow(clippy::too_many_arguments)]
-fn dome_piece(mut out: Brep,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m: &Meeting,k: usize,ring: Frame,foot: V,
+fn dome_piece(mut out: Editor,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m: &Meeting,k: usize,ring: Frame,foot: V,
     r: f64,tol: f64,turn: [f64;2]) -> Result<Brep,KernelError> {
     let Meeting {faces,concave,surfaces,..} = m;
     let o = 1-k;
@@ -1192,12 +1198,11 @@ fn dome_piece(mut out: Brep,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m: &
             [0.,dot(e,foot).clamp(-1.,1.).dacos()],[av[j],fv]) as usize;
         arcs.push(arc);
         let plane = Surface::Plane(Frame::about(centre,keeps[j]));
-        let mut leg = |out: &mut Brep,s: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
+        let mut leg = |out: &mut Editor,s: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
             let (curve,t,err) = across_plane(s,&plane,from.0,to.0,tol)?;
             worst = worst.max(err);
             let (t,vs) = if t[0] <= t[1] { (t,[from.1,to.1]) } else { ([t[1],t[0]],[to.1,from.1]) };
             let id = out.edge(EdgeCurve::Curve(curve),t,vs) as usize;
-            out.edges[id].tol = out.edges()[id].tol().max(err);
             Ok(id)
         };
         let a = (add(centre,scale(e,r)),av[j]);
@@ -1226,13 +1231,12 @@ fn dome_piece(mut out: Brep,run: &[usize],corners: [(V,u32);2],keeps: [V;2],m: &
         let reversed = faces[side].reversed != *concave;
         let mut es = run.to_vec();
         if side == k { es.extend([on_k[0],contact,on_k[1]]); } else { es.extend(on_o.iter().flatten()); }
-        let l = closed_loop(&out,&es,&surfaces[side])?;
-        out.faces.push(Face {surface:surfaces[side].clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
+        let l = closed_loop(out.as_brep(),&es,&surfaces[side])?;
+        out.face(Face {surface:surfaces[side].clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
             name:["a","b"][side].into()});
     }
     out.measure_tolerances();
-    out.check(10.*tol.max(worst))?;
-    Ok(out)
+    out.finish_checked(10.*tol.max(worst))
 }
 
 /// **How far off a standing ball's section, seam or meeting a point at `q` may stand and be on it**
@@ -1370,7 +1374,7 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
             // round the whole loop, from the crease's middle
             let w = sub(*p,centre);
             let whole = Frame::new(centre,ring.z,unit(sub(w,scale(ring.z,dot(w,ring.z)))));
-            let mut out = Brep::default();
+            let mut out = Brep::editor();
             let tp = met.inverse(*p);
             let v = out.vertex(*p);
             let e = out.edge(EdgeCurve::Curve(met.clone()),[tp,tp+period],[v,v]) as usize;
@@ -1391,7 +1395,7 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
                 return Err(refused(&format!("the plane of its section where `{}` goes on crosses their meeting nowhere \
                     else: not built yet",b.faces()[t.going].name)));
             }
-            let mut out = Brep::default();
+            let mut out = Brep::editor();
             let (copied,mut run) = copy_run(b,chain,&mut out);
             let cv = out.vertex(corner);
             // the meeting on from the cut end's vertex to that corner, the way the gap runs
@@ -1476,31 +1480,30 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let section = Surface::Plane(Frame::about(pv,qn));
     let sphere = Surface::Sphere(Frame::new(centre,unit(cross(way(0.5*(turn[0]+turn[1])),foot)),
         scale(unit(add(way(0.5*(turn[0]+turn[1])),foot)),-1.)),r);
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let mut worst = leg_err;
     // an edge over a curve between two of `out`'s vertices, its parameters given at each
-    let edge = |out: &mut Brep,c: Curve,ta: f64,tz: f64,va: u32,vz: u32| -> usize {
+    let edge = |out: &mut Editor,c: Curve,ta: f64,tz: f64,va: u32,vz: u32| -> usize {
         if ta <= tz { out.edge(EdgeCurve::Curve(c),[ta,tz],[va,vz]) as usize }
         else { out.edge(EdgeCurve::Curve(c),[tz,ta],[vz,va]) as usize }
     };
     // a plane's or surface's meeting with another between two vertices
-    let mut met = |out: &mut Brep,a: &Surface,p: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
+    let mut met = |out: &mut Editor,a: &Surface,p: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
         let (c,t,err) = across_plane(a,p,from.0,to.0,tol)?;
         worst = worst.max(err);
         let (ta,tz) = if distance(c.point(t[0]),from.0) <= distance(c.point(t[1]),from.0) { (t[0],t[1]) } else { (t[1],t[0]) };
         let id = edge(out,c,ta,tz,from.1,to.1);
-        out.edges[id].tol = out.edges()[id].tol().max(err);
         Ok(id)
     };
     // a face of `out` on `s` bounded by `es`, its outward side at the first edge's first vertex
-    let bounded = |out: &mut Brep,s: Surface,outward: &dyn Fn(V) -> V,es: &[usize],name: &str| -> Result<(),KernelError> {
+    let bounded = |out: &mut Editor,s: Surface,outward: &dyn Fn(V) -> V,es: &[usize],name: &str| -> Result<(),KernelError> {
         let p = out.vertices()[out.edges()[es[0]].v[0] as usize].p;
         face_out(out,s,outward(p),es,name)
     };
-    let strip = |out: &mut Brep,side: usize,s: &Surface,es: &[usize]| -> Result<(),KernelError> {
+    let strip = |out: &mut Editor,side: usize,s: &Surface,es: &[usize]| -> Result<(),KernelError> {
         let reversed = b.faces()[side].reversed != *concave;
-        let l = closed_loop(out,es,s)?;
-        out.faces.push(Face {surface:s.clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
+        let l = closed_loop(out.as_brep(),es,s)?;
+        out.face(Face {surface:s.clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
             name:["a","b"][if side == sides_faces[o][0] { o } else { k }].into()});
         Ok(())
     };
@@ -1509,7 +1512,7 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let arc_curve = Curve::Circle(arc_o,r);
     // the section's four edges, shared by both parts' constructions
     let (qv,sv,tv) = (out.vertex(q),out.vertex(s),out.vertex(tp));
-    let piece = match beside {
+    let mut piece = match beside {
         false => {
             let (copied,run) = copy_run(b,chain,&mut out);
             let (vf,vw) = (copied[&cut.v],copied[&other.v]);
@@ -1520,7 +1523,6 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
             let small = met(&mut out,&sphere,&section,(s,sv),(q,qv))?;
             let leg_k = met(&mut out,&surfaces[k],&cap_o,(other.pv,vw),(a_o,av))?;
             let leg = edge(&mut out,leg_o.clone(),l_v,tt,vw,tv);
-            out.edges[leg].tol = out.edges()[leg].tol().max(leg_err);
             let line = met(&mut out,&cap_o,&section,(s,sv),(tp,tv))?;
             let on_o = met(&mut out,&surfaces[o],&section,(tp,tv),(pv,vf))?;
             let on_k = met(&mut out,&surfaces[k],&section,(q,qv),(pv,vf))?;
@@ -1546,7 +1548,6 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
             let arc_j = edge(&mut out,Curve::Circle(Frame::new(centre,unit(cross(cut.e,foot)),cut.e),r),0.,
                 dot(cut.e,foot).clamp(-1.,1.).dacos(),aj,fv);
             let leg = edge(&mut out,leg_o.clone(),tt,l_f,tv,fv);
-            out.edges[leg].tol = out.edges()[leg].tol().max(leg_err);
             let line = met(&mut out,&cap_o,&section,(tp,tv),(s,sv))?;
             let on_o = met(&mut out,&surfaces[o],&section,(pv,vf),(tp,tv))?;
             let on_k = met(&mut out,&surfaces[k],&section,(pv,vf),(q,qv))?;
@@ -1589,9 +1590,8 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
             out
         }
     };
-    let mut piece = piece;
     piece.measure_tolerances();
-    piece.check(10.*tol.max(worst))?;
+    let piece = piece.finish_checked(10.*tol.max(worst))?;
     let span = turn[1]-turn[0];
     let mut contacts = [arc_spline(&ring,r,turn[0],span)?,still(touch)?];
     if k == 1 { contacts.swap(0,1); }
@@ -1664,23 +1664,22 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let b_v = add(over,scale(toward(&surfaces[o],sides[o],over),r));
     let a_j = add(centre,scale(cut.e,r));
     let a_i = add(centre,scale(way(turn[i]),r));
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let (copied,run) = copy_run(b,chain,&mut out);
     let (vf,vw) = (copied[&cut.v],copied[&other.v]);
     let [fv,bv,aj,ai,tv] = [f_v,b_v,a_j,a_i,touch].map(|p| out.vertex(p));
     let mut worst: f64 = 0.;
     // an edge over a curve from `a` to `z` (the short way round a closed one)
-    let stretch = |out: &mut Brep,c: &Curve,a: (V,u32),z: (V,u32)| -> usize {
+    let stretch = |out: &mut Editor,c: &Curve,a: (V,u32),z: (V,u32)| -> usize {
         let (t0,mut t1) = (c.inverse(a.0),c.inverse(z.0));
         if let Some(period) = c.period() { t1 = t0+around(t1-t0,-0.5*period,period); }
         if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[a.1,z.1]) as usize }
         else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[z.1,a.1]) as usize }
     };
-    let mut met = |out: &mut Brep,s: &Surface,p: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
+    let mut met = |out: &mut Editor,s: &Surface,p: &Surface,from: (V,u32),to: (V,u32)| -> Result<usize,KernelError> {
         let (c,t,err) = across_plane(s,p,from.0,to.0,tol)?;
         worst = worst.max(err);
         let id = if t[0] <= t[1] { out.edge(EdgeCurve::Curve(c),t,[from.1,to.1]) } else { out.edge(EdgeCurve::Curve(c),[t[1],t[0]],[to.1,from.1]) } as usize;
-        out.edges[id].tol = out.edges()[id].tol().max(err);
         Ok(id)
     };
     // the vertex's section: square to the stretch's edge there, holding the run's ball over it
@@ -1708,14 +1707,14 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let leg_k_i = met(&mut out,&surfaces[k],&cap_i,(other.pv,vw),(a_i,ai))?;
     let leg_o_i = met(&mut out,&surfaces[o],&cap_i,(other.pv,vw),(touch,tv))?;
     // the faces
-    let bounded = |out: &mut Brep,s: Surface,outward: &dyn Fn(V) -> V,es: &[usize],name: &str| -> Result<(),KernelError> {
+    let bounded = |out: &mut Editor,s: Surface,outward: &dyn Fn(V) -> V,es: &[usize],name: &str| -> Result<(),KernelError> {
         let p = out.vertices()[out.edges()[es[0]].v[0] as usize].p;
         face_out(out,s,outward(p),es,name)
     };
-    let strip = |out: &mut Brep,face: usize,s: &Surface,es: &[usize],name: &str| -> Result<(),KernelError> {
+    let strip = |out: &mut Editor,face: usize,s: &Surface,es: &[usize],name: &str| -> Result<(),KernelError> {
         let reversed = b.faces()[face].reversed != *concave;
-        let l = closed_loop(out,es,s)?;
-        out.faces.push(Face {surface:s.clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],name:name.into()});
+        let l = closed_loop(out.as_brep(),es,s)?;
+        out.face(Face {surface:s.clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],name:name.into()});
         Ok(())
     };
     let mid = way(0.5*(turn[0]+turn[1]));
@@ -1734,10 +1733,10 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     es.extend([leg_o_i,on_b,leg_o]);
     strip(&mut out,sides_faces[o][0],&surfaces[o],&es,names_of(o))?;
     out.measure_tolerances();
-    out.check(10.*tol.max(worst))?;
+    let piece = out.finish_checked(10.*tol.max(worst))?;
     let mut contacts = [arc_spline(&ring,r,turn[0],turn[1]-turn[0])?,still(touch)?];
     if k == 1 { contacts.swap(0,1); }
-    Ok(Rolled {piece:out,chain:chain.to_vec(),spine:still(centre)?,contacts,concave:*concave,r,reach:0.,
+    Ok(Rolled {piece,chain:chain.to_vec(),spine:still(centre)?,contacts,concave:*concave,r,reach:0.,
         trims:ends.iter().map(|x| x.stop.trim.clone()).collect()})
 }
 
@@ -2784,7 +2783,7 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
     section: &dyn Fn(f64) -> (V,V),corner: &dyn Fn(f64) -> V,stops: [u32;2],face_reversed: [bool;2],concave: bool,
     tol: f64,fit: f64,edge: Option<V>) -> Result<Brep,KernelError> {
     let [[u0,u1],[v0,v1]] = net.domain();
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
     let mut worst = fit;
     // the net's corners: contact `k` at each end
@@ -2812,7 +2811,6 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
         let (curve,err) = fitted(meeting,k_end,vertex,&|s| corner(end+(at-end)*s),tol)?;
         worst = worst.max(err);
         let ext = out.edge(EdgeCurve::Curve(curve),[0.,1.],[k_v,copied[&stop]]) as usize;
-        out.edges[ext].tol = out.edges()[ext].tol().max(err);
         run.push(ext);
         let (c,nrm) = section(end);
         let cap_plane = Surface::Plane(Frame::about(c,nrm));
@@ -2823,7 +2821,6 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
             let (curve,err) = fitted(&on,p,k_end,&|s| crate::util::space::lerp(p,k_end,s),tol)?;
             worst = worst.max(err);
             let e = out.edge(EdgeCurve::Curve(curve),[0.,1.],[cv[k][j],k_v]) as usize;
-            out.edges[e].tol = out.edges()[e].tol().max(err);
             cap.push(e);
         }
         // the cap: its piece lies toward the run, its outward normal away along the spine
@@ -2836,14 +2833,12 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
         let reversed = face_reversed[k] != concave;
         let mut es = run.clone();
         es.extend([caps[0][1+k],contact[k],caps[1][1+k]]);
-        let l = closed_loop(&out,&es,&surfaces[k])?;
-        out.faces.push(Face {surface:surfaces[k].clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
+        let l = closed_loop(out.as_brep(),&es,&surfaces[k])?;
+        out.face(Face {surface:surfaces[k].clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
             name:["a","b"][k].into()});
     }
     out.measure_tolerances();
-    for c in contact { let e = &mut out.edges[c]; e.tol = e.tol.max(fit); }
-    out.check(10.*tol.max(worst))?;
-    Ok(out)
+    out.finish_checked(10.*tol.max(worst))
 }
 
 /// Whether a run between `surfaces` is a prism: both planes, the run ending at both ends, and no
@@ -2894,14 +2889,13 @@ fn row(net: &Net,i: usize) -> Curve { Curve::BSpline(Arc::new(net.row(i))) }
 
 /// The edges `chain` of `b` copied into `out` with their vertices: which of `out`'s each vertex of
 /// `b` became, and the copies.
-fn copy_run(b: &Brep,chain: &[usize],out: &mut Brep) -> (std::collections::BTreeMap<u32,u32>,Vec<usize>) {
+fn copy_run(b: &Brep,chain: &[usize],out: &mut Editor) -> (std::collections::BTreeMap<u32,u32>,Vec<usize>) {
     let mut copied = std::collections::BTreeMap::<u32,u32>::new();
     let mut run = Vec::new();
     for &e in chain {
         let ed = &b.edges()[e];
-        let vs = ed.v.map(|v| *copied.entry(v).or_insert_with(|| out.vertex(b.vertices()[v as usize].p)));
-        let id = out.edge(ed.curve.clone(),ed.t,vs);
-        out.edges[id as usize].tol = ed.tol();
+        let vs = ed.v.map(|v| *copied.entry(v).or_insert_with(|| out.copy_vertex(&b.vertices()[v as usize])));
+        let id = out.copy_edge(ed,vs);
         run.push(id as usize);
     }
     (copied,run)
@@ -2912,13 +2906,13 @@ fn copy_run(b: &Brep,chain: &[usize],out: &mut Brep) -> (std::collections::BTree
 /// round's canal (`edge` none: its piece lies outside the ball, so it looks toward the spine,
 /// behind the middle of its arc), or a flat, its piece looking away from `edge`, the point of the
 /// faces' meeting in its middle section.
-fn surface_face(out: &mut Brep,net: &Net,contact: [u32;2],ends: [u32;2],edge: Option<V>) {
+fn surface_face(out: &mut Editor,net: &Net,contact: [u32;2],ends: [u32;2],edge: Option<V>) {
     let [[u0,u1],_] = net.domain();
     surface_face_of(out,net,[&[(contact[0],[u0,u1])],&[(contact[1],[u0,u1])]],ends,edge)
 }
 
 /// `surface_face` with each contact in pieces, each an edge over a stretch of `u`, in order.
-fn surface_face_of(out: &mut Brep,net: &Net,contact: [&[(u32,[f64;2])];2],ends: [u32;2],edge: Option<V>) {
+fn surface_face_of(out: &mut Editor,net: &Net,contact: [&[(u32,[f64;2])];2],ends: [u32;2],edge: Option<V>) {
     let [[u0,u1],[v0,v1]] = net.domain();
     let line = |a: Uv,z: Uv| Pcurve::Line {a,b:z};
     let mut canal_loop: Vec<Coedge> = contact[0].iter()
@@ -2932,16 +2926,16 @@ fn surface_face_of(out: &mut Brep,net: &Net,contact: [&[(u32,[f64;2])];2],ends: 
     let (a,z) = (net.point(0.5*(u0+u1),v0),net.point(0.5*(u0+u1),v1));
     let away = match edge { Some(e) => unit(sub(m,e)),None => unit(sub(scale(add(a,z),0.5),m)) };
     let reversed = dot(cross(su,sv),away) < 0.;
-    out.faces.push(Face {surface,reversed,loops:vec![turned(canal_loop,reversed)],name:if edge.is_some() { "flat" } else { "round" }.into()});
+    out.face(Face {surface,reversed,loops:vec![turned(canal_loop,reversed)],name:if edge.is_some() { "flat" } else { "round" }.into()});
 }
 
 /// A face of `out` on `s` bounded by the one loop `es`, counter-clockwise in its parameters for
 /// its outward side `outward`.
-pub(super) fn face_out(out: &mut Brep,s: Surface,outward: V,es: &[usize],name: &str) -> Result<(),KernelError> {
-    let l = closed_loop(out,es,&s)?;
+pub(super) fn face_out(out: &mut Editor,s: Surface,outward: V,es: &[usize],name: &str) -> Result<(),KernelError> {
+    let l = closed_loop(out.as_brep(),es,&s)?;
     let (_,su,sv) = s.d1(s.inverse(out.vertices()[out.edges()[es[0]].v[0] as usize].p));
     let reversed = dot(cross(su,sv),outward) < 0.;
-    out.faces.push(Face {surface:s,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],name:name.into()});
+    out.face(Face {surface:s,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],name:name.into()});
     Ok(())
 }
 
@@ -2960,12 +2954,12 @@ fn build(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_reversed
 fn build_with(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_reversed: [bool;2],concave: bool,tol: f64,fit: f64,
     edge: Option<V>,split: Option<f64>,point: Option<usize>) -> Result<Brep,KernelError> {
     let [[u0,u1],[v0,v1]] = net.domain();
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let last_v = net.poles[0].len()-1;
     let (va,vb) = (out.vertex(net.point(u0,v0)),out.vertex(net.point(u0,v1)));
     // the contacts, each one closed edge (the second in two where it is split; one standing at a
     // point degenerate), and the canal's seam between them
-    let closed = |out: &mut Brep,k: usize,v: u32| if point == Some(k) { out.edge(EdgeCurve::Degenerate,[u0,u1],[v,v]) }
+    let closed = |out: &mut Editor,k: usize,v: u32| if point == Some(k) { out.edge(EdgeCurve::Degenerate,[u0,u1],[v,v]) }
         else { out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[u0,u1],[v,v]) };
     let first = closed(&mut out,0,va);
     let second: Vec<(u32,[f64;2])> = match split {
@@ -2989,11 +2983,7 @@ fn build_with(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
         strip(&mut out,&walk,&edge_of,&surfaces[k],face_reversed[k] != concave,["a","b"][k])?;
     }
     out.measure_tolerances();
-    // a contact is the canal's iso line, off its face's surface by the fit at most — which a
-    // measure at the net's own nodes (where the fit is exact) does not see
-    for c in contact.iter().flatten() { let e = &mut out.edges[*c as usize]; e.tol = e.tol.max(fit); }
-    out.check(10.*tol.max(fit))?;
-    Ok(out)
+    out.finish_checked(10.*tol.max(fit))
 }
 
 /// **`build` with a side of faces cut from one sheet** (`ring`): that side's contact cut where it
@@ -3005,7 +2995,7 @@ fn build_with(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
 fn build_ring(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_reversed: [bool;2],concave: bool,tol: f64,
     fit: f64,cuts: &[Vec<(f64,usize)>;2]) -> Result<Brep,KernelError> {
     let [[u0,u1],[v0,v1]] = net.domain();
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let last_v = net.poles[0].len()-1;
     let starts = [out.vertex(net.point(u0,v0)),out.vertex(net.point(u0,v1))];
     // each contact, cut at its crossings; each edge it crosses, with the vertex where it does
@@ -3065,9 +3055,7 @@ fn build_ring(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
         }
     }
     out.measure_tolerances();
-    for c in contact.iter().flatten() { let e = &mut out.edges[c.0 as usize]; e.tol = e.tol.max(fit); }
-    out.check(10.*tol.max(fit))?;
-    Ok(out)
+    out.finish_checked(10.*tol.max(fit))
 }
 
 /// A fillet's strip on `s` (`reversed` its side), between the loop `edge_of` and the contact
@@ -3075,9 +3063,9 @@ fn build_ring(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_rev
 /// still touching the face once), all of the face inside the loop, which must not wind round the
 /// surface. A hole and its rim, or two loops round the surface's period joined by a seam; the face
 /// pushed onto `out`.
-fn strip(out: &mut Brep,walk: &[usize],edge_of: &[usize],s: &Surface,reversed: bool,name: &str) -> Result<(),KernelError> {
-    let mut loops = if walk.is_empty() { vec![closed_loop(out,edge_of,s)?] }
-        else { vec![closed_loop(out,walk,s)?,closed_loop(out,edge_of,s)?] };
+fn strip(out: &mut Editor,walk: &[usize],edge_of: &[usize],s: &Surface,reversed: bool,name: &str) -> Result<(),KernelError> {
+    let mut loops = if walk.is_empty() { vec![closed_loop(out.as_brep(),edge_of,s)?] }
+        else { vec![closed_loop(out.as_brep(),walk,s)?,closed_loop(out.as_brep(),edge_of,s)?] };
     let periods = s.periods();
     let winds = |l: &Loop| periods[0].is_some_and(|p| (l.turn[0]/p).round().abs() >= 1.);
     let face_loops = if loops.iter().all(|l| !winds(l)) {
@@ -3096,7 +3084,7 @@ fn strip(out: &mut Brep,walk: &[usize],edge_of: &[usize],s: &Surface,reversed: b
     } else {
         return Err(KernelError::failed(format!("the strip of the fillet's `{name}` side winds round its surface on one edge and not the other")));
     };
-    out.faces.push(Face {surface:s.clone(),reversed,loops:face_loops,name:name.into()});
+    out.face(Face {surface:s.clone(),reversed,loops:face_loops,name:name.into()});
     Ok(())
 }
 
@@ -3157,12 +3145,12 @@ fn turned(l: Vec<Coedge>,reversed: bool) -> Vec<Coedge> { if reversed { reverse_
 /// Two loops each once round a surface's period — the contact first, the original edges second,
 /// each starting at a vertex on one iso line of the surface (constant first parameter) — joined
 /// into one by a seam along that line between them, used both ways.
-fn seamed(out: &mut Brep,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Result<Vec<Coedge>,KernelError> {
+fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Result<Vec<Coedge>,KernelError> {
     let [contact,edges]: [Loop;2] = loops.try_into().map_err(|_| KernelError::failed("a strip has two loops"))?;
     let period = s.periods()[0].ok_or_else(|| KernelError::failed("a winding strip is on a periodic surface"))?;
     let start = |l: &Loop| -> (Uv,u32) {
         let c = &l.coedges[0];
-        let (e,v) = (&out.edges()[c.edge as usize],out.ends(c)[0]);
+        let (e,v) = (&out.edges()[c.edge as usize],out.as_brep().ends(c)[0]);
         let t = if c.reversed { e.t[1] } else { e.t[0] };
         (c.pcurve.at(t,e,s,out.vertices()),v)
     };
@@ -3358,12 +3346,12 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
         }
         c.point(t)
     });
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let pv = out.vertex(vertex);
     let fv = feet.map(|p| out.vertex(p));
     let tv = touches.map(|p| out.vertex(p));
     // a stretch of a curve from `a` to `z` (the short way round a closed one)
-    let stretch = |out: &mut Brep,c: &Curve,a: V,z: V,va: u32,vz: u32| -> usize {
+    let stretch = |out: &mut Editor,c: &Curve,a: V,z: V,va: u32,vz: u32| -> usize {
         let (t0,mut t1) = (c.inverse(a),c.inverse(z));
         if let Some(period) = c.period() { t1 = t0+around(t1-t0,-0.5*period,period); }
         if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[va,vz]) as usize }
@@ -3412,8 +3400,7 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
     let sphere = Surface::Sphere(Frame::new(centre,Frame::about(centre,middle).x,scale(middle,-1.)),r);
     face_out(&mut out,sphere,scale(middle,-1.),&arcs,"round")?;
     out.measure_tolerances();
-    out.check(10.*tol)?;
-    Ok(out)
+    out.finish_checked(10.*tol)
 }
 
 /// A corner's cell's points besides its vertex and centre: the centre's feet on its three edges

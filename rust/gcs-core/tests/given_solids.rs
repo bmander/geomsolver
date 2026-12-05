@@ -278,11 +278,12 @@ fn what_a_given_body_cannot_be_is_refused() {
 /// reads back the same solid.
 #[test]
 fn a_given_body_is_held_to_its_measured_tolerances() {
-    let mut b = read(DRILLED);
-    let v = b.vertices().iter().position(|v| gcs_core::space::norm(v.p) < 1e-9).expect("a corner at the origin");
-    b.vertices[v].p = [2e-4,0.,0.];
-    b.vertices[v].tol = 5e-4;
-    for e in b.edges.iter_mut().filter(|e| e.v.contains(&(v as u32))) { e.tol = 5e-4; }
+    let b0 = read(DRILLED);
+    let v = b0.vertices().iter().position(|v| gcs_core::space::norm(v.p) < 1e-9).expect("a corner at the origin");
+    let mut ed = b0.edit();
+    ed.move_vertex(v as u32,[2e-4,0.,0.]);
+    ed.measure_tolerances();
+    let b = ed.finish();
     b.check(1e-7).expect("the B-rep is sound to its tolerances");
     let mut sk = Sketch::new();
     let i = sk.solid(SolidDef::Given(Arc::new(Given::new(b.clone(),3))),"bracket");

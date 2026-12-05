@@ -121,36 +121,40 @@ fn moved_along(b: &Brep,group: &[usize],delta: V,tol: f64) -> Option<Brep> {
         beside.push((fi,shift));
     }
     let m = Rigid {t:delta,..Rigid::identity()};
-    let mut out = b.clone();
-    for &fi in group { out.faces[fi].surface = b.faces()[fi].surface.moved(&m); }
+    let mut out = b.clone().edit();
+    for &fi in group { out.set_face_surface(fi,b.faces()[fi].surface.moved(&m)); }
     for &e in &own {
-        if let EdgeCurve::Curve(c) = &b.edges()[e as usize].curve { out.edges[e as usize].curve = EdgeCurve::Curve(c.moved(&m)); }
+        if let EdgeCurve::Curve(c) = &b.edges()[e as usize].curve { out.set_edge_curve(e,EdgeCurve::Curve(c.moved(&m))); }
     }
-    for &v in &corners { out.vertices[v as usize].p = add(b.vertices()[v as usize].p,delta); }
-    for (&e,&(k,t)) in &stretched { out.edges[e as usize].t[k] = t; }
+    for &v in &corners { out.move_vertex(v,add(b.vertices()[v as usize].p,delta)); }
+    for (&e,&(k,t)) in &stretched {
+        let mut span = out.edges()[e as usize].t;
+        span[k] = t;
+        out.set_edge_span(e,span);
+    }
     // the uses beside: a moved edge's pcurve moved whole, a stretched one's at the end that moved —
     // a pcurve of its own read at its old ends first, since the edge's parameters are not what they
     // were (a line along a plane, a cylinder or an extrusion along the move is straight in its
     // parameters, and a moved curve is the same curve shifted)
-    for (fi,shift) in beside {
+    let beside_map: BTreeMap<usize,[f64;2]> = beside.into_iter().collect();
+    out.map_coedges(|fi,_,_,c| {
+        let Some(&shift) = beside_map.get(&fi) else { return };
+        let moving = if own.contains(&c.edge) { [true,true] }
+            else if let Some(&(k,_)) = stretched.get(&c.edge) { [k == 0,k == 1] }
+            else { return };
         let surface = &b.faces()[fi].surface;
-        for c in out.faces[fi].loops.iter_mut().flatten() {
-            let moving = if own.contains(&c.edge) { [true,true] }
-                else if let Some(&(k,_)) = stretched.get(&c.edge) { [k == 0,k == 1] }
-                else { continue };
-            let old = &b.edges()[c.edge as usize];
-            let [a,z] = [0,1].map(|k| {
-                let q = c.pcurve.at(old.t[k],old,surface,b.vertices());
-                if moving[k] { [q[0]+shift[0],q[1]+shift[1]] } else { q }
-            });
-            c.pcurve = match c.pcurve {
-                Pcurve::Inverse {..} => Pcurve::Inverse {a,b:z},
-                Pcurve::Curve(_) if own.contains(&c.edge) => Pcurve::Inverse {a,b:z},
-                _ => Pcurve::Line {a,b:z},
-            };
-        }
-    }
-    Some(out)
+        let old = &b.edges()[c.edge as usize];
+        let [a,z] = [0,1].map(|k| {
+            let q = c.pcurve.at(old.t[k],old,surface,b.vertices());
+            if moving[k] { [q[0]+shift[0],q[1]+shift[1]] } else { q }
+        });
+        c.pcurve = match c.pcurve {
+            Pcurve::Inverse {..} => Pcurve::Inverse {a,b:z},
+            Pcurve::Curve(_) if own.contains(&c.edge) => Pcurve::Inverse {a,b:z},
+            _ => Pcurve::Line {a,b:z},
+        };
+    });
+    Some(out.finish())
 }
 
 /// **A tube all but tangent to another at a seam is on it** (#996): the solid and the operand of
@@ -247,29 +251,32 @@ fn reradiused(b: &Brep,fi: usize,r: f64,tol: f64) -> Option<Brep> {
             _ => return None,
         }
     }
-    let mut out = b.clone();
-    out.faces[fi].surface = Surface::Cylinder(g,old.signum()*r);
+    let mut out = b.clone().edit();
+    out.set_face_surface(fi,Surface::Cylinder(g,old.signum()*r));
     for &e in &own {
-        let edge = &mut out.edges[e as usize];
-        edge.curve = match &b.edges()[e as usize].curve {
+        let curve = match &b.edges()[e as usize].curve {
             EdgeCurve::Curve(Curve::Circle(f,rr)) => EdgeCurve::Curve(Curve::Circle(*f,rr*k)),
             EdgeCurve::Curve(Curve::Line {p,d}) => EdgeCurve::Curve(Curve::Line {p:carried(*p),d:*d}),
             other => other.clone(),
         };
+        out.set_edge_curve(e,curve);
     }
-    for &v in &corners { out.vertices[v as usize].p = carried(b.vertices()[v as usize].p); }
+    for &v in &corners { out.move_vertex(v,carried(b.vertices()[v as usize].p)); }
     // each plane's uses of the edges carried: the plane's own coordinates of their ends
-    for &h in &beside {
-        let Surface::Plane(p) = out.faces()[h].surface else { continue };
+    let beside_set: BTreeSet<usize> = beside.into_iter().collect();
+    let edges = out.edges().to_vec();
+    let vertices = out.vertices().to_vec();
+    let surfaces: BTreeMap<usize,Frame> = beside_set.iter().filter_map(|&h| match out.faces()[h].surface {
+        Surface::Plane(p) => Some((h,p)),
+        _ => None,
+    }).collect();
+    out.map_coedges(|h,_,_,c| {
+        if !own.contains(&c.edge) { return }
+        let Some(&p) = surfaces.get(&h) else { return };
         let uv = |x: V| { let l = p.local(x); [l[0],l[1]] };
-        let edges = out.edges().to_vec();
-        let vertices = out.vertices().to_vec();
-        for c in out.faces[h].loops.iter_mut().flatten() {
-            if !own.contains(&c.edge) { continue }
-            let e = &edges[c.edge as usize];
-            let ends = [0,1].map(|j| uv(e.point(e.t[j],&vertices)));
-            c.pcurve = Pcurve::Inverse {a:ends[0],b:ends[1]};
-        }
-    }
-    Some(out)
+        let e = &edges[c.edge as usize];
+        let ends = [0,1].map(|j| uv(e.point(e.t[j],&vertices)));
+        c.pcurve = Pcurve::Inverse {a:ends[0],b:ends[1]};
+    });
+    Some(out.finish())
 }

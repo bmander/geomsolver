@@ -224,8 +224,8 @@ fn each_closed_form_for_a_touch_is_held_to_the_general_method() {
     let corners = [p0,q0,cad_kernel::util::space::add(p0,across)];
     let triangle = Profile {origin:p0,normal:unit(cross(cad_kernel::util::space::sub(q0,p0),across)),names:vec![vec!["sheet".into(),String::new(),String::new()]],
         loops:vec![(0..3).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%3]}).collect()]};
-    let patch = cad_kernel::build::screwed(&triangle,[0.;3],z,1.2*turn,1.2*lift).unwrap().faces.into_iter().find(|f| f.name == "sheet").unwrap().surface;
-    let frustum = cad_kernel::build::cone([3.,0.,0.],z,1.,0.4,1.).unwrap().faces.into_iter().find(|f| f.surface.kind() == "cone").unwrap().surface;
+    let patch = cad_kernel::build::screwed(&triangle,[0.;3],z,1.2*turn,1.2*lift).unwrap().faces().iter().find(|f| f.name == "sheet").unwrap().surface.clone();
+    let frustum = cad_kernel::build::cone([3.,0.,0.],z,1.,0.4,1.).unwrap().faces().iter().find(|f| f.surface.kind() == "cone").unwrap().surface.clone();
     let full = [0.,TAU];
     let cases: Vec<(&str,Surface,[[f64;2];2],Surface,[[f64;2];2])> = vec![
         ("a cone's contact ruling screwed and the cone",frustum.clone(),[full,[0.,1.2]],patch,[[0.,1.],[0.,1.]]),
@@ -289,9 +289,9 @@ fn the_boolean_reads_touches_and_shallow_crossings_through_each_road() {
             let by_kept = cut(&block,o,out).unwrap_or_else(|e| panic!("{what} {case}, kept: {e}"));
             let above = prism(&square(o,out,40.),0.,40.).unwrap();
             let by_combined = combined(&block,&above,Op::Cut,0.).unwrap_or_else(|e| panic!("{what} {case}, combined: {}",e.msg));
-            let sheet = { let mut s = prism(&square(o,out,40.),0.,1.).unwrap(); let base = s.faces().iter().position(|f| {
+            let sheet = { let s = prism(&square(o,out,40.),0.,1.).unwrap(); let base = s.faces().iter().position(|f| {
                 let n = f.outward(o).unwrap_or([0.;3]); f.surface.implicit(o).abs() < 1e-9 && dot(n,out) < 0. }).unwrap();
-                let face = s.faces()[base].clone(); s.faces = vec![face]; s.compacted() };
+                s.sub(&[base]) };
             let pieces = split(&block,&sheet,1e-7).unwrap_or_else(|e| panic!("{what} {case}, split: {e}"));
             // the piece below: the one with the block's floor
             let below = pieces.iter().find(|p| p.bounds().0[2] < 1.).unwrap_or_else(|| panic!("{what} {case}: no piece below"));

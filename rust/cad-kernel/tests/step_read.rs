@@ -364,9 +364,11 @@ fn a_lens_whose_circle_passes_a_pole_reads_to_its_closed_form() {
 fn the_value_a_use_arrives_at_a_pole_along_weighs_nothing() {
     use cad_kernel::topo::Pcurve;
     let b = sphere([0.5, 0., 0.], [0.3, 0.2, 1.], 1.3).unwrap();
-    let mut moved = b.clone();
+    let mut ed = b.clone().edit();
     let mut jumps = 0;
-    for f in &mut moved.faces {
+    for fi in 0..b.faces().len() {
+        let mut f = b.faces()[fi].clone();
+        let mut changed = false;
         for c in f.loops.iter_mut().flatten() {
             if !matches!(b.edges()[c.edge as usize].curve, EdgeCurve::Degenerate) { continue }
             let Pcurve::Line { a, b: z } = c.pcurve else { continue };
@@ -375,8 +377,11 @@ fn the_value_a_use_arrives_at_a_pole_along_weighs_nothing() {
             z[k] += 0.2 * TAU;
             c.pcurve = Pcurve::Line { a, b: z };
             jumps += 1;
+            changed = true;
         }
+        if changed { ed.set_face(fi, f); }
     }
+    let moved = ed.finish();
     assert!(jumps > 0, "a ball with no pole edge");
     close("the ball's volume", volume(&moved), volume(&b), 1e-12);
     close("the ball's area", total_area(&moved), total_area(&b), 1e-12);
@@ -454,8 +459,8 @@ fn an_edges_feet_off_its_face_run_at_their_own_rate() {
     use cad_kernel::topo::{Edge, Pcurve, Vertex};
     let sphere = Surface::Sphere(Frame::new([0.; 3], [0., 0., 1.], [1., 0., 0.]), 5.);
     let circle = Curve::Circle(Frame::new([0.3, -0.2, 2.], [0.1, 0.2, 1.], [1., 0., -0.1]), 4.9);
-    let edge = Edge { curve: EdgeCurve::Curve(circle.clone()), t: [0.2, 2.9], v: [0, 1], tol: 0. };
-    let vs = [Vertex { p: circle.point(0.2), tol: 0. }, Vertex { p: circle.point(2.9), tol: 0. }];
+    let edge = Edge::new(EdgeCurve::Curve(circle.clone()), [0.2, 2.9], [0, 1]);
+    let vs = [Vertex::new(circle.point(0.2)), Vertex::new(circle.point(2.9))];
     let (a, z) = (sphere.inverse(circle.point(0.2)), sphere.inverse(circle.point(2.9)));
     let pc = Pcurve::Inverse { a, b: z };
     for t in [0.5, 1.3, 2.1] {
@@ -487,8 +492,8 @@ fn a_foot_just_past_a_joint_runs_at_its_own_rate() {
     let s = Surface::BSpline(Frame::WORLD, Arc::new(net));
     let (p0, p1) = ([0.5, 0.1, 0.3], [1.6, 0.9, 0.5]);
     let line = Curve::Line { p: p0, d: [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]] };
-    let edge = Edge { curve: EdgeCurve::Curve(line), t: [0., 1.], v: [0, 1], tol: 0. };
-    let vs = [Vertex { p: p0, tol: 0. }, Vertex { p: p1, tol: 0. }];
+    let edge = Edge::new(EdgeCurve::Curve(line), [0., 1.], [0, 1]);
+    let vs = [Vertex::new(p0), Vertex::new(p1)];
     let pc = Pcurve::Inverse { a: s.inverse(p0), b: s.inverse(p1) };
     // where the feet cross the knot
     let (mut lo, mut hi) = (0., 1.);

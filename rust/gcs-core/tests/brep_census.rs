@@ -361,8 +361,8 @@ fn brep_json_debug() {
     let started = std::time::Instant::now();
     let b = gcs_core::brep::json::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
     eprintln!("read {} faces, {} edges, {} vertices ({:?})",b.faces().len(),b.edges().len(),b.vertices().len(),started.elapsed());
-    let worst = b.edges().iter().map(|e| e.tol).fold(0.,f64::max);
-    eprintln!("edge tolerances measured: worst {worst:e} mm, {} over 1e-5 mm",b.edges().iter().filter(|e| e.tol > 1e-5).count());
+    let worst = b.edges().iter().map(|e| e.tol()).fold(0.,f64::max);
+    eprintln!("edge tolerances measured: worst {worst:e} mm, {} over 1e-5 mm",b.edges().iter().filter(|e| e.tol() > 1e-5).count());
     match b.check(1e-7) { Ok(()) => eprintln!("checked"), Err(e) => eprintln!("CHECK: {e}") }
     let started = std::time::Instant::now();
     eprintln!("volume {:.9} mm³ ({:?})",gcs_core::brep::props::volume(&b),started.elapsed());
@@ -396,7 +396,7 @@ fn brep_json_debug() {
                 let kinds = w.faces().iter().fold(std::collections::BTreeMap::new(),|mut m,f| { *m.entry(f.surface.kind()).or_insert(0) += 1; m });
                 eprintln!("pattern: sides {:?}, step {:.6}°, vertices matched within {:e}; {} faces {kinds:?}, {} edges, {} vertices ({:?})",
                     p.sides,p.step.to_degrees(),p.matched,w.faces().len(),w.edges().len(),w.vertices().len(),started.elapsed());
-                eprintln!("pattern: edges within {:e}",w.edges().iter().map(|e| e.tol).fold(0.,f64::max));
+                eprintln!("pattern: edges within {:e}",w.edges().iter().map(|e| e.tol()).fold(0.,f64::max));
                 match w.check(1e-7) { Ok(()) => eprintln!("pattern: checked"),Err(e) => eprintln!("PATTERN CHECK: {e}") }
                 if std::env::var("PATTERN_FACE").is_ok() {
                     let f = &w.faces()[std::env::var("PATTERN_FACE").unwrap().parse::<usize>().unwrap()];

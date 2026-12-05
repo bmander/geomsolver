@@ -755,7 +755,7 @@ pub(crate) fn posed(tool: &Brep,revolved: &Revolved,path: &Trajectory,fit: &Fitt
             let w = Twist::body(path.at(t)?).velocity(centre);
             if norm(w) > 0. {
                 let mut ball = crate::build::sphere(pose.point(centre),unit(pose.vector(w)),*r).map_err(Unbuilt::Failed)?;
-                for f in &mut ball.faces { f.name = face.name.clone() }
+                ball.rename_faces(|_,n| *n = face.name.clone());
                 return Ok(ball)
             }
         }

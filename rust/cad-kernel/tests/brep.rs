@@ -371,7 +371,6 @@ fn two_stretches_of_a_sheet_fitted_either_side_of_a_cut_are_sewn_along_it_as_one
 fn curved_faces_sewn_across_curves_parametrised_apart() {
     use cad_kernel::build::{face,sheet};
     use cad_kernel::sew::sewn;
-    use cad_kernel::topo::Brep;
     let (r,h) = (2.,1.5);
     let circle = |z: f64,n: V,start: f64| face(&Profile {names:vec![],origin:[0.,0.,z],normal:n,
         loops:vec![vec![arc([0.,0.,z],r,n,[start.cos(),start.sin(),0.],None)]]}).unwrap();
@@ -379,7 +378,7 @@ fn curved_faces_sewn_across_curves_parametrised_apart() {
     let prism_side = {
         let p = prism(&Profile {names:vec![],origin:[0.;3],normal:XY,loops:vec![vec![arc([0.;3],r,XY,[2_f64.cos(),2_f64.sin(),0.],None)]]},
             2.*h,3.*h).unwrap();
-        Brep {faces:vec![p.faces()[0].clone()],..p}
+        p.sub(&[0])
     };
     let pieces = vec![
         circle(0.,XY,1.),
@@ -1005,7 +1004,7 @@ fn barrel_vault(turned: bool) -> cad_kernel::topo::Brep {
 #[test]
 fn a_trace_stepping_across_a_touch_ends_there() {
     use cad_kernel::geom::Curve;
-    let vault = |turned: bool| barrel_vault(turned).faces.into_iter().find(|f| f.surface.kind() == "extrusion").unwrap().surface;
+    let vault = |turned: bool| barrel_vault(turned).faces().iter().find(|f| f.surface.kind() == "extrusion").unwrap().surface.clone();
     let (a,b) = (vault(false),vault(true));
     let corners: Vec<V> = [[-12.,12.],[12.,12.],[-12.,-12.],[12.,-12.]].iter().map(|&[x,y]| [x,y,10.]).collect();
     let curves = cad_kernel::ssi::trace(&a,&b,&corners,[-12.;3],[12.,12.,17.],1e-9).unwrap();
@@ -2815,8 +2814,9 @@ fn face_kinds(b: &cad_kernel::topo::Brep) -> Vec<&'static str> {
 /// A box from the origin to `hi`, its four sides named (a prism's sides come first, in the walk's
 /// order), as a chamfer reads faces of one name as pieces of one face.
 fn named_box(hi: V) -> cad_kernel::topo::Brep {
+    let names = ["front","right","back","left"];
     let mut b = block([0.;3],hi);
-    for (f,name) in b.faces.iter_mut().zip(["front","right","back","left"]) { f.name = name.into(); }
+    b.rename_faces(|i,n| if let Some(&s) = names.get(i) { *n = s.into() });
     b
 }
 
@@ -2918,9 +2918,9 @@ fn rounds_between_planes_are_cylinders() {
     use cad_kernel::boolean::{combined,Op};
     let r = 3.;
     let centre = [13.;3];
-    let mut notched = combined(&block([0.;3],[20.;3]),&block([10.;3],[20.;3]),Op::Cut,0.).unwrap();
     // (each face its own name: faces of one name are read as pieces of one face)
-    for (i,f) in notched.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
+    let mut notched = combined(&block([0.;3],[20.;3]),&block([10.;3],[20.;3]),Op::Cut,0.).unwrap();
+    notched.rename_faces(|i,n| *n = format!("face {i}"));
     let tol = cad_kernel::geom::tolerance(notched.size());
     let mut solid = notched.clone();
     for k in 0..3 {
@@ -3107,8 +3107,9 @@ fn an_edge_used_twice_each_way_touches_and_one_used_once_is_open() {
     let united = boolean(&block(0.,0.),&block(1.,1.),Op::Union,1e-9).unwrap();
     united.check(1e-9).unwrap();
     assert_eq!(united.self_touching(1e-9).len(),1);
-    let mut open = block(0.,0.);
-    open.faces.pop();
+    let b0 = block(0.,0.);
+    let last = b0.faces().len()-1;
+    let open = b0.filter_faces(|i,_| i != last);
     let e = open.check(1e-9).unwrap_err();
     assert_eq!(e.kind,Kind::Open,"{e}");
     assert!(e.msg.starts_with("not closed: "),"{e}");
@@ -3427,7 +3428,7 @@ fn a_cut_through_a_pole_along_the_seams_meridian_parts_the_sphere() {
 fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
     use cad_kernel::geom::Curve;
     use cad_kernel::nurbs::{BSpline,Net};
-    use cad_kernel::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
     use std::sync::Arc;
     let n = 150;
     let mut ks: Vec<f64> = (0..=2*n).map(|k| { let s = (k as f64-n as f64)/n as f64; 0.5+0.5*s*s.abs().powi(2) }).collect();
@@ -3446,17 +3447,18 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
     net.check().unwrap();
     let surface = cad_kernel::geom::Surface::BSpline(cad_kernel::geom::Frame::WORLD,Arc::new(net));
     let line = |p: [f64;3],q: [f64;3]| BSpline {degree:1,knots:vec![0.,0.,1.,1.],poles:vec![p,q],weights:None,periodic:false};
-    let mut b = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new(),given:Vec::new()};
-    let (o,r,t) = (b.vertex([x[0],0.,1.]),b.vertex([x[2*n],0.,1.]),b.vertex([x[2*n],1.,1.]));
+    let mut ed = Brep::editor();
+    let (o,r,t) = (ed.vertex([x[0],0.,1.]),ed.vertex([x[2*n],0.,1.]),ed.vertex([x[2*n],1.,1.]));
     // (each edge with its curve, its ends and its pcurve, `[0, 1]` both)
     let mut uses = Vec::new();
     for (v,(p,q),(pp,qq),reversed) in [([o,r],([x[0],0.,1.],[x[2*n],0.,1.]),([0.,0.,0.],[1.,0.,0.]),false),
         ([r,t],([x[2*n],0.,1.],[x[2*n],1.,1.]),([1.,0.,0.],[1.,1.,0.]),false),
         ([o,t],([x[0],0.,1.],[x[2*n],1.,1.]),([0.,0.,0.],[1.,1.,0.]),true)] {
-        b.edges.push(Edge {curve:EdgeCurve::Curve(Curve::BSpline(Arc::new(line(p,q)))),t:[0.,1.],v,tol:0.});
-        uses.push(Coedge {edge:(b.edges().len()-1) as u32,reversed,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(line(pp,qq)))))});
+        let edge = ed.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(line(p,q)))),[0.,1.],v);
+        uses.push(Coedge {edge,reversed,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(line(pp,qq)))))});
     }
-    b.faces.push(Face {surface,reversed:false,loops:vec![uses],name:"triangle".into()});
+    ed.face(Face {surface,reversed:false,loops:vec![uses],name:"triangle".into()});
+    let b = ed.finish();
     let integral: f64 = (0..2*n).map(|k| 0.5*(x[k]+x[k+1])*(ks[k+1]-ks[k])).sum();
     let want = x[2*n]-integral;
     let measured = |b: &Brep| (cad_kernel::props::area(b,&b.faces()[0]),
@@ -3474,8 +3476,12 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
     let upright = cad_kernel::geom::Surface::Plane(cad_kernel::geom::Frame {o:p,x:d,y:[0.,0.,1.],z:[d[1],-d[0],0.]});
     let pts: Vec<[f64;3]> = (0..=64).map(|k| { let f = k as f64/64.; [p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f,1.] }).collect();
     let traced = cad_kernel::geom::Traced::new(b.faces()[0].surface.clone(),upright,pts,false);
-    b.edges[2] = Edge {curve:EdgeCurve::Curve(Curve::Traced(Arc::new(traced))),t:[0.,64.],v:[o,t],tol:0.};
-    b.faces[0].loops[0][2].pcurve = Pcurve::Inverse {a:[0.,0.],b:[1.,1.]};
+    let mut f0 = b.faces()[0].clone();
+    f0.loops[0][2].pcurve = Pcurve::Inverse {a:[0.,0.],b:[1.,1.]};
+    let mut ed = b.edit();
+    ed.replace_edge(2,EdgeCurve::Curve(Curve::Traced(Arc::new(traced))),[0.,64.],[o,t]);
+    ed.set_face(0,f0);
+    let b = ed.finish();
     let want = 0.5*(x[2*n]-x[0]);
     let (area,flux) = measured(&b);
     assert!((area/want-1.).abs() <= 1e-12,"along the trace, the area {area}, the closed form's {want}: {:e} apart",area-want);
@@ -3489,7 +3495,7 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
 mod cells {
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::nurbs::{BSpline,Net};
-    use cad_kernel::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
     use std::sync::Arc;
     pub fn knots(a: f64,b: f64,n: usize,grade: f64) -> Vec<f64> {
         let mut k = vec![a;3];
@@ -3519,7 +3525,7 @@ mod cells {
     /// over `[0, 2π]`, a line's over `[0, 1]`), run forward or reversed; a curve of nought length in
     /// space (`degenerate`) is a pole's edge.
     pub fn face(surface: Surface,loops: Vec<Vec<(Curve,bool,bool)>>) -> Brep {
-        let mut b = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new(),given:Vec::new()};
+        let mut b = Brep::editor();
         let mut ls = Vec::new();
         for l in loops {
             let mut uses = Vec::new();
@@ -3528,13 +3534,13 @@ mod cells {
                 let (p,q) = (c.point(t[0]),c.point(t[1]));
                 let v = [b.vertex(p),b.vertex(q)];
                 let pcurve = match &c { Curve::BSpline(_) if degenerate => Pcurve::Line {a:[p[0],p[1]],b:[q[0],q[1]]},_ => Pcurve::Curve(Arc::new(c.clone())) };
-                b.edges.push(Edge {curve:if degenerate { EdgeCurve::Degenerate } else { EdgeCurve::Curve(c) },t,v,tol:0.});
-                uses.push(Coedge {edge:(b.edges().len()-1) as u32,reversed,pcurve});
+                let edge = b.edge(if degenerate { EdgeCurve::Degenerate } else { EdgeCurve::Curve(c) },t,v);
+                uses.push(Coedge {edge,reversed,pcurve});
             }
             ls.push(uses);
         }
-        b.faces.push(Face {surface,reversed:false,loops:ls,name:"cells".into()});
-        b
+        b.face(Face {surface,reversed:false,loops:ls,name:"cells".into()});
+        b.finish()
     }
     pub fn surface(net: Net) -> Surface { Surface::BSpline(Frame::WORLD,Arc::new(net)) }
     /// The area and the flux of `b`'s face, and the integrand's reads its area took.
@@ -3764,19 +3770,25 @@ fn a_rational_torus_is_read_cell_by_cell_across_its_seams() {
 #[test]
 fn a_lunes_two_sides_do_not_touch() {
     use cad_kernel::geom::{Curve,Surface};
-    use cad_kernel::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
-    let vertices = vec![Vertex {p:[0.;3],tol:0.},Vertex {p:[10.,0.,0.],tol:0.}];
-    let edge = || Edge {curve:EdgeCurve::Curve(Curve::Line {p:[0.;3],d:[1.,0.,0.]}),t:[0.,10.],v:[0,1],tol:1e-6};
-    let edges = vec![edge(),edge()];
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
     let usage = |e: u32,reversed: bool| Coedge {edge:e,reversed,pcurve:Pcurve::Line {a:[0.;2],b:[10.,0.]}};
     let face = |loops: Vec<Vec<Coedge>>| Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops,name:String::new()};
+    let build = |faces: Vec<Face>| {
+        let mut ed = Brep::editor();
+        let (v0,v1) = (ed.vertex([0.,0.,1e-6]),ed.vertex([10.,0.,1e-6]));
+        ed.edge(EdgeCurve::Curve(Curve::Line {p:[0.,0.,1e-6],d:[1.,0.,0.]}),[0.,10.],[v0,v1]);
+        ed.edge(EdgeCurve::Curve(Curve::Line {p:[0.,0.,1e-6],d:[1.,0.,0.]}),[0.,10.],[v0,v1]);
+        for f in faces { ed.face(f); }
+        ed.measure_tolerances();
+        ed.finish()
+    };
     // one face between them, along the one and back along the other
-    let lune = Brep {vertices:vertices.clone(),edges:edges.clone(),faces:vec![face(vec![vec![usage(0,false),usage(1,true)]]),
-        face(vec![vec![usage(0,true)]]),face(vec![vec![usage(1,false)]])],given:Vec::new()};
+    let lune = build(vec![face(vec![vec![usage(0,false),usage(1,true)]]),
+        face(vec![vec![usage(0,true)]]),face(vec![vec![usage(1,false)]])]);
     assert!(lune.self_touching_edges(1e-9).is_empty());
     // each the edge of faces of its own: material meets along the line
-    let touching = Brep {vertices,edges,faces:vec![face(vec![vec![usage(0,false)]]),face(vec![vec![usage(0,true)]]),
-        face(vec![vec![usage(1,false)]]),face(vec![vec![usage(1,true)]])],given:Vec::new()};
+    let touching = build(vec![face(vec![vec![usage(0,false)]]),face(vec![vec![usage(0,true)]]),
+        face(vec![vec![usage(1,false)]]),face(vec![vec![usage(1,true)]])]);
     assert_eq!(touching.self_touching_edges(1e-9),vec![[0,1]]);
 }
 
@@ -3789,19 +3801,22 @@ fn a_lunes_two_sides_do_not_touch() {
 #[test]
 fn a_face_thinner_than_its_tolerance_turns_no_way() {
     use cad_kernel::geom::{Curve,Surface};
-    use cad_kernel::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
     let triangle = |h: f64| {
-        let p = [[0.,0.,0.],[10.,0.,0.],[5.,h,0.]];
-        let vertices = p.iter().map(|&p| Vertex {p,tol:0.}).collect();
-        let edges = (0..3).map(|k| {
+        let p = [[0.,0.,1e-6],[10.,0.,1e-6],[5.,h,1e-6]];
+        let mut ed = Brep::editor();
+        for &pt in &p { ed.vertex(pt); }
+        for k in 0..3 {
             let (a,b) = (p[k],p[(k+1)%3]);
-            Edge {curve:EdgeCurve::Curve(Curve::Line {p:a,d:[b[0]-a[0],b[1]-a[1],b[2]-a[2]]}),t:[0.,1.],v:[k as u32,((k+1)%3) as u32],tol:1e-6}
-        }).collect();
+            ed.edge(EdgeCurve::Curve(Curve::Line {p:a,d:[b[0]-a[0],b[1]-a[1],b[2]-a[2]]}),[0.,1.],[k as u32,((k+1)%3) as u32]);
+        }
         // (in its parameters a triangle five square units in area, counter-clockwise, on a face
         // whose sense asks the other turn)
         let uv = [[0.,0.],[10.,0.],[5.,1.]];
         let l = (0..3).map(|k| Coedge {edge:k as u32,reversed:false,pcurve:Pcurve::Line {a:uv[k],b:uv[(k+1)%3]}}).collect();
-        Brep {vertices,edges,faces:vec![Face {surface:Surface::Plane(Frame::WORLD),reversed:true,loops:vec![l],name:String::new()}],given:Vec::new()}
+        ed.face(Face {surface:Surface::Plane(Frame::WORLD),reversed:true,loops:vec![l],name:String::new()});
+        ed.measure_tolerances();
+        ed.finish()
     };
     assert_eq!(triangle(1e-7).turned(0,0,1e-9),None);
     assert!(triangle(1.).turned(0,0,1e-9).is_some_and(|a| (a-5.).abs() <= 1e-12));
@@ -3817,15 +3832,20 @@ fn a_face_thinner_than_its_tolerance_turns_no_way() {
 #[test]
 fn a_crescent_whose_ends_stand_apart_at_a_vertex_meshes() {
     use cad_kernel::geom::{Curve,Surface};
-    use cad_kernel::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
     // its first side ends at (10, 0), its second starts 3 µm off it, at the vertex's tolerance
     let (a,z,w) = ([0.;3],[10.,0.,0.],[10.,0.003,0.]);
-    let vertices = vec![Vertex {p:a,tol:0.},Vertex {p:[10.,0.0015,0.],tol:0.0015}];
-    let side = |p: V,q: V,v: [u32;2]| Edge {curve:EdgeCurve::Curve(Curve::Line {p,d:[q[0]-p[0],q[1]-p[1],q[2]-p[2]]}),t:[0.,1.],v,tol:1e-9};
-    let edges = vec![side(a,z,[0,1]),side(w,a,[1,0])];
-    let l = vec![Coedge {edge:0,reversed:false,pcurve:Pcurve::Line {a:[0.;2],b:[10.,0.]}},
-        Coedge {edge:1,reversed:false,pcurve:Pcurve::Line {a:[10.,0.003],b:[0.;2]}}];
-    let b = Brep {vertices,edges,faces:vec![Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops:vec![l],name:String::new()}],given:Vec::new()};
+    let mut ed = Brep::editor();
+    let v0 = ed.vertex(a);
+    let v1 = ed.vertex([10.,0.0015,0.]);
+    let mut side = |p: V,q: V,v: [u32;2]| ed.edge(EdgeCurve::Curve(Curve::Line {p,d:[q[0]-p[0],q[1]-p[1],q[2]-p[2]]}),[0.,1.],v);
+    let e0 = side(a,z,[v0,v1]);
+    let e1 = side(w,a,[v1,v0]);
+    let l = vec![Coedge {edge:e0,reversed:false,pcurve:Pcurve::Line {a:[0.;2],b:[10.,0.]}},
+        Coedge {edge:e1,reversed:false,pcurve:Pcurve::Line {a:[10.,0.003],b:[0.;2]}}];
+    ed.face(Face {surface:Surface::Plane(Frame::WORLD),reversed:false,loops:vec![l],name:String::new()});
+    ed.measure_tolerances();
+    let b = ed.finish();
     let m = cad_kernel::mesh::mesh(&b,0.01,0.2).unwrap_or_else(|e| panic!("{e}"));
     assert!(m.tris.len() >= 2 && m.turned == 0,"{} triangles, {} turned",m.tris.len(),m.turned);
 }
@@ -3937,7 +3957,7 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
     use cad_kernel::geom::Surface;
     use cad_kernel::nurbs::Net;
     let (lo,hi) = ([0.,0.,0.],[3.,2.,1.]);
-    let mut b = cad_kernel::build::block(lo,hi).unwrap();
+    let b = cad_kernel::build::block(lo,hi).unwrap();
     // the top: the face all of whose vertices stand at the block's height
     let top = (0..b.faces().len()).find(|&f| b.faces()[f].loops.iter().flatten().all(|c| {
         let e = &b.edges()[c.edge as usize];
@@ -3952,7 +3972,11 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
     let poles: Vec<Vec<V>> = (0..=n).map(|i| (0..=n).map(|j| frame.at([u0+(u1-u0)*i as f64/n as f64,v0+(v1-v0)*j as f64/n as f64,0.])).collect()).collect();
     let net = Net {du:1,dv:1,uknots:knots(u0,u1),vknots:knots(v0,v1),poles,weights:None};
     net.check().unwrap();
-    b.faces[top].surface = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net));
+    let mut top_face = b.faces()[top].clone();
+    top_face.surface = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net));
+    let mut ed = b.edit();
+    ed.set_face(top,top_face);
+    let b = ed.finish();
     let exact = cad_kernel::props::fluxes(&b);
     let bounded = cad_kernel::props::fluxes_bounded(&b);
     for (f,(&x,&(e,bound))) in exact.iter().zip(&bounded).enumerate() {
@@ -3965,7 +3989,14 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
         }
     }
     // every face turned: sewn, the block is turned back by its estimated volume
-    for f in &mut b.faces { f.reversed = !f.reversed; for l in &mut f.loops { *l = cad_kernel::topo::reverse_loop(std::mem::take(l)) } }
+    let mut ed = b.clone().edit();
+    for fi in 0..b.faces().len() {
+        let mut f = b.faces()[fi].clone();
+        f.reversed = !f.reversed;
+        for l in &mut f.loops { *l = cad_kernel::topo::reverse_loop(std::mem::take(l)) }
+        ed.set_face(fi,f);
+    }
+    let b = ed.finish();
     assert!(volume(&b) < 0.,"turned inside out");
     let sewn = cad_kernel::sew::sewn(&[b],1e-9).unwrap();
     assert!((volume(&sewn)-6.).abs() < 1e-9,"sewn, the block's volume: {}",volume(&sewn));

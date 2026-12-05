@@ -1,0 +1,596 @@
+//! **The one writer of a [`Brep`]** (#1081): every operation that builds or edits a boundary goes
+//! through [`Editor`], which maintains index validity, per-edge use counts (along and against),
+//! loop closure checks, and the rule that tolerances are only ever measured from geometry (never
+//! widened by an arbitrary value).
+use crate::geom::{Surface,Uv,V};
+use crate::util::space::{distance,norm};
+use crate::KernelError;
+use std::collections::BTreeMap;
+use super::{give_all,pole_at,reverse_loop,Brep,Coedge,Edge,EdgeCurve,Face,Given,Pcurve,Vertex};
+
+/// A mutable builder/editor for a [`Brep`].
+///
+/// Tracks each edge's `(along, against)` use counts incrementally as faces are added, modified,
+/// or removed, ensures vertex and edge indices stay in bounds, and ensures edge and vertex
+/// tolerances are only ever measured from geometry or carried from already-measured topology.
+#[derive(Clone,Debug,Default)]
+pub struct Editor {
+    b: Brep,
+    /// Per-edge `(along, against)` use counts across `self.b.faces`.
+    use_counts: Vec<(u32,u32)>,
+}
+
+impl Editor {
+    /// Start building an empty [`Brep`].
+    pub fn new() -> Editor { Editor::default() }
+
+    /// Open an existing [`Brep`] for editing.
+    pub fn from_brep(b: Brep) -> Editor {
+        let mut use_counts = vec![(0u32,0u32);b.edges.len()];
+        for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+            let u = &mut use_counts[c.edge as usize];
+            if c.reversed { u.1 += 1 } else { u.0 += 1 }
+        }
+        Editor {b,use_counts}
+    }
+
+    // ---- Read-only inspection while editing -----------------------------------------------------
+
+    /// Borrow the in-progress [`Brep`] for read-only queries (`bounds`, `uses`, `check`, etc.).
+    pub fn as_brep(&self) -> &Brep { &self.b }
+    /// The vertices so far.
+    pub fn vertices(&self) -> &[Vertex] { &self.b.vertices }
+    /// The edges so far.
+    pub fn edges(&self) -> &[Edge] { &self.b.edges }
+    /// The faces so far.
+    pub fn faces(&self) -> &[Face] { &self.b.faces }
+    /// The known surface meetings so far.
+    pub fn given(&self) -> &[Given] { &self.b.given }
+    /// How many times edge `e` is currently used `(along, against)` across all faces.
+    pub fn edge_use_count(&self,e: u32) -> (u32,u32) { self.use_counts[e as usize] }
+    /// The first and last vertex of a coedge, in its walking direction.
+    pub(crate) fn ends(&self,c: &Coedge) -> [u32;2] { self.b.ends(c) }
+    /// The parameters at the start and end of a coedge, in its walking direction.
+    pub fn uv_ends(&self,f: &Face,c: &Coedge) -> [Uv;2] { self.b.uv_ends(f,c) }
+    /// Signed area of `l` in `f`'s parameter space.
+    pub(crate) fn loop_area(&self,f: &Face,l: &[Coedge]) -> f64 { self.b.loop_area(f,l) }
+    /// Each edge's uses across the current faces.
+    pub fn uses(&self) -> Vec<Vec<(usize,usize,usize)>> { self.b.uses() }
+
+    /// Whether every face has non-empty closed vertex loops, every non-degenerate edge is used
+    /// once along and once against `(1, 1)`, and every degenerate edge is used once.
+    pub fn is_closed(&self) -> bool { self.check_topology().is_ok() }
+
+    /// Verify topological invariants using the maintained use counts and loop closure:
+    /// every face has at least one non-empty vertex-closed loop, and every edge's use count
+    /// matches a closed manifold (`(1, 1)` for curve edges, `1` total for degenerate edges).
+    pub fn check_topology(&self) -> Result<(),KernelError> {
+        for (fi,f) in self.b.faces.iter().enumerate() {
+            if f.loops.is_empty() {
+                return Err(KernelError::failed(format!("face {fi} ({}) has no loop",f.name)))
+            }
+            for (li,l) in f.loops.iter().enumerate() {
+                if l.is_empty() {
+                    return Err(KernelError::failed(format!("face {fi} ({}): loop {li} is empty",f.name)))
+                }
+                for (k,c) in l.iter().enumerate() {
+                    let next = &l[(k+1)%l.len()];
+                    if self.b.ends(c)[1] != self.b.ends(next)[0] {
+                        return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks after use {k}",f.name)))
+                    }
+                }
+            }
+        }
+        for (i,(e,&u)) in self.b.edges.iter().zip(&self.use_counts).enumerate() {
+            match e.curve {
+                EdgeCurve::Degenerate => if u.0+u.1 != 1 {
+                    return Err(KernelError::failed(format!("degenerate edge {i} used {} times",u.0+u.1)))
+                },
+                EdgeCurve::Curve(_) => if u != (1,1) {
+                    let (kind,says) = if u.0 == u.1 && u.0 > 1 { (crate::Kind::NotManifold,super::NOT_MANIFOLD) }
+                        else { (crate::Kind::Open,super::OPEN) };
+                    let mid = e.point(0.5*(e.t[0]+e.t[1]),&self.b.vertices);
+                    return Err(KernelError::new(kind,
+                        format!("{says}edge {i} ({}) near {:?} used {} times along and {} against",
+                            e.curve.kind(),mid.map(|x| (x*1e4).round()/1e4),u.0,u.1))
+                        .at(crate::Witness::Point(mid)).of(crate::About::Edge(i)))
+                },
+            }
+        }
+        Ok(())
+    }
+
+    /// Run full geometric and topological validation at tolerance `tol`.
+    pub fn check(&self,tol: f64) -> Result<(),KernelError> { self.b.check(tol) }
+
+    // ---- Vertices -------------------------------------------------------------------------------
+
+    /// Add an exact vertex at `p` (tolerance `0.0`).
+    pub fn vertex(&mut self,p: V) -> u32 {
+        self.b.vertices.push(Vertex {p,tol:0.});
+        (self.b.vertices.len()-1) as u32
+    }
+
+    /// Add a vertex at `p` that merged a point at `farthest`: its tolerance is measured as
+    /// `distance(p, farthest)`.
+    pub fn vertex_merged(&mut self,p: V,farthest: V) -> u32 {
+        self.b.vertices.push(Vertex {p,tol:distance(p,farthest)});
+        (self.b.vertices.len()-1) as u32
+    }
+
+    /// Copy an existing [`Vertex`] (preserving its already-measured tolerance).
+    pub fn copy_vertex(&mut self,v: &Vertex) -> u32 {
+        self.b.vertices.push(*v);
+        (self.b.vertices.len()-1) as u32
+    }
+
+    /// Record that `merged_point` was merged into vertex `v`, measuring `distance(v.p, merged_point)`.
+    pub fn record_vertex_merge(&mut self,v: u32,merged_point: V) {
+        let vt = &mut self.b.vertices[v as usize];
+        vt.tol = vt.tol.max(distance(vt.p,merged_point));
+    }
+
+    /// Carry an already-measured tolerance from another [`Vertex`] onto vertex `v`.
+    pub fn carry_vertex_tol(&mut self,v: u32,from: &Vertex) {
+        let vt = &mut self.b.vertices[v as usize];
+        vt.tol = vt.tol.max(from.tol);
+    }
+
+    /// Move vertex `v` to position `p`.
+    pub fn move_vertex(&mut self,v: u32,p: V) {
+        self.b.vertices[v as usize].p = p;
+    }
+
+    /// Replace all vertices with `new_vertices` (copied or measured) and remap every edge's vertex
+    /// endpoints through `map`.
+    pub(crate) fn remap_vertices(&mut self,map: &[u32],new_vertices: Vec<Vertex>) {
+        debug_assert!(map.iter().all(|&v| (v as usize) < new_vertices.len()));
+        for e in &mut self.b.edges { e.v = e.v.map(|v| map[v as usize]); }
+        self.b.vertices = new_vertices;
+    }
+
+    /// Remap every edge's vertex endpoints through `map` without changing the vertex table (call
+    /// `compacted()` afterward to drop unused vertices).
+    pub(crate) fn reindex_edge_vertices(&mut self,mut map: impl FnMut(u32) -> u32) {
+        let nv = self.b.vertices.len();
+        for e in &mut self.b.edges {
+            e.v = e.v.map(|v| { let nv_id = map(v); assert!((nv_id as usize) < nv,"vertex {nv_id} out of range ({nv})"); nv_id });
+        }
+    }
+
+    // ---- Edges ----------------------------------------------------------------------------------
+
+    /// Add an exact edge over `curve` from `t[0]` at `v[0]` to `t[1]` at `v[1]` (tolerance `0.0`).
+    pub fn edge(&mut self,curve: EdgeCurve,t: [f64;2],v: [u32;2]) -> u32 {
+        let nv = self.b.vertices.len();
+        assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.edges.push(Edge {curve,t,v,tol:0.});
+        self.use_counts.push((0,0));
+        (self.b.edges.len()-1) as u32
+    }
+
+    /// Copy an existing [`Edge`] with new vertex endpoints `v` (preserving its already-measured
+    /// tolerance).
+    pub fn copy_edge(&mut self,e: &Edge,v: [u32;2]) -> u32 {
+        let nv = self.b.vertices.len();
+        assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.edges.push(Edge {curve:e.curve.clone(),t:e.t,v,tol:e.tol});
+        self.use_counts.push((0,0));
+        (self.b.edges.len()-1) as u32
+    }
+
+    /// Copy an existing [`Edge`] onto a sub-span `t` between vertices `v` (preserving its
+    /// already-measured tolerance).
+    pub fn copy_edge_span(&mut self,e: &Edge,t: [f64;2],v: [u32;2]) -> u32 {
+        let nv = self.b.vertices.len();
+        assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.edges.push(Edge {curve:e.curve.clone(),t,v,tol:e.tol});
+        self.use_counts.push((0,0));
+        (self.b.edges.len()-1) as u32
+    }
+
+    /// Carry an already-measured tolerance from another [`Edge`] onto edge `e`.
+    pub fn carry_edge_tol(&mut self,e: u32,from: &Edge) {
+        let ed = &mut self.b.edges[e as usize];
+        ed.tol = ed.tol.max(from.tol);
+    }
+
+    /// Replace edge `e`'s curve (keeping its span, endpoints, and measured tolerance).
+    pub fn set_edge_curve(&mut self,e: u32,curve: EdgeCurve) {
+        self.b.edges[e as usize].curve = curve;
+    }
+
+    /// Replace edge `e`'s parameter span `t`.
+    pub fn set_edge_span(&mut self,e: u32,t: [f64;2]) {
+        self.b.edges[e as usize].t = t;
+    }
+
+    /// Replace edge `e`'s endpoints `v`.
+    pub fn set_edge_ends(&mut self,e: u32,v: [u32;2]) {
+        let nv = self.b.vertices.len();
+        assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.edges[e as usize].v = v;
+    }
+
+    /// Replace edge `e`'s curve, span, and endpoints, resetting its tolerance to `0.0` (or
+    /// preserving the larger measured tolerance of `from` if provided).
+    pub fn replace_edge(&mut self,e: u32,curve: EdgeCurve,t: [f64;2],v: [u32;2]) {
+        let nv = self.b.vertices.len();
+        assert!((v[0] as usize) < nv && (v[1] as usize) < nv,"edge vertices {v:?} out of range ({nv})");
+        self.b.edges[e as usize] = Edge {curve,t,v,tol:0.};
+    }
+
+    /// Replace edge `e` with a copy of `other` (with its already-measured tolerance).
+    pub fn set_edge_from(&mut self,e: u32,other: Edge) {
+        let nv = self.b.vertices.len();
+        assert!((other.v[0] as usize) < nv && (other.v[1] as usize) < nv,"edge vertices {:?} out of range ({nv})",other.v);
+        self.b.edges[e as usize] = other;
+    }
+
+    /// Mark edge `e` degenerate (a collapsed pole/apex edge).
+    pub fn make_edge_degenerate(&mut self,e: u32) {
+        self.b.edges[e as usize].curve = EdgeCurve::Degenerate;
+    }
+
+    /// Cut edges at increasing interior parameters `(t, vertex)` listed in `cuts`: each cut edge
+    /// keeps its first piece at its original id and appends the remaining pieces, updating every
+    /// face's coedges and their pcurves, and keeping edge use counts in sync.
+    pub fn cut_edges(&mut self,cuts: &BTreeMap<u32,Vec<(f64,u32)>>) -> BTreeMap<u32,Vec<u32>> {
+        let mut pieces = BTreeMap::new();
+        for (&e,at) in cuts {
+            let edge = self.b.edges[e as usize].clone();
+            let t: Vec<f64> = std::iter::once(edge.t[0]).chain(at.iter().map(|c| c.0)).chain([edge.t[1]]).collect();
+            let v: Vec<u32> = std::iter::once(edge.v[0]).chain(at.iter().map(|c| c.1)).chain([edge.v[1]]).collect();
+            let mut ids = vec![e];
+            self.b.edges[e as usize].t = [t[0],t[1]];
+            self.b.edges[e as usize].v = [v[0],v[1]];
+            for k in 1..t.len()-1 {
+                let id = self.copy_edge_span(&edge,[t[k],t[k+1]],[v[k],v[k+1]]);
+                ids.push(id);
+            }
+            let Brep {vertices,faces,..} = &mut self.b;
+            for f in faces.iter_mut() {
+                for l in f.loops.iter_mut() {
+                    if !l.iter().any(|c| c.edge == e) { continue }
+                    let mut walk = Vec::with_capacity(l.len()+ids.len());
+                    for c in l.drain(..) {
+                        if c.edge != e { walk.push(c); continue }
+                        let uv: Vec<Uv> = match c.pcurve {
+                            Pcurve::Curve(_) => Vec::new(),
+                            _ => t.iter().map(|&t| c.pcurve.at(t,&edge,&f.surface,vertices)).collect(),
+                        };
+                        let piece = |k: usize| Coedge {edge:ids[k],reversed:c.reversed,pcurve:match &c.pcurve {
+                            Pcurve::Line {..} => Pcurve::Line {a:uv[k],b:uv[k+1]},
+                            Pcurve::Inverse {..} => Pcurve::Inverse {a:uv[k],b:uv[k+1]},
+                            Pcurve::Curve(p) => Pcurve::Curve(p.clone()),
+                        }};
+                        if c.reversed { for k in (0..ids.len()).rev() { walk.push(piece(k)); } }
+                        else { for k in 0..ids.len() { walk.push(piece(k)); } }
+                        // update use_counts for newly added piece edges (original e kept its count)
+                        for &id in &ids[1..] {
+                            let u = &mut self.use_counts[id as usize];
+                            if c.reversed { u.1 += 1 } else { u.0 += 1 }
+                        }
+                    }
+                    *l = walk;
+                }
+            }
+            pieces.insert(e,ids);
+        }
+        pieces
+    }
+
+    /// Reorder the edges according to `order` (a permutation of `0..edges.len()`), remapping all
+    /// coedges and use counts accordingly.
+    pub(crate) fn reorder_edges(&mut self,order: &[usize]) {
+        assert_eq!(order.len(),self.b.edges.len());
+        let mut to = vec![0u32;order.len()];
+        for (k,&e) in order.iter().enumerate() { to[e] = k as u32; }
+        self.b.edges = order.iter().map(|&e| self.b.edges[e].clone()).collect();
+        self.use_counts = order.iter().map(|&e| self.use_counts[e]).collect();
+        for c in self.b.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = to[c.edge as usize]; }
+    }
+
+    // ---- Faces ----------------------------------------------------------------------------------
+
+    fn add_loops_counts(&mut self,loops: &[Vec<Coedge>]) {
+        let ne = self.b.edges.len();
+        for c in loops.iter().flatten() {
+            assert!((c.edge as usize) < ne,"coedge edge {} out of range ({ne})",c.edge);
+            let u = &mut self.use_counts[c.edge as usize];
+            if c.reversed { u.1 += 1 } else { u.0 += 1 }
+        }
+    }
+
+    fn sub_loops_counts(&mut self,loops: &[Vec<Coedge>]) {
+        for c in loops.iter().flatten() {
+            let u = &mut self.use_counts[c.edge as usize];
+            if c.reversed { u.1 -= 1 } else { u.0 -= 1 }
+        }
+    }
+
+    fn recount(&mut self) {
+        self.use_counts.clear();
+        self.use_counts.resize(self.b.edges.len(),(0,0));
+        for c in self.b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+            let u = &mut self.use_counts[c.edge as usize];
+            if c.reversed { u.1 += 1 } else { u.0 += 1 }
+        }
+    }
+
+    /// Add a face, validating all coedge edge indices and updating edge use counts.
+    pub fn face(&mut self,face: Face) -> usize {
+        self.add_loops_counts(&face.loops);
+        self.b.faces.push(face);
+        self.b.faces.len()-1
+    }
+
+    /// Replace face `fi` wholesale, updating edge use counts.
+    pub fn set_face(&mut self,fi: usize,face: Face) {
+        let old = std::mem::replace(&mut self.b.faces[fi],face);
+        self.sub_loops_counts(&old.loops);
+        let loops_ref: Vec<(u32,bool)> = self.b.faces[fi].loops.iter().flatten().map(|c| (c.edge,c.reversed)).collect();
+        let ne = self.b.edges.len();
+        for (edge,rev) in loops_ref {
+            assert!((edge as usize) < ne,"coedge edge {edge} out of range ({ne})");
+            let u = &mut self.use_counts[edge as usize];
+            if rev { u.1 += 1 } else { u.0 += 1 }
+        }
+    }
+
+    /// Replace all faces wholesale, validating coedge edge indices and recomputing edge use counts.
+    pub fn replace_faces(&mut self,faces: Vec<Face>) {
+        let ne = self.b.edges.len();
+        for c in faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+            assert!((c.edge as usize) < ne,"coedge edge {} out of range ({ne})",c.edge);
+        }
+        self.b.faces = faces;
+        self.recount();
+    }
+
+    /// Replace face `fi`'s surface.
+    pub fn set_face_surface(&mut self,fi: usize,surface: Surface) {
+        self.b.faces[fi].surface = surface;
+    }
+
+    /// Replace face `fi`'s loops, updating edge use counts.
+    pub fn set_face_loops(&mut self,fi: usize,loops: Vec<Vec<Coedge>>) {
+        let old = std::mem::replace(&mut self.b.faces[fi].loops,loops);
+        self.sub_loops_counts(&old);
+        let refs: Vec<(u32,bool)> = self.b.faces[fi].loops.iter().flatten().map(|c| (c.edge,c.reversed)).collect();
+        let ne = self.b.edges.len();
+        for (edge,rev) in refs {
+            assert!((edge as usize) < ne,"coedge edge {edge} out of range ({ne})");
+            let u = &mut self.use_counts[edge as usize];
+            if rev { u.1 += 1 } else { u.0 += 1 }
+        }
+    }
+
+    /// Update face `fi`'s name.
+    pub fn set_face_name(&mut self,fi: usize,name: String) {
+        self.b.faces[fi].name = name;
+    }
+
+    /// Rename faces in place.
+    pub fn rename_faces(&mut self,f: impl FnMut(usize,&mut String)) {
+        self.b.rename_faces(f);
+    }
+
+    /// Flip face `fi`'s orientation: negate `reversed` and reverse all its loops, updating counts.
+    pub fn flip_face(&mut self,fi: usize) {
+        let f = &mut self.b.faces[fi];
+        f.reversed = !f.reversed;
+        for l in &mut f.loops {
+            for c in l.iter() {
+                let u = &mut self.use_counts[c.edge as usize];
+                if c.reversed { u.1 -= 1; u.0 += 1 } else { u.0 -= 1; u.1 += 1 }
+            }
+            *l = reverse_loop(std::mem::take(l));
+        }
+    }
+
+    /// Reverse face `fi`'s loops without toggling `reversed` (e.g. winding a sheet's outer loop).
+    pub fn reverse_face_loops(&mut self,fi: usize) {
+        for l in &mut self.b.faces[fi].loops {
+            for c in l.iter() {
+                let u = &mut self.use_counts[c.edge as usize];
+                if c.reversed { u.1 -= 1; u.0 += 1 } else { u.0 -= 1; u.1 += 1 }
+            }
+            *l = reverse_loop(std::mem::take(l));
+        }
+    }
+
+    /// Swap two loops of face `fi` (e.g. moving the outer loop into slot `0`).
+    pub fn swap_face_loops(&mut self,fi: usize,a: usize,b: usize) {
+        self.b.faces[fi].loops.swap(a,b);
+    }
+
+    /// Replace one coedge of face `fi`, loop `li`, position `ci`, updating edge use counts.
+    pub fn replace_coedge(&mut self,fi: usize,li: usize,ci: usize,co: Coedge) {
+        let ne = self.b.edges.len();
+        assert!((co.edge as usize) < ne,"coedge edge {} out of range ({ne})",co.edge);
+        let old = std::mem::replace(&mut self.b.faces[fi].loops[li][ci],co);
+        let u = &mut self.use_counts[old.edge as usize];
+        if old.reversed { u.1 -= 1 } else { u.0 -= 1 }
+        let c = &self.b.faces[fi].loops[li][ci];
+        let u = &mut self.use_counts[c.edge as usize];
+        if c.reversed { u.1 += 1 } else { u.0 += 1 }
+    }
+
+    /// Mutate coedges across all faces (e.g. updating pcurves or remapping edges), then refresh
+    /// edge use counts and verify every coedge edge index stays in bounds.
+    pub fn map_coedges(&mut self,mut f: impl FnMut(usize,usize,usize,&mut Coedge)) {
+        for (fi,face) in self.b.faces.iter_mut().enumerate() {
+            for (li,lp) in face.loops.iter_mut().enumerate() {
+                for (ci,co) in lp.iter_mut().enumerate() {
+                    f(fi,li,ci,co);
+                }
+            }
+        }
+        let ne = self.b.edges.len();
+        for c in self.b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+            assert!((c.edge as usize) < ne,"coedge edge {} out of range ({ne})",c.edge);
+        }
+        self.recount();
+    }
+
+    /// Remove coedges from every loop for which `keep(fi, li, ci, c)` is false, updating counts.
+    pub fn retain_coedges(&mut self,mut keep: impl FnMut(usize,usize,usize,&Coedge) -> bool) {
+        for (fi,face) in self.b.faces.iter_mut().enumerate() {
+            for (li,lp) in face.loops.iter_mut().enumerate() {
+                let mut ci = 0;
+                lp.retain(|c| { let k = keep(fi,li,ci,c); ci += 1; k });
+            }
+        }
+        self.recount();
+    }
+
+    /// Keep only faces matching `keep(fi, face)`, updating edge use counts.
+    pub fn retain_faces(&mut self,mut keep: impl FnMut(usize,&Face) -> bool) {
+        let mut i = 0;
+        self.b.faces.retain(|f| { let k = keep(i,f); i += 1; k });
+        self.recount();
+    }
+
+    /// Truncate the face list to `len`, updating edge use counts.
+    pub fn truncate_faces(&mut self,len: usize) {
+        self.b.faces.truncate(len);
+        self.recount();
+    }
+
+    /// Remove and return the last face, updating edge use counts.
+    pub fn pop_face(&mut self) -> Option<Face> {
+        let f = self.b.faces.pop()?;
+        self.sub_loops_counts(&f.loops);
+        Some(f)
+    }
+
+    // ---- Whole-boundary operations --------------------------------------------------------------
+
+    /// Append `other`'s vertices, edges, faces, and known meetings (sharing nothing).
+    pub fn join(&mut self,other: &Brep) {
+        let (nv,ne) = (self.b.vertices.len() as u32,self.b.edges.len() as u32);
+        self.b.vertices.extend(other.vertices.iter().copied());
+        self.b.edges.extend(other.edges.iter().cloned().map(|mut e| { e.v = e.v.map(|v| v+nv); e }));
+        self.use_counts.resize(self.b.edges.len(),(0,0));
+        for mut f in other.faces.iter().cloned() {
+            for co in f.loops.iter_mut().flatten() {
+                co.edge += ne;
+                let u = &mut self.use_counts[co.edge as usize];
+                if co.reversed { u.1 += 1 } else { u.0 += 1 }
+            }
+            self.b.faces.push(f);
+        }
+        give_all(&mut self.b.given,&other.given);
+    }
+
+    /// Record a surface meeting known by construction.
+    pub fn give(&mut self,g: Given) { give_all(&mut self.b.given,&[g]); }
+    /// Record multiple surface meetings known by construction.
+    pub fn give_all(&mut self,more: &[Given]) { give_all(&mut self.b.given,more); }
+    /// Replace the known surface meetings.
+    pub fn set_given(&mut self,given: Vec<Given>) { self.b.given = given; }
+    /// Clear all known surface meetings.
+    pub fn clear_given(&mut self) { self.b.given.clear(); }
+
+    /// Close loops passing through surface poles by inserting degenerate pole edges where needed.
+    pub fn close_poles(&mut self) {
+        self.b.close_poles_inner();
+        self.recount();
+    }
+
+    /// Measure every edge's and vertex's tolerance directly from the geometry (`standing` and
+    /// curve-end-to-vertex gaps).
+    pub fn measure_tolerances(&mut self) { self.b.measure_tolerances_inner(); }
+
+    /// Measure a single edge's tolerance from its curve ends, vertices, and the faces using it.
+    pub fn measure_edge(&mut self,e: u32) {
+        let ei = e as usize;
+        let mut gap = 0_f64;
+        for (fi,f) in self.b.faces.iter().enumerate() {
+            for c in f.loops.iter().flatten() {
+                if c.edge == e { gap = gap.max(self.b.standing(fi,c)); }
+            }
+        }
+        let ed = &self.b.edges[ei];
+        let ends = match &ed.curve {
+            EdgeCurve::Curve(c) => (0..2).map(|k| {
+                let d = distance(c.point(ed.t[k]),self.b.vertices[ed.v[k] as usize].p);
+                let vt = &mut self.b.vertices[ed.v[k] as usize];
+                vt.tol = vt.tol.max(d);
+                d
+            }).fold(0_f64,f64::max),
+            EdgeCurve::Degenerate => 0.,
+        };
+        let ed = &mut self.b.edges[ei];
+        ed.tol = ed.tol.max(gap.max(ends));
+    }
+
+    /// Measure edge `e`'s end-to-vertex gaps (only raising `e.tol` when the measured gap exceeds
+    /// `floor`, matching tolerant pool construction).
+    pub(crate) fn measure_edge_ends(&mut self,e: u32,floor: f64) {
+        let ed = &self.b.edges[e as usize];
+        let EdgeCurve::Curve(c) = &ed.curve else { return };
+        let gap = (0..2).map(|k| distance(c.point(ed.t[k]),self.b.vertices[ed.v[k] as usize].p)).fold(0_f64,f64::max);
+        if gap > floor { self.b.edges[e as usize].tol = self.b.edges[e as usize].tol.max(gap); }
+    }
+
+    /// Measure how far edge `e` stands from point `p` at parameter `t`, recording it if above
+    /// `floor`.
+    pub(crate) fn measure_edge_against_point(&mut self,e: u32,t: f64,p: V,floor: f64) {
+        let ed = &self.b.edges[e as usize];
+        let d = distance(ed.point(t,&self.b.vertices),p);
+        if d > floor { self.b.edges[e as usize].tol = self.b.edges[e as usize].tol.max(d); }
+    }
+
+    /// Measure tolerances for a STEP-read solid: pole vertex reaches, two passes of
+    /// `measure_tolerances` (so inverse pcurve pole endings settle with vertex tolerances), and
+    /// `1 + 1e-9` spline-foot rounding slack.
+    pub(crate) fn measure_step_tolerances(&mut self,size: f64) {
+        let pole = 1e-7*(1.+size);
+        let mut at_poles = Vec::new();
+        for f in &self.b.faces {
+            let ends: Vec<([Uv;2],[u32;2])> = f.loops.iter().flatten().map(|c| (self.b.uv_ends(f,c),self.b.ends(c))).collect();
+            for &(uvs,vs) in &ends {
+                for (k,uv) in uvs.into_iter().enumerate() {
+                    let Some(along) = pole_at(&f.surface,uv,pole) else { continue };
+                    let (_,su,sv) = f.surface.d1(uv);
+                    let v = vs[k] as usize;
+                    let off = ends.iter().flat_map(|&(e,w)| [(w[0],e[0]),(w[1],e[1])])
+                        .filter(|&(w,_)| w as usize == v).map(|(_,uv)| distance(f.surface.point(uv),self.b.vertices[v].p)).fold(0.,f64::max);
+                    at_poles.push((v,(std::f64::consts::PI*norm([su,sv][along])).max(2.*off)*(1.+1e-9)));
+                }
+            }
+        }
+        for (v,d) in at_poles { self.b.vertices[v].tol = self.b.vertices[v].tol.max(d); }
+        self.close_poles();
+        self.measure_tolerances();
+        self.measure_tolerances();
+        for e in &mut self.b.edges { e.tol *= 1.+1e-9; }
+    }
+
+    /// Drop every unused edge and vertex, renumbering the rest in place.
+    pub fn compacted(&mut self) {
+        let b = std::mem::take(&mut self.b);
+        self.b = b.compacted();
+        self.recount();
+    }
+
+    /// Finish editing and return the [`Brep`] (for open sheets, working boundaries, or solids
+    /// whose caller validates separately).
+    pub fn finish(self) -> Brep { self.b }
+
+    /// Validate all topological and geometric invariants at `tol` and return the finished solid
+    /// [`Brep`].
+    pub fn finish_checked(self,tol: f64) -> Result<Brep,KernelError> {
+        self.b.check(tol)?;
+        Ok(self.b)
+    }
+
+    /// Internal deserialization hook for exact bit-for-bit debug dump replay (`swept::dump`).
+    pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
+        let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
+        let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v,tol}).collect();
+        Brep {vertices,edges,faces,given:Vec::new()}
+    }
+}

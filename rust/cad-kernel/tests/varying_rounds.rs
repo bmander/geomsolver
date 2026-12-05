@@ -104,8 +104,7 @@ fn a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms() {
     let straight = half-corner;
     let pocket = prism(&rounded_rectangle([-half;2],[half;2],corner,floor),0.,11.).unwrap();
     let mut part = combined(&block([-40.,-40.,0.],[40.,40.,16.]),&pocket,Op::Cut,0.).unwrap();
-    // (a roll reads faces of one name as pieces of one face)
-    for (i,f) in part.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
+    part.rename_faces(|i,n| *n = format!("face {i}"));
     let tol = tolerance(part.size());
     // t from a side's nearer end, read square to it
     let radius = |p: [f64;3]| {

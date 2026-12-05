@@ -18,7 +18,7 @@ use crate::{topo::Given,boolean::arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
 use crate::nurbs::{BSpline,Net};
-use crate::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
+use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::json::{Json,object,parse};
 use std::sync::Arc;
 
@@ -331,12 +331,12 @@ pub fn write(b: &Brep) -> Result<String,KernelError> {
 pub fn read(text: &str) -> Result<Brep,KernelError> {
     Walls::alone();
     let j = parse(text)?;
-    let vertices = field(&j,"vertices")?.arr().iter().map(|v| Ok(Vertex {p:rv3(field(v,"p")?),tol:num(v,"tol")?})).collect::<Result<Vec<_>,KernelError>>()?;
-    let edges = field(&j,"edges")?.arr().iter().map(|e| -> Result<Edge,KernelError> {
+    let vertices = field(&j,"vertices")?.arr().iter().map(|v| Ok((rv3(field(v,"p")?),num(v,"tol")?))).collect::<Result<Vec<_>,KernelError>>()?;
+    let edges = field(&j,"edges")?.arr().iter().map(|e| -> Result<(EdgeCurve,[f64;2],[u32;2],f64),KernelError> {
         let c = field(e,"curve")?;
         let curve = if matches!(c,Json::Null) { EdgeCurve::Degenerate } else { EdgeCurve::Curve(rcurve(c)?) };
         let (t,v) = (rreals(field(e,"t")?),field(e,"v")?.arr());
-        Ok(Edge {curve,t:[t[0],t[1]],v:[v[0].as_i64() as u32,v[1].as_i64() as u32],tol:num(e,"tol")?})
+        Ok((curve,[t[0],t[1]],[v[0].as_i64() as u32,v[1].as_i64() as u32],num(e,"tol")?))
     }).collect::<Result<Vec<_>,_>>()?;
     let faces = field(&j,"faces")?.arr().iter().map(|f| -> Result<Face,KernelError> {
         let loops = field(f,"loops")?.arr().iter().map(|l| l.arr().iter().map(|c| -> Result<Coedge,KernelError> {
@@ -344,7 +344,7 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
         Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name:field(f,"name")?.as_str().to_string()})
     }).collect::<Result<Vec<_>,_>>()?;
-    Ok(Brep {vertices,edges,faces,given:Vec::new()})
+    Ok(crate::topo::Editor::from_dump(vertices,edges,faces))
 }
 
 /// What an arrangement was given: its domain, the reach its candidates were met within where they

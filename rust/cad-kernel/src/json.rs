@@ -85,7 +85,7 @@ fn pcurve(j: &Json,flip: bool) -> Result<Pcurve,KernelError> {
 /// The B-rep the JSON describes, each edge's tolerance measured.
 pub fn read(text: &str) -> Result<Brep,KernelError> {
     let j = crate::util::json::parse(text)?;
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     for v in field(&j,"vertices")?.arr() { b.vertex(vec3(field(v,"p")?)); }
     for e in field(&j,"edges")?.arr() {
         let v = field(e,"v")?.arr();
@@ -106,7 +106,7 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
                 if edge as usize >= b.edges().len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
                 found.push(Coedge {edge,reversed:field(u,"reversed")?.as_bool(),pcurve:pcurve(field(u,"pcurve")?,flip)?});
             }
-            let mut uses = chained(found,&b,&s);
+            let mut uses = chained(found,b.as_brep(),&s);
             // a reversed face's loops run the other way round from its forward self's, as dumped
             if field(f,"reversed")?.as_bool() {
                 uses = reverse_loop(uses);
@@ -114,10 +114,10 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
             // the outer loop first
             if field(l,"outer")?.as_bool() { loops.insert(0,uses) } else { loops.push(uses) }
         }
-        b.faces.push(Face {surface:s,reversed,loops,name:String::new()});
+        b.face(Face {surface:s,reversed,loops,name:String::new()});
     }
     b.measure_tolerances();
-    Ok(b)
+    Ok(b.finish())
 }
 
 /// A loop's uses in walking order: each the next whose start is the last one's end vertex, the one

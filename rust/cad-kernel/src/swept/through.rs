@@ -176,14 +176,14 @@ pub(crate) fn within(region: &dyn super::closed::Reaches,tool: &Brep,path: &Traj
     match shadow(tool,&screw,&g,bar,tol) {
         Ok(regions) => {
             let reach = 0.1*(b1-b0).max(size);
-            let mut prisms = Brep::default();
+            let mut prisms = Brep::editor();
             for profile in regions {
                 match prism(&profile,b0-reach,b1+reach) {
                     Ok(p) => prisms.join(&p),
                     Err(why) => { if crate::debug() { eprintln!("through: the shadow's prism not built: {why}") } return None }
                 }
             }
-            Some(Ok(prisms))
+            Some(Ok(prisms.finish()))
         }
         Err(why @ Unbuilt::Budget {..}) => Some(Err(why)),
         Err(why) => { if crate::debug() { eprintln!("through: the shadow refused ({why:?}): the other roads taken") } None }

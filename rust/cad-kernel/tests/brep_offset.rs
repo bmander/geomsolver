@@ -843,7 +843,7 @@ fn edges_chamfered_one_after_another_mitre_at_their_corners() {
     use cad_kernel::geom::tolerance;
     let chamfered = |mut b: Brep,edges: &[V],leg: f64| -> Brep {
         for &at in edges {
-            for (i,f) in b.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
+            b.rename_faces(|i,n| *n = format!("face {i}"));
             let flat = flat_along(&b,at,[leg,leg],None,tolerance(b.size())).unwrap();
             b = combined(&b,&flat,Op::Cut,0.).unwrap();
         }
@@ -886,7 +886,7 @@ fn outward_at_a_vertex(b: &Brep,fi: usize) -> V {
 #[test]
 fn an_offsets_faces_are_named_for_the_faces_they_were_moved_from() {
     let mut b = block([0.,0.,0.],[10.,8.,6.]);
-    for (k,f) in b.faces.iter_mut().enumerate() { f.name = format!("f{k}"); }
+    b.rename_faces(|k,n| *n = format!("f{k}"));
     let source = |name: &str| -> usize { name.strip_prefix('f').and_then(|k| k.parse().ok()).unwrap_or_else(|| panic!("{name:?}")) };
     let s = shrunk(&b,1.,Join::Round).unwrap();
     assert_eq!(s.faces().len(),6);

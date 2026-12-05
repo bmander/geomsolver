@@ -201,9 +201,8 @@ pub(crate) fn screwed_sheet_brep(p: V,e: V,reach: f64,angle: f64,advance: f64,fr
         loops:vec![(0..3).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%3]}).collect()]};
     let back = cad_kernel::geom::Rigid::turn([0.;3],[0.,0.,1.],-from*angle)
         .then(&cad_kernel::geom::Rigid {t:[0.,0.,-from*advance],..cad_kernel::geom::Rigid::identity()});
-    let mut b = screwed(&triangle.moved(&back),[0.;3],[0.,0.,1.],angle,advance).unwrap();
-    b.faces.retain(|f| f.name == "sheet");
-    b.compacted()
+    screwed(&triangle.moved(&back),[0.;3],[0.,0.,1.],angle,advance).unwrap()
+        .filter_faces(|_,f| f.name == "sheet")
 }
 
 /// **A screwed line's sheet meets what keeps the screw in helices** (`ssi`'s screwed meetings,

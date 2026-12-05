@@ -266,7 +266,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         s => s.clone(),
     }).collect();
 
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // the vertices: every copy's, a far side's being the next copy's near one
     let mut vid = vec![u32::MAX;count*sector.vertices().len()];
     for k in 0..count { for (v,p) in sector.vertices().iter().enumerate() {
@@ -342,19 +342,13 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
                 uses.push(Coedge {edge,reversed,pcurve});
             }
         }
-        let loops = loops_of(uses,&out,&surface)?;
-        out.faces.push(Face {surface,reversed:first.reversed,loops,name:first.name.clone()});
+        let loops = loops_of(uses,out.as_brep(),&surface)?;
+        out.face(Face {surface,reversed:first.reversed,loops,name:first.name.clone()});
     }
     // vertices no edge uses (a side's own) left out
-    let mut used = vec![false;out.vertices().len()];
-    for e in out.edges() { for v in e.v { used[v as usize] = true; } }
-    let mut renum = vec![u32::MAX;out.vertices().len()];
-    let mut kept = Vec::new();
-    for (i,v) in out.vertices().iter().enumerate() { if used[i] { renum[i] = kept.len() as u32; kept.push(v.clone()); } }
-    out.vertices = kept;
-    for e in &mut out.edges { e.v = e.v.map(|v| renum[v as usize]); }
+    out.compacted();
     out.measure_tolerances();
-    Ok(Built {solid:out,sides,step,matched,sector:sector.clone(),o,a,count,partner,edge_partner})
+    Ok(Built {solid:out.finish(),sides,step,matched,sector:sector.clone(),o,a,count,partner,edge_partner})
 }
 
 /// A face's uses walked into closed loops: each the next whose start is the last one's end vertex,

@@ -9,7 +9,7 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use super::geom::{tolerance,BSpline,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use std::sync::Arc;
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Editor,Face,Pcurve};
 use written::Writer;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 mod hull;
@@ -273,7 +273,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
     let walks: Vec<Vec<Seg>> = walks(p,&|q| { let l = plane.local(q); [l[0],l[1]] })?
         .into_iter().map(|w| w.into_iter().map(|s| s.facing(n)).collect()).collect();
     let named = |li: usize,s: &Seg| p.name(li,s.source);
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let lift = |q: V,h: f64| add(q,scale(n,h));
     let (mut bottom_loops,mut top_loops) = (Vec::new(),Vec::new());
     for (li,walk) in walks.iter().enumerate() {
@@ -281,7 +281,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
         let bv: Vec<u32> = walk.iter().map(|s| b.vertex(lift(s.start(),h0))).collect();
         let tv: Vec<u32> = walk.iter().map(|s| b.vertex(lift(s.start(),h1))).collect();
         let up: Vec<u32> = (0..m).map(|k| b.edge(EdgeCurve::Curve(Curve::Line {p:walk[k].start(),d:n}),[h0,h1],[bv[k],tv[k]])).collect();
-        let rim = |h: f64,v: &[u32],b: &mut Brep| -> Vec<u32> { (0..m).map(|k| {
+        let rim = |h: f64,v: &[u32],b: &mut Editor| -> Vec<u32> { (0..m).map(|k| {
             let s = &walk[k];
             let curve = s.curve.moved(&Rigid {r:Rigid::identity().r,t:scale(n,h)});
             let ends = [v[k],v[(k+1)%m]];
@@ -316,7 +316,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
                 use_of(top[k],&s,false,Pcurve::Line {a:[u_at(ta),h1],b:[u_at(tb),h1]}),
                 Coedge {edge:up[k],reversed:true,pcurve:Pcurve::Line {a:[u0,h0],b:[u0,h1]}},
             ];
-            b.faces.push(Face {surface,reversed,loops:vec![side],name:named(li,&s)});
+            b.face(Face {surface,reversed,loops:vec![side],name:named(li,&s)});
         }
         bottom_loops.push((0..m).rev().map(|k| use_of(bottom[k],&walk[k],false,on_plane())).collect::<Vec<_>>());
         top_loops.push((0..m).map(|k| use_of(top[k],&walk[k],true,on_plane())).collect::<Vec<_>>());
@@ -324,9 +324,9 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
     let cap = |h: f64| Surface::Plane(Frame {o:lift(plane.o,h),..plane});
     // named as the document names them: `near` the cap toward the viewer (along the normal), as
     // the faceted kernel and `against` read them
-    b.faces.push(Face {surface:cap(h0),reversed:true,loops:bottom_loops,name:"far".into()});
-    b.faces.push(Face {surface:cap(h1),reversed:false,loops:top_loops,name:"near".into()});
-    Ok(b)
+    b.face(Face {surface:cap(h0),reversed:true,loops:bottom_loops,name:"far".into()});
+    b.face(Face {surface:cap(h1),reversed:false,loops:top_loops,name:"near".into()});
+    Ok(b.finish())
 }
 
 /// What names a drafted prism's section at its parting plane while its halves are built: gone once
@@ -369,11 +369,11 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelEr
         let rail = |li: usize,source: usize| -> Result<Option<Curve>,KernelError> {
             moving[li].get(source).ok_or_else(|| KernelError::failed("a drafted section's corner is not its profile's"))?.path(n,kappa,[*a,*b])
         };
-        let mut s = ruled_by(start,end,Carry::Line {delta:scale(n,b-a)},Some(&rail))?;
+        let mut s = ruled_by(start,end,Carry::Line {delta:scale(n,b-a)},Some(&rail))?.edit();
         let k = s.faces().len();
-        s.faces[k-2].name = if *a == h0 { "far".into() } else { PARTING.into() };
-        s.faces[k-1].name = if *b == h1 { "near".into() } else { PARTING.into() };
-        Ok(s)
+        s.set_face_name(k-2,if *a == h0 { "far".into() } else { PARTING.into() });
+        s.set_face_name(k-1,if *b == h1 { "near".into() } else { PARTING.into() });
+        Ok(s.finish())
     };
     let (lo,hi) = (section(h0)?,section(h1)?);
     if !(h0 < 0. && h1 > 0.) { return piece(&lo,&hi) }
@@ -451,7 +451,7 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
     let unread = || KernelError::failed("a drafted curve's sheet has no parallel");
     // one piece, between ordinates on one side of the parting plane
     let piece = |a: f64,b: f64| -> Result<Brep,KernelError> {
-        let mut s = Brep::default();
+        let mut s = Brep::editor();
         let draft = Draft {base:base.clone(),t:[t0,t1],ends:[[a,moved(a)],[b,moved(b)]]};
         let blend = draft.blend().ok_or_else(unread)?;
         let (lo,hi) = (blend.a.clone(),draft.section(moved(b),b).ok_or_else(unread)?);
@@ -471,16 +471,16 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
             Coedge {edge:seam,reversed:true,pcurve:Pcurve::Line {a:[0.,0.],b:[0.,1.]}},
         ];
         if (s.loop_area(&face,&l) > 0.) == reversed { l = reverse_loop(l); }
-        s.faces.push(Face {loops:vec![l],..face});
+        s.face(Face {loops:vec![l],..face});
         // the caps, the one below facing back along the normal
         for (h,rim,below) in [(a,rim_a,true),(b,rim_b,false)] {
             let name = if h == h0 { "far".into() } else if h == h1 { "near".into() } else { PARTING.into() };
             let face = Face {surface:Surface::Plane(Frame {o:add(plane.o,scale(n,h)),..plane}),reversed:below,loops:vec![],name};
             let mut l = vec![Coedge {edge:rim,reversed:false,pcurve:on_plane()}];
             if (s.loop_area(&face,&l) > 0.) == below { l = reverse_loop(l); }
-            s.faces.push(Face {loops:vec![l],..face});
+            s.face(Face {loops:vec![l],..face});
         }
-        Ok(s)
+        Ok(s.finish())
     };
     if !(h0 < 0. && h1 > 0.) { return piece(h0,h1) }
     parted(&piece(h0,0.)?,&piece(0.,h1)?,tolerance(p.size()+h1-h0))
@@ -828,7 +828,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
         if s.samples(64).chain([s.end()]).any(|q| rz(q)[0] < -tol) { return Err(KernelError::failed("a revolution's profile crosses its axis")) }
     }
     let turn = Rigid::turn(origin,z,theta);
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let (mut cap0,mut cap1) = (Vec::new(),Vec::new());
     for (li,walk) in walks.iter().enumerate() {
         let m = walk.len();
@@ -927,7 +927,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
                     let rim = |i: usize,outer: bool| Coedge {edge:circles[i].unwrap(),reversed:(outer == reversed),pcurve:on_plane()};
                     let mut loops = vec![vec![rim(outer,true)]];
                     if let Some(_) = circles[inner] { loops.push(vec![rim(inner,false)]); }
-                    b.faces.push(Face {surface,reversed,loops,name:p.name(li,s.source)});
+                    b.face(Face {surface,reversed,loops,name:p.name(li,s.source)});
                     continue;
                 }
                 l.push(use_of(first[k].unwrap(),&s,true,on_plane()));
@@ -937,7 +937,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
             } else {
                 let (va,vb) = (v_of(ta),v_of(tb));
                 let (vs,ve) = (v_of(s.t[0]),v_of(s.t[1]));
-                let rim = |i: usize,v: f64,reversed: bool,b: &mut Brep| -> Coedge {
+                let rim = |i: usize,v: f64,reversed: bool,b: &mut Editor| -> Coedge {
                     let pcurve = Pcurve::Line {a:[0.,v],b:[theta,v]};
                     match circles[i] {
                         Some(c) => Coedge {edge:c,reversed,pcurve},
@@ -951,7 +951,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
             }
             let ccw = b.loop_area(&Face {surface:surface.clone(),reversed,loops:vec![],name:String::new()},&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
-            b.faces.push(Face {surface,reversed,loops:vec![l],name:p.name(li,s.source)});
+            b.face(Face {surface,reversed,loops:vec![l],name:p.name(li,s.source)});
         }
         if !full {
             cap0.push((0..m).map(|k| use_of(first[k].unwrap(),&walk[k],true,on_plane())).collect::<Vec<_>>());
@@ -959,11 +959,11 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
         }
     }
     if !full {
-        b.faces.push(Face {surface:Surface::Plane(Frame::new(origin,cross(x,z),x)),reversed:false,loops:cap0,name:"start".into()});
+        b.face(Face {surface:Surface::Plane(Frame::new(origin,cross(x,z),x)),reversed:false,loops:cap0,name:"start".into()});
         let fx = turn.vector(x);
-        b.faces.push(Face {surface:Surface::Plane(Frame::new(origin,cross(fx,z),fx)),reversed:true,loops:cap1,name:"end".into()});
+        b.face(Face {surface:Surface::Plane(Frame::new(origin,cross(fx,z),fx)),reversed:true,loops:cap1,name:"end".into()});
     }
-    Ok(b)
+    Ok(b.finish())
 }
 
 /// **The tube a ball sweeps** (#238): the ball of radius `r` about `c` carried by the screw about the
@@ -1052,7 +1052,7 @@ pub fn capped(tube: Brep,loops: &[Vec<family::FamilyWall>],r: f64,name: &str) ->
 
 /// Every face of `b` named `name`.
 pub(crate) fn named(mut b: Brep,name: &str) -> Brep {
-    for f in &mut b.faces { f.name = name.to_string(); }
+    b.rename_faces(|_,n| *n = name.to_string());
     b
 }
 
@@ -1064,7 +1064,7 @@ fn ended(tube: Brep,start: Brep,end: Brep,name: &str) -> Result<Brep,KernelError
     let tol = tolerance(tube.size()+start.size()+end.size());
     // (the tube's discs its caps, "start" and "end", as every sweep of a section names them; a half
     // ball's its one flat face)
-    let walls = |mut b: Brep,disc: &dyn Fn(&Face) -> bool| { b.faces.retain(|f| !disc(f)); named(b.compacted(),name) };
+    let walls = |b: Brep,disc: &dyn Fn(&Face) -> bool| named(b.filter_faces(|_,f| !disc(f)),name);
     let cap = |f: &Face| f.name == "start" || f.name == "end";
     let flat = |f: &Face| matches!(f.surface,Surface::Plane(..));
     super::sew::sewn(&[walls(tube,&cap),walls(start,&flat),walls(end,&flat)],tol)
@@ -1210,7 +1210,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
     let starts = walks(start,&|q| { let l = frame.local(q); [l[0],l[1]] })?;
     let ends = walks(end,&|q| { let l = frame.local(back.point(q)); [l[0],l[1]] })?;
     if starts.len() != ends.len() { return Err(KernelError::failed("a swept section's image has another number of holes")) }
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let (mut start_loops,mut end_loops) = (Vec::new(),Vec::new());
     for (li,(sw,ew)) in starts.iter().zip(&ends).enumerate() {
         let m = sw.len();
@@ -1226,7 +1226,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
         }
         let pv: Vec<u32> = sw.iter().map(|s| b.vertex(s.start())).collect();
         let qv: Vec<u32> = ew.iter().map(|s| b.vertex(s.start())).collect();
-        let curve_edge = |b: &mut Brep,s: &Seg,v: &[u32],k: usize| {
+        let curve_edge = |b: &mut Editor,s: &Seg,v: &[u32],k: usize| {
             let ends = [v[k],v[(k+1)%m]];
             b.edge(EdgeCurve::Curve(s.curve.clone()),s.span(),if s.forward() { ends } else { [ends[1],ends[0]] })
         };
@@ -1298,7 +1298,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
             let face = Face {surface,reversed,loops:vec![],name:start.name(li,a.source)};
             let ccw = b.loop_area(&face,&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
-            b.faces.push(Face {loops:vec![l],..face});
+            b.face(Face {loops:vec![l],..face});
         }
         start_loops.push((0..m).map(|k| use_of(se[k],&sw[k],true,on_plane())).collect::<Vec<_>>());
         end_loops.push((0..m).map(|k| use_of(ee[k],&ew[k],true,on_plane())).collect::<Vec<_>>());
@@ -1321,11 +1321,11 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
         }).collect();
         Face {loops,..face}
     };
-    let start_cap = cap(start.origin,n,scale(forward,-1.),start_loops,"start",&b);
-    let end_cap = cap(end.origin,unit(end.normal),carry.dir(forward,1.),end_loops,"end",&b);
-    b.faces.push(start_cap);
-    b.faces.push(end_cap);
-    Ok(b)
+    let start_cap = cap(start.origin,n,scale(forward,-1.),start_loops,"start",b.as_brep());
+    let end_cap = cap(end.origin,unit(end.normal),carry.dir(forward,1.),end_loops,"end",b.as_brep());
+    b.face(start_cap);
+    b.face(end_cap);
+    Ok(b.finish())
 }
 
 /// The analytic face joining a start edge to its end edge along the line `e`, where there is one
@@ -1370,7 +1370,7 @@ pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,Kerne
     let [_,[v0,v1]] = first.domain();
     let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));
     let column = |net: &crate::nurbs::Net,j: usize| Curve::BSpline(Arc::new(net.column(j)));
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let [u0,_] = first.domain()[0];
     // the first face's first iso-u edge and its ends
     let mut low = [b.vertex(first.point(u0,v0)),b.vertex(first.point(u0,v1))];
@@ -1392,10 +1392,10 @@ pub(crate) fn sheets(nets: Vec<(crate::nurbs::Net,String)>) -> Result<Brep,Kerne
             Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
             Coedge {edge:iso,reversed:true,pcurve:line([u0,v0],[u0,v1])},
         ];
-        b.faces.push(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name});
+        b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name});
         (low,iso) = (high,e1);
     }
-    Ok(b)
+    Ok(b.finish())
 }
 
 /// A sheet of one net cut into a grid of faces (#684 N): at the parameters `us` along `u` and `vs`
@@ -1421,7 +1421,7 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
     // the corners, and the edges along u at each of the `mv` distinct v and along v at each of the
     // `mu` distinct u (a closed way's last its first)
     let (mu,mv) = (if closed[0] { nu } else { nu+1 },if closed[1] { nv } else { nv+1 });
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     // each iso-`v` curve's poles over the whole of `u`, and whether they are all one point
     let iso_u = |i: usize,j: usize| if j < nv { nets[i][j].column(0) } else { let n = &nets[i][nv-1]; n.column(n.poles[0].len()-1) };
     // (the tolerance of the net's size, read as the farthest a pole stands from its first, twice)
@@ -1454,10 +1454,10 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
             Coedge {edge:along_u[i][(j+1)%mv],reversed:true,pcurve:line([u0,v1],[u1,v1])},
             Coedge {edge:along_v[i][j],reversed:true,pcurve:line([u0,v0],[u0,v1])},
         ];
-        b.faces.push(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],
+        b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],
             name:names[i].clone()});
     } }
-    Ok(b)
+    Ok(b.finish())
 }
 
 /// A solid lofted along a plane's normal (#607): each loop of its section a ring of B-spline
@@ -1469,7 +1469,7 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
 pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> Result<Brep,KernelError> {
     let n = unit(n);
     let plane = Frame::about(origin,n);
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let row = |net: &crate::nurbs::Net,i: usize| -> Curve { Curve::BSpline(Arc::new(BSpline {degree:net.dv,knots:net.vknots.clone(),
         poles:net.poles[i].clone(),weights:None,periodic:false})) };
     // (a rational net's column carries its weights: a vault's arc stays the arc its face is)
@@ -1505,16 +1505,16 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
                 Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
                 Coedge {edge:rails[k],reversed:true,pcurve:line([u0,v0],[u0,v1])},
             ];
-            b.faces.push(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net.clone())),reversed:false,
+            b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net.clone())),reversed:false,
                 loops:vec![lp],name:String::new()});
         }
         bottom_loops.push((0..m).rev().map(|k| Coedge {edge:bottom[k],reversed:true,pcurve:on_plane()}).collect::<Vec<_>>());
         top_loops.push((0..m).map(|k| Coedge {edge:top[k],reversed:false,pcurve:on_plane()}).collect::<Vec<_>>());
     }
     let cap = |at: f64| Surface::Plane(Frame {o:add(plane.o,scale(n,at)),..plane});
-    b.faces.push(Face {surface:cap(h[0]),reversed:true,loops:bottom_loops,name:"far".into()});
-    b.faces.push(Face {surface:cap(h[1]),reversed:false,loops:top_loops,name:"near".into()});
-    Ok(b)
+    b.face(Face {surface:cap(h[0]),reversed:true,loops:bottom_loops,name:"far".into()});
+    b.face(Face {surface:cap(h[1]),reversed:false,loops:top_loops,name:"near".into()});
+    Ok(b.finish())
 }
 
 /// A sheet: the whole of a B-spline surface as one face, bounded by its four boundary curves
@@ -1526,7 +1526,7 @@ pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,KernelError> {
     let row = |i: usize| Curve::BSpline(Arc::new(net.row(i)));
     let column = |j: usize| Curve::BSpline(Arc::new(net.column(j)));
     let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let corner = [net.point(u0,v0),net.point(u1,v0),net.point(u1,v1),net.point(u0,v1)];
     let vs: Vec<u32> = corner.iter().map(|&p| b.vertex(p)).collect();
     // the loop u0v0 → u1v0 → u1v1 → u0v1 → back, counter-clockwise in (u, v)
@@ -1541,8 +1541,8 @@ pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,KernelError> {
         Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
         Coedge {edge:e3,reversed:true,pcurve:line([u0,v0],[u0,v1])},
     ];
-    b.faces.push(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:String::new()});
-    Ok(b)
+    b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:String::new()});
+    Ok(b.finish())
 }
 
 /// A face: the profile's region of its plane, alone, its material normal the profile's normal —
@@ -1553,7 +1553,7 @@ pub fn face(p: &Profile) -> Result<Brep,KernelError> {
     if !n.iter().all(|x| x.is_finite()) { return Err(KernelError::failed("a face's profile has no normal")) }
     let plane = Frame::about(p.origin,n);
     let walks = walks(p,&|q| { let l = plane.local(q); [l[0],l[1]] })?;
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let mut loops = Vec::new();
     for walk in &walks {
         let m = walk.len();
@@ -1565,8 +1565,8 @@ pub fn face(p: &Profile) -> Result<Brep,KernelError> {
             use_of(e,s,true,on_plane())
         }).collect::<Vec<_>>());
     }
-    b.faces.push(Face {surface:Surface::Plane(plane),reversed:false,loops,name:String::new()});
-    Ok(b)
+    b.face(Face {surface:Surface::Plane(plane),reversed:false,loops,name:String::new()});
+    Ok(b.finish())
 }
 
 /// The box from `lo` to `hi`, its faces square to the world's axes.
@@ -1596,10 +1596,10 @@ pub fn tube(o: V,n: V,r: f64,depth: f64,pieces: usize) -> Result<Brep,KernelErro
     let frame = Frame::about(o,unit(n));
     let step = std::f64::consts::TAU/pieces as f64;
     let arcs = (0..pieces).map(|k| ProfileEdge::Arc {frame,r,span:Some([k as f64*step,(k+1) as f64*step])}).collect();
-    let mut b = prism(&Profile {origin:o,normal:unit(n),loops:vec![arcs],names:Vec::new()},0.,depth)?;
+    let mut b = prism(&Profile {origin:o,normal:unit(n),loops:vec![arcs],names:Vec::new()},0.,depth)?.edit();
     // the prism's two caps are its last faces
-    b.faces.truncate(pieces);
-    Ok(b)
+    b.truncate_faces(pieces);
+    Ok(b.finish())
 }
 
 /// The disc of radius `r` about `o` square to `n`: a cylinder's or a frustum's section.

@@ -231,7 +231,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let span = [u[1]-u[0],v[1]-v[0]];
     let closed = [0,1].map(|k| periods[k].is_some_and(|p| (span[k]-p).abs() <= 1e-12*p));
     let pole = |v: f64| matches!(s,Surface::Sphere(..)) && (v.abs()-FRAC_PI_2).abs() <= 1e-12;
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     // the corners (u0, v0), (u1, v0), (u1, v1), (u0, v1), one where a closed parameter or a pole
     // makes them one
     let c00 = b.vertex(s.point([u[0],v[0]]));
@@ -239,7 +239,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let c01 = if closed[1] { c00 } else { b.vertex(s.point([u[0],v[1]])) };
     let c11 = if closed[1] { c10 } else if closed[0] || pole(v[1]) { c01 } else { b.vertex(s.point([u[1],v[1]])) };
     // the line of constant v (`along_u`) or u, from its first parameter to its last
-    let iso = |b: &mut Brep,along_u: bool,at: f64,ends: [u32;2]| -> Result<u32,KernelError> {
+    let iso = |b: &mut super::topo::Editor,along_u: bool,at: f64,ends: [u32;2]| -> Result<u32,KernelError> {
         let t = if along_u { u } else { v };
         if along_u && pole(at) { return Ok(b.edge(EdgeCurve::Degenerate,t,ends)) }
         Ok(b.edge(EdgeCurve::Curve(parameter_line(s,along_u,at)?),t,ends))
@@ -258,8 +258,8 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     // counter-clockwise in the parameters as built: the face's material normal the surface's;
     // walked the other way for a reversed face
     if reversed { l = reverse_loop(l); }
-    b.faces.push(Face {surface:s.clone(),reversed,loops:vec![l],name:String::new()});
-    Ok(b)
+    b.face(Face {surface:s.clone(),reversed,loops:vec![l],name:String::new()});
+    Ok(b.finish())
 }
 
 /// The line of `s`'s parameters at `at` — of constant `v` where `along_u`, read at `u`, else of

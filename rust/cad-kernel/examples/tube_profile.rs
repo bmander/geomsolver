@@ -426,7 +426,7 @@ fn main() {
                             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/64.;
                             (cad_kernel::util::space::distance(f.surface.point(c.pcurve.at(t,e,&f.surface,m.vertices())),cv.point(t)),t)
                         }).fold((0.,0.),|x: (f64,f64),y| if y.0 > x.0 { y } else { x });
-                        if worst.0 > tol { println!("  {name}{fi} ({}) edge {} over {:?}: {:.2e} off at t {:.4}, its gap {:.1e}",f.name,c.edge,e.t,worst.0,worst.1,e.tol) }
+                        if worst.0 > tol { println!("  {name}{fi} ({}) edge {} over {:?}: {:.2e} off at t {:.4}, its gap {:.1e}",f.name,c.edge,e.t,worst.0,worst.1,e.tol()) }
                     }
                 }
             }

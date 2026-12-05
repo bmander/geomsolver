@@ -1108,23 +1108,7 @@ impl super::contacts::Rolled for Rolled<'_> {
 }
 
 /// Face `f` of `b` alone, a sheet: its loops' edges and their vertices, renumbered.
-fn face_alone(b: &Brep,f: usize) -> Brep {
-    let mut out = Brep::default();
-    let mut vertices: std::collections::BTreeMap<u32,u32> = std::collections::BTreeMap::new();
-    let mut edges: std::collections::BTreeMap<u32,u32> = std::collections::BTreeMap::new();
-    let mut face = b.faces()[f].clone();
-    for l in &mut face.loops { for c in l.iter_mut() {
-        let e = *edges.entry(c.edge).or_insert_with(|| {
-            let edge = &b.edges()[c.edge as usize];
-            let v = edge.v.map(|v| *vertices.entry(v).or_insert_with(|| { out.vertices.push(b.vertices()[v as usize].clone()); (out.vertices().len()-1) as u32 }));
-            out.edges.push(crate::topo::Edge {v,..edge.clone()});
-            (out.edges().len()-1) as u32
-        });
-        c.edge = e;
-    } }
-    out.faces.push(face);
-    out
-}
+fn face_alone(b: &Brep,f: usize) -> Brep { b.sub(&[f]) }
 
 /// One side of a strip of a bearer: its `u` at either end of the strip's stretch, its curve in space
 /// over the stretch, and its curve in the bearer's parameters.
@@ -1689,12 +1673,12 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         if stretches.len() < 2 { continue }
         let alone: Vec<Surface> = stretches.iter().map(|&sp| surface_of(sheet,sp)).collect::<Result<_,_>>()?;
         let faces_on = |k: usize| -> Brep {
-            let mut b = breps[x].clone();
+            let mut ed = breps[x].clone().edit();
             let keep: Vec<bool> = spans[x].iter().map(|&sp| sp == stretches[k]).collect();
-            let mut i = 0;
-            b.faces.retain(|_| { i += 1; keep[i-1] });
-            for f in &mut b.faces { f.surface = alone[k].clone() }
-            b.compacted()
+            ed.retain_faces(|i,_| keep[i]);
+            for fi in 0..ed.faces().len() { ed.set_face_surface(fi,alone[k].clone()); }
+            ed.compacted();
+            ed.finish()
         };
         let pieces: Vec<Brep> = (0..stretches.len()).map(faces_on).collect();
         let rim = |i: usize,j: usize| -> Vec<Curve> {
@@ -1727,10 +1711,12 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
             let sp = [stretches[ks[0]][0],stretches[ks[ks.len()-1]][1]];
             out.push((sp,surface_of(sheet,sp)?));
         }
-        for (f,sp) in breps[x].faces.iter_mut().zip(&spans[x]) {
+        let mut ed = std::mem::take(&mut breps[x]).edit();
+        for (fi,sp) in spans[x].iter().enumerate() {
             let k = stretches.iter().position(|s| s == sp).unwrap_or(0);
-            f.surface = out[run_of(k)].1.clone();
+            ed.set_face_surface(fi,out[run_of(k)].1.clone());
         }
+        breps[x] = ed.finish();
         // (each two runs met again as the two surfaces they are, so a branch crossing several of a
         // run's stretches is one curve: traced a pair of stretches at a time, its pieces ended some
         // tolerances apart where one stretch gives way to the next, and closed nothing)
@@ -1771,7 +1757,7 @@ type Runs = (Vec<([f64;2],Surface)>,Vec<(usize,usize,Vec<Curve>)>);
 
 /// A split bearer's runs as the walls they are (`crossed`): each the faces on it and its surface.
 fn run_walls(b: &Brep,runs: &[([f64;2],Surface)]) -> Vec<(Brep,Surface)> {
-    runs.iter().map(|r| { let mut c = b.clone(); c.faces.retain(|f| f.surface == r.1); (c.compacted(),r.1.clone()) }).collect()
+    runs.iter().map(|r| (b.filter_faces(|_,f| f.surface == r.1),r.1.clone())).collect()
 }
 
 /// **The meetings given of split walls, given of their runs** (#942 T1d-cube): each split bearer a
@@ -1935,7 +1921,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
             Surface::Family(Frame::about(p,normal),sheet.clone())
         }
     };
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // (two corners at an instant one where their rims' points stand within `exact` of one another,
     // #942 F6)
     let same = |s: f64,u: f64,w: f64| u == w || distance(sheet.rim(u,s).0,sheet.rim(w,s).0) <= exact;
@@ -1950,7 +1936,6 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
     let corner = |s: f64,u: f64| corners.iter().find(|c| c.0 == s && same(s,c.1,u)).map_or(0,|c| c.2);
     // the rim edges at each instant between each two corners there, made as a strip asks
     let mut rims: Vec<(f64,[f64;2],u32)> = Vec::new();
-    let mut faces = Vec::new();
     for st in strips {
         let mut l: Vec<Coedge> = Vec::new();
         // along the rim at the stretch's start, lower side to upper; up the upper side; back along the
@@ -1982,11 +1967,10 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
         }
         let name = match bearer.of { Bears::Edge(e) => format!("edge {e} over [{:.4}, {:.4}]",st.span[0],st.span[1]),
             Bears::Face {face,..} => format!("face {face} over [{:.4}, {:.4}]",st.span[0],st.span[1]) };
-        faces.push(Face {surface:surface.clone(),reversed:false,loops:vec![l],name});
+        out.face(Face {surface:surface.clone(),reversed:false,loops:vec![l],name});
     }
-    out.faces = faces;
     if let Some(Surface::Cylinder(frame,_)) = &cylinder { on_cylinder(&mut out,sheet,frame) }
-    Ok(out)
+    Ok(out.finish())
 }
 
 /// **A bearer's faces put on the cylinder its lines stand on** (`on_a_cylinder`): each coedge's
@@ -1994,7 +1978,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
 /// coedge's start beside the last one's end, its middle beside its start, its end beside its middle
 /// (no strip turns half a turn: a stretch is at most a quarter) — and each face turned over where the
 /// bearer's own normal there, `Σ_u × Σ_s`, stands against the cylinder's outward one.
-fn on_cylinder(b: &mut Brep,sheet: &Sheet,frame: &Frame) {
+fn on_cylinder(b: &mut crate::topo::Editor,sheet: &Sheet,frame: &Frame) {
     let angle = |p: V| { let q = sub(p,frame.o); dot(q,frame.y).atan2(dot(q,frame.x)) };
     let height = |p: V| dot(sub(p,frame.o),frame.z);
     let near = |x: f64,to: f64| to+(x-to+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI;
@@ -2020,8 +2004,8 @@ fn on_cylinder(b: &mut Brep,sheet: &Sheet,frame: &Frame) {
         let (s,u) = (0.5*(lo+hi),0.5);
         let (p,du,ds) = sheet.d1([u,s]);
         let out = sub(sub(p,frame.o),scale(frame.z,dot(sub(p,frame.o),frame.z)));
-        b.faces[f].loops = loops;
-        b.faces[f].reversed = dot(cross(du,ds),out) < 0.;
+        let old = b.faces()[f].clone();
+        b.set_face(f,Face {loops,reversed:dot(cross(du,ds),out) < 0.,..old});
     }
 }
 

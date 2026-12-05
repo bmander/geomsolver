@@ -2387,9 +2387,8 @@ pub(super) fn seam_away(solid: Brep,o: V,axis: V,touched: &[V]) -> Brep {
 
 /// A solid's face named `sheet` alone, its other faces left off: an open sheet the arrangement takes
 /// as a candidate (`screwed_sheet`, `patch`, `contour_sheet`).
-fn only_sheet(mut solid: Brep) -> Brep {
-    solid.faces.retain(|f| f.name == "sheet");
-    solid.compacted()
+fn only_sheet(solid: Brep) -> Brep {
+    solid.filter_faces(|_,f| f.name == "sheet")
 }
 
 /// **The sheet a slid torus band's contact sweeps** (#810, `Cutter::Sheet`): the cylinder over the

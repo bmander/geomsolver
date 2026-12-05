@@ -223,7 +223,7 @@ fn a_sheet_folding_or_coming_back_is_refused_through_the_door_by_name() {
 /// A tool with no face, and a roll not finite, `Failed`, before anything is read.
 #[test]
 fn a_tool_with_no_face_or_a_roll_not_finite_is_refused_by_the_door() {
-    let empty = Brep {vertices:Vec::new(),edges:Vec::new(),faces:Vec::new(),given:Vec::new()};
+    let empty = Brep::default();
     assert!(matches!(sweep(&empty,&turn([0.;3],[0.,0.,1.]),[0.,1.],1e-6),Err(Unbuilt::Failed(_))));
     let ball = sphere([0.;3],[0.,0.,1.],1.).unwrap();
     assert!(matches!(sweep(&ball,&slide([1.,0.,0.]),[0.,f64::NAN],1e-6),Err(Unbuilt::Failed(_))));

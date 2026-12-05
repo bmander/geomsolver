@@ -2307,18 +2307,16 @@ pub(crate) fn curve_points(ring: &Ring,path: &Trajectory,curves: &[Vec<(f64,f64,
 /// leaf, clear of the fold, takes the inverse. (All of a sheet's lines put first, the rows' pieces
 /// beside the swallowtail points, sewn across no row there, were kept the other way round as well,
 /// and those read inverse on the fold instead.)
-pub(crate) fn seams_first(mut b: Brep) -> Brep {
+pub(crate) fn seams_first(b: Brep) -> Brep {
     use crate::topo::Pcurve;
     let mut line = vec![true;b.edges().len()];
     for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) {
         if !matches!(c.pcurve,Pcurve::Line {a,b} if a[0] == b[0]) { line[c.edge as usize] = false }
     }
     let order: Vec<usize> = (0..b.edges().len()).filter(|&e| line[e]).chain((0..b.edges().len()).filter(|&e| !line[e])).collect();
-    let mut to = vec![0u32;b.edges().len()];
-    for (k,&e) in order.iter().enumerate() { to[e] = k as u32 }
-    b.edges = order.iter().map(|&e| b.edges()[e].clone()).collect();
-    for c in b.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = to[c.edge as usize] }
-    b
+    let mut ed = b.edit();
+    ed.reorder_edges(&order);
+    ed.finish()
 }
 
 /// How many rolls a ring's admission reads the instant's contact at.
@@ -2560,7 +2558,7 @@ fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::g
         let curve = Curve::BSpline(Arc::new(if span == [a,b] { (*whole).clone() } else { whole.segment(span) }));
         Ok(Far {curve,crosses,fin,touching,beyond})
     }).collect::<Result<_,_>>()?;
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // the corners: each side's ends, the tube's own
     let corner = |e: usize,t: f64| { let (i,c) = strip.sides[e]; fit.nets[i].point(c.seam as f64,t) };
     let v = [[corner(0,a),corner(1,a)],[corner(0,b),corner(1,b)]].map(|r| r.map(|x| out.vertex(x)));
@@ -2584,7 +2582,7 @@ fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::g
     }
     let side0 = out.edge(EdgeCurve::Curve(sides[0].clone()),[a,b],[v[0][0],v[1][0]]);
     lp.push(Coedge {edge:side0,reversed:true,pcurve:Pcurve::Line {a:[0.,a],b:[0.,b]}});
-    out.faces.push(Face {surface:surface.clone(),reversed:false,loops:vec![lp],name:"sheet".into()});
+    out.face(Face {surface:surface.clone(),reversed:false,loops:vec![lp],name:"sheet".into()});
     let mut given = Vec::new();
     for (e,(pose,_)) in at.iter().enumerate().filter_map(|(e,x)| x.map(|x| (e,x))) {
         for (f,face) in pose.faces().iter().enumerate() {
@@ -2613,7 +2611,8 @@ fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::g
             given.push(Given {surfaces:[surface.clone(),surfaces[i][k].clone()],curves,touches:Vec::new()});
         }
     }
-    Ok((out.compacted(),given))
+    out.compacted();
+    Ok((out.finish(),given))
 }
 
 /// How many points along each rim of a face its meeting with the tool is first bracketed at
@@ -3336,13 +3335,13 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
         // (and one its ends' places put at one place has no length, and bounds nothing, #942 F6)
         face.chords.retain(|(_,c)| !no_length(c));
     }
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let frame = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
     // the vertices: a seam's at its places, a rim's at a chord's end on it
     let mut at_seam: std::collections::BTreeMap<(usize,usize),u32> = std::collections::BTreeMap::new();
     let mut at_rim: Vec<(usize,usize,f64,u32)> = Vec::new();
     let mut inside: Vec<(usize,P2,u32)> = Vec::new();
-    let mut vertex = |out: &mut Brep,k: usize,[x,y]: P2| -> Result<u32,Unbuilt> {
+    let mut vertex = |out: &mut crate::topo::Editor,k: usize,[x,y]: P2| -> Result<u32,Unbuilt> {
         Ok(match seam_of(k,x) {
             Some(s) => {
                 let i = place(s,y)?;
@@ -3544,13 +3543,14 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
                 }
                 loops.push(lp);
             }
-            out.faces.push(Face {surface:surface.clone(),reversed:false,loops,name:"sheet".into()});
+            out.face(Face {surface:surface.clone(),reversed:false,loops,name:"sheet".into()});
         }
         cut.surfaces.push(surface);
         cut.rims.push(std::array::from_fn(|e| rim_kept[e].then(|| rim[e].clone())));
         cut.chords.push(kept_chords);
     }
-    Ok((out.compacted(),cut))
+    out.compacted();
+    Ok((out.finish(),cut))
 }
 
 impl Ring {

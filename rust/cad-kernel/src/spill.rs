@@ -26,7 +26,7 @@ use super::fillet::{column, crossing_plane, face_out};
 use super::geom::{Curve, Frame, Surface, Traced, V};
 use super::nurbs::{fit_curve, fit_net};
 use super::tolerant::ON_CURVE;
-use super::topo::{Brep, EdgeCurve};
+use super::topo::{Brep, EdgeCurve, Editor};
 use crate::util::space::{add, cross, distance, dot, norm, scale, sub, unit};
 use std::sync::Arc;
 
@@ -230,7 +230,7 @@ fn nearest(curves: Vec<Curve>, by: &[V]) -> Option<Curve> {
 /// The stretch of the closed-form curve `c` from `a` to `z` as an edge of `out`, from `va` to `vz`:
 /// a line's segment, or a circle's or an ellipse's arc, the way round passing nearer `near`.
 /// Nothing for any other curve, or where `a` or `z` stands off it by more than `tol`.
-fn exact_edge(out: &mut Brep, c: &Curve, [a, z]: [V; 2], [va, vz]: [u32; 2], near: V, tol: f64)
+fn exact_edge(out: &mut Editor, c: &Curve, [a, z]: [V; 2], [va, vz]: [u32; 2], near: V, tol: f64)
     -> Option<usize> {
     if [a, z].iter().any(|&p| distance(c.point(c.inverse(p)), p) > tol) {
         return None;
@@ -270,7 +270,7 @@ fn exact_edge(out: &mut Brep, c: &Curve, [a, z]: [V; 2], [va, vz]: [u32; 2], nea
 /// Where the surfaces `s` and `t` meet from `a` to `z`, as an edge of `out` from `va` to `vz`, the
 /// way passing nearer `near`: the meeting's closed form where `ssi::intersect` gives one through
 /// both, else nothing.
-fn exact_meeting(out: &mut Brep, s: &Surface, t: &Surface, ends: [V; 2], vs: [u32; 2], near: V, tol: f64)
+fn exact_meeting(out: &mut Editor, s: &Surface, t: &Surface, ends: [V; 2], vs: [u32; 2], near: V, tol: f64)
     -> Option<usize> {
     let super::ssi::Ssi::Curves(cs) = super::ssi::intersect(s, t, tol) else { return None };
     exact_edge(out, &nearest(cs, &ends)?, ends, vs, near, tol)
@@ -278,7 +278,7 @@ fn exact_meeting(out: &mut Brep, s: &Surface, t: &Surface, ends: [V; 2], vs: [u3
 
 /// The seam's stretch between the ends `q` as an edge of `out`, from `vq[0]` to `vq[1]`: a circle's
 /// arc (the shorter, nearer the edge `near`), or a line's.
-fn seam_edge(out: &mut Brep, seam: Seam, q: [V; 2], vq: [u32; 2], near: V) -> usize {
+fn seam_edge(out: &mut Editor, seam: Seam, q: [V; 2], vq: [u32; 2], near: V) -> usize {
     let curve = match seam {
         Seam::Line(p, d) => Curve::Line { p, d },
         Seam::Circle(o, n, r) => Curve::Circle(Frame::about(o, n), r),
@@ -290,7 +290,7 @@ fn seam_edge(out: &mut Brep, seam: Seam, q: [V; 2], vq: [u32; 2], near: V) -> us
 /// square to `n`: their meeting's closed form where `ssi::intersect` gives one, else fitted through
 /// points of the straight line between projected onto both; and how far the fit misses.
 #[allow(clippy::too_many_arguments)]
-fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [u32; 2], tol: f64)
+fn in_plane(out: &mut Editor, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [u32; 2], tol: f64)
     -> Result<(usize, f64),KernelError> {
     let cap = Surface::Plane(Frame::about(o, n));
     let mid = crate::util::space::lerp(a, z, 0.5);
@@ -301,7 +301,6 @@ fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [
     let at = |t: f64| if t <= 0.0 { a } else if t >= 1.0 { z } else { on.project(crate::util::space::lerp(a, z, t)) };
     let (curve, err) = fit_curve(&at, 3, 16, tol).ok_or_else(|| KernelError::failed("an edge of a piece beyond a seam could not be fitted"))?;
     let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
-    out.edges[e].tol = out.edges()[e].tol().max(err);
     Ok((e, err))
 }
 
@@ -464,7 +463,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
     if net_err > bar {
         return Err(KernelError::failed(format!("the flat beyond the seam misses its fit by {net_err:e}")));
     }
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let middle = flat(0.5, 0.0);
     let chain = turned_from(&b.chain, middle);
     let split_face = turned_from(split, middle);
@@ -508,12 +507,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
                 ["start", "end"][k])?;
         }
         out.measure_tolerances();
-        for e in [leg, cut, caps[0][1], caps[1][1]] {
-            let t = &mut out.edges[e].tol;
-            *t = t.max(net_err);
-        }
-        out.check(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the flat beyond the seam: {e}")))?;
-        return Ok(out);
+        return out.finish_checked(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the flat beyond the seam: {e}")));
     }
     let (cut_curve, cut_err) = fit_curve(&cut_at, 3, 64, tol).ok_or_else(|| KernelError::failed("the flat's crossing could not be fitted"))?;
     if cut_err > bar {
@@ -529,12 +523,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
     face_out(&mut out, sheet, grad(p), &[leg, cut], "flat")?;
     face_out(&mut out, split_face, scale(split.gradient(p), -1.0), &[cut, seam], "split")?;
     out.measure_tolerances();
-    for e in [leg, cut] {
-        let t = &mut out.edges[e].tol;
-        *t = t.max(net_err).max(cut_err);
-    }
-    out.check(10.0 * tol.max(net_err).max(cut_err)).map_err(|e| e.saying(|e| format!("the flat beyond the seam: {e}")))?;
-    Ok(out)
+    out.finish_checked(10.0 * tol.max(net_err).max(cut_err)).map_err(|e| e.saying(|e| format!("the flat beyond the seam: {e}")))
 }
 
 /// **A round's piece beyond a seam's normal surface** (#422's rung 3): the ball of its `radius` beside
@@ -682,7 +671,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
     let crease = [0, 1].map(|k| crease_in(caps_at[k].0, caps_at[k].2));
     let [Some(k0), Some(k1)] = crease else { return Err(KernelError::failed("the round's caps meet no edge")) };
     let crease = [k0, k1];
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let vc = [0, 1].map(|k| out.vertex(crease[k]));
     let vq = [0, 1].map(|k| out.vertex(net.point([u0, u1][k], v0)));
     let vw = [0, 1].map(|k| out.vertex(net.point([u0, u1][k], v1)));
@@ -701,7 +690,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         }
     }
     // a circle's arc from `a` to `z_` the short way about `c`, turning about `n` or against it
-    let arc = |out: &mut Brep, c: V, n: V, a: V, z_: V, va: u32, vz: u32| -> usize {
+    let arc = |out: &mut Editor, c: V, n: V, a: V, z_: V, va: u32, vz: u32| -> usize {
         let x = unit(sub(a, c));
         let n = if dot(cross(x, sub(z_, c)), n) < 0.0 { scale(n, -1.0) } else { n };
         let frame = Frame { o: c, x, y: cross(n, x), z: n };
@@ -710,10 +699,9 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         out.edge(EdgeCurve::Curve(Curve::Circle(frame, distance(a, c))), [0.0, end], [va, vz]) as usize
     };
     // a curve through `at(s)` from its start to its end, fitted, its ends exactly those
-    let fitted = |out: &mut Brep, at: &dyn Fn(f64) -> V, va: u32, vz: u32| -> Result<(usize, f64),KernelError> {
+    let fitted = |out: &mut Editor, at: &dyn Fn(f64) -> V, va: u32, vz: u32| -> Result<(usize, f64),KernelError> {
         let (curve, err) = fit_curve(at, 3, 16, tol).ok_or_else(|| KernelError::failed("a round's edge could not be fitted"))?;
         let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
-        out.edges[e].tol = out.edges()[e].tol().max(err);
         Ok((e, err))
     };
     let mut fit_err: f64 = 0.0;
@@ -782,11 +770,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         face_out(&mut out, cap, if k == 0 { scale(d, -1.0) } else { d }, &caps[k], ["start", "end"][k])?;
     }
     out.measure_tolerances();
-    for e in [touch_chain, touch_wall, ball_of(0), ball_of(1)] {
-        let t = &mut out.edges[e].tol;
-        *t = t.max(net_err);
-    }
-    out.check(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the round beyond the seam: {e}")))?;
+    let out = out.finish_checked(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the round beyond the seam: {e}")))?;
     Ok((out, square))
 }
 

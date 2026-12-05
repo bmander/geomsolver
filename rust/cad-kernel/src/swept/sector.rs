@@ -430,7 +430,7 @@ pub const SPLIT_TOL: f64 = 1e-6;
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
 /// names a placed copy's.
 pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
-    for f in &mut sheet.faces { f.name = crate::topo::name_under(key,&f.name); }
+    sheet.rename_faces(|_,name| *name = crate::topo::name_under(key,name));
     sheet
 }
 
@@ -448,8 +448,9 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
         }
     }
     for batch in &batches {
-        let mut sheet = tools[batch[0]].0.clone();
-        for &k in &batch[1..] { sheet.join(&tools[k].0); }
+        let mut ed = tools[batch[0]].0.clone().edit();
+        for &k in &batch[1..] { ed.join(&tools[k].0); }
+        let sheet = ed.finish();
         let parts = crate::util::par::map(&cells,|c| split(c,&sheet,SPLIT_TOL));
         cells = parts.into_iter().collect::<Result<Vec<_>,_>>()?.into_iter().flatten().collect();
     }

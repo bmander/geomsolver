@@ -615,10 +615,10 @@ impl<'r> Plan<'r> {
         let key = self.of.get(&x).map_or(String::new(),|n| n.name.clone());
         let tool_key = self.of.get(&tool_id).map_or(String::new(),|n| n.name.clone());
         let mut tool = tool.clone();
-        for f in &mut tool.faces {
-            let (of,face) = super::named_parts(&f.name);
-            if of == tool_key { f.name = super::name_under(&key,if face.is_empty() { of } else { face }); }
-        }
+        tool.rename_faces(|_,name| {
+            let (of,face) = super::named_parts(name);
+            if of == tool_key { *name = super::name_under(&key,if face.is_empty() { of } else { face }); }
+        });
         tool
     }
 
@@ -631,18 +631,18 @@ impl<'r> Plan<'r> {
             Node::Lowered(_) | Node::Body(_) => {}
             Node::Placed {source,..} => {
                 let source = self.routes.get(source).map(|(_,p)| p);
-                for f in &mut b.faces {
-                    let (of,face) = super::named_parts(&f.name);
+                b.rename_faces(|_,name| {
+                    let (of,face) = super::named_parts(name);
                     let path = source.and_then(|p| p.get(of)).map_or(of,String::as_str);
-                    f.name = super::name_under(&super::placed_name(&n.name,path),face);
-                }
+                    *name = super::name_under(&super::placed_name(&n.name,path),face);
+                });
             }
-            Node::Swept(_) => for f in &mut b.faces {
-                let (of,face) = super::named_parts(&f.name);
+            Node::Swept(_) => b.rename_faces(|_,name| {
+                let (of,face) = super::named_parts(name);
                 let face = if face.is_empty() { of.to_string() } else { face.to_string() };
-                if super::named_parts(&f.name).0 != n.name { f.name = super::name_under(&n.name,&face); }
-            },
-            _ => for f in &mut b.faces { f.name = super::name_under(&n.name,&f.name); },
+                if super::named_parts(name).0 != n.name { *name = super::name_under(&n.name,&face); }
+            }),
+            _ => b.rename_faces(|_,name| *name = super::name_under(&n.name,name)),
         }
         b
     }

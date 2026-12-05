@@ -71,7 +71,7 @@ fn main() {
             let b = &g.brep;
             let (lo,hi) = b.vertices().iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(lo,hi),v| (std::array::from_fn(|k| lo[k].min(v.p[k])),std::array::from_fn(|k| hi[k].max(v.p[k]))));
             let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
-            b.edges().iter().map(|e| e.tol).chain(b.vertices().iter().map(|v| v.tol)).fold(0.,f64::max)/size
+            b.edges().iter().map(|e| e.tol()).chain(b.vertices().iter().map(|v| v.tol())).fold(0.,f64::max)/size
         }).fold(0.,f64::max);
         let measured = format!("{measured}\ttol/size {loose:.1e}");
         println!("{path}\tfaces {n}\tread {took:.2?}\tsound {judged:.2?}{measured}\t{verdict}");

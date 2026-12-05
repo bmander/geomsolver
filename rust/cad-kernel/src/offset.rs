@@ -291,13 +291,17 @@ pub fn thickened(sheet: &Brep,s: [f64;2],join: Join) -> Result<Brep,KernelError>
 /// one the sphere's chart does not hold whole, is left as it is (and refused by its sweep, naming
 /// it).  Each affine image's face is put on its exact net first (`on_nets`).
 fn on_spheres(b: &Brep) -> std::borrow::Cow<'_,Brep> {
-    let mut out = on_nets(b);
+    let out = on_nets(b);
+    let mut ed: Option<crate::topo::Editor> = None;
     for fi in 0..out.faces().len() {
-        let Surface::BSpline(_,net) = &out.faces()[fi].surface else { continue };
-        let Some(sphere) = sphere_of(net,&out,fi) else { continue };
-        if let Some(face) = recharted(&out,fi,sphere) { out.to_mut().faces[fi] = face; }
+        let cur = ed.as_ref().map_or(&*out,|e| e.as_brep());
+        let Surface::BSpline(_,net) = &cur.faces()[fi].surface else { continue };
+        let Some(sphere) = sphere_of(net,cur,fi) else { continue };
+        if let Some(face) = recharted(cur,fi,sphere) {
+            ed.get_or_insert_with(|| out.clone().into_owned().edit()).set_face(fi,face);
+        }
     }
-    out
+    match ed { Some(e) => std::borrow::Cow::Owned(e.finish()),None => out }
 }
 
 /// **The sphere a spline sheet lies on, exactly**: on each span of its net the sphere's equation
@@ -415,19 +419,24 @@ fn sensed(b: &Brep,on: &Brep,old: &Face,mut face: Face,at: impl Fn(Uv) -> Uv) ->
 /// is.  A net only fitted to its face (a blend's or a family wall's image) is no exact chart and is
 /// left as it is.
 fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
-    let mut out = std::borrow::Cow::Borrowed(b);
+    let mut ed: Option<crate::topo::Editor> = None;
     // (each face's uses of each edge: a face put on its net changes none)
     let uses = b.uses();
     for fi in 0..b.faces().len() {
-        if !matches!(out.faces()[fi].surface,Surface::Affine(_)) { continue }
-        let Some(Ok(net)) = crate::fit::face_net(&out,fi) else { continue };
+        let cur = ed.as_ref().map_or(b,|e| e.as_brep());
+        if !matches!(cur.faces()[fi].surface,Surface::Affine(_)) { continue }
+        let Some(Ok(net)) = crate::fit::face_net(cur,fi) else { continue };
         if net.fit != 0. { continue }
-        let Some((face,seams)) = on_net(&out,&uses,fi,&net) else { continue };
-        let o = out.to_mut();
-        o.faces[fi] = face;
-        for (e,edge) in seams { o.edges[e] = edge; }
+        let Some((face,seams)) = on_net(cur,&uses,fi,&net) else { continue };
+        let o = ed.get_or_insert_with(|| b.clone().edit());
+        o.set_face(fi,face);
+        for (e,curve,t) in seams {
+            o.set_edge_curve(e,curve);
+            o.set_edge_span(e,t);
+            o.measure_edge_ends(e,0.);
+        }
     }
-    out
+    match ed { Some(e) => std::borrow::Cow::Owned(e.finish()),None => std::borrow::Cow::Borrowed(b) }
 }
 
 /// **Face `fi` of `b` put on its net `net`** (`on_nets`), and the seams it alone uses laid on the
@@ -443,7 +452,7 @@ fn on_nets(b: &Brep) -> std::borrow::Cow<'_,Brep> {
 /// normal (`parallel::Foot`), which an inverted pcurve's is not.  Its sense its outward normal's.
 /// `None` where it has no outward normal inside it, or its area on the net is not its area on its
 /// own surface.
-fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit::OnNet) -> Option<(Face,Vec<(usize,crate::topo::Edge)>)> {
+fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit::OnNet) -> Option<(Face,Vec<(u32,EdgeCurve,[f64;2])>)> {
     let old = &b.faces()[fi];
     let mut face = old.clone();
     // each use's ends on the net, and whether its pcurve was a line
@@ -469,17 +478,21 @@ fn on_net(b: &Brep,uses: &[Vec<(usize,usize,usize)>],fi: usize,net: &crate::fit:
         let row = net.net.row(if at[0].0[0] == u0 { 0 } else { net.net.poles.len()-1 });
         let ([v0,v1],back) = (row.domain(),va > vb);
         let (row,t) = if back { (row.reversed(),[v0+v1-va,v0+v1-vb]) } else { (row,[va,vb]) };
-        let curve = Curve::BSpline(Arc::new(row));
-        let gap = [0,1].iter().map(|&k| distance(curve.point(t[k]),b.vertices()[e.v[k] as usize].p)).fold(e.tol(),f64::max);
-        seams.push((ei as usize,crate::topo::Edge {curve:EdgeCurve::Curve(curve),t,v:e.v,tol:gap}));
+        let curve = EdgeCurve::Curve(Curve::BSpline(Arc::new(row)));
+        seams.push((ei,curve,t));
         for c in face.loops.iter_mut().flatten().filter(|c| c.edge == ei) {
             let Pcurve::Inverse {a,b:z} = c.pcurve else { continue };
             c.pcurve = Pcurve::Line {a,b:z};
         }
     }
     face.surface = net.surface.clone();
-    let mut laid = b.clone();
-    for (e,edge) in &seams { laid.edges[*e] = edge.clone(); }
+    let mut laid = b.clone().edit();
+    for (e,curve,t) in &seams {
+        laid.set_edge_curve(*e,curve.clone());
+        laid.set_edge_span(*e,*t);
+        laid.measure_edge_ends(*e,0.);
+    }
+    let laid = laid.finish();
     Some((sensed(b,&laid,old,face,|uv| net.uv(uv).0)?,seams))
 }
 
@@ -1249,21 +1262,21 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
             Surface::Sphere(fr,r) => Affine::stretch(&fr,[(r+d)/r;3]),
             _ => return Ok(moved_face(&sheet,surface,d)),
         }?;
-        let mut c = sheet.mapped(&map);
+        let mut c = sheet.mapped(&map).edit();
         // the moved surface's parameters are the face's own (an affine image's, wrapped, are too)
-        c.faces[0].surface = surface;
-        Ok(c)
+        c.set_face_surface(0,surface);
+        Ok(c.finish())
     };
     let (near,far) = (moved(s[0],s0)?,moved(s[1],s1)?);
     let tol = tolerance(b.size()+s[1]-s[0]);
     let (nv,ne) = (near.vertices().len() as u32,near.edges().len() as u32);
-    let mut solid = near.clone();
+    let mut solid = near.clone().edit();
     solid.join(&far);
     // the face moved to `s[0]` bounds the sweep from the other side
-    solid.faces[0] = crate::complex::turned(&solid.faces()[0]);
+    solid.flip_face(0);
     // the normal at each vertex of the face, between its two copies, made where a wall uses it
     let mut rails: BTreeMap<u32,u32> = BTreeMap::new();
-    let mut rail = |solid: &mut Brep,v: u32| -> u32 {
+    let mut rail = |solid: &mut crate::topo::Editor,v: u32| -> u32 {
         *rails.entry(v).or_insert_with(|| {
             let (p,q) = (solid.vertices()[v as usize].p,solid.vertices()[(v+nv) as usize].p);
             solid.edge(EdgeCurve::Curve(Curve::Line {p,d:unit(sub(q,p))}),[0.,distance(p,q)],[v,v+nv])
@@ -1314,14 +1327,14 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
             if (areas[k] > 0.) == (reversed == (k == outer)) { *l = reverse_loop(std::mem::take(l)); }
         }
         loops.swap(0,outer);
-        solid.faces.push(Face {loops,..wall});
+        solid.face(Face {loops,..wall});
     }
     // every rail between two walls, or the face's boundary is not one the walls close
     let uses = solid.uses();
     if let Some((_,&r)) = rails.iter().find(|&(_,&r)| uses[r as usize].len() != 2) {
         return Err(KernelError::failed(format!("its walls do not close at the normal through {:?}",solid.vertices()[solid.edges()[r as usize].v[0] as usize].p)))
     }
-    Ok(solid)
+    Ok(solid.finish())
 }
 
 /// **A face moved `d` along its normal** (`carried_sweep`; `sheet` the face alone, `under` its
@@ -1345,18 +1358,19 @@ fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
         };
         feet.entry(c.edge).or_insert(foot);
     }
-    let mut c = sheet.clone();
-    for v in &mut c.vertices {
-        let uv = surface.continued_inverse(v.p);
-        v.p = add(v.p,sub(under.point(uv),surface.point(uv)));
+    let mut c = sheet.clone().edit();
+    for vi in 0..sheet.vertices().len() {
+        let p = sheet.vertices()[vi].p;
+        let uv = surface.continued_inverse(p);
+        c.move_vertex(vi as u32,add(p,sub(under.point(uv),surface.point(uv))));
     }
-    for (i,e) in c.edges.iter_mut().enumerate() {
+    for (i,e) in sheet.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
         let carried = Parallel::new(curve.clone(),surface.clone(),under.clone(),d,feet.remove(&(i as u32)));
-        e.curve = EdgeCurve::Curve(Curve::Parallel(Arc::new(carried)));
+        c.set_edge_curve(i as u32,EdgeCurve::Curve(Curve::Parallel(Arc::new(carried))));
     }
-    c.faces[0].surface = under;
-    c
+    c.set_face_surface(0,under);
+    c.finish()
 }
 
 /// **Where a face folds as it moves along its normal** (`carried_sweep`): the move
@@ -1588,5 +1602,5 @@ fn iso_box(b: &Brep,f: &Face) -> Option<([f64;2],[f64;2])> {
 /// use, bounding no solid — a face of a solid lifted out to be thickened.
 pub fn sheet_of(b: &Brep,faces: &[usize]) -> Result<Brep,KernelError> {
     if let Some(&f) = faces.iter().find(|&&f| f >= b.faces().len()) { return Err(KernelError::failed(format!("no face {f} to lift out"))) }
-    Ok(Brep {faces:faces.iter().map(|&f| b.faces()[f].clone()).collect(),..b.clone()}.compacted())
+    Ok(b.sub(faces))
 }

@@ -364,7 +364,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let [[u0,u1],[v0,v1]] = net.domain();
     let at_u = |u: f64| u0+(u1-u0)*u;
     let last_v = net.poles[0].len()-1;
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let chain: Vec<usize> = links.iter().map(|l| l.edge).collect();
     let (copied,run) = copy_run(b,&chain,&mut out);
     let point_ends = [copied[&ends[0]],copied[&ends[1]]];
@@ -416,14 +416,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 (0..8).map(move |j| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*j as f64/8.,vertices)) }).collect();
             let surface = reframed(&b.faces()[f].surface,&pts);
             let reversed = b.faces()[f].reversed != concave;
-            let l = closed_loop(&out,&es,&surface)?;
-            out.faces.push(Face {surface,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
+            let l = closed_loop(out.as_brep(),&es,&surface)?;
+            out.face(Face {surface,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
                 name:["a","b"][k].into()});
         }
     }
     out.measure_tolerances();
-    for es in &contact_edges { for &(e,_) in es { let ed = &mut out.edges[e as usize]; ed.tol = ed.tol.max(net_err) } }
-    out.check(10.*tol.max(net_err))?;
     // what the Booleans after it know of its canal: its contact with each analytic face's surface,
     // the stretch of the contact on that face
     let canal = out.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
@@ -433,7 +431,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 let s = &b.faces()[f].surface;
                 if !analytic(s) { continue }
                 let piece = contacts[k].segment(contact_edges[k][i].1);
-                out.given.push(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],
+                out.give(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],
                     curves:vec![Curve::BSpline(Arc::new(piece))],touches:Vec::new()});
             }
         }
@@ -446,12 +444,13 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                 let s = &b.faces()[g].surface;
                 if !analytic(s) || !tangent_at(b,at_end[0],g,p) { continue }
                 if out.given().iter().any(|x| x.surfaces[1] == *s && x.curves.is_empty()) { continue }
-                out.given.push(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves:Vec::new(),
+                out.give(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves:Vec::new(),
                     touches:vec![p]});
             }
         }
     }
-    Ok(Rolled {piece:out,chain,spine,contacts,concave,r,reach,trims:Vec::new()})
+    let piece = out.finish_checked(10.*tol.max(net_err))?;
+    Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims:Vec::new()})
 }
 
 /// **Whether the ball rolled along the run of `m` goes on across a seam**, and the smooth crease it

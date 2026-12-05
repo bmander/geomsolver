@@ -277,7 +277,7 @@ fn read_edge(g: &Geometry,w: &Written,points: &[V],within: f64) -> Result<Read,R
     // laid along its curve: from its first vertex where it runs along, else its last
     let v = if w.same_sense { w.ends } else { [w.ends[1],w.ends[0]] };
     let t = parameters(&curve.curve,[points[v[0]],points[v[1]]],v[0] == v[1],r,within)?;
-    Ok(Read {entity:r,edge:Edge {curve:EdgeCurve::Curve(curve.curve),t,v:[v[0] as u32,v[1] as u32],tol:0.},flip:!w.same_sense,rate:curve.rate,pcurves})
+    Ok(Read {entity:r,edge:Edge::new(EdgeCurve::Curve(curve.curve),t,[v[0] as u32,v[1] as u32]),flip:!w.same_sense,rate:curve.rate,pcurves})
 }
 
 /// The file's curve of an edge in a spline face's parameters as the kernel's pcurve, read over
@@ -923,7 +923,7 @@ fn pole_seam(s: &Surface,w: &Wound,v: u32,reversed: bool,seam: u32,laid: u32) ->
         let curve = iso(s,k,x)?;
         let up = w.at[o] < end;
         let (t,ends) = if up { ([w.at[o],end],[v,laid]) } else { ([end,w.at[o]],[laid,v]) };
-        let edge = Edge {curve:EdgeCurve::Curve(curve),t,v:ends,tol:0.};
+        let edge = Edge::new(EdgeCurve::Curve(curve),t,ends);
         let along = |x: f64| { let (a,b) = (at(x,w.at[o]),at(x,end)); if up { Pcurve::Inverse {a,b} } else { Pcurve::Inverse {a:b,b:a} } };
         return Some((point,edge,[Coedge {edge:seam,reversed:!up,pcurve:along(x+w.turn)},Coedge {edge:seam,reversed:up,pcurve:along(x)}]))
     }
@@ -947,7 +947,7 @@ fn pole_seam(s: &Surface,w: &Wound,v: u32,reversed: bool,seam: u32,laid: u32) ->
     let tv = if let Curve::Circle(..) = curve { w.at[1] } else { tv };
     let up = tv < tp;
     let (t,ends) = if up { ([tv,tp],[v,laid]) } else { ([tp,tv],[laid,v]) };
-    let edge = Edge {curve:EdgeCurve::Curve(curve),t,v:ends,tol:0.};
+    let edge = Edge::new(EdgeCurve::Curve(curve),t,ends);
     let along = |u: f64| { let (a,b) = ([u,w.at[1]],[u,pole]); if up { Pcurve::Inverse {a,b} } else { Pcurve::Inverse {a:b,b:a} } };
     // up from where the loop came round to, and down to where it began
     Some((point,edge,[Coedge {edge:seam,reversed:!up,pcurve:along(u+w.turn)},Coedge {edge:seam,reversed:up,pcurve:along(u)}]))
@@ -1067,7 +1067,7 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
         let curve = iso(s,k,qa[k])?;
         let ya = qa[1-k];
         let (up,t) = if ya < y { (true,[ya,y]) } else { (false,[y,ya]) };
-        let edge = Edge {curve:EdgeCurve::Curve(curve),t,v:if up { [va,vb] } else { [vb,va] },tol:0.};
+        let edge = Edge::new(EdgeCurve::Curve(curve),t,if up { [va,vb] } else { [vb,va] });
         let along = |x: f64| { let (mut a,mut z) = (qa,qa); a[k] = x; z[k] = x; a[1-k] = t[0]; z[1-k] = t[1]; Pcurve::Inverse {a,b:z} };
         let mut out = first;
         out.push(Coedge {edge:laid,reversed:!up,pcurve:along(qa[k]+wa.turn)});
@@ -1129,7 +1129,7 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
             dy[1-k] = up;
             if up != 0. { for c in &mut second { c.pcurve = moved(&c.pcurve,dy); } }
             let Some((lp,edge)) = join(qa,va,m[1-k]+up,pole,from(la,ia,wa.turn,0.),second) else { continue };
-            let piece = Edge {curve:e.curve.clone(),t:[t,e.t[1]],v:[pole,e.v[1]],tol:0.};
+            let piece = Edge::new(e.curve.clone(),[t,e.t[1]],[pole,e.v[1]]);
             return Some(Joined {lp,laid:vec![edge,piece],vertex:Some(e.point(t,b.vertices())),cut:Some(Cut {edge:ei,t,vertex:pole,laid:laid-1})})
         }
     }
@@ -1189,14 +1189,20 @@ fn laid_id(x: u32,base: u32) -> u32 { if x > LAID-16 { base+(LAID-x) } else { x 
 /// `poles` numbered after the boundary's (`laid_id`), its uses of them so too, and the file's edges
 /// a seam it lays cuts (`cuts`) read to the cut.
 fn with_laid(b: &Brep,f: &Face,laid: &[Edge],poles: &[V],cuts: &[Cut]) -> (Brep,Face) {
-    let mut x = b.clone();
-    for c in cuts { x.edges[c.edge].t[1] = c.t; }
+    let mut x = b.clone().edit();
+    for c in cuts {
+        let t0 = x.edges()[c.edge].t[0];
+        x.set_edge_span(c.edge as u32,[t0,c.t]);
+    }
     let (e0,p0) = (x.edges().len() as u32,x.vertices().len() as u32);
-    x.edges.extend(laid.iter().cloned().map(|mut e| { for v in &mut e.v { *v = laid_id(*v,p0); } e }));
-    x.vertices.extend(poles.iter().map(|&p| Vertex {p,tol:0.}));
+    for &p in poles { x.vertex(p); }
+    for e in laid {
+        let v = e.v.map(|v| laid_id(v,p0));
+        x.copy_edge(e,v);
+    }
     let mut g = f.clone();
     for c in g.loops.iter_mut().flatten() { c.edge = laid_id(c.edge,e0); }
-    (x,g)
+    (x.finish(),g)
 }
 
 /// A face read: its loops walked, the outer one first and the others moved into its span.
@@ -1270,7 +1276,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
         for c in crossed {
             let (lid,vid) = (LAID-laid.len() as u32,LAID-poles.len() as u32);
             let e = &b.edges()[c.edge];
-            laid.push(Edge {curve:e.curve.clone(),t:[c.t,e.t[1]],v:[vid,e.v[1]],tol:0.});
+            laid.push(Edge::new(e.curve.clone(),[c.t,e.t[1]],[vid,e.v[1]]));
             poles.push(c.point);
             cuts.push(Cut {edge:c.edge,t:c.t,vertex:vid,laid:lid});
             l[c.at].edge = lid;
@@ -1471,7 +1477,7 @@ fn whole_torus(s: &Surface,p: V,v: u32,reversed: bool,name: &str) -> Built {
     let round = Curve::Circle(Frame {o:add(f.o,scale(f.z,r*sv)),..f},big+r*cv);
     let out = add(scale(f.x,cu),scale(f.y,su));
     let tube = Curve::Circle(Frame {o:add(f.o,scale(out,big)),x:out,y:f.z,z:cross(out,f.z)},r);
-    let laid = vec![Edge {curve:EdgeCurve::Curve(round),t:[u0,u0+TAU],v:[v,v],tol:0.},Edge {curve:EdgeCurve::Curve(tube),t:[v0,v0+TAU],v:[v,v],tol:0.}];
+    let laid = vec![Edge::new(EdgeCurve::Curve(round),[u0,u0+TAU],[v,v]),Edge::new(EdgeCurve::Curve(tube),[v0,v0+TAU],[v,v])];
     let line = |a: Uv,b: Uv| Pcurve::Line {a,b};
     let (a,bu,c,d) = ([u0,v0],[u0+TAU,v0],[u0+TAU,v0+TAU],[u0,v0+TAU]);
     let mut l = vec![Coedge {edge:LAID,reversed:false,pcurve:line(a,bu)},Coedge {edge:LAID-1,reversed:false,pcurve:line(bu,c)},
@@ -1496,7 +1502,7 @@ fn whole_sphere(s: &Surface,p: V,v: u32,other: Option<u32>,reversed: bool,name: 
     // from the south pole to the north, the laid pole named `LAID` until it is numbered
     let far = other.unwrap_or(LAID);
     let ends = if north { [far,v] } else { [v,far] };
-    let edge = Edge {curve:EdgeCurve::Curve(meridian),t:[-FRAC_PI_2,FRAC_PI_2],v:ends,tol:0.};
+    let edge = Edge::new(EdgeCurve::Curve(meridian),[-FRAC_PI_2,FRAC_PI_2],ends);
     let side = |u: f64| Pcurve::Inverse {a:[u,-FRAC_PI_2],b:[u,FRAC_PI_2]};
     let mut l = vec![Coedge {edge:LAID,reversed:false,pcurve:side(TAU)},Coedge {edge:LAID,reversed:true,pcurve:side(0.)}];
     if reversed { l = reverse_loop(l); }
@@ -1537,7 +1543,7 @@ fn whole_sheet(s: &Surface,lone: &[u32],b: &Brep,reversed: bool,name: &str,withi
         let mut laid_at = LAID;
         let v: [u32;2] = std::array::from_fn(|k| given[k].unwrap_or_else(|| { let x = laid_at; laid_at -= 1; x }));
         let seam = if c == 0 { n.row(0) } else { n.column(0) };
-        let edge = Edge {curve:EdgeCurve::Curve(Curve::BSpline(Arc::new(seam))),t:[o0,o1],v,tol:0.};
+        let edge = Edge::new(EdgeCurve::Curve(Curve::BSpline(Arc::new(seam))),[o0,o1],v);
         let line = |x: f64| Pcurve::Line {a:at(x,o0),b:at(x,o1)};
         // counter-clockwise round the domain: up `o` at the end of `c` and down it at the start where
         // `c` is `u`, the other way where `c` is `v`
@@ -1856,7 +1862,10 @@ fn prepare(file: &File,found: &Found) -> Result<(Prepared,Vec<Built>,Option<Judg
     let within = (1e-9*size).max(uncertainty);
     let reads = crate::util::par::indices(w.written.len(),|i| read_edge(&g,&w.written[i],&points,within.max(1e-7*size)))
         .into_iter().collect::<Result<Vec<_>,_>>()?;
-    let b = Brep {vertices:points.iter().map(|&p| Vertex {p,tol:0.}).collect(),edges:reads.iter().map(|r| r.edge.clone()).collect(),faces:Vec::new(),given:Vec::new()};
+    let mut ed = Brep::editor();
+    for &p in &points { ed.vertex(p); }
+    for r in &reads { ed.copy_edge(&r.edge,r.edge.v); }
+    let b = ed.finish();
     // the surfaces, each read once
     let ids: Vec<u32> = faces.iter().map(|f| f.surface).collect::<BTreeSet<_>>().into_iter().collect();
     let sheets: BTreeMap<u32,Sheet> = ids.iter().copied().zip(crate::util::par::indices(ids.len(),|i| g.surface(ids[i],Some(ids[i])))
@@ -1928,7 +1937,7 @@ impl Prepared {
     /// The solid of the faces built: the edges a seam cuts cut, the poles closed, the tolerances
     /// measured, and the boundary checked.
     fn finish(&self,built: Vec<Built>) -> Result<Given,Refusal> {
-        let mut b = self.b.clone();
+        let mut b = self.b.clone().edit();
         let mut edges: Vec<u32> = self.edges.clone();
         let mut vertices = self.vertices.clone();
         let mut cuts: Vec<(usize,Cut)> = Vec::new();
@@ -1939,9 +1948,9 @@ impl Prepared {
             for e in &mut x.laid { for v in &mut e.v { *v = laid_id(*v,pole); } }
             cuts.extend(x.cuts.iter().map(|c| (fi,Cut {vertex:pole+(LAID-c.vertex),laid:at+(LAID-c.laid),..*c})));
             named.extend(x.names.iter().enumerate().map(|(k,&e)| (at as usize+k,e)));
-            b.edges.extend(x.laid.drain(..));
-            for p in x.poles { b.vertices.push(Vertex {p,tol:0.}); vertices.push(0); }
-            b.faces.push(x.face);
+            for p in x.poles { b.vertex(p); vertices.push(0); }
+            for e in x.laid.drain(..) { b.copy_edge(&e,e.v); }
+            b.face(x.face);
         }
         // a file's edge a band's seam meets, cut there: the edge keeps its first piece, its far piece
         // laid on its curve, and every other face's use of it walked along both
@@ -1964,41 +1973,16 @@ impl Prepared {
                     }
                     out
                 }).collect();
-                b.faces[gi].loops = loops;
+                b.set_face_loops(gi,loops);
             }
-            b.edges[c.edge].t[1] = c.t;
-            b.edges[c.edge].v[1] = c.vertex;
+            let t0 = b.edges()[c.edge].t[0];
+            let v0 = b.edges()[c.edge].v[0];
+            b.set_edge_span(c.edge as u32,[t0,c.t]);
+            b.set_edge_ends(c.edge as u32,[v0,c.vertex]);
             laid_of.push((c.edge,c.laid as usize));
         }
-        // a vertex at a pole stands as far off it as half a turn of the collapsed parameter moves
-        // there: what `close_poles` reads the pole within
-        let pole = 1e-7*(1.+self.size);
-        let mut at_poles = Vec::new();
-        for f in b.faces() {
-            // (each use's ends and their vertices, read once)
-            let ends: Vec<([Uv;2],[u32;2])> = f.loops.iter().flatten().map(|c| (b.uv_ends(f,c),b.ends(c))).collect();
-            for &(uvs,vs) in &ends {
-                for (k,uv) in uvs.into_iter().enumerate() {
-                    let Some(along) = pole_at(&f.surface,uv,pole) else { continue };
-                    let (_,su,sv) = f.surface.d1(uv);
-                    // (and as far as twice the farthest the uses' ends there stand from it, so two
-                    // of them are one point of it)
-                    let v = vs[k] as usize;
-                    let off = ends.iter().flat_map(|&(e,w)| [(w[0],e[0]),(w[1],e[1])])
-                        .filter(|&(w,_)| w as usize == v).map(|(_,uv)| distance(f.surface.point(uv),b.vertices()[v].p)).fold(0.,f64::max);
-                    at_poles.push((v,(std::f64::consts::PI*norm([su,sv][along])).max(2.*off)*(1.+1e-9)));
-                }
-            }
-        }
-        for (v,d) in at_poles { b.vertices[v].tol = b.vertices()[v].tol().max(d); }
-        b.close_poles();
-        // (twice: a vertex's tolerance, measured, is how far an inverse curve's end reads as on a pole
-        // there, which the edges' tolerances are then measured with)
-        b.measure_tolerances();
-        b.measure_tolerances();
-        // (a foot searched for on a spline reads the last bits of a gap differently from one reading to
-        // the next: the gap measured is held to a billionth more)
-        for e in &mut b.edges { e.tol *= 1.+1e-9; }
+        b.measure_step_tolerances(self.size);
+        let b = b.finish();
         edges.resize(b.edges().len(),0);
         // (a cut edge's far piece the file's one entity)
         for &(e,l) in &laid_of { edges[l] = edges[e]; }

@@ -654,7 +654,7 @@ fn a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form() {
         let triangle = Profile {origin:p,normal:cad_kernel::util::space::unit(cross(sub(q,p),across)),
             names:vec![vec!["sheet".into(),String::new(),String::new()]],
             loops:vec![(0..3).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%3]}).collect()]};
-        screwed(&triangle,[0.;3],[0.,0.,1.],turn,lift).unwrap().faces.into_iter().find(|f| f.name == "sheet").unwrap().surface
+        screwed(&triangle,[0.;3],[0.,0.,1.],turn,lift).unwrap().faces().iter().find(|f| f.name == "sheet").unwrap().surface.clone()
     };
     // the side's contact ruling: where its normal is square to the screw's velocity, read apart
     // from the kernel's reading (`(−sin u, cos u)` the side's normal round it, leaning
@@ -1467,12 +1467,14 @@ fn box_about(b: &Brep) -> Brep {
 
 /// `b` turned inside out: every face the other side, its loops run the other way.
 fn inside_out(b: &Brep) -> Brep {
-    let mut out = b.clone();
-    for f in &mut out.faces {
+    let mut ed = b.clone().edit();
+    for fi in 0..b.faces().len() {
+        let mut f = b.faces()[fi].clone();
         f.reversed = !f.reversed;
         f.loops = f.loops.drain(..).map(cad_kernel::topo::reverse_loop).collect();
+        ed.set_face(fi,f);
     }
-    out
+    ed.finish()
 }
 
 /// **A solid built wrong is refused at a witness, never returned** (#777 V2's gate): the three ways

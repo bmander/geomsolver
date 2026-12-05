@@ -253,7 +253,7 @@ fn bars(b: &Brep,m: &Measured,fit: Fit,stated: f64,polyline_faces: &BTreeSet<usi
                 _ => false,
             };
             // (a fitted pcurve held no nearer than the edge stands off the face)
-            let bar = fit.bar().max(b.edges()[c.edge as usize].tol).max(b.standing(fi,c));
+            let bar = fit.bar().max(b.edges()[c.edge as usize].tol()).max(b.standing(fi,c));
             if exact { 0. } else if polyline_faces.contains(&fi) { bar.max(stated) } else { bar }
         };
         let de = f.loops.iter().flatten().map(|c| edges[c.edge as usize].max(pcurve(c))).fold(ds,f64::max);
@@ -328,7 +328,9 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     let order = gcs_core::brep::step::written_order(b);
     let (pb,pm);
     let (b,mb) = if order.iter().enumerate().all(|(k,&f)| k == f) { (b,mb) } else {
-        pb = Brep {vertices:b.vertices().to_vec(),edges:b.edges().to_vec(),faces:order.iter().map(|&f| b.faces()[f].clone()).collect(),given:Vec::new()};
+        let mut ed = b.clone().edit();
+        ed.replace_faces(order.iter().map(|&f| b.faces()[f].clone()).collect());
+        pb = ed.finish();
         pm = Measured {area:order.iter().map(|&f| mb.area[f]).collect(),flux:order.iter().map(|&f| mb.flux[f]).collect(),
             length:order.iter().map(|&f| mb.length[f]).collect(),volume:mb.volume};
         (&pb,&pm)
@@ -457,14 +459,14 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     }
     // the tolerances the reader measures, against the uncertainty the file states
     found.stated = stated;
-    for (i,e) in r.edges().iter().enumerate() { if e.tol > stated*(1.+1e-6) {
-        found.loose.push((i,e.tol,stated));
+    for (i,e) in r.edges().iter().enumerate() { if e.tol() > stated*(1.+1e-6) {
+        found.loose.push((i,e.tol(),stated));
         if std::env::var_os("STEP_ROUNDTRIP_LOOSE").is_some() {
             let ends = match &e.curve { EdgeCurve::Curve(c) => (0..2).map(|k| distance(c.point(e.t[k]),r.vertices()[e.v[k] as usize].p)).fold(0.,f64::max),_ => 0. };
             let uses: Vec<String> = r.faces().iter().enumerate().flat_map(|(fi,f)| f.loops.iter().flatten().filter(|c| c.edge as usize == i)
                 .map(move |c| (fi,c))).map(|(fi,c)| format!("face {fi} ({}, pcurve {}): {:.2e}",r.faces()[fi].surface.kind(),
                 match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" },r.standing(fi,c))).collect();
-            eprintln!("LOOSE edge {i} #{} ({}) tol {:.3e}: ends {ends:.2e}; {}",given.edges[i],e.curve.kind(),e.tol,uses.join("; "));
+            eprintln!("LOOSE edge {i} #{} ({}) tol {:.3e}: ends {ends:.2e}; {}",given.edges[i],e.curve.kind(),e.tol(),uses.join("; "));
             if let Some(&ei) = edge_of.get(&given.edges[i]) {
                 let o = &b.edges()[ei];
                 eprintln!("   read t {:?}, built t {:?}",e.t,o.t);
@@ -485,7 +487,7 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
         }
     } }
     for (i,v) in r.vertices().iter().enumerate() {
-        if v.tol > stated*(1.+1e-6) && given.vertices[i] != 0 { found.loose_vertices.push((i,v.tol,stated)); }
+        if v.tol() > stated*(1.+1e-6) && given.vertices[i] != 0 { found.loose_vertices.push((i,v.tol(),stated)); }
     }
     // the measures, face by face
     let started = Instant::now();
@@ -543,14 +545,14 @@ pub fn stages(text: &str) -> Result<Vec<Given>,(Stage,Refusal,Option<Vec<Given>>
 /// How many solids `step::write` writes `b` as: one a lump (`step::lumps`).
 fn given_lumps(b: &Brep) -> usize { gcs_core::brep::step::lumps(b).map_or(1,|l| l.len()) }
 
-/// **The solids a file gives, as the one solid they bound together** (`Brep::join`, each one's
+/// **The solids a file gives, as the one solid they bound together** (`Brep::joined`, each one's
 /// faces, edges and vertices after the last's, the entities they were read from beside them): a
 /// body of several lumps is written one solid a lump (`step::write`), and read so.
 pub fn joined(solids: Vec<Given>) -> Given {
     let mut solids = solids.into_iter();
     let mut out = solids.next().expect("a reading gives a solid");
     for g in solids {
-        out.brep.join(&g.brep);
+        out.brep = out.brep.joined(&g.brep);
         out.faces.extend(g.faces);
         out.edges.extend(g.edges);
         out.vertices.extend(g.vertices);
@@ -1187,8 +1189,8 @@ fn one() {
             let ri = (0..r.edges().len()).find(|&i| given[0].edges[i] != 0 && ids(&text,"EDGE_CURVE").iter().position(|&x| x == given[0].edges[i])
                 == (0..b.edges().len()).filter(|&k| matches!(b.edges()[k].curve,EdgeCurve::Curve(_))).position(|k| k == c.edge as usize));
             let pc = match &c.pcurve { Pcurve::Line {..} => "line".to_string(),Pcurve::Inverse {..} => "inverse".into(),Pcurve::Curve(p) => p.kind().into() };
-            eprintln!("  loop {li} edge {} ({}, pcurve {pc}, t {:?}, tol {:e}) read as {:?}",c.edge,e.curve.kind(),e.t,e.tol,
-                ri.map(|i| (given[0].edges[i],r.edges()[i].curve.kind(),r.edges()[i].t,r.edges()[i].tol)));
+            eprintln!("  loop {li} edge {} ({}, pcurve {pc}, t {:?}, tol {:e}) read as {:?}",c.edge,e.curve.kind(),e.t,e.tol(),
+                ri.map(|i| (given[0].edges[i],r.edges()[i].curve.kind(),r.edges()[i].t,r.edges()[i].tol())));
         }
     }
     let rl = &given[0].brep.faces()[worst];
@@ -1217,16 +1219,20 @@ fn a_use_ending_at_a_pole_reads_back() { known("solid_sweeps/coin.sv","slab") }
 /// horn torus's is, not left without one as a ring's.
 #[test]
 fn a_use_ending_at_a_horn_toruss_pole_a_bit_open_reads_back() {
-    let mut b = example_solid("solid_sweeps/coin.sv","slab");
+    let b0 = example_solid("solid_sweeps/coin.sv","slab");
+    let mut ed = b0.clone().edit();
     let mut opened = 0;
-    for f in &mut b.faces {
+    for fi in 0..b0.faces().len() {
+        let mut f = b0.faces()[fi].clone();
         let Surface::Torus(_,big,small) = &mut f.surface else { continue };
         // (a horn torus, or one a bit open already where this platform built it so)
         if (*big-*small).abs() <= 1e-12*(*big) {
             *small = f64::from_bits(big.to_bits()-1);
             opened += 1;
+            ed.set_face(fi,f);
         }
     }
+    let b = ed.finish();
     assert_eq!(opened,1,"the slab has one horn torus");
     let name = "solid_sweeps/coin.sv `slab`, its horn torus a bit open";
     holds(name,&b,&[0]).unwrap_or_else(|e| panic!("{e}"))

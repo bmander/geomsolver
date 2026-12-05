@@ -328,7 +328,9 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     let order = cad_kernel::step::written_order(b);
     let (pb,pm);
     let (b,mb) = if order.iter().enumerate().all(|(k,&f)| k == f) { (b,mb) } else {
-        pb = Brep {vertices:b.vertices().to_vec(),edges:b.edges().to_vec(),faces:order.iter().map(|&f| b.faces()[f].clone()).collect(),given:Vec::new()};
+        let mut ed = b.clone().edit();
+        ed.replace_faces(order.iter().map(|&f| b.faces()[f].clone()).collect());
+        pb = ed.finish();
         pm = Measured {area:order.iter().map(|&f| mb.area[f]).collect(),flux:order.iter().map(|&f| mb.flux[f]).collect(),
             length:order.iter().map(|&f| mb.length[f]).collect(),volume:mb.volume};
         (&pb,&pm)
@@ -550,7 +552,7 @@ pub fn joined(solids: Vec<Given>) -> Given {
     let mut solids = solids.into_iter();
     let mut out = solids.next().expect("a reading gives a solid");
     for g in solids {
-        out.brep.join(&g.brep);
+        out.brep = out.brep.joined(&g.brep);
         out.faces.extend(g.faces);
         out.edges.extend(g.edges);
         out.vertices.extend(g.vertices);

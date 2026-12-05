@@ -835,14 +835,14 @@ pub fn turned(tool: &Brep,c: V,axis: V,bar: f64,tol: f64) -> Result<Brep,Unbuilt
     let edges = |l: &[usize]| -> Result<Vec<ProfileEdge>,Unbuilt> {
         l.iter().map(|&k| { let p = &kept[k]; cands[p.m].edge(p.t,vertices[p.ends[0]],vertices[p.ends[1]],&g).map_err(Unbuilt::Failed) }).collect()
     };
-    let mut out = Brep::default();
+    let mut ed = Brep::editor();
     for region in &regions {
         let ls = region.iter().map(|&l| edges(&loops[l])).collect::<Result<_,_>>()?;
         let profile = Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:ls};
         let solid = crate::build::revolve(&profile,g.o,g.z,TAU).map_err(Unbuilt::Failed)?;
-        out.join(&solid);
+        ed.join(&solid);
     }
-    out.check(tol)?;
+    let out = ed.finish_checked(tol)?;
     // judged by the definition before it is returned
     // (the box holding it read in the half-plane: its reach from the axis and its heights)
     let reach = vertices.iter().chain(polys.iter().flatten()).fold(0_f64,|r,p| r.max(p[0]));

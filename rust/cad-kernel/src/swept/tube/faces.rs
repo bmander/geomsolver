@@ -29,7 +29,7 @@ use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::BSpline;
 use crate::swept::closed::Unbuilt;
 use crate::swept::depth::{Cover,Reading};
-use crate::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::fmath::{Det,HALF_READ};
 use crate::util::space::{distance,dot,sub};
 use crate::zero_set::Field;
@@ -1874,7 +1874,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
             (Surface::Torus(frame,tube.radius,tube.r),Box::new(|p: P| p))
         }
     };
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let mut rings: Vec<Vec<Coedge>> = Vec::new();
     // (the outer loop's first point: on an end pose a hole begins within half a turn of `ψ` of it)
     let mut start: Option<P> = None;
@@ -1907,8 +1907,8 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
         let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { (out.vertices().len()-1) as u32 };
         let end_v = if j+1 == l.len() { first.expect("a first vertex") } else { out.vertex(vertices[ve].x) };
         let ends = if fwd { [start_v,end_v] } else { [end_v,start_v] };
-        out.edges.push(Edge {curve:EdgeCurve::Curve((**curve).clone()),t:[0.,1.],v:ends,tol:0.});
-        uses.push(Coedge {edge:(out.edges().len()-1) as u32,reversed:!fwd,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pcurve))))});
+        let eid = out.edge(EdgeCurve::Curve((**curve).clone()),[0.,1.],ends);
+        uses.push(Coedge {edge:eid,reversed:!fwd,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pcurve))))});
     }
     // (the outer loop counter-clockwise in the surface's own parameters, a hole clockwise: its
     // pcurves' polygon's area says which way round it turns — an end pose's band may run down `ψ`)
@@ -1921,8 +1921,8 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
     if (area < 0.) == (n == 0) { uses = crate::topo::reverse_loop(uses) }
     rings.push(uses);
     }
-    out.faces.push(Face {surface,reversed:false,loops:rings,name:format!("{chart:?}")});
-    Ok(out)
+    out.face(Face {surface,reversed:false,loops:rings,name:format!("{chart:?}")});
+    Ok(out.finish())
 }
 
 /// The most points a graded net is read at along either way (structural, as `fit_net`'s caps).

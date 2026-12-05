@@ -288,27 +288,31 @@ fn read_as(b: &Brep, text: Option<&str>) -> (Brep, f64, f64) {
     let f = File::read(text.unwrap_or(""));
     let written = f.edges();
     let curved: Vec<usize> = (0..b.edges().len()).filter(|&i| matches!(b.edges()[i].curve, EdgeCurve::Curve(_))).collect();
-    let mut out = b.clone();
+    let mut ed = b.clone().edit();
     let (mut length, mut reach) = (0., 0f64);
     for (k, &ei) in curved.iter().enumerate() {
         let e = &b.edges()[ei];
         let EdgeCurve::Curve(Curve::Traced(_)) = &e.curve else { continue };
         let s = text.map(|_| f.spline(written[k].0).unwrap());
-        for (fi, face) in out.faces.iter_mut().enumerate() {
+        for fi in 0..b.faces().len() {
+            let mut face = ed.faces()[fi].clone();
+            let mut changed = false;
             for c in face.loops.iter_mut().flatten().filter(|c| c.edge as usize == ei) {
                 let surface = &b.faces()[fi].surface;
                 let (a, z) = (c.pcurve.at(e.t[0], e, surface, b.vertices()), c.pcurve.at(e.t[1], e, surface, b.vertices()));
                 c.pcurve = Pcurve::Inverse { a, b: z };
+                changed = true;
             }
+            if changed { ed.set_face(fi, face); }
         }
         let Some(s) = s else { continue };
         let ts = dense(&s);
         length += ts.windows(2).map(|w| distance(s.point(w[0]), s.point(w[1]))).sum::<f64>();
         reach = ts.iter().map(|&x| norm(s.point(x))).fold(reach, f64::max);
-        out.edges[ei].t = [s.knots[0], s.knots[s.knots.len() - 1]];
-        out.edges[ei].curve = EdgeCurve::Curve(Curve::BSpline(std::sync::Arc::new(s)));
+        ed.set_edge_span(ei as u32, [s.knots[0], s.knots[s.knots.len() - 1]]);
+        ed.set_edge_curve(ei as u32, EdgeCurve::Curve(Curve::BSpline(std::sync::Arc::new(s))));
     }
-    (out, length, reach)
+    (ed.finish(), length, reach)
 }
 
 fn measures(b: &Brep) -> (f64, f64) { (volume(b), b.faces().iter().map(|f| area(b, f)).sum()) }

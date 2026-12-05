@@ -161,7 +161,7 @@ impl Node {
             // the hull of points, each face called what the set it was read from is
             Node::Hull {points,face} => {
                 let mut b = crate::build::hull(points)?;
-                for f in &mut b.faces { f.name = face.clone(); }
+                b.rename_faces(|_,n| *n = face.clone());
                 Ok(b)
             }
             Node::Half {origin,keep,sources,face} => half_node(*origin,*keep,sources,face,built),
@@ -213,13 +213,13 @@ fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
             hollow(b,&open,*t,Join::Round)?
         }
     };
-    for f in &mut out.faces {
-        f.name = match names {
-            Names::Every(name) => name.clone(),
-            Names::ByFace {joins} if f.name.is_empty() => joins.clone(),
-            Names::ByFace {..} => match named_parts(&f.name) { (of,"") => of.to_string(),(_,face) => face.to_string() },
+    out.rename_faces(|_,name| {
+        *name = match names {
+            Names::Every(n) => n.clone(),
+            Names::ByFace {joins} if name.is_empty() => joins.clone(),
+            Names::ByFace {..} => match named_parts(name) { (of,"") => of.to_string(),(_,face) => face.to_string() },
         };
-    }
+    });
     Ok(out)
 }
 
@@ -247,7 +247,7 @@ fn half_node(origin: V,keep: V,sources: &[i64],face: &str,built: &BTreeMap<i64,B
     let p = super::build::square(foot,keep,reach);
     let names = vec![vec![face.to_string();p.loops[0].len()]];
     let mut b = prism(&Profile {names,..p},0.,reach)?;
-    for f in &mut b.faces { f.name = face.to_string(); }
+    b.rename_faces(|_,n| *n = face.to_string());
     Ok(b)
 }
 
@@ -261,7 +261,7 @@ fn sewn_node(pieces: &[SewnPiece],tol: f64) -> Built {
             SewnPiece::Face {profile,face} => (super::build::face(&Profile::of(profile)?)?,face),
             SewnPiece::Net {net,face} => (super::build::sheet(net.clone())?,face),
         };
-        for f in &mut b.faces { f.name = face.clone(); }
+        b.rename_faces(|_,n| *n = face.clone());
         made.push(b);
     }
     super::sew::sewn(&made,tol)
@@ -490,7 +490,7 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
                 queue.push_back(k);
             }
         }
-        if measured { chain.measure_tolerances(); }
+        if measured { let mut ed = chain.edit(); ed.measure_tolerances(); chain = ed.finish(); }
         solid = Some(match solid { None => chain,Some(s) => beside(&s,&chain,floor)? });
     }
     solid.ok_or_else(|| KernelError::failed("recipe: a lowered region of no pieces"))

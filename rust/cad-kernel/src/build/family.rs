@@ -113,7 +113,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     let mid = (a+b)/2.;
     // the section's normal at the middle, the walls' frames' axis
     let section = unit(newell(&loop_points(&loops[0],mid)));
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // the bands between the creases, each wall's sheet over its pieces alone, and where they begin
     // and end
     let pieces = first.stations.spans.len();
@@ -213,7 +213,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
                 let face = Face {surface,reversed,loops:vec![],name:w.name.clone()};
                 let ccw = out.loop_area(&face,&l) > 0.;
                 if ccw == reversed { l = reverse_loop(l); }
-                out.faces.push(Face {loops:vec![l],..face});
+                out.face(Face {loops:vec![l],..face});
             }
         }
         // the caps' rims: the first cut's and the last's
@@ -246,7 +246,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             // the outer loop turns with the face's sense, its holes against it
             cap_loops.push(if (li == 0) != (ccw != reversed) { reverse_loop(l) } else { l });
         }
-        out.faces.push(Face {loops:cap_loops,..face});
+        out.face(Face {loops:cap_loops,..face});
     }
     // carried rigidly, the walls on what the first rim sweeps and the rails on what each corner
     // does — the whole solid exact, its every wall held to the general one — else wall by wall.
@@ -258,19 +258,19 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     if let Some(carry) = rigid {
         let mut exact = out.clone();
         for (k,sheet) in all_rails {
-            let e = &mut exact.edges[k as usize];
-            e.curve = EdgeCurve::Curve(Curve::Iso(swept(&sheet,carry),0.));
-            e.t = [0.,1.];
+            exact.set_edge_curve(k,EdgeCurve::Curve(Curve::Iso(swept(&sheet,carry),0.)));
+            exact.set_edge_span(k,[0.,1.]);
         }
         let walls = exact.faces().iter().filter(|f| matches!(f.surface,Surface::Family(..))).count();
-        let lowered = lower(&exact,&out,Some(carry));
+        let lowered = lower(exact.as_brep(),out.as_brep(),Some(carry));
         if lowered.len() == walls {
-            for (fi,face) in lowered { exact.faces[fi] = face; }
-            return Ok(exact)
+            for (fi,face) in lowered { exact.set_face(fi,face); }
+            return Ok(exact.finish())
         }
     }
-    for (fi,face) in lower(&out,&out,None) { out.faces[fi] = face; }
-    Ok(out)
+    let lowered = lower(out.as_brep(),out.as_brep(),None);
+    for (fi,face) in lowered { out.set_face(fi,face); }
+    Ok(out.finish())
 }
 
 /// **A face family whose section comes back to itself** (a ball's tube along a path that closes on
@@ -301,7 +301,7 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
     }
     let m2 = 0.5*(a+b);
     let section = unit(newell(&loop_points(&walls,m2)));
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // the corners at each cut (`a`, then the middle): each wall's start; alone, its one point
     let v: Vec<Vec<u32>> = [a,m2].iter().map(|&s| sheets.iter().map(|sh| out.vertex(sh.rim(0.,s).0)).collect()).collect();
     let next = |k: usize| (k+1)%m;
@@ -333,12 +333,13 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
             let face = Face {surface:surface.clone(),reversed,loops:vec![],name:walls[k].name.clone()};
             let ccw = out.loop_area(&face,&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
-            out.faces.push(Face {loops:vec![l],..face});
+            out.face(Face {loops:vec![l],..face});
         }
     }
     // a wall lying on a plane or a surface of revolution put on it, as `family` puts it
-    for (fi,face) in lower(&out,&out,None) { out.faces[fi] = face; }
-    Ok(out)
+    let lowered = lower(out.as_brep(),out.as_brep(),None);
+    for (fi,face) in lowered { out.set_face(fi,face); }
+    Ok(out.finish())
 }
 
 /// **A section carried rigidly** (#243 L6): the motion every station is the first one moved by,

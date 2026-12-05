@@ -430,9 +430,8 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
     let corners = [[12.,-8.8,1.],[12.,8.8,1.],[20.,-8.8,1.]].map(|x| first.point(x));
     let triangle = Profile {origin:corners[0],normal:[0.,0.,1.],names:vec![vec!["sheet".into(),String::new(),String::new()]],
         loops:vec![(0..3).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%3]}).collect()]};
-    let mut patch = screwed(&triangle,screw.origin,screw.axis,s1-s0,6.*(s1-s0)/TAU).unwrap();
-    patch.faces.retain(|f| f.name == "sheet");
-    let patch = patch.compacted();
+    let patch = screwed(&triangle,screw.origin,screw.axis,s1-s0,6.*(s1-s0)/TAU).unwrap()
+        .filter_faces(|_,f| f.name == "sheet");
     let foot = [0.,-12.,11.5];
     let delta = 2.*(2f64/3.).atan();
     let side = [-8.,-12.,11.5-6.*delta/TAU];
@@ -555,8 +554,8 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
     let line = Curve::Line {p:[0.;3],d:[1.,0.,0.]};
-    let mut sheet = Brep::default();
-    let corners = [[-1.,0.],[0.5,0.],[0.5,0.4],[1.5,0.4],[1.5,0.],[3.,0.],[3.,1.],[-1.,1.]];
+    let mut sheet = Brep::editor();
+    let corners: [[f64;2];8] = [[-1.,0.],[0.5,0.],[0.5,0.4],[1.5,0.4],[1.5,0.],[3.,0.],[3.,1.],[-1.,1.]];
     let vs: Vec<u32> = corners.iter().map(|&[x,y]| sheet.vertex([x,y,0.])).collect();
     let mut lp = Vec::new();
     for i in 0..corners.len() {
@@ -569,7 +568,8 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
         lp.push(Coedge {edge,reversed:false,pcurve:Pcurve::Line {a,b}});
     }
     let plane = Surface::Plane(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]));
-    sheet.faces.push(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+    sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+    let sheet = sheet.finish();
     let below = block([-0.5,-1.,-1.],[2.5,0.,1.]);
     let wall = below.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::Plane(_)) && [[0.,0.,0.],[1.,0.,0.5]].iter().all(|&p| s.implicit(p).abs() < 1e-12))
@@ -605,7 +605,7 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
     use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
-    let mut sheet = Brep::default();
+    let mut sheet = Brep::editor();
     // a square standing on its foot, the line through the origin along `d`, up to `z = 1`
     let mut stand = |d: [f64;3],normal: [f64;3]| -> (Surface,Curve) {
         let foot = Curve::Line {p:[0.;3],d};
@@ -622,11 +622,13 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
             lp.push(Coedge {edge,reversed:false,pcurve:Pcurve::Line {a,b}});
         }
         let plane = Surface::Plane(Frame::new([0.;3],normal,d));
-        sheet.faces.push(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+        sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
         (plane,foot)
     };
     let (px,fx) = stand([1.,0.,0.],[0.,-1.,0.]);
     let (py,fy) = stand([0.,1.,0.],[1.,0.,0.]);
+    drop(stand);
+    let sheet = sheet.finish();
     let below = block([-1.,-1.,-1.],[1.,1.,0.]);
     let top = below.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::Plane(_)) && [[0.,0.,0.],[0.5,0.5,0.]].iter().all(|&p| s.implicit(p).abs() < 1e-12))

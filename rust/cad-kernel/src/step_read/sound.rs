@@ -145,7 +145,7 @@ fn indexed(b: &Brep) -> Result<(),Unsound> {
     let (nv,ne) = (b.vertices().len(),b.edges().len());
     for (ei,e) in b.edges().iter().enumerate() {
         if e.v.iter().any(|&v| v as usize >= nv) { return Err(Unsound::edge(ei,format!("edge {ei} ends on no vertex of the boundary"))) }
-        if !(e.t.iter().all(|t| t.is_finite()) && e.tol.is_finite()) { return Err(Unsound::edge(ei,format!("edge {ei}'s parameters are not finite"))) }
+        if !(e.t.iter().all(|t| t.is_finite()) && e.tol().is_finite()) { return Err(Unsound::edge(ei,format!("edge {ei}'s parameters are not finite"))) }
     }
     if let Some(vi) = b.vertices().iter().position(|v| !(v.p.iter().all(|x| x.is_finite()) && v.tol().is_finite())) {
         let ei = b.edges().iter().position(|e| e.v.contains(&(vi as u32)));
@@ -191,10 +191,10 @@ fn edges(b: &Brep,context: &Context,size: f64) -> Result<(),Unsound> {
     });
     for r in found { r? }
     for (vi,v) in b.vertices().iter().enumerate() {
-        if v.tol > loose {
+        if v.tol() > loose {
             let ei = b.edges().iter().position(|e| e.v.contains(&(vi as u32)));
             return Err(Unsound {why:Why::Unsound,face:None,edge:ei,msg:format!("vertex {vi} gathers points {} apart: more than {LOOSE:e} of the solid's size {size:e} mm",
-                stated(v.tol,context))})
+                stated(v.tol(),context))})
         }
     }
     Ok(())
@@ -1173,22 +1173,7 @@ fn shells(b: &Brep,shells: Vec<Vec<usize>>,size: f64,floor: f64) -> Result<Nesti
 /// The faces `s` of `b` alone, with the edges and vertices they use: `Brep::compacted` of a copy
 /// of `b` holding only those faces (each kept in its order and renumbered), without copying the
 /// rest.
-fn part(b: &Brep,s: &[usize]) -> Brep {
-    let mut used = vec![false;b.edges().len()];
-    for c in s.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()) { used[c.edge as usize] = true; }
-    let mut held = vec![false;b.vertices().len()];
-    for (e,_) in b.edges().iter().zip(&used).filter(|x| *x.1) { for v in e.v { held[v as usize] = true; } }
-    let at = |kept: &[bool]| -> Vec<u32> { let mut k = 0; kept.iter().map(|&x| if x { k += 1; k-1 } else { u32::MAX }).collect() };
-    let (edge_at,vertex_at) = (at(&used),at(&held));
-    let vertices = b.vertices().iter().zip(&held).filter(|x| *x.1).map(|(v,_)| v.clone()).collect();
-    let edges = b.edges().iter().zip(&used).filter(|x| *x.1).map(|(e,_)| Edge {v:e.v.map(|v| vertex_at[v as usize]),..e.clone()}).collect();
-    let faces = s.iter().map(|&f| {
-        let mut f = b.faces()[f].clone();
-        for c in f.loops.iter_mut().flatten() { c.edge = edge_at[c.edge as usize]; }
-        f
-    }).collect();
-    Brep {vertices,edges,faces,given:Vec::new()}
-}
+fn part(b: &Brep,s: &[usize]) -> Brep { b.sub(s) }
 
 /// **Which way a shell faces**: a point stepped off its largest faces (up to seven, by their
 /// boxes; at each of two of its longest edges that is neither degenerate nor a seam of it, until

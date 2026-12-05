@@ -181,7 +181,7 @@ fn pieces(curve: &Curve,[lo,hi]: [f64;2],mut cut: Vec<(f64,u32)>,start: u32,end:
     let mut knots = vec![(lo,start)];
     knots.extend(cut);
     knots.push((hi,end));
-    knots.windows(2).map(|w| Edge {curve:EdgeCurve::Curve(curve.clone()),t:[w[0].0,w[1].0],v:[w[0].1,w[1].1],tol:0.}).collect()
+    knots.windows(2).map(|w| Edge::new(EdgeCurve::Curve(curve.clone()),[w[0].0,w[1].0],[w[0].1,w[1].1])).collect()
 }
 
 /// Where a vertex stands on a seam: its parameter along it strictly inside `[lo, hi]`.

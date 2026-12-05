@@ -116,7 +116,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
         }).collect();
         let [u,v] = run_on(s,&own,&reach,solid.size()).map_err(|m| m.saying(|m| format!("{} drafted: {m}",named(face))))?;
         let mut b = sheet(s,face.reversed,u,v).map_err(|m| m.saying(|m| format!("{} drafted: {m}",named(face))))?;
-        b.faces[0].name = face.name.clone();
+        b.rename_faces(|_,n| *n = face.name.clone());
         sheets.push(b);
     }
     sheets.extend(run_on_sheets(solid,&round_classes,&reach,"drafted")?);

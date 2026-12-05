@@ -221,7 +221,7 @@ fn drop_straight(pts: &[V],faces: &mut [Facet],tol: f64) {
 /// The faces made a solid: a vertex at each corner, a line between corners for each edge, and
 /// a plane face for each facet.
 fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,KernelError> {
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let mut vertex = BTreeMap::new();
     let mut edges: BTreeMap<(usize,usize),u32> = BTreeMap::new();
     for face in faces {
@@ -242,9 +242,8 @@ fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,KernelError> {
             Coedge {edge,reversed,pcurve:on_plane()}
         }).collect();
         let (o,n) = face.plane;
-        b.faces.push(Face {surface:Surface::Plane(Frame::about(o,n)),reversed:false,loops:vec![uses],name:String::new()});
+        b.face(Face {surface:Surface::Plane(Frame::about(o,n)),reversed:false,loops:vec![uses],name:String::new()});
     }
     b.measure_tolerances();
-    b.check(tol).map_err(|e| e.saying(|e| format!("a hull not closed: {e}")))?;
-    Ok(b)
+    b.finish_checked(tol).map_err(|e| e.saying(|e| format!("a hull not closed: {e}")))
 }

@@ -828,9 +828,7 @@ pub fn screwed_segment(screw: &crate::trajectory::Screw,p: V,q: V,roll: [f64;2])
 /// **The faces of `solid` that `keep` keeps, as a sheet** (E1's hand-entered candidates): a
 /// cylinder's side without its ends, the one face a candidate is.
 pub fn sheet_of(solid: &Brep,keep: &dyn Fn(&crate::topo::Face) -> bool) -> Brep {
-    let mut b = solid.clone();
-    b.faces.retain(|f| keep(f));
-    b.compacted()
+    solid.filter_faces(|_,f| keep(f))
 }
 
 /// `SOLVENT_TRIM_DEBUG` is set: each piece's reading is narrated.
@@ -856,12 +854,12 @@ pub fn planes_past(tool: &Brep,margin: f64) -> Result<Vec<Brep>,Unbuilt> {
         let half = 0.5*distance(lo,hi)+margin;
         let slab = crate::build::prism(&crate::build::square(o,n,half),0.,1.)?;
         // the slab's face in the plane, turned to face as `f` does
-        let mut sheet = sheet_of(&slab,&|g| g.surface.implicit(o).abs() <= 1e-9*(1.+half) && matches!(g.surface,crate::geom::Surface::Plane(_)));
-        for g in &mut sheet.faces {
-            let m = g.outward(o).unwrap_or(n);
-            if crate::util::space::dot(m,n) < 0. { *g = crate::complex::faced(g,true) }
+        let mut ed = sheet_of(&slab,&|g| g.surface.implicit(o).abs() <= 1e-9*(1.+half) && matches!(g.surface,crate::geom::Surface::Plane(_))).edit();
+        for fi in 0..ed.faces().len() {
+            let m = ed.faces()[fi].outward(o).unwrap_or(n);
+            if crate::util::space::dot(m,n) < 0. { ed.flip_face(fi); }
         }
-        out.push(sheet);
+        out.push(ed.finish());
     }
     Ok(out)
 }

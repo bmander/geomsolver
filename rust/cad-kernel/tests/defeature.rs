@@ -32,7 +32,7 @@ fn deletes_to(b: &Brep, faces: &[usize], v: f64, a: f64, n: usize) -> Brep {
 /// a concave one; its faces named first, each its own.
 fn rounded(b: &Brep, on: V, r: f64) -> Brep {
     let mut b = b.clone();
-    for (i, f) in b.faces.iter_mut().enumerate() { f.name = format!("face {i}") }
+    b.rename_faces(|i, n| *n = format!("face {i}"));
     let round = roll(&b, on, r, tolerance(b.size())).unwrap();
     combined(&b, &round.piece, if round.concave { Op::Union } else { Op::Cut }, 0.).unwrap()
 }

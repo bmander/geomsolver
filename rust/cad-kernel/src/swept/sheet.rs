@@ -314,7 +314,8 @@ impl Fitted {
         let Some(Surface::BSpline(_,net)) = self.face.faces().first().map(|f| &f.surface) else { return Ok(self.face.clone()) };
         if bands.len() < 2 && around.is_none() && !closed {
             let mut faces = self.face.clone();
-            faces.faces[0].name = bands.first().map_or(String::new(),|b| name(b.1));
+            let label = bands.first().map_or(String::new(),|b| name(b.1));
+            faces.rename_faces(|i,n| if i == 0 { *n = label.clone() });
             return Ok(faces)
         }
         let [[a,z],[c,d]] = net.domain();
@@ -413,7 +414,7 @@ pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dy
         }).collect::<Result<_,KernelError>>()?;
         fitted.faces = if count < 2 {
             let mut faces = crate::build::sheet(nets[0].0.clone())?;
-            faces.faces[0].name = nets[0].1.clone();
+            faces.rename_faces(|_,n| *n = nets[0].1.clone());
             faces
         } else { crate::build::sheets(nets)? };
         fitted.face = face;

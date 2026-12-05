@@ -23,7 +23,7 @@ fn main() {
         }
         {
             // the face alone held sound: what its loops say (a face alone bounds nothing besides)
-            let alone = cad_kernel::topo::Brep {vertices:b.vertices().to_vec(),edges:b.edges().to_vec(),faces:vec![f.clone()],given:Vec::new()};
+            let alone = b.sub(&[fi]);
             println!("  alone: {:?}",cad_kernel::step_read::sound::sound(&alone,&g.context).err().map(|u| u.msg));
         }
         for (li,l) in f.loops.iter().enumerate() {
@@ -33,7 +33,7 @@ fn main() {
                 let kind = match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" };
                 let uses = b.faces().iter().flat_map(|f| f.loops.iter().flatten()).filter(|d| d.edge == c.edge).count();
                 println!("  edge {} #{} {} v {:?} t {:?} tol {:.3e} reversed {} pcurve {kind} uses {uses} vtol {:.3e} {:.3e}",c.edge,g.edges[c.edge as usize],
-                    e.curve.kind(),e.v,e.t,e.tol,c.reversed,b.vertices()[e.v[0] as usize].tol,b.vertices()[e.v[1] as usize].tol);
+                    e.curve.kind(),e.v,e.t,e.tol(),c.reversed,b.vertices()[e.v[0] as usize].tol(),b.vertices()[e.v[1] as usize].tol());
                 for k in 0..=n {
                     let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64;
                     let uv = c.pcurve.at(t,e,&f.surface,b.vertices());

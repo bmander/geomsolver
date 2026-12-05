@@ -987,14 +987,14 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     // arrived at one corner of it with nothing leaving for the other
     let size = 1.+crate::util::space::norm(a.point(0.)).max(crate::util::space::norm(a.point(1.)));
     let pole = |t: f64| !closed && screw.is_turn() && distance(carry.at(a.point(t),1.),a.point(t)) <= 1e-9*size;
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     let p0 = b.vertex(a.point(0.));
     let p1 = if closed { p0 } else { b.vertex(a.point(1.)) };
     let q0 = if pole(0.) { p0 } else { b.vertex(image.point(0.)) };
     let q1 = if closed { q0 } else if pole(1.) { p1 } else { b.vertex(image.point(1.)) };
     let ea = b.edge(EdgeCurve::Curve(a.clone()),[0.,1.],[p0,p1]);
     let eb = b.edge(EdgeCurve::Curve(image.clone()),[0.,1.],[q0,q1]);
-    let rail = |b: &mut Brep,t: f64,ends: [u32;2]| if pole(t) { b.edge(EdgeCurve::Degenerate,[0.,1.],ends) }
+    let rail = |b: &mut crate::topo::Editor,t: f64,ends: [u32;2]| if pole(t) { b.edge(EdgeCurve::Degenerate,[0.,1.],ends) }
         else { b.edge(EdgeCurve::Curve(Curve::Iso(blend.clone(),t)),[0.,1.],ends) };
     let line = |x: [f64;2],y: [f64;2]| Pcurve::Line {a:x,b:y};
     let mid = a.point(0.5);
@@ -1098,7 +1098,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
             let pole_on = |t: f64| { let (_,su,_) = s.d1(s.inverse(a.point(t))); norm_of(su) <= 1e-9*size };
             let mut l = vec![Coedge {edge:ea,reversed:false,pcurve:rim_on(&a,s0,s1)}];
             // the rail at the section's end, then the end rim back, then the rail at its start
-            let rail_on = |b: &mut Brep,t: f64,ends: [u32;2],[x,y]: [Uv;2]| -> Option<Coedge> {
+            let rail_on = |b: &mut crate::topo::Editor,t: f64,ends: [u32;2],[x,y]: [Uv;2]| -> Option<Coedge> {
                 if pole(t) {
                     if !pole_on(t) { return None }
                     // (at the pole's own `v`: read a hair inside a rim it stood that hair along the tube off)
@@ -1130,9 +1130,9 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     };
     let face = Face {surface,reversed:false,loops:vec![],name:"contact".into()};
     if b.loop_area(&face,&l) < 0. { l = crate::topo::reverse_loop(l); }
-    b.faces.push(Face {loops:vec![l],..face});
+    b.face(Face {loops:vec![l],..face});
     let rails = [Curve::Iso(blend.clone(),0.),Curve::Iso(blend.clone(),1.)];
-    Ok(Carried {sheet:b,rims,rails,blend})
+    Ok(Carried {sheet:b.finish(),rims,rails,blend})
 }
 
 /// A point's meridian image about the axis through `o` along the unit `z`: its distance from the

@@ -47,7 +47,7 @@ use crate::KernelError;
 use super::boolean::{combined,Op};
 use super::geom::{around,Curve,Frame,Offset,Surface,Uv,V};
 use super::ssi::Ssi;
-use super::topo::{reverse_loop,Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::collections::{BTreeMap,BTreeSet};
@@ -206,7 +206,7 @@ fn spine_of(b: &Brep,faces: [usize;2],o: V,d: V,side: f64,r: f64,tol: f64) -> Re
 /// cos φ` (`φ` the plane's lean from square), its parameter the cylinder's angle measured from
 /// where its major axis stands.
 #[allow(clippy::too_many_arguments)]
-fn section(out: &mut Brep,rd: &Round,o: V,plane: (V,V),ends: [u32;2],span: [f64;2],r: f64,tol: f64) -> Result<u32,KernelError> {
+fn section(out: &mut super::topo::Editor,rd: &Round,o: V,plane: (V,V),ends: [u32;2],span: [f64;2],r: f64,tol: f64) -> Result<u32,KernelError> {
     let (curve,t) = conic(rd,o,plane,span,r);
     for (k,&w) in ends.iter().enumerate() {
         let gap = distance(curve.point(t[k]),out.vertices()[w as usize].p);
@@ -247,7 +247,7 @@ fn lone_end(centre: V,n: V,d: V) -> (V,V) { (centre,unit(sub(scale(n,2.),scale(d
 /// (`hit`, within `reach`) — each on it exactly, so the trace lies on both surfaces, nothing
 /// fitted. Refused where a ruling between them misses `s`.
 #[allow(clippy::too_many_arguments)]
-fn run_out(out: &mut Brep,rd: &Round,o: V,s: &Surface,ends: [u32;2],r: f64,reach: f64,tol: f64) -> Result<u32,KernelError> {
+fn run_out(out: &mut super::topo::Editor,rd: &Round,o: V,s: &Surface,ends: [u32;2],r: f64,reach: f64,tol: f64) -> Result<u32,KernelError> {
     let frame = Frame {o,..rd.axes};
     let [a0,a1] = ends.map(|w| { let [x,y,_] = frame.local(out.vertices()[w as usize].p); y.datan2(x) });
     let (ends,span) = if a0 <= a1 { (ends,[a0,a1]) } else { ([ends[1],ends[0]],[a1,a0]) };
@@ -484,10 +484,10 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
     }
     // the new boundary: untouched vertices kept; each corner's rounds touching its faces where
     // their contacts end
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let mut kept_vertex: BTreeMap<u32,u32> = BTreeMap::new();
     for (v,vx) in b.vertices().iter().enumerate() {
-        if !reached.contains(&(v as u32)) { kept_vertex.insert(v as u32,out.vertices().len() as u32); out.vertices.push(*vx); }
+        if !reached.contains(&(v as u32)) { let id = out.copy_vertex(vx); kept_vertex.insert(v as u32,id); }
     }
     let mut corners: BTreeMap<u32,Corner> = BTreeMap::new();
     let mut touched: Vec<u32> = Vec::new();
@@ -614,7 +614,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         if is_round(e) { continue }
         kept_edge.insert(e,out.edges().len() as u32);
         if ed.v.iter().all(|w| !corners.contains_key(w)) {
-            out.edges.push(Edge {v:ed.v.map(|v| kept_vertex[&v]),..ed.clone()});
+            out.copy_edge(ed,ed.v.map(|v| kept_vertex[&v]));
             continue
         }
         let ends = ed.v.map(|w| match corners.get(&w) {
@@ -631,8 +631,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             EdgeCurve::Curve(Curve::Line {..}) => {
                 let len = distance(now[0],now[1]);
                 if !(dot(sub(now[1],now[0]),sub(was[1],was[0])) > tol*distance(was[0],was[1])) { return Err(held()) }
-                out.edges.push(Edge {curve:EdgeCurve::Curve(Curve::Line {p:now[0],d:scale(sub(now[1],now[0]),1./len)}),t:[0.,len],
-                    v:ends,tol:0.});
+                out.edge(EdgeCurve::Curve(Curve::Line {p:now[0],d:scale(sub(now[1],now[0]),1./len)}),[0.,len],ends);
             }
             EdgeCurve::Curve(ref c) => {
                 // each end a corner moved read on the curve, on the turn of the end it was
@@ -645,7 +644,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                     if gap > 1e3*tol { return Err(KernelError::failed(format!("a round ends {gap:e} off the edge from {:?} to {:?}",was[0],was[1]))) }
                 }
                 if !(t[1]-t[0] > 0.) || distance(now[0],now[1]) <= tol && ends[0] != ends[1] { return Err(held()) }
-                out.edges.push(Edge {curve:ed.curve.clone(),t,v:ends,tol:0.});
+                out.edge(ed.curve.clone(),t,ends);
             }
             EdgeCurve::Degenerate => return Err(KernelError::failed(format!("a degenerate edge at {:?} a round ends at",was[0]))),
         }
@@ -793,7 +792,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
                 None => Coedge {edge:kept_edge[&(c.edge as usize)],..c.clone()},
             }).collect()).collect();
         if let Some(ends) = runs_out.get(&fi) {
-            loops = loops.into_iter().map(|l| closed_by(&out,l,ends,f)).collect::<Result<_,_>>()?;
+            loops = loops.into_iter().map(|l| closed_by(out.as_brep(),l,ends,f)).collect::<Result<_,_>>()?;
         }
         let closed_on_itself = |l: &[Coedge]| match l {
             [x,y] => {
@@ -813,7 +812,7 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
             same.insert(loops[0][1].edge,loops[0][0].edge);
             continue
         }
-        out.faces.push(Face {loops,..f.clone()});
+        out.face(Face {loops,..f.clone()});
     }
     // each round's cylinder: its end at its first corner, far contact, its end at the other walked
     // back, near contact back — counter-clockwise in its parameters where the run's sense and the
@@ -847,9 +846,9 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let va = out.edges()[la as usize].v.map(|w| uv(w)[1]);
         let reversed = !rd.convex;
         if (va[1] > va[0]) == reversed { l = reverse_loop(l); }
-        out.faces.push(Face {surface:Surface::Cylinder(frame,r),reversed,loops:vec![l],name:"round".into()});
+        out.face(Face {surface:Surface::Cylinder(frame,r),reversed,loops:vec![l],name:"round".into()});
     }
-    out.faces.extend(tori);
+    for face in tori { out.face(face); }
     // each corner's sphere where three rounds meet: its frame's poles and seam turned away from the
     // triangle, which stands about `u = π` on its equator; the three arcs walked end to start
     for (&v,ball) in corners.iter().filter(|(_,c)| matches!(c.close,Close::Ball)) {
@@ -877,24 +876,25 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<u32,Vec<usize>>,reached: &BTre
         let area: f64 = (0..3).map(|i| { let (p,q) = (corners[i],corners[(i+1)%3]); p[0]*q[1]-p[1]*q[0] }).sum();
         let reversed = !rounds[ball.here[0]].convex;
         if (area > 0.) == reversed { l = reverse_loop(l); }
-        out.faces.push(Face {surface:sphere,reversed,loops:vec![l],name:"corner".into()});
+        out.face(Face {surface:sphere,reversed,loops:vec![l],name:"corner".into()});
     }
     // each line a face closed on itself left used by the round beside it as the other's, its
     // pcurve's ends in that edge's order where it runs the other way (a contact's pcurve is a line)
     let flipped: BTreeMap<u32,(u32,bool)> = same.iter().map(|(&old,&new)| (old,(new,out.edges()[new as usize].v != out.edges()[old as usize].v))).collect();
-    for c in out.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) {
-        let Some(&(e,flip)) = flipped.get(&c.edge) else { continue };
+    let mut bad_pcurve = false;
+    out.map_coedges(|_,_,_,c| {
+        let Some(&(e,flip)) = flipped.get(&c.edge) else { return };
         if flip {
             c.reversed = !c.reversed;
             c.pcurve = match c.pcurve {
                 Pcurve::Line {a,b} => Pcurve::Line {a:b,b:a},
                 Pcurve::Inverse {a,b} => Pcurve::Inverse {a:b,b:a},
-                Pcurve::Curve(_) => return Err(KernelError::failed("a round's contact laid by a curve of its own")),
+                Pcurve::Curve(_) => { bad_pcurve = true; return }
             };
         }
         c.edge = e;
-    }
-    let out = if gone.is_empty() && same.is_empty() { out } else { out.compacted() };
-    out.check(tol).map_err(|e| e.saying(|e| format!("the rounded solid: {e}")))?;
-    Ok(out)
+    });
+    if bad_pcurve { return Err(KernelError::failed("a round's contact laid by a curve of its own")) }
+    if !(gone.is_empty() && same.is_empty()) { out.compacted(); }
+    out.finish_checked(tol).map_err(|e| e.saying(|e| format!("the rounded solid: {e}")))
 }
