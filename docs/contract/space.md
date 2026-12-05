@@ -221,8 +221,9 @@ as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, 
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's
 straight between bends in two planes), the tangency is the one in space, `TangentCircleAt3` (#363
 S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, a joint's `TangentArcLine` or
-`TangentLineCircleAt`): two rows, `r̂·(B − A)` and `n̂·(B − A)`, the line square to the radius at
-the point and in the round's plane —
+`TangentLineCircleAt`): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
+A)/|B − A|` (degree 0, #521: a line of no length is tangent to nothing, `COLLAPSED`), the line
+square to the radius at the point and in the round's plane —
 read off the kind `relations::settle` gives, so a word the operands do not take draws nothing; the
 statement stays the 2D contact. A
 kept point is E062 naming what keeps it (`kept`'s cause), its statement returned apart from the
