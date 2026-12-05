@@ -1936,7 +1936,8 @@ impl Prepared {
             Ok(n) => {
                 let (shells,lumps) = n.into_shells_lumps();
                 let mut ed = given.brep.edit();
-                ed.set_shells(shells,lumps);
+                // (the nesting just judged sound partitions the faces: refused, it is left uncertified)
+                let _ = ed.set_shells(shells,lumps);
                 given.brep = ed.finish();
                 Ok(())
             }

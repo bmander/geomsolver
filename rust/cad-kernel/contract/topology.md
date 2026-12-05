@@ -773,18 +773,27 @@ face read 6.5e-4 over it).
   and typed indexing (`b[v]`, `b[e]`, `b[f]`, `b[s]`). Every mutation goes through `Editor`, which
   checks index bounds, maintains per-edge `(along, against)` use counts (`edge_use_count`,
   `is_closed`, `check_topology`), and only ever measures or carries tolerances from geometry —
-  never allowing arbitrary widening to make a check pass.
+  never allowing arbitrary widening to make a check pass (what records a merged point is the
+  crate's own). `finish_checked` refuses by those counts first, and `Brep::check` counts the uses
+  off the kept adjacency (`uses`); `finish` is the unchecked exit, for sheets and working
+  boundaries.
 - **Typed ids (`VertexId`, `EdgeId`, `FaceId`, `ShellId`)**: newtypes over `u32` separate the four
   topology tables in every stored link (`Edge::v`, `Coedge::edge`, `EdgeUse::face`, `Shell::faces`,
   `Lump::{outer, voids}`) and index `Brep` and `Editor` directly.
-- **Certified shells and lumps (`Shell`, `Lump`)**: solids built by `build`, `boolean`, `sew`,
-  `rounds`, `pattern`, and `step_read` carry their certified outward shells and nested voids on the
-  `Brep` itself (`shells()`, `lumps()`), preserved across rigid motions, reflections, affine maps,
-  and compaction, and cleared automatically on any structural `Editor` mutation.
+- **Certified shells and lumps (`Shell`, `Lump`)**: a solid of one shell built by `build`,
+  `boolean`, `sew`, `rounds` or `pattern` is certified as it is built, on its kept use counts —
+  closed (every edge used as a closed manifold's are) and one connected shell, facing out as its
+  producer built it — and an open or non-manifold boundary never is. Several shells are nested
+  where they are asked for (`query::nesting`: the STEP writer, and `step_read`, which records the
+  nesting it judged sound), never on every Boolean. What is certified (`shells()`, `lumps()`) is
+  preserved across rigid motions, reflections, affine maps, and compaction, and cleared
+  automatically on any structural `Editor` mutation; `Editor::set_shells` refuses shells that do
+  not partition the faces.
 - **Cached per-edge adjacency (`Brep::uses`, `Brep::edge_uses`, `EdgeUse`)**: computed once on
   first read in a `OnceLock` and dropped on every structural `Editor` edit and `Clone`, so callers
   never rebuild an edge-to-face incidence table on every query.
 - **Typed face provenance (`FaceOrigin`, `FaceSource`)**: a face's name is a structured
-  `FaceOrigin { solid, face }` with no `'\u{1}'` control character anywhere, and Booleans, rounds,
+  `FaceOrigin { solid, face }` with no `'\u{1}'` control character anywhere (a string equals only an
+  unattributed name: a dotted join is ambiguous where a key holds a dot), and Booleans, rounds,
   and offsets carry per-face derivation history (`Brep::history`, `Brep::face_source`) in one
   channel rather than ad-hoc side tables.

@@ -110,7 +110,7 @@ pub(crate) const MOST_PIECES: usize = 4096;
 
 /// **A ball, read from its B-rep** (#721 F1c): a boundary (millimetres, `mm` a model unit) every
 /// face of which lies on one sphere — its centre and radius (model units) and the name its faces
-/// carry (the face's own half, `recipe::named_parts`), which names every face its tube has. None for
+/// carry (the face's own half, `FaceOrigin::parts`), which names every face its tube has. None for
 /// any other tool, however it was drawn: a ball is the set, not the revolution that wrote it.
 pub fn ball(b: &crate::topo::Brep, mm: f64) -> Option<(V, f64, String)> {
     let tol = 1e-9 * mm.max(1.0);

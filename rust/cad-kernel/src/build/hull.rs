@@ -245,6 +245,7 @@ fn solid(pts: &[V],faces: &[Facet],tol: f64) -> Result<Brep,KernelError> {
         b.face(Face {surface:Surface::Plane(Frame::about(o,n)),reversed:false,loops:vec![uses],name:Default::default()});
     }
     b.measure_tolerances();
-    b.certify_single_shell();
+    // (an open hull is refused by `finish_checked` next, which names why)
+    let _ = b.certify_single_shell();
     b.finish_checked(tol).map_err(|e| e.saying(|e| format!("a hull not closed: {e}")))
 }

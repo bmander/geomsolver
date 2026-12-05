@@ -3084,11 +3084,17 @@ pub fn classify_shells(b: &Brep) -> Result<(Vec<crate::topo::Shell>,Vec<crate::t
     nesting(b,b.connected_shells()).map(Nesting::into_shells_lumps)
 }
 
-/// Certify shells and lumps on a closed solid `Brep` (O(F) fast path for single connected shells;
-/// full geometric nesting classification for multi-shell solids). Leaves `b` uncertified if empty
-/// or if nesting fails on an open/unclassified boundary.
+/// **Certify shells and lumps on a closed solid `Brep`, on what its construction knows** (#1081):
+/// read off its kept adjacency in O(F) — every edge used as a closed manifold's are
+/// (`Brep::closed`) and its faces one connected shell — and certified as that shell facing out,
+/// one lump: the facing its producer built it to (a Boolean's selection keeps the faces facing out
+/// of its kept cells, a build or a round faces each face out), not read again here. Left
+/// uncertified, and nothing claimed, where the boundary is empty, open or non-manifold (a trim the
+/// caller has still to check), or of several shells: their nesting is a measure of the geometry
+/// (`nesting`, point classification per shell), which no Boolean pays for on every result; the
+/// writer and the reader read it where it is asked for (`step::lumps`, `step_read`), as before.
 pub(crate) fn certify_shells(mut b: Brep) -> Brep {
-    if b.faces().is_empty() { return b }
+    if b.faces().is_empty() || !b.closed() { return b }
     let cs = b.connected_shells();
     if cs.len() == 1 {
         let faces = cs.into_iter().next().unwrap();
@@ -3096,11 +3102,6 @@ pub(crate) fn certify_shells(mut b: Brep) -> Brep {
             vec![crate::topo::Shell {faces,outward:true}],
             vec![crate::topo::Lump {outer:ShellId(0),voids:Vec::new()}],
         );
-        return b
-    }
-    if let Ok(n) = nesting(&b,cs) {
-        let (shells,lumps) = n.into_shells_lumps();
-        b.set_certified_shells(shells,lumps);
     }
     b
 }

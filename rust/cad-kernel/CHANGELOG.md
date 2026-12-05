@@ -8,6 +8,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,
+  `faces`, `given`) are private, read through `vertices()`, `edges()`, `faces()`, `given()` and
+  indexing by id (`b[v]`, `b[e]`, `b[f]`, `b[s]`); everything that writes one goes through
+  `Editor` (`Brep::editor`, `Brep::edit`, `Editor::finish`, `Editor::finish_checked`), which keeps
+  each edge's uses counted along and against (`edge_use_count`, `check_topology`, `is_closed`).
+  `Vertex::tol` and `Edge::tol` are private and only ever measured (`tol()` reads them).
+  Breaking: topology links are typed ids — `Edge::v` is `[VertexId; 2]`, `Coedge::edge` an
+  `EdgeId`, and `Brep::uses()` answers `&[Vec<EdgeUse>]` (cached, dropped on edit) with
+  `EdgeUse {face: FaceId, lp, at}`. Added `VertexId`, `EdgeId`, `FaceId`, `ShellId`, `Shell`,
+  `Lump`, `Brep::shells()`, `Brep::lumps()` and `Editor::set_shells` (a closed solid of one shell
+  certified as it is built; several nested where asked, `step::lumps`). Breaking: `Face::name` is a
+  `FaceOrigin {solid, face}` (a string compares equal only to an unattributed name), and
+  `topo::named_parts`, `topo::name_under` and `topo::joined` are removed (`FaceOrigin::parts`,
+  `FaceOrigin::under`, `FaceOrigin::joined`). Added `FaceSource` and `Brep::history()`, a face's
+  source through a Boolean, a round or an offset. `step` no longer names `step_read`: shell nesting
+  is `query::nesting`.
+
+
 ## [0.33.0] - 2026-12-04
 
 - **A ball rolls onto a drafted curve's face** (#1097): `fillet::roll`, and so `rounds::rounded`,

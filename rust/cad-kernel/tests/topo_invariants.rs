@@ -6,6 +6,7 @@ use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{block,disc,prism,sphere,square};
 use cad_kernel::geom::{tolerance,Frame,Rigid};
 use cad_kernel::offset::{grown,normal_sweep,shrunk,Join};
+use cad_kernel::query::classify_shells;
 use cad_kernel::rounds::rounded;
 use cad_kernel::topo::{Brep,EdgeId,FaceId,FaceOrigin,FaceSource,ShellId,VertexId};
 use cad_kernel::Kind;
@@ -45,10 +46,17 @@ fn editor_maintains_edge_use_counts_and_closure() {
     // vertex and edge tolerances start at 0 on exact primitives and are measured from geometry
     for v in ed.vertices() { assert_eq!(v.tol(),0.); }
     for e in ed.edges() { assert_eq!(e.tol(),0.); }
+    // (a tolerance is never stated: a vertex moved off its edges' ends is measured)
     let v0 = VertexId(0);
     let p = ed[v0].point();
-    ed.record_vertex_merge(v0,[p[0]+1e-4,p[1],p[2]]);
+    ed.move_vertex(v0,[p[0]+1e-4,p[1],p[2]]);
+    ed.measure_tolerances();
     assert!((ed[v0].tol()-1e-4).abs() < 1e-12);
+
+    // the editor's counts are what `finish_checked` refuses an open boundary by
+    let mut open = ed.as_brep().clone().edit();
+    open.pop_face();
+    assert_eq!(open.finish_checked(1e-7).unwrap_err().kind,Kind::Open);
 }
 
 #[test]
@@ -66,9 +74,16 @@ fn shells_and_lumps_are_kept_and_invalidated_on_edit() {
     assert_eq!(ball.lumps().len(),1);
     assert!(ball.shells()[0].outward);
 
-    // hollow block: 2 shells (1 outward, 1 void) and 1 lump with 1 void
+    // hollow block: 2 shells (1 outward, 1 void) and 1 lump with 1 void. A Boolean certifies one
+    // shell on its kept counts alone; several are nested where asked (`classify_shells`, as the
+    // STEP writer reads them), and kept once set
     let cavity = block([5.,5.,5.],[15.,15.,15.]).unwrap();
     let hollow = combined(&outer,&cavity,Op::Cut,0.).unwrap();
+    assert!(hollow.shells().is_empty());
+    let (shells,lumps) = classify_shells(&hollow).unwrap();
+    let mut ed = hollow.edit();
+    ed.set_shells(shells,lumps).unwrap();
+    let hollow = ed.finish();
     assert_eq!(hollow.shells().len(),2);
     assert_eq!(hollow.lumps().len(),1);
     assert_eq!(hollow.lumps()[0].voids.len(),1);
@@ -78,9 +93,15 @@ fn shells_and_lumps_are_kept_and_invalidated_on_edit() {
     // disjoint union: 2 outward shells, 2 lumps
     let other = block([40.,0.,0.],[50.,10.,10.]).unwrap();
     let two = combined(&outer,&other,Op::Union,0.).unwrap();
-    assert_eq!(two.shells().len(),2);
-    assert_eq!(two.lumps().len(),2);
-    assert!(two.shells().iter().all(|s| s.outward));
+    let (shells,lumps) = classify_shells(&two).unwrap();
+    assert_eq!(shells.len(),2);
+    assert_eq!(lumps.len(),2);
+    assert!(shells.iter().all(|s| s.outward));
+
+    // shells that do not partition the faces are refused, not recorded (no panic)
+    let mut ed = outer.clone().edit();
+    assert!(ed.set_shells(vec![cad_kernel::topo::Shell {faces:vec![FaceId(0)],outward:true}],Vec::new()).is_err());
+    assert_eq!(ed.as_brep().shells().len(),1);
 
     // rigid motions, reflection, and compaction preserve certified shells and lumps
     let moved = hollow.moved(&Rigid {t:[10.,0.,0.],..Rigid::identity()});
@@ -95,9 +116,10 @@ fn shells_and_lumps_are_kept_and_invalidated_on_edit() {
     let f = ed.pop_face().unwrap();
     assert!(ed.as_brep().shells().is_empty());
     assert!(ed.as_brep().lumps().is_empty());
+    assert!(ed.certify_single_shell().is_err(),"an open boundary is never certified");
     ed.face(f);
     assert!(ed.as_brep().shells().is_empty());
-    ed.certify_single_shell();
+    ed.certify_single_shell().unwrap();
     assert_eq!(ed.as_brep().shells().len(),1);
     assert_eq!(ed.as_brep().lumps().len(),1);
 }
@@ -188,7 +210,12 @@ fn face_origin_separates_solid_and_face_without_control_chars() {
     assert_eq!(placed.parts(),("pocket","near"));
     assert_eq!(placed.own(),"near");
     assert_eq!(placed.joined(),"pocket.near");
-    assert_eq!(placed,"pocket.near");
+    // (a name under a solid equals no string: its dotted join is ambiguous, `placed.bore` and
+    // `wall` against `placed` and `bore.wall`)
+    assert_ne!(placed,"pocket.near");
+    assert_ne!(FaceOrigin::under("a.b","c"),"a.b.c");
+    assert_ne!(FaceOrigin::under("a","b.c"),"a.b.c");
+    assert_eq!(FaceOrigin::from("pocket.near"),"pocket.near");
     assert_eq!(format!("{placed}"),"pocket.near");
 
     placed.place_under("placed.pocket");

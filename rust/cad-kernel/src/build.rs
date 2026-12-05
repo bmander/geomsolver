@@ -480,7 +480,8 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
             if (s.loop_area(&face,&l) > 0.) == below { l = reverse_loop(l); }
             s.face(Face {loops:vec![l],..face});
         }
-        s.certify_single_shell();
+        // (left uncertified where the piece is not closed: `parted` and its caller check it)
+        let _ = s.certify_single_shell();
         Ok(s.finish())
     };
     if !(h0 < 0. && h1 > 0.) { return piece(h0,h1) }

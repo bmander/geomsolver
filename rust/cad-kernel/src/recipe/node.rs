@@ -133,7 +133,7 @@ pub enum Offset {
 pub enum Names {
     /// Every face this.
     Every(String),
-    /// Each face what the face it was moved from is called (the face half of its name, `NAMED`),
+    /// Each face what the face it was moved from is called (its own half, `FaceOrigin::own`),
     /// and a join's face — a tube about an edge, a ball about a corner — `joins`.
     ByFace { joins: String },
 }

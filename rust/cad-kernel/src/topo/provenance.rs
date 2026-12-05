@@ -1,6 +1,6 @@
 //! **Typed face provenance** (#1081): a face's structured origin ([`FaceOrigin`], its solid key
 //! and its own face name, with no embedded `'\u{1}'` separator) and the per-face derivation
-//! history ([`FaceSource`]) carried across Booleans, rounds, offsets, drafts, and defeature.
+//! history ([`FaceSource`]) carried across Booleans, rounds and offsets.
 use std::fmt;
 use super::FaceId;
 
@@ -64,17 +64,11 @@ impl FaceOrigin {
         self.solid = key.into();
     }
 
-    /// Whether the joined name (`Display`) equals `other` without allocating.
-    pub fn eq_str(&self,other: &str) -> bool {
-        match (self.solid.is_empty(),self.face.is_empty()) {
-            (true,_) => self.face == other,
-            (false,true) => self.solid == other,
-            (false,false) => other.len() == self.solid.len()+1+self.face.len()
-                && other.starts_with(self.solid.as_str())
-                && other.as_bytes()[self.solid.len()] == b'.'
-                && other.ends_with(self.face.as_str()),
-        }
-    }
+    /// Whether this is the unattributed name `other` (`FaceOrigin::from(other)`): its solid half
+    /// empty and its own name `other`. A name under a solid equals no string — its dotted join
+    /// (`joined`) is ambiguous where a key holds a dot (`placed.bore` and `wall`, or `placed` and
+    /// `bore.wall`) — so it is compared as a `FaceOrigin`, or by its halves.
+    pub fn eq_str(&self,other: &str) -> bool { self.solid.is_empty() && self.face == other }
 }
 
 impl fmt::Display for FaceOrigin {
@@ -95,6 +89,7 @@ impl From<&str> for FaceOrigin {
     fn from(s: &str) -> FaceOrigin { FaceOrigin::face(s) }
 }
 
+/// `eq_str`: an unattributed name only.
 impl PartialEq<str> for FaceOrigin {
     fn eq(&self,other: &str) -> bool { self.eq_str(other) }
 }
@@ -108,7 +103,8 @@ impl PartialEq<String> for FaceOrigin {
 }
 
 /// **Where a face in a resulting [`super::Brep`] came from** (#1081): one provenance channel
-/// carried by Booleans, rounds, offsets, drafts, and defeature in place of ad-hoc side tables.
+/// carried by Booleans, rounds and offsets in place of ad-hoc side tables (a draft's and a
+/// defeature's results record none yet: `Brep::history` is empty there).
 #[derive(Clone,Debug,PartialEq,Eq,Hash)]
 pub enum FaceSource {
     /// Built directly as a primitive face (no parent solid).

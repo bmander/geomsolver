@@ -636,7 +636,7 @@ fn combined_sets_by<'b,E: From<KernelError>>(n: &Body,late_sets: bool,solid: &mu
 /// no reading of rounds of separate statements against each other makes it (#218, which the export
 /// says at the vertex), and no manifold solid is that, so it is refused here, at the statement,
 /// rather than built and handed on to a `--where`, a later Boolean or round, or an export.  What
-/// it says.  Read by provenance: the faces of the line's two edges by their names (`NAMED`, which
+/// it says.  Read by provenance: the faces of the line's two edges by their names (`FaceOrigin`, which
 /// the Booleans keep) — the line is this one's where one of them is named as none of `before`'s
 /// faces is (a body that touches itself already is the statement's that made it so), and an
 /// earlier one's where one is named as a face of it, or where the line lies within or on an earlier

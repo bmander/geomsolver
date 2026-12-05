@@ -35,7 +35,8 @@ impl Vertex {
     /// An exact vertex at `p` (zero tolerance).
     pub fn new(p: V) -> Vertex { Vertex {p,tol:0.} }
     /// A vertex at `p` that merged a point at `farthest` (tolerance measured as `distance(p, farthest)`).
-    pub fn merged(p: V,farthest: V) -> Vertex { Vertex {p,tol:distance(p,farthest)} }
+    /// Crate-only: `farthest` is a point the kernel merged (`tolerant`), never a caller's number.
+    pub(crate) fn merged(p: V,farthest: V) -> Vertex { Vertex {p,tol:distance(p,farthest)} }
     /// The vertex's position in space.
     pub fn point(&self) -> V { self.p }
     /// The vertex's measured tolerance: the farthest a point merged into it or an edge's curve
@@ -664,6 +665,22 @@ impl Brep {
     }
     /// The uses of edge `e` across the boundary's faces.
     pub fn edge_uses(&self,e: EdgeId) -> &[EdgeUse] { &self.uses()[e.index()] }
+    /// Each edge's uses counted `(along, against)`, read off the kept adjacency (`uses`): what
+    /// `check` and certification judge closure by, as `Editor` keeps them while it edits.
+    pub(crate) fn use_counts(&self) -> Vec<(usize,usize)> {
+        self.uses().iter().map(|us| us.iter().fold((0,0),|(a,b),u| {
+            if self.faces[u.face.index()].loops[u.lp][u.at].reversed { (a,b+1) } else { (a+1,b) }
+        })).collect()
+    }
+    /// Whether every face has a loop and every edge is used as a closed manifold's are (a curve's
+    /// once each way, a degenerate edge once), by `use_counts`.
+    pub(crate) fn closed(&self) -> bool {
+        self.faces.iter().all(|f| !f.loops.is_empty() && f.loops.iter().all(|l| !l.is_empty()))
+            && self.edges.iter().zip(self.use_counts()).all(|(e,u)| match e.curve {
+                EdgeCurve::Degenerate => u.0+u.1 == 1,
+                EdgeCurve::Curve(_) => u == (1,1),
+            })
+    }
     /// The first and last point of a use of an edge, in the use's direction.
     pub(crate) fn ends(&self,c: &Coedge) -> [VertexId;2] {
         let e = &self.edges[c.edge.index()];
@@ -683,7 +700,8 @@ impl Brep {
     /// Attach verified shells and lumps in place without dropping cached adjacency (crate-internal;
     /// callers outside the crate use [`Editor::set_shells`]).
     pub(crate) fn set_certified_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
-        shell::verify_shells(self,&shells,&lumps);
+        // (what the kernel computed: one that does not hold is left uncertified, never recorded)
+        if shell::verify_shells(self,&shells,&lumps).is_err() { debug_assert!(false,"shells computed inconsistently"); return }
         self.shells = shells;
         self.lumps = lumps;
     }
@@ -991,7 +1009,6 @@ impl Brep {
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
     /// read for its loops' ends and its edges' uses alone: its geometry is what was checked.
     pub(crate) fn check_settled(&self,tol: f64,settled: &[bool]) -> Result<(),super::KernelError> {
-        let mut uses = vec![(0usize,0usize);self.edges.len()];
         for (i,e) in self.edges.iter().enumerate() {
             if let EdgeCurve::Curve(_) = &e.curve {
                 for k in 0..2 {
@@ -1011,8 +1028,6 @@ impl Brep {
                     if self.ends(c)[1] != self.ends(next)[0] {
                         return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks after use {k}",f.name)))
                     }
-                    let u = &mut uses[c.edge.index()];
-                    if c.reversed { u.1 += 1 } else { u.0 += 1 }
                     if settled { continue }
                     // the same place, reached on the same branch of the surface's periods
                     let ([a,b],_,corner,parted) = self.corner_apart(f,c,next,tol);
@@ -1059,6 +1074,8 @@ impl Brep {
                 }
             }
         }
+        // (the uses counted off the kept adjacency, as an editor keeps them)
+        let uses = self.use_counts();
         for (i,(e,u)) in self.edges.iter().zip(&uses).enumerate() {
             match e.curve {
                 EdgeCurve::Degenerate => if u.0+u.1 != 1 { return Err(KernelError::failed(format!("degenerate edge {i} used {} times",u.0+u.1))) },

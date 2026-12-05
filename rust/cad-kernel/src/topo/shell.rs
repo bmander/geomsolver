@@ -1,6 +1,7 @@
 //! **Shells and lumps of a [`Brep`]** (#1081): connected components of faces by shared edges
 //! (`Shell`), nested into outward solids and their inner voids (`Lump`).
 use super::{Brep,FaceId,ShellId};
+use crate::KernelError;
 
 /// A connected component of faces sharing edges, with its orientation: `true` for an outer solid
 /// shell (outward-facing), `false` for a cavity/void shell (inward-facing).
@@ -37,32 +38,34 @@ pub(crate) fn connected_shells(b: &Brep) -> Vec<Vec<FaceId>> {
 }
 
 /// Verify that `shells` and `lumps` partition all faces of `b` consistently and nest outward
-/// shells with inward voids.
-pub(crate) fn verify_shells(b: &Brep,shells: &[Shell],lumps: &[Lump]) {
+/// shells with inward voids: refused, naming the first way they do not.
+pub(crate) fn verify_shells(b: &Brep,shells: &[Shell],lumps: &[Lump]) -> Result<(),KernelError> {
+    let fail = |m: String| Err(KernelError::failed(m));
     let nf = b.faces.len();
     let mut seen_face = vec![false;nf];
     for (si,s) in shells.iter().enumerate() {
-        assert!(!s.faces.is_empty(),"shell {si} has no faces");
+        if s.faces.is_empty() { return fail(format!("shell {si} has no faces")) }
         for &fi in &s.faces {
-            assert!(fi.index() < nf,"shell {si}: face {fi} out of range ({nf})");
-            assert!(!seen_face[fi.index()],"face {fi} appears in more than one shell");
+            if fi.index() >= nf { return fail(format!("shell {si}: face {fi} out of range ({nf})")) }
+            if seen_face[fi.index()] { return fail(format!("face {fi} appears in more than one shell")) }
             seen_face[fi.index()] = true;
         }
     }
-    assert!(seen_face.iter().all(|&x| x),"shells do not cover all {nf} faces");
+    if !seen_face.iter().all(|&x| x) { return fail(format!("shells do not cover all {nf} faces")) }
     let ns = shells.len();
     let mut placed = vec![false;ns];
     for (li,l) in lumps.iter().enumerate() {
-        assert!(l.outer.index() < ns,"lump {li}: outer shell {} out of range ({ns})",l.outer);
-        assert!(shells[l.outer.index()].outward,"lump {li}: outer shell {} is not outward",l.outer);
-        assert!(!placed[l.outer.index()],"shell {} placed in more than one lump",l.outer);
+        if l.outer.index() >= ns { return fail(format!("lump {li}: outer shell {} out of range ({ns})",l.outer)) }
+        if !shells[l.outer.index()].outward { return fail(format!("lump {li}: outer shell {} is not outward",l.outer)) }
+        if placed[l.outer.index()] { return fail(format!("shell {} placed in more than one lump",l.outer)) }
         placed[l.outer.index()] = true;
         for &v in &l.voids {
-            assert!(v.index() < ns,"lump {li}: void shell {v} out of range ({ns})");
-            assert!(!shells[v.index()].outward,"lump {li}: void shell {v} is outward");
-            assert!(!placed[v.index()],"shell {v} placed in more than one lump");
+            if v.index() >= ns { return fail(format!("lump {li}: void shell {v} out of range ({ns})")) }
+            if shells[v.index()].outward { return fail(format!("lump {li}: void shell {v} is outward")) }
+            if placed[v.index()] { return fail(format!("shell {v} placed in more than one lump")) }
             placed[v.index()] = true;
         }
     }
-    assert!(placed.iter().all(|&x| x),"lumps do not place all {ns} shells");
+    if !placed.iter().all(|&x| x) { return fail(format!("lumps do not place all {ns} shells")) }
+    Ok(())
 }

@@ -132,8 +132,9 @@ impl Editor {
     }
 
     /// Add a vertex at `p` that merged a point at `farthest`: its tolerance is measured as
-    /// `distance(p, farthest)`.
-    pub fn vertex_merged(&mut self,p: V,farthest: V) -> VertexId {
+    /// `distance(p, farthest)`. Crate-only: `farthest` must be a point the kernel merged, never a
+    /// caller's number (a tolerance is measured, never stated).
+    pub(crate) fn vertex_merged(&mut self,p: V,farthest: V) -> VertexId {
         self.b.vertices.push(Vertex {p,tol:distance(p,farthest)});
         VertexId::new(self.b.vertices.len()-1)
     }
@@ -145,7 +146,9 @@ impl Editor {
     }
 
     /// Record that `merged_point` was merged into vertex `v`, measuring `distance(v.p, merged_point)`.
-    pub fn record_vertex_merge(&mut self,v: VertexId,merged_point: V) {
+    /// Crate-only, as `vertex_merged`: outside the crate a vertex's tolerance is only measured
+    /// (`measure_tolerances`) or carried from a vertex already measured.
+    pub(crate) fn record_vertex_merge(&mut self,v: VertexId,merged_point: V) {
         let vt = &mut self.b.vertices[v.index()];
         vt.tol = vt.tol.max(distance(vt.p,merged_point));
     }
@@ -156,7 +159,9 @@ impl Editor {
         vt.tol = vt.tol.max(from.tol);
     }
 
-    /// Move vertex `v` to position `p`.
+    /// Move vertex `v` to position `p`. Its tolerances and its edges' are not read again here (an
+    /// edit moving vertices usually replaces their edges' curves next): measure them once the
+    /// edit is done (`measure_tolerances`), or `check` holds the old ones.
     pub fn move_vertex(&mut self,v: VertexId,p: V) {
         self.b.vertices[v.index()].p = p;
     }
@@ -528,21 +533,26 @@ impl Editor {
 
     // ---- Shells and lumps -----------------------------------------------------------------------
 
-    /// Record certified shells and lumps on the boundary, asserting that they partition all faces
-    /// and nest outward outer shells with inward voids consistently.
-    pub fn set_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
-        shell::verify_shells(&self.b,&shells,&lumps);
+    /// Record certified shells and lumps on the boundary: refused, and nothing recorded, where they
+    /// do not partition all faces or nest outward outer shells with inward voids consistently.
+    pub fn set_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) -> Result<(),KernelError> {
+        shell::verify_shells(&self.b,&shells,&lumps)?;
         self.b.shells = shells;
         self.b.lumps = lumps;
+        Ok(())
     }
 
-    /// Certify that the boundary is a single outward connected shell (one lump, no voids).
-    pub fn certify_single_shell(&mut self) {
-        assert!(!self.b.faces.is_empty(),"cannot certify shells on an empty boundary");
+    /// Certify that the boundary is a single outward connected shell (one lump, no voids): refused,
+    /// and nothing recorded, where it is empty, not closed (`check_topology`), or of more than one
+    /// connected shell.
+    pub fn certify_single_shell(&mut self) -> Result<(),KernelError> {
+        if self.b.faces.is_empty() { return Err(KernelError::failed("cannot certify shells on an empty boundary")) }
+        self.check_topology()?;
         let cs = shell::connected_shells(&self.b);
-        assert_eq!(cs.len(),1,"expected a single connected shell, found {}",cs.len());
+        if cs.len() != 1 { return Err(KernelError::failed(format!("expected a single connected shell, found {}",cs.len()))) }
         self.b.shells = vec![Shell {faces:(0..self.b.faces.len()).map(FaceId::new).collect(),outward:true}];
         self.b.lumps = vec![Lump {outer:ShellId(0),voids:Vec::new()}];
+        Ok(())
     }
 
     /// Clear certified shells and lumps (called automatically on structural edits).
@@ -665,13 +675,16 @@ impl Editor {
         self.recount();
     }
 
-    /// Finish editing and return the [`Brep`] (for open sheets, working boundaries, or solids
-    /// whose caller validates separately).
+    /// Finish editing and return the [`Brep`] unchecked: the exit for open sheets and working
+    /// boundaries. A solid is finished by `finish_checked`, or certified on the counts kept here
+    /// (`certify_single_shell`, the kernel's `query::certify_shells`), which leave an open or
+    /// non-manifold boundary uncertified.
     pub fn finish(self) -> Brep { self.b }
 
     /// Validate all topological and geometric invariants at `tol` and return the finished solid
-    /// [`Brep`].
+    /// [`Brep`]: the use counts kept here first (`check_topology`), then the geometry (`check`).
     pub fn finish_checked(self,tol: f64) -> Result<Brep,KernelError> {
+        self.check_topology()?;
         self.b.check(tol)?;
         Ok(self.b)
     }

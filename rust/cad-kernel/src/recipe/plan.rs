@@ -267,7 +267,7 @@ pub struct Plan<'r> {
     called: BTreeMap<i64,String>,
     mode: Mode,
     floor: f64,
-    /// Whether faces are named by their nodes (`NAMED`, a drawing's recipe) or left as the kernel
+    /// Whether faces are named by their nodes (`FaceOrigin`, a drawing's recipe) or left as the kernel
     /// built them (a graph a Rust program wrote, `graph`).
     named: bool,
     budget: Budget,
@@ -306,7 +306,7 @@ impl<'r> Plan<'r> {
         plan.asked = plan.asks();
         plan
     }
-    /// The same, its faces left as the kernel built them (no `NAMED` route).
+    /// The same, its faces left as the kernel built them (no `FaceOrigin` route).
     pub fn unnamed(mut self) -> Plan<'r> { self.named = false; self }
     /// The same, its Booleans never under `floor` (mm).
     pub fn floor(mut self,floor: f64) -> Plan<'r> { self.floor = floor; self }

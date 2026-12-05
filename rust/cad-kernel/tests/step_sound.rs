@@ -530,12 +530,16 @@ fn tolerances_past_the_geometry_are_refused() {
     let thin = ed.finish();
     assert!(thin.edges()[e].tol() >= 0.59*0.01);
     sound(&thin,&context()).unwrap();
+    // (its ends moved 0.006 off the curves meeting there, the gap measured: a tolerance is never
+    // stated)
     let mut ed = short.clone().edit();
     for v in short.edges()[e].v {
         let p = short.vertices()[v.index()].p;
-        ed.record_vertex_merge(v,[p[0],p[1],p[2]+0.006]);
+        ed.move_vertex(v,[p[0],p[1],p[2]+0.006]);
     }
+    ed.measure_tolerances();
     let near = ed.finish();
+    assert!(short.edges()[e].v.iter().all(|&v| near[v].tol() >= 0.0059));
     sound(&near,&context()).unwrap();
 }
 

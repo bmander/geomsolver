@@ -270,7 +270,7 @@ fn cad_kernel::EdgeId::new(index: usize) -> Self
 fn cad_kernel::Editor::as_brep(&self) -> &Brep
 fn cad_kernel::Editor::carry_edge_tol(&mut self, e: EdgeId, from: &Edge)
 fn cad_kernel::Editor::carry_vertex_tol(&mut self, v: VertexId, from: &Vertex)
-fn cad_kernel::Editor::certify_single_shell(&mut self)
+fn cad_kernel::Editor::certify_single_shell(&mut self) -> Result<(), KernelError>
 fn cad_kernel::Editor::check(&self, tol: f64) -> Result<(), KernelError>
 fn cad_kernel::Editor::check_topology(&self) -> Result<(), KernelError>
 fn cad_kernel::Editor::clear_given(&mut self)
@@ -304,7 +304,6 @@ fn cad_kernel::Editor::measure_tolerances(&mut self)
 fn cad_kernel::Editor::move_vertex(&mut self, v: VertexId, p: V)
 fn cad_kernel::Editor::new() -> Editor
 fn cad_kernel::Editor::pop_face(&mut self) -> Option<Face>
-fn cad_kernel::Editor::record_vertex_merge(&mut self, v: VertexId, merged_point: V)
 fn cad_kernel::Editor::rename_faces(&mut self, f: impl FnMut(FaceId, &mut FaceOrigin))
 fn cad_kernel::Editor::replace_coedge(&mut self, fi: FaceId, li: usize, ci: usize, co: Coedge)
 fn cad_kernel::Editor::replace_edge(&mut self, e: EdgeId, curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2])
@@ -322,13 +321,12 @@ fn cad_kernel::Editor::set_face_name(&mut self, fi: FaceId, name: impl Into<Face
 fn cad_kernel::Editor::set_face_surface(&mut self, fi: FaceId, surface: Surface)
 fn cad_kernel::Editor::set_given(&mut self, given: Vec<Given>)
 fn cad_kernel::Editor::set_history(&mut self, history: Vec<FaceSource>)
-fn cad_kernel::Editor::set_shells(&mut self, shells: Vec<Shell>, lumps: Vec<Lump>)
+fn cad_kernel::Editor::set_shells(&mut self, shells: Vec<Shell>, lumps: Vec<Lump>) -> Result<(), KernelError>
 fn cad_kernel::Editor::swap_face_loops(&mut self, fi: FaceId, a: usize, b: usize)
 fn cad_kernel::Editor::truncate_faces(&mut self, len: usize)
 fn cad_kernel::Editor::uses(&self) -> &[Vec<EdgeUse>]
 fn cad_kernel::Editor::uv_ends(&self, f: &Face, c: &Coedge) -> [[f64; 2]; 2]
 fn cad_kernel::Editor::vertex(&mut self, p: V) -> VertexId
-fn cad_kernel::Editor::vertex_merged(&mut self, p: V, farthest: V) -> VertexId
 fn cad_kernel::Editor::vertices(&self) -> &[Vertex]
 fn cad_kernel::Face::outward(&self, p: V) -> Option<V>
 fn cad_kernel::Face::outward_gradient(&self, p: V) -> V
@@ -524,7 +522,6 @@ fn cad_kernel::Twist::axis(&self) -> Option<([f64; 3], [f64; 3], f64)>
 fn cad_kernel::Twist::body(m: Motion) -> Twist
 fn cad_kernel::Twist::spatial(m: Motion) -> Twist
 fn cad_kernel::Twist::velocity(&self, x: [f64; 3]) -> [f64; 3]
-fn cad_kernel::Vertex::merged(p: V, farthest: V) -> Vertex
 fn cad_kernel::Vertex::new(p: V) -> Vertex
 fn cad_kernel::Vertex::point(&self) -> V
 fn cad_kernel::Vertex::tol(&self) -> f64

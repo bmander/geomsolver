@@ -998,7 +998,8 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
         history.push(FaceSource::From {operand:s.0,face:FaceId::new(fi)});
     }
     let laid: Vec<Option<u32>> = met.iter().enumerate().map(|(e,&m)| m.then_some(e as u32)).collect();
-    Ok(rejoined(healed(&out,&pool,kept,history,&laid,&mut Known::default(),given).compacted()))
+    // (certified again: `rejoined` edits its loops, which drops what `healed` certified)
+    Ok(super::query::certify_shells(rejoined(healed(&out,&pool,kept,history,&laid,&mut Known::default(),given).compacted())))
 }
 
 /// **A selection's boundary, whole** (#735): the faces between the cells `keep` keeps and the rest
