@@ -1844,10 +1844,14 @@ impl<'a> Arrangement<'a> {
         // in order: each two surfaces' pairs traced in that order, each knowing the curves its
         // predecessors traced, as the order lays them — a function of the faces and phase 1's
         // findings alone, from no warm start (`util::par`), so the arrangement is the same however
-        // they were shared out. A build under a budget (`util::meter`) traces them in order, so that
-        // it stops where it always does.
+        // they were shared out. **A build under a budget traces them so too, and in order only where
+        // the budget stops it** (`util::par::map_in_order`'s rule): the meter put back where it stood
+        // and the pairs traced as they are laid, so a build refused stops where it always does — the
+        // spiroid's plug, built through `sweeps::cut_from`, traced on one core in 33 s, 9 on four
+        let meter = crate::util::meter::current();
         let mut first: BTreeMap<usize,Result<Vec<Curve>,KernelError>> = BTreeMap::new();
-        if crate::util::meter::current().is_none() && crate::util::par::threads() > 1 {
+        if !meter.as_ref().is_some_and(|m| m.stopped()) && crate::util::par::threads() > 1 {
+            let mark = meter.as_ref().map(|m| m.mark());
             let mut group_of: BTreeMap<(usize,usize),usize> = BTreeMap::new();
             let mut groups: Vec<(Box3,Vec<(usize,Two)>)> = Vec::new();
             for (k,faces) in pairs.iter().enumerate() {
@@ -1878,7 +1882,10 @@ impl<'a> Arrangement<'a> {
                 }
                 out
             });
-            first = read.into_iter().flatten().collect();
+            match (&meter,mark) {
+                (Some(m),Some(mark)) if m.stopped() => m.restore(&mark),
+                _ => first = read.into_iter().flatten().collect(),
+            }
         }
         for (k,faces) in pairs.into_iter().enumerate() {
             let ([sa,sb],[fa,fb]) = (faces.s,faces.f);
