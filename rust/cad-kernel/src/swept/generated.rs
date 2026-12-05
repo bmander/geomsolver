@@ -680,14 +680,14 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // and its sides stand in the material between it and its neighbours
     if let Some(sector) = sector_of(&thread,&rack,&runs,reach,&inside)? {
         if crate::debug() { eprintln!("generated: one copy within {sector:?}") }
-        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies))}))
+        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies)),given:Vec::new()}))
     }
     let mut out = Vec::new();
     for c in 0..rack.copies {
         let r = rack.copy(c)?;
         out.extend(chains.iter().map(|b| b.moved(&r)));
     }
-    Ok(Some(Generated {candidates:out,sector:None}))
+    Ok(Some(Generated {candidates:out,sector:None,given:Vec::new()}))
 }
 
 /// **Where a face ending the run is cut off, slice by slice** (as cadrs's links run between their
@@ -761,10 +761,11 @@ const SLAB: f64 = 0.00317;
 const OUT: f64 = 0.0103;
 const RANGED: usize = 64;
 
-/// **What the rack's road found** (`candidates`): the candidates, no meeting between them known —
-/// every copy's, or, where one copy's sector holds it apart from the others (`sector`), the one
-/// copy's, with that sector (`Reach::Sector`) and how many copies the whole is.
-pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)> }
+/// **What the rack's road found** (`candidates`, and the smooth road's, `smooth::candidates`): the
+/// candidates — every copy's, or, where one copy's sector holds it apart from the others (`sector`),
+/// the one copy's, with that sector (`Reach::Sector`) and how many copies the whole is — and what
+/// of their meetings is known (`given`; the rack's road knows none).
+pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)>,pub given: Vec<crate::topo::Given> }
 
 /// The share of a pitch a copy's turns must stand clear of each side of its sector by.
 const CLEAR: f64 = 0.04;

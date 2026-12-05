@@ -62,11 +62,16 @@ pub(crate) fn fitted<C: Chart>(run: &[impl std::fmt::Debug],chart: &C,tol: f64) 
             }).into_iter().collect::<Result<_,_>>()?;
             let mut missed_across = vec![false;tu.len()-1];
             let (mut most_across,mut most_along) = (0f64,0f64);
+            let mut worst = (0.,0.);
             for (j,(a,b)) in read.iter().enumerate() {
-                for (i,&miss) in a.iter().enumerate() { most_across = most_across.max(miss); missed_across[i] |= miss > tol; }
+                for (i,&miss) in a.iter().enumerate() {
+                    if miss > most_across { worst = (halves[j],0.5*(tu[i]+tu[i+1])) }
+                    most_across = most_across.max(miss); missed_across[i] |= miss > tol;
+                }
                 for &miss in b { most_along = most_along.max(miss); missed_along[j/2] |= miss > tol; }
             }
-            if crate::debug() { eprintln!("fit: {el:?} on {} × {}: misses {most_across:.2e} across, {most_along:.2e} along",tu.len()-1,along.len()-1) }
+            if crate::debug() { eprintln!("fit: {el:?} on {} × {}: misses {most_across:.2e} across (worst at {:.6} along, {:.4} across), {most_along:.2e} along",
+                tu.len()-1,along.len()-1,worst.0,worst.1) }
             if missed_across.iter().any(|&m| m) {
                 across[e] = refined(tu,&missed_across);
                 if across[e].len() > 513 { return Err(unfitted("a sheet not fitted across within the tolerance")) }

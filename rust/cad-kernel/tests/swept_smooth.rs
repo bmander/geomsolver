@@ -5,7 +5,7 @@ use cad_kernel::build::{kept,tapered,Profile,ProfileEdge};
 use cad_kernel::swept::smooth::{fraction,Held,Lives,Piece,Smooth,Tie,STATIONS};
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw,Trajectory,Twist};
-use cad_kernel::util::space::{cross,distance,dot,sub,unit};
+use cad_kernel::util::space::{cross,distance,sub,unit};
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 type V = [f64;3];

@@ -1421,6 +1421,12 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 /// not this road's: no blank, a tool every face of which is a plane (the general road's), or a
 /// motion that does not come back to itself turned (`smooth::periodic`). Not yet asked by `k2`:
 /// the spiroid's trim on it has not finished within fifteen minutes.
+/// The smooth road alone (a probe, while it is not asked by `k2`).
+#[doc(hidden)]
+pub fn smooth_probe(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: &Brep) -> Result<Option<Brep>,Unbuilt> {
+    smooth_built(tool,path,roll,bar,tol,Some(blank))
+}
+
 #[allow(dead_code)]
 fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     let Some(b) = blank.filter(|_| tool.faces.iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
@@ -1434,7 +1440,7 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
         return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
     }
-    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
+    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&found.given,bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
     cut_blank(swept,blank,tol).map(Some)
 }
 
