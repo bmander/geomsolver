@@ -68,7 +68,7 @@ use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
 use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
 use crate::trajectory::{Trajectory,Twist};
-use crate::util::space::{add,cross,distance,dot,scale,sub};
+use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
 use std::sync::Arc;
 
@@ -184,11 +184,26 @@ pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surfac
 /// curve's wall is parted (`smooth`'s bands) — the trace, its walls meeting ever more shallowly,
 /// stops short of it (the spiroid's flank wall and its neighbour's, 1.1e-5 short: the crossing laid
 /// through one point, and neither wall parted by it), and the rail's own touch is past its end. An
-/// end within its meeting's reach of a corner both walls share (`corners`) is carried to it.
+/// end is carried to a corner both walls share (`corners`) that lies on the branch run on past it:
+/// within its meeting's reach of the line its end runs along, ahead of it, and nearer than a
+/// sixty-fourth of the branch's own length. How short of the corner the trace stops is the march's
+/// last step, not the tolerance — the same thread cut at its ends a rounding apart stopped 1.0e-5 and
+/// 1.3e-5 short, the reach 1.2e-5 — and is no reading of where the branch goes.
 pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],tol: f64) -> Curve {
+    let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return c };
+    // each end, the way the branch runs on past it, and a sixty-fourth of its length
+    let ends: Vec<(V,V,f64)> = [(t0,t0+(t1-t0)/64.,-1.),(t1,t1-(t1-t0)/64.,1.)].iter().map(|&(t,inner,way)| {
+        let (p,d) = c.d1(t);
+        (p,scale(crate::util::space::normalised(d).unwrap_or([0.;3]),way),distance(p,c.point(inner)))
+    }).collect();
     ended_on(c,a,b,tol,"at a corner both walls share",&|p: V| {
         let reach = reach(sa,sb,p,tol);
-        corners.iter().copied().filter(|&q| distance(q,p) <= reach).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
+        let &(_,ahead,within) = ends.iter().min_by(|x,y| distance(x.0,p).total_cmp(&distance(y.0,p)))?;
+        let on = |q: V| {
+            let w = sub(q,p);
+            distance(q,p) <= reach || (dot(w,ahead) > 0. && norm(w) <= within && norm(sub(w,scale(ahead,dot(w,ahead)))) <= reach)
+        };
+        corners.iter().copied().filter(|&q| on(q)).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
     })
 }
 
