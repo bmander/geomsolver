@@ -1318,7 +1318,14 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
             // it (brep-bench's ring along a spline, its meridians touched whole); any other keeps
             // K2's refusal
             Err(Unbuilt::Curved {..}) if super::rings::admits(tool,path,[a,b]).is_ok() => ring_built(tool,path,[a,b],bar,tol,blank),
-            Err(Unbuilt::Curved {..}) => Err(why),
+            // **a smooth tool cutting a blank under a motion that comes back to itself turned, the
+            // smooth road's** (#1068): its contact's curves and its sharp edges' stretches tracked
+            // over the roll (`smooth_built`) — the spiroid's worm hobbing its face gear; a tool or
+            // motion it does not take keeps K2's refusal
+            Err(Unbuilt::Curved {..}) => match smooth_built(tool,path,[a,b],bar,tol,blank)? {
+                Some(built) => Ok(built),
+                None => Err(why),
+            },
             built => built,
         },
         Err(why) => return Err(why),
@@ -1419,15 +1426,14 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 /// membership and judged, and cut from the blank; one copy within its sector and patterned round
 /// where one copy stands apart and the blank is one the turn keeps (`sector_cut`). None where it is
 /// not this road's: no blank, a tool every face of which is a plane (the general road's), or a
-/// motion that does not come back to itself turned (`smooth::periodic`). Not yet asked by `k2`:
-/// the spiroid's trim on it has not finished within fifteen minutes.
-/// The smooth road alone (a probe, while it is not asked by `k2`).
+/// motion that does not come back to itself turned (`smooth::periodic`). Asked by `k2` where every
+/// other road refuses a curved tool.
+/// The smooth road alone (a probe).
 #[doc(hidden)]
 pub fn smooth_probe(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: &Brep) -> Result<Option<Brep>,Unbuilt> {
     smooth_built(tool,path,roll,bar,tol,Some(blank))
 }
 
-#[allow(dead_code)]
 fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     let Some(b) = blank.filter(|_| tool.faces.iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
     if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
