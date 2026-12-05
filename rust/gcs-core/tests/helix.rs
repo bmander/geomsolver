@@ -103,7 +103,7 @@ fn exact(e: &Elaborated, name: &str) -> f64 {
 
 /// The kinds of the surfaces of the solid `name`'s walls (its caps left out), by face.
 fn walls(e: &Elaborated, name: &str) -> BTreeMap<String, &'static str> {
-    brep(e, name).faces.iter()
+    brep(e, name).faces().iter()
         .filter(|f| !f.name.ends_with(".start") && !f.name.ends_with(".end"))
         .map(|f| (f.name.clone(), f.surface.kind()))
         .collect()
@@ -171,7 +171,7 @@ coil := solid({ p | some s: p in Coil(std.top, r: 10mm, wire: 1.5mm, pitch: -5mm
     near(exact(&e, "coil"), PI * 1.5 * 1.5 * helix, 1e-9, "a left-handed spring");
     let corners = |name: &str, flip: f64| -> Vec<V> {
         let mut out: Vec<V> =
-            brep(&e, name).vertices.iter().map(|v| [v.p[0], v.p[1], flip * v.p[2]]).collect();
+            brep(&e, name).vertices().iter().map(|v| [v.p[0], v.p[1], flip * v.p[2]]).collect();
         out.sort_by(|a, b| a.partial_cmp(b).unwrap());
         out
     };

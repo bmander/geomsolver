@@ -211,8 +211,8 @@ fn folds(w: f64,[w0,w1]: [f64;2]) -> Vec<f64> {
 fn cuts_on_line(tool: &Brep,k: usize,x0: V,d: V,span: [f64;2],tol: f64) -> Option<Vec<f64>> {
     let line = Curve::Line {p:x0,d};
     let mut out = Vec::new();
-    for c in tool.faces[k].loops.iter().flatten() {
-        let e = &tool.edges[c.edge as usize];
+    for c in tool.faces()[k].loops.iter().flatten() {
+        let e = &tool.edges()[c.edge as usize];
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
         out.extend(crate::query::curve_curve(&line,span,curve,e.t,tol)?.into_iter().map(|(s,_)| s));
     }
@@ -269,8 +269,8 @@ impl Reader<'_> {
     fn onto_edge(&self,k: usize,x: &dyn Fn(f64) -> (V,V),t: f64,[lo,hi]: [f64;2]) -> Option<f64> {
         let p = x(t).0;
         let mut best: Option<(f64,&Curve,f64)> = None;
-        for c in self.tool.faces[k].loops.iter().flatten() {
-            let e = &self.tool.edges[c.edge as usize];
+        for c in self.tool.faces()[k].loops.iter().flatten() {
+            let e = &self.tool.edges()[c.edge as usize];
             let EdgeCurve::Curve(curve) = &e.curve else { continue };
             for i in 0..=64 {
                 let s = e.t[0]+(e.t[1]-e.t[0])*i as f64/64.;
@@ -303,11 +303,11 @@ impl Reader<'_> {
     /// The distinct values the face `k`'s edges take of its surface's parameter `which` (each
     /// edge's at its middle: the meridian parameter of a face bounded by circles about its axis).
     fn bounds_of(&self,k: usize,which: usize) -> Vec<f64> {
-        let face = &self.tool.faces[k];
+        let face = &self.tool.faces()[k];
         let seams = face.seams();
         let mut out: Vec<f64> = face.loops.iter().flatten().filter(|c| !seams.contains(&c.edge)).map(|c| {
-            let e = &self.tool.edges[c.edge as usize];
-            face.surface.inverse(e.point(0.5*(e.t[0]+e.t[1]),&self.tool.vertices))[which]
+            let e = &self.tool.edges()[c.edge as usize];
+            face.surface.inverse(e.point(0.5*(e.t[0]+e.t[1]),self.tool.vertices()))[which]
         }).collect();
         out.sort_by(f64::total_cmp);
         out.dedup_by(|x,y| (*x-*y).abs() <= 1e-9);
@@ -316,8 +316,8 @@ impl Reader<'_> {
     /// A point of face `k` (its first edge's start), what a stretch of a face kept in itself is read
     /// at round its axis.
     fn any_point(&self,k: usize) -> Option<V> {
-        let c = self.tool.faces[k].loops.iter().flatten().next()?;
-        Some(self.tool.vertices[self.tool.ends(c)[0] as usize].p)
+        let c = self.tool.faces()[k].loops.iter().flatten().next()?;
+        Some(self.tool.vertices()[self.tool.ends(c)[0] as usize].p)
     }
 }
 
@@ -327,19 +327,19 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
     let mut out: Vec<Meridian> = Vec::new();
     // each sharp edge's image
     let uses = tool.uses();
-    for (ei,e) in tool.edges.iter().enumerate() {
+    for (ei,e) in tool.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
         let faces: Vec<usize> = uses[ei].iter().map(|u| u.0).collect();
         // a seam (one face on both sides) bounds nothing
         if faces.len() == 2 && faces[0] == faces[1] { continue }
-        let mid = e.point(0.5*(e.t[0]+e.t[1]),&tool.vertices);
+        let mid = e.point(0.5*(e.t[0]+e.t[1]),tool.vertices());
         // a smooth edge (one normal across it) bounds nothing its faces' contacts do not
         if faces.len() == 2 {
-            let n: Vec<Option<V>> = faces.iter().map(|&f| tool.faces[f].outward(mid)).collect();
+            let n: Vec<Option<V>> = faces.iter().map(|&f| tool.faces()[f].outward(mid)).collect();
             if let (Some(a),Some(b)) = (n[0],n[1]) { if norm(cross(a,b)) <= 1e-9 && dot(a,b) > 0. { continue } }
         }
         match curve {
-            Curve::Line {..} => r.line(e.point(e.t[0],&tool.vertices),e.point(e.t[1],&tool.vertices),&mut out),
+            Curve::Line {..} => r.line(e.point(e.t[0],tool.vertices()),e.point(e.t[1],tool.vertices()),&mut out),
             Curve::Circle(f,rad) => {
                 let rad = rad.abs();
                 let (o,x,y) = (g.local(f.o),g.dir_local(unit(f.x)),g.dir_local(unit(f.y)));
@@ -380,7 +380,7 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
         }
     }
     // each face's contact, or the face itself where the turn keeps it in its surface
-    for (k,face) in tool.faces.iter().enumerate() {
+    for (k,face) in tool.faces().iter().enumerate() {
         let Some(at) = r.any_point(k) else { continue };
         match face.surface {
             Surface::Plane(f) => {
@@ -392,8 +392,8 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                     let z0 = g.local(f.o)[2];
                     if r.in_face(k,g.at([0.,0.,z0])) {
                         let far = face.loops.iter().flatten().flat_map(|c| {
-                            let e = &tool.edges[c.edge as usize];
-                            (0..=32).map(move |i| e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/32.,&tool.vertices))
+                            let e = &tool.edges()[c.edge as usize];
+                            (0..=32).map(move |i| e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/32.,tool.vertices()))
                         }).map(|x| r.image(x)[0]).fold(0.,f64::max);
                         out.push(Meridian::Segment {a:[0.,z0],b:[far,z0]});
                     }

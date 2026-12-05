@@ -56,11 +56,11 @@ fn exported_reads_back(sk: &Sketch,i: usize,b: &Brep) -> Brep {
 /// Whether `a` and `b` are one B-rep: the same faces in the same order, each on the same
 /// surface the same way round with the same loops, and the same edges and vertices.
 fn untouched(a: &Brep,b: &Brep) -> bool {
-    a.faces.len() == b.faces.len() && a.edges.len() == b.edges.len() && a.vertices.len() == b.vertices.len()
-        && a.faces.iter().zip(&b.faces).all(|(f,g)| format!("{:?}{:?}{}",f.surface,f.loops,f.reversed)
+    a.faces().len() == b.faces().len() && a.edges().len() == b.edges().len() && a.vertices().len() == b.vertices().len()
+        && a.faces().iter().zip(b.faces()).all(|(f,g)| format!("{:?}{:?}{}",f.surface,f.loops,f.reversed)
             == format!("{:?}{:?}{}",g.surface,g.loops,g.reversed))
-        && format!("{:?}",a.edges) == format!("{:?}",b.edges)
-        && format!("{:?}",a.vertices) == format!("{:?}",b.vertices)
+        && format!("{:?}",a.edges()) == format!("{:?}",b.edges())
+        && format!("{:?}",a.vertices()) == format!("{:?}",b.vertices())
 }
 
 /// **The given body is the B-rep read, untouched**: its exact build has the file's faces in the
@@ -74,8 +74,8 @@ fn a_given_body_is_its_b_rep_untouched() {
     let x = sk.exact_solid(i).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((x.mm,x.origin),(1.,[0.;3]));
     assert!(untouched(&x.brep,&b),"the exact build is not the B-rep read");
-    let names: Vec<&str> = x.brep.faces.iter().map(|f| f.name.as_str()).collect();
-    let want: Vec<String> = (0..b.faces.len()).map(|k| format!("bracket.{}",Given::face_name(k))).collect();
+    let names: Vec<&str> = x.brep.faces().iter().map(|f| f.name.as_str()).collect();
+    let want: Vec<String> = (0..b.faces().len()).map(|k| format!("bracket.{}",Given::face_name(k))).collect();
     assert_eq!(names,want);
     assert!(near(gcs_core::brep::props::volume(&x.brep),DRILLED_VOLUME,1e-9));
     let solid = sk.evaluated_solid(i,gcs_core::solid::ApproximationPolicy::Report).unwrap_or_else(|e| panic!("{e}"));
@@ -123,7 +123,7 @@ fn a_slot_is_cut_from_a_given_body() {
     let x = sk.exact_solid(part).unwrap_or_else(|e| panic!("{e}"));
     assert!(near(gcs_core::brep::props::volume(&x.brep)/(x.mm*x.mm*x.mm),want,1e-9));
     // the block's faces keep their names through the cut, the slot's are its own
-    let names: std::collections::BTreeSet<&str> = x.brep.faces.iter().map(|f| f.name.as_str()).collect();
+    let names: std::collections::BTreeSet<&str> = x.brep.faces().iter().map(|f| f.name.as_str()).collect();
     assert!(names.contains(format!("block.{}",Given::face_name(0)).as_str()),"{names:?}");
     assert!(names.iter().any(|n| n.starts_with("slot.")),"{names:?}");
     let solid = sk.evaluated_solid(part,gcs_core::solid::ApproximationPolicy::Report).unwrap_or_else(|e| panic!("{e}"));
@@ -172,7 +172,7 @@ fn a_given_body_is_meshed_edged_and_cut() {
     gcs_core::gltf::checked_glb(&sk,&[i],gcs_core::solid::ApproximationPolicy::Mesh)
         .unwrap_or_else(|e| panic!("no glTF: {e}"));
     let faces = gcs_core::solid::faces::cached(&sk,i).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(faces.paths().len(),read(DRILLED).faces.len());
+    assert_eq!(faces.paths().len(),read(DRILLED).faces().len());
 }
 
 /// **A model in inches holds a millimetre B-rep**: the given body's volume is in cubic inches,
@@ -279,7 +279,7 @@ fn what_a_given_body_cannot_be_is_refused() {
 #[test]
 fn a_given_body_is_held_to_its_measured_tolerances() {
     let mut b = read(DRILLED);
-    let v = b.vertices.iter().position(|v| gcs_core::space::norm(v.p) < 1e-9).expect("a corner at the origin");
+    let v = b.vertices().iter().position(|v| gcs_core::space::norm(v.p) < 1e-9).expect("a corner at the origin");
     b.vertices[v].p = [2e-4,0.,0.];
     b.vertices[v].tol = 5e-4;
     for e in b.edges.iter_mut().filter(|e| e.v.contains(&(v as u32))) { e.tol = 5e-4; }

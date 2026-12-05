@@ -370,7 +370,7 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelEr
             moving[li].get(source).ok_or_else(|| KernelError::failed("a drafted section's corner is not its profile's"))?.path(n,kappa,[*a,*b])
         };
         let mut s = ruled_by(start,end,Carry::Line {delta:scale(n,b-a)},Some(&rail))?;
-        let k = s.faces.len();
+        let k = s.faces().len();
         s.faces[k-2].name = if *a == h0 { "far".into() } else { PARTING.into() };
         s.faces[k-1].name = if *b == h1 { "near".into() } else { PARTING.into() };
         Ok(s)
@@ -385,7 +385,7 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelEr
 /// there, the faces they cap it with gone.
 fn parted(lo: &Brep,hi: &Brep,tol: f64) -> Result<Brep,KernelError> {
     let b = super::boolean::glued(lo,hi,tol).ok_or_else(|| KernelError::failed("a drafted prism's halves do not meet at its parting plane"))?;
-    if b.faces.iter().any(|f| f.name == PARTING) { return Err(KernelError::failed("a drafted prism's halves meet across more than its parting plane")) }
+    if b.faces().iter().any(|f| f.name == PARTING) { return Err(KernelError::failed("a drafted prism's halves meet across more than its parting plane")) }
     Ok(b)
 }
 

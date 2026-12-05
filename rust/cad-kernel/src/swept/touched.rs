@@ -256,7 +256,7 @@ fn kept_end(surf: &Surface,loops: &[(Vec<Side>,[f64;2])],name: &str,tol: f64) ->
     use crate::topo::{Coedge,EdgeCurve,Pcurve,reverse_loop};
     let mut out = Brep::default();
     let vertex = |out: &mut Brep,p: V| -> u32 {
-        match out.vertices.iter().position(|v| distance(v.p,p) <= tol) { Some(i) => i as u32,None => out.vertex(p) }
+        match out.vertices().iter().position(|v| distance(v.p,p) <= tol) { Some(i) => i as u32,None => out.vertex(p) }
     };
     for (sides,mid) in loops {
         // (the loop's area in parameters, read at eight places a side)
@@ -293,7 +293,7 @@ pub(super) fn entered(tool: &Brep,ring: &Ring,touched: &[(f64,f64,usize)],path: 
     let refused = |at: V| Unbuilt::Curved {at};
     let (t0,theta,k) = touched[0];
     let first = path.pose(t0)?.point(ring.meridian_point(theta,k));
-    let torus = match tool.faces.iter().map(|f| &f.surface).collect::<Vec<_>>()[..] {
+    let torus = match tool.faces().iter().map(|f| &f.surface).collect::<Vec<_>>()[..] {
         [Surface::Torus(f,big,small)] => Torus {f:*f,big:*big,small:*small},
         _ => return Err(refused(first)),
     };
@@ -507,7 +507,7 @@ pub(super) fn entered(tool: &Brep,ring: &Ring,touched: &[(f64,f64,usize)],path: 
     // there and the strip's, out to the equator's meridian, and beside it a wedge for each end
     // piece, between its own leaf's rim and its crossing — what the depth leaves of the end pose,
     // and nothing of the part beyond the meridian the strip leaves tangent to
-    let name = tool.faces[0].name.clone();
+    let name = tool.faces()[0].name.clone();
     let mut ends = Vec::new();
     for (e,end) in [a,b].into_iter().enumerate() {
         let pose = path.pose(end)?;
@@ -595,7 +595,7 @@ pub(super) fn entered(tool: &Brep,ring: &Ring,touched: &[(f64,f64,usize)],path: 
         ends.push(kept_end(&surf,&loops,&name,tol)?);
     }
     let ends: [Brep;2] = ends.try_into().map_err(|_| Unbuilt::failed("no end"))?;
-    let surface = |x: &Brep| x.faces[0].surface.clone();
+    let surface = |x: &Brep| x.faces()[0].surface.clone();
     let mut sheets = Vec::new();
     for (i,net) in nets.iter().enumerate() { sheets.push(sheet(net,["touched leaf 0","touched leaf 1","touched strip"][i])?) }
     for (_,_,net) in &pieces { sheets.push(sheet(net,"touched end piece")?) }

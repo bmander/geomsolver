@@ -346,7 +346,7 @@ fn main() {
     // and how many points of its mesh (at 0.003) another instant holds deeper than
     // the tolerance — a boundary point the sweep's definition puts inside it — and the deepest
     if args.iter().any(|a| a == "roads") {
-        let area = |s: &cad_kernel::topo::Brep| s.faces.iter().map(|f| cad_kernel::props::area(s,f)).sum::<f64>();
+        let area = |s: &cad_kernel::topo::Brep| s.faces().iter().map(|f| cad_kernel::props::area(s,f)).sum::<f64>();
         let [a,b] = roll;
         let covered = |s: &cad_kernel::topo::Brep| -> (usize,usize,f64) {
             let bar = std::env::var("ROADS_BAR").ok().and_then(|b| b.parse().ok()).unwrap_or(0.003);
@@ -375,7 +375,7 @@ fn main() {
         let clock = Instant::now();
         match cad_kernel::swept::closed::ring_entered(&tool,&path,roll,tol)
             .and_then(|e| cad_kernel::swept::closed::ring_from(&tool,&path,roll,tube_r/250.,tol,e)) {
-            Ok(s) => { let t = clock.elapsed(); println!("old road: {} faces, volume {:.10}, area {:.10}, in {t:?}, covered {:?}",s.faces.len(),
+            Ok(s) => { let t = clock.elapsed(); println!("old road: {} faces, volume {:.10}, area {:.10}, in {t:?}, covered {:?}",s.faces().len(),
                 cad_kernel::props::volume(&s),area(&s),covered(&s)) }
             Err(e) => println!("old road: refused in {:?}: {e:?}",clock.elapsed()),
         }
@@ -388,7 +388,7 @@ fn main() {
             if built.is_ok() { break }
         }
         match built {
-            Ok(s) => { let t = clock.elapsed(); println!("tube road: {} faces, volume {:.10}, area {:.10}, in {t:?}, covered {:?}",s.faces.len(),
+            Ok(s) => { let t = clock.elapsed(); println!("tube road: {} faces, volume {:.10}, area {:.10}, in {t:?}, covered {:?}",s.faces().len(),
                 cad_kernel::props::volume(&s),area(&s),covered(&s)) }
             Err(e) => println!("tube road: refused in {:?}: {e:?}",clock.elapsed()),
         }
@@ -397,7 +397,7 @@ fn main() {
     if args.iter().any(|a| a == "old") {
         let clock = Instant::now();
         match cad_kernel::swept::closed::ring(&tool,&path,roll,tube_r/250.,tol) {
-            Ok(s) => println!("the old road: {} faces, volume {:.10}, in {:?}",s.faces.len(),cad_kernel::props::volume(&s),clock.elapsed()),
+            Ok(s) => println!("the old road: {} faces, volume {:.10}, in {:?}",s.faces().len(),cad_kernel::props::volume(&s),clock.elapsed()),
             Err(e) => println!("the old road refused in {:?}: {e:?}",clock.elapsed()),
         }
         return
@@ -410,7 +410,7 @@ fn main() {
             let (tool,path) = bench::tumbling([3.,0.,2.],2.,0.22,0.7,45.,20.,0.7071,obs);
             let clock = Instant::now();
             let s = cad_kernel::swept::closed::ring(&tool,&path,roll,tube_r/250.,tol).unwrap();
-            println!("member {obs:+}: {} faces, volume {:.10}, in {:?}, check {:?}",s.faces.len(),cad_kernel::props::volume(&s),clock.elapsed(),s.check(tol).err());
+            println!("member {obs:+}: {} faces, volume {:.10}, in {:?}, check {:?}",s.faces().len(),cad_kernel::props::volume(&s),clock.elapsed(),s.check(tol).err());
             s
         };
         let (a,b) = (built(1.),built(-1.));
@@ -418,13 +418,13 @@ fn main() {
         // than the tolerance off its edge said with the edge's own gap)
         if std::env::var_os("PCURVES").is_some() {
             for (name,m) in [("A",&a),("B",&b)] {
-                for (fi,f) in m.faces.iter().enumerate() {
+                for (fi,f) in m.faces().iter().enumerate() {
                     for c in f.loops.iter().flatten() {
-                        let e = &m.edges[c.edge as usize];
+                        let e = &m.edges()[c.edge as usize];
                         let cad_kernel::topo::EdgeCurve::Curve(cv) = &e.curve else { continue };
                         let worst = (0..=64).map(|j| {
                             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/64.;
-                            (cad_kernel::util::space::distance(f.surface.point(c.pcurve.at(t,e,&f.surface,&m.vertices)),cv.point(t)),t)
+                            (cad_kernel::util::space::distance(f.surface.point(c.pcurve.at(t,e,&f.surface,m.vertices())),cv.point(t)),t)
                         }).fold((0.,0.),|x: (f64,f64),y| if y.0 > x.0 { y } else { x });
                         if worst.0 > tol { println!("  {name}{fi} ({}) edge {} over {:?}: {:.2e} off at t {:.4}, its gap {:.1e}",f.name,c.edge,e.t,worst.0,worst.1,e.tol) }
                     }
@@ -440,7 +440,7 @@ fn main() {
                 let p = [x[0],x[1],x[2]];
                 for (name,m) in [("A",&a),("B",&b)] {
                     let l = cad_kernel::query::Located::new(m,tol);
-                    for (fi,f) in m.faces.iter().enumerate() {
+                    for (fi,f) in m.faces().iter().enumerate() {
                         let uv = f.surface.inverse(p);
                         let d = cad_kernel::util::space::distance(f.surface.point(uv),p);
                         if d < 1e-2 { println!("  {p:?}: {name}{fi} ({}) {d:.2e} off at {uv:?}, {:?}",f.name,l.face_place(fi,f.surface.point(uv))) }
@@ -487,8 +487,8 @@ fn main() {
             let ij: Vec<usize> = fs.split(',').map(|x| x.parse().unwrap()).collect();
             let (la,lb) = (cad_kernel::query::Located::new(&a,tol),cad_kernel::query::Located::new(&b,tol));
             let raw = std::env::var_os("RAW").is_some();
-            let sa = if raw { a.faces[ij[0]].surface.clone() } else { la.read_surface(ij[0]).clone() };
-            let sb = if raw { b.faces[ij[1]].surface.clone() } else { lb.read_surface(ij[1]).clone() };
+            let sa = if raw { a.faces()[ij[0]].surface.clone() } else { la.read_surface(ij[0]).clone() };
+            let sb = if raw { b.faces()[ij[1]].surface.clone() } else { lb.read_surface(ij[1]).clone() };
             let ((alo,ahi),(blo,bhi)) = (la.face_box(ij[0]),lb.face_box(ij[1]));
             let lo: [f64;3] = std::array::from_fn(|k| alo[k].max(blo[k])-tol);
             let hi: [f64;3] = std::array::from_fn(|k| ahi[k].min(bhi[k])+tol);
@@ -516,7 +516,7 @@ fn main() {
                     let (ga,gb) = (sa.gradient(p),sb.gradient(p));
                     let raw = |s: &cad_kernel::geom::Surface| cad_kernel::util::space::distance(s.point(s.inverse(p)),p);
                     println!("  {p:?}: sine {:.2e}, off {:.1e} {:.1e}, off the whole nets {:.1e} {:.1e}",norm(cross(ga,gb))/(norm(ga)*norm(gb)),
-                        sa.implicit(p),sb.implicit(p),raw(&a.faces[ij[0]].surface),raw(&b.faces[ij[1]].surface));
+                        sa.implicit(p),sb.implicit(p),raw(&a.faces()[ij[0]].surface),raw(&b.faces()[ij[1]].surface));
                 }
             }
             return
@@ -537,7 +537,7 @@ fn main() {
                     let bar = (1e-4*s.size()).min(1e-3);
                     let m = cad_kernel::mesh::mesh(&s,bar,0.1).map(|m| m.tris.iter().map(|t| { let [a,b,c] = t.map(|i| m.pts[i as usize]);
                         (a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6. }).sum::<f64>());
-                    println!("{name}: {} faces, volume {v:.10}, check {:?}, in {:?}; mesh at {bar:e}: volume {m:?}",s.faces.len(),s.check(tol).err(),clock.elapsed()) }
+                    println!("{name}: {} faces, volume {v:.10}, check {:?}, in {:?}; mesh at {bar:e}: volume {m:?}",s.faces().len(),s.check(tol).err(),clock.elapsed()) }
                 Err(e) => { vs.push(f64::NAN); println!("{name}: refused in {:?}: {e}",clock.elapsed()) }
             }
         }
@@ -552,7 +552,7 @@ fn main() {
         match solid {
             Ok(s) => {
                 let took = clock.elapsed();
-                println!("built: {} faces, volume {:.10}, check {:?}, in {:?}; {covers} covers, {:?} a cover",s.faces.len(),
+                println!("built: {} faces, volume {:.10}, check {:?}, in {:?}; {covers} covers, {:?} a cover",s.faces().len(),
                     cad_kernel::props::volume(&s),s.check(tol).err(),took,took/covers.max(1) as u32);
                 // (`READS`: the bench's four reads after the build, each timed — the area face by
                 // face, `check` at the size's tolerance, the volume, the mesh at its bar)
@@ -561,12 +561,12 @@ fn main() {
                 if std::env::var_os("FLUXES").is_some() {
                     let fl = cad_kernel::props::fluxes(&s);
                     for lump in cad_kernel::step::written_lumps(&s) { for fi in lump.faces() {
-                        println!("  face {fi} ({}): volume {:.10}",s.faces[fi].name,fl[fi]/3.) } }
+                        println!("  face {fi} ({}): volume {:.10}",s.faces()[fi].name,fl[fi]/3.) } }
                 }
                 if std::env::var_os("READS").is_some() {
                     let c = Instant::now();
                     let mut area = 0.;
-                    for f in &s.faces { let (c,r) = (Instant::now(),cad_kernel::props::reads()); let a = cad_kernel::props::area(&s,f); area += a;
+                    for f in s.faces() { let (c,r) = (Instant::now(),cad_kernel::props::reads()); let a = cad_kernel::props::area(&s,f); area += a;
                         println!("  area of {} ({}): {a:.12} in {:?}, {} reads",f.name,f.surface.kind(),c.elapsed(),cad_kernel::props::reads()-r) }
                     println!("reads: area {area:.10} in {:?}",c.elapsed());
                     let c = Instant::now(); let ok = s.check(cad_kernel::geom::tolerance(s.size())).err();
@@ -621,7 +621,7 @@ fn main() {
                         if d < e.2 { (e.2,e.3,e.4) = (d,m.pts[i],t) }
                     }
                     println!("on the boundary, {} vertices read:",reads.len());
-                    for (f,(n,below,least,p,t)) in &by { println!("  face {f} ({}): {n} read, {below} below -10 tol, least {least:.3e} at {p:?} (instant {t:.6})",s.faces[*f as usize].name) }
+                    for (f,(n,below,least,p,t)) in &by { println!("  face {f} ({}): {n} read, {below} below -10 tol, least {least:.3e} at {p:?} (instant {t:.6})",s.faces()[*f as usize].name) }
                     if std::env::var_os("ON_LIST").is_some() {
                         for &(i,d,t) in &reads { if d < -10.*tol { println!("    {} {:?} {d:.3e} {t:.6}",face[i],m.pts[i]) } }
                     }
@@ -631,13 +631,13 @@ fn main() {
                     let exact = cad_kernel::props::fluxes(&s);
                     for bar in bars.split(',').map(|b| b.parse::<f64>().unwrap()) {
                         let m = cad_kernel::mesh::mesh(&s,bar,0.1).unwrap();
-                        let mut f = vec![0f64;s.faces.len()];
+                        let mut f = vec![0f64;s.faces().len()];
                         for (t,&k) in m.tris.iter().zip(&m.of) {
                             let [a,b,c] = t.map(|i| m.pts[i as usize]);
                             f[k as usize] += cad_kernel::util::space::dot(a,cad_kernel::util::space::cross(b,c));
                         }
                         println!("bar {bar:e}: mesh volume {:.10} ({} triangles, sag {:e})",f.iter().sum::<f64>()/6.,m.tris.len(),m.sag);
-                        for (k,(e,g)) in exact.iter().zip(&f).enumerate() { println!("  face {k} ({}): props {:.9} mesh {:.9} apart {:.3e}",s.faces[k].name,e/3.,g/6.,e/3.-g/6.) }
+                        for (k,(e,g)) in exact.iter().zip(&f).enumerate() { println!("  face {k} ({}): props {:.9} mesh {:.9} apart {:.3e}",s.faces()[k].name,e/3.,g/6.,e/3.-g/6.) }
                     }
                 }
                 // (`BOX=x,y,z,h,n`: n points on a grid over the cube of half-side h about x, the solid
@@ -715,7 +715,7 @@ fn main() {
                         }
                     }
                     println!("audit at δ {delta:e} over {} vertices:",m.pts.len());
-                    for (f,(i,o,p)) in &bad { if i+o > 0 { println!("  face {f} ({}): {i} in the solid, outside by the depth; {o} out of the solid, inside by the depth; e.g. {p:?}",s.faces[*f as usize].name) } }
+                    for (f,(i,o,p)) in &bad { if i+o > 0 { println!("  face {f} ({}): {i} in the solid, outside by the depth; {o} out of the solid, inside by the depth; e.g. {p:?}",s.faces()[*f as usize].name) } }
                 }
             }
             Err(e) => println!("refused in {:?} ({covers} covers): {e:?}",clock.elapsed()),

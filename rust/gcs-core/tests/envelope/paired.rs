@@ -105,7 +105,7 @@ impl Built {
             .unwrap_or_else(|why| panic!("teeth {teeth:?}: {why}"));
         let n = faces.paths().len();
         let meets = (0..n).flat_map(|a| (a+1..n).map(move |b| (a,b))).filter(|&(a,b)| !faces.edges_between(&[a],&[b]).is_empty()).collect();
-        let corners = (0..faces.brep().0.vertices.len() as u32).map(|v| faces.faces_at(v,&[])).collect();
+        let corners = (0..faces.brep().0.vertices().len() as u32).map(|v| faces.faces_at(v,&[])).collect();
         Built {paths:faces.paths().to_vec(),meets,corners}
     }
 }

@@ -66,7 +66,7 @@ fn in_circle(a: [f64;2],b: [f64;2],c: [f64;2],d: [f64;2]) -> bool {
 /// An edge's parameters, refined until each chord's middle is within `bar` of the curve and no
 /// chord turns more than `angular` (a closed edge in at least three pieces).
 fn edge_params(b: &Brep,e: usize,bar: f64,angular: f64) -> Vec<f64> {
-    let edge = &b.edges[e];
+    let edge = &b.edges()[e];
     let EdgeCurve::Curve(c) = &edge.curve else { return vec![edge.t[0],edge.t[1]] };
     let mut out = vec![edge.t[0]];
     // the first pieces: a closed edge in three; a family's rail at its pieces' joints (one inflection
@@ -460,7 +460,7 @@ fn off_at(p: V,a: V,b: V,c: V) -> f64 {
 /// corners are such a pair: they bound nothing (a circle's segment thinner than its arc's chord
 /// sags, the arc one chord, the very chord its line is).
 fn crossings(b: &Brep,fi: usize,samples: &[(Vec<f64>,Vec<u32>)],weld: f64) -> Vec<(usize,f64)> {
-    let f = &b.faces[fi];
+    let f = &b.faces()[fi];
     // every chord: its ends in the face's parameters and their points' ids, its edge and
     // parameters, its loop and place
     struct Chord { uv: [Uv;2],id: [u32;2],e: usize,t: [f64;2],l: usize,place: usize }
@@ -487,14 +487,14 @@ fn crossings(b: &Brep,fi: usize,samples: &[(Vec<f64>,Vec<u32>)],weld: f64) -> Ve
         // one end — are read as the polygon the mesh is given: there, two chords between the same
         // two corners
         let starts: Vec<Uv> = l.iter().map(|c| {
-            let (e,ts) = (&b.edges[c.edge as usize],&samples[c.edge as usize].0);
-            c.pcurve.at(if c.reversed { ts[ts.len()-1] } else { ts[0] },e,&f.surface,&b.vertices)
+            let (e,ts) = (&b.edges()[c.edge as usize],&samples[c.edge as usize].0);
+            c.pcurve.at(if c.reversed { ts[ts.len()-1] } else { ts[0] },e,&f.surface,b.vertices())
         }).collect();
         for (j,c) in l.iter().enumerate() {
             let e = c.edge as usize;
-            if matches!(b.edges[e].curve,EdgeCurve::Degenerate) { continue }
+            if matches!(b.edges()[e].curve,EdgeCurve::Degenerate) { continue }
             let (ts,ids) = &samples[e];
-            let at = |t: f64| c.pcurve.at(t,&b.edges[e],&f.surface,&b.vertices);
+            let at = |t: f64| c.pcurve.at(t,&b.edges()[e],&f.surface,b.vertices());
             let mut pairs: Vec<usize> = (1..ts.len()).collect();
             if c.reversed { pairs.reverse(); }
             // (the sample the use ends at: its last, or its first walked against)
@@ -589,9 +589,9 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     -> Result<(Mesh,Vec<Option<u32>>),KernelError> {
     let mut m = Mesh::default();
     let mut alias: Vec<Option<u32>> = Vec::new();
-    let vid: Vec<u32> = b.vertices.iter().map(|v| { m.pts.push(v.p); alias.push(None); (m.pts.len()-1) as u32 }).collect();
+    let vid: Vec<u32> = b.vertices().iter().map(|v| { m.pts.push(v.p); alias.push(None); (m.pts.len()-1) as u32 }).collect();
     let far_vertex = |v: usize| turned.and_then(|t| t.vertex[v]);
-    for v in 0..b.vertices.len() { if let Some(w) = far_vertex(v) { alias[vid[v] as usize] = Some(vid[w as usize]); } }
+    for v in 0..b.vertices().len() { if let Some(w) = far_vertex(v) { alias[vid[v] as usize] = Some(vid[w as usize]); } }
     let far_edge = |e: usize| turned.and_then(|t| t.edge[e]);
     // the least a parameter's scale is taken to be, where a surface's derivative vanishes, and
     // the nearest two points of a face are apart: of the boundary's size, read once — it bounds
@@ -599,22 +599,22 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // whole mesh (#993 stage 2)
     let least = 1e-9*(1.+b.size());
     // every edge's samples, once: parameters and point ids (a far edge's after the rest)
-    let mut samples: Vec<(Vec<f64>,Vec<u32>)> = vec![(Vec::new(),Vec::new());b.edges.len()];
-    for e in (0..b.edges.len()).filter(|&e| far_edge(e).is_none()) {
+    let mut samples: Vec<(Vec<f64>,Vec<u32>)> = vec![(Vec::new(),Vec::new());b.edges().len()];
+    for e in (0..b.edges().len()).filter(|&e| far_edge(e).is_none()) {
         let ts = edge_params(b,e,bar,angular);
-        let edge = &b.edges[e];
+        let edge = &b.edges()[e];
         let ids = ts.iter().enumerate().map(|(k,&t)| {
             if k == 0 { vid[edge.v[0] as usize] }
             else if k == ts.len()-1 { vid[edge.v[1] as usize] }
             else if matches!(edge.curve,EdgeCurve::Degenerate) { vid[edge.v[0] as usize] }
-            else { m.pts.push(edge.point(t,&b.vertices)); alias.push(None); (m.pts.len()-1) as u32 }
+            else { m.pts.push(edge.point(t,b.vertices())); alias.push(None); (m.pts.len()-1) as u32 }
         }).collect();
         samples[e] = (ts,ids);
     }
     if let Some(tn) = turned {
-        for e in 0..b.edges.len() {
+        for e in 0..b.edges().len() {
             let Some((near,same)) = far_edge(e) else { continue };
-            let edge = &b.edges[e];
+            let edge = &b.edges()[e];
             let EdgeCurve::Curve(curve) = &edge.curve else { return Err(KernelError::failed("a far side's degenerate edge")) };
             let (_,nids) = samples[near as usize].clone();
             let mut order: Vec<u32> = nids;
@@ -640,14 +640,14 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // patterned sector's faces are left as they are)
     if turned.is_none() {
         for _ in 0..16 {
-            let found: Vec<(usize,f64)> = crate::util::par::indices(b.faces.len(),|fi| if kept(fi) { crossings(b,fi,&samples,least) } else { Vec::new() })
+            let found: Vec<(usize,f64)> = crate::util::par::indices(b.faces().len(),|fi| if kept(fi) { crossings(b,fi,&samples,least) } else { Vec::new() })
                 .into_iter().flatten().collect();
             if found.is_empty() { break }
             for (e,t) in found {
                 let (ts,ids) = &mut samples[e];
                 let k = ts.partition_point(|&x| x < t);
                 if k == 0 || k >= ts.len() || ts[k] == t { continue }
-                m.pts.push(b.edges[e].point(t,&b.vertices)); alias.push(None);
+                m.pts.push(b.edges()[e].point(t,b.vertices())); alias.push(None);
                 ts.insert(k,t); ids.insert(k,(m.pts.len()-1) as u32);
             }
         }
@@ -663,9 +663,9 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // chords there halved, and every face is meshed again, a few times at most
     let mut rounds = 0;
     let faces = loop {
-    let faces = crate::util::par::indices(b.faces.len(),|fi| -> Result<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>),KernelError> {
+    let faces = crate::util::par::indices(b.faces().len(),|fi| -> Result<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>),KernelError> {
         if !kept(fi) { return Ok((Vec::new(),Vec::new(),0.,0,Vec::new())) }
-        let f = &b.faces[fi];
+        let f = &b.faces()[fi];
         // the loops' corners: their places in the face's scaled, oriented parameters and their ids
         let mut pts: Vec<[f64;2]> = Vec::new();
         let mut uvs: Vec<Uv> = Vec::new();
@@ -677,9 +677,9 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
         for l in &f.loops {
             let mut run = Vec::new();
             for c in l {
-                let e = &b.edges[c.edge as usize];
+                let e = &b.edges()[c.edge as usize];
                 let (ts,is) = &samples[c.edge as usize];
-                let mut these: Vec<(Uv,u32)> = ts.iter().zip(is).map(|(&t,&i)| (c.pcurve.at(t,e,&f.surface,&b.vertices),i)).collect();
+                let mut these: Vec<(Uv,u32)> = ts.iter().zip(is).map(|(&t,&i)| (c.pcurve.at(t,e,&f.surface,b.vertices()),i)).collect();
                 for (k,&i) in is.iter().enumerate() { on_edges.entry(i).or_default().push((c.edge as usize,k)); }
                 if c.reversed { these.reverse(); }
                 run.extend_from_slice(&these[..these.len()-1]);
@@ -757,7 +757,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
                 } }
                 if found == 0 { eprintln!("mesh: face {fi}: no two sides cross") }
                 for l in &f.loops { for c in l {
-                    let e = &b.edges[c.edge as usize];
+                    let e = &b.edges()[c.edge as usize];
                     eprintln!("mesh:   edge {} ({}) reversed {} vertices {:?} over {:?}",c.edge,match &e.curve { super::topo::EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" },c.reversed,e.v,e.t);
                 } }
             }
@@ -962,7 +962,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
         let (ts,ids) = &mut samples[e];
         let k = ts.partition_point(|&x| x < t);
         if k == 0 || k >= ts.len() || ts[k] == t { continue }
-        m.pts.push(b.edges[e].point(t,&b.vertices)); alias.push(None);
+        m.pts.push(b.edges()[e].point(t,b.vertices())); alias.push(None);
         ts.insert(k,t); ids.insert(k,(m.pts.len()-1) as u32);
     }
     };

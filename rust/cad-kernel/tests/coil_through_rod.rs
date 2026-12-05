@@ -35,7 +35,7 @@ fn coil() -> Brep { screwed(&disc([7.,0.,0.75],[0.,1.,0.],0.5),[0.;3],[0.,0.,1.]
 fn rod() -> Brep { prism(&disc([2.5,-6.5,0.5],unit([-1.,2.5,1.]),2.),0.,15.).unwrap() }
 
 /// The carried sheets of a solid: its faces' `Blend`s.
-fn sheets(b: &Brep) -> Vec<Surface> { b.faces.iter().map(|f| f.surface.clone()).filter(|s| matches!(s,Surface::Blend(..))).collect() }
+fn sheets(b: &Brep) -> Vec<Surface> { b.faces().iter().map(|f| f.surface.clone()).filter(|s| matches!(s,Surface::Blend(..))).collect() }
 
 /// `derivative_bounds` over the strip `[v0, v1]` holds `S_u`, `S_v` (from `d1`) and the second
 /// derivatives (central differences of `d1`, to their own rounding) at a grid of points of it.
@@ -97,7 +97,7 @@ fn a_carried_sections_derivatives_keep_within_their_bounds() {
 fn the_search_walks_a_coils_tube() {
     let (c,r) = (coil(),rod());
     let tube = sheets(&c).into_iter().next().unwrap();
-    let wall = r.faces.iter().map(|f| f.surface.clone()).find(|s| matches!(s,Surface::Cylinder(..))).unwrap();
+    let wall = r.faces().iter().map(|f| f.surface.clone()).find(|s| matches!(s,Surface::Cylinder(..))).unwrap();
     let (lo,hi) = ([-10.;3],[10.;3]);
     let tol = 1e-9;
     let mut known = Vec::new();
@@ -127,7 +127,7 @@ fn a_coil_united_with_a_leaning_rod() {
     let union = run(&a,&b,Op::Union);
     let v = volume(&union);
     assert!((v-255.25976710721136).abs() <= 1e-8*v,"{v}");
-    let s: f64 = union.faces.iter().map(|f| area(&union,f)).sum();
+    let s: f64 = union.faces().iter().map(|f| area(&union,f)).sum();
     assert!((s-477.0248206533736).abs() <= 1e-8*s,"{s}");
     let common = volume(&run(&a,&b,Op::Common));
     assert!((v+common-va-vb).abs() <= 1e-9*v,"union {v} and common {common} against {}",va+vb);

@@ -40,10 +40,10 @@ fn a_spring_is_a_ball_carried_along_a_helix() {
     let length = 2.0 * (TAU * 12.0f64).hypot(8.0);
     close(props::volume(&b), tube(2.0, length));
     // its faces are the tube and the two half balls, each the ball's face that made it
-    let kinds: Vec<_> = b.faces.iter().map(|f| f.surface.kind()).collect();
+    let kinds: Vec<_> = b.faces().iter().map(|f| f.surface.kind()).collect();
     assert_eq!(kinds.iter().filter(|k| **k == "sphere").count(), 2, "{kinds:?}");
-    assert!(b.faces.iter().all(|f| gcs_core::brep::recipe::named_parts(&f.name).1 == "meridian"),
-            "{:?}", b.faces.iter().map(|f| &f.name).collect::<Vec<_>>());
+    assert!(b.faces().iter().all(|f| gcs_core::brep::recipe::named_parts(&f.name).1 == "meridian"),
+            "{:?}", b.faces().iter().map(|f| &f.name).collect::<Vec<_>>());
 }
 
 /// `solid_generating_sweep.sv`'s `removal.body`: a ball of 1 three from the spindle, turned from

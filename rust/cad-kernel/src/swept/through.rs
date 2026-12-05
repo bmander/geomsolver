@@ -134,7 +134,7 @@ pub fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol
         Ok(p) => p,
         Err(why) => return Some(Err(why)),
     };
-    if prisms.faces.is_empty() { return Some(Ok(blank.clone())) }
+    if prisms.faces().is_empty() { return Some(Ok(blank.clone())) }
     Some(crate::boolean::combined(blank,&prisms,crate::boolean::Op::Cut,tol)
         .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the shadow's prism cut from the blank: {e}")))))
 }
@@ -201,25 +201,25 @@ fn shadow(tool: &Brep,screw: &Screw,g: &Frame,bar: f64,tol: f64) -> Result<Vec<P
     // tool chord by chord: its curve is fitted through points settled on it, within the tolerance,
     // `piece_curve`), the faces read one after another and each over the cores, and the edges that
     // may bound the shadow — read first, as an edge of a curve not carried refuses the road
-    let contacts: Vec<Contact> = (0..tool.faces.len())
+    let contacts: Vec<Contact> = (0..tool.faces().len())
         .map(|fi| super::contacts::face_contact_within(tool,&located,fi,&twist,tol,CELLS,(1e-4*size).max(tol))).collect();
     let whole: Vec<bool> = contacts.iter().map(|c| matches!(c,Contact::Whole)).collect();
     let sharp: std::collections::BTreeSet<usize> = super::contacts::sharp_edges(tool).map_err(|at| Unbuilt::Curved {at})?.into_iter().map(|(e,_)| e).collect();
     let uses = tool.uses();
     let flat = |p: V| { let l = g.local(p); [l[0],l[1]] };
     let mut cands: Vec<Plan> = Vec::new();
-    for (ei,e) in tool.edges.iter().enumerate() {
+    for (ei,e) in tool.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
         if !sharp.contains(&ei) && !uses[ei].iter().any(|u| whole[u.0]) { continue }
         match curve {
             Curve::Line {..} => {
-                let (a,b) = (flat(e.point(e.t[0],&tool.vertices)),flat(e.point(e.t[1],&tool.vertices)));
+                let (a,b) = (flat(e.point(e.t[0],tool.vertices())),flat(e.point(e.t[1],tool.vertices())));
                 // (a line along the slide is a point of the plane, bounding nothing)
                 if dist(a,b) > 1e-9*(1.+size) { cands.push(Plan::Segment {a,b}) }
             }
             &Curve::Circle(f,r) if r > 0. => cands.push(Plan::carried(&crate::nurbs::arc(&f,r,e.t),g)),
             Curve::BSpline(s) => cands.push(Plan::carried(&s.segment(e.t),g)),
-            _ => return Err(Unbuilt::Curved {at:e.point(0.5*(e.t[0]+e.t[1]),&tool.vertices)}),
+            _ => return Err(Unbuilt::Curved {at:e.point(0.5*(e.t[0]+e.t[1]),tool.vertices())}),
         }
     }
     let pieces: Vec<super::contacts::Piece> = contacts.into_iter().flat_map(|c| match c { Contact::Pieces(p) => p,Contact::Whole => Vec::new() })

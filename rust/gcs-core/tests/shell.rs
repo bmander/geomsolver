@@ -287,7 +287,7 @@ fn a_shell_not_built_says_why_before_it_is_drawn() {
 fn a_shells_faces_are_named_for_the_faces_they_line() {
     let e = solved(&format!("{BLOCKS}block.north shell(t: 2mm) block\nshell(t: 2mm) step\n"));
     let names = |n: &str| -> Vec<String> {
-        e.sketch.exact_solid(ent(&e, n).i()).unwrap().brep.faces.iter().map(|f| f.name.clone()).collect()
+        e.sketch.exact_solid(ent(&e, n).i()).unwrap().brep.faces().iter().map(|f| f.name.clone()).collect()
     };
     let block = names("block");
     for face in ["block.north", "block.south", ".cavity.south", ".cavity.far"] {

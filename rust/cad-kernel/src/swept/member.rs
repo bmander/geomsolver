@@ -73,7 +73,7 @@ impl Solid {
         // only, `mesh_sag`: what a line read on the mesh is held to)
         let exact = exactly(b,&m.pts).map(|faces| (faces,scale));
         let mesh_sag = {
-            let off = |f: usize,x: V| b.faces[f].surface.implicit(x).abs();
+            let off = |f: usize,x: V| b.faces()[f].surface.implicit(x).abs();
             // (spread over the cores: a free-form face's implicit is a search, and a fine mesh has
             // tens of thousands of triangles — read in runs of `RUN` neighbours, each run one item,
             // so a search starts warm from the foot found beside it (`util::warm`, forgotten at
@@ -244,10 +244,10 @@ impl Solid {
 fn exactly(b: &Brep,boundary: &[V]) -> Option<Vec<(crate::geom::Surface,f64)>> {
     use crate::geom::Surface;
     let mut faces: Vec<(Surface,f64)> = Vec::new();
-    for f in &b.faces {
+    for f in b.faces() {
         if !matches!(f.surface,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) { return None }
         // the sign that reads the face's outward side positive, at a point of the face
-        let p = f.loops.iter().flatten().next().map(|c| { let e = &b.edges[c.edge as usize]; e.point(0.5*(e.t[0]+e.t[1]),&b.vertices) })?;
+        let p = f.loops.iter().flatten().next().map(|c| { let e = &b.edges()[c.edge as usize]; e.point(0.5*(e.t[0]+e.t[1]),b.vertices()) })?;
         let n = f.outward(p)?;
         let g = f.surface.gradient(p);
         let sign = if crate::util::space::dot(n,g) < 0. { -1. } else { 1. };

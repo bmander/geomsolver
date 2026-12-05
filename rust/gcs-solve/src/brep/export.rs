@@ -46,7 +46,7 @@ impl Exact {
 /// no face is refused as empty (`emptied`), however it was built, so no file is written of it.
 pub fn exact(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,tolerance: Option<Tolerance>,say: &Say) -> Result<Exact,ExportRefusal> {
     let built = build(sk,body,admitted,tolerance,say)?;
-    if built.solid.faces.is_empty() {
+    if built.solid.faces().is_empty() {
         return Err(match &built.emptied { Some(why) => empty(&sk.solid_name(body),why),None => emptied(sk,body) })
     }
     Ok(built)
@@ -89,9 +89,9 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         let Some(b) = bound else { return Ok((*built).clone()) };
         let mm = cad::millimetres(sk);
         let mut placed = built.moved(&super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|k| k*mm)});
-        for f in &mut placed.solid.faces {
-            if let Some(rest) = f.name.strip_prefix(b.from.as_str()) { f.name = format!("{}{rest}",b.to); }
-        }
+        placed.solid.rename_faces(|_,name| {
+            if let Some(rest) = name.strip_prefix(b.from.as_str()) { *name = format!("{}{rest}",b.to); }
+        });
         (say.stage)(&format!("`{}` is `{}` placed: one build of their binding",sk.solid_name(body),sk.solid_name(rep)));
         return Ok(placed)
     }
@@ -121,12 +121,12 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,mirrored:
         };
         return Ok(match super::sweep::build(sk,body,&recipe,admission,tolerance,say)? {
             super::sweep::Built::Sector {sector,pattern} => {
-                (say.stage)(&format!("the solid by the Rust kernel: {} sectors, {} faces, {} edges",sector.count,pattern.solid.faces.len(),
-                    pattern.solid.edges.len()));
+                (say.stage)(&format!("the solid by the Rust kernel: {} sectors, {} faces, {} edges",sector.count,pattern.solid.faces().len(),
+                    pattern.solid.edges().len()));
                 Exact {solid:pattern.solid.clone(),pattern:Some(pattern),indexed:Some((sector.origin,sector.axis,sector.count)),swept:true,emptied:None}
             }
             super::sweep::Built::Whole(solid) => {
-                (say.stage)(&format!("the solid by the Rust kernel: {} faces, {} edges",solid.faces.len(),solid.edges.len()));
+                (say.stage)(&format!("the solid by the Rust kernel: {} faces, {} edges",solid.faces().len(),solid.edges().len()));
                 Exact {solid,pattern:None,indexed:None,swept:true,emptied:None}
             }
         })
@@ -167,7 +167,7 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,mirrored:
             walls touch there without an edge between them): no manifold file describes it",p[0],p[1],p[2])))
     }
     (say.stage)(&format!("built the solid by the Rust kernel: {:.6} mm³, {} faces, {} edges ({:?})",super::props::volume(&solid),
-        solid.faces.len(),solid.edges.len(),started.elapsed()));
+        solid.faces().len(),solid.edges().len(),started.elapsed()));
     Ok(Exact {solid,pattern:None,indexed:None,swept:false,emptied:None})
 }
 
@@ -247,7 +247,7 @@ fn compose(sk: &Sketch,body: usize,tolerance: Option<Tolerance>,say: &Say) -> Re
     let started = crate::clock::Instant::now();
     let (built,emptied) = combine(sk,body,&mut |o| if cad::contains_sweep(sk,o) { Ok(exact(sk,o,None,tolerance,say)?.solid) } else { built_static(sk,o) })?;
     (say.stage)(&format!("`{}` built from its swept material by this kernel: {:.6} mm³, {} faces ({:?})",sk.solid_name(body),
-        super::props::volume(&built),built.faces.len(),started.elapsed()));
+        super::props::volume(&built),built.faces().len(),started.elapsed()));
     (say.mark)(Stage::Fuse);
     Ok(Exact {solid:built,pattern:None,indexed:None,swept:true,emptied})
 }
@@ -268,7 +268,7 @@ fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,Ex
     let solid = &sk.solids[body];
     let crate::model::SolidDef::Body {stock,on,through,bound} = &solid.def else { unreachable!("a composed solid is a body") };
     let mut built = part(*stock as usize)?;
-    if built.faces.is_empty() {
+    if built.faces().is_empty() {
         return Ok((built,Some(format!("its stock `{}` holds no material",sk.solid_name(*stock as usize)))))
     }
     for (operands,op,word) in [(on,Op::Union,"union"),(through,Op::Cut,"cut"),(bound,Op::Common,"common")] {
@@ -279,7 +279,7 @@ fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,Ex
             built = super::boolean::combined_written(&built,None,&operand,op,0.).map(|(b,_)| b)
                 .map_err(|e| ExportRefusal::at(Stage::Fuse,format!("`{}`: {word} `{name}`: {e}",sk.solid_name(body))))?;
             // the statement that left nothing, named as the document writes it (#617)
-            if built.faces.is_empty() {
+            if built.faces().is_empty() {
                 return Ok((built,Some(format!("`{name} {word} {}` leaves no material",sk.solid_name(body)))))
             }
         }
@@ -471,7 +471,7 @@ pub fn stl(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<Tolerance>,sa
     if let Err(e) = crate::mesh::stl_shells(&bytes) {
         let flat = crate::mesh::flat_triangles(&bytes).at(Stage::Stl)?;
         if flat.is_empty() { return Err(ExportRefusal::at(Stage::Stl,e)) }
-        let faces = exact.pattern.as_ref().map_or(&exact.solid.faces,|p| &p.sector().faces);
+        let faces = exact.pattern.as_ref().map_or(exact.solid.faces(),|p| p.sector().faces());
         return Err(flattened(&m,faces,&flat,&sk.solid_name(body),bar,cad::millimetres(sk)))
     }
     (say.stage)(&format!("the STL output: {} triangles, sagging {:.3} µm at most and moved {:.3} µm at most by float32, against \
@@ -580,7 +580,7 @@ fn said_slivers(sk: &Sketch,body: usize,b: &Brep,at: [f64;3],tolerance: Option<T
     let bar = tolerance.unwrap_or(Tolerance::FABRICATION).millimetres;
     let found = super::sliver::slivers(b,bar);
     let first = found.first()?;
-    let name = |f: usize| face_name(&b.faces,f as u32);
+    let name = |f: usize| face_name(b.faces(),f as u32);
     // (each name once: the faces of a body a file gives are all said alike, by the body)
     let names = |of: &[usize]| {
         let mut said: Vec<String> = Vec::new();
@@ -935,7 +935,7 @@ impl Build {
                 if let Some(m) = &self.moved { built = built.moved(m); }
                 if !self.part { State::Mesh(built) } else {
                     let solid = built.into_solid();
-                    if solid.faces.is_empty() { return Err(emptied(sk,body)) }
+                    if solid.faces().is_empty() { return Err(emptied(sk,body)) }
                     State::Built(solid)
                 }
             }
@@ -1098,9 +1098,9 @@ fn display(sk: &Sketch,built: &super::sweep::Built,reads: Vec<f64>) -> Result<Di
     // (a pattern's volume is its sector's times its copies, which are turns of it: measured whole,
     // a gear's 291 faces took seconds where its sector's 11 take a few hundredths)
     let (m,faces,volume) = match built {
-        super::sweep::Built::Sector {sector,pattern} => (pattern.mesh(bar,DISPLAY_ANGULAR).at(Stage::Mesh)?,&pattern.sector().faces,
+        super::sweep::Built::Sector {sector,pattern} => (pattern.mesh(bar,DISPLAY_ANGULAR).at(Stage::Mesh)?,pattern.sector().faces(),
             super::props::volume(&sector.piece)*sector.count as f64),
-        super::sweep::Built::Whole(solid) => (super::mesh::mesh(solid,bar,DISPLAY_ANGULAR).at(Stage::Mesh)?,&solid.faces,
+        super::sweep::Built::Whole(solid) => (super::mesh::mesh(solid,bar,DISPLAY_ANGULAR).at(Stage::Mesh)?,solid.faces(),
             super::props::volume(solid)),
     };
     // where a face's normal points at `p` (mm) on the copy triangle `t` is of: a pattern's turned

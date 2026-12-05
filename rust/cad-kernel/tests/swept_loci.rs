@@ -178,7 +178,7 @@ fn stretches(a: f64,b: f64) -> [(cad_kernel::topo::Brep,cad_kernel::geom::Surfac
     [[0.,a],[a,b]].map(|[from,to]| {
         let (c,m) = at(from);
         let solid = screwed(&disc(c,m,r),[0.;3],[0.,0.,1.],to-from,k*(to-from)).unwrap();
-        let sheet = solid.faces.iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
+        let sheet = solid.faces().iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
         (solid,sheet)
     })
 }
@@ -231,13 +231,13 @@ fn two_stretches_of_one_pipe_meet_round_their_circle_and_along_helices() {
 fn a_point_past_a_patchs_rim_is_in_none_of_its_face() {
     use cad_kernel::query::{Located,Place};
     let [(first,_),(second,_)] = stretches(0.75*TAU,1.5*TAU);
-    let fi = first.faces.iter().position(|f| f.surface.kind() == "blend").unwrap();
-    let si = second.faces.iter().position(|f| f.surface.kind() == "blend").unwrap();
-    let cad_kernel::geom::Surface::Blend(_,blend) = &second.faces[si].surface else { unreachable!() };
+    let fi = first.faces().iter().position(|f| f.surface.kind() == "blend").unwrap();
+    let si = second.faces().iter().position(|f| f.surface.kind() == "blend").unwrap();
+    let cad_kernel::geom::Surface::Blend(_,blend) = &second.faces()[si].surface else { unreachable!() };
     // the second's points all round, from a hundred-thousandth to a thousandth of a radian of turn
     // on from where it starts, beside the first's end circle
     let span = 0.75*TAU;
-    let cad_kernel::geom::Surface::Blend(_,earlier) = &first.faces[fi].surface else { unreachable!() };
+    let cad_kernel::geom::Surface::Blend(_,earlier) = &first.faces()[fi].surface else { unreachable!() };
     let (a,b) = (Located::new(&first,1e-6),Located::new(&second,1e-6));
     for i in 0..64 {
         for past in [1e-5,1e-4,1e-3] {

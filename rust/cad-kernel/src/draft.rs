@@ -66,8 +66,8 @@ pub struct Draft {
 pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Brep,KernelError> {
     let turned: BTreeSet<usize> = faces.iter().copied().collect();
     if turned.is_empty() || draft.angle == 0. { return Ok(solid.clone()) }
-    if let Some(&f) = turned.iter().find(|&&f| f >= solid.faces.len()) {
-        return Err(KernelError::failed(format!("there is no face {f} to draft: the solid has {}",solid.faces.len())))
+    if let Some(&f) = turned.iter().find(|&&f| f >= solid.faces().len()) {
+        return Err(KernelError::failed(format!("there is no face {f} to draft: the solid has {}",solid.faces().len())))
     }
     if !(draft.angle.abs() < std::f64::consts::FRAC_PI_2) {
         return Err(KernelError::failed(format!("a draft of {:.4}° leans a face as far as the pull's square or past it",draft.angle.to_degrees())))
@@ -76,14 +76,14 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
     let pull = unit(draft.pull);
     // the faces drafted, a class for each surface they lie on, and each face's class
     let drafted_classes = surface_classes(solid,&turned,tol);
-    let mut class_of: Vec<Option<usize>> = vec![None;solid.faces.len()];
+    let mut class_of: Vec<Option<usize>> = vec![None;solid.faces().len()];
     for (i,c) in drafted_classes.iter().enumerate() { for &f in c { class_of[f] = Some(i) } }
     // each class's drafted surfaces, a **lean** each: one, or, parted, one for each side of the
     // neutral plane (past it along the pull, `Some(true)`) — its class, its side, its surface
     let halves: &[Option<bool>] = if draft.parted { &[Some(true),Some(false)] } else { &[None] };
     let mut leans: Vec<(usize,Option<bool>,Surface)> = Vec::new();
     for (i,c) in drafted_classes.iter().enumerate() {
-        let face = &solid.faces[c[0]];
+        let face = &solid.faces()[c[0]];
         for &half in halves {
             let pulled = if half == Some(false) { scale(pull,-1.) } else { pull };
             let s = leaned(&face.surface,face.reversed,pulled,draft.neutral,draft.angle)
@@ -107,7 +107,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
     let mut sheets: Vec<Brep> = Vec::new();
     for (i,_,s) in &leans {
         let c = &drafted_classes[*i];
-        let face = &solid.faces[c[0]];
+        let face = &solid.faces()[c[0]];
         // the drafted surface's parameters where the face's own points stand on it
         let own: Vec<[[f64;2];2]> = c.iter().map(|&f| {
             let [u,v] = face_parameters(solid,f);
@@ -141,13 +141,13 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
     // which side of the neutral plane a point stands on: past it along the pull or not, or on it
     let past = |p: V| { let h = dot(sub(p,draft.neutral),pull); (h.abs() > tol).then_some(h > 0.) };
     // each lean's class's face (what it was) and the sign its outward normal reads its surface by
-    let out = |i: usize| if solid.faces[drafted_classes[i][0]].reversed { -1. } else { 1. };
+    let out = |i: usize| if solid.faces()[drafted_classes[i][0]].reversed { -1. } else { 1. };
     // which side of lean l's wedge a point stands in: into the material (`Some(true)`), out of it
     // (`Some(false)`), or neither (or on the other side of the neutral plane from a half's)
     let side = |l: usize,p: V| -> Option<bool> {
         let (i,half,ref s) = leans[l];
         if half.is_some() && past(p) != half { return None }
-        let (was,is) = (solid.faces[drafted_classes[i][0]].surface.implicit(p)*out(i),s.implicit(p)*out(i));
+        let (was,is) = (solid.faces()[drafted_classes[i][0]].surface.implicit(p)*out(i),s.implicit(p)*out(i));
         if was < 0. && is > 0. { Some(true) } else if was > 0. && is < 0. { Some(false) } else { None }
     };
     // a piece's point: the one the arrangement placed it by
@@ -180,7 +180,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
                     if d == c || seen.contains(&d) || side(l,point(f)?) != Some(into) { continue }
                     if d == 0 {
                         return Err(KernelError::failed(format!("{} drafted sweeps a wedge nothing closes: the faces round it, run on, do not bound it",
-                            named(&solid.faces[drafted_classes[*i][0]]))))
+                            named(&solid.faces()[drafted_classes[*i][0]]))))
                     }
                     seen.insert(d);
                     todo.push((d,into));
@@ -198,7 +198,7 @@ pub fn drafted(solid: &Brep,faces: &[usize],draft: &Draft,tol: f64) -> Result<Br
             let [a,b] = complex.sides(f)?;
             if keep[a] != keep[b] {
                 return Err(KernelError::failed(format!("{} drafted is left standing: the wedge it sweeps is not bounded by the faces round it",
-                    named(&solid.faces[drafted_classes[i][0]]))))
+                    named(&solid.faces()[drafted_classes[i][0]]))))
             }
         }
     }

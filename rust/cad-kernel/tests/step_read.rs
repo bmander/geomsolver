@@ -66,7 +66,7 @@ fn solids() -> Vec<(&'static str, Brep, f64)> {
     ]
 }
 
-fn total_area(b: &Brep) -> f64 { b.faces.iter().map(|f| area(b, f)).sum() }
+fn total_area(b: &Brep) -> f64 { b.faces().iter().map(|f| area(b, f)).sum() }
 
 fn close(what: &str, a: f64, b: f64, rel: f64) {
     assert!((a - b).abs() <= rel * b.abs().max(1.), "{what}: {a} read, {b} built ({:e})", (a - b) / b.abs().max(1.));
@@ -92,7 +92,7 @@ fn every_solid_the_kernel_writes_reads_back_to_itself() {
         assert_eq!(given.len(), 1, "{name}");
         let g = &given[0];
         let r = &g.brep;
-        assert_eq!(g.faces.len(), r.faces.len(), "{name}");
+        assert_eq!(g.faces.len(), r.faces().len(), "{name}");
         let (written, got) = (Solid::of(&b), Solid::of(r));
         assert_eq!((got.edges, got.vertices, got.faces.len()), (written.edges, written.vertices, written.faces.len()), "{name}: counts");
         for (k, (x, y)) in got.faces.iter().zip(&written.faces).enumerate() {
@@ -101,15 +101,15 @@ fn every_solid_the_kernel_writes_reads_back_to_itself() {
             for (p, q) in x.numbers.iter().zip(&y.numbers) { close(&format!("{name}: face {k}'s numbers"), *p, *q, 1e-12); }
         }
         // each edge on a curve of the kind written, on one of the solid's edges
-        let mut kinds: Vec<&str> = r.edges.iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
-        let mut built: Vec<&str> = b.edges.iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
+        let mut kinds: Vec<&str> = r.edges().iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
+        let mut built: Vec<&str> = b.edges().iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
         kinds.sort();
         built.sort();
         assert_eq!(kinds, built, "{name}: the edges' curves");
-        for e in &r.edges {
+        for e in r.edges() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
             let m = c.point(0.5 * (e.t[0] + e.t[1]));
-            let off = b.edges.iter().filter_map(|o| match &o.curve { EdgeCurve::Curve(oc) => Some(oc), _ => None })
+            let off = b.edges().iter().filter_map(|o| match &o.curve { EdgeCurve::Curve(oc) => Some(oc), _ => None })
                 .map(|oc| cad_kernel::util::space::distance(oc.point(oc.inverse(m)), m)).fold(f64::INFINITY, f64::min);
             assert!(off <= 1e-6, "{name}: an edge's middle {m:?} is {off:e} off the solid's edges");
         }
@@ -211,7 +211,7 @@ fn a_cap_written_with_no_seam_reads_to_its_closed_form() {
     close("the cap's volume", volume(b), std::f64::consts::PI * h * h * (3. * r - h) / 3., 1e-9);
     close("the cap's area", total_area(b), std::f64::consts::PI * (2. * r * h + 16.), 1e-9);
     // the seam and the pole it laid named by no entity of the file's
-    assert_eq!(given[0].edges.iter().filter(|&&e| e == 0).count(), b.edges.len() - 1);
+    assert_eq!(given[0].edges.iter().filter(|&&e| e == 0).count(), b.edges().len() - 1);
 }
 
 /// A cylinder of radius 5 from `z = 0` to `3` written as Parasolid-family writers write it: its
@@ -368,7 +368,7 @@ fn the_value_a_use_arrives_at_a_pole_along_weighs_nothing() {
     let mut jumps = 0;
     for f in &mut moved.faces {
         for c in f.loops.iter_mut().flatten() {
-            if !matches!(b.edges[c.edge as usize].curve, EdgeCurve::Degenerate) { continue }
+            if !matches!(b.edges()[c.edge as usize].curve, EdgeCurve::Degenerate) { continue }
             let Pcurve::Line { a, b: z } = c.pcurve else { continue };
             let k = if (a[0] - z[0]).abs() > (a[1] - z[1]).abs() { 0 } else { 1 };
             let mut z = z;

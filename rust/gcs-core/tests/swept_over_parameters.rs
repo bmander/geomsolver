@@ -122,14 +122,14 @@ fn the_epics_helix_stands_where_its_value_puts_it() {
     let b = brep(&e, "thread");
     let v = gcs_core::brep::props::volume(&b);
     assert!((v - 240.0 * PI).abs() <= 1e-9 * 240.0 * PI, "{v} against 240π");
-    let walls: Vec<&str> = b.faces.iter()
+    let walls: Vec<&str> = b.faces().iter()
         .filter(|f| !f.name.ends_with(".start") && !f.name.ends_with(".end"))
         .map(|f| f.surface.kind()).collect();
     assert!(!walls.is_empty() && walls.iter().all(|&k| k == "blend"), "{walls:?}");
     let station = brep(&determined(STATION), "thread");
-    assert_eq!(b.vertices.len(), station.vertices.len());
-    for v in &b.vertices {
-        let found = station.vertices.iter().any(|w| norm(sub(v.p, w.p)) < 1e-9);
+    assert_eq!(b.vertices().len(), station.vertices().len());
+    for v in b.vertices() {
+        let found = station.vertices().iter().any(|w| norm(sub(v.p, w.p)) < 1e-9);
         assert!(found, "{:?} is no corner of the station's thread", v.p);
     }
 }

@@ -225,7 +225,7 @@ fn built(foot: Foot, cut: bool, word: Word) -> (f64, usize) {
     let e = solved(&document(foot, cut, word));
     assert!(e.diags.is_empty(), "{foot:?}: {:?}", e.diags);
     let b = exported(&e, "part");
-    (props::volume(&b), b.faces.len())
+    (props::volume(&b), b.faces().len())
 }
 
 /// Held to the independent computation to 1e-9.

@@ -67,7 +67,7 @@ pub fn face_contact(tool: &Brep,located: &Located,fi: usize,twist: &Twist,tol: f
 /// through points it settles (`piece_curve`, a slide's shadow, `through`) need not hold the curve to
 /// the tolerance chord by chord — at the kernel's, tens of thousands of points along a coil.
 pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist: &Twist,tol: f64,cells: usize,chord: f64) -> Contact {
-    let surface = &tool.faces[fi].surface;
+    let surface = &tool.faces()[fi].surface;
     let [lo0,hi0] = located.parameter_box(fi);
     let span = [hi0[0]-lo0[0],hi0[1]-lo0[1]];
     if !(span[0] > 0. && span[1] > 0.) { return Contact::Pieces(Vec::new()) }
@@ -297,7 +297,7 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
     // from one face to the next — the coil spring's tube into its ball ends, 4.3e-5 apart at 1e-5,
     // two sheets' rails a hair apart along one path. Read along the edge itself, `g` with this face's
     // normal, the two faces' roots are one where they are tangent, and each its own across a crease
-    let edges_of: Vec<(u32,&crate::geom::Curve)> = tool.faces[fi].loops.iter().flatten().filter_map(|co| match &tool.edges[co.edge as usize].curve {
+    let edges_of: Vec<(u32,&crate::geom::Curve)> = tool.faces()[fi].loops.iter().flatten().filter_map(|co| match &tool.edges()[co.edge as usize].curve {
         crate::topo::EdgeCurve::Curve(c) => Some((co.edge,c)),_ => None }).collect();
     let (periods,size) = (surface.periods(),tool.size());
     for p in pieces.iter_mut().filter(|p| !p.closed) {
@@ -306,7 +306,7 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
             let k = if end == 0 { 0 } else { p.uv.len()-1 };
             let (uv,x) = (p.uv[k],surface.point(p.uv[k]));
             let Some((e,c,t0,_)) = edges_of.iter().map(|&(e,c)| { let (t,d) = located.nearest(e,x); (e,c,t,d) }).min_by(|a,b| a.3.total_cmp(&b.3)) else { continue };
-            let edge = &tool.edges[e as usize];
+            let edge = &tool.edges()[e as usize];
             let at = |t: f64| -> Uv { crate::topo::unwrap(surface.inverse_near(c.point(t),uv),uv,periods) };
             let gt = |t: f64| surface.normal_velocity(at(t),twist);
             let Some(g0) = gt(t0) else { continue };
@@ -429,9 +429,9 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
     // whose side is in contact all round its rim on the plane through the axis) — but not along its
     // seam, which bounds it on both sides and has no fan (the cone spun about a line through it, whose
     // seam's generator is in contact)
-    let all: Vec<u32> = tool.faces[fi].loops.iter().flatten().map(|c| c.edge).collect();
+    let all: Vec<u32> = tool.faces()[fi].loops.iter().flatten().map(|c| c.edge).collect();
     let edges: Vec<u32> = all.iter().copied().filter(|&e| all.iter().filter(|&&x| x == e).count() == 1).collect();
-    let along = |x: V| edges.iter().any(|&e| !matches!(tool.edges[e as usize].curve,crate::topo::EdgeCurve::Degenerate) && located.nearest(e,x).1 <= tol);
+    let along = |x: V| edges.iter().any(|&e| !matches!(tool.edges()[e as usize].curve,crate::topo::EdgeCurve::Degenerate) && located.nearest(e,x).1 <= tol);
     split.retain(|p| { let m = p.points.len(); !(0..=4).all(|k| along(p.points[(k*(m-1))/4])) });
     // (each point's parameters back in the face's box, as the face reads them)
     for p in &mut split { for uv in &mut p.uv { *uv = wrapped(*uv) } }
@@ -472,7 +472,7 @@ fn settled_on(surface: &Surface,twist: &Twist,mut uv: Uv,h: [f64;2],within: Opti
 /// by its own chord length, whose speed jumps at each vertex, it closed at a line's, and doubled its
 /// spans to four thousand, an inverse on the sheet carrying it reading them all (#880 Q1b).
 pub(crate) fn piece_curve(tool: &Brep,located: &Located,piece: &Piece,twist: &Twist,tol: f64) -> Option<crate::geom::Curve> {
-    let surface = &tool.faces[piece.face].surface;
+    let surface = &tool.faces()[piece.face].surface;
     // **a face closed by its own seam is unwrapped across it** (#880 Q1b S6): a parameter the
     // surface gives no period whose box's two sides are one curve in space — an extrusion of a closed
     // spline, whose seam is a side of its parameters — is read as one a period the box's width, so a
@@ -1346,7 +1346,7 @@ fn seated(tool: &Brep,screw: &crate::trajectory::Screw,contacts: &[Contact],tol:
     let tau = std::f64::consts::TAU;
     // the axis: each face's of revolution one line, its seam the first's
     let mut axis: Option<crate::geom::Frame> = None;
-    for f in &tool.faces {
+    for f in tool.faces() {
         let fr = match &f.surface {
             Surface::Cylinder(fr,..) | Surface::Cone(fr,..) | Surface::Torus(fr,..) | Surface::Sphere(fr,..) | Surface::Revolution(fr,..) => fr,
             Surface::Plane(_) => continue,
@@ -1358,14 +1358,14 @@ fn seated(tool: &Brep,screw: &crate::trajectory::Screw,contacts: &[Contact],tol:
         }
     }
     let a = axis?;
-    if tool.faces.iter().any(|f| matches!(&f.surface,Surface::Plane(fr) if norm_of(cross(fr.z,a.z)) > 1e-9)) { return None }
-    if matches!(&tool.faces[..],[f] if matches!(f.surface,Surface::Sphere(..))) { return None }
+    if tool.faces().iter().any(|f| matches!(&f.surface,Surface::Plane(fr) if norm_of(cross(fr.z,a.z)) > 1e-9)) { return None }
+    if matches!(&tool.faces()[..],[f] if matches!(f.surface,Surface::Sphere(..))) { return None }
     let (x,y) = (a.x,cross(a.z,a.x));
     let (pitch,tiny) = (rise(screw),1e-9*tool.size());
     // the folds: where a piece's image in the invariants turns back
     let mut angles: Vec<f64> = Vec::new();
     for (fi,contact) in contacts.iter().enumerate() {
-        if matches!(tool.faces[fi].surface,Surface::Plane(_)) { continue }
+        if matches!(tool.faces()[fi].surface,Surface::Plane(_)) { continue }
         let Contact::Pieces(pieces) = contact else { continue };
         for q in pieces {
             let inv: Vec<[f64;2]> = q.points.iter().map(|&p| invariants(screw,p)).collect();
@@ -1700,9 +1700,9 @@ fn shared_paths(carry: &crate::trajectory::Screw,a: &crate::geom::Curve,b: &crat
 /// `[f1, f2]` — where those faces' `n · v` differ in sign — each end a root of one face's `n · v` on
 /// the edge or an end of the edge; a closed edge's run through its seam is one, its end past `t1`.
 pub fn fan_runs(tool: &Brep,e: usize,[f1,f2]: [usize;2],twist: &Twist) -> Vec<[f64;2]> {
-    let edge = &tool.edges[e];
+    let edge = &tool.edges()[e];
     let crate::topo::EdgeCurve::Curve(c) = &edge.curve else { return Vec::new() };
-    let normal = |f: usize,p: V| tool.faces[f].outward(p).map_or(0.,|n| crate::util::space::dot(n,twist.velocity(p)));
+    let normal = |f: usize,p: V| tool.faces()[f].outward(p).map_or(0.,|n| crate::util::space::dot(n,twist.velocity(p)));
     let fan = |t: f64| { let p = c.point(t); normal(f1,p)*normal(f2,p) };
     const N: usize = 512;
     let [t0,t1] = edge.t;
@@ -1894,14 +1894,14 @@ fn dips_at(tool: &Brep,size: f64,q: V,on: &[usize],screw: &crate::trajectory::Sc
     if !(speed > 1e-6*size*norm_of(twist.omega).max(1e-300)) { return None }
     let mut signs = Vec::new();
     for &fi in on {
-        let face = &tool.faces[fi];
+        let face = &tool.faces()[fi];
         let Some(n) = face.outward(q) else { return Some(false) };
         signs.push(if crate::util::space::dot(n,face.surface.gradient(q)) < 0. { -1. } else { 1. });
     }
     let step = 1e-3*size;
     let d = step/speed;
     let moved = |t: f64| screw.pose(t).point(q);
-    let f = |x: V| on.iter().zip(&signs).map(|(&fi,&sg)| sg*tool.faces[fi].surface.implicit(x)).fold(f64::NEG_INFINITY,f64::max);
+    let f = |x: V| on.iter().zip(&signs).map(|(&fi,&sg)| sg*tool.faces()[fi].surface.implicit(x)).fold(f64::NEG_INFINITY,f64::max);
     // (either side enough: carried forward into the tool, each pose after the first lies inside
     // the one just before it; backward, each before the last inside the one just after — the
     // coin's rim, which moves into the coin and out of it backward through its own face)
@@ -1958,12 +1958,12 @@ fn cut_at_burial(tool: &Brep,size: f64,p: &Piece,screw: &crate::trajectory::Scre
 pub fn sharp_edges(tool: &Brep) -> Result<Vec<(usize,[usize;2])>,V> {
     let uses = tool.uses();
     let mut sharp = Vec::new();
-    for (e,edge) in tool.edges.iter().enumerate() {
+    for (e,edge) in tool.edges().iter().enumerate() {
         if matches!(edge.curve,crate::topo::EdgeCurve::Degenerate) { continue }
         let [(f1,..),(f2,..)] = uses[e][..] else { continue };
         if f1 == f2 { continue }
-        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&tool.vertices);
-        let (Some(n1),Some(n2)) = (tool.faces[f1].outward(mid),tool.faces[f2].outward(mid)) else { return Err(mid) };
+        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
+        let (Some(n1),Some(n2)) = (tool.faces()[f1].outward(mid),tool.faces()[f2].outward(mid)) else { return Err(mid) };
         if crate::util::space::dot(n1,n2) < 1.-1e-9 { sharp.push((e,[f1,f2])) }
     }
     Ok(sharp)
@@ -1997,7 +1997,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     // which the arrangement does not split (`build::sphere`); the same ball drawn about that plane's
     // normal has them at the circle's own poles (the ball swung across its own centre line)
     let repoled;
-    let tool = match &tool.faces[..] {
+    let tool = match &tool.faces()[..] {
         [f] => match f.surface {
             Surface::Sphere(frame,r) => {
                 let normal = crate::util::space::cross(crate::util::space::sub(frame.o,screw.origin),crate::util::space::unit(screw.axis));
@@ -2016,7 +2016,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     let twist = screw.twist();
     let read = |tool| -> (Located,Vec<Contact>) {
         let located = Located::new(tool,tol);
-        let contacts = (0..tool.faces.len()).map(|fi| face_contact(tool,&located,fi,&twist,tol,CELLS)).collect();
+        let contacts = (0..tool.faces().len()).map(|fi| face_contact(tool,&located,fi,&twist,tol,CELLS)).collect();
         (located,contacts)
     };
     let seated_tool;
@@ -2029,7 +2029,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     let (axis_o,axis_z) = (screw.origin,crate::util::space::unit(screw.axis));
     // (the faces past the reach: on a cylinder about the axis wider than `beyond`, or a plane along
     // the axis farther than `beyond` from it)
-    let off: Vec<bool> = tool.faces.iter().map(|f| beyond.is_some_and(|beyond| match &f.surface {
+    let off: Vec<bool> = tool.faces().iter().map(|f| beyond.is_some_and(|beyond| match &f.surface {
         Surface::Cylinder(frame,r) => crate::geom::about_axis(frame,axis_o,axis_z,1e-9*(1.+size)) && r.abs() > beyond,
         // (a plane along the axis stands its normal's distance from it all over)
         Surface::Plane(frame) => { use crate::util::space::{dot,sub,unit};
@@ -2062,13 +2062,13 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
         if off[fi] { continue }
         match contact {
             Contact::Whole => {
-                let at = tool.faces[fi].loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices[tool.ends(c)[0] as usize].p);
+                let at = tool.faces()[fi].loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices()[tool.ends(c)[0] as usize].p);
                 return Err(Unbuilt::Curved {at})
             }
             Contact::Pieces(pieces) => for p in pieces {
                 junctions.extend([p.points[0],*p.points.last().unwrap()]);
-                let parts = if turn { folded(&p,&tool.faces[p.face].surface,axis_o,axis_z,tol) }
-                    else { cut_at_burial(tool,size,&p,&screw).into_iter().flat_map(|q| stretches(&q,size,&screw,Some(&tool.faces[q.face].surface))).collect() };
+                let parts = if turn { folded(&p,&tool.faces()[p.face].surface,axis_o,axis_z,tol) }
+                    else { cut_at_burial(tool,size,&p,&screw).into_iter().flat_map(|q| stretches(&q,size,&screw,Some(&tool.faces()[q.face].surface))).collect() };
                 let whole = parts.len() == 1;
                 // (each part read for burial alone: a piece crossing the turn's axis buried on one side
                 // of it and bounding on the other, the ball swung across its own centre line)
@@ -2098,7 +2098,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     // roll: its section the edge itself, fitted through points of it, crossing each of its two faces
     // posed at an end of the roll along the rim, simply
     for &(e,[f1,f2]) in &sharp {
-        let edge = &tool.edges[e];
+        let edge = &tool.edges()[e];
         let crate::topo::EdgeCurve::Curve(c) = &edge.curve else { continue };
         let runs = fan_runs(tool,e,[f1,f2],&twist);
         let [t0,t1] = edge.t;
@@ -2180,7 +2180,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
         let image = |p: V| meridian_image(p,axis_o,axis_z);
         let ends = |c: &Carried| [image(c.rims[0].point(0.)),image(c.rims[0].point(1.))];
         for i in 0..carried_all.len() { for j in i+1..carried_all.len() {
-            let (si,sj) = (&carried_all[i].0.sheet.faces[0].surface,&carried_all[j].0.sheet.faces[0].surface);
+            let (si,sj) = (&carried_all[i].0.sheet.faces()[0].surface,&carried_all[j].0.sheet.faces()[0].surface);
             let crate::ssi::Ssi::Curves(cs) = crate::ssi::intersect(si,sj,tol) else { continue };
             let (ei,ej) = (ends(&carried_all[i].0),ends(&carried_all[j].0));
             let shared = |c: &crate::geom::Curve| {
@@ -2209,7 +2209,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
                 if (*ni == Some(j) && near(u,1.) && near(s,0.)) || (*nj == Some(i) && near(u,0.) && near(s,1.)) { continue }
                 curves.push(crate::geom::Curve::Iso(bi.clone(),u));
             }
-            given.push(crate::topo::Given {surfaces:[ci.sheet.faces[0].surface.clone(),cj.sheet.faces[0].surface.clone()],curves,touches:Vec::new()});
+            given.push(crate::topo::Given {surfaces:[ci.sheet.faces()[0].surface.clone(),cj.sheet.faces()[0].surface.clone()],curves,touches:Vec::new()});
         } }
     }
     // **every sheet given its whole meeting with the tool at each end** (`pose_meeting`): the rim it
@@ -2218,18 +2218,18 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
     // part as the square of the way was marched to a stop short of it, and at a double point of the
     // contact, where it leaves the rim's end tangent to the rim, laid beside the rim
     let poses: Vec<Brep> = ends.iter().map(|m| tool.moved(m)).collect();
-    let faces: Vec<Vec<crate::geom::Box3>> = poses.iter().map(|b| (0..b.faces.len()).map(|fi| crate::query::face_box(b,fi)).collect()).collect();
+    let faces: Vec<Vec<crate::geom::Box3>> = poses.iter().map(|b| (0..b.faces().len()).map(|fi| crate::query::face_box(b,fi)).collect()).collect();
     // (a sheet clear of a face it does not touch meets it nowhere: not read)
     let sheets: Vec<crate::geom::Box3> = carried_all.iter().map(|(c,..)| c.sheet.bounds()).collect();
     // (the part of the roll a whole turn takes)
     let whole = (screw.ratio != 0.).then(|| std::f64::consts::TAU/(screw.ratio*(roll[1]-roll[0])).abs());
     let off = &off;
-    let jobs: Vec<(usize,usize,usize)> = (0..carried_all.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces.len()).filter(move |&fi| !off[fi]).map(move |fi| (k,e,fi)))).collect();
+    let jobs: Vec<(usize,usize,usize)> = (0..carried_all.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces().len()).filter(move |&fi| !off[fi]).map(move |fi| (k,e,fi)))).collect();
     let met: Vec<crate::topo::Given> = crate::util::par::indices(jobs.len(),|j| {
         let (k,e,fi) = jobs[j];
         let (c,_,on,order,section) = &carried_all[k];
-        let sheet = &c.sheet.faces[0].surface;
-        let f = &poses[e].faces[fi];
+        let sheet = &c.sheet.faces()[0].surface;
+        let f = &poses[e].faces()[fi];
         let touch = on.contains(&fi).then_some((e as f64,*order));
         let mut curves: Vec<crate::geom::Curve> = touch.map(|_| c.rims[e].clone()).into_iter().collect();
         let corners: Vec<Uv> = if touch.is_none() { Vec::new() } else {

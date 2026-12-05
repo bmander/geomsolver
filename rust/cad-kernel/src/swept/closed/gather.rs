@@ -132,15 +132,15 @@ impl<'a> Leg<'a> {
     fn new(tool: &'a Brep,screw: Screw,roll: [f64;2],tol: f64,eps: f64,size: f64) -> Result<Leg<'a>,Unbuilt> {
         let path = Trajectory::Twist(screw);
         let read = read(tool,&path)?;
-        let corners = tool.faces.iter().map(|f| f.loops.iter().flatten()
-            .map(|c| tool.vertices[tool.ends(c)[0] as usize].p).collect()).collect();
-        let outlines = tool.faces.iter().map(|f| {
-            let straight = |c: &crate::topo::Coedge| matches!(tool.edges[c.edge as usize].curve,EdgeCurve::Curve(Curve::Line {..}));
+        let corners = tool.faces().iter().map(|f| f.loops.iter().flatten()
+            .map(|c| tool.vertices()[tool.ends(c)[0] as usize].p).collect()).collect();
+        let outlines = tool.faces().iter().map(|f| {
+            let straight = |c: &crate::topo::Coedge| matches!(tool.edges()[c.edge as usize].curve,EdgeCurve::Curve(Curve::Line {..}));
             (!f.loops.iter().flatten().all(straight)).then(|| f.loops.iter().flatten().flat_map(|c| {
-                let e = &tool.edges[c.edge as usize];
+                let e = &tool.edges()[c.edge as usize];
                 let [t0,t1] = if c.reversed { [e.t[1],e.t[0]] } else { e.t };
                 let n = if straight(c) { 1 } else { 32 };
-                (0..n).map(move |i| e.point(t0+(t1-t0)*i as f64/n as f64,&tool.vertices))
+                (0..n).map(move |i| e.point(t0+(t1-t0)*i as f64/n as f64,tool.vertices()))
             }).collect())
         }).collect();
         let [a,b] = roll;
@@ -214,7 +214,7 @@ pub(super) struct Round<'a> {
 impl<'a> Round<'a> {
     pub(super) fn new(leg: &Leg<'a>,k: usize) -> Round<'a> {
         let tool: &'a Brep = leg.tool;
-        let face = &tool.faces[k];
+        let face = &tool.faces()[k];
         let (lo,hi) = match face.surface {
             Surface::Sphere(..) => (-std::f64::consts::FRAC_PI_2,std::f64::consts::FRAC_PI_2),
             Surface::Torus(..) => (0.,std::f64::consts::TAU),
@@ -235,7 +235,7 @@ impl<'a> Round<'a> {
 /// A round face's own points: its surface over a grid of its parameters round the axis and along
 /// its rulings over `span`, those in the face.
 fn round_points(located: &Located,tool: &Brep,k: usize,[lo,hi]: [f64;2]) -> Vec<V> {
-    let surface = &tool.faces[k].surface;
+    let surface = &tool.faces()[k].surface;
     let mut out = Vec::new();
     for i in 0..2*SITES { for j in 0..SITES {
         let (u,v) = ((i as f64+0.5)*std::f64::consts::TAU/(2*SITES) as f64,lo+(hi-lo)*(j as f64+0.5)/SITES as f64);

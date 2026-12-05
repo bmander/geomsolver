@@ -149,13 +149,13 @@ fn foot(s: &Surface, q: V) -> V {
 
 fn read(b: &Brep, text: &str) -> Read {
     let f = File::read(text);
-    let edges: Vec<_> = b.edges.iter().filter(|e| matches!(e.curve, EdgeCurve::Curve(_))).collect();
+    let edges: Vec<_> = b.edges().iter().filter(|e| matches!(e.curve, EdgeCurve::Curve(_))).collect();
     let written = f.edges();
     assert_eq!(edges.len(), written.len(), "every edge with a curve is written");
     let mut r = Read::default();
     for (e, (curve, ends, pcurves)) in edges.iter().zip(&written) {
         // the vertices are the solid's
-        for k in 0..2 { assert!(distance(ends[k], b.vertices[e.v[k] as usize].p) <= 1e-9, "a vertex moved"); }
+        for k in 0..2 { assert!(distance(ends[k], b.vertices()[e.v[k] as usize].p) <= 1e-9, "a vertex moved"); }
         let EdgeCurve::Curve(Curve::Traced(t)) = &e.curve else { continue };
         r.traced += 1;
         r.marched += t.pts.len();
@@ -173,7 +173,7 @@ fn read(b: &Brep, text: &str) -> Read {
         for &(fi, pc) in pcurves {
             let Some(p) = f.spline(pc) else { continue };
             r.pcurve_poles += p.poles.len();
-            let surface = &b.faces[fi].surface;
+            let surface = &b.faces()[fi].surface;
             let pts = dense(&p);
             assert!(pts[0] == ts[0] && pts[pts.len() - 1] == ts[ts.len() - 1], "a pcurve runs over another parameter than its edge's cubic");
             for (end, x) in [(ends[0], pts[0]), (ends[1], pts[pts.len() - 1])] { r.ends = r.ends.max(distance(on(surface, p.point(x)), end)); }
@@ -287,17 +287,17 @@ fn as_read(b: &Brep) -> Brep { read_as(b, None).0 }
 fn read_as(b: &Brep, text: Option<&str>) -> (Brep, f64, f64) {
     let f = File::read(text.unwrap_or(""));
     let written = f.edges();
-    let curved: Vec<usize> = (0..b.edges.len()).filter(|&i| matches!(b.edges[i].curve, EdgeCurve::Curve(_))).collect();
+    let curved: Vec<usize> = (0..b.edges().len()).filter(|&i| matches!(b.edges()[i].curve, EdgeCurve::Curve(_))).collect();
     let mut out = b.clone();
     let (mut length, mut reach) = (0., 0f64);
     for (k, &ei) in curved.iter().enumerate() {
-        let e = &b.edges[ei];
+        let e = &b.edges()[ei];
         let EdgeCurve::Curve(Curve::Traced(_)) = &e.curve else { continue };
         let s = text.map(|_| f.spline(written[k].0).unwrap());
         for (fi, face) in out.faces.iter_mut().enumerate() {
             for c in face.loops.iter_mut().flatten().filter(|c| c.edge as usize == ei) {
-                let surface = &b.faces[fi].surface;
-                let (a, z) = (c.pcurve.at(e.t[0], e, surface, &b.vertices), c.pcurve.at(e.t[1], e, surface, &b.vertices));
+                let surface = &b.faces()[fi].surface;
+                let (a, z) = (c.pcurve.at(e.t[0], e, surface, b.vertices()), c.pcurve.at(e.t[1], e, surface, b.vertices()));
                 c.pcurve = Pcurve::Inverse { a, b: z };
             }
         }
@@ -311,7 +311,7 @@ fn read_as(b: &Brep, text: Option<&str>) -> (Brep, f64, f64) {
     (out, length, reach)
 }
 
-fn measures(b: &Brep) -> (f64, f64) { (volume(b), b.faces.iter().map(|f| area(b, f)).sum()) }
+fn measures(b: &Brep) -> (f64, f64) { (volume(b), b.faces().iter().map(|f| area(b, f)).sum()) }
 
 /// **The file's faces measure the solid** (#961): the solid as the file trims it, measured by the
 /// kernel's own volume and area (Green's theorem over each face's loops, each loop the inverse of

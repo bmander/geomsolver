@@ -346,17 +346,17 @@ pub(crate) fn turned(s: &Surface) -> bool { matches!(*s,Surface::Torus(_,big,_) 
 /// surfaces tell a reader which is whose. Nor two faces of two lumps (`written_lumps`): each solid
 /// is read on its own surfaces. Faces not on a sheet's net as `face_net` writes them.
 pub fn face_nets(b: &Brep) -> Vec<Option<Result<OnNet,KernelError>>> {
-    let mut out: Vec<Option<Result<OnNet,KernelError>>> = Vec::with_capacity(b.faces.len());
+    let mut out: Vec<Option<Result<OnNet,KernelError>>> = Vec::with_capacity(b.faces().len());
     // (each stretch: its net and frame, its faces' lump, the box, and its faces' edges)
     struct Stretch { net: Arc<super::nurbs::Net>,frame: Frame,lump: usize,at: Option<[[f64;2];2]>,edges: std::collections::BTreeSet<u32> }
     let mut stretches: Vec<Stretch> = Vec::new();
-    let mut on: Vec<Option<usize>> = vec![None;b.faces.len()];
-    let mut lump = vec![0;b.faces.len()];
+    let mut on: Vec<Option<usize>> = vec![None;b.faces().len()];
+    let mut lump = vec![0;b.faces().len()];
     let lumps = written_lumps(b);
     for (k,l) in lumps.iter().enumerate() { for fi in l.faces() { lump[fi] = k; } }
     // (in the order the file writes them: the stretches the same however `b` orders its faces)
     for fi in lumps.iter().flat_map(Lump::faces) {
-        let f = &b.faces[fi];
+        let f = &b.faces()[fi];
         let Surface::BSpline(g,n) = &f.surface else { continue };
         let at = stretch_box(b,fi);
         let edges: std::collections::BTreeSet<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();
@@ -380,7 +380,7 @@ pub fn face_nets(b: &Brep) -> Vec<Option<Result<OnNet,KernelError>>> {
         }
     }
     let written: Vec<OnNet> = stretches.iter().map(|s| stretch(s.frame,&s.net,s.at)).collect();
-    for fi in 0..b.faces.len() {
+    for fi in 0..b.faces().len() {
         out.push(match on[fi] { Some(k) => Some(Ok(written[k].clone())),None => face_net(b,fi) });
     }
     out
@@ -615,11 +615,11 @@ enum PcurvePlan {
 /// no pcurve written, where neither the cubic nor a polyline of `MOST` points holds it.
 fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net: Option<&OnNet>,gap: f64) -> Option<PcurvePlan> {
     use super::topo::Pcurve;
-    let f = &b.faces[fi];
-    let e = &b.edges[u.edge as usize];
+    let f = &b.faces()[fi];
+    let e = &b.edges()[u.edge as usize];
     let EdgeCurve::Curve(c) = &e.curve else { unreachable!("a degenerate edge has no pcurve written") };
     // (each foot sought from the nearest found: the fits read hundreds near one another)
-    let feet = super::topo::Feet::new(&u.pcurve,e,&f.surface,&b.vertices);
+    let feet = super::topo::Feet::new(&u.pcurve,e,&f.surface,b.vertices());
     let at = |t: f64| {
         let uv = feet.at(t);
         match net { Some(n) => n.uv(uv).0,None => step_uv(&f.surface,uv) }
@@ -705,10 +705,10 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
 /// the only thing that says where the edge is, and is written.
 fn derivable(b: &Brep,fi: usize,u: &super::topo::Coedge,span: [f64;2],tol: f64) -> bool {
     const WALKED: usize = 64;
-    let (f,e) = (&b.faces[fi],&b.edges[u.edge as usize]);
+    let (f,e) = (&b.faces()[fi],&b.edges()[u.edge as usize]);
     let s = &f.surface;
     let periods = s.periods();
-    let feet = super::topo::Feet::new(&u.pcurve,e,s,&b.vertices);
+    let feet = super::topo::Feet::new(&u.pcurve,e,s,b.vertices());
     // (parameters a part of the face's own span apart, `span`: no foot is that near another of its own)
     let same = |w: super::geom::Uv,k: super::geom::Uv| (0..2).all(|i| {
         let mut d = w[i]-k[i];
@@ -718,18 +718,18 @@ fn derivable(b: &Brep,fi: usize,u: &super::topo::Coedge,span: [f64;2],tol: f64) 
     let mut uv: Option<super::geom::Uv> = None;
     (0..=WALKED).all(|j| {
         let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/WALKED as f64;
-        let x = e.point(t,&b.vertices);
+        let x = e.point(t,b.vertices());
         let w = match uv { None => s.inverse(x),Some(last) => s.inverse_near(x,last) };
         uv = Some(w);
-        distance(s.point(w),x) <= tol.max(e.tol) && same(w,feet.at(t))
+        distance(s.point(w),x) <= tol.max(e.tol()) && same(w,feet.at(t))
     })
 }
 
 /// How far face `fi`'s parameters span, each way: its uses' pcurves' ends'.
 fn parameter_span(b: &Brep,fi: usize) -> [f64;2] {
-    let f = &b.faces[fi];
-    let (lo,hi) = f.loops.iter().flatten().flat_map(|c| { let e = &b.edges[c.edge as usize];
-        [c.pcurve.at(e.t[0],e,&f.surface,&b.vertices),c.pcurve.at(e.t[1],e,&f.surface,&b.vertices)] })
+    let f = &b.faces()[fi];
+    let (lo,hi) = f.loops.iter().flatten().flat_map(|c| { let e = &b.edges()[c.edge as usize];
+        [c.pcurve.at(e.t[0],e,&f.surface,b.vertices()),c.pcurve.at(e.t[1],e,&f.surface,b.vertices())] })
         .fold(([f64::INFINITY;2],[f64::NEG_INFINITY;2]),|(l,h),x| ([l[0].min(x[0]),l[1].min(x[1])],[h[0].max(x[0]),h[1].max(x[1])]));
     [hi[0]-lo[0],hi[1]-lo[1]]
 }
@@ -1025,12 +1025,12 @@ pub struct Lump { pub outer: Vec<usize>,pub voids: Vec<Vec<usize>> }
 /// A `Brep` of one shell is one lump whatever it faces (nothing is decided that a reader does not
 /// decide itself). Refused, never written as one shell, where its shells nest as no solid's do.
 pub fn lumps(b: &Brep) -> Result<Vec<Lump>,KernelError> {
-    let ne = b.edges.len();
-    if let Some(fi) = b.faces.iter().position(|f| f.loops.iter().flatten().any(|c| c.edge as usize >= ne)) {
+    let ne = b.edges().len();
+    if let Some(fi) = b.faces().iter().position(|f| f.loops.iter().flatten().any(|c| c.edge as usize >= ne)) {
         return Err(KernelError::failed(format!("face {fi} uses no edge of the solid")))
     }
     let shells = super::step_read::sound::shells_of(b);
-    if shells.len() <= 1 { return Ok(vec![Lump {outer:(0..b.faces.len()).collect(),voids:Vec::new()}]) }
+    if shells.len() <= 1 { return Ok(vec![Lump {outer:(0..b.faces().len()).collect(),voids:Vec::new()}]) }
     let n = super::step_read::sound::nesting(b,shells).map_err(|u| KernelError::from(u).saying(|m| format!("its shells nest as no solid's do: {m}")))?;
     Ok((0..n.shells.len()).filter(|&x| n.outward[x]).map(|x| Lump {outer:n.shells[x].clone(),
         voids:(0..n.shells.len()).filter(|&y| !n.outward[y] && n.about[y] == Some(x)).map(|y| n.shells[y].clone()).collect()}).collect())
@@ -1044,7 +1044,7 @@ impl Lump {
 /// **The lumps a check reads a file of `b` by** (`lumps`): or, for a solid the writer refuses,
 /// whose file is never read, one lump of every face in its own order.
 pub fn written_lumps(b: &Brep) -> Vec<Lump> {
-    lumps(b).unwrap_or_else(|_| vec![Lump {outer:(0..b.faces.len()).collect(),voids:Vec::new()}])
+    lumps(b).unwrap_or_else(|_| vec![Lump {outer:(0..b.faces().len()).collect(),voids:Vec::new()}])
 }
 
 /// **`b`'s faces in the order the writer writes them** (`written_lumps`): each lump's outer
@@ -1059,24 +1059,24 @@ pub fn written_order(b: &Brep) -> Vec<usize> {
 fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<Lump>),KernelError> {
     // (every index in range: a `Brep` handed in from outside the kernel's own construction — read
     // from a file, from JSON — is refused, not followed past its arrays)
-    let nv = b.vertices.len();
-    if let Some(ei) = b.edges.iter().position(|e| e.v.iter().any(|&v| v as usize >= nv)) { return Err(KernelError::failed(format!("edge {ei} ends on no vertex of the solid"))) }
+    let nv = b.vertices().len();
+    if let Some(ei) = b.edges().iter().position(|e| e.v.iter().any(|&v| v as usize >= nv)) { return Err(KernelError::failed(format!("edge {ei} ends on no vertex of the solid"))) }
     // (and a face's edges, by `lumps`)
     let lumps = lumps(b)?;
     // the topology, bottom up
     // only the vertices a written edge ends at (a pole's degenerate edge is not written)
-    let mut wanted = vec![false;b.vertices.len()];
-    for e in &b.edges { if let EdgeCurve::Curve(_) = e.curve { for v in e.v { wanted[v as usize] = true; } } }
-    let vertices: Vec<usize> = b.vertices.iter().zip(&wanted).map(|(v,&w)| if w {
+    let mut wanted = vec![false;b.vertices().len()];
+    for e in b.edges() { if let EdgeCurve::Curve(_) = e.curve { for v in e.v { wanted[v as usize] = true; } } }
+    let vertices: Vec<usize> = b.vertices().iter().zip(&wanted).map(|(v,&w)| if w {
         let p = o.point(v.p); o.add(format!("VERTEX_POINT('',#{p})"))
     } else { 0 }).collect();
     // (a vertex stands off its edges' ends by its own tolerance: every curve is written ending
     // where the edge's does)
-    let mut held = b.vertices.iter().zip(&wanted).filter(|(_,&w)| w).map(|(v,_)| v.tol).fold(0.,f64::max);
+    let mut held = b.vertices().iter().zip(&wanted).filter(|(_,&w)| w).map(|(v,_)| v.tol()).fold(0.,f64::max);
     let nets: Vec<Option<OnNet>> = face_nets(b).into_iter().map(Option::transpose).collect::<Result<_,_>>()?;
     // (a net several faces share, `face_nets`, written once)
     let mut once: Vec<(Arc<super::nurbs::Net>,usize)> = Vec::new();
-    let (surfaces,sheets): (Vec<usize>,Vec<f64>) = b.faces.iter().zip(&nets).map(|(f,n)| match n {
+    let (surfaces,sheets): (Vec<usize>,Vec<f64>) = b.faces().iter().zip(&nets).map(|(f,n)| match n {
         Some(n) => {
             if let Some(&(_,id)) = once.iter().find(|(m,_)| Arc::ptr_eq(m,&n.net)) { return Ok((id,n.fit)) }
             let id = o.net(&n.net);
@@ -1087,8 +1087,8 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     }).collect::<Result<Vec<_>,KernelError>>()?.into_iter().unzip();
     let context2 = o.add("( GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE','') )".into());
     // the edge's uses in the faces, each its face and coedge: a seam's two in one face, or one in each
-    let mut uses_of: Vec<Vec<(usize,&super::topo::Coedge)>> = vec![Vec::new();b.edges.len()];
-    for (fi,f) in b.faces.iter().enumerate() { for c in f.loops.iter().flatten() { if let Some(u) = uses_of.get_mut(c.edge as usize) { u.push((fi,c)) } } }
+    let mut uses_of: Vec<Vec<(usize,&super::topo::Coedge)>> = vec![Vec::new();b.edges().len()];
+    for (fi,f) in b.faces().iter().enumerate() { for c in f.loops.iter().flatten() { if let Some(u) = uses_of.get_mut(c.edge as usize) { u.push((fi,c)) } } }
     // **a pcurve is written only where the curve in space does not say it** (#1045): a seam's two,
     // which alone say which side of the seam each use is; one a reader walking the edge onto its
     // face would not read (`derivable`); and the kernel's own spline in a face's parameters where
@@ -1103,21 +1103,21 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     // inversions onto the faces and the fits are nine tenths of a fitted solid's writing (a worm
     // wheel's 180 faces, 3.5 s), and each use's are its own; only the writing is in order
     let flat: Vec<(usize,usize,&super::topo::Coedge)> = uses_of.iter().enumerate()
-        .filter(|(ei,_)| matches!(b.edges[*ei].curve,EdgeCurve::Curve(_)))
+        .filter(|(ei,_)| matches!(b.edges()[*ei].curve,EdgeCurve::Curve(_)))
         .flat_map(|(ei,us)| us.iter().map(move |&(fi,u)| (ei,fi,u))).collect();
-    let spans: Vec<[f64;2]> = crate::util::par::indices(b.faces.len(),|fi| parameter_span(b,fi));
+    let spans: Vec<[f64;2]> = crate::util::par::indices(b.faces().len(),|fi| parameter_span(b,fi));
     let read: Vec<(f64,bool,Option<PcurvePlan>)> = crate::util::par::map(&flat,|&(ei,fi,u)| {
-        let gap = b.standing(fi,u).max(b.edges[ei].tol);
+        let gap = b.standing(fi,u).max(b.edges()[ei].tol());
         // (and one a reader would not read off the edge's curve alone, `derivable`)
         let seam = seam_of(ei);
         let derived = !seam && derivable(b,fi,u,spans[fi],tol);
         let planned = seam || !derived || matches!(u.pcurve,super::topo::Pcurve::Curve(_));
         (gap,derived,if planned { pcurve_plan(b,fi,u,tol,fit,nets[fi].as_ref(),gap) } else { None })
     });
-    let mut read_of: Vec<Vec<(f64,bool,Option<PcurvePlan>)>> = (0..b.edges.len()).map(|_| Vec::new()).collect();
+    let mut read_of: Vec<Vec<(f64,bool,Option<PcurvePlan>)>> = (0..b.edges().len()).map(|_| Vec::new()).collect();
     for (&(ei,..),r) in flat.iter().zip(read) { read_of[ei].push(r) }
     let mut read_of = read_of.into_iter();
-    let edges: Vec<Option<usize>> = b.edges.iter().enumerate().map(|(ei,e)| -> Result<Option<usize>,KernelError> {
+    let edges: Vec<Option<usize>> = b.edges().iter().enumerate().map(|(ei,e)| -> Result<Option<usize>,KernelError> {
         let read = read_of.next().expect("an edge's reading");
         let EdgeCurve::Curve(c) = &e.curve else { return Ok(None) };
         // the curve, and how far it was measured off the edge's
@@ -1165,7 +1165,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
                 let (poles,knots,miss) = loop {
                     if let Some(fitted) = bezier_curve(c,e.t,within) { break fitted }
                     within = if within < fit.polyline(tol) { fit.polyline(tol) } else { 2.*within };
-                    if !(within <= 1e-2*e.tol.max(tol).max(1.)) {
+                    if !(within <= 1e-2*e.tol().max(tol).max(1.)) {
                         return Err(KernelError::failed(format!("a traced curve could not be fitted in {MOST} pieces")))
                     }
                 };
@@ -1219,10 +1219,10 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     // bounds a void — its sense and its loops: a void's closed shell is written facing out of the
     // void, a closed shell of its own as a solid of it would be, and its oriented shell (`.F.`)
     // turns it back, so each face's sense in the solid is the kernel's
-    let mut faces = vec![String::new();b.faces.len()];
-    let voided: Vec<bool> = { let mut v = vec![false;b.faces.len()]; for l in &lumps { for &fi in l.voids.iter().flatten() { v[fi] = true; } } v };
+    let mut faces = vec![String::new();b.faces().len()];
+    let voided: Vec<bool> = { let mut v = vec![false;b.faces().len()]; for l in &lumps { for &fi in l.voids.iter().flatten() { v[fi] = true; } } v };
     for fi in lumps.iter().flat_map(Lump::faces) {
-        let f = &b.faces[fi];
+        let f = &b.faces()[fi];
         let surface = surfaces[fi];
         let mut bounds = Vec::new();
         for (li,l) in f.loops.iter().enumerate() {

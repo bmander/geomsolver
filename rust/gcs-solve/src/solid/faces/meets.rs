@@ -27,7 +27,7 @@ impl Meets {
     pub fn of(listed: &ListedFaces) -> Meets {
         let read = &listed.read;
         // each patch's corners: two patches sharing an edge share its ends
-        let corners: Vec<BTreeSet<u32>> = (0..read.brep().0.faces.len())
+        let corners: Vec<BTreeSet<u32>> = (0..read.brep().0.faces().len())
             .map(|fi| read.edges_of(fi).iter().flat_map(|&e| read.ends(e)).collect())
             .collect();
         // (two names sharing a patch — a face and a cap lying on it, `BodyFaces::with_caps` —

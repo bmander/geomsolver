@@ -22,7 +22,7 @@ fn rectangle(a: f64,b: f64) -> Profile {
 
 fn bar(a: f64,b: f64) -> Result<Brep,String> {
     let sharp = drafted(&rectangle(a,b),0.,HEIGHT,DRAFT.to_radians())?;
-    let edges: Vec<usize> = (0..sharp.edges.len()).collect();
+    let edges: Vec<usize> = (0..sharp.edges().len()).collect();
     rounded(&sharp,&edges,ROUND,tolerance(sharp.size())).map_err(String::from)
 }
 
@@ -31,7 +31,7 @@ fn main() -> Result<(),String> {
     let mut cross = combined(&bar(60.,20.)?,&bar(20.,60.)?,Op::Union,0.).map_err(|e| format!("{e:?}"))?;
     for (i,f) in cross.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
     let tol = tolerance(cross.size());
-    println!("cross: volume {:.9}, {} faces",cad_kernel::props::volume(&cross),cross.faces.len());
+    println!("cross: volume {:.9}, {} faces",cad_kernel::props::volume(&cross),cross.faces().len());
     let c = 20.-HEIGHT/2.*DRAFT.to_radians().tan();
     let mut filled = cross.clone();
     for (sx,sy) in [(1.,1.),(-1.,1.),(-1.,-1.),(1.,-1.)].into_iter().take(corners) {
@@ -39,10 +39,10 @@ fn main() -> Result<(),String> {
         let clock = std::time::Instant::now();
         let fill = roll(&cross,at,ROUND,tol).map_err(|e| format!("the corner at {at:?}: {e}"))?;
         println!("corner {at:?}: piece volume {:.9}, {} faces, {:?}",cad_kernel::props::volume(&fill.piece),
-            fill.piece.faces.len(),clock.elapsed());
+            fill.piece.faces().len(),clock.elapsed());
         filled = combined(&filled,&fill.piece,Op::Union,0.).map_err(|e| format!("{e:?}"))?;
     }
-    let area: f64 = filled.faces.iter().map(|f| cad_kernel::props::area(&filled,f)).sum();
+    let area: f64 = filled.faces().iter().map(|f| cad_kernel::props::area(&filled,f)).sum();
     println!("filled: volume {:.9}, area {:.9}, check {:?}",cad_kernel::props::volume(&filled),area,
         filled.check(tol).err());
     Ok(())

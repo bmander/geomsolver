@@ -72,7 +72,7 @@ fn main() {
                     let built = t.elapsed();
                     let check = b.check(tol);
                     let v = cad_kernel::props::volume(&b);
-                    let a: f64 = b.faces.iter().map(|f| cad_kernel::props::area(&b,f)).sum();
+                    let a: f64 = b.faces().iter().map(|f| cad_kernel::props::area(&b,f)).sum();
                     println!("built in {built:?} (measured in {:?}): check {:?}, volume {v:.12} area {a:.12} (cadrs 11803.804464511666 / 5510.103282296842: {:.3e} {:.3e})",
                         t.elapsed()-built,check.err(),v/11803.804464511666-1.,a/5510.103282296842-1.);
                 }

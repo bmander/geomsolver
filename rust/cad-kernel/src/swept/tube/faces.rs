@@ -1904,11 +1904,11 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
         last = Some([end[0],end[1]]);
         let [v0,v1] = arc.v;
         let (vs,ve) = if fwd { (v0,v1) } else { (v1,v0) };
-        let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { (out.vertices.len()-1) as u32 };
+        let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { (out.vertices().len()-1) as u32 };
         let end_v = if j+1 == l.len() { first.expect("a first vertex") } else { out.vertex(vertices[ve].x) };
         let ends = if fwd { [start_v,end_v] } else { [end_v,start_v] };
         out.edges.push(Edge {curve:EdgeCurve::Curve((**curve).clone()),t:[0.,1.],v:ends,tol:0.});
-        uses.push(Coedge {edge:(out.edges.len()-1) as u32,reversed:!fwd,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pcurve))))});
+        uses.push(Coedge {edge:(out.edges().len()-1) as u32,reversed:!fwd,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pcurve))))});
     }
     // (the outer loop counter-clockwise in the surface's own parameters, a hole clockwise: its
     // pcurves' polygon's area says which way round it turns — an end pose's band may run down `ψ`)
@@ -2042,9 +2042,9 @@ pub fn held(tube: &Tube,built: &Brep,tol: f64) -> Result<(),Unbuilt> {
         }
         best
     };
-    let points: Vec<(usize,V)> = (0..built.faces.len()).flat_map(|fi| {
+    let points: Vec<(usize,V)> = (0..built.faces().len()).flat_map(|fi| {
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
-        let f = &built.faces[fi];
+        let f = &built.faces()[fi];
         (1..5).flat_map(move |i| (1..5).map(move |j| [u0+(u1-u0)*(i as f64-0.5)/4.,v0+(v1-v0)*(j as f64-0.5)/4.]))
             .map(move |uv| (fi,f.surface.point(uv)))
     }).collect();

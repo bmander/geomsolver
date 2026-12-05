@@ -710,7 +710,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
 /// **A sweep's own road** (the door's): the closed solid its tool sweeps, whole, metered against
 /// `budget`, membership read at the sweep's bar or the door's (`door::bar`).
 pub(crate) fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
+    if tool.faces().is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
     let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(tool));
     closed::closed_within(tool,&s.path,s.roll,bar,s.tol,budget)
 }

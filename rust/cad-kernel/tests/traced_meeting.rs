@@ -42,7 +42,7 @@ fn a_wall_between_traced_rails_is_a_smooth_net() {
     use cad_kernel::step::{blend_net,FIT};
     let walled = crate::brep_offset::torus_face_cut_aslant_thickened();
     let mut walls = 0;
-    for f in &walled.faces {
+    for f in walled.faces() {
         let Surface::Blend(_,b) = &f.surface else { continue };
         assert!(matches!(b.a,Curve::Traced(_)),"a wall's rail: {}",b.a.kind());
         let (net,miss) = blend_net(b).unwrap();

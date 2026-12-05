@@ -17,7 +17,7 @@ pub(crate) fn the_pinions_sheet(said: &str) {
 /// space's five faces and the relief's five, 243 in all, and the solid sound.
 pub(crate) fn the_pinion_by_sectors(exact: &export::Exact,said: &str) {
     assert!(said.contains("turned the sector into 24 copies"),"{said}");
-    assert_eq!(exact.solid.faces.len(),243,"{said}");
+    assert_eq!(exact.solid.faces().len(),243,"{said}");
     exact.solid.check(1e-6).unwrap();
 }
 

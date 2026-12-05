@@ -118,13 +118,13 @@ fn meshes_are_closed_and_within_their_sag() {
 
 fn dump(b: &gcs_core::brep::topo::Brep) {
     use gcs_core::brep::topo::EdgeCurve;
-    for (i,f) in b.faces.iter().enumerate() {
+    for (i,f) in b.faces().iter().enumerate() {
         eprintln!("  face {i} {} rev {}: {:?}",f.surface.kind(),f.reversed,f.loops.iter().map(|l| l.iter()
             .map(|c| format!("{}{}",if c.reversed { "-" } else { "+" },c.edge)).collect::<Vec<_>>()).collect::<Vec<_>>());
     }
-    for (i,e) in b.edges.iter().enumerate() {
+    for (i,e) in b.edges().iter().enumerate() {
         let kind = match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "pole" };
-        eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices[e.v[0] as usize].p,b.vertices[e.v[1] as usize].p);
+        eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices()[e.v[0] as usize].p,b.vertices()[e.v[1] as usize].p);
     }
 }
 
@@ -161,7 +161,7 @@ fn splines_swept_and_turned_are_their_closed_forms() {
     let area = over_spans(&lobe,[0.,1.],|t| { let (p,d,_) = lobe.d2(t); (p[0]*d[1]-p[1]*d[0])/2. });
     let b = prism(&plate,0.,3.).unwrap();
     b.check(1e-9).unwrap();
-    assert_eq!(b.faces.iter().filter(|f| f.surface.kind() == "extrusion").count(),1);
+    assert_eq!(b.faces().iter().filter(|f| f.surface.kind() == "extrusion").count(),1);
     close(volume(&b),3.*area);
     // sliced level with its caps, where the plane meets the extrusion in its spline, traced
     let r = boolean(&b,&block([-5.,-5.,1.],[20.,20.,5.]),Op::Cut,1e-9).unwrap();
@@ -206,7 +206,7 @@ fn splines_swept_and_turned_are_their_closed_forms() {
     // meets it in a circle, found where the meridian crosses the plane's level
     let r = boolean(&v,&block([-30.,-30.,18.],[30.,30.,40.]),Op::Cut,1e-9).unwrap();
     r.check(1e-8).unwrap();
-    assert!(r.edges.iter().any(|e| matches!(&e.curve,gcs_core::brep::topo::EdgeCurve::Curve(c) if c.kind() == "circle")));
+    assert!(r.edges().iter().any(|e| matches!(&e.curve,gcs_core::brep::topo::EdgeCurve::Curve(c) if c.kind() == "circle")));
     close(volume(&r),pappus(0.5));
     // halved by a plane through its axis, which meets it in its own meridians
     let r = boolean(&v,&block([0.,-30.,-5.],[30.,30.,40.]),Op::Common,1e-9).unwrap();
@@ -254,7 +254,7 @@ fn a_sector_patterned_is_its_whole_revolution() {
             let built = pattern(&sector,[0.;3],[0.,0.,1.],n,1e-9).unwrap_or_else(|e| panic!("{n} copies: {e}"));
             let b = &built.solid;
             b.check(1e-9).unwrap_or_else(|e| panic!("{n} copies: {e}"));
-            assert_eq!(b.faces.len(),rings,"{n} copies: a face a ring");
+            assert_eq!(b.faces().len(),rings,"{n} copies: a face a ring");
             close(volume(b),whole);
             close(volume(b),n as f64*volume(&sector));
             let m = built.mesh(0.01,0.2).unwrap();
@@ -313,7 +313,7 @@ fn the_dimpled_ring_example_is_the_ring_less_the_ball_it_shares() {
 }
 
 /// The area of every face of `b`.
-pub(crate) fn total_area(b: &gcs_core::brep::topo::Brep) -> f64 { b.faces.iter().map(|f| gcs_core::brep::props::area(b,f)).sum() }
+pub(crate) fn total_area(b: &gcs_core::brep::topo::Brep) -> f64 { b.faces().iter().map(|f| gcs_core::brep::props::area(b,f)).sum() }
 
 /// **Two spherical sectors sharing their apex** (#797, brep-bench's singular/sectors-sharing-an-apex):
 /// of radius `R = 10` and half-angle `α = 45°`, one about z and one about z turned `γ = 60°` about y.
@@ -340,7 +340,7 @@ fn two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed() {
     let a = revolve(&Profile {origin:apex,normal:[0.,-1.,0.],loops:vec![edges],names:vec![]},apex,[0.,0.,1.],TAU).unwrap();
     let b = a.moved(&Rigid::turn([0.;3],[0.,1.,0.],60f64.to_radians()));
     // the two cones' meeting: lines through the apex, each on both
-    let cone = |s: &gcs_core::brep::topo::Brep| s.faces.iter().find(|f| matches!(f.surface,Surface::Cone(..))).unwrap().surface.clone();
+    let cone = |s: &gcs_core::brep::topo::Brep| s.faces().iter().find(|f| matches!(f.surface,Surface::Cone(..))).unwrap().surface.clone();
     let (ca,cb) = (cone(&a),cone(&b));
     let Ssi::Curves(lines) = intersect(&ca,&cb,1e-9) else { panic!("two cones at one apex are met in closed form") };
     // (`A + R cos(u − φ) = cos β` twice; its other nappe, `−cos β`, is out of the first's reach)
@@ -360,14 +360,14 @@ fn two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed() {
     let theta = ((gamma/2.).tan()/alpha.tan()).acos();
     let omega = 2.*(PI-delta)-4.*theta*alpha.cos();
     close(volume(&common),r.powi(3)*omega/3.);
-    let area = |kind: &str| common.faces.iter().filter(|f| f.surface.kind() == kind).map(|f| gcs_core::brep::props::area(&common,f)).sum::<f64>();
+    let area = |kind: &str| common.faces().iter().filter(|f| f.surface.kind() == kind).map(|f| gcs_core::brep::props::area(&common,f)).sum::<f64>();
     close(area("sphere"),r*r*omega);
     close(area("cone"),2.*r*r*theta*alpha.sin());
     // the generators are edges, straight; each cone's piece through the apex closed along its pole
-    let straight = common.edges.iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Line {..}))).count();
+    let straight = common.edges().iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Line {..}))).count();
     assert_eq!(straight,3,"the seam and the two generators the cones meet in: {straight} lines");
-    for f in common.faces.iter().filter(|f| matches!(f.surface,Surface::Cone(..))) {
-        let poles = f.loops.iter().flatten().filter(|c| matches!(common.edges[c.edge as usize].curve,EdgeCurve::Degenerate)).count();
+    for f in common.faces().iter().filter(|f| matches!(f.surface,Surface::Cone(..))) {
+        let poles = f.loops.iter().flatten().filter(|c| matches!(common.edges()[c.edge as usize].curve,EdgeCurve::Degenerate)).count();
         assert_eq!(poles,1,"a cone's piece through the apex has one pole edge");
     }
     held_to_the_bench(&common,r.powi(3)*omega/3.,r*r*omega+2.*r*r*theta*alpha.sin());
@@ -400,8 +400,8 @@ fn held_to_the_bench(b: &gcs_core::brep::topo::Brep,v: f64,a: f64) {
 /// passes through a pole.
 fn poles_of(b: &gcs_core::brep::topo::Brep,kind: &str) -> usize {
     use gcs_core::brep::topo::EdgeCurve;
-    b.faces.iter().filter(|f| f.surface.kind() == kind).flat_map(|f| f.loops.iter().flatten())
-        .filter(|c| matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate)).count()
+    b.faces().iter().filter(|f| f.surface.kind() == kind).flat_map(|f| f.loops.iter().flatten())
+        .filter(|c| matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate)).count()
 }
 
 /// **A ball cut through its poles** (brep-bench's singular/ball-halved-through-its-poles and
@@ -422,7 +422,7 @@ fn a_ball_cut_through_its_poles_is_its_part() {
     held_to_the_bench(&half,2.*PI*r.powi(3)/3.,3.*PI*r*r);
     // the half the plane keeps is on both sides of the sphere's seam: two pieces of it, each with
     // both poles
-    assert_eq!(half.faces.iter().filter(|f| f.surface.kind() == "sphere").count(),2);
+    assert_eq!(half.faces().iter().filter(|f| f.surface.kind() == "sphere").count(),2);
     assert_eq!(poles_of(&half,"sphere"),4);
     // cut aslant by x + z = 5, which passes through the pole (0, 0, 5) crossing every meridian
     let s = 0.5f64.sqrt();
@@ -480,7 +480,7 @@ fn a_cone_cut_through_its_apex_is_its_part() {
     held_to_the_bench(&half,PI*r*r*h/6.,PI*r*(r*r+h*h).sqrt()/2.+PI*r*r/2.+r*h);
     // cut by 4x + z = 10, through the apex and the chord x = 2.5 of the base
     let n = gcs_core::space::unit([4.,0.,1.]);
-    let side = solid.faces.iter().find(|f| matches!(f.surface,Surface::Cone(..))).unwrap().surface.clone();
+    let side = solid.faces().iter().find(|f| matches!(f.surface,Surface::Cone(..))).unwrap().surface.clone();
     let plane = Surface::Plane(Frame::new([0.,0.,h],n,[0.,1.,0.]));
     let Ssi::Curves(lines) = intersect(&plane,&side,1e-9) else { panic!("a plane through the apex is met in closed form") };
     assert_eq!(lines.len(),2,"two generators: {lines:?}");
@@ -497,7 +497,7 @@ fn a_cone_cut_through_its_apex_is_its_part() {
     let segment = r*r*(2.*PI/3.-3f64.sqrt()/2.)/2.;
     let base = PI*r*r-segment;
     held_to_the_bench(&rest,base*h/3.,base+2.*PI*r*(r*r+h*h).sqrt()/3.+r*3f64.sqrt()*(h*h+r*r/4.).sqrt()/2.);
-    let straight = rest.edges.iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Line {..}))).count();
+    let straight = rest.edges().iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Line {..}))).count();
     // (the cone's seam, along +x, is in the part cut away)
     assert_eq!(straight,3,"the chord and the two generators: {straight} lines");
 }

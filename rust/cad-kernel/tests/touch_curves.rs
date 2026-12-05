@@ -81,7 +81,7 @@ fn a_vaults_crown_on_its_tangent_plane_reads_as_a_critical_curve() {
     let _profile = profiled("the crown's critical curve");
     let plane = Surface::Plane(Frame::about([0.,0.,16.],[0.,0.,1.]));
     let extrusion = Surface::Extrusion(Frame::new([-12.,0.,0.],[1.,0.,0.],[0.,1.,0.]),Arc::new(Curve::BSpline(Arc::new(arch(-12.)))));
-    let sheet = vault_sheet().faces.iter().find(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.is_rational())).unwrap().surface.clone();
+    let sheet = vault_sheet().faces().iter().find(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.is_rational())).unwrap().surface.clone();
     let along_x = |s: &Surface,uv: [f64;2],e: [f64;2]| {
         let (_,su,sv) = s.d1(uv);
         let k = [norm(su),norm(sv)];
@@ -180,8 +180,8 @@ fn a_fitted_sheet_touching_a_plane_along_a_wavy_curve_keeps_whole_below_it() {
     let block = lofted([x0,0.,0.],[1.,0.,0.],[0.,x1-x0],vec![nets]).unwrap();
     let kept = cut(&block,[0.,0.,16.],[0.,0.,1.]).unwrap();
     kept.check(1e-6).unwrap_or_else(|e| panic!("{}",e.msg));
-    let (v,a) = (volume(&block),block.faces.iter().map(|f| area(&block,f)).sum::<f64>());
-    let (kv,ka) = (volume(&kept),kept.faces.iter().map(|f| area(&kept,f)).sum::<f64>());
+    let (v,a) = (volume(&block),block.faces().iter().map(|f| area(&block,f)).sum::<f64>());
+    let (kv,ka) = (volume(&kept),kept.faces().iter().map(|f| area(&kept,f)).sum::<f64>());
     assert!((kv-v).abs() <= 1e-9*v,"volume {kv} against {v}");
     assert!((ka-a).abs() <= 1e-9*a,"area {ka} against {a}");
 }
@@ -207,10 +207,10 @@ fn each_closed_form_for_a_touch_is_held_to_the_general_method() {
     let about = |o: V| Frame::about(o,z);
     let lean = 0.2f64.atan();
     let rim = cad_kernel::build::screwed(&cad_kernel::build::disc([3.,0.,1.],z,1.),[0.;3],z,1.5,2./TAU).unwrap();
-    let rim_sheet = rim.faces.iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
+    let rim_sheet = rim.faces().iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
     let n = unit([0.,10.,0.5]);
     let pipe = cad_kernel::build::screwed(&cad_kernel::build::disc([10.,0.,0.],n,1.),[0.;3],z,1.5,0.75).unwrap();
-    let pipe_sheet = pipe.faces.iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
+    let pipe_sheet = pipe.faces().iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
     // a frustum's contact ruling under a screw (#780 C2), screwed from a tenth of the roll before
     // the frustum's pose to past it: its patch touches the frustum's cone along the ruling
     let (turn,lift) = (1.5,2./TAU*1.5);
@@ -289,9 +289,9 @@ fn the_boolean_reads_touches_and_shallow_crossings_through_each_road() {
             let by_kept = cut(&block,o,out).unwrap_or_else(|e| panic!("{what} {case}, kept: {e}"));
             let above = prism(&square(o,out,40.),0.,40.).unwrap();
             let by_combined = combined(&block,&above,Op::Cut,0.).unwrap_or_else(|e| panic!("{what} {case}, combined: {}",e.msg));
-            let sheet = { let mut s = prism(&square(o,out,40.),0.,1.).unwrap(); let base = s.faces.iter().position(|f| {
+            let sheet = { let mut s = prism(&square(o,out,40.),0.,1.).unwrap(); let base = s.faces().iter().position(|f| {
                 let n = f.outward(o).unwrap_or([0.;3]); f.surface.implicit(o).abs() < 1e-9 && dot(n,out) < 0. }).unwrap();
-                let face = s.faces[base].clone(); s.faces = vec![face]; s.compacted() };
+                let face = s.faces()[base].clone(); s.faces = vec![face]; s.compacted() };
             let pieces = split(&block,&sheet,1e-7).unwrap_or_else(|e| panic!("{what} {case}, split: {e}"));
             // the piece below: the one with the block's floor
             let below = pieces.iter().find(|p| p.bounds().0[2] < 1.).unwrap_or_else(|| panic!("{what} {case}: no piece below"));
@@ -303,7 +303,7 @@ fn the_boolean_reads_touches_and_shallow_crossings_through_each_road() {
             // them), cut below eight (the vault parted in two and the plane's face), tilted seven
             let faces = match case { "at the crown" => 6,"tilted 0.1°" => 7,_ => 8 };
             for (road,b) in [("kept",&by_kept),("combined",&by_combined),("split",below)] {
-                if b.faces.len() != faces { counts.push(format!("{what} {case}, {road}: {} faces, not {faces}",b.faces.len())) }
+                if b.faces().len() != faces { counts.push(format!("{what} {case}, {road}: {} faces, not {faces}",b.faces().len())) }
             }
         }
     }
@@ -437,7 +437,7 @@ fn two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop() {
         ];
         for (op,v,a) in cases {
             let s = combined(&along_x,&along_y,op,0.).unwrap_or_else(|e| panic!("{depth:e} {op:?}: {e}"));
-            let got = s.faces.iter().map(|f| area(&s,f)).sum::<f64>();
+            let got = s.faces().iter().map(|f| area(&s,f)).sum::<f64>();
             // (the holes are a ten-thousandth or less: held to a thousandth of them)
             assert!((got-a).abs() <= 1e-3*a1.min(a2),"{depth:e} {op:?}: area {got} against {a}, the holes {a1:e} and {a2:e}");
             // (the common part, under a millionth, to a thousandth of itself)

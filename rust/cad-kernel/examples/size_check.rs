@@ -37,7 +37,7 @@ fn main() {
     };
     let b = match built { Ok(b) => b,Err(e) => { println!("refused: {e:?}"); return } };
     let size_tol = cad_kernel::geom::tolerance(b.size());
-    println!("built in {:?}: volume {}, {} faces; the size's tolerance {size_tol:e}",clock.elapsed(),cad_kernel::props::volume(&b),b.faces.len());
+    println!("built in {:?}: volume {}, {} faces; the size's tolerance {size_tol:e}",clock.elapsed(),cad_kernel::props::volume(&b),b.faces().len());
     let misfits = b.misfits(size_tol);
     println!("{} misfits",misfits.len());
     for (what,d,held) in &misfits { println!("  {d:.3e} (held to {held:.2e}, {:.1}×): {what}",d/held) }

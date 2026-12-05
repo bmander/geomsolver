@@ -65,13 +65,13 @@ fn a_box_top_chamfered_unequally_is_built_exactly() {
     let b = exported(&e, "box");
     assert_eq!(kinds(&b), [("plane", 10)].into());
     close(props::volume(&b), 3428.0 / 3.0);
-    close(b.faces.iter().map(|f| props::area(&b, f)).sum(), 584.0 + 56.0 * 5f64.sqrt());
+    close(b.faces().iter().map(|f| props::area(&b, f)).sum(), 584.0 + 56.0 * 5f64.sqrt());
     // the top stands at z = 6, its corners 1 in from the box's
     let (lo, hi) = b.bounds();
     assert!(gcs_core::space::distance(lo, [0.0; 3]) <= 1e-9 && gcs_core::space::distance(hi, [20.0, 10.0, 6.0]) <= 1e-9,
         "{lo:?} {hi:?}");
     for q in [[1.0, 1.0, 6.0], [19.0, 9.0, 6.0], [20.0, 10.0, 4.0], [0.0, 0.0, 4.0]] {
-        assert!(b.vertices.iter().any(|v| gcs_core::space::distance(v.p, q) <= 1e-9), "no vertex at {q:?}");
+        assert!(b.vertices().iter().any(|v| gcs_core::space::distance(v.p, q) <= 1e-9), "no vertex at {q:?}");
     }
     // its suggested edit, the legs swapped: 2 across and 1 down, 20·10·5 + ∫₀¹ (20 − 4s)(10 − 4s) ds
     let swapped = include_str!("../../examples/rounds/bevel.sv")
@@ -195,7 +195,7 @@ fn a_rim_rounded_to_its_cylinders_radius_is_a_dome() {
     let e = solved(include_str!("../../examples/rounds/dome.sv"));
     let b = exported(&e, "drum");
     close(props::volume(&b), 625.0 * PI / 3.0);
-    close(b.faces.iter().map(|f| props::area(&b, f)).sum::<f64>(), 125.0 * PI);
+    close(b.faces().iter().map(|f| props::area(&b, f)).sum::<f64>(), 125.0 * PI);
     assert_eq!(kinds(&b), [("cylinder", 1), ("plane", 1), ("sphere", 1)].into());
     // inside the ball near its pole is material; beyond it, under the old top, none
     let field = MaterialField::read(&e.sketch, ent(&e, "drum").i(), 1e-10).unwrap();
@@ -229,7 +229,7 @@ fn a_rim_tilted_off_square_rounded_to_its_cylinders_radius_is_a_dome() {
     let b = exported(&e, "drum");
     let z = 10.0 - 5.0 / 20f64.to_radians().cos();
     close(props::volume(&b), PI * 25.0 * z + 2.0 / 3.0 * PI * 125.0);
-    close(b.faces.iter().map(|f| props::area(&b, f)).sum::<f64>(), PI * 25.0 + 2.0 * PI * 5.0 * z + 2.0 * PI * 25.0);
+    close(b.faces().iter().map(|f| props::area(&b, f)).sum::<f64>(), PI * 25.0 + 2.0 * PI * 5.0 * z + 2.0 * PI * 25.0);
     assert_eq!(kinds(&b), [("cylinder", 1), ("plane", 1), ("sphere", 1)].into());
 }
 
@@ -243,7 +243,7 @@ fn a_rim_chamfered_to_its_cylinders_radius_is_a_cone() {
     let e = solved(include_str!("../../examples/rounds/point.sv"));
     let b = exported(&e, "drum");
     close(props::volume(&b), 500.0 * PI / 3.0);
-    close(b.faces.iter().map(|f| props::area(&b, f)).sum::<f64>(), 75.0 * PI + 25.0 * 2f64.sqrt() * PI);
+    close(b.faces().iter().map(|f| props::area(&b, f)).sum::<f64>(), 75.0 * PI + 25.0 * 2f64.sqrt() * PI);
     assert_eq!(kinds(&b), [("cone", 1), ("cylinder", 1), ("plane", 1)].into());
     // under the cone near its apex is material; beside it, under the old top, none
     let field = MaterialField::read(&e.sketch, ent(&e, "drum").i(), 1e-10).unwrap();
@@ -261,7 +261,7 @@ fn a_rim_tilted_off_square_chamfered_to_its_cylinders_radius_closes_onto_the_axi
     let e = solved(&tilted_post("chamfer", "chamfer(d: 5mm)"));
     let b = exported(&e, "drum");
     close(props::volume(&b), 250.0 * PI * (1.0 - 1.0 / (3.0 * 20f64.to_radians().cos())));
-    assert_eq!(b.faces.len(), 3);
+    assert_eq!(b.faces().len(), 3);
 }
 
 /// **A run-out** (#110): a run cut off by a face its edge ends on at a slant. The block's east side

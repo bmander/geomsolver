@@ -103,9 +103,9 @@ fn brep(e: &Elaborated, name: &str) -> gcs_core::brep::topo::Brep {
 /// in 10⁹.
 fn same_solid(e: &Elaborated, a: &str, b: &str, what: &str) {
     let (ba, bb) = (brep(e, a), brep(e, b));
-    assert_eq!(ba.vertices.len(), bb.vertices.len(), "{what}");
-    for p in &ba.vertices {
-        let d = bb.vertices.iter().map(|q| norm(sub(p.p, q.p))).fold(f64::INFINITY, f64::min);
+    assert_eq!(ba.vertices().len(), bb.vertices().len(), "{what}");
+    for p in ba.vertices() {
+        let d = bb.vertices().iter().map(|q| norm(sub(p.p, q.p))).fold(f64::INFINITY, f64::min);
         assert!(d < 1e-9, "{what}: {:?} stands {d} from every corner of the other", p.p);
     }
     let (va, vb) = (gcs_core::brep::props::volume(&ba), gcs_core::brep::props::volume(&bb));

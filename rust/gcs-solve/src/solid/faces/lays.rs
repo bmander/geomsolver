@@ -82,7 +82,7 @@ impl Lays {
         let (brep, _, _) = listed.read.brep();
         let faces = listed.faces.iter().map(|(text, own)| {
             let lays = own.as_ref()
-                .map(|own| own.iter().map(|&k| Lay::of(&brep.faces[k].surface)).collect());
+                .map(|own| own.iter().map(|&k| Lay::of(&brep.faces()[k].surface)).collect());
             (text.clone(), lays)
         }).collect();
         Lays { faces }

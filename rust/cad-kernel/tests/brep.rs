@@ -48,7 +48,7 @@ fn a_rectangle_swept_is_its_area_times_its_depth() {
     let p = Profile {names:vec![],origin:[0.;3],normal:XY,loops:vec![poly(&[[0.,0.,0.],[3.,0.,0.],[3.,2.,0.],[0.,2.,0.]])]};
     let b = prism(&p,-1.5,2.5).unwrap();
     b.check(1e-9).unwrap();
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(6,12,8));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(6,12,8));
     close(volume(&b),24.);
     // either way round, and written clockwise
     let q = Profile {loops:vec![poly(&[[0.,0.,0.],[0.,2.,0.],[3.,2.,0.],[3.,0.,0.]])],..p.clone()};
@@ -75,7 +75,7 @@ fn a_circle_swept_is_a_cylinder_seamed_once() {
     let p = Profile {names:vec![],origin:[1.,2.,3.],normal:[1.,1.,1.],loops:vec![vec![arc([1.,2.,3.],2.,[1.,1.,1.],[1.,-1.,0.],None)]]};
     let b = prism(&p,0.,5.).unwrap();
     b.check(1e-9).unwrap();
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(3,3,2));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(3,3,2));
     close(volume(&b),PI*4.*5.);
 }
 
@@ -89,7 +89,7 @@ fn turned_whole_profiles_are_their_solids_of_revolution() {
     let (r,h,r0) = (2.,3.,0.5);
     // a cylinder, from a rectangle against the axis
     let b = turn(vec![poly(&[[0.,0.,0.],[r,0.,0.],[r,0.,h],[0.,0.,h]])],TAU);
-    assert_eq!(b.faces.len(),3);
+    assert_eq!(b.faces().len(),3);
     close(volume(&b),PI*r*r*h);
     // a tube, from one off it
     close(volume(&turn(vec![poly(&[[r0,0.,0.],[r,0.,0.],[r,0.,h],[r0,0.,h]])],TAU)),PI*(r*r-r0*r0)*h);
@@ -100,11 +100,11 @@ fn turned_whole_profiles_are_their_solids_of_revolution() {
     close(volume(&turn(vec![poly(&[[0.,0.,0.],[r,0.,h],[0.,0.,h]])],TAU)),PI*r*r*h/3.);
     // a ball: a half-circle against the axis
     let ball = turn(vec![vec![arc([0.,0.,1.],r,XZ,[1.,0.,0.],Some([-PI/2.,PI/2.])),line([0.,0.,1.-r],[0.,0.,1.+r])]],TAU);
-    assert_eq!(ball.faces.len(),1);
+    assert_eq!(ball.faces().len(),1);
     close(volume(&ball),4./3.*PI*r*r*r);
     // a torus: a circle off the axis
     let torus = turn(vec![vec![arc([3.,0.,1.],1.,XZ,[1.,0.,0.],None)]],TAU);
-    assert_eq!((torus.faces.len(),torus.edges.len()),(1,2));
+    assert_eq!((torus.faces().len(),torus.edges().len()),(1,2));
     close(volume(&torus),2.*PI*PI*3.*1.);
     // a turned rounded ring: a rectangle whose outer corners are quarter-rounds
     let (a,b0,c,rr) = (1.,4.,2.,0.5);
@@ -147,8 +147,8 @@ fn a_partial_turn_is_its_share_of_the_whole_with_two_caps() {
 fn the_sphere_the_cone_and_the_torus_are_their_closed_forms() {
     use cad_kernel::build::{cone,sphere,torus};
     use cad_kernel::topo::Brep;
-    let area = |b: &Brep| b.faces.iter().map(|f| cad_kernel::props::area(b,f)).sum::<f64>();
-    let shape = |b: &Brep| (b.faces.len(),b.edges.len(),b.vertices.len());
+    let area = |b: &Brep| b.faces().iter().map(|f| cad_kernel::props::area(b,f)).sum::<f64>();
+    let shape = |b: &Brep| (b.faces().len(),b.edges().len(),b.vertices().len());
     for (o,axis) in [([0.;3],XY),([1.,-2.,3.],[0.3,-0.4,0.8])] {
         let r = 2.5;
         let b = sphere(o,axis,r).unwrap();
@@ -163,14 +163,14 @@ fn the_sphere_the_cone_and_the_torus_are_their_closed_forms() {
         for (r0,r1,faces) in [(2.,0.5,3),(2.,0.,2),(0.,2.,2),(1.5,1.5,3)] {
             let b = cone(o,axis,r0,r1,h).unwrap();
             b.check(1e-9).unwrap();
-            assert_eq!(b.faces.len(),faces,"r0 {r0}, r1 {r1}");
+            assert_eq!(b.faces().len(),faces,"r0 {r0}, r1 {r1}");
             close(volume(&b),PI*h*(r0*r0+r0*r1+r1*r1)/3.);
             close(area(&b),PI*(r0+r1)*(h*h+(r0-r1)*(r0-r1)).sqrt()+PI*(r0*r0+r1*r1));
         }
         let (big,small) = (4.,1.25);
         let b = torus(o,axis,big,small).unwrap();
         b.check(1e-9).unwrap();
-        assert_eq!((b.faces.len(),b.edges.len()),(1,2));
+        assert_eq!((b.faces().len(),b.edges().len()),(1,2));
         close(volume(&b),2.*PI*PI*big*small*small);
         close(area(&b),4.*PI*PI*big*small);
     }
@@ -210,8 +210,8 @@ fn a_nurbs_cone_is_its_side_sewn_to_its_base() {
         let base = face(&disc([0.;3],n,r)).unwrap();
         for pieces in [vec![side.clone(),base.clone()],vec![base,side.clone()]] {
             let b = sewn(&pieces,1e-7).unwrap();
-            assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(2,3,2));
-            assert_eq!(b.edges.iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).count(),1);
+            assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(2,3,2));
+            assert_eq!(b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).count(),1);
             sewn_holds(&b,PI*r*r*h/3.,PI*r*r+PI*r*(r*r+h*h).sqrt());
         }
     }
@@ -263,11 +263,11 @@ fn faces_sewn_are_a_solid_by_tolerant_topology() {
     use cad_kernel::sew::sewn;
     use cad_kernel::Kind;
     let b = sewn(&box_faces([0.;3],[3.,2.,1.],false),1e-7).unwrap();
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(6,12,8));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(6,12,8));
     close(volume(&b),6.);
     // the top in two: each long side's top edge cut where they meet
     let b = sewn(&box_faces([0.;3],[3.,2.,1.],true),1e-7).unwrap();
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(7,15,10));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(7,15,10));
     close(volume(&b),6.);
     // a void
     let mut faces = box_faces([-2.;3],[2.;3],false);
@@ -336,15 +336,15 @@ fn two_stretches_of_a_sheet_fitted_either_side_of_a_cut_are_sewn_along_it_as_one
     // the cut's row: the one row there is
     let across = |uv: [f64;2]| ((uv[1]-m).abs() <= 1e-6*(d-c)).then_some(0);
     let sewn = sewn_open(&[below,above],tol,&across).unwrap();
-    assert_eq!(sewn.faces.len(),5);
+    assert_eq!(sewn.faces().len(),5);
     assert_eq!(parts(&sewn).len(),1,"one sheet");
     let uses = sewn.uses();
     let on_row = |i: usize| {
         let (fi,li,ci) = uses[i][0];
-        let (f,e) = (&sewn.faces[fi],&sewn.edges[i]);
-        across(f.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,&sewn.vertices)).is_some()
+        let (f,e) = (&sewn.faces()[fi],&sewn.edges()[i]);
+        across(f.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices())).is_some()
     };
-    let row: Vec<usize> = (0..sewn.edges.len()).filter(|&i| on_row(i)).collect();
+    let row: Vec<usize> = (0..sewn.edges().len()).filter(|&i| on_row(i)).collect();
     // the row cut at both stretches' corners (at 0.3, 0.4 and 0.7): four edges, each bounding two
     assert_eq!(row.len(),4,"the row in four");
     // and each no farther off its faces than the two rows stand apart (twice, for the curve's fit)
@@ -353,8 +353,8 @@ fn two_stretches_of_a_sheet_fitted_either_side_of_a_cut_are_sewn_along_it_as_one
     assert!(apart > 0. && apart < tol);
     for &i in &row {
         assert_eq!(uses[i].len(),2,"row edge {i} bounds {} faces",uses[i].len());
-        assert!(sewn.edges[i].tol <= 2.*apart,"row edge {i} stands {:e} off a face it bounds, the rows {apart:e} apart",
-            sewn.edges[i].tol);
+        assert!(sewn.edges()[i].tol() <= 2.*apart,"row edge {i} stands {:e} off a face it bounds, the rows {apart:e} apart",
+            sewn.edges()[i].tol());
     }
 }
 
@@ -379,7 +379,7 @@ fn curved_faces_sewn_across_curves_parametrised_apart() {
     let prism_side = {
         let p = prism(&Profile {names:vec![],origin:[0.;3],normal:XY,loops:vec![vec![arc([0.;3],r,XY,[2_f64.cos(),2_f64.sin(),0.],None)]]},
             2.*h,3.*h).unwrap();
-        Brep {faces:vec![p.faces[0].clone()],..p}
+        Brep {faces:vec![p.faces()[0].clone()],..p}
     };
     let pieces = vec![
         circle(0.,XY,1.),
@@ -391,18 +391,18 @@ fn curved_faces_sewn_across_curves_parametrised_apart() {
     for pieces in [pieces.clone(),pieces.into_iter().rev().collect()] {
         let b = sewn(&pieces,1e-7).unwrap();
         // four circles each in two halves, three seams; two vertices a level
-        assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(5,11,8));
+        assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(5,11,8));
         // the uses that take the kept curve inverted: the later net's two halves at its joint with
         // the first's, and the cylinder's two at its joint with a net (each disc's on its plane)
         use cad_kernel::geom::Surface;
         let inverted = |f: &cad_kernel::topo::Face| f.loops[0].iter()
             .filter(|c| matches!(c.pcurve,cad_kernel::topo::Pcurve::Inverse {..})).count();
-        let curved: Vec<(bool,usize)> = b.faces.iter().filter(|f| !matches!(f.surface,Surface::Plane(_)))
+        let curved: Vec<(bool,usize)> = b.faces().iter().filter(|f| !matches!(f.surface,Surface::Plane(_)))
             .map(|f| (matches!(f.surface,Surface::BSpline(..)),inverted(f))).collect();
         let nets: Vec<usize> = curved.iter().filter(|c| c.0).map(|c| c.1).collect();
         assert_eq!(nets,[0,2],"the first net given keeps its curve");
         assert!(curved.iter().any(|&c| c == (false,2)));
-        let worst = b.edges.iter().map(|e| e.tol).fold(0.,f64::max);
+        let worst = b.edges().iter().map(|e| e.tol()).fold(0.,f64::max);
         assert!(worst < 1e-9,"an edge {worst:e} off a face it bounds");
         sewn_holds(&b,PI*r*r*3.*h,2.*PI*r*3.*h+2.*PI*r*r);
     }
@@ -717,7 +717,7 @@ fn a_run_of_cuts_hands_its_far_faces_on() {
     let far = block([10.,10.,10.],[11.,12.,13.]);
     for (op,want,faces) in [(Op::Union,14.,12),(Op::Cut,8.,6),(Op::Common,0.,0)] {
         let r = boolean(&a,&far,op,1e-9).unwrap_or_else(|e| panic!("{op:?}: {e}"));
-        assert_eq!(r.faces.len(),faces,"{op:?}");
+        assert_eq!(r.faces().len(),faces,"{op:?}");
         if faces > 0 { r.check(1e-8).unwrap_or_else(|e| panic!("{op:?}: {e}")); }
         close(volume(&r),want);
     }
@@ -736,10 +736,10 @@ fn a_run_of_cuts_hands_its_far_faces_on() {
     run.check(1e-8).unwrap();
     close(volume(&one),2000.-24.*20.);
     close(volume(&run),volume(&one));
-    assert_eq!((run.faces.len(),run.edges.len()),(one.faces.len(),one.edges.len()));
+    assert_eq!((run.faces().len(),run.edges().len()),(one.faces().len(),one.edges().len()));
     // the bar's bottom, ends, front and back, its top in the 25 pieces between the notches, and
     // each notch's floor and walls
-    assert_eq!(run.faces.len(),5+25+24*3);
+    assert_eq!(run.faces().len(),5+25+24*3);
 }
 
 #[test]
@@ -970,10 +970,10 @@ fn a_cube_trimmed_by_its_midsphere_is_pinched_at_each_edges_middle() {
     use std::f64::consts::SQRT_2;
     let r = boolean(&block([-5.;3],[5.;3]),&ball([0.;3],5.*SQRT_2),Op::Common,1e-9).unwrap();
     r.check(1e-8).unwrap();
-    assert_eq!((r.faces.len(),r.edges.len(),r.vertices.len()),(14,24,12));
+    assert_eq!((r.faces().len(),r.edges().len(),r.vertices().len()),(14,24,12));
     // the ball less six caps of height 5√2 − 5, and its sphere less the caps with the six discs
     close(volume(&r),PI*(1250.-2000.*SQRT_2/3.));
-    let area: f64 = r.faces.iter().map(|f| cad_kernel::props::area(&r,f)).sum();
+    let area: f64 = r.faces().iter().map(|f| cad_kernel::props::area(&r,f)).sum();
     close(area,PI*(300.*SQRT_2-250.));
 }
 
@@ -1030,10 +1030,10 @@ fn a_groin_vault_is_four_vaults_meeting_at_the_crown() {
     use cad_kernel::boolean::{combined,Op};
     let r = combined(&barrel_vault(false),&barrel_vault(true),Op::Common,0.).unwrap();
     r.check(1e-8).unwrap();
-    assert_eq!((r.faces.len(),r.edges.len(),r.vertices.len()),(9,16,9));
-    assert!(r.vertices.iter().any(|v| cad_kernel::util::space::distance(v.p,[0.,0.,16.]) <= 1e-9));
+    assert_eq!((r.faces().len(),r.edges().len(),r.vertices().len()),(9,16,9));
+    assert!(r.vertices().iter().any(|v| cad_kernel::util::space::distance(v.p,[0.,0.,16.]) <= 1e-9));
     // 24²·10 + 8∫₀¹² x(√(225 − x²) − 9) dx, and 24² + 4·24·10 + 8∫₀¹² 15x / √(225 − x²) dx
-    let (v,a) = (volume(&r),r.faces.iter().map(|f| cad_kernel::props::area(&r,f)).sum::<f64>());
+    let (v,a) = (volume(&r),r.faces().iter().map(|f| cad_kernel::props::area(&r,f)).sum::<f64>());
     assert!((v-7632.).abs() <= 1e-9*7632. && (a-2256.).abs() <= 1e-9*2256.,"volume {v}, area {a}");
 }
 
@@ -1255,7 +1255,7 @@ fn a_box_read_from_json_is_its_closed_form() {
     json += "]}";
     let brep = cad_kernel::json::read(&json).unwrap();
     brep.check(1e-9).unwrap();
-    assert!(brep.edges.iter().all(|e| e.tol < 2e-7),"{:?}",brep.edges.iter().map(|e| e.tol).collect::<Vec<_>>());
+    assert!(brep.edges().iter().all(|e| e.tol() < 2e-7),"{:?}",brep.edges().iter().map(|e| e.tol()).collect::<Vec<_>>());
     // within what the gap itself moves the boundary (its length times it, times the distance from
     // the origin), where unclosed it would be off by the gap times the strip's distance along the chart
     let near = |v: f64| assert!((v-a*b*c).abs() < 1e-4,"{v} against {}",a*b*c);
@@ -1377,7 +1377,7 @@ fn a_disc_sliced_through_its_axis_patterned_is_the_disc() {
         let slice = cad_kernel::boolean::combined(&disc_prism,&prism(&wedge,0.,14.).unwrap(),cad_kernel::boolean::Op::Common,1e-9).unwrap();
         let built = pattern(&slice,[0.;3],[0.,0.,1.],n,1e-9).unwrap_or_else(|e| panic!("{n} copies: {e}"));
         built.solid.check(1e-9).unwrap_or_else(|e| panic!("{n} copies: {e}"));
-        assert_eq!(built.solid.faces.len(),3,"{n} copies: two discs and a cylinder");
+        assert_eq!(built.solid.faces().len(),3,"{n} copies: two discs and a cylinder");
         close(volume(&built.solid),PI*32.*32.*12.);
     }
 }
@@ -1443,18 +1443,18 @@ fn a_grid_interpolated_passes_through_it_and_makes_a_sheet() {
         }
         // the sheet's boundary is the grid's: its corners the grid's corners
         let b = cad_kernel::build::sheet(net).unwrap();
-        assert_eq!(b.faces.len(),1);
+        assert_eq!(b.faces().len(),1);
         for (k,&c) in [0,(rows-1)*cols,rows*cols-1,cols-1].iter().enumerate() {
-            assert!(cad_kernel::util::space::distance(b.vertices[k].p,pts[c]) < 1e-12);
+            assert!(cad_kernel::util::space::distance(b.vertices()[k].p,pts[c]) < 1e-12);
         }
         // each use's pcurve and its edge agree along it
-        let f = &b.faces[0];
+        let f = &b.faces()[0];
         for c in &f.loops[0] {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge as usize];
             for t in [0.,0.3,0.7,1.] {
                 let x = e.t[0]+(e.t[1]-e.t[0])*t;
-                let uv = c.pcurve.at(x,e,&f.surface,&b.vertices);
-                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,&b.vertices)) < 1e-12);
+                let uv = c.pcurve.at(x,e,&f.surface,b.vertices());
+                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,b.vertices())) < 1e-12);
             }
         }
     }
@@ -1490,7 +1490,7 @@ fn a_grid_creased_along_a_row_is_its_stretches_fits_joined_there() {
     assert!(off(&net) < 1e-12,"{}",off(&net));
     assert!(off(&interpolate_net(&pts,rows,cols,kind).unwrap()) > 1e-2);
     let sheet = cad_kernel::build::grid_sheet(&net,&[0.,tu[crease],1.],&[0.,1.],&["floor".into(),"wall".into()],[false,false]).unwrap();
-    assert_eq!((sheet.faces.len(),sheet.edges.len(),sheet.vertices.len()),(2,7,6));
+    assert_eq!((sheet.faces().len(),sheet.edges().len(),sheet.vertices().len()),(2,7,6));
 }
 
 /// A net closed round an axis is cut into a ring of faces (`build::grid_sheet`, #684 N): a cylinder of
@@ -1510,17 +1510,17 @@ fn a_net_closed_round_an_axis_is_a_ring_of_faces() {
     let [[a,z],[c,d]] = net.domain();
     let vs: Vec<f64> = (0..=4).map(|k| c+(d-c)*k as f64/4.).collect();
     let sheet = cad_kernel::build::grid_sheet(&net,&[a,(a+z)/2.,z],&vs,&["low".into(),"high".into()],[false,true]).unwrap();
-    assert_eq!((sheet.faces.len(),sheet.edges.len(),sheet.vertices.len()),(8,20,12));
-    assert_eq!(sheet.faces.iter().filter(|f| f.name == "high").count(),4);
-    let mut uses = vec![0;sheet.edges.len()];
-    for f in &sheet.faces {
+    assert_eq!((sheet.faces().len(),sheet.edges().len(),sheet.vertices().len()),(8,20,12));
+    assert_eq!(sheet.faces().iter().filter(|f| f.name == "high").count(),4);
+    let mut uses = vec![0;sheet.edges().len()];
+    for f in sheet.faces() {
         for c in &f.loops[0] {
             uses[c.edge as usize] += 1;
-            let e = &sheet.edges[c.edge as usize];
+            let e = &sheet.edges()[c.edge as usize];
             for t in [0.,0.3,0.7,1.] {
                 let x = e.t[0]+(e.t[1]-e.t[0])*t;
-                let uv = c.pcurve.at(x,e,&f.surface,&sheet.vertices);
-                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,&sheet.vertices)) < 1e-9);
+                let uv = c.pcurve.at(x,e,&f.surface,sheet.vertices());
+                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,sheet.vertices())) < 1e-9);
             }
         }
     }
@@ -1558,8 +1558,8 @@ fn a_net_closed_round_onto_two_poles_is_a_ball() {
     use cad_kernel::topo::EdgeCurve;
     let ball = nurbs_ball();
     ball.check(1e-9).unwrap();
-    assert_eq!(ball.edges.iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).count(),4,"each face ends at a pole");
-    assert_eq!(ball.vertices.len(),4,"a vertex at each pole, two round the equator");
+    assert_eq!(ball.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).count(),4,"each face ends at a pole");
+    assert_eq!(ball.vertices().len(),4,"a vertex at each pole, two round the equator");
     close(volume(&ball),500.*PI/3.);
     close(total_area(&ball),100.*PI);
 }
@@ -1604,17 +1604,17 @@ fn a_net_closed_along_its_rows_is_a_tube_of_faces() {
     let us: Vec<f64> = (0..=4).map(|k| a+(z-a)*k as f64/4.).collect();
     let names: Vec<String> = (0..4).map(|k| format!("quarter {k}")).collect();
     let sheet = cad_kernel::build::grid_sheet(&net,&us,&[c,(c+d)/2.,d],&names,[true,false]).unwrap();
-    assert_eq!((sheet.faces.len(),sheet.edges.len(),sheet.vertices.len()),(8,20,12));
+    assert_eq!((sheet.faces().len(),sheet.edges().len(),sheet.vertices().len()),(8,20,12));
     assert!(cad_kernel::build::grid_sheet(&net,&[a,z],&[c,d],&names[..1],[true,false]).is_err(),"one face round is refused");
-    let mut uses = vec![0;sheet.edges.len()];
-    for f in &sheet.faces {
+    let mut uses = vec![0;sheet.edges().len()];
+    for f in sheet.faces() {
         for c in &f.loops[0] {
             uses[c.edge as usize] += 1;
-            let e = &sheet.edges[c.edge as usize];
+            let e = &sheet.edges()[c.edge as usize];
             for t in [0.,0.3,0.7,1.] {
                 let x = e.t[0]+(e.t[1]-e.t[0])*t;
-                let uv = c.pcurve.at(x,e,&f.surface,&sheet.vertices);
-                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,&sheet.vertices)) < 1e-9);
+                let uv = c.pcurve.at(x,e,&f.surface,sheet.vertices());
+                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,sheet.vertices())) < 1e-9);
             }
         }
     }
@@ -1634,18 +1634,18 @@ fn a_net_closed_along_its_rows_is_a_tube_of_faces() {
 #[test]
 fn a_tube_is_one_cylinders_faces_open_at_its_ends() {
     let tube = cad_kernel::build::tube([1.,0.5,-5.],[0.,0.,1.],3.,10.,4).unwrap();
-    assert_eq!((tube.faces.len(),tube.edges.len(),tube.vertices.len()),(4,12,8));
-    assert!(tube.faces.iter().all(|f| matches!(f.surface,cad_kernel::geom::Surface::Cylinder(_,r) if r == 3.)));
+    assert_eq!((tube.faces().len(),tube.edges().len(),tube.vertices().len()),(4,12,8));
+    assert!(tube.faces().iter().all(|f| matches!(f.surface,cad_kernel::geom::Surface::Cylinder(_,r) if r == 3.)));
     assert!(cad_kernel::build::tube([0.;3],[0.,0.,1.],3.,10.,1).is_err(),"one face round is refused");
-    let mut uses = vec![0;tube.edges.len()];
-    for f in &tube.faces {
+    let mut uses = vec![0;tube.edges().len()];
+    for f in tube.faces() {
         for c in &f.loops[0] {
             uses[c.edge as usize] += 1;
-            let e = &tube.edges[c.edge as usize];
+            let e = &tube.edges()[c.edge as usize];
             for t in [0.,0.3,0.7,1.] {
                 let x = e.t[0]+(e.t[1]-e.t[0])*t;
-                let uv = c.pcurve.at(x,e,&f.surface,&tube.vertices);
-                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,&tube.vertices)) < 1e-9);
+                let uv = c.pcurve.at(x,e,&f.surface,tube.vertices());
+                assert!(cad_kernel::util::space::distance(f.surface.point(uv),e.point(x,tube.vertices())) < 1e-9);
             }
         }
     }
@@ -1903,7 +1903,7 @@ fn balls_tori_and_turns_are_boxed_by_their_closed_forms() {
     let s = cubic(&[[2.,0.,0.],[5.,0.,1.],[3.,0.,2.],[2.,0.,3.]],&[]);
     let p = Profile {names:vec![],origin:[0.;3],normal:XZ,loops:vec![vec![ProfileEdge::Spline(s),line([2.,0.,3.],[2.,0.,0.])]]};
     let turned = revolve(&p,[0.;3],[0.,0.,1.],1.).unwrap().moved(&back);
-    assert!(turned.faces.iter().any(|f| f.surface.kind() == "revolution"));
+    assert!(turned.faces().iter().any(|f| f.surface.kind() == "revolution"));
     boxed(&turned,None);
 }
 
@@ -1917,7 +1917,7 @@ fn a_cut_along_a_traced_edge_is_boxed() {
     // a ball through it meets the spline's extrusion in traced curves
     let r = boolean(&b,&ball([10.,8.,1.5],2.5),Op::Cut,1e-9).unwrap();
     r.check(1e-8).unwrap();
-    assert!(r.edges.iter().any(|e| matches!(&e.curve,cad_kernel::topo::EdgeCurve::Curve(c) if c.kind() == "traced")));
+    assert!(r.edges().iter().any(|e| matches!(&e.curve,cad_kernel::topo::EdgeCurve::Curve(c) if c.kind() == "traced")));
     boxed(&r,None);
 }
 
@@ -1957,7 +1957,7 @@ fn a_cone_turned_from_an_apex_on_its_axis_has_radius_zero_there() {
         for axis in [[0.,0.,1.],[0.,0.,-1.]] {
             let q = Profile {names:vec![],origin:[0.;3],normal:XZ,loops:vec![poly(&pts)]};
             let b = revolve(&q,[0.;3],axis,TAU).unwrap();
-            let radii: Vec<f64> = b.faces.iter().filter_map(|f| match f.surface { Surface::Cone(_,r,_) => Some(r),_ => None }).collect();
+            let radii: Vec<f64> = b.faces().iter().filter_map(|f| match f.surface { Surface::Cone(_,r,_) => Some(r),_ => None }).collect();
             assert!(!radii.is_empty() && radii.iter().all(|&r| r >= 0.),"{radii:?}");
         }
     }
@@ -2066,7 +2066,7 @@ fn a_point_on_a_seam_is_in_its_face() {
     use cad_kernel::query::{Located,Place};
     let b = rod([0.;3],2.,[0.,4.]);
     let located = Located::new(&b,1e-9);
-    let wall = b.faces.iter().position(|f| f.surface.kind() == "cylinder").unwrap();
+    let wall = b.faces().iter().position(|f| f.surface.kind() == "cylinder").unwrap();
     // the seam runs up the wall at its first parameter, here +x: no boundary of the face
     assert_eq!(located.face_place(wall,[2.,0.,2.]),Place::In);
     assert_eq!(located.face_place(wall,[0.,2.,2.]),Place::In);
@@ -2186,7 +2186,7 @@ fn a_canal_touching_its_operands_along_an_edge_is_unioned_with_them() {
     let (got,want) = (volume(&whole),volume(&tee)+volume(&rolled.piece));
     assert!((got-want).abs() <= 1e-9*want,"{got} against {want}");
     // the pipes' faces it rounds are kept, cut back to the contacts: nothing is left of the edge
-    assert!(whole.faces.len() > tee.faces.len());
+    assert!(whole.faces().len() > tee.faces().len());
 }
 
 /// **A rod grooved by a ball's helix is measured along its traced meetings in milliseconds** (#798,
@@ -2212,11 +2212,11 @@ fn a_rod_grooved_by_a_balls_helix_is_measured_along_its_traced_meetings() {
     let swept = canal([5.,0.,-2.],1.,[0.;3],up,6.*TAU,24.,"groove").unwrap();
     let cut = combined(&rod,&swept,Op::Cut,0.).unwrap();
     cut.check(1e-6).unwrap();
-    let traced = cut.edges.iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Traced(_)))).count();
-    assert_eq!((cut.faces.len(),traced),(10,2));
+    let traced = cut.edges().iter().filter(|e| matches!(&e.curve,EdgeCurve::Curve(Curve::Traced(_)))).count();
+    assert_eq!((cut.faces().len(),traced),(10,2));
     let started = std::time::Instant::now();
     let v = volume(&cut);
-    let areas: Vec<f64> = cut.faces.iter().map(|f| area(&cut,f)).collect();
+    let areas: Vec<f64> = cut.faces().iter().map(|f| area(&cut,f)).collect();
     let took = started.elapsed();
     assert!(took.as_secs_f64() < 5.,"measured in {took:?}");
     // (0.3.0 read 1343.0088854196 and 0.4.0 1343.0088857561, by B-spline meetings and stretches)
@@ -2227,8 +2227,8 @@ fn a_rod_grooved_by_a_balls_helix_is_measured_along_its_traced_meetings() {
         assert!((w-v).abs() <= 1e-11*v,"{w} moved by {shift:?}, against {v} ({:e})",(w-v)/v);
     }
     // the end discs: planar, each holding one traced meeting
-    let ends: Vec<f64> = cut.faces.iter().zip(&areas).filter(|(f,_)| f.surface.kind() == "plane"
-        && f.loops.iter().flatten().any(|c| matches!(&cut.edges[c.edge as usize].curve,EdgeCurve::Curve(Curve::Traced(_)))))
+    let ends: Vec<f64> = cut.faces().iter().zip(&areas).filter(|(f,_)| f.surface.kind() == "plane"
+        && f.loops.iter().flatten().any(|c| matches!(&cut.edges()[c.edge as usize].curve,EdgeCurve::Curve(Curve::Traced(_)))))
         .map(|(_,&a)| a).collect();
     assert_eq!(ends.len(),2);
     assert!((ends[0]-ends[1]).abs() <= 1e-11*ends[0],"{ends:?}");
@@ -2281,7 +2281,7 @@ fn a_cylinders_rim_rounded_to_its_own_radius_is_a_dome() {
     let z = 10.-5./tilt.cos();
     close(volume(&domed),PI*25.*z+2./3.*PI*125.);
     close(total_area(&domed),PI*25.+TAU*5.*z+TAU*25.);
-    assert_eq!(domed.faces.len(),3);
+    assert_eq!(domed.faces().len(),3);
     // the ball reaches past a cylinder 4 high
     let short = prism(&disc([0.;3],[0.,0.,1.],5.),0.,4.).unwrap();
     let why = roll(&short,[0.,5.,4.],5.,1e-9*short.size()).unwrap_err();
@@ -2348,7 +2348,7 @@ fn an_l_blocks_inside_edge_filled_as_wide_as_its_faces_takes_both() {
     filled.check(1e-8).unwrap();
     close(volume(&filled),10.*(100.-49.*PI/4.));
     close(total_area(&filled),460.+21.*PI/2.);
-    assert!(filled.faces.iter().all(|f| f.name != "floor" && f.name != "wall"),"the faces it fills are gone");
+    assert!(filled.faces().iter().all(|f| f.name != "floor" && f.name != "wall"),"the faces it fills are gone");
     // (said by the face too short for it, where it ends, and how far off the ball touches it, #994)
     let why = rounded(&l,&[[3.,5.,3.]],7.5).unwrap_err();
     assert!(why.contains("of radius 7.5, is larger than `floor` can hold: `floor` ends at its edge with `end` 7 off `wall`")
@@ -2369,7 +2369,7 @@ fn a_holes_rims_rounded_to_half_the_plates_thickness_meet_at_its_waist() {
     waisted.check(1e-8).unwrap();
     close(volume(&waisted),800.-PI*(100./3.-4.*PI));
     close(total_area(&waisted),960.-36.*PI+8.*PI*PI);
-    assert!(waisted.faces.iter().all(|f| f.surface.kind() != "cylinder"),"the hole's wall is gone");
+    assert!(waisted.faces().iter().all(|f| f.surface.kind() != "cylinder"),"the hole's wall is gone");
     assert_eq!(face_kinds(&waisted).iter().filter(|&&k| k == "torus").count(),2,"each rim's round turned, exact");
 }
 
@@ -2469,12 +2469,12 @@ fn a_tilted_rim_chamfered_to_its_cylinders_radius_closes_onto_the_axis() {
     let tol = cad_kernel::geom::tolerance(slanted.size());
     let piece = flat_along(&slanted,[0.,5.,10.],[5.,5.],None,tol).unwrap();
     piece.check(1e-8).unwrap();
-    assert!(piece.edges.iter().any(|e| matches!(e.curve,cad_kernel::topo::EdgeCurve::Degenerate)));
+    assert!(piece.edges().iter().any(|e| matches!(e.curve,cad_kernel::topo::EdgeCurve::Degenerate)));
     let pointed = combined(&slanted,&piece,Op::Cut,0.).unwrap();
     pointed.check(1e-8).unwrap();
     let want = 250.*PI*(1.-1./(3.*tilt.cos()));
     close(volume(&pointed),want);
-    assert_eq!(pointed.faces.len(),3);
+    assert_eq!(pointed.faces().len(),3);
     // a bore of radius 1 down the top's middle: the top holds its rim inside the loop
     let holed = combined(&prism(&disc([0.;3],[0.,0.,1.],5.),0.,10.).unwrap(),&rod([0.;3],1.,[6.,11.]),Op::Cut,0.).unwrap();
     let why = flat_along(&holed,[0.,5.,10.],[5.,5.],None,tol).unwrap_err();
@@ -2505,7 +2505,7 @@ fn a_hemispheres_rim_chamfered_to_its_radius_is_a_spherical_sector() {
     sector.check(1e-8).unwrap();
     // (the flat fitted within the bar, a billionth of the boundary)
     crate::common::close(volume(&sector),100.*PI/3.);
-    assert_eq!(sector.faces.len(),2);
+    assert_eq!(sector.faces().len(),2);
 }
 
 /// The ellipse of semi-axes `a` and `b` swept from its plane through `f` along `f.z` to `h`, its
@@ -2682,7 +2682,7 @@ fn a_spline_closed_with_no_corner_is_read_round() {
         assert_eq!(three.domain(),[lo-w,hi+w]);
         for k in 0..=96 { let t = lo-w+3.*w*k as f64/96.; near(three.point(t),round.point(t),bar); }
         // the prism's side is closed round it
-        let side = spline_prism(written,5.).faces.iter().map(|f| f.surface.clone())
+        let side = spline_prism(written,5.).faces().iter().map(|f| f.surface.clone())
             .find(|s| matches!(s,Surface::Extrusion(..))).expect("a swept side");
         assert_eq!(side.periods(),[Some(w),None]);
     }
@@ -2803,11 +2803,11 @@ fn an_ellipses_foot_is_its_nearest_point() {
 }
 
 /// The area of every face of `b`.
-pub(crate) fn total_area(b: &cad_kernel::topo::Brep) -> f64 { b.faces.iter().map(|f| cad_kernel::props::area(b,f)).sum() }
+pub(crate) fn total_area(b: &cad_kernel::topo::Brep) -> f64 { b.faces().iter().map(|f| cad_kernel::props::area(b,f)).sum() }
 
 /// The kinds of `b`'s faces' surfaces, sorted.
 fn face_kinds(b: &cad_kernel::topo::Brep) -> Vec<&'static str> {
-    let mut kinds: Vec<&'static str> = b.faces.iter().map(|f| f.surface.kind()).collect();
+    let mut kinds: Vec<&'static str> = b.faces().iter().map(|f| f.surface.kind()).collect();
     kinds.sort();
     kinds
 }
@@ -2844,14 +2844,14 @@ fn a_box_top_chamfered_unequally_is_ten_planes() {
     let mut b = named_box([l,w,h]);
     for at in [[l/2.,0.,h],[l,w/2.,h],[l/2.,w,h],[0.,w/2.,h]] { b = chamfered(&b,at,[1.,2.],Some(top),Op::Cut); }
     b.check(1e-8).unwrap();
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(10,20,12));
-    assert!(b.faces.iter().all(|f| f.surface.kind() == "plane"),"{:?}",b.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(10,20,12));
+    assert!(b.faces().iter().all(|f| f.surface.kind() == "plane"),"{:?}",b.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
     close(volume(&b),3428./3.);
-    let area: f64 = b.faces.iter().map(|f| cad_kernel::props::area(&b,f)).sum();
+    let area: f64 = b.faces().iter().map(|f| cad_kernel::props::area(&b,f)).sum();
     close(area,584.+56.*5f64.sqrt());
     // four faces meet at each corner of the box at z = 4
     for q in [[0.,0.,4.],[l,0.,4.],[l,w,4.],[0.,w,4.]] {
-        assert!(b.vertices.iter().any(|v| cad_kernel::util::space::distance(v.p,q) <= 1e-9),"no vertex at {q:?}");
+        assert!(b.vertices().iter().any(|v| cad_kernel::util::space::distance(v.p,q) <= 1e-9),"no vertex at {q:?}");
     }
 }
 
@@ -2864,7 +2864,7 @@ fn chamfers_between_planes_are_planes() {
     let b = named_box([10.,4.,6.]);
     let b = chamfered(&chamfered(&b,[5.,0.,6.],[2.,2.],None,Op::Cut),[5.,4.,6.],[2.,2.],None,Op::Cut);
     b.check(1e-8).unwrap();
-    assert!(b.faces.iter().all(|f| f.surface.kind() == "plane"));
+    assert!(b.faces().iter().all(|f| f.surface.kind() == "plane"));
     close(volume(&b),10.*4.*6.-2.*10.*2.);
     // an L in (x, z) along y, its inside edge at x = z = 3 chamfered 7 on both faces, filled
     let names = ["bottom","end","floor","wall","top","back"].map(String::from).to_vec();
@@ -2872,7 +2872,7 @@ fn chamfers_between_planes_are_planes() {
         loops:vec![poly(&[[0.,0.,0.],[10.,0.,0.],[10.,0.,3.],[3.,0.,3.],[3.,0.,10.],[0.,0.,10.]])]};
     let filled = chamfered(&prism(&l,-10.,0.).unwrap(),[3.,5.,3.],[7.,7.],None,Op::Union);
     filled.check(1e-8).unwrap();
-    assert!(filled.faces.iter().all(|f| f.surface.kind() == "plane"));
+    assert!(filled.faces().iter().all(|f| f.surface.kind() == "plane"));
     close(volume(&filled),10.*(51.+49./2.));
 }
 
@@ -2929,7 +2929,7 @@ fn rounds_between_planes_are_cylinders() {
         let round = cad_kernel::fillet::roll(&notched,at,r,tol).unwrap();
         assert!(round.concave);
         round.piece.check(1e-8).unwrap();
-        assert!(round.piece.faces.iter().any(|f| f.surface.kind() == "cylinder"));
+        assert!(round.piece.faces().iter().any(|f| f.surface.kind() == "cylinder"));
         let mut along = [0.;3];
         along[k] = 1.;
         let run = cad_kernel::build::cut_before(&round.piece,centre,along,2.*r,0.).unwrap();
@@ -2956,7 +2956,7 @@ fn solids_sharing_a_face_are_glued_along_it() {
         let g = glued(a,b,1e-9).expect("they share the square");
         g.check(1e-9).unwrap();
         close(volume(&g),3.+PI*(4.-1.)/4.);
-        assert_eq!(g.faces.len(),a.faces.len()+b.faces.len()-2);
+        assert_eq!(g.faces().len(),a.faces().len()+b.faces().len()-2);
     }
     // two solids that only touch share no face
     assert!(glued(&straight,&block([5.,5.,5.],[6.,6.,6.]),1e-9).is_none());
@@ -2979,10 +2979,10 @@ fn solids_sharing_a_face_cut_differently_are_glued_either_way() {
         let g = glued(a,b,1e-9).expect("they share the square");
         g.check(1e-9).unwrap();
         close(volume(&g),2.);
-        assert_eq!(g.faces.len(),a.faces.len()+b.faces.len()-2);
+        assert_eq!(g.faces().len(),a.faces().len()+b.faces().len()-2);
         // the square's sides, five edges below and six above, in seven pieces between them (the
         // near side in three, the left in two), each used by a face either side
-        assert_eq!(g.edges.len(),a.edges.len()+b.edges.len()-5-6+7);
+        assert_eq!(g.edges().len(),a.edges().len()+b.edges().len()-5-6+7);
     }
 }
 
@@ -3029,7 +3029,7 @@ fn a_spherical_corner_is_its_cell_less_the_ball() {
     let r = 1.5;
     let square = corner([0.;3],[r;3],r,[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],1e-9).unwrap();
     square.check(1e-9).unwrap();
-    assert_eq!(square.faces.len(),7);
+    assert_eq!(square.faces().len(),7);
     close(volume(&square),r*r*r-PI*r*r*r/6.);
     // a slanted corner: the ball's centre a radius from each face
     let m = [[1.,0.,0.],unit([0.4,1.,0.]),unit([0.2,-0.3,1.])];
@@ -3204,7 +3204,7 @@ fn spline_columns_with_overlapping_boxes_keep_their_meetings() {
         let union = combined(x,y,Op::Union,0.).unwrap();
         union.check(1e-7).unwrap();
         assert!((volume(&union)-0.4).abs() < 1e-9,"{}",volume(&union));
-        assert_eq!(union.faces.len(),10);
+        assert_eq!(union.faces().len(),10);
     }
     let b = column(0.1,0.3);
     for op in [Op::Common,Op::Cut] {
@@ -3217,7 +3217,7 @@ fn spline_columns_with_overlapping_boxes_keep_their_meetings() {
     // sheet is from one it coincides with, one it crosses, or one nearer than the padding.
     use cad_kernel::{boolean::separated_nets,geom::Surface};
     let nets = |b: &cad_kernel::topo::Brep| -> Vec<std::sync::Arc<Net>> {
-        b.faces.iter().filter_map(|f| match &f.surface { Surface::BSpline(_,n) => Some(n.clone()),_ => None }).collect()
+        b.faces().iter().filter_map(|f| match &f.surface { Surface::BSpline(_,n) => Some(n.clone()),_ => None }).collect()
     };
     let (below,above) = (nets(&a),nets(&column(0.5,0.7)));
     assert_eq!((below.len(),above.len()),(2,2));
@@ -3262,7 +3262,7 @@ fn a_ball_in_a_paraboloid_cup_that_fits_its_bottom() {
             out.check(1e-8).unwrap_or_else(|e| panic!("the cup's seam {seam}, {op:?}: {e}"));
             assert!((volume(&out)-want).abs() <= 1e-9*want,"the cup's seam {seam}, {op:?}: {} against {want}",volume(&out));
             if op == Op::Union {
-                let a: f64 = out.faces.iter().map(|f| area(&out,f)).sum();
+                let a: f64 = out.faces().iter().map(|f| area(&out,f)).sum();
                 let side = 50.*PI/3.*(3.*3f64.sqrt()-1.);
                 assert!((a-(side+75.*PI)).abs() <= 1e-9*a,"the cup's seam {seam}: area {a} against {}",side+75.*PI);
             }
@@ -3363,7 +3363,7 @@ fn a_rounds_piece_gives_its_canals_contacts() {
     let part = combined(&block([-100.,-100.,-10.],[100.,100.,0.]),&vane,Op::Union,0.).unwrap();
     let tol = cad_kernel::geom::tolerance(part.size());
     let round = cad_kernel::fillet::roll(&part,at(79.,0.),2.,tol).unwrap();
-    let given = &round.piece.given;
+    let given = round.piece.given();
     assert_eq!(given.len(),2,"{} meetings given",given.len());
     let kinds: Vec<&str> = given.iter().map(|g| g.surfaces[1].kind()).collect();
     assert!(kinds.contains(&"plane") && kinds.contains(&"cylinder"),"{kinds:?}");
@@ -3379,7 +3379,7 @@ fn a_rounds_piece_gives_its_canals_contacts() {
         }
     }
     let b = combined(&part,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap();
-    assert!(given.iter().all(|g| b.given.contains(g)),"the rounded body hands its round's contacts on");
+    assert!(given.iter().all(|g| b.given().contains(g)),"the rounded body hands its round's contacts on");
 }
 
 /// **A cut through a pole along the seam's meridian** (#962's 7): a ball, its poles on z and its
@@ -3454,12 +3454,12 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
         ([r,t],([x[2*n],0.,1.],[x[2*n],1.,1.]),([1.,0.,0.],[1.,1.,0.]),false),
         ([o,t],([x[0],0.,1.],[x[2*n],1.,1.]),([0.,0.,0.],[1.,1.,0.]),true)] {
         b.edges.push(Edge {curve:EdgeCurve::Curve(Curve::BSpline(Arc::new(line(p,q)))),t:[0.,1.],v,tol:0.});
-        uses.push(Coedge {edge:(b.edges.len()-1) as u32,reversed,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(line(pp,qq)))))});
+        uses.push(Coedge {edge:(b.edges().len()-1) as u32,reversed,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(line(pp,qq)))))});
     }
     b.faces.push(Face {surface,reversed:false,loops:vec![uses],name:"triangle".into()});
     let integral: f64 = (0..2*n).map(|k| 0.5*(x[k]+x[k+1])*(ks[k+1]-ks[k])).sum();
     let want = x[2*n]-integral;
-    let measured = |b: &Brep| (cad_kernel::props::area(b,&b.faces[0]),
+    let measured = |b: &Brep| (cad_kernel::props::area(b,&b.faces()[0]),
         cad_kernel::props::terms(b,0).iter().flatten().map(|t| t.0+t.1).sum::<f64>());
     let (area,flux) = measured(&b);
     assert!((area/want-1.).abs() <= 1e-12,"the area {area}, the closed form's {want}: {:e} apart",area-want);
@@ -3469,11 +3469,11 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
     // line too, and the face is the triangle, half of `x(1) − x(0)`. A traced use is read by its
     // distance along its chord in space (`along_trace`), where `G dv` follows the surface rather
     // than its parameters, so it takes no cut: uncut, 0 and 4e-16 off
-    let (p,q) = (b.vertices[o as usize].p,b.vertices[t as usize].p);
+    let (p,q) = (b.vertices()[o as usize].p,b.vertices()[t as usize].p);
     let d = [(q[0]-p[0])/(q[0]-p[0]).hypot(q[1]-p[1]),(q[1]-p[1])/(q[0]-p[0]).hypot(q[1]-p[1]),0.];
     let upright = cad_kernel::geom::Surface::Plane(cad_kernel::geom::Frame {o:p,x:d,y:[0.,0.,1.],z:[d[1],-d[0],0.]});
     let pts: Vec<[f64;3]> = (0..=64).map(|k| { let f = k as f64/64.; [p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f,1.] }).collect();
-    let traced = cad_kernel::geom::Traced::new(b.faces[0].surface.clone(),upright,pts,false);
+    let traced = cad_kernel::geom::Traced::new(b.faces()[0].surface.clone(),upright,pts,false);
     b.edges[2] = Edge {curve:EdgeCurve::Curve(Curve::Traced(Arc::new(traced))),t:[0.,64.],v:[o,t],tol:0.};
     b.faces[0].loops[0][2].pcurve = Pcurve::Inverse {a:[0.,0.],b:[1.,1.]};
     let want = 0.5*(x[2*n]-x[0]);
@@ -3529,7 +3529,7 @@ mod cells {
                 let v = [b.vertex(p),b.vertex(q)];
                 let pcurve = match &c { Curve::BSpline(_) if degenerate => Pcurve::Line {a:[p[0],p[1]],b:[q[0],q[1]]},_ => Pcurve::Curve(Arc::new(c.clone())) };
                 b.edges.push(Edge {curve:if degenerate { EdgeCurve::Degenerate } else { EdgeCurve::Curve(c) },t,v,tol:0.});
-                uses.push(Coedge {edge:(b.edges.len()-1) as u32,reversed,pcurve});
+                uses.push(Coedge {edge:(b.edges().len()-1) as u32,reversed,pcurve});
             }
             ls.push(uses);
         }
@@ -3540,7 +3540,7 @@ mod cells {
     /// The area and the flux of `b`'s face, and the integrand's reads its area took.
     pub fn measured(b: &Brep) -> (f64,f64,u64) {
         let r = cad_kernel::props::reads();
-        let area = cad_kernel::props::area(b,&b.faces[0]);
+        let area = cad_kernel::props::area(b,&b.faces()[0]);
         let reads = cad_kernel::props::reads()-r;
         (area,cad_kernel::props::terms(b,0).iter().flatten().map(|t| t.0+t.1).sum(),reads)
     }
@@ -3939,12 +3939,12 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
     let (lo,hi) = ([0.,0.,0.],[3.,2.,1.]);
     let mut b = cad_kernel::build::block(lo,hi).unwrap();
     // the top: the face all of whose vertices stand at the block's height
-    let top = (0..b.faces.len()).find(|&f| b.faces[f].loops.iter().flatten().all(|c| {
-        let e = &b.edges[c.edge as usize];
-        e.v.iter().all(|&v| (b.vertices[v as usize].p[2]-hi[2]).abs() < 1e-12)
+    let top = (0..b.faces().len()).find(|&f| b.faces()[f].loops.iter().flatten().all(|c| {
+        let e = &b.edges()[c.edge as usize];
+        e.v.iter().all(|&v| (b.vertices()[v as usize].p[2]-hi[2]).abs() < 1e-12)
     })).expect("a top face");
-    let Surface::Plane(frame) = b.faces[top].surface.clone() else { panic!("a planar top") };
-    let uv: Vec<V> = b.faces[top].loops.iter().flatten().flat_map(|c| b.edges[c.edge as usize].v).map(|v| frame.local(b.vertices[v as usize].p)).collect();
+    let Surface::Plane(frame) = b.faces()[top].surface.clone() else { panic!("a planar top") };
+    let uv: Vec<V> = b.faces()[top].loops.iter().flatten().flat_map(|c| b.edges()[c.edge as usize].v).map(|v| frame.local(b.vertices()[v as usize].p)).collect();
     let (u0,u1) = uv.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(a,z),q| (a.min(q[0]),z.max(q[0])));
     let (v0,v1) = uv.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(a,z),q| (a.min(q[1]),z.max(q[1])));
     let n = 200;

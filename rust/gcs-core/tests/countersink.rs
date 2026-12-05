@@ -51,7 +51,7 @@ fn exact(e: &Elaborated, name: &str) -> Result<gcs_core::brep::topo::Brep, Strin
 
 /// The exact solid's faces by their last names, in order.
 fn names(b: &gcs_core::brep::topo::Brep) -> Vec<&str> {
-    let mut names: Vec<&str> = b.faces.iter().map(|f| f.name.rsplit(['.', '\u{1}']).next().unwrap()).collect();
+    let mut names: Vec<&str> = b.faces().iter().map(|f| f.name.rsplit(['.', '\u{1}']).next().unwrap()).collect();
     names.sort_unstable();
     names
 }
@@ -308,8 +308,8 @@ in deck {
         let a = (90.0 + 120.0 * k as f64).to_radians();
         let (x, y) = (40.0 + 10.0 * a.cos(), 10.0 * a.sin());
         let apex = [x, y, 22.5 - 3.0];
-        assert!(b.vertices.iter().any(|v| (0..3).all(|j| (v.p[j] - apex[j]).abs() < 1e-9)),
-                "{sink}'s point at {apex:?}: {:?}", b.vertices.iter().map(|v| v.p).collect::<Vec<_>>());
+        assert!(b.vertices().iter().any(|v| (0..3).all(|j| (v.p[j] - apex[j]).abs() < 1e-9)),
+                "{sink}'s point at {apex:?}: {:?}", b.vertices().iter().map(|v| v.p).collect::<Vec<_>>());
         let facets = gcs_core::solid::resolve(&e.sketch, i, gcs_core::solid::REPORT_UNIT);
         assert!(facets.inside([x, y, 21.5]), "{sink} under its rim at ({x:.3}, {y:.3})");
         assert!(!facets.inside([x + 2.5, y, 21.5]), "{sink} narrows below its rim");
@@ -427,10 +427,10 @@ fn a_countersink_beside_a_drafted_counterbore_is_built() {
 fn cone_and_wall() -> (Brep, usize, [[f64; 2]; 2], Brep, usize) {
     let e = solved(&beside(62.42, 0.0, 0.0, false, true));
     let (cb, csk) = (exact(&e, "cb").unwrap(), exact(&e, "csk").unwrap());
-    let wall = cb.faces.iter().position(|f| matches!(f.surface, Surface::Cylinder(..))).unwrap();
-    let cone = csk.faces.iter().position(|f| matches!(f.surface, Surface::Cone(..))).unwrap();
+    let wall = cb.faces().iter().position(|f| matches!(f.surface, Surface::Cylinder(..))).unwrap();
+    let cone = csk.faces().iter().position(|f| matches!(f.surface, Surface::Cone(..))).unwrap();
     let d = gcs_core::brep::boolean::face_parameters(&csk, cone);
-    let periods = csk.faces[cone].surface.periods();
+    let periods = csk.faces()[cone].surface.periods();
     let grown = std::array::from_fn(|k| {
         let g = (d[k][1] - d[k][0]) / 16.0 + 1e-9 * (1.0 + d[k][0].abs().max(d[k][1].abs()));
         match periods[k] {
@@ -449,7 +449,7 @@ fn cone_and_wall() -> (Brep, usize, [[f64; 2]; 2], Brep, usize) {
 #[test]
 fn a_near_contact_within_both_patches_is_still_refused() {
     let (csk, cone, da, cb, wall) = cone_and_wall();
-    let (sc, sw) = (&csk.faces[cone].surface, &cb.faces[wall].surface);
+    let (sc, sw) = (&csk.faces()[cone].surface, &cb.faces()[wall].surface);
     let dw = gcs_core::brep::boolean::face_parameters(&cb, wall);
     let db = [dw[0], [dw[1][0] - 30.0, dw[1][1] + 30.0]];
     let tol = 1e-7;
@@ -505,14 +505,14 @@ fn a_face_is_clear_only_off_it_and_away_from_its_edges() {
     // the issue's near-contact is clear of both: each face's foot of it
     let p = [62.4996, -0.2370, -4.2500];
     for (l, b, f) in [(&lc, &csk, cone), (&lw, &cb, wall)] {
-        let s = &b.faces[f].surface;
+        let s = &b.faces()[f].surface;
         assert!(l.face_clear(f, s.point(s.inverse(p)), r), "{}", s.kind());
     }
     // how far a ball's points reach along a surface: as far as the ball on a cylinder, twice it
     // on a cone away from its apex, and not read where the ball reaches the apex
-    assert_eq!(ssi::disc_reach(&cb.faces[wall].surface, on_wall(5.0), r), Some(r));
-    assert_eq!(ssi::disc_reach(&csk.faces[cone].surface, on_cone(-2.0), r), Some(2.0 * r));
-    assert_eq!(ssi::disc_reach(&csk.faces[cone].surface, on_cone(-4.0 - 1e-7), r), None);
+    assert_eq!(ssi::disc_reach(&cb.faces()[wall].surface, on_wall(5.0), r), Some(r));
+    assert_eq!(ssi::disc_reach(&csk.faces()[cone].surface, on_cone(-2.0), r), Some(2.0 * r));
+    assert_eq!(ssi::disc_reach(&csk.faces()[cone].surface, on_cone(-4.0 - 1e-7), r), None);
 }
 
 /// A path on `s` from `p` to `q`, both on it: the one `ssi::disc_reach`'s bound is argued by — a

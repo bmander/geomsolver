@@ -160,7 +160,7 @@ fn flats_by_occt(session: &native::Session,body: &Recipe,ours: &gcs_core::brep::
     };
     // the fitted faces of ours, read on a grid of their parameters off every node of the fit
     let mut points: Vec<V> = Vec::new();
-    for face in &ours.faces {
+    for face in ours.faces() {
         let gcs_core::brep::geom::Surface::BSpline(_,net) = &face.surface else { continue };
         let [[u0,u1],[v0,v1]] = net.domain();
         let n = 64;
@@ -291,7 +291,7 @@ fn every_rounds_example_is_occts_fillet() {
         let say = Say {stage: &|_: &str| {},mark: &|_| {}};
         let exact = export::exact(sk,body,None,None,&say).unwrap_or_else(|r| panic!("{file}: {r:?}"));
         let ours = volume(&exact.solid);
-        let our_kinds: BTreeSet<&str> = exact.solid.faces.iter().map(|f| f.surface.kind()).collect();
+        let our_kinds: BTreeSet<&str> = exact.solid.faces().iter().map(|f| f.surface.kind()).collect();
         // the edges its regions round, each once
         let mut rounds: Vec<(V,f64)> = Vec::new();
         let mut flats: Vec<(V,f64)> = Vec::new();

@@ -22,12 +22,12 @@ fn main() {
         let x: Vec<f64> = args[3].split(',').map(|v| v.parse().unwrap()).collect();
         let r: f64 = args[4].parse().unwrap();
         let uses = b.uses();
-        for (ei,e) in b.edges.iter().enumerate() {
-            let p = e.v.map(|v| b.vertices[v as usize].p);
+        for (ei,e) in b.edges().iter().enumerate() {
+            let p = e.v.map(|v| b.vertices()[v as usize].p);
             if !p.iter().any(|p| cad_kernel::util::space::distance(*p,[x[0],x[1],x[2]]) <= r) { continue }
             println!("edge {ei} vertices {:?} at {:?}",e.v,p);
             for &(fi,li,ci) in &uses[ei] {
-                let f = &b.faces[fi];
+                let f = &b.faces()[fi];
                 println!("  face {fi} loop {li}: {:?}",b.uv_ends(f,&f.loops[li][ci]));
             }
         }
@@ -42,11 +42,11 @@ fn main() {
         let (t,n): (f64,usize) = (args[6].parse().unwrap(),args[7].parse().unwrap());
         let span = |c: usize,f: usize| {
             let b = &d.candidates[c];
-            let f = &b.faces[f];
+            let f = &b.faces()[f];
             let uv: Vec<[f64;2]> = f.loops.iter().flatten().flat_map(|e| b.uv_ends(f,e)).collect();
             (uv.iter().map(|q| q[0]).fold(f64::INFINITY,f64::min),uv.iter().map(|q| q[0]).fold(f64::NEG_INFINITY,f64::max))
         };
-        let (fa,fb) = (&d.candidates[p[0]].faces[p[1]].surface,&d.candidates[p[2]].faces[p[3]].surface);
+        let (fa,fb) = (&d.candidates[p[0]].faces()[p[1]].surface,&d.candidates[p[2]].faces()[p[3]].surface);
         let ((a0,a1),(b0,b1)) = (span(p[0],p[1]),span(p[2],p[3]));
         for i in 0..=n {
             let u = a0+(a1-a0)*i as f64/n as f64;
@@ -68,7 +68,7 @@ fn main() {
         let (ci,fi,n): (usize,usize,usize) = (args[2].parse().unwrap(),args[3].parse().unwrap(),args[4].parse().unwrap());
         let ring = cad_kernel::swept::rings::Ring::read(&t.tool).unwrap();
         let b = &t.candidates[ci];
-        let f = &b.faces[fi];
+        let f = &b.faces()[fi];
         let uv: Vec<[f64;2]> = f.loops.iter().flatten().flat_map(|c| b.uv_ends(f,c)).collect();
         let (lo,hi) = uv.iter().fold(([f64::INFINITY;2],[f64::NEG_INFINITY;2]),|(l,h),p| ([l[0].min(p[0]),l[1].min(p[1])],[h[0].max(p[0]),h[1].max(p[1])]));
         let (lo,hi) = match args.get(5) { Some(w) => { let w: Vec<f64> = w.split(',').map(|v| v.parse().unwrap()).collect(); ([w[0],w[2]],[w[1],w[3]]) } None => (lo,hi) };
@@ -409,7 +409,7 @@ fn main() {
             use cad_kernel::zero_set::{Bound,Field,Question,Value,trace};
             let poses = [path.pose(roll[0]).unwrap(),path.pose(roll[1]).unwrap()];
             let start = tool.moved(&cad_kernel::geom::Rigid {r:poses[0].r,t:poses[0].p});
-            let f = &start.faces[0];
+            let f = &start.faces()[0];
             let uv: Vec<[f64;2]> = f.loops.iter().flatten().flat_map(|c| start.uv_ends(f,c)).collect();
             let (lo,hi) = uv.iter().fold(([f64::INFINITY;2],[f64::NEG_INFINITY;2]),|(l,h),p| ([l[0].min(p[0]),l[1].min(p[1])],[h[0].max(p[0]),h[1].max(p[1])]));
             // (or a window of half-width `w` about the point `x` of the face)

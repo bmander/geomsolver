@@ -584,8 +584,8 @@ fn a_mapped_solid_reads_moved() {
         let now = read(&moved).unwrap_or_else(|r| panic!("{r}"));
         assert_eq!((was.len(),now.len()),(1,1));
         let (a,b) = (&was[0].brep,&now[0].brep);
-        assert_eq!(a.vertices.len(),b.vertices.len());
-        for (u,v) in a.vertices.iter().zip(&b.vertices) {
+        assert_eq!(a.vertices().len(),b.vertices().len());
+        for (u,v) in a.vertices().iter().zip(b.vertices()) {
             let want = [100.-u.p[1],u.p[0],u.p[2]];
             assert!((0..3).all(|i| (v.p[i]-want[i]).abs() <= 1e-9),"{:?} moved to {:?}",u.p,v.p);
         }

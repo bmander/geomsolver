@@ -311,12 +311,12 @@ fn rpcurve(j: &Json) -> Result<Pcurve,KernelError> {
 /// exact parameters (`read` gives it back bit for bit).
 pub fn write(b: &Brep) -> Result<String,KernelError> {
     Walls::alone();
-    let vertices = Json::Arr(b.vertices.iter().map(|v| object([("p",v3(v.p)),("tol",v.tol.into())])).collect());
-    let edges = b.edges.iter().map(|e| -> Result<Json,KernelError> {
+    let vertices = Json::Arr(b.vertices().iter().map(|v| object([("p",v3(v.p)),("tol",v.tol().into())])).collect());
+    let edges = b.edges().iter().map(|e| -> Result<Json,KernelError> {
         let c = match &e.curve { EdgeCurve::Curve(c) => curve(c)?,EdgeCurve::Degenerate => Json::Null };
-        Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].into(),e.v[1].into()])),("tol",e.tol.into())]))
+        Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].into(),e.v[1].into()])),("tol",e.tol().into())]))
     }).collect::<Result<Vec<_>,_>>()?;
-    let faces = b.faces.iter().map(|f| -> Result<Json,KernelError> {
+    let faces = b.faces().iter().map(|f| -> Result<Json,KernelError> {
         let loops = f.loops.iter().map(|l| -> Result<Json,KernelError> {
             Ok(Json::Arr(l.iter().map(|c| -> Result<Json,KernelError> {
                 Ok(object([("edge",c.edge.into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
@@ -507,7 +507,7 @@ impl Trimming {
 
     /// The candidates' faces whose surfaces pass within `within` of `p`, nearest first.
     pub(crate) fn faces_near(&self,p: V,within: f64) -> Vec<Near> {
-        let mut out: Vec<Near> = self.candidates.iter().enumerate().flat_map(|(c,b)| b.faces.iter().enumerate().map(move |(f,face)| (c,f,face)))
+        let mut out: Vec<Near> = self.candidates.iter().enumerate().flat_map(|(c,b)| b.faces().iter().enumerate().map(move |(f,face)| (c,f,face)))
             .filter_map(|(candidate,face,f)| {
                 let off = f.surface.implicit(p);
                 (off.abs() <= within).then(|| Near {candidate,face,kind:f.surface.kind(),name:f.name.clone(),off})
@@ -551,7 +551,7 @@ impl Trimming {
         use crate::util::space::distance;
         let mut edges = Vec::new();
         for (c,b) in self.candidates.iter().enumerate() {
-            for (e,edge) in b.edges.iter().enumerate() {
+            for (e,edge) in b.edges().iter().enumerate() {
                 let EdgeCurve::Curve(cv) = &edge.curve else { continue };
                 let d = (0..=256).map(|k| distance(cv.point(edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/256.),p)).fold(f64::INFINITY,f64::min);
                 if d <= within { edges.push((c,e,cv.kind(),d)) }

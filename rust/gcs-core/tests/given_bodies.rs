@@ -199,7 +199,7 @@ fn a_given_body_is_a_set() {
                     set := solid({ p | p in bracket })\n\
                     claim every q in whole: q in bracket\nclaim every q in bracket: q in whole\n");
     assert!(close(volume(&e, "set"), drilled_volume()), "{}", volume(&e, "set"));
-    let faces = |n: &str| e.sketch.exact_solid(solid_named(&e, n)).unwrap().brep.faces.len();
+    let faces = |n: &str| e.sketch.exact_solid(solid_named(&e, n)).unwrap().brep.faces().len();
     assert_eq!(faces("set"), faces("whole"));
     let v = gcs_core::diagnose::judge_solids(&e.sketch);
     assert_eq!(v.len(), 2);
@@ -277,7 +277,7 @@ fn a_given_body_stands_in_the_documents_space() {
     let x = e.sketch.exact_solid(solid_named(&e, "part")).unwrap();
     // the file's origin and axes are the world's: its corners from (0, 0, 0) to (40, 30, 20)
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-    for v in &x.brep.vertices {
+    for v in x.brep.vertices() {
         for k in 0..3 {
             lo[k] = lo[k].min(v.p[k]);
             hi[k] = hi[k].max(v.p[k]);
@@ -747,7 +747,7 @@ fn two_spellings_of_a_given_body_are_one_solid() {
     // the built B-rep's names, which the report reads (no written path reaches a given face)
     let names = |n: &str| -> Vec<String> {
         let x = e.sketch.exact_solid(solid_named(&e, n)).unwrap_or_else(|m| panic!("`{n}`: {m}"));
-        x.brep.faces.iter().map(|f| f.name.clone()).collect()
+        x.brep.faces().iter().map(|f| f.name.clone()).collect()
     };
     assert_eq!(names("whole"), names("set"));
     assert_eq!(names("set").len(), 7);
@@ -817,7 +817,7 @@ fn a_given_body_is_read_at_an_instant() {
         assert!(close(volume(&e, name), drilled_volume()), "{name}: {}", volume(&e, name));
         let x = e.sketch.exact_solid(solid_named(&e, name)).unwrap();
         let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for v in &x.brep.vertices {
+        for v in x.brep.vertices() {
             for k in 0..3 {
                 lo[k] = lo[k].min(v.p[k]);
                 hi[k] = hi[k].max(v.p[k]);
@@ -954,7 +954,7 @@ fn the_corpus_through_a_document() {
             let tol = again.context.uncertainty.unwrap_or(1e-7);
             same(&b, &measured(&b), &written, &again, gcs_core::brep::step::Fit::Exact, tol, &mut Found::default())
                 .map_err(|d| ("not the same", d))?;
-            Ok(format!("{} faces; its export {} bytes, again {} bytes", b.faces.len(), written.len(), twice.len()))
+            Ok(format!("{} faces; its export {} bytes, again {} bytes", b.faces().len(), written.len(), twice.len()))
         }).unwrap_or_else(|_| Err(("panicked", String::new())));
         let (outcome, why) = match got { Ok(said) => ("built, exported, read again the same", said), Err((stage, why)) => (stage, why) };
         eprintln!("DOCUMENT\t{}\t{outcome}\t{:.1}\t{why}", p.display(), started.elapsed().as_secs_f64());

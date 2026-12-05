@@ -963,7 +963,7 @@ impl Stand<'_> {
     /// it, and the mesher found the half's boundary passing through its own points.)
     fn end_surface(&self,k: usize,e: u8) -> Result<Surface,Unbuilt> {
         let pose = self.path.pose(self.roll[e as usize])?;
-        let s = self.tool.faces[self.slabs[k].face].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
+        let s = self.tool.faces()[self.slabs[k].face].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
         let [lo,hi] = self.domain(Sheet::End(e));
         let (sn,cs) = (0.5*(lo+hi)+PI).dsin_cos();
         let away = crate::util::space::add(crate::util::space::scale(self.plane.u,cs),crate::util::space::scale(self.plane.v,sn));
@@ -1216,15 +1216,15 @@ impl Stand<'_> {
                     vec![(runs[0].sheet,[p0,m]),(runs[0].sheet,[m,p1])]
                 } else { runs.iter().map(|r| (r.sheet,r.p)).collect() };
                 let mut uses = Vec::new();
-                let first = b.vertices.len() as u32;
+                let first = b.vertices().len() as u32;
                 let m = pieces.len();
                 for (i,&(sheet,[p0,p1])) in pieces.iter().enumerate() {
-                    let v0 = if i == 0 { b.vertex(self.point(k,sheet,p0,s)) } else { (b.vertices.len()-1) as u32 };
+                    let v0 = if i == 0 { b.vertex(self.point(k,sheet,p0,s)) } else { (b.vertices().len()-1) as u32 };
                     let v1 = if i+1 == m { first } else { b.vertex(self.point(k,sheet,p1,s)) };
                     let curve = fitted_curve(&|f| self.point(k,sheet,p0+(p1-p0)*f,s),fit)?;
                     let (a,z) = (self.plane.page(curve.point(0.)),self.plane.page(curve.point(1.)));
                     b.edges.push(Edge {curve:EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))),t:[0.,1.],v:[v0,v1],tol:0.});
-                    uses.push(Coedge {edge:(b.edges.len()-1) as u32,reversed:false,pcurve:Pcurve::Inverse {a,b:z}});
+                    uses.push(Coedge {edge:(b.edges().len()-1) as u32,reversed:false,pcurve:Pcurve::Inverse {a,b:z}});
                 }
                 loops.push(uses);
             }
@@ -1253,11 +1253,11 @@ impl Stand<'_> {
         if debug() {
             eprintln!("upright: {} faces to sew",pieces.len());
             for (fi,p) in pieces.iter().enumerate() {
-                let f = &p.faces[0];
-                for (ei,e) in p.edges.iter().enumerate() {
+                let f = &p.faces()[0];
+                for (ei,e) in p.edges().iter().enumerate() {
                     let mut worst: (f64,V) = (0.,[0.;3]);
                     for j in 0..=32 {
-                        let x = e.point(j as f64/32.,&p.vertices);
+                        let x = e.point(j as f64/32.,p.vertices());
                         let d = crate::util::space::distance(f.surface.point(f.surface.inverse(x)),x);
                         if d > worst.0 { worst = (d,x) }
                     }

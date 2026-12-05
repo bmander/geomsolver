@@ -485,9 +485,9 @@ impl Lone {
         if leans.is_empty() { return None }
         // the boundary's planes square to the sides, each its loops: the caps, each a point of it
         // and its height along the sides, the nearer first
-        let mut ends: Vec<(f64,V,usize)> = b.faces.iter().enumerate().filter_map(|(fi,f)| match &f.surface {
+        let mut ends: Vec<(f64,V,usize)> = b.faces().iter().enumerate().filter_map(|(fi,f)| match &f.surface {
             Surface::Plane(frame) if norm(cross(frame.z,axis)) <= 1e-9 && !f.loops.is_empty() => {
-                let p = b.vertices[b.edges[f.loops[0][0].edge as usize].v[0] as usize].p;
+                let p = b.vertices()[b.edges()[f.loops[0][0].edge as usize].v[0] as usize].p;
                 Some((dot(p,axis),p,fi))
             }
             _ => None,
@@ -497,7 +497,7 @@ impl Lone {
         let [(h0,low,near),(h1,high,far)] = [ends[0],ends[1]];
         if !(h1-h0 > 0.) { return None }
         let cap = |fi: usize,normal: V,origin: V| -> Option<Profile> {
-            let loops = b.faces[fi].loops.iter().map(|l| crate::offset::plane_loop(b,l,normal)).collect::<Result<Vec<_>,_>>().ok()?;
+            let loops = b.faces()[fi].loops.iter().map(|l| crate::offset::plane_loop(b,l,normal)).collect::<Result<Vec<_>,_>>().ok()?;
             let names = vec![Vec::new();loops.len()];
             Some(Profile {origin,normal,loops,names})
         };

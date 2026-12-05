@@ -88,7 +88,7 @@ fn step(size: f64,k: f64) -> Rigid { Rigid {t:[0.9*k*size,0.3*k*size,-0.3*k*size
 /// its volume within the tolerance's band over its boundary.
 fn the_origins(part: &Brep,at_origin: &Brep,what: &str) {
     part.check(10.*tolerance(part.size())).unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert_eq!((part.faces.len(),part.edges.len()),(at_origin.faces.len(),at_origin.edges.len()),"{what}");
+    assert_eq!((part.faces().len(),part.edges().len()),(at_origin.faces().len(),at_origin.edges().len()),"{what}");
     let (v,whole,band) = (props::volume(part),props::volume(at_origin),tolerance(at_origin.size())*total_area(at_origin));
     assert!((v-whole).abs() <= band,"{what}: {v} against the origin's {whole} ({:e} past a band of {band:e})",(v-whole).abs());
 }
@@ -101,7 +101,7 @@ fn the_origins(part: &Brep,at_origin: &Brep,what: &str) {
 fn the_issues_blade_unites_with_its_hub_wherever_it_is_drawn() {
     let at_origin = drawn(0.,"part");
     at_origin.check(10.*tolerance(at_origin.size())).unwrap_or_else(|e| panic!("drawn at the origin: {e}"));
-    assert_eq!((at_origin.faces.len(),at_origin.edges.len()),(7,15));
+    assert_eq!((at_origin.faces().len(),at_origin.edges().len()),(7,15));
     the_origins(&drawn(6318.,"part"),&at_origin,"drawn 6318 mm out");
 }
 
@@ -183,7 +183,7 @@ fn a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands() {
         let size = b.size();
         for k in [0.,1e3] {
             let m = b.moved(&step(size,k));
-            for (fi,f) in m.faces.iter().enumerate() {
+            for (fi,f) in m.faces().iter().enumerate() {
                 if !matches!(f.surface,Surface::Family(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Extrusion(..) | Surface::Revolution(..)) { continue }
                 let [u,v] = face_parameters(&m,fi);
                 let mut rng = Rng::new(1002+fi as u32);

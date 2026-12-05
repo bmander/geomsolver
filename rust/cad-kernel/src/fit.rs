@@ -324,7 +324,7 @@ impl OnNet {
 pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
     use super::nurbs::{arc,Net};
     use std::f64::consts::FRAC_PI_2;
-    let f = &b.faces[fi];
+    let f = &b.faces()[fi];
     let net = |n: Result<(Net,f64),KernelError>,arcs: [Option<[f64;2]>;2],frame: Frame| n.map(|(n,fit)| {
         let net = Arc::new(n);
         OnNet {surface:Surface::BSpline(frame,net.clone()),net,arcs,fit}

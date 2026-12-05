@@ -87,7 +87,7 @@ fn a_generated_gear_stays_on_the_sheets_rule() {
     assert_eq!(gcs_core::brep::sweep::rule(&class),Some(Rule::Sheet));
     let (exact,said) = crate::turns_and_slides::built(&e,"gear",None);
     assert!(said.contains("by Sheet") && !said.contains("by Arrangement") && !said.contains("own road"),"{said}");
-    assert!(exact.solid.faces.len() > 0);
+    assert!(exact.solid.faces().len() > 0);
 }
 
 /// **Two solids are one set**: their volumes and areas agree to `rel`, and of 2000 points drawn in

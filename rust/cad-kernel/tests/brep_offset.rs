@@ -28,8 +28,8 @@ fn l_block() -> Brep {
 /// The faces of `b` the points `on` lie inside, one each.
 pub(crate) fn faces_through(b: &Brep,on: &[V]) -> Vec<usize> {
     let located = Located::new(b,1e-9*b.size());
-    on.iter().map(|&p| (0..b.faces.len()).find(|&fi| {
-        let q = b.faces[fi].surface.point(located.uv(fi,p));
+    on.iter().map(|&p| (0..b.faces().len()).find(|&fi| {
+        let q = b.faces()[fi].surface.point(located.uv(fi,p));
         (0..3).all(|k| (q[k]-p[k]).abs() <= 1e-9) && located.face_place(fi,p) == Place::In
     }).unwrap_or_else(|| panic!("no face through {p:?}"))).collect()
 }
@@ -301,7 +301,7 @@ fn an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset() {
         let (gv,ga) = steiner((*v,*s,*m),d);
         let g = grown(body,d,Join::Round).unwrap_or_else(|e| panic!("the {name} spheroid grown: {e}"));
         g.check(1e-7).unwrap();
-        assert_eq!(g.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>(),["offset"],"the {name} spheroid grown");
+        assert_eq!(g.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>(),["offset"],"the {name} spheroid grown");
         close(&format!("the {name} spheroid grown"),volume(&g),gv);
         close("its area",total_area(&g),ga);
         let (sv,sa) = steiner((*v,*s,*m),-d);
@@ -398,9 +398,9 @@ pub(crate) fn apex_cone_thickened_inward() -> (Brep,f64) {
     let n = [-0.3f64,0.,1.];
     let l = (n[0]*n[0]+n[2]*n[2]).sqrt();
     let cut = kept(&pointed,[0.,0.,2.],n.map(|x| x/l),0.).unwrap();
-    let sides: Vec<usize> = (0..cut.faces.len()).filter(|&f| cut.faces[f].surface.kind() == "cone").collect();
+    let sides: Vec<usize> = (0..cut.faces().len()).filter(|&f| cut.faces()[f].surface.kind() == "cone").collect();
     let sheet = sheet_of(&cut,&sides).unwrap();
-    assert!(sheet.faces.iter().all(|f| !f.reversed));
+    assert!(sheet.faces().iter().all(|f| !f.reversed));
     let t = 0.5;
     let solid = thickened(&sheet,[-t,0.],Join::Round).unwrap();
     let alpha = 0.5f64.atan();
@@ -471,7 +471,7 @@ pub(crate) fn cone_cut_aslant_grown() -> Brep { grown(&cut_cone(PI/6.),1.,Join::
 /// (`a_torus_cut_aslant_shrunk_and_its_face_thickened`).
 pub(crate) fn torus_face_cut_aslant_thickened() -> Brep {
     let ring = cut_torus(2.,12f64.to_radians(),0.4);
-    let tori: Vec<usize> = (0..ring.faces.len()).filter(|&f| ring.faces[f].surface.kind() == "torus").collect();
+    let tori: Vec<usize> = (0..ring.faces().len()).filter(|&f| ring.faces()[f].surface.kind() == "torus").collect();
     thickened(&sheet_of(&ring,&tori).unwrap(),[0.,0.5],Join::Round).unwrap()
 }
 
@@ -553,9 +553,9 @@ fn a_torus_cut_aslant_shrunk_and_its_face_thickened() {
     let s = shrunk(&ring,d,Join::Round).unwrap();
     s.check(1e-7).unwrap();
     close("shrunk: its volume",volume(&s),cut_torus_measures(r-d,beta,c-d/beta.cos()).0);
-    let tori: Vec<usize> = (0..ring.faces.len()).filter(|&f| ring.faces[f].surface.kind() == "torus").collect();
+    let tori: Vec<usize> = (0..ring.faces().len()).filter(|&f| ring.faces()[f].surface.kind() == "torus").collect();
     let sheet = sheet_of(&ring,&tori).unwrap();
-    assert!(sheet.faces.iter().all(|f| !f.reversed));
+    assert!(sheet.faces().iter().all(|f| !f.reversed));
     for t in [0.5f64,-0.5] {
         let th = thickened(&sheet,if t > 0. { [0.,t] } else { [t,0.] },Join::Round).unwrap();
         th.check(1e-7).unwrap();
@@ -735,7 +735,7 @@ fn sheets_thickened() {
 /// `[0, h]` or `[−h, 0]`: a sheet's single face thickened by `h` toward the side `+z` its middle
 /// faces, the focus of each sheet here.
 fn toward_focus(sheet: &Brep,h: f64) -> [f64;2] {
-    let f = &sheet.faces[0];
+    let f = &sheet.faces()[0];
     if (f.surface.normal([0.5,0.5]).unwrap()[2] > 0.) != f.reversed { [0.,h] } else { [-h,0.] }
 }
 
@@ -768,7 +768,7 @@ fn a_spline_sheet_is_thickened_on_its_exact_offset() {
     let trough = cad_kernel::build::sheet(net).unwrap();
     let t = thickened(&trough,toward_focus(&trough,1.),Join::Round).unwrap();
     t.check(1e-7).unwrap();
-    let mut kinds: Vec<&str> = t.faces.iter().map(|f| f.surface.kind()).collect();
+    let mut kinds: Vec<&str> = t.faces().iter().map(|f| f.surface.kind()).collect();
     kinds.sort();
     assert_eq!(kinds,["bspline","offset","plane","plane","plane","plane"]);
     let (l,theta) = (4.*2f64.sqrt()+4.*1f64.asinh(),PI/2.);
@@ -857,7 +857,7 @@ fn edges_chamfered_one_after_another_mitre_at_their_corners() {
     } } }
     let cube = chamfered(block([0.;3],[10.;3]),&cube_edges,2.);
     cube.check(1e-7).unwrap();
-    assert_eq!(cube.faces.len(),18);
+    assert_eq!(cube.faces().len(),18);
     close("cube",volume(&cube),1000.-6.*10.*4.+6.*8.);
     let octahedron = hull(&[[10.,0.,0.],[-10.,0.,0.],[0.,10.,0.],[0.,-10.,0.],[0.,0.,10.],[0.,0.,-10.]]).unwrap();
     let mut edges = Vec::new();
@@ -867,14 +867,14 @@ fn edges_chamfered_one_after_another_mitre_at_their_corners() {
         edges.push(at);
     } } }
     let octahedron = chamfered(octahedron,&edges,4./3f64.sqrt());
-    assert_eq!(octahedron.faces.len(),20);
+    assert_eq!(octahedron.faces().len(),20);
     close("octahedron",volume(&octahedron),4000./3.-8.*(52.-8.));
 }
 
 /// Face `fi`'s outward normal at the first vertex of its loops.
 fn outward_at_a_vertex(b: &Brep,fi: usize) -> V {
-    let f = &b.faces[fi];
-    let v = b.vertices[b.edges[f.loops[0][0].edge as usize].v[0] as usize].p;
+    let f = &b.faces()[fi];
+    let v = b.vertices()[b.edges()[f.loops[0][0].edge as usize].v[0] as usize].p;
     f.outward(v).unwrap()
 }
 
@@ -889,15 +889,15 @@ fn an_offsets_faces_are_named_for_the_faces_they_were_moved_from() {
     for (k,f) in b.faces.iter_mut().enumerate() { f.name = format!("f{k}"); }
     let source = |name: &str| -> usize { name.strip_prefix('f').and_then(|k| k.parse().ok()).unwrap_or_else(|| panic!("{name:?}")) };
     let s = shrunk(&b,1.,Join::Round).unwrap();
-    assert_eq!(s.faces.len(),6);
-    for fi in 0..s.faces.len() {
-        let k = source(&s.faces[fi].name);
+    assert_eq!(s.faces().len(),6);
+    for fi in 0..s.faces().len() {
+        let k = source(&s.faces()[fi].name);
         let (n,m) = (outward_at_a_vertex(&s,fi),outward_at_a_vertex(&b,k));
-        assert!((0..3).map(|i| n[i]*m[i]).sum::<f64>() > 1.-1e-9,"`{}` faces {n:?}, its face {m:?}",s.faces[fi].name);
+        assert!((0..3).map(|i| n[i]*m[i]).sum::<f64>() > 1.-1e-9,"`{}` faces {n:?}, its face {m:?}",s.faces()[fi].name);
     }
     let g = grown(&b,1.,Join::Round).unwrap();
     let mut planes = std::collections::BTreeSet::new();
-    for f in &g.faces {
+    for f in g.faces() {
         match f.surface {
             cad_kernel::geom::Surface::Plane(_) => { planes.insert(source(&f.name)); }
             _ => assert!(f.name.is_empty(),"a join called {:?}",f.name),
@@ -920,7 +920,7 @@ fn a_hollow_is_the_solid_less_its_wall() {
     close("sealed",volume(&hollow(&b,&[],1.,Join::Round).unwrap()),8.*6.*4.);
     let wall = shelled(&b,&top,1.,Side::In,Join::Round).unwrap();
     close("the shell and its hollow",volume(&wall)+volume(&open),480.);
-    assert!(hollow(&b,&[],3.,Join::Round).unwrap().faces.is_empty());
-    let points: Vec<V> = cad_kernel::query::face_points(&b,&(0..b.faces.len()).collect::<Vec<_>>()).unwrap().into_iter().map(Option::unwrap).collect();
-    assert_eq!(cad_kernel::query::faces_through(&b,&points).unwrap(),(0..b.faces.len()).collect::<Vec<_>>());
+    assert!(hollow(&b,&[],3.,Join::Round).unwrap().faces().is_empty());
+    let points: Vec<V> = cad_kernel::query::face_points(&b,&(0..b.faces().len()).collect::<Vec<_>>()).unwrap().into_iter().map(Option::unwrap).collect();
+    assert_eq!(cad_kernel::query::faces_through(&b,&points).unwrap(),(0..b.faces().len()).collect::<Vec<_>>());
 }

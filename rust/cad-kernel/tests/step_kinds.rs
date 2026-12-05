@@ -29,7 +29,7 @@ fn measures(text: &str) -> Result<(f64, f64), Refusal> {
     let given = read(text)?;
     assert_eq!(given.len(), 1);
     let b = &given[0].brep;
-    Ok((volume(b), b.faces.iter().map(|f| area(b, f)).sum()))
+    Ok((volume(b), b.faces().iter().map(|f| area(b, f)).sum()))
 }
 
 /// A file read to its closed forms, to `rel`.
@@ -942,8 +942,8 @@ fn a_face_on_a_sheet_covering_its_points_twice_is_the_one_the_solid_needs() {
             let b = &given[0].brep;
             // the wedge between the cuts (the first face, up the first cut and down the second)
             // and the rest
-            close(&format!("{what}: the wedge"), area(b, &b.faces[0]), share * s, 1e-9);
-            close(&format!("{what}: the rest"), area(b, &b.faces[1]), (1. - share) * s, 1e-9);
+            close(&format!("{what}: the wedge"), area(b, &b.faces()[0]), share * s, 1e-9);
+            close(&format!("{what}: the rest"), area(b, &b.faces()[1]), (1. - share) * s, 1e-9);
         }
     }
 }
@@ -973,11 +973,11 @@ fn a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them() {
     // outward normal along `d`)
     let (d, h) = ([0.2349313278993924, 0.0117731940709603, -0.9719406684941194], 0.5);
     let length = |e: usize| {
-        let e = &b.edges[e];
+        let e = &b.edges()[e];
         if matches!(e.curve, EdgeCurve::Degenerate) { return 0. }
         (0..256).map(|k| {
             let t = |k: usize| e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 256.;
-            norm(sub(e.point(t(k + 1), &b.vertices), e.point(t(k), &b.vertices)))
+            norm(sub(e.point(t(k + 1), b.vertices()), e.point(t(k), b.vertices())))
         }).sum::<f64>()
     };
     // Gauss–Legendre on 8 points, over each of the sheet's knot spans
@@ -986,7 +986,7 @@ fn a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them() {
     let nodes: Vec<(f64, f64)> = (0..4).flat_map(|k| [(-x8[k], w8[k]), (x8[k], w8[k])]).collect();
     let mut nets = 0;
     let mut flux = 0.;
-    for (fi, f) in b.faces.iter().enumerate() {
+    for (fi, f) in b.faces().iter().enumerate() {
         let Surface::BSpline(_, n) = &f.surface else { continue };
         nets += 1;
         let spans = |k: &[f64]| { let mut s: Vec<f64> = k.to_vec(); s.dedup(); s };
@@ -1002,17 +1002,17 @@ fn a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them() {
             } }
         } }
         let edges: std::collections::BTreeSet<usize> = f.loops.iter().flatten().map(|c| c.edge as usize).collect();
-        let bar: f64 = edges.iter().map(|&e| b.edges[e].tol * length(e)).sum::<f64>() + 1e-9;
+        let bar: f64 = edges.iter().map(|&e| b.edges()[e].tol() * length(e)).sum::<f64>() + 1e-9;
         let got = area(b, f);
         assert!((got - whole).abs() <= bar, "face {fi} (#{}): {got} read, its domain {whole} (bar {bar:e})", g.faces[fi]);
         // the edges along the crumpled corner, measured against the rows
-        let worst = edges.iter().map(|&e| b.edges[e].tol).fold(0., f64::max);
+        let worst = edges.iter().map(|&e| b.edges()[e].tol()).fold(0., f64::max);
         assert!(worst > 4e-3 && worst < 5e-3, "face {fi}: its loosest edge measured {worst:e}");
         if g.faces[fi] == 27487 { flux = along; }
     }
     assert_eq!(nets, 2);
     let fi = g.faces.iter().position(|&x| x == 27487).unwrap();
-    let edges: std::collections::BTreeSet<usize> = b.faces[fi].loops.iter().flatten().map(|c| c.edge as usize).collect();
-    let bar: f64 = edges.iter().map(|&e| b.edges[e].tol * length(e)).sum::<f64>() * h;
+    let edges: std::collections::BTreeSet<usize> = b.faces()[fi].loops.iter().flatten().map(|c| c.edge as usize).collect();
+    let bar: f64 = edges.iter().map(|&e| b.edges()[e].tol() * length(e)).sum::<f64>() * h;
     close("the slab's volume", volume(b), h * flux, bar / (h * flux).abs());
 }

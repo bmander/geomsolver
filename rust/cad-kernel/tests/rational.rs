@@ -157,12 +157,12 @@ fn a_rational_net_cut_is_the_same_surface() {
         } }
         // its sheet's edges lie on it, weighed as it is
         let b = sheet(cut).unwrap();
-        let f = &b.faces[0];
+        let f = &b.faces()[0];
         for c in &f.loops[0] {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge as usize];
             for k in 0..=10 {
                 let x = e.t[0]+(e.t[1]-e.t[0])*k as f64/10.;
-                near(f.surface.point(c.pcurve.at(x,e,&f.surface,&b.vertices)),e.point(x,&b.vertices),1e-12,"a sheet's edge");
+                near(f.surface.point(c.pcurve.at(x,e,&f.surface,b.vertices())),e.point(x,b.vertices()),1e-12,"a sheet's edge");
             }
         }
     }
@@ -207,6 +207,6 @@ fn a_rational_arcs_stretch_is_read_to_its_closed_form() {
     for deg in [90.,160.,300.,340.] {
         let (r,h,turn) = (2.,0.5,deg*PI/180.);
         let b = cad_kernel::json::read(&band_json(r,h,turn)).unwrap_or_else(|e| panic!("{deg}°: {e}"));
-        close(cad_kernel::props::area(&b,&b.faces[0]),r*turn*h,1e-14);
+        close(cad_kernel::props::area(&b,&b.faces()[0]),r*turn*h,1e-14);
     }
 }

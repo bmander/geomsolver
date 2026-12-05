@@ -262,7 +262,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             e.curve = EdgeCurve::Curve(Curve::Iso(swept(&sheet,carry),0.));
             e.t = [0.,1.];
         }
-        let walls = exact.faces.iter().filter(|f| matches!(f.surface,Surface::Family(..))).count();
+        let walls = exact.faces().iter().filter(|f| matches!(f.surface,Surface::Family(..))).count();
         let lowered = lower(&exact,&out,Some(carry));
         if lowered.len() == walls {
             for (fi,face) in lowered { exact.faces[fi] = face; }
@@ -439,14 +439,14 @@ const AGREE: f64 = 1e-10;
 /// lowered only to a plane. The walls of `b` that lower, each as its face on its new surface.
 fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(usize,Face)> {
     let mut out = Vec::new();
-    for fi in 0..b.faces.len() {
-        let Surface::Family(_,sheet) = &b.faces[fi].surface else { continue };
+    for fi in 0..b.faces().len() {
+        let Surface::Family(_,sheet) = &b.faces()[fi].surface else { continue };
         let sheet = sheet.clone();
         let [s0,s1] = sheet.span();
         let size = distance(sheet.d1([0.,s0]).0,sheet.d1([1.,s1]).0).max(distance(sheet.d1([1.,s0]).0,sheet.d1([0.,s1]).0));
         let tol = AGREE*size.max(f64::MIN_POSITIVE);
-        let degenerate = b.faces[fi].loops[0].iter().any(|c| matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate));
-        let frame = *b.faces[fi].surface.frame();
+        let degenerate = b.faces()[fi].loops[0].iter().any(|c| matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate));
+        let frame = *b.faces()[fi].surface.frame();
         let candidates = [analytic(&sheet,tol),carry.map(|c| Surface::Blend(frame,swept(&sheet,c)))];
         for surface in candidates.into_iter().flatten() {
             if degenerate && !matches!(surface,Surface::Plane(_)) { continue }
@@ -492,15 +492,15 @@ fn lowered(b: &Brep,general: &Brep,fi: usize,sheet: &Arc<Sheet>,surface: Surface
     let corner = |uv: Uv| -> Uv {
         match (uv[0] > 0.5,uv[1] > (s0+s1)/2.) { (false,false) => c00,(true,false) => c10,(false,true) => c01,(true,true) => c11 }
     };
-    let mut face = b.faces[fi].clone();
+    let mut face = b.faces()[fi].clone();
     for c in face.loops.iter_mut().flatten() {
         let Pcurve::Line {a,b: z} = c.pcurve else { continue };
         let (p,q) = (corner(a),corner(z));
-        c.pcurve = if matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate) { Pcurve::Line {a:p,b:q} } else { Pcurve::Inverse {a:p,b:q} };
+        c.pcurve = if matches!(b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate) { Pcurve::Line {a:p,b:q} } else { Pcurve::Inverse {a:p,b:q} };
     }
     face.surface = surface;
     // the face's sense: its outward normal as the sheet's
-    let sheet_face = &general.faces[fi];
+    let sheet_face = &general.faces()[fi];
     let mid = [0.5,(s0+s1)/2.];
     let (x,_,_) = sheet.d1(mid);
     let out = scale(sheet_face.surface.normal_raw(mid),if sheet_face.reversed { -1. } else { 1. });

@@ -149,7 +149,7 @@ fn two_crossing_cylinders_are_their_common() {
     let b = exported(&e, "bi");
     close(props::volume(&b), 16.0 * 8.0 / 3.0, 1e-9);
     // each face named by the set it came from
-    let mut names: Vec<_> = b.faces.iter().map(|f| gcs_core::brep::recipe::named_parts(&f.name).1.to_string())
+    let mut names: Vec<_> = b.faces().iter().map(|f| gcs_core::brep::recipe::named_parts(&f.name).1.to_string())
         .collect();
     names.sort();
     names.dedup();

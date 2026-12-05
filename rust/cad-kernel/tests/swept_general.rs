@@ -85,7 +85,7 @@ fn cube_trimming(deg: f64) -> cad_kernel::swept::dump::Trimming {
 /// What a trim gives (#942 F5): its solid's faces, volume to the bit and report, or its refusal.
 fn outcome(trimming: &cad_kernel::swept::dump::Trimming) -> String {
     match trimming.replay() {
-        Ok((b,report)) => format!("built: {} faces, volume {:e}, {report:?}",b.faces.len(),cad_kernel::props::volume(&b)),
+        Ok((b,report)) => format!("built: {} faces, volume {:e}, {report:?}",b.faces().len(),cad_kernel::props::volume(&b)),
         Err(why) => format!("{why:?}"),
     }
 }
@@ -112,7 +112,7 @@ fn replayed_alike(trimming: &cad_kernel::swept::dump::Trimming,name: &str) -> St
 fn the_general_roads_candidates_are_written_and_read_back_whole() {
     use cad_kernel::swept::dump::{dump_trim,load_trim,read,write};
     let t = cube_trimming(2.);
-    let kinds: std::collections::BTreeSet<&str> = t.candidates.iter().flat_map(|c| c.faces.iter().map(|f| f.surface.kind())).collect();
+    let kinds: std::collections::BTreeSet<&str> = t.candidates.iter().flat_map(|c| c.faces().iter().map(|f| f.surface.kind())).collect();
     assert!(kinds.contains("family"),"the road's walls are face families: {kinds:?}");
     for c in &t.candidates {
         let text = write(c).unwrap();
@@ -295,7 +295,7 @@ fn a_rod_threaded_at_a_growing_lead_is_its_bench_volume() {
     let cut = cad_kernel::graph::cut_from(&rod,&bar,&path,roll,bar.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tolerance_of(&cut)).unwrap();
     let v = cad_kernel::props::volume(&cut);
-    let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     assert!((v/1324.478271075-1.).abs() <= 1e-9,"the threaded rod's volume {v} against 1324.478271075");
     assert!((a/808.437626175-1.).abs() <= 1e-9,"its surface {a} against 808.437626175");
 }
@@ -413,7 +413,7 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     let (candidates,given) = cad_kernel::swept::general::candidates(&tooth,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
     for (k,c) in candidates.iter().enumerate() {
         let located = cad_kernel::query::Located::new(c,tol);
-        for (f,face) in c.faces.iter().enumerate() {
+        for (f,face) in c.faces().iter().enumerate() {
             let cad_kernel::geom::Surface::Family(..) = &face.surface else { continue };
             let [lo,hi] = located.parameter_box(f);
             let at = |i: usize,j: usize| [lo[0]+(hi[0]-lo[0])*(0.05+0.9*i as f64/8.),lo[1]+(hi[1]-lo[1])*(0.05+0.9*j as f64/8.)];
@@ -483,7 +483,7 @@ fn read_crossing(c: &cad_kernel::geom::Curve,walls: &[cad_kernel::geom::Surface;
     let mut along = vec![0.;ts.len()];
     for k in (0..ts.len()-1).rev() { along[k] = along[k+1]+distance(c.point(ts[k]),c.point(ts[k+1])) }
     let located: [Option<(Located,Vec<usize>)>;2] = std::array::from_fn(|i| cands[i].map(|b| {
-        (Located::new(b,tol),(0..b.faces.len()).filter(|&f| b.faces[f].surface == walls[i]).collect())
+        (Located::new(b,tol),(0..b.faces().len()).filter(|&f| b.faces()[f].surface == walls[i]).collect())
     }));
     // (the first foot: Newton from a grid over the parameters of the wall's faces, the nearest kept
     // within their box grown by a hundredth — the global inverse beside a fold may take the other
@@ -517,7 +517,7 @@ fn read_crossing(c: &cad_kernel::geom::Curve,walls: &[cad_kernel::geom::Surface;
         let out_of = |i: usize,q: [f64;3]| -> Option<(f64,u32)> {
             let (located,faces) = located[i].as_ref()?;
             let b = cands[i]?;
-            let (edge,e) = faces.iter().flat_map(|&f| b.faces[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge,q).1,u.edge))
+            let (edge,e) = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()).map(|u| (located.nearest(u.edge,q).1,u.edge))
                 .min_by(|a,b| a.0.total_cmp(&b.0))?;
             Some((if wall_place(located,faces,q) != Place::Out { -edge } else { edge },e))
         };
@@ -572,8 +572,8 @@ type Crossing<'g> = (usize,&'g cad_kernel::geom::Curve,[cad_kernel::geom::Surfac
 /// The crossings the general road gives an edge's fan and the wall of a face of it (#1038).
 fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_kernel::topo::Given]) -> Vec<Crossing<'g>> {
     use cad_kernel::geom::Curve;
-    let of = |s: &cad_kernel::geom::Surface| candidates.iter().find(|c| c.faces.iter().any(|f| f.surface == *s));
-    let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces.iter().all(|f| f.name.starts_with(what)));
+    let of = |s: &cad_kernel::geom::Surface| candidates.iter().find(|c| c.faces().iter().any(|f| f.surface == *s));
+    let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces().iter().all(|f| f.name.starts_with(what)));
     let mut out = Vec::new();
     for (g,m) in given.iter().enumerate() {
         let [a,b] = [of(&m.surfaces[0]),of(&m.surfaces[1])];
@@ -881,13 +881,13 @@ fn the_hypoid_fans_crossings_read() {
         if gap > near { continue }
         if let Some(b) = cands[0] {
             let at = |p: [f64;3]| walls[0].foot_from(p,walls[0].inverse(p)).unwrap_or([f64::NAN;2]);
-            for f in (0..b.faces.len()).filter(|&f| b.faces[f].surface == walls[0]) {
-                for u in b.faces[f].loops.iter().flatten() {
-                    let e = &b.edges[u.edge as usize];
-                    let [p0,p1] = e.v.map(|v| b.vertices[v as usize].p);
+            for f in (0..b.faces().len()).filter(|&f| b.faces()[f].surface == walls[0]) {
+                for u in b.faces()[f].loops.iter().flatten() {
+                    let e = &b.edges()[u.edge as usize];
+                    let [p0,p1] = e.v.map(|v| b.vertices()[v as usize].p);
                     let gap = cad_kernel::util::space::distance(p0,q).min(cad_kernel::util::space::distance(p1,q));
                     if gap > near { continue }
-                    println!("  fan's face {f} ({}) edge {}: {:?} from {p0:?} (u, s) {:?} to {p1:?} {:?}",b.faces[f].name,u.edge,
+                    println!("  fan's face {f} ({}) edge {}: {:?} from {p0:?} (u, s) {:?} to {p1:?} {:?}",b.faces()[f].name,u.edge,
                         match &e.curve { cad_kernel::topo::EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" },at(p0),at(p1));
                 }
             }
@@ -967,7 +967,7 @@ fn a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_re
     let crossings = fan_crossings(&candidates,&given);
     let (_,c,walls,cands) = farthest_beside(&crossings,q,tooth.size());
     let brs = [cands[0].unwrap(),cands[1].unwrap()];
-    let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..brs[w].faces.len()).filter(|&f| brs[w].faces[f].surface == walls[w]).collect());
+    let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..brs[w].faces().len()).filter(|&f| brs[w].faces()[f].surface == walls[w]).collect());
     let place = |w: usize,p: [f64;3]| -> Place { wall_place(&Located::new(brs[w],tol),&faces[w],p) };
     // the meeting's points, by Newton on spheres about the corner from the crossing's point 6e-2 out
     // (the stations of `the_exact_meeting_beside_a_corner_read`, those 1.5e-3 and more from the corner)
@@ -1040,20 +1040,20 @@ fn the_exact_meeting_beside_a_corner_read() {
     let (_,c,walls,cands) = farthest_beside(&crossings,q,tooth.size());
     let (a,b) = (cands[0].unwrap(),cands[1].unwrap());
     let located = [Located::new(a,tol),Located::new(b,tol)];
-    let faces: [Vec<usize>;2] = std::array::from_fn(|w| { let br = [a,b][w]; (0..br.faces.len()).filter(|&f| br.faces[f].surface == walls[w]).collect() });
-    println!("tol {tol:e}; the fan's faces {:?}, the flank's {:?}",faces[0].iter().map(|&f| &a.faces[f].name).collect::<Vec<_>>(),faces[1].iter().map(|&f| &b.faces[f].name).collect::<Vec<_>>());
+    let faces: [Vec<usize>;2] = std::array::from_fn(|w| { let br = [a,b][w]; (0..br.faces().len()).filter(|&f| br.faces()[f].surface == walls[w]).collect() });
+    println!("tol {tol:e}; the fan's faces {:?}, the flank's {:?}",faces[0].iter().map(|&f| &a.faces()[f].name).collect::<Vec<_>>(),faces[1].iter().map(|&f| &b.faces()[f].name).collect::<Vec<_>>());
     // each wall's edges through the corner
     let mut edges: Vec<(usize,u32,String)> = Vec::new();
     for w in 0..2 {
         let br = [a,b][w];
         let mut seen = std::collections::BTreeSet::new();
-        for &f in &faces[w] { for u in br.faces[f].loops.iter().flatten() {
-            let e = &br.edges[u.edge as usize];
-            let ends = e.v.map(|v| br.vertices[v as usize].p);
+        for &f in &faces[w] { for u in br.faces()[f].loops.iter().flatten() {
+            let e = &br.edges()[u.edge as usize];
+            let ends = e.v.map(|v| br.vertices()[v as usize].p);
             if !ends.iter().any(|&p| distance(p,q) <= 4.*tol) || !seen.insert(u.edge) { continue }
             let far = if distance(ends[0],q) <= distance(ends[1],q) { ends[1] } else { ends[0] };
             let name = format!("{}{}",["F","W"][w],edges.iter().filter(|x| x.0 == w).count());
-            println!("{name}: {} edge {} of face {} ({}), on to {far:?}, {:.3e} long",["the fan's","the flank's"][w],e.curve.kind(),f,br.faces[f].name,distance(far,q));
+            println!("{name}: {} edge {} of face {} ({}), on to {far:?}, {:.3e} long",["the fan's","the flank's"][w],e.curve.kind(),f,br.faces()[f].name,distance(far,q));
             edges.push((w,u.edge,name));
         } }
     }
@@ -1101,7 +1101,7 @@ fn the_exact_meeting_beside_a_corner_read() {
         let rails: String = edges.iter().map(|&(w,e,_)| {
             let br = [a,b][w];
             let (te,_) = located[w].nearest(e,m);
-            let EdgeCurve::Curve(cv) = &br.edges[e as usize].curve else { return format!("{:>10}","-") };
+            let EdgeCurve::Curve(cv) = &br.edges()[e as usize].curve else { return format!("{:>10}","-") };
             let f = cv.point(te);
             let o = 1-w;
             let hint = if o == 0 { [x[0],x[1]] } else { [x[2],x[3]] };
@@ -1116,10 +1116,10 @@ fn the_exact_meeting_beside_a_corner_read() {
         // `inverse_near` from the edge's point there, how far off it stands and on which layer)
         let near: String = (0..2).map(|w| {
             let (br,p) = ([a,b][w],[m,mb][w]);
-            let Some((d,f,u,t)) = faces[w].iter().flat_map(|&f| br.faces[f].loops.iter().flatten().map(move |u| (f,u)))
+            let Some((d,f,u,t)) = faces[w].iter().flat_map(|&f| br.faces()[f].loops.iter().flatten().map(move |u| (f,u)))
                 .map(|(f,u)| { let (t,d) = located[w].nearest(u.edge,p); (d,f,u,t) }).min_by(|x,y| x.0.total_cmp(&y.0)) else { return String::new() };
-            let e = &br.edges[u.edge as usize];
-            let hint = u.pcurve.at(t,e,&br.faces[f].surface,&br.vertices);
+            let e = &br.edges()[u.edge as usize];
+            let hint = u.pcurve.at(t,e,&br.faces()[f].surface,br.vertices());
             let raw = walls[w].inverse_near(p,hint);
             let (_,su,sv) = walls[w].d1(raw);
             format!(" e{} {d:.1e} {:.1e} {:+.0e}",u.edge,distance(walls[w].point(raw),p),dot(cross(su,sv),middle[w]).signum()*walls[w].area_factor(raw))
@@ -1155,16 +1155,16 @@ fn the_hypoid_cut_beside_its_corners_read() {
     let tol = tolerance_of(&blank);
     let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,[-70f64.to_radians(),70f64.to_radians()],0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     let v = cad_kernel::props::volume(&cut);
-    let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
-    println!("volume {v:?} area {a:?}, {} faces",cut.faces.len());
+    let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    println!("volume {v:?} area {a:?}, {} faces",cut.faces().len());
     for q in HYPOID_CORNERS {
         println!("beside {q:?}:");
-        for (i,x) in cut.vertices.iter().enumerate() { if distance(x.p,q) <= near { println!("  vertex {i} {:?} {:.3e} from it",x.p,distance(x.p,q)) } }
-        for (i,e) in cut.edges.iter().enumerate() {
-            let [p0,p1] = e.v.map(|v| cut.vertices[v as usize].p);
+        for (i,x) in cut.vertices().iter().enumerate() { if distance(x.p,q) <= near { println!("  vertex {i} {:?} {:.3e} from it",x.p,distance(x.p,q)) } }
+        for (i,e) in cut.edges().iter().enumerate() {
+            let [p0,p1] = e.v.map(|v| cut.vertices()[v as usize].p);
             let mid = match &e.curve { cad_kernel::topo::EdgeCurve::Curve(c) => c.point(0.5*(e.t[0]+e.t[1])),_ => p0 };
             if [p0,p1,mid].iter().all(|&p| distance(p,q) > near) { continue }
-            let faces: Vec<String> = cut.faces.iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|u| u.edge as usize == i))
+            let faces: Vec<String> = cut.faces().iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|u| u.edge as usize == i))
                 .map(|(k,f)| format!("{k} {} ({})",f.name,f.surface.kind())).collect();
             println!("  edge {i} {} v{}..v{} ({:.3e}, {:.3e} from it): {}",e.curve.kind(),e.v[0],e.v[1],distance(p0,q),distance(p1,q),faces.join("; "));
         }
@@ -1207,7 +1207,7 @@ fn the_hypoid_gears_tooth_space_is_cut_by_its_pinion() {
     let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
-    let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     assert!((v/11792.246457828824-1.).abs() <= 1e-8,"the cut blank's volume {v} against cadrs's 11792.246457828824");
     assert!((a/5510.2842692069335-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.2842692069335");
 }
@@ -1233,7 +1233,7 @@ fn a_face_sliding_in_its_own_plane_is_found_at_its_instant() {
     assert_eq!(found.len(),2,"{found:?}");
     for &(s0,f,[c,d]) in &found {
         assert!(s0.abs() <= 1e-15,"face {f} found sliding at {s0}");
-        let face = &tooth.faces[f];
+        let face = &tooth.faces()[f];
         let cad_kernel::geom::Surface::Plane(frame) = &face.surface else { panic!("face {f} no plane") };
         let n = if face.reversed { scale(frame.z,-1.) } else { frame.z };
         assert!(norm(cross(n,g)) <= 1e-12,"face {f}, its normal {n:?}, is no cap");
@@ -1268,7 +1268,7 @@ fn a_dumped_trim_replayed() {
     let dir = std::env::var("SOLVENT_REPLAY").expect("SOLVENT_REPLAY names a dumped trim's directory");
     let t = cad_kernel::swept::dump::load_trim(std::path::Path::new(&dir)).unwrap();
     match t.replay() {
-        Ok((b,report)) => println!("built: {} faces, volume {}; {report:?}",b.faces.len(),cad_kernel::props::volume(&b)),
+        Ok((b,report)) => println!("built: {} faces, volume {}; {report:?}",b.faces().len(),cad_kernel::props::volume(&b)),
         Err(why) => println!("refused: {why:?}"),
     }
 }
@@ -1307,7 +1307,7 @@ fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
     assert_eq!(walls.len(),7,"four edges' fans and three flanks' walls");
     for (k,c) in walls.iter().enumerate() {
         let located = cad_kernel::query::Located::new(c,tol);
-        for (f,face) in c.faces.iter().enumerate() {
+        for (f,face) in c.faces().iter().enumerate() {
             let cad_kernel::geom::Surface::Family(..) = &face.surface else { panic!("candidate {k}'s face {f} is a {}",face.surface.kind()) };
             let [lo,hi] = located.parameter_box(f);
             for i in 0..=4 { for j in 0..=4 {
@@ -1340,7 +1340,7 @@ fn the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion() {
     let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
-    let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     assert!((v/11803.804464511666-1.).abs() <= 1e-8,"the cut blank's volume {v} against cadrs's 11803.804464511666");
     assert!((a/5510.103282296842-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.103282296842");
 }

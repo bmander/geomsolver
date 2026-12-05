@@ -128,7 +128,7 @@ fn unit(a: V) -> V {
 
 /// The four corners of `b` nearest `at`: the corners of its cap there.
 fn cap(b: &gcs_core::brep::topo::Brep, at: V) -> Vec<V> {
-    let mut ps: Vec<V> = b.vertices.iter().map(|v| v.p).collect();
+    let mut ps: Vec<V> = b.vertices().iter().map(|v| v.p).collect();
     ps.sort_by(|p, q| dot(sub(*p, at), sub(*p, at)).total_cmp(&dot(sub(*q, at), sub(*q, at))));
     ps.truncate(4);
     ps
@@ -217,7 +217,7 @@ param s: Scalar over (0, 1)
 minimal := solid({ p | some s: p in Tube(curvy, std.z).f at s })
 held := solid({ p | some s: p in Held(curvy, std.z).f at s })
 algebraic := solid({ p | some s: p in Algebraic(curvy, std.z).f at s })");
-    let corners = |name: &str| -> Vec<V> { brep(&e, name).vertices.iter().map(|v| v.p).collect() };
+    let corners = |name: &str| -> Vec<V> { brep(&e, name).vertices().iter().map(|v| v.p).collect() };
     // `std.stations.On`'s frame is integrated too (#363 S2): over a planar guide it is the frame
     // that holds `v` along `up` at every station, `OnSpline`'s.  Corners paired by nearness: two
     // may share a coordinate to the last bits, which an order would not pair

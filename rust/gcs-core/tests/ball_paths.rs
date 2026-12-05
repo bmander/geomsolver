@@ -55,7 +55,7 @@ pub(crate) fn held(e: &Elaborated, name: &str) -> (f64, Vec<&'static str>) {
     gcs_core::mesh::stl_shells(&export::stl(sk, body, &exact, tolerance, &say).unwrap()).unwrap();
     let field = gcs_core::solid::MaterialField::read(sk, body, gcs_core::solid::cad::AXIS_TOLERANCE).unwrap();
     gcs_core::solid::agreement::gate(&field, &exact.solid, None, name).unwrap();
-    (props::volume(&exact.solid), exact.solid.faces.iter().map(|f| f.surface.kind()).collect())
+    (props::volume(&exact.solid), exact.solid.faces().iter().map(|f| f.surface.kind()).collect())
 }
 
 /// A ball of `ball` drawn about the point `du` along the front's `u`, a half disc turned about its

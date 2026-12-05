@@ -311,7 +311,7 @@ impl Fitted {
     /// closes on its first's edges (#684 W).
     pub(crate) fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> String,around: Option<usize>,closed: bool) -> Result<Brep,KernelError> {
         let bands = &self.sheet.bands;
-        let Some(Surface::BSpline(_,net)) = self.face.faces.first().map(|f| &f.surface) else { return Ok(self.face.clone()) };
+        let Some(Surface::BSpline(_,net)) = self.face.faces().first().map(|f| &f.surface) else { return Ok(self.face.clone()) };
         if bands.len() < 2 && around.is_none() && !closed {
             let mut faces = self.face.clone();
             faces.faces[0].name = bands.first().map_or(String::new(),|b| name(b.1));
@@ -341,8 +341,8 @@ const SIDES: [(usize,bool);4] = [(1,false),(0,true),(1,true),(0,false)];
 /// read at `EDGE_READS` points a span of the most `nodes` an edge of the grid has.
 fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V)>,KernelError> {
     let n = EDGE_READS*nodes.max(2);
-    let points: Vec<(usize,V)> = face.edges.iter().enumerate().flat_map(|(side,e)| (0..=n).map(move |k| {
-        (side,e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64,&face.vertices))
+    let points: Vec<(usize,V)> = face.edges().iter().enumerate().flat_map(|(side,e)| (0..=n).map(move |k| {
+        (side,e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64,face.vertices()))
     })).collect();
     let within = inside(&points.iter().map(|(_,p)| *p).collect::<Vec<_>>())?;
     Ok(points.into_iter().zip(within).filter(|(_,w)| *w).map(|(p,_)| p).collect())
@@ -364,7 +364,7 @@ pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dy
     let at = |p: V| p.map(|x| (x*1e4).round()/1e4);
     let depth = within.iter().map(|(_,p)| -near(*p)).fold(0_f64,f64::max);
     let sides: std::collections::BTreeSet<usize> = within.iter().map(|(side,_)| *side).collect();
-    let Some(Surface::BSpline(_,net)) = fitted.face.faces.first().map(|f| &f.surface) else { return Ok(()) };
+    let Some(Surface::BSpline(_,net)) = fitted.face.faces().first().map(|f| &f.surface) else { return Ok(()) };
     // each side's end span, the length it is carried by a multiple of
     let span = |k: usize,high: bool| -> f64 {
         let (knots,p) = if k == 0 { (&net.uknots,net.du) } else { (&net.vknots,net.dv) };
@@ -401,8 +401,8 @@ pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dy
         }
         // the faces the cutter's faces made: a side across the bands (`v`) carried on in each, one along
         // them (`u`) in the first or the last
-        let count = fitted.faces.faces.len();
-        let nets: Vec<(crate::nurbs::Net,String)> = fitted.faces.faces.iter().enumerate().map(|(i,f)| {
+        let count = fitted.faces.faces().len();
+        let nets: Vec<(crate::nurbs::Net,String)> = fitted.faces.faces().iter().enumerate().map(|(i,f)| {
             let Surface::BSpline(_,band) = &f.surface else { return Err(KernelError::failed("a sheet's face is not a B-spline")) };
             let band = sides.iter().try_fold((**band).clone(),|b,&side| {
                 let (k,high) = SIDES[side];
@@ -428,7 +428,7 @@ pub(crate) fn carry_out(name: &str,fitted: &mut Fitted,inside: Inside,near: &(dy
 
 /// A sheet face's points and outward normals on an `nu × nv` grid of its parameters, row-major.
 pub fn surface_grid(face: &Brep,nu: usize,nv: usize) -> Vec<(V,V)> {
-    let f = &face.faces[0];
+    let f = &face.faces()[0];
     let [[a,z],[c,d]] = domain(face);
     (0..nu*nv).map(|k| {
         let (i,j) = (k/nv,k%nv);
@@ -441,14 +441,14 @@ pub fn surface_grid(face: &Brep,nu: usize,nv: usize) -> Vec<(V,V)> {
 }
 
 fn domain(face: &Brep) -> [[f64;2];2] {
-    match &face.faces[0].surface { Surface::BSpline(_,n) => n.domain(),_ => [[0.,1.],[0.,1.]] }
+    match &face.faces()[0].surface { Surface::BSpline(_,n) => n.domain(),_ => [[0.,1.],[0.,1.]] }
 }
 
 /// For each point, its foot on the sheet face: the unoriented normal there and the distance to
 /// it, or none. Searched locally from a guess (fractions of the face's parameters, NaN for none),
 /// globally where the local search does not improve on the guess or lands farther than `trust`.
 pub fn feet_near(face: &Brep,points: &[V],guesses: &[[f64;2]],trust: f64) -> Vec<Option<(V,f64)>> {
-    let s = &face.faces[0].surface;
+    let s = &face.faces()[0].surface;
     let [[a,z],[c,d]] = domain(face);
     let gap = |uv: [f64;2],p: V| distance(s.point(uv),p);
     crate::util::par::indices(points.len(),|k| {
@@ -507,7 +507,7 @@ fn judged(name: &str,sheet: &Sheet,scale: f64,unit: f64,near: &(dyn Fn(V) -> f64
     // a crease of the fit, where its normal turns at a sharp edge of the sweep (#684 O), is no fold:
     // the readings either side of one are not compared
     let creased = |face: &Brep,i: usize| -> bool {
-        let Some(Surface::BSpline(_,net)) = face.faces.first().map(|f| &f.surface) else { return false };
+        let Some(Surface::BSpline(_,net)) = face.faces().first().map(|f| &f.surface) else { return false };
         let [[a,z],_] = net.domain();
         let (u0,u1) = (a+(z-a)*i as f64/(nu-1) as f64,a+(z-a)*(i+1) as f64/(nu-1) as f64);
         crate::nurbs::distinct(&net.uknots).into_iter().any(|(k,m)| m >= net.du && k >= u0 && k <= u1 && k > a && k < z)

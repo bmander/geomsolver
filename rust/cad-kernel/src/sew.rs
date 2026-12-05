@@ -51,16 +51,16 @@ pub fn sewn(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
     if !(tol > 0.) { return Err(KernelError::new(Kind::Failed,format!("faces sewn to a tolerance of {tol}"))) }
     let mut b = Brep::default();
     for p in pieces { b.join(p); }
-    if b.faces.is_empty() { return Err(KernelError::new(Kind::Open,"no faces to sew")) }
+    if b.faces().is_empty() { return Err(KernelError::new(Kind::Open,"no faces to sew")) }
     poles(&mut b,tol);
     merge_vertices(&mut b,tol);
     split_at_vertices(&mut b,tol,None,None);
     pair_edges(&mut b,tol,false,None)?;
     let mut b = b.compacted();
     b.measure_tolerances();
-    if let Some((i,e)) = b.edges.iter().enumerate().find(|(_,e)| e.tol > ON_CURVE*tol) {
+    if let Some((i,e)) = b.edges().iter().enumerate().find(|(_,e)| e.tol() > ON_CURVE*tol) {
         return Err(KernelError::new(Kind::Refused,format!("a sewn edge {i} near {:?} stands {:e} off a face it bounds",
-            middle(&b,i),e.tol)))
+            middle(&b,i),e.tol())))
     }
     orient(&mut b,tol)?;
     b.check(tol)?;
@@ -82,7 +82,7 @@ pub fn sewn_open(pieces: &[Brep],tol: f64,across: &dyn Fn(Uv) -> Option<usize>) 
     let mut piece_of: Vec<usize> = Vec::new();
     for (k,p) in pieces.iter().enumerate() {
         b.join(p);
-        piece_of.resize(b.vertices.len(),k);
+        piece_of.resize(b.vertices().len(),k);
     }
     let rows = merge_vertices_on_rows(&mut b,tol,across,&piece_of);
     split_at_vertices(&mut b,tol,Some(across),Some(&rows));
@@ -98,7 +98,7 @@ pub fn sewn_open(pieces: &[Brep],tol: f64,across: &dyn Fn(Uv) -> Option<usize>) 
 /// own vertices and edges.
 pub fn parts(b: &Brep) -> Vec<Brep> {
     let uses = b.uses();
-    let n = b.faces.len();
+    let n = b.faces().len();
     let mut root: Vec<usize> = (0..n).collect();
     fn find(r: &mut Vec<usize>,x: usize) -> usize { let mut x = x; while r[x] != x { r[x] = r[r[x]]; x = r[x] } x }
     for u in &uses {
@@ -108,7 +108,7 @@ pub fn parts(b: &Brep) -> Vec<Brep> {
     for f in 0..n { let r = find(&mut root,f); groups.entry(r).or_default().push(f) }
     groups.into_values().map(|faces| {
         let mut part = b.clone();
-        part.faces = faces.iter().map(|&f| b.faces[f].clone()).collect();
+        part.faces = faces.iter().map(|&f| b.faces()[f].clone()).collect();
         part.compacted()
     }).collect()
 }
@@ -128,7 +128,7 @@ fn poles(b: &mut Brep,tol: f64) {
 }
 
 /// The point halfway along edge `e`'s stretch: where an error says it is.
-fn middle(b: &Brep,e: usize) -> V { let e = &b.edges[e]; e.point(0.5*(e.t[0]+e.t[1]),&b.vertices) }
+fn middle(b: &Brep,e: usize) -> V { let e = &b.edges()[e]; e.point(0.5*(e.t[0]+e.t[1]),b.vertices()) }
 
 /// **`merge_vertices` row by row** (`sewn_open`): a vertex where `across` holds of its parameters
 /// on a face — on a row a sheet is sewn along — merged only with vertices on the same row, and one
@@ -138,8 +138,8 @@ fn middle(b: &Brep,e: usize) -> V { let e = &b.edges[e]; e.point(0.5*(e.t[0]+e.t
 /// whole). Nor is a vertex merged with another of its own piece (`piece_of`, each vertex's): a
 /// piece's vertices are its own already, and two a hair apart there are two.
 fn merge_vertices_on_rows(b: &mut Brep,tol: f64,across: &dyn Fn(Uv) -> Option<usize>,piece_of: &[usize]) -> Vec<Option<usize>> {
-    let mut row: Vec<Option<usize>> = vec![None;b.vertices.len()];
-    for f in &b.faces {
+    let mut row: Vec<Option<usize>> = vec![None;b.vertices().len()];
+    for f in b.faces() {
         for c in f.loops.iter().flatten() {
             for (v,uv) in b.ends(c).into_iter().zip(b.uv_ends(f,c)) {
                 if row[v as usize].is_none() { row[v as usize] = across(uv) }
@@ -147,13 +147,13 @@ fn merge_vertices_on_rows(b: &mut Brep,tol: f64,across: &dyn Fn(Uv) -> Option<us
         }
     }
     let mut merged: Vec<(Vertex,Option<usize>,Vec<usize>)> = Vec::new();
-    let mut at: Vec<u32> = Vec::with_capacity(b.vertices.len());
-    for (i,(v,&r)) in b.vertices.iter().zip(&row).enumerate() {
+    let mut at: Vec<u32> = Vec::with_capacity(b.vertices().len());
+    for (i,(v,&r)) in b.vertices().iter().zip(&row).enumerate() {
         let k = piece_of[i];
         let near = merged.iter().enumerate().filter(|(_,(m,mr,ks))| same_row(*mr,r) && !ks.contains(&k) && distance(m.p,v.p) <= tol)
             .min_by(|x,y| distance(x.1.0.p,v.p).total_cmp(&distance(y.1.0.p,v.p))).map(|(i,_)| i);
         match near {
-            Some(j) => { merged[j].0.tol = merged[j].0.tol.max(v.tol); merged[j].2.push(k); at.push(j as u32) }
+            Some(j) => { merged[j].0.tol = merged[j].0.tol().max(v.tol); merged[j].2.push(k); at.push(j as u32) }
             None => { merged.push((v.clone(),r,vec![k])); at.push(merged.len() as u32-1) }
         }
     }
@@ -169,9 +169,9 @@ fn same_row(x: Option<usize>,y: Option<usize>) -> bool { x == y }
 /// The pieces' vertices merged where they come within `tol` (`Pool`), each keeping its tolerance.
 fn merge_vertices(b: &mut Brep,tol: f64) {
     let mut pool = Pool::new(tol);
-    let at: Vec<u32> = b.vertices.iter().map(|v| pool.at(v.p)).collect();
+    let at: Vec<u32> = b.vertices().iter().map(|v| pool.at(v.p)).collect();
     let mut vertices = pool.vertices();
-    for (v,&i) in b.vertices.iter().zip(&at) { vertices[i as usize].tol = vertices[i as usize].tol.max(v.tol); }
+    for (v,&i) in b.vertices().iter().zip(&at) { vertices[i as usize].tol = vertices[i as usize].tol().max(v.tol); }
     for e in &mut b.edges { e.v = e.v.map(|v| at[v as usize]); }
     b.vertices = vertices;
 }
@@ -179,10 +179,10 @@ fn merge_vertices(b: &mut Brep,tol: f64) {
 /// The boundary edges, by the uses `Brep::uses` counts: each on a curve and used once (and where
 /// `across` is given, its middle where it holds of the face's parameters).
 fn free(b: &Brep,uses: &[Vec<At>],across: Option<&dyn Fn(Uv) -> Option<usize>>) -> Vec<bool> {
-    b.edges.iter().zip(uses).map(|(e,u)| matches!(e.curve,EdgeCurve::Curve(_)) && u.len() == 1 && across.is_none_or(|f| {
+    b.edges().iter().zip(uses).map(|(e,u)| matches!(e.curve,EdgeCurve::Curve(_)) && u.len() == 1 && across.is_none_or(|f| {
         let (fi,li,ci) = u[0];
-        let face = &b.faces[fi];
-        f(face.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,&b.vertices)).is_some()
+        let face = &b.faces()[fi];
+        f(face.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,b.vertices())).is_some()
     })).collect()
 }
 
@@ -197,25 +197,25 @@ fn split_at_vertices(b: &mut Brep,tol: f64,across: Option<&dyn Fn(Uv) -> Option<
     // each free edge's row: its middle's, where `across` holds there
     let edge_row = |i: usize| -> Option<usize> {
         let (fi,li,ci) = uses[i][0];
-        let (face,e) = (&b.faces[fi],&b.edges[i]);
-        let uv = face.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,&b.vertices);
+        let (face,e) = (&b.faces()[fi],&b.edges()[i]);
+        let uv = face.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&face.surface,b.vertices());
         across.and_then(|f| f(uv))
     };
-    let edges: Vec<usize> = (0..b.edges.len()).filter(|&i| free[i]).collect();
-    let mut ends: Vec<u32> = edges.iter().flat_map(|&i| b.edges[i].v).collect();
+    let edges: Vec<usize> = (0..b.edges().len()).filter(|&i| free[i]).collect();
+    let mut ends: Vec<u32> = edges.iter().flat_map(|&i| b.edges()[i].v).collect();
     ends.sort();
     ends.dedup();
     let boxes = Bvh::new(edges.iter().map(|&i| {
-        let e = &b.edges[i];
+        let e = &b.edges()[i];
         let EdgeCurve::Curve(c) = &e.curve else { unreachable!("a boundary edge lies on a curve") };
         let (lo,hi) = c.bounds(e.t);
         Bounds {lo:lo.map(|x| x-reach),hi:hi.map(|x| x+reach)}
     }));
     let mut cuts: BTreeMap<u32,Vec<(f64,u32)>> = BTreeMap::new();
     for &v in &ends {
-        let p = b.vertices[v as usize].p;
+        let p = b.vertices()[v as usize].p;
         boxes.query_box(Bounds {lo:p,hi:p},|k| {
-            let e = &b.edges[edges[k]];
+            let e = &b.edges()[edges[k]];
             let EdgeCurve::Curve(c) = &e.curve else { return };
             if e.v.contains(&v) { return }
             if rows.is_some_and(|r| !same_row(r[v as usize],edge_row(edges[k]))) { return }
@@ -232,18 +232,18 @@ fn pair_edges(b: &mut Brep,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> Opt
     let free = free(b,&uses,across);
     // the boundary edges by the vertices they join
     let mut by_ends: BTreeMap<[u32;2],Vec<usize>> = BTreeMap::new();
-    for (i,e) in b.edges.iter().enumerate().filter(|&(i,_)| free[i]) {
+    for (i,e) in b.edges().iter().enumerate().filter(|&(i,_)| free[i]) {
         by_ends.entry([e.v[0].min(e.v[1]),e.v[0].max(e.v[1])]).or_default().push(i);
     }
     // whether `j` is `i`, and then whether it runs the same way
     let along = |b: &Brep,i: usize,j: usize| -> Option<bool> {
-        let (ei,ej) = (&b.edges[i],&b.edges[j]);
+        let (ei,ej) = (&b.edges()[i],&b.edges()[j]);
         let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { return None };
         same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,tol)
     };
     let face_of = |e: usize| uses[e][0].0;
     // the edge kept: the one bounding the face hardest to invert onto, else the face given first
-    let rank = |b: &Brep,e: usize| (std::cmp::Reverse(b.faces[face_of(e)].surface.inversion()),face_of(e));
+    let rank = |b: &Brep,e: usize| (std::cmp::Reverse(b.faces()[face_of(e)].surface.inversion()),face_of(e));
     for group in by_ends.into_values() {
         // (open sheets: the nearest two paired first, where more than two lie along one another —
         // a ring's contact at a swallowtail's instant doubling back on itself within the tolerance,
@@ -275,9 +275,9 @@ fn pair_edges(b: &mut Brep,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> Opt
                 if mates.is_empty() && open { continue }
                 if crate::debug() {
                     for &g in &group {
-                        let e = &b.edges[g];
+                        let e = &b.edges()[g];
                         eprintln!("sew:   edge {g} ({}) over {:?} of face {} from {:?} to {:?}, middle {:?}",match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" },e.t,
-                            face_of(g),b.vertices[e.v[0] as usize].p,b.vertices[e.v[1] as usize].p,middle(b,g));
+                            face_of(g),b.vertices()[e.v[0] as usize].p,b.vertices()[e.v[1] as usize].p,middle(b,g));
                     }
                 }
                 return Err(if mates.is_empty() {
@@ -298,16 +298,16 @@ fn pair_edges(b: &mut Brep,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> Opt
 
 /// The use of `drop` at `at` given to `keep`, which lies along it, running the same way where `same`.
 fn joined(b: &mut Brep,keep: usize,drop: usize,same: bool,(fi,li,ci): At,tol: f64) {
-    let (k,d) = (&b.edges[keep],&b.edges[drop]);
+    let (k,d) = (&b.edges()[keep],&b.edges()[drop]);
     let (EdgeCurve::Curve(ck),EdgeCurve::Curve(cd)) = (&k.curve,&d.curve) else { unreachable!("boundary edges lie on curves") };
-    let face = &b.faces[fi];
+    let face = &b.faces()[fi];
     let c = &face.loops[li][ci];
     // `drop`'s ends in `keep`'s order, and its parameter at `keep`'s where one is an affine function
     // of the other: then the two curves are one parametrisation
     let [d0,d1] = if same { d.t } else { [d.t[1],d.t[0]] };
     let affine = |t: f64| d0+(t-k.t[0])/(k.t[1]-k.t[0])*(d1-d0);
     let one = (0..=16).map(|j| k.t[0]+(k.t[1]-k.t[0])*j as f64/16.).all(|t| distance(ck.point(t),cd.point(affine(t))) <= tol);
-    let [a,z] = [d0,d1].map(|t| c.pcurve.at(t,d,&face.surface,&b.vertices));
+    let [a,z] = [d0,d1].map(|t| c.pcurve.at(t,d,&face.surface,b.vertices()));
     let pcurve = match &c.pcurve {
         Pcurve::Line {..} if one => Pcurve::Line {a,b:z},
         // (or two fits of one curve over one parameter, each a face's own pcurve along it: a ring's
@@ -322,7 +322,7 @@ fn joined(b: &mut Brep,keep: usize,drop: usize,same: bool,(fi,li,ci): At,tol: f6
 /// The faces turned to agree across every edge and each shell outward (its voids inward).
 fn orient(b: &mut Brep,tol: f64) -> Result<(),KernelError> {
     let uses = b.uses();
-    let n = b.faces.len();
+    let n = b.faces().len();
     // each face's turn and shell, by a walk across the edges from each face not yet reached
     let (mut flip,mut shell) = (vec![false;n],vec![usize::MAX;n]);
     let mut shells = 0;
@@ -331,10 +331,10 @@ fn orient(b: &mut Brep,tol: f64) -> Result<(),KernelError> {
         shell[start] = shells;
         let mut todo = vec![start];
         while let Some(f) = todo.pop() {
-            for c in b.faces[f].loops.iter().flatten() {
+            for c in b.faces()[f].loops.iter().flatten() {
                 let &[x,y] = &uses[c.edge as usize][..] else { continue };
                 // the way a use runs once its face is turned
-                let runs = |(fi,li,ci): At,flipped: bool| b.faces[fi].loops[li][ci].reversed != flipped;
+                let runs = |(fi,li,ci): At,flipped: bool| b.faces()[fi].loops[li][ci].reversed != flipped;
                 let (mine,theirs) = if x.0 == f { (x,y) } else { (y,x) };
                 let other = theirs.0;
                 if shell[other] == usize::MAX {
@@ -350,7 +350,7 @@ fn orient(b: &mut Brep,tol: f64) -> Result<(),KernelError> {
         }
         shells += 1;
     }
-    for f in 0..n { if flip[f] { b.faces[f] = faced(&b.faces[f],true); } }
+    for f in 0..n { if flip[f] { b.faces[f] = faced(&b.faces()[f],true); } }
     // each shell's volume, and whether it lies inside an odd number of the others
     // (each shell's volume its faces' fluxes summed: estimated first where a face lies on a net graded
     // to hundreds of knots each way, whose exact reading crosses every knot it spans — taken where
@@ -373,14 +373,14 @@ fn orient(b: &mut Brep,tol: f64) -> Result<(),KernelError> {
     }
     let mut void = vec![false;shells];
     if shells > 1 {
-        let alone: Vec<Located> = (0..shells).map(|s| Located::owned(Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),
-            faces:(0..n).filter(|&f| shell[f] == s).map(|f| b.faces[f].clone()).collect(),given:Vec::new()}.compacted(),tol)).collect();
+        let alone: Vec<Located> = (0..shells).map(|s| Located::owned(Brep {vertices:b.vertices().to_vec(),edges:b.edges().to_vec(),
+            faces:(0..n).filter(|&f| shell[f] == s).map(|f| b.faces()[f].clone()).collect(),given:Vec::new()}.compacted(),tol)).collect();
         for s in 0..shells {
             let f = shell.iter().position(|&x| x == s).unwrap();
-            let p = b.vertices[b.edges[b.faces[f].loops[0][0].edge as usize].v[0] as usize].p;
+            let p = b.vertices()[b.edges()[b.faces()[f].loops[0][0].edge as usize].v[0] as usize].p;
             void[s] = (0..shells).filter(|&t| t != s && alone[t].solid_place(p) == Place::In).count()%2 == 1;
         }
     }
-    for f in 0..n { if (volumes[shell[f]] < 0.) != void[shell[f]] { b.faces[f] = faced(&b.faces[f],true); } }
+    for f in 0..n { if (volumes[shell[f]] < 0.) != void[shell[f]] { b.faces[f] = faced(&b.faces()[f],true); } }
     Ok(())
 }

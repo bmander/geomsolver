@@ -615,26 +615,26 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
     let mut before: Option<Uv> = None;
     let mut first = None;
     for &(ei,rev) in uses {
-        let e = &b.edges[ei];
+        let e = &b.edges()[ei];
         let travel = if rev { [e.t[1],e.t[0]] } else { e.t };
-        let begin = b.vertices[e.v[rev as usize] as usize].p;
+        let begin = b.vertices()[e.v[rev as usize] as usize].p;
         // the file's own curve, moved by whole periods to where the loop stands, the nearest of
         // them there (a seam's two on a spline); on a surface with poles, of a use reaching none,
         // whose ends at a pole the walk reads (`pole_branch`)
-        let end = b.vertices[e.v[!rev as usize] as usize].p;
+        let end = b.vertices()[e.v[!rev as usize] as usize].p;
         let free = spline || topo_poleless(s) || [begin,end].iter().all(|&p| pole_at(s,s.inverse(p),st.within).is_none());
         let given = if free {
             // (a seam's other use took the other of its two)
             let mine: Vec<&Flat> = st.reads[ei].pcurves.iter().filter(|(id,_)| *id == surface).map(|(_,f)| f).collect();
             let other = taken.get(&ei).copied().filter(|_| mine.len() > 1);
             let mut found: Vec<(Pcurve,Uv,usize)> = mine.iter().enumerate().filter(|&(k,_)| Some(k) != other)
-                .filter_map(|(k,f)| Some((f.scaled(sheet.scale)?,k))).filter_map(|(f,k)| Some((file_pcurve(&f,e,st.reads[ei].rate,s,&b.vertices,st.near)?,k)))
+                .filter_map(|(k,f)| Some((f.scaled(sheet.scale)?,k))).filter_map(|(f,k)| Some((file_pcurve(&f,e,st.reads[ei].rate,s,b.vertices(),st.near)?,k)))
                 .map(|(pc,k)| {
                     // (on a spline sheet closed round a parameter, a curve a whole span outside its
                     // domain — a writer's of a periodic sheet — moved by the span into it)
                     let pc = match s {
                         Surface::BSpline(_,n) => {
-                            let (a,dom) = (pc.at(travel[0],e,s,&b.vertices),n.domain());
+                            let (a,dom) = (pc.at(travel[0],e,s,b.vertices()),n.domain());
                             let d: Uv = std::array::from_fn(|k| {
                                 let [lo,hi] = dom[k];
                                 let w = hi-lo;
@@ -653,7 +653,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                         }
                         _ => pc,
                     };
-                    let a = pc.at(travel[0],e,s,&b.vertices);
+                    let a = pc.at(travel[0],e,s,b.vertices());
                     // (a sphere's `v` is held to its half turn, but its points are the formula's of
                     // every whole turn of it on, where a writer's curve may lie: moved back there)
                     let wraps: [Option<f64>;2] = match s { Surface::Sphere(..) => [periods[0],Some(TAU)],_ => periods };
@@ -667,7 +667,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                     // parameter: on the branch that keeps the face on the left, a seam's a whole
                     // period on from where it arrived, `pole_branch`)
                     if let Some(k) = pole_at(s,l,st.within).filter(|&k| st.rolled.contains_key(&surface) && periods[k].is_some()) {
-                        let inner = pc.at(travel[0]+0.1*(travel[1]-travel[0]),e,s,&b.vertices);
+                        let inner = pc.at(travel[0]+0.1*(travel[1]-travel[0]),e,s,b.vertices());
                         let x = seam_branch(a[k],l[k],periods[k].unwrap_or(1.),k,(inner[1-k]-a[1-k]).signum(),reversed,
                             seams.contains(&ei).then(|| placed.get(&ei).map(|o| o[k])));
                         d[k] = x-a[k];
@@ -679,18 +679,18 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                 // a seam's first use on the side of it the face lies left of
                 let (pc,a) = if seams.contains(&ei) && !placed.contains_key(&ei) && last.is_none() {
                     let mid = 0.5*(e.t[0]+e.t[1]);
-                    let dd = pc.derivative(mid,e,s,&b.vertices);
+                    let dd = pc.derivative(mid,e,s,b.vertices());
                     let dd = if rev { [-dd[0],-dd[1]] } else { dd };
-                    let shift = seam_side(s,pc.at(mid,e,s,&b.vertices),dd,reversed);
+                    let shift = seam_side(s,pc.at(mid,e,s,b.vertices()),dd,reversed);
                     if shift == [0.;2] { (pc,a) } else { (moved(&pc,shift),[a[0]+shift[0],a[1]+shift[1]]) }
                 } else { (pc,a) };
                 taken.insert(ei,k);
-                placed.entry(ei).or_insert(pc.at(0.5*(e.t[0]+e.t[1]),e,s,&b.vertices));
+                placed.entry(ei).or_insert(pc.at(0.5*(e.t[0]+e.t[1]),e,s,b.vertices()));
                 (pc,a)
             })
         } else { None };
         let (pcurve,start,end) = match given {
-            Some((pc,a)) => { let z = pc.at(travel[1],e,s,&b.vertices); (pc,a,z) }
+            Some((pc,a)) => { let z = pc.at(travel[1],e,s,b.vertices()); (pc,a,z) }
             None => {
                 // where the walk begins, the vertex read near where the file's curve has it, where
                 // the file gives one (the side of a closed spline's seam)
@@ -698,7 +698,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                     let near = st.reads[ei].pcurves.iter().find(|(id,_)| *id == surface).map(|(_,f)| roughly(f,e,st.reads[ei].rate,travel[0]));
                     // (else from a step in along the edge, whose foot is the face's own where its
                     // start is on a closed sheet's seam)
-                    let step = e.point(travel[0]+(travel[1]-travel[0])/16.,&b.vertices);
+                    let step = e.point(travel[0]+(travel[1]-travel[0])/16.,b.vertices());
                     let q = near.unwrap_or_else(|| s.inverse(step));
                     // (the face read on a sheet covering its points twice set out on the sheet's
                     // other half, `other_foot`, from the step in, which stands at no pole: which
@@ -723,7 +723,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                         EdgeCurve::Curve(c) => (0..64).map(|j| norm(c.d1(e.t[0]+(e.t[1]-e.t[0])*(j as f64+0.5)/64.).1)).sum::<f64>()*(e.t[1]-e.t[0]).abs()/64.,
                         EdgeCurve::Degenerate => 0.,
                     };
-                    let (_,su,sv) = s.d1(s.inverse(e.point(0.5*(e.t[0]+e.t[1]),&b.vertices)));
+                    let (_,su,sv) = s.d1(s.inverse(e.point(0.5*(e.t[0]+e.t[1]),b.vertices())));
                     let turn = (0..2).filter_map(|k| periods[k].map(|p| length/(norm([su,sv][k])*p))).filter(|x| x.is_finite()).fold(0.,f64::max);
                     (plain.max((48.*turn).ceil().min(4096.) as usize)+1)/2*2
                 };
@@ -734,7 +734,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                 let lead: Option<Uv> = st.other.and_then(|o| match last {
                     Some(l) => { let k = pole_at(s,l,st.within)?; let p = before?; let mut h = l; h[1-k] = p[1-k]; Some(h) }
                     None => {
-                        let step = e.point(travel[0]+(travel[1]-travel[0])/16.,&b.vertices);
+                        let step = e.point(travel[0]+(travel[1]-travel[0])/16.,b.vertices());
                         let q = s.inverse(step);
                         let q = if o { other_foot(s,periods,q,step,st.within.max(1e-9*(1.+norm(step))))? } else { q };
                         // (on the rolled sheet's middle copy, as `from` is, by the same widths)
@@ -743,7 +743,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                         Some(std::array::from_fn(|k| periods[k].map_or(q[k],|p| q[k]+((from[k]-q[k])/p).round()*p)))
                     }
                 });
-                let (mut walked,mut read) = track(s,periods,e,&b.vertices,travel,from,steps,st.within,reversed,&|j,at| if j == 1 { lead.unwrap_or(at) } else { at });
+                let (mut walked,mut read) = track(s,periods,e,b.vertices(),travel,from,steps,st.within,reversed,&|j,at| if j == 1 { lead.unwrap_or(at) } else { at });
                 before = walked.len().checked_sub(2).map(|k| walked[k]);
                 // a seam of a sheet closed without a period: walked again, every point of it on the
                 // domain's edge sought on the one side — the side its other use is not on, or for
@@ -773,7 +773,7 @@ fn walk_loop(st: &Setting,sheet: &Sheet,surface: u32,uses: &[(usize,bool)],rever
                         };
                         let first = walked.clone();
                         let snap = |mut q: Uv| { if on(q,k) { q[k] = side; } q };
-                        (walked,read) = track(s,periods,e,&b.vertices,travel,snap(first[0]),steps,st.within,reversed,&|j,_| snap(first[j]));
+                        (walked,read) = track(s,periods,e,b.vertices(),travel,snap(first[0]),steps,st.within,reversed,&|j,_| snap(first[j]));
                         // (its ends too, where a pole's collapse left them on the other edge)
                         walked[0] = snap(walked[0]);
                         walked[steps] = snap(walked[steps]);
@@ -1030,7 +1030,7 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
     let f = Face {surface:s.clone(),reversed,loops:vec![],name:String::new()};
     // each loop's vertices, where its uses start, at their parameters on its walk
     let starts = |l: &[Coedge],u: &[(usize,bool)]| -> Vec<(usize,u32,Uv)> {
-        l.iter().zip(u).enumerate().map(|(i,(c,&(e,rev)))| (i,b.edges[e].v[rev as usize],b.uv_ends(&f,c)[0])).collect()
+        l.iter().zip(u).enumerate().map(|(i,(c,&(e,rev)))| (i,b.edges()[e].v[rev as usize],b.uv_ends(&f,c)[0])).collect()
     };
     let (sa,sb) = (starts(la,ua),starts(lb,ub));
     let spans: Vec<[[f64;2];2]> = others.iter().map(|l| span(b,&f,l)).collect();
@@ -1080,7 +1080,7 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
             // one value of the period, to the reader's pole tolerance in space
             let mut at = qa;
             at[1-k] = qb[1-k];
-            if distance(s.point(at),b.vertices[vb as usize].p) > st.within.max(b.vertices[vb as usize].tol) { continue }
+            if distance(s.point(at),b.vertices()[vb as usize].p) > st.within.max(b.vertices()[vb as usize].tol()) { continue }
             let up = lift(qa[1-k],qb[1-k]);
             if !clear(qa[k],qa[1-k],qb[1-k]+up) { continue }
             let mut second = from(lb,ib,wb.turn,((qa[k]+wa.turn-qb[k])/p).round()*p);
@@ -1096,9 +1096,9 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
     for &(ia,va,qa) in &sa {
         for (j,c) in lb.iter().enumerate() {
             let (ei,rev) = ub[j];
-            let e = &b.edges[ei];
+            let e = &b.edges()[ei];
             let EdgeCurve::Curve(_) = &e.curve else { continue };
-            let g = |t: f64| c.pcurve.at(t,e,s,&b.vertices);
+            let g = |t: f64| c.pcurve.at(t,e,s,b.vertices());
             let (g0,g1) = (g(e.t[0]),g(e.t[1]));
             let x = qa[k]+((0.5*(g0[k]+g1[k])-qa[k])/p).round()*p;
             if !((x-g0[k])*(x-g1[k]) < 0.) { continue }
@@ -1130,7 +1130,7 @@ fn band(st: &Setting,s: &Surface,periods: [Option<f64>;2],reversed: bool,(la,wa,
             if up != 0. { for c in &mut second { c.pcurve = moved(&c.pcurve,dy); } }
             let Some((lp,edge)) = join(qa,va,m[1-k]+up,pole,from(la,ia,wa.turn,0.),second) else { continue };
             let piece = Edge {curve:e.curve.clone(),t:[t,e.t[1]],v:[pole,e.v[1]],tol:0.};
-            return Some(Joined {lp,laid:vec![edge,piece],vertex:Some(e.point(t,&b.vertices)),cut:Some(Cut {edge:ei,t,vertex:pole,laid:laid-1})})
+            return Some(Joined {lp,laid:vec![edge,piece],vertex:Some(e.point(t,b.vertices())),cut:Some(Cut {edge:ei,t,vertex:pole,laid:laid-1})})
         }
     }
     None
@@ -1164,9 +1164,9 @@ fn seam_side(s: &Surface,m: Uv,d: Uv,reversed: bool) -> Uv {
 fn span(b: &Brep,f: &Face,l: &[Coedge]) -> [[f64;2];2] {
     let mut out = [[f64::INFINITY,f64::NEG_INFINITY];2];
     for c in l {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge as usize];
         for j in 0..=4 {
-            let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/4.,e,&f.surface,&b.vertices);
+            let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/4.,e,&f.surface,b.vertices());
             for k in 0..2 { out[k][0] = out[k][0].min(uv[k]); out[k][1] = out[k][1].max(uv[k]); }
         }
     }
@@ -1191,7 +1191,7 @@ fn laid_id(x: u32,base: u32) -> u32 { if x > LAID-16 { base+(LAID-x) } else { x 
 fn with_laid(b: &Brep,f: &Face,laid: &[Edge],poles: &[V],cuts: &[Cut]) -> (Brep,Face) {
     let mut x = b.clone();
     for c in cuts { x.edges[c.edge].t[1] = c.t; }
-    let (e0,p0) = (x.edges.len() as u32,x.vertices.len() as u32);
+    let (e0,p0) = (x.edges().len() as u32,x.vertices().len() as u32);
     x.edges.extend(laid.iter().cloned().map(|mut e| { for v in &mut e.v { *v = laid_id(*v,p0); } e }));
     x.vertices.extend(poles.iter().map(|&p| Vertex {p,tol:0.}));
     let mut g = f.clone();
@@ -1215,18 +1215,18 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
     let mut count: BTreeMap<usize,usize> = BTreeMap::new();
     for &(e,_) in uses.iter().flatten() { *count.entry(e).or_default() += 1; }
     let seams: BTreeSet<usize> = count.iter().filter(|(_,&n)| n > 1).map(|(&e,_)| e).collect();
-    let used: BTreeSet<u32> = uses.iter().flatten().flat_map(|&(e,_)| b.edges[e].v).collect();
+    let used: BTreeSet<u32> = uses.iter().flatten().flat_map(|&(e,_)| b.edges()[e].v).collect();
     // a lone vertex bounds nothing where a loop passes it or it is a pole; a torus bounded by
     // lone vertices alone is the whole torus
     // (the lone vertices at a sphere's poles, which bound a face holding both, or the whole)
     let lone: Vec<u32> = w.bounds.iter().filter_map(|x| match *x { Bound::Vertex(_,v) => Some(v as u32),_ => None })
-        .filter(|&v| !used.contains(&v) && pole_at(s,s.inverse(b.vertices[v as usize].p),st.within).is_some()).collect();
+        .filter(|&v| !used.contains(&v) && pole_at(s,s.inverse(b.vertices()[v as usize].p),st.within).is_some()).collect();
     let whole = |s: &Surface| match s {
         Surface::Sphere(..) if !lone.is_empty() => {
             // the other pole the file's own vertex where a lone one or a loop's is there
-            let p = b.vertices[lone[0] as usize].p;
+            let p = b.vertices()[lone[0] as usize].p;
             let far = s.point({ let [u,v] = s.inverse(p); [u,-v] });
-            let other = lone.get(1).copied().or_else(|| used.iter().copied().find(|&x| distance(b.vertices[x as usize].p,far) <= st.within));
+            let other = lone.get(1).copied().or_else(|| used.iter().copied().find(|&x| distance(b.vertices()[x as usize].p,far) <= st.within));
             whole_sphere(s,p,lone[0],other,reversed,&w.name,st.within)
         }
         Surface::BSpline(..) if !lone.is_empty() => whole_sheet(given,&lone,b,reversed,&w.name,st.within),
@@ -1235,7 +1235,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
     if uses.is_empty() { if let Some(x) = whole(s) { return Ok(x) } }
     for bound in &w.bounds {
         let Bound::Vertex(lp,v) = *bound else { continue };
-        let p = b.vertices[v].p;
+        let p = b.vertices()[v].p;
         if used.contains(&(v as u32)) || pole_at(s,s.inverse(p),st.within).is_some() { continue }
         // (its seams named by the file's edges that are its points, where it writes them so)
         // (a ring torus's: `closed::whole` takes every other bounded by vertices alone)
@@ -1248,7 +1248,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
     // each loop walked from a use that is no seam and starts at no pole, where it has one: where
     // the walk begins, the branch is the surface's inverse's, or the first of the file's curves
     let begins = |&(e,rev): &(usize,bool)| {
-        let p = b.vertices[b.edges[e].v[rev as usize] as usize].p;
+        let p = b.vertices()[b.edges()[e].v[rev as usize] as usize].p;
         (seams.contains(&e),pole_at(s,s.inverse(p),st.within).is_some())
     };
     let uses: Vec<Vec<(usize,bool)>> = uses.into_iter().map(|mut l| {
@@ -1269,7 +1269,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
         }
         for c in crossed {
             let (lid,vid) = (LAID-laid.len() as u32,LAID-poles.len() as u32);
-            let e = &b.edges[c.edge];
+            let e = &b.edges()[c.edge];
             laid.push(Edge {curve:e.curve.clone(),t:[c.t,e.t[1]],v:[vid,e.v[1]],tol:0.});
             poles.push(c.point);
             cuts.push(Cut {edge:c.edge,t:c.t,vertex:vid,laid:lid});
@@ -1296,7 +1296,7 @@ fn face(st: &Setting,sheet: &Sheet,w: &Walked) -> Result<Built,Refusal> {
     let mut loops = Vec::new();
     for ((mut l,wound),u) in walked.into_iter().zip(&uses) {
         if let Some(x) = wound {
-            let v = b.edges[u[0].0].v[u[0].1 as usize];
+            let v = b.edges()[u[0].0].v[u[0].1 as usize];
             let Some((p,e,uses)) = pole_seam(s,&x,v,reversed,LAID-laid.len() as u32,LAID-poles.len() as u32).filter(|_| x.k == 0 || matches!(s,Surface::BSpline(..))) else {
                 return Err(Refusal::unsupported(w.entity,"a face whose bound winds round its surface's period with no seam and no pole \
                     inside it: not read"))
@@ -1393,10 +1393,10 @@ fn unrolled(b: &Brep,f: &mut Face,r: &Rolled,periods: [Option<f64>;2],laid: &[Ed
     let reaches: Vec<[[f64;2];2]> = g.loops.iter().map(|l| {
         let mut reach = [[f64::INFINITY,f64::NEG_INFINITY];2];
         for c in l {
-            let e = &at.edges[c.edge as usize];
+            let e = &at.edges()[c.edge as usize];
             for j in 0..=16 {
                 let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/16.;
-                let q = c.pcurve.at(t,e,&g.surface,&at.vertices);
+                let q = c.pcurve.at(t,e,&g.surface,at.vertices());
                 let q = match c.pcurve { Pcurve::Inverse {a,b} => unwrap(q,[a[0]+(b[0]-a[0])*j as f64/16.,a[1]+(b[1]-a[1])*j as f64/16.],periods),_ => q };
                 for k in 0..2 { reach[k][0] = reach[k][0].min(q[k]); reach[k][1] = reach[k][1].max(q[k]); }
             }
@@ -1452,8 +1452,8 @@ fn unrolled(b: &Brep,f: &mut Face,r: &Rolled,periods: [Option<f64>;2],laid: &[Ed
     let whole = (0..2).all(|k| {
         let Some(w) = r.widths[k] else { return true };
         f.loops.iter().flatten().all(|c| {
-            let Some(e) = at.edges.get(laid_id(c.edge,b.edges.len() as u32) as usize) else { return false };
-            let q: Vec<Uv> = (0..=32).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/32.,e,&surface,&at.vertices)).collect();
+            let Some(e) = at.edges().get(laid_id(c.edge,b.edges().len() as u32) as usize) else { return false };
+            let q: Vec<Uv> = (0..=32).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/32.,e,&surface,at.vertices())).collect();
             q.windows(2).all(|x| (x[1][k]-x[0][k]).abs() < 0.5*w)
         })
     });
@@ -1529,7 +1529,7 @@ fn whole_sheet(s: &Surface,lone: &[u32],b: &Brep,reversed: bool,name: &str,withi
         // each lone vertex at one of the two poles
         let mut given = [None;2];
         for &v in lone {
-            let p = b.vertices[v as usize].p;
+            let p = b.vertices()[v as usize].p;
             let k = (0..2).find(|&k| distance(p,ends[k]) <= within.max(1e-7*(1.+norm(p))))?;
             given[k] = Some(v);
         }
@@ -1573,8 +1573,8 @@ fn doubled(st: &Setting,sheet: &Sheet,w: &Walked) -> bool {
     let uses: Vec<usize> = w.bounds.iter().flat_map(|x| match x { Bound::Edges(u) => u.iter().map(|u| u.edge).collect(),Bound::Vertex(..) => Vec::new() }).collect();
     if uses.iter().any(|&e| st.reads[e].pcurves.iter().any(|(id,_)| *id == w.surface)) { return false }
     let Some(&e) = uses.first() else { return false };
-    let e = &st.b.edges[e];
-    let p = e.point(0.5*(e.t[0]+e.t[1]),&st.b.vertices);
+    let e = &st.b.edges()[e];
+    let p = e.point(0.5*(e.t[0]+e.t[1]),st.b.vertices());
     other_foot(s,periods,s.inverse(p),p,st.within.max(1e-9*(1.+norm(p)))).is_some()
 }
 
@@ -1585,12 +1585,12 @@ fn side(b: &Brep,f: &Face,e: usize) -> Option<(V,V)> {
     let mut uses = f.loops.iter().flatten().filter(|c| c.edge as usize == e);
     let c = uses.next()?;
     if uses.next().is_some() { return None }
-    let ed = &b.edges[e];
+    let ed = &b.edges()[e];
     let EdgeCurve::Curve(curve) = &ed.curve else { return None };
     let t = 0.5*(ed.t[0]+ed.t[1]);
     let d = curve.d1(t).1;
     let d = if c.reversed { scale(d,-1.) } else { d };
-    let (_,su,sv) = f.surface.d1(c.pcurve.at(t,ed,&f.surface,&b.vertices));
+    let (_,su,sv) = f.surface.d1(c.pcurve.at(t,ed,&f.surface,b.vertices()));
     let n = cross(su,sv);
     let n = scale(n,if f.reversed { -1. } else { 1. }/norm(n));
     let into = cross(n,d);
@@ -1628,7 +1628,7 @@ fn twice(st: &Setting,other: &Setting,sheets: &BTreeMap<u32,Sheet>,faces: &[Walk
     // each read on the half of the sheet its first foot is on, and on the other
     let on: [BTreeMap<usize,Built>;2] = [st,other].map(|x| amb.iter().filter_map(|&i| face(x,&sheets[&faces[i].surface],&faces[i]).ok().map(|f| (i,f))).collect());
     let reading = |i: usize,o: u8| -> Option<&Face> { on[o as usize].get(&i).map(|x| &x.face) };
-    let edges = |f: &Face| -> BTreeSet<usize> { f.loops.iter().flatten().map(|c| c.edge as usize).filter(|&e| e < b.edges.len()).collect() };
+    let edges = |f: &Face| -> BTreeSet<usize> { f.loops.iter().flatten().map(|c| c.edge as usize).filter(|&e| e < b.edges().len()).collect() };
     let shared: Vec<BTreeSet<usize>> = built.iter().map(|x| edges(&x.face)).collect();
     // the groups: faces of a doubled sheet meeting tangent along an edge
     let tangent = |i: usize,j: usize,e: usize| side(b,&built[i].face,e).zip(side(b,&built[j].face,e)).is_some_and(|((n,_),(m,_))| dot(n,m).abs() >= 0.9);
@@ -1767,14 +1767,14 @@ fn rows(b: &Brep,f: &Face,tau: f64,point: f64) -> Option<Face> {
     let mut g = f.clone();
     let mut changed = false;
     for c in g.loops.iter_mut().flatten() {
-        let Some(e) = b.edges.get(c.edge as usize) else { continue };
+        let Some(e) = b.edges().get(c.edge as usize) else { continue };
         if !matches!(e.curve,EdgeCurve::Curve(_)) { continue }
-        let best = (0..2).flat_map(|k| dom[k].map(|at| (k,at))).filter_map(|(k,at)| along_row(f,e,&b.vertices,k,at,tau,point).map(|x| (k,at,x)))
+        let best = (0..2).flat_map(|k| dom[k].map(|at| (k,at))).filter_map(|(k,at)| along_row(f,e,b.vertices(),k,at,tau,point).map(|x| (k,at,x)))
             .min_by(|x,y| x.2.2.total_cmp(&y.2.2));
         let Some((k,at,(ts,ys,_))) = best else { continue };
         let uv = |y: f64| if k == 0 { [at,y] } else { [y,at] };
         // (a use read on the row already stays as it is)
-        if (0..=8).all(|j| { let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.; (c.pcurve.at(t,e,&f.surface,&b.vertices)[k]-at).abs() <= 1e-9*(1.+at.abs()) }) { continue }
+        if (0..=8).all(|j| { let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.; (c.pcurve.at(t,e,&f.surface,b.vertices())[k]-at).abs() <= 1e-9*(1.+at.abs()) }) { continue }
         let m = ys.len()-1;
         let linear = (0..=m).all(|j| (ys[j]-(ys[0]+(ys[m]-ys[0])*j as f64/m as f64)).abs() <= 1e-9*(dom[1-k][1]-dom[1-k][0]));
         c.pcurve = if linear { Pcurve::Line {a:uv(ys[0]),b:uv(ys[m])} } else {
@@ -1804,7 +1804,7 @@ pub fn solid(file: &File,found: Found) -> Result<Given,Refusal> {
 pub fn sound_solid(file: &File,found: &Found) -> Result<Given,Refusal> {
     let (p,mut built,judged) = prepare(file,found)?;
     let (given,verdict) = match judged { Some(j) => j?,None => p.judge(built.clone())? };
-    let face = |u: &Unsound,g: &Given| u.face.or_else(|| u.edge.and_then(|e| g.brep.faces.iter().position(|f| f.loops.iter().flatten().any(|c| c.edge as usize == e))));
+    let face = |u: &Unsound,g: &Given| u.face.or_else(|| u.edge.and_then(|e| g.brep.faces().iter().position(|f| f.loops.iter().flatten().any(|c| c.edge as usize == e))));
     let u = match verdict { Ok(()) => return Ok(given),Err(u) => u };
     let refusal = u.refusal(&given);
     let (mut rowed,mut at) = (Vec::new(),face(&u,&given));
@@ -1872,12 +1872,12 @@ fn prepare(file: &File,found: &Found) -> Result<(Prepared,Vec<Built>,Option<Judg
             for bound in &f.bounds {
                 match bound {
                     Bound::Edges(uses) => for u in uses { *count.entry(u.edge).or_default() += 1; },
-                    Bound::Vertex(_,v) => on.push(b.vertices[*v].p),
+                    Bound::Vertex(_,v) => on.push(b.vertices()[*v].p),
                 }
             }
             for (&e,&n) in &count {
-                let e = &b.edges[e];
-                let at: Vec<V> = (0..=8).map(|j| e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.,&b.vertices)).collect();
+                let e = &b.edges()[e];
+                let at: Vec<V> = (0..=8).map(|j| e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.,b.vertices())).collect();
                 on.extend(&at);
                 if n > 1 { seams.push(at); }
             }
@@ -1934,7 +1934,7 @@ impl Prepared {
         let mut cuts: Vec<(usize,Cut)> = Vec::new();
         let mut named: Vec<(usize,u32)> = Vec::new();
         for (fi,mut x) in built.into_iter().enumerate() {
-            let (at,pole) = (b.edges.len() as u32,b.vertices.len() as u32);
+            let (at,pole) = (b.edges().len() as u32,b.vertices().len() as u32);
             for c in x.face.loops.iter_mut().flatten() { c.edge = laid_id(c.edge,at); }
             for e in &mut x.laid { for v in &mut e.v { *v = laid_id(*v,pole); } }
             cuts.extend(x.cuts.iter().map(|c| (fi,Cut {vertex:pole+(LAID-c.vertex),laid:at+(LAID-c.laid),..*c})));
@@ -1950,20 +1950,21 @@ impl Prepared {
             if laid_of.iter().any(|&(e,_)| e == c.edge) {
                 return Err(Refusal::unsupported(self.edges[c.edge],"an edge two bands' seams meet: not read"))
             }
-            let whole = b.edges[c.edge].clone();
-            for (gi,g) in b.faces.iter_mut().enumerate() {
+            let whole = b.edges()[c.edge].clone();
+            for gi in 0..b.faces().len() {
                 if gi == fi { continue }
-                for l in &mut g.loops {
+                let loops: Vec<Vec<Coedge>> = b.faces()[gi].loops.iter().map(|l| {
                     let mut out = Vec::with_capacity(l.len()+1);
-                    for co in l.drain(..) {
-                        if co.edge as usize != c.edge { out.push(co); continue }
-                        let m = co.pcurve.at(c.t,&whole,&g.surface,&b.vertices);
+                    for co in l {
+                        if co.edge as usize != c.edge { out.push(co.clone()); continue }
+                        let m = co.pcurve.at(c.t,&whole,&b.faces()[gi].surface,b.vertices());
                         let (near,far) = cut_pcurve(&co.pcurve,m);
                         let (a,z) = (Coedge {edge:c.edge as u32,reversed:co.reversed,pcurve:near},Coedge {edge:c.laid,reversed:co.reversed,pcurve:far});
                         if co.reversed { out.push(z); out.push(a); } else { out.push(a); out.push(z); }
                     }
-                    *l = out;
-                }
+                    out
+                }).collect();
+                b.faces[gi].loops = loops;
             }
             b.edges[c.edge].t[1] = c.t;
             b.edges[c.edge].v[1] = c.vertex;
@@ -1973,7 +1974,7 @@ impl Prepared {
         // there: what `close_poles` reads the pole within
         let pole = 1e-7*(1.+self.size);
         let mut at_poles = Vec::new();
-        for f in &b.faces {
+        for f in b.faces() {
             // (each use's ends and their vertices, read once)
             let ends: Vec<([Uv;2],[u32;2])> = f.loops.iter().flatten().map(|c| (b.uv_ends(f,c),b.ends(c))).collect();
             for &(uvs,vs) in &ends {
@@ -1984,12 +1985,12 @@ impl Prepared {
                     // of them are one point of it)
                     let v = vs[k] as usize;
                     let off = ends.iter().flat_map(|&(e,w)| [(w[0],e[0]),(w[1],e[1])])
-                        .filter(|&(w,_)| w as usize == v).map(|(_,uv)| distance(f.surface.point(uv),b.vertices[v].p)).fold(0.,f64::max);
+                        .filter(|&(w,_)| w as usize == v).map(|(_,uv)| distance(f.surface.point(uv),b.vertices()[v].p)).fold(0.,f64::max);
                     at_poles.push((v,(std::f64::consts::PI*norm([su,sv][along])).max(2.*off)*(1.+1e-9)));
                 }
             }
         }
-        for (v,d) in at_poles { b.vertices[v].tol = b.vertices[v].tol.max(d); }
+        for (v,d) in at_poles { b.vertices[v].tol = b.vertices()[v].tol().max(d); }
         b.close_poles();
         // (twice: a vertex's tolerance, measured, is how far an inverse curve's end reads as on a pole
         // there, which the edges' tolerances are then measured with)
@@ -1998,7 +1999,7 @@ impl Prepared {
         // (a foot searched for on a spline reads the last bits of a gap differently from one reading to
         // the next: the gap measured is held to a billionth more)
         for e in &mut b.edges { e.tol *= 1.+1e-9; }
-        edges.resize(b.edges.len(),0);
+        edges.resize(b.edges().len(),0);
         // (a cut edge's far piece the file's one entity)
         for &(e,l) in &laid_of { edges[l] = edges[e]; }
         // (a seam laid where the file writes it as a point, named by that edge)
@@ -2009,9 +2010,9 @@ impl Prepared {
         // loop's foot clamped at a closed sheet's seam it crosses, a curve the file gives that is not
         // its face's: refused, not measured into a tolerance
         let far = self.far();
-        if let Some((i,e)) = given.brep.edges.iter().enumerate().find(|(_,e)| e.tol > far) {
+        if let Some((i,e)) = given.brep.edges().iter().enumerate().find(|(_,e)| e.tol() > far) {
             return Err(Refusal::new(Why::Unsound,Some(given.edges[i]).filter(|&x| x != 0).or(Some(self.entity)),
-                format!("an edge stands {:.3e} mm off its faces or its vertices, past the {far:.3e} mm the reader accepts",e.tol)))
+                format!("an edge stands {:.3e} mm off its faces or its vertices, past the {far:.3e} mm the reader accepts",e.tol())))
         }
         if let Err(e) = given.brep.check(self.within) {
             let why = Why::of(e.kind);

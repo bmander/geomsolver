@@ -97,7 +97,7 @@ impl Kept {
 /// a pattern joins across its sides): each face of revolution about the line, or a plane square to it.
 pub(crate) fn kept_by_turns(b: &Brep,o: V,a: V,tol: f64) -> bool {
     let tol = tol.max(1e-9*(1.+b.size()));
-    b.faces.iter().all(|f| Kept::of(&f.surface,o,a,tol).kept())
+    b.faces().iter().all(|f| Kept::of(&f.surface,o,a,tol).kept())
 }
 
 /// The shift along `u` that turning surface `s` (of revolution about the axis) by `angle` makes:
@@ -133,13 +133,13 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     if count < 2 { return Err(KernelError::failed("a pattern needs at least two copies")) }
     let a = { let l = norm(axis); [axis[0]/l,axis[1]/l,axis[2]/l] };
     let pitch = TAU/count as f64;
-    let faces = &sector.faces;
+    let faces = sector.faces();
     let kept: Vec<Kept> = faces.iter().map(|f| Kept::of(&f.surface,o,a,tol)).collect();
     let revolved: Vec<bool> = kept.iter().map(|k| *k == Kept::Revolved).collect();
     // the sides: a face whose points, turned a pitch, lie on another face's surface
     let samples = |f: &Face| -> Vec<V> {
-        let uvs: Vec<Uv> = f.loops.iter().flatten().map(|c| { let e = &sector.edges[c.edge as usize];
-            c.pcurve.at((e.t[0]+e.t[1])/2.,e,&f.surface,&sector.vertices) }).collect();
+        let uvs: Vec<Uv> = f.loops.iter().flatten().map(|c| { let e = &sector.edges()[c.edge as usize];
+            c.pcurve.at((e.t[0]+e.t[1])/2.,e,&f.surface,sector.vertices()) }).collect();
         uvs.into_iter().map(|uv| f.surface.point(uv)).collect()
     };
     let mut sides = None;
@@ -158,7 +158,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     // each side's edges and vertices
     let side_edges = |s: usize| -> Vec<u32> { let mut v: Vec<u32> = faces[s].loops.iter().flatten().map(|c| c.edge).collect(); v.sort(); v.dedup(); v };
     let (near_edges,far_edges) = (side_edges(sides[0]),side_edges(sides[1]));
-    let vertices_of = |es: &[u32]| -> Vec<u32> { let mut v: Vec<u32> = es.iter().flat_map(|&e| sector.edges[e as usize].v).collect(); v.sort(); v.dedup(); v };
+    let vertices_of = |es: &[u32]| -> Vec<u32> { let mut v: Vec<u32> = es.iter().flat_map(|&e| sector.edges()[e as usize].v).collect(); v.sort(); v.dedup(); v };
     let (near_vs,far_vs) = (vertices_of(&near_edges),vertices_of(&far_edges));
     // **what the two sides share** — the axis, where a sector through it has its sides meet — is
     // the turn's own: left out with the sides, as every copy's is, no vertex of it partnered and
@@ -167,30 +167,30 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     let joined: Vec<u32> = far_edges.iter().copied().filter(|e| near_edges.binary_search(e).is_err()).collect();
     // a far vertex is a near one turned a step
     let one = turn(1);
-    let mut partner = vec![None;sector.vertices.len()];
+    let mut partner = vec![None;sector.vertices().len()];
     let mut matched: f64 = 0.;
     for &v in &far_vs {
-        let p = sector.vertices[v as usize].p;
-        let (d,w) = near_vs.iter().map(|&w| (distance(one.point(sector.vertices[w as usize].p),p),w)).min_by(|x,y| x.0.total_cmp(&y.0))
+        let p = sector.vertices()[v as usize].p;
+        let (d,w) = near_vs.iter().map(|&w| (distance(one.point(sector.vertices()[w as usize].p),p),w)).min_by(|x,y| x.0.total_cmp(&y.0))
             .ok_or_else(|| KernelError::failed("a side without vertices"))?;
         if d > tol { return Err(KernelError::failed(format!("a vertex of the far side is {d:e} from every near one turned"))) }
         partner[v as usize] = Some(w);
         matched = matched.max(d);
     }
     // a far edge is a near one turned: by its ends, and its middle where two share them
-    let mut edge_partner = vec![None;sector.edges.len()];
+    let mut edge_partner = vec![None;sector.edges().len()];
     // (a vertex on both sides, the axis's, is its own partner: the turn keeps it)
     let to = |v: u32| if near_vs.binary_search(&v).is_ok() && partner[v as usize].is_none() { Some(v) } else { partner[v as usize] };
     for &e in &joined {
-        let ef = &sector.edges[e as usize];
-        let m = ef.point((ef.t[0]+ef.t[1])/2.,&sector.vertices);
+        let ef = &sector.edges()[e as usize];
+        let m = ef.point((ef.t[0]+ef.t[1])/2.,sector.vertices());
         let found = near_edges.iter().copied().filter_map(|n| {
-            let en = &sector.edges[n as usize];
+            let en = &sector.edges()[n as usize];
             let ends = en.v.map(Some);
             let same = ends == [to(ef.v[0]),to(ef.v[1])];
             let other = ends == [to(ef.v[1]),to(ef.v[0])];
             if !same && !other { return None }
-            let d = distance(one.point(en.point((en.t[0]+en.t[1])/2.,&sector.vertices)),m);
+            let d = distance(one.point(en.point((en.t[0]+en.t[1])/2.,sector.vertices())),m);
             Some((d,n,same))
         }).min_by(|x,y| x.0.total_cmp(&y.0)).ok_or_else(|| KernelError::failed("an edge of the far side is no near one turned"))?;
         edge_partner[e as usize] = Some((found.1,found.2));
@@ -232,8 +232,8 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     let home: Vec<f64> = faces.iter().enumerate().map(|(fi,f)| {
         if !revolved[fi] { return 0. }
         let uc = f.surface.inverse(middle)[0];
-        let us: Vec<f64> = f.loops.iter().flatten().map(|c| { let e = &sector.edges[c.edge as usize];
-            c.pcurve.at((e.t[0]+e.t[1])/2.,e,&f.surface,&sector.vertices)[0] }).collect();
+        let us: Vec<f64> = f.loops.iter().flatten().map(|c| { let e = &sector.edges()[c.edge as usize];
+            c.pcurve.at((e.t[0]+e.t[1])/2.,e,&f.surface,sector.vertices())[0] }).collect();
         let (u0,u1) = us.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&u| (l.min(u),h.max(u)));
         -((((u0+u1)/2.)-uc)/TAU).round()*TAU
     }).collect();
@@ -242,8 +242,8 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     let du: Vec<f64> = faces.iter().enumerate().map(|(fi,f)| -> Result<f64,KernelError> {
         if !revolved[fi] { return Ok(0.) }
         let c = &f.loops[0][0];
-        let e = &sector.edges[c.edge as usize];
-        shift(&f.surface,&one,step,c.pcurve.at(e.t[0],e,&f.surface,&sector.vertices),tol.max(1e-9*(1.+size)))
+        let e = &sector.edges()[c.edge as usize];
+        shift(&f.surface,&one,step,c.pcurve.at(e.t[0],e,&f.surface,sector.vertices()),tol.max(1e-9*(1.+size)))
     }).collect::<Result<_,_>>()?;
 
     // each sheet cut to its face's parameter box (a hundredth of it about it): the sector's sheet is
@@ -252,13 +252,13 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         Surface::BSpline(fr,net) => {
             let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
             for c in f.loops.iter().flatten() {
-                let e = &sector.edges[c.edge as usize];
+                let e = &sector.edges()[c.edge as usize];
                 let mut ts: Vec<f64> = (0..=64).map(|i| e.t[0]+(e.t[1]-e.t[0])*i as f64/64.).collect();
                 if let Pcurve::Curve(pc) = &c.pcurve {
                     let mut cuts = vec![e.t[0]]; cuts.extend(pc.breaks(e.t)); cuts.push(e.t[1]);
                     for w in cuts.windows(2) { ts.extend((1..8).map(|i| w[0]+(w[1]-w[0])*i as f64/8.)); }
                 }
-                for t in ts { let p = c.pcurve.at(t,e,&f.surface,&sector.vertices); for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } }
+                for t in ts { let p = c.pcurve.at(t,e,&f.surface,sector.vertices()); for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } }
             }
             let m = [(hi[0]-lo[0])*0.01,(hi[1]-lo[1])*0.01];
             Surface::BSpline(*fr,Arc::new(net.segment([lo[0]-m[0],hi[0]+m[0]],[lo[1]-m[1],hi[1]+m[1]])))
@@ -268,23 +268,23 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
 
     let mut out = Brep::default();
     // the vertices: every copy's, a far side's being the next copy's near one
-    let mut vid = vec![u32::MAX;count*sector.vertices.len()];
-    for k in 0..count { for (v,p) in sector.vertices.iter().enumerate() {
-        if partner[v].is_none() { vid[k*sector.vertices.len()+v] = out.vertex(turn(k).point(p.p)); }
+    let mut vid = vec![u32::MAX;count*sector.vertices().len()];
+    for k in 0..count { for (v,p) in sector.vertices().iter().enumerate() {
+        if partner[v].is_none() { vid[k*sector.vertices().len()+v] = out.vertex(turn(k).point(p.p)); }
     } }
-    for k in 0..count { for v in 0..sector.vertices.len() {
-        if let Some(w) = partner[v] { vid[k*sector.vertices.len()+v] = vid[((k+1)%count)*sector.vertices.len()+w as usize]; }
+    for k in 0..count { for v in 0..sector.vertices().len() {
+        if let Some(w) = partner[v] { vid[k*sector.vertices().len()+v] = vid[((k+1)%count)*sector.vertices().len()+w as usize]; }
     } }
-    let vertex = |k: usize,v: u32| vid[k*sector.vertices.len()+v as usize];
+    let vertex = |k: usize,v: u32| vid[k*sector.vertices().len()+v as usize];
     // the edges: every copy's but the sides', and a ring's seam: its junction between the last copy
     // and the first, copy 0's near side edge
     let side_of = |e: u32| near_edges.binary_search(&e).is_ok() || far_edges.binary_search(&e).is_ok();
-    let mut eid = vec![u32::MAX;count*sector.edges.len()];
-    for k in 0..count { for (e,edge) in sector.edges.iter().enumerate() {
+    let mut eid = vec![u32::MAX;count*sector.edges().len()];
+    for k in 0..count { for (e,edge) in sector.edges().iter().enumerate() {
         let near = near_edges.binary_search(&(e as u32)).is_ok();
         if side_of(e as u32) && !(near && k == 0 && { let f = across(e as u32,sides[0])?; ring[f] && revolved[f] }) { continue }
         let curve = match &edge.curve { EdgeCurve::Curve(c) => EdgeCurve::Curve(c.moved(&turn(k))),EdgeCurve::Degenerate => EdgeCurve::Degenerate };
-        eid[k*sector.edges.len()+e] = out.edge(curve,edge.t,edge.v.map(|v| vertex(k,v)));
+        eid[k*sector.edges().len()+e] = out.edge(curve,edge.t,edge.v.map(|v| vertex(k,v)));
     } }
     // the faces: one a group of pieces
     let mut groups: std::collections::BTreeMap<usize,Vec<(usize,usize)>> = std::collections::BTreeMap::new();
@@ -337,7 +337,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
                     if !(seam && k == 0) { continue }
                     (eid[c.edge as usize],c.reversed,moved_pcurve(&c.pcurve,&moved(f,0.)))
                 } else {
-                    (eid[k*sector.edges.len()+c.edge as usize],c.reversed,moved_pcurve(&c.pcurve,&at))
+                    (eid[k*sector.edges().len()+c.edge as usize],c.reversed,moved_pcurve(&c.pcurve,&at))
                 };
                 uses.push(Coedge {edge,reversed,pcurve});
             }
@@ -346,11 +346,11 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         out.faces.push(Face {surface,reversed:first.reversed,loops,name:first.name.clone()});
     }
     // vertices no edge uses (a side's own) left out
-    let mut used = vec![false;out.vertices.len()];
-    for e in &out.edges { for v in e.v { used[v as usize] = true; } }
-    let mut renum = vec![u32::MAX;out.vertices.len()];
+    let mut used = vec![false;out.vertices().len()];
+    for e in out.edges() { for v in e.v { used[v as usize] = true; } }
+    let mut renum = vec![u32::MAX;out.vertices().len()];
     let mut kept = Vec::new();
-    for (i,v) in out.vertices.iter().enumerate() { if used[i] { renum[i] = kept.len() as u32; kept.push(v.clone()); } }
+    for (i,v) in out.vertices().iter().enumerate() { if used[i] { renum[i] = kept.len() as u32; kept.push(v.clone()); } }
     out.vertices = kept;
     for e in &mut out.edges { e.v = e.v.map(|v| renum[v as usize]); }
     out.measure_tolerances();
@@ -362,10 +362,10 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
 /// enclosing the most of the face's parameters first.
 fn loops_of(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Result<Vec<Vec<Coedge>>,KernelError> {
     let ends = |c: &Coedge| {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge as usize];
         let (t0,t1) = if c.reversed { (e.t[1],e.t[0]) } else { (e.t[0],e.t[1]) };
         let (v0,v1) = if c.reversed { (e.v[1],e.v[0]) } else { (e.v[0],e.v[1]) };
-        ((v0,c.pcurve.at(t0,e,s,&b.vertices)),(v1,c.pcurve.at(t1,e,s,&b.vertices)))
+        ((v0,c.pcurve.at(t0,e,s,b.vertices())),(v1,c.pcurve.at(t1,e,s,b.vertices())))
     };
     let gap = |p: Uv,q: Uv| (p[0]-q[0]).dhypot(p[1]-q[1]);
     let mut loops = Vec::new();
@@ -388,11 +388,11 @@ fn loops_of(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Result<Vec<Vec<Coedge
     let area = |l: &Vec<Coedge>| -> f64 {
         let mut sum = 0.;
         for c in l {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge as usize];
             let mut ts: Vec<f64> = (0..=8).map(|i| e.t[0]+(e.t[1]-e.t[0])*i as f64/8.).collect();
             if c.reversed { ts.reverse(); }
             for w in ts.windows(2) {
-                let (p,q) = (c.pcurve.at(w[0],e,s,&b.vertices),c.pcurve.at(w[1],e,s,&b.vertices));
+                let (p,q) = (c.pcurve.at(w[0],e,s,b.vertices()),c.pcurve.at(w[1],e,s,b.vertices()));
                 sum += p[0]*q[1]-p[1]*q[0];
             }
         }

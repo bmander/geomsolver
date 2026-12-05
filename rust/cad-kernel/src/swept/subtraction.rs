@@ -69,9 +69,9 @@ fn along(s: &Surface,n: V) -> Option<Along> {
 
 /// Points along face `fi`'s loops (millimetres): each edge's ends and 31 places between.
 fn face_points(b: &Brep,fi: usize) -> Vec<V> {
-    b.faces[fi].loops.iter().flatten().flat_map(|c| {
-        let e = &b.edges[c.edge as usize];
-        (0..=32).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/32.,&b.vertices))
+    b.faces()[fi].loops.iter().flatten().flat_map(|c| {
+        let e = &b.edges()[c.edge as usize];
+        (0..=32).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/32.,b.vertices()))
     }).collect()
 }
 
@@ -102,7 +102,7 @@ impl Prismatic {
         // side standing along the normal's nought), its name and a point of it (model units)
         let mut sides: Vec<([f64;2],f64,String,V)> = Vec::new();
         let mut boxes = Vec::new();
-        for (fi,f) in b.faces.iter().enumerate() {
+        for (fi,f) in b.faces().iter().enumerate() {
             let points = face_points(b,fi);
             // (a hundredth of its diagonal past its edges' points, which an arc between bulges past)
             let (lo,hi) = points.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(lo,hi),p|
@@ -169,7 +169,7 @@ impl Prismatic {
 
     /// How far the tool's points reach from the plane's normal through its origin (model units).
     pub(crate) fn reach(&self) -> f64 {
-        self.tool.vertices.iter().map(|v| { let p = self.plane.page(scale(v.p,1./self.mm)); p[0].dhypot(p[1]) }).fold(0.,f64::max)
+        self.tool.vertices().iter().map(|v| { let p = self.plane.page(scale(v.p,1./self.mm)); p[0].dhypot(p[1]) }).fold(0.,f64::max)
     }
 
     /// **The tool's section at height `h`** (model units, the plane's coordinates), its loops walked
@@ -192,7 +192,7 @@ impl Prismatic {
         let tol = 1e-7*(1.+self.tool.size());
         // (on its surface and within the box its edges span: a surface two faces lie on, as the
         // sides of a plus's opposite arms do, is told apart by where each face is)
-        self.tool.faces.iter().zip(&self.boxes).position(|(f,boxed)| boxed.is_some_and(|(lo,hi)|
+        self.tool.faces().iter().zip(&self.boxes).position(|(f,boxed)| boxed.is_some_and(|(lo,hi)|
             (0..3).all(|k| q[k] >= lo[k]-tol && q[k] <= hi[k]+tol) && crate::util::space::distance(f.surface.point(f.surface.inverse(q)),q) <= tol))
             .unwrap_or(usize::MAX)
     }
@@ -207,7 +207,7 @@ impl Prismatic {
         let on = 1e-7*(1.+(h*mm).abs()+self.tool.size());
         let coords = |q: V| self.plane.page(scale(q,1./mm));
         let mut loops: Vec<(usize,Vec<Edge>)> = Vec::new();
-        for f in &piece.faces {
+        for f in piece.faces() {
             let Surface::Plane(fr) = &f.surface else { continue };
             let out = if f.reversed { scale(fr.z,-1.) } else { fr.z };
             if norm(cross(out,n)) > 1e-9 || dot(out,keep) > 0. || (dot(fr.o,n)-h*mm).abs() > on { continue }
@@ -306,7 +306,7 @@ pub(crate) fn kept_normals(b: &Brep,poses: &[Motion],mm: f64) -> Vec<V> {
     let (lo,hi) = b.bounds();
     let o = scale(add(lo,hi),0.5/mm);
     let mut normals: Vec<V> = Vec::new();
-    for f in &b.faces {
+    for f in b.faces() {
         let Surface::Plane(fr) = &f.surface else { continue };
         if !normals.iter().any(|m| norm(cross(*m,fr.z)) <= ALIGNED) { normals.push(fr.z) }
     }

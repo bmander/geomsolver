@@ -28,7 +28,7 @@ fn is_sound(what: &str,b: &Brep) {
     b.check(1e-7).unwrap_or_else(|e| panic!("{what}: not checked: {e}"));
     let started = std::time::Instant::now();
     if let Err(u) = sound(b,&context()) { panic!("{what}: refused: {u:?}") }
-    if std::env::var_os("SOUND_TIMES").is_some() { eprintln!("{what}: {} faces, sound in {:?}",b.faces.len(),started.elapsed()); }
+    if std::env::var_os("SOUND_TIMES").is_some() { eprintln!("{what}: {} faces, sound in {:?}",b.faces().len(),started.elapsed()); }
 }
 
 /// `b` refused unsound, its witness the face `face` or the edge `edge`.
@@ -52,21 +52,21 @@ fn plate(at: &[[f64;2]],r: f64) -> Brep {
 }
 
 /// The faces of `b` on a cylinder, in order.
-fn walls(b: &Brep) -> Vec<usize> { (0..b.faces.len()).filter(|&f| matches!(b.faces[f].surface,Surface::Cylinder(..))).collect() }
+fn walls(b: &Brep) -> Vec<usize> { (0..b.faces().len()).filter(|&f| matches!(b.faces()[f].surface,Surface::Cylinder(..))).collect() }
 
 /// The faces `faces` of `b`, with their edges and vertices (and so whatever other face shares
 /// them), carried by `m`: a hole's wall moved with its rims, a shell moved whole.
 fn carried(b: &Brep,faces: &[usize],m: &Rigid) -> Brep {
     let mut out = b.clone();
-    let mut edges: Vec<usize> = faces.iter().flat_map(|&f| b.faces[f].loops.iter().flatten().map(|c| c.edge as usize)).collect();
+    let mut edges: Vec<usize> = faces.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten().map(|c| c.edge as usize)).collect();
     edges.sort_unstable();
     edges.dedup();
-    let mut vertices: Vec<usize> = edges.iter().flat_map(|&e| b.edges[e].v.map(|v| v as usize)).collect();
+    let mut vertices: Vec<usize> = edges.iter().flat_map(|&e| b.edges()[e].v.map(|v| v as usize)).collect();
     vertices.sort_unstable();
     vertices.dedup();
-    for &v in &vertices { out.vertices[v].p = m.point(b.vertices[v].p); }
-    for &e in &edges { if let EdgeCurve::Curve(c) = &b.edges[e].curve { out.edges[e].curve = EdgeCurve::Curve(c.moved(m)); } }
-    for &f in faces { out.faces[f].surface = b.faces[f].surface.moved(m); }
+    for &v in &vertices { out.vertices[v].p = m.point(b.vertices()[v].p); }
+    for &e in &edges { if let EdgeCurve::Curve(c) = &b.edges()[e].curve { out.edges[e].curve = EdgeCurve::Curve(c.moved(m)); } }
+    for &f in faces { out.faces[f].surface = b.faces()[f].surface.moved(m); }
     out
 }
 
@@ -82,7 +82,7 @@ fn flipped(b: &Brep,faces: &[usize]) -> Brep {
 }
 
 /// The planar face of `b` holding `n` loops.
-fn holed(b: &Brep,n: usize) -> usize { (0..b.faces.len()).find(|&f| b.faces[f].loops.len() == n).unwrap() }
+fn holed(b: &Brep,n: usize) -> usize { (0..b.faces().len()).find(|&f| b.faces()[f].loops.len() == n).unwrap() }
 
 /// **The kernel's own solids are sound**: primitives through their poles and round their seams,
 /// prisms with holes, revolutions, Booleans along traced meetings, a spline block and a drum cut
@@ -202,7 +202,7 @@ fn holes_crossing_outside_or_overlapping_are_refused() {
     };
     is_sound("a large and a small hole",&small);
     let w = walls(&small);
-    let little = *w.iter().find(|&&f| matches!(small.faces[f].surface,Surface::Cylinder(_,r) if r < 2.)).unwrap();
+    let little = *w.iter().find(|&&f| matches!(small.faces()[f].surface,Surface::Cylinder(_,r) if r < 2.)).unwrap();
     let inner = carried(&small,&[little],&shift([-9.,0.,0.]));
     inner.check(1e-7).unwrap();
     refused(&inner,Some(holed(&inner,3)),None,"inside another hole");
@@ -261,7 +261,7 @@ fn band(turns: f64,pitch: f64,width: f64) -> Brep {
     let vs: Vec<u32> = at.iter().map(|p| b.vertex([2.*p[0].cos(),2.*p[0].sin(),p[1]])).collect();
     let uses = (0..4).map(|i| {
         let (a,z) = (at[i],at[(i+1)%4]);
-        let (p,q) = (b.vertices[vs[i] as usize].p,b.vertices[vs[(i+1)%4] as usize].p);
+        let (p,q) = (b.vertices()[vs[i] as usize].p,b.vertices()[vs[(i+1)%4] as usize].p);
         let d = cad_kernel::util::space::sub(q,p);
         let l = cad_kernel::util::space::norm(d).max(1e-9);
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%4]]);
@@ -295,7 +295,7 @@ fn on_cylinder(at: &[[f64;2]],seam: bool) -> Brep {
             uses.push(Coedge {edge:e,reversed:true,pcurve:Pcurve::Line {a:z,b:a}});
             continue
         }
-        let (p,q) = (b.vertices[vs[i] as usize].p,b.vertices[vs[(i+1)%n] as usize].p);
+        let (p,q) = (b.vertices()[vs[i] as usize].p,b.vertices()[vs[(i+1)%n] as usize].p);
         let d = cad_kernel::util::space::sub(q,p);
         let l = cad_kernel::util::space::norm(d).max(1e-9);
         let e = b.edge(EdgeCurve::Curve(cad_kernel::geom::Curve::Line {p,d:cad_kernel::util::space::scale(d,1./l)}),[0.,l],[vs[i],vs[(i+1)%n]]);
@@ -376,8 +376,8 @@ fn a_use_swinging_round_a_pole_it_ends_at_is_read() {
             ([0.,1.,0.],[0.,0.,1.],vec![(oa,false),(e2,false),(on,true)])] {
             let s = Surface::Plane(Frame::new(o,z,x));
             let l = uses.into_iter().map(|(e,r): (u32,bool)| {
-                let ed = &b.edges[e as usize];
-                Coedge {edge:e,reversed:r,pcurve:Pcurve::Inverse {a:s.inverse(ed.point(ed.t[0],&b.vertices)),b:s.inverse(ed.point(ed.t[1],&b.vertices))}}
+                let ed = &b.edges()[e as usize];
+                Coedge {edge:e,reversed:r,pcurve:Pcurve::Inverse {a:s.inverse(ed.point(ed.t[0],b.vertices())),b:s.inverse(ed.point(ed.t[1],b.vertices()))}}
             }).collect();
             b.faces.push(Face {surface:s,reversed:true,loops:vec![l],name:String::new()});
         }
@@ -388,7 +388,7 @@ fn a_use_swinging_round_a_pole_it_ends_at_is_read() {
     for delta in [0.,1e-3,0.05,1.] {
         let b = eighth(delta);
         is_sound(&format!("swung {delta}"),&b);
-        let total: f64 = b.faces.iter().map(|f| area(&b,f)).sum();
+        let total: f64 = b.faces().iter().map(|f| area(&b,f)).sum();
         assert!((volume(&b)-4.*PI/3.).abs() <= 1e-9,"swung {delta}: volume {}",volume(&b));
         assert!((total-5.*PI).abs() <= 1e-9,"swung {delta}: area {total}");
     }
@@ -401,7 +401,7 @@ fn a_use_swinging_round_a_pole_it_ends_at_is_read() {
 #[test]
 fn shells_inside_out_or_apart_are_refused() {
     let cube = block([0.;3],[10.,10.,10.]);
-    let all: Vec<usize> = (0..cube.faces.len()).collect();
+    let all: Vec<usize> = (0..cube.faces().len()).collect();
     let inverted = flipped(&cube,&all);
     inverted.check(1e-7).unwrap();
     refused(&inverted,Some(0),None,"inside out");
@@ -409,7 +409,7 @@ fn shells_inside_out_or_apart_are_refused() {
     let pair = cube.joined(&block([20.,0.,0.],[25.,5.,5.]));
     pair.check(1e-7).unwrap();
     is_sound("two blocks apart",&pair);
-    let second: Vec<usize> = (cube.faces.len()..pair.faces.len()).collect();
+    let second: Vec<usize> = (cube.faces().len()..pair.faces().len()).collect();
     // the small one turned inside out beside the big one: a void outside it
     let beside = flipped(&pair,&second);
     beside.check(1e-7).unwrap();
@@ -436,7 +436,7 @@ fn shells_inside_out_or_apart_are_refused() {
     out.check(1e-7).unwrap();
     refused(&out,Some(void[0]),None,"outside the solid's outer shell");
     // and the outer shell flipped with it: two shells inside out
-    let both = flipped(&hollow,&(0..hollow.faces.len()).collect::<Vec<_>>());
+    let both = flipped(&hollow,&(0..hollow.faces().len()).collect::<Vec<_>>());
     both.check(1e-7).unwrap();
     let u = sound(&both,&context()).unwrap_err();
     assert!(u.msg.contains("inside out") || u.msg.contains("outside"),"{u:?}");
@@ -451,9 +451,9 @@ fn shells_inside_out_or_apart_are_refused() {
 
 /// The faces of `b` by shell, each in order.
 fn shells_of(b: &Brep) -> Vec<Vec<usize>> {
-    let mut shell = vec![usize::MAX;b.faces.len()];
+    let mut shell = vec![usize::MAX;b.faces().len()];
     let mut out: Vec<Vec<usize>> = Vec::new();
-    for start in 0..b.faces.len() {
+    for start in 0..b.faces().len() {
         if shell[start] != usize::MAX { continue }
         let k = out.len();
         out.push(Vec::new());
@@ -461,9 +461,9 @@ fn shells_of(b: &Brep) -> Vec<Vec<usize>> {
         shell[start] = k;
         while let Some(f) = stack.pop() {
             out[k].push(f);
-            for c in b.faces[f].loops.iter().flatten() {
-                for g in 0..b.faces.len() {
-                    if shell[g] == usize::MAX && b.faces[g].loops.iter().flatten().any(|d| d.edge == c.edge) { shell[g] = k; stack.push(g); }
+            for c in b.faces()[f].loops.iter().flatten() {
+                for g in 0..b.faces().len() {
+                    if shell[g] == usize::MAX && b.faces()[g].loops.iter().flatten().any(|d| d.edge == c.edge) { shell[g] = k; stack.push(g); }
                 }
             }
         }
@@ -494,29 +494,29 @@ fn tolerances_past_the_geometry_are_refused() {
     let u = sound(&off,&context()).unwrap_err();
     assert_eq!(u.why,Why::Unsound);
     let e = u.edge.unwrap();
-    assert!(cube.edges[e].v.contains(&0),"{u:?}");
+    assert!(cube.edges()[e].v.contains(&0),"{u:?}");
     assert!(u.msg.contains("times the uncertainty the file states"),"{u:?}");
     // an edge's line moved off its two faces
     let mut lifted = cube.clone();
     let e = 3;
-    if let EdgeCurve::Curve(c) = &cube.edges[e].curve { lifted.edges[e].curve = EdgeCurve::Curve(c.moved(&shift([0.,0.,2.*bar]))); }
+    if let EdgeCurve::Curve(c) = &cube.edges()[e].curve { lifted.edges[e].curve = EdgeCurve::Curve(c.moved(&shift([0.,0.,2.*bar]))); }
     lifted.measure_tolerances();
     lifted.check(1e-7).unwrap();
     let u = sound(&lifted,&context()).unwrap_err();
-    assert!(u.edge == Some(e) || u.edge.is_some_and(|x| cube.edges[x].v.iter().any(|v| cube.edges[e].v.contains(v))),"{u:?}");
+    assert!(u.edge == Some(e) || u.edge.is_some_and(|x| cube.edges()[x].v.iter().any(|v| cube.edges()[e].v.contains(v))),"{u:?}");
     // a prism with a short edge: its tolerance past half its length, then its ends' tolerances
     // reaching each other — read, as CADGenBench 246 and 217 are
     let short = prism(&Profile {names:vec![],origin:[0.;3],normal:UP,loops:vec![poly(&[[0.,0.,0.],[50.,0.,0.],[50.,30.,0.],[0.01,30.,0.],[0.,30.,0.]])]},0.,20.).unwrap();
     is_sound("a prism with a short edge",&short);
-    let e = (0..short.edges.len()).find(|&e| {
-        let [a,z] = short.edges[e].v.map(|v| short.vertices[v as usize].p);
+    let e = (0..short.edges().len()).find(|&e| {
+        let [a,z] = short.edges()[e].v.map(|v| short.vertices()[v as usize].p);
         (cad_kernel::util::space::distance(a,z)-0.01).abs() < 1e-9
     }).unwrap();
     let mut thin = short.clone();
     thin.edges[e].tol = 0.6*0.01;
     sound(&thin,&context()).unwrap();
     let mut near = short.clone();
-    for v in short.edges[e].v { near.vertices[v as usize].tol = 0.006; }
+    for v in short.edges()[e].v { near.vertices[v as usize].tol = 0.006; }
     sound(&near,&context()).unwrap();
 }
 
@@ -528,14 +528,14 @@ fn tolerances_past_the_geometry_are_refused() {
 fn a_plate_of_four_hundred_holes_is_read_quickly() {
     let at: Vec<[f64;2]> = (0..20).flat_map(|i| (0..20).map(move |j| [-9.5+i as f64,-9.5+j as f64])).collect();
     let b = plate(&at,0.3);
-    assert_eq!(b.faces.len(),406);
+    assert_eq!(b.faces().len(),406);
     // and two thousand
     let many: Vec<[f64;2]> = (0..45).flat_map(|i| (0..45).map(move |j| [-9.68+0.44*i as f64,-9.68+0.44*j as f64])).collect();
     let large = plate(&many,0.15);
     let started = std::time::Instant::now();
     sound(&large,&context()).unwrap();
     let took = started.elapsed();
-    eprintln!("a plate of {} faces, {} edges: sound in {took:?}",large.faces.len(),large.edges.len());
+    eprintln!("a plate of {} faces, {} edges: sound in {took:?}",large.faces().len(),large.edges().len());
     assert!(took.as_secs_f64() < 4.,"{took:?}");
     // its rims given as circles in the caps' parameters, as a native kernel hands them over
     let drawn = in_parameters(&large);
@@ -546,13 +546,13 @@ fn a_plate_of_four_hundred_holes_is_read_quickly() {
     let started = std::time::Instant::now();
     sound(&b,&context()).unwrap();
     let took = started.elapsed();
-    eprintln!("a plate of {} faces, {} edges: sound in {took:?}",b.faces.len(),b.edges.len());
+    eprintln!("a plate of {} faces, {} edges: sound in {took:?}",b.faces().len(),b.edges().len());
     assert!(took.as_secs_f64() < 2.,"{took:?}");
     // one hole moved onto its neighbour: found among them
     let w = walls(&b);
     let moved = carried(&b,&[w[210]],&shift([0.,0.5,0.]));
     let u = sound(&moved,&context()).unwrap_err();
-    assert!(u.msg.contains("crosses loop") && u.face.is_some_and(|f| b.faces[f].loops.len() == 401),"{u:?}");
+    assert!(u.msg.contains("crosses loop") && u.face.is_some_and(|f| b.faces()[f].loops.len() == 401),"{u:?}");
 }
 
 /// `b` with every circle on a plane read in the plane's parameters as a circle of its own
@@ -564,7 +564,7 @@ fn in_parameters(b: &Brep) -> Brep {
         let Surface::Plane(pf) = f.surface else { continue };
         let local = |d: V| [cad_kernel::util::space::dot(d,pf.x),cad_kernel::util::space::dot(d,pf.y),0.];
         for c in f.loops.iter_mut().flatten() {
-            let EdgeCurve::Curve(Curve::Circle(cf,r)) = b.edges[c.edge as usize].curve else { continue };
+            let EdgeCurve::Curve(Curve::Circle(cf,r)) = b.edges()[c.edge as usize].curve else { continue };
             let o = local(cad_kernel::util::space::sub(cf.o,pf.o));
             let frame = Frame {o,x:local(cf.x),y:local(cf.y),z:[0.,0.,1.]};
             c.pcurve = Pcurve::Curve(std::sync::Arc::new(Curve::Circle(frame,r)));
@@ -603,9 +603,9 @@ fn a_native_kernels_cylinder_is_sound() {
         used(1,true,line([0.,h],[1.,0.])),used(2,true,line([0.,0.],[0.,1.])),
         plane(0.),used(0,false,rim(0.)),plane(h),used(1,false,rim(0.)));
     let b = cad_kernel::json::read(&json).unwrap();
-    assert!(b.faces.iter().flat_map(|f| f.loops.iter().flatten()).any(|c| matches!(&c.pcurve,Pcurve::Curve(x) if matches!(**x,cad_kernel::geom::Curve::BSpline(_)))));
+    assert!(b.faces().iter().flat_map(|f| f.loops.iter().flatten()).any(|c| matches!(&c.pcurve,Pcurve::Curve(x) if matches!(**x,cad_kernel::geom::Curve::BSpline(_)))));
     is_sound("a native kernel's cylinder",&b);
-    let all: Vec<usize> = (0..b.faces.len()).collect();
+    let all: Vec<usize> = (0..b.faces().len()).collect();
     refused(&flipped(&b,&all),Some(0),None,"inside out");
 }
 
@@ -624,7 +624,7 @@ fn a_spline_face_of_many_traced_holes_is_read_quickly() {
     let started = std::time::Instant::now();
     sound(&b,&context()).unwrap();
     let took = started.elapsed();
-    eprintln!("{} faces, {} edges: sound in {took:?}",b.faces.len(),b.edges.len());
+    eprintln!("{} faces, {} edges: sound in {took:?}",b.faces().len(),b.edges().len());
     // (most of it the volume, `props::fluxes` read along the traced curves)
     assert!(took.as_secs_f64() < 5.,"{took:?}");
 }
@@ -639,6 +639,6 @@ fn a_spline_face_of_many_traced_holes_is_read_quickly() {
 fn a_face_turned_against_its_loops_is_refused() {
     let mut b = block([0.;3],[3.,2.,1.]);
     is_sound("the block",&b);
-    b.faces[2].reversed = !b.faces[2].reversed;
+    b.faces[2].reversed = !b.faces()[2].reversed;
     refused(&b,Some(2),None,"its outer loop turns against the face's sense");
 }

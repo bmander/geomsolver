@@ -22,6 +22,14 @@ use crate::util::space::{add,distance,dot,norm,normalised,scale,segment_distance
 #[derive(Clone,Copy,Debug)]
 pub struct Vertex { pub p: V,pub tol: f64 }
 
+impl Vertex {
+    /// The vertex's position in space.
+    pub fn point(&self) -> V { self.p }
+    /// The vertex's measured tolerance: the farthest a point merged into it or an edge's curve
+    /// end stood from it.
+    pub fn tol(&self) -> f64 { self.tol }
+}
+
 /// What an edge lies on: a curve, or — for a surface's pole or apex, a point its face's
 /// parameters stretch into a line — nothing but its vertex.
 #[derive(Clone,Debug)]
@@ -50,6 +58,8 @@ impl Edge {
         match &self.curve { EdgeCurve::Curve(c) => c.point(t),EdgeCurve::Degenerate => vertices[self.v[0] as usize].p }
     }
     pub fn closed(&self) -> bool { self.v[0] == self.v[1] }
+    /// The edge's measured tolerance.
+    pub fn tol(&self) -> f64 { self.tol }
 }
 
 /// An edge's curve in a face's parameters, as a function of the edge's own parameter.
@@ -482,6 +492,18 @@ const OPEN: &str = "not closed: ";
 pub struct Brep { pub vertices: Vec<Vertex>,pub edges: Vec<Edge>,pub faces: Vec<Face>,pub given: Vec<Given> }
 
 impl Brep {
+    /// The boundary's vertices.
+    pub fn vertices(&self) -> &[Vertex] { &self.vertices }
+    /// The boundary's edges.
+    pub fn edges(&self) -> &[Edge] { &self.edges }
+    /// The boundary's faces.
+    pub fn faces(&self) -> &[Face] { &self.faces }
+    /// The surface meetings known by construction on this boundary.
+    pub fn given(&self) -> &[Given] { &self.given }
+    /// Update each face's name in place without altering topology or geometry.
+    pub fn rename_faces(&mut self,mut f: impl FnMut(usize,&mut String)) {
+        for (i,face) in self.faces.iter_mut().enumerate() { f(i,&mut face.name); }
+    }
     pub fn vertex(&mut self,p: V) -> u32 { self.vertices.push(Vertex {p,tol:0.}); (self.vertices.len()-1) as u32 }
     /// The faces of `self` and of `other` as one B-rep, sharing nothing (two sheets to split by at once).
     pub fn joined(&self,other: &Brep) -> Brep {

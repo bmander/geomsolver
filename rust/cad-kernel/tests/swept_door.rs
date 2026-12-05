@@ -64,7 +64,7 @@ fn a_v_wheel_turned_whole_through_the_door_is_its_shadow() {
     let tol = 1e-6;
     let built = door::whole(&wheel,&path,[0.,TAU],tol).unwrap_or_else(|u| panic!("{u:?}"));
     let road = cad_kernel::swept::shadow::turned(&wheel,[0.;3],[0.,0.,1.],door::bar(&wheel),tol).unwrap();
-    assert_eq!(built.faces.len(),road.faces.len(),"the door's faces against the shadow's");
+    assert_eq!(built.faces().len(),road.faces().len(),"the door's faces against the shadow's");
     assert_eq!((volume(&built),area(&built)),(volume(&road),area(&road)),"the door's solid is the shadow's");
     let (lo,hi) = wheel.bounds();
     let apart = crate::swept_shadow::turned_volume_apart(&crate::swept_shadow::v_wheel_margin,25.,[lo[2],hi[2]],32,1e-2);
@@ -112,7 +112,7 @@ fn a_torus_screwed_through_the_door_then_cut_from_its_rod_is_its_groove() {
     let hair = (4.*tol).max(1e-6*tool.size());
     let (road,_) = trimmed(&tool,&path,roll,&cands,&given,door::bar(&tool),tol,Trim {resolution:tool.size()/32.,hair,reach:None})
         .unwrap_or_else(|u| panic!("the road called directly: {u:?}"));
-    assert_eq!(built.faces.len(),road.faces.len(),"the door's faces against the road's");
+    assert_eq!(built.faces().len(),road.faces().len(),"the door's faces against the road's");
     assert!((volume(&built)-volume(&road)).abs() <= 1e-9*volume(&road),"the door's {} against the road's {}",volume(&built),volume(&road));
 }
 
@@ -167,7 +167,7 @@ fn a_cube_tumbling_through_the_door_is_the_general_roads() {
     let tol = cad_kernel::geom::tolerance(cube.size());
     let built = door::whole(&cube,&path,roll,tol).unwrap_or_else(|u| panic!("{u:?}"));
     let road = cad_kernel::swept::closed::closed(&cube,&path,roll,door::bar(&cube),tol).unwrap();
-    assert_eq!(built.faces.len(),road.faces.len());
+    assert_eq!(built.faces().len(),road.faces().len());
     assert!((volume(&built)-volume(&road)).abs() <= 1e-12*volume(&road));
     // the definition: a point in the cube carried back by some pose of 2000
     let back: Vec<_> = (0..=2000).map(|i| path.pose(roll[0]+(roll[1]-roll[0])*i as f64/2000.).unwrap().inverse()).collect();

@@ -137,7 +137,7 @@ fn whole_face(st: &Setting,s: &Surface,w: &Walked,lone: &[(u32,usize)]) -> Resul
     let within = st.within;
     let refuse = |m: &str| Refusal::unsupported(w.entity,format!("a face bounded by vertices alone on a surface that {m}: not read"));
     let mut vs: Vec<(u32,usize,V)> = Vec::new();
-    for &(lp,v) in lone { if !vs.iter().any(|x| x.1 == v) { vs.push((lp,v,b.vertices[v].p)); } }
+    for &(lp,v) in lone { if !vs.iter().any(|x| x.1 == v) { vs.push((lp,v,b.vertices()[v].p)); } }
     let at: Vec<Uv> = vs.iter().map(|x| s.inverse(x.2)).collect();
     // the spans from where the first vertex stands, a period's
     let spans = |from: Uv| -> Option<[[f64;2];2]> { Some([span(s,0,from[0])?,span(s,1,from[1])?]) };

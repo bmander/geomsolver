@@ -304,6 +304,6 @@ fn a_box_along_a_spline_frame_is_its_sections_planar_sweep() {
     };
     let area = crate::swept_planar_solid::area_by_lines(&[[0.,0.],[1.,0.],[1.,2.],[0.,2.]],&pose,roll,18000,[-12.,32.],26000);
     let v = volume(&built);
-    eprintln!("box: built {} faces, volume {v:.9}; the area read line by line {area:.6}, the build's {:.6}",built.faces.len(),v/3.);
+    eprintln!("box: built {} faces, volume {v:.9}; the area read line by line {area:.6}, the build's {:.6}",built.faces().len(),v/3.);
     assert!((v/3./area-1.).abs() <= 1e-7,"the build's area {} against the definition's {area}",v/3.);
 }

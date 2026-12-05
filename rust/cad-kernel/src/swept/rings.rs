@@ -2309,14 +2309,14 @@ pub(crate) fn curve_points(ring: &Ring,path: &Trajectory,curves: &[Vec<(f64,f64,
 /// and those read inverse on the fold instead.)
 pub(crate) fn seams_first(mut b: Brep) -> Brep {
     use crate::topo::Pcurve;
-    let mut line = vec![true;b.edges.len()];
-    for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+    let mut line = vec![true;b.edges().len()];
+    for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) {
         if !matches!(c.pcurve,Pcurve::Line {a,b} if a[0] == b[0]) { line[c.edge as usize] = false }
     }
-    let order: Vec<usize> = (0..b.edges.len()).filter(|&e| line[e]).chain((0..b.edges.len()).filter(|&e| !line[e])).collect();
-    let mut to = vec![0u32;b.edges.len()];
+    let order: Vec<usize> = (0..b.edges().len()).filter(|&e| line[e]).chain((0..b.edges().len()).filter(|&e| !line[e])).collect();
+    let mut to = vec![0u32;b.edges().len()];
     for (k,&e) in order.iter().enumerate() { to[e] = k as u32 }
-    b.edges = order.iter().map(|&e| b.edges[e].clone()).collect();
+    b.edges = order.iter().map(|&e| b.edges()[e].clone()).collect();
     for c in b.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = to[c.edge as usize] }
     b
 }
@@ -2476,7 +2476,7 @@ pub fn entered_at(fit: &Fitted,ring: &Ring,at: [Option<(&Brep,Pose)>;2],rimmed: 
                     if on.all(|g| g == first) { Ok(first) } else { Err(Unbuilt::failed("a ring's sheet crosses the tool where it starts or \
                         stops across two of its faces: not yet cut there")) }
                 }).collect::<Result<_,_>>()?;
-                for (f,face) in pose.faces.iter().enumerate() {
+                for (f,face) in pose.faces().iter().enumerate() {
                     let mut curves: Vec<Curve> = Vec::new();
                     if rimmed[e] && holding[k].contains(&f) { curves.extend(rims[e].iter().cloned()) }
                     curves.extend(chords[e].iter().zip(&on).filter(|&(_,&g)| g == f).map(|((c,_),_)| c.clone()));
@@ -2587,7 +2587,7 @@ fn strip_entered(fit: &Fitted,ring: &Ring,strip: &Strip,surfaces: &[Vec<crate::g
     out.faces.push(Face {surface:surface.clone(),reversed:false,loops:vec![lp],name:"sheet".into()});
     let mut given = Vec::new();
     for (e,(pose,_)) in at.iter().enumerate().filter_map(|(e,x)| x.map(|x| (e,x))) {
-        for (f,face) in pose.faces.iter().enumerate() {
+        for (f,face) in pose.faces().iter().enumerate() {
             let mut curves = Vec::new();
             if ring.faces[strip.arc] == f {
                 curves.push(rims[e].clone());

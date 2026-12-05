@@ -230,7 +230,7 @@ fn the_rolled_union_cuts_what_its_members_cut_in_turn() {
     near(exported(&union,"part"),exported(&long,"part"),1e-7);
     let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
     let built = gcs_core::brep::export::exact(&union.sketch,fixtures::solid(&union,"part"),None,None,&say).unwrap();
-    let names: Vec<(&str,&str)> = built.solid.faces.iter().map(|f| gcs_core::brep::recipe::named_parts(&f.name)).collect();
+    let names: Vec<(&str,&str)> = built.solid.faces().iter().map(|f| gcs_core::brep::recipe::named_parts(&f.name)).collect();
     assert!(names.contains(&("removal","tool.ring")),"{names:?}");
     let paths = gcs_core::solid::faces::face_paths(&union.sketch,fixtures::solid(&union,"part"));
     assert!(paths.iter().any(|p| p.text() == "removal.tool.ring" ),"{:?}",paths.iter().map(|p| p.text()).collect::<Vec<_>>());

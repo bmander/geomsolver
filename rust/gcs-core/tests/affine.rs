@@ -77,7 +77,7 @@ fn every_kind_of_face_maps_to_its_image() {
             back.check(tolerance(back.size())).unwrap_or_else(|e| panic!("{what}, mapped back: {e}"));
             close(volume(&back),whole,1e-9,&format!("{what}, mapped back"));
             // each affine face's net is its surface where the face's uses run
-            for (fi,f) in m.faces.iter().enumerate() {
+            for (fi,f) in m.faces().iter().enumerate() {
                 let Some(net) = gcs_core::brep::step::face_net(&m,fi) else { continue };
                 let net = net.unwrap_or_else(|e| panic!("{what}: {e}"));
                 // a loft's or a family's net is fitted within the file's tolerance (then mapped, an
@@ -86,10 +86,10 @@ fn every_kind_of_face_maps_to_its_image() {
                 let near = if matches!(of,Surface::Blend(..) | Surface::Family(..)) { 4.*gcs_core::brep::step::FIT*stretch }
                     else { 1e-9*m.size() };
                 for c in f.loops.iter().flatten() {
-                    let e = &m.edges[c.edge as usize];
+                    let e = &m.edges()[c.edge as usize];
                     for k in 0..=8 {
                         let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/8.;
-                        let uv = c.pcurve.at(t,e,&f.surface,&m.vertices);
+                        let uv = c.pcurve.at(t,e,&f.surface,m.vertices());
                         let ([s,r],_) = net.uv(uv);
                         assert!(dist(net.net.point(s,r),f.surface.point(uv)) <= near,"{what}: face {fi}'s net strays at {uv:?}");
                     }

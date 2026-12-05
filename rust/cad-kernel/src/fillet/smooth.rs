@@ -47,7 +47,7 @@ impl Stretch {
 /// The two faces' outward normals at `p` one: `1 - n·m` within a millionth, a seam's normals read
 /// where its faces meet tangent.
 fn tangent_at(b: &Brep,f: usize,g: usize,p: V) -> bool {
-    let (n,m) = (unit(b.faces[f].outward_gradient(p)),unit(b.faces[g].outward_gradient(p)));
+    let (n,m) = (unit(b.faces()[f].outward_gradient(p)),unit(b.faces()[g].outward_gradient(p)));
     1.-dot(n,m) <= 1e-6
 }
 
@@ -60,7 +60,7 @@ fn tangent_at(b: &Brep,f: usize,g: usize,p: V) -> bool {
 pub(super) struct Crease { links: Vec<Link>,ends: [u32;2],changes: [Vec<Change>;2],side_faces: [Vec<usize>;2] }
 
 /// The vertex link `l` is walked to (`last`) or from.
-fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges[l.edge].v; if l.back == last { v[0] } else { v[1] } }
+fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges()[l.edge].v; if l.back == last { v[0] } else { v[1] } }
 
 fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
     let names = &m.names;
@@ -73,9 +73,9 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
     let mut links: Vec<Link> = Vec::new();
     let mut tip = m.stops[0];
     let mut left = m.chain.clone();
-    while let Some(i) = left.iter().position(|&e| b.edges[e].v.contains(&tip)) {
+    while let Some(i) = left.iter().position(|&e| b.edges()[e].v.contains(&tip)) {
         let e = left.remove(i);
-        let ed = &b.edges[e];
+        let ed = &b.edges()[e];
         let back = ed.v[1] == tip && ed.v[0] != tip;
         let [x,y] = [m.uses[e][0].0,m.uses[e][1].0];
         let faces = if side_of(x) == Some(0) { [x,y] } else { [y,x] };
@@ -90,13 +90,13 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
         loop {
             let last = if forward { *links.last().unwrap() } else { links[0] };
             let v = end_of(b,&last,forward);
-            let p = b.vertices[v as usize].p;
+            let p = b.vertices()[v as usize].p;
             if tangent_at(b,last.faces[0],last.faces[1],p) {
                 ends[usize::from(forward)] = v;
                 break;
             }
             // the faces at `v` going on from each side, the side's own face among them
-            let at_v: Vec<usize> = (0..b.edges.len()).filter(|&e| b.edges[e].v.contains(&v)).collect();
+            let at_v: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&v)).collect();
             let faces_at = others_at(b,&m.by,&[],v);
             let going = |k: usize| -> Vec<usize> {
                 faces_at.iter().copied().filter(|&g| g == last.faces[k] || tangent_at(b,last.faces[k],g,p)).collect()
@@ -105,7 +105,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
             if let Some(&g) = faces_at.iter().find(|g| !ga.contains(g) && !gb.contains(g)) {
                 return Err(KernelError::failed(format!("the fillet of {names} runs on across a seam to where `{}` cuts it off, which is not \
                     built yet: a run carried across a seam is built where its crease comes to nothing at both ends",
-                    b.faces[g].name)))
+                    b.faces()[g].name)))
             }
             let next: Vec<(usize,[usize;2])> = at_v.iter().copied().filter(|&e| e != last.edge).filter_map(|e| {
                 let [x,y] = match m.by[e][..] { [x,y] if x != y => [x,y],_ => return None };
@@ -120,7 +120,7 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
                 return Err(KernelError::failed(format!("the fillet of {names} runs on across its seams round a loop that closes, which is \
                     not built yet")))
             }
-            let ed = &b.edges[e];
+            let ed = &b.edges()[e];
             let back = if forward { ed.v[1] == v && ed.v[0] != v } else { ed.v[0] == v && ed.v[1] != v };
             let link = Link {edge:e,faces,back};
             if forward { links.push(link) } else { links.insert(0,link) }
@@ -144,9 +144,9 @@ fn crease(b: &Brep,m: &Meeting) -> Result<Crease,KernelError> {
         for k in 0..2 {
             let (from,into) = (w[0].faces[k],w[1].faces[k]);
             if from == into { continue }
-            let seam = (0..b.edges.len()).find(|&e| b.edges[e].v.contains(&v) && m.by[e].contains(&from) && m.by[e].contains(&into))
+            let seam = (0..b.edges().len()).find(|&e| b.edges()[e].v.contains(&v) && m.by[e].contains(&from) && m.by[e].contains(&into))
                 .ok_or_else(|| KernelError::failed(format!("the fillet of {names} goes on from `{}` into `{}` along no seam",
-                    b.faces[from].name,b.faces[into].name)))?;
+                    b.faces()[from].name,b.faces()[into].name)))?;
             changes[k].push(Change {vertex:v,seam,into});
         }
     }
@@ -176,28 +176,28 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let concave = m.concave;
     let Crease {links,ends,changes,side_faces} = crease;
     // a face's offset toward the ball, and the way from the ball's centre to its contact with it
-    let side = |f: usize| { let out = if b.faces[f].reversed { -1. } else { 1. }; if concave { out } else { -out } };
+    let side = |f: usize| { let out = if b.faces()[f].reversed { -1. } else { 1. }; if concave { out } else { -out } };
     let offset = |f: usize| -> Result<Surface,KernelError> {
-        if !b.faces[f].surface.has_parallel() {
-            return Err(KernelError::failed(format!("`{}` ({}) has no offset read yet, so no ball rolls on it",b.faces[f].name,b.faces[f].surface.kind())))
+        if !b.faces()[f].surface.has_parallel() {
+            return Err(KernelError::failed(format!("`{}` ({}) has no offset read yet, so no ball rolls on it",b.faces()[f].name,b.faces()[f].surface.kind())))
         }
-        match b.faces[f].surface.parallel(side(f)*r,tol) {
+        match b.faces()[f].surface.parallel(side(f)*r,tol) {
             Some(Offset::Surface(s)) => Ok(s),
             _ => Err(KernelError::failed(format!("the ball of {names} of radius {r} closes `{}`'s offset onto a curve or a point: a ball \
-                standing still is not rolled on across a seam",b.faces[f].name))),
+                standing still is not rolled on across a seam",b.faces()[f].name))),
         }
     };
     let toward = |o: &Surface,f: usize,c: V| scale(unit(o.gradient(c)),-side(f));
     // the ball's centre over each end, `r` off both faces there (they are tangent, so from either)
     let centre_over = |v: u32,f: usize| -> Result<V,KernelError> {
-        let p = b.vertices[v as usize].p;
+        let p = b.vertices()[v as usize].p;
         Ok(sub(p,scale(toward(&offset(f)?,f,p),r)))
     };
     let c_start = centre_over(ends[0],links[0].faces[0])?;
     let c_end = centre_over(ends[1],links.last().unwrap().faces[0])?;
     // the crease's way at its start, into the run
     let crease_way = |l: &Link,at_end: bool| -> Result<V,KernelError> {
-        let ed = &b.edges[l.edge];
+        let ed = &b.edges()[l.edge];
         let EdgeCurve::Curve(c) = &ed.curve else { return Err(KernelError::failed(format!("{names} meet at a point"))) };
         let t = if l.back == at_end { ed.t[0] } else { ed.t[1] };
         Ok(scale(unit(c.tangent(t)),if l.back { -1. } else { 1. }))
@@ -210,13 +210,13 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         let mut out: [Vec<Seam>;2] = [Vec::new(),Vec::new()];
         for k in 0..2 {
             for (i,c) in changes[k].iter().enumerate() {
-                let EdgeCurve::Curve(curve) = &b.edges[c.seam].curve else {
+                let EdgeCurve::Curve(curve) = &b.edges()[c.seam].curve else {
                     return Err(KernelError::failed(format!("the fillet of {names} goes on across a seam of no curve")))
                 };
                 let from = side_faces[k][i];
-                let p = b.vertices[c.vertex as usize].p;
+                let p = b.vertices()[c.vertex as usize].p;
                 let t = curve.inverse(p);
-                let w = cross(curve.tangent(t),b.faces[from].outward_gradient(p));
+                let w = cross(curve.tangent(t),b.faces()[from].outward_gradient(p));
                 let li = links.iter().position(|l| end_of(b,l,true) == c.vertex).unwrap();
                 let way = crease_way(&links[li],true)?;
                 let sign = if dot(w,way) > 0. { 1. } else { -1. };
@@ -232,7 +232,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let past = |s: &Seam,q: V| -> f64 {
         let t = s.curve.inverse(q);
         let at = s.curve.point(t);
-        let w = unit(cross(s.curve.tangent(t),b.faces[s.from].outward_gradient(at)));
+        let w = unit(cross(s.curve.tangent(t),b.faces()[s.from].outward_gradient(at)));
         s.sign*dot(sub(q,at),w)
     };
     // **the ball's stretches**: from the start, on each pair's offsets' meeting, to where a contact
@@ -384,7 +384,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             let x = net.point(at_u(u),[v0,v1][k]);
             let change = &changes[k][i];
             let v = copied[&change.vertex];
-            let vp = b.vertices[change.vertex as usize].p;
+            let vp = b.vertices()[change.vertex as usize].p;
             // the contact crossing the seam at the crease's vertex itself: no seam between them
             let (xv,seam) = if distance(x,vp) <= 1e3*tol.max(1e-12*(1.+norm(vp))) { (v,None) } else {
                 let xv = out.vertex(x);
@@ -411,11 +411,11 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             if i > 0 { es.extend(seam_edges[k][i-1]) }
             if i < seam_edges[k].len() { es.extend(seam_edges[k][i]) }
             es.push(contact_edges[k][i].0 as usize);
-            let (edges,vertices) = (&out.edges,&out.vertices);
+            let (edges,vertices) = (out.edges(),out.vertices());
             let pts: Vec<V> = es.iter().flat_map(|&e| { let ed = &edges[e];
                 (0..8).map(move |j| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*j as f64/8.,vertices)) }).collect();
-            let surface = reframed(&b.faces[f].surface,&pts);
-            let reversed = b.faces[f].reversed != concave;
+            let surface = reframed(&b.faces()[f].surface,&pts);
+            let reversed = b.faces()[f].reversed != concave;
             let l = closed_loop(&out,&es,&surface)?;
             out.faces.push(Face {surface,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
                 name:["a","b"][k].into()});
@@ -426,11 +426,11 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     out.check(10.*tol.max(net_err))?;
     // what the Booleans after it know of its canal: its contact with each analytic face's surface,
     // the stretch of the contact on that face
-    let canal = out.faces.iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
+    let canal = out.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
     if let Some(canal) = canal {
         for k in 0..2 {
             for (i,&f) in side_faces[k].iter().enumerate() {
-                let s = &b.faces[f].surface;
+                let s = &b.faces()[f].surface;
                 if !analytic(s) { continue }
                 let piece = contacts[k].segment(contact_edges[k][i].1);
                 out.given.push(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],
@@ -440,12 +440,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         // and a face at an end tangent to both sides there (the top face where a crease between its
         // rounds comes to nothing): the canal touches it at that end alone, its ball's foot
         for (j,&v) in ends.iter().enumerate() {
-            let p = b.vertices[v as usize].p;
+            let p = b.vertices()[v as usize].p;
             let at_end = links[[0,links.len()-1][j]].faces;
             for g in others_at(b,&m.by,&at_end,v) {
-                let s = &b.faces[g].surface;
+                let s = &b.faces()[g].surface;
                 if !analytic(s) || !tangent_at(b,at_end[0],g,p) { continue }
-                if out.given.iter().any(|x| x.surfaces[1] == *s && x.curves.is_empty()) { continue }
+                if out.given().iter().any(|x| x.surfaces[1] == *s && x.curves.is_empty()) { continue }
                 out.given.push(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves:Vec::new(),
                     touches:vec![p]});
             }
@@ -466,14 +466,14 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
     let toward = |k: usize,c: V| scale(unit([&onto.a,&onto.b][k].gradient(c)),-m.sides[k]);
     let sides: Vec<usize> = m.sides_faces.iter().flatten().copied().collect();
     let misaligned = m.stops.iter().any(|&v| {
-        let p = b.vertices[v as usize].p;
+        let p = b.vertices()[v as usize].p;
         let n = [0,1].map(|k| scale(toward(k,p),-1.));
         // (a crease coming to nothing, its two sides tangent there, goes on across nothing)
         if tangent(n[0],n[1]) { return false }
         let c = onto.project(across(p,n,r));
         let e = [toward(0,c),toward(1,c)];
         others_at(b,&m.by,&sides,v).into_iter().any(|f| {
-            let g = unit(b.faces[f].surface.gradient(p));
+            let g = unit(b.faces()[f].surface.gradient(p));
             (0..2).any(|k| tangent(n[k],g)
                 && seam_aligned(b,&m.uses,&m.sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&m.names).is_err())
         })

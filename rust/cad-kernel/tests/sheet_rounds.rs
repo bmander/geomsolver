@@ -230,7 +230,7 @@ fn the_bezier_dome_block_rounded_along_one_top_edge() {
     assert!(!round.concave);
     let rounded = combined(&block,&round.piece,Op::Cut,0.).unwrap();
     rounded.check(tolerance(rounded.size())).unwrap();
-    assert_eq!(rounded.faces.len(),7);
+    assert_eq!(rounded.faces().len(),7);
     let want = mean*SIDE*SIDE-removed_by_sections();
     let got = volume(&rounded);
     assert!((got-want).abs() <= 1e-7,"the rounded block's volume {got} against {want} ({:e})",got-want);
@@ -248,7 +248,7 @@ fn the_bezier_domes_round_is_its_balls_arc_across() {
     let block = domed_block();
     let tol = tolerance(block.size());
     let round = roll(&block,[SIDE/2.,0.,5.],1.,tol).unwrap();
-    let canal: Vec<&Net> = round.piece.faces.iter().filter_map(|f| match &f.surface {
+    let canal: Vec<&Net> = round.piece.faces().iter().filter_map(|f| match &f.surface {
         Surface::BSpline(_,n) if n.weights.is_some() => Some(&**n),
         _ => None,
     }).collect();
@@ -312,7 +312,7 @@ fn a_rim_on_a_side_cut_from_one_sheet_rolls_round_it() {
     let d = r*(10.-3.*PI)/(12.-3.*PI);
     let want = PI*big*big*h-2.*PI*(big-d)*(1.-PI/4.)*r*r;
     assert!((volume(&out)-want).abs() <= 1e-9*want,"the volume: {} against {want}",volume(&out));
-    let area: f64 = out.faces.iter().map(|f| cad_kernel::props::area(&out,f)).sum();
+    let area: f64 = out.faces().iter().map(|f| cad_kernel::props::area(&out,f)).sum();
     let want = 150.*PI-19.*PI+2.*PI*(4.+2./PI)*PI/2.;
     assert!((area-want).abs() <= 1e-9*want,"the area: {area} against {want}");
 }

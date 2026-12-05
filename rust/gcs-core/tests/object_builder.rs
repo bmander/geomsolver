@@ -34,7 +34,7 @@ fn exported(sk: &Sketch,i: usize) -> Result<(usize,f64),String> {
     let say = Say {stage:&|_: &str| {},mark:&|_| {}};
     let x = export::exact(sk,i,None,None,&say).map_err(|r| r.message)?;
     let mm = sk.units.mm_per();
-    Ok((x.solid.faces.len(),gcs_core::brep::props::volume(&x.solid)/(mm*mm*mm)))
+    Ok((x.solid.faces().len(),gcs_core::brep::props::volume(&x.solid)/(mm*mm*mm)))
 }
 
 /// A display's surface area (model units squared).
@@ -562,7 +562,7 @@ fn exact_solid_builds_a_generated_body_as_the_export_does() {
     let part = (0..sk.solids.len()).find(|&i| sk.solids[i].name == "part").unwrap();
     let x = sk.exact_solid(part).unwrap();
     let (faces,volume) = exported(&sk,part).unwrap();
-    assert_eq!(x.brep.faces.len(),faces);
+    assert_eq!(x.brep.faces().len(),faces);
     assert!((gcs_core::brep::props::volume(&x.brep)/x.mm.powi(3)-volume).abs() < 1e-9*volume);
     let hosted = solved("swept_torus.sv").unwrap();
     hosted.supply_objects(true);

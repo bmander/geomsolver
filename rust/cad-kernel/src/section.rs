@@ -110,7 +110,7 @@ impl Sectioned {
         use crate::topo::{joined,named_parts};
         use crate::topo::{unwrap,EdgeCurve};
         let tol = super::geom::tolerance(b.size());
-        let frame = b.faces.iter().find_map(|f| match &f.surface {
+        let frame = b.faces().iter().find_map(|f| match &f.surface {
             Surface::Cylinder(fr,..) | Surface::Cone(fr,..) | Surface::Sphere(fr,..) | Surface::Torus(fr,..) | Surface::Revolution(fr,..) => Some(*fr),
             _ => None,
         }).ok_or_else(|| KernelError::failed("it has no face of revolution"))?;
@@ -123,18 +123,18 @@ impl Sectioned {
         // half-plane, read in the section's own `(s, z)`), whether it is a whole turn, and its name
         let mut parts: Vec<Part> = Vec::new();
         let mut names: Vec<String> = Vec::new();
-        for (fi,f) in b.faces.iter().enumerate() {
+        for (fi,f) in b.faces().iter().enumerate() {
             let named = joined(&f.name);
             // the face's parameters over its loops, each loop unwrapped along itself
             let mut span = [[f64::INFINITY,f64::NEG_INFINITY];2];
             for l in &f.loops {
                 let mut last: Option<[f64;2]> = None;
                 for c in l {
-                    let e = &b.edges[c.edge as usize];
+                    let e = &b.edges()[c.edge as usize];
                     for k in 0..=8 {
                         let s = k as f64/8.;
                         let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
-                        let mut uv = c.pcurve.at(t,e,&f.surface,&b.vertices);
+                        let mut uv = c.pcurve.at(t,e,&f.surface,b.vertices());
                         if let Some(near) = last { uv = unwrap(uv,near,f.surface.periods()) }
                         for i in 0..2 { span[i] = [span[i][0].min(uv[i]),span[i][1].max(uv[i])] }
                         last = Some(uv);
@@ -149,7 +149,7 @@ impl Sectioned {
                     // a disc or a ring about the first line: its radii; else its line across every
                     // half-plane, the B-rep telling where it is the face
                     let mut radii: Vec<f64> = Vec::new();
-                    let circles = f.loops.iter().flatten().all(|c| match &b.edges[c.edge as usize].curve {
+                    let circles = f.loops.iter().flatten().all(|c| match &b.edges()[c.edge as usize].curve {
                         EdgeCurve::Curve(Curve::Circle(cf,r)) if norm(cross(cf.z,axis)) <= 1e-9 && on_line(cf.o,origin) => { radii.push(*r); true }
                         _ => false,
                     });
@@ -194,7 +194,7 @@ impl Sectioned {
                     };
                     // its ends on the circles about its line its edges lie on, exactly: the span
                     // read off its loops' parameter curves is only as near as they are
-                    let rims: Vec<[f64;2]> = f.loops.iter().flatten().filter_map(|c| match &b.edges[c.edge as usize].curve {
+                    let rims: Vec<[f64;2]> = f.loops.iter().flatten().filter_map(|c| match &b.edges()[c.edge as usize].curve {
                         EdgeCurve::Curve(Curve::Circle(cf,r)) if norm(cross(cf.z,line.1)) <= 1e-9 && on_line(cf.o,line.0) =>
                             Some([*r,dot(sub(cf.o,line.0),line.1)]),
                         _ => None,

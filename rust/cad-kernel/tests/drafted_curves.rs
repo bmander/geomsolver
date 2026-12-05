@@ -65,8 +65,8 @@ fn holds(as_spline: bool,h0: f64,h1: f64,degrees: f64) -> Brep {
 #[test]
 fn a_drafted_ellipse_is_its_parallels_ruled() {
     let b = holds(false,0.,35.,3.);
-    assert_eq!(b.faces.len(),3);
-    assert_eq!(b.faces.iter().map(|f| f.surface.kind()).filter(|&k| k == "plane").count(),2);
+    assert_eq!(b.faces().len(),3);
+    assert_eq!(b.faces().iter().map(|f| f.surface.kind()).filter(|&k| k == "plane").count(),2);
     holds(true,0.,35.,3.);
     holds(false,0.,35.,-3.);
 }
@@ -76,7 +76,7 @@ fn a_drafted_ellipse_is_its_parallels_ruled() {
 #[test]
 fn a_drafted_ellipse_across_its_parting_plane_is_two_pieces() {
     let b = holds(false,-10.,25.,5.);
-    assert_eq!(b.faces.len(),4);
+    assert_eq!(b.faces().len(),4);
 }
 
 /// **A draft past the curve's sharpest bend** — an ellipse 20 by 12 moved in past `B²/A = 3.6` at

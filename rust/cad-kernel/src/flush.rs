@@ -35,24 +35,24 @@ fn parallel(a: V,b: V) -> bool { norm(cross(a,b)) <= 1e-12 }
 /// stays. A face's box is read only once a plane stands within reach of it.
 pub fn flushed(solid: &Brep,operand: &Brep,tol: f64) -> Option<Brep> {
     let reach = FLUSH*tol;
-    let planes: Vec<(&Face,Frame)> = solid.faces.iter().filter(|f| !f.loops.is_empty())
+    let planes: Vec<(&Face,Frame)> = solid.faces().iter().filter(|f| !f.loops.is_empty())
         .filter_map(|f| match f.surface { Surface::Plane(fr) => Some((f,fr)),_ => None }).collect();
     let mut out: Option<Brep> = None;
-    let mut seen = vec![false;operand.faces.len()];
-    'faces: for fi in 0..operand.faces.len() {
+    let mut seen = vec![false;operand.faces().len()];
+    'faces: for fi in 0..operand.faces().len() {
         if seen[fi] { continue }
         let b = out.as_ref().unwrap_or(operand);
-        let Surface::Plane(f) = b.faces[fi].surface else { continue };
+        let Surface::Plane(f) = b.faces()[fi].surface else { continue };
         // the solid's planes parallel to it and within reach, by how far
         let near: Vec<(f64,&Face)> = planes.iter().filter(|(_,g)| parallel(g.z,f.z))
             .map(|&(face,g)| (dot(sub(g.o,f.o),f.z),face)).filter(|(d,_)| d.abs() <= reach).collect();
         if near.is_empty() { continue }
         // every face of the operand on this plane moves with it
-        let group: Vec<usize> = (0..b.faces.len()).filter(|&j| !b.faces[j].loops.is_empty()
-            && matches!(b.faces[j].surface,Surface::Plane(g) if parallel(g.z,f.z))
-            && super::ssi::same(&b.faces[fi].surface,&b.faces[j].surface,tol)).collect();
+        let group: Vec<usize> = (0..b.faces().len()).filter(|&j| !b.faces()[j].loops.is_empty()
+            && matches!(b.faces()[j].surface,Surface::Plane(g) if parallel(g.z,f.z))
+            && super::ssi::same(&b.faces()[fi].surface,&b.faces()[j].surface,tol)).collect();
         let mut bx = EMPTY;
-        for &j in &group { seen[j] = true; widen(&mut bx,face_box(b,&b.faces[j])); }
+        for &j in &group { seen[j] = true; widen(&mut bx,face_box(b,&b.faces()[j])); }
         // the nearest of those whose face comes within reach of the group's
         let mut nearest: Option<f64> = None;
         for (d,face) in near {
@@ -71,10 +71,10 @@ pub fn flushed(solid: &Brep,operand: &Brep,tol: f64) -> Option<Brep> {
 pub(super) fn face_box(b: &Brep,f: &Face) -> Box3 {
     let mut bx = EMPTY;
     for c in f.loops.iter().flatten() {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge as usize];
         match &e.curve {
             EdgeCurve::Curve(curve) => widen(&mut bx,curve.bounds(e.t)),
-            EdgeCurve::Degenerate => include(&mut bx,b.vertices[e.v[0] as usize].p),
+            EdgeCurve::Degenerate => include(&mut bx,b.vertices()[e.v[0] as usize].p),
         }
     }
     bx
@@ -88,13 +88,13 @@ pub(super) fn face_box(b: &Brep,f: &Face) -> Box3 {
 /// at both ends, or a line would be left shorter than the tolerance allows.
 fn moved_along(b: &Brep,group: &[usize],delta: V,tol: f64) -> Option<Brep> {
     let n = scale(delta,1./norm(delta));
-    let own: BTreeSet<u32> = group.iter().flat_map(|&fi| b.faces[fi].loops.iter().flatten().map(|c| c.edge)).collect();
-    if own.iter().any(|&e| matches!(b.edges[e as usize].curve,EdgeCurve::Degenerate)) { return None }
-    let corners: BTreeSet<u32> = own.iter().flat_map(|&e| b.edges[e as usize].v).collect();
+    let own: BTreeSet<u32> = group.iter().flat_map(|&fi| b.faces()[fi].loops.iter().flatten().map(|c| c.edge)).collect();
+    if own.iter().any(|&e| matches!(b.edges()[e as usize].curve,EdgeCurve::Degenerate)) { return None }
+    let corners: BTreeSet<u32> = own.iter().flat_map(|&e| b.edges()[e as usize].v).collect();
     // the edges reaching the group from elsewhere: which of their ends does, and its parameter
     // once moved
     let mut stretched: BTreeMap<u32,(usize,f64)> = BTreeMap::new();
-    for (ei,e) in b.edges.iter().enumerate() {
+    for (ei,e) in b.edges().iter().enumerate() {
         if own.contains(&(ei as u32)) { continue }
         let k = match e.v.map(|v| corners.contains(&v)) {
             [false,false] => continue,
@@ -104,14 +104,14 @@ fn moved_along(b: &Brep,group: &[usize],delta: V,tol: f64) -> Option<Brep> {
         let &EdgeCurve::Curve(Curve::Line {p,d}) = &e.curve else { return None };
         if norm(cross(d,n)) > ALONG { return None }
         let mut t = e.t;
-        t[k] = dot(sub(add(b.vertices[e.v[k] as usize].p,delta),p),d);
+        t[k] = dot(sub(add(b.vertices()[e.v[k] as usize].p,delta),p),d);
         if !(t[1]-t[0] > super::tolerant::ON_CURVE*tol) { return None }
         stretched.insert(ei as u32,(k,t[k]));
     }
     // each face beside the group: how its parameters move with a point moved by `delta`, where the
     // move leaves its surface where it was
     let mut beside: Vec<(usize,[f64;2])> = Vec::new();
-    for (fi,f) in b.faces.iter().enumerate() {
+    for (fi,f) in b.faces().iter().enumerate() {
         if group.contains(&fi) || !f.loops.iter().flatten().any(|c| own.contains(&c.edge) || stretched.contains_key(&c.edge)) { continue }
         let shift = match f.surface {
             Surface::Plane(g) if dot(g.z,n).abs() <= ALONG => [dot(delta,g.x),dot(delta,g.y)],
@@ -122,25 +122,25 @@ fn moved_along(b: &Brep,group: &[usize],delta: V,tol: f64) -> Option<Brep> {
     }
     let m = Rigid {t:delta,..Rigid::identity()};
     let mut out = b.clone();
-    for &fi in group { out.faces[fi].surface = b.faces[fi].surface.moved(&m); }
+    for &fi in group { out.faces[fi].surface = b.faces()[fi].surface.moved(&m); }
     for &e in &own {
-        if let EdgeCurve::Curve(c) = &b.edges[e as usize].curve { out.edges[e as usize].curve = EdgeCurve::Curve(c.moved(&m)); }
+        if let EdgeCurve::Curve(c) = &b.edges()[e as usize].curve { out.edges[e as usize].curve = EdgeCurve::Curve(c.moved(&m)); }
     }
-    for &v in &corners { out.vertices[v as usize].p = add(b.vertices[v as usize].p,delta); }
+    for &v in &corners { out.vertices[v as usize].p = add(b.vertices()[v as usize].p,delta); }
     for (&e,&(k,t)) in &stretched { out.edges[e as usize].t[k] = t; }
     // the uses beside: a moved edge's pcurve moved whole, a stretched one's at the end that moved —
     // a pcurve of its own read at its old ends first, since the edge's parameters are not what they
     // were (a line along a plane, a cylinder or an extrusion along the move is straight in its
     // parameters, and a moved curve is the same curve shifted)
     for (fi,shift) in beside {
-        let surface = &b.faces[fi].surface;
+        let surface = &b.faces()[fi].surface;
         for c in out.faces[fi].loops.iter_mut().flatten() {
             let moving = if own.contains(&c.edge) { [true,true] }
                 else if let Some(&(k,_)) = stretched.get(&c.edge) { [k == 0,k == 1] }
                 else { continue };
-            let old = &b.edges[c.edge as usize];
+            let old = &b.edges()[c.edge as usize];
             let [a,z] = [0,1].map(|k| {
-                let q = c.pcurve.at(old.t[k],old,surface,&b.vertices);
+                let q = c.pcurve.at(old.t[k],old,surface,b.vertices());
                 if moving[k] { [q[0]+shift[0],q[1]+shift[1]] } else { q }
             });
             c.pcurve = match c.pcurve {
@@ -173,9 +173,9 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Bre
     // each circle edge of a boundary: its centre, its normal, its radius, and whether a cylinder
     // of the boundary is bounded by it
     let circles = |b: &Brep| -> Vec<(V,V,f64,bool)> {
-        b.edges.iter().enumerate().filter_map(|(ei,e)| match &e.curve {
+        b.edges().iter().enumerate().filter_map(|(ei,e)| match &e.curve {
             EdgeCurve::Curve(Curve::Circle(f,r)) => {
-                let on_tube = b.faces.iter().any(|g| matches!(g.surface,Surface::Cylinder(..))
+                let on_tube = b.faces().iter().any(|g| matches!(g.surface,Surface::Cylinder(..))
                     && g.loops.iter().flatten().any(|c| c.edge as usize == ei));
                 Some((f.o,f.z,r.abs(),on_tube))
             }
@@ -184,10 +184,10 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Bre
     };
     // the radius a cylinder face of `b` is asked to take by `others`' circles, where every ask agrees
     let asked = |b: &Brep,fi: usize,others: &[(V,V,f64,bool)],tubes_too: bool| -> Option<f64> {
-        let Surface::Cylinder(g,r) = b.faces[fi].surface else { return None };
+        let Surface::Cylinder(g,r) = b.faces()[fi].surface else { return None };
         let mut want: Option<f64> = None;
-        for c in b.faces[fi].loops.iter().flatten() {
-            let EdgeCurve::Curve(Curve::Circle(f,_)) = &b.edges[c.edge as usize].curve else { continue };
+        for c in b.faces()[fi].loops.iter().flatten() {
+            let EdgeCurve::Curve(Curve::Circle(f,_)) = &b.edges()[c.edge as usize].curve else { continue };
             for &(o,n,rr,tube) in others {
                 if tube && !tubes_too { continue }
                 if norm(cross(n,g.z)) > ALONG || distance(o,f.o) > tol { continue }
@@ -206,14 +206,14 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Bre
     };
     let mut moved_operand: Option<Brep> = None;
     let theirs = circles(solid);
-    for fi in 0..operand.faces.len() {
+    for fi in 0..operand.faces().len() {
         let b = moved_operand.as_ref().unwrap_or(operand);
         let Some(r) = asked(b,fi,&theirs,true) else { continue };
         if let Some(m) = reradiused(b,fi,r,tol) { moved_operand = Some(m); }
     }
     let mut moved_solid: Option<Brep> = None;
     let theirs = circles(moved_operand.as_ref().unwrap_or(operand));
-    for fi in 0..solid.faces.len() {
+    for fi in 0..solid.faces().len() {
         let b = moved_solid.as_ref().unwrap_or(solid);
         let Some(r) = asked(b,fi,&theirs,false) else { continue };
         if let Some(m) = reradiused(b,fi,r,tol) { moved_solid = Some(m); }
@@ -226,23 +226,23 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Bre
 /// the axis its edges bound read anew; `None` where an edge of the face is anything else, a face
 /// beside it is no such plane, or another edge reaches one of its vertices.
 fn reradiused(b: &Brep,fi: usize,r: f64,tol: f64) -> Option<Brep> {
-    let Surface::Cylinder(g,old) = b.faces[fi].surface else { return None };
+    let Surface::Cylinder(g,old) = b.faces()[fi].surface else { return None };
     let k = r/old.abs();
     let on_axis = |p: V| add(g.o,scale(g.z,dot(sub(p,g.o),g.z)));
     let carried = |p: V| { let a = on_axis(p); add(a,scale(sub(p,a),k)) };
-    let own: BTreeSet<u32> = b.faces[fi].loops.iter().flatten().map(|c| c.edge).collect();
+    let own: BTreeSet<u32> = b.faces()[fi].loops.iter().flatten().map(|c| c.edge).collect();
     for &e in &own {
-        match &b.edges[e as usize].curve {
+        match &b.edges()[e as usize].curve {
             EdgeCurve::Curve(Curve::Circle(f,_)) if norm(cross(f.z,g.z)) <= ALONG && distance(on_axis(f.o),f.o) <= tol => {}
             EdgeCurve::Curve(Curve::Line {d,..}) if norm(cross(*d,g.z)) <= ALONG*norm(*d) => {}
             _ => return None,
         }
     }
-    let corners: BTreeSet<u32> = own.iter().flat_map(|&e| b.edges[e as usize].v).collect();
-    if b.edges.iter().enumerate().any(|(ei,e)| !own.contains(&(ei as u32)) && e.v.iter().any(|v| corners.contains(v))) { return None }
-    let beside: Vec<usize> = (0..b.faces.len()).filter(|&h| h != fi && b.faces[h].loops.iter().flatten().any(|c| own.contains(&c.edge))).collect();
+    let corners: BTreeSet<u32> = own.iter().flat_map(|&e| b.edges()[e as usize].v).collect();
+    if b.edges().iter().enumerate().any(|(ei,e)| !own.contains(&(ei as u32)) && e.v.iter().any(|v| corners.contains(v))) { return None }
+    let beside: Vec<usize> = (0..b.faces().len()).filter(|&h| h != fi && b.faces()[h].loops.iter().flatten().any(|c| own.contains(&c.edge))).collect();
     for &h in &beside {
-        match b.faces[h].surface {
+        match b.faces()[h].surface {
             Surface::Plane(p) if norm(cross(p.z,g.z)) <= ALONG => {}
             _ => return None,
         }
@@ -251,19 +251,19 @@ fn reradiused(b: &Brep,fi: usize,r: f64,tol: f64) -> Option<Brep> {
     out.faces[fi].surface = Surface::Cylinder(g,old.signum()*r);
     for &e in &own {
         let edge = &mut out.edges[e as usize];
-        edge.curve = match &b.edges[e as usize].curve {
+        edge.curve = match &b.edges()[e as usize].curve {
             EdgeCurve::Curve(Curve::Circle(f,rr)) => EdgeCurve::Curve(Curve::Circle(*f,rr*k)),
             EdgeCurve::Curve(Curve::Line {p,d}) => EdgeCurve::Curve(Curve::Line {p:carried(*p),d:*d}),
             other => other.clone(),
         };
     }
-    for &v in &corners { out.vertices[v as usize].p = carried(b.vertices[v as usize].p); }
+    for &v in &corners { out.vertices[v as usize].p = carried(b.vertices()[v as usize].p); }
     // each plane's uses of the edges carried: the plane's own coordinates of their ends
     for &h in &beside {
-        let Surface::Plane(p) = out.faces[h].surface else { continue };
+        let Surface::Plane(p) = out.faces()[h].surface else { continue };
         let uv = |x: V| { let l = p.local(x); [l[0],l[1]] };
-        let edges = out.edges.clone();
-        let vertices = out.vertices.clone();
+        let edges = out.edges().to_vec();
+        let vertices = out.vertices().to_vec();
         for c in out.faces[h].loops.iter_mut().flatten() {
             if !own.contains(&c.edge) { continue }
             let e = &edges[c.edge as usize];

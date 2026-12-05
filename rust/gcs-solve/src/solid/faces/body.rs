@@ -185,18 +185,18 @@ impl BodyFaces {
         let tol = 1e-9 * ex.brep.size().max(1.0);
         let (mm, origin) = (ex.mm, ex.origin);
         let loc = Located::owned(ex.brep, tol);
-        let edges: Vec<Vec<u32>> = loc.b.faces.iter().map(|f| {
+        let edges: Vec<Vec<u32>> = loc.b.faces().iter().map(|f| {
             let set: BTreeSet<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();
             set.into_iter().collect()
         }).collect();
-        let mut bounding = vec![Vec::new(); loc.b.edges.len()];
+        let mut bounding = vec![Vec::new(); loc.b.edges().len()];
         for (fi, es) in edges.iter().enumerate() {
             for &e in es {
                 bounding[e as usize].push(fi);
             }
         }
         let mut reach = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for fi in 0..loc.b.faces.len() {
+        for fi in 0..loc.b.faces().len() {
             let (lo, hi) = loc.face_box(fi);
             for k in 0..3 {
                 reach.0[k] = reach.0[k].min(lo[k]);
@@ -210,18 +210,18 @@ impl BodyFaces {
             }
         }
         let shells = joined.labels();
-        let caps = vec![false; loc.b.faces.len()];
+        let caps = vec![false; loc.b.faces().len()];
         let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), edges, bounding,
             reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
             named: Default::default(), stratum: None, id: next_id() };
         faces.seamed();
-        faces.convex = (0..faces.loc.b.edges.len()).map(|e| faces.edge_convex(e as u32)).collect();
+        faces.convex = (0..faces.loc.b.edges().len()).map(|e| faces.edge_convex(e as u32)).collect();
         faces
     }
 
     /// Each edge's seam read once, and the smooth chains they join.
     fn seamed(&mut self) {
-        self.seams = (0..self.loc.b.edges.len() as u32).map(|e| self.seam_at(e)).collect();
+        self.seams = (0..self.loc.b.edges().len() as u32).map(|e| self.seam_at(e)).collect();
         let mut smooth = crate::graph::UnionFind::new(self.edges.len());
         for (e, by) in self.bounding.iter().enumerate() {
             if self.seams[e] {
@@ -281,13 +281,13 @@ impl BodyFaces {
     pub fn distance_slack(&self) -> Option<Vec<(u32, f64)>> {
         use crate::brep::geom::{Curve, Surface};
         let b = &self.loc.b;
-        let faces = b.faces.iter().all(|f| matches!(f.surface,
+        let faces = b.faces().iter().all(|f| matches!(f.surface,
             Surface::Plane(..) | Surface::Cylinder(..) | Surface::Sphere(..) | Surface::Torus(..)));
         if !faces {
             return None;
         }
         let mut out = Vec::new();
-        for (k, e) in b.edges.iter().enumerate() {
+        for (k, e) in b.edges().iter().enumerate() {
             match &e.curve {
                 EdgeCurve::Degenerate => {}
                 EdgeCurve::Curve(Curve::Line { .. } | Curve::Circle(..)) => {}
@@ -295,7 +295,7 @@ impl BodyFaces {
                     let sag = t.pts.windows(2).enumerate().map(|(i, w)| {
                         distance(c.point(t.parameter_at_index(i as f64 + 0.5)), lerp(w[0], w[1], 0.5))
                     }).fold(0.0, f64::max);
-                    out.push((k as u32, (4.0 * sag + 2.0 * e.tol) / self.mm));
+                    out.push((k as u32, (4.0 * sag + 2.0 * e.tol()) / self.mm));
                 }
                 EdgeCurve::Curve(_) => return None,
             }
@@ -338,14 +338,14 @@ impl BodyFaces {
         use crate::brep::geom::Surface;
         let q = self.q(p);
         let b = &self.loc.b;
-        let n = b.faces.len();
+        let n = b.faces().len();
         if n == 0 {
             return (f64::INFINITY, 0, q);
         }
         // how far each face's box is: no point of the face or its edges is nearer
         let reach: Vec<f64> = (0..n).map(|fi| self.loc.face_gap(fi, q) - self.loc.tol).collect();
         let foot = |fi: usize| {
-            let f = &b.faces[fi];
+            let f = &b.faces()[fi];
             let at = f.surface.point(f.surface.inverse(q));
             (distance(q, at), at)
         };
@@ -380,7 +380,7 @@ impl BodyFaces {
         // (but for a cone's, whose foot is on one generator), nor than their boxes
         let mut least = reach;
         for &(d, fi, _) in &feet {
-            if !matches!(b.faces[fi].surface, Surface::Cone(..)) {
+            if !matches!(b.faces()[fi].surface, Surface::Cone(..)) {
                 least[fi] = least[fi].max(d);
             }
         }
@@ -403,7 +403,7 @@ impl BodyFaces {
             let Some((d, fi, at)) = face else { return (f64::INFINITY, 0, q) };
             return (self.side(fi, p).signum() * d / self.mm, fi, at);
         };
-        let span = b.edges[e as usize].t;
+        let span = b.edges()[e as usize].t;
         let sign = match self.convex(e) {
             Some(convex) if t > span[0] && t < span[1] => if convex { 1.0 } else { -1.0 },
             _ if (0..3).any(|k| q[k] < self.reach.0[k] || q[k] > self.reach.1[k]) => 1.0,
@@ -417,7 +417,7 @@ impl BodyFaces {
         // the face the edge bounds whose surface reads nearest the distance
         let off = |fi: usize| (self.side(fi, p) - v).abs();
         let fi = self.faces_of(e).iter().copied().min_by(|&a, &c| off(a).total_cmp(&off(c))).unwrap_or(0);
-        (v, fi, b.edges[e as usize].point(t, &b.vertices))
+        (v, fi, b.edges()[e as usize].point(t, b.vertices()))
     }
 
     /// The faces a reference names, by its path (`FacePath::matches`).  The path alone is read:
@@ -485,25 +485,25 @@ impl BodyFaces {
 
     /// Edge `e`'s point a fraction `s` along its parameter (model units).
     pub fn along(&self, e: u32, s: f64) -> V {
-        let edge = &self.loc.b.edges[e as usize];
-        self.back(edge.point(edge.t[0] + s * (edge.t[1] - edge.t[0]), &self.loc.b.vertices))
+        let edge = &self.loc.b.edges()[e as usize];
+        self.back(edge.point(edge.t[0] + s * (edge.t[1] - edge.t[0]), self.loc.b.vertices()))
     }
 
     /// Edge `e`'s middle, by its parameter (model units).
     pub fn middle(&self, e: u32) -> V {
-        let edge = &self.loc.b.edges[e as usize];
-        self.back(edge.point(0.5 * (edge.t[0] + edge.t[1]), &self.loc.b.vertices))
+        let edge = &self.loc.b.edges()[e as usize];
+        self.back(edge.point(0.5 * (edge.t[0] + edge.t[1]), self.loc.b.vertices()))
     }
 
     /// Face `fi`'s outward unit normal at `q` (millimetres), pointing away from the material.
     fn outward(&self, fi: usize, q: V) -> V {
-        self.loc.b.faces[fi].outward_gradient(q)
+        self.loc.b.faces()[fi].outward_gradient(q)
     }
 
     /// The signed distance from face `fi`'s surface, positive away from the material (model
     /// units).
     pub fn side(&self, fi: usize, p: V) -> f64 {
-        let f = &self.loc.b.faces[fi];
+        let f = &self.loc.b.faces()[fi];
         let q = self.q(p);
         if let Some((d, _)) = self.past_apex(fi, q) {
             return d / self.mm;
@@ -539,7 +539,7 @@ impl BodyFaces {
     /// grown about its tip, brep-bench's offset/cone-grown).  The apex itself is the face's
     /// degenerate edge where the face reaches it, read as its pole by its patch's distance.
     fn past_apex(&self, fi: usize, q: V) -> Option<(f64, V)> {
-        let face = &self.loc.b.faces[fi];
+        let face = &self.loc.b.faces()[fi];
         let crate::brep::geom::Surface::Cone(f, r, a) = face.surface else { return None };
         let (sa, ca) = a.dsin_cos();
         let d = sub(q, f.o);
@@ -567,7 +567,7 @@ impl BodyFaces {
                 return read;
             }
         }
-        let f = &self.loc.b.faces[fi];
+        let f = &self.loc.b.faces()[fi];
         let foot = f.surface.point(f.surface.inverse(q));
         let read = (foot, self.loc.face_place(fi, foot));
         FEET.with_borrow_mut(|feet| feet[slot] = Some((self.id, fi, at, read)));
@@ -644,7 +644,7 @@ impl BodyFaces {
         };
         let (ea, eb) = (of(a), of(b));
         ea.intersection(&eb).copied()
-            .filter(|&e| matches!(self.loc.b.edges[e as usize].curve, EdgeCurve::Curve(_)))
+            .filter(|&e| matches!(self.loc.b.edges()[e as usize].curve, EdgeCurve::Curve(_)))
             .collect()
     }
 
@@ -652,7 +652,7 @@ impl BodyFaces {
     /// (model units).
     pub fn nearest_edge(&self, es: &[u32], p: V) -> Option<(u32, V, f64)> {
         let (e, (t, d)) = self.nearest_of_edges(es, self.q(p))?;
-        let at = self.loc.b.edges[e as usize].point(t, &self.loc.b.vertices);
+        let at = self.loc.b.edges()[e as usize].point(t, self.loc.b.vertices());
         Some((e, at, d / self.mm))
     }
 
@@ -669,7 +669,7 @@ impl BodyFaces {
     pub fn shells(&self) -> (&[usize], usize) { (&self.shells.0, self.shells.1) }
 
     /// Edge `e`'s vertices, first to last.
-    pub fn ends(&self, e: u32) -> [u32; 2] { self.loc.b.edges[e as usize].v }
+    pub fn ends(&self, e: u32) -> [u32; 2] { self.loc.b.edges()[e as usize].v }
 
     /// Whether edge `e` ends at vertex `vid`.
     fn touches(&self, e: u32, vid: u32) -> bool { self.ends(e).contains(&vid) }
@@ -689,8 +689,8 @@ impl BodyFaces {
     /// part.  `None` for a seam or an edge two faces meeting tangent bound.
     fn edge_convex(&self, e: u32) -> Option<bool> {
         let [fa, fb] = *self.faces_of(e) else { return None };
-        let edge = &self.loc.b.edges[e as usize];
-        let x = edge.point(0.5 * (edge.t[0] + edge.t[1]), &self.loc.b.vertices);
+        let edge = &self.loc.b.edges()[e as usize];
+        let x = edge.point(0.5 * (edge.t[0] + edge.t[1]), self.loc.b.vertices());
         let (na, nb) = (self.outward(fa, x), self.outward(fb, x));
         let across = norm(sub(nb, na));
         if across < TANGENT {
@@ -720,7 +720,7 @@ impl BodyFaces {
 
     /// Face `fi`'s side and its gradient at `p` (model units; the gradient a unit vector).
     pub fn side_grad(&self, fi: usize, p: V) -> (f64, V) {
-        let f = &self.loc.b.faces[fi];
+        let f = &self.loc.b.faces()[fi];
         let q = self.q(p);
         if let Some((d, g)) = self.past_apex(fi, q) {
             return (d / self.mm, g);
@@ -741,7 +741,7 @@ impl BodyFaces {
     /// chain's (`Reading::bulging`).
     pub fn carried_side_grad(&self, fi: usize, p: V) -> (f64, V) {
         // a plane's tangent planes are itself
-        if matches!(self.loc.b.faces[fi].surface, crate::brep::geom::Surface::Plane(_)) {
+        if matches!(self.loc.b.faces()[fi].surface, crate::brep::geom::Surface::Plane(_)) {
             return self.side_grad(fi, p);
         }
         self.carried_past(fi, p).1
@@ -758,7 +758,7 @@ impl BodyFaces {
         }
         let (nearest, seam) = self.nearest_and_seam(fi, q);
         let read = |(e, (t, d)): (u32, (f64, f64))| {
-            (e, self.loc.b.edges[e as usize].point(t, &self.loc.b.vertices), d / self.mm)
+            (e, self.loc.b.edges()[e as usize].point(t, self.loc.b.vertices()), d / self.mm)
         };
         let Some((e, at, d)) = nearest.map(read) else {
             return (None, self.side_grad(fi, p));
@@ -940,12 +940,12 @@ impl BodyFaces {
     /// Whether face `fi`, on a torus, lies on the outer half of its tube: every point of its
     /// edges at least the middle circle's radius from the axis.
     fn outer_half(&self, fi: usize) -> bool {
-        let crate::brep::geom::Surface::Torus(frame, big, _) = self.loc.b.faces[fi].surface else { return false };
+        let crate::brep::geom::Surface::Torus(frame, big, _) = self.loc.b.faces()[fi].surface else { return false };
         let b = &self.loc.b;
         self.edges[fi].iter().all(|&e| {
-            let ed = &b.edges[e as usize];
+            let ed = &b.edges()[e as usize];
             (0..=8).all(|k| {
-                let p = sub(ed.point(ed.t[0] + (ed.t[1] - ed.t[0]) * k as f64 / 8.0, &b.vertices), frame.o);
+                let p = sub(ed.point(ed.t[0] + (ed.t[1] - ed.t[0]) * k as f64 / 8.0, b.vertices()), frame.o);
                 let rho = norm(sub(p, scale(frame.z, dot(p, frame.z))));
                 rho >= big * (1.0 - 1e-9)
             })
@@ -1011,12 +1011,12 @@ impl BodyFaces {
             };
         };
         // (a face going on from the rim's ends: one bounding an edge at either)
-        let ends = self.loc.b.edges[e as usize].v;
-        let at_end = |g: usize| self.edges[g].iter().any(|&x| self.loc.b.edges[x as usize].v.iter().any(|w| ends.contains(w)));
+        let ends = self.loc.b.edges()[e as usize].v;
+        let at_end = |g: usize| self.edges[g].iter().any(|&x| self.loc.b.edges()[x as usize].v.iter().any(|w| ends.contains(w)));
         // (a face the rim is to standing between: the point past its surface one way, the patch
         // going off the rim — from the foot back to the rim's nearest point — the other)
-        let edge = &self.loc.b.edges[e as usize];
-        let on_rim = edge.point(self.loc.nearest(e, foot).0, &self.loc.b.vertices);
+        let edge = &self.loc.b.edges()[e as usize];
+        let on_rim = edge.point(self.loc.nearest(e, foot).0, self.loc.b.vertices());
         let back = sub(self.back(on_rim), self.back(foot));
         let between: Vec<usize> = self.faces_of(e).iter().copied().filter(|&c| !fs.contains(&c))
             .filter(|&c| {
@@ -1042,7 +1042,7 @@ impl BodyFaces {
     /// each group standing there (model units).
     pub fn vertices_among(&self, groups: &[&[usize]]) -> Vec<(V, Vec<Vec<usize>>)> {
         let at = |fi: usize| -> BTreeSet<u32> {
-            self.edges[fi].iter().flat_map(|&e| self.loc.b.edges[e as usize].v).collect()
+            self.edges[fi].iter().flat_map(|&e| self.loc.b.edges()[e as usize].v).collect()
         };
         let of = |fs: &[usize]| -> BTreeSet<u32> { fs.iter().flat_map(|&fi| at(fi)).collect() };
         let mut common = of(groups[0]);
@@ -1051,7 +1051,7 @@ impl BodyFaces {
         }
         common.into_iter().map(|v| {
             let faces = groups.iter().map(|g| g.iter().copied().filter(|&fi| at(fi).contains(&v)).collect()).collect();
-            (self.back(self.loc.b.vertices[v as usize].p), faces)
+            (self.back(self.loc.b.vertices()[v as usize].p), faces)
         }).collect()
     }
 
@@ -1059,9 +1059,9 @@ impl BodyFaces {
     pub fn runs(&self, es: &[u32]) -> Vec<Vec<u32>> {
         let mut out: Vec<Vec<u32>> = Vec::new();
         for &e in es {
-            let ends = self.loc.b.edges[e as usize].v;
+            let ends = self.loc.b.edges()[e as usize].v;
             let touching: Vec<usize> = (0..out.len()).filter(|&k| out[k].iter()
-                .any(|&f| self.loc.b.edges[f as usize].v.iter().any(|v| ends.contains(v)))).collect();
+                .any(|&f| self.loc.b.edges()[f as usize].v.iter().any(|v| ends.contains(v)))).collect();
             let mut run = vec![e];
             for &k in touching.iter().rev() {
                 run.extend(out.remove(k));
@@ -1079,14 +1079,14 @@ impl BodyFaces {
             if self.closed(e) {
                 continue;
             }
-            let edge = &self.loc.b.edges[e as usize];
+            let edge = &self.loc.b.edges()[e as usize];
             for (k, v) in edge.v.iter().enumerate() {
                 count.entry(*v).or_default().push((e, k));
             }
         }
         count.into_iter().filter(|(_, at)| at.len() == 1).filter_map(|(v, at)| {
             let (e, k) = at[0];
-            let edge = &self.loc.b.edges[e as usize];
+            let edge = &self.loc.b.edges()[e as usize];
             let EdgeCurve::Curve(c) = &edge.curve else { return None };
             let t = edge.t[k];
             let mut d = c.tangent(t);
@@ -1094,7 +1094,7 @@ impl BodyFaces {
                 d = scale(d, -1.0);
             }
             let d = crate::space::normalised(d)?;
-            Some((self.back(self.loc.b.vertices[v as usize].p), d, v))
+            Some((self.back(self.loc.b.vertices()[v as usize].p), d, v))
         }).collect()
     }
 
@@ -1178,7 +1178,7 @@ impl BodyFaces {
     /// Face `fi`'s plane, where it lies in one: its unit normal away from the material and its
     /// frame's origin (model units).
     pub fn plane(&self, fi: usize) -> Option<(V, V)> {
-        let f = &self.loc.b.faces[fi];
+        let f = &self.loc.b.faces()[fi];
         let crate::brep::geom::Surface::Plane(frame) = &f.surface else { return None };
         Some((if f.reversed { scale(frame.z, -1.0) } else { frame.z }, self.back(frame.o)))
     }
@@ -1219,7 +1219,7 @@ impl BodyFaces {
         self.surfaces.get_or_init(|| {
             let b = &self.loc.b;
             let mut firsts: Vec<usize> = Vec::new();
-            (0..b.faces.len()).map(|fi| {
+            (0..b.faces().len()).map(|fi| {
                 let found = firsts.iter().copied()
                     .find(|&g| crate::brep::fillet::one_surface(b, g, fi, self.loc.tol));
                 found.unwrap_or_else(|| { firsts.push(fi); fi })
@@ -1237,7 +1237,7 @@ impl BodyFaces {
     /// Face `fi`'s cylinder, where it lies on one: a point of its axis, the axis's unit direction
     /// and its radius (model units).
     pub fn cylinder(&self, fi: usize) -> Option<(V, V, f64)> {
-        let crate::brep::geom::Surface::Cylinder(f, r) = &self.loc.b.faces[fi].surface else { return None };
+        let crate::brep::geom::Surface::Cylinder(f, r) = &self.loc.b.faces()[fi].surface else { return None };
         Some((self.back(f.o), f.z, r / self.mm))
     }
 
@@ -1245,20 +1245,20 @@ impl BodyFaces {
     /// its radius at that point (model units) and its half-angle, the radius growing along the
     /// axis by its tangent (a drafted circle's side, #245).
     pub fn cone(&self, fi: usize) -> Option<(V, V, f64, f64)> {
-        let crate::brep::geom::Surface::Cone(f, r, a) = &self.loc.b.faces[fi].surface else { return None };
+        let crate::brep::geom::Surface::Cone(f, r, a) = &self.loc.b.faces()[fi].surface else { return None };
         Some((self.back(f.o), f.z, r / self.mm, *a))
     }
 
     /// Face `fi`'s sphere, where it lies on one: its centre and radius (model units).
     pub fn sphere(&self, fi: usize) -> Option<(V, f64)> {
-        let crate::brep::geom::Surface::Sphere(f, r) = &self.loc.b.faces[fi].surface else { return None };
+        let crate::brep::geom::Surface::Sphere(f, r) = &self.loc.b.faces()[fi].surface else { return None };
         Some((self.back(f.o), r / self.mm))
     }
 
     /// Face `fi`'s torus, where it lies on one: a point of its axis, the axis's unit direction, the
     /// radius of the circle its tube's centre runs round and the tube's (model units).
     pub fn torus(&self, fi: usize) -> Option<(V, V, f64, f64)> {
-        let crate::brep::geom::Surface::Torus(f, big, r) = &self.loc.b.faces[fi].surface else { return None };
+        let crate::brep::geom::Surface::Torus(f, big, r) = &self.loc.b.faces()[fi].surface else { return None };
         Some((self.back(f.o), f.z, big / self.mm, r / self.mm))
     }
 
@@ -1268,7 +1268,7 @@ impl BodyFaces {
     /// along its normal.  `None` for any other surface, or a level no such solid is (a cone at its
     /// apex, a torus's tube reaching its axis).
     pub fn level(&self, fi: usize, v: f64) -> Option<Level> {
-        let reversed = self.loc.b.faces[fi].reversed;
+        let reversed = self.loc.b.faces()[fi].reversed;
         // the material within the surface where it is not reversed: its side is the surface's
         // own signed distance, positive outside; so the level is the surface grown by `v`, or the
         // surface reversed shrunk by it
@@ -1309,26 +1309,26 @@ impl BodyFaces {
 
     /// Edge `e`'s ends, first to last, where it is a straight line (model units).
     pub fn segment(&self, e: u32) -> Option<[V; 2]> {
-        let edge = &self.loc.b.edges[e as usize];
+        let edge = &self.loc.b.edges()[e as usize];
         let EdgeCurve::Curve(crate::brep::geom::Curve::Line { .. }) = &edge.curve else { return None };
-        Some(edge.v.map(|v| self.back(self.loc.b.vertices[v as usize].p)))
+        Some(edge.v.map(|v| self.back(self.loc.b.vertices()[v as usize].p)))
     }
 
     /// Edge `e`'s circle, where it is one (a whole turn or a stretch): its centre, unit normal and
     /// radius, and the unit direction from its centre its parameter starts at (model units).
     pub fn circle(&self, e: u32) -> Option<(V, V, f64, V)> {
-        let edge = &self.loc.b.edges[e as usize];
+        let edge = &self.loc.b.edges()[e as usize];
         let EdgeCurve::Curve(crate::brep::geom::Curve::Circle(f, r)) = &edge.curve else { return None };
         Some((self.back(f.o), f.z, r / self.mm, f.x))
     }
 
     /// Edge `e`'s parameters, first to last: a circle's angles from the direction `circle` gives,
     /// turning about its normal.
-    pub fn span(&self, e: u32) -> [f64; 2] { self.loc.b.edges[e as usize].t }
+    pub fn span(&self, e: u32) -> [f64; 2] { self.loc.b.edges()[e as usize].t }
 
     /// Whether edge `e` is closed: one vertex at both ends.
     pub fn closed(&self, e: u32) -> bool {
-        let v = self.loc.b.edges[e as usize].v;
+        let v = self.loc.b.edges()[e as usize].v;
         v[0] == v[1]
     }
 
@@ -1341,7 +1341,7 @@ impl BodyFaces {
         use crate::brep::geom::Surface;
         let along = |z: V| norm(crate::space::cross(z, d)) <= 1e-9;
         let on = |p: V| norm(crate::space::cross(sub(self.back(p), o), d)) <= 1e-9 * (1.0 + norm(o));
-        match &self.loc.b.faces[fi].surface {
+        match &self.loc.b.faces()[fi].surface {
             Surface::Plane(f) => along(f.z),
             Surface::Cylinder(f, _) | Surface::Cone(f, _, _) | Surface::Torus(f, _, _) => along(f.z) && on(f.o),
             Surface::Sphere(f, _) => on(f.o),
@@ -1488,8 +1488,8 @@ impl BodyFaces {
     fn chain_ends(&self, run: &[u32], faces: &[usize], vid: u32) -> Vec<(usize, f64)> {
         let turn = run.first().and_then(|&e| self.convex(e));
         let (mut path, mut pair, mut at) = (run.to_vec(), faces.to_vec(), vid);
-        while path.len() <= self.loc.b.edges.len() {
-            let v = self.back(self.loc.b.vertices[at as usize].p);
+        while path.len() <= self.loc.b.edges().len() {
+            let v = self.back(self.loc.b.vertices()[at as usize].p);
             let carried = |c: usize| self.carries_on(c, &pair, &path, v, at);
             if !self.faces_at(at, &pair).into_iter().any(carried) {
                 return Vec::new();
@@ -1589,7 +1589,7 @@ impl BodyFaces {
     fn cutting(&self, run: &[u32], vid: u32) -> Vec<usize> {
         let Some((sides, m)) = self.run_sides(run, vid) else { return Vec::new() };
         let b = &self.loc.b;
-        let p = b.vertices[vid as usize].p;
+        let p = b.vertices()[vid as usize].p;
         crate::brep::fillet::others_at(b, &self.bounding, &sides, vid).into_iter()
             .filter(|&f| !crate::brep::fillet::goes_on(b, f, p, m)).collect()
     }
@@ -1600,7 +1600,7 @@ impl BodyFaces {
     pub fn goes_on_at(&self, run: &[u32], vid: u32) -> bool {
         let Some((sides, m)) = self.run_sides(run, vid) else { return false };
         let b = &self.loc.b;
-        let p = b.vertices[vid as usize].p;
+        let p = b.vertices()[vid as usize].p;
         crate::brep::fillet::others_at(b, &self.bounding, &sides, vid).into_iter()
             .any(|f| crate::brep::fillet::goes_on(b, f, p, m))
     }
@@ -1613,10 +1613,10 @@ impl BodyFaces {
         let e = self.run_edge_at(run, vid)?;
         let &[fa, fb] = self.faces_of(e) else { return None };
         let b = &self.loc.b;
-        let sides = (0..b.faces.len())
+        let sides = (0..b.faces().len())
             .filter(|&g| self.same_surface(g, fa) || self.same_surface(g, fb)).collect();
-        let p = b.vertices[vid as usize].p;
-        Some((sides, [fa, fb].map(|f| crate::space::unit(b.faces[f].surface.gradient(p)))))
+        let p = b.vertices()[vid as usize].p;
+        Some((sides, [fa, fb].map(|f| crate::space::unit(b.faces()[f].surface.gradient(p)))))
     }
 
     /// The signed distance from what a run ends on, positive away from the material (a square
@@ -1753,7 +1753,7 @@ impl BodyFaces {
     /// other, to be read at points of the edge.
     fn plane_past(&self, c: usize, sign: f64, e: u32) -> Option<bool> {
         let (n, _) = self.plane(c)?;
-        let edge = &self.loc.b.edges[e as usize];
+        let edge = &self.loc.b.edges()[e as usize];
         let out = |p: V| self.beyond(c, sign, p);
         match &edge.curve {
             EdgeCurve::Curve(crate::brep::geom::Curve::Line { .. }) => {
@@ -1765,7 +1765,7 @@ impl BodyFaces {
                 let (t0, t1) = (edge.t[0].min(edge.t[1]), edge.t[0].max(edge.t[1]));
                 let peak = (sign * dot(n, f.y)).datan2(sign * dot(n, f.x));
                 let turn = (peak - t0).rem_euclid(2.0 * PI);
-                let at = |t: f64| self.back(edge.point(t, &self.loc.b.vertices));
+                let at = |t: f64| self.back(edge.point(t, self.loc.b.vertices()));
                 Some(out(at(t0)) || out(at(t1)) || (t0 + turn <= t1 && out(at(t0 + turn))))
             }
             _ => None,
@@ -1834,8 +1834,8 @@ impl BodyFaces {
     /// `seam`, read off the boundary.
     fn seam_at(&self, e: u32) -> bool {
         let [x, y] = *self.faces_of(e) else { return false };
-        let edge = &self.loc.b.edges[e as usize];
-        let at = edge.point(0.5 * (edge.t[0] + edge.t[1]), &self.loc.b.vertices);
+        let edge = &self.loc.b.edges()[e as usize];
+        let at = edge.point(0.5 * (edge.t[0] + edge.t[1]), self.loc.b.vertices());
         norm(sub(self.outward(x, at), self.outward(y, at))) < TANGENT
     }
 
@@ -1844,10 +1844,10 @@ impl BodyFaces {
     /// where it stands, and each of those edges by the two faces it lies between and whether it is
     /// convex.
     pub fn mixed_vertex(&self, near: &[V], tol: f64) -> Option<(V, Vec<([usize; 2], bool)>)> {
-        (0..self.loc.b.vertices.len() as u32).find_map(|v| {
-            let at = self.back(self.loc.b.vertices[v as usize].p);
+        (0..self.loc.b.vertices().len() as u32).find_map(|v| {
+            let at = self.back(self.loc.b.vertices()[v as usize].p);
             near.iter().any(|&p| norm(sub(p, at)) <= tol).then_some(())?;
-            let edges: Vec<([usize; 2], bool)> = (0..self.loc.b.edges.len() as u32)
+            let edges: Vec<([usize; 2], bool)> = (0..self.loc.b.edges().len() as u32)
                 .filter(|&e| self.touches(e, v) && !self.seam(e))
                 .filter_map(|e| match (self.faces_of(e), self.convex(e)) {
                     (&[a, b], Some(c)) => Some(([a, b], c)),

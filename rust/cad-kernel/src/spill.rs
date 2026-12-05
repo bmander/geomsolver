@@ -301,7 +301,7 @@ fn in_plane(out: &mut Brep, s: &Surface, o: V, n: V, [a, z]: [V; 2], [va, vz]: [
     let at = |t: f64| if t <= 0.0 { a } else if t >= 1.0 { z } else { on.project(crate::util::space::lerp(a, z, t)) };
     let (curve, err) = fit_curve(&at, 3, 16, tol).ok_or_else(|| KernelError::failed("an edge of a piece beyond a seam could not be fitted"))?;
     let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
-    out.edges[e].tol = out.edges[e].tol.max(err);
+    out.edges[e].tol = out.edges()[e].tol().max(err);
     Ok((e, err))
 }
 
@@ -489,7 +489,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
         let mut caps = Vec::new();
         for k in 0..2 {
             let (o, n) = ends[k];
-            let (leg_at, cut_at) = (out.vertices[vl[k] as usize].p, out.vertices[vx[k] as usize].p);
+            let (leg_at, cut_at) = (out.vertices()[vl[k] as usize].p, out.vertices()[vx[k] as usize].p);
             let (chainside, err) = in_plane(&mut out, &b.chain, o, n, [s[k], leg_at], [vs[k], vl[k]], tol)?;
             fit_err = fit_err.max(err);
             let i = if k == 0 { 0 } else { net.poles.len() - 1 };
@@ -689,7 +689,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
     // the seam's own vertices where it runs past the touch (an edge's whole length); else the touch's
     let vs = if along { [0, 1].map(|k| if seamed[k] { vq[k] } else { out.vertex(seam_at[k]) }) } else { vq };
     for k in (0..2).filter(|&k| along && !seamed[k]) {
-        let touch = out.vertices[vq[k] as usize].p;
+        let touch = out.vertices()[vq[k] as usize].p;
         if distance(seam_at[k], touch) <= 10.0 * tol {
             return Err(KernelError::failed("a ball beyond a seam along its edge touching the chain on the seam"));
         }
@@ -713,7 +713,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
     let fitted = |out: &mut Brep, at: &dyn Fn(f64) -> V, va: u32, vz: u32| -> Result<(usize, f64),KernelError> {
         let (curve, err) = fit_curve(at, 3, 16, tol).ok_or_else(|| KernelError::failed("a round's edge could not be fitted"))?;
         let e = out.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))), [0.0, 1.0], [va, vz]) as usize;
-        out.edges[e].tol = out.edges[e].tol.max(err);
+        out.edges[e].tol = out.edges()[e].tol().max(err);
         Ok((e, err))
     };
     let mut fit_err: f64 = 0.0;
@@ -743,7 +743,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         let (c, w, d) = caps_at[k];
         let bottom = out.edge(EdgeCurve::Curve(Curve::Line { p: crease[k], d: unit(sub(seam_at[k], crease[k])) }),
             [0.0, distance(crease[k], seam_at[k])], [vc[k], vs[k]]) as usize;
-        let touch = out.vertices[vq[k] as usize].p;
+        let touch = out.vertices()[vq[k] as usize].p;
         // where the cap's plane cuts the chain, from the seam to the ball's touch
         let chainside = if along && !seamed[k] {
             let (e, err) = in_plane(&mut out, &b.chain, c, d, [seam_at[k], touch], [vs[k], vq[k]], tol)?;
@@ -774,7 +774,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         face_out(&mut out, chain, toward(&b.chain, sc, q[0]), &[seam_arc, touch_chain], "a")?;
     }
     face_out(&mut out, wall, toward(&b.wall, sw, crease[0]), &[crease_edge, side_of(1), touch_wall, side_of(0)], "b")?;
-    let first = out.vertices[vq[0] as usize].p;
+    let first = out.vertices()[vq[0] as usize].p;
     face_out(&mut out, sheet, sub(caps_at[0].0, first), &[touch_chain, ball_of(1), touch_wall, ball_of(0)], "round")?;
     for k in 0..2 {
         let (c, _, d) = caps_at[k];

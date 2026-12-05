@@ -340,7 +340,7 @@ fn without_planes_holding(b: &Brep,w: V) -> Result<Brep,KernelError> { faces_but
 
 /// `b`'s faces but those on a surface `drop` takes.
 fn faces_but(b: &Brep,drop: impl Fn(&Surface) -> bool) -> Result<Brep,KernelError> {
-    let keep: Vec<usize> = (0..b.faces.len()).filter(|&k| !drop(&b.faces[k].surface)).collect();
+    let keep: Vec<usize> = (0..b.faces().len()).filter(|&k| !drop(&b.faces()[k].surface)).collect();
     crate::offset::sheet_of(b,&keep)
 }
 

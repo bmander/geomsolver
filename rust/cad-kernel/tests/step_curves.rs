@@ -148,13 +148,13 @@ fn foot(s: &Surface, q: V) -> V {
 
 fn read(b: &Brep, text: &str) -> Read {
     let f = File::read(text);
-    let edges: Vec<_> = b.edges.iter().filter(|e| matches!(e.curve, EdgeCurve::Curve(_))).collect();
+    let edges: Vec<_> = b.edges().iter().filter(|e| matches!(e.curve, EdgeCurve::Curve(_))).collect();
     let written = f.edges();
     assert_eq!(edges.len(), written.len(), "every edge with a curve is written");
     let mut r = Read::default();
     for (e, (curve, ends, pcurves)) in edges.iter().zip(&written) {
         // the vertices are the solid's
-        for k in 0..2 { assert!(distance(ends[k], b.vertices[e.v[k] as usize].p) <= 1e-9, "a vertex moved"); }
+        for k in 0..2 { assert!(distance(ends[k], b.vertices()[e.v[k] as usize].p) <= 1e-9, "a vertex moved"); }
         let EdgeCurve::Curve(Curve::Traced(t)) = &e.curve else { continue };
         r.traced += 1;
         r.marched += t.pts.len();
@@ -172,7 +172,7 @@ fn read(b: &Brep, text: &str) -> Read {
         for &(fi, pc) in pcurves {
             let Some(p) = f.spline(pc) else { continue };
             r.pcurve_poles += p.poles.len();
-            let surface = &b.faces[fi].surface;
+            let surface = &b.faces()[fi].surface;
             let pts = dense(&p);
             assert!(pts[0] == ts[0] && pts[pts.len() - 1] == ts[ts.len() - 1], "a pcurve runs over another parameter than its edge's cubic");
             for (end, x) in [(ends[0], pts[0]), (ends[1], pts[pts.len() - 1])] { r.ends = r.ends.max(distance(on(surface, p.point(x)), end)); }
@@ -264,7 +264,7 @@ fn a_meeting_in_closed_form_is_written_exactly() {
     let plate = cad_kernel::build::block([-20., -20., 0.], [20., 20., 5.]).unwrap();
     let drilled = boolean(&plate, &leaning, Op::Cut, 1e-9).unwrap();
     for (what, b) in [("the crossing rods", &cross), ("the leaning hole", &drilled)] {
-        assert!(b.edges.iter().all(|e| !matches!(e.curve, EdgeCurve::Curve(Curve::Traced(_)))), "{what}: a meeting traced");
+        assert!(b.edges().iter().all(|e| !matches!(e.curve, EdgeCurve::Curve(Curve::Traced(_)))), "{what}: a meeting traced");
         let text = write(b, what, 1e-4, Fit::Exact).unwrap();
         assert!(text.contains("ELLIPSE("), "{what}: no ellipse written");
         let f = File::read(&text);

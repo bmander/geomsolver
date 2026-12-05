@@ -102,7 +102,7 @@ fn a_run_cut_off_by_the_cylinder_it_leaves_off_tangent_is_met_to_its_corner() {
                 .unwrap_or_else(|why| panic!("turn {turn}, r {r}, mirrored {mirrored}: {why}"));
             let tol = tolerance(kept.size());
             kept.check(tol).unwrap();
-            let (got, area) = (props::volume(&kept), kept.faces.iter().map(|f| props::area(&kept, f)).sum::<f64>());
+            let (got, area) = (props::volume(&kept), kept.faces().iter().map(|f| props::area(&kept, f)).sum::<f64>());
             assert!((got - want).abs() <= tol * area, "turn {turn}, r {r}, mirrored {mirrored}: {got} against {want}");
         }
     }

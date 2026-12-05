@@ -412,12 +412,12 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
     let Some(screw) = path.screw().filter(|s| s.ratio != 0. || s.advance != 0.) else { return Err(Unbuilt::Motion) };
     // (the build's tolerance of length, as `build` takes it)
     let eps = { let (lo,hi) = tool.bounds(); 1e-9*(1.+norm(sub(hi,lo))) };
-    let mut faces = Vec::with_capacity(tool.faces.len());
+    let mut faces = Vec::with_capacity(tool.faces().len());
     let mut round = Vec::new();
     let mut bands = Vec::new();
     let uses = tool.uses();
-    for (k,f) in tool.faces.iter().enumerate() {
-        let at = f.loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices[tool.ends(c)[0] as usize].p);
+    for (k,f) in tool.faces().iter().enumerate() {
+        let at = f.loops.iter().flatten().next().map_or([0.;3],|c| tool.vertices()[tool.ends(c)[0] as usize].p);
         match &f.surface {
             Surface::Plane(frame) => {
                 // (a face leaning to a screw's axis touches along a leaning line, screwed into a patch
@@ -483,7 +483,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
             // the screw's (a ball-end mill, whose pipe touches the side's cylinders along the
             // helices of the ball's equator, #777 M3 and M4)
             Surface::Sphere(..) if screw.is_turn() || !screw.is_slide()
-                && tool.faces.iter().all(|g| match &g.surface {
+                && tool.faces().iter().all(|g| match &g.surface {
                     Surface::Sphere(..) | Surface::Plane(_) => true,
                     Surface::Cylinder(c,_) => norm(cross(c.z,screw.axis)) <= 1e-9,
                     _ => false,
@@ -501,25 +501,25 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
             _ => return Err(Unbuilt::Curved {at}),
         }
     }
-    let mut edges = Vec::with_capacity(tool.edges.len());
-    let mut normals = Vec::with_capacity(tool.edges.len());
+    let mut edges = Vec::with_capacity(tool.edges().len());
+    let mut normals = Vec::with_capacity(tool.edges().len());
     let mut rims = Vec::new();
     let mut levels = Vec::new();
-    for (e,edge) in tool.edges.iter().enumerate() {
+    for (e,edge) in tool.edges().iter().enumerate() {
         if matches!(edge.curve,EdgeCurve::Degenerate) { continue }
-        let (p,q) = (edge.point(edge.t[0],&tool.vertices),edge.point(edge.t[1],&tool.vertices));
-        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&tool.vertices);
+        let (p,q) = (edge.point(edge.t[0],tool.vertices()),edge.point(edge.t[1],tool.vertices()));
+        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
         let [(f1,..),(f2,..)] = uses[e][..] else { return Err(Unbuilt::failed(format!("edge {e} bounds {} faces",uses[e].len()))) };
         // a seam, one face on both sides of it: no edge of the solid
         if f1 == f2 { continue }
         // where its two faces meet smoothly, its fan one normal, the faces' own contacts'
-        let (n1,n2) = (outward(&tool.faces[f1],mid),outward(&tool.faces[f2],mid));
+        let (n1,n2) = (outward(&tool.faces()[f1],mid),outward(&tool.faces()[f2],mid));
         let smooth = smooth(n1,n2);
         match &edge.curve {
             EdgeCurve::Curve(Curve::Line {..}) => {
                 // (a line where a round face runs on smoothly into a plane — a rounded key's flat
                 // into its end — is no edge of the solid, #780 C3)
-                if smooth && [f1,f2].iter().any(|&f| !matches!(tool.faces[f].surface,Surface::Plane(_))) { continue }
+                if smooth && [f1,f2].iter().any(|&f| !matches!(tool.faces()[f].surface,Surface::Plane(_))) { continue }
                 edges.push((p,q,[f1,f2]));
                 normals.push([n1,n2]);
             }
@@ -531,7 +531,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
                 // turn (a stem entering a ball). Its first face's way in from it, square to the edge
                 // (the face on the left of its use), leans along the second's outward normal there
                 let convex = {
-                    let use1 = &tool.faces[f1].loops[uses[e][0].1][uses[e][0].2];
+                    let use1 = &tool.faces()[f1].loops[uses[e][0].1][uses[e][0].2];
                     let along = c.tangent(0.5*(edge.t[0]+edge.t[1]));
                     let along = if use1.reversed { scale(along,-1.) } else { along };
                     dot(cross(n1,along),n2) <= 1e-9
@@ -539,7 +539,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
                 // its points, where they lie in one plane square to the axis
                 let level = || -> Option<Vec<V>> {
                     let h = |p: V| dot(sub(p,screw.origin),screw.axis);
-                    let points: Vec<V> = (0..=SITES).map(|i| edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*within(i),&tool.vertices)).collect();
+                    let points: Vec<V> = (0..=SITES).map(|i| edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*within(i),tool.vertices())).collect();
                     points.iter().all(|&p| (h(p)-h(mid)).abs() <= 1e-9*(1.+norm(sub(p,screw.origin)))).then_some(points)
                 };
                 match c {
@@ -654,7 +654,7 @@ pub(crate) fn metered(budget: crate::util::meter::Budget,f: impl FnOnce() -> Res
     let clock = crate::util::clock::Instant::now();
     let out = meter::within(&m,f);
     if meter::profiling() {
-        eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok(b) => format!("built, {} faces",b.faces.len()),Err(e) => format!("{e:?}") });
+        eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok(b) => format!("built, {} faces",b.faces().len()),Err(e) => format!("{e:?}") });
     }
     if let Some(o) = m.over() { return Err(meter::Stopped(o).into()) }
     out
@@ -684,7 +684,7 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Resul
             // it is faster)
             if let Ok(Read {faces,edges,round,rims,levels,..}) = read(tool,path) {
                 let eps = 1e-9*(1.+tool.size());
-                let convex = faces.iter().all(|&(o,n)| tool.vertices.iter().all(|v| dot(sub(v.p,o),n) <= eps));
+                let convex = faces.iter().all(|&(o,n)| tool.vertices().iter().all(|v| dot(sub(v.p,o),n) <= eps));
                 if convex && round.is_empty() && rims.is_empty() && levels.is_empty() {
                     return turned_whole(&faces,&edges,s.origin,s.axis,eps,tol)
                 }
@@ -877,7 +877,7 @@ pub(crate) fn clipped_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f6
     // the sheets)
     let prism_about = prism(&square(add(o,scale(z,ta-margin)),z,clip),0.,tb-ta+2.*margin).ok()?;
     let clipped = crate::boolean::combined(tool,&prism_about,crate::boolean::Op::Common,tol).ok()?;
-    if clipped.faces.is_empty() { return None }
+    if clipped.faces().is_empty() { return None }
     let g = REACH*size;
     let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g]};
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
@@ -908,13 +908,13 @@ pub(crate) fn radial_reach(b: &Brep,o: V,z: V) -> f64 {
     // (the solid's box's corners read only where a face asks)
     let whole = std::cell::OnceCell::new();
     let edge = |e: &crate::topo::Edge| match &e.curve {
-        EdgeCurve::Curve(Curve::Line {..}) => radial(b.vertices[e.v[0] as usize].p).max(radial(b.vertices[e.v[1] as usize].p)),
+        EdgeCurve::Curve(Curve::Line {..}) => radial(b.vertices()[e.v[0] as usize].p).max(radial(b.vertices()[e.v[1] as usize].p)),
         EdgeCurve::Curve(Curve::Circle(f,r)) if coaxial(f) => r.abs(),
         EdgeCurve::Curve(c) => corners(c.bounds(e.t)),
-        EdgeCurve::Degenerate => radial(b.vertices[e.v[0] as usize].p),
+        EdgeCurve::Degenerate => radial(b.vertices()[e.v[0] as usize].p),
     };
-    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges[c.edge as usize])).fold(0.,f64::max);
-    b.faces.iter().map(|f| match &f.surface {
+    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges()[c.edge as usize])).fold(0.,f64::max);
+    b.faces().iter().map(|f| match &f.surface {
         Surface::Cylinder(frame,r) if coaxial(frame) => r.abs(),
         // (a cone about the line: its distance from it affine along each line of the cone, so at
         // most its edges' — the gear's blank, its four faces cones, read 43.8 from its box's
@@ -940,7 +940,7 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
     let coaxial = |f: &Frame| about_axis(f,o,z,tol);
     let across = |p: V| { let q = sub(p,o); sub(q,scale(z,dot(q,z))) };
     let edge = |e: &crate::topo::Edge| -> f64 {
-        let ends = e.v.map(|v| b.vertices[v as usize].p);
+        let ends = e.v.map(|v| b.vertices()[v as usize].p);
         match &e.curve {
             // (the offset from the line affine along the edge: least where its square is)
             EdgeCurve::Curve(Curve::Line {..}) => crate::util::space::segment_distance([0.;3],across(ends[0]),across(ends[1])),
@@ -949,14 +949,14 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
             _ => 0.,
         }
     };
-    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges[c.edge as usize])).fold(f64::INFINITY,f64::min);
+    let edges = |f: &crate::topo::Face| f.loops.iter().flatten().map(|c| edge(&b.edges()[c.edge as usize])).fold(f64::INFINITY,f64::min);
     // how many times a plane face's loops wind about the line's foot on it, none where an edge is
     // neither a line nor a circle about the line, or passes through the foot
     let winding = |f: &crate::topo::Face| -> Option<f64> {
         let mut turned = 0.;
         for c in f.loops.iter().flatten() {
-            let e = &b.edges[c.edge as usize];
-            let [p,q] = { let ends = e.v.map(|v| across(b.vertices[v as usize].p)); if c.reversed { [ends[1],ends[0]] } else { ends } };
+            let e = &b.edges()[c.edge as usize];
+            let [p,q] = { let ends = e.v.map(|v| across(b.vertices()[v as usize].p)); if c.reversed { [ends[1],ends[0]] } else { ends } };
             match &e.curve {
                 EdgeCurve::Curve(Curve::Line {..}) => {
                     if !(norm(p) > tol && norm(q) > tol) || norm(cross(p,q)) <= tol*norm(sub(p,q)) && dot(p,q) < 0. { return None }
@@ -972,7 +972,7 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
         }
         Some(turned/std::f64::consts::TAU)
     };
-    b.faces.iter().map(|f| match &f.surface {
+    b.faces().iter().map(|f| match &f.surface {
         Surface::Cylinder(frame,r) if coaxial(frame) => r.abs(),
         Surface::Cone(frame,..) if coaxial(frame) => edges(f),
         Surface::Plane(frame) if norm(cross(frame.z,z)) <= 1e-12 => match winding(f) {
@@ -1017,7 +1017,7 @@ pub fn trimmed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,tri
     let report = std::cell::RefCell::new(None);
     let out = meter::within(&m,|| build_by(tool,path,roll,bar,tol,None,Some((trim,&report))));
     if meter::profiling() {
-        eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok(b) => format!("trimmed, {} faces",b.faces.len()),Err(e) => format!("{e:?}") });
+        eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok(b) => format!("trimmed, {} faces",b.faces().len()),Err(e) => format!("{e:?}") });
     }
     if let Some(o) = m.over() { return Err(meter::Stopped(o).into()) }
     let b = out?;
@@ -1203,13 +1203,13 @@ fn touches_given(touches: &[Touch],entered: &[Option<std::ops::Range<usize>>],so
         let [Some(r0),Some(r1)] = ranges else { return None };
         let points = t.samples();
         let holds = |s: &&Surface| points.iter().all(|&x| s.implicit(x).abs() <= 64.*tol);
-        let surface = |r: std::ops::Range<usize>| solids[r].iter().flat_map(|b| &b.faces).map(|f| &f.surface).find(holds).cloned();
+        let surface = |r: std::ops::Range<usize>| solids[r].iter().flat_map(|b| b.faces()).map(|f| &f.surface).find(holds).cloned();
         // (points of touching alone: every face of the first's solids holding them, each against the
         // second's surface holding them — the rim the points lie on bounds two faces of it, and an
         // edge is read off given meetings only where every face it bounds has one)
         if t.curves.is_empty() {
             let other = surface(r1)?;
-            let faces: Vec<Surface> = solids[r0].iter().flat_map(|b| &b.faces).map(|f| &f.surface).filter(holds).cloned().collect();
+            let faces: Vec<Surface> = solids[r0].iter().flat_map(|b| b.faces()).map(|f| &f.surface).filter(holds).cloned().collect();
             return Some(faces.into_iter().map(|s| crate::topo::Given {surfaces:[s,other.clone()],curves:Vec::new(),touches:t.touches.clone()}).collect())
         }
         Some(vec![crate::topo::Given {surfaces:[surface(r0)?,surface(r1)?],curves:t.curves.clone(),touches:Vec::new()}])
@@ -1392,7 +1392,7 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
     // the blank comes, less as much as the cylinder stands past it)
     let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span};
     let Some(found) = super::generated::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
-    if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
+    if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
     if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
         return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
@@ -1658,7 +1658,7 @@ fn entered_from(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64,ring: supe
         // (both end poses read on every stretch: a tube carried on can cross either far from it)
         let at = [Some((&start,poses[0])),Some((&end,poses[1]))];
         let (s,g) = super::rings::entered_at(fit,&ring,at,[k == 0,k == last],&covered,tol)?;
-        if crate::debug() { eprintln!("ring: stretch {k} over {:?}: pieces {}..{}, faces {:?}",fit.roll,pieces.len(),pieces.len()+s.len(),s.iter().map(|b: &Brep| b.faces.len()).collect::<Vec<_>>()) }
+        if crate::debug() { eprintln!("ring: stretch {k} over {:?}: pieces {}..{}, faces {:?}",fit.roll,pieces.len(),pieces.len()+s.len(),s.iter().map(|b: &Brep| b.faces().len()).collect::<Vec<_>>()) }
         phase.said(&format!("stretch {k} entered at the end poses"));
         pieces.extend(s);
         given.extend(g);
@@ -1953,10 +1953,10 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::to
     let hair = hair(within,tol);
     let operands: Vec<&Brep> = std::iter::once(within).chain(reach).chain(refs.iter().copied()).collect();
     let closed: Vec<bool> = operands.iter().map(|b| b.uses().iter().all(|u| u.len() == 2)).collect();
-    let straddles = crate::util::par::indices(complex.b.faces.len(),|f| -> Option<V> {
+    let straddles = crate::util::par::indices(complex.b.faces().len(),|f| -> Option<V> {
         if !matches!(complex.sides(f),Ok([x,y]) if x == y && x != 0) { return None }
         if complex.origins[f].is_empty() || !complex.origins[f].iter().all(|o| closed.get(o.operand).copied().unwrap_or(false)) { return None }
-        let face = &complex.b.faces[f];
+        let face = &complex.b.faces()[f];
         let at = complex.inner.get(f).copied().unwrap_or_else(|| {
             let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(&complex.b,f);
             face.surface.point([0.5*(u0+u1),0.5*(v0+v1)])
@@ -2001,7 +2001,7 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::to
     if let Err(e) = out.check(tol) {
         if crate::debug() {
             // each face's loops, where the check failed: their areas and their reach in parameters
-            for (fi,f) in out.faces.iter().enumerate() {
+            for (fi,f) in out.faces().iter().enumerate() {
                 for (li,l) in f.loops.iter().enumerate() {
                     let uv: Vec<[f64;2]> = l.iter().flat_map(|c| out.uv_ends(f,c)).collect();
                     let (lo,hi) = uv.iter().fold(([f64::INFINITY;2],[f64::NEG_INFINITY;2]),|(l,h),p| ([l[0].min(p[0]),l[1].min(p[1])],[h[0].max(p[0]),h[1].max(p[1])]));
@@ -2082,8 +2082,8 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // wrong face is read wherever it is (a corner's slide parted from a turn's torus nowhere, 0.35
     // of 1524 too much at each join, its faces a plane carried down past the corner's round)
     let hair = hair(built,tol);
-    let beside = crate::util::par::indices(built.faces.len(),|fi| -> Vec<V> {
-        let f = &built.faces[fi];
+    let beside = crate::util::par::indices(built.faces().len(),|fi| -> Vec<V> {
+        let f = &built.faces()[fi];
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
         let at = |i: usize,n: usize,a: f64,b: f64| a+(b-a)*i as f64/n as f64;
         (1..BESIDE).flat_map(|i| (1..BESIDE).map(move |j| [at(i,BESIDE,u0,u1),at(j,BESIDE,v0,v1)]))
@@ -2129,8 +2129,8 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // turned in the faces' order refused (#780 R4)
     // (each face: turned, with the point a hair in; or read facing out, a hair out out and a hair
     // in in; or neither settled)
-    let turned = crate::util::par::indices(built.faces.len(),|fi| -> Option<Result<(),V>> {
-        let f = &built.faces[fi];
+    let turned = crate::util::par::indices(built.faces().len(),|fi| -> Option<Result<(),V>> {
+        let f = &built.faces()[fi];
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
         let p = (1..4).flat_map(|i| (1..4).map(move |j| [u0+(u1-u0)*i as f64/4.,v0+(v1-v0)*j as f64/4.]))
             .map(|uv| f.surface.point(uv)).find(|&p| solid.face_place(fi,p) == Place::In)?;
@@ -2152,7 +2152,7 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     // above nothing)
     if turned.iter().any(|r| r.is_none()) && inside_out(built) {
         let inside = points.iter().copied().find(|&p| solid.solid_place(p) == Place::In)
-            .or_else(|| witnesses.first().copied()).unwrap_or_else(|| built.vertices.first().map_or([0.;3],|v| v.p));
+            .or_else(|| witnesses.first().copied()).unwrap_or_else(|| built.vertices().first().map_or([0.;3],|v| v.p));
         return Err(Unbuilt::Wrong {at:inside,held:false})
     }
     Ok(())
@@ -2185,10 +2185,10 @@ fn inside_out(built: &Brep) -> bool {
 /// The span of a cylinder's or a cone's face along its rulings (its surface's `v`), read off its
 /// boundary edges.
 pub(super) fn rulings_span(tool: &Brep,k: usize) -> (f64,f64) {
-    let face = &tool.faces[k];
+    let face = &tool.faces()[k];
     face.loops.iter().flatten().flat_map(|c| {
-        let e = &tool.edges[c.edge as usize];
-        (0..=8).map(move |i| e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/8.,&tool.vertices))
+        let e = &tool.edges()[c.edge as usize];
+        (0..=8).map(move |i| e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/8.,tool.vertices()))
     }).fold((f64::INFINITY,f64::NEG_INFINITY),|(lo,hi),p| { let v = face.surface.inverse(p)[1]; (lo.min(v),hi.max(v)) })
 }
 
@@ -2453,7 +2453,7 @@ impl Band {
     /// none, by name: an edge that is no latitude or seam, a sharp rim (its fan not entered yet), a
     /// face reaching into the tube's inner half or curving in.
     fn of(tool: &Brep,k: usize,uses: &[Vec<(usize,usize,usize)>]) -> Result<Band,Unbuilt> {
-        let face = &tool.faces[k];
+        let face = &tool.faces()[k];
         let Surface::Torus(frame,big,small) = face.surface else { unreachable!("a band is a torus's face") };
         let (big,small) = (big.abs(),small.abs());
         let z = unit(frame.z);
@@ -2461,8 +2461,8 @@ impl Band {
         let mut lats: Vec<(f64,usize)> = Vec::new();
         for c in face.loops.iter().flatten() {
             if seams.contains(&c.edge) { continue }
-            let edge = &tool.edges[c.edge as usize];
-            let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&tool.vertices);
+            let edge = &tool.edges()[c.edge as usize];
+            let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),tool.vertices());
             let at = Unbuilt::Curved {at:mid};
             // a latitude: a circle about the torus's axis
             let EdgeCurve::Curve(Curve::Circle(cf,_)) = &edge.curve else { return Err(at) };
@@ -2470,7 +2470,7 @@ impl Band {
             let Some(&(other,..)) = uses[c.edge as usize].iter().find(|u| u.0 != k) else { return Err(at) };
             // a smooth seam: the neighbour's normal the band's there (a sharp rim's fan is not
             // entered yet, #810's negative control)
-            let (n1,n2) = (outward(face,mid),outward(&tool.faces[other],mid));
+            let (n1,n2) = (outward(face,mid),outward(&tool.faces()[other],mid));
             if !smooth(n1,n2) { return Err(at) }
             let l = frame.local(mid);
             lats.push((l[2].datan2(l[0].dhypot(l[1])-big),other));
@@ -2480,7 +2480,7 @@ impl Band {
         let (Some(lo),Some(hi)) = (lo,hi) else { return Err(Unbuilt::Curved {at:frame.o}) };
         let half = std::f64::consts::FRAC_PI_2+1e-9;
         if !(hi.0-lo.0 > 1e-9) || lo.0 < -half || hi.0 > half { return Err(Unbuilt::Curved {at:frame.o}) }
-        let ruled = |f: usize| matches!(tool.faces[f].surface,Surface::Cylinder(..) | Surface::Cone(..));
+        let ruled = |f: usize| matches!(tool.faces()[f].surface,Surface::Cylinder(..) | Surface::Cone(..));
         let band = Band {frame,big,small,v:[lo.0,hi.0],ruled:[ruled(lo.1),ruled(hi.1)]};
         // curving out from the tube's middle: its outward normal there the tube's own
         let (x,n) = band.at(0.,0.5*(lo.0+hi.0));

@@ -309,7 +309,7 @@ fn the_half_turn_builds_by_the_tube_road() {
     let solid = faces::solid(&tube,tol).unwrap();
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
-    eprintln!("the half turn by the tube road: {} faces, volume {v:.10}",solid.faces.len());
+    eprintln!("the half turn by the tube road: {} faces, volume {v:.10}",solid.faces().len());
     assert!((v/12.2377154283-1.).abs() <= 1e-7,"the volume {v}, the old road's 12.2377154283");
     held(&solid,&tube,&path,roll,v);
 }
@@ -334,8 +334,8 @@ fn the_full_turn_builds_by_the_tube_road() {
     let solid = faces::solid(&tube,tol).unwrap();
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
-    eprintln!("the full turn by the tube road: {} faces, volume {v:.10}",solid.faces.len());
-    assert_eq!(solid.faces.len(),14);
+    eprintln!("the full turn by the tube road: {} faces, volume {v:.10}",solid.faces().len());
+    assert_eq!(solid.faces().len(),14);
     assert!((v/23.6738852531-1.).abs() <= 1e-7,"the volume {v}, the old road's 23.6738852531");
     held(&solid,&tube,&path,roll,v);
 }
@@ -358,8 +358,8 @@ fn the_thin_builds_by_the_tube_road() {
     let solid = faces::solid(&tube,tol).unwrap();
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
-    eprintln!("the thin by the tube road: {} faces, volume {v:.10}",solid.faces.len());
-    assert_eq!(solid.faces.len(),10);
+    eprintln!("the thin by the tube road: {} faces, volume {v:.10}",solid.faces().len());
+    assert_eq!(solid.faces().len(),10);
     assert!((v/0.6963027896-1.).abs() <= 1e-7,"the volume {v}, the old road's 0.6963027896");
     // (a tube of 0.015 fills a part in a hundred of its box: read at enough points for a thousand
     // members)
@@ -390,8 +390,8 @@ fn the_tumbling_torus_builds_by_the_tube_road() {
     let solid = faces::solid(&tube,tol).unwrap();
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
-    eprintln!("the tumbling torus by the tube road: {} faces, volume {v:.10}",solid.faces.len());
-    assert_eq!(solid.faces.len(),8);
+    eprintln!("the tumbling torus by the tube road: {} faces, volume {v:.10}",solid.faces().len());
+    assert_eq!(solid.faces().len(),8);
     assert!((v/25.2750727653-1.).abs() <= 1e-7,"the volume {v}, the one made apart 25.2750727653");
     held(&solid,&tube,&path,roll,v);
     // the boundary's points under other instants: the tube road's none; the old road's, at this
@@ -444,8 +444,8 @@ fn the_eighty_degree_torus_builds_by_the_tube_road() {
     let solid = faces::solid(&tube,tol).unwrap();
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
-    eprintln!("the 80° torus by the tube road: {} faces, volume {v:.10}",solid.faces.len());
-    assert_eq!(solid.faces.len(),8);
+    eprintln!("the 80° torus by the tube road: {} faces, volume {v:.10}",solid.faces().len());
+    assert_eq!(solid.faces().len(),8);
     assert!((v/10.9393141414-1.).abs() <= 1e-7,"the volume {v}, the old road's 10.9393141414");
     held(&solid,&tube,&path,roll,v);
 }
@@ -513,8 +513,8 @@ fn the_crossed_reverse_member_at_five_degrees_builds_by_the_tube_road() {
     let solid = faces::solid(&tube,tol).unwrap();
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
-    eprintln!("the crossed reverse member at 5° by the tube road: {} faces, volume {v:.10}",solid.faces.len());
-    assert_eq!(solid.faces.len(),8);
+    eprintln!("the crossed reverse member at 5° by the tube road: {} faces, volume {v:.10}",solid.faces().len());
+    assert_eq!(solid.faces().len(),8);
     held(&solid,&tube,&path,roll,v);
 }
 
@@ -653,7 +653,7 @@ fn crossed_held(observer: f64,want: f64) -> (usize,f64) {
     };
     let clock = std::time::Instant::now();
     let (v,solid,tool,path,roll,tol) = build(&|x| x);
-    eprintln!("the crossed member {observer:+}: {} faces, volume {v:.10} (cadrs {want}) in {:?}",solid.faces.len(),clock.elapsed());
+    eprintln!("the crossed member {observer:+}: {} faces, volume {v:.10} (cadrs {want}) in {:?}",solid.faces().len(),clock.elapsed());
     assert!((v/want-1.).abs() <= 1e-5,"the volume {v}, cadrs's {want}");
     let (lo,hi) = solid.bounds();
     let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
@@ -670,7 +670,7 @@ fn crossed_held(observer: f64,want: f64) -> (usize,f64) {
         eprintln!("  the observer's origin moved by {what}: volume {w:.10}");
         assert!((w/v-1.).abs() <= 1e-5,"moved by {what}: the volume {w} against {v}");
     }
-    (solid.faces.len(),v)
+    (solid.faces().len(),v)
 }
 
 /// **A solid's boundary audited by the depth alone** (#880 T1f): each point of its mesh at 1e-3
@@ -722,7 +722,7 @@ fn audited(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],delta: f64,
         // swallowtail point, where the sheet's fold bends it at the scale of the step)
         // (where the surface's inverse stands back at the point within the tolerance: a net over a
         // window holding the pinch's hole folds over it, and its inverse can land on the other leaf)
-        let f = &solid.faces[face[i] as usize];
+        let f = &solid.faces()[face[i] as usize];
         let uv = f.surface.inverse(x);
         let Some(n) = f.surface.normal(uv) else { continue };
         if !(norm(sub(f.surface.point(uv),x)) <= tol) { continue }
@@ -802,7 +802,7 @@ fn the_crossed_members_combine() {
         let clock = std::time::Instant::now();
         let s = combined(&a,&b,op,tol).unwrap_or_else(|e| panic!("{op:?}: {e:?}"));
         v[k] = volume(&s);
-        eprintln!("{op:?}: {} faces, volume {:.10} in {:?}",s.faces.len(),v[k],clock.elapsed());
+        eprintln!("{op:?}: {} faces, volume {:.10} in {:?}",s.faces().len(),v[k],clock.elapsed());
         s.check(tol).unwrap_or_else(|e| panic!("{op:?}: {e:?}"));
         let bar = (1e-4*s.size()).min(1e-3);
         let m = cad_kernel::mesh::mesh(&s,bar,0.1).unwrap();

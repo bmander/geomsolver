@@ -504,7 +504,7 @@ fn beside(a: &Brep,b: &Brep,floor: f64) -> Built {
     let union = match combined(a,b,Op::Union,floor) { Ok(u) => return Ok(u),Err(e) => e };
     let size = a.size().max(b.size());
     let apart = combined(a,b,Op::Common,floor)
-        .is_ok_and(|c| c.faces.is_empty() || super::props::volume(&c).abs() <= 1e-9*size.dpowi(3));
+        .is_ok_and(|c| c.faces().is_empty() || super::props::volume(&c).abs() <= 1e-9*size.dpowi(3));
     if apart { Ok(a.joined(b)) } else { Err(union) }
 }
 
@@ -590,7 +590,7 @@ fn combined_sets_by<'b,E: From<KernelError>>(n: &Body,late_sets: bool,solid: &mu
             };
             // (an operand with nothing of it where the step reads it: the step changes nothing,
             // or, kept in common, leaves nothing)
-            if operand.faces.is_empty() && written {
+            if operand.faces().is_empty() && written {
                 if op == Op::Common { (*solid,*known) = (Brep::default(),None) }
                 continue
             }
@@ -651,23 +651,23 @@ fn touching_alone(before: &Brep,after: &Brep,late: &[&Brep]) -> Option<String> {
     let tol = 1e-9*after.size().max(1.);
     let lines = after.self_touching_edges(tol);
     if lines.is_empty() { return None }
-    fn names(b: &Brep) -> BTreeSet<&str> { b.faces.iter().map(|f| f.name.as_str()).collect() }
+    fn names(b: &Brep) -> BTreeSet<&str> { b.faces().iter().map(|f| f.name.as_str()).collect() }
     let had = names(before);
     let earlier: BTreeSet<&str> = late.iter().flat_map(|&b| names(b)).collect();
     // the names of the faces at the line, its two edges' faces
     let at = |es: [u32;2]| -> Vec<&str> {
-        after.faces.iter().filter(|f| f.loops.iter().flatten().any(|c| es.contains(&c.edge)))
+        after.faces().iter().filter(|f| f.loops.iter().flatten().any(|c| es.contains(&c.edge)))
             .map(|f| f.name.as_str()).collect()
     };
     let alone = |&[e,f]: &[u32;2]| {
         let named = at([e,f]);
         if !named.iter().any(|n| !had.contains(n)) || named.iter().any(|n| earlier.contains(n)) { return false }
-        let edge = &after.edges[e as usize];
-        let middle = edge.point(0.5*(edge.t[0]+edge.t[1]),&after.vertices);
+        let edge = &after.edges()[e as usize];
+        let middle = edge.point(0.5*(edge.t[0]+edge.t[1]),after.vertices());
         !late.iter().any(|&o| Located::new(o,tol).solid_place(middle) != Place::Out)
     };
     let [e,_] = lines.into_iter().find(alone)?;
-    let [a,b] = after.edges[e as usize].v.map(|v| after.vertices[v as usize].p);
+    let [a,b] = after.edges()[e as usize].v.map(|v| after.vertices()[v as usize].p);
     Some(format!("it leaves the solid touching itself along a line from [{:.4}, {:.4}, {:.4}] to [{:.4}, {:.4}, {:.4}] mm, \
         where its material, read off the body as its other terms leave it, meets the body's own and no other round or \
         chamfer: no manifold solid is that, and the round or chamfer is not built so",a[0],a[1],a[2],b[0],b[1],b[2]))

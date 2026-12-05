@@ -187,7 +187,7 @@ impl Given {
 
 impl std::fmt::Debug for Given {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f,"Given {{ digest: {:016x}, faces: {} }}",self.digest,self.brep.faces.len())
+        write!(f,"Given {{ digest: {:016x}, faces: {} }}",self.digest,self.brep.faces().len())
     }
 }
 

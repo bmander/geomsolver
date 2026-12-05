@@ -115,7 +115,7 @@ pub(crate) const MOST_PIECES: usize = 4096;
 pub fn ball(b: &crate::topo::Brep, mm: f64) -> Option<(V, f64, String)> {
     let tol = 1e-9 * mm.max(1.0);
     let mut found: Option<(V, f64)> = None;
-    for f in &b.faces {
+    for f in b.faces() {
         let crate::geom::Surface::Sphere(frame, r) = &f.surface else { return None };
         match found {
             None => found = Some((frame.o, *r)),
@@ -123,7 +123,7 @@ pub fn ball(b: &crate::topo::Brep, mm: f64) -> Option<(V, f64, String)> {
         }
     }
     let (c, r) = found?;
-    let name = b.faces.first().map_or(String::new(), |f| crate::topo::named_parts(&f.name).1.to_string());
+    let name = b.faces().first().map_or(String::new(), |f| crate::topo::named_parts(&f.name).1.to_string());
     Some((scale(c, 1.0 / mm), r / mm, name))
 }
 

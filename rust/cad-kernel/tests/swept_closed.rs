@@ -338,7 +338,7 @@ pub(crate) fn revolved_volume(tool: &Brep) -> f64 {
 /// `∫ area(z) dz` over the heights the `parts`' vertices stand at, by Simpson's rule on `n` steps
 /// between each two (the slices' combinatorics, so `area`'s kinks, change only there).
 fn between_vertices(parts: &[&Brep],n: usize,area: &dyn Fn(f64) -> f64) -> f64 {
-    let mut heights: Vec<f64> = parts.iter().flat_map(|t| t.vertices.iter().map(|v| v.p[2])).collect();
+    let mut heights: Vec<f64> = parts.iter().flat_map(|t| t.vertices().iter().map(|v| v.p[2])).collect();
     heights.sort_by(f64::total_cmp);
     heights.dedup_by(|a,b| (*a-*b).abs() < 1e-12);
     heights.windows(2).map(|w| simpson(w[0],w[1],n,|z| area(z.clamp(w[0]+1e-12,w[1]-1e-12)))).sum()
@@ -346,8 +346,8 @@ fn between_vertices(parts: &[&Brep],n: usize,area: &dyn Fn(f64) -> f64) -> f64 {
 
 /// `tool`'s slice at height `z`, a convex ring counter-clockwise.
 fn slice(tool: &Brep,z: f64) -> Option<Vec<[f64;2]>> {
-    let pts: Vec<[f64;2]> = tool.edges.iter().filter_map(|e| {
-        let (p,q) = (e.point(e.t[0],&tool.vertices),e.point(e.t[1],&tool.vertices));
+    let pts: Vec<[f64;2]> = tool.edges().iter().filter_map(|e| {
+        let (p,q) = (e.point(e.t[0],tool.vertices()),e.point(e.t[1],tool.vertices()));
         if (p[2]-z)*(q[2]-z) > 0. || p[2] == q[2] { return None }
         let t = (z-p[2])/(q[2]-p[2]);
         Some([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])
@@ -396,7 +396,7 @@ fn a_bar_slid_along_a_block_cuts_a_groove_on_one_arrangement() {
     let cut = cut_from(&blank,&tool,&path,[0.,1.],0.002,1e-7).unwrap();
     cut.check(1e-7).unwrap();
     assert!((volume(&cut)-20.).abs() <= 1e-9*20.,"{}",volume(&cut));
-    assert_eq!(cut.faces.len(),10);
+    assert_eq!(cut.faces().len(),10);
     agrees_cut(&cut,&blank,&tool,&path);
 }
 
@@ -594,8 +594,8 @@ fn a_screwed_circle_meets_planes_and_cylinders_in_closed_form() {
     use cad_kernel::ssi::{intersect,Ssi};
     let lift = 2./std::f64::consts::TAU;
     let coin = screwed(&disc([3.,0.,1.],[0.,0.,1.],1.),[0.;3],[0.,0.,1.],1.5,lift).unwrap();
-    let sheet = coin.faces.iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
-    let side = |m: &Rigid| prism(&disc([3.,0.,0.],[0.,0.,1.],1.),0.,1.).unwrap().moved(m).faces.iter()
+    let sheet = coin.faces().iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
+    let side = |m: &Rigid| prism(&disc([3.,0.,0.],[0.,0.,1.],1.),0.,1.).unwrap().moved(m).faces().iter()
         .find(|f| f.surface.kind() == "cylinder").unwrap().surface.clone();
     let end = Rigid::turn([0.;3],[0.,0.,1.],1.5).then(&Rigid {t:[0.,0.,lift],..Rigid::identity()});
     let cases: Vec<(&str,Surface,&[&str])> = vec![
@@ -640,7 +640,7 @@ fn a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form() {
     use cad_kernel::ssi::{intersect,Ssi};
     use cad_kernel::util::space::{add,scale,sub,cross};
     let (turn,lift) = (1.5,2./std::f64::consts::TAU*1.5);
-    let face = |b: &Brep,kind: &str| b.faces.iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
+    let face = |b: &Brep,kind: &str| b.faces().iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
     let rim = face(&screwed(&disc([3.,0.,0.],[0.,0.,1.],1.),[0.;3],[0.,0.,1.],turn,lift).unwrap(),"blend");
     let side = |m: &Rigid| face(&cone([3.,0.,0.],[0.,0.,1.],1.,0.4,1.).unwrap().moved(m),"cone");
     let end = Rigid::turn([0.;3],[0.,0.,1.],turn).then(&Rigid {t:[0.,0.,lift],..Rigid::identity()});
@@ -1025,7 +1025,7 @@ fn a_line_grazing_a_hyperboloid_touches_it_once() {
         ProfileEdge::Line {a:at(0.,zb),b:at(0.,za)},ProfileEdge::Line {a:at(0.,za),b:at(a[0],za)}];
     let solid = revolve(&Profile {origin:[0.;3],normal:[0.,1.,0.],names:Vec::new(),loops:vec![edges]},[0.;3],[0.,0.,1.],
         std::f64::consts::TAU).unwrap();
-    let sheet = &solid.faces.iter().find(|f| f.surface.kind() == "revolution").expect("a hyperboloid").surface;
+    let sheet = &solid.faces().iter().find(|f| f.surface.kind() == "revolution").expect("a hyperboloid").surface;
     let tol = 1e-6;
     let mut read = 0;
     for z in [-0.6385066634855452,-0.3,0.,0.25,0.6385066634855529] {
@@ -1287,14 +1287,14 @@ fn every_surface_the_closed_class_emits_locates_points_exactly() {
         let (mut held,mut checked) = (0,0);
         // points over the box, and points crowded within a few hundredths of the boundary: a point of
         // the box nudged toward a vertex-free spot of a face along its normal
-        let faces: Vec<(usize,[f64;3])> = solid.faces.iter().enumerate().flat_map(|(fi,f)| {
+        let faces: Vec<(usize,[f64;3])> = solid.faces().iter().enumerate().flat_map(|(fi,f)| {
             let [[u0,u1],[v0,v1]] = cad_kernel::boolean::face_parameters(&solid,fi);
             (1..8).flat_map(move |i| (1..8).map(move |j| (fi,f.surface.point([u0+(u1-u0)*i as f64/8.,v0+(v1-v0)*j as f64/8.]))))
         }).filter(|&(fi,p)| at.face_place(fi,p) == Place::In).collect();
         for k in 0..600 {
             let p: [f64;3] = if k%2 == 0 || faces.is_empty() { std::array::from_fn(|i| rng.uniform(lo[i]-0.1,hi[i]+0.1)) } else {
                 let (fi,q) = faces[(rng.uniform(0.,faces.len() as f64) as usize).min(faces.len()-1)];
-                let nn = solid.faces[fi].outward(q).unwrap();
+                let nn = solid.faces()[fi].outward(q).unwrap();
                 // within a few hundredths of it, or of a thin ramp's few thousandths
                 let s = rng.uniform(-1.,1.)*if k%4 == 1 { 0.03 } else { 0.003 };
                 std::array::from_fn(|i| q[i]+s*nn[i])
@@ -1320,7 +1320,7 @@ fn a_rims_sheet_in_closed_form_is_held_to_the_general_search() {
     use cad_kernel::geom::Curve;
     use cad_kernel::query::{curve_surface,curve_surface_searched,Meets};
     let ramp = ramp(0.5,280f64.to_radians(),0.);
-    let sheet = ramp.faces.iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
+    let sheet = ramp.faces().iter().find(|f| f.surface.kind() == "blend").unwrap().surface.clone();
     let mut rng = cad_kernel::util::rng::Rng::new(5);
     let (mut fast,mut general,mut met) = (std::time::Duration::ZERO,std::time::Duration::ZERO,0);
     for _ in 0..60 {
@@ -1398,7 +1398,7 @@ fn a_tetrahedron_screwed_is_built_to_the_benchs_measures() {
     let a = total_area(&built);
     assert!((v/153.4631140397-1.).abs() <= 1e-9,"volume {v}");
     assert!((a/324.9050838577-1.).abs() <= 1e-9,"area {a}");
-    assert_eq!(built.faces.len(),8);
+    assert_eq!(built.faces().len(),8);
 }
 
 /// **A build past its budget refuses by name, within it** (#777 V3's gate): the ring turned about
@@ -1553,7 +1553,7 @@ fn a_failed_builds_arrangement_is_dumped_replayed_and_reduced() {
     // a failure that needs the ramp and the torus both: reduced to those two
     let fails = |r: &Result<cad_kernel::complex::Complex,cad_kernel::KernelError>| r.as_ref().is_ok_and(|c| {
         let names: std::collections::BTreeSet<usize> = c.origins.iter().flatten().map(|o| o.operand).collect();
-        let kinds: std::collections::BTreeSet<&str> = c.b.faces.iter().map(|f| f.surface.kind()).collect();
+        let kinds: std::collections::BTreeSet<&str> = c.b.faces().iter().map(|f| f.surface.kind()).collect();
         names.len() > 1 && kinds.contains("blend") && kinds.contains("torus")
     });
     assert_eq!(reduce(&loaded,&fails),vec![0,2]);
@@ -1904,7 +1904,7 @@ fn a_balls_pipe_is_inverted_off_its_spine() {
     use cad_kernel::util::space::{distance,dot,sub};
     let [d,_,_,k,turn] = MILL;
     let pipe = ball_pipe(0.,k,turn);
-    let face = pipe.faces.iter().find(|f| f.surface.kind() == "blend").expect("the pipe's side");
+    let face = pipe.faces().iter().find(|f| f.surface.kind() == "blend").expect("the pipe's side");
     let Surface::Blend(_,b) = &face.surface else { unreachable!() };
     assert!(b.pipe().is_some(),"read as a pipe");
     let s = &face.surface;
@@ -1981,7 +1981,7 @@ fn a_rail_screwed_many_turns_is_read_on_its_own_turn() {
     use cad_kernel::topo::EdgeCurve;
     let mut rails = 0;
     for sheet in bar_sheets() {
-        for e in &sheet.edges {
+        for e in sheet.edges() {
             let EdgeCurve::Curve(c @ Curve::Iso(..)) = &e.curve else { continue };
             rails += 1;
             for j in 0..=1000 {

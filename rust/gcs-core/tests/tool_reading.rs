@@ -141,7 +141,7 @@ fn reads_every_tool((cases,refused): &Cases) -> usize {
     for (what,b,mm,why) in refused {
         eprintln!("refused: {what}: {why}");
         let (Unread::FreeForm {face,at,..} | Unread::Meridian {face,at,..}) = why else { continue };
-        let f = b.faces.iter().find(|f| gcs_core::brep::recipe::joined(&f.name) == *face)
+        let f = b.faces().iter().find(|f| gcs_core::brep::recipe::joined(&f.name) == *face)
             .unwrap_or_else(|| panic!("{what}: the refusal names `{face}`, no face of the B-rep"));
         let q = at.map(|x| x*mm);
         assert!(norm(sub(f.surface.point(f.surface.inverse(q)),q)) <= 1e-6,"{what}: its witness {at:?} is off `{face}`");
@@ -167,12 +167,12 @@ fn bound_its_brep(cases: &[Case]) -> usize {
             }
         }
         let b = c.b();
-        for (fi,face) in b.faces.iter().enumerate() {
+        for (fi,face) in b.faces().iter().enumerate() {
             let [[u0,u1],[v0,v1]] = gcs_core::brep::boolean::face_parameters(b,fi);
             // the face's edges, a point read on one of which is two faces' and passed over
             let rim: Vec<V> = face.loops.iter().flatten().flat_map(|e| {
-                let e = &b.edges[e.edge as usize];
-                (0..=32).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/32.,&b.vertices))
+                let e = &b.edges()[e.edge as usize];
+                (0..=32).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/32.,b.vertices()))
             }).collect();
             // (off the middle of the face's box, where a disc's centre is its reading's pole)
             let n = 6;
@@ -260,7 +260,7 @@ fn a_face_no_closed_form_reads_is_refused_by_name() {
     let why = Tool::read(&b,mm).expect_err("an extrusion of an epitrochoid is read");
     let Unread::FreeForm {face,kind,at} = &why else { panic!("refused as {why:?}") };
     assert_eq!(*kind,"extrusion");
-    let f = b.faces.iter().find(|f| gcs_core::brep::recipe::joined(&f.name) == *face).expect("the face it names");
+    let f = b.faces().iter().find(|f| gcs_core::brep::recipe::joined(&f.name) == *face).expect("the face it names");
     let q = at.map(|x| x*mm);
     assert!(norm(sub(f.surface.point(f.surface.inverse(q)),q)) <= 1e-6,"its witness {at:?} is off `{face}`");
     assert_eq!(why.witness(),Some(*at));
@@ -371,7 +371,7 @@ fn the_wankels_bore_is_carried_into_its_brep_exactly() {
     let swept = sk.solids.iter().position(|s| matches!(s.def,SolidDef::Swept {..})).expect("a sweep");
     let SolidDef::Swept {source,..} = &sk.solids[swept].def else { unreachable!() };
     let b = gcs_core::brep::recipe::build(&cad::recipe(&sk,*source as usize).unwrap()).unwrap();
-    let walls: Vec<&gcs_core::brep::trochoid::Trochoid> = b.faces.iter().filter_map(|f| match &f.surface {
+    let walls: Vec<&gcs_core::brep::trochoid::Trochoid> = b.faces().iter().filter_map(|f| match &f.surface {
         Surface::Extrusion(_,c) => match &**c { Curve::Trochoid(t) => Some(&**t),_ => None },
         _ => None,
     }).collect();

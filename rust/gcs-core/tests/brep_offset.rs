@@ -19,8 +19,8 @@ fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.)
 /// The faces of `b` the points `on` lie inside, one each.
 pub(crate) fn faces_through(b: &Brep,on: &[V]) -> Vec<usize> {
     let located = Located::new(b,1e-9*b.size());
-    on.iter().map(|&p| (0..b.faces.len()).find(|&fi| {
-        let q = b.faces[fi].surface.point(located.uv(fi,p));
+    on.iter().map(|&p| (0..b.faces().len()).find(|&fi| {
+        let q = b.faces()[fi].surface.point(located.uv(fi,p));
         (0..3).all(|k| (q[k]-p[k]).abs() <= 1e-9) && located.face_place(fi,p) == Place::In
     }).unwrap_or_else(|| panic!("no face through {p:?}"))).collect()
 }
@@ -36,9 +36,9 @@ pub(crate) fn apex_cone_thickened_inward() -> (Brep,f64) {
     let n = [-0.3f64,0.,1.];
     let l = (n[0]*n[0]+n[2]*n[2]).sqrt();
     let cut = kept(&pointed,[0.,0.,2.],n.map(|x| x/l),0.).unwrap();
-    let sides: Vec<usize> = (0..cut.faces.len()).filter(|&f| cut.faces[f].surface.kind() == "cone").collect();
+    let sides: Vec<usize> = (0..cut.faces().len()).filter(|&f| cut.faces()[f].surface.kind() == "cone").collect();
     let sheet = sheet_of(&cut,&sides).unwrap();
-    assert!(sheet.faces.iter().all(|f| !f.reversed));
+    assert!(sheet.faces().iter().all(|f| !f.reversed));
     let t = 0.5;
     let solid = thickened(&sheet,[-t,0.],Join::Round).unwrap();
     let alpha = 0.5f64.atan();
@@ -69,7 +69,7 @@ pub(crate) fn cone_cut_aslant_grown() -> Brep { grown(&cut_cone(PI/6.),1.,Join::
 /// (`a_torus_cut_aslant_shrunk_and_its_face_thickened`).
 pub(crate) fn torus_face_cut_aslant_thickened() -> Brep {
     let ring = cut_torus(2.,12f64.to_radians(),0.4);
-    let tori: Vec<usize> = (0..ring.faces.len()).filter(|&f| ring.faces[f].surface.kind() == "torus").collect();
+    let tori: Vec<usize> = (0..ring.faces().len()).filter(|&f| ring.faces()[f].surface.kind() == "torus").collect();
     thickened(&sheet_of(&ring,&tori).unwrap(),[0.,0.5],Join::Round).unwrap()
 }
 
@@ -112,7 +112,7 @@ pub(crate) fn cut_trough() -> Brep {
 fn a_spline_extrusion_cut_aslant_is_thickened() {
     let cut = cut_trough();
     let side = sheet_of(&cut,&faces_through(&cut,&[[0.,1.,0.]])).unwrap();
-    assert_eq!(side.faces[0].surface.kind(),"extrusion");
+    assert_eq!(side.faces()[0].surface.kind(),"extrusion");
     let th = 1.;
     let t = thickened(&side,toward_focus(&side,th),Join::Round).unwrap();
     t.check(1e-7).unwrap();
@@ -128,7 +128,7 @@ fn a_spline_extrusion_cut_aslant_is_thickened() {
 /// `[0, h]` or `[−h, 0]`: a sheet's single face thickened by `h` toward the side `+z` its middle
 /// faces, the focus of each sheet here.
 fn toward_focus(sheet: &Brep,h: f64) -> [f64;2] {
-    let f = &sheet.faces[0];
+    let f = &sheet.faces()[0];
     if (f.surface.normal([0.5,0.5]).unwrap()[2] > 0.) != f.reversed { [0.,h] } else { [-h,0.] }
 }
 
@@ -155,7 +155,7 @@ fn a_sheet_curved_both_ways_is_thickened_to_steiners_volume() {
     let (a,th) = (3f64,1f64);
     let t = thickened_dish(a,th);
     t.check(1e-7).unwrap();
-    let mut kinds: Vec<&str> = t.faces.iter().map(|f| f.surface.kind()).collect();
+    let mut kinds: Vec<&str> = t.faces().iter().map(|f| f.surface.kind()).collect();
     kinds.sort();
     assert_eq!(kinds,["blend","blend","blend","blend","bspline","offset"]);
     // Gauss–Legendre on 16 panels of 8 points each way

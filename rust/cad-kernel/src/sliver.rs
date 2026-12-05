@@ -39,7 +39,7 @@ const ROUND_RATIO: f64 = 16.;
 /// face where it can), and what the B-rep holds wherever it stands, whether or not a writer's
 /// arithmetic can tell its sides apart. A pole (a degenerate edge) is no sliver.
 pub fn slivers(b: &Brep,bar: f64) -> Vec<Sliver> {
-    let lines: Vec<Vec<V>> = crate::util::par::indices(b.edges.len(),|e| polyline(&b.edges[e],&b.vertices));
+    let lines: Vec<Vec<V>> = crate::util::par::indices(b.edges().len(),|e| polyline(&b.edges()[e],b.vertices()));
     // the faces using each edge
     let users: Vec<Vec<usize>> = b.uses().into_iter().map(|u| { let mut f: Vec<usize> = u.into_iter().map(|x| x.0).collect(); f.dedup(); f }).collect();
     // the faces using any of `edges`, but `but`
@@ -49,19 +49,19 @@ pub fn slivers(b: &Brep,bar: f64) -> Vec<Sliver> {
         out.dedup();
         out
     };
-    let thin: Vec<Option<(f64,V,[u32;2])>> = crate::util::par::indices(b.faces.len(),|fi| thinnest(b,&b.faces[fi],&lines,bar));
+    let thin: Vec<Option<(f64,V,[u32;2])>> = crate::util::par::indices(b.faces().len(),|fi| thinnest(b,&b.faces()[fi],&lines,bar));
     let mut out: Vec<Sliver> = Vec::new();
     for (fi,x) in thin.iter().enumerate() {
         let &Some((across,at,edges)) = x else { continue };
         // beside it where it is thin: the faces across the two edges it is thin between
         out.push(Sliver {thin:Thin::Face(fi),size:across,at,of:vec![fi],beside:around(&mut edges.iter().map(|&e| e as usize),&[fi])});
     }
-    for (ei,e) in b.edges.iter().enumerate() {
+    for (ei,e) in b.edges().iter().enumerate() {
         if matches!(e.curve,EdgeCurve::Degenerate) || users[ei].is_empty() || users[ei].iter().any(|&fi| thin[fi].is_some()) { continue }
         let long = polyline_length(&lines[ei]);
         if long >= bar { continue }
-        let at = e.point(0.5*(e.t[0]+e.t[1]),&b.vertices);
-        let edges: Vec<usize> = users[ei].iter().flat_map(|&fi| b.faces[fi].loops.iter().flatten().map(|c| c.edge as usize)).collect();
+        let at = e.point(0.5*(e.t[0]+e.t[1]),b.vertices());
+        let edges: Vec<usize> = users[ei].iter().flat_map(|&fi| b.faces()[fi].loops.iter().flatten().map(|c| c.edge as usize)).collect();
         out.push(Sliver {thin:Thin::Edge(ei),size:long,at,of:users[ei].clone(),beside:around(&mut edges.into_iter(),&users[ei])});
     }
     // faces first, each kind the thinnest first
@@ -89,7 +89,7 @@ fn thinnest(b: &Brep,f: &Face,lines: &[Vec<V>],bar: f64) -> Option<(f64,V,[u32;2
     for (lp,l) in f.loops.iter().enumerate() {
         let mut s = 0.;
         for c in l {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge as usize];
             if matches!(e.curve,EdgeCurve::Degenerate) { continue }
             let mut pts = lines[c.edge as usize].clone();
             if c.reversed { pts.reverse(); }

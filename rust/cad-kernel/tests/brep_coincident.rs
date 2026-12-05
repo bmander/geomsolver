@@ -36,11 +36,11 @@ fn built(a: &Brep,b: &Brep,op: Op,what: &str) -> Brep {
     let out = combined_written(a,None,b,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")).0;
     out.check(10.*tol).unwrap_or_else(|e| panic!("{what}: {e}"));
     let reach = cad_kernel::tolerant::ON_CURVE*tol;
-    for (fi,f) in out.faces.iter().enumerate() {
+    for (fi,f) in out.faces().iter().enumerate() {
         for c in f.loops.iter().flatten() {
-            let e = &out.edges[c.edge as usize];
+            let e = &out.edges()[c.edge as usize];
             for k in 0..=8 {
-                let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,&out.vertices);
+                let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,out.vertices());
                 let off = cad_kernel::util::space::distance(f.surface.point(f.surface.inverse(p)),p);
                 assert!(off <= reach,"{what}: face {fi} ({}) stands {off:e} off its edge {} at {k}/8, past {reach:e}",
                     f.surface.kind(),c.edge);
@@ -71,7 +71,7 @@ fn a_pad_leaning_a_hair_off_a_plate_is_united_with_it() {
         for (a,b) in [(&plate,&pad),(&pad,&plate)] {
             let u = built(a,b,Op::Union,&what);
             close(volume(&u),100.*100.+10.*10.*2.,moved_by(a,b,100.),&what);
-            assert_eq!(u.faces.len(),11,"{what}: the plate's six faces, its top holed, and the pad's five");
+            assert_eq!(u.faces().len(),11,"{what}: the plate's six faces, its top holed, and the pad's five");
         }
         let sunk = block([20.,30.,-1.],[30.,40.,1.]).moved(&turn);
         let c = built(&plate,&sunk,Op::Cut,&what);
@@ -92,7 +92,7 @@ fn a_pad_leaning_past_the_reach_keeps_its_foot() {
         let what = format!("a pad leaning 1e-3 about {axis:?}");
         let u = built(&plate,&pad,Op::Union,&what);
         close(volume(&u),100.*100.+10.*10.*2.,1e-9,&what);
-        assert_eq!(u.faces.len(),12,"{what}: the plate's six and the pad's six, its foot among them");
+        assert_eq!(u.faces().len(),12,"{what}: the plate's six and the pad's six, its foot among them");
     }
 }
 
@@ -102,14 +102,14 @@ fn a_pad_leaning_past_the_reach_keeps_its_foot() {
 #[test]
 fn flush_blocks_overlapping_in_part_are_united() {
     let a = block([0.,0.,0.],[10.,10.,1.]);
-    let flush = built(&a,&block([5.,2.,0.],[15.,8.,1.]),Op::Union,"exactly flush").faces.len();
+    let flush = built(&a,&block([5.,2.,0.],[15.,8.,1.]),Op::Union,"exactly flush").faces().len();
     for &theta in &LEANS { for &axis in &ABOUT {
         let b = block([5.,2.,0.],[15.,8.,1.]).moved(&Rigid::turn([10.,5.,0.5],axis,theta));
         let what = format!("a block leaning {theta:e} about {axis:?}");
         for (x,y) in [(&a,&b),(&b,&a)] {
             let u = built(x,y,Op::Union,&what);
             close(volume(&u),100.+60.-30.,moved_by(x,y,2.*30.),&what);
-            assert_eq!(u.faces.len(),flush,"{what}: the faces of the two drawn exactly flush");
+            assert_eq!(u.faces().len(),flush,"{what}: the faces of the two drawn exactly flush");
         }
     } }
 }
@@ -129,9 +129,9 @@ fn faces_a_union_made_one_surface_are_one_surface_after_it() {
             let u = built(x,y,Op::Union,&what);
             let tol = tolerance(u.size());
             for (level,up) in [(1.,true),(0.,false)] {
-                let on: Vec<usize> = (0..u.faces.len()).filter(|&f| match u.faces[f].surface {
+                let on: Vec<usize> = (0..u.faces().len()).filter(|&f| match u.faces()[f].surface {
                     Surface::Plane(fr) => (fr.z[2].abs()-1.).abs() <= 1e-6 && (fr.o[2]-level).abs() <= 1e-6
-                        && ((fr.z[2] > 0.) != u.faces[f].reversed) == up,
+                        && ((fr.z[2] > 0.) != u.faces()[f].reversed) == up,
                     _ => false,
                 }).collect();
                 assert!(on.len() >= 2,"{what}: {on:?}");
@@ -168,7 +168,7 @@ fn coaxial_rods_of_one_radius_leaning_a_hair_are_united() {
 #[test]
 fn frustums_of_one_cone_leaning_a_hair_are_united() {
     let low = cone([0.;3],XY,5.,3.,10.).unwrap();
-    assert!(low.faces.iter().any(|f| f.surface.kind() == "cone"),"a frustum's side is a cone");
+    assert!(low.faces().iter().any(|f| f.surface.kind() == "cone"),"a frustum's side is a cone");
     for &theta in &LEANS[..4] { for &axis in &ABOUT {
         let high = cone([0.,0.,5.],XY,4.,2.,10.).unwrap().moved(&Rigid::turn([0.,0.,7.5],axis,theta));
         let what = format!("a frustum leaning {theta:e} about {axis:?}");
@@ -196,7 +196,7 @@ fn torus_sector(big: f64,small: f64,from: f64,turn: f64) -> Brep {
 fn sectors_of_one_torus_leaning_a_hair_are_united() {
     let (big,small) = (10.,3.);
     let one = torus_sector(big,small,0.,200f64.to_radians());
-    assert!(one.faces.iter().any(|f| f.surface.kind() == "torus"),"a sector's side is a torus");
+    assert!(one.faces().iter().any(|f| f.surface.kind() == "torus"),"a sector's side is a torus");
     for &theta in &LEANS[..4] { for &axis in &ABOUT {
         let other = torus_sector(big,small,160f64.to_radians(),200f64.to_radians()).moved(&Rigid::turn([0.;3],axis,theta));
         let what = format!("a sector leaning {theta:e} about {axis:?}");
@@ -321,7 +321,7 @@ fn strips_on_a_plate(overlapping: bool,pivot: f64,leans: &[(f64,f64)],along: f64
                     else { built(&built(a.1,b.1,Op::Union,&what),c.1,Op::Union,&what) };
                 close(volume(&u),exact,within,&what);
                 close(volume(&u),*first.get_or_insert(volume(&u)),1e-6,&format!("{what}: the same volume in every order"));
-                assert_eq!(u.faces.len(),*faces.get_or_insert(u.faces.len()),"{what}: as many faces in every order");
+                assert_eq!(u.faces().len(),*faces.get_or_insert(u.faces().len()),"{what}: as many faces in every order");
             }
         }
     }
@@ -501,6 +501,6 @@ fn a_cube_united_with_itself_turned_a_hair() {
         let u = combined(x,y,Op::Union,0.).unwrap_or_else(|e| panic!("the union: {e}"));
         u.check(10.*tolerance(u.size())).unwrap_or_else(|e| panic!("the union: {e}"));
         close(volume(&u),1000.0087264939527,1e-9,"the union's volume");
-        close(u.faces.iter().map(|f| area(&u,f)).sum(),600.0052358963717,1e-9,"the union's area");
+        close(u.faces().iter().map(|f| area(&u,f)).sum(),600.0052358963717,1e-9,"the union's area");
     }
 }

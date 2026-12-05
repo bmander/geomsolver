@@ -90,7 +90,7 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
     for e in field(&j,"edges")?.arr() {
         let v = field(e,"v")?.arr();
         let (v0,v1) = (v[0].as_i64() as u32,v[1].as_i64() as u32);
-        if v0 as usize >= b.vertices.len() || v1 as usize >= b.vertices.len() { return Err(KernelError::failed("brep json: an edge's vertex out of range")) }
+        if v0 as usize >= b.vertices().len() || v1 as usize >= b.vertices().len() { return Err(KernelError::failed("brep json: an edge's vertex out of range")) }
         let t = reals(field(e,"t")?);
         let c = if e.get("degenerate").is_some_and(Json::as_bool) { EdgeCurve::Degenerate } else { EdgeCurve::Curve(curve(field(e,"curve")?)?) };
         b.edge(c,[t[0],t[1]],[v0,v1]);
@@ -103,7 +103,7 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
             let mut found = Vec::new();
             for u in field(l,"uses")?.arr() {
                 let edge = field(u,"edge")?.as_i64() as u32;
-                if edge as usize >= b.edges.len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
+                if edge as usize >= b.edges().len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
                 found.push(Coedge {edge,reversed:field(u,"reversed")?.as_bool(),pcurve:pcurve(field(u,"pcurve")?,flip)?});
             }
             let mut uses = chained(found,&b,&s);
@@ -125,10 +125,10 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
 /// the kernel's own order need not be a walk.
 fn chained(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Vec<Coedge> {
     let ends = |c: &Coedge| {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge as usize];
         let (t0,t1) = if c.reversed { (e.t[1],e.t[0]) } else { (e.t[0],e.t[1]) };
         let (v0,v1) = if c.reversed { (e.v[1],e.v[0]) } else { (e.v[0],e.v[1]) };
-        ((v0,c.pcurve.at(t0,e,s,&b.vertices)),(v1,c.pcurve.at(t1,e,s,&b.vertices)))
+        ((v0,c.pcurve.at(t0,e,s,b.vertices())),(v1,c.pcurve.at(t1,e,s,b.vertices())))
     };
     let mut walk = Vec::with_capacity(left.len());
     if left.is_empty() { return walk }

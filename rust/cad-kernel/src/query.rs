@@ -2241,7 +2241,7 @@ impl crate::util::isolate::Formula for Helical {
 /// samples may miss between them (a quarter of the longest step bounds the bulge of an arc no more
 /// than a semicircle between two samples).
 pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
-    let f = &b.faces[fi];
+    let f = &b.faces()[fi];
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
     let mut step: f64 = 0.;
     let mut grow = |p: V,last: &mut Option<V>| {
@@ -2251,12 +2251,12 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
     };
     let (mut ulo,mut uhi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
     for l in &f.loops { for c in l {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge as usize];
         let mut last = None;
         for j in 0..=16 {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/16.;
-            grow(e.point(t,&b.vertices),&mut last);
-            let uv = c.pcurve.at(t,e,&f.surface,&b.vertices);
+            grow(e.point(t,b.vertices()),&mut last);
+            let uv = c.pcurve.at(t,e,&f.surface,b.vertices());
             for k in 0..2 { ulo[k] = ulo[k].min(uv[k]); uhi[k] = uhi[k].max(uv[k]); }
         }
     } }
@@ -2280,12 +2280,12 @@ fn gap((lo,hi): ([f64;3],[f64;3]),p: V) -> f64 {
 /// edge its pole, grown by the edge's tolerance and a hair of `size`, the solid's (`Brep::size`,
 /// which walks every edge and face, so read once for all of them: #589).
 pub(crate) fn edge_box(b: &Brep,e: usize,size: f64) -> ([f64;3],[f64;3]) {
-    let edge = &b.edges[e];
+    let edge = &b.edges()[e];
     let (lo,hi) = match &edge.curve {
         EdgeCurve::Curve(c) => c.bounds(edge.t),
-        EdgeCurve::Degenerate => { let p = b.vertices[edge.v[0] as usize].p; (p,p) }
+        EdgeCurve::Degenerate => { let p = b.vertices()[edge.v[0] as usize].p; (p,p) }
     };
-    let pad = edge.tol+1e-9*size.max(1.);
+    let pad = edge.tol()+1e-9*size.max(1.);
     (lo.map(|x| x-pad),hi.map(|x| x+pad))
 }
 
@@ -2571,25 +2571,25 @@ impl<'a> Located<'a> {
     pub(crate) fn boxed(b: &'a Brep,tol: f64,known: &dyn Fn(usize) -> Option<([f64;3],[f64;3])>) -> Located<'a> {
         let size = b.size();
         let coarse = (1e-4*size).max(tol*8.);
-        let drawn = (0..b.faces.len()).map(|_| std::sync::OnceLock::new()).collect();
-        let space: Vec<([f64;3],[f64;3])> = (0..b.faces.len()).map(|fi| known(fi).unwrap_or_else(|| face_box(b,fi))).collect();
+        let drawn = (0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect();
+        let space: Vec<([f64;3],[f64;3])> = (0..b.faces().len()).map(|fi| known(fi).unwrap_or_else(|| face_box(b,fi))).collect();
         let mut whole = super::geom::EMPTY;
         for &bx in &space { super::geom::widen(&mut whole,bx) }
-        let seams = b.faces.iter().map(Face::seams).collect();
-        let edge_space = (0..b.edges.len()).map(|e| edge_box(b,e,size)).collect();
-        let (grown,cut) = ((0..b.faces.len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces.len()).map(|_| std::sync::OnceLock::new()).collect());
+        let seams = b.faces().iter().map(Face::seams).collect();
+        let edge_space = (0..b.edges().len()).map(|e| edge_box(b,e,size)).collect();
+        let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
         Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut}
     }
 
     /// Face `fi`'s outline and its parameter box, drawn once.
     fn drawn(&self,fi: usize) -> &(Outline,[Uv;2]) {
         self.drawn[fi].get_or_init(|| {
-            let (b,f) = (&*self.b,&self.b.faces[fi]);
+            let (b,f) = (&*self.b,&self.b.faces()[fi]);
             let outline = Outline::of(&f.surface,self.coarse/8.,f.loops.iter().map(|l| l.iter().map(|c| {
-                let e = &b.edges[c.edge as usize];
+                let e = &b.edges()[c.edge as usize];
                 move |s: f64,_: Uv| {
                     let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
-                    (c.pcurve.at(t,e,&f.surface,&b.vertices),e.point(t,&b.vertices))
+                    (c.pcurve.at(t,e,&f.surface,b.vertices()),e.point(t,b.vertices()))
                 }
             })));
             let mut bx = [[f64::INFINITY;2],[f64::NEG_INFINITY;2]];
@@ -2601,7 +2601,7 @@ impl<'a> Located<'a> {
     /// The parameters of a point of face `fi`'s surface, on the branch of its periods its loops
     /// are drawn on.
     pub fn uv(&self,fi: usize,p: V) -> Uv {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let bx = self.drawn(fi).1;
         let mid = [(bx[0][0]+bx[1][0])/2.,(bx[0][1]+bx[1][1])/2.];
         unwrap(self.foot(fi,p,mid,None),mid,f.surface.periods())
@@ -2619,7 +2619,7 @@ impl<'a> Located<'a> {
     /// the rail, and the wall's inverse, warm from the last foot found, read the same point in the
     /// face or out of it by what was asked before.
     fn foot(&self,fi: usize,p: V,hint: Uv,known: Option<Uv>) -> Uv {
-        let s = &self.b.faces[fi].surface;
+        let s = &self.b.faces()[fi].surface;
         // (each foot with its distance from `p`; of several the nearest, the first among equals)
         let read = |uv: Uv| (uv,distance(s.point(uv),p));
         let on = |x: &(Uv,f64)| x.1 <= self.tol;
@@ -2660,7 +2660,7 @@ impl<'a> Located<'a> {
     /// regular (`regular_growth`).
     pub(crate) fn grown_parameters(&self,fi: usize) -> [[f64;2];2] {
         *self.grown[fi].get_or_init(|| {
-            let f = &self.b.faces[fi];
+            let f = &self.b.faces()[fi];
             let grown = super::meeting::within_domain(&f.surface,super::boolean::parameters(&self.b,fi,true));
             if !matches!(f.surface,Surface::BSpline(..)) { return grown }
             regular_growth(&f.surface,super::boolean::parameters(&self.b,fi,false),grown)
@@ -2675,7 +2675,7 @@ impl<'a> Located<'a> {
     /// Boolean against 0.02 s on the net cut down), and none past the face's parameters is a
     /// crossing of the face.
     pub fn read_surface(&self,fi: usize) -> &Surface {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let cut = self.cut[fi].get_or_init(|| {
             let Surface::BSpline(frame,net) = &f.surface else { return None };
             let [u,v] = self.grown_parameters(fi);
@@ -2696,7 +2696,7 @@ impl<'a> Located<'a> {
     /// parameters by their winding, on the branch they are drawn on (`uv`); no point is read in space.
     pub fn holds_parameters(&self,fi: usize,uv: Uv) -> bool {
         let winding = self.drawn(fi).0.winding(uv);
-        if self.b.faces[fi].reversed { winding < 0 } else { winding > 0 }
+        if self.b.faces()[fi].reversed { winding < 0 } else { winding > 0 }
     }
 
     /// How far edge `e`'s box is from `p`: no point of the edge is nearer.
@@ -2704,10 +2704,10 @@ impl<'a> Located<'a> {
         let g = gap(self.edge_space[e as usize],p);
         // a long spline's spans boxed each (its stretch lies within its whole curve's), less the
         // edge's tolerance and the hair its box is grown by
-        let edge = &self.b.edges[e as usize];
+        let edge = &self.b.edges()[e as usize];
         match &edge.curve {
             EdgeCurve::Curve(Curve::BSpline(c)) => crate::nurbs::BSpline::gap_indexed(c,p)
-                .map_or(g,|s| g.max(s-edge.tol-1e-9*self.size.max(1.))),
+                .map_or(g,|s| g.max(s-edge.tol()-1e-9*self.size.max(1.))),
             _ => g,
         }
     }
@@ -2717,8 +2717,8 @@ impl<'a> Located<'a> {
 
     /// The point of an edge nearest `p`: its parameter and distance.
     pub fn nearest(&self,e: u32,p: V) -> (f64,f64) {
-        let e = &self.b.edges[e as usize];
-        nearest_on(&e.curve,e.t,self.b.vertices[e.v[0] as usize].p,p)
+        let e = &self.b.edges()[e as usize];
+        nearest_on(&e.curve,e.t,self.b.vertices()[e.v[0] as usize].p,p)
     }
 
     /// **Whether face `fi` holds `p`, a point of a surface the same as the face's** (`ssi::same`):
@@ -2735,7 +2735,7 @@ impl<'a> Located<'a> {
     /// would cross its boundary there. `false` where the reach is not established, or the face's
     /// boundary comes within it: a point beside a face's edge is never read as clear of it.
     pub fn face_clear(&self,fi: usize,p: V,r: f64) -> bool {
-        let f: &Face = &self.b.faces[fi];
+        let f: &Face = &self.b.faces()[fi];
         let Some(reach) = super::ssi::disc_reach(&f.surface,p,r) else { return false };
         f.loops.iter().flatten().all(|c| self.edge_gap(c.edge,p) > reach) && self.face_place(fi,p) == Place::Out
     }
@@ -2744,7 +2744,7 @@ impl<'a> Located<'a> {
     /// boundary. A seam (an edge the face uses twice, once each side) is no boundary: a point on
     /// one, away from every other edge, is in the face.
     pub fn face_place(&self,fi: usize,p: V) -> Place {
-        let f: &Face = &self.b.faces[fi];
+        let f: &Face = &self.b.faces()[fi];
         // where every edge's box is farther than the near-edge reading reaches, the winding
         // decides, as it would with every edge measured
         let near = self.coarse.max(2.*self.drawn(fi).0.sag());
@@ -2770,7 +2770,7 @@ impl<'a> Located<'a> {
             let (t,d) = self.nearest(c.edge,p);
             if !self.seams[fi].contains(&c.edge) { boundary = boundary.min(d); }
             if closest.is_none_or(|(best,_,_)| d < best) { closest = Some((d,c,t)); }
-            pole |= d <= near && matches!(self.b.edges[c.edge as usize].curve,EdgeCurve::Degenerate);
+            pole |= d <= near && matches!(self.b.edges()[c.edge as usize].curve,EdgeCurve::Degenerate);
         } }
         let Some((d,c,t)) = closest else { return Place::Out };
         if boundary <= self.tol { return Place::On }
@@ -2778,7 +2778,7 @@ impl<'a> Located<'a> {
         let uv = self.uv(fi,p);
         // (past the rim, however near its edge)
         if past(uv) { return Place::Out }
-        let e = &self.b.edges[c.edge as usize];
+        let e = &self.b.edges()[c.edge as usize];
         // near a pole or an apex, a degenerate edge, every edge of the face meets in space, so the
         // nearest there need be no nearest in the face's parameters: a point of a cone's other nappe
         // just past its apex was read beside its seam and in the face (#721 G5). There the
@@ -2787,10 +2787,10 @@ impl<'a> Located<'a> {
             // near one edge's interior: which side of it, in the face's parameters — the point
             // on the branch beside each use of the edge (a seam is used twice, once each side of
             // the face), inside if beside any use it is on the face's side
-            let hint = f.loops.iter().flatten().find(|u| u.edge == c.edge).map_or(uv,|u| u.pcurve.at(t,e,&f.surface,&self.b.vertices));
+            let hint = f.loops.iter().flatten().find(|u| u.edge == c.edge).map_or(uv,|u| u.pcurve.at(t,e,&f.surface,self.b.vertices()));
             let raw = self.foot(fi,p,hint,Some(uv));
             let inside = f.loops.iter().flatten().filter(|u| u.edge == c.edge).any(|u| {
-                let (q,mut dq) = u.pcurve.at_and_derivative(t,e,&f.surface,&self.b.vertices);
+                let (q,mut dq) = u.pcurve.at_and_derivative(t,e,&f.surface,self.b.vertices());
                 if u.reversed { dq = [-dq[0],-dq[1]]; }
                 beside(f,q,dq,raw)
             });
@@ -2806,7 +2806,7 @@ impl<'a> Located<'a> {
     /// the parity of the faces a ray from it crosses (a ray grazing an edge or touching a face, or
     /// one whose reading against a face was refused, is abandoned for another direction).
     pub fn solid_place(&self,p: V) -> Place {
-        for (fi,f) in self.b.faces.iter().enumerate() {
+        for (fi,f) in self.b.faces().iter().enumerate() {
             // (a face whose box stands farther than the tolerance holds no point on it: its
             // surface's distance not asked, which a fitted sheet reads by searching its poles)
             let (lo,hi) = self.space[fi];
@@ -2829,7 +2829,7 @@ impl<'a> Located<'a> {
             let reach = exit+self.tol+1e-9*self.size;
             let ray = Curve::Line {p,d};
             let mut crossings = 0;
-            for fi in 0..self.b.faces.len() {
+            for fi in 0..self.b.faces().len() {
                 // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
                 let (lo,hi) = self.space[fi];
                 if line_in_box(p,d,[0.,reach],(lo.map(|x| x-2.*self.tol),hi.map(|x| x+2.*self.tol))).is_none() { continue }
@@ -2862,7 +2862,7 @@ pub fn face_points(b: &Brep,faces: &[usize]) -> Result<Vec<Option<V>>,KernelErro
     if faces.is_empty() { return Ok(Vec::new()) }
     let size = b.size();
     let (m,_) = super::mesh::mesh_with(b,size*1e-3,0.2,&|fi| faces.contains(&fi),None)?;
-    let mut of: Vec<Vec<(f64,V)>> = vec![Vec::new();b.faces.len()];
+    let mut of: Vec<Vec<(f64,V)>> = vec![Vec::new();b.faces().len()];
     for (t,&fi) in m.tris.iter().zip(&m.of) {
         let [a,c,e] = t.map(|i| m.pts[i as usize]);
         let area = norm(super::util::space::cross(sub(c,a),sub(e,a)));
@@ -2872,7 +2872,7 @@ pub fn face_points(b: &Brep,faces: &[usize]) -> Result<Vec<Option<V>>,KernelErro
     Ok(faces.iter().map(|&fi| {
         let mut list = std::mem::take(&mut of[fi]);
         list.sort_by(|x,y| y.0.total_cmp(&x.0));
-        let surface = &b.faces[fi].surface;
+        let surface = &b.faces()[fi].surface;
         list.into_iter().take(16).map(|(_,c)| surface.point(surface.inverse(c))).find(|&p| located.face_holds(fi,p))
     }).collect())
 }
@@ -2887,8 +2887,8 @@ pub fn faces_through(b: &Brep,on: &[V]) -> Result<Vec<usize>,KernelError> {
     let near = tol.max(1e-9*(1.+size));
     let located = Located::new(b,tol);
     on.iter().map(|&p| {
-        (0..b.faces.len()).find(|&fi| {
-            located.face_gap(fi,p) <= tol && distance(b.faces[fi].surface.point(located.uv(fi,p)),p) <= near
+        (0..b.faces().len()).find(|&fi| {
+            located.face_gap(fi,p) <= tol && distance(b.faces()[fi].surface.point(located.uv(fi,p)),p) <= near
                 && located.face_holds(fi,p)
         }).ok_or_else(|| KernelError::failed(format!("no face through {p:?}")))
     }).collect()

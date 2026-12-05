@@ -343,7 +343,7 @@ impl EvaluatedSolid {
             Some("`SOLVENT_SOLIDS=facets` draws every solid by its facet term".to_string())
         } else {
             match sk.exact_preimage(si) {
-                Ok(x) if x.brep.faces.is_empty() => None,
+                Ok(x) if x.brep.faces().is_empty() => None,
                 Ok(x) => match Self::from_brep(sk, si, policy, unit, operands.clone(), &x) {
                     Ok(solid) => return Ok(solid),
                     Err(e) => Some(e),
@@ -503,10 +503,10 @@ impl EvaluatedSolid {
         // one face index a path, so the pieces of one face split by a boolean or a seam are one;
         // the leading faces' first, so an edge is named by the face the facet term named it by
         let mut faces: Vec<String> = Vec::new();
-        for f in b.faces.iter().filter(|f| exact.leading.contains(&f.name)) {
+        for f in b.faces().iter().filter(|f| exact.leading.contains(&f.name)) {
             if !faces.contains(&f.name) { faces.push(f.name.clone()); }
         }
-        let index: Vec<usize> = b.faces.iter()
+        let index: Vec<usize> = b.faces().iter()
             .map(|f| match faces.iter().position(|n| *n == f.name) {
                 Some(k) => k,
                 None => { faces.push(f.name.clone()); faces.len() - 1 }
@@ -516,7 +516,7 @@ impl EvaluatedSolid {
         let BrepFacets { facets, corner_normals, brep_faces, bbox } =
             brep_facets(b, mm, unit, &index, [0.0; 3]).map_err(|e| format!("`{name}`: {e}"))?;
         // (one with faces that mesh to nothing is a failure, not an empty solid)
-        if facets.is_empty() && !b.faces.is_empty() {
+        if facets.is_empty() && !b.faces().is_empty() {
             return Err(format!("`{name}`: the exact solid meshed to nothing"));
         }
         let prim = Prim { facets, bbox, faces, of: String::new(), exact: true };
@@ -534,7 +534,7 @@ impl EvaluatedSolid {
             boundary.iter().filter(|p| p.smooth).map(|p| p.path.as_str()).collect();
         let round = round_features(sk, operands, &curved, origin)?;
         let volume =
-            if b.faces.is_empty() { 0.0 } else { crate::brep::props::volume(b) / (mm * mm * mm) };
+            if b.faces().is_empty() { 0.0 } else { crate::brep::props::volume(b) / (mm * mm * mm) };
         Ok(Self::made(origin, Shape {
             serial: next_serial(),
             renamed_from: None,
@@ -951,7 +951,7 @@ impl EvaluatedSolid {
         match &self.shape.exact {
             Some((x, _)) => {
                 let b = &x.brep;
-                b.faces.iter().map(|f| crate::brep::props::area(b, f)).sum::<f64>() / (x.mm * x.mm)
+                b.faces().iter().map(|f| crate::brep::props::area(b, f)).sum::<f64>() / (x.mm * x.mm)
             }
             None => mesh::area(self.boundary()),
         }
@@ -988,7 +988,7 @@ impl EvaluatedSolid {
         let on = |k: usize, p: [f64; 3]| -> [f64; 3] {
             let Some((exact, faces)) = &self.shape.exact else { return p };
             let mm = exact.mm;
-            let surface = &exact.brep.faces[faces[k] as usize].surface;
+            let surface = &exact.brep.faces()[faces[k] as usize].surface;
             let q = surface.point(surface.inverse(p.map(|x| x * mm))).map(|x| x / mm);
             if q.iter().all(|x| x.is_finite()) { q } else { p }
         };
@@ -1274,7 +1274,7 @@ pub(crate) fn brep_facets(b: &crate::brep::topo::Brep, mm: f64, unit: f64, index
         if !(l > 0.0 && l.is_finite()) { continue }
         let n = n.map(|x| x / l);
         for p in [a, b3, c] { bbox.add(p); }
-        let face = &b.faces[fi as usize];
+        let face = &b.faces()[fi as usize];
         let smooth = !matches!(face.surface, crate::brep::geom::Surface::Plane(_));
         // the surface's own outward normal at each corner (the facet's own at a pole)
         corner_normals.push(smooth.then(|| t.map(|i| {

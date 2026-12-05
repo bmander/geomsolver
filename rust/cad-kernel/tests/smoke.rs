@@ -14,7 +14,7 @@ fn a_block_drilled_through() -> Result {
     let pin = prism(&disc([0., 0., -1.], [0., 0., 1.], 3.), 0., 12.)?;
     let drilled = combined(&block, &pin, Op::Cut, 0.)?;
     assert!((volume(&drilled) - (1000. - 90. * PI)).abs() < 1e-6);
-    let a: f64 = drilled.faces.iter().map(|f| area(&drilled, f)).sum();
+    let a: f64 = drilled.faces().iter().map(|f| area(&drilled, f)).sum();
     assert!((a - (600. + 42. * PI)).abs() < 1e-6);
     Ok(())
 }

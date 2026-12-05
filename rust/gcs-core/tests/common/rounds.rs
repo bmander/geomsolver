@@ -166,7 +166,7 @@ pub fn refused(e: &gcs_core::program::Elaborated, name: &str) -> String {
 /// How many of a B-rep's faces lie on each kind of surface.
 pub fn kinds(b: &gcs_core::brep::topo::Brep) -> std::collections::BTreeMap<&'static str, usize> {
     let mut out = std::collections::BTreeMap::new();
-    for f in &b.faces {
+    for f in b.faces() {
         *out.entry(f.surface.kind()).or_default() += 1;
     }
     out

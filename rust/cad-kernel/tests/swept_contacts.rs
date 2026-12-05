@@ -41,13 +41,13 @@ pub(crate) fn v_wheel() -> Brep {
 
 /// Every face's contact under `twist`, its pieces' faces read.
 fn contacts(tool: &Brep,located: &Located,twist: &Twist) -> Vec<(usize,Contact)> {
-    (0..tool.faces.len()).map(|fi| (fi,face_contact(tool,located,fi,twist,TOL,CELLS))).collect()
+    (0..tool.faces().len()).map(|fi| (fi,face_contact(tool,located,fi,twist,TOL,CELLS))).collect()
 }
 
 /// **Each piece is on the contact and in its face**: `g` within rounding of nought at every point
 /// (beside its greatest over the face), the point on the surface at its parameters, and in the face.
 fn on_contact(tool: &Brep,located: &Located,twist: &Twist,fi: usize,pieces: &[Piece]) {
-    let s = &tool.faces[fi].surface;
+    let s = &tool.faces()[fi].surface;
     let [lo,hi] = located.parameter_box(fi);
     let most = (0..=40).flat_map(|i| (0..=40).map(move |j| [lo[0]+(hi[0]-lo[0])*i as f64/40.,lo[1]+(hi[1]-lo[1])*j as f64/40.]))
         .filter_map(|uv| s.normal_velocity(uv,twist)).fold(0f64,|m,x| m.max(x.abs()));
@@ -67,7 +67,7 @@ fn on_contact(tool: &Brep,located: &Located,twist: &Twist,fi: usize,pieces: &[Pi
 /// **The set read whole**: on a grid four times finer than the reading's, every cell edge inside the
 /// face where `g` changes sign has a piece's point within a cell of it.
 fn complete(tool: &Brep,located: &Located,twist: &Twist,fi: usize,pieces: &[Piece]) {
-    let s = &tool.faces[fi].surface;
+    let s = &tool.faces()[fi].surface;
     let [lo,hi] = located.parameter_box(fi);
     let n = 4*CELLS;
     let cell = [(hi[0]-lo[0])/n as f64,(hi[1]-lo[1])/n as f64];
@@ -89,7 +89,7 @@ fn complete(tool: &Brep,located: &Located,twist: &Twist,fi: usize,pieces: &[Piec
 /// each root of `A cos u + B sin u + C` (`Surface::ring_contact`) inside the face within the tolerance
 /// of a piece's polyline.
 fn rings_agree(tool: &Brep,located: &Located,twist: &Twist,fi: usize,pieces: &[Piece]) -> usize {
-    let s = &tool.faces[fi].surface;
+    let s = &tool.faces()[fi].surface;
     let [lo,hi] = located.parameter_box(fi);
     let near_piece = |x: V| pieces.iter().any(|p| p.points.windows(2).any(|w| segment_distance(x,w[0],w[1]) <= TOL));
     let mut read = 0;
@@ -147,7 +147,7 @@ fn a_v_wheel_screwed_is_in_contact_where_its_rings_say() {
         faces_in_contact += 1;
         on_contact(&tool,&located,&twist,fi,&pieces);
         complete(&tool,&located,&twist,fi,&pieces);
-        if matches!(tool.faces[fi].surface,Surface::Cone(..) | Surface::Cylinder(..)) { rings_agree(&tool,&located,&twist,fi,&pieces); }
+        if matches!(tool.faces()[fi].surface,Surface::Cone(..) | Surface::Cylinder(..)) { rings_agree(&tool,&located,&twist,fi,&pieces); }
     }
     assert!(faces_in_contact >= 2,"{faces_in_contact} faces in contact");
 }
@@ -180,7 +180,7 @@ fn a_drum_turned_about_its_own_axis_is_in_contact_all_over_its_side() {
     let twist = Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.}.twist();
     let located = Located::new(&tool,TOL);
     let read = contacts(&tool,&located,&twist);
-    let side = read.iter().find(|(fi,_)| matches!(tool.faces[*fi].surface,Surface::Cylinder(..))).unwrap();
+    let side = read.iter().find(|(fi,_)| matches!(tool.faces()[*fi].surface,Surface::Cylinder(..))).unwrap();
     assert!(matches!(side.1,Contact::Whole),"the side is in contact all over: {:?}",side.1);
 }
 
@@ -201,11 +201,11 @@ fn a_contact_carried_over_the_roll_is_inverted_exactly_at_its_own_points() {
     let (cands,given) = candidates(&tool,&path,roll,TOL).unwrap();
     let sheets = cands.len()-2;
     assert!(sheets >= 4,"the closed contact in four stretches at least: {sheets}");
-    assert!(cands[..sheets].iter().all(|c| matches!(c.faces[..],[ref f] if matches!(f.surface,Surface::Blend(..)))),"each stretch one sheet");
-    assert!(cands[sheets..].iter().all(|c| matches!(c.faces[0].surface,Surface::Torus(..))),"the end poses last");
+    assert!(cands[..sheets].iter().all(|c| matches!(c.faces()[..],[ref f] if matches!(f.surface,Surface::Blend(..)))),"each stretch one sheet");
+    assert!(cands[sheets..].iter().all(|c| matches!(c.faces()[0].surface,Surface::Torus(..))),"the end poses last");
     assert_eq!(given.len(),sheets*(sheets-1)/2+2*sheets,"every two sheets given their meeting, and each sheet its meeting with each end pose");
     for c in &cands[..sheets] {
-        let sheet = &c.faces[0].surface;
+        let sheet = &c.faces()[0].surface;
         for i in 0..=10 { for j in 0..=10 {
             let uv = [i as f64/10.,j as f64/10.];
             let p = sheet.point(uv);
@@ -288,7 +288,7 @@ fn every_two_sheets_of_one_carry_are_given_the_paths_they_share() {
     assert!(paths > sheets,"the sheets cross back over one another, beyond their rails: {paths} paths");
     // the double point: where the most sections end — four stretches, those of them that bound
     // (`contacts::buried` leaves out the ones that do not)
-    let ends: Vec<(usize,[f64;3])> = (0..sheets).flat_map(|k| { let a = blend(&cands[k].faces[0].surface).a.clone(); [(k,a.point(0.)),(k,a.point(1.))] }).collect();
+    let ends: Vec<(usize,[f64;3])> = (0..sheets).flat_map(|k| { let a = blend(&cands[k].faces()[0].surface).a.clone(); [(k,a.point(0.)),(k,a.point(1.))] }).collect();
     let count = |p: [f64;3]| ends.iter().filter(|&&(_,q)| distance(p,q) <= 1e-9).count();
     let at = ends.iter().map(|&(_,p)| p).max_by_key(|&p| count(p)).filter(|&p| count(p) >= 2)
         .expect("the contact cut at its double point, its stretches ending there");
@@ -296,7 +296,7 @@ fn every_two_sheets_of_one_carry_are_given_the_paths_they_share() {
     let key = |s: &Surface| s.point([0.37,0.61]);
     let of = |i: usize,j: usize| given.iter().find(|g| {
         let (a,b) = (key(&g.surfaces[0]),key(&g.surfaces[1]));
-        let (x,y) = (key(&cands[i].faces[0].surface),key(&cands[j].faces[0].surface));
+        let (x,y) = (key(&cands[i].faces()[0].surface),key(&cands[j].faces()[0].surface));
         (a == x && b == y) || (a == y && b == x)
     }).expect("every two sheets given their meeting").clone();
     let mut among = Vec::new();
@@ -328,7 +328,7 @@ fn each_sheet_is_given_its_meeting_with_the_tool_at_each_end() {
     let roll = [(-108f64).to_radians(),348f64.to_radians()];
     let (cands,given) = candidates(&tool,&path,roll,TOL).unwrap();
     let sheets = cands.len()-2;
-    let poses = [&cands[sheets].faces[0].surface,&cands[sheets+1].faces[0].surface];
+    let poses = [&cands[sheets].faces()[0].surface,&cands[sheets+1].faces()[0].surface];
     let posed: Vec<_> = given.iter().filter(|g| matches!(g.surfaces[1],Surface::Torus(..))).collect();
     assert_eq!(posed.len(),2*sheets,"each sheet given its meeting with each end pose");
     let mut worst = 0f64;
@@ -344,7 +344,7 @@ fn each_sheet_is_given_its_meeting_with_the_tool_at_each_end() {
     assert!(posed.iter().any(|g| !g.curves.is_empty()),"the sheets pass back into the tool at its ends");
     // the four stretches ending at the double point: a branch leaving each pose's corner from it
     let blend = |s: &Surface| match s { Surface::Blend(_,b) => b.clone(),_ => panic!("a sheet") };
-    let ends: Vec<[f64;3]> = (0..sheets).flat_map(|k| { let a = blend(&cands[k].faces[0].surface).a.clone(); [a.point(0.),a.point(1.)] }).collect();
+    let ends: Vec<[f64;3]> = (0..sheets).flat_map(|k| { let a = blend(&cands[k].faces()[0].surface).a.clone(); [a.point(0.),a.point(1.)] }).collect();
     let count = |p: [f64;3]| ends.iter().filter(|&&q| distance(p,q) <= 1e-9).count();
     let at = *ends.iter().max_by_key(|&&p| count(p)).filter(|&&p| count(p) >= 2).expect("the double point");
     let meeting = count(at);
@@ -397,11 +397,11 @@ fn a_sharp_edges_fan_is_in_contact_between_its_faces_contacts() {
         let twist = path.screw().unwrap().twist();
         let mut stretches = 0;
         for (e,[f1,f2]) in sharp_edges(&tool).unwrap() {
-            let edge = &tool.edges[e];
+            let edge = &tool.edges()[e];
             let EdgeCurve::Curve(curve) = &edge.curve else { continue };
             let [t0,t1] = edge.t;
             let at = |t: f64| curve.point(if t > t1 { t-(t1-t0) } else { t });
-            let nv = |f: usize,t: f64| { let p = at(t); cad_kernel::util::space::dot(tool.faces[f].outward(p).unwrap(),twist.velocity(p)) };
+            let nv = |f: usize,t: f64| { let p = at(t); cad_kernel::util::space::dot(tool.faces()[f].outward(p).unwrap(),twist.velocity(p)) };
             let speed = |t: f64| cad_kernel::util::space::norm(twist.velocity(at(t)));
             let runs = fan_runs(&tool,e,[f1,f2],&twist);
             let closed = edge.closed();

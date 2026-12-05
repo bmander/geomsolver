@@ -30,7 +30,7 @@ fn rods(r: f64,s: f64,along: [f64;2],across: [f64;2],lean: f64,apart: f64) -> (B
 }
 
 fn side(b: &Brep) -> Surface {
-    b.faces.iter().find(|f| f.surface.kind() == "cylinder").unwrap().surface.clone()
+    b.faces().iter().find(|f| f.surface.kind() == "cylinder").unwrap().surface.clone()
 }
 
 /// The pairs of radii, from a rod on one of twice its size to a round of a millimetre on an R20

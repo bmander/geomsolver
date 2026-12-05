@@ -162,7 +162,7 @@ fn behind_a_point_is_outside_the_tool() {
     use cad_kernel::geom::Surface;
     for point in [Point::Cone(30_f64.to_radians()),Point::Cone(60_f64.to_radians()),Point::Ogive] {
         let tool = pointed([4.,0.,0.],[1.,0.,0.],[0.,0.,1.],point,true);
-        for f in &tool.faces {
+        for f in tool.faces() {
             if !matches!(f.surface,Surface::Cone(..) | Surface::Torus(..)) { continue }
             // its points on both sides of the axis, and past the apex, each its own foot
             for (u,v) in [(0.3,0.5),(3.5,0.2),(1.,-0.4),(5.,-2.),(2.,1.5)] {
@@ -174,7 +174,7 @@ fn behind_a_point_is_outside_the_tool() {
         // a point of the other nappe past the apex, however near it, is off the face: near a
         // degenerate edge its parameters decide, not the side of whichever edge is nearest in space
         let located = cad_kernel::query::Located::new(&tool,1e-9);
-        for (fi,f) in tool.faces.iter().enumerate() {
+        for (fi,f) in tool.faces().iter().enumerate() {
             let Surface::Cone(..) = f.surface else { continue };
             for v in [-1e-5,-1e-3,-0.1] { for u in [0.5,2.,4.,6.] {
                 assert_eq!(located.face_place(fi,f.surface.point([u,v])),cad_kernel::query::Place::Out,"{point:?}: ({u}, {v})");

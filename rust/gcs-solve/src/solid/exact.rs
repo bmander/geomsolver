@@ -32,9 +32,10 @@ impl Exact {
     /// (#760: a shared leaf's joined names read as no primitive's, and a round over them as none).
     pub(crate) fn halved(&self, by: &geom::Rigid) -> Brep {
         let mut brep = self.brep.moved(by);
-        for (f, (of, face)) in brep.faces.iter_mut().zip(&self.named) {
-            f.name = name_under(of, face);
-        }
+        brep.rename_faces(|i, name| {
+            let (of, face) = &self.named[i];
+            *name = name_under(of, face);
+        });
         brep
     }
 
@@ -61,9 +62,9 @@ impl Exact {
 
     /// `brep` about `origin`, under this one's names rewritten by `re`.
     fn with(&self, mut brep: Brep, origin: [f64; 3], re: &super::evaluated::Renaming<'_>) -> Exact {
-        for f in &mut brep.faces {
-            f.name = re.name(&f.name);
-        }
+        brep.rename_faces(|_, name| {
+            *name = re.name(name);
+        });
         Exact {
             brep,
             mm: self.mm,
@@ -207,15 +208,15 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         match &sol.def {
             SolidDef::Placed { source, .. } => {
                 let paths = operand_paths(sk, *source as usize);
-                for f in &mut b.faces {
-                    let (of, face) = named_parts(&f.name);
+                b.rename_faces(|_, name| {
+                    let (of, face) = named_parts(name);
                     let path = paths.get(of).map(String::as_str).unwrap_or(of);
                     let placed = super::document::placed_name(&sol.name, path);
                     if leading.contains(&format!("{of}.{face}")) {
                         leading.insert(format!("{placed}.{face}"));
                     }
-                    f.name = name_under(&placed, face);
-                }
+                    *name = name_under(&placed, face);
+                });
             }
             // a body's faces are its operands', named as they were — where its node is a body's (a
             // shell's cavity is one construction standing for the solids it is made of, `shelled`)
@@ -223,12 +224,12 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
             _ => {
                 // a turn's ends do not lead
                 let caps = if matches!(sol.def, SolidDef::Revolve { .. }) { &[][..] } else { sol.caps() };
-                for f in &mut b.faces {
-                    if caps.contains(&f.name.as_str()) {
-                        leading.insert(format!("{}.{}", sol.name, f.name));
+                b.rename_faces(|_, name| {
+                    if caps.contains(&name.as_str()) {
+                        leading.insert(format!("{}.{}", sol.name, name));
                     }
-                    f.name = name_under(&sol.name, &f.name);
-                }
+                    *name = name_under(&sol.name, name);
+                });
             }
         }
         built.insert(id, b);
@@ -240,12 +241,12 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
 /// A B-rep whose faces a build named in two halves (`brep::topo::NAMED`: a recipe's, a swept body's), as an
 /// `Exact`: each face's halves in `named`, and its name the two joined by a dot.
 pub(crate) fn named(mut brep: Brep, mm: f64, origin: [f64; 3], leading: BTreeSet<String>) -> Exact {
-    let mut named = Vec::with_capacity(brep.faces.len());
-    for f in &mut brep.faces {
-        let (of, face) = named_parts(&f.name);
+    let mut named = Vec::with_capacity(brep.faces().len());
+    brep.rename_faces(|_, name| {
+        let (of, face) = named_parts(name);
         named.push((of.to_string(), face.to_string()));
-        f.name = joined(&f.name);
-    }
+        *name = joined(name);
+    });
     Exact { brep, mm, origin, leading, named }
 }
 

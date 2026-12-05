@@ -161,19 +161,19 @@ pub(super) fn meridian(tool: &Brep) -> Result<Meridian,Unbuilt> {
     let size = { let (lo,hi) = tool.bounds(); norm(sub(hi,lo)) };
     let eps = 1e-9*(1.+size);
     let at_face = |k: usize| -> V {
-        tool.faces[k].loops.iter().flatten().next().map_or_else(|| tool.faces[k].surface.point([0.,0.]),
-            |c| tool.vertices[tool.ends(c)[0] as usize].p)
+        tool.faces()[k].loops.iter().flatten().next().map_or_else(|| tool.faces()[k].surface.point([0.,0.]),
+            |c| tool.vertices()[tool.ends(c)[0] as usize].p)
     };
-    let at: Vec<V> = (0..tool.faces.len()).map(at_face).collect();
+    let at: Vec<V> = (0..tool.faces().len()).map(at_face).collect();
     // the axis: a round face's own, or through a ball's centre along a plane's normal or the
     // ball's own pole
     let mut axis: Option<Frame> = None;
-    for f in &tool.faces {
+    for f in tool.faces() {
         if let Surface::Cylinder(g,_) | Surface::Cone(g,..) | Surface::Torus(g,..) = &f.surface { axis = Some(Frame::about(g.o,unit(g.z))); break }
     }
     if axis.is_none() {
-        let ball = tool.faces.iter().find_map(|f| if let Surface::Sphere(g,_) = &f.surface { Some(*g) } else { None });
-        let plane = tool.faces.iter().find_map(|f| if let Surface::Plane(g) = &f.surface { Some(*g) } else { None });
+        let ball = tool.faces().iter().find_map(|f| if let Surface::Sphere(g,_) = &f.surface { Some(*g) } else { None });
+        let plane = tool.faces().iter().find_map(|f| if let Surface::Plane(g) = &f.surface { Some(*g) } else { None });
         axis = match (ball,plane) {
             (Some(b),Some(p)) => Some(Frame::about(b.o,unit(p.z))),
             (Some(b),None) => Some(Frame::about(b.o,unit(b.z))),
@@ -188,20 +188,20 @@ pub(super) fn meridian(tool: &Brep) -> Result<Meridian,Unbuilt> {
     let located = crate::query::Located::new(tool,eps);
     let mut elements = Vec::new();
     let mut faces = Vec::new();
-    for (k,f) in tool.faces.iter().enumerate() {
+    for (k,f) in tool.faces().iter().enumerate() {
         let refused = Err(Unbuilt::Curved {at:at[k]});
         // the meridian points of its boundary: each edge's (a seam, one face both sides, none)
         let mut pts: Vec<P2> = Vec::new();
         for c in f.loops.iter().flatten() {
-            let e = &tool.edges[c.edge as usize];
+            let e = &tool.edges()[c.edge as usize];
             // (a cone's apex, its degenerate edge's one point: a drill's point, on the axis — a
             // ball's poles are read as its arc's ends are, below)
             if matches!(e.curve,EdgeCurve::Degenerate) {
-                if matches!(f.surface,Surface::Cone(..)) { pts.push(rz(tool.vertices[e.v[0] as usize].p)) }
+                if matches!(f.surface,Surface::Cone(..)) { pts.push(rz(tool.vertices()[e.v[0] as usize].p)) }
                 continue
             }
             if uses[c.edge as usize].iter().all(|u| u.0 == k) { continue }
-            for i in 0..=4 { pts.push(rz(e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/4.,&tool.vertices))) }
+            for i in 0..=4 { pts.push(rz(e.point(e.t[0]+(e.t[1]-e.t[0])*i as f64/4.,tool.vertices()))) }
         }
         let distinct = |pts: &[P2]| -> Vec<P2> {
             let mut out: Vec<P2> = Vec::new();
@@ -749,7 +749,7 @@ pub(super) fn interpolated(grid: &[Vec<V>],us: &[f64],ts: &[f64],pieces: usize,p
 /// diameter square to its path, has its poles on that circle).
 pub(crate) fn posed(tool: &Brep,revolved: &Revolved,path: &Trajectory,fit: &Fitted,t: f64) -> Result<Brep,Unbuilt> {
     let pose = path.pose(t)?;
-    if let ([Element::Arc {c,r,sweep,..}],[face]) = (&revolved.elements[..],&tool.faces[..]) {
+    if let ([Element::Arc {c,r,sweep,..}],[face]) = (&revolved.elements[..],&tool.faces()[..]) {
         if c[0] == 0. && (sweep-PI).abs() <= 1e-9 {
             let centre = revolved.frame.at([0.,0.,c[1]]);
             let w = Twist::body(path.at(t)?).velocity(centre);
@@ -791,9 +791,9 @@ pub(crate) fn entered(fit: &Fitted,tool: &Revolved,ends: [&Brep;2]) -> Result<(B
         let piece = net.segment([k as f64,k as f64+1.],fit.roll);
         for (pose,j) in ends.iter().zip([0,piece.poles[0].len()-1]) {
             let iso = Curve::BSpline(Arc::new(piece.column(j)));
-            for (f,face) in pose.faces.iter().enumerate() {
+            for (f,face) in pose.faces().iter().enumerate() {
                 let curves = if holding.contains(&f) { vec![iso.clone()] } else { Vec::new() };
-                given.push(Given {surfaces:[face.surface.clone(),sheet.faces[k].surface.clone()],curves,touches:Vec::new()});
+                given.push(Given {surfaces:[face.surface.clone(),sheet.faces()[k].surface.clone()],curves,touches:Vec::new()});
             }
         }
     }

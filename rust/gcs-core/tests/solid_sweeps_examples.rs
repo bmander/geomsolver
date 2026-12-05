@@ -599,7 +599,7 @@ fn the_bar_plunged_aslant_stops_inside_the_plate() {
     let e = example("plunge.sv");
     let Class::Closed(found) = class(&e,"plate") else { panic!("the closed class") };
     assert!(found.screw().unwrap().is_slide(),"a slide");
-    assert_eq!((found.tool.faces.len(),found.tool.edges.len()),(6,12));
+    assert_eq!((found.tool.faces().len(),found.tool.edges().len()),(6,12));
     near(exported(&e,"plate"),800.-crate::closed_class::plunged_away(8.),1e-9);
 }
 

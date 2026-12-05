@@ -15,7 +15,7 @@ fn main() {
     for found in context::solids(&file).unwrap() {
         let g = topology::solid(&file,found).unwrap();
         let b = &g.brep;
-        let f = &b.faces[fi];
+        let f = &b.faces()[fi];
         println!("face {fi} #{} {} reversed {} periods {:?}",g.faces[fi],f.surface.kind(),f.reversed,f.surface.periods());
         if let cad_kernel::geom::Surface::BSpline(_,s) = &f.surface {
             println!("  net {}x{} degrees {} {} u [{},{}] v [{},{}]",s.poles.len(),s.poles[0].len(),s.du,s.dv,
@@ -23,21 +23,21 @@ fn main() {
         }
         {
             // the face alone held sound: what its loops say (a face alone bounds nothing besides)
-            let alone = cad_kernel::topo::Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces:vec![f.clone()],given:Vec::new()};
+            let alone = cad_kernel::topo::Brep {vertices:b.vertices().to_vec(),edges:b.edges().to_vec(),faces:vec![f.clone()],given:Vec::new()};
             println!("  alone: {:?}",cad_kernel::step_read::sound::sound(&alone,&g.context).err().map(|u| u.msg));
         }
         for (li,l) in f.loops.iter().enumerate() {
             println!(" loop {li}");
             for c in l {
-                let e = &b.edges[c.edge as usize];
+                let e = &b.edges()[c.edge as usize];
                 let kind = match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" };
-                let uses = b.faces.iter().flat_map(|f| f.loops.iter().flatten()).filter(|d| d.edge == c.edge).count();
+                let uses = b.faces().iter().flat_map(|f| f.loops.iter().flatten()).filter(|d| d.edge == c.edge).count();
                 println!("  edge {} #{} {} v {:?} t {:?} tol {:.3e} reversed {} pcurve {kind} uses {uses} vtol {:.3e} {:.3e}",c.edge,g.edges[c.edge as usize],
-                    e.curve.kind(),e.v,e.t,e.tol,c.reversed,b.vertices[e.v[0] as usize].tol,b.vertices[e.v[1] as usize].tol);
+                    e.curve.kind(),e.v,e.t,e.tol,c.reversed,b.vertices()[e.v[0] as usize].tol,b.vertices()[e.v[1] as usize].tol);
                 for k in 0..=n {
                     let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64;
-                    let uv = c.pcurve.at(t,e,&f.surface,&b.vertices);
-                    let p = e.point(t,&b.vertices);
+                    let uv = c.pcurve.at(t,e,&f.surface,b.vertices());
+                    let p = e.point(t,b.vertices());
                     let q = f.surface.point(uv);
                     let (_,su,sv) = f.surface.d1(uv);
                     let _ = (su,sv);

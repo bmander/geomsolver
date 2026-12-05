@@ -141,7 +141,7 @@ pub fn prepare(sk: &Sketch,body: usize,recipe: &StaticRecipe,admission: &Admissi
         Err(e) => return Err(e).at(Stage::Blank),
     };
     (say.stage)(&format!("`{name}`: the static blank by this kernel: {:.6} mm³, {} faces ({:?})",crate::brep::props::volume(&blank),
-        blank.faces.len(),started.elapsed()));
+        blank.faces().len(),started.elapsed()));
     (say.mark)(Stage::Blank);
     for (k,&swept) in distinct.iter().enumerate() {
         let by = match rule(&classes[k]) {
@@ -192,7 +192,7 @@ pub fn planned(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared
         let of = nodes.get(&t.node).map_or(String::new(),|n| n.called());
         format!("{of} by {}",match t.by { graph::By::Own => "its own road".to_string(),graph::By::Rule(r) => format!("{r:?}") })
     }).collect();
-    (say.stage)(&format!("`{name}` built as its graph by its plan ({}): {} faces ({:?})",by.join(", "),solid.faces.len(),clock.elapsed()));
+    (say.stage)(&format!("`{name}` built as its graph by its plan ({}): {} faces ({:?})",by.join(", "),solid.faces().len(),clock.elapsed()));
     (say.mark)(Stage::Reach);
     (say.mark)(Stage::Split);
     // where no sweep is the closed class's, the drawing's rules took every one: what they built

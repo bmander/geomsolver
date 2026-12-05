@@ -83,11 +83,11 @@ impl Tool {
     /// surfaces, its corners and creases where the faces it reads share an edge, and its material
     /// the boundary's (`Boundary`). Refused, naming a face, where a face is of no kind it reads.
     pub fn read(b: &Brep,scale: f64) -> Result<Tool,Unread> {
-        if b.faces.is_empty() { return Err(Unread::Boundary("the tool has no face".into())) }
+        if b.faces().is_empty() { return Err(Unread::Boundary("the tool has no face".into())) }
         if !(scale > 0. && scale.is_finite()) { return Err(Unread::Boundary(format!("a scale of {scale}"))) }
         let size = b.size();
         let tol = 1e-7*(1.+size);
-        let reader = Reader {b,tol,uses:b.uses(),parameters:vec![Default::default();b.faces.len()]};
+        let reader = Reader {b,tol,uses:b.uses(),parameters:vec![Default::default();b.faces().len()]};
         // the faces each edge is used by, each once
         let sharing: Vec<Vec<usize>> = reader.uses.iter()
             .map(|uses| uses.iter().map(|u| u.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect();
@@ -99,30 +99,30 @@ impl Tool {
         // and its neighbour do: no corner of a draft, read as ever — read as one, from #962 on, the
         // hypoid's gear was refused, `hypoid_machine::the_pair_retargeted_finds_its_shift`)
         for (e,faces) in sharing.iter().enumerate() {
-            let EdgeCurve::Curve(Curve::BSpline(s)) = &b.edges[e].curve else { continue };
+            let EdgeCurve::Curve(Curve::BSpline(s)) = &b.edges()[e].curve else { continue };
             if !(s.degree == 2 && s.poles.len() == 3) { continue }
             let [f,g] = faces[..] else { continue };
-            if [f,g].iter().all(|&k| matches!(b.faces[k].surface,Surface::Plane(_) | Surface::Cone(..)))
-                && [f,g].iter().any(|&k| matches!(b.faces[k].surface,Surface::Cone(..))) {
+            if [f,g].iter().all(|&k| matches!(b.faces()[k].surface,Surface::Plane(_) | Surface::Cone(..)))
+                && [f,g].iter().any(|&k| matches!(b.faces()[k].surface,Surface::Cone(..))) {
                 return Err(Unread::Boundary(format!("its faces `{}` and `{}` meet in a drafted corner where an arc meets a side \
-                    at an angle, a conic, which the class reads no corner of yet",joined(&b.faces[f].name),joined(&b.faces[g].name))))
+                    at an angle, a conic, which the class reads no corner of yet",joined(&b.faces()[f].name),joined(&b.faces()[g].name))))
             }
         }
-        let order: Vec<usize> = (0..b.faces.len()).filter(|&fi| !matches!(b.faces[fi].surface,Surface::Plane(_)))
-            .chain((0..b.faces.len()).filter(|&fi| matches!(b.faces[fi].surface,Surface::Plane(_)))).collect();
+        let order: Vec<usize> = (0..b.faces().len()).filter(|&fi| !matches!(b.faces()[fi].surface,Surface::Plane(_)))
+            .chain((0..b.faces().len()).filter(|&fi| matches!(b.faces()[fi].surface,Surface::Plane(_)))).collect();
         let witness = |fi: usize| reader.witness(fi).map(|x| x/scale);
         // each face's reading: the faces of revolution whole round first (those curved before the
         // planes, so an axis starts its revolutions where a curved face about it does), then the
         // strips (again those curved first, whose rulings are their own), then what is left
-        let mut read: Vec<Option<Read>> = vec![None;b.faces.len()];
+        let mut read: Vec<Option<Read>> = vec![None;b.faces().len()];
         for &fi in &order { read[fi] = reader.revolved(fi,false).map(Read::Revolved) }
         // each face's readings as a strip, where it has none yet
-        let options: Vec<Vec<Strip>> = (0..b.faces.len())
+        let options: Vec<Vec<Strip>> = (0..b.faces().len())
             .map(|fi| if read[fi].is_some() { Vec::new() } else { reader.strips(fi) }).collect();
         // and a face over part of a turn no strip reading takes — a ball's, a ring's, a revolution of
         // an arc — which is its surface's whole turn whatever reads its neighbours
         for &fi in &order {
-            if read[fi].is_none() && !matches!(b.faces[fi].surface,Surface::Plane(_)) && options[fi].is_empty() {
+            if read[fi].is_none() && !matches!(b.faces()[fi].surface,Surface::Plane(_)) && options[fi].is_empty() {
                 read[fi] = reader.revolved(fi,true).map(Read::Revolved)
             }
         }
@@ -137,7 +137,7 @@ impl Tool {
             let mut found = false;
             for &fi in &order {
                 if read[fi].is_some() { continue }
-                if matches!(b.faces[fi].surface,Surface::Plane(_)) {
+                if matches!(b.faces()[fi].surface,Surface::Plane(_)) {
                     found |= reader.read_flats(fi,&mut read,&mut more);
                 } else if let Some(s) = reader.revolved(fi,true).filter(|s| reader.beside(fi,s,&read)) {
                     read[fi] = Some(Read::Revolved(s)); found = true
@@ -167,7 +167,7 @@ impl Tool {
         // of the tool trims — is its surface's whole turn over the face's span of its
         // meridian, the material telling the face from the rest of the turn, as every face a
         // Boolean hides is kept
-        for fi in 0..b.faces.len() {
+        for fi in 0..b.faces().len() {
             if read[fi].is_none() { read[fi] = reader.revolved(fi,true).map(Read::Revolved) }
         }
         // a plane sharing a circle with a face of revolution about the circle's axis — a disc or a
@@ -176,10 +176,10 @@ impl Tool {
         // (one about each axis it shares a circle with: a plane two crowns about two axes stand on
         // is a flat of each)
         // (a cap reads only the strips beside it, a flat only the revolutions: one pass reads both)
-        for fi in 0..b.faces.len() {
+        for fi in 0..b.faces().len() {
             if read[fi].is_some() { continue }
             if reader.read_flats(fi,&mut read,&mut more) { continue }
-            let f = &b.faces[fi];
+            let f = &b.faces()[fi];
             let (face,kind,at) = (joined(&f.name),f.surface.kind(),witness(fi));
             read[fi] = Some(match &f.surface {
                 Surface::Plane(frame) => reader.cap(fi,frame,&read),
@@ -196,7 +196,7 @@ impl Tool {
         // readings of each face
         let read: Vec<(usize,Read)> = read.into_iter().enumerate().map(|(fi,r)| (fi,r.expect("every face read or refused")))
             .chain(more).collect();
-        let mut of: Vec<Vec<usize>> = vec![Vec::new();b.faces.len()];
+        let mut of: Vec<Vec<usize>> = vec![Vec::new();b.faces().len()];
         for (k,(fi,_)) in read.iter().enumerate() { of[*fi].push(k) }
         // corners: two faces sharing an edge each at an end of its meridian or its edge; creases:
         // two strips sharing an edge, the one's far rim and the other's near, their rulings going on
@@ -204,7 +204,7 @@ impl Tool {
         for (e,(uses,faces)) in reader.uses.iter().zip(&sharing).enumerate() {
             let e = e as u32;
             // (the middle of the edge: a point of the corner on the tool, within both faces)
-            let at = { let edge = &reader.b.edges[e as usize]; edge.point(0.5*(edge.t[0]+edge.t[1]),&reader.b.vertices).map(|x| x/scale) };
+            let at = { let edge = &reader.b.edges()[e as usize]; edge.point(0.5*(edge.t[0]+edge.t[1]),reader.b.vertices()).map(|x| x/scale) };
             // a meridian closed on itself (a ring's circle turned whole) meets itself at its seam
             if let ([a],2) = (&faces[..],uses.len()) {
                 for &k in &of[*a] {
@@ -227,7 +227,7 @@ impl Tool {
                 else if t.rims[1] == e && s.rims[0] == e && reader.continues(t,s,e) { creases.push([c,a]) }
             }
         }
-        let faces = read.into_iter().map(|(fi,r)| r.surface(&b.faces[fi],scale)).collect();
+        let faces = read.into_iter().map(|(fi,r)| r.surface(&b.faces()[fi],scale)).collect();
         let (faces,edges,creases) = once_a_surface(faces,edges,creases,1e2*tol/scale);
         Ok(Tool {faces,edges,creases,material:Arc::new(Boundary::new(b,scale,tol,&reader.uses))})
     }
@@ -368,10 +368,10 @@ struct Reader<'a> {
 impl Reader<'_> {
     /// A point of face `fi`: its first edge's middle.
     fn witness(&self,fi: usize) -> V {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         f.loops.iter().flatten().find_map(|c| {
-            let e = &self.b.edges[c.edge as usize];
-            matches!(e.curve,EdgeCurve::Curve(_)).then(|| e.point(0.5*(e.t[0]+e.t[1]),&self.b.vertices))
+            let e = &self.b.edges()[c.edge as usize];
+            matches!(e.curve,EdgeCurve::Curve(_)).then(|| e.point(0.5*(e.t[0]+e.t[1]),self.b.vertices()))
         }).unwrap_or_else(|| f.surface.point([0.;2]))
     }
 
@@ -380,16 +380,16 @@ impl Reader<'_> {
     fn parameters(&self,fi: usize) -> [[f64;2];2] { *self.parameters[fi].get_or_init(|| self.span(fi)) }
 
     fn span(&self,fi: usize) -> [[f64;2];2] {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let mut span = [[f64::INFINITY,f64::NEG_INFINITY];2];
         for l in &f.loops {
             let mut last: Option<Uv> = None;
             for c in l {
-                let e = &self.b.edges[c.edge as usize];
+                let e = &self.b.edges()[c.edge as usize];
                 for k in 0..=8 {
                     let s = k as f64/8.;
                     let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
-                    let mut uv = c.pcurve.at(t,e,&f.surface,&self.b.vertices);
+                    let mut uv = c.pcurve.at(t,e,&f.surface,self.b.vertices());
                     if let Some(near) = last { uv = unwrap(uv,near,f.surface.periods()) }
                     for i in 0..2 { span[i] = [span[i][0].min(uv[i]),span[i][1].max(uv[i])] }
                     last = Some(uv);
@@ -401,7 +401,7 @@ impl Reader<'_> {
 
     /// Whether every point of `s` sampled lies on face `fi`'s surface.
     fn on_surface(&self,fi: usize,at: &dyn Fn(f64,f64) -> Option<V>) -> bool {
-        let surface = &self.b.faces[fi].surface;
+        let surface = &self.b.faces()[fi].surface;
         let on = |p: V| distance(surface.point(surface.inverse(p)),p) <= 1e2*self.tol;
         (0..=4).all(|i| (0..=4).all(|j| at(i as f64/4.,j as f64/4.).is_some_and(on)))
     }
@@ -413,7 +413,7 @@ impl Reader<'_> {
     /// half-plane every revolution about its axis starts from (`start`), run so that the face's
     /// chart's normal is its outward one.
     fn revolved(&self,fi: usize,part: bool) -> Option<RevolvedSurface> {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let [[u0,u1],[v0,v1]] = self.parameters(fi);
         let fr = match &f.surface {
             Surface::Plane(_) if part => return None,
@@ -454,13 +454,13 @@ impl Reader<'_> {
     /// A plane face bounded by circles about one centre, square to it: a disc, or a ring between
     /// two radii (#684 O), turned about the line through that centre square to the plane.
     fn disc(&self,fi: usize,frame: &Frame) -> Option<RevolvedSurface> {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let mut radii: Vec<f64> = Vec::new();
         let mut centre: Option<V> = None;
         for l in &f.loops {
             let mut radius: Option<f64> = None;
             for c in l {
-                let EdgeCurve::Curve(Curve::Circle(cf,r)) = &self.b.edges[c.edge as usize].curve else { return None };
+                let EdgeCurve::Curve(Curve::Circle(cf,r)) = &self.b.edges()[c.edge as usize].curve else { return None };
                 if norm(cross(cf.z,frame.z)) > 1e-9 { return None }
                 match centre { Some(o) if distance(o,cf.o) > self.tol => return None,_ => centre = Some(cf.o) }
                 match radius { Some(q) if (q-r).abs() > self.tol => return None,_ => radius = Some(*r) }
@@ -482,13 +482,13 @@ impl Reader<'_> {
         if !(outer-inner > self.tol) { return None }
         let (a,x) = self.start(&Frame {o,..*frame});
         let meridian = Meridian::Line {start:add(o,scale(x,inner)),delta:scale(x,outer-inner)};
-        self.outward(fi,RevolvedSurface::new(self.b.faces[fi].name.clone(),meridian,o,a,TAU))
+        self.outward(fi,RevolvedSurface::new(self.b.faces()[fi].name.clone(),meridian,o,a,TAU))
     }
 
     /// Plane face `fi` as a flat of each revolution it shares a circle with, about that circle's
     /// axis, over the least and greatest radii its loops reach about it: one for each axis.
     fn flats(&self,fi: usize,read: &[Option<Read>]) -> Vec<RevolvedSurface> {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let Surface::Plane(frame) = &f.surface else { return Vec::new() };
         let mut axes: Vec<V> = Vec::new();
         for cf in self.shared_circles(fi,read) {
@@ -503,11 +503,11 @@ impl Reader<'_> {
             for l in &f.loops {
                 let mut last: Option<f64> = None;
                 for c in l {
-                    let e = &self.b.edges[c.edge as usize];
+                    let e = &self.b.edges()[c.edge as usize];
                     for k in 0..=32 {
                         let s = k as f64/32.;
                         let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
-                        let q = sub(e.point(t,&self.b.vertices),axis);
+                        let q = sub(e.point(t,self.b.vertices()),axis);
                         let r = norm(q);
                         (inner,outer) = (inner.min(r),outer.max(r));
                         let angle = dot(q,frame.y).datan2(dot(q,frame.x));
@@ -541,8 +541,8 @@ impl Reader<'_> {
     /// The circles of face `fi`'s loops it shares with a face already read as a revolution about
     /// the circle's axis, each its frame.
     fn shared_circles(&self,fi: usize,read: &[Option<Read>]) -> Vec<Frame> {
-        self.b.faces[fi].loops.iter().flatten().filter_map(|c| {
-            let EdgeCurve::Curve(Curve::Circle(cf,_)) = &self.b.edges[c.edge as usize].curve else { return None };
+        self.b.faces()[fi].loops.iter().flatten().filter_map(|c| {
+            let EdgeCurve::Curve(Curve::Circle(cf,_)) = &self.b.edges()[c.edge as usize].curve else { return None };
             self.uses[c.edge as usize].iter().any(|&(g,_,_)| g != fi && matches!(&read[g],Some(Read::Revolved(t))
                 if norm(cross(t.axis_direction(),cf.z)) <= 1e-9 && t.polar(cf.o).is_some_and(|q| q[0] <= 1e2*self.tol))).then_some(*cf)
         }).collect()
@@ -553,7 +553,7 @@ impl Reader<'_> {
     fn outward(&self,fi: usize,s: RevolvedSurface) -> Option<RevolvedSurface> {
         if !self.on_surface(fi,&|u,v| s.at(u,v).ok().map(|p| p.position)) { return None }
         let p = s.at(0.5,0.).ok()?;
-        let n = self.b.faces[fi].outward(p.position)?;
+        let n = self.b.faces()[fi].outward(p.position)?;
         Some(if dot(cross(p.du,p.dv),n) < 0. { s.reversed() } else { s })
     }
 
@@ -561,15 +561,15 @@ impl Reader<'_> {
     /// arcs joined end to end by two lines, the first rim each of the four ways its loop starts.
     /// The loop walks with the face on its left, so the chart's normal is the face's outward one.
     fn strips(&self,fi: usize) -> Vec<Strip> {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         if f.loops.len() != 1 || f.loops[0].len() != 4 { return Vec::new() }
         let l = &f.loops[0];
-        let line = |k: usize| matches!(self.b.edges[l[k%4].edge as usize].curve,EdgeCurve::Curve(Curve::Line {..}));
+        let line = |k: usize| matches!(self.b.edges()[l[k%4].edge as usize].curve,EdgeCurve::Curve(Curve::Line {..}));
         // a use's ends and its edge's curve walked as the loop walks it: a line, or an arc
         let walked = |k: usize| -> Option<Edge> {
             let c = &l[k%4];
-            let e = &self.b.edges[c.edge as usize];
-            let [p,q] = self.b.ends(c).map(|v| self.b.vertices[v as usize].p);
+            let e = &self.b.edges()[c.edge as usize];
+            let [p,q] = self.b.ends(c).map(|v| self.b.vertices()[v as usize].p);
             match &e.curve {
                 EdgeCurve::Curve(Curve::Line {..}) => Some(Edge::Line {start:p,delta:sub(q,p)}),
                 EdgeCurve::Curve(Curve::Circle(cf,r)) => {
@@ -619,7 +619,7 @@ impl Reader<'_> {
     /// strip does: a ruling as a ruling left from the same rim, a rim as a rim, and a crease (its
     /// rulings going on across it) the one's far rim and the other's near.
     fn fits(&self,s: &Strip,fi: usize,read: &[Option<Read>]) -> bool {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         f.loops.iter().flatten().all(|c| self.uses[c.edge as usize].iter().all(|&(g,_,_)| {
             let (true,Some(Read::Strip(t))) = (g != fi,&read[g]) else { return true };
             let e = c.edge;
@@ -643,12 +643,12 @@ impl Reader<'_> {
     /// Plane face `fi` as a cap: the box its loops lie in within its plane, a little past them,
     /// `du × dv` its outward normal; at the strips' far end where it meets a strip's far rim.
     fn cap(&self,fi: usize,frame: &Frame,read: &[Option<Read>]) -> Read {
-        let f = &self.b.faces[fi];
+        let f = &self.b.faces()[fi];
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
         for c in f.loops.iter().flatten() {
-            let e = &self.b.edges[c.edge as usize];
+            let e = &self.b.edges()[c.edge as usize];
             for k in 0..=16 {
-                let q = frame.local(e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/16.,&self.b.vertices));
+                let q = frame.local(e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/16.,self.b.vertices()));
                 lo = [lo[0].min(q[0]),lo[1].min(q[1])];
                 hi = [hi[0].max(q[0]),hi[1].max(q[1])];
             }
@@ -672,7 +672,7 @@ impl Reader<'_> {
             // (or a ring partway along its meridian, where a Boolean cuts the face there over part
             // of its turn: the walk reads the corner there, #721 F1d)
             Read::Revolved(s) => [0.,1.].into_iter().find(|&u| self.on_end(s,e,u)).or_else(|| {
-                let edge = &self.b.edges[e as usize];
+                let edge = &self.b.edges()[e as usize];
                 let EdgeCurve::Curve(curve) = &edge.curve else { return None };
                 let u = s.meridian_param(curve.point(0.5*(edge.t[0]+edge.t[1])))?;
                 (u > 1e-9 && u < 1.-1e-9 && self.on_end(s,e,u)).then_some(u)
@@ -685,7 +685,7 @@ impl Reader<'_> {
 impl Reader<'_> {
     /// Whether edge `e` lies along the circle the meridian of `s` turns at `u` (an end, or partway).
     fn on_end(&self,s: &RevolvedSurface,e: u32,u: f64) -> bool {
-        let edge = &self.b.edges[e as usize];
+        let edge = &self.b.edges()[e as usize];
         let EdgeCurve::Curve(curve) = &edge.curve else { return false };
         let a = s.axis_direction();
         let polar = |p: V| { let q = sub(p,s.origin()); let h = dot(q,a); [norm(sub(q,scale(a,h))),h] };
@@ -730,7 +730,7 @@ pub(crate) struct Boundary {
 
 impl std::fmt::Debug for Boundary {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f,"Boundary {{ faces: {},scale: {},tol: {} }}",self.located.b.faces.len(),self.scale,self.located.tol)
+        write!(f,"Boundary {{ faces: {},scale: {},tol: {} }}",self.located.b.faces().len(),self.scale,self.located.tol)
     }
 }
 
@@ -741,11 +741,11 @@ impl Boundary {
     /// `b`'s material, read in units `1/scale` of its own, its points within `tol` (its units) of
     /// a face on it; `uses` its edges' (`Brep::uses`).
     pub(crate) fn new(b: &Brep,scale: f64,tol: f64,uses: &[Vec<(usize,usize,usize)>]) -> Boundary {
-        let seams: std::collections::BTreeSet<u32> = b.faces.iter().flat_map(Face::seams).collect();
+        let seams: std::collections::BTreeSet<u32> = b.faces().iter().flat_map(Face::seams).collect();
         let faces = uses.iter().map(|u| u.iter().map(|x| x.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect())
             .collect();
-        let bounding = (0..b.edges.len() as u32).filter(|e| !seams.contains(e)).collect();
-        let poles = b.edges.iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).map(|e| b.vertices[e.v[0] as usize].p).collect();
+        let bounding = (0..b.edges().len() as u32).filter(|e| !seams.contains(e)).collect();
+        let poles = b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).map(|e| b.vertices()[e.v[0] as usize].p).collect();
         Boundary {located:Located::owned(b.clone(),tol),scale,faces,bounding,corners:pseudo_normals(b),poles}
     }
 
@@ -756,24 +756,24 @@ impl Boundary {
     pub(crate) fn nearest(&self,q: V) -> (f64,Option<f64>) {
         let (b,l) = (&*self.located.b,&self.located);
         let (best,foot) = self.foot_within(q,f64::INFINITY,false);
-        let outward = |fi: usize,uv: Uv| { let f = &b.faces[fi]; f.surface.normal(uv).map(|n| if f.reversed { scale(n,-1.) } else { n }) };
+        let outward = |fi: usize,uv: Uv| { let f = &b.faces()[fi]; f.surface.normal(uv).map(|n| if f.reversed { scale(n,-1.) } else { n }) };
         let side = match foot {
             // (at a pole or an apex none, where the point's place says)
             Some(Foot::Face(fi,uv)) => {
-                let foot = b.faces[fi].surface.point(uv);
+                let foot = b.faces()[fi].surface.point(uv);
                 if self.poles.iter().any(|&v| distance(foot,v) <= l.tol) { None } else { outward(fi,uv).map(|n| dot(sub(q,foot),n)) }
             }
             // beside an edge's inside, the side of the sum of its faces' normals there (its
             // pseudo-normal); beside its end, a corner's, the side of the corner's
             Some(Foot::Edge(e,t)) => {
-                let edge = &b.edges[e as usize];
+                let edge = &b.edges()[e as usize];
                 if t > edge.t[0] && t < edge.t[1] {
-                    let x = edge.point(t,&b.vertices);
-                    let n = self.faces[e as usize].iter().filter_map(|&fi| b.faces[fi].outward(x)).fold([0.;3],add);
+                    let x = edge.point(t,b.vertices());
+                    let n = self.faces[e as usize].iter().filter_map(|&fi| b.faces()[fi].outward(x)).fold([0.;3],add);
                     Some(dot(sub(q,x),n))
                 } else {
                     let v = edge.v[if t <= edge.t[0] { 0 } else { 1 }] as usize;
-                    self.corners[v].map(|n| dot(sub(q,b.vertices[v].p),n))
+                    self.corners[v].map(|n| dot(sub(q,b.vertices()[v].p),n))
                 }.filter(|s| s.abs() > 0.)
             }
             None => None,
@@ -786,14 +786,14 @@ impl Boundary {
     /// With `first`, the first found within `r`, not the nearest.
     fn foot_within(&self,q: V,r: f64,first: bool) -> (f64,Option<Foot>) {
         let (b,l) = (&*self.located.b,&self.located);
-        let mut gaps: Vec<(f64,usize)> = (0..b.faces.len()).map(|fi| (l.face_gap(fi,q),fi)).filter(|g| g.0 < r).collect();
+        let mut gaps: Vec<(f64,usize)> = (0..b.faces().len()).map(|fi| (l.face_gap(fi,q),fi)).filter(|g| g.0 < r).collect();
         gaps.sort_by(|x,y| x.0.total_cmp(&y.0));
         let (mut best,mut foot) = (r,None);
         for (gap,fi) in gaps {
             if gap >= best { break }
             // (the nearest point of its surface, or where the face is trimmed away from that, of a
             // cone's or a torus's the nearest on the meridian across the axis, #721 G5)
-            let surface = &b.faces[fi].surface;
+            let surface = &b.faces()[fi].surface;
             for uv in surface.feet(q).into_iter().flatten() {
                 let p = surface.point(uv);
                 let d = distance(q,p);
@@ -818,22 +818,22 @@ impl Boundary {
 /// the vertex is its nearest point of the boundary. None at a vertex where a face has no normal, or
 /// an edge has no curve (an apex, a pole), or where the weights cancel.
 fn pseudo_normals(b: &Brep) -> Vec<Option<V>> {
-    let mut sum: Vec<Option<V>> = vec![Some([0.;3]);b.vertices.len()];
+    let mut sum: Vec<Option<V>> = vec![Some([0.;3]);b.vertices().len()];
     // a use's unit direction where it leaves its start (`end` 0) or arrives at its end (1)
     let direction = |c: &crate::topo::Coedge,end: usize| -> Option<V> {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge as usize];
         let EdgeCurve::Curve(curve) = &e.curve else { return None };
         let at = if c.reversed { e.t[1-end] } else { e.t[end] };
         let d = curve.tangent(at);
         normalised(if c.reversed { scale(d,-1.) } else { d })
     };
-    for f in &b.faces {
+    for f in b.faces() {
         for l in &f.loops {
             for (i,c) in l.iter().enumerate() {
                 let next = &l[(i+1)%l.len()];
                 let v = b.ends(c)[1] as usize;
                 if b.ends(next)[0] as usize != v { continue }
-                let p = b.vertices[v].p;
+                let p = b.vertices()[v].p;
                 let read = (|| -> Option<V> {
                     let n = f.outward(p)?;
                     // each direction laid in the face's tangent plane there

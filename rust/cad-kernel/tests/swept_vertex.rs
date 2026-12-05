@@ -88,7 +88,7 @@ fn walk(b: &Brep,screw: Screw,roll: [f64;2],inside: &(dyn Fn(V) -> bool+Sync)) -
 /// and the nodes at a vertex.
 fn held(found: &Characteristic,tool: &Tool,b: &Brep,screw: &Screw) -> (f64,Vec<usize>) {
     let worst = off_contact(found,tool,screw);
-    let corner = |p: V| b.vertices.iter().any(|q| distance(p,q.p) <= 1e-9);
+    let corner = |p: V| b.vertices().iter().any(|q| distance(p,q.p) <= 1e-9);
     let at: Vec<usize> = (0..found.nodes.len()).filter(|&w| corner(found.nodes[w].position)).collect();
     let creases: Vec<usize> = found.creases().into_iter().map(|s| s as usize).collect();
     assert_eq!(creases,at,"the sheet creased at the vertices the walk goes round, and nowhere else");

@@ -24,7 +24,7 @@ fn deletes_to(b: &Brep, faces: &[usize], v: f64, a: f64, n: usize) -> Brep {
     out.check(tol).unwrap_or_else(|e| panic!("{e}"));
     close("volume", volume(&out), v);
     close("area", total_area(&out), a);
-    assert_eq!(out.faces.len(), n, "faces: {:?}", out.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
+    assert_eq!(out.faces().len(), n, "faces: {:?}", out.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
     out
 }
 
@@ -52,7 +52,7 @@ fn a_convex_rounds_gap_is_taken_in() {
     let b = rounded(&block([0.; 3], [20., 10., 10.]).unwrap(), [20., 5., 10.], 2.);
     let h = 2. * std::f64::consts::FRAC_1_SQRT_2;
     let out = deletes_to(&b, &through(&b, &[[18. + h, 5., 8. + h]]), 2000., 1000., 6);
-    assert!(out.faces.iter().all(|f| matches!(f.surface, Surface::Plane(..))));
+    assert!(out.faces().iter().all(|f| matches!(f.surface, Surface::Plane(..))));
 }
 
 /// A boss's root rounded, the round deleted: what the round filled in given up, the plate's top run
@@ -60,7 +60,7 @@ fn a_convex_rounds_gap_is_taken_in() {
 #[test]
 fn a_concave_rounds_gap_is_given_up() {
     let b = rounded(&bossed(), [3., 0., 0.], 1.);
-    let round: Vec<usize> = (0..b.faces.len()).filter(|&f| matches!(b.faces[f].surface, Surface::Torus(..))).collect();
+    let round: Vec<usize> = (0..b.faces().len()).filter(|&f| matches!(b.faces()[f].surface, Surface::Torus(..))).collect();
     assert_eq!(round.len(), 1);
     deletes_to(&b, &round, 328. * PI, 240. * PI, 5);
 }

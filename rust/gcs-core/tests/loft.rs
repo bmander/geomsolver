@@ -31,7 +31,7 @@ fn exact(e: &Elaborated, name: &str) -> f64 {
 fn kinds(e: &Elaborated, name: &str) -> BTreeMap<String, Vec<&'static str>> {
     let x = e.sketch.exact_solid(index(e, name)).unwrap();
     let mut out: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
-    for f in &x.brep.faces { out.entry(f.name.clone()).or_default().push(f.surface.kind()); }
+    for f in x.brep.faces() { out.entry(f.name.clone()).or_default().push(f.surface.kind()); }
     out
 }
 
