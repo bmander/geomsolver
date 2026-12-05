@@ -507,7 +507,7 @@ impl Constraint {
             CKind::Perpendicular | CKind::Parallel | CKind::Perpendicular3 | CKind::Parallel3 => {
                 &[0, 1]
             }
-            CKind::TangentArcLine | CKind::TangentCircleAt => &[1],
+            CKind::TangentArcLine | CKind::TangentCircleAt | CKind::TangentCircleAt3 => &[1],
             CKind::TangentLineCircleAt | CKind::LinePerpendicularPlane => &[0],
             CKind::SplineTangentLine | CKind::CurveTangentLine | CKind::PointOnLine3 => &[1],
             // a rate held along, across or square to a line (#365), over the line's unit
@@ -583,7 +583,6 @@ impl Constraint {
             | CKind::EqualLength3
             | CKind::PointAlongLine3
             | CKind::PointAlongArc3
-            | CKind::TangentCircleAt3
             | CKind::LineOnPlane
             | CKind::Midpoint3
             | CKind::Symmetric3

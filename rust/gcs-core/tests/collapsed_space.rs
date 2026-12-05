@@ -61,3 +61,38 @@ fn a_line_with_a_length_is_still_square_in_space() {
         assert!(d.collapsed.is_empty(), "{stmt}: {d:?}");
     }
 }
+
+/// **A tangency at a contact in space is no tangency along a line of no length** (#521):
+/// `k tangent(at: p) la` across planes (`TangentCircleAt3`) reads the line's unit direction
+/// `d̂ = (B − A)/|B − A|` (`r̂·d̂` and `n̂·d̂`, degree 0), so a line held at a point ends
+/// `COLLAPSED` with the tangency named, while a line with a length solves.
+#[test]
+fn a_line_held_at_a_point_is_not_tangent_in_space() {
+    let collapsed = "unit mm\nuse std\n\
+                     in std.side {\n  c := point\n  fix((0, 0)) c\n  \
+                     p := point\n  fix((0, 5)) p\n  k := circle(center: c)\n  \
+                     p coincident k\n}\n\
+                     in std.front {\n  la := line(hint((3, 4)), hint((8, 6)))\n  \
+                     fix((3, 4)) la.p1\n  la.p2 coincident la.p1\n}\n\
+                     k tangent(at: p) la\n";
+    let mut e = read(collapsed);
+    let kinds: Vec<CKind> = e.sketch.user_constraints().iter().map(|c| c.kind).collect();
+    assert!(kinds.contains(&CKind::TangentCircleAt3), "{kinds:?}");
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(!r.success && r.status == COLLAPSED, "{r:?}");
+    let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+    assert_eq!(d.collapsed.len(), 1, "{d:?}");
+
+    let control = "unit mm\nuse std\n\
+                   in std.side {\n  c := point\n  fix((0, 0)) c\n  \
+                   p := point hint((2, 4))\n  k := circle(center: c)\n  \
+                   radius(5mm) k\n  p coincident k\n}\n\
+                   in std.front {\n  la := line(hint((0, 0)), hint((1, 9)))\n  \
+                   fix((0, 0)) la.p1\n  length(10mm) la\n}\n\
+                   k tangent(at: p) la\n";
+    let mut e = read(control);
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(r.success, "{r:?}");
+    let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+    assert!(d.collapsed.is_empty(), "{d:?}");
+}
