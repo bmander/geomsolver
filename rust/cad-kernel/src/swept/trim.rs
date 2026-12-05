@@ -654,30 +654,33 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         let Some((k,i)) = of(f) else { return f.outward(p) };
         completing[k].outward(i,p)
     };
-    let verdict = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
-        if !reaches((p,p),tol) { return Ok(None) }
-        let Some(n) = outward(f,p) else { return Err("no normal") };
-        // **a piece proved inside or outside the sweep at a point of it bounds nothing** (#880
-        // Q1b): the sweep's depth there more than a few tolerances from nought, a piece of the
-        // boundary standing on it to its fit — read before its sides, which a hair either side
-        // of a piece shallower than the hair misread (a stretch's sheet dipping into the tool
-        // posed at its end by less than the hair, near where it touches it along its rim, read
-        // as a boundary and kept)
+    // **a piece proved inside or outside the sweep at a point of it bounds nothing** (#880
+    // Q1b): the sweep's depth there more than a few tolerances from nought, a piece of the
+    // boundary standing on it to its fit — read before its sides, which a hair either side
+    // of a piece shallower than the hair misread (a stretch's sheet dipping into the tool
+    // posed at its end by less than the hair, near where it touches it along its rim, read
+    // as a boundary and kept)
+    // **nor one inside the tool where it stands at an end of the roll** (#880 Q1b S5): read
+    // exactly, where membership's mesh is within its sag of the tool — a sheet near where its
+    // contact's branches cross, covered by both end poses less deeply than that sag, read
+    // as a boundary and kept along with its rail there (the cone spun about a line through it)
+    let proved = |f: &crate::topo::Face,p: V| -> bool {
         if let Ok(Some(_)) = swept.beyond(p,ON_CURVE*tol) {
             if debug() {
                 let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces.iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
                 eprintln!("trim: a piece of a {} ({of:?}) at {p:?}: proved off the boundary",f.surface.kind())
             }
-            return Ok(None)
+            return true
         }
-        // **nor one inside the tool where it stands at an end of the roll** (#880 Q1b S5): read
-        // exactly, where membership's mesh is within its sag of the tool — a sheet near where its
-        // contact's branches cross, covered by both end poses less deeply than that sag, read
-        // as a boundary and kept along with its rail there (the cone spun about a line through it)
         if located.iter().any(|l| l.solid_place(p) == crate::query::Place::In) {
             if debug() { eprintln!("trim: a piece of a {} at {p:?}: inside an end pose",f.surface.kind()) }
-            return Ok(None)
+            return true
         }
+        false
+    };
+    // (a point's sides read a hair either way, once it is not proved off the boundary)
+    let sides = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
+        let Some(n) = outward(f,p) else { return Err("no normal") };
         let (mut ahead,mut behind) = (swept.member(add(p,scale(n,hair))),swept.member(sub(p,scale(n,hair))));
         // **a piece of the tool's own face at an end of the roll, read near that end** (#880 Q1b
         // S5): behind it is the tool; ahead of it the sweep reaches just past that end where the
@@ -708,6 +711,10 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         let (Ok(ahead),Ok(behind)) = (ahead,behind) else { return Err("its sides unsettled") };
         Ok((ahead != behind).then_some(ahead))
     };
+    let verdict = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
+        if !reaches((p,p),tol) || proved(f,p) { return Ok(None) }
+        sides(f,p)
+    };
     // **a piece is one thing all over** (#942 F2): read at its first point that settles, and held to
     // it at as many as `CONFIRMED` more — a piece the trim reads as the boundary at one point and not
     // at another (or facing the other way) spans a meeting the trim was not given, and is refused
@@ -718,7 +725,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         let mut first = None;
         let own = boxed.is_some_and(|b| candidates[b].faces.iter().any(|g| std::ptr::eq(g,f)));
-        let mut settled: Option<(V,Option<bool>)> = None;
+        let mut settled: Option<(V,Option<bool>,bool)> = None;
         let mut confirmed = 0;
         // (a plug's piece of the box read at its first points, the middles of the widest spans
         // across it, clear of its edges: held at all of them, or another copy's)
@@ -751,16 +758,27 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                 if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,held)); }
                 return Ok(held)
             }
-            let Ok(here) = verdict(f,p) else { continue };
+            let proof = !reaches((p,p),tol) || proved(f,p);
+            let here = if proof { None } else { let Ok(here) = sides(f,p) else { continue }; here };
             // (a point read off the boundary witnesses a piece mixed only where it stands clear of
             // the boundary by `CLEAR` hairs, proved: a point a hair from it beside the piece's edge
             // reads the sweep on both its sides, and is no witness — the rod grooved by a leaning
             // torus, its posed tool's piece read inside at a point 0.09 from its boundary)
             let clear = |x: V| matches!(swept.beyond(x,CLEAR*hair),Ok(Some(_)));
             match settled {
-                None => settled = Some((p,here)),
-                Some((q,there)) if there != here && !clear(if here.is_none() { p } else { q }) => continue,
-                Some((q,there)) if there != here => {
+                None => settled = Some((p,here,proof)),
+                // **a piece proved off the boundary at a point of it, nearer the boundary than a
+                // witness stands, is off it** (#1068): the proof (`proved`) is sound at any bar, a
+                // hair's reading is not where another wall stands nearer than the hair — the
+                // spiroid's flank wall past its crossing with its neighbour's, 0.006 from it, read
+                // as the boundary a hair of 0.04 to either side at every point but the one proved
+                // inside the sweep, and kept
+                Some((q,there,was)) if there != here && !clear(if here.is_none() { p } else { q }) => {
+                    if !(if here.is_none() { proof } else { was }) { continue }
+                    if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,None)); }
+                    return Ok(None)
+                }
+                Some((q,there,_)) if there != here => {
                     let say = |v: Option<bool>| match v { None => "off the boundary",Some(true) => "the boundary, facing ahead",Some(false) => "the boundary, facing behind" };
                     let said = format!("a piece of a {} (candidate and face {:?}) is {} at {q:?} and {} at {p:?}: a meeting the trim was \
                         not given parts them",f.surface.kind(),of(f),say(there),say(here));
@@ -771,7 +789,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             }
         }
         match settled {
-            Some((p,v)) => {
+            Some((p,v,_)) => {
                 if v.is_some() { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); }
                 if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,v)); }
                 Ok(v)
