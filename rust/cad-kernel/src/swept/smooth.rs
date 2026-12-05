@@ -777,6 +777,8 @@ impl<'a> Smooth<'a> {
         for (k,r) in roots.iter().enumerate() { if let Some(x) = r { next.roots[k].x = *x } }
         // (roots on one chain in their order, kept, and apart)
         let mut lost_roots: Vec<bool> = roots.iter().map(Option::is_none).collect();
+        // (the stretches whose end passes to another root: the stretch, its end, and the root)
+        let mut swapped: Vec<(usize,usize,usize)> = Vec::new();
         for c in 0..self.chains.len() {
             let mut on: Vec<usize> = (0..state.roots.len()).filter(|&k| state.roots[k].chain == c && roots[k].is_some()).collect();
             on.sort_by(|&a,&b| state.roots[a].x.total_cmp(&state.roots[b].x));
@@ -787,8 +789,37 @@ impl<'a> Smooth<'a> {
                 // one stretch: the stretch shrunk to a point and grown again the other way, the edge
                 // tangent to the motion there for an instant — its pieces go on)
                 let ends = [Tie::Root(wnd[0]),Tie::Root(wnd[1])];
-                let through = state.roots[wnd[0]].group != state.roots[wnd[1]].group && a-b > 1e-9
+                let crossed = state.roots[wnd[0]].group != state.roots[wnd[1]].group && a-b > 1e-9;
+                let through = crossed
                     && state.pieces.iter().zip(&state.alive).any(|(x,&on)| on && matches!(x,Held::Stretch {ends:e,..} if *e == ends || *e == [ends[1],ends[0]]));
+                // (two roots of the chain's two groups either side of a gap between two stretches,
+                // the end of each, passing through each other: the gap closed for an instant and
+                // opened again, its sides' groups swapped — each stretch goes on, ended now at the
+                // root that passed to its side, and each curve at its own root)
+                let gap = |k: usize,other: usize| -> Option<(usize,usize)> {
+                    let mut found = None;
+                    for (p,x) in state.pieces.iter().enumerate() {
+                        let Held::Stretch {chain,ends:e} = x else { continue };
+                        if *chain != c || !state.alive[p] { continue }
+                        if let Some(end) = e.iter().position(|&t| t == Tie::Root(k)) {
+                            // (the stretch on the far side of its root from the other: its other end
+                            // away from the gap)
+                            let far = self.tie_x(state,e[1-end]);
+                            let (xk,xo) = (state.roots[k].x,state.roots[other].x);
+                            if (far-xk)*(xo-xk) < 0. && found.replace((p,end)).is_some() { return None }
+                        }
+                    }
+                    found
+                };
+                if crossed && !through {
+                    if let (Some((pa,ea)),Some((pb,eb))) = (gap(wnd[0],wnd[1]),gap(wnd[1],wnd[0])) {
+                        if pa != pb {
+                            swapped.push((pa,ea,wnd[1]));
+                            swapped.push((pb,eb,wnd[0]));
+                            continue
+                        }
+                    }
+                }
                 if !through { lost_roots[wnd[0]] = true; lost_roots[wnd[1]] = true }
             }
             // (each place between two read: as many roots of each group there as its sign changes,
@@ -814,6 +845,9 @@ impl<'a> Smooth<'a> {
                     }
                 }
             }
+        }
+        for &(p,end,k) in &swapped {
+            if let Held::Stretch {ends,..} = &mut next.pieces[p] { ends[end] = Tie::Root(k) }
         }
         for (p,piece) in state.pieces.iter().enumerate() {
             if !alive[p] { continue }
@@ -1028,8 +1062,22 @@ impl<'a> Smooth<'a> {
                 Followed::Curve {group:*group,ends:ends_at,uv:held}
             }
             Held::Stretch {chain,ends} => {
-                let x = |t: Tie| -> Result<f64,Unbuilt> { match t { Tie::Root(k) => root(k),tip => Ok(self.tie_x(state,tip)) } };
-                Followed::Stretch {chain:*chain,x:[x(ends[0])?,x(ends[1])?]}
+                // (an end at a root beside a gap, the root across it of the chain's other group
+                // passed through it since the station: the stretch ends at that one — `advance`'s
+                // stretches either side of a gap that closed and opened again, swapped)
+                let x = |t: Tie,other: Tie| -> Result<f64,Unbuilt> {
+                    let Tie::Root(k) = t else { return Ok(self.tie_x(state,t)) };
+                    let x = root(k)?;
+                    let r = state.roots[k];
+                    let out = r.x-self.tie_x(state,other);
+                    let across = state.roots.iter().enumerate().filter(|&(i,q)| i != k && q.chain == r.chain && (q.x-r.x)*out > 0.)
+                        .min_by(|a,b| (a.1.x-r.x).abs().total_cmp(&(b.1.x-r.x).abs()));
+                    if let Some((_,q)) = across.filter(|x| x.1.group != r.group) {
+                        if let Some(y) = self.root_near(q.chain,q.group,q.x,w) { if (y-x)*out < 0. { return Ok(y) } }
+                    }
+                    Ok(x)
+                };
+                Followed::Stretch {chain:*chain,x:[x(ends[0],ends[1])?,x(ends[1],ends[0])?]}
             }
         })
     }
@@ -1063,6 +1111,16 @@ impl<'a> Smooth<'a> {
         }
     }
 }
+
+/// **How a run stands at an instant** (`candidates`): each piece's curve to its sweep's fold, and
+/// whether each two pieces one after the other are joined, the first's end the second's start.
+#[derive(Clone,Debug,PartialEq)]
+struct Shape { fold: Vec<Folding>,joined: Vec<bool> }
+
+/// How near, as a part of the tool's size, two pieces' ends stand where they are joined
+/// (`candidates`): where a gap between two stretches closed and opened again, the two roots
+/// either side of it apart by the gap.
+const JOINED: f64 = 1e-8;
 
 /// A tracked piece followed on to an instant (`Smooth::followed`): a curve's ends and held points,
 /// or a stretch's ends' numbers along its chain.
@@ -1174,6 +1232,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // the contact's paths: its pieces end to end through the roots they share
     let paths = contact_paths(first)?;
     let mut candidates: Vec<Brep> = Vec::new();
+    let mut given: Vec<crate::topo::Given> = Vec::new();
     let mut runs_read: Vec<Part> = Vec::new();
     let mut taken: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     for line in &paths {
@@ -1222,23 +1281,33 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                 // curve folded at an end a run's end there, its neighbour beyond it another run's,
                 // and one buried all along it none
                 // (each piece's at an instant, followed from the station nearest)
-                let shape = |at: f64| -> Result<Vec<Folding>,Unbuilt> {
+                // **and where two pieces of it no longer share their end** (#1068): a stretch's end
+                // passed from one root to another, the gap beside it closed and opened again, the two
+                // paths of the contact there joined the other way
+                let size = tool.size();
+                let shape = |at: f64| -> Result<Shape,Unbuilt> {
                     let m = ((at-lives.s0)/lives.t*STATIONS as f64).round() as i64;
                     let w = Twist::body(path.at(at)?);
                     let dw = super::general::rate(path,at)?;
-                    run.iter().map(|&(p,_)| {
-                        if !matches!(first.pieces[p],Held::Curve {..}) { return Ok(Folding::Real) }
+                    let mut fold = Vec::with_capacity(run.len());
+                    let mut ends: Vec<[V;2]> = Vec::with_capacity(run.len());
+                    for &(p,turn) in &run {
                         let (data,q,j) = lives.member(p,m).ok_or_else(|| Unbuilt::failed("a piece of a run not alive over its walls"))?;
-                        read.folding(&read.followed(&data.states[j],q,&w)?,&w,&dw)
-                    }).collect()
+                        let f = read.followed(&data.states[j],q,&w)?;
+                        fold.push(if matches!(f,Followed::Curve {..}) { read.folding(&f,&w,&dw)? } else { Folding::Real });
+                        let f = if turn { f.turned() } else { f };
+                        ends.push([read.along(&f,0.,&w)?,read.along(&f,1.,&w)?]);
+                    }
+                    let joined = ends.windows(2).map(|x| distance(x[0][1],x[1][0]) <= JOINED*size).collect();
+                    Ok(Shape {fold,joined})
                 };
-                let shapes: Vec<Vec<Folding>> = (a..=b).map(|m| shape(lives.instant(m))).collect::<Result<_,_>>()?;
+                let shapes: Vec<Shape> = (a..=b).map(|m| shape(lives.instant(m))).collect::<Result<_,_>>()?;
                 // **the span parted where a fold enters or leaves a curve** (`general`'s walls parted
                 // at its events): each band of one shape from the instant it starts, halved to the
                 // rounding of the roll between the two stations either side, to the instant it ends;
                 // the walls of two bands one sheet across the instant between (`build::banded`)
                 // (the first instant past `x`, whose shape is `here`, of another shape, before `y`)
-                let parted = |here: &Vec<Folding>,mut x: f64,mut y: f64| -> Result<(f64,f64),Unbuilt> {
+                let parted = |here: &Shape,mut x: f64,mut y: f64| -> Result<(f64,f64),Unbuilt> {
                     for _ in 0..80 {
                         let m = 0.5*(x+y);
                         if m == x || m == y { break }
@@ -1246,7 +1315,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     }
                     Ok((x,y))
                 };
-                let mut bands: Vec<([f64;2],Vec<Folding>)> = Vec::new();
+                let mut bands: Vec<([f64;2],Shape)> = Vec::new();
                 let (mut start,mut here) = (lives.instant(a),shapes[0].clone());
                 for m in a..b {
                     let (mut x,y) = (lives.instant(m),lives.instant(m+1));
@@ -1276,19 +1345,22 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                 }
                 if crate::debug() && bands.len() > 1 {
                     for (span,shape) in &bands {
-                        let folded: Vec<(usize,Folding)> = shape.iter().enumerate().filter(|x| *x.1 != Folding::Real).map(|(k,&f)| (run[k].0,f)).collect();
-                        eprintln!("smooth: a band of a run's span [{a}, {b}] over [{}, {}]: {folded:?}",span[0],span[1])
+                        let folded: Vec<(usize,Folding)> = shape.fold.iter().enumerate().filter(|x| *x.1 != Folding::Real).map(|(k,&f)| (run[k].0,f)).collect();
+                        let apart: Vec<usize> = shape.joined.iter().enumerate().filter(|x| !*x.1).map(|x| run[x.0].0).collect();
+                        eprintln!("smooth: a band of a run's span [{a}, {b}] over [{}, {}]: {folded:?}, apart after {apart:?}",span[0],span[1])
                     }
                 }
                 let whole = runs_read.iter().map(|x| x.whole+1).max().unwrap_or(0);
-                for (band,(span,folding)) in bands.into_iter().enumerate() {
+                for (band,(span,shape)) in bands.into_iter().enumerate() {
                     let mut part = Part {run:Vec::new(),fold:Vec::new(),tags:Vec::new(),span,whole,band};
                     let mut parts: Vec<Part> = Vec::new();
                     let close = |part: &mut Part,parts: &mut Vec<Part>| if !part.run.is_empty() {
                         parts.push(Part {run:std::mem::take(&mut part.run),fold:std::mem::take(&mut part.fold),tags:std::mem::take(&mut part.tags),..*part})
                     };
                     for (k,&(p,turn)) in run.iter().enumerate() {
-                        let fold = match folding[k] {
+                        // (a piece no longer joined to the one before: a run of its own from it)
+                        if k > 0 && !shape.joined[k-1] { close(&mut part,&mut parts) }
+                        let fold = match shape.fold[k] {
                             Folding::Real => None,
                             Folding::Folded(e) => Some(e),
                             Folding::Buried => {
@@ -1343,13 +1415,17 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // each run's walls, band by band, one sheet (`build::banded`)
     let mut bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>> = Vec::new();
     for (i,part) in runs_read.iter().enumerate() {
-        if crate::debug() { eprintln!("smooth: a run of {} pieces over [{:.6}, {:.6}]: {:?}",part.run.len(),part.span[0],part.span[1],names(&part.run)) }
+        if crate::debug() { eprintln!("smooth: a run of {} pieces over [{:.6}, {:.6}]: {:?} {:?}",part.run.len(),part.span[0],part.span[1],names(&part.run),part.run) }
         let walls = Walls {read:&read,lives:&lives,path,run:part.run.clone(),fold:part.fold.clone(),span:part.span};
         let nets = super::fit::fitted(&names(&part.run),&walls,0.25*tol)?;
         if bands.len() <= part.band { bands.resize(part.band+1,Vec::new()) }
         bands[part.band].push(nets.into_iter().zip(names(&part.run)).zip(part.tags.iter().copied()).map(|((n,s),t)| (n,s,t)).collect());
         if runs_read.get(i+1).is_none_or(|next| next.whole != part.whole) {
-            candidates.push(crate::build::banded(std::mem::take(&mut bands)).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?);
+            let tags: Vec<usize> = bands.iter().flatten().flatten().map(|x| x.2).collect();
+            let whole = crate::build::banded(std::mem::take(&mut bands)).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?;
+            let (sheets,met) = apart(&whole,&tags,tol);
+            candidates.extend(sheets);
+            given.extend(met);
         }
         // (the turns about the observer's axis the run's walls take within the reach)
         let rows: Vec<Result<Vec<f64>,Unbuilt>> = crate::util::par::indices(SPREAD[0]+1,|i| {
@@ -1374,19 +1450,79 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
         if crate::debug() { eprintln!("smooth: one copy within the reach spans {:.6} of a pitch {pitch:.6}",hi-lo) }
         if hi-lo <= pitch*(1.-2.*CLEAR) {
             let sector = Reach::Sector {o,z,x:x_axis,inner,r,span,lean,from:first_turn+0.5*(lo+hi)-0.5*pitch,pitch};
-            return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given:Vec::new()}))
+            return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given}))
         }
     }
     // **else a latent plug** (`closed::plug_cut`): one copy's runs may bound parts of two of the
     // sweep's copies within the reach (a tooth space's flank swept a period before the other), so
     // the walls of the copies either side are given with it, and the shells they close within the
     // reach are the sweep's parts the plug is made of
-    let mut out = Vec::new();
+    let (mut out,mut met) = (Vec::new(),Vec::new());
     for c in -(PLUGGED as i64)..=PLUGGED as i64 {
         let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
         out.extend(candidates.iter().map(|b| b.moved(&g)));
+        met.extend(given.iter().map(|x| crate::topo::Given {surfaces:x.surfaces.each_ref().map(|s| s.moved(&g)),
+            curves:x.curves.iter().map(|c| c.moved(&g)).collect(),touches:x.touches.iter().map(|&p| g.point(p)).collect()}));
     }
-    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:Vec::new()}))
+    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:met}))
+}
+
+/// **A run's walls apart, piece by piece** (`candidates`): the sheet `build::banded` made of them,
+/// its faces tagged by the piece each carries on (`tags`, in its faces' order), parted into one
+/// sheet a piece — each piece's walls across its bands together — so the trim meets the walls of
+/// two pieces as it meets any two candidates' (a piece's wall clipped at its fold crossing its
+/// neighbour's beside the instant it was clipped, #1068); and every two faces of two pieces that
+/// share an edge or a corner given their meeting (`topo::Given`), as the general road gives two
+/// walls sharing a rail theirs: the edges they share, along which the two are tangent — the root
+/// both pieces end at, carried — and their crossings beside those (`general::beside_rails`, each
+/// branch ended on the rail where the walls touch, `general::ended_on_rails`), the edges of the
+/// two pieces' whole sheets the rails each is read off; two faces meeting at a corner and nowhere
+/// else given that corner, touching.
+fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Given>) {
+    use std::collections::{BTreeMap,BTreeSet};
+    use crate::geom::Curve;
+    let of = |keep: &dyn Fn(usize) -> bool| Brep {vertices:whole.vertices.clone(),edges:whole.edges.clone(),
+        faces:whole.faces.iter().enumerate().filter(|(f,_)| keep(*f)).map(|x| x.1.clone()).collect(),given:Vec::new()}.compacted();
+    let pieces: BTreeSet<usize> = tags.iter().copied().collect();
+    if pieces.len() < 2 { return (vec![whole.clone()],Vec::new()) }
+    let sheets: Vec<Brep> = pieces.iter().map(|&t| of(&|f| tags[f] == t)).collect();
+    // the edges two pieces share, by their two faces and by the two pieces
+    let uses = whole.uses();
+    let mut shared: BTreeMap<(usize,usize),Vec<Curve>> = BTreeMap::new();
+    let mut rails: BTreeMap<(usize,usize),Vec<Curve>> = BTreeMap::new();
+    for (e,us) in uses.iter().enumerate() {
+        let EdgeCurve::Curve(c) = &whole.edges[e].curve else { continue };
+        let faces: BTreeSet<usize> = us.iter().map(|x| x.0).collect();
+        let faces: Vec<usize> = faces.into_iter().collect();
+        for (i,&a) in faces.iter().enumerate() { for &b in &faces[i+1..] {
+            if tags[a] == tags[b] { continue }
+            shared.entry((a,b)).or_default().push(c.clone());
+            let key = (tags[a].min(tags[b]),tags[a].max(tags[b]));
+            if !rails.get(&key).is_some_and(|r| r.contains(c)) { rails.entry(key).or_default().push(c.clone()) }
+        } }
+    }
+    let corners = |f: usize| -> BTreeSet<u32> { whole.faces[f].loops.iter().flatten().flat_map(|c| whole.edges[c.edge as usize].v).collect() };
+    let face = |f: usize| of(&|g| g == f);
+    let given: Vec<Vec<crate::topo::Given>> = crate::util::par::indices(whole.faces.len(),|a| {
+        let mut out = Vec::new();
+        for b in a+1..whole.faces.len() {
+            if tags[a] == tags[b] { continue }
+            let at: Vec<u32> = corners(a).intersection(&corners(b)).copied().collect();
+            let along = shared.get(&(a,b)).cloned().unwrap_or_default();
+            if at.is_empty() && along.is_empty() { continue }
+            let (sa,sb) = (&whole.faces[a].surface,&whole.faces[b].surface);
+            let (fa,fb) = (face(a),face(b));
+            let near: &[Curve] = rails.get(&(tags[a].min(tags[b]),tags[a].max(tags[b]))).map_or(&[],|r| r.as_slice());
+            let mut curves = along;
+            curves.extend(super::general::beside_rails(&fa,sa,&fb,sb,near,0.,tol).into_iter()
+                .map(|c| super::general::ended_on_rails(c,&fa,sa,&fb,sb,near,tol)));
+            let touches = if curves.is_empty() { at.iter().map(|&v| whole.vertices[v as usize].p).collect() } else { Vec::new() };
+            if crate::debug() { eprintln!("smooth: faces {a} and {b} of pieces {} and {} given {} curves, {} touches",tags[a],tags[b],curves.len(),touches.len()) }
+            out.push(crate::topo::Given {surfaces:[sa.clone(),sb.clone()],curves,touches});
+        }
+        out
+    });
+    (sheets,given.into_iter().flatten().collect())
 }
 
 /// How many copies either side of a window's are given with its walls for a plug (`candidates`).

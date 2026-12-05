@@ -991,8 +991,16 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
 /// pieces are assembled on their shared edges, the meetings that part nothing healed out
 /// (`heal`, `rejoined`), as a selection's are. What it returns is the caller's to check: a piece
 /// whose meeting `meet` left out, kept, leaves the boundary open, which `Brep::check` says.
+///
+/// **A piece of a region `side` cannot read, read from its neighbours** (#1068): where `region`
+/// names an operand bounding a region, each of its pieces kept facing as its face does where the
+/// region holds what is kept and dropped where it does not, a piece of it `side` cannot say (a
+/// sliver of the region's face between two of the others' faces meeting it at a shallow angle,
+/// within the reading's own resolution of the boundary all over) is what its neighbour across one
+/// of its edges is — another piece of the region, read — turned once for each piece of the other
+/// operands kept along that edge, where every piece along it is read; the rest left as `side` said.
 pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,KernelError>+Sync),
-    tol: f64) -> Result<Brep,KernelError> {
+    region: Option<usize>,tol: f64) -> Result<Brep,KernelError> {
     let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
     // each piece read on its own, across the cores: stood for by a lower operand's on its surface,
     // or read by `side` at its inner points
@@ -1011,6 +1019,41 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
         }
         side(f,&mut inner)
     });
+    let mut read = read;
+    if let Some(r) = region {
+        // each edge's pieces
+        let mut by_edge: BTreeMap<u32,Vec<usize>> = BTreeMap::new();
+        for (i,(_,_,piece)) in pieces.iter().enumerate() {
+            for h in piece.iter().flatten().filter(|h| !h.pole) { by_edge.entry(h.edge).or_default().push(i) }
+        }
+        loop {
+            let mut changed = false;
+            for i in 0..pieces.len() {
+                if pieces[i].0.0 != r || read[i].is_ok() { continue }
+                let across = |e: u32| -> Option<Option<bool>> {
+                    let (mut beside,mut walls) = (None,0);
+                    for &j in &by_edge[&e] {
+                        if j == i { continue }
+                        match (&read[j],pieces[j].0.0 == r) {
+                            (Ok(v),true) => if beside.replace(*v).is_some() { return None },
+                            (Ok(Some(_)),false) => walls += 1,
+                            (Ok(None),false) => {}
+                            (Err(_),_) => return None,
+                        }
+                    }
+                    let v: Option<bool> = beside?;
+                    Some(if walls%2 == 0 { v } else if v.is_some() { None } else { Some(false) })
+                };
+                let settled = pieces[i].2.iter().flatten().filter(|h| !h.pole).find_map(|h| across(h.edge));
+                if let Some(v) = settled {
+                    if crate::debug() { eprintln!("trimmed: a piece of operand {r} face {} read from its neighbours: {v:?}",pieces[i].1) }
+                    read[i] = Ok(v);
+                    changed = true;
+                }
+            }
+            if !changed { break }
+        }
+    }
     let mut kept: Vec<Face> = Vec::new();
     let mut origin: Vec<(usize,usize)> = Vec::new();
     for ((s,fi,piece),r) in pieces.into_iter().zip(read) {

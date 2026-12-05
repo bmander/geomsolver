@@ -733,7 +733,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                         if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,None)); }
                         return Ok(None)
                     }
-                    _ => continue,
+                    other => { if debug() { eprintln!("trim: a plug's piece of the reach's {} ({:?}) at {p:?}: {other:?}",f.surface.kind(),of(f)) } continue },
                 }
             }
             let Some(p) = held else { return Err(KernelError::failed(format!("a piece of the reach's {} membership does not settle on, at {first:?}",f.surface.kind()))) };
@@ -799,7 +799,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         readings.lock().unwrap().clear();
         let meet = |a: [usize;2],b: [usize;2]| { let (x,y) = if a <= b { (a,b) } else { (b,a) }; every || pairs.contains(&(x,y)) };
         let boolean = crate::util::clock::Instant::now();
-        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,tol);
+        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,tol);
         if crate::timing() {
             eprintln!("trim: the Boolean in {:?}, its pieces read by membership in {:.2} s of the cores' time",boolean.elapsed(),
                 reading.load(std::sync::atomic::Ordering::Relaxed) as f64*1e-9)

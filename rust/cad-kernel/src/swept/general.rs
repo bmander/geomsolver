@@ -98,7 +98,7 @@ fn parameters_of(located: &Located) -> [[f64;2];2] {
 /// beside the path they touch along is seeded (`beside_rails`).
 const SHALLOWEST: f64 = 1e-2;
 
-fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
+pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
     let (la,ha) = a.bounds();
     let (lb,hb) = b.bounds();
     let (lo,hi): (V,V) = (std::array::from_fn(|k| la[k].max(lb[k])-tol),std::array::from_fn(|k| ha[k].min(hb[k])+tol));
@@ -160,7 +160,7 @@ fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shal
 /// (the root, read through two numerical feet, 5e-9 off it, past the pool's tolerance). (Not for
 /// one fan's stretches meeting each other: their walls are one sheet across the rim they share,
 /// the sine along it nought throughout, and its sign there rounding's.)
-fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],tol: f64) -> Curve {
+pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],tol: f64) -> Curve {
     use crate::util::space::{norm,normalised};
     ended_on(c,a,b,tol,"where the walls touch",&|p: V| {
         let reach = reach(sa,sb,p,tol);

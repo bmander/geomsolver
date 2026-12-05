@@ -1406,7 +1406,7 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
     if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
     if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
-        return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
+        return sector_cut(tool,path,roll,&found.candidates,&[],bar,tol,b,within,count).map(Some)
     }
     let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
     cut_blank(swept,blank,tol).map(Some)
@@ -1438,8 +1438,8 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     if crate::debug() { eprintln!("swept: the smooth road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
     match found.sector {
-        Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,bar,tol,b,plug,count).map(Some),
-        Some((within,count)) if crate::pattern::kept_by_turns(b,o,z,tol) => return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some),
+        Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,plug,count).map(Some),
+        Some((within,count)) if crate::pattern::kept_by_turns(b,o,z,tol) => return sector_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,within,count).map(Some),
         _ => {}
     }
     let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&found.given,bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
@@ -1455,11 +1455,11 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
 /// between them), and the cut is judged against the whole sweep's membership: the plug's shell
 /// two of the sweep's copies, or less than one, is refused there, as anything built wrong is.
 #[allow(clippy::too_many_arguments)]
-fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],bar: f64,tol: f64,blank: &Brep,reach: super::trim::Reach,
+fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,blank: &Brep,reach: super::trim::Reach,
     count: usize) -> Result<Brep,Unbuilt> {
     let super::trim::Reach::Turned {o,z,..} = reach else { return Err(Unbuilt::failed("a plug within no ring")) };
     let clock = crate::util::clock::Instant::now();
-    let shells = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),plug:true,..road_trim(tool,tol)},"")?.0;
+    let shells = trimmed_or_dumped(tool,path,roll,candidates,given,bar,tol,super::trim::Trim {reach:Some(reach),plug:true,..road_trim(tool,tol)},"")?.0;
     let plug = first_shell(&shells);
     if crate::timing() { eprintln!("plug: {} faces of {} trimmed in {:?}",plug.faces.len(),shells.faces.len(),clock.elapsed()) }
     let step = std::f64::consts::TAU/count as f64;
@@ -1493,10 +1493,10 @@ fn first_shell(b: &Brep) -> Brep {
 /// (`within`, a `trim::Reach::Sector`) and judged there, cut from the blank's sector, and that
 /// turned into its copies (`pattern::pattern`).
 #[allow(clippy::too_many_arguments)]
-fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
+fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
     count: usize) -> Result<Brep,Unbuilt> {
     let super::trim::Reach::Sector {o,z,..} = within else { return Err(Unbuilt::failed("a sector cut within no sector")) };
-    let swept = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
+    let swept = trimmed_or_dumped(tool,path,roll,candidates,given,bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
     let sector = within.solid().and_then(|wedge| crate::boolean::combined(blank,&wedge,crate::boolean::Op::Common,tol))
         .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the blank's sector: {e}"))))?;
     let cut = cut_blank(swept,Some(&sector),tol)?;
