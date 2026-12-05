@@ -17,7 +17,9 @@ use std::sync::Arc;
 use crate::util::space::{add,distance,dot,norm,normalised,scale,segment_distance,sub};
 
 mod editor;
+mod shell;
 pub use editor::Editor;
+pub use shell::{Lump,Shell};
 
 /// A point of the boundary, and the tolerance it was built to (#735 A3): the farthest any point
 /// merged into it stood, or any edge's curve ends from it (`Editor::measure_tolerances`); 0 for a
@@ -500,7 +502,14 @@ const OPEN: &str = "not closed: ";
 /// whatever faces lie on them, so every Boolean the solid goes through lays it with no search for
 /// it and hands it on with its result.
 #[derive(Clone,Debug,Default)]
-pub struct Brep { vertices: Vec<Vertex>,edges: Vec<Edge>,faces: Vec<Face>,given: Vec<Given> }
+pub struct Brep {
+    vertices: Vec<Vertex>,
+    edges: Vec<Edge>,
+    faces: Vec<Face>,
+    given: Vec<Given>,
+    shells: Vec<Shell>,
+    lumps: Vec<Lump>,
+}
 
 impl Brep {
     /// Start building a new [`Brep`] with an [`Editor`].
@@ -515,6 +524,12 @@ impl Brep {
     pub fn faces(&self) -> &[Face] { &self.faces }
     /// The surface meetings known by construction on this boundary.
     pub fn given(&self) -> &[Given] { &self.given }
+    /// The certified shells of this boundary (empty when not certified, e.g. for an open sheet).
+    pub fn shells(&self) -> &[Shell] { &self.shells }
+    /// The certified solid lumps of this boundary (empty when not certified).
+    pub fn lumps(&self) -> &[Lump] { &self.lumps }
+    /// The faces' connected components by shared edges, numbered in order of their first faces.
+    pub fn connected_shells(&self) -> Vec<Vec<usize>> { shell::connected_shells(self) }
     /// Update each face's name in place without altering topology or geometry.
     pub fn rename_faces(&mut self,mut f: impl FnMut(usize,&mut String)) {
         for (i,face) in self.faces.iter_mut().enumerate() { f(i,&mut face.name); }
@@ -535,7 +550,7 @@ impl Brep {
             for c in f.loops.iter_mut().flatten() { c.edge = edge_at[c.edge as usize]; }
             f
         }).collect();
-        Brep {vertices,edges,faces,given:Vec::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new()}
     }
     /// A boundary holding only the faces matching `keep`, compacted to the edges and vertices they
     /// use (keeping any known meetings).
@@ -800,7 +815,7 @@ impl Brep {
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
         let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| vertex_at[v as usize]),..e}).collect();
         for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = edge_at[c.edge as usize]; }
-        Brep {vertices,edges,faces:self.faces,given:self.given}
+        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each

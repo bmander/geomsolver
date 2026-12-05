@@ -6,7 +6,7 @@ use crate::geom::{Surface,Uv,V};
 use crate::util::space::{distance,norm};
 use crate::KernelError;
 use std::collections::BTreeMap;
-use super::{give_all,pole_at,reverse_loop,Brep,Coedge,Edge,EdgeCurve,Face,Given,Pcurve,Vertex};
+use super::{give_all,pole_at,reverse_loop,shell,Brep,Coedge,Edge,EdgeCurve,Face,Given,Lump,Pcurve,Shell,Vertex};
 
 /// A mutable builder/editor for a [`Brep`].
 ///
@@ -320,6 +320,7 @@ impl Editor {
 
     /// Add a face, validating all coedge edge indices and updating edge use counts.
     pub fn face(&mut self,face: Face) -> usize {
+        self.clear_shells();
         self.add_loops_counts(&face.loops);
         self.b.faces.push(face);
         self.b.faces.len()-1
@@ -327,6 +328,7 @@ impl Editor {
 
     /// Replace face `fi` wholesale, updating edge use counts.
     pub fn set_face(&mut self,fi: usize,face: Face) {
+        self.clear_shells();
         let old = std::mem::replace(&mut self.b.faces[fi],face);
         self.sub_loops_counts(&old.loops);
         let loops_ref: Vec<(u32,bool)> = self.b.faces[fi].loops.iter().flatten().map(|c| (c.edge,c.reversed)).collect();
@@ -340,6 +342,7 @@ impl Editor {
 
     /// Replace all faces wholesale, validating coedge edge indices and recomputing edge use counts.
     pub fn replace_faces(&mut self,faces: Vec<Face>) {
+        self.clear_shells();
         let ne = self.b.edges.len();
         for c in faces.iter().flat_map(|f| f.loops.iter().flatten()) {
             assert!((c.edge as usize) < ne,"coedge edge {} out of range ({ne})",c.edge);
@@ -355,6 +358,7 @@ impl Editor {
 
     /// Replace face `fi`'s loops, updating edge use counts.
     pub fn set_face_loops(&mut self,fi: usize,loops: Vec<Vec<Coedge>>) {
+        self.clear_shells();
         let old = std::mem::replace(&mut self.b.faces[fi].loops,loops);
         self.sub_loops_counts(&old);
         let refs: Vec<(u32,bool)> = self.b.faces[fi].loops.iter().flatten().map(|c| (c.edge,c.reversed)).collect();
@@ -378,6 +382,7 @@ impl Editor {
 
     /// Flip face `fi`'s orientation: negate `reversed` and reverse all its loops, updating counts.
     pub fn flip_face(&mut self,fi: usize) {
+        self.clear_shells();
         let f = &mut self.b.faces[fi];
         f.reversed = !f.reversed;
         for l in &mut f.loops {
@@ -391,6 +396,7 @@ impl Editor {
 
     /// Reverse face `fi`'s loops without toggling `reversed` (e.g. winding a sheet's outer loop).
     pub fn reverse_face_loops(&mut self,fi: usize) {
+        self.clear_shells();
         for l in &mut self.b.faces[fi].loops {
             for c in l.iter() {
                 let u = &mut self.use_counts[c.edge as usize];
@@ -407,6 +413,7 @@ impl Editor {
 
     /// Replace one coedge of face `fi`, loop `li`, position `ci`, updating edge use counts.
     pub fn replace_coedge(&mut self,fi: usize,li: usize,ci: usize,co: Coedge) {
+        self.clear_shells();
         let ne = self.b.edges.len();
         assert!((co.edge as usize) < ne,"coedge edge {} out of range ({ne})",co.edge);
         let old = std::mem::replace(&mut self.b.faces[fi].loops[li][ci],co);
@@ -420,6 +427,7 @@ impl Editor {
     /// Mutate coedges across all faces (e.g. updating pcurves or remapping edges), then refresh
     /// edge use counts and verify every coedge edge index stays in bounds.
     pub fn map_coedges(&mut self,mut f: impl FnMut(usize,usize,usize,&mut Coedge)) {
+        self.clear_shells();
         for (fi,face) in self.b.faces.iter_mut().enumerate() {
             for (li,lp) in face.loops.iter_mut().enumerate() {
                 for (ci,co) in lp.iter_mut().enumerate() {
@@ -436,6 +444,7 @@ impl Editor {
 
     /// Remove coedges from every loop for which `keep(fi, li, ci, c)` is false, updating counts.
     pub fn retain_coedges(&mut self,mut keep: impl FnMut(usize,usize,usize,&Coedge) -> bool) {
+        self.clear_shells();
         for (fi,face) in self.b.faces.iter_mut().enumerate() {
             for (li,lp) in face.loops.iter_mut().enumerate() {
                 let mut ci = 0;
@@ -447,6 +456,7 @@ impl Editor {
 
     /// Keep only faces matching `keep(fi, face)`, updating edge use counts.
     pub fn retain_faces(&mut self,mut keep: impl FnMut(usize,&Face) -> bool) {
+        self.clear_shells();
         let mut i = 0;
         self.b.faces.retain(|f| { let k = keep(i,f); i += 1; k });
         self.recount();
@@ -454,6 +464,7 @@ impl Editor {
 
     /// Truncate the face list to `len`, updating edge use counts.
     pub fn truncate_faces(&mut self,len: usize) {
+        self.clear_shells();
         self.b.faces.truncate(len);
         self.recount();
     }
@@ -461,14 +472,42 @@ impl Editor {
     /// Remove and return the last face, updating edge use counts.
     pub fn pop_face(&mut self) -> Option<Face> {
         let f = self.b.faces.pop()?;
+        self.clear_shells();
         self.sub_loops_counts(&f.loops);
         Some(f)
     }
 
+    // ---- Shells and lumps -----------------------------------------------------------------------
+
+    /// Record certified shells and lumps on the boundary, asserting that they partition all faces
+    /// and nest outward outer shells with inward voids consistently.
+    pub fn set_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
+        shell::verify_shells(&self.b,&shells,&lumps);
+        self.b.shells = shells;
+        self.b.lumps = lumps;
+    }
+
+    /// Certify that the boundary is a single outward connected shell (one lump, no voids).
+    pub fn certify_single_shell(&mut self) {
+        assert!(!self.b.faces.is_empty(),"cannot certify shells on an empty boundary");
+        let cs = shell::connected_shells(&self.b);
+        assert_eq!(cs.len(),1,"expected a single connected shell, found {}",cs.len());
+        self.b.shells = vec![Shell {faces:(0..self.b.faces.len()).collect(),outward:true}];
+        self.b.lumps = vec![Lump {outer:0,voids:Vec::new()}];
+    }
+
+    /// Clear certified shells and lumps (called automatically on structural edits).
+    pub fn clear_shells(&mut self) {
+        self.b.shells.clear();
+        self.b.lumps.clear();
+    }
+
     // ---- Whole-boundary operations --------------------------------------------------------------
 
-    /// Append `other`'s vertices, edges, faces, and known meetings (sharing nothing).
+    /// Append `other`'s vertices, edges, faces, and known meetings (sharing nothing). Clears any
+    /// certified shell nesting since the combined shells have not been checked against each other.
     pub fn join(&mut self,other: &Brep) {
+        self.clear_shells();
         let (nv,ne) = (self.b.vertices.len() as u32,self.b.edges.len() as u32);
         self.b.vertices.extend(other.vertices.iter().copied());
         self.b.edges.extend(other.edges.iter().cloned().map(|mut e| { e.v = e.v.map(|v| v+nv); e }));
@@ -591,6 +630,6 @@ impl Editor {
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v,tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new()}
     }
 }

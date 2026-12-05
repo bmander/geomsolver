@@ -1014,24 +1014,31 @@ fn ended(mut o: Out) -> String {
 #[derive(Clone,Debug,PartialEq)]
 pub struct Lump { pub outer: Vec<usize>,pub voids: Vec<Vec<usize>> }
 
-/// **The lumps a `Brep` is written as** (#993 stage 2). ISO 10303-42 holds a `closed_shell` to be
-/// a connected face set (its faces, edges and vertices together connected), a
+/// **The lumps a `Brep` is written as** (#993 stage 2, #1081). ISO 10303-42 holds a `closed_shell`
+/// to be a connected face set (its faces, edges and vertices together connected), a
 /// `manifold_solid_brep` to be bounded by one outer closed shell, and a void to be an inner
 /// shell of a `brep_with_voids`, disjoint from the others and inside its outer shell: so a
 /// `Brep` of several shells (its faces' components by the edges they share) is not one closed
-/// shell. Its shells are nested as a reader judges them (`step_read::sound::nesting`: each facing
-/// out, a lump, or in, a void; a void inside a lump), each lump written as one solid with its voids
-/// — the voids each the void nearest inside it — and the lumps in the order of their first faces.
-/// A `Brep` of one shell is one lump whatever it faces (nothing is decided that a reader does not
-/// decide itself). Refused, never written as one shell, where its shells nest as no solid's do.
+/// shell. Where `b` already carries certified shells and lumps (`Brep::lumps`), they are read
+/// directly; otherwise its shells are nested by `query::nesting` (each facing out, a lump, or in,
+/// a void; a void inside a lump), each lump written as one solid with its voids — the voids each
+/// the void nearest inside it — and the lumps in the order of their first faces. A `Brep` of one
+/// shell is one lump whatever it faces. Refused, never written as one shell, where its shells nest
+/// as no solid's do.
 pub fn lumps(b: &Brep) -> Result<Vec<Lump>,KernelError> {
+    if !b.lumps().is_empty() {
+        return Ok(b.lumps().iter().map(|l| Lump {
+            outer:b.shells()[l.outer].faces.clone(),
+            voids:l.voids.iter().map(|&v| b.shells()[v].faces.clone()).collect(),
+        }).collect())
+    }
     let ne = b.edges().len();
     if let Some(fi) = b.faces().iter().position(|f| f.loops.iter().flatten().any(|c| c.edge as usize >= ne)) {
         return Err(KernelError::failed(format!("face {fi} uses no edge of the solid")))
     }
-    let shells = super::step_read::sound::shells_of(b);
+    let shells = b.connected_shells();
     if shells.len() <= 1 { return Ok(vec![Lump {outer:(0..b.faces().len()).collect(),voids:Vec::new()}]) }
-    let n = super::step_read::sound::nesting(b,shells).map_err(|u| KernelError::from(u).saying(|m| format!("its shells nest as no solid's do: {m}")))?;
+    let n = super::query::nesting(b,shells).map_err(|u| KernelError::from(u).saying(|m| format!("its shells nest as no solid's do: {m}")))?;
     Ok((0..n.shells.len()).filter(|&x| n.outward[x]).map(|x| Lump {outer:n.shells[x].clone(),
         voids:(0..n.shells.len()).filter(|&y| !n.outward[y] && n.about[y] == Some(x)).map(|y| n.shells[y].clone()).collect()}).collect())
 }

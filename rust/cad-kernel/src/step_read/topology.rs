@@ -1927,10 +1927,20 @@ impl Prepared {
     /// uncertainty and a thousandth of the solid's size.
     fn far(&self) -> f64 { (100.*self.uncertainty).max(1e-3*self.size) }
 
-    /// The faces `built` finished and judged sound or not (`sound`).
+    /// The faces `built` finished and judged sound or not (`sound`), recording certified shells
+    /// and lumps on the boundary when sound.
     fn judge(&self,built: Vec<Built>) -> Judged {
-        let given = self.finish(built)?;
-        let verdict = super::sound::sound(&given.brep,&given.context);
+        let mut given = self.finish(built)?;
+        let verdict = match super::sound::sound_nesting(&given.brep,&given.context) {
+            Ok(n) => {
+                let (shells,lumps) = n.into_shells_lumps();
+                let mut ed = given.brep.edit();
+                ed.set_shells(shells,lumps);
+                given.brep = ed.finish();
+                Ok(())
+            }
+            Err(u) => Err(u),
+        };
         Ok((given,verdict))
     }
 

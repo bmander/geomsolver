@@ -326,7 +326,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
     // the faceted kernel and `against` read them
     b.face(Face {surface:cap(h0),reversed:true,loops:bottom_loops,name:"far".into()});
     b.face(Face {surface:cap(h1),reversed:false,loops:top_loops,name:"near".into()});
-    Ok(b.finish())
+    Ok(super::query::certify_shells(b.finish()))
 }
 
 /// What names a drafted prism's section at its parting plane while its halves are built: gone once
@@ -373,7 +373,7 @@ pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelEr
         let k = s.faces().len();
         s.set_face_name(k-2,if *a == h0 { "far".into() } else { PARTING.into() });
         s.set_face_name(k-1,if *b == h1 { "near".into() } else { PARTING.into() });
-        Ok(s.finish())
+        Ok(super::query::certify_shells(s.finish()))
     };
     let (lo,hi) = (section(h0)?,section(h1)?);
     if !(h0 < 0. && h1 > 0.) { return piece(&lo,&hi) }
@@ -480,6 +480,7 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
             if (s.loop_area(&face,&l) > 0.) == below { l = reverse_loop(l); }
             s.face(Face {loops:vec![l],..face});
         }
+        s.certify_single_shell();
         Ok(s.finish())
     };
     if !(h0 < 0. && h1 > 0.) { return piece(h0,h1) }
@@ -963,7 +964,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
         let fx = turn.vector(x);
         b.face(Face {surface:Surface::Plane(Frame::new(origin,cross(fx,z),fx)),reversed:true,loops:cap1,name:"end".into()});
     }
-    Ok(b.finish())
+    Ok(super::query::certify_shells(b.finish()))
 }
 
 /// **The tube a ball sweeps** (#238): the ball of radius `r` about `c` carried by the screw about the
@@ -1325,7 +1326,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
     let end_cap = cap(end.origin,unit(end.normal),carry.dir(forward,1.),end_loops,"end",b.as_brep());
     b.face(start_cap);
     b.face(end_cap);
-    Ok(b.finish())
+    Ok(super::query::certify_shells(b.finish()))
 }
 
 /// The analytic face joining a start edge to its end edge along the line `e`, where there is one
@@ -1514,7 +1515,7 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
     let cap = |at: f64| Surface::Plane(Frame {o:add(plane.o,scale(n,at)),..plane});
     b.face(Face {surface:cap(h[0]),reversed:true,loops:bottom_loops,name:"far".into()});
     b.face(Face {surface:cap(h[1]),reversed:false,loops:top_loops,name:"near".into()});
-    Ok(b.finish())
+    Ok(super::query::certify_shells(b.finish()))
 }
 
 /// A sheet: the whole of a B-spline surface as one face, bounded by its four boundary curves

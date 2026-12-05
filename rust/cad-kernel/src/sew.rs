@@ -61,7 +61,8 @@ pub fn sewn(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
             middle(b.as_brep(),i),e.tol())))
     }
     orient(&mut b,tol)?;
-    b.finish_checked(tol)
+    let b = b.finish_checked(tol)?;
+    Ok(crate::query::certify_shells(b))
 }
 
 /// **Open sheets sewn where their boundaries are one curve** (`sewn`'s rules but the last): the

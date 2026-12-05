@@ -369,7 +369,7 @@ pub fn glued(a: &Brep,b: &Brep,tol: f64) -> Option<Brep> {
         }
         out.face(f);
     }
-    Some(out.finish())
+    Some(super::query::certify_shells(out.finish()))
 }
 
 /// **Faces on one plane meeting edge to edge made one** (a `glued` node's feet, `solid::grown`):
@@ -450,7 +450,7 @@ pub(crate) fn planes_joined(b: &Brep,tol: f64) -> Result<Brep,KernelError> {
         out.set_face_loops(host,loops);
     }
     out.retain_faces(|i,_| !gone[i]);
-    Ok(out.finish())
+    Ok(super::query::certify_shells(out.finish()))
 }
 
 /// `s`'s edges cut at the points listed against each (on its curve, within its stretch; those
@@ -734,7 +734,7 @@ fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,origin: &[(usize,usiz
     outer_first(&mut result,&parted);
     // a loop through a pole of its surface, a meeting arriving there, closed along it (#797)
     result.close_poles();
-    result.finish()
+    super::query::certify_shells(result.finish())
 }
 
 /// **A selection's meetings taken back out of its result where they part nothing** (#735): an edge
@@ -1024,7 +1024,7 @@ pub(crate) fn selection_by(complex: &Complex,keep: &dyn Fn(usize) -> bool,origin
     outer_first(&mut out,&parted);
     // a loop through a pole, a pole edge cut where a meeting reaches it, closed along it (#797)
     out.close_poles();
-    Ok(rejoined(out.finish()))
+    Ok(super::query::certify_shells(rejoined(out.finish())))
 }
 
 /// **Edges a healed meeting cut, whole again** (#847): where two edges are pieces of one curve,
