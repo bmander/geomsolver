@@ -148,9 +148,8 @@ impl Exact {
     }
     fn names(&self) -> Vec<Surface> {
         // a face by its own name, the primitive the recipe's build keys it under left out
-        self.located.b.faces.iter().enumerate().map(|(i,f)| {
-            let own = crate::brep::recipe::named_parts(&f.name);
-            let name = if own.1.is_empty() { own.0 } else { own.1 };
+        self.located.b.faces().iter().enumerate().map(|(i,f)| {
+            let name = f.name.own();
             Surface {generated:false,name:if name.is_empty() { format!("{} {i}",f.surface.kind()) } else { name.to_string() }}
         }).collect()
     }
@@ -161,7 +160,7 @@ impl Exact {
         let q = p.map(|x| x*self.mm);
         let mut best: Option<(f64,usize,V,V)> = None;
         let mut keep = |d: f64,face: usize,foot: V,normal: V| if best.is_none_or(|b| d < b.0) { best = Some((d,face,foot,normal)) };
-        for (fi,f) in b.faces.iter().enumerate() {
+        for (fi,f) in b.faces().iter().enumerate() {
             let uv = f.surface.inverse(q);
             let foot = f.surface.point(uv);
             if self.located.face_place(fi,foot) == Place::Out { continue }
@@ -169,12 +168,12 @@ impl Exact {
             let n = if f.reversed { scale(n,-1.) } else { n };
             keep(distance(q,foot),fi,foot,n);
         }
-        for (ei,e) in b.edges.iter().enumerate() {
+        for (ei,e) in b.edges().iter().enumerate() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
             let mut t = c.inverse(q);
             if let Some(period) = c.period() { while t < e.t[0] { t += period; } }
             let foot = c.point(t.clamp(e.t[0],e.t[1]));
-            let Some(face) = b.faces.iter().position(|f| f.loops.iter().flatten().any(|u| u.edge as usize == ei)) else { continue };
+            let Some(face) = b.faces().iter().position(|f| f.loops.iter().flatten().any(|u| u.edge.index() == ei)) else { continue };
             let d = distance(q,foot);
             keep(d,face,foot,crate::space::normalised(sub(q,foot)).unwrap_or([0.;3]));
         }

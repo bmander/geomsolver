@@ -255,13 +255,13 @@ fn brep_body_debug() {
     let root = (0..sk.solids.len()).find(|&i| sk.solids[i].name == solid).unwrap();
     let r = gcs_core::solid::cad::recipe(&sk,root).unwrap();
     let dump = |b: &Brep| {
-        for (i,f) in b.faces.iter().enumerate() {
+        for (i,f) in b.faces().iter().enumerate() {
             eprintln!("  face {i} {} rev {} `{}`: {:?}",f.surface.kind(),f.reversed,f.name,f.loops.iter().map(|l| l.iter()
                 .map(|c| format!("{}{}",if c.reversed { "-" } else { "+" },c.edge)).collect::<Vec<_>>()).collect::<Vec<_>>());
         }
-        for (i,e) in b.edges.iter().enumerate() {
+        for (i,e) in b.edges().iter().enumerate() {
             let kind = match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "pole" };
-            eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices[e.v[0] as usize].p,b.vertices[e.v[1] as usize].p);
+            eprintln!("  edge {i}: {kind} {:?} from {:?} to {:?}",e.t,b.vertices()[e.v[0].index()].p,b.vertices()[e.v[1].index()].p);
         }
     };
     // the solid meshed, timed, with any triangle of no area named
@@ -281,7 +281,7 @@ fn brep_body_debug() {
             Err(err) => {
                 eprintln!("NOT MESHED: {err}");
                 dump(solid);
-                for (i,f) in solid.faces.iter().enumerate() {
+                for (i,f) in solid.faces().iter().enumerate() {
                     eprintln!("  face {i} loops in parameters: {:?}",f.loops.iter().map(|l| l.iter().map(|c| solid.uv_ends(f,c)[0]).collect::<Vec<_>>()).collect::<Vec<_>>());
                 }
             }
@@ -360,9 +360,9 @@ fn brep_json_debug() {
     let path = std::env::var("BREP_JSON").unwrap();
     let started = std::time::Instant::now();
     let b = gcs_core::brep::json::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    eprintln!("read {} faces, {} edges, {} vertices ({:?})",b.faces.len(),b.edges.len(),b.vertices.len(),started.elapsed());
-    let worst = b.edges.iter().map(|e| e.tol).fold(0.,f64::max);
-    eprintln!("edge tolerances measured: worst {worst:e} mm, {} over 1e-5 mm",b.edges.iter().filter(|e| e.tol > 1e-5).count());
+    eprintln!("read {} faces, {} edges, {} vertices ({:?})",b.faces().len(),b.edges().len(),b.vertices().len(),started.elapsed());
+    let worst = b.edges().iter().map(|e| e.tol()).fold(0.,f64::max);
+    eprintln!("edge tolerances measured: worst {worst:e} mm, {} over 1e-5 mm",b.edges().iter().filter(|e| e.tol() > 1e-5).count());
     match b.check(1e-7) { Ok(()) => eprintln!("checked"), Err(e) => eprintln!("CHECK: {e}") }
     let started = std::time::Instant::now();
     eprintln!("volume {:.9} mm³ ({:?})",gcs_core::brep::props::volume(&b),started.elapsed());
@@ -371,39 +371,39 @@ fn brep_json_debug() {
         let o = gcs_core::brep::json::read(&std::fs::read_to_string(&other).unwrap()).unwrap();
         let (fa,fb) = (gcs_core::brep::props::fluxes(&b),gcs_core::brep::props::fluxes(&o));
         let at = |b: &gcs_core::brep::topo::Brep,f: usize| -> Vec<[f64;3]> {
-            b.faces[f].loops.iter().flatten().map(|c| { let e = &b.edges[c.edge as usize]; e.point((e.t[0]+e.t[1])/2.,&b.vertices) }).collect()
+            b.faces()[f].loops.iter().flatten().map(|c| { let e = &b.edges()[c.edge.index()]; e.point((e.t[0]+e.t[1])/2.,b.vertices()) }).collect()
         };
         let mut worst = Vec::new();
-        for i in 0..b.faces.len() {
+        for i in 0..b.faces().len() {
             let pi = at(&b,i);
-            let j = (0..o.faces.len()).min_by(|&j,&k| {
+            let j = (0..o.faces().len()).min_by(|&j,&k| {
                 let d = |j: usize| pi.iter().map(|p| at(&o,j).iter().map(|q| gcs_core::space::distance(*p,*q)).fold(f64::INFINITY,f64::min)).sum::<f64>();
                 d(j).total_cmp(&d(k))
             }).unwrap();
-            worst.push(((fa[i]-fb[j]).abs(),i,j,b.faces[i].surface.kind(),o.faces[j].surface.kind(),fa[i],fb[j],b.faces[i].reversed,o.faces[j].reversed));
+            worst.push(((fa[i]-fb[j]).abs(),i,j,b.faces()[i].surface.kind(),o.faces()[j].surface.kind(),fa[i],fb[j],b.faces()[i].reversed,o.faces()[j].reversed));
         }
         worst.sort_by(|a,b| b.0.total_cmp(&a.0));
         for w in worst.iter().take(12) { eprintln!("flux {w:?}"); }
     }
     if let Ok(n) = std::env::var("BREP_PATTERN") {
         // the sector turned into `n` copies about its sphere's axis
-        let f = b.faces.iter().find(|f| f.surface.kind() == "sphere").expect("a sphere gives the axis").surface.frame();
+        let f = b.faces().iter().find(|f| f.surface.kind() == "sphere").expect("a sphere gives the axis").surface.frame();
         let started = std::time::Instant::now();
         match gcs_core::brep::pattern::pattern(&b,f.o,f.z,n.parse().unwrap(),1e-4) {
             Err(e) => eprintln!("PATTERN: {e}"),
             Ok(p) => {
                 let w = &p.solid;
-                let kinds = w.faces.iter().fold(std::collections::BTreeMap::new(),|mut m,f| { *m.entry(f.surface.kind()).or_insert(0) += 1; m });
+                let kinds = w.faces().iter().fold(std::collections::BTreeMap::new(),|mut m,f| { *m.entry(f.surface.kind()).or_insert(0) += 1; m });
                 eprintln!("pattern: sides {:?}, step {:.6}°, vertices matched within {:e}; {} faces {kinds:?}, {} edges, {} vertices ({:?})",
-                    p.sides,p.step.to_degrees(),p.matched,w.faces.len(),w.edges.len(),w.vertices.len(),started.elapsed());
-                eprintln!("pattern: edges within {:e}",w.edges.iter().map(|e| e.tol).fold(0.,f64::max));
+                    p.sides,p.step.to_degrees(),p.matched,w.faces().len(),w.edges().len(),w.vertices().len(),started.elapsed());
+                eprintln!("pattern: edges within {:e}",w.edges().iter().map(|e| e.tol()).fold(0.,f64::max));
                 match w.check(1e-7) { Ok(()) => eprintln!("pattern: checked"),Err(e) => eprintln!("PATTERN CHECK: {e}") }
                 if std::env::var("PATTERN_FACE").is_ok() {
-                    let f = &w.faces[std::env::var("PATTERN_FACE").unwrap().parse::<usize>().unwrap()];
+                    let f = &w.faces()[std::env::var("PATTERN_FACE").unwrap().parse::<usize>().unwrap()];
                     eprintln!("face {} reversed {} loops {:?}",f.surface.kind(),f.reversed,f.loops.iter().map(|l| l.len()).collect::<Vec<_>>());
                     for c in f.loops.iter().flatten().take(14) {
-                        let e = &w.edges[c.edge as usize];
-                        let (a,z) = (c.pcurve.at(e.t[0],e,&f.surface,&w.vertices),c.pcurve.at(e.t[1],e,&f.surface,&w.vertices));
+                        let e = &w.edges()[c.edge.index()];
+                        let (a,z) = (c.pcurve.at(e.t[0],e,&f.surface,w.vertices()),c.pcurve.at(e.t[1],e,&f.surface,w.vertices()));
                         eprintln!("  edge {} rev {} v {:?} uv {:?} -> {:?}",c.edge,c.reversed,e.v,a,z);
                     }
                 }

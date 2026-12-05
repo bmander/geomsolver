@@ -91,17 +91,17 @@ fn a_reflection_is_occts_mirror() {
         let (v,w) = (gcs_core::brep::props::volume(&ours.brep),session.volume(mirrored).unwrap());
         assert!(((v-w)/w).abs() < 1e-9,"{word}: {v} against OCCT's {w}");
         let kinds = |b: &gcs_core::brep::topo::Brep| {
-            let mut k: Vec<&str> = b.faces.iter().map(|f| f.surface.kind()).collect();
+            let mut k: Vec<&str> = b.faces().iter().map(|f| f.surface.kind()).collect();
             k.sort();
             k
         };
         assert_eq!(kinds(&ours.brep),kinds(&theirs),"{word}");
         // every vertex of ours one of OCCT's, both in millimetres in the world
-        let ours_at: Vec<[f64;3]> = ours.brep.vertices.iter().map(|p| std::array::from_fn(|k| p.p[k]+ours.origin[k]*ours.mm)).collect();
+        let ours_at: Vec<[f64;3]> = ours.brep.vertices().iter().map(|p| std::array::from_fn(|k| p.p[k]+ours.origin[k]*ours.mm)).collect();
         for p in &ours_at {
-            let d = theirs.vertices.iter().map(|q| gcs_core::space::distance(*p,q.p)).fold(f64::INFINITY,f64::min);
+            let d = theirs.vertices().iter().map(|q| gcs_core::space::distance(*p,q.p)).fold(f64::INFINITY,f64::min);
             assert!(d < 1e-7,"{word}: {p:?} is {d} from OCCT's nearest vertex");
         }
-        assert_eq!(ours_at.len(),theirs.vertices.len(),"{word}");
+        assert_eq!(ours_at.len(),theirs.vertices().len(),"{word}");
     }
 }

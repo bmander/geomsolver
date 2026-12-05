@@ -31,7 +31,7 @@ impl BuiltField {
     /// An exact boundary as a field, or `None` where it has a face no foot is exact on.
     pub fn new(exact: &crate::solid::Exact) -> Option<Self> {
         let exact_feet = |f: &crate::brep::topo::Face| f.surface.nearest_foot();
-        if exact.brep.faces.is_empty() || !exact.brep.faces.iter().all(exact_feet) {
+        if exact.brep.faces().is_empty() || !exact.brep.faces().iter().all(exact_feet) {
             return None;
         }
         let faces = BodyFaces::of(exact.clone(), Vec::new());
@@ -46,7 +46,7 @@ impl BuiltField {
     /// The signed distance from the boundary (positive outside) and the face nearest.
     pub fn value_piece(&self, p: P3) -> (f64, usize) { self.faces.signed_distance(p) }
 
-    pub fn piece_count(&self) -> usize { self.faces.brep().0.faces.len() }
+    pub fn piece_count(&self) -> usize { self.faces.brep().0.faces().len() }
 
     /// Face `piece`'s whole surface's signed distance, positive away from the material.
     pub fn carrier(&self, p: P3, piece: usize) -> Option<f64> {

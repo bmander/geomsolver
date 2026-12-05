@@ -246,7 +246,7 @@ impl SetDistance {
         if let [t @ RegionTerm { shape: RegionShape::FaceSide { face }, hi: None, .. }] = terms {
             if t.cmp != Cmp::In && t.value(sk)? == (0.0, 0.0) {
                 let r = super::faces::reading(sk, &patch(face), read)?;
-                if r.faces.len() == r.body.brep().0.faces.len() && r.body.distance_slack().is_some() {
+                if r.faces.len() == r.body.brep().0.faces().len() && r.body.distance_slack().is_some() {
                     return Ok(SetDistance::Body { body: r.body.clone(), beyond: t.cmp == Cmp::Ge });
                 }
             }
@@ -567,7 +567,7 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
 fn closed_onto(r: &Reading, d: f64) -> Option<Vec<Cond>> {
     use crate::brep::geom::{Curve, Offset};
     let (b, mm, _) = r.body.brep();
-    let first = &b.faces[*r.faces.first()?];
+    let first = &b.faces()[*r.faces.first()?];
     // the side is the surface's signed distance, turned where the face is: within by `d` is the
     // surface's offset to `∓d` (in the boundary's millimetres)
     let level = if first.reversed { d } else { -d } * mm;

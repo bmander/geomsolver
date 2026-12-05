@@ -1147,7 +1147,7 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
                 fitted.faces = fitted.named(kind,face_name,None,false).at(Stage::Fit)?;
                 carry_out(name,&mut fitted,inside,near,tolerance.map_or(FIT_DISTANCE*unit,|t| t.fit()),say).at(Stage::Sheet)?;
                 (say.stage)(&format!("`{name}`: the sheet's faces, by the cutter's: {}",
-                    fitted.faces.faces.iter().map(|f| if f.name.is_empty() { "(unnamed)" } else { f.name.as_str() }).collect::<Vec<_>>().join(", ")));
+                    fitted.faces.faces().iter().map(|f| if f.name.is_empty() { "(unnamed)".to_string() } else { f.name.joined() }).collect::<Vec<_>>().join(", ")));
                 return Ok(fitted)
             }
             Err(refusal) => refused = Some(refusal),

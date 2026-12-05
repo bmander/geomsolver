@@ -164,7 +164,7 @@ fn unit(a: V) -> V {
 /// (paired by nearness: two caps may share a coordinate to the last bits, which an order would
 /// not).
 fn same_corners(e: &Elaborated, a: &str, b: &str) {
-    let corners = |name: &str| -> Vec<V> { brep(e, name).vertices.iter().map(|v| v.p).collect() };
+    let corners = |name: &str| -> Vec<V> { brep(e, name).vertices().iter().map(|v| v.p).collect() };
     let (pa, pb) = (corners(a), corners(b));
     assert_eq!(pa.len(), pb.len());
     for (from, to) in [(&pa, &pb), (&pb, &pa)] {
@@ -772,7 +772,7 @@ bar := solid({{ p | some s: p in Bar(route, std.z, lo: -1mm, hi: 2mm).f at s }})
     near(exact(&e, "tube"), 16.0 * PI * length, 1e-9, "the round tube");
     near(exact(&e, "square"), 4.0 * length, 1e-9, "the square tube");
     // the bar's end cap: g + du·u + dv·v with u = −x, v = −y
-    let cap: Vec<V> = brep(&e, "bar").vertices.iter().map(|v| v.p)
+    let cap: Vec<V> = brep(&e, "bar").vertices().iter().map(|v| v.p)
         .filter(|p| (p[2] - 40.0).abs() <= 1e-6).collect();
     assert_eq!(cap.len(), 4, "{cap:?}");
     for (du, dv) in [(-1.0, -1.0), (2.0, -1.0), (2.0, 1.0), (-1.0, 1.0)] {
@@ -1203,7 +1203,7 @@ disc := solid(std.solids.Prism(face(k), from: -10mm, to: 0))", place));
 
 /// The four corners of `b` nearest `at`: the corners of its cap there.
 fn cap(b: &gcs_core::brep::topo::Brep, at: V) -> Vec<V> {
-    let mut ps: Vec<V> = b.vertices.iter().map(|v| v.p).collect();
+    let mut ps: Vec<V> = b.vertices().iter().map(|v| v.p).collect();
     ps.sort_by(|p, q| dot(sub(*p, at), sub(*p, at)).total_cmp(&dot(sub(*q, at), sub(*q, at))));
     ps.truncate(4);
     ps

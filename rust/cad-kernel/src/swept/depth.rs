@@ -223,7 +223,7 @@ pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crat
     // read once for every pair of faces, by its place in `given` — each with whether it is on the
     // boundary, read the first time it is asked)
     let mut along: std::collections::BTreeMap<(usize,usize,usize),Vec<(V,Option<bool>)>> = std::collections::BTreeMap::new();
-    for fs in &ends[0].faces { for fe in &ends[1].faces {
+    for fs in ends[0].faces() { for fe in ends[1].faces() {
         // the corners: where the other pose's signed distance changes sign along a seam of either
         // face (a seam of the start pose's against the end pose, of the end pose's against the start)
         let mut corners: Vec<V> = Vec::new();

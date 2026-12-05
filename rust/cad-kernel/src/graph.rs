@@ -59,7 +59,7 @@ enum Kind {
 impl std::fmt::Debug for Kind {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Kind::Leaf(b) => write!(f,"Leaf({} faces)",b.faces.len()),
+            Kind::Leaf(b) => write!(f,"Leaf({} faces)",b.faces().len()),
             Kind::Primitive(what,_) => write!(f,"Primitive({what})"),
             Kind::Swept {roll,bar,tol,..} => write!(f,"Swept {{ roll: {roll:?}, bar: {bar:?}, tol: {tol} }}"),
             Kind::Combined {op,tol,..} => write!(f,"Combined {{ op: {op:?}, tol: {tol} }}"),
@@ -93,7 +93,7 @@ impl Solid {
     /// `swept`, the tool meshed for membership within `bar` (mm) rather than the door's own bar
     /// (`swept::door::bar`).
     pub fn swept_at(tool: &Solid,path: &Trajectory,roll: [f64;2],bar: Option<f64>,tol: f64) -> Result<Solid,Unbuilt> {
-        if tool.brep().is_some_and(|b| b.faces.is_empty()) { return Err(Unbuilt::failed("the tool has no face")) }
+        if tool.brep().is_some_and(|b| b.faces().is_empty()) { return Err(Unbuilt::failed("the tool has no face")) }
         if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::failed("the roll is not finite")) }
         if let Some(bar) = bar { if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::failed("the membership bar is not a length")) } }
         Ok(Solid::of(Kind::Swept {tool:tool.clone(),path:path.clone(),roll,bar,tol}))

@@ -188,7 +188,7 @@ pub fn trimmed(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],g
     let clock = crate::util::clock::Instant::now();
     let out = meter::within(&m,|| self::trim(tool,path,roll,candidates,given,bar,tol,trim));
     if meter::profiling() {
-        eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok((b,_)) => format!("trimmed, {} faces",b.faces.len()),Err(e) => format!("{e:?}") });
+        eprintln!("{}  took {:?}: {}",m.report(),clock.elapsed(),match &out { Ok((b,_)) => format!("trimmed, {} faces",b.faces().len()),Err(e) => format!("{e:?}") });
     }
     if let Some(o) = m.over() { return Err(meter::Stopped(o).into()) }
     let (b,mut report) = out?;
@@ -221,13 +221,13 @@ fn missing_across(out: &Brep,candidates: &[&Brep],read: &dyn Fn(&crate::topo::Fa
     let read_at = |face: (usize,usize),q: V,kept: bool| readings.iter().filter(|r| r.0 == face && r.2.is_some() == kept)
         .map(|r| r.1).min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap_or(q);
     for (e,u) in uses.iter().enumerate().filter(|(_,u)| u.len() == 1) {
-        let edge = &out.edges[e];
+        let edge = &out.edges()[e];
         let crate::topo::EdgeCurve::Curve(c) = &edge.curve else { continue };
         let t = 0.5*(edge.t[0]+edge.t[1]);
         let (m,along) = (c.point(t),c.tangent(t));
         for (k,cand) in candidates.iter().enumerate() {
-            for (i,f) in cand.faces.iter().enumerate() {
-                if f.surface.implicit(m).abs() > ON_CURVE*tol.max(edge.tol) { continue }
+            for (i,f) in cand.faces().iter().enumerate() {
+                if f.surface.implicit(m).abs() > ON_CURVE*tol.max(edge.tol()) { continue }
                 let Some(across) = normalised(cross(f.surface.gradient(m),along)) else { continue };
                 for side in [-1.,1.] {
                     let q = f.surface.point(f.surface.inverse(add(m,scale(across,side*ACROSS*hair))));
@@ -236,14 +236,14 @@ fn missing_across(out: &Brep,candidates: &[&Brep],read: &dyn Fn(&crate::topo::Fa
                     // the face kept beside the edge, read alone, holds a point of a candidate face
                     // tangent to it along the edge — the full turn's start torus, its rim the
                     // tube's, read as the tube's kept piece, and the refusal named the torus)
-                    let on_kept = out.faces.iter().enumerate().any(|(j,g)| g.surface == f.surface && kept.face_holds(j,q));
+                    let on_kept = out.faces().iter().enumerate().any(|(j,g)| g.surface == f.surface && kept.face_holds(j,q));
                     if debug() && on_kept && matches!(read(f,q),Some(None)) {
                         // (the kept face's loops: where its piece is bounded)
-                        let kf = &out.faces[u[0].0];
+                        let kf = &out[u[0].face];
                         for (li,l) in kf.loops.iter().enumerate() { for c in l {
-                            let e = &out.edges[c.edge as usize];
-                            eprintln!("trim: the kept face {} loop {li}: edge {} ({}) from {:?} to {:?}, used {}",u[0].0,c.edge,e.curve.kind(),
-                                out.vertices[e.v[0] as usize].p,out.vertices[e.v[1] as usize].p,uses[c.edge as usize].len());
+                            let e = &out[c.edge];
+                            eprintln!("trim: the kept face {} loop {li}: edge {} ({}) from {:?} to {:?}, used {}",u[0].face,c.edge,e.curve.kind(),
+                                out[e.v[0]].p,out[e.v[1]].p,uses[c.edge.index()].len());
                         } }
                     }
                     match read(f,q) {
@@ -286,7 +286,7 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
     -> Result<usize,KernelError> {
     const WALK: usize = 64;
     let (k,i) = w.face;
-    let s = &candidates[k].faces[i].surface;
+    let s = &candidates[k].faces()[i].surface;
     let [a,b] = w.at;
     if distance(a,b) <= hair { return Ok(0) }
     // (the two points' parameters on the face's own branch of its surface: read from its parameters,
@@ -304,7 +304,7 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
     let mut gave = 0;
     let mut missed = None;
     for (k2,c) in candidates.iter().enumerate() {
-        for (g,face) in c.faces.iter().enumerate() {
+        for (g,face) in c.faces().iter().enumerate() {
             if (k2,g) == (k,i) || !crate::boolean::overlap(&boxes[k2][g],&(lo,hi),4.*tol) { continue }
             let sg = &face.surface;
             if alike(sg,s,tol) {
@@ -371,7 +371,7 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
     }
     match missed {
         Some((k2,g,x)) if gave == 0 => Err(KernelError::failed(format!("{}; there face ({k2}, {g}), a {}, crosses it at {x:?}: the two were met by search, \
-            which missed that",w.said,candidates[k2].faces[g].surface.kind()))),
+            which missed that",w.said,candidates[k2].faces()[g].surface.kind()))),
         _ => Ok(gave),
     }
 }
@@ -400,7 +400,7 @@ fn crossed_by_itself(walk: &[V],s: &crate::geom::Surface,located: &crate::query:
 /// boundary somewhere (`bounding`), met where their boxes come within `pad` (#942 F2).
 fn pair_given(g: &Given,candidates: &[&Brep],bounding: &BTreeSet<(usize,usize)>,boxes: &[Vec<(V,V)>],
     pairs: &mut BTreeSet<([usize;2],[usize;2])>,pad: f64,tol: f64) {
-    let bearing = |s: &crate::geom::Surface| -> Vec<(usize,usize)> { candidates.iter().enumerate().flat_map(|(k,c)| c.faces.iter().enumerate()
+    let bearing = |s: &crate::geom::Surface| -> Vec<(usize,usize)> { candidates.iter().enumerate().flat_map(|(k,c)| c.faces().iter().enumerate()
         .filter(|(_,f)| alike(&f.surface,s,tol)).map(move |(f,_)| (k,f))).collect() };
     let (x,y) = (bearing(&g.surfaces[0]),bearing(&g.surfaces[1]));
     for &(k,f) in &x { for &(b,h) in &y {
@@ -437,7 +437,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);
     if crate::timing() { eprintln!("trim: the tool meshed for membership: {} triangles, sag {:.2e}",solid.triangles(),solid.sag) }
-    let mut report = Report {faces:candidates.iter().map(|c| c.faces.len()).sum(),..Report::default()};
+    let mut report = Report {faces:candidates.iter().map(|c| c.faces().len()).sum(),..Report::default()};
     // (the reach: a ball reaches it where it comes within its radius of the box; a point is past it
     // farther than the tolerance outside)
     let own = trim.reach.map(|reach| (reach,reach.bounds()));
@@ -463,7 +463,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         };
         let sag = mesh.sag;
         if crate::timing() { let (lo,hi) = cand.bounds(); eprintln!("trim: candidate {k}: {} faces ({}), from {lo:.1?} to {hi:.1?}, {} triangles, sag {sag:.3}",
-            cand.faces.len(),cand.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>().join(" "),mesh.tris.len()) }
+            cand.faces().len(),cand.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>().join(" "),mesh.tris.len()) }
         // (a triangle clear of the reach, by more than the sag, holds no ball within it: not zoned)
         let tris: Vec<(usize,[V;3])> = mesh.tris.iter().zip(&mesh.of).map(|(t,&f)| (f as usize,t.map(|i| mesh.pts[i as usize])))
             .filter(|(_,t)| reaches(crate::geom::hull(*t),sag))
@@ -503,11 +503,11 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     }
     let boxes: Vec<Vec<([f64;3],[f64;3])>> = candidates.iter().map(|c| {
         let located = crate::query::Located::new(c,tol);
-        (0..c.faces.len()).map(|f| located.face_box(f)).collect()
+        (0..c.faces().len()).map(|f| located.face_box(f)).collect()
     }).collect();
     if let Some(b) = boxed {
-        for g in 0..candidates[b].faces.len() {
-            for (k,c) in candidates.iter().enumerate().filter(|&(k,_)| k != b) { for f in 0..c.faces.len() {
+        for g in 0..candidates[b].faces().len() {
+            for (k,c) in candidates.iter().enumerate().filter(|&(k,_)| k != b) { for f in 0..c.faces().len() {
                 if crate::boolean::overlap(&boxes[k][f],&boxes[b][g],pad) { pairs.insert(([k,f],[b,g])); }
             } }
         }
@@ -522,7 +522,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     report.paired = pairs.len();
     if debug() {
         for (a,b) in &pairs {
-            let kind = |x: [usize;2]| candidates[x[0]].faces[x[1]].surface.kind();
+            let kind = |x: [usize;2]| candidates[x[0]].faces()[x[1]].surface.kind();
             eprintln!("trim: paired {a:?} ({}) with {b:?} ({})",kind(*a),kind(*b));
         }
     }
@@ -547,7 +547,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // of a piece saw, and each piece's face, the point it settled at and its verdict there: what
     // the trim completes a missing meeting from, #942 F2)
     let index: BTreeMap<usize,(usize,usize)> = candidates.iter().enumerate()
-        .flat_map(|(k,c)| c.faces.iter().enumerate().map(move |(i,f)| (f as *const crate::topo::Face as usize,(k,i)))).collect();
+        .flat_map(|(k,c)| c.faces().iter().enumerate().map(move |(i,f)| (f as *const crate::topo::Face as usize,(k,i)))).collect();
     let of = |f: &crate::topo::Face| index.get(&(f as *const crate::topo::Face as usize)).copied();
     let witnesses: std::sync::Mutex<Vec<Witness>> = std::sync::Mutex::new(Vec::new());
     let readings: std::sync::Mutex<Vec<((usize,usize),V,Option<bool>)>> = std::sync::Mutex::new(Vec::new());
@@ -564,7 +564,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         // as a boundary and kept)
         if let Ok(Some(_)) = swept.beyond(p,ON_CURVE*tol) {
             if debug() {
-                let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces.iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
+                let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces().iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
                 eprintln!("trim: a piece of a {} ({of:?}) at {p:?}: proved off the boundary",f.surface.kind())
             }
             return Ok(None)
@@ -588,7 +588,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             // (the end the instant membership was stuck at is nearer, the piece lying on the tool's
             // surface posed there: the end that holds it, #942 F6)
             let held = |e: usize| (at-roll[e]).abs() <= (at-roll[1-e]).abs();
-            let end = (0..2).find(|&e| held(e) && posed[e].faces.iter().any(|g| crate::ssi::same(&f.surface,&g.surface,tol)));
+            let end = (0..2).find(|&e| held(e) && posed[e].faces().iter().any(|g| crate::ssi::same(&f.surface,&g.surface,tol)));
             if let Some(e) = end {
                 // (the way the tool's point at `p` moves as the roll runs on into it, read off the
                 // motion's own velocity there, #942 F6: its part along the normal is nought where
@@ -601,7 +601,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             }
         }
         if debug() {
-            let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces.iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
+            let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces().iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
             eprintln!("trim: a piece of a {} ({of:?}) at {p:?}, normal {n:?}: ahead {ahead:?}, behind {behind:?}",f.surface.kind())
         }
         let (Ok(ahead),Ok(behind)) = (ahead,behind) else { return Err("its sides unsettled") };
@@ -616,7 +616,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     let sided = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,KernelError> {
         read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         let mut first = None;
-        let own = boxed.is_some_and(|b| candidates[b].faces.iter().any(|g| std::ptr::eq(g,f)));
+        let own = boxed.is_some_and(|b| candidates[b].faces().iter().any(|g| std::ptr::eq(g,f)));
         let mut settled: Option<(V,Option<bool>)> = None;
         let mut confirmed = 0;
         for p in points.take(8) {
@@ -710,19 +710,19 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         report.completed += gave;
     };
     report.pieces = [kept.into_inner(),read.into_inner()];
-    if crate::timing() { eprintln!("trim: {} of {} pieces kept, {} faces, in {:?}",report.pieces[0],report.pieces[1],out.faces.len(),clock.elapsed()) }
+    if crate::timing() { eprintln!("trim: {} of {} pieces kept, {} faces, in {:?}",report.pieces[0],report.pieces[1],out.faces().len(),clock.elapsed()) }
     if debug() {
         let flux = crate::props::fluxes(&out);
-        eprintln!("trim: built {} faces, volume {:.6}",out.faces.len(),flux.iter().sum::<f64>()/3.);
+        eprintln!("trim: built {} faces, volume {:.6}",out.faces().len(),flux.iter().sum::<f64>()/3.);
         for (i,x) in flux.iter().enumerate() {
             if x.is_finite() { continue }
-            let f = &out.faces[i];
+            let f = &out.faces()[i];
             eprintln!("trim:   face {i} ({}): flux {x}, {} loops",f.surface.kind(),f.loops.len());
             for c in f.loops.iter().flatten() {
-                let e = &out.edges[c.edge as usize];
-                let ends = [c.pcurve.at(e.t[0],e,&f.surface,&out.vertices),c.pcurve.at(e.t[1],e,&f.surface,&out.vertices)];
+                let e = &out.edges()[c.edge.index()];
+                let ends = [c.pcurve.at(e.t[0],e,&f.surface,out.vertices()),c.pcurve.at(e.t[1],e,&f.surface,out.vertices())];
                 let kind = match &e.curve { crate::topo::EdgeCurve::Curve(cv) => cv.kind(),_ => "degenerate" };
-                eprintln!("trim:     edge {} ({kind}) over {:?}, reversed {}, from {:?} to {:?}, ends in its face {:?}",c.edge,e.t,c.reversed,out.vertices[e.v[0] as usize].p,out.vertices[e.v[1] as usize].p,ends);
+                eprintln!("trim:     edge {} ({kind}) over {:?}, reversed {}, from {:?} to {:?}, ends in its face {:?}",c.edge,e.t,c.reversed,out.vertices()[e.v[0].index()].p,out.vertices()[e.v[1].index()].p,ends);
             }
         }
     }
@@ -754,35 +754,35 @@ fn narrate_open(out: &Brep,tol: f64) {
         let uses = out.uses();
         for (e,u) in uses.iter().enumerate() {
             if u.len() == 2 { continue }
-            let edge = &out.edges[e];
-            let ends = edge.v.map(|v| out.vertices[v as usize].p);
+            let edge = &out.edges()[e];
+            let ends = edge.v.map(|v| out.vertices()[v.index()].p);
             let kind = match &edge.curve { crate::topo::EdgeCurve::Curve(c) => c.kind(),_ => "degenerate" };
-            eprintln!("trim: edge {e} ({kind}) from {:.4?} to {:.4?} through {:.6?} used by {:?}",ends[0],ends[1],edge.point(0.5*(edge.t[0]+edge.t[1]),&out.vertices),
-                u.iter().map(|&(f,_,_)| (f,out.faces[f].surface.kind())).collect::<Vec<_>>());
+            eprintln!("trim: edge {e} ({kind}) from {:.4?} to {:.4?} through {:.6?} used by {:?}",ends[0],ends[1],edge.point(0.5*(edge.t[0]+edge.t[1]),out.vertices()),
+                u.iter().map(|x| (x.face,out[x.face].surface.kind())).collect::<Vec<_>>());
             // (and any other edge running along it: a meeting laid twice, each copy used once)
-            let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&out.vertices);
-            for (g,other) in out.edges.iter().enumerate() {
+            let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),out.vertices());
+            for (g,other) in out.edges().iter().enumerate() {
                 if g == e { continue }
                 let crate::topo::EdgeCurve::Curve(c) = &other.curve else { continue };
-                let near = (0..=64).map(|k| crate::util::space::distance(other.point(other.t[0]+(other.t[1]-other.t[0])*k as f64/64.,&out.vertices),mid)).fold(f64::INFINITY,f64::min);
-                if near <= 1e-3 { eprintln!("trim:   beside it, edge {g} ({}) {near:.2e} off, used by {:?}",c.kind(),uses[g].iter().map(|&(f,_,_)| f).collect::<Vec<_>>()) }
+                let near = (0..=64).map(|k| crate::util::space::distance(other.point(other.t[0]+(other.t[1]-other.t[0])*k as f64/64.,out.vertices()),mid)).fold(f64::INFINITY,f64::min);
+                if near <= 1e-3 { eprintln!("trim:   beside it, edge {g} ({}) {near:.2e} off, used by {:?}",c.kind(),uses[g].iter().map(|x| x.face).collect::<Vec<_>>()) }
             }
         }
         }
     {
-            for (fi,f) in out.faces.iter().enumerate().filter(|(_,f)| f.loops.len() > 1) {
+            for (fi,f) in out.faces().iter().enumerate().filter(|(_,f)| f.loops.len() > 1) {
                 for (li,l) in f.loops.iter().enumerate() {
-                    let ends: Vec<_> = l.iter().map(|c| { let e = &out.edges[c.edge as usize]; let kind = e.curve.kind();
-                        (c.edge,kind,c.pcurve.at(e.t[0],e,&f.surface,&out.vertices),c.pcurve.at(e.t[1],e,&f.surface,&out.vertices),c.reversed) }).collect();
+                    let ends: Vec<_> = l.iter().map(|c| { let e = &out.edges()[c.edge.index()]; let kind = e.curve.kind();
+                        (c.edge,kind,c.pcurve.at(e.t[0],e,&f.surface,out.vertices()),c.pcurve.at(e.t[1],e,&f.surface,out.vertices()),c.reversed) }).collect();
                     eprintln!("trim: face {fi} ({}) loop {li}: {ends:?}",f.surface.kind());
                 }
             }
-            for (fi,f) in out.faces.iter().enumerate() {
+            for (fi,f) in out.faces().iter().enumerate() {
                 for c in f.loops.iter().flatten() {
-                    let e = &out.edges[c.edge as usize];
+                    let e = &out.edges()[c.edge.index()];
                     let crate::topo::EdgeCurve::Curve(cv) = &e.curve else { continue };
-                    let off = (0..=64).map(|k| { let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,&out.vertices); (f.surface.implicit(p).abs(),k) }).max_by(|x,y| x.0.total_cmp(&y.0)).unwrap();
-                    if off.0 > 0.5*tol { eprintln!("trim: face {fi} ({}) edge {} ({}) over {:?} from {:?} to {:?}: {:.2e} off the face at {}/64",f.surface.kind(),c.edge,cv.kind(),e.t,out.vertices[e.v[0] as usize].p,out.vertices[e.v[1] as usize].p,off.0,off.1) }
+                    let off = (0..=64).map(|k| { let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,out.vertices()); (f.surface.implicit(p).abs(),k) }).max_by(|x,y| x.0.total_cmp(&y.0)).unwrap();
+                    if off.0 > 0.5*tol { eprintln!("trim: face {fi} ({}) edge {} ({}) over {:?} from {:?} to {:?}: {:.2e} off the face at {}/64",f.surface.kind(),c.edge,cv.kind(),e.t,out.vertices()[e.v[0].index()].p,out.vertices()[e.v[1].index()].p,off.0,off.1) }
                 }
             }
             }
@@ -828,9 +828,7 @@ pub fn screwed_segment(screw: &crate::trajectory::Screw,p: V,q: V,roll: [f64;2])
 /// **The faces of `solid` that `keep` keeps, as a sheet** (E1's hand-entered candidates): a
 /// cylinder's side without its ends, the one face a candidate is.
 pub fn sheet_of(solid: &Brep,keep: &dyn Fn(&crate::topo::Face) -> bool) -> Brep {
-    let mut b = solid.clone();
-    b.faces.retain(|f| keep(f));
-    b.compacted()
+    solid.filter_faces(|_,f| keep(f))
 }
 
 /// `SOLVENT_TRIM_DEBUG` is set: each piece's reading is narrated.
@@ -845,7 +843,7 @@ fn debug() -> bool { std::env::var_os("SOLVENT_TRIM_DEBUG").is_some() }
 pub fn planes_past(tool: &Brep,margin: f64) -> Result<Vec<Brep>,Unbuilt> {
     let located = crate::query::Located::new(tool,0.);
     let mut out = Vec::new();
-    for (fi,f) in tool.faces.iter().enumerate() {
+    for (fi,f) in tool.faces().iter().enumerate() {
         let crate::geom::Surface::Plane(frame) = &f.surface else {
             return Err(Unbuilt::Curved {at:f.surface.point([0.,0.])})
         };
@@ -856,12 +854,12 @@ pub fn planes_past(tool: &Brep,margin: f64) -> Result<Vec<Brep>,Unbuilt> {
         let half = 0.5*distance(lo,hi)+margin;
         let slab = crate::build::prism(&crate::build::square(o,n,half),0.,1.)?;
         // the slab's face in the plane, turned to face as `f` does
-        let mut sheet = sheet_of(&slab,&|g| g.surface.implicit(o).abs() <= 1e-9*(1.+half) && matches!(g.surface,crate::geom::Surface::Plane(_)));
-        for g in &mut sheet.faces {
-            let m = g.outward(o).unwrap_or(n);
-            if crate::util::space::dot(m,n) < 0. { *g = crate::complex::faced(g,true) }
+        let mut ed = sheet_of(&slab,&|g| g.surface.implicit(o).abs() <= 1e-9*(1.+half) && matches!(g.surface,crate::geom::Surface::Plane(_))).edit();
+        for fi in 0..ed.faces().len() {
+            let m = ed.faces()[fi].outward(o).unwrap_or(n);
+            if crate::util::space::dot(m,n) < 0. { ed.flip_face(crate::topo::FaceId::new(fi)); }
         }
-        out.push(sheet);
+        out.push(ed.finish());
     }
     Ok(out)
 }

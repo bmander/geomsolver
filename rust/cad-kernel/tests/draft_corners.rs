@@ -112,13 +112,13 @@ fn holds(what: &str,b: &Brep,want: f64,names: &[&str]) -> usize {
     assert!((got-want).abs() <= 1e-9*want.abs(), "{what}: the volume {got} against {want} ({:e})",(got-want)/want);
     b.check(1e-7*b.size()).unwrap_or_else(|e| panic!("{what}: {e:?}"));
     for n in names {
-        assert!(b.faces.iter().any(|f| f.name == *n), "{what}: no face `{n}` in {:?}",b.faces.iter().map(|f| &f.name).collect::<Vec<_>>());
+        assert!(b.faces().iter().any(|f| f.name == *n), "{what}: no face `{n}` in {:?}",b.faces().iter().map(|f| &f.name).collect::<Vec<_>>());
     }
     let mut conics = 0;
-    for (ei,e) in b.edges.iter().enumerate() {
+    for (ei,e) in b.edges().iter().enumerate() {
         let EdgeCurve::Curve(c @ Curve::BSpline(_)) = &e.curve else { continue };
         conics += 1;
-        let faces: Vec<&Surface> = b.faces.iter().filter(|f| f.loops.iter().flatten().any(|u| u.edge as usize == ei))
+        let faces: Vec<&Surface> = b.faces().iter().filter(|f| f.loops.iter().flatten().any(|u| u.edge.index() == ei))
             .map(|f| &f.surface).collect();
         assert_eq!(faces.len(),2,"{what}: a corner edge on {} faces",faces.len());
         for k in 0..=16 {

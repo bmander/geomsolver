@@ -164,9 +164,9 @@ fn entities(given: &[Given]) -> [usize; 3] {
 /// An edge's length, by the chord of `CHORDS` pieces of its parameter (a degenerate edge's 0).
 fn length(b: &Brep,e: usize) -> f64 {
     const CHORDS: usize = 32;
-    let edge = &b.edges[e];
+    let edge = &b.edges()[e];
     if matches!(edge.curve,EdgeCurve::Degenerate) { return 0. }
-    let at = |k: usize| edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/CHORDS as f64,&b.vertices);
+    let at = |k: usize| edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/CHORDS as f64,b.vertices());
     (0..CHORDS).map(|k| { let (p,q) = (at(k),at(k+1)); ((p[0]-q[0]).powi(2)+(p[1]-q[1]).powi(2)+(p[2]-q[2]).powi(2)).sqrt() }).sum()
 }
 
@@ -179,9 +179,9 @@ fn length(b: &Brep,e: usize) -> f64 {
 /// +1.044e-6 measured, `t·C/(3V)` +1.044e-6).
 fn closure(solids: &[&Brep]) -> ([f64; 3],f64) {
     const CHORDS: usize = 8;
-    let pts: Vec<[f64; 3]> = solids.iter().flat_map(|b| b.vertices.iter().map(|v| v.p).chain(b.edges.iter()
+    let pts: Vec<[f64; 3]> = solids.iter().flat_map(|b| b.vertices().iter().map(|v| v.p).chain(b.edges().iter()
         .filter(|e| !matches!(e.curve,EdgeCurve::Degenerate))
-        .flat_map(move |e| (0..=CHORDS).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/CHORDS as f64,&b.vertices)))))
+        .flat_map(move |e| (0..=CHORDS).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/CHORDS as f64,b.vertices())))))
         .collect();
     if pts.is_empty() { return ([0.; 3],0.) }
     let lo: [f64; 3] = std::array::from_fn(|k| pts.iter().map(|p| p[k]).fold(f64::INFINITY,f64::min));
@@ -199,12 +199,12 @@ fn closure(solids: &[&Brep]) -> ([f64; 3],f64) {
 fn faces_of(given: &[Given]) -> Vec<Face> {
     given.iter().flat_map(|g| {
         let b = &g.brep;
-        let lengths: Vec<f64> = (0..b.edges.len()).map(|e| length(b,e)).collect();
+        let lengths: Vec<f64> = (0..b.edges().len()).map(|e| length(b,e)).collect();
         let u = g.context.uncertainty.unwrap_or(0.);
-        b.faces.iter().enumerate().map(move |(k,f)| Face {entity: g.faces.get(k).copied().unwrap_or(0),
+        b.faces().iter().enumerate().map(move |(k,f)| Face {entity: g.faces.get(k).copied().unwrap_or(0),
             kind: f.surface.kind(),area: area(b,f),
-            slack: f.loops.iter().flatten().map(|c| b.edges[c.edge as usize].tol.max(u)*lengths[c.edge as usize]).sum(),
-            measured: f.loops.iter().flatten().map(|c| b.edges[c.edge as usize].tol*lengths[c.edge as usize]).sum()})
+            slack: f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol().max(u)*lengths[c.edge.index()]).sum(),
+            measured: f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol()*lengths[c.edge.index()]).sum()})
             .collect::<Vec<_>>()
     }).collect()
 }

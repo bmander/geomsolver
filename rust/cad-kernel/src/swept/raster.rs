@@ -47,10 +47,10 @@ impl Mill {
     /// the sphere's face the half below the centre (its tip on it, its top not), and the solid's
     /// volume the half ball's and the shank's, `2πr³/3 + πr²h`, to `1e-9` of it.
     pub(crate) fn read(tool: &Brep,tol: f64) -> Option<Mill> {
-        if tool.faces.len() != 3 { return None }
-        let (ks,c,r) = tool.faces.iter().enumerate().find_map(|(k,f)| match f.surface { Surface::Sphere(sf,r) => Some((k,sf.o,r.abs())),_ => None })?;
-        let (cf,rc) = tool.faces.iter().find_map(|f| match f.surface { Surface::Cylinder(cf,rc) => Some((cf,rc.abs())),_ => None })?;
-        let pf = tool.faces.iter().find_map(|f| match f.surface { Surface::Plane(pf) => Some(pf),_ => None })?;
+        if tool.faces().len() != 3 { return None }
+        let (ks,c,r) = tool.faces().iter().enumerate().find_map(|(k,f)| match f.surface { Surface::Sphere(sf,r) => Some((k,sf.o,r.abs())),_ => None })?;
+        let (cf,rc) = tool.faces().iter().find_map(|f| match f.surface { Surface::Cylinder(cf,rc) => Some((cf,rc.abs())),_ => None })?;
+        let pf = tool.faces().iter().find_map(|f| match f.surface { Surface::Plane(pf) => Some(pf),_ => None })?;
         let eps = 1e-9*(1.+r);
         let along = unit(cf.z);
         let off = sub(c,cf.o);
@@ -87,7 +87,7 @@ fn straightened(cs: &[V],eps: f64) -> Vec<V> {
 /// The faces of `b` whose surfaces `which` takes, alone with the edges and vertices they use
 /// (`offset::sheet_of`).
 fn faces_of(b: &Brep,which: impl Fn(&Surface) -> bool) -> Result<Brep,KernelError> {
-    let faces: Vec<usize> = (0..b.faces.len()).filter(|&k| which(&b.faces[k].surface)).collect();
+    let faces: Vec<usize> = (0..b.faces().len()).filter(|&k| which(&b.faces()[k].surface)).collect();
     if faces.is_empty() { return Err(KernelError::failed("a run's piece came out with no face on its surface")) }
     crate::offset::sheet_of(b,&faces)
 }

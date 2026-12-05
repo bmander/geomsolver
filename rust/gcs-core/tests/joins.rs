@@ -38,8 +38,8 @@ const TETRAHEDRON: &str = "unit mm\nuse std\nuse std.sets\nuse std.rounds\n\
 fn a_tetrahedron_is_the_join_of_two_of_its_edges() {
     let e = solved(TETRAHEDRON);
     let x = exact(&e, "tetrahedron");
-    assert_eq!(x.brep.faces.len(), 4);
-    assert!(x.brep.faces.iter().all(|f| matches!(f.surface, Surface::Plane(_))));
+    assert_eq!(x.brep.faces().len(), 4);
+    assert!(x.brep.faces().iter().all(|f| matches!(f.surface, Surface::Plane(_))));
     close("volume", volume(&x.brep), 72.0);
     close("area", crate::brep::total_area(&x.brep), 72.0 * 3f64.sqrt());
     // its field: its inradius below nothing at its middle, nothing on a face and at a corner
@@ -71,7 +71,7 @@ const LOFT: &str = "unit mm\nuse std\nuse std.sets\n\
 fn a_square_to_octagon_transition_is_a_join_of_joins() {
     let e = solved(LOFT);
     let x = exact(&e, "loft");
-    assert_eq!(x.brep.faces.len(), 10);
+    assert_eq!(x.brep.faces().len(), 10);
     close("volume", volume(&x.brep), 33760.0);
     close("area", crate::brep::total_area(&x.brep), 2256.0 + 624.0 * 26f64.sqrt() + 160.0 * 22f64.sqrt());
 }
@@ -89,7 +89,7 @@ fn a_pyramid_is_the_join_of_its_apex_and_its_base() {
         pyramid := solid({ p | some q in base: p in std.sets.Segment(apex, q) })\n";
     let e = solved(src);
     let x = exact(&e, "pyramid");
-    assert_eq!(x.brep.faces.len(), 5);
+    assert_eq!(x.brep.faces().len(), 5);
     close("volume", volume(&x.brep), 20.0 * 12.0 * 12.0 / 3.0);
 }
 
@@ -170,7 +170,7 @@ fn a_joins_field_is_measured() {
         let started = std::time::Instant::now();
         let x = e.sketch.exact_solid(s).unwrap();
         eprintln!("{name}: made in {made:?}; {:.3} µs a point ({inside} of {n} inside); built in {:?}, {} faces",
-            read.as_secs_f64() * 1e6 / n as f64, started.elapsed(), x.brep.faces.len());
+            read.as_secs_f64() * 1e6 / n as f64, started.elapsed(), x.brep.faces().len());
     }
 }
 
@@ -208,7 +208,7 @@ fn the_join_is_a_word_that_makes_other_polytopes() {
     for (name, faces, v) in [("octahedron", 8, 4000.0 / 3.0), ("kite", 5, 200.0 * 10.0 / 3.0), ("prismatoid", 10, 12.0 / 6.0 * (200.0 + 64.0 + 4.0 * 146.0)),
                              ("prism", 5, 40.0 * 10.0)] {
         let x = exact(&e, name);
-        assert_eq!(x.brep.faces.len(), faces, "{name}");
+        assert_eq!(x.brep.faces().len(), faces, "{name}");
         close(name, volume(&x.brep), v);
     }
 }
@@ -238,7 +238,7 @@ const SOLIDS: &str = "unit mm\nuse std\nuse std.sets\nuse std.solids\nin std.top
 fn a_join_of_a_convex_solid_is_its_corners_hull() {
     let e = solved(SOLIDS);
     let x = exact(&e, "house");
-    assert_eq!(x.brep.faces.len(), 9);
+    assert_eq!(x.brep.faces().len(), 9);
     close("house", volume(&x.brep), 20.0 * 12.0 * 6.0 + 20.0 * 12.0 * 8.0 / 3.0);
     let (a, b, c, r) = (20.0, 12.0, 6.0, 2.0);
     let steiner = a * b * c + 2.0 * (a * b + b * c + c * a) * r + PI * r * r * (a + b + c) + 4.0 / 3.0 * PI * r.powi(3);
@@ -293,7 +293,7 @@ fn the_librarys_joins_are_their_closed_forms() {
         let src = gcs_core::examples::source(key).unwrap_or_else(|| panic!("{key} has no source"));
         let e = solved(src);
         let x = exact(&e, name);
-        assert_eq!(x.brep.faces.len(), faces, "{key}: {name}");
+        assert_eq!(x.brep.faces().len(), faces, "{key}: {name}");
         close(name, volume(&x.brep), v);
     }
     // the pyramid follows its dimensions

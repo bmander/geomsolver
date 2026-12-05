@@ -79,7 +79,7 @@ fn construction(sk: &Sketch, face: &FaceRef, t: &RegionTerm)
     }
     let mut read = Vec::new();
     let reading = super::faces::reading(sk, face, &mut read)?;
-    if reading.faces.len() != reading.body.brep().0.faces.len() {
+    if reading.faces.len() != reading.body.brep().0.faces().len() {
         return Err("within reach of only some of a body's faces is read by the field".to_string());
     }
     let body = face.solid as usize;

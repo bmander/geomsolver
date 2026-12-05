@@ -129,8 +129,8 @@ fn by_columns(b: &Brep,f: &Face,what: What,lo: Uv,hi: Uv) -> Option<f64> {
     // each use, its curve in the parameters read at points along its edge (in the loop's order)
     const N: usize = 256;
     let uses: Vec<(&Pcurve,&super::topo::Edge,Vec<(f64,Uv)>)> = f.loops.iter().flatten().map(|c| {
-        let e = &b.edges[c.edge as usize];
-        let mut pts: Vec<(f64,Uv)> = (0..=N).map(|k| { let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/N as f64; (t,c.pcurve.at(t,e,s,&b.vertices)) }).collect();
+        let e = &b.edges()[c.edge.index()];
+        let mut pts: Vec<(f64,Uv)> = (0..=N).map(|k| { let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/N as f64; (t,c.pcurve.at(t,e,s,b.vertices())) }).collect();
         if c.reversed { pts.reverse() }
         (&c.pcurve,e,pts)
     }).collect();
@@ -143,8 +143,8 @@ fn by_columns(b: &Brep,f: &Face,what: What,lo: Uv,hi: Uv) -> Option<f64> {
                 if (p[0] < u) == (q[0] < u) { continue }
                 let below = p[0] < u;
                 let (x,y) = crate::util::roots::bisect(t0,t1,|x,y| 0.5*(x+y),|x,y| { let m = 0.5*(x+y); m != x && m != y },
-                    |m| (pc.at(m,e,s,&b.vertices)[0] < u) == below);
-                vs.push(pc.at(0.5*(x+y),e,s,&b.vertices)[1]);
+                    |m| (pc.at(m,e,s,b.vertices())[0] < u) == below);
+                vs.push(pc.at(0.5*(x+y),e,s,b.vertices())[1]);
             }
         }
         vs.sort_by(f64::total_cmp);
@@ -874,23 +874,23 @@ fn spindle(a: f64,r: f64,x: f64) -> f64 {
 /// of itself off, #993).
 pub fn volume(b: &Brep) -> f64 {
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
-    for v in &b.vertices { for k in 0..3 { lo[k] = lo[k].min(v.p[k]); hi[k] = hi[k].max(v.p[k]); } }
+    for v in b.vertices() { for k in 0..3 { lo[k] = lo[k].min(v.p[k]); hi[k] = hi[k].max(v.p[k]); } }
     let c: V = std::array::from_fn(|k| 0.5*(lo[k]+hi[k]));
     let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
-    if b.vertices.is_empty() || !(norm(c) > 10.*size) { return fluxes(b).iter().sum::<f64>()/3. }
+    if b.vertices().is_empty() || !(norm(c) > 10.*size) { return fluxes(b).iter().sum::<f64>()/3. }
     let moved = b.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:c.map(|x| -x)});
     fluxes(&moved).iter().sum::<f64>()/3.
 }
 
 /// Each face's flux `∬ X·n dA` out of the solid, side by side.
 pub fn fluxes(b: &Brep) -> Vec<f64> {
-    crate::util::par::indices(b.faces.len(),|fi| terms(b,fi).iter().flatten().map(|t| t.0+t.1).sum())
+    crate::util::par::indices(b.faces().len(),|fi| terms(b,fi).iter().flatten().map(|t| t.0+t.1).sum())
 }
 
 /// A face's flux term by term: for each use of each loop, its line integral and the closing
 /// segment from its end to the next use's start (what a reading of the face can be compared by);
 /// a swept sheet's face across its fold, read by columns (`by_columns`), one term.
-pub fn terms(b: &Brep,fi: usize) -> Vec<Vec<(f64,f64)>> { integrated(b,&b.faces[fi],What::Flux) }
+pub fn terms(b: &Brep,fi: usize) -> Vec<Vec<(f64,f64)>> { integrated(b,&b.faces()[fi],What::Flux) }
 
 /// A face's area, `∬ |S_u × S_v| du dv` over its domain, read off its loops as its flux is — so a
 /// face on another surface over the same boundary can be held to it (`family::lower`). The face
@@ -920,8 +920,8 @@ pub fn moments(b: &Brep,c: V,h: f64,want: [bool;10]) -> [f64;10] {
         &|x| { let t = t(x); [h*t[0]*t[1]*t[2],0.,0.] },
     ];
     std::array::from_fn(|k| if !want[k] { 0. } else {
-        crate::util::par::indices(b.faces.len(),|fi| {
-            integrated(b,&b.faces[fi],What::Field(fields[k])).iter().flatten().map(|t| t.0+t.1).sum::<f64>()
+        crate::util::par::indices(b.faces().len(),|fi| {
+            integrated(b,&b.faces()[fi],What::Field(fields[k])).iter().flatten().map(|t| t.0+t.1).sum::<f64>()
         }).iter().sum()
     })
 }
@@ -1137,11 +1137,11 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
         let mut stretches: Vec<(usize,f64,usize,bool)> = Vec::new();
         // each use's ends, and where its curve arrives a hair in from them (`integrated`'s)
         let ends: Vec<[Uv;4]> = l.iter().map(|c| {
-            let e = &b.edges[c.edge as usize];
-            let (a,z) = (c.pcurve.at(e.t[0],e,s,&b.vertices),c.pcurve.at(e.t[1],e,s,&b.vertices));
+            let e = &b.edges()[c.edge.index()];
+            let (a,z) = (c.pcurve.at(e.t[0],e,s,b.vertices()),c.pcurve.at(e.t[1],e,s,b.vertices()));
             let inside = |t: f64,end: Uv,h: f64| {
                 if !matches!(c.pcurve,Pcurve::Inverse {..}) { return end }
-                let (q,d) = c.pcurve.at_and_derivative(t+h,e,s,&b.vertices);
+                let (q,d) = c.pcurve.at_and_derivative(t+h,e,s,b.vertices());
                 let step = (d[0]*h).dhypot(d[1]*h);
                 let gap = (q[0]-end[0]).dhypot(q[1]-end[1]);
                 if q.iter().all(|x| x.is_finite()) && gap.is_finite() && gap > 10.*step.max(1e-12*(1.+end[0].abs()+end[1].abs())) { q } else { end }
@@ -1151,15 +1151,15 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
             if c.reversed { [z,zi,ai,a] } else { [a,ai,zi,z] }
         }).collect();
         for (k,(c,uvs)) in l.iter().zip(uvs).enumerate() {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             // a pole's degenerate edge counts by its line in the face's parameters (`integrated`'s)
             if matches!(e.curve,EdgeCurve::Degenerate) && !matches!(c.pcurve,Pcurve::Line {..}) { row.push((0.,0.)); continue }
-            let at = |t: f64| c.pcurve.at(t,e,s,&b.vertices);
+            let at = |t: f64| c.pcurve.at(t,e,s,b.vertices());
             // a traced curve inverted onto the face: read across planes (#798), whole, from the
             // knot it starts by
             if let (EdgeCurve::Curve(Curve::Traced(tr)),&Pcurve::Inverse {a,b:z}) = (&e.curve,&c.pcurve) {
                 let i = cells.knot(ends[k][1][0]);
-                let line = along_trace(tr,e,[a,z],s,&b.vertices,&mut |[u,v],d| if d[1] == 0. { 0. } else { cells.g(i,u,v)*d[1] });
+                let line = along_trace(tr,e,[a,z],s,b.vertices(),&mut |[u,v],d| if d[1] == 0. { 0. } else { cells.g(i,u,v)*d[1] });
                 row.push((if c.reversed { -line } else { line },0.));
                 stretches.push((i,ends[k][2][1],k,false));
                 continue
@@ -1174,7 +1174,7 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
             if let Pcurve::Line {a,b:z} = c.pcurve {
                 let xs = knotted(a,z);
                 breaks.extend(xs[1..xs.len()-1].iter().map(|x| e.t[0]+x*span));
-            } else { breaks.extend(crossings(c,e,s,&b.vertices,uvs,what.absolute())) }
+            } else { breaks.extend(crossings(c,e,s,b.vertices(),uvs,what.absolute())) }
             breaks.sort_by(f64::total_cmp);
             breaks.dedup();
             let mut cuts = vec![e.t[0]];
@@ -1192,11 +1192,11 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
                 let mut integrand = |t: f64| {
                     let seed = last.filter(|&(t0,_,_)| t >= t0 && t-t0 <= span.abs()/8.)
                         .map(|(t0,uv,d)| [uv[0]+d[0]*(t-t0),uv[1]+d[1]*(t-t0)]);
-                    let (uv,d) = c.pcurve.at_and_derivative_from(t,e,s,&b.vertices,seed);
+                    let (uv,d) = c.pcurve.at_and_derivative_from(t,e,s,b.vertices(),seed);
                     last = Some((t,uv,d));
                     if d[1] == 0. { 0. } else { cells.g(i,uv[0],uv[1])*d[1] }
                 };
-                line += if whole { settled(w[0],w[1],pieces(span,periodic),floor(e.tol),&mut integrand) } else { checked(w[0],w[1],floor(e.tol),&mut integrand) };
+                line += if whole { settled(w[0],w[1],pieces(span,periodic),floor(e.tol()),&mut integrand) } else { checked(w[0],w[1],floor(e.tol()),&mut integrand) };
                 own.push((i,at(w[0])[1],at(w[1])[1]));
             }
             if c.reversed { own.reverse() }
@@ -1261,9 +1261,9 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // (each use's parameters at sixteenths of its span where `crossings` reads them, the
         // box their even ones, at eighths otherwise: the same parameters)
         let uvs: Vec<Vec<Vec<Uv>>> = f.loops.iter().map(|l| l.iter().map(|c| {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let n = if sixteenths(c,e,s) { 16 } else { 8 };
-            (0..=n).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/n as f64,e,s,&b.vertices)).collect()
+            (0..=n).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/n as f64,e,s,b.vertices())).collect()
         }).collect()).collect();
         for at in uvs.iter().flatten() {
             for &q in at.iter().step_by(if at.len() == 17 { 2 } else { 1 }) {
@@ -1290,7 +1290,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // — a sheet's row or column all but collapsed where the boundary reaches it too (one of
         // its derivatives a thousandth of the other's there: a fillet's net run into a corner),
         // where the parameter along it is read off its edges' feet as ill as at a pole
-        let collapsed = f.loops.iter().flatten().find_map(|c| match (&b.edges[c.edge as usize].curve,&c.pcurve) {
+        let collapsed = f.loops.iter().flatten().find_map(|c| match (&b.edges()[c.edge.index()].curve,&c.pcurve) {
             (EdgeCurve::Degenerate,&Pcurve::Line {a,b}) => (0..2).max_by(|&i,&j| (a[i]-b[i]).abs().total_cmp(&(a[j]-b[j]).abs())),
             _ => None,
         }).or_else(|| (0..2).filter(|&k| thin[k] < 1e-3).min_by(|&i,&j| thin[i].total_cmp(&thin[j])));
@@ -1364,7 +1364,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         for (l,uvs) in f.loops.iter().zip(&uvs) {
             let mut row: Vec<(f64,f64)> = Vec::new();
             for (c,uvs) in l.iter().zip(uvs) {
-                let e = &b.edges[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 // a pole's degenerate edge counts by its line in the face's parameters: along `u` (a
                 // sphere's, a cone's) nothing in dv but its du, along `v` (a spline's collapsed row,
                 // #993) its dv, `G` there the face's width up to it
@@ -1376,7 +1376,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 // a traced curve inverted onto the face: read across planes, a span of its points
                 // at a time (#798)
                 if let (EdgeCurve::Curve(Curve::Traced(tr)),&Pcurve::Inverse {a,b:z}) = (&e.curve,&c.pcurve) {
-                    let line = along_trace(tr,e,[a,z],s,&b.vertices,&mut value);
+                    let line = along_trace(tr,e,[a,z],s,b.vertices(),&mut value);
                     row.push((if c.reversed { -line } else { line },0.));
                     continue
                 }
@@ -1388,14 +1388,14 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 let mut integrand = |t: f64| {
                     let seed = last.filter(|&(t0,_,_)| t >= t0 && t-t0 <= span.abs()/8.)
                         .map(|(t0,uv,d)| [uv[0]+d[0]*(t-t0),uv[1]+d[1]*(t-t0)]);
-                    let (uv,d) = c.pcurve.at_and_derivative_from(t,e,s,&b.vertices,seed);
+                    let (uv,d) = c.pcurve.at_and_derivative_from(t,e,s,b.vertices(),seed);
                     last = Some((t,uv,d));
                     value(uv,d)
                 };
                 // where the edge's curve or its curve in the face's parameters may jump in a derivative
                 let mut breaks = if let EdgeCurve::Curve(c) = &e.curve { c.breaks(e.t) } else { vec![] };
                 if let Pcurve::Curve(p) = &c.pcurve { breaks.extend(p.breaks(e.t)); }
-                breaks.extend(crossings(c,e,s,&b.vertices,uvs,what.absolute()));
+                breaks.extend(crossings(c,e,s,b.vertices(),uvs,what.absolute()));
                 breaks.sort_by(f64::total_cmp);
                 breaks.dedup();
                 let line = if !breaks.is_empty() {
@@ -1408,9 +1408,9 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                     // it needed; a stretch ten do not read is settled)
                     // (settled a stretch at a time on a surface with a pole, where a curve passing near
                     // it sweeps half a turn of the collapsed parameter in a hair of a stretch)
-                    if near_pole { cuts.windows(2).map(|w| settled(w[0],w[1],1,floor(e.tol),&mut integrand)).sum() }
-                    else { cuts.windows(2).map(|w| checked(w[0],w[1],floor(e.tol),&mut integrand)).sum() }
-                } else { settled(e.t[0],e.t[1],pieces(span,periodic),floor(e.tol),&mut integrand) };
+                    if near_pole { cuts.windows(2).map(|w| settled(w[0],w[1],1,floor(e.tol()),&mut integrand)).sum() }
+                    else { cuts.windows(2).map(|w| checked(w[0],w[1],floor(e.tol()),&mut integrand)).sum() }
+                } else { settled(e.t[0],e.t[1],pieces(span,periodic),floor(e.tol()),&mut integrand) };
                 row.push((if c.reversed { -line } else { line },0.));
             }
             // the loop closed in the face's parameters, each use's end joined straight to the next's
@@ -1423,11 +1423,11 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
             // so the chord between the two is the face's boundary there (`sound`'s `Drawn::leap`
             // reads the region it closes)
             let ends: Vec<[Uv;4]> = l.iter().map(|c| {
-                let e = &b.edges[c.edge as usize];
-                let (a,z) = (c.pcurve.at(e.t[0],e,s,&b.vertices),c.pcurve.at(e.t[1],e,s,&b.vertices));
+                let e = &b.edges()[c.edge.index()];
+                let (a,z) = (c.pcurve.at(e.t[0],e,s,b.vertices()),c.pcurve.at(e.t[1],e,s,b.vertices()));
                 let inside = |t: f64,end: Uv,h: f64| {
                     if !matches!(c.pcurve,Pcurve::Inverse {..}) { return end }
-                    let (q,d) = c.pcurve.at_and_derivative(t+h,e,s,&b.vertices);
+                    let (q,d) = c.pcurve.at_and_derivative(t+h,e,s,b.vertices());
                     // (the curve a hair in where it stands farther from the end than its rate
                     // carries it there: a leap; else the end itself, so a smooth end adds nothing,
                     // not even rounding)
@@ -1471,8 +1471,8 @@ const ESTIMATED_INSIDE: usize = 1024;
 /// (each counted whole or not at all), `|g|` where each row crosses a loop times a cell; every
 /// other face is read exactly (`terms`), with no error.
 pub fn fluxes_bounded(b: &Brep) -> Vec<(f64,f64)> {
-    crate::util::par::indices(b.faces.len(),|fi| {
-        let f = &b.faces[fi];
+    crate::util::par::indices(b.faces().len(),|fi| {
+        let f = &b.faces()[fi];
         estimated(b,f).unwrap_or_else(|| (terms(b,fi).iter().flatten().map(|t| t.0+t.1).sum(),0.))
     })
 }
@@ -1488,8 +1488,8 @@ fn estimated(b: &Brep,f: &Face) -> Option<(f64,f64)> {
     for l in &f.loops {
         let mut ring: Vec<Uv> = Vec::new();
         for c in l {
-            let e = &b.edges[c.edge as usize];
-            let mut pts: Vec<Uv> = (0..=PER_USE).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/PER_USE as f64,e,s,&b.vertices)).collect();
+            let e = &b.edges()[c.edge.index()];
+            let mut pts: Vec<Uv> = (0..=PER_USE).map(|j| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/PER_USE as f64,e,s,b.vertices())).collect();
             if c.reversed { pts.reverse() }
             ring.extend(pts);
         }

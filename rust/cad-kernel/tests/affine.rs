@@ -169,23 +169,23 @@ fn a_kind_is_its_own_image_where_it_has_one() {
     let shear = &maps[0].1;
     let similar = &maps[3].1;
     let ball = sphere([0.;3],Z,1.).unwrap();
-    assert!(matches!(ball.mapped(similar).faces[0].surface,Surface::Sphere(_,r) if (r-2.).abs() <= 1e-12));
-    assert!(matches!(&ball.mapped(shear).faces[0].surface,Surface::Affine(m) if m.quadric.is_some()));
+    assert!(matches!(ball.mapped(similar).faces()[0].surface,Surface::Sphere(_,r) if (r-2.).abs() <= 1e-12));
+    assert!(matches!(&ball.mapped(shear).faces()[0].surface,Surface::Affine(m) if m.quadric.is_some()));
     let c = cone([0.;3],Z,1.5,0.5,2.).unwrap();
-    for f in &c.mapped(similar).faces { assert!(matches!(f.surface,Surface::Plane(_) | Surface::Cone(..)),"{}",f.surface.kind()); }
+    for f in c.mapped(similar).faces() { assert!(matches!(f.surface,Surface::Plane(_) | Surface::Cone(..)),"{}",f.surface.kind()); }
     let block = prism(&square([0.;3],Z,1.),0.,1.).unwrap().mapped(shear);
-    for f in &block.faces { assert!(matches!(f.surface,Surface::Plane(_))); }
-    for e in &block.edges { assert!(matches!(e.curve,EdgeCurve::Curve(Curve::Line {..}))); }
-    for e in &c.mapped(shear).edges {
+    for f in block.faces() { assert!(matches!(f.surface,Surface::Plane(_))); }
+    for e in block.edges() { assert!(matches!(e.curve,EdgeCurve::Curve(Curve::Line {..}))); }
+    for e in c.mapped(shear).edges() {
         assert!(matches!(e.curve,EdgeCurve::Curve(Curve::Ellipse(..) | Curve::Circle(..) | Curve::Line {..})),"an edge left wrapped");
     }
     // the identity is no map at all, and a rigid motion moves
     let turned = Affine::of_rigid(&Rigid::turn([0.;3],[1.,1.,0.],0.6));
-    assert!(matches!(ball.mapped(&turned).faces[0].surface,Surface::Sphere(..)));
-    assert!(matches!(ball.mapped(&Affine::IDENTITY).faces[0].surface,Surface::Sphere(..)));
+    assert!(matches!(ball.mapped(&turned).faces()[0].surface,Surface::Sphere(..)));
+    assert!(matches!(ball.mapped(&Affine::IDENTITY).faces()[0].surface,Surface::Sphere(..)));
     // and two maps of one ball are one ellipsoid where they agree
     let e = ball.mapped(shear);
     let again = ball.mapped(&shear.then(&Affine::IDENTITY));
-    assert!(cad_kernel::ssi::same(&e.faces[0].surface,&again.faces[0].surface,1e-9));
+    assert!(cad_kernel::ssi::same(&e.faces()[0].surface,&again.faces()[0].surface,1e-9));
     let _ = PI;
 }

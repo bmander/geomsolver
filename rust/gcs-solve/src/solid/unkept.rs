@@ -119,11 +119,11 @@ impl<'a> Reader<'a> {
         let own = &self.located[&u.0];
         // its vertices, each edge's middle, and a grid of three by three on each face, kept
         // where the face holds it
-        let edges = u.1.edges.iter().filter_map(|e| match &e.curve {
+        let edges = u.1.edges().iter().filter_map(|e| match &e.curve {
             crate::brep::topo::EdgeCurve::Curve(c) => Some(c.point((e.t[0] + e.t[1]) / 2.0)),
             _ => None,
         });
-        let faces = u.1.faces.iter().enumerate().flat_map(|(fi, f)| {
+        let faces = u.1.faces().iter().enumerate().flat_map(|(fi, f)| {
             let [[u0, u1], [v0, v1]] = crate::brep::boolean::face_parameters(u.1, fi);
             (1..4).flat_map(move |i| (1..4).map(move |j| (i, j))).filter_map(move |(i, j)| {
                 let at = |a: f64, b: f64, k: i32| a + (b - a) * k as f64 / 4.0;
@@ -132,7 +132,7 @@ impl<'a> Reader<'a> {
             })
         });
         let out = |t: &Term, p| self.located[&t.0].solid_place(p) == Place::Out;
-        u.1.vertices.iter().map(|v| v.p).chain(edges).chain(faces).any(|p| {
+        u.1.vertices().iter().map(|v| v.p).chain(edges).chain(faces).any(|p| {
             beside.iter().chain(near).all(|t| out(t, p))
                 && self.commons.iter().all(|k| self.located[&k.0].solid_place(p) == Place::In)
         })

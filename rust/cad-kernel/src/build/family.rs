@@ -18,7 +18,7 @@ use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,Uv,V};
-use crate::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use crate::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 use crate::family::*;
@@ -113,7 +113,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     let mid = (a+b)/2.;
     // the section's normal at the middle, the walls' frames' axis
     let section = unit(newell(&loop_points(&loops[0],mid)));
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // the bands between the creases, each wall's sheet over its pieces alone, and where they begin
     // and end
     let pieces = first.stations.spans.len();
@@ -132,16 +132,16 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     }).collect();
     let cuts: Vec<f64> = bands.iter().map(|b| b.span[0]).chain([b]).collect();
     // per loop, per end, the rims' edges (none where the loop vanished whole)
-    let mut rims: Vec<[Vec<(u32,bool)>;2]> = Vec::new();
+    let mut rims: Vec<[Vec<(EdgeId,bool)>;2]> = Vec::new();
     // each rail's edge, and the wall it is the start of
-    let mut all_rails: Vec<(u32,Arc<Sheet>)> = Vec::new();
+    let mut all_rails: Vec<(EdgeId,Arc<Sheet>)> = Vec::new();
     for (li,walls) in loops.iter().enumerate() {
         let m = walls.len();
         let closed = m == 1 && walls[0].sheet.closed;
         if (m == 1) != closed { return Err(KernelError::failed("a face family's loop of one edge must run round")) }
         // each cut's corners — the ends' and each crease's — those an edge vanished between at an
         // end joined in one vertex
-        let mut corner_ids: Vec<Vec<u32>> = Vec::with_capacity(cuts.len());
+        let mut corner_ids: Vec<Vec<VertexId>> = Vec::with_capacity(cuts.len());
         let mut vanished: Vec<Vec<bool>> = Vec::with_capacity(cuts.len());
         for (e,&s) in cuts.iter().enumerate() {
             let end = e == 0 || e+1 == cuts.len();
@@ -153,9 +153,9 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
                     for r in &mut root { if *r == y { *r = x; } }
                 }
             }
-            let mut ids = vec![u32::MAX;m];
+            let mut ids = vec![VertexId(u32::MAX);m];
             for k in 0..m {
-                if ids[root[k]] == u32::MAX {
+                if ids[root[k]] == VertexId(u32::MAX) {
                     let members: Vec<V> = (0..m).filter(|&j| root[j] == root[k]).map(|j| walls[j].sheet.rim(0.,s).0).collect();
                     let p = scale(members.iter().fold([0.;3],|acc,&q| add(acc,q)),1./members.len() as f64);
                     ids[root[k]] = out.vertex(p);
@@ -165,7 +165,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             corner_ids.push(ids);
         }
         // each corner's rail, a band at a time
-        let rails: Vec<Vec<u32>> = bands.iter().enumerate().map(|(bi,band)| (0..m).map(|k| {
+        let rails: Vec<Vec<EdgeId>> = bands.iter().enumerate().map(|(bi,band)| (0..m).map(|k| {
             let v = [corner_ids[bi][k],corner_ids[bi+1][k]];
             out.edge(EdgeCurve::Curve(Curve::Rail(band.walls[li][k].clone(),0.)),band.span,v)
         }).collect()).collect();
@@ -173,7 +173,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             all_rails.extend(rails[0].iter().zip(walls).map(|(&e,w)| (e,w.sheet.clone())));
         }
         // each edge's rim where a band begins and where the last ends, vanished only at the ends
-        let mut ends: Vec<Vec<(u32,bool)>> = Vec::with_capacity(cuts.len());
+        let mut ends: Vec<Vec<(EdgeId,bool)>> = Vec::with_capacity(cuts.len());
         for (e,&s) in cuts.iter().enumerate() {
             let band = &bands[e.min(bands.len()-1)];
             let mut rim = Vec::with_capacity(m);
@@ -210,10 +210,10 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
                 let outward = if li == 0 { cross(tangent,n_loop) } else { cross(n_loop,tangent) };
                 let surface = Surface::Family(Frame::about(w.sheet.rim(0.,a).0,section),sheet.clone());
                 let reversed = dot(surface.normal_raw([0.5,middle]),outward) < 0.;
-                let face = Face {surface,reversed,loops:vec![],name:w.name.clone()};
+                let face = Face {surface,reversed,loops:vec![],name:w.name.clone().into()};
                 let ccw = out.loop_area(&face,&l) > 0.;
                 if ccw == reversed { l = reverse_loop(l); }
-                out.faces.push(Face {loops:vec![l],..face});
+                out.face(Face {loops:vec![l],..face});
             }
         }
         // the caps' rims: the first cut's and the last's
@@ -246,7 +246,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             // the outer loop turns with the face's sense, its holes against it
             cap_loops.push(if (li == 0) != (ccw != reversed) { reverse_loop(l) } else { l });
         }
-        out.faces.push(Face {loops:cap_loops,..face});
+        out.face(Face {loops:cap_loops,..face});
     }
     // carried rigidly, the walls on what the first rim sweeps and the rails on what each corner
     // does — the whole solid exact, its every wall held to the general one — else wall by wall.
@@ -258,19 +258,19 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     if let Some(carry) = rigid {
         let mut exact = out.clone();
         for (k,sheet) in all_rails {
-            let e = &mut exact.edges[k as usize];
-            e.curve = EdgeCurve::Curve(Curve::Iso(swept(&sheet,carry),0.));
-            e.t = [0.,1.];
+            exact.set_edge_curve(k,EdgeCurve::Curve(Curve::Iso(swept(&sheet,carry),0.)));
+            exact.set_edge_span(k,[0.,1.]);
         }
-        let walls = exact.faces.iter().filter(|f| matches!(f.surface,Surface::Family(..))).count();
-        let lowered = lower(&exact,&out,Some(carry));
+        let walls = exact.faces().iter().filter(|f| matches!(f.surface,Surface::Family(..))).count();
+        let lowered = lower(exact.as_brep(),out.as_brep(),Some(carry));
         if lowered.len() == walls {
-            for (fi,face) in lowered { exact.faces[fi] = face; }
-            return Ok(exact)
+            for (fi,face) in lowered { exact.set_face(fi,face); }
+            return Ok(exact.finish())
         }
     }
-    for (fi,face) in lower(&out,&out,None) { out.faces[fi] = face; }
-    Ok(out)
+    let lowered = lower(out.as_brep(),out.as_brep(),None);
+    for (fi,face) in lowered { out.set_face(fi,face); }
+    Ok(out.finish())
 }
 
 /// **A face family whose section comes back to itself** (a ball's tube along a path that closes on
@@ -301,18 +301,18 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
     }
     let m2 = 0.5*(a+b);
     let section = unit(newell(&loop_points(&walls,m2)));
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // the corners at each cut (`a`, then the middle): each wall's start; alone, its one point
-    let v: Vec<Vec<u32>> = [a,m2].iter().map(|&s| sheets.iter().map(|sh| out.vertex(sh.rim(0.,s).0)).collect()).collect();
+    let v: Vec<Vec<VertexId>> = [a,m2].iter().map(|&s| sheets.iter().map(|sh| out.vertex(sh.rim(0.,s).0)).collect()).collect();
     let next = |k: usize| (k+1)%m;
     // each wall's rim at each cut, from its corner to the next's
-    let rims: Vec<Vec<u32>> = [a,m2].iter().enumerate().map(|(c,&s)| (0..m).map(|k| {
+    let rims: Vec<Vec<EdgeId>> = [a,m2].iter().enumerate().map(|(c,&s)| (0..m).map(|k| {
         let (curve,t) = rim_curve(sheets[k],s);
         out.edge(EdgeCurve::Curve(curve),t,[v[c][k],v[c][next(k)]])
     }).collect()).collect();
     let halves = [[a,m2],[m2,b]];
     // each corner's rail over each half, the wall's first
-    let rails: Vec<Vec<u32>> = halves.iter().enumerate().map(|(h,&[lo,hi])| (0..m).map(|k| {
+    let rails: Vec<Vec<EdgeId>> = halves.iter().enumerate().map(|(h,&[lo,hi])| (0..m).map(|k| {
         out.edge(EdgeCurve::Curve(Curve::Rail(sheets[k].clone(),0.)),[lo,hi],[v[h][k],v[1-h][k]])
     }).collect()).collect();
     for k in 0..m {
@@ -330,15 +330,16 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
             let (_,tangent,_) = sheets[k].d1([0.5,middle]);
             let outward = cross(tangent,unit(newell(&loop_points(&walls,middle))));
             let reversed = dot(surface.normal_raw([0.5,middle]),outward) < 0.;
-            let face = Face {surface:surface.clone(),reversed,loops:vec![],name:walls[k].name.clone()};
+            let face = Face {surface:surface.clone(),reversed,loops:vec![],name:walls[k].name.clone().into()};
             let ccw = out.loop_area(&face,&l) > 0.;
             if ccw == reversed { l = reverse_loop(l); }
-            out.faces.push(Face {loops:vec![l],..face});
+            out.face(Face {loops:vec![l],..face});
         }
     }
     // a wall lying on a plane or a surface of revolution put on it, as `family` puts it
-    for (fi,face) in lower(&out,&out,None) { out.faces[fi] = face; }
-    Ok(out)
+    let lowered = lower(out.as_brep(),out.as_brep(),None);
+    for (fi,face) in lowered { out.set_face(fi,face); }
+    Ok(out.finish())
 }
 
 /// **A section carried rigidly** (#243 L6): the motion every station is the first one moved by,
@@ -437,16 +438,16 @@ const AGREE: f64 = 1e-10;
 /// kept: the sheet's points at every node on the surface within `AGREE` of the wall's size, and
 /// the face's area on it within `AGREE` of the sheet's in `general`. A wall with a vanished edge is
 /// lowered only to a plane. The walls of `b` that lower, each as its face on its new surface.
-fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(usize,Face)> {
+fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(FaceId,Face)> {
     let mut out = Vec::new();
-    for fi in 0..b.faces.len() {
-        let Surface::Family(_,sheet) = &b.faces[fi].surface else { continue };
+    for fi in b.face_ids() {
+        let Surface::Family(_,sheet) = &b[fi].surface else { continue };
         let sheet = sheet.clone();
         let [s0,s1] = sheet.span();
         let size = distance(sheet.d1([0.,s0]).0,sheet.d1([1.,s1]).0).max(distance(sheet.d1([1.,s0]).0,sheet.d1([0.,s1]).0));
         let tol = AGREE*size.max(f64::MIN_POSITIVE);
-        let degenerate = b.faces[fi].loops[0].iter().any(|c| matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate));
-        let frame = *b.faces[fi].surface.frame();
+        let degenerate = b[fi].loops[0].iter().any(|c| matches!(b[c.edge].curve,EdgeCurve::Degenerate));
+        let frame = *b[fi].surface.frame();
         let candidates = [analytic(&sheet,tol),carry.map(|c| Surface::Blend(frame,swept(&sheet,c)))];
         for surface in candidates.into_iter().flatten() {
             if degenerate && !matches!(surface,Surface::Plane(_)) { continue }
@@ -466,7 +467,7 @@ fn swept(sheet: &Arc<Sheet>,carry: Carry) -> Arc<Blend> {
 /// Face `fi` of `b`, whose surface is `sheet`, put on `surface` — or none where the sheet's points
 /// at a node stray from it by more than `tol`, or the face's area on it is not the sheet's in
 /// `general` (the solid on its sheets, edge for edge) to `AGREE` (`size` the wall's).
-fn lowered(b: &Brep,general: &Brep,fi: usize,sheet: &Arc<Sheet>,surface: Surface,size: f64,tol: f64) -> Option<Face> {
+fn lowered(b: &Brep,general: &Brep,fi: FaceId,sheet: &Arc<Sheet>,surface: Surface,size: f64,tol: f64) -> Option<Face> {
     let [s0,s1] = sheet.span();
     // every node's points on it
     let on = sheet.stations.at.iter().zip(&sheet.stations.spans).all(|(at,sp)| at.iter().all(|&s| {
@@ -492,15 +493,15 @@ fn lowered(b: &Brep,general: &Brep,fi: usize,sheet: &Arc<Sheet>,surface: Surface
     let corner = |uv: Uv| -> Uv {
         match (uv[0] > 0.5,uv[1] > (s0+s1)/2.) { (false,false) => c00,(true,false) => c10,(false,true) => c01,(true,true) => c11 }
     };
-    let mut face = b.faces[fi].clone();
+    let mut face = b[fi].clone();
     for c in face.loops.iter_mut().flatten() {
         let Pcurve::Line {a,b: z} = c.pcurve else { continue };
         let (p,q) = (corner(a),corner(z));
-        c.pcurve = if matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate) { Pcurve::Line {a:p,b:q} } else { Pcurve::Inverse {a:p,b:q} };
+        c.pcurve = if matches!(b[c.edge].curve,EdgeCurve::Degenerate) { Pcurve::Line {a:p,b:q} } else { Pcurve::Inverse {a:p,b:q} };
     }
     face.surface = surface;
     // the face's sense: its outward normal as the sheet's
-    let sheet_face = &general.faces[fi];
+    let sheet_face = &general[fi];
     let mid = [0.5,(s0+s1)/2.];
     let (x,_,_) = sheet.d1(mid);
     let out = scale(sheet_face.surface.normal_raw(mid),if sheet_face.reversed { -1. } else { 1. });

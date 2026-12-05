@@ -16,11 +16,35 @@ use super::affine::{Affine,MappedCurve,UvMap};
 use std::sync::Arc;
 use crate::util::space::{add,distance,dot,norm,normalised,scale,segment_distance,sub};
 
+mod editor;
+mod id;
+mod provenance;
+mod shell;
+pub use editor::Editor;
+pub use id::{EdgeId,FaceId,ShellId,VertexId};
+pub use provenance::{FaceOrigin,FaceSource};
+pub use shell::{Lump,Shell};
+
 /// A point of the boundary, and the tolerance it was built to (#735 A3): the farthest any point
-/// merged into it stood, or any edge's curve ends from it (`Brep::measure_tolerances`); 0 for a
+/// merged into it stood, or any edge's curve ends from it (`Editor::measure_tolerances`); 0 for a
 /// vertex built exact. `check` reads an edge's end against it as against the edge's own.
 #[derive(Clone,Copy,Debug)]
-pub struct Vertex { pub p: V,pub tol: f64 }
+pub struct Vertex { pub p: V,tol: f64 }
+
+impl Vertex {
+    /// An exact vertex at `p` (zero tolerance).
+    pub fn new(p: V) -> Vertex { Vertex {p,tol:0.} }
+    /// A vertex at `p` that merged a point at `farthest` (tolerance measured as `distance(p, farthest)`).
+    /// Crate-only: `farthest` is a point the kernel merged (`tolerant`), never a caller's number.
+    pub(crate) fn merged(p: V,farthest: V) -> Vertex { Vertex {p,tol:distance(p,farthest)} }
+    /// The vertex's position in space.
+    pub fn point(&self) -> V { self.p }
+    /// The vertex's measured tolerance: the farthest a point merged into it or an edge's curve
+    /// end stood from it.
+    pub fn tol(&self) -> f64 { self.tol }
+    /// Carry an already-measured tolerance from another [`Vertex`] onto this one.
+    pub(crate) fn carry_tol(&mut self,from: &Vertex) { self.tol = self.tol.max(from.tol); }
+}
 
 /// What an edge lies on: a curve, or — for a surface's pole or apex, a point its face's
 /// parameters stretch into a line — nothing but its vertex.
@@ -38,18 +62,22 @@ impl EdgeCurve {
 pub struct Edge {
     pub curve: EdgeCurve,
     pub t: [f64;2],
-    pub v: [u32;2],
+    pub v: [VertexId;2],
     /// The largest gap measured between the edge's curve and its pcurves' images, and its ends
     /// and its vertices (0 for an edge built exact here): what `check` holds it to, beside the
     /// tolerance it is asked for. Never widened to make a check pass.
-    pub tol: f64,
+    tol: f64,
 }
 
 impl Edge {
+    /// An exact edge over `curve` from `t[0]` at `v[0]` to `t[1]` at `v[1]` (zero tolerance).
+    pub fn new(curve: EdgeCurve,t: [f64;2],v: [VertexId;2]) -> Edge { Edge {curve,t,v,tol:0.} }
     pub fn point(&self,t: f64,vertices: &[Vertex]) -> V {
-        match &self.curve { EdgeCurve::Curve(c) => c.point(t),EdgeCurve::Degenerate => vertices[self.v[0] as usize].p }
+        match &self.curve { EdgeCurve::Curve(c) => c.point(t),EdgeCurve::Degenerate => vertices[self.v[0].index()].p }
     }
     pub fn closed(&self) -> bool { self.v[0] == self.v[1] }
+    /// The edge's measured tolerance.
+    pub fn tol(&self) -> f64 { self.tol }
 }
 
 /// An edge's curve in a face's parameters, as a function of the edge's own parameter.
@@ -190,7 +218,7 @@ pub(crate) fn inverse_carried(a: Uv,b: Uv,t: f64,x: V,edge: &Edge,surface: &Surf
 /// there (a file's curve may pass its vertex at a pole on the pole's far side, #993), none
 /// between its ends.
 fn reach(t: f64,edge: &Edge,vertices: &[Vertex]) -> f64 {
-    match fraction(t,edge) { 0. => vertices[edge.v[0] as usize].tol,1. => vertices[edge.v[1] as usize].tol,_ => 0. }
+    match fraction(t,edge) { 0. => vertices[edge.v[0].index()].tol,1. => vertices[edge.v[1].index()].tol,_ => 0. }
 }
 
 /// `inverse_at`, the point sought from `seed` where one is given (finite) and not from the line
@@ -436,16 +464,16 @@ pub(crate) fn green_area(count: usize,straight: &dyn Fn(usize) -> bool,sample: &
 
 /// One use of an edge by a face's loop: along the edge (`!reversed`) or against it.
 #[derive(Clone,Debug)]
-pub struct Coedge { pub edge: u32,pub reversed: bool,pub pcurve: Pcurve }
+pub struct Coedge { pub edge: EdgeId,pub reversed: bool,pub pcurve: Pcurve }
 
 /// A loop's uses walked the other way round: in reverse order, each against its edge.
 pub fn reverse_loop(l: Vec<Coedge>) -> Vec<Coedge> {
     l.into_iter().rev().map(|c| Coedge {reversed:!c.reversed,..c}).collect()
 }
 
-/// A face: a surface, which side is material, and its loops (the first outer).
+/// A face: a surface, which side is material, its loops (the first outer), and its structured origin.
 #[derive(Clone,Debug)]
-pub struct Face { pub surface: Surface,pub reversed: bool,pub loops: Vec<Vec<Coedge>>,pub name: String }
+pub struct Face { pub surface: Surface,pub reversed: bool,pub loops: Vec<Vec<Coedge>>,pub name: FaceOrigin }
 
 impl Face {
     /// The face's outward normal at `p` (on its surface, or near it): its surface's, turned where
@@ -460,7 +488,7 @@ impl Face {
         scale(self.surface.gradient(p),if self.reversed { -1. } else { 1. })
     }
     /// The edges this face uses twice, once each side: its seams, which bound nothing.
-    pub fn seams(&self) -> std::collections::BTreeSet<u32> {
+    pub fn seams(&self) -> std::collections::BTreeSet<EdgeId> {
         let mut seen = std::collections::BTreeSet::new();
         self.loops.iter().flatten().filter(|c| !seen.insert(c.edge)).map(|c| c.edge).collect()
     }
@@ -473,74 +501,217 @@ const NOT_MANIFOLD: &str = "not a manifold: ";
 /// (a face of it missing, or one too many).
 const OPEN: &str = "not closed: ";
 
+/// One use of an edge in a [`Brep`]: the face id, the loop index within that face, and the
+/// coedge index within that loop.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord,Hash)]
+pub struct EdgeUse { pub face: FaceId,pub lp: usize,pub at: usize }
+
 /// A solid's boundary: one or more closed shells, its faces in any order; and **the meetings of
 /// its surfaces with others known by construction** (`given`, `topo::Given`): a round's canal
 /// touching each face it rounds along its contact. Each is the whole meeting of its two surfaces,
 /// whatever faces lie on them, so every Boolean the solid goes through lays it with no search for
 /// it and hands it on with its result.
-#[derive(Clone,Debug,Default)]
-pub struct Brep { pub vertices: Vec<Vertex>,pub edges: Vec<Edge>,pub faces: Vec<Face>,pub given: Vec<Given> }
+#[derive(Default)]
+pub struct Brep {
+    vertices: Vec<Vertex>,
+    edges: Vec<Edge>,
+    faces: Vec<Face>,
+    given: Vec<Given>,
+    shells: Vec<Shell>,
+    lumps: Vec<Lump>,
+    history: Vec<FaceSource>,
+    uses: std::sync::OnceLock<Vec<Vec<EdgeUse>>>,
+}
+
+impl Clone for Brep {
+    fn clone(&self) -> Brep {
+        Brep {
+            vertices:self.vertices.clone(),
+            edges:self.edges.clone(),
+            faces:self.faces.clone(),
+            given:self.given.clone(),
+            shells:self.shells.clone(),
+            lumps:self.lumps.clone(),
+            history:self.history.clone(),
+            uses:std::sync::OnceLock::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Brep {
+    fn fmt(&self,f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Brep")
+            .field("vertices",&self.vertices)
+            .field("edges",&self.edges)
+            .field("faces",&self.faces)
+            .field("given",&self.given)
+            .field("shells",&self.shells)
+            .field("lumps",&self.lumps)
+            .field("history",&self.history)
+            .finish()
+    }
+}
+
+impl std::ops::Index<VertexId> for Brep {
+    type Output = Vertex;
+    #[inline] fn index(&self,id: VertexId) -> &Vertex { &self.vertices[id.index()] }
+}
+impl std::ops::Index<EdgeId> for Brep {
+    type Output = Edge;
+    #[inline] fn index(&self,id: EdgeId) -> &Edge { &self.edges[id.index()] }
+}
+impl std::ops::Index<FaceId> for Brep {
+    type Output = Face;
+    #[inline] fn index(&self,id: FaceId) -> &Face { &self.faces[id.index()] }
+}
+impl std::ops::Index<ShellId> for Brep {
+    type Output = Shell;
+    #[inline] fn index(&self,id: ShellId) -> &Shell { &self.shells[id.index()] }
+}
 
 impl Brep {
-    pub fn vertex(&mut self,p: V) -> u32 { self.vertices.push(Vertex {p,tol:0.}); (self.vertices.len()-1) as u32 }
+    /// Start building a new [`Brep`] with an [`Editor`].
+    pub fn editor() -> Editor { Editor::new() }
+    /// Open this [`Brep`] for editing through an [`Editor`].
+    pub fn edit(self) -> Editor { Editor::from_brep(self) }
+    /// The boundary's vertices.
+    pub fn vertices(&self) -> &[Vertex] { &self.vertices }
+    /// The boundary's edges.
+    pub fn edges(&self) -> &[Edge] { &self.edges }
+    /// The boundary's faces.
+    pub fn faces(&self) -> &[Face] { &self.faces }
+    /// The surface meetings known by construction on this boundary.
+    pub fn given(&self) -> &[Given] { &self.given }
+    /// The certified shells of this boundary (empty when not certified, e.g. for an open sheet).
+    pub fn shells(&self) -> &[Shell] { &self.shells }
+    /// The certified solid lumps of this boundary (empty when not certified).
+    pub fn lumps(&self) -> &[Lump] { &self.lumps }
+    /// Per-face derivation history from the operation that produced this boundary (empty when none
+    /// was recorded, or one entry per face matching `faces()`).
+    pub fn history(&self) -> &[FaceSource] { &self.history }
+    /// Derivation source of face `id`, if history was recorded.
+    #[inline] pub fn face_source(&self,id: FaceId) -> Option<&FaceSource> { self.history.get(id.index()) }
+    /// Look up vertex `id`.
+    #[inline] pub fn vertex(&self,id: VertexId) -> &Vertex { &self.vertices[id.index()] }
+    /// Look up edge `id`.
+    #[inline] pub fn edge(&self,id: EdgeId) -> &Edge { &self.edges[id.index()] }
+    /// Look up face `id`.
+    #[inline] pub fn face(&self,id: FaceId) -> &Face { &self.faces[id.index()] }
+    /// Look up shell `id`.
+    #[inline] pub fn shell(&self,id: ShellId) -> &Shell { &self.shells[id.index()] }
+    /// Iterator over all vertex identifiers in table order.
+    pub fn vertex_ids(&self) -> impl ExactSizeIterator<Item = VertexId> { (0..self.vertices.len()).map(VertexId::new) }
+    /// Iterator over all edge identifiers in table order.
+    pub fn edge_ids(&self) -> impl ExactSizeIterator<Item = EdgeId> { (0..self.edges.len()).map(EdgeId::new) }
+    /// Iterator over all face identifiers in table order.
+    pub fn face_ids(&self) -> impl ExactSizeIterator<Item = FaceId> { (0..self.faces.len()).map(FaceId::new) }
+    /// Iterator over all certified shell identifiers in table order.
+    pub fn shell_ids(&self) -> impl ExactSizeIterator<Item = ShellId> { (0..self.shells.len()).map(ShellId::new) }
+    /// The faces' connected components by shared edges, numbered in order of their first faces.
+    pub fn connected_shells(&self) -> Vec<Vec<FaceId>> { shell::connected_shells(self) }
+    /// Drop cached per-edge adjacency (called by [`Editor`] whenever edges or loops change).
+    pub(super) fn invalidate_uses(&mut self) { self.uses.take(); }
+    /// Update each face's origin in place without altering topology or geometry.
+    pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut FaceOrigin)) {
+        for (i,face) in self.faces.iter_mut().enumerate() { f(FaceId::new(i),&mut face.name); }
+    }
+    /// A boundary holding only the faces listed in `faces` (in that order), compacted to the edges
+    /// and vertices they use.
+    pub fn sub(&self,faces: &[FaceId]) -> Brep {
+        let mut used = vec![false;self.edges.len()];
+        for c in faces.iter().flat_map(|&f| self.faces[f.index()].loops.iter().flatten()) { used[c.edge.index()] = true; }
+        let mut held = vec![false;self.vertices.len()];
+        for (e,_) in self.edges.iter().zip(&used).filter(|x| *x.1) { for v in e.v { held[v.index()] = true; } }
+        let at = |kept: &[bool]| -> Vec<u32> { let mut k = 0; kept.iter().map(|&x| if x { k += 1; k-1 } else { u32::MAX }).collect() };
+        let (edge_at,vertex_at) = (at(&used),at(&held));
+        let vertices = self.vertices.iter().zip(&held).filter(|x| *x.1).map(|(v,_)| *v).collect();
+        let edges = self.edges.iter().zip(&used).filter(|x| *x.1).map(|(e,_)| Edge {v:e.v.map(|v| VertexId(vertex_at[v.index()])),..e.clone()}).collect();
+        let kept_faces = faces.iter().map(|&f| {
+            let mut f = self.faces[f.index()].clone();
+            for c in f.loops.iter_mut().flatten() { c.edge = EdgeId(edge_at[c.edge.index()]); }
+            f
+        }).collect();
+        let history = if self.history.len() == self.faces.len() {
+            faces.iter().map(|&f| self.history[f.index()].clone()).collect()
+        } else { Vec::new() };
+        Brep {vertices,edges,faces:kept_faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history,uses:std::sync::OnceLock::new()}
+    }
+    /// A boundary holding only the faces matching `keep`, compacted to the edges and vertices they
+    /// use (keeping any known meetings).
+    pub fn filter_faces(&self,mut keep: impl FnMut(FaceId,&Face) -> bool) -> Brep {
+        let indices: Vec<FaceId> = self.faces.iter().enumerate()
+            .filter(|&(i,f)| keep(FaceId::new(i),f)).map(|(i,_)| FaceId::new(i)).collect();
+        let mut out = self.sub(&indices);
+        out.given = self.given.clone();
+        out
+    }
     /// The faces of `self` and of `other` as one B-rep, sharing nothing (two sheets to split by at once).
     pub fn joined(&self,other: &Brep) -> Brep {
-        let mut c = self.clone();
-        c.join(other);
-        c
+        let mut ed = self.clone().edit();
+        ed.join(other);
+        ed.finish()
     }
-    /// `other`'s faces added to these, sharing nothing (`joined`, in place).
-    pub fn join(&mut self,other: &Brep) {
-        let (nv,ne) = (self.vertices.len() as u32,self.edges.len() as u32);
-        self.vertices.extend(other.vertices.iter().cloned());
-        self.edges.extend(other.edges.iter().cloned().map(|mut e| { e.v = e.v.map(|v| v+nv); e }));
-        self.faces.extend(other.faces.iter().cloned().map(|mut f| { for co in f.loops.iter_mut().flatten() { co.edge += ne; } f }));
-        give_all(&mut self.given,&other.given);
-    }
-    /// Each edge's uses, as `(face, loop, use)` in the order the faces walk them.
-    pub fn uses(&self) -> Vec<Vec<(usize,usize,usize)>> {
-        let mut uses = vec![Vec::new();self.edges.len()];
-        for (fi,f) in self.faces.iter().enumerate() {
-            for (li,l) in f.loops.iter().enumerate() {
-                for (ci,c) in l.iter().enumerate() { uses[c.edge as usize].push((fi,li,ci)); }
+    /// Each edge's uses across the boundary's faces, cached on first read and dropped when edited.
+    pub fn uses(&self) -> &[Vec<EdgeUse>] {
+        self.uses.get_or_init(|| {
+            let mut uses = vec![Vec::new();self.edges.len()];
+            for (fi,f) in self.faces.iter().enumerate() {
+                for (li,l) in f.loops.iter().enumerate() {
+                    for (ci,c) in l.iter().enumerate() { uses[c.edge.index()].push(EdgeUse {face:FaceId::new(fi),lp:li,at:ci}); }
+                }
             }
-        }
-        uses
+            uses
+        })
     }
-    pub fn edge(&mut self,curve: EdgeCurve,t: [f64;2],v: [u32;2]) -> u32 {
-        self.edges.push(Edge {curve,t,v,tol:0.});
-        (self.edges.len()-1) as u32
+    /// The uses of edge `e` across the boundary's faces.
+    pub fn edge_uses(&self,e: EdgeId) -> &[EdgeUse] { &self.uses()[e.index()] }
+    /// Each edge's uses counted `(along, against)`, read off the kept adjacency (`uses`): what
+    /// `check` and certification judge closure by, as `Editor` keeps them while it edits.
+    pub(crate) fn use_counts(&self) -> Vec<(usize,usize)> {
+        self.uses().iter().map(|us| us.iter().fold((0,0),|(a,b),u| {
+            if self.faces[u.face.index()].loops[u.lp][u.at].reversed { (a,b+1) } else { (a+1,b) }
+        })).collect()
+    }
+    /// Whether every face has a loop and every edge is used as a closed manifold's are (a curve's
+    /// once each way, a degenerate edge once), by `use_counts`.
+    pub(crate) fn closed(&self) -> bool {
+        self.faces.iter().all(|f| !f.loops.is_empty() && f.loops.iter().all(|l| !l.is_empty()))
+            && self.edges.iter().zip(self.use_counts()).all(|(e,u)| match e.curve {
+                EdgeCurve::Degenerate => u.0+u.1 == 1,
+                EdgeCurve::Curve(_) => u == (1,1),
+            })
     }
     /// The first and last point of a use of an edge, in the use's direction.
-    pub(crate) fn ends(&self,c: &Coedge) -> [u32;2] {
-        let e = &self.edges[c.edge as usize];
+    pub(crate) fn ends(&self,c: &Coedge) -> [VertexId;2] {
+        let e = &self.edges[c.edge.index()];
         if c.reversed { [e.v[1],e.v[0]] } else { e.v }
     }
     /// The parameters at the start and end of a use, in its direction.
     pub fn uv_ends(&self,face: &Face,c: &Coedge) -> [Uv;2] {
-        let e = &self.edges[c.edge as usize];
+        let e = &self.edges[c.edge.index()];
         let ends = [c.pcurve.at(e.t[0],e,&face.surface,&self.vertices),c.pcurve.at(e.t[1],e,&face.surface,&self.vertices)];
         if c.reversed { [ends[1],ends[0]] } else { ends }
     }
     /// The parameters of one end of a use, in the use's direction: its first (`last` false) or its last.
     fn uv_end(&self,face: &Face,c: &Coedge,last: bool) -> Uv {
-        let e = &self.edges[c.edge as usize];
+        let e = &self.edges[c.edge.index()];
         c.pcurve.at(e.t[(last != c.reversed) as usize],e,&face.surface,&self.vertices)
     }
-    /// **A loop passing through a pole of its face's surface is closed along it** (#797), as a
-    /// primitive's is: each use reaching the pole along its edge's inverse ends there at the value
-    /// of the collapsed parameter it arrives along — the one its tangent points along, read off the
-    /// point a step out along it — and between two uses reaching it at different values a
-    /// degenerate edge runs along the pole from the one to the other: the one already there, or one
-    /// laid. A loop whose uses the surface's inverse read at the pole alone (a cone's apex at `u = 0`,
-    /// whatever generator a meeting arrives along) was closed in its parameters by a jump in its last
-    /// use's last instant, or by an operand's pole edge kept whole across a turn the face does not
-    /// span: its pieces' parameters overlapped, and its mesh with them. It mends the parameters
-    /// alone: which use follows which at the pole is the loop's as built. A corner with more than one
-    /// degenerate edge is left as it is.
-    pub fn close_poles(&mut self) {
+    /// Attach verified shells and lumps in place without dropping cached adjacency (crate-internal;
+    /// callers outside the crate use [`Editor::set_shells`]).
+    pub(crate) fn set_certified_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
+        // (what the kernel computed: one that does not hold is left uncertified, never recorded)
+        if shell::verify_shells(self,&shells,&lumps).is_err() { debug_assert!(false,"shells computed inconsistently"); return }
+        self.shells = shells;
+        self.lumps = lumps;
+    }
+    /// Close loops passing through surface poles (internal; callers use [`Editor::close_poles`]).
+    /// Returns true if any non-poleless face was visited and may have changed.
+    pub(super) fn close_poles_inner(&mut self) -> bool {
+        let mut touched = false;
         for fi in 0..self.faces.len() {
             if poleless(&self.faces[fi].surface) { continue }
+            touched = true;
             for li in 0..self.faces[fi].loops.len() {
                 // (the loop grows where an edge is laid, which the next corner then passes by)
                 let mut k = 0;
@@ -550,13 +721,15 @@ impl Brep {
                 }
             }
         }
+        if touched { self.invalidate_uses(); }
+        touched
     }
 
     /// `close_poles` at the corner after use `k` of face `fi`'s loop `li`.
     fn close_pole_after(&mut self,fi: usize,li: usize,k: usize) {
         let l = &self.faces[fi].loops[li];
         let n = l.len();
-        let degenerate = |c: &Coedge| matches!(self.edges[c.edge as usize].curve,EdgeCurve::Degenerate);
+        let degenerate = |c: &Coedge| matches!(self.edges[c.edge.index()].curve,EdgeCurve::Degenerate);
         if degenerate(&l[k]) { return }
         // the use leaving the pole, past the pole edge already there, if one is
         let pole = degenerate(&l[(k+1)%n]).then_some((k+1)%n);
@@ -565,11 +738,11 @@ impl Brep {
         let (c,next) = (l[k].clone(),l[j].clone());
         let v = self.ends(&c)[1];
         let f = &self.faces[fi];
-        let vertex = self.vertices[v as usize];
+        let vertex = self.vertices[v.index()];
         // (at it within its vertex's tolerance or its edges', `near_pole`: a turn's pole and a leg's
         // rim crossing the axis 2e-8 from it, merged, the rim's end read 2e-8 off the axis, its
         // loop was closed there by no pole edge)
-        let reach = vertex.tol.max(self.edges[c.edge as usize].tol).max(self.edges[next.edge as usize].tol);
+        let reach = vertex.tol.max(self.edges[c.edge.index()].tol).max(self.edges[next.edge.index()].tol);
         // (how far half a turn of the collapsed parameter moves a point there: `near_pole`'s reach,
         // within which two ends on the pole are one place)
         let within = (1e-9*(1.+norm(vertex.p))).max(std::f64::consts::PI*reach);
@@ -578,7 +751,7 @@ impl Brep {
         let b = self.uv_end(f,&next,false);
         // each use's end there: an inverse's at the value it arrives along, any other's its own
         let arriving = |c: &Coedge,at_end: bool| -> Option<(Pcurve,Uv)> {
-            let e = &self.edges[c.edge as usize];
+            let e = &self.edges[c.edge.index()];
             let (EdgeCurve::Curve(curve),Pcurve::Inverse {a:from,b:to}) = (&e.curve,&c.pcurve) else { return None };
             // the end of the edge at the pole (0 its first, 1 its last), and the way along the edge
             // from it into the face, a step out along which the value it arrives along is read
@@ -632,13 +805,14 @@ impl Brep {
             // already, it is left as it was)
             let moved = |x: Uv,y: Uv| (x[0]-y[0]).abs().max((x[1]-y[1]).abs()) > 1e-12;
             if !moved(p,a) && !moved(q,b) { return }
-            let e = self.faces[fi].loops[li][at].edge as usize;
+            let e = self.faces[fi].loops[li][at].edge.index();
             self.edges[e].t = [0.,gap.max(1e-12)];
             let co = &mut self.faces[fi].loops[li][at];
             co.reversed = false;
             co.pcurve = Pcurve::Line {a,b};
         } else if apart {
-            let e = self.edge(EdgeCurve::Degenerate,[0.,gap],[v,v]);
+            self.edges.push(Edge {curve:EdgeCurve::Degenerate,t:[0.,gap],v:[v,v],tol:0.});
+            let e = EdgeId::new(self.edges.len()-1);
             self.faces[fi].loops[li].insert(k+1,Coedge {edge:e,reversed:false,pcurve:Pcurve::Line {a,b}});
         }
     }
@@ -712,7 +886,7 @@ impl Brep {
         const N: usize = 16;
         let (mut lo,mut hi,mut step) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
         for c in f.loops.iter().flatten() {
-            let e = &self.edges[c.edge as usize];
+            let e = &self.edges[c.edge.index()];
             let mut last: Option<Uv> = None;
             for j in 0..=N {
                 let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/N as f64,e,&f.surface,&self.vertices);
@@ -752,14 +926,14 @@ impl Brep {
             (kept,at)
         }
         let mut used = vec![false;self.edges.len()];
-        for c in self.faces.iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge as usize] = true; }
+        for c in self.faces.iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge.index()] = true; }
         let (edges,edge_at) = kept(std::mem::take(&mut self.edges),&used);
         let mut held = vec![false;self.vertices.len()];
-        for e in &edges { for v in e.v { held[v as usize] = true; } }
+        for e in &edges { for v in e.v { held[v.index()] = true; } }
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
-        let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| vertex_at[v as usize]),..e}).collect();
-        for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = edge_at[c.edge as usize]; }
-        Brep {vertices,edges,faces:self.faces,given:self.given}
+        let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| VertexId(vertex_at[v.index()])),..e}).collect();
+        for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = EdgeId(edge_at[c.edge.index()]); }
+        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,history:self.history,uses:std::sync::OnceLock::new()}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each
@@ -773,7 +947,7 @@ impl Brep {
             for k in 0..2 {
                 let Some((d,held)) = self.vertex_off(e,k,tol) else { continue };
                 if d > held { out.push((format!("edge {i} ({}): its {} vertex {:?} off its curve",e.curve.kind(),["first","last"][k],
-                    self.vertices[e.v[k] as usize].p),d,held)) }
+                    self.vertices[e.v[k].index()].p),d,held)) }
             }
         }
         for (fi,f) in self.faces.iter().enumerate() {
@@ -782,8 +956,8 @@ impl Brep {
                     let next = &l[(k+1)%l.len()];
                     let (_,d,corner,parted) = self.corner_apart(f,c,next,tol);
                     if parted { out.push((format!("face {fi} ({}): its loop parts between edges {} and {} at {:?}",f.surface.kind(),c.edge,next.edge,
-                        self.vertices[self.ends(c)[1] as usize].p),d,corner)) }
-                    let e = &self.edges[c.edge as usize];
+                        self.vertices[self.ends(c)[1].index()].p),d,corner)) }
+                    let e = &self.edges[c.edge.index()];
                     let most = self.pcurve_readings(f,c).map(|(_,on,of)| distance(on,of)).fold(0f64,f64::max);
                     if most > tol.max(e.tol) { out.push((format!("face {fi} ({}): edge {} ({})'s pcurve off it",f.surface.kind(),c.edge,e.curve.kind()),most,tol.max(e.tol))) }
                 }
@@ -797,7 +971,7 @@ impl Brep {
     /// a degenerate edge.
     fn vertex_off(&self,e: &Edge,k: usize,tol: f64) -> Option<(f64,f64)> {
         let EdgeCurve::Curve(c) = &e.curve else { return None };
-        let v = &self.vertices[e.v[k] as usize];
+        let v = &self.vertices[e.v[k].index()];
         Some((distance(c.point(e.t[k]),v.p),tol.max(e.tol).max(v.tol)))
     }
 
@@ -809,8 +983,8 @@ impl Brep {
     /// twice the vertex's own, the farthest a point merged into it stood).
     fn corner_apart(&self,f: &Face,c: &Coedge,next: &Coedge,tol: f64) -> ([Uv;2],f64,f64,bool) {
         let (a,b) = (self.uv_ends(f,c)[1],self.uv_ends(f,next)[0]);
-        let at = self.vertices[self.ends(c)[1] as usize].tol;
-        let corner = tol.max(2.*(self.edges[c.edge as usize].tol+self.edges[next.edge as usize].tol)).max(2.*at);
+        let at = self.vertices[self.ends(c)[1].index()].tol;
+        let corner = tol.max(2.*(self.edges[c.edge.index()].tol+self.edges[next.edge.index()].tol)).max(2.*at);
         let d = distance(f.surface.point(a),f.surface.point(b));
         // on the same branch: within a thousandth in parameters, or within what the corner's
         // tolerance spans there where that is more (a file's edges standing their tolerance off
@@ -823,7 +997,7 @@ impl Brep {
     /// with the pcurve's point and the edge's — a line on a plane, straight in its parameters, at
     /// its ends alone, where it is off it most.
     fn pcurve_readings<'b>(&'b self,f: &'b Face,c: &'b Coedge) -> impl Iterator<Item = (usize,V,V)>+'b {
-        let e = &self.edges[c.edge as usize];
+        let e = &self.edges[c.edge.index()];
         let flat = matches!((&f.surface,&e.curve),(Surface::Plane(_),EdgeCurve::Curve(Curve::Line {..})))
             && c.pcurve.straight(e,&f.surface);
         (0..=8).filter(move |&j| !flat || j%8 == 0).map(move |j| {
@@ -835,7 +1009,6 @@ impl Brep {
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
     /// read for its loops' ends and its edges' uses alone: its geometry is what was checked.
     pub(crate) fn check_settled(&self,tol: f64,settled: &[bool]) -> Result<(),super::KernelError> {
-        let mut uses = vec![(0usize,0usize);self.edges.len()];
         for (i,e) in self.edges.iter().enumerate() {
             if let EdgeCurve::Curve(_) = &e.curve {
                 for k in 0..2 {
@@ -855,20 +1028,18 @@ impl Brep {
                     if self.ends(c)[1] != self.ends(next)[0] {
                         return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks after use {k}",f.name)))
                     }
-                    let u = &mut uses[c.edge as usize];
-                    if c.reversed { u.1 += 1 } else { u.0 += 1 }
                     if settled { continue }
                     // the same place, reached on the same branch of the surface's periods
                     let ([a,b],_,corner,parted) = self.corner_apart(f,c,next,tol);
                     if parted {
                         if crate::debug() {
-                            let at = self.vertices[self.ends(c)[1] as usize].tol;
-                            let kind = |c: &Coedge| self.edges[c.edge as usize].curve.kind();
+                            let at = self.vertices[self.ends(c)[1].index()].tol;
+                            let kind = |c: &Coedge| self.edges[c.edge.index()].curve.kind();
                             eprintln!("topo: face {fi} breaks between edge {} ({}, tol {:e}) and edge {} ({}, tol {:e}) at vertex {:?} (tol {at:e}): {:?} and {:?} apart {:e}, corner {corner:e}",
-                                c.edge,kind(c),self.edges[c.edge as usize].tol,next.edge,kind(next),self.edges[next.edge as usize].tol,self.vertices[self.ends(c)[1] as usize].p,
+                                c.edge,kind(c),self.edges[c.edge.index()].tol,next.edge,kind(next),self.edges[next.edge.index()].tol,self.vertices[self.ends(c)[1].index()].p,
                                 f.surface.point(a),f.surface.point(b),distance(f.surface.point(a),f.surface.point(b)));
                             for x in [c,next] {
-                                let e = &self.edges[x.edge as usize];
+                                let e = &self.edges[x.edge.index()];
                                 let (what,ends) = match &e.curve {
                                     EdgeCurve::Curve(cv) => (match cv {
                                         super::geom::Curve::Rail(w,u) => format!("a rail at u {u} of a wall {:p} over {:?}",std::sync::Arc::as_ptr(w),w.span()),
@@ -876,14 +1047,14 @@ impl Brep {
                                     },[cv.point(e.t[0]),cv.point(e.t[1])]),
                                     EdgeCurve::Degenerate => (String::new(),[[0.;3];2]),
                                 };
-                                let users: Vec<(usize,&str)> = self.faces.iter().enumerate().filter(|(_,g)| g.loops.iter().flatten().any(|y| y.edge == x.edge))
-                                    .map(|(gi,g)| (gi,g.name.as_str())).collect();
+                                let users: Vec<(usize,String)> = self.faces.iter().enumerate().filter(|(_,g)| g.loops.iter().flatten().any(|y| y.edge == x.edge))
+                                    .map(|(gi,g)| (gi,g.name.joined())).collect();
                                 eprintln!("topo:   edge {} {what} over {:?}, its ends {:?}, its pcurve {:?}, used by {users:?}",x.edge,e.t,ends,x.pcurve);
                             }
                         }
                         return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks in parameters after use {k}: {a:?} to {b:?}",f.name)))
                     }
-                    let e = &self.edges[c.edge as usize];
+                    let e = &self.edges[c.edge.index()];
                     for (j,on,of) in self.pcurve_readings(f,c) {
                         let d = distance(on,of);
                         if d > tol.max(e.tol) {
@@ -898,34 +1069,36 @@ impl Brep {
                     }
                 }
                 if settled { continue }
-                if let Some(area) = self.turned(fi,li,tol) {
+                if let Some(area) = self.turned(FaceId::new(fi),li,tol) {
                     return Err(KernelError::failed(format!("face {fi} ({}): loop {li} turns the wrong way ({area:e} in its parameters)",f.name)))
                 }
             }
         }
+        // (the uses counted off the kept adjacency, as an editor keeps them)
+        let uses = self.use_counts();
         for (i,(e,u)) in self.edges.iter().zip(&uses).enumerate() {
             match e.curve {
                 EdgeCurve::Degenerate => if u.0+u.1 != 1 { return Err(KernelError::failed(format!("degenerate edge {i} used {} times",u.0+u.1))) },
                 EdgeCurve::Curve(_) => if *u != (1,1) {
                     let (kind,says) = if u.0 == u.1 && u.0 > 1 { (super::Kind::NotManifold,NOT_MANIFOLD) } else { (super::Kind::Open,OPEN) };
                     if super::debug() {
-                        for (fi,f) in self.faces.iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|c| c.edge as usize == i)) {
+                        for (fi,f) in self.faces.iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|c| c.edge.index() == i)) {
                             eprintln!("check: edge {i} used by face {fi} ({}, {}, reversed {}), its edges {:?}, this one {}",f.name,f.surface.kind(),f.reversed,
                                 f.loops.iter().flatten().map(|c| c.edge).collect::<Vec<_>>(),
-                                f.loops.iter().flatten().find(|c| c.edge as usize == i).map_or(String::new(),|c| format!("reversed {}, from {:?} to {:?}",c.reversed,
+                                f.loops.iter().flatten().find(|c| c.edge.index() == i).map_or(String::new(),|c| format!("reversed {}, from {:?} to {:?}",c.reversed,
                                     c.pcurve.at(self.edges[i].t[0],&self.edges[i],&f.surface,&self.vertices),c.pcurve.at(self.edges[i].t[1],&self.edges[i],&f.surface,&self.vertices))));
                         }
                         let m = e.point(0.5*(e.t[0]+e.t[1]),&self.vertices);
-                        let ends = e.v.map(|v| self.vertices[v as usize].p);
+                        let ends = e.v.map(|v| self.vertices[v.index()].p);
                         eprintln!("check: edge {i} from {:?} to {:?}",ends[0],ends[1]);
                         for (j,g) in self.edges.iter().enumerate().filter(|&(j,_)| j != i) {
                             let EdgeCurve::Curve(c) = &g.curve else { continue };
-                            let (_,d) = nearest_on(&g.curve,g.t,self.vertices[g.v[0] as usize].p,m);
+                            let (_,d) = nearest_on(&g.curve,g.t,self.vertices[g.v[0].index()].p,m);
                             if d > 1e-4 { continue }
-                            let users: Vec<String> = self.faces.iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|c| c.edge as usize == j))
+                            let users: Vec<String> = self.faces.iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|c| c.edge.index() == j))
                                 .map(|(fi,f)| format!("{fi} ({})",f.name)).collect();
                             eprintln!("check:   edge {j} ({}) passes {d:e} from its middle, from {:?} to {:?}, used by {users:?}",c.kind(),
-                                self.vertices[g.v[0] as usize].p,self.vertices[g.v[1] as usize].p);
+                                self.vertices[g.v[0].index()].p,self.vertices[g.v[1].index()].p);
                         }
                     }
                     let mid = e.point(0.5*(e.t[0]+e.t[1]),&self.vertices);
@@ -947,12 +1120,12 @@ impl Brep {
     /// own. Its ends are then pinches (`pinches`). How many edges it split, or `Err` where four
     /// uses pair no way a solid can (faces meeting tangent there, or material on both sides of one).
     pub(crate) fn unpinched(&mut self) -> Result<usize,KernelError> {
-        let uses = self.uses();
+        let uses = self.uses().to_vec();
         let mut split = 0;
         for e in 0..self.edges.len() {
             if uses[e].len() != 4 { continue }
             let EdgeCurve::Curve(curve) = &self.edges[e].curve else { continue };
-            let along = uses[e].iter().filter(|&&(f,l,c)| !self.faces[f].loops[l][c].reversed).count();
+            let along = uses[e].iter().filter(|&&u| !self.faces[u.face.index()].loops[u.lp][u.at].reversed).count();
             if along != 2 { continue }
             let t = 0.5*(self.edges[e].t[0]+self.edges[e].t[1]);
             let d = curve.tangent(t);
@@ -961,9 +1134,9 @@ impl Brep {
             // each use's face: the way into it from the edge (left of the use, its material normal
             // up) as an angle about the edge, and whether its material lies on from there
             let mut round: Vec<(f64,bool,usize)> = Vec::new();
-            for (k,&(f,l,c)) in uses[e].iter().enumerate() {
-                let face = &self.faces[f];
-                let co = &face.loops[l][c];
+            for (k,&u) in uses[e].iter().enumerate() {
+                let face = &self.faces[u.face.index()];
+                let co = &face.loops[u.lp][u.at];
                 let uv = co.pcurve.at(t,&self.edges[e],&face.surface,&self.vertices);
                 let Some(n) = face.surface.normal(uv) else { return Err(KernelError::failed(format!("edge {e}: a face with no normal"))) };
                 let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
@@ -984,16 +1157,17 @@ impl Brep {
             let pairs = [[round[start].2,round[(start+1)%4].2],[round[(start+2)%4].2,round[(start+3)%4].2]];
             let alternate = (0..4).all(|i| round[(start+i)%4].1 == (i % 2 == 0));
             let opposed = pairs.iter().all(|&[x,y]| {
-                let r = |k: usize| { let (f,l,c) = uses[e][k]; self.faces[f].loops[l][c].reversed };
+                let r = |k: usize| { let u = uses[e][k]; self.faces[u.face.index()].loops[u.lp][u.at].reversed };
                 r(x) != r(y)
             });
             if !alternate || !opposed { return Err(KernelError::failed(format!("edge {e}: four uses that pair no way a solid can"))) }
             let twin = self.edges[e].clone();
             self.edges.push(twin);
-            let new = (self.edges.len()-1) as u32;
-            for k in pairs[1] { let (f,l,c) = uses[e][k]; self.faces[f].loops[l][c].edge = new; }
+            let new = EdgeId::new(self.edges.len()-1);
+            for k in pairs[1] { let u = uses[e][k]; self.faces[u.face.index()].loops[u.lp][u.at].edge = new; }
             split += 1;
         }
+        if split > 0 { self.invalidate_uses(); }
         Ok(split)
     }
 
@@ -1001,7 +1175,7 @@ impl Brep {
     /// vertices along one curve, within `tol` at their middles; each line's ends.
     pub fn self_touching(&self,tol: f64) -> Vec<[V;2]> {
         self.self_touching_edges(tol).into_iter()
-            .map(|[e,_]| self.edges[e as usize].v.map(|v| self.vertices[v as usize].p)).collect()
+            .map(|[e,_]| self.edges[e.index()].v.map(|v| self.vertices[v.index()].p)).collect()
     }
 
     /// `self_touching`'s lines by their edges: each edge with another between the same vertices
@@ -1010,12 +1184,12 @@ impl Brep {
     /// face between them however thin (a lune of two edges, as real files hold between tangent
     /// rounds: CADGenBench 246's, 248's and 250's, 3e-2 mm wide and less), never two pieces of
     /// material meeting along a line.
-    pub fn self_touching_edges(&self,tol: f64) -> Vec<[u32;2]> {
+    pub fn self_touching_edges(&self,tol: f64) -> Vec<[EdgeId;2]> {
         // (the pairs of edges one after the other in a loop, the lower first: read once a twin is
         // near, which most solids never have)
         let paired = std::cell::OnceCell::new();
         let sides = || paired.get_or_init(|| {
-            let mut sides: std::collections::BTreeSet<[u32;2]> = Default::default();
+            let mut sides: std::collections::BTreeSet<[EdgeId;2]> = Default::default();
             for l in self.faces.iter().flat_map(|f| &f.loops) {
                 for (k,c) in l.iter().enumerate() {
                     let next = l[(k+1)%l.len()].edge;
@@ -1025,7 +1199,7 @@ impl Brep {
             sides
         });
         // the edges between each pair of vertices, then each against the ones after it there
-        let mut between: std::collections::BTreeMap<[u32;2],Vec<usize>> = Default::default();
+        let mut between: std::collections::BTreeMap<[VertexId;2],Vec<usize>> = Default::default();
         for (i,e) in self.edges.iter().enumerate() {
             if !matches!(e.curve,EdgeCurve::Curve(_)) { continue }
             between.entry([e.v[0].min(e.v[1]),e.v[0].max(e.v[1])]).or_default().push(i);
@@ -1038,8 +1212,8 @@ impl Brep {
             for (j,&i) in list.iter().enumerate() {
                 let a = &self.edges[i];
                 let twin = (j+1..list.len()).find(|&k| distance(mids[j],mids[k]) <= tol.max(a.tol).max(self.edges[list[k]].tol)
-                    && !sides().contains(&[i.min(list[k]) as u32,i.max(list[k]) as u32]));
-                if let Some(k) = twin { out.push([i as u32,list[k] as u32]); }
+                    && !sides().contains(&[EdgeId::new(i.min(list[k])),EdgeId::new(i.max(list[k]))]));
+                if let Some(k) = twin { out.push([EdgeId::new(i),EdgeId::new(list[k])]); }
             }
         }
         // in the edges' order, as found before
@@ -1053,9 +1227,9 @@ impl Brep {
     pub fn pinches(&self) -> Vec<V> {
         let mut out = Vec::new();
         for (vi,v) in self.vertices.iter().enumerate() {
-            let vi = vi as u32;
+            let vi = VertexId::new(vi);
             let faces: Vec<usize> = (0..self.faces.len()).filter(|&f| self.faces[f].loops.iter().flatten()
-                .any(|c| self.edges[c.edge as usize].v.contains(&vi))).collect();
+                .any(|c| self.edges[c.edge.index()].v.contains(&vi))).collect();
             if faces.len() < 2 { continue }
             // union the faces sharing an edge that ends at the vertex
             let mut root: Vec<usize> = (0..faces.len()).collect();
@@ -1063,7 +1237,7 @@ impl Brep {
             for (ei,e) in self.edges.iter().enumerate() {
                 if !e.v.contains(&vi) || matches!(e.curve,EdgeCurve::Degenerate) { continue }
                 let using: Vec<usize> = faces.iter().enumerate().filter(|(_,&f)| self.faces[f].loops.iter().flatten()
-                    .any(|c| c.edge as usize == ei)).map(|(k,_)| k).collect();
+                    .any(|c| c.edge.index() == ei)).map(|(k,_)| k).collect();
                 for w in using.windows(2) { let (a,b) = (find(&mut root,w[0]),find(&mut root,w[1])); root[a] = b; }
             }
             let mut roots: Vec<usize> = (0..faces.len()).map(|i| find(&mut root,i)).collect();
@@ -1077,8 +1251,8 @@ impl Brep {
     /// reader's, `step_read::sound`): the outer loop counter-clockwise in the face's parameters
     /// about its sense, each hole clockwise, by the signed area it encloses there (`loop_area`) —
     /// that area where it turns the other way and is no `sliver`, else `None`.
-    pub fn turned(&self,fi: usize,li: usize,tol: f64) -> Option<f64> {
-        let f = &self.faces[fi];
+    pub fn turned(&self,fi: FaceId,li: usize,tol: f64) -> Option<f64> {
+        let f = &self.faces[fi.index()];
         let l = &f.loops[li];
         let area = self.loop_area(f,l);
         ((li == 0) != ((area > 0.) != f.reversed) && !self.sliver(f,l,area,tol)).then_some(area)
@@ -1096,14 +1270,14 @@ impl Brep {
     /// area read 1.7e-3 there and -9.8e-3 off the same edges written again). Never one built
     /// exact and checked exactly, whose tolerances are nought.
     fn sliver(&self,f: &Face,l: &[Coedge],area: f64,tol: f64) -> bool {
-        let widest = l.iter().map(|c| { let e = &self.edges[c.edge as usize]; e.v.iter().map(|&v| self.vertices[v as usize].tol).fold(e.tol,f64::max) })
+        let widest = l.iter().map(|c| { let e = &self.edges[c.edge.index()]; e.v.iter().map(|&v| self.vertices[v.index()].tol).fold(e.tol,f64::max) })
             .fold(tol,f64::max);
         if !(widest > 0.) { return false }
         let Some(c) = l.first() else { return false };
         let (_,su,sv) = f.surface.d1(self.uv_ends(f,c)[0]);
         let mut length = 0.;
         for c in l {
-            let e = &self.edges[c.edge as usize];
+            let e = &self.edges[c.edge.index()];
             let pts: Vec<V> = (0..=8).map(|j| e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.,&self.vertices)).collect();
             length += pts.windows(2).map(|w| distance(w[0],w[1])).sum::<f64>();
         }
@@ -1114,8 +1288,8 @@ impl Brep {
     /// each use's edge read at its sixteenths in space, each point against the polylines of the
     /// others so read. A loop of one use, or whose uses are all degenerate, is never thin by it.
     fn thin(&self,l: &[Coedge],bar: f64) -> bool {
-        let lines: Vec<(u32,Vec<V>)> = l.iter().filter(|c| matches!(self.edges[c.edge as usize].curve,EdgeCurve::Curve(_))).map(|c| {
-            let e = &self.edges[c.edge as usize];
+        let lines: Vec<(EdgeId,Vec<V>)> = l.iter().filter(|c| matches!(self.edges[c.edge.index()].curve,EdgeCurve::Curve(_))).map(|c| {
+            let e = &self.edges[c.edge.index()];
             (c.edge,(0..=16).map(|j| e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/16.,&self.vertices)).collect())
         }).collect();
         if lines.len() < 2 { return false }
@@ -1126,11 +1300,11 @@ impl Brep {
     /// The signed area a loop encloses in its face's parameters (counter-clockwise positive), by
     /// `green_area` over its uses — a straight image its chord.
     pub(crate) fn loop_area(&self,f: &Face,l: &[Coedge]) -> f64 {
-        let straight = |i: usize| l[i].pcurve.straight(&self.edges[l[i].edge as usize],&f.surface);
+        let straight = |i: usize| l[i].pcurve.straight(&self.edges[l[i].edge.index()],&f.surface);
         // the `j`th of `n` steps along the use, from where it starts (an edge walked against from
         // its last parameter)
         green_area(l.len(),&straight,&|i: usize,j: usize,n: usize| {
-            let (c,e) = (&l[i],&self.edges[l[i].edge as usize]);
+            let (c,e) = (&l[i],&self.edges[l[i].edge.index()]);
             let k = if c.reversed { n-j } else { j };
             c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64,e,&f.surface,&self.vertices)
         })
@@ -1142,8 +1316,8 @@ impl Brep {
     /// — its tolerance there as a reader measures one (`measure_tolerances`), measured afresh
     /// rather than taken from the edge (a solid's tolerances are not kept up to date through every
     /// operation). What `step::write` states and `tests/step_roundtrip.rs` holds a file to.
-    pub fn standing(&self,fi: usize,u: &Coedge) -> f64 {
-        let (f,e) = (&self.faces[fi],&self.edges[u.edge as usize]);
+    pub fn standing(&self,fi: FaceId,u: &Coedge) -> f64 {
+        let (f,e) = (&self.faces[fi.index()],&self.edges[u.edge.index()]);
         let EdgeCurve::Curve(c) = &e.curve else { return 0. };
         let mut ts: Vec<f64> = (0..=64).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/64.).collect();
         ts.extend(c.breaks(e.t));
@@ -1163,20 +1337,20 @@ impl Brep {
     /// between it and the ends of the curves there. Read at 33 places, a swept sheet's rim stated a
     /// gap of 1.1e-5 where its pcurve stood 1.5e-5 off between two of them (#1013), and a piece of
     /// it in a Boolean's result failed `check`.
-    pub fn measure_tolerances(&mut self) {
+    pub(super) fn measure_tolerances_inner(&mut self) {
         let mut gaps = vec![0_f64;self.edges.len()];
         for (fi,f) in self.faces.iter().enumerate() {
             for c in f.loops.iter().flatten() {
-                let gap = &mut gaps[c.edge as usize];
-                *gap = gap.max(self.standing(fi,c));
+                let gap = &mut gaps[c.edge.index()];
+                *gap = gap.max(self.standing(FaceId::new(fi),c));
             }
         }
         let mut at_vertex = vec![0_f64;self.vertices.len()];
         for (e,gap) in self.edges.iter_mut().zip(gaps) {
             let ends = match &e.curve {
                 EdgeCurve::Curve(c) => (0..2).map(|k| {
-                    let d = distance(c.point(e.t[k]),self.vertices[e.v[k] as usize].p);
-                    at_vertex[e.v[k] as usize] = at_vertex[e.v[k] as usize].max(d);
+                    let d = distance(c.point(e.t[k]),self.vertices[e.v[k].index()].p);
+                    at_vertex[e.v[k].index()] = at_vertex[e.v[k].index()].max(d);
                     d
                 }).fold(0.,f64::max),
                 EdgeCurve::Degenerate => 0.,
@@ -1285,7 +1459,7 @@ impl Brep {
                     c.pcurve = match &c.pcurve {
                         Pcurve::Line {a,b} => Pcurve::Line {a:phi.apply(*a),b:phi.apply(*b)},
                         Pcurve::Inverse {a,b} => Pcurve::Inverse {a:phi.apply(*a),b:phi.apply(*b)},
-                        Pcurve::Curve(pc) => Pcurve::Curve(Arc::new(rerun(pc,&phi,runs[c.edge as usize]))),
+                        Pcurve::Curve(pc) => Pcurve::Curve(Arc::new(rerun(pc,&phi,runs[c.edge.index()]))),
                     };
                 }
                 if reversing { *l = reverse_loop(std::mem::take(l)); }
@@ -1310,25 +1484,3 @@ fn rerun(pc: &Curve,phi: &UvMap,[al,be]: [f64;2]) -> Curve {
         other => Curve::Affine(Arc::new(MappedCurve::new(Affine::IDENTITY,other,[1./r0,-r1/r0]))),
     }
 }
-
-/// Between a face's solid and its own name while a recipe is built (`build`, `meridian`,
-/// `solid::exact`): the solid half keyed as `document::operand_primitives` keys it, the face half
-/// as its primitive names it (`pocket` and `near`). A placement renames the solid half and leaves
-/// the face half alone, and neither half may hold it.
-pub(crate) const NAMED: char = '\u{1}';
-
-/// The key of a face's solid and its own name, as a recipe's build names it (`NAMED`): the whole
-/// name and nothing where it was not built so.
-pub fn named_parts(name: &str) -> (&str,&str) { name.split_once(NAMED).unwrap_or((name,"")) }
-
-/// A face's name as a build named it in two halves (`NAMED`), the two joined by a dot: the name
-/// every reader of a B-rep's faces knows it by (`mill.bottom`).
-pub fn joined(name: &str) -> String {
-    match named_parts(name) {
-        (of,"") => of.to_string(),
-        (of,face) => format!("{of}.{face}"),
-    }
-}
-
-/// A face's name under its solid's key (`NAMED`), the inverse of `named_parts`.
-pub fn name_under(key: &str,face: &str) -> String { format!("{key}{NAMED}{face}") }

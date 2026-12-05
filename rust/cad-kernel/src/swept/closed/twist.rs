@@ -401,7 +401,7 @@ fn turned_rims(tw: &Twist,cand: &mut Candidates,at_ends: &Ends) -> Result<(),Unb
     for rim in &leg.read.rims {
         let (f,r) = (rim.frame,rim.r.abs());
         let source = rim.ring(&tw.g);
-        let held = |k: &usize| matches!(tool.faces[*k].surface,Surface::Plane(_) | Surface::Cylinder(..));
+        let held = |k: &usize| matches!(tool.faces()[*k].surface,Surface::Plane(_) | Surface::Cylinder(..));
         if !source.simple(eps) || !tw.whole && !rim.faces.iter().all(held) { return Err(Unbuilt::Curved {at:f.o}) }
         let [w0,w1] = rim.span;
         let sites: Vec<(V,V)> = (0..=4*SITES).flat_map(|i| {
@@ -418,7 +418,7 @@ fn turned_rims(tw: &Twist,cand: &mut Candidates,at_ends: &Ends) -> Result<(),Unb
         for (j,pose) in tw.ends.iter().enumerate() {
             for &fk in &rim.faces {
                 let Some(&at) = at_ends.get(&(fk,j)) else { continue };
-                let met = match tool.faces[fk].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p}) {
+                let met = match tool.faces()[fk].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p}) {
                     Surface::Plane(pl) => crate::ssi::plane_holding_rim(&pl,&curve,tol),
                     Surface::Cylinder(cy,r) => crate::ssi::side_holding_rim(&cy,r.abs(),&curve,tol),
                     _ => None,

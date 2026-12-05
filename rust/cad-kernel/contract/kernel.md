@@ -80,7 +80,7 @@ them, and seam curves), `recipe`.
 ## The kernel's modules stand in layers, and a module names only its own layer and those below it
 
 **Gate:** `layers::no_module_names_a_higher_layer`, `layers::every_module_stands_in_one_layer`,
-`layers::the_reader_finds_what_a_path_names`.
+`layers::step_does_not_name_step_read`, `layers::the_reader_finds_what_a_path_names`.
 
 **The kernel is layered** (#1079), lowest first: numerics (`util`, and `error`, the one error every
 layer refuses by); geometry (`geom`, `nurbs`,
@@ -186,7 +186,7 @@ asks whole built whole once. The body rule is one walk with two drivers (`recipe
 stock and each operand fetched as the build hands them (`Fetched::Operand`), or a step answered by a
 rule fused over the body so far and the operand (`Fetched::Done`, what the body knew of its faces
 going no further); an operand with nothing of it where the step reads it changes nothing, or kept in
-common leaves nothing. Faces are named by their nodes as `build` names them (`NAMED`, routes) or,
+common leaves nothing. Faces are named by their nodes as `build` names them (`FaceOrigin`, routes) or,
 for a graph a program wrote, left as the kernel built them (`Plan::unnamed`).
 
 ## A sweep is a node of the recipe, and asked whole it is its door's solid

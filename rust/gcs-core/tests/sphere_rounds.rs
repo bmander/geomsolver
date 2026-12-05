@@ -306,7 +306,7 @@ fn a_vane_filled_into_a_spherical_crown_is_four_torus_stretches() {
     let v = Vane::issue(2.0);
     let b = holds(src, v.stock(), v.fills(), 1e-7);
     assert_eq!(kinds(&b).get("torus"), Some(&6), "{:?}", kinds(&b));
-    assert_eq!(b.faces.len(), 22);
+    assert_eq!(b.faces().len(), 22);
     assert!((props::volume(&b) - 198988.300).abs() < 5e-4, "{}", props::volume(&b));
     let (r, rb) = (2.0, issue_big() + 2.0);
     let rho0 = (rb * rb - 18f64.powi(2)).sqrt();
@@ -316,7 +316,7 @@ fn a_vane_filled_into_a_spherical_crown_is_four_torus_stretches() {
     let thin = gcs_core::brep::sliver::slivers(&b, 0.01);
     assert_eq!(thin.len(), 2, "{thin:?}");
     for s in &thin {
-        assert!(matches!(s.thin, gcs_core::brep::sliver::Thin::Face(_)) && b.faces[s.of[0]].surface.kind() == "plane", "{s:?}");
+        assert!(matches!(s.thin, gcs_core::brep::sliver::Thin::Face(_)) && b.faces()[s.of[0]].surface.kind() == "plane", "{s:?}");
         assert!(s.size >= across && s.size <= across + 0.1e-3, "{:e} against {across:e}", s.size);
         let at = [20.0 - 0.5 * across, s.at[1].signum() * 2.0, zs - 797.0];
         assert!(gcs_core::space::distance(s.at, at) <= 2e-3, "{:?} against {at:?}", s.at);
@@ -642,7 +642,7 @@ fn a_sliver_under_the_reach_at_a_vanes_toe_is_no_face() {
         let flush = exported(&solved(&toe_document(Base::Flat, sides, 0.0, 2.0, false)), "part");
         for h in [1e-7, 1e-6] {
             let b = exported(&solved(&toe_document(Base::Flat, sides, h, 2.0, false)), "part");
-            assert_eq!(b.faces.len(), flush.faces.len(), "{sides:?} {h}");
+            assert_eq!(b.faces().len(), flush.faces().len(), "{sides:?} {h}");
             assert!((props::volume(&b) - props::volume(&flush)).abs() <= 1e-3, "{sides:?} {h}");
         }
     }

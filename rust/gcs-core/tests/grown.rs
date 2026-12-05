@@ -107,7 +107,7 @@ fn a_block_grown_is_built_exactly() {
     let x = exact(&e, "g.body");
     let (got, want) = (volume(&x.brep), steiner(40.0, 24.0, 12.0, 2.0));
     assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
-    let count = |k: fn(&Surface) -> bool| x.brep.faces.iter().filter(|f| k(&f.surface)).count();
+    let count = |k: fn(&Surface) -> bool| x.brep.faces().iter().filter(|f| k(&f.surface)).count();
     assert_eq!(count(|s| matches!(s, Surface::Plane(_))), 6);
     assert_eq!(count(|s| matches!(s, Surface::Cylinder(..))), 12);
     assert_eq!(count(|s| matches!(s, Surface::Sphere(..))), 8);
@@ -179,7 +179,7 @@ fn convex_corners_of_any_faces_grown_are_built_exactly() {
         let x = exact(&e, name);
         let got = volume(&x.brep);
         assert!((got - want).abs() <= 1e-9 * want, "{name}: {got} against {want}");
-        let spheres = x.brep.faces.iter().filter(|f| matches!(f.surface, Surface::Sphere(..))).count();
+        let spheres = x.brep.faces().iter().filter(|f| matches!(f.surface, Surface::Sphere(..))).count();
         assert_eq!(spheres, corners, "{name}: a sector of the ball at each corner");
     }
 }

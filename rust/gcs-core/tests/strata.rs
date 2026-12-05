@@ -47,7 +47,7 @@ fn built(bosses: usize, rounded: bool) -> (usize, f64, usize) {
     e.sketch.caches.clear();
     let before = combined_so_far();
     let x = e.sketch.exact_solid(i).unwrap_or_else(|why| panic!("{bosses} bosses, rounded {rounded}: {why}"));
-    (combined_so_far() - before, props::volume(&x.brep), x.brep.faces.len())
+    (combined_so_far() - before, props::volume(&x.brep), x.brep.faces().len())
 }
 
 #[test]

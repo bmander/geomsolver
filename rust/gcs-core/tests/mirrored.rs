@@ -82,7 +82,7 @@ fn builds<T>(work: impl FnOnce() -> T) -> (T, Vec<usize>) {
 
 /// An exact solid's vertices in the world, in the drawing's units, each rounded to a nanometre.
 fn corners(x: &gcs_core::solid::Exact) -> Vec<[i64; 3]> {
-    let mut c: Vec<[i64; 3]> = x.brep.vertices.iter()
+    let mut c: Vec<[i64; 3]> = x.brep.vertices().iter()
         .map(|v| std::array::from_fn(|k| ((x.origin[k] + v.p[k] / x.mm) * 1e6).round() as i64))
         .collect();
     c.sort();
@@ -132,7 +132,7 @@ fn every_image_vertex_is_its_preimages_reflection_and_the_volume_is_equal() {
         assert!((ml - mr).abs() <= 1e-6 * mr.abs() && ml > 0.0,
                 "mirrored({word}): {ml} against {mr}");
         // its faces go by the image's names, which are the preimage's
-        assert!(left.brep.faces.iter().all(|f| f.name.starts_with("left.")));
+        assert!(left.brep.faces().iter().all(|f| f.name.joined().starts_with("left.")));
     }
 }
 
@@ -143,7 +143,7 @@ fn a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus() {
     let (r, l) = (solid(&e, "right.body"), solid(&e, "left.body"));
     let (right, left) = (sk.exact_solid(r).unwrap(), sk.exact_solid(l).unwrap());
     let kinds = |b: &gcs_core::brep::topo::Brep| {
-        let mut k: Vec<&str> = b.faces.iter().map(|f| f.surface.kind()).collect();
+        let mut k: Vec<&str> = b.faces().iter().map(|f| f.surface.kind()).collect();
         k.sort();
         k.dedup();
         k
@@ -152,7 +152,7 @@ fn a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus() {
     assert_eq!(kinds(&left.brep), kinds(&right.brep));
     left.brep.check(1e-9 * left.brep.size()).unwrap();
     // every placement right-handed again
-    for f in &left.brep.faces {
+    for f in left.brep.faces() {
         let frame = f.surface.frame();
         assert!(gcs_core::space::dot(gcs_core::space::cross(frame.x, frame.y), frame.z) > 0.0);
     }
@@ -160,8 +160,8 @@ fn a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus() {
     let (vr, vl) = (props::volume(&right.brep), props::volume(&left.brep));
     assert!(vl > 0.0 && (vl - vr).abs() <= 1e-9 * vr, "{vl} against {vr}");
     // and a point on each image face is its preimage face's reflected
-    for (a, b) in right.brep.faces.iter().zip(&left.brep.faces) {
-        assert_eq!(a.name.replacen("right.", "left.", 1), b.name);
+    for (a, b) in right.brep.faces().iter().zip(left.brep.faces()) {
+        assert_eq!(a.name.joined().replacen("right.", "left.", 1), b.name.joined());
     }
 }
 
@@ -182,24 +182,24 @@ fn reflected_faces_hold(b: &gcs_core::brep::topo::Brep, rb: &gcs_core::brep::top
     let area = |b: &Brep, f: &Face, l: &[Coedge]| {
         let mut pts = Vec::new();
         for c in l {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             let mut ts: Vec<f64> =
                 (0..16).map(|k| e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 16.0).collect();
             if c.reversed {
                 ts = ts.into_iter().map(|t| e.t[0] + e.t[1] - t).collect();
             }
-            pts.extend(ts.into_iter().map(|t| c.pcurve.at(t, e, &f.surface, &b.vertices)));
+            pts.extend(ts.into_iter().map(|t| c.pcurve.at(t, e, &f.surface, b.vertices())));
         }
         (0..pts.len()).map(|k| {
             let (a, c) = (pts[k], pts[(k + 1) % pts.len()]);
             a[0] * c[1] - c[0] * a[1]
         }).sum::<f64>() / 2.0
     };
-    assert_eq!(b.faces.len(), rb.faces.len());
-    for (f, g) in b.faces.iter().zip(&rb.faces) {
+    assert_eq!(b.faces().len(), rb.faces().len());
+    for (f, g) in b.faces().iter().zip(rb.faces()) {
         let c = &f.loops[0][0];
-        let e = &b.edges[c.edge as usize];
-        let uv = c.pcurve.at(0.5 * (e.t[0] + e.t[1]), e, &f.surface, &b.vertices);
+        let e = &b.edges()[c.edge.index()];
+        let uv = c.pcurve.at(0.5 * (e.t[0] + e.t[1]), e, &f.surface, b.vertices());
         // a step inside the face from its edge, along its material side
         let p = f.surface.point(uv);
         let q = flip(p);
@@ -214,11 +214,11 @@ fn reflected_faces_hold(b: &gcs_core::brep::topo::Brep, rb: &gcs_core::brep::top
             assert_eq!((a > 0.0) != f.reversed, (ag > 0.0) != g.reversed,
                        "{}: the loop is walked against its sense", f.name);
             for cg in lg {
-                let e = &rb.edges[cg.edge as usize];
+                let e = &rb.edges()[cg.edge.index()];
                 for t in [0.1, 0.5, 0.9] {
                     let x = e.t[0] + (e.t[1] - e.t[0]) * t;
-                    let at = g.surface.point(cg.pcurve.at(x, e, &g.surface, &rb.vertices));
-                    assert!(gcs_core::space::distance(at, e.point(x, &rb.vertices)) < 1e-9,
+                    let at = g.surface.point(cg.pcurve.at(x, e, &g.surface, rb.vertices()));
+                    assert!(gcs_core::space::distance(at, e.point(x, rb.vertices())) < 1e-9,
                             "{}: a pcurve off its edge", g.name);
                 }
             }

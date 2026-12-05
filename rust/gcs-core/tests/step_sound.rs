@@ -36,7 +36,7 @@ fn sound_census() {
             let started = std::time::Instant::now();
             let said = sound(&x.brep,&context());
             let took = started.elapsed();
-            let label = format!("{name} `{}` ({} faces)",solved.solid_name(i),x.brep.faces.len());
+            let label = format!("{name} `{}` ({} faces)",solved.solid_name(i),x.brep.faces().len());
             if took > slowest.0 { slowest = (took,label.clone()); }
             match said {
                 Err(u) if u.msg.contains("a second solid") => lumps += 1,

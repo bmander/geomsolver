@@ -541,7 +541,7 @@ fn build(
     if let SolidDef::Given(g) = &sol.def {
         let b = g.brep();
         let face = |k: usize| {
-            super::exact::joined(&crate::brep::recipe::name_under(&name, &b.faces[k].name))
+            crate::brep::topo::FaceOrigin::under(&name, b.faces()[k].name.joined()).joined()
         };
         let mm = super::cad::millimetres(sk);
         if boxed {
@@ -549,11 +549,11 @@ fn build(
             let (lo, hi) = g.extent();
             if !lo[0].is_finite() { return Term::Empty }
             let at = |p: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| p[k] / mm - origin[k]) };
-            let faces = (0..b.faces.len().min(1)).map(face).collect();
+            let faces = (0..b.faces().len().min(1)).map(face).collect();
             prims.push(super::primitive::cuboid(at(lo), at(hi), faces, &name));
             return Term::Prim(prims.len() - 1);
         }
-        let faces: Vec<String> = (0..b.faces.len()).map(face).collect();
+        let faces: Vec<String> = (0..b.faces().len()).map(face).collect();
         let index: Vec<usize> = (0..faces.len()).collect();
         let Ok(m) = super::evaluated::brep_facets(b, mm, unit, &index, origin) else { return Term::Empty };
         if m.facets.is_empty() { return Term::Empty }

@@ -62,7 +62,7 @@ fn the_rotor_is_admitted_to_the_planar_class_and_built_as_its_closed_form() {
     assert_eq!(found.envelope.pieces.len(),3);
     let built = brep::export::exact(&e.sketch,rotor,Some(&admitted),None,&say()).unwrap();
     built.solid.check(1e-6).unwrap();
-    assert_eq!(built.solid.faces.len(),5);
+    assert_eq!(built.solid.faces().len(),5);
     let v = brep::props::volume(&built.solid);
     let want = rotor_area(R,E)*W;
     assert!((v-want).abs() < 1e-6*want,"{v} against {want}");

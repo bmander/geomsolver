@@ -21,15 +21,15 @@ fn main() {
     match cad_kernel::graph::cut_from(&block,&tool,&path,[0.,1.],0.005,tol) {
         Ok(b) => {
             let built = clock.elapsed();
-            let kinds: Vec<&str> = b.faces.iter().map(|f| f.surface.kind()).collect();
+            let kinds: Vec<&str> = b.faces().iter().map(|f| f.surface.kind()).collect();
             if std::env::var_os("FACES").is_some() {
                 let uses = b.uses();
-                for (fi,f) in b.faces.iter().enumerate().filter(|(_,f)| f.surface.kind() == "torus") {
+                for (fi,f) in b.faces().iter().enumerate().filter(|(_,f)| f.surface.kind() == "torus") {
                     println!("face {fi} ({}): area {:.6}",f.name,cad_kernel::props::area(&b,f));
                     for co in f.loops.iter().flatten() {
-                        let e = &b.edges[co.edge as usize];
-                        let [p,q] = e.t.map(|t| e.point(t,&b.vertices));
-                        let other: Vec<String> = uses[co.edge as usize].iter().filter(|u| u.0 != fi).map(|u| format!("{} {}",u.0,b.faces[u.0].surface.kind())).collect();
+                        let e = &b.edges()[co.edge.index()];
+                        let [p,q] = e.t.map(|t| e.point(t,b.vertices()));
+                        let other: Vec<String> = uses[co.edge.index()].iter().filter(|u| u.face.index() != fi).map(|u| format!("{} {}",u.face,b[u.face].surface.kind())).collect();
                         println!("  edge {} ({}): {:.4?} .. {:.4?}, beside {other:?}",co.edge,e.curve.kind(),p,q);
                     }
                 }
@@ -38,9 +38,9 @@ fn main() {
             let v = cad_kernel::props::volume(&b);
             eprintln!("volume {v} in {:?}",c.elapsed());
             let c = std::time::Instant::now();
-            let a: f64 = b.faces.iter().map(|f| cad_kernel::props::area(&b,f)).sum();
+            let a: f64 = b.faces().iter().map(|f| cad_kernel::props::area(&b,f)).sum();
             eprintln!("area {a} in {:?}",c.elapsed());
-            for f in &b.faces {
+            for f in b.faces() {
                 let c = std::time::Instant::now();
                 let x = cad_kernel::props::area(&b,f);
                 if c.elapsed().as_millis() > 50 { eprintln!("  {} area {x} in {:?}",f.surface.kind(),c.elapsed()) }

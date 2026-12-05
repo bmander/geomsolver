@@ -15,7 +15,7 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use super::geom::{BSpline,Curve,Frame,Surface,V};
 use super::nurbs::Net;
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use crate::util::json::Json;
 use std::sync::Arc;
 
@@ -85,15 +85,15 @@ fn pcurve(j: &Json,flip: bool) -> Result<Pcurve,KernelError> {
 /// The B-rep the JSON describes, each edge's tolerance measured.
 pub fn read(text: &str) -> Result<Brep,KernelError> {
     let j = crate::util::json::parse(text)?;
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     for v in field(&j,"vertices")?.arr() { b.vertex(vec3(field(v,"p")?)); }
     for e in field(&j,"edges")?.arr() {
         let v = field(e,"v")?.arr();
         let (v0,v1) = (v[0].as_i64() as u32,v[1].as_i64() as u32);
-        if v0 as usize >= b.vertices.len() || v1 as usize >= b.vertices.len() { return Err(KernelError::failed("brep json: an edge's vertex out of range")) }
+        if v0 as usize >= b.vertices().len() || v1 as usize >= b.vertices().len() { return Err(KernelError::failed("brep json: an edge's vertex out of range")) }
         let t = reals(field(e,"t")?);
         let c = if e.get("degenerate").is_some_and(Json::as_bool) { EdgeCurve::Degenerate } else { EdgeCurve::Curve(curve(field(e,"curve")?)?) };
-        b.edge(c,[t[0],t[1]],[v0,v1]);
+        b.edge(c,[t[0],t[1]],[VertexId(v0),VertexId(v1)]);
     }
     for f in field(&j,"faces")?.arr() {
         let (s,flip) = surface(field(f,"surface")?)?;
@@ -103,10 +103,10 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
             let mut found = Vec::new();
             for u in field(l,"uses")?.arr() {
                 let edge = field(u,"edge")?.as_i64() as u32;
-                if edge as usize >= b.edges.len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
-                found.push(Coedge {edge,reversed:field(u,"reversed")?.as_bool(),pcurve:pcurve(field(u,"pcurve")?,flip)?});
+                if edge as usize >= b.edges().len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
+                found.push(Coedge {edge:EdgeId(edge),reversed:field(u,"reversed")?.as_bool(),pcurve:pcurve(field(u,"pcurve")?,flip)?});
             }
-            let mut uses = chained(found,&b,&s);
+            let mut uses = chained(found,b.as_brep(),&s);
             // a reversed face's loops run the other way round from its forward self's, as dumped
             if field(f,"reversed")?.as_bool() {
                 uses = reverse_loop(uses);
@@ -114,10 +114,10 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
             // the outer loop first
             if field(l,"outer")?.as_bool() { loops.insert(0,uses) } else { loops.push(uses) }
         }
-        b.faces.push(Face {surface:s,reversed,loops,name:String::new()});
+        b.face(Face {surface:s,reversed,loops,name:Default::default()});
     }
     b.measure_tolerances();
-    Ok(b)
+    Ok(b.finish())
 }
 
 /// A loop's uses in walking order: each the next whose start is the last one's end vertex, the one
@@ -125,10 +125,10 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
 /// the kernel's own order need not be a walk.
 fn chained(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Vec<Coedge> {
     let ends = |c: &Coedge| {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         let (t0,t1) = if c.reversed { (e.t[1],e.t[0]) } else { (e.t[0],e.t[1]) };
         let (v0,v1) = if c.reversed { (e.v[1],e.v[0]) } else { (e.v[0],e.v[1]) };
-        ((v0,c.pcurve.at(t0,e,s,&b.vertices)),(v1,c.pcurve.at(t1,e,s,&b.vertices)))
+        ((v0,c.pcurve.at(t0,e,s,b.vertices())),(v1,c.pcurve.at(t1,e,s,b.vertices())))
     };
     let mut walk = Vec::with_capacity(left.len());
     if left.is_empty() { return walk }

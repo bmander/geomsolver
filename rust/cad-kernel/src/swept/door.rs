@@ -57,7 +57,7 @@ pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Bre
 /// The door's bar for `tool` (`bar`), refused by what is cheap and reads nothing else: a tool with
 /// no face, a roll that is not finite, a tool too small to bar.
 pub(crate) fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
-    if tool.faces.is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
+    if tool.faces().is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
     if !(roll[0].is_finite() && roll[1].is_finite()) { return Err(Unbuilt::failed("the roll is not finite")) }
     let bar = bar(tool);
     if !(bar > 0. && bar.is_finite()) { return Err(Unbuilt::failed("the membership bar is not a length")) }
@@ -73,12 +73,12 @@ pub(crate) fn barred(tool: &Brep,roll: [f64;2]) -> Result<f64,Unbuilt> {
 pub fn bar(tool: &Brep) -> f64 {
     let size = tool.size();
     let held = |r: f64| (r.is_finite() && r.abs() > 1e-9*(1.+size)).then_some(r.abs());
-    let faces = tool.faces.iter().filter_map(|f| match &f.surface {
+    let faces = tool.faces().iter().filter_map(|f| match &f.surface {
         Surface::Cylinder(_,r) | Surface::Sphere(_,r) => held(*r),
         Surface::Torus(_,_,minor) => held(*minor),
         _ => None,
     });
-    let edges = tool.edges.iter().filter_map(|e| match &e.curve {
+    let edges = tool.edges().iter().filter_map(|e| match &e.curve {
         EdgeCurve::Curve(Curve::Line {..}) | EdgeCurve::Degenerate => None,
         EdgeCurve::Curve(Curve::Circle(_,r)) => held(*r),
         EdgeCurve::Curve(c) => {

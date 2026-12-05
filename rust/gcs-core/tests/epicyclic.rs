@@ -162,7 +162,7 @@ fn the_rest_pose_spun_then_carried_is_the_planet_riding() {
         let exact = |i: usize| sk.exact_solid(i).unwrap_or_else(|m| panic!("{i}: {m}"));
         let (a, b) = (exact(body), exact(shown));
         let corners = |x: &gcs_core::solid::Exact| -> Vec<[f64; 3]> {
-            x.brep.vertices.iter().map(|v| [0, 1, 2].map(|k| x.origin[k] + v.p[k] / x.mm))
+            x.brep.vertices().iter().map(|v| [0, 1, 2].map(|k| x.origin[k] + v.p[k] / x.mm))
                 .collect()
         };
         let v = gcs_core::brep::props::volume(&a.brep);

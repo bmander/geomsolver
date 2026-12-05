@@ -249,7 +249,7 @@ fn a_flute_section_is_the_wheels_characteristic() {
     let (exact,said) = fluted("12mm");
     let mut worst = 0_f64;
     for (p,_) in &section {
-        let gap = exact.solid.faces.iter().map(|f| { let q = f.surface.point(f.surface.inverse(*p));
+        let gap = exact.solid.faces().iter().map(|f| { let q = f.surface.point(f.surface.inverse(*p));
             (0..3).map(|i| (q[i]-p[i]).powi(2)).sum::<f64>().sqrt() }).fold(f64::INFINITY,f64::min);
         worst = worst.max(gap);
     }
@@ -433,7 +433,7 @@ fn the_steep_wheels_flute_builds_alone() {
     let a = admit(&steep_of("3mm"),"fluted").unwrap();
     let flute = a.sweeps().iter().find(|s| s.name == "flute").unwrap();
     let Class::Closed(found) = &flute.class else { panic!("the flute admitted to the closed class") };
-    let axis = found.tool.faces.iter().find_map(|f| match &f.surface { gcs_core::brep::geom::Surface::Cone(fr,..) => Some(fr.clone()),_ => None }).unwrap();
+    let axis = found.tool.faces().iter().find_map(|f| match &f.surface { gcs_core::brep::geom::Surface::Cone(fr,..) => Some(fr.clone()),_ => None }).unwrap();
     let quarter = gcs_core::brep::geom::Rigid::turn(axis.o,axis.z,std::f64::consts::FRAC_PI_2);
     let tol = 1e-6;
     let built = |tool: &gcs_core::brep::topo::Brep| gcs_core::brep::swept::closed::closed(tool,&found.path,found.roll,2e-3,tol).unwrap();

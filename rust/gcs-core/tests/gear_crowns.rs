@@ -271,7 +271,7 @@ fn built(rewrite: &dyn Fn(String) -> String,tolerance: Option<f64>) -> [(f64,f64
         let tolerance = tolerance.map(|t| gcs_core::solid::export::Tolerance::new(t).unwrap());
         let exact = export::exact(&e.sketch,body,None,tolerance,&say)
             .unwrap_or_else(|r| panic!("{member}: refused at {:?}: {}",r.stage,r.message));
-        (props::volume(&exact.solid),props::volume(&blank.brep)/blank.mm.powi(3),exact.solid.faces.len())
+        (props::volume(&exact.solid),props::volume(&blank.brep)/blank.mm.powi(3),exact.solid.faces().len())
     })
 }
 

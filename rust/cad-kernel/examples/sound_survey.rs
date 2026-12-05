@@ -55,7 +55,7 @@ fn main() {
         let verdict = if said.is_empty() { "sound".to_string() } else { format!("UNSOUND {}",said.join(" | ")) };
         let measured = if !measure || (refused_only && said.is_empty()) { String::new() } else {
             let v: f64 = solids.iter().map(|g| volume(&g.brep)).sum();
-            let a: f64 = solids.iter().map(|g| g.brep.faces.iter().map(|f| area(&g.brep,f)).sum::<f64>()).sum();
+            let a: f64 = solids.iter().map(|g| g.brep.faces().iter().map(|f| area(&g.brep,f)).sum::<f64>()).sum();
             match row {
                 Some(r) => {
                     let (dv,da) = ((v-r.volume).abs()/r.volume.abs(),(a-r.area).abs()/r.area.abs());
@@ -65,19 +65,19 @@ fn main() {
                 None => format!("\tvolume {v:.9e}\tarea {a:.9e}"),
             }
         };
-        let n: usize = solids.iter().map(|g| g.brep.faces.len()).sum();
+        let n: usize = solids.iter().map(|g| g.brep.faces().len()).sum();
         // the greatest tolerance against the solid's size, what `sound::LOOSE` bounds
         let loose = solids.iter().map(|g| {
             let b = &g.brep;
-            let (lo,hi) = b.vertices.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(lo,hi),v| (std::array::from_fn(|k| lo[k].min(v.p[k])),std::array::from_fn(|k| hi[k].max(v.p[k]))));
+            let (lo,hi) = b.vertices().iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(lo,hi),v| (std::array::from_fn(|k| lo[k].min(v.p[k])),std::array::from_fn(|k| hi[k].max(v.p[k]))));
             let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
-            b.edges.iter().map(|e| e.tol).chain(b.vertices.iter().map(|v| v.tol)).fold(0.,f64::max)/size
+            b.edges().iter().map(|e| e.tol()).chain(b.vertices().iter().map(|v| v.tol())).fold(0.,f64::max)/size
         }).fold(0.,f64::max);
         let measured = format!("{measured}\ttol/size {loose:.1e}");
         println!("{path}\tfaces {n}\tread {took:.2?}\tsound {judged:.2?}{measured}\t{verdict}");
         if faces {
             for g in &solids {
-                for (k,f) in g.brep.faces.iter().enumerate() {
+                for (k,f) in g.brep.faces().iter().enumerate() {
                     println!("  {k}\t#{}\t{}\t{}\t{:.12e}",g.faces.get(k).copied().unwrap_or(0),f.surface.kind(),
                         if f.reversed { "reversed" } else { "forward" },area(&g.brep,f));
                 }

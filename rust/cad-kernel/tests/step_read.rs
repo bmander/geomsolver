@@ -10,7 +10,7 @@ use cad_kernel::props::{area, volume};
 use cad_kernel::step::{write, Fit};
 use cad_kernel::step_check::{verify, Solid};
 use cad_kernel::step_read::{read, Refusal, Why};
-use cad_kernel::topo::{Brep, EdgeCurve};
+use cad_kernel::topo::{Brep, EdgeCurve, FaceId};
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 use std::sync::Arc;
 
@@ -66,7 +66,7 @@ fn solids() -> Vec<(&'static str, Brep, f64)> {
     ]
 }
 
-fn total_area(b: &Brep) -> f64 { b.faces.iter().map(|f| area(b, f)).sum() }
+fn total_area(b: &Brep) -> f64 { b.faces().iter().map(|f| area(b, f)).sum() }
 
 fn close(what: &str, a: f64, b: f64, rel: f64) {
     assert!((a - b).abs() <= rel * b.abs().max(1.), "{what}: {a} read, {b} built ({:e})", (a - b) / b.abs().max(1.));
@@ -92,7 +92,7 @@ fn every_solid_the_kernel_writes_reads_back_to_itself() {
         assert_eq!(given.len(), 1, "{name}");
         let g = &given[0];
         let r = &g.brep;
-        assert_eq!(g.faces.len(), r.faces.len(), "{name}");
+        assert_eq!(g.faces.len(), r.faces().len(), "{name}");
         let (written, got) = (Solid::of(&b), Solid::of(r));
         assert_eq!((got.edges, got.vertices, got.faces.len()), (written.edges, written.vertices, written.faces.len()), "{name}: counts");
         for (k, (x, y)) in got.faces.iter().zip(&written.faces).enumerate() {
@@ -101,15 +101,15 @@ fn every_solid_the_kernel_writes_reads_back_to_itself() {
             for (p, q) in x.numbers.iter().zip(&y.numbers) { close(&format!("{name}: face {k}'s numbers"), *p, *q, 1e-12); }
         }
         // each edge on a curve of the kind written, on one of the solid's edges
-        let mut kinds: Vec<&str> = r.edges.iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
-        let mut built: Vec<&str> = b.edges.iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
+        let mut kinds: Vec<&str> = r.edges().iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
+        let mut built: Vec<&str> = b.edges().iter().map(|e| written_kind(&e.curve)).filter(|&k| k != "degenerate").collect();
         kinds.sort();
         built.sort();
         assert_eq!(kinds, built, "{name}: the edges' curves");
-        for e in &r.edges {
+        for e in r.edges() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
             let m = c.point(0.5 * (e.t[0] + e.t[1]));
-            let off = b.edges.iter().filter_map(|o| match &o.curve { EdgeCurve::Curve(oc) => Some(oc), _ => None })
+            let off = b.edges().iter().filter_map(|o| match &o.curve { EdgeCurve::Curve(oc) => Some(oc), _ => None })
                 .map(|oc| cad_kernel::util::space::distance(oc.point(oc.inverse(m)), m)).fold(f64::INFINITY, f64::min);
             assert!(off <= 1e-6, "{name}: an edge's middle {m:?} is {off:e} off the solid's edges");
         }
@@ -211,7 +211,7 @@ fn a_cap_written_with_no_seam_reads_to_its_closed_form() {
     close("the cap's volume", volume(b), std::f64::consts::PI * h * h * (3. * r - h) / 3., 1e-9);
     close("the cap's area", total_area(b), std::f64::consts::PI * (2. * r * h + 16.), 1e-9);
     // the seam and the pole it laid named by no entity of the file's
-    assert_eq!(given[0].edges.iter().filter(|&&e| e == 0).count(), b.edges.len() - 1);
+    assert_eq!(given[0].edges.iter().filter(|&&e| e == 0).count(), b.edges().len() - 1);
 }
 
 /// A cylinder of radius 5 from `z = 0` to `3` written as Parasolid-family writers write it: its
@@ -364,19 +364,24 @@ fn a_lens_whose_circle_passes_a_pole_reads_to_its_closed_form() {
 fn the_value_a_use_arrives_at_a_pole_along_weighs_nothing() {
     use cad_kernel::topo::Pcurve;
     let b = sphere([0.5, 0., 0.], [0.3, 0.2, 1.], 1.3).unwrap();
-    let mut moved = b.clone();
+    let mut ed = b.clone().edit();
     let mut jumps = 0;
-    for f in &mut moved.faces {
+    for fi in 0..b.faces().len() {
+        let mut f = b.faces()[fi].clone();
+        let mut changed = false;
         for c in f.loops.iter_mut().flatten() {
-            if !matches!(b.edges[c.edge as usize].curve, EdgeCurve::Degenerate) { continue }
+            if !matches!(b.edges()[c.edge.index()].curve, EdgeCurve::Degenerate) { continue }
             let Pcurve::Line { a, b: z } = c.pcurve else { continue };
             let k = if (a[0] - z[0]).abs() > (a[1] - z[1]).abs() { 0 } else { 1 };
             let mut z = z;
             z[k] += 0.2 * TAU;
             c.pcurve = Pcurve::Line { a, b: z };
             jumps += 1;
+            changed = true;
         }
+        if changed { ed.set_face(FaceId::new(fi), f); }
     }
+    let moved = ed.finish();
     assert!(jumps > 0, "a ball with no pole edge");
     close("the ball's volume", volume(&moved), volume(&b), 1e-12);
     close("the ball's area", total_area(&moved), total_area(&b), 1e-12);
@@ -451,11 +456,11 @@ fn a_spheres_curve_a_turn_off_in_v_reads_where_the_face_is() {
 #[test]
 fn an_edges_feet_off_its_face_run_at_their_own_rate() {
     use cad_kernel::geom::{Frame, Surface};
-    use cad_kernel::topo::{Edge, Pcurve, Vertex};
+    use cad_kernel::topo::{Edge, Pcurve, Vertex, VertexId};
     let sphere = Surface::Sphere(Frame::new([0.; 3], [0., 0., 1.], [1., 0., 0.]), 5.);
     let circle = Curve::Circle(Frame::new([0.3, -0.2, 2.], [0.1, 0.2, 1.], [1., 0., -0.1]), 4.9);
-    let edge = Edge { curve: EdgeCurve::Curve(circle.clone()), t: [0.2, 2.9], v: [0, 1], tol: 0. };
-    let vs = [Vertex { p: circle.point(0.2), tol: 0. }, Vertex { p: circle.point(2.9), tol: 0. }];
+    let edge = Edge::new(EdgeCurve::Curve(circle.clone()), [0.2, 2.9], [VertexId(0), VertexId(1)]);
+    let vs = [Vertex::new(circle.point(0.2)), Vertex::new(circle.point(2.9))];
     let (a, z) = (sphere.inverse(circle.point(0.2)), sphere.inverse(circle.point(2.9)));
     let pc = Pcurve::Inverse { a, b: z };
     for t in [0.5, 1.3, 2.1] {
@@ -480,15 +485,15 @@ fn an_edges_feet_off_its_face_run_at_their_own_rate() {
 fn a_foot_just_past_a_joint_runs_at_its_own_rate() {
     use cad_kernel::geom::{Frame, Surface};
     use cad_kernel::nurbs::Net;
-    use cad_kernel::topo::{Edge, Pcurve, Vertex};
+    use cad_kernel::topo::{Edge, Pcurve, Vertex, VertexId};
     let col = |x: f64, z: f64| vec![[x, 0., z], [x, 1., z]];
     let net = Net { du: 2, dv: 1, uknots: vec![0., 0., 0., 0.5, 1., 1., 1.], vknots: vec![0., 0., 1., 1.],
         poles: vec![col(0., 0.), col(0.6, 0.), col(1.4, 0.4), col(2., 1.6)], weights: None };
     let s = Surface::BSpline(Frame::WORLD, Arc::new(net));
     let (p0, p1) = ([0.5, 0.1, 0.3], [1.6, 0.9, 0.5]);
     let line = Curve::Line { p: p0, d: [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]] };
-    let edge = Edge { curve: EdgeCurve::Curve(line), t: [0., 1.], v: [0, 1], tol: 0. };
-    let vs = [Vertex { p: p0, tol: 0. }, Vertex { p: p1, tol: 0. }];
+    let edge = Edge::new(EdgeCurve::Curve(line), [0., 1.], [VertexId(0), VertexId(1)]);
+    let vs = [Vertex::new(p0), Vertex::new(p1)];
     let pc = Pcurve::Inverse { a: s.inverse(p0), b: s.inverse(p1) };
     // where the feet cross the knot
     let (mut lo, mut hi) = (0., 1.);

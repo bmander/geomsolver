@@ -21,7 +21,7 @@ use cad_kernel::build::{block,kept,sheet};
 use cad_kernel::geom::{Surface,V};
 use cad_kernel::nurbs::Net;
 use cad_kernel::props::volume;
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep,FaceId};
 use std::sync::Arc;
 
 const TOL: f64 = 1e-7;
@@ -57,13 +57,17 @@ pub fn under(patch: &Net,us: [f64;2],vs: [f64;2],whole: bool) -> Brep {
         wall(top.poles.iter().map(|r| r[lastv]).collect(),&top.uknots,top.du),
     ];
     let mut pieces = vec![sheet(top.clone()).unwrap(),sheet(floor).unwrap()];
-    pieces[0].faces[0].name = "top".into();
+    pieces[0].rename_faces(|_,n| *n = "top".into());
     pieces.extend(walls.into_iter().map(|w| sheet(w).unwrap()));
     let mut b = cad_kernel::sew::sewn(&pieces,1e-9).unwrap();
     if whole {
-        let f = b.faces.iter_mut().find(|f| f.name == "top").unwrap();
+        let fi = b.faces().iter().position(|f| f.name == "top").unwrap();
+        let mut f = b.faces()[fi].clone();
         let Surface::BSpline(frame,_) = f.surface else { unreachable!("the top on its patch") };
         f.surface = Surface::BSpline(frame,Arc::new(patch.clone()));
+        let mut ed = b.edit();
+        ed.set_face(FaceId::new(fi),f);
+        b = ed.finish();
     }
     b
 }

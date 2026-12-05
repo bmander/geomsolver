@@ -86,7 +86,7 @@ fn the_tumbling_torus_is_built_at_every_spelling_of_its_motion() {
         let v = cad_kernel::props::volume(&built);
         assert!((v-25.2750727653).abs() < 1e-4,"observer at {origin:?}: {v}");
         let v0 = *exact.get_or_insert(v);
-        let worth = 1e-5*built.faces.iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
+        let worth = 1e-5*built.faces().iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
         assert!(!ulp || (v-v0).abs() <= worth,"observer at {origin:?} along {axis:?}, ratio {ratio}, roll to {end}°: {v} against {v0}");
     }
 }
@@ -118,16 +118,16 @@ fn the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands() {
     for seam in [-2.78,-2.73,-2.71,-2.69,-2.65] {
         let mut entered = ring_entered(&tool,&path,roll,1e-5).unwrap();
         let start = &entered.ends[0];
-        let Surface::Torus(f,..) = &start.faces[0].surface else { panic!("the start pose a torus") };
+        let Surface::Torus(f,..) = &start.faces()[0].surface else { panic!("the start pose a torus") };
         let about = Frame::about(f.o,f.z);
-        let l = about.local(start.vertices[0].p);
+        let l = about.local(start.vertices()[0].p);
         let turned = start.moved(&Rigid::turn(f.o,f.z,seam-l[1].atan2(l[0])));
         entered.ends[0] = turned;
         let built = ring_from(&tool,&path,roll,0.002,1e-5,entered).unwrap_or_else(|u| panic!("its seam at {seam}: {u:?}"));
         built.check(1e-5).unwrap_or_else(|e| panic!("its seam at {seam}: {e:?}"));
         let v = cad_kernel::props::volume(&built);
         assert!((v-25.2750727653).abs() < 1e-4,"its seam at {seam}: {v}");
-        let worth = 1e-5*built.faces.iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
+        let worth = 1e-5*built.faces().iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
         let v0 = *first.get_or_insert(v);
         assert!((v-v0).abs() <= worth,"its seam at {seam}: {v} against {v0}");
     }
@@ -236,14 +236,14 @@ fn a_tubes_chord_given_as_its_meeting_with_the_tool_is_its_own_edge_laid_once() 
         // a curve given is a span of several of a curve that is one of the tube's edges
         let own = |e: &cad_kernel::topo::Edge| given.iter().flat_map(|g| &g.curves)
             .any(|c| matches!(&e.curve,EdgeCurve::Curve(ec) if ec == c));
-        assert!(tube.edges.iter().any(|e| own(e) && e.t[0] > 0.5),
+        assert!(tube.edges().iter().any(|e| own(e) && e.t[0] > 0.5),
             "tube {k}: no chord given that is a later span of its own edge");
         let complex = arrangement_given(&stock,&[&ends[k],tube],&given,tol)
             .unwrap_or_else(|e| panic!("tube {k} with the torus where it ends: {e}"));
         let cells = complex.cells().unwrap().len();
         assert!(cells >= 2,"tube {k}: {cells} cells");
         // and each chord laid once: no two of the complex's edges on one curve over one stretch
-        let es = &complex.b.edges;
+        let es = complex.b.edges();
         for (i,e) in es.iter().enumerate() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
             let [a0,a1] = [e.t[0].min(e.t[1]),e.t[0].max(e.t[1])];
@@ -353,7 +353,7 @@ fn a_ring_carried_along_a_spline_touching_its_meridians_whole_is_cut_from_a_bloc
     let (cut,_) = cut_by_the_runner();
     let v = cad_kernel::props::volume(&cut);
     assert!((v-10696.461766).abs() < 1e-5,"volume {v}");
-    let kinds = |k: &str| cut.faces.iter().filter(|f| f.surface.kind() == k).count();
+    let kinds = |k: &str| cut.faces().iter().filter(|f| f.surface.kind() == k).count();
     assert_eq!((kinds("bspline"),kinds("plane")),(5,6));
     groove_counted(&cut,400,None);
     // a ring pushed in at a lean touches no meridian whole: its push leans to the meridians' planes
@@ -392,8 +392,8 @@ fn the_ring_along_a_spline_builds_at_its_inputs_moved_by_an_ulp_and_a_millionth(
             .unwrap_or_else(|e| panic!("{name} {x:e}: {e:?}"));
         cut.check(tol).unwrap();
         let v = cad_kernel::props::volume(&cut);
-        let area: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
-        assert_eq!(cut.faces.len(),17,"{name} {x:e}");
+        let area: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+        assert_eq!(cut.faces().len(),17,"{name} {x:e}");
         assert!((v-10696.461766).abs() <= 1e-5+(x-was).abs()*area,"{name} moved {:e}: volume {v}",x-was);
     }
 }
@@ -553,15 +553,15 @@ fn the_half_turns_stretches_are_sewn_across_its_cut_into_one_tube_a_contact_curv
     // inverted onto the leaf landed on the other fold, 2.2e-4 off
     let (mut chords,mut worst) = (0,0f64);
     for piece in &pieces {
-        for f in &piece.faces {
+        for f in piece.faces() {
             for c in f.loops.iter().flatten() {
-                let e = &piece.edges[c.edge as usize];
+                let e = &piece.edges()[c.edge.index()];
                 let cad_kernel::topo::Pcurve::Curve(_) = &c.pcurve else { continue };
                 chords += 1;
                 for j in 0..=64 {
                     let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/64.;
-                    let on = f.surface.point(c.pcurve.at(t,e,&f.surface,&piece.vertices));
-                    worst = worst.max(cad_kernel::util::space::distance(on,e.point(t,&piece.vertices)));
+                    let on = f.surface.point(c.pcurve.at(t,e,&f.surface,piece.vertices()));
+                    worst = worst.max(cad_kernel::util::space::distance(on,e.point(t,piece.vertices())));
                 }
             }
         }
@@ -574,10 +574,10 @@ fn the_half_turns_stretches_are_sewn_across_its_cut_into_one_tube_a_contact_curv
     let sewn = cad_kernel::sew::sewn_open(&pieces,tol,&across).unwrap();
     assert_eq!(cad_kernel::sew::parts(&sewn).len(),2,"one tube a contact curve");
     let uses = sewn.uses();
-    for (i,e) in sewn.edges.iter().enumerate() {
-        let (fi,li,ci) = uses[i][0];
-        let f = &sewn.faces[fi];
-        let uv = f.loops[li][ci].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,&sewn.vertices);
+    for (i,e) in sewn.edges().iter().enumerate() {
+        let u = uses[i][0];
+        let f = &sewn[u.face];
+        let uv = f.loops[u.lp][u.at].pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,sewn.vertices());
         if across(uv).is_none() { continue }
         assert_eq!(uses[i].len(),2,"row edge {i} bounds {} faces",uses[i].len());
     }
@@ -629,7 +629,7 @@ fn a_double_curve_crossing_its_tubes_seam_bounds_a_tail_beside_it_not_the_whole_
     let RingEntered {sheets,cut,..} = ring_entered(&tool,&path,roll,tol)
         .unwrap_or_else(|e| panic!("not entered: {e:?}"));
     assert!(cut,"the roll is cut where the contact changes shape");
-    assert_eq!(sheets.len(),2,"one tube a contact curve: {:?}",sheets.iter().map(|s| s.faces.len()).collect::<Vec<_>>());
+    assert_eq!(sheets.len(),2,"one tube a contact curve: {:?}",sheets.iter().map(|s| s.faces().len()).collect::<Vec<_>>());
 }
 
 /// **The full turn's tube in the middle of the roll is holed where the end torus crosses it** (#942,
@@ -650,13 +650,13 @@ fn the_full_turns_tube_is_holed_where_the_end_torus_crosses_it() {
     let end = path.pose(roll[1]).unwrap().inverse();
     let mut holes = 0;
     for b in &sheets {
-        for f in b.faces.iter().filter(|f| f.loops.len() > 1) {
+        for f in b.faces().iter().filter(|f| f.loops.len() > 1) {
             for l in &f.loops[1..] {
                 holes += 1;
                 let mut on_torus = 0;
                 for c in l {
-                    let e = &b.edges[c.edge as usize];
-                    let xs: Vec<[f64;3]> = (0..=8).map(|k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,&b.vertices)).collect();
+                    let e = &b.edges()[c.edge.index()];
+                    let xs: Vec<[f64;3]> = (0..=8).map(|k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,b.vertices())).collect();
                     if xs.iter().all(|&x| ring.signed(end.point(x)).0.abs() <= tol) { on_torus += 1; continue }
                     for &x in &xs[1..8] {
                         let d = held(&ring,&path,roll,x,roll[0],0.);
@@ -701,7 +701,7 @@ fn the_full_turn_is_built_closed() {
     let ring = Ring::read(&tool).unwrap();
     let located = cad_kernel::query::Located::new(&built,tol);
     let poses = roll.map(|t| path.pose(t).unwrap().inverse());
-    for (fi,f) in built.faces.iter().enumerate() {
+    for (fi,f) in built.faces().iter().enumerate() {
         let edges: Vec<[f64;2]> = f.loops.iter().flatten().flat_map(|c| built.uv_ends(f,c)).collect();
         let [lo,hi] = located.parameter_box(fi);
         let n = 64;
@@ -738,14 +738,14 @@ fn the_full_turn_is_built_wherever_its_end_poses_seams_stand() {
             let seam = -std::f64::consts::PI+std::f64::consts::TAU*(k as f64+0.5)/8.;
             let mut entered = RingEntered {ends:once.ends.clone(),sheets:once.sheets.clone(),given:once.given.clone(),cut:once.cut};
             let pose = &entered.ends[end];
-            let Surface::Torus(f,..) = &pose.faces[0].surface else { panic!("an end pose a torus") };
+            let Surface::Torus(f,..) = &pose.faces()[0].surface else { panic!("an end pose a torus") };
             let about = Frame::about(f.o,f.z);
-            let l = about.local(pose.vertices[0].p);
+            let l = about.local(pose.vertices()[0].p);
             entered.ends[end] = pose.moved(&Rigid::turn(f.o,f.z,seam-l[1].atan2(l[0])));
             match ring_from(&tool,&path,roll,0.16/250.,tol,entered) {
                 Ok(built) => {
                     let v = cad_kernel::props::volume(&built);
-                    let worth = tol*built.faces.iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
+                    let worth = tol*built.faces().iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
                     if let Err(e) = built.check(tol) { failed.push(format!("end {end} seam {seam:.3}: {e:?}")) }
                     else if (v-23.6738852579).abs() > worth { failed.push(format!("end {end} seam {seam:.3}: volume {v}")) }
                 }
@@ -773,7 +773,7 @@ fn the_full_turns_end_poses_meet_uncovered_along_two_short_arcs_given() {
     let RingEntered {ends,given,..} = ring_entered(&tool,&path,roll,tol).unwrap_or_else(|e| panic!("not entered: {e:?}"));
     let ring = Ring::read(&tool).unwrap();
     let met: Vec<&cad_kernel::topo::Given> = given.iter()
-        .filter(|g| g.surfaces[0] == ends[0].faces[0].surface && g.surfaces[1] == ends[1].faces[0].surface).collect();
+        .filter(|g| g.surfaces[0] == ends[0].faces()[0].surface && g.surfaces[1] == ends[1].faces()[0].surface).collect();
     assert_eq!(met.len(),1,"one meeting of the two poses given");
     assert_eq!(met[0].curves.len(),2,"two arcs, one beside each place the tori's core circles cross");
     let poses = roll.map(|t| path.pose(t).unwrap());
@@ -906,8 +906,8 @@ fn a_double_curve_ending_on_a_tubes_crossing_with_the_tool_is_one_vertex_with_it
     use cad_kernel::util::space::distance;
     let (tool,path,roll,tol) = thin();
     let RingEntered {ends,sheets,..} = ring_entered(&tool,&path,roll,tol).unwrap_or_else(|e| panic!("not entered: {e:?}"));
-    let stop = &ends[1].faces[0].surface;
-    let on: Vec<[f64;3]> = sheets.iter().flat_map(|s| s.vertices.iter().map(|v| v.p)).filter(|&p| stop.implicit(p).abs() <= tol).collect();
+    let stop = &ends[1].faces()[0].surface;
+    let on: Vec<[f64;3]> = sheets.iter().flat_map(|s| s.vertices().iter().map(|v| v.p)).filter(|&p| stop.implicit(p).abs() <= tol).collect();
     assert!(on.len() > 4,"the tubes' vertices on the tool where it stops: {}",on.len());
     for (i,&p) in on.iter().enumerate() { for &q in &on[i+1..] {
         let d = distance(p,q);
@@ -967,7 +967,7 @@ fn the_thin_tumbling_torus_is_built_closed() {
     // (29 faces with the end poses' seams where `closed::seam_away` stands them by its rule — the
     // first of the widest gaps alike, from the frame's own `x` — one face more than where the
     // widest by rounding stood it, 28: a face the seam crosses parted, the volume the same to 1e-14)
-    assert_eq!(built.faces.len(),29);
+    assert_eq!(built.faces().len(),29);
     let v = cad_kernel::props::volume(&built);
     assert!((v-0.6963027896).abs() < 1e-9,"{v}");
     assert!((v-0.69630).abs() < 1e-5,"{v} against cadrs's 0.69630");

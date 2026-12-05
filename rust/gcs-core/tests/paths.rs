@@ -159,7 +159,7 @@ fn a_pipe_along_a_chain_is_its_pieces_pappus() {
     near(exact(&e, "pipe"), 16.0 * PI * (60.0 + 25.0 * PI), 1e-9, "the pipe");
     // one wall, the circle's, across all five links, and the two caps
     let x = exact_of(&e, "pipe");
-    let mut names: Vec<&str> = x.brep.faces.iter().map(|f| f.name.as_str()).collect();
+    let mut names: Vec<String> = x.brep.faces().iter().map(|f| f.name.joined()).collect();
     names.sort();
     names.dedup();
     assert_eq!(names, ["pipe.end", "pipe.k", "pipe.start"], "{names:?}");

@@ -66,7 +66,7 @@
 use crate::family::{Run,Sheet,Stations,NODES};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
-use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
 use crate::trajectory::{Trajectory,Twist};
 use crate::util::space::{add,cross,distance,dot,scale,sub};
 use super::closed::Unbuilt;
@@ -80,7 +80,7 @@ pub(super) fn parameters(b: &Brep,tol: f64) -> [[f64;2];2] { parameters_of(&Loca
 /// `parameters` of a sheet located already.
 fn parameters_of(located: &Located) -> [[f64;2];2] {
     let mut out = [[f64::INFINITY,f64::NEG_INFINITY];2];
-    for f in 0..located.b.faces.len() {
+    for f in 0..located.b.faces().len() {
         let [lo,hi] = located.parameter_box(f);
         for k in 0..2 { out[k] = [out[k][0].min(lo[k]),out[k][1].max(hi[k])] }
     }
@@ -106,7 +106,7 @@ fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shal
     let off_rails = |p: V| rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > 2.*tol);
     let mut seeds: Vec<V> = Vec::new();
     for (from,onto) in [(a,sb),(b,sa)] {
-        for e in &from.edges {
+        for e in from.edges() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
             if let crate::query::Meets::At(roots) = crate::query::curve_surface(c,e.t,onto,tol) {
                 seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| off_rails(p)
@@ -284,15 +284,15 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[
     let (tq,gap) = nearest_along(c,[t0,t1],q);
     if gap > REACHED*size { return None }
     let walls: [(&Brep,&Surface);2] = [(&located[0].b,sa),(&located[1].b,sb)];
-    let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..walls[w].0.faces.len()).filter(|&f| walls[w].0.faces[f].surface == *walls[w].1).collect());
+    let faces: [Vec<usize>;2] = std::array::from_fn(|w| (0..walls[w].0.faces().len()).filter(|&f| walls[w].0.faces()[f].surface == *walls[w].1).collect());
     // each wall's foot of the corner on its faces' own sheet: at the vertex there, by a use's
     // parameters (the global inverse beside a fold may take the layer folded beneath)
     let corner = |w: usize| -> Option<[f64;2]> {
         let (br,_) = walls[w];
-        faces[w].iter().flat_map(|&f| br.faces[f].loops.iter().flatten().map(move |u| (f,u))).find_map(|(f,u)| {
-            let e = &br.edges[u.edge as usize];
-            let i = (0..2).find(|&i| distance(br.vertices[e.v[i] as usize].p,q) <= ON*tol)?;
-            Some(u.pcurve.at(e.t[i],e,&br.faces[f].surface,&br.vertices))
+        faces[w].iter().flat_map(|&f| br.faces()[f].loops.iter().flatten().map(move |u| (f,u))).find_map(|(f,u)| {
+            let e = &br.edges()[u.edge.index()];
+            let i = (0..2).find(|&i| distance(br.vertices()[e.v[i].index()].p,q) <= ON*tol)?;
+            Some(u.pcurve.at(e.t[i],e,&br.faces()[f].surface,br.vertices()))
         })
     };
     let at_q = [corner(0)?,corner(1)?];
@@ -340,9 +340,9 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[
     let mut best: Option<(V,usize,&Curve,f64,f64,[[f64;2];2])> = None;
     for w in 0..2 {
         let own = walls[w].0;
-        for e in &own.edges {
+        for e in own.edges() {
             let EdgeCurve::Curve(r) = &e.curve else { continue };
-            let ends = e.v.map(|v| own.vertices[v as usize].p);
+            let ends = e.v.map(|v| own.vertices()[v.index()].p);
             let Some(i) = (0..2).find(|&i| distance(ends[i],q) <= ON*tol) else { continue };
             let (from,to) = (e.t[i],e.t[1-i]);
             let mut hint = at_q[1-w];
@@ -359,8 +359,8 @@ fn ended_on_rail(c: &Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[
             let p = r.point(lo);
             if distance(p,q) <= ON*tol { continue }
             // (the edge's own wall's parameters at `P`, by its use's)
-            let Some(own_p) = faces[w].iter().flat_map(|&f| own.faces[f].loops.iter().flatten().map(move |u| (f,u)))
-                .find(|(_,u)| std::ptr::eq(&own.edges[u.edge as usize],e)).map(|(f,u)| u.pcurve.at(lo,e,&own.faces[f].surface,&own.vertices)) else { continue };
+            let Some(own_p) = faces[w].iter().flat_map(|&f| own.faces()[f].loops.iter().flatten().map(move |u| (f,u)))
+                .find(|(_,u)| std::ptr::eq(&own.edges()[u.edge.index()],e)).map(|(f,u)| u.pcurve.at(lo,e,&own.faces()[f].surface,own.vertices())) else { continue };
             let mut at_p = [[0.;2];2];
             (at_p[w],at_p[1-w]) = (own_p,kept);
             if best.as_ref().is_none_or(|x| distance(p,q) > distance(x.0,q)) { best = Some((p,w,r,lo,from,at_p)) }
@@ -614,7 +614,7 @@ fn across(sheet: &Sheet,at: f64,u: f64) -> V {
 
 /// The corner of either wall lying on `r` nearest `q`, where one stands within `within` of it.
 fn corner_on(a: &Brep,b: &Brep,r: &Curve,q: V,within: f64,tol: f64) -> Option<V> {
-    a.vertices.iter().chain(&b.vertices).map(|v| v.p).filter(|&v| distance(v,q) <= within)
+    a.vertices().iter().chain(b.vertices()).map(|v| v.p).filter(|&v| distance(v,q) <= within)
         .filter(|&v| distance(r.point(r.inverse(v)),v) <= tol).min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q)))
 }
 
@@ -806,7 +806,7 @@ const LOOKS: usize = 4096;
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
 enum End {
     /// A vertex of the tool.
-    Vertex(u32),
+    Vertex(VertexId),
     /// On edge `edge`, where face `face`'s `n · v` vanishes along it: a face's chord reaching the edge.
     Root { edge: usize,face: usize },
     /// On face `face`'s chord, where the wall its plane sweeps folds (`Tool::fold`): the end of the
@@ -859,26 +859,26 @@ struct Tool<'a> {
 impl<'a> Tool<'a> {
     fn read(brep: &'a Brep) -> Result<Tool<'a>,Unbuilt> {
         let sharp = super::contacts::sharp_edges(brep).map_err(|at| Unbuilt::Curved {at})?;
-        let mut edges = vec![None;brep.edges.len()];
-        for (e,edge) in brep.edges.iter().enumerate() {
+        let mut edges = vec![None;brep.edges().len()];
+        for (e,edge) in brep.edges().iter().enumerate() {
             let EdgeCurve::Curve(c) = &edge.curve else { continue };
             if !matches!(c,Curve::Line {..}) { return Err(Unbuilt::Curved {at:c.point(edge.t[0])}) }
             let faces = sharp.iter().find(|x| x.0 == e).map(|x| x.1);
             edges[e] = Some(([c.point(edge.t[0]),c.point(edge.t[1])],faces));
         }
         let mut faces = Vec::new();
-        for face in &brep.faces {
+        for face in brep.faces() {
             let Surface::Plane(frame) = &face.surface else {
-                let at = face.loops.iter().flatten().next().map_or([0.;3],|c| brep.vertices[brep.ends(c)[0] as usize].p);
+                let at = face.loops.iter().flatten().next().map_or([0.;3],|c| brep.vertices()[brep.ends(c)[0].index()].p);
                 return Err(Unbuilt::Curved {at})
             };
             let n = if face.reversed { scale(frame.z,-1.) } else { frame.z };
-            let mut own: Vec<usize> = face.loops.iter().flatten().map(|c| c.edge as usize).collect();
+            let mut own: Vec<usize> = face.loops.iter().flatten().map(|c| c.edge.index()).collect();
             own.sort();
             own.dedup();
             faces.push((n,own,frame.o));
         }
-        let (away_faces,away_edges) = (vec![false;faces.len()],vec![false;brep.edges.len()]);
+        let (away_faces,away_edges) = (vec![false;faces.len()],vec![false;brep.edges().len()]);
         Ok(Tool {brep,edges,faces,slides:Vec::new(),away_faces,away_edges})
     }
 
@@ -894,7 +894,7 @@ impl<'a> Tool<'a> {
             self.away_edges[e] = distance(p0,o).max(distance(p1,o)) < inner || crate::util::space::segment_distance(o,p0,p1) > r;
         }
         for (f,&(n,_,q)) in self.faces.iter().enumerate() {
-            let corners = brep.faces[f].loops.iter().flatten().map(|c| brep.vertices[brep.ends(c)[0] as usize].p);
+            let corners = brep.faces()[f].loops.iter().flatten().map(|c| brep.vertices()[brep.ends(c)[0].index()].p);
             self.away_faces[f] = corners.map(|p| distance(p,o)).fold(0.,f64::max) < inner || dot(sub(q,o),n).abs() > r;
         }
         if crate::debug() {
@@ -932,7 +932,7 @@ impl<'a> Tool<'a> {
     /// Where `end` stands at instant `m`, in the tool.
     fn point(&self,m: &Moving,end: End) -> V {
         match end {
-            End::Vertex(v) => self.brep.vertices[v as usize].p,
+            End::Vertex(v) => self.brep[v].p,
             End::Root {edge,face} => {
                 let ([p0,p1],_) = self.edges[edge].unwrap();
                 let [a,b] = self.along(m,face,edge);
@@ -989,7 +989,7 @@ impl<'a> Tool<'a> {
             let Some((_,Some([f1,f2]))) = *x else { continue };
             if self.away_edges[e] { continue }
             let (g1,g2) = (self.along(m,f1,e),self.along(m,f2,e));
-            let v = self.brep.edges[e].v;
+            let v = self.brep.edges()[e].v;
             // the places along it where a sign may change, and what stands there
             let mut cuts: Vec<(f64,End)> = vec![(0.,End::Vertex(v[0])),(1.,End::Vertex(v[1]))];
             for (g,f) in [(g1,f1),(g2,f2)] {
@@ -1020,7 +1020,7 @@ impl<'a> Tool<'a> {
                 if a == 0. && b == 0. { return Err(Unbuilt::Curved {at:p0}) }
                 let r = -a/b;
                 if !(r >= 0. && r < 1.) { continue }
-                let end = if r == 0. { End::Vertex(self.brep.edges[e].v[0]) } else { End::Root {edge:e,face:f} };
+                let end = if r == 0. { End::Vertex(self.brep.edges()[e].v[0]) } else { End::Root {edge:e,face:f} };
                 crossings.push((dot(add(p0,scale(sub(p1,p0),r)),way),end));
             }
             crossings.sort_by(|x,y| x.0.total_cmp(&y.0));
@@ -1108,23 +1108,7 @@ impl super::contacts::Rolled for Rolled<'_> {
 }
 
 /// Face `f` of `b` alone, a sheet: its loops' edges and their vertices, renumbered.
-fn face_alone(b: &Brep,f: usize) -> Brep {
-    let mut out = Brep::default();
-    let mut vertices: std::collections::BTreeMap<u32,u32> = std::collections::BTreeMap::new();
-    let mut edges: std::collections::BTreeMap<u32,u32> = std::collections::BTreeMap::new();
-    let mut face = b.faces[f].clone();
-    for l in &mut face.loops { for c in l.iter_mut() {
-        let e = *edges.entry(c.edge).or_insert_with(|| {
-            let edge = &b.edges[c.edge as usize];
-            let v = edge.v.map(|v| *vertices.entry(v).or_insert_with(|| { out.vertices.push(b.vertices[v as usize].clone()); (out.vertices.len()-1) as u32 }));
-            out.edges.push(crate::topo::Edge {v,..edge.clone()});
-            (out.edges.len()-1) as u32
-        });
-        c.edge = e;
-    } }
-    out.faces.push(face);
-    out
-}
+fn face_alone(b: &Brep,f: usize) -> Brep { b.sub(&[FaceId::new(f)]) }
 
 /// One side of a strip of a bearer: its `u` at either end of the strip's stretch, its curve in space
 /// over the stretch, and its curve in the bearer's parameters.
@@ -1222,8 +1206,8 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     // either way of its point nearest `q` — every chord of the face lies within the face, so within
     // that reach of the middle, and of that point along the line
     let faces_read: Vec<(V,f64)> = (0..read.faces.len()).map(|f| {
-        let face = &tool.faces[f];
-        let corners: Vec<V> = face.loops.iter().flatten().map(|c| tool.vertices[tool.ends(c)[0] as usize].p).collect();
+        let face = &tool.faces()[f];
+        let corners: Vec<V> = face.loops.iter().flatten().map(|c| tool.vertices()[tool.ends(c)[0].index()].p).collect();
         let middle = scale(corners.iter().fold([0.;3],|acc,&p| add(acc,p)),1./corners.len().max(1) as f64);
         (middle,corners.iter().map(|&p| distance(p,middle)).fold(0.,f64::max))
     }).collect();
@@ -1343,7 +1327,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     let u_of = |bi: usize,w: &Moving,end: End,s: f64,side: f64| -> Result<f64,Unbuilt> {
         match bearers[bi].of {
             Bears::Edge(e) => {
-                let v = tool.edges[e].v;
+                let v = tool.edges()[e].v;
                 Ok(match end {
                     End::Vertex(x) if x == v[0] => 0.,
                     End::Vertex(x) if x == v[1] => 1.,
@@ -1413,7 +1397,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     // the candidates: each bearer holding strips, its strips its faces
     let held: Vec<usize> = (0..bearers.len()).filter(|&bi| !strips[bi].is_empty()).collect();
     let breps: Vec<Brep> = held.iter().map(|&bi| faces_of(&bearers[bi],&strips[bi],exact)).collect::<Result<_,_>>()?;
-    let surfaces: Vec<Surface> = held.iter().map(|&bi| breps[held.iter().position(|&x| x == bi).unwrap()].faces[0].surface.clone()).collect();
+    let surfaces: Vec<Surface> = held.iter().map(|&bi| breps[held.iter().position(|&x| x == bi).unwrap()].faces()[0].surface.clone()).collect();
     // **a fan that passes back through itself, its sheet restricted to runs of stretches**, found
     // before the bearers are met, so a meeting beside a rail is traced on each run's own wall
     // (#942 T1d-cube: traced on the whole wall, the trace's feet fell on the fold its other run
@@ -1439,7 +1423,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         match (bearers[bi].of,bearers[bj].of) {
             // **two edges with a vertex in common**: its path, a rail of both
             (Bears::Edge(e),Bears::Edge(e2)) => {
-                let (v,v2) = (tool.edges[e].v,tool.edges[e2].v);
+                let (v,v2) = (tool.edges()[e].v,tool.edges()[e2].v);
                 for i in 0..2 { if v2.contains(&v[i]) { curves.push(Curve::Rail(bearers[bi].sheet.clone(),i as f64)) } }
             }
             // **a face and an edge of it**: the path of where the face's chord reaches the edge, where
@@ -1556,9 +1540,9 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     let ends = [posed(a)?,posed(b)?];
     let poses: Vec<Brep> = ends.iter().map(|m| tool.moved(m)).collect();
     let located = crate::query::Located::new(tool,tol);
-    let boxes: Vec<Vec<crate::geom::Box3>> = poses.iter().map(|p| (0..p.faces.len()).map(|fi| crate::query::face_box(p,fi)).collect()).collect();
+    let boxes: Vec<Vec<crate::geom::Box3>> = poses.iter().map(|p| (0..p.faces().len()).map(|fi| crate::query::face_box(p,fi)).collect()).collect();
     let walled: Vec<crate::geom::Box3> = breps.iter().map(|s| s.bounds()).collect();
-    let jobs: Vec<(usize,usize,usize)> = (0..held.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces.len()).map(move |fi| (k,e,fi)))).collect();
+    let jobs: Vec<(usize,usize,usize)> = (0..held.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces().len()).map(move |fi| (k,e,fi)))).collect();
     let met: Vec<Given> = crate::util::par::indices(jobs.len(),|j| {
         let (k,e,fi) = jobs[j];
         let br = &bearers[held[k]];
@@ -1570,7 +1554,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         let (on,order) = match br.of { Bears::Edge(edge) => (read.edges[edge].and_then(|x| x.1).map_or(vec![],|f| f.to_vec()),1),
             Bears::Face {face,..} => (vec![face],2) };
         let touch = (at_end && on.contains(&fi)).then_some((e as f64,order));
-        let f = &poses[e].faces[fi];
+        let f = &poses[e].faces()[fi];
         let mut curves: Vec<Curve> = touch.map(|_| Curve::Rim(br.sheet.clone(),if e == 0 { lo } else { hi })).into_iter().collect();
         if touch.is_some() || crate::boolean::overlap(&walled[k],&boxes[e][fi],tol) {
             let back = ends[e].inverse();
@@ -1609,7 +1593,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         let back = pose.inverse();
         for &fi in faces {
             let alone = face_alone(&moved,fi);
-            let f = &alone.faces[0];
+            let f = &alone.faces()[0];
             let within = crate::query::face_box(&alone,0);
             let met: Vec<Given> = crate::util::par::indices(held.len(),|k| {
                 let br = &bearers[held[k]];
@@ -1689,12 +1673,12 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         if stretches.len() < 2 { continue }
         let alone: Vec<Surface> = stretches.iter().map(|&sp| surface_of(sheet,sp)).collect::<Result<_,_>>()?;
         let faces_on = |k: usize| -> Brep {
-            let mut b = breps[x].clone();
+            let mut ed = breps[x].clone().edit();
             let keep: Vec<bool> = spans[x].iter().map(|&sp| sp == stretches[k]).collect();
-            let mut i = 0;
-            b.faces.retain(|_| { i += 1; keep[i-1] });
-            for f in &mut b.faces { f.surface = alone[k].clone() }
-            b.compacted()
+            ed.retain_faces(|i,_| keep[i.index()]);
+            for fi in 0..ed.faces().len() { ed.set_face_surface(FaceId::new(fi),alone[k].clone()); }
+            ed.compacted();
+            ed.finish()
         };
         let pieces: Vec<Brep> = (0..stretches.len()).map(faces_on).collect();
         let rim = |i: usize,j: usize| -> Vec<Curve> {
@@ -1727,10 +1711,12 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
             let sp = [stretches[ks[0]][0],stretches[ks[ks.len()-1]][1]];
             out.push((sp,surface_of(sheet,sp)?));
         }
-        for (f,sp) in breps[x].faces.iter_mut().zip(&spans[x]) {
+        let mut ed = std::mem::take(&mut breps[x]).edit();
+        for (fi,sp) in spans[x].iter().enumerate() {
             let k = stretches.iter().position(|s| s == sp).unwrap_or(0);
-            f.surface = out[run_of(k)].1.clone();
+            ed.set_face_surface(FaceId::new(fi),out[run_of(k)].1.clone());
         }
+        breps[x] = ed.finish();
         // (each two runs met again as the two surfaces they are, so a branch crossing several of a
         // run's stretches is one curve: traced a pair of stretches at a time, its pieces ended some
         // tolerances apart where one stretch gives way to the next, and closed nothing)
@@ -1771,7 +1757,7 @@ type Runs = (Vec<([f64;2],Surface)>,Vec<(usize,usize,Vec<Curve>)>);
 
 /// A split bearer's runs as the walls they are (`crossed`): each the faces on it and its surface.
 fn run_walls(b: &Brep,runs: &[([f64;2],Surface)]) -> Vec<(Brep,Surface)> {
-    runs.iter().map(|r| { let mut c = b.clone(); c.faces.retain(|f| f.surface == r.1); (c.compacted(),r.1.clone()) }).collect()
+    runs.iter().map(|r| (b.filter_faces(|_,f| f.surface == r.1),r.1.clone())).collect()
 }
 
 /// **The meetings given of split walls, given of their runs** (#942 T1d-cube): each split bearer a
@@ -1935,22 +1921,21 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
             Surface::Family(Frame::about(p,normal),sheet.clone())
         }
     };
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     // (two corners at an instant one where their rims' points stand within `exact` of one another,
     // #942 F6)
     let same = |s: f64,u: f64,w: f64| u == w || distance(sheet.rim(u,s).0,sheet.rim(w,s).0) <= exact;
     // the corners at each instant: (s, u) to a vertex
-    let mut corners: Vec<(f64,f64,u32)> = Vec::new();
+    let mut corners: Vec<(f64,f64,VertexId)> = Vec::new();
     for st in strips { for i in 0..2 { for side in &st.sides {
         let (s,u) = (st.span[i],side.u[i]);
         if corners.iter().any(|c| c.0 == s && same(s,c.1,u)) { continue }
         let v = out.vertex(sheet.rim(u,s).0);
         corners.push((s,u,v));
     } } }
-    let corner = |s: f64,u: f64| corners.iter().find(|c| c.0 == s && same(s,c.1,u)).map_or(0,|c| c.2);
+    let corner = |s: f64,u: f64| corners.iter().find(|c| c.0 == s && same(s,c.1,u)).map_or(VertexId(0),|c| c.2);
     // the rim edges at each instant between each two corners there, made as a strip asks
-    let mut rims: Vec<(f64,[f64;2],u32)> = Vec::new();
-    let mut faces = Vec::new();
+    let mut rims: Vec<(f64,[f64;2],EdgeId)> = Vec::new();
     for st in strips {
         let mut l: Vec<Coedge> = Vec::new();
         // along the rim at the stretch's start, lower side to upper; up the upper side; back along the
@@ -1958,14 +1943,13 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
         for (i,forward) in [(0,true),(1,false)] {
             let s = st.span[i];
             let (lo,hi) = (st.sides[0].u[i],st.sides[1].u[i]);
-            let mut stops: Vec<(f64,u32)> = corners.iter().filter(|c| c.0 == s && (c.1 >= lo || same(s,c.1,lo)) && (c.1 <= hi || same(s,c.1,hi)))
+            let mut stops: Vec<(f64,VertexId)> = corners.iter().filter(|c| c.0 == s && (c.1 >= lo || same(s,c.1,lo)) && (c.1 <= hi || same(s,c.1,hi)))
                 .map(|c| (c.1,c.2)).collect();
             stops.sort_by(|x,y| x.0.total_cmp(&y.0));
             stops.dedup_by(|x,y| x.1 == y.1);
             let mut pieces: Vec<Coedge> = Vec::new();
             for w in stops.windows(2) {
-                let ([u0,v0],[u1,v1]) = ([w[0].0,w[0].1 as f64],[w[1].0,w[1].1 as f64]);
-                let (v0,v1) = (v0 as u32,v1 as u32);
+                let ((u0,v0),(u1,v1)) = (w[0],w[1]);
                 if v0 == v1 { continue }
                 let edge = match rims.iter().find(|r| r.0 == s && same(s,r.1[0],u0) && same(s,r.1[1],u1)) {
                     Some(r) => r.2,
@@ -1982,11 +1966,10 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
         }
         let name = match bearer.of { Bears::Edge(e) => format!("edge {e} over [{:.4}, {:.4}]",st.span[0],st.span[1]),
             Bears::Face {face,..} => format!("face {face} over [{:.4}, {:.4}]",st.span[0],st.span[1]) };
-        faces.push(Face {surface:surface.clone(),reversed:false,loops:vec![l],name});
+        out.face(Face {surface:surface.clone(),reversed:false,loops:vec![l],name:name.into()});
     }
-    out.faces = faces;
     if let Some(Surface::Cylinder(frame,_)) = &cylinder { on_cylinder(&mut out,sheet,frame) }
-    Ok(out)
+    Ok(out.finish())
 }
 
 /// **A bearer's faces put on the cylinder its lines stand on** (`on_a_cylinder`): each coedge's
@@ -1994,19 +1977,19 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
 /// coedge's start beside the last one's end, its middle beside its start, its end beside its middle
 /// (no strip turns half a turn: a stretch is at most a quarter) — and each face turned over where the
 /// bearer's own normal there, `Σ_u × Σ_s`, stands against the cylinder's outward one.
-fn on_cylinder(b: &mut Brep,sheet: &Sheet,frame: &Frame) {
+fn on_cylinder(b: &mut crate::topo::Editor,sheet: &Sheet,frame: &Frame) {
     let angle = |p: V| { let q = sub(p,frame.o); dot(q,frame.y).atan2(dot(q,frame.x)) };
     let height = |p: V| dot(sub(p,frame.o),frame.z);
     let near = |x: f64,to: f64| to+(x-to+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI;
     let [lo,hi] = sheet.span();
-    for f in 0..b.faces.len() {
+    for f in 0..b.faces().len() {
         let mut last: Option<f64> = None;
-        let mut loops = b.faces[f].loops.clone();
+        let mut loops = b.faces()[f].loops.clone();
         for l in &mut loops {
             for c in l.iter_mut() {
-                let e = &b.edges[c.edge as usize];
-                let [p0,p1] = e.v.map(|v| b.vertices[v as usize].p);
-                let pm = e.point(0.5*(e.t[0]+e.t[1]),&b.vertices);
+                let e = &b.edges()[c.edge.index()];
+                let [p0,p1] = e.v.map(|v| b.vertices()[v.index()].p);
+                let pm = e.point(0.5*(e.t[0]+e.t[1]),b.vertices());
                 let (first,second) = if c.reversed { (p1,p0) } else { (p0,p1) };
                 let t0 = { let t = angle(first); last.map_or(t,|w| near(t,w)) };
                 let tm = near(angle(pm),t0);
@@ -2020,8 +2003,8 @@ fn on_cylinder(b: &mut Brep,sheet: &Sheet,frame: &Frame) {
         let (s,u) = (0.5*(lo+hi),0.5);
         let (p,du,ds) = sheet.d1([u,s]);
         let out = sub(sub(p,frame.o),scale(frame.z,dot(sub(p,frame.o),frame.z)));
-        b.faces[f].loops = loops;
-        b.faces[f].reversed = dot(cross(du,ds),out) < 0.;
+        let old = b.faces()[f].clone();
+        b.set_face(FaceId::new(f),Face {loops,reversed:dot(cross(du,ds),out) < 0.,..old});
     }
 }
 

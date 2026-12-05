@@ -55,7 +55,7 @@ use cad_kernel::props::{area,fluxes,volume};
 use cad_kernel::step::{face_net,write,Fit,FIT};
 use cad_kernel::step_check::{verify,Solid};
 use cad_kernel::step_read::{context,sound,topology,Given,Refusal,Why};
-use cad_kernel::topo::{Brep,EdgeCurve,Pcurve};
+use cad_kernel::topo::{Brep,EdgeCurve,FaceId,Pcurve};
 use cad_kernel::util::space::distance;
 use std::collections::{BTreeMap,BTreeSet};
 use std::time::{Duration,Instant};
@@ -137,23 +137,23 @@ pub struct Found {
 pub struct Measured { area: Vec<f64>,flux: Vec<f64>,length: Vec<f64>,volume: f64 }
 
 pub fn measured(b: &Brep) -> Measured {
-    let area: Vec<f64> = b.faces.iter().map(|f| area(b,f)).collect();
-    let length = b.faces.iter().map(|f| f.loops.iter().flatten().map(|c| edge_length(b,c.edge as usize)).sum()).collect();
+    let area: Vec<f64> = b.faces().iter().map(|f| area(b,f)).collect();
+    let length = b.faces().iter().map(|f| f.loops.iter().flatten().map(|c| edge_length(b,c.edge.index())).sum()).collect();
     Measured {area,flux:fluxes(b),length,volume:volume(b)}
 }
 
 /// An edge's length, by its chords at 64 points (a bar's scale, not a measure).
 fn edge_length(b: &Brep,ei: usize) -> f64 {
-    let e = &b.edges[ei];
-    let p: Vec<_> = (0..=64).map(|k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,&b.vertices)).collect();
+    let e = &b.edges()[ei];
+    let p: Vec<_> = (0..=64).map(|k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,b.vertices())).collect();
     p.windows(2).map(|w| distance(w[0],w[1])).sum()
 }
 
 /// The size of `b`: its vertices' box's diagonal, and the farthest the box stands from the origin
 /// (what a flux scales by).
 fn size(b: &Brep) -> (f64,f64) {
-    let pts: Vec<_> = b.edges.iter().flat_map(|e| (0..=8).map(move |k| e.t[0]+(e.t[1]-e.t[0])*k as f64/8.).map(move |t| (e,t)))
-        .map(|(e,t)| e.point(t,&b.vertices)).chain(b.vertices.iter().map(|v| v.p)).collect();
+    let pts: Vec<_> = b.edges().iter().flat_map(|e| (0..=8).map(move |k| e.t[0]+(e.t[1]-e.t[0])*k as f64/8.).map(move |t| (e,t)))
+        .map(|(e,t)| e.point(t,b.vertices())).chain(b.vertices().iter().map(|v| v.p)).collect();
     let lo: [f64;3] = std::array::from_fn(|k| pts.iter().map(|p| p[k]).fold(f64::INFINITY,f64::min));
     let hi: [f64;3] = std::array::from_fn(|k| pts.iter().map(|p| p[k]).fold(f64::NEG_INFINITY,f64::max));
     if pts.is_empty() { return (1.,1.) }
@@ -166,14 +166,14 @@ fn size(b: &Brep) -> (f64,f64) {
 /// where the writer writes it as itself, else the bar it fits it to. (`stated` is the uncertainty
 /// the file states, which covers what it holds.)
 fn edge_fit(b: &Brep,ei: usize,fit: Fit,stated: f64) -> f64 {
-    match &b.edges[ei].curve {
+    match &b.edges()[ei].curve {
         EdgeCurve::Degenerate => 0.,
         EdgeCurve::Curve(c) => match c {
             Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) | Curve::BSpline(_) => 0.,
             // (a cubic, as any curve the writer fits; where none holds it within the bar — a trace
             // with a kink there, beside a touch — within the uncertainty the file states, which
             // covers it, #1034)
-            Curve::Traced(t) if !t.kinks(b.edges[ei].t).is_empty() => stated.max(fit.bar()),
+            Curve::Traced(t) if !t.kinks(b.edges()[ei].t).is_empty() => stated.max(fit.bar()),
             Curve::Traced(_) => fit.bar(),
             _ => FIT,
         },
@@ -192,7 +192,7 @@ fn surface_fit(b: &Brep,fi: usize) -> f64 {
             _ => false,
         }
     }
-    if fitted(&b.faces[fi].surface) { FIT } else { 0. }
+    if fitted(&b.faces()[fi].surface) { FIT } else { 0. }
 }
 
 /// **The bars a reading of `b` is held to**, face by face: `area[i]`, `flux[i]`, and the volume's
@@ -235,15 +235,15 @@ fn polyline_faces(text: &str) -> BTreeSet<usize> {
 
 fn bars(b: &Brep,m: &Measured,fit: Fit,stated: f64,polyline_faces: &BTreeSet<usize>) -> Bars {
     let (s,far) = size(b);
-    let edges: Vec<f64> = (0..b.edges.len()).map(|ei| edge_fit(b,ei,fit,stated)).collect();
+    let edges: Vec<f64> = (0..b.edges().len()).map(|ei| edge_fit(b,ei,fit,stated)).collect();
     let mut out = Bars {area:Vec::new(),flux:Vec::new(),volume:0.,total:0.};
-    for (fi,f) in b.faces.iter().enumerate() {
+    for (fi,f) in b.faces().iter().enumerate() {
         let ds = surface_fit(b,fi);
         // (each use's pcurve: exact where the writer writes it as a line, a plane's own conic or
         // spline, or the kernel's own spline; else a cubic within `fit`'s bar on the face, which a
         // reader may trim the face by)
         let pcurve = |c: &cad_kernel::topo::Coedge| -> f64 {
-            let EdgeCurve::Curve(curve) = &b.edges[c.edge as usize].curve else { return 0. };
+            let EdgeCurve::Curve(curve) = &b.edges()[c.edge.index()].curve else { return 0. };
             let exact = match (&c.pcurve,&f.surface) {
                 (Pcurve::Line {..},_) => true,
                 (Pcurve::Curve(pc),_) if matches!(**pc,Curve::BSpline(_)) => true,
@@ -253,10 +253,10 @@ fn bars(b: &Brep,m: &Measured,fit: Fit,stated: f64,polyline_faces: &BTreeSet<usi
                 _ => false,
             };
             // (a fitted pcurve held no nearer than the edge stands off the face)
-            let bar = fit.bar().max(b.edges[c.edge as usize].tol).max(b.standing(fi,c));
+            let bar = fit.bar().max(b.edges()[c.edge.index()].tol()).max(b.standing(FaceId::new(fi),c));
             if exact { 0. } else if polyline_faces.contains(&fi) { bar.max(stated) } else { bar }
         };
-        let de = f.loops.iter().flatten().map(|c| edges[c.edge as usize].max(pcurve(c))).fold(ds,f64::max);
+        let de = f.loops.iter().flatten().map(|c| edges[c.edge.index()].max(pcurve(c))).fold(ds,f64::max);
         let (a,l) = (m.area[fi].abs(),m.length[fi]);
         // (an area on a surface of no closed form is read by a fixed rule across columns of the
         // face, `props::by_columns`, not exactly as its flux is on a polynomial sheet: held to
@@ -292,12 +292,12 @@ fn written_kind(c: &EdgeCurve) -> &'static str {
 /// The edges of `b` whose traced curve the file writes as a polyline (a degree-one spline read).
 fn polylines(b: &Brep,given: &Given,edge_ids: &[u32]) -> BTreeSet<usize> {
     let at: BTreeMap<u32,usize> = edge_ids.iter().enumerate().map(|(k,&id)| (id,k)).collect();
-    let written: Vec<usize> = (0..b.edges.len()).filter(|&ei| matches!(b.edges[ei].curve,EdgeCurve::Curve(_))).collect();
+    let written: Vec<usize> = (0..b.edges().len()).filter(|&ei| matches!(b.edges()[ei].curve,EdgeCurve::Curve(_))).collect();
     given.edges.iter().enumerate().filter_map(|(i,id)| {
         let k = *at.get(id)?;
         let ei = *written.get(k)?;
-        let linear = matches!(&given.brep.edges[i].curve,EdgeCurve::Curve(Curve::BSpline(s)) if s.degree == 1);
-        (linear && matches!(b.edges[ei].curve,EdgeCurve::Curve(Curve::Traced(_)))).then_some(ei)
+        let linear = matches!(&given.brep.edges()[i].curve,EdgeCurve::Curve(Curve::BSpline(s)) if s.degree == 1);
+        (linear && matches!(b.edges()[ei].curve,EdgeCurve::Curve(Curve::Traced(_)))).then_some(ei)
     }).collect()
 }
 
@@ -328,7 +328,9 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     let order = cad_kernel::step::written_order(b);
     let (pb,pm);
     let (b,mb) = if order.iter().enumerate().all(|(k,&f)| k == f) { (b,mb) } else {
-        pb = Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces:order.iter().map(|&f| b.faces[f].clone()).collect(),given:Vec::new()};
+        let mut ed = b.clone().edit();
+        ed.replace_faces(order.iter().map(|&f| b.faces()[f].clone()).collect());
+        pb = ed.finish();
         pm = Measured {area:order.iter().map(|&f| mb.area[f]).collect(),flux:order.iter().map(|&f| mb.flux[f]).collect(),
             length:order.iter().map(|&f| mb.length[f]).collect(),volume:mb.volume};
         (&pb,&pm)
@@ -363,7 +365,7 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
         };
         if (xs.len() != ys.len()
             || xs.iter().zip(ys).any(|(p,q)| (p-q).abs() > 1e-12*q.abs().max(1.)))
-            && !matches!(face_net(b,k),Some(Ok(w)) if turned(&r.faces[k].surface,&w.surface)) {
+            && !matches!(face_net(b,k),Some(Ok(w)) if turned(&r.faces()[k].surface,&w.surface)) {
             let worst = x.numbers.iter().zip(&y.numbers).map(|(p,q)| (p-q).abs()/q.abs().max(1.)).fold(0.,f64::max);
             return Err(format!("face {k} (#{})'s surface read with other numbers ({} of them, {} written; worst {worst:.2e})",
                 face_ids[k],x.numbers.len(),y.numbers.len()))
@@ -378,21 +380,21 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     rv.sort();
     if re != edge_ids { return Err(format!("{} edges read from the file's entities, {} written",re.len(),edge_ids.len())) }
     if rv != vertex_ids { return Err(format!("{} vertices read from the file's entities, {} written",rv.len(),vertex_ids.len())) }
-    let written_edges: Vec<usize> = (0..b.edges.len()).filter(|&ei| matches!(b.edges[ei].curve,EdgeCurve::Curve(_))).collect();
-    let used: Vec<usize> = { let mut u = vec![false;b.vertices.len()]; for &ei in &written_edges { for v in b.edges[ei].v { u[v as usize] = true; } }
-        (0..b.vertices.len()).filter(|&v| u[v]).collect() };
+    let written_edges: Vec<usize> = (0..b.edges().len()).filter(|&ei| matches!(b.edges()[ei].curve,EdgeCurve::Curve(_))).collect();
+    let used: Vec<usize> = { let mut u = vec![false;b.vertices().len()]; for &ei in &written_edges { for v in b.edges()[ei].v { u[v.index()] = true; } }
+        (0..b.vertices().len()).filter(|&v| u[v]).collect() };
     let edge_of: BTreeMap<u32,usize> = edge_ids.iter().zip(&written_edges).map(|(&id,&ei)| (id,ei)).collect();
     let vertex_of: BTreeMap<u32,usize> = vertex_ids.iter().zip(&used).map(|(&id,&v)| (id,v)).collect();
     for (i,&id) in given.vertices.iter().enumerate() {
         if id == 0 { *found.laid.entry("a pole's vertex").or_default() += 1; continue }
-        let off = distance(r.vertices[i].p,b.vertices[vertex_of[&id]].p);
+        let off = distance(r.vertices()[i].p,b.vertices()[vertex_of[&id]].p);
         if off > 1e-12*s { return Err(format!("vertex #{id} read {off:.2e} from where it was written")) }
     }
     // a traced edge is written as a cubic, as any smooth curve, never a polyline (#1034)
     if let Some(&ei) = polylines(b,given,&edge_ids).first() { return Err(format!("traced edge {ei} written as a polyline")) }
     let mut laid_degenerate = 0;
     for (i,&id) in given.edges.iter().enumerate() {
-        let e = &r.edges[i];
+        let e = &r.edges()[i];
         if id == 0 {
             match e.curve {
                 EdgeCurve::Degenerate => { laid_degenerate += 1; *found.laid.entry("a pole's degenerate edge").or_default() += 1; }
@@ -401,12 +403,12 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
             continue
         }
         let ei = edge_of[&id];
-        let o = &b.edges[ei];
+        let o = &b.edges()[ei];
         if written_kind(&e.curve) != written_kind(&o.curve) {
             return Err(format!("edge #{id} read as a {}, written as a {}",written_kind(&e.curve),written_kind(&o.curve)))
         }
-        let ends = e.v.map(|v| given.vertices[v as usize]);
-        let built = o.v.map(|v| vertex_ids[used.iter().position(|&u| u == v as usize).unwrap()]);
+        let ends = e.v.map(|v| given.vertices[v.index()]);
+        let built = o.v.map(|v| vertex_ids[used.iter().position(|&u| u == v.index()).unwrap()]);
         if ends != built { return Err(format!("edge #{id} read between #{} and #{}, written between #{} and #{}",ends[0],ends[1],built[0],built[1])) }
         let EdgeCurve::Curve(c) = &e.curve else { continue };
         let EdgeCurve::Curve(oc) = &o.curve else { continue };
@@ -429,63 +431,63 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     // meridian's speed; 238's 1.1e-5 off a net's collapsed row, within its own tolerance), and
     // is the pole all the same.
     let pole = |fi: usize,v: &cad_kernel::topo::Vertex| {
-        let sf = &r.faces[fi].surface;
+        let sf = &r.faces()[fi].surface;
         let uv = sf.inverse(v.p);
         let (q,su,sv) = sf.d1(uv);
         let (a,z) = (cad_kernel::util::space::norm(su),cad_kernel::util::space::norm(sv));
-        let within = stated.max(v.tol).max(1e-9*s);
+        let within = stated.max(v.tol()).max(1e-9*s);
         distance(q,v.p) <= within && (a.min(z) <= 1e-9*a.max(z) || a.min(z)*std::f64::consts::PI <= within)
     };
-    let kept: Vec<usize> = (0..b.edges.len()).filter(|&ei| !matches!(b.edges[ei].curve,EdgeCurve::Degenerate) || {
-        let v = &b.vertices[b.edges[ei].v[0] as usize];
-        b.faces.iter().enumerate().any(|(fi,f)| f.loops.iter().flatten().any(|c| c.edge as usize == ei) && pole(fi,v))
+    let kept: Vec<usize> = (0..b.edges().len()).filter(|&ei| !matches!(b.edges()[ei].curve,EdgeCurve::Degenerate) || {
+        let v = &b.vertices()[b.edges()[ei].v[0].index()];
+        b.faces().iter().enumerate().any(|(fi,f)| f.loops.iter().flatten().any(|c| c.edge.index() == ei) && pole(fi,v))
     }).collect();
-    let ended = kept.iter().flat_map(|&ei| b.edges[ei].v).collect::<BTreeSet<_>>().len();
-    let mut poles: Vec<cad_kernel::geom::V> = kept.iter().filter(|&&ei| matches!(b.edges[ei].curve,EdgeCurve::Degenerate))
-        .map(|&ei| b.vertices[b.edges[ei].v[0] as usize].p).collect();
+    let ended = kept.iter().flat_map(|&ei| b.edges()[ei].v).collect::<BTreeSet<_>>().len();
+    let mut poles: Vec<cad_kernel::geom::V> = kept.iter().filter(|&&ei| matches!(b.edges()[ei].curve,EdgeCurve::Degenerate))
+        .map(|&ei| b.vertices()[b.edges()[ei].v[0].index()].p).collect();
     let degenerate = poles.len();
-    for (i,_) in given.edges.iter().enumerate().filter(|&(i,&id)| id == 0 && matches!(r.edges[i].curve,EdgeCurve::Degenerate)) {
-        let p = r.vertices[r.edges[i].v[0] as usize].p;
+    for (i,_) in given.edges.iter().enumerate().filter(|&(i,&id)| id == 0 && matches!(r.edges()[i].curve,EdgeCurve::Degenerate)) {
+        let p = r.vertices()[r.edges()[i].v[0].index()].p;
         match poles.iter().position(|&q| distance(p,q) <= 1e-9*s) {
             Some(k) => { poles.swap_remove(k); }
             None => return Err(format!("a degenerate edge laid at {p:?}, where the solid built has none its face's surface has a pole for")),
         }
     }
-    if laid_degenerate != degenerate || r.edges.len() != kept.len() || r.vertices.len() != ended {
+    if laid_degenerate != degenerate || r.edges().len() != kept.len() || r.vertices().len() != ended {
         return Err(format!("{} edges and {} vertices read ({laid_degenerate} degenerate laid), {} and {ended} built ({degenerate} degenerate \
-            at a pole of the surface its face is written on)",r.edges.len(),r.vertices.len(),kept.len()))
+            at a pole of the surface its face is written on)",r.edges().len(),r.vertices().len(),kept.len()))
     }
     // the tolerances the reader measures, against the uncertainty the file states
     found.stated = stated;
-    for (i,e) in r.edges.iter().enumerate() { if e.tol > stated*(1.+1e-6) {
-        found.loose.push((i,e.tol,stated));
+    for (i,e) in r.edges().iter().enumerate() { if e.tol() > stated*(1.+1e-6) {
+        found.loose.push((i,e.tol(),stated));
         if std::env::var_os("STEP_ROUNDTRIP_LOOSE").is_some() {
-            let ends = match &e.curve { EdgeCurve::Curve(c) => (0..2).map(|k| distance(c.point(e.t[k]),r.vertices[e.v[k] as usize].p)).fold(0.,f64::max),_ => 0. };
-            let uses: Vec<String> = r.faces.iter().enumerate().flat_map(|(fi,f)| f.loops.iter().flatten().filter(|c| c.edge as usize == i)
-                .map(move |c| (fi,c))).map(|(fi,c)| format!("face {fi} ({}, pcurve {}): {:.2e}",r.faces[fi].surface.kind(),
-                match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" },r.standing(fi,c))).collect();
-            eprintln!("LOOSE edge {i} #{} ({}) tol {:.3e}: ends {ends:.2e}; {}",given.edges[i],e.curve.kind(),e.tol,uses.join("; "));
+            let ends = match &e.curve { EdgeCurve::Curve(c) => (0..2).map(|k| distance(c.point(e.t[k]),r.vertices()[e.v[k].index()].p)).fold(0.,f64::max),_ => 0. };
+            let uses: Vec<String> = r.faces().iter().enumerate().flat_map(|(fi,f)| f.loops.iter().flatten().filter(|c| c.edge.index() == i)
+                .map(move |c| (fi,c))).map(|(fi,c)| format!("face {fi} ({}, pcurve {}): {:.2e}",r.faces()[fi].surface.kind(),
+                match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" },r.standing(FaceId::new(fi),c))).collect();
+            eprintln!("LOOSE edge {i} #{} ({}) tol {:.3e}: ends {ends:.2e}; {}",given.edges[i],e.curve.kind(),e.tol(),uses.join("; "));
             if let Some(&ei) = edge_of.get(&given.edges[i]) {
-                let o = &b.edges[ei];
+                let o = &b.edges()[ei];
                 eprintln!("   read t {:?}, built t {:?}",e.t,o.t);
-                for (fi,f) in r.faces.iter().enumerate() { for c in f.loops.iter().flatten().filter(|c| c.edge as usize == i) {
+                for (fi,f) in r.faces().iter().enumerate() { for c in f.loops.iter().flatten().filter(|c| c.edge.index() == i) {
                     let mut ts: Vec<f64> = (0..=32).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/32.).collect();
                     if let Pcurve::Curve(pc) = &c.pcurve { ts.extend(pc.breaks(e.t)); }
                     if let EdgeCurve::Curve(cc) = &e.curve { ts.extend(cc.breaks(e.t)); }
-                    let worst = ts.into_iter().map(|t| (t,distance(f.surface.point(c.pcurve.at(t,e,&f.surface,&r.vertices)),e.point(t,&r.vertices))))
+                    let worst = ts.into_iter().map(|t| (t,distance(f.surface.point(c.pcurve.at(t,e,&f.surface,r.vertices())),e.point(t,r.vertices()))))
                         .fold((0.,0.),|a,x| if x.1 > a.1 { x } else { a });
-                    let pc = c.pcurve.at(worst.0,e,&f.surface,&r.vertices);
-                    let foot = f.surface.inverse(e.point(worst.0,&r.vertices));
-                    eprintln!("   face {fi}: worst at t {} ({:.2e}), pcurve {:?}, foot {:?} ({:.2e} off)",worst.0,worst.1,pc,foot,distance(f.surface.point(foot),e.point(worst.0,&r.vertices)));
-                    let near = |t: f64| distance(f.surface.point(c.pcurve.at(t,e,&f.surface,&r.vertices)),e.point(t,&r.vertices));
+                    let pc = c.pcurve.at(worst.0,e,&f.surface,r.vertices());
+                    let foot = f.surface.inverse(e.point(worst.0,r.vertices()));
+                    eprintln!("   face {fi}: worst at t {} ({:.2e}), pcurve {:?}, foot {:?} ({:.2e} off)",worst.0,worst.1,pc,foot,distance(f.surface.point(foot),e.point(worst.0,r.vertices())));
+                    let near = |t: f64| distance(f.surface.point(c.pcurve.at(t,e,&f.surface,r.vertices())),e.point(t,r.vertices()));
                     eprintln!("      at t-1e-12 {:.2e}, t+1e-12 {:.2e}; pcurve there {:?} {:?}",near(worst.0-1e-12),near(worst.0+1e-12),
-                        c.pcurve.at(worst.0-1e-12,e,&f.surface,&r.vertices),c.pcurve.at(worst.0+1e-12,e,&f.surface,&r.vertices));
+                        c.pcurve.at(worst.0-1e-12,e,&f.surface,r.vertices()),c.pcurve.at(worst.0+1e-12,e,&f.surface,r.vertices()));
                 } }
             }
         }
     } }
-    for (i,v) in r.vertices.iter().enumerate() {
-        if v.tol > stated*(1.+1e-6) && given.vertices[i] != 0 { found.loose_vertices.push((i,v.tol,stated)); }
+    for (i,v) in r.vertices().iter().enumerate() {
+        if v.tol() > stated*(1.+1e-6) && given.vertices[i] != 0 { found.loose_vertices.push((i,v.tol(),stated)); }
     }
     // the measures, face by face
     let started = Instant::now();
@@ -493,7 +495,7 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     found.measure += started.elapsed();
     let bar = bars(b,mb,fit,stated,&polyline_faces(text));
     let mut worst: Option<(f64,usize,f64,f64)> = None;
-    for fi in 0..b.faces.len() {
+    for fi in 0..b.faces().len() {
         let (da,df) = ((mr.area[fi]-mb.area[fi]).abs(),(mr.flux[fi]-mb.flux[fi]).abs());
         let ratio = (da/bar.area[fi]).max(df/bar.flux[fi]);
         if !(ratio <= worst.map_or(-1.,|w| w.0)) || ratio.is_nan() {
@@ -504,7 +506,7 @@ pub fn same(b: &Brep,mb: &Measured,text: &str,given: &Given,fit: Fit,tol: f64,fo
     if let Some((ratio,fi,ra,rf)) = worst {
         if !(ratio <= 1.) {
             return Err(format!("face {fi} (#{}, a {}): area {:.12e} read, {:.12e} built ({ra:.1e}); flux {:.12e}, {:.12e} ({rf:.1e}); {ratio:.1} bars",
-                face_ids[fi],b.faces[fi].surface.kind(),mr.area[fi],mb.area[fi],mr.flux[fi],mb.flux[fi]))
+                face_ids[fi],b.faces()[fi].surface.kind(),mr.area[fi],mb.area[fi],mr.flux[fi],mb.flux[fi]))
         }
     }
     let (ta,tb) = (mr.area.iter().sum::<f64>(),mb.area.iter().sum::<f64>());
@@ -550,7 +552,7 @@ pub fn joined(solids: Vec<Given>) -> Given {
     let mut solids = solids.into_iter();
     let mut out = solids.next().expect("a reading gives a solid");
     for g in solids {
-        out.brep.join(&g.brep);
+        out.brep = out.brep.joined(&g.brep);
         out.faces.extend(g.faces);
         out.edges.extend(g.edges);
         out.vertices.extend(g.vertices);
@@ -695,7 +697,7 @@ fn bench_cross_check() {
         let got = std::panic::catch_unwind(|| -> Result<String,String> {
             let given = stages(&text).map_err(|(by,r,_)| format!("refused by {by:?}: {:?} {r}",r.why))?;
             let vol: f64 = given.iter().map(|g| volume(&g.brep)).sum();
-            let ar: f64 = given.iter().map(|g| g.brep.faces.iter().map(|q| area(&g.brep,q)).sum::<f64>()).sum();
+            let ar: f64 = given.iter().map(|g| g.brep.faces().iter().map(|q| area(&g.brep,q)).sum::<f64>()).sum();
             let (dv,da) = ((vol-x(v)).abs()/x(v).abs(),(ar-x(a)).abs()/x(a).abs());
             if !(dv <= x(bv)) || !(da <= x(ba)) {
                 return Err(format!("read wrong: volume {dv:.1e} off, area {da:.1e} off ({} bars {:e} {:e})",f[from],x(bv),x(ba)))
@@ -731,7 +733,7 @@ fn an_offset_read_is_written_again() {
         let given = stages(&text).unwrap_or_else(|(by,r,_)| panic!("{file}: refused by {by:?}: {r}"));
         let mut offsets = 0;
         for g in &given {
-            offsets += g.brep.faces.iter().filter(|f| matches!(f.surface,Surface::Offset(..))).count();
+            offsets += g.brep.faces().iter().filter(|f| matches!(f.surface,Surface::Offset(..))).count();
             let tol = g.context.uncertainty.unwrap_or(1e-7);
             let again = write(&g.brep,"again",tol,Fit::Exact).unwrap_or_else(|e| panic!("{file}: not written again: {e}"));
             verify(&again,&Solid::of(&g.brep)).unwrap_or_else(|e| panic!("{file}: written again, not verified: {e}"));

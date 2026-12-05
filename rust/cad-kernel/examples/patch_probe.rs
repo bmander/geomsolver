@@ -67,7 +67,7 @@ fn main() {
     let whole = std::env::var_os("PART").is_none();
     let s = under(&full,u,v,whole);
     let tol = 1e-7;
-    println!("A: {} faces, volume {:.12}, check {:?}",s.faces.len(),cad_kernel::props::volume(&s),s.check(tol).err());
+    println!("A: {} faces, volume {:.12}, check {:?}",s.faces().len(),cad_kernel::props::volume(&s),s.check(tol).err());
     // the region in x, y of the face
     let pt = |uu: f64,vv: f64| full.point(uu,vv);
     let (xa,xb) = (pt(u[0],v[0])[0].min(pt(u[1],v[0])[0]),pt(u[0],v[0])[0].max(pt(u[1],v[0])[0]));
@@ -129,8 +129,8 @@ fn main() {
         for whole in [true,false] {
             let a = under(&full,u,v,whole);
             match cad_kernel::build::kept(&a,[q[0],q[1],q[2]],[-q[3],-q[4],-q[5]],0.) {
-                Ok(r) => println!("kept (whole net {whole}): {} faces, volume {:.12}, area {:.12}, check {:?}, in {:?}",r.faces.len(),cad_kernel::props::volume(&r),
-                    r.faces.iter().map(|f| cad_kernel::props::area(&r,f)).sum::<f64>(),r.check(tol).err(),clock.elapsed()),
+                Ok(r) => println!("kept (whole net {whole}): {} faces, volume {:.12}, area {:.12}, check {:?}, in {:?}",r.faces().len(),cad_kernel::props::volume(&r),
+                    r.faces().iter().map(|f| cad_kernel::props::area(&r,f)).sum::<f64>(),r.check(tol).err(),clock.elapsed()),
                 Err(e) => println!("kept (whole net {whole}): refused in {:?}: {e}",clock.elapsed()),
             }
         }
@@ -142,8 +142,8 @@ fn main() {
         let clock = Instant::now();
         match boolean(&s,&b,op,tol) {
             Ok(r) => { let got = cad_kernel::props::volume(&r);
-                println!("{name}: {} faces, volume {got:.12} want {want:.12} ({:.1e}), area {:.12}, check {:?}, in {:?}",r.faces.len(),(got-want)/want,
-                    r.faces.iter().map(|f| cad_kernel::props::area(&r,f)).sum::<f64>(),r.check(tol).err(),clock.elapsed()) }
+                println!("{name}: {} faces, volume {got:.12} want {want:.12} ({:.1e}), area {:.12}, check {:?}, in {:?}",r.faces().len(),(got-want)/want,
+                    r.faces().iter().map(|f| cad_kernel::props::area(&r,f)).sum::<f64>(),r.check(tol).err(),clock.elapsed()) }
             Err(e) => println!("{name}: refused in {:?}: {e}",clock.elapsed()),
         }
     }

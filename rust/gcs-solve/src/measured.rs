@@ -425,7 +425,7 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                     Some(f) => {
                         let mut sum = [0.0; 10];
                         for fi in body.faces(f) {
-                            let fm = crate::brep::props::face_moments(b, &b.faces[fi], cq, hq,
+                            let fm = crate::brep::props::face_moments(b, &b.faces()[fi], cq, hq,
                                                                       want);
                             for k in 0..10 {
                                 sum[k] += fm[k];

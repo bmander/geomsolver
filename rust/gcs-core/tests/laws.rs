@@ -177,7 +177,7 @@ cone := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 0.5).f at
     near(exact(&e, "twisted"), square, 1e-9, "a twisted square frustum");
     near(exact(&e, "cone"), PI * 40.0 / 3.0 * 175.0, 1e-9, "a cone's frustum");
     let x = e.sketch.exact_solid(index(&e, "cone")).unwrap();
-    assert!(x.brep.faces.iter().any(|f| f.surface.kind() == "cone"), "the disc sweeps a cone");
+    assert!(x.brep.faces().iter().any(|f| f.surface.kind() == "cone"), "the disc sweeps a cone");
 }
 
 /// **A nonlinear scale is L·∫A(s) ds**.  The disc swelling as `1 + 0.3 sin(180°·s)` — the word

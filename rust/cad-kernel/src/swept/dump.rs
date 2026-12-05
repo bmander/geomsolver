@@ -18,7 +18,7 @@ use crate::{topo::Given,boolean::arrangement_reached};
 use crate::complex::Complex;
 use crate::geom::{Blend,Carry,Curve,Frame,Surface,V};
 use crate::nurbs::{BSpline,Net};
-use crate::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve,Vertex};
+use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve};
 use crate::util::json::{Json,object,parse};
 use std::sync::Arc;
 
@@ -311,18 +311,18 @@ fn rpcurve(j: &Json) -> Result<Pcurve,KernelError> {
 /// exact parameters (`read` gives it back bit for bit).
 pub fn write(b: &Brep) -> Result<String,KernelError> {
     Walls::alone();
-    let vertices = Json::Arr(b.vertices.iter().map(|v| object([("p",v3(v.p)),("tol",v.tol.into())])).collect());
-    let edges = b.edges.iter().map(|e| -> Result<Json,KernelError> {
+    let vertices = Json::Arr(b.vertices().iter().map(|v| object([("p",v3(v.p)),("tol",v.tol().into())])).collect());
+    let edges = b.edges().iter().map(|e| -> Result<Json,KernelError> {
         let c = match &e.curve { EdgeCurve::Curve(c) => curve(c)?,EdgeCurve::Degenerate => Json::Null };
-        Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].into(),e.v[1].into()])),("tol",e.tol.into())]))
+        Ok(object([("curve",c),("t",reals(&e.t)),("v",Json::Arr(vec![e.v[0].raw().into(),e.v[1].raw().into()])),("tol",e.tol().into())]))
     }).collect::<Result<Vec<_>,_>>()?;
-    let faces = b.faces.iter().map(|f| -> Result<Json,KernelError> {
+    let faces = b.faces().iter().map(|f| -> Result<Json,KernelError> {
         let loops = f.loops.iter().map(|l| -> Result<Json,KernelError> {
             Ok(Json::Arr(l.iter().map(|c| -> Result<Json,KernelError> {
-                Ok(object([("edge",c.edge.into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
+                Ok(object([("edge",c.edge.raw().into()),("reversed",c.reversed.into()),("pcurve",pcurve(&c.pcurve)?)]))
             }).collect::<Result<Vec<_>,_>>()?))
         }).collect::<Result<Vec<_>,_>>()?;
-        Ok(object([("surface",surface(&f.surface)?),("reversed",f.reversed.into()),("name",f.name.clone().into()),("loops",Json::Arr(loops))]))
+        Ok(object([("surface",surface(&f.surface)?),("reversed",f.reversed.into()),("solid",f.name.solid.clone().into()),("name",f.name.face.clone().into()),("loops",Json::Arr(loops))]))
     }).collect::<Result<Vec<_>,_>>()?;
     Ok(object([("vertices",vertices),("edges",Json::Arr(edges)),("faces",Json::Arr(faces))]).dump(None))
 }
@@ -331,20 +331,25 @@ pub fn write(b: &Brep) -> Result<String,KernelError> {
 pub fn read(text: &str) -> Result<Brep,KernelError> {
     Walls::alone();
     let j = parse(text)?;
-    let vertices = field(&j,"vertices")?.arr().iter().map(|v| Ok(Vertex {p:rv3(field(v,"p")?),tol:num(v,"tol")?})).collect::<Result<Vec<_>,KernelError>>()?;
-    let edges = field(&j,"edges")?.arr().iter().map(|e| -> Result<Edge,KernelError> {
+    let vertices = field(&j,"vertices")?.arr().iter().map(|v| Ok((rv3(field(v,"p")?),num(v,"tol")?))).collect::<Result<Vec<_>,KernelError>>()?;
+    let edges = field(&j,"edges")?.arr().iter().map(|e| -> Result<(EdgeCurve,[f64;2],[u32;2],f64),KernelError> {
         let c = field(e,"curve")?;
         let curve = if matches!(c,Json::Null) { EdgeCurve::Degenerate } else { EdgeCurve::Curve(rcurve(c)?) };
         let (t,v) = (rreals(field(e,"t")?),field(e,"v")?.arr());
-        Ok(Edge {curve,t:[t[0],t[1]],v:[v[0].as_i64() as u32,v[1].as_i64() as u32],tol:num(e,"tol")?})
+        Ok((curve,[t[0],t[1]],[v[0].as_i64() as u32,v[1].as_i64() as u32],num(e,"tol")?))
     }).collect::<Result<Vec<_>,_>>()?;
     let faces = field(&j,"faces")?.arr().iter().map(|f| -> Result<Face,KernelError> {
         let loops = field(f,"loops")?.arr().iter().map(|l| l.arr().iter().map(|c| -> Result<Coedge,KernelError> {
-            Ok(Coedge {edge:field(c,"edge")?.as_i64() as u32,reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(field(c,"pcurve")?)?})
+            Ok(Coedge {edge:EdgeId(field(c,"edge")?.as_i64() as u32),reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(field(c,"pcurve")?)?})
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
-        Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name:field(f,"name")?.as_str().to_string()})
+        let face_name = field(f,"name")?.as_str().to_string();
+        let name = match f.get("solid") {
+            Some(s) if !s.as_str().is_empty() => crate::topo::FaceOrigin::under(s.as_str(),face_name),
+            _ => crate::topo::FaceOrigin::face(face_name),
+        };
+        Ok(Face {surface:rsurface(field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name})
     }).collect::<Result<Vec<_>,_>>()?;
-    Ok(Brep {vertices,edges,faces,given:Vec::new()})
+    Ok(crate::topo::Editor::from_dump(vertices,edges,faces))
 }
 
 /// What an arrangement was given: its domain, the reach its candidates were met within where they
@@ -507,10 +512,10 @@ impl Trimming {
 
     /// The candidates' faces whose surfaces pass within `within` of `p`, nearest first.
     pub(crate) fn faces_near(&self,p: V,within: f64) -> Vec<Near> {
-        let mut out: Vec<Near> = self.candidates.iter().enumerate().flat_map(|(c,b)| b.faces.iter().enumerate().map(move |(f,face)| (c,f,face)))
+        let mut out: Vec<Near> = self.candidates.iter().enumerate().flat_map(|(c,b)| b.faces().iter().enumerate().map(move |(f,face)| (c,f,face)))
             .filter_map(|(candidate,face,f)| {
                 let off = f.surface.implicit(p);
-                (off.abs() <= within).then(|| Near {candidate,face,kind:f.surface.kind(),name:f.name.clone(),off})
+                (off.abs() <= within).then(|| Near {candidate,face,kind:f.surface.kind(),name:f.name.joined(),off})
             }).collect();
         out.sort_by(|a,b| a.off.abs().total_cmp(&b.off.abs()));
         out
@@ -551,7 +556,7 @@ impl Trimming {
         use crate::util::space::distance;
         let mut edges = Vec::new();
         for (c,b) in self.candidates.iter().enumerate() {
-            for (e,edge) in b.edges.iter().enumerate() {
+            for (e,edge) in b.edges().iter().enumerate() {
                 let EdgeCurve::Curve(cv) = &edge.curve else { continue };
                 let d = (0..=256).map(|k| distance(cv.point(edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/256.),p)).fold(f64::INFINITY,f64::min);
                 if d <= within { edges.push((c,e,cv.kind(),d)) }

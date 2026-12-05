@@ -26,7 +26,7 @@ fn an_ellipsoid_cut_at_its_equator_is_its_half() {
     let above = prism(&square([0.;3],[0.,0.,1.],20.),0.,10.).unwrap();
     let half = combined(&b,&above,Op::Common,0.).unwrap();
     half.check(1e-9).unwrap();
-    assert_eq!(half.faces.len(),2);
+    assert_eq!(half.faces().len(),2);
     close(volume(&half),48.*PI,1e-10);
     close(whole_area(&half),AREA/2.+24.*PI,1e-9);
     let m = gcs_core::brep::mesh::mesh(&half,1e-3,0.1).unwrap();

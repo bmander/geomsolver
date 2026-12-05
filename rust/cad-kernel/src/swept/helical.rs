@@ -256,7 +256,7 @@ pub fn helical_sheet(name: &str,scale: f64,path: &Trajectory,roll: [f64;2],found
         if cut.is_empty() && !found.whole && !found.closed { return Ok(fitted) }
         fitted.faces = fitted.named(kind,&|_| String::new(),found.whole.then_some(AROUND),found.closed).at(Stage::Fit)?;
         let creased = creased_where(found);
-        (say.stage)(&format!("`{name}`: the sheet cut into {} faces{}{}",fitted.faces.faces.len(),
+        (say.stage)(&format!("`{name}`: the sheet cut into {} faces{}{}",fitted.faces.faces().len(),
             if creases.is_empty() { if cut.is_empty() { "" } else { " where its characteristic runs round a convex corner's fan" } }
                 else { &creased },
             if found.whole { " and round the turn, closing on itself" } else if found.closed { ", closing on itself along its characteristic" }

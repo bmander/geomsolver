@@ -23,15 +23,15 @@ fn pair() -> Elaborated {
 /// the middle of its outer loop's parameters.
 fn inside(faces: &BodyFaces,fi: usize) -> (V,V) {
     let (b,mm,origin) = faces.brep();
-    let f = &b.faces[fi];
+    let f = &b.faces()[fi];
     let uses = &f.loops[0];
     let mut uv = [0.;2];
     let mut n = 0.;
     for c in uses {
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         for k in 0..8 {
             let t = e.t[0]+(e.t[1]-e.t[0])*(k as f64+0.5)/8.;
-            let q = c.pcurve.at(t,e,&f.surface,&b.vertices);
+            let q = c.pcurve.at(t,e,&f.surface,b.vertices());
             uv = [uv[0]+q[0],uv[1]+q[1]];
             n += 1.;
         }

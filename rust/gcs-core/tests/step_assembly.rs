@@ -115,7 +115,7 @@ fn same(a: &Brep, b: &Brep, what: &str) {
     }
     for (one, other) in [(a, b), (b, a)] {
         let located = Located::new(other, 1e-9);
-        for v in &one.vertices {
+        for v in one.vertices() {
             assert_eq!(located.solid_place(v.p), Place::On, "{what}: {:?} is off the other's", v.p);
         }
     }
@@ -155,8 +155,8 @@ fn the_objects_of_one_binding_are_one_part_and_a_mirrored_one_its_own() {
     // the part of an instance is written in its instance's frame: the plate's corner drawn at
     // (1, 1) off its frame's origin in its front view, the frame's (x, z) there
     let two = a.products[part("two.body")].solid.as_ref().unwrap();
-    assert!(two.vertices.iter().any(|v| (0..3).all(|k| (v.p[k] - [1., 0., 1.][k]).abs() < 1e-9)),
-            "{:?}", two.vertices.iter().map(|v| v.p).collect::<Vec<_>>());
+    assert!(two.vertices().iter().any(|v| (0..3).all(|k| (v.p[k] - [1., 0., 1.][k]).abs() < 1e-9)),
+            "{:?}", two.vertices().iter().map(|v| v.p).collect::<Vec<_>>());
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn the_file_is_parsed_back_against_the_assembly() {
     let structure = step_check::Structure::of(&a);
     let verified = step_check::verify_assembly(&text, &structure).unwrap();
     let faces: usize =
-        a.products.iter().filter_map(|p| p.solid.as_ref()).map(|s| s.faces.len()).sum();
+        a.products.iter().filter_map(|p| p.solid.as_ref()).map(|s| s.faces().len()).sum();
     assert_eq!(verified.faces, faces);
     assert_eq!(text.matches("NEXT_ASSEMBLY_USAGE_OCCURRENCE(").count(), a.uses.len());
     assert_eq!(text.matches("MANIFOLD_SOLID_BREP(").count(), 4, "a part written once, used often");

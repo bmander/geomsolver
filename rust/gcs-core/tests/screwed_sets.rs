@@ -70,7 +70,7 @@ fn a_screw_in_a_component_is_built_exactly() {
     let e = space("50mm", "0deg", "90deg");
     let x = exact(&e, "x.space");
     close(props::volume(&x.brep), 4.0 * 12.5, 1e-9);
-    assert_eq!(x.brep.faces.len(), 6);
+    assert_eq!(x.brep.faces().len(), 6);
     // named as the paths name them: its section's sides, and its ends
     let names = face_names(&x);
     assert!(names.contains(&"start".to_string()) && names.contains(&"end".to_string()), "{names:?}");
@@ -128,7 +128,7 @@ space := solid({ p | some s: p in Section(s: s).section at s })
     let e = space("50mm", "0deg", "90deg");
     let x = exact(&e, "x.space");
     close(props::volume(&x.brep), props::volume(&f.brep), 1e-9);
-    assert_eq!(x.brep.faces.len(), f.brep.faces.len());
+    assert_eq!(x.brep.faces().len(), f.brep.faces().len());
 }
 
 /// An interval that does not begin at nothing starts where the screw has carried the face to; a

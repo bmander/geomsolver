@@ -113,7 +113,7 @@ fn main() {
         for (what,d,held) in &misfits { println!("  {d:.3e} (held to {held:.2e}, {:.1}×): {what}",d/held) }
     }
     match &built {
-        Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces.len(),cad_kernel::props::volume(b),clock.elapsed()),
+        Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces().len(),cad_kernel::props::volume(b),clock.elapsed()),
         Err(e) => println!("refused: {e:?}, in {:?}",clock.elapsed()),
     }
     // `… fluxes sag`: each face's flux, and the solid's volume read off its mesh within `sag` (each
@@ -121,18 +121,18 @@ fn main() {
     if let (Ok(b),Some(i)) = (&built,args.iter().position(|a| a == "fluxes")) {
         let sag: f64 = args[i+1].parse().unwrap();
         let m = cad_kernel::mesh::mesh(b,sag,0.1).unwrap();
-        let mut by_mesh = vec![0.;b.faces.len()];
+        let mut by_mesh = vec![0.;b.faces().len()];
         for (t,&f) in m.tris.iter().zip(&m.of) { let [p,q,r] = t.map(|i| m.pts[i as usize]);
             by_mesh[f as usize] += cad_kernel::util::space::dot(p,cad_kernel::util::space::cross(q,r))/2. }
         for (fi,f) in cad_kernel::props::fluxes(b).iter().enumerate() {
-            println!("face {fi} ({}): flux {f:+.6e}, by the mesh {:+.6e}, apart {:+.2e}",b.faces[fi].surface.kind(),by_mesh[fi],f-by_mesh[fi])
+            println!("face {fi} ({}): flux {f:+.6e}, by the mesh {:+.6e}, apart {:+.2e}",b.faces()[fi].surface.kind(),by_mesh[fi],f-by_mesh[fi])
         }
         let v: f64 = m.tris.iter().map(|t| { let [p,q,r] = t.map(|i| m.pts[i as usize]);
             cad_kernel::util::space::dot(p,cad_kernel::util::space::cross(q,r))/6. }).sum();
         println!("the mesh within {sag:e}: {} triangles, volume {v}",m.tris.len());
         // (each face read apart from its mesh by more than the sag's share: its loops term by term)
-        for fi in 0..b.faces.len() {
-            let f = &b.faces[fi];
+        for fi in 0..b.faces().len() {
+            let f = &b.faces()[fi];
             let flux: f64 = cad_kernel::props::terms(b,fi).iter().flatten().map(|t| t.0+t.1).sum();
             if (flux-by_mesh[fi]).abs() <= 1e-3*by_mesh[fi].abs().max(1e-3) { continue }
             println!("face {fi}: {:?}",f.surface.kind());
@@ -175,7 +175,7 @@ fn main() {
             }
             for (li,(l,t)) in f.loops.iter().zip(cad_kernel::props::terms(b,fi)).enumerate() {
                 for (c,t) in l.iter().zip(t) {
-                    let e = &b.edges[c.edge as usize];
+                    let e = &b.edges()[c.edge.index()];
                     let pc = format!("{:?}",c.pcurve);
                     println!("  loop {li} edge {} ({}) reversed {}: {:?}, terms {:+.4e} {:+.4e}; pcurve {}",c.edge,e.curve.kind(),c.reversed,b.uv_ends(f,c),t.0,t.1,
                         &pc[..pc.len().min(60)]);
@@ -185,13 +185,13 @@ fn main() {
                         let mut last: Option<(f64,[f64;2],[f64;2])> = None;
                         for k in 0..=40 {
                             let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/40.;
-                            let plain = c.pcurve.at(t,e,&f.surface,&b.vertices);
+                            let plain = c.pcurve.at(t,e,&f.surface,b.vertices());
                             let seed = last.map(|(t0,uv,d)| [uv[0]+d[0]*(t-t0),uv[1]+d[1]*(t-t0)]);
-                            let (uv,d) = c.pcurve.at_and_derivative_from(t,e,&f.surface,&b.vertices,seed);
+                            let (uv,d) = c.pcurve.at_and_derivative_from(t,e,&f.surface,b.vertices(),seed);
                             last = Some((t,uv,d));
                             if (uv[0]-plain[0]).abs()+(uv[1]-plain[1]).abs() > 1e-6 { println!("    at {k}: from the line {plain:?}, carried {uv:?} (seed {seed:?}, rate {d:?})") }
                             let h = 1e-4*(e.t[1]-e.t[0]);
-                            let (p0,p1) = (c.pcurve.at((t-h).max(e.t[0]),e,&f.surface,&b.vertices),c.pcurve.at((t+h).min(e.t[1]),e,&f.surface,&b.vertices));
+                            let (p0,p1) = (c.pcurve.at((t-h).max(e.t[0]),e,&f.surface,b.vertices()),c.pcurve.at((t+h).min(e.t[1]),e,&f.surface,b.vertices()));
                             let w = (t+h).min(e.t[1])-(t-h).max(e.t[0]);
                             let (_,su,sv) = f.surface.d1(plain);
                             let sin = cad_kernel::util::space::norm(cad_kernel::util::space::cross(su,sv))/(cad_kernel::util::space::norm(su)*cad_kernel::util::space::norm(sv));
@@ -275,7 +275,7 @@ fn along_a_spline() {
     if std::env::var_os("SOLVENT_BREP_TIME").is_none() { std::env::set_var("SOLVENT_BREP_TIME","1") }
     let clock = std::time::Instant::now();
     match cad_kernel::swept::closed::ring_cut_from(&block,&tool,&path,[0.,1.],0.01,1e-5) {
-        Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces.len(),cad_kernel::props::volume(&b),clock.elapsed()),
+        Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces().len(),cad_kernel::props::volume(&b),clock.elapsed()),
         Err(e) => println!("refused: {e:?}, in {:?}",clock.elapsed()),
     }
 }
@@ -302,7 +302,7 @@ fn as_the_bench_runs_it(moved: Option<(String,bool,f64)>) {
     let clock = std::time::Instant::now();
     eprintln!("tolerance {tol:e}");
     match cad_kernel::graph::cut_from(&stock,&ring,&path,roll,0.005,tol) {
-        Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces.len(),cad_kernel::props::volume(&b),clock.elapsed()),
+        Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces().len(),cad_kernel::props::volume(&b),clock.elapsed()),
         Err(e) => println!("refused: {e:?}, in {:?}",clock.elapsed()),
     }
 }

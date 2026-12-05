@@ -104,7 +104,7 @@ fn coincident_faces_are_one_face_naming_both() {
     let u = selected(&[&a,&b],&|m| m[0] || m[1],1e-9).unwrap();
     u.brep.check(1e-9).unwrap();
     close(volume(&u.brep),2.,1e-12);
-    assert_eq!(u.brep.faces.len(),10,"each side face whole on each block, the middle gone");
+    assert_eq!(u.brep.faces().len(),10,"each side face whole on each block, the middle gone");
 }
 
 /// A block split by a wavy B-spline sheet (traced meetings, the sheet's foot found by search at
@@ -126,8 +126,8 @@ fn split_fingerprint() -> u64 {
     let mut fold = |x: u64| { h ^= x; h = h.wrapping_mul(0x100000001b3); };
     for cell in &cells {
         fold(volume(cell).to_bits());
-        fold(cell.faces.len() as u64);
-        for v in &cell.vertices { for k in 0..3 { fold(v.p[k].to_bits()); } }
+        fold(cell.faces().len() as u64);
+        for v in cell.vertices() { for k in 0..3 { fold(v.p[k].to_bits()); } }
     }
     h
 }
@@ -273,7 +273,7 @@ fn a_boolean_lays_a_touch_and_heals_it_where_a_face_is_kept_on_both_sides() {
         let out = combined(a,b,op,0.).unwrap();
         out.check(1e-9).unwrap();
         close(volume(&out),v,1e-9);
-        assert_eq!(out.faces.len(),faces,"{op:?}");
+        assert_eq!(out.faces().len(),faces,"{op:?}");
     }
 }
 
@@ -303,7 +303,7 @@ fn a_hole_whose_caps_touch_the_bore_and_the_rim_is_cut_whole() {
         let out = combined(&body,&bored,Op::Cut,0.).unwrap();
         out.check(1e-9).unwrap();
         close(volume(&out),expected,1e-9);
-        assert_eq!(out.faces.len(),6,"at {a}: the plate's two, the rim, the bore, the hole and its cap");
+        assert_eq!(out.faces().len(),6,"at {a}: the plate's two, the rim, the bore, the hole and its cap");
     }
 }
 
@@ -323,7 +323,7 @@ fn a_split_heals_a_touch_out_of_each_cell() {
     for c in &cells {
         c.check(1e-9).unwrap();
         close(volume(c),8.,1e-9);
-        assert_eq!(c.faces.len(),6,"the block's half, its top whole");
+        assert_eq!(c.faces().len(),6,"the block's half, its top whole");
     }
 }
 
@@ -340,17 +340,17 @@ fn a_sheets_piece_parting_nothing_is_no_cell() {
     let across = face(&square([0.,0.,0.],[0.,0.,1.],3.)).unwrap();
     let fin = face(&square([0.,0.,1.],[1.,0.,0.],0.5)).unwrap();
     let cells = cad_kernel::boolean::split(&block,&across.joined(&fin),1e-9).unwrap();
-    assert_eq!(cells.len(),2,"{:?}",cells.iter().map(|c| (volume(c),c.faces.len())).collect::<Vec<_>>());
+    assert_eq!(cells.len(),2,"{:?}",cells.iter().map(|c| (volume(c),c.faces().len())).collect::<Vec<_>>());
     for c in &cells {
         c.check(1e-9).unwrap();
         close(volume(c),32.,1e-12);
-        assert_eq!(c.faces.len(),6,"the block's half, the fin no face of it");
+        assert_eq!(c.faces().len(),6,"the block's half, the fin no face of it");
     }
     let slit = face(&square([0.5,0.,2.],[1.,0.,0.],1.)).unwrap();
     let cells = cad_kernel::boolean::split(&block,&slit,1e-9).unwrap();
     assert_eq!(cells.len(),1);
     close(volume(&cells[0]),64.,1e-12);
-    assert_eq!(cells[0].faces.len(),8,"the block's six, the slit's two sides");
+    assert_eq!(cells[0].faces().len(),8,"the block's six, the slit's two sides");
 }
 
 /// **A bilinear sheet's block in common with a drum is the drum under the sheet** (#796): the block
@@ -394,9 +394,9 @@ fn a_bilinear_sheets_block_in_common_with_a_drum_is_the_drum_under_the_sheet() {
     let drum = prism(&disc([0.,0.,0.],[0.,0.,1.],8.),0.,30.).unwrap();
     let out = combined(&under,&drum,Op::Common,0.).unwrap();
     out.check(1e-9).unwrap();
-    assert_eq!(out.faces.len(),3,"the drum's floor, its wall and the saddle over it");
+    assert_eq!(out.faces().len(),3,"the drum's floor, its wall and the saddle over it");
     close(volume(&out),640.*PI,1e-9);
-    let a: f64 = out.faces.iter().map(|f| area(&out,f)).sum();
+    let a: f64 = out.faces().iter().map(|f| area(&out,f)).sum();
     close(a,224.*PI+128.*PI/3.*(2.*2f64.sqrt()-1.),1e-9);
 }
 
@@ -430,9 +430,8 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
     let corners = [[12.,-8.8,1.],[12.,8.8,1.],[20.,-8.8,1.]].map(|x| first.point(x));
     let triangle = Profile {origin:corners[0],normal:[0.,0.,1.],names:vec![vec!["sheet".into(),String::new(),String::new()]],
         loops:vec![(0..3).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%3]}).collect()]};
-    let mut patch = screwed(&triangle,screw.origin,screw.axis,s1-s0,6.*(s1-s0)/TAU).unwrap();
-    patch.faces.retain(|f| f.name == "sheet");
-    let patch = patch.compacted();
+    let patch = screwed(&triangle,screw.origin,screw.axis,s1-s0,6.*(s1-s0)/TAU).unwrap()
+        .filter_faces(|_,f| f.name == "sheet");
     let foot = [0.,-12.,11.5];
     let delta = 2.*(2f64/3.).atan();
     let side = [-8.,-12.,11.5-6.*delta/TAU];
@@ -441,7 +440,7 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
         let b = &c.b;
         let at = |p: [f64;3],q: [f64;3]| distance(p,q) <= 1e-6;
         let joins = |e: &Edge,p,q| {
-            let [a,z] = e.v.map(|v| b.vertices[v as usize].p);
+            let [a,z] = e.v.map(|v| b.vertices()[v.index()].p);
             (at(a,p) && at(z,q)) || (at(a,q) && at(z,p))
         };
         // a cut of the sheet lying in the plane y = −12 (the plane x = −8 of the face beside it
@@ -450,14 +449,14 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
             EdgeCurve::Curve(c @ Curve::SheetCut(_)) => (c.point(0.5*(e.t[0]+e.t[1]))[1]+12.).abs() <= 1e-6,
             _ => false,
         };
-        assert!(b.edges.iter().any(|e| cut(e) && joins(e,foot,side)),"at {tol:e}: no cut from the foot to the side edge");
+        assert!(b.edges().iter().any(|e| cut(e) && joins(e,foot,side)),"at {tol:e}: no cut from the foot to the side edge");
         // the top edge in two at the foot, and not whole
         let (left,right) = ([-8.,-12.,11.5],[8.,-12.,11.5]);
-        assert!(b.edges.iter().any(|e| joins(e,left,foot)) && b.edges.iter().any(|e| joins(e,foot,right)),"at {tol:e}: the top edge not split at the foot");
-        assert!(!b.edges.iter().any(|e| joins(e,left,right)),"at {tol:e}: the top edge left whole");
+        assert!(b.edges().iter().any(|e| joins(e,left,foot)) && b.edges().iter().any(|e| joins(e,foot,right)),"at {tol:e}: the top edge not split at the foot");
+        assert!(!b.edges().iter().any(|e| joins(e,left,right)),"at {tol:e}: the top edge left whole");
         // the foot a vertex where the cut and the edge cross exactly
-        assert!(b.vertices.iter().any(|v| distance(v.p,foot) <= 1e-9),"at {tol:e}: no vertex at the foot");
-        assert!(!b.edges.iter().any(|e| cut(e) && joins(e,side,left)),"at {tol:e}: a cut laid to the face's corner");
+        assert!(b.vertices().iter().any(|v| distance(v.p,foot) <= 1e-9),"at {tol:e}: no vertex at the foot");
+        assert!(!b.edges().iter().any(|e| cut(e) && joins(e,side,left)),"at {tol:e}: a cut laid to the face's corner");
     }
 }
 
@@ -493,10 +492,10 @@ fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
     let touches = vec![[0.,2.,1.],[0.,-2.,1.]];
     // each wall's meeting with the drum's top (the ruling through its point, in closed form) and
     // with its side (nothing but the point), and the point where the rim touches it
-    let walls: Vec<_> = channel.faces.iter().filter(|f| f.surface.kind() == "extrusion").collect();
+    let walls: Vec<_> = channel.faces().iter().filter(|f| f.surface.kind() == "extrusion").collect();
     assert_eq!(walls.len(),2,"two walls, each an extrusion");
-    let side = drum.faces.iter().find(|f| f.surface.kind() == "cylinder").unwrap();
-    let top = drum.faces.iter()
+    let side = drum.faces().iter().find(|f| f.surface.kind() == "cylinder").unwrap();
+    let top = drum.faces().iter()
         .find(|f| f.surface.kind() == "plane" && f.surface.point([0.,0.])[2] > 0.5).unwrap();
     let mut given = Vec::new();
     for w in &walls {
@@ -519,7 +518,7 @@ fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
     close(held(1),4.*std::f64::consts::PI,1e-12);
     close(held(2),112.,1e-12);
     for p in &touches {
-        let off = c.b.vertices.iter().map(|v| distance(v.p,*p)).fold(f64::INFINITY,f64::min);
+        let off = c.b.vertices().iter().map(|v| distance(v.p,*p)).fold(f64::INFINITY,f64::min);
         assert!(off <= 1e-12,"the touch at {p:?} a vertex: {off:e} off");
     }
     // with nothing given the search for where the rim meets a wall cannot settle the touch, but
@@ -536,7 +535,7 @@ fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
     close(held(1),4.*std::f64::consts::PI,1e-12);
     close(held(2),112.,1e-12);
     for p in &touches {
-        let off = c.b.vertices.iter().map(|v| distance(v.p,*p)).fold(f64::INFINITY,f64::min);
+        let off = c.b.vertices().iter().map(|v| distance(v.p,*p)).fold(f64::INFINITY,f64::min);
         assert!(off <= 1e-12,"the touch at {p:?} a vertex: {off:e} off");
     }
 }
@@ -553,11 +552,11 @@ fn a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search() {
 fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
     use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
-    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
+    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve,VertexId};
     let line = Curve::Line {p:[0.;3],d:[1.,0.,0.]};
-    let mut sheet = Brep::default();
-    let corners = [[-1.,0.],[0.5,0.],[0.5,0.4],[1.5,0.4],[1.5,0.],[3.,0.],[3.,1.],[-1.,1.]];
-    let vs: Vec<u32> = corners.iter().map(|&[x,y]| sheet.vertex([x,y,0.])).collect();
+    let mut sheet = Brep::editor();
+    let corners: [[f64;2];8] = [[-1.,0.],[0.5,0.],[0.5,0.4],[1.5,0.4],[1.5,0.],[3.,0.],[3.,1.],[-1.,1.]];
+    let vs: Vec<VertexId> = corners.iter().map(|&[x,y]| sheet.vertex([x,y,0.])).collect();
     let mut lp = Vec::new();
     for i in 0..corners.len() {
         let (a,b) = (corners[i],corners[(i+1)%corners.len()]);
@@ -569,9 +568,10 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
         lp.push(Coedge {edge,reversed:false,pcurve:Pcurve::Line {a,b}});
     }
     let plane = Surface::Plane(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]));
-    sheet.faces.push(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+    sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:Default::default()});
+    let sheet = sheet.finish();
     let below = block([-0.5,-1.,-1.],[2.5,0.,1.]);
-    let wall = below.faces.iter().map(|f| &f.surface)
+    let wall = below.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::Plane(_)) && [[0.,0.,0.],[1.,0.,0.5]].iter().all(|&p| s.implicit(p).abs() < 1e-12))
         .expect("the block's face y = 0").clone();
     let given = Given {surfaces:[plane,wall.clone()],curves:vec![line.clone()],touches:vec![]};
@@ -579,9 +579,9 @@ fn a_given_curve_a_face_holds_as_two_edges_is_laid_as_both() {
     let complex = arrangement_given(&domain,&[&sheet,&below],&[given],1e-9).expect("arranged");
     // the stretches of the line bounding a piece of the block's face
     let mut laid: Vec<[f64;2]> = Vec::new();
-    for f in complex.b.faces.iter().filter(|f| f.surface == wall) {
+    for f in complex.b.faces().iter().filter(|f| f.surface == wall) {
         for c in f.loops.iter().flatten() {
-            let e = &complex.b.edges[c.edge as usize];
+            let e = &complex.b.edges()[c.edge.index()];
             if matches!(&e.curve,EdgeCurve::Curve(ec) if *ec == line) { laid.push([e.t[0].min(e.t[1]),e.t[0].max(e.t[1])]) }
         }
     }
@@ -604,14 +604,14 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
     use cad_kernel::util::space::distance;
     use cad_kernel::{boolean::arrangement_given,topo::Given};
     use cad_kernel::geom::{Curve,Frame,Surface};
-    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve};
-    let mut sheet = Brep::default();
+    use cad_kernel::topo::{Coedge,EdgeCurve,Face,Pcurve,VertexId};
+    let mut sheet = Brep::editor();
     // a square standing on its foot, the line through the origin along `d`, up to `z = 1`
     let mut stand = |d: [f64;3],normal: [f64;3]| -> (Surface,Curve) {
         let foot = Curve::Line {p:[0.;3],d};
         let corners = [[-1.,0.],[1.,0.],[1.,1.],[-1.,1.]];
         let at = |[s,z]: [f64;2]| [d[0]*s,d[1]*s,z];
-        let vs: Vec<u32> = corners.iter().map(|&c| sheet.vertex(at(c))).collect();
+        let vs: Vec<VertexId> = corners.iter().map(|&c| sheet.vertex(at(c))).collect();
         let mut lp = Vec::new();
         for i in 0..4 {
             let (a,b) = (corners[i],corners[(i+1)%4]);
@@ -622,24 +622,26 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
             lp.push(Coedge {edge,reversed:false,pcurve:Pcurve::Line {a,b}});
         }
         let plane = Surface::Plane(Frame::new([0.;3],normal,d));
-        sheet.faces.push(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:String::new()});
+        sheet.face(Face {surface:plane.clone(),reversed:false,loops:vec![lp],name:Default::default()});
         (plane,foot)
     };
     let (px,fx) = stand([1.,0.,0.],[0.,-1.,0.]);
     let (py,fy) = stand([0.,1.,0.],[1.,0.,0.]);
+    drop(stand);
+    let sheet = sheet.finish();
     let below = block([-1.,-1.,-1.],[1.,1.,0.]);
-    let top = below.faces.iter().map(|f| &f.surface)
+    let top = below.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::Plane(_)) && [[0.,0.,0.],[0.5,0.5,0.]].iter().all(|&p| s.implicit(p).abs() < 1e-12))
         .expect("the block's top z = 0").clone();
     let given = [Given {surfaces:[px,top.clone()],curves:vec![fx.clone()],touches:vec![]},
         Given {surfaces:[py,top.clone()],curves:vec![fy.clone()],touches:vec![]}];
     let domain = block([-2.,-2.,-2.],[2.,2.,2.]);
     let complex = arrangement_given(&domain,&[&sheet,&below],&given,1e-9).expect("arranged");
-    let origin = complex.b.vertices.iter().map(|v| distance(v.p,[0.;3])).fold(f64::INFINITY,f64::min);
+    let origin = complex.b.vertices().iter().map(|v| distance(v.p,[0.;3])).fold(f64::INFINITY,f64::min);
     assert!(origin <= 1e-12,"the feet's crossing a vertex: {origin:e} off");
     // each foot cut there: two edges of it, meeting at the origin
     for foot in [&fx,&fy] {
-        let mut halves: Vec<[f64;2]> = complex.b.edges.iter()
+        let mut halves: Vec<[f64;2]> = complex.b.edges().iter()
             .filter(|e| matches!(&e.curve,EdgeCurve::Curve(c) if c == foot))
             .map(|e| [e.t[0].min(e.t[1]),e.t[0].max(e.t[1])]).collect();
         halves.sort_by(|a,b| a[0].total_cmp(&b[0]));
@@ -647,7 +649,7 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
         assert!(halves.len() == 2 && halves[0][1].abs() <= 1e-12 && halves[1][0].abs() <= 1e-12,
             "the foot {foot:?} cut at the origin: {halves:?}");
     }
-    let quarters = complex.b.faces.iter().filter(|f| f.surface == top).count();
+    let quarters = complex.b.faces().iter().filter(|f| f.surface == top).count();
     assert_eq!(quarters,4,"the top parted into four by the feet");
 }
 
@@ -668,13 +670,13 @@ fn a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame() {
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::topo::EdgeCurve;
     let ring = cad_kernel::build::torus([0.;3],[0.,0.,1.],2.,0.5).unwrap();
-    let own = ring.faces.iter().find_map(|f| match &f.surface { Surface::Torus(f,..) => Some(*f),_ => None })
+    let own = ring.faces().iter().find_map(|f| match &f.surface { Surface::Torus(f,..) => Some(*f),_ => None })
         .expect("the ring's face a torus");
     let x = [0.7f64.cos(),0.7f64.sin(),0.];
     assert!((own.x[0]-x[0]).abs()+(own.x[1]-x[1]).abs() > 0.1,"the given frame another than the face's");
     let (turned,h) = (Frame::new([0.;3],[0.,0.,1.],x),0.3);
     let below = block([-4.,-4.,-2.],[4.,4.,h]);
-    let top = below.faces.iter().map(|f| &f.surface)
+    let top = below.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::Plane(_)) && [[0.,0.,h],[1.,1.,h]].iter().all(|&p| s.implicit(p).abs() < 1e-12))
         .expect("the block's face z = 0.3").clone();
     let circles: Vec<Curve> = [1.6,2.4].iter().map(|&r| Curve::Circle(Frame::new([0.,0.,h],[0.,0.,1.],x),r)).collect();
@@ -682,7 +684,7 @@ fn a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame() {
     let domain = block([-3.;3],[3.;3]);
     let complex = arrangement_given(&domain,&[&ring,&below],&[given],1e-9).expect("arranged");
     for c in &circles {
-        assert!(complex.b.edges.iter().any(|e| matches!(&e.curve,EdgeCurve::Curve(ec) if ec == c)),
+        assert!(complex.b.edges().iter().any(|e| matches!(&e.curve,EdgeCurve::Curve(ec) if ec == c)),
             "the given circle {c:?} laid as given");
     }
     // the ring above the plane and below it, the rest of the block in the domain, the domain
@@ -722,11 +724,11 @@ fn a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step
         poles:(0..3).map(|i| vec![column(-2.)[i],column(2.)[i]]).collect(),weights:None};
     let sheet = cad_kernel::build::sheet(net).unwrap();
     let below = block([-2.,-2.,-2.],[2.,2.,0.]);
-    let top = below.faces.iter().map(|f| &f.surface)
+    let top = below.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::Plane(_)) && [[0.,0.,0.],[1.,1.,0.]].iter().all(|&p| s.implicit(p).abs() < 1e-12))
         .expect("the block's face z = 0").clone();
     let rim = Curve::Line {p:[0.;3],d:[0.,1.,0.]};
-    let given = Given {surfaces:[top,sheet.faces[0].surface.clone()],curves:vec![rim],touches:vec![]};
+    let given = Given {surfaces:[top,sheet.faces()[0].surface.clone()],curves:vec![rim],touches:vec![]};
     let domain = block([-1.;3],[1.;3]);
     let complex = arrangement_given(&domain,&[&below,&sheet],&[given],1e-5).expect("arranged");
     // the wedge under the sheet over 0 ≤ x ≤ 1, |y| ≤ 1: 2 (1/6 + a/2)
@@ -760,10 +762,10 @@ fn an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends() {
         poles:(0..3).map(|i| vec![lo[i],hi[i]]).collect(),weights:Some(vec![vec![1.,1.],vec![h,h],vec![1.,1.]])};
     let quarter = Curve::BSpline(std::sync::Arc::new(net.column(0)));
     let cone = cad_kernel::build::sheet(net).unwrap();
-    let face = |kind: &str,z: f64| drum.faces.iter().find(|f| f.surface.kind() == kind && (kind != "plane" || f.surface.implicit([0.,0.,z]).abs() < 1e-12))
+    let face = |kind: &str,z: f64| drum.faces().iter().find(|f| f.surface.kind() == kind && (kind != "plane" || f.surface.implicit([0.,0.,z]).abs() < 1e-12))
         .unwrap_or_else(|| panic!("the drum's {kind}")).surface.clone();
     let given: Vec<Given> = [face("plane",1.),face("cylinder",0.)].into_iter()
-        .map(|s| Given {surfaces:[s,cone.faces[0].surface.clone()],curves:vec![quarter.clone()],touches:Vec::new()}).collect();
+        .map(|s| Given {surfaces:[s,cone.faces()[0].surface.clone()],curves:vec![quarter.clone()],touches:Vec::new()}).collect();
     let domain = block([-4.,-4.,-1.],[4.,4.,3.]);
     let m = cad_kernel::util::meter::Meter::new(cad_kernel::util::meter::Budget::UNLIMITED);
     let complex = cad_kernel::util::meter::within(&m,|| arrangement_given(&domain,&[&drum,&cone],&given,1e-7))
@@ -772,7 +774,7 @@ fn an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends() {
     // stand clear of it (the bottom's)
     assert_eq!(m.crossings("circle","bspline"),[0,0],"a rim searched against the cone");
     for p in [[-2.*h,2.*h,1.],[-2.*h,-2.*h,1.]] {
-        let off = complex.b.vertices.iter().map(|v| distance(v.p,p)).fold(f64::INFINITY,f64::min);
+        let off = complex.b.vertices().iter().map(|v| distance(v.p,p)).fold(f64::INFINITY,f64::min);
         assert!(off <= 1e-12,"the rim cut {off:e} from the quarter's end {p:?}");
     }
     let mut v = volumes(&complex);
@@ -809,11 +811,11 @@ fn an_edge_leaving_a_point_of_a_given_meeting_and_hugging_the_face_is_read_at_it
     let (a,b) = (-1.,1.4);
     let parabola = Curve::BSpline(std::sync::Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],
         vec![[a*a,a,c*a*a],[a*b,0.5*(a+b),c*a*b],[b*b,b,c*b*b]]).unwrap()));
-    let given = Given {surfaces:[face.faces[0].surface.clone(),sheet.faces[0].surface.clone()],curves:vec![parabola],touches:Vec::new()};
+    let given = Given {surfaces:[face.faces()[0].surface.clone(),sheet.faces()[0].surface.clone()],curves:vec![parabola],touches:Vec::new()};
     let domain = block([-0.5,-0.5,-0.5],[1.5,1.2,1.5]);
     let complex = arrangement_given(&domain,&[&face,&sheet],&[given],1e-7).expect("arranged");
     // the rim laid whole, from the origin out, cut nowhere along it
-    let laid: Vec<[f64;2]> = complex.b.edges.iter().filter_map(|e| match &e.curve {
+    let laid: Vec<[f64;2]> = complex.b.edges().iter().filter_map(|e| match &e.curve {
         EdgeCurve::Curve(Curve::BSpline(c)) if **c == rim => Some(e.t),
         _ => None,
     }).collect();

@@ -31,7 +31,7 @@ use super::boolean::{arrangement,face_parameters,members,selection_by};
 use super::complex::Complex;
 use super::fillet::one_surface;
 use super::geom::{Curve,Frame,Surface,Uv,V};
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,Face,Pcurve};
+use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use super::KernelError;
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,dot,scale,sub};
@@ -41,16 +41,16 @@ use std::f64::consts::{FRAC_PI_2,TAU};
 pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError> {
     let gone: BTreeSet<usize> = faces.iter().copied().collect();
     if gone.is_empty() { return Ok(solid.clone()) }
-    if let Some(&f) = gone.iter().find(|&&f| f >= solid.faces.len()) {
-        return Err(KernelError::failed(format!("there is no face {f} to delete: the solid has {}",solid.faces.len())))
+    if let Some(&f) = gone.iter().find(|&&f| f >= solid.faces().len()) {
+        return Err(KernelError::failed(format!("there is no face {f} to delete: the solid has {}",solid.faces().len())))
     }
-    if gone.len() == solid.faces.len() { return Err(KernelError::failed("deleting every face of a solid leaves nothing to close the gap")) }
+    if gone.len() == solid.faces().len() { return Err(KernelError::failed("deleting every face of a solid leaves nothing to close the gap")) }
     // the faces round the deleted ones: each sharing an edge with one
     let uses = solid.uses();
     let mut round: BTreeSet<usize> = BTreeSet::new();
-    for u in &uses {
-        if !u.iter().any(|&(f,..)| gone.contains(&f)) { continue }
-        round.extend(u.iter().map(|&(f,..)| f).filter(|f| !gone.contains(f)));
+    for u in uses {
+        if !u.iter().any(|x| gone.contains(&x.face.index())) { continue }
+        round.extend(u.iter().map(|x| x.face.index()).filter(|f| !gone.contains(f)));
     }
     if round.is_empty() { return Err(KernelError::failed("the faces deleted share no edge with a face kept: nothing runs on to close the gap")) }
     // one sheet for each surface they lie on, the faces on it its class
@@ -86,7 +86,7 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         let Piece::Deleted(o) = *p else { continue };
         let [a,b] = complex.sides(f)?;
         if keep[a] != keep[b] {
-            return Err(KernelError::failed(format!("{} closes no gap: the faces round it, run on, do not meet past it",named(&solid.faces[o]))))
+            return Err(KernelError::failed(format!("{} closes no gap: the faces round it, run on, do not meet past it",named(&solid.faces()[o]))))
         }
     }
     // each sheet's piece a piece of its class's first face, and each face of a class on that face's
@@ -104,8 +104,8 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
 pub(crate) fn surface_classes(solid: &Brep,set: &BTreeSet<usize>,tol: f64) -> Vec<Vec<usize>> {
     let mut classes: Vec<Vec<usize>> = Vec::new();
     for &f in set {
-        let face = &solid.faces[f];
-        match classes.iter_mut().find(|c| solid.faces[c[0]].reversed == face.reversed && one_surface(solid,c[0],f,tol)) {
+        let face = &solid.faces()[f];
+        match classes.iter_mut().find(|c| solid.faces()[c[0]].reversed == face.reversed && one_surface(solid,c[0],f,tol)) {
             Some(c) => c.push(f),
             None => classes.push(vec![f]),
         }
@@ -125,7 +125,7 @@ pub(crate) fn reach(solid: &Brep) -> Vec<V> {
 /// `reach`: the faces round those an edit (`what`, "deleted") takes.
 pub(crate) fn run_on_sheets(solid: &Brep,classes: &[Vec<usize>],reach: &[V],what: &str) -> Result<Vec<Brep>,KernelError> {
     classes.iter().map(|class| {
-        let face = &solid.faces[class[0]];
+        let face = &solid.faces()[class[0]];
         let own: Vec<[[f64;2];2]> = class.iter().map(|&f| face_parameters(solid,f)).collect();
         let [u,v] = run_on(&face.surface,&own,reach,solid.size()).map_err(|m| m.saying(|m| format!("{} round the faces {what}: {m}",named(face))))?;
         sheet(&face.surface,face.reversed,u,v).map_err(|m| m.saying(|m| format!("{} run on: {m}",named(face))))
@@ -136,7 +136,7 @@ pub(crate) fn run_on_sheets(solid: &Brep,classes: &[Vec<usize>],reach: &[V],what
 /// the faces of its class read as that face's.
 pub(crate) fn hosts(solid: &Brep,classes: &[Vec<usize>]) -> BTreeMap<usize,usize> {
     classes.iter()
-        .flat_map(|c| c.iter().filter(|&&f| solid.faces[f].surface == solid.faces[c[0]].surface).map(move |&f| (f,c[0]))).collect()
+        .flat_map(|c| c.iter().filter(|&&f| solid.faces()[f].surface == solid.faces()[c[0]].surface).map(move |&f| (f,c[0]))).collect()
 }
 
 /// The operand and its face that a face of `complex` was first laid from.
@@ -160,18 +160,18 @@ pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) ->
 fn laid_between(complex: &Complex,origin: &dyn Fn(usize) -> (usize,usize)) -> Vec<bool> {
     let first = |f: usize| first(complex,f);
     complex.b.uses().iter().enumerate().map(|(e,u)| complex.met[e] || {
-        let mut by_origin: BTreeMap<(usize,usize),Vec<(usize,usize,usize)>> = BTreeMap::new();
-        for &(f,l,k) in u { by_origin.entry(origin(f)).or_default().push((f,l,k)); }
+        let mut by_origin: BTreeMap<(usize,usize),Vec<crate::topo::EdgeUse>> = BTreeMap::new();
+        for &x in u { by_origin.entry(origin(x.face.index())).or_default().push(x); }
         by_origin.values().any(|w| {
-            let &[(fa,la,ka),(fb,lb,kb)] = &w[..] else { return false };
-            if fa == fb || first(fa) == first(fb) || complex.b.faces[fa].reversed != complex.b.faces[fb].reversed { return false }
-            let edge = &complex.b.edges[e];
+            let &[a,b] = &w[..] else { return false };
+            if a.face == b.face || first(a.face.index()) == first(b.face.index()) || complex.b[a.face].reversed != complex.b[b.face].reversed { return false }
+            let edge = &complex.b.edges()[e];
             let t = (edge.t[0]+edge.t[1])/2.;
-            let at = |f: usize,l: usize,k: usize| {
-                let face = &complex.b.faces[f];
-                face.loops[l][k].pcurve.at(t,edge,&face.surface,&complex.b.vertices)
+            let at = |x: crate::topo::EdgeUse| {
+                let face = &complex.b[x.face];
+                face.loops[x.lp][x.at].pcurve.at(t,edge,&face.surface,complex.b.vertices())
             };
-            let (p,q) = (at(fa,la,ka),at(fb,lb,kb));
+            let (p,q) = (at(a),at(b));
             (p[0]-q[0]).abs().max((p[1]-q[1]).abs()) <= 1e-9*(1.+p[0].abs().max(p[1].abs()))
         })
     }).collect()
@@ -231,7 +231,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let span = [u[1]-u[0],v[1]-v[0]];
     let closed = [0,1].map(|k| periods[k].is_some_and(|p| (span[k]-p).abs() <= 1e-12*p));
     let pole = |v: f64| matches!(s,Surface::Sphere(..)) && (v.abs()-FRAC_PI_2).abs() <= 1e-12;
-    let mut b = Brep::default();
+    let mut b = Brep::editor();
     // the corners (u0, v0), (u1, v0), (u1, v1), (u0, v1), one where a closed parameter or a pole
     // makes them one
     let c00 = b.vertex(s.point([u[0],v[0]]));
@@ -239,7 +239,7 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let c01 = if closed[1] { c00 } else { b.vertex(s.point([u[0],v[1]])) };
     let c11 = if closed[1] { c10 } else if closed[0] || pole(v[1]) { c01 } else { b.vertex(s.point([u[1],v[1]])) };
     // the line of constant v (`along_u`) or u, from its first parameter to its last
-    let iso = |b: &mut Brep,along_u: bool,at: f64,ends: [u32;2]| -> Result<u32,KernelError> {
+    let iso = |b: &mut super::topo::Editor,along_u: bool,at: f64,ends: [VertexId;2]| -> Result<EdgeId,KernelError> {
         let t = if along_u { u } else { v };
         if along_u && pole(at) { return Ok(b.edge(EdgeCurve::Degenerate,t,ends)) }
         Ok(b.edge(EdgeCurve::Curve(parameter_line(s,along_u,at)?),t,ends))
@@ -258,8 +258,8 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     // counter-clockwise in the parameters as built: the face's material normal the surface's;
     // walked the other way for a reversed face
     if reversed { l = reverse_loop(l); }
-    b.faces.push(Face {surface:s.clone(),reversed,loops:vec![l],name:String::new()});
-    Ok(b)
+    b.face(Face {surface:s.clone(),reversed,loops:vec![l],name:Default::default()});
+    Ok(b.finish())
 }
 
 /// The line of `s`'s parameters at `at` — of constant `v` where `along_u`, read at `u`, else of

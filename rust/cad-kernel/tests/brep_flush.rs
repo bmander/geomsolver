@@ -54,15 +54,15 @@ fn an_end_within_reach_of_a_face_is_moved_onto_it() {
             let moved = flushed(&solid,operand,tol).unwrap_or_else(|| panic!("{k}: an end {off:e} off the ceiling is moved"));
             moved.check(1e-9).unwrap();
             // every corner that stood at the end stands on the ceiling
-            for v in &moved.vertices { assert!(v.p[2] == -1. || (v.p[2]-2.).abs() <= 1e-15,"{k} {off:e}: {:?}",v.p); }
+            for v in moved.vertices() { assert!(v.p[2] == -1. || (v.p[2]-2.).abs() <= 1e-15,"{k} {off:e}: {:?}",v.p); }
             close(volume(&moved),volume(&flush_end),1e-12);
             let cut = combined(&solid,&moved,Op::Cut,0.).unwrap();
             cut.check(1e-8).unwrap();
-            assert_eq!((cut.faces.len(),cut.edges.len()),(want.faces.len(),want.edges.len()),"{k} {off:e}");
+            assert_eq!((cut.faces().len(),cut.edges().len()),(want.faces().len(),want.edges().len()),"{k} {off:e}");
             close(volume(&cut),volume(&want),1e-12);
             // the body's Boolean of the operand as drawn reads it at its own tolerance
             let written = combined_written(&solid,None,operand,Op::Cut,0.).unwrap().0;
-            assert_eq!(written.faces.len(),want.faces.len(),"{k} {off:e}");
+            assert_eq!(written.faces().len(),want.faces().len(),"{k} {off:e}");
             close(volume(&written),volume(&want),1e-12);
         }
         // drawn apart by more than the reach: as drawn
@@ -102,7 +102,7 @@ fn a_sliver_is_found_by_its_boundary_wherever_it_stands() {
         assert!(!found.is_empty());
         for s in &found {
             let Thin::Face(f) = s.thin else { panic!("{s:?}: the bore's wall is thin") };
-            assert!(matches!(b.faces[f].surface,cad_kernel::geom::Surface::Cylinder(..)),"{s:?}");
+            assert!(matches!(b.faces()[f].surface,cad_kernel::geom::Surface::Cylinder(..)),"{s:?}");
         }
         let s = &found[0];
         close(s.size,1e-3,1e-9);

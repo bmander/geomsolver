@@ -110,7 +110,7 @@ impl Thread {
     pub(crate) fn read(tool: &Brep) -> Option<Thread> {
         // (every face a screw's sheet or a plane, read before the tool's size is: K2 asks this of
         // every tool it is given)
-        if !tool.faces.iter().all(|f| match &f.surface {
+        if !tool.faces().iter().all(|f| match &f.surface {
             Surface::Blend(_,b) => matches!(b.carry,Carry::Screw {..}),
             s => matches!(s,Surface::Plane(_)),
         }) { return None }
@@ -118,7 +118,7 @@ impl Thread {
         let mut screw: Option<(V,V,f64)> = None;
         let mut found: Vec<Generator> = Vec::new();
         let mut caps: Vec<(V,V)> = Vec::new();
-        for f in &tool.faces {
+        for f in tool.faces() {
             match &f.surface {
                 Surface::Blend(_,b) => {
                     let Carry::Screw {center,axis,angle,advance} = b.carry else { return None };

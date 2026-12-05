@@ -574,15 +574,15 @@ fn held(body: &crate::solid::faces::BodyFaces, edge: u32, ends: &Ends,
 /// exactly (`brep::fillet::reaches`).
 fn reaching(body: &crate::solid::faces::BodyFaces, f: usize, other: usize, h: f64) -> bool {
     let (brep, mm, _) = body.brep();
-    let surface = &brep.faces[other].surface;
+    let surface = &brep.faces()[other].surface;
     body.face_edges(f).iter().any(|&x| {
-        let edge = &brep.edges[x as usize];
+        let edge = &brep.edges()[x as usize];
         match &edge.curve {
             crate::brep::topo::EdgeCurve::Curve(c) => {
                 crate::brep::fillet::reaches(c, edge.t, surface, h * mm, body.tolerance() * mm)
             }
             crate::brep::topo::EdgeCurve::Degenerate => {
-                surface.implicit(brep.vertices[edge.v[0] as usize].p).abs() >= h * mm
+                surface.implicit(brep[edge.v[0]].p).abs() >= h * mm
             }
         }
     })

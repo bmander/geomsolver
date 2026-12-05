@@ -164,12 +164,18 @@ pub(crate) struct Pool {
     pub pts: Vec<V>,
     /// Each vertex's tolerance: the farthest a point merged into it stood from it (0 alone).
     pub tols: Vec<f64>,
+    /// The farthest point merged into each vertex (itself when alone), so `topo` measures `tol`.
+    pub farthest: Vec<V>,
+    /// An already-measured operand vertex whose tolerance exceeds the distance merged here, if any.
+    carried: Vec<Option<super::topo::Vertex>>,
     pub tol: f64,
     grid: Grid,
 }
 
 impl Pool {
-    pub(crate) fn new(tol: f64) -> Pool { Pool {pts:Vec::new(),tols:Vec::new(),tol,grid:Grid::new(4.*tol)} }
+    pub(crate) fn new(tol: f64) -> Pool {
+        Pool {pts:Vec::new(),tols:Vec::new(),farthest:Vec::new(),carried:Vec::new(),tol,grid:Grid::new(4.*tol)}
+    }
     /// The vertex `p` is: the first within the tolerance of it, else a new one there.
     pub(crate) fn at(&mut self,p: V) -> u32 {
         assert!(p.iter().all(|x| x.is_finite() && x.abs() < 1e12),"a vertex at {p:?}");
@@ -179,17 +185,45 @@ impl Pool {
         self.grid.around(p,|i| if found.is_none() { let d = distance(pts[i as usize],p); if d <= tol { found = Some((i,d)) } });
         if let Some((i,d)) = found {
             let t = &mut self.tols[i as usize];
-            *t = t.max(d);
+            if d > *t { *t = d; self.farthest[i as usize] = p; }
             return i
         }
         self.pts.push(p);
         self.tols.push(0.);
+        self.farthest.push(p);
+        self.carried.push(None);
         let i = (self.pts.len()-1) as u32;
         self.grid.insert(p,i);
         i
     }
-    /// The vertices, each with its tolerance.
+    /// Add an existing operand vertex `v`, carrying its already-measured tolerance onto the pooled vertex.
+    pub(crate) fn at_vertex(&mut self,v: &super::topo::Vertex) -> u32 {
+        let i = self.at(v.p) as usize;
+        if v.tol() > self.tols[i] {
+            self.tols[i] = v.tol();
+            self.carried[i] = Some(*v);
+        }
+        i as u32
+    }
+    /// Record that vertex `v` was collapsed into vertex `r`, measuring `distance(pts[r], pts[v])`
+    /// and carrying any existing tolerance from `v`.
+    pub(crate) fn merge_into(&mut self,r: usize,v: usize) {
+        if r == v { return }
+        let p = self.pts[v];
+        let d = distance(self.pts[r],p);
+        if d > self.tols[r] { self.tols[r] = d; self.farthest[r] = p; }
+        if let Some(cv) = self.carried[v] {
+            if cv.tol() > self.tols[r] { self.tols[r] = cv.tol(); self.carried[r] = Some(cv); }
+        }
+    }
+    /// Vertex `i` with its measured or carried tolerance.
+    pub(crate) fn vertex(&self,i: usize) -> super::topo::Vertex {
+        let mut vt = super::topo::Vertex::merged(self.pts[i],self.farthest[i]);
+        if let Some(ref c) = self.carried[i] { vt.carry_tol(c); }
+        vt
+    }
+    /// The vertices, each with its tolerance measured from its farthest merged point.
     pub(crate) fn vertices(&self) -> Vec<super::topo::Vertex> {
-        self.pts.iter().zip(&self.tols).map(|(&p,&tol)| super::topo::Vertex {p,tol}).collect()
+        (0..self.pts.len()).map(|i| self.vertex(i)).collect()
     }
 }

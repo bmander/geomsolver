@@ -99,13 +99,13 @@ fn a_drafted_prisms_faces_keep_their_names() {
                             ("std.solids.Drafted(f, from: 0, to: 5, draft: 3deg)", 1)] {
         let e = solved(&block(sweep, ""));
         let b = exact(&e, "blk").unwrap();
-        let named = |n: &str| b.faces.iter().filter(|f| f.name.ends_with(n)).count();
+        let named = |n: &str| b.faces().iter().filter(|f| f.name.joined().ends_with(n)).count();
         for side in ["ab", "bc", "cd", "da"] {
             assert_eq!(named(side), pieces, "{sweep}: `{side}` in {:?}",
-                       b.faces.iter().map(|f| &f.name).collect::<Vec<_>>());
+                       b.faces().iter().map(|f| &f.name).collect::<Vec<_>>());
         }
         assert_eq!((named("near"), named("far")), (1, 1), "{sweep}");
-        assert_eq!(b.faces.len(), 2 + 4 * pieces, "{sweep}");
+        assert_eq!(b.faces().len(), 2 + 4 * pieces, "{sweep}");
         let facets = e.sketch.evaluated_solid(ent(&e, "blk").i(), Report).unwrap();
         for face in ["near", "far", "ab", "bc", "cd", "da"] {
             assert!(facets.surviving_faces().contains(&format!("blk.{face}")), "{face}");

@@ -38,7 +38,7 @@ fn volume(e: &Elaborated, name: &str, want: f64, rel: f64) {
 /// millimetres about `origin`.
 fn corners(e: &Elaborated, name: &str) -> Vec<V> {
     let x = exact(e, name);
-    x.brep.vertices.iter().map(|v| std::array::from_fn(|k| x.origin[k] + v.p[k] / x.mm)).collect()
+    x.brep.vertices().iter().map(|v| std::array::from_fn(|k| x.origin[k] + v.p[k] / x.mm)).collect()
 }
 
 fn sub(a: V, b: V) -> V {
