@@ -949,18 +949,16 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     let read = Smooth::read(tool,tol)?;
     let lives = Lives::read(&read,path,roll[0],per.t,24)?;
     let first = &lives.ahead.states[0];
-    // each piece's stations within the reach, over its life
+    // each piece's stations within the reach, over its life within the roll either way of its
+    // start (a piece the motion carries onto itself, a stretch of an end's edge, lives all of it)
+    let bound = (((roll[1]-roll[0]).abs()/per.t).ceil() as i64)*STATIONS as i64;
     let reaches: Vec<Vec<i64>> = crate::util::par::indices(first.pieces.len(),|p| {
         let mut out = Vec::new();
-        let mut m = 0i64;
-        while let Some((data,q,j)) = lives.member(p,m) {
-            if read.reaching(&data.states[j],q,&path.pose(lives.instant(m)).unwrap(),reach) { out.push(m) }
-            m += 1;
-        }
-        let mut m = -1i64;
-        while let Some((data,q,j)) = lives.member(p,m) {
-            if read.reaching(&data.states[j],q,&path.pose(lives.instant(m)).unwrap(),reach) { out.push(m) }
-            m -= 1;
+        for steps in [(0..=bound).collect::<Vec<i64>>(),(1..=bound).map(|m| -m).collect()] {
+            for m in steps {
+                let Some((data,q,j)) = lives.member(p,m) else { break };
+                if read.reaching(&data.states[j],q,&path.pose(lives.instant(m)).unwrap(),reach) { out.push(m) }
+            }
         }
         out
     });
@@ -969,14 +967,14 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     let mut candidates: Vec<Brep> = Vec::new();
     let mut runs_read: Vec<(Vec<(usize,bool)>,[f64;2])> = Vec::new();
     for line in &paths {
+        let reaching = |i: usize| !reaches[line[i].0].is_empty();
+        if !(0..line.len()).any(reaching) { continue }
         let at: std::collections::BTreeMap<usize,usize> = line.iter().enumerate().map(|(i,&(p,_))| (p,i)).collect();
         // (one period of the path: how far along it `next` carries a piece)
         let shifts: Vec<i64> = line.iter().filter_map(|&(p,_)| lives.next[p].and_then(|q| at.get(&q)).map(|&i| i as i64-at[&p] as i64)).collect();
         let Some(&d) = shifts.first() else { continue };
         if shifts.iter().any(|&x| x != d) || d == 0 { return Err(Unbuilt::failed("the contact's pieces not carried along their path by a period")) }
         let len = d.unsigned_abs() as usize;
-        let reaching = |i: usize| !reaches[line[i].0].is_empty();
-        if !(0..line.len()).any(reaching) { continue }
         // a window of one period from a piece that reaches after one that does not
         let Some(i0) = (1..line.len()).find(|&i| reaching(i) && !reaching(i-1)) else {
             return Err(Unbuilt::failed("the contact's path reaches the blank all along"))
