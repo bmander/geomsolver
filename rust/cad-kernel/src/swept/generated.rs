@@ -763,8 +763,10 @@ const RANGED: usize = 64;
 
 /// **What the rack's road found** (`candidates`, and the smooth road's, `smooth::candidates`): the
 /// candidates — every copy's, or, where one copy's sector holds it apart from the others (`sector`),
-/// the one copy's, with that sector (`Reach::Sector`) and how many copies the whole is — and what
-/// of their meetings is known (`given`; the rack's road knows none).
+/// the one copy's, with that sector (`Reach::Sector`) and how many copies the whole is; or the
+/// walls of a few neighbouring copies for a latent plug, with the ring they are trimmed within
+/// (`Reach::Turned`, `closed::plug_cut`) — and what of their meetings is known (`given`; the rack's
+/// road knows none).
 pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)>,pub given: Vec<crate::topo::Given> }
 
 /// The share of a pitch a copy's turns must stand clear of each side of its sector by.

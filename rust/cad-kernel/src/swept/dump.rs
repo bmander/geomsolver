@@ -596,7 +596,7 @@ pub fn dump_trim(dir: &std::path::Path,tool: &Brep,path: &crate::trajectory::Tra
     std::fs::create_dir_all(dir).map_err(io)?;
     std::fs::write(dir.join("tool.json"),write(tool)?).map_err(io)?;
     for (k,c) in candidates.iter().enumerate() { std::fs::write(dir.join(format!("candidate-{k}.json")),write(c)?).map_err(io)? }
-    let reading = object([("resolution",trim.resolution.into()),("hair",trim.hair.into()),
+    let reading = object([("resolution",trim.resolution.into()),("hair",trim.hair.into()),("plug",if trim.plug { 1. } else { 0. }.into()),
         ("reach",trim.reach.map_or(Json::Null,|r| match r {
             super::trim::Reach::Box(lo,hi) => Json::Arr(vec![v3(lo),v3(hi)]),
             super::trim::Reach::Turned {o,z,inner,r,span,lean} => object([("o",v3(o)),("z",v3(z)),("inner",inner.into()),("r",r.into()),("span",reals(&span)),
@@ -632,7 +632,7 @@ pub fn load_trim(dir: &std::path::Path) -> Result<Trimming,KernelError> {
         r => Some(super::trim::Reach::Turned {o:rv3(field(r,"o")?),z:rv3(field(r,"z")?),inner:num(r,"inner").unwrap_or(0.),r:num(r,"r")?,
             span:pair(r,"span")?,lean:pair(r,"lean").unwrap_or([0.;2])}),
     };
-    let trim = super::trim::Trim {resolution:num(t,"resolution")?,hair:num(t,"hair")?,reach};
+    let trim = super::trim::Trim {resolution:num(t,"resolution")?,hair:num(t,"hair")?,reach,plug:num(t,"plug").is_ok_and(|x| x != 0.)};
     Ok(Trimming {tool,path:rtrajectory(field(&meta,"trajectory")?)?,roll:pair(&meta,"roll")?,candidates,given:rgivens(field(&meta,"given")?)?,
         bar:num(&meta,"bar")?,tol:num(&meta,"tol")?,trim})
 }

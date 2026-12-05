@@ -1377,13 +1377,20 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
             return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given:Vec::new()}))
         }
     }
+    // **else a latent plug** (`closed::plug_cut`): one copy's runs may bound parts of two of the
+    // sweep's copies within the reach (a tooth space's flank swept a period before the other), so
+    // the walls of the copies either side are given with it, and the shells they close within the
+    // reach are the sweep's parts the plug is made of
     let mut out = Vec::new();
-    for c in 0..per.copies {
+    for c in -(PLUGGED as i64)..=PLUGGED as i64 {
         let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
         out.extend(candidates.iter().map(|b| b.moved(&g)));
     }
-    Ok(Some(super::generated::Generated {candidates:out,sector:None,given:Vec::new()}))
+    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:Vec::new()}))
 }
+
+/// How many copies either side of a window's are given with its walls for a plug (`candidates`).
+const PLUGGED: usize = 2;
 
 /// **The contact's paths** (`candidates`): its pieces end to end, each root an end of one curve and
 /// one stretch, each piece walked from the end it shares with the one before (`true` where that is

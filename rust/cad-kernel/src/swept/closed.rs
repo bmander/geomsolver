@@ -1245,7 +1245,7 @@ pub(crate) fn grain(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Re
 /// square root wide, more stretches than membership reads. Held to no box.
 fn road_trim(tool: &Brep,tol: f64) -> super::trim::Trim {
     let size = tool.size();
-    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None}
+    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false}
 }
 
 /// A cube holding `points` with a fifth of its size to spare each way: the box, its centre and half
@@ -1437,11 +1437,55 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     let Some(found) = super::smooth::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
     if crate::debug() { eprintln!("swept: the smooth road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces.len()).sum::<usize>()) }
     let trim = road_trim(tool,tol);
-    if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
-        return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
+    match found.sector {
+        Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,bar,tol,b,plug,count).map(Some),
+        Some((within,count)) if crate::pattern::kept_by_turns(b,o,z,tol) => return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some),
+        _ => {}
     }
     let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&found.given,bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
     cut_blank(swept,blank,tol).map(Some)
+}
+
+/// **The latent plug** (#1068): a sweep the observer's turn carries onto itself `count` times, cut
+/// from a blank `reach` holds, as the cut of one part of it and its copies. `candidates` are the
+/// walls of some neighbouring copies, trimmed within the reach as a plug (`trim::Trim::plug`): the
+/// shells their kept pieces close, each a part of the sweep within the reach — one of them taken,
+/// turned into its `count` copies, and those cut from the blank at once. The copies of one shell
+/// stand apart where the sweep's copies within the reach do (a gear's tooth spaces, its teeth
+/// between them), and the cut is judged against the whole sweep's membership: the plug's shell
+/// two of the sweep's copies, or less than one, is refused there, as anything built wrong is.
+#[allow(clippy::too_many_arguments)]
+fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],bar: f64,tol: f64,blank: &Brep,reach: super::trim::Reach,
+    count: usize) -> Result<Brep,Unbuilt> {
+    let super::trim::Reach::Turned {o,z,..} = reach else { return Err(Unbuilt::failed("a plug within no ring")) };
+    let clock = crate::util::clock::Instant::now();
+    let shells = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),plug:true,..road_trim(tool,tol)},"")?.0;
+    let plug = first_shell(&shells);
+    if crate::timing() { eprintln!("plug: {} faces of {} trimmed in {:?}",plug.faces.len(),shells.faces.len(),clock.elapsed()) }
+    let step = std::f64::consts::TAU/count as f64;
+    let mut copies = plug.clone();
+    for k in 1..count { copies = copies.joined(&plug.moved(&crate::geom::Rigid::turn(o,z,step*k as f64))) }
+    let cut = cut_blank(copies,Some(blank),tol)?;
+    if crate::timing() { eprintln!("plug: its {count} copies cut from the blank by {:?}",clock.elapsed()) }
+    let solid = Solid::new(tool,bar,1.)?;
+    let swept = Swept::new(&solid,path,roll);
+    judge(&cut,&swept,blank,Some(blank),&[],tol)?;
+    if crate::timing() { eprintln!("plug: the cut judged by {:?}",clock.elapsed()) }
+    Ok(cut)
+}
+
+/// The faces of `b` joined to its first face through the edges they share: its first shell.
+fn first_shell(b: &Brep) -> Brep {
+    let uses = b.uses();
+    let mut held = vec![false;b.faces.len()];
+    let mut stack = vec![0usize];
+    while let Some(f) = stack.pop() {
+        if f >= held.len() || held[f] { continue }
+        held[f] = true;
+        for c in b.faces[f].loops.iter().flatten() { for &(g,..) in &uses[c.edge as usize] { if !held[g] { stack.push(g) } } }
+    }
+    let faces = b.faces.iter().zip(&held).filter(|x| *x.1).map(|x| x.0.clone()).collect();
+    Brep {vertices:b.vertices.clone(),edges:b.edges.clone(),faces,given:Vec::new()}.compacted()
 }
 
 /// **One copy of a sweep the observer's turn carries onto itself `count` times, cut from a blank the
@@ -2148,13 +2192,16 @@ pub(crate) fn hair(b: &Brep,tol: f64) -> f64 {
 /// the first member it so leaves out. Public, so what a build returned can be judged again apart
 /// from it.
 pub fn judge(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,witnesses: &[V],tol: f64) -> Result<(),Unbuilt> {
-    judge_within(built,swept,domain,blank,false,witnesses,tol)
+    judge_within(built,swept,domain,blank,false,false,witnesses,tol)
 }
 
 /// `judge`, the solid built as the sweep's part within the domain itself where `within` (a trim's
 /// reach that is no box, `trim::Reach::Turned`): a point of the domain's box outside the domain is
-/// held by nothing, and a point on its boundary not read.
-pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,within: bool,witnesses: &[V],tol: f64)
+/// held by nothing, and a point on its boundary not read. A plug's (`plug`, `trim::Trim::plug`) is
+/// a part of the sweep: a point of the grid it does not hold is not read, and every point it holds
+/// and every point a hair either side of its faces is.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,within: bool,plug: bool,witnesses: &[V],tol: f64)
     -> Result<(),Unbuilt> {
     use crate::query::{Located,Place};
     use crate::util::meter::{self,Stage};
@@ -2187,9 +2234,13 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
     points.extend(beside.into_iter().flatten());
     let blank = blank.map(|b| Located::new(b,tol));
     let within = within.then(|| Located::new(domain,tol));
-    let readings = crate::util::par::map(&points,|&p| -> Option<(V,bool)> {
+    let grid = JUDGED*JUDGED*JUDGED;
+    let readings = crate::util::par::indices(points.len(),|i| -> Option<(V,bool)> {
+        let p = points[i];
         if !meter::charge(Stage::Judge,1,|| (p,"the built solid".into())) { return None }
         let held = match solid.solid_place(p) { Place::In => true,Place::Out => false,Place::On => return None };
+        // (a plug holds a part of the sweep: what of the grid it leaves out another copy's)
+        if plug && !held && i < grid { return None }
         // (outside the domain's box, nothing is held: membership is the solid's only within it)
         if (0..3).any(|a| p[a] < lo[a] || p[a] > hi[a]) { return held.then_some((p,held)) }
         match within.as_ref().map(|w| w.solid_place(p)) {

@@ -78,6 +78,14 @@ pub struct Trim {
     /// the sweep lies in it. What the sweep does beyond — a fold's cusp where the tool stands at an
     /// end of a roll run past the blank (the twist drill's steep flute wheel) — is not asked.
     pub reach: Option<Reach>,
+    /// **The candidates a plug's** (the latent plug, #1068): the walls of some copies of a sweep
+    /// the reach's turn carries onto itself, cut from a blank the reach holds — what is built is
+    /// not the whole sweep within the reach but a part of it every point of which the sweep holds,
+    /// its copies cut in its place. The reach's face pieces kept only where the sweep holds every
+    /// point read of them (a piece it holds only in part opens onto copies whose walls are not
+    /// given), the shells the kept pieces close kept and the rest dropped, and what is built
+    /// judged only where it holds a point or stands beside its own boundary.
+    pub plug: bool,
 }
 
 /// **A region the sweep is wanted within** (`Trim::reach`): a box, or a cylinder about the motion's
@@ -712,6 +720,27 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         let own = boxed.is_some_and(|b| candidates[b].faces.iter().any(|g| std::ptr::eq(g,f)));
         let mut settled: Option<(V,Option<bool>)> = None;
         let mut confirmed = 0;
+        // (a plug's piece of the box read at its first points, the middles of the widest spans
+        // across it, clear of its edges: held at all of them, or another copy's)
+        if own && trim.plug {
+            let mut held = None;
+            for p in points.take(PLUG_READS) {
+                first.get_or_insert(p);
+                match swept.member(p) {
+                    Ok(true) => { held.get_or_insert(p); }
+                    Ok(false) => {
+                        if debug() { eprintln!("trim: a plug's piece of the reach's {} ({:?}) dropped, held at {held:?}, not at {p:?}",f.surface.kind(),of(f)) }
+                        if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,None)); }
+                        return Ok(None)
+                    }
+                    _ => continue,
+                }
+            }
+            let Some(p) = held else { return Err(KernelError::failed(format!("a piece of the reach's {} membership does not settle on, at {first:?}",f.surface.kind()))) };
+            kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+            if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,Some(false))); }
+            return Ok(Some(false))
+        }
         for p in points.take(8) {
             first.get_or_insert(p);
             if own {
@@ -782,6 +811,13 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             Ok(out) => match out.check(tol) {
                 Ok(()) => break out,
                 Err(why) => {
+                    // (a plug: the shells its kept pieces close, the rest another copy's)
+                    if trim.plug {
+                        let shells = closed_shells(&out);
+                        let checked = shells.check(tol);
+                        if debug() || crate::timing() { eprintln!("trim: a plug's closed shells: {} of {} faces, {checked:?}",shells.faces.len(),out.faces.len()) }
+                        if !shells.faces.is_empty() && checked.is_ok() { break shells }
+                    }
                     if debug() { eprintln!("trim: the check refused: {why}"); narrate_open(&out,tol) }
                     let readings = readings.lock().unwrap().clone();
                     // (a face of the reach read as the trim keeps its pieces, by membership alone:
@@ -844,9 +880,30 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     let clock = crate::util::clock::Instant::now();
     // (within a region not a box, its box's corners outside it: the solid holds nothing there)
     let within = matches!(trim.reach,Some(Reach::Turned {..} | Reach::Sector {..} | Reach::Shell {..}));
-    super::closed::judge_within(&out,&swept,domain,None,within,&[],tol)?;
+    super::closed::judge_within(&out,&swept,domain,None,within,trim.plug,&[],tol)?;
     if crate::timing() { eprintln!("trim: judged in {:?}",clock.elapsed()) }
     Ok((out,report))
+}
+
+/// How many of a piece of the reach's points a plug's trim reads it at (`Trim::plug`): the first,
+/// the middles of the widest spans across it, before the points beside its edges.
+const PLUG_READS: usize = 12;
+
+/// **The shells a plug's kept pieces close** (`Trim::plug`): the faces joined through the edges
+/// they share, each set every edge of which two of its faces use kept, the rest dropped.
+fn closed_shells(out: &Brep) -> Brep {
+    let uses = out.uses();
+    let n = out.faces.len();
+    let mut root: Vec<usize> = (0..n).collect();
+    fn find(r: &mut [usize],x: usize) -> usize { let mut a = x; while r[a] != a { r[a] = r[r[a]]; a = r[a] } a }
+    for u in &uses {
+        for w in u.windows(2) { let (a,b) = (find(&mut root,w[0].0),find(&mut root,w[1].0)); if a != b { root[a.max(b)] = a.min(b) } }
+    }
+    let mut open = vec![false;n];
+    for u in &uses { if u.len() != 2 { for &(f,..) in u { let r = find(&mut root,f); open[r] = true } } }
+    let keep: Vec<bool> = (0..n).map(|f| !open[find(&mut root,f)]).collect();
+    let faces = out.faces.iter().zip(&keep).filter(|x| *x.1).map(|x| x.0.clone()).collect();
+    Brep {vertices:out.vertices.clone(),edges:out.edges.clone(),faces,given:out.given.clone()}.compacted()
 }
 
 /// The trim's open edges narrated, where `SOLVENT_TRIM_DEBUG` is set: each edge not used twice, any

@@ -78,7 +78,7 @@ fn cube_trimming(deg: f64) -> cad_kernel::swept::dump::Trimming {
     let path = tumble();
     let (candidates,given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
     let size = tool.size();
-    let trim = cad_kernel::swept::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None};
+    let trim = cad_kernel::swept::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false};
     cad_kernel::swept::dump::Trimming {bar:tool.size(),tool,path,roll,candidates,given,tol,trim}
 }
 

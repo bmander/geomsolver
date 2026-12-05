@@ -110,7 +110,7 @@ fn a_torus_screwed_through_the_door_then_cut_from_its_rod_is_its_groove() {
     assert!((v-1460.6300031715).abs() <= 10.*tol,"the grooved rod's {v} against 1460.6300031715 apart from the build");
     let (cands,given) = candidates(&tool,&path,roll,tol).unwrap();
     let hair = (4.*tol).max(1e-6*tool.size());
-    let (road,_) = trimmed(&tool,&path,roll,&cands,&given,door::bar(&tool),tol,Trim {resolution:tool.size()/32.,hair,reach:None})
+    let (road,_) = trimmed(&tool,&path,roll,&cands,&given,door::bar(&tool),tol,Trim {resolution:tool.size()/32.,hair,reach:None,plug:false})
         .unwrap_or_else(|u| panic!("the road called directly: {u:?}"));
     assert_eq!(built.faces.len(),road.faces.len(),"the door's faces against the road's");
     assert!((volume(&built)-volume(&road)).abs() <= 1e-9*volume(&road),"the door's {} against the road's {}",volume(&built),volume(&road));
