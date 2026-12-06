@@ -1567,7 +1567,11 @@ asked once):
   `ring-pushed-in-past-its-fold`, 11.4 s against 17.1 s on `spline-bar-screwed-through-rod`.
 
 A rule's answer is metered against the plan's budget (`closed::BUDGET`); one past it, or judged
-wrong, refuses the node; any other refusal declines to the next. **The plain plan** (`Mode::Plain`,
+wrong, refuses the node; any other refusal declines to the next. **An arrangement that read the
+sweep with its blank and refused it by anything but what its tool is gives the node its refusal**
+where the node's own road, asked without the blank, then refuses only as `Curved` or `Folded`
+(`Plan::swept`, its `declined`): the smooth road's reason, not the tool's first curved face
+(`swept_smooth::a_sweep_the_smooth_road_refused_is_refused_by_what_it_read`). **The plain plan** (`Mode::Plain`,
 `SOLVENT_PLAN=plain`, `plan::in_mode`) applies no rule: every node is asked whole, a sweep built by
 its door, then the Boolean. **Every rule is held to the plain plan as sets** — volume and area to
 1e-9 and membership at sampled points

@@ -31,6 +31,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
     sought no farther than half way to its group's neighbours (`Smooth::root_between`), two of one
     group closed on one root losing only the one that jumped; a sign change of one group's `n · v`
     no held root accounts for loses that group's roots near it, not the other's;
+  - **a sweep the arrangement read with its blank and refused is refused by what it read**
+    (`recipe::plan`): every refusal on the smooth road was said as `Curved`, the node's own road
+    asked without the blank, at the tool's first curved face;
   - **a stretch of a chain is walked by its length** (`Smooth::arc`, `Smooth::at_arc`), so its wall
     runs smooth as the chain's vertices pass along it: a worm parted from another turn was refused,
     its crest's sheet never fitted across.

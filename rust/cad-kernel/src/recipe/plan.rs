@@ -285,6 +285,9 @@ pub struct Plan<'r> {
     door: BTreeMap<u64,Result<Brep,Unbuilt>>,
     /// The closed class's refusal of a sweep by what its tool is, where its arrangement declined so.
     closed: BTreeMap<i64,Unbuilt>,
+    /// A sweep's arrangement's refusal by anything else, where it declined so: the node's, where its
+    /// own road then refuses only by what its tool is (`Plan::swept`).
+    declined: BTreeMap<i64,Unbuilt>,
     strata: Strata,
     /// Each node's identity (`recipe::identities`).
     ids: BTreeMap<i64,u64>,
@@ -302,7 +305,7 @@ impl<'r> Plan<'r> {
         let ids = super::identities(recipe);
         let mut plan = Plan {recipe,of,called,mode,floor:0.,named:true,budget:closed::BUDGET,routes:routes(recipe),
             asked:BTreeMap::new(),whole:BTreeMap::new(),same:BTreeMap::new(),within:BTreeMap::new(),door:BTreeMap::new(),
-            closed:BTreeMap::new(),strata:Strata::by(ids.clone()),ids,taken:Vec::new(),rules:None};
+            closed:BTreeMap::new(),declined:BTreeMap::new(),strata:Strata::by(ids.clone()),ids,taken:Vec::new(),rules:None};
         plan.asked = plan.asks();
         plan
     }
@@ -521,6 +524,7 @@ impl<'r> Plan<'r> {
                     Answer::Refused(u @ (Unbuilt::Curved {..} | Unbuilt::Folded {..})) => { self.closed.insert(at,u); Answer::Declined }
                     Answer::Refused(u) if !matches!(u,Unbuilt::Budget {..} | Unbuilt::Wrong {..}) => {
                         if crate::debug() { eprintln!("plan: the arrangement declined ({u:?}): the operand asked") }
+                        self.declined.insert(at,u);
                         Answer::Declined
                     }
                     a => a,
@@ -589,7 +593,15 @@ impl<'r> Plan<'r> {
         let budget = self.budget;
         let built = self.door.entry(self.identity(id)).or_insert_with(|| door(&tool,s,budget)).clone();
         self.taken.push(Taken {node:id,within:false,by:By::Own});
-        built.map_err(|u| self.refusal(id,Why::Swept(u)))
+        // (its own road refusing by what the tool is, where its arrangement with the blank read
+        // further and refused by something else: that refusal the node's, not the tool's kind)
+        built.map_err(|u| {
+            let u = match (u,self.declined.get(&id)) {
+                (Unbuilt::Curved {..} | Unbuilt::Folded {..},Some(d)) => d.clone(),
+                (u,_) => u,
+            };
+            self.refusal(id,Why::Swept(u))
+        })
     }
 
     /// A rule's answer, metered against the plan's budget: built, or refused.

@@ -225,6 +225,30 @@ fn a_root_is_sought_no_farther_than_half_way_to_its_neighbours() {
     assert!(checked >= 4,"{checked} pairs of near roots");
 }
 
+/// **A sweep the smooth road read with its blank and refused is refused by what it read, not by
+/// what its tool is** (`recipe::plan`'s arrangement declining, the node's own road then refusing
+/// without a blank): the spiroid's worm on an eighth more taper, cut from its ring through
+/// `sweeps::cut_from`, never `Curved` or `Folded` — before, every refusal on the road read so,
+/// at the tool's first curved face, whatever the road had read.
+#[test]
+fn a_sweep_the_smooth_road_refused_is_refused_by_what_it_read() {
+    use cad_kernel::build::revolve;
+    let t6 = 6.5f64.to_radians();
+    let (s0,s1) = (-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.);
+    let t20 = 20f64.to_radians().tan();
+    let corner = |r0: f64,x: f64| { let (x,r) = (x+s0,r0+(x+s0)*t6.tan()); [x,30.+r*f64::cos(s0),6.+r*f64::sin(s0)] };
+    let (xa,xb) = (FRAC_PI_2+2.5*t20,FRAC_PI_2-2.5*t20);
+    let section = polygon(&[corner(3.5,-xa),corner(8.5,-xb),corner(8.5,xb),corner(3.5,xa)]);
+    let worm = tapered(&section,[0.,30.,6.],[1.,0.,0.],s1-s0,s1-s0,t6).unwrap();
+    let worm = kept(&kept(&worm,[0.,0.,0.],[1.,0.,0.],0.).unwrap(),[52.,0.,0.],[-1.,0.,0.],0.).unwrap();
+    let ring = revolve(&polygon(&[[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]]),[0.;3],[0.,0.,1.],TAU).unwrap();
+    let tol = cad_kernel::geom::tolerance(ring.size());
+    match cad_kernel::sweeps::cut_from(&ring,&worm,&path(),[0.,60.*std::f64::consts::PI],0.01,tol) {
+        Ok(cut) => assert!(cad_kernel::props::volume(&cut) < cad_kernel::props::volume(&ring)),
+        Err(e) => assert!(!matches!(e,cad_kernel::swept::closed::Unbuilt::Curved {..} | cad_kernel::swept::closed::Unbuilt::Folded {..}),"{e:?}"),
+    }
+}
+
 /// **The spiroid's face gear is hobbed whole, however its worm's faces are parted** (#1068, the
 /// smooth road and its latent plug through `sweeps::cut_from`): the ring between radii 40 and 52
 /// whose face is a cone falling 1.4 across it, cut by the worm turning 30 times as the gear turns
