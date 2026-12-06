@@ -45,6 +45,33 @@ fn a_build_past_its_budget_reaches_combined_stopped_with_its_point() {
     assert!(e.msg.contains(&format!("{p:?}")),"{}",e.msg);
 }
 
+/// **A metered Boolean traces its meetings as an unmetered one does, and stops where it always
+/// does** (#1068): under a meter the traced meetings are read on every core as they are with none
+/// (`boolean`'s `meetings`), and only a budget that stops them has them read again one after another,
+/// the meter put back where it stood (`util::par::map_in_order`'s rule) — the block and the leaning
+/// torus combined under no limit are the solid they are with no meter, their trace counted; under
+/// half that count, refused twice alike, stopped in the arrangement at the same point.
+#[test]
+fn a_metered_boolean_traces_as_an_unmetered_one_and_stops_where_it_always_does() {
+    let (block,ring,..) = block_and_ring();
+    let free = combined(&block,&ring,Op::Union,0.).unwrap();
+    let m = Meter::new(Budget::UNLIMITED);
+    let metered = meter::within(&m,|| combined(&block,&ring,Op::Union,0.)).unwrap();
+    let steps = m.count(Stage::Trace);
+    assert!(steps > 2,"the meeting traced in {steps} steps");
+    assert_eq!(metered.faces().len(),free.faces().len());
+    let (a,b) = (cad_kernel::props::volume(&metered),cad_kernel::props::volume(&free));
+    assert!((a-b).abs() <= 1e-12*b,"metered {a}, free {b}");
+    let stopped = || {
+        let m = Meter::new(Budget::UNLIMITED.with(Stage::Trace,steps/2));
+        meter::within(&m,|| combined(&block,&ring,Op::Union,0.)).expect_err("half the trace's steps")
+    };
+    let (first,again) = (stopped(),stopped());
+    assert_eq!(first.phase,Some("arrangement"),"{first:?}");
+    assert!(first.witness.is_some(),"{first:?}");
+    assert_eq!((first.kind,&first.msg,&first.witness),(again.kind,&again.msg,&again.witness),"stopped elsewhere again");
+}
+
 /// **A reading refused in `query` converts keeping its kind and witness** (#1080): a reader that
 /// proves nothing (`Reader`, swapped in behind the boundary) makes the reading `Refused`, and the
 /// refusal as the kernel's error is `Kind::Unproved`, the box the search could not settle its

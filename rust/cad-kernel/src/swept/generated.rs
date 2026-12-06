@@ -30,7 +30,7 @@
 //! the sheets (`Slices`), else `φ` — each rail between two of them one curve, so the candidate is
 //! closed along its rails by construction and no meeting between its faces is sought (the trim
 //! meets no two faces of one candidate). Where one copy's turns about the observer's axis within the reach span less
-//! than a pitch, by `CLEAR` of it either way, its sector holds it alone (`Sector`): the caller
+//! than a pitch, by `trim::SECTOR_CLEAR` of it either way, its sector holds it alone (`Sector`): the caller
 //! trims that one copy within the sector and patterns what it cuts, the copies being the turn's.
 //!
 //! **Where it holds, and what it asks.** The thread's faces screws of one line and rise, its ends
@@ -78,12 +78,12 @@
 //! every instant), the elements meeting along rails read in both. Not built.
 
 use crate::geom::{off_axis,Carry,Curve,Rigid,Surface};
-use crate::nurbs::{interpolate,BSpline,Net};
 use crate::topo::Brep;
 use crate::trajectory::{Screw,Trajectory,Twist};
 use crate::util::space::{cross,distance,dot,norm,scale,sub,unit};
 use super::closed::Unbuilt;
 use super::trim::Reach;
+use super::fit::{fitted,Chart};
 use crate::util::fmath::Det;
 use std::collections::BTreeMap;
 use std::f64::consts::{PI,TAU};
@@ -416,14 +416,6 @@ impl Slices {
     }
 }
 
-/// **A way the run's sheets are charted** (`fitted`): one row read at each site along (`row`: the
-/// readings every point of it shares, read once), and each element's point of it at `w` across.
-trait Chart: Sync {
-    type Row: Send+Sync;
-    fn row(&self,s: f64) -> Result<Self::Row,Unbuilt>;
-    fn point(&self,row: &Self::Row,e: usize,w: f64) -> Result<V,Unbuilt>;
-}
-
 /// **Over the screw's turn** across the window: a row is the turn and its corners.
 struct Turns<'a> { thread: &'a Thread,rack: &'a Rack,run: &'a [Element],window: [f64;2] }
 
@@ -521,9 +513,6 @@ fn reached<'a>(thread: &'a Thread,rack: &'a Rack,el: Element,phi: f64,at: &'a [C
     }).filter(move |&p| inside(p))
 }
 
-/// The degree the sheets are fitted at, both ways.
-const DEGREE: usize = 5;
-
 /// How many turns of one period the window is looked for at, and how many points across each
 /// element at each.
 const LOOKS: usize = 720;
@@ -597,7 +586,9 @@ fn window_of(looked: &[bool]) -> Result<[f64;2],Unbuilt> {
 /// where one copy's sector holds it apart, that one copy and its sector. No meeting is given: the
 /// elements of one candidate share their rails, and two copies meet nowhere the trim does not find.
 pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol: f64) -> Result<Option<Generated>,Unbuilt> {
-    let Reach::Turned {o,z,inner,r,span} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,inner,r,..} = *reach else { return Ok(None) };
+    // (how far along the axis the reach runs, its ends leaning or not)
+    let span = reach.heights().expect("a cylinder's heights");
     let Some(thread) = Thread::read(tool) else { return Ok(None) };
     let Some(rack) = Rack::read(&thread,path,roll)? else { return Ok(None) };
     if !thread.ends_clear(o,z,inner,r,span) {
@@ -606,7 +597,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     }
     let m = thread.generators.len();
     let elements: Vec<Element> = (0..m).flat_map(|k| [Element::Fan(k),Element::Face(k)]).collect();
-    let inside = |p: V| { let (h,rho) = (dot(sub(p,o),z),off_axis(p,o,z)); rho <= r && rho >= inner && h >= span[0] && h <= span[1] };
+    let inside = |p: V| reach.holds(dot(sub(p,o),z),off_axis(p,o,z)) == Some(true);
     // **the windows**: the turns of one period at which each element's sheet reaches the reach
     let seen: Vec<Vec<bool>> = {
         let mut seen = vec![vec![false;LOOKS];elements.len()];
@@ -687,14 +678,14 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // and its sides stand in the material between it and its neighbours
     if let Some(sector) = sector_of(&thread,&rack,&runs,reach,&inside)? {
         if crate::debug() { eprintln!("generated: one copy within {sector:?}") }
-        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies))}))
+        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies)),given:Vec::new()}))
     }
     let mut out = Vec::new();
     for c in 0..rack.copies {
         let r = rack.copy(c)?;
         out.extend(chains.iter().map(|b| b.moved(&r)));
     }
-    Ok(Some(Generated {candidates:out,sector:None}))
+    Ok(Some(Generated {candidates:out,sector:None,given:Vec::new()}))
 }
 
 /// **Where a face ending the run is cut off, slice by slice** (as cadrs's links run between their
@@ -768,25 +759,25 @@ const SLAB: f64 = 0.00317;
 const OUT: f64 = 0.0103;
 const RANGED: usize = 64;
 
-/// **What the rack's road found** (`candidates`): the candidates, no meeting between them known —
-/// every copy's, or, where one copy's sector holds it apart from the others (`sector`), the one
-/// copy's, with that sector (`Reach::Sector`) and how many copies the whole is.
-pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)> }
-
-/// The share of a pitch a copy's turns must stand clear of each side of its sector by.
-const CLEAR: f64 = 0.04;
+/// **What the rack's road found** (`candidates`, and the smooth road's, `smooth::candidates`): the
+/// candidates — every copy's, or, where one copy's sector holds it apart from the others (`sector`),
+/// the one copy's, with that sector (`Reach::Sector`) and how many copies the whole is; or the
+/// walls of a few neighbouring copies for a latent plug, with the ring they are trimmed within
+/// (`Reach::Turned`, `closed::plug_cut`) — and what of their meetings is known (`given`; the rack's
+/// road knows none).
+pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)>,pub given: Vec<crate::topo::Given> }
 
 /// How finely the copy's sheets are read for the turns they take: along the turn, and across each
 /// element.
 const SPREAD: [usize;2] = [384,48];
 
 /// **The sector of `reach` holding one copy** (`Reach::Sector`), or none where the copies' turns
-/// within the reach overlap or come within `CLEAR` of a pitch of one another: the sheets' points
+/// within the reach overlap or come within a share of a pitch of one another (`Reach::sector_holding`): the sheets' points
 /// within the reach, read exactly on a grid of the window, their turns about the observer's axis
 /// from the first.
 fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: &Reach,inside: &dyn Fn(V) -> bool)
     -> Result<Option<Reach>,Unbuilt> {
-    let Reach::Turned {o,z,inner,r,span} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,..} = *reach else { return Ok(None) };
     if rack.copies < 2 { return Ok(None) }
     let pitch = TAU/rack.copies as f64;
     // (the observer's axis must be the reach's: the copies turn about it)
@@ -803,98 +794,9 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: 
             }
         }
     }
-    let Some(&first) = turns.first() else { return Ok(None) };
-    let (lo,hi) = turns.iter().map(|&a| (a-first+PI).rem_euclid(TAU)-PI).fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
-    if hi-lo > pitch*(1.-2.*CLEAR) {
-        if crate::debug() { eprintln!("generated: a copy within the reach spans {:.6} of a pitch {pitch:.6}: no sector",hi-lo) }
-        return Ok(None)
-    }
-    Ok(Some(Reach::Sector {o,z,x,inner,r,span,from:first+0.5*(lo+hi)-0.5*pitch,pitch}))
+    Ok(reach.sector_holding(x,&turns,pitch))
 }
 
 /// The road's refusal of a sheet it could not fit or lay.
 fn unfitted(why: &str) -> Unbuilt { Unbuilt::failed(format!("the thread's generated sheets: {why}")) }
 
-/// **The run's sheets fitted on one grid along them** (`chart`'s: the slices', or the turn's), each
-/// within `tol`: each element's rows across it interpolated at every site of the grid, through its
-/// exact points (its rails the corners' points, shared with its neighbours), then their poles along
-/// it (`nurbs::net_of_rows`). Each element's sites across it, and the run's sites along it, start
-/// as few as the degree takes and are halved only where a point between two of them misses
-/// (`refined`): a sheet bends harder in some places than others — a flank over the turn hardest at
-/// the window's ends, where its miss at the middle of a span stood five orders of magnitude over
-/// the miss at the window's middle, so a grid doubled all over to fit its ends (64 × 256, 108 MB
-/// of STEP) carried eight times the poles one halved where it misses does (27 × 72). Each two
-/// neighbours' shared rail is then one curve, laid as both nets' edge row.
-fn fitted<C: Chart>(run: &[Element],chart: &C,tol: f64) -> Result<Vec<Net>,Unbuilt> {
-    let even = |n: usize| -> Vec<f64> { (0..=n).map(|i| i as f64/n as f64).collect() };
-    let mut across: Vec<Vec<f64>> = vec![even(DEGREE);run.len()];
-    let mut along = even(DEGREE);
-    loop {
-        // every site along and halfway between each two (the misses along read there), each row
-        // read once
-        let halves: Vec<f64> = along.windows(2).flat_map(|w| [w[0],0.5*(w[0]+w[1])]).chain(along.last().copied()).collect();
-        let rows: Vec<C::Row> = crate::util::par::map(&halves,|&s| chart.row(s)).into_iter().collect::<Result<_,_>>()?;
-        let mut nets = Vec::with_capacity(run.len());
-        let mut grown = false;
-        let mut missed_along = vec![false;along.len()-1];
-        for (e,&el) in run.iter().enumerate() {
-            let tu = &across[e];
-            let lines: Vec<BSpline> = crate::util::par::indices(along.len(),|i| {
-                let pts = tu.iter().map(|&w| chart.point(&rows[2*i],e,w)).collect::<Result<Vec<V>,_>>()?;
-                interpolate(&pts,tu,DEGREE).ok_or_else(|| unfitted("a row not interpolated"))
-            }).into_iter().collect::<Result<_,_>>()?;
-            let net = crate::nurbs::net_of_rows(&lines,&along,DEGREE).ok_or_else(|| unfitted("a column not interpolated"))?;
-            let off = |u: f64,j: usize| -> Result<f64,Unbuilt> { Ok(distance(net.point(u,halves[j]),chart.point(&rows[j],e,u)?)) };
-            // across: at the middle of each span of its sites, at every site along; along: at every
-            // site across, halfway between each two sites along
-            let read: Vec<(Vec<f64>,Vec<f64>)> = crate::util::par::indices(halves.len(),|j| -> Result<_,Unbuilt> {
-                if j%2 == 0 { Ok((tu.windows(2).map(|w| off(0.5*(w[0]+w[1]),j)).collect::<Result<_,_>>()?,Vec::new())) }
-                else { Ok((Vec::new(),tu.iter().map(|&u| off(u,j)).collect::<Result<_,_>>()?)) }
-            }).into_iter().collect::<Result<_,_>>()?;
-            let mut missed_across = vec![false;tu.len()-1];
-            let (mut most_across,mut most_along) = (0f64,0f64);
-            for (j,(a,b)) in read.iter().enumerate() {
-                for (i,&miss) in a.iter().enumerate() { most_across = most_across.max(miss); missed_across[i] |= miss > tol; }
-                for &miss in b { most_along = most_along.max(miss); missed_along[j/2] |= miss > tol; }
-            }
-            if crate::debug() { eprintln!("generated: {el:?} on {} × {}: misses {most_across:.2e} across, {most_along:.2e} along",tu.len()-1,along.len()-1) }
-            if missed_across.iter().any(|&m| m) {
-                across[e] = refined(tu,&missed_across);
-                if across[e].len() > 513 { return Err(unfitted("a sheet not fitted across within the tolerance")) }
-                grown = true;
-            }
-            nets.push(net);
-        }
-        if missed_along.iter().any(|&m| m) {
-            along = refined(&along,&missed_along);
-            if along.len() > 1025 { return Err(unfitted("a sheet not fitted along within the tolerance")) }
-            grown = true;
-        }
-        if grown { continue }
-        // each shared rail one curve, the edge row of both its nets
-        for r in 1..run.len() {
-            let rail = nets[r-1].poles.last().expect("a row of poles").clone();
-            nets[r].poles[0] = rail;
-        }
-        return Ok(nets)
-    }
-}
-
-/// **Interpolation sites halved where they miss** (`fitted`): each span of `sites` that `missed`
-/// halved, then any span more than twice as long as a neighbour halved too, until none is — an
-/// interpolant through sites crowded beside sparse ones sways between the sparse ones.
-fn refined(sites: &[f64],missed: &[bool]) -> Vec<f64> {
-    let mut out: Vec<f64> = vec![sites[0]];
-    for (w,&m) in sites.windows(2).zip(missed) {
-        if m { out.push(0.5*(w[0]+w[1])) }
-        out.push(w[1]);
-    }
-    loop {
-        let span = |k: usize,o: &[f64]| o[k+1]-o[k];
-        let n = out.len()-1;
-        let wide: Vec<usize> = (0..n).filter(|&k| (k > 0 && span(k,&out) > 2.*span(k-1,&out)*(1.+1e-12))
-            || (k+1 < n && span(k,&out) > 2.*span(k+1,&out)*(1.+1e-12))).collect();
-        if wide.is_empty() { return out }
-        for &k in wide.iter().rev() { let m = 0.5*(out[k]+out[k+1]); out.insert(k+1,m) }
-    }
-}

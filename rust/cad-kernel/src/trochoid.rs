@@ -8,6 +8,11 @@
 //! stretch. A drawing hands one to the kernel where its envelope of a point is one (the solver's
 //! `generate::point_path`), so a prism over it is read exactly from its B-rep where a fit would not
 //! be (the planar class's pocket, `swept::pocket`).
+//!
+//! **Lifted along its frame's normal** (`lift`): a slide along the turns' axes too, `z = h₀ + h₁ t`.
+//! A point sliding out along a half-plane that screws about its edge runs a conical helix,
+//! `(ρ₀ + g t) e^{it}` lifted by `h₀ + k t` — a tapered thread's corner (`build::tapered`). A
+//! trochoid in its plane lifts by nothing; only it is a profile's edge or an extrusion's curve.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::geom::{Box3,Frame,Rigid,V};
@@ -18,9 +23,10 @@ use crate::util::space::distance;
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Term { pub a: [f64;2],pub b: [f64;2],pub w: f64 }
 
-/// The curve `x + iy` in `frame`'s plane (its `x` and `y`), the sum of `terms` at `t`, over `span`.
+/// The curve `x + iy` in `frame`'s plane (its `x` and `y`), the sum of `terms` at `t`, lifted
+/// along its `z` by `lift[0] + lift[1] t`, over `span`.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Trochoid { pub frame: Frame,pub terms: Vec<Term>,pub span: [f64;2] }
+pub struct Trochoid { pub frame: Frame,pub terms: Vec<Term>,pub span: [f64;2],pub lift: [f64;2] }
 
 impl Trochoid {
     /// Its point at `t`.
@@ -29,8 +35,10 @@ impl Trochoid {
     /// largest at an end of the stretch, summed — never below it, `u` and `v` unit and square.
     fn speed_over(&self,[t0,t1]: [f64;2]) -> f64 {
         let reach = t0.abs().max(t1.abs());
-        self.terms.iter().map(|&Term {a,b,w}| norm2(b)+w.abs()*(norm2(a)+norm2(b)*reach)).sum()
+        self.terms.iter().map(|&Term {a,b,w}| norm2(b)+w.abs()*(norm2(a)+norm2(b)*reach)).sum::<f64>()+self.lift[1].abs()
     }
+    /// Whether it lies in its frame's plane: no lift along the normal.
+    pub fn planar(&self) -> bool { self.lift == [0.;2] }
     /// A bound on its speed over its span, in closed form (where `Exact::speed` samples).
     pub fn speed(&self) -> f64 { self.speed_over(self.span) }
     /// A box about it over `[t0, t1]`, never smaller: its point at the middle grown by its speed's
@@ -67,7 +75,7 @@ impl Exact for Trochoid {
             x = x+fr*c-fi*s;
             y = y+fr*s+fi*c;
         }
-        [x,y,Jet::of(0.)]
+        [x,y,t.times(self.lift[1])+Jet::of(self.lift[0])]
     }
 }
 

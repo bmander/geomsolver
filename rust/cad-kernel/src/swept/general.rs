@@ -68,7 +68,7 @@ use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
 use crate::trajectory::{Trajectory,Twist};
-use crate::util::space::{add,cross,distance,dot,scale,sub};
+use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
 use std::sync::Arc;
 
@@ -98,7 +98,7 @@ fn parameters_of(located: &Located) -> [[f64;2];2] {
 /// beside the path they touch along is seeded (`beside_rails`).
 const SHALLOWEST: f64 = 1e-2;
 
-fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
+pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
     let (la,ha) = a.bounds();
     let (lb,hb) = b.bounds();
     let (lo,hi): (V,V) = (std::array::from_fn(|k| la[k].max(lb[k])-tol),std::array::from_fn(|k| ha[k].min(hb[k])+tol));
@@ -160,7 +160,7 @@ fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shal
 /// (the root, read through two numerical feet, 5e-9 off it, past the pool's tolerance). (Not for
 /// one fan's stretches meeting each other: their walls are one sheet across the rim they share,
 /// the sine along it nought throughout, and its sign there rounding's.)
-fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],tol: f64) -> Curve {
+pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],tol: f64) -> Curve {
     use crate::util::space::{norm,normalised};
     ended_on(c,a,b,tol,"where the walls touch",&|p: V| {
         let reach = reach(sa,sb,p,tol);
@@ -173,8 +173,37 @@ fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
             let w = reach/norm(r.d1(f).1).max(1e-300);
             let s = changed(signed,f,[(f-w).max(r0),(f+w).min(r1)])?;
             let q = r.point(s);
-            (distance(q,p) <= reach).then_some((q,r))
+            (distance(q,p) <= reach).then_some((q,Some(r)))
         })
+    })
+}
+
+/// **A branch ends at the corner two walls share where it is born there** (#1068): two walls'
+/// crossing beside the rail they share is born where they touch, and where that is a corner of both
+/// — the instant a fold enters a contact curve at the root it shares with its neighbour, where the
+/// curve's wall is parted (`smooth`'s bands) — the trace, its walls meeting ever more shallowly,
+/// stops short of it (the spiroid's flank wall and its neighbour's, 1.1e-5 short: the crossing laid
+/// through one point, and neither wall parted by it), and the rail's own touch is past its end. An
+/// end is carried to a corner both walls share (`corners`) that lies on the branch run on past it:
+/// within its meeting's reach of the line its end runs along, ahead of it, and nearer than a
+/// sixty-fourth of the branch's own length. How short of the corner the trace stops is the march's
+/// last step, not the tolerance — the same thread cut at its ends a rounding apart stopped 1.0e-5 and
+/// 1.3e-5 short, the reach 1.2e-5 — and is no reading of where the branch goes.
+pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],tol: f64) -> Curve {
+    let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return c };
+    // each end, the way the branch runs on past it, and a sixty-fourth of its length
+    let ends: Vec<(V,V,f64)> = [(t0,t0+(t1-t0)/64.,-1.),(t1,t1-(t1-t0)/64.,1.)].iter().map(|&(t,inner,way)| {
+        let (p,d) = c.d1(t);
+        (p,scale(crate::util::space::normalised(d).unwrap_or([0.;3]),way),distance(p,c.point(inner)))
+    }).collect();
+    ended_on(c,a,b,tol,"at a corner both walls share",&|p: V| {
+        let reach = reach(sa,sb,p,tol);
+        let &(_,ahead,within) = ends.iter().min_by(|x,y| distance(x.0,p).total_cmp(&distance(y.0,p)))?;
+        let on = |q: V| {
+            let w = sub(q,p);
+            distance(q,p) <= reach || (dot(w,ahead) > 0. && norm(w) <= within && norm(sub(w,scale(ahead,dot(w,ahead)))) <= reach)
+        };
+        corners.iter().copied().filter(|&q| on(q)).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
     })
 }
 
@@ -593,7 +622,7 @@ fn ended_at_pinch(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rim: &Cur
             w *= 2.;
         };
         let q = sheet.d1([u,at]).0;
-        (on || distance(q,p) <= reach).then_some((q,rim))
+        (on || distance(q,p) <= reach).then_some((q,Some(rim)))
     })
 }
 
@@ -743,16 +772,16 @@ fn changed(signed: impl Fn(f64) -> f64,f: f64,[lo,hi]: [f64;2]) -> Option<f64> {
     Some(crate::util::roots::bisect(from.0,to.0,|x,y| 0.5*(x+y),|x,y| y-x > f64::EPSILON*(x.abs()+y.abs()),|m| signed(m)*from.1 > 0.).0)
 }
 
-/// `c` with each end that `touch` carries somewhere (to a point and the curve it lies on) ended
-/// there — at the corner of either wall on that curve, where one stands nearer the point than the
-/// end did (the road's own, its stretches cut where the contact changes) — and the curve cut there
-/// (`BSpline::segment`, a trace at its points).
-fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn Fn(V) -> Option<(V,&'r Curve)>) -> Curve {
+/// `c` with each end that `touch` carries somewhere (to a point and the curve it lies on, if any)
+/// ended there — at the corner of either wall on that curve, where one stands nearer the point than
+/// the end did (the road's own, its stretches cut where the contact changes) — and the curve cut
+/// there (`BSpline::segment`, a trace at its points).
+fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn Fn(V) -> Option<(V,Option<&'r Curve>)>) -> Curve {
     for high in [false,true] {
         let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return c };
         let p = c.point(if high { t1 } else { t0 });
         let Some((q,r)) = touch(p) else { continue };
-        let q = corner_on(a,b,r,q,distance(p,q),tol).unwrap_or(q);
+        let q = r.and_then(|r| corner_on(a,b,r,q,distance(p,q),tol)).unwrap_or(q);
         let tc = c.inverse(q);
         // (cut only within the end's half: the branch's other end is never the touch's)
         let mid = 0.5*(t0+t1);
@@ -900,6 +929,32 @@ impl<'a> Tool<'a> {
         if crate::debug() {
             let named = |away: &[bool]| away.iter().enumerate().filter(|x| *x.1).map(|x| x.0).collect::<Vec<_>>();
             eprintln!("general: never within the shell about {o:?} from {inner} to {r}: faces {:?}, edges {:?}",named(&self.away_faces),named(&self.away_edges));
+        }
+    }
+
+    /// **The faces and edges that never enter the slab between heights `span` along `z` from `o`**,
+    /// under a motion keeping every point's height along `z` (`candidates_within`): an edge whose
+    /// two ends, or a face whose corners, all stand below the slab, or all above it, the tool posed
+    /// `at` the roll's start. Read with no margin: the slab itself stands a few thousandths past
+    /// what it holds.
+    fn level(&mut self,o: V,z: V,[lo,hi]: [f64;2],at: Rigid) {
+        let brep = self.brep;
+        let height = |p: V| dot(sub(at.point(p),o),z);
+        let out = |hs: &mut dyn Iterator<Item = f64>| {
+            let (least,most) = hs.fold((f64::INFINITY,f64::NEG_INFINITY),|(a,b),h| (a.min(h),b.max(h)));
+            most < lo || least > hi
+        };
+        for (e,x) in self.edges.iter().enumerate() {
+            let Some((ends,_)) = *x else { continue };
+            self.away_edges[e] = out(&mut ends.into_iter().map(height));
+        }
+        for f in 0..self.faces.len() {
+            let mut corners = brep.faces()[f].loops.iter().flatten().map(|c| height(brep.vertices()[brep.ends(c)[0].index()].point()));
+            self.away_faces[f] = out(&mut corners);
+        }
+        if crate::debug() {
+            let named = |away: &[bool]| away.iter().enumerate().filter(|x| *x.1).map(|x| x.0).collect::<Vec<_>>();
+            eprintln!("general: never between heights {lo} and {hi} along {z:?}: faces {:?}, edges {:?}",named(&self.away_faces),named(&self.away_edges));
         }
     }
 
@@ -1125,6 +1180,21 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
     candidates_within(tool,path,roll,tol,None).map(|(c,g,_)| (c,g))
 }
 
+/// **Where the sweep is wanted, read on the tool** (`candidates_within`): a part of space every
+/// point of the tool stays in or out of the whole roll, so a face or an edge wholly out of it never
+/// enters it (`Tool::away`, `Tool::level`).
+#[derive(Clone,Copy,Debug)]
+pub enum Within {
+    /// Within distances `[inner, r]` of a point `o` the motion holds still: every point of the tool
+    /// keeps its distance from `o`.
+    Shell { o: V,inner: f64,r: f64 },
+    /// Between heights `span` along the unit `z` from `o`, under a motion keeping every point's
+    /// height along `z` — a turn about `z` while the tool slides square to it or turns about a line
+    /// along it (`closed::keeps_heights`): each point's height read with the tool posed `at` the
+    /// roll's start.
+    Level { o: V,z: V,span: [f64;2],at: Rigid },
+}
+
 /// **`candidates`, the sweep wanted only within distances `[inner, r]` of a point `o` the motion
 /// holds still** (#1040, `around`; the shell `trim::Reach::Shell` is): every point of the tool keeps
 /// its distance from `o`, so a face or an edge of the tool wholly nearer it than `inner` or wholly
@@ -1132,16 +1202,24 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
 /// and bears no wall. So the straight bevel's toe and heel, square to the pitch line and sliding in
 /// their own planes as the tooth passes the middle of its mesh (`slides`), 21.7 and 35.5 from O where
 /// the blank lies between 23.5 and 34.1, are not read at all: what they sweep the blank never meets.
+/// Or **between two heights along an axis a motion keeps every point's height along** (`Level`):
+/// a face or an edge wholly below or wholly above them never enters the slab between — the
+/// helical rack's ends, square to its leaning tooth, whose contact under the roll is the one line
+/// across each, where its pitch plane cuts it, the whole roll, and which stand past the gear's faces.
 /// Whether any face or edge was so left out is said beside the candidates: where one was, they are
-/// the sweep's only within the shell, and a trim of them is asked nowhere else.
-pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<(V,[f64;2])>)
+/// the sweep's only within that part of space, and a trim of them is asked nowhere else.
+pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<Within>)
     -> Result<(Vec<Brep>,Vec<crate::topo::Given>,bool),Unbuilt> {
     use crate::topo::Given;
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = tool.size();
     let exact = crate::family::EXACT*size.max(1.);
     let mut read = Tool::read(tool)?;
-    if let Some((o,[inner,r])) = around { read.away(o,inner,r) }
+    match around {
+        Some(Within::Shell {o,inner,r}) => read.away(o,inner,r),
+        Some(Within::Level {o,z,span,at}) => read.level(o,z,span,at),
+        None => {}
+    }
     let culled = read.away_faces.iter().chain(&read.away_edges).any(|&x| x);
     read.slides = slides(&read,path,[a,b])?;
     let read = read;
@@ -1419,8 +1497,31 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         let mut per_run: Vec<Given> = Vec::new();
         let (bi,bj) = (held[x],held[y]);
         let mut curves = Vec::new();
+        let mut touches: Vec<V> = Vec::new();
         let mut births: Vec<V> = Vec::new();
         match (bearers[bi].of,bearers[bj].of) {
+            // **two faces with an edge in common**: where their chords' ends on it meet — the
+            // instant the roots of their `n · v` along it cross, which ends a stretch of the edge —
+            // the two walls touch, each resting there on the edge's fan: each such point given as
+            // a touch (the helical rack's flank and cap, the flank's rail ending on the cap's wall
+            // where the cap's chord is born, a double root the trim's search could not prove)
+            (Bears::Face {face:f},Bears::Face {face:g}) => {
+                let has = |shape: &[Piece],end: End| shape.iter().any(|p| p.ends().contains(&end));
+                for &e in read.faces[f].1.iter().filter(|e| read.faces[g].1.contains(e)) {
+                    let ends = [End::Root {edge:e,face:f},End::Root {edge:e,face:g}];
+                    for k in 1..shapes.len() {
+                        let either = |end: End| has(&shapes[k-1],end) || has(&shapes[k],end);
+                        if !(either(ends[0]) && either(ends[1])) { continue }
+                        let m = posed(cuts[k])?;
+                        for side in [-1.,1.] {
+                            let w = twist(cuts[k],side)?;
+                            let [p,q] = ends.map(|end| m.point(read.point(&w,end)));
+                            if distance(p,q) > 4.*tol { continue }
+                            for x in [p,q] { if !touches.contains(&x) { touches.push(x) } }
+                        }
+                    }
+                }
+            }
             // **two edges with a vertex in common**: its path, a rail of both
             (Bears::Edge(e),Bears::Edge(e2)) => {
                 let (v,v2) = (tool.edges()[e].v,tool.edges()[e2].v);
@@ -1451,7 +1552,6 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                     curves.push(Curve::Rail(Arc::new(sheets(1,&numbers,[cuts[k],cuts[k+1]],exact,&[])?.remove(0)),0.));
                 }
             }
-            _ => {}
         }
         // **where two walls sharing a rail cross away from it**: a given meeting is the whole of it,
         // and two edges' fans from one corner cross a second time beside its path — the cube
@@ -1472,8 +1572,9 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             (Bears::Edge(e),Bears::Face {face}) | (Bears::Face {face},Bears::Edge(e)) => read.faces[face].1.contains(&e),
             _ => false,
         };
-        if !curves.is_empty() || of_face {
-            let shallowest = if of_face { SHALLOWEST } else { 0. };
+        // (two faces' walls touching where their chords' ends meet: a seed there is shallow)
+        if !curves.is_empty() || of_face || !touches.is_empty() {
+            let shallowest = if of_face || !touches.is_empty() { SHALLOWEST } else { 0. };
             let beside = |a: &Brep,sa: &Surface,b: &Brep,sb: &Surface| -> Vec<Curve> {
                 // (an edge's fan and its face's wall: each branch cut to the stretches of it lying on
                 // both walls — a trace runs on past where a wall ends, over its sheet carried on, 1.5e-2
@@ -1509,7 +1610,8 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             }
         }
         if crate::debug() { for c in &curves { eprintln!("general: given between bearers {bi} and {bj}: {} from {:?} to {:?}",c.kind(),crate::geom::curve_domain(c).map(|d| c.point(d[0])),crate::geom::curve_domain(c).map(|d| c.point(d[1]))) } }
-        let given = (!curves.is_empty() || of_face).then(|| Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches:Vec::new()});
+        if crate::debug() && !touches.is_empty() { eprintln!("general: given between bearers {bi} and {bj}: touches {touches:?}") }
+        let given = (!curves.is_empty() || of_face || !touches.is_empty()).then(|| Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches});
         Ok((given,per_run))
     });
     let mut given: Vec<Given> = Vec::new();
@@ -2180,7 +2282,7 @@ fn characteristic(n: V,q: V,w: &Twist) -> Option<(V,V)> {
 /// `[V, ξ] = (ω × ω_ξ, ω × v_ξ − ω_ξ × v₀)`; a path of pieces its piece's. Any other motion is read
 /// by Richardson's extrapolation of central differences, which a twist read at a thousandth of the
 /// roll either way carries to the rounding's square root and past.
-fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> { jet(path,s,1) }
+pub(super) fn rate(path: &Trajectory,s: f64) -> Result<Twist,Unbuilt> { jet(path,s,1) }
 
 /// **The second rate by the roll of the body twist** at `s` (`rate`'s rate), what a face sliding in
 /// its own plane is read from there (`Tool::fold`). Nought for a constant twist, or one placed first;

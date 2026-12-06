@@ -89,7 +89,7 @@ impl Profile {
                         let (x,y) = (unit(*x_dir),unit(*y_dir));
                         let frame = Frame {o:*origin,x,y,z:unit(cross(x,y))};
                         let terms = terms.iter().map(|&[ar,ai,br,bi,w]| crate::trochoid::Term {a:[ar,ai],b:[br,bi],w}).collect();
-                        ProfileEdge::Exact(Curve::Trochoid(Arc::new(crate::trochoid::Trochoid {frame,terms,span:*span})))
+                        ProfileEdge::Exact(Curve::Trochoid(Arc::new(crate::trochoid::Trochoid {frame,terms,span:*span,lift:[0.;2]})))
                     }
                 });
             }
@@ -116,7 +116,7 @@ impl Profile {
                         radius:r*scale,angles:span},
                     ProfileEdge::Spline(ref b) => Stroke::BSpline {degree:b.degree,knots:b.knots.clone(),
                         poles:b.poles.iter().map(|&p| at(p)).collect(),weights:b.weights.clone()},
-                    ProfileEdge::Exact(Curve::Trochoid(ref t)) => {
+                    ProfileEdge::Exact(Curve::Trochoid(ref t)) if t.planar() => {
                         let f = &t.frame;
                         // (each term's `a` and `b` lengths, scaled as points are; its rate not)
                         let terms = t.terms.iter().map(|q| [q.a[0]*scale,q.a[1]*scale,q.b[0]*scale,q.b[1]*scale,q.w]).collect();
@@ -1013,6 +1013,159 @@ pub fn screwed(p: &Profile,origin: V,axis: V,angle: f64,advance: f64) -> Result<
     ruled(p,&p.moved(&screw(origin,a,angle,advance)),Carry::Screw {center:origin,axis:a,angle,advance})
 }
 
+/// **The solid `p` sweeps screwed about the line through `origin` along `axis` while it slides out
+/// along a cone** (a tapered thread, a spiroid worm's): turned by `angle` about the axis, each of
+/// its points carried `advance` along the axis and `advance · tan taper` away from it over that
+/// turn, all at steady rates, so each runs a conical helix — `(ρ + g ψ) e^{iψ}` lifted by
+/// `h + k ψ` at the turn `ψ`, `k` the advance a radian and `g = k tan taper`. `p` is one loop of
+/// lines in a half-plane through the axis; it moves rigidly at each `ψ`, though no one motion
+/// carries it (its radius grows as it turns), so its sweep is no screw's and no `Blend` of the
+/// whole. Read side by side, exactly: a side along the cone's generator, `(g, k)` in the section's
+/// `(ρ, h)`, sweeps a cone about the axis (a cylinder where there is no taper); any other side's
+/// line, slid along itself by `g / Δρ` a radian as it goes, is screwed at a rise of its own,
+/// `k − g Δh / Δρ` a radian — its sheet a `Blend` under that screw, the section's edge on it a
+/// sheared stretch of the line (its corners' parameters straight lines in the sheet's). The
+/// corners run conical helices (`trochoid::Trochoid` lifted); the start and the end are the
+/// section in its half-plane. Every face is cut each half turn, so none of the cones' runs round
+/// once. A side parallel to the axis where the section tapers would sweep a spiral's cylinder, and
+/// is refused, as is a section of other curves or of holes. The caller's to know it meets itself
+/// nowhere: a section narrower along the axis than the advance a turn never does.
+pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64) -> Result<Brep,KernelError> {
+    use crate::trochoid::{Term,Trochoid};
+    if !(angle != 0. && advance != 0. && angle.is_finite() && advance.is_finite()) {
+        return Err(KernelError::failed("a tapered screw turns and steps both"))
+    }
+    if !(taper.abs() < 0.5*std::f64::consts::PI) { return Err(KernelError::failed("a tapered screw's cone is no cone")) }
+    if p.loops.len() != 1 { return Err(KernelError::failed("a tapered screw's section is one loop, with no holes")) }
+    let z = unit(axis);
+    let n = unit(p.normal);
+    let [walk] = &walks(p,&|q| { let l = Frame::about(p.origin,n).local(q); [l[0],l[1]] })?[..] else {
+        return Err(KernelError::failed("a tapered screw's section is one loop, with no holes"))
+    };
+    if walk.iter().any(|s| !matches!(s.curve,Curve::Line {..})) {
+        return Err(KernelError::failed("a tapered screw's section is of lines only"))
+    }
+    let m = walk.len();
+    let tol = tolerance(p.size());
+    // the section's half-plane: square to it the axis's normal, and the side it stands on
+    let w0 = sub(walk[0].start(),origin);
+    let e0 = unit(sub(w0,scale(z,dot(w0,z))));
+    let e1 = cross(z,e0);
+    if dot(n,z).abs() > 1e-9 || walk.iter().any(|s| dot(sub(s.start(),origin),e1).abs() > 1e3*tol) {
+        return Err(KernelError::failed("a tapered screw's section lies in a plane through its axis"))
+    }
+    // each corner's (ρ, h)
+    let section: Vec<[f64;2]> = walk.iter().map(|s| { let w = sub(s.start(),origin); [dot(w,e0),dot(w,z)] }).collect();
+    if section.iter().any(|c| c[0] <= 1e3*tol) {
+        return Err(KernelError::failed("a tapered screw's section stands off its axis, on one side"))
+    }
+    let k = advance/angle;
+    let g = k*taper.tan();
+    let pieces = ((angle.abs()/std::f64::consts::PI).ceil() as usize).max(1);
+    let psi: Vec<f64> = (0..=pieces).map(|j| angle*j as f64/pieces as f64).collect();
+    let radial = |s: f64| { let (sn,cs) = s.dsin_cos(); add(scale(e0,cs),scale(e1,sn)) };
+    let at = |s: f64,[r,h]: [f64;2]| add(origin,add(scale(radial(s),r+g*s),scale(z,h+k*s)));
+    // the walk's sense about the section's normal, carried with it
+    let sense = dot(n,e1);
+    let mut b = Brep::editor();
+    let vertices: Vec<Vec<VertexId>> = psi.iter().map(|&s| section.iter().map(|&c| b.vertex(at(s,c))).collect()).collect();
+    // each station's section edges, corner i to i + 1; each piece's rails, from its lower ψ
+    let lengths: Vec<f64> = (0..m).map(|i| distance(at(0.,section[i]),at(0.,section[(i+1)%m]))).collect();
+    let sections: Vec<Vec<EdgeId>> = psi.iter().enumerate().map(|(j,&s)| (0..m).map(|i| {
+        let (pa,pb) = (at(s,section[i]),at(s,section[(i+1)%m]));
+        b.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pb,pa))}),[0.,lengths[i]],[vertices[j][i],vertices[j][(i+1)%m]])
+    }).collect()).collect();
+    let rising = angle > 0.;
+    let frame = Frame::new(origin,z,e0);
+    let rails: Vec<Vec<EdgeId>> = (0..pieces).map(|j| (0..m).map(|i| {
+        let span = [psi[j].min(psi[j+1]),psi[j].max(psi[j+1])];
+        let helix = Trochoid {frame,terms:vec![Term {a:[section[i][0],0.],b:[g,0.],w:1.}],span,lift:[section[i][1],k]};
+        let ends = if rising { [vertices[j][i],vertices[j+1][i]] } else { [vertices[j+1][i],vertices[j][i]] };
+        b.edge(EdgeCurve::Curve(Curve::Trochoid(Arc::new(helix))),span,ends)
+    }).collect()).collect();
+    for i in 0..m {
+        let i1 = (i+1)%m;
+        let ([ra,ha],[rb,hb]) = (section[i],section[i1]);
+        let (dr,dh) = ((rb-ra)/lengths[i],(hb-ha)/lengths[i]);
+        let along_cone = (g*dh-k*dr).abs() <= 1e-12*(g.abs()+k.abs());
+        if !along_cone && g != 0. && dr.abs() <= 1e-9 {
+            return Err(KernelError::failed("a tapered screw's side parallel to its axis would sweep a spiral's cylinder"))
+        }
+        for j in 0..pieces {
+            let (s0,s1) = (psi[j],psi[j+1]);
+            let d = add(scale(radial(s0),dr),scale(z,dh));
+            // the face's surface, and the parameters of corner `c` (0 at i, 1 at i + 1) at the
+            // piece's start (`v` 0) or end (1)
+            let (surface,uv): (Surface,Box<dyn Fn(usize,usize) -> Uv>) = if along_cone {
+                // about the axis, its generator rising along the frame's z; its frame's x at the
+                // piece's start, so its turn runs from 0
+                let sigma = k.signum();
+                let (r0,h0) = (ra+g*s0,ha+k*s0);
+                let f = Frame::new(add(origin,scale(z,h0)),scale(z,sigma),radial(s0));
+                let alpha = g.atan2(k.abs());
+                let surface = if g == 0. { Surface::Cylinder(f,r0) } else { Surface::Cone(f,r0,alpha) };
+                let ca = alpha.cos();
+                let section = section.clone();
+                (surface,Box::new(move |c: usize,v: usize| {
+                    let s = if v == 0 { s0 } else { s1 };
+                    let h = section[if c == 0 { i } else { i1 }][1]+k*s;
+                    [sigma*(s-s0),sigma*(h-h0)/ca]
+                }))
+            } else {
+                let slide = if g == 0. { 0. } else { g/dr };
+                let rise = k-slide*dh;
+                let step = s1-s0;
+                let (lo,hi) = ((slide*step).min(0.),(lengths[i]+slide*step).max(lengths[i]));
+                let line = Curve::Line {p:at(s0,section[i]),d};
+                let blend = Blend {a:line.clone(),ta:[lo,hi],b:line,tb:[lo,hi],
+                    carry:Carry::Screw {center:origin,axis:z,angle:step,advance:rise*step},closed:false};
+                let length = lengths[i];
+                (Surface::Blend(Frame::new(at(s0,section[i]),z,radial(s0)),Arc::new(blend)),
+                    Box::new(move |c: usize,v: usize| [(c as f64*length+slide*step*v as f64-lo)/(hi-lo),v as f64]))
+            };
+            let pc = |x: (usize,usize),y: (usize,usize)| Pcurve::Line {a:uv(x.0,x.1),b:uv(y.0,y.1)};
+            // a rail from the piece's start to its end, along its edge or against it
+            let rail = |c: usize,up: bool| {
+                let edge = rails[j][if c == 0 { i } else { i1 }];
+                let pcurve = if rising { pc((c,0),(c,1)) } else { pc((c,1),(c,0)) };
+                Coedge {edge,reversed:up != rising,pcurve}
+            };
+            let mut l = vec![
+                Coedge {edge:sections[j][i],reversed:false,pcurve:pc((0,0),(1,0))},
+                rail(1,true),
+                Coedge {edge:sections[j+1][i],reversed:true,pcurve:pc((0,1),(1,1))},
+                rail(0,false),
+            ];
+            // out of the section, square to its side in its half-plane: right of a walk
+            // counter-clockwise about its normal
+            let outward = cross(d,scale(cross(z,radial(s0)),sense));
+            let [u0,v0] = uv(0,0);
+            let [u1,_] = uv(1,0);
+            let reversed = dot(surface.normal_raw([0.5*(u0+u1),v0]),outward) < 0.;
+            let face = Face {surface,reversed,loops:vec![],name:p.name(0,walk[i].source).into()};
+            let ccw = b.loop_area(&face,&l) > 0.;
+            if ccw == reversed { l = reverse_loop(l); }
+            b.face(Face {loops:vec![l],..face});
+        }
+    }
+    // the section where it starts, its material ahead the way it turns, and where it ends
+    for (j,name) in [(0,"start"),(pieces,"end")] {
+        let normal = cross(z,radial(psi[j]));
+        let ahead = if (j == 0) == rising { -1. } else { 1. };
+        let plane = Frame::about(at(psi[j],section[0]),normal);
+        let flat = |q: V| { let l = plane.local(q); [l[0],l[1]] };
+        let surface = Surface::Plane(plane);
+        let reversed = ahead < 0.;
+        let mut l: Vec<Coedge> = (0..m).map(|i| Coedge {edge:sections[j][i],reversed:false,
+            pcurve:Pcurve::Line {a:flat(at(psi[j],section[i])),b:flat(at(psi[j],section[(i+1)%m]))}}).collect();
+        let face = Face {surface,reversed,loops:vec![],name:name.into()};
+        let ccw = b.loop_area(&face,&l) > 0.;
+        if ccw == reversed { l = reverse_loop(l); }
+        b.face(Face {loops:vec![l],..face});
+    }
+    Ok(super::query::certify_shells(b.finish()))
+}
+
 /// **The solid `p` sweeps carried by `carry`** (#846): a screw's (`screwed`), a turn's — a screw of
 /// no advance, its axis in the profile's plane (`revolve`) — or a slide's, a step along a line
 /// crossing the profile's plane (`ruled`). Its faces are the section where it starts (`start`) and
@@ -1398,6 +1551,60 @@ pub(crate) fn sheets<N: Into<crate::topo::FaceOrigin>>(nets: Vec<(crate::nurbs::
         b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:name.into()});
         (low,iso) = (high,e1);
     }
+    Ok(b.finish())
+}
+
+/// **Sheets in bands** (the smooth road's walls parted where a curve's fold enters it, `swept::smooth`):
+/// bands one after another along `v`, each of runs of nets one after another along `u` as
+/// `sheets`' are — each run's faces sharing their iso-`u` edges, a band's runs apart — each net named
+/// and tagged with what it carries on: a net tagged as one of the band before, whose first corner is
+/// its own already or comes with it, shares that net's last iso-`v` edge as its first, and so the
+/// two bands are one sheet across the instant between them; any other starts an edge of its own.
+/// Every net's domain along `v` is its band's; each face's sense is its net's own.
+pub(crate) fn banded(bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>>) -> Result<Brep,KernelError> {
+    let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));
+    let column = |net: &crate::nurbs::Net,j: usize| Curve::BSpline(Arc::new(net.column(j)));
+    let line = |a: [f64;2],z: [f64;2]| Pcurve::Line {a,b:z};
+    let mut b = Brep::editor();
+    // each tag's last iso-v edge in the band before, and its two corners
+    let mut tops: std::collections::BTreeMap<usize,(EdgeId,[VertexId;2])> = std::collections::BTreeMap::new();
+    for band in bands {
+        let mut next: std::collections::BTreeMap<usize,(EdgeId,[VertexId;2])> = std::collections::BTreeMap::new();
+        for run in band {
+            // the face before's iso-u edge at its last u, and its two corners
+            let mut before: Option<(EdgeId,[VertexId;2])> = None;
+            for (net,name,tag) in run {
+                let [[u0,u1],[v0,v1]] = net.domain();
+                let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
+                let bottom = tops.get(&tag).copied().filter(|&(_,c)| before.is_none_or(|(_,r)| r[0] == c[0]));
+                // (a first or last row whose poles are all one point, where a wall pinches: that point,
+                // one vertex and a degenerate edge, as `grid_sheet` lays a pole)
+                let size = net.poles.iter().flatten().map(|&q| distance(q,net.poles[0][0])).fold(0.,f64::max);
+                let pinched = |j: usize| net.poles.iter().all(|r| distance(r[j],net.poles[0][j]) <= 1e-12*size.max(1e-300));
+                let (p0,p1) = (pinched(0),pinched(last_v));
+                let a = match (before,bottom) { (Some((_,r)),_) => r[0],(None,Some((_,c))) => c[0],_ => b.vertex(net.point(u0,v0)) };
+                let c = match before { Some((_,r)) => r[1],None => b.vertex(net.point(u0,v1)) };
+                let bb = match bottom { Some((_,k)) => k[1],None if p0 => a,None => b.vertex(net.point(u1,v0)) };
+                let d = if p1 { c } else { b.vertex(net.point(u1,v1)) };
+                let across = |j: usize| if if j == 0 { p0 } else { p1 } { EdgeCurve::Degenerate } else { EdgeCurve::Curve(column(&net,j)) };
+                let e0 = match bottom { Some((e,_)) => e,None => { let x = across(0); b.edge(x,[u0,u1],[a,bb]) } };
+                let iso = match before { Some((e,_)) => e,None => b.edge(EdgeCurve::Curve(row(&net,0)),[v0,v1],[a,c]) };
+                let e1 = b.edge(EdgeCurve::Curve(row(&net,last_u)),[v0,v1],[bb,d]);
+                let e2 = { let x = across(last_v); b.edge(x,[u0,u1],[c,d]) };
+                let lp = vec![
+                    Coedge {edge:e0,reversed:false,pcurve:line([u0,v0],[u1,v0])},
+                    Coedge {edge:e1,reversed:false,pcurve:line([u1,v0],[u1,v1])},
+                    Coedge {edge:e2,reversed:true,pcurve:line([u0,v1],[u1,v1])},
+                    Coedge {edge:iso,reversed:true,pcurve:line([u0,v0],[u0,v1])},
+                ];
+                b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],name:name.into()});
+                next.insert(tag,(e2,[c,d]));
+                before = Some((e1,[bb,d]));
+            }
+        }
+        tops = next;
+    }
+    if b.faces().is_empty() { return Err(KernelError::failed("a sheet of no faces")) }
     Ok(b.finish())
 }
 

@@ -553,6 +553,22 @@ height) or a torus (an arc turned about an axis in its plane) — read off the n
 kept only when the sheet's points at every node lie on it and the face's area there (`props::area`)
 agrees with the sheet's, both within `AGREE` (1e-10).
 
+## A wall's warm foot held at the edge of its domain is believed only on its point
+
+**Gate:** `swept_helical_rack::a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold`;
+`swept_helical_rack::a_helical_rack_hobbing_fourteen_teeth_takes_its_transverse_sections_volume`
+(slow).
+
+**A face family's wall takes the thread's last foot on it** (`Sheet::inverse_from`) where that
+stands near the point, and **where the foot is held at a bound of the wall's domain** — on a rail
+(`u` nought or one, the wall not closed) or at an end of its interval (not a ring's) — only where it
+stands on the point (within `ON_FOOT`, 1e-10 of the wall's size). A foot settled on a fold's rail,
+the wall's cuspidal edge, is where Newton stops for any point beside it, the rates parallel there;
+taken within a thousandth of the size, the distance off the wall read from it (`off_patch`) was the
+point's distance from the rail, not from the wall, and the trace of the reach's end plane across the
+14-tooth helical rack's flank ended 1.3e-3 short of the rail. Off the bound, or a layered wall's, the
+warm foot is taken as before.
+
 ## A section carried rigidly is built exact throughout
 
 **Gate:** `swept_closed::a_rail_screwed_many_turns_is_read_on_its_own_turn`,
@@ -603,6 +619,32 @@ for the inside, the box screwed inside a rod 0.015 off,
 follow at the fit's cap.  A twisted
 duct, a thread, an auger's flight and a coil lie on blends; a section that changes as it runs stays
 on its sheets (`tests/helix.rs`, `a_rigid_screw_lies_on_its_swept_rim`).
+
+## A section screwed along a cone is built exact throughout, its corners conical helices
+
+**Gate:** `tapered::a_thread_on_a_cone_is_built_exactly`,
+`tapered::a_lifted_trochoid_is_a_conical_helix_read_exactly`,
+`tapered::a_side_parallel_to_the_axis_of_a_tapering_section_is_refused`.
+
+**A tapered thread** (`build::tapered`, brep-bench's spiroid worm): a section of lines in a
+half-plane through an axis, turned about it while each of its points rises `k` along it and slides
+`g = k tan taper` out from it a radian, moves rigidly at each turn `ψ` but under no one motion (its
+radius grows as it turns), so its sweep is no screw's and no `Blend` of the whole. Each of its
+pieces is read exactly all the same: a corner runs a conical helix, `(ρ₀ + g ψ) e^{iψ}` raised
+`h₀ + k ψ` — a `Curve::Trochoid` lifted along its frame's normal (`Trochoid`'s `lift`; a trochoid in its
+plane lifts by nothing, and only it is a profile's edge, an extrusion's curve or a plane's cut of an
+extrusion), its points and derivatives closed forms, its box its middle grown by its speed's bound
+(which counts the lift) over the half stretch; a side along the cone's generator — `(g, k)` in the
+section's `(ρ, h)` — sweeps a cone about the axis (a cylinder where there is no taper); any other
+side's line, sliding along itself by `g / Δρ` a radian, is screwed at a rise of its own,
+`k − g Δh / Δρ` a radian: its sheet the line's `Blend` with itself under that screw, the side a
+sheared stretch of the line on it, every pcurve a straight line in its face's parameters. Every
+face is cut each half turn, so no cone's face runs round its period; the ends are the section in its
+half-plane. A side parallel to the axis where the section tapers would sweep an Archimedean
+spiral's cylinder and is refused, as is a section of other curves or with holes. The spiroid's
+thread over 59 radians, nineteen half turns of four sides, holds its volume to the closed form
+`A ∫ (ρ_c + g ψ) dψ` (its centroid's path square to the section) within 1e-13, and cut off at
+x = 0 and 52 by `kept`, the case's definition `∫∫ 2 (π/2 − (r − R) tan 20°) r dr dx` within 1e-13.
 
 ## A stretch of a traced or formula curve in a profile is held as near as a surface the kernel fits
 

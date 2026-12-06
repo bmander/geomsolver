@@ -23,6 +23,8 @@ pub mod closed;
 pub mod trim;
 pub mod contacts;
 pub mod general;
+pub mod smooth;
+pub(crate) mod fit;
 pub mod generated;
 pub mod shadow;
 pub mod through;

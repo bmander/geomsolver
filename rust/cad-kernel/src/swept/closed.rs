@@ -880,7 +880,7 @@ pub(crate) fn clipped_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f6
     let clipped = crate::boolean::combined(tool,&prism_about,crate::boolean::Op::Common,tol).ok()?;
     if clipped.faces().is_empty() { return None }
     let g = REACH*size;
-    let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g]};
+    let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g],lean:[0.;2]};
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
     let built = super::contacts::candidates_beyond(&clipped,path,roll,tol,Some(reach))
         .and_then(|(candidates,given)| super::trim::trim(&clipped,path,roll,&candidates,&given,bar,tol,trim))
@@ -1246,7 +1246,7 @@ pub(crate) fn grain(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Re
 /// square root wide, more stretches than membership reads. Held to no box.
 fn road_trim(tool: &Brep,tol: f64) -> super::trim::Trim {
     let size = tool.size();
-    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None}
+    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false}
 }
 
 /// A cube holding `points` with a fifth of its size to spare each way: the box, its centre and half
@@ -1319,7 +1319,14 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
             // it (brep-bench's ring along a spline, its meridians touched whole); any other keeps
             // K2's refusal
             Err(Unbuilt::Curved {..}) if super::rings::admits(tool,path,[a,b]).is_ok() => ring_built(tool,path,[a,b],bar,tol,blank),
-            Err(Unbuilt::Curved {..}) => Err(why),
+            // **a smooth tool cutting a blank under a motion that comes back to itself turned, the
+            // smooth road's** (#1068): its contact's curves and its sharp edges' stretches tracked
+            // over the roll (`smooth_built`) — the spiroid's worm hobbing its face gear; a tool or
+            // motion it does not take keeps K2's refusal
+            Err(Unbuilt::Curved {..}) => match smooth_built(tool,path,[a,b],bar,tol,blank)? {
+                Some(built) => Ok(built),
+                None => Err(why),
+            },
             built => built,
         },
         Err(why) => return Err(why),
@@ -1359,7 +1366,17 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         let g = REACH*b.size();
         super::trim::Reach::Box(lo.map(|x| x-g),hi.map(|x| x+g))
     }));
-    let around = match shell { Some(super::trim::Reach::Shell {o,inner,r,..}) => Some((o,[inner,r])),_ => None };
+    // (**seen from a turn under a motion keeping every point's height along its axis**, between the
+    // ends of the ring: the tool's faces wholly past either read as no part of the contact as well —
+    // the helical rack's ends, whose contact is one line across each the whole roll)
+    let around = match (shell,reach) {
+        (Some(super::trim::Reach::Shell {o,inner,r,..}),_) => Some(super::general::Within::Shell {o,inner,r}),
+        (_,Some(turned @ super::trim::Reach::Turned {o,z,..})) if keeps_heights(tool,path,roll,z)? => {
+            let at = path.pose(roll[0].min(roll[1]))?;
+            turned.heights().map(|span| super::general::Within::Level {o,z,span,at:crate::geom::Rigid {r:at.r,t:at.p}})
+        }
+        _ => None,
+    };
     let (candidates,given,culled) = super::general::candidates_within(tool,path,roll,tol,around)?;
     crate::util::meter::go_on()?;
     let within = |reach| super::trim::Trim {reach:Some(reach),..trim};
@@ -1388,18 +1405,82 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
 fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     // (no blank, or a tool no thread: not this road's, read before any blank is measured)
     let Some(b) = blank.filter(|_| super::generated::Thread::read(tool).is_some()) else { return Ok(None) };
+    turned_built(tool,path,roll,bar,tol,b,"the rack's road",&|reach| super::generated::candidates(tool,path,roll,reach,tol))
+}
+
+/// **A smooth tool cutting a blank under a motion that comes back to itself turned** (`swept::smooth`):
+/// within the ring about the observer's axis the rack's road trims within (its ends hugging the
+/// blank's face, `hugged_ends`), the candidates — the walls the contact's curves and the stretches
+/// of its sharp edges sweep, tracked over the roll and fitted (`smooth::candidates`) — trimmed by
+/// membership and judged, and cut from the blank; one copy within its sector and patterned round
+/// where one copy stands apart and the blank is one the turn keeps (`sector_cut`). None where it is
+/// not this road's: no blank, a tool every face of which is a plane (the general road's), or a
+/// motion that does not come back to itself turned (`smooth::periodic`). Asked by `k2` where every
+/// other road refuses a curved tool.
+fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
+    let Some(b) = blank.filter(|_| tool.faces().iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
+    if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
+    turned_built(tool,path,roll,bar,tol,b,"the smooth road",&|reach| super::smooth::candidates(tool,path,roll,reach,tol))
+}
+
+/// **A road's candidates within the ring about the observer's axis, cut from `blank`** (the rack's
+/// road, `generated_built`, and the smooth road, `smooth_built`): the ring just past the blank's
+/// reach (`HUGGED`), its ends hugging the blank's face (`hugged_ends`); the candidates `find` reads
+/// within it trimmed by membership and judged, and cut from the blank — a latent plug's copies cut
+/// at once (`plug_cut`), or one copy within its sector and patterned round where the blank is one
+/// the turn keeps (`sector_cut`). None where the blank stands in no ring, or `find` reads none.
+#[allow(clippy::too_many_arguments)]
+fn turned_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b: &Brep,road: &str,
+    find: &dyn Fn(&super::trim::Reach) -> Result<Option<super::generated::Generated>,Unbuilt>) -> Result<Option<Brep>,Unbuilt> {
     let Some(super::trim::Reach::Turned {o,z,r,span,..}) = turned_reach(b,path) else { return Ok(None) };
     // (the ring about the observer's axis the blank stands in, a face gear's: as near the axis as
     // the blank comes, less as much as the cylinder stands past it)
-    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span};
-    let Some(found) = super::generated::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
-    if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
-    let trim = road_trim(tool,tol);
-    if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
-        return sector_cut(tool,path,roll,&found.candidates,bar,tol,b,within,count).map(Some)
+    let (span,lean) = hugged_ends(b,o,z,span,r)?;
+    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span,lean};
+    let Some(found) = find(&reach)? else { return Ok(None) };
+    if crate::debug() { eprintln!("swept: {road}: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
+    match found.sector {
+        Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,plug,count).map(Some),
+        Some((within,count)) if crate::pattern::kept_by_turns(b,o,z,tol) => return sector_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,within,count).map(Some),
+        _ => {}
     }
-    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
-    cut_blank(swept,blank,tol).map(Some)
+    let trim = super::trim::Trim {reach:Some(reach),..road_trim(tool,tol)};
+    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&found.given,bar,tol,trim,"")?.0;
+    cut_blank(swept,Some(b),tol).map(Some)
+}
+
+/// **The latent plug** (#1068): a sweep the observer's turn carries onto itself `count` times, cut
+/// from a blank `reach` holds, as the cut of one part of it and its copies. `candidates` are the
+/// walls of some neighbouring copies, trimmed within the reach as a plug (`trim::Trim::plug`): the
+/// shells their kept pieces close, each a part of the sweep within the reach — one of them taken,
+/// turned into its `count` copies, and those cut from the blank at once. The copies of one shell
+/// stand apart where the sweep's copies within the reach do (a gear's tooth spaces, its teeth
+/// between them), and the cut is judged against the whole sweep's membership: the plug's shell
+/// two of the sweep's copies, or less than one, is refused there, as anything built wrong is.
+#[allow(clippy::too_many_arguments)]
+fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,blank: &Brep,reach: super::trim::Reach,
+    count: usize) -> Result<Brep,Unbuilt> {
+    let super::trim::Reach::Turned {o,z,..} = reach else { return Err(Unbuilt::failed("a plug within no ring")) };
+    let clock = crate::util::clock::Instant::now();
+    let shells = trimmed_or_dumped(tool,path,roll,candidates,given,bar,tol,super::trim::Trim {reach:Some(reach),plug:true,..road_trim(tool,tol)},"")?.0;
+    let plug = first_shell(&shells);
+    if crate::timing() { eprintln!("plug: {} faces of {} trimmed in {:?}",plug.faces().len(),shells.faces().len(),clock.elapsed()) }
+    let step = std::f64::consts::TAU/count as f64;
+    let turned: Vec<Brep> = crate::util::par::indices(count.saturating_sub(1),|k| plug.moved(&crate::geom::Rigid::turn(o,z,step*(k+1) as f64)));
+    let mut copies = plug.clone().edit();
+    for c in &turned { copies.join(c) }
+    let cut = cut_blank(copies.finish(),Some(blank),tol)?;
+    if crate::timing() { eprintln!("plug: its {count} copies cut from the blank by {:?}",clock.elapsed()) }
+    let solid = Solid::new(tool,bar,1.)?;
+    let swept = Swept::new(&solid,path,roll);
+    judge(&cut,&swept,blank,Some(blank),&[],tol)?;
+    if crate::timing() { eprintln!("plug: the cut judged by {:?}",clock.elapsed()) }
+    Ok(cut)
+}
+
+/// The faces of `b` joined to its first face through the edges they share: its first shell.
+fn first_shell(b: &Brep) -> Brep {
+    b.connected_shells().first().map_or_else(Brep::default,|faces| b.sub(faces))
 }
 
 /// **One copy of a sweep the observer's turn carries onto itself `count` times, cut from a blank the
@@ -1407,16 +1488,33 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 /// (`within`, a `trim::Reach::Sector`) and judged there, cut from the blank's sector, and that
 /// turned into its copies (`pattern::pattern`).
 #[allow(clippy::too_many_arguments)]
-fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
+fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
     count: usize) -> Result<Brep,Unbuilt> {
     let super::trim::Reach::Sector {o,z,..} = within else { return Err(Unbuilt::failed("a sector cut within no sector")) };
-    let swept = trimmed_or_dumped(tool,path,roll,candidates,&[],bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
+    let swept = trimmed_or_dumped(tool,path,roll,candidates,given,bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
     let sector = within.solid().and_then(|wedge| crate::boolean::combined(blank,&wedge,crate::boolean::Op::Common,tol))
         .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the blank's sector: {e}"))))?;
     let cut = cut_blank(swept,Some(&sector),tol)?;
     crate::pattern::pattern(&cut,o,z,count,tol).map(|p| p.solid).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the cut sector patterned: {e}"))))
 }
 
+/// **Whether the motion keeps every point's height along `z`** (`general_built`): at each of 65
+/// instants over the roll its twist moves no corner of the tool's box, posed there, along `z` — the
+/// twist's velocity is affine in the point, so neither does any point within — by more than a
+/// ten-billionth of the fastest's speed. A turn about `z` while the tool slides square to it, or
+/// turns about a line along it: a gear's tooth in mesh with a rack's, or a spur's.
+fn keeps_heights(tool: &Brep,path: &Trajectory,roll: [f64;2],z: V) -> Result<bool,Unbuilt> {
+    let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    let corners = corners_of(tool.bounds());
+    for j in 0..=64 {
+        let s = a+(b-a)*j as f64/64.;
+        let (m,w) = (path.pose(s)?,crate::trajectory::Twist::spatial(path.at(s)?));
+        let v: Vec<V> = corners.iter().map(|&c| w.velocity(m.point(c))).collect();
+        let fastest = v.iter().map(|&x| norm(x)).fold(0.,f64::max);
+        if v.iter().any(|&x| dot(x,z).abs() > 1e-10*fastest) { return Ok(false) }
+    }
+    Ok(true)
+}
 
 /// **The cylinder a sweep seen from a turn is trimmed within, cut from `b`** (the general road's and
 /// the rack's): about the observer's axis, just past the blank's reach from it and its span along it
@@ -1429,7 +1527,40 @@ fn turned_reach(b: &Brep,path: &Trajectory) -> Option<super::trim::Reach> {
     let (o,z) = (s.origin,unit(s.axis));
     let [lo,hi] = axial_span(b,o,z);
     let r = radial_reach(b,o,z);
-    Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r]})
+    Some(super::trim::Reach::Turned {o,z,inner:0.,r:r*(1.+HUGGED),span:[lo-HUGGED*r,hi+HUGGED*r],lean:[0.;2]})
+}
+
+/// **The ends of the ring a face gear's sweep is trimmed within, leaning to hug its blank's face**
+/// (the spiroid's, a cone falling across the ring): each end of `span` (the blank's own, `HUGGED`
+/// past it) leant to the cone through the blank's farthest points along the axis at its least and
+/// its greatest radius, raised past every point of it (its mesh's, by the mesh's sag) by as much as
+/// the flat end stands past it — where that cone stands nearer the blank than the flat end over the
+/// ring, on the whole; else the flat end. What the sweep does above a cone-faced blank and below
+/// the flat end its highest edge would have (the spiroid's worm root, half a millimetre over the
+/// face, folding back on its flank) is not asked: a flat end there left it open in the trim. `r`
+/// the ring's radius; the ends' rise per unit out from the axis returned with them.
+fn hugged_ends(b: &Brep,o: V,z: V,span: [f64;2],r: f64) -> Result<([f64;2],[f64;2]),Unbuilt> {
+    let mesh = crate::mesh::mesh(b,b.size()/16.,0.25)?;
+    let at: Vec<(f64,f64)> = mesh.pts.iter().map(|&p| (crate::geom::off_axis(p,o,z),dot(sub(p,o),z))).collect();
+    let (least,most) = at.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,m),&(rho,_)| (l.min(rho),m.max(rho)));
+    let (mut span,mut lean) = (span,[0.;2]);
+    if !(most-least > 1e-6*b.size()) { return Ok((span,lean)) }
+    let band = 1e-6*(most-least);
+    for k in 0..2 {
+        // (the upper end the greatest heights, the lower the least: read as the upper's, negated)
+        let sign = if k == 1 { 1. } else { -1. };
+        let top = |near: &dyn Fn(f64) -> bool| at.iter().filter(|&&(rho,_)| near(rho)).map(|&(_,h)| sign*h).fold(f64::NEG_INFINITY,f64::max);
+        let (inside,outside) = (top(&|rho| rho <= least+band),top(&|rho| rho >= most-band));
+        let slope = (outside-inside)/(most-least);
+        if !(slope.abs() > 1e-9) { continue }
+        let slant = (1.+slope*slope).sqrt();
+        let past = sign*span[k]-at.iter().map(|&(_,h)| sign*h).fold(f64::NEG_INFINITY,f64::max);
+        let foot = at.iter().map(|&(rho,h)| sign*h-slope*rho).fold(f64::NEG_INFINITY,f64::max)+(mesh.sag+past)*slant;
+        // (the cone's mean height over the ring under the flat end's: the nearer)
+        if foot+slope*0.5*(least+most) < sign*span[k] { (span[k],lean[k]) = (sign*foot,sign*slope) }
+    }
+    if crate::debug() { eprintln!("swept: the ring's ends from {span:?} along the axis, leaning {lean:?}, out to {r}") }
+    Ok((span,lean))
 }
 
 /// **The shell a sweep under a motion holding a point still is trimmed within, cut from `b`**
@@ -2055,13 +2186,16 @@ pub(crate) fn hair(b: &Brep,tol: f64) -> f64 {
 /// the first member it so leaves out. Public, so what a build returned can be judged again apart
 /// from it.
 pub fn judge(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,witnesses: &[V],tol: f64) -> Result<(),Unbuilt> {
-    judge_within(built,swept,domain,blank,false,witnesses,tol)
+    judge_within(built,swept,domain,blank,false,false,witnesses,tol)
 }
 
 /// `judge`, the solid built as the sweep's part within the domain itself where `within` (a trim's
 /// reach that is no box, `trim::Reach::Turned`): a point of the domain's box outside the domain is
-/// held by nothing, and a point on its boundary not read.
-pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,within: bool,witnesses: &[V],tol: f64)
+/// held by nothing, and a point on its boundary not read. A plug's (`plug`, `trim::Trim::plug`) is
+/// a part of the sweep: a point of the grid it does not hold is not read, and every point it holds
+/// and every point a hair either side of its faces is.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,within: bool,plug: bool,witnesses: &[V],tol: f64)
     -> Result<(),Unbuilt> {
     use crate::query::{Located,Place};
     use crate::util::meter::{self,Stage};
@@ -2089,14 +2223,18 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
         let at = |i: usize,n: usize,a: f64,b: f64| a+(b-a)*i as f64/n as f64;
         (1..BESIDE).flat_map(|i| (1..BESIDE).map(move |j| [at(i,BESIDE,u0,u1),at(j,BESIDE,v0,v1)]))
             .map(|uv| f.surface.point(uv)).filter(|&p| solid.face_place(fi,p) == Place::In)
-            .filter_map(|p| f.outward(p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
+            .filter_map(|p| solid.outward(fi,p).map(|n| [add(p,scale(n,hair)),sub(p,scale(n,hair))])).flatten().collect()
     });
     points.extend(beside.into_iter().flatten());
     let blank = blank.map(|b| Located::new(b,tol));
     let within = within.then(|| Located::new(domain,tol));
-    let readings = crate::util::par::map(&points,|&p| -> Option<(V,bool)> {
+    let grid = JUDGED*JUDGED*JUDGED;
+    let readings = crate::util::par::indices(points.len(),|i| -> Option<(V,bool)> {
+        let p = points[i];
         if !meter::charge(Stage::Judge,1,|| (p,"the built solid".into())) { return None }
         let held = match solid.solid_place(p) { Place::In => true,Place::Out => false,Place::On => return None };
+        // (a plug holds a part of the sweep: what of the grid it leaves out another copy's)
+        if plug && !held && i < grid { return None }
         // (outside the domain's box, nothing is held: membership is the solid's only within it)
         if (0..3).any(|a| p[a] < lo[a] || p[a] > hi[a]) { return held.then_some((p,held)) }
         match within.as_ref().map(|w| w.solid_place(p)) {
@@ -2135,7 +2273,7 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
         let p = (1..4).flat_map(|i| (1..4).map(move |j| [u0+(u1-u0)*i as f64/4.,v0+(v1-v0)*j as f64/4.]))
             .map(|uv| f.surface.point(uv)).find(|&p| solid.face_place(fi,p) == Place::In)?;
-        let n = f.outward(p)?;
+        let n = solid.outward(fi,p)?;
         let (outside,inside) = (add(p,scale(n,hair)),sub(p,scale(n,hair)));
         match (solid.solid_place(outside),solid.solid_place(inside)) {
             (Place::In,Place::Out) => Some(Err(inside)),

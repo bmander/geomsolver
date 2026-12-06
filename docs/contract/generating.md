@@ -1567,7 +1567,11 @@ asked once):
   `ring-pushed-in-past-its-fold`, 11.4 s against 17.1 s on `spline-bar-screwed-through-rod`.
 
 A rule's answer is metered against the plan's budget (`closed::BUDGET`); one past it, or judged
-wrong, refuses the node; any other refusal declines to the next. **The plain plan** (`Mode::Plain`,
+wrong, refuses the node; any other refusal declines to the next. **An arrangement that read the
+sweep with its blank and refused it by anything but what its tool is gives the node its refusal**
+where the node's own road, asked without the blank, then refuses only as `Curved` or `Folded`
+(`Plan::swept`, its `declined`): the smooth road's reason, not the tool's first curved face
+(`swept_smooth::a_sweep_the_smooth_road_refused_is_refused_by_what_it_read`). **The plain plan** (`Mode::Plain`,
 `SOLVENT_PLAN=plain`, `plan::in_mode`) applies no rule: every node is asked whole, a sweep built by
 its door, then the Boolean. **Every rule is held to the plain plan as sets** — volume and area to
 1e-9 and membership at sampled points
@@ -2458,13 +2462,42 @@ cores (its exact volume, read after, ten times that), its volume and area cadrs'
 walls, its caps' none, each a cone through O to a millionth; the pair's motion holding O still, the
 hypoid's none; the shell's volume),
 `the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion` (slow: held to cadrs at 1e-8).
+**A sweep under a motion keeping every point's height along the turn's axis is wanted between
+the reach's ends** (`closed::keeps_heights`, `general::Within::Level`): cut from a blank seen from a
+turn, where at 65 instants over the roll the twist moves no corner of the tool's box, posed there,
+along the axis by more than a ten-billionth of the fastest's speed (its velocity affine in the
+point, so neither does any point within) — a tooth in mesh with a rack's or a spur's — a face of the
+tool wholly past either end of the reach's cylinder, read at the roll's start, never enters it and
+is read as no part of the contact (`Tool::level`), as the shell's are. So a helical rack's leaned
+straight tooth, carried along the rack as the blank turns under it, is the general road's: the
+tooth's ends, whose contact is one line across each the whole roll, bear no wall, and its flanks'
+and edges' walls are trimmed within the blank's reach. **A face of the reach is read by membership
+alone where the trim looks for a meeting it is missing** (`trim::missing_across`): kept, facing out,
+where the sweep holds it — read as the sweep's boundary, the reach's cylinder within the sweep is
+its boundary nowhere and the witness fell on it, not on the meeting missing. Under fourteen teeth
+the flank's wall folds back through itself within the blank (the rack's undercut), its fold a few
+thousandths from the crease the tip's strip cuts it along; the reach's end planes meet it in closed
+form through the cusp their section has there (`ssi::wall_plane`), a warm foot settled on the fold's
+rail is not believed off it (`Sheet::inverse_from`), and each face's side is read on its own stretch
+of the wall (`Located::outward`). Each tooth count's gear takes the volume the tooth's transverse
+section, unleaned, takes — the slice of the leaned tooth across the blank is the transverse section
+moved along the rack, the same gap turned by the roll — held to a ten-billionth (the straight
+tooth's built by the planar road; 8, 14 and 20 teeth at a 15° lean within 1e-12 of it). Gates:
+`swept_helical_rack::a_helical_rack_hobbing_twenty_teeth_takes_its_transverse_sections_volume`,
+`…_fourteen_teeth_…` and `…_eight_teeth_…` (slow tier, 8–16 s each),
+`swept_helical_rack::a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold`.
 **A thread hobbing a wheel (`brep::swept::generated`, the rack's road):** a tool a screw carries onto
 itself — every face a screw's sheet of one generator (`Blend` under `Carry::Screw`), on one line at
 one rise, or a plane square to it, the generators one closed loop (`Thread::read`) — turned about
 that line (or screwed) seen from a turn is the endless thread slid along it at `δ = α − kρ`, wherever
 its ends play no part: the cylinder about its axis holding it meets the reach (a cylinder about the
 observer's axis, square to the thread's — or the ring of it past the blank's hole, `trim::Reach::Turned`'s
-`inner`, as near the axis as the blank comes less `HUGGED` of it, `closed::radial_least`) in one
+`inner`, as near the axis as the blank comes less `HUGGED` of it, `closed::radial_least`; its ends
+leaning, `lean`, to the cone through the blank's farthest points along the axis at its least and
+greatest radius, raised past the blank's mesh by its sag and as far as the flat end stands past it,
+where that cone stands nearer the blank over the ring than the flat end — a cone-faced blank's, a
+spiroid's face gear — `closed::hugged_ends`, gated by
+`swept_reach::a_rings_leaning_ends_bound_what_it_holds_and_its_solid`) in one
 stretch along the thread's axis or two, each within its length or wholly past an end, one within,
 read in closed form (`Thread::stretches`, `Thread::ends_clear`). A point of the endless thread is
 the thread's only where the slide has carried it, at the instant it touches, between the ends
@@ -2554,7 +2587,54 @@ written as STEP in 1.6 s on four cores, 12.7 MB (29 s and 108 MB before membersh
 side by its nearest feature and the sheets were charted by slices on sites halved where they miss;
 278 s trimming the thirty copies at once, nearly all of it membership over the thirty-turn roll);
 `a_tooth_spaces_sheets_are_charted_by_slices_on_sites_halved_where_they_miss` holds its tooth
-space's five sheets to some 3 000 poles. **A
+space's five sheets to some 3 000 poles.
+**A smooth tool cutting a blank under a motion that comes back to itself turned
+(`brep::swept::smooth`, the smooth road, #1068):** asked by `closed::k2` where every other road
+refuses a curved tool (`Unbuilt::Curved`): a tool with a face no plane, a motion periodic up to a
+turn about the observer's axis (`smooth::periodic`), and a blank seen from that turn. The tool is
+read as smooth groups of faces and the chains of its sharp edges between them (`Smooth::read`); its
+contact at an instant is curves on the groups and stretches of the chains, each root of a group's
+`n · v` on a chain the end of one curve and one stretch; tracked over the roll (`Lives`), a period
+on each piece is the one a turn along the tool. **A life runs on through a period's end in the
+order it was held** (`Lives::turned`, `Lives::walked`): a piece carried onto one held from the other
+end — a curve the reading held the other way, a stretch whose two roots passed through each other
+on the way — is that one walked back, not let go. **A root is sought no farther than half way to
+its group's neighbours on its chain** (`Smooth::root_between`): one run off the chain or met another
+is lost, not taken for its neighbour; two of one group closed on one root lose the one that jumped,
+and a sign change of one group's `n · v` that no held root accounts for loses that group's roots
+near it, never the other group's. **A stretch is walked by its length along its chain**
+(`Smooth::arc`), smooth across the chain's vertices where the speed of the edges' own fractions
+jumps. Gates: `swept_smooth::a_life_runs_on_through_a_periods_end_walked_back_where_it_comes_back_turned`,
+`…::a_root_is_sought_no_farther_than_half_way_to_its_neighbours`,
+`…::a_stretch_is_walked_by_its_length_smooth_across_its_chains_vertices`. Each run of pieces is cut where the contact changes
+shape — a fold entering a curve, or the pieces' adjacency changing (`Shape {fold, joined}`) — into
+bands, a curve's wall clipped at its fold and the band past it left out where it is buried
+(`Folding`), and each piece's wall fitted alone; two walls that share an edge or a corner are given
+their rail, their touches, and their crossing beside the rail (`smooth::apart`, through `general`'s
+`beside_rails`). **A branch runs on to the corner both walls share where it is born there**
+(`general::ended_at_corners`): the swallowtail's crossing is born at the corner where a fold enters
+a curve beside its neighbour's root, and the march stops short of it by its last step, not by the
+tolerance — an end is carried to a shared corner within its meeting's reach of the line the end runs
+along, ahead of it, within a sixty-fourth of the branch. **The latent plug** (`closed::plug_cut`):
+the walls of five neighbouring copies (`PLUGGED` either side) are trimmed within the ring as a plug
+(`trim::Trim::plug`: the reach's own pieces held only where the sweep holds them at every point
+read), the shells their kept pieces close kept (`closed_shells`), one of them (`first_shell`) turned
+into the turn's `count` copies, and those cut from the blank at once and judged against the whole
+sweep's membership: a shell two copies, or less than one, is refused there. **A piece proved off the
+boundary at a point of it, nearer the boundary than a witness stands, is off it** (`trim::trim`'s
+`sided`): the proof (`Swept::beyond`, or inside an end pose) is sound at any bar, a hair's reading
+is not where another wall stands nearer than the hair (the spiroid's flank wall past its crossing
+with its neighbour's, 0.006 from it, read as the boundary a hair of 0.04 to either side at every
+point but the one proved inside the sweep); where the proved point stands clear of the boundary by
+`CLEAR` hairs the piece is a witness, as before, and its missing meeting completed. brep-bench's
+`spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
+cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
+the only other build), the same solid within 1e-10 whether the worm's faces are parted every half
+turn from one of three turns or another, in 37 s with its STEP (74 MB) through the bench's runner on four
+cores. Gate: `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow tier, about 170 s); the contact read and tracked:
+`swept_smooth::a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root` and
+`…_comes_back_a_turn_along_after_a_period`. **A
 ring's fold pair born partway**
 (`brep::swept::rings`): a pair narrower than its band read by its least `s''` along the band, on the
 curve's own branch; the roll cut where the contact changes shape (`rings::changes`), each stretch

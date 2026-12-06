@@ -812,6 +812,34 @@ or an edge reaches). No crossing past the face's parameters is a crossing of the
 `rust/cad-kernel/examples/patch_fuzz.rs` reads the folded patch at random (patch, trim, box), every
 Boolean against its closed form, whole net and cut down.
 
+A face's **outward normal** is read on that surface too (`Located::outward`): a face family's
+wall folded back past its cuspidal edge holds a second layer at a point beside the fold, and a foot
+found on the whole wall may settle on it, its normal turned against the face's. The trim's verdict
+on a piece and the judge's reading of each face's side go through it: the 14-tooth helical rack's
+flank, read on the whole wall, was settled facing behind at one point and ahead at the rest, and its
+built solid judged with a face turned against it that was not
+(`swept_helical_rack::a_helical_rack_hobbing_fourteen_teeth_takes_its_transverse_sections_volume`,
+slow).
+
+## A plane meets a face family's wall of lines in closed form, rail to rail through its fold
+
+**Gate:** `swept_helical_rack::a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold`.
+
+**A plane meets a wall whose run is a line in closed form** (`ssi::wall_plane`): the wall's rulings
+are a flat face's characteristic chords, `S(u, s) = A(s) + u (B(s) − A(s))`, and the chord at `s`
+crosses the plane `n · x = h` at `u = α / (α − γ)`, `α = n · A − h`, `γ = n · B − h`, wherever the two
+differ in sign. The meeting is `C(s) = A + u (B − A)` over each stretch of the interval where they
+do, ended where a rail crosses the plane (`α` or `γ` nought, its root halved to the rounding) or at
+the interval's end, fitted as the cubic interpolating `C` at parameters `s`, its samples halved
+until it stands within a quarter of the tolerance of `C` between them. `C` is as smooth in `s` as
+the wall is, through the cusp it has in space where the plane crosses the wall's fold (the rail
+there the wall's edge of regression, the chords tangent to it, `C′` nought): marched along
+`∇a × ∇b` instead, the turn grew without bound toward it, the march stopped 1.3e-3 short of the
+rail, and the fit by chord length strayed off both surfaces (the 14-tooth helical rack, its reach's
+end plane across the flank's wall beside the undercut, the reach's end left open in the trim). Any
+other wall, a ring's, one where a rail touches the plane without crossing it, or one where the
+plane holds a chord is traced as before.
+
 ## A face's parameter box is grown only while its net stays regular
 
 **Gate:** `patch_layers::a_cuspidal_patch_trimmed_nearer_is_sliced_through_its_cusp`,

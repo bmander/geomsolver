@@ -80,3 +80,28 @@ fn a_cylinder_about_the_screw_meets_a_carried_section_in_its_paths() {
         }
     }
 }
+
+/// **A ring's ends lean to hug a blank whose face is a cone** (`trim::Reach::Turned`'s `lean`, a
+/// face gear's): each end the cone through its height on the axis rising `lean` per unit out — the
+/// region's heights its lower end's least and upper end's greatest over its radii, a point held
+/// within its radii and between its ends where it stands, and its solid the section between them
+/// turned about the axis, its volume `∫ 2πρ (h₁(ρ) − h₀(ρ)) dρ` (and a sector's its share of that).
+#[test]
+fn a_rings_leaning_ends_bound_what_it_holds_and_its_solid() {
+    use cad_kernel::swept::trim::Reach;
+    let (span,lean) = ([-1.,3.],[0.2,-0.3]);
+    let ring = Reach::Turned {o:[0.;3],z:[0.,0.,1.],inner:2.,r:5.,span,lean};
+    let h = ring.heights().unwrap();
+    assert!((h[0]-(-0.6)).abs() <= 1e-15 && (h[1]-2.4).abs() <= 1e-15,"{h:?}");
+    // (at four out: the lower end at −0.2, the upper at 1.8)
+    for (at,held) in [([4.,-0.19],true),([4.,-0.21],false),([4.,1.79],true),([4.,1.81],false),([1.9,0.],false),([5.1,0.],false)] {
+        assert_eq!(ring.holds(at[1],at[0]),Some(held),"{at:?}");
+    }
+    let whole = 2.*std::f64::consts::PI*((2.*25.-125./6.)-(2.*4.-8./6.));
+    let v = cad_kernel::props::volume(&ring.solid().unwrap());
+    assert!((v-whole).abs() <= 1e-10*whole,"{v} against {whole}");
+    let pitch = std::f64::consts::PI/3.;
+    let sector = Reach::Sector {o:[0.;3],z:[0.,0.,1.],x:[1.,0.,0.],inner:2.,r:5.,span,lean,from:0.3,pitch};
+    let v = cad_kernel::props::volume(&sector.solid().unwrap());
+    assert!((v-whole/6.).abs() <= 1e-10*whole,"{v} against {}",whole/6.);
+}

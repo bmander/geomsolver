@@ -25,6 +25,63 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   source through a Boolean, a round or an offset. `step` no longer names `step_read`: shell nesting
   is `query::nesting`.
 
+- **A smooth tool cutting a blank under a motion that comes back to itself turned is built**
+  (`swept::smooth`, the smooth road, asked by `closed::k2` where every other road refuses a curved
+  tool): brep-bench's spiroid — a tapered worm (`build::tapered`) hobbing a cone-faced face gear of
+  30 teeth through `sweeps::cut_from` — 365 faces, its volume cadrs's within 1.7e-8, in 37 s with its
+  STEP on four cores. Its walls are trimmed as a latent plug of five neighbouring tooth spaces, one
+  closed shell of it turned into the 30 copies and those cut from the blank at once. Along the way:
+  - **a branch runs on to the corner both walls share where it is born there**, read along the line
+    its end runs on (`general::ended_at_corners`): a march stops short of the corner by its last step,
+    not by the tolerance, and the same worm cut at its ends a rounding apart closed no shell;
+  - **a piece of a trim proved off the sweep's boundary at a point of it nearer than a witness stands
+    is off it** (`trim::trim`): a hair's reading misreads a wall where another stands nearer than
+    the hair;
+  - **a metered arrangement traces its meetings on every core** (`boolean`'s `meetings`), in order
+    only where its budget stops it: under `cut_from`'s budget they were traced on one core;
+  - **a vertex farther from a meeting's box than any reach is not on it** (`boolean`'s `points_on`):
+    a blank cut by thirty copies at once inverted every copy's crossings onto each meeting.
+  - **the contact's tracking lets a piece go only where its own roots are lost**, found by fuzzing
+    the spiroid's neighbourhood (taper, pressure angle, teeth, the worm's place and extent, the
+    blank, the parting, a turn of the whole): a period's end carries a piece onto one held from the
+    other end (`smooth::Lives::turned`, `Lives::walked`; `Smooth::shift` now says which); a root is
+    sought no farther than half way to its group's neighbours (`Smooth::root_between`), two of one
+    group closed on one root losing only the one that jumped; a sign change of one group's `n · v`
+    no held root accounts for loses that group's roots near it, not the other's;
+  - **a sweep the arrangement read with its blank and refused is refused by what it read**
+    (`recipe::plan`): every refusal on the smooth road was said as `Curved`, the node's own road
+    asked without the blank, at the tool's first curved face;
+  - **a stretch of a chain is walked by its length** (`Smooth::arc`, `Smooth::at_arc`), so its wall
+    runs smooth as the chain's vertices pass along it: a worm parted from another turn was refused,
+    its crest's sheet never fitted across.
+
+- **A helical rack's tooth hobbing a gear is built by the general road** (brep-bench's minimal case
+  of the spiroid's: a leaned straight tooth carried along the rack as the blank turns under it). Cut
+  from a blank seen from a turn under a motion keeping every point's height along its axis
+  (`closed::keeps_heights`), a face of the tool wholly past either end of the reach's cylinder bears
+  no wall (`swept::general::Within::Level`; `candidates_within` now takes a `Within`, the shell's
+  `(o, [inner, r])` its `Within::Shell`). 8, 14 and 20 teeth at a 15° lean take the volume the
+  unleaned transverse section's gear does within 1e-12. Two faces' walls whose roots on their shared
+  edge meet at a cut instant are given touching there. Under fourteen teeth the flank's wall folds
+  back through itself within the blank, and:
+  - **a plane meets a face family's wall of lines in closed form** (`ssi::intersect`, a line-run
+    wall neither a ring nor closed): each chord's crossing, `u = α / (α − γ)`, over the stretches
+    where the rails stand either side, fitted at the wall's own parameter — through the cusp the
+    section has on the fold, where the march stopped 1.3e-3 short of the rail;
+  - **a wall's warm foot held at the edge of its domain is believed only on its point**
+    (`Sheet::inverse_from`): one settled on a fold's rail read a point beside it 1.3e-3 off the wall;
+  - **a face's normal is read on its own stretch of a wall** (`Located::outward`, new; the trim's
+    verdict and the judge's reading of a face's side): read on the whole wall, a flank's face was
+    judged turned against its solid; `Located::read_surface` cuts a face family's wall to the face's
+    grown stretch, as it cut a net;
+  - **the trim reads the reach's own faces by membership alone** where it looks for a meeting it is
+    missing: read as the sweep's boundary, the reach's cylinder within the sweep was the witness.
+- **A ring's ends may lean** (`swept::trim::Reach::Turned` and `Sector` carry `lean`, each end the
+  cone through its height on the axis rising `lean` per unit out; `heights` and `holds` read it):
+  the thread road's ring hugs a cone-faced blank (a spiroid's face gear) as near as a flat one.
+- **A section screwed along a cone** (`build::tapered`, the spiroid's worm) is built exact
+  throughout, its corners conical helices (a `Curve::Trochoid` lifted along its
+  frame's normal, its new `lift`).
 
 ## [0.33.0] - 2026-12-04
 

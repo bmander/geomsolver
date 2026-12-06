@@ -2669,7 +2669,8 @@ impl<'a> Located<'a> {
 
     /// **The surface face `fi`'s crossings are read on** (#1013): a sheet's net cut down to the
     /// face's grown parameter box (`grown_parameters`; `Net::segment`: the same surface at the same
-    /// parameters), else the face's own surface. A net may run on well past its face, folded back
+    /// parameters), a face family's wall to its grown stretch of the interval (`Sheet::restricted`),
+    /// else the face's own surface. A net may run on well past its face, folded back
     /// past a cuspidal edge: a line's crossings were isolated over the whole of it, where the fold
     /// leaves the search nothing to contract (a ray reading a block under a folded patch, 2.2 s a
     /// Boolean against 0.02 s on the net cut down), and none past the face's parameters is a
@@ -2677,12 +2678,40 @@ impl<'a> Located<'a> {
     pub fn read_surface(&self,fi: usize) -> &Surface {
         let f = &self.b.faces()[fi];
         let cut = self.cut[fi].get_or_init(|| {
-            let Surface::BSpline(frame,net) = &f.surface else { return None };
             let [u,v] = self.grown_parameters(fi);
-            if !(u[1] > u[0] && v[1] > v[0]) || [u,v] == net.domain() { return None }
-            Some(Surface::BSpline(*frame,std::sync::Arc::new(net.segment(u,v))))
+            if !(u[1] > u[0] && v[1] > v[0]) { return None }
+            match &f.surface {
+                Surface::BSpline(frame,net) => (net.domain() != [u,v]).then(|| Surface::BSpline(*frame,std::sync::Arc::new(net.segment(u,v)))),
+                // a wall over the face's own stretch of its interval (`Sheet::restricted`: the
+                // same wall at the same parameters): an edge whose end the wall passes through
+                // tangentially at an instant past the face — a vertex's path where a face's
+                // contact reaches the vertex, which the envelope touches there — leaves the search
+                // over the whole wall a double root it cannot prove, and none past the face's
+                // stretch is a crossing of the face
+                Surface::Family(frame,w) if !w.is_ring() => {
+                    let [a,b] = w.span();
+                    let v = [v[0].max(a),v[1].min(b)];
+                    if !(v[1] > v[0]) || (v[0] <= a && v[1] >= b) { return None }
+                    let cut = w.restricted(v).ok()?;
+                    let cut = if w.is_layered() { cut.layered() } else { cut };
+                    Some(Surface::Family(*frame,std::sync::Arc::new(cut)))
+                }
+                _ => None,
+            }
         });
         cut.as_ref().unwrap_or(&f.surface)
+    }
+
+    /// **Face `fi`'s outward normal at `p`**, read on the surface its crossings are read on
+    /// (`read_surface`): a face family's wall folded back past a cuspidal edge holds a second
+    /// layer at the same point, and a foot found on the whole wall may settle on that one, its
+    /// normal turned against the face's (a 14-tooth helical rack's flank, a fold's rail beside
+    /// the face: a face read turned against its solid that is not); none where the surface has
+    /// none (a pole).
+    pub fn outward(&self,fi: usize,p: V) -> Option<V> {
+        let s = self.read_surface(fi);
+        let n = s.normal(s.inverse(p))?;
+        Some(if self.b.faces()[fi].reversed { n.map(|x| -x) } else { n })
     }
 
     /// Face `fi`'s box in space (`face_box`).

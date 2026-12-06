@@ -970,8 +970,16 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: f64) -> Result<
 /// pieces are assembled on their shared edges, the meetings that part nothing healed out
 /// (`heal`, `rejoined`), as a selection's are. What it returns is the caller's to check: a piece
 /// whose meeting `meet` left out, kept, leaves the boundary open, which `Brep::check` says.
+///
+/// **A piece of a region `side` cannot read, read from its neighbours** (#1068): where `region`
+/// names an operand bounding a region, each of its pieces kept facing as its face does where the
+/// region holds what is kept and dropped where it does not, a piece of it `side` cannot say (a
+/// sliver of the region's face between two of the others' faces meeting it at a shallow angle,
+/// within the reading's own resolution of the boundary all over) is what its neighbour across one
+/// of its edges is — another piece of the region, read — turned once for each piece of the other
+/// operands kept along that edge, where every piece along it is read; the rest left as `side` said.
 pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,KernelError>+Sync),
-    tol: f64) -> Result<Brep,KernelError> {
+    region: Option<usize>,tol: f64) -> Result<Brep,KernelError> {
     let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
     // each piece read on its own, across the cores: stood for by a lower operand's on its surface,
     // or read by `side` at its inner points
@@ -990,6 +998,41 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
         }
         side(f,&mut inner)
     });
+    let mut read = read;
+    if let Some(r) = region {
+        // each edge's pieces
+        let mut by_edge: BTreeMap<u32,Vec<usize>> = BTreeMap::new();
+        for (i,(_,_,piece)) in pieces.iter().enumerate() {
+            for h in piece.iter().flatten().filter(|h| !h.pole) { by_edge.entry(h.edge).or_default().push(i) }
+        }
+        loop {
+            let mut changed = false;
+            for i in 0..pieces.len() {
+                if pieces[i].0.0 != r || read[i].is_ok() { continue }
+                let across = |e: u32| -> Option<Option<bool>> {
+                    let (mut beside,mut walls) = (None,0);
+                    for &j in &by_edge[&e] {
+                        if j == i { continue }
+                        match (&read[j],pieces[j].0.0 == r) {
+                            (Ok(v),true) => if beside.replace(*v).is_some() { return None },
+                            (Ok(Some(_)),false) => walls += 1,
+                            (Ok(None),false) => {}
+                            (Err(_),_) => return None,
+                        }
+                    }
+                    let v: Option<bool> = beside?;
+                    Some(if walls%2 == 0 { v } else if v.is_some() { None } else { Some(false) })
+                };
+                let settled = pieces[i].2.iter().flatten().filter(|h| !h.pole).find_map(|h| across(h.edge));
+                if let Some(v) = settled {
+                    if crate::debug() { eprintln!("trimmed: a piece of operand {r} face {} read from its neighbours: {v:?}",pieces[i].1) }
+                    read[i] = Ok(v);
+                    changed = true;
+                }
+            }
+            if !changed { break }
+        }
+    }
     let mut kept: Vec<Face> = Vec::new();
     let mut history: Vec<FaceSource> = Vec::new();
     for ((s,fi,piece),r) in pieces.into_iter().zip(read) {
@@ -1808,10 +1851,14 @@ impl<'a> Arrangement<'a> {
         // in order: each two surfaces' pairs traced in that order, each knowing the curves its
         // predecessors traced, as the order lays them — a function of the faces and phase 1's
         // findings alone, from no warm start (`util::par`), so the arrangement is the same however
-        // they were shared out. A build under a budget (`util::meter`) traces them in order, so that
-        // it stops where it always does.
+        // they were shared out. **A build under a budget traces them so too, and in order only where
+        // the budget stops it** (`util::par::map_in_order`'s rule): the meter put back where it stood
+        // and the pairs traced as they are laid, so a build refused stops where it always does — the
+        // spiroid's plug, built through `sweeps::cut_from`, traced on one core in 33 s, 9 on four
+        let meter = crate::util::meter::current();
         let mut first: BTreeMap<usize,Result<Vec<Curve>,KernelError>> = BTreeMap::new();
-        if crate::util::meter::current().is_none() && crate::util::par::threads() > 1 {
+        if !meter.as_ref().is_some_and(|m| m.stopped()) && crate::util::par::threads() > 1 {
+            let mark = meter.as_ref().map(|m| m.mark());
             let mut group_of: BTreeMap<(usize,usize),usize> = BTreeMap::new();
             let mut groups: Vec<(Box3,Vec<(usize,Two)>)> = Vec::new();
             for (k,faces) in pairs.iter().enumerate() {
@@ -1842,7 +1889,10 @@ impl<'a> Arrangement<'a> {
                 }
                 out
             });
-            first = read.into_iter().flatten().collect();
+            match (&meter,mark) {
+                (Some(m),Some(mark)) if m.stopped() => m.restore(&mark),
+                _ => first = read.into_iter().flatten().collect(),
+            }
         }
         for (k,faces) in pairs.into_iter().enumerate() {
             let ([sa,sb],[fa,fb]) = (faces.s,faces.f);
@@ -2266,9 +2316,27 @@ impl<'a> Arrangement<'a> {
         // onto one found in closed form, as exact: a cylinder touching a ball round a great circle,
         // a vertex of the ball's a millimetre off the circle stood within the tolerance of both)
         let given = self.shared.given(ids[0],ids[1]) || self.shared.closed_form(ids[0],ids[1]);
+        // **a vertex farther from the curve's box than any reach is not on it** (#1068): read before
+        // the curve's inverse, which for a trace is a walk along it — the blank a plug's 30 copies
+        // are cut from holds every copy's crossings on each of its faces, and each copy's meeting
+        // with it inverted all of them, 11.6 s of the cut's 22. Only a curve whose box is exact,
+        // its poles' hull or its trace's points grown by its sag (`Curve::bounds`) is read so: a
+        // line runs on without end, and a sheet's cut by a plane is boxed by samples of its ruling,
+        // which miss where that ruling runs nearly parallel to the plane (a frustum screwed across
+        // a ring: a vertex on its cut 0.8 below the box)
+        let near: Option<Box3> = match c {
+            Curve::BSpline(_) | Curve::Traced(_) | Curve::Circle(..) | Curve::Ellipse(..) =>
+                super::geom::curve_domain(c).map(|d| {
+                let (lo,hi) = c.bounds(d);
+                let pad = 2.*on_meeting(self.tol,0.);
+                (lo.map(|x| x-pad),hi.map(|x| x+pad))
+            }),
+            _ => None,
+        };
         let mut ts: Vec<(f64,u32)> = Vec::new();
         for &v in on_b.iter().chain(on_a) {
             let p = self.pool.pts[v as usize];
+            if near.is_some_and(|(lo,hi)| (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k])) { continue }
             let t = c.inverse(p);
             // a point within the tolerance of both surfaces is that over the sine of the angle
             // they meet at off their meeting

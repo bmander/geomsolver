@@ -78,7 +78,7 @@ fn cube_trimming(deg: f64) -> cad_kernel::swept::dump::Trimming {
     let path = tumble();
     let (candidates,given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
     let size = tool.size();
-    let trim = cad_kernel::swept::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None};
+    let trim = cad_kernel::swept::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false};
     cad_kernel::swept::dump::Trimming {bar:tool.size(),tool,path,roll,candidates,given,tol,trim}
 }
 
@@ -147,18 +147,21 @@ fn the_general_roads_candidates_are_written_and_read_back_whole() {
 }
 
 /// **A refused trim replays from its dump to the same refusal** (#942 F5's gate, fast): the cube
-/// tumbling 13° either way, refused in its trim, gives the same refusal run again from the files —
-/// every wall written with the number it is shared by, so the walls read back are shared as they
-/// were built (a wall's inverse starts from its last foot: read back apart, the refusal's points
-/// moved in their last digits). The 15° cube replayed its refusal here until #942 T1d-cube built
-/// it, the 10° cube until #1034 did (two meetings crossing at a shallow angle polished onto their
-/// crossing, `meeting::crossings`), and the 12° cube until the general road's sweep was cut in a
-/// third of the time (#1037: refused since by a point its judge reads wrong); the bench's 75° cube,
-/// below, replays one with a fan cut into runs.
+/// tumbling 12° either way, refused by its judge (a point it reads wrong), gives the same refusal,
+/// its witness to the bit, run again from the files — every wall written with the number it is
+/// shared by, so the walls read back are shared as they were built (a wall's inverse starts from
+/// its last foot: read back apart, the refusal's points moved in their last digits). The 15° cube
+/// replayed its refusal here until #942 T1d-cube built it, the 10° cube until #1034 did (two
+/// meetings crossing at a shallow angle polished onto their crossing, `meeting::crossings`), the
+/// 12° cube a meeting the trim was not given until the general road's sweep was cut in a third of
+/// the time (#1037), and the 13° cube one until a wall's fold was read as the helical rack's is
+/// (a warm foot on a fold's rail believed only on its point, a face's normal read on its own
+/// stretch: built since, 3.2434, between the 11° and the 15° cube's as each degree adds 0.116);
+/// the bench's 75° cube, below, replays one with a fan cut into runs.
 #[test]
 fn a_refused_trim_replays_from_its_dump_to_the_same_refusal() {
-    let why = replayed_alike(&cube_trimming(13.),"cube-13-dump");
-    assert!(why.contains("a meeting the trim was not given"),"{why}");
+    let why = replayed_alike(&cube_trimming(12.),"cube-12-dump");
+    assert!(why.starts_with("Wrong"),"{why}");
 }
 
 /// **The bench's tumbling cube's trim replays from its dump alike** (#942 F5's gate): the cube
@@ -1297,7 +1300,7 @@ fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
     let roll = [-60f64.to_radians(),60f64.to_radians()];
     let tol = tolerance_of(&hypoid_blank());
     let shell = bevel_shell();
-    let (candidates,_,culled) = cad_kernel::swept::general::candidates_within(&tooth,&path,roll,tol,Some(([0.;3],[23.44,34.2])))
+    let (candidates,_,culled) = cad_kernel::swept::general::candidates_within(&tooth,&path,roll,tol,Some(cad_kernel::swept::general::Within::Shell {o:[0.;3],inner:23.44,r:34.2}))
         .unwrap_or_else(|u| panic!("{u:?}"));
     assert!(culled,"the caps read as within the shell");
     assert_eq!(path.fixed_point(),Some([0.;3]),"the bevel pair's motion holds O still");

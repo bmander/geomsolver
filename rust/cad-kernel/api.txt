@@ -382,6 +382,7 @@ fn cad_kernel::Located::face_place(&self, fi: usize, p: V) -> Place
 fn cad_kernel::Located::holds_parameters(&self, fi: usize, uv: [f64; 2]) -> bool
 fn cad_kernel::Located::nearest(&self, e: u32, p: V) -> (f64, f64)
 fn cad_kernel::Located::new(b: &'a Brep, tol: f64) -> Located<'a>
+fn cad_kernel::Located::outward(&self, fi: usize, p: V) -> Option<V>
 fn cad_kernel::Located::owned(b: Brep, tol: f64) -> Located<'static>
 fn cad_kernel::Located::parameter_box(&self, fi: usize) -> [[f64; 2]; 2]
 fn cad_kernel::Located::read_surface(&self, fi: usize) -> &Surface

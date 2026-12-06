@@ -403,6 +403,34 @@ A vertex is taken onto a given curve only within `ON_CURVE` tolerances (`points_
 meeting smoothly along their shared rail, the sine of their angle nought, took a vertex 3e-3 off
 it).
 
+## A vertex farther from a meeting's box than any reach is not on it
+
+**Gate:** every arrangement's, by what it does not change; its cost the spiroid's
+(`swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`, slow).
+
+**A vertex farther from a meeting's curve's box than any reach is not on it** (#1068,
+`points_on`): read before the curve's inverse, which for a trace is a walk along it. The box is the
+curve's own (`Curve::bounds` over its domain) grown by twice the widest reach a point of two
+surfaces has (`on_meeting` at the least sine), read only for a curve whose box is exact, its poles'
+hull or its trace's points grown by its sag — a B-spline, a trace, a circle or an ellipse. A line runs
+on without end, and a sheet's cut by a plane is boxed by samples of its ruling, which miss where that
+ruling runs nearly parallel to the plane: a frustum screwed across a ring held a vertex of its cut
+0.8 below its box. The blank a plug's thirty copies are cut from holds every copy's crossings on each
+of its faces, and each copy's meeting with it inverted all of them: 11.6 s of the cut's 22.
+
+## A metered arrangement traces its meetings on every core, in order only where its budget stops it
+
+**Gate:** `kernel_error::a_metered_boolean_traces_as_an_unmetered_one_and_stops_where_it_always_does`.
+
+**The traced meetings of every two surfaces are read on every core before the pairs are laid in
+order, under a budget too** (#1068, `meetings`): each two surfaces' pairs traced in the order the
+pairs are laid, each knowing the curves its predecessors traced, from no warm start, so the
+arrangement is the same however they were shared out. Under a meter they are read so, and only where
+the meter stops them is it put back where it stood (`Meter::mark`, `restore`) and the pairs traced as
+they are laid, one after another — `util::par::map_in_order`'s rule — so a build its budget refuses
+stops where it always does. Read in order under every meter, the spiroid's plug, built through
+`sweeps::cut_from`, traced on one core: 33 s of its trim's Boolean, 9 on four.
+
 ## An edge is read against a known meeting by one rule
 
 **Gate:** `arrangement::a_rim_touching_a_wall_at_points_given_is_read_there_with_no_search`,
