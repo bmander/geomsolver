@@ -188,9 +188,9 @@ fn the_nearest_face_and_edge_read_by_their_boxes_are_the_scans() {
             .unwrap_or_else(|why| panic!("{name}: {why}"));
         let (b, _, _) = body.brep();
         let (lo, hi) = b.bounds();
-        let n = b.faces.len();
+        let n = b.faces().len();
         let all: Vec<usize> = (0..n).collect();
-        let edges: Vec<u32> = (0..b.edges.len() as u32).collect();
+        let edges: Vec<u32> = (0..b.edges().len() as u32).collect();
         // the groups a field asks of: every face, every third, and each face with its neighbours
         let mut groups: Vec<Vec<usize>> = vec![all.clone(), all.iter().copied().step_by(3).collect()];
         groups.extend((0..n).map(|fi| {

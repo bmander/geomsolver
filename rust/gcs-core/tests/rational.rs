@@ -91,8 +91,8 @@ fn cylinder_json(r: f64,h: f64) -> String {
 fn a_cylinder_read_with_a_rational_side_is_its_closed_form() {
     let (r,h) = (1.5,4.);
     let b = gcs_core::brep::json::read(&cylinder_json(r,h)).unwrap();
-    assert!(b.faces.iter().any(|f| matches!(&f.surface,gcs_core::brep::geom::Surface::BSpline(_,n) if n.is_rational())));
-    assert!(b.edges.iter().all(|e| e.tol < 1e-12),"{:?}",b.edges.iter().map(|e| e.tol).collect::<Vec<_>>());
+    assert!(b.faces().iter().any(|f| matches!(&f.surface,gcs_core::brep::geom::Surface::BSpline(_,n) if n.is_rational())));
+    assert!(b.edges().iter().all(|e| e.tol() < 1e-12),"{:?}",b.edges().iter().map(|e| e.tol()).collect::<Vec<_>>());
     holds("cylinder",&b,PI*r*r*h);
     // a weight of zero is refused where it is read
     let bad = cylinder_json(r,h).replacen("\"weights\":[1.0,","\"weights\":[0.0,",1);

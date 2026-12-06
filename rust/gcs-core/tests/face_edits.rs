@@ -40,8 +40,8 @@ fn a_holes_wall_deleted_closes_the_block() {
         part := solid({ p | p in block.near.side; p in block.far.side; p in block.south.side\n\
         p in block.east.side; p in block.north.side; p in block.west.side })\n");
     let x = bounded(&e, "part");
-    assert_eq!(x.brep.faces.len(), 6);
-    assert!(x.brep.faces.iter().all(|f| matches!(f.surface, Surface::Plane(_))));
+    assert_eq!(x.brep.faces().len(), 6);
+    assert!(x.brep.faces().iter().all(|f| matches!(f.surface, Surface::Plane(_))));
     close("volume", volume(&x.brep), 2000.0);
     close("area", crate::brep::total_area(&x.brep), 1000.0);
 }
@@ -86,7 +86,7 @@ fn a_frustums_rim_round_deleted_is_the_frustum() {
         frustum.top round(r: 1mm) frustum.side\n\
         part := solid({ p | p in frustum.base.side; p in frustum.side.side; p in frustum.top.side })\n");
     let x = bounded(&e, "part");
-    assert!(x.brep.faces.iter().any(|f| matches!(f.surface, Surface::Cone(..))));
+    assert!(x.brep.faces().iter().any(|f| matches!(f.surface, Surface::Cone(..))));
     close("volume", volume(&x.brep), PI * 6.0 * (36.0 + 18.0 + 9.0) / 3.0);
 }
 
@@ -110,7 +110,7 @@ fn a_union_of_face_sides_is_their_regions_together() {
         q in block.riser.side; q in block.north.side; q in block.west.side }\n\
         part := solid({ p | p in foot or p in upright })\n");
     let x = bounded(&e, "part");
-    assert!(x.brep.faces.iter().all(|f| matches!(f.surface, Surface::Plane(_))));
+    assert!(x.brep.faces().iter().all(|f| matches!(f.surface, Surface::Plane(_))));
     close("volume", volume(&x.brep), (20.0 * 5.0 + 5.0 * 10.0) * 8.0);
 }
 

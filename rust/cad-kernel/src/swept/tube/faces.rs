@@ -29,7 +29,7 @@ use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::BSpline;
 use crate::swept::closed::Unbuilt;
 use crate::swept::depth::{Cover,Reading};
-use crate::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve,VertexId};
 use crate::util::fmath::{Det,HALF_READ};
 use crate::util::space::{distance,dot,sub};
 use crate::zero_set::Field;
@@ -1874,7 +1874,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
             (Surface::Torus(frame,tube.radius,tube.r),Box::new(|p: P| p))
         }
     };
-    let mut out = Brep::default();
+    let mut out = Brep::editor();
     let mut rings: Vec<Vec<Coedge>> = Vec::new();
     // (the outer loop's first point: on an end pose a hole begins within half a turn of `ψ` of it)
     let mut start: Option<P> = None;
@@ -1882,7 +1882,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
     let mut uses = Vec::new();
     // (an end pose's pcurves each moved by whole turns of `ψ` to start where the last ended)
     let mut last: Option<P> = start;
-    let mut first: Option<u32> = None;
+    let mut first: Option<VertexId> = None;
     for (j,&(e,fwd)) in l.iter().enumerate() {
         let (i,u,ref placed) = lines[e];
         let arc = &arcs[i];
@@ -1904,11 +1904,11 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
         last = Some([end[0],end[1]]);
         let [v0,v1] = arc.v;
         let (vs,ve) = if fwd { (v0,v1) } else { (v1,v0) };
-        let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { (out.vertices.len()-1) as u32 };
+        let start_v = if j == 0 { let id = out.vertex(vertices[vs].x); first = Some(id); id } else { VertexId::new(out.vertices().len()-1) };
         let end_v = if j+1 == l.len() { first.expect("a first vertex") } else { out.vertex(vertices[ve].x) };
         let ends = if fwd { [start_v,end_v] } else { [end_v,start_v] };
-        out.edges.push(Edge {curve:EdgeCurve::Curve((**curve).clone()),t:[0.,1.],v:ends,tol:0.});
-        uses.push(Coedge {edge:(out.edges.len()-1) as u32,reversed:!fwd,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pcurve))))});
+        let eid = out.edge(EdgeCurve::Curve((**curve).clone()),[0.,1.],ends);
+        uses.push(Coedge {edge:eid,reversed:!fwd,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(pcurve))))});
     }
     // (the outer loop counter-clockwise in the surface's own parameters, a hole clockwise: its
     // pcurves' polygon's area says which way round it turns — an end pose's band may run down `ψ`)
@@ -1921,8 +1921,8 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
     if (area < 0.) == (n == 0) { uses = crate::topo::reverse_loop(uses) }
     rings.push(uses);
     }
-    out.faces.push(Face {surface,reversed:false,loops:rings,name:format!("{chart:?}")});
-    Ok(out)
+    out.face(Face {surface,reversed:false,loops:rings,name:format!("{chart:?}").into()});
+    Ok(out.finish())
 }
 
 /// The most points a graded net is read at along either way (structural, as `fit_net`'s caps).
@@ -2042,9 +2042,9 @@ pub fn held(tube: &Tube,built: &Brep,tol: f64) -> Result<(),Unbuilt> {
         }
         best
     };
-    let points: Vec<(usize,V)> = (0..built.faces.len()).flat_map(|fi| {
+    let points: Vec<(usize,V)> = (0..built.faces().len()).flat_map(|fi| {
         let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
-        let f = &built.faces[fi];
+        let f = &built.faces()[fi];
         (1..5).flat_map(move |i| (1..5).map(move |j| [u0+(u1-u0)*(i as f64-0.5)/4.,v0+(v1-v0)*(j as f64-0.5)/4.]))
             .map(move |uv| (fi,f.surface.point(uv)))
     }).collect();

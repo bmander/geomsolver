@@ -589,7 +589,7 @@ volume(30000 * 1cm^3) immersed
     assert_eq!(faces, ["bottom", "port", "starboard", "deck", "bow", "stern"]);
     let x = sk.exact_preimage(hull).expect("the hull is built exactly");
     let b = &x.brep;
-    let bottom = b.faces.iter().filter(|f| f.name.ends_with("bottom"))
+    let bottom = b.faces().iter().filter(|f| f.name.joined().ends_with("bottom"))
         .map(|f| gcs_core::brep::props::area(b, f)).sum::<f64>() / (x.mm * x.mm);
     let volume = gcs_core::brep::props::volume(b) / x.mm.powi(3);
     close(volume, 300.0 * bottom + 300.0 * 40.0 * 1000.0, 1e-6, "the hull's volume");

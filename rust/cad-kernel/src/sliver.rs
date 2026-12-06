@@ -3,7 +3,7 @@
 //! the Booleans could not make the two one (`flush`), and what an export says beside its file.
 use super::boolean::overlap;
 use super::geom::{hull,Box3,V};
-use super::topo::{Brep,EdgeCurve,Face};
+use super::topo::{Brep,EdgeCurve,EdgeId,Face,VertexId};
 use crate::util::space::{add,dot,norm,polyline_length,scale,sub};
 
 /// What of a B-rep is thinner than a bar (`slivers`).
@@ -39,9 +39,9 @@ const ROUND_RATIO: f64 = 16.;
 /// face where it can), and what the B-rep holds wherever it stands, whether or not a writer's
 /// arithmetic can tell its sides apart. A pole (a degenerate edge) is no sliver.
 pub fn slivers(b: &Brep,bar: f64) -> Vec<Sliver> {
-    let lines: Vec<Vec<V>> = crate::util::par::indices(b.edges.len(),|e| polyline(&b.edges[e],&b.vertices));
+    let lines: Vec<Vec<V>> = crate::util::par::indices(b.edges().len(),|e| polyline(&b.edges()[e],b.vertices()));
     // the faces using each edge
-    let users: Vec<Vec<usize>> = b.uses().into_iter().map(|u| { let mut f: Vec<usize> = u.into_iter().map(|x| x.0).collect(); f.dedup(); f }).collect();
+    let users: Vec<Vec<usize>> = b.uses().iter().map(|u| { let mut f: Vec<usize> = u.iter().map(|x| x.face.index()).collect(); f.dedup(); f }).collect();
     // the faces using any of `edges`, but `but`
     let around = |edges: &mut dyn Iterator<Item=usize>,but: &[usize]| -> Vec<usize> {
         let mut out: Vec<usize> = edges.flat_map(|e| users[e].iter().copied()).filter(|f| !but.contains(f)).collect();
@@ -49,19 +49,19 @@ pub fn slivers(b: &Brep,bar: f64) -> Vec<Sliver> {
         out.dedup();
         out
     };
-    let thin: Vec<Option<(f64,V,[u32;2])>> = crate::util::par::indices(b.faces.len(),|fi| thinnest(b,&b.faces[fi],&lines,bar));
+    let thin: Vec<Option<(f64,V,[EdgeId;2])>> = crate::util::par::indices(b.faces().len(),|fi| thinnest(b,&b.faces()[fi],&lines,bar));
     let mut out: Vec<Sliver> = Vec::new();
     for (fi,x) in thin.iter().enumerate() {
         let &Some((across,at,edges)) = x else { continue };
         // beside it where it is thin: the faces across the two edges it is thin between
-        out.push(Sliver {thin:Thin::Face(fi),size:across,at,of:vec![fi],beside:around(&mut edges.iter().map(|&e| e as usize),&[fi])});
+        out.push(Sliver {thin:Thin::Face(fi),size:across,at,of:vec![fi],beside:around(&mut edges.iter().map(|&e| e.index()),&[fi])});
     }
-    for (ei,e) in b.edges.iter().enumerate() {
+    for (ei,e) in b.edges().iter().enumerate() {
         if matches!(e.curve,EdgeCurve::Degenerate) || users[ei].is_empty() || users[ei].iter().any(|&fi| thin[fi].is_some()) { continue }
         let long = polyline_length(&lines[ei]);
         if long >= bar { continue }
-        let at = e.point(0.5*(e.t[0]+e.t[1]),&b.vertices);
-        let edges: Vec<usize> = users[ei].iter().flat_map(|&fi| b.faces[fi].loops.iter().flatten().map(|c| c.edge as usize)).collect();
+        let at = e.point(0.5*(e.t[0]+e.t[1]),b.vertices());
+        let edges: Vec<usize> = users[ei].iter().flat_map(|&fi| b.faces()[fi].loops.iter().flatten().map(|c| c.edge.index())).collect();
         out.push(Sliver {thin:Thin::Edge(ei),size:long,at,of:users[ei].clone(),beside:around(&mut edges.into_iter(),&users[ei])});
     }
     // faces first, each kind the thinnest first
@@ -78,20 +78,20 @@ pub fn slivers(b: &Brep,bar: f64) -> Vec<Sliver> {
 /// farthest apart along the boundary (a strip's middle). Each edge is read as its polyline
 /// (`lines`), a point of one against the chords of another, two uses' boxes first and then each
 /// run of `CHUNK` chords'. `None` where it is nowhere so thin.
-fn thinnest(b: &Brep,f: &Face,lines: &[Vec<V>],bar: f64) -> Option<(f64,V,[u32;2])> {
+fn thinnest(b: &Brep,f: &Face,lines: &[Vec<V>],bar: f64) -> Option<(f64,V,[EdgeId;2])> {
     /// A use of an edge along its loop: its loop, its edge and that edge's ends, its points in the
     /// loop's order, how far along the loop each stands, its box and the box of each run of
     /// `CHUNK` chords.
-    struct Run { lp: usize,edge: u32,ends: [u32;2],pts: Vec<V>,at: Vec<f64>,bx: Box3,chunks: Vec<Box3> }
+    struct Run { lp: usize,edge: EdgeId,ends: [VertexId;2],pts: Vec<V>,at: Vec<f64>,bx: Box3,chunks: Vec<Box3> }
     const CHUNK: usize = 16;
     let mut runs: Vec<Run> = Vec::new();
     let mut perimeters: Vec<f64> = Vec::new();
     for (lp,l) in f.loops.iter().enumerate() {
         let mut s = 0.;
         for c in l {
-            let e = &b.edges[c.edge as usize];
+            let e = &b.edges()[c.edge.index()];
             if matches!(e.curve,EdgeCurve::Degenerate) { continue }
-            let mut pts = lines[c.edge as usize].clone();
+            let mut pts = lines[c.edge.index()].clone();
             if c.reversed { pts.reverse(); }
             let mut at = vec![s];
             for w in pts.windows(2) { s += norm(sub(w[1],w[0])); at.push(s); }
@@ -102,7 +102,7 @@ fn thinnest(b: &Brep,f: &Face,lines: &[Vec<V>],bar: f64) -> Option<(f64,V,[u32;2
     }
     // the thinnest, and of those as thin, the farthest apart along the boundary: the middle of a
     // strip, not its end
-    let mut best: Option<(f64,f64,V,[u32;2])> = None;
+    let mut best: Option<(f64,f64,V,[EdgeId;2])> = None;
     for a in &runs {
         for r in runs.iter().filter(|r| !r.ends.iter().any(|v| a.ends.contains(v)) && overlap(&a.bx,&r.bx,bar)) {
             for (i,&p) in a.pts.iter().enumerate() {
@@ -139,7 +139,7 @@ fn to_chord(p: V,a: V,b: V) -> (f64,f64) {
 /// An edge as a polyline, its chords between its curve's breaks, each stretch cut in sixteen (one
 /// chord a stretch where the curve has many: a traced one's points); a pole, its one point.
 fn polyline(e: &super::topo::Edge,vertices: &[super::topo::Vertex]) -> Vec<V> {
-    let EdgeCurve::Curve(c) = &e.curve else { return vec![vertices[e.v[0] as usize].p] };
+    let EdgeCurve::Curve(c) = &e.curve else { return vec![vertices[e.v[0].index()].p] };
     let mut at = vec![e.t[0]];
     at.extend(c.breaks(e.t).into_iter().filter(|&t| t > e.t[0] && t < e.t[1]));
     at.push(e.t[1]);

@@ -66,7 +66,7 @@ fn a_thread_on_a_cone_is_built_exactly() {
     let thread = spiroid_worm(s0,s1,false);
     let tol = cad_kernel::geom::tolerance(thread.size());
     thread.check(tol).unwrap();
-    assert_eq!(thread.faces.len(),19*4+2);
+    assert_eq!(thread.faces().len(),19*4+2);
     let (xa,xb) = (FRAC_PI_2+2.5*t20,FRAC_PI_2-2.5*t20);
     let section = [(3.5-xa*t5,-xa),(8.5-xb*t5,-xb),(8.5+xb*t5,xb),(3.5+xa*t5,xa)];
     let (mut a,mut moment) = (0.,0.);
@@ -80,11 +80,11 @@ fn a_thread_on_a_cone_is_built_exactly() {
     let exact = a*(centroid*(s1-s0)+t5*(s1*s1-s0*s0)/2.);
     let v = cad_kernel::props::volume(&thread);
     assert!((v/exact-1.).abs() <= 1e-13,"the thread's volume {v} against {exact}");
-    for e in &thread.edges {
+    for e in thread.edges() {
         let EdgeCurve::Curve(c) = &e.curve else { panic!("a degenerate edge") };
         assert!(matches!(c,Curve::Line {..} | Curve::Trochoid(_)),"an edge a {}",c.kind());
     }
-    let kinds: Vec<&str> = thread.faces.iter().map(|f| f.surface.kind()).collect();
+    let kinds: Vec<&str> = thread.faces().iter().map(|f| f.surface.kind()).collect();
     assert_eq!(kinds.iter().filter(|&&k| k == "cone").count(),38,"{kinds:?}");
     assert_eq!(kinds.iter().filter(|&&k| k == "blend").count(),38,"{kinds:?}");
     let cut = spiroid_worm(s0,s1,true);

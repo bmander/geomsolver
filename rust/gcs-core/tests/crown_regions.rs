@@ -168,7 +168,7 @@ fn the_crown_tooth_region_is_its_closed_form() {
     let (rounded, ex) = volume("tool");
     let want = trapezoid - round_takes(false, 0.3) - round_takes(true, 0.3);
     assert!((rounded - want).abs() <= 1e-9 * want, "{rounded} against {want}");
-    let count = |f: fn(&Surface) -> bool| ex.brep.faces.iter().filter(|x| f(&x.surface)).count();
+    let count = |f: fn(&Surface) -> bool| ex.brep.faces().iter().filter(|x| f(&x.surface)).count();
     assert_eq!(count(|s| matches!(s, Surface::Cone(..))), 2);
     assert_eq!(count(|s| matches!(s, Surface::Plane(..))), 2);
     assert_eq!(count(|s| matches!(s, Surface::Torus(..))), 2);

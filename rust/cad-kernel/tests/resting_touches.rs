@@ -126,7 +126,7 @@ fn a_rod_resting_on_a_saddle_crosses_through_its_touch() {
 #[test]
 fn a_ball_clear_of_a_cylinder_or_a_torus_meets_it_in_no_curve() {
     use cad_kernel::ssi::{intersect,Ssi};
-    let side = |b: &Brep,kind: &str| b.faces.iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
+    let side = |b: &Brep,kind: &str| b.faces().iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
     let ball = |c: V,r: f64| side(&sphere(c,unit([0.3,0.2,1.]),r).unwrap(),"sphere");
     let tube = side(&rod([0.;3],[0.,0.,1.],5.,10.),"cylinder");
     let ring = side(&torus([0.;3],[0.,0.,1.],20.,5.).unwrap(),"torus");
@@ -162,9 +162,9 @@ fn a_ring_resting_aslant_on_a_plane_meets_it_in_no_curve() {
     // sunk a hundredth they cross; and all but level, the two stand within the tolerance round
     // an arc of the ring, a touch along a curve, never no curve
     use cad_kernel::ssi::{intersect,Ssi};
-    let side = |b: &Brep,kind: &str| b.faces.iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
+    let side = |b: &Brep,kind: &str| b.faces().iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
     // the plate's top, the plane z = 0
-    let top = block([-12.,-12.,-2.],[12.,12.,0.]).unwrap().faces.iter().map(|f| f.surface.clone())
+    let top = block([-12.,-12.,-2.],[12.,12.,0.]).unwrap().faces().iter().map(|f| f.surface.clone())
         .find(|s| s.kind() == "plane" && s.implicit([3.,4.,0.]).abs() <= 1e-12).unwrap();
     for lean in [15.,30.,60.] {
         for up in [true,false] {
@@ -207,7 +207,7 @@ fn a_ball_a_hair_off_a_tubes_axis_is_never_read_as_meeting_it_in_no_curve() {
     // their distance does not read as a point (before: no curve, the centre being off the axis by
     // more than the tolerance); a millimetre off, the touch is a point, and the meeting none
     use cad_kernel::ssi::{intersect,Ssi};
-    let side = |b: &Brep,kind: &str| b.faces.iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
+    let side = |b: &Brep,kind: &str| b.faces().iter().find(|f| f.surface.kind() == kind).unwrap().surface.clone();
     let tube = side(&rod([0.;3],[0.,0.,1.],5.,10.),"cylinder");
     for (e,point) in [(2.*TOL,false),(10.*TOL,false),(1.,true)] {
         let ball = side(&sphere([e,0.,0.],[0.,0.,1.],5.-e).unwrap(),"sphere");

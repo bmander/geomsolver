@@ -43,7 +43,7 @@ use crate::util::fmath::Det;
 use crate::util::fmath::{HALF_READ,THIRD_READ};
 use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::{BSpline,Net};
-use crate::topo::{Brep,Coedge,Edge,EdgeCurve,Face,Pcurve};
+use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve,VertexId};
 use crate::trajectory::Trajectory;
 use crate::util::space::{dot,sub};
 use super::closed::Unbuilt;
@@ -963,7 +963,7 @@ impl Stand<'_> {
     /// it, and the mesher found the half's boundary passing through its own points.)
     fn end_surface(&self,k: usize,e: u8) -> Result<Surface,Unbuilt> {
         let pose = self.path.pose(self.roll[e as usize])?;
-        let s = self.tool.faces[self.slabs[k].face].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
+        let s = self.tool.faces()[self.slabs[k].face].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
         let [lo,hi] = self.domain(Sheet::End(e));
         let (sn,cs) = (0.5*(lo+hi)+PI).dsin_cos();
         let away = crate::util::space::add(crate::util::space::scale(self.plane.u,cs),crate::util::space::scale(self.plane.v,sn));
@@ -1128,7 +1128,7 @@ impl Stand<'_> {
             if !fwd { own.reverse() }
             segments.extend(own.into_iter().map(|(c,pc,x,y)| (c,pc,x,y,fwd)));
         }
-        let mut b = Brep::default();
+        let mut b = Brep::editor();
         let n = segments.len();
         // the loop's places, in order, each unwrapped against the last on an end's periodic surface
         let mut places: Vec<[f64;2]> = Vec::with_capacity(n+1);
@@ -1150,7 +1150,7 @@ impl Stand<'_> {
         }
         let mut uses = Vec::with_capacity(n);
         for (j,(curve,own,_,_,fwd)) in segments.into_iter().enumerate() {
-            let (v0,v1) = (j as u32,((j+1)%n) as u32);
+            let (v0,v1) = (VertexId::new(j),VertexId::new((j+1)%n));
             let (u0,u1) = (places[j],places[j+1]);
             let (ends,pc) = if fwd { ([v0,v1],Pcurve::Inverse {a:u0,b:u1}) } else { ([v1,v0],Pcurve::Inverse {a:u1,b:u0}) };
             // (on a side's net its place is known: a double curve's own, any other edge straight
@@ -1160,15 +1160,15 @@ impl Stand<'_> {
                 (Sheet::Side(_),None) => match pc { Pcurve::Inverse {a,b} => Pcurve::Line {a,b},other => other },
                 (Sheet::End(_),_) => pc,
             };
-            b.edges.push(Edge {curve:EdgeCurve::Curve((*curve).clone()),t:[0.,1.],v:ends,tol:0.});
-            uses.push(Coedge {edge:j as u32,reversed:!fwd,pcurve:pc});
+            let edge = b.edge(EdgeCurve::Curve((*curve).clone()),[0.,1.],ends);
+            uses.push(Coedge {edge,reversed:!fwd,pcurve:pc});
         }
         // a loop counter-clockwise in the surface's own parameters
         // (the places' polygon's area says which way round the loop turns in them)
         let area: f64 = (0..n).map(|j| { let (p,q) = (places[j],places[j+1]); p[0]*q[1]-p[1]*q[0] }).sum();
         if area < 0. { uses = crate::topo::reverse_loop(uses) }
-        b.faces.push(Face {surface,reversed:false,loops:vec![uses],name:format!("{sheet:?}")});
-        Ok(b)
+        b.face(Face {surface,reversed:false,loops:vec![uses],name:format!("{sheet:?}").into()});
+        Ok(b.finish())
     }
 }
 
@@ -1184,7 +1184,7 @@ impl Stand<'_> {
         let region = self.region(rho)?;
         let rings = self.rings(&region,rho)?;
         let fit = FIT*self.tol;
-        let mut b = Brep::default();
+        let mut b = Brep::editor();
         let mut loops = Vec::new();
         for (l,holes) in region.nesting(8) {
             for r in std::iter::once(l).chain(holes) {
@@ -1216,23 +1216,23 @@ impl Stand<'_> {
                     vec![(runs[0].sheet,[p0,m]),(runs[0].sheet,[m,p1])]
                 } else { runs.iter().map(|r| (r.sheet,r.p)).collect() };
                 let mut uses = Vec::new();
-                let first = b.vertices.len() as u32;
+                let first = VertexId::new(b.vertices().len());
                 let m = pieces.len();
                 for (i,&(sheet,[p0,p1])) in pieces.iter().enumerate() {
-                    let v0 = if i == 0 { b.vertex(self.point(k,sheet,p0,s)) } else { (b.vertices.len()-1) as u32 };
+                    let v0 = if i == 0 { b.vertex(self.point(k,sheet,p0,s)) } else { VertexId::new(b.vertices().len()-1) };
                     let v1 = if i+1 == m { first } else { b.vertex(self.point(k,sheet,p1,s)) };
                     let curve = fitted_curve(&|f| self.point(k,sheet,p0+(p1-p0)*f,s),fit)?;
                     let (a,z) = (self.plane.page(curve.point(0.)),self.plane.page(curve.point(1.)));
-                    b.edges.push(Edge {curve:EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))),t:[0.,1.],v:[v0,v1],tol:0.});
-                    uses.push(Coedge {edge:(b.edges.len()-1) as u32,reversed:false,pcurve:Pcurve::Inverse {a,b:z}});
+                    let edge = b.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(curve))),[0.,1.],[v0,v1]);
+                    uses.push(Coedge {edge,reversed:false,pcurve:Pcurve::Inverse {a,b:z}});
                 }
                 loops.push(uses);
             }
         }
         let o = self.plane.world([0.,0.],h);
         let frame = Frame {o,x:self.plane.u,y:self.plane.v,z:self.plane.n};
-        b.faces.push(Face {surface:Surface::Plane(frame),reversed:false,loops,name:"cap".into()});
-        Ok(b)
+        b.face(Face {surface:Surface::Plane(frame),reversed:false,loops,name:"cap".into()});
+        Ok(b.finish())
     }
 
     /// **The closed solid**: each slab's faces and each flat end's, sewn.
@@ -1253,11 +1253,11 @@ impl Stand<'_> {
         if debug() {
             eprintln!("upright: {} faces to sew",pieces.len());
             for (fi,p) in pieces.iter().enumerate() {
-                let f = &p.faces[0];
-                for (ei,e) in p.edges.iter().enumerate() {
+                let f = &p.faces()[0];
+                for (ei,e) in p.edges().iter().enumerate() {
                     let mut worst: (f64,V) = (0.,[0.;3]);
                     for j in 0..=32 {
-                        let x = e.point(j as f64/32.,&p.vertices);
+                        let x = e.point(j as f64/32.,p.vertices());
                         let d = crate::util::space::distance(f.surface.point(f.surface.inverse(x)),x);
                         if d > worst.0 { worst = (d,x) }
                     }

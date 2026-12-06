@@ -61,9 +61,9 @@ fn face_bar(slack: f64,area: f64) -> f64 { 1.*slack+1e-6*area.abs()+1e-9 }
 /// size, the diagonal of the box of their vertices and edges: each solid's flux taken about the
 /// box's centre, and again moved by the size along each axis.
 fn closure(solids: &[&Brep]) -> ([f64; 3],f64) {
-    let pts: Vec<[f64; 3]> = solids.iter().flat_map(|b| b.vertices.iter().map(|v| v.p).chain(b.edges.iter()
+    let pts: Vec<[f64; 3]> = solids.iter().flat_map(|b| b.vertices().iter().map(|v| v.p).chain(b.edges().iter()
         .filter(|e| !matches!(e.curve,EdgeCurve::Degenerate))
-        .flat_map(move |e| (0..=8).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,&b.vertices))))).collect();
+        .flat_map(move |e| (0..=8).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,b.vertices()))))).collect();
     if pts.is_empty() { return ([0.; 3],0.) }
     let lo: [f64; 3] = std::array::from_fn(|k| pts.iter().map(|p| p[k]).fold(f64::INFINITY,f64::min));
     let hi: [f64; 3] = std::array::from_fn(|k| pts.iter().map(|p| p[k]).fold(f64::NEG_INFINITY,f64::max));
@@ -76,9 +76,9 @@ fn closure(solids: &[&Brep]) -> ([f64; 3],f64) {
 
 /// An edge's length, by the chord of 32 pieces of its parameter (a degenerate edge's 0).
 fn length(b: &Brep,e: usize) -> f64 {
-    let edge = &b.edges[e];
+    let edge = &b.edges()[e];
     if matches!(edge.curve,EdgeCurve::Degenerate) { return 0. }
-    let at = |k: usize| edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/32.,&b.vertices);
+    let at = |k: usize| edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/32.,b.vertices());
     (0..32).map(|k| { let (p,q) = (at(k),at(k+1)); ((p[0]-q[0]).powi(2)+(p[1]-q[1]).powi(2)+(p[2]-q[2]).powi(2)).sqrt() }).sum()
 }
 
@@ -190,16 +190,16 @@ fn main() {
             Ok(solids) => {
                 // the file's measures are its solids' together, as the reference's are
                 let v: f64 = solids.iter().map(|g| volume(&g.brep)).sum();
-                let a: f64 = solids.iter().map(|g| g.brep.faces.iter().map(|f| area(&g.brep,f)).sum::<f64>()).sum();
+                let a: f64 = solids.iter().map(|g| g.brep.faces().iter().map(|f| area(&g.brep,f)).sum::<f64>()).sum();
                 // what the file determines of its totals (step_corpus::determined): the area to its
                 // faces' own bars summed; the volume to its closure over its size, measured where the
                 // volume is outside its row's bar (or with --moved)
                 let fb: f64 = solids.iter().map(|g| {
                     let b = &g.brep;
                     let u = g.context.uncertainty.unwrap_or(0.);
-                    let lengths: Vec<f64> = (0..b.edges.len()).map(|e| length(b,e)).collect();
-                    b.faces.iter().map(|f| face_bar(f.loops.iter().flatten().map(|c| b.edges[c.edge as usize].tol.max(u)
-                        *lengths[c.edge as usize]).sum(),area(b,f))).sum::<f64>()
+                    let lengths: Vec<f64> = (0..b.edges().len()).map(|e| length(b,e)).collect();
+                    b.faces().iter().map(|f| face_bar(f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol().max(u)
+                        *lengths[c.edge.index()]).sum(),area(b,f))).sum::<f64>()
                 }).sum();
                 let outside = row.map_or(false,|r| !((v-r.volume).abs()/r.volume.abs() <= r.bar_volume));
                 if outside || moved.is_some() {
@@ -223,17 +223,17 @@ fn main() {
                 }
                 for (i,g) in solids.iter().enumerate() {
                     let b = &g.brep;
-                    let ga: f64 = b.faces.iter().map(|f| area(b,f)).sum();
+                    let ga: f64 = b.faces().iter().map(|f| area(b,f)).sum();
                     let last = i+1 == solids.len();
-                    println!("{path}\tread\t#{}\tfaces {}\tedges {}\tvertices {}\tvolume {:.9e}\tarea {:.9e}\t{:.2?}{}",g.entity,b.faces.len(),
-                        b.edges.len(),b.vertices.len(),volume(b),ga,clock.elapsed(),if last { beside(Some((v,a))) } else { String::new() });
+                    println!("{path}\tread\t#{}\tfaces {}\tedges {}\tvertices {}\tvolume {:.9e}\tarea {:.9e}\t{:.2?}{}",g.entity,b.faces().len(),
+                        b.edges().len(),b.vertices().len(),volume(b),ga,clock.elapsed(),if last { beside(Some((v,a))) } else { String::new() });
                     if faces {
-                        let lengths: Vec<f64> = (0..b.edges.len()).map(|e| length(b,e)).collect();
-                        for (k,f) in b.faces.iter().enumerate() {
+                        let lengths: Vec<f64> = (0..b.edges().len()).map(|e| length(b,e)).collect();
+                        for (k,f) in b.faces().iter().enumerate() {
                             let e = g.faces.get(k).copied().unwrap_or(0);
                             let a = area(b,f);
                             let u = g.context.uncertainty.unwrap_or(0.);
-                            let slack: f64 = f.loops.iter().flatten().map(|c| b.edges[c.edge as usize].tol.max(u)*lengths[c.edge as usize]).sum();
+                            let slack: f64 = f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol().max(u)*lengths[c.edge.index()]).sum();
                             let mut line = format!("  {k}\t#{e}\t{}\t{}\t{a:.12e}",f.surface.kind(),if f.reversed { "reversed" } else { "forward" });
                             if let Some((occt,mass,quad)) = &refs {
                                 let bar = face_bar(slack,a);

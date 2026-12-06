@@ -260,7 +260,7 @@ pub(crate) fn revolved_volume(tool: &Brep) -> f64 {
 /// `∫ area(z) dz` over the heights the `parts`' vertices stand at, by Simpson's rule on `n` steps
 /// between each two (the slices' combinatorics, so `area`'s kinks, change only there).
 fn between_vertices(parts: &[&Brep],n: usize,area: &dyn Fn(f64) -> f64) -> f64 {
-    let mut heights: Vec<f64> = parts.iter().flat_map(|t| t.vertices.iter().map(|v| v.p[2])).collect();
+    let mut heights: Vec<f64> = parts.iter().flat_map(|t| t.vertices().iter().map(|v| v.p[2])).collect();
     heights.sort_by(f64::total_cmp);
     heights.dedup_by(|a,b| (*a-*b).abs() < 1e-12);
     heights.windows(2).map(|w| simpson(w[0],w[1],n,|z| area(z.clamp(w[0]+1e-12,w[1]-1e-12)))).sum()
@@ -348,8 +348,8 @@ fn turned_volume(parts: &[&Brep],angle: f64,n: usize,pieces: usize) -> f64 {
 
 /// `tool`'s slice at height `z`, a convex ring counter-clockwise.
 fn slice(tool: &Brep,z: f64) -> Option<Vec<[f64;2]>> {
-    let pts: Vec<[f64;2]> = tool.edges.iter().filter_map(|e| {
-        let (p,q) = (e.point(e.t[0],&tool.vertices),e.point(e.t[1],&tool.vertices));
+    let pts: Vec<[f64;2]> = tool.edges().iter().filter_map(|e| {
+        let (p,q) = (e.point(e.t[0],tool.vertices()),e.point(e.t[1],tool.vertices()));
         if (p[2]-z)*(q[2]-z) > 0. || p[2] == q[2] { return None }
         let t = (z-p[2])/(q[2]-p[2]);
         Some([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])

@@ -416,7 +416,7 @@ fn kernel_bar(a: f64, b: f64) -> gcs_core::brep::topo::Brep {
     let edges = (0..4).map(|k| ProfileEdge::Line { a: p[k], b: p[(k + 1) % 4] }).collect();
     let foot = Profile { origin: p[0], normal: [0.0, 0.0, 1.0], loops: vec![edges], names: Vec::new() };
     let sharp = drafted(&foot, 0.0, 40.0, 2f64.to_radians()).unwrap();
-    let all: Vec<usize> = (0..sharp.edges.len()).collect();
+    let all: Vec<usize> = (0..sharp.edges().len()).collect();
     gcs_core::brep::rounds::rounded(&sharp, &all, 8.0, gcs_core::brep::geom::tolerance(sharp.size())).unwrap()
 }
 
@@ -443,7 +443,7 @@ fn a_ball_between_drafted_walls_rolls_on_into_their_rounds() {
     let mut fills = Vec::new();
     for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
         let piece = gcs_core::brep::fillet::roll(&cross, [sx * c, sy * c, 20.0], r, tol).unwrap().piece;
-        let canals: Vec<_> = piece.faces.iter().filter(|f| f.surface.kind() == "bspline").collect();
+        let canals: Vec<_> = piece.faces().iter().filter(|f| f.surface.kind() == "bspline").collect();
         assert_eq!(canals.len(), 1, "{:?}", kinds(&piece));
         let off = off_the_fill(&canals, &cores, r);
         assert!(off < 1e-7, "the canal stands {off:.2e} off the fill");
@@ -470,7 +470,7 @@ fn a_ball_between_drafted_walls_rolls_on_into_their_rounds() {
 fn a_drafted_crosss_inside_corners_run_on_into_its_rounds() {
     let r = 8.0;
     let part = exported(&solved(CROSS), "part");
-    let canals: Vec<_> = part.faces.iter().filter(|f| f.surface.kind() == "bspline").collect();
+    let canals: Vec<_> = part.faces().iter().filter(|f| f.surface.kind() == "bspline").collect();
     assert_eq!(canals.len(), 12, "{:?}", kinds(&part));
     let off = off_the_fill(&canals, &[core(60.0, 20.0, r), core(20.0, 60.0, r)], r);
     assert!(off < 1e-7, "a canal stands {off:.2e} off the fill");

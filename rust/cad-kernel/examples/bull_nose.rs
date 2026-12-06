@@ -18,17 +18,17 @@ fn main() {
         eprintln!("pole {pole} moved to {:?}",control[pole]);
     }
     let (stock,tool,path,roll,bar,tol) = case(control);
-    eprintln!("tool faces {:?}, tol {tol:e}",tool.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
+    eprintln!("tool faces {:?}, tol {tol:e}",tool.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
     let clock = std::time::Instant::now();
     match cad_kernel::graph::cut_from(&stock,&tool,&path,roll,bar,tol) {
         Ok(b) => {
             let built = clock.elapsed();
-            let kinds: Vec<&str> = b.faces.iter().map(|f| f.surface.kind()).collect();
+            let kinds: Vec<&str> = b.faces().iter().map(|f| f.surface.kind()).collect();
             println!("built in {built:?}: volume {:.9}, check {:?}, faces {kinds:?}",
                 cad_kernel::props::volume(&b),b.check(tol).err());
             if std::env::var_os("RUNNER").is_some() {
                 let c = std::time::Instant::now();
-                let a: f64 = b.faces.iter().map(|f| cad_kernel::props::area(&b,f)).sum();
+                let a: f64 = b.faces().iter().map(|f| cad_kernel::props::area(&b,f)).sum();
                 let ta = c.elapsed();
                 let c = std::time::Instant::now();
                 let v = cad_kernel::props::volume(&b);
@@ -45,11 +45,11 @@ fn main() {
                 println!("build {built:?}, area {a:.6} {ta:?}, volume {v:.9} {tv:?}, check {ok} {tc:?}, mesh {m:?} {tm:?}, step {st:?} {ts:?}");
             }
             if std::env::var_os("AREAS").is_some() {
-                for (fi,f) in b.faces.iter().enumerate() {
+                for (fi,f) in b.faces().iter().enumerate() {
                     let c = std::time::Instant::now();
                     let a = cad_kernel::props::area(&b,f);
                     let net = match &f.surface { cad_kernel::geom::Surface::BSpline(_,n) => format!("net {}x{}",n.poles.len(),n.poles[0].len()),_ => String::new() };
-                    let spans: Vec<String> = f.loops.iter().flatten().map(|c| { let e = &b.edges[c.edge as usize];
+                    let spans: Vec<String> = f.loops.iter().flatten().map(|c| { let e = &b[c.edge];
                         let k = match &e.curve { cad_kernel::topo::EdgeCurve::Curve(cad_kernel::geom::Curve::BSpline(s)) => s.poles.len(),_ => 0 };
                         let p = match &c.pcurve { cad_kernel::topo::Pcurve::Curve(c) => match &**c { cad_kernel::geom::Curve::BSpline(s) => format!("/{}",s.poles.len()),_ => "/c".into() },cad_kernel::topo::Pcurve::Inverse {..} => "/inv".into(),_ => "/l".into() };
                         format!("{k}{p}") }).collect();
@@ -58,12 +58,12 @@ fn main() {
             }
             if let Ok(fi) = std::env::var("FACE") {
                 let fi: usize = fi.parse().unwrap();
-                let f = &b.faces[fi];
+                let f = &b.faces()[fi];
                 println!("face {fi}: {:?} reversed {}",f.surface,f.reversed);
                 for l in &f.loops { for c in l {
-                    let e = &b.edges[c.edge as usize];
-                    let uv = |t: f64| c.pcurve.at(t,e,&f.surface,&b.vertices);
-                    println!("  edge {} {} rev {}: uv {:?} .. {:?} mid {:?}; {:?}..{:?}",c.edge,e.curve.kind(),c.reversed,uv(e.t[0]),uv(e.t[1]),uv(0.5*(e.t[0]+e.t[1])),e.point(e.t[0],&b.vertices),e.point(e.t[1],&b.vertices));
+                    let e = &b[c.edge];
+                    let uv = |t: f64| c.pcurve.at(t,e,&f.surface,b.vertices());
+                    println!("  edge {} {} rev {}: uv {:?} .. {:?} mid {:?}; {:?}..{:?}",c.edge,e.curve.kind(),c.reversed,uv(e.t[0]),uv(e.t[1]),uv(0.5*(e.t[0]+e.t[1])),e.point(e.t[0],b.vertices()),e.point(e.t[1],b.vertices()));
                 } }
             }
             if std::env::var_os("MESH").is_some() {
@@ -73,7 +73,7 @@ fn main() {
                     (a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6. }).sum();
                 eprintln!("mesh {} triangles, volume {v:.9} in {:?}",m.tris.len(),c.elapsed());
                 let c = std::time::Instant::now();
-                let a: f64 = b.faces.iter().map(|f| cad_kernel::props::area(&b,f)).sum();
+                let a: f64 = b.faces().iter().map(|f| cad_kernel::props::area(&b,f)).sum();
                 eprintln!("area {a:.6} in {:?}",c.elapsed());
             }
         }

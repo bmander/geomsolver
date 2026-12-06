@@ -127,7 +127,7 @@ fn rewritten(name: &str, text: &str) -> Result<(usize, usize), String> {
     let mut swept = 0;
     for (k, g) in given.iter().enumerate() {
         let who = format!("{name}, solid {k}");
-        swept += g.brep.faces.iter().filter(|f| match &f.surface {
+        swept += g.brep.faces().iter().filter(|f| match &f.surface {
             Surface::Extrusion(_, c) | Surface::Revolution(_, c) => matches!(**c, Curve::Line { .. } | Curve::Circle(..) | Curve::Ellipse(..)),
             _ => false,
         }).count();

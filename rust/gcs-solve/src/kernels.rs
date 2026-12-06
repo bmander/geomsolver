@@ -3366,13 +3366,14 @@ fn point_along_arc3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
 }
 
 /// Columns of `tangent_circle_at3`: (P, C, A, B, du, dv) — the point of contact's hidden point,
-/// the round's centre's, the line's ends', and the round's plane's axes (#363 S4).  `r̂·(B − A)`
-/// and `n̂·(B − A)`, `r̂` the unit radius to the point and `n̂` the plane's normal: the line runs
-/// square to the radius there and in the round's plane — a line in space touching a circle or an
-/// arc, its ends drawn anywhere.  Degree 1.
+/// the round's centre's, the line's ends', and the round's plane's axes (#363 S4).  `r̂·d̂`
+/// and `n̂·d̂`, `r̂` the unit radius to the point, `d̂ = (B − A)/|B − A|` the line's unit
+/// direction (floored at `MIN_LINE_LEN`), and `n̂` the plane's normal: the line runs square to
+/// the radius there and in the round's plane — a line in space touching a circle or an arc, its
+/// ends drawn anywhere (#521).  Degree 0.
 fn tangent_circle_at3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
     let r = vunit(vsub(vec3(v, 0), vec3(v, 3)));
-    let d = vsub(vec3(v, 9), vec3(v, 6));
+    let d = vunit(vsub(vec3(v, 9), vec3(v, 6)));
     let (_, _, n) = frame(vec3(v, 12), vec3(v, 15));
     [vdot(r, d), vdot(n, d)]
 }
@@ -3937,7 +3938,7 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("mapped", mapped_rows, n_res: 2, n_par: 16, degree: 1, n_const: 0),
     num_kernel!("mapped_similar", mapped_similar_rows, n_res: 2, n_par: 12, degree: 1, n_const: 1),
     num_kernel!("mapped_circle", mapped_circle_rows, n_res: 3, n_par: 14, degree: 1, n_const: 1),
-    num_kernel!("tangent_circle_at3", tangent_circle_at3_rows, n_res: 2, n_par: 18, degree: 1, n_const: 0),
+    num_kernel!("tangent_circle_at3", tangent_circle_at3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 0),
     num_kernel!("chart_lift", chart_lift_rows, n_res: 3, n_par: 15, degree: 1, n_const: 0),
     num_kernel!("line_perpendicular_plane", line_perpendicular_plane_rows, n_res: 2, n_par: 12, degree: 0, n_const: 6),
     num_kernel!("parallel3_sensed", parallel3_sensed_rows, n_res: 2, n_par: 12, degree: 0, n_const: 7),

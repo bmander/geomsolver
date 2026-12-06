@@ -87,7 +87,7 @@ fn a_void_is_a_shell_of_the_cell_holding_it() {
     let whole = c.select(&|k| k != 0).unwrap();
     whole.brep.check(1e-9).unwrap();
     close(volume(&whole.brep),64.);
-    assert_eq!(whole.brep.faces.len(),6);
+    assert_eq!(whole.brep.faces().len(),6);
     close(volume(&c.select(&|k| k == void).unwrap().brep),2.);
 }
 

@@ -481,7 +481,8 @@ impl Constraint {
     /// kernel's `(p − c)·(b − a)/|b − a|`, `parallel`'s sine and `perpendicular`'s cosine of the
     /// two lines' unit directions, a tangent line's rows over its length, a level's height along
     /// a line's unit, and the same words in space — `perpendicular3`'s cosine, `parallel3`'s
-    /// `(â × b̂)·e_k`, a point on a line or a line along a normal across the line's unit.  A line
+    /// `(â × b̂)·e_k`, a point on a line or a line along a normal across the line's unit, and a
+    /// tangency at a contact, `tangent_circle_at3`'s `r̂·d̂` and `n̂·d̂` (#521).  A line
     /// of no length has no direction (its floored unit is nil), so each holds there whatever
     /// else, while a shrinking line comes no nearer its root: a run tangent at both its ends held
     /// together where its two rounds cross, a rectangle's side pinned to a point — only a length
@@ -507,7 +508,7 @@ impl Constraint {
             CKind::Perpendicular | CKind::Parallel | CKind::Perpendicular3 | CKind::Parallel3 => {
                 &[0, 1]
             }
-            CKind::TangentArcLine | CKind::TangentCircleAt => &[1],
+            CKind::TangentArcLine | CKind::TangentCircleAt | CKind::TangentCircleAt3 => &[1],
             CKind::TangentLineCircleAt | CKind::LinePerpendicularPlane => &[0],
             CKind::SplineTangentLine | CKind::CurveTangentLine | CKind::PointOnLine3 => &[1],
             // a rate held along, across or square to a line (#365), over the line's unit
@@ -583,7 +584,6 @@ impl Constraint {
             | CKind::EqualLength3
             | CKind::PointAlongLine3
             | CKind::PointAlongArc3
-            | CKind::TangentCircleAt3
             | CKind::LineOnPlane
             | CKind::Midpoint3
             | CKind::Symmetric3

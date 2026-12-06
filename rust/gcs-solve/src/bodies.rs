@@ -261,7 +261,7 @@ impl Mesh {
         // its breadth, three times its volume over its area: a slab's thickness and a half, a
         // rod's radius and a half
         let (b, mm, _) = body.brep();
-        let area: f64 = b.faces.iter().map(|f| crate::brep::props::area(b, f)).sum();
+        let area: f64 = b.faces().iter().map(|f| crate::brep::props::area(b, f)).sum();
         let breadth = 3.0 * crate::brep::props::volume(b) / area / mm;
         let size = coarser * (FILLED * extent).min(BREADTH * breadth);
         let criteria = Criteria { facet_size: size, facet_distance: size / 20.0, facet_angle: 25.0,
@@ -270,7 +270,7 @@ impl Mesh {
         // a crease turning by θ, meshed through, leaves facets of size h about hθ/4 from it: one
         // within the facet distance is no feature (a ruled panel's facets, joined at a ruling)
         let crease = 4.0 * criteria.facet_distance / size;
-        let edges = body.brep().0.edges.len() as u32;
+        let edges = body.brep().0.edges().len() as u32;
         let curves: Vec<Vec<V>> = (0..edges).filter(|&e| {
             let x = body.along(e, 0.5);
             body.angle(&[e], x).is_some_and(|a| (a - std::f64::consts::PI).abs() > crease)

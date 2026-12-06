@@ -7,10 +7,20 @@ const cad_kernel::Frame::WORLD: Frame
 const cad_kernel::Interval::ONE: Self
 const cad_kernel::Interval::ZERO: Self
 const cad_kernel::NODES: [f64; 6]
+const fn cad_kernel::EdgeId::index(self) -> usize
+const fn cad_kernel::EdgeId::raw(self) -> u32
+const fn cad_kernel::FaceId::index(self) -> usize
+const fn cad_kernel::FaceId::raw(self) -> u32
+const fn cad_kernel::FaceOrigin::empty() -> FaceOrigin
+const fn cad_kernel::ShellId::index(self) -> usize
+const fn cad_kernel::ShellId::raw(self) -> u32
+const fn cad_kernel::VertexId::index(self) -> usize
+const fn cad_kernel::VertexId::raw(self) -> u32
 enum cad_kernel::About
 enum cad_kernel::Carry
 enum cad_kernel::Curve
 enum cad_kernel::EdgeCurve
+enum cad_kernel::FaceSource
 enum cad_kernel::IntervalError
 enum cad_kernel::Join
 enum cad_kernel::Kind
@@ -42,21 +52,26 @@ field cad_kernel::BSpline.knots: Vec<f64>
 field cad_kernel::BSpline.periodic: bool
 field cad_kernel::BSpline.poles: Vec<V>
 field cad_kernel::BSpline.weights: Option<Vec<f64>>
-field cad_kernel::Brep.edges: Vec<Edge>
-field cad_kernel::Brep.faces: Vec<Face>
-field cad_kernel::Brep.given: Vec<Given>
-field cad_kernel::Brep.vertices: Vec<Vertex>
-field cad_kernel::Coedge.edge: u32
+field cad_kernel::Brep.. (private fields)
+field cad_kernel::Coedge.edge: EdgeId
 field cad_kernel::Coedge.pcurve: Pcurve
 field cad_kernel::Coedge.reversed: bool
+field cad_kernel::Edge.. (private fields)
 field cad_kernel::Edge.curve: EdgeCurve
 field cad_kernel::Edge.t: [f64; 2]
-field cad_kernel::Edge.tol: f64
-field cad_kernel::Edge.v: [u32; 2]
+field cad_kernel::Edge.v: [VertexId; 2]
+field cad_kernel::EdgeId.0: u32
+field cad_kernel::EdgeUse.at: usize
+field cad_kernel::EdgeUse.face: FaceId
+field cad_kernel::EdgeUse.lp: usize
+field cad_kernel::Editor.. (private fields)
 field cad_kernel::Face.loops: Vec<Vec<Coedge>>
-field cad_kernel::Face.name: String
+field cad_kernel::Face.name: FaceOrigin
 field cad_kernel::Face.reversed: bool
 field cad_kernel::Face.surface: Surface
+field cad_kernel::FaceId.0: u32
+field cad_kernel::FaceOrigin.face: String
+field cad_kernel::FaceOrigin.solid: String
 field cad_kernel::FamilyWall.closed: bool
 field cad_kernel::FamilyWall.name: String
 field cad_kernel::FamilyWall.nodes: Vec<Vec<f64>>
@@ -75,6 +90,8 @@ field cad_kernel::Known.. (private fields)
 field cad_kernel::Located.. (private fields)
 field cad_kernel::Located.b: Cow<'a, Brep>
 field cad_kernel::Located.tol: f64
+field cad_kernel::Lump.outer: ShellId
+field cad_kernel::Lump.voids: Vec<ShellId>
 field cad_kernel::Mesh.of: Vec<u32>
 field cad_kernel::Mesh.pts: Vec<V>
 field cad_kernel::Mesh.sag: f64
@@ -117,6 +134,9 @@ field cad_kernel::Sheet.closed: bool
 field cad_kernel::Sheet.nodes: Vec<Vec<f64>>
 field cad_kernel::Sheet.run: Run
 field cad_kernel::Sheet.stations: Arc<Stations>
+field cad_kernel::Shell.faces: Vec<FaceId>
+field cad_kernel::Shell.outward: bool
+field cad_kernel::ShellId.0: u32
 field cad_kernel::Stations.. (private fields)
 field cad_kernel::Stations.at: Vec<[f64; 6]>
 field cad_kernel::Stations.spans: Vec<[f64; 2]>
@@ -127,8 +147,9 @@ field cad_kernel::Stretch.spin: f64
 field cad_kernel::Stretch.turn: [[Interval; 3]; 3]
 field cad_kernel::Twist.omega: [f64; 3]
 field cad_kernel::Twist.v0: [f64; 3]
+field cad_kernel::Vertex.. (private fields)
 field cad_kernel::Vertex.p: V
-field cad_kernel::Vertex.tol: f64
+field cad_kernel::VertexId.0: u32
 field cad_kernel::Wall.name: String
 field cad_kernel::Wall.sheet: Arc<Sheet>
 field cad_kernel::exchange::Context.angle: f64
@@ -188,26 +209,44 @@ fn cad_kernel::BSpline::width(&self) -> f64
 fn cad_kernel::BSpline::with_knot(&self, t: f64) -> BSpline
 fn cad_kernel::Brep::bounds(&self) -> Box3
 fn cad_kernel::Brep::check(&self, tol: f64) -> Result<(), KernelError>
-fn cad_kernel::Brep::close_poles(&mut self)
 fn cad_kernel::Brep::compacted(self) -> Brep
-fn cad_kernel::Brep::edge(&mut self, curve: EdgeCurve, t: [f64; 2], v: [u32; 2]) -> u32
+fn cad_kernel::Brep::connected_shells(&self) -> Vec<Vec<FaceId>>
+fn cad_kernel::Brep::edge(&self, id: EdgeId) -> &Edge
 fn cad_kernel::Brep::edge_bounds(&self) -> Box3
-fn cad_kernel::Brep::join(&mut self, other: &Brep)
+fn cad_kernel::Brep::edge_ids(&self) -> impl ExactSizeIterator<Item = EdgeId>
+fn cad_kernel::Brep::edge_uses(&self, e: EdgeId) -> &[EdgeUse]
+fn cad_kernel::Brep::edges(&self) -> &[Edge]
+fn cad_kernel::Brep::edit(self) -> Editor
+fn cad_kernel::Brep::editor() -> Editor
+fn cad_kernel::Brep::face(&self, id: FaceId) -> &Face
+fn cad_kernel::Brep::face_ids(&self) -> impl ExactSizeIterator<Item = FaceId>
+fn cad_kernel::Brep::face_source(&self, id: FaceId) -> Option<&FaceSource>
+fn cad_kernel::Brep::faces(&self) -> &[Face]
+fn cad_kernel::Brep::filter_faces(&self, keep: impl FnMut(FaceId, &Face) -> bool) -> Brep
+fn cad_kernel::Brep::given(&self) -> &[Given]
+fn cad_kernel::Brep::history(&self) -> &[FaceSource]
 fn cad_kernel::Brep::joined(&self, other: &Brep) -> Brep
+fn cad_kernel::Brep::lumps(&self) -> &[Lump]
 fn cad_kernel::Brep::mapped(&self, a: &Affine) -> Brep
-fn cad_kernel::Brep::measure_tolerances(&mut self)
 fn cad_kernel::Brep::misfits(&self, tol: f64) -> Vec<(String, f64, f64)>
 fn cad_kernel::Brep::moved(&self, m: &Rigid) -> Brep
 fn cad_kernel::Brep::pinches(&self) -> Vec<V>
 fn cad_kernel::Brep::reflected(&self, m: &Rigid) -> Result<Brep, KernelError>
+fn cad_kernel::Brep::rename_faces(&mut self, f: impl FnMut(FaceId, &mut FaceOrigin))
 fn cad_kernel::Brep::self_touching(&self, tol: f64) -> Vec<[V; 2]>
-fn cad_kernel::Brep::self_touching_edges(&self, tol: f64) -> Vec<[u32; 2]>
+fn cad_kernel::Brep::self_touching_edges(&self, tol: f64) -> Vec<[EdgeId; 2]>
+fn cad_kernel::Brep::shell(&self, id: ShellId) -> &Shell
+fn cad_kernel::Brep::shell_ids(&self) -> impl ExactSizeIterator<Item = ShellId>
+fn cad_kernel::Brep::shells(&self) -> &[Shell]
 fn cad_kernel::Brep::size(&self) -> f64
-fn cad_kernel::Brep::standing(&self, fi: usize, u: &Coedge) -> f64
-fn cad_kernel::Brep::turned(&self, fi: usize, li: usize, tol: f64) -> Option<f64>
-fn cad_kernel::Brep::uses(&self) -> Vec<Vec<(usize, usize, usize)>>
+fn cad_kernel::Brep::standing(&self, fi: FaceId, u: &Coedge) -> f64
+fn cad_kernel::Brep::sub(&self, faces: &[FaceId]) -> Brep
+fn cad_kernel::Brep::turned(&self, fi: FaceId, li: usize, tol: f64) -> Option<f64>
+fn cad_kernel::Brep::uses(&self) -> &[Vec<EdgeUse>]
 fn cad_kernel::Brep::uv_ends(&self, face: &Face, c: &Coedge) -> [[f64; 2]; 2]
-fn cad_kernel::Brep::vertex(&mut self, p: V) -> u32
+fn cad_kernel::Brep::vertex(&self, id: VertexId) -> &Vertex
+fn cad_kernel::Brep::vertex_ids(&self) -> impl ExactSizeIterator<Item = VertexId>
+fn cad_kernel::Brep::vertices(&self) -> &[Vertex]
 fn cad_kernel::Carry::at(&self, p: V, v: f64) -> V
 fn cad_kernel::Curve::bounds(&self, [t0, t1]: [f64; 2]) -> Box3
 fn cad_kernel::Curve::breaks(&self, [a, b]: [f64; 2]) -> Vec<f64>
@@ -223,11 +262,84 @@ fn cad_kernel::Curve::point(&self, t: f64) -> V
 fn cad_kernel::Curve::speed(&self) -> f64
 fn cad_kernel::Curve::tangent(&self, t: f64) -> V
 fn cad_kernel::Edge::closed(&self) -> bool
+fn cad_kernel::Edge::new(curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2]) -> Edge
 fn cad_kernel::Edge::point(&self, t: f64, vertices: &[Vertex]) -> V
+fn cad_kernel::Edge::tol(&self) -> f64
 fn cad_kernel::EdgeCurve::kind(&self) -> &'static str
+fn cad_kernel::EdgeId::new(index: usize) -> Self
+fn cad_kernel::Editor::as_brep(&self) -> &Brep
+fn cad_kernel::Editor::carry_edge_tol(&mut self, e: EdgeId, from: &Edge)
+fn cad_kernel::Editor::carry_vertex_tol(&mut self, v: VertexId, from: &Vertex)
+fn cad_kernel::Editor::certify_single_shell(&mut self) -> Result<(), KernelError>
+fn cad_kernel::Editor::check(&self, tol: f64) -> Result<(), KernelError>
+fn cad_kernel::Editor::check_topology(&self) -> Result<(), KernelError>
+fn cad_kernel::Editor::clear_given(&mut self)
+fn cad_kernel::Editor::clear_history(&mut self)
+fn cad_kernel::Editor::clear_shells(&mut self)
+fn cad_kernel::Editor::close_poles(&mut self)
+fn cad_kernel::Editor::compacted(&mut self)
+fn cad_kernel::Editor::copy_edge(&mut self, e: &Edge, v: [VertexId; 2]) -> EdgeId
+fn cad_kernel::Editor::copy_edge_span(&mut self, e: &Edge, t: [f64; 2], v: [VertexId; 2]) -> EdgeId
+fn cad_kernel::Editor::copy_vertex(&mut self, v: &Vertex) -> VertexId
+fn cad_kernel::Editor::cut_edges(&mut self, cuts: &BTreeMap<EdgeId, Vec<(f64, VertexId)>>) -> BTreeMap<EdgeId, Vec<EdgeId>>
+fn cad_kernel::Editor::edge(&mut self, curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2]) -> EdgeId
+fn cad_kernel::Editor::edge_use_count(&self, e: EdgeId) -> (u32, u32)
+fn cad_kernel::Editor::edge_uses(&self, e: EdgeId) -> &[EdgeUse]
+fn cad_kernel::Editor::edges(&self) -> &[Edge]
+fn cad_kernel::Editor::face(&mut self, face: Face) -> FaceId
+fn cad_kernel::Editor::faces(&self) -> &[Face]
+fn cad_kernel::Editor::finish(self) -> Brep
+fn cad_kernel::Editor::finish_checked(self, tol: f64) -> Result<Brep, KernelError>
+fn cad_kernel::Editor::flip_face(&mut self, fi: FaceId)
+fn cad_kernel::Editor::from_brep(b: Brep) -> Editor
+fn cad_kernel::Editor::give(&mut self, g: Given)
+fn cad_kernel::Editor::give_all(&mut self, more: &[Given])
+fn cad_kernel::Editor::given(&self) -> &[Given]
+fn cad_kernel::Editor::is_closed(&self) -> bool
+fn cad_kernel::Editor::join(&mut self, other: &Brep)
+fn cad_kernel::Editor::make_edge_degenerate(&mut self, e: EdgeId)
+fn cad_kernel::Editor::map_coedges(&mut self, f: impl FnMut(FaceId, usize, usize, &mut Coedge))
+fn cad_kernel::Editor::measure_edge(&mut self, e: EdgeId)
+fn cad_kernel::Editor::measure_tolerances(&mut self)
+fn cad_kernel::Editor::move_vertex(&mut self, v: VertexId, p: V)
+fn cad_kernel::Editor::new() -> Editor
+fn cad_kernel::Editor::pop_face(&mut self) -> Option<Face>
+fn cad_kernel::Editor::rename_faces(&mut self, f: impl FnMut(FaceId, &mut FaceOrigin))
+fn cad_kernel::Editor::replace_coedge(&mut self, fi: FaceId, li: usize, ci: usize, co: Coedge)
+fn cad_kernel::Editor::replace_edge(&mut self, e: EdgeId, curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2])
+fn cad_kernel::Editor::replace_faces(&mut self, faces: Vec<Face>)
+fn cad_kernel::Editor::retain_coedges(&mut self, keep: impl FnMut(FaceId, usize, usize, &Coedge) -> bool)
+fn cad_kernel::Editor::retain_faces(&mut self, keep: impl FnMut(FaceId, &Face) -> bool)
+fn cad_kernel::Editor::reverse_face_loops(&mut self, fi: FaceId)
+fn cad_kernel::Editor::set_edge_curve(&mut self, e: EdgeId, curve: EdgeCurve)
+fn cad_kernel::Editor::set_edge_ends(&mut self, e: EdgeId, v: [VertexId; 2])
+fn cad_kernel::Editor::set_edge_from(&mut self, e: EdgeId, other: Edge)
+fn cad_kernel::Editor::set_edge_span(&mut self, e: EdgeId, t: [f64; 2])
+fn cad_kernel::Editor::set_face(&mut self, fi: FaceId, face: Face)
+fn cad_kernel::Editor::set_face_loops(&mut self, fi: FaceId, loops: Vec<Vec<Coedge>>)
+fn cad_kernel::Editor::set_face_name(&mut self, fi: FaceId, name: impl Into<FaceOrigin>)
+fn cad_kernel::Editor::set_face_surface(&mut self, fi: FaceId, surface: Surface)
+fn cad_kernel::Editor::set_given(&mut self, given: Vec<Given>)
+fn cad_kernel::Editor::set_history(&mut self, history: Vec<FaceSource>)
+fn cad_kernel::Editor::set_shells(&mut self, shells: Vec<Shell>, lumps: Vec<Lump>) -> Result<(), KernelError>
+fn cad_kernel::Editor::swap_face_loops(&mut self, fi: FaceId, a: usize, b: usize)
+fn cad_kernel::Editor::truncate_faces(&mut self, len: usize)
+fn cad_kernel::Editor::uses(&self) -> &[Vec<EdgeUse>]
+fn cad_kernel::Editor::uv_ends(&self, f: &Face, c: &Coedge) -> [[f64; 2]; 2]
+fn cad_kernel::Editor::vertex(&mut self, p: V) -> VertexId
+fn cad_kernel::Editor::vertices(&self) -> &[Vertex]
 fn cad_kernel::Face::outward(&self, p: V) -> Option<V>
 fn cad_kernel::Face::outward_gradient(&self, p: V) -> V
-fn cad_kernel::Face::seams(&self) -> BTreeSet<u32>
+fn cad_kernel::Face::seams(&self) -> BTreeSet<EdgeId>
+fn cad_kernel::FaceId::new(index: usize) -> Self
+fn cad_kernel::FaceOrigin::eq_str(&self, other: &str) -> bool
+fn cad_kernel::FaceOrigin::face(name: impl Into<String>) -> FaceOrigin
+fn cad_kernel::FaceOrigin::is_empty(&self) -> bool
+fn cad_kernel::FaceOrigin::joined(&self) -> String
+fn cad_kernel::FaceOrigin::own(&self) -> &str
+fn cad_kernel::FaceOrigin::parts(&self) -> (&str, &str)
+fn cad_kernel::FaceOrigin::place_under(&mut self, key: impl Into<String>)
+fn cad_kernel::FaceOrigin::under(solid: impl Into<String>, face: impl Into<String>) -> FaceOrigin
 fn cad_kernel::Frame::about(o: V, z: V) -> Frame
 fn cad_kernel::Frame::at(&self, l: V) -> V
 fn cad_kernel::Frame::dir(&self, l: V) -> V
@@ -348,6 +460,7 @@ fn cad_kernel::Screw::twist(&self) -> Twist
 fn cad_kernel::Screw::velocity(&self, p: [f64; 3]) -> [f64; 3]
 fn cad_kernel::Sheet::new(run: Run, stations: Arc<Stations>, nodes: Vec<Vec<f64>>, closed: bool) -> Result<Sheet, KernelError>
 fn cad_kernel::Sheet::span(&self) -> [f64; 2]
+fn cad_kernel::ShellId::new(index: usize) -> Self
 fn cad_kernel::Solid::block(lo: V, hi: V) -> Solid
 fn cad_kernel::Solid::brep(&self) -> Option<&Brep>
 fn cad_kernel::Solid::built(&self) -> Result<Brep, Refusal>
@@ -410,6 +523,10 @@ fn cad_kernel::Twist::axis(&self) -> Option<([f64; 3], [f64; 3], f64)>
 fn cad_kernel::Twist::body(m: Motion) -> Twist
 fn cad_kernel::Twist::spatial(m: Motion) -> Twist
 fn cad_kernel::Twist::velocity(&self, x: [f64; 3]) -> [f64; 3]
+fn cad_kernel::Vertex::new(p: V) -> Vertex
+fn cad_kernel::Vertex::point(&self) -> V
+fn cad_kernel::Vertex::tol(&self) -> f64
+fn cad_kernel::VertexId::new(index: usize) -> Self
 fn cad_kernel::arc(f: &Frame, r: f64, [a0, a1]: [f64; 2]) -> BSpline
 fn cad_kernel::area(b: &Brep, f: &Face) -> f64
 fn cad_kernel::ball_section(f: &Frame, r: f64) -> Profile
@@ -531,7 +648,13 @@ impl Clone for cad_kernel::Coedge
 impl Clone for cad_kernel::Curve
 impl Clone for cad_kernel::Edge
 impl Clone for cad_kernel::EdgeCurve
+impl Clone for cad_kernel::EdgeId
+impl Clone for cad_kernel::EdgeUse
+impl Clone for cad_kernel::Editor
 impl Clone for cad_kernel::Face
+impl Clone for cad_kernel::FaceId
+impl Clone for cad_kernel::FaceOrigin
+impl Clone for cad_kernel::FaceSource
 impl Clone for cad_kernel::FamilyWall
 impl Clone for cad_kernel::Frame
 impl Clone for cad_kernel::Interval
@@ -539,6 +662,7 @@ impl Clone for cad_kernel::Join
 impl Clone for cad_kernel::KernelError
 impl Clone for cad_kernel::Kind
 impl Clone for cad_kernel::Known
+impl Clone for cad_kernel::Lump
 impl Clone for cad_kernel::Mesh
 impl Clone for cad_kernel::Mode
 impl Clone for cad_kernel::Motion
@@ -558,6 +682,8 @@ impl Clone for cad_kernel::Rolled
 impl Clone for cad_kernel::Run
 impl Clone for cad_kernel::Screw
 impl Clone for cad_kernel::Sheet
+impl Clone for cad_kernel::Shell
+impl Clone for cad_kernel::ShellId
 impl Clone for cad_kernel::Side
 impl Clone for cad_kernel::Solid
 impl Clone for cad_kernel::Stations
@@ -567,6 +693,7 @@ impl Clone for cad_kernel::Trajectory
 impl Clone for cad_kernel::Twist
 impl Clone for cad_kernel::Unbuilt
 impl Clone for cad_kernel::Vertex
+impl Clone for cad_kernel::VertexId
 impl Clone for cad_kernel::Wall
 impl Clone for cad_kernel::Why
 impl Clone for cad_kernel::Witness
@@ -588,6 +715,9 @@ impl Copy for Error
 impl Copy for cad_kernel::About
 impl Copy for cad_kernel::Affine
 impl Copy for cad_kernel::Carry
+impl Copy for cad_kernel::EdgeId
+impl Copy for cad_kernel::EdgeUse
+impl Copy for cad_kernel::FaceId
 impl Copy for cad_kernel::Frame
 impl Copy for cad_kernel::Interval
 impl Copy for cad_kernel::Join
@@ -600,10 +730,12 @@ impl Copy for cad_kernel::Place
 impl Copy for cad_kernel::Pose
 impl Copy for cad_kernel::Rigid
 impl Copy for cad_kernel::Screw
+impl Copy for cad_kernel::ShellId
 impl Copy for cad_kernel::Side
 impl Copy for cad_kernel::Stretch
 impl Copy for cad_kernel::Twist
 impl Copy for cad_kernel::Vertex
+impl Copy for cad_kernel::VertexId
 impl Copy for cad_kernel::exchange::Context
 impl Copy for cad_kernel::exchange::Fit
 impl Copy for cad_kernel::exchange::Why
@@ -623,7 +755,13 @@ impl Debug for cad_kernel::Coedge
 impl Debug for cad_kernel::Curve
 impl Debug for cad_kernel::Edge
 impl Debug for cad_kernel::EdgeCurve
+impl Debug for cad_kernel::EdgeId
+impl Debug for cad_kernel::EdgeUse
+impl Debug for cad_kernel::Editor
 impl Debug for cad_kernel::Face
+impl Debug for cad_kernel::FaceId
+impl Debug for cad_kernel::FaceOrigin
+impl Debug for cad_kernel::FaceSource
 impl Debug for cad_kernel::FamilyWall
 impl Debug for cad_kernel::Frame
 impl Debug for cad_kernel::Interval
@@ -631,6 +769,7 @@ impl Debug for cad_kernel::Join
 impl Debug for cad_kernel::KernelError
 impl Debug for cad_kernel::Kind
 impl Debug for cad_kernel::Known
+impl Debug for cad_kernel::Lump
 impl Debug for cad_kernel::Mesh
 impl Debug for cad_kernel::Mode
 impl Debug for cad_kernel::Motion
@@ -650,6 +789,8 @@ impl Debug for cad_kernel::Rolled
 impl Debug for cad_kernel::Run
 impl Debug for cad_kernel::Screw
 impl Debug for cad_kernel::Sheet
+impl Debug for cad_kernel::Shell
+impl Debug for cad_kernel::ShellId
 impl Debug for cad_kernel::Side
 impl Debug for cad_kernel::Solid
 impl Debug for cad_kernel::Stations
@@ -659,6 +800,7 @@ impl Debug for cad_kernel::Trajectory
 impl Debug for cad_kernel::Twist
 impl Debug for cad_kernel::Unbuilt
 impl Debug for cad_kernel::Vertex
+impl Debug for cad_kernel::VertexId
 impl Debug for cad_kernel::Wall
 impl Debug for cad_kernel::Why
 impl Debug for cad_kernel::Witness
@@ -677,11 +819,18 @@ impl Debug for cad_kernel::region::Step
 impl Debug for cad_kernel::sweeps::Tube
 impl Debug for cad_kernel::sweeps::Why
 impl Default for cad_kernel::Brep
+impl Default for cad_kernel::Editor
+impl Default for cad_kernel::FaceOrigin
 impl Default for cad_kernel::Known
 impl Default for cad_kernel::Mesh
 impl Default for cad_kernel::region::Region
+impl Display for cad_kernel::EdgeId
+impl Display for cad_kernel::FaceId
+impl Display for cad_kernel::FaceOrigin
 impl Display for cad_kernel::KernelError
 impl Display for cad_kernel::Refusal
+impl Display for cad_kernel::ShellId
+impl Display for cad_kernel::VertexId
 impl Display for cad_kernel::exchange::Refusal
 impl Enclosed<1> for cad_kernel::BSpline
 impl Enclosed<1> for cad_kernel::Curve
@@ -690,15 +839,25 @@ impl Enclosed<2> for cad_kernel::Sheet
 impl Enclosed<2> for cad_kernel::Surface
 impl Eq for Error
 impl Eq for cad_kernel::About
+impl Eq for cad_kernel::EdgeId
+impl Eq for cad_kernel::EdgeUse
+impl Eq for cad_kernel::FaceId
+impl Eq for cad_kernel::FaceOrigin
+impl Eq for cad_kernel::FaceSource
 impl Eq for cad_kernel::Join
 impl Eq for cad_kernel::Kind
+impl Eq for cad_kernel::Lump
 impl Eq for cad_kernel::Mode
 impl Eq for cad_kernel::Op
 impl Eq for cad_kernel::Place
+impl Eq for cad_kernel::Shell
+impl Eq for cad_kernel::ShellId
 impl Eq for cad_kernel::Side
+impl Eq for cad_kernel::VertexId
 impl Eq for cad_kernel::exchange::Why
 impl Error for cad_kernel::KernelError
 impl Error for cad_kernel::exchange::Refusal
+impl From<&str> for cad_kernel::FaceOrigin
 impl From<Brep> for Solid
 impl From<Brep> for cad_kernel::Solid
 impl From<Error> for cad_kernel::KernelError
@@ -709,6 +868,7 @@ impl From<KernelError> for Unbuilt
 impl From<KernelError> for Why
 impl From<KernelError> for cad_kernel::Unbuilt
 impl From<KernelError> for cad_kernel::sweeps::Why
+impl From<NestingError> for cad_kernel::KernelError
 impl From<PointContactError> for cad_kernel::KernelError
 impl From<Refusal> for KernelError
 impl From<Refusal> for cad_kernel::KernelError
@@ -718,6 +878,7 @@ impl From<Seg> for cad_kernel::region::Step
 impl From<Shallow> for cad_kernel::KernelError
 impl From<Stopped> for cad_kernel::KernelError
 impl From<Stopped> for cad_kernel::Unbuilt
+impl From<String> for cad_kernel::FaceOrigin
 impl From<TraceError> for cad_kernel::KernelError
 impl From<Unbuilt> for KernelError
 impl From<Unbuilt> for cad_kernel::KernelError
@@ -725,19 +886,54 @@ impl From<Unsound> for cad_kernel::KernelError
 impl From<Why> for KernelError
 impl From<Why> for cad_kernel::KernelError
 impl Guide for cad_kernel::BSpline
+impl Hash for cad_kernel::EdgeId
+impl Hash for cad_kernel::EdgeUse
+impl Hash for cad_kernel::FaceId
+impl Hash for cad_kernel::FaceOrigin
+impl Hash for cad_kernel::FaceSource
+impl Hash for cad_kernel::ShellId
+impl Hash for cad_kernel::VertexId
+impl Index<EdgeId> for Brep
+impl Index<EdgeId> for Editor
+impl Index<EdgeId> for cad_kernel::Brep
+impl Index<EdgeId> for cad_kernel::Editor
+impl Index<FaceId> for Brep
+impl Index<FaceId> for Editor
+impl Index<FaceId> for cad_kernel::Brep
+impl Index<FaceId> for cad_kernel::Editor
+impl Index<ShellId> for Brep
+impl Index<ShellId> for Editor
+impl Index<ShellId> for cad_kernel::Brep
+impl Index<ShellId> for cad_kernel::Editor
+impl Index<VertexId> for Brep
+impl Index<VertexId> for Editor
+impl Index<VertexId> for cad_kernel::Brep
+impl Index<VertexId> for cad_kernel::Editor
 impl Operand for cad_kernel::Brep
 impl Operand for cad_kernel::Solid
+impl Ord for cad_kernel::EdgeId
+impl Ord for cad_kernel::EdgeUse
+impl Ord for cad_kernel::FaceId
+impl Ord for cad_kernel::FaceOrigin
+impl Ord for cad_kernel::ShellId
+impl Ord for cad_kernel::VertexId
 impl PartialEq for Error
 impl PartialEq for cad_kernel::About
 impl PartialEq for cad_kernel::Affine
 impl PartialEq for cad_kernel::BSpline
 impl PartialEq for cad_kernel::Carry
 impl PartialEq for cad_kernel::Curve
+impl PartialEq for cad_kernel::EdgeId
+impl PartialEq for cad_kernel::EdgeUse
+impl PartialEq for cad_kernel::FaceId
+impl PartialEq for cad_kernel::FaceOrigin
+impl PartialEq for cad_kernel::FaceSource
 impl PartialEq for cad_kernel::Frame
 impl PartialEq for cad_kernel::Interval
 impl PartialEq for cad_kernel::Join
 impl PartialEq for cad_kernel::KernelError
 impl PartialEq for cad_kernel::Kind
+impl PartialEq for cad_kernel::Lump
 impl PartialEq for cad_kernel::Mode
 impl PartialEq for cad_kernel::Net
 impl PartialEq for cad_kernel::Op
@@ -747,11 +943,14 @@ impl PartialEq for cad_kernel::Rigid
 impl PartialEq for cad_kernel::Run
 impl PartialEq for cad_kernel::Screw
 impl PartialEq for cad_kernel::Sheet
+impl PartialEq for cad_kernel::Shell
+impl PartialEq for cad_kernel::ShellId
 impl PartialEq for cad_kernel::Side
 impl PartialEq for cad_kernel::Stations
 impl PartialEq for cad_kernel::Surface
 impl PartialEq for cad_kernel::Twist
 impl PartialEq for cad_kernel::Unbuilt
+impl PartialEq for cad_kernel::VertexId
 impl PartialEq for cad_kernel::Witness
 impl PartialEq for cad_kernel::exchange::Context
 impl PartialEq for cad_kernel::exchange::Fit
@@ -763,17 +962,32 @@ impl PartialEq for cad_kernel::region::Op
 impl PartialEq for cad_kernel::region::Seg
 impl PartialEq for cad_kernel::region::Step
 impl PartialEq for cad_kernel::sweeps::Why
+impl PartialEq<&str> for cad_kernel::FaceOrigin
+impl PartialEq<String> for cad_kernel::FaceOrigin
+impl PartialEq<str> for cad_kernel::FaceOrigin
+impl PartialOrd for cad_kernel::EdgeId
+impl PartialOrd for cad_kernel::EdgeUse
+impl PartialOrd for cad_kernel::FaceId
+impl PartialOrd for cad_kernel::FaceOrigin
+impl PartialOrd for cad_kernel::ShellId
+impl PartialOrd for cad_kernel::VertexId
 impl StructuralPartialEq for Error
 impl StructuralPartialEq for cad_kernel::About
 impl StructuralPartialEq for cad_kernel::Affine
 impl StructuralPartialEq for cad_kernel::BSpline
 impl StructuralPartialEq for cad_kernel::Carry
 impl StructuralPartialEq for cad_kernel::Curve
+impl StructuralPartialEq for cad_kernel::EdgeId
+impl StructuralPartialEq for cad_kernel::EdgeUse
+impl StructuralPartialEq for cad_kernel::FaceId
+impl StructuralPartialEq for cad_kernel::FaceOrigin
+impl StructuralPartialEq for cad_kernel::FaceSource
 impl StructuralPartialEq for cad_kernel::Frame
 impl StructuralPartialEq for cad_kernel::Interval
 impl StructuralPartialEq for cad_kernel::Join
 impl StructuralPartialEq for cad_kernel::KernelError
 impl StructuralPartialEq for cad_kernel::Kind
+impl StructuralPartialEq for cad_kernel::Lump
 impl StructuralPartialEq for cad_kernel::Mode
 impl StructuralPartialEq for cad_kernel::Net
 impl StructuralPartialEq for cad_kernel::Op
@@ -783,11 +997,14 @@ impl StructuralPartialEq for cad_kernel::Rigid
 impl StructuralPartialEq for cad_kernel::Run
 impl StructuralPartialEq for cad_kernel::Screw
 impl StructuralPartialEq for cad_kernel::Sheet
+impl StructuralPartialEq for cad_kernel::Shell
+impl StructuralPartialEq for cad_kernel::ShellId
 impl StructuralPartialEq for cad_kernel::Side
 impl StructuralPartialEq for cad_kernel::Stations
 impl StructuralPartialEq for cad_kernel::Surface
 impl StructuralPartialEq for cad_kernel::Twist
 impl StructuralPartialEq for cad_kernel::Unbuilt
+impl StructuralPartialEq for cad_kernel::VertexId
 impl StructuralPartialEq for cad_kernel::Witness
 impl StructuralPartialEq for cad_kernel::exchange::Context
 impl StructuralPartialEq for cad_kernel::exchange::Fit
@@ -814,13 +1031,19 @@ struct cad_kernel::BSpline
 struct cad_kernel::Brep
 struct cad_kernel::Coedge
 struct cad_kernel::Edge
+struct cad_kernel::EdgeId
+struct cad_kernel::EdgeUse
+struct cad_kernel::Editor
 struct cad_kernel::Face
+struct cad_kernel::FaceId
+struct cad_kernel::FaceOrigin
 struct cad_kernel::FamilyWall
 struct cad_kernel::Frame
 struct cad_kernel::Interval
 struct cad_kernel::KernelError
 struct cad_kernel::Known
 struct cad_kernel::Located<'a>
+struct cad_kernel::Lump
 struct cad_kernel::Mesh
 struct cad_kernel::Motion
 struct cad_kernel::Net
@@ -833,11 +1056,14 @@ struct cad_kernel::Rigid
 struct cad_kernel::Rolled
 struct cad_kernel::Screw
 struct cad_kernel::Sheet
+struct cad_kernel::Shell
+struct cad_kernel::ShellId
 struct cad_kernel::Solid
 struct cad_kernel::Stations
 struct cad_kernel::Stretch
 struct cad_kernel::Twist
 struct cad_kernel::Vertex
+struct cad_kernel::VertexId
 struct cad_kernel::Wall
 struct cad_kernel::exchange::Context
 struct cad_kernel::exchange::Given
@@ -877,6 +1103,11 @@ variant cad_kernel::Curve::Trochoid(Arc<Trochoid>)
 variant cad_kernel::Curve::Turned(Arc<Turned>)
 variant cad_kernel::EdgeCurve::Curve(Curve)
 variant cad_kernel::EdgeCurve::Degenerate
+variant cad_kernel::FaceSource::Coincident { a: (usize, FaceId), b: (usize, FaceId) }
+variant cad_kernel::FaceSource::From { operand: usize, face: FaceId }
+variant cad_kernel::FaceSource::Generated { parents: Vec<FaceId> }
+variant cad_kernel::FaceSource::Offset { face: FaceId, reversed: bool }
+variant cad_kernel::FaceSource::Primitive
 variant cad_kernel::IntervalError::DivisionByZero
 variant cad_kernel::IntervalError::InvalidBounds
 variant cad_kernel::IntervalError::OutsideDomain

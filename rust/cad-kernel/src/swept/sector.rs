@@ -430,7 +430,7 @@ pub const SPLIT_TOL: f64 = 1e-6;
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
 /// names a placed copy's.
 pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
-    for f in &mut sheet.faces { f.name = crate::topo::name_under(key,&f.name); }
+    sheet.rename_faces(|_,name| *name = crate::topo::FaceOrigin::under(key,name.joined()));
     sheet
 }
 
@@ -448,8 +448,9 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
         }
     }
     for batch in &batches {
-        let mut sheet = tools[batch[0]].0.clone();
-        for &k in &batch[1..] { sheet.join(&tools[k].0); }
+        let mut ed = tools[batch[0]].0.clone().edit();
+        for &k in &batch[1..] { ed.join(&tools[k].0); }
+        let sheet = ed.finish();
         let parts = crate::util::par::map(&cells,|c| split(c,&sheet,SPLIT_TOL));
         cells = parts.into_iter().collect::<Result<Vec<_>,_>>()?.into_iter().flatten().collect();
     }
@@ -460,13 +461,13 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
 /// faces' seams lie in the half-plane along `seam`; refused where its seams are not in one.
 pub(crate) fn turned_to(b: &Brep,origin: V,axis: V,seam: V) -> Result<Brep,KernelError> {
     let mut found: Option<V> = None;
-    for f in &b.faces {
-        let uses: Vec<u32> = f.loops.iter().flatten().map(|c| c.edge).collect();
+    for f in b.faces() {
+        let uses: Vec<_> = f.loops.iter().flatten().map(|c| c.edge).collect();
         for (k,&e) in uses.iter().enumerate() {
             if !uses[k+1..].contains(&e) { continue }
-            let edge = &b.edges[e as usize];
+            let edge = &b.edges()[e.index()];
             let crate::topo::EdgeCurve::Curve(_) = &edge.curve else { continue };
-            let p = edge.point((edge.t[0]+edge.t[1])/2.,&b.vertices);
+            let p = edge.point((edge.t[0]+edge.t[1])/2.,b.vertices());
             let r = sub(p,origin);
             let r = sub(r,scale(axis,dot(r,axis)));
             let l = norm(r);

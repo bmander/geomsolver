@@ -239,7 +239,7 @@ fn kernel_written_mutants() {
     let clock = Instant::now();
     let (mut count,mut refused,mut bad) = (0,0,Vec::new());
     for (name,b) in solids() {
-        let (v,a) = (volume(&b),b.faces.iter().map(|f| area(&b,f)).sum::<f64>());
+        let (v,a) = (volume(&b),b.faces().iter().map(|f| area(&b,f)).sum::<f64>());
         let (lo,hi) = b.bounds();
         let size = ((hi[0]-lo[0]).powi(2)+(hi[1]-lo[1]).powi(2)+(hi[2]-lo[2]).powi(2)).sqrt();
         let text = write(&b,name,1e-7,Fit::Exact).unwrap();
@@ -274,7 +274,7 @@ fn kernel_written_mutants() {
 /// face dropped from its shell.
 #[test]
 fn an_empty_shell_is_refused() {
-    for (name,b) in solids().into_iter().filter(|(_,b)| b.faces.len() == 1) {
+    for (name,b) in solids().into_iter().filter(|(_,b)| b.faces().len() == 1) {
         let text = write(&b,name,1e-7,Fit::Exact).unwrap();
         let line = text.lines().find(|l| head(l).is_some_and(|(_,k)| k == "CLOSED_SHELL")).unwrap();
         let (pre,args,post) = split(line).unwrap();

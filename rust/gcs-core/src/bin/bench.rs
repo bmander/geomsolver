@@ -421,7 +421,7 @@ fn bench_bites() {
         let wheel = sk.solids.iter().position(|s| s.name == "wheel").expect("the wheel");
         let t0 = Instant::now();
         let built = sk.exact_solid(wheel).expect("builds");
-        println!("{:3} bites ({step}°): {:8.1} ms | {} faces", 540 / step, ms(t0), built.brep.faces.len());
+        println!("{:3} bites ({step}°): {:8.1} ms | {} faces", 540 / step, ms(t0), built.brep.faces().len());
     }
 }
 

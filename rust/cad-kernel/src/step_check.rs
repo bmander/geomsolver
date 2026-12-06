@@ -56,7 +56,7 @@ impl Solid {
         use crate::{geom::Surface,topo::EdgeCurve};
         // (in the order the writer writes them: each lump's outer shell's faces, then its voids')
         let mut nets = crate::step::face_nets(b);
-        let faces = lumps.iter().flat_map(crate::step::Lump::faces).map(|fi| (fi,&b.faces[fi])).map(|(fi,f)| {
+        let faces = lumps.iter().flat_map(crate::step::Lump::faces).map(|fi| (fi,&b.faces()[fi])).map(|(fi,f)| {
             // a sheet, a loft's face, a family's wall and an affine image are written as nets (one
             // the writer could not fit was refused there, and has no numbers here)
             if let Some(net) = nets[fi].take() {
@@ -91,9 +91,9 @@ impl Solid {
             Face {kind,reversed:f.reversed,indirect:crate::step::turned(&f.surface),numbers}
         }).collect();
         // a pole's degenerate edge is not written, nor a vertex only it ends at
-        let written: Vec<&crate::topo::Edge> = b.edges.iter().filter(|e| matches!(e.curve,EdgeCurve::Curve(_))).collect();
-        let mut used = vec![false;b.vertices.len()];
-        for e in &written { for v in e.v { used[v as usize] = true; } }
+        let written: Vec<&crate::topo::Edge> = b.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Curve(_))).collect();
+        let mut used = vec![false;b.vertices().len()];
+        for e in &written { for v in e.v { used[v.index()] = true; } }
         Solid {solids:lumps.len(),shells:lumps.iter().map(|l| 1+l.voids.len()).sum(),edges:written.len(),vertices:used.iter().filter(|&&u| u).count(),faces}
     }
     /// Read the kernel's summary.

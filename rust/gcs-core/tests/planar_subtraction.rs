@@ -617,7 +617,7 @@ fn a_wheel_a_frame_stands_is_the_wheel_moved() {
         }
         // the handle's 30° is the wheel's −20°, about the spindle through (−50, 0) along z
         let (s, c) = (-2. * degrees.to_radians() / 3.).sin_cos();
-        for (a, b) in wheel.vertices.iter().zip(&shown.vertices) {
+        for (a, b) in wheel.vertices().iter().zip(shown.vertices()) {
             let (x, y) = (a.p[0] + 50., a.p[1]);
             let want = [c * x - s * y - 50., s * x + c * y, a.p[2]];
             assert!((0..3).all(|k| (b.p[k] - want[k]).abs() < 1e-9), "{degrees}°: {:?} against {want:?}", b.p);
@@ -653,10 +653,10 @@ fn a_placed_wheel_is_supplied_as_the_wheel_moved() {
     gcs_core::brep::export::supply_exact_where(&e.sketch, &|i| i == shown);
     let wheel = e.sketch.supplied_exact_solid(w).expect("the wheel, supplied as itself");
     let placed = e.sketch.supplied_exact_solid(shown).expect("its placement");
-    assert_eq!(wheel.brep.vertices.len(), placed.brep.vertices.len());
+    assert_eq!(wheel.brep.vertices().len(), placed.brep.vertices().len());
     // the handle's 30° is the wheel's −20°, about the spindle through (−50, 0) along z
     let (s, c) = (-20f64.to_radians()).sin_cos();
-    for (a, b) in wheel.brep.vertices.iter().zip(&placed.brep.vertices) {
+    for (a, b) in wheel.brep.vertices().iter().zip(placed.brep.vertices()) {
         let (x, y) = (a.p[0] + 50., a.p[1]);
         let want = [c * x - s * y - 50., s * x + c * y, a.p[2]];
         assert!((0..3).all(|k| (b.p[k] - want[k]).abs() < 1e-9), "{:?} against {want:?}", b.p);
@@ -814,10 +814,10 @@ fn a_flanks_prism_meets_the_tip_and_the_chamfers_in_closed_form() {
     solid.check(1e-6).unwrap();
     // each edge's two faces' surfaces
     let faces = |ei: usize| -> Vec<&Surface> {
-        solid.faces.iter().filter(|f| f.loops.iter().flatten().any(|c| c.edge as usize == ei)).map(|f| &f.surface).collect()
+        solid.faces().iter().filter(|f| f.loops.iter().flatten().any(|c| c.edge.index() == ei)).map(|f| &f.surface).collect()
     };
     let (mut lines, mut lifted) = (0, 0);
-    for (ei, edge) in solid.edges.iter().enumerate() {
+    for (ei, edge) in solid.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &edge.curve else { continue };
         let [a, b] = faces(ei)[..] else { continue };
         let mut kinds = [a.kind(), b.kind()];

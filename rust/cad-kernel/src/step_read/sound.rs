@@ -48,7 +48,7 @@
 use super::context::Context;
 use super::{Given,Refusal,Why};
 use crate::geom::Uv;
-use crate::topo::{unwrap,Brep,Coedge,Edge,EdgeCurve,Pcurve};
+use crate::topo::{unwrap,Brep,Coedge,Edge,EdgeCurve,FaceId,Pcurve,VertexId};
 use crate::util::space::{distance,norm,segment_distance};
 use crate::geom::V;
 use crate::plane2::{self,dist};
@@ -95,64 +95,37 @@ const NONE: u32 = u32::MAX;
 
 /// Whether `b`, read in `context`, is a solid's boundary.
 pub fn sound(b: &Brep,context: &Context) -> Result<(),Unsound> {
-    if b.faces.is_empty() { return Err(Unsound {why:Why::Open,face:None,edge:None,msg:"the boundary has no faces: it bounds nothing".into()}) }
+    sound_nesting(b,context).map(|_| ())
+}
+
+/// Like [`sound`], returning the verified shell nesting so callers can certify `Brep::shells`
+/// without re-running geometric probes.
+pub(crate) fn sound_nesting(b: &Brep,context: &Context) -> Result<crate::query::Nesting,Unsound> {
+    if b.faces().is_empty() { return Err(Unsound {why:Why::Open,face:None,edge:None,msg:"the boundary has no faces: it bounds nothing".into()}) }
     indexed(b)?;
     let size = extent(b);
     let floor = crate::geom::tolerance(size);
     edges(b,context,size)?;
-    let faces = crate::util::par::indices(b.faces.len(),|fi| face(b,fi,floor));
+    let faces = crate::util::par::indices(b.faces().len(),|fi| face(b,fi,floor));
     for r in faces { r? }
-    shells(b,shells_of(b),size,floor).map(|_| ())
-}
-
-/// **How a boundary's shells nest** (`shells`): its faces' components by the edges they share, in
-/// the order of their first faces; whether each faces out (a lump) or in (a void); and the shell
-/// nearest about each, where one is — a void's the lump it lies in, a lump's the void it lies in.
-#[derive(Clone,Debug)]
-pub(crate) struct Nesting { pub shells: Vec<Vec<usize>>,pub outward: Vec<bool>,pub about: Vec<Option<usize>> }
-
-/// The nesting of `b`'s shells (`Nesting`), `shells` its faces' components (`shells_of`), each
-/// judged as `sound` judges it: refused where a shell faces neither way, a void lies outside every
-/// lump or inside another void, a lump inside a lump, or two shells cross.
-pub(crate) fn nesting(b: &Brep,shells: Vec<Vec<usize>>) -> Result<Nesting,Unsound> {
-    if b.faces.is_empty() { return Err(Unsound {why:Why::Open,face:None,edge:None,msg:"the boundary has no faces: it bounds nothing".into()}) }
-    indexed(b)?;
-    let size = extent(b);
-    self::shells(b,shells,size,crate::geom::tolerance(size))
-}
-
-/// **A boundary's faces' components by the edges they share**, each a shell: numbered as first
-/// seen, so the shells stand in the order of their first faces, and each shell's faces in their
-/// order. Every edge a face uses must be in range (`indexed`).
-pub(crate) fn shells_of(b: &Brep) -> Vec<Vec<usize>> {
-    let mut joined = crate::util::union_find::UnionFind::new(b.faces.len());
-    let mut user = vec![usize::MAX;b.edges.len()];
-    for (fi,f) in b.faces.iter().enumerate() {
-        for c in f.loops.iter().flatten() {
-            let e = c.edge as usize;
-            if user[e] == usize::MAX { user[e] = fi } else { joined.union(user[e],fi) }
-        }
-    }
-    let (label,n) = joined.labels();
-    let mut shells: Vec<Vec<usize>> = vec![Vec::new();n];
-    for (fi,&l) in label.iter().enumerate() { shells[l].push(fi); }
-    shells
+    crate::query::nesting_with(b,b.connected_shells(),size,floor)
+        .map_err(|e| Unsound {why:if e.open { Why::Open } else { Why::Unsound },face:e.face,edge:None,msg:e.msg})
 }
 
 /// Every index in range and every number finite, so nothing after reads past an array or loops on
 /// a NaN.
 fn indexed(b: &Brep) -> Result<(),Unsound> {
-    let (nv,ne) = (b.vertices.len(),b.edges.len());
-    for (ei,e) in b.edges.iter().enumerate() {
-        if e.v.iter().any(|&v| v as usize >= nv) { return Err(Unsound::edge(ei,format!("edge {ei} ends on no vertex of the boundary"))) }
-        if !(e.t.iter().all(|t| t.is_finite()) && e.tol.is_finite()) { return Err(Unsound::edge(ei,format!("edge {ei}'s parameters are not finite"))) }
+    let (nv,ne) = (b.vertices().len(),b.edges().len());
+    for (ei,e) in b.edges().iter().enumerate() {
+        if e.v.iter().any(|&v| v.index() >= nv) { return Err(Unsound::edge(ei,format!("edge {ei} ends on no vertex of the boundary"))) }
+        if !(e.t.iter().all(|t| t.is_finite()) && e.tol().is_finite()) { return Err(Unsound::edge(ei,format!("edge {ei}'s parameters are not finite"))) }
     }
-    if let Some(vi) = b.vertices.iter().position(|v| !(v.p.iter().all(|x| x.is_finite()) && v.tol.is_finite())) {
-        let ei = b.edges.iter().position(|e| e.v.contains(&(vi as u32)));
+    if let Some(vi) = b.vertices().iter().position(|v| !(v.p.iter().all(|x| x.is_finite()) && v.tol().is_finite())) {
+        let ei = b.edges().iter().position(|e| e.v.contains(&VertexId::new(vi)));
         return Err(Unsound {why:Why::Unsound,face:None,edge:ei,msg:format!("vertex {vi} is not finite")})
     }
-    for (fi,f) in b.faces.iter().enumerate() {
-        if f.loops.iter().flatten().any(|c| c.edge as usize >= ne) { return Err(Unsound::face(fi,format!("face {fi} uses no edge of the boundary"))) }
+    for (fi,f) in b.faces().iter().enumerate() {
+        if f.loops.iter().flatten().any(|c| c.edge.index() >= ne) { return Err(Unsound::face(fi,format!("face {fi} uses no edge of the boundary"))) }
     }
     Ok(())
 }
@@ -162,8 +135,8 @@ fn indexed(b: &Brep) -> Result<(),Unsound> {
 /// a bar needs no more than its edges).
 fn extent(b: &Brep) -> f64 {
     let mut bx = crate::geom::EMPTY;
-    for v in &b.vertices { crate::geom::include(&mut bx,v.p); }
-    for e in &b.edges { if let EdgeCurve::Curve(c) = &e.curve { crate::geom::widen(&mut bx,c.bounds(e.t)); } }
+    for v in b.vertices() { crate::geom::include(&mut bx,v.p); }
+    for e in b.edges() { if let EdgeCurve::Curve(c) = &e.curve { crate::geom::widen(&mut bx,c.bounds(e.t)); } }
     let d = norm(std::array::from_fn(|k| bx.1[k]-bx.0[k]));
     if d.is_finite() { d } else { 0. }
 }
@@ -181,20 +154,20 @@ fn stated(x: f64,context: &Context) -> String {
 /// writer's habits, not a solid's defects: the file says which vertex is which.)
 fn edges(b: &Brep,context: &Context,size: f64) -> Result<(),Unsound> {
     let loose = LOOSE*size;
-    let found = crate::util::par::indices(b.edges.len(),|ei| -> Result<(),Unsound> {
-        let e = &b.edges[ei];
+    let found = crate::util::par::indices(b.edges().len(),|ei| -> Result<(),Unsound> {
+        let e = &b.edges()[ei];
         if matches!(e.curve,EdgeCurve::Degenerate) { return Ok(()) }
-        if e.tol > loose {
-            return Err(Unsound::edge(ei,format!("edge {ei} stands off its faces by {}: more than {LOOSE:e} of the solid's size {size:e} mm",stated(e.tol,context))))
+        if e.tol() > loose {
+            return Err(Unsound::edge(ei,format!("edge {ei} stands off its faces by {}: more than {LOOSE:e} of the solid's size {size:e} mm",stated(e.tol(),context))))
         }
         Ok(())
     });
     for r in found { r? }
-    for (vi,v) in b.vertices.iter().enumerate() {
-        if v.tol > loose {
-            let ei = b.edges.iter().position(|e| e.v.contains(&(vi as u32)));
+    for (vi,v) in b.vertices().iter().enumerate() {
+        if v.tol() > loose {
+            let ei = b.edges().iter().position(|e| e.v.contains(&VertexId::new(vi)));
             return Err(Unsound {why:Why::Unsound,face:None,edge:ei,msg:format!("vertex {vi} gathers points {} apart: more than {LOOSE:e} of the solid's size {size:e} mm",
-                stated(v.tol,context))})
+                stated(v.tol(),context))})
         }
     }
     Ok(())
@@ -209,7 +182,7 @@ fn edges(b: &Brep,context: &Context,size: f64) -> Result<(),Unsound> {
 /// (CADGenBench 240's face #92335, its `ADVANCED_FACE` `.F.` on a cylinder whose two edges its
 /// neighbours, tangent across both, use as a face turned the other way would).
 fn face(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
-    let f = &b.faces[fi];
+    let f = &b.faces()[fi];
     if f.loops.is_empty() || f.loops.iter().any(Vec::is_empty) { return Ok(()) }
     let mut d = Drawn::new(b,fi,floor)?;
     d.passages()?;
@@ -217,7 +190,7 @@ fn face(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
     d.holes()?;
     d.turns()?;
     for li in 0..f.loops.len() {
-        if let Some(area) = b.turned(fi,li,floor) {
+        if let Some(area) = b.turned(FaceId::new(fi),li,floor) {
             let which = if li == 0 { "its outer loop".to_string() } else { format!("its hole {li}") };
             return Err(Unsound::face(fi,format!("face {fi}: {which} turns against the face's sense ({area:e} enclosed in its \
                 parameters): the face's normal points into the material its edges bound it on")))
@@ -292,21 +265,21 @@ fn at_uv(fi: usize,what: &str,uv: Uv) -> Unsound { Unsound::face(fi,format!("fac
 
 impl<'a> Drawn<'a> {
     fn new(b: &'a Brep,fi: usize,floor: f64) -> Result<Drawn<'a>,Unsound> {
-        let f = &b.faces[fi];
+        let f = &b.faces()[fi];
         let mut d = Drawn {b,fi,runs:Vec::new(),pieces:Vec::new(),loops:Vec::new(),joints:Vec::new(),fastest:0.,steps:0,corners:Vec::new(),tongues:Default::default(),copies:Vec::new(),rings:Vec::new()};
         let mut centre = [0.;2];
         for (li,l) in f.loops.iter().enumerate() {
             let start = d.pieces.len();
             // the corners after each use: use k runs from corner k − 1 to corner k
             let corner = d.joints.len() as u32;
-            d.joints.extend(l.iter().map(|c| b.ends(c)[1]));
+            d.joints.extend(l.iter().map(|c| b.ends(c)[1].raw()));
             let n = l.len() as u32;
             d.rings.push((corner,n));
             let mut shift = [0.;2];
             for (k,c) in l.iter().enumerate() {
-                let e = &b.edges[c.edge as usize];
+                let e = &b.edges()[c.edge.index()];
                 let straight = c.pcurve.straight(e,&f.surface) || matches!(&c.pcurve,Pcurve::Curve(x) if matches!(**x,crate::geom::Curve::Line {..}));
-                let mut run = Run {c,e,straight,ends:[[0.;2];2],shift:[0.;2],tau:floor.max(e.tol)};
+                let mut run = Run {c,e,straight,ends:[[0.;2];2],shift:[0.;2],tau:floor.max(e.tol())};
                 run.ends = [run.raw(0.,b,f),run.raw(1.,b,f)];
                 if k == 0 && li > 0 {
                     // a hole placed by whole periods beside the outer loop's middle
@@ -347,7 +320,7 @@ impl<'a> Drawn<'a> {
             let [a,z] = run.ends;
             return [a[0]+s*(z[0]-a[0]),a[1]+s*(z[1]-a[1])]
         }
-        let p = run.raw(s,self.b,&self.b.faces[self.fi]);
+        let p = run.raw(s,self.b,&self.b.faces()[self.fi]);
         [p[0]+run.shift[0],p[1]+run.shift[1]]
     }
 
@@ -359,7 +332,7 @@ impl<'a> Drawn<'a> {
             (m,to_segment(m,p[0],p[1]))
         };
         let speed = speed.unwrap_or_else(|| {
-            let (_,su,sv) = self.b.faces[self.fi].surface.d1(mid);
+            let (_,su,sv) = self.b.faces()[self.fi].surface.d1(mid);
             let v = norm(su).max(norm(sv));
             if v.is_finite() { v } else { 0. }
         });
@@ -408,7 +381,7 @@ impl<'a> Drawn<'a> {
         // a piece whose chord spans over half a period, whose middle stands near one end of its
         // chord or which no halving flattened: the use may leap there
         if !self.runs[r].straight {
-            let periods = self.b.faces[self.fi].surface.periods();
+            let periods = self.b.faces()[self.fi].surface.periods();
             let n = laid.len();
             for (i,p) in laid.iter().enumerate() {
                 let (d,l) = ([p.p[1][0]-p.p[0][0],p.p[1][1]-p.p[0][1]],p.len());
@@ -421,11 +394,11 @@ impl<'a> Drawn<'a> {
                 let ends = (i == 0 && end(p.s[0],p.s[1])) || (i+1 == n && end(p.s[1],p.s[0]));
                 if !(wide || ends || p.sag > l/16. || !(along > 0.125 && along < 0.875)) { continue }
                 if let Some((s,from,to)) = self.leap(p) {
-                    let surface = &self.b.faces[self.fi].surface;
+                    let surface = &self.b.faces()[self.fi].surface;
                     // (the edge's tolerance and its vertices': a use's end is read at its
                     // vertex, which may stand off its curve by the vertex's tolerance)
                     let e = self.runs[r].e;
-                    let (by,tau) = (dist(from,to),self.runs[r].tau+e.v.iter().map(|&v| self.b.vertices[v as usize].tol).fold(0.,f64::max));
+                    let (by,tau) = (dist(from,to),self.runs[r].tau+e.v.iter().map(|&v| self.b.vertices()[v.index()].tol()).fold(0.,f64::max));
                     let apart = distance(surface.point(from),surface.point(to));
                     let period = (0..2).find(|&k| periods[k].is_some_and(|t| ((to[k]-from[k]).abs()/t-1.).abs() < 1e-3));
                     // **What the leap does to the face's region**: the face is read as the use
@@ -481,7 +454,7 @@ impl<'a> Drawn<'a> {
     /// speed it is run at there (so a bound on every point of it between). A chord along a pole's
     /// line reaches nothing; a chord across a closed sheet's domain reaches round the sheet.
     fn reach(&self,from: Uv,to: Uv) -> f64 {
-        let s = &self.b.faces[self.fi].surface;
+        let s = &self.b.faces()[self.fi].surface;
         let o = s.point(from);
         let d = [to[0]-from[0],to[1]-from[1]];
         const N: usize = 256;
@@ -541,7 +514,7 @@ impl<'a> Drawn<'a> {
     /// tolerance refused. (A region can never lie inside its own translate, so a boundary apart
     /// from its images is a face that does not overlap itself.)
     fn turns(&mut self) -> Result<(),Unsound> {
-        let periods = self.b.faces[self.fi].surface.periods();
+        let periods = self.b.faces()[self.fi].surface.periods();
         let mut reach = [0usize;2];
         for (k,period) in periods.into_iter().enumerate() {
             let Some(period) = period else { continue };
@@ -586,7 +559,7 @@ impl<'a> Drawn<'a> {
         // all (a hole across the seam is wound -1 a period along, where the face's outer loop
         // winds the same point of the surface +1); else two of them overlap, their boundaries
         // meeting along a stretch, never crossing
-        let want = if self.b.faces[self.fi].reversed { -1 } else { 1 };
+        let want = if self.b.faces()[self.fi].reversed { -1 } else { 1 };
         let all: Vec<Uv> = std::iter::once([0.;2]).chain(shifts.iter().flat_map(|d| [*d,[-d[0],-d[1]]])).collect();
         let beside: Vec<(Uv,Uv)> = (0..self.pieces.len()).filter(|&i| i+1 == self.pieces.len() || self.pieces[i+1].run != self.pieces[i].run).map(|i| {
             let p = &self.pieces[i];
@@ -694,7 +667,7 @@ impl<'a> Drawn<'a> {
                 let (x,y) = (p.p[i],q.p[k]);
                 let slop = dist(x,y);
                 let v = self.joints[p.joint[i] as usize];
-                let vt = if v == NONE { 0. } else { self.b.vertices[v as usize].tol };
+                let vt = if v == NONE { 0. } else { self.b.vertices()[v as usize].tol() };
                 let speed = p.speed.max(q.speed);
                 let r = tol.max(if speed > 0. { vt/speed } else { 0. })+2.*slop;
                 if p.len()+SAFE*p.sag <= r && q.len()+SAFE*q.sag <= r { continue }
@@ -740,7 +713,7 @@ impl<'a> Drawn<'a> {
     /// Whether piece `p`'s chord in the face's parameters is one point in space, within its
     /// tolerance: read at its ends, its quarters and its middle.
     fn collapsed(&self,p: &Piece) -> bool {
-        let surface = &self.b.faces[self.fi].surface;
+        let surface = &self.b.faces()[self.fi].surface;
         let tau = self.runs[p.run as usize].tau;
         let o = surface.point(p.p[0]);
         [0.25,0.5,0.75,1.].iter().all(|&l| distance(surface.point([p.p[0][0]+l*(p.p[1][0]-p.p[0][0]),p.p[0][1]+l*(p.p[1][1]-p.p[0][1])]),o) <= tau)
@@ -755,7 +728,7 @@ impl<'a> Drawn<'a> {
         for [(j,x),(k,y)] in pairs {
             if j == NONE || k != j { continue }
             let v = self.joints[j as usize];
-            let vt = if v == NONE || !(speed > 0.) { 0. } else { self.b.vertices[v as usize].tol/speed };
+            let vt = if v == NONE || !(speed > 0.) { 0. } else { self.b.vertices()[v as usize].tol()/speed };
             let r = (tol+vt+2.*dist(x,y)).max(self.tongue(j,p.run as usize,q.run as usize));
             if to_segment(x,p.p[0],p.p[1]) <= r+SAFE*p.sag && to_segment(y,q.p[0],q.p[1]) <= r+SAFE*q.sag { return Some(r) }
         }
@@ -783,11 +756,11 @@ impl<'a> Drawn<'a> {
         let end = |r: usize| (0..2).find(|&e| self.corners[r][e].0 == j);
         let (Some(ea),Some(eb)) = (end(a),end(b)) else { return 0. };
         let (x,y) = (self.corners[a][ea].1,self.corners[b][eb].1);
-        let (_,su,sv) = self.b.faces[self.fi].surface.d1(x);
+        let (_,su,sv) = self.b.faces()[self.fi].surface.d1(x);
         let speed = norm(su).max(norm(sv));
         let speed = if speed > 0. && speed.is_finite() { speed } else if self.fastest > 0. { self.fastest } else { 1. };
         let v = self.joints[j as usize];
-        let tau = self.runs[a].tau.max(self.runs[b].tau)+if v == NONE { 0. } else { self.b.vertices[v as usize].tol };
+        let tau = self.runs[a].tau.max(self.runs[b].tau)+if v == NONE { 0. } else { self.b.vertices()[v as usize].tol() };
         let tol = tau/speed+2.*dist(x,y);
         // each run's points a half, a quarter, … of the way from the corner, until within a
         // quarter of the tolerance of it
@@ -838,7 +811,7 @@ impl<'a> Drawn<'a> {
                 let (v,w) = (self.joints[j as usize],self.joints[k as usize]);
                 if v == NONE || w == NONE { continue }
                 // (one vertex, or two standing where the loops pinch: within their tolerances)
-                let vt = if speed > 0. { (self.b.vertices[v as usize].tol+if v == w { 0. } else { self.b.vertices[w as usize].tol })/speed } else { 0. };
+                let vt = if speed > 0. { (self.b.vertices()[v as usize].tol()+if v == w { 0. } else { self.b.vertices()[w as usize].tol() })/speed } else { 0. };
                 let reach = 4.*(tol+vt);
                 if v != w && dist(xp,xq) > reach { continue }
                 if dist(at,xp).min(dist(at,xq)) <= reach+4.*dist(xp,xq) { return Ok(()) }
@@ -891,7 +864,7 @@ impl<'a> Drawn<'a> {
             // (how far apart, read in space: a tolerance is a distance there, and a surface's two
             // speeds may differ by any factor)
             let far = tau+ma.max(mb)*speed;
-            let surface = &self.b.faces[self.fi].surface;
+            let surface = &self.b.faces()[self.fi].surface;
             let on = |a: &[Uv]| -> Vec<V> { a.iter().map(|&q| surface.point(q)).collect() };
             let (sa,sb) = (on(&pa),on(&pb));
             let off = |e: V,poly: &[V]| poly.windows(2).map(|s| segment_distance(e,s[0],s[1])).fold(f64::INFINITY,f64::min);
@@ -1001,7 +974,7 @@ impl<'a> Drawn<'a> {
     /// Each hole inside the outer loop and inside no other hole: a point of it wound by the other
     /// loops together as the outer loop winds the face's inside.
     fn holes(&mut self) -> Result<(),Unsound> {
-        let f = &self.b.faces[self.fi];
+        let f = &self.b.faces()[self.fi];
         let want = if f.reversed { -1 } else { 1 };
         let boxes: Vec<[Uv;2]> = self.loops.iter().map(|r| {
             let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
@@ -1073,7 +1046,7 @@ impl Run<'_> {
         let e = self.e;
         let s = if self.c.reversed { 1.-s } else { s };
         let t = if s <= 0. { e.t[0] } else if s >= 1. { e.t[1] } else { e.t[0]+(e.t[1]-e.t[0])*s };
-        self.c.pcurve.at(t,e,&f.surface,&b.vertices)
+        self.c.pcurve.at(t,e,&f.surface,b.vertices())
     }
 }
 
@@ -1089,183 +1062,4 @@ fn cones_apart(p: &Piece,i: usize,q: &Piece,k: usize,slop: f64) -> bool {
     let angle = (a[0]*b[1]-a[1]*b[0]).abs().datan2(a[0]*b[0]+a[1]*b[1]);
     let off = (2.*slop/la.min(lb)).min(std::f64::consts::PI);
     angle > half(p.sag,la)+half(q.sag,lb)+off
-}
-
-/// The faces' components by the edges they share (`shells_of`), each a shell: each facing one
-/// way, out or in (`facing`); the outward ones (lumps) and the inward ones (voids) nested so that
-/// the shell nearest about each is of the other sense — a lump inside nothing or inside a void, a
-/// void inside a lump — and no two crossing. However many lumps: a cut can part a body, and a
-/// file written before #993 stage 2 put all its lumps in one shell's faces.
-fn shells(b: &Brep,shells: Vec<Vec<usize>>,size: f64,floor: f64) -> Result<Nesting,Unsound> {
-    use crate::query::Place;
-    let tol_of = |s: &[usize]| s.iter().flat_map(|&f| b.faces[f].loops.iter().flatten()).map(|c| b.edges[c.edge as usize].tol).fold(floor,f64::max);
-    // each shell alone, and where a point stands against it
-    let parts: Vec<Brep> = if shells.len() == 1 { Vec::new() } else {
-        shells.iter().map(|s| part(b,s)).collect()
-    };
-    let located: Vec<crate::query::Located> = if shells.len() == 1 { vec![crate::query::Located::new(b,tol_of(&shells[0]))] }
-        else { parts.iter().zip(&shells).map(|(p,s)| crate::query::Located::new(p,tol_of(s))).collect() };
-    let outward: Vec<bool> = shells.iter().zip(&located).map(|(s,l)| facing(b,s,l,tol_of(s).max(1e-6*size),size,floor)).collect::<Result<_,_>>()?;
-    if outward.iter().all(|&o| !o) {
-        return Err(Unsound::face(shells[0][0],format!("the shell of face {} is inside out: a point just outside each face it is read at lies inside it",shells[0][0])))
-    }
-    if shells.len() == 1 { return Ok(Nesting {shells,outward,about:vec![None]}) }
-    let vertices_of = |k: usize| -> Vec<u32> {
-        let mut vs: Vec<u32> = shells[k].iter().flat_map(|&f| b.faces[f].loops.iter().flatten()).flat_map(|c| b.edges[c.edge as usize].v).collect();
-        vs.sort_unstable();
-        vs.dedup();
-        vs
-    };
-    let boxes: Vec<crate::geom::Box3> = shells.iter().map(|s| {
-        let mut bx = crate::geom::EMPTY;
-        for &fi in s { crate::geom::widen(&mut bx,crate::query::face_box(b,fi)); }
-        bx
-    }).collect();
-    let grow = |k: usize| tol_of(&shells[k]).max(floor);
-    let within = |x: usize,y: usize| { let g = grow(y); (0..3).all(|i| boxes[x].0[i] >= boxes[y].0[i]-g && boxes[x].1[i] <= boxes[y].1[i]+g) };
-    let meet = |x: usize,y: usize| { let g = grow(x)+grow(y); (0..3).all(|i| boxes[x].0[i] <= boxes[y].1[i]+g && boxes[y].0[i] <= boxes[x].1[i]+g) };
-    let vs: Vec<Vec<u32>> = (0..shells.len()).map(vertices_of).collect();
-    // `inside[x]`: the shells `x` lies inside
-    let mut inside: Vec<Vec<usize>> = vec![Vec::new();shells.len()];
-    for y in 0..shells.len() {
-        for x in (0..shells.len()).filter(|&x| x != y && meet(x,y)) {
-            // where `x`'s vertices stand against `y`: each read one of its own, the shared ones
-            // (a pinch) on it; read alike, or the two cross
-            let mut read: Option<Place> = None;
-            for &v in vs[x].iter().filter(|v| vs[y].binary_search(v).is_err()).take(16) {
-                let at = located[y].solid_place(b.vertices[v as usize].p);
-                if at == Place::On { continue }
-                match read {
-                    None => read = Some(at),
-                    Some(was) if was != at => {
-                        return Err(Unsound::face(shells[x][0],format!("the shell of face {} crosses the shell of face {}: its vertex {v} is {}, another {}",
-                            shells[x][0],shells[y][0],if at == Place::In { "inside" } else { "outside" },if at == Place::In { "outside" } else { "inside" })))
-                    }
-                    Some(_) => {}
-                }
-            }
-            match read {
-                Some(Place::In) => inside[x].push(y),
-                Some(_) => {}
-                None if within(x,y) => return Err(Unsound::face(shells[x][0],format!("the shell of face {} touches the shell of face {} all round: its place is not decided",shells[x][0],shells[y][0]))),
-                None => {}
-            }
-        }
-    }
-    let mut abouts = Vec::with_capacity(shells.len());
-    for x in 0..shells.len() {
-        // the shell nearest about `x`: the one of those it lies inside that lies inside all the
-        // others
-        let about = inside[x].iter().copied().find(|&y| inside[x].iter().all(|&z| z == y || inside[y].contains(&z)));
-        abouts.push(about);
-        let (f,sense) = (shells[x][0],outward[x]);
-        match (sense,about) {
-            (true,None) => {}
-            (false,None) => return Err(Unsound::face(f,format!("the void of face {f} lies outside the solid's outer shell"))),
-            (_,Some(y)) if outward[y] != sense => {}
-            (true,Some(y)) => return Err(Unsound::face(f,format!("the shell of face {f} bounds a solid inside the solid of face {}, both outward",shells[y][0]))),
-            (false,Some(y)) => return Err(Unsound::face(f,format!("the void of face {f} lies inside the void of face {}",shells[y][0]))),
-        }
-    }
-    Ok(Nesting {shells,outward,about:abouts})
-}
-
-/// The faces `s` of `b` alone, with the edges and vertices they use: `Brep::compacted` of a copy
-/// of `b` holding only those faces (each kept in its order and renumbered), without copying the
-/// rest.
-fn part(b: &Brep,s: &[usize]) -> Brep {
-    let mut used = vec![false;b.edges.len()];
-    for c in s.iter().flat_map(|&f| b.faces[f].loops.iter().flatten()) { used[c.edge as usize] = true; }
-    let mut held = vec![false;b.vertices.len()];
-    for (e,_) in b.edges.iter().zip(&used).filter(|x| *x.1) { for v in e.v { held[v as usize] = true; } }
-    let at = |kept: &[bool]| -> Vec<u32> { let mut k = 0; kept.iter().map(|&x| if x { k += 1; k-1 } else { u32::MAX }).collect() };
-    let (edge_at,vertex_at) = (at(&used),at(&held));
-    let vertices = b.vertices.iter().zip(&held).filter(|x| *x.1).map(|(v,_)| v.clone()).collect();
-    let edges = b.edges.iter().zip(&used).filter(|x| *x.1).map(|(e,_)| Edge {v:e.v.map(|v| vertex_at[v as usize]),..e.clone()}).collect();
-    let faces = s.iter().map(|&f| {
-        let mut f = b.faces[f].clone();
-        for c in f.loops.iter_mut().flatten() { c.edge = edge_at[c.edge as usize]; }
-        f
-    }).collect();
-    Brep {vertices,edges,faces,given:Vec::new()}
-}
-
-/// **Which way a shell faces**: a point stepped off its largest faces (up to seven, by their
-/// boxes; at each of two of its longest edges that is neither degenerate nor a seam of it, until
-/// three read alike and none against) along the face's outward normal, from a point of the face
-/// beside the middle of the edge, located against the shell alone: outside, the shell faces out
-/// (a lump); inside, in (a void, or a boundary inside out). Each step is twice the shell's
-/// greatest tolerance (or a millionth of the boundary's size), then eight, thirty-two and a
-/// hundred and twenty-eight times, until the point is read off the shell;
-/// inward from the edge twice as far again, so that a point beside a concave edge stands in the
-/// wedge outside it. The probes vote, and the shell faces the way most of them say. Where none is
-/// read, or they tie, the shell's signed volume says (what it would say everywhere, but its
-/// integral over every face costs more than the whole read), refused where it is none.
-fn facing(b: &Brep,shell: &[usize],located: &crate::query::Located,tau: f64,size: f64,floor: f64) -> Result<bool,Unsound> {
-    use crate::query::Place;
-    use crate::util::space::{add,cross,scale};
-    let mut picks: Vec<(f64,usize)> = shell.iter().map(|&fi| { let (lo,hi) = crate::query::face_box(b,fi); (distance(lo,hi),fi) }).collect();
-    picks.sort_by(|a,b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let (mut out,mut inward) = (0,0);
-    // each of those faces' two longest edges that are neither degenerate nor a seam of it (an
-    // edge the face uses twice may run through a hole of it)
-    let probes: Vec<(usize,&Coedge)> = picks.iter().take(7).flat_map(|&(_,fi)| {
-        let f = &b.faces[fi];
-        let uses = |e: u32| f.loops.iter().flatten().filter(|c| c.edge == e).count();
-        let mut cs: Vec<(f64,&Coedge)> = f.loops.iter().flatten().filter(|c| !matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate) && uses(c.edge) == 1)
-            .map(|c| { let e = &b.edges[c.edge as usize]; (distance(e.point(e.t[0],&b.vertices),e.point((e.t[0]+e.t[1])/2.,&b.vertices)),c) }).collect();
-        cs.sort_by(|x,y| y.0.total_cmp(&x.0));
-        cs.into_iter().take(2).map(move |(_,c)| (fi,c))
-    }).collect();
-    // (a shell of seams and poles alone, a whole sphere: its seams then)
-    let probes: Vec<(usize,&Coedge)> = if !probes.is_empty() { probes } else {
-        picks.iter().take(7).flat_map(|&(_,fi)| b.faces[fi].loops.iter().flatten().filter(|c| !matches!(b.edges[c.edge as usize].curve,EdgeCurve::Degenerate)).take(2).map(move |c| (fi,c))).collect()
-    };
-    for (fi,c) in probes {
-        // (three alike and none against settle it)
-        if (out >= 3 || inward >= 3) && out.min(inward) == 0 { break }
-        let f = &b.faces[fi];
-        let e = &b.edges[c.edge as usize];
-        let (tm,dt) = ((e.t[0]+e.t[1])/2.,(e.t[1]-e.t[0])*1e-4);
-        let at = |t: f64| c.pcurve.at(t,e,&f.surface,&b.vertices);
-        let (uv,a,z) = (at(tm),at(tm-dt),at(tm+dt));
-        let mut way = [z[0]-a[0],z[1]-a[1]];
-        if c.reversed { way = [-way[0],-way[1]]; }
-        // the face's inside to the left of its loops' way, or to the right where it is reversed
-        let mut side = [-way[1],way[0]];
-        if f.reversed { side = [-side[0],-side[1]]; }
-        let l = side[0].dhypot(side[1]);
-        if !(l > 0.) || !uv.iter().all(|x| x.is_finite()) { continue }
-        let side = [side[0]/l,side[1]/l];
-        let (_,su,sv) = f.surface.d1(uv);
-        let speed = crate::util::space::norm(add(scale(su,side[0]),scale(sv,side[1])));
-        if !(speed > 0.) { continue }
-        for k in 0..4 {
-            let h = 2.*tau*4f64.powi(k);
-            let d = 2.*h/speed;
-            let w = [uv[0]+d*side[0],uv[1]+d*side[1]];
-            let (p,su,sv) = f.surface.d1(w);
-            let nrm = cross(su,sv);
-            let ln = crate::util::space::norm(nrm);
-            if !(ln > 0.) { break }
-            let nrm = scale(nrm,if f.reversed { -1./ln } else { 1./ln });
-            match located.solid_place(add(p,scale(nrm,h))) {
-                Place::Out => { out += 1; break }
-                Place::In => { inward += 1; break }
-                Place::On => {}
-            }
-        }
-    }
-    if out > inward { return Ok(true) }
-    if inward > out { return Ok(false) }
-    let f = shell[0];
-    // none read off the shell (a ray along a face, a meeting the queries do not prove), or as many
-    // one way as the other (steps off a small void's faces beside its concave edges, CADGenBench
-    // 217's drilled cavity of three faces read three and three): its signed volume says, its faces'
-    // fluxes summed
-    let volume: f64 = shell.iter().map(|&fi| crate::props::terms(b,fi).iter().flatten().map(|t| t.0+t.1).sum::<f64>()).sum::<f64>()/3.;
-    if !(volume.abs() > floor*size.powi(2)) {
-        return Err(Unsound::face(f,format!("the shell of face {f} bounds no volume ({volume:e} mm³)")))
-    }
-    Ok(volume > 0.)
 }

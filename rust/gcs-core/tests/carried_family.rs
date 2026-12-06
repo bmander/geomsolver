@@ -28,7 +28,7 @@ fn exported(e: &Elaborated, name: &str) -> Brep {
 
 /// The carry of every wall of `b` that is a surface carried by one (`Blend`).
 fn carries(b: &Brep) -> Vec<Carry> {
-    b.faces.iter().filter_map(|f| match &f.surface {
+    b.faces().iter().filter_map(|f| match &f.surface {
         Surface::Blend(_, blend) => Some(blend.carry),
         _ => None,
     }).collect()

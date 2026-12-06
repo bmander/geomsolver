@@ -30,13 +30,13 @@ fn drafts_to(b: &Brep, faces: &[usize], d: &Draft, v: f64, a: f64, n: usize) -> 
     out.check(tol).unwrap_or_else(|e| panic!("{e}"));
     close("volume", volume(&out), v);
     close("area", total_area(&out), a);
-    assert_eq!(out.faces.len(), n, "faces: {:?}", out.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
+    assert_eq!(out.faces().len(), n, "faces: {:?}", out.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
     out
 }
 
 /// The faces of `b` whose outward normal is square to z: its sides.
 fn sides(b: &Brep) -> Vec<usize> {
-    (0..b.faces.len()).filter(|&f| match &b.faces[f].surface {
+    (0..b.faces().len()).filter(|&f| match &b.faces()[f].surface {
         Surface::Plane(fr) => fr.z[2].abs() < 1e-12,
         Surface::Cylinder(..) => true,
         _ => false,
@@ -96,7 +96,7 @@ fn a_boxs_sides_drafted_about_its_middle() {
 fn a_boss_on_a_plate_drafted() {
     let b = combined(&block([-20., -20., 0.], [20., 20., 5.]), &rod([0.; 3], 8., [5., 17.]), Op::Union, 0.).unwrap();
     let out = drafts_to(&b, &through(&b, &[[8., 0., 11.]]), &up(5., 4.), 10168.518301825494, 4532.980531504529, 8);
-    assert_eq!(out.faces.iter().filter(|f| matches!(f.surface, Surface::Cone(..))).count(), 1);
+    assert_eq!(out.faces().iter().filter(|f| matches!(f.surface, Surface::Cone(..))).count(), 1);
 }
 
 /// A hole's wall drafted about the floor, widening as it rises; a pocket's walls, about its floor.
@@ -147,7 +147,7 @@ fn rounds_drafted_become_cones() {
 fn sides_drafted_until_they_close_over_the_top() {
     let b = block([0.; 3], [30., 10., 10.]);
     let out = drafts_to(&b, &sides(&b), &up(0., 30.), 1154.7005383792516, 900., 5);
-    assert!(out.faces.iter().all(|f| matches!(f.surface, Surface::Plane(..))));
+    assert!(out.faces().iter().all(|f| matches!(f.surface, Surface::Plane(..))));
     let l = upright(&[[0., 0., 0.], [20., 0., 0.], [20., 5., 0.], [5., 5., 0.], [5., 15., 0.], [0., 15., 0.]], 8.);
     drafts_to(&l, &sides(&l), &up(0., 30.), 306.7173305069887, 450., 7);
     let t = upright(&[[0., 0., 0.], [20., 0., 0.], [20., 4., 0.], [13., 4., 0.], [13., 16., 0.], [7., 16., 0.], [7., 4., 0.],
@@ -162,7 +162,7 @@ fn a_cylinder_parted_both_ways() {
     let b = rod([0.; 3], 10., [0., 20.]);
     let d = Draft { parted: true, ..up(10., 3.) };
     let out = drafts_to(&b, &sides(&b), &d, 5959.649932324679, 1789.574330861596, 4);
-    assert_eq!(out.faces.iter().filter(|f| matches!(f.surface, Surface::Cone(..))).count(), 2);
+    assert_eq!(out.faces().iter().filter(|f| matches!(f.surface, Surface::Cone(..))).count(), 2);
 }
 
 /// A face square to the pull has no neutral line: refused, saying so.

@@ -69,7 +69,7 @@ fn volume(e: &Elaborated, name: &str) -> Result<f64, String> {
 /// The kinds of the surfaces of the exact solid `name`'s faces, by face.
 fn kinds(e: &Elaborated, name: &str) -> std::collections::BTreeMap<String, &'static str> {
     let x = e.sketch.exact_solid(index(e, name)).unwrap();
-    x.brep.faces.iter().map(|f| (f.name.clone(), f.surface.kind())).collect()
+    x.brep.faces().iter().map(|f| (f.name.joined(), f.surface.kind())).collect()
 }
 
 /// `got` within `rel` of `want`, said with both.
@@ -455,7 +455,7 @@ fn a_family_mapped_is_its_image() {
         let whole = gcs_core::brep::props::volume(b);
         let a = Affine::new([[1., 0.4, 0.2], [0., 1., -0.3], [0.1, 0., 1.]], [1., -2., 0.5]).unwrap();
         let m = b.mapped(&a);
-        assert!(m.faces.iter().any(|f| matches!(&f.surface, Surface::Affine(w)
+        assert!(m.faces().iter().any(|f| matches!(&f.surface, Surface::Affine(w)
             if matches!(w.of, Surface::Family(..) | Surface::Blend(..)))), "{name}: a wall wrapped");
         m.check(1e-9 * m.size()).unwrap_or_else(|k| panic!("{name}: {}", k.msg));
         near(gcs_core::brep::props::volume(&m), a.det().abs() * whole, 1e-9, name);

@@ -318,16 +318,18 @@ with the solid's five).
 ## A body is written as the solids it is
 
 **Gate:** `step_rewrite::lumps_and_voids_are_written_as_the_solids_they_are`,
-`step_rewrite::every_solid_read_is_written_again`.
+`step_rewrite::every_solid_read_is_written_again`, `layers::step_does_not_name_step_read`.
 
-**A body is written as the solids it is** (#993 stage 2, `step::lumps`). ISO 10303-42 holds a
+**A body is written as the solids it is** (#993 stage 2, #1081, `step::lumps`). ISO 10303-42 holds a
 `closed_shell` to be a `connected_face_set` (its faces, with their edges and vertices, connected), a
 `manifold_solid_brep` to be bounded by one outer closed shell, and a `brep_with_voids`'s voids to be
 closed shells inside it, apart from it and each other: so a `Brep` whose faces fall into several
 components by the edges they share is no one closed shell, and one written so (every face in one
 `CLOSED_SHELL`, as `step::write` did) does not conform, and what a reader makes of it is that
-reader's guess. Its shells are nested as the reader judges them (`step_read::sound::nesting`, one
-rule for both: each faces out, a lump, or in, a void, a void inside the lump nearest about it), and
+reader's guess. Its shells are read from the `Brep`'s own certified `shells()` and `lumps()` when
+present, or nested by `query::nesting` (the one rule both the writer and `step_read` share, without
+`step` ever naming `step_read`: each faces out, a lump, or in, a void, a void inside the lump nearest
+about it), and
 each lump is written as its own `MANIFOLD_SOLID_BREP` among the representation's items (as the
 reader reads several solids in one product's shape), a lump with voids as a `BREP_WITH_VOIDS` whose
 voids are `ORIENTED_CLOSED_SHELL`s of orientation `.F.` (as OCCT writes them and the reader reads

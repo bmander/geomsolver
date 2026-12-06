@@ -64,12 +64,12 @@ fn each_sheet_of_a_tooth_space_lies_on_the_worm_wheels_boundary() {
     let cad_kernel::swept::trim::Reach::Sector {pitch,..} = sector else { panic!("{sector:?} no sector") };
     assert!((pitch-TAU/30.).abs() <= 1e-15);
     let [candidate] = &found.candidates[..] else { panic!("{} candidates for one copy",found.candidates.len()) };
-    assert_eq!(candidate.faces.len(),5,"the flanks, the crest corners and the crest");
+    assert_eq!(candidate.faces().len(),5,"the flanks, the crest corners and the crest");
     let solid = Solid::new(&thread,0.01,1.).unwrap();
     let swept = Swept::new(&solid,&path,ROLL);
     let hair = 4.*solid.sag;
     // (one point a sheet, the nearest its middle within the wheel: each read is the whole roll's)
-    for face in &candidate.faces {
+    for face in candidate.faces() {
         let cad_kernel::geom::Surface::BSpline(_,net) = &face.surface else { panic!("a sheet no net") };
         let [[u0,u1],[v0,v1]] = net.domain();
         let grid = (0..=8).flat_map(|i| (0..=32).map(move |j| (i,j)));
@@ -97,7 +97,7 @@ fn a_tooth_spaces_sheets_are_charted_by_slices_on_sites_halved_where_they_miss()
     let found = cad_kernel::swept::generated::candidates(&worm_thread(at,-20.,20.),&in_mesh(at),ROLL,&reach(),tol)
         .unwrap_or_else(|u| panic!("{u:?}")).expect("the worm's thread is the rack's road's");
     let [candidate] = &found.candidates[..] else { panic!("{} candidates for one copy",found.candidates.len()) };
-    let poles: Vec<[usize;2]> = candidate.faces.iter().map(|f| match &f.surface {
+    let poles: Vec<[usize;2]> = candidate.faces().iter().map(|f| match &f.surface {
         cad_kernel::geom::Surface::BSpline(_,net) => [net.poles.len(),net.poles[0].len()],
         s => panic!("a sheet no net: {}",s.kind()),
     }).collect();
@@ -131,9 +131,9 @@ fn the_worm_wheel_is_hobbed_whole_by_its_worm() {
     let cut = cad_kernel::graph::cut_from(&blank,&worm_thread(at,-20.,20.),&in_mesh(at),ROLL,0.01,tol)
         .unwrap_or_else(|u| panic!("{u:?}"));
     cut.check(tol).unwrap();
-    assert_eq!(cut.faces.len(),182);
+    assert_eq!(cut.faces().len(),182);
     let v = cad_kernel::props::volume(&cut);
-    let a: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     assert!((v/34429.34922122754-1.).abs() <= 1e-8,"the wheel's volume {v} against cadrs's 34429.34922122754");
     assert!((a/10356.511065918847-1.).abs() <= 1e-8,"its surface {a} against cadrs's 10356.511065918847");
 }

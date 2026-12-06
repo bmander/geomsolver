@@ -617,7 +617,7 @@ fn kernel_tray(outline: &[[f64; 2]], corners: &[f64]) -> (gcs_core::brep::topo::
         .unwrap();
     let plate = crate::brep::block([-60.0, -40.0, 0.0], [60.0, 40.0, 20.0]);
     let mut b = combined(&plate, &pocket, Op::Cut, 0.0).unwrap();
-    for (i, f) in b.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
+    b.rename_faces(|i, n| *n = format!("face {i}").into());
     (b, rim)
 }
 

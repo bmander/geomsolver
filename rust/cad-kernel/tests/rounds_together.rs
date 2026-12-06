@@ -18,10 +18,10 @@ use std::f64::consts::PI;
 
 /// The edges of `b` whose middles `pick` takes.
 fn edges_where(b: &Brep,pick: impl Fn(V) -> bool) -> Vec<usize> {
-    (0..b.edges.len()).filter(|&e| { let ed = &b.edges[e]; pick(ed.point(0.5*(ed.t[0]+ed.t[1]),&b.vertices)) }).collect()
+    (0..b.edges().len()).filter(|&e| { let ed = &b.edges()[e]; pick(ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices())) }).collect()
 }
 
-fn all(b: &Brep) -> Vec<usize> { (0..b.edges.len()).collect() }
+fn all(b: &Brep) -> Vec<usize> { (0..b.edges().len()).collect() }
 
 fn close(what: &str,got: f64,want: f64) {
     assert!((got-want).abs() <= 1e-12*want.abs().max(1.),"{what}: {got} against {want} ({:e})",(got-want)/want);
@@ -94,7 +94,7 @@ fn a_cavitys_edges_rounded_fill_it_into_a_rounded_box() {
     let round = rounded(&hollow,&edges,2.,tolerance(hollow.size())).unwrap();
     round.check(1e-9).unwrap();
     assert_eq!(kinds(&round),BTreeMap::from([("cylinder",12),("plane",12),("sphere",8)]));
-    assert!(round.faces.iter().filter(|f| f.surface.kind() != "plane").all(|f| f.reversed));
+    assert!(round.faces().iter().filter(|f| f.surface.kind() != "plane").all(|f| f.reversed));
     let (v,a) = rounded_box(10.,10.,10.,2.);
     close("the hollow block's volume",volume(&round),8000.-v);
     close("the hollow block's area",total_area(&round),2400.+a);
@@ -228,7 +228,7 @@ fn a_pockets_floor_rounded_with_its_corners_sharp_is_mitred() {
     assert_eq!(floor.len(),4);
     let round = rounded(&pocket,&floor,r,tolerance(pocket.size())).unwrap();
     round.check(1e-9).unwrap();
-    assert!(round.faces.iter().filter(|f| f.surface.kind() == "cylinder").all(|f| f.reversed));
+    assert!(round.faces().iter().filter(|f| f.surface.kind() == "cylinder").all(|f| f.reversed));
     close("the pocketed block's volume",volume(&round),(a+10.)*(b+10.)*10.-a*b*6.+mitred(2.*(a+b),4.,r));
 }
 
@@ -388,20 +388,20 @@ fn tubes_meet_smoothly(b: &Brep) -> usize {
     let uses = b.uses();
     let bar = 1e-12*b.size();
     let mut tubes = 0;
-    for (fi,f) in b.faces.iter().enumerate().filter(|(_,f)| f.surface.kind() == "tube") {
+    for (fi,f) in b.faces().iter().enumerate().filter(|(_,f)| f.surface.kind() == "tube") {
         tubes += 1;
         for c in f.loops.iter().flatten() {
-            let ed = &b.edges[c.edge as usize];
-            let other = uses[c.edge as usize].iter().map(|u| u.0).find(|&g| g != fi).expect("an edge between two faces");
+            let ed = &b.edges()[c.edge.index()];
+            let other = uses[c.edge.index()].iter().map(|u| u.face).find(|&g| g.index() != fi).expect("an edge between two faces");
             for k in 0..=8 {
                 let t = ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/8.;
-                let p = ed.point(t,&b.vertices);
-                let uv = c.pcurve.at(t,ed,&f.surface,&b.vertices);
+                let p = ed.point(t,b.vertices());
+                let uv = c.pcurve.at(t,ed,&f.surface,b.vertices());
                 let off = cad_kernel::util::space::distance(f.surface.point(uv),p);
                 assert!(off <= bar,"the tube's point at its use's parameters stands {off:e} off its edge");
-                let (n,m) = (f.surface.gradient(p),b.faces[other].surface.gradient(p));
+                let (n,m) = (f.surface.gradient(p),b[other].surface.gradient(p));
                 let kink = cad_kernel::util::space::norm(cad_kernel::util::space::cross(n,m));
-                assert!(kink <= 1e-9,"the tube meets `{}` at {kink:e} rad",b.faces[other].name);
+                assert!(kink <= 1e-9,"the tube meets `{}` at {kink:e} rad",b[other].name);
             }
         }
     }
@@ -545,11 +545,11 @@ fn a_flat_thinner_than_the_ball_is_swallowed_by_its_round() {
     let corner = square_run(1.);
     let swallowed = broken(1e-4);
     swallowed.check(1e-9).unwrap();
-    assert!(swallowed.faces.iter().all(|f| f.name != "flat"));
+    assert!(swallowed.faces().iter().all(|f| f.name != "flat"));
     close("the block's volume",volume(&swallowed),5.*(100.-corner));
     close("the block's area",total_area(&swallowed),2.*(100.-corner)+5.*(38.+PI/2.));
     let kept = broken(3.);
-    assert!(kept.faces.iter().any(|f| f.name == "flat"));
+    assert!(kept.faces().iter().any(|f| f.name == "flat"));
     assert_eq!(kinds(&kept).get("cylinder"),Some(&2));
 }
 

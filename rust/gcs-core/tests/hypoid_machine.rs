@@ -193,7 +193,7 @@ fn gear_built(e: &Elaborated) -> Result<(usize,f64),String> {
     use gcs_core::brep::{export,sweep::Say};
     let say = Say {stage:&|_| {},mark:&|_| {}};
     export::exact(&e.sketch,fixtures::solid(e,"pair.gear.body"),None,None,&say)
-        .map(|x| (x.solid.faces.len(),gcs_core::brep::props::volume(&x.solid))).map_err(|r| r.message)
+        .map(|x| (x.solid.faces().len(),gcs_core::brep::props::volume(&x.solid))).map_err(|r| r.message)
 }
 
 /// **The gear's sheet is traced at every phase of its cutter's stations** (#904 A4): the cut of

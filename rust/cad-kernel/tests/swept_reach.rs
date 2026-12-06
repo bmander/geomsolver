@@ -47,7 +47,7 @@ fn a_bar_screwed_through_a_rod_is_cut_within_the_rods_reach() {
         .unwrap_or_else(|why| panic!("the bar's sweep not cut from the rod: {why:?}"));
     cut.check(tol).unwrap();
     let volume = cad_kernel::props::volume(&cut);
-    let area: f64 = cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
+    let area: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     // (brep-bench's values, the mean of three kernels agreeing to 1e-9 and 3e-10)
     let (v,a) = (1335.319592427,810.568231802);
     assert!(((volume-v)/v).abs() <= 1e-8,"volume {volume}, not {v}");

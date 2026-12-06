@@ -170,7 +170,7 @@ fn a_plane_holding_a_hyperboloids_ruling_meets_it_in_two_lines_at_any_tolerance(
     // a line in the plane x = 4, leaning to the z axis, turned about it
     let (p,e) = ([4.,0.,0.],[0.,-lean.sin(),lean.cos()]);
     let solid = &cad_kernel::swept::closed::revolved([0.;3],[0.,0.,1.],p,e,[-0.8,0.8],1e-9).unwrap()[0];
-    let hyperboloid = solid.faces.iter().find(|f| matches!(f.surface,Surface::Revolution(..))).unwrap().surface.clone();
+    let hyperboloid = solid.faces().iter().find(|f| matches!(f.surface,Surface::Revolution(..))).unwrap().surface.clone();
     let plane = Surface::Plane(Frame::about(p,[1.,0.,0.]));
     for tol in [1e-6,1e-7,1e-9] {
         let Ssi::Curves(curves) = intersect(&plane,&hyperboloid,tol) else { panic!("at {tol:e}: no closed form") };
@@ -187,7 +187,7 @@ fn a_plane_holding_a_hyperboloids_ruling_meets_it_in_two_lines_at_any_tolerance(
 /// the face of a level triangle on the line screwed (`build::screwed`), its stretch of the line
 /// `2 reach` long.
 pub(crate) fn screwed_sheet(p: V,e: V,reach: f64,angle: f64,advance: f64,from: f64) -> Surface {
-    screwed_sheet_brep(p,e,reach,angle,advance,from).faces[0].surface.clone()
+    screwed_sheet_brep(p,e,reach,angle,advance,from).faces()[0].surface.clone()
 }
 
 /// `screwed_sheet` as a B-rep: the triangle's screwed face alone, its rails and rulings its edges.
@@ -201,9 +201,8 @@ pub(crate) fn screwed_sheet_brep(p: V,e: V,reach: f64,angle: f64,advance: f64,fr
         loops:vec![(0..3).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%3]}).collect()]};
     let back = cad_kernel::geom::Rigid::turn([0.;3],[0.,0.,1.],-from*angle)
         .then(&cad_kernel::geom::Rigid {t:[0.,0.,-from*advance],..cad_kernel::geom::Rigid::identity()});
-    let mut b = screwed(&triangle.moved(&back),[0.;3],[0.,0.,1.],angle,advance).unwrap();
-    b.faces.retain(|f| f.name == "sheet");
-    b.compacted()
+    screwed(&triangle.moved(&back),[0.;3],[0.,0.,1.],angle,advance).unwrap()
+        .filter_faces(|_,f| f.name == "sheet")
 }
 
 /// **A screwed line's sheet meets what keeps the screw in helices** (`ssi`'s screwed meetings,
@@ -284,7 +283,7 @@ fn two_coaxial_hyperboloids_meet_in_circles_in_closed_form() {
     let hyperboloid = |p: V,e: V| {
         let solids = cad_kernel::swept::closed::revolved([0.;3],[0.,0.,1.],p,unit(e),[-2.,2.],1e-9).unwrap();
         let [solid] = &solids[..] else { panic!("one solid") };
-        solid.faces.iter().find(|f| f.surface.kind() == "revolution").expect("its hyperboloid").surface.clone()
+        solid.faces().iter().find(|f| f.surface.kind() == "revolution").expect("its hyperboloid").surface.clone()
     };
     // throat 2 at z = 0, lean 1; throat 1 at z = 0.3, lean 2
     let (a,b) = (hyperboloid([2.,0.,0.],[0.,1.,1.]),hyperboloid([1.,0.,0.3],[0.,2.,1.]));

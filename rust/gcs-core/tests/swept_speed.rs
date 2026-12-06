@@ -183,7 +183,7 @@ chamfers common disc
     let built = read.build().unwrap();
     let volume = gcs_core::brep::props::volume;
     assert!((volume(&turned) - volume(&built)).abs() < 1e-9 * volume(&built), "{} against {}", volume(&turned), volume(&built));
-    let names = |b: &gcs_core::brep::topo::Brep| b.faces.iter().map(|f| f.name.clone()).collect::<std::collections::BTreeSet<_>>();
+    let names = |b: &gcs_core::brep::topo::Brep| b.faces().iter().map(|f| f.name.clone()).collect::<std::collections::BTreeSet<_>>();
     assert_eq!(names(&turned), names(&built));
 }
 
@@ -263,7 +263,7 @@ fn two_closed_instances_of_a_swept_gear_are_built_once_and_placed() {
     said.lock().unwrap().clear();
     let second = export::exact(&e.sketch, b, None, None, &say).unwrap_or_else(|r| panic!("refused at {:?}: {}", r.stage, r.message));
     assert!(said.lock().unwrap().iter().any(|l| l.contains("is `a.gear` placed")), "{:?}", said.lock().unwrap());
-    assert!(second.solid.faces.iter().all(|f| !f.name.starts_with("a.")), "a face of the copy keeps the first's name");
+    assert!(second.solid.faces().iter().all(|f| !f.name.joined().starts_with("a.")), "a face of the copy keeps the first's name");
     let volume = gcs_core::brep::props::volume;
     assert!((volume(&first.solid) - volume(&second.solid)).abs() < 1e-9 * volume(&first.solid));
     export::stl(&e.sketch, b, &second, None, &say).unwrap_or_else(|r| panic!("the copy's STL refused at {:?}: {}", r.stage, r.message));

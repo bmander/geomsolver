@@ -18,13 +18,17 @@ pub fn under(patch: &Net,us: [f64;2],vs: [f64;2],whole: bool) -> Brep {
     let (last,lastv) = (top.poles.len()-1,top.poles[0].len()-1);
     let walls = [top.row(0),top.row(last),top.column(0),top.column(lastv)].map(wall);
     let mut pieces = vec![cad_kernel::build::sheet(top.clone()).unwrap(),cad_kernel::build::sheet(floor).unwrap()];
-    pieces[0].faces[0].name = "top".into();
+    pieces[0].rename_faces(|_,n| *n = "top".into());
     pieces.extend(walls.into_iter().map(|w| cad_kernel::build::sheet(w).unwrap()));
     let mut b = cad_kernel::sew::sewn(&pieces,1e-9).unwrap();
     if whole {
-        let f = b.faces.iter_mut().find(|f| f.name == "top").unwrap();
+        let fi = b.faces().iter().position(|f| f.name == "top").unwrap();
+        let mut f = b.faces()[fi].clone();
         let Surface::BSpline(frame,_) = f.surface else { unreachable!("the top on its patch") };
         f.surface = Surface::BSpline(frame,Arc::new(patch.clone()));
+        let mut ed = b.edit();
+        ed.set_face(cad_kernel::topo::FaceId::new(fi),f);
+        b = ed.finish();
     }
     b
 }

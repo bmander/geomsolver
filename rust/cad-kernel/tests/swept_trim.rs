@@ -164,7 +164,7 @@ fn the_bar_screwed_through_the_rod_is_trimmed_over_its_whole_roll() {
     let rod = prism(&disc([0.;3],[0.,0.,1.],5.),0.,20.).unwrap();
     let cut = cad_kernel::boolean::combined(&rod,&b,cad_kernel::boolean::Op::Cut,1e-7).unwrap();
     near(volume(&cut),1300.5502131828668,1e-10,"the rod less the sweep");
-    near(cut.faces.iter().map(|f| area(&cut,f)).sum(),821.16715556389149,1e-10,"its area");
+    near(cut.faces().iter().map(|f| area(&cut,f)).sum(),821.16715556389149,1e-10,"its area");
 }
 
 /// **A meeting given with a branch left out is completed from its witness** (#942 F2's gate, no
@@ -180,7 +180,7 @@ fn a_meeting_given_with_a_branch_left_out_is_completed_from_its_witness() {
     let roll = [-90f64.to_radians(),90f64.to_radians()];
     let tool = bar();
     let candidates = bar_candidates(roll);
-    let surfaces: Vec<_> = candidates.iter().map(|c| c.faces[0].surface.clone()).collect();
+    let surfaces: Vec<_> = candidates.iter().map(|c| c.faces()[0].surface.clone()).collect();
     let mut given = Vec::new();
     for a in surfaces.iter().filter(|s| s.kind() == "plane") {
         for b in surfaces.iter().filter(|s| s.kind() == "blend") {
@@ -243,7 +243,7 @@ fn a_ring_past_its_fold_is_trimmed_up_to_its_cusps() {
     let path = Trajectory::Twist(Screw {origin:centre,axis:[0.,0.,-1.],ratio:0.,advance:8.});
     let d = [0.,0.,-1.];
     let tori: Vec<Brep> = ends.iter().map(|&c| torus(c,axis,big,small).unwrap().moved(&Rigid::turn(c,axis,PI/4.))).collect();
-    let surface = |b: &Brep| b.faces[0].surface.clone();
+    let surface = |b: &Brep| b.faces()[0].surface.clone();
     // the halves about the frame's y, across the lean, where the inner contour folds
     let f0 = Frame::about(centre,axis);
     let f = Frame {x:f0.y,y:cad_kernel::util::space::scale(f0.x,-1.),..f0};

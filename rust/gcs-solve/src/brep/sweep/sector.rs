@@ -209,8 +209,9 @@ pub fn construct(recipe: &StaticRecipe,distinct: &[usize],premises: Premises,say
     contracts::cells(&measured(&kept),&measured(&removed),&vec![1;distinct.len()])?;
     (say.mark)(crate::solid::export::Stage::Classify);
     let [kept] = &kept[..] else { return Err(format!("{} cells of the sector are material: this kernel does not unite them",kept.len())) };
-    let mut piece = cells.swap_remove(kept.index);
-    piece.measure_tolerances();
+    let mut ed = cells.swap_remove(kept.index).edit();
+    ed.measure_tolerances();
+    let piece = ed.finish();
     Ok(Sector {piece,origin:frame.origin,axis:frame.axis,count:n,pitch})
 }
 
@@ -271,7 +272,7 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     contracts::cells(&measured(&kept),&measured(&removed),&placements)?;
     (say.mark)(crate::solid::export::Stage::Classify);
     let [kept] = &kept[..] else { return Err(format!("{} cells of the body are material: this kernel does not unite them",kept.len())) };
-    let mut solid = cells.swap_remove(kept.index);
-    solid.measure_tolerances();
-    Ok(solid)
+    let mut ed = cells.swap_remove(kept.index).edit();
+    ed.measure_tolerances();
+    Ok(ed.finish())
 }

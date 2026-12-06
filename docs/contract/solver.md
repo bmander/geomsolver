@@ -250,7 +250,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   is the cosine of the angle between the two lines, `â · b̂` (`cos2`), `parallel` the sine,
   `â × b̂` (`sin2`), both degree 0 as `perpendicular3`'s `cos3` is; the `tangent_arc_line` kernel
   (`TangentArcLine`, `TangentLineCircleAt`, `TangentCircleAt`) is `(p − c)·(b − a)/|b − a|`, how
-  far the radius to the contact runs along the line, degree 1, its Taylor forms the same.  They
+  far the radius to the contact runs along the line, degree 1, its Taylor forms the same; and in
+  space `tangent_circle_at3` (`TangentCircleAt3`, #521) is `r̂·d̂` and `n̂·d̂`, degree 0.  They
   were the unnormalised dot and cross of the ends' differences, which hold wherever a line has no
   length, and a solve found those roots: a rectangle threaded `perpendicular` from scattered
   corners ended with its third side a point and its fourth across the diagonal, residual nil; a
@@ -265,7 +266,7 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
   along a line, and in space both of `Perpendicular3`'s and an unsensed `Parallel3`'s (a sensed
-  one reads a nil line at a half turn, #535), `PointOnLine3`'s and
+  one reads a nil line at a half turn, #535), `PointOnLine3`'s, `TangentCircleAt3`'s and
   `LinePerpendicularPlane`'s — an exhaustive match over `CKind`, so a new kind says, and
   `every_row_read_by_direction_is_declared` holds it to the kernels: every line slot of every row
   of the Jacobian corpus is declared exactly when shrinking that line toward either end leaves the

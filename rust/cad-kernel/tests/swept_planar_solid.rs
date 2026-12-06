@@ -163,7 +163,7 @@ fn the_square_on_a_planet_carrier_is_swept_closed() {
     let path = seen(turn([5.,0.,0.],up,-3.),turn([0.;3],up,-1.));
     let clock = std::time::Instant::now();
     let built = closed(&bar,&path,[0.,TAU],0.01,tolerance(bar.size())).unwrap();
-    eprintln!("planet: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),built.faces.len(),volume(&built));
+    eprintln!("planet: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),built.faces().len(),volume(&built));
     holds_as_a_solid(&built,"planet");
     // in the plane: the square about (5, 0) turned by −3t about its centre, then by t about the
     // origin; a point of the page within 9 of the origin moves at most 2·9 + 5·3 a radian seen
@@ -189,7 +189,7 @@ fn the_square_on_a_planet_carrier_is_swept_closed() {
     let (region,boundary) = (a2+(a2-a1)/3.,l2+(l2-l1)/3.);
     assert!((region/area-1.).abs() <= 1e-6,"the region read ray by ray {region} against line by line {area}");
     let surface = 2.*region+2.*boundary;
-    let s: f64 = built.faces.iter().map(|f| cad_kernel::props::area(&built,f)).sum();
+    let s: f64 = built.faces().iter().map(|f| cad_kernel::props::area(&built,f)).sum();
     eprintln!("planet: the surface read ray by ray {surface:.9}, the build's {s:.9}");
     assert!((s/surface-1.).abs() <= 1e-7,"the build's surface {s} against the definition's {surface}");
 }
@@ -215,7 +215,7 @@ fn the_rack_cut_tooth_space_is_cut_by_the_closed_sweep() {
     let roll = [-PI/3.,PI/3.];
     let clock = std::time::Instant::now();
     let swept = closed(&tooth,&path,roll,0.01,tolerance(tooth.size())).unwrap();
-    eprintln!("rack: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),swept.faces.len(),volume(&swept));
+    eprintln!("rack: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),swept.faces().len(),volume(&swept));
     holds_as_a_solid(&swept,"rack");
     let cut = combined(&blank,&swept,Op::Cut,0.).unwrap();
     let v = volume(&cut);
@@ -238,7 +238,7 @@ fn the_plus_cut_wheel_is_swept_closed() {
     let path = seen(turn([0.;3],up,1.),turn([-50.,0.,0.],up,-2./3.));
     let clock = std::time::Instant::now();
     let built = closed(&tool,&path,[0.,3.*PI],0.01,tolerance(tool.size())).unwrap();
-    eprintln!("plus: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),built.faces.len(),volume(&built));
+    eprintln!("plus: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),built.faces().len(),volume(&built));
     holds_as_a_solid(&built,"plus");
     let section: Vec<[f64;2]> = plus.iter().map(|p| [p[0],p[1]]).collect();
     // seen from the wheel: x ↦ R(−φ)(R(t) x − c) + c, φ = −2t/3, c = (−50, 0)
@@ -281,7 +281,7 @@ fn a_key_carried_along_a_spline_grooves_a_block() {
     let tol = tolerance(stock.size().max(key.size()));
     let clock = std::time::Instant::now();
     let swept = closed(&key,&path,[0.,1.],key.size(),tol).unwrap();
-    eprintln!("key: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),swept.faces.len(),volume(&swept));
+    eprintln!("key: built in {:?}, {} faces, volume {:.9}",clock.elapsed(),swept.faces().len(),volume(&swept));
     holds_as_a_solid(&swept,"key");
     // in the plane: the rectangle turned by the tangent's angle and carried to the curve's point
     let rectangle = [[-1.5,-0.8],[1.5,-0.8],[1.5,0.8],[-1.5,0.8]];
@@ -299,7 +299,7 @@ fn a_key_carried_along_a_spline_grooves_a_block() {
     // cut from the block, as the case asks
     let cut = cut_from(&stock,&key,&path,[0.,1.],key.size(),tol).unwrap();
     holds_as_a_solid(&cut,"grooved");
-    let (v,s) = (volume(&cut),cut.faces.iter().map(|f| cad_kernel::props::area(&cut,f)).sum::<f64>());
+    let (v,s) = (volume(&cut),cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum::<f64>());
     eprintln!("key: the grooved block {v:.9}, its surface {s:.9} ({:?})",clock.elapsed());
     assert!((v/10652.8799891-1.).abs() <= 1e-9,"the grooved block's volume {v} against 10652.8799891");
     assert!((s/3996.725031465-1.).abs() <= 1e-9,"the grooved block's surface {s} against 3996.725031465");

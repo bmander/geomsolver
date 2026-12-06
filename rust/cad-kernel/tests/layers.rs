@@ -239,6 +239,14 @@ fn no_module_names_a_higher_layer() {
     assert!(upward.is_empty(),"names of a higher layer:\n{}",upward.join("\n"));
 }
 
+/// **The STEP writer (`step`) never names the STEP reader (`step_read`)** (#1081).
+#[test]
+fn step_does_not_name_step_read() {
+    let found = uses();
+    assert!(!found.contains_key(&("step".into(),"step_read".into())),
+        "step names step_read at {:?}",found.get(&("step".into(),"step_read".into())));
+}
+
 /// The reader finds the paths it is for: a group's first names, `super` climbed to the root from a
 /// file and from an inline module, and nothing in a comment, a string or a character.
 #[test]

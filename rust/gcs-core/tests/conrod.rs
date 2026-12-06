@@ -227,7 +227,7 @@ fn the_rod_is_built_exactly() {
           "round(r: re) rod.big_end", "round(r: re) rod.small_end"],
         &["round(r: re) rod.shank"],
     ].iter().map(|more| taken(more)).sum();
-    eprintln!("the rod: {} faces, {v:.6}; sharp {sharp:.6}, less each kind apart {:.6}", exact.solid.faces.len(),
+    eprintln!("the rod: {} faces, {v:.6}; sharp {sharp:.6}, less each kind apart {:.6}", exact.solid.faces().len(),
               sharp - apart);
     close("the rod, against each kind apart", v, sharp - apart);
 }

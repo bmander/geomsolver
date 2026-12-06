@@ -1556,7 +1556,7 @@ fn a_stretch_turned_is_held_as_near_as_a_fitted_surface() {
     let k = 13f64.sqrt() / 3.0;
     let area = 8.0 * PI * (2.0 * 22f64.sqrt() + 18.0 / 13f64.sqrt() * k.asinh()) + 64.0 * PI;
     let v = gcs_core::brep::props::volume(&b);
-    let a = b.faces.iter().map(|f| gcs_core::brep::props::area(&b, f)).sum::<f64>();
+    let a = b.faces().iter().map(|f| gcs_core::brep::props::area(&b, f)).sum::<f64>();
     assert!((v - volume).abs() <= 1e-8 * volume, "{v} against {volume}");
     assert!((a - area).abs() <= 1e-8 * area, "{a} against {area}");
 }

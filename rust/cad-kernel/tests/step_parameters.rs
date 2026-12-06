@@ -141,7 +141,7 @@ fn a_lemon_is_written_as_a_degenerate_torus() {
     verify(&text, &Solid::of(&b)).unwrap();
     let given = read(&text).unwrap();
     let r = &given[0].brep;
-    let total = |b: &Brep| b.faces.iter().map(|f| area(b, f)).sum::<f64>();
+    let total = |b: &Brep| b.faces().iter().map(|f| area(b, f)).sum::<f64>();
     assert!((volume(r) - volume(&b)).abs() <= 1e-12 * volume(&b), "{} read, {} built", volume(r), volume(&b));
     assert!((total(r) - total(&b)).abs() <= 1e-12 * total(&b), "{} read, {} built", total(r), total(&b));
 }

@@ -38,14 +38,14 @@ impl Hull {
         }
         let b = crate::brep::build::hull(&points)
             .map_err(|e| format!("a join that bounds nothing: {e}"))?;
-        let planes = b.faces.iter().map(|f| match &f.surface {
+        let planes = b.faces().iter().map(|f| match &f.surface {
             crate::brep::geom::Surface::Plane(frame) => {
                 let n = if f.reversed { scale(frame.z, -1.0) } else { frame.z };
                 Ok((n, dot(n, frame.o)))
             }
             s => Err(format!("a hull's face on a {}", s.kind())),
         }).collect::<Result<Vec<_>, String>>()?;
-        Ok(Hull { corners: b.vertices.iter().map(|v| v.p).collect(), planes })
+        Ok(Hull { corners: b.vertices().iter().map(|v| v.p).collect(), planes })
     }
 
     /// How far the point stands past the hull's nearest plane: below nothing within it.
@@ -87,15 +87,15 @@ fn set_corners(sk: &Sketch, terms: &[RegionTerm], out: &mut Vec<V>, depth: usize
                 }
                 let r = crate::solid::faces::reading(sk, face, &mut Vec::new())?;
                 let (b, _, _) = r.body.brep();
-                let whole = r.faces.len() == b.faces.len();
-                let planes = (0..b.faces.len()).all(|f| r.body.plane(f).is_some());
-                let convex = (0..b.edges.len() as u32)
+                let whole = r.faces.len() == b.faces().len();
+                let planes = (0..b.faces().len()).all(|f| r.body.plane(f).is_some());
+                let convex = (0..b.edges().len() as u32)
                     .all(|e| r.body.faces_of(e).len() != 2 || r.body.convex(e) == Some(true));
                 if !(whole && planes && convex) {
                     return Err("a join of a solid is read where every face of it is a plane and \
                         every edge convex: the hull of its corners is then the solid".to_string());
                 }
-                out.extend(b.vertices.iter().map(|v| r.body.back(v.p)));
+                out.extend(b.vertices().iter().map(|v| r.body.back(v.p)));
                 return Ok(());
             }
             // another join

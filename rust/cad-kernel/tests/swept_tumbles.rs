@@ -13,7 +13,7 @@ use crate::common::bench::Tumble;
 fn refused(t: Tumble,why: &str) {
     let clock = std::time::Instant::now();
     match t.ring() {
-        Ok(b) => panic!("{t:?} built, {} faces: the refusal ({why}) is gone — make this its build's test",b.faces.len()),
+        Ok(b) => panic!("{t:?} built, {} faces: the refusal ({why}) is gone — make this its build's test",b.faces().len()),
         Err(e) => {
             let said = format!("{e:?}");
             eprintln!("{t:?} refused in {:?}: {said}",clock.elapsed());
@@ -135,7 +135,7 @@ fn built(t: Tumble,want: f64,cadrs: f64) {
     let (_,_,_,tol) = t.sweep();
     b.check(tol).unwrap();
     let v = cad_kernel::props::volume(&b);
-    eprintln!("{t:?} built in {:?}: {} faces, volume {v:.10}",clock.elapsed(),b.faces.len());
+    eprintln!("{t:?} built in {:?}: {} faces, volume {v:.10}",clock.elapsed(),b.faces().len());
     assert!((v-want).abs() <= 1e-9,"the volume {v}, pinned {want}");
     assert!((v-cadrs).abs() <= 1e-6,"the volume {v}, cadrs's {cadrs}");
 }
@@ -420,7 +420,7 @@ fn the_fuzzed_tumbles_are_built_right_or_refused_by_name() {
             panic!("seed {seed} at {scale}: {t:?} built wrong: {p:?} placed {placed:?}, its depth in the sweep {d:e}")
         }
         built += 1;
-        eprintln!("seed {seed} at {scale}: built in {:?}, {} faces, every point placed",clock.elapsed(),b.faces.len());
+        eprintln!("seed {seed} at {scale}: built in {:?}, {} faces, every point placed",clock.elapsed(),b.faces().len());
     }
     eprintln!("the fuzzed tumbles: {built} built, {refused} refused");
     assert!(built >= 12,"{built} built, fewer than the 12 the fuzz read");

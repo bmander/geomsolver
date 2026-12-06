@@ -181,7 +181,7 @@ fn facet_middle(mesh: &Mesh, f: &Facet) -> V {
 
 /// How far `p` is from face `f`'s surface.
 fn off(x: &gcs_core::solid::Exact, f: usize, p: V) -> f64 {
-    let s = &x.brep.faces[f].surface;
+    let s = &x.brep.faces()[f].surface;
     distance(s.point(s.inverse(p)), p)
 }
 
@@ -193,7 +193,7 @@ fn classify(x: &gcs_core::solid::Exact, mesh: &Mesh, facets: &[Facet]) -> Vec<St
     assert!(x.named.iter().all(|n| n.0 == x.named[0].0), "the oracle reads one primitive's faces");
     let on = 10.0 * STEP_TOL;
     let probes = [0, mesh.nodes.len() / 2, mesh.nodes.len() - 1];
-    let faces: Vec<usize> = (0..x.brep.faces.len())
+    let faces: Vec<usize> = (0..x.brep.faces().len())
         .filter(|&f| !mesh.plane || !probes.iter().all(|&n| off(x, f, mesh.nodes[n]) < on))
         .collect();
     facets.iter().map(|fa| {
@@ -202,7 +202,7 @@ fn classify(x: &gcs_core::solid::Exact, mesh: &Mesh, facets: &[Facet]) -> Vec<St
             .min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
         for &n in &fa.nodes {
             let d = off(x, f, mesh.nodes[n]);
-            assert!(d < on, "a facet {d} mm off `{}`", x.brep.faces[f].name);
+            assert!(d < on, "a facet {d} mm off `{}`", x.brep.faces()[f].name);
         }
         // the face's own name in the primitive it is a piece of, as a face path names it
         x.named[f].1.clone()
@@ -216,7 +216,7 @@ fn swept_across_y(x: &gcs_core::solid::Exact) {
     let middle = lerp(lo, hi, 0.5);
     let caps = x.named.iter().enumerate().filter(|(_, n)| n.1 == "near" || n.1 == "far");
     for (f, (_, name)) in caps {
-        let s = &x.brep.faces[f].surface;
+        let s = &x.brep.faces()[f].surface;
         let n = s.normal(s.inverse(middle)).expect("a cap's normal");
         assert!((n[1].abs() - 1.0).abs() < 1e-12, "the oracle reads a plane case swept across y: \
                                                   `{name}` faces {n:?}");

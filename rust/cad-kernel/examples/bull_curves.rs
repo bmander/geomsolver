@@ -11,7 +11,7 @@ fn main() {
     if std::env::var_os("ALONG").is_some() { path = cad_kernel::trajectory::Trajectory::General(std::sync::Arc::new(cad_kernel::trajectory::Along::new(bench::cubic()).unwrap())) }
     let clock = std::time::Instant::now();
     match cad_kernel::swept::upright::swept(&tool,&path,roll,bar,tol) {
-        Ok(Some(b)) => println!("built in {:?}: {} faces, volume {:.10}",clock.elapsed(),b.faces.len(),cad_kernel::props::volume(&b)),
+        Ok(Some(b)) => println!("built in {:?}: {} faces, volume {:.10}",clock.elapsed(),b.faces().len(),cad_kernel::props::volume(&b)),
         other => println!("{:?} in {:?}",other.map(|_| ()),clock.elapsed()),
     }
 }

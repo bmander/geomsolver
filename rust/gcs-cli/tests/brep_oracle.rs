@@ -138,7 +138,7 @@ fn every_node_the_kernel_builds_is_occts() {
                 let tol = 1e-9*b.size().max(1.);
                 if let Err(err) = b.check(tol*10.) { failures.push(format!("{label}: {err}")); continue }
                 let sub = recipe::Recipe {root:id,nodes:nodes[..=i].to_vec()};
-                let (v,faces) = (volume(&b),b.faces.len());
+                let (v,faces) = (volume(&b),b.faces().len());
                 // OCCT builds no face family (#243 L10): for one (and what is built of it) the faceted
                 // kernel is the reference
                 let theirs = match session.built(&sub) {
@@ -159,7 +159,7 @@ fn every_node_the_kernel_builds_is_occts() {
                 // a `through` prism's extent is its sources' box, which OCCT widens by its tolerances and,
                 // about a spline face, takes from its poles, where this kernel samples the face: the
                 // prism's depth is then a little different and nothing cut by it is
-                let swept = |b: &gcs_core::brep::topo::Brep| b.faces.iter().any(|f| matches!(f.surface,Surface::Extrusion(..) | Surface::Revolution(..)));
+                let swept = |b: &gcs_core::brep::topo::Brep| b.faces().iter().any(|f| matches!(f.surface,Surface::Extrusion(..) | Surface::Revolution(..)));
                 let through_splines = matches!(n,Node::Through {uses,..}
                     if uses.iter().flat_map(|u| &u.sources).any(|s| ours.get(s).is_some_and(swept)));
                 // OCCT integrates a face swept from a spline (its adaptive rule asked for 1e-9) to a few
@@ -197,7 +197,7 @@ fn every_node_the_kernel_builds_is_occts() {
                 // faces by the kind of their surface (OCCT's `GeomAbs_SurfaceType` order): OCCT may split
                 // a plane along a line where another face only touches it, which this kernel does not
                 let kinds = |ks: &mut Vec<i32>| { ks.sort(); ks.clone() };
-                let our_kinds = kinds(&mut b.faces.iter().map(|f| match f.surface {
+                let our_kinds = kinds(&mut b.faces().iter().map(|f| match f.surface {
                     Surface::Plane(_) => 0,Surface::Cylinder(..) => 1,Surface::Cone(..) => 2,Surface::Sphere(..) => 3,Surface::Torus(..) => 4,
                     Surface::Revolution(..) => 7,Surface::Extrusion(..) => 8,Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..) => 6,
                 }).collect());
@@ -324,7 +324,7 @@ fn rational_solids_go_through_occt_and_back() {
         assert!(((theirs-whole)/whole).abs() < 1e-6,"{what}: OCCT reads {theirs} against {whole}");
         if !back { continue }
         let ours = gcs_core::brep::json::read(&session.brep_json(read).unwrap()).unwrap_or_else(|e| panic!("{what}: OCCT's dump not read: {e}"));
-        assert!(ours.faces.iter().any(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.is_rational())),"{what}: OCCT's reading carries no rational net");
+        assert!(ours.faces().iter().any(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.is_rational())),"{what}: OCCT's reading carries no rational net");
         ours.check(1e-7).unwrap_or_else(|e| panic!("{what}: OCCT's dump read invalid: {e}"));
         let v = gcs_core::brep::props::volume(&ours);
         eprintln!("{what}: its dump read as {v:.12} mm³ ({:e})",(v-whole)/whole);

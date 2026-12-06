@@ -325,12 +325,12 @@ pub fn reentrant(body: &BodyFaces) -> Vec<Reentrant> {
 /// edge has a greatest stress a finer mesh converges to, however sharp the body is elsewhere.
 pub fn reentrant_touching(body: &BodyFaces, faces: &[usize]) -> Vec<Reentrant> {
     let b = body.brep().0;
-    let corners: BTreeSet<u32> = faces.iter()
-        .flat_map(|&fi| body.edges_of(fi).iter().flat_map(|&e| b.edges[e as usize].v))
+    let corners: BTreeSet<_> = faces.iter()
+        .flat_map(|&fi| body.edges_of(fi).iter().flat_map(|&e| b.edges()[e as usize].v))
         .collect();
     sharp(body, |e| {
         body.faces_of(e).iter().any(|f| faces.contains(f))
-            || b.edges[e as usize].v.iter().any(|v| corners.contains(v))
+            || b.edges()[e as usize].v.iter().any(|v| corners.contains(v))
     })
 }
 
@@ -350,7 +350,7 @@ pub fn reentrant_of(body: &BodyFaces, solid: usize, of: &Applied) -> Vec<Reentra
 fn sharp(body: &BodyFaces, keep: impl Fn(u32) -> bool) -> Vec<Reentrant> {
     // the sharpest edge of each pair, by its faces, its middle and its angle
     let mut by_pair: BTreeMap<(usize, usize), (usize, usize, V, f64)> = BTreeMap::new();
-    for e in 0..body.brep().0.edges.len() as u32 {
+    for e in 0..body.brep().0.edges().len() as u32 {
         // a seam is no corner: `convex` is `None` there
         if body.convex(e) != Some(false) || !keep(e) {
             continue;

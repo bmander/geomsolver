@@ -17,8 +17,8 @@ pub(crate) fn slide(from: [f64;3],push: [f64;3]) -> Trajectory {
 
 /// The cut's faces are its blank's planes and the shadow's walls, extrusions along the slide.
 fn walled_by_extrusions(cut: &Brep) -> bool {
-    cut.faces.iter().all(|f| matches!(f.surface,Surface::Plane(..) | Surface::Extrusion(..)))
-        && cut.faces.iter().any(|f| matches!(f.surface,Surface::Extrusion(..)))
+    cut.faces().iter().all(|f| matches!(f.surface,Surface::Plane(..) | Surface::Extrusion(..)))
+        && cut.faces().iter().any(|f| matches!(f.surface,Surface::Extrusion(..)))
 }
 
 /// **A ball's tube has its half balls sewn on** (`build::canal`): each half ball's flat face is the
@@ -38,8 +38,8 @@ fn a_canals_half_balls_are_sewn_onto_its_tube() {
     assert!((got_v-v).abs() <= 1e-9*v,"the spring's volume {got_v}, a tube's and a ball's {v}");
     assert!((got_a-a).abs() <= 1e-9*a,"the spring's area {got_a}, a tube's and a ball's {a}");
     // its faces the tube's wall and the two half balls, no disc left between
-    assert_eq!(spring.faces.len(),3);
-    assert!(spring.faces.iter().all(|f| !matches!(f.surface,Surface::Plane(..))));
+    assert_eq!(spring.faces().len(),3);
+    assert!(spring.faces().iter().all(|f| !matches!(f.surface,Surface::Plane(..))));
 }
 
 /// **A coil spring pushed aslant through a plate is cut by its shadow** (brep-bench's
@@ -56,7 +56,7 @@ fn a_coil_spring_pushed_through_a_plate_is_cut_by_its_shadow() {
     let cut = cut_from(case.blank.as_ref().unwrap(),&case.tool,&case.path,case.roll,case.bar,tol).unwrap();
     let v = volume(&cut);
     assert!((v-case.volume).abs() <= case.known,"the cut's volume {v}, apart from the build {}",case.volume);
-    assert!(walled_by_extrusions(&cut),"the cut's faces: {:?}",cut.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
+    assert!(walled_by_extrusions(&cut),"the cut's faces: {:?}",cut.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
     assert_eq!(cad_kernel::sew::parts(&cut).len(),2,"the plate and the core of the spring's shadow");
     let text = cad_kernel::step::write(&cut,"swept",tol,cad_kernel::step::Fit::Exact).unwrap();
     cad_kernel::step_check::verify(&text,&cad_kernel::step_check::Solid::of(&cut)).unwrap();
@@ -80,7 +80,7 @@ fn a_spheroid_pushed_aslant_through_a_slab_is_cut_by_its_shadow() {
     let expected = 800.-2.*seen/d[2];
     let v = volume(&cut);
     assert!((v-expected).abs() <= 1e-6*expected,"the cut's volume {v}, its shadow's {expected}");
-    assert!(walled_by_extrusions(&cut),"the cut's faces: {:?}",cut.faces.iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
+    assert!(walled_by_extrusions(&cut),"the cut's faces: {:?}",cut.faces().iter().map(|f| f.surface.kind()).collect::<Vec<_>>());
 }
 
 /// **A slide that stops inside its blank is left to the other roads** (`through::cut` is `None`):

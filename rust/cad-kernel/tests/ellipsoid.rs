@@ -31,8 +31,8 @@ fn ellipsoid_on(f: Frame) -> Surface { Surface::Sphere(f,1.).mapped(&Affine::str
 fn an_ellipsoid_is_its_closed_form() {
     let b = ellipsoid([0.;3],[0.,0.,1.],[1.,0.,0.],SEMI).unwrap();
     b.check(1e-9).unwrap();
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(1,3,2));
-    assert!(matches!(&b.faces[0].surface,Surface::Affine(m) if matches!(m.of,Surface::Sphere(..))));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(1,3,2));
+    assert!(matches!(&b.faces()[0].surface,Surface::Affine(m) if matches!(m.of,Surface::Sphere(..))));
     close(volume(&b),96.*PI,1e-12);
     close(whole_area(&b),AREA,1e-10);
     let (lo,hi) = b.bounds();
@@ -131,7 +131,7 @@ fn an_ellipsoids_net_is_the_ellipsoid() {
     let b = ellipsoid([1.,2.,-1.],[0.2,-0.3,1.],[1.,0.4,0.],SEMI).unwrap();
     let n = cad_kernel::step::face_net(&b,0).expect("a face written as a net").unwrap();
     n.net.check().unwrap();
-    let s = &b.faces[0].surface;
+    let s = &b.faces()[0].surface;
     let mut rng = Rng::new(3);
     for k in 0..400 {
         // the quarter turns first, then anywhere

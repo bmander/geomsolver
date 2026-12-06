@@ -24,7 +24,7 @@
 //! the root of its group's `g` there, so a curve and a stretch meeting at a root share that end.
 use crate::geom::{Surface,Uv};
 use crate::query::Located;
-use crate::topo::{Brep,EdgeCurve};
+use crate::topo::{Brep,EdgeCurve,VertexId};
 use crate::trajectory::Twist;
 use crate::util::space::{distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
@@ -136,14 +136,15 @@ impl<'a> Smooth<'a> {
         let located = Located::new(brep,tol);
         let sharp = super::contacts::sharp_edges(brep).map_err(|at| Unbuilt::Curved {at})?;
         let uses = brep.uses();
-        let nf = brep.faces.len();
+        let nf = brep.faces().len();
         // the groups: faces joined across each edge two of them share that is not sharp
         let mut parent: Vec<usize> = (0..nf).collect();
         fn root(parent: &mut [usize],mut x: usize) -> usize { while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] } x }
         let mut seams: Vec<(usize,usize,usize)> = Vec::new();
-        for (e,edge) in brep.edges.iter().enumerate() {
+        for (e,edge) in brep.edges().iter().enumerate() {
             if matches!(edge.curve,EdgeCurve::Degenerate) || sharp.iter().any(|x| x.0 == e) { continue }
-            let [(f1,..),(f2,..)] = uses[e][..] else { continue };
+            let [x1,x2] = &uses[e][..] else { continue };
+            let (f1,f2) = (x1.face.index(),x2.face.index());
             if f1 == f2 { continue }
             seams.push((e,f1,f2));
             let (a,b) = (root(&mut parent,f1),root(&mut parent,f2));
@@ -168,7 +169,7 @@ impl<'a> Smooth<'a> {
         let middle_uv = |f: usize| -> Uv { let [lo,hi] = located.parameter_box(f); [0.5*(lo[0]+hi[0]),0.5*(lo[1]+hi[1])] };
         for g in 0..groups.len() {
             let first = groups[g].faces[0];
-            let s = &brep.faces[first].surface;
+            let s = &brep.faces()[first].surface;
             let mut seeds: Vec<Option<Uv>> = vec![None;groups[g].faces.len()];
             seeds[0] = Some(middle_uv(first));
             let mut changed = true;
@@ -178,11 +179,11 @@ impl<'a> Smooth<'a> {
                     if of_face[f1].0 != g { continue }
                     for (from,to) in [(f1,f2),(f2,f1)] {
                         let (Some(start),None) = (seeds[of_face[from].1],seeds[of_face[to].1]) else { continue };
-                        let edge = &brep.edges[e];
-                        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&brep.vertices);
+                        let edge = &brep.edges()[e];
+                        let mid = edge.point(0.5*(edge.t[0]+edge.t[1]),&brep.vertices());
                         let walk = |f: usize,a: Uv,b: Uv| -> Vec<V> { (0..=16).map(|k| {
                             let x = k as f64/16.;
-                            brep.faces[f].surface.point([a[0]+(b[0]-a[0])*x,a[1]+(b[1]-a[1])*x])
+                            brep.faces()[f].surface.point([a[0]+(b[0]-a[0])*x,a[1]+(b[1]-a[1])*x])
                         }).collect() };
                         let (mf,mt) = (middle_uv(from),middle_uv(to));
                         let (sf,st) = (located.uv(from,mid),located.uv(to,mid));
@@ -205,35 +206,35 @@ impl<'a> Smooth<'a> {
         }
         // the chains: sharp edges joined at each vertex where exactly one other sharp edge between
         // the same two groups meets it
-        let mut sides: Vec<Option<[usize;2]>> = vec![None;brep.edges.len()];
+        let mut sides: Vec<Option<[usize;2]>> = vec![None;brep.edges().len()];
         for &(e,fs) in &sharp { sides[e] = Some(fs) }
         let pair = |e: usize| -> Option<[usize;2]> { sides[e].map(|[a,b]| { let (x,y) = (of_face[a].0,of_face[b].0); [x.min(y),x.max(y)] }) };
-        let next_at = |e: usize,v: u32| -> Option<usize> {
+        let next_at = |e: usize,v: VertexId| -> Option<usize> {
             let p = pair(e)?;
-            let others: Vec<usize> = (0..brep.edges.len()).filter(|&o| o != e && pair(o) == Some(p) && brep.edges[o].v.contains(&v)).collect();
+            let others: Vec<usize> = (0..brep.edges().len()).filter(|&o| o != e && pair(o) == Some(p) && brep.edges()[o].v.contains(&v)).collect();
             if others.len() == 1 { Some(others[0]) } else { None }
         };
-        let mut of_edge: Vec<Option<(usize,usize)>> = vec![None;brep.edges.len()];
+        let mut of_edge: Vec<Option<(usize,usize)>> = vec![None;brep.edges().len()];
         let mut chains: Vec<Chain> = Vec::new();
         for &(e0,_) in &sharp {
             if of_edge[e0].is_some() { continue }
             // walk back to the chain's start (or round a closed one)
             let (mut e,mut rev) = (e0,false);
             loop {
-                let v = brep.edges[e].v[if rev { 1 } else { 0 }];
+                let v = brep.edges()[e].v[if rev { 1 } else { 0 }];
                 let Some(prev) = next_at(e,v) else { break };
                 if prev == e0 { break }
-                rev = brep.edges[prev].v[0] == v;
+                rev = brep.edges()[prev].v[0] == v;
                 e = prev;
             }
             let start = (e,rev);
             let mut edges = vec![start];
             let (mut e,mut rev) = start;
             loop {
-                let v = brep.edges[e].v[if rev { 0 } else { 1 }];
+                let v = brep.edges()[e].v[if rev { 0 } else { 1 }];
                 let Some(next) = next_at(e,v) else { break };
                 if next == start.0 { break }
-                rev = brep.edges[next].v[1] == v;
+                rev = brep.edges()[next].v[1] == v;
                 e = next;
                 edges.push((e,rev));
             }
@@ -266,15 +267,15 @@ impl<'a> Smooth<'a> {
     /// The point of chain `c` at `at`.
     pub fn chain_point(&self,c: usize,at: Along) -> V {
         let (e,rev) = self.chains[c].edges[at.at];
-        let edge = &self.brep.edges[e];
+        let edge = &self.brep.edges()[e];
         let t = if rev { 1.-at.t } else { at.t };
-        edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*t,&self.brep.vertices)
+        edge.point(edge.t[0]+(edge.t[1]-edge.t[0])*t,&self.brep.vertices())
     }
 
     /// The speed of chain `c`'s edge `i` walked by its fraction `t` (the chain's way).
     fn edge_speed(&self,c: usize,i: usize,t: f64) -> f64 {
         let (e,rev) = self.chains[c].edges[i];
-        let edge = &self.brep.edges[e];
+        let edge = &self.brep.edges()[e];
         let EdgeCurve::Curve(curve) = &edge.curve else { return 0. };
         let t = if rev { 1.-t } else { t };
         norm(curve.d1(edge.t[0]+(edge.t[1]-edge.t[0])*t).1)*(edge.t[1]-edge.t[0]).abs()
@@ -406,7 +407,7 @@ impl<'a> Smooth<'a> {
             best.filter(|b| b.0 <= 1e3*tol).map(|b| b.1)
         };
         for (g,group) in self.groups.iter().enumerate() {
-            let s = &self.brep.faces[group.faces[0]].surface;
+            let s = &self.brep.faces()[group.faces[0]].surface;
             // each face's pieces, their points' feet on the group's surface
             let mut pieces: Vec<(usize,Vec<V>,Vec<Uv>,[super::contacts::End;2])> = Vec::new();
             for (k,&f) in group.faces.iter().enumerate() {
@@ -421,7 +422,7 @@ impl<'a> Smooth<'a> {
                     let mid = [0.5*(lo[0]+hi[0]),0.5*(lo[1]+hi[1])];
                     for j in 1..=16 {
                         let x = j as f64/16.;
-                        let q = self.brep.faces[f].surface.point([mid[0]+(p.uv[0][0]-mid[0])*x,mid[1]+(p.uv[0][1]-mid[1])*x]);
+                        let q = self.brep.faces()[f].surface.point([mid[0]+(p.uv[0][0]-mid[0])*x,mid[1]+(p.uv[0][1]-mid[1])*x]);
                         uv = foot(s,q,uv).0;
                     }
                     let mut uvs = Vec::with_capacity(p.points.len());
@@ -576,7 +577,7 @@ impl<'a> Smooth<'a> {
     fn group_surface(&self,group: usize) -> (&Surface,[f64;2]) {
         let f = self.groups[group].faces[0];
         let [lo,hi] = self.located.parameter_box(f);
-        (&self.brep.faces[f].surface,[1e-7*(hi[0]-lo[0]).max(1e-300),1e-7*(hi[1]-lo[1]).max(1e-300)])
+        (&self.brep.faces()[f].surface,[1e-7*(hi[0]-lo[0]).max(1e-300),1e-7*(hi[1]-lo[1]).max(1e-300)])
     }
 
     /// **The point of a contact curve on `group` at the fraction `frac` of the way from `a` to `b`**,
@@ -684,7 +685,7 @@ impl<'a> Smooth<'a> {
         let curving = crate::util::space::add(crate::util::space::add(scale(suu,a*a),scale(suv,2.*a*b)),scale(svv,b*b));
         let f = -dot(n,curving)-dot(n,crate::util::space::add(dw.v0,crate::util::space::cross(dw.omega,x)))
             +dot(n,crate::util::space::cross(w.omega,v));
-        let outward = if self.brep.faces[self.groups[group].faces[0]].reversed { -1. } else { 1. };
+        let outward = if self.brep.faces()[self.groups[group].faces[0]].reversed { -1. } else { 1. };
         Some(outward*f)
     }
 
@@ -1602,8 +1603,14 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
 fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Given>) {
     use std::collections::{BTreeMap,BTreeSet};
     use crate::geom::Curve;
-    let of = |keep: &dyn Fn(usize) -> bool| Brep {vertices:whole.vertices.clone(),edges:whole.edges.clone(),
-        faces:whole.faces.iter().enumerate().filter(|(f,_)| keep(*f)).map(|x| x.1.clone()).collect(),given:Vec::new()}.compacted();
+    let of = |keep: &dyn Fn(usize) -> bool| -> Brep {
+        let mut ed = whole.clone().edit();
+        ed.clear_given();
+        ed.clear_history();
+        ed.retain_faces(|f,_| keep(f.index()));
+        ed.compacted();
+        ed.finish()
+    };
     let pieces: BTreeSet<usize> = tags.iter().copied().collect();
     if pieces.len() < 2 { return (vec![whole.clone()],Vec::new()) }
     let sheets: Vec<Brep> = pieces.iter().map(|&t| of(&|f| tags[f] == t)).collect();
@@ -1612,8 +1619,8 @@ fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Gi
     let mut shared: BTreeMap<(usize,usize),Vec<Curve>> = BTreeMap::new();
     let mut rails: BTreeMap<(usize,usize),Vec<Curve>> = BTreeMap::new();
     for (e,us) in uses.iter().enumerate() {
-        let EdgeCurve::Curve(c) = &whole.edges[e].curve else { continue };
-        let faces: BTreeSet<usize> = us.iter().map(|x| x.0).collect();
+        let EdgeCurve::Curve(c) = &whole.edges()[e].curve else { continue };
+        let faces: BTreeSet<usize> = us.iter().map(|x| x.face.index()).collect();
         let faces: Vec<usize> = faces.into_iter().collect();
         for (i,&a) in faces.iter().enumerate() { for &b in &faces[i+1..] {
             if tags[a] == tags[b] { continue }
@@ -1622,24 +1629,24 @@ fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Gi
             if !rails.get(&key).is_some_and(|r| r.contains(c)) { rails.entry(key).or_default().push(c.clone()) }
         } }
     }
-    let corners = |f: usize| -> BTreeSet<u32> { whole.faces[f].loops.iter().flatten().flat_map(|c| whole.edges[c.edge as usize].v).collect() };
+    let corners = |f: usize| -> BTreeSet<VertexId> { whole.faces()[f].loops.iter().flatten().flat_map(|c| whole[c.edge].v).collect() };
     let face = |f: usize| of(&|g| g == f);
-    let given: Vec<Vec<crate::topo::Given>> = crate::util::par::indices(whole.faces.len(),|a| {
+    let given: Vec<Vec<crate::topo::Given>> = crate::util::par::indices(whole.faces().len(),|a| {
         let mut out = Vec::new();
-        for b in a+1..whole.faces.len() {
+        for b in a+1..whole.faces().len() {
             if tags[a] == tags[b] { continue }
-            let at: Vec<u32> = corners(a).intersection(&corners(b)).copied().collect();
+            let at: Vec<VertexId> = corners(a).intersection(&corners(b)).copied().collect();
             let along = shared.get(&(a,b)).cloned().unwrap_or_default();
             if at.is_empty() && along.is_empty() { continue }
-            let (sa,sb) = (&whole.faces[a].surface,&whole.faces[b].surface);
+            let (sa,sb) = (&whole.faces()[a].surface,&whole.faces()[b].surface);
             let (fa,fb) = (face(a),face(b));
             let near: &[Curve] = rails.get(&(tags[a].min(tags[b]),tags[a].max(tags[b]))).map_or(&[],|r| r.as_slice());
             let mut curves = along;
-            let shared: Vec<V> = at.iter().map(|&v| whole.vertices[v as usize].p).collect();
+            let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
             curves.extend(super::general::beside_rails(&fa,sa,&fb,sb,near,0.,tol).into_iter()
                 .map(|c| super::general::ended_on_rails(c,&fa,sa,&fb,sb,near,tol))
                 .map(|c| super::general::ended_at_corners(c,&fa,sa,&fb,sb,&shared,tol)));
-            let touches = if curves.is_empty() { at.iter().map(|&v| whole.vertices[v as usize].p).collect() } else { Vec::new() };
+            let touches = if curves.is_empty() { at.iter().map(|&v| whole[v].point()).collect() } else { Vec::new() };
             if crate::debug() { eprintln!("smooth: faces {a} and {b} of pieces {} and {} given {} curves, {} touches",tags[a],tags[b],curves.len(),touches.len()) }
             out.push(crate::topo::Given {surfaces:[sa.clone(),sb.clone()],curves,touches});
         }

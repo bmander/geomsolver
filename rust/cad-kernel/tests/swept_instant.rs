@@ -24,7 +24,7 @@ fn tumble() -> Trajectory {
 /// The ball of radius `r` about `c`, and its one face's surface.
 fn ball(c: [f64;3],r: f64) -> (cad_kernel::topo::Brep,Surface) {
     let b = sphere(c,[0.,0.,1.],r).unwrap();
-    let s = b.faces[0].surface.clone();
+    let s = b.faces()[0].surface.clone();
     (b,s)
 }
 

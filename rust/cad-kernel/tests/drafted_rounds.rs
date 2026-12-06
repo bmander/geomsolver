@@ -92,7 +92,7 @@ fn rounded_at(b: &Brep,at: [f64;3],r: f64,p: f64) -> Brep {
     let way = if round.concave { 1. } else { -1. };
     let out = combined(b,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap_or_else(|e| panic!("{e}"));
     held(b,&out,p,r,way);
-    assert_eq!(out.faces.iter().filter(|f| f.surface.kind() == "bspline").count(),1);
+    assert_eq!(out.faces().iter().filter(|f| f.surface.kind() == "bspline").count(),1);
     let turn = turn_across(&out,"bspline");
     assert!(turn <= 1e-6,"the round of {r} turns {turn:e} from a face it touches");
     out
@@ -110,18 +110,18 @@ fn held(b: &Brep,out: &Brep,p: f64,r: f64,way: f64) {
 /// The greatest sine of the angle between the canal's normal and its neighbour's along every edge
 /// the canal (the one face of `kind`) shares with another face, read at 65 points of each.
 fn turn_across(b: &Brep,kind: &str) -> f64 {
-    let canal = b.faces.iter().position(|f| f.surface.kind() == kind).expect("the canal");
+    let canal = b.faces().iter().position(|f| f.surface.kind() == kind).expect("the canal");
     let mut worst = 0f64;
     let mut edges = 0;
-    for c in b.faces[canal].loops.iter().flatten() {
-        let Some(other) = b.faces.iter().enumerate().find(|(i,f)| *i != canal && f.loops.iter().flatten().any(|d| d.edge == c.edge))
+    for c in b.faces()[canal].loops.iter().flatten() {
+        let Some(other) = b.faces().iter().enumerate().find(|(i,f)| *i != canal && f.loops.iter().flatten().any(|d| d.edge == c.edge))
             else { continue };
-        let e = &b.edges[c.edge as usize];
+        let e = &b.edges()[c.edge.index()];
         if !matches!(e.curve,EdgeCurve::Curve(_)) { continue }
         edges += 1;
         for k in 0..=64 {
-            let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,&b.vertices);
-            worst = worst.max(norm(cross(b.faces[canal].surface.gradient(p),other.1.surface.gradient(p))));
+            let p = e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/64.,b.vertices());
+            worst = worst.max(norm(cross(b.faces()[canal].surface.gradient(p),other.1.surface.gradient(p))));
         }
     }
     assert!(edges >= 2,"the canal meets {edges} faces");
@@ -137,7 +137,7 @@ fn a_drafts_offset_is_the_draft_of_its_curves_parallel() {
     for as_spline in [false,true] {
         let pad = Profile {origin:frame().o,normal:frame().z,loops:vec![vec![ellipse(60.,40.,as_spline)]],names:vec![]};
         let pad = drafted(&pad,0.,35.,-DRAFT.to_radians()).unwrap();
-        let side = &pad.faces.iter().find(|f| f.surface.kind() == "blend").expect("the drafted side").surface;
+        let side = &pad.faces().iter().find(|f| f.surface.kind() == "blend").expect("the drafted side").surface;
         assert!(side.has_parallel());
         for e in [5.,-5.,10.,-10.] {
             let off = side.parallel(e,1e-7).and_then(|o| o.surface()).expect("a draft's offset");
@@ -164,7 +164,7 @@ fn a_drafts_offset_is_the_draft_of_its_curves_parallel() {
 #[test]
 fn a_plane_square_to_the_pull_cuts_a_draft_in_its_section() {
     let b = padded(ellipse(60.,40.,false));
-    let side = &b.faces.iter().find(|f| f.surface.kind() == "blend").expect("the drafted side").surface;
+    let side = &b.faces().iter().find(|f| f.surface.kind() == "blend").expect("the drafted side").surface;
     let top = Surface::Plane(Frame::new([7.,-3.,0.],[0.,0.,1.],[0.,1.,0.]));
     let Ssi::Curves(cut) = intersect(side,&top,1e-7) else { panic!("a draft's section was traced") };
     let [c] = &cut[..] else { panic!("{} curves",cut.len()) };
@@ -184,7 +184,7 @@ fn a_plane_square_to_the_pull_cuts_a_draft_in_its_section() {
     let leaning = Surface::Plane(Frame::new([0.;3],[0.02,0.,1.],[0.,1.,0.]));
     assert!(matches!(intersect(side,&leaning,1e-7),Ssi::Traced));
     // the foot of the pad on its plate is the section
-    let kinds: Vec<&str> = b.edges.iter().map(|e| match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "none" }).collect();
+    let kinds: Vec<&str> = b.edges().iter().map(|e| match &e.curve { EdgeCurve::Curve(c) => c.kind(),_ => "none" }).collect();
     assert!(kinds.contains(&"parallel") && !kinds.contains(&"traced"),"{kinds:?}");
 }
 
@@ -198,7 +198,7 @@ fn a_plane_square_to_the_pull_cuts_a_draft_in_its_section() {
 fn a_closed_parallel_is_enclosed_on_the_turn_its_foot_is_written_over() {
     use cad_kernel::enclose::Enclosed;
     let b = padded(ellipse(60.,40.,false));
-    let foot = b.edges.iter().find_map(|e| match &e.curve { EdgeCurve::Curve(c) if c.kind() == "parallel" => Some(c.clone()),_ => None })
+    let foot = b.edges().iter().find_map(|e| match &e.curve { EdgeCurve::Curve(c) if c.kind() == "parallel" => Some(c.clone()),_ => None })
         .expect("the pad's foot");
     let period = foot.period().expect("a closed foot");
     for w in [period/512.,period/8192.,period/131072.] {
@@ -244,8 +244,8 @@ fn a_pad_drafted_from_its_spline_is_filled_the_same() {
 #[test]
 fn a_closed_foot_is_rounded_by_its_edge() {
     let b = padded(ellipse(60.,40.,false));
-    let foot = b.edges.iter().position(|e| matches!(&e.curve,EdgeCurve::Curve(c) if c.kind() == "parallel")).expect("the pad's foot");
-    assert_eq!(b.edges[foot].v[0],b.edges[foot].v[1]);
+    let foot = b.edges().iter().position(|e| matches!(&e.curve,EdgeCurve::Curve(c) if c.kind() == "parallel")).expect("the pad's foot");
+    assert_eq!(b.edges()[foot].v[0],b.edges()[foot].v[1]);
     let asked = cad_kernel::rounds::rounded(&b,&[foot],5.,tolerance(b.size())).unwrap_or_else(|e| panic!("{e}"));
     held(&b,&asked,ellipse_perimeter(60.,40.)+TAU*out(),5.,1.);
 }
@@ -259,10 +259,10 @@ fn a_drafted_circles_fill_is_the_cones_torus() {
     let p = TAU*(radius+out());
     let spline = padded(ellipse(radius,radius,true));
     let cone = padded(ProfileEdge::Arc {frame:frame(),r:radius,span:None});
-    assert!(spline.faces.iter().any(|f| f.surface.kind() == "blend") && cone.faces.iter().any(|f| f.surface.kind() == "cone"));
+    assert!(spline.faces().iter().any(|f| f.surface.kind() == "blend") && cone.faces().iter().any(|f| f.surface.kind() == "cone"));
     let ruled = rounded_at(&spline,at,r,p);
     let turned = combined(&cone,&roll(&cone,at,r,tolerance(cone.size())).unwrap().piece,Op::Union,0.).unwrap();
-    assert!(turned.faces.iter().any(|f| f.surface.kind() == "torus"));
+    assert!(turned.faces().iter().any(|f| f.surface.kind() == "torus"));
     close("the fill's volume against the torus's",volume(&ruled),volume(&turned),1e-9);
     close("the fill's area against the torus's",total_area(&ruled),total_area(&turned),1e-9);
 }
@@ -282,7 +282,7 @@ fn a_drafted_pads_rim_is_rounded() {
 #[test]
 fn a_pad_across_its_parting_plane_is_filled_wherever_it_stands() {
     let b = padded_from(ellipse_at(10.,60.,40.,false),10.,[-10.,25.]);
-    assert_eq!(b.faces.iter().filter(|f| f.surface.kind() == "blend").count(),2);
+    assert_eq!(b.faces().iter().filter(|f| f.surface.kind() == "blend").count(),2);
     let p = ellipse_perimeter(60.,40.)+TAU*out_at(10.);
     let at = [60.+out_at(10.),0.,0.];
     let m = Rigid::turn([3.,-2.,5.],crate::common::unit([1.,2.,3.]),0.7);

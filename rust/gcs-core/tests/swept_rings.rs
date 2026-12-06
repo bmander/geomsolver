@@ -116,7 +116,7 @@ fn a_tube_that_folds_is_entered_where_it_stands_outside_the_tool() {
     let on_tool = |x: [f64;3]| (0..2).any(|e| at(e,x).abs() <= 1e-4);
     for (k,sheet) in sheets.iter().enumerate() {
         let uses = sheet.uses();
-        for (i,e) in sheet.edges.iter().enumerate() {
+        for (i,e) in sheet.edges().iter().enumerate() {
             if uses[i].len() == 2 { continue }
             let EdgeCurve::Curve(c) = &e.curve else { panic!("tube {k}: edge {i} has no curve") };
             assert!(uses[i].len() == 1 && [0.,0.5,1.].iter().all(|&f| on_tool(c.point(e.t[0]+(e.t[1]-e.t[0])*f))),
@@ -124,19 +124,19 @@ fn a_tube_that_folds_is_entered_where_it_stands_outside_the_tool() {
         }
         let located = Located::new(sheet,1e-5);
         let mut read = 0;
-        for fi in 0..sheet.faces.len() {
+        for fi in 0..sheet.faces().len() {
             let [[u0,u1],[v0,v1]] = gcs_core::brep::boolean::face_parameters(sheet,fi);
             for i in 1..12 { for j in 1..12 {
-                let p = sheet.faces[fi].surface.point([u0+(u1-u0)*i as f64/12.,v0+(v1-v0)*j as f64/12.]);
+                let p = sheet.faces()[fi].surface.point([u0+(u1-u0)*i as f64/12.,v0+(v1-v0)*j as f64/12.]);
                 if located.face_place(fi,p) != Place::In { continue }
                 read += 1;
                 for e in 0..2 { assert!(at(e,p) >= -1e-4,"tube {k}, face {fi}: {p:?} stands {:.2e} inside the tool at end pose {e}",at(e,p)) }
             } }
         }
-        assert!(read > 50*sheet.faces.len(),"tube {k}: {read} points read");
+        assert!(read > 50*sheet.faces().len(),"tube {k}: {read} points read");
     }
     // the inner tube, folding four times, cut: more faces than its twelve pieces
-    assert!(sheets[1].faces.len() > 12,"{}",sheets[1].faces.len());
+    assert!(sheets[1].faces().len() > 12,"{}",sheets[1].faces().len());
 }
 
 /// **The tumbling torus built closed** (the slow tier): the tubes fit (at the build's tolerance of

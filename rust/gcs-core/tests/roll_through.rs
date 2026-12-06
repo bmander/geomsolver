@@ -288,7 +288,7 @@ fn members_rolled_through_their_blanks_build_as_their_stated_rolls_did() {
         let body = fixtures::solid(&e, &format!("pair.{member}.body"));
         let exact = export::exact(&e.sketch, body, None, None, &say)
             .unwrap_or_else(|r| panic!("{member} refused at {:?}: {}", r.stage, r.message));
-        (props::volume(&exact.solid), exact.solid.faces.len())
+        (props::volume(&exact.solid), exact.solid.faces().len())
     };
     let text = fixtures::gear::source();
     for (member, degrees) in [("pinion", 35.0), ("gear", 45.0)] {

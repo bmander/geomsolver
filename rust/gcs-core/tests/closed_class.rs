@@ -353,13 +353,13 @@ fn a_fitted_sheet_lying_in_a_candidates_plane_is_one_surface_with_it() {
     let tolerance = gcs_core::solid::export::Tolerance::new(0.001).unwrap();
     let plate = crate::turns_and_slides::exported_within(&e,"part",Some(tolerance)).solid;
     let wall = Surface::Plane(Frame::new([6.,0.,0.],[1.,0.,0.],[0.,1.,0.]));
-    let sheets: Vec<usize> = (0..plate.faces.len()).filter(|&f| plate.faces[f].surface.kind() == "bspline").collect();
+    let sheets: Vec<usize> = (0..plate.faces().len()).filter(|&f| plate.faces()[f].surface.kind() == "bspline").collect();
     assert_eq!(sheets.len(),4,"the slot's walls, one fitted sheet cut into four faces");
-    let lying: Vec<usize> = sheets.iter().copied().filter(|&f| gcs_core::brep::ssi::same(&plate.faces[f].surface,&wall,1e-6)).collect();
+    let lying: Vec<usize> = sheets.iter().copied().filter(|&f| gcs_core::brep::ssi::same(&plate.faces()[f].surface,&wall,1e-6)).collect();
     assert_eq!(lying.len(),1,"one end wall lies in x = 6");
     // a plane beside it, past the tolerance, is not the sheet's
     let aside = Surface::Plane(Frame::new([6.+1e-5,0.,0.],[1.,0.,0.],[0.,1.,0.]));
-    assert!(!gcs_core::brep::ssi::same(&plate.faces[lying[0]].surface,&aside,1e-6));
+    assert!(!gcs_core::brep::ssi::same(&plate.faces()[lying[0]].surface,&aside,1e-6));
     // the reduced Boolean: the plate and the block whose face holds the bar's end face's plane
     let block = crate::brep::block([-42.,-48.,-49.],[6.,48.,47.]);
     let complex = gcs_core::brep::boolean::arrangement_within(&plate,&[&block],1e-6).unwrap();

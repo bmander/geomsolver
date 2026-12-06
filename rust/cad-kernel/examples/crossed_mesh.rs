@@ -26,11 +26,11 @@ fn main() {
     println!("members in {:?}",clock.elapsed());
     let clock = Instant::now();
     let s = combined(&a,&b,op,tol).unwrap();
-    println!("{op:?}: {} faces, volume {:.10} in {:?}",s.faces.len(),cad_kernel::props::volume(&s),clock.elapsed());
+    println!("{op:?}: {} faces, volume {:.10} in {:?}",s.faces().len(),cad_kernel::props::volume(&s),clock.elapsed());
     println!("check at {tol:e}: {:?}",s.check(tol).err());
     let own = cad_kernel::geom::tolerance(s.size());
     println!("check at the kernel's {own:e}: {:?}",s.check(own).err());
-    let area: f64 = s.faces.iter().map(|f| cad_kernel::props::area(&s,f)).sum();
+    let area: f64 = s.faces().iter().map(|f| cad_kernel::props::area(&s,f)).sum();
     let thickness = cad_kernel::props::volume(&s)/area;
     let bar = (1e-4*s.size()).min(5e-3*thickness);
     let clock = Instant::now();
@@ -41,11 +41,11 @@ fn main() {
     if let Ok(at) = std::env::var("FACE_LINE") {
         let v: Vec<f64> = at.split(',').map(|x| x.parse().unwrap()).collect();
         let fi = v[0] as usize;
-        let f = &s.faces[fi];
+        let f = &s.faces()[fi];
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
         for c in f.loops.iter().flatten() {
-            let e = &s.edges[c.edge as usize];
-            for j in 0..=64 { let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/64.,e,&f.surface,&s.vertices);
+            let e = &s.edges()[c.edge.index()];
+            for j in 0..=64 { let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/64.,e,&f.surface,s.vertices());
                 for k in 0..2 { lo[k] = lo[k].min(uv[k]); hi[k] = hi[k].max(uv[k]); } }
         }
         println!("face {fi} ({}): box {lo:?} {hi:?}",f.name);
@@ -76,11 +76,11 @@ fn main() {
     let mut per: BTreeMap<u32,(usize,usize)> = BTreeMap::new();
     for ((f,_),n) in &by { let e = per.entry(*f).or_default(); e.0 += 1; if *n > 1 { e.1 += n-1 } }
     for (f,(tris,dup)) in per { if dup > 0 {
-        let face = &s.faces[f as usize];
+        let face = &s.faces()[f as usize];
         println!("face {f} ({}, {}): {tris} triangles, {dup} drawn again; loops {:?}",face.surface.kind(),face.name,face.loops.iter().map(Vec::len).collect::<Vec<_>>());
         for c in face.loops.iter().flatten() {
-            let e = &s.edges[c.edge as usize];
-            println!("  edge {} reversed {} vertices {:?} {:?} {:?} over {:?}",c.edge,c.reversed,e.v,s.vertices[e.v[0] as usize].p,s.vertices[e.v[1] as usize].p,e.t);
+            let e = &s.edges()[c.edge.index()];
+            println!("  edge {} reversed {} vertices {:?} {:?} {:?} over {:?}",c.edge,c.reversed,e.v,s.vertices()[e.v[0].index()].p,s.vertices()[e.v[1].index()].p,e.t);
         }
     } }
 }

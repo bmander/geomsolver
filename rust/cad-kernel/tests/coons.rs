@@ -143,9 +143,9 @@ fn the_block_under_the_coons_patch_of_four_parabolas() {
     faces.push(sheet(coons(arcs.each_ref()).unwrap()).unwrap());
     let solid = sewn(&faces,1e-7).unwrap();
     solid.check(1e-9).unwrap();
-    assert_eq!(solid.faces.len(),6);
+    assert_eq!(solid.faces().len(),6);
     let v = volume(&solid);
-    let s: f64 = solid.faces.iter().map(|f| area(&solid,f)).sum();
+    let s: f64 = solid.faces().iter().map(|f| area(&solid,f)).sum();
     assert!((v/1000.-1.).abs() < 1e-9,"volume {v}");
     assert!((s/614.1210047563-1.).abs() < 1e-9,"area {s}");
 }

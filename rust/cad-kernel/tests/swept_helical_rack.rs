@@ -111,7 +111,7 @@ fn a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold() {
     let (candidates,_,culled) = cad_kernel::swept::general::candidates_within(&tooth,&path,ROLL,tol,Some(level)).unwrap();
     assert!(culled,"the tooth's ends read as part of the contact");
     let (mut walls,mut curves) = (0,0);
-    for f in candidates.iter().flat_map(|c| c.faces.iter()) {
+    for f in candidates.iter().flat_map(|c| c.faces().iter()) {
         let Surface::Family(_,w) = &f.surface else { continue };
         let (a_rail,b_rail) = (Curve::Rail(w.clone(),0.),Curve::Rail(w.clone(),1.));
         let [s0,s1] = w.span();

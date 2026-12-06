@@ -61,7 +61,7 @@ fn a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root() {
         match p {
             Piece::Curve {group,points,uv,..} => {
                 curves += 1;
-                let s = &tool.faces[read.groups[*group].faces[0]].surface;
+                let s = &tool.faces()[read.groups[*group].faces[0]].surface;
                 for (&q,&u) in points.iter().zip(uv) {
                     assert!(distance(s.point(u),q) <= 1e-6,"a curve's point off its group's surface");
                     let g = s.normal_velocity(u,&w).unwrap();
@@ -82,7 +82,7 @@ fn a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root() {
     // (each held point at its fraction of the way)
     for p in &state.pieces {
         let Held::Curve {group,ends,uv} = p else { continue };
-        let s = &tool.faces[read.groups[*group].faces[0]].surface;
+        let s = &tool.faces()[read.groups[*group].faces[0]].surface;
         let (a,b) = (read.chain_at(state.roots[ends[0]].chain,state.roots[ends[0]].x),read.chain_at(state.roots[ends[1]].chain,state.roots[ends[1]].x));
         for (i,&u) in uv.iter().enumerate() {
             assert!((fraction(s.point(u),a,b)-(i+1) as f64/(uv.len()+1) as f64).abs() <= 1e-12);
@@ -272,7 +272,7 @@ fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
     for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.),(-TAU/2.-FRAC_PI_2-2.9,52.+TAU/2.+FRAC_PI_2+1.)] {
         let cut = cad_kernel::sweeps::cut_from(&ring,&thread_over(s0,s1),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
             .unwrap_or_else(|e| panic!("the worm screwed from {s0}: {e:?}"));
-        assert_eq!(cut.faces.len(),365,"the worm screwed from {s0}");
+        assert_eq!(cut.faces().len(),365,"the worm screwed from {s0}");
         volumes.push(cad_kernel::props::volume(&cut));
     }
     assert!(volumes.iter().all(|v| (v-volumes[0]).abs() <= 1e-10*volumes[0]),"{volumes:?}");

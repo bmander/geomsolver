@@ -240,7 +240,7 @@ fn the_relieved_pinion_is_built_by_sectors() {
     // each sector: the blank's pieces, the space's five faces and the relief's five, named by
     // the cutter faces that made them (#212)
     the_pinion_by_sectors(&exact,&said);
-    assert_eq!(exact.solid.faces.iter().filter(|f| f.surface.kind() == "revolution").count(),24*2,
+    assert_eq!(exact.solid.faces().iter().filter(|f| f.surface.kind() == "revolution").count(),24*2,
         "the two conic bands, a piece in each sector");
 }
 
@@ -302,7 +302,7 @@ fn each_member_of_the_pair_is_built_alike_at_every_scale() {
         let body = fixtures::solid(&e,&format!("pair.{member}.body"));
         let (exact,said) = saying(|say| export::exact(&e.sketch,body,None,None,say));
         let exact = exact.unwrap_or_else(|r| panic!("the {member} at {s}: {r:?}\n{said}"));
-        assert_eq!(exact.solid.faces.len(),faces,"the {member} at {s}: {said}");
+        assert_eq!(exact.solid.faces().len(),faces,"the {member} at {s}: {said}");
         exact.solid.check(1e-6).unwrap();
     }
 }
@@ -439,10 +439,10 @@ fn an_end_all_but_flush_with_a_face_is_cut_on_it() {
         let (sk,body,exact) = stepped_base(1000.,step);
         let x = &exact.solid;
         x.check(1e-6).unwrap();
-        assert_eq!((x.faces.len(),x.edges.len(),x.vertices.len()),(b.faces.len(),b.edges.len(),b.vertices.len()),"{step:e}");
+        assert_eq!((x.faces().len(),x.edges().len(),x.vertices().len()),(b.faces().len(),b.edges().len(),b.vertices().len()),"{step:e}");
         assert!((props::volume(x)-props::volume(b)).abs() <= 1e-9*props::volume(b),"{step:e}");
         // every corner on a plane the drawing states: none 10 nm off the ceiling
-        for v in &x.vertices {
+        for v in x.vertices() {
             let off = (v.p.iter().map(|k| k.abs()).fold(0.,f64::max)-1000.).abs();
             assert!(off <= 1e-9 || off >= 9.9,"{step:e}: {:?}",v.p);
         }
@@ -512,9 +512,9 @@ fn a_cube_trimmed_by_its_midsphere_is_built_exactly() {
     let exact = export::exact(&sk,body,None,None,&say).unwrap();
     exact.solid.check(1e-6).unwrap();
     let b = &exact.solid;
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(14,24,12));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(14,24,12));
     close(props::volume(b),PI*(1250.-2000.*SQRT_2/3.));
-    close(b.faces.iter().map(|f| props::area(b,f)).sum(),PI*(300.*SQRT_2-250.));
+    close(b.faces().iter().map(|f| props::area(b,f)).sum(),PI*(300.*SQRT_2-250.));
     let stl = export::stl(&sk,body,&exact,None,&say).unwrap();
     gcs_core::mesh::stl_shells(&stl).unwrap();
 }
@@ -534,9 +534,9 @@ fn a_groin_vault_is_built_exactly() {
     let exact = export::exact(&sk,vault,None,None,&say).unwrap();
     exact.solid.check(1e-6).unwrap();
     let b = &exact.solid;
-    assert_eq!((b.faces.len(),b.edges.len(),b.vertices.len()),(9,16,9));
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(9,16,9));
     close(props::volume(b),7632.);
-    close(b.faces.iter().map(|f| props::area(b,f)).sum(),2256.);
+    close(b.faces().iter().map(|f| props::area(b,f)).sum(),2256.);
     let stl = export::stl(&sk,vault,&exact,None,&say).unwrap();
     gcs_core::mesh::stl_shells(&stl).unwrap();
 }
@@ -640,7 +640,7 @@ fn built_near_miss(src: &str,name: &str,what: &str) -> (f64,f64) {
     let (e,sk) = crate::common::read_solved(src);
     let solid = exact_named(&e,&sk,name,what);
     solid.check(1e-6).unwrap_or_else(|why| panic!("{what}: {name}: {why:?}"));
-    let area: f64 = solid.faces.iter().map(|f| props::area(&solid,f)).sum();
+    let area: f64 = solid.faces().iter().map(|f| props::area(&solid,f)).sum();
     (props::volume(&solid),gcs_core::brep::geom::tolerance(solid.size())*area)
 }
 

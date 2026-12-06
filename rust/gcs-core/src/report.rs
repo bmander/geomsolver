@@ -967,9 +967,9 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
         if sk.given_untouched(e.i()).is_some() && !names.iter().any(boxed) {
             let Ok(x) = sk.exact_solid(e.i()) else { continue };
             let b = &x.brep;
-            let volume = if b.faces.is_empty() { 0.0 } else { crate::brep::props::volume(b) / x.mm.powi(3) };
-            let face = |f: usize| crate::brep::props::area(b, &b.faces[f]);
-            let area = crate::par::indices(b.faces.len(), face).into_iter().sum::<f64>()
+            let volume = if b.faces().is_empty() { 0.0 } else { crate::brep::props::volume(b) / x.mm.powi(3) };
+            let face = |f: usize| crate::brep::props::area(b, &b.faces()[f]);
+            let area = crate::par::indices(b.faces().len(), face).into_iter().sum::<f64>()
                 / (x.mm * x.mm);
             for n in names {
                 out.insert(format!("{n}.volume"), volume);

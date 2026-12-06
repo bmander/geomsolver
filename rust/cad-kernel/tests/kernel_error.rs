@@ -59,7 +59,7 @@ fn a_metered_boolean_traces_as_an_unmetered_one_and_stops_where_it_always_does()
     let metered = meter::within(&m,|| combined(&block,&ring,Op::Union,0.)).unwrap();
     let steps = m.count(Stage::Trace);
     assert!(steps > 2,"the meeting traced in {steps} steps");
-    assert_eq!(metered.faces.len(),free.faces.len());
+    assert_eq!(metered.faces().len(),free.faces().len());
     let (a,b) = (cad_kernel::props::volume(&metered),cad_kernel::props::volume(&free));
     assert!((a-b).abs() <= 1e-12*b,"metered {a}, free {b}");
     let stopped = || {

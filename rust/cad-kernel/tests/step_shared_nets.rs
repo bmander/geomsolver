@@ -13,6 +13,7 @@ use cad_kernel::boolean::{boolean,Op};
 use cad_kernel::build::block;
 use cad_kernel::geom::Surface;
 use cad_kernel::step::{face_nets,write,Fit};
+use cad_kernel::topo::EdgeId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -25,10 +26,10 @@ fn faces_on_one_net_sharing_no_edge_are_written_on_one_surface() {
     let b = slotted(0.3);
     b.check(1e-7).unwrap();
     let nets = face_nets(&b);
-    let edges = |fi: usize| b.faces[fi].loops.iter().flatten().map(|c| c.edge).collect::<BTreeSet<u32>>();
+    let edges = |fi: usize| b.faces()[fi].loops.iter().flatten().map(|c| c.edge).collect::<BTreeSet<EdgeId>>();
     let mut pairs = 0;
-    for i in 0..b.faces.len() { for j in i+1..b.faces.len() {
-        let (Surface::BSpline(_,m),Surface::BSpline(_,n)) = (&b.faces[i].surface,&b.faces[j].surface) else { continue };
+    for i in 0..b.faces().len() { for j in i+1..b.faces().len() {
+        let (Surface::BSpline(_,m),Surface::BSpline(_,n)) = (&b.faces()[i].surface,&b.faces()[j].surface) else { continue };
         let (Some(Ok(p)),Some(Ok(q))) = (&nets[i],&nets[j]) else { panic!("faces {i} and {j} written as no net") };
         let shared = Arc::ptr_eq(&p.net,&q.net);
         let touch = !edges(i).is_disjoint(&edges(j));
@@ -42,7 +43,7 @@ fn faces_on_one_net_sharing_no_edge_are_written_on_one_surface() {
     // one surface written for each pair
     let text = write(&b,"slotted",1e-7,Fit::Exact).unwrap();
     let written = text.matches("B_SPLINE_SURFACE_WITH_KNOTS(").count();
-    let sheets = b.faces.iter().filter(|f| matches!(f.surface,Surface::BSpline(..))).count();
+    let sheets = b.faces().iter().filter(|f| matches!(f.surface,Surface::BSpline(..))).count();
     assert_eq!(written,sheets-pairs,"{sheets} sheet faces in {written} surfaces");
     // and the file reads back to the same solid
     match trip(&b,"slotted",1e-7,Fit::Exact).0 {
@@ -54,7 +55,7 @@ fn faces_on_one_net_sharing_no_edge_are_written_on_one_surface() {
     let c = slotted(-1.);
     assert_eq!(cad_kernel::step::written_lumps(&c).len(),2);
     let nets = face_nets(&c);
-    for i in 0..c.faces.len() { for j in i+1..c.faces.len() {
+    for i in 0..c.faces().len() { for j in i+1..c.faces().len() {
         if let (Some(Ok(p)),Some(Ok(q))) = (&nets[i],&nets[j]) { assert!(!Arc::ptr_eq(&p.net,&q.net),"faces {i} and {j} of two lumps on one surface") }
     } }
     match trip(&c,"cut through",1e-7,Fit::Exact).0 {
