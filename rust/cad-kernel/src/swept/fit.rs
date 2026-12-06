@@ -38,22 +38,26 @@ pub(crate) fn fitted<C: Chart>(run: &[impl std::fmt::Debug],chart: &C,tol: f64) 
     let even = |n: usize| -> Vec<f64> { (0..=n).map(|i| i as f64/n as f64).collect() };
     let mut across: Vec<Vec<f64>> = vec![even(DEGREE);run.len()];
     let mut along = even(DEGREE);
+    // every row read, by its site's bits: a site kept from one round to the next is the same
+    // number, so each row is read once over all the rounds
+    let mut read_rows: std::collections::BTreeMap<u64,C::Row> = std::collections::BTreeMap::new();
     loop {
-        // every site along and halfway between each two (the misses along read there), each row
-        // read once
+        // every site along and halfway between each two (the misses along read there)
         let halves: Vec<f64> = along.windows(2).flat_map(|w| [w[0],0.5*(w[0]+w[1])]).chain(along.last().copied()).collect();
-        let rows: Vec<C::Row> = crate::util::par::map(&halves,|&s| chart.row(s)).into_iter().collect::<Result<_,_>>()?;
+        let new: Vec<f64> = halves.iter().copied().filter(|s| !read_rows.contains_key(&s.to_bits())).collect();
+        for (s,row) in new.iter().zip(crate::util::par::map(&new,|&s| chart.row(s))) { read_rows.insert(s.to_bits(),row?); }
+        let rows: Vec<&C::Row> = halves.iter().map(|s| &read_rows[&s.to_bits()]).collect();
         let mut nets = Vec::with_capacity(run.len());
         let mut grown = false;
         let mut missed_along = vec![false;along.len()-1];
         for (e,el) in run.iter().enumerate() {
             let tu = &across[e];
             let lines: Vec<BSpline> = crate::util::par::indices(along.len(),|i| {
-                let pts = tu.iter().map(|&w| chart.point(&rows[2*i],e,w)).collect::<Result<Vec<V>,_>>()?;
+                let pts = tu.iter().map(|&w| chart.point(rows[2*i],e,w)).collect::<Result<Vec<V>,_>>()?;
                 interpolate(&pts,tu,DEGREE).ok_or_else(|| unfitted("a row not interpolated"))
             }).into_iter().collect::<Result<_,_>>()?;
             let net = crate::nurbs::net_of_rows(&lines,&along,DEGREE).ok_or_else(|| unfitted("a column not interpolated"))?;
-            let off = |u: f64,j: usize| -> Result<f64,Unbuilt> { Ok(distance(net.point(u,halves[j]),chart.point(&rows[j],e,u)?)) };
+            let off = |u: f64,j: usize| -> Result<f64,Unbuilt> { Ok(distance(net.point(u,halves[j]),chart.point(rows[j],e,u)?)) };
             // across: at the middle of each span of its sites, at every site along; along: at every
             // site across, halfway between each two sites along
             let read: Vec<(Vec<f64>,Vec<f64>)> = crate::util::par::indices(halves.len(),|j| -> Result<_,Unbuilt> {

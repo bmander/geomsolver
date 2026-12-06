@@ -30,7 +30,7 @@
 //! the sheets (`Slices`), else `φ` — each rail between two of them one curve, so the candidate is
 //! closed along its rails by construction and no meeting between its faces is sought (the trim
 //! meets no two faces of one candidate). Where one copy's turns about the observer's axis within the reach span less
-//! than a pitch, by `CLEAR` of it either way, its sector holds it alone (`Sector`): the caller
+//! than a pitch, by `trim::SECTOR_CLEAR` of it either way, its sector holds it alone (`Sector`): the caller
 //! trims that one copy within the sector and patterns what it cuts, the copies being the turn's.
 //!
 //! **Where it holds, and what it asks.** The thread's faces screws of one line and rise, its ends
@@ -416,7 +416,6 @@ impl Slices {
     }
 }
 
-
 /// **Over the screw's turn** across the window: a row is the turn and its corners.
 struct Turns<'a> { thread: &'a Thread,rack: &'a Rack,run: &'a [Element],window: [f64;2] }
 
@@ -513,7 +512,6 @@ fn reached<'a>(thread: &'a Thread,rack: &'a Rack,el: Element,phi: f64,at: &'a [C
         sheet_point(thread,rack,el,w,phi,&|k| Ok(at[k])).ok()
     }).filter(move |&p| inside(p))
 }
-
 
 /// How many turns of one period the window is looked for at, and how many points across each
 /// element at each.
@@ -769,20 +767,17 @@ const RANGED: usize = 64;
 /// road knows none).
 pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)>,pub given: Vec<crate::topo::Given> }
 
-/// The share of a pitch a copy's turns must stand clear of each side of its sector by.
-const CLEAR: f64 = 0.04;
-
 /// How finely the copy's sheets are read for the turns they take: along the turn, and across each
 /// element.
 const SPREAD: [usize;2] = [384,48];
 
 /// **The sector of `reach` holding one copy** (`Reach::Sector`), or none where the copies' turns
-/// within the reach overlap or come within `CLEAR` of a pitch of one another: the sheets' points
+/// within the reach overlap or come within a share of a pitch of one another (`Reach::sector_holding`): the sheets' points
 /// within the reach, read exactly on a grid of the window, their turns about the observer's axis
 /// from the first.
 fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: &Reach,inside: &dyn Fn(V) -> bool)
     -> Result<Option<Reach>,Unbuilt> {
-    let Reach::Turned {o,z,inner,r,span,lean} = *reach else { return Ok(None) };
+    let Reach::Turned {o,z,..} = *reach else { return Ok(None) };
     if rack.copies < 2 { return Ok(None) }
     let pitch = TAU/rack.copies as f64;
     // (the observer's axis must be the reach's: the copies turn about it)
@@ -799,16 +794,9 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: 
             }
         }
     }
-    let Some(&first) = turns.first() else { return Ok(None) };
-    let (lo,hi) = turns.iter().map(|&a| (a-first+PI).rem_euclid(TAU)-PI).fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
-    if hi-lo > pitch*(1.-2.*CLEAR) {
-        if crate::debug() { eprintln!("generated: a copy within the reach spans {:.6} of a pitch {pitch:.6}: no sector",hi-lo) }
-        return Ok(None)
-    }
-    Ok(Some(Reach::Sector {o,z,x,inner,r,span,lean,from:first+0.5*(lo+hi)-0.5*pitch,pitch}))
+    Ok(reach.sector_holding(x,&turns,pitch))
 }
 
 /// The road's refusal of a sheet it could not fit or lay.
 fn unfitted(why: &str) -> Unbuilt { Unbuilt::failed(format!("the thread's generated sheets: {why}")) }
-
 

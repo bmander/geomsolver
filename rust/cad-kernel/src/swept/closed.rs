@@ -1405,19 +1405,7 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
 fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     // (no blank, or a tool no thread: not this road's, read before any blank is measured)
     let Some(b) = blank.filter(|_| super::generated::Thread::read(tool).is_some()) else { return Ok(None) };
-    let Some(super::trim::Reach::Turned {o,z,r,span,..}) = turned_reach(b,path) else { return Ok(None) };
-    // (the ring about the observer's axis the blank stands in, a face gear's: as near the axis as
-    // the blank comes, less as much as the cylinder stands past it)
-    let (span,lean) = hugged_ends(b,o,z,span,r)?;
-    let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span,lean};
-    let Some(found) = super::generated::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
-    if crate::debug() { eprintln!("swept: the rack's road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
-    let trim = road_trim(tool,tol);
-    if let Some((within,count)) = found.sector.filter(|_| crate::pattern::kept_by_turns(b,o,z,tol)) {
-        return sector_cut(tool,path,roll,&found.candidates,&[],bar,tol,b,within,count).map(Some)
-    }
-    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&[],bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
-    cut_blank(swept,blank,tol).map(Some)
+    turned_built(tool,path,roll,bar,tol,b,"the rack's road",&|reach| super::generated::candidates(tool,path,roll,reach,tol))
 }
 
 /// **A smooth tool cutting a blank under a motion that comes back to itself turned** (`swept::smooth`):
@@ -1429,28 +1417,36 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 /// not this road's: no blank, a tool every face of which is a plane (the general road's), or a
 /// motion that does not come back to itself turned (`smooth::periodic`). Asked by `k2` where every
 /// other road refuses a curved tool.
-/// The smooth road alone (a probe).
-#[doc(hidden)]
-pub fn smooth_probe(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: &Brep) -> Result<Option<Brep>,Unbuilt> {
-    smooth_built(tool,path,roll,bar,tol,Some(blank))
-}
-
 fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     let Some(b) = blank.filter(|_| tool.faces().iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
     if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
+    turned_built(tool,path,roll,bar,tol,b,"the smooth road",&|reach| super::smooth::candidates(tool,path,roll,reach,tol))
+}
+
+/// **A road's candidates within the ring about the observer's axis, cut from `blank`** (the rack's
+/// road, `generated_built`, and the smooth road, `smooth_built`): the ring just past the blank's
+/// reach (`HUGGED`), its ends hugging the blank's face (`hugged_ends`); the candidates `find` reads
+/// within it trimmed by membership and judged, and cut from the blank — a latent plug's copies cut
+/// at once (`plug_cut`), or one copy within its sector and patterned round where the blank is one
+/// the turn keeps (`sector_cut`). None where the blank stands in no ring, or `find` reads none.
+#[allow(clippy::too_many_arguments)]
+fn turned_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b: &Brep,road: &str,
+    find: &dyn Fn(&super::trim::Reach) -> Result<Option<super::generated::Generated>,Unbuilt>) -> Result<Option<Brep>,Unbuilt> {
     let Some(super::trim::Reach::Turned {o,z,r,span,..}) = turned_reach(b,path) else { return Ok(None) };
+    // (the ring about the observer's axis the blank stands in, a face gear's: as near the axis as
+    // the blank comes, less as much as the cylinder stands past it)
     let (span,lean) = hugged_ends(b,o,z,span,r)?;
     let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span,lean};
-    let Some(found) = super::smooth::candidates(tool,path,roll,&reach,tol)? else { return Ok(None) };
-    if crate::debug() { eprintln!("swept: the smooth road: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
-    let trim = road_trim(tool,tol);
+    let Some(found) = find(&reach)? else { return Ok(None) };
+    if crate::debug() { eprintln!("swept: {road}: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
     match found.sector {
         Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,plug,count).map(Some),
         Some((within,count)) if crate::pattern::kept_by_turns(b,o,z,tol) => return sector_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,within,count).map(Some),
         _ => {}
     }
-    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&found.given,bar,tol,super::trim::Trim {reach:Some(reach),..trim},"")?.0;
-    cut_blank(swept,blank,tol).map(Some)
+    let trim = super::trim::Trim {reach:Some(reach),..road_trim(tool,tol)};
+    let swept = trimmed_or_dumped(tool,path,roll,&found.candidates,&found.given,bar,tol,trim,"")?.0;
+    cut_blank(swept,Some(b),tol).map(Some)
 }
 
 /// **The latent plug** (#1068): a sweep the observer's turn carries onto itself `count` times, cut
@@ -1470,9 +1466,10 @@ fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],give
     let plug = first_shell(&shells);
     if crate::timing() { eprintln!("plug: {} faces of {} trimmed in {:?}",plug.faces().len(),shells.faces().len(),clock.elapsed()) }
     let step = std::f64::consts::TAU/count as f64;
-    let mut copies = plug.clone();
-    for k in 1..count { copies = copies.joined(&plug.moved(&crate::geom::Rigid::turn(o,z,step*k as f64))) }
-    let cut = cut_blank(copies,Some(blank),tol)?;
+    let turned: Vec<Brep> = crate::util::par::indices(count.saturating_sub(1),|k| plug.moved(&crate::geom::Rigid::turn(o,z,step*(k+1) as f64)));
+    let mut copies = plug.clone().edit();
+    for c in &turned { copies.join(c) }
+    let cut = cut_blank(copies.finish(),Some(blank),tol)?;
     if crate::timing() { eprintln!("plug: its {count} copies cut from the blank by {:?}",clock.elapsed()) }
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);
@@ -1483,20 +1480,7 @@ fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],give
 
 /// The faces of `b` joined to its first face through the edges they share: its first shell.
 fn first_shell(b: &Brep) -> Brep {
-    let uses = b.uses();
-    let mut held = vec![false;b.faces().len()];
-    let mut stack = vec![0usize];
-    while let Some(f) = stack.pop() {
-        if f >= held.len() || held[f] { continue }
-        held[f] = true;
-        for c in b.faces()[f].loops.iter().flatten() { for u in &uses[c.edge.index()] { if !held[u.face.index()] { stack.push(u.face.index()) } } }
-    }
-    let mut ed = b.clone().edit();
-    ed.clear_given();
-    ed.clear_history();
-    ed.retain_faces(|f,_| held[f.index()]);
-    ed.compacted();
-    ed.finish()
+    b.connected_shells().first().map_or_else(Brep::default,|faces| b.sub(faces))
 }
 
 /// **One copy of a sweep the observer's turn carries onto itself `count` times, cut from a blank the
@@ -1521,8 +1505,7 @@ fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],gi
 /// turns about a line along it: a gear's tooth in mesh with a rack's, or a spur's.
 fn keeps_heights(tool: &Brep,path: &Trajectory,roll: [f64;2],z: V) -> Result<bool,Unbuilt> {
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
-    let (lo,hi) = tool.bounds();
-    let corners: Vec<V> = (0..8).map(|k| std::array::from_fn(|i| if (k>>i)&1 == 1 { hi[i] } else { lo[i] })).collect();
+    let corners = corners_of(tool.bounds());
     for j in 0..=64 {
         let s = a+(b-a)*j as f64/64.;
         let (m,w) = (path.pose(s)?,crate::trajectory::Twist::spatial(path.at(s)?));

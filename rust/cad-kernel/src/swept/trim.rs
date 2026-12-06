@@ -117,7 +117,25 @@ pub enum Reach {
     Shell { o: V,z: V,x: V,inner: f64,r: f64 },
 }
 
+/// The share of a pitch a copy's turns must stand clear of each side of its sector by
+/// (`Reach::sector_holding`).
+const SECTOR_CLEAR: f64 = 0.04;
+
 impl Reach {
+    /// **The sector of this ring holding one copy** (`Reach::Sector`, its turns about the axis
+    /// measured from `x`): the copy's points within it turned `turns` about the axis, the copies
+    /// `pitch` apart. Its sides stand midway across the gap between the copy and its neighbours;
+    /// none where the turns, read from the first, span more than a pitch less `SECTOR_CLEAR` of it either
+    /// side, or there are none, or this is no ring (`Reach::Turned`).
+    pub(super) fn sector_holding(&self,x: V,turns: &[f64],pitch: f64) -> Option<Reach> {
+        let Reach::Turned {o,z,inner,r,span,lean} = *self else { return None };
+        let &first = turns.first()?;
+        let (lo,hi) = turns.iter().map(|&a| (a-first+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI)
+            .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
+        if crate::debug() { eprintln!("trim: one copy within the reach spans {:.6} of a pitch {pitch:.6}",hi-lo) }
+        (hi-lo <= pitch*(1.-2.*SECTOR_CLEAR)).then_some(Reach::Sector {o,z,x,inner,r,span,lean,from:first+0.5*(lo+hi)-0.5*pitch,pitch})
+    }
+
     /// **How far along its axis a cylinder's region runs**, from its lower end's least height over
     /// its radii to its upper end's greatest (its `span` where neither end leans); None for a box or
     /// a shell.
@@ -911,20 +929,12 @@ const PLUG_READS: usize = 12;
 /// they share, each set every edge of which two of its faces use kept, the rest dropped.
 fn closed_shells(out: &Brep) -> Brep {
     let uses = out.uses();
-    let n = out.faces().len();
-    let mut root: Vec<usize> = (0..n).collect();
-    fn find(r: &mut [usize],x: usize) -> usize { let mut a = x; while r[a] != a { r[a] = r[r[a]]; a = r[a] } a }
-    for u in uses {
-        for w in u.windows(2) { let (a,b) = (find(&mut root,w[0].face.index()),find(&mut root,w[1].face.index())); if a != b { root[a.max(b)] = a.min(b) } }
+    let mut keep = vec![false;out.faces().len()];
+    for shell in out.connected_shells() {
+        let closed = shell.iter().flat_map(|&f| out[f].loops.iter().flatten()).all(|c| uses[c.edge.index()].len() == 2);
+        if closed { for f in shell { keep[f.index()] = true } }
     }
-    let mut open = vec![false;n];
-    for u in uses { if u.len() != 2 { for x in u { let r = find(&mut root,x.face.index()); open[r] = true } } }
-    let keep: Vec<bool> = (0..n).map(|f| !open[find(&mut root,f)]).collect();
-    let mut ed = out.clone().edit();
-    ed.clear_history();
-    ed.retain_faces(|f,_| keep[f.index()]);
-    ed.compacted();
-    ed.finish()
+    out.filter_faces(|f,_| keep[f.index()])
 }
 
 /// The trim's open edges narrated, where `SOLVENT_TRIM_DEBUG` is set: each edge not used twice, any

@@ -1,35 +1,18 @@
 //! **The contact's road over a smooth tool** (`brep::swept::smooth`): a tapered worm's thread — its
 //! flanks screws of a line along a cone, its crest and root cones, each parted every half turn —
 //! turned about its axis while the face gear it hobs turns under it, the spiroid's mesh.
-use cad_kernel::build::{kept,tapered,Profile,ProfileEdge};
+use crate::swept_rings::polygon;
+use cad_kernel::build::{kept,tapered};
 use cad_kernel::swept::smooth::{fraction,Held,Lives,Piece,Smooth,Tie,STATIONS};
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw,Trajectory,Twist};
-use cad_kernel::util::space::{cross,distance,sub,unit};
+use cad_kernel::util::space::distance;
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 type V = [f64;3];
 
-fn polygon(pts: &[V]) -> Profile {
-    let n = unit(cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])));
-    Profile {origin:pts[0],normal:n,loops:vec![pts.iter().enumerate().map(|(i,&p)| ProfileEdge::Line {a:p,b:pts[(i+1)%pts.len()]}).collect()],names:Vec::new()}
-}
-
-/// The spiroid's worm: a trapezoidal section (20° flanks) screwed along the 5° cone about the line
-/// through `(0, 30, 6)` along `x`, a turn a radian of rise, cut off at `x = 0` and `x = 52`.
-fn thread() -> Brep { thread_over(-3.5,55.5) }
-
-/// The same worm screwed from its section at the turn `s0` (where it stands at `x = s0`) to `s1`:
-/// each of its faces parted every half turn from `s0`.
-fn thread_over(s0: f64,s1: f64) -> Brep {
-    let (t5,t20) = (5f64.to_radians().tan(),20f64.to_radians().tan());
-    let corner = |r0: f64,x: f64| { let (x,r) = (x+s0,r0+(x+s0)*t5); [x,30.+r*f64::cos(s0),6.+r*f64::sin(s0)] };
-    let (xa,xb) = (FRAC_PI_2+2.5*t20,FRAC_PI_2-2.5*t20);
-    let p = polygon(&[corner(3.5,-xa),corner(8.5,-xb),corner(8.5,xb),corner(3.5,xa)]);
-    let b = tapered(&p,[0.,30.,6.],[1.,0.,0.],s1-s0,s1-s0,5f64.to_radians()).unwrap();
-    let c = kept(&b,[0.,0.,0.],[1.,0.,0.],0.).unwrap();
-    kept(&c,[52.,0.,0.],[-1.,0.,0.],0.).unwrap()
-}
+/// The spiroid's worm (`tapered::spiroid_worm`), screwed from the turn −3.5 to 55.5.
+fn thread() -> Brep { crate::tapered::spiroid_worm(-3.5,55.5,true) }
 
 /// The worm turning about its axis seen from the gear turning a thirtieth as fast about `z`.
 fn path() -> Trajectory {
@@ -270,7 +253,7 @@ fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
     let tol = cad_kernel::geom::tolerance(ring.size());
     let mut volumes = Vec::new();
     for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.),(-TAU/2.-FRAC_PI_2-2.9,52.+TAU/2.+FRAC_PI_2+1.)] {
-        let cut = cad_kernel::sweeps::cut_from(&ring,&thread_over(s0,s1),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
+        let cut = cad_kernel::sweeps::cut_from(&ring,&crate::tapered::spiroid_worm(s0,s1,true),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
             .unwrap_or_else(|e| panic!("the worm screwed from {s0}: {e:?}"));
         assert_eq!(cut.faces().len(),365,"the worm screwed from {s0}");
         volumes.push(cad_kernel::props::volume(&cut));
