@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.34.0] - 2026-12-06
+
 - **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,
   `faces`, `given`) are private, read through `vertices()`, `edges()`, `faces()`, `given()` and
   indexing by id (`b[v]`, `b[e]`, `b[f]`, `b[s]`); everything that writes one goes through
