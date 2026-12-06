@@ -79,9 +79,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - **A ring's ends may lean** (`swept::trim::Reach::Turned` and `Sector` carry `lean`, each end the
   cone through its height on the axis rising `lean` per unit out; `heights` and `holds` read it):
   the thread road's ring hugs a cone-faced blank (a spiroid's face gear) as near as a flat one.
+  **Breaking** for code building or matching those variants, which names `lean` (or `..`).
 - **A section screwed along a cone** (`build::tapered`, the spiroid's worm) is built exact
   throughout, its corners conical helices (a `Curve::Trochoid` lifted along its
-  frame's normal, its new `lift`).
+  frame's normal, its new `lift`). **Breaking** for code building a `Trochoid` field by field,
+  which gives `lift: [0., 0.]`.
 
 ## [0.33.0] - 2026-12-04
 
