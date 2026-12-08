@@ -11,10 +11,9 @@ use std::sync::Arc;
 pub fn under(patch: &Net,us: [f64;2],vs: [f64;2],whole: bool) -> Brep {
     let top = patch.segment(us,vs);
     let floored = |r: &Vec<V>| r.iter().map(|p| [p[0],p[1],0.]).collect();
-    let floor = Net {poles:top.poles.iter().map(floored).collect(),..top.clone()};
+    let floor = (top.clone()).with_poles(top.poles.iter().map(floored).collect());
     // a wall under a rim of the top: degree 1 up from its foot on the floor
-    let wall = |rim: BSpline| Net {du:rim.degree,dv:1,uknots:rim.knots.clone(),vknots:vec![0.,0.,1.,1.],
-        poles:rim.poles.iter().map(|p| vec![[p[0],p[1],0.],*p]).collect(),weights:None};
+    let wall = |rim: BSpline| Net::of(rim.degree,1,rim.knots.clone(),vec![0.,0.,1.,1.],rim.poles.iter().map(|p| vec![[p[0],p[1],0.],*p]).collect(),None);
     let (last,lastv) = (top.poles.len()-1,top.poles[0].len()-1);
     let walls = [top.row(0),top.row(last),top.column(0),top.column(lastv)].map(wall);
     let mut pieces = vec![cad_kernel::build::sheet(top.clone()).unwrap(),cad_kernel::build::sheet(floor).unwrap()];

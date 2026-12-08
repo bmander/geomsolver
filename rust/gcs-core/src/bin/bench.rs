@@ -309,7 +309,7 @@ fn bench_rounded() {
 
 /// **A casting built a rung at a time** (`rounds/casting.sv`, #996): the part as drawn, with its
 /// cored hole cut round the pipe, and with each of its six rounds more — each rung elaborated,
-/// solved and its part evaluated afresh, with the Booleans that took (`combined_so_far`, a count
+/// solved and its part evaluated afresh, with the Booleans that took (`Counts::combined`, a count
 /// to read beside the time).  A round adds its own Booleans and not the body's again.
 fn bench_casting() {
     println!("\n== a casting built a rung at a time (rounds/casting.sv): ms and Booleans ==");
@@ -324,14 +324,16 @@ fn bench_casting() {
     for (name, src) in rungs {
         let (prog, errs, _) = gcs_core::library::parse_linked(&src);
         assert!(errs.is_empty(), "{errs:?}");
-        let before = gcs_core::brep::boolean::combined_so_far();
+        let counted = gcs_core::brep::Context::new();
         let t0 = Instant::now();
-        let mut sk = gcs_core::program::elaborate(&prog).sketch;
-        gcs_core::solve::solve(&mut sk, Default::default());
-        let part = sk.solids.iter().position(|s| s.name == "part").expect("the part");
-        let solid = sk.evaluated_solid(part, gcs_core::solid::ApproximationPolicy::Report);
+        let solid = counted.run(|| {
+            let mut sk = gcs_core::program::elaborate(&prog).sketch;
+            gcs_core::solve::solve(&mut sk, Default::default());
+            let part = sk.solids.iter().position(|s| s.name == "part").expect("the part");
+            sk.evaluated_solid(part, gcs_core::solid::ApproximationPolicy::Report)
+        });
         let t = ms(t0);
-        let booleans = gcs_core::brep::boolean::combined_so_far() - before;
+        let booleans = counted.counts().combined();
         let said = match &solid {
             Ok(s) if s.unbuilt().is_some() => "not built exactly",
             Ok(_) => "built",

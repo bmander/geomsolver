@@ -97,8 +97,7 @@ fn a_plane_across_a_swept_sheet_meets_it_in_its_curve_carried_there() {
     let ts: Vec<f64> = (0..9).map(|i| i as f64 / 8.).collect();
     let curve = interpolate(&pts, &ts, 3).unwrap();
     let rise = [0.3, -0.2, 5.];
-    let net = Net { du: 3, dv: 1, uknots: curve.knots.clone(), vknots: vec![0., 0., 1., 1.],
-        poles: curve.poles.iter().map(|&p| vec![p, [p[0] + rise[0], p[1] + rise[1], p[2] + rise[2]]]).collect(), weights: None };
+    let net = Net::of(3,1,curve.knots.clone(),vec![0., 0., 1., 1.],curve.poles.iter().map(|&p| vec![p, [p[0] + rise[0], p[1] + rise[1], p[2] + rise[2]]]).collect(),None);
     let sheet = Surface::BSpline(Frame::about([0.; 3], [0., 0., 1.]), Arc::new(net.clone()));
     let up = cad_kernel::util::space::unit(rise);
     let at = |h: f64| Surface::Plane(Frame::about([0., 0., h], up));

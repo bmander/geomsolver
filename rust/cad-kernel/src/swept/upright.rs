@@ -57,7 +57,7 @@ type P = [f64;2];
 /// A point of a double curve: its two sheets' parameters and the slab's.
 type X = [f64;3];
 
-fn debug() -> bool { std::env::var_os("SOLVENT_UPRIGHT_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Upright) }
 
 fn p_add(a: P,b: P) -> P { [a[0]+b[0],a[1]+b[1]] }
 fn p_sub(a: P,b: P) -> P { [a[0]-b[0],a[1]-b[1]] }
@@ -930,8 +930,7 @@ fn fitted_net(f: &dyn Fn(f64,f64) -> V,[u0,u1]: [f64;2],[v0,v1]: [f64;2],fit: f6
             .collect::<Option<_>>().ok_or_else(failed)?;
         let cols: Vec<BSpline> = (0..rows[0].poles.len()).map(|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[i]).collect::<Vec<_>>(),&vs,DEGREE))
             .collect::<Option<_>>().ok_or_else(failed)?;
-        let net = Net {du:rows[0].degree,dv:cols[0].degree,uknots:rows[0].knots.clone(),vknots:cols[0].knots.clone(),
-            poles:cols.into_iter().map(|c| c.poles).collect(),weights:None};
+        let net = Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
         let off = |u: f64,v: f64| crate::util::space::distance(net.point(u,v),f(u,v));
         let mid = |a: &[f64],i: usize| 0.5*(a[i]+a[i+1]);
         let err_u = (0..nu).flat_map(|i| vs.iter().map(move |&v| (i,v))).map(|(i,v)| off(mid(&us,i),v)).fold(0.,f64::max);

@@ -27,6 +27,8 @@ fn bar(a: f64,b: f64) -> Result<Brep,String> {
 }
 
 fn main() -> Result<(),String> {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let corners: usize = std::env::args().nth(1).map_or(4,|s| s.parse().unwrap());
     let mut cross = combined(&bar(60.,20.)?,&bar(20.,60.)?,Op::Union,0.).map_err(|e| format!("{e:?}"))?;
     cross.rename_faces(|i,n| *n = format!("face {i}").into());

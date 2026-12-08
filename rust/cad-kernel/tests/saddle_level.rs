@@ -25,7 +25,7 @@ fn saddle(x: f64,y: f64) -> f64 { 10.+x*y/8. }
 /// A face of the block under the patch, bilinear between two rows of poles.
 fn net(a: [[f64;3];2],b: [[f64;3];2]) -> Net {
     let linear = vec![0.,0.,1.,1.];
-    Net {du:1,dv:1,uknots:linear.clone(),vknots:linear,poles:vec![a.to_vec(),b.to_vec()],weights:None}
+    Net::of(1,1,linear.clone(),linear,vec![a.to_vec(),b.to_vec()],None)
 }
 
 /// The block under the whole saddle patch over `−10 ≤ x, y ≤ 10`, from `z = −5`, kept at and below

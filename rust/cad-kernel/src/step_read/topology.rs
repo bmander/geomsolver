@@ -300,7 +300,7 @@ fn file_pcurve(flat: &Flat,e: &Edge,rate: f64,s: &Surface,vs: &[Vertex],near: f6
             }
             Flat::Curve(Curve::BSpline(b)) => {
                 let knots = b.knots.iter().map(|k| rate*k+shift).collect();
-                Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(BSpline {knots,..(**b).clone()}))))
+                Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(((**b).clone()).with_knots(knots)))))
             }
             Flat::Curve(c) if rate == 1. => Pcurve::Curve(Arc::new(c.clone())),
             Flat::Curve(_) => return None,
@@ -456,7 +456,7 @@ fn moved(pc: &Pcurve,d: Uv) -> Pcurve {
         Pcurve::Line {a,b} => Pcurve::Line {a:m(a),b:m(b)},
         Pcurve::Inverse {a,b} => Pcurve::Inverse {a:m(a),b:m(b)},
         Pcurve::Curve(c) => Pcurve::Curve(Arc::new(match &**c {
-            Curve::BSpline(s) => Curve::BSpline(Arc::new(BSpline {poles:s.poles.iter().map(|p| [p[0]+d[0],p[1]+d[1],p[2]]).collect(),..(**s).clone()})),
+            Curve::BSpline(s) => Curve::BSpline(Arc::new(((**s).clone()).with_poles(s.poles.iter().map(|p| [p[0]+d[0],p[1]+d[1],p[2]]).collect()))),
             Curve::Circle(f,r) => Curve::Circle(Frame {o:[f.o[0]+d[0],f.o[1]+d[1],f.o[2]],..*f},*r),
             Curve::Ellipse(f,a,b) => Curve::Ellipse(Frame {o:[f.o[0]+d[0],f.o[1]+d[1],f.o[2]],..*f},*a,*b),
             other => other.clone(),
@@ -562,8 +562,8 @@ fn thrice<T: Clone>(x: &[T]) -> Vec<T> { x.iter().chain(x).chain(x).cloned().col
 
 /// The net `n` with its knots, poles and weights along `k` those of `x`.
 fn unstrip(n: &Net,k: usize,(knots,poles,weights): Strip) -> Net {
-    if k == 0 { return Net {uknots:knots,poles,weights,..n.clone()} }
-    Net {vknots:knots,poles:transpose(&poles),weights:weights.as_deref().map(transpose),..n.clone()}
+    if k == 0 { return Net::of(n.du,n.dv,knots,n.vknots.clone(),poles,weights) }
+    Net::of(n.du,n.dv,n.uknots.clone(),knots,transpose(&poles),weights.as_deref().map(transpose))
 }
 
 /// **A closed sheet put three times end to end along `k`** (its domain `[lo, hi]` of width `w`):

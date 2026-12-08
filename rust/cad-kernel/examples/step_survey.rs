@@ -137,6 +137,8 @@ fn oracle(root: &str,rel: &str) -> (Result<BTreeMap<u32,f64>,String>,Result<BTre
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let mut reference = None;
     let mut faces = false;
     let mut past_sound = false;

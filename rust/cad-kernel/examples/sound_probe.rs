@@ -7,6 +7,8 @@ use cad_kernel::step_read::{context,topology};
 use cad_kernel::topo::{FaceId,Pcurve};
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let text = std::fs::read_to_string(&args[0]).unwrap();
     let fi: usize = args[1].parse().unwrap();

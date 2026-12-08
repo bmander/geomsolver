@@ -24,7 +24,7 @@ fn profiled(what: &'static str) -> Option<impl Drop> {
     use cad_kernel::util::meter::{self as meter,Budget,Meter};
     struct Printed { what: &'static str,m: std::sync::Arc<Meter>,clock: std::time::Instant,_on: meter::Installed }
     impl Drop for Printed { fn drop(&mut self) { eprintln!("{}: {}  took {:?}",self.what,self.m.report(),self.clock.elapsed()) } }
-    if !meter::profiling() { return None }
+    if std::env::var_os("SOLVENT_SWEEP_PROFILE").is_none() { return None }
     let m = Meter::new(Budget::UNLIMITED);
     let _on = meter::installed(&m);
     Some(Printed {what,m,clock:std::time::Instant::now(),_on})
@@ -51,11 +51,9 @@ fn vault_prism() -> Brep {
 /// along x).
 fn vault_sheet() -> Brep {
     let clamped = |d: usize| [vec![0.;d+1],vec![1.;d+1]].concat();
-    let line = |rows: [[V;2];2]| Net {du:1,dv:1,uknots:clamped(1),vknots:clamped(1),poles:rows.iter().map(|r| r.to_vec()).collect(),weights:None};
+    let line = |rows: [[V;2];2]| Net::of(1,1,clamped(1),clamped(1),rows.iter().map(|r| r.to_vec()).collect(),None);
     let p = |x: f64,y: f64,z: f64| [x,y,z];
-    let top = Net {du:2,dv:1,uknots:clamped(2),vknots:clamped(1),
-        poles:vec![vec![p(-12.,12.,10.),p(12.,12.,10.)],vec![p(-12.,0.,26.),p(12.,0.,26.)],vec![p(-12.,-12.,10.),p(12.,-12.,10.)]],
-        weights:Some(vec![vec![1.,1.],vec![0.6,0.6],vec![1.,1.]])};
+    let top = Net::of(2,1,clamped(2),clamped(1),vec![vec![p(-12.,12.,10.),p(12.,12.,10.)],vec![p(-12.,0.,26.),p(12.,0.,26.)],vec![p(-12.,-12.,10.),p(12.,-12.,10.)]],Some(vec![vec![1.,1.],vec![0.6,0.6],vec![1.,1.]]));
     let nets = vec![
         line([[p(-12.,-12.,0.),p(12.,-12.,0.)],[p(-12.,12.,0.),p(12.,12.,0.)]]),
         line([[p(-12.,12.,0.),p(12.,12.,0.)],[p(-12.,12.,10.),p(12.,12.,10.)]]),
@@ -174,7 +172,7 @@ fn a_fitted_sheet_touching_a_plane_along_a_wavy_curve_keeps_whole_below_it() {
     let row = |i: usize| net.poles[i].clone();
     let flat = |r: &[V]| r.iter().map(|p| [p[0],p[1],0.]).collect::<Vec<V>>();
     let clamped1 = vec![0.,0.,1.,1.];
-    let side = |a: Vec<V>,b: Vec<V>| Net {du:1,dv:net.dv,uknots:clamped1.clone(),vknots:net.vknots.clone(),poles:vec![a,b],weights:None};
+    let side = |a: Vec<V>,b: Vec<V>| Net::of(1,net.dv,clamped1.clone(),net.vknots.clone(),vec![a,b],None);
     let last = net.poles.len()-1;
     let nets = vec![side(flat(&row(last)),flat(&row(0))),side(flat(&row(0)),row(0)),net.clone(),side(row(last),flat(&row(last)))];
     let block = lofted([x0,0.,0.],[1.,0.,0.],[0.,x1-x0],vec![nets]).unwrap();

@@ -37,6 +37,7 @@ use super::closed::Unbuilt;
 use super::member::{Solid,Swept};
 use std::collections::{BTreeMap,BTreeSet};
 use std::f64::consts::{PI,TAU};
+use crate::tolerant::Tol;
 
 type V = [f64;3];
 
@@ -121,6 +122,16 @@ pub enum Reach {
 /// (`Reach::sector_holding`).
 const SECTOR_CLEAR: f64 = 0.04;
 
+/// **How far turns about an axis run**: the first, and the least and the greatest of them read from
+/// it, each within half a turn of it; None where there are none.
+pub(super) fn spread(turns: &[f64]) -> Option<(f64,f64,f64)> {
+    use std::f64::consts::{PI,TAU};
+    let &first = turns.first()?;
+    let (lo,hi) = turns.iter().map(|&a| crate::geom::around(a-first,-PI,TAU))
+        .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
+    Some((first,lo,hi))
+}
+
 impl Reach {
     /// **The sector of this ring holding one copy** (`Reach::Sector`, its turns about the axis
     /// measured from `x`): the copy's points within it turned `turns` about the axis, the copies
@@ -129,9 +140,7 @@ impl Reach {
     /// side, or there are none, or this is no ring (`Reach::Turned`).
     pub(super) fn sector_holding(&self,x: V,turns: &[f64],pitch: f64) -> Option<Reach> {
         let Reach::Turned {o,z,inner,r,span,lean} = *self else { return None };
-        let &first = turns.first()?;
-        let (lo,hi) = turns.iter().map(|&a| (a-first+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI)
-            .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
+        let (first,lo,hi) = spread(turns)?;
         if crate::debug() { eprintln!("trim: one copy within the reach spans {:.6} of a pitch {pitch:.6}",hi-lo) }
         (hi-lo <= pitch*(1.-2.*SECTOR_CLEAR)).then_some(Reach::Sector {o,z,x,inner,r,span,lean,from:first+0.5*(lo+hi)-0.5*pitch,pitch})
     }
@@ -459,7 +468,7 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
                 // (by the kernel's one fallback: traced in space, and where that is refused as shallow
                 // marched in both surfaces' parameters, over the two candidates' own)
                 let (dk,dg) = (super::general::parameters(candidates[k],tol),super::general::parameters(c,tol));
-                let traced = crate::meeting::through(s,dk,sg,dg,&[x],l,u,tol).unwrap_or_default();
+                let traced = crate::meeting::through(s,dk,sg,dg,&[x],l,u,Tol::new(tol)).unwrap_or_default();
                 let traced: Vec<crate::geom::Curve> = traced.into_iter()
                     .filter(|cv| distance(cv.point(cv.inverse(x)),x) <= hair).collect();
                 if debug() {
@@ -639,7 +648,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     if crate::timing() { eprintln!("trim: {} of {} pairs met, in {:?}",report.paired,report.boxed,clock.elapsed()) }
     // 3. the trim: each piece kept where membership differs a hair to either side of it
     let refs = &candidates;
-    let every = std::env::var_os("SOLVENT_TRIM_EVERY").is_some();
+    let every = crate::util::context::current().every_pair();
     // (a hair past the membership mesh's sag, within which a side does not settle)
     let hair = trim.hair.max(4.*solid.sag);
     // (the tool posed at the roll's ends, read exactly: a piece inside either is inside the sweep)
@@ -835,7 +844,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         readings.lock().unwrap().clear();
         let meet = |a: [usize;2],b: [usize;2]| { let (x,y) = if a <= b { (a,b) } else { (b,a) }; every || pairs.contains(&(x,y)) };
         let boolean = crate::util::clock::Instant::now();
-        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,tol);
+        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,Tol::new(tol));
         if crate::timing() {
             eprintln!("trim: the Boolean in {:?}, its pieces read by membership in {:.2} s of the cores' time",boolean.elapsed(),
                 reading.load(std::sync::atomic::Ordering::Relaxed) as f64*1e-9)
@@ -1022,7 +1031,7 @@ pub fn sheet_of(solid: &Brep,keep: &dyn Fn(&crate::topo::Face) -> bool) -> Brep 
 }
 
 /// `SOLVENT_TRIM_DEBUG` is set: each piece's reading is narrated.
-fn debug() -> bool { std::env::var_os("SOLVENT_TRIM_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Trim) }
 
 /// **A tool's planar faces at a pose, each a sheet past its edges** (E1's hand-entered candidates:
 /// the end poses): every plane of `tool` a square sheet in its plane about its face, `margin` past

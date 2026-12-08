@@ -43,7 +43,7 @@ fn misses(net: &Net,b: &Blend,nu: usize,nv: usize) -> (f64,f64) {
 fn a_spline_screwed_is_written_on_its_own_poles() {
     let section = Curve::BSpline(Arc::new(bar_section()));
     let screw = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:8.*std::f64::consts::PI,advance:24.};
-    let b = Blend {a:section.clone(),ta:[3.,10.],b:section,tb:[3.,10.],carry:screw,closed:true};
+    let b = Blend::of(section.clone(),[3.,10.],section,[3.,10.],screw,true);
     let (net,miss) = blend_net(&b).unwrap();
     assert!(miss <= EXACT,"the screwed section reports {miss:e} off");
     assert_eq!((net.du,net.dv),(3,9),"cubic along the section, of degree nine along the screw");
@@ -70,8 +70,7 @@ fn two_splines_screwed_are_written_on_their_merged_knots() {
         vec![[2.,0.3,-1.],[3.,1.,-0.5],[4.2,0.5,0.],[5.,-0.2,0.5],[5.5,0.4,1.],[6.5,1.,1.5]]).unwrap();
     let axis = { let a = [0.1,0.2,1.]; scale(a,1./norm(a)) };
     let screw = Carry::Screw {center:[0.5,-0.3,0.2],axis,angle:5.*std::f64::consts::PI,advance:7.};
-    let b = Blend {a:Curve::BSpline(Arc::new(cubic)),ta:[0.9,0.1],b:Curve::BSpline(Arc::new(quadratic)),tb:[0.,1.],
-        carry:screw,closed:false};
+    let b = Blend::of(Curve::BSpline(Arc::new(cubic)),[0.9,0.1],Curve::BSpline(Arc::new(quadratic)),[0.,1.],screw,false);
     let (net,miss) = blend_net(&b).unwrap();
     assert!(miss <= EXACT,"the screwed rails report {miss:e} off");
     assert_eq!((net.du,net.dv),(3,9));
@@ -90,8 +89,7 @@ fn two_splines_screwed_are_written_on_their_merged_knots() {
 #[test]
 fn a_spline_slid_is_written_exactly() {
     let line = Curve::Line {p:[0.,-1.,0.],d:[0.,0.,1.]};
-    let b = Blend {a:Curve::BSpline(Arc::new(bar_section())),ta:[4.,9.5],b:line,tb:[2.,-1.],
-        carry:Carry::Line {delta:[0.,3.,0.5]},closed:false};
+    let b = Blend::of(Curve::BSpline(Arc::new(bar_section())),[4.,9.5],line,[2.,-1.],Carry::Line {delta:[0.,3.,0.5]},false);
     let (net,miss) = blend_net(&b).unwrap();
     assert_eq!(miss,0.,"a slid face's net is exact");
     assert_eq!((net.du,net.dv,net.poles[0].len()),(3,1,2),"two rows of the cubic's poles");

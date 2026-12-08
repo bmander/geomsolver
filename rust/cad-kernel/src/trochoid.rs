@@ -26,9 +26,22 @@ pub struct Term { pub a: [f64;2],pub b: [f64;2],pub w: f64 }
 /// The curve `x + iy` in `frame`'s plane (its `x` and `y`), the sum of `terms` at `t`, lifted
 /// along its `z` by `lift[0] + lift[1] t`, over `span`.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Trochoid { pub frame: Frame,pub terms: Vec<Term>,pub span: [f64;2],pub lift: [f64;2] }
+pub struct Trochoid {
+    pub frame: Frame,pub terms: Vec<Term>,pub span: [f64;2],pub lift: [f64;2],
+    /// **Its size**: the diagonal of its box over its span, read as it is made (`of`) and kept in
+    /// it, what `geom`'s `curve_size` reads (#1082). A function of the rest: no part of what it is.
+    size: f64,
+}
 
 impl Trochoid {
+    /// **The curve of its numbers**: `terms` summed in `frame`'s plane over `span`, lifted by `lift`.
+    pub fn of(frame: Frame,terms: Vec<Term>,span: [f64;2],lift: [f64;2]) -> Trochoid {
+        let mut t = Trochoid {frame,terms,span,lift,size:0.};
+        t.size = crate::geom::diagonal(t.bounds([span[0].min(span[1]),span[0].max(span[1])]));
+        t
+    }
+    /// Its size (`size`).
+    pub(crate) fn size(&self) -> f64 { self.size }
     /// Its point at `t`.
     pub fn point(&self,t: f64) -> V { self.d2(t).0 }
     /// A bound on its speed over `[t0, t1]`: each term's `|b| + |ω| |a + b t|`, the latter at its
@@ -60,7 +73,7 @@ impl Trochoid {
         self.newton(p,best)
     }
     /// The same curve carried by `m`.
-    pub(crate) fn moved(&self,m: &Rigid) -> Trochoid { Trochoid {frame:self.frame.moved(m),..self.clone()} }
+    pub(crate) fn moved(&self,m: &Rigid) -> Trochoid { Trochoid::of(self.frame.moved(m),self.terms.clone(),self.span,self.lift) }
 }
 
 impl Exact for Trochoid {

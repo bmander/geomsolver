@@ -737,7 +737,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
         }
         let n = pts.len();
         let (mut t2,mut inside) = cdt(&pts,&loops).map_err(|e| {
-            if std::env::var_os("SOLVENT_MESH_DEBUG").is_some() {
+            if crate::util::context::says(crate::util::context::Say::Mesh) {
                 for (li,l) in loops.iter().enumerate() {
                     let area: f64 = (0..l.len()).map(|k| { let (p,q) = (pts[l[k]],pts[l[(k+1)%l.len()]]); p[0]*q[1]-q[0]*p[1] }).sum::<f64>()*0.5;
                     eprintln!("mesh: face {fi} loop {li}: {} points, area {area:e}",l.len());

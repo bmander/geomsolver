@@ -24,6 +24,7 @@ use crate::util::fmath::{Det,HALF_READ,THIRD_READ};
 
 use crate::trajectory::Pose;
 use crate::util::space::{distance,norm};
+use crate::tolerant::Tol;
 type V = [f64;3];
 
 /// **What covers a point beside its own contact**: the least depth of the tool at an instant
@@ -268,7 +269,7 @@ pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crat
                 let whole = (0..3).all(|k| lo[k] <= lw[k] && hi[k] >= hw[k]);
                 // (a branch the tracer does not read from this corner gives nothing from it: the trim then
                 // meets the two poses by its own search, as it did before)
-                let traced = match crate::meeting::through(&fs.surface,da,&fe.surface,db,&[c],lo,hi,tol) {
+                let traced = match crate::meeting::through(&fs.surface,da,&fe.surface,db,&[c],lo,hi,Tol::new(tol)) {
                     Ok(t) => t,
                     Err(e) => { if crate::timing() { eprintln!("ring: the end poses' meeting from {c:?} not traced: {e}") } break }
                 };

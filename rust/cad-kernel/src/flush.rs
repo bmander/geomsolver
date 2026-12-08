@@ -10,6 +10,8 @@
 //! their uses read anew. A face whose walls are anything else (a cone, a sweep) is left where it
 //! is, and a sliver it makes is found by `sliver::slivers`. Ends farther apart than the reach are as
 //! drawn, to the Boolean's own tolerance.
+use crate::util::part;
+use super::tolerant::Tol;
 use super::boolean::overlap;
 use super::geom::{include,widen,Box3,Curve,Frame,Rigid,Surface,EMPTY,V};
 use super::topo::{Brep,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
@@ -27,14 +29,19 @@ pub const FLUSH: f64 = 1e3;
 const ALONG: f64 = 1e-9;
 
 /// Whether two planes' normals are one line.
-fn parallel(a: V,b: V) -> bool { norm(cross(a,b)) <= 1e-12 }
+fn parallel(a: V,b: V) -> bool { norm(cross(a,b)) <= part::PARALLEL }
 
 /// `operand` with each of its planar faces standing within `FLUSH tol` of a parallel plane of a
 /// face of `solid` near it moved onto that plane (the nearest, where two are near), where its walls
 /// let it move; `None` where none moves. A face already on a plane of the solid, within `tol`,
 /// stays. A face's box is read only once a plane stands within reach of it.
 pub fn flushed(solid: &Brep,operand: &Brep,tol: f64) -> Option<Brep> {
-    let reach = FLUSH*tol;
+    flushed_within(solid,operand,Tol::new(tol))
+}
+
+/// `flushed` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn flushed_within(solid: &Brep,operand: &Brep,tol: Tol) -> Option<Brep> {
+    let reach = FLUSH*tol.length();
     let planes: Vec<(&Face,Frame)> = solid.faces().iter().filter(|f| !f.loops.is_empty())
         .filter_map(|f| match f.surface { Surface::Plane(fr) => Some((f,fr)),_ => None }).collect();
     let mut out: Option<Brep> = None;
@@ -50,14 +57,14 @@ pub fn flushed(solid: &Brep,operand: &Brep,tol: f64) -> Option<Brep> {
         // every face of the operand on this plane moves with it
         let group: Vec<FaceId> = b.face_ids().filter(|&j| !b[j].loops.is_empty()
             && matches!(b[j].surface,Surface::Plane(g) if parallel(g.z,f.z))
-            && super::ssi::same(&b[fi].surface,&b[j].surface,tol)).collect();
+            && super::ssi::same_within(&b[fi].surface,&b[j].surface,tol)).collect();
         let mut bx = EMPTY;
         for &j in &group { seen[j.index()] = true; widen(&mut bx,face_box(b,&b[j])); }
         // the nearest of those whose face comes within reach of the group's
         let mut nearest: Option<f64> = None;
         for (d,face) in near {
             if !overlap(&bx,&face_box(solid,face),reach) { continue }
-            if d.abs() <= tol { continue 'faces }
+            if d.abs() <= tol.length() { continue 'faces }
             if nearest.is_none_or(|n| d.abs() < n.abs()) { nearest = Some(d); }
         }
         let Some(d) = nearest else { continue };
@@ -86,7 +93,7 @@ pub(super) fn face_box(b: &Brep,f: &Face) -> Box3 {
 /// each a surface the move leaves where it was, have their uses of those edges read anew. `None`
 /// where a face beside is another surface, an edge reaching the group is no such line or reaches it
 /// at both ends, or a line would be left shorter than the tolerance allows.
-fn moved_along(b: &Brep,group: &[FaceId],delta: V,tol: f64) -> Option<Brep> {
+fn moved_along(b: &Brep,group: &[FaceId],delta: V,tol: Tol) -> Option<Brep> {
     let n = scale(delta,1./norm(delta));
     let own: BTreeSet<EdgeId> = group.iter().flat_map(|&fi| b[fi].loops.iter().flatten().map(|c| c.edge)).collect();
     if own.iter().any(|&e| matches!(b[e].curve,EdgeCurve::Degenerate)) { return None }
@@ -106,7 +113,7 @@ fn moved_along(b: &Brep,group: &[FaceId],delta: V,tol: f64) -> Option<Brep> {
         if norm(cross(d,n)) > ALONG { return None }
         let mut t = e.t;
         t[k] = dot(sub(add(b[e.v[k]].p,delta),p),d);
-        if !(t[1]-t[0] > super::tolerant::ON_CURVE*tol) { return None }
+        if !(t[1]-t[0] > tol.on_curve()) { return None }
         stretched.insert(eid,(k,t[k]));
     }
     // each face beside the group: how its parameters move with a point moved by `delta`, where the
@@ -174,8 +181,8 @@ fn moved_along(b: &Brep,group: &[FaceId],delta: V,tol: f64) -> Option<Brep> {
 /// refused one way or another for one near-miss in three; moved onto it, the seam is the tangent
 /// one, which every reading agrees on. A cylinder whose ends meet anything but planes square to
 /// its axis, or whose circles ask for two radii, is left as drawn. `None` for each left whole.
-pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Brep>,Option<Brep>) {
-    let reach = FLUSH*tol;
+pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: Tol) -> (Option<Brep>,Option<Brep>) {
+    let reach = FLUSH*tol.length();
     // each circle edge of a boundary: its centre, its normal, its radius, and whether a cylinder
     // of the boundary is bounded by it
     let circles = |b: &Brep| -> Vec<(V,V,f64,bool)> {
@@ -196,14 +203,14 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Bre
             let EdgeCurve::Curve(Curve::Circle(f,_)) = &b[c.edge].curve else { continue };
             for &(o,n,rr,tube) in others {
                 if tube && !tubes_too { continue }
-                if norm(cross(n,g.z)) > ALONG || distance(o,f.o) > tol { continue }
+                if norm(cross(n,g.z)) > ALONG || distance(o,f.o) > tol.length() { continue }
                 // (two circles of one radius to the last bits are one already; one a hair apart,
                 // however little, has poles and crossings a hair apart that the readings split)
                 let d = (rr-r.abs()).abs();
-                if !(d > 1e-12*rr && d <= reach) { continue }
+                if !(d > part::ROUNDED*rr && d <= reach) { continue }
                 match want {
                     None => want = Some(rr),
-                    Some(w) if (w-rr).abs() <= tol => {}
+                    Some(w) if (w-rr).abs() <= tol.length() => {}
                     Some(_) => return None,
                 }
             }
@@ -231,7 +238,7 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: f64) -> (Option<Bre
 /// seam lines along it carried square to the axis, their vertices with them, the planes square to
 /// the axis its edges bound read anew; `None` where an edge of the face is anything else, a face
 /// beside it is no such plane, or another edge reaches one of its vertices.
-fn reradiused(b: &Brep,fi: FaceId,r: f64,tol: f64) -> Option<Brep> {
+fn reradiused(b: &Brep,fi: FaceId,r: f64,tol: Tol) -> Option<Brep> {
     let Surface::Cylinder(g,old) = b[fi].surface else { return None };
     let k = r/old.abs();
     let on_axis = |p: V| add(g.o,scale(g.z,dot(sub(p,g.o),g.z)));
@@ -239,7 +246,7 @@ fn reradiused(b: &Brep,fi: FaceId,r: f64,tol: f64) -> Option<Brep> {
     let own: BTreeSet<EdgeId> = b[fi].loops.iter().flatten().map(|c| c.edge).collect();
     for &e in &own {
         match &b[e].curve {
-            EdgeCurve::Curve(Curve::Circle(f,_)) if norm(cross(f.z,g.z)) <= ALONG && distance(on_axis(f.o),f.o) <= tol => {}
+            EdgeCurve::Curve(Curve::Circle(f,_)) if norm(cross(f.z,g.z)) <= ALONG && distance(on_axis(f.o),f.o) <= tol.length() => {}
             EdgeCurve::Curve(Curve::Line {d,..}) if norm(cross(*d,g.z)) <= ALONG*norm(*d) => {}
             _ => return None,
         }

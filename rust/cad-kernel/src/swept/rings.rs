@@ -113,12 +113,9 @@ use std::sync::Arc;
 type V = [f64;3];
 type P2 = [f64;2];
 
-/// `SOLVENT_RING_DEBUG` is set: the ring road narrates its fits, its double curves and its cuts
-/// (read once, as `crate::debug`).
-pub(crate) fn ring_debug() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("SOLVENT_RING_DEBUG").is_some())
-}
+/// The context says the ring (`Say::Ring`, `SOLVENT_RING_DEBUG`): the ring road narrates its fits,
+/// its double curves and its cuts.
+pub(crate) fn ring_debug() -> bool { crate::util::context::says(crate::util::context::Say::Ring) }
 
 /// How the meridian turns where two of its pieces meet: running on smoothly, outward (a convex
 /// sharp corner, an edge whose fan holds a contact) or inward (a concave one, which holds none).
@@ -223,7 +220,7 @@ impl Ring {
     /// on a join is counted once); otherwise wherever its closed form puts it, as a piece's end
     /// reads it.
     pub(crate) fn root(&self,w: &Twist,theta: f64,l: Label,strict: bool) -> Option<Root> {
-        spent::ROOTS.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        spent::root();
         let (er,_,ez) = self.axes(theta);
         let n = self.elements.len();
         let lift3 = |m: P2| add(scale(er,m[0]),scale(ez,m[1]));
@@ -430,15 +427,17 @@ pub(crate) fn rates(path: &Trajectory,t: f64,[a,b]: [f64;2]) -> Result<(Twist,Tw
 
 /// **What the ring road spends its time on** (#942 F4): every instant's contact read
 /// (`Ring::instant`, a root on each of `AROUND` meridians and the joins between them settled), the
-/// time those reads took, and every root read alone (`Ring::root`) — counted for the whole process,
-/// read before and after a step and printed where `SOLVENT_BREP_TIME` is set (`crate::timing`).
+/// time those reads took, and every root read alone (`Ring::root`) — counted under the context
+/// (`Counts::instants`), read before and after a step and printed where the context says its times
+/// (`crate::timing`).
 pub(crate) mod spent {
-    use std::sync::atomic::{AtomicU64,Ordering::Relaxed};
-    pub(crate) static INSTANTS: AtomicU64 = AtomicU64::new(0);
-    pub(crate) static INSTANT_NANOS: AtomicU64 = AtomicU64::new(0);
-    pub(crate) static ROOTS: AtomicU64 = AtomicU64::new(0);
+    use crate::util::context::{count,Count};
+    /// An instant read in `nanos`.
+    pub(crate) fn instant(nanos: u64) { count(Count::Instants,1); count(Count::InstantNanos,nanos) }
+    /// A root read alone.
+    pub(crate) fn root() { count(Count::Roots,1) }
     /// The counts so far: instants read, their nanoseconds, roots read.
-    pub(crate) fn now() -> [u64;3] { [INSTANTS.load(Relaxed),INSTANT_NANOS.load(Relaxed),ROOTS.load(Relaxed)] }
+    pub(crate) fn now() -> [u64;3] { crate::util::context::current().counts().instants() }
     /// What was spent since `before`, said in words.
     pub(crate) fn since(before: [u64;3]) -> String {
         let n = now();
@@ -467,8 +466,7 @@ impl Ring {
     fn instant_holed(&self,w: Twist,dw: Twist,scale: Option<f64>,unborn: Option<(f64,Option<Label>)>,hole: Option<(&Hole,f64)>) -> Result<Instant,V> {
         let clock = crate::util::clock::Instant::now();
         let out = self.instant_read(w,dw,scale,unborn,hole);
-        spent::INSTANTS.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
-        spent::INSTANT_NANOS.fetch_add(clock.elapsed().as_nanos() as u64,std::sync::atomic::Ordering::Relaxed);
+        spent::instant(clock.elapsed().as_nanos() as u64);
         out
     }
 
@@ -3791,7 +3789,7 @@ fn interpolated_by(grid: &[Vec<V>],us: &[f64],ts: &[f64],counts: &[usize]) -> Re
     let nu = rows[0].1.len();
     let cols: Vec<crate::nurbs::BSpline> = (0..nu).map(|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.1[i]).collect::<Vec<_>>(),ts,5))
         .collect::<Option<_>>().ok_or_else(failed)?;
-    let net = Net {du:5,dv:cols[0].degree,uknots,vknots:cols[0].knots.clone(),poles:cols.into_iter().map(|c| c.poles).collect(),weights:None};
+    let net = Net::of(5,cols[0].degree,uknots,cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
     net.check().map_err(Unbuilt::Failed)?;
     Ok(net)
 }

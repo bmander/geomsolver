@@ -189,17 +189,10 @@ impl What<'_> {
     fn absolute(self) -> bool { matches!(self,What::Area | What::Weighed(_)) }
 }
 
-thread_local! {
-    /// The integrand's reads this thread has made (`reads`).
-    static READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// **How many times this thread has read a face's integrand** — `g` at a node of a rule, the
-/// tables' and the closed forms' alike — so a test can hold a measure's cost to its count rather
-/// than to a clock: read it before and after.
-pub fn reads() -> u64 { READS.with(std::cell::Cell::get) }
-
-fn read() { READS.with(|r| r.set(r.get()+1)) }
+/// **A face's integrand read once** — `g` at a node of a rule, the tables' and the closed forms'
+/// alike — counted under the context (`Counts::reads`), so a test can hold a measure's cost to its
+/// count rather than to a clock.
+fn read() { crate::util::context::count(crate::util::context::Count::Reads,1) }
 
 /// The integrand of a face's measure at `uv`: the area's `|S_u × S_v|`, the flux's
 /// `X · (S_u × S_v)`, a field's `F(X) · (S_u × S_v)` or a weighed area's `w(X) |S_u × S_v|`.
@@ -1042,13 +1035,11 @@ impl<'a> Cells<'a> {
     }
     /// The columns of strip `j` over the whole cells `ks` along `v`, in their order: on every core
     /// where they are many (`MANY_CELLS`), each read as one thread reads it, and the integrand's
-    /// reads the workers made counted as this thread's (`reads`).
+    /// reads the workers made counted under the caller's context, which they run under (`read`).
     fn columns(&self,j: usize,ks: std::ops::Range<usize>) -> Vec<f64> {
         let cell = |k: usize| self.column(j,self.vs[k],self.vs[k+1]);
         if ks.len() < MANY_CELLS || crate::util::par::threads() <= 1 { return ks.map(cell).collect() }
-        let read = crate::util::par::indices(ks.len(),|i| { let r = reads(); let c = cell(ks.start+i); (c,reads()-r) });
-        READS.with(|r| r.set(r.get()+read.iter().map(|x| x.1).sum::<u64>()));
-        read.into_iter().map(|x| x.0).collect()
+        crate::util::par::indices(ks.len(),|i| cell(ks.start+i))
     }
     /// `H_j(v)`, from the `v` knot its table was started at: the whole cells between, each read once,
     /// and the cell holding `v` by its part `above` `v` or below it, the face's side.

@@ -27,6 +27,8 @@ fn table(path: &str) -> Vec<(String,Reference)> {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let (mut reference,mut measure,mut faces,mut refused_only,mut files) = (None,true,false,false,Vec::new());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {

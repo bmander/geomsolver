@@ -418,13 +418,26 @@ impl Source {
 /// `frame` then the turn's turned by the pose's angle, where the face at that pose of the turn
 /// touches the meridian's surface of revolution (`ssi`'s `own_contact`).
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub struct Turned { pub frame: Frame,pub source: Source,pub span: [f64;2],pub posed: bool }
+pub struct Turned {
+    pub frame: Frame,pub source: Source,pub span: [f64;2],pub posed: bool,
+    /// **Its size**: the diagonal of its box over its span, read as it is made (`of`) and kept in
+    /// it, what `geom`'s `curve_size` reads (#1082). A function of the rest: no part of what it is.
+    size: f64,
+}
 
 impl Turned {
+    /// **The curve of its numbers**: read from `source` in `frame` over `span`, `posed` or not.
+    pub fn of(frame: Frame,source: Source,span: [f64;2],posed: bool) -> Turned {
+        let mut t = Turned {frame,source,span,posed,size:0.};
+        t.size = crate::geom::diagonal(t.bounds([span[0].min(span[1]),span[0].max(span[1])]));
+        t
+    }
+    /// Its size (`size`).
+    pub(crate) fn size(&self) -> f64 { self.size }
     /// The meridian of `contact` turned about `frame`'s axis, over `span`.
-    pub fn meridian(frame: Frame,contact: Contact,span: [f64;2]) -> Turned { Turned {frame,source:Source::Contact(contact),span,posed:false} }
+    pub fn meridian(frame: Frame,contact: Contact,span: [f64;2]) -> Turned { Turned::of(frame,Source::Contact(contact),span,false) }
     /// The meridian of the sharp circle `rim` turned about `frame`'s axis, over the angles `span`.
-    pub fn rim(frame: Frame,rim: Rim,span: [f64;2]) -> Turned { Turned {frame,source:Source::Rim(rim),span,posed:false} }
+    pub fn rim(frame: Frame,rim: Rim,span: [f64;2]) -> Turned { Turned::of(frame,Source::Rim(rim),span,false) }
     /// The plane it lies in, where it is a plane's cut (`Section`): its unit normal and offset, in
     /// the world.
     pub(crate) fn plane(&self) -> Option<(V,f64)> {
@@ -462,8 +475,8 @@ impl Turned {
     /// before. A posed contact is reflected nowhere yet: none where `m` is improper.
     pub(crate) fn moved(&self,m: &Rigid) -> Option<Turned> {
         let f = self.frame.moved(m);
-        if f.right() { return Some(Turned {frame:f,..*self}) }
-        (!self.posed).then(|| Turned {frame:f.rehanded(true).0,..*self})
+        if f.right() { return Some(Turned::of(f,self.source,self.span,self.posed)) }
+        (!self.posed).then(|| Turned::of(f.rehanded(true).0,self.source,self.span,self.posed))
     }
 }
 

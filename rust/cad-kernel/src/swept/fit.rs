@@ -93,6 +93,7 @@ pub(crate) fn fitted<C: Chart>(run: &[impl std::fmt::Debug],chart: &C,tol: f64) 
         for r in 1..run.len() {
             let rail = nets[r-1].poles.last().expect("a row of poles").clone();
             nets[r].poles[0] = rail;
+            nets[r].forget();
         }
         return Ok(nets)
     }

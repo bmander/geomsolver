@@ -9,6 +9,7 @@ use super::geom::{through_span,tolerance,tolerance_over,widen,Rigid,V,EMPTY};
 use super::topo::{Brep,EdgeId,FaceOrigin};
 use super::{KernelError,Kind};
 use std::collections::BTreeMap;
+use crate::tolerant::Tol;
 
 /// A node built, or why not.
 type Built = Result<Brep,KernelError>;
@@ -345,7 +346,7 @@ fn glued_node(pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<
         }
         if left.len() == before { return Err(KernelError::failed("recipe: a glued piece shares no face with the rest")) }
     }
-    let solid = super::boolean::planes_joined(&solid,tol)?.compacted();
+    let solid = super::boolean::planes_joined(&solid,Tol::new(tol))?.compacted();
     solid.check(tol)?;
     Ok(solid)
 }
@@ -954,9 +955,7 @@ pub fn region_profile(
         Seg::Arc {c,r,a0,sweep} => ProfileEdge::Arc {frame:Frame::new(at(c),normal,seam),r,
             span:Some(if sweep > 0. { [a0,a0+sweep] } else { [a0+sweep,a0] })},
         // a conic's arc is the rational quadratic B-spline over the same three points, exactly
-        Seg::Conic {a,m,b,w} => ProfileEdge::Spline(std::sync::Arc::new(super::nurbs::BSpline {degree:2,
-            knots:vec![0.,0.,0.,1.,1.,1.],poles:vec![at(a),at(m),at(b)],
-            weights:(w != 1.).then(|| vec![1.,w,1.]),periodic:false})),
+        Seg::Conic {a,m,b,w} => ProfileEdge::Spline(std::sync::Arc::new(super::nurbs::BSpline::of(2,vec![0.,0.,0.,1.,1.,1.],vec![at(a),at(m),at(b)],(w != 1.).then(|| vec![1.,w,1.]),false))),
     }).collect()).collect();
     Profile {origin,normal,loops,names}
 }

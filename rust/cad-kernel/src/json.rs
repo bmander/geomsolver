@@ -55,8 +55,7 @@ fn surface(j: &Json) -> Result<(Surface,bool),KernelError> {
     if kind == "bspline" {
         let poles: Vec<Vec<V>> = field(j,"poles")?.arr().iter().map(|row| row.arr().iter().map(vec3).collect()).collect();
         let weights = j.get("weights").map(|w| w.arr().iter().map(reals).collect());
-        let net = Net {du:field(j,"du")?.as_f64() as usize,dv:field(j,"dv")?.as_f64() as usize,
-            uknots:reals(field(j,"uknots")?),vknots:reals(field(j,"vknots")?),poles,weights};
+        let net = Net::of(field(j,"du")?.as_f64() as usize,field(j,"dv")?.as_f64() as usize,reals(field(j,"uknots")?),reals(field(j,"vknots")?),poles,weights);
         net.check().map_err(|m| m.saying(|m| format!("brep json: {m}")))?;
         return Ok((Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),false))
     }

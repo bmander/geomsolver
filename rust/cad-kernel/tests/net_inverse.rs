@@ -110,8 +110,7 @@ fn a_points_foot_near_a_hint_does_not_depend_on_what_was_asked_before() {
     // a U turn in `v` (x out to 2 and back at a height of 2e-4), carried along `y` in `u`
     let h = 2e-4;
     let row = |y: f64| vec![[0., y, 0.], [2., y, 0.], [2.5, y, 0.5 * h], [2., y, h], [0., y, h]];
-    let n = Arc::new(Net {du: 1, dv: 2, uknots: vec![0., 0., 1., 1.], vknots: vec![0., 0., 0., 0.4, 0.6, 1., 1., 1.],
-        poles: vec![row(0.), row(1.)], weights: None});
+    let n = Arc::new(Net::of(1,2,vec![0., 0., 1., 1.],vec![0., 0., 0., 0.4, 0.6, 1., 1., 1.],vec![row(0.), row(1.)],None));
     n.check().unwrap();
     let s = Surface::BSpline(Frame::WORLD, n.clone());
     // the point on the lower layer, the hint above it on the upper

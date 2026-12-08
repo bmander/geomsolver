@@ -97,7 +97,7 @@ fn turned(m: &BSpline) -> Net {
     let (cw,mw) = (c.weights.as_ref().unwrap(),m.weights.as_ref().unwrap());
     let poles = c.poles.iter().map(|q| m.poles.iter().map(|p| [q[0]*p[0],q[1]*p[0],p[2]]).collect()).collect();
     let weights = cw.iter().map(|&a| mw.iter().map(|&b| a*b).collect()).collect();
-    Net {du:2,dv:2,uknots:c.knots.clone(),vknots:m.knots.clone(),poles,weights:Some(weights)}
+    Net::of(2,2,c.knots.clone(),m.knots.clone(),poles,Some(weights))
 }
 /// The sphere of radius `r` about the origin: its meridian a half-circle from the south pole up.
 fn sphere(r: f64) -> Net { turned(&arc(&Frame::new([0.;3],[0.,-1.,0.],[1.,0.,0.]),r,[-FRAC_PI_2,FRAC_PI_2])) }

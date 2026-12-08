@@ -157,7 +157,7 @@ impl Meridian {
                 let frame = Frame {o:at(c[0],c[1]),x:g.x,y:g.z,z:cross(g.x,g.z)};
                 ProfileEdge::Arc {frame,r,span:Some(span)}
             }
-            Meridian::Turned(tu) => ProfileEdge::Exact(Curve::Turned(Arc::new(Turned {span,..tu}))),
+            Meridian::Turned(tu) => ProfileEdge::Exact(Curve::Turned(Arc::new(Turned::of(tu.frame,tu.source,span,tu.posed)))),
         })
     }
 }

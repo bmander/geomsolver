@@ -33,8 +33,7 @@ fn polygon(pts: &[V]) -> Profile {
 /// The Bézier patch of degree `xs.len() − 1` both ways on the grid `xs` by `ys` at height `z`.
 fn flat(xs: &[f64],ys: &[f64],z: f64) -> Net {
     let clamped = |n: usize| [vec![0.;n],vec![1.;n]].concat();
-    Net {du:xs.len()-1,dv:ys.len()-1,uknots:clamped(xs.len()),vknots:clamped(ys.len()),
-        poles:xs.iter().map(|&x| ys.iter().map(|&y| [x,y,z]).collect()).collect(),weights:None}
+    Net::of(xs.len()-1,ys.len()-1,clamped(xs.len()),clamped(ys.len()),xs.iter().map(|&x| ys.iter().map(|&y| [x,y,z]).collect()).collect(),None)
 }
 
 /// A rational quadratic net of a quarter turn about z by a quarter turn of the meridian `(ρ, z)`
@@ -42,9 +41,7 @@ fn flat(xs: &[f64],ys: &[f64],z: f64) -> Net {
 fn turned(meridian: [[f64;2];3],c: V,r: f64) -> Net {
     let round = [[1.,0.],[1.,1.],[0.,1.]];
     let w = [1.,FRAC_1_SQRT_2,1.];
-    Net {du:2,dv:2,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],
-        poles:(0..3).map(|i| (0..3).map(|j| [c[0]+r*round[i][0]*meridian[j][0],c[1]+r*round[i][1]*meridian[j][0],c[2]+r*meridian[j][1]]).collect()).collect(),
-        weights:Some((0..3).map(|i| (0..3).map(|j| w[i]*if meridian[j] == [1.,1.] { FRAC_1_SQRT_2 } else { 1. }).collect()).collect())}
+    Net::of(2,2,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,0.,1.,1.,1.],(0..3).map(|i| (0..3).map(|j| [c[0]+r*round[i][0]*meridian[j][0],c[1]+r*round[i][1]*meridian[j][0],c[2]+r*meridian[j][1]]).collect()).collect(),Some((0..3).map(|i| (0..3).map(|j| w[i]*if meridian[j] == [1.,1.] { FRAC_1_SQRT_2 } else { 1. }).collect()).collect()))
 }
 
 fn sheet_of(n: Net) -> Surface { Surface::BSpline(Frame::about([0.;3],[0.,0.,1.]),Arc::new(n)) }
@@ -81,7 +78,7 @@ fn a_net_on_a_cylinder_or_a_ball_is_that_surface() {
 fn a_line_screwed_about_a_cylinders_axis_at_its_radius_is_the_cylinder() {
     let axis = Frame::about([0.;3],[0.,0.,1.]);
     let carry = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:3.*TAU,advance:3.};
-    let crest = |p: V,d: V| Surface::Blend(axis,Arc::new(Blend {a:Curve::Line {p,d},ta:[0.,0.2],b:Curve::Line {p,d},tb:[0.,0.2],carry,closed:false}));
+    let crest = |p: V,d: V| Surface::Blend(axis,Arc::new(Blend::of(Curve::Line {p,d},[0.,0.2],Curve::Line {p,d},[0.,0.2],carry,false)));
     let cylinder = Surface::Cylinder(axis,4.);
     assert!(same(&cylinder,&crest([4.,0.,1.],[0.,0.,1.]),TOL));
     // two crests on one cylinder, started a quarter turn apart, are one with each other
@@ -89,8 +86,7 @@ fn a_line_screwed_about_a_cylinders_axis_at_its_radius_is_the_cylinder() {
     assert!(!same(&cylinder,&crest([4.+5.*TOL,0.,1.],[0.,0.,1.]),TOL));
     assert!(!same(&cylinder,&crest([4.,0.,1.],[1e-6,0.,1.]),TOL));
     let off = Carry::Screw {center:[1e-3,0.,0.],axis:[0.,0.,1.],angle:TAU,advance:1.};
-    let skew = Surface::Blend(axis,Arc::new(Blend {a:Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},ta:[0.,0.2],
-        b:Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},tb:[0.,0.2],carry:off,closed:false}));
+    let skew = Surface::Blend(axis,Arc::new(Blend::of(Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},[0.,0.2],Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},[0.,0.2],off,false)));
     assert!(!same(&cylinder,&skew,TOL));
 }
 
@@ -130,8 +126,7 @@ fn a_drum_in_a_spline_sleeve() {
     let h = FRAC_1_SQRT_2;
     let bore = [[0.,5.],[-5.,5.],[-5.,0.],[-5.,-5.],[0.,-5.],[5.,-5.],[5.,0.],[5.,5.],[0.,5.]];
     let w = [1.,h,1.,h,1.,h,1.,h,1.];
-    let net = Net {du:2,dv:1,uknots:vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vknots:vec![0.,0.,1.,1.],
-        poles:bore.iter().map(|&[x,y]| vec![[x,y,2.],[x,y,8.]]).collect(),weights:Some(w.iter().map(|&x| vec![x,x]).collect())};
+    let net = Net::of(2,1,vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vec![0.,0.,1.,1.],bore.iter().map(|&[x,y]| vec![[x,y,2.],[x,y,8.]]).collect(),Some(w.iter().map(|&x| vec![x,x]).collect()));
     let names = vec!["bore".to_string(),"bore".to_string()];
     let inner = grid_sheet(&net,&[0.,0.5,1.],&[0.,1.],&names,[true,false]).unwrap();
     let up = [0.,0.,1.];

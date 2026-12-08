@@ -139,8 +139,7 @@ pub(crate) fn thickened_dish(a: f64,h: f64) -> Brep {
     use gcs_core::brep::nurbs::Net;
     let z = a*a/8.;
     let xs = [(-a,z),(0.,-z),(a,z)];
-    let net = Net {du:2,dv:2,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],weights:None,
-        poles:xs.iter().map(|&(x,zx)| xs.iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect()};
+    let net = Net::of(2,2,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,0.,1.,1.,1.],xs.iter().map(|&(x,zx)| xs.iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect(),None);
     let dish = gcs_core::brep::build::sheet(net).unwrap();
     thickened(&dish,toward_focus(&dish,h),Join::Round).unwrap()
 }

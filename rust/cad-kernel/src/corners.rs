@@ -76,9 +76,14 @@ pub(crate) fn ball(s: &Seg, n: &Seg, side: f64, r: f64) -> Result<Cut,KernelErro
     let (ts, tn) = (unit(s.tangent(1.0)), unit(n.tangent(0.0)));
     let off = |c: Carrier, t: P| c.offset(t, x, side * r).ok_or_else(|| KernelError::failed("a face too curved for the ball"));
     let (cs, cn) = (off(Carrier::of(s), ts)?, off(Carrier::of(n), tn)?);
-    let centre = cs.meet(cn).into_iter().min_by(|a, b| dist(*a, x).total_cmp(&dist(*b, x)))
+    // of the offsets' crossings, those whose feet land on the two steps first, then the nearest
+    // the corner (at a cusp the two stand alike from it, one either way along it)
+    let (on_s, on_n) = (Carrier::of(s), Carrier::of(n));
+    let lands = |c: P| (0.0..=1.0).contains(&s.param(on_s.foot(c))) && (0.0..=1.0).contains(&n.param(on_n.foot(c)));
+    let centre = cs.meet(cn).into_iter()
+        .min_by(|a, b| lands(*b).cmp(&lands(*a)).then(dist(*a, x).total_cmp(&dist(*b, x))))
         .ok_or_else(|| KernelError::failed("the faces' offsets do not meet"))?;
-    let (fs, fn_) = (Carrier::of(s).foot(centre), Carrier::of(n).foot(centre));
+    let (fs, fn_) = (on_s.foot(centre), on_n.foot(centre));
     Ok((s.param(fs), n.param(fn_), arc_between(centre, r, fs, fn_, side)))
 }
 
@@ -240,7 +245,8 @@ pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
             if turn.abs() <= 1e-12 && dot(ts, tn) > 0.0 {
                 continue;
             }
-            let (t_s, t_n, seg) = cut(s, n, turn.signum())?;
+            let side = if turn.abs() > 1e-12 { turn.signum() } else { cusp_side(&s.seg, &n.seg)? };
+            let (t_s, t_n, seg) = cut(s, n, side)?;
             if !(0.0..=1.0).contains(&t_s) || !(0.0..=1.0).contains(&t_n) {
                 return Err(KernelError::failed(format!("the cut between faces {} and {} does not fit on them",
                     s.tag, n.tag)));
@@ -263,6 +269,22 @@ pub fn corners(region: &Region, a: &[u32], b: &[u32], tag: u32,
         loops.push(walk);
     }
     Ok(Region { loops })
+}
+
+/// **The way a cusp turns** (brep-bench's chamfer/half-round-groove-knife-edges, a wall going on
+/// tangent into a groove as wide as the block): where `s` arrives and `n` leaves back along it, the
+/// steps' tangents opposed, the corner turns a half turn to the side `n` bends away to from `s`.
+/// Each step's curvature along its travel, a line's nothing and an arc's `±1 / r` by its sweep, is
+/// `κ_s` arriving and `κ_n` leaving back, so `n` stands off `s` to the left by `−(κ_s + κ_n) d² / 2`
+/// a distance `d` back from the corner: the left (+1) where that sum is below nothing. A cusp whose
+/// steps bend alike is a step folded back on itself, refused.
+fn cusp_side(s: &Seg, n: &Seg) -> Result<f64,KernelError> {
+    let bend = |q: &Seg| match *q { Seg::Arc { r, sweep, .. } => sweep.signum() / r, _ => 0.0 };
+    let (ks, kn) = (bend(s), bend(n));
+    if (ks + kn).abs() <= 1e-12 * ks.abs().max(kn.abs()) {
+        return Err(KernelError::failed("two faces meet in a cusp bending alike: the boundary folds back on itself"));
+    }
+    Ok(-(ks + kn).signum())
 }
 
 /// `A round(r) B`: every corner between faces `a` and `b` rounded by the ball of radius `r`, filled

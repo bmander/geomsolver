@@ -164,8 +164,7 @@ fn domed() -> Brep {
     const H: [[f64;4];4] = [[4.,6.,7.,5.],[6.,14.,12.,7.],[5.,13.,16.,8.],[3.,6.,8.,6.]];
     let clamped = |d: usize| [vec![0.;d+1],vec![1.;d+1]].concat();
     let x = |i: usize| 20.*i as f64/3.;
-    let net = |du: usize,rows: &dyn Fn(usize) -> [V;4]| Net {du,dv:3,uknots:clamped(du),vknots:clamped(3),weights:None,
-        poles:(0..=du).map(|k| rows(k).to_vec()).collect()};
+    let net = |du: usize,rows: &dyn Fn(usize) -> [V;4]| Net::of(du,3,clamped(du),clamped(3),(0..=du).map(|k| rows(k).to_vec()).collect(),None);
     let floor = |y: f64| move |i: usize| [x(i),y,0.];
     let edge = |j: usize| move |i: usize| [x(i),20.*j as f64/3.,H[i][j]];
     let row = |f: &dyn Fn(usize) -> V| -> [V;4] { std::array::from_fn(f) };

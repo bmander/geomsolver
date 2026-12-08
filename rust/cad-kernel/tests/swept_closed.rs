@@ -257,8 +257,7 @@ fn a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot() {
     let (s,c) = 0.5f64.sin_cos();
     let line = Curve::Line {p:[8.*s-58.*c,-8.*c-58.*s,-5.],d:[c,s,0.]};
     let turns = 30.;
-    let sheet = Blend {a:line.clone(),ta:[0.,116.],b:line,tb:[0.,116.],closed:false,
-        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:turns*std::f64::consts::TAU,advance:turns}};
+    let sheet = Blend::of(line.clone(),[0.,116.],line,[0.,116.],Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:turns*std::f64::consts::TAU,advance:turns},false);
     let mut rng = cad_kernel::util::rng::Rng::new(1004);
     for i in 0..20000 {
         let u = rng.uniform(0.,1.);
@@ -1358,7 +1357,7 @@ fn a_straight_edges_sheet_in_closed_form_is_held_to_the_general_search() {
     for (a,b) in edges {
         let line = Curve::Line {p:a,d:unit(cad_kernel::util::space::sub(b,a))};
         let length = cad_kernel::util::space::distance(a,b);
-        let sheet = Surface::Blend(Frame::WORLD,std::sync::Arc::new(Blend {a:line.clone(),ta:[0.,length],b:line,tb:[0.,length],carry,closed:false}));
+        let sheet = Surface::Blend(Frame::WORLD,std::sync::Arc::new(Blend::of(line.clone(),[0.,length],line,[0.,length],carry,false)));
         for _ in 0..40 {
             let (r,th) = (rng.uniform(2.5,5.5),rng.uniform(0.,std::f64::consts::TAU));
             let p = [r*th.cos(),r*th.sin(),rng.uniform(-1.,8.)];

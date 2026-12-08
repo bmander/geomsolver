@@ -48,6 +48,7 @@ impl Profile {
             ProfileEdge::Spline(b) => {
                 let mut b = (**b).clone();
                 b.poles = b.poles.iter().map(|p| m.point(*p)).collect();
+                b.forget();
                 ProfileEdge::Spline(Arc::new(b))
             }
             ProfileEdge::Exact(curve) => ProfileEdge::Exact(curve.moved(m)),
@@ -89,7 +90,7 @@ impl Profile {
                         let (x,y) = (unit(*x_dir),unit(*y_dir));
                         let frame = Frame {o:*origin,x,y,z:unit(cross(x,y))};
                         let terms = terms.iter().map(|&[ar,ai,br,bi,w]| crate::trochoid::Term {a:[ar,ai],b:[br,bi],w}).collect();
-                        ProfileEdge::Exact(Curve::Trochoid(Arc::new(crate::trochoid::Trochoid {frame,terms,span:*span,lift:[0.;2]})))
+                        ProfileEdge::Exact(Curve::Trochoid(Arc::new(crate::trochoid::Trochoid::of(frame,terms,*span,[0.;2]))))
                     }
                 });
             }
@@ -1079,7 +1080,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
     let frame = Frame::new(origin,z,e0);
     let rails: Vec<Vec<EdgeId>> = (0..pieces).map(|j| (0..m).map(|i| {
         let span = [psi[j].min(psi[j+1]),psi[j].max(psi[j+1])];
-        let helix = Trochoid {frame,terms:vec![Term {a:[section[i][0],0.],b:[g,0.],w:1.}],span,lift:[section[i][1],k]};
+        let helix = Trochoid::of(frame,vec![Term {a:[section[i][0],0.],b:[g,0.],w:1.}],span,[section[i][1],k]);
         let ends = if rising { [vertices[j][i],vertices[j+1][i]] } else { [vertices[j+1][i],vertices[j][i]] };
         b.edge(EdgeCurve::Curve(Curve::Trochoid(Arc::new(helix))),span,ends)
     }).collect()).collect();
@@ -1117,8 +1118,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
                 let step = s1-s0;
                 let (lo,hi) = ((slide*step).min(0.),(lengths[i]+slide*step).max(lengths[i]));
                 let line = Curve::Line {p:at(s0,section[i]),d};
-                let blend = Blend {a:line.clone(),ta:[lo,hi],b:line,tb:[lo,hi],
-                    carry:Carry::Screw {center:origin,axis:z,angle:step,advance:rise*step},closed:false};
+                let blend = Blend::of(line.clone(),[lo,hi],line,[lo,hi],Carry::Screw {center:origin,axis:z,angle:step,advance:rise*step},false);
                 let length = lengths[i];
                 (Surface::Blend(Frame::new(at(s0,section[i]),z,radial(s0)),Arc::new(blend)),
                     Box::new(move |c: usize,v: usize| [(c as f64*length+slide*step*v as f64-lo)/(hi-lo),v as f64]))
@@ -1388,8 +1388,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
         };
         let se: Vec<EdgeId> = (0..m).map(|k| curve_edge(&mut b,&sw[k],&pv,k)).collect();
         let ee: Vec<EdgeId> = (0..m).map(|k| curve_edge(&mut b,&ew[k],&qv,k)).collect();
-        let blend = |k: usize| Blend {a:sw[k].curve.clone(),ta:sw[k].t,b:ew[k].curve.moved(&back),tb:ew[k].t,carry,
-            closed:m == 1 && matches!(sw[k].curve,Curve::Circle(..)) && matches!(ew[k].curve,Curve::Circle(..))};
+        let blend = |k: usize| Blend::of(sw[k].curve.clone(),sw[k].t,ew[k].curve.moved(&back),ew[k].t,carry,m == 1 && matches!(sw[k].curve,Curve::Circle(..)) && matches!(ew[k].curve,Curve::Circle(..)));
         // the rails, each where an edge of the start section begins: straight along a line, the
         // blend's own iso-curve turned about an axis
         let rails: Vec<EdgeId> = (0..m).map(|k| -> Result<EdgeId,KernelError> {
@@ -1680,11 +1679,9 @@ pub fn lofted(origin: V,n: V,h: [f64;2],loops: Vec<Vec<crate::nurbs::Net>>) -> R
     let n = unit(n);
     let plane = Frame::about(origin,n);
     let mut b = Brep::editor();
-    let row = |net: &crate::nurbs::Net,i: usize| -> Curve { Curve::BSpline(Arc::new(BSpline {degree:net.dv,knots:net.vknots.clone(),
-        poles:net.poles[i].clone(),weights:None,periodic:false})) };
+    let row = |net: &crate::nurbs::Net,i: usize| -> Curve { Curve::BSpline(Arc::new(BSpline::of(net.dv,net.vknots.clone(),net.poles[i].clone(),None,false))) };
     // (a rational net's column carries its weights: a vault's arc stays the arc its face is)
-    let column = |net: &crate::nurbs::Net,j: usize| -> Curve { Curve::BSpline(Arc::new(BSpline {degree:net.du,knots:net.uknots.clone(),
-        poles:net.poles.iter().map(|r| r[j]).collect(),weights:net.weights.as_ref().map(|w| w.iter().map(|r| r[j]).collect()),periodic:false})) };
+    let column = |net: &crate::nurbs::Net,j: usize| -> Curve { Curve::BSpline(Arc::new(BSpline::of(net.du,net.uknots.clone(),net.poles.iter().map(|r| r[j]).collect(),net.weights.as_ref().map(|w| w.iter().map(|r| r[j]).collect()),false))) };
     let line = |a: [f64;2],z: [f64;2]| Pcurve::Line {a,b:z};
     let (mut bottom_loops,mut top_loops) = (Vec::new(),Vec::new());
     for nets in &loops {

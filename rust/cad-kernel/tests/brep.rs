@@ -298,8 +298,7 @@ fn rational_tube(r: [f64;2],[z0,z1]: [f64;2],start: f64,c: f64) -> cad_kernel::n
     let ring = |r: f64,z: f64| cad_kernel::nurbs::arc(&Frame::new([0.,0.,z],XY,[start.cos(),start.sin(),0.]),r,[0.,TAU]);
     let (low,high) = (ring(r[0],z0),ring(r[1],z1));
     let weights = low.weights.as_ref().unwrap().iter().enumerate().map(|(i,&w)| { let w = w*c.powi(i as i32); vec![w,w] }).collect();
-    cad_kernel::nurbs::Net {du:2,dv:1,uknots:low.knots.iter().map(|k| k/TAU).collect(),vknots:vec![0.,0.,1.,1.],
-        poles:low.poles.iter().zip(&high.poles).map(|(&a,&b)| vec![a,b]).collect(),weights:Some(weights)}
+    cad_kernel::nurbs::Net::of(2,1,low.knots.iter().map(|k| k/TAU).collect(),vec![0.,0.,1.,1.],low.poles.iter().zip(&high.poles).map(|(&a,&b)| vec![a,b]).collect(),Some(weights))
 }
 
 /// **Two stretches of a sheet fitted either side of a cut are sewn along it as one row** (#942 F3,
@@ -1282,7 +1281,7 @@ fn a_net_segmented_is_the_same_surface() {
         let (x,y) = (i as f64,j as f64);
         [x+0.3*(x*y).sin(),y-0.2*x*x,0.1*x*y+(x+2.*y).cos()]
     }).collect()).collect();
-    let net = Net {du:3,dv:2,uknots,vknots,poles,weights:None};
+    let net = Net::of(3,2,uknots,vknots,poles,None);
     for (bu,bv) in [([0.1,0.7],[-0.5,1.2]),([0.,0.4],[0.5,2.]),([0.3,0.45],[-1.,0.2])] {
         let cut = net.segment(bu,bv);
         assert_eq!(cut.domain(),[bu,bv]);
@@ -1336,7 +1335,7 @@ fn a_net_extended_is_its_own_polynomials_carried_on() {
         let (x,y) = (i as f64,j as f64);
         [x+0.3*(x*y).sin(),y-0.2*x*x,0.1*x*y+(x+2.*y).cos()]
     }).collect()).collect();
-    let net = Net {du:3,dv:2,uknots,vknots,poles,weights:None};
+    let net = Net::of(3,2,uknots,vknots,poles,None);
     let agree = |a: &Net,b: &Net,[u0,u1]: [f64;2],[v0,v1]: [f64;2],what: &str| {
         for i in 0..=8 { for j in 0..=8 {
             let (u,v) = (u0+(u1-u0)*i as f64/8.,v0+(v1-v0)*j as f64/8.);
@@ -1362,7 +1361,7 @@ fn a_net_extended_is_its_own_polynomials_carried_on() {
         if k == 0 { agree(&net,&wider,beyond,bv,&what) } else { agree(&net,&wider,bu,beyond,&what) }
     }
     // a rational net is not carried on
-    assert!(Net {weights:Some(vec![vec![1.;5];6]),..net}.extended(0,true,0.1).is_none());
+    assert!(net.with_weights(Some(vec![vec![1.;5];6])).extended(0,true,0.1).is_none());
 }
 
 /// **A sector through the axis patterned is its whole** (`brep::pattern`): a disc's slice a pitch
@@ -1550,9 +1549,7 @@ pub(crate) fn nurbs_ball() -> cad_kernel::topo::Brep {
     let circle_w = [1.,h,1.,h,1.,h,1.,h,1.];
     let meridian = [[0.,-r],[r,-r],[r,0.],[r,r],[0.,r]];
     let meridian_w = [1.,h,1.,h,1.];
-    let net = Net {du:2,dv:2,uknots:vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vknots:vec![0.,0.,0.,0.5,0.5,1.,1.,1.],
-        poles:circle.iter().map(|c| meridian.iter().map(|m| [m[0]*c[0],m[0]*c[1],m[1]]).collect()).collect(),
-        weights:Some(circle_w.iter().map(|wi| meridian_w.iter().map(|wj| wi*wj).collect()).collect())};
+    let net = Net::of(2,2,vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vec![0.,0.,0.,0.5,0.5,1.,1.,1.],circle.iter().map(|c| meridian.iter().map(|m| [m[0]*c[0],m[0]*c[1],m[1]]).collect()).collect(),Some(circle_w.iter().map(|wi| meridian_w.iter().map(|wj| wi*wj).collect()).collect()));
     cad_kernel::build::grid_sheet(&net,&[0.,0.5,1.],&[0.,0.5,1.],&["east".into(),"west".into()],[true,false]).unwrap()
 }
 
@@ -2822,7 +2819,7 @@ fn face_kinds(b: &cad_kernel::topo::Brep) -> Vec<&'static str> {
 
 /// A box from the origin to `hi`, its four sides named (a prism's sides come first, in the walk's
 /// order), as a chamfer reads faces of one name as pieces of one face.
-fn named_box(hi: V) -> cad_kernel::topo::Brep {
+pub(crate) fn named_box(hi: V) -> cad_kernel::topo::Brep {
     let names = ["front","right","back","left"];
     let mut b = block([0.;3],hi);
     b.rename_faces(|i,n| if let Some(&s) = names.get(i.index()) { *n = s.into() });
@@ -3133,7 +3130,7 @@ fn a_cubic_bezier_and_its_quartic_have_the_same_two_derivatives() {
     for [a,b] in [[0.,1.],[-3.,2.],[1e6,1e6+0.125]] {
         for weights in [None,Some(vec![1.,0.4,2.,1.3])] {
             let knots = |degree: usize| [vec![a;degree+1],vec![b;degree+1]].concat();
-            let cubic = BSpline {degree:3,knots:knots(3),poles:poles.to_vec(),weights:weights.clone(),periodic:false};
+            let cubic = BSpline::of(3,knots(3),poles.to_vec(),weights.clone(),false);
             let h: Vec<[f64;4]> = poles.iter().enumerate().map(|(i,p)| {
                 let w = weights.as_ref().map_or(1.,|ws| ws[i]);
                 [p[0]*w,p[1]*w,p[2]*w,w]
@@ -3144,9 +3141,7 @@ fn a_cubic_bezier_and_its_quartic_have_the_same_two_derivatives() {
                     std::array::from_fn(|k| t*h[i-1][k]+(1.-t)*h[i][k])
                 }
             }).collect();
-            let quartic = BSpline {degree:4,knots:knots(4),
-                poles:q.iter().map(|p| [p[0]/p[3],p[1]/p[3],p[2]/p[3]]).collect(),
-                weights:weights.as_ref().map(|_| q.iter().map(|p| p[3]).collect()),periodic:false};
+            let quartic = BSpline::of(4,knots(4),q.iter().map(|p| [p[0]/p[3],p[1]/p[3],p[2]/p[3]]).collect(),weights.as_ref().map(|_| q.iter().map(|p| p[3]).collect()),false);
             // Include the ends, points a rounding away from them, and clamping outside.
             for t in [a-1.,a,a.next_up(),a+(b-a)*0.13,a+(b-a)*0.5,b.next_down(),b,b+1.] {
                 let (p,d,dd) = cubic.d2(t);
@@ -3173,9 +3168,7 @@ fn spline_columns_with_overlapping_boxes_keep_their_meetings() {
     let column = |lo: f64,hi: f64| {
         let x = [0.,0.5,1.];
         let z = [0.,1.5,0.];
-        let patch = |du,dv,poles| sheet(Net {du,dv,
-            uknots:[vec![0.;du+1],vec![1.;du+1]].concat(),
-            vknots:[vec![0.;dv+1],vec![1.;dv+1]].concat(),poles,weights:None}).unwrap();
+        let patch = |du,dv,poles| sheet(Net::of(du,dv,[vec![0.;du+1],vec![1.;du+1]].concat(),[vec![0.;dv+1],vec![1.;dv+1]].concat(),poles,None)).unwrap();
         let mut faces = Vec::new();
         for h in [lo,hi] {
             faces.push(patch(2,1,(0..3).map(|i| vec![[x[i],0.,z[i]+h],[x[i],1.,z[i]+h]]).collect()));
@@ -3238,8 +3231,7 @@ fn spline_columns_with_overlapping_boxes_keep_their_meetings() {
     // `a`'s top sheet is `touching`'s bottom one
     assert!(!separated_nets(&below[1],&nets(&touching)[0],4e-7));
     // the same parabola hung the other way up crosses `a`'s top sheet where 6x(1-x) = 0.7
-    let hung = Net {du:2,dv:1,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],weights:None,
-        poles:[0.,-1.5,0.].iter().enumerate().map(|(i,z)| vec![[0.5*i as f64,0.,z+0.9],[0.5*i as f64,1.,z+0.9]]).collect()};
+    let hung = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],[0.,-1.5,0.].iter().enumerate().map(|(i,z)| vec![[0.5*i as f64,0.,z+0.9],[0.5*i as f64,1.,z+0.9]]).collect(),None);
     assert!(!separated_nets(&below[1],&hung,4e-7) && !separated_nets(&hung,&below[1],4e-7));
 }
 
@@ -3452,10 +3444,10 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
     let mut uknots = vec![0.];
     uknots.extend(ks.iter().copied());
     uknots.push(1.);
-    let net = Net {du:1,dv:1,uknots,vknots:vec![0.,0.,1.,1.],poles:x.iter().map(|&xi| vec![[xi,0.,1.],[xi,1.,1.]]).collect(),weights:None};
+    let net = Net::of(1,1,uknots,vec![0.,0.,1.,1.],x.iter().map(|&xi| vec![[xi,0.,1.],[xi,1.,1.]]).collect(),None);
     net.check().unwrap();
     let surface = cad_kernel::geom::Surface::BSpline(cad_kernel::geom::Frame::WORLD,Arc::new(net));
-    let line = |p: [f64;3],q: [f64;3]| BSpline {degree:1,knots:vec![0.,0.,1.,1.],poles:vec![p,q],weights:None,periodic:false};
+    let line = |p: [f64;3],q: [f64;3]| BSpline::of(1,vec![0.,0.,1.,1.],vec![p,q],None,false);
     let mut ed = Brep::editor();
     let (o,r,t) = (ed.vertex([x[0],0.,1.]),ed.vertex([x[2*n],0.,1.]),ed.vertex([x[2*n],1.,1.]));
     // (each edge with its curve, its ends and its pcurve, `[0, 1]` both)
@@ -3501,7 +3493,7 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
 /// graded (`grade` of 0 uniform, toward 1 crowded at the middle), a net's poles from the polar forms
 /// of `1`, `t` and `t²` at each pole's knots (so a polynomial of degree 2 in each parameter is the
 /// net exactly), and a face of loops of curves in the parameters, each its own edge.
-mod cells {
+pub(crate) mod cells {
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::nurbs::{BSpline,Net};
     use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
@@ -3522,12 +3514,12 @@ mod cells {
     pub fn net(ku: Vec<f64>,kv: Vec<f64>,f: impl Fn(f64,f64,f64,f64) -> [f64;3],w: Option<f64>) -> Net {
         let (nu,nv) = (ku.len()-4,kv.len()-4);
         let poles = (0..nu).map(|i| { let (t,tt) = polar(&ku,i); (0..nv).map(|j| { let (s,ss) = polar(&kv,j); f(t,tt,s,ss) }).collect() }).collect();
-        let net = Net {du:3,dv:3,uknots:ku,vknots:kv,poles,weights:w.map(|w| vec![vec![w;nv];nu])};
+        let net = Net::of(3,3,ku,kv,poles,w.map(|w| vec![vec![w;nv];nu]));
         net.check().unwrap();
         net
     }
     pub fn line(p: [f64;2],q: [f64;2]) -> Curve {
-        Curve::BSpline(Arc::new(BSpline {degree:1,knots:vec![0.,0.,1.,1.],poles:vec![[p[0],p[1],0.],[q[0],q[1],0.]],weights:None,periodic:false}))
+        Curve::BSpline(Arc::new(BSpline::of(1,vec![0.,0.,1.,1.],vec![[p[0],p[1],0.],[q[0],q[1],0.]],None,false)))
     }
     pub fn circle(c: [f64;2],r: f64) -> Curve { Curve::Circle(Frame {o:[c[0],c[1],0.],x:[1.,0.,0.],y:[0.,1.,0.],z:[0.,0.,1.]},r) }
     /// A face of `surface` bounded by `loops`, each a list of curves in its parameters (a circle's
@@ -3552,11 +3544,12 @@ mod cells {
         b.finish()
     }
     pub fn surface(net: Net) -> Surface { Surface::BSpline(Frame::WORLD,Arc::new(net)) }
-    /// The area and the flux of `b`'s face, and the integrand's reads its area took.
+    /// The area and the flux of `b`'s face, and the integrand's reads its area took (counted
+    /// under a context of its own, `Counts::reads`).
     pub fn measured(b: &Brep) -> (f64,f64,u64) {
-        let r = cad_kernel::props::reads();
-        let area = cad_kernel::props::area(b,&b.faces()[0]);
-        let reads = cad_kernel::props::reads()-r;
+        let counted = cad_kernel::Context::new();
+        let area = counted.run(|| cad_kernel::props::area(b,&b.faces()[0]));
+        let reads = counted.counts().reads();
         (area,cad_kernel::props::terms(b,0).iter().flatten().map(|t| t.0+t.1).sum(),reads)
     }
 }
@@ -3614,7 +3607,8 @@ fn a_nets_face_is_read_cell_by_cell() {
 
 /// **A net's area read on every core is one thread's, to the bit** (`props::Cells`): a strip's
 /// whole cells along `v` are read side by side where they are many, each as one thread reads it,
-/// and the integrand's reads the workers made are counted as the caller's (`props::reads`).  The
+/// and the integrand's reads the workers made are counted as the caller's (`Counts::reads`, under
+/// the context they run under).  The
 /// annulus of the paraboloid read here and on a worker of `par::indices` (one thread there,
 /// `par::threads`) gives the same area and flux to the bit, and the same reads; a rational net's
 /// too.  Each node across a column is read off its basis kept from the column's first node along
@@ -3716,7 +3710,7 @@ fn a_creased_net_is_read_cell_by_cell() {
         // (each pole's knots on one side of the crease: its window's sum says which)
         let poles = (0..nu).map(|i| { let (t,tt) = cells::polar(&ku,i); let side = (ku[i+1]+ku[i+2]+ku[i+3]).signum();
             (0..nv).map(|j| [t,cells::polar(&kv,j).0,tt/2.+c*side*t]).collect() }).collect();
-        let net = cad_kernel::nurbs::Net {du:3,dv:3,uknots:ku.clone(),vknots:kv.clone(),poles,weights:w.map(|w| vec![vec![w;nv];nu])};
+        let net = cad_kernel::nurbs::Net::of(3,3,ku.clone(),kv.clone(),poles,w.map(|w| vec![vec![w;nv];nu]));
         net.check().unwrap();
         net
     };
@@ -3758,9 +3752,7 @@ fn a_rational_torus_is_read_cell_by_cell_across_its_seams() {
     let (big,r) = (2.,0.6);
     let w = c.weights.clone().unwrap();
     let n = c.poles.len();
-    let net = Net {du:2,dv:2,uknots:c.knots.clone(),vknots:c.knots.clone(),
-        poles:(0..n).map(|i| (0..n).map(|j| { let x = big+r*c.poles[j][0]; [x*c.poles[i][0],x*c.poles[i][1],r*c.poles[j][1]] }).collect()).collect(),
-        weights:Some((0..n).map(|i| (0..n).map(|j| w[i]*w[j]).collect()).collect())};
+    let net = Net::of(2,2,c.knots.clone(),c.knots.clone(),(0..n).map(|i| (0..n).map(|j| { let x = big+r*c.poles[j][0]; [x*c.poles[i][0],x*c.poles[i][1],r*c.poles[j][1]] }).collect()).collect(),Some((0..n).map(|i| (0..n).map(|j| w[i]*w[j]).collect()).collect()));
     net.check().unwrap();
     let b = cells::face(cells::surface(net),vec![vec![(cells::line([0.,0.],[1.,0.]),false,false),(cells::line([1.,0.],[1.,1.]),false,false),
         (cells::line([1.,1.],[0.,1.]),false,false),(cells::line([0.,1.],[0.,0.]),false,false)]]);
@@ -3936,7 +3928,7 @@ fn a_large_sheets_feet_are_its_nearest_points_warm_or_cold() {
     knots.extend([1.;4]);
     let at = |x: f64,y: f64| -> V { [x,y,0.05*(3.*x).sin()*(2.*y).cos()] };
     let poles: Vec<Vec<V>> = (0..n).map(|i| (0..n).map(|j| at(4.*i as f64/(n-1) as f64,3.*j as f64/(n-1) as f64)).collect()).collect();
-    let net = Net {du:3,dv:3,uknots:knots.clone(),vknots:knots,poles,weights:None};
+    let net = Net::of(3,3,knots.clone(),knots,poles,None);
     net.check().unwrap();
     let s = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net));
     let mut probes: Vec<V> = (0..40).map(|k| { let t = k as f64/39.; let q = s.point([0.1+0.8*t,0.2+0.6*t]); [q[0],q[1],q[2]+1e-9] }).collect();
@@ -3979,7 +3971,7 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
     let n = 200;
     let knots = |a: f64,z: f64| { let mut k = vec![a]; k.extend((0..=n).map(|i| a+(z-a)*i as f64/n as f64)); k.push(z); k };
     let poles: Vec<Vec<V>> = (0..=n).map(|i| (0..=n).map(|j| frame.at([u0+(u1-u0)*i as f64/n as f64,v0+(v1-v0)*j as f64/n as f64,0.])).collect()).collect();
-    let net = Net {du:1,dv:1,uknots:knots(u0,u1),vknots:knots(v0,v1),poles,weights:None};
+    let net = Net::of(1,1,knots(u0,u1),knots(v0,v1),poles,None);
     net.check().unwrap();
     let mut top_face = b.faces()[top].clone();
     top_face.surface = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net));

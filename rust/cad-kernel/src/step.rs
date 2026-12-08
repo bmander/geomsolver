@@ -222,6 +222,7 @@ fn fitted_stretches(c: &Curve,[t0,t1]: [f64;2]) -> Option<(super::nurbs::BSpline
         let (mut fit,err) = super::nurbs::fit_curve(&|f| c.point(a+(z-a)*f),3,4,FIT)?;
         most = most.max(err);
         for k in &mut fit.knots { *k = a+(z-a)**k; }
+        fit.forget();
         joined = Some(match joined {
             None => fit,
             Some(mut all) => {
@@ -230,6 +231,7 @@ fn fitted_stretches(c: &Curve,[t0,t1]: [f64;2]) -> Option<(super::nurbs::BSpline
                 all.knots.pop();
                 all.knots.extend_from_slice(&fit.knots[p+1..]);
                 all.poles.extend_from_slice(&fit.poles[1..]);
+                all.forget();
                 all
             }
         });

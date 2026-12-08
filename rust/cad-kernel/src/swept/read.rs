@@ -731,7 +731,7 @@ pub(crate) struct Boundary {
 
 impl std::fmt::Debug for Boundary {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f,"Boundary {{ faces: {},scale: {},tol: {} }}",self.located.b.faces().len(),self.scale,self.located.tol)
+        write!(f,"Boundary {{ faces: {},scale: {},tol: {} }}",self.located.b.faces().len(),self.scale,self.located.tol.length())
     }
 }
 
@@ -762,7 +762,7 @@ impl Boundary {
             // (at a pole or an apex none, where the point's place says)
             Some(Foot::Face(fi,uv)) => {
                 let foot = b.faces()[fi].surface.point(uv);
-                if self.poles.iter().any(|&v| distance(foot,v) <= l.tol) { None } else { outward(fi,uv).map(|n| dot(sub(q,foot),n)) }
+                if self.poles.iter().any(|&v| distance(foot,v) <= l.tol.length()) { None } else { outward(fi,uv).map(|n| dot(sub(q,foot),n)) }
             }
             // beside an edge's inside, the side of the sum of its faces' normals there (its
             // pseudo-normal); beside its end, a corner's, the side of the corner's
@@ -863,7 +863,7 @@ impl Material for Boundary {
         // stands
         let inside = match side {
             Some(s) => s < 0.,
-            None if !(d > 1e-3*self.located.tol) => return d/self.scale,
+            None if !(d > 1e-3*self.located.tol.length()) => return d/self.scale,
             None => self.located.solid_place(q) == Place::In,
         };
         if inside { -d/self.scale } else { d/self.scale }

@@ -71,6 +71,7 @@ use crate::trajectory::{Trajectory,Twist};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
 use std::sync::Arc;
+use crate::tolerant::Tol;
 
 type V = [f64;3];
 
@@ -131,7 +132,7 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
         let reach = crate::tolerant::on_meeting(tol,sine);
         let on = traced.iter().any(|c| distance(c.point(c.inverse(p)),p) <= reach);
         if on { continue }
-        match crate::meeting::through(sa,da,sb,db,&[p],lo,hi,tol) {
+        match crate::meeting::through(sa,da,sb,db,&[p],lo,hi,Tol::new(tol)) {
             Ok(t) => traced.extend(t),
             Err(e) => if crate::debug() { eprintln!("general: beside rails, the meeting through {p:?} refused: {e}") },
         }
@@ -797,6 +798,7 @@ fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn F
                 let mut b = if span < 0.5*(hi-lo) { b.with_knot(if high { hi-span } else { lo+span }) } else { b };
                 let n = b.poles.len();
                 b.poles[if high { n-1 } else { 0 }] = q;
+                b.forget();
                 Some(Curve::BSpline(Arc::new(b)))
             }
             Curve::Traced(t) => {

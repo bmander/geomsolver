@@ -79,7 +79,12 @@ impl Contact {
 /// origin square to the slide (`contour`: the cylinder's section, `Surface::Extrusion` of it). Its
 /// point, box, inverse and speed are read off its jets (`turned::Exact`).
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub struct Slid { pub frame: Frame,pub contact: Contact,pub span: [f64;2],pub contour: bool }
+pub struct Slid {
+    pub frame: Frame,pub contact: Contact,pub span: [f64;2],pub contour: bool,
+    /// **Its size**: the diagonal of its box over its span, read as it is made (`of`) and kept in
+    /// it, what `geom`'s `curve_size` reads (#1082). A function of the rest: no part of what it is.
+    size: f64,
+}
 
 impl Exact for Slid {
     fn frame(&self) -> &Frame { &self.frame }
@@ -103,6 +108,15 @@ fn unproved(held: &dyn Fn(Iv) -> bool,span: [f64;2]) -> Option<f64> {
 }
 
 impl Slid {
+    /// **The curve of its numbers**: the `contact` read in `frame` over `span`, or its apparent
+    /// contour.
+    pub fn of(frame: Frame,contact: Contact,span: [f64;2],contour: bool) -> Slid {
+        let mut s = Slid {frame,contact,span,contour,size:0.};
+        s.size = crate::geom::diagonal(s.bounds([span[0].min(span[1]),span[0].max(span[1])]));
+        s
+    }
+    /// Its size (`size`).
+    pub(crate) fn size(&self) -> f64 { self.size }
     /// The slide's unit direction, in space.
     pub fn slide(&self) -> V { self.frame.dir(self.contact.d) }
     /// **Where its contour folds** (the fold locus, docs/swept-solid-design.md step 6): the first
@@ -124,11 +138,11 @@ impl Slid {
     }
     /// The same curve carried by `m`, rigid or a reflection: its frame carried (a frame carried by
     /// a reflection is left-handed, and its points, read off it, the reflection's).
-    pub(crate) fn moved(&self,m: &Rigid) -> Slid { Slid {frame:self.frame.moved(m),..*self} }
+    pub(crate) fn moved(&self,m: &Rigid) -> Slid { Slid::of(self.frame.moved(m),self.contact,self.span,self.contour) }
     /// The same curve standing about `centre` (on the cylinder's line through the frame's origin
     /// along the slide), read as its contour or as its contact (`contour`): the contour carried
     /// along the slide, or the contact where the torus about `centre` touches the contour's cylinder.
-    pub fn at(&self,centre: V,contour: bool) -> Slid { Slid {frame:Frame {o:centre,..self.frame},contour,..*self} }
+    pub fn at(&self,centre: V,contour: bool) -> Slid { Slid::of(Frame {o:centre,..self.frame},self.contact,self.span,contour) }
 }
 
 /// **The two halves of a torus's contact under a slide, on one side** (`side`), as curves: the torus
@@ -138,6 +152,6 @@ impl Slid {
 pub fn halves(frame: Frame,big: f64,small: f64,d: V,side: f64,contour: bool) -> [Slid;2] {
     [1.,-1.].map(|k| {
         let f = Frame {x:scale(frame.x,k),y:scale(frame.y,k),..frame};
-        Slid {frame:f,contact:Contact {big,small,d:f.dir_local(d),side},span:[-1.,1.],contour}
+        Slid::of(f,Contact {big,small,d:f.dir_local(d),side},[-1.,1.],contour)
     })
 }

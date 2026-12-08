@@ -7,6 +7,7 @@ const cad_kernel::Frame::WORLD: Frame
 const cad_kernel::Interval::ONE: Self
 const cad_kernel::Interval::ZERO: Self
 const cad_kernel::NODES: [f64; 6]
+const cad_kernel::Say::ALL: [Say; 13]
 const fn cad_kernel::EdgeId::index(self) -> usize
 const fn cad_kernel::EdgeId::raw(self) -> u32
 const fn cad_kernel::FaceId::index(self) -> usize
@@ -14,6 +15,8 @@ const fn cad_kernel::FaceId::raw(self) -> u32
 const fn cad_kernel::FaceOrigin::empty() -> FaceOrigin
 const fn cad_kernel::ShellId::index(self) -> usize
 const fn cad_kernel::ShellId::raw(self) -> u32
+const fn cad_kernel::Tol::length(self) -> f64
+const fn cad_kernel::Tol::new(length: f64) -> Tol
 const fn cad_kernel::VertexId::index(self) -> usize
 const fn cad_kernel::VertexId::raw(self) -> u32
 enum cad_kernel::About
@@ -31,6 +34,7 @@ enum cad_kernel::Pcurve
 enum cad_kernel::Place
 enum cad_kernel::ProfileEdge
 enum cad_kernel::Run
+enum cad_kernel::Say
 enum cad_kernel::Side
 enum cad_kernel::Surface
 enum cad_kernel::Trajectory
@@ -47,6 +51,7 @@ enum cad_kernel::sweeps::Why
 field cad_kernel::Affine.m: [[f64; 3]; 3]
 field cad_kernel::Affine.t: V
 field cad_kernel::Along.. (private fields)
+field cad_kernel::BSpline.. (private fields)
 field cad_kernel::BSpline.degree: usize
 field cad_kernel::BSpline.knots: Vec<f64>
 field cad_kernel::BSpline.periodic: bool
@@ -56,6 +61,8 @@ field cad_kernel::Brep.. (private fields)
 field cad_kernel::Coedge.edge: EdgeId
 field cad_kernel::Coedge.pcurve: Pcurve
 field cad_kernel::Coedge.reversed: bool
+field cad_kernel::Context.. (private fields)
+field cad_kernel::Counts.. (private fields)
 field cad_kernel::Edge.. (private fields)
 field cad_kernel::Edge.curve: EdgeCurve
 field cad_kernel::Edge.t: [f64; 2]
@@ -89,7 +96,7 @@ field cad_kernel::KernelError.witness: Option<Witness>
 field cad_kernel::Known.. (private fields)
 field cad_kernel::Located.. (private fields)
 field cad_kernel::Located.b: Cow<'a, Brep>
-field cad_kernel::Located.tol: f64
+field cad_kernel::Located.tol: Tol
 field cad_kernel::Lump.outer: ShellId
 field cad_kernel::Lump.voids: Vec<ShellId>
 field cad_kernel::Mesh.of: Vec<u32>
@@ -98,6 +105,7 @@ field cad_kernel::Mesh.sag: f64
 field cad_kernel::Mesh.tris: Vec<[u32; 3]>
 field cad_kernel::Mesh.turned: usize
 field cad_kernel::Motion.. (private fields)
+field cad_kernel::Net.. (private fields)
 field cad_kernel::Net.du: usize
 field cad_kernel::Net.dv: usize
 field cad_kernel::Net.poles: Vec<Vec<V>>
@@ -197,9 +205,11 @@ fn cad_kernel::BSpline::d2(&self, t: f64) -> (V, V, V)
 fn cad_kernel::BSpline::derivative_bounds(&self) -> Option<[f64; 2]>
 fn cad_kernel::BSpline::domain(&self) -> [f64; 2]
 fn cad_kernel::BSpline::elevated(&self, by: usize) -> Result<BSpline, KernelError>
+fn cad_kernel::BSpline::forget(&mut self)
 fn cad_kernel::BSpline::is_rational(&self) -> bool
 fn cad_kernel::BSpline::looped(&self) -> Option<BSpline>
 fn cad_kernel::BSpline::new(degree: usize, knots: Vec<f64>, poles: Vec<V>) -> Result<BSpline, KernelError>
+fn cad_kernel::BSpline::of(degree: usize, knots: Vec<f64>, poles: Vec<V>, weights: Option<Vec<f64>>, periodic: bool) -> BSpline
 fn cad_kernel::BSpline::point(&self, t: f64) -> V
 fn cad_kernel::BSpline::rational(degree: usize, knots: Vec<f64>, poles: Vec<V>, weights: Vec<f64>) -> Result<BSpline, KernelError>
 fn cad_kernel::BSpline::reversed(&self) -> BSpline
@@ -207,6 +217,10 @@ fn cad_kernel::BSpline::segment(&self, [a, b]: [f64; 2]) -> BSpline
 fn cad_kernel::BSpline::unrolled(&self, [a, b]: [f64; 2]) -> BSpline
 fn cad_kernel::BSpline::width(&self) -> f64
 fn cad_kernel::BSpline::with_knot(&self, t: f64) -> BSpline
+fn cad_kernel::BSpline::with_knots(self, knots: Vec<f64>) -> BSpline
+fn cad_kernel::BSpline::with_periodic(self, periodic: bool) -> BSpline
+fn cad_kernel::BSpline::with_poles(self, poles: Vec<V>) -> BSpline
+fn cad_kernel::BSpline::with_weights(self, weights: Option<Vec<f64>>) -> BSpline
 fn cad_kernel::Brep::bounds(&self) -> Box3
 fn cad_kernel::Brep::check(&self, tol: f64) -> Result<(), KernelError>
 fn cad_kernel::Brep::compacted(self) -> Brep
@@ -248,6 +262,23 @@ fn cad_kernel::Brep::vertex(&self, id: VertexId) -> &Vertex
 fn cad_kernel::Brep::vertex_ids(&self) -> impl ExactSizeIterator<Item = VertexId>
 fn cad_kernel::Brep::vertices(&self) -> &[Vertex]
 fn cad_kernel::Carry::at(&self, p: V, v: f64) -> V
+fn cad_kernel::Context::counts(&self) -> &Counts
+fn cad_kernel::Context::dump(&self) -> Option<&Path>
+fn cad_kernel::Context::dumping_to(self, dir: impl Into<PathBuf>) -> Context
+fn cad_kernel::Context::every_pair(&self) -> bool
+fn cad_kernel::Context::from_vars(var: impl Fn(&str) -> Option<OsString>) -> Context
+fn cad_kernel::Context::meeting_every_pair(self, every: bool) -> Context
+fn cad_kernel::Context::new() -> Context
+fn cad_kernel::Context::plan(&self) -> Mode
+fn cad_kernel::Context::planning(self, plan: Mode) -> Context
+fn cad_kernel::Context::run<R>(&self, f: impl FnOnce() -> R) -> R
+fn cad_kernel::Context::saying(self, s: Say) -> Context
+fn cad_kernel::Context::says(&self, s: Say) -> bool
+fn cad_kernel::Context::set_default(self) -> Result<(), Context>
+fn cad_kernel::Counts::combined(&self) -> u64
+fn cad_kernel::Counts::covers(&self) -> u64
+fn cad_kernel::Counts::instants(&self) -> [u64; 3]
+fn cad_kernel::Counts::reads(&self) -> u64
 fn cad_kernel::Curve::bounds(&self, [t0, t1]: [f64; 2]) -> Box3
 fn cad_kernel::Curve::breaks(&self, [a, b]: [f64; 2]) -> Vec<f64>
 fn cad_kernel::Curve::d1(&self, t: f64) -> (V, V)
@@ -406,12 +437,17 @@ fn cad_kernel::Net::d2(&self, u: f64, v: f64) -> [V; 6]
 fn cad_kernel::Net::d2_continued(&self, u: f64, v: f64) -> [V; 6]
 fn cad_kernel::Net::domain(&self) -> [[f64; 2]; 2]
 fn cad_kernel::Net::extended(&self, k: usize, high: bool, by: f64) -> Option<Net>
+fn cad_kernel::Net::forget(&mut self)
 fn cad_kernel::Net::is_rational(&self) -> bool
 fn cad_kernel::Net::joined_u(&self, next: &Net, tol: f64) -> Option<Net>
 fn cad_kernel::Net::kinks(&self, k: usize) -> Vec<f64>
+fn cad_kernel::Net::of(du: usize, dv: usize, uknots: Vec<f64>, vknots: Vec<f64>, poles: Vec<Vec<V>>, weights: Option<Vec<Vec<f64>>>) -> Net
 fn cad_kernel::Net::point(&self, u: f64, v: f64) -> V
 fn cad_kernel::Net::row(&self, i: usize) -> BSpline
 fn cad_kernel::Net::segment(&self, [u0, u1]: [f64; 2], [v0, v1]: [f64; 2]) -> Net
+fn cad_kernel::Net::with_knots(self, uknots: Vec<f64>, vknots: Vec<f64>) -> Net
+fn cad_kernel::Net::with_poles(self, poles: Vec<Vec<V>>) -> Net
+fn cad_kernel::Net::with_weights(self, weights: Option<Vec<Vec<f64>>>) -> Net
 fn cad_kernel::Operand::in_hand(&self) -> Option<&Brep>
 fn cad_kernel::Operand::node(&self) -> Solid
 fn cad_kernel::Pace::enclose(&self, roll: Interval) -> Result<[Interval; 2], IntervalError>
@@ -442,6 +478,7 @@ fn cad_kernel::Rigid::turn(o: V, a: V, angle: f64) -> Rigid
 fn cad_kernel::Rigid::vector(&self, v: V) -> V
 fn cad_kernel::Run::at(&self, n: &[f64], u: f64) -> (V, V, V)
 fn cad_kernel::Run::shape(&self, len: usize) -> (usize, usize, usize)
+fn cad_kernel::Say::variable(self) -> &'static str
 fn cad_kernel::Screw::angle(&self, p: [f64; 3]) -> f64
 fn cad_kernel::Screw::at(&self, t: f64) -> Result<Motion, Error>
 fn cad_kernel::Screw::carry(&self, p: [f64; 3], t: f64) -> [f64; 3]
@@ -509,6 +546,22 @@ fn cad_kernel::Surface::reflected(&self, m: &Rigid) -> Result<(Surface, bool), K
 fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
 fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
 fn cad_kernel::Surface::tube(f: Frame, c: Curve, r: f64) -> Surface
+fn cad_kernel::Tol::both(self) -> f64
+fn cad_kernel::Tol::bracket(self) -> f64
+fn cad_kernel::Tol::checked(self) -> f64
+fn cad_kernel::Tol::clear(self) -> f64
+fn cad_kernel::Tol::converged(self) -> f64
+fn cad_kernel::Tol::fit(self) -> f64
+fn cad_kernel::Tol::flat(self) -> f64
+fn cad_kernel::Tol::half(self) -> f64
+fn cad_kernel::Tol::landed(self) -> f64
+fn cad_kernel::Tol::max(self, other: f64) -> Tol
+fn cad_kernel::Tol::near(self) -> f64
+fn cad_kernel::Tol::of_size(size: f64, floor: f64) -> Tol
+fn cad_kernel::Tol::on_curve(self) -> f64
+fn cad_kernel::Tol::on_meeting(self, sine: f64) -> f64
+fn cad_kernel::Tol::pad(self) -> f64
+fn cad_kernel::Tol::root(self) -> f64
 fn cad_kernel::Trajectory::at(&self, t: f64) -> Result<Motion, KernelError>
 fn cad_kernel::Trajectory::fixed_point(&self) -> Option<[f64; 3]>
 fn cad_kernel::Trajectory::inverse_point_acceleration_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
@@ -645,6 +698,7 @@ impl Clone for cad_kernel::BSpline
 impl Clone for cad_kernel::Brep
 impl Clone for cad_kernel::Carry
 impl Clone for cad_kernel::Coedge
+impl Clone for cad_kernel::Context
 impl Clone for cad_kernel::Curve
 impl Clone for cad_kernel::Edge
 impl Clone for cad_kernel::EdgeCurve
@@ -680,6 +734,7 @@ impl Clone for cad_kernel::Refusal
 impl Clone for cad_kernel::Rigid
 impl Clone for cad_kernel::Rolled
 impl Clone for cad_kernel::Run
+impl Clone for cad_kernel::Say
 impl Clone for cad_kernel::Screw
 impl Clone for cad_kernel::Sheet
 impl Clone for cad_kernel::Shell
@@ -689,6 +744,7 @@ impl Clone for cad_kernel::Solid
 impl Clone for cad_kernel::Stations
 impl Clone for cad_kernel::Stretch
 impl Clone for cad_kernel::Surface
+impl Clone for cad_kernel::Tol
 impl Clone for cad_kernel::Trajectory
 impl Clone for cad_kernel::Twist
 impl Clone for cad_kernel::Unbuilt
@@ -729,10 +785,12 @@ impl Copy for cad_kernel::Parametrization
 impl Copy for cad_kernel::Place
 impl Copy for cad_kernel::Pose
 impl Copy for cad_kernel::Rigid
+impl Copy for cad_kernel::Say
 impl Copy for cad_kernel::Screw
 impl Copy for cad_kernel::ShellId
 impl Copy for cad_kernel::Side
 impl Copy for cad_kernel::Stretch
+impl Copy for cad_kernel::Tol
 impl Copy for cad_kernel::Twist
 impl Copy for cad_kernel::Vertex
 impl Copy for cad_kernel::VertexId
@@ -752,6 +810,8 @@ impl Debug for cad_kernel::BSpline
 impl Debug for cad_kernel::Brep
 impl Debug for cad_kernel::Carry
 impl Debug for cad_kernel::Coedge
+impl Debug for cad_kernel::Context
+impl Debug for cad_kernel::Counts
 impl Debug for cad_kernel::Curve
 impl Debug for cad_kernel::Edge
 impl Debug for cad_kernel::EdgeCurve
@@ -787,6 +847,7 @@ impl Debug for cad_kernel::Refusal
 impl Debug for cad_kernel::Rigid
 impl Debug for cad_kernel::Rolled
 impl Debug for cad_kernel::Run
+impl Debug for cad_kernel::Say
 impl Debug for cad_kernel::Screw
 impl Debug for cad_kernel::Sheet
 impl Debug for cad_kernel::Shell
@@ -796,6 +857,7 @@ impl Debug for cad_kernel::Solid
 impl Debug for cad_kernel::Stations
 impl Debug for cad_kernel::Stretch
 impl Debug for cad_kernel::Surface
+impl Debug for cad_kernel::Tol
 impl Debug for cad_kernel::Trajectory
 impl Debug for cad_kernel::Twist
 impl Debug for cad_kernel::Unbuilt
@@ -819,10 +881,13 @@ impl Debug for cad_kernel::region::Step
 impl Debug for cad_kernel::sweeps::Tube
 impl Debug for cad_kernel::sweeps::Why
 impl Default for cad_kernel::Brep
+impl Default for cad_kernel::Context
+impl Default for cad_kernel::Counts
 impl Default for cad_kernel::Editor
 impl Default for cad_kernel::FaceOrigin
 impl Default for cad_kernel::Known
 impl Default for cad_kernel::Mesh
+impl Default for cad_kernel::Mode
 impl Default for cad_kernel::region::Region
 impl Display for cad_kernel::EdgeId
 impl Display for cad_kernel::FaceId
@@ -850,6 +915,7 @@ impl Eq for cad_kernel::Lump
 impl Eq for cad_kernel::Mode
 impl Eq for cad_kernel::Op
 impl Eq for cad_kernel::Place
+impl Eq for cad_kernel::Say
 impl Eq for cad_kernel::Shell
 impl Eq for cad_kernel::ShellId
 impl Eq for cad_kernel::Side
@@ -891,6 +957,7 @@ impl Hash for cad_kernel::EdgeUse
 impl Hash for cad_kernel::FaceId
 impl Hash for cad_kernel::FaceOrigin
 impl Hash for cad_kernel::FaceSource
+impl Hash for cad_kernel::Say
 impl Hash for cad_kernel::ShellId
 impl Hash for cad_kernel::VertexId
 impl Index<EdgeId> for Brep
@@ -915,6 +982,7 @@ impl Ord for cad_kernel::EdgeId
 impl Ord for cad_kernel::EdgeUse
 impl Ord for cad_kernel::FaceId
 impl Ord for cad_kernel::FaceOrigin
+impl Ord for cad_kernel::Say
 impl Ord for cad_kernel::ShellId
 impl Ord for cad_kernel::VertexId
 impl PartialEq for Error
@@ -941,6 +1009,7 @@ impl PartialEq for cad_kernel::Parametrization
 impl PartialEq for cad_kernel::Place
 impl PartialEq for cad_kernel::Rigid
 impl PartialEq for cad_kernel::Run
+impl PartialEq for cad_kernel::Say
 impl PartialEq for cad_kernel::Screw
 impl PartialEq for cad_kernel::Sheet
 impl PartialEq for cad_kernel::Shell
@@ -948,6 +1017,7 @@ impl PartialEq for cad_kernel::ShellId
 impl PartialEq for cad_kernel::Side
 impl PartialEq for cad_kernel::Stations
 impl PartialEq for cad_kernel::Surface
+impl PartialEq for cad_kernel::Tol
 impl PartialEq for cad_kernel::Twist
 impl PartialEq for cad_kernel::Unbuilt
 impl PartialEq for cad_kernel::VertexId
@@ -969,7 +1039,9 @@ impl PartialOrd for cad_kernel::EdgeId
 impl PartialOrd for cad_kernel::EdgeUse
 impl PartialOrd for cad_kernel::FaceId
 impl PartialOrd for cad_kernel::FaceOrigin
+impl PartialOrd for cad_kernel::Say
 impl PartialOrd for cad_kernel::ShellId
+impl PartialOrd for cad_kernel::Tol
 impl PartialOrd for cad_kernel::VertexId
 impl StructuralPartialEq for Error
 impl StructuralPartialEq for cad_kernel::About
@@ -995,6 +1067,7 @@ impl StructuralPartialEq for cad_kernel::Parametrization
 impl StructuralPartialEq for cad_kernel::Place
 impl StructuralPartialEq for cad_kernel::Rigid
 impl StructuralPartialEq for cad_kernel::Run
+impl StructuralPartialEq for cad_kernel::Say
 impl StructuralPartialEq for cad_kernel::Screw
 impl StructuralPartialEq for cad_kernel::Sheet
 impl StructuralPartialEq for cad_kernel::Shell
@@ -1002,6 +1075,7 @@ impl StructuralPartialEq for cad_kernel::ShellId
 impl StructuralPartialEq for cad_kernel::Side
 impl StructuralPartialEq for cad_kernel::Stations
 impl StructuralPartialEq for cad_kernel::Surface
+impl StructuralPartialEq for cad_kernel::Tol
 impl StructuralPartialEq for cad_kernel::Twist
 impl StructuralPartialEq for cad_kernel::Unbuilt
 impl StructuralPartialEq for cad_kernel::VertexId
@@ -1030,6 +1104,8 @@ struct cad_kernel::Along<G: Guide>
 struct cad_kernel::BSpline
 struct cad_kernel::Brep
 struct cad_kernel::Coedge
+struct cad_kernel::Context
+struct cad_kernel::Counts
 struct cad_kernel::Edge
 struct cad_kernel::EdgeId
 struct cad_kernel::EdgeUse
@@ -1061,6 +1137,7 @@ struct cad_kernel::ShellId
 struct cad_kernel::Solid
 struct cad_kernel::Stations
 struct cad_kernel::Stretch
+struct cad_kernel::Tol
 struct cad_kernel::Twist
 struct cad_kernel::Vertex
 struct cad_kernel::VertexId
@@ -1141,6 +1218,19 @@ variant cad_kernel::ProfileEdge::Spline(Arc<BSpline>)
 variant cad_kernel::Run::Line
 variant cad_kernel::Run::Round
 variant cad_kernel::Run::Spline { degree: usize, knots: Vec<f64>, weights: Option<Vec<f64>> }
+variant cad_kernel::Say::Booleans
+variant cad_kernel::Say::Envelope
+variant cad_kernel::Say::Mesh
+variant cad_kernel::Say::Plan
+variant cad_kernel::Say::Pose
+variant cad_kernel::Say::Profile
+variant cad_kernel::Say::Region
+variant cad_kernel::Say::Ring
+variant cad_kernel::Say::Step
+variant cad_kernel::Say::Time
+variant cad_kernel::Say::Trim
+variant cad_kernel::Say::Tube
+variant cad_kernel::Say::Upright
 variant cad_kernel::Side::In
 variant cad_kernel::Side::Out
 variant cad_kernel::Surface::Affine(Arc<Mapped>)
