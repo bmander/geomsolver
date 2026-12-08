@@ -1997,6 +1997,18 @@ impl<'a> Arrangement<'a> {
                 let mut ts = self.points_on(&c,surfaces,ids,&crossings.on_face[sb][fb],&crossings.on_face[sa][fa],crossed);
                 let domain = closed_domain(&c,self.tol);
                 let closed = c.period().is_some() || domain.is_some();
+                // **a closed meeting lying within a vertex's reach all round is that vertex**:
+                // the faces touch there, and no edge is laid — a plane a tenth of a micrometre
+                // over the point where a spindle torus's sheets cross on its axis, its pole, met
+                // the torus in a circle as small, the pole taken onto it, and the edge laid from
+                // the pole round to the pole a hair off its degenerate edge left the torus's
+                // pieces open (the reach the tolerance's eight, where a vertex is taken onto a
+                // curve at all)
+                if closed && ts.len() == 1 {
+                    let at = self.pool.pts[ts[0].1 as usize];
+                    let [lo,hi] = domain.unwrap_or_else(|| [0.,c.period().unwrap_or(0.)]);
+                    if (0..16).all(|k| distance(c.point(lo+(hi-lo)*k as f64/16.),at) <= ON_CURVE*self.tol) { continue }
+                }
                 let spans = spans(&c,domain,&mut ts,&mut self.pool);
                 self.say.points_on(&c,&ts,&self.pool);
                 for (t,v) in spans {

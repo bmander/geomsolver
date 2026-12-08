@@ -268,6 +268,20 @@ far a chord strays at most. Its winding says inside only for a point clear of ev
 than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
 `reading`: a piece's inner points, a hole's host).
 
+## A seam is read by its sides only where the point is beside it in the face's parameters
+
+**Gate:** `bored_block_grown::a_bore_small_or_shallow_beside_its_growth_is_measured`;
+`step_kinds::a_face_on_a_sheet_covering_its_points_twice_is_the_one_the_solid_needs` holds the
+reading beside a seam.
+
+**A seam is read by its sides only where the point is beside it in the face's parameters**
+(`Located::face_place`): near an edge in space, a point is read by the side of the edge it stands
+on in the face's parameters; near a seam in space is not near it there. Round a cylinder as thin
+as that reading's reach every point is near its seam, and the point opposite it, half a period
+from each of its uses, was read beside neither and out of the face: a block bored 2e-5 across was
+refused, its bore's rim read off its wall. Farther than a quarter period round from every use of
+the seam, the winding of the loops, which run along both, decides.
+
 ## A place is read from no warm start: a point is in or out of a face by where it lies, whatever was read before
 
 **Gate:** `swept_general::a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before`.

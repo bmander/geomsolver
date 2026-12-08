@@ -75,7 +75,72 @@ pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
     positive(d,"a growth")?;
     let b: &Brep = &on_spheres(b);
     let all = vec![true;b.faces().len()];
-    folded(b.clone(),pieces(b,&all,Side::Out,d,join)?,Op::Union)
+    // **the tubes about curved creases united first**: a curved crease's tube holds the
+    // whole of its edge's neighbourhood, so a sweep's end that stops all but at the edge — a bore's
+    // floor grown to a hair under the top, its plane a micrometre below where the bore's wall meets
+    // its rim's torus — ends inside the tube, clear of every face, where united first with the
+    // wall's sweep it left a strip of cylinder lying within the tolerance of the torus all across,
+    // which no Boolean can tell in or out.  The straight creases' tubes and the corners' balls
+    // stay after the sweeps, as before: a thin slab's cylinders, united with each other first,
+    // meet along seams a hair apart that the sweeps alone would have covered
+    let mut made = owned_pieces(b,&all,Side::Out,d,join)?;
+    let line = |e: EdgeId| matches!(b[e].curve,EdgeCurve::Curve(Curve::Line {..}));
+    made.sort_by_key(|m| match m.0 {
+        By::Edge(e) if !line(e) => 0,
+        By::Face(_) => 1,
+        By::Edge(_) => 2,
+        By::Corner(_) => 3,
+    });
+    if join == Join::Round {
+        let tubed: Vec<EdgeId> = made.iter().filter_map(|m| match m.0 { By::Edge(e) => Some(e),_ => None }).collect();
+        made.retain(|m| !matches!(m.0,By::Face(f) if in_a_tube(b,f,&tubed,d)));
+    }
+    folded(b.clone(),made.into_iter().map(|(_,p)| p).collect(),Op::Union)
+}
+
+/// **A face's sweep that lies in a tube is left out**: where every point of a face lies
+/// within `ρ` of one of its own edges that is tubed, and the step from the point to the edge is
+/// square to the face's normal, the face's sweep lies within `√(d² + ρ²) − d < ρ² / 2d` of the
+/// tube: no farther out than `CLOSED` tolerances when `ρ² ≤ 2d · CLOSED · tol`.  So it adds
+/// nothing the tube does not, and nothing a Boolean could tell from it: united with the tube it
+/// left a strip of its moved face lying within the tolerance of the tube all across (a bore a
+/// quarter of a micrometre deep grown by two millimetres: its wall's sweep, a band of the
+/// cylinder `r − d`, beside its rim's torus).  Read for a plane and a straight edge (the distance
+/// to a segment is convex, so the face's greatest is on its boundary) and for a cylinder and a
+/// whole circle on it (the distance along the axis, linear over the face's domain); any other
+/// face is kept.
+fn in_a_tube(b: &Brep,fi: usize,tubed: &[EdgeId],d: f64) -> bool {
+    let f = &b.faces()[fi];
+    let reach = (2.*d*CLOSED*tolerance(b.size())).sqrt();
+    let own: Vec<EdgeId> = f.loops.iter().flatten().map(|c| c.edge).collect();
+    let samples: Vec<V> = own.iter().flat_map(|&e| {
+        let e = &b[e];
+        let at = |k: usize| match &e.curve {
+            EdgeCurve::Curve(c) => Some(c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/16.)),
+            _ => None,
+        };
+        (0..=16).map(at).collect::<Vec<_>>()
+    }).collect::<Option<Vec<V>>>().unwrap_or_default();
+    if samples.is_empty() { return false }
+    own.iter().filter(|e| tubed.contains(e)).any(|&e| {
+        let e = &b[e];
+        let gap: Box<dyn Fn(V) -> f64> = match (&f.surface,&e.curve) {
+            (Surface::Plane(_),EdgeCurve::Curve(Curve::Line {p,d: u})) => {
+                let (p,u,t) = (*p,*u,e.t);
+                Box::new(move |q: V| distance(q,add(p,scale(u,dot(sub(q,p),u).clamp(t[0],t[1])))))
+            }
+            (Surface::Cylinder(..),EdgeCurve::Curve(Curve::Circle(fr,r))) if (e.t[1]-e.t[0]-TAU).abs() < 1e-9 => {
+                let (fr,r) = (*fr,*r);
+                Box::new(move |q: V| {
+                    let w = sub(q,fr.o);
+                    let z = dot(w,fr.z);
+                    ((norm(sub(w,scale(fr.z,z)))-r).powi(2)+z*z).sqrt()
+                })
+            }
+            _ => return false,
+        };
+        samples.iter().all(|&q| gap(q) <= reach)
+    })
 }
 
 /// The solid `b` shrunk by `d` (> 0): every point of it at least `d` inside it (`Join::Round`),
@@ -585,7 +650,7 @@ fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSe
         if crease.smooth() || !crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9 { continue }
         let (kept,open) = if faces[fa] { (fa,fb) } else { (fb,fa) };
         let what = format!("the rim of {} at {}, left open",face_name(b,kept),face_name(b,open));
-        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1]))).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
+        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1])),tolerance(b.size())).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
         tubed.extend(e.v);
         out.push((By::Edge(e_id),(what,named(piece,""))));
     }
@@ -690,7 +755,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             // a solid's points within `d` of the edge are all of the tube; where the tube cannot be
             // built (it would fold where the edge turns tighter than `d`), the sector its faces'
             // normals span, which is all of it a point nearest the edge stands in
-            Join::Round if of == Of::Solid => tube(c,e.t,d,Some(scale(add(crease.normals[0],crease.normals[1]),-side.sign()))).or_else(|no| match no {
+            Join::Round if of == Of::Solid => tube(c,e.t,d,Some(scale(add(crease.normals[0],crease.normals[1]),-side.sign())),tolerance(b.size())).or_else(|no| match no {
                 Tubeless::Folds(why) => sectors(b,[fa,fb],side,c,e.t,d,closed,true).map_err(|w| why.saying(|why| format!("{why}; nor its faces' sector: {}",w.msg))),
                 Tubeless::Not(why) => Err(why),
             }),
@@ -781,6 +846,17 @@ fn polygon(c: &[V],tol: f64) -> Vec<ProfileEdge> {
     (0..n).filter(|&k| distance(c[k],c[(k+1)%n]) > tol).map(|k| ProfileEdge::Line {a:c[k],b:c[(k+1)%n]}).collect()
 }
 
+/// **How near closing a feature an offset builds may come and be closed**, in the solid's
+/// tolerances: twice the reach within which the Booleans take a point to be on a curve
+/// (`tolerant::ON_CURVE`), so a hole no wider than that across — the eye of a torus all but as
+/// wide as its circle, the shaft a bore's wall leaves swept all but to its axis — whose two sides
+/// the Booleans cannot tell apart, is not built: a bore's rim grown by its radius to a part in 10⁹
+/// left a torus with an eye a tolerance and a half wide, and a cylinder of that radius down the
+/// bore, which the Booleans refused as "a torus's pieces end nowhere".  What is closed is
+/// smaller than anything they would read apart, and its measures under a part in 10⁷ of the
+/// solid's.
+const CLOSED: f64 = 2.*super::tolerant::ON_CURVE;
+
 /// The tube of radius `d` about the stretch `t` of the curve `c`, its ends flat (square to the
 /// curve): a cylinder about a line, a torus's stretch about a circle (cut at the axis where it is
 /// wider than the circle).  A cylinder's seam runs along the way `seam` turns from the line where
@@ -789,7 +865,7 @@ fn polygon(c: &[V],tol: f64) -> Vec<ProfileEdge> {
 /// Framed as a disc is, square to a drafted edge, the seam stood a thousandth of a radian off a
 /// face's normal, within the tolerance of the moved face all along it, and the Booleans laid the
 /// two as touching where they are tangent (#1065).
-fn tube(c: &Curve,t: [f64;2],d: f64,seam: Option<V>) -> Result<Brep,Tubeless> {
+fn tube(c: &Curve,t: [f64;2],d: f64,seam: Option<V>,tol: f64) -> Result<Brep,Tubeless> {
     match *c {
         Curve::Line {..} => {
             let (a,z) = (c.point(t[0]),c.point(t[1]));
@@ -801,6 +877,16 @@ fn tube(c: &Curve,t: [f64;2],d: f64,seam: Option<V>) -> Result<Brep,Tubeless> {
             prism(&section,0.,distance(a,z)).map_err(Tubeless::Not)
         }
         Curve::Circle(f,r) => {
+            // **a tube all but as wide as its circle, its eye narrower than `CLOSED` tolerances, is
+            // a horn torus**: its circle drawn in to the tube's radius, so the torus closes
+            // on the axis exactly — a ring torus whose eye is a hair across (a bore's rim grown by
+            // its radius to a part in 10¹⁰) was written as one, and a file's reader followed its
+            // loop round that hair. (A tube a hair wider than its circle keeps it: a spindle's
+            // lemon is no hair, its points on the axis the square root of the excess apart, and
+            // its circle drawn out would lift the ring where it touches a face moved off the
+            // circle's other face — a rim's torus touching the top's sweep at the bore's edge —
+            // into the middle of that face)
+            let r = if d < r && r-d <= CLOSED*tol { d } else { r };
             let e = add(scale(f.x,t[0].dcos()),scale(f.y,t[0].dsin()));
             let centre = add(f.o,scale(e,r));
             let n = cross(f.z,e);
@@ -808,7 +894,6 @@ fn tube(c: &Curve,t: [f64;2],d: f64,seam: Option<V>) -> Result<Brep,Tubeless> {
             // the disc clear of the axis: where it reaches past it, the arc on its side of it, shut
             // along the axis
             let c0 = (-r/d).clamp(-1.,1.).dacos();
-            let tol = tolerance(r+d);
             let loops = if d < r-tol {
                 vec![vec![ProfileEdge::Arc {frame:plane,r:d,span:None}]]
             } else {
@@ -1518,9 +1603,13 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
             // a straight meridian: the section a quadrilateral
             let n = n_at(0.5*(v0+v1))?;
             let (p0,p1) = (at(v0),at(v1));
-            let c = [add(p0,scale(n,s[0])),add(p1,scale(n,s[0])),add(p1,scale(n,s[1])),add(p0,scale(n,s[1]))];
             // the section's distance from the axis, in its half-plane
             let rho = |q: V| dot(sub(q,fr.o),e);
+            // (a corner within `CLOSED` tolerances of the axis is on it: a bore's wall swept by its
+            // radius to within a part in 10⁸ left a shaft about the axis a tolerance wide, or a
+            // section a hair past it, "a revolution's profile crosses its axis")
+            let c = [add(p0,scale(n,s[0])),add(p1,scale(n,s[0])),add(p1,scale(n,s[1])),add(p0,scale(n,s[1]))]
+                .map(|q| if rho(q).abs() <= CLOSED*tol { sub(q,scale(e,rho(q))) } else { q });
             if !c.iter().any(|&q| rho(q) < -tol) { return turned(vec![polygon(&c,tol)]).map(Some) }
             // past the axis the section stands on the far side of it: that part mirrored through
             // the axis, turned half a turn on, is the sweep's there, which a distance set's piece
@@ -1555,9 +1644,9 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
         let middle = Curve::Circle(tf,big);
         let (near,far) = (radii[0].min(radii[1]),radii[0].max(radii[1]));
         if far > big+tol && !reach.cut_at_axis { return Err(KernelError::failed("its sweep passes the axis of its torus")) }
-        let outer = tube(&middle,[u0,u0+span],far,None)?;
+        let outer = tube(&middle,[u0,u0+span],far,None,tol)?;
         if near <= tol { return Ok(Some(outer)) }
-        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None)?,Op::Cut,0.)?))
+        return Ok(Some(combined(&outer,&tube(&middle,[u0,u0+span],near,None,tol)?,Op::Cut,0.)?))
     }
     // the section's frame turns about the profile's normal, `z × e`, so its `y` is the axis's
     // opposite: the surface's `v` is the arc's `−v`

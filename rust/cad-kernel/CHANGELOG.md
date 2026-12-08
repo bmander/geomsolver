@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A block with a blind bore grows at every number its case draws** (brep-bench's
+  offset/blind-bored-block-grown, its secret draws a hair off its boundaries): `offset::grown`
+  unites the tubes about curved creases before the faces' sweeps, then the straight creases' tubes
+  and the corners' balls; leaves out a face's sweep that lies within `CLOSED` tolerances of one of
+  its own edges' tubes; and closes a feature narrower than `CLOSED` tolerances (a torus all but a
+  horn is one, a section all but on its axis is on it). The Booleans lay no edge for a closed
+  meeting lying within a vertex's reach all round, and `Located::face_place` reads a seam by its
+  sides only where the point is beside it in the face's parameters (a hole 2e-5 across cut).
+
 ## [0.34.0] - 2026-12-06
 
 - **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,
