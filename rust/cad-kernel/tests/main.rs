@@ -106,6 +106,7 @@ mod swept_turned;
 mod swept_upright;
 mod swept_vertex;
 mod tapered;
+mod tolerance;
 mod topo_invariants;
 mod touch_curves;
 mod traced_meeting;

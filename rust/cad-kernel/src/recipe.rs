@@ -345,7 +345,7 @@ fn glued_node(pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<
         }
         if left.len() == before { return Err(KernelError::failed("recipe: a glued piece shares no face with the rest")) }
     }
-    let solid = super::boolean::planes_joined(&solid,tol)?.compacted();
+    let solid = super::boolean::planes_joined(&solid,crate::tolerant::Tol::new(tol))?.compacted();
     solid.check(tol)?;
     Ok(solid)
 }

@@ -1,6 +1,7 @@
 //! **A sliver a B-rep holds** (#836): a face thinner than a bar somewhere, or an edge shorter than
 //! it, found by the boundary — what one cut ending all but flush with another's face leaves where
 //! the Booleans could not make the two one (`flush`), and what an export says beside its file.
+use crate::util::part;
 use super::boolean::overlap;
 use super::geom::{hull,Box3,V};
 use super::topo::{Brep,EdgeCurve,EdgeId,Face,VertexId};
@@ -115,7 +116,7 @@ fn thinnest(b: &Brep,f: &Face,lines: &[Vec<V>],bar: f64) -> Option<(f64,V,[EdgeI
                             let x = (a.at[i]-(r.at[j]+u*(r.at[j+1]-r.at[j]))).abs();
                             x.min(perimeters[a.lp]-x)
                         };
-                        let thinner = best.is_none_or(|(x,far,..)| d < x*(1.-1e-6) || (d <= x*(1.+1e-6) && apart > far));
+                        let thinner = best.is_none_or(|(x,far,..)| d < x*(1.-part::FINE) || (d <= x*(1.+part::FINE) && apart > far));
                         if apart > (ROUND_BARS*bar).max(ROUND_RATIO*d) && thinner {
                             let q = add(r.pts[j],scale(sub(r.pts[j+1],r.pts[j]),u));
                             best = Some((d,apart,scale(add(p,q),0.5),[a.edge,r.edge]));

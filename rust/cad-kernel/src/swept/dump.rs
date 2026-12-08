@@ -350,7 +350,7 @@ impl Arrangement {
     /// reach) over the candidates `keep` keeps, with the meetings given it.
     pub fn replay(&self,keep: &[usize]) -> Result<Complex,KernelError> {
         let refs: Vec<&Brep> = keep.iter().map(|&k| &self.candidates[k]).collect();
-        crate::util::warm::fresh(|| arrangement_reached(&self.domain,self.reach.as_ref(),&refs,&self.given,self.tol))
+        crate::util::warm::fresh(|| arrangement_reached(&self.domain,self.reach.as_ref(),&refs,&self.given,crate::tolerant::Tol::new(self.tol)))
     }
     /// Every candidate's index.
     pub(crate) fn all(&self) -> Vec<usize> { (0..self.candidates.len()).collect() }

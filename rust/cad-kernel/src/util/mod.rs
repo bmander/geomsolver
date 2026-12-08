@@ -14,6 +14,7 @@ pub mod json;
 pub mod kept;
 pub mod linalg;
 pub mod meter;
+pub mod part;
 pub mod par;
 pub mod predicates;
 pub mod quadrature;

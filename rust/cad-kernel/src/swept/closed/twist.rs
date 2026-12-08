@@ -419,8 +419,8 @@ fn turned_rims(tw: &Twist,cand: &mut Candidates,at_ends: &Ends) -> Result<(),Unb
             for &fk in &rim.faces {
                 let Some(&at) = at_ends.get(&(fk,j)) else { continue };
                 let met = match tool.faces()[fk].surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p}) {
-                    Surface::Plane(pl) => crate::ssi::plane_holding_rim(&pl,&curve,tol),
-                    Surface::Cylinder(cy,r) => crate::ssi::side_holding_rim(&cy,r.abs(),&curve,tol),
+                    Surface::Plane(pl) => crate::ssi::plane_holding_rim(&pl,&curve,crate::tolerant::Tol::new(tol)),
+                    Surface::Cylinder(cy,r) => crate::ssi::side_holding_rim(&cy,r.abs(),&curve,crate::tolerant::Tol::new(tol)),
                     _ => None,
                 };
                 if let Some(curves) = met { cand.touches.push(Touch {cutters:[at,ring_at],curves,touches:Vec::new()}) }
@@ -539,7 +539,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
         let Some(&at) = at_ends.get(&(round.k,j)) else { continue };
         let posed = round.face.surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
         for &(i,t) in turned {
-            if let Some(curves) = crate::ssi::own_contact(&posed,&Curve::Turned(std::sync::Arc::new(t)),tw.leg.tol) {
+            if let Some(curves) = crate::ssi::own_contact(&posed,&Curve::Turned(std::sync::Arc::new(t)),crate::tolerant::Tol::new(tw.leg.tol)) {
                 out.push(Touch {cutters:[at,i],curves,touches:Vec::new()})
             }
         }

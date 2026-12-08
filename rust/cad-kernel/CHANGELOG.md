@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
+  Added `tolerant::Tol` (`Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
+  `on_curve`, `flat`, `on_meeting`, `both`, `pad`, `clear`, `near`, `landed`, `checked`, `fit`,
+  `half`, `bracket`, `root`, `converged` — with their numbers as constants beside `ON_CURVE` and
+  `FLAT`; and `util::part`, the dimensionless numbers a reading is held to (`NOUGHT`, `ROUNDED`,
+  `SETTLED`, `BRACKETED`, `PART`, `FINE`, `NUDGE`, `PARALLEL`, `ALIGNED`) and the few still absolute,
+  named so. Breaking: the operations layer's functions that are not public, the arrangement, the
+  pool, `Complex::tol` and `Located::tol` take and hold a `Tol` (a public reading of `ssi`, `query`, `meeting`,
+  `boolean`, `complex`, `sew` and `flush` still takes a bare length and makes its `Tol` at the
+  door); `query::Reader::read` takes a `Tol`. No result changes: every reach is the product it
+  names, every bar the literal it was.
 - **What a caller sets is one context passed in, and nothing is kept beside what it is read of**
   (#1082). Added `Context`, `Counts` and `Say` (`util::context`): what the kernel narrates, the
   plan's mode, a trim meeting every pair, where a failed build is written and the counts a meter

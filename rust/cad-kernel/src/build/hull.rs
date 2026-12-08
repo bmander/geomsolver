@@ -42,7 +42,7 @@ pub fn hull(points: &[V]) -> Result<Brep,KernelError> {
     let (lo,hi) = crate::geom::hull(points.iter().copied());
     let tol = tolerance(distance(lo,hi));
     if !(tol > 0.) { return Err(KernelError::failed("a hull of points that are one point")) }
-    let mut pool = Pool::new(tol);
+    let mut pool = Pool::new(crate::tolerant::Tol::new(tol));
     for &p in points { pool.at(p); }
     let pts = pool.pts;
     let tris = triangles(&pts,tol)?;

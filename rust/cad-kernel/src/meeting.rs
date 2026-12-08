@@ -20,12 +20,45 @@
 //! already traced, and any it cannot clear is traced from in turn, until none is left. Closed forms
 //! (`ssi::intersect`: the quadric pairs, coaxial surfaces of revolution, a screwed line's sheets)
 //! are taken where they exist; the search still runs over them for the critical points.
+use crate::util::part;
+use super::tolerant::Tol;
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Curve,Surface,Uv,V};
 use super::ssi::{intersect,Ssi};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
+
+/// A metric's derivatives are differenced over this part of the domain's width.
+const DIFFERENCE: f64 = 1e-5;
+
+/// A gradient of the metric read as none, where it is settled on its non-null ways (absolute).
+const GRADIENT_NOUGHT: f64 = 1e-7;
+
+/// A march about a critical point steps no less than this part of the size.
+const MARCH_LEAST: f64 = 1e-4;
+
+/// A critical curve ends where the metric's second eigenvalue is no longer this many times `RANK`
+/// over the first and its slope along the curve is past `ALONG`.
+const RANK_FAR: f64 = 1e3;
+
+/// The slope of the metric along a critical curve past which it ends there (`RANK_FAR`).
+const ALONG: f64 = 1e-6;
+
+/// The least sine two surfaces are read as meeting at, where the reach a crossing needs is read.
+const SINE_LEAST: f64 = 1e-6;
+
+/// A surface's feature read as no larger than this (absolute, mm: a plane's is unbounded).
+const FEATURE_MOST: f64 = 1e6;
+
+/// Two surfaces whose normals part by a sine past this cross: their meeting is a crossing.
+const CROSSING: f64 = 1e-3;
+
+/// A search along a meeting's critical set starts at this part of the size.
+const FIRST_STEP: f64 = 1e-3;
+
+/// Two branches' sine is read at no less than this, where a point is held to the shallower's reach.
+const SINE_FLOOR: f64 = 1e-3;
 
 /// How two surfaces stand along a branch of their meeting.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -105,7 +138,7 @@ fn boundary_seeds(a: &Surface,d: [[f64;2];2],b: &Surface) -> Vec<V> {
             let v = f(a,b,at(s));
             if v == 0. { out.push(a.point(at(s))); }
             else if (v < 0.) != (last.1 < 0.) && last.1 != 0. {
-                let root = crate::util::roots::bracketed_root(|x| Some(f(a,b,at(x))),last.0,last.1,s,v,1e-12);
+                let root = crate::util::roots::bracketed_root(|x| Some(f(a,b,at(x))),last.0,last.1,s,v,part::PARAM_NOUGHT);
                 out.push(a.point(at(root)));
             }
             last = (s,v);
@@ -152,7 +185,7 @@ fn metric_jet(a: &Surface,b: &Surface,uv: Uv,h: [f64;2]) -> (f64,[f64;2],[[f64;2
 /// `a`'s speeds along its two parameters at `uv`: the metric `D` the jets are read in.
 fn speeds(a: &Surface,uv: Uv) -> [f64;2] {
     let (_,su,sv) = a.d1(uv);
-    [norm(su).max(1e-300),norm(sv).max(1e-300)]
+    [norm(su).max(part::NOUGHT),norm(sv).max(part::NOUGHT)]
 }
 
 /// A symmetric 2 × 2 matrix's eigenvalues, the larger in size first, with their unit eigenvectors.
@@ -177,7 +210,7 @@ fn rank_of(l: [f64;2],floor: f64) -> usize {
 fn wrapped(a: &Surface,d: [[f64;2];2],uv: Uv) -> Uv {
     let p = a.periods();
     std::array::from_fn(|k| match p[k] {
-        Some(per) if d[k][1]-d[k][0] >= per*(1.-1e-12) => super::geom::around(uv[k],d[k][0],per),
+        Some(per) if d[k][1]-d[k][0] >= per*(1.-part::ROUNDED) => super::geom::around(uv[k],d[k][0],per),
         _ => uv[k],
     })
 }
@@ -188,9 +221,10 @@ fn wrapped(a: &Surface,d: [[f64;2];2],uv: Uv) -> Uv {
 /// (where it has rank 1) as well as at a point — kept where it settles inside the box, each once,
 /// classified by the Hessian's rank there with its eigendirections.
 pub fn critical_set(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Vec<Critical> {
+    let tol = Tol::new(tol);
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
-    let h = [w[0]*1e-5,w[1]*1e-5];
-    let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(1e-300) };
+    let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
+    let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(part::NOUGHT) };
     let mut found: Vec<Critical> = Vec::new();
     let mut jets = 0u64;
     for i in 0..GRID { for j in 0..GRID {
@@ -200,7 +234,7 @@ pub fn critical_set(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Vec<Crit
             jets += 1;
             let (_,g,m,k) = metric_jet(a,b,uv,h);
             let (l,vs) = eigen(m);
-            let floor = 1e-9/size.max(1e-300);
+            let floor = part::PART/size.max(part::NOUGHT);
             if l[0].abs() <= floor { break }
             // the step on the eigendirections well clear of null alone (a way along which `f` barely
             // bends steps nowhere: a critical curve's), held within an eighth of the box
@@ -219,7 +253,7 @@ pub fn critical_set(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Vec<Crit
             let next = wrapped(a,d,[uv[0]-raw[0],uv[1]-raw[1]]);
             uv = [next[0].clamp(d[0][0],d[0][1]),next[1].clamp(d[1][0],d[1][1])];
             if distance(a.point(uv),a.point(next)) > size/4. { break }
-            if raw[0].abs() <= 1e-9*w[0] && raw[1].abs() <= 1e-9*w[1] { settled = true; break }
+            if raw[0].abs() <= part::PART*w[0] && raw[1].abs() <= part::PART*w[1] { settled = true; break }
         }
         if !settled { continue }
         let p = a.point(uv);
@@ -228,11 +262,11 @@ pub fn critical_set(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Vec<Crit
         // settled on the non-null ways alone, `f` may still slope along the null one: a fold (where
         // a plane leaning a hair crosses a vault's crown), no critical point — read by the level
         // curves, not as a ridge
-        if g[0].dhypot(g[1]) > 1e-7 { continue }
+        if g[0].dhypot(g[1]) > GRADIENT_NOUGHT { continue }
         let (l,vs) = eigen(m);
-        let rank = rank_of(l,1e-9/size.max(1e-300));
+        let rank = rank_of(l,part::PART/size.max(part::NOUGHT));
         // a point of a critical curve met before stands for the rest of it near there; a point once
-        let near = if rank == 1 { size/GRID as f64 } else { 1e3*tol.max(1e-9*size) };
+        let near = if rank == 1 { size/GRID as f64 } else { tol.max(part::PART*size).near() };
         if found.iter().any(|c| distance(a.point(c.uv),p) <= near && c.rank == rank) { continue }
         found.push(Critical {uv,value,rank,n:vs[0],e:vs[1],curvature:l[0]});
     } }
@@ -258,28 +292,28 @@ const STEEP: f64 = 10.*super::ssi::SHALLOW;
 /// (2|κ|)`), the ridge traced by predicting a step along `e` and settling across it by Newton on
 /// `∂f/∂n`, each ridge once. A rank-0 zero is refused, typed, naming the surfaces and the point: the
 /// two coincide there, or touch to higher order (#717).
-pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Result<Vec<Ridge>,KernelError> {
-    ridges_from(a,d,b,&critical_set(a,d,b,tol),tol)
+pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: Tol) -> Result<Vec<Ridge>,KernelError> {
+    ridges_from(a,d,b,&critical_set(a,d,b,tol.length()),tol)
 }
 
 /// `ridges`, from the critical set `set` of `f` over the box already found (`critical_set(a, d, b,
 /// tol)`): a meeting reads its critical set once a side, for its singular points, its ridges and
 /// its seeds alike (#780 R4).
-pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: f64) -> Result<Vec<Ridge>,KernelError> {
+pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: Tol) -> Result<Vec<Ridge>,KernelError> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
-    let h = [w[0]*1e-5,w[1]*1e-5];
-    let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(1e-300) };
+    let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
+    let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(part::NOUGHT) };
     let inside = |uv: Uv| uv[0] >= d[0][0] && uv[0] <= d[0][1] && uv[1] >= d[1][0] && uv[1] <= d[1][1];
-    let step = (a.feature().min(b.feature()).min(size)/96.).max(size*1e-4);
+    let step = (a.feature().min(b.feature()).min(size)/96.).max(size*MARCH_LEAST);
     let mut out: Vec<Ridge> = Vec::new();
     if super::debug() { for c in set { eprintln!("brep: critical {:?} on a {} against a {}",c,a.kind(),b.kind()) } }
     for &c in set {
-        if c.rank == 0 && c.value.abs() <= 8.*tol {
+        if c.rank == 0 && c.value.abs() <= tol.on_curve() {
             let p = a.point(c.uv);
             // (a point of a sheet's tangent extension past its edge, its foot on the edge, is not on
             // the sheet: `f` reads nought all over where the sheet's normal there is the other's, a
             // fillet's exact arc at its contact, and nothing coincides)
-            if b.off_patch(p).is_some_and(|d| d > 8.*tol) { continue }
+            if b.off_patch(p).is_some_and(|d| d > tol.on_curve()) { continue }
             return Err(KernelError::failed(format!("a {} and a {} coincide or touch to higher order at [{:.4}, {:.4}, {:.4}]: refused (#717)",a.kind(),b.kind(),p[0],p[1],p[2])))
         }
         if c.rank != 1 || c.value.abs() > STEEP*STEEP/(2.*c.curvature.abs()) { continue }
@@ -298,19 +332,19 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
                 let slope = g[0]*nn[0]+g[1]*nn[1];
                 let t = -slope/l[0];
                 uv = [uv[0]+t*nn[0]/k[0],uv[1]+t*nn[1]/k[1]];
-                if t.abs() <= 1e-12*size { break }
+                if t.abs() <= part::ROUNDED*size { break }
                 // (a step no shorter than half the one before is Newton's at the rounding of `f`'s
                 // differences, not converging: a sheet's distance read through a numerical foot is
                 // placed no better, and stepped on to the thirtieth it cost a ridge of a canal
                 // against a torus eleven seconds, #1065)
-                if t.abs() >= 0.5*before && t.abs() < 1e-6*size { break }
+                if t.abs() >= 0.5*before && t.abs() < part::FINE*size { break }
                 before = t.abs();
             }
             let (v,g,m,_) = metric_jet(a,b,uv,h);
             let (l,vs) = eigen(m);
             // the critical curve ends where f no longer stays flat along it: `∂f/∂e` off nought
             let along = (g[0]*vs[1][0]+g[1]*vs[1][1]).abs();
-            if l[1].abs() > 1e3*RANK*l[0].abs() && along > 1e-6 { return None }
+            if l[1].abs() > RANK_FAR*RANK*l[0].abs() && along > ALONG { return None }
             let nn = if vs[0][0]*n[0]+vs[0][1]*n[1] >= 0. { vs[0] } else { [-vs[0][0],-vs[0][1]] };
             Some((uv,v,nn,vs[1],l[0]))
         };
@@ -333,7 +367,7 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
                         if delta[q] > 0. && uv[q]+delta[q] > d[q][1] { t = t.min((d[q][1]-uv[q])/delta[q]) }
                         if delta[q] < 0. && uv[q]+delta[q] < d[q][0] { t = t.min((d[q][0]-uv[q])/delta[q]) }
                     }
-                    if t > 1e-9 {
+                    if t > part::PART {
                         let edge = [uv[0]+t*delta[0],uv[1]+t*delta[1]];
                         if let Some((x,v,nn,_,kk)) = settle(edge,n) {
                             let x = [x[0].clamp(d[0][0],d[0][1]),x[1].clamp(d[1][0],d[1][1])];
@@ -348,7 +382,7 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
                 // edge), else its end
                 let held = [next[0].clamp(d[0][0],d[0][1]),next[1].clamp(d[1][0],d[1][1])];
                 let past = distance(a.point(held),a.point(next));
-                if past > 1e-6*size {
+                if past > part::FINE*size {
                     if past <= step { pts.push((held,v,nn,kk)) }
                     break
                 }
@@ -387,11 +421,11 @@ fn fitted(pts: &[V]) -> Option<Curve> {
 
 /// Whether `p` (on `s`) lies in the box `d` of its parameters, a periodic one read round its
 /// period, a tolerance's reach past its edges counted in.
-fn in_box(s: &Surface,d: [[f64;2];2],p: V,tol: f64) -> bool {
+fn in_box(s: &Surface,d: [[f64;2];2],p: V,tol: Tol) -> bool {
     let uv = s.inverse(p);
     let periods = s.periods();
     let (_,su,sv) = s.d1(uv);
-    let slack = [tol/norm(su).max(1e-300),tol/norm(sv).max(1e-300)];
+    let slack = [tol.length()/norm(su).max(part::NOUGHT),tol.length()/norm(sv).max(part::NOUGHT)];
     (0..2).all(|k| {
         let mut x = uv[k];
         if let Some(per) = periods[k] { x = super::geom::around(x,d[k][0],per) }
@@ -467,20 +501,20 @@ impl Sampled {
 /// `on_meeting`), and a touch's to the square root of the tolerance, beside its own radius. How far
 /// `p` stands from a B-spline branch is the nearer of its sampled chords and the curve's own foot,
 /// from another branch its foot alone.
-pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: f64) -> bool {
+pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: Tol) -> bool {
     use crate::util::bvh::Bounds;
     crate::util::meter::analysis("branch tests",1);
     if branches.branches.is_empty() { return false }
-    let sine = norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))).max(1e-6);
+    let sine = norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))).max(SINE_LEAST);
     // (a point where the two stand tangent within a few of a ridge's steps of a touch is that
     // touch: a ridge's step is a forty-eighth of their finer feature)
-    let feature = a.feature().min(b.feature()).min(1e6);
-    let (crossing,touching) = (8.*tol/sine,if sine < super::ssi::SHALLOW { (8.*tol*feature).sqrt().max(feature/12.) }
-        else { (8.*tol*feature).sqrt().max(8.*tol) });
+    let feature = a.feature().min(b.feature()).min(FEATURE_MOST);
+    let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { (tol.on_curve()*feature).sqrt().max(feature/12.) }
+        else { (tol.on_curve()*feature).sqrt().max(tol.on_curve()) });
     let reach = |i: usize| match branches.branches[i].contact { Contact::Crossing => crossing,Contact::Touching => touching };
     // a chord within its branch's reach (those whose boxes come within the farther reach, a hair
     // past it for rounding)
-    let far = crossing.max(touching)*(1.+1e-9);
+    let far = crossing.max(touching)*(1.+part::PART);
     let mut on = false;
     branches.boxes.query_box(Bounds {lo:p.map(|x| x-far),hi:p.map(|x| x+far)},|j| if !on {
         let (i,u,v) = branches.chords[j];
@@ -490,7 +524,7 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: f
     // else a branch's own foot, none sought beyond its reach of the box its curve lies in
     branches.branches.iter().enumerate().any(|(i,br)| {
         if let Some((lo,hi)) = branches.hulls[i] {
-            if (Bounds {lo,hi}).gap(Bounds {lo:p,hi:p})*(1.-1e-12) > reach(i) { return false }
+            if (Bounds {lo,hi}).gap(Bounds {lo:p,hi:p})*(1.-part::ROUNDED) > reach(i) { return false }
         }
         crate::util::meter::analysis("branch feet",1);
         distance(br.curve.point(br.curve.inverse(p)),p) <= reach(i)
@@ -504,16 +538,16 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: f
 /// `3 √(2|f|/|κ|)` — however shallow they cross, well conditioned, the fold solved in its two-root
 /// form, not linearised. Each run of points a curve through them (`nurbs::interpolate`, cubic,
 /// by chord length).
-pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,tol: f64) -> Vec<Branch> {
+pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,tol: Tol) -> Vec<Branch> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
     // (the box's edges a rounding's width wide: a station on one stays on it)
-    let inside = |uv: Uv| (0..2).all(|k| uv[k] >= d[k][0]-1e-9*w[k] && uv[k] <= d[k][1]+1e-9*w[k]);
+    let inside = |uv: Uv| (0..2).all(|k| uv[k] >= d[k][0]-part::PART*w[k] && uv[k] <= d[k][1]+part::PART*w[k]);
     let mut out: Vec<Branch> = Vec::new();
     // the touch: runs of the ridge where the fold is within `tol` of nought
     let mut run: Vec<V> = Vec::new();
     let mut runs: Vec<Vec<V>> = Vec::new();
     for (k,&uv) in r.uv.iter().enumerate() {
-        if r.value[k].abs() <= tol { run.push(a.point(uv)) } else if !run.is_empty() { runs.push(std::mem::take(&mut run)) }
+        if r.value[k].abs() <= tol.length() { run.push(a.point(uv)) } else if !run.is_empty() { runs.push(std::mem::take(&mut run)) }
     }
     if !run.is_empty() { runs.push(run) }
     for pts in runs { if let Some(c) = fitted(&pts) { out.push(Branch {curve:c,contact:Contact::Touching}) } }
@@ -525,7 +559,7 @@ pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,to
     };
     for (k,&uv) in r.uv.iter().enumerate() {
         let (v,kappa,n) = (r.value[k],r.curvature[k],r.across[k]);
-        if !(v*kappa < 0.) || v.abs() <= tol { flush(&mut sides,&mut out); continue }
+        if !(v*kappa < 0.) || v.abs() <= tol.length() { flush(&mut sides,&mut out); continue }
         let reach = 3.*(2.*v.abs()/kappa.abs()).sqrt();
         let sp = speeds(a,uv);
         // (round a period the box spans whole: a crossing beside a ridge on its seam is inside)
@@ -557,7 +591,7 @@ pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,to
         let (at_,value) = (|t: f64| gd(t),|t: f64| crate::util::interval::Iv::point(g(t)));
         let fold = crate::util::isolate::Parts {at:&at_,value:&value,slope:&|_,_| crate::util::interval::Iv::ANY};
         let roots = crate::util::isolate::roots_by(&crate::util::isolate::Bounded(&bound),crate::util::meter::Stage::Ray,&fold,
-            [-reach,reach],tol*1e-3,&|t| g(t).abs() <= tol).unwrap_or_default();
+            [-reach,reach],tol.root(),&|t| g(t).abs() <= tol.length()).unwrap_or_default();
         let plus = roots.iter().filter(|x| x.at > 0. && !x.touch).map(|x| x.at).fold(f64::INFINITY,f64::min);
         let minus = roots.iter().filter(|x| x.at < 0. && !x.touch).map(|x| x.at).fold(f64::NEG_INFINITY,f64::max);
         if !(plus.is_finite() && minus.is_finite()) || !inside(at(plus)) || !inside(at(minus)) { flush(&mut sides,&mut out); continue }
@@ -570,9 +604,9 @@ pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,to
 
 /// From a critical point of `f` that is no zero of it, the points of the meeting reached walking
 /// down (or up) `|f|`'s gradient toward zero in eight ways out: a branch closing round it is met so.
-fn descents(a: &Surface,d: [[f64;2];2],b: &Surface,uv: Uv,tol: f64) -> Vec<V> {
+fn descents(a: &Surface,d: [[f64;2];2],b: &Surface,uv: Uv,tol: Tol) -> Vec<V> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
-    let h = [w[0]*1e-5,w[1]*1e-5];
+    let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
     let mut out = Vec::new();
     for k in 0..8 {
         let ang = std::f64::consts::TAU*k as f64/8.;
@@ -582,12 +616,12 @@ fn descents(a: &Surface,d: [[f64;2];2],b: &Surface,uv: Uv,tol: f64) -> Vec<V> {
         for _ in 0..400 {
             if !(x[0] >= d[0][0] && x[0] <= d[0][1] && x[1] >= d[1][0] && x[1] <= d[1][1]) { break }
             let (fx,g,_) = jet(a,b,x,h);
-            if fx.abs() <= tol || fx.signum() != sign {
+            if fx.abs() <= tol.length() || fx.signum() != sign {
                 // bracketed between the last step and this one: bisect along the gradient line
                 out.push(a.point(x));
                 break
             }
-            let gn = (g[0]*g[0]/(w[0]*w[0])+g[1]*g[1]/(w[1]*w[1])).sqrt().max(1e-300);
+            let gn = (g[0]*g[0]/(w[0]*w[0])+g[1]*g[1]/(w[1]*w[1])).sqrt().max(part::NOUGHT);
             // a step a fiftieth of the box across, scaled to the gradient, down |f|
             let s = 0.02/gn;
             x = [x[0]-sign*s*g[0]/(w[0]*w[0])*w[0]*w[0],x[1]-sign*s*g[1]/(w[1]*w[1])*w[1]*w[1]];
@@ -607,7 +641,7 @@ fn contact(a: &Surface,b: &Surface,c: &Curve,(lo,hi): (V,V)) -> Contact {
             // the stretch within the box: a line's
             let (mut t0,mut t1) = (f64::NEG_INFINITY,f64::INFINITY);
             for k in 0..3 {
-                if d[k].abs() < 1e-300 { continue }
+                if d[k].abs() < part::NOUGHT { continue }
                 let (x,y) = ((lo[k]-p[k])/d[k],(hi[k]-p[k])/d[k]);
                 t0 = t0.max(x.min(y)); t1 = t1.min(x.max(y));
             }
@@ -623,7 +657,7 @@ fn contact(a: &Surface,b: &Surface,c: &Curve,(lo,hi): (V,V)) -> Contact {
         let p = c.point(span[0]+(span[1]-span[0])*j as f64/64.);
         if (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k]) { continue }
         any = true;
-        if norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))) > 1e-3 { return Contact::Crossing }
+        if norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))) > CROSSING { return Contact::Crossing }
     }
     if any { Contact::Touching } else { Contact::Crossing }
 }
@@ -656,7 +690,7 @@ impl From<Unmarched> for KernelError {
 /// what it finds; then it is marched again with them known. Refused as before where a seed
 /// the march does not settle stands on the meeting, held by no branch, or where there was no seed to
 /// read past. The march's curves, and every branch known.
-pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnOnce() -> ([(&'s Surface,[[f64;2];2]);2],Vec<V>),
+pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnOnce() -> ([(&'s Surface,[[f64;2];2]);2],Vec<V>),
     march: &mut dyn FnMut(&Sampled,bool) -> Result<Vec<Curve>,Unmarched>) -> Result<(Vec<Curve>,Vec<Branch>),KernelError> {
     let read = ridged.is_some();
     let mut branches = ridged.unwrap_or_else(|| Sampled::new(Vec::new()));
@@ -689,7 +723,7 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
         // (a seed is near the meeting, not on it: one the march settles onto a branch found already
         // gives that branch again, known by its middle)
         let on = |q: V,crossing: &[Branch]| branches.branches().iter().chain(crossing)
-            .any(|br| distance(br.curve.point(br.curve.inverse(q)),q) <= 8.*tol);
+            .any(|br| distance(br.curve.point(br.curve.inverse(q)),q) <= tol.on_curve());
         if on(p,&crossing) { return true }
         let Some(curve) = parametric(a,b,p,lo,hi,Some([da,db]),tol) else { return false };
         let Some([t0,t1]) = crate::geom::curve_domain(&curve) else { return false };
@@ -712,7 +746,7 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
     // (on each patch: a seed on both surfaces past either box — where two faces of one surface are
     // read against the other, a seed of the one at its own touch is on the other's surface past its
     // box — is no point of this meeting, #1065)
-    let on_both = |p: V| [(a,da),(b,db)].iter().all(|&(s,d)| distance(s.point(s.inverse(p)),p) <= 8.*tol && in_box(s,d,p,tol));
+    let on_both = |p: V| [(a,da),(b,db)].iter().all(|&(s,d)| distance(s.point(s.inverse(p)),p) <= tol.on_curve() && in_box(s,d,p,tol));
     let stuck: Vec<V> = left.into_iter().filter(|&p| on_both(p) && !on_a_branch(a,b,&branches,p,tol)).collect();
     if super::debug() { eprintln!("brep: past a shallow refusal of a {} and a {}: {known} known, {} branches now, {} seeds free, {} stuck on the meeting",
         a.kind(),b.kind(),branches.branches().len(),free.len(),stuck.len()) }
@@ -739,7 +773,7 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: f64,past_inputs: impl FnO
 /// cubic through them by chord length, the meeting's own point between two settled in where it
 /// strays from them by more than a quarter of `tol`. None where the seed does not settle, or the
 /// march goes nowhere.
-pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Option<[[[f64;2];2];2]>,tol: f64) -> Option<Curve> {
+pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Option<[[[f64;2];2];2]>,tol: Tol) -> Option<Curve> {
     type X = [f64;4];
     let parts = |x: X| { let (pa,au,av) = a.d1([x[0],x[1]]); let (pb,bu,bv) = b.d1([x[2],x[3]]); (sub(pa,pb),[au,av,scale(bu,-1.),scale(bv,-1.)],pa) };
     // minimum-norm Newton onto the meeting: the point, and the Jacobian there
@@ -748,7 +782,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             let (f,j,p) = parts(x);
             // (to a millionth of `tol`: where the two all but touch, a residual moves the point along
             // their common normal by itself over the sine of their angle, 3e3 times at 0.02°)
-            if crate::util::space::norm(f) <= 1e-6*tol { return Some((x,p,j)) }
+            if crate::util::space::norm(f) <= tol.converged() { return Some((x,p,j)) }
             let m: [V;3] = std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| j[k][r]*j[k][c]).sum()));
             let y = crate::ssi::solve3(m,f);
             if !y.iter().all(|v| v.is_finite()) { return None }
@@ -756,7 +790,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             x = std::array::from_fn(|k| x[k]+d[k]);
         }
         let (f,j,p) = parts(x);
-        (crate::util::space::norm(f) <= tol).then_some((x,p,j))
+        (crate::util::space::norm(f) <= tol.length()).then_some((x,p,j))
     };
     // the null vector of the Jacobian: each component its signed minor
     let null = |j: &[V;4]| -> X {
@@ -782,8 +816,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         }
         return None
     };
-    let inside = |p: V| (0..3).all(|k| p[k] >= lo[k]-tol && p[k] <= hi[k]+tol);
-    let on_patches = |p: V| a.off_patch(p).unwrap_or(0.) <= 16.*tol && b.off_patch(p).unwrap_or(0.) <= 16.*tol;
+    let inside = |p: V| (0..3).all(|k| p[k] >= lo[k]-tol.length() && p[k] <= hi[k]+tol.length());
+    let on_patches = |p: V| a.off_patch(p).unwrap_or(0.) <= tol.flat() && b.off_patch(p).unwrap_or(0.) <= tol.flat();
     // (and within each surface's box of parameters, where it is given: a periodic one read round its
     // period, a hair past its edges counted in)
     let in_boxes = |x: &X| boxes.is_none_or(|bx| [(a,0),(b,1)].iter().all(|&(s,i)| {
@@ -791,11 +825,11 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         (0..2).all(|k| {
             let (d,w) = (bx[i][k],bx[i][k][1]-bx[i][k][0]);
             let v = periods[k].map_or(x[2*i+k],|per| super::geom::around(x[2*i+k],d[0],per));
-            v >= d[0]-1e-9*w && v <= d[1]+1e-9*w
+            v >= d[0]-part::PART*w && v <= d[1]+part::PART*w
         })
     }));
     let size = distance(lo,hi);
-    let h0 = 1e-3*size;
+    let h0 = FIRST_STEP*size;
     let mut halves: Vec<Vec<(X,V)>> = Vec::new();
     let mut closed = false;
     for sense in [1.,-1.] {
@@ -804,7 +838,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         let (mut x,mut p) = (x0,p0);
         let mut last: Option<X> = None;
         let mut h = h0;
-        let floor = 1e-6*h0;
+        let floor = part::FINE*h0;
         // the Jacobian at `x`, carried from the step that settled there
         let mut j = j0;
         // the meeting's tangent in space at a point: the null vector carried onto `a`
@@ -857,13 +891,13 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
                         Some((y,q,_)) if inside(q) && on_patches(q) && in_boxes(&y) => { a0 = m; end = Some((y,q)) }
                         _ => a1 = m,
                     }
-                    if a1-a0 <= 1e-3*tol { break }
+                    if a1-a0 <= tol.root() { break }
                 }
                 // (one landing within a quarter step of the last point stands for it: two points a
                 // hair apart set the cubic through them ringing)
                 if let Some(e) = end {
                     if distance(e.1,p) < 0.25*h && pts.len() > 1 { pts.pop(); }
-                    if distance(e.1,pts.last().unwrap().1) > tol { pts.push(e) }
+                    if distance(e.1,pts.last().unwrap().1) > tol.length() { pts.push(e) }
                 }
                 break
             }
@@ -896,7 +930,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     for round in 0..8 {
         let xs: Vec<V> = chain.iter().map(|c| c.1).collect();
         let mut params = vec![0.];
-        for w in xs.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(1e-300)) }
+        for w in xs.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(part::NOUGHT)) }
         let length = *params.last().unwrap();
         let params: Vec<f64> = params.iter().map(|t| t/length).collect();
         let Some(curve) = crate::nurbs::interpolate(&xs,&params,3.min(xs.len()-1)) else {
@@ -917,7 +951,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             }
             let off = gap(0.5*(l+r));
             worst = worst.max(off);
-            if off > 0.25*tol { more.push((i+1,(y,q))) }
+            if off > tol.fit() { more.push((i+1,(y,q))) }
         }
         if more.is_empty() { return Some(Curve::BSpline(std::sync::Arc::new(curve))) }
         if crate::debug() { eprintln!("brep: marched {} points, {} more, the worst {worst:e} off",chain.len(),more.len()) }
@@ -935,7 +969,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             match settle(mid).map(|(y,q,_)| (y,q)) {
                 Some(m) if depth < 24 && {
                     let c = scale(add(p.1,q.1),0.5);
-                    distance(c,m.1) > 0.25*tol
+                    distance(c,m.1) > tol.fit()
                 } => { todo.push((m,q,depth+1)); todo.push((p,m,depth+1)) }
                 _ => fine.push(q),
             }
@@ -944,7 +978,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     }
     let xs: Vec<V> = fine.iter().map(|c| c.1).collect();
     let mut params = vec![0.];
-    for w in xs.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(1e-300)) }
+    for w in xs.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(part::NOUGHT)) }
     let length = *params.last().unwrap();
     let params: Vec<f64> = params.iter().map(|t| t/length).collect();
     if crate::debug() { eprintln!("brep: marched as a polyline of {} points",xs.len()) }
@@ -959,14 +993,14 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
 /// parameters, `[lo, hi]` the box in space the meeting is wanted within. The curves of every branch
 /// read; refused where a seed stands on the meeting and nothing reads its branch.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn through(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],seeds: &[V],lo: V,hi: V,tol: f64)
+pub(crate) fn through(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],seeds: &[V],lo: V,hi: V,tol: Tol)
     -> Result<Vec<Curve>,KernelError> {
     let (traced,branches) = marched(Some(Sampled::new(Vec::new())),tol,|| ([(a,da),(b,db)],seeds.to_vec()),&mut |known,past| {
-        if !past { return Ok(super::ssi::trace(a,b,seeds,lo,hi,tol)?) }
+        if !past { return Ok(super::ssi::trace(a,b,seeds,lo,hi,tol.length())?) }
         // (past a refusal, each seed no branch holds traced alone, one refused again passed by)
         let seeds: Vec<V> = seeds.iter().copied().filter(|&p| !on_a_branch(a,b,known,p,tol)).collect();
         let mut found = Vec::new();
-        traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace(a,b,&[p],lo,hi,tol),tol);
+        traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace(a,b,&[p],lo,hi,tol.length()),tol);
         Ok(found)
     })?;
     Ok(traced.into_iter().chain(branches.into_iter().map(|br| br.curve)).collect())
@@ -983,21 +1017,22 @@ pub(crate) fn ridge_order(a: &Surface,b: &Surface) -> [usize;2] {
 /// passed by, and one whose march is refused as shallow again — standing where the ridges and level
 /// curves read the meeting (a branch arriving tangent at a touch) — passed by too.
 pub(crate) fn traced_alone(seeds: &[V],found: &mut Vec<Curve>,trace: &mut dyn FnMut(V) -> Result<Vec<Curve>,super::ssi::Shallow>,
-    tol: f64) {
+    tol: Tol) {
     for &p in seeds {
-        if found.iter().any(|c| distance(c.point(c.inverse(p)),p) <= 8.*tol) { continue }
+        if found.iter().any(|c| distance(c.point(c.inverse(p)),p) <= tol.on_curve()) { continue }
         if let Ok(more) = trace(p) { found.extend(more) }
     }
 }
 
 /// **The meeting of `a` over the box `da` of its parameters and `b` over `db`**, to `tol` (the
 /// module's account).
-pub fn meet(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64) -> Result<Meeting,KernelError> { meet_with(a,da,b,db,tol,true) }
+pub fn meet(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64) -> Result<Meeting,KernelError> { let tol = Tol::new(tol); meet_with(a,da,b,db,tol.length(),true) }
 
 /// `meet`, its closed forms taken where `closed_forms`, else bypassed: the general method alone,
 /// what each closed form is held to (#778 T5). An argument, not a switch, so nothing else changes.
 pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64,closed_forms: bool) -> Result<Meeting,KernelError> {
-    if super::ssi::same(a,b,tol) { return Ok(Meeting {same:true,branches:Vec::new(),singular:Vec::new(),closed_form:true}) }
+    let tol = Tol::new(tol);
+    if super::ssi::same(a,b,tol.length()) { return Ok(Meeting {same:true,branches:Vec::new(),singular:Vec::new(),closed_form:true}) }
     let (ra,rb) = (reach(a,da),reach(b,db));
     let (lo,hi) = shared(ra,rb);
     let mut singular: Vec<Point> = Vec::new();
@@ -1006,17 +1041,17 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
     let mut touches: Vec<super::ssi::Touch> = Vec::new();
     // the Morse analysis in each surface's parameters: the critical set of the other's distance,
     // found once a side and read for the singular points, the ridges and the seeds (#780 R4)
-    let sets = [critical_set(a,da,b,tol),critical_set(b,db,a,tol)];
+    let sets = [critical_set(a,da,b,tol.length()),critical_set(b,db,a,tol.length())];
     let mut critical: Vec<(V,bool)> = Vec::new();
     for (s,set) in [a,b].into_iter().zip(&sets) {
         for c in set {
             let p = s.point(c.uv);
             if (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k]) { continue }
-            critical.push((p,c.value.abs() <= 8.*tol));
+            critical.push((p,c.value.abs() <= tol.on_curve()));
         }
     }
     for &(p,zero) in &critical {
-        if !zero || singular.iter().any(|q| distance(q.at,p) <= 1e3*tol) { continue }
+        if !zero || singular.iter().any(|q| distance(q.at,p) <= tol.near()) { continue }
         match super::ssi::touch(a,b,p) {
             Some(t) if t.branches.is_empty() => {
                 singular.push(Point {at:p,kind:Singular::Touch});
@@ -1028,7 +1063,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
         }
     }
     let start = crate::util::clock::Instant::now();
-    let met = if closed_forms { intersect(a,b,tol) } else { Ssi::Traced };
+    let met = if closed_forms { intersect(a,b,tol.length()) } else { Ssi::Traced };
     crate::util::meter::meeting(a.kind(),b.kind(),!matches!(met,Ssi::Traced),start.elapsed());
     let (curves,closed_form,ridged) = match met {
         Ssi::Same => return Ok(Meeting {same:true,branches:Vec::new(),singular:Vec::new(),closed_form:true}),
@@ -1047,13 +1082,13 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
             seeds.extend(boundary_seeds(b,db,a));
             for ((s,d,o),set) in [(a,da,b),(b,db,a)].into_iter().zip(&sets) {
                 for c in set {
-                    if c.value.abs() > 8.*tol { seeds.extend(descents(s,d,o,c.uv,tol)); }
+                    if c.value.abs() > tol.on_curve() { seeds.extend(descents(s,d,o,c.uv,tol)); }
                 }
             }
             // a seed where they touch traces nothing; the touch is a singular point; and a seed on a
             // branch a ridge holds is that branch
             let touch_points: Vec<V> = singular.iter().map(|q| q.at).collect();
-            seeds.retain(|&p| !touch_points.iter().any(|&q| distance(p,q) <= 1e3*tol));
+            seeds.retain(|&p| !touch_points.iter().any(|&q| distance(p,q) <= tol.near()));
             if super::debug() { for &p in &seeds {
                 let off = from_ridges.branches().iter().map(|br| distance(br.curve.point(br.curve.inverse(p)),p)).fold(f64::INFINITY,f64::min);
                 eprintln!("brep: seed {p:?}: {off:e} from the ridges' {} branches, sine {:e}, on {}",from_ridges.branches().len(),
@@ -1068,9 +1103,9 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
                     // (the seeds are clear of the ridges' branches: of those marched past too)
                     let seeds: Vec<V> = seeds.iter().copied().filter(|&p| !on_a_branch(a,b,known,p,tol)).collect();
                     let mut found = Vec::new();
-                    traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace(a,b,&[p],lo,hi,tol),tol);
+                    traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace(a,b,&[p],lo,hi,tol.length()),tol);
                     found
-                } else { super::ssi::trace(a,b,&seeds,lo,hi,tol)? };
+                } else { super::ssi::trace(a,b,&seeds,lo,hi,tol.length())? };
                 let curves: Vec<Curve> = known.branches().iter().map(|br| br.curve.clone()).collect();
                 // what no seed reached, proved absent cell by cell between analytic surfaces
                 if super::ssi::searchable(a) && super::ssi::searchable(b) {
@@ -1087,7 +1122,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
                         &mut |_,_| false,lo,hi,tol)? {
                         more += 1;
                         if more > 64 { return Err(KernelError::failed(format!("a {} and a {} meet in more than 64 curves no seed reaches",a.kind(),b.kind())).into()) }
-                        let found = match super::ssi::trace(a,b,&[p],lo,hi,tol) {
+                        let found = match super::ssi::trace(a,b,&[p],lo,hi,tol.length()) {
                             // past a refusal, one refused again stands where the branches read it
                             Err(_) if past => break,
                             found => found?,
@@ -1107,8 +1142,8 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
     // where two branches of a closed form cross (two cylinders of one radius whose axes cross)
     for i in 0..curves.len() { for j in i+1..curves.len() {
         let (Some(pi),Some(pj)) = (curves[i].period(),curves[j].period()) else { continue };
-        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol)?.unwrap_or_default() {
-            if singular.iter().any(|s| distance(s.at,q) <= 1e3*tol) { continue }
+        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol.length())?.unwrap_or_default() {
+            if singular.iter().any(|s| distance(s.at,q) <= tol.near()) { continue }
             let ds = [curves[i].tangent(curves[i].inverse(q)),curves[j].tangent(curves[j].inverse(q))];
             singular.push(Point {at:q,kind:Singular::Crossing(ds.iter().flat_map(|&d| [d,scale(d,-1.)]).collect())});
         }
@@ -1166,7 +1201,7 @@ pub(crate) struct Shared {
 impl Shared {
     /// The index of `s` among the surfaces seen: an earlier one it is the same as (exactly, or
     /// within `tol` where both are of the same kind), else a new one.
-    pub(crate) fn index(&mut self,s: &Surface,tol: f64) -> usize { self.index_over(s,tol,super::geom::EMPTY) }
+    pub(crate) fn index(&mut self,s: &Surface,tol: Tol) -> usize { self.index_over(s,tol,super::geom::EMPTY) }
     /// **The index of a face's surface** (#961, `tolerant`'s surface onto a surface): `index`, the
     /// surface `s` of a face filling the box `region`, the same as an earlier one where the two stand
     /// within `ON_CURVE` tolerances of each other over the part of the face's box the faces given
@@ -1175,12 +1210,12 @@ impl Shared {
     /// on one plane through rounded points, leaning a hair apart, are on one surface wherever any
     /// phase of the arrangement asks, and an edge of either merged into the other's bounds faces on
     /// one surface. The index's region grows by the face's.
-    pub(crate) fn index_over(&mut self,s: &Surface,tol: f64,region: super::geom::Box3) -> usize {
+    pub(crate) fn index_over(&mut self,s: &Surface,tol: Tol,region: super::geom::Box3) -> usize {
         let mine = self.of_kind.entry(s.kind()).or_default();
         let found = mine.iter().copied().find(|&i| self.surfaces[i] == *s)
-            .or_else(|| mine.iter().copied().find(|&i| match common(self.regions[i],region,tol) {
-                r if (0..3).all(|k| r.0[k] <= r.1[k]) => super::ssi::same_over(&self.surfaces[i],s,super::tolerant::ON_CURVE*tol,r),
-                _ => super::ssi::same(&self.surfaces[i],s,tol),
+            .or_else(|| mine.iter().copied().find(|&i| match common(self.regions[i],region,tol.length()) {
+                r if (0..3).all(|k| r.0[k] <= r.1[k]) => super::ssi::same_over(&self.surfaces[i],s,tol.on_curve(),r),
+                _ => super::ssi::same(&self.surfaces[i],s,tol.length()),
             }));
         if let Some(i) = found { super::geom::widen(&mut self.regions[i],region); return i }
         self.push(s,region)
@@ -1201,12 +1236,12 @@ impl Shared {
     /// on, #880), else a new one — never an index another surface is read the same as over a
     /// region alone, which would join what the caller parted, nor one another class has taken
     /// unless a member is exactly its surface.
-    pub(crate) fn class(&mut self,rep: &Surface,members: &[&Surface],region: super::geom::Box3,tol: f64) -> usize {
+    pub(crate) fn class(&mut self,rep: &Surface,members: &[&Surface],region: super::geom::Box3,tol: Tol) -> usize {
         let mine = self.of_kind.entry(rep.kind()).or_default();
         let (surfaces,classed,given) = (&self.surfaces,&self.classed,&self.was_given);
         let is_given = |i: usize| given.iter().any(|&(a,b)| a == i || b == i);
         let i = match mine.iter().copied().find(|&i| members.iter().any(|m| surfaces[i] == **m
-            || (is_given(i) && !classed.contains(&i) && super::ssi::same(&surfaces[i],m,tol)))) {
+            || (is_given(i) && !classed.contains(&i) && super::ssi::same(&surfaces[i],m,tol.length())))) {
             Some(i) => { super::geom::widen(&mut self.regions[i],region); i }
             None => self.push(rep,region),
         };
@@ -1220,17 +1255,17 @@ impl Shared {
     /// Two indices each given a class of faces of one kind (`class`) are one only where they are
     /// one index: the classes were drawn apart face by face, and a reading over the regions they
     /// fill would join what no two of their faces are.
-    pub(crate) fn one(&self,i: usize,j: usize,tol: f64) -> bool {
+    pub(crate) fn one(&self,i: usize,j: usize,tol: Tol) -> bool {
         if i == j { return true }
         let classed = self.classed.contains(&i) && self.classed.contains(&j);
         if classed && self.surfaces[i].kind() == self.surfaces[j].kind() { return false }
-        let shared = common(self.regions[i],self.regions[j],tol);
+        let shared = common(self.regions[i],self.regions[j],tol.length());
         (0..3).all(|k| shared.0[k] <= shared.1[k])
-            && super::ssi::same_over(&self.surfaces[i],&self.surfaces[j],super::tolerant::ON_CURVE*tol,shared)
+            && super::ssi::same_over(&self.surfaces[i],&self.surfaces[j],tol.on_curve(),shared)
     }
     /// The meeting of surfaces `i` and `j` (indices), found once: the first surface of each index
     /// met with the other's, in the order asked (a closed form's curves run as the order says).
-    pub(crate) fn meeting(&mut self,i: usize,j: usize,tol: f64) -> Ssi {
+    pub(crate) fn meeting(&mut self,i: usize,j: usize,tol: Tol) -> Ssi {
         if let Some(m) = self.meetings.get(&(i,j)) { return m.clone() }
         // a given meeting laid as a closed form is, in either order, and counted where it is first
         // asked for, as the profile counts those it finds
@@ -1242,7 +1277,7 @@ impl Shared {
         }
         let start = crate::util::clock::Instant::now();
         let (m,rest) = if i != j && self.one(i,j,tol) { (Ssi::Same,None) }
-            else { super::ssi::meeting_resting(&self.surfaces[i],&self.surfaces[j],tol) };
+            else { super::ssi::meeting_resting(&self.surfaces[i],&self.surfaces[j],tol.length()) };
         if let Some(p) = rest { self.rests.insert((i.min(j),i.max(j)),p); }
         // the profile's count of meetings found in closed form and left to a trace (#777 V4)
         crate::util::meter::meeting(self.surfaces[i].kind(),self.surfaces[j].kind(),!matches!(m,Ssi::Traced),start.elapsed());
@@ -1260,7 +1295,7 @@ impl Shared {
     /// surfaces' meeting, laid with no search for it, as a closed form is, in either order; and
     /// `touches`, the points where the two touch besides (#942 F3, `given_touches`). Two touches
     /// given for one pair are its meeting together.
-    pub(crate) fn give(&mut self,a: &Surface,b: &Surface,curves: &[Curve],touches: &[V],tol: f64) {
+    pub(crate) fn give(&mut self,a: &Surface,b: &Surface,curves: &[Curve],touches: &[V],tol: Tol) {
         let (i,j) = (self.index(a,tol),self.index(b,tol));
         self.was_given.insert((i.min(j),i.max(j)));
         self.given.entry((i.min(j),i.max(j))).or_default().extend(curves.iter().cloned());
@@ -1291,7 +1326,7 @@ impl Shared {
     /// the tolerance, and the touch there alone over its radius, #994). Any other closed form
     /// meeting in no curve is no knowledge of it: it may leave out a point the two touch at.
     /// `None` where it is traced, or that.
-    pub(crate) fn known(&mut self,i: usize,j: usize,tol: f64) -> Option<Met> {
+    pub(crate) fn known(&mut self,i: usize,j: usize,tol: Tol) -> Option<Met> {
         if self.given(i,j) { return Some(Met::On(self.given_curves(i,j),self.given_touches(i,j))) }
         match self.meeting(i,j,tol) {
             Ssi::Same => Some(Met::Same),
@@ -1370,7 +1405,7 @@ pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) 
             s = wrap(a,a.inverse(pb),ta);
             pa = a.point(s);
             let d = distance(pa,pb);
-            if !(d < last*(1.-1e-9)) { last = d; break }
+            if !(d < last*(1.-part::PART)) { last = d; break }
             last = d;
         }
         // then Gauss–Newton on `a(s) − b(t)` over both parameters at once, each step kept where it
@@ -1380,9 +1415,9 @@ pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) 
         // (each trial's points and rates read once, carried to the next step)
         let (mut ja,mut jb) = (a.d1(s),b.d1(t));
         for _ in 0..30 {
-            if last <= 1e-15*(1.+norm(pa)) { break }
+            if last <= part::SETTLED*(1.+norm(pa)) { break }
             let ((qa,da),(qb,db)) = (ja,jb);
-            if !(norm(cross(da,db)).powi(2) > 1e-24*dot(da,da)*dot(db,db)) { break }
+            if !(norm(cross(da,db)).powi(2) > part::PARALLEL_SQUARED*dot(da,da)*dot(db,db)) { break }
             let [ds,dt] = super::geom::solved(da,scale(db,-1.),sub(qb,qa));
             let (s2,t2) = (wrap(a,s+ds,ta),wrap(b,t+dt,tb));
             if !(s2.is_finite() && t2.is_finite()) { break }
@@ -1391,10 +1426,10 @@ pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) 
             if !(d < last) { break }
             (s,t,pa,last,ja,jb) = (s2,t2,ka.0,d,ka,kb);
         }
-        if !(last <= reach) || s < ta[0]-1e-12 || s > ta[1]+1e-12 || t < tb[0]-1e-12 || t > tb[1]+1e-12 { return }
+        if !(last <= reach) || s < ta[0]-part::PARAM_NOUGHT || s > ta[1]+part::PARAM_NOUGHT || t < tb[0]-part::PARAM_NOUGHT || t > tb[1]+part::PARAM_NOUGHT { return }
         // two crossing at a shallow angle meet over a stretch `reach / sin θ` long: one crossing
         let (da,db) = (a.tangent(s),b.tangent(t));
-        let sine = (norm(cross(da,db))/(norm(da)*norm(db)).max(1e-300)).max(1e-3);
+        let sine = (norm(cross(da,db))/(norm(da)*norm(db)).max(part::NOUGHT)).max(SINE_FLOOR);
         match out.iter_mut().find(|x| distance(x.2,pa) <= 2.*reach/sine) {
             Some(x) => if last < x.3 { *x = (s,t,pa,last) },
             None => out.push((s,t,pa,last)),

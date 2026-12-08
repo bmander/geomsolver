@@ -29,10 +29,12 @@
 //! cannot agree (one side of a Möbius band) is refused. Each shell is turned to enclose its
 //! material outward, a void — a shell inside an odd number of others — inward. What comes back
 //! passes `Brep::check` at `tol`.
+use crate::util::part;
+use super::tolerant::Tol;
 use super::geom::{Curve,Uv,V};
 use super::query::{Located,Place};
 use super::topo::{Brep,Coedge,EdgeCurve,EdgeId,EdgeUse,Editor,FaceId,Pcurve,Vertex,VertexId};
-use super::tolerant::{on_stretch,same_edge,Pool,ON_CURVE};
+use super::tolerant::{on_stretch,same_edge,Pool};
 use super::{KernelError,Kind};
 use crate::util::bvh::{Bounds,Bvh};
 use crate::util::space::distance;
@@ -46,7 +48,8 @@ type At = EdgeUse;
 /// three or more lie along one another, `Kind::Refused` where the faces cannot be turned to agree
 /// or a shell encloses nothing.
 pub fn sewn(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
-    if !(tol > 0.) { return Err(KernelError::new(Kind::Failed,format!("faces sewn to a tolerance of {tol}"))) }
+    let tol = Tol::new(tol);
+    if !(tol.length() > 0.) { return Err(KernelError::new(Kind::Failed,format!("faces sewn to a tolerance of {}",tol.length()))) }
     let mut b = Brep::editor();
     for p in pieces { b.join(p); }
     if b.faces().is_empty() { return Err(KernelError::new(Kind::Open,"no faces to sew")) }
@@ -56,12 +59,12 @@ pub fn sewn(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
     pair_edges(&mut b,tol,false,None)?;
     b.compacted();
     b.measure_tolerances();
-    if let Some((i,e)) = b.edges().iter().enumerate().find(|(_,e)| e.tol() > ON_CURVE*tol) {
+    if let Some((i,e)) = b.edges().iter().enumerate().find(|(_,e)| e.tol() > tol.on_curve()) {
         return Err(KernelError::new(Kind::Refused,format!("a sewn edge {i} near {:?} stands {:e} off a face it bounds",
             middle(b.as_brep(),i),e.tol())))
     }
     orient(&mut b,tol)?;
-    let b = b.finish_checked(tol)?;
+    let b = b.finish_checked(tol.length())?;
     Ok(crate::query::certify_shells(b))
 }
 
@@ -76,6 +79,7 @@ pub fn sewn(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
 /// are fitted a hair clear of it, their rows apart in the roll by that hair and one row, which no
 /// reading of their parameters' values tells from two rows near one another beside a swallowtail.
 pub fn sewn_open(pieces: &[Brep],tol: f64,across: &dyn Fn(Uv) -> Option<usize>) -> Result<Brep,KernelError> {
+    let tol = Tol::new(tol);
     let mut b = Brep::editor();
     let mut piece_of: Vec<usize> = Vec::new();
     for (k,p) in pieces.iter().enumerate() {
@@ -108,14 +112,14 @@ pub fn parts(b: &Brep) -> Vec<Brep> {
 }
 
 /// Every boundary edge whose curve lies within `tol` of its start made degenerate: a pole.
-fn poles(b: &mut Editor,tol: f64) {
+fn poles(b: &mut Editor,tol: Tol) {
     let free = free(b.as_brep(),b.uses(),None);
     let collapsed: Vec<EdgeId> = b.edges().iter().enumerate().zip(free).filter(|((_,_),f)| *f).filter_map(|((ei,e),_)| {
         let EdgeCurve::Curve(c) = &e.curve else { return None };
         let at = c.point(e.t[0]);
         let hit = match c {
-            Curve::BSpline(s) => s.poles_over(e.t).iter().all(|&q| distance(q,at) <= tol),
-            _ => (0..=32).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/32.).chain(c.breaks(e.t)).all(|t| distance(c.point(t),at) <= tol),
+            Curve::BSpline(s) => s.poles_over(e.t).iter().all(|&q| distance(q,at) <= tol.length()),
+            _ => (0..=32).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/32.).chain(c.breaks(e.t)).all(|t| distance(c.point(t),at) <= tol.length()),
         };
         hit.then_some(EdgeId::new(ei))
     }).collect();
@@ -132,7 +136,7 @@ fn middle(b: &Brep,e: usize) -> V { let e = &b.edges()[e]; e.point(0.5*(e.t[0]+e
 /// and a corner of one was merged with a vertex of the other (#880 T1d, the tumbling torus turned
 /// whole). Nor is a vertex merged with another of its own piece (`piece_of`, each vertex's): a
 /// piece's vertices are its own already, and two a hair apart there are two.
-fn merge_vertices_on_rows(b: &mut Editor,tol: f64,across: &dyn Fn(Uv) -> Option<usize>,piece_of: &[usize]) -> Vec<Option<usize>> {
+fn merge_vertices_on_rows(b: &mut Editor,tol: Tol,across: &dyn Fn(Uv) -> Option<usize>,piece_of: &[usize]) -> Vec<Option<usize>> {
     let mut row: Vec<Option<usize>> = vec![None;b.vertices().len()];
     for f in b.faces() {
         for c in f.loops.iter().flatten() {
@@ -145,7 +149,7 @@ fn merge_vertices_on_rows(b: &mut Editor,tol: f64,across: &dyn Fn(Uv) -> Option<
     let mut at: Vec<VertexId> = Vec::with_capacity(b.vertices().len());
     for (i,(v,&r)) in b.vertices().iter().zip(&row).enumerate() {
         let k = piece_of[i];
-        let near = merged.iter().enumerate().filter(|(_,(m,mr,ks))| same_row(*mr,r) && !ks.contains(&k) && distance(m.p,v.p) <= tol)
+        let near = merged.iter().enumerate().filter(|(_,(m,mr,ks))| same_row(*mr,r) && !ks.contains(&k) && distance(m.p,v.p) <= tol.length())
             .min_by(|x,y| distance(x.1.0.p,v.p).total_cmp(&distance(y.1.0.p,v.p))).map(|(i,_)| i);
         match near {
             Some(j) => { merged[j].0.carry_tol(v); merged[j].2.push(k); at.push(VertexId::new(j)) }
@@ -162,7 +166,7 @@ fn merge_vertices_on_rows(b: &mut Editor,tol: f64,across: &dyn Fn(Uv) -> Option<
 fn same_row(x: Option<usize>,y: Option<usize>) -> bool { x == y }
 
 /// The pieces' vertices merged where they come within `tol` (`Pool`), each keeping its tolerance.
-fn merge_vertices(b: &mut Editor,tol: f64) {
+fn merge_vertices(b: &mut Editor,tol: Tol) {
     let mut pool = Pool::new(tol);
     let at: Vec<VertexId> = b.vertices().iter().map(|v| VertexId(pool.at(v.p))).collect();
     let mut vertices = pool.vertices();
@@ -184,8 +188,8 @@ fn free(b: &Brep,uses: &[Vec<At>],across: Option<&dyn Fn(Uv) -> Option<usize>>) 
 /// vertex found by their boxes.
 /// Where `rows` is given (each vertex's, `merge_vertices_on_rows`), an edge on a row is cut only
 /// at that row's vertices: beside a swallowtail's point a row's rim runs within `tol` of the next.
-fn split_at_vertices(b: &mut Editor,tol: f64,across: Option<&dyn Fn(Uv) -> Option<usize>>,rows: Option<&[Option<usize>]>) {
-    let reach = ON_CURVE*tol;
+fn split_at_vertices(b: &mut Editor,tol: Tol,across: Option<&dyn Fn(Uv) -> Option<usize>>,rows: Option<&[Option<usize>]>) {
+    let reach = tol.on_curve();
     let uses = b.uses();
     let free = free(b.as_brep(),uses,across);
     // each free edge's row: its middle's, where `across` holds there
@@ -221,7 +225,7 @@ fn split_at_vertices(b: &mut Editor,tol: f64,across: Option<&dyn Fn(Uv) -> Optio
 }
 
 /// Each two boundary edges lying along one another made one (the module's rules).
-fn pair_edges(b: &mut Editor,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> Option<usize>>) -> Result<(),KernelError> {
+fn pair_edges(b: &mut Editor,tol: Tol,open: bool,across: Option<&dyn Fn(Uv) -> Option<usize>>) -> Result<(),KernelError> {
     let uses = b.uses().to_vec();
     let free = free(b.as_brep(),&uses,across);
     // the boundary edges by the vertices they join
@@ -291,7 +295,7 @@ fn pair_edges(b: &mut Editor,tol: f64,open: bool,across: Option<&dyn Fn(Uv) -> O
 }
 
 /// The use of `drop` at `at` given to `keep`, which lies along it, running the same way where `same`.
-fn joined(b: &mut Editor,keep: usize,drop: usize,same: bool,at: At,tol: f64) {
+fn joined(b: &mut Editor,keep: usize,drop: usize,same: bool,at: At,tol: Tol) {
     let (fi,li,ci) = (at.face,at.lp,at.at);
     let (k,d) = (&b.edges()[keep],&b.edges()[drop]);
     let (EdgeCurve::Curve(ck),EdgeCurve::Curve(cd)) = (&k.curve,&d.curve) else { unreachable!("boundary edges lie on curves") };
@@ -301,7 +305,7 @@ fn joined(b: &mut Editor,keep: usize,drop: usize,same: bool,at: At,tol: f64) {
     // of the other: then the two curves are one parametrisation
     let [d0,d1] = if same { d.t } else { [d.t[1],d.t[0]] };
     let affine = |t: f64| d0+(t-k.t[0])/(k.t[1]-k.t[0])*(d1-d0);
-    let one = (0..=16).map(|j| k.t[0]+(k.t[1]-k.t[0])*j as f64/16.).all(|t| distance(ck.point(t),cd.point(affine(t))) <= tol);
+    let one = (0..=16).map(|j| k.t[0]+(k.t[1]-k.t[0])*j as f64/16.).all(|t| distance(ck.point(t),cd.point(affine(t))) <= tol.length());
     let [a,z] = [d0,d1].map(|t| c.pcurve.at(t,d,&face.surface,b.vertices()));
     let pcurve = match &c.pcurve {
         Pcurve::Line {..} if one => Pcurve::Line {a,b:z},
@@ -315,7 +319,7 @@ fn joined(b: &mut Editor,keep: usize,drop: usize,same: bool,at: At,tol: f64) {
 }
 
 /// The faces turned to agree across every edge and each shell outward (its voids inward).
-fn orient(b: &mut Editor,tol: f64) -> Result<(),KernelError> {
+fn orient(b: &mut Editor,tol: Tol) -> Result<(),KernelError> {
     let uses = b.uses();
     let n = b.faces().len();
     // each face's turn and shell, by a walk across the edges from each face not yet reached
@@ -351,7 +355,7 @@ fn orient(b: &mut Editor,tol: f64) -> Result<(),KernelError> {
     // to hundreds of knots each way, whose exact reading crosses every knot it spans — taken where
     // every shell's sign stands clear of ten times its bound, read exactly otherwise)
     let size = b.as_brep().size();
-    let floor = 1e-12*size*size*size;
+    let floor = part::ROUNDED*size*size*size;
     let bounded = super::props::fluxes_bounded(b.as_brep());
     let mut volumes = vec![0.;shells];
     let mut bounds = vec![0.;shells];
@@ -370,7 +374,7 @@ fn orient(b: &mut Editor,tol: f64) -> Result<(),KernelError> {
     if shells > 1 {
         let alone: Vec<Located> = (0..shells).map(|s| {
             let fs: Vec<FaceId> = (0..n).filter(|&f| shell[f] == s).map(FaceId::new).collect();
-            Located::owned(b.as_brep().sub(&fs),tol)
+            Located::owned(b.as_brep().sub(&fs),tol.length())
         }).collect();
         for s in 0..shells {
             let f = shell.iter().position(|&x| x == s).unwrap();

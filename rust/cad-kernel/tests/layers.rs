@@ -11,7 +11,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::path::{Path,PathBuf};
 
 /// **The layers, lowest first**: a module names only those of its own layer and the ones before it.
-const LAYERS: &[(&str,&[&str])] = &[
+pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     // the numerical ground: elementary functions, vectors, intervals, roots, linear algebra; and the
     // one error every layer refuses by
     ("numerics",&["util","error"]),

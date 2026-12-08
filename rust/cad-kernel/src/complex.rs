@@ -17,6 +17,8 @@
 //! boundary touches itself along an edge (kept cells meeting there across unkept ones), each kept
 //! wedge's two faces take an edge of their own, so the result is a valid boundary, and it says so
 //! (`Touch`); where it touches itself at a point, it says that too.
+use crate::util::part;
+use super::tolerant::Tol;
 use crate::KernelError;
 use super::geom::{Surface,V};
 use super::query::{Located,Place};
@@ -24,6 +26,9 @@ use super::topo::{reverse_loop,Brep,EdgeCurve,EdgeId,Face};
 use crate::util::fmath::Det;
 use crate::util::space::{cross,dot,norm,normalised,scale,sub};
 use std::collections::BTreeMap;
+
+/// A face's step about an edge, as a part of the body's size.
+const STEP_PART: f64 = 1e-3;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -37,8 +42,8 @@ const TAU: f64 = std::f64::consts::TAU;
 /// `TANGENT` — and 3e-6 off along the rest of the touch, was put on one side of the ring along a
 /// short edge and on the other beyond it, three cells one; the two stood apart in that order by
 /// 2e-9 at most).
-fn turned_back(g: f64,h: f64,step: f64,tol: f64) -> bool {
-    g > 0. && h < 0. && g*g*step <= 4.*tol*(g-h)
+fn turned_back(g: f64,h: f64,step: f64,tol: Tol) -> bool {
+    g > 0. && h < 0. && g*g*step <= tol.pad()*(g-h)
 }
 
 /// Two ways into faces from an edge closer than this (radians) are read again a step into each
@@ -79,10 +84,10 @@ fn exact_radius(s: &Surface) -> Option<f64> {
 /// leaving an edge a millionth apart, one of them exact, are ordered as they leave it, not by a step
 /// in (#942: with an exact surface beside a fitted one tied so, and `TANGENT` itself at 1e-12, the
 /// fast suite and every slow tier of the arrangement, the kernel and the sweeps stand).
-fn tie_between(a: Option<f64>,b: Option<f64>,tol: f64) -> f64 {
+fn tie_between(a: Option<f64>,b: Option<f64>,tol: Tol) -> f64 {
     match (a,b) {
-        (Some(a),Some(b)) => (16.*tol/a.min(b)).clamp(1e-12,TANGENT),
-        (Some(a),None) | (None,Some(a)) => (16.*tol/a).clamp(1e-12,TANGENT),
+        (Some(a),Some(b)) => (tol.flat()/a.min(b)).clamp(part::PARALLEL,TANGENT),
+        (Some(a),None) | (None,Some(a)) => (tol.flat()/a).clamp(part::PARALLEL,TANGENT),
         _ => TANGENT,
     }
 }
@@ -131,7 +136,7 @@ pub struct Complex {
     /// into one are each named).
     pub origins: Vec<Vec<Origin>>,
     /// The tolerance it was built to (a length).
-    pub tol: f64,
+    pub tol: Tol,
     /// Each edge laid by a meeting of the arrangement it was built from, rather than an operand's
     /// own (none for a complex built otherwise): what a selection's result may take back out where
     /// it parts nothing (`boolean::selection`).
@@ -206,7 +211,7 @@ impl Complex {
     /// origins as `origins` says (one per face), the uses round each edge ordered and the sides
     /// joined into cells, to `tol`. Refused where two faces round an edge cannot be ordered (they
     /// coincide there, which the caller should have merged into one face).
-    pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: f64) -> Result<Complex,KernelError> {
+    pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: Tol) -> Result<Complex,KernelError> {
         assert_eq!(origins.len(),b.faces().len(),"one list of origins a face");
         let (shell_sides,shells,radial,joins) = Complex::ordered(&b,tol)?;
         let met = vec![false;b.edges().len()];
@@ -216,7 +221,7 @@ impl Complex {
     /// `new`'s work: each face's two shells, the shells, each edge's uses in order round it, and
     /// where the context says its Booleans, the joins of sides made (`Complex::joins`).
     #[allow(clippy::type_complexity)]
-    fn ordered(b: &Brep,tol: f64) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>,Vec<(usize,usize,usize)>),KernelError> {
+    fn ordered(b: &Brep,tol: Tol) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>,Vec<(usize,usize,usize)>),KernelError> {
         let nf = b.faces().len();
         // a step into each face, where two faces tangent along an edge have parted by their
         // curvatures' difference times its square: far past the tolerance, well inside the scale
@@ -250,7 +255,7 @@ impl Complex {
                 wedges[e] = if uses[e].len() == 1 { vec![2*uf] } else if opposite { vec![2*uf,2*wf+1] } else { vec![2*uf,2*wf] };
                 continue
             }
-            let step = *step.get_or_insert_with(|| (1e-3*b.size().max(tol)).max(64.*tol));
+            let step = *step.get_or_insert_with(|| (STEP_PART*b.size().max(tol.length())).max(tol.clear()));
             // each use: its way in at the edge (first order) and a step in (second order), its
             // normal, read at the edge's point a fraction `at` along it — the step from the face's
             // own point there, not the edge's: an edge lies within the reach of its faces
@@ -332,7 +337,7 @@ impl Complex {
                     // order a near tangency leaves (a ball and a cylinder of its radius leaving an
                     // edge 2e-6 apart, read a 45th of the ball's radius in, came out swapped)
                     let least = run.iter().filter_map(|x| radii[x.2]).fold(f64::INFINITY,f64::min);
-                    let far = (NEAR*least).min(step).max(64.*tol);
+                    let far = (NEAR*least).min(step).max(tol.clear());
                     // (read nearest first, sixty-four tolerances in, and ten times farther only while
                     // two still agree within what a tolerance's lean turns a way by there: the order
                     // at the edge, not past a feature thinner than the step — read at a thousandth of
@@ -342,7 +347,7 @@ impl Complex {
                     // (each use's way into its face in its parameters, read once: it is the same at
                     // every depth)
                     let ways: Vec<(usize,Option<[f64;2]>)> = run.iter().map(|x| (x.2,in_parameters(&b[uses[e][x.2].face].surface,x.5,x.3))).collect();
-                    let mut near = 64.*tol;
+                    let mut near = tol.clear();
                     loop {
                         for x in run.iter_mut() {
                             let f = &b[uses[e][x.2].face];
@@ -354,7 +359,7 @@ impl Complex {
                             }
                         }
                         run.sort_by(|x,y| wrapped(x.1-base).total_cmp(&wrapped(y.1-base)).then(x.2.cmp(&y.2)));
-                        let lean = 4.*tol/near;
+                        let lean = tol.pad()/near;
                         if run.windows(2).all(|w| wrapped(w[1].1-base)-wrapped(w[0].1-base) > lean) || near >= far { break }
                         near = (10.*near).min(far);
                     }
@@ -363,7 +368,7 @@ impl Complex {
                             wrapped(x.0-base),wrapped(x.1-base),radii[x.2])).collect::<Vec<_>>());
                     }
                     for w in run.windows(2) {
-                        if (wrapped(w[1].1-base)-wrapped(w[0].1-base)).abs() <= 1e-9 {
+                        if (wrapped(w[1].1-base)-wrapped(w[0].1-base)).abs() <= part::ALIGNED {
                             let (f,g) = (uses[e][w[0].2].face,uses[e][w[1].2].face);
                             if f != g {
                                 return Err(KernelError::failed(format!("edge {e} near {m:?}: faces {f} and {g} (a {} and a {}) coincide along it",
@@ -443,7 +448,7 @@ impl Complex {
     /// of a void in the smallest such holding a point of it, or of the unbounded cell, `0`.
     fn cells_found(&self) -> Result<&Cells,KernelError> {
         self.cells.get_or_init(|| {
-            let size = self.b.size().max(self.tol);
+            let size = self.b.size().max(self.tol.length());
             let shells: Vec<Brep> = (0..self.shells.len()).map(|k| self.shell(k)).collect();
             // each shell's volume its faces' fluxes summed (#847), each face's read once on every
             // core (`props::fluxes`) and turned with it where its front faces into the shell: a
@@ -456,10 +461,10 @@ impl Complex {
             // a small cell, the gap a sliver of a face closes — past what its own faces would hold
             // laid the tolerance apart, its area times the tolerance (its faces' areas read only
             // for such a shell)
-            let floor = 1e-12*size*size*size;
+            let floor = part::ROUNDED*size*size*size;
             let holds = |c: usize| volumes[c] > floor || volumes[c] > 0. && {
                 let area: f64 = self.shells[c].iter().map(|&(f,_)| super::props::area(&self.b,&self.b.faces()[f])).sum();
-                volumes[c] > area*self.tol
+                volumes[c] > area*self.tol.length()
             };
             let is_outer: Vec<bool> = (0..shells.len()).map(holds).collect();
             let outer: Vec<usize> = (0..shells.len()).filter(|&c| is_outer[c]).collect();
@@ -472,7 +477,7 @@ impl Complex {
                 cells.push(Cell {shells:vec![c],volume:volumes[c]});
                 of_shell[c] = cells.len()-1;
             }
-            let located: BTreeMap<usize,Located> = order.iter().map(|&c| (c,Located::new(&shells[c],self.tol))).collect();
+            let located: BTreeMap<usize,Located> = order.iter().map(|&c| (c,Located::new(&shells[c],self.tol.length()))).collect();
             for c in 0..shells.len() {
                 if is_outer[c] { continue }
                 // a void's points read at its edges' middles, one off every outer shell's boundary
@@ -514,6 +519,7 @@ impl Complex {
     /// **The complex one boundary parts space into** (a solid's, a manifold or not): its faces as
     /// they are, each its own origin (operand 0).
     pub fn of(b: &Brep,tol: f64) -> Result<Complex,KernelError> {
+        let tol = Tol::new(tol);
         let origins = (0..b.faces().len()).map(|face| vec![Origin {operand:0,face,alike:true}]).collect();
         Complex::new(b.clone(),origins,tol)
     }
@@ -527,6 +533,7 @@ impl Complex {
     /// every bounded cell's volume positive; and the bounded cells filling, together, what the
     /// unbounded cell's shells enclose (to `tol`, a length, over their area).
     pub fn check(&self,tol: f64) -> Result<(),KernelError> {
+        let tol = Tol::new(tol);
         let b = &self.b;
         for (fi,f) in b.faces().iter().enumerate() {
             if f.loops.is_empty() { return Err(KernelError::failed(format!("face {fi} has no loop"))) }
@@ -565,7 +572,7 @@ impl Complex {
         let filled: f64 = found.cells[1..].iter().map(|c| c.volume).sum();
         let enclosed: f64 = -found.cells[0].shells.iter().map(|&k| found.volumes[k]).sum::<f64>();
         let area: f64 = b.faces().iter().map(|f| super::props::area(b,f)).sum();
-        if (filled-enclosed).abs() > 1e-9*enclosed.abs()+tol*area {
+        if (filled-enclosed).abs() > part::PART*enclosed.abs()+tol.length()*area {
             return Err(KernelError::failed(format!("the bounded cells fill {filled:e}, their outer boundary encloses {enclosed:e}")))
         }
         Ok(())
@@ -578,7 +585,7 @@ impl Complex {
         let cells = self.cells()?;
         let place = |k: usize,turn: bool| {
             let sides: Vec<(usize,bool)> = self.shells[k].iter().map(|&(f,front)| (f,front != turn)).collect();
-            Located::owned(self.boundary_of(&sides),self.tol).solid_place(p)
+            Located::owned(self.boundary_of(&sides),self.tol.length()).solid_place(p)
         };
         let mut best: Option<(f64,usize)> = None;
         for (c,cell) in cells.iter().enumerate().skip(1) {
@@ -627,7 +634,7 @@ impl Complex {
         let mut touches = parts.touches;
         for p in b.pinches() {
             let along = touches.iter().any(|t| matches!(t,Touch::Along {ends,..}
-                if ends.iter().any(|&q| crate::util::space::distance(p,q) <= self.tol)));
+                if ends.iter().any(|&q| crate::util::space::distance(p,q) <= self.tol.length())));
             if !along { touches.push(Touch::At(p)); }
         }
         Selected {brep:b,touches}
@@ -685,7 +692,7 @@ impl Complex {
     pub fn inside_points(&self,c: usize,capacity: usize) -> Result<Vec<V>,KernelError> {
         let cells = self.cells()?;
         let solid = self.boundary_of(&self.cell_sides(cells,c));
-        let located = Located::new(&solid,self.tol);
+        let located = Located::new(&solid,self.tol.length());
         // the mesh's points, each certified by the cell's own exact point location (#777 M4): a
         // cusp-thin cell along a touch, whose mesh may fold across it, is read by its definition
         let clock = crate::util::clock::Instant::now();
@@ -715,7 +722,7 @@ impl Complex {
                 if located.face_place(fi,p) != Place::In { continue }
                 let Some(n) = outward(f,uv) else { continue };
                 let mut d = size/4.;
-                while d > 16.*self.tol {
+                while d > self.tol.flat() {
                     let q = crate::util::space::sub(p,scale(n,d));
                     if located.solid_place(q) == Place::In { out.push((d,q)); break }
                     d /= 4.;

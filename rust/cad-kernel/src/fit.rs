@@ -3,6 +3,7 @@
 //! as the net fitted to it within `FIT`, and an affine image as its preimage's exact net over the
 //! parameters its face reaches, its poles mapped (`face_net`, `OnNet`). What the STEP writer
 //! writes such a face as (`step::face_nets`), and what a grown face is put on (`offset`).
+use crate::util::part;
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
@@ -433,7 +434,7 @@ pub(crate) fn stretch_box(b: &Brep,fi: usize) -> Option<[[f64;2];2]> {
 pub(crate) fn stretch(g: Frame,n: &Arc<super::nurbs::Net>,at: Option<[[f64;2];2]>) -> OnNet {
     let [du,dv] = n.domain();
     let reach = |r: [f64;2],d: [f64;2]| {
-        let slack = 1e-9*(d[1]-d[0]);
+        let slack = part::PART*(d[1]-d[0]);
         [if r[0] <= d[0]+slack { d[0] } else { r[0] },if r[1] >= d[1]-slack { d[1] } else { r[1] }]
     };
     let within = |r: [f64;2],d: [f64;2]| r[0] > d[0] || r[1] < d[1];
