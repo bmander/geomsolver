@@ -15,6 +15,8 @@ const fn cad_kernel::FaceId::raw(self) -> u32
 const fn cad_kernel::FaceOrigin::empty() -> FaceOrigin
 const fn cad_kernel::ShellId::index(self) -> usize
 const fn cad_kernel::ShellId::raw(self) -> u32
+const fn cad_kernel::Tol::length(self) -> f64
+const fn cad_kernel::Tol::new(length: f64) -> Tol
 const fn cad_kernel::VertexId::index(self) -> usize
 const fn cad_kernel::VertexId::raw(self) -> u32
 enum cad_kernel::About
@@ -94,7 +96,7 @@ field cad_kernel::KernelError.witness: Option<Witness>
 field cad_kernel::Known.. (private fields)
 field cad_kernel::Located.. (private fields)
 field cad_kernel::Located.b: Cow<'a, Brep>
-field cad_kernel::Located.tol: f64
+field cad_kernel::Located.tol: Tol
 field cad_kernel::Lump.outer: ShellId
 field cad_kernel::Lump.voids: Vec<ShellId>
 field cad_kernel::Mesh.of: Vec<u32>
@@ -544,6 +546,22 @@ fn cad_kernel::Surface::reflected(&self, m: &Rigid) -> Result<(Surface, bool), K
 fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
 fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
 fn cad_kernel::Surface::tube(f: Frame, c: Curve, r: f64) -> Surface
+fn cad_kernel::Tol::both(self) -> f64
+fn cad_kernel::Tol::bracket(self) -> f64
+fn cad_kernel::Tol::checked(self) -> f64
+fn cad_kernel::Tol::clear(self) -> f64
+fn cad_kernel::Tol::converged(self) -> f64
+fn cad_kernel::Tol::fit(self) -> f64
+fn cad_kernel::Tol::flat(self) -> f64
+fn cad_kernel::Tol::half(self) -> f64
+fn cad_kernel::Tol::landed(self) -> f64
+fn cad_kernel::Tol::max(self, other: f64) -> Tol
+fn cad_kernel::Tol::near(self) -> f64
+fn cad_kernel::Tol::of_size(size: f64, floor: f64) -> Tol
+fn cad_kernel::Tol::on_curve(self) -> f64
+fn cad_kernel::Tol::on_meeting(self, sine: f64) -> f64
+fn cad_kernel::Tol::pad(self) -> f64
+fn cad_kernel::Tol::root(self) -> f64
 fn cad_kernel::Trajectory::at(&self, t: f64) -> Result<Motion, KernelError>
 fn cad_kernel::Trajectory::fixed_point(&self) -> Option<[f64; 3]>
 fn cad_kernel::Trajectory::inverse_point_acceleration_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
@@ -726,6 +744,7 @@ impl Clone for cad_kernel::Solid
 impl Clone for cad_kernel::Stations
 impl Clone for cad_kernel::Stretch
 impl Clone for cad_kernel::Surface
+impl Clone for cad_kernel::Tol
 impl Clone for cad_kernel::Trajectory
 impl Clone for cad_kernel::Twist
 impl Clone for cad_kernel::Unbuilt
@@ -771,6 +790,7 @@ impl Copy for cad_kernel::Screw
 impl Copy for cad_kernel::ShellId
 impl Copy for cad_kernel::Side
 impl Copy for cad_kernel::Stretch
+impl Copy for cad_kernel::Tol
 impl Copy for cad_kernel::Twist
 impl Copy for cad_kernel::Vertex
 impl Copy for cad_kernel::VertexId
@@ -837,6 +857,7 @@ impl Debug for cad_kernel::Solid
 impl Debug for cad_kernel::Stations
 impl Debug for cad_kernel::Stretch
 impl Debug for cad_kernel::Surface
+impl Debug for cad_kernel::Tol
 impl Debug for cad_kernel::Trajectory
 impl Debug for cad_kernel::Twist
 impl Debug for cad_kernel::Unbuilt
@@ -996,6 +1017,7 @@ impl PartialEq for cad_kernel::ShellId
 impl PartialEq for cad_kernel::Side
 impl PartialEq for cad_kernel::Stations
 impl PartialEq for cad_kernel::Surface
+impl PartialEq for cad_kernel::Tol
 impl PartialEq for cad_kernel::Twist
 impl PartialEq for cad_kernel::Unbuilt
 impl PartialEq for cad_kernel::VertexId
@@ -1019,6 +1041,7 @@ impl PartialOrd for cad_kernel::FaceId
 impl PartialOrd for cad_kernel::FaceOrigin
 impl PartialOrd for cad_kernel::Say
 impl PartialOrd for cad_kernel::ShellId
+impl PartialOrd for cad_kernel::Tol
 impl PartialOrd for cad_kernel::VertexId
 impl StructuralPartialEq for Error
 impl StructuralPartialEq for cad_kernel::About
@@ -1052,6 +1075,7 @@ impl StructuralPartialEq for cad_kernel::ShellId
 impl StructuralPartialEq for cad_kernel::Side
 impl StructuralPartialEq for cad_kernel::Stations
 impl StructuralPartialEq for cad_kernel::Surface
+impl StructuralPartialEq for cad_kernel::Tol
 impl StructuralPartialEq for cad_kernel::Twist
 impl StructuralPartialEq for cad_kernel::Unbuilt
 impl StructuralPartialEq for cad_kernel::VertexId
@@ -1113,6 +1137,7 @@ struct cad_kernel::ShellId
 struct cad_kernel::Solid
 struct cad_kernel::Stations
 struct cad_kernel::Stretch
+struct cad_kernel::Tol
 struct cad_kernel::Twist
 struct cad_kernel::Vertex
 struct cad_kernel::VertexId

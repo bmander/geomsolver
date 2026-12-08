@@ -85,6 +85,7 @@ pub(crate) mod traced;
 #[doc(inline)] pub use error::{About,KernelError,Kind,Witness};
 // what a caller sets for the kernel's work, passed in (#1082)
 #[doc(inline)] pub use util::context::{Context,Counts,Say};
+#[doc(inline)] pub use tolerant::Tol;
 // the B-rep and its parts
 #[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,FaceOrigin,FaceSource,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
 // geometry: frames, motions, surfaces and curves, splines, affine images

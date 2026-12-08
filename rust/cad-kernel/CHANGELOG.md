@@ -9,7 +9,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 ## Unreleased
 
 - **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
-  Added `tolerant::Tol` (`Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
+  Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
   `on_curve`, `flat`, `on_meeting`, `both`, `pad`, `clear`, `near`, `landed`, `checked`, `fit`,
   `half`, `bracket`, `root`, `converged` — with their numbers as constants beside `ON_CURVE` and
   `FLAT`; and `util::part`, the dimensionless numbers a reading is held to (`NOUGHT`, `ROUNDED`,
