@@ -25,14 +25,19 @@ impl Helicon {
     fn pitch(&self) -> f64 { PI*self.m }
     /// Half the thread's axial thickness at the radius `r`.
     fn half(&self,r: f64) -> f64 { 0.25*self.pitch()-(r-self.rp)*self.alpha.tan() }
-    /// The worm's thread: its section built about z, screwed a turn past either end and cut to
-    /// them, then laid along x through (0, e, h).
-    pub(crate) fn thread(&self) -> Brep {
+    /// The thread's axial section about z, two pitches before its near end, and how many turns
+    /// screw it a turn past either end.
+    fn section(&self) -> (cad_kernel::build::Profile,f64) {
         let p = self.pitch();
         let (lo,hi) = (self.rp-self.ded,self.rp+self.add);
         let z0 = self.x0-2.*p;
         let section = polygon(&[[lo,0.,z0-self.half(lo)],[hi,0.,z0-self.half(hi)],[hi,0.,z0+self.half(hi)],[lo,0.,z0+self.half(lo)]]);
-        let turns = ((self.x1-z0)/p).ceil()+2.;
+        (section,((self.x1-z0)/p).ceil()+2.)
+    }
+    /// The worm's thread: its section screwed a turn past either end and cut to them, then laid
+    /// along x through (0, e, h).
+    pub(crate) fn thread(&self) -> Brep {
+        let (p,(section,turns)) = (self.pitch(),self.section());
         let thread = screwed(&section,[0.;3],[0.,0.,1.],self.hand*TAU*turns,p*turns).unwrap();
         let thread = kept(&thread,[0.,0.,self.x1],[0.,0.,-1.],0.).unwrap();
         let thread = kept(&thread,[0.,0.,self.x0],[0.,0.,1.],0.).unwrap();
@@ -229,11 +234,8 @@ fn helicon_fuzz() {
 #[test]
 fn a_thread_kept_between_two_planes_is_read_point_by_point_either_hand() {
     let hx = Helicon::drawn(&mut draws(3));
-    let p = hx.pitch();
-    let (lo,hi) = (hx.rp-hx.ded,hx.rp+hx.add);
-    let z0 = hx.x0-2.*p;
-    let section = polygon(&[[lo,0.,z0-hx.half(lo)],[hi,0.,z0-hx.half(hi)],[hi,0.,z0+hx.half(hi)],[lo,0.,z0+hx.half(lo)]]);
-    let turns = ((hx.x1-z0)/p).ceil()+2.;
+    let (p,(section,turns)) = (hx.pitch(),hx.section());
+    let ((lo,hi),z0) = ((hx.rp-hx.ded,hx.rp+hx.add),hx.x0-2.*p);
     assert!(turns >= 18.,"{turns} turns");
     let mut volumes = Vec::new();
     for hand in [1.,-1.] {

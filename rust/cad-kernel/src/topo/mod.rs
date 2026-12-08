@@ -884,7 +884,9 @@ impl Brep {
     /// surface's `bounds_over` the parameters its loops reach — so a face wound round an axis many
     /// times, a thread's flank, is boxed whole, where samples a turn apart along its edges miss its
     /// sides (a ray from inside a thread read no crossing of a flank whose box stood short of it).
-    pub(crate) fn face_bounds(&self,f: &Face) -> Box3 {
+    /// `range` gives those parameters as `parameter_range` reads them, read by a caller sampling its
+    /// loops already (`query::face_box`).
+    pub(crate) fn face_bounds(&self,f: &Face,range: impl FnOnce() -> [[f64;2];2]) -> Box3 {
         let mut b = EMPTY;
         for c in f.loops.iter().flatten() {
             let e = &self.edges[c.edge.index()];
@@ -894,7 +896,7 @@ impl Brep {
                 widen(&mut b,(lo.map(|x| x-e.tol),hi.map(|x| x+e.tol)));
             }
         }
-        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(|| self.parameter_range(f))); }
+        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(range)); }
         b
     }
     /// The parameters a face's loops (one or more) reach: read at 17 points along each use and

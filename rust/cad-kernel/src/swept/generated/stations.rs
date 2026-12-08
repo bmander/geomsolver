@@ -43,12 +43,13 @@
 //! The stations reach only where the thread's band meets the reach (`Thread::stretches`), within
 //! its length, so a sheet ends at the stretch's ends a little past them, outside the reach; and
 //! within it the slid thread exists (`Thread::ends_clear`).
-use super::{Generated,Rack,Thread,unfitted};
+use super::{Generated,OUT,RANGED,Rack,SLAB,Thread,unfitted};
 use super::super::closed::Unbuilt;
 use super::super::fit::{fitted,Chart};
 use super::super::trim::Reach;
-use crate::geom::off_axis;
+use crate::geom::{around,off_axis};
 use crate::topo::Brep;
+use crate::util::fmath::Det;
 use crate::util::space::{cross,dot,norm,scale,sub,unit};
 use std::f64::consts::{FRAC_PI_2,PI,TAU};
 
@@ -64,18 +65,18 @@ type Branch = i8;
 struct Wave { a: f64,b: f64,c: f64 }
 
 impl Wave {
-    fn at(&self,phi: f64) -> f64 { self.a*phi.cos()+self.b*phi.sin()+self.c }
+    fn at(&self,phi: f64) -> f64 { let (s,c) = phi.dsin_cos(); self.a*c+self.b*s+self.c }
     fn size(&self) -> f64 { self.a.abs()+self.b.abs()+self.c.abs() }
     /// Its root on `branch`, in no particular period; None where it has none (its swing short of
     /// nought) or its two roots stand within `FOLD` of one another (the contact folding there).
     fn root(&self,branch: Branch) -> Option<f64> {
-        let r = self.a.hypot(self.b);
+        let r = self.a.dhypot(self.b);
         if !(r > 0.) { return None }
         let q = -self.c/r;
         if !(q.abs() < 1.) { return None }
-        let half = q.acos();
+        let half = q.dacos();
         if half < FOLD || PI-half < FOLD { return None }
-        Some(self.b.atan2(self.a)+branch as f64*half)
+        Some(self.b.datan2(self.a)+branch as f64*half)
     }
 }
 
@@ -103,6 +104,7 @@ struct End { corner: usize,side: Side,branch: Branch }
 enum Piece { Face { k: usize,branch: Branch,rev: bool },Fan { c: usize,from: Option<End>,to: Option<End>,way: i8 } }
 
 /// The thread and its rack, read at stations.
+#[derive(Clone,Copy)]
 struct Rows<'a> { thread: &'a Thread,rack: &'a Rack }
 
 impl Rows<'_> {
@@ -201,31 +203,32 @@ fn changed(sigma: f64,why: &str) -> Unbuilt {
 #[derive(Clone,Copy,Debug)]
 enum Joint { Top,Bottom,Outer,Hole }
 
-/// How far past the reach a run's ending piece is cut: past its ends by this part of its span, past
-/// its cylinders by this part of their radii — no round numbers.
-const OUT: [f64;2] = [0.0213,0.0103];
-/// On how many steps across an ending piece its joint is first sought.
-const RANGED: usize = 64;
+/// How far past the reach's ends a run's ending piece is cut, as a part of its span (past its
+/// cylinders by `OUT` of their radii, as the slices' joints): no round number.
+const PAST_ENDS: f64 = 0.0213;
 /// The share of an ending piece kept beside its rail at most where the rest of it is cut off.
 const KEEP: f64 = 1./64.;
 
-/// The reach's frame and size, read once.
+/// The reach, a ring (`Reach::Turned`), read at points.
 #[derive(Clone,Copy)]
-struct Within { o: V,z: V,inner: f64,r: f64,span: [f64;2],lean: [f64;2] }
+struct Within(Reach);
 
 impl Within {
-    fn holds(&self,p: V) -> bool {
-        let (h,rho) = (dot(sub(p,self.o),self.z),off_axis(p,self.o,self.z));
-        rho <= self.r && rho >= self.inner && h >= self.span[0]+self.lean[0]*rho && h <= self.span[1]+self.lean[1]*rho
+    /// A point's height along the ring's axis and its distance from it.
+    fn read(&self,p: V) -> (f64,f64) {
+        let Reach::Turned {o,z,..} = self.0 else { unreachable!("a ring") };
+        (dot(sub(p,o),z),off_axis(p,o,z))
     }
+    fn holds(&self,p: V) -> bool { let (h,rho) = self.read(p); self.0.holds(h,rho) == Some(true) }
     fn level(&self,joint: Joint,p: V) -> f64 {
-        let (h,rho) = (dot(sub(p,self.o),self.z),off_axis(p,self.o,self.z));
-        let g = OUT[0]*(self.span[1]-self.span[0]);
+        let Reach::Turned {inner,r,span,lean,..} = self.0 else { unreachable!("a ring") };
+        let (h,rho) = self.read(p);
+        let g = PAST_ENDS*(span[1]-span[0]);
         match joint {
-            Joint::Top => h-(self.span[1]+self.lean[1]*rho)-g,
-            Joint::Bottom => (self.span[0]+self.lean[0]*rho)-h-g,
-            Joint::Outer => rho-self.r*(1.+OUT[1]),
-            Joint::Hole => self.inner*(1.-OUT[1])-rho,
+            Joint::Top => h-(span[1]+lean[1]*rho)-g,
+            Joint::Bottom => (span[0]+lean[0]*rho)-h-g,
+            Joint::Outer => rho-r*(1.+OUT),
+            Joint::Hole => inner*(1.-OUT)-rho,
         }
     }
 }
@@ -276,19 +279,16 @@ impl Stations<'_> {
         // (the anchor is the first piece's end, or the start of the second)
         let a = nearest(r.end_root(self.anchor(),sigma)?,near);
         // forward from the anchor: the turn each piece starts at
-        let first_fan_open_start = matches!(self.run[0],Piece::Fan {from:None,..});
         let mut phi = a;
-        let start = if matches!(self.run[0],Piece::Face {..}) || first_fan_open_start { 1 } else { 0 };
+        let start = matches!(self.run[0],Piece::Face {..} | Piece::Fan {from:None,..}) as usize;
         for i in start..n {
             let from = phi;
             let span = match self.run[i] {
-                face @ Piece::Face {k,..} => {
+                face @ Piece::Face {..} => {
                     let [_,end] = face.face_ends(m);
-                    let to = r.end_root(end,sigma).map(|x| nearest(x,from));
-                    let _ = k;
-                    match to {
+                    match r.end_root(end,sigma).map(|x| nearest(x,from)) {
                         Ok(to) => { phi = to; Span::Face([Some(from),Some(to)]) }
-                        Err(why) if i == n-1 => { let _ = why; Span::Face([Some(from),None]) }
+                        Err(_) if i == n-1 => Span::Face([Some(from),None]),
                         Err(why) => return Err(why),
                     }
                 }
@@ -432,12 +432,12 @@ impl Chart for Stations<'_> {
         if let Some(joint) = self.joints[1] { ranges[n-1][1] = 1.-self.cut(false,spans[n-1],joint,sigma)?.ok_or_else(lost)?; }
         if !(ranges.iter().all(|r| r[0] < r[1])) { return Err(lost()) }
         // the rails: each corner the run passes read once, for both pieces beside it
-        let mut rails = Vec::with_capacity(n);
+        let mut rails: Vec<[V;2]> = Vec::with_capacity(n);
         for e in 0..n {
             let [lo,hi] = ranges[e];
-            rails.push([self.at(e,spans[e],lo,sigma)?,self.at(e,spans[e],hi,sigma)?]);
+            let lo = match rails.last() { Some(last) => last[1],None => self.at(e,spans[e],lo,sigma)? };
+            rails.push([lo,self.at(e,spans[e],hi,sigma)?]);
         }
-        for e in 1..n { rails[e][0] = rails[e-1][1]; }
         Ok(Row {sigma,spans,ranges,rails})
     }
     fn point(&self,row: &Row,e: usize,w: f64) -> Result<V,Unbuilt> {
@@ -465,13 +465,12 @@ const SPREAD: [usize;2] = [256,32];
 /// ring about the observer's axis, the thread's axis is not square to it, or `n · V` at a station
 /// is no wave of the turn.
 pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turned: Unbuilt) -> Result<Option<Generated>,Unbuilt> {
-    let Reach::Turned {o,z,inner,r,span:_,lean} = *reach else { return Err(turned) };
+    let Reach::Turned {o,z,inner,r,span:ends,lean} = *reach else { return Err(turned) };
     let span = reach.heights().expect("a cylinder's heights");
-    let Reach::Turned {span:ends,..} = *reach else { unreachable!("a ring") };
     if dot(thread.axis,z).abs() > 1e-12 { return Err(turned) }
     let rows = Rows {thread,rack};
     let m = rows.m();
-    let within = Within {o,z,inner,r,span:ends,lean};
+    let within = Within(*reach);
     let inside = |p: V| within.holds(p);
     // **the stations**: each stretch of the thread's band within the reach that lies within its
     // length, a little past it either way (no round number), so each sheet ends outside the reach
@@ -503,8 +502,13 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
             let d = way as f64*hit.map_or(TAU,|h| h.1);
             (0..=READ[1]).any(|i| rows.carried(thread.at(start.corner,0.,e+d*i as f64/READ[1] as f64).0,sigma).is_ok_and(inside))
         }).collect() };
-        let fan_reaches = |start: End| !fan_js(start).is_empty();
         let faces: Vec<((usize,Branch),Vec<usize>)> = (0..m).flat_map(|k| [(k,1),(k,-1)]).map(|(k,b)| ((k,b),face_js(k,b))).filter(|x| !x.1.is_empty()).collect();
+        // (and every fan from a root at a convex corner: a concave one's reaches nowhere)
+        let corners_ends: Vec<End> = (0..m).filter(|&c| rows.convex(c)).flat_map(|c| [Side::Before,Side::After].into_iter()
+            .flat_map(move |side| [1,-1].map(|branch| End {corner:c,side,branch}))).collect();
+        let fans: Vec<(End,Vec<usize>)> = corners_ends.iter().map(|&e| (e,fan_js(e))).collect();
+        let fan_at = |start: End| fans.iter().find(|x| x.0 == start).map_or(&[][..],|x| &x.1[..]);
+        let fan_reaches = |start: End| !fan_at(start).is_empty();
         if crate::debug() { eprintln!("generated: by stations over {band:?}, the faces' branches reaching: {:?}",faces.iter().map(|x| x.0).collect::<Vec<_>>()) }
         let reaching = |piece: Piece| match piece { Piece::Face {k,branch,..} => faces.iter().any(|x| x.0 == (k,branch)),Piece::Fan {..} => false };
         // (each face's branch a run has taken, and each root at a corner a fan of a run starts or
@@ -513,21 +517,15 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
         let mut fanned: Vec<End> = Vec::new();
         let same_face = |run: &[Piece],x: Piece| run.iter().any(|p| matches!((p,x),(Piece::Face {k:a,branch:b,..},Piece::Face {k:c,branch:d,..}) if (*a,*b) == (c,d)));
         // the seeds: every face's branch that reaches, then every fan that reaches from a root no
-        // run's fan holds (a run of the crest's corners alone)
-        let corners_ends: Vec<End> = (0..m).filter(|&c| rows.convex(c)).flat_map(|c| [Side::Before,Side::After].into_iter()
-            .flat_map(move |side| [1,-1].map(|branch| End {corner:c,side,branch}))).collect();
-        // (each read at the middle of the stations it reaches at)
-        let middle = |_js: &[usize]| 0.5*(band[0]+band[1]);
-        let mut seeds: Vec<(Piece,f64)> = faces.iter().map(|((k,b),js)| (Piece::Face {k:*k,branch:*b,rev:false},middle(js))).collect();
-        seeds.extend(corners_ends.iter().filter_map(|&e| {
-            let js = fan_js(e);
-            if js.is_empty() { return None }
-            match rows.fan_from(e,middle(&js)) {
-                Ok(Some((way,_))) => Some((Piece::Fan {c:e.corner,from:Some(e),to:None,way},middle(&js))),
-                _ => None,
-            }
+        // run's fan holds (a run of the crest's corners alone), each run's shape read at the band's
+        // middle station
+        let mid = 0.5*(band[0]+band[1]);
+        let mut seeds: Vec<Piece> = faces.iter().map(|&((k,branch),_)| Piece::Face {k,branch,rev:false}).collect();
+        seeds.extend(fans.iter().filter(|x| !x.1.is_empty()).filter_map(|&(e,_)| match rows.fan_from(e,mid) {
+            Ok(Some((way,_))) => Some(Piece::Fan {c:e.corner,from:Some(e),to:None,way}),
+            _ => None,
         }));
-        for (seed,mid) in seeds {
+        for seed in seeds {
             match seed {
                 Piece::Face {k,branch,..} if taken.contains(&(k,branch)) => continue,
                 Piece::Fan {from:Some(e),..} if fanned.contains(&e) => continue,
@@ -600,15 +598,13 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
             // contact may fold or turn back as it will)
             let js: Vec<usize> = run.iter().flat_map(|piece| match *piece {
                 Piece::Face {k,branch,..} => faces.iter().find(|x| x.0 == (k,branch)).map_or(Vec::new(),|x| x.1.clone()),
-                Piece::Fan {from:Some(e),..} => fan_js(e),
-                Piece::Fan {from:None,to:Some(e),..} => fan_js(e),
+                Piece::Fan {from:Some(e),..} | Piece::Fan {from:None,to:Some(e),..} => fan_at(e).to_vec(),
                 Piece::Fan {..} => Vec::new(),
             }).collect();
             let (j0,j1) = (js.iter().min().copied().unwrap_or(0),js.iter().max().copied().unwrap_or(READ[0]));
             let mut ends = [j0.saturating_sub(MARGIN),(j1+MARGIN).min(READ[0])];
-            let own = loop {
-                let own = [at(ends[0]),at(ends[1])];
-                let chart = Stations {rows:Rows {thread,rack},run:run.clone(),band:own,table:vec![0.;2],within,joints:[None;2]};
+            let mut chart = loop {
+                let chart = Stations {rows,run:run.clone(),band:[at(ends[0]),at(ends[1])],table:vec![0.;2],within,joints:[None;2]};
                 // (its rows at its ends clear of the reach, a point its contact has not there clear
                 // too, else a step further)
                 let clear = |s: f64| -> bool {
@@ -618,27 +614,24 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
                     (0..run.len()).all(|e| (0..=CLEAR).all(|i| chart.at(e,spans[e],i as f64/CLEAR as f64,sigma).map_or(true,|p| !inside(p))))
                 };
                 let at_ends = [ends[0] == 0 || clear(0.),ends[1] == READ[0] || clear(1.)];
-                if at_ends == [true,true] { break own }
+                if at_ends == [true,true] { break chart }
                 if !at_ends[0] { ends[0] -= 1 }
                 if !at_ends[1] { ends[1] += 1 }
             };
-            // **its anchor's turn tabled along the stations**, and its shape held at each
-            let band = own;
-            let at = |j: usize| band[0]+(band[1]-band[0])*j as f64/READ[0] as f64;
-            let mut chart = Stations {rows:Rows {thread,rack},run:run.clone(),band,table:vec![0.;2],within,joints:[None;2]};
+            // **its anchor's turn tabled along the stations**
             let mut table = Vec::with_capacity(TABLE+1);
             for j in 0..=TABLE {
-                let sigma = band[0]+(band[1]-band[0])*j as f64/TABLE as f64;
+                let sigma = chart.sigma(j as f64/TABLE as f64);
                 let s = chart.rows.end_root(chart.anchor(),sigma)?;
                 let s = match table.last() { Some(&last) => nearest(s,last),None => s };
                 if let Some(&last) = table.last() { if (s-last).abs() > 0.25*PI { return Err(changed(sigma,"its anchor turns too far between two stations")) } }
                 table.push(s);
             }
             chart.table = table;
-            for j in 0..=READ[0] { chart.spans(at(j),chart.near(j as f64/READ[0] as f64))?; }
-            // (its ending pieces cut where they leave the reach)
+            // (its ending pieces cut where they leave the reach, its shape held at each of `READ`
+            // stations as they are sought)
             chart.joints = [chart.joint(true)?,chart.joint(false)?];
-            if crate::debug() { eprintln!("generated: the run {run:?} charted by the thread's stations over {band:?}, cut at {:?}",chart.joints) }
+            if crate::debug() { eprintln!("generated: the run {run:?} charted by the thread's stations over {:?}, cut at {:?}",chart.band,chart.joints) }
             let clock = crate::util::clock::Instant::now();
             let nets = fitted(&run,&chart,0.25*tol)?;
             if crate::timing() { eprintln!("stations: the run's sheets fitted in {:?}",clock.elapsed()) }
@@ -655,13 +648,13 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
                     for j in 0..=SPREAD[1] {
                         let p = chart.point(&row,e,j as f64/SPREAD[1] as f64)?;
                         let q = sub(p,o);
-                        out.push((dot(q,y_axis).atan2(dot(q,x_axis)),inside(p)));
+                        out.push((dot(q,y_axis).datan2(dot(q,x_axis)),inside(p)));
                     }
                 }
                 Ok(out)
             });
             let read = read.into_iter().collect::<Result<Vec<_>,_>>()?;
-            let apart = |a: (f64,bool),b: (f64,bool)| if a.1 || b.1 { (b.0-a.0+PI).rem_euclid(TAU)-PI } else { 0. };
+            let apart = |a: (f64,bool),b: (f64,bool)| if a.1 || b.1 { around(b.0-a.0,-PI,TAU) } else { 0. };
             for (i,row) in read.iter().enumerate() {
                 for (k,&a) in row.iter().enumerate() {
                     if a.1 { turns.push(a.0) }
@@ -683,9 +676,7 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
     // where its teeth come to a point), the sector a pitch wide centred on one copy is trimmed with
     // every copy whose turns come within it — their union there is the sweep's there — cut from the
     // blank's sector and patterned round (`closed::sector_cut`)
-    let first = turns.first().copied().unwrap_or(0.);
-    let (lo,hi) = turns.iter().map(|&a| (a-first+PI).rem_euclid(TAU)-PI).fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
-    if !(lo <= hi) { return Ok(None) }
+    let Some((first,lo,hi)) = super::super::trim::spread(&turns) else { return Ok(None) };
     let from = first+0.5*(lo+hi)-0.5*pitch;
     // (copy `c` stands `c` pitches round: it reaches into the sector where half its span and half
     // the sector's, and the most its turns' neighbours stand apart, reach that far)
@@ -702,11 +693,7 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
         let g = rack.copy(c.rem_euclid(rack.copies as i64) as usize)?;
         out.extend(chains.iter().map(|b| b.moved(&g)));
     }
-    let Reach::Turned {span,..} = *reach else { unreachable!("a ring") };
-    let sector = Reach::Sector {o,z,x:x_axis,inner,r,span,lean,from,pitch};
+    let sector = Reach::Sector {o,z,x:x_axis,inner,r,span:ends,lean,from,pitch};
     if crate::debug() { eprintln!("generated: a copy spans {:.3} pitches: {sector:?} trimmed with {} copies",(hi-lo)/pitch,2*reach_copies+1) }
     Ok(Some(Generated {candidates:out,sector:Some((sector,rack.copies)),given:Vec::new()}))
 }
-
-/// How far past the band of stations its sheets run, as a part of it: no round number.
-const SLAB: f64 = 0.00317;
