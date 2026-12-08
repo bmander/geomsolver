@@ -2812,7 +2812,20 @@ impl<'a> Located<'a> {
         // nearest there need be no nearest in the face's parameters: a point of a cone's other nappe
         // just past its apex was read beside its seam and in the face (#721 G5). There the
         // parameters decide, the loops drawn in them
-        if !pole && d <= near && t > e.t[0] && t < e.t[1] {
+        // **a seam is read by its sides only where the point is beside it in the face's
+        // parameters**: near one in space is not near it there — round a cylinder as thin as
+        // the near-edge reading's reach every point is near its seam, and the point opposite it,
+        // half a period from each of its uses, was read beside neither and out of the face (a
+        // block bored 2e-5 across refused, its bore's rim read off its wall); farther than a
+        // quarter period round from it, the winding of the loops, which run along both its uses,
+        // decides
+        let periods = f.surface.periods();
+        let far_round = || self.seams[fi].contains(&c.edge) && f.loops.iter().flatten().filter(|u| u.edge == c.edge).all(|u| {
+            let q = u.pcurve.at(t,e,&f.surface,self.b.vertices());
+            let w = unwrap(uv,q,periods);
+            periods.iter().enumerate().any(|(k,per)| per.is_some_and(|per| (w[k]-q[k]).abs() > per/4.))
+        });
+        if !pole && d <= near && t > e.t[0] && t < e.t[1] && !far_round() {
             // near one edge's interior: which side of it, in the face's parameters — the point
             // on the branch beside each use of the edge (a seam is used twice, once each side of
             // the face), inside if beside any use it is on the face's side

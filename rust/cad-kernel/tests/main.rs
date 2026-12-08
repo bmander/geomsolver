@@ -13,6 +13,7 @@ mod common;
 mod affine;
 mod apex_touches;
 mod arrangement;
+mod bored_block_grown;
 mod brep;
 mod brep_coincident;
 mod brep_draft;
