@@ -8,6 +8,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A knife edge is rounded** (brep-bench's fillet/half-round-groove-knife-edges). `fillet::roll`
+  rolls a ball into an edge whose faces meet tangent, their normals opposed — a wall going on
+  tangent into a groove — reading which way the corner turns and how fast the faces part a step in
+  from the edge, and seeding the ball where they stand `2r` apart; it was refused as meeting "too
+  nearly flat or too sharply". Along a straight spine between planes and cylinders parallel to it
+  the round is the prism on its section, exact, as between two planes. `fillet::flat_along` refuses
+  a knife edge by name rather than searching. `corners::round` and `corners::chamfer` cut a section's
+  cusp on the side its steps bend apart to (the sign of a vanishing cross product before), and a
+  ball there stands at the offsets' crossing whose feet lie on the steps (a tie before).
+
 - **A block with a blind bore grows at every number its case draws** (brep-bench's
   offset/blind-bored-block-grown, its secret draws a hair off its boundaries): `offset::grown`
   unites the tubes about curved creases before the faces' sweeps, then the straight creases' tubes
