@@ -684,6 +684,19 @@ was read 2.19 off).
 limits. Gates: `net_inverse::a_point_on_a_rational_net_is_read_back_to_itself`,
 `a_balls_net_offset_is_a_ball`.
 
+## A sheet's offset beside a pole reads the sheet's rates about its point
+
+**Gate:** `brep_offset::a_spheroids_cavity_is_read_on_its_surface_beside_its_poles_and_meshes_closed`.
+
+**A sheet's offset beside a pole reads the sheet's rates about its point** (`geom::sheet_d2`,
+`Net::d2_about`): where a rate of the sheet is under a thousandth of the point's distance from the
+origin and its rates', the net is read again with each pole taken less the point. Beside a row
+collapsed to a pole, `S_u` is otherwise a difference of sums of the pole's coordinates, off by
+their rounding, and the normal built on it any direction at a hair from the pole; read about the
+point, the collapsed row adds nothing and each rate is held to rounding of its own size, so the
+offset stands its distance along the sheet's normal to rounding however near the pole it is read.
+Elsewhere the sheet is read once, as before, to the bit.
+
 ## A point's foot on a spline sheet near a hint is a function of the point and the hint alone
 
 **Gate:** `net_inverse::a_points_foot_near_a_hint_does_not_depend_on_what_was_asked_before`.

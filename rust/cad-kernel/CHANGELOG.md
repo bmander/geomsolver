@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A spheroid hollowed is read on its cavity's surface beside its poles, and meshes closed**
+  (brep-bench's `shell/prolate-spheroid-hollowed` and `shell/oblate-spheroid-hollowed`). An offset
+  of a net reads the net's rates about the point where a rate is small beside the point's distance
+  from the origin (`Net::d2_about`, crate-private): beside a pole `S_u` was a cancellation of the
+  pole's coordinates, and the prolate's cavity stood half a millimetre off its surface 1e-12 in its
+  parameters from the pole, a micrometre off at 1e-10. The mesher takes a corner one of whose
+  rates is under a billionth of the other for a pole's, whose normal it does not refine toward: the
+  cavities' meshes folded at their poles, 24 and 28 sides unmatched at the bench's sag.
+
 ## [0.34.0] - 2026-12-06
 
 - **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,

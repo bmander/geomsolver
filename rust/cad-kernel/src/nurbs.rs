@@ -985,8 +985,18 @@ impl Net {
     /// `d2` read past the domain on the sheet's **continuation**: each end span's polynomial (its
     /// rational function, weighted) carried on beyond the knot it ends at, smooth across the
     /// domain's edge, where `d2` holds the point at the edge.
-    pub fn d2_continued(&self,u: f64,v: f64) -> [V;6] {
+    pub fn d2_continued(&self,u: f64,v: f64) -> [V;6] { self.d2_of(u,v,None) }
+    /// **`d2_continued` read about `o`**: each pole taken less `o` as it is summed, the point given
+    /// back plus `o`. Beside a row of poles collapsed to one point (a ball's pole), `S_u` is the
+    /// difference of sums of that point's coordinates, of a size the rows' distance from the
+    /// origin, and cancels to the size of the row's distance from the parameter (`ε`): read about
+    /// the point itself, the collapsed row adds nothing and every rate is held to rounding of its
+    /// own size, where read about the origin `S_u` is off by rounding of the point's (`1e-15` of
+    /// `6`, the whole of `S_u` at `ε = 1e-15`), and a normal built on it is any direction.
+    pub(crate) fn d2_about(&self,u: f64,v: f64,o: V) -> [V;6] { self.d2_of(u,v,Some(o)) }
+    fn d2_of(&self,u: f64,v: f64,o: Option<V>) -> [V;6] {
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
+        let rel = |q: V| match o { Some(o) => [q[0]-o[0],q[1]-o[1],q[2]-o[2]],None => q };
         with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
         with_basis(self.dv,&self.vknots,nv,v,2,|sv,bv| {
             // (u order, v order) of each output
@@ -996,7 +1006,7 @@ impl Net {
                 for i in 0..=self.du {
                     let (row,wrow) = (&self.poles[su-self.du+i],&w[su-self.du+i]);
                     for j in 0..=self.dv {
-                        let (q,wq) = (row[sv-self.dv+j],wrow[sv-self.dv+j]);
+                        let (q,wq) = (rel(row[sv-self.dv+j]),wrow[sv-self.dv+j]);
                         for (k,&(x,y)) in ORDERS.iter().enumerate() {
                             let n = bu[x][i]*bv[y][j]*wq;
                             for c in 0..3 { a[k][c] += n*q[c]; }
@@ -1012,19 +1022,21 @@ impl Net {
                 let suu = at(&|c| (a[3][c]-2.*ws[1]*su_[c]-ws[3]*s[c])/ws[0]);
                 let suv = at(&|c| (a[4][c]-ws[1]*sv_[c]-ws[2]*su_[c]-ws[4]*s[c])/ws[0]);
                 let svv = at(&|c| (a[5][c]-2.*ws[2]*sv_[c]-ws[5]*s[c])/ws[0]);
+                let s = match o { Some(o) => [s[0]+o[0],s[1]+o[1],s[2]+o[2]],None => s };
                 return [s,su_,sv_,suu,suv,svv]
             }
             let mut out = [[0.;3];6];
             for i in 0..=self.du {
                 let row = &self.poles[su-self.du+i];
                 for j in 0..=self.dv {
-                    let q = row[sv-self.dv+j];
+                    let q = rel(row[sv-self.dv+j]);
                     for (k,&(a,b)) in ORDERS.iter().enumerate() {
                         let n = bu[a][i]*bv[b][j];
                         for c in 0..3 { out[k][c] += n*q[c]; }
                     }
                 }
             }
+            if let Some(o) = o { for c in 0..3 { out[0][c] += o[c]; } }
             out
         }))
     }

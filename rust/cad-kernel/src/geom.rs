@@ -1119,11 +1119,23 @@ fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
     uv
 }
 
+/// **A sheet's point and rates to the second order, each held to rounding of its own size**
+/// (`Net::d2_continued`): read again about the point (`Net::d2_about`) where a rate is small beside
+/// the point's distance from the origin — beside a pole, whose collapsed row of poles left `S_u` a
+/// cancellation of sums of the pole's coordinates, off by `1e-15` of them, so that an offset read
+/// `1e-12` in parameters from a spheroid's pole stood half a millimetre off its surface and a
+/// micrometre off at `1e-10`, and its mesh folded there (brep-bench's
+/// `shell/prolate-spheroid-hollowed`). Elsewhere the one read, to the bit.
+fn sheet_d2(n: &super::nurbs::Net,[u,v]: Uv) -> [V;6] {
+    let d = n.d2_continued(u,v);
+    if norm(d[1]).min(norm(d[2])) < 1e-3*(norm(d[0])+norm(d[1])+norm(d[2])) { n.d2_about(u,v,d[0]) } else { d }
+}
+
 /// `S + d N`, and its partials by Weingarten's equations, `S_u + d N_u` and `S_v + d N_v`, `N_u` the
 /// part of `n_u / |n|` square to `N` (`n = S_u × S_v`, `n_u = S_uu × S_v + S_u × S_uv`), read on the
 /// sheet's continuation. Where the normal is not defined, at a pole (`offset_at_pole`), its limit.
 fn offset_d1(n: &super::nurbs::Net,d: f64,[u,v]: Uv) -> (V,V,V) {
-    let [x,xu,xv,xuu,xuv,xvv] = n.d2_continued(u,v);
+    let [x,xu,xv,xuu,xuv,xvv] = sheet_d2(n,[u,v]);
     let raw = cross(xu,xv);
     let len = norm(raw);
     let reach = norm(xu)+norm(xv);
@@ -1160,7 +1172,7 @@ fn offset_at_pole(n: &super::nurbs::Net,d: f64,[u,v]: Uv,[x,xu,xv,xuv]: [V;4]) -
     let Some(nn) = crate::util::space::normalised(limit) else { return (x,xu,xv) };
     let h = 1e-5;
     let beside = |k: f64| {
-        let [_,b,c,dd,e,f] = n.d2_continued(u+k*h*inward[0],v+k*h*inward[1]);
+        let [_,b,c,dd,e,f] = sheet_d2(n,[u+k*h*inward[0],v+k*h*inward[1]]);
         let raw = cross(b,c);
         let len = norm(raw);
         let reach = norm(b)+norm(c);
