@@ -122,6 +122,16 @@ pub enum Reach {
 /// (`Reach::sector_holding`).
 const SECTOR_CLEAR: f64 = 0.04;
 
+/// **How far turns about an axis run**: the first, and the least and the greatest of them read from
+/// it, each within half a turn of it; None where there are none.
+pub(super) fn spread(turns: &[f64]) -> Option<(f64,f64,f64)> {
+    use std::f64::consts::{PI,TAU};
+    let &first = turns.first()?;
+    let (lo,hi) = turns.iter().map(|&a| crate::geom::around(a-first,-PI,TAU))
+        .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
+    Some((first,lo,hi))
+}
+
 impl Reach {
     /// **The sector of this ring holding one copy** (`Reach::Sector`, its turns about the axis
     /// measured from `x`): the copy's points within it turned `turns` about the axis, the copies
@@ -130,9 +140,7 @@ impl Reach {
     /// side, or there are none, or this is no ring (`Reach::Turned`).
     pub(super) fn sector_holding(&self,x: V,turns: &[f64],pitch: f64) -> Option<Reach> {
         let Reach::Turned {o,z,inner,r,span,lean} = *self else { return None };
-        let &first = turns.first()?;
-        let (lo,hi) = turns.iter().map(|&a| (a-first+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI)
-            .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a),h.max(a)));
+        let (first,lo,hi) = spread(turns)?;
         if crate::debug() { eprintln!("trim: one copy within the reach spans {:.6} of a pitch {pitch:.6}",hi-lo) }
         (hi-lo <= pitch*(1.-2.*SECTOR_CLEAR)).then_some(Reach::Sector {o,z,x,inner,r,span,lean,from:first+0.5*(lo+hi)-0.5*pitch,pitch})
     }

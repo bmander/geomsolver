@@ -2810,7 +2810,7 @@ fn face_kinds(b: &cad_kernel::topo::Brep) -> Vec<&'static str> {
 
 /// A box from the origin to `hi`, its four sides named (a prism's sides come first, in the walk's
 /// order), as a chamfer reads faces of one name as pieces of one face.
-fn named_box(hi: V) -> cad_kernel::topo::Brep {
+pub(crate) fn named_box(hi: V) -> cad_kernel::topo::Brep {
     let names = ["front","right","back","left"];
     let mut b = block([0.;3],hi);
     b.rename_faces(|i,n| if let Some(&s) = names.get(i.index()) { *n = s.into() });

@@ -2288,7 +2288,8 @@ impl crate::util::isolate::Formula for Helical {
 
 /// A face's box in space, from its edges and a grid across its parameters, grown by what the
 /// samples may miss between them (a quarter of the longest step bounds the bulge of an arc no more
-/// than a semicircle between two samples).
+/// than a semicircle between two samples), and widened to the face's certified box
+/// (`Brep::face_bounds`) where samples more than a semicircle apart miss more.
 pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
     let f = &b.faces()[fi];
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
@@ -2298,15 +2299,21 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
         if let Some(q) = *last { step = step.max(distance(p,q)); }
         *last = Some(p);
     };
-    let (mut ulo,mut uhi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
+    // (the parameters the loops reach, widened by the largest step between two of their samples, as
+    // `Brep::parameter_range` reads them: read here once, for `Brep::face_bounds`)
+    let (mut ulo,mut uhi,mut ustep) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
     for l in &f.loops { for c in l {
         let e = &b.edges()[c.edge.index()];
-        let mut last = None;
+        let (mut last,mut last_uv): (_,Option<[f64;2]>) = (None,None);
         for j in 0..=16 {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/16.;
             grow(e.point(t,b.vertices()),&mut last);
             let uv = c.pcurve.at(t,e,&f.surface,b.vertices());
-            for k in 0..2 { ulo[k] = ulo[k].min(uv[k]); uhi[k] = uhi[k].max(uv[k]); }
+            for k in 0..2 {
+                ulo[k] = ulo[k].min(uv[k]); uhi[k] = uhi[k].max(uv[k]);
+                if let Some(l) = last_uv { ustep[k] = ustep[k].max((uv[k]-l[k]).abs()); }
+            }
+            last_uv = Some(uv);
         }
     } }
     for i in 0..=8 {
@@ -2317,7 +2324,11 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
         }
     }
     let pad = step/4.;
-    (lo.map(|x| x-pad),hi.map(|x| x+pad))
+    // (and the face's certified box, `Brep::face_bounds`: a face wound round an axis, its samples a
+    // turn apart, bulges past them by more than a quarter step)
+    let mut bx = (lo.map(|x| x-pad),hi.map(|x| x+pad));
+    super::geom::widen(&mut bx,b.face_bounds(f,|| std::array::from_fn(|k| [ulo[k]-ustep[k],uhi[k]+ustep[k]])));
+    bx
 }
 
 /// How far box `(lo, hi)` is from `p`: 0 inside it.
@@ -2865,7 +2876,20 @@ impl<'a> Located<'a> {
         // nearest there need be no nearest in the face's parameters: a point of a cone's other nappe
         // just past its apex was read beside its seam and in the face (#721 G5). There the
         // parameters decide, the loops drawn in them
-        if !pole && d <= near && t > e.t[0] && t < e.t[1] {
+        // **a seam is read by its sides only where the point is beside it in the face's
+        // parameters**: near one in space is not near it there — round a cylinder as thin as
+        // the near-edge reading's reach every point is near its seam, and the point opposite it,
+        // half a period from each of its uses, was read beside neither and out of the face (a
+        // block bored 2e-5 across refused, its bore's rim read off its wall); farther than a
+        // quarter period round from it, the winding of the loops, which run along both its uses,
+        // decides
+        let periods = f.surface.periods();
+        let far_round = || self.seams[fi].contains(&c.edge) && f.loops.iter().flatten().filter(|u| u.edge == c.edge).all(|u| {
+            let q = u.pcurve.at(t,e,&f.surface,self.b.vertices());
+            let w = unwrap(uv,q,periods);
+            periods.iter().enumerate().any(|(k,per)| per.is_some_and(|per| (w[k]-q[k]).abs() > per/4.))
+        });
+        if !pole && d <= near && t > e.t[0] && t < e.t[1] && !far_round() {
             // near one edge's interior: which side of it, in the face's parameters — the point
             // on the branch beside each use of the edge (a seam is used twice, once each side of
             // the face), inside if beside any use it is on the face's side

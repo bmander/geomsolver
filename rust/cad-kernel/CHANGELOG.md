@@ -33,6 +33,25 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   arrangement's joins are its `Complex`'s and its inverted feet its tolerant pool's, so two
   Booleans on two threads, or one after the other in either order, are the same bits.
 
+- **A knife edge is rounded** (brep-bench's fillet/half-round-groove-knife-edges). `fillet::roll`
+  rolls a ball into an edge whose faces meet tangent, their normals opposed — a wall going on
+  tangent into a groove — reading which way the corner turns and how fast the faces part a step in
+  from the edge, and seeding the ball where they stand `2r` apart; it was refused as meeting "too
+  nearly flat or too sharply". Along a straight spine between planes and cylinders parallel to it
+  the round is the prism on its section, exact, as between two planes. `fillet::flat_along` refuses
+  a knife edge by name rather than searching. `corners::round` and `corners::chamfer` cut a section's
+  cusp on the side its steps bend apart to (the sign of a vanishing cross product before), and a
+  ball there stands at the offsets' crossing whose feet lie on the steps (a tie before).
+
+- **A block with a blind bore grows at every number its case draws** (brep-bench's
+  offset/blind-bored-block-grown, its secret draws a hair off its boundaries): `offset::grown`
+  unites the tubes about curved creases before the faces' sweeps, then the straight creases' tubes
+  and the corners' balls; leaves out a face's sweep that lies within `CLOSED` tolerances of one of
+  its own edges' tubes; and closes a feature narrower than `CLOSED` tolerances (a torus all but a
+  horn is one, a section all but on its axis is on it). The Booleans lay no edge for a closed
+  meeting lying within a vertex's reach all round, and `Located::face_place` reads a seam by its
+  sides only where the point is beside it in the face's parameters (a hole 2e-5 across cut).
+
 ## [0.34.0] - 2026-12-06
 
 - **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,

@@ -1438,7 +1438,9 @@ fn turned_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b:
     // the blank comes, less as much as the cylinder stands past it)
     let (span,lean) = hugged_ends(b,o,z,span,r)?;
     let reach = super::trim::Reach::Turned {o,z,inner:radial_least(b,o,z)*(1.-HUGGED),r,span,lean};
+    let clock = crate::util::clock::Instant::now();
     let Some(found) = find(&reach)? else { return Ok(None) };
+    if crate::timing() { eprintln!("{road}: its candidates found in {:?}",clock.elapsed()) }
     if crate::debug() { eprintln!("swept: {road}: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
     match found.sector {
         Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,plug,count).map(Some),
@@ -1492,11 +1494,17 @@ fn first_shell(b: &Brep) -> Brep {
 fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,
     count: usize) -> Result<Brep,Unbuilt> {
     let super::trim::Reach::Sector {o,z,..} = within else { return Err(Unbuilt::failed("a sector cut within no sector")) };
+    let clock = crate::util::clock::Instant::now();
     let swept = trimmed_or_dumped(tool,path,roll,candidates,given,bar,tol,super::trim::Trim {reach:Some(within),..road_trim(tool,tol)},"")?.0;
+    if crate::timing() { eprintln!("sector: trimmed and judged in {:?}",clock.elapsed()) }
     let sector = within.solid().and_then(|wedge| crate::boolean::combined(blank,&wedge,crate::boolean::Op::Common,tol))
         .map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the blank's sector: {e}"))))?;
+    if crate::timing() { eprintln!("sector: the blank's sector by {:?}",clock.elapsed()) }
     let cut = cut_blank(swept,Some(&sector),tol)?;
-    crate::pattern::pattern(&cut,o,z,count,tol).map(|p| p.solid).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the cut sector patterned: {e}"))))
+    if crate::timing() { eprintln!("sector: cut from the blank's sector by {:?}",clock.elapsed()) }
+    let built = crate::pattern::pattern(&cut,o,z,count,tol).map(|p| p.solid).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the cut sector patterned: {e}"))));
+    if crate::timing() { eprintln!("sector: patterned round by {:?}",clock.elapsed()) }
+    built
 }
 
 /// **Whether the motion keeps every point's height along `z`** (`general_built`): at each of 65

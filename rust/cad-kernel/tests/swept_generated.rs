@@ -147,17 +147,21 @@ fn face_gear() -> Brep {
     cad_kernel::boolean::combined(&outer,&bore,cad_kernel::boolean::Op::Cut,0.).unwrap()
 }
 
-/// **A face gear's worm is the rack's, read within the ring it cuts, and refused where its flank
-/// never touches** (the helicon: the worm wheel's worm through (0, 30, 10) along x, from x = 0 — the
-/// plane through the gear's axis — to 52, over the ring's face): read within the whole cylinder the
-/// ring stands in, the worm's end at x = 0 is in the reach and the road leaves it to the others (the
-/// general road then refused it as curved, at a corner of that end); read within the ring, the
-/// stretch of the worm's band in it beside x = 0 lies wholly past that end, so the road takes it —
-/// and refuses it by name: within the window of its first run a flank has points whose normal is
-/// square to the motion's change over the roll, which touch at no instant, the sheet running off
-/// along the endless roll.
+/// **A face gear's worm is the rack's within the ring it cuts, charted by its stations where the
+/// turn does not chart it** (the helicon: the worm wheel's worm through (0, 30, 10) along x, from
+/// x = 0 — the plane through the gear's axis — to 52, over the ring's face): read within the whole
+/// cylinder the ring stands in, the worm's end at x = 0 is in the reach and the road leaves it to
+/// the others; read within the ring, the stretch of the worm's band in it beside x = 0 lies wholly
+/// past that end, so the road takes it. Over the screw's turn a flank has points whose normal is
+/// square to the motion's change over the roll, which touch at no instant, and the crest's lowest
+/// line touches at every instant; at a station `n · V` is a wave of the turn, and its roots chart the
+/// run — the flank, the crest corner's fan, the crest (the tooth space's flat floor where its lowest
+/// line slides along itself) and the other corner's fan, cut where it leaves the ring's top. A
+/// tooth space spans more than two pitches of the ring, its teeth come to a point, so the sector a
+/// pitch wide about one is trimmed with the copies either side that reach into it: three, the next
+/// a sixth of a pitch clear.
 #[test]
-fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_never_touches() {
+fn a_face_gears_worm_is_the_racks_within_its_ring_charted_by_its_stations() {
     use cad_kernel::swept::trim::Reach;
     let at = [0.,30.,10.];
     let (thread,path) = (worm_thread(at,0.,52.),in_mesh(at));
@@ -166,25 +170,24 @@ fn a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_ne
     let whole = Reach::Turned {o:[0.;3],z,inner:0.,r:52.16,span,lean:[0.;2]};
     assert!(cad_kernel::swept::generated::candidates(&thread,&path,ROLL,&whole,tol).unwrap().is_none());
     let ring = Reach::Turned {o:[0.;3],z,inner:39.87,r:52.16,span,lean:[0.;2]};
-    match cad_kernel::swept::generated::candidates(&thread,&path,ROLL,&ring,tol) {
-        Err(cad_kernel::swept::closed::Unbuilt::Failed(why)) =>
-            assert!(why.msg.starts_with("the thread's face 0 touches at no instant"),"refused otherwise: {why}"),
-        Err(why) => panic!("refused otherwise: {why:?}"),
-        Ok(found) => panic!("not refused: {}",found.map_or("not the road's".into(),|f| format!("{} candidates",f.candidates.len()))),
-    }
+    let found = cad_kernel::swept::generated::candidates(&thread,&path,ROLL,&ring,tol)
+        .unwrap_or_else(|u| panic!("refused: {u:?}")).expect("the rack's road");
+    let Some((Reach::Sector {pitch,..},30)) = found.sector else { panic!("no sector of thirty: {:?}",found.sector) };
+    assert!((pitch-TAU/30.).abs() < 1e-12);
+    assert_eq!(found.candidates.len(),3,"the copies reaching into the sector");
+    for c in &found.candidates { assert_eq!(c.faces().len(),4,"a flank, a fan, the crest and a fan") }
 }
 
 /// **The helicon face gear hobbed whole by its worm** (brep-bench
-/// `swept/helicon-face-gear-hobbed-by-its-worm`, unsettled): held to the volume cadrs builds,
-/// 18610.42262365402 (area 13235.171671251415), which a Monte Carlo of the definition meets within
-/// its error: a point of the ring removed iff some t in [0, 60π] puts it in the thread, the search
-/// over t marched by steps its violation over a bound on its rate allows, so no t is skipped; nine
-/// replicas of a million points jittered on a grid over the ring's top 4.5 (the worm's crest never
-/// lower), 18610.72 ± 0.46 (cadrs's 1.6e-5 from it, 0.7 of its error).
+/// `swept/helicon-face-gear-hobbed-by-its-worm`): the rack's road charted by the thread's stations
+/// (`a_face_gears_worm_is_the_racks_within_its_ring_charted_by_its_stations`), held to the volume
+/// cadrs builds, 18610.42262365402 (area 13235.171671251415), which a Monte Carlo of the definition
+/// meets within its error: a point of the ring removed iff some t in [0, 60π] puts it in the thread,
+/// the search over t marched by steps its violation over a bound on its rate allows, so no t is
+/// skipped; nine replicas of a million points jittered on a grid over the ring's top 4.5 (the
+/// worm's crest never lower), 18610.72 ± 0.46 (cadrs's 1.6e-5 from it, 0.7 of its error). Thirty
+/// tooth spaces of eleven faces, the ring's top, bottom and bore.
 #[test]
-#[ignore = "the rack's road refuses it: a flank of the worm touches at no instant within its window \
-    (`generated::touching`), and its crest's lowest line touches at every instant, sweeping each \
-    tooth space's flat floor (`the_helicon_tooth_spaces_have_flat_floors_where_the_worm_is_lowest`) (geomsolver #880)"]
 fn the_helicon_face_gear_is_hobbed_whole_by_its_worm() {
     let at = [0.,30.,10.];
     let blank = face_gear();
@@ -194,6 +197,7 @@ fn the_helicon_face_gear_is_hobbed_whole_by_its_worm() {
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
     assert!((v/18610.42262365402-1.).abs() <= 1e-6,"the gear's volume {v} against cadrs's 18610.42262365402");
+    assert_eq!(cut.faces().len(),333,"thirty tooth spaces of eleven faces, the ring's top, bottom and bore");
 }
 
 /// **The helicon's definition, read point by point** (the reference its gate is held to): whether
@@ -238,9 +242,10 @@ fn ring_point(n: usize,(i,j,l): (usize,usize,usize),zs: [f64;2],draw: &mut u64) 
 }
 
 /// **The helicon's tooth spaces have flat floors where the worm is lowest** — what the rack's road
-/// does not read: the worm's crest at its lowest line (z = −2.5) has its normal square to every
-/// velocity of the motion, so `n · V` vanishes there at every instant — those points touch at
-/// every instant, not once — and the line sliding along itself sweeps a plane. A hair above it a
+/// over the screw's turn does not read, and its stations do (a root of the crest's wave like any
+/// other): the worm's crest at its lowest line (z = −2.5) has its normal square to every velocity
+/// of the motion, so `n · V` vanishes there at every instant — those points touch at every instant,
+/// not once — and the line sliding along itself sweeps a plane. A hair above it a
 /// fifth of the ring is gone already (21 %, read on a grid of the ring at z = −2.4999); a hair
 /// below it nothing ever is. In the worm wheel that line stands at ±12.5 from the mid-plane,
 /// outside the wheel.

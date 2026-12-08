@@ -514,6 +514,18 @@ close into whole discs (`brep::a_disc_sliced_through_its_axis_patterned_is_the_d
 shares seam points by index. Full verification reads our STEP back by OCCT and measures it by
 `props` (1e-5; OCCT's volume held only to 1e-4).
 
+## Pieces across a side that are no pieces of one surface the turn keeps stay two faces, along a kept edge
+
+**Gate:** `swept_generated::the_helicon_face_gear_is_hobbed_whole_by_its_worm`.
+
+**A side edge kept** (`pattern`'s `split`): where the faces either side of a side's edge are no
+pieces of one surface the turn keeps (of revolution about the axis, or a plane square to it) — a
+sheet of a sweep running across the side, the helicon's tooth spaces curved across the ring, cut
+from the blank's sector — they are not joined but stay two faces, copy k's and copy k + 1's, meeting
+along copy k + 1's near edge: the near edge is emitted in every copy, and copy k's far use of it is
+that edge, its pcurve the far use's own ends inverted onto the piece's surface (`Pcurve::Inverse`).
+Before, the pattern refused a side so crossed.
+
 ## A face family is built in bands between its creases
 
 **Gate:** in the solver's suite `loft_examples::the_bottle_is_its_frusta_and_its_rails_integral`,
