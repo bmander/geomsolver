@@ -180,7 +180,7 @@ struct Walked { faces: usize,edges: BTreeSet<u32>,vertices: BTreeSet<u32>,spline
 
 /// Verify a STEP file's text against the solid it was written from.
 pub fn verify(text: &str,solid: &Solid) -> Result<Verified,KernelError> {
-    let debug = std::env::var_os("SOLVENT_STEP_DEBUG").is_some();
+    let debug = crate::util::context::says(crate::util::context::Say::Step);
     let clock = crate::util::clock::Instant::now();
     let lap = |what: &str| if debug { eprintln!("step check: {what} {:?}",clock.elapsed()) };
     let file = read(text,&lap)?;
@@ -648,7 +648,7 @@ fn surface_matches<'a>(get: &dyn Fn(u32) -> &'a Entity<'a>,r: u32,expected: &Fac
         if written.len() != solid.len() { return Err(KernelError::failed(format!("{what}: {} numbers written, the solid has {}",written.len(),solid.len()))) }
         match written.iter().zip(solid).position(|(a,b)| !near(*a,*b)) {
             Some(k) => Err(KernelError::failed(format!("{what}: {} written as its number {k}, the solid's {}{}",written[k],solid[k],
-                if std::env::var_os("SOLVENT_STEP_DEBUG").is_some() { format!(" (written {written:?}, the solid's {solid:?})") } else { String::new() }))),
+                if crate::util::context::says(crate::util::context::Say::Step) { format!(" (written {written:?}, the solid's {solid:?})") } else { String::new() }))),
             None => Ok(()),
         }
     };

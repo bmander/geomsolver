@@ -23,8 +23,7 @@ fn clamped(d: usize) -> Vec<f64> { [vec![0.;d+1],vec![1.;d+1]].concat() }
 
 /// The dome itself: `x = 20u`, `y = 20v`.
 fn dome() -> Net {
-    Net {du:3,dv:3,uknots:clamped(3),vknots:clamped(3),weights:None,
-        poles:(0..4).map(|i| (0..4).map(|j| [SIDE*i as f64/3.,SIDE*j as f64/3.,HEIGHTS[i][j]]).collect()).collect()}
+    Net::of(3,3,clamped(3),clamped(3),(0..4).map(|i| (0..4).map(|j| [SIDE*i as f64/3.,SIDE*j as f64/3.,HEIGHTS[i][j]]).collect()).collect(),None)
 }
 
 /// The block on the square under the dome, as brep-bench builds it: lofted along x, its section
@@ -32,8 +31,7 @@ fn dome() -> Net {
 /// side y = 0), each face a net cubic along x, capped by the planes x = 0 and x = 20.
 fn domed_block() -> Brep {
     let x = |i: usize| SIDE*i as f64/3.;
-    let net = |du: usize,rows: &dyn Fn(usize) -> [V;4]| Net {du,dv:3,uknots:clamped(du),vknots:clamped(3),weights:None,
-        poles:(0..=du).map(|k| rows(k).to_vec()).collect()};
+    let net = |du: usize,rows: &dyn Fn(usize) -> [V;4]| Net::of(du,3,clamped(du),clamped(3),(0..=du).map(|k| rows(k).to_vec()).collect(),None);
     let floor = |y: f64| move |i: usize| [x(i),y,0.];
     let edge = |j: usize| move |i: usize| [x(i),SIDE*j as f64/3.,HEIGHTS[i][j]];
     let row = |f: &dyn Fn(usize) -> V| -> [V;4] { std::array::from_fn(f) };
@@ -290,9 +288,7 @@ fn a_rim_on_a_side_cut_from_one_sheet_rolls_round_it() {
     let (big,h,r) = (5.,10.,1.);
     let circle = [[1.,0.],[1.,1.],[0.,1.],[-1.,1.],[-1.,0.],[-1.,-1.],[0.,-1.],[1.,-1.],[1.,0.]];
     let w = |i: usize| if i % 2 == 1 { FRAC_1_SQRT_2 } else { 1. };
-    let net = Net {du:2,dv:1,uknots:vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vknots:vec![0.,0.,1.,1.],
-        poles:circle.iter().map(|&[x,y]| vec![[big*x,big*y,0.],[big*x,big*y,h]]).collect(),
-        weights:Some((0..9).map(|i| vec![w(i),w(i)]).collect())};
+    let net = Net::of(2,1,vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vec![0.,0.,1.,1.],circle.iter().map(|&[x,y]| vec![[big*x,big*y,0.],[big*x,big*y,h]]).collect(),Some((0..9).map(|i| vec![w(i),w(i)]).collect()));
     // the halves joined are the whole, point for point
     let halves = [net.segment([0.,0.5],[0.,1.]),net.segment([0.5,1.],[0.,1.])];
     let whole = halves[0].joined_u(&halves[1],1e-12).unwrap();

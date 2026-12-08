@@ -80,7 +80,7 @@ fn a_metered_boolean_traces_as_an_unmetered_one_and_stops_where_it_always_does()
 fn a_query_refusal_converts_keeping_its_kind_and_witness() {
     struct Unsure;
     impl Reader for Unsure {
-        fn read(&self,_: &Curve,_: [f64;2],_: &Surface,_: f64) -> Result<(Meets,bool),Uncertified> {
+        fn read(&self,_: &Curve,_: [f64;2],_: &Surface,_: cad_kernel::tolerant::Tol) -> Result<(Meets,bool),Uncertified> {
             Err(Uncertified::Gave(cad_kernel::util::isolate::GaveUp::Unsettled {at:vec![[0.25,0.5],[0.,1.],[0.5,0.75]]}))
         }
     }

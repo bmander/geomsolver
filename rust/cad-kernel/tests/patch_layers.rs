@@ -30,7 +30,7 @@ const TOL: f64 = 1e-7;
 pub fn bezier(poles: Vec<Vec<V>>) -> Net {
     let clamped = |d: usize| [vec![0.;d+1],vec![1.;d+1]].concat();
     let (du,dv) = (poles.len()-1,poles[0].len()-1);
-    Net {du,dv,uknots:clamped(du),vknots:clamped(dv),poles,weights:None}
+    Net::of(du,dv,clamped(du),clamped(dv),poles,None)
 }
 
 /// A net of degree 1 in `v` whose rows at `v = 0` and `v = 1` are those of `z` over `x`, the second
@@ -46,9 +46,8 @@ pub fn rising(x: &[f64],z: &[f64]) -> Net {
 pub fn under(patch: &Net,us: [f64;2],vs: [f64;2],whole: bool) -> Brep {
     let top = patch.segment(us,vs);
     let floored = |r: &Vec<V>| r.iter().map(|p| [p[0],p[1],0.]).collect();
-    let floor = Net {poles:top.poles.iter().map(floored).collect(),..top.clone()};
-    let wall = |pts: Vec<V>,knots: &[f64],d: usize| Net {du:d,dv:1,uknots:knots.to_vec(),
-        vknots:vec![0.,0.,1.,1.],poles:pts.iter().map(|p| vec![[p[0],p[1],0.],*p]).collect(),weights:None};
+    let floor = (top.clone()).with_poles(top.poles.iter().map(floored).collect());
+    let wall = |pts: Vec<V>,knots: &[f64],d: usize| Net::of(d,1,knots.to_vec(),vec![0.,0.,1.,1.],pts.iter().map(|p| vec![[p[0],p[1],0.],*p]).collect(),None);
     let (last,lastv) = (top.poles.len()-1,top.poles[0].len()-1);
     let walls = [
         wall(top.poles[0].clone(),&top.vknots,top.dv),

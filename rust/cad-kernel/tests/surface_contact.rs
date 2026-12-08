@@ -166,8 +166,7 @@ fn the_degenerate_contacts_are_read_as_what_they_are() {
 fn a_free_form_face_is_read_numerically() {
     let f = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
     // a ruled blend between two circles of unequal radius, carried up a screw: no closed form
-    let blend = Blend {a:Curve::Circle(f,5.),ta:[0.,TAU],b:Curve::Circle(Frame {o:[1.,0.,0.],..f},3.),tb:[0.,TAU],
-        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:0.6,advance:8.},closed:true};
+    let blend = Blend::of(Curve::Circle(f,5.),[0.,TAU],Curve::Circle(Frame {o:[1.,0.,0.],..f},3.),[0.,TAU],Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:0.6,advance:8.},true);
     let s = Surface::Blend(f,Arc::new(blend));
     assert_eq!(s.contact_form(),Form::Numeric);
     let w = Twist {omega:[0.2,0.,0.1],v0:[0.,1.,0.5]};

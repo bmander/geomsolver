@@ -31,7 +31,7 @@ pub(crate) fn spiroid_worm(s0: f64,s1: f64,cut: bool) -> Brep {
 fn a_lifted_trochoid_is_a_conical_helix_read_exactly() {
     let frame = Frame::new([1.,-2.,3.],[0.3,0.4,0.866],[1.,0.,0.]);
     let (r0,g,h0,k) = (4.,0.25,-1.5,0.7);
-    let helix = Trochoid {frame,terms:vec![Term {a:[r0,0.],b:[g,0.],w:1.}],span:[-2.,9.],lift:[h0,k]};
+    let helix = Trochoid::of(frame,vec![Term {a:[r0,0.],b:[g,0.],w:1.}],[-2.,9.],[h0,k]);
     assert!(!helix.planar());
     let curve = Curve::Trochoid(std::sync::Arc::new(helix.clone()));
     for i in 0..=40 {

@@ -17,6 +17,8 @@ fn v3(s: &str) -> [f64;3] {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = "sweep_probe <dir> replay | boundary x,y,z dx,dy,dz [reach] [steps] | through x,y,z [within]";
     let (Some(dir),Some(question)) = (args.first(),args.get(1)) else { eprintln!("{usage}"); std::process::exit(2) };

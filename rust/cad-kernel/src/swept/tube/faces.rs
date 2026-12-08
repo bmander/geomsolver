@@ -54,7 +54,7 @@ const GRADED_MOST: usize = 4*MOST_FIT;
 /// `zero_set`'s corrector's).
 const CORRECTIONS: usize = 32;
 
-fn debug() -> bool { std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Tube) }
 
 fn failed(why: String) -> Unbuilt { Unbuilt::failed(format!("the tube road: {why}")) }
 
@@ -1898,7 +1898,7 @@ fn face(tube: &Tube,chart: Chart,(w0,w1): (f64,f64),lines: &[(usize,usize,Vec<P>
         };
         let moved = |p: V| map([p[0]+shift_th,p[1]+shift_v]);
         let poles: Vec<V> = pc.poles.iter().map(|&p| { let q = moved(p); [q[0],q[1],0.] }).collect();
-        let pcurve = BSpline {poles,..pc.clone()};
+        let pcurve = (pc.clone()).with_poles(poles);
         if start.is_none() { let b = if fwd { pcurve.point(0.) } else { pcurve.point(1.) }; start = Some([b[0],b[1]]) }
         let end = if fwd { pcurve.point(1.) } else { pcurve.point(0.) };
         last = Some([end[0],end[1]]);
@@ -1977,8 +1977,7 @@ fn fit_graded(f: &(dyn Fn(f64,f64) -> V + Sync),kept: &(dyn Fn(f64,f64) -> bool 
         let rows: Vec<BSpline> = indices(grid.len(),|j| crate::nurbs::interpolate(&grid[j],&us,degree)).into_iter().collect::<Option<_>>()?;
         let cols: Vec<BSpline> = indices(rows[0].poles.len(),|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[i]).collect::<Vec<_>>(),&vs,degree))
             .into_iter().collect::<Option<_>>()?;
-        let net = crate::nurbs::Net {du:rows[0].degree,dv:cols[0].degree,uknots:rows[0].knots.clone(),vknots:cols[0].knots.clone(),
-            poles:cols.into_iter().map(|c| c.poles).collect(),weights:None};
+        let net = crate::nurbs::Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
         let off = |u: f64,v: f64| if kept(u,v) { distance(net.point(u,v),f(u,v)) } else { 0. };
         let eu: Vec<f64> = indices(us.len()-1,|i| vs.iter().map(|&v| off(0.5*(us[i]+us[i+1]),v)).fold(0.,f64::max));
         let ev: Vec<f64> = indices(vs.len()-1,|j| us.iter().map(|&u| off(u,0.5*(vs[j]+vs[j+1]))).fold(0.,f64::max));

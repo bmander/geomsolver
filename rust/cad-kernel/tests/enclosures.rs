@@ -55,7 +55,7 @@ fn curves() -> Vec<(&'static str,Curve,[f64;2])> {
         vec![[0.,0.,0.],[1.,2.,0.],[2.,-1.,1.],[3.,1.,0.],[4.,0.,2.],[5.,1.,1.]],vec![1.,0.3,2.,1.,4.,0.7]).unwrap();
     let screw = Carry::Screw {center:[0.,0.,0.],axis:[0.,0.,1.],angle:2.5,advance:3.};
     let line = Curve::Line {p:[2.,0.,0.],d:unit([0.2,1.,0.3])};
-    let screwed = Arc::new(Blend {a:line.clone(),ta:[0.,1.5],b:line.clone(),tb:[0.,1.5],carry:screw,closed:false});
+    let screwed = Arc::new(Blend::of(line.clone(),[0.,1.5],line.clone(),[0.,1.5],screw,false));
     let cut = SheetCut::new(screwed.clone(),unit([0.1,0.2,1.]),1.4,Vec::new()).expect("a screwed line's sheet");
     let map = cad_kernel::affine::Affine::new([[2.,0.3,0.],[0.,0.7,0.1],[0.2,0.,1.4]],[0.5,1.,-1.]).unwrap();
     let mapped = cad_kernel::affine::MappedCurve::new(map,Curve::Circle(tilted,1.5),[1.,0.]);
@@ -137,8 +137,7 @@ fn a_planes_cut_beside_its_pole_is_read_on_its_patch() {
     let line = Curve::Line {p:bottom,d:unit(run)};
     let length = cad_kernel::util::space::norm(run);
     let angle = 280f64.to_radians();
-    let sheet = Arc::new(Blend {a:line.clone(),ta:[0.,length],b:line,tb:[0.,length],
-        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:2.*angle/(2.*PI)},closed:false});
+    let sheet = Arc::new(Blend::of(line.clone(),[0.,length],line,[0.,length],Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:2.*angle/(2.*PI)},false));
     // the plane through the axis at 0.37 of the turn, facing round it
     let phi = 0.37*angle;
     let cut = SheetCut::new(sheet,[-phi.sin(),phi.cos(),0.],0.,Vec::new()).expect("a screwed line's sheet");
@@ -177,8 +176,7 @@ fn a_planes_cut_beside_a_double_pole_is_read_off_its_patch_at_once() {
     use std::f64::consts::PI;
     let angle = 3.*PI;
     let line = Curve::Line {p:[4.,0.,0.],d:unit([1.,0.,1.])};
-    let sheet = Arc::new(Blend {a:line.clone(),ta:[0.,2f64.sqrt()],b:line,tb:[0.,2f64.sqrt()],
-        carry:Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:7.5},closed:false});
+    let sheet = Arc::new(Blend::of(line.clone(),[0.,2f64.sqrt()],line,[0.,2f64.sqrt()],Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:7.5},false));
     let v0 = 0.4;
     let theta = v0*angle;
     // (half a turn past `v₀` the ruling stands from the axis by 4 + 1 across, risen 7.5 (v₀ + 1/3))
@@ -210,21 +208,16 @@ pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
     let contact = cad_kernel::turned::Contact {o:[5.,1.2,-0.5],a:unit([0.42,-0.1,0.9]),r:1.,sa:0.,ca:1.,side:1.};
     let turned = Curve::Turned(Arc::new(cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.])));
     let circle = Curve::Circle(Frame::about([3.,0.,0.],[0.,1.,0.]),0.8);
-    let pipe = Blend {a:circle.clone(),ta:[0.,TAU],b:circle,tb:[0.,TAU],
-        carry:Carry::Screw {center:[0.,0.,0.],axis:[0.,0.,1.],angle:4.,advance:2.},closed:true};
-    let drafted = Blend {a:Curve::Line {p:[0.,0.,0.],d:[1.,0.,0.]},ta:[0.,3.],b:Curve::Circle(Frame::about([1.,0.,0.],[0.,0.,1.]),2.),tb:[0.,1.],
-        carry:Carry::Line {delta:[0.2,0.1,3.]},closed:false};
+    let pipe = Blend::of(circle.clone(),[0.,TAU],circle,[0.,TAU],Carry::Screw {center:[0.,0.,0.],axis:[0.,0.,1.],angle:4.,advance:2.},true);
+    let drafted = Blend::of(Curve::Line {p:[0.,0.,0.],d:[1.,0.,0.]},[0.,3.],Curve::Circle(Frame::about([1.,0.,0.],[0.,0.,1.]),2.),[0.,1.],Carry::Line {delta:[0.2,0.1,3.]},false);
     // a cubic net with a kink one way (a knot of the degree's multiplicity) and a double knot the
     // other, and a rational biquadratic (a quarter of a torus's tube, its weights uneven)
     let grid = |nu: usize,nv: usize| -> Vec<Vec<V>> { (0..nu).map(|i| (0..nv).map(|j| { let (x,y) = (i as f64,j as f64); [x,y,(0.7*x).sin()+0.2*x*y-0.1*y*y] }).collect()).collect() };
-    let kinked = Net {du:3,dv:3,uknots:vec![0.,0.,0.,0.,0.7,0.7,0.7,2.,2.,2.,2.],vknots:vec![0.,0.,0.,0.,0.4,0.4,1.,1.,1.,1.],poles:grid(7,6),weights:None};
+    let kinked = Net::of(3,3,vec![0.,0.,0.,0.,0.7,0.7,0.7,2.,2.,2.,2.],vec![0.,0.,0.,0.,0.4,0.4,1.,1.,1.,1.],grid(7,6),None);
     // a quintic by quartic net over several spans each way, a knot doubled, as a ring's tube is fitted
-    let quintic = Net {du:5,dv:4,uknots:vec![0.,0.,0.,0.,0.,0.,0.3,0.6,0.6,1.,1.,1.,1.,1.,1.],
-        vknots:vec![0.,0.,0.,0.,0.,0.5,1.,1.,1.,1.,1.],poles:grid(9,6),weights:None};
+    let quintic = Net::of(5,4,vec![0.,0.,0.,0.,0.,0.,0.3,0.6,0.6,1.,1.,1.,1.,1.,1.],vec![0.,0.,0.,0.,0.,0.5,1.,1.,1.,1.,1.],grid(9,6),None);
     let w = std::f64::consts::FRAC_1_SQRT_2;
-    let rational = Net {du:2,dv:2,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],
-        poles:vec![vec![[3.,0.,0.],[3.,0.,1.],[2.,0.,1.]],vec![[3.,3.,0.],[3.,3.,1.],[2.,2.,1.]],vec![[0.,3.,0.],[0.,3.,1.],[0.,2.,1.]]],
-        weights:Some(vec![vec![1.,w,1.],vec![w,0.5,w],vec![1.,w,1.]])};
+    let rational = Net::of(2,2,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,0.,1.,1.,1.],vec![vec![[3.,0.,0.],[3.,0.,1.],[2.,0.,1.]],vec![[3.,3.,0.],[3.,3.,1.],[2.,2.,1.]],vec![[0.,3.,0.],[0.,3.,1.],[0.,2.,1.]]],Some(vec![vec![1.,w,1.],vec![w,0.5,w],vec![1.,w,1.]]));
     let map = cad_kernel::affine::Affine::new([[2.,0.3,0.],[0.,0.7,0.1],[0.2,0.,1.4]],[0.5,1.,-1.]).unwrap();
     let ellipsoid = cad_kernel::affine::Mapped::new(map,Surface::Torus(f,3.,1.));
     let wall = family();
@@ -424,7 +417,7 @@ fn the_general_reading_holds_every_closed_form() {
     use std::f64::consts::TAU;
     let f = Frame::new([0.2,-0.1,0.3],unit([0.1,-0.2,1.]),unit([1.,0.,-0.1]));
     let rim = Curve::Circle(Frame::about([0.,0.,0.],[0.,0.,1.]),1.5);
-    let sheet = Blend {a:rim.clone(),ta:[0.,TAU],b:rim,tb:[0.,TAU],carry:Carry::Screw {center:[0.3,0.,0.],axis:[0.,0.,1.],angle:3.,advance:4.},closed:true};
+    let sheet = Blend::of(rim.clone(),[0.,TAU],rim,[0.,TAU],Carry::Screw {center:[0.3,0.,0.],axis:[0.,0.,1.],angle:3.,advance:4.},true);
     // a conic meridian (a rational quadratic) and a turned contact's, turned; a slid contour's
     // cylinder
     let w = std::f64::consts::FRAC_1_SQRT_2;
@@ -436,9 +429,8 @@ fn the_general_reading_holds_every_closed_form() {
     // a leaning edge screwed two radians about an axis off the origin, and a sheet between two
     // edges carried by a screw (`query::line_screwed_line`)
     let leaning = Curve::Line {p:[1.5,-1.,-0.5],d:unit([0.3,1.,0.8])};
-    let screwed = Blend {a:leaning.clone(),ta:[0.,2.5],b:leaning,tb:[0.,2.5],carry:Carry::Screw {center:[0.2,0.1,0.],axis:[0.,0.,1.],angle:2.,advance:1.5},closed:false};
-    let between = Blend {a:Curve::Line {p:[2.,0.,-1.],d:unit([0.,1.,0.6])},ta:[-1.,2.],b:Curve::Line {p:[1.,0.5,0.5],d:unit([0.2,1.,-0.3])},tb:[0.,2.],
-        carry:Carry::Screw {center:[0.;3],axis:unit([0.1,0.,1.]),angle:-1.2,advance:2.},closed:false};
+    let screwed = Blend::of(leaning.clone(),[0.,2.5],leaning,[0.,2.5],Carry::Screw {center:[0.2,0.1,0.],axis:[0.,0.,1.],angle:2.,advance:1.5},false);
+    let between = Blend::of(Curve::Line {p:[2.,0.,-1.],d:unit([0.,1.,0.6])},[-1.,2.],Curve::Line {p:[1.,0.5,0.5],d:unit([0.2,1.,-0.3])},[0.,2.],Carry::Screw {center:[0.;3],axis:unit([0.1,0.,1.]),angle:-1.2,advance:2.},false);
     let surfaces = [Surface::Plane(f),Surface::Cylinder(f,2.),Surface::Cone(f,1.5,0.4),Surface::Sphere(f,2.),Surface::Torus(f,3.,1.),
         Surface::Blend(Frame::WORLD,Arc::new(sheet)),Surface::Revolution(Frame::WORLD,Arc::new(conic)),Surface::Revolution(Frame::WORLD,Arc::new(turned)),
         Surface::Extrusion(Frame::about([0.;3],slide),Arc::new(slid)),Surface::Blend(Frame::WORLD,Arc::new(screwed)),
@@ -482,7 +474,7 @@ fn the_general_reading_holds_every_closed_form() {
 fn a_reading_that_proves_nothing_is_refused_with_its_witness() {
     struct Unsure;
     impl Reader for Unsure {
-        fn read(&self,_: &Curve,_: [f64;2],_: &Surface,_: f64) -> Result<(Meets,bool),Uncertified> {
+        fn read(&self,_: &Curve,_: [f64;2],_: &Surface,_: cad_kernel::tolerant::Tol) -> Result<(Meets,bool),Uncertified> {
             Err(Uncertified::Gave(cad_kernel::util::isolate::GaveUp::Unsettled {at:vec![[0.25,0.5],[0.,1.],[0.5,0.75]]}))
         }
     }
@@ -501,8 +493,7 @@ fn a_reading_that_proves_nothing_is_refused_with_its_witness() {
 /// it as one meeting within the run's stretch.
 #[test]
 fn a_curve_lying_along_a_surface_for_a_while_is_one_run_proved() {
-    let flat = Net {du:1,dv:1,uknots:vec![0.,0.,1.,1.],vknots:vec![0.,0.,1.,1.],
-        poles:vec![vec![[0.,0.,0.],[0.,1.,0.]],vec![[1.,0.,0.],[1.,1.,0.]]],weights:None};
+    let flat = Net::of(1,1,vec![0.,0.,1.,1.],vec![0.,0.,1.,1.],vec![vec![[0.,0.,0.],[0.,1.,0.]],vec![[1.,0.,0.],[1.,1.,0.]]],None);
     let sheet = Surface::BSpline(Frame::WORLD,Arc::new(flat));
     let line = Curve::BSpline(Arc::new(BSpline::new(1,vec![0.,0.,1.,2.,3.,3.],vec![[-1.,0.5,1.],[0.,0.5,0.],[1.,0.5,0.],[2.,0.5,1.]]).unwrap()));
     let m = curve_surface(&line,[0.,3.],&sheet,1e-9);
@@ -535,7 +526,7 @@ fn a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses() {
         let (x,y) = (greville(&uk,i),greville(&vk,j));
         [x,y,0.4*(0.37*x).sin()*(0.21*y).cos()+rng.uniform(-0.03,0.03)]
     }).collect()).collect();
-    let net = Net {du:deg,dv:deg,uknots:uk,vknots:vk,poles,weights:None};
+    let net = Net::of(deg,deg,uk,vk,poles,None);
     net.check().unwrap();
     let sheet = Surface::BSpline(Frame::WORLD,Arc::new(net.clone()));
     // the edge: a cubic through points on the sheet along a diagonal a few dozen spans long, each

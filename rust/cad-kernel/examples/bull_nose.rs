@@ -8,6 +8,8 @@ mod bench;
 use bench::bull_nose::*;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     // (`bull_nose ulp|<d> <pole> <axis>`: that pole moved by an ulp or by `d`)
     let mut control = CONTROL;
     if let Some(m) = std::env::args().nth(1) {

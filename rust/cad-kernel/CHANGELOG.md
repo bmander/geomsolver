@@ -8,6 +8,31 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
+  Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
+  `on_curve`, `flat`, `on_meeting`, `both`, `pad`, `clear`, `near`, `landed`, `checked`, `fit`,
+  `half`, `bracket`, `root`, `converged` — with their numbers as constants beside `ON_CURVE` and
+  `FLAT`; and `util::part`, the dimensionless numbers a reading is held to (`NOUGHT`, `ROUNDED`,
+  `SETTLED`, `BRACKETED`, `PART`, `FINE`, `NUDGE`, `PARALLEL`, `ALIGNED`) and the few still absolute,
+  named so. Breaking: the operations layer's functions that are not public, the arrangement, the
+  pool, `Complex::tol` and `Located::tol` take and hold a `Tol` (a public reading of `ssi`, `query`, `meeting`,
+  `boolean`, `complex`, `sew` and `flush` still takes a bare length and makes its `Tol` at the
+  door); `query::Reader::read` takes a `Tol`. No result changes: every reach is the product it
+  names, every bar the literal it was.
+- **What a caller sets is one context passed in, and nothing is kept beside what it is read of**
+  (#1082). Added `Context`, `Counts` and `Say` (`util::context`): what the kernel narrates, the
+  plan's mode, a trim meeting every pair, where a failed build is written and the counts a meter
+  reads, set for the process (`Context::set_default`) or run under (`Context::run`, handed to every
+  worker of the parallel map). Breaking: the kernel reads no environment — `SOLVENT_BREP_DEBUG`,
+  `SOLVENT_PLAN` and the rest are read by the caller, `Context::from_vars(|k| std::env::var_os(k))`;
+  `Mode::asked` reads the context; `boolean::combined_so_far`, `props::reads` and the tube's and
+  ring's counters are `Counts`'. Breaking: `BSpline`, `Net` and `Blend` keep what is read once of
+  them in themselves (`util::kept`), so each has a private field and is built by `of` (and changed
+  by `with_knots`, `with_poles`, `with_weights`, `with_periodic`), as are `Turned`, `Slid` and
+  `Trochoid`, which keep their size; one changed in place after it is read is to `forget()`.  An
+  arrangement's joins are its `Complex`'s and its inverted feet its tolerant pool's, so two
+  Booleans on two threads, or one after the other in either order, are the same bits.
+
 - **A knife edge is rounded** (brep-bench's fillet/half-round-groove-knife-edges). `fillet::roll`
   rolls a ball into an edge whose faces meet tangent, their normals opposed — a wall going on
   tangent into a groove — reading which way the corner turns and how fast the faces part a step in

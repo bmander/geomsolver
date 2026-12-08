@@ -1,8 +1,9 @@
 # The kernel as a whole
 
 Part of [the kernel's contract](README.md): what the crate is and how it is released, its modules,
-its errors, its work on threads, the recipe and solid graph it builds from, and its plan's rungs.
-Read it when you touch `lib.rs`, `error`, `recipe`, `graph`, `plan`, the public surface
+its errors, its work on threads, the context a caller passes in and what is kept in a curve or a
+sheet, the recipe and solid graph it builds from, and its plan's rungs.
+Read it when you touch `lib.rs`, `error`, `util::context`, `util::kept`, `recipe`, `graph`, `plan`, the public surface
 (`api.txt`), or the release. Each rule is a
 heading that states it; its **Gate** names the tests that hold it, by module and name — in this
 crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
@@ -109,8 +110,40 @@ in no layer.
 
 A search's warm start (`util::warm`: a sheet's, a blend's, a wall's last foot) is forgotten at every
 arrangement and every parallel item and kept as it was across narration, so a split is the same bits
-with `SOLVENT_BREP_DEBUG` set and unset and on any thread
+run under a context that says `Say::Booleans` and one that does not, and on any thread
 (`arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`).
+
+## What a caller sets is one context passed in, and the kernel reads no environment
+
+**Gate:** `context::no_read_of_the_environment_in_the_crate`,
+`context::a_context_is_what_its_variables_ask`, `context::a_context_run_reaches_every_core_and_is_put_back`,
+`context::counts_are_the_contexts`.
+
+What a caller sets — what the kernel narrates (`Say`), the plan's mode (`Mode`), a trim meeting
+every pair, where a failed build is written, and the counts a meter reads (`Counts`) — is one value,
+`Context` (`util::context`), made by the caller and either set once for the process
+(`Context::set_default`) or run under (`Context::run`), which the parallel map hands to every worker
+and puts back after, a panic too (#1082).  The library reads no environment: the CLI and the FFI read
+theirs at the door and make a context of it (`Context::from_vars`, which names each variable, the
+caller doing the reading), and so do the examples.  A count is the context's, its clones', and no
+other's, so two pieces of work counted apart are counted apart on any thread.
+
+## Nothing is kept beside what it is read of: no `static` and no `thread_local!` outside `util`
+
+**Gate:** `context::no_static_and_no_thread_local_outside_util`,
+`arrangement::two_booleans_share_nothing_on_two_threads_or_in_either_order`.
+
+What an operation keeps is a field of it (an arrangement's joins are its `Complex`'s, the feet it
+inverted its tolerant pool's), and what is read once of a curve or a sheet — a spline's span index,
+forms, size and last feet, a net's index, pole tree and size, a blend's reach and samples, a turned
+or slid curve's size — is kept in the thing (`util::kept`), read the first time it is asked and
+dropped with it (#1082).  A kept slot is no part of what the thing is: a clone starts empty, every
+slot equals every other, and none prints; a thing is built through its constructors (`BSpline::of`,
+`Net::of`, `Blend::of`, `Turned::of`, `Slid::of`, `Trochoid::of`, and the `with_*` that make a
+changed one), and one changed in place while it is built forgets what it kept (`forget`).  So two
+Booleans, on two threads or one after the other in either order, are the same bits, sharing nothing.
+Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
+warm starts and the parallel map's marks of its own workers.
 
 ## Work asked of the cores from a worker of theirs is done on that worker
 

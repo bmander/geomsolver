@@ -41,22 +41,22 @@ fn bezier(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize) -> Net {
     }
     let poles = (0..=du).map(|i| (0..=dv).map(|j| { let r = i*(dv+1)+j; [a[r][n]/a[r][r],a[r][n+1]/a[r][r],a[r][n+2]/a[r][r]] }).collect()).collect();
     let clamped = |d: usize| [vec![0.;d+1],vec![1.;d+1]].concat();
-    Net {du,dv,uknots:clamped(du),vknots:clamped(dv),poles,weights:None}
+    Net::of(du,dv,clamped(du),clamped(dv),poles,None)
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let a: Vec<String> = std::env::args().skip(1).collect();
     let x = |i: usize| a[i].parse::<f64>().unwrap();
     let c = a.get(9).map_or(0.,|s| s.parse().unwrap());
     let (full,z): (Net,Box<dyn Fn(f64,f64) -> f64>) = match a[0].as_str() {
         // (its poles exactly: x the Bernstein form of s², z of 1/2 + 3s⁴/10 + c s³, v/10 added at v = 1)
-        "twice" => (Net {du:4,dv:1,uknots:vec![0.,0.,0.,0.,0.,1.,1.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],weights:None,
-            poles:(0..5).map(|i| { let (x,z) = ([1.,0.,-1./3.,0.,1.][i],0.5+0.3*[1.,-1.,1.,-1.,1.][i]+c*[-1.,0.5,0.,-0.5,1.][i]);
-                vec![[x,0.,z],[x,1.,z+0.1]] }).collect()},
+        "twice" => (Net::of(4,1,vec![0.,0.,0.,0.,0.,1.,1.,1.,1.,1.],vec![0.,0.,1.,1.],(0..5).map(|i| { let (x,z) = ([1.,0.,-1./3.,0.,1.][i],0.5+0.3*[1.,-1.,1.,-1.,1.][i]+c*[-1.,0.5,0.,-0.5,1.][i]);
+                vec![[x,0.,z],[x,1.,z+0.1]] }).collect(),None),
             Box::new(move |x: f64,y: f64| 0.3*x*x+0.1*y+c*x.powf(1.5)+0.5)),
         "layers" => (bezier(&|u,v| { let s = 2.*u-1.; [s*s,v,0.5+0.1*v+c*s.powi(3)] },3,1),Box::new(move |x: f64,y: f64| 0.5+0.1*y+c*x.powf(1.5))),
-        "cusp" => (Net {du:3,dv:1,uknots:vec![0.,0.,0.,0.,1.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],weights:None,
-            poles:[(1.,-0.5),(-1./3.,1.5),(-1./3.,-0.5),(1.,1.5)].iter().map(|&(x,z)| vec![[x,0.,z],[x,1.,z+0.1]]).collect()},
+        "cusp" => (Net::of(3,1,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![0.,0.,1.,1.],[(1.,-0.5),(-1./3.,1.5),(-1./3.,-0.5),(1.,1.5)].iter().map(|&(x,z)| vec![[x,0.,z],[x,1.,z+0.1]]).collect(),None),
             Box::new(|x: f64,y: f64| x.powf(1.5)+0.1*y+0.5)),
         "point" => { let lift: f64 = std::env::var("LIFT").ok().map_or(0.5,|l| l.parse().unwrap());
             (bezier(&|u,v| { let (s,t) = (2.*u-1.,2.*v-1.); [s.powi(3),t.powi(3),s*t+lift] },3,3),

@@ -63,13 +63,14 @@ pub fn indices_with<S,R: Send>(n: usize,init: impl Fn() -> S + Sync,f: impl Fn(&
         use std::sync::{Mutex,atomic::{AtomicUsize,Ordering}};
         let next = AtomicUsize::new(0);
         let done: Mutex<Vec<(usize,R)>> = Mutex::new(Vec::with_capacity(n));
-        // the caller's meter counts its workers' work too (`util::meter`), and the recognitions it
-        // bypasses are theirs (`util::bypass`)
+        // the caller's meter counts its workers' work too (`util::meter`), the recognitions it
+        // bypasses are theirs (`util::bypass`), and so is its context (`util::context`)
         let meter = super::meter::current();
         let bypass = super::bypass::current();
+        let context = super::context::installed();
         std::thread::scope(|scope| {
             for _ in 0..threads {
-                scope.spawn(|| super::bypass::under(bypass,|| super::meter::under(meter.as_ref(),|| {
+                scope.spawn(|| super::context::under(context.clone(),|| super::bypass::under(bypass,|| super::meter::under(meter.as_ref(),|| {
                     WORKER.with(|w| w.set(true));
                     let mut mine = Vec::new();
                     let mut state = init();
@@ -80,7 +81,7 @@ pub fn indices_with<S,R: Send>(n: usize,init: impl Fn() -> S + Sync,f: impl Fn(&
                         mine.push((i,super::warm::fresh(|| f(&mut state,i))));
                     }
                     done.lock().unwrap_or_else(|e| e.into_inner()).extend(mine);
-                })));
+                }))));
             }
         });
         let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());

@@ -78,44 +78,15 @@ use crate::util::meter::Budget;
 use crate::KernelError;
 use super::{Body,Fetched,Named,Node,Recipe,Strata,Swept};
 
-/// How a graph is planned.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Mode {
-    /// Built from the root under requests, each answered by the first rule that applies.
-    Planned,
-    /// **The plan with no rule applied**: every node whole, a sweep by the door and then the
-    /// Boolean — the oracle a planned build is held to.
-    Plain,
-}
+/// **How a graph is planned**: the context's (`util::context::Mode`), which a caller sets
+/// (`SOLVENT_PLAN=plain` where it reads its environment).
+pub use crate::util::context::Mode;
 
-impl Mode {
-    /// The mode `SOLVENT_PLAN` asks: `plain` for the plan with no rule applied, else planned (read
-    /// once).
-    /// Within `in_mode` on this thread, the mode it asks.
-    pub fn asked() -> Mode {
-        static ASKED: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
-        if let Some(m) = IN_MODE.with(|m| m.get()) { return m }
-        *ASKED.get_or_init(|| match std::env::var("SOLVENT_PLAN").as_deref() {
-            Ok("plain") => Mode::Plain,
-            _ => Mode::Planned,
-        })
-    }
-}
-
-thread_local! {
-    /// The mode `in_mode` asks on this thread.
-    static IN_MODE: std::cell::Cell<Option<Mode>> = const { std::cell::Cell::new(None) };
-}
-
-/// **`f` with every graph it builds on this thread planned in `mode`** (`Mode::asked`): so one
-/// program builds a graph both ways, the plan with no rule applied the oracle the planned one is
-/// held to.
+/// **`f` with every graph it builds planned in `mode`** (`Mode::asked`), under this thread's
+/// context otherwise: so one program builds a graph both ways, the plan with no rule applied the
+/// oracle the planned one is held to.
 pub fn in_mode<R>(mode: Mode,f: impl FnOnce() -> R) -> R {
-    let before = IN_MODE.with(|m| m.replace(Some(mode)));
-    struct Restore(Option<Mode>);
-    impl Drop for Restore { fn drop(&mut self) { IN_MODE.with(|m| m.set(self.0)) } }
-    let _restore = Restore(before);
-    f()
+    crate::util::context::current().planning(mode).run(f)
 }
 
 /// What a node is asked for: all of it, or the part of it within a region.
@@ -359,8 +330,8 @@ impl<'r> Plan<'r> {
             return Err(Refusal {node:root,called:String::new(),why:Why::Kernel(KernelError::failed("recipe: no root"))})
         }
         let out = self.eval(root,Request::Whole);
-        // (what each node was answered by, where `SOLVENT_PLAN_SAY` asks: how a rule's case is found)
-        if std::env::var_os("SOLVENT_PLAN_SAY").is_some() { eprintln!("plan: {:?}",answered(&self.taken)) }
+        // (what each node was answered by, where the context says the plan: how a rule's case is found)
+        if crate::util::context::says(crate::util::context::Say::Plan) { eprintln!("plan: {:?}",answered(&self.taken)) }
         out
     }
 

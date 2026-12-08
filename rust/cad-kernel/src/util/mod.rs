@@ -5,13 +5,16 @@
 pub mod bvh;
 pub(crate) mod bypass;
 pub mod clock;
+pub mod context;
 pub mod expansion;
 pub mod fmath;
 pub mod interval;
 pub mod isolate;
 pub mod json;
+pub mod kept;
 pub mod linalg;
 pub mod meter;
+pub mod part;
 pub mod par;
 pub mod predicates;
 pub mod quadrature;

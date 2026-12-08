@@ -735,7 +735,7 @@ pub(super) fn interpolated(grid: &[Vec<V>],us: &[f64],ts: &[f64],pieces: usize,p
     let nu = rows[0].1.len();
     let cols: Vec<BSpline> = (0..nu).map(|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.1[i]).collect::<Vec<_>>(),ts,ALONG))
         .collect::<Option<_>>().ok_or_else(failed)?;
-    let net = Net {du:ROUND_DEGREE,dv:cols[0].degree,uknots,vknots:cols[0].knots.clone(),poles:cols.into_iter().map(|c| c.poles).collect(),weights:None};
+    let net = Net::of(ROUND_DEGREE,cols[0].degree,uknots,cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
     net.check().map_err(Unbuilt::Failed)?;
     Ok(net)
 }

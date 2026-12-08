@@ -11,7 +11,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::path::{Path,PathBuf};
 
 /// **The layers, lowest first**: a module names only those of its own layer and the ones before it.
-const LAYERS: &[(&str,&[&str])] = &[
+pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     // the numerical ground: elementary functions, vectors, intervals, roots, linear algebra; and the
     // one error every layer refuses by
     ("numerics",&["util","error"]),
@@ -36,10 +36,10 @@ const LAYERS: &[(&str,&[&str])] = &[
 
 /// A token of Rust source, with its line: what the paths are read from.
 #[derive(Clone,Debug,PartialEq)]
-enum Tok { Ident(String),Path,Open,Close,Comma,Other }
+pub(crate) enum Tok { Ident(String),Path,Open,Close,Comma,Other }
 
 /// The tokens of `src`, its comments, strings and character literals left out.
-fn tokens(src: &str) -> Vec<(Tok,usize)> {
+pub(crate) fn tokens(src: &str) -> Vec<(Tok,usize)> {
     let c: Vec<char> = src.chars().collect();
     let (mut out,mut i,mut line) = (Vec::new(),0,1);
     let ident = |ch: char| ch == '_' || ch.is_alphanumeric();
@@ -82,18 +82,20 @@ fn tokens(src: &str) -> Vec<(Tok,usize)> {
         if ch == '"' || (ch == 'b' && next == Some('"') && (i == 0 || !ident(c[i-1]))) {
             let mut j = if ch == 'b' { i+2 } else { i+1 };
             while c[j] != '"' {
+                // an escape steps over what it escapes: a line's end too, a string run on
+                if c[j] == '\\' { j += 1 }
                 if c[j] == '\n' { line += 1 }
-                j += if c[j] == '\\' { 2 } else { 1 };
+                j += 1;
             }
             i = j+1;
             out.push((Tok::Other,line));
             continue
         }
-        // a character literal (`'a'`, `'\n'`, `'\u{2192}'`), and not a lifetime (`'a`)
+        // a character literal (`'a'`, `'\n'`, `'\u{2192}'`), or a lifetime (`'a`, `'static`) whole
         if ch == '\'' {
             let close = if next == Some('\\') { (i+3..c.len()).find(|&j| c[j] == '\'') }
                 else if c.get(i+2) == Some(&'\'') { Some(i+2) } else { None };
-            i = close.map_or(i+1,|j| j+1);
+            i = close.map_or_else(|| { let mut j = i+1; while j < c.len() && ident(c[j]) { j += 1 } j },|j| j+1);
             out.push((Tok::Other,line));
             continue
         }
@@ -112,7 +114,7 @@ fn tokens(src: &str) -> Vec<(Tok,usize)> {
 
 /// The top-level module each of `src`'s files belongs to, and how deep the file's own module
 /// stands (`geom.rs` 1, `swept/closed.rs` 2, `util/mod.rs` 1).
-fn files(src: &Path) -> Vec<(PathBuf,String,usize)> {
+pub(crate) fn files(src: &Path) -> Vec<(PathBuf,String,usize)> {
     fn walk(dir: &Path,out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();

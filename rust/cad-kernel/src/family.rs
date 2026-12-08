@@ -68,7 +68,7 @@ impl Run {
     fn spline(&self,n: &[f64]) -> BSpline {
         let Run::Spline {degree,knots,weights} = self else { unreachable!("a spline's") };
         let poles = (0..(n.len()-2)/3).map(|i| v3(n,3*i)).collect();
-        BSpline {degree:*degree,knots:knots.clone(),poles,weights:weights.clone(),periodic:false}
+        BSpline::of(*degree,knots.clone(),poles,weights.clone(),false)
     }
     /// The edge with numbers `n` at the fraction `u` of its run: the point, `∂/∂u` and `∂²/∂u²`.
     pub fn at(&self,n: &[f64],u: f64) -> (V,V,V) {

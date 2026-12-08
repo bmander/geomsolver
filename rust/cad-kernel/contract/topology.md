@@ -167,6 +167,28 @@ meeting with a plane given on the torus with its seam turned, laid as given) and
 `swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands` and
 `the_full_turn_is_built_wherever_its_end_poses_seams_stand` are the gates.
 
+## An arrangement's tolerance is one value passed in, and every reach of it is named
+
+**Gate:** `tolerance::no_exponent_literal_in_the_operations_layer_outside_a_documented_const`,
+`tolerance::a_reach_is_the_product_it_names`, `tolerance::the_gate_sees_exponents_in_code_alone`.
+
+**An arrangement's tolerance is one value** (#1082), `tolerant::Tol`, made once at the door — from
+the size of what is built (`Tol::of_size`, `geom::tolerance_over`) or as a caller gives it
+(`Tol::new`, where a public reading takes a bare length) — and passed in to every function of the
+operations layer (`ssi`, `query`, `meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`) that
+reads by it, as the arrangement's, its pool's and its complex's own.  What a rule reads within is
+asked of it by name, never written out again as a multiple of it: `on_curve` (`ON_CURVE`, 8) and
+`flat` (`FLAT`, 16), the rules' own; `on_meeting(sine)`; and the reaches the readings share —
+`both` (2), `pad` (4), `clear` (64), `near` (10³), `landed` (10⁴), `checked` (10), `fit` (¼),
+`half` (½), `bracket` (10⁻²), `root` (10⁻³) and `converged` (10⁻⁶) — each its number times the
+length, so a reach is the same bits as the product it names.  No exponent literal stands in the
+operations layer outside a `const` with its reason written above it: a bar that is no reach is one
+of `util::part`'s — `NOUGHT`, a part of a scale (`ROUNDED`, `SETTLED`, `BRACKETED`, `PART`, `FINE`,
+`NUDGE`) or a sine (`PARALLEL`, `ALIGNED`), all dimensionless — or a constant of its own module, its
+reason beside it.  The few still absolute (`LENGTH_NOUGHT`, `PARAM_NOUGHT`, `PARAM_SLACK`, a
+module's absolute constants, each saying so) are named as absolute, to be read as a part of a size
+in a change of their own: naming them changed no result.
+
 ## The rules an arrangement reads two features as one by agree on the reach
 
 **Gate:** `brep_coincident::strips_in_a_plates_thickness_at_its_true_edge_unite_in_every_order`,

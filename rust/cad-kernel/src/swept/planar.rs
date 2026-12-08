@@ -80,7 +80,7 @@ impl Seen {
 #[derive(Clone,Debug,PartialEq)]
 pub struct Refusal { pub seen: Seen,pub witness: Option<P> }
 
-fn debug() -> bool { std::env::var_os("SOLVENT_ENVELOPE_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Envelope) }
 
 fn refuse(seen: Seen,witness: Option<P>) -> Refusal { Refusal {seen,witness} }
 

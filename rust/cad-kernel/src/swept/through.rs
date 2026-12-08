@@ -84,7 +84,7 @@ impl Plan {
     /// A B-spline in space carried along the slide onto the plane `g` square to it, in the plane's
     /// coordinates: its poles carried, exactly.
     fn carried(s: &BSpline,g: &Frame) -> Plan {
-        Plan::Spline(BSpline {poles:s.poles.iter().map(|&p| { let l = g.local(p); [l[0],l[1],0.] }).collect(),..s.clone()})
+        Plan::Spline((s.clone()).with_poles(s.poles.iter().map(|&p| { let l = g.local(p); [l[0],l[1],0.] }).collect()))
     }
     /// Its stretch over `[t0, t1]` from the vertex `a` to the vertex `b`, as an edge of a profile in
     /// the plane `g`: a B-spline's own stretch (`BSpline::segment`), its end poles set on the two
@@ -101,6 +101,7 @@ impl Plan {
                 piece.poles[0] = [first[0],first[1],0.];
                 piece.poles[n-1] = [last[0],last[1],0.];
                 piece.poles = piece.poles.iter().map(|&p| at([p[0],p[1]])).collect();
+                piece.forget();
                 ProfileEdge::Spline(Arc::new(piece))
             }
         }

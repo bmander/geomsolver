@@ -127,7 +127,7 @@ impl BlankTopology for KernelBlank {
         let Some(n) = f.surface.normal(uv) else { return Ok(None) };
         let normal = if f.reversed { n.map(|x| -x) } else { n };
         // on the trim within the tolerance of an edge that bounds the face (a seam bounds nothing)
-        let tol = tolerance.max(self.located.tol);
+        let tol = tolerance.max(self.located.tol.length());
         let seams = &self.seams[face];
         let on_trim = f.loops.iter().flatten().filter(|c| !seams.contains(&c.edge))
             .filter(|c| !matches!(b[c.edge].curve,EdgeCurve::Degenerate) && self.located.edge_gap(c.edge.raw(),position) <= tol)

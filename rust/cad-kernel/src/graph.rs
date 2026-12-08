@@ -136,7 +136,7 @@ impl Solid {
         Solid::primitive("canal",move || Ok(crate::build::canal(c,r,origin,axis,angle,advance,&name)?))
     }
 
-    /// **The root built**, planned in the mode `SOLVENT_PLAN` asks (`Mode::asked`).
+    /// **The root built**, planned in the mode the context asks (`Mode::asked`).
     pub fn built(&self) -> Result<Brep,Refusal> { self.built_in(Mode::asked()) }
 
     /// The root built, planned in `mode`.

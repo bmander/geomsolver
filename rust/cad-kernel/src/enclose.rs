@@ -306,26 +306,19 @@ struct Whole { at: Box3,d: Box3,m: f64,md: f64,gap: f64 }
 
 /// **A curve's spans' Bézier forms, each over its whole span** (`BSpline::restricted`): indexed by
 /// the span's knot less the degree, `None` for a span with a difference's knot gap empty.
-struct SpanForms { spans: Vec<Option<Whole>> }
+pub(crate) struct SpanForms { spans: Vec<Option<Whole>> }
 
 /// The fewest spans a curve has for its whole spans' forms to be kept (`span_forms`): fewer are
 /// read as cheaply.
 const FORMED_SPANS: usize = 4*WIDE;
 
-thread_local! {
-    /// The forms each thread asked for last (`nurbs::Kept`).
-    static HELD_FORMS: crate::nurbs::Held<SpanForms> = const { std::cell::RefCell::new(([const { None };crate::nurbs::HELD],0)) };
-}
-
-/// Curves' spans' whole forms (`nurbs::Kept`).
-static FORMS: crate::nurbs::Kept<SpanForms> = crate::nurbs::Kept::new();
-
-/// **`b`'s spans' whole Bézier forms, blossomed once for the curve and kept** (`nurbs::Kept`): a
+/// **`b`'s spans' whole Bézier forms, blossomed once for the curve and kept in it**
+/// (`nurbs::CurveKept`): a
 /// stretch across many spans — a sheet's section, read at every box of a ray's or an edge's search
 /// — reads each span it covers whole off them, and blossoms only the two it ends in. The same forms
 /// `restricted` blossoms (`BSpline::span_form`), so the same enclosure.
-fn span_forms(b: &std::sync::Arc<BSpline>) -> std::sync::Arc<SpanForms> {
-    FORMS.get(&HELD_FORMS,b,|b| SpanForms {spans:(b.degree..b.poles.len())
+fn span_forms(b: &BSpline) -> &SpanForms {
+    b.kept().forms.get(|| SpanForms {spans:(b.degree..b.poles.len())
         .map(|k| if b.knots[k] < b.knots[k+1] { b.span_form(k,[b.knots[k],b.knots[k+1]]) } else { None }).collect()})
 }
 
@@ -707,7 +700,7 @@ impl Enclosed<1> for Curve {
                     let [lo,hi] = b.domain();
                     (t[1]-t[0]).abs() > WIDE as f64*(hi-lo)/n as f64
                 };
-                b.enclosed_with([t],wide.then(|| span_forms(b)).as_deref())
+                b.enclosed_with([t],wide.then(|| span_forms(b)))
             }
             Curve::Traced(c) => c.enclose([t]),
             Curve::Iso(b,u) => { let p = b.enclose([[*u,*u],t]); Patch {at:p.at,d:[p.d[1]],proved:p.proved} }
@@ -1341,7 +1334,7 @@ fn pole_normal(n: &Net,[u,v]: [[f64;2];2]) -> Option<I3> {
                 e.map(|x| x/w(i,k))
             }).collect());
         }
-        let r = Net {poles,..seg}.enclose([u,v]);
+        let r = seg.with_poles(poles).enclose([u,v]);
         let delta = span[1]-span[0];
         let tau = if far { (Iv::point(span[1])-Iv::new(lo,hi))/Iv::point(delta) } else { (Iv::new(lo,hi)-Iv::point(span[0]))/Iv::point(delta) };
         let along = scale3(cross3(r.d[0],r.at),Iv::point(if far { -1. } else { 1. }/delta));

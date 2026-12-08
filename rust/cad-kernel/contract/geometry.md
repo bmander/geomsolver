@@ -433,8 +433,9 @@ are refused. `coons::the_block_under_the_coons_patch_of_four_parabolas` is the g
 
 **A B-spline curve's foot** (`BSpline::nearest`) is the nearest of seventeen samples a knot span,
 read off the span's Bézier form, the spans nearest box first and none past the nearest sample found,
-refined by Newton; each thread holds the last few feet by curve and point (a trace asks a swept
-surface's distance and gradient at one point), the answer it would find again. A spline swept or
+refined by Newton; the curve holds the last few feet it gave, by the point (a trace asks a swept
+surface's distance and gradient at one point), the answer it would find again — a thread that finds
+them in another's hands finds its own and holds nothing (`util::kept::Held`). A spline swept or
 turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
 and globally otherwise, as a sheet is.
 

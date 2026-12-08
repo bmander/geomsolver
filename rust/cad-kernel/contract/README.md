@@ -8,7 +8,7 @@ a row here only for a new file.
 | file | covers | read when you touch |
 |---|---|---|
 | [geometry.md](geometry.md) | curves and surfaces: their kinds, parameters, feet, enclosures, nets and fits, and their images under an affine map | `geom`, `nurbs`, `affine`, `enclose`, `plane2`, `cubic` |
-| [topology.md](topology.md) | the B-rep itself: faces, edges and their uses, pcurves, seams and poles, tolerant topology, sewing, the solids built from profiles, and what is measured of them | `topo`, `tolerant`, `sew`, `build`, `props`, `pattern`, `planar` |
+| [topology.md](topology.md) | the B-rep itself: faces, edges and their uses, pcurves, seams and poles, tolerant topology and the tolerance passed in with its named reaches, sewing, the solids built from profiles, and what is measured of them | `topo`, `tolerant`, `sew`, `build`, `props`, `pattern`, `planar` |
 | [intersection.md](intersection.md) | where surfaces, curves and points meet: closed forms, traces and marches, touches, certified roots, and a point read against a face | `ssi`, `query`, `meeting`, `zero_set`, `util::isolate`, `util::interval` |
 | [booleans.md](booleans.md) | the arrangement of two solids into a cell complex and the selection from it, flush faces, slivers, and a solid cut by a plane | `boolean`, `complex`, `flush`, `sliver`, `section` |
 | [rounds.md](rounds.md) | rounds and chamfers: the rolling ball, runs, corners, spills, a radius that varies | `fillet`, `rounds`, `spill`, `corners` |

@@ -102,7 +102,7 @@ impl Shell {
                             // rows a ruling's two ends, columns its stations
                             true => (1, degree, ends(), knots, vec![line(&ms), line(&ns)]),
                         };
-                        let net = crate::brep::nurbs::Net { du, dv, uknots, vknots, poles, weights: None };
+                        let net = crate::brep::nurbs::Net::of(du,dv,uknots,vknots,poles,None);
                         pieces.push(SewnPiece::Net { net, face: name.clone() });
                     }
                 }

@@ -262,7 +262,7 @@ fn a_ring_past_its_fold_is_trimmed_up_to_its_cusps() {
         assert_eq!(cusps.len(),2,"two cusps a half past the fold: {cusps:?}");
         let cuts: Vec<f64> = std::iter::once(-1.).chain(cusps).chain(std::iter::once(1.)).collect();
         for w in cuts.windows(2) {
-            let arc = cad_kernel::slid::Slid {span:[w[0],w[1]],..h};
+            let arc = cad_kernel::slid::Slid::of(h.frame,h.contact,[w[0],w[1]],h.contour);
             let sheet = trim::contour_arc(&arc.at(centre,true),span).unwrap();
             for (k,c) in ends.iter().enumerate() {
                 let contact = arc.at(*c,false);

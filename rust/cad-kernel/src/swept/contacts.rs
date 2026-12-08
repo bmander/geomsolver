@@ -855,7 +855,7 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
         if let Some(&k) = next[r].iter().find(|&&k| !used[k]) { lines.push(walk(r,k,&mut used)) }
     }
     for k in 0..links.len() { if !used[k] { lines.push(walk(links[k][0],k,&mut used)) } }
-    if std::env::var_os("SOLVENT_POSE_DEBUG").is_some() && touch.is_some() && corners.len() >= 2 {
+    if crate::util::context::says(crate::util::context::Say::Pose) && touch.is_some() && corners.len() >= 2 {
         eprintln!("pose: n {n:?}, corners {corners:?}: {} roots, lines {:?}",roots.len(),lines.iter().map(|l| (l.len(),roots[l[0]],roots[l[l.len()-1]])).collect::<Vec<_>>());
     }
     // each fitted: a point between two of its own settled across it, by Newton on `h`'s gradient —
@@ -1001,7 +1001,7 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
             idx[16] = pts.len()-1;
             idx.dedup();
             let c = fitted(idx.iter().map(|&i| (uv[i],pts[i])).collect(),&between,tol);
-            if c.is_none() && std::env::var_os("SOLVENT_POSE_DEBUG").is_some() {
+            if c.is_none() && crate::util::context::says(crate::util::context::Say::Pose) {
                 eprintln!("pose: a branch of {} points from {:?} to {:?} not fitted",uv.len(),uv[0],uv[uv.len()-1]);
             }
             c
@@ -1045,7 +1045,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     }
     let image = a.moved(&whole);
     let rims = [a.clone(),image.clone()];
-    let blend = std::sync::Arc::new(Blend {a:a.clone(),ta:[0.,1.],b:a.clone(),tb:[0.,1.],carry,closed});
+    let blend = std::sync::Arc::new(Blend::of(a.clone(),[0.,1.],a.clone(),[0.,1.],carry,closed));
     // **a pole** (#880 Q1b S5): an end of the curve on a turn's axis does not move, so its rail is
     // one point, a degenerate edge of one vertex, as a cone's apex is; read as a curve of no length,
     // the sheet's boundary had no edge along that side of its parameters, and the arrangement's walk

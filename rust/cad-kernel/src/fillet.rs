@@ -15,6 +15,7 @@ use super::query::Located;
 use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,EdgeId,Editor,Face,Pcurve,VertexId};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
 use std::sync::Arc;
+use crate::tolerant::Tol;
 
 mod smooth;
 pub use smooth::rolls_on;
@@ -336,8 +337,9 @@ pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,size: f6
             let at = move |s: f64| if s <= 0. { a } else if s >= 1. { b } else { a+(b-a)*s };
             let p = canal_piece(&|s| ball(at(s)),tol,halves)?;
             if p.wide && !halves { return Some(None) }
-            pieces.push(Piece {net:Net {uknots:p.net.uknots.iter().map(|&k| at(k)).collect(),..p.net},
-                spine:BSpline {knots:p.spine.knots.iter().map(|&k| at(k)).collect(),..p.spine},..p});
+            let (uknots,knots) = (p.net.uknots.iter().map(|&k| at(k)).collect(),p.spine.knots.iter().map(|&k| at(k)).collect());
+            let vknots = p.net.vknots.clone();
+            pieces.push(Piece {net:p.net.with_knots(uknots,vknots),spine:p.spine.with_knots(knots),..p});
         }
         Some(Some(pieces))
     };
@@ -362,7 +364,7 @@ struct Piece { net: Net,spine: BSpline,err: f64,spine_err: f64,wide: bool }
 /// sections are rational arcs, weighted one along its ends): the same curve.
 fn polynomial(c: BSpline) -> BSpline {
     match &c.weights {
-        Some(w) if w.iter().all(|&x| x == w[0]) => BSpline {weights:None,..c},
+        Some(w) if w.iter().all(|&x| x == w[0]) => c.with_weights(None),
         _ => c,
     }
 }
@@ -442,10 +444,7 @@ fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Opt
             rows.push((row,w));
         }
         let nu = rows[0].0.poles.len();
-        let net = Net {du:rows[0].0.degree,dv:2,uknots:rows[0].0.knots.clone(),
-            vknots:if halves { vec![0.,0.,0.,0.5,0.5,1.,1.,1.] } else { vec![0.,0.,0.,1.,1.,1.] },
-            poles:(0..nu).map(|i| rows.iter().map(|(r,w)| scale(r.poles[i],1./w[i])).collect()).collect(),
-            weights:Some((0..nu).map(|i| rows.iter().map(|(_,w)| w[i]).collect()).collect())};
+        let net = Net::of(rows[0].0.degree,2,rows[0].0.knots.clone(),if halves { vec![0.,0.,0.,0.5,0.5,1.,1.,1.] } else { vec![0.,0.,0.,1.,1.,1.] },(0..nu).map(|i| rows.iter().map(|(r,w)| scale(r.poles[i],1./w[i])).collect()).collect(),Some((0..nu).map(|i| rows.iter().map(|(_,w)| w[i]).collect()).collect()));
         let misses = ts.windows(2).zip(balls.windows(2)).map(|(w,b)| {
             let rate = scale(sub(b[1].0,b[0].0),1./(w[1]-w[0]));
             // (a miss not read, a section with no plane, is no fit)
@@ -2583,7 +2582,7 @@ impl Leg {
 /// proved (#814).
 fn nearest_crossing(c: &Curve,s: &Surface,tol: f64,bx: (V,V),grow: f64,near: V) -> Result<Option<Option<V>>,KernelError> {
     let span = c.period().map_or([f64::NEG_INFINITY,f64::INFINITY],|pd| [0.,pd]);
-    match super::query::curve_surface_within(c,span,s,tol,bx,grow) {
+    match super::query::curve_surface_within(c,span,s,Tol::new(tol),bx,grow) {
         super::query::Meets::Along => Ok(None),
         super::query::Meets::At(roots) => Ok(Some(roots.into_iter().map(|(t,_)| c.point(t))
             .min_by(|x,y| distance(*x,near).total_cmp(&distance(*y,near))))),
@@ -2597,7 +2596,7 @@ fn nearest_crossing(c: &Curve,s: &Surface,tol: f64,bx: (V,V),grow: f64,near: V) 
 fn coaxial(surfaces: &[Surface;2],tol: f64) -> Option<(V,V)> {
     use super::ssi::{meridian,Meridian};
     let (o,z) = surfaces.iter().find_map(|s| match *s { Surface::Cylinder(f,_) | Surface::Cone(f,_,_) => Some((f.o,f.z)),_ => None })?;
-    surfaces.iter().all(|s| matches!(meridian(s,o,z,tol),Some(Meridian::Level(_) | Meridian::Line {..}))).then_some((o,z))
+    surfaces.iter().all(|s| matches!(meridian(s,o,z,Tol::new(tol)),Some(Meridian::Level(_) | Meridian::Line {..}))).then_some((o,z))
 }
 
 /// Where a run of `b`'s edges `chain` between the faces `sides_faces` ends, at its vertex `v`: the
@@ -2753,7 +2752,7 @@ pub fn one_surface(b: &Brep,f: usize,g: usize,tol: f64) -> bool {
     let (a,c) = (&b.faces()[f],&b.faces()[g]);
     if f == g { return true }
     let one = if a.surface.kind() == c.surface.kind() {
-        super::tolerant::one_surface(&a.surface,super::flush::face_box(b,a),&c.surface,super::flush::face_box(b,c),tol)
+        super::tolerant::one_surface(&a.surface,super::flush::face_box(b,a),&c.surface,super::flush::face_box(b,c),Tol::new(tol))
     } else { super::ssi::same(&a.surface,&c.surface,tol) };
     if !one { return false }
     // (a point of `f`: its first edge's middle, else its surface's origin of parameters)
