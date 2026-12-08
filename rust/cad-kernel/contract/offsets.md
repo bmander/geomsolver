@@ -244,6 +244,61 @@ grown past its radius, a convex round shrunk past it, in one step
 thickened) past it is still refused.  A crease's tube as wide as its circle is a horn torus, its
 section's arc closed on the axis as a sphere's meridian is (a plate grown by its hole's radius).
 
+## The tubes about curved creases are united first, then the sweeps, then the straight creases' tubes and the corners' balls
+
+**Gate:** `bored_block_grown::a_bore_grown_level_with_its_top_is_measured_either_side`.
+
+**The tubes about curved creases are united first, then the sweeps, then the straight creases'
+tubes and the corners' balls** (`offset::grown`; brep-bench's offset/blind-bored-block-grown): a
+curved crease's tube holds the whole of its edge's neighbourhood, so a sweep's end that stops all
+but at the edge ends inside the tube, clear of every face. A bore's floor grown to a hair under the
+top (the depth the growth to a part in 10⁷) puts the floor's moved plane a micrometre below where
+the bore's wall meets its rim's torus: united first, the floor's and the wall's sweeps left a strip
+of cylinder lying within the tolerance of the torus all across, which no Boolean can tell in or out
+("edge 12 … faces … coincide along it", "a piece of a cylinder touches a torus … along no face of
+either"). The straight creases' tubes stay after the sweeps: a slab's cylinders united with each
+other first meet along seams a hair apart that the sweeps alone would have covered, and a box
+0.05 thick grown by 4 was refused so. The order changes nothing exact: every piece is one of the
+union's.
+
+## A face's sweep lying within CLOSED tolerances of one of its own edges' tubes is left out
+
+**Gate:** `bored_block_grown::a_bore_small_or_shallow_beside_its_growth_is_measured`.
+
+**A face's sweep lying within `CLOSED` tolerances of one of its own edges' tubes is left out**
+(`offset::in_a_tube`, round joins grown): where every point of a face lies within `ρ` of one of its
+own edges that is tubed, the step from the point to the edge square to the face's normal, its sweep
+lies within `√(d² + ρ²) − d < ρ²/2d` of the tube, so within `CLOSED` tolerances where
+`ρ² ≤ 2d · CLOSED · tol`. It adds nothing the tube does not, and nothing a Boolean could tell
+from it: a bore 2.7e-4 deep grown by 2 has a wall whose sweep, a band of the cylinder `r − d`,
+lies within the tolerance of its rim's torus all across, and united with the torus it was refused
+("a piece of a torus touches a cylinder … along no face of either"). Read for a plane and a
+straight edge (the distance to a segment is convex, so the face's greatest is on its boundary) and
+for a cylinder and a whole circle on it (the distance along the axis, linear over the face's
+domain); any other face is kept.
+
+## A feature an offset would build narrower than CLOSED tolerances is closed
+
+**Gate:** `bored_block_grown::a_bore_grown_by_about_its_radius_is_measured_either_side_of_the_horn`.
+
+**A feature an offset would build narrower than `CLOSED` tolerances is closed**
+(`offset::CLOSED`, twice the `ON_CURVE` reach within which the Booleans take a point to be on a
+curve): a hole that narrow is one whose two sides they cannot tell apart, and what is closed is
+smaller than anything they would read apart, its measures under a part in 10⁷ of the solid's. So
+**a tube all but as wide as its circle, its eye narrower than that, is a horn torus**
+(`offset::tube`: its circle drawn in to the tube's radius, so the torus closes on the axis
+exactly). A bore's rim grown by its radius to a part in 10⁹ left a ring torus with an eye a
+tolerance and a half across: written to a file as the ring torus it is, its minor radius under its
+major by 7e-11, a reader took it for a spindle and measured the solid 1e-3 off; built, the
+Booleans refused the cylinder of that radius down the bore ("a torus's pieces end nowhere"). A
+tube a hair wider than its circle keeps it: a spindle's lemon is no hair, its points on the axis
+the square root of the excess apart, and its circle drawn out would lift the ring where it touches
+a face moved off the circle's other face — a rim's torus touching the top's sweep at the bore's
+edge — into the middle of that face. And **a straight meridian's section with a corner within that
+of the axis has the corner on it** (`offset::revolved_sweep`): a bore's wall swept by its radius
+to a part in 10⁸ left a shaft about the axis a tolerance wide, or a section a hair past it ("a
+revolution's profile crosses its axis").
+
 ## Nothing is classified by shape: where moved faces meet, the union decides
 
 **Gate:** `brep_offset::a_groove_grown_shut_and_a_flange_shrunk_away`,

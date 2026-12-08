@@ -403,6 +403,18 @@ A vertex is taken onto a given curve only within `ON_CURVE` tolerances (`points_
 meeting smoothly along their shared rail, the sine of their angle nought, took a vertex 3e-3 off
 it).
 
+## A closed meeting lying within a vertex's reach all round is that vertex
+
+**Gate:** `bored_block_grown::a_bore_grown_past_its_radius_is_measured_by_its_dimple`.
+
+**A closed meeting lying within a vertex's reach all round is that vertex** (`Arrangement`'s face
+pairs): where a closed meeting's one point taken onto it is a vertex and the meeting lies within
+`ON_CURVE` tolerances of it everywhere, the faces touch at the vertex and no edge is laid. A plane
+a tenth of a micrometre over the point where a spindle torus's sheets cross on its axis, its pole
+(a bore's floor grown to a hair under the dimple of its rim's torus), met the torus in a circle as
+small; the pole taken onto it, the edge laid from the pole round to the pole a hair off the
+torus's degenerate edge left its pieces open ("a torus's pieces do not close").
+
 ## A vertex farther from a meeting's box than any reach is not on it
 
 **Gate:** every arrangement's, by what it does not change; its cost the spiroid's
