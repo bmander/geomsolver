@@ -2239,7 +2239,8 @@ impl crate::util::isolate::Formula for Helical {
 
 /// A face's box in space, from its edges and a grid across its parameters, grown by what the
 /// samples may miss between them (a quarter of the longest step bounds the bulge of an arc no more
-/// than a semicircle between two samples).
+/// than a semicircle between two samples), and widened to the face's certified box
+/// (`Brep::face_bounds`) where samples more than a semicircle apart miss more.
 pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
     let f = &b.faces()[fi];
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
@@ -2268,7 +2269,11 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
         }
     }
     let pad = step/4.;
-    (lo.map(|x| x-pad),hi.map(|x| x+pad))
+    // (and the face's certified box, `Brep::face_bounds`: a face wound round an axis, its samples a
+    // turn apart, bulges past them by more than a quarter step)
+    let mut bx = (lo.map(|x| x-pad),hi.map(|x| x+pad));
+    super::geom::widen(&mut bx,b.face_bounds(f));
+    bx
 }
 
 /// How far box `(lo, hi)` is from `p`: 0 inside it.

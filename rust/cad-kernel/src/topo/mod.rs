@@ -879,6 +879,24 @@ impl Brep {
         for e in &self.edges { if let EdgeCurve::Curve(c) = &e.curve { widen(&mut b,c.bounds(e.t)); } }
         b
     }
+    /// **A box about every point of one face**, never smaller than it (`bounds`, face by face): its
+    /// edges' `Curve::bounds` grown by their tolerances, and where it may bulge past them its
+    /// surface's `bounds_over` the parameters its loops reach — so a face wound round an axis many
+    /// times, a thread's flank, is boxed whole, where samples a turn apart along its edges miss its
+    /// sides (a ray from inside a thread read no crossing of a flank whose box stood short of it).
+    pub(crate) fn face_bounds(&self,f: &Face) -> Box3 {
+        let mut b = EMPTY;
+        for c in f.loops.iter().flatten() {
+            let e = &self.edges[c.edge.index()];
+            for v in e.v { include(&mut b,self.vertices[v.index()].p); }
+            if let EdgeCurve::Curve(cv) = &e.curve {
+                let (lo,hi) = cv.bounds(e.t);
+                widen(&mut b,(lo.map(|x| x-e.tol),hi.map(|x| x+e.tol)));
+            }
+        }
+        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(|| self.parameter_range(f))); }
+        b
+    }
     /// The parameters a face's loops (one or more) reach: read at 17 points along each use and
     /// widened by the largest step between two of them, so a range read off an inverted pcurve is
     /// not short.
@@ -1338,13 +1356,23 @@ impl Brep {
     /// gap of 1.1e-5 where its pcurve stood 1.5e-5 off between two of them (#1013), and a piece of
     /// it in a Boolean's result failed `check`.
     pub(super) fn measure_tolerances_inner(&mut self) {
+        let alone: Vec<u32> = (0..self.edges.len() as u32).collect();
+        self.measure_tolerances_shared(&alone)
+    }
+    /// `measure_tolerances_inner`, each edge's gaps to its uses read only on the edge `of[e]` stands
+    /// for it: one its uses are a rigid motion's image of `e`'s, the faces using it moved likewise
+    /// (a pattern's copies, each the sector turned), so the gaps are the same. Its ends and vertices
+    /// are read on every edge.
+    pub(super) fn measure_tolerances_shared(&mut self,of: &[u32]) {
         let mut gaps = vec![0_f64;self.edges.len()];
         for (fi,f) in self.faces.iter().enumerate() {
             for c in f.loops.iter().flatten() {
+                if of[c.edge.index()] as usize != c.edge.index() { continue }
                 let gap = &mut gaps[c.edge.index()];
                 *gap = gap.max(self.standing(FaceId::new(fi),c));
             }
         }
+        for e in 0..gaps.len() { gaps[e] = gaps[of[e] as usize]; }
         let mut at_vertex = vec![0_f64;self.vertices.len()];
         for (e,gap) in self.edges.iter_mut().zip(gaps) {
             let ends = match &e.curve {

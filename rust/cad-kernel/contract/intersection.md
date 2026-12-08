@@ -289,6 +289,23 @@ out of it by what was asked before (the gate: the exact meeting of the toe's fan
 tolerances and more inside both faces, read in both cold and after the flank's inverse is asked
 elsewhere; before, read out 24 and 4 tolerances inside the fold rail).
 
+## A face's box holds every point of it, a face wound round an axis many times included
+
+**Gate:** `swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.
+
+**A face's box holds every point of it** (`query::face_box`, what `Located` culls a ray's faces
+by and a Boolean pairs faces by): the box of its edges' samples and a grid over its parameters,
+grown by a quarter of the longest step, and widened to its certified box (`Brep::face_bounds`: its
+edges' `Curve::bounds` grown by their tolerances, and its surface's `bounds_over` the parameters
+its loops reach — `Brep::bounds`, face by face). The quarter step bounds an arc's bulge only
+between samples no more than a semicircle apart; a thread's flank screwed 18 turns, its edges read
+at 17 points more than a turn apart, was boxed short of its sides, so a ray from a point inside the
+thread read no crossing of it there and the point out, and a plane cutting the thread a second time
+kept and dropped its section at once ("a shell of the arrangement is kept on one side of a plane").
+The gate reads every point of each face of the once-cut thread inside its box, every point of the
+section at the second plane where the thread's definition puts it, and both hands' twice-cut
+threads one volume.
+
 ## Two circles in one plane meet as far apart as they stand
 
 **Gate:** `brep_lobes::two_circles_overlapping_a_few_tolerances_cross_twice`; in the solver's suite

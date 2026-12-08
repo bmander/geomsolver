@@ -75,7 +75,12 @@
 //! toroidal throat), which only the turn charts. So neither chart is the other's special case: the
 //! general statement charts each element over whichever of the two its contact is a graph over
 //! (the turn for a crest at one station; the station for a flank, a fan, and a line touching at
-//! every instant), the elements meeting along rails read in both. Not built.
+//! every instant), the elements meeting along rails read in both. Here each run is charted by one
+//! or the other whole: by the turn where it holds the premises and its sheets keep near the reach,
+//! else by the stations (`stations`), which build the helicon — its run a flank, the crest corner's
+//! fan, the crest (the floor) and the other corner's fan, cut where it leaves the ring — and each
+//! tooth space, curved across the ring over 2.65 pitches, trimmed in one sector with the copies
+//! that reach into it and patterned round.
 
 use crate::geom::{off_axis,Carry,Curve,Rigid,Surface};
 use crate::topo::Brep;
@@ -87,6 +92,8 @@ use super::fit::{fitted,Chart};
 use crate::util::fmath::Det;
 use std::collections::BTreeMap;
 use std::f64::consts::{PI,TAU};
+
+mod stations;
 
 type V = [f64;3];
 
@@ -258,6 +265,9 @@ impl Thread {
 /// ends (`n · V` affine between them), the roll between the period's copies (`step`, `L/δ`) and how
 /// many distinct copies the observer's turn makes of one (`copies`).
 pub(crate) struct Rack { path: Trajectory,observer: Screw,ends: [(f64,Twist);2],step: f64,copies: usize,
+    /// How fast the slide carries the endless thread along its axis, seen from the observer: a
+    /// point at `a` along the axis stands at the station `a + δ t` at the instant `t`.
+    delta: f64,
     /// How fast a point of the slid endless thread moves along the axis against the thread's ends:
     /// the screw's turn read as a slide, less its own advance, which carries the ends with it.
     along: f64 }
@@ -287,7 +297,7 @@ impl Rack {
         let path = Trajectory::Relative {source:Box::new(Trajectory::Twist(slide)),observer:Box::new(Trajectory::Twist(*o))};
         let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
         let ends = [(a,Twist::body(path.at(a)?)),(b,Twist::body(path.at(b)?))];
-        Ok(Some(Rack {path,observer:*o,ends,step,copies:per.round() as usize,along:-thread.rise*s.ratio*along}))
+        Ok(Some(Rack {path,observer:*o,ends,step,copies:per.round() as usize,delta,along:-thread.rise*s.ratio*along}))
     }
 
     /// **The instant the point `x` with outward normal `n` touches**: the root of `n · V_t(x)`,
@@ -415,6 +425,25 @@ impl Slices {
         self.turn(thread,gen.curve.point(gen.t[0]+u*(gen.t[1]-gen.t[0])),h)
     }
 }
+
+/// How many of the reach's radii from its axis's origin a sheet charted over the turn may reach
+/// before the run is charted by its stations instead: no round number.
+const STRAY: f64 = 3.17;
+
+/// Whether some point of a chart's `n` sheets, read on a grid of `STRAYS` rows and points across,
+/// stands farther than `far` from `o`.
+fn strays<C: Chart>(chart: &C,n: usize,o: V,far: f64) -> Result<bool,Unbuilt> {
+    for i in 0..=STRAYS {
+        let row = chart.row(i as f64/STRAYS as f64)?;
+        for e in 0..n {
+            for j in 0..=STRAYS {
+                if norm(sub(chart.point(&row,e,j as f64/STRAYS as f64)?,o)) > far { return Ok(true) }
+            }
+        }
+    }
+    Ok(false)
+}
+const STRAYS: usize = 8;
 
 /// **Over the screw's turn** across the window: a row is the turn and its corners.
 struct Turns<'a> { thread: &'a Thread,rack: &'a Rack,run: &'a [Element],window: [f64;2] }
@@ -589,6 +618,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     let Reach::Turned {o,z,inner,r,..} = *reach else { return Ok(None) };
     // (how far along the axis the reach runs, its ends leaning or not)
     let span = reach.heights().expect("a cylinder's heights");
+    let clock = crate::util::clock::Instant::now();
     let Some(thread) = Thread::read(tool) else { return Ok(None) };
     let Some(rack) = Rack::read(&thread,path,roll)? else { return Ok(None) };
     if !thread.ends_clear(o,z,inner,r,span) {
@@ -638,22 +668,45 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // it — the worm wheel's tooth space one run over one window; a face gear's two, a flank and the
     // crest corner after it at some turns and the other crest corner at others, its crest's sheet
     // standing where the worm's end is
-    let mut runs: Vec<(Vec<Element>,[f64;2])> = Vec::new();
-    for run in &found {
-        let looked: Vec<bool> = (0..LOOKS).map(|j| run.iter().any(|&e| seen[e][j])).collect();
-        let window = window_of(&looked)?;
-        let middle = corners(&thread,&rack,0.5*(window[0]+window[1]))?;
-        for &e in run {
-            if let Element::Fan(k) = elements[e] { if !middle[k].convex { return Err(Unbuilt::Curved {at:middle[k].point}) } }
+    let windowed = || -> Result<Vec<(Vec<Element>,[f64;2])>,Unbuilt> {
+        let mut runs: Vec<(Vec<Element>,[f64;2])> = Vec::new();
+        for run in &found {
+            let looked: Vec<bool> = (0..LOOKS).map(|j| run.iter().any(|&e| seen[e][j])).collect();
+            let window = window_of(&looked)?;
+            let middle = corners(&thread,&rack,0.5*(window[0]+window[1]))?;
+            for &e in run {
+                if let Element::Fan(k) = elements[e] { if !middle[k].convex { return Err(Unbuilt::Curved {at:middle[k].point}) } }
+            }
+            runs.push((run.iter().map(|&e| elements[e]).collect(),window));
         }
-        runs.push((run.iter().map(|&e| elements[e]).collect(),window));
-    }
-    if crate::debug() { eprintln!("generated: runs {runs:?} over windows of the turn, {} copies",rack.copies) }
-    for (run,window) in &runs { touching(&thread,&rack,run,*window)? }
+        if crate::debug() { eprintln!("generated: runs {runs:?} over windows of the turn, {} copies",rack.copies) }
+        for (run,window) in &runs { touching(&thread,&rack,run,*window)? }
+        Ok(runs)
+    };
+    // **where the turn does not chart the runs, the stations do** (`stations`): a face with points
+    // touching at no instant of its window, a fan on the rays outside its faces' instants
+    if crate::timing() { eprintln!("the rack's road: the turns read in {:?}",clock.elapsed()) }
+    let runs = match windowed() {
+        Ok(runs) => runs,
+        Err(turned) => {
+            if crate::debug() { eprintln!("generated: the turn does not chart the runs ({turned:?}): the stations are asked") }
+            return stations::candidates(&thread,&rack,reach,tol,turned)
+        }
+    };
     // **the chart**: by the observer's slices over the reach's span and a little past it (so no
     // sheet ends in the plane the reach ends in), where they read the run's sheets (`Slices::new`);
-    // else the turn's
+    // else the turn's — but where the turn's sheets stray far from the reach (a run of fans alone,
+    // each running from one face's instant to the other's, far along the roll), by the stations,
+    // which cut each sheet where it leaves the reach
     let slab = SLAB*(span[1]-span[0]);
+    for (run,window) in &runs {
+        if Slices::new(&thread,run,o,z,r,0.5*(window[0]+window[1]),[span[0]-slab,span[1]+slab]).is_some() { continue }
+        let far = strays(&Turns {thread:&thread,rack:&rack,run,window:*window},run.len(),o,STRAY*r)?;
+        if far {
+            if crate::debug() { eprintln!("generated: {run:?} charted by the screw's turn strays past {STRAY} radii of the reach: the stations are asked") }
+            return stations::candidates(&thread,&rack,reach,tol,unfitted("a run's sheets over the turn stray far from the reach"))
+        }
+    }
     let chains: Vec<Brep> = runs.iter().map(|(run,window)| {
         let (run,window) = (&run[..],*window);
         let middle = 0.5*(window[0]+window[1]);

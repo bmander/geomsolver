@@ -2519,7 +2519,8 @@ its window every point of each of its faces touches at an instant (the slope of 
 roll of one sign across the face: where it crosses zero the point touches at no instant and the
 sheet runs off along the endless roll) and each fan's two faces' slopes are of one sign (else the
 fan lies on the two rays outside its faces' instants, not between them), refused by name at a
-witness where not (`generated::touching`, read at `PREMISES` turns and points): fitted at degree 5 within a quarter of the tolerance on one grid along
+witness where not (`generated::touching`, read at `PREMISES` turns and points; the stations then
+asked, below): fitted at degree 5 within a quarter of the tolerance on one grid along
 them — each element's sites across it and the run's along it halved only where a point between two
 misses, then graded so no span is more than twice a neighbour (`generated::refined`) — each two
 sharing their rail as one curve. **Charted by the observer's slices** (`generated::Slices`, as
@@ -2550,7 +2551,7 @@ about the observer's axis within the reach, read at its sheets' exact points, sp
 `CLEAR` of it either way, the copy is trimmed within its sector (`trim::Reach::Sector`), cut from the
 blank's sector (only where every face of the blank is one the turn keeps, `pattern::kept_by_turns`,
 the pattern's own test) and patterned round (`closed::sector_cut`); otherwise every copy is trimmed
-at once. The cylinder it reads within is the general road's (`closed::turned_reach`), less the blank's
+at once (by the stations, the copies reaching into one sector, below). The cylinder it reads within is the general road's (`closed::turned_reach`), less the blank's
 hole where it has one (`closed::radial_least`: a lower bound, read off coaxial cylinders, coaxial
 cones' and square planes' edges, a plane the axis pierces — its loops winding about the axis's foot —
 and any other face reading zero). `closed::k2` asks it
@@ -2558,25 +2559,52 @@ before anything else (a tool no thread, a motion no rack to it, or ends in the r
 `None`). Gates: `swept_generated::each_sheet_of_a_tooth_space_lies_on_the_worm_wheels_boundary`
 (a point of each of one tooth space's five sheets within the wheel read by the sweep's own
 membership a hair either side), `a_thread_whose_ends_reach_the_wheel_is_left_to_the_other_roads`,
-`a_face_gears_worm_is_the_racks_within_its_ring_and_refused_where_its_flank_never_touches` (the
-helicon's worm left to the others within the whole cylinder, taken within the ring and refused there
-by `touching`). **The helicon is not built** (`the_helicon_face_gear_is_hobbed_whole_by_its_worm`,
-ignored): its worm's crest and root touch only at x = 0, where the gear moves along the worm (their
-normals square to its axis), so its tooth space's floor is the crest corners' fans; and within the
-first run's window a flank has points whose normal is square to the motion's change over the roll,
-touching at no instant, across which the crest corner's fan turns to the two rays outside its
-faces' instants — no chart over the screw's turn holds it. The general statement this road is a
-case of charts by the thread's stations (the contact's place along the thread's axis, which the
-reach bounds): there every sheet is bounded and each fan runs between the turns at which its faces'
-`n · V` change sign at the station. And a third premise fails there: the crest's lowest line has
-`n · V = 0` at every instant (its normal square to every velocity of the motion), touching at every
-instant, not once: it slides along itself and sweeps each tooth space's flat floor at z = −2.5
-(`the_helicon_tooth_spaces_have_flat_floors_where_the_worm_is_lowest`: a fifth of the ring gone a
-hair above it), which the road reads as reaching nothing. The stations chart it (the crest's row at
-every station is that line) but not the worm wheel, whose crest touches at the one station x = 0
-over its whole face (its throat) and is charted only by the turn: neither chart is the other's
-special case, and the general statement charts each element over whichever its contact is a graph
-over. Not built. Its volume made apart from the build: cadrs's
+`a_face_gears_worm_is_the_racks_within_its_ring_charted_by_its_stations` (the helicon's worm left
+to the others within the whole cylinder, taken within the ring and charted by its stations there).
+**Where the turn does not chart a run, the thread's stations do** (`generated::stations`): where
+`touching` refuses it, or its sheets over the turn stray past `STRAY` of the reach's radii from its
+axis (a run of the crest's corners alone, each fan running from one face's instant to the other's,
+far along the roll: 440 000 triangles of one sheet to mesh for membership), and the reach is a ring
+about an axis square to the thread's. A station is where along the thread's axis the contact
+stands, `σ = a(x) + δ t`, which the reach bounds: read at a station `n · V` no longer depends on
+where along the axis a point is, and the screw turns a point and its normal together, so over the
+screw's turn at one place across a generator it is a wave `A cos φ + B sin φ + C` (read at four
+turns a quarter apart, and refused where they are no wave), for any pair of axes. Its two roots in a
+period are the generator's points touching at σ, one where `n · V` falls through nought and one
+where it rises (a branch of the face's contact); a point whose `n · V` vanishes at every instant —
+the helicon's crest along its lowest line — is a root like any other, its sheet the line slid along
+itself, each tooth space's flat floor. A row is the contact at one station: each face's branch from
+corner to corner (or back, `rev`) and each convex corner's fan from one root there, turned the way
+its two faces' `n · V` differ in sign, to the first root ahead of either face's — the next face's,
+or its own face's other branch, the contact turning back. A run is grown from each face's branch
+that reaches (and each fan that reaches from a root no run's fan holds, a run of the crest's corner
+alone) while a fan or the face past it reaches, its shape read at the band's middle station and held
+at every station of its own band — those at which a piece of it reaches and a step past them, each
+end's row read clear of the reach on 128 points across each piece (a point its contact has not
+there clear too), refused by name where it changes. Its two outer ends are cut where they leave the
+reach (`Joint`): read inward from the end, at the first point within one boundary of the reach
+grown a little (its top or bottom, its cylinder or its hole's: the one every station's end stands
+past, keeping least), all of the piece cut off past it and so outside the reach, wherever the rail
+it runs from stands; a contact lost short of the end is no sheet there, the first point it has past
+the boundary; where all it has stands past, a sliver of `KEEP` beside the rail is kept, so the cut
+runs on as the piece leaves the reach; where no boundary does, the piece's own end, outside the
+reach at every station. Every row stays within the thread's reach of its axis (σ fixed): no sheet
+runs off. A tooth space spanning more than a pitch about the observer's axis, its turns read at its
+sheets' points within the reach (the helicon's, 2.65 pitches, its teeth come to a point), is
+trimmed within the sector a pitch wide about its middle with every copy whose turns, half its span
+and a quarter of a pitch past, come within the sector (five for the helicon), cut from the blank's
+sector and patterned round; every copy at once only where those would be all of them. The worm
+wheel, whose crest touches at the one station x = 0 over its whole face (its throat), is charted by
+the turn (its slices): neither chart is the other's special case. **The helicon is built**
+(`the_helicon_face_gear_is_hobbed_whole_by_its_worm`, 6 s in the test profile: its volume
+18610.42247, cadrs's within 8e-9, 333 faces, thirty tooth spaces of eleven), and its family across
+module, pitch radius, addendum, dedendum, pressure angle, hand, teeth, the worm's offset, height and
+ends and the ring's radii and heights, each held to its definition read point by point
+(`swept_helicon::the_helicon_family_is_hobbed_across_its_parameters`, slow tier); a drawing whose
+contact changes shape across its stations within the reach — a corner's fan closing and opening the
+other way as the worm's tip undercuts the flank, a fan's first root ahead another's, a face's
+contact folding at a corner — is refused by name, never built wrong. The helicon's volume made apart
+from the build: cadrs's
 18610.42262365402, and a Monte Carlo of the definition (each point's search over the roll marched
 by steps its violation over a bound on its rate allows), 18610.72 ± 0.46 over nine million jittered
 points, 1.6e-5 from cadrs's; the definition is in the test tree (`swept_generated::helicon_removed`,

@@ -601,6 +601,9 @@ impl Editor {
     /// Measure every edge's and vertex's tolerance directly from the geometry (`standing` and
     /// curve-end-to-vertex gaps).
     pub fn measure_tolerances(&mut self) { self.b.measure_tolerances_inner(); }
+    /// `measure_tolerances`, each edge's gaps to its uses read on the edge `of[e]` stands for it
+    /// (`Brep::measure_tolerances_shared`: a rigid copy of it, its uses' faces moved likewise).
+    pub(crate) fn measure_tolerances_shared(&mut self,of: &[u32]) { self.b.measure_tolerances_shared(of); }
 
     /// Measure a single edge's tolerance from its curve ends, vertices, and the faces using it.
     pub fn measure_edge(&mut self,e: EdgeId) {
