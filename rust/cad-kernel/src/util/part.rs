@@ -49,6 +49,17 @@ pub const ALIGNED: f64 = 1e-9;
 /// derivative's length.  Absolute, so one of the bars a later change reads as a part of a size.
 pub const LENGTH_NOUGHT: f64 = 1e-12;
 
+/// `LENGTH_NOUGHT` squared (absolute, mm²): a squared length read as nought.
+pub const LENGTH_NOUGHT_SQUARED: f64 = 1e-24;
+
+/// **The largest a surface's feature is read as where a step is a part of it** (absolute, mm: a
+/// plane's is unbounded).  Absolute, as `LENGTH_NOUGHT`.
+pub const FEATURE_MOST: f64 = 1e6;
+
+/// **No vertex stands farther than this from the origin** (absolute, mm): past it, a point is a
+/// reading gone wrong (`tolerant::Pool`, `build::hull`).
+pub const FARTHEST: f64 = 1e12;
+
 /// **A parameter's stretch read as nought** (absolute, in the curve's or the sheet's own
 /// parameter): a bracket's width, a stretch's slack.  Absolute, as `LENGTH_NOUGHT`.
 pub const PARAM_NOUGHT: f64 = 1e-12;

@@ -19,7 +19,7 @@
 use crate::KernelError;
 use super::on_plane;
 use crate::geom::{tolerance,Curve,Frame,Surface,V};
-use crate::tolerant::Pool;
+use crate::tolerant::{Pool,Tol};
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face};
 use crate::util::predicates::orient;
 use crate::util::space::{cross,distance,dot,norm,segment_distance,sub,unit};
@@ -38,11 +38,11 @@ struct Facet { plane: (V,V),corners: Vec<usize> }
 /// point is not finite (or lies past 10¹², as `tolerant::Pool` holds).
 pub fn hull(points: &[V]) -> Result<Brep,KernelError> {
     if points.len() < 4 { return Err(KernelError::failed(format!("a hull of {} points: a solid needs four",points.len()))) }
-    if points.iter().flatten().any(|x| !(x.abs() < 1e12)) { return Err(KernelError::failed("a hull of a point not finite")) }
+    if points.iter().flatten().any(|x| !(x.abs() < crate::util::part::FARTHEST)) { return Err(KernelError::failed("a hull of a point not finite")) }
     let (lo,hi) = crate::geom::hull(points.iter().copied());
     let tol = tolerance(distance(lo,hi));
     if !(tol > 0.) { return Err(KernelError::failed("a hull of points that are one point")) }
-    let mut pool = Pool::new(crate::tolerant::Tol::new(tol));
+    let mut pool = Pool::new(Tol::new(tol));
     for &p in points { pool.at(p); }
     let pts = pool.pts;
     let tris = triangles(&pts,tol)?;

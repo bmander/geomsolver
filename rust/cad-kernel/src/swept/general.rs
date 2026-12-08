@@ -71,6 +71,7 @@ use crate::trajectory::{Trajectory,Twist};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
 use std::sync::Arc;
+use crate::tolerant::Tol;
 
 type V = [f64;3];
 
@@ -131,7 +132,7 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
         let reach = crate::tolerant::on_meeting(tol,sine);
         let on = traced.iter().any(|c| distance(c.point(c.inverse(p)),p) <= reach);
         if on { continue }
-        match crate::meeting::through(sa,da,sb,db,&[p],lo,hi,crate::tolerant::Tol::new(tol)) {
+        match crate::meeting::through(sa,da,sb,db,&[p],lo,hi,Tol::new(tol)) {
             Ok(t) => traced.extend(t),
             Err(e) => if crate::debug() { eprintln!("general: beside rails, the meeting through {p:?} refused: {e}") },
         }

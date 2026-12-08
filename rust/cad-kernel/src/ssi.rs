@@ -55,13 +55,9 @@ const ANGLE_HAIR: f64 = 1e-6;
 const ROUNDINGS: f64 = 1e3;
 
 /// Two surfaces' derivatives are differenced over this part of their finer feature
-/// (`difference_step`), the feature read as no larger than `FEATURE_MOST` and the step as no
+/// (`difference_step`), the feature read as no larger than `part::FEATURE_MOST` and the step as no
 /// less than `DIFFERENCE_LEAST`.
 const DIFFERENCE_PART: f64 = 1e-4;
-
-/// The largest a feature is read as where a step is a part of it (absolute, mm: a plane's is
-/// unbounded).
-const FEATURE_MOST: f64 = 1e6;
 
 /// The least step two surfaces' derivatives are differenced over (absolute, mm).
 const DIFFERENCE_LEAST: f64 = 1e-9;
@@ -362,11 +358,13 @@ fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
 /// the other surface carried back there and held to the tolerance shrunk by the map's greatest
 /// stretch; two images neither of which is plain there are the same quadric or not known to be
 /// one (`affine::Quadric::same`).
-pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool {
-    let tol = Tol::new(tol);
+pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool { same_within(a,b,Tol::new(tol)) }
+
+/// `same` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
     if let Some(met) = pulled_back(a,b,tol,false) { return matches!(met,Ssi::Same) }
-    if let Some(c) = sheet_cylinder(a,tol) { return same(&c,b,tol.length()) }
-    if let Some(c) = sheet_cylinder(b,tol) { return same(a,&c,tol.length()) }
+    if let Some(c) = sheet_cylinder(a,tol) { return same_within(&c,b,tol) }
+    if let Some(c) = sheet_cylinder(b,tol) { return same_within(a,&c,tol) }
     let (f,g) = (a.frame(),b.frame());
     let parallel = norm(cross(f.z,g.z)) <= part::PARALLEL;
     let on_axis = norm(cross(sub(g.o,f.o),f.z)) <= tol.length();
@@ -424,8 +422,12 @@ pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool {
 /// angle, and the complex could not order them round it (`faces … coincide along it`, `a piece …
 /// touches … along no face of either`). Any other pair, or an empty region, is `same`'s.
 pub fn same_over(a: &Surface,b: &Surface,tol: f64,region: super::geom::Box3) -> bool {
-    let tol = Tol::new(tol);
-    if same(a,b,tol.length()) { return true }
+    same_over_within(a,b,Tol::new(tol),region)
+}
+
+/// `same_over` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn same_over_within(a: &Surface,b: &Surface,tol: Tol,region: super::geom::Box3) -> bool {
+    if same_within(a,b,tol) { return true }
     if !(0..3).all(|k| region.0[k] <= region.1[k]) { return false }
     let (f,g) = (a.frame(),b.frame());
     // only a lean the region can tell from none: past `1e-3` rad two surfaces are not one anywhere
@@ -763,21 +765,25 @@ fn recognised<T>(form: Recognised,found: impl FnOnce() -> Option<T>) -> Option<T
 }
 
 /// Where two surfaces meet (`tol` a length).
-pub fn intersect(a: &Surface,b: &Surface,tol: f64) -> Ssi { let tol = Tol::new(tol); meeting_resting(a,b,tol.length()).0 }
+pub fn intersect(a: &Surface,b: &Surface,tol: f64) -> Ssi { resting_within(a,b,Tol::new(tol)).0 }
 
 /// **`intersect`, and where the two rest on one another at a point alone, that point** (#994,
 /// `apart`): a meeting in no curve that is the whole of it but for the touch, which an edge lying
 /// in either surface meets the other at alone (`meeting::Shared::known`). `None` beside every
 /// other meeting.
 pub fn meeting_resting(a: &Surface,b: &Surface,tol: f64) -> (Ssi,Option<V>) {
-    let tol = Tol::new(tol);
+    resting_within(a,b,Tol::new(tol))
+}
+
+/// `meeting_resting` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn resting_within(a: &Surface,b: &Surface,tol: Tol) -> (Ssi,Option<V>) {
     let mut rest = None;
     (meeting_of(a,b,tol,&mut rest),rest)
 }
 
 fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
     if let Some(met) = pulled_back(a,b,tol,true) { return met }
-    if same(a,b,tol.length()) { return Ssi::Same }
+    if same_within(a,b,tol) { return Ssi::Same }
     // a sheet that is a cylinder meets the other as its cylinder does (`sheet_cylinder`)
     if let Some(c) = sheet_cylinder(a,tol) { return meeting_of(&c,b,tol,rest) }
     if let Some(c) = sheet_cylinder(b,tol) { return meeting_of(a,&c,tol,rest) }
@@ -2872,7 +2878,7 @@ pub(crate) const STEP_STRAIGHT: f64 = 0.9995;
 pub(crate) struct Touch { pub at: V,pub branches: Vec<V>,pub radius: f64,pub bend: f64 }
 
 /// The step two surfaces' derivatives are differenced over, near their finer feature.
-fn difference_step(a: &Surface,b: &Surface) -> f64 { DIFFERENCE_PART*a.feature().min(b.feature()).min(FEATURE_MOST).max(DIFFERENCE_LEAST) }
+fn difference_step(a: &Surface,b: &Surface) -> f64 { DIFFERENCE_PART*a.feature().min(b.feature()).min(part::FEATURE_MOST).max(DIFFERENCE_LEAST) }
 
 pub(crate) fn touch(a: &Surface,b: &Surface,p: V) -> Option<Touch> {
     let (na,nb) = (unit(a.gradient(p)),unit(b.gradient(p)));
@@ -3026,7 +3032,11 @@ impl From<Shallow> for KernelError {
 /// on the faces asked of, or along an edge they touch along (`boolean`): there a seed traces
 /// nothing and a march ends.
 pub fn trace(a: &Surface,b: &Surface,seeds: &[V],lo: V,hi: V,tol: f64) -> Result<Vec<Curve>,Shallow> {
-    let tol = Tol::new(tol);
+    trace_within(a,b,seeds,lo,hi,Tol::new(tol))
+}
+
+/// `trace` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn trace_within(a: &Surface,b: &Surface,seeds: &[V],lo: V,hi: V,tol: Tol) -> Result<Vec<Curve>,Shallow> {
     trace_beside(a,b,seeds,&mut |_| false,lo,hi,tol)
 }
 

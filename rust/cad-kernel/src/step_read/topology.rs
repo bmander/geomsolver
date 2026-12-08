@@ -562,8 +562,8 @@ fn thrice<T: Clone>(x: &[T]) -> Vec<T> { x.iter().chain(x).chain(x).cloned().col
 
 /// The net `n` with its knots, poles and weights along `k` those of `x`.
 fn unstrip(n: &Net,k: usize,(knots,poles,weights): Strip) -> Net {
-    if k == 0 { return { let b_ = n.clone(); Net::of(b_.du,b_.dv,knots,b_.vknots,poles,weights) } }
-    { let b_ = n.clone(); Net::of(b_.du,b_.dv,b_.uknots,knots,transpose(&poles),weights.as_deref().map(transpose)) }
+    if k == 0 { return Net::of(n.du,n.dv,knots,n.vknots.clone(),poles,weights) }
+    Net::of(n.du,n.dv,n.uknots.clone(),knots,transpose(&poles),weights.as_deref().map(transpose))
 }
 
 /// **A closed sheet put three times end to end along `k`** (its domain `[lo, hi]` of width `w`):

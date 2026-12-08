@@ -210,7 +210,7 @@ thread_local! {
 fn default() -> &'static Context { DEFAULT.get_or_init(Context::new) }
 
 /// The context this thread runs under.
-pub fn current() -> Context { CURRENT.with(|c| c.borrow().clone()).unwrap_or_else(|| default().clone()) }
+pub fn current() -> Context { with(Context::clone) }
 
 /// The context a `run` set on this thread, none outside every one: what `util::par` hands on.
 pub(crate) fn installed() -> Option<Context> { CURRENT.with(|c| c.borrow().clone()) }
@@ -224,15 +224,16 @@ pub(crate) fn under<R>(context: Option<Context>,f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Whether `s` is said on this thread.
-pub(crate) fn says(s: Say) -> bool {
-    CURRENT.with(|c| match &*c.borrow() { Some(x) => x.says(s),None => default().says(s) })
+/// `f` of the context this thread runs under, read in place.
+fn with<R>(f: impl FnOnce(&Context) -> R) -> R {
+    CURRENT.with(|c| match &*c.borrow() { Some(x) => f(x),None => f(default()) })
 }
+
+/// Whether `s` is said on this thread.
+pub(crate) fn says(s: Say) -> bool { with(|x| x.says(s)) }
 
 /// How this thread's graphs are planned.
-pub(crate) fn plan() -> Mode { CURRENT.with(|c| match &*c.borrow() { Some(x) => x.plan,None => default().plan }) }
+pub(crate) fn plan() -> Mode { with(|x| x.plan) }
 
 /// `n` more of `c` counted under this thread's context.
-pub(crate) fn count(c: Count,n: u64) {
-    CURRENT.with(|x| match &*x.borrow() { Some(x) => x.counts.add(c,n),None => default().counts.add(c,n) })
-}
+pub(crate) fn count(c: Count,n: u64) { with(|x| x.counts.add(c,n)) }

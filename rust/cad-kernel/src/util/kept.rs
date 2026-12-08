@@ -40,7 +40,8 @@ impl<T> std::fmt::Debug for Kept<T> {
 /// **The last few answers to one question, by what was asked** (`Held::get`): a curve's foot of
 /// a point asked twice running — a trace asks a swept surface its distance and then its gradient
 /// at one point, both through the foot — answered once.  The answer is a function of what was
-/// asked, so held or read again, the same.  A clone starts empty, as `Kept`.
+/// asked, so held or read again, the same: a thread that finds the answers in another's hands
+/// reads its own and holds nothing, rather than wait.  A clone starts empty, as `Kept`.
 pub struct Held<K,V,const N: usize>(std::sync::Mutex<([Option<(K,V)>;N],usize)>);
 
 impl<K: PartialEq + Copy,V: Copy,const N: usize> Held<K,V,N> {
@@ -48,14 +49,23 @@ impl<K: PartialEq + Copy,V: Copy,const N: usize> Held<K,V,N> {
     pub fn new() -> Held<K,V,N> { Held(std::sync::Mutex::new(([None;N],0))) }
     /// The answer held for `k`, `read` of it where none is, held in place of the oldest.
     pub fn get(&self,k: K,read: impl FnOnce() -> V) -> V {
-        let held = self.0.lock().unwrap_or_else(|e| e.into_inner()).0.iter().flatten().find(|e| e.0 == k).map(|e| e.1);
+        let held = self.held().and_then(|h| h.0.iter().flatten().find(|e| e.0 == k).map(|e| e.1));
         if let Some(v) = held { return v }
         let v = read();
-        let mut h = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let (slots,next) = &mut *h;
-        slots[*next] = Some((k,v));
-        *next = (*next+1)%N;
+        if let Some(mut h) = self.held() {
+            let (slots,next) = &mut *h;
+            slots[*next] = Some((k,v));
+            *next = (*next+1)%N;
+        }
         v
+    }
+    /// The answers, where no other thread has them in hand.
+    fn held(&self) -> Option<std::sync::MutexGuard<'_,([Option<(K,V)>;N],usize)>> {
+        match self.0.try_lock() {
+            Ok(h) => Some(h),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
     }
 }
 

@@ -9,6 +9,7 @@ use super::geom::{through_span,tolerance,tolerance_over,widen,Rigid,V,EMPTY};
 use super::topo::{Brep,EdgeId,FaceOrigin};
 use super::{KernelError,Kind};
 use std::collections::BTreeMap;
+use crate::tolerant::Tol;
 
 /// A node built, or why not.
 type Built = Result<Brep,KernelError>;
@@ -345,7 +346,7 @@ fn glued_node(pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<
         }
         if left.len() == before { return Err(KernelError::failed("recipe: a glued piece shares no face with the rest")) }
     }
-    let solid = super::boolean::planes_joined(&solid,crate::tolerant::Tol::new(tol))?.compacted();
+    let solid = super::boolean::planes_joined(&solid,Tol::new(tol))?.compacted();
     solid.check(tol)?;
     Ok(solid)
 }

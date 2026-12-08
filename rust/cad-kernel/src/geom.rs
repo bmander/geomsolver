@@ -16,7 +16,7 @@ const TAU: f64 = std::f64::consts::TAU;
 const PI: f64 = std::f64::consts::PI;
 
 /// The working tolerance of a construction `size` across (mm): a part in 10⁹ of it.
-pub fn tolerance(size: f64) -> f64 { 1e-9*size }
+pub fn tolerance(size: f64) -> f64 { crate::util::part::PART*size }
 /// `tolerance(size)`, never under `floor` (mm).
 pub fn tolerance_over(size: f64,floor: f64) -> f64 { tolerance(size).max(floor) }
 
@@ -1004,7 +1004,7 @@ impl Blend {
         uv
     }
     pub(crate) fn moved(&self,m: &Rigid) -> Blend {
-        { let b_ = self.clone(); Blend::of(self.a.moved(m),b_.ta,self.b.moved(m),b_.tb,self.carry.moved(m),b_.closed) }
+        Blend::of(self.a.moved(m),self.ta,self.b.moved(m),self.tb,self.carry.moved(m),self.closed)
     }
     /// The length over which the patch turns appreciably: its edges' and, carried round an
     /// axis, the least distance of its sections from it.

@@ -15,6 +15,7 @@ use super::query::Located;
 use super::topo::{reverse_loop,unwrap,Brep,Coedge,EdgeCurve,EdgeId,Editor,Face,Pcurve,VertexId};
 use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,slerp,sub,unit};
 use std::sync::Arc;
+use crate::tolerant::Tol;
 
 mod smooth;
 pub use smooth::rolls_on;
@@ -2451,7 +2452,7 @@ impl Leg {
 /// proved (#814).
 fn nearest_crossing(c: &Curve,s: &Surface,tol: f64,bx: (V,V),grow: f64,near: V) -> Result<Option<Option<V>>,KernelError> {
     let span = c.period().map_or([f64::NEG_INFINITY,f64::INFINITY],|pd| [0.,pd]);
-    match super::query::curve_surface_within(c,span,s,crate::tolerant::Tol::new(tol),bx,grow) {
+    match super::query::curve_surface_within(c,span,s,Tol::new(tol),bx,grow) {
         super::query::Meets::Along => Ok(None),
         super::query::Meets::At(roots) => Ok(Some(roots.into_iter().map(|(t,_)| c.point(t))
             .min_by(|x,y| distance(*x,near).total_cmp(&distance(*y,near))))),
@@ -2465,7 +2466,7 @@ fn nearest_crossing(c: &Curve,s: &Surface,tol: f64,bx: (V,V),grow: f64,near: V) 
 fn coaxial(surfaces: &[Surface;2],tol: f64) -> Option<(V,V)> {
     use super::ssi::{meridian,Meridian};
     let (o,z) = surfaces.iter().find_map(|s| match *s { Surface::Cylinder(f,_) | Surface::Cone(f,_,_) => Some((f.o,f.z)),_ => None })?;
-    surfaces.iter().all(|s| matches!(meridian(s,o,z,crate::tolerant::Tol::new(tol)),Some(Meridian::Level(_) | Meridian::Line {..}))).then_some((o,z))
+    surfaces.iter().all(|s| matches!(meridian(s,o,z,Tol::new(tol)),Some(Meridian::Level(_) | Meridian::Line {..}))).then_some((o,z))
 }
 
 /// Where a run of `b`'s edges `chain` between the faces `sides_faces` ends, at its vertex `v`: the
@@ -2621,7 +2622,7 @@ pub fn one_surface(b: &Brep,f: usize,g: usize,tol: f64) -> bool {
     let (a,c) = (&b.faces()[f],&b.faces()[g]);
     if f == g { return true }
     let one = if a.surface.kind() == c.surface.kind() {
-        super::tolerant::one_surface(&a.surface,super::flush::face_box(b,a),&c.surface,super::flush::face_box(b,c),crate::tolerant::Tol::new(tol))
+        super::tolerant::one_surface(&a.surface,super::flush::face_box(b,a),&c.surface,super::flush::face_box(b,c),Tol::new(tol))
     } else { super::ssi::same(&a.surface,&c.surface,tol) };
     if !one { return false }
     // (a point of `f`: its first edge's middle, else its surface's origin of parameters)

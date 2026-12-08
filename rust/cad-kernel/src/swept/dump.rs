@@ -21,6 +21,7 @@ use crate::nurbs::{BSpline,Net};
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve};
 use crate::util::json::{Json,object,parse};
 use std::sync::Arc;
+use crate::tolerant::Tol;
 
 fn v3(v: V) -> Json { Json::Arr(v.iter().map(|&x| Json::Num(x)).collect()) }
 fn reals(xs: &[f64]) -> Json { Json::Arr(xs.iter().map(|&x| Json::Num(x)).collect()) }
@@ -350,7 +351,7 @@ impl Arrangement {
     /// reach) over the candidates `keep` keeps, with the meetings given it.
     pub fn replay(&self,keep: &[usize]) -> Result<Complex,KernelError> {
         let refs: Vec<&Brep> = keep.iter().map(|&k| &self.candidates[k]).collect();
-        crate::util::warm::fresh(|| arrangement_reached(&self.domain,self.reach.as_ref(),&refs,&self.given,crate::tolerant::Tol::new(self.tol)))
+        crate::util::warm::fresh(|| arrangement_reached(&self.domain,self.reach.as_ref(),&refs,&self.given,Tol::new(self.tol)))
     }
     /// Every candidate's index.
     pub(crate) fn all(&self) -> Vec<usize> { (0..self.candidates.len()).collect() }

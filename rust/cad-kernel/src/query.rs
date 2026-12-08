@@ -22,9 +22,6 @@ const UNBOUNDED: f64 = 1e300;
 /// shallow for the closed form to read: the general reading reads it.
 const NO_FORM: f64 = 1e-7;
 
-/// A squared length read as nought (absolute, mm²), as `part::LENGTH_NOUGHT` squared.
-const SQUARE_NOUGHT: f64 = 1e-24;
-
 /// A point of a turned sheet stands where its normal turns about the radial: the sine within which
 /// the two are read as square.
 const RADIAL: f64 = 1e-6;
@@ -121,7 +118,7 @@ impl Refusal {
 pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Option<Vec<(f64,V)>> {
     let tol = Tol::new(tol);
     use crate::util::space::{cross,dot,sub};
-    let within = |c: &Curve,t: f64,span: [f64;2]| within_stretch(c,t,span,tol);
+    let within = |c: &Curve,t: f64,span: [f64;2]| within_stretch(c,t,span,tol.length());
     // points of a line through `p` along the unit `d` at distance `r` from `o`, in the plane
     // through `o` square to `z` the line lies in
     let line_circle = |p: V,d: V,o: V,z: V,r: f64| -> Vec<V> {
@@ -228,11 +225,11 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
     }).collect())
 }
 
-/// Curve `c`'s parameter `t` inside its stretch `span` to within `tol` along it, turned into the
+/// Curve `c`'s parameter `t` inside its stretch `span` to within `reach` along it, turned into the
 /// stretch where the curve is closed and clamped to it; `None` outside.
-fn within_stretch(c: &Curve,t: f64,span: [f64;2],tol: Tol) -> Option<f64> {
+fn within_stretch(c: &Curve,t: f64,span: [f64;2],reach: f64) -> Option<f64> {
     let t = match c.period() { Some(p) => super::geom::around(t,span[0],p),None => t };
-    let slack = tol.length()/c.speed().max(part::NOUGHT);
+    let slack = reach/c.speed().max(part::NOUGHT);
     // a crossing just before the start of a closed curve's stretch is at its start
     let t = match c.period() { Some(p) if t > span[1]+slack && t-p >= span[0]-slack => t-p,_ => t };
     (t >= span[0]-slack && t <= span[1]+slack).then_some(t.clamp(span[0],span[1]))
@@ -265,7 +262,7 @@ pub(crate) fn screwed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol:
         let q = cut.point(at);
         let slack = part::ROUNDED*(1.+at.abs());
         if !(at >= cut_t[0]-slack && at <= cut_t[1]+slack) { return Some(Vec::new()) }
-        let t = within_stretch(other,other.inverse(q),other_t,Tol::new(reach));
+        let t = within_stretch(other,other.inverse(q),other_t,reach);
         return Some(t.map(|t| (if cut_is_a { at } else { t },q)).into_iter().collect())
     }
     // the other's rule — a cut's on the same sheet, or a helix's `u` on this one — and whether the
@@ -329,7 +326,11 @@ pub(crate) fn screwed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol:
 /// tolerance alone, they would cross nowhere, the one edge laid across the other's face as a
 /// slit.
 pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Result<Option<Vec<(f64,V)>>,Refusal> {
-    let tol = Tol::new(tol);
+    crossings_within(surface,a,ta,b,tb,Tol::new(tol))
+}
+
+/// `crossings_in` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn crossings_within(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: Tol) -> Result<Option<Vec<(f64,V)>>,Refusal> {
     use crate::util::space::cross;
     let reach = tol.on_curve();
     if let Some(found) = curve_curve(a,ta,b,tb,reach) { return Ok(Some(found)) }
@@ -388,7 +389,7 @@ pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2
         // touches, where the fillet's trace ends) was laid a hair beside the vertex, or missed
         let mut found: Vec<(f64,V)> = over.iter().filter_map(|&t| {
             let p = other.point(t);
-            let u = within_stretch(carrier,carrier.inverse(p),span,Tol::new(reach))?;
+            let u = within_stretch(carrier,carrier.inverse(p),span,reach)?;
             (distance(carrier.point(u),p) <= reach).then_some((t,p))
         }).collect();
         // (a closed trace read once round ends where it starts: one crossing)
@@ -403,7 +404,7 @@ pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2
             in_both = false;
             for (u,_) in roots {
                 let q = carrier.point(u);
-                let Some(t) = within_stretch(other,other.inverse(q),over,Tol::new(reach)) else { continue };
+                let Some(t) = within_stretch(other,other.inverse(q),over,reach) else { continue };
                 let p = other.point(t);
                 if distance(p,q) > reach || found.iter().any(|x| distance(x.1,p) <= tol.length()) { continue }
                 found.push((t,p));
@@ -447,7 +448,11 @@ pub fn crossings_in(surface: &Surface,a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2
 /// crossing every few hundredths — or touching it, where Newton's method settles anywhere the two
 /// are within the rounding.
 pub fn enclosed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Option<Vec<(f64,V)>> {
-    let tol = Tol::new(tol);
+    enclosed_within(a,ta,b,tb,Tol::new(tol))
+}
+
+/// `enclosed_crossings` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn enclosed_within(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: Tol) -> Option<Vec<(f64,V)>> {
     let pad = tol.on_curve();
     let diag = |(lo,hi): (V,V)| distance(lo,hi);
     let boxed = |c: &Curve,s: [f64;2]| -> (V,V) {
@@ -495,7 +500,7 @@ pub fn enclosed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) 
         if distance(p,b.point(t)) > pad { continue }
         // (a meeting outside the stretches asked about is not theirs, however shallow: two curves of
         // one meeting touching at an end they share, which their ends lay, beside the stretch read)
-        let (Some(s),Some(_)) = (within_stretch(a,s,ta,tol),within_stretch(b,t,tb,tol)) else { continue };
+        let (Some(s),Some(_)) = (within_stretch(a,s,ta,tol.length()),within_stretch(b,t,tb,tol.length())) else { continue };
         if norm(crate::util::space::cross(dp,dq)) < super::ssi::SHALLOW*norm(dp)*norm(dq) { return None }
         if out.iter().any(|x| distance(x.1,p) <= tol.length()) { continue }
         out.push((s,p));
@@ -543,12 +548,16 @@ fn tangential(carrier: &Curve,other: &Curve,over: [f64;2],mut found: Vec<(f64,V)
 /// prove its roots is `Refused`, with its witness, never sampled in its place.
 /// So an edge a Boolean meets with a surface and a ray a point is located by
 /// (`Located::solid_place`) are read alike, by the same readings.
-pub fn curve_surface(curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Meets { let tol = Tol::new(tol); meets(&Fast,curve,t,surface,tol) }
+pub fn curve_surface(curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Meets {
+    meets(&Fast,curve,t,surface,Tol::new(tol))
+}
 
 /// **`curve_surface` by the reader named** (#814's boundary for readings): `Fast`, the closed forms
 /// where a pair has one and the general reading for every other (what `curve_surface` reads by),
 /// or `General` alone — what each closed form is held to (`curve_surface_searched`).
-pub fn curve_surface_by(reader: &dyn Reader,curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Meets { let tol = Tol::new(tol); meets(reader,curve,t,surface,tol) }
+pub fn curve_surface_by(reader: &dyn Reader,curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Meets {
+    meets(reader,curve,t,surface,Tol::new(tol))
+}
 
 /// `curve_surface`: `read`, settled.
 fn meets(reader: &dyn Reader,curve: &Curve,t: [f64;2],surface: &Surface,tol: Tol) -> Meets {
@@ -717,7 +726,7 @@ fn settled(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,roots: Vec<
         i = j+1;
     }
     for end in [t0,t1] {
-        if !end.is_finite() || !near_net(surface,curve.point(end),tol) || !(side(end).abs() <= tol.length()) || !on_bounded(surface,curve.point(end),tol) { continue }
+        if !end.is_finite() || !near_net(surface,curve.point(end),tol) || !(side(end).abs() <= tol.length()) || !on_bounded(surface,curve.point(end),tol.length()) { continue }
         runs.retain(|r| !joined(r.0,end));
         runs.push((end,false));
     }
@@ -937,7 +946,7 @@ fn conic_revolution(curve: &Curve,[t0,t1]: [f64;2],f: &super::geom::Frame,c: &Cu
         let gradient = |x: I3| Some(form.at(x).1);
         let g = Banded {f:crate::util::isolate::Written(trig),by:Taylored::new(trig,curve,&gradient,tol)};
         for r in crate::util::isolate::roots(&g,[t0,t1],tol.root()/curve.speed().max(part::NOUGHT),&near)? {
-            if on_bounded(surface,at(r.at),Tol::new(tol.both())) { out.push((r.at,r.touch)) }
+            if on_bounded(surface,at(r.at),tol.both()) { out.push((r.at,r.touch)) }
         }
     }
     out.sort_by(|x,y| x.0.total_cmp(&y.0));
@@ -1128,8 +1137,8 @@ fn lies_along(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> bool
 /// Whether `p`, within the tolerance of a bounded surface's implicit, is on the surface itself
 /// and not on its extension past its ends (a swept curve's runs on along its end tangents): its
 /// foot read cold, as a place is (`Located::foot`).
-fn on_bounded(surface: &Surface,p: V,tol: Tol) -> bool {
-    !surface.bounded() || distance(p,surface.point(surface.inverse_cold(p))) <= (tol.max(part::PART*(1.+norm(p)))).length()
+fn on_bounded(surface: &Surface,p: V,reach: f64) -> bool {
+    !surface.bounded() || distance(p,surface.point(surface.inverse_cold(p))) <= reach.max(part::PART*(1.+norm(p)))
 }
 
 /// **A line against a surface whose distance along it is a polynomial**, `c` its coefficients in
@@ -1332,7 +1341,9 @@ fn line_slid(p: V,d: V,h: &crate::slid::Slid,surface: &Surface,tol: Tol) -> Cert
 /// **`curve_surface` by the general reading alone** (`General`), whatever closed form the pair has,
 /// settled as every reading is: what each closed form is held to and measured against (#777 M3's
 /// fast paths, #814 P4).
-pub fn curve_surface_searched(curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Meets { let tol = Tol::new(tol); curve_surface_by(&General,curve,t,surface,tol.length()) }
+pub fn curve_surface_searched(curve: &Curve,t: [f64;2],surface: &Surface,tol: f64) -> Meets {
+    meets(&General,curve,t,surface,Tol::new(tol))
+}
 
 /// **The general reading** (#814 P2): where any curve meets any surface, its roots proved by the
 /// Krawczyk operator over the two kinds' enclosures (`enclose`) — no bound written by hand for the
@@ -1958,7 +1969,7 @@ fn line_cylinder(p: V,d: V,c: &super::geom::Frame,r: f64,tol: Tol) -> Meets {
     use crate::util::space::sub;
     let across = |v: V| sub(v,scale(c.z,dot(v,c.z)));
     let (w,e) = (across(sub(p,c.o)),across(d));
-    if dot(e,e) <= SQUARE_NOUGHT {
+    if dot(e,e) <= part::LENGTH_NOUGHT_SQUARED {
         return if (norm(w)-r).abs() <= tol.length() { Meets::Along } else { Meets::At(Vec::new()) }
     }
     line_chord(w,e,r,tol)
@@ -1975,7 +1986,7 @@ fn line_sphere(p: V,d: V,o: V,r: f64,tol: Tol) -> Meets { line_chord(crate::util
 /// not thousands.
 fn line_chord(w: V,e: V,r: f64,tol: Tol) -> Meets {
     let ee = dot(e,e);
-    if ee <= SQUARE_NOUGHT { return Meets::At(Vec::new()) }
+    if ee <= part::LENGTH_NOUGHT_SQUARED { return Meets::At(Vec::new()) }
     let foot = -dot(w,e)/ee;
     let roots = match chord(norm(add(w,scale(e,foot))),r,Touch::Gap(tol.length())) {
         Chord::Miss => Vec::new(),
@@ -2597,13 +2608,16 @@ fn regular_growth(surface: &Surface,inner: [[f64;2];2],mut grown: [[f64;2];2]) -
 
 impl<'a> Located<'a> {
     /// A located boundary that keeps its own copy.
-    pub fn owned(b: Brep,tol: f64) -> Located<'static> {
-        let tol = Tol::new(tol);
-        let (tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut) = { let l = Located::new(&b,tol.length());
+    pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
+    /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+    pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
+        let (tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut) = { let l = Located::within(&b,tol);
             (l.tol,l.coarse,l.drawn,l.space,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut) };
         Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut}
     }
-    pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { let tol = Tol::new(tol); Located::boxed(b,tol,&|_| None) }
+    pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
+    /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+    pub(crate) fn within(b: &'a Brep,tol: Tol) -> Located<'a> { Located::boxed(b,tol,&|_| None) }
 
     /// `new`, each face's box in space taken from `known` where it has one (`face_box` where not):
     /// a face a Boolean carried whole has the box it had (#589).
@@ -2822,7 +2836,7 @@ impl<'a> Located<'a> {
         // the pipe beside the circle counted on both): its foot off it by more than the tolerance,
         // read from the parameters in hand and held to the surface's own foot read cold before
         // refused (`foot`, which reads it wherever Newton's from those parameters is off)
-        let past = |uv: Uv| f.surface.bounded() && distance(f.surface.point(uv),p) > (self.tol.max(part::PART*(1.+norm(p)))).length();
+        let past = |uv: Uv| f.surface.bounded() && distance(f.surface.point(uv),p) > self.tol.max(part::PART*(1.+norm(p))).length();
         if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),p) > near) {
             let uv = self.uv(fi,p);
             if past(uv) { return Place::Out }

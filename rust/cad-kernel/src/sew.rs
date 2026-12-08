@@ -30,11 +30,10 @@
 //! material outward, a void — a shell inside an odd number of others — inward. What comes back
 //! passes `Brep::check` at `tol`.
 use crate::util::part;
-use super::tolerant::Tol;
 use super::geom::{Curve,Uv,V};
 use super::query::{Located,Place};
 use super::topo::{Brep,Coedge,EdgeCurve,EdgeId,EdgeUse,Editor,FaceId,Pcurve,Vertex,VertexId};
-use super::tolerant::{on_stretch,same_edge,Pool};
+use super::tolerant::{on_stretch,same_edge,Pool,Tol};
 use super::{KernelError,Kind};
 use crate::util::bvh::{Bounds,Bvh};
 use crate::util::space::distance;
@@ -374,7 +373,7 @@ fn orient(b: &mut Editor,tol: Tol) -> Result<(),KernelError> {
     if shells > 1 {
         let alone: Vec<Located> = (0..shells).map(|s| {
             let fs: Vec<FaceId> = (0..n).filter(|&f| shell[f] == s).map(FaceId::new).collect();
-            Located::owned(b.as_brep().sub(&fs),tol.length())
+            Located::owned_within(b.as_brep().sub(&fs),tol)
         }).collect();
         for s in 0..shells {
             let f = shell.iter().position(|&x| x == s).unwrap();

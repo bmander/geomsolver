@@ -82,8 +82,10 @@ pub(crate) fn tokens(src: &str) -> Vec<(Tok,usize)> {
         if ch == '"' || (ch == 'b' && next == Some('"') && (i == 0 || !ident(c[i-1]))) {
             let mut j = if ch == 'b' { i+2 } else { i+1 };
             while c[j] != '"' {
+                // an escape steps over what it escapes: a line's end too, a string run on
+                if c[j] == '\\' { j += 1 }
                 if c[j] == '\n' { line += 1 }
-                j += if c[j] == '\\' { 2 } else { 1 };
+                j += 1;
             }
             i = j+1;
             out.push((Tok::Other,line));

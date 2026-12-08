@@ -36,7 +36,11 @@ fn parallel(a: V,b: V) -> bool { norm(cross(a,b)) <= part::PARALLEL }
 /// let it move; `None` where none moves. A face already on a plane of the solid, within `tol`,
 /// stays. A face's box is read only once a plane stands within reach of it.
 pub fn flushed(solid: &Brep,operand: &Brep,tol: f64) -> Option<Brep> {
-    let tol = Tol::new(tol);
+    flushed_within(solid,operand,Tol::new(tol))
+}
+
+/// `flushed` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn flushed_within(solid: &Brep,operand: &Brep,tol: Tol) -> Option<Brep> {
     let reach = FLUSH*tol.length();
     let planes: Vec<(&Face,Frame)> = solid.faces().iter().filter(|f| !f.loops.is_empty())
         .filter_map(|f| match f.surface { Surface::Plane(fr) => Some((f,fr)),_ => None }).collect();
@@ -53,7 +57,7 @@ pub fn flushed(solid: &Brep,operand: &Brep,tol: f64) -> Option<Brep> {
         // every face of the operand on this plane moves with it
         let group: Vec<FaceId> = b.face_ids().filter(|&j| !b[j].loops.is_empty()
             && matches!(b[j].surface,Surface::Plane(g) if parallel(g.z,f.z))
-            && super::ssi::same(&b[fi].surface,&b[j].surface,tol.length())).collect();
+            && super::ssi::same_within(&b[fi].surface,&b[j].surface,tol)).collect();
         let mut bx = EMPTY;
         for &j in &group { seen[j.index()] = true; widen(&mut bx,face_box(b,&b[j])); }
         // the nearest of those whose face comes within reach of the group's

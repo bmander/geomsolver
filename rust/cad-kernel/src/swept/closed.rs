@@ -187,6 +187,7 @@ use crate::util::space::{add,closest_on_triangle,cross,distance,dot,norm,scale,s
 use super::member::{Solid,Swept};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+use crate::tolerant::Tol;
 
 mod gather;
 mod slide;
@@ -2063,7 +2064,7 @@ fn candidates(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],bar: f64,tol: f64,bla
 fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::topo::Given],swept: &Swept,blank: Option<&Brep>,
     tol: f64) -> Result<Brep,Unbuilt> {
     let clock = crate::util::clock::Instant::now();
-    let complex = crate::boolean::arrangement_reached(within,reach,refs,given,crate::tolerant::Tol::new(tol))?;
+    let complex = crate::boolean::arrangement_reached(within,reach,refs,given,Tol::new(tol))?;
     if crate::timing() { eprintln!("closed: arranged in {:?}",clock.elapsed()) }
     crate::util::meter::go_on()?;
     // each cell classified by membership at the deepest of its points that settles (a cusp-thin

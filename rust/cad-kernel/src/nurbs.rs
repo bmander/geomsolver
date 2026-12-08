@@ -21,8 +21,9 @@ pub struct BSpline {
     /// (`BSpline::looped`), clamped over its domain, its parameter taken modulo the domain's width,
     /// so it runs on round past its seam as a circle does (`Curve::period`).
     pub periodic: bool,
-    /// What is read once of it (`CurveKept`), empty until asked: no part of what it is.
-    kept: CurveKept,
+    /// What is read once of it (`CurveKept`), empty until asked: no part of what it is, and boxed
+    /// so a curve no one asks carries a pointer of it alone.
+    kept: crate::util::kept::Kept<Box<CurveKept>>,
 }
 
 /// **What is read once of a curve and kept in it** (`util::kept`, #1082): its spans' index
@@ -41,7 +42,7 @@ impl BSpline {
     /// its degree, knots, poles, weights where it is rational, and whether it is read round its
     /// domain.
     pub fn of(degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Option<Vec<f64>>,periodic: bool) -> BSpline {
-        BSpline {degree,knots,poles,weights,periodic,kept:CurveKept::default()}
+        BSpline {degree,knots,poles,weights,periodic,kept:crate::util::kept::Kept::new()}
     }
     /// `self`, its knots `knots`.
     pub fn with_knots(self,knots: Vec<f64>) -> BSpline { BSpline::of(self.degree,knots,self.poles,self.weights,self.periodic) }
@@ -52,10 +53,10 @@ impl BSpline {
     /// `self`, read round its domain or not.
     pub fn with_periodic(self,periodic: bool) -> BSpline { BSpline::of(self.degree,self.knots,self.poles,self.weights,periodic) }
     /// What is read once of it.
-    pub(crate) fn kept(&self) -> &CurveKept { &self.kept }
+    pub(crate) fn kept(&self) -> &CurveKept { self.kept.get(Box::default) }
     /// **What was read of it forgotten**: what a change in place of its numbers calls, so nothing
     /// read of it before is read of it after (`util::kept`).
-    pub fn forget(&mut self) { self.kept = CurveKept::default() }
+    pub fn forget(&mut self) { self.kept = crate::util::kept::Kept::new() }
 }
 
 /// Whether knots of degree `d` are clamped: their first `d + 1` one, and their last.
@@ -885,8 +886,9 @@ fn extend<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,high: bo
 #[derive(Clone,Debug,PartialEq)]
 pub struct Net {
     pub du: usize,pub dv: usize,pub uknots: Vec<f64>,pub vknots: Vec<f64>,pub poles: Vec<Vec<V>>,pub weights: Option<Vec<Vec<f64>>>,
-    /// What is read once of it (`NetKept`), empty until asked: no part of what it is.
-    kept: NetKept,
+    /// What is read once of it (`NetKept`), empty until asked: no part of what it is, and boxed
+    /// so a net no one asks carries a pointer of it alone.
+    kept: crate::util::kept::Kept<Box<NetKept>>,
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
@@ -902,7 +904,7 @@ impl Net {
     /// **A B-spline sheet of its numbers**, unchecked (`Net::check`): its degrees along `u` and
     /// `v`, its knots each way, its grid of poles, and their weights where it is rational.
     pub fn of(du: usize,dv: usize,uknots: Vec<f64>,vknots: Vec<f64>,poles: Vec<Vec<V>>,weights: Option<Vec<Vec<f64>>>) -> Net {
-        Net {du,dv,uknots,vknots,poles,weights,kept:NetKept::default()}
+        Net {du,dv,uknots,vknots,poles,weights,kept:crate::util::kept::Kept::new()}
     }
     /// `self`, its knots along `u` and `v` `uknots` and `vknots`.
     pub fn with_knots(self,uknots: Vec<f64>,vknots: Vec<f64>) -> Net { Net::of(self.du,self.dv,uknots,vknots,self.poles,self.weights) }
@@ -911,10 +913,10 @@ impl Net {
     /// `self`, its weights `weights`.
     pub fn with_weights(self,weights: Option<Vec<Vec<f64>>>) -> Net { Net::of(self.du,self.dv,self.uknots,self.vknots,self.poles,weights) }
     /// What is read once of it.
-    pub(crate) fn kept(&self) -> &NetKept { &self.kept }
+    pub(crate) fn kept(&self) -> &NetKept { self.kept.get(Box::default) }
     /// **What was read of it forgotten**: what a change in place of its numbers calls, so nothing
     /// read of it before is read of it after (`util::kept`).
-    pub fn forget(&mut self) { self.kept = NetKept::default() }
+    pub fn forget(&mut self) { self.kept = crate::util::kept::Kept::new() }
 }
 
 /// One way of a net's basis at a parameter (`Net::basis`): the span holding it, and the basis
@@ -1381,7 +1383,8 @@ impl BSpline {
         if self.degree+by > MAX_DEGREE { return Err(KernelError::failed(format!("a B-spline raised past degree {MAX_DEGREE}"))) }
         let c = self.segment(self.domain());
         let (knots,h) = elevate(&c.knots,&c.lifted(),c.degree,by);
-        Ok({ let b_ = c.dropped(knots,h); BSpline::of(c.degree+by,b_.knots,b_.poles,b_.weights,self.periodic) })
+        let d = c.dropped(knots,h);
+        Ok(BSpline::of(c.degree+by,d.knots,d.poles,d.weights,self.periodic))
     }
 }
 
@@ -1605,7 +1608,7 @@ struct SpanIndex { spans: Vec<usize>,boxes: Vec<crate::util::bvh::Bounds<3>>,sam
 
 /// The index of `b`'s spans, built once for the curve and kept in it (`CurveKept`).
 fn span_index(b: &BSpline) -> &SpanIndex {
-    b.kept.index.get(|| {
+    b.kept().index.get(|| {
         let spans: Vec<usize> = (b.degree..b.poles.len()).filter(|&s| b.knots[s] < b.knots[s+1]).collect();
         let boxes: Vec<crate::util::bvh::Bounds<3>> = spans.iter().map(|&s| b.span_box(s)).collect();
         let samples = spans.iter().map(|&s| b.samples::<4>(s)).collect();
@@ -1624,13 +1627,13 @@ pub(crate) struct NetIndex { pub spans: Vec<[[f64;2];2]>,pub boxes: Vec<crate::u
 /// for on several threads at once is indexed once, the others waiting for it: an edge's crossings
 /// with every face are read on every core, and a sheet graded to 900 × 850 was indexed twice over,
 /// two seconds each.
-pub(crate) fn net_index(net: &crate::nurbs::Net) -> &NetIndex { net.kept.index.get(|| indexed(net)) }
+pub(crate) fn net_index(net: &crate::nurbs::Net) -> &NetIndex { net.kept().index.get(|| indexed(net)) }
 
 /// **The tree of `net`'s poles** (each a box of no size, in the order of its rows), built once for
 /// the net and kept in it as `net_index` keeps its spans': the nearest poles of a point off a sheet
 /// (`geom::net_search`) read through it rather than over every pole.
 pub(crate) fn net_poles(net: &crate::nurbs::Net) -> &crate::util::bvh::Bvh<3> {
-    net.kept.poles.get(|| crate::util::bvh::Bvh::new(net.poles.iter().flatten().map(|&q| crate::util::bvh::Bounds {lo:q,hi:q})))
+    net.kept().poles.get(|| crate::util::bvh::Bvh::new(net.poles.iter().flatten().map(|&q| crate::util::bvh::Bounds {lo:q,hi:q})))
 }
 
 /// The fewest spans a net has for its index to be read on every core (`indexed`).

@@ -48,9 +48,6 @@ const ALONG: f64 = 1e-6;
 /// The least sine two surfaces are read as meeting at, where the reach a crossing needs is read.
 const SINE_LEAST: f64 = 1e-6;
 
-/// A surface's feature read as no larger than this (absolute, mm: a plane's is unbounded).
-const FEATURE_MOST: f64 = 1e6;
-
 /// Two surfaces whose normals part by a sine past this cross: their meeting is a crossing.
 const CROSSING: f64 = 1e-3;
 
@@ -221,7 +218,11 @@ fn wrapped(a: &Surface,d: [[f64;2];2],uv: Uv) -> Uv {
 /// (where it has rank 1) as well as at a point — kept where it settles inside the box, each once,
 /// classified by the Hessian's rank there with its eigendirections.
 pub fn critical_set(a: &Surface,d: [[f64;2];2],b: &Surface,tol: f64) -> Vec<Critical> {
-    let tol = Tol::new(tol);
+    critical_within(a,d,b,Tol::new(tol))
+}
+
+/// `critical_set` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn critical_within(a: &Surface,d: [[f64;2];2],b: &Surface,tol: Tol) -> Vec<Critical> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
     let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
     let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(part::NOUGHT) };
@@ -293,7 +294,7 @@ const STEEP: f64 = 10.*super::ssi::SHALLOW;
 /// `∂f/∂n`, each ridge once. A rank-0 zero is refused, typed, naming the surfaces and the point: the
 /// two coincide there, or touch to higher order (#717).
 pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: Tol) -> Result<Vec<Ridge>,KernelError> {
-    ridges_from(a,d,b,&critical_set(a,d,b,tol.length()),tol)
+    ridges_from(a,d,b,&critical_within(a,d,b,tol),tol)
 }
 
 /// `ridges`, from the critical set `set` of `f` over the box already found (`critical_set(a, d, b,
@@ -508,7 +509,7 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: T
     let sine = norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))).max(SINE_LEAST);
     // (a point where the two stand tangent within a few of a ridge's steps of a touch is that
     // touch: a ridge's step is a forty-eighth of their finer feature)
-    let feature = a.feature().min(b.feature()).min(FEATURE_MOST);
+    let feature = a.feature().min(b.feature()).min(part::FEATURE_MOST);
     let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { (tol.on_curve()*feature).sqrt().max(feature/12.) }
         else { (tol.on_curve()*feature).sqrt().max(tol.on_curve()) });
     let reach = |i: usize| match branches.branches[i].contact { Contact::Crossing => crossing,Contact::Touching => touching };
@@ -996,11 +997,11 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
 pub(crate) fn through(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],seeds: &[V],lo: V,hi: V,tol: Tol)
     -> Result<Vec<Curve>,KernelError> {
     let (traced,branches) = marched(Some(Sampled::new(Vec::new())),tol,|| ([(a,da),(b,db)],seeds.to_vec()),&mut |known,past| {
-        if !past { return Ok(super::ssi::trace(a,b,seeds,lo,hi,tol.length())?) }
+        if !past { return Ok(super::ssi::trace_within(a,b,seeds,lo,hi,tol)?) }
         // (past a refusal, each seed no branch holds traced alone, one refused again passed by)
         let seeds: Vec<V> = seeds.iter().copied().filter(|&p| !on_a_branch(a,b,known,p,tol)).collect();
         let mut found = Vec::new();
-        traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace(a,b,&[p],lo,hi,tol.length()),tol);
+        traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace_within(a,b,&[p],lo,hi,tol),tol);
         Ok(found)
     })?;
     Ok(traced.into_iter().chain(branches.into_iter().map(|br| br.curve)).collect())
@@ -1026,13 +1027,19 @@ pub(crate) fn traced_alone(seeds: &[V],found: &mut Vec<Curve>,trace: &mut dyn Fn
 
 /// **The meeting of `a` over the box `da` of its parameters and `b` over `db`**, to `tol` (the
 /// module's account).
-pub fn meet(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64) -> Result<Meeting,KernelError> { let tol = Tol::new(tol); meet_with(a,da,b,db,tol.length(),true) }
+pub fn meet(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64) -> Result<Meeting,KernelError> {
+    meeting_within(a,da,b,db,Tol::new(tol),true)
+}
 
 /// `meet`, its closed forms taken where `closed_forms`, else bypassed: the general method alone,
 /// what each closed form is held to (#778 T5). An argument, not a switch, so nothing else changes.
 pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f64,closed_forms: bool) -> Result<Meeting,KernelError> {
-    let tol = Tol::new(tol);
-    if super::ssi::same(a,b,tol.length()) { return Ok(Meeting {same:true,branches:Vec::new(),singular:Vec::new(),closed_form:true}) }
+    meeting_within(a,da,b,db,Tol::new(tol),closed_forms)
+}
+
+/// `meet_with` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+pub(crate) fn meeting_within(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: Tol,closed_forms: bool) -> Result<Meeting,KernelError> {
+    if super::ssi::same_within(a,b,tol) { return Ok(Meeting {same:true,branches:Vec::new(),singular:Vec::new(),closed_form:true}) }
     let (ra,rb) = (reach(a,da),reach(b,db));
     let (lo,hi) = shared(ra,rb);
     let mut singular: Vec<Point> = Vec::new();
@@ -1041,7 +1048,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
     let mut touches: Vec<super::ssi::Touch> = Vec::new();
     // the Morse analysis in each surface's parameters: the critical set of the other's distance,
     // found once a side and read for the singular points, the ridges and the seeds (#780 R4)
-    let sets = [critical_set(a,da,b,tol.length()),critical_set(b,db,a,tol.length())];
+    let sets = [critical_within(a,da,b,tol),critical_within(b,db,a,tol)];
     let mut critical: Vec<(V,bool)> = Vec::new();
     for (s,set) in [a,b].into_iter().zip(&sets) {
         for c in set {
@@ -1103,9 +1110,9 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
                     // (the seeds are clear of the ridges' branches: of those marched past too)
                     let seeds: Vec<V> = seeds.iter().copied().filter(|&p| !on_a_branch(a,b,known,p,tol)).collect();
                     let mut found = Vec::new();
-                    traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace(a,b,&[p],lo,hi,tol.length()),tol);
+                    traced_alone(&seeds,&mut found,&mut |p| super::ssi::trace_within(a,b,&[p],lo,hi,tol),tol);
                     found
-                } else { super::ssi::trace(a,b,&seeds,lo,hi,tol.length())? };
+                } else { super::ssi::trace_within(a,b,&seeds,lo,hi,tol)? };
                 let curves: Vec<Curve> = known.branches().iter().map(|br| br.curve.clone()).collect();
                 // what no seed reached, proved absent cell by cell between analytic surfaces
                 if super::ssi::searchable(a) && super::ssi::searchable(b) {
@@ -1122,7 +1129,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
                         &mut |_,_| false,lo,hi,tol)? {
                         more += 1;
                         if more > 64 { return Err(KernelError::failed(format!("a {} and a {} meet in more than 64 curves no seed reaches",a.kind(),b.kind())).into()) }
-                        let found = match super::ssi::trace(a,b,&[p],lo,hi,tol.length()) {
+                        let found = match super::ssi::trace_within(a,b,&[p],lo,hi,tol) {
                             // past a refusal, one refused again stands where the branches read it
                             Err(_) if past => break,
                             found => found?,
@@ -1142,7 +1149,7 @@ pub fn meet_with(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],tol: f6
     // where two branches of a closed form cross (two cylinders of one radius whose axes cross)
     for i in 0..curves.len() { for j in i+1..curves.len() {
         let (Some(pi),Some(pj)) = (curves[i].period(),curves[j].period()) else { continue };
-        for (_,q) in super::query::crossings_in(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol.length())?.unwrap_or_default() {
+        for (_,q) in super::query::crossings_within(a,&curves[i],[0.,pi],&curves[j],[0.,pj],tol)?.unwrap_or_default() {
             if singular.iter().any(|s| distance(s.at,q) <= tol.near()) { continue }
             let ds = [curves[i].tangent(curves[i].inverse(q)),curves[j].tangent(curves[j].inverse(q))];
             singular.push(Point {at:q,kind:Singular::Crossing(ds.iter().flat_map(|&d| [d,scale(d,-1.)]).collect())});
@@ -1215,7 +1222,7 @@ impl Shared {
         let found = mine.iter().copied().find(|&i| self.surfaces[i] == *s)
             .or_else(|| mine.iter().copied().find(|&i| match common(self.regions[i],region,tol.length()) {
                 r if (0..3).all(|k| r.0[k] <= r.1[k]) => super::ssi::same_over(&self.surfaces[i],s,tol.on_curve(),r),
-                _ => super::ssi::same(&self.surfaces[i],s,tol.length()),
+                _ => super::ssi::same_within(&self.surfaces[i],s,tol),
             }));
         if let Some(i) = found { super::geom::widen(&mut self.regions[i],region); return i }
         self.push(s,region)
@@ -1241,7 +1248,7 @@ impl Shared {
         let (surfaces,classed,given) = (&self.surfaces,&self.classed,&self.was_given);
         let is_given = |i: usize| given.iter().any(|&(a,b)| a == i || b == i);
         let i = match mine.iter().copied().find(|&i| members.iter().any(|m| surfaces[i] == **m
-            || (is_given(i) && !classed.contains(&i) && super::ssi::same(&surfaces[i],m,tol.length())))) {
+            || (is_given(i) && !classed.contains(&i) && super::ssi::same_within(&surfaces[i],m,tol)))) {
             Some(i) => { super::geom::widen(&mut self.regions[i],region); i }
             None => self.push(rep,region),
         };
@@ -1277,7 +1284,7 @@ impl Shared {
         }
         let start = crate::util::clock::Instant::now();
         let (m,rest) = if i != j && self.one(i,j,tol) { (Ssi::Same,None) }
-            else { super::ssi::meeting_resting(&self.surfaces[i],&self.surfaces[j],tol.length()) };
+            else { super::ssi::resting_within(&self.surfaces[i],&self.surfaces[j],tol) };
         if let Some(p) = rest { self.rests.insert((i.min(j),i.max(j)),p); }
         // the profile's count of meetings found in closed form and left to a trace (#777 V4)
         crate::util::meter::meeting(self.surfaces[i].kind(),self.surfaces[j].kind(),!matches!(m,Ssi::Traced),start.elapsed());

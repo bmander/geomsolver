@@ -37,6 +37,7 @@ use super::closed::Unbuilt;
 use super::member::{Solid,Swept};
 use std::collections::{BTreeMap,BTreeSet};
 use std::f64::consts::{PI,TAU};
+use crate::tolerant::Tol;
 
 type V = [f64;3];
 
@@ -459,7 +460,7 @@ fn completed(w: &Witness,candidates: &[&Brep],located: &[crate::query::Located],
                 // (by the kernel's one fallback: traced in space, and where that is refused as shallow
                 // marched in both surfaces' parameters, over the two candidates' own)
                 let (dk,dg) = (super::general::parameters(candidates[k],tol),super::general::parameters(c,tol));
-                let traced = crate::meeting::through(s,dk,sg,dg,&[x],l,u,crate::tolerant::Tol::new(tol)).unwrap_or_default();
+                let traced = crate::meeting::through(s,dk,sg,dg,&[x],l,u,Tol::new(tol)).unwrap_or_default();
                 let traced: Vec<crate::geom::Curve> = traced.into_iter()
                     .filter(|cv| distance(cv.point(cv.inverse(x)),x) <= hair).collect();
                 if debug() {
@@ -835,7 +836,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         readings.lock().unwrap().clear();
         let meet = |a: [usize;2],b: [usize;2]| { let (x,y) = if a <= b { (a,b) } else { (b,a) }; every || pairs.contains(&(x,y)) };
         let boolean = crate::util::clock::Instant::now();
-        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,crate::tolerant::Tol::new(tol));
+        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,Tol::new(tol));
         if crate::timing() {
             eprintln!("trim: the Boolean in {:?}, its pieces read by membership in {:.2} s of the cores' time",boolean.elapsed(),
                 reading.load(std::sync::atomic::Ordering::Relaxed) as f64*1e-9)

@@ -48,10 +48,6 @@ use crate::util::part;
 use super::geom::{around,Box3,Curve,Surface,V};
 use crate::util::space::{distance,dot,Grid};
 
-/// No vertex stands farther than this from the origin (absolute, mm): past it, a point is a
-/// reading gone wrong.
-const FARTHEST: f64 = 1e12;
-
 /// **A surface onto a surface** (the rule's own reading, #961, #994): whether the surfaces `a` and
 /// `b` of two faces filling the boxes `box_a` and `box_b` are one surface — the same surface, or,
 /// where the boxes share some of space, within `ON_CURVE tol` of each other over what they share
@@ -63,8 +59,8 @@ const FARTHEST: f64 = 1e12;
 pub(crate) fn one_surface(a: &Surface,box_a: Box3,b: &Surface,box_b: Box3,tol: Tol) -> bool {
     if a == b { return true }
     let region = super::meeting::common(box_a,box_b,tol.length());
-    if !(0..3).all(|k| region.0[k] <= region.1[k]) { return super::ssi::same(a,b,tol.length()) }
-    let past = on_meeting(tol.length(),LEAST_SINE);
+    if !(0..3).all(|k| region.0[k] <= region.1[k]) { return super::ssi::same_within(a,b,tol) }
+    let past = tol.on_meeting(LEAST_SINE);
     let around = (region.0.map(|x| x-past),region.1.map(|x| x+past));
     super::ssi::same_over(a,b,tol.on_curve(),around)
 }
@@ -285,8 +281,9 @@ const INVERTED_MOST: usize = 1 << 21;
 #[derive(Debug,Default)]
 pub(crate) struct Inverted(std::sync::RwLock<std::collections::BTreeMap<[u64;6],[f64;2]>>);
 
+/// A clone starts empty, as what `util::kept` keeps does: the inversions are read again.
 impl Clone for Inverted {
-    fn clone(&self) -> Inverted { Inverted(std::sync::RwLock::new(self.0.read().unwrap_or_else(|e| e.into_inner()).clone())) }
+    fn clone(&self) -> Inverted { Inverted::default() }
 }
 
 impl Inverted {
@@ -307,7 +304,7 @@ impl Pool {
     }
     /// The vertex `p` is: the first within the tolerance of it, else a new one there.
     pub(crate) fn at(&mut self,p: V) -> u32 {
-        assert!(p.iter().all(|x| x.is_finite() && x.abs() < FARTHEST),"a vertex at {p:?}");
+        assert!(p.iter().all(|x| x.is_finite() && x.abs() < part::FARTHEST),"a vertex at {p:?}");
         let mut found = None;
         let pts = &self.pts;
         let tol = self.tol;
