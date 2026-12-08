@@ -809,9 +809,7 @@ fn the_crossed_members_combine() {
         let mv: f64 = m.tris.iter().map(|t| { let [p,q,r] = t.map(|i| m.pts[i as usize]);
             (p[0]*(q[1]*r[2]-q[2]*r[1])+p[1]*(q[2]*r[0]-q[0]*r[2])+p[2]*(q[0]*r[1]-q[1]*r[0]))/6. }).sum();
         assert!((mv/v[k]-1.).abs() <= 1e-3,"{op:?}: its mesh's volume {mv} against {}",v[k]);
-        let mut uses: std::collections::BTreeMap<(u32,u32),usize> = std::collections::BTreeMap::new();
-        for t in &m.tris { for j in 0..3 { *uses.entry((t[j],t[(j+1)%3])).or_default() += 1; } }
-        let open = uses.iter().filter(|(&(p,q),&n)| n != 1 || uses.get(&(q,p)) != Some(&1)).count();
+        let open = crate::brep::open_sides(&m);
         let mut drawn: std::collections::BTreeSet<[u32;3]> = std::collections::BTreeSet::new();
         let again = m.tris.iter().filter(|t| { let mut c = **t; c.sort(); !drawn.insert(c) }).count();
         eprintln!("{op:?}: its mesh {} triangles, sag {:e} at the bar {bar:e}, {open} sides open, {again} drawn again",m.tris.len(),m.sag);

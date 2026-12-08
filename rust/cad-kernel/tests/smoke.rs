@@ -50,11 +50,7 @@ fn a_mesh_is_closed_and_bounds_the_solid() -> Result {
     let drilled = combined(&block, &pin, Op::Cut, 0.)?;
     let m = mesh(&drilled, 1e-3, 0.1)?;
     // every edge used once each way
-    let mut uses = std::collections::BTreeMap::new();
-    for t in &m.tris {
-        for k in 0..3 { *uses.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1; }
-    }
-    assert!(uses.iter().all(|(&(a, b), &n)| n == 1 && uses.get(&(b, a)) == Some(&1)));
+    assert_eq!(crate::brep::open_sides(&m), 0);
     let v: f64 = m.tris.iter().map(|t| {
         let [a, b, c] = t.map(|i| m.pts[i as usize]);
         (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])

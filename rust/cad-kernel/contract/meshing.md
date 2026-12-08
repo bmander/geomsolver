@@ -20,14 +20,21 @@ curve of hundreds of spans is sampled as finely as it bends.
 
 ## The mesher is a constrained Delaunay triangulation refined for sag and for a facet turned from its surface
 
-**Gate:** `smoke::a_mesh_is_closed_and_bounds_the_solid`; in the solver's suite
-`canal::a_half_balls_pole_is_meshed_as_any_point`.
+**Gate:** `smoke::a_mesh_is_closed_and_bounds_the_solid`,
+`brep_offset::a_spheroids_cavity_is_read_on_its_surface_beside_its_poles_and_meshes_closed`; in the
+solver's suite `canal::a_half_balls_pole_is_meshed_as_any_point`.
 
 The mesher is a neighbour-array CDT, refined for sag **and** for a facet turning from the surface's
 outward normal (signed), never at a pole's corner, whose normal is degenerate — a revolution's
 sphere holds its `v` to the poles (`build::revolve`: run a rounding past one, its chart's normal
 turned over and the mesher refined into it without end, until float32 wrote the triangles as none,
-`canal::a_half_balls_pole_is_meshed_as_any_point`, #684 D); slivers get a point off the longest
+`canal::a_half_balls_pole_is_meshed_as_any_point`, #684 D). A corner is a pole's where its rates'
+cross product is under a millionth of their lengths' product **or one rate is under a billionth of
+the other**: a pole's rate along its collapsed row is rounding (an offset's closing on a point is
+nothing, `geom::offset_at_pole`) at any angle to the other, and read as a normal it turned a spheroid's cavity's corners at its pole over
+and the mesh was refined into the pole until two of its points were welded and it folded there
+(`brep_offset::a_spheroids_cavity_is_read_on_its_surface_beside_its_poles_and_meshes_closed`).
+Slivers get a point off the longest
 side; each point's place and normal are read once, whichever triangles it is a corner of, and the
 refinement asks only the triangle's middles anew; points nearer than 1e-9 are welded (filed in a
 `util::space::Grid` of cells eight welds wide, each looked for in the cells a weld about it meets —

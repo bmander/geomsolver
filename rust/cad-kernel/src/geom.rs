@@ -1105,11 +1105,23 @@ fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
     uv
 }
 
+/// **A sheet's point and rates to the second order, each held to rounding of its own size**
+/// (`Net::d2_continued`): read again about the point (`Net::d2_about`) where a rate is small beside
+/// the point's distance from the origin — beside a pole, whose collapsed row of poles left `S_u` a
+/// cancellation of sums of the pole's coordinates, off by `1e-15` of them, so that an offset read
+/// `1e-12` in parameters from a spheroid's pole stood half a millimetre off its surface and a
+/// micrometre off at `1e-10`, and its mesh folded there (brep-bench's
+/// `shell/prolate-spheroid-hollowed`). Elsewhere the one read, to the bit.
+fn sheet_d2(n: &super::nurbs::Net,[u,v]: Uv) -> [V;6] {
+    let d = n.d2_continued(u,v);
+    if norm(d[1]).min(norm(d[2])) < 1e-3*(norm(d[0])+norm(d[1])+norm(d[2])) { n.d2_about(u,v,d[0]) } else { d }
+}
+
 /// `S + d N`, and its partials by Weingarten's equations, `S_u + d N_u` and `S_v + d N_v`, `N_u` the
 /// part of `n_u / |n|` square to `N` (`n = S_u × S_v`, `n_u = S_uu × S_v + S_u × S_uv`), read on the
 /// sheet's continuation. Where the normal is not defined, at a pole (`offset_at_pole`), its limit.
 fn offset_d1(n: &super::nurbs::Net,d: f64,[u,v]: Uv) -> (V,V,V) {
-    let [x,xu,xv,xuu,xuv,xvv] = n.d2_continued(u,v);
+    let [x,xu,xv,xuu,xuv,xvv] = sheet_d2(n,[u,v]);
     let raw = cross(xu,xv);
     let len = norm(raw);
     let reach = norm(xu)+norm(xv);
@@ -1129,24 +1141,22 @@ fn offset_d1(n: &super::nurbs::Net,d: f64,[u,v]: Uv) -> (V,V,V) {
 /// each row (the normals about the apex differ), and the offset there is the circle of those —
 /// the offset's own row is no pole, as the offset of an apex is not a point. Its partials are
 /// the offset's a hair (a hundred-thousandth of the domain) and two hairs inside, carried linearly
-/// to the pole (`O(h²)`: the Weingarten partials are not defined there). Where the limit is not of
+/// to the pole (`O(h²)`: the Weingarten partials are not defined there), but along the row where
+/// the offset closes on a point, where its rate is nothing. Where the limit is not of
 /// the first order either (`S_uv` along the row as well), the sheet's point and partials, as
 /// before.
 fn offset_at_pole(n: &super::nurbs::Net,d: f64,[u,v]: Uv,[x,xu,xv,xuv]: [V;4]) -> (V,V,V) {
     let [[u0,u1],[v0,v1]] = n.domain();
-    // which rate vanishes, and the side of the row the sheet lies on (the domain's nearer end)
+    // which rate vanishes, the side of the row the sheet lies on (the domain's nearer end), and the
+    // normal's limit approaching a point of the row from that side, from its rates and twist
     let along_u = norm(xu) <= norm(xv);
-    let (inward,limit) = if along_u {
-        let s = if v-v0 <= v1-v { 1. } else { -1. };
-        ([0.,s*(v1-v0)],scale(cross(xuv,xv),s))
-    } else {
-        let s = if u-u0 <= u1-u { 1. } else { -1. };
-        ([s*(u1-u0),0.],scale(cross(xu,xuv),s))
-    };
-    let Some(nn) = crate::util::space::normalised(limit) else { return (x,xu,xv) };
+    let s = match along_u { true => if v-v0 <= v1-v { 1. } else { -1. },false => if u-u0 <= u1-u { 1. } else { -1. } };
+    let inward = if along_u { [0.,s*(v1-v0)] } else { [s*(u1-u0),0.] };
+    let limit = |a: V,b: V,t: V| crate::util::space::normalised(scale(if along_u { cross(t,b) } else { cross(a,t) },s));
+    let Some(nn) = limit(xu,xv,xuv) else { return (x,xu,xv) };
     let h = 1e-5;
     let beside = |k: f64| {
-        let [_,b,c,dd,e,f] = n.d2_continued(u+k*h*inward[0],v+k*h*inward[1]);
+        let [_,b,c,dd,e,f] = sheet_d2(n,[u+k*h*inward[0],v+k*h*inward[1]]);
         let raw = cross(b,c);
         let len = norm(raw);
         let reach = norm(b)+norm(c);
@@ -1161,6 +1171,15 @@ fn offset_at_pole(n: &super::nurbs::Net,d: f64,[u,v]: Uv,[x,xu,xv,xuv]: [V;4]) -
         (Some((au,av)),Some((bu,bv))) => (sub(scale(au,2.),bu),sub(scale(av,2.),bv)),
         _ => (xu,xv),
     };
+    // where the limit is one along the whole row (a ball's pole, not a cone's apex) the offset
+    // closes on a point too, and its rate along the row is nothing: exactly, not the carried rates'
+    // error (`1e-9` where the other is 5), so that the mesher tells it from a rate by rounding alone
+    let one = (0..=4).all(|i| {
+        let w = i as f64/4.;
+        let [_,a,b,_,t,_] = sheet_d2(n,if along_u { [u0+w*(u1-u0),v] } else { [u,v0+w*(v1-v0)] });
+        limit(a,b,t).is_some_and(|m| norm(sub(m,nn)) < 1e-9)
+    });
+    let (pu,pv) = match (one,along_u) { (false,_) => (pu,pv),(true,true) => ([0.;3],pv),(true,false) => (pu,[0.;3]) };
     (add(x,scale(nn,d)),pu,pv)
 }
 
