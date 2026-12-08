@@ -994,10 +994,11 @@ impl Net {
     /// own size, where read about the origin `S_u` is off by rounding of the point's (`1e-15` of
     /// `6`, the whole of `S_u` at `ε = 1e-15`), and a normal built on it is any direction.
     pub(crate) fn d2_about(&self,u: f64,v: f64,o: V) -> [V;6] { self.d2_of(u,v,Some(o)) }
+    #[inline(always)]
     fn d2_of(&self,u: f64,v: f64,o: Option<V>) -> [V;6] {
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let rel = |q: V| match o { Some(o) => [q[0]-o[0],q[1]-o[1],q[2]-o[2]],None => q };
-        with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
+        let mut d = with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
         with_basis(self.dv,&self.vknots,nv,v,2,|sv,bv| {
             // (u order, v order) of each output
             const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
@@ -1022,7 +1023,6 @@ impl Net {
                 let suu = at(&|c| (a[3][c]-2.*ws[1]*su_[c]-ws[3]*s[c])/ws[0]);
                 let suv = at(&|c| (a[4][c]-ws[1]*sv_[c]-ws[2]*su_[c]-ws[4]*s[c])/ws[0]);
                 let svv = at(&|c| (a[5][c]-2.*ws[2]*sv_[c]-ws[5]*s[c])/ws[0]);
-                let s = match o { Some(o) => [s[0]+o[0],s[1]+o[1],s[2]+o[2]],None => s };
                 return [s,su_,sv_,suu,suv,svv]
             }
             let mut out = [[0.;3];6];
@@ -1036,9 +1036,10 @@ impl Net {
                     }
                 }
             }
-            if let Some(o) = o { for c in 0..3 { out[0][c] += o[c]; } }
             out
-        }))
+        }));
+        if let Some(o) = o { for c in 0..3 { d[0][c] += o[c]; } }
+        d
     }
     /// **Two sheets one after another along `u`, as one** (#645's sheets, brep-bench's
     /// `fillet/nurbs-cylinder-rim`): `self` and `next`, clamped, of one degree each way and one knot

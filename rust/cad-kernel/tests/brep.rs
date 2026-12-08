@@ -1174,6 +1174,15 @@ fn a_trace_keeps_a_sharp_turn_at_its_end() {
     }
 }
 
+/// How many of a mesh's sides are not used once each way: none, where it is closed.
+pub(crate) fn open_sides(m: &cad_kernel::Mesh) -> usize {
+    let mut uses = std::collections::BTreeMap::new();
+    for t in &m.tris {
+        for k in 0..3 { *uses.entry((t[k],t[(k+1)%3])).or_insert(0) += 1; }
+    }
+    uses.iter().filter(|(&(p,q),&n)| n != 1 || uses.get(&(q,p)) != Some(&1)).count()
+}
+
 /// The volume a mesh encloses: the signed tetrahedra from the origin to each triangle.
 pub(crate) fn mesh_volume(m: &cad_kernel::mesh::Mesh) -> f64 {
     m.tris.iter().map(|t| {

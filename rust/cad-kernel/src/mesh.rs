@@ -781,9 +781,9 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
             norm(n) > 0.1*bar*longest && if f.reversed { o > 0. } else { o < 0. }
         };
         // the surface at `uv`: its place, its normal `S_u × S_v` and whether that is sound there (not
-        // a pole's). A pole's rate along its collapsed row is rounding, or a limit's error (an
-        // offset's, `geom::offset_at_pole`: 1e-9 where the other is 5), and stands at any angle to
-        // the other: a rate below a billionth of the other is a pole's, whatever their sine — read
+        // a pole's). A pole's rate along its collapsed row is rounding (or nothing: an offset's
+        // closing on a point, `geom::offset_at_pole`), and stands at any angle to the other: a
+        // rate below a billionth of the other is a pole's, whatever their sine — read
         // as a normal, it turned a spheroid's cavity's corners at its pole over, and the mesh was
         // refined into the pole until two of its points were welded and it folded there
         // (brep-bench's `shell/oblate-spheroid-hollowed`)

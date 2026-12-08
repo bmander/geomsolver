@@ -14,7 +14,7 @@ use cad_kernel::query::{Located,Place};
 use cad_kernel::topo::Brep;
 use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
-use crate::brep::{block,mesh_volume,poly,total_area};
+use crate::brep::{block,mesh_volume,open_sides,poly,total_area};
 use cad_kernel::util::space::{cross,sub};
 
 fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.),"{what}: {a} against {b} ({:e})",(a-b)/b); }
@@ -367,11 +367,7 @@ fn a_spheroids_cavity_is_read_on_its_surface_beside_its_poles_and_meshes_closed(
         }
         let (v,area) = (volume(&h),total_area(&h));
         let m = cad_kernel::mesh::mesh(&h,(1e-4*h.size()).min(5e-3*v/area),0.1).unwrap();
-        let mut uses = std::collections::BTreeMap::new();
-        for t in &m.tris {
-            for k in 0..3 { *uses.entry((t[k],t[(k+1)%3])).or_insert(0) += 1; }
-        }
-        let open = uses.iter().filter(|(&(p,q),&n)| n != 1 || uses.get(&(q,p)) != Some(&1)).count();
+        let open = open_sides(&m);
         assert_eq!(open,0,"the {name} spheroid hollowed: {open} sides of its mesh not used once each way");
     }
 }

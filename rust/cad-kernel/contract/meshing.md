@@ -30,8 +30,8 @@ sphere holds its `v` to the poles (`build::revolve`: run a rounding past one, it
 turned over and the mesher refined into it without end, until float32 wrote the triangles as none,
 `canal::a_half_balls_pole_is_meshed_as_any_point`, #684 D). A corner is a pole's where its rates'
 cross product is under a millionth of their lengths' product **or one rate is under a billionth of
-the other**: a pole's rate along its collapsed row is rounding, or an offset's limit's error, at any
-angle to the other, and read as a normal it turned a spheroid's cavity's corners at its pole over
+the other**: a pole's rate along its collapsed row is rounding (an offset's closing on a point is
+nothing, `geom::offset_at_pole`) at any angle to the other, and read as a normal it turned a spheroid's cavity's corners at its pole over
 and the mesh was refined into the pole until two of its points were welded and it folded there
 (`brep_offset::a_spheroids_cavity_is_read_on_its_surface_beside_its_poles_and_meshes_closed`).
 Slivers get a point off the longest
