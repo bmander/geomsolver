@@ -267,8 +267,8 @@ fn cad_kernel::Context::every_pair(&self) -> bool
 fn cad_kernel::Context::from_vars(var: impl Fn(&str) -> Option<OsString>) -> Context
 fn cad_kernel::Context::meeting_every_pair(self, every: bool) -> Context
 fn cad_kernel::Context::new() -> Context
-fn cad_kernel::Context::plan(&self) -> Plan
-fn cad_kernel::Context::planning(self, plan: Plan) -> Context
+fn cad_kernel::Context::plan(&self) -> Mode
+fn cad_kernel::Context::planning(self, plan: Mode) -> Context
 fn cad_kernel::Context::run<R>(&self, f: impl FnOnce() -> R) -> R
 fn cad_kernel::Context::saying(self, s: Say) -> Context
 fn cad_kernel::Context::says(&self, s: Say) -> bool
@@ -418,7 +418,7 @@ fn cad_kernel::Located::read_surface(&self, fi: usize) -> &Surface
 fn cad_kernel::Located::solid_place(&self, p: V) -> Place
 fn cad_kernel::Located::uv(&self, fi: usize, p: V) -> [f64; 2]
 fn cad_kernel::Mesh::triangles(&self) -> Vec<f64>
-fn cad_kernel::Mode::asked() -> Plan
+fn cad_kernel::Mode::asked() -> Mode
 fn cad_kernel::Motion::identity() -> Self
 fn cad_kernel::Motion::inverse(self) -> Self
 fn cad_kernel::Motion::of_parts(r: [[f64; 3]; 3], dr: [[f64; 3]; 3], p: [f64; 3], dp: [f64; 3]) -> Self
@@ -674,7 +674,6 @@ fn cad_kernel::torus(c: V, axis: V, major: f64, minor: f64) -> Result<Brep, Kern
 fn cad_kernel::tube(o: V, n: V, r: f64, depth: f64, pieces: usize) -> Result<Brep, KernelError>
 fn cad_kernel::volume(b: &Brep) -> f64
 impl Clone for Error
-impl Clone for Plan
 impl Clone for cad_kernel::About
 impl Clone for cad_kernel::Affine
 impl Clone for cad_kernel::BSpline
@@ -701,6 +700,7 @@ impl Clone for cad_kernel::Kind
 impl Clone for cad_kernel::Known
 impl Clone for cad_kernel::Lump
 impl Clone for cad_kernel::Mesh
+impl Clone for cad_kernel::Mode
 impl Clone for cad_kernel::Motion
 impl Clone for cad_kernel::Net
 impl Clone for cad_kernel::Op
@@ -749,7 +749,6 @@ impl Clone for cad_kernel::region::Step
 impl Clone for cad_kernel::sweeps::Tube
 impl Clone for cad_kernel::sweeps::Why
 impl Copy for Error
-impl Copy for Plan
 impl Copy for cad_kernel::About
 impl Copy for cad_kernel::Affine
 impl Copy for cad_kernel::Carry
@@ -760,6 +759,7 @@ impl Copy for cad_kernel::Frame
 impl Copy for cad_kernel::Interval
 impl Copy for cad_kernel::Join
 impl Copy for cad_kernel::Kind
+impl Copy for cad_kernel::Mode
 impl Copy for cad_kernel::Motion
 impl Copy for cad_kernel::Op
 impl Copy for cad_kernel::Parametrization
@@ -784,7 +784,6 @@ impl Copy for cad_kernel::region::Op
 impl Copy for cad_kernel::region::Seg
 impl Copy for cad_kernel::region::Step
 impl Debug for Error
-impl Debug for Plan
 impl Debug for cad_kernel::About
 impl Debug for cad_kernel::Affine
 impl Debug for cad_kernel::BSpline
@@ -812,6 +811,7 @@ impl Debug for cad_kernel::Kind
 impl Debug for cad_kernel::Known
 impl Debug for cad_kernel::Lump
 impl Debug for cad_kernel::Mesh
+impl Debug for cad_kernel::Mode
 impl Debug for cad_kernel::Motion
 impl Debug for cad_kernel::Net
 impl Debug for cad_kernel::Op
@@ -859,7 +859,6 @@ impl Debug for cad_kernel::region::Seg
 impl Debug for cad_kernel::region::Step
 impl Debug for cad_kernel::sweeps::Tube
 impl Debug for cad_kernel::sweeps::Why
-impl Default for Plan
 impl Default for cad_kernel::Brep
 impl Default for cad_kernel::Context
 impl Default for cad_kernel::Counts
@@ -867,6 +866,7 @@ impl Default for cad_kernel::Editor
 impl Default for cad_kernel::FaceOrigin
 impl Default for cad_kernel::Known
 impl Default for cad_kernel::Mesh
+impl Default for cad_kernel::Mode
 impl Default for cad_kernel::region::Region
 impl Display for cad_kernel::EdgeId
 impl Display for cad_kernel::FaceId
@@ -882,7 +882,6 @@ impl Enclosed<2> for cad_kernel::Net
 impl Enclosed<2> for cad_kernel::Sheet
 impl Enclosed<2> for cad_kernel::Surface
 impl Eq for Error
-impl Eq for Plan
 impl Eq for cad_kernel::About
 impl Eq for cad_kernel::EdgeId
 impl Eq for cad_kernel::EdgeUse
@@ -892,6 +891,7 @@ impl Eq for cad_kernel::FaceSource
 impl Eq for cad_kernel::Join
 impl Eq for cad_kernel::Kind
 impl Eq for cad_kernel::Lump
+impl Eq for cad_kernel::Mode
 impl Eq for cad_kernel::Op
 impl Eq for cad_kernel::Place
 impl Eq for cad_kernel::Say
@@ -965,7 +965,6 @@ impl Ord for cad_kernel::Say
 impl Ord for cad_kernel::ShellId
 impl Ord for cad_kernel::VertexId
 impl PartialEq for Error
-impl PartialEq for Plan
 impl PartialEq for cad_kernel::About
 impl PartialEq for cad_kernel::Affine
 impl PartialEq for cad_kernel::BSpline
@@ -982,6 +981,7 @@ impl PartialEq for cad_kernel::Join
 impl PartialEq for cad_kernel::KernelError
 impl PartialEq for cad_kernel::Kind
 impl PartialEq for cad_kernel::Lump
+impl PartialEq for cad_kernel::Mode
 impl PartialEq for cad_kernel::Net
 impl PartialEq for cad_kernel::Op
 impl PartialEq for cad_kernel::Parametrization
@@ -1021,7 +1021,6 @@ impl PartialOrd for cad_kernel::Say
 impl PartialOrd for cad_kernel::ShellId
 impl PartialOrd for cad_kernel::VertexId
 impl StructuralPartialEq for Error
-impl StructuralPartialEq for Plan
 impl StructuralPartialEq for cad_kernel::About
 impl StructuralPartialEq for cad_kernel::Affine
 impl StructuralPartialEq for cad_kernel::BSpline
@@ -1038,6 +1037,7 @@ impl StructuralPartialEq for cad_kernel::Join
 impl StructuralPartialEq for cad_kernel::KernelError
 impl StructuralPartialEq for cad_kernel::Kind
 impl StructuralPartialEq for cad_kernel::Lump
+impl StructuralPartialEq for cad_kernel::Mode
 impl StructuralPartialEq for cad_kernel::Net
 impl StructuralPartialEq for cad_kernel::Op
 impl StructuralPartialEq for cad_kernel::Parametrization

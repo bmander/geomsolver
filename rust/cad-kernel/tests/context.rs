@@ -96,17 +96,21 @@ fn a_context_run_reaches_every_core_and_is_put_back() {
     assert!(!current().says(Say::Tube),"the context outlived a run that panicked");
 }
 
-/// **Counts are the context's** (`Counts`): an area read under one counts its integrand's reads
-/// there, its workers' too, and none under another; a clone counts with its original.
+/// **Counts are the context's** (`Counts`): a net's area read under one counts its integrand's reads
+/// there, its workers' too, and none under another; a clone counts with its original, and the area
+/// is the same bits counted or not.
 #[test]
 fn counts_are_the_contexts() {
-    let ball = cad_kernel::build::sphere([0.;3],[0.,0.,1.],1.).unwrap();
+    use crate::brep::cells;
+    let net = cells::net(cells::knots(-1.,1.,16,0.4),cells::knots(-1.,1.,12,0.3),|t,_,s,_| [t,s,0.],None);
+    let p = [[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,0.5]];
+    let b = cells::face(cells::surface(net),vec![(0..4).map(|i| (cells::line(p[i],p[(i+1)%4]),false,false)).collect()]);
     let (one,other) = (Context::new(),Context::new());
-    let area: f64 = one.run(|| ball.faces().iter().map(|f| cad_kernel::props::area(&ball,f)).sum());
-    assert!((area-4.*std::f64::consts::PI).abs() <= 1e-9,"{area}");
+    let area = one.run(|| cad_kernel::props::area(&b,&b.faces()[0]));
     assert!(one.counts().reads() > 0);
     assert_eq!(other.counts().reads(),0);
+    assert_eq!(area.to_bits(),cad_kernel::props::area(&b,&b.faces()[0]).to_bits(),"counted, the area is another");
     let before = one.counts().reads();
-    one.clone().run(|| cad_kernel::props::area(&ball,&ball.faces()[0]));
+    one.clone().run(|| cad_kernel::props::area(&b,&b.faces()[0]));
     assert!(one.counts().reads() > before,"a clone counts apart from its original");
 }

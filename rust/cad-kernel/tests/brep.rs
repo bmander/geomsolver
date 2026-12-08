@@ -3484,7 +3484,7 @@ fn a_faces_measures_are_cut_at_its_nets_knot_lines() {
 /// graded (`grade` of 0 uniform, toward 1 crowded at the middle), a net's poles from the polar forms
 /// of `1`, `t` and `t²` at each pole's knots (so a polynomial of degree 2 in each parameter is the
 /// net exactly), and a face of loops of curves in the parameters, each its own edge.
-mod cells {
+pub(crate) mod cells {
     use cad_kernel::geom::{Curve,Frame,Surface};
     use cad_kernel::nurbs::{BSpline,Net};
     use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};

@@ -14,7 +14,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   reads, set for the process (`Context::set_default`) or run under (`Context::run`, handed to every
   worker of the parallel map). Breaking: the kernel reads no environment — `SOLVENT_BREP_DEBUG`,
   `SOLVENT_PLAN` and the rest are read by the caller, `Context::from_vars(|k| std::env::var_os(k))`;
-  `plan::Mode` is `Context`'s `Plan`; `boolean::combined_so_far`, `props::reads` and the tube's and
+  `Mode::asked` reads the context; `boolean::combined_so_far`, `props::reads` and the tube's and
   ring's counters are `Counts`'. Breaking: `BSpline`, `Net` and `Blend` keep what is read once of
   them in themselves (`util::kept`), so each has a private field and is built by `of` (and changed
   by `with_knots`, `with_poles`, `with_weights`, `with_periodic`), as are `Turned`, `Slid` and
