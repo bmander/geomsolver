@@ -39,7 +39,7 @@ use super::boolean::{combined,combined_known,Known,Op};
 use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
 use super::affine::Affine;
 use super::geom::{flat,tolerance,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
-use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
+use super::topo::{nearest_on,reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
 use std::sync::Arc;
 use super::build::family::{family_solid,Spine};
 use super::canal;
@@ -92,8 +92,9 @@ pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
         By::Corner(_) => 3,
     });
     if join == Join::Round {
-        let tubed: Vec<EdgeId> = made.iter().filter_map(|m| match m.0 { By::Edge(e) => Some(e),_ => None }).collect();
-        made.retain(|m| !matches!(m.0,By::Face(f) if in_a_tube(b,f,&tubed,d)));
+        let tubed: BTreeSet<EdgeId> = made.iter().filter_map(|m| match m.0 { By::Edge(e) => Some(e),_ => None }).collect();
+        let reach = (2.*d*CLOSED*tolerance(b.size())).sqrt();
+        made.retain(|m| !matches!(m.0,By::Face(f) if in_a_tube(b,f,&tubed,reach)));
     }
     folded(b.clone(),made.into_iter().map(|(_,p)| p).collect(),Op::Union)
 }
@@ -109,38 +110,22 @@ pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
 /// to a segment is convex, so the face's greatest is on its boundary) and for a cylinder and a
 /// whole circle on it (the distance along the axis, linear over the face's domain); any other
 /// face is kept.
-fn in_a_tube(b: &Brep,fi: usize,tubed: &[EdgeId],d: f64) -> bool {
+fn in_a_tube(b: &Brep,fi: usize,tubed: &BTreeSet<EdgeId>,reach: f64) -> bool {
     let f = &b.faces()[fi];
-    let reach = (2.*d*CLOSED*tolerance(b.size())).sqrt();
-    let own: Vec<EdgeId> = f.loops.iter().flatten().map(|c| c.edge).collect();
-    let samples: Vec<V> = own.iter().flat_map(|&e| {
-        let e = &b[e];
-        let at = |k: usize| match &e.curve {
-            EdgeCurve::Curve(c) => Some(c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/16.)),
-            _ => None,
-        };
-        (0..=16).map(at).collect::<Vec<_>>()
-    }).collect::<Option<Vec<V>>>().unwrap_or_default();
-    if samples.is_empty() { return false }
-    own.iter().filter(|e| tubed.contains(e)).any(|&e| {
-        let e = &b[e];
-        let gap: Box<dyn Fn(V) -> f64> = match (&f.surface,&e.curve) {
-            (Surface::Plane(_),EdgeCurve::Curve(Curve::Line {p,d: u})) => {
-                let (p,u,t) = (*p,*u,e.t);
-                Box::new(move |q: V| distance(q,add(p,scale(u,dot(sub(q,p),u).clamp(t[0],t[1])))))
-            }
-            (Surface::Cylinder(..),EdgeCurve::Curve(Curve::Circle(fr,r))) if (e.t[1]-e.t[0]-TAU).abs() < 1e-9 => {
-                let (fr,r) = (*fr,*r);
-                Box::new(move |q: V| {
-                    let w = sub(q,fr.o);
-                    let z = dot(w,fr.z);
-                    ((norm(sub(w,scale(fr.z,z)))-r).powi(2)+z*z).sqrt()
-                })
-            }
-            _ => return false,
-        };
-        samples.iter().all(|&q| gap(q) <= reach)
-    })
+    let own = || f.loops.iter().flatten().map(|c| c.edge);
+    let read = |e: EdgeId| tubed.contains(&e) && match (&f.surface,&b[e].curve) {
+        (Surface::Plane(_),EdgeCurve::Curve(Curve::Line {..})) => true,
+        (Surface::Cylinder(..),EdgeCurve::Curve(Curve::Circle(..))) => (b[e].t[1]-b[e].t[0]-TAU).abs() < 1e-9,
+        _ => false,
+    };
+    if !own().any(read) { return false }
+    let mut samples = Vec::new();
+    for e in own() {
+        let EdgeCurve::Curve(c) = &b[e].curve else { return false };
+        let t = b[e].t;
+        samples.extend((0..=16).map(|k| c.point(t[0]+(t[1]-t[0])*k as f64/16.)));
+    }
+    own().filter(|&e| read(e)).any(|e| samples.iter().all(|&q| nearest_on(&b[e].curve,b[e].t,b[b[e].v[0]].p,q).1 <= reach))
 }
 
 /// The solid `b` shrunk by `d` (> 0): every point of it at least `d` inside it (`Join::Round`),
@@ -633,6 +618,7 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
 /// already made.
 fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSet<By>) -> Result<Vec<(By,Piece)>,KernelError> {
     let mut out = Vec::new();
+    let tol = tolerance(b.size());
     let mut tubed: BTreeSet<VertexId> = BTreeSet::new();
     for (ei,e) in b.edges().iter().enumerate() {
         let [(fa,ra),(fb,_)] = uses[ei][..] else { continue };
@@ -650,7 +636,7 @@ fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSe
         if crease.smooth() || !crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9 { continue }
         let (kept,open) = if faces[fa] { (fa,fb) } else { (fb,fa) };
         let what = format!("the rim of {} at {}, left open",face_name(b,kept),face_name(b,open));
-        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1])),tolerance(b.size())).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
+        let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1])),tol).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
         tubed.extend(e.v);
         out.push((By::Edge(e_id),(what,named(piece,""))));
     }
@@ -730,6 +716,7 @@ enum Of { Solid,Sheet }
 /// at each corner the points nearest which are nearest it, a ball or the corner's parallelepiped.
 fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,join: Join,of: Of) -> Result<Vec<(By,Piece)>,KernelError> {
     let mut out = Vec::new();
+    let tol = tolerance(b.size());
     // each vertex's creases: the tangent each leaves it by, whether it is joined, its faces
     let mut at: BTreeMap<VertexId,Vec<(V,bool,[usize;2])>> = BTreeMap::new();
     for (ei,e) in b.edges().iter().enumerate() {
@@ -755,7 +742,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             // a solid's points within `d` of the edge are all of the tube; where the tube cannot be
             // built (it would fold where the edge turns tighter than `d`), the sector its faces'
             // normals span, which is all of it a point nearest the edge stands in
-            Join::Round if of == Of::Solid => tube(c,e.t,d,Some(scale(add(crease.normals[0],crease.normals[1]),-side.sign())),tolerance(b.size())).or_else(|no| match no {
+            Join::Round if of == Of::Solid => tube(c,e.t,d,Some(scale(add(crease.normals[0],crease.normals[1]),-side.sign())),tol).or_else(|no| match no {
                 Tubeless::Folds(why) => sectors(b,[fa,fb],side,c,e.t,d,closed,true).map_err(|w| why.saying(|why| format!("{why}; nor its faces' sector: {}",w.msg))),
                 Tubeless::Not(why) => Err(why),
             }),
@@ -1609,7 +1596,7 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
             // radius to within a part in 10⁸ left a shaft about the axis a tolerance wide, or a
             // section a hair past it, "a revolution's profile crosses its axis")
             let c = [add(p0,scale(n,s[0])),add(p1,scale(n,s[0])),add(p1,scale(n,s[1])),add(p0,scale(n,s[1]))]
-                .map(|q| if rho(q).abs() <= CLOSED*tol { sub(q,scale(e,rho(q))) } else { q });
+                .map(|q| { let x = rho(q); if x.abs() <= CLOSED*tol { sub(q,scale(e,x)) } else { q } });
             if !c.iter().any(|&q| rho(q) < -tol) { return turned(vec![polygon(&c,tol)]).map(Some) }
             // past the axis the section stands on the far side of it: that part mirrored through
             // the axis, turned half a turn on, is the sweep's there, which a distance set's piece

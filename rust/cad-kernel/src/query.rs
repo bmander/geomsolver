@@ -2819,12 +2819,13 @@ impl<'a> Located<'a> {
         // block bored 2e-5 across refused, its bore's rim read off its wall); farther than a
         // quarter period round from it, the winding of the loops, which run along both its uses,
         // decides
-        let far_round = self.seams[fi].contains(&c.edge) && f.loops.iter().flatten().filter(|u| u.edge == c.edge).all(|u| {
+        let periods = f.surface.periods();
+        let far_round = || self.seams[fi].contains(&c.edge) && f.loops.iter().flatten().filter(|u| u.edge == c.edge).all(|u| {
             let q = u.pcurve.at(t,e,&f.surface,self.b.vertices());
-            let w = unwrap(uv,q,f.surface.periods());
-            f.surface.periods().iter().zip([0,1]).any(|(per,k)| per.is_some_and(|per| (w[k]-q[k]).abs() > per/4.))
+            let w = unwrap(uv,q,periods);
+            periods.iter().enumerate().any(|(k,per)| per.is_some_and(|per| (w[k]-q[k]).abs() > per/4.))
         });
-        if !pole && !far_round && d <= near && t > e.t[0] && t < e.t[1] {
+        if !pole && d <= near && t > e.t[0] && t < e.t[1] && !far_round() {
             // near one edge's interior: which side of it, in the face's parameters — the point
             // on the branch beside each use of the edge (a seam is used twice, once each side of
             // the face), inside if beside any use it is on the face's side

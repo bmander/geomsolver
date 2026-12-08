@@ -2004,9 +2004,8 @@ impl<'a> Arrangement<'a> {
                 // the pole round to the pole a hair off its degenerate edge left the torus's
                 // pieces open (the reach the tolerance's eight, where a vertex is taken onto a
                 // curve at all)
-                if closed && ts.len() == 1 {
-                    let at = self.pool.pts[ts[0].1 as usize];
-                    let [lo,hi] = domain.unwrap_or_else(|| [0.,c.period().unwrap_or(0.)]);
+                if let (Some([lo,hi]),[(_,v)]) = (domain.or(c.period().map(|p| [0.,p])),&ts[..]) {
+                    let at = self.pool.pts[*v as usize];
                     if (0..16).all(|k| distance(c.point(lo+(hi-lo)*k as f64/16.),at) <= ON_CURVE*self.tol) { continue }
                 }
                 let spans = spans(&c,domain,&mut ts,&mut self.pool);
