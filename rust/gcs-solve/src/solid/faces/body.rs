@@ -256,7 +256,7 @@ impl BodyFaces {
     pub fn reach(&self) -> (V, V) { (self.back(self.reach.0), self.back(self.reach.1)) }
 
     /// How near a face a point is read as on it (model units): the boundary's tolerance.
-    pub fn tolerance(&self) -> f64 { self.loc.tol / self.mm }
+    pub fn tolerance(&self) -> f64 { self.loc.tol.length() / self.mm }
 
     /// The signed distance from the boundary (model units, positive outside) and the face it is
     /// nearest.  The nearest point is a face's foot on its surface, where that lies on the face —
@@ -343,7 +343,8 @@ impl BodyFaces {
             return (f64::INFINITY, 0, q);
         }
         // how far each face's box is: no point of the face or its edges is nearer
-        let reach: Vec<f64> = (0..n).map(|fi| self.loc.face_gap(fi, q) - self.loc.tol).collect();
+        let tol = self.loc.tol.length();
+        let reach: Vec<f64> = (0..n).map(|fi| self.loc.face_gap(fi, q) - tol).collect();
         let foot = |fi: usize| {
             let f = &b.faces()[fi];
             let at = f.surface.point(f.surface.inverse(q));
@@ -588,7 +589,7 @@ impl BodyFaces {
     /// rather than drawn in closed form is a search to invert; read edge by edge, the cost of a
     /// query grew with the edges of the faces it reads, however far.  `None` where `es` is empty.
     fn nearest_of_edges(&self, es: &[u32], q: V) -> Option<(u32, (f64, f64))> {
-        let gap = |k: usize| self.loc.edge_gap(es[k], q) - self.loc.tol;
+        let gap = |k: usize| self.loc.edge_gap(es[k], q) - self.loc.tol.length();
         // (a point no box orders: every edge read, as the scan reads them)
         let boxed = q.iter().all(|x| x.is_finite());
         nearest_by_gap(es.len(), boxed.then_some(&gap), |k| self.loc.nearest(es[k], q))
@@ -608,7 +609,7 @@ impl BodyFaces {
     /// `nearest_patch`, with the nearest face's foot and its place (`patch_reading`).
     fn nearest_patch_read(&self, faces: &[usize], p: V) -> Option<(f64, usize, (V, Place))> {
         let q = self.q(p);
-        let gap = |k: usize| (self.loc.face_gap(faces[k], q) - self.loc.tol) / self.mm;
+        let gap = |k: usize| (self.loc.face_gap(faces[k], q) - self.loc.tol.length()) / self.mm;
         let boxed = q.iter().all(|x| x.is_finite());
         let read = |k: usize| {
             let (d, foot, place) = self.patch_reading(faces[k], p);
@@ -787,7 +788,7 @@ impl BodyFaces {
         let mut order: Vec<(f64, usize)> = (0..es.len()).map(|k| {
             // (a point no box orders: every edge read, as the scan reads them)
             let gap = if q.iter().all(|x| x.is_finite()) {
-                self.loc.edge_gap(es[k], q) - self.loc.tol
+                self.loc.edge_gap(es[k], q) - self.loc.tol.length()
             } else {
                 f64::NEG_INFINITY
             };
@@ -1221,7 +1222,7 @@ impl BodyFaces {
             let mut firsts: Vec<usize> = Vec::new();
             (0..b.faces().len()).map(|fi| {
                 let found = firsts.iter().copied()
-                    .find(|&g| crate::brep::fillet::one_surface(b, g, fi, self.loc.tol));
+                    .find(|&g| crate::brep::fillet::one_surface(b, g, fi, self.loc.tol.length()));
                 found.unwrap_or_else(|| { firsts.push(fi); fi })
             }).collect()
         })[fi]
