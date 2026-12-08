@@ -954,9 +954,7 @@ pub fn region_profile(
         Seg::Arc {c,r,a0,sweep} => ProfileEdge::Arc {frame:Frame::new(at(c),normal,seam),r,
             span:Some(if sweep > 0. { [a0,a0+sweep] } else { [a0+sweep,a0] })},
         // a conic's arc is the rational quadratic B-spline over the same three points, exactly
-        Seg::Conic {a,m,b,w} => ProfileEdge::Spline(std::sync::Arc::new(super::nurbs::BSpline {degree:2,
-            knots:vec![0.,0.,0.,1.,1.,1.],poles:vec![at(a),at(m),at(b)],
-            weights:(w != 1.).then(|| vec![1.,w,1.]),periodic:false})),
+        Seg::Conic {a,m,b,w} => ProfileEdge::Spline(std::sync::Arc::new(super::nurbs::BSpline::of(2,vec![0.,0.,0.,1.,1.,1.],vec![at(a),at(m),at(b)],(w != 1.).then(|| vec![1.,w,1.]),false))),
     }).collect()).collect();
     Profile {origin,normal,loops,names}
 }

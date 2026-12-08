@@ -162,7 +162,7 @@ impl Flat {
         let p = |q: V| [q[0]*s[0],q[1]*s[1],0.];
         Some(match self {
             Flat::Line {p:o,d} => Flat::Line {p:[o[0]*s[0],o[1]*s[1]],d:[d[0]*s[0],d[1]*s[1]]},
-            Flat::Curve(Curve::BSpline(b)) => Flat::Curve(Curve::BSpline(Arc::new(BSpline {poles:b.poles.iter().map(|&q| p(q)).collect(),..(**b).clone()}))),
+            Flat::Curve(Curve::BSpline(b)) => Flat::Curve(Curve::BSpline(Arc::new(((**b).clone()).with_poles(b.poles.iter().map(|&q| p(q)).collect())))),
             Flat::Curve(Curve::Circle(f,r)) if s[0] == s[1] => Flat::Curve(Curve::Circle(Frame {o:p(f.o),..*f},r*s[0])),
             Flat::Curve(Curve::Ellipse(f,a,b)) if s[0] == s[1] => Flat::Curve(Curve::Ellipse(Frame {o:p(f.o),..*f},a*s[0],b*s[0])),
             Flat::Curve(_) => return None,
@@ -290,7 +290,7 @@ pub(crate) fn restarted(c: &BSpline,t: f64,within: f64) -> Option<BSpline> {
         (None,None) => None,
         _ => return None,
     };
-    Some(BSpline {degree:p,knots,poles,weights,periodic:false})
+    Some(BSpline::of(p,knots,poles,weights,false))
 }
 
 /// A curve read the other way round, `C(−t)` (a B-spline's `C(a + b − t)`): a line's direction
@@ -313,7 +313,7 @@ enum Ends { Points([V;2]),Parameters([f64;2]) }
 /// over its own parameter, its ends the arc's and its middle pole where their tangents meet.
 fn parabolic(f: &Frame,focal: f64,[u0,u1]: [f64;2]) -> BSpline {
     let at = |a: f64,b: f64| f.at([focal*a,2.*focal*b,0.]);
-    BSpline {degree:2,knots:vec![u0,u0,u0,u1,u1,u1],poles:vec![at(u0*u0,u0),at(u0*u1,0.5*(u0+u1)),at(u1*u1,u1)],weights:None,periodic:false}
+    BSpline::of(2,vec![u0,u0,u0,u1,u1,u1],vec![at(u0*u0,u0),at(u0*u1,0.5*(u0+u1)),at(u1*u1,u1)],None,false)
 }
 
 /// **A hyperbola's arc `C + a cosh t x + b sinh t y` over `[t0, t1]`, exactly**: rational
@@ -334,7 +334,7 @@ fn hyperbolic(f: &Frame,a: f64,b: f64,[t0,t1]: [f64;2]) -> BSpline {
         weights.extend([h.cosh(),1.]);
         knots.extend(std::iter::repeat_n(end,if k+1 == n { 3 } else { 2 }));
     }
-    BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
+    BSpline::of(2,knots,poles,Some(weights),false)
 }
 
 /// The rational spline of a closed conic, its whole turn from the angle `from`.
@@ -810,7 +810,7 @@ impl<'f,'a> Geometry<'f,'a> {
             }).collect::<Result<Vec<Vec<f64>>,_>>()?),
             None => None,
         };
-        let net = Net {du,dv,uknots,vknots,poles,weights};
+        let net = Net::of(du,dv,uknots,vknots,poles,weights);
         net.check().map_err(|m| Refusal::malformed(r,m))?;
         // (its knots clamped over its domain where they are not, exactly)
         if crate::nurbs::clamped(&net.uknots,du) && crate::nurbs::clamped(&net.vknots,dv) { return Ok(net) }
@@ -833,7 +833,7 @@ impl<'f,'a> Geometry<'f,'a> {
         let flat = |p: V| sub(p,scale(z,dot(sub(p,o),z)));
         let square = |f: &Frame| norm(cross(f.z,z)) <= 1e-12;
         let curve = match swept.curve {
-            Curve::BSpline(b) => Curve::BSpline(Arc::new(BSpline {poles:b.poles.iter().map(|&p| flat(p)).collect(),..(*b).clone()})),
+            Curve::BSpline(b) => Curve::BSpline(Arc::new(((*b).clone()).with_poles(b.poles.iter().map(|&p| flat(p)).collect()))),
             Curve::Line {p,d} => {
                 let d = normalised(sub(d,scale(z,dot(d,z)))).ok_or_else(|| Refusal::malformed(r,"an extrusion of a line along itself"))?;
                 Curve::Line {p:flat(p),d}
@@ -1055,7 +1055,7 @@ impl Seat {
             Seat::Swept {f,curve,offset} => off(swept(f,curve,from,span)?,*offset),
             Seat::Throat {f,p,d} => {
                 let [t0,t1] = span;
-                let line = BSpline {degree:1,knots:vec![t0,t0,t1,t1],poles:vec![add(*p,scale(*d,t0)),add(*p,scale(*d,t1))],weights:None,periodic:false};
+                let line = BSpline::of(1,vec![t0,t0,t1,t1],vec![add(*p,scale(*d,t0)),add(*p,scale(*d,t1))],None,false);
                 off(turned(f,&Curve::BSpline(Arc::new(line)),turn,0.)?,0.)
             }
             Seat::Meridian {f,conic} => Surface::Revolution(*f,Arc::new(Curve::BSpline(Arc::new(conic.arc(span))))),
@@ -1199,7 +1199,7 @@ pub fn turned(f: &Frame,c: &Curve,turn: [f64;2],from: f64) -> Option<Net> {
     let (wu,wv) = (round.weights.clone()?,s.weights.clone().unwrap_or_else(|| vec![1.;s.poles.len()]));
     let poles = round.poles.iter().map(|q| s.poles.iter().map(|&p| { let l = f.local(p); f.at([l[0]*q[0]-l[1]*q[1],l[0]*q[1]+l[1]*q[0],l[2]]) }).collect()).collect();
     let weights = wu.iter().map(|a| wv.iter().map(|b| a*b).collect()).collect();
-    Some(Net {du:2,dv:s.degree,uknots:round.knots.clone(),vknots:s.knots.clone(),poles,weights:Some(weights)})
+    Some(Net::of(2,s.degree,round.knots.clone(),s.knots.clone(),poles,Some(weights)))
 }
 
 /// **A curve in the plane through `f.o` square to `f.z` swept along it over `[v0, v1]`** as the
@@ -1209,7 +1209,7 @@ fn swept(f: &Frame,c: &Curve,from: f64,[v0,v1]: [f64;2]) -> Option<Net> {
     let s = match c { Curve::BSpline(b) => (**b).clone(),c => conic_spline(c,from)? };
     let poles = s.poles.iter().map(|&p| vec![add(p,scale(f.z,v0)),add(p,scale(f.z,v1))]).collect();
     let weights = s.weights.as_ref().map(|w| w.iter().map(|&x| vec![x,x]).collect());
-    Some(Net {du:s.degree,dv:1,uknots:s.knots.clone(),vknots:vec![v0,v0,v1,v1],poles,weights})
+    Some(Net::of(s.degree,1,s.knots.clone(),vec![v0,v0,v1,v1],poles,weights))
 }
 
 /// **The ellipse a conic `o + a cos t x + b sin t y` of the frame `f` projects to along the unit

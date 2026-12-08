@@ -157,8 +157,7 @@ impl Pcurve {
             Pcurve::Inverse {a,b} => Pcurve::Inverse {a:neg(*a),b:neg(*b)},
             Pcurve::Curve(c) => Pcurve::Curve(std::sync::Arc::new(match &**c {
                 Curve::Line {p,d} => Curve::Line {p:neg3(*p),d:neg3(*d)},
-                Curve::BSpline(b) => Curve::BSpline(std::sync::Arc::new(super::geom::BSpline {
-                    poles:b.poles.iter().map(|&p| neg3(p)).collect(),..(**b).clone()})),
+                Curve::BSpline(b) => Curve::BSpline(std::sync::Arc::new(((**b).clone()).with_poles(b.poles.iter().map(|&p| neg3(p)).collect()))),
                 Curve::Circle(f,r) => Curve::Circle(frame(*f),*r),
                 Curve::Ellipse(f,a,b) => Curve::Ellipse(frame(*f),*a,*b),
                 other => other.clone(),
@@ -1478,7 +1477,7 @@ fn rerun(pc: &Curve,phi: &UvMap,[al,be]: [f64;2]) -> Curve {
     let (r0,r1) = (a1/al,b1-a1*be/al);
     if (r0-1.).abs() <= 1e-15 && r1.abs() <= 1e-15*(1.+be.abs()) { return c }
     match c {
-        Curve::BSpline(ref b) => Curve::BSpline(Arc::new(super::nurbs::BSpline {knots:b.knots.iter().map(|k| (k-r1)/r0).collect(),..(**b).clone()})),
+        Curve::BSpline(ref b) => Curve::BSpline(Arc::new(((**b).clone()).with_knots(b.knots.iter().map(|k| (k-r1)/r0).collect()))),
         // `m.map(m.of((r₀ t' + r₁ − β₀) / α₀))`
         Curve::Affine(ref m) => Curve::Affine(Arc::new(MappedCurve::new(m.map,m.of.clone(),[m.at[0]/r0,(m.at[1]-r1)/r0]))),
         other => Curve::Affine(Arc::new(MappedCurve::new(Affine::IDENTITY,other,[1./r0,-r1/r0]))),

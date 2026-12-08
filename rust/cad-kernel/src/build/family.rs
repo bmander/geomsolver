@@ -461,7 +461,7 @@ fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(FaceId,Face)> {
 /// blended with itself (`geom::Blend`); at `u = 0`, its rail.
 fn swept(sheet: &Arc<Sheet>,carry: Carry) -> Arc<Blend> {
     let (curve,t) = rim_curve(sheet,sheet.span()[0]);
-    Arc::new(Blend {a:curve.clone(),ta:t,b:curve,tb:t,carry,closed:sheet.closed})
+    Arc::new(Blend::of(curve.clone(),t,curve,t,carry,sheet.closed))
 }
 
 /// Face `fi` of `b`, whose surface is `sheet`, put on `surface` — or none where the sheet's points

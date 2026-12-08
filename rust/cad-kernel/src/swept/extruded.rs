@@ -576,8 +576,7 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
     }
     knots.push(u);
     let (net,error) = match along {
-        Along::Line => (Net {du:3,dv:1,uknots:knots,vknots:vec![extent[0],extent[0],extent[1],extent[1]],
-            poles:poles.iter().map(|&p| vec![lift(p,extent[0]),lift(p,extent[1])]).collect(),weights:None},error),
+        Along::Line => (Net::of(3,1,knots,vec![extent[0],extent[0],extent[1],extent[1]],poles.iter().map(|&p| vec![lift(p,extent[0]),lift(p,extent[1])]).collect(),None),error),
         // each pole of the section turned and raised by each of the helix's (#826): the net is the
         // section's curve carried by the helix's fit, which keeps a point within `reach` of the
         // axis within an eighth of the bar
@@ -591,7 +590,7 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
             }).collect()).collect();
             (say.stage)(&format!("`{name}`: the helix over {:.2} mm in {} poles of degree {}, within {carried:.2e} mm {reach:.2} mm \
                 out",extent[1]-extent[0],fit.poles.len(),fit.degree));
-            (Net {du:3,dv:fit.degree,uknots:knots,vknots:fit.knots,poles,weights:None},error+carried)
+            (Net::of(3,fit.degree,knots,fit.knots,poles,None),error+carried)
         }
     };
     let face = crate::build::sheet(net).at(Stage::Fit)?;

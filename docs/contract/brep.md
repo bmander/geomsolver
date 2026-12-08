@@ -39,7 +39,8 @@ far coarser than its operands' — two tori touching in the hypoid's tooth space
 times its area, ours rebuilt at tolerances ten times either way within 1e-9, `rebuilt`; a general
 surface OCCT builds for an analytic one of ours must lie on ours within its declared face
 tolerance); `tests/brep_census.rs` holds a census and `brep_body_debug`; `SOLVENT_BREP_DEBUG`
-narrates, `SOLVENT_BREP_TIME` times slow Boolean steps. OCCT's volume of a STEP it reads (~1e-5) is
+narrates, `SOLVENT_BREP_TIME` times slow Boolean steps (read by `solventc` and the FFI into the
+kernel's `Context`, which the kernel reads in place of its environment). OCCT's volume of a STEP it reads (~1e-5) is
 no gate on our accuracy. Rung 1 is done: every corpus solid with a recipe agrees with OCCT (volume
 1e-9, faces by kind) but for named refusals of self-touching designs (surfaces meeting under 1°,
 pinches).

@@ -41,37 +41,25 @@ const ON_SHEET: f64 = 1e-10;
 /// The diagonal of a box: the size of what it holds.
 pub(crate) fn diagonal(b: Box3) -> f64 { crate::util::space::distance(b.0,b.1) }
 
-/// **A size read once for what is behind an `Arc`** (`net_size`, `curve_size`, a blend's): kept by
-/// its address on each thread with the thing itself, so no other takes its place, as a section's
-/// samples are (`carried_samples`); emptied past `KEPT_SIZES`. A size is a function of the thing:
-/// kept or read again, the same.
-fn kept_size<T: 'static>(of: &Arc<T>,read: impl FnOnce(&T) -> f64) -> f64 {
-    const KEPT_SIZES: usize = 256;
-    type Kept = std::collections::BTreeMap<usize,(Arc<dyn std::any::Any>,f64)>;
-    thread_local! { static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) }; }
-    let key = Arc::as_ptr(of) as usize;
-    if let Some(size) = KEPT.with(|k| k.borrow().get(&key).map(|x| x.1)) { return size }
-    let size = read(of);
-    KEPT.with(|k| {
-        let mut kept = k.borrow_mut();
-        if kept.len() >= KEPT_SIZES { kept.clear() }
-        kept.insert(key,(of.clone(),size));
-    });
-    size
-}
-
-/// A B-spline sheet's own size: the diagonal of its poles' box, which holds it.
-fn net_size(net: &Arc<super::nurbs::Net>) -> f64 { kept_size(net,|n| diagonal(hull(n.poles.iter().flatten().copied()))) }
+/// A B-spline sheet's own size: the diagonal of its poles' box, which holds it — read once for the
+/// net and kept in it (`nurbs::NetKept`). A size is a function of the thing: kept or read again,
+/// the same.
+fn net_size(net: &super::nurbs::Net) -> f64 { *net.kept().size.get(|| diagonal(hull(net.poles.iter().flatten().copied()))) }
 
 /// The size of a curve a surface is swept or turned from, where its foot is refined from a hint
 /// (`Curve::refined`): its box over its own span — a spline's domain (its poles' box), the span of
 /// a curve read exactly in a frame. Nought for any other, none of whose feet is refined: nothing is
 /// near it, and its surface's foot is read whole.
-fn curve_size(c: &Arc<Curve>) -> f64 {
-    kept_size(c,|c| match c {
-        Curve::BSpline(b) => Some(b.domain()),
-        c => c.exact_span(),
-    }.map_or(0.,|span| diagonal(c.bounds(span))))
+/// A spline's is read once and kept in it (`nurbs::CurveKept`), a curve read exactly in a frame's
+/// as it is made and kept in it (its `size`).
+fn curve_size(c: &Curve) -> f64 {
+    match c {
+        Curve::BSpline(b) => *b.kept().size.get(|| diagonal(c.bounds(b.domain()))),
+        Curve::Turned(m) => m.size(),
+        Curve::Slid(m) => m.size(),
+        Curve::Trochoid(m) => m.size(),
+        _ => 0.,
+    }
 }
 
 /// An axis-aligned box: its least and its greatest corner.
@@ -387,28 +375,11 @@ impl Carry {
     }
 }
 
-thread_local! {
-    /// The feet each thread found last on B-spline curves, each with its curve (held, so that its
-    /// address is no other's) and the point asked: a trace asks a swept surface its distance and
-    /// then its gradient at one point, both through the foot, and a march asks again where it
-    /// landed. The answer found once, as it would be found again.
-    static HELD_CURVE_FEET: std::cell::RefCell<([Option<(Arc<BSpline>,V,f64)>;8],usize)> =
-        const { std::cell::RefCell::new(([const { None };8],0)) };
-}
-
-/// `b.nearest(p)`, held for the next to ask of the same curve and point.
+/// `b.nearest(p)`, held in the curve for the next to ask of the same point (`nurbs::CurveKept`): a
+/// trace asks a swept surface its distance and then its gradient at one point, both through the
+/// foot, and a march asks again where it landed. The answer found once, as it would be found again.
 fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
-    let same = |q: &V| (0..3).all(|k| q[k].to_bits() == p[k].to_bits());
-    let held = HELD_CURVE_FEET.with(|c| c.borrow().0.iter().flatten().find(|(c,q,_)| Arc::ptr_eq(c,b) && same(q))
-        .map(|e| e.2));
-    if let Some(t) = held { return t }
-    let t = BSpline::nearest_indexed(b,p);
-    HELD_CURVE_FEET.with(|c| {
-        let (slots,next) = &mut *c.borrow_mut();
-        slots[*next] = Some((b.clone(),p,t));
-        *next = (*next+1)%slots.len();
-    });
-    t
+    b.kept().feet.get(p.map(f64::to_bits),|| BSpline::nearest_indexed(b,p))
 }
 
 
@@ -417,7 +388,17 @@ fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
 /// edge at the same fraction `u` of its own parameter, `B` the image carried back to the start. A
 /// whole-circle pair runs round once, periodic in `u`.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Blend { pub a: Curve,pub ta: [f64;2],pub b: Curve,pub tb: [f64;2],pub carry: Carry,pub closed: bool }
+pub struct Blend {
+    pub a: Curve,pub ta: [f64;2],pub b: Curve,pub tb: [f64;2],pub carry: Carry,pub closed: bool,
+    /// What is read once of it (`BlendKept`), empty until asked: no part of what it is.
+    kept: BlendKept,
+}
+
+/// **What is read once of a swept section's patch and kept in it** (`util::kept`, #1082): its reach
+/// (`Blend::reach`, the size a foot is judged by), and a fitted section's points, eight a span over
+/// `ta` (`carried_samples`).
+#[derive(Clone,Debug,Default,PartialEq)]
+struct BlendKept { reach: crate::util::kept::Kept<f64>,samples: crate::util::kept::Kept<Vec<(f64,V)>> }
 
 /// A level circle screwed (`Blend::level_circle`): the screw's centre, unit axis, turn and rise over
 /// the patch's `v`, and the circle — its frame, square to the axis, and its radius.
@@ -634,6 +615,11 @@ impl Pipe {
 }
 
 impl Blend {
+    /// **A swept section's patch of its numbers**: the edge `a` over `ta`, its image `b` over `tb`
+    /// carried back to the start, the carry, and whether the pair runs round once.
+    pub fn of(a: Curve,ta: [f64;2],b: Curve,tb: [f64;2],carry: Carry,closed: bool) -> Blend {
+        Blend {a,ta,b,tb,carry,closed,kept:BlendKept::default()}
+    }
     /// Where, strictly inside its `u` from 0 to 1, either of its sections stops being smooth: each
     /// one's breaks (`Curve::breaks`) at its own fraction of `u`, in order, each once.
     pub(crate) fn breaks(&self) -> Vec<f64> {
@@ -810,7 +796,7 @@ impl Blend {
         // local least of the samples' gap a seed, the four least closed on (`roots::brent`), each
         // polished by Newton, and the nearest in space kept (a long section can come back near
         // itself in the invariants, its other stretch carried to another height)
-        let samples = carried_samples(spline,self.ta);
+        let samples = carried_samples(self,spline,self.ta);
         let gaps: Vec<f64> = samples.iter().map(|&(_,x)| gap(x)).collect();
         let n = gaps.len();
         let mut seeds: Vec<usize> = (0..n).filter(|&i| (i == 0 || gaps[i] <= gaps[i-1]) && (i+1 == n || gaps[i] <= gaps[i+1])).collect();
@@ -1018,7 +1004,7 @@ impl Blend {
         uv
     }
     pub(crate) fn moved(&self,m: &Rigid) -> Blend {
-        Blend {a:self.a.moved(m),b:self.b.moved(m),carry:self.carry.moved(m),..self.clone()}
+        { let b_ = self.clone(); Blend::of(self.a.moved(m),b_.ta,self.b.moved(m),b_.tb,self.carry.moved(m),b_.closed) }
     }
     /// The length over which the patch turns appreciably: its edges' and, carried round an
     /// axis, the least distance of its sections from it.
@@ -1180,7 +1166,7 @@ fn offset_at_pole(n: &super::nurbs::Net,d: f64,[u,v]: Uv,[x,xu,xv,xuv]: [V;4]) -
 
 /// A sheet's net carried by `m`, its poles moved.
 fn net_moved(n: &super::nurbs::Net,m: &Rigid) -> super::nurbs::Net {
-    super::nurbs::Net {poles:n.poles.iter().map(|row| row.iter().map(|&p| m.point(p)).collect()).collect(),..n.clone()}
+    (n.clone()).with_poles(n.poles.iter().map(|row| row.iter().map(|&p| m.point(p)).collect()).collect())
 }
 
 /// The middle of a sheet's domain.
@@ -1814,7 +1800,7 @@ impl Surface {
             // a swept section's patch likewise
             Surface::Blend(_,b) => {
                 let uv = b.newton(p,hint);
-                if crate::util::space::distance(b.d1(uv).0,p) <= ON_PATCH*kept_size(b,Blend::reach) { uv } else { b.inverse(p) }
+                if crate::util::space::distance(b.d1(uv).0,p) <= ON_PATCH**b.kept.reach.get(|| b.reach()) { uv } else { b.inverse(p) }
             }
             // a curve swept or turned likewise — a spline, a turned contact's meridian, a slid
             // torus's contour — its foot refined from the hint's (#780 C3: read afresh, a meridian's
@@ -2078,9 +2064,7 @@ impl Surface {
     fn swept_net(&self) -> Option<super::nurbs::Net> {
         let (Surface::Extrusion(f,_),Some(b)) = (self,self.swept_spline()) else { return None };
         let reach = diagonal(hull(b.poles.iter().copied())).max(f64::MIN_POSITIVE);
-        let net = super::nurbs::Net {du:b.degree,dv:1,uknots:b.knots.clone(),vknots:vec![-reach,-reach,reach,reach],
-            poles:b.poles.iter().map(|&p| vec![add(p,scale(f.z,-reach)),add(p,scale(f.z,reach))]).collect(),
-            weights:b.weights.as_ref().map(|w| w.iter().map(|&w| vec![w,w]).collect())};
+        let net = super::nurbs::Net::of(b.degree,1,b.knots.clone(),vec![-reach,-reach,reach,reach],b.poles.iter().map(|&p| vec![add(p,scale(f.z,-reach)),add(p,scale(f.z,reach))]).collect(),b.weights.as_ref().map(|w| w.iter().map(|&w| vec![w,w]).collect()));
         net.check().ok().map(|_| net)
     }
     /// `offset` where only a surface will do (a leg's meeting, a ball's spine against a wall),
@@ -3177,7 +3161,7 @@ impl Curve {
             Curve::Ellipse(f,a,b) => Curve::Ellipse(f.moved(m),a,b),
             Curve::Traced(ref c) => Curve::Traced(std::sync::Arc::new(Traced::carried(c.a.moved(m),c.b.moved(m),
                 c.pts.iter().map(|&p| m.point(p)).collect(),c))),
-            Curve::BSpline(ref b) => Curve::BSpline(Arc::new(BSpline {poles:b.poles.iter().map(|&p| m.point(p)).collect(),..(**b).clone()})),
+            Curve::BSpline(ref b) => Curve::BSpline(Arc::new(((**b).clone()).with_poles(b.poles.iter().map(|&p| m.point(p)).collect()))),
             Curve::Iso(ref b,u) => Curve::Iso(Arc::new(b.moved(m)),u),
             Curve::SheetCut(ref c) => Curve::SheetCut(Arc::new(c.moved(m))),
             Curve::Rail(ref w,u) => Curve::Rail(Arc::new(w.moved(m)),u),
@@ -3216,29 +3200,19 @@ impl Curve {
 }
 
 
-/// **A fitted section's points, eight a span over `ta`, read once** (`Blend::carried_uv`): kept by
-/// the spline's address on each thread, as a warm start is (`util::warm`), with the spline kept so no
-/// other takes its place; emptied past `KEPT_SECTIONS`. A section's samples are a function of the
-/// section: kept or read again, the same.
-fn carried_samples(spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> Arc<Vec<(f64,V)>> {
-    const KEPT_SECTIONS: usize = 64;
-    type Kept = std::collections::BTreeMap<(usize,[u64;2]),(Arc<super::nurbs::BSpline>,Arc<Vec<(f64,V)>>)>;
-    thread_local! { static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) }; }
-    let key = (Arc::as_ptr(spline) as usize,[ta[0].to_bits(),ta[1].to_bits()]);
-    if let Some(s) = KEPT.with(|k| k.borrow().get(&key).map(|(_,s)| s.clone())) { return s }
-    let curve = Curve::BSpline(spline.clone());
-    let mut ts = vec![ta[0]];
-    for b in curve.breaks(ta).into_iter().chain(std::iter::once(ta[1])) {
-        let a = *ts.last().unwrap();
-        for k in 1..=8 { ts.push(a+(b-a)*k as f64/8.) }
-    }
-    let samples = Arc::new(ts.into_iter().map(|t| (t,curve.point(t))).collect::<Vec<_>>());
-    KEPT.with(|k| {
-        let mut kept = k.borrow_mut();
-        if kept.len() >= KEPT_SECTIONS { kept.clear() }
-        kept.insert(key,(spline.clone(),samples.clone()));
-    });
-    samples
+/// **A fitted section's points, eight a span over `ta`, read once** (`Blend::carried_uv`): kept in
+/// the patch whose section `spline` is, over its `ta` (`BlendKept`). A section's samples are a
+/// function of the section: kept or read again, the same.
+fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> &'b [(f64,V)] {
+    blend.kept.samples.get(|| {
+        let curve = Curve::BSpline(spline.clone());
+        let mut ts = vec![ta[0]];
+        for b in curve.breaks(ta).into_iter().chain(std::iter::once(ta[1])) {
+            let a = *ts.last().unwrap();
+            for k in 1..=8 { ts.push(a+(b-a)*k as f64/8.) }
+        }
+        ts.into_iter().map(|t| (t,curve.point(t))).collect()
+    })
 }
 
 /// `S_uu`, `S_uv`, `S_vv` at `uv`, on the side of a joint `uv` lies (a spline sheet's knot line,

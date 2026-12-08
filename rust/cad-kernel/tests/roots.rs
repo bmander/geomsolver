@@ -185,8 +185,7 @@ fn a_crossing_on_the_face_two_halves_share_is_found_once() {
     use cad_kernel::query::{curve_surface,Meets};
     let saddle = |x: f64,y: f64| 10.+x*y/8.;
     let l = vec![0.,0.,1.,1.];
-    let wall = Net {du:1,dv:1,uknots:l.clone(),vknots:l,
-        poles:vec![vec![[-10.,10.,-5.],[10.,10.,-5.]],vec![[-10.,10.,saddle(-10.,10.)],[10.,10.,saddle(10.,10.)]]],weights:None};
+    let wall = Net::of(1,1,l.clone(),l,vec![vec![[-10.,10.,-5.],[10.,10.,-5.]],vec![[-10.,10.,saddle(-10.,10.)],[10.,10.,saddle(10.,10.)]]],None);
     let wall = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(wall));
     let (mut failed,mut read) = (Vec::new(),0);
     for p in [[3.,3.,0.],[-9.,-9.,-1.],[0.,0.,5.],[-4.,2.,8.],[6.,-7.,-3.]] {
@@ -225,8 +224,7 @@ fn a_crossing_beside_a_sheets_kink_is_read_on_the_sheet() {
     // x from 0 to 4 over u in [0, 0.7], on to 5 over [0.7, 2], each piece in step with u (its poles
     // evenly along it); y = 2v − 1; in the plane z = 0
     let xs = [0.,4./3.,8./3.,4.,13./3.,14./3.,5.];
-    let net = Net {du:3,dv:1,uknots:vec![0.,0.,0.,0.,0.7,0.7,0.7,2.,2.,2.,2.],vknots:vec![0.,0.,1.,1.],
-        poles:xs.iter().map(|&x| vec![[x,-1.,0.],[x,1.,0.]]).collect(),weights:None};
+    let net = Net::of(3,1,vec![0.,0.,0.,0.,0.7,0.7,0.7,2.,2.,2.,2.],vec![0.,0.,1.,1.],xs.iter().map(|&x| vec![[x,-1.,0.],[x,1.,0.]]).collect(),None);
     net.check().unwrap();
     assert_eq!(net.kinks(0),vec![0.7]);
     assert!(net.kinks(1).is_empty());

@@ -69,7 +69,7 @@ fn rblend(r: &mut Read,j: &Json) -> Result<Blend,KernelError> {
         _ => Carry::Screw {center:rv3(field(c,"center")?),axis:rv3(field(c,"axis")?),angle:num(c,"angle")?,advance:num(c,"advance")?},
     };
     let two = |k: &str| -> Result<[f64;2],KernelError> { let r = rreals(field(j,k)?); Ok([r[0],r[1]]) };
-    Ok(Blend {a:rcurve(r,field(j,"a")?)?,ta:two("ta")?,b:rcurve(r,field(j,"b")?)?,tb:two("tb")?,carry,closed:field(j,"closed")?.as_bool()})
+    Ok(Blend::of(rcurve(r,field(j,"a")?)?,two("ta")?,rcurve(r,field(j,"b")?)?,two("tb")?,carry,field(j,"closed")?.as_bool()))
 }
 
 /// **A face family's wall by its numbers** (#942 F5): its run (a spline's degree, knots and
@@ -209,12 +209,12 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
                 _ => (Source::Crossing(Crossing::new(rv3(field(j,"c")?),rv3(field(j,"e1")?),rv3(field(j,"e2")?),rv3(field(j,"a")?),num(j,"r")?)
                     .ok_or_else(unread)?),true),
             };
-            Curve::Turned(Arc::new(Turned {frame,source,span,posed}))
+            Curve::Turned(Arc::new(Turned::of(frame,source,span,posed)))
         }
         "slid" => { let span = rreals(field(j,"span")?);
             let contact = crate::slid::Contact {big:num(j,"big")?,small:num(j,"small")?,d:rv3(field(j,"d")?),side:num(j,"side")?};
             let contour = field(j,"contour")?.as_bool();
-            Curve::Slid(Arc::new(crate::slid::Slid {frame:rframe(field(j,"frame")?)?,contact,span:[span[0],span[1]],contour})) }
+            Curve::Slid(Arc::new(crate::slid::Slid::of(rframe(field(j,"frame")?)?,contact,[span[0],span[1]],contour))) }
         "rail" => Curve::Rail(rshared(r,field(j,"sheet")?)?,num(j,"u")?),
         "rim" => Curve::Rim(rshared(r,field(j,"sheet")?)?,num(j,"s")?),
         "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(r,field(j,"a")?)?,rsurface(r,field(j,"b")?)?,
@@ -265,8 +265,7 @@ fn rsurface(r: &mut Read,j: &Json) -> Result<Surface,KernelError> {
         "bspline" => {
             let poles: Vec<Vec<V>> = field(j,"poles")?.arr().iter().map(|r| r.arr().iter().map(rv3).collect()).collect();
             let weights = j.get("weights").map(|w| w.arr().iter().map(rreals).collect());
-            let net = Net {du:field(j,"du")?.as_i64() as usize,dv:field(j,"dv")?.as_i64() as usize,uknots:rreals(field(j,"uknots")?),
-                vknots:rreals(field(j,"vknots")?),poles,weights};
+            let net = Net::of(field(j,"du")?.as_i64() as usize,field(j,"dv")?.as_i64() as usize,rreals(field(j,"uknots")?),rreals(field(j,"vknots")?),poles,weights);
             net.check()?;
             Surface::BSpline(f,Arc::new(net))
         }

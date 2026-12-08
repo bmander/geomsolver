@@ -105,6 +105,12 @@ stale file costs balance, never coverage.
 
 ## Building a sweep: the inner loop (#777)
 
+The kernel reads no environment (#1082): `solventc`, the FFI and the kernel's examples read the
+`SOLVENT_*` variables below into a `cad_kernel::Context` and set it for the process.  A test asks
+for them by running what it builds under one,
+`cad_kernel::Context::from_vars(|k| std::env::var_os(k)).run(|| …)`, or under a context it makes
+(`Context::new().saying(Say::Trim).dumping_to(dir)`).
+
 A failing closed sweep is diagnosed fastest as the smallest Boolean of its candidates, not as the
 sweep: a one-second arrangement finds what minutes a sweep did not
 (`swept_closed::two_tori_touching_and_a_plane_on_both_hold_every_piece`). So **a sweep failure is

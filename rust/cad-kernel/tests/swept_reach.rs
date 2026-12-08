@@ -61,7 +61,7 @@ fn a_bar_screwed_through_a_rod_is_cut_within_the_rods_reach() {
 fn a_cylinder_about_the_screw_meets_a_carried_section_in_its_paths() {
     let curve = Curve::BSpline(Arc::new(section(0)));
     let carry = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:3.*std::f64::consts::PI,advance:9.};
-    let sheet = Blend {a:curve.clone(),ta:[3.,10.],b:curve.clone(),tb:[3.,10.],carry,closed:true};
+    let sheet = Blend::of(curve.clone(),[3.,10.],curve.clone(),[3.,10.],carry,true);
     let sheet = Surface::Blend(Frame::about([0.;3],[0.,0.,1.]),Arc::new(sheet));
     for r in [4.,5.,7.25,11.] {
         let cylinder = Surface::Cylinder(Frame::about([0.;3],[0.,0.,1.]),r);

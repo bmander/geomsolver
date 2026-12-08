@@ -21,6 +21,41 @@ pub struct BSpline {
     /// (`BSpline::looped`), clamped over its domain, its parameter taken modulo the domain's width,
     /// so it runs on round past its seam as a circle does (`Curve::period`).
     pub periodic: bool,
+    /// What is read once of it (`CurveKept`), empty until asked: no part of what it is.
+    kept: CurveKept,
+}
+
+/// **What is read once of a curve and kept in it** (`util::kept`, #1082): its spans' index
+/// (`SpanIndex`), their whole Bézier forms (`enclose`), its size, and the feet last found on it.
+#[derive(Clone,Debug,Default,PartialEq)]
+pub(crate) struct CurveKept {
+    index: crate::util::kept::Kept<SpanIndex>,
+    pub(crate) forms: crate::util::kept::Kept<crate::enclose::SpanForms>,
+    pub(crate) size: crate::util::kept::Kept<f64>,
+    /// The last few feet found, by the point's bits (`geom`'s `nearest_held`).
+    pub(crate) feet: crate::util::kept::Held<[u64;3],f64,8>,
+}
+
+impl BSpline {
+    /// **A B-spline curve of its numbers**, unchecked (`BSpline::new` is checked, and polynomial):
+    /// its degree, knots, poles, weights where it is rational, and whether it is read round its
+    /// domain.
+    pub fn of(degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Option<Vec<f64>>,periodic: bool) -> BSpline {
+        BSpline {degree,knots,poles,weights,periodic,kept:CurveKept::default()}
+    }
+    /// `self`, its knots `knots`.
+    pub fn with_knots(self,knots: Vec<f64>) -> BSpline { BSpline::of(self.degree,knots,self.poles,self.weights,self.periodic) }
+    /// `self`, its poles `poles`.
+    pub fn with_poles(self,poles: Vec<V>) -> BSpline { BSpline::of(self.degree,self.knots,poles,self.weights,self.periodic) }
+    /// `self`, its weights `weights`.
+    pub fn with_weights(self,weights: Option<Vec<f64>>) -> BSpline { BSpline::of(self.degree,self.knots,self.poles,weights,self.periodic) }
+    /// `self`, read round its domain or not.
+    pub fn with_periodic(self,periodic: bool) -> BSpline { BSpline::of(self.degree,self.knots,self.poles,self.weights,periodic) }
+    /// What is read once of it.
+    pub(crate) fn kept(&self) -> &CurveKept { &self.kept }
+    /// **What was read of it forgotten**: what a change in place of its numbers calls, so nothing
+    /// read of it before is read of it after (`util::kept`).
+    pub fn forget(&mut self) { self.kept = CurveKept::default() }
 }
 
 /// Whether knots of degree `d` are clamped: their first `d + 1` one, and their last.
@@ -70,14 +105,14 @@ impl BSpline {
             || knots.windows(2).any(|w| !(w[1] >= w[0])) || !(knots[degree] < knots[poles.len()]) {
             return Err(KernelError::failed(format!("a B-spline needs a degree from 1 to {MAX_DEGREE}, more poles than its degree and non-decreasing knots, one more than both")))
         }
-        Ok(BSpline {degree,knots,poles,weights:None,periodic:false})
+        Ok(BSpline::of(degree,knots,poles,None,false))
     }
     /// A rational curve from its parts, refused as `new` refuses and unless each pole has a finite
     /// positive weight.
     pub fn rational(degree: usize,knots: Vec<f64>,poles: Vec<V>,weights: Vec<f64>) -> Result<BSpline,KernelError> {
         let s = BSpline::new(degree,knots,poles)?;
         if !weighs(&weights,s.poles.len()) { return Err(KernelError::failed("a rational B-spline needs a finite positive weight for each pole")) }
-        Ok(BSpline {weights:Some(weights),..s})
+        Ok(s.with_weights(Some(weights)))
     }
     pub fn is_rational(&self) -> bool { self.weights.is_some() }
     /// **Whether it closes on itself smoothly**: its ends one point, to a billionth of its poles'
@@ -96,7 +131,7 @@ impl BSpline {
     /// ends meet at a corner has a vertex there.
     pub fn looped(&self) -> Option<BSpline> {
         if !self.closes() { return None }
-        let mut round = BSpline {periodic:true,..self.segment(self.domain())};
+        let mut round = (self.segment(self.domain())).with_periodic(true);
         let first = round.poles[0];
         *round.poles.last_mut().expect("poles") = first;
         Some(round)
@@ -149,7 +184,7 @@ impl BSpline {
                 ws.extend(w1[1..].iter().map(|&x| f*x));
             }
         }
-        BSpline {degree:d,knots,poles,weights,periodic:false}
+        BSpline::of(d,knots,poles,weights,false)
     }
     /// Bounds on `|C′|` and `|C″|` over the whole domain (`derivative_bounds`); none for a rational
     /// curve.
@@ -177,7 +212,7 @@ impl BSpline {
         if !(t > lo && t < hi) { return self.clone() }
         let (mut knots,mut h) = (self.knots.clone(),self.lifted());
         insert(&mut knots,&mut h,self.degree,t);
-        BSpline {periodic:self.periodic,..self.dropped(knots,h)}
+        (self.dropped(knots,h)).with_periodic(self.periodic)
     }
     /// The curve over `[a, b]` (within its domain, or a periodic curve's anywhere, `unrolled`)
     /// alone, exactly (`segment`): the same points at the same parameters, clamped there; a
@@ -198,7 +233,7 @@ impl BSpline {
     fn dropped(&self,knots: Vec<f64>,h: Vec<Vec<[f64;4]>>) -> BSpline {
         let poles = h.iter().map(|r| [r[0][0]/r[0][3],r[0][1]/r[0][3],r[0][2]/r[0][3]]).collect();
         let weights = self.weights.is_some().then(|| h.iter().map(|r| r[0][3]).collect());
-        BSpline {degree:self.degree,knots,poles,weights,periodic:false}
+        BSpline::of(self.degree,knots,poles,weights,false)
     }
     /// The distinct knots strictly inside `[a, b]`, where the curve's third derivative may jump: a
     /// periodic curve's, its seam among them, round every turn the stretch reaches.
@@ -603,7 +638,7 @@ pub fn interpolate(pts: &[V],t: &[f64],degree: usize) -> Option<BSpline> {
     let m = pts.len();
     let degree = degree.min(m.checked_sub(1)?);
     if degree == 0 || t.len() != m || t.windows(2).any(|w| !(w[1] > w[0])) { return None }
-    collocated(BSpline {degree,knots:averaged(t,degree),poles:vec![[0.;3];m],weights:None,periodic:false},pts,t)
+    collocated(BSpline::of(degree,averaged(t,degree),vec![[0.;3];m],None,false),pts,t)
 }
 
 /// The B-spline of `degree` on the clamped `knots` through `f` at their Greville abscissae,
@@ -621,7 +656,7 @@ pub(crate) fn interpolate_on(f: &dyn Fn(f64) -> V,degree: usize,knots: Vec<f64>)
     let m = knots.len()-degree-1;
     let t: Vec<f64> = (0..m).map(|i| greville(&knots,degree,i)).collect();
     let pts: Vec<V> = t.iter().map(|&t| f(t)).collect();
-    collocated(BSpline {degree,knots,poles:vec![[0.;3];m],weights:None,periodic:false},&pts,&t)
+    collocated(BSpline::of(degree,knots,vec![[0.;3];m],None,false),&pts,&t)
 }
 
 /// The Greville abscissa of pole `i` of a B-spline of `degree` on `knots`: the mean of the
@@ -633,7 +668,7 @@ pub(crate) fn greville(knots: &[f64],degree: usize,i: usize) -> f64 { knots[i+1.
 /// collocation solve per coordinate, in its band where it is long.
 fn collocated(s: BSpline,pts: &[V],t: &[f64]) -> Option<BSpline> {
     let (m,degree) = (pts.len(),s.degree);
-    if m > BANDED { if let Some(poles) = banded(&s,pts,t) { return Some(BSpline {poles,..s}) } }
+    if m > BANDED { if let Some(poles) = banded(&s,pts,t) { return Some(s.with_poles(poles)) } }
     // the collocation matrix: each parameter's basis functions, in the columns of its span
     let mut n = vec![0.;m*m];
     for (k,&tk) in t.iter().enumerate() {
@@ -649,7 +684,7 @@ fn collocated(s: BSpline,pts: &[V],t: &[f64]) -> Option<BSpline> {
         crate::util::linalg::lu_apply(m,&n,&piv,&mut x);
         for k in 0..m { poles[k][c] = x[k]; }
     }
-    poles.iter().flatten().all(|v| v.is_finite()).then(|| BSpline {poles,..s})
+    poles.iter().flatten().all(|v| v.is_finite()).then(|| s.with_poles(poles))
 }
 
 /// The arc of radius `r` about `f.o` in its `xy` plane from angle `a0` to `a1` (counter-clockwise
@@ -669,14 +704,15 @@ pub fn arc(f: &Frame,r: f64,[a0,a1]: [f64;2]) -> BSpline {
         weights.extend([w,1.]);
         knots.extend(std::iter::repeat_n(end,if k+1 == n { 3 } else { 2 }));
     }
-    BSpline {degree:2,knots,poles,weights:Some(weights),periodic:false}
+    BSpline::of(2,knots,poles,Some(weights),false)
 }
 
 /// An ellipse's rational arc over the angles `span`: the unit circle's (`arc`) stretched by its
 /// semi-axes `a` and `b` and placed in its frame `g`.
 pub fn ellipse_arc(g: &Frame,a: f64,b: f64,span: [f64;2]) -> BSpline {
     let unit = arc(&Frame::WORLD,1.,span);
-    BSpline {poles:unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect(),..unit}
+    let poles = unit.poles.iter().map(|p| g.at([a*p[0],b*p[1],0.])).collect();
+    unit.with_poles(poles)
 }
 
 /// The turn `arc` makes over `[a0, a1]` (at most a whole one), its spans (a quarter turn each or
@@ -847,7 +883,39 @@ fn extend<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,high: bo
 /// A tensor-product B-spline surface: `poles[i][j]` the pole at `u` index `i` and `v` index `j`, and
 /// for a rational one `weights[i][j]` its weight.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Net { pub du: usize,pub dv: usize,pub uknots: Vec<f64>,pub vknots: Vec<f64>,pub poles: Vec<Vec<V>>,pub weights: Option<Vec<Vec<f64>>> }
+pub struct Net {
+    pub du: usize,pub dv: usize,pub uknots: Vec<f64>,pub vknots: Vec<f64>,pub poles: Vec<Vec<V>>,pub weights: Option<Vec<Vec<f64>>>,
+    /// What is read once of it (`NetKept`), empty until asked: no part of what it is.
+    kept: NetKept,
+}
+
+/// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
+/// (`NetIndex`), the tree of its poles, and its size.
+#[derive(Clone,Debug,Default,PartialEq)]
+pub(crate) struct NetKept {
+    index: crate::util::kept::Kept<NetIndex>,
+    poles: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
+    pub(crate) size: crate::util::kept::Kept<f64>,
+}
+
+impl Net {
+    /// **A B-spline sheet of its numbers**, unchecked (`Net::check`): its degrees along `u` and
+    /// `v`, its knots each way, its grid of poles, and their weights where it is rational.
+    pub fn of(du: usize,dv: usize,uknots: Vec<f64>,vknots: Vec<f64>,poles: Vec<Vec<V>>,weights: Option<Vec<Vec<f64>>>) -> Net {
+        Net {du,dv,uknots,vknots,poles,weights,kept:NetKept::default()}
+    }
+    /// `self`, its knots along `u` and `v` `uknots` and `vknots`.
+    pub fn with_knots(self,uknots: Vec<f64>,vknots: Vec<f64>) -> Net { Net::of(self.du,self.dv,uknots,vknots,self.poles,self.weights) }
+    /// `self`, its poles `poles`.
+    pub fn with_poles(self,poles: Vec<Vec<V>>) -> Net { Net::of(self.du,self.dv,self.uknots,self.vknots,poles,self.weights) }
+    /// `self`, its weights `weights`.
+    pub fn with_weights(self,weights: Option<Vec<Vec<f64>>>) -> Net { Net::of(self.du,self.dv,self.uknots,self.vknots,self.poles,weights) }
+    /// What is read once of it.
+    pub(crate) fn kept(&self) -> &NetKept { &self.kept }
+    /// **What was read of it forgotten**: what a change in place of its numbers calls, so nothing
+    /// read of it before is read of it after (`util::kept`).
+    pub fn forget(&mut self) { self.kept = NetKept::default() }
+}
 
 /// One way of a net's basis at a parameter (`Net::basis`): the span holding it, and the basis
 /// functions (`n[0]`) and their rates (`n[1]`) there, the first `degree + 1` of each.
@@ -969,13 +1037,12 @@ impl Net {
     /// The curve along `u` through the `j`th column of poles: the iso line at the `v` that column
     /// stands for where it is an end of a clamped net.
     pub fn column(&self,j: usize) -> BSpline {
-        BSpline {degree:self.du,knots:self.uknots.clone(),poles:self.poles.iter().map(|row| row[j]).collect(),
-            weights:self.weights.as_ref().map(|w| w.iter().map(|row| row[j]).collect()),periodic:false}
+        BSpline::of(self.du,self.uknots.clone(),self.poles.iter().map(|row| row[j]).collect(),self.weights.as_ref().map(|w| w.iter().map(|row| row[j]).collect()),false)
     }
     /// The curve along `v` through the `i`th row of poles: the iso line at the `u` that row stands
     /// for where it is an end of a clamped net.
     pub fn row(&self,i: usize) -> BSpline {
-        BSpline {degree:self.dv,knots:self.vknots.clone(),poles:self.poles[i].clone(),weights:self.weights.as_ref().map(|w| w[i].clone()),periodic:false}
+        BSpline::of(self.dv,self.vknots.clone(),self.poles[i].clone(),self.weights.as_ref().map(|w| w[i].clone()),false)
     }
     /// `S`, `S_u`, `S_v`, `S_uu`, `S_uv`, `S_vv` at `(u, v)`, clamped into the domain.
     pub fn d2(&self,u: f64,v: f64) -> [V;6] {
@@ -1064,7 +1131,7 @@ impl Net {
         uknots.extend(next.uknots[du+1..].iter().map(|&k| k+shift));
         let mut poles = self.poles.clone();
         poles.extend(next.poles[1..].iter().cloned());
-        let net = Net {du,dv:self.dv,uknots,vknots:self.vknots.clone(),poles,weights};
+        let net = Net::of(du,self.dv,uknots,self.vknots.clone(),poles,weights);
         net.check().ok()?;
         Some(net)
     }
@@ -1082,14 +1149,14 @@ impl Net {
             let h: Vec<Vec<[f64;4]>> = (0..cols[0].len()).map(|i| cols.iter().map(|c| c[i]).collect()).collect();
             let poles = h.iter().map(|r| r.iter().map(|q| [q[0]/q[3],q[1]/q[3],q[2]/q[3]]).collect()).collect();
             let weights = h.iter().map(|r| r.iter().map(|q| q[3]).collect()).collect();
-            return Net {du:self.du,dv:self.dv,uknots,vknots,poles,weights:Some(weights)}
+            return Net::of(self.du,self.dv,uknots,vknots,poles,Some(weights))
         }
         let (uknots,rows) = segment(&self.uknots,&self.poles,self.du,u0,u1);
         // along v: each row's points as poles of their own
         let cols: Vec<Vec<V>> = (0..rows[0].len()).map(|j| rows.iter().map(|r| r[j]).collect()).collect();
         let (vknots,cols) = segment(&self.vknots,&cols,self.dv,v0,v1);
         let poles = (0..cols[0].len()).map(|i| cols.iter().map(|c| c[i]).collect()).collect();
-        Net {du:self.du,dv:self.dv,uknots,vknots,poles,weights:None}
+        Net::of(self.du,self.dv,uknots,vknots,poles,None)
     }
     /// The surface carried on past its domain by its own polynomials (`extend`): `by` along `u` (`k`
     /// 0) or `v` (`k` 1), past the end (`high`) or before the start. The same surface over the old
@@ -1203,8 +1270,7 @@ fn net_through(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,tu: &[f64],tv: &[f64
 pub(crate) fn net_of_rows(rows: &[BSpline],tv: &[f64],dv: usize) -> Option<Net> {
     let cols: Vec<BSpline> = (0..rows[0].poles.len()).map(|i| interpolate(&rows.iter().map(|r| r.poles[i]).collect::<Vec<_>>(),tv,dv))
         .collect::<Option<_>>()?;
-    Some(Net {du:rows[0].degree,dv:cols[0].degree,uknots:rows[0].knots.clone(),vknots:cols[0].knots.clone(),
-        poles:cols.into_iter().map(|c| c.poles).collect(),weights:None})
+    Some(Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None))
 }
 
 /// How far `net` misses `f`: midway between each two of `us` along every row `tv` (the worst
@@ -1281,7 +1347,7 @@ impl BSpline {
         knots.extend(next.knots[d+1..].iter().map(|&k| k+shift));
         let mut poles = self.poles.clone();
         poles.extend(&next.poles[1..]);
-        Some(BSpline {degree:d,knots,poles,weights:None,periodic:false})
+        Some(BSpline::of(d,knots,poles,None,false))
     }
 }
 
@@ -1294,7 +1360,7 @@ impl BSpline {
         let knots = self.knots.iter().rev().map(|&k| if k == a { b } else if k == b { a } else { a+b-k }).collect();
         let poles = self.poles.iter().rev().copied().collect();
         let weights = self.weights.as_ref().map(|w| w.iter().rev().copied().collect());
-        BSpline {degree:self.degree,knots,poles,weights,periodic:self.periodic}
+        BSpline::of(self.degree,knots,poles,weights,self.periodic)
     }
     /// **The same curve over `[a, b]`**: its knots carried there by the affine map of its domain
     /// onto it, the ends exactly `a` and `b`, the poles untouched.
@@ -1303,7 +1369,7 @@ impl BSpline {
         let knots = self.knots.iter().map(|&k| {
             if k <= lo { a } else if k >= hi { b } else { a+(b-a)*((k-lo)/(hi-lo)) }
         }).collect();
-        BSpline {knots,..self.clone()}
+        (self.clone()).with_knots(knots)
     }
     /// **The same curve as a B-spline of degree `by` higher** (degree elevation), exactly: each
     /// distinct knot once more, so it is as continuous at each as it was, a rational curve's in
@@ -1315,7 +1381,7 @@ impl BSpline {
         if self.degree+by > MAX_DEGREE { return Err(KernelError::failed(format!("a B-spline raised past degree {MAX_DEGREE}"))) }
         let c = self.segment(self.domain());
         let (knots,h) = elevate(&c.knots,&c.lifted(),c.degree,by);
-        Ok(BSpline {degree:c.degree+by,periodic:self.periodic,..c.dropped(knots,h)})
+        Ok({ let b_ = c.dropped(knots,h); BSpline::of(c.degree+by,b_.knots,b_.poles,b_.weights,self.periodic) })
     }
 }
 
@@ -1419,7 +1485,7 @@ pub fn coons(edges: [&BSpline;4]) -> Result<Net,KernelError> {
         std::array::from_fn(|k| (1.-t)*c0.poles[i][k]+t*c2.poles[i][k]+(1.-s)*d0.poles[j][k]+s*d1.poles[j][k]
             -((1.-s)*(1.-t)*p00[k]+s*(1.-t)*p10[k]+(1.-s)*t*p01[k]+s*t*p11[k]))
     }).collect()).collect();
-    let net = Net {du:c0.degree,dv:d0.degree,uknots:c0.knots,vknots:d0.knots,poles,weights:None};
+    let net = Net::of(c0.degree,d0.degree,c0.knots,d0.knots,poles,None);
     net.check()?;
     Ok(net)
 }
@@ -1456,7 +1522,7 @@ pub fn interpolate_net(points: &[V],rows: usize,columns: usize,kind: Parametriza
     let nv = rows_fit[0].poles.len();
     let cols_fit: Vec<BSpline> = (0..nv).map(|j| interpolate(&rows_fit.iter().map(|r| r.poles[j]).collect::<Vec<_>>(),&tu,3)).collect::<Option<_>>()?;
     let poles: Vec<Vec<V>> = (0..cols_fit[0].poles.len()).map(|i| cols_fit.iter().map(|c| c.poles[i]).collect()).collect();
-    Some(Net {du:cols_fit[0].degree,dv:rows_fit[0].degree,uknots:cols_fit[0].knots.clone(),vknots:rows_fit[0].knots.clone(),poles,weights:None})
+    Some(Net::of(cols_fit[0].degree,rows_fit[0].degree,cols_fit[0].knots.clone(),rows_fit[0].knots.clone(),poles,None))
 }
 
 /// `interpolate_net`'s surface creased along the rows `creases` (each strictly between the first
@@ -1489,7 +1555,7 @@ pub fn interpolate_creased(points: &[V],rows: usize,columns: usize,kind: Paramet
         uknots.extend_from_slice(&knots[from..to]);
         poles.extend((if k == 0 { 0 } else { 1 }..count).map(|i| cols.iter().map(|c| c.poles[i]).collect()));
     }
-    let net = Net {du:3,dv:rows_fit[0].degree,uknots,vknots:rows_fit[0].knots.clone(),poles,weights:None};
+    let net = Net::of(3,rows_fit[0].degree,uknots,rows_fit[0].knots.clone(),poles,None);
     net.check().ok()?;
     Some(net)
 }
@@ -1537,17 +1603,9 @@ fn gap_to(x: crate::util::bvh::Bounds<3>,p: V) -> f64 {
 /// more, the boxes in a bounding-volume hierarchy.
 struct SpanIndex { spans: Vec<usize>,boxes: Vec<crate::util::bvh::Bounds<3>>,samples: Vec<[V;SAMPLES]>,tree: Option<crate::util::bvh::Bvh<3>> }
 
-thread_local! {
-    /// The indexes each thread asked for last (`Kept`).
-    static HELD_INDEXES: Held<SpanIndex> = const { std::cell::RefCell::new(([const { None };HELD],0)) };
-}
-
-/// The indexes of curves' spans (`Kept`).
-static INDEXES: Kept<SpanIndex> = Kept::new();
-
-/// The index of `b`'s spans, built once for the curve and kept (`Kept`).
-fn span_index(b: &std::sync::Arc<BSpline>) -> std::sync::Arc<SpanIndex> {
-    INDEXES.get(&HELD_INDEXES,b,|b| {
+/// The index of `b`'s spans, built once for the curve and kept in it (`CurveKept`).
+fn span_index(b: &BSpline) -> &SpanIndex {
+    b.kept.index.get(|| {
         let spans: Vec<usize> = (b.degree..b.poles.len()).filter(|&s| b.knots[s] < b.knots[s+1]).collect();
         let boxes: Vec<crate::util::bvh::Bounds<3>> = spans.iter().map(|&s| b.span_box(s)).collect();
         let samples = spans.iter().map(|&s| b.samples::<4>(s)).collect();
@@ -1556,96 +1614,23 @@ fn span_index(b: &std::sync::Arc<BSpline>) -> std::sync::Arc<SpanIndex> {
     })
 }
 
-/// How many curves a thread holds what it was last asked for of (`Held`).
-pub(crate) const HELD: usize = 16;
-
-/// What a thread holds of what it was last asked for of curves (`Kept`): each with its curve.
-pub(crate) type Held<T> = std::cell::RefCell<([Option<(std::sync::Arc<BSpline>,std::sync::Arc<T>)>;HELD],usize)>;
-
-/// **What is read once for a curve and kept for it** (a span index, `span_index`; its spans' whole
-/// Bézier forms, `enclose`): keyed by the curve, held so its address is no other's, in a store
-/// every thread shares — emptied past `KEPT` curves — and the last few each thread asked for held
-/// on the thread too, read without taking the store's lock, which every thread asks at every
-/// reading.
-pub(crate) struct Kept<T> { store: std::sync::RwLock<std::collections::BTreeMap<usize,(std::sync::Arc<BSpline>,std::sync::Arc<T>)>> }
-
-/// How many curves' readings a store keeps at once (`Kept`): past it the store is emptied.
-const KEPT: usize = 1024;
-
-impl<T> Kept<T> {
-    pub(crate) const fn new() -> Self { Kept {store:std::sync::RwLock::new(std::collections::BTreeMap::new())} }
-    /// What is kept for `b`, `make` of it where nothing is: from what this thread holds (`held`),
-    /// or from the store, or made and put in both.
-    pub(crate) fn get(&self,held: &'static std::thread::LocalKey<Held<T>>,b: &std::sync::Arc<BSpline>,make: impl FnOnce(&BSpline) -> T)
-        -> std::sync::Arc<T> {
-        let found = held.with(|c| c.borrow().0.iter().flatten().find(|(c,_)| std::sync::Arc::ptr_eq(c,b)).map(|e| e.1.clone()));
-        if let Some(x) = found { return x }
-        let key = std::sync::Arc::as_ptr(b) as usize;
-        let stored = self.store.read().unwrap().get(&key).map(|e| e.1.clone());
-        let x = stored.unwrap_or_else(|| {
-            let x = std::sync::Arc::new(make(b));
-            let mut store = self.store.write().unwrap();
-            if store.len() >= KEPT { store.clear() }
-            store.insert(key,(b.clone(),x.clone()));
-            x
-        });
-        held.with(|c| {
-            let (slots,next) = &mut *c.borrow_mut();
-            slots[*next] = Some((b.clone(),x.clone()));
-            *next = (*next+1)%HELD;
-        });
-        x
-    }
-}
-
 /// **A net's knot spans indexed**: each span's parameters, boxed by its Bézier patch's control
 /// points (`blossom`: the hull its surface lies in, close about it, where the net's own poles reach
 /// over five spans each way), in a bounding-volume hierarchy a ray is read through (`general`), a
 /// point is placed near (`Located::solid_place`) and a foot is sought in (`geom::net_inverse`).
 pub(crate) struct NetIndex { pub spans: Vec<[[f64;2];2]>,pub boxes: Vec<crate::util::bvh::Bounds<3>>,pub tree: crate::util::bvh::Bvh<3> }
 
-/// How many nets' indexes are kept at once (`net_index`): past it the store is emptied.
-const INDEXED: usize = 256;
-
-/// **The index of `net`'s spans**, built once for the net and kept, keyed by the net it was built
-/// for (held, so no other net takes its place). A net asked for on several threads at once is
-/// indexed once, the others waiting for it: an edge's crossings with every face are read on every
-/// core, and a sheet graded to 900 × 850 was indexed twice over, two seconds each.
-pub(crate) fn net_index(net: &std::sync::Arc<crate::nurbs::Net>) -> std::sync::Arc<NetIndex> {
-    type Cell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<NetIndex>>>;
-    type Store = std::collections::BTreeMap<usize,(std::sync::Arc<crate::nurbs::Net>,Cell)>;
-    static STORE: std::sync::Mutex<Store> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-    let key = std::sync::Arc::as_ptr(net) as usize;
-    let cell = {
-        let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_,c)) = store.get(&key) { c.clone() } else {
-            if store.len() >= INDEXED { store.clear() }
-            let c: Cell = Default::default();
-            store.insert(key,(net.clone(),c.clone()));
-            c
-        }
-    };
-    cell.get_or_init(|| std::sync::Arc::new(indexed(net))).clone()
-}
+/// **The index of `net`'s spans**, built once for the net and kept in it (`NetKept`). A net asked
+/// for on several threads at once is indexed once, the others waiting for it: an edge's crossings
+/// with every face are read on every core, and a sheet graded to 900 × 850 was indexed twice over,
+/// two seconds each.
+pub(crate) fn net_index(net: &crate::nurbs::Net) -> &NetIndex { net.kept.index.get(|| indexed(net)) }
 
 /// **The tree of `net`'s poles** (each a box of no size, in the order of its rows), built once for
-/// the net and kept as `net_index` keeps its spans': the nearest poles of a point off a sheet
+/// the net and kept in it as `net_index` keeps its spans': the nearest poles of a point off a sheet
 /// (`geom::net_search`) read through it rather than over every pole.
-pub(crate) fn net_poles(net: &std::sync::Arc<crate::nurbs::Net>) -> std::sync::Arc<crate::util::bvh::Bvh<3>> {
-    type Cell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::util::bvh::Bvh<3>>>>;
-    type Store = std::collections::BTreeMap<usize,(std::sync::Arc<crate::nurbs::Net>,Cell)>;
-    static STORE: std::sync::Mutex<Store> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-    let key = std::sync::Arc::as_ptr(net) as usize;
-    let cell = {
-        let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_,c)) = store.get(&key) { c.clone() } else {
-            if store.len() >= INDEXED { store.clear() }
-            let c: Cell = Default::default();
-            store.insert(key,(net.clone(),c.clone()));
-            c
-        }
-    };
-    cell.get_or_init(|| std::sync::Arc::new(crate::util::bvh::Bvh::new(net.poles.iter().flatten().map(|&q| crate::util::bvh::Bounds {lo:q,hi:q})))).clone()
+pub(crate) fn net_poles(net: &crate::nurbs::Net) -> &crate::util::bvh::Bvh<3> {
+    net.kept.poles.get(|| crate::util::bvh::Bvh::new(net.poles.iter().flatten().map(|&q| crate::util::bvh::Bounds {lo:q,hi:q})))
 }
 
 /// The fewest spans a net has for its index to be read on every core (`indexed`).

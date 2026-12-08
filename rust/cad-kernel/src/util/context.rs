@@ -1,6 +1,6 @@
 //! **What a caller sets for the kernel's work, one value passed in** (#1082): what the kernel
 //! narrates and to where it writes a failed build (`Say`, `Context::dump`), how a graph is planned
-//! (`Plan`), whether a trim meets every pair it boxes, and the counts a caller reads of the work
+//! (`Mode`), whether a trim meets every pair it boxes, and the counts a caller reads of the work
 //! done under it (`Counts`). The library reads no environment: the CLI and the FFI read theirs and
 //! make one (`Context::from_vars`, which names the variables and reads them through the lookup it
 //! is given), and a caller sets one for the process (`Context::set_default`) or for one piece of
@@ -70,9 +70,9 @@ impl Say {
     }
 }
 
-/// **How a graph is planned** (`recipe::plan::Mode`, its name there).
+/// **How a graph is planned** (`recipe::plan::Mode`, the root's `Mode`).
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
-pub enum Plan {
+pub enum Mode {
     /// Built from the root under requests, each answered by the first rule that applies.
     #[default]
     Planned,
@@ -81,12 +81,12 @@ pub enum Plan {
     Plain,
 }
 
-impl Plan {
+impl Mode {
     /// The mode this thread's context asks (`Context::planning`).
-    pub fn asked() -> Plan { plan() }
+    pub fn asked() -> Mode { plan() }
 }
 
-/// The variable `Context::from_vars` reads the plan's mode from: `plain` for `Plan::Plain`.
+/// The variable `Context::from_vars` reads the plan's mode from: `plain` for `Mode::Plain`.
 pub const PLAN_VARIABLE: &str = "SOLVENT_PLAN";
 /// The variable `Context::from_vars` reads the directory a failed build is written to from.
 pub const DUMP_VARIABLE: &str = "SOLVENT_SWEEP_DUMP";
@@ -151,7 +151,7 @@ impl Counts {
 #[derive(Clone,Debug,Default)]
 pub struct Context {
     said: u32,
-    plan: Plan,
+    plan: Mode,
     every_pair: bool,
     dump: Option<Arc<Path>>,
     counts: Arc<Counts>,
@@ -166,7 +166,7 @@ impl Context {
     pub fn from_vars(var: impl Fn(&str) -> Option<OsString>) -> Context {
         let mut c = Context::new();
         for s in Say::ALL { if var(s.variable()).is_some() { c = c.saying(s) } }
-        if var(PLAN_VARIABLE).is_some_and(|v| v == "plain") { c.plan = Plan::Plain }
+        if var(PLAN_VARIABLE).is_some_and(|v| v == "plain") { c.plan = Mode::Plain }
         c.every_pair = var(EVERY_PAIR_VARIABLE).is_some();
         c.dump = var(DUMP_VARIABLE).map(|d| Arc::from(PathBuf::from(d)));
         c
@@ -176,9 +176,9 @@ impl Context {
     /// Whether `s` is said.
     pub fn says(&self,s: Say) -> bool { self.said & (1 << s as u32) != 0 }
     /// `self`, its graphs planned in `plan`.
-    pub fn planning(mut self,plan: Plan) -> Context { self.plan = plan; self }
+    pub fn planning(mut self,plan: Mode) -> Context { self.plan = plan; self }
     /// How its graphs are planned.
-    pub fn plan(&self) -> Plan { self.plan }
+    pub fn plan(&self) -> Mode { self.plan }
     /// `self`, a trim meeting every pair it boxes (`every`), to tell a fault of the pairing from
     /// one of the assembly.
     pub fn meeting_every_pair(mut self,every: bool) -> Context { self.every_pair = every; self }
@@ -230,7 +230,7 @@ pub(crate) fn says(s: Say) -> bool {
 }
 
 /// How this thread's graphs are planned.
-pub(crate) fn plan() -> Plan { CURRENT.with(|c| match &*c.borrow() { Some(x) => x.plan,None => default().plan }) }
+pub(crate) fn plan() -> Mode { CURRENT.with(|c| match &*c.borrow() { Some(x) => x.plan,None => default().plan }) }
 
 /// `n` more of `c` counted under this thread's context.
 pub(crate) fn count(c: Count,n: u64) {

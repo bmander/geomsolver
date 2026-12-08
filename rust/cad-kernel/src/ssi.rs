@@ -461,7 +461,7 @@ fn level_iso(net: &super::nurbs::Net,pl: &Frame,tol: f64) -> Option<Ssi> {
     let rising = heights[1] > heights[0];
     if heights.windows(2).any(|w| if rising { !(w[1] > w[0]) } else { !(w[1] < w[0]) }) { return None }
     let [_,[v0,v1]] = net.domain();
-    let g = super::nurbs::BSpline {degree:net.dv,knots:net.vknots.clone(),poles:heights.iter().map(|&h| [h,0.,0.]).collect(),weights:None,periodic:false};
+    let g = super::nurbs::BSpline::of(net.dv,net.vknots.clone(),heights.iter().map(|&h| [h,0.,0.]).collect(),None,false);
     let at = |v: f64| g.point(v)[0];
     let (lo,hi) = (at(v0),at(v1));
     if lo.min(hi) > tol || lo.max(hi) < -tol { return Some(Ssi::Curves(vec![])) }
@@ -495,8 +495,7 @@ fn net_on_quadric(n: &super::nurbs::Net,f: &dyn Fn(V) -> f64,r: f64,tol: f64) ->
     let least = n.weights.as_ref().map_or(1.,|w| w.iter().flatten().copied().fold(f64::INFINITY,f64::min));
     if !(least > 0.) { return false }
     // the weight as a sheet of its own, its poles the weights along x
-    let weight = n.weights.as_ref().map(|w| super::nurbs::Net {du:n.du,dv:n.dv,uknots:n.uknots.clone(),vknots:n.vknots.clone(),
-        poles:w.iter().map(|row| row.iter().map(|&x| [x,0.,0.]).collect()).collect(),weights:None});
+    let weight = n.weights.as_ref().map(|w| super::nurbs::Net::of(n.du,n.dv,n.uknots.clone(),n.vknots.clone(),w.iter().map(|row| row.iter().map(|&x| [x,0.,0.]).collect()).collect(),None));
     let spans = |knots: &[f64],d: usize,count: usize| -> Vec<[f64;2]> {
         knots[d..=count].windows(2).filter(|w| w[1] > w[0]).map(|w| [w[0],w[1]]).collect()
     };
@@ -832,15 +831,14 @@ fn meeting_of(a: &Surface,b: &Surface,tol: f64,rest: &mut Option<V>) -> Ssi {
             let square = norm(cross(pl.z,e.z)) <= 1e-12;
             let lift = |p: V| add(p,scale(e.z,dot(pl.z,sub(pl.o,p))/dot(pl.z,e.z)));
             match &**c {
-                Curve::BSpline(sp) => Ssi::Curves(vec![Curve::BSpline(std::sync::Arc::new(super::nurbs::BSpline {
-                    poles:sp.poles.iter().map(|&p| lift(p)).collect(),..(**sp).clone()}))]),
+                Curve::BSpline(sp) => Ssi::Curves(vec![Curve::BSpline(std::sync::Arc::new(((**sp).clone()).with_poles(sp.poles.iter().map(|&p| lift(p)).collect())))]),
                 Curve::Line {p,d} => Ssi::Curves(vec![Curve::Line {p:lift(*p),d:if square { *d } else { unit(sub(lift(add(*p,*d)),lift(*p))) }}]),
                 Curve::Circle(fr,r) => Ssi::Curves(vec![Curve::Circle(Frame::new(lift(fr.o),fr.z,fr.x),*r)]),
                 // a slid torus's contour (#805) carried along the slide onto the plane
                 Curve::Slid(h) => Ssi::Curves(vec![Curve::Slid(std::sync::Arc::new(h.at(lift(h.frame.o),h.contour)))]),
                 // a point's path under turns and slides (#721 F1d), its frame carried onto the plane
-                Curve::Trochoid(t) if t.planar() => Ssi::Curves(vec![Curve::Trochoid(std::sync::Arc::new(super::trochoid::Trochoid {
-                    frame:Frame {o:lift(t.frame.o),..t.frame},..(**t).clone()}))]),
+                Curve::Trochoid(t) if t.planar() => Ssi::Curves(vec![Curve::Trochoid(std::sync::Arc::new(super::trochoid::Trochoid::of(
+                    Frame {o:lift(t.frame.o),..t.frame},t.terms.clone(),t.span,t.lift)))]),
                 _ => Ssi::Traced,
             }
         }
@@ -1040,7 +1038,7 @@ pub(crate) fn own_contact(s: &Surface,c: &Curve,tol: f64) -> Option<Vec<Curve>> 
     if sides.0 && sides.1 { return None }
     // posed: the contact itself, read in the turn's frame turned by the pose
     let frame = Frame {o:g.o,x:g.dir(pose.vector([1.,0.,0.])),y:g.dir(pose.vector([0.,1.,0.])),z:g.z};
-    Some(vec![Curve::Turned(std::sync::Arc::new(Turned {frame,posed:true,..**t}))])
+    Some(vec![Curve::Turned(std::sync::Arc::new(Turned::of(frame,t.source,t.span,true)))])
 }
 
 /// **A plane against the surface of revolution of a round face's contact** (#780 L2), exactly:
@@ -1053,8 +1051,8 @@ fn plane_contact_section(pl: &Frame,c: &Curve) -> Option<Vec<Curve>> {
     let g = t.frame;
     let n = g.dir_local(unit(pl.z));
     let (k,spans) = crate::turned::Section::new(of,n,dot(n,g.local(pl.o)),t.span)?;
-    Some(spans.into_iter().map(|span| Curve::Turned(std::sync::Arc::new(crate::turned::Turned {frame:g,
-        source:crate::turned::Source::Section(k),span,posed:true}))).collect())
+    Some(spans.into_iter().map(|span| Curve::Turned(std::sync::Arc::new(crate::turned::Turned::of(g,
+        crate::turned::Source::Section(k),span,true)))).collect())
 }
 
 /// **A cylinder holding a sharp circle's ring at some pose of the turn** (#780 L2: a flat-ended
@@ -1070,8 +1068,8 @@ pub(crate) fn side_holding_rim(cy: &Frame,radius: f64,c: &Curve,tol: f64) -> Opt
     let g = t.frame;
     let looped = crate::turned::Crossing::held(&rim,g.dir_local(unit(cy.z)),g.local(cy.o),radius,tol)?;
     Some(vec![Curve::Circle(Frame::about(g.at(looped.c),g.dir(looped.a)),rim.r),
-        Curve::Turned(std::sync::Arc::new(crate::turned::Turned {frame:g,source:crate::turned::Source::Crossing(looped),
-            span:[0.,std::f64::consts::TAU],posed:true}))])
+        Curve::Turned(std::sync::Arc::new(crate::turned::Turned::of(g,crate::turned::Source::Crossing(looped),
+            [0.,std::f64::consts::TAU],true)))])
 }
 
 /// **A plane holding a sharp circle's ring at some pose of the turn** (#780 L2: a flat end at an end

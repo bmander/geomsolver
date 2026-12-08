@@ -8,6 +8,20 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **What a caller sets is one context passed in, and nothing is kept beside what it is read of**
+  (#1082). Added `Context`, `Counts` and `Say` (`util::context`): what the kernel narrates, the
+  plan's mode, a trim meeting every pair, where a failed build is written and the counts a meter
+  reads, set for the process (`Context::set_default`) or run under (`Context::run`, handed to every
+  worker of the parallel map). Breaking: the kernel reads no environment — `SOLVENT_BREP_DEBUG`,
+  `SOLVENT_PLAN` and the rest are read by the caller, `Context::from_vars(|k| std::env::var_os(k))`;
+  `plan::Mode` is `Context`'s `Plan`; `boolean::combined_so_far`, `props::reads` and the tube's and
+  ring's counters are `Counts`'. Breaking: `BSpline`, `Net` and `Blend` keep what is read once of
+  them in themselves (`util::kept`), so each has a private field and is built by `of` (and changed
+  by `with_knots`, `with_poles`, `with_weights`, `with_periodic`), as are `Turned`, `Slid` and
+  `Trochoid`, which keep their size; one changed in place after it is read is to `forget()`.  An
+  arrangement's joins are its `Complex`'s and its inverted feet its tolerant pool's, so two
+  Booleans on two threads, or one after the other in either order, are the same bits.
+
 ## [0.34.0] - 2026-12-06
 
 - **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,

@@ -169,7 +169,7 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
             let cols: Vec<BSpline> = (0..nv).map(|j| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[j]).collect::<Vec<_>>(),u,DEGREE))
                 .collect::<Option<_>>().ok_or_else(|| Unbuilt::failed("a ring's touched sheet not interpolated"))?;
             let poles: Vec<Vec<V>> = (0..cols[0].poles.len()).map(|i| cols.iter().map(|c| c.poles[i]).collect()).collect();
-            let net = Net {du:cols[0].degree,dv:rows[0].degree,uknots:cols[0].knots.clone(),vknots:rows[0].knots.clone(),poles,weights:None};
+            let net = Net::of(cols[0].degree,rows[0].degree,cols[0].knots.clone(),rows[0].knots.clone(),poles,None);
             let mut split_u = vec![false;u.len()-1];
             // (a place halfway both ways off by more than `fit` splits the way its neighbours
             // halfway along one way say is off, both where neither is)

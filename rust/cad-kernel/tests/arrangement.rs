@@ -388,7 +388,7 @@ fn a_bilinear_sheets_block_in_common_with_a_drum_is_the_drum_under_the_sheet() {
     let saddle = |x: f64,y: f64| 10.+x*y/8.;
     let net = |a: [[f64;3];2],b: [[f64;3];2]| {
         let l = vec![0.,0.,1.,1.];
-        Net {du:1,dv:1,uknots:l.clone(),vknots:l,poles:vec![a.to_vec(),b.to_vec()],weights:None}
+        Net::of(1,1,l.clone(),l,vec![a.to_vec(),b.to_vec()],None)
     };
     let floor = |y: f64| [[-HALF,y,BELOW],[HALF,y,BELOW]];
     let top = |y: f64| [[-HALF,y,saddle(-HALF,y)],[HALF,y,saddle(HALF,y)]];
@@ -734,8 +734,7 @@ fn a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step
     let z = |x: f64| a*x+0.5*x*x;
     // (a quadratic over [0, l] exactly: its middle pole where the tangents at its ends meet)
     let column = |y: f64| vec![[0.,y,0.],[0.5*l,y,0.5*l*a],[l,y,z(l)]];
-    let net = Net {du:2,dv:1,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],
-        poles:(0..3).map(|i| vec![column(-2.)[i],column(2.)[i]]).collect(),weights:None};
+    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],(0..3).map(|i| vec![column(-2.)[i],column(2.)[i]]).collect(),None);
     let sheet = cad_kernel::build::sheet(net).unwrap();
     let below = block([-2.,-2.,-2.],[2.,2.,0.]);
     let top = below.faces().iter().map(|f| &f.surface)
@@ -772,8 +771,7 @@ fn an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends() {
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let at = |rho: f64,z: f64| [[-rho*h,rho*h,z],[-rho*2f64.sqrt(),0.,z],[-rho*h,-rho*h,z]];
     let (lo,hi) = (at(2.,1.),at(3.,2.));
-    let net = Net {du:2,dv:1,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],
-        poles:(0..3).map(|i| vec![lo[i],hi[i]]).collect(),weights:Some(vec![vec![1.,1.],vec![h,h],vec![1.,1.]])};
+    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],(0..3).map(|i| vec![lo[i],hi[i]]).collect(),Some(vec![vec![1.,1.],vec![h,h],vec![1.,1.]]));
     let quarter = Curve::BSpline(std::sync::Arc::new(net.column(0)));
     let cone = cad_kernel::build::sheet(net).unwrap();
     let face = |kind: &str,z: f64| drum.faces().iter().find(|f| f.surface.kind() == kind && (kind != "plane" || f.surface.implicit([0.,0.,z]).abs() < 1e-12))
@@ -816,12 +814,11 @@ fn an_edge_leaving_a_point_of_a_given_meeting_and_hugging_the_face_is_read_at_it
     let (k,c) = (1e-5,0.5);
     // (the cubic's Bernstein poles in `v`, linear in `u`)
     let column = |u: f64| -> Vec<[f64;3]> { vec![[u,0.,u],[u,1./3.,u],[u+1./3.,2./3.,u+c/3.],[u+1.+k,1.,u+k+c]] };
-    let net = Net {du:1,dv:3,uknots:vec![0.,0.,1.,1.],vknots:vec![0.,0.,0.,0.,1.,1.,1.,1.],poles:vec![column(0.),column(1.)],weights:None};
+    let net = Net::of(1,3,vec![0.,0.,1.,1.],vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![column(0.),column(1.)],None);
     let rim = net.row(0);
     let sheet = cad_kernel::build::sheet(net).unwrap();
     // (`z = c y²` over `y` in [−1, 2], quadratic in `y`)
-    let face = cad_kernel::build::sheet(Net {du:1,dv:2,uknots:vec![0.,0.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],
-        poles:vec![vec![[-1.,-1.,c],[-1.,0.5,-2.*c],[-1.,2.,4.*c]],vec![[2.,-1.,c],[2.,0.5,-2.*c],[2.,2.,4.*c]]],weights:None}).unwrap();
+    let face = cad_kernel::build::sheet(Net::of(1,2,vec![0.,0.,1.,1.],vec![0.,0.,0.,1.,1.,1.],vec![vec![[-1.,-1.,c],[-1.,0.5,-2.*c],[-1.,2.,4.*c]],vec![[2.,-1.,c],[2.,0.5,-2.*c],[2.,2.,4.*c]]],None)).unwrap();
     let (a,b) = (-1.,1.4);
     let parabola = Curve::BSpline(std::sync::Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],
         vec![[a*a,a,c*a*a],[a*b,0.5*(a+b),c*a*b],[b*b,b,c*b*b]]).unwrap()));

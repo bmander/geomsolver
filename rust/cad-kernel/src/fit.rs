@@ -135,6 +135,7 @@ fn rails_carried(b: &super::geom::Blend) -> Option<(super::nurbs::Net,f64)> {
                 let lambda = at.len() as f64
                     /at.iter().map(|&v| norm(fits[0].point(v))).sum::<f64>();
                 for p in fits.iter_mut().flat_map(|f| f.poles.iter_mut()) { *p = scale(*p,lambda); }
+                for f in &mut fits { f.forget() }
                 let most = |k: usize,f: &dyn Fn(f64) -> V| at.iter()
                     .map(|&v| distance(fits[k].point(v),f(v))).fold(0.,f64::max);
                 let err = r0*most(0,&wave)+r1*most(1,&along);
@@ -185,7 +186,7 @@ fn rails_carried(b: &super::geom::Blend) -> Option<(super::nurbs::Net,f64)> {
     };
     let nv = vknots.len()-dv-1;
     let weights = a.weights.as_ref().map(|w| w.iter().map(|&w| vec![w;nv]).collect());
-    Some((Net {du:a.degree,dv,uknots:a.knots,vknots,poles,weights},err))
+    Some((Net::of(a.degree,dv,a.knots,vknots,poles,weights),err))
 }
 
 /// A loft face's rail over the fraction `u` of its stretch `t` (`Blend`'s `a₀ + u Δa`) as a
@@ -276,6 +277,7 @@ fn family_pieces(w: &super::family::Sheet) -> Option<(super::nurbs::Net,f64)> {
             let (mut net,eu,ev) = fit_net_each(&|u,v| w.d1([u,a+(sp[1]-a)*v]).0,3,5,nu,nv,f64::INFINITY)?;
             (most_u,most_v) = (most_u.max(eu),most_v.max(ev));
             for k in &mut net.vknots { *k = a+(sp[1]-a)**k; }
+            net.forget();
             joined = Some(match joined {
                 None => net,
                 Some(mut all) => {
@@ -284,6 +286,7 @@ fn family_pieces(w: &super::family::Sheet) -> Option<(super::nurbs::Net,f64)> {
                     all.vknots.pop();
                     all.vknots.extend_from_slice(&net.vknots[p+1..]);
                     for (col,more) in all.poles.iter_mut().zip(&net.poles) { col.extend_from_slice(&more[1..]); }
+                    all.forget();
                     all
                 }
             });
@@ -355,7 +358,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
         let wu = round.weights.as_ref().expect("an arc is rational");
         let poles = round.poles.iter().map(|c| meridian.iter().map(|&[rho,z]| m.map.point(g.at([rho*c[0],rho*c[1],z]))).collect()).collect();
         let weights = wu.iter().map(|&a| mw.iter().map(|&b| a*b).collect()).collect();
-        Net {du:2,dv,uknots:round.knots.clone(),vknots,poles,weights:Some(weights)}
+        Net::of(2,dv,round.knots.clone(),vknots,poles,Some(weights))
     };
     let built = match m.of {
         // a tube's circle of radius `r` about `big` out from the axis, over the face's `v` (a
@@ -401,7 +404,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
             Curve::BSpline(bs) => {
                 let poles = bs.poles.iter().map(|&p| vr.iter().map(|&v| m.map.point(add(p,scale(g.z,v)))).collect()).collect();
                 let weights = bs.weights.as_ref().map(|w| w.iter().map(|&w| vec![w,w]).collect());
-                Ok((Net {du:bs.degree,dv:1,uknots:bs.knots.clone(),vknots:vec![vr[0],vr[0],vr[1],vr[1]],poles,weights},[None,None],0.))
+                Ok((Net::of(bs.degree,1,bs.knots.clone(),vec![vr[0],vr[0],vr[1],vr[1]],poles,weights),[None,None],0.))
             }
             ref other => Err(KernelError::failed(format!("an affine image of an extrusion of a {} has no net to write",other.kind()))),
         },

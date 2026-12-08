@@ -487,8 +487,7 @@ fn a_foot_just_past_a_joint_runs_at_its_own_rate() {
     use cad_kernel::nurbs::Net;
     use cad_kernel::topo::{Edge, Pcurve, Vertex, VertexId};
     let col = |x: f64, z: f64| vec![[x, 0., z], [x, 1., z]];
-    let net = Net { du: 2, dv: 1, uknots: vec![0., 0., 0., 0.5, 1., 1., 1.], vknots: vec![0., 0., 1., 1.],
-        poles: vec![col(0., 0.), col(0.6, 0.), col(1.4, 0.4), col(2., 1.6)], weights: None };
+    let net = Net::of(2,1,vec![0., 0., 0., 0.5, 1., 1., 1.],vec![0., 0., 1., 1.],vec![col(0., 0.), col(0.6, 0.), col(1.4, 0.4), col(2., 1.6)],None);
     let s = Surface::BSpline(Frame::WORLD, Arc::new(net));
     let (p0, p1) = ([0.5, 0.1, 0.3], [1.6, 0.9, 0.5]);
     let line = Curve::Line { p: p0, d: [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]] };

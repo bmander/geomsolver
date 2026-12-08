@@ -78,9 +78,9 @@ use crate::util::meter::Budget;
 use crate::KernelError;
 use super::{Body,Fetched,Named,Node,Recipe,Strata,Swept};
 
-/// **How a graph is planned**: the context's (`util::context::Plan`), which a caller sets
+/// **How a graph is planned**: the context's (`util::context::Mode`), which a caller sets
 /// (`SOLVENT_PLAN=plain` where it reads its environment).
-pub use crate::util::context::Plan as Mode;
+pub use crate::util::context::Mode;
 
 /// **`f` with every graph it builds planned in `mode`** (`Mode::asked`), under this thread's
 /// context otherwise: so one program builds a graph both ways, the plan with no rule applied the

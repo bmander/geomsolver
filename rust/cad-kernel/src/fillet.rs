@@ -286,8 +286,9 @@ pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,size: f6
             let at = move |s: f64| if s <= 0. { a } else if s >= 1. { b } else { a+(b-a)*s };
             let p = canal_piece(&|s| ball(at(s)),tol,halves)?;
             if p.wide && !halves { return Some(None) }
-            pieces.push(Piece {net:Net {uknots:p.net.uknots.iter().map(|&k| at(k)).collect(),..p.net},
-                spine:BSpline {knots:p.spine.knots.iter().map(|&k| at(k)).collect(),..p.spine},..p});
+            let (uknots,knots) = (p.net.uknots.iter().map(|&k| at(k)).collect(),p.spine.knots.iter().map(|&k| at(k)).collect());
+            let vknots = p.net.vknots.clone();
+            pieces.push(Piece {net:p.net.with_knots(uknots,vknots),spine:p.spine.with_knots(knots),..p});
         }
         Some(Some(pieces))
     };
@@ -312,7 +313,7 @@ struct Piece { net: Net,spine: BSpline,err: f64,spine_err: f64,wide: bool }
 /// sections are rational arcs, weighted one along its ends): the same curve.
 fn polynomial(c: BSpline) -> BSpline {
     match &c.weights {
-        Some(w) if w.iter().all(|&x| x == w[0]) => BSpline {weights:None,..c},
+        Some(w) if w.iter().all(|&x| x == w[0]) => c.with_weights(None),
         _ => c,
     }
 }
@@ -392,10 +393,7 @@ fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Opt
             rows.push((row,w));
         }
         let nu = rows[0].0.poles.len();
-        let net = Net {du:rows[0].0.degree,dv:2,uknots:rows[0].0.knots.clone(),
-            vknots:if halves { vec![0.,0.,0.,0.5,0.5,1.,1.,1.] } else { vec![0.,0.,0.,1.,1.,1.] },
-            poles:(0..nu).map(|i| rows.iter().map(|(r,w)| scale(r.poles[i],1./w[i])).collect()).collect(),
-            weights:Some((0..nu).map(|i| rows.iter().map(|(_,w)| w[i]).collect()).collect())};
+        let net = Net::of(rows[0].0.degree,2,rows[0].0.knots.clone(),if halves { vec![0.,0.,0.,0.5,0.5,1.,1.,1.] } else { vec![0.,0.,0.,1.,1.,1.] },(0..nu).map(|i| rows.iter().map(|(r,w)| scale(r.poles[i],1./w[i])).collect()).collect(),Some((0..nu).map(|i| rows.iter().map(|(_,w)| w[i]).collect()).collect()));
         let misses = ts.windows(2).zip(balls.windows(2)).map(|(w,b)| {
             let rate = scale(sub(b[1].0,b[0].0),1./(w[1]-w[0]));
             // (a miss not read, a section with no plane, is no fit)

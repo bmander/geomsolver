@@ -1324,7 +1324,7 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
         let (surface,uv,pc): (Surface,[Uv;4],fn(Uv,Uv) -> Pcurve) = match flat(&pts,tol) {
             Some(plane) => (Surface::Plane(plane),corners.map(|q| { let l = plane.local(q); [l[0],l[1]] }),|a,b| Pcurve::Inverse {a,b}),
             None => {
-                let blend = Blend {a:a.clone(),ta:e.t,b:z.clone(),tb,carry:Carry::Line {delta:[0.;3]},closed};
+                let blend = Blend::of(a.clone(),e.t,z.clone(),tb,Carry::Line {delta:[0.;3]},closed);
                 (Surface::Blend(Frame::about(p,away),Arc::new(blend)),[[0.,0.],[1.,0.],[0.,1.],[1.,1.]],|a,b| Pcurve::Line {a,b})
             }
         };

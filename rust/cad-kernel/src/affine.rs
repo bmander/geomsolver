@@ -307,7 +307,7 @@ impl Mapped {
 /// A net's poles carried by `f`, its weights and knots kept (a rational net's image is the net of
 /// its poles' images under an affine map).
 pub(crate) fn net_mapped(n: &super::nurbs::Net,f: &dyn Fn(V) -> V) -> super::nurbs::Net {
-    super::nurbs::Net {poles:n.poles.iter().map(|row| row.iter().map(|&p| f(p)).collect()).collect(),..n.clone()}
+    (n.clone()).with_poles(n.poles.iter().map(|row| row.iter().map(|&p| f(p)).collect()).collect())
 }
 
 /// **The image of a curve under an affine map** (`Curve::Affine`): `A(C((t − β) / α))`, the
@@ -461,7 +461,7 @@ impl super::geom::Blend {
         };
         let (ca,[aa,ba]) = self.a.mapped(a);
         let (cb,[ab,bb]) = self.b.mapped(a);
-        Some(super::geom::Blend {a:ca,ta:self.ta.map(|t| aa*t+ba),b:cb,tb:self.tb.map(|t| ab*t+bb),carry,closed:self.closed})
+        Some(super::geom::Blend::of(ca,self.ta.map(|t| aa*t+ba),cb,self.tb.map(|t| ab*t+bb),carry,self.closed))
     }
 }
 
@@ -486,7 +486,7 @@ impl Curve {
             Curve::Ellipse(f,ea,eb) => conic(a,f.o,scale(f.x,ea),scale(f.y,eb)),
             Curve::BSpline(ref b) => {
                 let poles = b.poles.iter().map(|&p| a.point(p)).collect();
-                (Curve::BSpline(Arc::new(super::nurbs::BSpline {poles,..(**b).clone()})),[1.,0.])
+                (Curve::BSpline(Arc::new(((**b).clone()).with_poles(poles))),[1.,0.])
             }
             // (its parameter at each point carried with it, `Traced::carried`, under a similarity,
             // which scales every stretch alike; under any other map, which changes their lengths

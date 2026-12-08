@@ -11,6 +11,7 @@ pub mod fmath;
 pub mod interval;
 pub mod isolate;
 pub mod json;
+pub mod kept;
 pub mod linalg;
 pub mod meter;
 pub mod par;

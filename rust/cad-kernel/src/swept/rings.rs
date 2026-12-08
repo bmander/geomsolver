@@ -3789,7 +3789,7 @@ fn interpolated_by(grid: &[Vec<V>],us: &[f64],ts: &[f64],counts: &[usize]) -> Re
     let nu = rows[0].1.len();
     let cols: Vec<crate::nurbs::BSpline> = (0..nu).map(|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.1[i]).collect::<Vec<_>>(),ts,5))
         .collect::<Option<_>>().ok_or_else(failed)?;
-    let net = Net {du:5,dv:cols[0].degree,uknots,vknots:cols[0].knots.clone(),poles:cols.into_iter().map(|c| c.poles).collect(),weights:None};
+    let net = Net::of(5,cols[0].degree,uknots,cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
     net.check().map_err(Unbuilt::Failed)?;
     Ok(net)
 }

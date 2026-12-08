@@ -1156,7 +1156,7 @@ pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> 
                 let (c,_,_) = interpolate(&column,&vs)?;
                 poles.push(c.iter().zip(&hs).map(|(&(x,y),&(h,_))| plane.world([x,y],h).map(|x| x*scale)).collect());
             }
-            return Ok(Net {du:crate::cubic::DEGREE,dv:crate::cubic::DEGREE,uknots,vknots:vknots.clone(),poles,weights:None})
+            return Ok(Net::of(crate::cubic::DEGREE,crate::cubic::DEGREE,uknots,vknots.clone(),poles,None))
         }
     };
     let pieces: Vec<(usize,usize)> = (0..base.loops.len()).flat_map(|l| (0..base.loops[l].pieces.len()).map(move |k| (l,k))).collect();

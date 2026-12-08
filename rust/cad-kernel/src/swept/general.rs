@@ -797,6 +797,7 @@ fn ended_on<'r>(mut c: Curve,a: &Brep,b: &Brep,tol: f64,what: &str,touch: &dyn F
                 let mut b = if span < 0.5*(hi-lo) { b.with_knot(if high { hi-span } else { lo+span }) } else { b };
                 let n = b.poles.len();
                 b.poles[if high { n-1 } else { 0 }] = q;
+                b.forget();
                 Some(Curve::BSpline(Arc::new(b)))
             }
             Curve::Traced(t) => {

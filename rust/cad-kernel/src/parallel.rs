@@ -217,7 +217,7 @@ impl Draft {
         // (round once on a curve closed with no corner: periodic in `u`, a foot found across its
         // seam as anywhere else)
         let closed = c.periodic && (self.t[1]-self.t[0]).abs() == c.width();
-        Some(Blend {a:self.section(da,a)?,ta:self.t,b:self.section(db,a)?,tb:self.t,carry:Carry::Line {delta:scale(f.z,b-a)},closed})
+        Some(Blend::of(self.section(da,a)?,self.t,self.section(db,a)?,self.t,Carry::Line {delta:scale(f.z,b-a)},closed))
     }
     /// **The draft standing `e` off it along its normal** (`S_u × S_v`, along `Δh n − Δd z`),
     /// over the same parameters: each section `e Δh / l` farther along the sheet's normal and

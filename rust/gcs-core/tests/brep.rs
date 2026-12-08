@@ -221,9 +221,7 @@ fn splines_swept_and_turned_are_their_closed_forms() {
     // a blend whose edges run opposite ways at the same pace has no u-tangent halfway along it:
     // its side there is still a number and a direction, never a panic
     let (p,q) = ([0.,0.,0.],[4.,0.,0.]);
-    let flat = gcs_core::brep::geom::Blend {a:gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},ta:[0.,4.],
-        b:gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},tb:[4.,0.],
-        carry:gcs_core::brep::geom::Carry::Line {delta:[0.,0.,2.]},closed:false};
+    let flat = gcs_core::brep::geom::Blend::of(gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},[0.,4.],gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},[4.,0.],gcs_core::brep::geom::Carry::Line {delta:[0.,0.,2.]},false);
     let surface = gcs_core::brep::geom::Surface::Blend(Frame::about([0.;3],[0.,0.,1.]),std::sync::Arc::new(flat));
     for probe in [[2.,0.5,1.],[1.,0.,1.],q] {
         assert!(surface.implicit(probe).is_finite() && surface.gradient(probe).iter().all(|x| x.is_finite()));
@@ -273,9 +271,7 @@ pub(crate) fn nurbs_ball() -> gcs_core::brep::topo::Brep {
     let circle_w = [1.,h,1.,h,1.,h,1.,h,1.];
     let meridian = [[0.,-r],[r,-r],[r,0.],[r,r],[0.,r]];
     let meridian_w = [1.,h,1.,h,1.];
-    let net = Net {du:2,dv:2,uknots:vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vknots:vec![0.,0.,0.,0.5,0.5,1.,1.,1.],
-        poles:circle.iter().map(|c| meridian.iter().map(|m| [m[0]*c[0],m[0]*c[1],m[1]]).collect()).collect(),
-        weights:Some(circle_w.iter().map(|wi| meridian_w.iter().map(|wj| wi*wj).collect()).collect())};
+    let net = Net::of(2,2,vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vec![0.,0.,0.,0.5,0.5,1.,1.,1.],circle.iter().map(|c| meridian.iter().map(|m| [m[0]*c[0],m[0]*c[1],m[1]]).collect()).collect(),Some(circle_w.iter().map(|wi| meridian_w.iter().map(|wj| wi*wj).collect()).collect()));
     gcs_core::brep::build::grid_sheet(&net,&[0.,0.5,1.],&[0.,0.5,1.],&["east".into(),"west".into()],[true,false]).unwrap()
 }
 

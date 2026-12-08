@@ -269,9 +269,7 @@ fn a_spline_ball_grown_is_a_ball() {
     let circle = [[1.,0.],[1.,1.],[0.,1.],[-1.,1.],[-1.,0.],[-1.,-1.],[0.,-1.],[1.,-1.],[1.,0.]];
     let meridian = [[0.,-5.],[5.,-5.],[5.,0.],[5.,5.],[0.,5.]];
     let (cw,mw) = ([1.,FRAC_1_SQRT_2,1.,FRAC_1_SQRT_2,1.,FRAC_1_SQRT_2,1.,FRAC_1_SQRT_2,1.],[1.,FRAC_1_SQRT_2,1.,FRAC_1_SQRT_2,1.]);
-    let net = Net {du:2,dv:2,uknots:vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vknots:vec![0.,0.,0.,0.5,0.5,1.,1.,1.],
-        poles:circle.iter().map(|c| meridian.iter().map(|m| [m[0]*c[0],m[0]*c[1],m[1]]).collect()).collect(),
-        weights:Some(cw.iter().map(|a| mw.iter().map(|b| a*b).collect()).collect())};
+    let net = Net::of(2,2,vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.],vec![0.,0.,0.,0.5,0.5,1.,1.,1.],circle.iter().map(|c| meridian.iter().map(|m| [m[0]*c[0],m[0]*c[1],m[1]]).collect()).collect(),Some(cw.iter().map(|a| mw.iter().map(|b| a*b).collect()).collect()));
     let ball = grid_sheet(&net,&[0.,0.5,1.],&[0.,0.5,1.],&["east".into(),"west".into()],[true,false]).unwrap();
     let g = grown(&ball,2.,Join::Round).unwrap();
     g.check(1e-7).unwrap();
@@ -356,8 +354,7 @@ fn a_surface_moved_along_its_normal_keeps_its_parameters() {
     use cad_kernel::geom::{Curve,Surface};
     use cad_kernel::nurbs::Net;
     let f = Frame::new([0.3,-0.2,0.5],[0.,0.6,0.8],[1.,0.,0.]);
-    let dish = Net {du:2,dv:2,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],weights:None,
-        poles:[(-3.,1.125),(0.,-1.125),(3.,1.125)].iter().map(|&(x,zx)| [(-3.,1.125),(0.,-1.125),(3.,1.125)].iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect()};
+    let dish = Net::of(2,2,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,0.,1.,1.,1.],[(-3.,1.125),(0.,-1.125),(3.,1.125)].iter().map(|&(x,zx)| [(-3.,1.125),(0.,-1.125),(3.,1.125)].iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect(),None);
     let parabola = BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],vec![[-4.,0.,2.],[0.,1.,-2.],[4.,0.,2.]]).unwrap();
     let (at,across) = ([0.3,2.,4.5],[0.2,0.5,0.8]);
     let surfaces: Vec<(Surface,Vec<f64>)> = vec![
@@ -746,8 +743,7 @@ pub(crate) fn thickened_dish(a: f64,h: f64) -> Brep {
     use cad_kernel::nurbs::Net;
     let z = a*a/8.;
     let xs = [(-a,z),(0.,-z),(a,z)];
-    let net = Net {du:2,dv:2,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,0.,1.,1.,1.],weights:None,
-        poles:xs.iter().map(|&(x,zx)| xs.iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect()};
+    let net = Net::of(2,2,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,0.,1.,1.,1.],xs.iter().map(|&(x,zx)| xs.iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect(),None);
     let dish = cad_kernel::build::sheet(net).unwrap();
     thickened(&dish,toward_focus(&dish,h),Join::Round).unwrap()
 }
@@ -763,8 +759,7 @@ pub(crate) fn thickened_dish(a: f64,h: f64) -> Brep {
 #[test]
 fn a_spline_sheet_is_thickened_on_its_exact_offset() {
     use cad_kernel::nurbs::Net;
-    let net = Net {du:2,dv:1,uknots:vec![0.,0.,0.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],weights:None,
-        poles:vec![vec![[-4.,0.,2.],[-4.,10.,2.]],vec![[0.,0.,-2.],[0.,10.,-2.]],vec![[4.,0.,2.],[4.,10.,2.]]]};
+    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],vec![vec![[-4.,0.,2.],[-4.,10.,2.]],vec![[0.,0.,-2.],[0.,10.,-2.]],vec![[4.,0.,2.],[4.,10.,2.]]],None);
     let trough = cad_kernel::build::sheet(net).unwrap();
     let t = thickened(&trough,toward_focus(&trough,1.),Join::Round).unwrap();
     t.check(1e-7).unwrap();

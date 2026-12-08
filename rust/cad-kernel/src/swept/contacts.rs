@@ -1045,7 +1045,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     }
     let image = a.moved(&whole);
     let rims = [a.clone(),image.clone()];
-    let blend = std::sync::Arc::new(Blend {a:a.clone(),ta:[0.,1.],b:a.clone(),tb:[0.,1.],carry,closed});
+    let blend = std::sync::Arc::new(Blend::of(a.clone(),[0.,1.],a.clone(),[0.,1.],carry,closed));
     // **a pole** (#880 Q1b S5): an end of the curve on a turn's axis does not move, so its rail is
     // one point, a degenerate edge of one vertex, as a cone's apex is; read as a curve of no length,
     // the sheet's boundary had no edge along that side of its parameters, and the arrangement's walk

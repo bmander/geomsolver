@@ -2673,8 +2673,8 @@ impl Band {
         let g = self.frame;
         let frame = Frame {o:g.o,x:add(scale(g.x,c),scale(g.y,s)),y:sub(scale(g.y,c),scale(g.x,s)),z:g.z};
         let t = (0.5*half).dtan();
-        crate::slid::Slid {frame,contact:crate::slid::Contact {big:self.big,small:self.small,d:frame.dir_local(unit(d)),side:1.},
-            span:[-t,t],contour:false}
+        crate::slid::Slid::of(frame,crate::slid::Contact {big:self.big,small:self.small,d:frame.dir_local(unit(d)),side:1.},
+            [-t,t],false)
     }
 }
 

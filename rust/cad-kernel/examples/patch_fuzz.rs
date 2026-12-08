@@ -57,8 +57,7 @@ fn main() {
         let y1 = rng.uniform(y0+0.05,v1+0.4);
         if only_case.is_some_and(|c| c != case) { continue }
         let zs: Vec<f64> = (0..5).map(|i| h+a*[1.,-1.,1.,-1.,1.][i]+c*[-1.,0.5,0.,-0.5,1.][i]).collect();
-        let patch = Net {du:4,dv:1,uknots:vec![0.,0.,0.,0.,0.,1.,1.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],weights:None,
-            poles:(0..5).map(|i| { let x = [1.,0.,-1./3.,0.,1.][i]; vec![[x,0.,zs[i]],[x,1.,zs[i]+b]] }).collect()};
+        let patch = Net::of(4,1,vec![0.,0.,0.,0.,0.,1.,1.,1.,1.,1.],vec![0.,0.,1.,1.],(0..5).map(|i| { let x = [1.,0.,-1./3.,0.,1.][i]; vec![[x,0.,zs[i]],[x,1.,zs[i]+b]] }).collect(),None);
         // the block's volume over a rectangle of the plane: ∫∫ (h + a x² + c x^{3/2} + b y)
         let over = |xa: f64,xb: f64,ya: f64,yb: f64| if xb <= xa || yb <= ya { 0. } else {
             (yb-ya)*(h*(xb-xa)+a*(xb.powi(3)-xa.powi(3))/3.+0.4*c*(xb.powf(2.5)-xa.powf(2.5)))+b*(xb-xa)*(yb*yb-ya*ya)/2. };
@@ -108,7 +107,7 @@ fn sliced(mode: &str,cases: usize,seed: u32) {
             let x0 = (2.*u0-1.).powi(2);
             let poles = [(1.,-1.),(-1./3.,1.),(-1./3.,-1.),(1.,1.)].iter()
                 .map(|&(x,z): &(f64,f64)| vec![[x,0.,h+k*z],[x,1.,h+k*z+b]]).collect();
-            let net = Net {du:3,dv:1,uknots:vec![0.,0.,0.,0.,1.,1.,1.,1.],vknots:vec![0.,0.,1.,1.],weights:None,poles};
+            let net = Net::of(3,1,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![0.,0.,1.,1.],poles,None);
             // |A| = ∫∫ (h + k x^{3/2} + b y) over x0 ≤ x ≤ 1, v0 ≤ y ≤ v1; the cusp's line (0, y, h + b y)
             let va = (v1-v0)*(h*(1.-x0)+0.4*k*(1.-x0.powf(2.5)))+b*(1.-x0)*(v1*v1-v0*v0)/2.;
             let y = rng.uniform(v0,v1);
@@ -119,7 +118,7 @@ fn sliced(mode: &str,cases: usize,seed: u32) {
             let (u0,v0) = if near { (rng.uniform(0.505,0.53),rng.uniform(0.505,0.53)) } else { (rng.uniform(0.505,0.7),rng.uniform(0.505,0.7)) };
             let (x,s) = ([-1.,1.,-1.,1.],[-1.,-1./3.,1./3.,1.]);
             let poles = (0..4).map(|i| (0..4).map(|j| [x[i],x[j],h+s[i]*s[j]]).collect()).collect();
-            let net = Net {du:3,dv:3,uknots:vec![0.,0.,0.,0.,1.,1.,1.,1.],vknots:vec![0.,0.,0.,0.,1.,1.,1.,1.],weights:None,poles};
+            let net = Net::of(3,3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![0.,0.,0.,0.,1.,1.,1.,1.],poles,None);
             let (x0,y0) = ((2.*u0-1.).powi(3),(2.*v0-1.).powi(3));
             // |A| = ∫∫ (h + ∛x ∛y) over x0 ≤ x ≤ 1, y0 ≤ y ≤ 1
             let va = h*(1.-x0)*(1.-y0)+0.5625*(1.-x0.powf(4./3.))*(1.-y0.powf(4./3.));
