@@ -40,6 +40,7 @@ mod fillet_definition;
 mod fmath;
 mod interval;
 mod json_escapes;
+mod knife_edges;
 mod kernel_error;
 mod layers;
 mod linalg;

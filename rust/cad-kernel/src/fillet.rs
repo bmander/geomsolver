@@ -57,6 +57,10 @@ struct Meeting<'b> {
     p: V,
     into: [V;2],
     theta: f64,
+    /// Where the faces meet tangent or nearly (`theta` under `MIN_TURN`, a knife edge): how far
+    /// apart they stand across the run a step `s` in from it, `theta s + parting s² / 2`; none
+    /// where they meet at a corner.
+    parting: Option<f64>,
     concave: bool,
     sides: [f64;2],
     surfaces: [Surface;2],
@@ -149,18 +153,72 @@ fn meeting<'b>(b: &'b Brep,at: V,tol: f64) -> Result<Meeting<'b>,KernelError> {
     let theta = dot(da,db).clamp(-1.,1.).dacos();
     // (how nearly flat is too flat depends on what is put there: a ball's radius, a flat's legs;
     // said where it is known, `flat_enough`)
-    if !(theta > MIN_TURN && theta < std::f64::consts::PI) {
-        return Err(KernelError::failed(format!("{} meet too nearly flat or too sharply to round",names())));
+    if !(theta < std::f64::consts::PI) {
+        return Err(KernelError::failed(format!("{} meet too nearly flat to round",names())));
     }
-    let concave = dot(db,na) > 0.;
+    // **a knife edge** (brep-bench's fillet/half-round-groove-knife-edges): faces meeting tangent,
+    // or all but, their outward normals opposed — a wall going on into a groove as wide as the
+    // block, a cylinder laid on a plate — part across the run only as they curve apart. Which way
+    // the corner turns, and how fast the faces part, is read a step in from the edge along each:
+    // the second face's point stands off the first's along the first's normal by `theta h + κ h²
+    // / 2`, outward where the corner holds no material (concave), inward where it does
+    let (concave,parting) = if theta > MIN_TURN { (dot(db,na) > 0.,None) } else {
+        // (the step a thousandth of the body, grown tenfold to a tenth of it until the faces stand
+        // clear of the tolerance: a step short against a tight face, which it would wrap round, and
+        // long enough to read one that parts gently)
+        let gap_at = |h: f64| {
+            let step = |fi: usize,d: V| { let q = add(p,scale(d,h)); b.faces()[fi].surface.point(located.uv(fi,q)) };
+            dot(sub(step(fb,db),step(fa,da)),na)
+        };
+        let (gap,h) = [1e-3,1e-2,1e-1].iter().map(|f| (gap_at(f*b.size()),f*b.size()))
+            .find(|(g,_)| g.abs() > 1e2*tol).unwrap_or((0.,1e-1*b.size()));
+        let kappa = 2.*(gap.abs()-theta*h)/(h*h);
+        // (faces that do not part within a step's reach are one surface to the ball)
+        if !(gap.abs() > 1e2*tol && kappa > 0.) {
+            return Err(KernelError::failed(format!("{} meet tangent and do not part: no ball stands between them",names())));
+        }
+        (gap > 0.,Some(kappa))
+    };
     // each surface offset by `r` toward the ball: along its outward normal at a concave edge
     let side = |f: &Face| { let out = if f.reversed { -1. } else { 1. }; if concave { out } else { -out } };
     let sides = [side(face_a),side(face_b)];
     let [ja,jb] = joined;
     let surfaces = [ja.unwrap_or_else(|| face_a.surface.clone()),jb.unwrap_or_else(|| face_b.surface.clone())];
     let by: Vec<Vec<usize>> = uses.iter().map(|u| u.iter().map(|x| x.0).collect()).collect();
-    Ok(Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,into:[da,db],theta,concave,
+    Ok(Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,into:[da,db],theta,parting,concave,
         sides,surfaces,names:names()})
+}
+
+impl Meeting<'_> {
+    /// How far into the corner, along the faces' bisector, a ball of radius `r` touching both
+    /// stands from their edge: `r / sin(θ/2)` between faces meeting at a corner, and at a knife
+    /// edge where the faces stand `2r` apart, `θ s + κ s² / 2 = 2r` — the ball's centre a seed
+    /// for the offsets' meeting, read exactly there.
+    fn depth(&self,r: f64) -> f64 {
+        match self.parting {
+            None => r/(0.5*self.theta).dsin(),
+            Some(kappa) => { let t = self.theta; (2.*(t*t+4.*kappa*r).sqrt()-2.*t)/(2.*kappa).max(f64::MIN_POSITIVE) }
+        }
+    }
+
+    /// The seed of a ball's centre of radius `r`: `depth` along the bisector, and at a knife edge
+    /// `r` off the first face toward the ball.
+    fn centre_guess(&self,r: f64) -> V {
+        let [da,db] = self.into;
+        let along = add(self.p,scale(unit(add(da,db)),self.depth(r)));
+        if self.parting.is_none() { return along }
+        let n = self.faces[0].surface.normal(self.faces[0].surface.inverse(self.p)).unwrap_or([0.;3]);
+        let out = if self.faces[0].reversed { scale(n,-1.) } else { n };
+        add(along,scale(out,if self.concave { r } else { -r }))
+    }
+
+    /// The seed of a ball's centre of radius `r` over the run's point `q`, `m` the ways from each
+    /// face toward the region there: across the corner (`across`), and at a knife edge, where the
+    /// two ways are opposed and the corner holds no ball, `centre_guess` carried to `q`.
+    fn centre_over(&self,r: f64) -> impl Fn(V,[V;2]) -> V + use<> {
+        let knife = self.parting.map(|_| sub(self.centre_guess(r),self.p));
+        move |q,m| match knife { None => across(q,m,r),Some(d) => add(q,d) }
+    }
 }
 
 /// **A side of faces cut from one sheet** (brep-bench's `fillet/nurbs-cylinder-rim`, its side a
@@ -658,7 +716,9 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     if let Some((o,z)) = coaxial(&m.surfaces,tol).filter(|_| m.stops.is_empty()) {
         return revolved(b,&m,&onto,o,z,r,tol,wedge)
     }
-    let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,into:[da,db],theta,concave,sides,surfaces,
+    let (guess,depth,knife) = (m.centre_guess(r),m.depth(r),m.parting.is_some());
+    let over = m.centre_over(r);
+    let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,concave,sides,surfaces,
         names,..} = m;
     let names = || names.clone();
     // the spine: the offsets' meeting through the ball's centre in the corner at `p`
@@ -667,7 +727,6 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     // gradient, the face's own where it has one in closed form, and where a sheet's is read past
     // its domain, its continuation's (`Surface::Offset`), as the ball's centre runs on it
     let toward = |k: usize,c: V| scale(unit([oa,ob][k].gradient(c)),-sides[k]);
-    let guess = add(p,scale(unit(add(da,db)),r/(0.5*theta).dsin()));
     let seed = onto.project(guess);
     let spine = match super::ssi::intersect(oa,ob,tol) {
         super::ssi::Ssi::Curves(cs) => cs,
@@ -680,7 +739,7 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
             let ((lo,hi),grow) = if [oa,ob].iter().any(|s| matches!(s,Surface::Offset(..))) {
                 let mut bx = super::geom::EMPTY;
                 for &e in &chain { if let EdgeCurve::Curve(c) = &b.edges()[e].curve { super::geom::widen(&mut bx,c.bounds(b.edges()[e].t)); } }
-                (bx,r+2.*r/(0.5*theta).dsin())
+                (bx,r+2.*depth)
             } else { let (lo,hi) = b.bounds(); ((lo,hi),4.*r+norm(sub(hi,lo))) };
             super::ssi::trace(oa,ob,&[seed],lo.map(|x| x-grow),hi.map(|x| x+grow),tol)?
         }
@@ -711,12 +770,12 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         // a tangent chain's seam: the ball over the vertex, where its contact with the side going on
         // must stand on the seam too, or no one section joins this run to the next
         let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
-            let c = onto.project(across(p,m,r));
+            let c = onto.project(over(p,m));
             ball_section(b,&uses,&sides_faces[k],f,v,(c,[toward(0,c),toward(1,c)],r),k,leaving,tol,&names())
         };
         let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,&section)?;
         // the ball's centre over the vertex, `r` from each face
-        let t = spine.inverse(onto.project(across(p,m,r)));
+        let t = spine.inverse(onto.project(over(p,m)));
         ends.push(Stop {trim,t,faces});
     }
     // each strip's surface, its seam turned away from the loop
@@ -791,11 +850,12 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         };
         let length = spine.period().unwrap_or(ceiling-floor);
         let step = if length.is_finite() { length/2048. } else { r/64. };
-        // the section: the ball's centre, its arc, and the corner across it
+        // the section: the ball's centre, its arc, and the corner across it (at a knife edge the
+        // edge itself, `run_foot`)
         let past = |t: f64,e: &Trim| {
             let c = spine.point(t);
             let ends = [toward(0,c),toward(1,c)];
-            let corner = across(c,ends,r);
+            let corner = if knife { run_foot(b,&chain,c) } else { across(c,ends,r) };
             e.past((0..=8).map(|k| add(c,scale(slerp(ends[0],ends[1],k as f64/8.),r))).chain([c,corner]),0.1*r)
         };
         let room = |lo: f64,hi: f64| lo >= floor && hi <= ceiling && spine.period().is_none_or(|p| hi-lo < p);
@@ -816,15 +876,20 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         }
         (lo,hi-lo)
     };
-    // **between two planes the round is a cylinder**, as the flat there is a plane (`flat_along`):
-    // the spine a line and every section the same, the piece is the prism on the section
-    if let (Curve::Line {d,..},true) = (&spine,prismatic(&surfaces,&ends)) {
+    // **between two planes the round is a cylinder**, as the flat there is a plane (`flat_along`),
+    // and so between planes and cylinders all running along a straight spine (a knife edge where
+    // a wall goes on tangent into a groove): every section the same, the piece is the prism on the
+    // section, its legs the faces' own sections from the edge to the contacts, a line on a plane
+    // and an arc on a cylinder (`section_on`)
+    if let (Curve::Line {d,..},true) = (&spine,ruled_along(&surfaces,&ends,&spine)) {
         let frame = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
-        let reach = corner_reach(&frame,r,&names())?;
+        let reach = if knife { knife_reach(b,&chain,&frame,r,&names())? } else { corner_reach(&frame,r,&names())? };
         holds_ball(b,&uses,&sides_faces,&chain,&ends,&frame,&surfaces,sides,r,reach,tol,&names(),wedge)?;
         let ((c0,e),c1) = (frame(0.),spine.point(t0+span));
         let trims: Vec<Trim> = ends.into_iter().map(|x| x.trim).collect();
-        let piece = carried(&round_section(across(c0,e,r),c0,e,r,*d),span,&trims)?;
+        // (the edge's point in the section through `c0`: the faces' meeting is a line along the spine)
+        let corner = add(p,scale(*d,dot(sub(c0,p),*d)));
+        let piece = carried(&section_on(&surfaces,corner,c0,e,r,*d),span,&trims)?;
         let touch = |c: V,k: usize| add(c,scale(e[k],r));
         let contacts = [segment(touch(c0,0),touch(c1,0))?,segment(touch(c0,1),touch(c1,1))?];
         return Ok(Rolled {piece,chain,spine:segment(c0,c1)?,contacts,concave,r,reach,trims})
@@ -845,7 +910,7 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         f
     };
     let canal = |u: f64,v: f64| { let (c,e) = frame_at(u); add(c,scale(slerp(e[0],e[1],v),r)) };
-    let reach = corner_reach(&frame_at,r,&names())?;
+    let reach = if knife { knife_reach(b,&chain,&frame_at,r,&names())? } else { corner_reach(&frame_at,r,&names())? };
     // (read uncached: the band's probes are no stations the fit asks for)
     holds_ball(b,&uses,&sides_faces,&chain,&ends,&frame_of,&surfaces,sides,r,reach,tol,&names(),wedge)?;
     // fitted to a tenth of the boundary's own tolerance however loosely `tol` reads it
@@ -940,7 +1005,7 @@ fn open_run(b: &Brep,chain: &[usize],net: &Net,net_err: f64,strips: [Surface;2],
 /// (`holds_ball`).
 fn standing(b: &Brep,m: &Meeting,offsets: [Offset;2],r: f64,tol: f64,wedge: &[(V,V)],beside: bool)
     -> Result<Rolled,KernelError> {
-    let Meeting {uses,sides_faces,chain,stops,p,into,theta,concave,sides,surfaces,names,..} = m;
+    let Meeting {uses,sides_faces,chain,stops,concave,sides,surfaces,names,..} = m;
     // the face whose offset closes onto a curve, and the other's offset
     let (k,closed,other) = match offsets {
         [Offset::Curve(c),Offset::Surface(s)] => (0,c,s),
@@ -952,7 +1017,7 @@ fn standing(b: &Brep,m: &Meeting,offsets: [Offset;2],r: f64,tol: f64,wedge: &[(V
     };
     let o = 1-k;
     // the centre: where the curve meets the other offset, the meeting nearest the ball in the corner
-    let guess = add(*p,scale(unit(add(into[0],into[1])),r/(0.5*theta).dsin()));
+    let guess = m.centre_guess(r);
     let centre = nearest_crossing(&closed,&other,tol,b.bounds(),4.*r,guess)?.ok_or_else(|| {
         KernelError::failed(format!("the ball between {names} rolls along what `{}` closes onto, filling it",b.faces()[sides_faces[k][0]].name))
     })?.ok_or_else(|| KernelError::failed(format!("the ball between {names} rolls nowhere")))?;
@@ -1840,6 +1905,36 @@ fn round_section(corner: V,c: V,e: [V;2],r: f64,axis: V) -> super::build::Profil
         names:vec![["a","round","b"].map(String::from).to_vec()]}
 }
 
+/// `round_section` with its legs on `surfaces`, all running along `axis`: a leg on a plane the
+/// line from `corner` to its contact, on a cylinder the arc of the cylinder's section between them
+/// (the shorter way round).
+fn section_on(surfaces: &[Surface;2],corner: V,c: V,e: [V;2],r: f64,axis: V) -> super::build::Profile {
+    use super::build::ProfileEdge;
+    let mut section = round_section(corner,c,e,r,axis);
+    for (k,slot) in [(0,0),(1,2)] {
+        let Surface::Cylinder(f,radius) = &surfaces[k] else { continue };
+        let touch = add(c,scale(e[k],r));
+        let o = add(f.o,scale(axis,dot(sub(corner,f.o),axis)));
+        let (from,to) = (unit(sub(corner,o)),unit(sub(touch,o)));
+        let z = if dot(cross(from,to),axis) > 0. { axis } else { scale(axis,-1.) };
+        let turn = dot(from,to).clamp(-1.,1.).dacos();
+        section.loops[0][slot] = ProfileEdge::Arc {frame:Frame::new(o,z,from),r:*radius,span:Some([0.,turn])};
+    }
+    section
+}
+
+/// Whether a run between `surfaces` is a prism along the straight `spine`: each a plane or a
+/// cylinder about a line along it, the run ending at both ends, and no face going on tangent from
+/// either there (the piece taking on from that section is fitted).
+fn ruled_along(surfaces: &[Surface;2],ends: &[Stop],spine: &Curve) -> bool {
+    let Curve::Line {d,..} = spine else { return false };
+    surfaces.iter().all(|s| match s {
+        Surface::Plane(_) => true,
+        Surface::Cylinder(f,_) => norm(cross(unit(f.z),unit(*d))) < 1e-12,
+        _ => false,
+    }) && !ends.is_empty() && !ends.iter().flat_map(|e| &e.trim.cuts).any(|c| matches!(c,Cut::Section {..}))
+}
+
 /// The circle of radius `r` about `f`'s origin in its `x`–`y` plane, exactly: a rational quadratic
 /// B-spline of four quarters, starting along `x`.
 fn circle_spline(f: &Frame,r: f64) -> Result<BSpline,KernelError> {
@@ -1857,6 +1952,33 @@ fn circle_spline(f: &Frame,r: f64) -> Result<BSpline,KernelError> {
 /// contacts — refused where the corner folds or wedges the ball flat.
 fn corner_reach(frame_at: &dyn Fn(f64) -> (V,[V;2]),r: f64,names: &str) -> Result<f64,KernelError> {
     corner_reach_by(frame_at,&|_| r,names)
+}
+
+/// `corner_reach` at a knife edge (`Meeting::parting`), where the section's corner is the edge
+/// itself, not where the tangents at the contacts cross: how far the run `chain` of `b` stands from
+/// the ball's centre at most, all the way round `frame_at`, and never less than `r` — refused where
+/// the arc turns through nothing or a half turn (the faces parallel at the contacts). A ball between
+/// faces parting gently turns nearly half round, and its tangents cross far off.
+fn knife_reach(b: &Brep,chain: &[usize],frame_at: &dyn Fn(f64) -> (V,[V;2]),r: f64,names: &str) -> Result<f64,KernelError> {
+    let mut reach = r;
+    for k in 0..=256 {
+        let (c,e) = frame_at(k as f64/256.);
+        let w = dot(e[0],e[1]).clamp(-1.,1.).dacos();
+        if !(w > 0. && w < std::f64::consts::PI-1e-9) {
+            return Err(KernelError::failed(format!("the ball between {names} wedges flat somewhere along their meeting")));
+        }
+        reach = reach.max(distance(c,run_foot(b,chain,c)));
+    }
+    Ok(reach)
+}
+
+/// The foot of `q` on the curves of the run of `b`'s edges `chain`, carried on past their ends as
+/// the curves go (a section past a run's end has its corner there), the nearest.
+fn run_foot(b: &Brep,chain: &[usize],q: V) -> V {
+    chain.iter().filter_map(|&e| {
+        let EdgeCurve::Curve(c) = &b.edges()[e].curve else { return None };
+        Some(c.point(c.inverse(q)))
+    }).min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap_or(q)
 }
 
 /// `corner_reach` of a ball whose radius at `u` is `radius(u)`.
@@ -2184,10 +2306,17 @@ impl<'a> Band<'a> {
 /// the face inside the loop. Between two planes the flat is a plane, and about one axis
 /// (`coaxial`) it is the section's triangle turned: both exact, no net fitted.
 pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Brep,KernelError> {
-    let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,sides,surfaces,concave,names,..} = meeting(b,at,tol)?;
+    let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,parting,sides,surfaces,concave,names,..} = meeting(b,at,tol)?;
     // (a flat between faces turning less than `MIN_TURN` is not built: its legs' offsets meet no
     // better than a ball's centre does, `flat_enough`, and none is asked for)
     if std::f64::consts::PI-theta < MIN_TURN { return Err(KernelError::failed(format!("{names} meet too nearly flat to round"))) }
+    // (nor along a knife edge: the faces' meeting there is a touch, which no section square to it
+    // crosses, and a leg read from the other face's surface is not the chord from the edge a
+    // knife edge's chamfer is drawn by; a section's cusp is chamfered by `corners::chamfer`)
+    if parting.is_some() {
+        return Err(KernelError::failed(format!("{names} meet tangent, a knife edge: no flat is cut along one yet (a section's cusp is \
+            chamfered by `corners::chamfer`)")))
+    }
     // which face is `a`
     let swap = on_a.is_some_and(|q| surfaces[1].implicit(q).abs() < surfaces[0].implicit(q).abs());
     let legs = if swap { [legs[1],legs[0]] } else { legs };

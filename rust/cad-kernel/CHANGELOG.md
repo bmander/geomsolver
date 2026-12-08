@@ -8,6 +8,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A knife edge is rounded** (brep-bench's fillet/half-round-groove-knife-edges). `fillet::roll`
+  rolls a ball into an edge whose faces meet tangent, their normals opposed — a wall going on
+  tangent into a groove — reading which way the corner turns and how fast the faces part a step in
+  from the edge, and seeding the ball where they stand `2r` apart; it was refused as meeting "too
+  nearly flat or too sharply". Along a straight spine between planes and cylinders parallel to it
+  the round is the prism on its section, exact, as between two planes. `fillet::flat_along` refuses
+  a knife edge by name rather than searching. `corners::round` and `corners::chamfer` cut a section's
+  cusp on the side its steps bend apart to (the sign of a vanishing cross product before), and a
+  ball there stands at the offsets' crossing whose feet lie on the steps (a tie before).
+
 ## [0.34.0] - 2026-12-06
 
 - **A B-rep keeps its own invariants** (#1081). Breaking: `Brep`'s fields (`vertices`, `edges`,
