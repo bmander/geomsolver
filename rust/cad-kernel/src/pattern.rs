@@ -130,6 +130,7 @@ fn same_surface(a: &Surface,b: &Surface) -> bool {
 /// turned a pitch either way, lies on the other within `tol`; vertices matched across a side within
 /// `tol` too.
 pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built,KernelError> {
+    let start = crate::util::clock::Instant::now();
     if count < 2 { return Err(KernelError::failed("a pattern needs at least two copies")) }
     let a = { let l = norm(axis); [axis[0]/l,axis[1]/l,axis[2]/l] };
     let pitch = TAU/count as f64;
@@ -207,14 +208,19 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     let mut ring = vec![false;faces.len()];
     // the joins between pieces of a face that does not close round the axis (copy k's to copy k + 1's)
     let mut links: Vec<((usize,usize),(usize,usize))> = Vec::new();
+    // **a side edge kept** (`split`, by the near edge and its far partner): where the pieces across
+    // it are no pieces of one surface the turn keeps — a sheet of a sweep running across the side
+    // (the helicon's tooth spaces, curved across the ring) — they stay two faces, copy k's piece and
+    // copy k + 1's meeting along copy k + 1's near edge, the far one standing for it
+    let mut split = vec![false;sector.edges().len()];
     for &e in &joined {
         let (n,_) = edge_partner[e.index()].unwrap();
         let (fa,fb) = (across(e,sides[1])?,across(EdgeId(n),sides[0])?);
         if !(kept[fa].kept() && kept[fa] == kept[fb] && same_surface(&faces[fa].surface,&faces[fb].surface)
             && faces[fa].reversed == faces[fb].reversed) {
-            return Err(KernelError::failed(format!("across a side, a {} meets a {}: only pieces of one surface the turn keeps (of revolution about \
-                the axis, or a plane square to it) are joined",
-                faces[fa].surface.kind(),faces[fb].surface.kind())))
+            split[e.index()] = true;
+            split[n as usize] = true;
+            continue
         }
         if fa == fb { ring[fa] = true; }
         for k in 0..count {
@@ -283,7 +289,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     for k in 0..count { for (e,edge) in sector.edges().iter().enumerate() {
         let e_id = EdgeId::new(e);
         let near = near_edges.binary_search(&e_id).is_ok();
-        if side_of(e_id) && !(near && k == 0 && { let f = across(e_id,sides[0])?; ring[f] && revolved[f] }) { continue }
+        if side_of(e_id) && !(near && split[e]) && !(near && k == 0 && { let f = across(e_id,sides[0])?; ring[f] && revolved[f] }) { continue }
         let curve = match &edge.curve { EdgeCurve::Curve(c) => EdgeCurve::Curve(c.moved(&turn(k))),EdgeCurve::Degenerate => EdgeCurve::Degenerate };
         eid[k*sector.edges().len()+e] = out.edge(curve,edge.t,edge.v.map(|v| vertex(k,v)));
     } }
@@ -328,7 +334,18 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
                 let at = moved(f,(if ring[f] { k as i64 } else { place[&(k,f)] }) as f64);
                 // a flat ring is an annulus: its junctions are all left out, no seam kept
                 let seam = ring[f] && revolved[f];
-                let (edge,reversed,pcurve) = if far_edges.binary_search(&c.edge).is_ok() {
+                let (edge,reversed,pcurve) = if split[c.edge.index()] && far_edges.binary_search(&c.edge).is_ok() {
+                    // (a kept side edge's far use: the next copy's near edge, its parameters inverted
+                    // onto this piece's surface between its ends')
+                    let (n,same) = edge_partner[c.edge.index()].unwrap();
+                    let e = &sector.edges()[c.edge.index()];
+                    let moved_use = moved_pcurve(&c.pcurve,&at);
+                    let ends = e.t.map(|t| moved_use.at(t,e,&faces[f].surface,sector.vertices()));
+                    let [a,b] = if same { ends } else { [ends[1],ends[0]] };
+                    (eid[((k+1)%count)*sector.edges().len()+n as usize],if same { c.reversed } else { !c.reversed },Pcurve::Inverse {a,b})
+                } else if split[c.edge.index()] {
+                    (eid[k*sector.edges().len()+c.edge.index()],c.reversed,moved_pcurve(&c.pcurve,&at))
+                } else if far_edges.binary_search(&c.edge).is_ok() {
                     // the far side: a ring's last junction is its seam, copy 0's near edge, read a period on
                     if !(seam && k == count-1) { continue }
                     let (n,same) = edge_partner[c.edge.index()].unwrap();
@@ -349,7 +366,9 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     }
     // vertices no edge uses (a side's own) left out
     out.compacted();
+    let clock = crate::util::clock::Instant::now();
     out.measure_tolerances();
+    if crate::timing() { eprintln!("pattern: built in {:?}, its tolerances measured in {:?}",start.elapsed(),clock.elapsed()) }
     Ok(Built {solid:out.finish(),sides,step,matched,sector:sector.clone(),o,a,count,partner,edge_partner})
 }
 

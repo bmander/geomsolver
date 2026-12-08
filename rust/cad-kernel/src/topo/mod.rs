@@ -879,6 +879,26 @@ impl Brep {
         for e in &self.edges { if let EdgeCurve::Curve(c) = &e.curve { widen(&mut b,c.bounds(e.t)); } }
         b
     }
+    /// **A box about every point of one face**, never smaller than it (`bounds`, face by face): its
+    /// edges' `Curve::bounds` grown by their tolerances, and where it may bulge past them its
+    /// surface's `bounds_over` the parameters its loops reach — so a face wound round an axis many
+    /// times, a thread's flank, is boxed whole, where samples a turn apart along its edges miss its
+    /// sides (a ray from inside a thread read no crossing of a flank whose box stood short of it).
+    /// `range` gives those parameters as `parameter_range` reads them, read by a caller sampling its
+    /// loops already (`query::face_box`).
+    pub(crate) fn face_bounds(&self,f: &Face,range: impl FnOnce() -> [[f64;2];2]) -> Box3 {
+        let mut b = EMPTY;
+        for c in f.loops.iter().flatten() {
+            let e = &self.edges[c.edge.index()];
+            for v in e.v { include(&mut b,self.vertices[v.index()].p); }
+            if let EdgeCurve::Curve(cv) = &e.curve {
+                let (lo,hi) = cv.bounds(e.t);
+                widen(&mut b,(lo.map(|x| x-e.tol),hi.map(|x| x+e.tol)));
+            }
+        }
+        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(range)); }
+        b
+    }
     /// The parameters a face's loops (one or more) reach: read at 17 points along each use and
     /// widened by the largest step between two of them, so a range read off an inverted pcurve is
     /// not short.
@@ -1338,13 +1358,16 @@ impl Brep {
     /// gap of 1.1e-5 where its pcurve stood 1.5e-5 off between two of them (#1013), and a piece of
     /// it in a Boolean's result failed `check`.
     pub(super) fn measure_tolerances_inner(&mut self) {
+        // (each face's uses read apart, on every core where the faces are many: the largest gap is
+        // the same whichever order they are read in — a pattern's thirty copies read each copy's
+        // own, its pcurves no exact turn of the first's: shared, a helical gear's stood 4e-8 off)
+        let read = |fi: usize| -> Vec<(usize,f64)> {
+            self.faces[fi].loops.iter().flatten().map(|c| (c.edge.index(),self.standing(FaceId::new(fi),c))).collect()
+        };
+        let n = self.faces.len();
+        let gaps_of: Vec<Vec<(usize,f64)>> = if n >= SPREAD_FACES { crate::util::par::indices(n,read) } else { (0..n).map(read).collect() };
         let mut gaps = vec![0_f64;self.edges.len()];
-        for (fi,f) in self.faces.iter().enumerate() {
-            for c in f.loops.iter().flatten() {
-                let gap = &mut gaps[c.edge.index()];
-                *gap = gap.max(self.standing(FaceId::new(fi),c));
-            }
-        }
+        for (e,gap) in gaps_of.into_iter().flatten() { gaps[e] = gaps[e].max(gap); }
         let mut at_vertex = vec![0_f64;self.vertices.len()];
         for (e,gap) in self.edges.iter_mut().zip(gaps) {
             let ends = match &e.curve {
@@ -1360,6 +1383,10 @@ impl Brep {
         for (v,d) in self.vertices.iter_mut().zip(at_vertex) { v.tol = v.tol.max(d); }
     }
 }
+
+/// How many faces a solid has before `measure_tolerances` reads them on every core (fewer, the
+/// threads cost more than they spare).
+const SPREAD_FACES: usize = 32;
 
 /// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
 /// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).

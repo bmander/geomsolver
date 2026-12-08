@@ -2239,7 +2239,8 @@ impl crate::util::isolate::Formula for Helical {
 
 /// A face's box in space, from its edges and a grid across its parameters, grown by what the
 /// samples may miss between them (a quarter of the longest step bounds the bulge of an arc no more
-/// than a semicircle between two samples).
+/// than a semicircle between two samples), and widened to the face's certified box
+/// (`Brep::face_bounds`) where samples more than a semicircle apart miss more.
 pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
     let f = &b.faces()[fi];
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
@@ -2249,15 +2250,21 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
         if let Some(q) = *last { step = step.max(distance(p,q)); }
         *last = Some(p);
     };
-    let (mut ulo,mut uhi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
+    // (the parameters the loops reach, widened by the largest step between two of their samples, as
+    // `Brep::parameter_range` reads them: read here once, for `Brep::face_bounds`)
+    let (mut ulo,mut uhi,mut ustep) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
     for l in &f.loops { for c in l {
         let e = &b.edges()[c.edge.index()];
-        let mut last = None;
+        let (mut last,mut last_uv): (_,Option<[f64;2]>) = (None,None);
         for j in 0..=16 {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/16.;
             grow(e.point(t,b.vertices()),&mut last);
             let uv = c.pcurve.at(t,e,&f.surface,b.vertices());
-            for k in 0..2 { ulo[k] = ulo[k].min(uv[k]); uhi[k] = uhi[k].max(uv[k]); }
+            for k in 0..2 {
+                ulo[k] = ulo[k].min(uv[k]); uhi[k] = uhi[k].max(uv[k]);
+                if let Some(l) = last_uv { ustep[k] = ustep[k].max((uv[k]-l[k]).abs()); }
+            }
+            last_uv = Some(uv);
         }
     } }
     for i in 0..=8 {
@@ -2268,7 +2275,11 @@ pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
         }
     }
     let pad = step/4.;
-    (lo.map(|x| x-pad),hi.map(|x| x+pad))
+    // (and the face's certified box, `Brep::face_bounds`: a face wound round an axis, its samples a
+    // turn apart, bulges past them by more than a quarter step)
+    let mut bx = (lo.map(|x| x-pad),hi.map(|x| x+pad));
+    super::geom::widen(&mut bx,b.face_bounds(f,|| std::array::from_fn(|k| [ulo[k]-ustep[k],uhi[k]+ustep[k]])));
+    bx
 }
 
 /// How far box `(lo, hi)` is from `p`: 0 inside it.
