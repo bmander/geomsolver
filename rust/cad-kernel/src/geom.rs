@@ -8,6 +8,9 @@ use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 use super::turned::Exact;
 pub use super::nurbs::BSpline;
+pub use defined::{CurveDefinition,Defined,Same};
+
+mod defined;
 
 pub type V = [f64;3];
 pub(crate) type Uv = [f64;2];
@@ -57,7 +60,7 @@ fn curve_size(c: &Curve) -> f64 {
         Curve::BSpline(b) => *b.kept().size.get(|| diagonal(c.bounds(b.domain()))),
         Curve::Turned(m) => m.size(),
         Curve::Slid(m) => m.size(),
-        Curve::Trochoid(m) => m.size(),
+        Curve::Defined(d) => d.size(),
         _ => 0.,
     }
 }
@@ -2872,9 +2875,10 @@ pub enum Curve {
     /// `slid::Slid`): one half of a closed curve read in closed form, the curve's parameter
     /// `tan(u/2)` of the angle round the torus's axis from the half's middle.
     Slid(Arc<super::slid::Slid>),
-    /// A point's path under a planar motion of turns and slides (#721 F1d, `trochoid::Trochoid`): a
-    /// sum of terms `(a + b t) e^{iωt}` in its frame's plane, the curve's parameter the motion's.
-    Trochoid(Arc<super::trochoid::Trochoid>),
+    /// A curve defined by the feature that makes it (#1083, `CurveDefinition`) — a point's path
+    /// under a planar motion of turns and slides among them — read through what the definition
+    /// answers, never by its type.
+    Defined(Defined),
     /// A curve on a sheet carried along the sheet's normal onto its offset (`parallel::Parallel`):
     /// a face's edge moved with the face (`offset::carried_sweep`), the curve's parameter its own.
     Parallel(Arc<super::parallel::Parallel>),
@@ -2885,14 +2889,15 @@ impl Curve {
         match self { Curve::Line {..} => "line",Curve::Circle(..) => "circle",Curve::Ellipse(..) => "ellipse",
             Curve::Traced(..) => "traced",Curve::BSpline(..) => "bspline",Curve::Iso(..) => "iso",
             Curve::Rail(..) => "rail",Curve::Rim(..) => "rim",Curve::Affine(..) => "affine",Curve::SheetCut(..) => "sheet cut",
-            Curve::Turned(..) => "turned",Curve::Slid(..) => "slid",Curve::Trochoid(..) => "trochoid",
+            Curve::Turned(..) => "turned",Curve::Slid(..) => "slid",Curve::Defined(d) => d.kind(),
             Curve::Parallel(..) => "parallel" }
     }
     pub fn period(&self) -> Option<f64> {
         match self {
             // (a spline closed on itself with no corner is read round, `BSpline::looped`)
             Curve::BSpline(ref b) => b.periodic.then(|| b.width()),
-            Curve::Line {..} | Curve::Iso(..) | Curve::Rail(..) | Curve::SheetCut(..) | Curve::Slid(..) | Curve::Trochoid(..) => None,
+            Curve::Line {..} | Curve::Iso(..) | Curve::Rail(..) | Curve::SheetCut(..) | Curve::Slid(..) => None,
+            Curve::Defined(d) => d.period(),
             Curve::Turned(ref t) => t.period(),
             Curve::Parallel(ref m) => m.of.period(),
             Curve::Rim(ref w,_) => w.period(),
@@ -2925,7 +2930,7 @@ impl Curve {
             Curve::Affine(ref m) => m.d2(t),
             Curve::Turned(ref m) => m.d2(t),
             Curve::Slid(ref m) => m.d2(t),
-            Curve::Trochoid(ref m) => m.d2(t),
+            Curve::Defined(ref d) => d.d2(t),
             Curve::Parallel(ref m) => m.d2(t),
             Curve::Line {p,d} => (add(p,scale(d,t)),d,[0.;3]),
             Curve::Circle(f,r) => {
@@ -2949,19 +2954,21 @@ impl Curve {
             Curve::Rim(w,_) => w.breaks(0,[a,b]),
             Curve::Affine(m) => m.breaks([a,b]),
             Curve::Parallel(m) => m.of.breaks([a,b]),
+            Curve::Defined(d) => d.breaks([a,b]),
             _ => vec![],
         }
     }
     pub fn point(&self,t: f64) -> V {
         // (a traced curve's point by one projection: its derivative takes two more, #798)
         match self { Curve::BSpline(b) => b.point(t),Curve::SheetCut(c) => c.point(t),Curve::Traced(c) => c.at(t),
-            Curve::Parallel(m) => m.point(t),Curve::Affine(m) => m.point(t),_ => self.d2(t).0 }
+            Curve::Parallel(m) => m.point(t),Curve::Affine(m) => m.point(t),
+            Curve::Defined(d) => d.point(t),_ => self.d2(t).0 }
     }
     pub fn tangent(&self,t: f64) -> V { self.d1(t).1 }
     /// `C`, `C'`: `d2`'s, a B-spline's second derivative not read.
     pub fn d1(&self,t: f64) -> (V,V) {
         match self { Curve::BSpline(b) => b.d1(t),Curve::SheetCut(c) => c.d1(t),Curve::Parallel(m) => m.d1(t),Curve::Traced(c) => c.d1(t),
-            Curve::Affine(m) => m.d1(t),
+            Curve::Affine(m) => m.d1(t),Curve::Defined(d) => d.d1(t),
             _ => { let (x,d,_) = self.d2(t); (x,d) } }
     }
     /// The parameter of the point of the curve nearest `p` (`t ∈ [0, 2π)` on a closed curve);
@@ -3012,7 +3019,7 @@ impl Curve {
             Curve::Affine(ref m) => m.inverse(p),
             Curve::Turned(ref m) => m.inverse(p),
             Curve::Slid(ref m) => m.inverse(p),
-            Curve::Trochoid(ref m) => m.inverse(p),
+            Curve::Defined(ref d) => d.inverse(p),
             Curve::Parallel(ref m) => self.newton(p,m.seed(p),if m.of.period().is_some() { None } else { curve_domain(&m.of) }),
             Curve::Line {p: q,d} => dot(sub(p,q),d),
             Curve::Circle(f,_) => { let [x,y,_] = f.local(p); wrap(y.datan2(x)) }
@@ -3038,19 +3045,20 @@ impl Curve {
         }
     }
     /// The span of a curve read exactly in a frame (`turned::Exact`: a turned contact's meridian, a
-    /// slid torus's contact), none for any other.
+    /// slid torus's contact) or defined by a feature (`CurveDefinition::span`), none for any other.
     pub fn exact_span(&self) -> Option<[f64;2]> {
-        match self { Curve::Turned(m) => Some(m.span()),Curve::Slid(m) => Some(m.span()),Curve::Trochoid(m) => Some(m.span()),_ => None }
+        match self { Curve::Turned(m) => Some(m.span()),Curve::Slid(m) => Some(m.span()),Curve::Defined(d) => Some(d.span()),_ => None }
     }
     /// The parameter of its point nearest `p`, refined from `t`, for a curve that refines its foot
-    /// from a hint: a spline (`BSpline::refined`), and a curve read exactly in a frame (Newton,
-    /// `turned::Exact`); none for any other.
+    /// from a hint: a spline (`BSpline::refined`), a curve read exactly in a frame (Newton,
+    /// `turned::Exact`) and a definition that answers one (`CurveDefinition::refined`); none for
+    /// any other.
     fn refined(&self,p: V,t: f64) -> Option<f64> {
         match self {
             Curve::BSpline(b) => Some(b.refined(p,t)),
             Curve::Turned(m) => Some(m.newton(p,t)),
             Curve::Slid(m) => Some(m.newton(p,t)),
-            Curve::Trochoid(m) => Some(m.newton(p,t)),
+            Curve::Defined(d) => d.refined(p,t),
             _ => None,
         }
     }
@@ -3090,7 +3098,7 @@ impl Curve {
             Curve::Affine(ref m) => m.speed(),
             Curve::Turned(ref m) => m.speed(),
             Curve::Slid(ref m) => m.speed(),
-            Curve::Trochoid(ref m) => m.speed(),
+            Curve::Defined(ref d) => d.speed(),
             Curve::Parallel(ref m) => m.speed,
         }
     }
@@ -3131,7 +3139,7 @@ impl Curve {
             Curve::Affine(ref m) => m.bounds([t0,t1]),
             Curve::Turned(ref m) => m.bounds([t0,t1]),
             Curve::Slid(ref m) => m.bounds([t0,t1]),
-            Curve::Trochoid(ref m) => m.bounds([t0,t1]),
+            Curve::Defined(ref d) => d.bounds([t0,t1]),
             Curve::Parallel(ref m) => m.bounds([t0,t1]),
             Curve::Traced(ref c) => {
                 // the chords reaching the interval, so its ends' too
@@ -3168,7 +3176,7 @@ impl Curve {
             Curve::Rim(ref w,s) => Curve::Rim(Arc::new(w.moved(m)),s),
             Curve::Turned(ref t) => Curve::Turned(Arc::new(t.moved(m).expect("a rigid motion keeps a frame's hand"))),
             Curve::Slid(ref t) => Curve::Slid(Arc::new(t.moved(m))),
-            Curve::Trochoid(ref t) => Curve::Trochoid(Arc::new(t.moved(m))),
+            Curve::Defined(ref d) => d.moved(m),
             Curve::Parallel(ref t) => Curve::Parallel(Arc::new(t.moved(m))),
             Curve::Affine(ref a) => Curve::Affine(Arc::new(super::affine::MappedCurve::new(
                 a.map.then(&super::affine::Affine::of_rigid(m)),a.of.clone(),a.at))),
@@ -3186,7 +3194,8 @@ impl Curve {
             Curve::Traced(ref c) => Curve::Traced(std::sync::Arc::new(Traced::carried(c.a.reflected(m)?.0,c.b.reflected(m)?.0,
                 c.pts.iter().map(|&p| m.point(p)).collect(),c))),
             // (a slid contact's points are read off its frame, which a reflection carries)
-            Curve::Affine(_) | Curve::Slid(_) | Curve::Trochoid(_) => self.moved(m),
+            Curve::Affine(_) | Curve::Slid(_) => self.moved(m),
+            Curve::Defined(ref d) => d.reflected(m)?,
             Curve::Parallel(ref t) => Curve::Parallel(Arc::new(t.reflected(m)?)),
             // (a meridian's points read its frame's `x` and `z` alone: reflected, carried)
             Curve::Turned(ref t) => match t.moved(m) {
@@ -3268,7 +3277,7 @@ pub fn curve_domain(c: &Curve) -> Option<[f64;2]> {
         Curve::Affine(m) => { let [a,b] = curve_domain(&m.of)?; let (x,y) = (m.at[0]*a+m.at[1],m.at[0]*b+m.at[1]); [x.min(y),x.max(y)] }
         Curve::Turned(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
         Curve::Slid(m) => { use crate::turned::Exact; let [a,b] = m.span(); [a.min(b),a.max(b)] }
-        Curve::Trochoid(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
+        Curve::Defined(d) => { let [a,b] = d.span(); [a.min(b),a.max(b)] }
         Curve::Parallel(m) => return curve_domain(&m.of),
     })
 }

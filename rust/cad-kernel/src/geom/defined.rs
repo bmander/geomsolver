@@ -1,0 +1,120 @@
+//! **A curve defined by the feature that makes it** (#1083): the one kind of curve `geom` does not
+//! name. The closed core — lines, circles, ellipses, B-splines and traces, and the kinds not yet
+//! moved out — is matched exhaustively, each reader saying what it does with each; a curve only one
+//! feature makes is a definition behind `CurveDefinition`, in that feature's module, held by
+//! `Curve::Defined`. A reader asks it what it is through the trait and never by its type.
+//!
+//! **What every definition answers** (the trait's required methods): its kind and whose it is, as a
+//! refusal names it; its point and its first two derivatives; an enclosure of its point and its
+//! rate over a stretch of its parameter, what the certified searches read; the span it runs over
+//! and its period; where it stops being smooth; a box about it and a bound on its speed; the
+//! nearest point's parameter; its images under a rigid motion, a reflection and an affine map; and,
+//! through `Same`, whether it is the same curve as another.
+//!
+//! **What a definition may answer**, each answering none by default — a refusal, never a guess: a
+//! foot refined from a hint, and the plane it lies in. A reader that finds none takes the general
+//! way (a foot searched for, a meeting traced, a file's curve fitted) as it took for the kind before
+//! it was moved out. The cost is exhaustiveness: a reader that forgets the extension point gets the
+//! trait's answer, not a compile error, which is why the answers that default are refusals.
+use std::any::Any;
+use std::fmt::Debug;
+use std::sync::Arc;
+use crate::KernelError;
+use crate::affine::Affine;
+use crate::enclose::Patch;
+use super::{Box3,Curve,Frame,Rigid,V};
+
+/// **Equality across definitions**: the same where `other` is a definition of this one's type and
+/// equal to it by its own `PartialEq` — what `Curve`'s derived equality reads, so two curves are
+/// one exactly where two variants of the core would be. Every `PartialEq` type has it.
+pub trait Same {
+    /// It, to be read back as its own type (`Defined::of`).
+    fn as_any(&self) -> &dyn Any;
+    /// Whether `other` is this definition: of its type and equal to it.
+    fn same(&self,other: &dyn Any) -> bool;
+}
+
+impl<T: PartialEq+Any> Same for T {
+    fn as_any(&self) -> &dyn Any { self }
+    fn same(&self,other: &dyn Any) -> bool { other.downcast_ref::<T>().is_some_and(|o| self == o) }
+}
+
+/// **What a curve defined outside `geom` answers**: everything a reader of a curve reads, so that
+/// none names the type (the module's). It is shared across threads and across a caught panic as
+/// every curve of the core is (`Send`, `Sync`, `RefUnwindSafe`): a B-rep holding one is read on the
+/// parallel map's workers, and written inside the ABI's `guard`.
+pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::panic::UnwindSafe+'static {
+    /// Its kind, as `Curve::kind` names it.
+    fn kind(&self) -> &'static str;
+    /// Whose curve it is, as a refusal names it ("a point's path's").
+    fn whose(&self) -> &'static str;
+    /// `C`, `C'`, `C''` at `t`.
+    fn d2(&self,t: f64) -> (V,V,V);
+    /// `C`, `C'` at `t`.
+    fn d1(&self,t: f64) -> (V,V) { let (x,d,_) = self.d2(t); (x,d) }
+    /// Its point at `t`.
+    fn point(&self,t: f64) -> V { self.d2(t).0 }
+    /// Its point and its rate enclosed over `[t0, t1]` (`enclose::Enclosed`), never smaller.
+    fn enclose(&self,t: [f64;2]) -> Patch<1>;
+    /// The stretch of its parameter it runs over, as it was made (its first end first).
+    fn span(&self) -> [f64;2];
+    /// The period of its parameter, where it is closed.
+    fn period(&self) -> Option<f64>;
+    /// Where, strictly inside `[a, b]` (`a ≤ b`), it stops being smooth.
+    fn breaks(&self,ab: [f64;2]) -> Vec<f64>;
+    /// A box about it over `[t0, t1]` (`t0 ≤ t1`), never smaller than it.
+    fn bounds(&self,t: [f64;2]) -> Box3;
+    /// A bound on its length per unit of parameter over its span.
+    fn speed(&self) -> f64;
+    /// Its size: the diagonal of its box over its span, what a foot refined on it is near by.
+    fn size(&self) -> f64 {
+        let [a,b] = self.span();
+        super::diagonal(self.bounds([a.min(b),a.max(b)]))
+    }
+    /// The parameter of its point nearest `p`.
+    fn inverse(&self,p: V) -> f64;
+    /// The parameter of its point nearest `p`, refined from `t`, where it refines a foot from a
+    /// hint; none by default, and its surface's foot is then read whole.
+    fn refined(&self,_p: V,_t: f64) -> Option<f64> { None }
+    /// The plane it lies in, where it lies in one; none by default, and a meeting that would carry
+    /// it in its plane is traced.
+    fn flat(&self) -> Option<Frame> { None }
+    /// The same curve carried by the rigid motion `m`.
+    fn moved(&self,m: &Rigid) -> Curve;
+    /// The curve reflected by the improper motion `m`, its parameter its own, or refused.
+    fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError>;
+    /// Its image under `a` and what its parameter becomes (`Curve::mapped`'s `[α, β]`, `t ↦ α t +
+    /// β`), where the image is a curve of its own; none, and the image is wrapped
+    /// (`Curve::Affine`).
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])>;
+}
+
+/// **A curve's definition, held**: shared as every curve's data is, equal by `Same`, and shown as
+/// the definition shows itself.
+#[derive(Clone)]
+pub struct Defined(Arc<dyn CurveDefinition>);
+
+impl Defined {
+    /// The definition `d`, held.
+    pub fn new<D: CurveDefinition>(d: D) -> Defined { Defined(Arc::new(d)) }
+    /// The definition read back as its own type, where it is one: what the feature that made it
+    /// reads (a profile's trochoid written back as its stroke).
+    pub fn of<D: CurveDefinition>(&self) -> Option<&D> { (*self.0).as_any().downcast_ref::<D>() }
+}
+
+impl std::ops::Deref for Defined {
+    type Target = dyn CurveDefinition;
+    fn deref(&self) -> &(dyn CurveDefinition+'static) { &*self.0 }
+}
+
+impl PartialEq for Defined {
+    fn eq(&self,other: &Defined) -> bool { Arc::ptr_eq(&self.0,&other.0) || (*self.0).same((*other.0).as_any()) }
+}
+
+impl Debug for Defined {
+    fn fmt(&self,f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { (*self.0).fmt(f) }
+}
+
+impl From<Defined> for Curve {
+    fn from(d: Defined) -> Curve { Curve::Defined(d) }
+}

@@ -292,6 +292,26 @@ fn cad_kernel::Curve::period(&self) -> Option<f64>
 fn cad_kernel::Curve::point(&self, t: f64) -> V
 fn cad_kernel::Curve::speed(&self) -> f64
 fn cad_kernel::Curve::tangent(&self, t: f64) -> V
+fn cad_kernel::CurveDefinition::bounds(&self, t: [f64; 2]) -> Box3
+fn cad_kernel::CurveDefinition::breaks(&self, ab: [f64; 2]) -> Vec<f64>
+fn cad_kernel::CurveDefinition::d1(&self, t: f64) -> (V, V)
+fn cad_kernel::CurveDefinition::d2(&self, t: f64) -> (V, V, V)
+fn cad_kernel::CurveDefinition::enclose(&self, t: [f64; 2]) -> Patch<1>
+fn cad_kernel::CurveDefinition::flat(&self) -> Option<Frame>
+fn cad_kernel::CurveDefinition::inverse(&self, p: V) -> f64
+fn cad_kernel::CurveDefinition::kind(&self) -> &'static str
+fn cad_kernel::CurveDefinition::mapped(&self, a: &Affine) -> Option<(Curve, [f64; 2])>
+fn cad_kernel::CurveDefinition::moved(&self, m: &Rigid) -> Curve
+fn cad_kernel::CurveDefinition::period(&self) -> Option<f64>
+fn cad_kernel::CurveDefinition::point(&self, t: f64) -> V
+fn cad_kernel::CurveDefinition::refined(&self, _p: V, _t: f64) -> Option<f64>
+fn cad_kernel::CurveDefinition::reflected(&self, m: &Rigid) -> Result<Curve, KernelError>
+fn cad_kernel::CurveDefinition::size(&self) -> f64
+fn cad_kernel::CurveDefinition::span(&self) -> [f64; 2]
+fn cad_kernel::CurveDefinition::speed(&self) -> f64
+fn cad_kernel::CurveDefinition::whose(&self) -> &'static str
+fn cad_kernel::Defined::new<D: CurveDefinition>(d: D) -> Defined
+fn cad_kernel::Defined::of<D: CurveDefinition>(&self) -> Option<&D>
 fn cad_kernel::Edge::closed(&self) -> bool
 fn cad_kernel::Edge::new(curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2]) -> Edge
 fn cad_kernel::Edge::point(&self, t: f64, vertices: &[Vertex]) -> V
@@ -478,6 +498,8 @@ fn cad_kernel::Rigid::turn(o: V, a: V, angle: f64) -> Rigid
 fn cad_kernel::Rigid::vector(&self, v: V) -> V
 fn cad_kernel::Run::at(&self, n: &[f64], u: f64) -> (V, V, V)
 fn cad_kernel::Run::shape(&self, len: usize) -> (usize, usize, usize)
+fn cad_kernel::Same::as_any(&self) -> &dyn Any
+fn cad_kernel::Same::same(&self, other: &dyn Any) -> bool
 fn cad_kernel::Say::variable(self) -> &'static str
 fn cad_kernel::Screw::angle(&self, p: [f64; 3]) -> f64
 fn cad_kernel::Screw::at(&self, t: f64) -> Result<Motion, Error>
@@ -700,6 +722,7 @@ impl Clone for cad_kernel::Carry
 impl Clone for cad_kernel::Coedge
 impl Clone for cad_kernel::Context
 impl Clone for cad_kernel::Curve
+impl Clone for cad_kernel::Defined
 impl Clone for cad_kernel::Edge
 impl Clone for cad_kernel::EdgeCurve
 impl Clone for cad_kernel::EdgeId
@@ -813,6 +836,7 @@ impl Debug for cad_kernel::Coedge
 impl Debug for cad_kernel::Context
 impl Debug for cad_kernel::Counts
 impl Debug for cad_kernel::Curve
+impl Debug for cad_kernel::Defined
 impl Debug for cad_kernel::Edge
 impl Debug for cad_kernel::EdgeCurve
 impl Debug for cad_kernel::EdgeId
@@ -889,6 +913,7 @@ impl Default for cad_kernel::Known
 impl Default for cad_kernel::Mesh
 impl Default for cad_kernel::Mode
 impl Default for cad_kernel::region::Region
+impl Deref for cad_kernel::Defined
 impl Display for cad_kernel::EdgeId
 impl Display for cad_kernel::FaceId
 impl Display for cad_kernel::FaceOrigin
@@ -926,6 +951,8 @@ impl Error for cad_kernel::exchange::Refusal
 impl From<&str> for cad_kernel::FaceOrigin
 impl From<Brep> for Solid
 impl From<Brep> for cad_kernel::Solid
+impl From<Defined> for Curve
+impl From<Defined> for cad_kernel::Curve
 impl From<Error> for cad_kernel::KernelError
 impl From<GaveUp> for cad_kernel::KernelError
 impl From<KernelError> for String
@@ -991,6 +1018,7 @@ impl PartialEq for cad_kernel::Affine
 impl PartialEq for cad_kernel::BSpline
 impl PartialEq for cad_kernel::Carry
 impl PartialEq for cad_kernel::Curve
+impl PartialEq for cad_kernel::Defined
 impl PartialEq for cad_kernel::EdgeId
 impl PartialEq for cad_kernel::EdgeUse
 impl PartialEq for cad_kernel::FaceId
@@ -1106,6 +1134,7 @@ struct cad_kernel::Brep
 struct cad_kernel::Coedge
 struct cad_kernel::Context
 struct cad_kernel::Counts
+struct cad_kernel::Defined
 struct cad_kernel::Edge
 struct cad_kernel::EdgeId
 struct cad_kernel::EdgeUse
@@ -1149,10 +1178,12 @@ struct cad_kernel::region::Chart
 struct cad_kernel::region::Region
 struct cad_kernel::region::Step
 struct cad_kernel::sweeps::Tube
+trait cad_kernel::CurveDefinition: Same + Debug + Send + Sync + RefUnwindSafe + UnwindSafe + 'static
 trait cad_kernel::Guide: Send + Sync + Debug
 trait cad_kernel::Operand
 trait cad_kernel::Pace: Send + Sync + Debug
 trait cad_kernel::Path: Send + Sync + Debug
+trait cad_kernel::Same
 type cad_kernel::Box3 = (V, V)
 type cad_kernel::V = [f64; 3]
 type cad_kernel::plane::P = [f64; 2]
@@ -1167,6 +1198,7 @@ variant cad_kernel::Carry::Screw { center: V, axis: V, angle: f64, advance: f64 
 variant cad_kernel::Curve::Affine(Arc<MappedCurve>)
 variant cad_kernel::Curve::BSpline(Arc<BSpline>)
 variant cad_kernel::Curve::Circle(Frame, f64)
+variant cad_kernel::Curve::Defined(Defined)
 variant cad_kernel::Curve::Ellipse(Frame, f64, f64)
 variant cad_kernel::Curve::Iso(Arc<Blend>, f64)
 variant cad_kernel::Curve::Line { p: V, d: V }
@@ -1176,7 +1208,6 @@ variant cad_kernel::Curve::Rim(Arc<Sheet>, f64)
 variant cad_kernel::Curve::SheetCut(Arc<SheetCut>)
 variant cad_kernel::Curve::Slid(Arc<Slid>)
 variant cad_kernel::Curve::Traced(Arc<Traced>)
-variant cad_kernel::Curve::Trochoid(Arc<Trochoid>)
 variant cad_kernel::Curve::Turned(Arc<Turned>)
 variant cad_kernel::EdgeCurve::Curve(Curve)
 variant cad_kernel::EdgeCurve::Degenerate

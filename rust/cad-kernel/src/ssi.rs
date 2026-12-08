@@ -908,9 +908,10 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
                 Curve::Circle(fr,r) => Ssi::Curves(vec![Curve::Circle(Frame::new(lift(fr.o),fr.z,fr.x),*r)]),
                 // a slid torus's contour (#805) carried along the slide onto the plane
                 Curve::Slid(h) => Ssi::Curves(vec![Curve::Slid(std::sync::Arc::new(h.at(lift(h.frame.o),h.contour)))]),
-                // a point's path under turns and slides (#721 F1d), its frame carried onto the plane
-                Curve::Trochoid(t) if t.planar() => Ssi::Curves(vec![Curve::Trochoid(std::sync::Arc::new(super::trochoid::Trochoid::of(
-                    Frame {o:lift(t.frame.o),..t.frame},t.terms.clone(),t.span,t.lift)))]),
+                // a curve lying in a plane square to the sweep (a point's path under turns and slides,
+                // #721 F1d), carried onto the plane with its plane
+                Curve::Defined(d) if let Some(f) = d.flat() && norm(cross(f.z,e.z)) <= part::PARALLEL =>
+                    Ssi::Curves(vec![d.moved(&Rigid {t:sub(lift(f.o),f.o),..Rigid::identity()})]),
                 _ => Ssi::Traced,
             }
         }

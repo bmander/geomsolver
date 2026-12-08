@@ -90,7 +90,7 @@ impl Profile {
                         let (x,y) = (unit(*x_dir),unit(*y_dir));
                         let frame = Frame {o:*origin,x,y,z:unit(cross(x,y))};
                         let terms = terms.iter().map(|&[ar,ai,br,bi,w]| crate::trochoid::Term {a:[ar,ai],b:[br,bi],w}).collect();
-                        ProfileEdge::Exact(Curve::Trochoid(Arc::new(crate::trochoid::Trochoid::of(frame,terms,*span,[0.;2]))))
+                        ProfileEdge::Exact(crate::trochoid::Trochoid::of(frame,terms,*span,[0.;2]).curve())
                     }
                 });
             }
@@ -117,7 +117,7 @@ impl Profile {
                         radius:r*scale,angles:span},
                     ProfileEdge::Spline(ref b) => Stroke::BSpline {degree:b.degree,knots:b.knots.clone(),
                         poles:b.poles.iter().map(|&p| at(p)).collect(),weights:b.weights.clone()},
-                    ProfileEdge::Exact(Curve::Trochoid(ref t)) if t.planar() => {
+                    ProfileEdge::Exact(Curve::Defined(ref d)) if let Some(t) = d.of::<crate::trochoid::Trochoid>() && t.planar() => {
                         let f = &t.frame;
                         // (each term's `a` and `b` lengths, scaled as points are; its rate not)
                         let terms = t.terms.iter().map(|q| [q.a[0]*scale,q.a[1]*scale,q.b[0]*scale,q.b[1]*scale,q.w]).collect();
@@ -301,7 +301,7 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
                 Curve::Circle(f,r) => (Surface::Cylinder(f,r),!s.forward(),s.t[0],s.t[1]),
                 // C(u) + v n: the step's tangent turned clockwise about n is its normal (an ellipse's
                 // closed round it, as a file's elliptic cylinder is)
-                Curve::BSpline(_) | Curve::Slid(_) | Curve::Trochoid(_) | Curve::Ellipse(..) =>
+                Curve::BSpline(_) | Curve::Slid(_) | Curve::Defined(_) | Curve::Ellipse(..) =>
                     (Surface::Extrusion(plane,Arc::new(s.curve.clone())),!s.forward(),s.t[0],s.t[1]),
                 Curve::Turned(..) => return Err(KernelError::failed("a turned contact's meridian is turned, not swept along a line")),
                 Curve::Traced(..) | Curve::Iso(..) | Curve::Rail(..) | Curve::Rim(..) | Curve::Affine(..)
@@ -1082,7 +1082,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
         let span = [psi[j].min(psi[j+1]),psi[j].max(psi[j+1])];
         let helix = Trochoid::of(frame,vec![Term {a:[section[i][0],0.],b:[g,0.],w:1.}],span,[section[i][1],k]);
         let ends = if rising { [vertices[j][i],vertices[j+1][i]] } else { [vertices[j+1][i],vertices[j][i]] };
-        b.edge(EdgeCurve::Curve(Curve::Trochoid(Arc::new(helix))),span,ends)
+        b.edge(EdgeCurve::Curve(helix.curve()),span,ends)
     }).collect()).collect();
     for i in 0..m {
         let i1 = (i+1)%m;

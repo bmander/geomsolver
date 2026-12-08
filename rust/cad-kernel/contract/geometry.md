@@ -74,6 +74,29 @@ Boor. Rational curves use the same basis in homogeneous coordinates as before.
 elevation over translated and scaled domains, with and without weights, at the ends and outside the
 domain, and checks that an unclamped cubic keeps its own basis.
 
+## A curve one feature makes is a definition that feature holds, read through what it answers
+
+**Gate:** `defined_curves::a_curve_defined_outside_the_crate_is_read_as_every_curve_is`,
+`defined_curves::two_defined_curves_are_one_where_their_definitions_are`,
+`layers::no_module_names_a_higher_layer`.
+
+**A curve one feature makes is a definition that feature holds** (#1083): `Curve::Defined` holds a
+`geom::CurveDefinition` in the feature's own module, and every reader of a curve — `geom`'s
+evaluation, foot, box and domain, `enclose`'s certified enclosure, `affine`'s image, `ssi`'s cut of
+an extrusion, `step`'s fitted curve — reads it through what the trait answers and never by its
+type, so `geom` names none of them. A definition answers its kind and whose it is (as a refusal
+names it), its point and two derivatives, its enclosure over a stretch, its span, period and
+breaks, its box and speed, its foot, and its images under a rigid motion, a reflection and an
+affine map (none: wrapped, `Curve::Affine`). What it may answer defaults to a refusal, never a
+guess: no foot refined from a hint (its surface's foot read whole), no plane it lies in (an
+extrusion's cut by a plane square to it traced). Two are one curve where their definitions are of
+one type and equal by its own `PartialEq` (`Same`); a curve of the core is never one. Only the
+feature that made it reads it back as its type (`Defined::of`: a profile's trochoid written back as
+its stroke). The closed core — the kinds whose pairs have closed forms, and those not yet moved
+out — is matched exhaustively as before. A point's path under turns and slides
+(`trochoid::Trochoid`, the features layer's) is the first; a curve defined outside the crate is
+read as every curve is.
+
 ## The point of a cone or a torus nearest a point is read across its axis
 
 **Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.
@@ -632,7 +655,7 @@ half-plane through an axis, turned about it while each of its points rises `k` a
 `g = k tan taper` out from it a radian, moves rigidly at each turn `ψ` but under no one motion (its
 radius grows as it turns), so its sweep is no screw's and no `Blend` of the whole. Each of its
 pieces is read exactly all the same: a corner runs a conical helix, `(ρ₀ + g ψ) e^{iψ}` raised
-`h₀ + k ψ` — a `Curve::Trochoid` lifted along its frame's normal (`Trochoid`'s `lift`; a trochoid in its
+`h₀ + k ψ` — a `trochoid::Trochoid` lifted along its frame's normal (`Trochoid`'s `lift`; a trochoid in its
 plane lifts by nothing, and only it is a profile's edge, an extrusion's curve or a plane's cut of an
 extrusion), its points and derivatives closed forms, its box its middle grown by its speed's bound
 (which counts the lift) over the half stretch; a side along the cone's generator — `(g, k)` in the

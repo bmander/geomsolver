@@ -33,7 +33,7 @@ fn a_lifted_trochoid_is_a_conical_helix_read_exactly() {
     let (r0,g,h0,k) = (4.,0.25,-1.5,0.7);
     let helix = Trochoid::of(frame,vec![Term {a:[r0,0.],b:[g,0.],w:1.}],[-2.,9.],[h0,k]);
     assert!(!helix.planar());
-    let curve = Curve::Trochoid(std::sync::Arc::new(helix.clone()));
+    let curve = helix.clone().curve();
     for i in 0..=40 {
         let t = -2.+11.*i as f64/40.;
         let (s,c) = t.sin_cos();
@@ -82,7 +82,7 @@ fn a_thread_on_a_cone_is_built_exactly() {
     assert!((v/exact-1.).abs() <= 1e-13,"the thread's volume {v} against {exact}");
     for e in thread.edges() {
         let EdgeCurve::Curve(c) = &e.curve else { panic!("a degenerate edge") };
-        assert!(matches!(c,Curve::Line {..} | Curve::Trochoid(_)),"an edge a {}",c.kind());
+        assert!(matches!(c,Curve::Line {..}) || c.kind() == "trochoid","an edge a {}",c.kind());
     }
     let kinds: Vec<&str> = thread.faces().iter().map(|f| f.surface.kind()).collect();
     assert_eq!(kinds.iter().filter(|&&k| k == "cone").count(),38,"{kinds:?}");

@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A curve one feature makes is a definition behind a trait, and `geom` names none** (#1083, the
+  spike). Added `CurveDefinition`, `Defined` and `Same` (`geom::defined`): `Curve::Defined` holds a
+  definition every reader reads through what it answers — its kind and whose it is, its point and
+  two derivatives, its enclosure, span, period, breaks, box, speed and foot, its images under a
+  rigid motion, a reflection and an affine map — and through what it may answer, each refused by
+  default: a foot refined from a hint, the plane it lies in. Equality is the definition's own
+  (`Same`), and `Defined::of` reads one back as its type. Breaking: `Curve::Trochoid` is gone; a
+  point's path under turns and slides is `Trochoid::curve()`, a `Curve::Defined`, its kind still
+  "trochoid", and `trochoid` stands in the features layer. A plane's cut of an extrusion of a
+  definition lying in a plane is that curve carried onto the plane only where its plane is square
+  to the sweep (it was assumed square), and the carried frame's origin is its own plus the lift,
+  an ulp from the lifted origin it was.
+
 - **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
   Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
   `on_curve`, `flat`, `on_meeting`, `both`, `pad`, `clear`, `near`, `landed`, `checked`, `fit`,

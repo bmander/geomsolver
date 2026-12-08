@@ -360,7 +360,7 @@ fn every_examples_cutters_of_revolution_section_from_their_boundaries() {
 /// **The Wankel's bore is carried into its B-rep exactly** (#721 F1d): the bore is the apex's path
 /// under the shaft's turn seen from the housing's — a point's envelope under turns — so the housing's
 /// recipe writes it as that path's terms (`generate::point_path`, a `trochoid` edge in two halves),
-/// and its B-rep's chamber wall is the extrusion of that curve (`geom::Curve::Trochoid`), not a fit:
+/// and its B-rep's chamber wall is the extrusion of that curve (`trochoid::Trochoid`), not a fit:
 /// the curve's points are the drawing's bore's at every roll to 1e-9 mm.
 #[test]
 fn the_wankels_bore_is_carried_into_its_brep_exactly() {
@@ -372,7 +372,7 @@ fn the_wankels_bore_is_carried_into_its_brep_exactly() {
     let SolidDef::Swept {source,..} = &sk.solids[swept].def else { unreachable!() };
     let b = gcs_core::brep::recipe::build(&cad::recipe(&sk,*source as usize).unwrap()).unwrap();
     let walls: Vec<&gcs_core::brep::trochoid::Trochoid> = b.faces().iter().filter_map(|f| match &f.surface {
-        Surface::Extrusion(_,c) => match &**c { Curve::Trochoid(t) => Some(&**t),_ => None },
+        Surface::Extrusion(_,c) => match &**c { Curve::Defined(d) => d.of::<gcs_core::brep::trochoid::Trochoid>(),_ => None },
         _ => None,
     }).collect();
     assert!(!walls.is_empty(),"the chamber's wall an extrusion of the bore's path");

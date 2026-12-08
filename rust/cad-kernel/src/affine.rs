@@ -497,7 +497,8 @@ impl Curve {
                 None => wrapped(),
             },
             Curve::Iso(ref b,u) => match b.mapped(a) { Some(b) => (Curve::Iso(Arc::new(b),u),[1.,0.]),None => wrapped() },
-            Curve::Rail(..) | Curve::Rim(..) | Curve::SheetCut(..) | Curve::Turned(..) | Curve::Slid(..) | Curve::Trochoid(..)
+            Curve::Defined(ref d) => d.mapped(a).unwrap_or_else(wrapped),
+            Curve::Rail(..) | Curve::Rim(..) | Curve::SheetCut(..) | Curve::Turned(..) | Curve::Slid(..)
             | Curve::Parallel(..) => match a.similarity() {
                 Some((s,r,true)) if (s-1.).abs() <= 1e-15 => (self.moved(&r),[1.,0.]),
                 _ => wrapped(),

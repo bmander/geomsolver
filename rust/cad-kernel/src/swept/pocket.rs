@@ -148,7 +148,7 @@ impl Pocket {
     /// hole, every other face standing along that direction — a plane, a cylinder or a sweep of a
     /// curve along it — so the tool is its outline's prism less its hole's. The pocket is the hole
     /// read off the B-rep, exactly where the B-rep carries its curve exactly (a point's path under
-    /// turns, `geom::Curve::Trochoid`), its inner envelope under `path` over `roll` read
+    /// turns, `trochoid::Trochoid`), its inner envelope under `path` over `roll` read
     /// (`InnerEnvelope::new`); the stock's material the tool's boundary's with the pocket filled;
     /// both prisms spanning the caps. `names` the stock's and the pocket's, as a refusal says them.
     /// None where the B-rep is no such tool (the class is not asked); a refusal by row where its
@@ -195,7 +195,7 @@ impl Pocket {
         let o = b.vertices()[b.edges()[hole[0].edge.index()].v[0].index()].p.map(|x| x/mm);
         // (laid as the curve's own frame is where it is a point's path, so the page turns as the
         // drawing's did; else square to the caps)
-        let (x,y) = pieces.iter().find_map(|(c,_)| match c { Curve::Trochoid(t) => Some((t.frame.x,t.frame.y)),_ => None })
+        let (x,y) = pieces.iter().find_map(|(c,_)| match c { Curve::Defined(d) => d.of::<crate::trochoid::Trochoid>().map(|t| (t.frame.x,t.frame.y)),_ => None })
             .unwrap_or_else(|| crate::util::space::across(n));
         let view = super::planar::View {o,cols:[x,y],at:[-dot(x,o),-dot(y,o)],rows:[x,y]};
         let height = |fi: usize| dot(b.vertices()[b.edges()[b.faces()[fi].loops[0][0].edge.index()].v[0].index()].p,n)/mm;

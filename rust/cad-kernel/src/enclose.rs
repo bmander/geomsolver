@@ -716,7 +716,7 @@ impl Enclosed<1> for Curve {
             }
             Curve::Turned(m) => exact(&**m,t),
             Curve::Slid(m) => exact(&**m,t),
-            Curve::Trochoid(m) => exact(&**m,t),
+            Curve::Defined(d) => d.enclose(t),
             Curve::Parallel(m) => parallel_enclosed(m,t),
         }
     }
@@ -838,7 +838,7 @@ pub(crate) fn affine_vector(a: &crate::affine::Affine,v: I3) -> I3 { std::array:
 /// a reading leaves its domain (a root of an interval reaching below nought, a quotient by one
 /// holding it — an interval's overestimate over a wide stretch), its halves, eight times at most,
 /// and their hull.
-fn exact(c: &dyn ExactJets,t: [f64;2]) -> Patch<1> { exact_within(c,[t[0].min(t[1]),t[0].max(t[1])],8) }
+pub(crate) fn exact(c: &dyn ExactJets,t: [f64;2]) -> Patch<1> { exact_within(c,[t[0].min(t[1]),t[0].max(t[1])],8) }
 
 fn exact_within(c: &dyn ExactJets,[a,b]: [f64;2],depth: usize) -> Patch<1> {
     let (l,f) = c.jets(Iv::new(a,b));
@@ -850,7 +850,7 @@ fn exact_within(c: &dyn ExactJets,[a,b]: [f64;2],depth: usize) -> Patch<1> {
 }
 
 /// What `exact` reads of a `turned::Exact` curve (its generic `local` is not object safe).
-trait ExactJets { fn jets(&self,t: Iv) -> ([I3;2],Frame); }
+pub(crate) trait ExactJets { fn jets(&self,t: Iv) -> ([I3;2],Frame); }
 impl<E: crate::turned::Exact> ExactJets for E {
     fn jets(&self,t: Iv) -> ([I3;2],Frame) {
         let l = self.local(Jet::at(t));

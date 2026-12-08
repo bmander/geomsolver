@@ -13,9 +13,16 @@
 //! A point sliding out along a half-plane that screws about its edge runs a conical helix,
 //! `(ρ₀ + g t) e^{it}` lifted by `h₀ + k t` — a tapered thread's corner (`build::tapered`). A
 //! trochoid in its plane lifts by nothing; only it is a profile's edge or an extrusion's curve.
+//!
+//! **A curve `geom` does not name** (#1083): it is a `CurveDefinition`, held by `Curve::Defined`,
+//! and every reader of a curve reads it through what that answers — the feature that makes it (a
+//! profile's stroke, a tapered thread's corner) alone reads it as a `Trochoid` (`Defined::of`).
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::geom::{Box3,Frame,Rigid,V};
+use crate::KernelError;
+use crate::affine::Affine;
+use crate::enclose::Patch;
+use crate::geom::{Box3,Curve,CurveDefinition,Defined,Frame,Rigid,V};
 use crate::turned::{Exact,J3,Jet,Num};
 use crate::util::space::distance;
 
@@ -40,10 +47,10 @@ impl Trochoid {
         t.size = crate::geom::diagonal(t.bounds([span[0].min(span[1]),span[0].max(span[1])]));
         t
     }
-    /// Its size (`size`).
-    pub(crate) fn size(&self) -> f64 { self.size }
+    /// The curve it is: its definition held (`Curve::Defined`).
+    pub fn curve(self) -> Curve { Curve::Defined(Defined::new(self)) }
     /// Its point at `t`.
-    pub fn point(&self,t: f64) -> V { self.d2(t).0 }
+    pub fn point(&self,t: f64) -> V { Exact::d2(self,t).0 }
     /// A bound on its speed over `[t0, t1]`: each term's `|b| + |ω| |a + b t|`, the latter at its
     /// largest at an end of the stretch, summed — never below it, `u` and `v` unit and square.
     fn speed_over(&self,[t0,t1]: [f64;2]) -> f64 {
@@ -74,6 +81,40 @@ impl Trochoid {
     }
     /// The same curve carried by `m`.
     pub(crate) fn moved(&self,m: &Rigid) -> Trochoid { Trochoid::of(self.frame.moved(m),self.terms.clone(),self.span,self.lift) }
+}
+
+impl CurveDefinition for Trochoid {
+    fn kind(&self) -> &'static str { "trochoid" }
+    fn whose(&self) -> &'static str { "a point's path's" }
+    fn d2(&self,t: f64) -> (V,V,V) { Exact::d2(self,t) }
+    /// Its jets over the stretch held in intervals, halved where a reading leaves its domain
+    /// (`enclose::exact`).
+    fn enclose(&self,t: [f64;2]) -> Patch<1> { crate::enclose::exact(self,t) }
+    fn span(&self) -> [f64;2] { self.span }
+    /// None: a sum of turns at rates of their own is closed only where the rates are commensurate,
+    /// which its span is not read for.
+    fn period(&self) -> Option<f64> { None }
+    /// None: every term is smooth at every `t`.
+    fn breaks(&self,_: [f64;2]) -> Vec<f64> { vec![] }
+    fn bounds(&self,t: [f64;2]) -> Box3 { Trochoid::bounds(self,t) }
+    fn speed(&self) -> f64 { Trochoid::speed(self) }
+    /// Kept in it as it is made (`of`).
+    fn size(&self) -> f64 { self.size }
+    fn inverse(&self,p: V) -> f64 { Trochoid::inverse(self,p) }
+    /// Newton from `t` (`Exact::newton`), held to its span.
+    fn refined(&self,p: V,t: f64) -> Option<f64> { Some(self.newton(p,t)) }
+    /// Its frame's plane, where no lift carries it off it.
+    fn flat(&self) -> Option<Frame> { self.planar().then_some(self.frame) }
+    fn moved(&self,m: &Rigid) -> Curve { Trochoid::moved(self,m).curve() }
+    /// Carried: its points are read off its frame, which a reflection carries.
+    fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Trochoid::moved(self,m).curve()) }
+    /// Moved, under a map that is a rigid motion; any other wrapped.
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> {
+        match a.similarity() {
+            Some((s,r,true)) if (s-1.).abs() <= 1e-15 => Some((Trochoid::moved(self,&r).curve(),[1.,0.])),
+            _ => None,
+        }
+    }
 }
 
 impl Exact for Trochoid {

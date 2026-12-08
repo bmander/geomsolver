@@ -32,6 +32,7 @@ mod ctc_booleans;
 mod cubic;
 mod cylinders_touching;
 mod defeature;
+mod defined_curves;
 mod draft_corners;
 mod drafted_curves;
 mod drafted_rounds;
