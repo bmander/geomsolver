@@ -332,8 +332,6 @@ pub(crate) fn outline_depth(depth: usize) {
     })
 }
 
-/// `SOLVENT_SWEEP_PROFILE` is set: a closed build prints its profile (read once).
-pub fn profiling() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("SOLVENT_SWEEP_PROFILE").is_some())
-}
+/// The context says the profile (`Say::Profile`, `SOLVENT_SWEEP_PROFILE`): a closed build prints
+/// its profile.
+pub fn profiling() -> bool { super::context::says(super::context::Say::Profile) }

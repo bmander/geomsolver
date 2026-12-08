@@ -27,6 +27,8 @@ mod patch;
 use patch::under;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cases: usize = args.first().and_then(|s| s.parse().ok()).unwrap_or(50);
     let seed: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1013);

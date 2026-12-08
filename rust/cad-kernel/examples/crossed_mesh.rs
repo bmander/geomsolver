@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let op = match std::env::args().nth(1).as_deref() { Some("cut") => Op::Cut,Some("common") => Op::Common,_ => Op::Union };
     let (tube_r,roll) = (0.22,[-100f64.to_radians(),100f64.to_radians()]);
     let tol = tube_r/50_000.;

@@ -30,6 +30,8 @@ fn psi0(path: &Trajectory,t: f64,j: usize) -> f64 {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let tool = cad_kernel::build::torus([0.,0.,0.5],[0.,1.,0.],1.5,0.5).unwrap();
     let ring = Ring::read(&tool).unwrap();
     let path = bench::runner();

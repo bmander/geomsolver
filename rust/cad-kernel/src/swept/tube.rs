@@ -41,15 +41,12 @@ use crate::util::fmath::{Det,HALF_READ,THIRD_READ};
 use crate::util::space::{add,cross,dot,norm,scale,sub};
 use crate::zero_set::{Field,Value};
 use std::f64::consts::TAU;
-use std::sync::atomic::{AtomicUsize,Ordering};
 
 type V = [f64;3];
 
-/// The certified covers the road has read (`Tube::cover`), counted for its profile.
-static COVERS: AtomicUsize = AtomicUsize::new(0);
-
-/// How many certified covers the road has read in this process.
-pub fn covers_read() -> usize { COVERS.load(Ordering::Relaxed) }
+/// How many certified covers the road has read under this thread's context (`Tube::cover`,
+/// `Counts::covers`), counted for its profile.
+pub fn covers_read() -> u64 { crate::util::context::current().counts().covers() }
 
 /// **A torus under a motion, read as its core circle's sweep and its tube**: the ring (its frame,
 /// for depth), the motion and its roll, the core circle's radius and height in the ring's frame,
@@ -201,7 +198,7 @@ impl<'a> Tube<'a> {
 
     /// **How the point `x`, its own instant `own`, stands under the sweep**, to `within`.
     pub fn cover(&self,x: V,own: f64,within: f64) -> Option<Reading> {
-        COVERS.fetch_add(1,Ordering::Relaxed);
+        crate::util::context::count(crate::util::context::Count::Covers,1);
         if let Some(r) = self.certified(x,own,within) { return Some(r) }
         super::depth::cover(self.ring,self.path,self.roll,x,own,0.,within).ok()
     }
@@ -952,11 +949,11 @@ pub fn seams(tube: &Tube,chart: Chart,edges: &[Vec<[f64;2]>],tails: &[[f64;2]],s
     // where a build's faces were not held to the boundary, and seeds, never refuses)
     let missed = if tube.completed { unexplained(&field,tube.rect(chart),&pieces,feature) } else { Vec::new() };
     if !missed.is_empty() {
-        if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() { eprintln!("seams of {chart:?}: {} crossings no piece crosses, traced again from them: {:?}",missed.len(),&missed[..missed.len().min(6)]) }
+        if crate::util::context::says(crate::util::context::Say::Tube) { eprintln!("seams of {chart:?}: {} crossings no piece crosses, traced again from them: {:?}",missed.len(),&missed[..missed.len().min(6)]) }
         seeds.extend(missed);
         (pieces,search) = traced(&seeds)?;
     }
-    if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() {
+    if crate::util::context::says(crate::util::context::Say::Tube) {
         eprintln!("seams of {chart:?}: {} pieces ({:?} points) in {:?}, {} covers so far; searched {:?}",pieces.len(),
             pieces.iter().map(|p| p.uv.len()).collect::<Vec<_>>(),clock.elapsed(),covers_read(),
             search.iter().map(|s| (s.free,s.monotone,s.beside,s.sampled,s.unresolved.len())).collect::<Vec<_>>())
@@ -1199,7 +1196,7 @@ impl<'a> Tube<'a> {
         let least = tails.iter().map(|p| p[1].abs()).fold(reach,f64::min);
         tube.pinch = Pinch::new(fresh()?,0.5*least);
         if tube.pinch.is_none() { return Err(Unbuilt::failed(format!("the tube road: the collar at {event:?} not read on its rim"))) }
-        if std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() {
+        if crate::util::context::says(crate::util::context::Say::Tube) {
             eprintln!("pinch at {event:?}: reach {reach}, the collar's swallowtail points {tails:?}, ρ₀ {}",0.5*least)
         }
         Ok(tube)

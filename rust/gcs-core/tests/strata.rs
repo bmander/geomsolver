@@ -4,8 +4,7 @@
 //! does.  Made again for the body and for each such round, a round on a body of many terms cost
 //! that body's Booleans over again, and a part's dozen rounds a dozen of its builds.  Held by
 //! count, never by time: the Booleans a round adds do not grow with the terms of the body it
-//! rounds (`brep::boolean::combined_so_far`, this thread's).
-use gcs_core::brep::boolean::combined_so_far;
+//! rounds (`brep::Counts::combined`, under a context of the test's own).
 use gcs_core::brep::props;
 
 use crate::common::{ent, text::solved};
@@ -40,14 +39,15 @@ fn part(bosses: usize, rounded: bool) -> String {
     s
 }
 
-/// `part`'s exact B-rep built from nothing remembered, and the Booleans that took, on this thread.
+/// `part`'s exact B-rep built from nothing remembered, and the Booleans that took, counted under a
+/// context of its own.
 fn built(bosses: usize, rounded: bool) -> (usize, f64, usize) {
     let e = solved(&part(bosses, rounded));
     let i = ent(&e, "part").i();
     e.sketch.caches.clear();
-    let before = combined_so_far();
-    let x = e.sketch.exact_solid(i).unwrap_or_else(|why| panic!("{bosses} bosses, rounded {rounded}: {why}"));
-    (combined_so_far() - before, props::volume(&x.brep), x.brep.faces().len())
+    let counted = gcs_core::brep::Context::new();
+    let x = counted.run(|| e.sketch.exact_solid(i)).unwrap_or_else(|why| panic!("{bosses} bosses, rounded {rounded}: {why}"));
+    (counted.counts().combined() as usize, props::volume(&x.brep), x.brep.faces().len())
 }
 
 #[test]

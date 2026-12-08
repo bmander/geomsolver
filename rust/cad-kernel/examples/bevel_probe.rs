@@ -44,6 +44,8 @@ fn blank() -> Brep {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let args: Vec<String> = std::env::args().collect();
     let hypoid = std::env::var_os("HYPOID").is_some();
     let (tooth,pinion,ratio) = if hypoid {

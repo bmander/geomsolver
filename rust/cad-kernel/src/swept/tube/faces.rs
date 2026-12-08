@@ -54,7 +54,7 @@ const GRADED_MOST: usize = 4*MOST_FIT;
 /// `zero_set`'s corrector's).
 const CORRECTIONS: usize = 32;
 
-fn debug() -> bool { std::env::var_os("SOLVENT_TUBE_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Tube) }
 
 fn failed(why: String) -> Unbuilt { Unbuilt::failed(format!("the tube road: {why}")) }
 

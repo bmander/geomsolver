@@ -518,18 +518,11 @@ pub fn combined_written(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op
     combined_at(solid,known,flush.as_ref().unwrap_or(operand),op,tol)
 }
 
-thread_local! {
-    static COMBINED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// **How many Booleans this thread has combined** (`combined`, `combined_known`,
-/// `combined_written`), so far: what a test holds a build's work to (#996: a body's written terms
-/// combined once, not once more for each round that reads them).  A count, never a time.
-pub fn combined_so_far() -> usize { COMBINED.with(|c| c.get()) }
-
-/// `combined_known` at `tol`.
+/// `combined_known` at `tol`, counted under the context (`Counts::combined`: what a test holds a
+/// build's work to, #996: a body's written terms combined once, not once more for each round that
+/// reads them).
 fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: f64) -> Result<(Brep,Known),super::KernelError> {
-    COMBINED.with(|c| c.set(c.get()+1));
+    crate::util::context::count(crate::util::context::Count::Combined,1);
     let (mut out,mut known) = boolean_known(solid,known,operand,op,tol)?;
     // material touching itself along a line (two rounds of separate statements meeting where the
     // body they each read leaves them so, #218): each such edge held twice, a solid's boundary
@@ -647,7 +640,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
                     if super::debug() {
                         // (each join of a kept and a dropped side round an edge: where it lies,
                         // and the operands' faces the two sides belong to)
-                        let joins = super::complex::JOINS.with(|j| j.borrow().clone());
+                        let joins = c.joins.clone();
                         let side = |x: usize| value(member[x/2][x%2]);
                         let name = |x: usize| format!("{}{}{}",["A","B"][c.origins[x/2][0].operand],c.origins[x/2][0].face,["-","+"][x%2]);
                         for (e,x,y) in joins {
@@ -663,8 +656,8 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: f64) -> Res
                         }
                         // (each face a join names, read on a grid of its parameters: how many of its
                         // points lie in the other operand and how many out, and one of each)
-                        let joined: std::collections::BTreeSet<usize> = super::complex::JOINS.with(|j| j.borrow().iter()
-                            .filter(|&&(_,x,y)| side(x) != side(y)).flat_map(|&(_,x,y)| [x/2,y/2]).collect());
+                        let joined: std::collections::BTreeSet<usize> = c.joins.iter()
+                            .filter(|&&(_,x,y)| side(x) != side(y)).flat_map(|&(_,x,y)| [x/2,y/2]).collect();
                         let cl = Located::new(&c.b,tol);
                         for g in joined {
                             let other = if c.origins[g][0].operand == 0 { Side::B } else { Side::A };
@@ -1240,7 +1233,6 @@ pub(crate) type Meet<'m> = &'m (dyn Fn([usize;2],[usize;2]) -> bool+Sync);
 
 /// `arrange`'s phases, the meetings `given` known before any is sought (#810).
 fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],meet: Option<Meet<'a>>,tol: f64) -> Result<Arranged<'a>,KernelError> {
-    ARRANGEMENT.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
     let mut arr = Arrangement::new(solids,known,tol);
     arr.meet = meet;
     // (the operands' own meetings known by construction with those given: a round's canal along
@@ -4104,9 +4096,10 @@ fn uv_seeded(h: &Half,f: &Face,e: &WEdge,pool: &Pool,t: f64,p: impl FnOnce() -> 
             // piece's outline is drawn for each of its readings — the tumbling torus's tubes, each
             // point inverted onto a quintic net by Newton's method, #880 T1d)
             let p = p();
-            let key = [ARRANGEMENT.load(std::sync::atomic::Ordering::Relaxed),f as *const Face as u64,
-                p[0].to_bits(),p[1].to_bits(),p[2].to_bits(),near[0].to_bits(),near[1].to_bits()];
-            if let Some(uv) = INVERTED.with(|m| m.borrow().get(&key).copied()) { return uv }
+            // (kept by the arrangement's pool, `tolerant::Inverted`: its faces stand where they
+            // stand for as long as it lasts)
+            let key = [f as *const Face as u64,p[0].to_bits(),p[1].to_bits(),p[2].to_bits(),near[0].to_bits(),near[1].to_bits()];
+            pool.inverted.get(key,|| {
             let mut uv = unwrap(f.surface.inverse_near(p,near),near,f.surface.periods());
             // (at a pole the chart collapses along one parameter, which the surface's inverse
             // leaves to its own choice — a sphere's `u` read there as 0 or 2π, whatever the half
@@ -4116,27 +4109,10 @@ fn uv_seeded(h: &Half,f: &Face,e: &WEdge,pool: &Pool,t: f64,p: impl FnOnce() -> 
             // ends' vertices' tolerance, `topo::near_pole`)
             let reach = e.gap.max(pool.tols[e.v[0] as usize]).max(pool.tols[e.v[1] as usize]);
             if let Some(k) = super::topo::near_pole(&f.surface,uv,reach) { uv[k] = near[k]; }
-            INVERTED.with(|m| {
-                let mut m = m.borrow_mut();
-                if m.len() >= INVERTED_MOST { m.clear() }
-                m.insert(key,uv);
-            });
             uv
+            })
         }
     }
-}
-
-/// Which arrangement is being made: each takes the next, so a point inverted in one is never read
-/// back in another whose face stands where its face stood.
-static ARRANGEMENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// How many inverted points a thread keeps (`uv_at`) before it forgets them all.
-const INVERTED_MOST: usize = 1 << 21;
-
-thread_local! {
-    /// Each point of a half inverted onto its face (`uv_at`), by the arrangement, the face, the
-    /// point and the seed: the inversion itself, which those decide.
-    static INVERTED: std::cell::RefCell<BTreeMap<[u64;7],Uv>> = const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
 /// The face's parameters mirrored where it is reversed, so the material is always on the left.

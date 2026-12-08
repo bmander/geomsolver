@@ -142,6 +142,9 @@ pub struct Complex {
     /// The cells the shells bound, found the first time they are asked for: a shell's volume and
     /// which shell holds a void are measured, which a Boolean selecting by shells never asks.
     cells: std::sync::OnceLock<Result<Cells,KernelError>>,
+    /// Where the context says its Booleans, every join of two sides it made, with its edge
+    /// (#1013): read by a refusal that finds a shell kept and dropped at once.
+    pub(crate) joins: Vec<(usize,usize,usize)>,
 }
 
 /// Where a boundary selected from a complex touches itself.
@@ -191,12 +194,6 @@ fn in_parameters(s: &Surface,uv: super::geom::Uv,d: V) -> Option<super::geom::Uv
     Some(super::topo::in_parameters(s,uv,d)).filter(|x| x.iter().all(|v| v.is_finite()))
 }
 
-thread_local! {
-    /// Under `SOLVENT_BREP_DEBUG`, every join of two sides the last complex built made, with its
-    /// edge (#1013): read by a refusal that finds a shell kept and dropped at once.
-    pub(crate) static JOINS: std::cell::RefCell<Vec<(usize,usize,usize)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
 /// `a` wrapped into `(-π, π]`.
 fn wrapped(a: f64) -> f64 {
     let mut a = a%TAU;
@@ -211,14 +208,15 @@ impl Complex {
     /// coincide there, which the caller should have merged into one face).
     pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: f64) -> Result<Complex,KernelError> {
         assert_eq!(origins.len(),b.faces().len(),"one list of origins a face");
-        let (shell_sides,shells,radial) = Complex::ordered(&b,tol)?;
+        let (shell_sides,shells,radial,joins) = Complex::ordered(&b,tol)?;
         let met = vec![false;b.edges().len()];
-        Ok(Complex {b,shell_sides,shells,radial,origins,tol,met,inner:Vec::new(),cells:std::sync::OnceLock::new()})
+        Ok(Complex {b,shell_sides,shells,radial,origins,tol,met,inner:Vec::new(),cells:std::sync::OnceLock::new(),joins})
     }
 
-    /// `new`'s work: each face's two shells, the shells, and each edge's uses in order round it.
+    /// `new`'s work: each face's two shells, the shells, each edge's uses in order round it, and
+    /// where the context says its Booleans, the joins of sides made (`Complex::joins`).
     #[allow(clippy::type_complexity)]
-    fn ordered(b: &Brep,tol: f64) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>),KernelError> {
+    fn ordered(b: &Brep,tol: f64) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>,Vec<(usize,usize,usize)>),KernelError> {
         let nf = b.faces().len();
         // a step into each face, where two faces tangent along an edge have parted by their
         // curvatures' difference times its square: far past the tolerance, well inside the scale
@@ -226,7 +224,7 @@ impl Complex {
         let mut step = None;
         let uses = b.uses();
         let mut sides_joined = crate::util::union_find::UnionFind::new(2*nf);
-        JOINS.with(|j| j.borrow_mut().clear());
+        let mut joins = Vec::new();
         let mut radial: Vec<Vec<Use>> = vec![Vec::new();b.edges().len()];
         // each sorted use's side facing the wedge ahead of it
         let mut wedges: Vec<Vec<usize>> = vec![Vec::new();b.edges().len()];
@@ -244,7 +242,7 @@ impl Complex {
                 let (uf,wf) = (u.face.index(),w.face.index());
                 let pairs = if uses[e].len() == 1 { vec![(2*uf,2*uf+1)] }
                     else if opposite { vec![(2*uf,2*wf),(2*uf+1,2*wf+1)] } else { vec![(2*uf,2*wf+1),(2*uf+1,2*wf)] };
-                for (x,y) in pairs { sides_joined.union(x,y); if super::debug() { JOINS.with(|j| j.borrow_mut().push((e,x,y))); } }
+                for (x,y) in pairs { sides_joined.union(x,y); if super::debug() { joins.push((e,x,y)); } }
                 // the wedge ahead of the first is behind one of its sides; which, no order says, so
                 // the first's back is taken to face it (a selection asks only where kept faces
                 // meet more than twice)
@@ -389,7 +387,7 @@ impl Complex {
                 let side_i = 2*fi+usize::from(dot(n,r) > 0.);
                 let side_j = 2*fj+usize::from(dot(nj,rj) < 0.);
                 sides_joined.union(side_i,side_j);
-                if super::debug() { JOINS.with(|j| j.borrow_mut().push((e,side_i,side_j))); }
+                if super::debug() { joins.push((e,side_i,side_j)); }
                 sides.push(side_i);
             }
             radial[e] = round.iter().map(|&(angle,_,u,_,_,_)| {
@@ -414,7 +412,7 @@ impl Complex {
             for i in 0..k { let a = radial[e][(i+k-1)%k].ahead; radial[e][i].behind = a; }
         }
         let shell_sides = (0..nf).map(|f| [shell_of_side[2*f],shell_of_side[2*f+1]]).collect();
-        Ok((shell_sides,shells,radial))
+        Ok((shell_sides,shells,radial,joins))
     }
 
     /// Shell `k` as a solid's boundary: its sides' faces turned to face out of its cell.

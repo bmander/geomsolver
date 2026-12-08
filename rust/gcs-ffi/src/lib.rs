@@ -78,6 +78,10 @@ fn set_error(msg: impl Into<String>) {
 /// that would take the host process with it.  `wasm32-unknown-unknown`'s panic strategy is abort,
 /// so on the web the core's own bounds checks are the defence and this is belt to that braces.
 fn guard<T>(fallback: T, f: impl FnOnce() -> T) -> T {
+    // the kernel reads no environment (#1082): the ABI reads its own once, at its first entry, and
+    // hands the kernel the context it asks (what it narrates, how it plans)
+    static CONTEXT: std::sync::Once = std::sync::Once::new();
+    CONTEXT.call_once(|| { let _ = gcs_core::brep::Context::from_vars(|k| std::env::var_os(k)).set_default(); });
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(v) => v,
         Err(e) => {

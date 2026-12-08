@@ -44,6 +44,8 @@ fn tumbling(centre: [f64;3],hub: f64,tube: f64,ratio: f64,lean: f64,heading: f64
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).saying(cad_kernel::Say::Time).set_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("spline") { return along_a_spline() }
     if args.first().map(String::as_str) == Some("bench-spline") { return as_the_bench_runs_it(None) }
@@ -95,7 +97,6 @@ fn main() {
     };
     let end: f64 = if args[0] == "eighty-at" || args[0] == "half-at" || args[0] == "full-at" { half } else { args.get(1).map_or(half,|e| e.parse().expect("degrees")) };
     let roll = [-half.to_radians(),end.to_radians()];
-    if std::env::var_os("SOLVENT_BREP_TIME").is_none() { std::env::set_var("SOLVENT_BREP_TIME","1") }
     let clock = std::time::Instant::now();
     let eighty = matches!(args.first().map(String::as_str),Some("eighty" | "eighty-gate" | "eighty-at"));
     let (bar,mut tol) = if eighty { (0.002,1e-5) } else { (tube/250.,tube/50000.) };
@@ -272,7 +273,6 @@ fn along_a_spline() {
     let tool = cad_kernel::build::torus([0.,0.,0.5],[0.,1.,0.],1.5,0.5).unwrap();
     let along = cad_kernel::trajectory::Along::new(bench::cubic()).unwrap();
     let path = Trajectory::General(std::sync::Arc::new(along));
-    if std::env::var_os("SOLVENT_BREP_TIME").is_none() { std::env::set_var("SOLVENT_BREP_TIME","1") }
     let clock = std::time::Instant::now();
     match cad_kernel::swept::closed::ring_cut_from(&block,&tool,&path,[0.,1.],0.01,1e-5) {
         Ok(b) => println!("built: {} faces, volume {}, in {:?}",b.faces().len(),cad_kernel::props::volume(&b),clock.elapsed()),
@@ -298,7 +298,6 @@ fn as_the_bench_runs_it(moved: Option<(String,bool,f64)>) {
     let path = Trajectory::General(std::sync::Arc::new(bench::Runner(curve)));
     let roll = [m("t0",0.),m("t1",1.)];
     let tol = cad_kernel::geom::tolerance(stock.size().max(ring.size()));
-    if std::env::var_os("SOLVENT_BREP_TIME").is_none() { std::env::set_var("SOLVENT_BREP_TIME","1") }
     let clock = std::time::Instant::now();
     eprintln!("tolerance {tol:e}");
     match cad_kernel::graph::cut_from(&stock,&ring,&path,roll,0.005,tol) {

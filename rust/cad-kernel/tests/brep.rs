@@ -3543,11 +3543,12 @@ mod cells {
         b.finish()
     }
     pub fn surface(net: Net) -> Surface { Surface::BSpline(Frame::WORLD,Arc::new(net)) }
-    /// The area and the flux of `b`'s face, and the integrand's reads its area took.
+    /// The area and the flux of `b`'s face, and the integrand's reads its area took (counted
+    /// under a context of its own, `Counts::reads`).
     pub fn measured(b: &Brep) -> (f64,f64,u64) {
-        let r = cad_kernel::props::reads();
-        let area = cad_kernel::props::area(b,&b.faces()[0]);
-        let reads = cad_kernel::props::reads()-r;
+        let counted = cad_kernel::Context::new();
+        let area = counted.run(|| cad_kernel::props::area(b,&b.faces()[0]));
+        let reads = counted.counts().reads();
         (area,cad_kernel::props::terms(b,0).iter().flatten().map(|t| t.0+t.1).sum(),reads)
     }
 }
@@ -3605,7 +3606,8 @@ fn a_nets_face_is_read_cell_by_cell() {
 
 /// **A net's area read on every core is one thread's, to the bit** (`props::Cells`): a strip's
 /// whole cells along `v` are read side by side where they are many, each as one thread reads it,
-/// and the integrand's reads the workers made are counted as the caller's (`props::reads`).  The
+/// and the integrand's reads the workers made are counted as the caller's (`Counts::reads`, under
+/// the context they run under).  The
 /// annulus of the paraboloid read here and on a worker of `par::indices` (one thread there,
 /// `par::threads`) gives the same area and flux to the bit, and the same reads; a rational net's
 /// too.  Each node across a column is read off its basis kept from the column's first node along

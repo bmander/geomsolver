@@ -5,6 +5,7 @@
 pub mod bvh;
 pub(crate) mod bypass;
 pub mod clock;
+pub mod context;
 pub mod expansion;
 pub mod fmath;
 pub mod interval;

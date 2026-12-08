@@ -122,9 +122,14 @@ fn split_fingerprint() -> u64 {
     let sheet = cad_kernel::build::grid_sheet(&net,&[a,z],&[c,(c+d)/2.,d],&["wave".into()],[false,false]).unwrap();
     let block = block([-3.,-3.,-2.],[3.,3.,2.]);
     let cells = cad_kernel::boolean::split(&block,&sheet,1e-6).unwrap();
+    fingerprint(&cells)
+}
+
+/// Solids as bits — each one's volume, faces and vertices — folded into one number.
+fn fingerprint(cells: &[Brep]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut fold = |x: u64| { h ^= x; h = h.wrapping_mul(0x100000001b3); };
-    for cell in &cells {
+    for cell in cells {
         fold(volume(cell).to_bits());
         fold(cell.faces().len() as u64);
         for v in cell.vertices() { for k in 0..3 { fold(v.p[k].to_bits()); } }
@@ -132,32 +137,41 @@ fn split_fingerprint() -> u64 {
     h
 }
 
-/// **A split is the same with `SOLVENT_BREP_DEBUG` set and unset, run again and on another
-/// thread** (#735's determinism gate): the same bits. A search's warm start is forgotten at every
-/// arrangement and every parallel item, and narration keeps it as it was (`util::warm`), so what a
-/// thread asked before — or what the narration asked — reaches no result. The debug run is this
-/// binary again, in a process of its own (the switch is read once a process).
+/// **A split is the same narrated or not, run again and on another thread** (#735's determinism
+/// gate): the same bits. A search's warm start is forgotten at every arrangement and every parallel
+/// item, and narration keeps it as it was (`util::warm`), so what a thread asked before — or what
+/// the narration asked — reaches no result. The narrated run is this one under a context that says
+/// its Booleans (`Context`, #1082: what `SOLVENT_BREP_DEBUG` asks of a caller that reads it).
 #[test]
 fn a_split_is_the_same_narrated_or_not_on_any_thread() {
     let here = split_fingerprint();
     assert_eq!(split_fingerprint(),here,"run again");
     assert_eq!(std::thread::spawn(split_fingerprint).join().unwrap(),here,"on another thread");
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored","--exact","arrangement::the_split_narrated","--nocapture","--test-threads","1"])
-        .env("SOLVENT_BREP_DEBUG","1").output().unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
-    // (the harness prints the test's name before what it says, on the same line)
-    let narrated: u64 = said.lines().find_map(|l| l.split("fingerprint: ").nth(1))
-        .and_then(|x| x.split_whitespace().next()).and_then(|x| x.parse().ok())
-        .unwrap_or_else(|| panic!("the narrated run said no fingerprint: {said}"));
+    let narrated = cad_kernel::Context::new().saying(cad_kernel::Say::Booleans).run(split_fingerprint);
     assert_eq!(narrated,here,"narrated");
 }
 
-/// The split of `a_split_is_the_same_narrated_or_not_on_any_thread`, its fingerprint printed: what
-/// that test runs in a process of its own with `SOLVENT_BREP_DEBUG` set.
+/// The union of `operands`, in their order, as bits folded into one number (`split_fingerprint`'s
+/// fold).
+fn union_fingerprint() -> u64 {
+    let all = operands();
+    let union = all[1..].iter().fold(all[0].clone(),|u,b| combined(&u,b,Op::Union,0.).unwrap());
+    fingerprint(&[union])
+}
+
+/// **Two Booleans share nothing** (#1082): run on two threads at once, or one after another in
+/// either order, each gives the same bits — no cache, memo or count of one reaches the other.
 #[test]
-#[ignore = "a tool: the narrated run of a_split_is_the_same_narrated_or_not_on_any_thread"]
-fn the_split_narrated() { println!("fingerprint: {}",split_fingerprint()); }
+fn two_booleans_share_nothing_on_two_threads_or_in_either_order() {
+    let (split,union) = (split_fingerprint(),union_fingerprint());
+    assert_eq!((union_fingerprint(),split_fingerprint()),(union,split),"the other order");
+    let (a,b) = std::thread::scope(|s| {
+        let a = s.spawn(split_fingerprint);
+        let b = s.spawn(union_fingerprint);
+        (a.join().unwrap(),b.join().unwrap())
+    });
+    assert_eq!((a,b),(split,union),"on two threads at once");
+}
 
 /// A solid of revolution about z whose meridian is the rational quadratic through `poles` (middle
 /// weight `w`), closed down the axis at both ends: the hyperboloids a leaning edge turns into

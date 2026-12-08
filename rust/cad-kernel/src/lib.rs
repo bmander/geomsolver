@@ -83,6 +83,8 @@ pub(crate) mod traced;
 
 // the one error, from the innermost refusal to the door (#1080)
 #[doc(inline)] pub use error::{About,KernelError,Kind,Witness};
+// what a caller sets for the kernel's work, passed in (#1082)
+#[doc(inline)] pub use util::context::{Context,Counts,Say};
 // the B-rep and its parts
 #[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,FaceOrigin,FaceSource,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
 // geometry: frames, motions, surfaces and curves, splines, affine images
@@ -152,16 +154,10 @@ pub mod plane {
     #[doc(inline)] pub use crate::plane2::{add,cross,dist,dot,norm,scale,sub,unit,P};
 }
 
-use std::sync::OnceLock;
+/// The context says its Booleans (`Say::Booleans`, `SOLVENT_BREP_DEBUG` where the caller reads its
+/// environment): the kernel narrates its Booleans and traces.
+pub(crate) fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Booleans) }
 
-/// `SOLVENT_BREP_DEBUG` is set: the kernel narrates its Booleans and traces (read once).
-pub(crate) fn debug() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("SOLVENT_BREP_DEBUG").is_some())
-}
-
-/// `SOLVENT_BREP_TIME` is set: the kernel times its slow Boolean steps (read once).
-pub(crate) fn timing() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("SOLVENT_BREP_TIME").is_some())
-}
+/// The context says its times (`Say::Time`, `SOLVENT_BREP_TIME`): the kernel times its slow Boolean
+/// steps.
+pub(crate) fn timing() -> bool { crate::util::context::says(crate::util::context::Say::Time) }

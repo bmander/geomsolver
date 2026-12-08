@@ -117,7 +117,7 @@ impl Refusal {
 }
 
 
-fn debug() -> bool { std::env::var_os("SOLVENT_REGION_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Region) }
 
 /// Whether pose `m` keeps the plane through `o` square to unit `n` in itself, the same face up and
 /// not moving off it (P1), to `1e-9` of `size`.

@@ -580,6 +580,8 @@ fn sha256(data: &[u8]) -> String {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let write = if args.first().map(String::as_str) == Some("--write") { args.remove(0); Some(args.remove(0)) } else { None };
     let master = args.first().map(String::as_str) == Some("--master");

@@ -8,6 +8,8 @@ use cad_kernel::trajectory::{Screw,Trajectory};
 mod bench;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let case = std::env::args().nth(1).unwrap_or_default();
     let clock = std::time::Instant::now();
     let built = match case.as_str() {

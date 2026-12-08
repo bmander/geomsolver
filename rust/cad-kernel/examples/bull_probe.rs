@@ -17,6 +17,8 @@ fn area(path: &cad_kernel::trajectory::Trajectory,roll: [f64;2],r: f64) -> f64 {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let (_,_,mut path,roll,bar,tol) = case(CONTROL);
     if std::env::var_os("RUNNER").is_some() {
         path = bench::runner();

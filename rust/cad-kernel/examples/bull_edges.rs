@@ -12,6 +12,8 @@ fn tool(edges: Vec<ProfileEdge>) -> cad_kernel::topo::Brep {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let at = |x: f64,z: f64| [x,0.,z];
     let z0 = FOOT[2];
     let ball = tool(vec![

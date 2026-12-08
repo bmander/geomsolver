@@ -170,11 +170,40 @@ pub(crate) struct Pool {
     carried: Vec<Option<super::topo::Vertex>>,
     pub tol: f64,
     grid: Grid,
+    /// The points of its halves inverted onto their faces (`boolean`'s `uv_at`), kept for the
+    /// arrangement the pool is and nothing else.
+    pub(crate) inverted: Inverted,
+}
+
+/// How many inverted points a pool keeps (`Inverted`) before it forgets them all.
+const INVERTED_MOST: usize = 1 << 21;
+
+/// **Each point of a half inverted onto its face**, by the face, the point and the seed: the
+/// inversion itself, which those decide (read once a point: an outline drawn finer halves the same
+/// fractions again, and a piece's outline is drawn for each of its readings).  One arrangement's,
+/// shared by the threads that read its pieces.
+#[derive(Debug,Default)]
+pub(crate) struct Inverted(std::sync::RwLock<std::collections::BTreeMap<[u64;6],[f64;2]>>);
+
+impl Clone for Inverted {
+    fn clone(&self) -> Inverted { Inverted(std::sync::RwLock::new(self.0.read().unwrap_or_else(|e| e.into_inner()).clone())) }
+}
+
+impl Inverted {
+    /// The inversion kept at `key`, `make` of it where none is.
+    pub(crate) fn get(&self,key: [u64;6],make: impl FnOnce() -> [f64;2]) -> [f64;2] {
+        if let Some(&uv) = self.0.read().unwrap_or_else(|e| e.into_inner()).get(&key) { return uv }
+        let uv = make();
+        let mut m = self.0.write().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= INVERTED_MOST { m.clear() }
+        m.insert(key,uv);
+        uv
+    }
 }
 
 impl Pool {
     pub(crate) fn new(tol: f64) -> Pool {
-        Pool {pts:Vec::new(),tols:Vec::new(),farthest:Vec::new(),carried:Vec::new(),tol,grid:Grid::new(4.*tol)}
+        Pool {pts:Vec::new(),tols:Vec::new(),farthest:Vec::new(),carried:Vec::new(),tol,grid:Grid::new(4.*tol),inverted:Inverted::default()}
     }
     /// The vertex `p` is: the first within the tolerance of it, else a new one there.
     pub(crate) fn at(&mut self,p: V) -> u32 {

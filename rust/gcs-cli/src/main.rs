@@ -390,6 +390,9 @@ const ONCE: [&str; 9] = ["--stl-backend", "--kernel", "--verify-step", "--sheet"
                          "--width", "--tolerance", "--measure-samples", "--drawing"];
 
 fn main() -> ExitCode {
+    // the kernel reads no environment (#1082): what it narrates and how it plans are this
+    // process's, read here and handed it
+    let _ = gcs_core::brep::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let mut opts = Opts::default();
     let mut given: std::collections::BTreeSet<&str> = Default::default();
     let mut paths: Vec<String> = Vec::new();

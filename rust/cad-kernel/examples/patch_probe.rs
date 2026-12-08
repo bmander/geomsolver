@@ -45,6 +45,8 @@ fn bezier(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize) -> Net {
 }
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let a: Vec<String> = std::env::args().skip(1).collect();
     let x = |i: usize| a[i].parse::<f64>().unwrap();
     let c = a.get(9).map_or(0.,|s| s.parse().unwrap());

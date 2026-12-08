@@ -7,6 +7,8 @@
 mod bench;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let block = cad_kernel::build::block([-6.,-6.,-8.],[36.,26.,0.]).unwrap();
     let tool = cad_kernel::build::torus([0.,0.,0.5],[0.,1.,0.],1.5,0.5).unwrap();
     let curve = bench::cubic();

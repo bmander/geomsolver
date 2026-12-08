@@ -24,7 +24,7 @@ fn profiled(what: &'static str) -> Option<impl Drop> {
     use cad_kernel::util::meter::{self as meter,Budget,Meter};
     struct Printed { what: &'static str,m: std::sync::Arc<Meter>,clock: std::time::Instant,_on: meter::Installed }
     impl Drop for Printed { fn drop(&mut self) { eprintln!("{}: {}  took {:?}",self.what,self.m.report(),self.clock.elapsed()) } }
-    if !meter::profiling() { return None }
+    if std::env::var_os("SOLVENT_SWEEP_PROFILE").is_none() { return None }
     let m = Meter::new(Budget::UNLIMITED);
     let _on = meter::installed(&m);
     Some(Printed {what,m,clock:std::time::Instant::now(),_on})

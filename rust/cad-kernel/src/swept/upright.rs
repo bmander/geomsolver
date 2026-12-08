@@ -57,7 +57,7 @@ type P = [f64;2];
 /// A point of a double curve: its two sheets' parameters and the slab's.
 type X = [f64;3];
 
-fn debug() -> bool { std::env::var_os("SOLVENT_UPRIGHT_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Upright) }
 
 fn p_add(a: P,b: P) -> P { [a[0]+b[0],a[1]+b[1]] }
 fn p_sub(a: P,b: P) -> P { [a[0]-b[0],a[1]-b[1]] }

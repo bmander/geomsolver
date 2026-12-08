@@ -6,6 +6,8 @@ mod bench;
 use bench::bull_nose::*;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let (_,tool,mut path,roll,bar,tol) = case(CONTROL);
     if std::env::var_os("RUNNER").is_some() { path = bench::runner() }
     if std::env::var_os("ALONG").is_some() { path = cad_kernel::trajectory::Trajectory::General(std::sync::Arc::new(cad_kernel::trajectory::Along::new(bench::cubic()).unwrap())) }

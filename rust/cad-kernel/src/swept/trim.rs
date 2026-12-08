@@ -639,7 +639,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     if crate::timing() { eprintln!("trim: {} of {} pairs met, in {:?}",report.paired,report.boxed,clock.elapsed()) }
     // 3. the trim: each piece kept where membership differs a hair to either side of it
     let refs = &candidates;
-    let every = std::env::var_os("SOLVENT_TRIM_EVERY").is_some();
+    let every = crate::util::context::current().every_pair();
     // (a hair past the membership mesh's sag, within which a side does not settle)
     let hair = trim.hair.max(4.*solid.sag);
     // (the tool posed at the roll's ends, read exactly: a piece inside either is inside the sweep)
@@ -1022,7 +1022,7 @@ pub fn sheet_of(solid: &Brep,keep: &dyn Fn(&crate::topo::Face) -> bool) -> Brep 
 }
 
 /// `SOLVENT_TRIM_DEBUG` is set: each piece's reading is narrated.
-fn debug() -> bool { std::env::var_os("SOLVENT_TRIM_DEBUG").is_some() }
+fn debug() -> bool { crate::util::context::says(crate::util::context::Say::Trim) }
 
 /// **A tool's planar faces at a pose, each a sheet past its edges** (E1's hand-entered candidates:
 /// the end poses): every plane of `tool` a square sheet in its plane about its face, `margin` past

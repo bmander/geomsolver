@@ -25,6 +25,8 @@ use std::f64::consts::TAU;
 use std::time::Instant;
 
 fn main() {
+    // (what the kernel says and where it writes, as this process's environment asks: #1082)
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let ((tool,path),half,tube_r) = match args.first().map(String::as_str) {
         Some("full-turn") => (bench::tumbling([3.,0.,2.],2.,0.16,0.375,30.,20.,0.7071,1.),180.,0.16),
@@ -566,8 +568,8 @@ fn main() {
                 if std::env::var_os("READS").is_some() {
                     let c = Instant::now();
                     let mut area = 0.;
-                    for f in s.faces() { let (c,r) = (Instant::now(),cad_kernel::props::reads()); let a = cad_kernel::props::area(&s,f); area += a;
-                        println!("  area of {} ({}): {a:.12} in {:?}, {} reads",f.name,f.surface.kind(),c.elapsed(),cad_kernel::props::reads()-r) }
+                    for f in s.faces() { let (c,r) = (Instant::now(),cad_kernel::util::context::current().counts().reads()); let a = cad_kernel::props::area(&s,f); area += a;
+                        println!("  area of {} ({}): {a:.12} in {:?}, {} reads",f.name,f.surface.kind(),c.elapsed(),cad_kernel::util::context::current().counts().reads()-r) }
                     println!("reads: area {area:.10} in {:?}",c.elapsed());
                     let c = Instant::now(); let ok = s.check(cad_kernel::geom::tolerance(s.size())).err();
                     println!("reads: check {ok:?} in {:?}",c.elapsed());
