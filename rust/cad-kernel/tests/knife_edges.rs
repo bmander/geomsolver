@@ -2,9 +2,9 @@
 //! edges): a block from the origin to (10, 10, 30) grooved along y by the cylinder of radius 5 about
 //! the line x = 5, z = 30, as wide as the block, so the groove takes the whole top and meets each
 //! side wall tangent along its top edge — two knife edges, where the wall thins to nothing.
-use crate::brep::{poly,total_area};
+use crate::brep::{named_box,total_area};
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::build::{disc,prism,Profile};
+use cad_kernel::build::{disc,prism};
 use cad_kernel::corners::{chamfer,round,Leg};
 use cad_kernel::geom::tolerance;
 use cad_kernel::planar::{Region,Seg,Step};
@@ -15,13 +15,12 @@ use std::f64::consts::PI;
 
 fn close(what: &str,a: f64,b: f64,rel: f64) { assert!((a-b).abs() <= rel*b.abs(),"{what}: {a} against {b} ({:e})",(a-b)/b); }
 
-/// The grooved block, its sides named (a round reads faces of one name as pieces of one face).
-fn grooved() -> Brep {
-    let floor = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![poly(&[[0.,0.,0.],[10.,0.,0.],[10.,10.,0.],[0.,10.,0.]])],
-        names:vec![["front","right","back","left"].map(String::from).to_vec()]};
-    let stock = prism(&floor,0.,30.).unwrap();
-    let cutter = prism(&disc([5.,-1.,30.],[0.,1.,0.],5.),0.,12.).unwrap();
-    combined(&stock,&cutter,Op::Cut,0.).unwrap()
+/// The block cut by the cylinder of radius `radius` along y tangent to the wall x = 0 along its top
+/// edge, its sides named (a round reads faces of one name as pieces of one face): of radius 5, the
+/// grooved block.
+fn grooved(radius: f64) -> Brep {
+    let cutter = prism(&disc([radius,-1.,30.],[0.,1.,0.],radius),0.,12.).unwrap();
+    combined(&named_box([10.,10.,30.]),&cutter,Op::Cut,0.).unwrap()
 }
 
 /// The rounded block's volume and area: at each knife edge the round of radius 3 takes `4√60 − 8
@@ -38,7 +37,7 @@ fn rounded_measures() -> (f64,f64) {
 /// closed forms to 1e-13, and no fitted face.
 #[test]
 fn a_ball_rolls_into_a_knife_edge() {
-    let mut part = grooved();
+    let mut part = grooved(5.);
     for x in [0.,10.] {
         let round = cad_kernel::fillet::roll(&part,[x,5.,30.],3.,tolerance(part.size())).unwrap();
         assert!(!round.concave,"a knife edge holding material is convex");
@@ -104,7 +103,6 @@ fn a_cusps_corner_is_cut_on_the_side_its_faces_part_to() {
     assert!(round(&folded,&[WALL],&[GROOVE],1.,CUT).is_err());
 }
 
-
 /// **A knife edge whose faces part gently is read where they stand clear of the tolerance**: a wall
 /// going on tangent into a cylinder of radius 500 along the top of a block 30 high parts by a
 /// millionth a thousandth of the block in, too little to read, and is read further in; the ball of
@@ -112,11 +110,7 @@ fn a_cusps_corner_is_cut_on_the_side_its_faces_part_to() {
 #[test]
 fn a_knife_edge_parting_gently_is_rounded() {
     let (big,r) = (500.,0.01);
-    let floor = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![poly(&[[0.,0.,0.],[10.,0.,0.],[10.,10.,0.],[0.,10.,0.]])],
-        names:vec![["front","right","back","left"].map(String::from).to_vec()]};
-    let stock = prism(&floor,0.,30.).unwrap();
-    let cutter = prism(&disc([big,-1.,30.],[0.,1.,0.],big),0.,12.).unwrap();
-    let sliver = combined(&stock,&cutter,Op::Cut,0.).unwrap();
+    let sliver = grooved(big);
     let round = cad_kernel::fillet::roll(&sliver,[0.,5.,30.],r,tolerance(sliver.size())).unwrap();
     assert!(!round.concave);
     let c = round.spine.point(0.5);
@@ -130,7 +124,7 @@ fn a_knife_edge_parting_gently_is_rounded() {
 /// A flat along a knife edge is refused, saying so (its section's cusp is chamfered in the plane).
 #[test]
 fn a_flat_along_a_knife_edge_is_refused() {
-    let part = grooved();
+    let part = grooved(5.);
     let e = cad_kernel::fillet::flat_along(&part,[0.,5.,30.],[3.,3.],None,tolerance(part.size())).unwrap_err();
     assert!(e.msg.contains("knife edge"),"{e}");
 }

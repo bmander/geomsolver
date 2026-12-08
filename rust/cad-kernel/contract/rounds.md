@@ -160,36 +160,37 @@ between faces turning less than a degree is still refused, none being asked for.
 `knife_edges::a_knife_edge_parting_gently_is_rounded`,
 `knife_edges::a_flat_along_a_knife_edge_is_refused`.
 
-**A ball rolls into a knife edge** (`fillet::roll`, brep-bench's fillet/half-round-groove-knife-edges:
-a block grooved by a half-round as wide as it, each wall going on tangent into the groove). The
-faces meet tangent, their outward normals opposed, and were refused as meeting "too sharply" with
-any edge whose faces turn less than a degree from one another. A knife edge parts only as its
-faces curve apart: `fillet::meeting` reads, a step in from the edge along each face, how far the
-second stands off the first along its normal — `θ h + κ h² / 2` — whose sign says whether the
-corner holds material (convex: the cusp of a wall thinning to nothing) or none (concave: a cylinder
-laid on a plate), and whose size says how fast they part (`Meeting::parting`). The ball's centre is
-seeded where the faces stand `2r` apart, `θ s + κ s² / 2 = 2r` along the run's bisector and `r` off
-the first face (`Meeting::depth`, `centre_guess`); at the corner of the two planes it was `r /
-sin(θ/2)`, which a knife edge sends to infinity. It is read exactly on the offsets' meeting as any
-ball's is, and over a vertex where the run ends seeded the same way (`centre_over`), the corner's
-own `across` dividing by nothing when the ways off the two faces are opposed. The step is a
-thousandth of the body, grown tenfold to a tenth of it until the faces stand clear of the
+**A ball rolls into a knife edge** (`fillet::roll`, brep-bench's
+fillet/half-round-groove-knife-edges: a block grooved by a half-round as wide as it, each wall going
+on tangent into the groove). The faces meet tangent, their outward normals opposed, and were refused
+as meeting "too sharply" with any edge whose faces turn less than a degree from one another. A knife
+edge parts only as its faces curve apart: `fillet::meeting` reads, a step in from the edge along
+each face, how far the second stands off the first along its normal — `θ h + κ h² / 2` — whose sign
+says whether the corner holds material (convex: the cusp of a wall thinning to nothing) or none
+(concave: a cylinder laid on a plate), and whose size says how fast they part (`Meeting::parting`).
+The ball's centre is seeded where the faces stand `2r` apart, `θ s + κ s² / 2 = 2r` along the run's
+bisector and `r` off the first face (`Meeting::centre_guess`); at the corner of the two planes it
+was `r / sin(θ/2)`, which a knife edge sends to infinity. It is read exactly on the offsets' meeting
+as any ball's is, and over a vertex where the run ends seeded the same way (`roll_part`'s `over`),
+the corner's own `across` dividing by nothing when the ways off the two faces are opposed. The step
+is a thousandth of the body, grown tenfold to a tenth of it until the faces stand clear of the
 tolerance: a wall going on into a cylinder of radius 500 along a block 30 high parts by a millionth
-a thousandth in, and is read further in, the ball of radius 1/100 at z = 30 − 2√(Rr) to 1e-12.
-Faces that do not part within a tenth of the body are one surface to the ball, and refused. A
-section's corner is the edge itself, not where the tangents at the contacts cross, which for faces
-parting gently stand far off, the ball's arc turning nearly a half turn: the reach of a knife
-edge's section is the run's distance from the ball's centre (`fillet::knife_reach`), the edge's
-curve carried on past the run's ends where the run is (`run_foot`), and its arc may turn through
-anything short of a half turn, where `corner_reach` refuses one within a degree of it. **Along a straight spine between
-planes and cylinders about lines along it the round is the prism on its section**, as between two
-planes: the section's legs are the faces' own sections from the edge to the contacts, a line on a
-plane and the shorter arc of a cylinder (`fillet::section_on`, `ruled_along`) — the groove's rounds
-exact, their volume and area the closed forms to 1e-13, where the canal fitted by default missed
-its pcurves by 2e-8. A flat along a knife edge is refused, saying so: the faces' meeting is a touch
-no section square to it crosses, and a leg read from the other face's surface is not the chord from
-the edge the case draws (`fillet::flat_along`); the section's cusp is chamfered in the plane, by
-the next rule.
+a thousandth in, and is read further in, the ball of radius 1/100 at z = 30 − 2√(Rr) to 1e-12. Faces
+that do not part within a tenth of the body are one surface to the ball, and refused. A section's
+corner is the edge itself, not where the tangents at the contacts cross, which for faces parting
+gently stand far off, the ball's arc turning nearly a half turn: the reach of a knife edge's section
+is the run's distance from the ball's centre (`fillet::knife_reach`, the loop `corner_reach` reads
+with the tangents' corner, `reach_over`), the edge's curve carried on past the run's ends where the
+run is (`run_foot`), and its arc may turn through anything short of a half turn, where
+`corner_reach` refuses one within a degree of it. **Along a straight spine between planes and
+cylinders about lines along it the round is the prism on its section**, as between two planes: the
+section's legs are the faces' own sections from the edge to the contacts, a line on a plane and the
+shorter arc of a cylinder (`fillet::section_on`, `ruled_along`) — the groove's rounds exact, their
+volume and area the closed forms to 1e-13, where the canal fitted by default missed its pcurves by
+2e-8. A flat along a knife edge is refused, saying so: the faces' meeting is a touch no section
+square to it crosses, and a leg read from the other face's surface is not the chord from the edge
+the case draws (`fillet::flat_along`); the section's cusp is chamfered in the plane, by the next
+rule.
 
 ## A cusp in a section turns the way its faces bend apart
 
@@ -198,15 +199,16 @@ the next rule.
 **A section's cusp turns the way its faces bend apart** (`corners::corners`, brep-bench's
 chamfer/half-round-groove-knife-edges, the grooved block's section in the plane chamfered and
 carried along it): where a step arrives at a corner and the next leaves back along it, their
-tangents opposed, the cross product that says which way a corner turns is nothing, and its sign
-was a rounding's. The corner turns a half turn to the side the leaving step bends away to from the
-arriving one, each step's offset from the line through the corner along the first's tangent over
-its distance from the corner squared (`corners::cusp_side`); a cusp whose steps bend alike folds the
-boundary back on itself and is refused. A ball rolled into the corner (`corners::ball`) stands at
-the offsets' crossing whose feet lie on the two steps' sides of the corner, nearest it: at a cusp
-the crossings either way along it stand alike from the corner, and the nearest was a tie. The
-groove's cusps rounded 3 are the solid `fillet::roll` makes, and chamfered by chords 3 from the edge
-(`Leg::FromEdge`) the closed forms, both to 1e-13.
+tangents opposed, the cross product that says which way a corner turns is nothing, and its sign was
+a rounding's. The corner turns a half turn to the side the leaving step bends away to from the
+arriving one, read exactly from the steps' curvatures along their travel, a line's nothing and an
+arc's `±1 / r` by its sweep: the leaving step stands `−(κ_s + κ_n) d² / 2` to the left a distance
+`d` back (`corners::cusp_side`); a cusp whose steps bend alike folds the boundary back on itself and
+is refused. A ball rolled into the corner (`corners::ball`) stands at the offsets' crossing whose
+feet land on the two steps, the nearest the corner of those: at a cusp the crossings either way
+along it stand alike from the corner, and the nearest was a tie. The groove's cusps rounded 3 are
+the solid `fillet::roll` makes, and chamfered by chords 3 from the edge (`Leg::FromEdge`) the closed
+forms, both to 1e-13.
 
 ## Rounds together lose what they close to nothing
 
