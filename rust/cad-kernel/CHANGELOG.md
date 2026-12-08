@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.35.0] - 2026-12-08
+
 - **A helicon face gear is hobbed whole by its worm** (#1109; brep-bench's
   `swept/helicon-face-gear-hobbed-by-its-worm`): where the chart over the screw's turn cannot be
   read — a face of the thread touching at no instant of the window, or a line of it sliding along
