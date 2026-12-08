@@ -2041,7 +2041,7 @@ fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,
         let cs: Vec<f64> = ts.iter().map(|&v| c_of(v)).collect();
         // (a root read within rounding of the squared lengths `C` is: one touching grows as the
         // square of the way from it, and a looser reading would take a stretch of rulings for it)
-        let found = crate::util::roots::sampled_roots(c_of,|v| (c_of(v+part::NUDGE)-c_of(v-part::NUDGE))/2.*part::NUDGE,&ts,&cs,part::PART*size*size,part::PARAM_NOUGHT);
+        let found = crate::util::roots::sampled_roots(c_of,|v| (c_of(v+part::NUDGE)-c_of(v-part::NUDGE))/(2.*part::NUDGE),&ts,&cs,part::PART*size*size,part::PARAM_NOUGHT);
         let mut held: Vec<f64> = Vec::new();
         for v in [0.,1.].into_iter().chain(found.into_iter().map(|r| r.at)) {
             if coefficients(v).iter().all(|x| x.abs() <= 2.*size*tol.length()) && !held.iter().any(|&w| (w-v).abs() <= hair) { held.push(v) }
