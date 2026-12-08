@@ -1358,23 +1358,16 @@ impl Brep {
     /// gap of 1.1e-5 where its pcurve stood 1.5e-5 off between two of them (#1013), and a piece of
     /// it in a Boolean's result failed `check`.
     pub(super) fn measure_tolerances_inner(&mut self) {
-        let alone: Vec<u32> = (0..self.edges.len() as u32).collect();
-        self.measure_tolerances_shared(&alone)
-    }
-    /// `measure_tolerances_inner`, each edge's gaps to its uses read only on the edge `of[e]` stands
-    /// for it: one its uses are a rigid motion's image of `e`'s, the faces using it moved likewise
-    /// (a pattern's copies, each the sector turned), so the gaps are the same. Its ends and vertices
-    /// are read on every edge.
-    pub(super) fn measure_tolerances_shared(&mut self,of: &[u32]) {
+        // (each face's uses read apart, on every core where the faces are many: the largest gap is
+        // the same whichever order they are read in — a pattern's thirty copies read each copy's
+        // own, its pcurves no exact turn of the first's: shared, a helical gear's stood 4e-8 off)
+        let read = |fi: usize| -> Vec<(usize,f64)> {
+            self.faces[fi].loops.iter().flatten().map(|c| (c.edge.index(),self.standing(FaceId::new(fi),c))).collect()
+        };
+        let n = self.faces.len();
+        let gaps_of: Vec<Vec<(usize,f64)>> = if n >= SPREAD_FACES { crate::util::par::indices(n,read) } else { (0..n).map(read).collect() };
         let mut gaps = vec![0_f64;self.edges.len()];
-        for (fi,f) in self.faces.iter().enumerate() {
-            for c in f.loops.iter().flatten() {
-                if of[c.edge.index()] as usize != c.edge.index() { continue }
-                let gap = &mut gaps[c.edge.index()];
-                *gap = gap.max(self.standing(FaceId::new(fi),c));
-            }
-        }
-        for e in 0..gaps.len() { gaps[e] = gaps[of[e] as usize]; }
+        for (e,gap) in gaps_of.into_iter().flatten() { gaps[e] = gaps[e].max(gap); }
         let mut at_vertex = vec![0_f64;self.vertices.len()];
         for (e,gap) in self.edges.iter_mut().zip(gaps) {
             let ends = match &e.curve {
@@ -1390,6 +1383,10 @@ impl Brep {
         for (v,d) in self.vertices.iter_mut().zip(at_vertex) { v.tol = v.tol.max(d); }
     }
 }
+
+/// How many faces a solid has before `measure_tolerances` reads them on every core (fewer, the
+/// threads cost more than they spare).
+const SPREAD_FACES: usize = 32;
 
 /// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
 /// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).

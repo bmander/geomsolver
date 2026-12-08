@@ -364,25 +364,11 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         let loops = loops_of(uses,out.as_brep(),&surface)?;
         out.face(Face {surface,reversed:first.reversed,loops,name:first.name.clone()});
     }
-    // each copy's edge's gaps to its uses are copy 0's of the same edge, the copy the sector turned
-    // with its faces: read once, there (before the compaction renumbers the edges `eid` names)
-    let clock = crate::util::clock::Instant::now();
-    // (an edge a side merged into copy 0 stays its own: the wrap merges copy 0's near edge with
-    // the last copy's far one, which read back to copy 0's far edge would leave neither measured)
-    let n = sector.edges().len();
-    let mut of: Vec<u32> = (0..out.edges().len() as u32).collect();
-    let mut kept = vec![false;out.edges().len()];
-    for e in &eid[..n] { if e.0 != u32::MAX { kept[e.index()] = true; } }
-    for k in 1..count { for e in 0..n {
-        let (mine,first) = (eid[k*n+e],eid[e]);
-        if mine.0 != u32::MAX && first.0 != u32::MAX && !kept[mine.index()] {
-            of[mine.index()] = first.0;
-        }
-    } }
-    out.measure_tolerances_shared(&of);
     // vertices no edge uses (a side's own) left out
     out.compacted();
-    if crate::timing() { eprintln!("pattern: built in {:?}, its tolerances measured on one copy in {:?}",start.elapsed(),clock.elapsed()) }
+    let clock = crate::util::clock::Instant::now();
+    out.measure_tolerances();
+    if crate::timing() { eprintln!("pattern: built in {:?}, its tolerances measured in {:?}",start.elapsed(),clock.elapsed()) }
     Ok(Built {solid:out.finish(),sides,step,matched,sector:sector.clone(),o,a,count,partner,edge_partner})
 }
 
