@@ -2592,11 +2592,12 @@ reach at every station. Every row stays within the thread's reach of its axis (Ï
 runs off. A tooth space spanning more than a pitch about the observer's axis, its turns read at its
 sheets' points within the reach (the helicon's, 2.65 pitches, its teeth come to a point), is
 trimmed within the sector a pitch wide about its middle with every copy whose turns, half its span
-and a quarter of a pitch past, come within the sector (five for the helicon), cut from the blank's
+and the most any two neighbours of the grid they are read on turn apart past, come within the
+sector (three for the helicon, the next a sixth of a pitch clear), cut from the blank's
 sector and patterned round; every copy at once only where those would be all of them. The worm
 wheel, whose crest touches at the one station x = 0 over its whole face (its throat), is charted by
 the turn (its slices): neither chart is the other's special case. **The helicon is built**
-(`the_helicon_face_gear_is_hobbed_whole_by_its_worm`, 6 s in the test profile: its volume
+(`the_helicon_face_gear_is_hobbed_whole_by_its_worm`, 4.5 s in the test profile: its volume
 18610.42247, cadrs's within 8e-9, 333 faces, thirty tooth spaces of eleven), and its family across
 module, pitch radius, addendum, dedendum, pressure angle, hand, teeth, the worm's offset, height and
 ends and the ring's radii and heights, each held to its definition read point by point

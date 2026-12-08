@@ -158,7 +158,8 @@ fn face_gear() -> Brep {
 /// run — the flank, the crest corner's fan, the crest (the tooth space's flat floor where its lowest
 /// line slides along itself) and the other corner's fan, cut where it leaves the ring's top. A
 /// tooth space spans more than two pitches of the ring, its teeth come to a point, so the sector a
-/// pitch wide about one is trimmed with the copies either side that reach into it: five.
+/// pitch wide about one is trimmed with the copies either side that reach into it: three, the next
+/// a sixth of a pitch clear.
 #[test]
 fn a_face_gears_worm_is_the_racks_within_its_ring_charted_by_its_stations() {
     use cad_kernel::swept::trim::Reach;
@@ -173,7 +174,7 @@ fn a_face_gears_worm_is_the_racks_within_its_ring_charted_by_its_stations() {
         .unwrap_or_else(|u| panic!("refused: {u:?}")).expect("the rack's road");
     let Some((Reach::Sector {pitch,..},30)) = found.sector else { panic!("no sector of thirty: {:?}",found.sector) };
     assert!((pitch-TAU/30.).abs() < 1e-12);
-    assert_eq!(found.candidates.len(),5,"the copies reaching into the sector");
+    assert_eq!(found.candidates.len(),3,"the copies reaching into the sector");
     for c in &found.candidates { assert_eq!(c.faces().len(),4,"a flank, a fan, the crest and a fan") }
 }
 
