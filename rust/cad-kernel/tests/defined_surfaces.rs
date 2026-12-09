@@ -103,3 +103,20 @@ fn two_defined_surfaces_are_one_where_their_definitions_are() {
     assert_eq!(one.defined::<Saddle>().map(|s| s.h),Some(1.));
     assert!(Surface::Plane(Frame::WORLD).defined::<Saddle>().is_none());
 }
+
+/// **The pair forms are rows of (kind, kind, form), each turned off by its name** (#1083): a plane
+/// and a cylinder it slants across are met in closed form, and traced with that row bypassed; a
+/// surface no row names the kind of — a saddle defined outside the crate — is traced beside a plane.
+#[test]
+fn a_pair_form_is_a_row_read_by_kind_and_bypassed_by_its_name() {
+    use cad_kernel::ssi::{bypassing,intersect,Recognised,Ssi};
+    let plane = Surface::Plane(Frame::new([0.;3],[0.,0.6,0.8],[1.,0.,0.]));
+    let cylinder = Surface::Cylinder(Frame::WORLD,2.);
+    for (a,b) in [(&plane,&cylinder),(&cylinder,&plane)] {
+        let Ssi::Curves(met) = intersect(a,b,1e-9) else { panic!("a plane and a cylinder in closed form") };
+        assert_eq!(met.iter().map(|c| c.kind()).collect::<Vec<_>>(),["ellipse"]);
+        assert_eq!(bypassing(&[Recognised::PlaneCylinder],|| intersect(a,b,1e-9)),Ssi::Traced);
+    }
+    assert_eq!(intersect(&plane,&saddle(1.),1e-9),Ssi::Traced);
+    assert_eq!(intersect(&saddle(1.),&plane,1e-9),Ssi::Traced);
+}

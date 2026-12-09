@@ -1897,8 +1897,8 @@ that hold its curves, where both are carried (`closed`'s `Touch`). The closed cl
     proved"), and is now cut from the block to `swept_slid::Mill::plunged_away`'s closed form to
     1e-9 (`swept_slid::a_bull_nose_whose_rim_touches_its_contacts_sheet_mid_span_is_cut_from_the_block`).
 
-Each pair-by-pair recognition in `ssi::intersect` can be bypassed (`ssi::bypassing`,
-`Recognised::{OwnContact, SlidTouch, RimHeld}`, carried to `util::par`'s workers by `util::bypass`), and each gate
+Each pair-by-pair recognition in `ssi::intersect` can be bypassed (`ssi::bypassing`, a row of
+its table each, the touches given among them `Recognised::{OwnContact, SlidTouch, RimHeld}`, carried to `util::par`'s workers by `util::bypass`), and each gate
 rebuilt through its given touches alone holds to the same closed form
 (`swept_slid::the_slid_touches_build_through_their_given_touches`,
 `swept_turned::a_leaning_drum_turned_builds_through_its_given_touches`, and in the slow tier

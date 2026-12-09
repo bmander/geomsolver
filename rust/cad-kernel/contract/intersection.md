@@ -8,6 +8,23 @@ crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
 `rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
 rule held is in [history.md](history.md).
 
+## Two surfaces are met in closed form by rows of kinds, each turned off by its name
+
+**Gate:** `defined_surfaces::a_pair_form_is_a_row_read_by_kind_and_bypassed_by_its_name`,
+`swept_turned::a_leaning_drum_turned_builds_through_its_given_touches`.
+
+**Where two surfaces meet in closed form is read from a table** (#1083, `ssi::FORMS`): once an
+affine image is pulled back, one surface found the same as the other and a sheet that is a cylinder
+read as its cylinder, `meeting_of` reads rows of (kinds, kinds, way, name, form) in order, and the
+first whose form answers is the meeting; a pair no row answers is traced. A row names the kinds it
+reads on either side by `Surface::kind` (none is any), so a surface a feature defines
+(`Surface::Defined`) is read by its kind as every other is, and one no row names is traced. It reads
+the pair as given, or each way round its kinds fit, or the first way alone, as the match arms it
+replaced did, and the rows stand in their order, so the meeting of every pair is what it was. Each
+row is turned off by its name (`ssi::Recognised`, `ssi::bypassing`, carried to `util::par`'s
+workers by `util::bypass`), the pair then read by the rows after it — the touches a sweep's
+construction gives (`OwnContact`, `SlidTouch`, `RimHeld`) among them.
+
 ## Two spline sheets are searched for a meeting only if their enclosures may meet
 
 **Gate:** `brep::spline_columns_with_overlapping_boxes_keep_their_meetings`.

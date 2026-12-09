@@ -121,7 +121,13 @@ or under a scaling refused), no parallel stood off it. Two are one surface where
 are of one type and equal by its own `PartialEq`; a definition is read back as its type
 (`Surface::defined`, `Surface::defined_shared`) only by its feature and by the closed forms of a
 pair it is one of, whose module stands no lower. Defined are a swept section's patch
-(`blend::Blend`) and a face family's sheet (`family::Sheet`).
+(`blend::Blend`) and a face family's sheet (`family::Sheet`). An affine image (`Surface::Affine`,
+`Curve::Affine`) and a sheet's offset (`Surface::Offset`) stay in the core: each wraps another of
+any kind and no one feature makes it — the image is the geometry layer's own map, read wherever it
+is met by pulling the pair back to its preimage, and the offset is what a file's `OFFSET_SURFACE`
+reads as, what a ball rolling on a sheet centres on and what a sheet's face thickened lies on —
+so each is read by every reader as the core is, not through a definition. So does a plane curve's
+pipe (`Surface::Tube`), the torus's own continuation, scaled, reflected and enclosed in closed form.
 
 ## The point of a cone or a torus nearest a point is read across its axis
 

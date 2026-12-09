@@ -39,6 +39,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   box, feature, reach, foot and images — and through what it may answer, each refused by default.
   Breaking: `Surface::Blend` and `Surface::Family` are gone; each is a `Surface::Defined`, its kind
   the same ("blend", "family"), read back by `Surface::defined` and `Surface::defined_shared`.
+- **Where two surfaces meet in closed form is a table of rows** (#1083, `ssi::FORMS`): each row
+  the kinds it reads on either side, which way round, its form, and the name `ssi::bypassing`
+  turns it off by. Every meeting is what it was. Breaking: `ssi::Recognised` names every row (its
+  four names kept), its discriminants indices rather than bits.
 
 - **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
   Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
