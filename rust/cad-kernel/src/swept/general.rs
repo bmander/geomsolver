@@ -63,7 +63,7 @@
 //! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
 //! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
 //! its edges at an instant) are refused by name (`Unbuilt::Curved`).
-use crate::family::{Run,Sheet,Stations,NODES};
+use crate::family::{Rail,Rim,Run,Sheet,Stations,NODES};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
@@ -603,8 +603,8 @@ fn polyline(pts: &[V],unit: bool) -> Option<Curve> {
 /// rate turns over, and to the corner of either run there (`ended_on`).
 fn ended_at_pinch(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rim: &Curve,tol: f64) -> Curve {
     use crate::util::space::{norm,normalised};
-    let Curve::Rim(sheet,at) = rim else { return c };
-    let (sheet,at) = (&**sheet,*at);
+    let Some(held) = rim.defined::<crate::family::Rim>() else { return c };
+    let (sheet,at) = (&*held.sheet,held.s);
     ended_on(c,a,b,tol,"at the pinch it is born at",&|p: V| {
         let reach = reach(sa,sb,p,tol);
         let f = sheet.rim_inverse(at,p);
@@ -1460,8 +1460,8 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             let sides = p.ends().map(|end| -> Result<Side,Unbuilt> {
                 let u = [u_of(bi,&w[0],end,span[0],1.)?,u_of(bi,&w[1],end,span[1],-1.)?];
                 Ok(match moving.iter().position(|&x| x == (bi,end)) {
-                    None => Side {u,curve:Curve::Rail(bearers[bi].sheet.clone(),u[0]),pcurve:Pcurve::Line {a:[u[0],span[0]],b:[u[1],span[1]]}},
-                    Some(j) => Side {u,curve:Curve::Rail(made[2*j].clone(),0.),pcurve:Pcurve::Curve(Arc::new(Curve::Rail(made[2*j+1].clone(),0.)))},
+                    None => Side {u,curve:Rail::curve(bearers[bi].sheet.clone(),u[0]),pcurve:Pcurve::Line {a:[u[0],span[0]],b:[u[1],span[1]]}},
+                    Some(j) => Side {u,curve:Rail::curve(made[2*j].clone(),0.),pcurve:Pcurve::Curve(Arc::new(Rail::curve(made[2*j+1].clone(),0.)))},
                 })
             });
             let [lo,hi] = sides;
@@ -1527,7 +1527,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             // **two edges with a vertex in common**: its path, a rail of both
             (Bears::Edge(e),Bears::Edge(e2)) => {
                 let (v,v2) = (tool.edges()[e].v,tool.edges()[e2].v);
-                for i in 0..2 { if v2.contains(&v[i]) { curves.push(Curve::Rail(bearers[bi].sheet.clone(),i as f64)) } }
+                for i in 0..2 { if v2.contains(&v[i]) { curves.push(Rail::curve(bearers[bi].sheet.clone(),i as f64)) } }
             }
             // **a face and an edge of it**: the path of where the face's chord reaches the edge, where
             // the two touch — over each stretch whose shape holds that end on a chord of the face, so
@@ -1551,7 +1551,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                         let y = posed(s)?.point(read.point(&twist(s,side_of(s,span))?,end));
                         Ok(vec![line_numbers(y,y)])
                     };
-                    curves.push(Curve::Rail(Arc::new(sheets(1,&numbers,[cuts[k],cuts[k+1]],exact,&[])?.remove(0)),0.));
+                    curves.push(Rail::curve(Arc::new(sheets(1,&numbers,[cuts[k],cuts[k+1]],exact,&[])?.remove(0)),0.));
                 }
             }
         }
@@ -1634,7 +1634,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         for &f in faces {
             let at = |end: usize| held.iter().position(|&bi| matches!(bearers[bi].of,Bears::Face {face} if face == f) && bearers[bi].sheet.span()[end] == *s0);
             let (Some(x),Some(y)) = (at(1),at(0)) else { continue };
-            let rims = [Curve::Rim(bearers[held[x]].sheet.clone(),*s0),Curve::Rim(bearers[held[y]].sheet.clone(),*s0)];
+            let rims = [Rim::curve(bearers[held[x]].sheet.clone(),*s0),Rim::curve(bearers[held[y]].sheet.clone(),*s0)];
             let curves = beside_rails(&breps[x],&surfaces[x],&breps[y],&surfaces[y],&rims,0.,tol);
             if crate::debug() { eprintln!("general: face {f}'s walls either side of its slide at {s0} given {} crossings",curves.len()) }
             given.push(Given {surfaces:[surfaces[x].clone(),surfaces[y].clone()],curves,touches:Vec::new()});
@@ -1659,7 +1659,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             Bears::Face {face,..} => (vec![face],2) };
         let touch = (at_end && on.contains(&fi)).then_some((e as f64,order));
         let f = &poses[e].faces()[fi];
-        let mut curves: Vec<Curve> = touch.map(|_| Curve::Rim(br.sheet.clone(),if e == 0 { lo } else { hi })).into_iter().collect();
+        let mut curves: Vec<Curve> = touch.map(|_| Rim::curve(br.sheet.clone(),if e == 0 { lo } else { hi })).into_iter().collect();
         if touch.is_some() || crate::boolean::overlap(&walled[k],&boxes[e][fi],tol) {
             let back = ends[e].inverse();
             let place = |p: V| located.face_place(fi,back.point(p));
@@ -1707,7 +1707,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                 let order = match br.of { Bears::Edge(edge) => read.faces[fi].1.contains(&edge).then_some(1),
                     Bears::Face {face} => (face == fi).then_some(2) };
                 let on = order.filter(|_| lo <= s0 && s0 <= hi);
-                let mut curves: Vec<Curve> = on.map(|_| Curve::Rim(br.sheet.clone(),s0)).into_iter().collect();
+                let mut curves: Vec<Curve> = on.map(|_| Rim::curve(br.sheet.clone(),s0)).into_iter().collect();
                 if on.is_some() || crate::boolean::overlap(&walled[k],&within,tol) {
                     let place = |p: V| located.face_place(fi,back.point(p));
                     // the bearer's stretches either side of the instant, each touching the face at its
@@ -1763,14 +1763,15 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         let r = Arc::new(sheet.restricted([s0,s1]).map_err(Unbuilt::Failed)?.layered());
         let (p,du,ds) = r.d1([0.5,0.5*(s0+s1)]);
         let normal = crate::util::space::normalised(cross(du,ds)).unwrap_or([0.,0.,1.]);
-        Ok(Surface::Family(Frame::about(p,normal),r))
+        Ok(Surface::Defined(Frame::about(p,normal),crate::geom::DefinedSurface::of_shared(r)))
     };
 
     // per bearer split: its runs, each its span, surface and faces' indices, and the curves given
     // between each two runs
     let mut split: Vec<Option<Runs>> = vec![None;breps.len()];
     for x in 0..breps.len() {
-        let Surface::Family(_,sheet) = &surfaces[x] else { continue };
+        let Some(sheet) = surfaces[x].defined_shared::<Sheet>() else { continue };
+        let sheet = &sheet;
         let mut stretches: Vec<[f64;2]> = spans[x].clone();
         stretches.sort_by(|a,b| a[0].total_cmp(&b[0]));
         stretches.dedup();
@@ -1786,7 +1787,7 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         };
         let pieces: Vec<Brep> = (0..stretches.len()).map(faces_on).collect();
         let rim = |i: usize,j: usize| -> Vec<Curve> {
-            if stretches[i][1] == stretches[j][0] { vec![Curve::Rim(sheet.clone(),stretches[i][1])] } else { Vec::new() }
+            if stretches[i][1] == stretches[j][0] { vec![Rim::curve(sheet.clone(),stretches[i][1])] } else { Vec::new() }
         };
         // (each two stretches met on their own, across the cores, gathered in order: a hundred and
         // more pairs a fan, 9 s of the hypoid's build one after another)
@@ -1827,7 +1828,7 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         let walls = run_walls(&breps[x],&out);
         let mut between: Vec<(usize,usize,Vec<Curve>)> = Vec::new();
         for g in 0..runs { for h in g+1..runs {
-            let rails: Vec<Curve> = if out[g].0[1] == out[h].0[0] { vec![Curve::Rim(sheet.clone(),out[g].0[1])] } else { Vec::new() };
+            let rails: Vec<Curve> = if out[g].0[1] == out[h].0[0] { vec![Rim::curve(sheet.clone(),out[g].0[1])] } else { Vec::new() };
             let ((rg,sg),(rh,sh)) = (&walls[g],&walls[h]);
             let mut met: Vec<Curve> = beside_rails(rg,sg,rh,sh,&rails,0.,tol);
             // (where the two runs share a rim, their crossing from each pinch on it built, and any
@@ -1887,7 +1888,7 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
         let found = surfaces.iter().position(|x| x == s).and_then(|x| split[x].as_ref().map(|sp| (x,sp)));
         match found {
             Some((x,(runs,_))) => {
-                let Surface::Family(_,sheet) = &surfaces[x] else { return vec![(s.clone(),None)] };
+                let Some(sheet) = surfaces[x].defined_shared::<Sheet>() else { return vec![(s.clone(),None)] };
                 runs.iter().map(|r| (r.1.clone(),Some((sheet.clone(),r.0)))).collect()
             }
             None => vec![(s.clone(),None)],
@@ -1903,7 +1904,7 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
         let slack = 1e-12*(r1-r0).abs().max(1.);
         let within = |s: f64| s >= r0-slack && s <= r1+slack;
         Ok(match c {
-            Curve::Rail(w,u) => {
+            Curve::Defined(d) if let Some(&Rail {sheet: ref w,u}) = d.of::<Rail>() => {
                 let [a,b] = w.span();
                 let [lo,hi] = [a.max(*r0),b.min(*r1)];
                 if !(hi > lo) { Vec::new() } else if lo == a && hi == b { vec![c.clone()] }
@@ -1915,10 +1916,11 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
                         restricted.borrow_mut().insert(key,r.clone());
                         r
                     } };
-                    vec![Curve::Rail(r,*u)]
+                    vec![Rail::curve(r,u)]
                 }
             }
-            Curve::Rim(w,s) => if Arc::ptr_eq(w,sheet) { within(*s).then(|| c.clone()).into_iter().collect() } else { on_wall(c,wall,tol) },
+            Curve::Defined(d) if let Some(&Rim {sheet: ref w,s}) = d.of::<Rim>() =>
+                if Arc::ptr_eq(w,sheet) { within(s).then(|| c.clone()).into_iter().collect() } else { on_wall(c,wall,tol) },
             _ => on_wall(c,wall,tol),
         })
     };
@@ -2022,7 +2024,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
             let [a,b] = sheet.span();
             let (p,du,ds) = sheet.d1([0.5,0.5*(a+b)]);
             let normal = crate::util::space::normalised(cross(du,ds)).unwrap_or([0.,0.,1.]);
-            Surface::Family(Frame::about(p,normal),sheet.clone())
+            Surface::Defined(Frame::about(p,normal),crate::geom::DefinedSurface::of_shared(sheet.clone()))
         }
     };
     let mut out = Brep::editor();
@@ -2057,7 +2059,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
                 if v0 == v1 { continue }
                 let edge = match rims.iter().find(|r| r.0 == s && same(s,r.1[0],u0) && same(s,r.1[1],u1)) {
                     Some(r) => r.2,
-                    None => { let e = out.edge(EdgeCurve::Curve(Curve::Rim(sheet.clone(),s)),[u0,u1],[v0,v1]); rims.push((s,[u0,u1],e)); e }
+                    None => { let e = out.edge(EdgeCurve::Curve(Rim::curve(sheet.clone(),s)),[u0,u1],[v0,v1]); rims.push((s,[u0,u1],e)); e }
                 };
                 pieces.push(Coedge {edge,reversed:!forward,pcurve:Pcurve::Line {a:[u0,s],b:[u1,s]}});
             }

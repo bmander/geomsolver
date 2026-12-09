@@ -528,7 +528,7 @@ pub(crate) fn spline_extrusion_cut_aslant_thickened() -> Brep {
 /// cone is, and a cone's move along its normal is no map of space, so its side's sweep is the face
 /// on its cone moved along the normal with its parameters kept (`Surface::normal_moved`, the
 /// cone's origin stood back along its axis), its edges carried along the normal
-/// (`Curve::Parallel`), walled by the ruled sheet of the normals along the ellipse.  Grown, it is
+/// (`parallel::Parallel`), walled by the ruled sheet of the normals along the ellipse.  Grown, it is
 /// Steiner's formula, a convex body's.
 #[test]
 fn a_cone_cut_aslant_grown_is_steiners() {
@@ -579,7 +579,7 @@ fn cut_torus_measures(r: f64,beta: f64,c: f64) -> (f64,f64,f64) {
 
 /// A torus cut aslant by a plane through every meridian is a ring bounded by two spiric curves,
 /// no parameter line of the torus: its face's sweep is the face on the torus of the tube grown or
-/// shrunk, its edges carried along the normal (`Curve::Parallel`), walled by the ruled sheets of
+/// shrunk, its edges carried along the normal (`parallel::Parallel`), walled by the ruled sheets of
 /// the normals along the curves.  Shrunk, it is the ring of the tube shrunk under the plane moved
 /// in, the eroded meet being the meet of the eroded sets; the torus's face lifted out as a sheet
 /// and thickened by `t` either way is `∫∫ ∫ (1 + h/r)(1 + h cos v/ρ) dh dA` over its arcs, in closed
@@ -795,7 +795,7 @@ pub(crate) fn thickened_dish(a: f64,h: f64) -> Brep {
 /// A spline sheet with no offset in closed form, the parabolic trough (brep-bench's
 /// thicken/parabolic-trough: `z = x²/8` as a quadratic Bézier swept 10 along `y`), thickened by 1
 /// toward its focus on its exact offset (`Surface::Offset`), not a fitted one: its moved face on
-/// the sheet's offset, its edges the sheet's carried along its normal (`Curve::Parallel`), its ends
+/// the sheet's offset, its edges the sheet's carried along its normal (`parallel::Parallel`), its ends
 /// the plane strips between the parabola and its offset curve, its sides the normals' strips. Its
 /// volume `h (t L − t² θ / 2)`, `L` the parabola's length and `θ` the turn of its tangent, and its
 /// area the four faces' closed forms; thickened past its least radius of curvature, 4 at the

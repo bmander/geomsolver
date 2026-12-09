@@ -1061,7 +1061,8 @@ impl Brep {
                                 let e = &self.edges[x.edge.index()];
                                 let (what,ends) = match &e.curve {
                                     EdgeCurve::Curve(cv) => (match cv {
-                                        super::geom::Curve::Rail(w,u) => format!("a rail at u {u} of a wall {:p} over {:?}",std::sync::Arc::as_ptr(w),w.span()),
+                                        super::geom::Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rail>() =>
+                                            format!("a rail at u {} of a wall {:p} over {:?}",r.u,std::sync::Arc::as_ptr(&r.sheet),r.sheet.span()),
                                         _ => cv.kind().to_string(),
                                     },[cv.point(e.t[0]),cv.point(e.t[1])]),
                                     EdgeCurve::Degenerate => (String::new(),[[0.;3];2]),

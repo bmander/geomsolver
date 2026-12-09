@@ -241,7 +241,7 @@ fn each_closed_form_for_a_touch_is_held_to_the_general_method() {
         let Ssi::Curves(curves) = intersect(&a,&b,tol) else { panic!("{what}: no closed form") };
         let closed_form = clock.elapsed();
         let parallel = |p: V| norm(cross(unit(a.gradient(p)),unit(b.gradient(p))));
-        let on = |c: &Curve| (1..16).map(|k| c.point(match c { Curve::Line {..} => -1.+k as f64/8.,Curve::Iso(..) => k as f64/16.,_ => k as f64*TAU/16. }))
+        let on = |c: &Curve| (1..16).map(|k| c.point(match c { Curve::Line {..} => -1.+k as f64/8.,_ if c.defined::<cad_kernel::blend::Iso>().is_some() => k as f64/16.,_ => k as f64*TAU/16. }))
             .all(|p| parallel(p) <= 1e-5 && a.implicit(p).abs() <= 1e-6);
         let touch = curves.iter().find(|c| on(c)).unwrap_or_else(|| panic!("{what}: no touch among the closed form's"));
         let clock = std::time::Instant::now();

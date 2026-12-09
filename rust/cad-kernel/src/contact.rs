@@ -110,7 +110,7 @@ impl Surface {
             Surface::Sphere(..) | Surface::Torus(..) => Form::Rings {rulings:false},
             Surface::Revolution(_,c) => Form::Rings {rulings:matches!(**c,Curve::Line {..})},
             Surface::Extrusion(..) => Form::Rulings,
-            Surface::Affine(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..) | Surface::Offset(..)
+            Surface::Affine(..) | Surface::Defined(..) | Surface::BSpline(..) | Surface::Offset(..)
                 | Surface::Tube(..) => Form::Numeric,
         }
     }

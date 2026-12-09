@@ -221,8 +221,8 @@ fn splines_swept_and_turned_are_their_closed_forms() {
     // a blend whose edges run opposite ways at the same pace has no u-tangent halfway along it:
     // its side there is still a number and a direction, never a panic
     let (p,q) = ([0.,0.,0.],[4.,0.,0.]);
-    let flat = gcs_core::brep::geom::Blend::of(gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},[0.,4.],gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},[4.,0.],gcs_core::brep::geom::Carry::Line {delta:[0.,0.,2.]},false);
-    let surface = gcs_core::brep::geom::Surface::Blend(Frame::about([0.;3],[0.,0.,1.]),std::sync::Arc::new(flat));
+    let flat = gcs_core::brep::blend::Blend::of(gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},[0.,4.],gcs_core::brep::geom::Curve::Line {p,d:[1.,0.,0.]},[4.,0.],gcs_core::brep::geom::Carry::Line {delta:[0.,0.,2.]},false);
+    let surface = gcs_core::brep::geom::Surface::Defined(Frame::about([0.;3],[0.,0.,1.]),gcs_core::brep::geom::DefinedSurface::new(flat));
     for probe in [[2.,0.5,1.],[1.,0.,1.],q] {
         assert!(surface.implicit(probe).is_finite() && surface.gradient(probe).iter().all(|x| x.is_finite()));
     }

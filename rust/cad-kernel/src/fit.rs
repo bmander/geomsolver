@@ -34,7 +34,7 @@ pub const EXACT: f64 = FIT/1000.;
 /// turns, #243 L6) is fitted quintic along it, as a face family's wall is. Refused where no net
 /// the fit may grow to comes within `FIT`, rather than written further off. With how far the net
 /// was measured off the face (bounded, on the rails' poles).
-pub fn blend_net(b: &super::geom::Blend) -> Result<(super::nurbs::Net,f64),KernelError> {
+pub fn blend_net(b: &super::blend::Blend) -> Result<(super::nurbs::Net,f64),KernelError> {
     if let Some(on_rails) = rails_carried(b) { return Ok(on_rails) }
     let (dv,nv) = match b.carry {
         super::geom::Carry::Line {..} => (1,1),
@@ -85,7 +85,7 @@ const MOST_SCREWED_SPANS: usize = 2048;
 /// was written on 513 × 257 and 257 × 257 poles; on its rails' 168 and 171 poles it is 63 rows of
 /// each. None where the rails are any other curve, or the screw would need more than
 /// `MOST_SCREWED_SPANS`: they are fitted as before.
-fn rails_carried(b: &super::geom::Blend) -> Option<(super::nurbs::Net,f64)> {
+fn rails_carried(b: &super::blend::Blend) -> Option<(super::nurbs::Net,f64)> {
     use super::geom::Carry;
     use super::nurbs::{Net,interpolate_on};
     let (a,q) = super::nurbs::compatible(&rail(&b.a,b.ta)?,&rail(&b.b,b.tb)?).ok()?;
@@ -343,8 +343,8 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
         // two of them on two layers of it (a sheet's double curve) has a pcurve on each, and only
         // their surfaces tell a reader which is whose
         Surface::BSpline(g,n) => return Some(Ok(stretch(*g,n,stretch_box(b,fi)))),
-        Surface::Blend(g,bl) => return Some(net(blend_net(bl),[None,None],*g)),
-        Surface::Family(g,w) => return Some(net(family_net(w),[None,None],*g)),
+        Surface::Defined(g,d) if let Some(bl) = d.of::<super::blend::Blend>() => return Some(net(blend_net(bl),[None,None],*g)),
+        Surface::Defined(g,d) if let Some(w) = d.of::<super::family::Sheet>() => return Some(net(family_net(w),[None,None],*g)),
         Surface::Tube(g,..) => return Some(net(tube_net(&f.surface,stretch_box(b,fi)),[None,None],*g)),
         Surface::Affine(m) => m,
         _ => return None,
@@ -410,8 +410,8 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
             ref other => Err(KernelError::failed(format!("an affine image of an extrusion of a {} has no net to write",other.kind()))),
         },
         // (a fitted net's miss carried by the map's greatest stretch)
-        Surface::Blend(_,ref bl) => blend_net(bl).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
-        Surface::Family(_,ref w) => family_net(w).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
+        Surface::Defined(_,ref d) if let Some(bl) = d.of::<super::blend::Blend>() => blend_net(bl).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
+        Surface::Defined(_,ref d) if let Some(w) = d.of::<super::family::Sheet>() => family_net(w).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         Surface::Tube(..) => tube_net(&m.of,Some([ur,vr])).map(|(n,e)| (mapped(n),[None,None],e*stretch)),
         ref other => Err(KernelError::failed(format!("an affine image of a {} has no net to write",other.kind()))),
     };

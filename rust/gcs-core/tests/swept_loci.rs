@@ -2,7 +2,7 @@
 //! §3 and step 6, `brep::swept::closed`): a ball screwed through more than a turn at a lead short
 //! of its diameter sweeps a pipe that comes back onto itself (X5). Entered stretch by stretch, each
 //! meeting itself nowhere, the pipe's stretches meet pairwise in closed form — along the helices of
-//! the points of its circle the screw carries onto one another a turn on (`geom::Pipe::returns`),
+//! the points of its circle the screw carries onto one another a turn on (`blend::Pipe::returns`),
 //! and round the circle where two abut — and the arrangement and membership do the rest. Held to a
 //! volume worked apart from the build in the screw's helical coordinates, to a Monte Carlo of the
 //! sweep's definition, and to membership.

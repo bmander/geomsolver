@@ -1,7 +1,7 @@
 //! **A round face about an axis leaning to a turn's** (#780 C3, `brep::turned`,
 //! `brep::swept::closed`): its contact on each ring is `A cos u + B sin u = C`, a curve along the
 //! face, and turned about the turn's axis it sweeps a surface of revolution whose meridian is read
-//! exactly (`geom::Curve::Turned`) — its jets one formula read in floats and in outward-rounded
+//! exactly (`turned::Turned`) — its jets one formula read in floats and in outward-rounded
 //! intervals. Held here: the contact is where the face's normal is square to the turn's velocity,
 //! its jets agree with differences and its intervals hold its samples; a line meets the turned
 //! surface where sampling finds it (`query::line_turned`, certified); and the closed class builds
@@ -132,7 +132,7 @@ fn ring(a: V) -> V { Frame::about([0.;3],a).x }
 /// The leaning drum's contact turned, as a surface of revolution about the world's `z`.
 fn turned_surface(c: Contact) -> (Turned,Surface) {
     let t = Turned::meridian(Frame::WORLD,c,[-2.,2.]);
-    (t,Surface::Revolution(Frame::WORLD,std::sync::Arc::new(Curve::Turned(std::sync::Arc::new(t)))))
+    (t,Surface::Revolution(Frame::WORLD,std::sync::Arc::new(t.curve())))
 }
 
 /// **A line meets a turned contact's surface where sampling finds it** (`query::line_turned`,
@@ -200,7 +200,7 @@ fn a_leaning_face_at_a_pose_meets_its_contacts_surface_along_its_contact_turned(
         let face = if c.sa == 0. { Surface::Cylinder(f,c.r) } else { Surface::Cone(f,c.r,c.sa.atan2(c.ca)) };
         let Ssi::Curves(curves) = intersect(&face,&revolution,1e-9) else { panic!("{what}: traced") };
         assert_eq!(curves.len(),1,"{what}");
-        let Curve::Turned(ref posed) = curves[0] else { panic!("{what}: {:?}",curves[0]) };
+        let Some(posed) = curves[0].defined::<cad_kernel::turned::Turned>() else { panic!("{what}: {:?}",curves[0]) };
         assert!(posed.posed,"{what}: posed");
         let turned = posed.frame.x[1].atan2(posed.frame.x[0]);
         assert!(((turned-theta).rem_euclid(TAU)).min(TAU-(turned-theta).rem_euclid(TAU)) <= 1e-12,"{what}: posed at {turned}");
@@ -214,7 +214,7 @@ fn a_leaning_face_at_a_pose_meets_its_contacts_surface_along_its_contact_turned(
         }
         // another radius: no contact of this face's, traced
         let other = if c.sa == 0. { Surface::Cylinder(f,c.r*1.1) } else { Surface::Cone(f,c.r*1.1,c.sa.atan2(c.ca)) };
-        assert!(!matches!(intersect(&other,&revolution,1e-9),Ssi::Curves(ref k) if k.iter().any(|c| matches!(c,Curve::Turned(_)))),"{what}");
+        assert!(!matches!(intersect(&other,&revolution,1e-9),Ssi::Curves(ref k) if k.iter().any(|c| c.defined::<cad_kernel::turned::Turned>().is_some())),"{what}");
     }
 }
 
@@ -733,7 +733,7 @@ fn flat_rim(a: V,t: f64) -> cad_kernel::turned::Rim {
 fn flat_ring(a: V,t: f64) -> Brep {
     use cad_kernel::build::{Profile,ProfileEdge,revolve};
     let g = Frame::WORLD;
-    let profile = Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:vec![vec![ProfileEdge::Exact(Curve::Turned(std::sync::Arc::new(Turned::rim(g,flat_rim(a,t),[0.,TAU]))))]]};
+    let profile = Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:vec![vec![ProfileEdge::Exact(Turned::rim(g,flat_rim(a,t),[0.,TAU]).curve())]]};
     revolve(&profile,g.o,g.z,TAU).unwrap()
 }
 
@@ -802,19 +802,19 @@ fn the_meetings_where_a_flat_end_at_an_end_pose_holds_its_rim_are_exact() {
     let pose = Rigid::turn([0.;3],[0.,0.,1.],PART);
     let (g,rim) = (Frame::WORLD,flat_rim(a,1.5));
     let c = rim.o;
-    let ring = Surface::Revolution(g,std::sync::Arc::new(Curve::Turned(std::sync::Arc::new(Turned::rim(g,rim,[0.,TAU])))));
+    let ring = Surface::Revolution(g,std::sync::Arc::new(Turned::rim(g,rim,[0.,TAU]).curve()));
     let (pc,pa) = (pose.point(c),pose.vector(a));
     let plane = Surface::Plane(Frame::about(pc,pa));
     let side = Surface::Cylinder(Frame::about(pose.point([5.,1.2,0.]),pa),1.);
     let contact = Contact {o:[5.,1.2,0.],a,r:1.,sa:0.,ca:1.,side:1.};
-    let turned = Surface::Revolution(g,std::sync::Arc::new(Curve::Turned(std::sync::Arc::new(Turned::meridian(g,contact,[-1.65,1.65])))));
+    let turned = Surface::Revolution(g,std::sync::Arc::new(Turned::meridian(g,contact,[-1.65,1.65]).curve()));
     let on = |s: &Surface,p: V| norm(sub(s.point(s.inverse(p)),p));
     for (what,x,y,kinds) in [("the plane and the ring",&plane,&ring,vec!["circle","circle"]),("the side and the ring",&side,&ring,vec!["circle","turned"]),
         ("the plane and the side's contact",&plane,&turned,vec!["turned"])] {
         let Ssi::Curves(curves) = intersect(x,y,1e-9) else { panic!("{what}: traced") };
         assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),kinds,"{what}");
         for c in &curves {
-            let span = match c { Curve::Turned(t) => t.span,_ => [0.,TAU] };
+            let span = c.defined::<cad_kernel::turned::Turned>().map_or([0.,TAU],|t| t.span);
             for k in 0..=64 {
                 let u = span[0]+(span[1]-span[0])*k as f64/64.;
                 let p = c.point(u);
@@ -830,7 +830,7 @@ fn the_meetings_where_a_flat_end_at_an_end_pose_holds_its_rim_are_exact() {
             }
         }
         // the loop crosses the rim where the side touches the ring: at `τ = π/2` and `3π/2`, on it
-        if let Some(looped @ Curve::Turned(t)) = curves.get(1) {
+        if let Some((looped,t)) = curves.get(1).and_then(|c| Some((c,c.defined::<cad_kernel::turned::Turned>()?))) {
             assert!(matches!(t.source,cad_kernel::turned::Source::Crossing(_)),"{what}: a loop");
             for u in [std::f64::consts::FRAC_PI_2,3.*std::f64::consts::FRAC_PI_2] {
                 let p = looped.point(u);
@@ -903,7 +903,7 @@ fn a_sharp_circle_turned_is_a_ring_read_exactly() {
     {
         use cad_kernel::build::{Profile,ProfileEdge,revolve};
         use cad_kernel::swept::dump::{read,write};
-        let profile = Profile {origin:[0.;3],normal:[0.,1.,0.],names:Vec::new(),loops:vec![vec![ProfileEdge::Exact(Curve::Turned(std::sync::Arc::new(t)))]]};
+        let profile = Profile {origin:[0.;3],normal:[0.,1.,0.],names:Vec::new(),loops:vec![vec![ProfileEdge::Exact(t.curve())]]};
         let ring = revolve(&profile,[0.;3],[0.,0.,1.],TAU).unwrap();
         let expected = 2.*PI*PI*0.64*dot(n,cross(rim.o,[0.,0.,1.])).abs();
         assert!((volume(&ring)-expected).abs() <= 1e-9*expected,"the ring holds {} against {expected}",volume(&ring));
@@ -912,7 +912,7 @@ fn a_sharp_circle_turned_is_a_ring_read_exactly() {
         assert_eq!(write(&back).unwrap(),text);
         assert_eq!(volume(&back),volume(&ring));
     }
-    let s = Surface::Revolution(Frame::WORLD,std::sync::Arc::new(Curve::Turned(std::sync::Arc::new(t))));
+    let s = Surface::Revolution(Frame::WORLD,std::sync::Arc::new(t.curve()));
     let mut rng = cad_kernel::util::rng::Rng::new(7);
     let mut met = 0;
     for _ in 0..60 {

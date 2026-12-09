@@ -7,7 +7,8 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use super::geom::{tolerance,BSpline,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use super::geom::{tolerance,BSpline,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use super::blend::Blend;
 use std::sync::Arc;
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Editor,Face,FaceId,Pcurve,VertexId};
 use written::Writer;
@@ -90,7 +91,7 @@ impl Profile {
                         let (x,y) = (unit(*x_dir),unit(*y_dir));
                         let frame = Frame {o:*origin,x,y,z:unit(cross(x,y))};
                         let terms = terms.iter().map(|&[ar,ai,br,bi,w]| crate::trochoid::Term {a:[ar,ai],b:[br,bi],w}).collect();
-                        ProfileEdge::Exact(Curve::Trochoid(Arc::new(crate::trochoid::Trochoid::of(frame,terms,*span,[0.;2]))))
+                        ProfileEdge::Exact(crate::trochoid::Trochoid::of(frame,terms,*span,[0.;2]).curve())
                     }
                 });
             }
@@ -117,7 +118,7 @@ impl Profile {
                         radius:r*scale,angles:span},
                     ProfileEdge::Spline(ref b) => Stroke::BSpline {degree:b.degree,knots:b.knots.clone(),
                         poles:b.poles.iter().map(|&p| at(p)).collect(),weights:b.weights.clone()},
-                    ProfileEdge::Exact(Curve::Trochoid(ref t)) if t.planar() => {
+                    ProfileEdge::Exact(Curve::Defined(ref d)) if let Some(t) = d.of::<crate::trochoid::Trochoid>() && t.planar() => {
                         let f = &t.frame;
                         // (each term's `a` and `b` lengths, scaled as points are; its rate not)
                         let terms = t.terms.iter().map(|q| [q.a[0]*scale,q.a[1]*scale,q.b[0]*scale,q.b[1]*scale,q.w]).collect();
@@ -301,11 +302,11 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
                 Curve::Circle(f,r) => (Surface::Cylinder(f,r),!s.forward(),s.t[0],s.t[1]),
                 // C(u) + v n: the step's tangent turned clockwise about n is its normal (an ellipse's
                 // closed round it, as a file's elliptic cylinder is)
-                Curve::BSpline(_) | Curve::Slid(_) | Curve::Trochoid(_) | Curve::Ellipse(..) =>
+                Curve::Defined(ref d) if d.of::<crate::turned::Turned>().is_some() =>
+                    return Err(KernelError::failed("a turned contact's meridian is turned, not swept along a line")),
+                Curve::BSpline(_) | Curve::Defined(_) | Curve::Ellipse(..) =>
                     (Surface::Extrusion(plane,Arc::new(s.curve.clone())),!s.forward(),s.t[0],s.t[1]),
-                Curve::Turned(..) => return Err(KernelError::failed("a turned contact's meridian is turned, not swept along a line")),
-                Curve::Traced(..) | Curve::Iso(..) | Curve::Rail(..) | Curve::Rim(..) | Curve::Affine(..)
-                | Curve::SheetCut(..) | Curve::Parallel(..) =>
+                Curve::Traced(..) | Curve::Affine(..) =>
                     unreachable!("a profile has only lines, circles, splines, ellipses and curves read exactly"),
             };
             // the side's parameters along the walk step, for the step's edge parameter
@@ -417,7 +418,7 @@ fn closed_smooth(p: &Profile) -> Option<BSpline> {
 /// with no corner — an ellipse, a spline round on itself — `round` that curve run counter-clockwise
 /// about the normal. Its section at ordinate `h` is the curve's parallel `|h| taper` into its
 /// material: each point moved square to the curve, in its plane — the curve carried along the
-/// normal of the sheet it sweeps along the profile's normal (`Curve::Parallel`), exactly, each point
+/// normal of the sheet it sweeps along the profile's normal (`parallel::Parallel`), exactly, each point
 /// at its own parameter. So each side between two ordinates is the ruled face between their sections
 /// (`Blend`), its ruling at `t` the segment joining the two sections' points at `t`: the line the
 /// draft leans each point's normal plane's side along, so the face is the drafted surface itself,
@@ -461,7 +462,7 @@ fn drafted_round(p: &Profile,round: BSpline,h0: f64,h1: f64,taper: f64) -> Resul
         let rim_a = s.edge(EdgeCurve::Curve(lo.clone()),[t0,t1],[va,va]);
         let rim_b = s.edge(EdgeCurve::Curve(hi.clone()),[t0,t1],[vb,vb]);
         let seam = s.edge(EdgeCurve::Curve(Curve::Line {p:pa,d:unit(sub(pb,pa))}),[0.,distance(pa,pb)],[va,vb]);
-        let surface = Surface::Blend(Frame::about(add(p.origin,scale(n,a)),n),Arc::new(blend));
+        let surface = Surface::Defined(Frame::about(add(p.origin,scale(n,a)),n),crate::geom::DefinedSurface::new(blend));
         // (a parallel runs the curve's way: its side into the material is the curve's, at `u = ½`)
         let reversed = dot(surface.normal_raw([0.5,0.]),inward) > 0.;
         let face = Face {surface,reversed,loops:vec![],name:p.name(0,0).into()};
@@ -825,7 +826,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
     let walks = walks(p,&rz)?;
     for s in walks.iter().flatten() {
         // (what a revolution turns: a line, a circle, a spline, a turned contact's meridian)
-        if !matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_) | Curve::Turned(_)) {
+        if !(matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_)) || s.curve.defined::<crate::turned::Turned>().is_some()) {
             return Err(KernelError::failed(format!("a {} curve is not turned",s.curve.kind())))
         }
         if s.samples(64).chain([s.end()]).any(|q| rz(q)[0] < -tol) { return Err(KernelError::failed("a revolution's profile crosses its axis")) }
@@ -851,7 +852,8 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
                 Curve::Line {..} if (r0-r1).abs() <= tol => Swept::Cylinder,
                 Curve::Line {..} => Swept::Cone,
                 Curve::Circle(c,_) if rz(c.o)[0].abs() <= tol => Swept::Sphere,
-                Curve::BSpline(_) | Curve::Turned(_) => Swept::Spline,
+                Curve::BSpline(_) => Swept::Spline,
+                Curve::Defined(d) if d.of::<crate::turned::Turned>().is_some() => Swept::Spline,
                 Curve::Circle(..) => Swept::Torus,
                 _ => unreachable!("refused above"),
             }
@@ -1082,7 +1084,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
         let span = [psi[j].min(psi[j+1]),psi[j].max(psi[j+1])];
         let helix = Trochoid::of(frame,vec![Term {a:[section[i][0],0.],b:[g,0.],w:1.}],span,[section[i][1],k]);
         let ends = if rising { [vertices[j][i],vertices[j+1][i]] } else { [vertices[j+1][i],vertices[j][i]] };
-        b.edge(EdgeCurve::Curve(Curve::Trochoid(Arc::new(helix))),span,ends)
+        b.edge(EdgeCurve::Curve(helix.curve()),span,ends)
     }).collect()).collect();
     for i in 0..m {
         let i1 = (i+1)%m;
@@ -1120,7 +1122,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
                 let line = Curve::Line {p:at(s0,section[i]),d};
                 let blend = Blend::of(line.clone(),[lo,hi],line,[lo,hi],Carry::Screw {center:origin,axis:z,angle:step,advance:rise*step},false);
                 let length = lengths[i];
-                (Surface::Blend(Frame::new(at(s0,section[i]),z,radial(s0)),Arc::new(blend)),
+                (Surface::Defined(Frame::new(at(s0,section[i]),z,radial(s0)),crate::geom::DefinedSurface::new(blend)),
                     Box::new(move |c: usize,v: usize| [(c as f64*length+slide*step*v as f64-lo)/(hi-lo),v as f64]))
             };
             let pc = |x: (usize,usize),y: (usize,usize)| Pcurve::Line {a:uv(x.0,x.1),b:uv(y.0,y.1)};
@@ -1401,7 +1403,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
             }
             Ok(match line {
                 Some(_) => b.edge(EdgeCurve::Curve(Curve::Line {p,d:unit(sub(q,p))}),[0.,distance(p,q)],[pv[k],qv[k]]),
-                None => b.edge(EdgeCurve::Curve(Curve::Iso(Arc::new(blend(k)),0.)),[0.,1.],[pv[k],qv[k]]),
+                None => b.edge(EdgeCurve::Curve(crate::blend::Iso::curve(Arc::new(blend(k)),0.)),[0.,1.],[pv[k],qv[k]]),
             })
         }).collect::<Result<_,_>>()?;
         for k in 0..m {
@@ -1436,7 +1438,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
                 None => {
                     // S(u, v) with u along the walk: an edge runs u forward where it is walked forward
                     let along = |s: &Seg,v: f64| if s.forward() { Pcurve::Line {a:[0.,v],b:[1.,v]} } else { Pcurve::Line {a:[1.,v],b:[0.,v]} };
-                    (Surface::Blend(frame,Arc::new(blend(k))),vec![
+                    (Surface::Defined(frame,crate::geom::DefinedSurface::new(blend(k))),vec![
                         Coedge {edge:se[k],reversed:!a.forward(),pcurve:along(a,0.)},
                         Coedge {edge:rails[k1],reversed:false,pcurve:Pcurve::Line {a:[1.,0.],b:[1.,1.]}},
                         Coedge {edge:ee[k],reversed:z.forward(),pcurve:along(z,1.)},
@@ -1447,7 +1449,7 @@ fn ruled_by(start: &Profile,end: &Profile,carry: Carry,given: Option<Rails>) -> 
             let reversed = match &surface {
                 Surface::Plane(_) => false,
                 // u along the walk, so the walk's middle is u = ½
-                Surface::Blend(..) => dot(surface.normal_raw([0.5,0.]),outward) < 0.,
+                Surface::Defined(..) => dot(surface.normal_raw([0.5,0.]),outward) < 0.,
                 _ => dot(surface.normal_raw(surface.inverse(a.curve.point(mid))),outward) < 0.,
             };
             let face = Face {surface,reversed,loops:vec![],name:start.name(li,a.source).into()};

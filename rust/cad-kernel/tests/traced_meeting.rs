@@ -5,7 +5,7 @@
 //! cylinders (the lesser's angle gives the point) and a torus cut by a plane through every
 //! meridian (a spiric curve, the meridian's angle gives the point).
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::geom::{Curve,Surface};
+use cad_kernel::geom::Curve;
 use cad_kernel::props::volume;
 use cad_kernel::util::meter::{self as meter,Budget,Meter};
 use std::f64::consts::PI;
@@ -43,7 +43,7 @@ fn a_wall_between_traced_rails_is_a_smooth_net() {
     let walled = crate::brep_offset::torus_face_cut_aslant_thickened();
     let mut walls = 0;
     for f in walled.faces() {
-        let Surface::Blend(_,b) = &f.surface else { continue };
+        let Some(b) = f.surface.defined::<cad_kernel::blend::Blend>() else { continue };
         assert!(matches!(b.a,Curve::Traced(_)),"a wall's rail: {}",b.a.kind());
         let (net,miss) = blend_net(b).unwrap();
         assert!(miss <= FIT,"a wall fitted {miss:e} off");

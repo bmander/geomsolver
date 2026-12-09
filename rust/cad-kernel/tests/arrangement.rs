@@ -419,14 +419,14 @@ fn a_bilinear_sheets_block_in_common_with_a_drum_is_the_drum_under_the_sheet() {
 /// roll. Each edge of the bar at that pose lies in the sheet it sweeps — its ruling at the roll's
 /// end — and the plane of the face that was `x = 12`, now `y = −12`, holds its top edge so and
 /// touches the sheet at that edge's foot `(0, −12, 11.5)`. The plane meets the sheet in that ruling
-/// and in a cut through the foot (`Curve::SheetCut`), the two crossing there in closed form: the
+/// and in a cut through the foot (`blend::SheetCut`), the two crossing there in closed form: the
 /// cut laid from the foot to the face's side edge, where the edge turned back by `Δ` stands at
 /// `x = −12 tan(Δ/2)`, `z = 11.5 − 6Δ/2π`, and the top edge split at the foot — not the cut laid
 /// to the face's corner and the edge left whole, the face's buried rest never parted from its top.
 #[test]
 fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
     use cad_kernel::build::{screwed,Profile,ProfileEdge};
-    use cad_kernel::geom::{tolerance,Curve,Rigid};
+    use cad_kernel::geom::{tolerance,Rigid};
     use cad_kernel::topo::{Edge,EdgeCurve};
     use cad_kernel::trajectory::{Screw,Trajectory};
     use cad_kernel::util::space::distance;
@@ -460,7 +460,7 @@ fn a_meeting_crossing_an_edge_lying_in_the_other_surface_cuts_it_there() {
         // a cut of the sheet lying in the plane y = −12 (the plane x = −8 of the face beside it
         // holds a cut of its own)
         let cut = |e: &Edge| match &e.curve {
-            EdgeCurve::Curve(c @ Curve::SheetCut(_)) => (c.point(0.5*(e.t[0]+e.t[1]))[1]+12.).abs() <= 1e-6,
+            EdgeCurve::Curve(c) if c.defined::<cad_kernel::blend::SheetCut>().is_some() => (c.point(0.5*(e.t[0]+e.t[1]))[1]+12.).abs() <= 1e-6,
             _ => false,
         };
         assert!(b.edges().iter().any(|e| cut(e) && joins(e,foot,side)),"at {tol:e}: no cut from the foot to the side edge");

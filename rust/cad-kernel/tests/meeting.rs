@@ -243,7 +243,7 @@ fn a_screwed_lines_sheet_meets_what_keeps_the_screw_in_helices() {
 }
 
 /// **A plane holding a ruling of a screwed line's sheet meets it in that ruling and a curve crossing
-/// it where the two touch** (`Curve::SheetCut`, #735): a face along the axis holds its own level
+/// it where the two touch** (`blend::SheetCut`, #735): a face along the axis holds its own level
 /// edge, a ruling of the edge's sheet, and touches the sheet at the edge's foot, so the meeting there
 /// is the ruling and the rest of the plane's cut, `S(−α/β, v)`, through the foot — read about the
 /// held ruling by differences, so it stays on both surfaces to rounding however near the foot it is
@@ -258,7 +258,7 @@ fn a_plane_holding_a_screwed_sheets_ruling_meets_it_in_the_ruling_and_a_cut_thro
     for tol in [1e-6,1e-7,1e-9] {
         let Ssi::Curves(curves) = intersect(&plane,&sheet,tol) else { panic!("at {tol:e}: no closed form") };
         assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["line","sheet cut"],"at {tol:e}");
-        let Curve::SheetCut(cut) = &curves[1] else { unreachable!() };
+        let Some(cut) = curves[1].defined::<cad_kernel::blend::SheetCut>() else { unreachable!() };
         let [held] = cut.held[..] else { panic!("at {tol:e}: held {:?}",cut.held) };
         // through the foot, and on both surfaces however near it
         assert!(distance(cut.point(held),[2.,0.,0.]) <= 1e-12,"at {tol:e}: {:?}",cut.point(held));

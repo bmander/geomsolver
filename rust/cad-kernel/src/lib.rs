@@ -29,6 +29,7 @@
 #[doc(hidden)] pub mod util;
 #[doc(hidden)] pub mod error;
 #[doc(hidden)] pub mod geom;
+#[doc(hidden)] pub mod blend;
 #[doc(hidden)] pub mod affine;
 #[doc(hidden)] pub mod mesh;
 #[doc(hidden)] pub mod nurbs;
@@ -89,7 +90,8 @@ pub(crate) mod traced;
 // the B-rep and its parts
 #[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,FaceOrigin,FaceSource,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
 // geometry: frames, motions, surfaces and curves, splines, affine images
-#[doc(inline)] pub use geom::{tolerance,tolerance_over,Box3,Carry,Curve,Frame,Rigid,Surface,V};
+#[doc(inline)] pub use geom::{tolerance,tolerance_over,Box3,Carry,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,Same,Surface,
+    SurfaceDefinition,V};
 #[doc(inline)] pub use nurbs::{arc,coons,interpolate,interpolate_net,BSpline,Net,Parametrization};
 #[doc(inline)] pub use affine::Affine;
 // solids built from profiles and by their numbers

@@ -2536,7 +2536,7 @@ impl<'a> Arrangement<'a> {
             // (a section carried is its patch alone, `u` and `v` each over `[0, 1]`: its sheet run on
             // past its ends meets a plane where no trace, which keeps to the patch, follows it — a
             // canal's end turned on past where it stops — and no face's reach answers it clear)
-            if let Surface::Blend(_,sheet) = mine {
+            if let Some(sheet) = mine.defined::<crate::blend::Blend>() {
                 let [[u0,u1],[v0,v1]] = domain;
                 let u = if sheet.closed { [u0,u1] } else { [u0.max(0.),u1.min(1.)] };
                 domain = [u,[v0.max(0.),v1.min(1.)]];
@@ -3127,7 +3127,7 @@ fn resting_on(c: &Curve,t: [f64;2],own: &[&Surface],surface: &Surface,tol: Tol,s
 fn cut_crossings(c: &Curve,t: [f64;2],g: &Curve,span: [f64;2],tol: Tol) -> Option<Vec<f64>> {
     use crate::util::space::dot;
     let reach = tol.on_curve();
-    let Curve::SheetCut(cut) = g else { return None };
+    let Some(cut) = g.defined::<crate::blend::SheetCut>() else { return None };
     if let Curve::Line {p,d} = *c {
         if !(t[0].is_finite() && t[1].is_finite()) { return None }
         let m = norm(cut.n);
@@ -3738,7 +3738,7 @@ fn touch_point(surfaces: [&Surface;3],q: V,tol: Tol) -> Option<V> {
 /// thousandth of the tolerance within the curve's span and no more than ten thousand tolerances
 /// from the root; `None` on any other surface, or where it does not.
 fn on_surface(c: &Curve,span: [f64;2],surface: &Surface,t: f64,tol: Tol) -> Option<f64> {
-    if !matches!(surface,Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)) { return None }
+    if !matches!(surface,Surface::Defined(..) | Surface::BSpline(..)) { return None }
     let q = c.point(t);
     let (mut x,mut uv) = (t,surface.inverse(q));
     for _ in 0..30 {
@@ -3961,7 +3961,8 @@ fn stretch_in(c: &Curve,(lo,hi): Box3,pad: f64) -> Option<[f64;2]> {
             }
             (t0 < t1).then_some([t0,t1])
         }
-        Curve::BSpline(..) | Curve::SheetCut(..) => super::geom::curve_domain(c),
+        Curve::BSpline(..) => super::geom::curve_domain(c),
+        Curve::Defined(ref d) if d.of::<crate::blend::SheetCut>().is_some() => super::geom::curve_domain(c),
         _ => None,
     }
 }

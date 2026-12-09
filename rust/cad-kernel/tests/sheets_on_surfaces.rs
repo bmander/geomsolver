@@ -10,7 +10,8 @@
 //! their volumes either way round.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{disc,face,grid_sheet,kept,prism,revolve,screwed,sheet,tube,Profile,ProfileEdge};
-use cad_kernel::geom::{tolerance,Blend,Carry,Curve,Frame,Surface,V};
+use cad_kernel::geom::{tolerance,Carry,Curve,Frame,Surface,V};
+use cad_kernel::blend::Blend;
 use cad_kernel::nurbs::Net;
 use cad_kernel::props::volume;
 use cad_kernel::sew::sewn;
@@ -78,7 +79,7 @@ fn a_net_on_a_cylinder_or_a_ball_is_that_surface() {
 fn a_line_screwed_about_a_cylinders_axis_at_its_radius_is_the_cylinder() {
     let axis = Frame::about([0.;3],[0.,0.,1.]);
     let carry = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:3.*TAU,advance:3.};
-    let crest = |p: V,d: V| Surface::Blend(axis,Arc::new(Blend::of(Curve::Line {p,d},[0.,0.2],Curve::Line {p,d},[0.,0.2],carry,false)));
+    let crest = |p: V,d: V| Surface::Defined(axis,cad_kernel::geom::DefinedSurface::new(Blend::of(Curve::Line {p,d},[0.,0.2],Curve::Line {p,d},[0.,0.2],carry,false)));
     let cylinder = Surface::Cylinder(axis,4.);
     assert!(same(&cylinder,&crest([4.,0.,1.],[0.,0.,1.]),TOL));
     // two crests on one cylinder, started a quarter turn apart, are one with each other
@@ -86,7 +87,7 @@ fn a_line_screwed_about_a_cylinders_axis_at_its_radius_is_the_cylinder() {
     assert!(!same(&cylinder,&crest([4.+5.*TOL,0.,1.],[0.,0.,1.]),TOL));
     assert!(!same(&cylinder,&crest([4.,0.,1.],[1e-6,0.,1.]),TOL));
     let off = Carry::Screw {center:[1e-3,0.,0.],axis:[0.,0.,1.],angle:TAU,advance:1.};
-    let skew = Surface::Blend(axis,Arc::new(Blend::of(Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},[0.,0.2],Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},[0.,0.2],off,false)));
+    let skew = Surface::Defined(axis,cad_kernel::geom::DefinedSurface::new(Blend::of(Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},[0.,0.2],Curve::Line {p:[4.,0.,1.],d:[0.,0.,1.]},[0.,0.2],off,false)));
     assert!(!same(&cylinder,&skew,TOL));
 }
 

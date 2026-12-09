@@ -4,7 +4,8 @@
 //! the bar the file's curves are held to. Each net is held to the face's own surface (`Blend::d1`)
 //! on a grid far finer than its knots, within the miss it reports; a screwed one stands either
 //! side of the face, not off it to one side.
-use cad_kernel::geom::{Blend,Carry,Curve};
+use cad_kernel::geom::{Carry,Curve};
+use cad_kernel::blend::Blend;
 use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::step::{blend_net,EXACT,FIT};
 use cad_kernel::util::space::{cross,distance,dot,norm,scale,sub};

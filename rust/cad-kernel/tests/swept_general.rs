@@ -105,7 +105,7 @@ fn replayed_alike(trimming: &cad_kernel::swept::dump::Trimming,name: &str) -> St
     direct
 }
 
-/// **The general road's candidates are written whole** (#942 F5): its walls (`Surface::Family`),
+/// **The general road's candidates are written whole** (#942 F5): its walls (`family::Sheet`),
 /// the rails and rims along them, and the meetings it gives — each written, read back and written
 /// again to the same text, so a trim of them is run again bit for bit apart from the road.
 #[test]
@@ -318,7 +318,7 @@ fn the_paths_the_general_road_gives_lie_on_both_their_walls() {
     let (candidates,given) = cad_kernel::swept::general::candidates(&cube,&tumble(),roll,tol).unwrap();
     assert!(candidates.len() > 2 && !given.is_empty(),"{} candidates, {} given",candidates.len(),given.len());
     let mut read = 0;
-    for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::Rail(..))) {
+    for g in &given { for c in g.curves.iter().filter(|c| c.defined::<cad_kernel::family::Rail>().is_some()) {
         let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
         for k in 0..=16 {
             let p = c.point(lo+(hi-lo)*k as f64/16.);
@@ -417,7 +417,7 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     for (k,c) in candidates.iter().enumerate() {
         let located = cad_kernel::query::Located::new(c,tol);
         for (f,face) in c.faces().iter().enumerate() {
-            let cad_kernel::geom::Surface::Family(..) = &face.surface else { continue };
+            if face.surface.defined::<cad_kernel::family::Sheet>().is_none() { continue }
             let [lo,hi] = located.parameter_box(f);
             let at = |i: usize,j: usize| [lo[0]+(hi[0]-lo[0])*(0.05+0.9*i as f64/8.),lo[1]+(hi[1]-lo[1])*(0.05+0.9*j as f64/8.)];
             let normal = |uv: [f64;2]| { let (_,su,sv) = face.surface.d1(uv); cross(su,sv) };
@@ -574,7 +574,6 @@ type Crossing<'g> = (usize,&'g cad_kernel::geom::Curve,[cad_kernel::geom::Surfac
 
 /// The crossings the general road gives an edge's fan and the wall of a face of it (#1038).
 fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_kernel::topo::Given]) -> Vec<Crossing<'g>> {
-    use cad_kernel::geom::Curve;
     let of = |s: &cad_kernel::geom::Surface| candidates.iter().find(|c| c.faces().iter().any(|f| f.surface == *s));
     let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces().iter().all(|f| f.name.joined().starts_with(what)));
     let mut out = Vec::new();
@@ -583,7 +582,7 @@ fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_ke
         let fan = if named(a,"edge") && named(b,"face") { 0 } else if named(b,"edge") && named(a,"face") { 1 } else { continue };
         let walls = [m.surfaces[fan].clone(),m.surfaces[1-fan].clone()];
         let cands = if fan == 0 { [a,b] } else { [b,a] };
-        for c in m.curves.iter().filter(|c| !matches!(c,Curve::Rail(..))) { out.push((g,c,walls.clone(),cands)) }
+        for c in m.curves.iter().filter(|c| c.defined::<cad_kernel::family::Rail>().is_none()) { out.push((g,c,walls.clone(),cands)) }
     }
     out
 }
@@ -1311,7 +1310,7 @@ fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
     for (k,c) in walls.iter().enumerate() {
         let located = cad_kernel::query::Located::new(c,tol);
         for (f,face) in c.faces().iter().enumerate() {
-            let cad_kernel::geom::Surface::Family(..) = &face.surface else { panic!("candidate {k}'s face {f} is a {}",face.surface.kind()) };
+            if face.surface.defined::<cad_kernel::family::Sheet>().is_none() { panic!("candidate {k}'s face {f} is a {}",face.surface.kind()) };
             let [lo,hi] = located.parameter_box(f);
             for i in 0..=4 { for j in 0..=4 {
                 let (p,su,_) = face.surface.d1([lo[0]+(hi[0]-lo[0])*i as f64/4.,lo[1]+(hi[1]-lo[1])*j as f64/4.]);
