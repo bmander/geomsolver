@@ -97,7 +97,7 @@ fn parameters_of(located: &Located) -> [[f64;2];2] {
 /// seeds, or every seed is refused.
 /// The least sine of the angle an edge's fan and the wall of a face of it meet at where a crossing
 /// beside the path they touch along is seeded (`beside_rails`).
-const SHALLOWEST: f64 = 1e-2;
+pub(super) const SHALLOWEST: f64 = 1e-2;
 
 pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
     let (la,ha) = a.bounds();

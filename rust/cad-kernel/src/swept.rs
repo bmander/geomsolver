@@ -44,3 +44,4 @@ pub(crate) mod raster;
 pub(crate) mod pieces;
 pub mod upright;
 pub mod door;
+pub mod strips;

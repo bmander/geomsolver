@@ -1324,9 +1324,15 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
             // smooth road's** (#1068): its contact's curves and its sharp edges' stretches tracked
             // over the roll (`smooth_built`) — the spiroid's worm hobbing its face gear; a tool or
             // motion it does not take keeps K2's refusal
+            // **a tool of strips under any motion, the strip road's**: its strips' contact curves
+            // followed over the roll and each a wall (`swept::strips`) — a tapered thread turned in
+            // mesh; a tool it does not read as strips keeps K2's refusal
             Err(Unbuilt::Curved {..}) => match smooth_built(tool,path,[a,b],bar,tol,blank)? {
                 Some(built) => Ok(built),
-                None => Err(why),
+                None => match strips_built(tool,path,[a,b],bar,tol,blank)? {
+                    Some(built) => Ok(built),
+                    None => Err(why),
+                },
             },
             built => built,
         },
@@ -1422,6 +1428,24 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     let Some(b) = blank.filter(|_| tool.faces().iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
     if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
     turned_built(tool,path,roll,bar,tol,b,"the smooth road",&|reach| super::smooth::candidates(tool,path,roll,reach,tol))
+}
+
+/// **A tool of strips swept whole, the strip road's** (`swept::strips`): its walls, its chains' fans
+/// and the tool at either end, trimmed by membership and judged, and cut from `blank` where there is
+/// one. None where the tool is no tool of strips.
+fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
+    let clock = crate::util::clock::Instant::now();
+    let (candidates,given) = match super::strips::candidates(tool,path,roll,tol) {
+        Err(Unbuilt::Failed(e)) if e.msg.starts_with(super::strips::NOT_STRIPS) => {
+            if crate::debug() { eprintln!("swept: the strip road: {}",e.msg) }
+            return Ok(None)
+        }
+        found => found?,
+    };
+    if crate::timing() { eprintln!("the strip road: {} candidates found in {:?}",candidates.len(),clock.elapsed()) }
+    let swept = trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,road_trim(tool,tol),"")?.0;
+    if crate::timing() { eprintln!("the strip road: trimmed by {:?}",clock.elapsed()) }
+    cut_blank(swept,blank,tol).map(Some)
 }
 
 /// **A road's candidates within the ring about the observer's axis, cut from `blank`** (the rack's
