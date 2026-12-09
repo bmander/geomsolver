@@ -35,9 +35,9 @@ fn rim_curve(sheet: &Arc<Sheet>,s: f64) -> (Curve,[f64;2]) {
         Run::Round => match circle(n,1e-12) {
             // its frame turned the way it is walked, so its angle grows along it
             Some((c,z,r)) => (Curve::Circle(Frame::new(c,scale(z,n[9].signum()),v3(n,3)),r),[0.,n[9].abs()]),
-            None => (Curve::Rim(sheet.clone(),s),[0.,1.]),
+            None => (Rim::curve(sheet.clone(),s),[0.,1.]),
         },
-        Run::Spline {..} => (Curve::Rim(sheet.clone(),s),[0.,1.]),
+        Run::Spline {..} => (Rim::curve(sheet.clone(),s),[0.,1.]),
     }
 }
 
@@ -167,7 +167,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         // each corner's rail, a band at a time
         let rails: Vec<Vec<EdgeId>> = bands.iter().enumerate().map(|(bi,band)| (0..m).map(|k| {
             let v = [corner_ids[bi][k],corner_ids[bi+1][k]];
-            out.edge(EdgeCurve::Curve(Curve::Rail(band.walls[li][k].clone(),0.)),band.span,v)
+            out.edge(EdgeCurve::Curve(Rail::curve(band.walls[li][k].clone(),0.)),band.span,v)
         }).collect()).collect();
         if bands.len() == 1 {
             all_rails.extend(rails[0].iter().zip(walls).map(|(&e,w)| (e,w.sheet.clone())));
@@ -313,7 +313,7 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
     let halves = [[a,m2],[m2,b]];
     // each corner's rail over each half, the wall's first
     let rails: Vec<Vec<EdgeId>> = halves.iter().enumerate().map(|(h,&[lo,hi])| (0..m).map(|k| {
-        out.edge(EdgeCurve::Curve(Curve::Rail(sheets[k].clone(),0.)),[lo,hi],[v[h][k],v[1-h][k]])
+        out.edge(EdgeCurve::Curve(Rail::curve(sheets[k].clone(),0.)),[lo,hi],[v[h][k],v[1-h][k]])
     }).collect()).collect();
     for k in 0..m {
         let surface = Surface::Family(Frame::about(sheets[k].rim(0.,a).0,section),sheets[k].clone());

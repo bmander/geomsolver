@@ -20,6 +20,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   definition lying in a plane is that curve carried onto the plane only where its plane is square
   to the sweep (it was assumed square), and the carried frame's origin is its own plus the lift,
   an ulp from the lifted origin it was.
+- **A turned and a slid contact, a face's moved edge, and a face family's rail and rim are
+  definitions** (#1083). Breaking: `Curve::Turned`, `Curve::Slid`, `Curve::Parallel`,
+  `Curve::Rail` and `Curve::Rim` are gone; each is a `Curve::Defined` made by its feature
+  (`Turned::curve`, `Slid::curve`, `Parallel::curve`, `family::Rail::curve`,
+  `family::Rim::curve`), its kind the same, and read back as its type by `Curve::defined`.
+  `CurveDefinition::span` answers only a span read exactly (`Curve::exact_span`); the domain every
+  definition answers is `CurveDefinition::domain`.
 
 - **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
   Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —

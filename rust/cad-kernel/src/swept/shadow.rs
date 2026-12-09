@@ -50,7 +50,6 @@ use crate::util::space::{add,cross,dot,lerp,norm,scale,sub,unit};
 use super::closed::Unbuilt;
 use super::member::{Solid,Swept};
 use std::f64::consts::{PI,TAU};
-use std::sync::Arc;
 
 type V = [f64;3];
 type P = [f64;2];
@@ -157,7 +156,7 @@ impl Meridian {
                 let frame = Frame {o:at(c[0],c[1]),x:g.x,y:g.z,z:cross(g.x,g.z)};
                 ProfileEdge::Arc {frame,r,span:Some(span)}
             }
-            Meridian::Turned(tu) => ProfileEdge::Exact(Curve::Turned(Arc::new(Turned::of(tu.frame,tu.source,span,tu.posed)))),
+            Meridian::Turned(tu) => ProfileEdge::Exact(Turned::of(tu.frame,tu.source,span,tu.posed).curve()),
         })
     }
 }

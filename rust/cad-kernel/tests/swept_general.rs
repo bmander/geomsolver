@@ -318,7 +318,7 @@ fn the_paths_the_general_road_gives_lie_on_both_their_walls() {
     let (candidates,given) = cad_kernel::swept::general::candidates(&cube,&tumble(),roll,tol).unwrap();
     assert!(candidates.len() > 2 && !given.is_empty(),"{} candidates, {} given",candidates.len(),given.len());
     let mut read = 0;
-    for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::Rail(..))) {
+    for g in &given { for c in g.curves.iter().filter(|c| c.defined::<cad_kernel::family::Rail>().is_some()) {
         let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
         for k in 0..=16 {
             let p = c.point(lo+(hi-lo)*k as f64/16.);
@@ -574,7 +574,6 @@ type Crossing<'g> = (usize,&'g cad_kernel::geom::Curve,[cad_kernel::geom::Surfac
 
 /// The crossings the general road gives an edge's fan and the wall of a face of it (#1038).
 fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_kernel::topo::Given]) -> Vec<Crossing<'g>> {
-    use cad_kernel::geom::Curve;
     let of = |s: &cad_kernel::geom::Surface| candidates.iter().find(|c| c.faces().iter().any(|f| f.surface == *s));
     let named = |c: Option<&cad_kernel::topo::Brep>,what: &str| c.is_some_and(|c| c.faces().iter().all(|f| f.name.joined().starts_with(what)));
     let mut out = Vec::new();
@@ -583,7 +582,7 @@ fn fan_crossings<'g>(candidates: &'g [cad_kernel::topo::Brep],given: &'g [cad_ke
         let fan = if named(a,"edge") && named(b,"face") { 0 } else if named(b,"edge") && named(a,"face") { 1 } else { continue };
         let walls = [m.surfaces[fan].clone(),m.surfaces[1-fan].clone()];
         let cands = if fan == 0 { [a,b] } else { [b,a] };
-        for c in m.curves.iter().filter(|c| !matches!(c,Curve::Rail(..))) { out.push((g,c,walls.clone(),cands)) }
+        for c in m.curves.iter().filter(|c| c.defined::<cad_kernel::family::Rail>().is_none()) { out.push((g,c,walls.clone(),cands)) }
     }
     out
 }

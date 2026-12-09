@@ -78,11 +78,11 @@ fn curves() -> Vec<(&'static str,Curve,[f64;2])> {
         ("a rational cubic",Curve::BSpline(Arc::new(wavy)),[0.,1.]),
         ("a screwed line's rail",Curve::Iso(screwed.clone(),0.6),[0.,1.]),
         ("a plane's cut of a screwed sheet",Curve::SheetCut(Arc::new(cut)),[0.05,0.95]),
-        ("a family's rail",Curve::Rail(wall.clone(),0.3),wall.span()),
-        ("a family's rim",Curve::Rim(wall.clone(),0.4),[0.,1.]),
+        ("a family's rail",cad_kernel::family::Rail::curve(wall.clone(),0.3),wall.span()),
+        ("a family's rim",cad_kernel::family::Rim::curve(wall.clone(),0.4),[0.,1.]),
         ("an affine image",Curve::Affine(Arc::new(mapped)),[0.,TAU]),
-        ("a turned contact",Curve::Turned(Arc::new(turned)),[-1.,1.]),
-        ("a slid contour",Curve::Slid(Arc::new(slid)),[-1.,1.]),
+        ("a turned contact",turned.curve(),[-1.,1.]),
+        ("a slid contour",slid.curve(),[-1.,1.]),
         ("a trace",Curve::Traced(Arc::new(traced)),[0.,48.]),
     ]
 }
@@ -206,7 +206,7 @@ pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
     let profile = Curve::BSpline(Arc::new(BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,2.,2.,2.,2.],
         vec![[0.,0.,0.],[1.,2.,0.],[2.,-1.,0.],[3.,1.,0.],[4.,0.,0.],[5.,1.,0.]]).unwrap()));
     let contact = cad_kernel::turned::Contact {o:[5.,1.2,-0.5],a:unit([0.42,-0.1,0.9]),r:1.,sa:0.,ca:1.,side:1.};
-    let turned = Curve::Turned(Arc::new(cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.])));
+    let turned = cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.]).curve();
     let circle = Curve::Circle(Frame::about([3.,0.,0.],[0.,1.,0.]),0.8);
     let pipe = Blend::of(circle.clone(),[0.,TAU],circle,[0.,TAU],Carry::Screw {center:[0.,0.,0.],axis:[0.,0.,1.],angle:4.,advance:2.},true);
     let drafted = Blend::of(Curve::Line {p:[0.,0.,0.],d:[1.,0.,0.]},[0.,3.],Curve::Circle(Frame::about([1.,0.,0.],[0.,0.,1.]),2.),[0.,1.],Carry::Line {delta:[0.2,0.1,3.]},false);
@@ -423,9 +423,9 @@ fn the_general_reading_holds_every_closed_form() {
     let w = std::f64::consts::FRAC_1_SQRT_2;
     let conic = Curve::BSpline(Arc::new(BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![[2.,0.,-1.],[1.,0.,0.],[2.,0.,1.]],vec![1.,w,1.]).unwrap()));
     let contact = cad_kernel::turned::Contact {o:[5.,1.2,-0.5],a:unit([0.42,-0.1,0.9]),r:1.,sa:0.,ca:1.,side:1.};
-    let turned = Curve::Turned(Arc::new(cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.])));
+    let turned = cad_kernel::turned::Turned::meridian(Frame::WORLD,contact,[-1.,1.]).curve();
     let slide = unit([1.,0.,0.3]);
-    let slid = Curve::Slid(Arc::new(cad_kernel::slid::halves(Frame::WORLD,3.,1.,slide,1.,true)[0]));
+    let slid = (cad_kernel::slid::halves(Frame::WORLD,3.,1.,slide,1.,true)[0]).curve();
     // a leaning edge screwed two radians about an axis off the origin, and a sheet between two
     // edges carried by a screw (`query::line_screwed_line`)
     let leaning = Curve::Line {p:[1.5,-1.,-0.5],d:unit([0.3,1.,0.8])};

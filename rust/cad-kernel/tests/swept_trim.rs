@@ -254,7 +254,7 @@ fn a_ring_past_its_fold_is_trimmed_up_to_its_cusps() {
     let cylinder = trim::contour_cylinder(&outer.map(|h| h.at(centre,true)),span).unwrap();
     for (k,c) in ends.iter().enumerate() {
         given.push(cad_kernel::topo::Given {surfaces:[surface(&tori[k]),surface(&cylinder)],
-            curves:outer.iter().map(|h| Curve::Slid(std::sync::Arc::new(h.at(*c,false)))).collect(),touches:Vec::new()});
+            curves:outer.iter().map(|h| h.at(*c,false).curve()).collect(),touches:Vec::new()});
     }
     candidates.push(cylinder);
     for h in cad_kernel::slid::halves(f,big,small,d,-1.,false) {
@@ -266,7 +266,7 @@ fn a_ring_past_its_fold_is_trimmed_up_to_its_cusps() {
             let sheet = trim::contour_arc(&arc.at(centre,true),span).unwrap();
             for (k,c) in ends.iter().enumerate() {
                 let contact = arc.at(*c,false);
-                let mut curves = vec![Curve::Slid(std::sync::Arc::new(contact))];
+                let mut curves = vec![contact.curve()];
                 curves.extend(again(&contact,*c,axis,big,small));
                 given.push(cad_kernel::topo::Given {surfaces:[surface(&tori[k]),surface(&sheet)],curves,touches:Vec::new()});
             }

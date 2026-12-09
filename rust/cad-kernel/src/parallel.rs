@@ -1,4 +1,4 @@
-//! **A curve on a surface carried along the surface's normal, exactly** (`Curve::Parallel`): every
+//! **A curve on a surface carried along the surface's normal, exactly** (a `geom::CurveDefinition`): every
 //! point `q(t)` of a curve lying on a surface `base` moved `d` along its unit normal at its foot,
 //! `q(t) + d N(u(t), v(t))`, onto `under`, the surface standing `d` off `base` over the same
 //! parameters (`Surface::normal_moved`: a cone's, a torus's, a B-spline sheet's offset,
@@ -17,7 +17,10 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::geom::{Blend,Box3,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use crate::affine::Affine;
+use crate::enclose::{add3,iv,meet3,normal_at,scale3,sub3,Enclosed,Patch,I3};
+use crate::geom::{curve_domain,Blend,Box3,Carry,Curve,CurveDefinition,Defined,Frame,Rigid,Surface,Uv,V};
+use crate::util::interval::Iv;
 use crate::nurbs::BSpline;
 use std::sync::Arc;
 use crate::util::space::{add,cross,dot,norm,scale,sub};
@@ -123,11 +126,109 @@ impl Parallel {
     }
 }
 
+impl Parallel {
+    /// The curve it is: its definition held (`Curve::Defined`).
+    pub fn curve(self) -> Curve { Curve::Defined(Defined::new(self)) }
+}
+
+impl CurveDefinition for Parallel {
+    fn kind(&self) -> &'static str { "parallel" }
+    fn whose(&self) -> &'static str { "a face's moved edge's" }
+    fn d2(&self,t: f64) -> (V,V,V) { Parallel::d2(self,t) }
+    fn d1(&self,t: f64) -> (V,V) { Parallel::d1(self,t) }
+    fn point(&self,t: f64) -> V { Parallel::point(self,t) }
+    fn enclose(&self,t: [f64;2]) -> Patch<1> { enclosed(self,t) }
+    /// The curve's it is carried from.
+    fn domain(&self) -> Option<[f64;2]> { curve_domain(&self.of) }
+    /// The curve's it is carried from.
+    fn period(&self) -> Option<f64> { self.of.period() }
+    /// The curve's it is carried from.
+    fn breaks(&self,ab: [f64;2]) -> Vec<f64> { self.of.breaks(ab) }
+    fn bounds(&self,t: [f64;2]) -> Box3 { Parallel::bounds(self,t) }
+    /// Its greatest, read once as it is made.
+    fn speed(&self) -> f64 { self.speed }
+    /// Newton (`geom::newton`) from the foot of the point it carries (`seed`), held to the domain
+    /// of the curve it is carried from where that does not close.
+    fn inverse(&self,p: V) -> f64 {
+        crate::geom::newton(&|t| Parallel::d2(self,t),p,self.seed(p),if self.of.period().is_some() { None } else { curve_domain(&self.of) })
+    }
+    fn moved(&self,m: &Rigid) -> Curve { Parallel::moved(self,m).curve() }
+    fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Parallel::reflected(self,m)?.curve()) }
+    /// Moved, under a map that is a rigid motion; any other wrapped.
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { crate::geom::rigidly(a,|r| Parallel::moved(self,r).curve()) }
+}
+
+/// **A curve carried along its surface's normal** (the module's `Parallel`), `q + d N` and its rate,
+/// within `q` grown by `|d|` (which it is never farther from). On a plane, a cylinder, a cone, a
+/// sphere or a torus (not a lemon) the unit normal is a closed form of the point itself (`normal_at`:
+/// `cos α ρ̂ − sin α z` on a cone, `(q − c)/r` on a torus, `c` the middle circle's point nearest), so
+/// `q + d N(q)` and `q' + d N'(q) q'` are enclosed from `q`'s own enclosure, whatever the face's
+/// pcurve. On any other kind, `q + (P − B)` at its foot and `q' + (P_u − B_u) u' + (P_v − B_v) v'`
+/// where its foot is the face's pcurve (`Foot`), the foot and its rate enclosed from it, and the
+/// two surfaces' points and partials over the box of parameters it reaches (onto a sheet's offset,
+/// which encloses its point and not its partials, its rate not read). Where its foot is searched
+/// for, or a surface encloses nothing, only the grown `q`: its rate not read.
+fn enclosed(m: &Parallel,t: [f64;2]) -> Patch<1> {
+    let e = m.of.enclose([t]);
+    let r = Iv::new(-m.d.abs(),m.d.abs());
+    let near = add3(e.at,[r;3]);
+    let rough = Patch {at:near,d:[[Iv::ANY;3]],proved:e.proved};
+    if !e.bounded() { return rough }
+    if let Some((n,dn)) = normal_at(&m.base,e.at,e.d[0]) {
+        let d = Iv::point(m.d);
+        let (at,rate) = (add3(e.at,scale3(n,d)),add3(e.d[0],scale3(dn,d)));
+        let p = Patch {at:meet3(at,near),d:[rate],proved:e.proved};
+        if p.bounded() { return p }
+    }
+    // **a curve closed on itself is read on the turn its foot is written over**
+    // (`Parallel::round`): a stretch whole turns on is taken back by them, and one across the
+    // turn's end is its two pieces, each on its own side of it
+    if let Some((t0,p)) = m.round() {
+        let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
+        let back = ((lo-t0)/p).floor()*p;
+        let end = t0+back+p;
+        if hi-lo >= p { return rough }
+        if hi > end {
+            let piece = |t: [f64;2],back: f64| on_foot(m,&m.of.enclose([t]),t,back);
+            return match [piece([lo,end],back),piece([end,hi],back+p)] { [Some(a),Some(b)] => a.hull(b),_ => rough }
+        }
+        return on_foot(m,&e,[lo,hi],back).unwrap_or(rough)
+    }
+    on_foot(m,&e,t,0.).unwrap_or(rough)
+}
+
+/// `enclosed` through the curve's foot over `t`, `e` the curve's own enclosure there,
+/// read `back` before it (the turns a closed curve's stretch stands past the one its foot is
+/// written over): `None` where its foot is searched for or a surface encloses no point.
+fn on_foot(m: &Parallel,e: &Patch<1>,t: [f64;2],back: f64) -> Option<Patch<1>> {
+    let r = Iv::new(-m.d.abs(),m.d.abs());
+    let near = add3(e.at,[r;3]);
+    let (uv,rate): ([Iv;2],[Iv;2]) = match m.foot {
+        Some(Foot::Line {t:[t0,t1],a,b}) => {
+            let k = std::array::from_fn(|i| Iv::point(b[i]-a[i])/(Iv::point(t1)-Iv::point(t0)));
+            let s = iv(t)-Iv::point(back)-Iv::point(t0);
+            (std::array::from_fn(|i| Iv::point(a[i])+k[i]*s),k)
+        }
+        Some(Foot::Curve(ref c)) => { let f = c.enclose([t]); ([f.at[0],f.at[1]],[f.d[0][0],f.d[0][1]]) }
+        None => return None,
+    };
+    let (us,vs) = (uv[0].bounds()?,uv[1].bounds()?);
+    let (b,p) = (m.base.enclose([us,vs]),m.under.enclose([us,vs]));
+    let point = |x: &I3| x.iter().all(|c| c.0.is_some());
+    if !(point(&b.at) && point(&p.at)) { return None }
+    let at = add3(e.at,sub3(p.at,b.at));
+    // (a sheet's offset encloses its point, not its partials: the rate then unread)
+    let d = if b.bounded() && p.bounded() {
+        add3(e.d[0],add3(scale3(sub3(p.d[0],b.d[0]),rate[0]),scale3(sub3(p.d[1],b.d[1]),rate[1])))
+    } else { [Iv::ANY;3] };
+    Some(Patch {at:meet3(at,near),d:[d],proved:e.proved && b.proved && p.proved})
+}
+
 /// **A draft**: the ruled face between two parallels of one plane curve, each in a plane square
 /// to the pull (`build::drafted`'s side of a curve closing with no corner). `base` is the sheet
 /// the curve sweeps along the pull, `C(t) + h z`, and each end a section: the curve at an
 /// ordinate `h` along `z`, moved `d` along the sheet's normal `n(t) = C' / |C'| × z` in its
-/// plane (`Curve::Parallel`). So the face is `C(t) + h(v) z + d(v) n(t)`, `h` and `d` running
+/// plane (a `Parallel`). So the face is `C(t) + h(v) z + d(v) n(t)`, `h` and `d` running
 /// evenly between its ends' as `v` runs from 0 to 1: its rulings stand square to its sections,
 /// and its normal, along `Δh n − Δd z`, is the same all along each — the face is developable.
 /// **So the offset of a draft is a draft** (#1097): moved `e` along that normal every section
@@ -175,12 +276,12 @@ impl Draft {
     pub(crate) fn of(b: &Blend) -> Option<Draft> {
         let Carry::Line {delta} = b.carry else { return None };
         if b.ta != b.tb { return None }
-        let base = [&b.a,&b.b].into_iter().find_map(|c| match c { Curve::Parallel(p) => Some(&p.base),_ => None })?;
+        let base = [&b.a,&b.b].into_iter().find_map(|c| c.defined::<Parallel>().map(|p| &p.base))?;
         let (f,c) = sheet(base)?;
         if norm(cross(delta,f.z)) > 1e-12*norm(delta) { return None }
         let section = |x: &Curve| -> Option<[f64;2]> {
             match x {
-                Curve::Parallel(p) => {
+                Curve::Defined(d) if let Some(p) = d.of::<Parallel>() => {
                     let Some(Foot::Line {t,a,b: z}) = p.foot else { return None };
                     (p.base == *base && t == b.ta && a[0] == t[0] && z[0] == t[1] && a[1] == z[1]).then_some([a[1],p.d])
                 }
@@ -198,7 +299,7 @@ impl Draft {
         Some(Draft {base:base.clone(),t:b.ta,ends:[a,[z[0]+dot(delta,f.z),z[1]]]})
     }
     /// The curve moved `d` along the sheet's normal in its plane, at the ordinate `at`: the
-    /// curve itself lifted where `d` is nothing, else its exact parallel (`Curve::Parallel`), each
+    /// curve itself lifted where `d` is nothing, else its exact parallel (`Parallel`), each
     /// point at its own parameter. `None` where the sheet has no offset by `d`.
     pub(crate) fn section(&self,d: f64,at: f64) -> Option<Curve> {
         let (f,c) = sheet(&self.base)?;
@@ -206,7 +307,7 @@ impl Draft {
         if d == 0. { return Some(of) }
         let under = self.base.normal_moved(d)?;
         let [t0,t1] = self.t;
-        Some(Curve::Parallel(Arc::new(Parallel::new(of,self.base.clone(),under,d,Some(Foot::Line {t:[t0,t1],a:[t0,at],b:[t1,at]})))))
+        Some(Parallel::new(of,self.base.clone(),under,d,Some(Foot::Line {t:[t0,t1],a:[t0,at],b:[t1,at]})).curve())
     }
     /// **The face, as the blend of its end sections** — `(1 − v) A + v B` carried `v` of the way
     /// from one ordinate to the other, `B` the far section placed at the near one's ordinate — its

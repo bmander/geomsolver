@@ -180,9 +180,8 @@ impl Out {
 
 /// Whose curve `c` is, as a fitted curve's refusal names it.
 fn whose(c: &Curve) -> &'static str {
-    match c { Curve::SheetCut(..) => "a screwed sheet's",Curve::Turned(..) => "a turned contact's",Curve::Slid(..) => "a slid torus's",
+    match c { Curve::SheetCut(..) => "a screwed sheet's",
         Curve::Defined(d) => d.whose(),
-        Curve::Parallel(..) => "a face's moved edge's",
         _ => "a face family's" }
 }
 
@@ -1159,8 +1158,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             }
             // a family's rail or rim likewise, its parameter the rail's or the rim's; an affine image
             // of a curve (a rail under a shear); and a plane's cut of a screwed sheet
-            Curve::Rail(..) | Curve::Rim(..) | Curve::Affine(..) | Curve::SheetCut(..) | Curve::Turned(..) | Curve::Slid(..)
-            | Curve::Defined(..) | Curve::Parallel(..) => {
+            Curve::Affine(..) | Curve::SheetCut(..) | Curve::Defined(..) => {
                 fitted(o,c,e.t,whose(c))?
             }
             // a traced curve: the cubic through its points and tangents within `fit`'s bar, as

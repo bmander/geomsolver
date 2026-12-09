@@ -110,7 +110,7 @@ pub(crate) fn turn3(k: V,(s,c): (Iv,Iv),w: I3) -> I3 {
     add3(add3(scale3(w,c),scale3(cross3(k,w),s)),scale3(k,dot3(k,w)*(Iv::point(1.)-c)))
 }
 /// The interval `[a, b]` either way round.
-fn iv([a,b]: [f64;2]) -> Iv { Iv::new(a,b) }
+pub(crate) fn iv([a,b]: [f64;2]) -> Iv { Iv::new(a,b) }
 
 // ---------------------------------------------------------------------------------------------
 // B-splines
@@ -705,8 +705,6 @@ impl Enclosed<1> for Curve {
             Curve::Traced(c) => c.enclose([t]),
             Curve::Iso(b,u) => { let p = b.enclose([[*u,*u],t]); Patch {at:p.at,d:[p.d[1]],proved:p.proved} }
             Curve::SheetCut(c) => c.enclose([t]),
-            Curve::Rail(w,u) => { let p = w.enclose([[*u,*u],t]); Patch {at:p.at,d:[p.d[1]],proved:p.proved} }
-            Curve::Rim(w,s) => { let p = w.enclose([t,[*s,*s]]); Patch {at:p.at,d:[p.d[0]],proved:p.proved} }
             Curve::Affine(m) => {
                 // the preimage's parameter `(t − b)/a`, and the derivative over `a`
                 let (a,b) = (Iv::point(m.at[0]),Iv::point(m.at[1]));
@@ -714,79 +712,9 @@ impl Enclosed<1> for Curve {
                 let p = m.of.enclose([local]);
                 Patch {at:affine_point(&m.map,p.at),d:[scale3(affine_vector(&m.map,p.d[0]),Iv::point(1.)/a)],proved:p.proved}
             }
-            Curve::Turned(m) => exact(&**m,t),
-            Curve::Slid(m) => exact(&**m,t),
             Curve::Defined(d) => d.enclose(t),
-            Curve::Parallel(m) => parallel_enclosed(m,t),
         }
     }
-}
-
-/// **A curve carried along its surface's normal** (`parallel::Parallel`), `q + d N` and its rate,
-/// within `q` grown by `|d|` (which it is never farther from). On a plane, a cylinder, a cone, a
-/// sphere or a torus (not a lemon) the unit normal is a closed form of the point itself (`normal_at`:
-/// `cos α ρ̂ − sin α z` on a cone, `(q − c)/r` on a torus, `c` the middle circle's point nearest), so
-/// `q + d N(q)` and `q' + d N'(q) q'` are enclosed from `q`'s own enclosure, whatever the face's
-/// pcurve. On any other kind, `q + (P − B)` at its foot and `q' + (P_u − B_u) u' + (P_v − B_v) v'`
-/// where its foot is the face's pcurve (`Foot`), the foot and its rate enclosed from it, and the
-/// two surfaces' points and partials over the box of parameters it reaches (onto a sheet's offset,
-/// which encloses its point and not its partials, its rate not read). Where its foot is searched
-/// for, or a surface encloses nothing, only the grown `q`: its rate not read.
-fn parallel_enclosed(m: &crate::parallel::Parallel,t: [f64;2]) -> Patch<1> {
-    let e = m.of.enclose([t]);
-    let r = Iv::new(-m.d.abs(),m.d.abs());
-    let near = add3(e.at,[r;3]);
-    let rough = Patch {at:near,d:[[Iv::ANY;3]],proved:e.proved};
-    if !e.bounded() { return rough }
-    if let Some((n,dn)) = normal_at(&m.base,e.at,e.d[0]) {
-        let d = Iv::point(m.d);
-        let (at,rate) = (add3(e.at,scale3(n,d)),add3(e.d[0],scale3(dn,d)));
-        let p = Patch {at:meet3(at,near),d:[rate],proved:e.proved};
-        if p.bounded() { return p }
-    }
-    // **a curve closed on itself is read on the turn its foot is written over**
-    // (`Parallel::round`): a stretch whole turns on is taken back by them, and one across the
-    // turn's end is its two pieces, each on its own side of it
-    if let Some((t0,p)) = m.round() {
-        let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
-        let back = ((lo-t0)/p).floor()*p;
-        let end = t0+back+p;
-        if hi-lo >= p { return rough }
-        if hi > end {
-            let piece = |t: [f64;2],back: f64| parallel_on_foot(m,&m.of.enclose([t]),t,back);
-            return match [piece([lo,end],back),piece([end,hi],back+p)] { [Some(a),Some(b)] => a.hull(b),_ => rough }
-        }
-        return parallel_on_foot(m,&e,[lo,hi],back).unwrap_or(rough)
-    }
-    parallel_on_foot(m,&e,t,0.).unwrap_or(rough)
-}
-
-/// `parallel_enclosed` through the curve's foot over `t`, `e` the curve's own enclosure there,
-/// read `back` before it (the turns a closed curve's stretch stands past the one its foot is
-/// written over): `None` where its foot is searched for or a surface encloses no point.
-fn parallel_on_foot(m: &crate::parallel::Parallel,e: &Patch<1>,t: [f64;2],back: f64) -> Option<Patch<1>> {
-    use crate::parallel::Foot;
-    let r = Iv::new(-m.d.abs(),m.d.abs());
-    let near = add3(e.at,[r;3]);
-    let (uv,rate): ([Iv;2],[Iv;2]) = match m.foot {
-        Some(Foot::Line {t:[t0,t1],a,b}) => {
-            let k = std::array::from_fn(|i| Iv::point(b[i]-a[i])/(Iv::point(t1)-Iv::point(t0)));
-            let s = iv(t)-Iv::point(back)-Iv::point(t0);
-            (std::array::from_fn(|i| Iv::point(a[i])+k[i]*s),k)
-        }
-        Some(Foot::Curve(ref c)) => { let f = c.enclose([t]); ([f.at[0],f.at[1]],[f.d[0][0],f.d[0][1]]) }
-        None => return None,
-    };
-    let (us,vs) = (uv[0].bounds()?,uv[1].bounds()?);
-    let (b,p) = (m.base.enclose([us,vs]),m.under.enclose([us,vs]));
-    let point = |x: &I3| x.iter().all(|c| c.0.is_some());
-    if !(point(&b.at) && point(&p.at)) { return None }
-    let at = add3(e.at,sub3(p.at,b.at));
-    // (a sheet's offset encloses its point, not its partials: the rate then unread)
-    let d = if b.bounded() && p.bounded() {
-        add3(e.d[0],add3(scale3(sub3(p.d[0],b.d[0]),rate[0]),scale3(sub3(p.d[1],b.d[1]),rate[1])))
-    } else { [Iv::ANY;3] };
-    Some(Patch {at:meet3(at,near),d:[d],proved:e.proved && b.proved && p.proved})
 }
 
 /// **The unit normal of an analytic surface at a point of it, and its rate along a curve on it**:
@@ -795,7 +723,7 @@ fn parallel_on_foot(m: &crate::parallel::Parallel,e: &Patch<1>,t: [f64;2],back: 
 /// the axis, its rate `(q' − ρ̂ (ρ̂ · q'))/ρ` in the frame's plane; a sphere's `(q − o)/r`; a
 /// ring torus's `(q − c)/r`, `c = big ρ̂` the middle circle's point nearest. `None` for any other
 /// kind (a lemon's middle circle crosses its axis), and where `ρ` may be nothing.
-fn normal_at(s: &Surface,q: I3,dq: I3) -> Option<(I3,I3)> {
+pub(crate) fn normal_at(s: &Surface,q: I3,dq: I3) -> Option<(I3,I3)> {
     use crate::util::fmath::Det;
     if !matches!(*s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) { return None }
     let f = *s.frame();

@@ -113,7 +113,7 @@ fn a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold() {
     let (mut walls,mut curves) = (0,0);
     for f in candidates.iter().flat_map(|c| c.faces().iter()) {
         let Surface::Family(_,w) = &f.surface else { continue };
-        let (a_rail,b_rail) = (Curve::Rail(w.clone(),0.),Curve::Rail(w.clone(),1.));
+        let (a_rail,b_rail) = (cad_kernel::family::Rail::curve(w.clone(),0.),cad_kernel::family::Rail::curve(w.clone(),1.));
         let [s0,s1] = w.span();
         walls += 1;
         for h in [-0.05072,0.,3.,6.] {

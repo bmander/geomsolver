@@ -90,7 +90,8 @@ impl CurveDefinition for Trochoid {
     /// Its jets over the stretch held in intervals, halved where a reading leaves its domain
     /// (`enclose::exact`).
     fn enclose(&self,t: [f64;2]) -> Patch<1> { crate::enclose::exact(self,t) }
-    fn span(&self) -> [f64;2] { self.span }
+    fn domain(&self) -> Option<[f64;2]> { let [a,b] = self.span; Some([a.min(b),a.max(b)]) }
+    fn span(&self) -> Option<[f64;2]> { Some(self.span) }
     /// None: a sum of turns at rates of their own is closed only where the rates are commensurate,
     /// which its span is not read for.
     fn period(&self) -> Option<f64> { None }
@@ -109,12 +110,7 @@ impl CurveDefinition for Trochoid {
     /// Carried: its points are read off its frame, which a reflection carries.
     fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Trochoid::moved(self,m).curve()) }
     /// Moved, under a map that is a rigid motion; any other wrapped.
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> {
-        match a.similarity() {
-            Some((s,r,true)) if (s-1.).abs() <= 1e-15 => Some((Trochoid::moved(self,&r).curve(),[1.,0.])),
-            _ => None,
-        }
-    }
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { crate::geom::rigidly(a,|r| Trochoid::moved(self,r).curve()) }
 }
 
 impl Exact for Trochoid {

@@ -17,7 +17,9 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use super::geom::{diagonal,hull,include,widen,BSpline,Box3,Rigid,Uv,V,EMPTY,NEAR};
+use crate::affine::Affine;
+use crate::enclose::{Enclosed,Patch};
+use super::geom::{diagonal,hull,include,rigidly,widen,BSpline,Box3,Curve,CurveDefinition,Defined,Rigid,Uv,V,EMPTY,NEAR};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 
@@ -610,6 +612,72 @@ impl Sheet {
         }).collect();
         Sheet {nodes,..self.clone()}.boxed()
     }
+}
+
+/// **A rail of a wall**: the wall `S(u, s)` read along its interval at the fraction `u` of its
+/// edge — a curve the face family makes, held as a definition (`geom::CurveDefinition`, #1083).
+#[derive(Clone,Debug,PartialEq)]
+pub struct Rail { pub sheet: Arc<Sheet>,pub u: f64 }
+
+/// **A rim of a wall**: the wall's edge at the station `s`, read along `u` over `[0, 1]`.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Rim { pub sheet: Arc<Sheet>,pub s: f64 }
+
+impl Rail {
+    pub fn curve(sheet: Arc<Sheet>,u: f64) -> Curve { Defined::new(Rail {sheet,u}).into() }
+}
+
+impl Rim {
+    pub fn curve(sheet: Arc<Sheet>,s: f64) -> Curve { Defined::new(Rim {sheet,s}).into() }
+}
+
+impl CurveDefinition for Rail {
+    fn kind(&self) -> &'static str { "rail" }
+    fn whose(&self) -> &'static str { "a face family's" }
+    fn d2(&self,t: f64) -> (V,V,V) { self.sheet.rail(self.u,t) }
+    fn enclose(&self,t: [f64;2]) -> Patch<1> {
+        let p = self.sheet.enclose([[self.u,self.u],t]);
+        Patch {at:p.at,d:[p.d[1]],proved:p.proved}
+    }
+    fn domain(&self) -> Option<[f64;2]> { Some(self.sheet.span()) }
+    fn period(&self) -> Option<f64> { None }
+    fn breaks(&self,ab: [f64;2]) -> Vec<f64> { self.sheet.breaks(1,ab) }
+    // within its wall's box over the stretch of stations
+    fn bounds(&self,t: [f64;2]) -> Box3 { self.sheet.bounds(t) }
+    fn speed(&self) -> f64 {
+        let [a,z] = self.sheet.span();
+        (0..=64).map(|j| norm(self.sheet.d1([self.u,a+(z-a)*j as f64/64.]).2)).fold(0.,f64::max)
+    }
+    fn size(&self) -> f64 { 0. }
+    fn inverse(&self,p: V) -> f64 { self.sheet.rail_inverse(self.u,p) }
+    fn moved(&self,m: &Rigid) -> Curve { Rail::curve(Arc::new(self.sheet.moved(m)),self.u) }
+    fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
+        Err(KernelError::failed("a swept section's edge is not reflected yet"))
+    }
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| self.moved(m)) }
+}
+
+impl CurveDefinition for Rim {
+    fn kind(&self) -> &'static str { "rim" }
+    fn whose(&self) -> &'static str { "a face family's" }
+    fn d2(&self,t: f64) -> (V,V,V) { self.sheet.rim(t,self.s) }
+    fn enclose(&self,t: [f64;2]) -> Patch<1> {
+        let p = self.sheet.enclose([t,[self.s,self.s]]);
+        Patch {at:p.at,d:[p.d[0]],proved:p.proved}
+    }
+    fn domain(&self) -> Option<[f64;2]> { Some([0.,1.]) }
+    fn period(&self) -> Option<f64> { self.sheet.period() }
+    fn breaks(&self,ab: [f64;2]) -> Vec<f64> { self.sheet.breaks(0,ab) }
+    // within its edge's box at the station
+    fn bounds(&self,t: [f64;2]) -> Box3 { self.sheet.rim_bounds(self.s,t) }
+    fn speed(&self) -> f64 { (0..=64).map(|j| norm(self.sheet.rim(j as f64/64.,self.s).1)).fold(0.,f64::max) }
+    fn size(&self) -> f64 { 0. }
+    fn inverse(&self,p: V) -> f64 { self.sheet.rim_inverse(self.s,p) }
+    fn moved(&self,m: &Rigid) -> Curve { Rim::curve(Arc::new(self.sheet.moved(m)),self.s) }
+    fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
+        Err(KernelError::failed("a swept section's edge is not reflected yet"))
+    }
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| self.moved(m)) }
 }
 
 /// A round edge's numbers as a circle where they are one — its radius vectors as long as each other

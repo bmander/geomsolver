@@ -138,7 +138,8 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
     let on = |c: &Curve,q: V| match *c {
         Curve::Line {p,d} => norm(cross(sub(q,p),d)) <= tol.length(),
         Curve::Circle(f,r) => dot(sub(q,f.o),f.z).abs() <= tol.length() && (distance(q,f.o)-r).abs() <= tol.length(),
-        Curve::Ellipse(..) | Curve::Turned(..) => distance(c.point(c.inverse(q)),q) <= tol.length(),
+        Curve::Ellipse(..) => distance(c.point(c.inverse(q)),q) <= tol.length(),
+        Curve::Defined(ref d) if d.of::<crate::turned::Turned>().is_some() => distance(c.point(c.inverse(q)),q) <= tol.length(),
         _ => false,
     };
     let points: Vec<V> = match (a,b) {
@@ -208,8 +209,8 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
         // flat end at an end pose, its rim the circle its plane cuts from the rim's ring, and its cut
         // of the side's contact turned, tangent to it where the side's contact reaches the rim): the
         // cut's roots on the circle's cylinder, settled as every reading is, so a touch is one root
-        (&Curve::Circle(f,r),turned @ Curve::Turned(t)) | (turned @ Curve::Turned(t),&Curve::Circle(f,r))
-            if t.plane().is_some_and(|(n,d)| norm(cross(n,f.z)) <= part::ALIGNED && (dot(n,f.o)-d).abs() <= tol.length()) => {
+        (&Curve::Circle(f,r),turned @ Curve::Defined(d)) | (turned @ Curve::Defined(d),&Curve::Circle(f,r))
+            if let Some(t) = d.of::<crate::turned::Turned>() && t.plane().is_some_and(|(n,d)| norm(cross(n,f.z)) <= part::ALIGNED && (dot(n,f.o)-d).abs() <= tol.length()) => {
             match curve_surface(turned,t.span,&Surface::Cylinder(f,r.abs()),tol.length()) {
                 Meets::At(roots) => roots.into_iter().map(|(u,_)| turned.point(u)).collect(),
                 Meets::Along => return Some(Vec::new()),
@@ -773,7 +774,7 @@ fn closed(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Certifie
         (&Curve::Line {p,d},Surface::Sphere(c,r)) => Ok(line_sphere(p,d,c.o,*r,tol)),
         (&Curve::Line {p,d},Surface::Torus(f,big,r)) => line_torus(p,d,[t0,t1],f,big.abs(),r.abs(),surface,tol),
         (&Curve::Line {p,d},Surface::Revolution(f,c)) => line_revolution(p,d,f,c,surface,tol),
-        (&Curve::Line {p,d},Surface::Extrusion(_,c)) if let Curve::Slid(h) = &**c => line_slid(p,d,h,surface,tol),
+        (&Curve::Line {p,d},Surface::Extrusion(_,c)) if let Some(h) = c.defined::<crate::slid::Slid>() => line_slid(p,d,h,surface,tol),
         // a level circle's sheet in closed form, measured faster than the general reading and held
         // to it (`swept_closed::every_surface_the_closed_class_emits_locates_points_exactly`), and a
         // line along a screw's axis against the sheet a circle screws into, along the helices the
@@ -1217,7 +1218,7 @@ fn line_torus(p: V,d: V,t: [f64;2],f: &super::geom::Frame,big: f64,r: f64,surfac
 /// `meets` has read as along it already.)
 fn line_revolution(p: V,d: V,f: &super::geom::Frame,c: &Curve,surface: &Surface,tol: Tol) -> Certified {
     use crate::util::isolate::{poly_mul,poly_sum,poly};
-    if let Curve::Turned(m) = c { return line_turned(p,d,f,m,surface,tol) }
+    if let Some(m) = c.defined::<crate::turned::Turned>() { return line_turned(p,d,f,m,surface,tol) }
     let Curve::BSpline(sp) = c else { return Err(Uncertified::NoForm) };
     if sp.degree > 2 { return Err(Uncertified::NoForm) }
     let (q,e) = (f.local(p),f.dir_local(d));

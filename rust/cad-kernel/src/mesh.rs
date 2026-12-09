@@ -79,7 +79,7 @@ fn edge_params(b: &Brep,e: usize,bar: f64,angular: f64) -> Vec<f64> {
     let mut cuts = vec![edge.t[0]];
     let near = 1e-6*(edge.t[1]-edge.t[0]);
     let knots = match c { super::geom::Curve::BSpline(_) => c.breaks(edge.t),_ => Vec::new() };
-    if let super::geom::Curve::Rail(..) = c {
+    if c.defined::<super::family::Rail>().is_some() {
         // (a knot is a cut only a bar or more along from the last one and from the end: a fit's
         // knots crowd where it bends, and a cut at each fans slivers there)
         let end = c.point(edge.t[1]);

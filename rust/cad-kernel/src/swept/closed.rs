@@ -2485,13 +2485,13 @@ fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,KernelError> {
     let g = t.frame;
     // a closed meridian, a sharp circle's (#780 L2): turned once, a ring
     if t.period().is_some() {
-        let profile = Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:vec![vec![ProfileEdge::Exact(Curve::Turned(std::sync::Arc::new(*t)))]]};
+        let profile = Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:vec![vec![ProfileEdge::Exact((*t).curve())]]};
         return crate::build::revolve(&profile,g.o,g.z,std::f64::consts::TAU)
     }
     let [a,b] = t.span.map(|v| { let l = g.local(t.d2(v).0); [l[0],l[2]] });
     let at = |r: f64,z: f64| g.at([r,0.,z]);
     let profile = Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:vec![vec![
-        ProfileEdge::Line {a:at(0.,a[1]),b:at(a[0],a[1])},ProfileEdge::Exact(Curve::Turned(std::sync::Arc::new(*t))),
+        ProfileEdge::Line {a:at(0.,a[1]),b:at(a[0],a[1])},ProfileEdge::Exact((*t).curve()),
         ProfileEdge::Line {a:at(b[0],b[1]),b:at(0.,b[1])},ProfileEdge::Line {a:at(0.,b[1]),b:at(0.,a[1])}]]};
     crate::build::revolve(&profile,g.o,g.z,std::f64::consts::TAU)
 }
@@ -2502,7 +2502,7 @@ fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,KernelError> {
 /// cylinder over the contour (`Surface::Extrusion` of `geom::Curve::Slid`).
 pub(crate) fn contour_solid(halves: &[crate::slid::Slid;2],[h0,h1]: [f64;2]) -> Result<Brep,KernelError> {
     let profile = Profile {origin:halves[0].frame.o,normal:halves[0].slide(),names:Vec::new(),
-        loops:vec![halves.iter().map(|h| ProfileEdge::Exact(Curve::Slid(std::sync::Arc::new(*h)))).collect()]};
+        loops:vec![halves.iter().map(|h| ProfileEdge::Exact((*h).curve())).collect()]};
     prism(&profile,h0,h1)
 }
 
@@ -2546,7 +2546,7 @@ pub(crate) fn contour_sheet(arc: &crate::slid::Slid,[h0,h1]: [f64;2]) -> Result<
     let [a,b] = arc.span;
     let (p,q) = (arc.d2(a).0,arc.d2(b).0);
     let profile = Profile {origin:arc.frame.o,normal:arc.slide(),names:vec![vec!["sheet".into(),String::new()]],
-        loops:vec![vec![ProfileEdge::Exact(Curve::Slid(std::sync::Arc::new(*arc))),ProfileEdge::Line {a:q,b:p}]]};
+        loops:vec![vec![ProfileEdge::Exact((*arc).curve()),ProfileEdge::Line {a:q,b:p}]]};
     let sheet = prism(&profile,h0,h1)?;
     Ok(only_sheet(sheet))
 }

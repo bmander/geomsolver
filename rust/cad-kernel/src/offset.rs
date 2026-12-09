@@ -1462,7 +1462,7 @@ fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };
         let ei = EdgeId::new(i);
         let carried = Parallel::new(curve.clone(),surface.clone(),under.clone(),d,feet.remove(&ei));
-        c.set_edge_curve(ei,EdgeCurve::Curve(Curve::Parallel(Arc::new(carried))));
+        c.set_edge_curve(ei,EdgeCurve::Curve(carried.curve()));
     }
     c.set_face_surface(FaceId(0),under);
     c.finish()

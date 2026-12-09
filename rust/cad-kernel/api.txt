@@ -283,6 +283,7 @@ fn cad_kernel::Curve::bounds(&self, [t0, t1]: [f64; 2]) -> Box3
 fn cad_kernel::Curve::breaks(&self, [a, b]: [f64; 2]) -> Vec<f64>
 fn cad_kernel::Curve::d1(&self, t: f64) -> (V, V)
 fn cad_kernel::Curve::d2(&self, t: f64) -> (V, V, V)
+fn cad_kernel::Curve::defined<D: CurveDefinition>(&self) -> Option<&D>
 fn cad_kernel::Curve::exact_span(&self) -> Option<[f64; 2]>
 fn cad_kernel::Curve::inverse(&self, p: V) -> f64
 fn cad_kernel::Curve::kind(&self) -> &'static str
@@ -296,6 +297,7 @@ fn cad_kernel::CurveDefinition::bounds(&self, t: [f64; 2]) -> Box3
 fn cad_kernel::CurveDefinition::breaks(&self, ab: [f64; 2]) -> Vec<f64>
 fn cad_kernel::CurveDefinition::d1(&self, t: f64) -> (V, V)
 fn cad_kernel::CurveDefinition::d2(&self, t: f64) -> (V, V, V)
+fn cad_kernel::CurveDefinition::domain(&self) -> Option<[f64; 2]>
 fn cad_kernel::CurveDefinition::enclose(&self, t: [f64; 2]) -> Patch<1>
 fn cad_kernel::CurveDefinition::flat(&self) -> Option<Frame>
 fn cad_kernel::CurveDefinition::inverse(&self, p: V) -> f64
@@ -307,7 +309,7 @@ fn cad_kernel::CurveDefinition::point(&self, t: f64) -> V
 fn cad_kernel::CurveDefinition::refined(&self, _p: V, _t: f64) -> Option<f64>
 fn cad_kernel::CurveDefinition::reflected(&self, m: &Rigid) -> Result<Curve, KernelError>
 fn cad_kernel::CurveDefinition::size(&self) -> f64
-fn cad_kernel::CurveDefinition::span(&self) -> [f64; 2]
+fn cad_kernel::CurveDefinition::span(&self) -> Option<[f64; 2]>
 fn cad_kernel::CurveDefinition::speed(&self) -> f64
 fn cad_kernel::CurveDefinition::whose(&self) -> &'static str
 fn cad_kernel::Defined::new<D: CurveDefinition>(d: D) -> Defined
@@ -1202,13 +1204,8 @@ variant cad_kernel::Curve::Defined(Defined)
 variant cad_kernel::Curve::Ellipse(Frame, f64, f64)
 variant cad_kernel::Curve::Iso(Arc<Blend>, f64)
 variant cad_kernel::Curve::Line { p: V, d: V }
-variant cad_kernel::Curve::Parallel(Arc<Parallel>)
-variant cad_kernel::Curve::Rail(Arc<Sheet>, f64)
-variant cad_kernel::Curve::Rim(Arc<Sheet>, f64)
 variant cad_kernel::Curve::SheetCut(Arc<SheetCut>)
-variant cad_kernel::Curve::Slid(Arc<Slid>)
 variant cad_kernel::Curve::Traced(Arc<Traced>)
-variant cad_kernel::Curve::Turned(Arc<Turned>)
 variant cad_kernel::EdgeCurve::Curve(Curve)
 variant cad_kernel::EdgeCurve::Degenerate
 variant cad_kernel::FaceSource::Coincident { a: (usize, FaceId), b: (usize, FaceId) }

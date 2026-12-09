@@ -321,7 +321,7 @@ pub(super) fn meridian(s: &Surface,o: V,z: V,tol: Tol) -> Option<Meridian> {
         Surface::Torus(_,big,r) => Some(Meridian::Circle {c:[big,height(f.o)],r}),
         Surface::Revolution(_,ref c) => match &**c {
             Curve::BSpline(b) => Some(Meridian::Curve((**c).clone(),b.domain(),o,z)),
-            Curve::Turned(t) if !t.posed => Some(Meridian::Curve((**c).clone(),t.span,o,z)),
+            Curve::Defined(d) if let Some(t) = d.of::<crate::turned::Turned>() && !t.posed => Some(Meridian::Curve((**c).clone(),t.span,o,z)),
             _ => None,
         },
         Surface::Affine(..) | Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
@@ -907,7 +907,7 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
                 Curve::Line {p,d} => Ssi::Curves(vec![Curve::Line {p:lift(*p),d:if square { *d } else { unit(sub(lift(add(*p,*d)),lift(*p))) }}]),
                 Curve::Circle(fr,r) => Ssi::Curves(vec![Curve::Circle(Frame::new(lift(fr.o),fr.z,fr.x),*r)]),
                 // a slid torus's contour (#805) carried along the slide onto the plane
-                Curve::Slid(h) => Ssi::Curves(vec![Curve::Slid(std::sync::Arc::new(h.at(lift(h.frame.o),h.contour)))]),
+                Curve::Defined(d) if let Some(h) = d.of::<crate::slid::Slid>() => Ssi::Curves(vec![h.at(lift(h.frame.o),h.contour).curve()]),
                 // a curve lying in a plane square to the sweep (a point's path under turns and slides,
                 // #721 F1d), carried onto the plane with its plane
                 Curve::Defined(d) if let Some(f) = d.flat() && norm(cross(f.z,e.z)) <= part::PARALLEL =>
@@ -918,8 +918,8 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
         (Surface::Extrusion(e,c),ref s) | (ref s,Surface::Extrusion(e,c))
             if let Some(curves) = extruded(&e,&c,s,tol) => Ssi::Curves(curves),
         // (two slid contours' cylinders read once, the first against the second)
-        (Surface::Extrusion(_,c),ref s) if let Curve::Slid(h) = &*c && let Some(curves) = slid_meeting(h,s,tol) => Ssi::Curves(curves),
-        (ref s,Surface::Extrusion(_,c)) if !matches!(s,Surface::Extrusion(..)) && let Curve::Slid(h) = &*c
+        (Surface::Extrusion(_,c),ref s) if let Some(h) = c.defined::<crate::slid::Slid>() && let Some(curves) = slid_meeting(h,s,tol) => Ssi::Curves(curves),
+        (ref s,Surface::Extrusion(_,c)) if !matches!(s,Surface::Extrusion(..)) && let Some(h) = c.defined::<crate::slid::Slid>()
             && let Some(curves) = slid_meeting(h,s,tol) => Ssi::Curves(curves),
         // a flat face's wall, its rulings chords, cut by a plane in closed form (`wall_plane`)
         (Surface::Plane(pl),Surface::Family(_,w)) | (Surface::Family(_,w),Surface::Plane(pl))
@@ -1059,7 +1059,7 @@ fn rail_in_plane(pl: &Frame,bl: &super::geom::Blend,tol: Tol) -> Option<Vec<Curv
 /// a face holding it had a hole in no piece.)
 pub(crate) fn own_contact(s: &Surface,c: &Curve,tol: Tol) -> Option<Vec<Curve>> {
     use crate::turned::{Jet,Turned};
-    let Curve::Turned(t) = c else { return None };
+    let Some(t) = c.defined::<Turned>() else { return None };
     if t.posed { return None }
     let (g,Some(k)) = (t.frame,t.contact()) else { return None };
     let (f,r,tan) = match *s {
@@ -1111,7 +1111,7 @@ pub(crate) fn own_contact(s: &Surface,c: &Curve,tol: Tol) -> Option<Vec<Curve>> 
     if sides.0 && sides.1 { return None }
     // posed: the contact itself, read in the turn's frame turned by the pose
     let frame = Frame {o:g.o,x:g.dir(pose.vector([1.,0.,0.])),y:g.dir(pose.vector([0.,1.,0.])),z:g.z};
-    Some(vec![Curve::Turned(std::sync::Arc::new(Turned::of(frame,t.source,t.span,true)))])
+    Some(vec![Turned::of(frame,t.source,t.span,true).curve()])
 }
 
 /// **A plane against the surface of revolution of a round face's contact** (#780 L2), exactly:
@@ -1119,13 +1119,13 @@ pub(crate) fn own_contact(s: &Surface,c: &Curve,tol: Tol) -> Option<Vec<Curve>> 
 /// where `C` is not proved to run one way over the meridian's span, or the plane is all but level
 /// (read as meridians are): traced.
 fn plane_contact_section(pl: &Frame,c: &Curve) -> Option<Vec<Curve>> {
-    let Curve::Turned(t) = c else { return None };
+    let Some(t) = c.defined::<crate::turned::Turned>() else { return None };
     let (Some(of),false) = (t.contact(),t.posed) else { return None };
     let g = t.frame;
     let n = g.dir_local(unit(pl.z));
     let (k,spans) = crate::turned::Section::new(of,n,dot(n,g.local(pl.o)),t.span)?;
-    Some(spans.into_iter().map(|span| Curve::Turned(std::sync::Arc::new(crate::turned::Turned::of(g,
-        crate::turned::Source::Section(k),span,true)))).collect())
+    Some(spans.into_iter().map(|span| crate::turned::Turned::of(g,
+        crate::turned::Source::Section(k),span,true).curve()).collect())
 }
 
 /// **A cylinder holding a sharp circle's ring at some pose of the turn** (#780 L2: a flat-ended
@@ -1135,14 +1135,14 @@ fn plane_contact_section(pl: &Frame,c: &Curve) -> Option<Vec<Curve>> {
 /// where the cylinder holds no turned copy of the circle (its axis the circle's normal turned about
 /// the turn's axis, through its centre, of its radius), or the loop is not one `Crossing` reads.
 pub(crate) fn side_holding_rim(cy: &Frame,radius: f64,c: &Curve,tol: Tol) -> Option<Vec<Curve>> {
-    let Curve::Turned(t) = c else { return None };
+    let Some(t) = c.defined::<crate::turned::Turned>() else { return None };
     let crate::turned::Source::Rim(rim) = t.source else { return None };
     if t.posed { return None }
     let g = t.frame;
     let looped = crate::turned::Crossing::held(&rim,g.dir_local(unit(cy.z)),g.local(cy.o),radius,tol.length())?;
     Some(vec![Curve::Circle(Frame::about(g.at(looped.c),g.dir(looped.a)),rim.r),
-        Curve::Turned(std::sync::Arc::new(crate::turned::Turned::of(g,crate::turned::Source::Crossing(looped),
-            [0.,std::f64::consts::TAU],true)))])
+        crate::turned::Turned::of(g,crate::turned::Source::Crossing(looped),
+            [0.,std::f64::consts::TAU],true).curve()])
 }
 
 /// **A plane holding a sharp circle's ring at some pose of the turn** (#780 L2: a flat end at an end
@@ -1155,7 +1155,7 @@ pub(crate) fn side_holding_rim(cy: &Frame,radius: f64,c: &Curve,tol: Tol) -> Opt
 /// circle of the same radius. None where the plane holds no turned copy of the circle (its normal
 /// the circle's turned about the axis, its centre on it), or `L` cannot be inverted.
 pub(crate) fn plane_holding_rim(pl: &Frame,c: &Curve,tol: Tol) -> Option<Vec<Curve>> {
-    let Curve::Turned(t) = c else { return None };
+    let Some(t) = c.defined::<crate::turned::Turned>() else { return None };
     let crate::turned::Source::Rim(rim) = t.source else { return None };
     if t.posed { return None }
     let g = t.frame;
@@ -1232,7 +1232,7 @@ fn slid_meeting(h: &crate::slid::Slid,s: &Surface,tol: Tol) -> Option<Vec<Curve>
             let k = h.contact;
             (norm(cross(t.z,h.frame.z)) <= part::ALIGNED && (big.abs()-k.big).abs() <= tol.length() && (small.abs()-k.small).abs() <= tol.length()
                 && norm(cross(sub(t.o,h.frame.o),d)) <= tol.length())
-                .then(|| vec![Curve::Slid(std::sync::Arc::new(h.at(t.o,false)))])
+                .then(|| vec![h.at(t.o,false).curve()])
         }),
         Surface::Plane(_) if dot(g.z,d).abs() <= part::PARALLEL => {
             let found = h.crossings(g.o,g.z,&|t| s.implicit(h.d2(t).0).abs() <= tol.length()).ok()?;
@@ -1247,10 +1247,10 @@ fn slid_meeting(h: &crate::slid::Slid,s: &Surface,tol: Tol) -> Option<Vec<Curve>
             let k = sub(d,scale(n,1./dn));
             let m: [[f64;3];3] = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1. } else { 0. }+d[i]*k[j]));
             let shear = crate::affine::Affine::new(m,scale(d,dot(p0,n)/dn-dot(o,d))).ok()?;
-            Some(vec![Curve::Affine(std::sync::Arc::new(crate::affine::MappedCurve::new(shear,Curve::Slid(std::sync::Arc::new(*h)),[1.,0.])))])
+            Some(vec![Curve::Affine(std::sync::Arc::new(crate::affine::MappedCurve::new(shear,(*h).curve(),[1.,0.])))])
         }
         Surface::Extrusion(_,ref c) => {
-            let Curve::Slid(k) = &**c else { return None };
+            let Some(k) = c.defined::<Slid>() else { return None };
             if !k.contour || norm(cross(k.slide(),d)) > part::PARALLEL { return None }
             // each contour's points in the plane square to the slide, and its chords' sag
             let flat = |x: V| sub(x,scale(d,dot(x,d)));

@@ -301,11 +301,12 @@ pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
                 Curve::Circle(f,r) => (Surface::Cylinder(f,r),!s.forward(),s.t[0],s.t[1]),
                 // C(u) + v n: the step's tangent turned clockwise about n is its normal (an ellipse's
                 // closed round it, as a file's elliptic cylinder is)
-                Curve::BSpline(_) | Curve::Slid(_) | Curve::Defined(_) | Curve::Ellipse(..) =>
+                Curve::Defined(ref d) if d.of::<crate::turned::Turned>().is_some() =>
+                    return Err(KernelError::failed("a turned contact's meridian is turned, not swept along a line")),
+                Curve::BSpline(_) | Curve::Defined(_) | Curve::Ellipse(..) =>
                     (Surface::Extrusion(plane,Arc::new(s.curve.clone())),!s.forward(),s.t[0],s.t[1]),
-                Curve::Turned(..) => return Err(KernelError::failed("a turned contact's meridian is turned, not swept along a line")),
-                Curve::Traced(..) | Curve::Iso(..) | Curve::Rail(..) | Curve::Rim(..) | Curve::Affine(..)
-                | Curve::SheetCut(..) | Curve::Parallel(..) =>
+                Curve::Traced(..) | Curve::Iso(..) | Curve::Affine(..)
+                | Curve::SheetCut(..) =>
                     unreachable!("a profile has only lines, circles, splines, ellipses and curves read exactly"),
             };
             // the side's parameters along the walk step, for the step's edge parameter
@@ -417,7 +418,7 @@ fn closed_smooth(p: &Profile) -> Option<BSpline> {
 /// with no corner — an ellipse, a spline round on itself — `round` that curve run counter-clockwise
 /// about the normal. Its section at ordinate `h` is the curve's parallel `|h| taper` into its
 /// material: each point moved square to the curve, in its plane — the curve carried along the
-/// normal of the sheet it sweeps along the profile's normal (`Curve::Parallel`), exactly, each point
+/// normal of the sheet it sweeps along the profile's normal (`parallel::Parallel`), exactly, each point
 /// at its own parameter. So each side between two ordinates is the ruled face between their sections
 /// (`Blend`), its ruling at `t` the segment joining the two sections' points at `t`: the line the
 /// draft leans each point's normal plane's side along, so the face is the drafted surface itself,
@@ -825,7 +826,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
     let walks = walks(p,&rz)?;
     for s in walks.iter().flatten() {
         // (what a revolution turns: a line, a circle, a spline, a turned contact's meridian)
-        if !matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_) | Curve::Turned(_)) {
+        if !(matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_)) || s.curve.defined::<crate::turned::Turned>().is_some()) {
             return Err(KernelError::failed(format!("a {} curve is not turned",s.curve.kind())))
         }
         if s.samples(64).chain([s.end()]).any(|q| rz(q)[0] < -tol) { return Err(KernelError::failed("a revolution's profile crosses its axis")) }
@@ -851,7 +852,8 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
                 Curve::Line {..} if (r0-r1).abs() <= tol => Swept::Cylinder,
                 Curve::Line {..} => Swept::Cone,
                 Curve::Circle(c,_) if rz(c.o)[0].abs() <= tol => Swept::Sphere,
-                Curve::BSpline(_) | Curve::Turned(_) => Swept::Spline,
+                Curve::BSpline(_) => Swept::Spline,
+                Curve::Defined(d) if d.of::<crate::turned::Turned>().is_some() => Swept::Spline,
                 Curve::Circle(..) => Swept::Torus,
                 _ => unreachable!("refused above"),
             }

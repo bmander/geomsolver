@@ -3,7 +3,7 @@
 //! contact turned, each sharp circle turned or screwed, each level curve turned within its plane,
 //! and each edge turned or screwed.
 use std::collections::BTreeMap;
-use crate::geom::{Curve,Frame,Surface};
+use crate::geom::{Frame,Surface};
 use crate::query::Place;
 use crate::trajectory::{Pose,Screw};
 use crate::turned::Turned;
@@ -415,7 +415,7 @@ fn turned_rims(tw: &Twist,cand: &mut Candidates,at_ends: &Ends) -> Result<(),Unb
         // each face holding it at each end pose meets its ring in closed form, given (#810: a plane
         // in two circles, `ssi::plane_holding_rim`; a cylinder in the circle and the loop crossing
         // it, `ssi::side_holding_rim`)
-        let curve = Curve::Turned(std::sync::Arc::new(ring));
+        let curve = ring.curve();
         for (j,pose) in tw.ends.iter().enumerate() {
             for &fk in &rim.faces {
                 let Some(&at) = at_ends.get(&(fk,j)) else { continue };
@@ -540,7 +540,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
         let Some(&at) = at_ends.get(&(round.k,j)) else { continue };
         let posed = round.face.surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
         for &(i,t) in turned {
-            if let Some(curves) = crate::ssi::own_contact(&posed,&Curve::Turned(std::sync::Arc::new(t)),Tol::new(tw.leg.tol)) {
+            if let Some(curves) = crate::ssi::own_contact(&posed,&t.curve(),Tol::new(tw.leg.tol)) {
                 out.push(Touch {cutters:[at,i],curves,touches:Vec::new()})
             }
         }

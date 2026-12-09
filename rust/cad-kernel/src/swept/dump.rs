@@ -160,7 +160,7 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
         Curve::Iso(b,u) => object([("kind","iso".into()),("blend",blend(out,b)?),("u",(*u).into())]),
         Curve::Affine(m) => object([("kind","affine".into()),("map",affine(&m.map)),("of",curve(out,&m.of)?),("at",reals(&m.at))]),
         // each turned curve by its source's inputs, its derived readings made again as they were
-        Curve::Turned(t) => {
+        Curve::Defined(d) if let Some(t) = d.of::<crate::turned::Turned>() => {
             let mut o = match t.source {
                 crate::turned::Source::Contact(c) => { let mut o = contact(&c); o.set("kind","turned".into()); o.set("posed",t.posed.into()); o }
                 crate::turned::Source::Rim(c) =>
@@ -177,11 +177,13 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
             o.set("span",reals(&t.span));
             o
         }
-        Curve::Slid(t) => { let c = &t.contact;
+        Curve::Defined(d) if let Some(t) = d.of::<crate::slid::Slid>() => { let c = &t.contact;
             object([("kind","slid".into()),("frame",frame(&t.frame)),("big",c.big.into()),("small",c.small.into()),("d",v3(c.d)),
                 ("side",c.side.into()),("span",reals(&t.span)),("contour",t.contour.into())]) }
-        Curve::Rail(w,u) => object([("kind","rail".into()),("sheet",shared(out,w)),("u",(*u).into())]),
-        Curve::Rim(w,at) => object([("kind","rim".into()),("sheet",shared(out,w)),("s",(*at).into())]),
+        Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rail>() =>
+            object([("kind","rail".into()),("sheet",shared(out,&r.sheet)),("u",r.u.into())]),
+        Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rim>() =>
+            object([("kind","rim".into()),("sheet",shared(out,&r.sheet)),("s",r.s.into())]),
         // a trace by its two surfaces and its points, which are all it is (#880 K1: a built solid
         // kept whole, to be judged again apart from its build) — but for one carried onto them with
         // another's parameters, which are not written
@@ -210,14 +212,14 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
                 _ => (Source::Crossing(Crossing::new(rv3(field(j,"c")?),rv3(field(j,"e1")?),rv3(field(j,"e2")?),rv3(field(j,"a")?),num(j,"r")?)
                     .ok_or_else(unread)?),true),
             };
-            Curve::Turned(Arc::new(Turned::of(frame,source,span,posed)))
+            Turned::of(frame,source,span,posed).curve()
         }
         "slid" => { let span = rreals(field(j,"span")?);
             let contact = crate::slid::Contact {big:num(j,"big")?,small:num(j,"small")?,d:rv3(field(j,"d")?),side:num(j,"side")?};
             let contour = field(j,"contour")?.as_bool();
-            Curve::Slid(Arc::new(crate::slid::Slid::of(rframe(field(j,"frame")?)?,contact,[span[0],span[1]],contour))) }
-        "rail" => Curve::Rail(rshared(r,field(j,"sheet")?)?,num(j,"u")?),
-        "rim" => Curve::Rim(rshared(r,field(j,"sheet")?)?,num(j,"s")?),
+            crate::slid::Slid::of(rframe(field(j,"frame")?)?,contact,[span[0],span[1]],contour).curve() }
+        "rail" => crate::family::Rail::curve(rshared(r,field(j,"sheet")?)?,num(j,"u")?),
+        "rim" => crate::family::Rim::curve(rshared(r,field(j,"sheet")?)?,num(j,"s")?),
         "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(r,field(j,"a")?)?,rsurface(r,field(j,"b")?)?,
             field(j,"pts")?.arr().iter().map(rv3).collect(),field(j,"closed")?.as_bool()))),
         k => return Err(KernelError::failed(format!("sweep dump: a curve of kind `{k}`"))),

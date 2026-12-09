@@ -24,7 +24,7 @@ impl CurveDefinition for Parabola {
         let d = std::array::from_fn(|k| Iv::point(self.x[k])+Iv::point(2.)*t*Iv::point(self.y[k]));
         Patch {at,d:[d],proved:true}
     }
-    fn span(&self) -> [f64;2] { self.span }
+    fn domain(&self) -> Option<[f64;2]> { Some(self.span) }
     fn period(&self) -> Option<f64> { None }
     fn breaks(&self,_: [f64;2]) -> Vec<f64> { vec![] }
     fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {
@@ -59,7 +59,7 @@ fn a_curve_defined_outside_the_crate_is_read_as_every_curve_is() {
     assert_eq!(c.kind(),"parabola");
     assert_eq!(c.period(),None);
     assert_eq!(cad_kernel::geom::curve_domain(&c),Some([-2.,3.]));
-    assert_eq!(c.exact_span(),Some([-2.,3.]));
+    assert_eq!(c.exact_span(),None,"no span it is read exactly over: it does not say one");
     let (lo,hi) = c.bounds([-1.,2.5]);
     for k in 0..=50 {
         let t = -1.+3.5*k as f64/50.;

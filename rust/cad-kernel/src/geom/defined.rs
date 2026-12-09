@@ -6,13 +6,13 @@
 //!
 //! **What every definition answers** (the trait's required methods): its kind and whose it is, as a
 //! refusal names it; its point and its first two derivatives; an enclosure of its point and its
-//! rate over a stretch of its parameter, what the certified searches read; the span it runs over
+//! rate over a stretch of its parameter, what the certified searches read; the domain it runs over
 //! and its period; where it stops being smooth; a box about it and a bound on its speed; the
 //! nearest point's parameter; its images under a rigid motion, a reflection and an affine map; and,
 //! through `Same`, whether it is the same curve as another.
 //!
 //! **What a definition may answer**, each answering none by default — a refusal, never a guess: a
-//! foot refined from a hint, and the plane it lies in. A reader that finds none takes the general
+//! foot refined from a hint, the span it is read exactly over, and the plane it lies in. A reader that finds none takes the general
 //! way (a foot searched for, a meeting traced, a file's curve fitted) as it took for the kind before
 //! it was moved out. The cost is exhaustiveness: a reader that forgets the extension point gets the
 //! trait's answer, not a compile error, which is why the answers that default are refusals.
@@ -56,8 +56,12 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     fn point(&self,t: f64) -> V { self.d2(t).0 }
     /// Its point and its rate enclosed over `[t0, t1]` (`enclose::Enclosed`), never smaller.
     fn enclose(&self,t: [f64;2]) -> Patch<1>;
-    /// The stretch of its parameter it runs over, as it was made (its first end first).
-    fn span(&self) -> [f64;2];
+    /// The stretch of its parameter it runs over, least first (`geom::curve_domain`); none where
+    /// it runs without end (a parallel of a line).
+    fn domain(&self) -> Option<[f64;2]>;
+    /// Its span as it was made, its first end first, where it is read exactly in a frame over one
+    /// (`Curve::exact_span`: a profile's edge read over it); none by default.
+    fn span(&self) -> Option<[f64;2]> { None }
     /// The period of its parameter, where it is closed.
     fn period(&self) -> Option<f64>;
     /// Where, strictly inside `[a, b]` (`a ≤ b`), it stops being smooth.
@@ -67,10 +71,7 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     /// A bound on its length per unit of parameter over its span.
     fn speed(&self) -> f64;
     /// Its size: the diagonal of its box over its span, what a foot refined on it is near by.
-    fn size(&self) -> f64 {
-        let [a,b] = self.span();
-        super::diagonal(self.bounds([a.min(b),a.max(b)]))
-    }
+    fn size(&self) -> f64 { self.domain().map_or(0.,|d| super::diagonal(self.bounds(d))) }
     /// The parameter of its point nearest `p`.
     fn inverse(&self,p: V) -> f64;
     /// The parameter of its point nearest `p`, refined from `t`, where it refines a foot from a
@@ -117,4 +118,40 @@ impl Debug for Defined {
 
 impl From<Defined> for Curve {
     fn from(d: Defined) -> Curve { Curve::Defined(d) }
+}
+
+impl Curve {
+    /// The curve's definition read back as its own type, where it is one of that type: what the
+    /// feature that made it, or a reader of its closed forms, reads (`Defined::of`).
+    pub fn defined<D: CurveDefinition>(&self) -> Option<&D> { match self { Curve::Defined(d) => d.of::<D>(),_ => None } }
+}
+
+/// **Newton on `(C − p)·C'` from `v`**, `C` read by `d2`, held to `within` where given: twenty
+/// steps at most, each where the distance's second rate is above nought, settled once a step is
+/// within 1e-15 — what a curve whose foot is not read in closed form refines one by.
+pub(crate) fn newton(d2: &dyn Fn(f64) -> (V,V,V),p: V,mut v: f64,within: Option<[f64;2]>) -> f64 {
+    use crate::util::space::{dot,sub};
+    for _ in 0..20 {
+        let (x,d,dd) = d2(v);
+        let e = sub(x,p);
+        let h = dot(d,d)+dot(e,dd);
+        if !(h > 0.) { break }
+        let next = v-dot(e,d)/h;
+        let next = match within { Some([a,b]) => next.clamp(a,b),None => next };
+        if !next.is_finite() { break }
+        if (next-v).abs() <= 1e-15 { v = next; break }
+        v = next;
+    }
+    v
+}
+
+/// **An image under `a` that is the curve moved, where `a` is a rigid motion** (`moved` the curve
+/// carried by it), its parameter its own; none under any other map, and the image is wrapped: what
+/// a definition with no image of its own kind under a shear or a scaling answers
+/// (`CurveDefinition::mapped`).
+pub fn rigidly(a: &Affine,moved: impl Fn(&Rigid) -> Curve) -> Option<(Curve,[f64;2])> {
+    match a.similarity() {
+        Some((s,r,true)) if (s-1.).abs() <= 1e-15 => Some((moved(&r),[1.,0.])),
+        _ => None,
+    }
 }

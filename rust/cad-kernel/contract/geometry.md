@@ -90,12 +90,17 @@ breaks, its box and speed, its foot, and its images under a rigid motion, a refl
 affine map (none: wrapped, `Curve::Affine`). What it may answer defaults to a refusal, never a
 guess: no foot refined from a hint (its surface's foot read whole), no plane it lies in (an
 extrusion's cut by a plane square to it traced). Two are one curve where their definitions are of
-one type and equal by its own `PartialEq` (`Same`); a curve of the core is never one. Only the
-feature that made it reads it back as its type (`Defined::of`: a profile's trochoid written back as
-its stroke). The closed core — the kinds whose pairs have closed forms, and those not yet moved
-out — is matched exhaustively as before. A point's path under turns and slides
-(`trochoid::Trochoid`, the features layer's) is the first; a curve defined outside the crate is
-read as every curve is.
+one type and equal by its own `PartialEq` (`Same`); a curve of the core is never one. A
+definition is read back as its type (`Defined::of`, `Curve::defined`) only by the feature that made
+it (a profile's trochoid written back as its stroke, a sweep's dump) and by a closed form of a pair
+it is one of (a plane's cut of a slid contact's extrusion, a circle's crossing of a turned contact,
+a fan's rail held to a stretch of its wall), whose module stands no lower than the definition's —
+so a definition a lower layer reads in closed form stays in the geometry layer. The closed core —
+the kinds whose pairs have closed forms, and those not yet moved out — is matched exhaustively as
+before. Defined are a point's path under turns and slides (`trochoid::Trochoid`, the features
+layer's), a turned and a slid contact (`turned::Turned`, `slid::Slid`), a face's edge carried along
+its normal (`parallel::Parallel`), and a face family's rail and rim (`family::Rail`,
+`family::Rim`); a curve defined outside the crate is read as every curve is.
 
 ## The point of a cone or a torus nearest a point is read across its axis
 
