@@ -47,12 +47,12 @@
 //! does not cross it as a graph, and two curves that meet within the roll.
 use crate::geom::{Curve,Rigid,Surface,Uv};
 use crate::nurbs::Net;
-use crate::topo::{Brep,FaceId,Given};
+use crate::topo::{Brep,Given};
 use crate::trajectory::{Pose,Trajectory,Twist};
 use crate::util::space::{distance,norm,sub};
 use super::closed::Unbuilt;
 use super::fit::{fitted,Chart};
-use super::smooth::{foot,Along,Smooth};
+use super::smooth::{foot,Smooth};
 use std::sync::Arc;
 
 type V = [f64;3];
@@ -606,14 +606,20 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
             if !rails.is_empty() { jobs.push(Along::Corner(x,y,rails)) }
         }
     }
-    let met: Vec<Result<Option<Given>,Unbuilt>> = crate::util::par::indices(jobs.len(),|j| Ok(match &jobs[j] {
+    let met: Vec<Result<Option<Given>,Unbuilt>> = crate::util::par::indices(jobs.len(),|j| { let clock = crate::util::clock::Instant::now(); let out = Ok(match &jobs[j] {
         Along::Rail(k,f,rail) => Some(beside(&sheets[*k].brep,&sheets[*f].brep,vec![rail.clone()],&[],tol)),
         Along::End(i,f,chain) => {
             let rails = end_rails(read,&strips[curves[walls[*i].0].strip],path,&sheets[*i],*chain,tol)?;
             (!rails.is_empty()).then(|| beside(&sheets[*i].brep,&sheets[*f].brep,rails,&[],tol))
         }
         Along::Corner(x,y,rails) => Some(beside(&sheets[*x].brep,&sheets[*y].brep,rails.clone(),&[],tol)),
-    }));
+    });
+        if crate::timing() {
+            let (kind,x,y) = match &jobs[j] { Along::Rail(k,f,_) => ("rail",*k,*f),Along::End(i,f,_) => ("end",*i,*f),Along::Corner(x,y,_) => ("corner",*x,*y) };
+            eprintln!("strips: the {kind} of sheets {x} ({:?}) and {y} ({:?}) met in {:?}",sheets[x].carries,sheets[y].carries,clock.elapsed());
+        }
+        out
+    });
     let mut out: Vec<Given> = Vec::new();
     for m in met { out.extend(m?) }
     // **each sheet's whole meeting with each face of the tool at either end**
@@ -624,6 +630,7 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
     let jobs: Vec<(usize,usize,usize)> = (0..sheets.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces().len()).map(move |fi| (k,e,fi)))).collect();
     let met: Vec<Option<Given>> = crate::util::par::indices(jobs.len(),|j| {
         let (k,e,fi) = jobs[j];
+        let clock = crate::util::clock::Instant::now();
         let sheet = &sheets[k];
         let at_end = if e == 0 { sheet.roll[0] == a } else { sheet.roll[1] == b };
         // (the faces a sheet is carried from: a wall's group's, touching it; a fan's chain's two,
@@ -635,13 +642,17 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
         let touch = (at_end && on.contains(&fi)).then_some((e as f64,order));
         let f = &poses[e].faces()[fi];
         let v = e as f64;
-        let mut curves: Vec<Curve> = touch.map(|_| Curve::BSpline(Arc::new(sheet.net.column(if e == 0 { 0 } else { sheet.net.poles[0].len()-1 })))).into_iter().collect();
+        // (its rim there, where it lies on the face's own surface: a group's faces are each on a
+        // patch of their own, cut every half turn, and a chain runs along several)
+        let mut curves: Vec<Curve> = touch.map(|_| on_surface(&sheet.net.column(if e == 0 { 0 } else { sheet.net.poles[0].len()-1 }),&f.surface,tol))
+            .unwrap_or_default();
         if touch.is_some() || crate::boolean::overlap(&sheet.brep.bounds(),&boxes[e][fi],tol) {
             let back = ends[e].inverse();
             let place = |p: V| located.face_place(fi,back.point(p));
             let corners: Vec<Uv> = if touch.is_some() && matches!(sheet.carries,Carries::Wall {..}) { vec![[0.,v],[1.,v]] } else { Vec::new() };
             curves.extend(super::contacts::pose_meeting(&Rolled(&sheet.net),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
         }
+        if crate::timing() && clock.elapsed().as_secs_f64() > 0.2 { eprintln!("strips: sheet {k} ({:?}) met the tool's face {fi} ({}) at end {e} in {:?}: {} curves",sheet.carries,f.surface.kind(),clock.elapsed(),curves.len()) }
         if curves.is_empty() { return None }
         if crate::debug() { eprintln!("strips: sheet {k} ({:?}) meets the tool's face {fi} at end {e}{}: {} curves",sheet.carries,if touch.is_some() { ", touching" } else { "" },curves.len()) }
         Some(Given {surfaces:[sheet.surface().clone(),f.surface.clone()],curves,touches:Vec::new()})
@@ -655,31 +666,39 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
 fn beside(x: &Brep,y: &Brep,rails: Vec<Curve>,corners: &[V],tol: f64) -> Given {
     let (sx,sy) = (&x.faces()[0].surface,&y.faces()[0].surface);
     let mut curves = rails.clone();
-    curves.extend(super::general::beside_rails(x,sx,y,sy,&rails,super::general::SHALLOWEST,tol).into_iter()
+    let clock = crate::util::clock::Instant::now();
+    let found = super::general::beside_rails(x,sx,y,sy,&rails,super::general::SHALLOWEST,tol);
+    if crate::timing() { eprintln!("strips: beside rails: {} in {:?}",found.len(),clock.elapsed()) }
+    curves.extend(found.into_iter()
         .map(|c| super::general::ended_on_rails(c,x,sx,y,sy,&rails,tol))
         .map(|c| super::general::ended_at_corners(c,x,sx,y,sy,corners,tol)));
     Given {surfaces:[sx.clone(),sy.clone()],curves,touches:Vec::new()}
 }
 
-/// **A wall's rails on an end's chain** (see the module): at each station of the wall's span the
-/// roots along `chain` of its group's `g` that lie on the wall's curve — each root's point read on
-/// the strip and matched to the curve's root on the line through it — each followed between
-/// stations (`Smooth::root_near`), and each run of them laid as a curve through its points posed,
-/// from where it comes onto the chain to where it leaves it: an instant where the root stands at an
-/// end of the chain, found by halving.
+/// **A wall's rails on an end's chain** (see the module): where the wall's curve crosses the chain,
+/// the roots along it of its group's `g` that lie on the wall (`on_wall`: the root posed, within the
+/// fit of the wall's row at that instant), read at stations over the wall's roll and linked from
+/// one station to the next in their order along the chain. Where their count changes between two
+/// stations the span is halved until it is a hair (`events`): a root lost or found at an end of the
+/// chain has its run end there, at the chain's end — the curve leaving through the end's corner — and
+/// two lost or found together, side by side, are a **fold**, the curve touching the chain, where the
+/// two runs are one: the rail turns back along the fan there, smooth, and is laid through it. Each
+/// rail is a curve through its points posed, by their chord length, each span checked at its middle
+/// against the meeting's point there (`on_meeting`: projected onto `g = 0` over the instant and the
+/// way along the chain, scaled to their speeds) and the point added where it misses.
 fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: usize,tol: f64) -> Result<Vec<Curve>,Unbuilt> {
     let group = strip.group;
     let n = read.chains[chain].edges.len() as f64;
     let [s0,s1] = sheet.roll;
-    // the wall's rows: its curve at an instant, read off the fitted net at the instant's place
-    let on_wall = |s: f64,q: V| -> bool {
-        let v = (s-s0)/(s1-s0);
-        // (the root posed, against the wall's row there: within the fit and the root's rounding)
-        let pose = match path.pose(s) { Ok(p) => p,Err(_) => return false };
-        let y = pose.point(q);
+    let span = s1-s0;
+    let posed = |s: f64,x: f64| -> Option<V> { Some(path.pose(s).ok()?.point(read.chain_at(chain,x))) };
+    // the wall's row at an instant, read off the fitted net, and a point's distance from it
+    let on_wall = |s: f64,x: f64| -> bool {
+        let Some(y) = posed(s,x) else { return false };
+        let v = (s-s0)/span;
         let net = &sheet.net;
         let looks = 32;
-        let mut u = (0..=looks).map(|i| i as f64/looks as f64).min_by(|&x,&z| distance(net.point(x,v),y).total_cmp(&distance(net.point(z,v),y))).unwrap();
+        let mut u = (0..=looks).map(|i| i as f64/looks as f64).min_by(|&p,&q| distance(net.point(p,v),y).total_cmp(&distance(net.point(q,v),y))).unwrap();
         for _ in 0..20 {
             let (p,du,_) = net.d1(u,v);
             let d2 = crate::util::space::dot(du,du);
@@ -688,70 +707,226 @@ fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: 
         }
         distance(net.point(u,v),y) <= 1e3*tol
     };
+    let roots = |s: f64| -> Vec<f64> {
+        let Ok(w) = path.at(s).map(Twist::body) else { return Vec::new() };
+        let mut out: Vec<f64> = read.roots(chain,&w,16).into_iter().filter(|r| r.0 == group).map(|r| r.1.number()).filter(|&x| on_wall(s,x)).collect();
+        out.sort_by(f64::total_cmp);
+        out.dedup_by(|p,q| (*p-*q).abs() <= 1e-12*n);
+        out
+    };
+    // the stations, each one's roots; a span whose roots do not follow on in order halved
     const LOOKS: usize = 256;
-    let ss: Vec<f64> = (0..=LOOKS).map(|i| s0+(s1-s0)*i as f64/LOOKS as f64).collect();
-    // each station's roots of the group's `g` along the chain on the wall
-    let roots: Vec<Vec<f64>> = crate::util::par::indices(ss.len(),|i| {
-        let w = match path.at(ss[i]) { Ok(x) => Twist::body(x),Err(_) => return Vec::new() };
-        read.roots(chain,&w,64).into_iter().filter(|r| r.0 == group).map(|r| r.1.number())
-            .filter(|&x| on_wall(ss[i],read.chain_at(chain,x))).collect()
-    });
-    // runs over consecutive stations, each a root followed
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < ss.len() {
-        if roots[i].is_empty() { i += 1; continue }
-        if roots[i].len() > 1 { return Err(failed(format!("a wall's curve meets the end chain {chain} twice at {}",ss[i]))) }
-        let start = i;
-        while i < ss.len() && roots[i].len() == 1 { i += 1 }
-        let end = i-1;
-        // (where the root comes onto the chain and leaves it: the instant its end stands at an end
-        // of the chain, the root there, halved between the stations either side)
-        let at_end = |x: f64| if x < 0.5*n { 0. } else { n };
-        let tip = |sa: f64,sb: f64,x: f64| -> f64 {
-            let tipx = at_end(x);
-            let g = |s: f64| -> Option<f64> { let w = Twist::body(path.at(s).ok()?); read.chain_g(chain,group,tipx,&w) };
-            match (g(sa),g(sb)) {
-                (Some(ga),Some(gb)) if (ga < 0.) != (gb < 0.) => crate::util::roots::bracketed_root(&g,sa,ga,sb,gb,1e-15*(s1-s0)),
-                _ => sa,
+    let hair = 1e-12*span;
+    // how far a root moves along the chain between two stations, at most, read as following on
+    let far = 0.1*n;
+    // (each run's points, its ends where it ends at a tip or a fold, and the roots live now)
+    #[derive(Clone,Copy,Debug)]
+    enum End { Tip,Fold(usize) }
+    let mut points: Vec<Vec<(f64,f64)>> = Vec::new();
+    let mut ends: Vec<[Option<End>;2]> = Vec::new();
+    let mut live: Vec<(f64,usize)> = Vec::new();
+    let mut folds = 0usize;
+    let first = roots(s0);
+    for &x in &first { points.push(vec![(s0,x)]); ends.push([None,None]); live.push((x,points.len()-1)) }
+    let mut stack: Vec<(f64,f64,Vec<f64>)> = Vec::new();
+    let mut sa = s0;
+    for i in 1..=LOOKS {
+        let sb = if i == LOOKS { s1 } else { s0+span*i as f64/LOOKS as f64 };
+        stack.push((sb,sb,roots(sb)));
+        // (the spans from `sa`, each halved until its roots follow on from the last, in order)
+        while let Some((sx,_,rx)) = stack.pop() {
+            let follows = rx.len() == live.len() && rx.iter().zip(&live).all(|(x,(y,_))| (x-y).abs() <= far);
+            if follows {
+                for (x,l) in rx.iter().zip(live.iter_mut()) { points[l.1].push((sx,*x)); l.0 = *x }
+                sa = sx;
+                continue
             }
-        };
-        let first = if start > 0 { tip(ss[start-1],ss[start],roots[start][0]) } else { ss[start] };
-        let last = if end+1 < ss.len() { tip(ss[end],ss[end+1],roots[end][0]) } else { ss[end] };
-        // the run's points: the root at each station, its ends where it stands at the chain's ends
-        let mut pts: Vec<(f64,V)> = Vec::new();
-        let mut x = roots[start][0];
-        let sample = |s: f64,x: &mut f64| -> Result<V,Unbuilt> {
-            let w = Twist::body(path.at(s)?);
-            if let Some(y) = read.root_near(chain,group,*x,&w) { *x = y }
-            Ok(path.pose(s)?.point(read.chain_at(chain,*x)))
-        };
-        if first < ss[start] { pts.push((first,path.pose(first)?.point(read.chain_at(chain,at_end(x))))) }
-        for k in start..=end {
-            // (four between each two stations, for the curve's fit)
-            let sub_steps = if k < end { 4 } else { 1 };
-            for q in 0..sub_steps {
-                let s = ss[k]+(ss[(k+1).min(ss.len()-1)]-ss[k])*q as f64/4.;
-                if s < first || s > last { continue }
-                pts.push((s,sample(s,&mut x)?));
+            if sx-sa > hair {
+                let mid = 0.5*(sa+sx);
+                stack.push((sx,sx,rx));
+                stack.push((mid,mid,roots(mid)));
+                continue
             }
-        }
-        if last > ss[end] { pts.push((last,path.pose(last)?.point(read.chain_at(chain,at_end(x))))) }
-        pts.dedup_by(|p,q| (p.0-q.0).abs() <= 1e-12*(s1-s0));
-        if pts.len() >= 2 {
-            let ts: Vec<f64> = pts.iter().map(|x| x.0).collect();
-            let xs: Vec<V> = pts.iter().map(|x| x.1).collect();
-            let c = crate::nurbs::interpolate(&xs,&ts,3.min(xs.len()-1)).ok_or_else(|| failed("a wall's rail on an end chain not laid"))?;
-            out.push(Curve::BSpline(Arc::new(c)));
+            // a hair's span: each root before matched to its nearest after; the rest end or start
+            let mut taken = vec![false;rx.len()];
+            let mut next: Vec<(f64,usize)> = Vec::new();
+            let mut lost: Vec<(f64,usize)> = Vec::new();
+            for &(y,k) in &live {
+                match (0..rx.len()).filter(|&j| !taken[j]).min_by(|&p,&q| (rx[p]-y).abs().total_cmp(&(rx[q]-y).abs())) {
+                    Some(j) if (rx[j]-y).abs() <= 1e-4*n => { taken[j] = true; points[k].push((sx,rx[j])); next.push((rx[j],k)) }
+                    _ => lost.push((y,k)),
+                }
+            }
+            let found: Vec<f64> = (0..rx.len()).filter(|&j| !taken[j]).map(|j| rx[j]).collect();
+            let at_end = |x: f64| x <= 1e-6*n || x >= n*(1.-1e-6);
+            let mid = 0.5*(sa+sx);
+            let tip = |x: f64| if x < 0.5*n { 0. } else { n };
+            // (a root lost or found away from the chain's ends goes with its neighbour: a fold)
+            let pair = |xs: &[f64]| -> Result<Vec<(f64,Option<f64>)>,Unbuilt> {
+                let mut out = Vec::new();
+                let mut inner: Vec<f64> = Vec::new();
+                for &x in xs { if at_end(x) { out.push((x,None)) } else { inner.push(x) } }
+                inner.sort_by(f64::total_cmp);
+                if inner.len()%2 == 1 { return Err(failed(format!("a wall's rail on the end chain {chain} turns nowhere at {mid}: {xs:?}"))) }
+                for p in inner.chunks(2) { out.push((p[0],Some(p[1]))) }
+                Ok(out)
+            };
+            for (x,partner) in pair(&lost.iter().map(|l| l.0).collect::<Vec<f64>>())? {
+                let k = lost.iter().find(|l| l.0 == x).unwrap().1;
+                match partner {
+                    None => { points[k].push((mid,tip(x))); ends[k][1] = Some(End::Tip) }
+                    Some(y) => {
+                        let j = lost.iter().find(|l| l.0 == y).unwrap().1;
+                        let fold = (mid,0.5*(x+y));
+                        points[k].push(fold);
+                        points[j].push(fold);
+                        ends[k][1] = Some(End::Fold(folds));
+                        ends[j][1] = Some(End::Fold(folds));
+                        folds += 1;
+                    }
+                }
+            }
+            for (x,partner) in pair(&found)? {
+                let mut start = |x: f64,at: (f64,f64),end: End| {
+                    points.push(vec![at,(sx,x)]);
+                    ends.push([Some(end),None]);
+                    next.push((x,points.len()-1));
+                };
+                match partner {
+                    None => start(x,(mid,tip(x)),End::Tip),
+                    Some(y) => {
+                        let fold = (mid,0.5*(x+y));
+                        start(x,fold,End::Fold(folds));
+                        start(y,fold,End::Fold(folds));
+                        folds += 1;
+                    }
+                }
+            }
+            next.sort_by(|p,q| p.0.total_cmp(&q.0));
+            live = next;
+            sa = sx;
         }
     }
-    let _ = sub;
+    // the runs joined through their folds, each rail a list of instants and places along the chain
+    let mut used = vec![false;points.len()];
+    let mut rails: Vec<Vec<(f64,f64)>> = Vec::new();
+    let other = |k: usize,f: usize| (0..points.len()).find(|&j| j != k && ends[j].iter().any(|e| matches!(e,Some(End::Fold(g)) if *g == f)));
+    for k0 in 0..points.len() {
+        if used[k0] { continue }
+        // (walked back to an end that is no fold, then forward through each fold)
+        let mut k = k0;
+        let mut from_start = true;
+        let mut seen = 0;
+        loop {
+            let e = if from_start { ends[k][0] } else { ends[k][1] };
+            let Some(End::Fold(f)) = e else { break };
+            let Some(j) = other(k,f) else { break };
+            if j == k0 || seen > points.len() { break }
+            // (the fold joins `j` at its start or its end)
+            from_start = !matches!(ends[j][0],Some(End::Fold(g)) if g == f);
+            k = j;
+            seen += 1;
+        }
+        let mut rail: Vec<(f64,f64)> = Vec::new();
+        let mut forward = from_start;
+        loop {
+            used[k] = true;
+            let run: Vec<(f64,f64)> = if forward { points[k].clone() } else { points[k].iter().rev().copied().collect() };
+            let skip = if rail.last().is_some_and(|l| run.first() == Some(l)) { 1 } else { 0 };
+            rail.extend(run.into_iter().skip(skip));
+            let e = if forward { ends[k][1] } else { ends[k][0] };
+            let Some(End::Fold(f)) = e else { break };
+            let Some(j) = other(k,f).filter(|&j| !used[j]) else { break };
+            forward = matches!(ends[j][0],Some(End::Fold(g)) if g == f);
+            k = j;
+        }
+        if rail.len() >= 2 { rails.push(rail) }
+    }
+    // each laid as a curve, refined where it misses the meeting
+    let speed = {
+        let x = 0.5*n;
+        let (sm,ds) = (s0+0.5*span,1e-6*span);
+        match (posed(sm-ds,x),posed(sm+ds,x)) { (Some(p),Some(q)) => distance(p,q)/(2.*ds),_ => 1. }
+    };
+    let length = read.lengths[chain][read.chains[chain].edges.len()];
+    let scale = [speed.max(1e-300),(length/n).max(1e-300)];
+    let g = |s: f64,x: f64| -> Option<f64> { read.chain_g(chain,group,x.clamp(0.,n),&Twist::body(path.at(s).ok()?)) };
+    // a point of the meeting near `(s, x)`: Newton's steps onto `g = 0` along its gradient, in the
+    // instant and the place each scaled to the distance it moves
+    let on_meeting = |(s,x): (f64,f64)| -> Option<(f64,f64)> {
+        let (mut s,mut x) = (s,x);
+        for _ in 0..30 {
+            let v = g(s,x)?;
+            let (hs,hx) = (1e-7*span,1e-7*n);
+            let gs = (g(s+hs,x)?-g(s-hs,x)?)/(2.*hs)/scale[0];
+            let gx = (g(s,(x+hx).min(n))?-g(s,(x-hx).max(0.))?)/((x+hx).min(n)-(x-hx).max(0.))/scale[1];
+            let d = gs*gs+gx*gx;
+            if !(d > 0.) { return None }
+            let (ds,dx) = (v*gs/d,v*gx/d);
+            s -= ds/scale[0];
+            x = (x-dx/scale[1]).clamp(0.,n);
+            if (ds.abs()+dx.abs()) <= 1e-3*tol { break }
+        }
+        Some((s,x))
+    };
+    let mut out = Vec::new();
+    for mut rail in rails {
+        rail.dedup_by(|p,q| (p.0-q.0).abs() <= 1e-15*span && (p.1-q.1).abs() <= 1e-15*n);
+        for _ in 0..12 {
+            // (points within a hair of the last dropped: a fold's or a tip's, met from either side)
+            let mut kept: Vec<(f64,f64)> = Vec::with_capacity(rail.len());
+            let mut pts: Vec<V> = Vec::with_capacity(rail.len());
+            for &(s,x) in &rail {
+                let p = posed(s,x).ok_or_else(|| failed("a wall's rail on an end chain off the roll"))?;
+                if pts.last().is_some_and(|&q| distance(p,q) <= 1e-3*tol) { continue }
+                kept.push((s,x));
+                pts.push(p);
+            }
+            rail = kept;
+            if pts.len() < 2 { break }
+            let mut ts = vec![0.];
+            for w in pts.windows(2) { ts.push(ts[ts.len()-1]+distance(w[0],w[1]).max(1e-300)) }
+            let curve = Curve::BSpline(Arc::new(crate::nurbs::interpolate(&pts,&ts,5.min(pts.len()-1))
+                .ok_or_else(|| failed(format!("a wall's rail on the end chain {chain} not laid through {} points",pts.len())))?));
+            // (each span's middle: the meeting's point between its ends, against the curve)
+            let mut missed: Vec<(usize,(f64,f64))> = Vec::new();
+            for i in 0..rail.len()-1 {
+                let (a,b) = (rail[i],rail[i+1]);
+                let Some(m) = on_meeting((0.5*(a.0+b.0),0.5*(a.1+b.1))) else { continue };
+                let Some(p) = posed(m.0,m.1) else { continue };
+                let f = curve.inverse(p);
+                if distance(curve.point(f),p) > 0.25*tol { missed.push((i,m)) }
+            }
+            if missed.is_empty() || rail.len() > 4096 { out.push(curve); break }
+            for &(i,m) in missed.iter().rev() { rail.insert(i+1,m) }
+        }
+    }
     Ok(out)
 }
 
-/// The tool's faces a strip's group holds.
-#[allow(dead_code)]
-fn faces_of(read: &Smooth,group: usize) -> Vec<FaceId> { read.groups[group].faces.iter().map(|&f| FaceId::new(f)).collect() }
-
-#[allow(dead_code)]
-fn along_of(x: f64,n: usize) -> Along { Along::of(x,n) }
+/// **The stretches of `c` lying on `s`**, each a segment of it (`BSpline::segment`): read at 64
+/// places a span of its knots, and each end where it leaves the surface closed on by halving — a
+/// curve on a continued surface leaves a patch of it at its edge, its distance from the patch
+/// growing as it goes on. A stretch shorter than a place's is dropped.
+fn on_surface(c: &crate::nurbs::BSpline,s: &Surface,tol: f64) -> Vec<Curve> {
+    let near = 64.*tol;
+    let on = |t: f64| s.implicit(c.point(t)).abs() <= near;
+    let [t0,t1] = c.domain();
+    let looks = 64*c.breaks([t0,t1]).len().max(1);
+    let ts: Vec<f64> = (0..=looks).map(|i| t0+(t1-t0)*i as f64/looks as f64).collect();
+    let flags: Vec<bool> = ts.iter().map(|&t| on(t)).collect();
+    // where it changes between two places, halved down to a hair of the domain
+    let edge = |mut a: f64,mut b: f64,from: bool| { while b-a > 1e-13*(t1-t0) { let m = 0.5*(a+b); if on(m) == from { a = m } else { b = m } } if from { a } else { b } };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < ts.len() {
+        if !flags[i] { i += 1; continue }
+        let a = if i == 0 { t0 } else { edge(ts[i-1],ts[i],false) };
+        let mut j = i;
+        while j+1 < ts.len() && flags[j+1] { j += 1 }
+        let b = if j+1 == ts.len() { t1 } else { edge(ts[j],ts[j+1],true) };
+        if j > i { out.push(Curve::BSpline(Arc::new(c.segment([a,b])))) }
+        i = j+1;
+    }
+    out
+}

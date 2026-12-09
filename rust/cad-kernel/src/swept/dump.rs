@@ -10,7 +10,8 @@
 //! use as it is, each curve and surface by its exact parameters, so a replay meets bit for bit what
 //! the build met. Every surface and curve a closed build's candidates are made of is written: the
 //! quadrics, the torus, a surface of revolution, a swept sheet (`Blend`), an affine image, a
-//! B-spline, a face family's wall and the rails and rims along it (#942 F5), and a trace by its
+//! B-spline, a face family's wall and the rails and rims along it (#942 F5), a lifted trochoid
+//! (a tapered thread's corner), and a trace by its
 //! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
 //! surfaces with another's parameters) is refused by name.
 use crate::KernelError;
@@ -186,6 +187,10 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
             object([("kind","rail".into()),("sheet",shared(out,&r.sheet)),("u",r.u.into())]),
         Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rim>() =>
             object([("kind","rim".into()),("sheet",shared(out,&r.sheet)),("s",r.s.into())]),
+        // a lifted trochoid by its numbers (a tapered thread's corner, a conical helix)
+        Curve::Defined(d) if let Some(t) = d.of::<crate::trochoid::Trochoid>() =>
+            object([("kind","trochoid".into()),("frame",frame(&t.frame)),("span",reals(&t.span)),("lift",reals(&t.lift)),
+                ("terms",Json::Arr(t.terms.iter().map(|x| object([("a",reals(&x.a)),("b",reals(&x.b)),("w",x.w.into())])).collect()))]),
         // a trace by its two surfaces and its points, which are all it is (#880 K1: a built solid
         // kept whole, to be judged again apart from its build) — but for one carried onto them with
         // another's parameters, which are not written
@@ -220,6 +225,11 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
             let contact = crate::slid::Contact {big:num(j,"big")?,small:num(j,"small")?,d:rv3(field(j,"d")?),side:num(j,"side")?};
             let contour = field(j,"contour")?.as_bool();
             crate::slid::Slid::of(rframe(field(j,"frame")?)?,contact,[span[0],span[1]],contour).curve() }
+        "trochoid" => {
+            let terms = field(j,"terms")?.arr().iter().map(|x| Ok(crate::trochoid::Term {a:pair(x,"a")?,b:pair(x,"b")?,w:num(x,"w")?}))
+                .collect::<Result<Vec<_>,KernelError>>()?;
+            crate::trochoid::Trochoid::of(rframe(field(j,"frame")?)?,terms,pair(j,"span")?,pair(j,"lift")?).curve()
+        }
         "rail" => crate::family::Rail::curve(rshared(r,field(j,"sheet")?)?,num(j,"u")?),
         "rim" => crate::family::Rim::curve(rshared(r,field(j,"sheet")?)?,num(j,"s")?),
         "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(r,field(j,"a")?)?,rsurface(r,field(j,"b")?)?,

@@ -366,7 +366,9 @@ impl Blend {
         uv
     }
     /// **`inverse` for a fitted section carried by its own carry, off the motion's invariants** (#880
-    /// Q1b: a piece of a tool's contact carried over a roll, `contacts::carried`): `S(u, v) = carry_v(a(u))`,
+    /// Q1b: a piece of a tool's contact carried over a roll, `contacts::carried`; and a line's, a
+    /// tapered thread's flank, slid along itself as it is screwed, which a cold search read at a
+    /// second a meeting): `S(u, v) = carry_v(a(u))`,
     /// and the carry leaves unchanged a point's shadow on the plane square to a slide, its radius and
     /// height about a turn's axis, and its radius and its height along the helix (`z − c φ`, `c` the
     /// rise a radian, modulo a turn's rise) about a screw's. So the point's `u` is where the section
@@ -374,8 +376,8 @@ impl Blend {
     /// closed on by golden section, and its `v` the height it is carried to (a turn's, the angle),
     /// then polished by Newton. A grid spaced along the section seeds a long section's foot on the
     /// wrong stretch of it (a torus's contact under a screw, one closed curve through both its seams,
-    /// read sixteen points round). `None` for any other patch: a section of another kind, or a blend
-    /// between two curves.
+    /// read sixteen points round). `None` for any other patch: a section of another kind, a line
+    /// square to a screw's axis (`from_level`'s), or a blend between two curves.
     fn carried_uv(&self,p: V) -> Option<Uv> {
         let feet = self.carried_feet(p)?;
         feet.into_iter().map(|(_,_,uv)| (crate::util::space::distance(self.d1(uv).0,p),uv)).min_by(|x,y| x.0.total_cmp(&y.0)).map(|x| x.1)
@@ -391,9 +393,14 @@ impl Blend {
     /// `carried_uv`'s feet of `p`: each seed's gap in the invariants, its `v` unclamped, and its
     /// parameters polished by Newton.
     fn carried_feet(&self,p: V) -> Option<Vec<(f64,f64,Uv)>> {
-        let (Curve::BSpline(spline),Curve::BSpline(image)) = (&self.a,&self.b) else { return None };
+        // (a fitted section, or a line's: a tapered thread's flank, a line slid along itself as it
+        // is screwed; a section of any other kind is read by the roads before this one)
+        if !matches!((&self.a,&self.b),(Curve::BSpline(_),Curve::BSpline(_)) | (Curve::Line {..},Curve::Line {..})) { return None }
+        // (a line square to the screw's axis is read level with `p` in closed form, `from_level`)
+        if matches!(self.a,Curve::Line {..}) && self.screwed_line().filter(ScrewedLine::level).is_some() { return None }
         if self.ta != self.tb { return None }
-        if !Arc::ptr_eq(spline,image) {
+        let shared = match (&self.a,&self.b) { (Curve::BSpline(x),Curve::BSpline(y)) => Arc::ptr_eq(x,y),(x,y) => x == y };
+        if !shared {
             let near = tolerance(self.size());
             let same = |t: f64| crate::util::space::distance(self.a.point(t),self.b.point(t)) <= near;
             if ![self.ta[0],0.5*(self.ta[0]+self.ta[1]),self.ta[1]].into_iter().all(same) { return None }
@@ -429,7 +436,7 @@ impl Blend {
         // local least of the samples' gap a seed, the four least closed on (`roots::brent`), each
         // polished by Newton, and the nearest in space kept (a long section can come back near
         // itself in the invariants, its other stretch carried to another height)
-        let samples = carried_samples(self,spline,self.ta);
+        let samples = carried_samples(self,&self.a,self.ta);
         let gaps: Vec<f64> = samples.iter().map(|&(_,x)| gap(x)).collect();
         let n = gaps.len();
         let mut seeds: Vec<usize> = (0..n).filter(|&i| (i == 0 || gaps[i] <= gaps[i-1]) && (i+1 == n || gaps[i] <= gaps[i+1])).collect();
@@ -830,9 +837,8 @@ impl SheetCut {
 /// **A fitted section's points, eight a span over `ta`, read once** (`Blend::carried_uv`): kept in
 /// the patch whose section `spline` is, over its `ta` (`BlendKept`). A section's samples are a
 /// function of the section: kept or read again, the same.
-fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> &'b [(f64,V)] {
+fn carried_samples<'b>(blend: &'b Blend,curve: &Curve,ta: [f64;2]) -> &'b [(f64,V)] {
     blend.kept.samples.get(|| {
-        let curve = Curve::BSpline(spline.clone());
         let mut ts = vec![ta[0]];
         for b in curve.breaks(ta).into_iter().chain(std::iter::once(ta[1])) {
             let a = *ts.last().unwrap();

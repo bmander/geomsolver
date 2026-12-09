@@ -105,16 +105,21 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
     let (lo,hi): (V,V) = (std::array::from_fn(|k| la[k].max(lb[k])-tol),std::array::from_fn(|k| ha[k].min(hb[k])+tol));
     if (0..3).any(|k| lo[k] > hi[k]) { return Vec::new() }
     let off_rails = |p: V| rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > 2.*tol);
+    let clock = crate::util::clock::Instant::now();
     let mut seeds: Vec<V> = Vec::new();
     for (from,onto) in [(a,sb),(b,sa)] {
         for e in from.edges() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
+            // (an edge lying along a rail — a wall's own rail on the fan it touches — seeds nothing
+            // the rail does not hold, and met with a surface it lies on its every point is a root)
+            if (0..=8).all(|k| !off_rails(c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.))) { continue }
             if let crate::query::Meets::At(roots) = crate::query::curve_surface(c,e.t,onto,tol) {
                 seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| off_rails(p)
                     && crate::util::space::norm(cross(unit(sa,p),unit(sb,p))) > shallowest));
             }
         }
     }
+    if crate::timing() { eprintln!("general: beside rails seeded in {:?}",clock.elapsed()) }
     if crate::debug() { eprintln!("general: beside rails from {:?}: {} seeds {:?}",rails.first().and_then(|r| crate::geom::curve_domain(r).map(|d| r.point(d[0]))),seeds.len(),seeds) }
     if seeds.is_empty() { return Vec::new() }
     // (each seed met on its own, one already on a branch met skipped: where the march in space is
