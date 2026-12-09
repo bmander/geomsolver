@@ -1741,6 +1741,8 @@ pub struct Traced {
     carried: Option<Arc<Vec<f64>>>,read: std::sync::OnceLock<Arc<super::traced::Read>>,
     /// Its points' feet on its sheets, read once (`Traced::feet`).
     feet: Feet,
+    /// Each chord's sag at its middle, read once where asked (`Traced::sag`).
+    sags: std::sync::OnceLock<Vec<std::sync::OnceLock<f64>>>,
 }
 
 /// **A traced curve's points' feet on its B-spline sheets** (`Traced::feet`), read once and kept
@@ -1764,19 +1766,27 @@ impl std::fmt::Debug for Traced {
 impl Traced {
     /// The meeting of `a` and `b` through `pts`, closed where `closed` (its last point its first).
     pub fn new(a: Surface,b: Surface,pts: Vec<V>,closed: bool) -> Traced {
-        Traced {a,b,pts,closed,carried:None,read:std::sync::OnceLock::new(),feet:Feet::default()}
+        Traced {a,b,pts,closed,carried:None,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
     }
     /// **The trace `from` carried onto `a` and `b`, its points to `pts`** (moved, reflected or
     /// mapped point for point): its parameter at each point `from`'s, so what was placed on `from`
     /// by its parameter is where it was on this (`traced::read`).
     pub(crate) fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
         let at = (pts.len() == from.pts.len() && pts.len() >= 2).then(|| Arc::new(from.read().at.clone()));
-        Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default()}
+        Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
     }
     /// The parameters at its points a trace was carried with (`Traced::carried`), none where it laid
     /// its own.
     pub(crate) fn carried_at(&self) -> Option<&[f64]> { self.carried.as_deref().map(Vec::as_slice) }
     fn segments(&self) -> usize { self.pts.len()-1 }
+    /// **How far the curve stands off its chord `i` at the chord's middle**, read once and kept.
+    fn sag(&self,i: usize) -> f64 {
+        let sags = self.sags.get_or_init(|| (0..self.segments()).map(|_| std::sync::OnceLock::new()).collect());
+        *sags[i].get_or_init(|| {
+            let (a,b) = (self.pts[i],self.pts[i+1]);
+            crate::util::space::distance(self.at(self.parameter_at_index(i as f64+0.5)),crate::util::space::lerp(a,b,0.5))
+        })
+    }
     /// **The curve's parameter at its point `i`**: the length run along it to there, scaled so its
     /// `m` stretches run over `[0, m]` (#1034, `traced::read`).
     pub fn parameter_of(&self,i: usize) -> f64 { self.read().at[i] }
@@ -2243,7 +2253,7 @@ impl Curve {
                     let (a,b) = (c.pts[i],c.pts[i+1]);
                     include(&mut out,a);
                     include(&mut out,b);
-                    sag = sag.max(crate::util::space::distance(c.at(c.parameter_at_index(i as f64+0.5)),crate::util::space::lerp(a,b,0.5)));
+                    sag = sag.max(c.sag(i));
                 }
                 (out.0.map(|x| x-2.*sag),out.1.map(|x| x+2.*sag))
             }

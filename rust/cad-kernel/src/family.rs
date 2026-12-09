@@ -128,7 +128,9 @@ impl Stations {
     fn piece(&self,s: f64) -> usize { self.spans.partition_point(|sp| sp[1] < s).min(self.spans.len()-1) }
     /// The weights of the six nodes of piece `j` that read a number and its rate at `s` (the
     /// polynomial through them, and its derivative in `s`).
-    fn weights(&self,j: usize,s: f64) -> [[f64;6];2] {
+    fn weights(&self,j: usize,s: f64) -> [[f64;6];2] { self.weights_to(j,s,true) }
+    /// `weights`, the rates' row left nought where not `rates`.
+    fn weights_to(&self,j: usize,s: f64,rates: bool) -> [[f64;6];2] {
         let sp = self.spans[j];
         let (mid,half) = ((sp[0]+sp[1])/2.,(sp[1]-sp[0])/2.);
         let t = (s-mid)/half;
@@ -140,7 +142,15 @@ impl Stations {
             if k+1 < 6 { mono[1][k+1] = (k+1) as f64*power/half; }
             power *= t;
         }
-        std::array::from_fn(|d| std::array::from_fn(|i| (0..6).map(|k| mono[d][k]*self.inv[j][k][i]).sum()))
+        // (each weight `Σₖ monoₖ invₖᵢ` summed in `k`'s order, as an iterator's `sum` takes it, a
+        // row of the inverse at a time across all six)
+        let inv = &self.inv[j];
+        std::array::from_fn(|d| {
+            if d == 1 && !rates { return [0.;6] }
+            let mut w: [f64;6] = std::array::from_fn(|i| mono[d][0]*inv[0][i]);
+            for k in 1..6 { for i in 0..6 { w[i] += mono[d][k]*inv[k][i]; } }
+            w
+        })
     }
     /// The stations of the pieces `js` alone: a band of the interval (`family`'s, at a crease).
     pub(crate) fn band(&self,js: std::ops::Range<usize>) -> Stations {
@@ -190,8 +200,40 @@ pub struct Sheet {
     /// Whether the wall may pass within a grid's step of itself (`layered`): a run of a fan that
     /// passes back through itself, whose feet `inverse` seeks with care.
     pub(crate) layered: bool,
+    /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
+    pub(crate) coefficients: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;6]>>>,
 }
 
+
+/// **An edge's numbers, or their rates, read at a station** (`Sheet::read`): on the stack where
+/// they are no more than a round's, so a wall read at a point — every step of every foot sought on
+/// it — allocates nothing; a spline's in a vector.
+pub(crate) struct Numbers { len: usize,inline: [f64;INLINE],heap: Vec<f64> }
+
+/// The most numbers `Numbers` keeps on the stack: a round's ten, and a line's six.
+const INLINE: usize = 10;
+
+impl Numbers {
+    /// The first `len` numbers of the six nodes weighed by `w`: each `Σᵢ wᵢ nodeᵢ`, summed in the
+    /// nodes' order (the sum an iterator's `sum` takes, to the bit), a node at a time across all
+    /// the numbers, so the numbers are summed side by side.
+    fn combined(w: &[f64;6],nodes: &[Vec<f64>],len: usize) -> Numbers {
+        fn sum(w: &[f64;6],nodes: &[Vec<f64>],out: &mut [f64]) {
+            let n = out.len();
+            for (o,&x) in out.iter_mut().zip(&nodes[0][..n]) { *o = w[0]*x; }
+            for i in 1..6 { for (o,&x) in out.iter_mut().zip(&nodes[i][..n]) { *o += w[i]*x; } }
+        }
+        let mut out = Numbers {len,inline:[0.;INLINE],heap:Vec::new()};
+        if len == 0 { return out }
+        if len <= INLINE { sum(w,nodes,&mut out.inline[..len]) } else { out.heap = vec![0.;len]; sum(w,nodes,&mut out.heap) }
+        out
+    }
+}
+
+impl std::ops::Deref for Numbers {
+    type Target = [f64];
+    fn deref(&self) -> &[f64] { if self.len <= INLINE { &self.inline[..self.len] } else { &self.heap } }
+}
 
 /// Three numbers of `n` from `i`.
 pub(crate) fn v3(n: &[f64],i: usize) -> V { [n[i],n[i+1],n[i+2]] }
@@ -208,7 +250,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,coefficients:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -254,18 +296,29 @@ impl Sheet {
     /// `s` after a step: a ring's carried round into the interval, any other's held to it.
     fn held(&self,s: f64) -> f64 { let [a,b] = self.span(); if self.ring { self.within(s) } else { s.clamp(a,b) } }
     /// The edge's numbers at `s`, and (where `rates`) how fast they run there.
-    fn read(&self,s: f64,rates: bool) -> [Vec<f64>;2] {
+    fn read(&self,s: f64,rates: bool) -> [Numbers;2] {
         let s = self.within(s);
         let j = self.stations.piece(s);
-        let w = self.stations.weights(j,s);
+        let w = self.stations.weights_to(j,s,rates);
         let nodes = &self.nodes[6*j..6*j+6];
         let len = nodes[0].len();
-        std::array::from_fn(|d| if d == 1 && !rates { Vec::new() } else {
-            (0..len).map(|q| (0..6).map(|i| w[d][i]*nodes[i][q]).sum()).collect()
-        })
+        std::array::from_fn(|d| Numbers::combined(&w[d],nodes,if d == 1 && !rates { 0 } else { len }))
+    }
+    /// **Piece `j`'s numbers' coefficients in its own variable `t`, enclosed**: number `q`'s `k`th
+    /// the sum over the nodes of the inverse's `(k, i)` by node `i`'s `q`th, in intervals — the
+    /// polynomial an enclosure reads over a stretch by Horner's rule (`Enclosed`). A function of the
+    /// wall alone, read once for every piece and kept: read again for each stretch, it was the most
+    /// of an enclosure's work.
+    pub(crate) fn coefficients(&self,j: usize) -> &[[crate::util::interval::Iv;6]] {
+        use crate::util::interval::Iv;
+        &self.coefficients.get(|| (0..self.stations.spans.len()).map(|j| {
+            let inv = self.stations.inverse(j);
+            let nodes = &self.nodes[6*j..6*j+6];
+            (0..nodes[0].len()).map(|q| std::array::from_fn(|k| (0..6).fold(Iv::point(0.),|acc,i| acc+Iv::point(inv[k][i])*Iv::point(nodes[i][q])))).collect()
+        }).collect())[j]
     }
     /// The edge's numbers at `s`.
-    pub(crate) fn numbers(&self,s: f64) -> Vec<f64> { let [n,_] = self.read(s,false); n }
+    pub(crate) fn numbers(&self,s: f64) -> Numbers { let [n,_] = self.read(s,false); n }
     /// The edge with numbers `n` at the fraction `u` of its run: the point, `∂/∂u` and `∂²/∂u²`.
     pub(crate) fn at(&self,n: &[f64],u: f64) -> (V,V,V) { self.run.at(n,u) }
     /// `∂S/∂s` at `u` where the numbers are `n` and run at `dn`.
@@ -289,7 +342,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,coefficients:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {

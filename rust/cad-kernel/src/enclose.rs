@@ -57,7 +57,7 @@ use crate::util::fmath::Det;
 use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
 use crate::blend::{Blend,SheetCut};
 use crate::geom::{include,widen,Box3,EMPTY};
-use crate::nurbs::{blossom,span,BSpline,Net,MAX_DEGREE};
+use crate::nurbs::{blossoms,span,BSpline,Net,MAX_DEGREE};
 use crate::util::interval::{Iv,Jet,Num};
 
 /// Three intervals: a point or a vector enclosed.
@@ -354,11 +354,14 @@ fn tensor_each(each: &mut dyn FnMut(V),pole: &dyn Fn(usize,usize) -> V,(uk,du,k,
     let mut rows = [[[0.;3];BEZIER];BEZIER];
     for (i,row) in rows.iter_mut().enumerate().take(du+1) {
         let poles: [V;BEZIER] = std::array::from_fn(|j| if j <= dv { pole(i,j) } else { [0.;3] });
-        for j in 0..points(b,dv) { row[j] = blossom(vk,&poles,l,dv,b,j) }
+        blossoms(vk,&poles,l,dv,b,&mut row[..points(b,dv)]);
     }
+    let mut out = [[0.;3];BEZIER];
     for j in 0..points(b,dv) {
         let col: [V;BEZIER] = std::array::from_fn(|i| rows[i][j]);
-        for i in 0..points(a,du) { each(blossom(uk,&col,k,du,a,i)) }
+        let out = &mut out[..points(a,du)];
+        blossoms(uk,&col,k,du,a,out);
+        for &q in out.iter() { each(q) }
     }
 }
 
@@ -402,7 +405,10 @@ impl BSpline {
         let poles = &self.poles[k-p..=k];
         let m = poles.iter().flatten().fold(0f64,|x,y| x.max(y.abs()));
         let (mut at,mut d) = (EMPTY,EMPTY);
-        for j in 0..points(t,p) { include(&mut at,blossom(&self.knots,poles,k,p,t,j)) }
+        let mut out = [[0.;3];MAX_DEGREE+1];
+        let n = points(t,p);
+        blossoms(&self.knots,poles,k,p,t,&mut out[..n]);
+        for &q in &out[..n] { include(&mut at,q) }
         if p == 0 { include(&mut d,[0.;3]); return Some(Whole {at,d,m,md:0.,gap:f64::INFINITY}) }
         let (mut q,mut md,mut gap) = ([[0.;3];BEZIER],0f64,f64::INFINITY);
         for j in 0..p {
@@ -412,7 +418,9 @@ impl BSpline {
             md = md.max(q[j].iter().fold(0f64,|x,y| x.max(y.abs())));
             gap = gap.min(g);
         }
-        for j in 0..points(t,p-1) { include(&mut d,blossom(&self.knots[1..],&q[..p],k-1,p-1,t,j)) }
+        let n = points(t,p-1);
+        blossoms(&self.knots[1..],&q[..p],k-1,p-1,t,&mut out[..n]);
+        for &x in &out[..n] { include(&mut d,x) }
         Some(Whole {at,d,m,md,gap})
     }
 }
@@ -1315,12 +1323,8 @@ impl Enclosed<2> for crate::family::Sheet {
             if j > 0 && s1 < sp[0] || !last && s0 > sp[1] || lo > hi { continue }
             let (mid,half) = (Iv::point(0.5)*(Iv::point(sp[0])+Iv::point(sp[1])),Iv::point(0.5)*(Iv::point(sp[1])-Iv::point(sp[0])));
             let t = (Iv::new(lo,hi)-mid)/half;
-            let inv = st.inverse(j);
-            let nodes = &self.nodes[6*j..6*j+6];
-            let len = nodes[0].len();
-            let (n,dn): (Vec<Iv>,Vec<Iv>) = (0..len).map(|q| {
-                // the number's coefficients in `t`, then Horner's rule for it and its rate
-                let a: [Iv;6] = std::array::from_fn(|k| (0..6).fold(Iv::point(0.),|acc,i| acc+Iv::point(inv[k][i])*Iv::point(nodes[i][q])));
+            let (n,dn): (Vec<Iv>,Vec<Iv>) = self.coefficients(j).iter().map(|&a| {
+                // the number's coefficients in `t` (kept), then Horner's rule for it and its rate
                 let value = a.iter().rev().fold(Iv::point(0.),|acc,&x| acc*t+x);
                 let rate = (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+a[k]*Iv::point(k as f64))/half;
                 (value,rate)

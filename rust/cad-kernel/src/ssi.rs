@@ -1758,10 +1758,11 @@ fn cylinder_loops(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     // falling between samples, however narrow (a neck where the axes pass a hair apart is
     // `√(2 e / r)` wide), and a dip to within D's rounding of nothing is a touch, not read
     // either way
-    use crate::util::isolate::{roots,Formula,Written};
+    use crate::util::isolate::{any_root,Formula,Written};
     let d = Discriminant {k:sub(f.o,g.o),x:f.x,y:f.y,z,w:wz,r,s,aa};
     let near = |u: f64| d.jet(Jet::at(Iv::point(u))).v.has_zero();
-    let Ok(roots) = roots(&Written(d),[0.,TAU],0.,&near) else { return None };
+    // (only whether there is a root is read: a loop that turns back is traced)
+    let Ok(turns) = any_root(&Written(d),[0.,TAU],0.,&near) else { return None };
     // one branch from `u0` to `u1`, its points, refined while a chord stands longer than a quarter
     // of the branches' gap at its ends (so a projection between them keeps to its own loop across
     // a neck) or than `LOOP_CHORD` of the radius — down to a chord within the arrangement's reach
@@ -1792,7 +1793,7 @@ fn cylinder_loops(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
         Some(done)
     };
     let traced = |pts: Vec<V>| Curve::Traced(std::sync::Arc::new(super::geom::Traced::new(a.clone(),b.clone(),pts,true)));
-    if roots.is_empty() {
+    if !turns {
         if bd(0.).1 < 0. { return Some(Vec::new()) }
         // right through: two loops, each a whole turn
         let mut out = Vec::new();

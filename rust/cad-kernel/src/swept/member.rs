@@ -32,6 +32,26 @@ const MOST_READS: usize = 1 << 16;
 /// The most stretches `Swept::beyond` reads before it says `None`, the cautious answer: a ball near
 /// the boundary whose proof would take more is left near, and its pairs met.
 const BEYOND_READS: usize = 256;
+/// How many reads of one point's test are charged to the meter together (`Charged`).
+const CHARGED: u64 = 32;
+
+/// **One point's reads charged to the build's meter `CHARGED` at a time**, and what is owed when the
+/// test ends: one count shared by every thread, charged at each read, was a tenth of a raster's cut
+/// in the contention on it. A build past its budget stops within `CHARGED` reads of where it went
+/// past, in the same stage, at the same point.
+struct Charged { x: V,owed: u64 }
+
+impl Charged {
+    /// A read taken: false once the build is to stop.
+    fn read(&mut self) -> bool { self.owed += 1; self.owed < CHARGED || self.settle() }
+    /// What is owed charged: false once the build is to stop.
+    fn settle(&mut self) -> bool {
+        let (x,n) = (self.x,std::mem::take(&mut self.owed));
+        n == 0 || crate::util::meter::charge(crate::util::meter::Stage::Membership,n,|| (x,"membership".into()))
+    }
+}
+
+impl Drop for Charged { fn drop(&mut self) { self.settle(); } }
 
 /// A tool read for membership: its boundary meshed, scaled to the trajectory's units, a box
 /// about each triangle, and how far the mesh may stand off the exact boundary (its measured sag,
@@ -384,10 +404,11 @@ impl Swept<'_> {
         frontier.push(Stretch {key:f64::NEG_INFINITY,order:0,lo:a.min(b),hi:a.max(b)});
         let mut near: Option<f64> = None;
         let mut reads = 0;
+        let mut charged = Charged {x,owed:0};
         while let Some(Stretch {lo,hi,..}) = frontier.pop() {
             reads += 1;
-            // each stretch read counted against the build's budget (#777 V3)
-            if !crate::util::meter::charge(crate::util::meter::Stage::Membership,1,|| (x,"membership".into())) { return Err(Unsettled::Stopped) }
+            // each stretch read counted against the build's budget (#777 V3), `CHARGED` at a time
+            if !charged.read() { return Err(Unsettled::Stopped) }
             if reads > MOST_READS { return Err(near.map_or(Unsettled::Unbounded,|at| Unsettled::Near {at})) }
             let m = 0.5*(lo+hi);
             let pose = self.path.pose(m).map_err(|e| Unsettled::Unread(e.msg))?;
@@ -466,11 +487,12 @@ impl Swept<'_> {
         // whether some pose stands within `r` (and the sag) of the tool, so `m(x) > r` is not proved
         let mut near = false;
         let mut reads = 0;
+        let mut charged = Charged {x,owed:0};
         while let Some(Stretch {lo,hi,key,..}) = frontier.pop() {
             // the deepest any stretch left may reach is short of proving `x` inside: nothing more
             if key >= -r-sag && near { return Ok(None) }
             reads += 1;
-            if !crate::util::meter::charge(crate::util::meter::Stage::Membership,1,|| (x,"membership".into())) { return Err(Unsettled::Stopped) }
+            if !charged.read() { return Err(Unsettled::Stopped) }
             if reads > BEYOND_READS { return Ok(None) }
             let m = 0.5*(lo+hi);
             let pose = self.path.pose(m).map_err(|e| Unsettled::Unread(e.msg))?;

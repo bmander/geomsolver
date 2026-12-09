@@ -30,3 +30,33 @@ fn a_sort_on_every_core_is_the_serial_sort() {
         assert_eq!(mine,serial,"{n} keys");
     }
 }
+
+/// **A map inside a map is the serial map** (`par::indices_with`'s pool): an item's own map runs on
+/// its thread alone, and every answer is where the serial map puts it.
+#[test]
+fn a_map_inside_a_map_is_the_serial_map() {
+    let outer: Vec<Vec<u64>> = par::indices(64,|i| par::indices(100,|j| (i*100+j) as u64));
+    for (i,row) in outer.iter().enumerate() {
+        assert_eq!(*row,(0..100).map(|j| (i*100+j) as u64).collect::<Vec<_>>());
+    }
+}
+
+/// **Maps one after another, many, each answer in order** (the pool's threads kept and given each
+/// map in turn): no map is answered with another's items, none waits on a thread that is gone.
+#[test]
+fn many_maps_one_after_another_each_answer_in_order() {
+    for n in 0..300usize {
+        let items: Vec<usize> = (0..n%37).collect();
+        assert_eq!(par::map(&items,|&x| x*n),items.iter().map(|&x| x*n).collect::<Vec<_>>(),"{n}");
+    }
+}
+
+/// **A panic in an item reaches the caller, and the pool works on after it**: the map's panic is
+/// the item's, carried out of the map, and the next map answers in full.
+#[test]
+fn a_panic_in_an_item_reaches_the_caller_and_the_pool_works_on() {
+    let caught = std::panic::catch_unwind(|| par::indices(200,|i| if i == 137 { panic!("item {i}") } else { i }));
+    let message = caught.expect_err("the item's panic").downcast::<String>().map(|s| *s).unwrap_or_default();
+    assert_eq!(message,"item 137");
+    assert_eq!(par::indices(200,|i| i),(0..200).collect::<Vec<_>>());
+}

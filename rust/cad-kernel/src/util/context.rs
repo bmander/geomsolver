@@ -95,47 +95,52 @@ pub const EVERY_PAIR_VARIABLE: &str = "SOLVENT_TRIM_EVERY";
 
 /// **The work done under a context, counted**: by every thread it runs on, its workers' too. A
 /// count is read, never acted on.
+///
+/// Each thread adds to a shard of its own, a cache line apart from the others', and a count read is
+/// the sum of the shards: one counter shared by every core, a ring's roots and an integral's reads
+/// counted by the million, held them all waiting on its one cache line.
 #[derive(Debug,Default)]
-pub struct Counts {
-    combined: AtomicU64,
-    reads: AtomicU64,
-    instants: AtomicU64,
-    instant_nanos: AtomicU64,
-    roots: AtomicU64,
-    covers: AtomicU64,
+pub struct Counts { shards: [Shard;SHARDS] }
+
+/// How many shards `Counts` spreads its threads over.
+const SHARDS: usize = 8;
+
+/// One shard of `Counts`: a count of each kind, alone on its cache line.
+#[derive(Debug,Default)]
+#[repr(align(64))]
+struct Shard([AtomicU64;KINDS]);
+
+/// How many kinds `Count` names.
+const KINDS: usize = 6;
+
+/// The shard this thread adds to: the threads dealt round them in the order they first count.
+fn shard() -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    thread_local! { static SHARD: usize = NEXT.fetch_add(1,Ordering::Relaxed)%SHARDS; }
+    SHARD.with(|s| *s)
 }
 
 /// What `Counts` counts, each its own.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum Count {
     /// Booleans combined (`boolean::combined`).
-    Combined,
+    Combined = 0,
     /// An integrand's reads (`props`).
-    Reads,
+    Reads = 1,
     /// A ring's instants read, and the time they took.
-    Instants,
-    InstantNanos,
+    Instants = 2,
+    InstantNanos = 3,
     /// A ring's roots sought.
-    Roots,
+    Roots = 4,
     /// A tube's covers read.
-    Covers,
+    Covers = 5,
 }
 
 impl Counts {
-    fn cell(&self,c: Count) -> &AtomicU64 {
-        match c {
-            Count::Combined => &self.combined,
-            Count::Reads => &self.reads,
-            Count::Instants => &self.instants,
-            Count::InstantNanos => &self.instant_nanos,
-            Count::Roots => &self.roots,
-            Count::Covers => &self.covers,
-        }
-    }
     /// `n` more of `c`.
-    pub(crate) fn add(&self,c: Count,n: u64) { self.cell(c).fetch_add(n,Ordering::Relaxed); }
+    pub(crate) fn add(&self,c: Count,n: u64) { self.shards[shard()].0[c as usize].fetch_add(n,Ordering::Relaxed); }
     /// How many of `c` so far.
-    pub(crate) fn get(&self,c: Count) -> u64 { self.cell(c).load(Ordering::Relaxed) }
+    pub(crate) fn get(&self,c: Count) -> u64 { self.shards.iter().fold(0,|t,s| t.wrapping_add(s.0[c as usize].load(Ordering::Relaxed))) }
     /// The Booleans combined (`boolean::combined`, each time it is asked).
     pub fn combined(&self) -> u64 { self.get(Count::Combined) }
     /// The reads an integral of a face took (`props::area`, `props::volume`).

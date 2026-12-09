@@ -203,14 +203,18 @@ impl Ring {
     }
 
     /// The directions at the angle `θ` about the axis: outward, round the axis and along it.
-    fn axes(&self,theta: f64) -> (V,V,V) {
-        let (s,c) = theta.dsin_cos();
+    fn axes(&self,theta: f64) -> (V,V,V) { self.axes_at(theta.dsin_cos()) }
+
+    /// `axes` at the angle whose sine and cosine are `(s, c)`.
+    fn axes_at(&self,(s,c): (f64,f64)) -> (V,V,V) {
         (self.frame.dir([c,s,0.]),self.frame.dir([-s,c,0.]),self.frame.z)
     }
 
     /// The point `(ρ, z)` of the meridian in the half-plane at `θ`.
-    fn lift(&self,theta: f64,p: P2) -> V {
-        let (s,c) = theta.dsin_cos();
+    fn lift(&self,theta: f64,p: P2) -> V { self.lift_at(theta.dsin_cos(),p) }
+
+    /// `lift` in the half-plane whose angle's sine and cosine are `(s, c)`.
+    fn lift_at(&self,(s,c): (f64,f64),p: P2) -> V {
         self.frame.at([p[0]*c,p[0]*s,p[1]])
     }
 
@@ -221,14 +225,35 @@ impl Ring {
     /// reads it.
     pub(crate) fn root(&self,w: &Twist,theta: f64,l: Label,strict: bool) -> Option<Root> {
         spent::root();
-        let (er,_,ez) = self.axes(theta);
+        self.root_in(w,theta,theta.dsin_cos(),l,strict,None)
+    }
+
+    /// An arc's contact terms in the half-plane whose angle's sine and cosine are `sc` — its
+    /// centre's velocity outward and along the axis — with its `terms`, read once for both its
+    /// roots.
+    fn arc_terms(&self,w: &Twist,sc: (f64,f64),c: P2,terms: ([f64;2],f64,[f64;2],f64))
+        -> ((f64,f64),([f64;2],f64,[f64;2],f64)) {
+        let (er,_,ez) = self.axes_at(sc);
+        let u = w.velocity(self.lift_at(sc,c));
+        ((dot(er,u),dot(ez,u)),terms)
+    }
+
+    /// Each piece's `terms` under the twist `w` where it is an arc: the same at every angle.
+    fn arcs_terms(&self,w: &Twist) -> Vec<Option<([f64;2],f64,[f64;2],f64)>> {
+        self.elements.iter().map(|e| match *e { Element::Arc {c,..} => Some(self.terms(w,c)),Element::Line {..} => None }).collect()
+    }
+
+    /// `root` at `θ`, whose sine and cosine are `sc`, on an arc from its terms `arc` where they are
+    /// read (`arc_terms`).
+    fn root_in(&self,w: &Twist,theta: f64,sc: (f64,f64),l: Label,strict: bool,
+        arc: Option<((f64,f64),([f64;2],f64,[f64;2],f64))>) -> Option<Root> {
+        let (er,_,ez) = self.axes_at(sc);
         let n = self.elements.len();
         let lift3 = |m: P2| add(scale(er,m[0]),scale(ez,m[1]));
         match l.on {
             On::Face(k) => match self.elements[k] {
                 Element::Arc {c,r,from,sweep} => {
-                    let u = w.velocity(self.lift(theta,c));
-                    let (mut a,mut b) = (dot(er,u),dot(ez,u));
+                    let ((mut a,mut b),(pp,q,qq,size)) = arc.unwrap_or_else(|| self.arc_terms(w,sc,c,self.terms(w,c)));
                     // (a meridian the whole of whose circle the instant touches — the ring's top and
                     // bottom carried along a path in the plane square to them, its velocity along
                     // the path there, #880 T1d M2 — has `A` and `B` nought, and beside it both are
@@ -238,7 +263,6 @@ impl Ring {
                     // axis: `P = U` across, `q = e_z · U`, `Q = ρ_c (e_z × ω)`); where both vanish at
                     // `θ*` each is `2 sin((θ − θ*)/2)` times `(−P₁ sin m + P₂ cos m)`, `m` the half sum,
                     // and the branch roots turn on that, smooth through `θ*`)
-                    let (pp,q,qq,size) = self.terms(w,c);
                     // (read so where `A` and `B` are no more than their rounding's half the scale's
                     // digits, and at the nearer of the two angles `A` vanishes at where `B` does too,
                     // #942 F6)
@@ -265,28 +289,28 @@ impl Ring {
                     let (sp,cp) = psi.dsin_cos();
                     let g = sweep.signum();
                     let m = [c[0]+r*cp,c[1]+r*sp];
-                    Some(Root {x:self.lift(theta,m),n:lift3([g*cp,g*sp]),sigma:k as f64+x.min(span)/span,
+                    Some(Root {x:self.lift_at(sc,m),n:lift3([g*cp,g*sp]),sigma:k as f64+x.min(span)/span,
                         bend:Bend::Face {km:g/r,tm:lift3([-sp,cp]),kp:g*cp/m[0]}})
                 }
                 Element::Line {a,b} => {
                     let e = &self.elements[k];
                     let nm = e.normal(a);
                     let nn = lift3(nm);
-                    let at = |f: f64| dot(nn,w.velocity(self.lift(theta,along(e,f))));
+                    let at = |f: f64| dot(nn,w.velocity(self.lift_at(sc,along(e,f))));
                     let (g0,g1) = (at(0.),at(1.));
                     if !(g0 != g1) { return None }
                     let f = g0/(g0-g1);
                     if strict && !(f >= 0. && f < 1.) || !f.is_finite() { return None }
                     let m = along(e,f);
                     let l = (b[0]-a[0]).dhypot(b[1]-a[1]);
-                    Some(Root {x:self.lift(theta,m),n:nn,sigma:k as f64+f.clamp(0.,1.),
+                    Some(Root {x:self.lift_at(sc,m),n:nn,sigma:k as f64+f.clamp(0.,1.),
                         bend:Bend::Face {km:0.,tm:lift3([(b[0]-a[0])/l,(b[1]-a[1])/l]),kp:nm[0]/m[0]}})
                 }
             },
             On::Edge(k) => {
                 if self.corners[k] != Corner::Convex { return None }
                 let m = self.elements[k].ends()[1];
-                let x = self.lift(theta,m);
+                let x = self.lift_at(sc,m);
                 let v = w.velocity(x);
                 let (na,nb) = (self.elements[k].normal(m),self.elements[(k+1)%n].normal(m));
                 let (aa,ab) = (na[1].datan2(na[0]),nb[1].datan2(nb[0]));
@@ -310,7 +334,8 @@ impl Ring {
     fn scale_at(&self,path: &Trajectory,t: f64,roll: [f64;2]) -> Result<f64,Unbuilt> {
         let (w,dw) = rates(path,t,roll)?;
         let thetas: Vec<f64> = (0..AROUND).map(|i| TAU*i as f64/AROUND as f64).collect();
-        let read: Vec<Vec<(Label,Root)>> = thetas.iter().map(|&th| self.roots(&w,th)).collect();
+        let terms = self.arcs_terms(&w);
+        let read: Vec<Vec<(Label,Root)>> = thetas.iter().map(|&th| self.roots_by(&w,th,&terms)).collect();
         Ok(self.scale(&w,&dw,&thetas,&read))
     }
 
@@ -323,19 +348,32 @@ impl Ring {
     }
 
     /// Every contact in the half-plane at `θ`, in order round the meridian.
-    pub(crate) fn roots(&self,w: &Twist,theta: f64) -> Vec<(Label,Root)> {
+    pub(crate) fn roots(&self,w: &Twist,theta: f64) -> Vec<(Label,Root)> { self.roots_by(w,theta,&self.arcs_terms(w)) }
+
+    /// `roots`, each arc's terms under `w` read beforehand (`arcs_terms`): once for every angle.
+    fn roots_by(&self,w: &Twist,theta: f64,terms: &[Option<([f64;2],f64,[f64;2],f64)>]) -> Vec<(Label,Root)> {
         let mut out: Vec<(Label,Root)> = Vec::new();
+        // (θ's sine and cosine read once, and each arc's terms once for both its roots)
+        let sc = theta.dsin_cos();
+        // (the roots read counted together: one count a root was a twentieth of a tumble)
+        let mut read = 0;
         for (k,e) in self.elements.iter().enumerate() {
-            let branches: &[bool] = match e { Element::Arc {..} => &[true,false],Element::Line {..} => &[true] };
+            let (branches,arc): (&[bool],_) = match *e {
+                Element::Arc {c,..} => (&[true,false],terms[k].map(|t| self.arc_terms(w,sc,c,t))),
+                Element::Line {..} => (&[true],None),
+            };
             for &branch in branches {
                 let l = Label {on:On::Face(k),branch};
-                if let Some(r) = self.root(w,theta,l,true) { out.push((l,r)) }
+                read += 1;
+                if let Some(r) = self.root_in(w,theta,sc,l,true,arc) { out.push((l,r)) }
             }
             if self.corners[k] == Corner::Convex {
                 let l = Label {on:On::Edge(k),branch:true};
-                if let Some(r) = self.root(w,theta,l,true) { out.push((l,r)) }
+                read += 1;
+                if let Some(r) = self.root_in(w,theta,sc,l,true,None) { out.push((l,r)) }
             }
         }
+        spent::roots(read);
         out.sort_by(|a,b| a.1.sigma.total_cmp(&b.1.sigma));
         out
     }
@@ -436,6 +474,8 @@ pub(crate) mod spent {
     pub(crate) fn instant(nanos: u64) { count(Count::Instants,1); count(Count::InstantNanos,nanos) }
     /// A root read alone.
     pub(crate) fn root() { count(Count::Roots,1) }
+    /// `n` roots read.
+    pub(crate) fn roots(n: u64) { count(Count::Roots,n) }
     /// The counts so far: instants read, their nanoseconds, roots read.
     pub(crate) fn now() -> [u64;3] { crate::util::context::current().counts().instants() }
     /// What was spent since `before`, said in words.
@@ -473,7 +513,8 @@ impl Ring {
     /// `instant_born`, uncounted.
     fn instant_read(&self,w: Twist,dw: Twist,scale: Option<f64>,unborn: Option<(f64,Option<Label>)>,hole: Option<(&Hole,f64)>) -> Result<Instant,V> {
         let thetas: Vec<f64> = (0..AROUND).map(|i| TAU*i as f64/AROUND as f64).collect();
-        let read: Vec<Vec<(Label,Root)>> = thetas.iter().map(|&th| self.roots(&w,th)).collect();
+        let terms = self.arcs_terms(&w);
+        let read: Vec<Vec<(Label,Root)>> = thetas.iter().map(|&th| self.roots_by(&w,th,&terms)).collect();
         let m = read[0].len();
         let witness = || self.lift(0.,self.elements[0].ends()[0]);
         if m == 0 { return Err(witness()) }
@@ -525,7 +566,7 @@ impl Ring {
             // (the root at `th` on the label `l` where it holds one and no meridian is touched whole,
             // else nearest the place `σ`)
             let at = |th: f64,sigma: f64,l: Label| -> Option<(Label,Root)> {
-                let rs = self.roots(&w,th.rem_euclid(TAU));
+                let rs = self.roots_by(&w,th.rem_euclid(TAU),&terms);
                 if labelled { if let Some(r) = rs.iter().find(|r| r.0 == l) { return Some(*r) } }
                 rs.into_iter().min_by(|a,b| apart(a.1.sigma,sigma).total_cmp(&apart(b.1.sigma,sigma)))
             };
@@ -3588,8 +3629,11 @@ impl Ring {
     /// `B = q + Q · e_r(θ)` about the arc's centre `c`, as `(P, q, Q)`, and the scale they are read
     /// against.
     fn terms(&self,w: &Twist,c: P2) -> ([f64;2],f64,[f64;2],f64) {
-        let (e1,e2,ez) = (self.axes(0.).0,self.axes(std::f64::consts::FRAC_PI_2).0,self.axes(0.).2);
-        let uc = w.velocity(self.lift(0.,[0.,c[1]]));
+        // (the sines and cosines of nought and a quarter turn read once)
+        let (zero,quarter) = (0f64.dsin_cos(),std::f64::consts::FRAC_PI_2.dsin_cos());
+        let (e1,_,ez) = self.axes_at(zero);
+        let e2 = self.axes_at(quarter).0;
+        let uc = w.velocity(self.lift_at(zero,[0.,c[1]]));
         let cross_z = cross(ez,w.omega);
         let (pp,q,qq) = ([dot(uc,e1),dot(uc,e2)],dot(ez,uc),[c[0]*dot(cross_z,e1),c[0]*dot(cross_z,e2)]);
         (pp,q,qq,pp[0].dhypot(pp[1])+q.abs()+qq[0].dhypot(qq[1]))

@@ -310,3 +310,31 @@ fn a_search_says_why_it_gave_up() {
     assert!(matches!(stopped,Err(GaveUp::Stopped)),"{stopped:?}");
     assert_eq!(m.count(Stage::Ray),2,"one stretch and one box read");
 }
+
+/// **Whether a function has a root is whether `roots` finds one** (`isolate::any_root`): the search
+/// stopped at its first root answers as the whole search does — over polynomials with roots
+/// simple, double and none, and over the dip whose touch a stretch ends on, held a hair above
+/// nought as well as below.
+#[test]
+fn any_root_is_whether_roots_finds_one() {
+    use cad_kernel::util::isolate::{any_root,roots,Formula,Function,Poly,Written};
+    use cad_kernel::util::interval::{Jet,Num};
+    use std::f64::consts::TAU;
+    let polys: [&[f64];5] = [&[-0.5,1.],&[0.06,-0.5,1.],&[0.0625,-0.5,1.],&[0.07,-0.5,1.],&[1.,0.,1.]];
+    for p in polys {
+        let g = Poly(p);
+        let near = |t: f64| g.at(t).0.abs() <= 1e-12;
+        let all = roots(&g,[0.,1.],1e-12,&near).expect("a search that stops");
+        assert_eq!(any_root(&g,[0.,1.],1e-12,&near).expect("a search that stops"),!all.is_empty(),"{p:?}: {all:?}");
+    }
+    struct Dip { c: f64,amp: f64 }
+    impl Formula for Dip { fn jet<T: Num>(&self,t: Jet<T>) -> Jet<T> { Jet::of(self.c)-t.sin_cos().0.times(self.amp) } }
+    for amp in [1.,3.7] {
+        for c in [-amp*(1.+1e-13),-amp*(1.-1e-3),-amp*(1.+1e-3),0.] {
+            let g = Written(Dip {c,amp});
+            let near = |t: f64| g.at(t).0.abs() <= 1e-9;
+            let all = roots(&g,[0.,TAU],1e-12,&near).expect("a search that stops");
+            assert_eq!(any_root(&g,[0.,TAU],1e-12,&near).expect("a search that stops"),!all.is_empty(),"{amp}, {c}: {all:?}");
+        }
+    }
+}
