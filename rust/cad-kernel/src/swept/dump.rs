@@ -79,7 +79,7 @@ fn rblend(r: &mut Read,j: &Json) -> Result<Blend,KernelError> {
 /// weights), its stations (the pieces and each piece's six nodes) and every node's numbers — what
 /// `Sheet::new` makes it from, the rest (the stations' inverses, the pieces' boxes) made again as
 /// it was.
-fn sheet(w: &crate::family::Sheet) -> Json {
+fn sheet(out: &mut Written,w: &crate::family::Sheet) -> Result<Json,KernelError> {
     use crate::family::Run;
     let run = match &w.run {
         Run::Line => object([("kind","line".into())]),
@@ -89,21 +89,31 @@ fn sheet(w: &crate::family::Sheet) -> Json {
             if let Some(w) = weights { o.set("weights",reals(w)) }
             o
         }
+        Run::Carried(c) => object([("kind","carried".into()),("curve",curve(out,c)?)]),
+        Run::Contact(a) => object([("kind","contact".into()),("surface",surface(out,&a.surface)?),("along",a.along.into()),
+            ("sides",Json::Arr(a.sides.iter().map(|(c,span)| object([("curve",bspline(c)),("span",reals(span))])).collect()))]),
     };
     let mut o = object([("run",run),("spans",Json::Arr(w.stations.spans.iter().map(|s| reals(s)).collect())),
         ("at",Json::Arr(w.stations.at.iter().map(|a| reals(a)).collect())),("nodes",Json::Arr(w.nodes.iter().map(|n| reals(n)).collect())),
         ("closed",w.closed.into())]);
     // (a run of a fan that passes back through itself, its feet sought with care: written where so)
     if w.is_layered() { o.set("layered",true.into()) }
-    o
+    Ok(o)
 }
-fn rsheet(j: &Json) -> Result<crate::family::Sheet,KernelError> {
+fn rsheet(r: &mut Read,j: &Json) -> Result<crate::family::Sheet,KernelError> {
     use crate::family::{Run,Sheet,Stations};
-    let r = field(j,"run")?;
-    let run = match field(r,"kind")?.as_str() {
+    let ru = field(j,"run")?;
+    let run = match field(ru,"kind")?.as_str() {
         "line" => Run::Line,
         "round" => Run::Round,
-        "spline" => Run::Spline {degree:field(r,"degree")?.as_i64() as usize,knots:rreals(field(r,"knots")?),weights:r.get("weights").map(rreals)},
+        "spline" => Run::Spline {degree:field(ru,"degree")?.as_i64() as usize,knots:rreals(field(ru,"knots")?),weights:ru.get("weights").map(rreals)},
+        "carried" => Run::Carried(rcurve(r,field(ru,"curve")?)?),
+        "contact" => {
+            let side = |j: &Json| -> Result<(BSpline,[f64;2]),KernelError> { Ok((rbspline(field(j,"curve")?)?,pair(j,"span")?)) };
+            let sides = field(ru,"sides")?.arr();
+            Run::Contact(Arc::new(crate::family::Across {surface:rsurface(r,field(ru,"surface")?)?,along:field(ru,"along")?.as_i64() as usize,
+                sides:[side(&sides[0])?,side(&sides[1])?]}))
+        }
         k => return Err(KernelError::failed(format!("sweep dump: a face family's run of kind `{k}`"))),
     };
     let spans = field(j,"spans")?.arr().iter().map(|s| { let s = rreals(s); [s[0],s[1]] }).collect();
@@ -127,19 +137,19 @@ struct Read(std::collections::BTreeMap<i64,Arc<crate::family::Sheet>>);
 /// built. A wall's inverse starts from the last foot found on it (`warm`), so walls read back apart
 /// read their feet from other starts, to the rounding otherwise, and a trim replayed was not the
 /// trim refused bit for bit.
-fn shared(out: &mut Written,w: &Arc<crate::family::Sheet>) -> Json {
+fn shared(out: &mut Written,w: &Arc<crate::family::Sheet>) -> Result<Json,KernelError> {
     let at = Arc::as_ptr(w) as usize;
     let id = out.0.iter().position(|&p| p == at).unwrap_or_else(|| { out.0.push(at); out.0.len()-1 });
-    let mut o = sheet(w);
+    let mut o = sheet(out,w)?;
     o.set("share",id.into());
-    o
+    Ok(o)
 }
 /// A wall `shared` wrote, the one already read where its number was (a dump written before #942
 /// T1d-cube shares none).
 fn rshared(r: &mut Read,j: &Json) -> Result<Arc<crate::family::Sheet>,KernelError> {
-    let Some(id) = j.get("share").map(Json::as_i64) else { return Ok(Arc::new(rsheet(j)?)) };
+    let Some(id) = j.get("share").map(Json::as_i64) else { return Ok(Arc::new(rsheet(r,j)?)) };
     if let Some(w) = r.0.get(&id) { return Ok(w.clone()) }
-    let w = Arc::new(rsheet(j)?);
+    let w = Arc::new(rsheet(r,j)?);
     r.0.insert(id,w.clone());
     Ok(w)
 }
@@ -184,9 +194,9 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
             object([("kind","slid".into()),("frame",frame(&t.frame)),("big",c.big.into()),("small",c.small.into()),("d",v3(c.d)),
                 ("side",c.side.into()),("span",reals(&t.span)),("contour",t.contour.into())]) }
         Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rail>() =>
-            object([("kind","rail".into()),("sheet",shared(out,&r.sheet)),("u",r.u.into())]),
+            object([("kind","rail".into()),("sheet",shared(out,&r.sheet)?),("u",r.u.into())]),
         Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rim>() =>
-            object([("kind","rim".into()),("sheet",shared(out,&r.sheet)),("s",r.s.into())]),
+            object([("kind","rim".into()),("sheet",shared(out,&r.sheet)?),("s",r.s.into())]),
         // a screwed line's sheet cut by a plane, by the sheet, the plane and the rulings it holds
         Curve::Defined(d) if let Some(c) = d.of::<crate::blend::SheetCut>() =>
             object([("kind","sheet cut".into()),("blend",blend(out,&c.blend)?),("n",v3(c.n)),("h",c.h.into()),("held",reals(&c.held))]),
@@ -265,7 +275,7 @@ fn surface(out: &mut Written,s: &Surface) -> Result<Json,KernelError> {
             o
         }
         Surface::Affine(m) => object([("kind","affine".into()),("map",affine(&m.map)),("of",surface(out,&m.of)?)]),
-        Surface::Defined(f,d) if let Some(w) = d.shared::<crate::family::Sheet>() => with("family",f,vec![("sheet",shared(out,&w))]),
+        Surface::Defined(f,d) if let Some(w) = d.shared::<crate::family::Sheet>() => with("family",f,vec![("sheet",shared(out,&w)?)]),
         Surface::Offset(..) => return Err(KernelError::failed("sweep dump: an offset read by its signed distance is no face's surface")),
         Surface::Tube(f,c,r) => with("tube",f,vec![("curve",curve(out,c)?),("r",(*r).into())]),
         Surface::Defined(_,d) => return Err(KernelError::failed(format!("sweep dump: a {} surface is not written",d.kind()))),

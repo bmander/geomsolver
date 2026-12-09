@@ -38,7 +38,7 @@ fn rim_curve(sheet: &Arc<Sheet>,s: f64) -> (Curve,[f64;2]) {
             Some((c,z,r)) => (Curve::Circle(Frame::new(c,scale(z,n[9].signum()),v3(n,3)),r),[0.,n[9].abs()]),
             None => (Rim::curve(sheet.clone(),s),[0.,1.]),
         },
-        Run::Spline {..} => (Rim::curve(sheet.clone(),s),[0.,1.]),
+        Run::Spline {..} | Run::Carried(_) | Run::Contact(_) => (Rim::curve(sheet.clone(),s),[0.,1.]),
     }
 }
 
@@ -563,7 +563,7 @@ fn analytic(sheet: &Sheet,tol: f64) -> Option<Surface> {
                 && dot(sub(c,o),along).abs() <= tol && (distance(c,o)-big).abs() <= tol && dot(sub(o,c),z).abs() <= tol);
             ok.then(|| Surface::Torus(Frame::new(o,along,sub(c0,o)),big,r0))
         }
-        Run::Spline {..} => None,
+        Run::Spline {..} | Run::Carried(_) | Run::Contact(_) => None,
     }
 }
 

@@ -56,15 +56,29 @@ pub enum Run {
     /// A B-spline of fixed degree, knots and weights: its poles, then the span `[t₀, t₁]` of its
     /// parameter it runs over (either way round).
     Spline { degree: usize,knots: Vec<f64>,weights: Option<Vec<f64>> },
+    /// **A curve of the tool, posed** (`exact-sheets-plan.md`, S1): the pose's origin and its first
+    /// two axes, then the span `[t₀, t₁]` of the curve's own parameter it runs over — an edge's
+    /// fan under any motion, read in the curve's own parameter, exactly.
+    Carried(Curve),
+    /// **The contact across a strip of the tool's surface, posed** (`Across`): the pose's origin and
+    /// its first two axes, the body twist `ω` and `v₀`, the section's ends `t₀` and `t₁` across the
+    /// strip, then the seeds of the root along it at `seed_points` — an envelope wall under any
+    /// motion, its every point the root of `n · v` polished on its own line across the strip.
+    Contact(Arc<Across>),
 }
 
 impl Run {
     /// How many of an edge's `len` numbers are points, directions and plain numbers, in that order.
     pub fn shape(&self,len: usize) -> (usize,usize,usize) {
-        match self { Run::Line => (2,0,0),Run::Round => (1,2,1),Run::Spline {..} => ((len-2)/3,0,2) }
+        match self {
+            Run::Line => (2,0,0),Run::Round => (1,2,1),Run::Spline {..} => ((len-2)/3,0,2),
+            Run::Carried(_) => (1,2,2),Run::Contact(_) => (1,2,len-9),
+        }
     }
     /// The kind, as a recipe spells it.
-    pub(crate) fn kind(&self) -> &'static str { match self { Run::Line => "line",Run::Round => "round",Run::Spline {..} => "spline" } }
+    pub(crate) fn kind(&self) -> &'static str {
+        match self { Run::Line => "line",Run::Round => "round",Run::Spline {..} => "spline",Run::Carried(_) => "carried",Run::Contact(_) => "contact" }
+    }
     /// A B-spline edge's curve with poles read off `n` (its own, or their rates: the curve is
     /// linear in its poles where its weights stand still).
     fn spline(&self,n: &[f64]) -> BSpline {
@@ -88,7 +102,200 @@ impl Run {
                 let (x,d,dd) = self.spline(n).d2(t0+u*(t1-t0));
                 (x,scale(d,t1-t0),scale(dd,(t1-t0)*(t1-t0)))
             }
+            Run::Carried(c) => {
+                let (t0,t1) = (n[9],n[10]);
+                let (x,d,dd) = c.d2(t0+u*(t1-t0));
+                (posed(n,x),turned(n,scale(d,t1-t0)),turned(n,scale(dd,(t1-t0)*(t1-t0))))
+            }
+            Run::Contact(a) => a.at(n,u),
         }
+    }
+    /// **How far its number `i` may stand off its quintic between stations** (`solved`): `exact`,
+    /// but a contact's seeds, which need only lead Newton's method to the root it polishes, a
+    /// thousandth of its strip's way along.
+    pub fn hold(&self,i: usize,exact: f64) -> f64 {
+        match self { Run::Contact(a) if i >= CONTACT_SEEDS => 1e-3*a.width(),_ => exact }
+    }
+    /// The edge with numbers `n` at the fraction `u` of its run: the point and `∂/∂u` (`at`'s
+    /// first two, without the second rate a contact reads by differences).
+    pub fn at1(&self,n: &[f64],u: f64) -> (V,V) {
+        match self {
+            Run::Contact(a) => a.first(n,u),
+            Run::Carried(c) => {
+                let (t0,t1) = (n[9],n[10]);
+                let (x,d) = c.d1(t0+u*(t1-t0));
+                (posed(n,x),turned(n,scale(d,t1-t0)))
+            }
+            _ => { let (x,d,_) = self.at(n,u); (x,d) }
+        }
+    }
+}
+
+/// `x` of the tool posed by the numbers `n` (their first nine: the origin and the first two axes,
+/// the third their cross).
+pub(crate) fn posed(n: &[f64],x: V) -> V { add(v3(n,0),turned(n,x)) }
+
+/// The direction `d` of the tool turned by the numbers `n`'s axes.
+pub(crate) fn turned(n: &[f64],d: V) -> V {
+    let (ax,ay) = (v3(n,3),v3(n,6));
+    add(add(scale(ax,d[0]),scale(ay,d[1])),scale(cross(ax,ay),d[2]))
+}
+
+/// How fast `x` of the tool, posed by `n`, runs where the numbers run at `dn` (`x` still in the
+/// tool).
+fn posed_rate(n: &[f64],dn: &[f64],x: V) -> V {
+    let (ax,ay,dx,dy) = (v3(n,3),v3(n,6),v3(dn,3),v3(dn,6));
+    let dz = add(cross(dx,ay),cross(ax,dy));
+    add(v3(dn,0),add(add(scale(dx,x[0]),scale(dy,x[1])),scale(dz,x[2])))
+}
+
+/// Where a contact run's body twist stands among its numbers: `ω`, then `v₀`.
+pub const CONTACT_TWIST: usize = 9;
+/// Where a contact run's section's ends stand among its numbers: `t₀`, then `t₁`.
+pub const CONTACT_ENDS: usize = 15;
+/// Where a contact run's seeds start among its numbers.
+pub const CONTACT_SEEDS: usize = 17;
+
+/// **The fractions across a section its `n` seeds stand at**: the Chebyshev–Lobatto points of
+/// `[0, 1]`, both ends among them, through which the seeds' polynomial is read without Runge's
+/// swing at the ends.
+pub fn seed_points(n: usize) -> Vec<f64> {
+    (0..n).map(|j| if n == 1 { 0.5 } else { 0.5*(1.-(std::f64::consts::PI*j as f64/(n-1) as f64).dcos()) }).collect()
+}
+
+/// The polynomial through `seeds` at `seed_points` read at `u`, by the barycentric formula of the
+/// second kind (its weights alternate, halved at the ends).
+fn seeded(seeds: &[f64],u: f64) -> f64 {
+    let n = seeds.len();
+    if n == 1 { return seeds[0] }
+    let (mut num,mut den) = (0.,0.);
+    for (j,&f) in seeds.iter().enumerate() {
+        let x = 0.5*(1.-(std::f64::consts::PI*j as f64/(n-1) as f64).dcos());
+        if u == x { return f }
+        let w = if j % 2 == 0 { 1. } else { -1. }*if j == 0 || j == n-1 { 0.5 } else { 1. };
+        let c = w/(u-x);
+        num += c*f;
+        den += c;
+    }
+    num/den
+}
+
+/// **A strip of a tool's surface, read across** (`Run::Contact`): the surface in the tool's own
+/// frame; which of its parameters runs along the strip (`along`, 0 for `u`); and its two sides, each
+/// the other parameter as a function of the way along `a` — the curve through `(a, c(a), 0)` over
+/// its span, carried on straight past it. The strip's point at `(a, t)` is `P(a, t) = (1 − t) c₀(a)
+/// + t c₁(a)` across, `a` along; its contact under the body twist `(ω, v₀)` on the line `t` is the
+/// root `a` of `g = N · (v₀ + ω × S(P))`, `N = S_u × S_v` (`strips`' strip, carried on endless).
+#[derive(Clone,Debug,PartialEq)]
+pub struct Across { pub surface: Surface,pub along: usize,pub sides: [(BSpline,[f64;2]);2] }
+
+/// A contact read at one fraction across: the root `a` along, its's point `S` and partials,
+/// `P`'s rates in `a` and `t`, the normal `N`, and `g`'s rates in `a` and `t`.
+struct Contacted { a: f64,x: V,su: V,sv: V,pa: Uv,pt: Uv,n: V,ga: f64,gt: f64 }
+
+impl Across {
+    /// The other parameter on side `k` at the way along `a`, and its rate in `a`.
+    fn side(&self,k: usize,a: f64) -> (f64,f64) {
+        let (c,[a0,a1]) = &self.sides[k];
+        let x = a.clamp(*a0,*a1);
+        let (p,d) = c.d1(x);
+        let rate = if d[0].abs() > 0. { d[1]/d[0] } else { 0. };
+        (p[1]+rate*(a-x),rate)
+    }
+    /// **The box of the strip's parameters over `a ∈ [a₀, a₁]` along and `t ∈ [t₀, t₁]` across**,
+    /// never smaller: each side enclosed over the stretch of its span the box reaches, and read at
+    /// the box's ends past it (straight there), then `c₀ + t (c₁ − c₀)` in intervals.
+    pub(crate) fn uv_box(&self,[a0,a1]: [f64;2],[t0,t1]: [f64;2]) -> [[f64;2];2] {
+        use crate::util::interval::Iv;
+        let side = |k: usize| -> Iv {
+            let (c,[s0,s1]) = &self.sides[k];
+            let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
+            let (l,h) = (a0.max(*s0),a1.min(*s1));
+            if l <= h {
+                let e = Enclosed::enclose(c,[[l,h]]);
+                (lo,hi) = (e.at[1].lo(),e.at[1].hi());
+            }
+            for a in [a0,a1,*s0,*s1] {
+                if a < a0 || a > a1 { continue }
+                let v = self.side(k,a).0;
+                (lo,hi) = (lo.min(v),hi.max(v));
+            }
+            Iv::new(lo,hi)
+        };
+        let (c0,c1) = (side(0),side(1));
+        let other = (c0+Iv::new(t0,t1)*(c1-c0)).bounds().unwrap_or([f64::NEG_INFINITY,f64::INFINITY]);
+        if self.along == 0 { [[a0,a1],other] } else { [other,[a0,a1]] }
+    }
+    /// The width of the strip's way along: its first side's span.
+    pub(crate) fn width(&self) -> f64 { let [a0,a1] = self.sides[0].1; (a1-a0).abs().max(f64::MIN_POSITIVE) }
+    /// **The surface's parameters at `(a, t)`**, and their rates in `a` and in `t`.
+    pub fn uv(&self,a: f64,t: f64) -> (Uv,Uv,Uv) {
+        let ((c0,r0),(c1,r1)) = (self.side(0,a),self.side(1,a));
+        let (c,r,w) = (c0+t*(c1-c0),r0+t*(r1-r0),c1-c0);
+        if self.along == 0 { ([a,c],[1.,r],[0.,w]) } else { ([c,a],[r,1.],[w,0.]) }
+    }
+    /// `g` at `uv` under `(ω, v₀)` and its gradient in `uv`; the point, its partials and `N`.
+    fn g(&self,uv: Uv,omega: V,v0: V) -> (f64,Uv,V,V,V,V) {
+        let (x,su,sv) = self.surface.d1(uv);
+        let n = cross(su,sv);
+        let vel = add(v0,cross(omega,x));
+        let (suu,suv,svv) = crate::geom::second(&self.surface,uv);
+        let nu = add(cross(suu,sv),cross(su,suv));
+        let nv = add(cross(suv,sv),cross(su,svv));
+        let gu = dot(nu,vel)+dot(n,cross(omega,su));
+        let gv = dot(nv,vel)+dot(n,cross(omega,sv));
+        (dot(n,vel),[gu,gv],x,su,sv,n)
+    }
+    /// **The root of `g` on the line `t` across, from `a`**: Newton's method, no step longer than a
+    /// twentieth of the strip's way along, until a step moves `a` by its rounding.
+    fn polished(&self,t: f64,omega: V,v0: V,mut a: f64) -> Contacted {
+        let width = self.width();
+        let mut steps = 0;
+        loop {
+            let (uv,pa,pt) = self.uv(a,t);
+            let (g,grad,x,su,sv,n) = self.g(uv,omega,v0);
+            let (ga,gt) = (grad[0]*pa[0]+grad[1]*pa[1],grad[0]*pt[0]+grad[1]*pt[1]);
+            let step = if ga.abs() > 0. { (g/ga).clamp(-0.05*width,0.05*width) } else { 0. };
+            steps += 1;
+            if !(step.abs() > 4e-16*(a.abs()+width)) || steps >= 24 { return Contacted {a,x,su,sv,pa,pt,n,ga,gt} }
+            a -= step;
+        }
+    }
+    /// The contact at the fraction `u` of a run with numbers `n`.
+    fn read(&self,n: &[f64],u: f64) -> Contacted {
+        let (t0,t1) = (n[CONTACT_ENDS],n[CONTACT_ENDS+1]);
+        self.polished(t0+u*(t1-t0),v3(n,CONTACT_TWIST),v3(n,CONTACT_TWIST+3),seeded(&n[CONTACT_SEEDS..],u))
+    }
+    /// **The root of `g` on the line `t` under `(ω, v₀)`, from `a`** (what a builder seeds a
+    /// contact run's numbers by, and checks them against).
+    pub fn root(&self,t: f64,omega: V,v0: V,a: f64) -> f64 { self.polished(t,omega,v0,a).a }
+    /// `g` at `(a, t)` under `(ω, v₀)`.
+    pub fn g_at(&self,a: f64,t: f64,omega: V,v0: V) -> f64 { self.g(self.uv(a,t).0,omega,v0).0 }
+    /// The point and `∂/∂u` of a run with numbers `n` at `u`, posed.
+    fn first(&self,n: &[f64],u: f64) -> (V,V) {
+        let c = self.read(n,u);
+        let dt = n[CONTACT_ENDS+1]-n[CONTACT_ENDS];
+        let da = if c.ga.abs() > 0. { -c.gt/c.ga*dt } else { 0. };
+        let duv = [c.pa[0]*da+c.pt[0]*dt,c.pa[1]*da+c.pt[1]*dt];
+        (posed(n,c.x),turned(n,add(scale(c.su,duv[0]),scale(c.sv,duv[1]))))
+    }
+    /// The point, `∂/∂u` and `∂²/∂u²` (by a central difference of the first) at `u`, posed.
+    fn at(&self,n: &[f64],u: f64) -> (V,V,V) {
+        let (x,d) = self.first(n,u);
+        const H: f64 = 1e-5;
+        let (dp,dm) = (self.first(n,u+H).1,self.first(n,u-H).1);
+        (x,d,scale(sub(dp,dm),0.5/H))
+    }
+    /// `∂/∂s` at `u` of a run with numbers `n` running at `dn`: the pose's rate, and the root's,
+    /// `∂a/∂s = −(g_s + g_t ∂t/∂s) / g_a`, `g_s` the twist's rate read on the root's point.
+    fn rate(&self,n: &[f64],dn: &[f64],u: f64) -> V {
+        let c = self.read(n,u);
+        let dt = dn[CONTACT_ENDS]+u*(dn[CONTACT_ENDS+1]-dn[CONTACT_ENDS]);
+        let (dw,dv) = (v3(dn,CONTACT_TWIST),v3(dn,CONTACT_TWIST+3));
+        let gs = dot(c.n,add(dv,cross(dw,c.x)));
+        let da = if c.ga.abs() > 0. { -(gs+c.gt*dt)/c.ga } else { 0. };
+        let duv = [c.pa[0]*da+c.pt[0]*dt,c.pa[1]*da+c.pt[1]*dt];
+        add(posed_rate(n,dn,c.x),turned(n,add(scale(c.su,duv[0]),scale(c.sv,duv[1]))))
     }
 }
 
@@ -185,6 +392,69 @@ fn invert(m: &[[f64;6];6]) -> Option<[[f64;6];6]> {
     Some(out)
 }
 
+/// **Walls of the runs `runs`, their numbers at `s` `numbers(s)` (one list a wall), over `[a, b]`,
+/// read at one set of stations** (`exact-sheets-plan.md`): the stretch cut into pieces — at `breaks`
+/// where it has them, where its numbers turn, else into `first` equal ones — each a quintic through
+/// the numbers at its six Gauss–Lobatto stations, and a piece halved where any wall's quintic stands
+/// off its numbers by more than each number's hold (`Run::hold`, `exact` but for a contact's seeds)
+/// midway between two of its stations. Every wall of one call shares its stations, so two sharing
+/// a rail share it to the rounding.
+pub fn solved<E: From<KernelError>>(runs: &[Run],numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,E>,[a,b]: [f64;2],exact: f64,
+    breaks: &[f64],first: usize) -> Result<Vec<Sheet>,E> {
+    let count = runs.len();
+    let mut todo: Vec<[f64;2]> = if breaks.is_empty() { (0..first).rev().map(|k| {
+        let w = (b-a)/first as f64;
+        [a+w*k as f64,if k+1 == first { b } else { a+w*(k+1) as f64 }]
+    }).collect() } else {
+        let mut at: Vec<f64> = std::iter::once(a).chain(breaks.iter().copied()).chain(std::iter::once(b)).collect();
+        at.sort_by(|x,y| x.total_cmp(y));
+        at.dedup();
+        at.windows(2).rev().map(|w| [w[0],w[1]]).collect()
+    };
+    let (mut spans,mut at) = (Vec::new(),Vec::new());
+    let mut nodes: Vec<Vec<Vec<f64>>> = vec![Vec::new();count];
+    while let Some([lo,hi]) = todo.pop() {
+        let (mid,half) = (0.5*(lo+hi),0.5*(hi-lo));
+        let ss: [f64;6] = NODES.map(|x| mid+half*x);
+        let ns: Vec<Vec<Vec<f64>>> = ss.iter().map(|&s| numbers(s)).collect::<Result<_,_>>()?;
+        // each wall's quintic read midway between each two stations, against its numbers there, as
+        // a part of each number's hold
+        let mut off = 0f64;
+        let mut worst = (0,0,0.);
+        for s in ss.windows(2).map(|w| 0.5*(w[0]+w[1])) {
+            let wt = weights(&ss,s);
+            let want = numbers(s)?;
+            for k in 0..count {
+                for (x,&y) in want[k].iter().enumerate() {
+                    let o = (y-(0..6).map(|i| wt[i]*ns[i][k][x]).sum::<f64>()).abs()/runs[k].hold(x,exact);
+                    if o > off { off = o; worst = (k,x,s) }
+                }
+            }
+        }
+        if half < 1e-9*(b-a) && crate::debug() { eprintln!("family: solved over [{lo}, {hi}]: wall {} number {} off by {off:e} of its hold at {}",worst.0,worst.1,worst.2) }
+        // (halved while its middle stands between its ends, the roll's rounding: refused there)
+        if off > 1. && mid > lo && mid < hi {
+            todo.push([mid,hi]);
+            todo.push([lo,mid]);
+            continue
+        }
+        if off > 1. {
+            return Err(KernelError::failed(format!("a swept wall's numbers are no quintic within their hold over [{lo}, {hi}]: {off:e} of it off")).into())
+        }
+        spans.push([lo,hi]);
+        at.push(ss);
+        for k in 0..count { nodes[k].extend(ns.iter().map(|n| n[k].clone())) }
+    }
+    let stations = Arc::new(Stations::new(spans,at)?);
+    runs.iter().zip(nodes).map(|(run,n)| Ok(Sheet::new(run.clone(),stations.clone(),n,false)?)).collect()
+}
+
+/// **A pose's numbers as a posed run reads them** (`Run::Carried`, `Run::Contact`): its origin, then
+/// its rotation's first two columns, the tool's `x` and `y` axes posed.
+pub fn pose_numbers(r: [[f64;3];3],p: V) -> [f64;9] {
+    [p[0],p[1],p[2],r[0][0],r[1][0],r[2][0],r[0][1],r[1][1],r[2][1]]
+}
+
 /// **A wall of a face family**: one edge of the section as the station runs — its kind, the
 /// pieces of the interval, and the edge's numbers at each node (piece by piece, six a piece).
 #[derive(Clone,Debug,PartialEq)]
@@ -246,6 +516,8 @@ impl Sheet {
             Run::Round => len == 10,
             Run::Spline {degree,knots,weights} => len >= 8 && (len-2)%3 == 0 && knots.len() == (len-2)/3+degree+1
                 && weights.as_ref().is_none_or(|w| w.len() == (len-2)/3 && w.iter().all(|&w| w.is_finite() && w > 0.)),
+            Run::Carried(_) => len == 11,
+            Run::Contact(_) => len >= CONTACT_SEEDS+3,
         };
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
@@ -337,6 +609,13 @@ impl Sheet {
                 let dt = dn[k-2]+u*(dn[k-1]-dn[k-2]);
                 add(self.run.spline(dn).point(t),scale(self.run.spline(n).d2(t).1,dt))
             }
+            Run::Carried(ref c) => {
+                let t = n[9]+u*(n[10]-n[9]);
+                let dt = dn[9]+u*(dn[10]-dn[9]);
+                let (x,d) = c.d1(t);
+                add(posed_rate(n,dn,x),turned(n,scale(d,dt)))
+            }
+            Run::Contact(ref a) => a.rate(n,dn,u),
         }
     }
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
@@ -356,7 +635,7 @@ impl Sheet {
     /// `S`, `S_u`, `S_s`.
     pub(crate) fn d1(&self,[u,s]: Uv) -> (V,V,V) {
         let [n,dn] = self.read(s,true);
-        let (x,xu,_) = self.at(&n,u);
+        let (x,xu) = self.run.at1(&n,u);
         (x,xu,self.rate(&n,&dn,u))
     }
     /// A rail: `S`, `S_s` and `S_ss` along `s` at `u` — the second rate by a central difference of
@@ -600,8 +879,21 @@ impl Sheet {
                 b = (sub(lo(0),reach),add(hi(0),reach));
             }
             Run::Spline {..} => for i in (0..r.len()-2).step_by(3) { include(&mut b,lo(i)); include(&mut b,hi(i)); },
+            Run::Carried(_) | Run::Contact(_) => b = self.posed_box(&r,[0.,1.]),
         }
         b
+    }
+    /// **A box about a posed run** (`Run::Carried`, `Run::Contact`) over the fractions `u` of its
+    /// section, where its numbers keep to the ranges `r`: its section in the tool enclosed
+    /// (`enclose::run_enclosed`) and posed in intervals.
+    fn posed_box(&self,r: &[[f64;2]],u: [f64;2]) -> Box3 {
+        use crate::util::interval::Iv;
+        let n: Vec<Iv> = r.iter().map(|&[lo,hi]| Iv::new(lo,hi)).collect();
+        let dn = vec![Iv::point(0.);n.len()];
+        let p = crate::enclose::run_enclosed(&self.run,&n,&dn,Iv::new(u[0],u[1]));
+        let lo: V = std::array::from_fn(|k| p.at[k].lo());
+        let hi: V = std::array::from_fn(|k| p.at[k].hi());
+        (lo,hi)
     }
     /// A box about the rim at `s` over `[u0, u1]`, never smaller.
     pub(crate) fn rim_bounds(&self,s: f64,[u0,u1]: [f64;2]) -> Box3 {
@@ -614,6 +906,7 @@ impl Sheet {
                 (sub(c,reach),add(c,reach))
             }
             Run::Spline {..} => hull(self.run.spline(n).poles),
+            Run::Carried(_) | Run::Contact(_) => self.posed_box(&n.iter().map(|&x| [x,x]).collect::<Vec<_>>(),[u0.min(u1),u0.max(u1)]),
         }
     }
     /// Where, strictly inside `span` of parameter `k` (0 for `u`, 1 for `s`), the wall stops being
@@ -621,6 +914,15 @@ impl Sheet {
     /// at), and the pieces' joints.
     pub(crate) fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> {
         if k == 1 { return self.stations.breaks(span) }
+        if let Run::Carried(ref c) = self.run {
+            // (the curve's own breaks, at the fractions of its run the first station reads them at)
+            let n = &self.nodes[0];
+            let (t0,t1) = (n[9],n[10]);
+            let (lo,hi) = (span[0].min(span[1]),span[0].max(span[1]));
+            let mut out: Vec<f64> = c.breaks([t0.min(t1),t0.max(t1)]).into_iter().map(|t| (t-t0)/(t1-t0)).filter(|&u| u > lo && u < hi).collect();
+            out.sort_by(f64::total_cmp);
+            return out
+        }
         let Run::Spline {..} = self.run else { return Vec::new() };
         let n = &self.nodes[0];
         let (t0,t1) = (n[n.len()-2],n[n.len()-1]);
@@ -636,7 +938,7 @@ impl Sheet {
         let mut f = f64::INFINITY;
         for n in &self.nodes {
             match self.run {
-                Run::Line => {}
+                Run::Line | Run::Carried(_) | Run::Contact(_) => {}
                 Run::Round => f = f.min(norm(v3(n,3))),
                 Run::Spline {..} => { let (lo,hi) = hull(self.run.spline(n).poles); f = f.min(distance(lo,hi)/16.) }
             }

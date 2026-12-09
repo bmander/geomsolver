@@ -63,7 +63,7 @@
 //! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
 //! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
 //! its edges at an instant) are refused by name (`Unbuilt::Curved`).
-use crate::family::{Rail,Rim,Run,Sheet,Stations,NODES};
+use crate::family::{Rail,Rim,Run,Sheet};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
@@ -2119,52 +2119,10 @@ fn on_cylinder(b: &mut crate::topo::Editor,sheet: &Sheet,frame: &Frame) {
     }
 }
 
-/// **`count` walls, each a line whose ends at `s` are `numbers(s)[k]`, over `[a, b]`**
-/// (`family::Sheet`), read at one set of stations: the stretch cut into pieces, each a quintic through
-/// the numbers at its six Gauss–Lobatto stations, and a piece halved where any wall's quintic stands
-/// off its numbers by more than `exact` midway between two of its stations.
-fn sheets(count: usize,numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,Unbuilt>,[a,b]: [f64;2],exact: f64,breaks: &[f64]) -> Result<Vec<Sheet>,Unbuilt> {
-    // (first pieces parted at `breaks` where it has them, where its numbers turn — a face's wall
-    // where its fold enters its reach — and in `FIRST_PIECES` equal ones where it has none)
-    let mut todo: Vec<[f64;2]> = if breaks.is_empty() { (0..FIRST_PIECES).rev().map(|k| {
-        let w = (b-a)/FIRST_PIECES as f64;
-        [a+w*k as f64,if k+1 == FIRST_PIECES { b } else { a+w*(k+1) as f64 }]
-    }).collect() } else {
-        let mut at: Vec<f64> = std::iter::once(a).chain(breaks.iter().copied()).chain(std::iter::once(b)).collect();
-        at.sort_by(|x,y| x.total_cmp(y));
-        at.dedup();
-        at.windows(2).rev().map(|w| [w[0],w[1]]).collect()
-    };
-    let (mut spans,mut at) = (Vec::new(),Vec::new());
-    let mut nodes: Vec<Vec<Vec<f64>>> = vec![Vec::new();count];
-    while let Some([lo,hi]) = todo.pop() {
-        let (mid,half) = (0.5*(lo+hi),0.5*(hi-lo));
-        let ss: [f64;6] = NODES.map(|x| mid+half*x);
-        let ns: Vec<Vec<Vec<f64>>> = ss.iter().map(|&s| numbers(s)).collect::<Result<_,_>>()?;
-        // each wall's quintic read midway between each two stations, against its numbers there
-        let mut off = 0f64;
-        for s in ss.windows(2).map(|w| 0.5*(w[0]+w[1])) {
-            let wt = crate::family::weights(&ss,s);
-            let want = numbers(s)?;
-            for k in 0..count {
-                for (x,&y) in want[k].iter().enumerate() {
-                    off = off.max((y-(0..6).map(|i| wt[i]*ns[i][k][x]).sum::<f64>()).abs());
-                }
-            }
-        }
-        // (halved while its middle stands between its ends, the roll's rounding: refused there)
-        if off > exact && mid > lo && mid < hi {
-            todo.push([mid,hi]);
-            todo.push([lo,mid]);
-            continue
-        }
-        if off > exact { return Err(Unbuilt::failed(format!("a moving piece of contact's ends are no quintic within {exact:e} over [{lo}, {hi}]: {off:e} off"))) }
-        spans.push([lo,hi]);
-        at.push(ss);
-        for k in 0..count { nodes[k].extend(ns.iter().map(|n| n[k].clone())) }
-    }
-    let stations = Arc::new(Stations::new(spans,at).map_err(Unbuilt::Failed)?);
-    nodes.into_iter().map(|n| Sheet::new(Run::Line,stations.clone(),n,false).map_err(Unbuilt::Failed)).collect()
+/// **`count` walls, each a line whose ends at `s` are `numbers(s)[k]`, over `[a, b]`**, read at one
+/// set of stations (`family::solved`).
+fn sheets(count: usize,numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,Unbuilt>,ab: [f64;2],exact: f64,breaks: &[f64]) -> Result<Vec<Sheet>,Unbuilt> {
+    crate::family::solved(&vec![Run::Line;count],numbers,ab,exact,breaks,FIRST_PIECES)
 }
 
 /// The side of a stretch `span` the instant `s` is read from: `+1` at its start (from after it), `−1`

@@ -1338,7 +1338,7 @@ impl Enclosed<2> for crate::family::Sheet {
 
 /// A face family's edge with numbers `n` (running at `dn`) at the fraction `u` of its run,
 /// enclosed: its point, `∂/∂u` and `∂/∂s` (`family::Run::at` and `Sheet::rate`).
-fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) -> Patch<2> {
+pub(crate) fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) -> Patch<2> {
     use crate::family::Run;
     let v3 = |n: &[Iv],i: usize| -> I3 { [n[i],n[i+1],n[i+2]] };
     match run {
@@ -1372,6 +1372,35 @@ fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) -> Patch<2> {
             let moved: I3 = std::array::from_fn(|c| ra[c]/ra[3]);
             let dt = dt0+u*(dt1-dt0);
             Patch {at:x,d:[scale3(xt,t1-t0),add3(moved,scale3(xt,dt))],proved:true}
+        }
+        // a curve of the tool posed: the curve enclosed over the stretch `u` reaches, turned by the
+        // pose's axes in intervals and moved to its origin; its rate in `s` the pose's own on it
+        // and the span's
+        Run::Carried(c) => {
+            let (t0,t1,dt0,dt1) = (n[9],n[10],dn[9],dn[10]);
+            let Some(over) = (t0+u*(t1-t0)).bounds() else { return Patch::ANY };
+            let e = c.enclose([over]);
+            let (ax,ay,dx,dy) = (v3(n,3),v3(n,6),v3(dn,3),v3(dn,6));
+            let (az,dz) = (cross3(ax,ay),add3(cross3(dx,ay),cross3(ax,dy)));
+            let turn = |d: I3| add3(add3(scale3(ax,d[0]),scale3(ay,d[1])),scale3(az,d[2]));
+            let moved = add3(v3(dn,0),add3(add3(scale3(dx,e.at[0]),scale3(dy,e.at[1])),scale3(dz,e.at[2])));
+            let along = turn(e.d[0]);
+            Patch {at:add3(v3(n,0),turn(e.at)),d:[scale3(along,t1-t0),add3(moved,scale3(along,dt0+u*(dt1-dt0)))],proved:e.proved}
+        }
+        // a contact posed: its root along within its seeds' reach (widened, unproved: the root is
+        // not enclosed by an interval Newton step yet), the strip's patch over that and the lines
+        // `u` reaches enclosed, and posed; its rates not read
+        Run::Contact(x) => {
+            use crate::family::{CONTACT_ENDS,CONTACT_SEEDS};
+            let (lo,hi) = n[CONTACT_SEEDS..].iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a.lo()),h.max(a.hi())));
+            if !(lo <= hi) { return Patch::ANY }
+            let pad = 0.5*(hi-lo)+1e-3*x.width();
+            let Some(t) = (n[CONTACT_ENDS]+u*(n[CONTACT_ENDS+1]-n[CONTACT_ENDS])).bounds() else { return Patch::ANY };
+            let e = x.surface.enclose(x.uv_box([lo-pad,hi+pad],t));
+            let (ax,ay) = (v3(n,3),v3(n,6));
+            let az = cross3(ax,ay);
+            let at = add3(v3(n,0),add3(add3(scale3(ax,e.at[0]),scale3(ay,e.at[1])),scale3(az,e.at[2])));
+            Patch {at,d:[[Iv::ANY;3];2],proved:false}
         }
     }
 }
