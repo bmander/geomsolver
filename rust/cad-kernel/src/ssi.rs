@@ -324,7 +324,7 @@ pub(super) fn meridian(s: &Surface,o: V,z: V,tol: Tol) -> Option<Meridian> {
             Curve::Defined(d) if let Some(t) = d.of::<crate::turned::Turned>() && !t.posed => Some(Meridian::Curve((**c).clone(),t.span,o,z)),
             _ => None,
         },
-        Surface::Affine(..) | Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+        Surface::Affine(..) | Surface::Extrusion(..) | Surface::Defined(..) | Surface::BSpline(..)
             | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
@@ -392,7 +392,8 @@ pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
             && same_curve(&c,&d,tol,&|p| { let q = sub(p,f.o); let h = dot(q,f.z); [norm(sub(q,scale(f.z,h))),h,0.] }),
         // (a blend written as another is, section for section and carry for carry: a face's strip
         // cut from its own surface, a round's on a draft)
-        (Surface::Blend(_,x),Surface::Blend(_,y)) => std::sync::Arc::ptr_eq(&x,&y) || *x == *y || one_screwed_circle(&x,&y,tol),
+        (Surface::Defined(_,x),Surface::Defined(_,y)) if let (Some(x),Some(y)) = (x.shared::<super::blend::Blend>(),y.shared::<super::blend::Blend>()) =>
+            std::sync::Arc::ptr_eq(&x,&y) || *x == *y || one_screwed_circle(&x,&y,tol),
         (Surface::Plane(p),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Plane(p)) => net_in_plane(&n,&p,tol),
         (Surface::BSpline(_,m),Surface::BSpline(_,n)) => one_net(&m,&n,tol) || nets_in_one_plane(&m,&n,tol),
         (Surface::Cylinder(c,r),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Cylinder(c,r)) => {
@@ -592,7 +593,7 @@ fn net_on_quadric(n: &super::nurbs::Net,f: &dyn Fn(V) -> f64,r: f64,tol: Tol) ->
 /// in a circle, exact, where a trace of the sheet's own ended past the band's rails nowhere they
 /// cross). `None` for any other surface.
 fn sheet_cylinder(s: &Surface,tol: Tol) -> Option<Surface> {
-    let Surface::Blend(_,b) = s else { return None };
+    let b = s.defined::<super::blend::Blend>()?;
     let l = b.screwed_line()?;
     let out = sub(l.p0,l.centre);
     let r = norm(cross(out,l.axis));
@@ -735,8 +736,10 @@ pub enum Recognised {
 /// `query::curve_surface`. A sheet whose two edges differ (a loft), a carry about another line, a
 /// section touching the cylinder or a reading refused: `None`, and the meeting is traced.
 fn carried_round(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
-    let ((Surface::Cylinder(cy,r),Surface::Blend(_,sheet)) | (Surface::Blend(_,sheet),Surface::Cylinder(cy,r))) = (a,b) else { return None };
-    let (cy,r) = (*cy,*r);
+    let (cy,r,sheet) = match (a,b) {
+        (Surface::Cylinder(cy,r),s) | (s,Surface::Cylinder(cy,r)) => (*cy,*r,s.defined_shared::<super::blend::Blend>()?),
+        _ => return None,
+    };
     if sheet.a != sheet.b || sheet.ta != sheet.tb { return None }
     let z = unit(cy.z);
     let along = |d: V| norm(d) > 0. && norm(cross(unit(d),z)) <= part::PARALLEL;
@@ -749,7 +752,7 @@ fn carried_round(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     if t0 == t1 { return None }
     let crate::query::Meets::At(roots) = crate::query::curve_surface(&sheet.a,[t0.min(t1),t0.max(t1)],&Surface::Cylinder(cy,r),tol.length()) else { return None };
     if roots.iter().any(|&(_,touch)| touch) { return None }
-    Some(roots.into_iter().map(|(t,_)| Curve::Iso(sheet.clone(),((t-t0)/(t1-t0)).clamp(0.,1.))).collect())
+    Some(roots.into_iter().map(|(t,_)| crate::blend::Iso::curve(sheet.clone(),((t-t0)/(t1-t0)).clamp(0.,1.))).collect())
 }
 
 /// **`f` with the recognitions `forms` bypassed** (#810): `intersect` leaves those pairs to be traced
@@ -922,8 +925,8 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
         (ref s,Surface::Extrusion(_,c)) if !matches!(s,Surface::Extrusion(..)) && let Some(h) = c.defined::<crate::slid::Slid>()
             && let Some(curves) = slid_meeting(h,s,tol) => Ssi::Curves(curves),
         // a flat face's wall, its rulings chords, cut by a plane in closed form (`wall_plane`)
-        (Surface::Plane(pl),Surface::Family(_,w)) | (Surface::Family(_,w),Surface::Plane(pl))
-            if let Some(curves) = wall_plane(&w,pl.z,dot(pl.z,pl.o),tol) => Ssi::Curves(curves),
+        (Surface::Plane(pl),Surface::Defined(_,w)) | (Surface::Defined(_,w),Surface::Plane(pl))
+            if let Some(w) = w.of::<super::family::Sheet>() && let Some(curves) = wall_plane(w,pl.z,dot(pl.z,pl.o),tol) => Ssi::Curves(curves),
         (Surface::Plane(pl),Surface::BSpline(_,net)) | (Surface::BSpline(_,net),Surface::Plane(pl)) => {
             // a sheet one linear span across, its second row its first moved by one step `d` (a
             // curve swept along a line, as a generating sweep's sheet is), and a plane the step
@@ -981,14 +984,14 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
             match plane_quadric(&pl,&rf,&c,tol) { Some(curves) => Ssi::Curves(curves),None => Ssi::Traced },
         // a ruled sheet one of whose rails lies in a plane: that rail, and the rulings where the
         // other crosses it
-        (Surface::Plane(pl),Surface::Blend(_,bl)) | (Surface::Blend(_,bl),Surface::Plane(pl))
-            if let Some(curves) = recognised(Recognised::RailInPlane,|| rail_in_plane(&pl,&bl,tol)) => Ssi::Curves(curves),
+        (Surface::Plane(pl),Surface::Defined(_,bl)) | (Surface::Defined(_,bl),Surface::Plane(pl))
+            if let Some(bl) = bl.of::<super::blend::Blend>() && let Some(curves) = recognised(Recognised::RailInPlane,|| rail_in_plane(&pl,bl,tol)) => Ssi::Curves(curves),
         // a draft cut square to its pull: its section there, the curve's exact parallel
-        (Surface::Plane(pl),Surface::Blend(_,bl)) | (Surface::Blend(_,bl),Surface::Plane(pl))
-            if let Some(section) = crate::parallel::Draft::of(&bl).and_then(|d| d.cut(pl.o,pl.z,tol.length())) => Ssi::Curves(vec![section]),
+        (Surface::Plane(pl),Surface::Defined(_,bl)) | (Surface::Defined(_,bl),Surface::Plane(pl))
+            if let Some(bl) = bl.of::<super::blend::Blend>() && let Some(section) = crate::parallel::Draft::of(bl).and_then(|d| d.cut(pl.o,pl.z,tol.length())) => Ssi::Curves(vec![section]),
         // (a section the closed forms do not read, carried round a cylinder about its axis: its
         // paths)
-        (Surface::Blend(..),_) | (_,Surface::Blend(..)) => match screwed_meeting(a,b,tol).or_else(|| carried_round(a,b,tol)) {
+        _ if a.defined::<super::blend::Blend>().is_some() || b.defined::<super::blend::Blend>().is_some() => match screwed_meeting(a,b,tol).or_else(|| carried_round(a,b,tol)) {
             Some(curves) => Ssi::Curves(curves),
             None => Ssi::Traced,
         },
@@ -1005,7 +1008,7 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
 /// the vertices it runs between, and the plane's pieces did not close (brep-bench's
 /// offset/slant-cut-cylinder-grown-by-four: the slant top against its side's sweep).  `None` where
 /// neither rail lies in the plane, or both do (the sheet is the plane's, or meets it so).
-fn rail_in_plane(pl: &Frame,bl: &super::geom::Blend,tol: Tol) -> Option<Vec<Curve>> {
+fn rail_in_plane(pl: &Frame,bl: &super::blend::Blend,tol: Tol) -> Option<Vec<Curve>> {
     let Carry::Line {delta} = bl.carry else { return None };
     let n = unit(pl.z);
     let h = dot(n,pl.o);
@@ -1698,7 +1701,7 @@ fn parallel_touch(a: &Surface,b: &Surface,tol: Tol) -> Option<Curve> {
 
 /// Whether two lines' sheets are screwed by one screw: their axes along one another and through
 /// one another within `tol`, and the same pitch.
-fn one_screw(l: &super::geom::ScrewedLine,m: &super::geom::ScrewedLine,tol: Tol) -> bool {
+fn one_screw(l: &super::blend::ScrewedLine,m: &super::blend::ScrewedLine,tol: Tol) -> bool {
     let off = sub(m.centre,l.centre);
     norm(cross(l.axis,m.axis)) <= part::PARALLEL && norm(sub(off,scale(l.axis,dot(off,l.axis)))) <= tol.length()
         && (l.pitch()-m.pitch()).abs() <= part::ROUNDED*l.pitch().abs().max(m.pitch().abs())
@@ -1708,7 +1711,7 @@ fn one_screw(l: &super::geom::ScrewedLine,m: &super::geom::ScrewedLine,tol: Tol)
 /// second's carried to its height, both square to the axis — `Some(None)` where the two lines run
 /// parallel there and apart, so the sheets meet nowhere. `None` where they are not two such sheets,
 /// or are one.
-pub(crate) fn helix_between(on: &super::geom::Blend,by: &super::geom::Blend,tol: Tol) -> Option<Option<f64>> {
+pub(crate) fn helix_between(on: &super::blend::Blend,by: &super::blend::Blend,tol: Tol) -> Option<Option<f64>> {
     let (l,m) = (by.screwed_line()?,on.screwed_line()?);
     if !one_screw(&l,&m,tol) || !l.level() || !m.level() { return None }
     // `by`'s line screwed to `on`'s height, and where the two meet in that level
@@ -1731,10 +1734,10 @@ pub(crate) fn helix_between(on: &super::geom::Blend,by: &super::geom::Blend,tol:
 /// `p(u) = screw_θ(q(w))` — three equations in `(u, w, θ)`, `θ` over the turns the two sheets' spans
 /// differ by, isolated by the Krawczyk operator over the system's own Jacobian enclosed in intervals
 /// (`util::isolate::solve`, #777 M1, #814). Each root's
-/// meeting is the helix of `p(u)`, `on`'s rail there (`Curve::Iso`), exact where a trace would fit it
+/// meeting is the helix of `p(u)`, `on`'s rail there (`blend::Iso`), exact where a trace would fit it
 /// — and a fit's end, leaning a few degrees off, once ordered the curves leaving a corner wrongly.
 /// `None` for sheets of different screws, or where the search gives up.
-fn screwed_lines_meeting(on: &std::sync::Arc<super::geom::Blend>,by: &super::geom::Blend,tol: Tol) -> Option<Vec<Curve>> {
+fn screwed_lines_meeting(on: &std::sync::Arc<super::blend::Blend>,by: &super::blend::Blend,tol: Tol) -> Option<Vec<Curve>> {
     let (m,l) = (on.screwed_line()?,by.screwed_line()?);
     if !one_screw(&l,&m,tol) { return None }
     let (c,k) = (l.centre,l.axis);
@@ -1770,7 +1773,7 @@ fn screwed_lines_meeting(on: &std::sync::Arc<super::geom::Blend>,by: &super::geo
     let mut us: Vec<f64> = found.into_iter().map(|r| r.at[0].clamp(0.,1.)).collect();
     us.sort_by(f64::total_cmp);
     us.dedup_by(|y,x| (*y-*x).abs()*norm(m.run) <= tol.length());
-    Some(us.into_iter().map(|u| Curve::Iso(on.clone(),u)).collect())
+    Some(us.into_iter().map(|u| crate::blend::Iso::curve(on.clone(),u)).collect())
 }
 
 /// `|w₀ + m u − (c₀ cos s(u) + (k × c₀) sin s(u))|² − r²`, `s(u) = s₀ + s₁ u` (`screwed_line_circle`),
@@ -1794,9 +1797,9 @@ impl crate::util::isolate::Formula for LineRound {
 /// `c₀` the circle's centre's, `s(u)` the turn its climb to the circle's height takes, linear in
 /// `u` — and where the helix of `p(u)` over the line's sheet reaches heights the circle's sheet
 /// holds. Written once over `Num` and isolated by its enclosures (`util::isolate`, #814), each root's meeting the
-/// line's sheet's rail there (`Curve::Iso`). `None` where the two are not such sheets of one screw,
+/// line's sheet's rail there (`blend::Iso`). `None` where the two are not such sheets of one screw,
 /// or where the search gives up.
-fn screwed_line_circle(on: &std::sync::Arc<super::geom::Blend>,by: &super::geom::Blend,tol: Tol) -> Option<Vec<Curve>> {
+fn screwed_line_circle(on: &std::sync::Arc<super::blend::Blend>,by: &super::blend::Blend,tol: Tol) -> Option<Vec<Curve>> {
     let (l,c) = (on.screwed_line()?,by.level_circle()?);
     let k = c.axis;
     let perp = |x: V| sub(x,scale(k,dot(x,k)));
@@ -1820,22 +1823,26 @@ fn screwed_line_circle(on: &std::sync::Arc<super::geom::Blend>,by: &super::geom:
     Some(roots.into_iter().map(|r| r.at).filter(|&u| {
         let (a,b) = (v_at(u,0.),v_at(u,1.));
         a.min(b) <= 1.+slack && a.max(b) >= -slack
-    }).map(|u| Curve::Iso(on.clone(),u)).collect())
+    }).map(|u| crate::blend::Iso::curve(on.clone(),u)).collect())
 }
 
 /// **Where a sheet a line screws into meets a surface it shares the screw's axis with**, in closed
 /// form (`Blend::screwed_line`): the screw keeps the cylinder about its axis and the other sheet of
 /// one screw, so they meet where the line does, carried — helices, each the sheet's rail at the
-/// line's point there (`Curve::Iso`). A coaxial cylinder of radius `r` meets the line where
+/// line's point there (`blend::Iso`). A coaxial cylinder of radius `r` meets the line where
 /// `|ρ(u)| = r`, two points, or one where the line passes the axis at `r` within `tol` (the sheet
 /// tangent to the cylinder along that point's helix, judged by the gap); another sheet of the same
 /// pitch, at the point where its level line meets this one's line carried to its height
 /// (`helix_between`). A plane square to the axis meets a level line's sheet in one ruling, the line
 /// carried to its height, where that lies on the sheet; any other plane in its cut
-/// (`Curve::SheetCut`) and the rulings it holds. Anything else: `None`, traced.
+/// (`blend::SheetCut`) and the rulings it holds. Anything else: `None`, traced.
 fn screwed_meeting(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
-    let (blend,other) = match (a,b) { (Surface::Blend(_,x),o) | (o,Surface::Blend(_,x)) => (x,o),_ => return None };
-    let sheet = if matches!(a,Surface::Blend(..)) { a } else { b };
+    let (blend,other,sheet) = match (a.defined_shared::<super::blend::Blend>(),b.defined_shared::<super::blend::Blend>()) {
+        (Some(x),_) => (x,b,a),
+        (_,Some(x)) => (x,a,b),
+        _ => return None,
+    };
+    let blend = &blend;
     if let Some(curves) = screwed_circle_meeting(sheet,blend,other,tol) { return Some(curves) }
     if let Surface::Sphere(sp,r) = other { if let Some(circle) = pipe_end(blend,sp.o,r.abs(),tol) {
         return Some(vec![circle]) } }
@@ -1843,7 +1850,8 @@ fn screwed_meeting(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     if let Surface::Plane(pl) = other {
         if let Some(curves) = screwed_circle_level(sheet,blend,pl,tol).or_else(|| pipe_plane(sheet,blend,pl,tol)) { return Some(curves) }
     }
-    if let Surface::Blend(_,ob) = other {
+    if let Some(ob) = other.defined_shared::<super::blend::Blend>() {
+        let ob = &ob;
         if let Some(curves) = pipes_meeting(blend,ob,tol).or_else(|| screwed_line_circle(blend,ob,tol)).or_else(|| screwed_line_circle(ob,blend,tol)) {
             return Some(curves)
         }
@@ -1851,7 +1859,7 @@ fn screwed_meeting(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     let line = blend.screwed_line()?;
     let (o,z,a0,run) = (line.centre,line.axis,line.p0,line.run);
     let perp = |x: V| sub(x,scale(z,dot(x,z)));
-    let iso = |u: f64| Curve::Iso(blend.clone(),u);
+    let iso = |u: f64| crate::blend::Iso::curve(blend.clone(),u);
     let ruling = |v: f64| Curve::Line {p:blend.carry.at(a0,v),d:unit(blend.carry.dir(run,v))};
     match other {
         Surface::Cylinder(c,r) if norm(cross(c.z,z)) <= part::PARALLEL && norm(perp(sub(c.o,o))) <= tol.length() => {
@@ -1896,13 +1904,13 @@ fn screwed_meeting(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
             }
             held.sort_by(f64::total_cmp);
             let mut out: Vec<Curve> = held.iter().map(|&v| ruling(v)).collect();
-            out.push(Curve::SheetCut(std::sync::Arc::new(super::geom::SheetCut::new(blend.clone(),n,h,held)?)));
+            out.push(super::blend::SheetCut::new(blend.clone(),n,h,held)?.curve());
             Some(out)
         }
         Surface::Cone(..) => screwed_line_cone(sheet,blend,&line,other,tol),
-        Surface::Blend(_,ob) => match helix_between(ob,blend,tol) {
-            Some(h) => Some(h.map(|u| Curve::Iso(ob.clone(),u)).into_iter().collect()),
-            None => screwed_lines_meeting(ob,blend,tol),
+        Surface::Defined(_,ref d) if let Some(ob) = d.shared::<super::blend::Blend>() => match helix_between(&ob,blend,tol) {
+            Some(h) => Some(h.map(|u| crate::blend::Iso::curve(ob.clone(),u)).into_iter().collect()),
+            None => screwed_lines_meeting(&ob,blend,tol),
         },
         _ => None,
     }
@@ -2023,7 +2031,7 @@ fn wall_plane(w: &super::family::Sheet,n: V,h: f64,tol: Tol) -> Option<Vec<Curve
 /// their second where it touches (read a hair off it, where the coefficients' rounding is still
 /// below what they have grown to). Its points are written in closed form and handed over as traced
 /// meetings (`Traced`), so no near touch is traced.
-fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,line: &super::geom::ScrewedLine,other: &Surface,tol: Tol)
+fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>,line: &super::blend::ScrewedLine,other: &Surface,tol: Tol)
     -> Option<Vec<Curve>> {
     use super::geom::Traced;
     let Surface::Cone(f,r0,al) = *other else { return None };
@@ -2090,7 +2098,7 @@ fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,
 /// **A level circle screwed**, read off a blend (`Blend::level_circle`): the screw's centre, unit
 /// axis, turn and rise over the blend's `v`, and the circle (its frame, square to the axis, and
 /// radius).
-fn screwed_circle(blend: &super::geom::Blend) -> Option<(V,V,f64,f64,Frame,f64)> {
+fn screwed_circle(blend: &super::blend::Blend) -> Option<(V,V,f64,f64,Frame,f64)> {
     blend.level_circle().map(|c| (c.centre,c.axis,c.angle,c.rise,c.frame,c.r))
 }
 
@@ -2100,7 +2108,7 @@ fn screwed_circle(blend: &super::geom::Blend) -> Option<(V,V,f64,f64,Frame,f64)>
 /// stretch by stretch is one surface over its stretches (#780 L1). One surface only where the two
 /// sheets share some of the screw's turn (`screwed_overlap`); apart, they are two stretches of one
 /// sheet.
-fn one_screwed_circle(a: &super::geom::Blend,b: &super::geom::Blend,tol: Tol) -> bool {
+fn one_screwed_circle(a: &super::blend::Blend,b: &super::blend::Blend,tol: Tol) -> bool {
     screwed_overlap(a,b,tol).is_some_and(|o| o.shared > 0.)
 }
 
@@ -2122,11 +2130,11 @@ struct Overlap {
 /// axes along one line either way (a screw about `−k` turning the other way), the same pitch and
 /// radius, and the second's circle carried by the turn `T` that lifts its centre to the first's
 /// height the first's circle. `None` where they are not.
-fn screwed_overlap(a: &super::geom::Blend,b: &super::geom::Blend,tol: Tol) -> Option<Overlap> {
+fn screwed_overlap(a: &super::blend::Blend,b: &super::blend::Blend,tol: Tol) -> Option<Overlap> {
     use super::geom::Carry;
     // each one's screw a radian at a time (its centre, unit axis and pitch), its turn about that
     // axis, and its circle's frame and radius
-    let read = |x: &super::geom::Blend| -> Option<(V,V,f64,f64,Frame,f64)> {
+    let read = |x: &super::blend::Blend| -> Option<(V,V,f64,f64,Frame,f64)> {
         if let Some(c) = x.level_circle() { return (c.angle != 0.).then(|| (c.centre,c.axis,c.rise/c.angle,c.angle,c.frame,c.r)) }
         let p = x.pipe()?;
         let (Carry::Screw {center,axis:k,advance:pitch,..},Carry::Screw {axis,angle,..}) = (p.radian()?,x.carry) else { return None };
@@ -2154,7 +2162,7 @@ fn screwed_overlap(a: &super::geom::Blend,b: &super::geom::Blend,tol: Tol) -> Op
 /// trigonometric polynomial of degree two, four roots at most — isolated by its enclosures, written
 /// once over `Num` (`util::isolate`, #814), a touch where it only reaches nought (the circle tangent to the
 /// cylinder) placed where its derivative changes sign. `None` for any other sheet or cylinder.
-pub(crate) fn screwed_circle_round(blend: &std::sync::Arc<super::geom::Blend>,cy: &Frame,big: f64,tol: Tol) -> Option<Vec<Curve>> {
+pub(crate) fn screwed_circle_round(blend: &std::sync::Arc<super::blend::Blend>,cy: &Frame,big: f64,tol: Tol) -> Option<Vec<Curve>> {
     let super::geom::Carry::Screw {center,axis,..} = blend.carry else { return None };
     let k = unit(axis);
     if norm(cross(unit(cy.z),k)) > part::PARALLEL { return None }
@@ -2198,7 +2206,7 @@ pub(crate) fn screwed_circle_round(blend: &std::sync::Arc<super::geom::Blend>,cy
     }).collect();
     // the circle closes: a root at its end is the one at its start
     if roots.len() > 1 && (roots[roots.len()-1]-tau-roots[0]).abs()*r <= tol.length() { roots.pop(); }
-    Some(roots.into_iter().map(|th| Curve::Iso(blend.clone(),u_of(th))).collect())
+    Some(roots.into_iter().map(|th| crate::blend::Iso::curve(blend.clone(),u_of(th))).collect())
 }
 
 /// **The sheet any circle screws into meets a plane square to the screw's axis**, in closed form
@@ -2207,7 +2215,7 @@ pub(crate) fn screwed_circle_round(blend: &std::sync::Arc<super::geom::Blend>,cy
 /// and the meeting is `S(u, v(u))` over the runs of `u` where that `v` is on the sheet — written in
 /// closed form at points dense where the run ends and wherever the point turns, and handed over as a
 /// traced meeting. `None` for any other sheet or plane.
-fn screwed_circle_level(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,pl: &Frame,tol: Tol) -> Option<Vec<Curve>> {
+fn screwed_circle_level(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>,pl: &Frame,tol: Tol) -> Option<Vec<Curve>> {
     let super::geom::Carry::Screw {center,axis,advance,..} = blend.carry else { return None };
     let k = unit(axis);
     if norm(cross(unit(pl.z),k)) > part::PARALLEL || blend.level_circle().is_some() { return None }
@@ -2271,11 +2279,11 @@ fn screwed_circle_level(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blen
 /// nowhere): where they abut, at the circle they share; and wherever the pipe comes back onto
 /// itself between them, along the helices of the start circle's points the screw carries another
 /// of its points onto, a turn and more on (`Pipe::returns`), each `on`'s rail there
-/// (`Curve::Iso`) — the turns between the two stretches' held clear of the half turn about nought,
+/// (`blend::Iso`) — the turns between the two stretches' held clear of the half turn about nought,
 /// where only the pipe's own points stand (the circle clear of the axis, `Pipe::spread`). `None`
 /// for any other two sheets, two stretches sharing some of the screw's turn (one surface), or where
 /// the search gave up.
-fn pipes_meeting(on: &std::sync::Arc<super::geom::Blend>,by: &super::geom::Blend,tol: Tol) -> Option<Vec<Curve>> {
+fn pipes_meeting(on: &std::sync::Arc<super::blend::Blend>,by: &super::blend::Blend,tol: Tol) -> Option<Vec<Curve>> {
     let p = on.pipe()?;
     by.pipe()?;
     let Overlap {shared,mine,theirs} = screwed_overlap(on,by,tol)?;
@@ -2299,7 +2307,7 @@ fn pipes_meeting(on: &std::sync::Arc<super::geom::Blend>,by: &super::geom::Blend
             if !feet.iter().any(|&f| { let d = (f-th1).rem_euclid(tau); d.min(tau-d)*p.r <= tol.length() }) { feet.push(th1) }
         }
     }
-    out.extend(feet.into_iter().map(|th| Curve::Iso(on.clone(),on.u_of_angle(th))));
+    out.extend(feet.into_iter().map(|th| crate::blend::Iso::curve(on.clone(),on.u_of_angle(th))));
     Some(out)
 }
 
@@ -2311,7 +2319,7 @@ fn pipes_meeting(on: &std::sync::Arc<super::geom::Blend>,by: &super::geom::Blend
 /// turns with the screw at a fixed lean to its axis, so it is the plane's at most once a turn: where
 /// its normal, turned on, is the plane's (either way) and its centre on the plane. `None` for any
 /// other sheet, or a plane holding none of the pipe's circles.
-fn pipe_plane(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,pl: &Frame,tol: Tol) -> Option<Vec<Curve>> {
+fn pipe_plane(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>,pl: &Frame,tol: Tol) -> Option<Vec<Curve>> {
     use super::geom::Carry;
     let pipe = blend.pipe()?;
     let Carry::Screw {axis,angle,..} = blend.carry else { return None };
@@ -2353,7 +2361,7 @@ fn pipe_plane(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,pl: &Fr
 /// where `r n·x_v cos θ + r n·y_v sin θ = h − n·c_v` (`circle_branches`), run into the `coincide`
 /// heights, where the circle lies in the plane, at their limit. A level circle's sheet against any
 /// plane, a ball's pipe against one holding one of its circles.
-fn plane_branches(sheet: &Surface,blend: &super::geom::Blend,f: &Frame,r: f64,pl: &Frame,coincide: &[f64]) -> Vec<Curve> {
+fn plane_branches(sheet: &Surface,blend: &super::blend::Blend,f: &Frame,r: f64,pl: &Frame,coincide: &[f64]) -> Vec<Curve> {
     let (n,carry) = (unit(pl.z),&blend.carry);
     let h = dot(n,pl.o);
     let circle_at = |v: f64| (carry.at(f.o,v),carry.dir(f.x,v),carry.dir(f.y,v));
@@ -2367,7 +2375,7 @@ fn plane_branches(sheet: &Surface,blend: &super::geom::Blend,f: &Frame,r: f64,pl
 /// carries into the helical pipe about its centre's path; the ball at either end pose touches the
 /// pipe round the circle there). The blend of a circle and itself carried by a screw, and a ball of
 /// its radius about the circle's centre carried to the blend's start or end: that circle, or none.
-fn pipe_end(blend: &super::geom::Blend,centre: V,r: f64,tol: Tol) -> Option<Curve> {
+fn pipe_end(blend: &super::blend::Blend,centre: V,r: f64,tol: Tol) -> Option<Curve> {
     let super::geom::Carry::Screw {..} = blend.carry else { return None };
     let (Curve::Circle(f,rad),Curve::Circle(..)) = (&blend.a,&blend.b) else { return None };
     if (rad.abs()-r).abs() > tol.length() { return None }
@@ -2384,7 +2392,7 @@ fn pipe_end(blend: &super::geom::Blend,centre: V,r: f64,tol: Tol) -> Option<Curv
 /// each `v` the circle is level, so it meets
 /// - a plane square to the axis only at the `v` that lifts it there, whole: that circle;
 /// - a cylinder about the screw's axis where its points stand at the cylinder's radius, the same at
-///   every `v` (the screw keeps the distance): `A cos θ + B sin θ = C`, helices (`Curve::Iso`), one
+///   every `v` (the screw keeps the distance): `A cos θ + B sin θ = C`, helices (`blend::Iso`), one
 ///   where the circle touches it;
 /// - a cylinder about another line along the axis (the tool's own side at an end pose), or a cone
 ///   about any line along it (a frustum's side, its radius `R(v)` the cone's at the height the
@@ -2396,7 +2404,7 @@ fn pipe_end(blend: &super::geom::Blend,centre: V,r: f64,tol: Tol) -> Option<Curv
 ///   centre's way there. Its points are written in closed form and handed over as a traced meeting
 ///   (`Traced`, its chords pulled onto both), so no near touch is traced.
 /// `None` for any other blend or surface: traced.
-fn screwed_circle_meeting(sheet: &Surface,blend: &std::sync::Arc<super::geom::Blend>,other: &Surface,tol: Tol) -> Option<Vec<Curve>> {
+fn screwed_circle_meeting(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>,other: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     use super::geom::{Carry,Traced};
     let (center,k,angle,rise,f,r) = screwed_circle(blend)?;
     let perp = |x: V| sub(x,scale(k,dot(x,k)));
@@ -2405,7 +2413,8 @@ fn screwed_circle_meeting(sheet: &Surface,blend: &std::sync::Arc<super::geom::Bl
     // the blend's `u` of the circle's angle `θ`
     let u_of = |th: f64| blend.u_of_angle(th);
     match *other {
-        Surface::Blend(_,ref other_blend) => {
+        Surface::Defined(_,ref d) if let Some(other_blend) = d.shared::<super::blend::Blend>() => {
+            let other_blend = &other_blend;
             // another circle the same screw carries: where this circle's points lie on it, the other's
             // circle screwed to this one's height, each such point's helix
             // (two stretches of one circle's sheet standing apart along the screw meet nowhere)
@@ -2425,10 +2434,10 @@ fn screwed_circle_meeting(sheet: &Surface,blend: &std::sync::Arc<super::geom::Bl
             if rho <= tol.length()*r { return None }
             let ratio = c/rho;
             let phi = b.datan2(a);
-            if (ratio.abs()-1.).abs()*r <= tol.length() { return Some(vec![Curve::Iso(blend.clone(),u_of(phi+if ratio < 0. { std::f64::consts::PI } else { 0. }))]) }
+            if (ratio.abs()-1.).abs()*r <= tol.length() { return Some(vec![crate::blend::Iso::curve(blend.clone(),u_of(phi+if ratio < 0. { std::f64::consts::PI } else { 0. }))]) }
             if ratio.abs() > 1. { return Some(vec![]) }
             let w = ratio.dacos();
-            Some([phi+w,phi-w].iter().map(|&th| Curve::Iso(blend.clone(),u_of(th))).collect())
+            Some([phi+w,phi-w].iter().map(|&th| crate::blend::Iso::curve(blend.clone(),u_of(th))).collect())
         }
         Surface::Plane(p) if norm(cross(p.z,k)) <= part::PARALLEL => {
             if rise == 0. { return Some(vec![]) }
@@ -2462,10 +2471,10 @@ fn screwed_circle_meeting(sheet: &Surface,blend: &std::sync::Arc<super::geom::Bl
                 if rho <= part::NOUGHT { return Some(vec![]) }
                 let ratio = c/rho;
                 let phi = b.datan2(a);
-                if (ratio.abs()-1.).abs()*r <= tol.length() { return Some(vec![Curve::Iso(blend.clone(),u_of(phi+if ratio < 0. { std::f64::consts::PI } else { 0. }))]) }
+                if (ratio.abs()-1.).abs()*r <= tol.length() { return Some(vec![crate::blend::Iso::curve(blend.clone(),u_of(phi+if ratio < 0. { std::f64::consts::PI } else { 0. }))]) }
                 if ratio.abs() > 1. { return Some(vec![]) }
                 let w = ratio.dacos();
-                return Some([phi+w,phi-w].iter().map(|&th| Curve::Iso(blend.clone(),u_of(th))).collect())
+                return Some([phi+w,phi-w].iter().map(|&th| crate::blend::Iso::curve(blend.clone(),u_of(th))).collect())
             }
             // another line along the axis: where the circle is the surface's own section, whole
             let mut out = Vec::new();
@@ -3471,7 +3480,7 @@ fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Cu
 /// section carried (`Blend`) has the bounds but no such distance: it is `searched_over` alone.
 pub(crate) fn searchable(s: &Surface) -> bool {
     match s {
-        Surface::Blend(..) => false,
+        Surface::Defined(_,d) if d.of::<super::blend::Blend>().is_some() => false,
         Surface::Affine(m) => searchable(&m.of),
         _ => searched_over(s),
     }
@@ -3510,8 +3519,8 @@ pub fn derivative_bounds(s: &Surface,[v0,v1]: [f64;2]) -> Option<[f64;5]> {
             let q = (big+r*lo).abs().max((big+r*hi).abs());
             Some([q,r.abs(),q,r.abs(),r.abs()])
         }
-        Surface::Blend(_,ref b) => blend_bounds(b,[v0,v1]),
-        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Family(..)
+        Surface::Defined(_,ref d) => d.of::<super::blend::Blend>().and_then(|b| blend_bounds(b,[v0,v1])),
+        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..)
             | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
@@ -3550,7 +3559,7 @@ fn section_bounds(c: &Curve,[t0,t1]: [f64;2]) -> Option<([f64;2],V,f64)> {
 /// bounds in closed form (`section_bounds`). What does not hang on the strip is read once
 /// (`BlendBounds::of`), and the strip's own bounds from it (`over`): a search asks them of every
 /// cell.
-fn blend_bounds(b: &super::geom::Blend,v: [f64;2]) -> Option<[f64;5]> { BlendBounds::of(b).map(|k| k.over(v)) }
+fn blend_bounds(b: &super::blend::Blend,v: [f64;2]) -> Option<[f64;5]> { BlendBounds::of(b).map(|k| k.over(v)) }
 
 /// What `blend_bounds` reads of a carried section before the strip: each section's rate and second
 /// rate, scaled to the patch's `u` (`|A′||Δa|`, `|A″|Δa²`), the ball holding it, `|B − A|`'s bound
@@ -3558,7 +3567,7 @@ fn blend_bounds(b: &super::geom::Blend,v: [f64;2]) -> Option<[f64;5]> { BlendBou
 struct BlendBounds { rate: [f64;2],second: [f64;2],balls: [(V,f64);2],apart: f64,cross: f64,carry: Carry }
 
 impl BlendBounds {
-    fn of(b: &super::geom::Blend) -> Option<BlendBounds> {
+    fn of(b: &super::blend::Blend) -> Option<BlendBounds> {
         let ([sa,ka],oa,ra) = section_bounds(&b.a,b.ta)?;
         let ([sb,kb],ob,rb) = section_bounds(&b.b,b.tb)?;
         let (da,db) = ((b.ta[1]-b.ta[0]).abs(),(b.tb[1]-b.tb[0]).abs());
@@ -3652,7 +3661,7 @@ pub fn disc_reach(s: &Surface,p: V,r: f64) -> Option<f64> {
             if !(lo > 0.) { return None }
             disc_reach(&m.of,m.back.point(p),r/lo).map(|q| q*hi)
         }
-        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Defined(..) | Surface::BSpline(..)
             | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
@@ -3732,7 +3741,7 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
     };
     let probe = super::geom::Traced::new(a.clone(),b.clone(),vec![],false);
     // (a carried section's bounds read once, each cell's strip from them)
-    let carried = match a { Surface::Blend(_,b) => BlendBounds::of(b),_ => None };
+    let carried = a.defined::<super::blend::Blend>().and_then(BlendBounds::of);
     let mut cells = vec![domain];
     let mut asked = 0;
     while let Some([[u0,u1],[v0,v1]]) = cells.pop() {

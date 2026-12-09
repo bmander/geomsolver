@@ -417,7 +417,7 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     for (k,c) in candidates.iter().enumerate() {
         let located = cad_kernel::query::Located::new(c,tol);
         for (f,face) in c.faces().iter().enumerate() {
-            let cad_kernel::geom::Surface::Family(..) = &face.surface else { continue };
+            if face.surface.defined::<cad_kernel::family::Sheet>().is_none() { continue }
             let [lo,hi] = located.parameter_box(f);
             let at = |i: usize,j: usize| [lo[0]+(hi[0]-lo[0])*(0.05+0.9*i as f64/8.),lo[1]+(hi[1]-lo[1])*(0.05+0.9*j as f64/8.)];
             let normal = |uv: [f64;2]| { let (_,su,sv) = face.surface.d1(uv); cross(su,sv) };
@@ -1310,7 +1310,7 @@ fn a_face_the_shell_about_the_fixed_point_never_holds_bears_no_wall() {
     for (k,c) in walls.iter().enumerate() {
         let located = cad_kernel::query::Located::new(c,tol);
         for (f,face) in c.faces().iter().enumerate() {
-            let cad_kernel::geom::Surface::Family(..) = &face.surface else { panic!("candidate {k}'s face {f} is a {}",face.surface.kind()) };
+            if face.surface.defined::<cad_kernel::family::Sheet>().is_none() { panic!("candidate {k}'s face {f} is a {}",face.surface.kind()) };
             let [lo,hi] = located.parameter_box(f);
             for i in 0..=4 { for j in 0..=4 {
                 let (p,su,_) = face.surface.d1([lo[0]+(hi[0]-lo[0])*i as f64/4.,lo[1]+(hi[1]-lo[1])*j as f64/4.]);

@@ -32,7 +32,7 @@ pub enum Stage {
     Ray = 2,
     /// Chords an outline is cut in (`query::Outline`).
     Outline = 3,
-    /// A swept sheet's inverse map (`geom::Blend::inverse`).
+    /// A swept sheet's inverse map (`blend::Blend::inverse`).
     Inverse = 4,
     /// Stretches of the roll a membership test reads (`swept::member`).
     Membership = 5,

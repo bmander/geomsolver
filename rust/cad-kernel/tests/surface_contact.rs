@@ -7,7 +7,8 @@
 //! roots to being in contact and to the numerical reading of the same ring, and the degenerate
 //! contacts the walk is built round (#684 X, AF, O) to the root kind that names them. Sampled.
 use cad_kernel::contact::{Form,RingRoots,RulingRoot};
-use cad_kernel::geom::{Blend,Carry,Curve,Frame,Surface};
+use cad_kernel::geom::{Carry,Curve,Frame,Surface};
+use cad_kernel::blend::Blend;
 use cad_kernel::trajectory::Twist;
 use cad_kernel::util::rng::Rng;
 use cad_kernel::util::space::{cross,dot,unit};
@@ -167,7 +168,7 @@ fn a_free_form_face_is_read_numerically() {
     let f = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
     // a ruled blend between two circles of unequal radius, carried up a screw: no closed form
     let blend = Blend::of(Curve::Circle(f,5.),[0.,TAU],Curve::Circle(Frame {o:[1.,0.,0.],..f},3.),[0.,TAU],Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:0.6,advance:8.},true);
-    let s = Surface::Blend(f,Arc::new(blend));
+    let s = Surface::Defined(f,cad_kernel::geom::DefinedSurface::new(blend));
     assert_eq!(s.contact_form(),Form::Numeric);
     let w = Twist {omega:[0.2,0.,0.1],v0:[0.,1.,0.5]};
     assert!(s.ring_contact(0.5,&w).is_none() && s.ruling_contact(0.5,&w).is_none() && s.plane_contact(&w).is_none());

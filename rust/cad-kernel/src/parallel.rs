@@ -6,7 +6,7 @@
 //! the kernel's own kinds (a parabola's offset is of degree six and has no rational parameter, an
 //! ellipse's on a cone is no conic). A face moved keeps its pcurves and the curve keeps its
 //! parameter: `t` here is `t` on the curve it was carried from, and the ruling joining the two at
-//! one `t` is the normal there — what a wall the edge sweeps is ruled along (`geom::Blend`). Its
+//! one `t` is the normal there — what a wall the edge sweeps is ruled along (`blend::Blend`). Its
 //! point is `q + (P − B)` at the foot `(u, v)` of `q`, `P` the offset's point and `B` the base's,
 //! so it stands exactly `d` off `q` along the normal however finely the foot settles; its rate
 //! `q' + (P_u − B_u) u' + (P_v − B_v) v'`, `(u', v')` the curve's rate read in the parameters, the
@@ -19,7 +19,8 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use crate::affine::Affine;
 use crate::enclose::{add3,iv,meet3,normal_at,scale3,sub3,Enclosed,Patch,I3};
-use crate::geom::{curve_domain,Blend,Box3,Carry,Curve,CurveDefinition,Defined,Frame,Rigid,Surface,Uv,V};
+use crate::geom::{curve_domain,Box3,Carry,Curve,CurveDefinition,Defined,Frame,Rigid,Surface,Uv,V};
+use crate::blend::Blend;
 use crate::util::interval::Iv;
 use crate::nurbs::BSpline;
 use std::sync::Arc;
@@ -69,7 +70,7 @@ impl Parallel {
     /// foot round the whole curve — a sheet closed round on itself is not read round by its
     /// parameters (a spline's sheet carries on past its domain by its own polynomials, away from
     /// itself) — so a parameter a turn on is read where it stands on that turn, the same point of
-    /// the curve (`turn`, and the enclosure, `enclose::parallel_enclosed`). None for a foot over
+    /// the curve (`turn`, and the enclosure, `parallel::enclosed`). None for a foot over
     /// a stretch of the curve, read on past its ends along its line.
     pub(crate) fn round(&self) -> Option<(f64,f64)> {
         let (Some(Foot::Line {t:[t0,t1],..}),Some(p)) = (&self.foot,self.of.period()) else { return None };
@@ -90,7 +91,7 @@ impl Parallel {
         (add(q,sub(p,b)),add(dq,add(scale(sub(pu,bu),du),scale(sub(pv,bv),dv))))
     }
     /// `C`, `C'`, `C''`: the last a central difference of the first, exact enough for the curvature
-    /// a sampler reads (`Curve::Iso`'s).
+    /// a sampler reads (`blend::Iso`'s).
     pub(crate) fn d2(&self,t: f64) -> (V,V,V) {
         const H: f64 = 1e-5;
         let (x,d) = self.d1(t);

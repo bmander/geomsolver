@@ -38,7 +38,8 @@ use crate::util::fmath::Det;
 use super::boolean::{combined,combined_known,Known,Op};
 use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
 use super::affine::Affine;
-use super::geom::{flat,tolerance,Blend,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use super::geom::{flat,tolerance,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use super::blend::Blend;
 use super::topo::{nearest_on,reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
 use std::sync::Arc;
 use super::build::family::{family_solid,Spine};
@@ -1397,7 +1398,7 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
             Some(plane) => (Surface::Plane(plane),corners.map(|q| { let l = plane.local(q); [l[0],l[1]] }),|a,b| Pcurve::Inverse {a,b}),
             None => {
                 let blend = Blend::of(a.clone(),e.t,z.clone(),tb,Carry::Line {delta:[0.;3]},closed);
-                (Surface::Blend(Frame::about(p,away),Arc::new(blend)),[[0.,0.],[1.,0.],[0.,1.],[1.,1.]],|a,b| Pcurve::Line {a,b})
+                (Surface::Defined(Frame::about(p,away),crate::geom::DefinedSurface::new(blend)),[[0.,0.],[1.,0.],[0.,1.],[1.,1.]],|a,b| Pcurve::Line {a,b})
             }
         };
         let used = |edge: EdgeId,reversed: bool,i: usize,j: usize| Coedge {edge,reversed,pcurve:pc(uv[i],uv[j])};

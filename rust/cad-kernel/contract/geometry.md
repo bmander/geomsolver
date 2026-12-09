@@ -99,8 +99,29 @@ so a definition a lower layer reads in closed form stays in the geometry layer. 
 the kinds whose pairs have closed forms, and those not yet moved out — is matched exhaustively as
 before. Defined are a point's path under turns and slides (`trochoid::Trochoid`, the features
 layer's), a turned and a slid contact (`turned::Turned`, `slid::Slid`), a face's edge carried along
-its normal (`parallel::Parallel`), and a face family's rail and rim (`family::Rail`,
-`family::Rim`); a curve defined outside the crate is read as every curve is.
+its normal (`parallel::Parallel`), a face family's rail and rim (`family::Rail`, `family::Rim`),
+and a swept section's patch's rail and a plane's cut of a screwed sheet (`blend::Iso`,
+`blend::SheetCut`); a curve defined outside the crate is read as every curve is.
+
+## A surface one feature makes is a definition that feature holds, read through what it answers
+
+**Gate:** `defined_surfaces::a_surface_defined_outside_the_crate_is_read_as_every_surface_is`,
+`defined_surfaces::two_defined_surfaces_are_one_where_their_definitions_are`,
+`layers::no_module_names_a_higher_layer`.
+
+**A surface one feature makes is a definition that feature holds** (#1083), as a curve is:
+`Surface::Defined` holds its frame and a `geom::SurfaceDefinition` in the feature's own module, and
+every reader reads it through what the trait answers. A definition answers its kind, its point and
+two partials, its enclosure over a square, its domain, periods and breaks, its box over the
+parameters a face on it reaches, the length over which it turns, the size its foot is judged by, its
+foot from a hint and cold, and its images under a rigid motion and a reflection (refused in its
+feature's words where it has none). What it may answer defaults to what the surface does not have:
+not ruled, not a sheet, no image of its own kind under an affine map (wrapped, `Surface::Affine`,
+or under a scaling refused), no parallel stood off it. Two are one surface where their definitions
+are of one type and equal by its own `PartialEq`; a definition is read back as its type
+(`Surface::defined`, `Surface::defined_shared`) only by its feature and by the closed forms of a
+pair it is one of, whose module stands no lower. Defined are a swept section's patch
+(`blend::Blend`) and a face family's sheet (`family::Sheet`).
 
 ## The point of a cone or a torus nearest a point is read across its axis
 
@@ -397,7 +418,7 @@ the side (1e-11) along the side's normal at the same parameters, and 30 in, past
 `drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
 
 **A parallel of a curve closed on itself is read on the turn its foot is written over** (#1097;
-`Parallel::round`, `enclose::parallel_enclosed`): a `Curve::Parallel` has its curve's period, and a
+`Parallel::round`, `parallel::enclosed`): a `parallel::Parallel` has its curve's period, and a
 Boolean reads an edge on it a turn or more past the stretch it was made over; its foot along a line
 of the sheet (`Foot::Line`) written over exactly one turn is linear in the parameter, so read a turn
 on it stood a period along the sheet, off its domain, and the point came back wherever the sheet's
@@ -573,8 +594,8 @@ Vandermonde inverses kept), and the edge's numbers at every node — `S(u, s)` t
 rail's).  `u ∈ [0, 1]` (periodic for a lone circle), `s` the running number; `breaks` the pieces'
 joints, so `props` integrates each piece exactly; `bounds` by each number's polynomial range
 (constant term ± the rest), never a sample; `inverse` per piece nearest box first, warm from the
-thread's last foot.  Rails are `Curve::Rail` (the wall at `u = 0`, parameter `s`), rims at the ends
-`Curve::Line`/`Circle` where they are one, else `Curve::Rim`; an edge vanished at an end is a
+thread's last foot.  Rails are `family::Rail` (the wall at `u = 0`, parameter `s`), rims at the ends
+`Curve::Line`/`Circle` where they are one, else `family::Rim`; an edge vanished at an end is a
 degenerate edge, its rails meeting in one vertex, and a section vanished whole has no cap.  **The
 fast path** (`lower`) puts a wall on a plane (a line edge in one plane), a cylinder or cone (a line
 turned about one axis, or coaxial arcs square to their axis, radius constant or affine in the
@@ -610,7 +631,7 @@ one screw (a turn about one axis and a step along it in proportion, a turn alone
 step along a line — read off the section's points at every node and both ends, the turn's axis off
 the station turned farthest, its centre off the one nearest a half turn, each turn unwound from the
 last, every point then held to the motion within `AGREE` of the size and the turn running one way —
-the solid is built **exact throughout**: each rail the corner's path (`Curve::Iso` of the swept
+the solid is built **exact throughout**: each rail the corner's path (`blend::Iso` of the swept
 wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
 first rim sweeps (`swept`: `Surface::Blend` of the rim with itself under the `Carry`), each held as
 above against the solid on its sheets (`general`, edge for edge); where any wall will not lower, the
@@ -620,7 +641,7 @@ face's area missed by 2e-10.  `Blend::inverse` starts warm from the thread's las
 that settles near the point (as a family's wall does: the evaluated solid asks at every triangle's
 corners, and searched afresh the spring meshed 6× slower), else seeds each `u` where the screw turns
 it to face the point (`turned_to`; a grid along `v` alone starts on a coil's next turn), and a rail
-(`Curve::Iso`) is read the same way, the nearest of its samples and of those turns, one seeding for
+(`blend::Iso`) is read the same way, the nearest of its samples and of those turns, one seeding for
 both (`Blend::nearest_v`) (#886: a rail of 5.8 turns rising 6 a turn, its 33 samples 16 apart along
 it at the radius 14.4 of the helix two sheets meet a cylinder in, was read a turn off, so
 `same_edge` never merged that helix's two pieces and the cylinder's pieces did not close;

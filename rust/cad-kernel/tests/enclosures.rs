@@ -6,7 +6,8 @@
 //! (`curve_surface_searched` against `curve_surface`), and both to the roots' own points.
 use cad_kernel::enclose::{Enclosed,Patch};
 use cad_kernel::family::{Run,Sheet,Stations,NODES};
-use cad_kernel::geom::{Blend,Carry,Curve,Frame,SheetCut,Surface,Traced};
+use cad_kernel::geom::{Carry,Curve,Frame,Surface,Traced};
+use cad_kernel::blend::{Blend,SheetCut};
 use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::query::{curve_surface,curve_surface_by,curve_surface_searched,Meets,Reader,Uncertified};
 use cad_kernel::util::interval::Iv;
@@ -76,8 +77,8 @@ fn curves() -> Vec<(&'static str,Curve,[f64;2])> {
         ("a cubic, a break",cubic(vec![0.,0.,0.,0.,1.,2.,2.,2.,2.,4.,4.,4.,4.]),[0.,4.]),
         ("a rational arc",Curve::BSpline(Arc::new(arc)),[0.,1.]),
         ("a rational cubic",Curve::BSpline(Arc::new(wavy)),[0.,1.]),
-        ("a screwed line's rail",Curve::Iso(screwed.clone(),0.6),[0.,1.]),
-        ("a plane's cut of a screwed sheet",Curve::SheetCut(Arc::new(cut)),[0.05,0.95]),
+        ("a screwed line's rail",cad_kernel::blend::Iso::curve(screwed.clone(),0.6),[0.,1.]),
+        ("a plane's cut of a screwed sheet",cut.curve(),[0.05,0.95]),
         ("a family's rail",cad_kernel::family::Rail::curve(wall.clone(),0.3),wall.span()),
         ("a family's rim",cad_kernel::family::Rim::curve(wall.clone(),0.4),[0.,1.]),
         ("an affine image",Curve::Affine(Arc::new(mapped)),[0.,TAU]),
@@ -145,7 +146,7 @@ fn a_planes_cut_beside_its_pole_is_read_on_its_patch() {
     assert!(!(0..=64).any(|j| on(j as f64/64.)),"the premise: no sixty-fourth of v stands on the patch");
     let n = 1_000_000;
     let (mut first,mut last,mut most) = (f64::INFINITY,f64::NEG_INFINITY,0f64);
-    let curve = Curve::SheetCut(Arc::new(cut.clone()));
+    let curve = cut.clone().curve();
     for j in 0..=n {
         let v = j as f64/n as f64;
         // (its speed read where `u` is within `[−1, 2]`, as `Curve::speed` reads it)
@@ -232,12 +233,12 @@ pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
         ("an extrusion",Surface::Extrusion(Frame::WORLD,Arc::new(profile)),[[0.,2.],[-1.,2.]]),
         ("a revolution",Surface::Revolution(Frame::WORLD,Arc::new(meridian)),[[0.,TAU],[0.,1.]]),
         ("a turned contact's revolution",Surface::Revolution(Frame::WORLD,Arc::new(turned)),[[0.,TAU],[-1.,1.]]),
-        ("a pipe",Surface::Blend(Frame::WORLD,Arc::new(pipe)),[[0.,1.],[0.,1.]]),
-        ("a drafted blend",Surface::Blend(Frame::WORLD,Arc::new(drafted)),[[0.,1.],[0.,1.]]),
+        ("a pipe",Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(pipe)),[[0.,1.],[0.,1.]]),
+        ("a drafted blend",Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(drafted)),[[0.,1.],[0.,1.]]),
         ("a kinked net",Surface::BSpline(Frame::WORLD,Arc::new(kinked)),[[0.,2.],[0.,1.]]),
         ("a quintic net",Surface::BSpline(Frame::WORLD,Arc::new(quintic)),[[0.,1.],[0.,1.]]),
         ("a rational net",Surface::BSpline(Frame::WORLD,Arc::new(rational)),[[0.,1.],[0.,1.]]),
-        ("a family's wall",Surface::Family(Frame::WORLD,Arc::new(wall)),[[0.,1.],ws]),
+        ("a family's wall",Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(wall)),[[0.,1.],ws]),
         ("an affine image",Surface::Affine(Arc::new(ellipsoid)),[[0.,TAU],[0.,TAU]]),
     ]
 }
@@ -432,9 +433,9 @@ fn the_general_reading_holds_every_closed_form() {
     let screwed = Blend::of(leaning.clone(),[0.,2.5],leaning,[0.,2.5],Carry::Screw {center:[0.2,0.1,0.],axis:[0.,0.,1.],angle:2.,advance:1.5},false);
     let between = Blend::of(Curve::Line {p:[2.,0.,-1.],d:unit([0.,1.,0.6])},[-1.,2.],Curve::Line {p:[1.,0.5,0.5],d:unit([0.2,1.,-0.3])},[0.,2.],Carry::Screw {center:[0.;3],axis:unit([0.1,0.,1.]),angle:-1.2,advance:2.},false);
     let surfaces = [Surface::Plane(f),Surface::Cylinder(f,2.),Surface::Cone(f,1.5,0.4),Surface::Sphere(f,2.),Surface::Torus(f,3.,1.),
-        Surface::Blend(Frame::WORLD,Arc::new(sheet)),Surface::Revolution(Frame::WORLD,Arc::new(conic)),Surface::Revolution(Frame::WORLD,Arc::new(turned)),
-        Surface::Extrusion(Frame::about([0.;3],slide),Arc::new(slid)),Surface::Blend(Frame::WORLD,Arc::new(screwed)),
-        Surface::Blend(Frame::WORLD,Arc::new(between))];
+        Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(sheet)),Surface::Revolution(Frame::WORLD,Arc::new(conic)),Surface::Revolution(Frame::WORLD,Arc::new(turned)),
+        Surface::Extrusion(Frame::about([0.;3],slide),Arc::new(slid)),Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(screwed)),
+        Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(between))];
     let mut rng = Rng::new(4);
     let (mut met,mut read) = (0,0);
     for s in &surfaces {

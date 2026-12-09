@@ -1468,11 +1468,11 @@ round the circle, a touch where it only reaches nought (`screwed_circle_round`).
 
 **A sheet a line square to a screw's axis screws into meets what the screw keeps in closed form**
 (`ssi`'s screwed meetings, a `Blend` of a line and itself carried by a screw): a coaxial cylinder in
-the helices of the line's points at its radius (`Curve::Iso`), one where the line passes at it (the
+the helices of the line's points at its radius (`blend::Iso`), one where the line passes at it (the
 sheet touching it along the foot's helix, judged by the gap); another such sheet of the same pitch
 in the helix of the point where the two lines meet carried level, none where they run parallel
 there; a level plane in the one ruling at its height; any other plane in its cut `S(−α/β, v)`
-(`Curve::SheetCut`, **a new curve kind**: `α + u β` the ruling's reach to the plane), with the
+(`blend::SheetCut`, **a new curve kind**: `α + u β` the ruling's reach to the plane), with the
 rulings it holds as lines, read about the nearest held ruling by differences so the cut runs through
 the point it touches the sheet at as exactly as anywhere.
 
@@ -1562,7 +1562,7 @@ each case to its closed forms to 1e-9 and meshed closed at the bench's sag.
 **A plane square to a draft's pull cuts it in its section** (#1097; `parallel::Draft::cut`, in
 `ssi::intersect`): a drafted curve's side (`Surface::Blend` read as a draft,
 [geometry.md](geometry.md)) meets a plane square to its pull in the curve's parallel at that
-ordinate — `Curve::Parallel`, exact, one curve closing wherever the drafted curve does, an end's own
+ordinate — `parallel::Parallel`, exact, one curve closing wherever the drafted curve does, an end's own
 section where the plane holds that end within the tolerance — and no trace: a pad's foot on the
 plate it stands on is that curve, and so is a ball's spine where it rolls between the two (the
 plate's offset is such a plane and the side's a draft). A plane leaning to the pull, and one

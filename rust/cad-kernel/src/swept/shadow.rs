@@ -29,7 +29,7 @@
 //!    at a point, the one turning most to the right), the counter-clockwise ones bounding regions and
 //!    the clockwise ones their holes, and each region is turned once (`build::revolve`), its edges
 //!    the candidates' exact curves: a line, a circle, a rational quadratic (`closed::meridian_arc`),
-//!    a turned contact or rim (`geom::Curve::Turned`).
+//!    a turned contact or rim (`turned::Turned`).
 //!
 //! What it returns is judged as every closed build is (`closed::judge`: its point location against
 //! membership, its sense), and refused with the witness where it disagrees (`Unbuilt::Wrong`). A

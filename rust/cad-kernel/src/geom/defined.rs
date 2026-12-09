@@ -22,7 +22,7 @@ use std::sync::Arc;
 use crate::KernelError;
 use crate::affine::Affine;
 use crate::enclose::Patch;
-use super::{Box3,Curve,Frame,Rigid,V};
+use super::{Box3,Curve,Frame,Rigid,Surface,V};
 
 /// **Equality across definitions**: the same where `other` is a definition of this one's type and
 /// equal to it by its own `PartialEq` — what `Curve`'s derived equality reads, so two curves are
@@ -32,11 +32,14 @@ pub trait Same {
     fn as_any(&self) -> &dyn Any;
     /// Whether `other` is this definition: of its type and equal to it.
     fn same(&self,other: &dyn Any) -> bool;
+    /// It, shared, to be read back as its own type still shared (`DefinedSurface::shared`).
+    fn shared(self: Arc<Self>) -> Arc<dyn Any+Send+Sync>;
 }
 
-impl<T: PartialEq+Any> Same for T {
+impl<T: PartialEq+Any+Send+Sync> Same for T {
     fn as_any(&self) -> &dyn Any { self }
     fn same(&self,other: &dyn Any) -> bool { other.downcast_ref::<T>().is_some_and(|o| self == o) }
+    fn shared(self: Arc<Self>) -> Arc<dyn Any+Send+Sync> { self }
 }
 
 /// **What a curve defined outside `geom` answers**: everything a reader of a curve reads, so that
@@ -124,6 +127,94 @@ impl Curve {
     /// The curve's definition read back as its own type, where it is one of that type: what the
     /// feature that made it, or a reader of its closed forms, reads (`Defined::of`).
     pub fn defined<D: CurveDefinition>(&self) -> Option<&D> { match self { Curve::Defined(d) => d.of::<D>(),_ => None } }
+}
+
+/// **What a surface defined outside `geom` answers** (#1083): everything a reader of a surface
+/// reads, so that none names the type — a swept section's patch (`blend::Blend`), a face family's
+/// wall (`family::Sheet`). Shared as a curve's definition is (`CurveDefinition`). A surface
+/// defined so is a patch over a domain with an edge (`Surface::bounded`), its foot searched, its
+/// side read along the normal at its foot (`Surface::side`), no offset in closed form and no axis.
+pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::panic::UnwindSafe+'static {
+    /// Its kind, as `Surface::kind` names it.
+    fn kind(&self) -> &'static str;
+    /// `S`, `S_u`, `S_v` at `uv`.
+    fn d1(&self,uv: [f64;2]) -> (V,V,V);
+    /// Its point and partials enclosed over `[u, v]` (`enclose::Enclosed`), never smaller.
+    fn enclose(&self,over: [[f64;2];2]) -> Patch<2>;
+    /// The parameters it runs over (`query::domain`).
+    fn domain(&self) -> [[f64;2];2];
+    /// The periods of its parameters, where it closes round them.
+    fn periods(&self) -> [Option<f64>;2];
+    /// Where, strictly inside `span` of parameter `k` (0 for `u`, 1 for `v`), it stops being
+    /// smooth.
+    fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64>;
+    /// Whether every coordinate is affine along `v` (`Surface::ruled`); not by default.
+    fn ruled(&self) -> bool { false }
+    /// A box about where a face on it may reach beyond its boundary, never smaller, `range` the
+    /// parameters its loops reach (`Surface::bounds_over`, asked only of one not `ruled`).
+    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3;
+    /// The length over which it turns appreciably (`Surface::feature`).
+    fn feature(&self) -> f64;
+    /// The size a foot found from a hint is judged on it by (`Surface::inverse_near`).
+    fn reach(&self) -> f64;
+    /// The foot of `p` by Newton from `hint` alone.
+    fn newton(&self,p: V,hint: [f64;2]) -> [f64;2];
+    /// The parameters of the point nearest `p`.
+    fn inverse(&self,p: V) -> [f64;2];
+    /// `inverse` read cold: from no foot found before, a function of `p` and the surface alone.
+    fn inverse_cold(&self,p: V) -> [f64;2] { self.inverse(p) }
+    /// Whether no closed form says where a meeting with it may lie (`Surface::sheet`); not by
+    /// default.
+    fn sheet(&self) -> bool { false }
+    /// The same surface carried by the rigid motion `m`.
+    fn moved(&self,m: &Rigid) -> DefinedSurface;
+    /// The surface on `f` reflected by the improper motion `m`, and whether its `u` runs the other
+    /// way, or refused.
+    fn reflected(&self,f: &Frame,m: &Rigid) -> Result<(Surface,bool),KernelError>;
+    /// Its image under `a` over its own parameters, where it is one of its own kind; none by
+    /// default, and the image is wrapped (`Surface::Affine`) or, under a scaling, refused.
+    fn mapped(&self,_a: &Affine) -> Option<DefinedSurface> { None }
+    /// What stands `d` off it along its normal, exactly, on its frame `f` (`Surface::parallel`), and
+    /// whether it has one (`Surface::has_parallel`); none by default.
+    fn parallel(&self,_f: &Frame,_d: f64) -> Option<Surface> { None }
+    /// Whether `parallel` answers.
+    fn has_parallel(&self) -> bool { false }
+}
+
+/// **A surface's definition, held**: as a curve's (`Defined`).
+#[derive(Clone)]
+pub struct DefinedSurface(Arc<dyn SurfaceDefinition>);
+
+impl DefinedSurface {
+    /// The definition `d`, held.
+    pub fn new<D: SurfaceDefinition>(d: D) -> DefinedSurface { DefinedSurface(Arc::new(d)) }
+    /// The definition shared, held: the one a reader that holds it shares (`shared` gives it back).
+    pub fn of_shared<D: SurfaceDefinition>(d: Arc<D>) -> DefinedSurface { DefinedSurface(d) }
+    /// The definition read back as its own type, where it is one.
+    pub fn of<D: SurfaceDefinition>(&self) -> Option<&D> { (*self.0).as_any().downcast_ref::<D>() }
+    /// The definition read back as its own type, shared, where it is one.
+    pub fn shared<D: SurfaceDefinition>(&self) -> Option<Arc<D>> { self.0.clone().shared().downcast::<D>().ok() }
+}
+
+impl std::ops::Deref for DefinedSurface {
+    type Target = dyn SurfaceDefinition;
+    fn deref(&self) -> &(dyn SurfaceDefinition+'static) { &*self.0 }
+}
+
+impl PartialEq for DefinedSurface {
+    fn eq(&self,other: &DefinedSurface) -> bool { Arc::ptr_eq(&self.0,&other.0) || (*self.0).same((*other.0).as_any()) }
+}
+
+impl Debug for DefinedSurface {
+    fn fmt(&self,f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { (*self.0).fmt(f) }
+}
+
+impl Surface {
+    /// The surface's definition read back as its own type, where it is one of that type
+    /// (`DefinedSurface::of`).
+    pub fn defined<D: SurfaceDefinition>(&self) -> Option<&D> { match self { Surface::Defined(_,d) => d.of::<D>(),_ => None } }
+    /// The surface's definition read back as its own type, shared (`DefinedSurface::shared`).
+    pub fn defined_shared<D: SurfaceDefinition>(&self) -> Option<Arc<D>> { match self { Surface::Defined(_,d) => d.shared::<D>(),_ => None } }
 }
 
 /// **Newton on `(C − p)·C'` from `v`**, `C` read by `d2`, held to `within` where given: twenty

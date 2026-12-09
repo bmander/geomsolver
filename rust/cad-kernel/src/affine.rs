@@ -406,8 +406,8 @@ impl Surface {
                 (Surface::Plane(g),UvMap {m:[[dot(x,g.x),dot(y,g.x)],[dot(x,g.y),dot(y,g.y)]],t:[0.;2]})
             }
             Surface::BSpline(f,n) => (Surface::BSpline(*f,Arc::new(net_mapped(n,&|p| a.point(p)))),UvMap::IDENTITY),
-            Surface::Blend(f,b) => match b.mapped(a) {
-                Some(b) => (Surface::Blend(a.frame(f),Arc::new(b)),UvMap::IDENTITY),
+            Surface::Defined(f,d) => match d.mapped(a) {
+                Some(d) => (Surface::Defined(a.frame(f),d),UvMap::IDENTITY),
                 None => wrapped(),
             },
             _ => wrapped(),
@@ -433,23 +433,23 @@ impl Surface {
                 (Surface::Revolution(at(&f),Arc::new(c)),UvMap {m:[[1.,0.],[0.,al]],t:[0.,be]})
             }
             Surface::BSpline(f,ref n) => (Surface::BSpline(f,Arc::new(net_mapped(n,&|p| scale(p,s)))),UvMap::IDENTITY),
-            Surface::Blend(f,ref b) => (Surface::Blend(at(&f),Arc::new(b.mapped(&sc)?)),UvMap::IDENTITY),
+            Surface::Defined(f,ref d) => (Surface::Defined(at(&f),d.mapped(&sc)?),UvMap::IDENTITY),
             Surface::Offset(f,ref n,d) => (Surface::Offset(f,Arc::new(net_mapped(n,&|p| scale(p,s))),s*d),UvMap::IDENTITY),
             // its curve scaled as an extrusion's is, its radius with it
             Surface::Tube(f,ref c,r) => {
                 let (c,[al,be]) = c.mapped(&sc);
                 (Surface::Tube(at(&f),Arc::new(c),s*r),UvMap {m:[[al,0.],[0.,1.]],t:[be,0.]})
             }
-            Surface::Family(..) | Surface::Affine(..) => return None,
+            Surface::Affine(..) => return None,
         })
     }
 }
 
-impl super::geom::Blend {
+impl super::blend::Blend {
     /// Its image under `a`, where a map carries it as one: both edges mapped and each run over its
     /// own image's parameters, a step along a line along the step's image, a screw scaled where `a`
     /// is a similarity. None for a screw under any other map.
-    fn mapped(&self,a: &Affine) -> Option<super::geom::Blend> {
+    pub(crate) fn mapped(&self,a: &Affine) -> Option<super::blend::Blend> {
         let carry = match self.carry {
             Carry::Line {delta} => Carry::Line {delta:a.vector(delta)},
             Carry::Screw {center,axis,angle,advance} => {
@@ -461,7 +461,7 @@ impl super::geom::Blend {
         };
         let (ca,[aa,ba]) = self.a.mapped(a);
         let (cb,[ab,bb]) = self.b.mapped(a);
-        Some(super::geom::Blend::of(ca,self.ta.map(|t| aa*t+ba),cb,self.tb.map(|t| ab*t+bb),carry,self.closed))
+        Some(super::blend::Blend::of(ca,self.ta.map(|t| aa*t+ba),cb,self.tb.map(|t| ab*t+bb),carry,self.closed))
     }
 }
 
@@ -496,12 +496,7 @@ impl Curve {
                     c.pts.iter().map(|&p| a.point(p)).collect(),c))),[1.,0.]),
                 None => wrapped(),
             },
-            Curve::Iso(ref b,u) => match b.mapped(a) { Some(b) => (Curve::Iso(Arc::new(b),u),[1.,0.]),None => wrapped() },
             Curve::Defined(ref d) => d.mapped(a).unwrap_or_else(wrapped),
-            Curve::SheetCut(..) => match a.similarity() {
-                Some((s,r,true)) if (s-1.).abs() <= 1e-15 => (self.moved(&r),[1.,0.]),
-                _ => wrapped(),
-            },
             Curve::Affine(_) => unreachable!("composed above"),
         }
     }

@@ -201,7 +201,7 @@ fn a_contact_carried_over_the_roll_is_inverted_exactly_at_its_own_points() {
     let (cands,given) = candidates(&tool,&path,roll,TOL).unwrap();
     let sheets = cands.len()-2;
     assert!(sheets >= 4,"the closed contact in four stretches at least: {sheets}");
-    assert!(cands[..sheets].iter().all(|c| matches!(c.faces()[..],[ref f] if matches!(f.surface,Surface::Blend(..)))),"each stretch one sheet");
+    assert!(cands[..sheets].iter().all(|c| matches!(c.faces()[..],[ref f] if f.surface.defined::<cad_kernel::blend::Blend>().is_some())),"each stretch one sheet");
     assert!(cands[sheets..].iter().all(|c| matches!(c.faces()[0].surface,Surface::Torus(..))),"the end poses last");
     assert_eq!(given.len(),sheets*(sheets-1)/2+2*sheets,"every two sheets given their meeting, and each sheet its meeting with each end pose");
     for c in &cands[..sheets] {
@@ -215,8 +215,8 @@ fn a_contact_carried_over_the_roll_is_inverted_exactly_at_its_own_points() {
     }
     // each neighbour's rail, its given's first curve
     let rails = given.iter().filter(|g| g.curves.first().is_some_and(|c| {
-        let cad_kernel::geom::Curve::Iso(_,u) = c else { return false };
-        *u == 1. || *u == 0.
+        let Some(&cad_kernel::blend::Iso {u,..}) = c.defined::<cad_kernel::blend::Iso>() else { return false };
+        u == 1. || u == 0.
     }));
     assert!(rails.clone().count() >= sheets,"each two neighbours of a closed piece given their rail");
     for (k,g) in rails.enumerate() {
@@ -263,18 +263,17 @@ fn a_contact_carried_back_through_its_start_pose_is_arranged_with_it() {
 fn every_two_sheets_of_one_carry_are_given_the_paths_they_share() {
     use cad_kernel::boolean::arrangement_given;
     use cad_kernel::build::{prism,square};
-    use cad_kernel::geom::Curve;
     use cad_kernel::swept::contacts::candidates;
     use cad_kernel::trajectory::Trajectory;
     let tool = leaning_torus();
     let path = Trajectory::Twist(rod_screw());
     let roll = [(-108f64).to_radians(),348f64.to_radians()];
     let (cands,given) = candidates(&tool,&path,roll,TOL).unwrap();
-    let blend = |s: &Surface| match s { Surface::Blend(_,b) => b.clone(),_ => panic!("a sheet") };
+    let blend = |s: &Surface| s.defined_shared::<cad_kernel::blend::Blend>().expect("a sheet");
     let mut paths = 0;
-    for g in given.iter().filter(|g| g.surfaces.iter().all(|s| matches!(s,Surface::Blend(..)))) {
+    for g in given.iter().filter(|g| g.surfaces.iter().all(|s| s.defined::<cad_kernel::blend::Blend>().is_some())) {
         for c in &g.curves {
-            let Curve::Iso(..) = c else { panic!("a path of the carry") };
+            if c.defined::<cad_kernel::blend::Iso>().is_none() { panic!("a path of the carry") }
             paths += 1;
             for s in &g.surfaces {
                 for k in 0..=8 {
@@ -302,8 +301,8 @@ fn every_two_sheets_of_one_carry_are_given_the_paths_they_share() {
     let mut among = Vec::new();
     for (n,&i) in four.iter().enumerate() { for &j in &four[n+1..] {
         let g = of(i,j);
-        let on = g.curves.iter().filter(|c| matches!(c,Curve::Iso(_,u) if *u == 0. || *u == 1.)).count();
-        assert_eq!(on,1,"stretches {i} and {j} given the double point's path once: {:?}",g.curves.iter().map(|c| match c { Curve::Iso(_,u) => *u,_ => -1. }).collect::<Vec<_>>());
+        let on = g.curves.iter().filter(|c| c.defined::<cad_kernel::blend::Iso>().is_some_and(|i| i.u == 0. || i.u == 1.)).count();
+        assert_eq!(on,1,"stretches {i} and {j} given the double point's path once: {:?}",g.curves.iter().map(|c| c.defined::<cad_kernel::blend::Iso>().map_or(-1.,|i| i.u)).collect::<Vec<_>>());
         among.push(g);
     } }
     let domain = prism(&square([0.,0.,-30.],[0.,0.,1.],40.),0.,90.).unwrap();
@@ -343,7 +342,7 @@ fn each_sheet_is_given_its_meeting_with_the_tool_at_each_end() {
     assert!(worst <= TOL,"the meetings given lie on both surfaces: {worst:e} off");
     assert!(posed.iter().any(|g| !g.curves.is_empty()),"the sheets pass back into the tool at its ends");
     // the four stretches ending at the double point: a branch leaving each pose's corner from it
-    let blend = |s: &Surface| match s { Surface::Blend(_,b) => b.clone(),_ => panic!("a sheet") };
+    let blend = |s: &Surface| s.defined_shared::<cad_kernel::blend::Blend>().expect("a sheet");
     let ends: Vec<[f64;3]> = (0..sheets).flat_map(|k| { let a = blend(&cands[k].faces()[0].surface).a.clone(); [a.point(0.),a.point(1.)] }).collect();
     let count = |p: [f64;3]| ends.iter().filter(|&&q| distance(p,q) <= 1e-9).count();
     let at = *ends.iter().max_by_key(|&&p| count(p)).filter(|&&p| count(p) >= 2).expect("the double point");

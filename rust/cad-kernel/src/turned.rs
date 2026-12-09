@@ -17,7 +17,7 @@
 //! curve `x(v) = m(v) + R(v) ρ̂(v)` along the face, and turned about `Z` it sweeps a surface of
 //! revolution whose meridian is where its points go in `(ρ, z)`: `ρ = |x − c|` square to `Z`, `z`
 //! along it. That meridian is held here as what it is — a closed form in `v` with its derivatives
-//! — not fitted (`Turned`, `geom::Curve::Turned`).
+//! — not fitted (`Turned`, a `geom::Curve::Defined`).
 //!
 //! Its jets are one formula read two ways (`Num`): in floating point for its point and derivatives,
 //! and in outward-rounded intervals (`util::interval`) for bounds over a stretch of `v` that hold —

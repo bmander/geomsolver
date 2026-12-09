@@ -33,6 +33,7 @@ mod cubic;
 mod cylinders_touching;
 mod defeature;
 mod defined_curves;
+mod defined_surfaces;
 mod draft_corners;
 mod drafted_curves;
 mod drafted_rounds;

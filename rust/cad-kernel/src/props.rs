@@ -1244,7 +1244,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // on a sphere ring turned 9 radians round, `G` is π R³ times the turn, and a pcurve 1e-8
         // off in v moved a gear's flux by 1e-5 of itself
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
-        let sheet = matches!(s,Surface::Blend(..));
+        let sheet = s.defined::<super::blend::Blend>().is_some();
         let mut folds = false;
         // (the least ratio of each derivative's length to the other's on the boundary: a sheet's
         // row or column all but collapsed there, a pole in all but name)
@@ -1299,9 +1299,9 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // the flux's `g` is a quadratic in `u`, which two Gauss nodes integrate exactly, read along
         // `u` whichever its face spans less (along `v` the screw's turn makes it no polynomial, and
         // the general rule read forty nodes a stretch, every face of a sweep's arrangement)
-        let ruled = matches!(what,What::Flux) && matches!(s,Surface::Blend(_,bl) if matches!((&bl.a,&bl.b),(Curve::Line {..},Curve::Line {..})));
+        let ruled = matches!(what,What::Flux) && s.defined::<super::blend::Blend>().is_some_and(|bl| matches!((&bl.a,&bl.b),(Curve::Line {..},Curve::Line {..})));
         // the parameter `g` is integrated along (`G` then multiplies the other's derivative)
-        let near_pole = collapsed.is_some() || !(super::topo::poleless(s) || matches!(s,Surface::BSpline(..) | Surface::Blend(..)));
+        let near_pole = collapsed.is_some() || !(super::topo::poleless(s) || (matches!(s,Surface::BSpline(..)) || s.defined::<super::blend::Blend>().is_some()));
         // (on a sheet, the parameter whose knots across the face are fewer: `G` is read a stretch
         // between them at a time, each node's work the stretches it crosses)
         let fewer = match s {

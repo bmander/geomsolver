@@ -27,6 +27,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `family::Rim::curve`), its kind the same, and read back as its type by `Curve::defined`.
   `CurveDefinition::span` answers only a span read exactly (`Curve::exact_span`); the domain every
   definition answers is `CurveDefinition::domain`.
+- **A swept section's patch and what is read of it in closed form stand in `blend`** (#1083):
+  `Blend`, `Pipe`, `SheetCut` and the screwed line move out of `geom`, and a patch's rail and a
+  plane's cut of a screwed sheet are definitions. Breaking: `geom::Blend`, `geom::Pipe` and
+  `geom::SheetCut` are `blend::Blend`, `blend::Pipe` and `blend::SheetCut`; `Curve::Iso` and
+  `Curve::SheetCut` are gone, each a `Curve::Defined` (`blend::Iso::curve`, `SheetCut::curve`),
+  its kind the same.
+- **A surface one feature makes is a definition behind a trait** (#1083). Added
+  `SurfaceDefinition` and `DefinedSurface`: `Surface::Defined` holds its frame and a definition
+  read through what it answers — its kind, point and partials, enclosure, domain, periods, breaks,
+  box, feature, reach, foot and images — and through what it may answer, each refused by default.
+  Breaking: `Surface::Blend` and `Surface::Family` are gone; each is a `Surface::Defined`, its kind
+  the same ("blend", "family"), read back by `Surface::defined` and `Surface::defined_shared`.
 
 - **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
   Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —

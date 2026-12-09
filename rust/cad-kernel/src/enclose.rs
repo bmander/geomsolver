@@ -54,7 +54,8 @@
 //!   (`Patch::proved` false), so a reading through it is profiled as measured.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::geom::{Blend,Carry,Curve,Frame,SheetCut,Surface,Traced,V};
+use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
+use crate::blend::{Blend,SheetCut};
 use crate::geom::{include,widen,Box3,EMPTY};
 use crate::nurbs::{blossom,span,BSpline,Net,MAX_DEGREE};
 use crate::util::interval::{Iv,Jet,Num};
@@ -703,8 +704,6 @@ impl Enclosed<1> for Curve {
                 b.enclosed_with([t],wide.then(|| span_forms(b)))
             }
             Curve::Traced(c) => c.enclose([t]),
-            Curve::Iso(b,u) => { let p = b.enclose([[*u,*u],t]); Patch {at:p.at,d:[p.d[1]],proved:p.proved} }
-            Curve::SheetCut(c) => c.enclose([t]),
             Curve::Affine(m) => {
                 // the preimage's parameter `(t − b)/a`, and the derivative over `a`
                 let (a,b) = (Iv::point(m.at[0]),Iv::point(m.at[1]));
@@ -1128,9 +1127,8 @@ impl Enclosed<2> for Surface {
                 let r = turn(q);
                 Patch {at:frame_at(f,r),d:[frame_dir(f,[-r[1],r[0],zero]),frame_dir(f,turn(dq))],proved:e.proved}
             }
-            Surface::Blend(_,b) => b.enclose([u,v]),
+            Surface::Defined(_,d) => d.enclose([u,v]),
             Surface::BSpline(_,n) => n.enclose([u,v]),
-            Surface::Family(_,w) => w.enclose([u,v]),
             Surface::Offset(_,n,d) => offset_enclosed(n,*d,[u,v]),
             // a conic's tube in closed form on the conic's own frame, its plane's normal the tube's
             // either way; about any other curve nothing is known
@@ -1451,7 +1449,7 @@ pub(crate) fn curvature_bound(s: &Surface,p: V,r: f64) -> Option<f64> {
         Surface::Cylinder(..) | Surface::Cone(..) => over(rho-r),
         // the distance to the core circle in the meridian half-plane, which turns with ρ
         Surface::Torus(_,big,_) => Some(over((rho-big).dhypot(z)-r)?+over(rho-r)?),
-        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+        Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Defined(..) | Surface::BSpline(..)
             | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }

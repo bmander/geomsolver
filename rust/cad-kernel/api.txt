@@ -314,6 +314,10 @@ fn cad_kernel::CurveDefinition::speed(&self) -> f64
 fn cad_kernel::CurveDefinition::whose(&self) -> &'static str
 fn cad_kernel::Defined::new<D: CurveDefinition>(d: D) -> Defined
 fn cad_kernel::Defined::of<D: CurveDefinition>(&self) -> Option<&D>
+fn cad_kernel::DefinedSurface::new<D: SurfaceDefinition>(d: D) -> DefinedSurface
+fn cad_kernel::DefinedSurface::of<D: SurfaceDefinition>(&self) -> Option<&D>
+fn cad_kernel::DefinedSurface::of_shared<D: SurfaceDefinition>(d: Arc<D>) -> DefinedSurface
+fn cad_kernel::DefinedSurface::shared<D: SurfaceDefinition>(&self) -> Option<Arc<D>>
 fn cad_kernel::Edge::closed(&self) -> bool
 fn cad_kernel::Edge::new(curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2]) -> Edge
 fn cad_kernel::Edge::point(&self, t: f64, vertices: &[Vertex]) -> V
@@ -502,6 +506,7 @@ fn cad_kernel::Run::at(&self, n: &[f64], u: f64) -> (V, V, V)
 fn cad_kernel::Run::shape(&self, len: usize) -> (usize, usize, usize)
 fn cad_kernel::Same::as_any(&self) -> &dyn Any
 fn cad_kernel::Same::same(&self, other: &dyn Any) -> bool
+fn cad_kernel::Same::shared(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>
 fn cad_kernel::Say::variable(self) -> &'static str
 fn cad_kernel::Screw::angle(&self, p: [f64; 3]) -> f64
 fn cad_kernel::Screw::at(&self, t: f64) -> Result<Motion, Error>
@@ -547,6 +552,8 @@ fn cad_kernel::Surface::bounds_over(&self, range: impl FnOnce() -> [[f64; 2]; 2]
 fn cad_kernel::Surface::breaks(&self, k: usize, span: [f64; 2]) -> Vec<f64>
 fn cad_kernel::Surface::contact_along(&self, a: [f64; 2], b: [f64; 2], twist: &Twist, samples: usize, width: f64) -> Vec<f64>
 fn cad_kernel::Surface::d1(&self, [u, v]: [f64; 2]) -> (V, V, V)
+fn cad_kernel::Surface::defined<D: SurfaceDefinition>(&self) -> Option<&D>
+fn cad_kernel::Surface::defined_shared<D: SurfaceDefinition>(&self) -> Option<Arc<D>>
 fn cad_kernel::Surface::feature(&self) -> f64
 fn cad_kernel::Surface::feature_within(&self, lo: V, hi: V) -> f64
 fn cad_kernel::Surface::frame(&self) -> &Frame
@@ -570,6 +577,25 @@ fn cad_kernel::Surface::reflected(&self, m: &Rigid) -> Result<(Surface, bool), K
 fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
 fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
 fn cad_kernel::Surface::tube(f: Frame, c: Curve, r: f64) -> Surface
+fn cad_kernel::SurfaceDefinition::bounds(&self, range: &mut dyn FnMut() -> [[f64; 2]; 2]) -> Box3
+fn cad_kernel::SurfaceDefinition::breaks(&self, k: usize, span: [f64; 2]) -> Vec<f64>
+fn cad_kernel::SurfaceDefinition::d1(&self, uv: [f64; 2]) -> (V, V, V)
+fn cad_kernel::SurfaceDefinition::domain(&self) -> [[f64; 2]; 2]
+fn cad_kernel::SurfaceDefinition::enclose(&self, over: [[f64; 2]; 2]) -> Patch<2>
+fn cad_kernel::SurfaceDefinition::feature(&self) -> f64
+fn cad_kernel::SurfaceDefinition::has_parallel(&self) -> bool
+fn cad_kernel::SurfaceDefinition::inverse(&self, p: V) -> [f64; 2]
+fn cad_kernel::SurfaceDefinition::inverse_cold(&self, p: V) -> [f64; 2]
+fn cad_kernel::SurfaceDefinition::kind(&self) -> &'static str
+fn cad_kernel::SurfaceDefinition::mapped(&self, _a: &Affine) -> Option<DefinedSurface>
+fn cad_kernel::SurfaceDefinition::moved(&self, m: &Rigid) -> DefinedSurface
+fn cad_kernel::SurfaceDefinition::newton(&self, p: V, hint: [f64; 2]) -> [f64; 2]
+fn cad_kernel::SurfaceDefinition::parallel(&self, _f: &Frame, _d: f64) -> Option<Surface>
+fn cad_kernel::SurfaceDefinition::periods(&self) -> [Option<f64>; 2]
+fn cad_kernel::SurfaceDefinition::reach(&self) -> f64
+fn cad_kernel::SurfaceDefinition::reflected(&self, f: &Frame, m: &Rigid) -> Result<(Surface, bool), KernelError>
+fn cad_kernel::SurfaceDefinition::ruled(&self) -> bool
+fn cad_kernel::SurfaceDefinition::sheet(&self) -> bool
 fn cad_kernel::Tol::both(self) -> f64
 fn cad_kernel::Tol::bracket(self) -> f64
 fn cad_kernel::Tol::checked(self) -> f64
@@ -725,6 +751,7 @@ impl Clone for cad_kernel::Coedge
 impl Clone for cad_kernel::Context
 impl Clone for cad_kernel::Curve
 impl Clone for cad_kernel::Defined
+impl Clone for cad_kernel::DefinedSurface
 impl Clone for cad_kernel::Edge
 impl Clone for cad_kernel::EdgeCurve
 impl Clone for cad_kernel::EdgeId
@@ -839,6 +866,7 @@ impl Debug for cad_kernel::Context
 impl Debug for cad_kernel::Counts
 impl Debug for cad_kernel::Curve
 impl Debug for cad_kernel::Defined
+impl Debug for cad_kernel::DefinedSurface
 impl Debug for cad_kernel::Edge
 impl Debug for cad_kernel::EdgeCurve
 impl Debug for cad_kernel::EdgeId
@@ -916,6 +944,7 @@ impl Default for cad_kernel::Mesh
 impl Default for cad_kernel::Mode
 impl Default for cad_kernel::region::Region
 impl Deref for cad_kernel::Defined
+impl Deref for cad_kernel::DefinedSurface
 impl Display for cad_kernel::EdgeId
 impl Display for cad_kernel::FaceId
 impl Display for cad_kernel::FaceOrigin
@@ -1021,6 +1050,7 @@ impl PartialEq for cad_kernel::BSpline
 impl PartialEq for cad_kernel::Carry
 impl PartialEq for cad_kernel::Curve
 impl PartialEq for cad_kernel::Defined
+impl PartialEq for cad_kernel::DefinedSurface
 impl PartialEq for cad_kernel::EdgeId
 impl PartialEq for cad_kernel::EdgeUse
 impl PartialEq for cad_kernel::FaceId
@@ -1120,6 +1150,7 @@ impl StructuralPartialEq for cad_kernel::region::Op
 impl StructuralPartialEq for cad_kernel::region::Seg
 impl StructuralPartialEq for cad_kernel::region::Step
 impl StructuralPartialEq for cad_kernel::sweeps::Why
+impl SurfaceDefinition for cad_kernel::Sheet
 impl<'a> Clone for cad_kernel::Located<'a>
 impl<'a> Debug for cad_kernel::Located<'a>
 impl<G: Debug + Guide> Debug for cad_kernel::Along<G>
@@ -1137,6 +1168,7 @@ struct cad_kernel::Coedge
 struct cad_kernel::Context
 struct cad_kernel::Counts
 struct cad_kernel::Defined
+struct cad_kernel::DefinedSurface
 struct cad_kernel::Edge
 struct cad_kernel::EdgeId
 struct cad_kernel::EdgeUse
@@ -1186,6 +1218,7 @@ trait cad_kernel::Operand
 trait cad_kernel::Pace: Send + Sync + Debug
 trait cad_kernel::Path: Send + Sync + Debug
 trait cad_kernel::Same
+trait cad_kernel::SurfaceDefinition: Same + Debug + Send + Sync + RefUnwindSafe + UnwindSafe + 'static
 type cad_kernel::Box3 = (V, V)
 type cad_kernel::V = [f64; 3]
 type cad_kernel::plane::P = [f64; 2]
@@ -1202,9 +1235,7 @@ variant cad_kernel::Curve::BSpline(Arc<BSpline>)
 variant cad_kernel::Curve::Circle(Frame, f64)
 variant cad_kernel::Curve::Defined(Defined)
 variant cad_kernel::Curve::Ellipse(Frame, f64, f64)
-variant cad_kernel::Curve::Iso(Arc<Blend>, f64)
 variant cad_kernel::Curve::Line { p: V, d: V }
-variant cad_kernel::Curve::SheetCut(Arc<SheetCut>)
 variant cad_kernel::Curve::Traced(Arc<Traced>)
 variant cad_kernel::EdgeCurve::Curve(Curve)
 variant cad_kernel::EdgeCurve::Degenerate
@@ -1263,11 +1294,10 @@ variant cad_kernel::Side::In
 variant cad_kernel::Side::Out
 variant cad_kernel::Surface::Affine(Arc<Mapped>)
 variant cad_kernel::Surface::BSpline(Frame, Arc<Net>)
-variant cad_kernel::Surface::Blend(Frame, Arc<Blend>)
 variant cad_kernel::Surface::Cone(Frame, f64, f64)
 variant cad_kernel::Surface::Cylinder(Frame, f64)
+variant cad_kernel::Surface::Defined(Frame, DefinedSurface)
 variant cad_kernel::Surface::Extrusion(Frame, Arc<Curve>)
-variant cad_kernel::Surface::Family(Frame, Arc<Sheet>)
 variant cad_kernel::Surface::Offset(Frame, Arc<Net>, f64)
 variant cad_kernel::Surface::Plane(Frame)
 variant cad_kernel::Surface::Revolution(Frame, Arc<Curve>)

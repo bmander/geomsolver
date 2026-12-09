@@ -553,7 +553,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
 /// `screw`. In the screw's helical coordinates `(ρ, ψ, ζ = z − κψ)` the screw is a shift in `ψ`, so
 /// the pipe is the circle's points' helices, and two of its stretches `t` of a turn apart meet
 /// where the circle holds two points at one `ρ` whose `ζ` differ by a whole number of turns' rise
-/// (`geom::Pipe::returns`): `t` is then their `ψ` apart less those turns, at least `2π − 2w` (`w`
+/// (`blend::Pipe::returns`): `t` is then their `ψ` apart less those turns, at least `2π − 2w` (`w`
 /// the circle's reach round the axis from its centre, `Pipe::spread`). A pipe whose roll is short of
 /// that, or whose circle stands at no two such points, meets itself nowhere, and is entered whole,
 /// as before; one that comes back onto itself, in stretches of at most half
@@ -565,7 +565,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
 /// pipe folds (its fold locus, `(ρ² + κ²)/ρ`, the design's step after).
 fn pipe_stretches(screw: &Screw,c: V,n: V,r: f64,[a,b]: [f64;2],eps: f64) -> Result<Vec<[f64;2]>,Unbuilt> {
     use std::f64::consts::{PI,TAU};
-    let pipe = crate::geom::Pipe {carry:crate::geom::Carry::Screw {center:screw.origin,axis:unit(screw.axis),angle:screw.ratio,
+    let pipe = crate::blend::Pipe {carry:crate::geom::Carry::Screw {center:screw.origin,axis:unit(screw.axis),angle:screw.ratio,
         advance:screw.advance/TAU},frame:Frame::about(c,n),r};
     let refused = || Unbuilt::Curved {at:c};
     let (Some(rho),Some(crate::geom::Carry::Screw {advance:kappa,..})) = (pipe.offset(),pipe.radian()) else { return Err(refused()) };

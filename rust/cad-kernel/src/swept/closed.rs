@@ -105,7 +105,7 @@
 //! `crossing_in_touch`). Under a screw, a level edge's sheet touches the cylinder its foot (its
 //! point nearest the axis) runs on along that point's helix, and a face along the axis at an end
 //! pose holds a ruling of the sheet of its own level edge, touching it at that foot: all three
-//! meet in closed form (`ssi`'s screwed meetings, a plane's `Curve::SheetCut`), so the touch is a
+//! meet in closed form (`ssi`'s screwed meetings, a plane's `blend::SheetCut`), so the touch is a
 //! vertex of three exact curves.
 //!
 //! **Touches given by construction** (#810, #780 R5): what the pipeline knows of where two of its
@@ -2479,7 +2479,7 @@ pub(super) fn foot_on(o: V,a: V,c: V,z: V) -> Option<f64> {
 /// **The solid a turned contact's meridian bounds** (#780 C3, `Cutter::Turned`): the meridian from
 /// its span's start to its end, closed down the turn's axis by level lines at both ends, turned once
 /// about the axis — exact, its side the surface of revolution of the meridian itself
-/// (`geom::Curve::Turned`). A sharp circle's meridian is closed already (#780 L2): turned once, a
+/// (`turned::Turned`). A sharp circle's meridian is closed already (#780 L2): turned once, a
 /// ring.
 fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,KernelError> {
     let g = t.frame;
@@ -2499,7 +2499,7 @@ fn turned_solid(t: &crate::turned::Turned) -> Result<Brep,KernelError> {
 /// **The solid a slid torus's contact sweeps a cylinder of** (#805, `Cutter::Contour`): the region
 /// within the contact's apparent contour, its two halves read in the plane through the torus's
 /// centre square to the slide, extruded along the slide over `[h0, h1]` — exact, its side the
-/// cylinder over the contour (`Surface::Extrusion` of `geom::Curve::Slid`).
+/// cylinder over the contour (`Surface::Extrusion` of `slid::Slid`).
 pub(crate) fn contour_solid(halves: &[crate::slid::Slid;2],[h0,h1]: [f64;2]) -> Result<Brep,KernelError> {
     let profile = Profile {origin:halves[0].frame.o,normal:halves[0].slide(),names:Vec::new(),
         loops:vec![halves.iter().map(|h| ProfileEdge::Exact((*h).curve())).collect()]};

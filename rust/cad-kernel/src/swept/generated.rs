@@ -118,8 +118,7 @@ impl Thread {
         // (every face a screw's sheet or a plane, read before the tool's size is: K2 asks this of
         // every tool it is given)
         if !tool.faces().iter().all(|f| match &f.surface {
-            Surface::Blend(_,b) => matches!(b.carry,Carry::Screw {..}),
-            s => matches!(s,Surface::Plane(_)),
+            s => s.defined::<crate::blend::Blend>().map_or(matches!(s,Surface::Plane(_)),|b| matches!(b.carry,Carry::Screw {..})),
         }) { return None }
         let eps = 1e-9*(1.+tool.size());
         let mut screw: Option<(V,V,f64)> = None;
@@ -127,7 +126,7 @@ impl Thread {
         let mut caps: Vec<(V,V)> = Vec::new();
         for f in tool.faces() {
             match &f.surface {
-                Surface::Blend(_,b) => {
+                Surface::Defined(_,d) if let Some(b) = d.of::<crate::blend::Blend>() => {
                     let Carry::Screw {center,axis,angle,advance} = b.carry else { return None };
                     if angle == 0. || advance == 0. { return None }
                     // (an axis the other way round turns the angle and the advance both: the rise a

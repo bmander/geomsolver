@@ -83,7 +83,7 @@ fn every_kind_of_face_maps_to_its_image() {
                 // a loft's or a family's net is fitted within the file's tolerance (then mapped, an
                 // image's); any other's is exact
                 let (of,stretch) = match &f.surface { Surface::Affine(w) => (&w.of,w.stretch[1]),s => (s,1.) };
-                let near = if matches!(of,Surface::Blend(..) | Surface::Family(..)) { 4.*gcs_core::brep::step::FIT*stretch }
+                let near = if matches!(of,Surface::Defined(..)) { 4.*gcs_core::brep::step::FIT*stretch }
                     else { 1e-9*m.size() };
                 for c in f.loops.iter().flatten() {
                     let e = &m.edges()[c.edge.index()];

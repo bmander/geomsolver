@@ -5,7 +5,10 @@
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
 use std::sync::Arc;
+use crate::affine::Affine;
+use crate::enclose::{Enclosed,Patch};
 use crate::geom::*;
+use crate::geom::{hull,newton,screwed_over};
 
 /// A swept section's face between one of its edges and that edge's image in the section it is
 /// carried to (`build::ruled`): `S(u, v) = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))`, each
@@ -799,3 +802,147 @@ pub(crate) fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BS
         ts.into_iter().map(|t| (t,curve.point(t))).collect()
     })
 }
+
+/// **A rail of a swept section's patch**: the patch at the fraction `u` of its edges as it is
+/// carried, its parameter the patch's `v` over `[0, 1]` — a loft face's rail, a screwed line's
+/// helix — a curve the patch makes, held as a definition (`geom::CurveDefinition`, #1083).
+#[derive(Clone,Debug,PartialEq)]
+pub struct Iso { pub blend: Arc<Blend>,pub u: f64 }
+
+impl Iso {
+    pub fn curve(blend: Arc<Blend>,u: f64) -> Curve { Defined::new(Iso {blend,u}).into() }
+}
+
+impl CurveDefinition for Iso {
+    fn kind(&self) -> &'static str { "iso" }
+    fn whose(&self) -> &'static str { "a loft's rail's" }
+    fn d2(&self,t: f64) -> (V,V,V) {
+        // the second derivative by a central difference of the first, exact enough for the
+        // curvature a sampler reads
+        const H: f64 = 1e-5;
+        let (b,u) = (&self.blend,self.u);
+        let (x,_,d) = b.d1([u,t]);
+        let (lo,hi) = ((t-H).max(0.),(t+H).min(1.));
+        (x,d,scale(sub(b.d1([u,hi]).2,b.d1([u,lo]).2),1./(hi-lo)))
+    }
+    fn enclose(&self,t: [f64;2]) -> Patch<1> {
+        let p = Enclosed::enclose(&*self.blend,[[self.u,self.u],t]);
+        Patch {at:p.at,d:[p.d[1]],proved:p.proved}
+    }
+    fn domain(&self) -> Option<[f64;2]> { Some([0.,1.]) }
+    fn period(&self) -> Option<f64> { None }
+    fn breaks(&self,_ab: [f64;2]) -> Vec<f64> { Vec::new() }
+    fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {
+        let (b,u) = (&self.blend,self.u);
+        match b.carry {
+            Carry::Line {..} => hull([t0,t1].map(|v| b.d1([u,v]).0)),
+            // before it is carried, the rail is the straight line between its sections
+            Carry::Screw {center,axis,angle,advance} => {
+                let ((a,_),(z,_)) = b.ends(u);
+                screwed_over(center,axis,angle,advance,[t0,t1],hull([t0,t1].map(|v| add(scale(a,1.-v),scale(z,v)))))
+            }
+        }
+    }
+    fn speed(&self) -> f64 { (0..=64).map(|j| norm(self.blend.d1([self.u,j as f64/64.]).2)).fold(0.,f64::max) }
+    fn size(&self) -> f64 { 0. }
+    // the nearest of samples along the rail and of the turns facing `p`, as the patch's `searched`
+    // seeds each `u`, then Newton (#886)
+    fn inverse(&self,p: V) -> f64 { newton(&|t| self.d2(t),p,self.blend.nearest_v(self.u,p,32).1,Some([0.,1.])) }
+    fn moved(&self,m: &Rigid) -> Curve { Iso::curve(Arc::new(self.blend.moved(m)),self.u) }
+    fn reflected(&self,_m: &Rigid) -> Result<Curve,crate::KernelError> {
+        Err(crate::KernelError::failed("a swept section's edge is not reflected yet"))
+    }
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> {
+        self.blend.mapped(a).map(|b| (Iso::curve(Arc::new(b),self.u),[1.,0.]))
+    }
+}
+
+impl SheetCut {
+    pub fn curve(self) -> Curve { Defined::new(self).into() }
+}
+
+impl CurveDefinition for SheetCut {
+    fn kind(&self) -> &'static str { "sheet cut" }
+    fn whose(&self) -> &'static str { "a screwed sheet's" }
+    fn d2(&self,t: f64) -> (V,V,V) {
+        // the second derivative by a central difference of the first, as a rail's
+        const H: f64 = 1e-5;
+        let (x,d) = SheetCut::d1(self,t);
+        (x,d,scale(sub(SheetCut::d1(self,t+H).1,SheetCut::d1(self,t-H).1),0.5/H))
+    }
+    fn d1(&self,t: f64) -> (V,V) { SheetCut::d1(self,t) }
+    fn point(&self,t: f64) -> V { SheetCut::point(self,t) }
+    fn enclose(&self,t: [f64;2]) -> Patch<1> { Enclosed::enclose(self,[t]) }
+    fn domain(&self) -> Option<[f64;2]> { Some([0.,1.]) }
+    fn period(&self) -> Option<f64> { None }
+    fn breaks(&self,_ab: [f64;2]) -> Vec<f64> { Vec::new() }
+    // the line's stretch the curve reaches over `[t0, t1]` (sampled, and grown by a quarter; the
+    // whole line where a ruling there runs parallel to the plane), screwed
+    fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {
+        let ScrewedLine {centre,axis,angle,rise,p0,run} = self.line;
+        let (lo,hi) = (0..=64).map(|j| self.u(t0+(t1-t0)*j as f64/64.).0)
+            .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),u| (l.min(u),h.max(u)));
+        let wide = 1e6*(1.+norm(p0)/norm(run).max(1e-300));
+        let (lo,hi) = if lo.is_finite() && hi.is_finite() && hi-lo <= wide { (lo-0.25*(hi-lo)-1e-9,hi+0.25*(hi-lo)+1e-9) } else { (-wide,wide) };
+        screwed_over(centre,axis,angle,rise,[t0,t1],hull([add(p0,scale(run,lo)),add(p0,scale(run,hi))]))
+    }
+    // read over the sheet, where the curve stands on its patch (off it, it runs to infinity)
+    fn speed(&self) -> f64 { SheetCut::speed(self) }
+    fn size(&self) -> f64 { 0. }
+    // from the sheet's own `v` at the point
+    fn inverse(&self,p: V) -> f64 { newton(&|t| CurveDefinition::d2(self,t),p,self.v_of(p),None) }
+    fn moved(&self,m: &Rigid) -> Curve { SheetCut::moved(self,m).curve() }
+    fn reflected(&self,_m: &Rigid) -> Result<Curve,crate::KernelError> {
+        Err(crate::KernelError::failed("a swept section's edge is not reflected yet"))
+    }
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| CurveDefinition::moved(self,m)) }
+}
+
+impl SurfaceDefinition for Blend {
+    fn kind(&self) -> &'static str { "blend" }
+    fn d1(&self,uv: Uv) -> (V,V,V) { Blend::d1(self,uv) }
+    fn enclose(&self,over: [[f64;2];2]) -> Patch<2> { Enclosed::enclose(self,over) }
+    fn domain(&self) -> [[f64;2];2] { [[0.,1.],[0.,1.]] }
+    fn periods(&self) -> [Option<f64>;2] { [self.closed.then_some(1.),None] }
+    // its edges break at their knots, each at its own fraction of `u`
+    fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> {
+        if k != 0 { return Vec::new() }
+        let mut out = Blend::breaks(self);
+        out.retain(|&u| u > span[0].min(span[1]) && u < span[0].max(span[1]));
+        out
+    }
+    fn ruled(&self) -> bool { matches!(self.carry,Carry::Line {..}) }
+    // what its patch reaches as the screw carries its sections, and within that what the range
+    // reaches of it (`bounds_reached`)
+    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3 {
+        let mut sections = self.a.bounds(self.ta);
+        widen(&mut sections,self.b.bounds(self.tb));
+        let patch = match self.carry {
+            Carry::Screw {center,axis,angle,advance} => screwed_over(center,axis,angle,advance,[0.,1.],sections),
+            Carry::Line {..} => unreachable!("a blend carried along a line is ruled"),
+        };
+        // both bound the face, so their common part does
+        self.bounds_reached(range()).map_or(patch,|part| common(part,patch))
+    }
+    fn feature(&self) -> f64 { Blend::feature(self) }
+    fn reach(&self) -> f64 { *self.kept.reach.get(|| Blend::reach(self)) }
+    fn newton(&self,p: V,hint: Uv) -> Uv { Blend::newton(self,p,hint) }
+    fn inverse(&self,p: V) -> Uv { Blend::inverse(self,p) }
+    fn inverse_cold(&self,p: V) -> Uv { Blend::inverse_cold(self,p) }
+    fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Blend::moved(self,m)) }
+    fn reflected(&self,_f: &Frame,_m: &Rigid) -> Result<(Surface,bool),crate::KernelError> { Err(crate::KernelError::failed(NOT_REFLECTED)) }
+    fn mapped(&self,a: &Affine) -> Option<DefinedSurface> { Blend::mapped(self,a).map(DefinedSurface::new) }
+    // a draft's offset is a draft (`parallel::Draft`): the blend of its sections moved on (its
+    // frame kept at its near section's ordinate, as `build::drafted` places it)
+    fn parallel(&self,f: &Frame,d: f64) -> Option<Surface> {
+        let from = crate::parallel::Draft::of(self)?;
+        let to = from.offset(d)?;
+        let o = add(f.o,scale(f.z,to.ends[0][0]-from.ends[0][0]));
+        Some(Surface::Defined(Frame {o,..*f},DefinedSurface::new(to.blend()?)))
+    }
+    fn has_parallel(&self) -> bool { crate::parallel::Draft::of(self).is_some() }
+}
+
+/// What a swept section's face or a face family's wall reflected is refused as.
+pub(crate) const NOT_REFLECTED: &str = "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
+                 surfaces of revolution, extrusions and B-spline sheets";

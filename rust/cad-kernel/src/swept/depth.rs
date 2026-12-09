@@ -310,8 +310,10 @@ pub(crate) fn ends_met(ring: &Ring,path: &Trajectory,[a,b]: [f64;2],ends: [&crat
 /// A given curve's two ends, where it is a spline's or an iso-curve's span (`geom::curve_domain`).
 fn curve_ends(c: &crate::geom::Curve) -> Vec<V> {
     use crate::geom::Curve;
+    let iso = c.defined::<crate::blend::Iso>().is_some();
     match (c,crate::geom::curve_domain(c)) {
-        (Curve::BSpline(..) | Curve::Iso(..),Some([t0,t1])) => vec![c.point(t0),c.point(t1)],
+        (Curve::BSpline(..),Some([t0,t1])) => vec![c.point(t0),c.point(t1)],
+        (Curve::Defined(_),Some([t0,t1])) if iso => vec![c.point(t0),c.point(t1)],
         _ => Vec::new(),
     }
 }
@@ -322,7 +324,7 @@ fn curve_ends(c: &crate::geom::Curve) -> Vec<V> {
 fn corners_along(c: &crate::geom::Curve,g: &dyn Fn(V) -> f64,tol: f64) -> Vec<V> {
     use crate::geom::Curve;
     // (over its span: a spline's, an iso-curve's, a conic's turn, `geom::curve_domain`)
-    let marched = matches!(c,Curve::BSpline(..) | Curve::Iso(..) | Curve::Circle(..) | Curve::Ellipse(..));
+    let marched = matches!(c,Curve::BSpline(..) | Curve::Circle(..) | Curve::Ellipse(..)) || c.defined::<crate::blend::Iso>().is_some();
     let Some([t0,t1]) = crate::geom::curve_domain(c).filter(|_| marched) else { return Vec::new() };
     let mut out = Vec::new();
     let (mut t,mut v) = (t0,g(c.point(t0)));

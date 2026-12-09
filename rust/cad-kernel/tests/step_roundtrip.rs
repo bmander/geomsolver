@@ -186,7 +186,7 @@ fn edge_fit(b: &Brep,ei: usize,fit: Fit,stated: f64) -> f64 {
 fn surface_fit(b: &Brep,fi: usize) -> f64 {
     fn fitted(s: &Surface) -> bool {
         match s {
-            Surface::Blend(..) | Surface::Family(..) => true,
+            Surface::Defined(..) => true,
             Surface::Extrusion(_,c) | Surface::Revolution(_,c) => c.exact_span().is_some(),
             Surface::Affine(m) => fitted(&m.of),
             _ => false,

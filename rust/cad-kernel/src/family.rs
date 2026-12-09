@@ -19,7 +19,8 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use crate::affine::Affine;
 use crate::enclose::{Enclosed,Patch};
-use super::geom::{diagonal,hull,include,rigidly,widen,BSpline,Box3,Curve,CurveDefinition,Defined,Rigid,Uv,V,EMPTY,NEAR};
+use super::geom::{diagonal,hull,include,rigidly,widen,BSpline,Box3,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,
+    Surface,SurfaceDefinition,Uv,V,EMPTY,NEAR};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 
@@ -636,7 +637,7 @@ impl CurveDefinition for Rail {
     fn whose(&self) -> &'static str { "a face family's" }
     fn d2(&self,t: f64) -> (V,V,V) { self.sheet.rail(self.u,t) }
     fn enclose(&self,t: [f64;2]) -> Patch<1> {
-        let p = self.sheet.enclose([[self.u,self.u],t]);
+        let p = Enclosed::enclose(&*self.sheet,[[self.u,self.u],t]);
         Patch {at:p.at,d:[p.d[1]],proved:p.proved}
     }
     fn domain(&self) -> Option<[f64;2]> { Some(self.sheet.span()) }
@@ -662,7 +663,7 @@ impl CurveDefinition for Rim {
     fn whose(&self) -> &'static str { "a face family's" }
     fn d2(&self,t: f64) -> (V,V,V) { self.sheet.rim(t,self.s) }
     fn enclose(&self,t: [f64;2]) -> Patch<1> {
-        let p = self.sheet.enclose([t,[self.s,self.s]]);
+        let p = Enclosed::enclose(&*self.sheet,[t,[self.s,self.s]]);
         Patch {at:p.at,d:[p.d[0]],proved:p.proved}
     }
     fn domain(&self) -> Option<[f64;2]> { Some([0.,1.]) }
@@ -692,3 +693,25 @@ pub(crate) fn circle(n: &[f64],rel: f64) -> Option<(V,V,f64)> {
 /// A wall of a family as the solid is built from it: its sheet and its name.
 #[derive(Clone,Debug)]
 pub struct Wall { pub sheet: Arc<Sheet>,pub name: String }
+
+impl SurfaceDefinition for Sheet {
+    fn kind(&self) -> &'static str { "family" }
+    fn d1(&self,uv: Uv) -> (V,V,V) { Sheet::d1(self,uv) }
+    fn enclose(&self,over: [[f64;2];2]) -> Patch<2> { Enclosed::enclose(self,over) }
+    fn domain(&self) -> [[f64;2];2] { [[0.,1.],self.span()] }
+    fn periods(&self) -> [Option<f64>;2] { [self.period(),self.ring_period()] }
+    // at its edge's knots, and at the joints of its pieces
+    fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> { Sheet::breaks(self,k,span) }
+    // by the ranges its numbers keep to over the stations it reaches
+    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3 { Sheet::bounds(self,range()[1]) }
+    fn feature(&self) -> f64 { Sheet::feature(self) }
+    fn reach(&self) -> f64 { self.size() }
+    fn newton(&self,p: V,hint: Uv) -> Uv { Sheet::newton(self,p,hint) }
+    fn inverse(&self,p: V) -> Uv { Sheet::inverse(self,p) }
+    fn inverse_cold(&self,p: V) -> Uv { Sheet::inverse_cold(self,p) }
+    fn sheet(&self) -> bool { true }
+    fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Sheet::moved(self,m)) }
+    fn reflected(&self,_f: &Frame,_m: &Rigid) -> Result<(Surface,bool),KernelError> {
+        Err(KernelError::failed(crate::blend::NOT_REFLECTED))
+    }
+}

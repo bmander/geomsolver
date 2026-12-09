@@ -552,7 +552,7 @@ never carried rigidly.
 side pads; `build::drafted_round`): an ellipse, or a spline round on itself, drafted — its section
 at ordinate `h` the curve's parallel `|h| tan θ` into its material, each point moved square to the
 curve in its plane: the curve carried along the normal of the sheet it sweeps along the profile's
-normal (`Curve::Parallel` over `Surface::Extrusion`'s offset), exactly, each point at its own
+normal (`parallel::Parallel` over `Surface::Extrusion`'s offset), exactly, each point at its own
 parameter. Its side between two ordinates is the `Blend` of their sections, its ruling at `t` the
 segment joining their points at `t` — the drafted surface itself, a ruled developable, nothing
 fitted (the ellipse with its semi-axes grown, the workaround, is not it: an ellipse's parallel is no

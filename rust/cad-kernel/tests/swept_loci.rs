@@ -2,11 +2,12 @@
 //! §3 and step 6, `brep::swept::closed`): a ball screwed through more than a turn at a lead short
 //! of its diameter sweeps a pipe that comes back onto itself (X5). Entered stretch by stretch, each
 //! meeting itself nowhere, the pipe's stretches meet pairwise in closed form — along the helices of
-//! the points of its circle the screw carries onto one another a turn on (`geom::Pipe::returns`),
+//! the points of its circle the screw carries onto one another a turn on (`blend::Pipe::returns`),
 //! and round the circle where two abut — and the arrangement and membership do the rest. Held to a
 //! volume worked apart from the build in the screw's helical coordinates, to a Monte Carlo of the
 //! sweep's definition, and to membership.
-use cad_kernel::geom::{Carry,Frame,Pipe};
+use cad_kernel::geom::{Carry,Frame};
+use cad_kernel::blend::Pipe;
 use cad_kernel::props::volume;
 use cad_kernel::swept::closed::closed;
 use cad_kernel::trajectory::{Screw,Trajectory};
@@ -99,7 +100,7 @@ pub(crate) fn swept_by_circles(r: f64,d: f64,k: f64,theta: f64,tol: f64) -> f64 
     cuts.windows(2).map(|w| crate::swept_slid::tamed(w[0],w[1],0.5*tol,&|rho| rho*along(rho))).sum()
 }
 
-/// **Where a pipe comes back onto itself, in closed form** (`geom::Pipe::returns`): the ball of
+/// **Where a pipe comes back onto itself, in closed form** (`blend::Pipe::returns`): the ball of
 /// radius 1 three out from the axis, screwed 0.2 a radian. Each root carries a point of the start's
 /// circle onto another a turn and more on, to rounding: `c(θ₁) = S(t) c(θ₂)`, the two at one
 /// distance from the axis and their heights a turn's rise apart once their angles round it are
@@ -198,12 +199,12 @@ fn two_stretches_of_one_pipe_meet_round_their_circle_and_along_helices() {
         let Ssi::Curves(curves) = intersect(a,b,1e-9) else { panic!("not read in closed form") };
         if let Some(Curve::Circle(f,_)) = curves.iter().find(|c| matches!(c,Curve::Circle(..))) { shared = Some(*f) }
         let circles = curves.iter().filter(|c| matches!(c,Curve::Circle(..))).count();
-        let helices = curves.iter().filter(|c| matches!(c,Curve::Iso(..))).count();
+        let helices = curves.iter().filter(|c| c.defined::<cad_kernel::blend::Iso>().is_some()).count();
         assert_eq!((circles,helices),(1,2),"{curves:?}");
         // the circle all on both; each helix a rail of the first read, all on it, and on the
         // second over the stretch of it the second covers too (past that, on its surface extended)
         for c in &curves {
-            let iso = matches!(c,Curve::Iso(..));
+            let iso = c.defined::<cad_kernel::blend::Iso>().is_some();
             let [t0,t1] = if iso { [0.,1.] } else { [0.,TAU] };
             let mut both = 0;
             for i in 0..=64 {
@@ -233,11 +234,11 @@ fn a_point_past_a_patchs_rim_is_in_none_of_its_face() {
     let [(first,_),(second,_)] = stretches(0.75*TAU,1.5*TAU);
     let fi = first.faces().iter().position(|f| f.surface.kind() == "blend").unwrap();
     let si = second.faces().iter().position(|f| f.surface.kind() == "blend").unwrap();
-    let cad_kernel::geom::Surface::Blend(_,blend) = &second.faces()[si].surface else { unreachable!() };
+    let Some(blend) = second.faces()[si].surface.defined::<cad_kernel::blend::Blend>() else { unreachable!() };
     // the second's points all round, from a hundred-thousandth to a thousandth of a radian of turn
     // on from where it starts, beside the first's end circle
     let span = 0.75*TAU;
-    let cad_kernel::geom::Surface::Blend(_,earlier) = &first.faces()[fi].surface else { unreachable!() };
+    let Some(earlier) = first.faces()[fi].surface.defined::<cad_kernel::blend::Blend>() else { unreachable!() };
     let (a,b) = (Located::new(&first,1e-6),Located::new(&second,1e-6));
     for i in 0..64 {
         for past in [1e-5,1e-4,1e-3] {

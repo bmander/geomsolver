@@ -7,7 +7,7 @@
 //! by one screw, the canal's two half balls the only difference; and the family exports as the
 //! canal does.  A station something else reads the running number of is no motion's sweep.
 use crate::common::{close, ent, parsed::determined};
-use gcs_core::brep::geom::{Carry, Surface};
+use gcs_core::brep::geom::Carry;
 use gcs_core::brep::topo::Brep;
 use gcs_core::brep::{export, props, sweep::Say};
 use gcs_core::program::Elaborated;
@@ -28,10 +28,7 @@ fn exported(e: &Elaborated, name: &str) -> Brep {
 
 /// The carry of every wall of `b` that is a surface carried by one (`Blend`).
 fn carries(b: &Brep) -> Vec<Carry> {
-    b.faces().iter().filter_map(|f| match &f.surface {
-        Surface::Blend(_, blend) => Some(blend.carry),
-        _ => None,
-    }).collect()
+    b.faces().iter().filter_map(|f| f.surface.defined::<gcs_core::brep::blend::Blend>().map(|blend| blend.carry)).collect()
 }
 
 /// A screw's carry, as the numbers it says: its centre, its unit axis, its turn and its rise.

@@ -247,11 +247,11 @@ fn within_stretch(c: &Curve,t: f64,span: [f64;2],reach: f64) -> Option<f64> {
 /// `tol` reads whether the two are of one sheet, one screw or one plane; `reach` whether a
 /// crossing lies on the other curve within its stretch (`crossings_in`).
 pub(crate) fn screwed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: Tol,reach: f64) -> Option<Vec<(f64,V)>> {
-    use super::geom::SheetCut;
+    use crate::blend::{Iso,SheetCut};
     // the cut whose rule is read, the other curve, and their stretches
-    let (cut,other,cut_is_a,cut_t,other_t) = match (a,b) {
-        (Curve::SheetCut(x),o) => (x,o,true,ta,tb),
-        (o,Curve::SheetCut(x)) => (x,o,false,tb,ta),
+    let (cut,other,cut_is_a,cut_t,other_t) = match (a.defined::<SheetCut>(),b.defined::<SheetCut>()) {
+        (Some(x),_) => (x,b,true,ta,tb),
+        (_,Some(x)) => (x,a,false,tb,ta),
         _ => return None,
     };
     // a ruling the cut's plane holds (laid beside the cut, or an edge lying along it): the cut crosses
@@ -269,15 +269,15 @@ pub(crate) fn screwed_crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol:
     // the other's rule — a cut's on the same sheet, or a helix's `u` on this one — and whether the
     // two parameters are one (both the sheet's `v`)
     let (second,one): (Result<&SheetCut,f64>,bool) = match other {
-        Curve::SheetCut(y) if y.blend == cut.blend => (Ok(&**y),true),
-        Curve::Iso(y,u) if *y == cut.blend => (Err(*u),true),
-        Curve::Iso(_,_) => {
+        Curve::Defined(d) if let Some(y) = d.of::<SheetCut>() && y.blend == cut.blend => (Ok(y),true),
+        Curve::Defined(d) if let Some(y) = d.of::<Iso>() && y.blend == cut.blend => (Err(y.u),true),
+        Curve::Defined(d) if d.of::<Iso>().is_some() => {
             // a helix of another sheet lying on this one: its `u` here, the same at both its ends
             let ends = other_t.map(|t| cut.rule_at(other.point(t)));
             if (ends[0]-ends[1]).abs()*cut.run() > tol.length() { return None }
             (Err(0.5*(ends[0]+ends[1])),false)
         }
-        Curve::SheetCut(y) => {
+        Curve::Defined(d) if let Some(y) = d.of::<SheetCut>() => {
             // one plane, two sheets of one screw: the helix they share, as `u` on the first
             if crate::util::space::norm(crate::util::space::cross(cut.n,y.n)) > part::PARALLEL || (cut.h-dot(cut.n,y.n)*y.h).abs() > tol.length() { return None }
             match super::ssi::helix_between(&cut.blend,&y.blend,tol)? {
@@ -781,15 +781,16 @@ fn closed(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Certifie
         // sheet meets that line's cylinder along (`line_along_screw`); a straight edge's sheet
         // where the line crosses it cleanly (`line_screwed_line`); any other sheet, and any other
         // reading of those, by the general reading
-        (&Curve::Line {p,d},Surface::Blend(_,b)) => match b.level_circle().map(|c| line_screwed_circle(p,d,[t0,t1],&c,tol)) {
-            None | Some(Err(Uncertified::NoForm)) => match line_along_screw(p,d,[t0,t1],b,tol) {
-                Err(Uncertified::NoForm) => line_screwed_line(p,d,[t0,t1],b,tol),
+        (&Curve::Line {p,d},Surface::Defined(_,s)) if let Some(b) = s.shared::<crate::blend::Blend>() => match b.level_circle().map(|c| line_screwed_circle(p,d,[t0,t1],&c,tol)) {
+            None | Some(Err(Uncertified::NoForm)) => match line_along_screw(p,d,[t0,t1],&b,tol) {
+                Err(Uncertified::NoForm) => line_screwed_line(p,d,[t0,t1],&b,tol),
                 read => read,
             },
             Some(read) => read,
         },
-        (Curve::Circle(f,big),Surface::Blend(_,b)) => circle_round_screwed(f,big.abs(),b,[t0,t1],tol),
-        (Curve::Iso(b,u),Surface::Sphere(c,r)) => helix_sphere(b,*u,c.o,r.abs(),[t0,t1],tol),
+        (Curve::Circle(f,big),Surface::Defined(_,s)) if let Some(b) = s.shared::<crate::blend::Blend>() => circle_round_screwed(f,big.abs(),&b,[t0,t1],tol),
+        (Curve::Defined(d),Surface::Sphere(c,r)) if let Some(i) = d.of::<crate::blend::Iso>() =>
+            helix_sphere(&i.blend,i.u,c.o,r.abs(),[t0,t1],tol),
         // a circle's or an ellipse's on any surface with an algebraic form here, an edge of a
         // drum, a fillet's rim or a section's arc (#780 R2)
         (Curve::Circle(..) | Curve::Ellipse(..),_) if degree(surface).is_some() => conic_algebraic(curve,[t0,t1],surface,tol),
@@ -1920,9 +1921,8 @@ pub fn domain(surface: &Surface) -> Option<[[f64;2];2]> {
         Surface::Sphere(..) => Some([[0.,TAU],[-FRAC_PI_2,FRAC_PI_2]]),
         Surface::Torus(..) => Some([[0.,TAU],[0.,TAU]]),
         Surface::Revolution(_,c) => Some([[0.,TAU],curve_domain(c)?]),
-        Surface::Blend(..) => Some([[0.,1.],[0.,1.]]),
+        Surface::Defined(_,d) => Some(d.domain()),
         Surface::BSpline(_,n) => Some(n.domain()),
-        Surface::Family(_,w) => Some([[0.,1.],w.span()]),
         Surface::Affine(m) => domain(&m.of),
         Surface::Offset(_,n,_) => Some(n.domain()),
         Surface::Tube(_,c,_) => Some([curve_domain(c)?,[0.,TAU]]),
@@ -1998,7 +1998,7 @@ fn line_chord(w: V,e: V,r: f64,tol: Tol) -> Meets {
 }
 
 /// **A line through `p` along the unit `d`, over `[t0, t1]`, against the sheet a level circle screws
-/// into** (`geom::LevelCircle`, a round rim under a screw, #721 F2c5), its roots isolated, not
+/// into** (`blend::LevelCircle`, a round rim under a screw, #721 F2c5), its roots isolated, not
 /// sampled. The circle level with the line's point `q(t)` is at the `v` its height gives, linear
 /// in `t`; screwed back from there, `q(t)` lies in the circle's plane, at `A(t)` from its centre,
 /// and the line meets the sheet where `G(t) = |A(t)|² − r² = 0`. Across the axis `A(t) = R(−θ v(t))
@@ -2007,7 +2007,7 @@ fn line_chord(w: V,e: V,r: f64,tol: Tol) -> Meets {
 /// its roots isolated by them (`util::isolate`, #814). Square to the axis the line is level and
 /// meets the one circle there as a chord. A thin sheet's two crossings a hair apart are both
 /// found: no step need land between them.
-fn line_screwed_circle(p: V,d: V,[t0,t1]: [f64;2],c: &super::geom::LevelCircle,tol: Tol) -> Certified {
+fn line_screwed_circle(p: V,d: V,[t0,t1]: [f64;2],c: &super::blend::LevelCircle,tol: Tol) -> Certified {
     use crate::util::space::sub;
     let k = c.axis;
     let perp = |x: V| sub(x,scale(k,dot(x,k)));
@@ -2066,7 +2066,7 @@ impl crate::util::isolate::Formula for Screwed {
 /// within the sheet. Where the helix is one the sheet touches the cylinder along, the circle,
 /// lying in the cylinder, touches the sheet there. `NoForm` for a circle not about the screw's axis,
 /// or a sheet no circle screws into.
-fn circle_round_screwed(f: &super::geom::Frame,big: f64,b: &std::sync::Arc<super::geom::Blend>,[t0,t1]: [f64;2],tol: Tol) -> Certified {
+fn circle_round_screwed(f: &super::geom::Frame,big: f64,b: &std::sync::Arc<super::blend::Blend>,[t0,t1]: [f64;2],tol: Tol) -> Certified {
     use crate::util::space::{cross,sub};
     let super::geom::Carry::Screw {center,axis,angle,advance} = b.carry else { return Err(Uncertified::NoForm) };
     let k = crate::util::space::normalised(axis).ok_or(Uncertified::NoForm)?;
@@ -2097,17 +2097,17 @@ fn circle_round_screwed(f: &super::geom::Frame,big: f64,b: &std::sync::Arc<super
 /// where the circle's distance from the axis turns), what a circle about the axis
 /// (`circle_round_screwed`) and a line along it (`line_along_screw`) are crossed by. `NoForm` for a
 /// sheet no circle screws into.
-fn screw_helices(b: &std::sync::Arc<super::geom::Blend>,big: f64,tol: Tol) -> Result<Vec<f64>,Uncertified> {
+fn screw_helices(b: &std::sync::Arc<super::blend::Blend>,big: f64,tol: Tol) -> Result<Vec<f64>,Uncertified> {
     let super::geom::Carry::Screw {center,axis,..} = b.carry else { return Err(Uncertified::NoForm) };
     let k = crate::util::space::normalised(axis).ok_or(Uncertified::NoForm)?;
     let helices = super::ssi::screwed_circle_round(b,&super::geom::Frame::about(center,k),big,tol).ok_or(Uncertified::NoForm)?;
-    Ok(helices.into_iter().filter_map(|c| if let Curve::Iso(_,u) = c { Some(u) } else { None }).collect())
+    Ok(helices.into_iter().filter_map(|c| c.defined::<crate::blend::Iso>().map(|i| i.u)).collect())
 }
 
 /// A screwed sheet's point on the helix `u` at `v` (clamped to the sheet), and whether the sheet
 /// touches the cylinder about the axis there: on a helix it touches that cylinder along, its normal
 /// is the cylinder's own.
-fn on_screw_helix(b: &super::geom::Blend,u: f64,v: f64) -> (V,bool) {
+fn on_screw_helix(b: &super::blend::Blend,u: f64,v: f64) -> (V,bool) {
     use crate::util::space::{cross,normalised,sub};
     let super::geom::Carry::Screw {center,axis,..} = b.carry else { unreachable!("a screwed sheet") };
     let (p,su,sv) = b.d1([u,v.clamp(0.,1.)]);
@@ -2129,7 +2129,7 @@ fn on_screw_helix(b: &super::geom::Blend,u: f64,v: f64) -> (V,bool) {
 /// uncut, split nothing (the ball-end mill at 4 mm a turn,
 /// `swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`).
 /// A touch where the sheet's normal there is the cylinder's. `NoForm` for any other line or sheet.
-fn line_along_screw(p: V,d: V,[t0,t1]: [f64;2],b: &std::sync::Arc<super::geom::Blend>,tol: Tol) -> Certified {
+fn line_along_screw(p: V,d: V,[t0,t1]: [f64;2],b: &std::sync::Arc<super::blend::Blend>,tol: Tol) -> Certified {
     use crate::util::space::{cross,normalised,sub};
     let super::geom::Carry::Screw {center,axis,angle,..} = b.carry else { return Err(Uncertified::NoForm) };
     let k = normalised(axis).ok_or(Uncertified::NoForm)?;
@@ -2169,7 +2169,7 @@ fn line_along_screw(p: V,d: V,[t0,t1]: [f64;2],b: &std::sync::Arc<super::geom::B
 /// is the general reading's (`NoForm`): a touch, and a meeting at an end of the sheet or the line,
 /// are read by its rules alone. The general reading isolated the three unknowns at once, a ray
 /// of a point's location against a screwed sheet the slowest read of a sweep's build.
-fn line_screwed_line(p: V,d: V,[t0,t1]: [f64;2],b: &super::geom::Blend,tol: Tol) -> Certified {
+fn line_screwed_line(p: V,d: V,[t0,t1]: [f64;2],b: &super::blend::Blend,tol: Tol) -> Certified {
     use crate::util::space::{cross,sub};
     let (&Curve::Line {d:da,..},&Curve::Line {d:db,..}) = (&b.a,&b.b) else { return Err(Uncertified::NoForm) };
     if !(t0.is_finite() && t1.is_finite() && t1 > t0) { return Err(Uncertified::NoForm) }
@@ -2257,7 +2257,7 @@ impl crate::util::isolate::Formula for Ruled {
 /// `Num` (`Helical`) and isolated by its enclosures (`util::isolate`, #814): a stretch dropped where
 /// `G` cannot reach nought across it, read as one root where it is monotone, halved otherwise, a
 /// touch where it only reaches nought.
-fn helix_sphere(b: &super::geom::Blend,u: f64,c: V,r: f64,[t0,t1]: [f64;2],tol: Tol) -> Certified {
+fn helix_sphere(b: &super::blend::Blend,u: f64,c: V,r: f64,[t0,t1]: [f64;2],tol: Tol) -> Certified {
     use crate::util::space::sub;
     let super::geom::Carry::Screw {center,axis,angle,advance} = b.carry else { return Err(Uncertified::NoForm) };
     let p0 = b.d1([u,0.]).0;
@@ -2753,13 +2753,13 @@ impl<'a> Located<'a> {
                 // contact reaches the vertex, which the envelope touches there — leaves the search
                 // over the whole wall a double root it cannot prove, and none past the face's
                 // stretch is a crossing of the face
-                Surface::Family(frame,w) if !w.is_ring() => {
+                Surface::Defined(frame,d) if let Some(w) = d.of::<crate::family::Sheet>() && !w.is_ring() => {
                     let [a,b] = w.span();
                     let v = [v[0].max(a),v[1].min(b)];
                     if !(v[1] > v[0]) || (v[0] <= a && v[1] >= b) { return None }
                     let cut = w.restricted(v).ok()?;
                     let cut = if w.is_layered() { cut.layered() } else { cut };
-                    Some(Surface::Family(*frame,std::sync::Arc::new(cut)))
+                    Some(Surface::Defined(*frame,crate::geom::DefinedSurface::new(cut)))
                 }
                 _ => None,
             }

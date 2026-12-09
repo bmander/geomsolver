@@ -58,7 +58,7 @@ fn two_meetings_lying_along_one_helix_are_read_as_one_curve() {
 #[test]
 fn a_piece_of_a_screwed_sheet_is_boxed_by_what_it_reaches() {
     let s = screwed_sheet([10.,0.,0.],[0.,1.,0.],20.,6.,5.,0.5);
-    let Surface::Blend(_,blend) = &s else { panic!("a blend") };
+    let Some(blend) = s.defined_shared::<cad_kernel::blend::Blend>() else { panic!("a blend") };
     let size = |(lo,hi): ([f64;3],[f64;3])| distance(lo,hi);
     let holds = |b: ([f64;3],[f64;3]),p: [f64;3]| (0..3).all(|k| p[k] >= b.0[k]-1e-12 && p[k] <= b.1[k]+1e-12);
     let ring = s.bounds_over(|| [[0.,1.],[0.,1.]]);
@@ -75,8 +75,8 @@ fn a_piece_of_a_screwed_sheet_is_boxed_by_what_it_reaches() {
     assert!(size(piece) < 0.2*size(ring),"the piece's box {:.3} against the ring's {:.3}",size(piece),size(ring));
     // the helix of the line's foot, and the cut of the plane along the axis holding its ruling there
     let Ssi::Curves(cut) = intersect(&Surface::Plane(Frame::about([10.,0.,0.],[1.,0.,0.])),&s,1e-9) else { panic!("a closed form") };
-    let Some(cut) = cut.into_iter().find(|c| matches!(c,Curve::SheetCut(_))) else { panic!("a sheet cut") };
-    for c in [Curve::Iso(blend.clone(),0.5),cut] {
+    let Some(cut) = cut.into_iter().find(|c| c.defined::<cad_kernel::blend::SheetCut>().is_some()) else { panic!("a sheet cut") };
+    for c in [cad_kernel::blend::Iso::curve(blend.clone(),0.5),cut] {
         let t = [0.3,0.4];
         let bx = c.bounds(t);
         for k in 0..=32 { let p = c.point(t[0]+(t[1]-t[0])*k as f64/32.); assert!(holds(bx,p),"{}: {p:?} outside {bx:?}",c.kind()) }

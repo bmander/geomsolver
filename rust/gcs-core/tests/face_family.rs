@@ -456,7 +456,7 @@ fn a_family_mapped_is_its_image() {
         let a = Affine::new([[1., 0.4, 0.2], [0., 1., -0.3], [0.1, 0., 1.]], [1., -2., 0.5]).unwrap();
         let m = b.mapped(&a);
         assert!(m.faces().iter().any(|f| matches!(&f.surface, Surface::Affine(w)
-            if matches!(w.of, Surface::Family(..) | Surface::Blend(..)))), "{name}: a wall wrapped");
+            if matches!(w.of, Surface::Defined(..)))), "{name}: a wall wrapped");
         m.check(1e-9 * m.size()).unwrap_or_else(|k| panic!("{name}: {}", k.msg));
         near(gcs_core::brep::props::volume(&m), a.det().abs() * whole, 1e-9, name);
         let back = m.mapped(&a.inverse());

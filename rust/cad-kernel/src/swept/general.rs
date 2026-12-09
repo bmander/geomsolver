@@ -1763,14 +1763,15 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         let r = Arc::new(sheet.restricted([s0,s1]).map_err(Unbuilt::Failed)?.layered());
         let (p,du,ds) = r.d1([0.5,0.5*(s0+s1)]);
         let normal = crate::util::space::normalised(cross(du,ds)).unwrap_or([0.,0.,1.]);
-        Ok(Surface::Family(Frame::about(p,normal),r))
+        Ok(Surface::Defined(Frame::about(p,normal),crate::geom::DefinedSurface::of_shared(r)))
     };
 
     // per bearer split: its runs, each its span, surface and faces' indices, and the curves given
     // between each two runs
     let mut split: Vec<Option<Runs>> = vec![None;breps.len()];
     for x in 0..breps.len() {
-        let Surface::Family(_,sheet) = &surfaces[x] else { continue };
+        let Some(sheet) = surfaces[x].defined_shared::<Sheet>() else { continue };
+        let sheet = &sheet;
         let mut stretches: Vec<[f64;2]> = spans[x].clone();
         stretches.sort_by(|a,b| a[0].total_cmp(&b[0]));
         stretches.dedup();
@@ -1887,7 +1888,7 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
         let found = surfaces.iter().position(|x| x == s).and_then(|x| split[x].as_ref().map(|sp| (x,sp)));
         match found {
             Some((x,(runs,_))) => {
-                let Surface::Family(_,sheet) = &surfaces[x] else { return vec![(s.clone(),None)] };
+                let Some(sheet) = surfaces[x].defined_shared::<Sheet>() else { return vec![(s.clone(),None)] };
                 runs.iter().map(|r| (r.1.clone(),Some((sheet.clone(),r.0)))).collect()
             }
             None => vec![(s.clone(),None)],
@@ -2023,7 +2024,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
             let [a,b] = sheet.span();
             let (p,du,ds) = sheet.d1([0.5,0.5*(a+b)]);
             let normal = crate::util::space::normalised(cross(du,ds)).unwrap_or([0.,0.,1.]);
-            Surface::Family(Frame::about(p,normal),sheet.clone())
+            Surface::Defined(Frame::about(p,normal),crate::geom::DefinedSurface::of_shared(sheet.clone()))
         }
     };
     let mut out = Brep::editor();

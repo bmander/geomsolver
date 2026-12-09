@@ -111,7 +111,7 @@ impl Out {
             }
             // (written above, or as its face's net: `solid` writes a face here only where
             // `face_net` gives none, and it gives one for each of these)
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Defined(..) | Surface::BSpline(..)
                 | Surface::Affine(..) | Surface::Tube(..) => return Err(KernelError::failed(format!("a {} written as no net",s.kind()))),
             // a sheet's offset read from a file (`OFFSET_SURFACE` of a net), written so again:
             // `S + d N`, `N` the unit `S_u × S_v`, as the standard's and the reader's
@@ -180,7 +180,7 @@ impl Out {
 
 /// Whose curve `c` is, as a fitted curve's refusal names it.
 fn whose(c: &Curve) -> &'static str {
-    match c { Curve::SheetCut(..) => "a screwed sheet's",
+    match c {
         Curve::Defined(d) => d.whose(),
         _ => "a face family's" }
 }
@@ -1147,8 +1147,8 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
                 (spline(o,bs.degree,&ids,&bs.knots,bs.weights.as_deref()),0.)
             }
             // a loft's rail: the cubic through it, fitted within `FIT`, its parameter the rail's
-            Curve::Iso(bl,u) => {
-                let (fit,err) = match super::nurbs::fit_curve(&|v| bl.d1([*u,v]).0,3,8,FIT) {
+            Curve::Defined(d) if let Some(&crate::blend::Iso {blend: ref bl,u}) = d.of::<crate::blend::Iso>() => {
+                let (fit,err) = match super::nurbs::fit_curve(&|v| bl.d1([u,v]).0,3,8,FIT) {
                     Some((fit,err)) if err <= FIT => (fit,err),
                     Some((_,err)) => return Err(KernelError::failed(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}"))),
                     None => return Err(KernelError::failed("a loft's rail could not be fitted (it is degenerate)")),
@@ -1158,7 +1158,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             }
             // a family's rail or rim likewise, its parameter the rail's or the rim's; an affine image
             // of a curve (a rail under a shear); and a plane's cut of a screwed sheet
-            Curve::Affine(..) | Curve::SheetCut(..) | Curve::Defined(..) => {
+            Curve::Affine(..) | Curve::Defined(..) => {
                 fitted(o,c,e.t,whose(c))?
             }
             // a traced curve: the cubic through its points and tangents within `fit`'s bar, as

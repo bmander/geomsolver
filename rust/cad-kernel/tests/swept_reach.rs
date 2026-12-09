@@ -6,7 +6,8 @@
 //! sheet the screw carries (`ssi::carried_round`): the sheet's paths of the section's crossings of
 //! the cylinder, in closed form.
 use cad_kernel::build::{disc,prism,Profile,ProfileEdge};
-use cad_kernel::geom::{tolerance,Blend,Carry,Curve,Frame,Surface};
+use cad_kernel::geom::{tolerance,Carry,Curve,Frame,Surface};
+use cad_kernel::blend::Blend;
 use cad_kernel::nurbs::BSpline;
 use cad_kernel::ssi::{intersect,Ssi};
 use cad_kernel::graph::cut_from;
@@ -62,7 +63,7 @@ fn a_cylinder_about_the_screw_meets_a_carried_section_in_its_paths() {
     let curve = Curve::BSpline(Arc::new(section(0)));
     let carry = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:3.*std::f64::consts::PI,advance:9.};
     let sheet = Blend::of(curve.clone(),[3.,10.],curve.clone(),[3.,10.],carry,true);
-    let sheet = Surface::Blend(Frame::about([0.;3],[0.,0.,1.]),Arc::new(sheet));
+    let sheet = Surface::Defined(Frame::about([0.;3],[0.,0.,1.]),cad_kernel::geom::DefinedSurface::new(sheet));
     for r in [4.,5.,7.25,11.] {
         let cylinder = Surface::Cylinder(Frame::about([0.;3],[0.,0.,1.]),r);
         let Ssi::Curves(paths) = intersect(&cylinder,&sheet,1e-9) else { panic!("radius {r}: no paths read") };
@@ -72,7 +73,7 @@ fn a_cylinder_about_the_screw_meets_a_carried_section_in_its_paths() {
         }).count();
         assert_eq!(paths.len(),crossings,"radius {r}");
         for c in &paths {
-            assert!(matches!(c,Curve::Iso(..)),"radius {r}: a {} for a path",c.kind());
+            assert!(c.defined::<cad_kernel::blend::Iso>().is_some(),"radius {r}: a {} for a path",c.kind());
             for k in 0..=16 {
                 let p = c.point(k as f64/16.);
                 assert!((off_axis(p)-r).abs() <= 1e-12*(1.+r),"radius {r}: {p:?} off the cylinder by {:e}",off_axis(p)-r);

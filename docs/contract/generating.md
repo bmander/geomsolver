@@ -965,7 +965,7 @@ vertex, it closed at a line's, doubled its spans to four thousand, and every inv
 read them all (750 µs an inverse on the leaning torus's sheets, 28 µs now). It is carried exactly (`contacts::carried`):
 placed at the roll's start and carried to its end as one face of a blend between the curve and its
 image (`Surface::Blend`, `Carry::Line` under a slide, `Carry::Screw` under a turn or a screw), its
-rails the paths of its ends (`Curve::Iso`), a closed piece's one rail its seam; the carry is held to
+rails the paths of its ends (`blend::Iso`), a closed piece's one rail its seam; the carry is held to
 the path's own pose at the roll's end. `contacts::candidates` gives each face's pieces carried and
 the tool at the roll's two ends; a face read whole is refused by name (`Curved`) before any face is
 read. **A sharp edge's fan is a contact of its own** (S2, `contacts::fan_runs`): a point of an edge
@@ -1746,7 +1746,7 @@ square to the turn's velocity where `ρ̂ · W = C`, `W = cos α (Z × q) − R 
 plane and `C = sin α a · (Z × q)`, `q = m(v) − c`: `A cos u + B sin u = C`, two roots, written without
 an angle as `ρ̂ = (C W ± √(|W|² − C²) a × W)/|W|²`. Each sign is a curve along the face, and turned it
 sweeps the surface of revolution of its meridian — where its points go in `(ρ, z)` — held as that
-closed form in `v` with its derivatives, not fitted (`turned::Turned`, `Curve::Turned`; its jets one
+closed form in `v` with its derivatives, not fitted (`turned::Turned`, a `Curve::Defined`; its jets one
 formula read in floats and in outward-rounded intervals, `turned::Num`). Its candidate (`Cutter::Turned`)
 is that meridian a twentieth past the face's span each way, closed down the axis at both ends and
 turned once (`ProfileEdge::Exact`, `build::revolve`); refused (`Curved`) unless the contact is a
@@ -1821,7 +1821,7 @@ two roots on each latitude that meet at the silhouette's top and bottom, the bra
 `A² + B² = C²` lying on the face; in the angle chart two smooth closed curves, `n = ±(D_z ρ̂ − g z)/
 √(D_z² + g²)`, the outer and the inner half of the tube. So the patch is read across the locus, not
 cut: each curve rational in `s = tan(u/2)` but for that root, in two halves `s ∈ [−1, 1]`, its jets
-one formula read in floats and in outward intervals (`turned::Num`; `slid::Slid`, `Curve::Slid` —
+one formula read in floats and in outward intervals (`turned::Num`; `slid::Slid`, a `Curve::Defined` —
 the contact itself, or its apparent contour along `D` — its point, box, inverse and speed read off
 its jets as a turned contact's are, `turned::Exact`). Each contact swept along `D` is the cylinder
 over its contour (`Surface::Extrusion` of the contour, `ProfileEdge::Exact`), its candidate the
