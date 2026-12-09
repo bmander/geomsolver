@@ -29,6 +29,7 @@
 #[doc(hidden)] pub mod util;
 #[doc(hidden)] pub mod error;
 #[doc(hidden)] pub mod geom;
+#[doc(hidden)] pub mod blend;
 #[doc(hidden)] pub mod affine;
 #[doc(hidden)] pub mod mesh;
 #[doc(hidden)] pub mod nurbs;

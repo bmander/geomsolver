@@ -2035,7 +2035,7 @@ closed form — and held reduced at three leads, each cell to its closed form
 (`swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`). The pipe is inverted
 off its spine, #780 C1: each foot of a point on the patch lies on the circle about a foot of it on
 the centre's helix or on an end circle, those feet isolated by their enclosures (#814) and the nearest taken,
-`geom::Blend::pipe`, `Pipe::feet`, no warm start and no search;
+`blend::Blend::pipe`, `Pipe::feet`, no warm start and no search;
 `swept_closed::a_balls_pipe_is_inverted_off_its_spine`. Only the spine's stretches that can hold
 the nearest are searched (`Pipe::nearest_feet`, #798): the spine cut a sixteenth of a turn a
 stretch, one is passed by where every circle about it stands farther from the point, by its ends'
@@ -2083,7 +2083,7 @@ of crossing searches against 2400-point traces; it is 12 s.
 screw comes back onto itself where its roll passes a turn at a lead short of its diameter. In the
 screw's helical coordinates the pipe is its circle's points' helices, so it meets itself exactly
 where the circle holds two points at one distance from the axis whose `z − κψ` differ by a whole
-number of turns' rise, each such pair a helix (`geom::Pipe::returns`, isolated by the Krawczyk operator, #814;
+number of turns' rise, each such pair a helix (`blend::Pipe::returns`, isolated by the Krawczyk operator, #814;
 `swept_loci::a_pipe_comes_back_onto_itself_along_helices`). Such a pipe is entered in stretches of
 the roll of at most half a turn, each meeting itself nowhere, no two joints, nor a joint and an
 end, a return's turn apart (`closed::twist::pipe_stretches`); one that does not come back is
