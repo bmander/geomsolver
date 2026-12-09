@@ -8,6 +8,42 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A curve one feature makes is a definition behind a trait, and `geom` names none** (#1083, the
+  spike). Added `CurveDefinition`, `Defined` and `Same` (`geom::defined`): `Curve::Defined` holds a
+  definition every reader reads through what it answers — its kind and whose it is, its point and
+  two derivatives, its enclosure, span, period, breaks, box, speed and foot, its images under a
+  rigid motion, a reflection and an affine map — and through what it may answer, each refused by
+  default: a foot refined from a hint, the plane it lies in. Equality is the definition's own
+  (`Same`), and `Defined::of` reads one back as its type. Breaking: `Curve::Trochoid` is gone; a
+  point's path under turns and slides is `Trochoid::curve()`, a `Curve::Defined`, its kind still
+  "trochoid", and `trochoid` stands in the features layer. A plane's cut of an extrusion of a
+  definition lying in a plane is that curve carried onto the plane only where its plane is square
+  to the sweep (it was assumed square), and the carried frame's origin is its own plus the lift,
+  an ulp from the lifted origin it was.
+- **A turned and a slid contact, a face's moved edge, and a face family's rail and rim are
+  definitions** (#1083). Breaking: `Curve::Turned`, `Curve::Slid`, `Curve::Parallel`,
+  `Curve::Rail` and `Curve::Rim` are gone; each is a `Curve::Defined` made by its feature
+  (`Turned::curve`, `Slid::curve`, `Parallel::curve`, `family::Rail::curve`,
+  `family::Rim::curve`), its kind the same, and read back as its type by `Curve::defined`.
+  `CurveDefinition::span` answers only a span read exactly (`Curve::exact_span`); the domain every
+  definition answers is `CurveDefinition::domain`.
+- **A swept section's patch and what is read of it in closed form stand in `blend`** (#1083):
+  `Blend`, `Pipe`, `SheetCut` and the screwed line move out of `geom`, and a patch's rail and a
+  plane's cut of a screwed sheet are definitions. Breaking: `geom::Blend`, `geom::Pipe` and
+  `geom::SheetCut` are `blend::Blend`, `blend::Pipe` and `blend::SheetCut`; `Curve::Iso` and
+  `Curve::SheetCut` are gone, each a `Curve::Defined` (`blend::Iso::curve`, `SheetCut::curve`),
+  its kind the same.
+- **A surface one feature makes is a definition behind a trait** (#1083). Added
+  `SurfaceDefinition` and `DefinedSurface`: `Surface::Defined` holds its frame and a definition
+  read through what it answers — its kind, point and partials, enclosure, domain, periods, breaks,
+  box, feature, reach, foot and images — and through what it may answer, each refused by default.
+  Breaking: `Surface::Blend` and `Surface::Family` are gone; each is a `Surface::Defined`, its kind
+  the same ("blend", "family"), read back by `Surface::defined` and `Surface::defined_shared`.
+- **Where two surfaces meet in closed form is a table of rows** (#1083, `ssi::FORMS`): each row
+  the kinds it reads on either side, which way round, its form, and the name `ssi::bypassing`
+  turns it off by. Every meeting is what it was. Breaking: `ssi::Recognised` names every row (its
+  four names kept), its discriminants indices rather than bits.
+
 ## [0.35.0] - 2026-12-08
 
 - **A helicon face gear is hobbed whole by its worm** (#1109; brep-bench's

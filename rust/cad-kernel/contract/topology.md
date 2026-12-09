@@ -403,7 +403,7 @@ a node on a fitted sheet's curved edge.
 **Gate:** `swept_loci::the_tight_ball_holds_at_the_kernels_tolerance`.
 
 **A swept sheet's face across its fold is read by columns** (`props`'s `by_columns`, #880 T1b):
-where a carried section's sheet (`Surface::Blend`) folds at a face — its area factor
+where a carried section's sheet (`blend::Blend`) folds at a face — its area factor
 (`Surface::area_factor`, `|S_u × S_v|` over `|S_u| |S_v|`) below a millionth at a point of a use the
 face's box is read from, no point inverted but those, the fold point's path — a point beside the
 fold stands in the parameters at the square root of its distance in space, and a use inverted onto
@@ -552,7 +552,7 @@ never carried rigidly.
 side pads; `build::drafted_round`): an ellipse, or a spline round on itself, drafted — its section
 at ordinate `h` the curve's parallel `|h| tan θ` into its material, each point moved square to the
 curve in its plane: the curve carried along the normal of the sheet it sweeps along the profile's
-normal (`Curve::Parallel` over `Surface::Extrusion`'s offset), exactly, each point at its own
+normal (`parallel::Parallel` over `Surface::Extrusion`'s offset), exactly, each point at its own
 parameter. Its side between two ordinates is the `Blend` of their sections, its ruling at `t` the
 segment joining their points at `t` — the drafted surface itself, a ruled developable, nothing
 fitted (the ellipse with its semi-axes grown, the workaround, is not it: an ellipse's parallel is no

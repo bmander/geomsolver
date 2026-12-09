@@ -50,7 +50,7 @@ impl Lay {
             Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) | Surface::Tube(..) => {
                 Lay::Neither
             }
-            Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Defined(..) | Surface::BSpline(..)
             | Surface::Affine(..) | Surface::Offset(..) => Lay::Unread(s.kind()),
         }
     }

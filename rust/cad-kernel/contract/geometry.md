@@ -74,6 +74,62 @@ Boor. Rational curves use the same basis in homogeneous coordinates as before.
 elevation over translated and scaled domains, with and without weights, at the ends and outside the
 domain, and checks that an unclamped cubic keeps its own basis.
 
+## A curve one feature makes is a definition that feature holds, read through what it answers
+
+**Gate:** `defined_curves::a_curve_defined_outside_the_crate_is_read_as_every_curve_is`,
+`defined_curves::two_defined_curves_are_one_where_their_definitions_are`,
+`layers::no_module_names_a_higher_layer`.
+
+**A curve one feature makes is a definition that feature holds** (#1083): `Curve::Defined` holds a
+`geom::CurveDefinition` in the feature's own module, and every reader of a curve — `geom`'s
+evaluation, foot, box and domain, `enclose`'s certified enclosure, `affine`'s image, `ssi`'s cut of
+an extrusion, `step`'s fitted curve — reads it through what the trait answers and never by its
+type, so `geom` names none of them. A definition answers its kind and whose it is (as a refusal
+names it), its point and two derivatives, its enclosure over a stretch, its span, period and
+breaks, its box and speed, its foot, and its images under a rigid motion and a reflection. What
+it may answer defaults to a refusal, never a guess: no foot refined from a hint (its surface's
+foot read whole, its size none), no plane it lies in (an extrusion's cut by a plane square to it
+traced), and no image under an affine map but its rigid motion's (any other wrapped,
+`Curve::Affine`). Two are one curve where their definitions are of
+one type and equal by its own `PartialEq` (`Same`); a curve of the core is never one. A
+definition is read back as its type (`Defined::of`, `Curve::defined`) only by the feature that made
+it (a profile's trochoid written back as its stroke, a sweep's dump) and by a closed form of a pair
+it is one of (a plane's cut of a slid contact's extrusion, a circle's crossing of a turned contact,
+a fan's rail held to a stretch of its wall), whose module stands no lower than the definition's —
+so a definition a lower layer reads in closed form stays in the geometry layer. The closed core —
+the kinds whose pairs have closed forms, and those not yet moved out — is matched exhaustively as
+before. Defined are a point's path under turns and slides (`trochoid::Trochoid`, the features
+layer's), a turned and a slid contact (`turned::Turned`, `slid::Slid`), a face's edge carried along
+its normal (`parallel::Parallel`), a face family's rail and rim (`family::Rail`, `family::Rim`),
+and a swept section's patch's rail and a plane's cut of a screwed sheet (`blend::Iso`,
+`blend::SheetCut`); a curve defined outside the crate is read as every curve is.
+
+## A surface one feature makes is a definition that feature holds, read through what it answers
+
+**Gate:** `defined_surfaces::a_surface_defined_outside_the_crate_is_read_as_every_surface_is`,
+`defined_surfaces::two_defined_surfaces_are_one_where_their_definitions_are`,
+`layers::no_module_names_a_higher_layer`.
+
+**A surface one feature makes is a definition that feature holds** (#1083), as a curve is:
+`Surface::Defined` holds its frame and a `geom::SurfaceDefinition` in the feature's own module, and
+every reader reads it through what the trait answers. A definition answers its kind, its point and
+two partials, its enclosure over a square, its domain, periods and breaks, its box over the
+parameters a face on it reaches, the length over which it turns, the size its foot is judged by, its
+foot from a hint and cold, and its images under a rigid motion and a reflection (refused in its
+feature's words where it has none). What it may answer defaults to what the surface does not have:
+not ruled, not a sheet, no image of its own kind under an affine map (wrapped, `Surface::Affine`,
+or under a scaling refused), no parallel stood off it. Two are one surface where their definitions
+are of one type and equal by its own `PartialEq`; a definition is read back as its type
+(`Surface::defined`, `Surface::defined_shared`) only by its feature and by the closed forms of a
+pair it is one of, whose module stands no lower. Defined are a swept section's patch
+(`blend::Blend`) and a face family's sheet (`family::Sheet`). An affine image (`Surface::Affine`,
+`Curve::Affine`) and a sheet's offset (`Surface::Offset`) stay in the core: each wraps another of
+any kind and no one feature makes it — the image is the geometry layer's own map, read wherever it
+is met by pulling the pair back to its preimage, and the offset is what a file's `OFFSET_SURFACE`
+reads as, what a ball rolling on a sheet centres on and what a sheet's face thickened lies on —
+so each is read by every reader as the core is, not through a definition. So does a plane curve's
+pipe (`Surface::Tube`), the torus's own continuation, scaled, reflected and enclosed in closed form.
+
 ## The point of a cone or a torus nearest a point is read across its axis
 
 **Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.
@@ -369,7 +425,7 @@ the side (1e-11) along the side's normal at the same parameters, and 30 in, past
 `drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
 
 **A parallel of a curve closed on itself is read on the turn its foot is written over** (#1097;
-`Parallel::round`, `enclose::parallel_enclosed`): a `Curve::Parallel` has its curve's period, and a
+`Parallel::round`, `parallel::enclosed`): a `parallel::Parallel` has its curve's period, and a
 Boolean reads an edge on it a turn or more past the stretch it was made over; its foot along a line
 of the sheet (`Foot::Line`) written over exactly one turn is linear in the parameter, so read a turn
 on it stood a period along the sheet, off its domain, and the point came back wherever the sheet's
@@ -537,7 +593,7 @@ holds tolerances to a bar itself.
 `face_family::a_scaled_prism_is_a_frustum_and_a_pyramid_its_limit`,
 `face_family::a_square_lofts_to_a_circle`.
 
-**A face family's walls** (#243 L2, `brep::family`): `Surface::Family` over a `Sheet` — an edge's
+**A face family's walls** (#243 L2, `brep::family`): `family::Sheet`, a `Surface::Defined` — an edge's
 kind (`Run`: line, round, spline), the pieces of the interval with six nodes each (`Stations`, the
 Vandermonde inverses kept), and the edge's numbers at every node — `S(u, s)` the edge's own form in
 `u` (never differenced) of numbers that are, between nodes, the degree-five polynomial through them;
@@ -545,8 +601,8 @@ Vandermonde inverses kept), and the edge's numbers at every node — `S(u, s)` t
 rail's).  `u ∈ [0, 1]` (periodic for a lone circle), `s` the running number; `breaks` the pieces'
 joints, so `props` integrates each piece exactly; `bounds` by each number's polynomial range
 (constant term ± the rest), never a sample; `inverse` per piece nearest box first, warm from the
-thread's last foot.  Rails are `Curve::Rail` (the wall at `u = 0`, parameter `s`), rims at the ends
-`Curve::Line`/`Circle` where they are one, else `Curve::Rim`; an edge vanished at an end is a
+thread's last foot.  Rails are `family::Rail` (the wall at `u = 0`, parameter `s`), rims at the ends
+`Curve::Line`/`Circle` where they are one, else `family::Rim`; an edge vanished at an end is a
 degenerate edge, its rails meeting in one vertex, and a section vanished whole has no cap.  **The
 fast path** (`lower`) puts a wall on a plane (a line edge in one plane), a cylinder or cone (a line
 turned about one axis, or coaxial arcs square to their axis, radius constant or affine in the
@@ -582,9 +638,9 @@ one screw (a turn about one axis and a step along it in proportion, a turn alone
 step along a line — read off the section's points at every node and both ends, the turn's axis off
 the station turned farthest, its centre off the one nearest a half turn, each turn unwound from the
 last, every point then held to the motion within `AGREE` of the size and the turn running one way —
-the solid is built **exact throughout**: each rail the corner's path (`Curve::Iso` of the swept
+the solid is built **exact throughout**: each rail the corner's path (`blend::Iso` of the swept
 wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
-first rim sweeps (`swept`: `Surface::Blend` of the rim with itself under the `Carry`), each held as
+first rim sweeps (`swept`: `blend::Blend` of the rim with itself under the `Carry`), each held as
 above against the solid on its sheets (`general`, edge for edge); where any wall will not lower, the
 general solid is kept, lowered wall by wall.  The sheet is exact only at its nodes (between them
 within its piece check), so the rails must be the motion's too: on the sheet's rails a lowered
@@ -592,7 +648,7 @@ face's area missed by 2e-10.  `Blend::inverse` starts warm from the thread's las
 that settles near the point (as a family's wall does: the evaluated solid asks at every triangle's
 corners, and searched afresh the spring meshed 6× slower), else seeds each `u` where the screw turns
 it to face the point (`turned_to`; a grid along `v` alone starts on a coil's next turn), and a rail
-(`Curve::Iso`) is read the same way, the nearest of its samples and of those turns, one seeding for
+(`blend::Iso`) is read the same way, the nearest of its samples and of those turns, one seeding for
 both (`Blend::nearest_v`) (#886: a rail of 5.8 turns rising 6 a turn, its 33 samples 16 apart along
 it at the radius 14.4 of the helix two sheets meet a cylinder in, was read a turn off, so
 `same_edge` never merged that helix's two pieces and the cylinder's pieces did not close;
@@ -632,7 +688,7 @@ half-plane through an axis, turned about it while each of its points rises `k` a
 `g = k tan taper` out from it a radian, moves rigidly at each turn `ψ` but under no one motion (its
 radius grows as it turns), so its sweep is no screw's and no `Blend` of the whole. Each of its
 pieces is read exactly all the same: a corner runs a conical helix, `(ρ₀ + g ψ) e^{iψ}` raised
-`h₀ + k ψ` — a `Curve::Trochoid` lifted along its frame's normal (`Trochoid`'s `lift`; a trochoid in its
+`h₀ + k ψ` — a `trochoid::Trochoid` lifted along its frame's normal (`Trochoid`'s `lift`; a trochoid in its
 plane lifts by nothing, and only it is a profile's edge, an extrusion's curve or a plane's cut of an
 extrusion), its points and derivatives closed forms, its box its middle grown by its speed's bound
 (which counts the lift) over the half stretch; a side along the cone's generator — `(g, k)` in the

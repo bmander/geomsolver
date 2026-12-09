@@ -8,6 +8,23 @@ crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
 `rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
 rule held is in [history.md](history.md).
 
+## Two surfaces are met in closed form by rows of kinds, each turned off by its name
+
+**Gate:** `defined_surfaces::a_pair_form_is_a_row_read_by_kind_and_bypassed_by_its_name`,
+`swept_turned::a_leaning_drum_turned_builds_through_its_given_touches`.
+
+**Where two surfaces meet in closed form is read from a table** (#1083, `ssi::FORMS`): once an
+affine image is pulled back, one surface found the same as the other and a sheet that is a cylinder
+read as its cylinder, `meeting_of` reads rows of (kinds, kinds, way, name, form) in order, and the
+first whose form answers is the meeting; a pair no row answers is traced. A row names the kinds it
+reads on either side by `Surface::kind` (none is any), so a surface a feature defines
+(`Surface::Defined`) is read by its kind as every other is, and one no row names is traced. It reads
+the pair as given, or each way round its kinds fit, or the first way alone, as the match arms it
+replaced did, and the rows stand in their order, so the meeting of every pair is what it was. Each
+row is turned off by its name (`ssi::Recognised`, `ssi::bypassing`, carried to `util::par`'s
+workers by `util::bypass`), the pair then read by the rows after it — the touches a sweep's
+construction gives (`OwnContact`, `SlidTouch`, `RimHeld`) among them.
+
 ## Two spline sheets are searched for a meeting only if their enclosures may meet
 
 **Gate:** `brep::spline_columns_with_overlapping_boxes_keep_their_meetings`.
@@ -1468,11 +1485,11 @@ round the circle, a touch where it only reaches nought (`screwed_circle_round`).
 
 **A sheet a line square to a screw's axis screws into meets what the screw keeps in closed form**
 (`ssi`'s screwed meetings, a `Blend` of a line and itself carried by a screw): a coaxial cylinder in
-the helices of the line's points at its radius (`Curve::Iso`), one where the line passes at it (the
+the helices of the line's points at its radius (`blend::Iso`), one where the line passes at it (the
 sheet touching it along the foot's helix, judged by the gap); another such sheet of the same pitch
 in the helix of the point where the two lines meet carried level, none where they run parallel
 there; a level plane in the one ruling at its height; any other plane in its cut `S(−α/β, v)`
-(`Curve::SheetCut`, **a new curve kind**: `α + u β` the ruling's reach to the plane), with the
+(`blend::SheetCut`, **a new curve kind**: `α + u β` the ruling's reach to the plane), with the
 rulings it holds as lines, read about the nearest held ruling by differences so the cut runs through
 the point it touches the sheet at as exactly as anywhere.
 
@@ -1560,9 +1577,9 @@ each case to its closed forms to 1e-9 and meshed closed at the bench's sag.
 **Gate:** `drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
 
 **A plane square to a draft's pull cuts it in its section** (#1097; `parallel::Draft::cut`, in
-`ssi::intersect`): a drafted curve's side (`Surface::Blend` read as a draft,
+`ssi::intersect`): a drafted curve's side (`blend::Blend` read as a draft,
 [geometry.md](geometry.md)) meets a plane square to its pull in the curve's parallel at that
-ordinate — `Curve::Parallel`, exact, one curve closing wherever the drafted curve does, an end's own
+ordinate — `parallel::Parallel`, exact, one curve closing wherever the drafted curve does, an end's own
 section where the plane holds that end within the tolerance — and no trace: a pad's foot on the
 plate it stands on is that curve, and so is a ball's spine where it rolls between the two (the
 plate's offset is such a plane and the side's a draft). A plane leaning to the pull, and one

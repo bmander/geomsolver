@@ -184,7 +184,7 @@ fn a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands() {
         for k in [0.,1e3] {
             let m = b.moved(&step(size,k));
             for (fi,f) in m.faces().iter().enumerate() {
-                if !matches!(f.surface,Surface::Family(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Extrusion(..) | Surface::Revolution(..)) { continue }
+                if !matches!(f.surface,Surface::Defined(..) | Surface::BSpline(..) | Surface::Extrusion(..) | Surface::Revolution(..)) { continue }
                 let [u,v] = face_parameters(&m,fi);
                 let mut rng = Rng::new(1002+fi as u32);
                 for off in [0.,1e-6*size] {

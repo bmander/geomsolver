@@ -17,7 +17,7 @@
 //! curve `x(v) = m(v) + R(v) ρ̂(v)` along the face, and turned about `Z` it sweeps a surface of
 //! revolution whose meridian is where its points go in `(ρ, z)`: `ρ = |x − c|` square to `Z`, `z`
 //! along it. That meridian is held here as what it is — a closed form in `v` with its derivatives
-//! — not fitted (`Turned`, `geom::Curve::Turned`).
+//! — not fitted (`Turned`, a `geom::Curve::Defined`).
 //!
 //! Its jets are one formula read two ways (`Num`): in floating point for its point and derivatives,
 //! and in outward-rounded intervals (`util::interval`) for bounds over a stretch of `v` that hold —
@@ -411,7 +411,7 @@ impl Source {
     }
 }
 
-/// **The meridian of a contact or a sharp circle turned** (`geom::Curve::Turned`): the curve
+/// **The meridian of a contact or a sharp circle turned** (a `geom::CurveDefinition`, #1083): the curve
 /// `frame.at([ρ(v), 0, z(v)])`, `v` the face's slant (or the circle's angle) over `span`, in the
 /// half-plane of `frame`'s `x` and `z` — `frame` the turn's axis (its origin on it, its `z` along
 /// it), the source read in its coordinates. Or, `posed`, the contact itself, `frame.at(x(v))`:
@@ -432,8 +432,8 @@ impl Turned {
         t.size = crate::geom::diagonal(t.bounds([span[0].min(span[1]),span[0].max(span[1])]));
         t
     }
-    /// Its size (`size`).
-    pub(crate) fn size(&self) -> f64 { self.size }
+    /// The curve it is: its definition held (`Curve::Defined`).
+    pub fn curve(self) -> crate::geom::Curve { crate::geom::Curve::Defined(crate::geom::Defined::new(self)) }
     /// The meridian of `contact` turned about `frame`'s axis, over `span`.
     pub fn meridian(frame: Frame,contact: Contact,span: [f64;2]) -> Turned { Turned::of(frame,Source::Contact(contact),span,false) }
     /// The meridian of the sharp circle `rim` turned about `frame`'s axis, over the angles `span`.
@@ -477,6 +477,35 @@ impl Turned {
         let f = self.frame.moved(m);
         if f.right() { return Some(Turned::of(f,self.source,self.span,self.posed)) }
         (!self.posed).then(|| Turned::of(f.rehanded(true).0,self.source,self.span,self.posed))
+    }
+}
+
+impl crate::geom::CurveDefinition for Turned {
+    fn kind(&self) -> &'static str { "turned" }
+    fn whose(&self) -> &'static str { "a turned contact's" }
+    fn d2(&self,t: f64) -> (V,V,V) { Exact::d2(self,t) }
+    /// Its jets held in intervals (`enclose::exact`).
+    fn enclose(&self,t: [f64;2]) -> crate::enclose::Patch<1> { crate::enclose::exact(self,t) }
+    fn domain(&self) -> Option<[f64;2]> { let [a,b] = self.span; Some([a.min(b),a.max(b)]) }
+    fn span(&self) -> Option<[f64;2]> { Some(self.span) }
+    /// Its source's, where its span is a whole one (`Exact::period`).
+    fn period(&self) -> Option<f64> { Exact::period(self) }
+    /// None: its source is smooth over its span.
+    fn breaks(&self,_: [f64;2]) -> Vec<f64> { vec![] }
+    fn bounds(&self,t: [f64;2]) -> Box3 { Exact::bounds(self,t) }
+    fn speed(&self) -> f64 { Exact::speed(self) }
+    /// Kept in it as it is made (`of`).
+    fn size(&self) -> f64 { self.size }
+    fn inverse(&self,p: V) -> f64 { Exact::inverse(self,p) }
+    /// Newton from `t` (`Exact::newton`), held to its span or read round its period.
+    fn refined(&self,p: V,t: f64) -> Option<f64> { Some(self.newton(p,t)) }
+    fn moved(&self,m: &Rigid) -> crate::geom::Curve { Turned::moved(self,m).expect("a rigid motion keeps a frame's hand").curve() }
+    /// A meridian reflected in its half-plane; a posed contact refused.
+    fn reflected(&self,m: &Rigid) -> Result<crate::geom::Curve,crate::KernelError> {
+        match Turned::moved(self,m) {
+            Some(t) => Ok(t.curve()),
+            None => Err(crate::KernelError::failed("a turned contact posed is not reflected yet")),
+        }
     }
 }
 

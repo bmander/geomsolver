@@ -181,7 +181,7 @@ fn torus_leaning(leg: &Leg,cand: &mut Candidates,round: &Round,(f,big,small): (F
     // on its own face
     let contacts = |sheet: usize,on: &[crate::slid::Slid]| -> Vec<Touch> {
         tori.iter().flat_map(|&(torus,pose)| on.iter().map(move |h| Touch {cutters:[torus,sheet],
-            curves:vec![Curve::Slid(std::sync::Arc::new(h.at(pose.point(f.o),false)))],touches:Vec::new()})).collect()
+            curves:vec![h.at(pose.point(f.o),false).curve()],touches:Vec::new()})).collect()
     };
     let band = leg.read.bands.iter().find(|b| b.0 == k).map(|&(_,band,contact)| (band,contact));
     let carried = |h: &crate::slid::Slid| -> Vec<(V,V)> {

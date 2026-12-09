@@ -662,7 +662,7 @@ pub(super) trait Rolled: Sync {
     fn still(&self,u: f64,tol: f64) -> bool;
 }
 
-impl Rolled for crate::geom::Blend {
+impl Rolled for crate::blend::Blend {
     fn at(&self,u: f64,v: f64) -> V { self.carry.at(self.a.point(u),v) }
     fn rate(&self,u: f64,v: f64) -> V { self.carry.rate(self.at(u,v)) }
     fn still(&self,u: f64,tol: f64) -> bool {
@@ -1018,12 +1018,13 @@ fn between(path: &crate::trajectory::Trajectory,t0: f64,t1: f64) -> Result<crate
 
 /// **The sheet `curve` sweeps carried by the constant twist `path` over `roll`** (#880 Q1b S3): the
 /// curve, on the tool at its own placement, placed at the roll's start and carried exactly to its end
-/// — one face of a blend (`Surface::Blend`) between the curve and its image, its rails the paths of the
-/// curve's ends (`Curve::Iso`), a closed curve's one rail its seam. The carry is held to the path's own
+/// — one face of a blend (`blend::Blend`) between the curve and its image, its rails the paths of the
+/// curve's ends (`blend::Iso`), a closed curve's one rail its seam. The carry is held to the path's own
 /// pose at the roll's end.
 pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::trajectory::Trajectory,roll: [f64;2],on: Option<Surface>,tol: f64)
     -> Result<Carried,super::closed::Unbuilt> {
-    use crate::geom::{Blend,Carry,Curve,Frame};
+    use crate::geom::{Carry,Curve,Frame};
+    use crate::blend::Blend;
     use crate::topo::EdgeCurve;
     use crate::topo::{Coedge,Face,Pcurve};
     use super::closed::Unbuilt;
@@ -1060,14 +1061,14 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     let ea = b.edge(EdgeCurve::Curve(a.clone()),[0.,1.],[p0,p1]);
     let eb = b.edge(EdgeCurve::Curve(image.clone()),[0.,1.],[q0,q1]);
     let rail = |b: &mut crate::topo::Editor,t: f64,ends: [crate::topo::VertexId;2]| if pole(t) { b.edge(EdgeCurve::Degenerate,[0.,1.],ends) }
-        else { b.edge(EdgeCurve::Curve(Curve::Iso(blend.clone(),t)),[0.,1.],ends) };
+        else { b.edge(EdgeCurve::Curve(crate::blend::Iso::curve(blend.clone(),t)),[0.,1.],ends) };
     let line = |x: [f64;2],y: [f64;2]| Pcurve::Line {a:x,b:y};
     let mid = a.point(0.5);
     let (surface,mut l) = match on {
         None => {
             let r0 = rail(&mut b,0.,[p0,q0]);
             let r1 = if closed { r0 } else { rail(&mut b,1.,[p1,q1]) };
-            (crate::geom::Surface::Blend(Frame::about(mid,axis),blend.clone()),vec![
+            (crate::geom::Surface::Defined(Frame::about(mid,axis),crate::geom::DefinedSurface::of_shared(blend.clone())),vec![
                 Coedge {edge:ea,reversed:false,pcurve:line([0.,0.],[1.,0.])},
                 Coedge {edge:r1,reversed:false,pcurve:line([1.,0.],[1.,1.])},
                 Coedge {edge:eb,reversed:true,pcurve:line([0.,1.],[1.,1.])},
@@ -1196,7 +1197,7 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
     let face = Face {surface,reversed:false,loops:vec![],name:"contact".into()};
     if b.loop_area(&face,&l) < 0. { l = crate::topo::reverse_loop(l); }
     b.face(Face {loops:vec![l],..face});
-    let rails = [Curve::Iso(blend.clone(),0.),Curve::Iso(blend.clone(),1.)];
+    let rails = [crate::blend::Iso::curve(blend.clone(),0.),crate::blend::Iso::curve(blend.clone(),1.)];
     Ok(Carried {sheet:b.finish(),rims,rails,blend})
 }
 
@@ -1295,7 +1296,7 @@ pub(crate) struct Carried { pub sheet: Brep,pub rims: [crate::geom::Curve;2],
     pub rails: [crate::geom::Curve;2],
     /// The section carried: the sheet's points by the section's parameter and the roll's, whatever
     /// surface its face lies on.
-    pub blend: std::sync::Arc<crate::geom::Blend> }
+    pub blend: std::sync::Arc<crate::blend::Blend> }
 
 /// **A piece cut into stretches each a candidate of its own** (`candidates`): a sheet is kept or
 /// dropped whole by the trim, which meets a candidate only with others, so a piece whose sheet both
@@ -2278,7 +2279,7 @@ pub(crate) fn candidates_beyond(tool: &Brep,path: &crate::trajectory::Trajectory
                 let (u,s) = (snap(u),snap(s));
                 // the rail two neighbours share: given already
                 if (*ni == Some(j) && near(u,1.) && near(s,0.)) || (*nj == Some(i) && near(u,0.) && near(s,1.)) { continue }
-                curves.push(crate::geom::Curve::Iso(bi.clone(),u));
+                curves.push(crate::blend::Iso::curve(bi.clone(),u));
             }
             given.push(crate::topo::Given {surfaces:[ci.sheet.faces()[0].surface.clone(),cj.sheet.faces()[0].surface.clone()],curves,touches:Vec::new()});
         } }

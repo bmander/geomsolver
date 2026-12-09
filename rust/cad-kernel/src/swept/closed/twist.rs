@@ -3,7 +3,7 @@
 //! contact turned, each sharp circle turned or screwed, each level curve turned within its plane,
 //! and each edge turned or screwed.
 use std::collections::BTreeMap;
-use crate::geom::{Curve,Frame,Surface};
+use crate::geom::{Frame,Surface};
 use crate::query::Place;
 use crate::trajectory::{Pose,Screw};
 use crate::turned::Turned;
@@ -415,7 +415,7 @@ fn turned_rims(tw: &Twist,cand: &mut Candidates,at_ends: &Ends) -> Result<(),Unb
         // each face holding it at each end pose meets its ring in closed form, given (#810: a plane
         // in two circles, `ssi::plane_holding_rim`; a cylinder in the circle and the loop crossing
         // it, `ssi::side_holding_rim`)
-        let curve = Curve::Turned(std::sync::Arc::new(ring));
+        let curve = ring.curve();
         for (j,pose) in tw.ends.iter().enumerate() {
             for &fk in &rim.faces {
                 let Some(&at) = at_ends.get(&(fk,j)) else { continue };
@@ -540,7 +540,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
         let Some(&at) = at_ends.get(&(round.k,j)) else { continue };
         let posed = round.face.surface.moved(&crate::geom::Rigid {r:pose.r,t:pose.p});
         for &(i,t) in turned {
-            if let Some(curves) = crate::ssi::own_contact(&posed,&Curve::Turned(std::sync::Arc::new(t)),Tol::new(tw.leg.tol)) {
+            if let Some(curves) = crate::ssi::own_contact(&posed,&t.curve(),Tol::new(tw.leg.tol)) {
                 out.push(Touch {cutters:[at,i],curves,touches:Vec::new()})
             }
         }
@@ -553,7 +553,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
 /// `screw`. In the screw's helical coordinates `(ρ, ψ, ζ = z − κψ)` the screw is a shift in `ψ`, so
 /// the pipe is the circle's points' helices, and two of its stretches `t` of a turn apart meet
 /// where the circle holds two points at one `ρ` whose `ζ` differ by a whole number of turns' rise
-/// (`geom::Pipe::returns`): `t` is then their `ψ` apart less those turns, at least `2π − 2w` (`w`
+/// (`blend::Pipe::returns`): `t` is then their `ψ` apart less those turns, at least `2π − 2w` (`w`
 /// the circle's reach round the axis from its centre, `Pipe::spread`). A pipe whose roll is short of
 /// that, or whose circle stands at no two such points, meets itself nowhere, and is entered whole,
 /// as before; one that comes back onto itself, in stretches of at most half
@@ -565,7 +565,7 @@ fn own_contacts(tw: &Twist,round: &Round,at_ends: &Ends,turned: &[(usize,Turned)
 /// pipe folds (its fold locus, `(ρ² + κ²)/ρ`, the design's step after).
 fn pipe_stretches(screw: &Screw,c: V,n: V,r: f64,[a,b]: [f64;2],eps: f64) -> Result<Vec<[f64;2]>,Unbuilt> {
     use std::f64::consts::{PI,TAU};
-    let pipe = crate::geom::Pipe {carry:crate::geom::Carry::Screw {center:screw.origin,axis:unit(screw.axis),angle:screw.ratio,
+    let pipe = crate::blend::Pipe {carry:crate::geom::Carry::Screw {center:screw.origin,axis:unit(screw.axis),angle:screw.ratio,
         advance:screw.advance/TAU},frame:Frame::about(c,n),r};
     let refused = || Unbuilt::Curved {at:c};
     let (Some(rho),Some(crate::geom::Carry::Screw {advance:kappa,..})) = (pipe.offset(),pipe.radian()) else { return Err(refused()) };

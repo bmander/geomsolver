@@ -6,8 +6,11 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
-use super::turned::Exact;
 pub use super::nurbs::BSpline;
+pub use defined::{rigidly,CurveDefinition,Defined,DefinedSurface,Same,SurfaceDefinition};
+pub(crate) use defined::newton;
+
+mod defined;
 
 pub type V = [f64;3];
 pub(crate) type Uv = [f64;2];
@@ -55,9 +58,7 @@ fn net_size(net: &super::nurbs::Net) -> f64 { *net.kept().size.get(|| diagonal(h
 fn curve_size(c: &Curve) -> f64 {
     match c {
         Curve::BSpline(b) => *b.kept().size.get(|| diagonal(c.bounds(b.domain()))),
-        Curve::Turned(m) => m.size(),
-        Curve::Slid(m) => m.size(),
-        Curve::Trochoid(m) => m.size(),
+        Curve::Defined(d) => d.size(),
         _ => 0.,
     }
 }
@@ -132,7 +133,7 @@ fn swept(c: V,a: V,b: Box3) -> Box3 {
 /// parameter, over `[t0, t1]` of that — each turned box the hull of its corners turned, so the box
 /// of the corners' arcs holds them all, stepped each way; `swept`'s ring where the stretch turns a
 /// revolution or more. What a sheet, a piece of one, or a curve on one reaches.
-fn screwed_over(c: V,a: V,angle: f64,advance: f64,[t0,t1]: [f64;2],b: Box3) -> Box3 {
+pub(crate) fn screwed_over(c: V,a: V,angle: f64,advance: f64,[t0,t1]: [f64;2],b: Box3) -> Box3 {
     let k = unit(a);
     let turn = [(angle*t0).min(angle*t1),(angle*t0).max(angle*t1)];
     let arcs = if turn[1]-turn[0] < TAU {
@@ -286,14 +287,9 @@ pub enum Surface {
     /// `C(v)` turned by `u` about the axis through `o` along `z`: the curve lies in the half-plane
     /// of `x` (`y = 0`, `x ≥ 0` in the frame).
     Revolution(Frame,Arc<Curve>),
-    /// A swept section's face between an edge and its image (`Blend`), its frame the section's.
-    Blend(Frame,Arc<Blend>),
     /// A tensor B-spline over its knots' domain (a generating sheet as the native kernel fits it);
     /// its frame is the page's, carrying nothing.
     BSpline(Frame,Arc<super::nurbs::Net>),
-    /// A face family's wall (`family::Sheet`, #243 L2): `S(u, s)`, `u` the fraction of its edge's
-    /// run and `s` the family's running number; its frame the start section's.
-    Family(Frame,Arc<super::family::Sheet>),
     /// The image of a surface under an affine map, `A(S(u, v))` over the preimage's own parameters
     /// (`affine::Mapped`): an ellipsoid a sphere's, an elliptic cylinder a cylinder's, and any
     /// other kind's under a map that does not carry it to its own (`Surface::mapped`).
@@ -316,6 +312,11 @@ pub enum Surface {
     /// upright meets its rounded foot (`rounds::rounded`). Regular where `r` is less than `C`'s
     /// least radius of curvature.
     Tube(Frame,Arc<Curve>,f64),
+    /// A surface defined by the feature that makes it (#1083, `SurfaceDefinition`) — a swept
+    /// section's face between an edge and its image (`blend::Blend`), its frame the section's; a
+    /// face family's wall (`family::Sheet`), its frame the start section's — read through what the
+    /// definition answers, never by its type.
+    Defined(Frame,DefinedSurface),
 }
 
 /// What carries a blended section as `v` runs from 0 to 1: a step along a line (a drafted prism's),
@@ -327,7 +328,7 @@ pub enum Carry { Line { delta: V },Screw { center: V,axis: V,angle: f64,advance:
 impl Carry {
     /// `p` turned by `angle` about the unit `axis` through the origin, by Rodrigues' formula: the
     /// same turn as `Rigid::turn`'s matrix, but not its bits, so the two stay apart.
-    fn turn(axis: V,angle: f64,p: V) -> V {
+    pub(crate) fn turn(axis: V,angle: f64,p: V) -> V {
         let (s,c) = angle.dsin_cos();
         add(add(scale(p,c),scale(cross(axis,p),s)),scale(axis,dot(axis,p)*(1.-c)))
     }
@@ -383,683 +384,6 @@ fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
 }
 
 
-/// A swept section's face between one of its edges and that edge's image in the section it is
-/// carried to (`build::ruled`): `S(u, v) = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))`, each
-/// edge at the same fraction `u` of its own parameter, `B` the image carried back to the start. A
-/// whole-circle pair runs round once, periodic in `u`.
-#[derive(Clone,Debug,PartialEq)]
-pub struct Blend {
-    pub a: Curve,pub ta: [f64;2],pub b: Curve,pub tb: [f64;2],pub carry: Carry,pub closed: bool,
-    /// What is read once of it (`BlendKept`), empty until asked: no part of what it is.
-    kept: BlendKept,
-}
-
-/// **What is read once of a swept section's patch and kept in it** (`util::kept`, #1082): its reach
-/// (`Blend::reach`, the size a foot is judged by), a fitted section's points, eight a span over
-/// `ta` (`carried_samples`), and the cold search's grid (`Blend::grid`).
-#[derive(Clone,Debug,Default,PartialEq)]
-struct BlendKept {
-    reach: crate::util::kept::Kept<f64>,samples: crate::util::kept::Kept<Vec<(f64,V)>>,
-    grid: crate::util::kept::Kept<(Vec<(V,V)>,Vec<V>)>,
-}
-
-/// The divisions of each way of the grid a cold search starts from (`Blend::searched`).
-const GRID: usize = 16;
-
-/// A level circle screwed (`Blend::level_circle`): the screw's centre, unit axis, turn and rise over
-/// the patch's `v`, and the circle — its frame, square to the axis, and its radius.
-#[derive(Clone,Copy,Debug)]
-pub(crate) struct LevelCircle { pub centre: V,pub axis: V,pub angle: f64,pub rise: f64,pub frame: Frame,pub r: f64 }
-
-impl LevelCircle {
-    /// The `v` of the circle level with `p`: the circle rises alike all round.
-    pub(crate) fn v_at(&self,p: V) -> f64 { dot(sub(p,self.frame.o),self.axis)/self.rise }
-    /// `p` screwed back from `v` to the circle's own level.
-    pub(crate) fn back(&self,p: V,v: f64) -> V {
-        Carry::Screw {center:self.centre,axis:self.axis,angle:-self.angle*v,advance:-self.rise*v}.at(p,1.)
-    }
-}
-
-/// `(x(v) − p) · x'(v)`, `x` the point `o` carried to `v` (`Pipe::feet_over`), written once over
-/// `Num` in its own closed form: carried along a line by `δ`, `(o − p)·δ + |δ|² v`; by a screw
-/// (centre `c`, unit axis `k`, turn `θ`, advance `a`), with `d = (o − c)∥ − (p − c)`, `u₁ = (o − c)⊥`
-/// and `u₂ = k × u₁`, `a (d·k) + a² v + θ (d·u₂) cos θv − θ (d·u₁) sin θv` — the helix's own terms
-/// cancelling (`u₁`, `u₂` square to `k` and to one another, the radius kept), so one sine is read
-/// where the carried point's three coordinates' jets were.
-struct Foot { linear: [f64;2],wave: [f64;2],turn: f64 }
-
-impl Foot {
-    fn new(carry: Carry,o: V,p: V) -> Foot {
-        match carry {
-            Carry::Line {delta} => Foot {linear:[dot(sub(o,p),delta),dot(delta,delta)],wave:[0.;2],turn:0.},
-            Carry::Screw {center,axis:k,angle,advance} => {
-                let w = sub(o,center);
-                let along = scale(k,dot(w,k));
-                let (u1,d) = (sub(w,along),sub(along,sub(p,center)));
-                let u2 = cross(k,u1);
-                Foot {linear:[advance*dot(d,k),advance*advance],wave:[angle*dot(d,u2),-angle*dot(d,u1)],turn:angle}
-            }
-        }
-    }
-}
-
-impl crate::util::isolate::Formula for Foot {
-    fn jet<T: crate::util::interval::Num>(&self,v: crate::util::interval::Jet<T>) -> crate::util::interval::Jet<T> {
-        use crate::util::interval::Jet;
-        let line = Jet::of(self.linear[0])+v.times(self.linear[1]);
-        if self.turn == 0. { return line }
-        let (s,c) = v.times(self.turn).sin_cos();
-        line+c.times(self.wave[0])+s.times(self.wave[1])
-    }
-}
-
-/// A ball's pipe (`Blend::pipe`): the screw that carries it, the circle square to its centre's
-/// helix where the patch starts — its frame, `z` along the helix — and its radius.
-#[derive(Clone,Copy,Debug)]
-pub struct Pipe { pub carry: Carry,pub frame: Frame,pub r: f64 }
-
-impl Pipe {
-    /// `p` screwed back from `v` to the start's circle.
-    pub fn back(&self,p: V,v: f64) -> V { self.carry.at(p,-v) }
-    /// How far a point stands from the start's circle, `d` its offset from the circle's centre: its
-    /// height off the circle's plane and its reach in it against the radius.
-    fn off_back(&self,d: V) -> f64 {
-        let h = dot(d,self.frame.z);
-        let rho = (dot(d,d)-h*h).max(0.).sqrt();
-        (rho-self.r).dhypot(h)
-    }
-    /// **Every foot of `p` on the spine over `[0, 1]`**, and its two ends: the roots of `g(v) =
-    /// (H(v) − p)·H'(v)`, nought where `p − H(v)` stands square to the helix, isolated by its
-    /// enclosures (`util::isolate`, #814): `g` and `g' = |H'|² + (H − p)·H''` written once over `Num`
-    /// (`Foot`), read in intervals over each stretch. Each stretch read is the inverse stage's work
-    /// (`util::meter`). `None` where the search gave up or the build stopped.
-    pub fn feet(&self,p: V) -> Option<Vec<f64>> { self.feet_over(p,&[[0.,1.]]) }
-    /// **The feet of `p` on the spine its nearest point of the pipe may stand about** (#798), and
-    /// the two ends: `feet` over the stretches of the spine that can hold one, each a sixteenth of
-    /// a turn at most. On a stretch of width `w` whose ends stand `d₀` and `d₁` from `p`, the spine
-    /// keeps within `L = (d₀ + d₁ − s₁ w) / 2` and `U = (d₀ + d₁ + s₁ w) / 2` of it (its speed `s₁`),
-    /// so every circle about it stands at least `max(L − r, r − U, 0)` from `p`; a stretch where
-    /// that is farther than `p` stands from the circle at an end of some stretch is passed by, its
-    /// feet no nearer than a point of the pipe already in hand. The pipe's nearest point is about
-    /// one of these, as it is about one of `feet` — searched over the turn or so of the coil `p`
-    /// stands beside, not all of them (a coil of six turns was searched whole at every point of its
-    /// meetings traced, and a traced meeting with an end disc measured 50 times slower for it).
-    pub fn nearest_feet(&self,p: V) -> Option<Vec<f64>> {
-        let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
-        let s1 = norm(self.carry.rate(self.frame.o));
-        let n = ((16.*angle.abs()/std::f64::consts::TAU).ceil() as usize).max(1);
-        // the spine's points a stretch apart, each the last screwed on by one stretch's turn (its
-        // sine and cosine found once): each one's reach to `p`, and the nearest point of the pipe in
-        // hand, the circles about them — how far `p` stands from one is its height off the circle's
-        // plane, square to the spine there, and its reach in it against the radius
-        let (sn,cs) = (angle/n as f64).dsin_cos();
-        let rise = scale(axis,advance/n as f64);
-        let (mut x,mut reach,mut best) = (self.frame.o,Vec::with_capacity(n+1),f64::INFINITY);
-        for i in 0..=n {
-            if i > 0 {
-                let d = sub(x,center);
-                x = add(add(center,add(add(scale(d,cs),scale(cross(axis,d),sn)),scale(axis,dot(axis,d)*(1.-cs)))),rise);
-            }
-            let d = sub(p,x);
-            let (q,h) = (norm(d),dot(d,self.carry.rate(x))/s1);
-            let rho = (q*q-h*h).max(0.).sqrt()-self.r;
-            reach.push(q);
-            best = best.min((rho*rho+h*h).sqrt());
-        }
-        // (a hair of slack: a foot at a stretch's end is read there again by the search)
-        let slack = best+1e-9*(1.+best+self.r);
-        let w = s1/n as f64;
-        let can = |i: usize| {
-            let sum = reach[i]+reach[i+1];
-            let (lo,hi) = (0.5*(sum-w),0.5*(sum+w));
-            (lo-self.r).max(self.r-hi).max(0.) <= slack
-        };
-        // each run of neighbouring stretches that can hold one, searched as one
-        let mut runs = Vec::new();
-        let mut i = 0;
-        while i < n {
-            if !can(i) { i += 1; continue }
-            let mut j = i+1;
-            while j < n && can(j) { j += 1 }
-            runs.push([i as f64/n as f64,j as f64/n as f64]);
-            i = j;
-        }
-        self.feet_over(p,&runs)
-    }
-    /// `feet` over each of `spans`, and the spine's two ends.
-    fn feet_over(&self,p: V,spans: &[[f64;2]]) -> Option<Vec<f64>> {
-        let Carry::Screw {..} = self.carry else { return None };
-        // `g(v) = (x(v) − p) · x'(v)`, the spine `x` carried by the screw: written once over `Num`
-        // (`Foot`), its value and rate enclosed over a stretch by the same formula in intervals
-        let g = crate::util::isolate::Written(Foot::new(self.carry,self.frame.o,p));
-        let mut out = vec![0.,1.];
-        for &span in spans {
-            let at = || (p,"a pipe's spine's feet".to_string());
-            let roots = crate::util::isolate::roots_at(&crate::util::isolate::Slope,crate::util::meter::Stage::Inverse,&at,&g,span,1e-12,&|_| true).ok()?;
-            out.extend(roots.into_iter().map(|x| x.at));
-        }
-        Some(out)
-    }
-    /// The screw that carries the pipe, a radian of turn at a time (its rise the pitch, a turn's
-    /// rise over `2π`), its axis unit; `None` where it does not turn.
-    pub fn radian(&self) -> Option<Carry> {
-        let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
-        let k = crate::util::space::normalised(axis)?;
-        (angle != 0.).then(|| Carry::Screw {center,axis:k,angle:1.,advance:advance*dot(axis,k)/angle})
-    }
-    /// The point of the start's circle at its angle `θ` (its frame's `x` towards `y`), and its
-    /// rate there.
-    pub fn circle(&self,th: f64) -> (V,V) {
-        let (s,c) = th.dsin_cos();
-        (self.frame.at([self.r*c,self.r*s,0.]),self.frame.dir([-self.r*s,self.r*c,0.]))
-    }
-    /// How far the start's circle's centre stands from the screw's axis; `None` for no screw.
-    pub(crate) fn offset(&self) -> Option<f64> {
-        let Carry::Screw {center,axis,..} = self.carry else { return None };
-        let k = crate::util::space::normalised(axis)?;
-        let o = sub(self.frame.o,center);
-        Some(norm(sub(o,scale(k,dot(o,k)))))
-    }
-    /// **How far round the screw's axis the pipe's circle reaches** either way from its centre, as
-    /// an angle about the axis (the circle seen from the axis), or `None` where it reaches the axis
-    /// or round it: then two of its points a turn apart along one helix are nearer than a turn.
-    /// (The circle's offset from its centre, square to the axis, is at most `r` long.)
-    pub fn spread(&self) -> Option<f64> {
-        let d = self.offset()?;
-        (self.r < d).then(|| (self.r/d).dasin())
-    }
-    /// **Where the pipe comes back onto itself** (#780 L1, X5: a ball screwed through more than a
-    /// turn at a lead short of its diameter): the points `c(θ₁)` of the start's circle onto which
-    /// the screw, turned on by `t` radians within `span`, carries a point `c(θ₂)` of the same circle
-    /// — `c(θ₁) = S(t) c(θ₂)`, three equations in `(θ₁, θ₂, t)`. Each root is the foot of a helix
-    /// along which the pipe's stretch at the screw's turn `φ` meets its stretch at `φ + t`: in the
-    /// screw's helical coordinates `(ρ, ψ, ζ = z − κψ)` the screw is a shift in `ψ`, so two of the
-    /// circle's points meet under it where they stand at one `ρ` and their `ζ` differ by a whole
-    /// number of turns' rise, `t` then their `ψ` apart less those turns. Isolated by the Krawczyk
-    /// operator over the system's Jacobian enclosed in intervals (`util::isolate::solve`, #814). The
-    /// trivial roots (`t = 0`, `θ₁ = θ₂`, the pipe's own points) are kept
-    /// out by `span`: the caller holds it clear of `[−2w, 2w]`, `w` the circle's `spread`, where only
-    /// they and a fold would stand. `None` where the pipe's screw does not turn or the search gave
-    /// up.
-    pub fn returns(&self,span: [f64;2],tol: f64) -> Option<Vec<[f64;3]>> {
-        let screw = self.radian()?;
-        let at = |[th1,th2,t]: [f64;3]| { let (p,dp) = self.circle(th1); let (q,dq) = self.circle(th2); (p,dp,screw.at(q,t),screw.dir(dq,t)) };
-        let f = |x: [f64;3]| -> ([f64;3],[[f64;3];3]) {
-            let (p,dp,q,dq) = at(x);
-            let dt = screw.rate(q);
-            (std::array::from_fn(|i| p[i]-q[i]),std::array::from_fn(|i| [dp[i],-dq[i],-dt[i]]))
-        };
-        let reach = self.offset()?+self.r;
-        // `F` and its Jacobian `[c'(θ₁), −S(t) c'(θ₂), −rate]` in intervals (#814)
-        use crate::enclose::{conic_at,sub3,Carried};
-        use crate::util::interval::Iv;
-        let over = |b: &[[f64;2];3]| -> ([Iv;3],[[Iv;3];3]) {
-            let [a,b,t] = b.map(|s| Iv::new(s[0],s[1]));
-            let ((p,dp),(q,dq)) = (conic_at(&self.frame,self.r,self.r,a),conic_at(&self.frame,self.r,self.r,b));
-            let screwed = Carried::new(&screw,t);
-            let sq = screwed.at(q);
-            let (rq,dt) = (screwed.dir(dq),screwed.rate(sq));
-            (sub3(p,sq),std::array::from_fn(|i| [dp[i],-rq[i],-dt[i]]))
-        };
-        let sys = crate::util::isolate::Closures {at:&f,over:&over};
-        let size = reach.max(1e-300);
-        let width = tol*1e-2/size;
-        let near = |x: [f64;3]| { let (p,_,q,_) = at(x); crate::util::space::distance(p,q) <= tol };
-        let tau = std::f64::consts::TAU;
-        let found = crate::util::isolate::solve::<3>(&sys,[[0.,tau],[0.,tau],span],width,&near).ok()?;
-        // a root on the seam `θ = 0 = 2π` is found at both: once
-        let apart = |a: f64,b: f64| { let d = (a-b).rem_euclid(tau); d.min(tau-d) };
-        let mut out: Vec<[f64;3]> = Vec::new();
-        for r in found {
-            let x = [r.at[0].rem_euclid(tau),r.at[1].rem_euclid(tau),r.at[2]];
-            if !out.iter().any(|y| apart(y[0],x[0])*self.r <= tol && apart(y[1],x[1])*self.r <= tol && (y[2]-x[2]).abs()*size <= tol) {
-                out.push(x)
-            }
-        }
-        Some(out)
-    }
-}
-
-impl Blend {
-    /// **A swept section's patch of its numbers**: the edge `a` over `ta`, its image `b` over `tb`
-    /// carried back to the start, the carry, and whether the pair runs round once.
-    pub fn of(a: Curve,ta: [f64;2],b: Curve,tb: [f64;2],carry: Carry,closed: bool) -> Blend {
-        Blend {a,ta,b,tb,carry,closed,kept:BlendKept::default()}
-    }
-    /// Where, strictly inside its `u` from 0 to 1, either of its sections stops being smooth: each
-    /// one's breaks (`Curve::breaks`) at its own fraction of `u`, in order, each once.
-    pub(crate) fn breaks(&self) -> Vec<f64> {
-        let mut out = Vec::new();
-        for (c,t) in [(&self.a,self.ta),(&self.b,self.tb)] {
-            let (lo,hi) = (t[0].min(t[1]),t[0].max(t[1]));
-            out.extend(c.breaks([lo,hi]).into_iter().map(|k| (k-t[0])/(t[1]-t[0])).filter(|&u| u > 0. && u < 1.));
-        }
-        out.sort_by(f64::total_cmp);
-        out.dedup();
-        out
-    }
-    /// **The box the patch keeps within over the parameters `[u, v]`** (#847): a face's piece of a
-    /// sheet, where the ring its whole sections turn in (`Surface::bounds_over`) stands for the
-    /// whole sheet turned about its axis — a sliver of a cell beside a screwed edge's sheet read as
-    /// a hundred millimetres across, its interior sought over all of that. `S(u, v)` carries a
-    /// point between the sections' points at `u` (in the box of their stretches over the range,
-    /// which is convex) by the screw at `v`: the turns over the range keep a box within the box of
-    /// its corners' arcs (each turned box the hull of its corners turned), and the advance steps
-    /// that along the axis. `None` for a range that is no range.
-    fn bounds_reached(&self,[[u0,u1],[v0,v1]]: [[f64;2];2]) -> Option<Box3> {
-        let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
-        if ![u0,u1,v0,v1].iter().all(|x| x.is_finite()) || u0 > u1 || v0 > v1 { return None }
-        let stretch = |t: [f64;2]| { let (a,b) = (t[0]+u0*(t[1]-t[0]),t[0]+u1*(t[1]-t[0])); [a.min(b),a.max(b)] };
-        let mut sections = self.a.bounds(stretch(self.ta));
-        widen(&mut sections,self.b.bounds(stretch(self.tb)));
-        Some(screwed_over(center,axis,angle,advance,[v0,v1],sections))
-    }
-    /// Each section's point and rate at the fraction `u` of its run.
-    fn ends(&self,u: f64) -> ((V,V),(V,V)) {
-        (self.a.d1(self.ta[0]+u*(self.ta[1]-self.ta[0])),self.b.d1(self.tb[0]+u*(self.tb[1]-self.tb[0])))
-    }
-    /// **The patch's own size**: the diagonal of the box its two sections fill, before they are
-    /// carried — what its sections are one by (`tolerance`), and its foot near by no more than
-    /// (`reach`), wherever it stands. The sections' and not the whole sweep's: a wire's coil comes
-    /// back within its pitch of itself however long it runs, and a tube is as thin as its section.
-    /// A section's box is its own where that is a closed form or its poles' (a line, a conic, a
-    /// spline); any other's (a traced one's box is a projection a chord, and this is asked at every
-    /// foot) the box of its ends and its middle, no larger.
-    fn size(&self) -> f64 {
-        let section = |c: &Curve,t: [f64;2]| match c {
-            Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) | Curve::BSpline(_) => c.bounds(t),
-            _ => hull([t[0],0.5*(t[0]+t[1]),t[1]].map(|x| c.point(x))),
-        };
-        let mut sections = section(&self.a,self.ta);
-        widen(&mut sections,section(&self.b,self.tb));
-        diagonal(sections)
-    }
-    /// **The length the patch's foot is near by** (`NEAR`, `ON_PATCH`): its own size, and no more
-    /// than a screw's rise a turn where one carries it. A section screwed round comes back within
-    /// its pitch of itself however long the section is, and about the axis it twists within the
-    /// rise a radian; read by the section alone, a long one screwed a fine lead kept a foot settled
-    /// near a point a turn's part away from it (#1004: the screw's domain, its edges 116 long
-    /// screwed thirty turns at a lead of 1, kept a stationary foot 0.099 off a point of its own
-    /// rim, a tenth of the lead, and a thread with sharp crests that built was refused).
-    fn reach(&self) -> f64 {
-        let size = self.size();
-        match self.carry {
-            // (the axis a unit: `Carry::turn`'s)
-            Carry::Screw {angle,advance,..} if angle != 0. && advance != 0. =>
-                size.min((advance*std::f64::consts::TAU/angle).abs()),
-            _ => size,
-        }
-    }
-    /// `S`, `S_u`, `S_v`.
-    pub fn d1(&self,[u,v]: Uv) -> (V,V,V) {
-        let ((a,da),(b,db)) = self.ends(u);
-        let p = add(scale(a,1.-v),scale(b,v));
-        let pu = add(scale(da,(1.-v)*(self.ta[1]-self.ta[0])),scale(db,v*(self.tb[1]-self.tb[0])));
-        let q = self.carry.at(p,v);
-        (q,self.carry.dir(pu,v),add(self.carry.dir(sub(b,a),v),self.carry.rate(q)))
-    }
-    /// **`inverse` read cold** (#1038): as `inverse`, from no foot this thread found before — the
-    /// foot a function of `p` and the patch alone, what a place is decided from
-    /// (`query::Located::face_place`).
-    pub(crate) fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
-    /// The parameters of the point of the patch nearest `p`: Gauss–Newton from the last foot this
-    /// thread found on it where that settles near `p` (a mesh asks of one corner after the next, as
-    /// of a face family's wall); else from the nearest of a grid, `v` held to `[0, 1]` and `u` too
-    /// unless the patch runs round.  A section screwed through more than a turn has a sheet for
-    /// each turn, so beside the grid each `u`'s point is tried where the screw turns it to face `p`
-    /// (`turned_to`): a grid spaced along `v` alone would start on the next turn of a coil as
-    /// readily as on its own.
-    pub fn inverse(&self,p: V) -> Uv { self.inverse_from(p,true) }
-    /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
-    /// foot found before and keeping none otherwise (`inverse_cold`).
-    fn inverse_from(&self,p: V,warmed: bool) -> Uv {
-        let key = self as *const Blend as usize;
-        let last = || if warmed { crate::util::warm::get(crate::util::warm::Kind::Blend,key) } else { None };
-        // a build past its budget searches no further (#780 R3): the last foot found, or the patch's
-        // middle, stands for it, and the build is refused by its budget whatever it makes of it
-        if !crate::util::meter::charge(crate::util::meter::Stage::Inverse,1,|| (p,"a swept sheet's inverse".into())) {
-            return last().unwrap_or([0.5,0.5])
-        }
-        // a level circle's sheet is read level with `p` first: a sheet thinner than the warm start's
-        // reach (a round rim screwed a short lead) has its other side within it
-        if let Some(uv) = self.level_circle_uv(p) { return self.newton(p,uv) }
-        // a ball's pipe is read off its spine, exactly: no warm start, which may settle on a foot
-        // on the far side of the tube or on the next turn of the coil, no search, and no polish
-        // (Gauss–Newton from a far point's foot on an end circle, `v` held, swings `u` round it)
-        if let Some(uv) = self.pipe_uv(p) { return uv }
-        // a fitted section carried by its own carry is read off the motion's invariants (#880 Q1b),
-        // before the warm start: on a sheet that comes back near itself, a warm foot settles on the
-        // wrong stretch within the warm start's reach (on the leaning torus's sheet, 1.5e-2 off a
-        // point of its own rim)
-        if let Some(uv) = self.carried_uv(p) { return uv }
-        let warm = last().map(|f| self.newton(p,f))
-            .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
-        let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
-        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
-        uv
-    }
-    /// **`inverse` for a fitted section carried by its own carry, off the motion's invariants** (#880
-    /// Q1b: a piece of a tool's contact carried over a roll, `contacts::carried`): `S(u, v) = carry_v(a(u))`,
-    /// and the carry leaves unchanged a point's shadow on the plane square to a slide, its radius and
-    /// height about a turn's axis, and its radius and its height along the helix (`z − c φ`, `c` the
-    /// rise a radian, modulo a turn's rise) about a screw's. So the point's `u` is where the section
-    /// stands nearest it in those coordinates, sought along the section at eight points a span and
-    /// closed on by golden section, and its `v` the height it is carried to (a turn's, the angle),
-    /// then polished by Newton. A grid spaced along the section seeds a long section's foot on the
-    /// wrong stretch of it (a torus's contact under a screw, one closed curve through both its seams,
-    /// read sixteen points round). `None` for any other patch: a section of another kind, or a blend
-    /// between two curves.
-    fn carried_uv(&self,p: V) -> Option<Uv> {
-        let feet = self.carried_feet(p)?;
-        feet.into_iter().map(|(_,_,uv)| (crate::util::space::distance(self.d1(uv).0,p),uv)).min_by(|x,y| x.0.total_cmp(&y.0)).map(|x| x.1)
-    }
-    /// **How far `p`'s path under this patch's carry stands from its section's paths**, in the carry's
-    /// invariants (`carried_uv`): the least gap, and the `v` (unclamped) the section's nearest point is
-    /// carried to to stand level with `p`. Two paths of one carry are one or apart: where the gap is
-    /// nought, `p`'s path lies in the patch, shifted by that `v` along it; where it is not, it meets
-    /// the patch nowhere. `None` for any patch `carried_uv` does not read.
-    pub fn carried_gap(&self,p: V) -> Option<(f64,f64)> {
-        self.carried_feet(p)?.into_iter().map(|(g,v,_)| (g,v)).min_by(|x,y| x.0.total_cmp(&y.0))
-    }
-    /// `carried_uv`'s feet of `p`: each seed's gap in the invariants, its `v` unclamped, and its
-    /// parameters polished by Newton.
-    fn carried_feet(&self,p: V) -> Option<Vec<(f64,f64,Uv)>> {
-        let (Curve::BSpline(spline),Curve::BSpline(image)) = (&self.a,&self.b) else { return None };
-        if self.ta != self.tb { return None }
-        if !Arc::ptr_eq(spline,image) {
-            let near = tolerance(self.size());
-            let same = |t: f64| crate::util::space::distance(self.a.point(t),self.b.point(t)) <= near;
-            if ![self.ta[0],0.5*(self.ta[0]+self.ta[1]),self.ta[1]].into_iter().all(same) { return None }
-        }
-        // the carry's invariants: a slide's shadow on the plane square to it (its frame's x and y);
-        // a turn's radius and height about its axis; a screw's radius and height along the helix,
-        // the angle about the axis read for the turn or the height's lead
-        let (frame,lead,pitch) = match self.carry {
-            Carry::Line {delta} => { if !(norm(delta) > 0.) { return None } (Frame::about([0.;3],delta),None,None) }
-            Carry::Screw {angle,..} if angle == 0. => return None,
-            Carry::Screw {center,axis,advance,..} if advance == 0. => (Frame::about(center,axis),None,None),
-            Carry::Screw {center,axis,angle,advance} => {
-                let lead = advance/angle;
-                (Frame::about(center,axis),Some(lead),Some((std::f64::consts::TAU*lead).abs()))
-            }
-        };
-        let slide = matches!(self.carry,Carry::Line {..});
-        // a point's invariant coordinates in the carry's frame, its height and its angle about the axis
-        let read = |x: V| -> ([f64;2],f64,f64) {
-            let l = frame.local(x);
-            let angle = if slide { 0. } else { l[1].datan2(l[0]) };
-            let held = if slide { [l[0],l[1]] } else { [(l[0]*l[0]+l[1]*l[1]).sqrt(),lead.map_or(l[2],|c| l[2]-c*angle)] };
-            (held,l[2],angle)
-        };
-        let (held,height,angle) = read(p);
-        let gap = |x: V| -> f64 {
-            let (h,..) = read(x);
-            let mut d = h[1]-held[1];
-            if let Some(pitch) = pitch { d = (d+0.5*pitch).rem_euclid(pitch)-0.5*pitch }
-            ((h[0]-held[0]).powi(2)+d*d).sqrt()
-        };
-        // along the section: eight points a span, sampled once a section (`carried_samples`); every
-        // local least of the samples' gap a seed, the four least closed on (`roots::brent`), each
-        // polished by Newton, and the nearest in space kept (a long section can come back near
-        // itself in the invariants, its other stretch carried to another height)
-        let samples = carried_samples(self,spline,self.ta);
-        let gaps: Vec<f64> = samples.iter().map(|&(_,x)| gap(x)).collect();
-        let n = gaps.len();
-        let mut seeds: Vec<usize> = (0..n).filter(|&i| (i == 0 || gaps[i] <= gaps[i-1]) && (i+1 == n || gaps[i] <= gaps[i+1])).collect();
-        seeds.sort_by(|&x,&y| gaps[x].total_cmp(&gaps[y]));
-        seeds.truncate(4);
-        let span = self.ta[1]-self.ta[0];
-        let mut feet = Vec::with_capacity(seeds.len());
-        for k in seeds {
-            let (lo,hi) = (samples[k.saturating_sub(1)].0,samples[(k+1).min(n-1)].0);
-            // (to a hundred-millionth of the section: Newton polishes it)
-            let t = crate::util::roots::brent(&|t| gap(self.a.point(t)),lo,hi,1e-8*span.abs(),80,|_,_| false).at;
-            let (_,h,a) = read(self.a.point(t));
-            let v = match self.carry {
-                Carry::Line {delta} => (height-h)/norm(delta),
-                Carry::Screw {advance,..} if advance != 0. => (height-h)/advance,
-                Carry::Screw {angle: turn,..} => {
-                    // the turn from the section's point to `p`'s, the one in the patch's run nearest it
-                    let tau = std::f64::consts::TAU;
-                    let turns = (turn.abs()/tau).ceil() as i64+1;
-                    (-turns..=turns).map(|m| (angle-a+tau*m as f64)/turn).min_by(|x,y| (x.clamp(0.,1.)-x).abs().total_cmp(&(y.clamp(0.,1.)-y).abs())).unwrap_or(0.)
-                }
-            };
-            feet.push((gap(self.a.point(t)),v,self.newton(p,[(t-self.ta[0])/span,v.clamp(0.,1.)])));
-        }
-        Some(feet)
-    }
-    /// **`inverse` for a line square to a screw's axis, screwed** (`build::screwed`'s sheet): the
-    /// screw lifts every point of the line alike, so the ruling level with `p` is at the `v` its
-    /// height gives, and its point nearest `p` a point of the patch in closed form. Newton from
-    /// there settles on a foot of the patch no farther than that start — for `p` nearer the sheet
-    /// than its turns stand apart, its nearest — with no search. `None` for any other patch, or `p`
-    /// level with none of its rulings.
-    fn from_level(&self,p: V) -> Option<Uv> {
-        let start = self.screwed_line().filter(ScrewedLine::level).and_then(|line| self.level_uv(&line,p))?;
-        let start = [if self.closed { start[0] } else { start[0].clamp(0.,1.) },start[1]];
-        let uv = self.newton(p,start);
-        let far = |uv: Uv| crate::util::space::distance(self.d1(uv).0,p);
-        // (no farther but by the rounding of the point's coordinates: from a start on `p` itself,
-        // Newton's foot is as near, and may read a few units in their last place farther — #1004,
-        // a point of the domain's rim refused so, and searched onto the next turn 0.63 off)
-        (far(uv) <= far(start)*(1.+1e-12)+4.*f64::EPSILON*(1.+norm(p))).then_some(uv)
-    }
-    /// **The line this patch screws, where it is one** (`build::screwed`'s sheet: a line and its
-    /// own image carried by a screw, so `S(u, v) = carry_v(p₀ + u Δ)`): the one reading every closed
-    /// form of such a sheet starts from. Its image is read as the line itself where the two ends
-    /// stand within rounding of its own.
-    pub(crate) fn screwed_line(&self) -> Option<ScrewedLine> {
-        let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
-        let (Curve::Line {..},Curve::Line {..}) = (&self.a,&self.b) else { return None };
-        let k = unit(axis);
-        let (p0,p1) = (self.a.point(self.ta[0]),self.a.point(self.ta[1]));
-        let near = tolerance(crate::util::space::distance(p0,p1));
-        let same = |q: V,p: V| crate::util::space::distance(q,p) <= near;
-        if angle == 0. || !same(self.b.point(self.tb[0]),p0) || !same(self.b.point(self.tb[1]),p1) { return None }
-        Some(ScrewedLine {centre:center,axis:k,angle,rise:advance*dot(axis,k),p0,run:sub(p1,p0)})
-    }
-    /// The parameters of the point of a level line's ruling level with `p` nearest it: `v` from its
-    /// height, `u` its foot along that ruling. `None` past the patch's `v`.
-    fn level_uv(&self,line: &ScrewedLine,p: V) -> Option<Uv> {
-        let v = line.v_at(p);
-        if !(0.0..=1.0).contains(&v) { return None }
-        let (s0,su,_) = self.d1([0.,v]);
-        Some([dot(sub(p,s0),su)/dot(su,su),v])
-    }
-    /// **The parameters of a level circle's screwed sheet level with `p`** (a round rim under a
-    /// screw, `build::screwed` of a disc, #721 F2c5): the circle square to the screw's axis rises
-    /// alike all round, so the circle level with `p` is at the `v` its height gives, and the screw
-    /// turned back from there brings `p` into the circle's own plane, where its angle is the `u` of
-    /// the circle's point nearest it. `None` for any other patch, or `p` level with none of its
-    /// circles.
-    fn level_circle_uv(&self,p: V) -> Option<Uv> {
-        let c = self.level_circle()?;
-        let v = c.v_at(p);
-        if !(0.0..=1.0).contains(&v) { return None }
-        Some([self.u_round(&c.frame,sub(c.back(p,v),c.frame.o)),v])
-    }
-    /// The `u` of the point of a circle this patch screws that faces `d` (an offset from its centre,
-    /// screwed back to the start's circle, whose frame is `f`) about it: its angle in the circle's
-    /// plane, as a fraction of the edge's run.
-    fn u_round(&self,f: &Frame,d: V) -> f64 {
-        let th = dot(d,f.y).datan2(dot(d,f.x));
-        ((th-self.ta[0]).rem_euclid(std::f64::consts::TAU)/(self.ta[1]-self.ta[0])).rem_euclid(1.)
-    }
-    /// The `u` of a circle's angle `θ` round it, its `ta` the circle's parameters: its parameter
-    /// a turn or less on from `ta[0]`, over the span (past `1` beyond an arc's end).
-    pub(crate) fn u_of_angle(&self,th: f64) -> f64 {
-        let t = self.ta[0]+(th-self.ta[0]).rem_euclid(std::f64::consts::TAU);
-        (t-self.ta[0])/(self.ta[1]-self.ta[0])
-    }
-    /// **The level circle this patch screws, where it is one** (`build::screwed` of a disc: a
-    /// circle square to the screw's axis and its own image carried, `S(u, v) = carry_v(c + r (cos θ
-    /// x + sin θ y))`), the one reading its closed forms start from: the meeting of its sheet with a
-    /// line (`query`), with planes and cylinders along the axis (`ssi`), its inverse.
-    pub(crate) fn level_circle(&self) -> Option<LevelCircle> {
-        let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
-        let (Curve::Circle(f,r),Curve::Circle(..)) = (&self.a,&self.b) else { return None };
-        let k = unit(axis);
-        if norm(cross(f.z,k)) > 1e-12 || angle == 0. || advance == 0. { return None }
-        let near = tolerance(r.abs());
-        let same = |q: V,x: V| crate::util::space::distance(q,x) <= near;
-        let span = self.ta[1]-self.ta[0];
-        if !(0..3).all(|i| same(self.b.point(self.tb[0]+(self.tb[1]-self.tb[0])*i as f64/2.),self.a.point(self.ta[0]+span*i as f64/2.))) { return None }
-        Some(LevelCircle {centre:center,axis:k,angle,rise:advance*dot(axis,k),frame:*f,r:r.abs()})
-    }
-    /// **The pipe this patch is, where it is one** (`build::screwed` of a ball's great circle
-    /// square to its centre's velocity: the side of the solid a ball sweeps under a screw, #721
-    /// F2c5, #780 C1): a whole circle and its own image carried by a screw, square to its centre's
-    /// velocity there, under a screw that climbs (a turn's is a torus's patch). The screw carries the
-    /// circle's plane with the helix its centre runs along,
-    /// so every carried circle stands square to that helix where it is, and the patch is the tube
-    /// of the circle's radius about it. `None` for any other patch.
-    pub fn pipe(&self) -> Option<Pipe> {
-        let Carry::Screw {angle,advance,..} = self.carry else { return None };
-        let (Curve::Circle(f,r),Curve::Circle(g,s)) = (&self.a,&self.b) else { return None };
-        if !self.closed || angle == 0. || advance == 0. { return None }
-        // the image carried back the circle itself, read off the two frames (asked at every inverse,
-        // so no point of either circle is evaluated)
-        let same = |q: V,x: V,scale: f64| crate::util::space::distance(q,x) <= tolerance(scale);
-        let size = r.abs();
-        if !(same(g.o,f.o,size) && same(g.x,f.x,1.) && same(g.y,f.y,1.) && (s-r).abs() <= tolerance(size) && self.ta == self.tb) { return None }
-        let along = crate::util::space::normalised(self.carry.rate(f.o))?;
-        (norm(cross(f.z,along)) <= 1e-9).then_some(Pipe {carry:self.carry,frame:*f,r:r.abs()})
-    }
-    /// **The parameters of a pipe's point nearest `p`, read off its spine** (#780 C1): the tube's
-    /// normals all pass through the spine square to it, so each foot of `p` on the patch lies on
-    /// the circle about a foot of `p` on the helix, or on an end circle (`Pipe::feet`); the circle's
-    /// `v`, and its `u` the angle of `p` screwed back to the start's circle, in its plane. The
-    /// nearest of them. `None` for any other patch, or where the spine's search gave up.
-    fn pipe_uv(&self,p: V) -> Option<Uv> {
-        let pipe = self.pipe()?;
-        let (_,v,d) = pipe.nearest_feet(p)?.into_iter().map(|v| { let d = sub(pipe.back(p,v),pipe.frame.o); (pipe.off_back(d),v,d) })
-            .min_by(|x,y| x.0.total_cmp(&y.0))?;
-        Some([self.u_round(&pipe.frame,d),v])
-    }
-    /// `inverse` from the nearest of the grid and the turned points.
-    fn searched(&self,p: V) -> Uv {
-        const N: usize = GRID;
-        let (ends,points) = self.grid();
-        let (_,uv) = (0..=N).map(|i| {
-            let u = i as f64/N as f64;
-            let (d,v) = self.nearest_among(&points[i*(N+1)..(i+1)*(N+1)],ends[i],p,N);
-            (d,[u,v])
-        }).fold((f64::INFINITY,[0.;2]),|best,x| if x.0 < best.0 { x } else { best });
-        self.newton(p,uv)
-    }
-    /// **The grid a cold search starts from, read once** (`searched`): the sections' points at each
-    /// of `GRID + 1` steps of `u`, and the patch's at each of as many steps of `v` there, row by row
-    /// — `nearest_v`'s samples, a function of the patch alone. Read again at every search, they
-    /// were most of a threaded nut's cut, whose points far off a coil's sheet each searched it.
-    fn grid(&self) -> &(Vec<(V,V)>,Vec<V>) {
-        self.kept.grid.get(|| {
-            let n = GRID;
-            let ends: Vec<(V,V)> = (0..=n).map(|i| { let ((a,_),(b,_)) = self.ends(i as f64/n as f64); (a,b) }).collect();
-            let points = ends.iter().flat_map(|&ab| (0..=n).map(move |j| self.point_between(ab,j as f64/n as f64))).collect();
-            (ends,points)
-        })
-    }
-    /// The seed along `v` for the point at `u` nearest `p`, and its distance: the nearest of `n + 1`
-    /// samples along `v` and of the points where the screw turns it to face `p` (`turned_to`). A
-    /// rail screwed many turns passes a pitch from `p` on each, and samples standing farther apart
-    /// than that alone may seed the foot on another turn (#886).
-    fn nearest_v(&self,u: f64,p: V,n: usize) -> (f64,f64) {
-        // (the sections read at `u` once, and at each `v` the point alone: `d1`'s, to the bit, with
-        // none of its rates — a coil's search read each sample's rates, three turns, and both
-        // sections again)
-        let ((a,_),(b,_)) = self.ends(u);
-        let samples: Vec<V> = (0..=n).map(|j| self.point_between((a,b),j as f64/n as f64)).collect();
-        self.nearest_among(&samples,(a,b),p,n)
-    }
-    /// `nearest_v` from its `n + 1` samples along `v` read beforehand, `(a, b)` the sections' points.
-    fn nearest_among(&self,samples: &[V],(a,b): (V,V),p: V,n: usize) -> (f64,f64) {
-        let mut best = (f64::INFINITY,0.);
-        let turned = self.turned_to((a,b),p);
-        for (j,&q) in samples.iter().enumerate() {
-            let d = crate::util::space::distance(q,p);
-            if d < best.0 { best = (d,j as f64/n as f64); }
-        }
-        for v in turned {
-            let d = crate::util::space::distance(self.point_between((a,b),v),p);
-            if d < best.0 { best = (d,v); }
-        }
-        best
-    }
-    /// The patch's point at `v` between the sections' points `(a, b)` at one `u`: `d1`'s `S`.
-    fn point_between(&self,(a,b): (V,V),v: f64) -> V { self.carry.at(add(scale(a,1.-v),scale(b,v)),v) }
-    /// Where along `v` a screw turns the section's point at one `u` to face `p` about its axis, the
-    /// sections' points there `(a, b)`: every such `v` in `[0, 1]` (one a turn), none for a step
-    /// along a line or a point on the axis.
-    fn turned_to(&self,(a,b): (V,V),p: V) -> Vec<f64> {
-        let Carry::Screw {center,axis,angle,..} = self.carry else { return Vec::new() };
-        if !(angle.abs() > 0.) { return Vec::new() }
-        // the angle about the axis read off the start's point (a seed only: where the section's
-        // image differs from it, the turn of the point between them is near the screw's)
-        let x = self.point_between((a,b),0.);
-        let radial = |q: V| { let d = sub(q,center); sub(d,scale(axis,dot(d,axis))) };
-        let (rx,rp) = (radial(x),radial(p));
-        if !(norm(rx) > 0. && norm(rp) > 0.) { return Vec::new() }
-        let phi = dot(axis,cross(rx,rp)).datan2(dot(rx,rp));
-        let tau = std::f64::consts::TAU;
-        let turns = (angle.abs()/tau).ceil() as i64+1;
-        (-turns..=turns).map(|k| (phi+tau*k as f64)/angle).filter(|v| (0.0..=1.0).contains(v)).collect()
-    }
-    /// Gauss–Newton for the parameters of the patch's point nearest `p`, from `uv`.
-    fn newton(&self,p: V,mut uv: Uv) -> Uv {
-        for _ in 0..30 {
-            let (x,su,sv) = self.d1(uv);
-            let e = sub(x,p);
-            let (a11,a12,a22) = (dot(su,su),dot(su,sv),dot(sv,sv));
-            let (b1,b2) = (dot(su,e),dot(sv,e));
-            let det = a11*a22-a12*a12;
-            if !(det.abs() > 0.) { break }
-            let (du,dv) = ((a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det);
-            let mut next = [uv[0]-du,(uv[1]-dv).clamp(0.,1.)];
-            next[0] = if self.closed { next[0] } else { next[0].clamp(0.,1.) };
-            let moved = (next[0]-uv[0]).abs().max((next[1]-uv[1]).abs());
-            uv = next;
-            if moved < 1e-15 { break }
-        }
-        // **settled with `v` held at the patch's edge, `u` polished alone there** (#880 Q1b S5): the
-        // coupled step, clamped, stops where the clamp holds it, a point of a sheet's end rim where
-        // its two rates nearly agree 3.8e-8 along the rim (a loop broken in its parameters at the
-        // kernel's tolerance, the torus screwed through a rod); taken as the walk's every step, it
-        // held other feet at the edge that the coupled step leaves for the inside (the box screwed
-        // inside a rod, its tunnel's volume 0.015 off)
-        if uv[1] <= 0. || uv[1] >= 1. {
-            for _ in 0..30 {
-                let (x,su,_) = self.d1(uv);
-                let a11 = dot(su,su);
-                if !(a11 > 0.) { break }
-                let du = dot(su,sub(x,p))/a11;
-                let u = if self.closed { uv[0]-du } else { (uv[0]-du).clamp(0.,1.) };
-                let moved = (u-uv[0]).abs();
-                uv[0] = u;
-                if moved < 1e-15 { break }
-            }
-        }
-        if self.closed { uv[0] = uv[0].rem_euclid(1.); }
-        uv
-    }
-    pub(crate) fn moved(&self,m: &Rigid) -> Blend {
-        Blend::of(self.a.moved(m),self.ta,self.b.moved(m),self.tb,self.carry.moved(m),self.closed)
-    }
-    /// The length over which the patch turns appreciably: its edges' and, carried round an
-    /// axis, the least distance of its sections from it.
-    fn feature(&self) -> f64 {
-        let edge = |c: &Curve| match c { Curve::Circle(_,r) => *r,Curve::BSpline(_) => least_radius(c),_ => f64::INFINITY };
-        let mut f = edge(&self.a).min(edge(&self.b));
-        if let Carry::Screw {center,axis,..} = self.carry {
-            for k in 0..=8 { for j in 0..=2 {
-                let x = self.d1([k as f64/8.,j as f64/2.]).0;
-                f = f.min(norm(cross(sub(x,center),axis)));
-            } }
-        }
-        let size = crate::util::space::distance(self.d1([0.,0.]).0,self.d1([1.,1.]).0)+crate::util::space::distance(self.d1([0.,1.]).0,self.d1([1.,0.]).0);
-        f.min(size.max(f64::MIN_POSITIVE))
-    }
-}
 
 /// A patch's side of `p`: the distance along the normal at its nearest point `uv` — or, where the
 /// normal is not defined there (a tangent vanishing), the normal a step toward `middle`, and failing
@@ -1543,7 +867,7 @@ fn wrap(a: f64) -> f64 { let a = a.rem_euclid(TAU); if a >= TAU { 0. } else { a 
 
 /// The least radius of curvature a planar curve has over its domain, sampled (infinite where it
 /// is straight), and never more than its extent.
-fn least_radius(c: &Curve) -> f64 {
+pub(crate) fn least_radius(c: &Curve) -> f64 {
     let Curve::BSpline(b) = c else { return f64::INFINITY };
     let [a,z] = b.domain();
     let mut ts = vec![a];
@@ -1629,14 +953,14 @@ impl Surface {
     }
     pub fn frame(&self) -> &Frame {
         match self { Surface::Plane(f) | Surface::Cylinder(f,_) | Surface::Cone(f,_,_) | Surface::Sphere(f,_)
-            | Surface::Torus(f,_,_) | Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_)
-            | Surface::Family(f,_) | Surface::Offset(f,..) | Surface::Tube(f,..) => f,
+            | Surface::Torus(f,_,_) | Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::BSpline(f,_)
+            | Surface::Defined(f,_) | Surface::Offset(f,..) | Surface::Tube(f,..) => f,
             Surface::Affine(m) => &m.frame }
     }
     pub fn kind(&self) -> &'static str {
         match self { Surface::Plane(_) => "plane",Surface::Cylinder(..) => "cylinder",Surface::Cone(..) => "cone",
             Surface::Sphere(..) => "sphere",Surface::Affine(..) => "affine",Surface::Torus(..) => "torus",Surface::Extrusion(..) => "extrusion",
-            Surface::Revolution(..) => "revolution",Surface::Blend(..) => "blend",Surface::BSpline(..) => "bspline",Surface::Family(..) => "family",
+            Surface::Revolution(..) => "revolution",Surface::BSpline(..) => "bspline",Surface::Defined(_,d) => d.kind(),
             Surface::Offset(..) => "offset",Surface::Tube(..) => "tube" }
     }
     /// The periods in `u` and `v` (none where the parameter is not periodic).
@@ -1647,8 +971,7 @@ impl Surface {
             Surface::Extrusion(_,c) => [c.period(),None],
             // a sharp circle's ring is closed round its meridian too, as a torus is (#780 L2)
             Surface::Revolution(_,c) => [Some(TAU),c.period()],
-            Surface::Blend(_,b) => [b.closed.then_some(1.),None],
-            Surface::Family(_,w) => [w.period(),w.ring_period()],
+            Surface::Defined(_,d) => d.periods(),
             Surface::BSpline(..) | Surface::Offset(..) => [None,None],
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) => [Some(TAU),None],
             Surface::Affine(m) => m.of.periods(),
@@ -1665,10 +988,10 @@ impl Surface {
             // an affine map keeps a coordinate affine along `v`
             Surface::Affine(m) => m.of.ruled(),
             Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Extrusion(..) => true,
-            Surface::Blend(_,b) => matches!(b.carry,Carry::Line {..}),
+            Surface::Defined(_,d) => d.ruled(),
             // a ruled surface's offset is ruled only where it is developable
             Surface::Sphere(..) | Surface::Torus(..) | Surface::Revolution(..) | Surface::BSpline(..)
-                | Surface::Family(..) | Surface::Offset(..) | Surface::Tube(..) => false,
+                | Surface::Offset(..) | Surface::Tube(..) => false,
         }
     }
     /// A box about where a face may reach beyond its boundary, never smaller; `range` the
@@ -1682,24 +1005,13 @@ impl Surface {
     /// B-spline by the poles reaching the range.
     pub fn bounds_over(&self,range: impl FnOnce() -> [[f64;2];2]) -> Box3 {
         if self.ruled() { return EMPTY }
-        if let Surface::Blend(_,b) = self {
-            let mut sections = b.a.bounds(b.ta);
-            widen(&mut sections,b.b.bounds(b.tb));
-            let patch = match b.carry {
-                Carry::Screw {center,axis,angle,advance} => screwed_over(center,axis,angle,advance,[0.,1.],sections),
-                Carry::Line {..} => unreachable!("a blend carried along a line is ruled"),
-            };
-            // both bound the face, so their common part does
-            return b.bounds_reached(range()).map_or(patch,|part| common(part,patch))
-        }
+        if let Surface::Defined(_,d) = self { return d.bounds(range()) }
         self.bounds_in(range())
     }
-    /// `bounds_over` the parameters `[u, v]`, of a surface not ruled nor a blend.
+    /// `bounds_over` the parameters `[u, v]`, of a surface not ruled nor defined.
     fn bounds_in(&self,[u,v]: [[f64;2];2]) -> Box3 {
         match self {
             Surface::Affine(m) => m.of.turned_bounds(&m.map,[u,v]).unwrap_or_else(|| boxed(&m.map,m.of.bounds_over(|| [u,v]))),
-            // a family's wall by the ranges its numbers keep to over the stations it reaches
-            Surface::Family(_,w) => w.bounds(v),
             Surface::BSpline(_,n) => hull(n.poles_over(u,v)),
             // the other's points over the range, every one moved by `d` at most
             // the sheet's poles reaching the range, every point moved by `d` at most
@@ -1759,8 +1071,7 @@ impl Surface {
                 let r = turn(q);
                 return (f.at(r),f.dir([-r[1],r[0],0.]),f.dir(turn(e)))
             }
-            Surface::Blend(_,b) => return b.d1([u,v]),
-            Surface::Family(_,w) => return w.d1([u,v]),
+            Surface::Defined(_,d) => return d.d1([u,v]),
             Surface::BSpline(_,n) => return n.d1(u,v),
             Surface::Affine(m) => return m.d1([u,v]),
             Surface::Offset(_,n,d) => return offset_d1(n,*d,[u,v]),
@@ -1784,7 +1095,7 @@ impl Surface {
                 let q = big+r*cv;
                 (f.at([q*cu,q*su,r*sv]),f.dir([-q*su,q*cu,0.]),f.dir([-r*sv*cu,-r*sv*su,r*cv]))
             }
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Defined(..)
                 | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
@@ -1811,8 +1122,7 @@ impl Surface {
     /// not settle.
     #[doc(hidden)]
     pub fn foot_from(&self,p: V,hint: Uv) -> Option<Uv> {
-        match self { Surface::BSpline(_,n) => net_newton(n,p,hint),Surface::Family(_,w) => Some(w.newton(p,hint)),
-            Surface::Blend(_,b) => Some(b.newton(p,hint)),
+        match self { Surface::BSpline(_,n) => net_newton(n,p,hint),Surface::Defined(_,d) => Some(d.newton(p,hint)),
             Surface::Affine(m) => Some(m.foot(p,|| hint)),
             Surface::Offset(_,n,_) => continued_foot(n,p,hint),
             _ => Some(self.inverse_near(p,hint)) }
@@ -1825,8 +1135,7 @@ impl Surface {
     pub(crate) fn off_patch(&self,p: V) -> Option<f64> {
         match self {
             Surface::BSpline(_,n) => { let uv = net_inverse(n,p); Some(crate::util::space::distance(p,n.point(uv[0],uv[1]))) }
-            Surface::Blend(_,b) => Some(crate::util::space::distance(p,b.d1(b.inverse(p)).0)),
-            Surface::Family(_,w) => Some(crate::util::space::distance(p,w.d1(w.inverse(p)).0)),
+            Surface::Defined(_,d) => Some(crate::util::space::distance(p,d.d1(d.inverse(p)).0)),
             Surface::Revolution(..) | Surface::Extrusion(..) => Some(crate::util::space::distance(p,self.point(self.inverse(p)))),
             Surface::Affine(m) => m.off_patch(p),
             _ => None,
@@ -1850,15 +1159,11 @@ impl Surface {
                 }
                 None => net_search(n,p,false),
             },
-            // from the hint where it settles on the wall near `p`, else the whole wall searched
-            Surface::Family(_,w) => {
-                let uv = w.newton(p,hint);
-                if crate::util::space::distance(w.d1(uv).0,p) <= ON_PATCH*w.size() { uv } else { w.inverse(p) }
-            }
-            // a swept section's patch likewise
-            Surface::Blend(_,b) => {
-                let uv = b.newton(p,hint);
-                if crate::util::space::distance(b.d1(uv).0,p) <= ON_PATCH**b.kept.reach.get(|| b.reach()) { uv } else { b.inverse(p) }
+            // from the hint where it settles on the patch near `p` (a family's wall, a swept section's
+            // patch), else the whole patch searched
+            Surface::Defined(_,d) => {
+                let uv = d.newton(p,hint);
+                if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() { uv } else { d.inverse(p) }
             }
             // a curve swept or turned likewise — a spline, a turned contact's meridian, a slid
             // torus's contour — its foot refined from the hint's (#780 C3: read afresh, a meridian's
@@ -1937,8 +1242,7 @@ impl Surface {
     pub(crate) fn inverse_cold(&self,p: V) -> Uv {
         match self {
             Surface::BSpline(_,n) => net_search(n,p,false),
-            Surface::Family(_,w) => w.inverse_cold(p),
-            Surface::Blend(_,b) => b.inverse_cold(p),
+            Surface::Defined(_,d) => d.inverse_cold(p),
             _ => self.inverse(p),
         }
     }
@@ -1952,9 +1256,8 @@ impl Surface {
         let rho = x.dhypot(y);
         match self {
             Surface::Extrusion(_,c) | Surface::Revolution(_,c) => return self.swept_inverse(p,&|q,_| Some(c.inverse(q))).expect("a swept curve"),
-            Surface::Blend(_,b) => return b.inverse(p),
+            Surface::Defined(_,d) => return d.inverse(p),
             Surface::BSpline(_,n) => return net_inverse(n,p),
-            Surface::Family(_,w) => return w.inverse(p),
             Surface::Affine(m) => return m.inverse(p),
             Surface::Offset(_,n,d) => return offset_foot(n,p,*d),
             Surface::Tube(f,c,_) => return tube_foot(f,c,p).0,
@@ -1967,7 +1270,7 @@ impl Surface {
             // the foot on the nearer (`across`)
             Surface::Cone(..) | Surface::Torus(..) => self.meridian_foot(u,rho,z,self.across(rho,z)),
             Surface::Sphere(..) => [u,z.datan2(rho)],
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Defined(..)
                 | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
@@ -1980,15 +1283,15 @@ impl Surface {
             Surface::Plane(_) => 0,
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => 1,
             Surface::Affine(m) => if m.quadric.is_some() { 1 } else { 2 },
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Defined(..)
                 | Surface::Offset(..) | Surface::Tube(..) => 2,
         }
     }
     /// Whether the surface has an offset in closed form: the analytic kinds, not the swept and
     /// fitted ones nor an affine image (an ellipsoid's offset is no quadric).
     pub fn has_offset(&self) -> bool {
-        !matches!(self,Surface::Affine(..) | Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..)
-            | Surface::Family(..) | Surface::Offset(..))
+        !matches!(self,Surface::Affine(..) | Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..)
+            | Surface::Defined(..) | Surface::Offset(..))
     }
     /// What stands `d` off this surface along its own normal (`S_u × S_v`), where its signed
     /// distance (`implicit`) is `d`, in closed form for the analytic kinds (`has_offset`): a
@@ -2020,8 +1323,8 @@ impl Surface {
             Surface::Torus(f,big,r) => grown(r,&|r| Surface::Torus(f,big,r),Offset::Curve(Curve::Circle(f,big))),
             // a tube's radius likewise, closing onto its curve
             Surface::Tube(f,ref c,r) => grown(r,&|r| Surface::Tube(f,c.clone(),r),Offset::Curve((**c).clone())),
-            Surface::Affine(..) | Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..)
-                | Surface::Family(..) | Surface::Offset(..) => None,
+            Surface::Affine(..) | Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..)
+                | Surface::Defined(..) | Surface::Offset(..) => None,
         }
     }
     /// The parameters of `p`'s foot on a sheet carried on past its domain by its own polynomials
@@ -2034,12 +1337,7 @@ impl Surface {
     /// as the draft it is.
     pub fn has_parallel(&self) -> bool {
         matches!(self,Surface::BSpline(..) | Surface::Offset(..)) || self.has_offset() || self.swept_spline().is_some()
-            || self.draft().is_some()
-    }
-    /// The draft a blend is (`parallel::Draft::of`): a drafted curve's side, read by what it is
-    /// made of. None for any other surface.
-    pub(crate) fn draft(&self) -> Option<super::parallel::Draft> {
-        match self { Surface::Blend(_,b) => super::parallel::Draft::of(b),_ => None }
+            || matches!(self,Surface::Defined(_,d) if d.has_parallel())
     }
     /// **What stands `d` off the surface, exactly, whatever its kind**: `offset`, in closed form,
     /// else a sheet's offset read by its signed distance (`Surface::Offset`), its points and
@@ -2054,14 +1352,8 @@ impl Surface {
             Surface::BSpline(f,n) => Some(Offset::Surface(Surface::Offset(*f,n.clone(),d))),
             Surface::Offset(f,n,e) => Some(Offset::Surface(Surface::Offset(*f,n.clone(),e+d))),
             Surface::Extrusion(f,_) => self.swept_net().map(|n| Offset::Surface(Surface::Offset(*f,Arc::new(n),d))),
-            // a draft's offset is a draft (`parallel::Draft`): the blend of its sections moved on
-            // (its frame kept at its near section's ordinate, as `build::drafted` places it)
-            Surface::Blend(f,_) => {
-                let from = self.draft()?;
-                let to = from.offset(d)?;
-                let o = add(f.o,scale(f.z,to.ends[0][0]-from.ends[0][0]));
-                Some(Offset::Surface(Surface::Blend(Frame {o,..*f},Arc::new(to.blend()?))))
-            }
+            // a definition's own (a draft's offset is a draft, `parallel::Draft`)
+            Surface::Defined(f,s) => s.parallel(f,d).map(Offset::Surface),
             s => s.offset(d,tol),
         }
     }
@@ -2096,7 +1388,7 @@ impl Surface {
             Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)
                 | Surface::BSpline(..) | Surface::Offset(..) | Surface::Tube(..) => true,
             Surface::Extrusion(_,c) => matches!(**c,Curve::BSpline(_)),
-            Surface::Affine(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::Family(..) => false,
+            Surface::Affine(..) | Surface::Revolution(..) | Surface::Defined(..) => false,
         }
     }
     /// The curve a spline or an ellipse swept along a line (`Extrusion`) is swept from, as a spline:
@@ -2157,7 +1449,7 @@ impl Surface {
             Surface::Cone(_,r,a) => { let (sa,ca) = a.dsin_cos(); (rho-r)*ca-z*sa }
             Surface::Sphere(_,r) => rho.dhypot(z)-r,
             Surface::Torus(_,big,r) => (rho-big).dhypot(z)-r,
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Defined(..)
                 | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
@@ -2186,14 +1478,13 @@ impl Surface {
                 let radial = if rho > 0. { [x/rho,y/rho] } else { [1.,0.] };
                 Some((d,f.dir([n[0]*radial[0],n[0]*radial[1],n[1]])))
             }
-            // a loft's face: the distance along the normal at the nearest point of the patch — or,
-            // where the normal is not defined there (an edge's tangent vanishing), the normal a
-            // step toward the patch's middle, and failing that the direction to the point itself
-            Surface::Blend(_,b) => Some(patch_side(p,b.inverse(p),[0.5,0.5],&|uv| b.d1(uv))),
-            // a family's wall likewise, toward the middle of its domain
-            Surface::Family(_,w) => {
-                let [a,z] = w.span();
-                Some(patch_side(p,w.inverse(p),[0.5,(a+z)/2.],&|uv| w.d1(uv)))
+            // a loft's face, a family's wall: the distance along the normal at the nearest point of
+            // the patch — or, where the normal is not defined there (an edge's tangent vanishing),
+            // the normal a step toward the middle of its domain, and failing that the direction to
+            // the point itself
+            Surface::Defined(_,d) => {
+                let [[u0,u1],[v0,v1]] = d.domain();
+                Some(patch_side(p,d.inverse(p),[(u0+u1)/2.,(v0+v1)/2.],&|uv| d.d1(uv)))
             }
             // a B-spline sheet likewise, toward the middle of its domain
             Surface::BSpline(_,n) => Some(patch_side(p,net_inverse(n,p),net_middle(n),&|[u,v]| n.d1(u,v))),
@@ -2232,7 +1523,7 @@ impl Surface {
     /// onto its rim, and whose signed distance runs on past that rim along its extension.
     pub(crate) fn bounded(&self) -> bool {
         match self {
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..) => true,
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Defined(..) => true,
             Surface::Affine(m) => m.of.bounded(),
             _ => false,
         }
@@ -2240,7 +1531,7 @@ impl Surface {
     /// Whether no closed form says where a meeting with it may lie: a sheet, a family's wall, or an
     /// image of one.
     pub(crate) fn sheet(&self) -> bool {
-        match self { Surface::BSpline(..) | Surface::Family(..) | Surface::Offset(..) => true,Surface::Affine(m) => m.of.sheet(),_ => false }
+        match self { Surface::BSpline(..) | Surface::Offset(..) => true,Surface::Defined(_,d) => d.sheet(),Surface::Affine(m) => m.of.sheet(),_ => false }
     }
     /// Whether `inverse` is the nearest point, not only a foot of the normal: the plane, the
     /// cylinder, the cone, the sphere and the torus, and a sphere's or a cylinder's image.
@@ -2268,7 +1559,7 @@ impl Surface {
                 let d = dr.dhypot(dz);
                 if d > 0. { [radial[0]*dr/d,radial[1]*dr/d,dz/d] } else { [0.,0.,1.] }
             }
-            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+            Surface::Extrusion(..) | Surface::Revolution(..) | Surface::BSpline(..) | Surface::Defined(..)
                 | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         };
         f.dir(l)
@@ -2329,8 +1620,7 @@ impl Surface {
             Surface::Affine(ref m) => m.feature(),
             Surface::Cone(_,r,_) => r.max(f64::MIN_POSITIVE),
             Surface::Extrusion(_,ref c) | Surface::Revolution(_,ref c) => least_radius(c),
-            Surface::Blend(_,ref b) => b.feature(),
-            Surface::Family(_,ref w) => w.feature(),
+            Surface::Defined(_,ref d) => d.feature(),
             // a length a sheet turns over: a sixteenth of its poles' spread (an offset's the
             // sheet's: the spread is no radius of curvature to take `d` from)
             Surface::BSpline(_,ref n) | Surface::Offset(_,ref n,_) => (net_size(n)/16.).max(f64::MIN_POSITIVE),
@@ -2360,8 +1650,7 @@ impl Surface {
             Surface::Tube(f,ref c,r) => Surface::Tube(f.moved(m),Arc::new(c.moved(m)),r),
             Surface::Extrusion(f,ref c) => Surface::Extrusion(f.moved(m),Arc::new(c.moved(m))),
             Surface::Revolution(f,ref c) => Surface::Revolution(f.moved(m),Arc::new(c.moved(m))),
-            Surface::Blend(f,ref b) => Surface::Blend(f.moved(m),Arc::new(b.moved(m))),
-            Surface::Family(f,ref w) => Surface::Family(f.moved(m),Arc::new(w.moved(m))),
+            Surface::Defined(f,ref d) => Surface::Defined(f.moved(m),d.moved(m)),
             Surface::BSpline(f,ref n) => Surface::BSpline(f.moved(m),Arc::new(net_moved(n,m))),
         }
     }
@@ -2404,9 +1693,7 @@ impl Surface {
                 };
                 (Surface::Tube(g,Arc::new(c),r),flip)
             }
-            Surface::Blend(..) | Surface::Family(..) => return Err(KernelError::failed(
-                "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
-                 surfaces of revolution, extrusions and B-spline sheets")),
+            Surface::Defined(ref f,ref d) => d.reflected(f,m)?,
         })
     }
     /// Where, strictly inside `[a, b]` of parameter `k` (0 for u, 1 for v), the surface stops
@@ -2416,14 +1703,8 @@ impl Surface {
             (Surface::Extrusion(_,c) | Surface::Tube(_,c,_),0) | (Surface::Revolution(_,c),1) => c.breaks(span),
             // a loft's edges break at their knots, each at its own fraction of `u`
             (Surface::BSpline(_,n) | Surface::Offset(_,n,_),k) => n.breaks(k,span),
-            // a family's wall at its edge's knots, and at the joints of its pieces
-            (Surface::Family(_,w),k) => w.breaks(k,span),
+            (Surface::Defined(_,d),k) => d.breaks(k,span),
             (Surface::Affine(m),k) => m.of.breaks(k,span),
-            (Surface::Blend(_,b),0) => {
-                let mut out = b.breaks();
-                out.retain(|&u| u > span[0].min(span[1]) && u < span[0].max(span[1]));
-                out
-            }
             _ => vec![],
         }
     }
@@ -2431,149 +1712,11 @@ impl Surface {
     /// curve's extrusion, a loft face, an affine image (an ellipsoid of revolution too) and the
     /// plane, which is one about its normal through any point.
     pub fn axis(&self) -> Option<(V,V)> {
-        match self { Surface::Plane(_) | Surface::Affine(..) | Surface::Extrusion(..) | Surface::Blend(..) | Surface::BSpline(..) | Surface::Family(..)
+        match self { Surface::Plane(_) | Surface::Affine(..) | Surface::Extrusion(..) | Surface::BSpline(..) | Surface::Defined(..)
             | Surface::Offset(..) | Surface::Tube(..) => None,_ => { let f = self.frame(); Some((f.o,f.z)) } }
     }
 }
 
-/// **A line screwed** (`Blend::screwed_line`): the screw's centre and unit axis, its turn and its
-/// rise along that axis over the patch's `v`, and the line's point at `u = 0` and its run to `u = 1`.
-#[derive(Clone,Copy,Debug,PartialEq)]
-pub(crate) struct ScrewedLine { pub centre: V,pub axis: V,pub angle: f64,pub rise: f64,pub p0: V,pub run: V }
-
-impl ScrewedLine {
-    /// Whether the line runs square to the axis, so the screw lifts every point of it alike and a
-    /// point's ruling is the one level with it.
-    pub(crate) fn level(&self) -> bool { self.rise != 0. && dot(self.run,self.axis).abs() <= 1e-12*norm(self.run) }
-    /// The rise a radian of the turn.
-    pub(crate) fn pitch(&self) -> f64 { self.rise/self.angle }
-    /// The `v` of the ruling level with `p` (a level line's).
-    pub(crate) fn v_at(&self,p: V) -> f64 { dot(sub(p,self.p0),self.axis)/self.rise }
-    /// The line's point at `u = 0` turned to `v`, about the centre (its rise left off), and its run
-    /// turned likewise.
-    fn turned(&self,v: f64) -> (V,V) {
-        let t = self.angle*v;
-        (Carry::turn(self.axis,t,sub(self.p0,self.centre)),Carry::turn(self.axis,t,self.run))
-    }
-}
-
-/// **A plane's meeting with a sheet a line screws into** (`build::screwed`'s `Blend` of a line and
-/// itself carried by a screw, `S(u, v) = carry_v(A₀ + u Δ)`), in closed form: the sheet's ruling at
-/// `v` crosses the plane `n·x = h` where `α(v) + u β(v) = 0`, `α = n·S(0, v) − h` and
-/// `β = n·S_u(v)`, so the curve is `S(−α/β, v)`, its parameter the sheet's `v`. Where `β` has a
-/// root the ruling there runs parallel to the plane and the curve runs off to infinity — unless
-/// the plane holds that ruling (`held`, their `v`s), where the sheet is tangent to the plane at one
-/// point of it and the curve crosses the ruling there: about the nearest held ruling `α` and `β`
-/// are read as their differences from it, each exact to rounding however near (`cos − 1` as
-/// `−2 sin²`), so the curve runs through that point as smoothly as anywhere.
-#[derive(Clone,Debug,PartialEq)]
-pub struct SheetCut { pub blend: Arc<Blend>,pub n: V,pub h: f64,pub held: Vec<f64>,line: ScrewedLine,speed: f64 }
-
-impl SheetCut {
-    /// The cut of `blend`'s sheet by the plane `n·x = h`, holding the rulings at `held`; `None`
-    /// where the sheet is no screwed line's.
-    pub fn new(blend: Arc<Blend>,n: V,h: f64,held: Vec<f64>) -> Option<SheetCut> {
-        let line = blend.screwed_line()?;
-        let mut cut = SheetCut {blend,n,h,held,line,speed:0.};
-        cut.speed = cut.patch_speed();
-        Some(cut)
-    }
-    /// **The curve's greatest speed where it stands on its patch** (`Curve::speed`; off it, it runs
-    /// to infinity): read at even samples of its parameter and at samples over each stretch where
-    /// it may stand on the sheet's `u` within `[−1, 2]` (`on_patch`) — beside a pole, where its
-    /// ruling runs nearly parallel to the plane, its whole stretch on the patch can be a
-    /// ten-thousandth of its parameter wide, no even sample on it, and its speed read as nought.
-    fn patch_speed(&self) -> f64 {
-        let speed = |v: f64| {
-            let (u,du) = self.u(v);
-            (-1.0..=2.).contains(&u).then(|| { let (_,su,sv) = self.blend.d1([u,v]); norm(add(scale(su,du),sv)) })
-        };
-        let even = (0..=64).map(|j| j as f64/64.);
-        let stretches = self.on_patch([-1.,2.]);
-        let within = stretches.iter().flat_map(|&[a,b]| (0..=16).map(move |j| a+(b-a)*j as f64/16.));
-        even.chain(within).filter_map(speed).fold(0.,f64::max)
-    }
-    /// The curve's greatest speed where it stands on its patch (`patch_speed`).
-    pub(crate) fn speed(&self) -> f64 { self.speed }
-    /// The held ruling nearest `v`.
-    fn nearest(&self,v: f64) -> Option<f64> { self.held.iter().copied().min_by(|a,b| (a-v).abs().total_cmp(&(b-v).abs())) }
-    /// `α′` and `β′` at the ruling whose turned point and run are `(r, d)`.
-    fn rates(&self,(r,d): (V,V)) -> (f64,f64) {
-        let ScrewedLine {axis:k,angle,rise,..} = self.line;
-        (dot(self.n,add(scale(cross(k,r),angle),scale(k,rise))),angle*dot(self.n,cross(k,d)))
-    }
-    /// `α`, `β` and their rates at `v`.
-    pub(crate) fn coefficients(&self,v: f64) -> (f64,f64,f64,f64) {
-        let ScrewedLine {centre,axis:k,angle,rise,..} = self.line;
-        let n = self.n;
-        let rd = self.line.turned(v);
-        let (da,db) = self.rates(rd);
-        match self.nearest(v) {
-            Some(at) => {
-                // a vector's turn by `t` less itself: (cos t − 1) w⊥ + sin t (k × w)
-                let t = angle*(v-at);
-                let (s,half) = (t.dsin(),(0.5*t).dsin());
-                let less = |w: V| add(scale(sub(w,scale(k,dot(k,w))),-2.*half*half),scale(cross(k,w),s));
-                let (r0,d0) = self.line.turned(at);
-                (dot(n,less(r0))+dot(n,k)*rise*(v-at),dot(n,less(d0)),da,db)
-            }
-            None => (dot(n,add(add(centre,rd.0),scale(k,rise*v)))-self.h,dot(n,rd.1),da,db),
-        }
-    }
-    /// `u(v) = −α/β` and its rate; at a held ruling, their limits.
-    pub fn u(&self,v: f64) -> (f64,f64) {
-        if let Some(at) = self.nearest(v).filter(|&at| (v-at).abs() <= 1e-7) {
-            // α ≈ α₁ δ + α₂ δ²/2, β likewise: u ≈ −(α₁ + α₂ δ/2) / (β₁ + β₂ δ/2)
-            let ScrewedLine {axis:k,angle,..} = self.line;
-            let (r,d) = self.line.turned(at);
-            let (a1,b1) = self.rates((r,d));
-            let (a2,b2) = (angle*angle*dot(self.n,cross(k,cross(k,r))),angle*angle*dot(self.n,cross(k,cross(k,d))));
-            let delta = v-at;
-            return (-(a1+0.5*a2*delta)/(b1+0.5*b2*delta),-(a2*b1-a1*b2)/(2.*b1*b1))
-        }
-        let (a,b,da,db) = self.coefficients(v);
-        (-a/b,-(da*b-a*db)/(b*b))
-    }
-    /// The sheet's `v` at `p`: a level line's, its height over the rise; else the sheet's inverse.
-    fn v_of(&self,p: V) -> f64 { if self.line.level() { self.line.v_at(p) } else { self.blend.inverse(p)[1] } }
-    /// The length of the line's run, `|Δ|`.
-    pub(crate) fn run(&self) -> f64 { norm(self.line.run) }
-    /// The `u` at which the ruling through `q` (a point of the sheet) passes it.
-    pub(crate) fn rule_at(&self,q: V) -> f64 {
-        let v = self.v_of(q);
-        let (s0,su,_) = self.blend.d1([0.,v]);
-        dot(sub(q,s0),su)/dot(su,su)
-    }
-    /// The curve's point at `v`.
-    pub fn point(&self,v: f64) -> V { self.d1(v).0 }
-    /// The screwed line whose sheet it cuts.
-    pub(crate) fn line(&self) -> &ScrewedLine { &self.line }
-    /// **The held ruling a line is**: the `v` of the ruling the plane holds that lies along the line
-    /// through `p` along `d` (its points at `u = 0` and `u = 1` each within `tol` of it) — where the
-    /// cut crosses that line, at `point(v)`, the one point the sheet touches the plane at along it.
-    /// `None` where the line is no held ruling.
-    pub(crate) fn held_along(&self,p: V,d: V,tol: f64) -> Option<f64> {
-        let d = crate::util::space::normalised(d)?;
-        let off = |q: V| { let w = sub(q,p); norm(sub(w,scale(d,dot(w,d)))) };
-        self.held.iter().copied().find(|&at| {
-            let (s0,su,_) = self.blend.d1([0.,at]);
-            off(s0) <= tol && off(add(s0,su)) <= tol
-        })
-    }
-    /// `C` and `C'` at `v`.
-    fn d1(&self,v: f64) -> (V,V) {
-        let (u,du) = self.u(v);
-        let (q,su,sv) = self.blend.d1([u,v]);
-        (q,add(scale(su,du),sv))
-    }
-    /// The curve moved by `m`.
-    fn moved(&self,m: &Rigid) -> SheetCut {
-        let n = m.vector(self.n);
-        let blend = Arc::new(self.blend.moved(m));
-        SheetCut {line:blend.screwed_line().expect("a screwed line moved is one"),blend,n,h:dot(n,m.point(scale(self.n,self.h))),held:self.held.clone(),
-            speed:self.speed}
-    }
-}
 
 /// How much longer one of a traced curve's chords may be than its neighbour's, and how far (the
 /// cosine of the angle) the two may turn, for the parabola through their points to be read between
@@ -2916,54 +2059,30 @@ pub enum Curve {
     Traced(std::sync::Arc<Traced>),
     /// A non-rational B-spline over its knots' domain.
     BSpline(Arc<BSpline>),
-    /// A loft face's rail: its blend at `u` as `v` runs, the curve's parameter `v`.
-    Iso(Arc<Blend>,f64),
-    /// A plane's meeting with a sheet a line screws into (`SheetCut`), the curve's parameter the
-    /// sheet's `v`.
-    SheetCut(Arc<SheetCut>),
-    /// A face family's rail (#243 L2): its wall at `u` as the family runs, the curve's parameter
-    /// the running number `s`.
-    Rail(Arc<super::family::Sheet>,f64),
-    /// A face family's rim: its wall at the station `s`, the curve's parameter the fraction `u` of
-    /// the edge's run.
-    Rim(Arc<super::family::Sheet>,f64),
     /// The image of a curve under an affine map (`affine::MappedCurve`): a rail or rim under a
     /// map that does not carry its surface to its own kind, or a pcurve read at its edge's
     /// parameter once the edge's curve is written anew (`Curve::mapped`).
     Affine(Arc<super::affine::MappedCurve>),
-    /// A round face's contact under a turn, turned (#780 C3, `turned::Turned`): its meridian in the
-    /// half-plane of its frame, read in closed form, the curve's parameter the face's slant — or a
-    /// sharp circle's, its angle (#780 L2); or, posed, a curve where the tool at an end pose meets
-    /// those surfaces, read round an angle (`turned::Crossing`, `turned::Section`).
-    Turned(Arc<super::turned::Turned>),
-    /// A torus's contact under a slide, or its apparent contour along the slide (#805,
-    /// `slid::Slid`): one half of a closed curve read in closed form, the curve's parameter
-    /// `tan(u/2)` of the angle round the torus's axis from the half's middle.
-    Slid(Arc<super::slid::Slid>),
-    /// A point's path under a planar motion of turns and slides (#721 F1d, `trochoid::Trochoid`): a
-    /// sum of terms `(a + b t) e^{iωt}` in its frame's plane, the curve's parameter the motion's.
-    Trochoid(Arc<super::trochoid::Trochoid>),
-    /// A curve on a sheet carried along the sheet's normal onto its offset (`parallel::Parallel`):
-    /// a face's edge moved with the face (`offset::carried_sweep`), the curve's parameter its own.
-    Parallel(Arc<super::parallel::Parallel>),
+    /// A curve defined by the feature that makes it (#1083, `CurveDefinition`) — a point's path
+    /// under a planar motion of turns and slides, a turned or a slid contact, a face's edge carried
+    /// along its normal, a face family's rail or rim, a swept section's patch's rail, a plane's cut
+    /// of a screwed sheet — read through what the definition answers, never by its type.
+    Defined(Defined),
 }
 
 impl Curve {
     pub fn kind(&self) -> &'static str {
         match self { Curve::Line {..} => "line",Curve::Circle(..) => "circle",Curve::Ellipse(..) => "ellipse",
-            Curve::Traced(..) => "traced",Curve::BSpline(..) => "bspline",Curve::Iso(..) => "iso",
-            Curve::Rail(..) => "rail",Curve::Rim(..) => "rim",Curve::Affine(..) => "affine",Curve::SheetCut(..) => "sheet cut",
-            Curve::Turned(..) => "turned",Curve::Slid(..) => "slid",Curve::Trochoid(..) => "trochoid",
-            Curve::Parallel(..) => "parallel" }
+            Curve::Traced(..) => "traced",Curve::BSpline(..) => "bspline",
+            Curve::Affine(..) => "affine",
+            Curve::Defined(d) => d.kind() }
     }
     pub fn period(&self) -> Option<f64> {
         match self {
             // (a spline closed on itself with no corner is read round, `BSpline::looped`)
             Curve::BSpline(ref b) => b.periodic.then(|| b.width()),
-            Curve::Line {..} | Curve::Iso(..) | Curve::Rail(..) | Curve::SheetCut(..) | Curve::Slid(..) | Curve::Trochoid(..) => None,
-            Curve::Turned(ref t) => t.period(),
-            Curve::Parallel(ref m) => m.of.period(),
-            Curve::Rim(ref w,_) => w.period(),
+            Curve::Line {..} => None,
+            Curve::Defined(d) => d.period(),
             Curve::Traced(c) => c.closed.then(|| c.segments() as f64),
             Curve::Affine(m) => m.period(),
             _ => Some(TAU),
@@ -2974,27 +2093,8 @@ impl Curve {
         match *self {
             Curve::Traced(ref c) => c.d2(t),
             Curve::BSpline(ref b) => b.d2(t),
-            Curve::Iso(ref b,u) => {
-                // the second derivative by a central difference of the first, exact enough for
-                // the curvature a sampler reads
-                const H: f64 = 1e-5;
-                let (x,_,d) = b.d1([u,t]);
-                let (lo,hi) = ((t-H).max(0.),(t+H).min(1.));
-                (x,d,scale(sub(b.d1([u,hi]).2,b.d1([u,lo]).2),1./(hi-lo)))
-            }
-            Curve::SheetCut(ref c) => {
-                // the second derivative by a central difference of the first, as a rail's
-                const H: f64 = 1e-5;
-                let (x,d) = c.d1(t);
-                (x,d,scale(sub(c.d1(t+H).1,c.d1(t-H).1),0.5/H))
-            }
-            Curve::Rail(ref w,u) => w.rail(u,t),
-            Curve::Rim(ref w,s) => w.rim(t,s),
             Curve::Affine(ref m) => m.d2(t),
-            Curve::Turned(ref m) => m.d2(t),
-            Curve::Slid(ref m) => m.d2(t),
-            Curve::Trochoid(ref m) => m.d2(t),
-            Curve::Parallel(ref m) => m.d2(t),
+            Curve::Defined(ref d) => d.d2(t),
             Curve::Line {p,d} => (add(p,scale(d,t)),d,[0.;3]),
             Curve::Circle(f,r) => {
                 let (s,c) = t.dsin_cos();
@@ -3013,23 +2113,22 @@ impl Curve {
         match self {
             Curve::BSpline(s) => s.breaks([a,b]),
             Curve::Traced(c) => c.points_within([a,b]).into_iter().map(|(t,_)| t).collect(),
-            Curve::Rail(w,_) => w.breaks(1,[a,b]),
-            Curve::Rim(w,_) => w.breaks(0,[a,b]),
             Curve::Affine(m) => m.breaks([a,b]),
-            Curve::Parallel(m) => m.of.breaks([a,b]),
+            Curve::Defined(d) => d.breaks([a,b]),
             _ => vec![],
         }
     }
     pub fn point(&self,t: f64) -> V {
         // (a traced curve's point by one projection: its derivative takes two more, #798)
-        match self { Curve::BSpline(b) => b.point(t),Curve::SheetCut(c) => c.point(t),Curve::Traced(c) => c.at(t),
-            Curve::Parallel(m) => m.point(t),Curve::Affine(m) => m.point(t),_ => self.d2(t).0 }
+        match self { Curve::BSpline(b) => b.point(t),Curve::Traced(c) => c.at(t),
+            Curve::Affine(m) => m.point(t),
+            Curve::Defined(d) => d.point(t),_ => self.d2(t).0 }
     }
     pub fn tangent(&self,t: f64) -> V { self.d1(t).1 }
     /// `C`, `C'`: `d2`'s, a B-spline's second derivative not read.
     pub fn d1(&self,t: f64) -> (V,V) {
-        match self { Curve::BSpline(b) => b.d1(t),Curve::SheetCut(c) => c.d1(t),Curve::Parallel(m) => m.d1(t),Curve::Traced(c) => c.d1(t),
-            Curve::Affine(m) => m.d1(t),
+        match self { Curve::BSpline(b) => b.d1(t),Curve::Traced(c) => c.d1(t),
+            Curve::Affine(m) => m.d1(t),Curve::Defined(d) => d.d1(t),
             _ => { let (x,d,_) = self.d2(t); (x,d) } }
     }
     /// The parameter of the point of the curve nearest `p` (`t ∈ [0, 2π)` on a closed curve);
@@ -3068,20 +2167,10 @@ impl Curve {
                 let t = held.1;
                 if c.closed { t.rem_euclid(c.segments() as f64) } else { t }
             }
-            // from the sheet's own `v` at the point
-            Curve::SheetCut(ref c) => self.newton(p,c.v_of(p),None),
-            Curve::Rail(ref w,u) => w.rail_inverse(u,p),
-            Curve::Rim(ref w,s) => w.rim_inverse(s,p),
-            // the nearest of samples along the rail and of the turns facing `p`, as the patch's
-            // `searched` seeds each `u`, then Newton (#886)
-            Curve::Iso(ref b,u) => self.newton(p,b.nearest_v(u,p,32).1,Some([0.,1.])),
             // the nearest of samples across every knot span, then Newton: once a point
             Curve::BSpline(ref b) => nearest_held(b,p),
             Curve::Affine(ref m) => m.inverse(p),
-            Curve::Turned(ref m) => m.inverse(p),
-            Curve::Slid(ref m) => m.inverse(p),
-            Curve::Trochoid(ref m) => m.inverse(p),
-            Curve::Parallel(ref m) => self.newton(p,m.seed(p),if m.of.period().is_some() { None } else { curve_domain(&m.of) }),
+            Curve::Defined(ref d) => d.inverse(p),
             Curve::Line {p: q,d} => dot(sub(p,q),d),
             Curve::Circle(f,_) => { let [x,y,_] = f.local(p); wrap(y.datan2(x)) }
             Curve::Ellipse(f,a,b) => {
@@ -3105,37 +2194,20 @@ impl Curve {
             }
         }
     }
-    /// The span of a curve read exactly in a frame (`turned::Exact`: a turned contact's meridian, a
-    /// slid torus's contact), none for any other.
+    /// The span of a curve defined by a feature (`CurveDefinition::span`: a turned contact's
+    /// meridian, a slid torus's contact, a point's path), none for any other.
     pub fn exact_span(&self) -> Option<[f64;2]> {
-        match self { Curve::Turned(m) => Some(m.span()),Curve::Slid(m) => Some(m.span()),Curve::Trochoid(m) => Some(m.span()),_ => None }
+        match self { Curve::Defined(d) => d.span(),_ => None }
     }
     /// The parameter of its point nearest `p`, refined from `t`, for a curve that refines its foot
-    /// from a hint: a spline (`BSpline::refined`), and a curve read exactly in a frame (Newton,
-    /// `turned::Exact`); none for any other.
+    /// from a hint: a spline (`BSpline::refined`) and a definition that answers one
+    /// (`CurveDefinition::refined`); none for any other.
     fn refined(&self,p: V,t: f64) -> Option<f64> {
         match self {
             Curve::BSpline(b) => Some(b.refined(p,t)),
-            Curve::Turned(m) => Some(m.newton(p,t)),
-            Curve::Slid(m) => Some(m.newton(p,t)),
-            Curve::Trochoid(m) => Some(m.newton(p,t)),
+            Curve::Defined(d) => d.refined(p,t),
             _ => None,
         }
-    }
-    /// Newton on `(C − p)·C'` from `v`, held to `within` where given.
-    fn newton(&self,p: V,mut v: f64,within: Option<[f64;2]>) -> f64 {
-        for _ in 0..20 {
-            let (x,d,dd) = self.d2(v);
-            let e = sub(x,p);
-            let h = dot(d,d)+dot(e,dd);
-            if !(h > 0.) { break }
-            let next = v-dot(e,d)/h;
-            let next = match within { Some([a,b]) => next.clamp(a,b),None => next };
-            if !next.is_finite() { break }
-            if (next-v).abs() <= 1e-15 { v = next; break }
-            v = next;
-        }
-        v
     }
     /// The curve's length per unit of parameter (its speed, where it is constant; an ellipse's
     /// greatest).
@@ -3147,19 +2219,8 @@ impl Curve {
                 let [a,z] = b.domain();
                 (0..=64).map(|j| norm(b.d2(a+(z-a)*j as f64/64.).1)).fold(0.,f64::max)
             }
-            Curve::Iso(ref b,u) => (0..=64).map(|j| norm(b.d1([u,j as f64/64.]).2)).fold(0.,f64::max),
-            // read over the sheet, where the curve stands on its patch (off it, it runs to infinity)
-            Curve::SheetCut(ref c) => c.speed(),
-            Curve::Rail(ref w,u) => {
-                let [a,z] = w.span();
-                (0..=64).map(|j| norm(w.d1([u,a+(z-a)*j as f64/64.]).2)).fold(0.,f64::max)
-            }
-            Curve::Rim(ref w,s) => (0..=64).map(|j| norm(w.rim(j as f64/64.,s).1)).fold(0.,f64::max),
             Curve::Affine(ref m) => m.speed(),
-            Curve::Turned(ref m) => m.speed(),
-            Curve::Slid(ref m) => m.speed(),
-            Curve::Trochoid(ref m) => m.speed(),
-            Curve::Parallel(ref m) => m.speed,
+            Curve::Defined(ref d) => d.speed(),
         }
     }
     /// A box about the curve over `[t0, t1]`, never smaller than it: exact for a line, circle and
@@ -3175,32 +2236,8 @@ impl Curve {
             Curve::Circle(ref f,r) => conjugate_bounds(f.o,scale(f.x,r),scale(f.y,r),[t0,t1]),
             Curve::Ellipse(ref f,a,b) => conjugate_bounds(f.o,scale(f.x,a),scale(f.y,b),[t0,t1]),
             Curve::BSpline(ref b) => hull(b.poles_over([t0,t1]).iter().copied()),
-            Curve::Iso(ref b,u) => match b.carry {
-                Carry::Line {..} => hull([t0,t1].map(|v| b.d1([u,v]).0)),
-                // before it is carried, the rail is the straight line between its sections
-                Carry::Screw {center,axis,angle,advance} => {
-                    let ((a,_),(z,_)) = b.ends(u);
-                    screwed_over(center,axis,angle,advance,[t0,t1],hull([t0,t1].map(|v| add(scale(a,1.-v),scale(z,v)))))
-                }
-            },
-            // the line's stretch the curve reaches over `[t0, t1]` (sampled, and grown by a quarter;
-            // the whole line where a ruling there runs parallel to the plane), screwed
-            Curve::SheetCut(ref c) => {
-                let ScrewedLine {centre,axis,angle,rise,p0,run} = c.line;
-                let (lo,hi) = (0..=64).map(|j| c.u(t0+(t1-t0)*j as f64/64.).0)
-                    .fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),u| (l.min(u),h.max(u)));
-                let wide = 1e6*(1.+norm(p0)/norm(run).max(1e-300));
-                let (lo,hi) = if lo.is_finite() && hi.is_finite() && hi-lo <= wide { (lo-0.25*(hi-lo)-1e-9,hi+0.25*(hi-lo)+1e-9) } else { (-wide,wide) };
-                screwed_over(centre,axis,angle,rise,[t0,t1],hull([add(p0,scale(run,lo)),add(p0,scale(run,hi))]))
-            }
-            // a rail within its wall's box over the stretch of stations, a rim within its edge's
-            Curve::Rail(ref w,_) => w.bounds([t0,t1]),
-            Curve::Rim(ref w,s) => w.rim_bounds(s,[t0,t1]),
             Curve::Affine(ref m) => m.bounds([t0,t1]),
-            Curve::Turned(ref m) => m.bounds([t0,t1]),
-            Curve::Slid(ref m) => m.bounds([t0,t1]),
-            Curve::Trochoid(ref m) => m.bounds([t0,t1]),
-            Curve::Parallel(ref m) => m.bounds([t0,t1]),
+            Curve::Defined(ref d) => d.bounds([t0,t1]),
             Curve::Traced(ref c) => {
                 // the chords reaching the interval, so its ends' too
                 let m = c.segments();
@@ -3230,14 +2267,7 @@ impl Curve {
             Curve::Traced(ref c) => Curve::Traced(std::sync::Arc::new(Traced::carried(c.a.moved(m),c.b.moved(m),
                 c.pts.iter().map(|&p| m.point(p)).collect(),c))),
             Curve::BSpline(ref b) => Curve::BSpline(Arc::new(((**b).clone()).with_poles(b.poles.iter().map(|&p| m.point(p)).collect()))),
-            Curve::Iso(ref b,u) => Curve::Iso(Arc::new(b.moved(m)),u),
-            Curve::SheetCut(ref c) => Curve::SheetCut(Arc::new(c.moved(m))),
-            Curve::Rail(ref w,u) => Curve::Rail(Arc::new(w.moved(m)),u),
-            Curve::Rim(ref w,s) => Curve::Rim(Arc::new(w.moved(m)),s),
-            Curve::Turned(ref t) => Curve::Turned(Arc::new(t.moved(m).expect("a rigid motion keeps a frame's hand"))),
-            Curve::Slid(ref t) => Curve::Slid(Arc::new(t.moved(m))),
-            Curve::Trochoid(ref t) => Curve::Trochoid(Arc::new(t.moved(m))),
-            Curve::Parallel(ref t) => Curve::Parallel(Arc::new(t.moved(m))),
+            Curve::Defined(ref d) => d.moved(m),
             Curve::Affine(ref a) => Curve::Affine(Arc::new(super::affine::MappedCurve::new(
                 a.map.then(&super::affine::Affine::of_rigid(m)),a.of.clone(),a.at))),
         }
@@ -3253,35 +2283,13 @@ impl Curve {
             Curve::Ellipse(f,a,b) => Curve::Ellipse(f.moved(m).rehanded(false).0,a,b),
             Curve::Traced(ref c) => Curve::Traced(std::sync::Arc::new(Traced::carried(c.a.reflected(m)?.0,c.b.reflected(m)?.0,
                 c.pts.iter().map(|&p| m.point(p)).collect(),c))),
-            // (a slid contact's points are read off its frame, which a reflection carries)
-            Curve::Affine(_) | Curve::Slid(_) | Curve::Trochoid(_) => self.moved(m),
-            Curve::Parallel(ref t) => Curve::Parallel(Arc::new(t.reflected(m)?)),
-            // (a meridian's points read its frame's `x` and `z` alone: reflected, carried)
-            Curve::Turned(ref t) => match t.moved(m) {
-                Some(t) => Curve::Turned(Arc::new(t)),
-                None => return Err(KernelError::failed("a turned contact posed is not reflected yet")),
-            },
-            Curve::Iso(..) | Curve::Rail(..) | Curve::Rim(..) | Curve::SheetCut(..) => return Err(
-                KernelError::failed("a swept section's edge is not reflected yet")),
+            Curve::Affine(_) => self.moved(m),
+            Curve::Defined(ref d) => d.reflected(m)?,
         })
     }
 }
 
 
-/// **A fitted section's points, eight a span over `ta`, read once** (`Blend::carried_uv`): kept in
-/// the patch whose section `spline` is, over its `ta` (`BlendKept`). A section's samples are a
-/// function of the section: kept or read again, the same.
-fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> &'b [(f64,V)] {
-    blend.kept.samples.get(|| {
-        let curve = Curve::BSpline(spline.clone());
-        let mut ts = vec![ta[0]];
-        for b in curve.breaks(ta).into_iter().chain(std::iter::once(ta[1])) {
-            let a = *ts.last().unwrap();
-            for k in 1..=8 { ts.push(a+(b-a)*k as f64/8.) }
-        }
-        ts.into_iter().map(|t| (t,curve.point(t))).collect()
-    })
-}
 
 /// `S_uu`, `S_uv`, `S_vv` at `uv`, on the side of a joint `uv` lies (a spline sheet's knot line,
 /// a face family's station, where the second derivatives jump, or the first): a polynomial or
@@ -3331,13 +2339,8 @@ pub fn curve_domain(c: &Curve) -> Option<[f64;2]> {
         Curve::Circle(..) | Curve::Ellipse(..) => [0.,TAU],
         Curve::BSpline(b) => b.domain(),
         Curve::Traced(c) => [0.,(c.pts.len()-1) as f64],
-        Curve::Iso(..) | Curve::SheetCut(..) | Curve::Rim(..) => [0.,1.],
-        Curve::Rail(w,_) => w.span(),
         Curve::Affine(m) => { let [a,b] = curve_domain(&m.of)?; let (x,y) = (m.at[0]*a+m.at[1],m.at[0]*b+m.at[1]); [x.min(y),x.max(y)] }
-        Curve::Turned(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
-        Curve::Slid(m) => { use crate::turned::Exact; let [a,b] = m.span(); [a.min(b),a.max(b)] }
-        Curve::Trochoid(m) => { let [a,b] = m.span; [a.min(b),a.max(b)] }
-        Curve::Parallel(m) => return curve_domain(&m.of),
+        Curve::Defined(d) => return d.domain(),
     })
 }
 
@@ -3364,7 +2367,7 @@ pub(crate) fn written(s: &Surface) -> (Frame,Vec<f64>) {
         Surface::Cone(f,r,a) => { let (f,r,_) = cone_written(f,r,a); (f,vec![r,a.abs()]) }
         Surface::Sphere(f,r) => (f,vec![r]),
         Surface::Torus(f,big,r) => (f,vec![big,r]),
-        Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::Blend(f,_) | Surface::BSpline(f,_) | Surface::Family(f,_) => (f,vec![]),
+        Surface::Extrusion(f,_) | Surface::Revolution(f,_) | Surface::BSpline(f,_) | Surface::Defined(f,_) => (f,vec![]),
         // its sheet's frame, and how far off it
         Surface::Offset(f,_,d) => (f,vec![d]),
         // its radius, and its conic's numbers and placement (a curve of any other kind by none: no

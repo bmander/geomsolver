@@ -28,7 +28,9 @@
 //! which the sheet doubles back. Short of it the contour is a regular curve and every line along the
 //! slide through a contact point meets the torus there alone (`meets_again`), so the cylinder touches
 //! the torus at an end pose along the contact and nowhere else.
-use crate::geom::{Frame,Rigid,V};
+use crate::KernelError;
+use crate::enclose::Patch;
+use crate::geom::{Box3,Curve,CurveDefinition,Defined,Frame,Rigid,V};
 use crate::turned::{Exact,Iv,J3,Jet,Num,dot3,pieces};
 use crate::util::space::scale;
 
@@ -71,7 +73,7 @@ impl Contact {
     }
 }
 
-/// **A torus's contact under a slide, as a curve** (`geom::Curve::Slid`): one half of the contact
+/// **A torus's contact under a slide, as a curve** (a `geom::CurveDefinition`, #1083): one half of the contact
 /// (`s ∈ span`, within `[−1, 1]` about the frame's `x`), read in `frame` — the torus's own frame,
 /// its origin the torus's centre and its `z` its axis, its `x` the half's middle — either the
 /// contact itself (`contour` false: where the torus at a pose of the slide touches the cylinder the
@@ -84,6 +86,30 @@ pub struct Slid {
     /// **Its size**: the diagonal of its box over its span, read as it is made (`of`) and kept in
     /// it, what `geom`'s `curve_size` reads (#1082). A function of the rest: no part of what it is.
     size: f64,
+}
+
+impl CurveDefinition for Slid {
+    fn kind(&self) -> &'static str { "slid" }
+    fn whose(&self) -> &'static str { "a slid torus's" }
+    fn d2(&self,t: f64) -> (V,V,V) { Exact::d2(self,t) }
+    /// Its jets held in intervals (`enclose::exact`).
+    fn enclose(&self,t: [f64;2]) -> Patch<1> { crate::enclose::exact(self,t) }
+    fn domain(&self) -> Option<[f64;2]> { let [a,b] = self.span; Some([a.min(b),a.max(b)]) }
+    fn span(&self) -> Option<[f64;2]> { Some(self.span) }
+    /// None: one half of a closed curve.
+    fn period(&self) -> Option<f64> { None }
+    /// None: the contact is smooth wherever the slide leans off square to the axis.
+    fn breaks(&self,_: [f64;2]) -> Vec<f64> { vec![] }
+    fn bounds(&self,t: [f64;2]) -> Box3 { Exact::bounds(self,t) }
+    fn speed(&self) -> f64 { Exact::speed(self) }
+    /// Kept in it as it is made (`of`).
+    fn size(&self) -> f64 { self.size }
+    fn inverse(&self,p: V) -> f64 { Exact::inverse(self,p) }
+    /// Newton from `t` (`Exact::newton`), held to its span.
+    fn refined(&self,p: V,t: f64) -> Option<f64> { Some(self.newton(p,t)) }
+    fn moved(&self,m: &Rigid) -> Curve { Slid::moved(self,m).curve() }
+    /// Carried: its points are read off its frame, which a reflection carries.
+    fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Slid::moved(self,m).curve()) }
 }
 
 impl Exact for Slid {
@@ -112,11 +138,11 @@ impl Slid {
     /// contour.
     pub fn of(frame: Frame,contact: Contact,span: [f64;2],contour: bool) -> Slid {
         let mut s = Slid {frame,contact,span,contour,size:0.};
-        s.size = crate::geom::diagonal(s.bounds([span[0].min(span[1]),span[0].max(span[1])]));
+        s.size = crate::geom::diagonal(Exact::bounds(&s,[span[0].min(span[1]),span[0].max(span[1])]));
         s
     }
-    /// Its size (`size`).
-    pub(crate) fn size(&self) -> f64 { self.size }
+    /// The curve it is: its definition held (`Curve::Defined`).
+    pub fn curve(self) -> Curve { Curve::Defined(Defined::new(self)) }
     /// The slide's unit direction, in space.
     pub fn slide(&self) -> V { self.frame.dir(self.contact.d) }
     /// **Where its contour folds** (the fold locus, docs/swept-solid-design.md step 6): the first

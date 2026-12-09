@@ -16,15 +16,16 @@ pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     // one error every layer refuses by
     ("numerics",&["util","error"]),
     // curves and surfaces, and what a curve or surface is defined by
-    ("geometry",&["geom","nurbs","affine","enclose","plane2","planar","cubic","turned","slid","trochoid",
+    ("geometry",&["geom","blend","nurbs","affine","enclose","plane2","planar","cubic","turned","slid",
         "traced","parallel","family","trajectory"]),
     // the B-rep, and what is read of it alone: its measures and its mesh
     ("topology",&["topo","props","mesh"]),
     // where surfaces, curves and points meet, and the Booleans over them
     ("operations",&["ssi","query","meeting","tolerant","boolean","complex","sew","flush","sliver","fit"]),
     // solids built from profiles, and the edits of a solid: rounds, offsets, drafts, patterns; a
-    // solid of revolutions sectioned by a half-plane
-    ("features",&["build","canal","fillet","rounds","spill","corners","offset","draft","defeature",
+    // solid of revolutions sectioned by a half-plane; and the curves a profile's strokes define
+    // (`geom::CurveDefinition`, #1083), which no layer below reads but through what they answer
+    ("features",&["build","trochoid","canal","fillet","rounds","spill","corners","offset","draft","defeature",
         "pattern","section"]),
     // what is read and written as a file
     ("exchange",&["step","step_read","step_file","step_check","json"]),

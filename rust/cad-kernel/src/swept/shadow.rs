@@ -29,7 +29,7 @@
 //!    at a point, the one turning most to the right), the counter-clockwise ones bounding regions and
 //!    the clockwise ones their holes, and each region is turned once (`build::revolve`), its edges
 //!    the candidates' exact curves: a line, a circle, a rational quadratic (`closed::meridian_arc`),
-//!    a turned contact or rim (`geom::Curve::Turned`).
+//!    a turned contact or rim (`turned::Turned`).
 //!
 //! What it returns is judged as every closed build is (`closed::judge`: its point location against
 //! membership, its sense), and refused with the witness where it disagrees (`Unbuilt::Wrong`). A
@@ -50,7 +50,6 @@ use crate::util::space::{add,cross,dot,lerp,norm,scale,sub,unit};
 use super::closed::Unbuilt;
 use super::member::{Solid,Swept};
 use std::f64::consts::{PI,TAU};
-use std::sync::Arc;
 
 type V = [f64;3];
 type P = [f64;2];
@@ -157,7 +156,7 @@ impl Meridian {
                 let frame = Frame {o:at(c[0],c[1]),x:g.x,y:g.z,z:cross(g.x,g.z)};
                 ProfileEdge::Arc {frame,r,span:Some(span)}
             }
-            Meridian::Turned(tu) => ProfileEdge::Exact(Curve::Turned(Arc::new(Turned::of(tu.frame,tu.source,span,tu.posed)))),
+            Meridian::Turned(tu) => ProfileEdge::Exact(Turned::of(tu.frame,tu.source,span,tu.posed).curve()),
         })
     }
 }

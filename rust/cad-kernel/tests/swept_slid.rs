@@ -232,12 +232,12 @@ fn a_ring_slid_past_its_fold_is_swept_by_the_contacts_road() {
 }
 
 /// The cylinders a ring's contacts sweep along the slide `d` (unit): each half of each contour,
-/// outer (`side` 1) and inner, extruded along `d` (`Surface::Extrusion` of `Curve::Slid`).
+/// outer (`side` 1) and inner, extruded along `d` (`Surface::Extrusion` of a `slid::Slid`).
 fn contour_cylinders(ring: &Ring,d: V,side: f64) -> Vec<cad_kernel::geom::Surface> {
-    use cad_kernel::geom::{Curve,Surface};
+    use cad_kernel::geom::Surface;
     use std::sync::Arc;
     cad_kernel::slid::halves(ring.frame,ring.big,ring.small,d,side,true).iter()
-        .map(|h| Surface::Extrusion(Frame::about([0.;3],d),Arc::new(Curve::Slid(Arc::new(*h))))).collect()
+        .map(|h| Surface::Extrusion(Frame::about([0.;3],d),Arc::new((*h).curve()))).collect()
 }
 
 /// **A line meets a slid contour's cylinder where a scan finds it** (#805, `query::line_slid`): the

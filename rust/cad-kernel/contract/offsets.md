@@ -102,7 +102,7 @@ closed form), a spline swept along a line read as its sheet — and `Surface::of
 promise (a cone's keeps its frame and shifts `v`; an ellipse swept along a line is read over its
 rational spline's parameter, and its face is refused).  So the face moved to `h` is the face on that
 surface with its own pcurves (`offset::moved_face`), each edge the edge's curve carried along the
-normal at its foot with its parameter kept (`Curve::Parallel`, `parallel::Parallel`: `q + (P − B)`
+normal at its foot with its parameter kept (`parallel::Parallel`, a `Curve::Defined`: `q + (P − B)`
 at the foot, so it stands exactly `h` off `q`; its rate by Weingarten's partials; its foot and the
 foot's rate the face's pcurve's where that is a line or a curve of the parameters, `parallel::Foot`,
 searched for only under an inverted pcurve; written to STEP as the cubic through it), and the wall

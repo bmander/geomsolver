@@ -186,7 +186,7 @@ fn edge_fit(b: &Brep,ei: usize,fit: Fit,stated: f64) -> f64 {
 fn surface_fit(b: &Brep,fi: usize) -> f64 {
     fn fitted(s: &Surface) -> bool {
         match s {
-            Surface::Blend(..) | Surface::Family(..) => true,
+            Surface::Defined(..) => true,
             Surface::Extrusion(_,c) | Surface::Revolution(_,c) => c.exact_span().is_some(),
             Surface::Affine(m) => fitted(&m.of),
             _ => false,
@@ -686,7 +686,7 @@ pub fn paths(b: &Brep,text: &str) -> BTreeSet<String> {
         match s {
             Surface::Cone(_,_,a) => format!("cone {}",if *a < 0. { "opening against its axis" } else { "opening along its axis" }),
             Surface::BSpline(_,n) => format!("net{}",if n.is_rational() { ", rational" } else { "" }),
-            Surface::Blend(_,bl) => format!("blend along a {}",match bl.carry { gcs_core::brep::geom::Carry::Line {..} => "line",_ => "screw" }),
+            Surface::Defined(_,d) if d.of::<gcs_core::brep::blend::Blend>().is_some() => format!("blend along a {}",match d.of::<gcs_core::brep::blend::Blend>().unwrap().carry { gcs_core::brep::geom::Carry::Line {..} => "line",_ => "screw" }),
             Surface::Extrusion(_,c) | Surface::Revolution(_,c) => format!("{} of a {}{}",s.kind(),c.kind(),
                 if c.exact_span().is_some() { " (fitted)" } else if matches!(&**c,Curve::BSpline(b) if b.weights.is_some()) { ", rational" } else { "" }),
             Surface::Affine(m) => format!("affine image of a {}",surface(&m.of)),
@@ -1255,7 +1255,7 @@ fn a_lofts_file_states_what_its_fits_hold() { known("solid_elbow.sv","body") }
 #[test]
 fn a_files_uncertainty_covers_the_solids_own() { known("solid_sweeps/creased.sv","block") }
 
-/// **A slid torus's contour reads back** (`Curve::Slid` edges and the extrusion of the contour,
+/// **A slid torus's contour reads back** (`slid::Slid` edges and the extrusion of the contour,
 /// both fitted within `step::FIT`): the writer's paths `edge: slid` and `surface: extrusion of a
 /// slid (fitted)`, which the sample leaves here for its time.
 #[test]

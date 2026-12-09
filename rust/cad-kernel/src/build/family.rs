@@ -17,7 +17,8 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::geom::{Blend,Carry,Curve,Frame,Surface,Uv,V};
+use crate::geom::{Carry,Curve,Frame,Surface,Uv,V};
+use crate::blend::Blend;
 use crate::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
@@ -35,9 +36,9 @@ fn rim_curve(sheet: &Arc<Sheet>,s: f64) -> (Curve,[f64;2]) {
         Run::Round => match circle(n,1e-12) {
             // its frame turned the way it is walked, so its angle grows along it
             Some((c,z,r)) => (Curve::Circle(Frame::new(c,scale(z,n[9].signum()),v3(n,3)),r),[0.,n[9].abs()]),
-            None => (Curve::Rim(sheet.clone(),s),[0.,1.]),
+            None => (Rim::curve(sheet.clone(),s),[0.,1.]),
         },
-        Run::Spline {..} => (Curve::Rim(sheet.clone(),s),[0.,1.]),
+        Run::Spline {..} => (Rim::curve(sheet.clone(),s),[0.,1.]),
     }
 }
 
@@ -167,7 +168,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         // each corner's rail, a band at a time
         let rails: Vec<Vec<EdgeId>> = bands.iter().enumerate().map(|(bi,band)| (0..m).map(|k| {
             let v = [corner_ids[bi][k],corner_ids[bi+1][k]];
-            out.edge(EdgeCurve::Curve(Curve::Rail(band.walls[li][k].clone(),0.)),band.span,v)
+            out.edge(EdgeCurve::Curve(Rail::curve(band.walls[li][k].clone(),0.)),band.span,v)
         }).collect()).collect();
         if bands.len() == 1 {
             all_rails.extend(rails[0].iter().zip(walls).map(|(&e,w)| (e,w.sheet.clone())));
@@ -208,7 +209,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
                 // for the outer loop, left of it for a hole
                 let (_,tangent,_) = sheet.d1([0.5,middle]);
                 let outward = if li == 0 { cross(tangent,n_loop) } else { cross(n_loop,tangent) };
-                let surface = Surface::Family(Frame::about(w.sheet.rim(0.,a).0,section),sheet.clone());
+                let surface = Surface::Defined(Frame::about(w.sheet.rim(0.,a).0,section),crate::geom::DefinedSurface::of_shared(sheet.clone()));
                 let reversed = dot(surface.normal_raw([0.5,middle]),outward) < 0.;
                 let face = Face {surface,reversed,loops:vec![],name:w.name.clone().into()};
                 let ccw = out.loop_area(&face,&l) > 0.;
@@ -258,10 +259,10 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
     if let Some(carry) = rigid {
         let mut exact = out.clone();
         for (k,sheet) in all_rails {
-            exact.set_edge_curve(k,EdgeCurve::Curve(Curve::Iso(swept(&sheet,carry),0.)));
+            exact.set_edge_curve(k,EdgeCurve::Curve(crate::blend::Iso::curve(swept(&sheet,carry),0.)));
             exact.set_edge_span(k,[0.,1.]);
         }
-        let walls = exact.faces().iter().filter(|f| matches!(f.surface,Surface::Family(..))).count();
+        let walls = exact.faces().iter().filter(|f| f.surface.defined::<Sheet>().is_some()).count();
         let lowered = lower(exact.as_brep(),out.as_brep(),Some(carry));
         if lowered.len() == walls {
             for (fi,face) in lowered { exact.set_face(fi,face); }
@@ -313,10 +314,10 @@ pub(crate) fn ring(loop_: &[Wall]) -> Result<Brep,KernelError> {
     let halves = [[a,m2],[m2,b]];
     // each corner's rail over each half, the wall's first
     let rails: Vec<Vec<EdgeId>> = halves.iter().enumerate().map(|(h,&[lo,hi])| (0..m).map(|k| {
-        out.edge(EdgeCurve::Curve(Curve::Rail(sheets[k].clone(),0.)),[lo,hi],[v[h][k],v[1-h][k]])
+        out.edge(EdgeCurve::Curve(Rail::curve(sheets[k].clone(),0.)),[lo,hi],[v[h][k],v[1-h][k]])
     }).collect()).collect();
     for k in 0..m {
-        let surface = Surface::Family(Frame::about(sheets[k].rim(0.,a).0,section),sheets[k].clone());
+        let surface = Surface::Defined(Frame::about(sheets[k].rim(0.,a).0,section),crate::geom::DefinedSurface::of_shared(sheets[k].clone()));
         for (h,&[lo,hi]) in halves.iter().enumerate() {
             let line = |p: Uv,q: Uv| Pcurve::Line {a:p,b:q};
             let mut l = vec![
@@ -441,14 +442,13 @@ const AGREE: f64 = 1e-10;
 fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(FaceId,Face)> {
     let mut out = Vec::new();
     for fi in b.face_ids() {
-        let Surface::Family(_,sheet) = &b[fi].surface else { continue };
-        let sheet = sheet.clone();
+        let Some(sheet) = b[fi].surface.defined_shared::<Sheet>() else { continue };
         let [s0,s1] = sheet.span();
         let size = distance(sheet.d1([0.,s0]).0,sheet.d1([1.,s1]).0).max(distance(sheet.d1([1.,s0]).0,sheet.d1([0.,s1]).0));
         let tol = AGREE*size.max(f64::MIN_POSITIVE);
         let degenerate = b[fi].loops[0].iter().any(|c| matches!(b[c.edge].curve,EdgeCurve::Degenerate));
         let frame = *b[fi].surface.frame();
-        let candidates = [analytic(&sheet,tol),carry.map(|c| Surface::Blend(frame,swept(&sheet,c)))];
+        let candidates = [analytic(&sheet,tol),carry.map(|c| Surface::Defined(frame,crate::geom::DefinedSurface::of_shared(swept(&sheet,c))))];
         for surface in candidates.into_iter().flatten() {
             if degenerate && !matches!(surface,Surface::Plane(_)) { continue }
             if let Some(face) = lowered(b,general,fi,&sheet,surface,size,tol) { out.push((fi,face)); break }
@@ -458,7 +458,7 @@ fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(FaceId,Face)> {
 }
 
 /// The wall `sheet` swept by `carry` from its rim at the family's start: `M(v)·C(u)`, the rim
-/// blended with itself (`geom::Blend`); at `u = 0`, its rail.
+/// blended with itself (`blend::Blend`); at `u = 0`, its rail.
 fn swept(sheet: &Arc<Sheet>,carry: Carry) -> Arc<Blend> {
     let (curve,t) = rim_curve(sheet,sheet.span()[0]);
     Arc::new(Blend::of(curve.clone(),t,curve,t,carry,sheet.closed))

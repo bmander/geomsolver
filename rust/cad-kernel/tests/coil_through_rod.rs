@@ -35,7 +35,7 @@ fn coil() -> Brep { screwed(&disc([7.,0.,0.75],[0.,1.,0.],0.5),[0.;3],[0.,0.,1.]
 fn rod() -> Brep { prism(&disc([2.5,-6.5,0.5],unit([-1.,2.5,1.]),2.),0.,15.).unwrap() }
 
 /// The carried sheets of a solid: its faces' `Blend`s.
-fn sheets(b: &Brep) -> Vec<Surface> { b.faces().iter().map(|f| f.surface.clone()).filter(|s| matches!(s,Surface::Blend(..))).collect() }
+fn sheets(b: &Brep) -> Vec<Surface> { b.faces().iter().map(|f| f.surface.clone()).filter(|s| s.defined::<cad_kernel::blend::Blend>().is_some()).collect() }
 
 /// `derivative_bounds` over the strip `[v0, v1]` holds `S_u`, `S_v` (from `d1`) and the second
 /// derivatives (central differences of `d1`, to their own rounding) at a grid of points of it.

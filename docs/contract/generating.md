@@ -964,8 +964,8 @@ cubic's rate; read along the piece's polyline by its own chord length, whose spe
 vertex, it closed at a line's, doubled its spans to four thousand, and every inverse on the sheet
 read them all (750 µs an inverse on the leaning torus's sheets, 28 µs now). It is carried exactly (`contacts::carried`):
 placed at the roll's start and carried to its end as one face of a blend between the curve and its
-image (`Surface::Blend`, `Carry::Line` under a slide, `Carry::Screw` under a turn or a screw), its
-rails the paths of its ends (`Curve::Iso`), a closed piece's one rail its seam; the carry is held to
+image (`blend::Blend`, `Carry::Line` under a slide, `Carry::Screw` under a turn or a screw), its
+rails the paths of its ends (`blend::Iso`), a closed piece's one rail its seam; the carry is held to
 the path's own pose at the roll's end. `contacts::candidates` gives each face's pieces carried and
 the tool at the roll's two ends; a face read whole is refused by name (`Curved`) before any face is
 read. **A sharp edge's fan is a contact of its own** (S2, `contacts::fan_runs`): a point of an edge
@@ -1746,7 +1746,7 @@ square to the turn's velocity where `ρ̂ · W = C`, `W = cos α (Z × q) − R 
 plane and `C = sin α a · (Z × q)`, `q = m(v) − c`: `A cos u + B sin u = C`, two roots, written without
 an angle as `ρ̂ = (C W ± √(|W|² − C²) a × W)/|W|²`. Each sign is a curve along the face, and turned it
 sweeps the surface of revolution of its meridian — where its points go in `(ρ, z)` — held as that
-closed form in `v` with its derivatives, not fitted (`turned::Turned`, `Curve::Turned`; its jets one
+closed form in `v` with its derivatives, not fitted (`turned::Turned`, a `Curve::Defined`; its jets one
 formula read in floats and in outward-rounded intervals, `turned::Num`). Its candidate (`Cutter::Turned`)
 is that meridian a twentieth past the face's span each way, closed down the axis at both ends and
 turned once (`ProfileEdge::Exact`, `build::revolve`); refused (`Curved`) unless the contact is a
@@ -1821,7 +1821,7 @@ two roots on each latitude that meet at the silhouette's top and bottom, the bra
 `A² + B² = C²` lying on the face; in the angle chart two smooth closed curves, `n = ±(D_z ρ̂ − g z)/
 √(D_z² + g²)`, the outer and the inner half of the tube. So the patch is read across the locus, not
 cut: each curve rational in `s = tan(u/2)` but for that root, in two halves `s ∈ [−1, 1]`, its jets
-one formula read in floats and in outward intervals (`turned::Num`; `slid::Slid`, `Curve::Slid` —
+one formula read in floats and in outward intervals (`turned::Num`; `slid::Slid`, a `Curve::Defined` —
 the contact itself, or its apparent contour along `D` — its point, box, inverse and speed read off
 its jets as a turned contact's are, `turned::Exact`). Each contact swept along `D` is the cylinder
 over its contour (`Surface::Extrusion` of the contour, `ProfileEdge::Exact`), its candidate the
@@ -1897,8 +1897,8 @@ that hold its curves, where both are carried (`closed`'s `Touch`). The closed cl
     proved"), and is now cut from the block to `swept_slid::Mill::plunged_away`'s closed form to
     1e-9 (`swept_slid::a_bull_nose_whose_rim_touches_its_contacts_sheet_mid_span_is_cut_from_the_block`).
 
-Each pair-by-pair recognition in `ssi::intersect` can be bypassed (`ssi::bypassing`,
-`Recognised::{OwnContact, SlidTouch, RimHeld}`, carried to `util::par`'s workers by `util::bypass`), and each gate
+Each pair-by-pair recognition in `ssi::intersect` can be bypassed (`ssi::bypassing`, a row of
+its table each, the touches given among them `Recognised::{OwnContact, SlidTouch, RimHeld}`, carried to `util::par`'s workers by `util::bypass`), and each gate
 rebuilt through its given touches alone holds to the same closed form
 (`swept_slid::the_slid_touches_build_through_their_given_touches`,
 `swept_turned::a_leaning_drum_turned_builds_through_its_given_touches`, and in the slow tier
@@ -2035,7 +2035,7 @@ closed form — and held reduced at three leads, each cell to its closed form
 (`swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`). The pipe is inverted
 off its spine, #780 C1: each foot of a point on the patch lies on the circle about a foot of it on
 the centre's helix or on an end circle, those feet isolated by their enclosures (#814) and the nearest taken,
-`geom::Blend::pipe`, `Pipe::feet`, no warm start and no search;
+`blend::Blend::pipe`, `Pipe::feet`, no warm start and no search;
 `swept_closed::a_balls_pipe_is_inverted_off_its_spine`. Only the spine's stretches that can hold
 the nearest are searched (`Pipe::nearest_feet`, #798): the spine cut a sixteenth of a turn a
 stretch, one is passed by where every circle about it stands farther from the point, by its ends'
@@ -2083,7 +2083,7 @@ of crossing searches against 2400-point traces; it is 12 s.
 screw comes back onto itself where its roll passes a turn at a lead short of its diameter. In the
 screw's helical coordinates the pipe is its circle's points' helices, so it meets itself exactly
 where the circle holds two points at one distance from the axis whose `z − κψ` differ by a whole
-number of turns' rise, each such pair a helix (`geom::Pipe::returns`, isolated by the Krawczyk operator, #814;
+number of turns' rise, each such pair a helix (`blend::Pipe::returns`, isolated by the Krawczyk operator, #814;
 `swept_loci::a_pipe_comes_back_onto_itself_along_helices`). Such a pipe is entered in stretches of
 the roll of at most half a turn, each meeting itself nowhere, no two joints, nor a joint and an
 end, a return's turn apart (`closed::twist::pipe_stretches`); one that does not come back is

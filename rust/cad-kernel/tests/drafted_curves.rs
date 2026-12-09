@@ -1,7 +1,7 @@
 //! **A drafted prism of a curve closing with no corner** (`build::drafted`, issue #1065's item 10,
 //! NIST CTC-02's side pads): an ellipse, or a spline round on itself, swept along its normal with
 //! its section at ordinate `h` the curve's parallel `|h| tan θ` into its material. The side is the
-//! ruled face between its end sections, each the curve's exact parallel (`Curve::Parallel`), so
+//! ruled face between its end sections, each the curve's exact parallel (`parallel::Parallel`), so
 //! the solid is the draft itself: a convex curve of area `A` and perimeter `P` moved in by `d` (less
 //! than its least radius of curvature) bounds `A − P d + π d²` and is `P − 2π d` round (Steiner),
 //! and each side's slant is `√(1 + tan² θ)`. Held to those to 1e-9: one side of the parting plane

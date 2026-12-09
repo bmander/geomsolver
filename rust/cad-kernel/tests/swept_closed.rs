@@ -125,7 +125,7 @@ fn a_bar_under_a_screw_closes_into_its_helical_sweep() {
 /// **A box screwed inside a rod is a sealed tunnel of its volume** (brep-bench's
 /// `swept/box-screwed-inside-a-rod`): the box `2.5 ≤ x ≤ 3.5`, `|y| ≤ 1/2`, `2 ≤ z ≤ 3` screwed about z
 /// two turns rising 4 a turn, cut from the rod of radius 5 and length 20 on one arrangement, its level
-/// edges' sheets helicoids (`Surface::Blend`). Apart from the build: unrolled about the axis the screw
+/// edges' sheets helicoids (`blend::Blend`). Apart from the build: unrolled about the axis the screw
 /// moves each radius's section — one or two intervals of the angle by `[2, 3]` of height — along
 /// `(1, a)`, `a = 4/2π`, through `4π`; on each line of the invariant `w = h − aψ` the pieces' intervals
 /// swept overlap, covering their span and `4π` more, so the tunnel is `∫ ρ ∫ (span + 4π) dw dρ`, by
@@ -252,7 +252,8 @@ fn the_benchs_thread_with_sharp_crests_is_cut() {
 /// searched onto the next turn 0.63 off (`Blend::from_level`).
 #[test]
 fn a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot() {
-    use cad_kernel::geom::{tolerance,Blend,Carry,Curve};
+    use cad_kernel::geom::{tolerance,Carry,Curve};
+    use cad_kernel::blend::Blend;
     // (slanting across the axes, so its points are read with rounding)
     let (s,c) = 0.5f64.sin_cos();
     let line = Curve::Line {p:[8.*s-58.*c,-8.*c-58.*s,-5.],d:[c,s,0.]};
@@ -612,7 +613,7 @@ fn a_screwed_circle_meets_planes_and_cylinders_in_closed_form() {
         for c in &curves {
             let points: Vec<[f64;3]> = match c {
                 Curve::Traced(t) => t.pts.clone(),
-                Curve::Iso(..) => (0..=32).map(|j| c.point(j as f64/32.)).collect(),
+                _ if c.defined::<cad_kernel::blend::Iso>().is_some() => (0..=32).map(|j| c.point(j as f64/32.)).collect(),
                 _ => (0..64).map(|j| c.point(j as f64*std::f64::consts::TAU/64.)).collect(),
             };
             for p in points {
@@ -682,7 +683,7 @@ fn a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form() {
         for c in &curves {
             let points: Vec<[f64;3]> = match c {
                 Curve::Traced(t) => t.pts.clone(),
-                Curve::Iso(..) => (0..=32).map(|j| c.point(j as f64/32.)).collect(),
+                _ if c.defined::<cad_kernel::blend::Iso>().is_some() => (0..=32).map(|j| c.point(j as f64/32.)).collect(),
                 Curve::Line {..} => (0..=16).map(|j| c.point(-0.25+j as f64/16.)).collect(),
                 _ => (0..64).map(|j| c.point(j as f64*std::f64::consts::TAU/64.)).collect(),
             };
@@ -1348,7 +1349,8 @@ fn a_rims_sheet_in_closed_form_is_held_to_the_general_search() {
 /// (`query::curve_surface_searched`) — and the closed form is the faster, measured here and said.
 #[test]
 fn a_straight_edges_sheet_in_closed_form_is_held_to_the_general_search() {
-    use cad_kernel::geom::{Blend,Carry,Curve,Frame,Surface};
+    use cad_kernel::geom::{Carry,Curve,Frame,Surface};
+    use cad_kernel::blend::Blend;
     use cad_kernel::query::{curve_surface,curve_surface_searched,Meets};
     let carry = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:3.*std::f64::consts::PI,advance:7.5};
     let edges = [([5.,1.,1.],[3.,1.,-1.]),([5.,-1.,-1.],[3.,-1.,1.]),([5.,1.,1.],[3.,-1.,1.])];
@@ -1357,7 +1359,7 @@ fn a_straight_edges_sheet_in_closed_form_is_held_to_the_general_search() {
     for (a,b) in edges {
         let line = Curve::Line {p:a,d:unit(cad_kernel::util::space::sub(b,a))};
         let length = cad_kernel::util::space::distance(a,b);
-        let sheet = Surface::Blend(Frame::WORLD,std::sync::Arc::new(Blend::of(line.clone(),[0.,length],line,[0.,length],carry,false)));
+        let sheet = Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::new(Blend::of(line.clone(),[0.,length],line,[0.,length],carry,false)));
         for _ in 0..40 {
             let (r,th) = (rng.uniform(2.5,5.5),rng.uniform(0.,std::f64::consts::TAU));
             let p = [r*th.cos(),r*th.sin(),rng.uniform(-1.,8.)];
@@ -1891,7 +1893,7 @@ fn the_ball_end_mill_screwed_through_a_sector_reduced_to_its_boolean_holds_every
     assert!((rest-(sector_volume-side_in_sector)).abs() <= 1e-6*sector_volume,"the rest {rest} against {}",sector_volume-side_in_sector);
 }
 
-/// **A ball's pipe is inverted off its spine** (#780 C1, `geom::Blend::pipe`): a ball of radius 1
+/// **A ball's pipe is inverted off its spine** (#780 C1, `blend::Blend::pipe`): a ball of radius 1
 /// 10 from a screw's axis, its great circle square to its centre's velocity screwed 1.5 rad climbing
 /// half a unit a radian, is the tube about its centre's helix, whose normals all pass through the
 /// helix square to it. So a point's nearest point on the patch lies on the circle about one of its
@@ -1901,12 +1903,11 @@ fn the_ball_end_mill_screwed_through_a_sector_reduced_to_its_boolean_holds_every
 /// than the nearest of a fine grid over the patch.
 #[test]
 fn a_balls_pipe_is_inverted_off_its_spine() {
-    use cad_kernel::geom::Surface;
     use cad_kernel::util::space::{distance,dot,sub};
     let [d,_,_,k,turn] = MILL;
     let pipe = ball_pipe(0.,k,turn);
     let face = pipe.faces().iter().find(|f| f.surface.kind() == "blend").expect("the pipe's side");
-    let Surface::Blend(_,b) = &face.surface else { unreachable!() };
+    let Some(b) = face.surface.defined::<cad_kernel::blend::Blend>() else { unreachable!() };
     assert!(b.pipe().is_some(),"read as a pipe");
     let s = &face.surface;
     // the nearest of a grid over the patch (no point of it nearer than the patch's nearest)
@@ -1972,18 +1973,18 @@ fn bar_sheets() -> [Brep;2] {
 }
 
 /// **A rail screwed many turns is read on its own turn** (#886): the inverse of a point of a screwed
-/// sheet's rail (`Curve::Iso`) is the point's own parameter all along it. A rail of 5.8 turns about
+/// sheet's rail (`blend::Iso`) is the point's own parameter all along it. A rail of 5.8 turns about
 /// an axis 46 away, rising 6 a turn, passes 6 from each of its points a turn away, nearer than a
 /// sample a 32nd of the rail away along it — and seeded from those samples alone, half its points
 /// were read a turn off, each Newton's nearest on that turn.
 #[test]
 fn a_rail_screwed_many_turns_is_read_on_its_own_turn() {
-    use cad_kernel::geom::Curve;
     use cad_kernel::topo::EdgeCurve;
     let mut rails = 0;
     for sheet in bar_sheets() {
         for e in sheet.edges() {
-            let EdgeCurve::Curve(c @ Curve::Iso(..)) = &e.curve else { continue };
+            let EdgeCurve::Curve(c) = &e.curve else { continue };
+            if c.defined::<cad_kernel::blend::Iso>().is_none() { continue }
             rails += 1;
             for j in 0..=1000 {
                 let v = e.t[0]+(e.t[1]-e.t[0])*j as f64/1000.;

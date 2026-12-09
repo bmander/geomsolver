@@ -79,7 +79,7 @@ fn edge_params(b: &Brep,e: usize,bar: f64,angular: f64) -> Vec<f64> {
     let mut cuts = vec![edge.t[0]];
     let near = 1e-6*(edge.t[1]-edge.t[0]);
     let knots = match c { super::geom::Curve::BSpline(_) => c.breaks(edge.t),_ => Vec::new() };
-    if let super::geom::Curve::Rail(..) = c {
+    if c.defined::<super::family::Rail>().is_some() {
         // (a knot is a cut only a bar or more along from the last one and from the end: a fit's
         // knots crowd where it bends, and a cut at each fans slivers there)
         let end = c.point(edge.t[1]);
@@ -91,7 +91,8 @@ fn edge_params(b: &Brep,e: usize,bar: f64,angular: f64) -> Vec<f64> {
     cuts.push(edge.t[1]);
     // (cut in several pieces regardless, a short span fans slivers from the face's nearest point)
     // a blend's curve, by the quarter turns its carry takes over the span
-    let carried = match c { super::geom::Curve::Iso(b,_) => Some(&b.carry),super::geom::Curve::SheetCut(s) => Some(&s.blend.carry),_ => None };
+    let carried = if let Some(i) = c.defined::<crate::blend::Iso>() { Some(&i.blend.carry) }
+        else { c.defined::<crate::blend::SheetCut>().map(|s| &s.blend.carry) };
     let each = |a: f64,z: f64| match (carried,c) {
         (Some(super::geom::Carry::Screw {angle,..}),_) => ((angle*(z-a)).abs()/std::f64::consts::FRAC_PI_2).ceil().min(1e4).max(1.) as usize,
         (Some(super::geom::Carry::Line {..}),_) | (None,super::geom::Curve::BSpline(_)) => 1,
