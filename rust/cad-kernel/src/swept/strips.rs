@@ -521,7 +521,18 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
             if crate::debug() { eprintln!("strips: curve {c} on group {} buried all over: left out",strip.group) }
             continue
         }
-        if crate::debug() { eprintln!("strips: curve {c} on group {} a wall over stations {}..{} of {}",strip.group,span[0],span[1],at.len()-1) }
+        if crate::debug() {
+            eprintln!("strips: curve {c} on group {} a wall over stations {}..{} of {}",strip.group,span[0],span[1],at.len()-1);
+            for j in (span[0]..=span[1]).step_by(4) {
+                let dw = super::general::rate(path,at[j])?;
+                let signs: String = curve.lines[j].iter().enumerate().map(|(k,&x)| {
+                    let uv = strip.uv(x,k as f64/LINES as f64).0;
+                    let inside = x >= r0 && x <= r1;
+                    match read.second_rate(strip.group,uv,&twists[j],&dw) { Some(f) if f >= 0. => if inside { '+' } else { 'p' },Some(_) => if inside { '-' } else { 'm' },None => '?' }
+                }).collect();
+                eprintln!("strips:   station {j}: {signs}");
+            }
+        }
         walls.push((c,span));
     }
     // the gaps between curves, for how far a root is sought
@@ -649,7 +660,18 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
         if touch.is_some() || crate::boolean::overlap(&sheet.brep.bounds(),&boxes[e][fi],tol) {
             let back = ends[e].inverse();
             let place = |p: V| located.face_place(fi,back.point(p));
-            let corners: Vec<Uv> = if touch.is_some() && matches!(sheet.carries,Carries::Wall {..}) { vec![[0.,v],[1.,v]] } else { Vec::new() };
+            // (the corners on the rim there, where a branch leaving it ends exactly: a wall's rails'
+            // ends; on a fan, each root of a group's `n · v` along its chain at that instant — where a
+            // wall's rail on it starts, and a stretch of the chain ends)
+            let corners: Vec<Uv> = match (touch,sheet.carries) {
+                (None,_) => Vec::new(),
+                (Some(_),Carries::Wall {..}) => vec![[0.,v],[1.,v]],
+                (Some(_),Carries::Fan {chain}) => {
+                    let length = read.lengths[chain][read.chains[chain].edges.len()];
+                    let w = Twist::body(path.at(if e == 0 { a } else { b }).ok()?);
+                    read.roots(chain,&w,64).into_iter().map(|(_,x)| [read.arc(chain,x.number())/length,v]).collect()
+                }
+            };
             curves.extend(super::contacts::pose_meeting(&Rolled(&sheet.net),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
         }
         if crate::timing() && clock.elapsed().as_secs_f64() > 0.2 { eprintln!("strips: sheet {k} ({:?}) met the tool's face {fi} ({}) at end {e} in {:?}: {} curves",sheet.carries,f.surface.kind(),clock.elapsed(),curves.len()) }
