@@ -64,7 +64,7 @@ impl Interval {
     }
     /// The product by the float `k`: `mul` by the interval `[k, k]`, its ends chosen by `k`'s
     /// sign alone.
-    pub fn scaled(self,k: f64) -> Result<Self,Error> {
+    pub(crate) fn scaled(self,k: f64) -> Result<Self,Error> {
         if !k.is_finite() { return Err(Error::InvalidBounds) }
         let (lo,hi) = if k >= 0. { (self.lo*k,self.hi*k) } else { (self.hi*k,self.lo*k) };
         Self::outward(lo,hi)
