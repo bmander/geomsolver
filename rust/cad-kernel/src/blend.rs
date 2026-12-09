@@ -267,7 +267,7 @@ impl Blend {
     /// which is convex) by the screw at `v`: the turns over the range keep a box within the box of
     /// its corners' arcs (each turned box the hull of its corners turned), and the advance steps
     /// that along the axis. `None` for a range that is no range.
-    pub(crate) fn bounds_reached(&self,[[u0,u1],[v0,v1]]: [[f64;2];2]) -> Option<Box3> {
+    fn bounds_reached(&self,[[u0,u1],[v0,v1]]: [[f64;2];2]) -> Option<Box3> {
         let Carry::Screw {center,axis,angle,advance} = self.carry else { return None };
         if ![u0,u1,v0,v1].iter().all(|x| x.is_finite()) || u0 > u1 || v0 > v1 { return None }
         let stretch = |t: [f64;2]| { let (a,b) = (t[0]+u0*(t[1]-t[0]),t[0]+u1*(t[1]-t[0])); [a.min(b),a.max(b)] };
@@ -569,7 +569,7 @@ impl Blend {
     /// samples along `v` and of the points where the screw turns it to face `p` (`turned_to`). A
     /// rail screwed many turns passes a pitch from `p` on each, and samples standing farther apart
     /// than that alone may seed the foot on another turn (#886).
-    pub(crate) fn nearest_v(&self,u: f64,p: V,n: usize) -> (f64,f64) {
+    fn nearest_v(&self,u: f64,p: V,n: usize) -> (f64,f64) {
         let mut best = (f64::INFINITY,0.);
         for v in (0..=n).map(|j| j as f64/n as f64).chain(self.turned_to(u,p)) {
             let d = crate::util::space::distance(self.d1([u,v]).0,p);
@@ -635,7 +635,7 @@ impl Blend {
     }
     /// The length over which the patch turns appreciably: its edges' and, carried round an
     /// axis, the least distance of its sections from it.
-    pub(crate) fn feature(&self) -> f64 {
+    fn feature(&self) -> f64 {
         let edge = |c: &Curve| match c { Curve::Circle(_,r) => *r,Curve::BSpline(_) => least_radius(c),_ => f64::INFINITY };
         let mut f = edge(&self.a).min(edge(&self.b));
         if let Carry::Screw {center,axis,..} = self.carry {
@@ -680,7 +680,7 @@ impl ScrewedLine {
 /// are read as their differences from it, each exact to rounding however near (`cos − 1` as
 /// `−2 sin²`), so the curve runs through that point as smoothly as anywhere.
 #[derive(Clone,Debug,PartialEq)]
-pub struct SheetCut { pub blend: Arc<Blend>,pub n: V,pub h: f64,pub held: Vec<f64>,pub(crate) line: ScrewedLine,speed: f64 }
+pub struct SheetCut { pub blend: Arc<Blend>,pub n: V,pub h: f64,pub held: Vec<f64>,line: ScrewedLine,speed: f64 }
 
 impl SheetCut {
     /// The cut of `blend`'s sheet by the plane `n·x = h`, holding the rulings at `held`; `None`
@@ -791,7 +791,7 @@ impl SheetCut {
 /// **A fitted section's points, eight a span over `ta`, read once** (`Blend::carried_uv`): kept in
 /// the patch whose section `spline` is, over its `ta` (`BlendKept`). A section's samples are a
 /// function of the section: kept or read again, the same.
-pub(crate) fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> &'b [(f64,V)] {
+fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> &'b [(f64,V)] {
     blend.kept.samples.get(|| {
         let curve = Curve::BSpline(spline.clone());
         let mut ts = vec![ta[0]];
@@ -849,7 +849,7 @@ impl CurveDefinition for Iso {
     fn inverse(&self,p: V) -> f64 { newton(&|t| self.d2(t),p,self.blend.nearest_v(self.u,p,32).1,Some([0.,1.])) }
     fn moved(&self,m: &Rigid) -> Curve { Iso::curve(Arc::new(self.blend.moved(m)),self.u) }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,crate::KernelError> {
-        Err(crate::KernelError::failed("a swept section's edge is not reflected yet"))
+        Err(crate::KernelError::failed(EDGE_NOT_REFLECTED))
     }
     fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> {
         self.blend.mapped(a).map(|b| (Iso::curve(Arc::new(b),self.u),[1.,0.]))
@@ -891,9 +891,8 @@ impl CurveDefinition for SheetCut {
     fn inverse(&self,p: V) -> f64 { newton(&|t| CurveDefinition::d2(self,t),p,self.v_of(p),None) }
     fn moved(&self,m: &Rigid) -> Curve { SheetCut::moved(self,m).curve() }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,crate::KernelError> {
-        Err(crate::KernelError::failed("a swept section's edge is not reflected yet"))
+        Err(crate::KernelError::failed(EDGE_NOT_REFLECTED))
     }
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| CurveDefinition::moved(self,m)) }
 }
 
 impl SurfaceDefinition for Blend {
@@ -912,7 +911,7 @@ impl SurfaceDefinition for Blend {
     fn ruled(&self) -> bool { matches!(self.carry,Carry::Line {..}) }
     // what its patch reaches as the screw carries its sections, and within that what the range
     // reaches of it (`bounds_reached`)
-    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3 {
+    fn bounds(&self,range: [[f64;2];2]) -> Box3 {
         let mut sections = self.a.bounds(self.ta);
         widen(&mut sections,self.b.bounds(self.tb));
         let patch = match self.carry {
@@ -920,7 +919,7 @@ impl SurfaceDefinition for Blend {
             Carry::Line {..} => unreachable!("a blend carried along a line is ruled"),
         };
         // both bound the face, so their common part does
-        self.bounds_reached(range()).map_or(patch,|part| common(part,patch))
+        self.bounds_reached(range).map_or(patch,|part| common(part,patch))
     }
     fn feature(&self) -> f64 { Blend::feature(self) }
     fn reach(&self) -> f64 { *self.kept.reach.get(|| Blend::reach(self)) }
@@ -941,6 +940,10 @@ impl SurfaceDefinition for Blend {
     fn has_parallel(&self) -> bool { crate::parallel::Draft::of(self).is_some() }
 }
 
-/// What a swept section's face or a face family's wall reflected is refused as.
+/// What a swept section's edge reflected answers (`blend::Iso`, `SheetCut`, `family::Rail`,
+/// `family::Rim`).
+pub(crate) const EDGE_NOT_REFLECTED: &str = "a swept section's edge is not reflected yet";
+
+/// What a swept section's face reflected answers (`Blend`, `family::Sheet`).
 pub(crate) const NOT_REFLECTED: &str = "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
                  surfaces of revolution, extrusions and B-spline sheets";

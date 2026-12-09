@@ -374,7 +374,7 @@ fn polynomial(c: BSpline) -> BSpline {
 /// with the canal a Boolean would otherwise march along the tangency.
 fn analytic(s: &Surface) -> bool {
     matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..))
-        || s.defined::<crate::blend::Blend>().and_then(crate::parallel::Draft::of).is_some()
+        || matches!(s,Surface::Defined(_,d) if d.has_parallel())
 }
 
 /// **What a round's piece knows of its canal's meetings by construction** (`Brep::given`): the

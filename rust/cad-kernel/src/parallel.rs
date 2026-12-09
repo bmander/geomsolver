@@ -17,7 +17,6 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::affine::Affine;
 use crate::enclose::{add3,iv,meet3,normal_at,scale3,sub3,Enclosed,Patch,I3};
 use crate::geom::{curve_domain,Box3,Carry,Curve,CurveDefinition,Defined,Frame,Rigid,Surface,Uv,V};
 use crate::blend::Blend;
@@ -155,8 +154,6 @@ impl CurveDefinition for Parallel {
     }
     fn moved(&self,m: &Rigid) -> Curve { Parallel::moved(self,m).curve() }
     fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Parallel::reflected(self,m)?.curve()) }
-    /// Moved, under a map that is a rigid motion; any other wrapped.
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { crate::geom::rigidly(a,|r| Parallel::moved(self,r).curve()) }
 }
 
 /// **A curve carried along its surface's normal** (the module's `Parallel`), `q + d N` and its rate,

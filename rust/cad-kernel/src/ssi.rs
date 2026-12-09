@@ -392,8 +392,8 @@ pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
             && same_curve(&c,&d,tol,&|p| { let q = sub(p,f.o); let h = dot(q,f.z); [norm(sub(q,scale(f.z,h))),h,0.] }),
         // (a blend written as another is, section for section and carry for carry: a face's strip
         // cut from its own surface, a round's on a draft)
-        (Surface::Defined(_,x),Surface::Defined(_,y)) if let (Some(x),Some(y)) = (x.shared::<super::blend::Blend>(),y.shared::<super::blend::Blend>()) =>
-            std::sync::Arc::ptr_eq(&x,&y) || *x == *y || one_screwed_circle(&x,&y,tol),
+        (Surface::Defined(_,ref x),Surface::Defined(_,ref y)) if let (Some(bx),Some(by)) = (x.of::<super::blend::Blend>(),y.of::<super::blend::Blend>()) =>
+            x == y || one_screwed_circle(bx,by,tol),
         (Surface::Plane(p),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Plane(p)) => net_in_plane(&n,&p,tol),
         (Surface::BSpline(_,m),Surface::BSpline(_,n)) => one_net(&m,&n,tol) || nets_in_one_plane(&m,&n,tol),
         (Surface::Cylinder(c,r),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Cylinder(c,r)) => {
@@ -789,10 +789,11 @@ impl Recognised {
 /// `query::curve_surface`. A sheet whose two edges differ (a loft), a carry about another line, a
 /// section touching the cylinder or a reading refused: `None`, and the meeting is traced.
 fn carried_round(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
-    let (cy,r,sheet) = match (a,b) {
-        (Surface::Cylinder(cy,r),s) | (s,Surface::Cylinder(cy,r)) => (*cy,*r,s.defined_shared::<super::blend::Blend>()?),
+    let (cy,r,s) = match (a,b) {
+        (Surface::Cylinder(cy,r),s) | (s,Surface::Cylinder(cy,r)) => (*cy,*r,s),
         _ => return None,
     };
+    let sheet = s.defined::<super::blend::Blend>()?;
     if sheet.a != sheet.b || sheet.ta != sheet.tb { return None }
     let z = unit(cy.z);
     let along = |d: V| norm(d) > 0. && norm(cross(unit(d),z)) <= part::PARALLEL;
@@ -805,6 +806,7 @@ fn carried_round(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     if t0 == t1 { return None }
     let crate::query::Meets::At(roots) = crate::query::curve_surface(&sheet.a,[t0.min(t1),t0.max(t1)],&Surface::Cylinder(cy,r),tol.length()) else { return None };
     if roots.iter().any(|&(_,touch)| touch) { return None }
+    let sheet = s.defined_shared::<super::blend::Blend>()?;
     Some(roots.into_iter().map(|(t,_)| crate::blend::Iso::curve(sheet.clone(),((t-t0)/(t1-t0)).clamp(0.,1.))).collect())
 }
 
@@ -839,13 +841,14 @@ fn meeting_of(a: &Surface,b: &Surface,tol: Tol,rest: &mut Option<V>) -> Ssi {
     if let Some(c) = sheet_cylinder(a,tol) { return meeting_of(&c,b,tol,rest) }
     if let Some(c) = sheet_cylinder(b,tol) { return meeting_of(a,&c,tol,rest) }
     let bypassed = crate::util::bypass::current();
+    let (ka,kb) = (a.kind(),b.kind());
     let mut pair = Pair {a,b,tol,rest};
-    for form in FORMS {
-        if bypassed & form.name.bit() != 0 { continue }
-        let given = is(form.a,a) && is(form.b,b);
-        let mut met = if given { (form.read)(a,b,&mut pair) } else { None };
-        let again = match form.way { Way::As => false,Way::Both => true,Way::One => !given };
-        if met.is_none() && again && is(form.a,b) && is(form.b,a) { met = (form.read)(b,a,&mut pair) }
+    for &Form(x,y,way,name,read) in FORMS {
+        if bypassed & name.bit() != 0 { continue }
+        let given = is(x,ka) && is(y,kb);
+        let mut met = if given { read(a,b,&mut pair) } else { None };
+        let again = matches!(way,Way::Both) || !given;
+        if met.is_none() && again && is(x,kb) && is(y,ka) { met = read(b,a,&mut pair) }
         if let Some(met) = met { return met }
     }
     Ssi::Traced
@@ -866,143 +869,134 @@ const BSPLINE: Kinds = &["bspline"];
 const BLEND: Kinds = &["blend"];
 const FAMILY: Kinds = &["family"];
 
-/// Whether `s` is of `kinds`.
-fn is(kinds: Kinds,s: &Surface) -> bool { kinds.is_empty() || kinds.contains(&s.kind()) }
+/// Whether a surface of kind `kind` is of `kinds`.
+fn is(kinds: Kinds,kind: &str) -> bool { kinds.is_empty() || kinds.contains(&kind) }
 
 /// **Which way round a row of `FORMS` reads a pair**, as a match arm's patterns did.
 #[derive(Clone,Copy)]
 enum Way {
-    /// As given alone: the first surface of the row's first kinds.
-    As,
+    /// The first way the kinds fit, alone (a row of one kind on both sides reads the pair as given).
+    One,
     /// As given, and where that reads nothing the other way round: each way the kinds fit.
     Both,
-    /// The first way the kinds fit, alone.
-    One,
 }
 
 /// **A pair form** (#1083): the kinds it reads on either side, which way round, the name
 /// `bypassing` turns it off by, and the form — the meeting of `x` (of the first kinds) and `y` (of
 /// the second), or none, and the pair goes on to the next row.
-struct Form {
-    a: Kinds,
-    b: Kinds,
-    way: Way,
-    name: Recognised,
-    read: for<'p,'q> fn(&Surface,&Surface,&mut Pair<'p,'q>) -> Option<Ssi>,
-}
+#[derive(Clone,Copy)]
+struct Form(Kinds,Kinds,Way,Recognised,Read);
+
+/// A pair form's form (`Form`).
+type Read = fn(&Surface,&Surface,&mut Pair) -> Option<Ssi>;
 
 /// What a form reads beside its two surfaces: the pair as `intersect` was given it, the tolerance,
 /// and where the two rest on one another at a point alone (`apart`).
-struct Pair<'p,'q> { a: &'p Surface,b: &'p Surface,tol: Tol,rest: &'q mut Option<V> }
-
-const fn form(a: Kinds,b: Kinds,way: Way,name: Recognised,read: for<'p,'q> fn(&Surface,&Surface,&mut Pair<'p,'q>) -> Option<Ssi>) -> Form {
-    Form {a,b,way,name,read}
-}
+struct Pair<'p> { a: &'p Surface,b: &'p Surface,tol: Tol,rest: &'p mut Option<V> }
 
 /// **Where two surfaces meet in closed form, pair by pair** (#1083): `meeting_of` reads the rows in
 /// order and the first that answers is the meeting; a pair no row answers is traced. Each row
 /// names its kinds, and a surface defined by a feature (`Surface::Defined`) is read by its kind as
 /// every other is.
 const FORMS: &[Form] = &[
-    form(PLANE,PLANE,Way::As,Recognised::Planes,planes),
-    form(ANY,ANY,Way::As,Recognised::Coaxial,|_,_,p| coaxial(p.a,p.b,p.tol)),
-    form(CONE,CONE,Way::As,Recognised::ConesAtOneApex,|x,y,p| {
+    Form(PLANE,PLANE,Way::One,Recognised::Planes,planes),
+    Form(ANY,ANY,Way::One,Recognised::Coaxial,|_,_,p| coaxial(p.a,p.b,p.tol)),
+    Form(CONE,CONE,Way::One,Recognised::ConesAtOneApex,|x,y,p| {
         let (Surface::Cone(c,r,half),Surface::Cone(k,s,kalf)) = (x,y) else { return None };
         cones_at_one_apex((c,*r,*half),(k,*s,*kalf),p.tol).map(Ssi::Curves)
     }),
-    form(ROUND,REVOLUTION,Way::Both,Recognised::OwnContact,|x,y,p| {
+    Form(ROUND,REVOLUTION,Way::Both,Recognised::OwnContact,|x,y,p| {
         let Surface::Revolution(_,c) = y else { return None };
         own_contact(x,c,p.tol).map(Ssi::Curves)
     }),
-    form(PLANE,REVOLUTION,Way::Both,Recognised::RimHeld,|x,y,p| {
+    Form(PLANE,REVOLUTION,Way::Both,Recognised::RimHeld,|x,y,p| {
         let (Surface::Plane(pl),Surface::Revolution(_,c)) = (x,y) else { return None };
         plane_holding_rim(pl,c,p.tol).map(Ssi::Curves)
     }),
-    form(PLANE,REVOLUTION,Way::Both,Recognised::ContactSection,|x,y,_| {
+    Form(PLANE,REVOLUTION,Way::Both,Recognised::ContactSection,|x,y,_| {
         let (Surface::Plane(pl),Surface::Revolution(_,c)) = (x,y) else { return None };
         plane_contact_section(pl,c).map(Ssi::Curves)
     }),
-    form(CYLINDER,REVOLUTION,Way::Both,Recognised::RimHeld,|x,y,p| {
+    Form(CYLINDER,REVOLUTION,Way::Both,Recognised::RimHeld,|x,y,p| {
         let (Surface::Cylinder(cy,r),Surface::Revolution(_,c)) = (x,y) else { return None };
         side_holding_rim(cy,*r,c,p.tol).map(Ssi::Curves)
     }),
-    form(PLANE,CYLINDER,Way::Both,Recognised::PlaneCylinder,|x,y,p| {
+    Form(PLANE,CYLINDER,Way::Both,Recognised::PlaneCylinder,|x,y,p| {
         let (Surface::Plane(pl),Surface::Cylinder(c,r)) = (x,y) else { return None };
         Some(Ssi::Curves(plane_cylinder(pl.z,dot(pl.z,pl.o),c,*r,p.tol)))
     }),
-    form(SPHERE,TORUS,Way::Both,Recognised::BallInTube,|x,y,p| {
+    Form(SPHERE,TORUS,Way::Both,Recognised::BallInTube,|x,y,p| {
         let (Surface::Sphere(sp,r),Surface::Torus(t,big,small)) = (x,y) else { return None };
         ball_in_tube(sp,*r,t,*big,*small,p.tol).map(|circle| Ssi::Curves(vec![circle]))
     }),
-    form(CYLINDER,TORUS,Way::Both,Recognised::TubeAlongTorus,|x,y,p| {
+    Form(CYLINDER,TORUS,Way::Both,Recognised::TubeAlongTorus,|x,y,p| {
         let (Surface::Cylinder(cy,r),Surface::Torus(t,big,small)) = (x,y) else { return None };
         tube_along_torus(p.a,p.b,cy,*r,t,*big,*small,p.tol).map(Ssi::Curves)
     }),
-    form(TORUS,TORUS,Way::As,Recognised::ToriTouching,|x,y,p| {
+    Form(TORUS,TORUS,Way::One,Recognised::ToriTouching,|x,y,p| {
         let (Surface::Torus(t,big,small),Surface::Torus(u,bog,smell)) = (x,y) else { return None };
         tori_touching(p.a,p.b,(t,*big,*small),(u,*bog,*smell),p.tol).map(Ssi::Curves)
     }),
-    form(PLANE,TORUS,Way::Both,Recognised::TorusMeridian,torus_meridian),
-    form(PLANE,CONE,Way::Both,Recognised::PlaneCone,plane_cone),
-    form(PLANE,EXTRUSION,Way::Both,Recognised::PlaneExtrusion,plane_extrusion),
-    form(EXTRUSION,ANY,Way::Both,Recognised::Extruded,|x,y,p| {
+    Form(PLANE,TORUS,Way::Both,Recognised::TorusMeridian,torus_meridian),
+    Form(PLANE,CONE,Way::Both,Recognised::PlaneCone,plane_cone),
+    Form(PLANE,EXTRUSION,Way::Both,Recognised::PlaneExtrusion,plane_extrusion),
+    Form(EXTRUSION,ANY,Way::Both,Recognised::Extruded,|x,y,p| {
         let Surface::Extrusion(e,c) = x else { return None };
         extruded(e,c,y,p.tol).map(Ssi::Curves)
     }),
     // (two slid contours' cylinders read once, the first against the second)
-    form(EXTRUSION,TORUS,Way::One,Recognised::SlidTouch,|x,y,p| {
+    Form(EXTRUSION,TORUS,Way::One,Recognised::SlidTouch,|x,y,p| {
         let Surface::Extrusion(_,c) = x else { return None };
         slid_touch(c.defined::<crate::slid::Slid>()?,y,p.tol).map(Ssi::Curves)
     }),
-    form(EXTRUSION,ANY,Way::One,Recognised::SlidContour,|x,y,p| {
+    Form(EXTRUSION,ANY,Way::One,Recognised::SlidContour,|x,y,p| {
         let Surface::Extrusion(_,c) = x else { return None };
         slid_meeting(c.defined::<crate::slid::Slid>()?,y,p.tol).map(Ssi::Curves)
     }),
     // a flat face's wall, its rulings chords, cut by a plane in closed form (`wall_plane`)
-    form(PLANE,FAMILY,Way::Both,Recognised::WallPlane,|x,y,p| {
+    Form(PLANE,FAMILY,Way::Both,Recognised::WallPlane,|x,y,p| {
         let Surface::Plane(pl) = x else { return None };
         wall_plane(y.defined::<super::family::Sheet>()?,pl.z,dot(pl.z,pl.o),p.tol).map(Ssi::Curves)
     }),
-    form(PLANE,BSPLINE,Way::Both,Recognised::PlaneSheet,plane_sheet),
-    form(CYLINDER,CYLINDER,Way::As,Recognised::ParallelCylinders,parallel_cylinders),
+    Form(PLANE,BSPLINE,Way::Both,Recognised::PlaneSheet,plane_sheet),
+    Form(CYLINDER,CYLINDER,Way::One,Recognised::ParallelCylinders,parallel_cylinders),
     // parallel axes, a cone among them: touching along a line where their sections' circles touch
     // at every height — their radii running at one rate, or opposite rates, beside a fixed distance
     // between their axes (a frustum at an end pose, and the cone its generator turns into about an
     // axis along its own, #721 X6); traced otherwise
-    form(ROUND,ROUND,Way::As,Recognised::ParallelTouch,|x,y,p| {
+    Form(ROUND,ROUND,Way::One,Recognised::ParallelTouch,|x,y,p| {
         if norm(cross(x.frame().z,y.frame().z)) > part::PARALLEL { return None }
         Some(match parallel_touch(p.a,p.b,p.tol) { Some(line) => Ssi::Curves(vec![line]),None => Ssi::Traced })
     }),
     // two surfaces clear of one another, or resting on one another at a point alone, whose least
     // distance has a closed form: no curve (`apart`)
-    form(ANY,ANY,Way::As,Recognised::Apart,|_,_,p| {
+    Form(ANY,ANY,Way::One,Recognised::Apart,|_,_,p| {
         let touch = apart(p.a,p.b,p.tol)?;
         *p.rest = touch;
         Some(Ssi::Curves(vec![]))
     }),
     // two cylinders whose axes lean apart: of one radius with axes crossing, within the reach of the
     // singular case, two ellipses; else their loops, each point on both (`crossed_cylinders`)
-    form(CYLINDER,CYLINDER,Way::As,Recognised::CrossedCylinders,|_,_,p| crossed_cylinders(p.a,p.b,p.tol).map(Ssi::Curves)),
-    form(PLANE,REVOLUTION,Way::Both,Recognised::PlaneQuadric,|x,y,p| {
+    Form(CYLINDER,CYLINDER,Way::One,Recognised::CrossedCylinders,|_,_,p| crossed_cylinders(p.a,p.b,p.tol).map(Ssi::Curves)),
+    Form(PLANE,REVOLUTION,Way::Both,Recognised::PlaneQuadric,|x,y,p| {
         let (Surface::Plane(pl),Surface::Revolution(rf,c)) = (x,y) else { return None };
         Some(match plane_quadric(pl,rf,c,p.tol) { Some(curves) => Ssi::Curves(curves),None => Ssi::Traced })
     }),
     // a ruled sheet one of whose rails lies in a plane: that rail, and the rulings where the other
     // crosses it
-    form(PLANE,BLEND,Way::Both,Recognised::RailInPlane,|x,y,p| {
+    Form(PLANE,BLEND,Way::Both,Recognised::RailInPlane,|x,y,p| {
         let Surface::Plane(pl) = x else { return None };
         rail_in_plane(pl,y.defined::<super::blend::Blend>()?,p.tol).map(Ssi::Curves)
     }),
     // a draft cut square to its pull: its section there, the curve's exact parallel
-    form(PLANE,BLEND,Way::Both,Recognised::DraftCut,|x,y,p| {
+    Form(PLANE,BLEND,Way::Both,Recognised::DraftCut,|x,y,p| {
         let Surface::Plane(pl) = x else { return None };
         let section = crate::parallel::Draft::of(y.defined::<super::blend::Blend>()?)?.cut(pl.o,pl.z,p.tol.length())?;
         Some(Ssi::Curves(vec![section]))
     }),
     // (a section the closed forms do not read, carried round a cylinder about its axis: its paths)
-    form(BLEND,ANY,Way::One,Recognised::Screwed,|_,_,p| {
+    Form(BLEND,ANY,Way::One,Recognised::Screwed,|_,_,p| {
         let (a,b) = (p.a,p.b);
-        if a.defined::<super::blend::Blend>().is_none() && b.defined::<super::blend::Blend>().is_none() { return None }
         Some(match screwed_meeting(a,b,p.tol).or_else(|| carried_round(a,b,p.tol)) {
             Some(curves) => Ssi::Curves(curves),
             None => Ssi::Traced,
@@ -2015,10 +2009,9 @@ fn screwed_line_circle(on: &std::sync::Arc<super::blend::Blend>,by: &super::blen
 /// carried to its height, where that lies on the sheet; any other plane in its cut
 /// (`blend::SheetCut`) and the rulings it holds. Anything else: `None`, traced.
 fn screwed_meeting(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
-    let (blend,other,sheet) = match (a.defined_shared::<super::blend::Blend>(),b.defined_shared::<super::blend::Blend>()) {
-        (Some(x),_) => (x,b,a),
-        (_,Some(x)) => (x,a,b),
-        _ => return None,
+    let (blend,other,sheet) = match a.defined_shared::<super::blend::Blend>() {
+        Some(x) => (x,b,a),
+        None => (b.defined_shared::<super::blend::Blend>()?,a,b),
     };
     let blend = &blend;
     if let Some(curves) = screwed_circle_meeting(sheet,blend,other,tol) { return Some(curves) }

@@ -17,9 +17,8 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::affine::Affine;
 use crate::enclose::{Enclosed,Patch};
-use super::geom::{diagonal,hull,include,rigidly,widen,BSpline,Box3,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,
+use super::geom::{diagonal,hull,include,widen,BSpline,Box3,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,
     Surface,SurfaceDefinition,Uv,V,EMPTY,NEAR};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
@@ -652,9 +651,8 @@ impl CurveDefinition for Rail {
     fn inverse(&self,p: V) -> f64 { self.sheet.rail_inverse(self.u,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rail::curve(Arc::new(self.sheet.moved(m)),self.u) }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
-        Err(KernelError::failed("a swept section's edge is not reflected yet"))
+        Err(KernelError::failed(crate::blend::EDGE_NOT_REFLECTED))
     }
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| self.moved(m)) }
 }
 
 impl CurveDefinition for Rim {
@@ -674,9 +672,8 @@ impl CurveDefinition for Rim {
     fn inverse(&self,p: V) -> f64 { self.sheet.rim_inverse(self.s,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rim::curve(Arc::new(self.sheet.moved(m)),self.s) }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
-        Err(KernelError::failed("a swept section's edge is not reflected yet"))
+        Err(KernelError::failed(crate::blend::EDGE_NOT_REFLECTED))
     }
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| self.moved(m)) }
 }
 
 /// A round edge's numbers as a circle where they are one — its radius vectors as long as each other
@@ -701,7 +698,7 @@ impl SurfaceDefinition for Sheet {
     // at its edge's knots, and at the joints of its pieces
     fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64> { Sheet::breaks(self,k,span) }
     // by the ranges its numbers keep to over the stations it reaches
-    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3 { Sheet::bounds(self,range()[1]) }
+    fn bounds(&self,range: [[f64;2];2]) -> Box3 { Sheet::bounds(self,range[1]) }
     fn feature(&self) -> f64 { Sheet::feature(self) }
     fn reach(&self) -> f64 { self.size() }
     fn newton(&self,p: V,hint: Uv) -> Uv { Sheet::newton(self,p,hint) }

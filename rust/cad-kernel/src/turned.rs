@@ -507,10 +507,6 @@ impl crate::geom::CurveDefinition for Turned {
             None => Err(crate::KernelError::failed("a turned contact posed is not reflected yet")),
         }
     }
-    /// Moved, under a map that is a rigid motion; any other wrapped.
-    fn mapped(&self,a: &crate::affine::Affine) -> Option<(crate::geom::Curve,[f64;2])> {
-        crate::geom::rigidly(a,|r| crate::geom::CurveDefinition::moved(self,r))
-    }
 }
 
 impl Exact for Turned {

@@ -986,10 +986,7 @@ impl Surface {
     /// B-spline by the poles reaching the range.
     pub fn bounds_over(&self,range: impl FnOnce() -> [[f64;2];2]) -> Box3 {
         if self.ruled() { return EMPTY }
-        if let Surface::Defined(_,d) = self {
-            let mut range = Some(range);
-            return d.bounds(&mut || (range.take().expect("a range read once"))())
-        }
+        if let Surface::Defined(_,d) = self { return d.bounds(range()) }
         self.bounds_in(range())
     }
     /// `bounds_over` the parameters `[u, v]`, of a surface not ruled nor defined.

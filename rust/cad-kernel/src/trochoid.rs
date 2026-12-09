@@ -20,7 +20,6 @@
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::KernelError;
-use crate::affine::Affine;
 use crate::enclose::Patch;
 use crate::geom::{Box3,Curve,CurveDefinition,Defined,Frame,Rigid,V};
 use crate::turned::{Exact,J3,Jet,Num};
@@ -109,8 +108,6 @@ impl CurveDefinition for Trochoid {
     fn moved(&self,m: &Rigid) -> Curve { Trochoid::moved(self,m).curve() }
     /// Carried: its points are read off its frame, which a reflection carries.
     fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Trochoid::moved(self,m).curve()) }
-    /// Moved, under a map that is a rigid motion; any other wrapped.
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { crate::geom::rigidly(a,|r| Trochoid::moved(self,r).curve()) }
 }
 
 impl Exact for Trochoid {

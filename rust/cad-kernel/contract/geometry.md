@@ -86,10 +86,11 @@ evaluation, foot, box and domain, `enclose`'s certified enclosure, `affine`'s im
 an extrusion, `step`'s fitted curve — reads it through what the trait answers and never by its
 type, so `geom` names none of them. A definition answers its kind and whose it is (as a refusal
 names it), its point and two derivatives, its enclosure over a stretch, its span, period and
-breaks, its box and speed, its foot, and its images under a rigid motion, a reflection and an
-affine map (none: wrapped, `Curve::Affine`). What it may answer defaults to a refusal, never a
-guess: no foot refined from a hint (its surface's foot read whole), no plane it lies in (an
-extrusion's cut by a plane square to it traced). Two are one curve where their definitions are of
+breaks, its box and speed, its foot, and its images under a rigid motion and a reflection. What
+it may answer defaults to a refusal, never a guess: no foot refined from a hint (its surface's
+foot read whole, its size none), no plane it lies in (an extrusion's cut by a plane square to it
+traced), and no image under an affine map but its rigid motion's (any other wrapped,
+`Curve::Affine`). Two are one curve where their definitions are of
 one type and equal by its own `PartialEq` (`Same`); a curve of the core is never one. A
 definition is read back as its type (`Defined::of`, `Curve::defined`) only by the feature that made
 it (a profile's trochoid written back as its stroke, a sweep's dump) and by a closed form of a pair

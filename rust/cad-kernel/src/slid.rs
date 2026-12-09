@@ -29,7 +29,6 @@
 //! slide through a contact point meets the torus there alone (`meets_again`), so the cylinder touches
 //! the torus at an end pose along the contact and nowhere else.
 use crate::KernelError;
-use crate::affine::Affine;
 use crate::enclose::Patch;
 use crate::geom::{Box3,Curve,CurveDefinition,Defined,Frame,Rigid,V};
 use crate::turned::{Exact,Iv,J3,Jet,Num,dot3,pieces};
@@ -111,8 +110,6 @@ impl CurveDefinition for Slid {
     fn moved(&self,m: &Rigid) -> Curve { Slid::moved(self,m).curve() }
     /// Carried: its points are read off its frame, which a reflection carries.
     fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> { Ok(Slid::moved(self,m).curve()) }
-    /// Moved, under a map that is a rigid motion; any other wrapped.
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { crate::geom::rigidly(a,|r| Slid::moved(self,r).curve()) }
 }
 
 impl Exact for Slid {

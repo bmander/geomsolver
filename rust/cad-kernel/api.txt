@@ -577,7 +577,7 @@ fn cad_kernel::Surface::reflected(&self, m: &Rigid) -> Result<(Surface, bool), K
 fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
 fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
 fn cad_kernel::Surface::tube(f: Frame, c: Curve, r: f64) -> Surface
-fn cad_kernel::SurfaceDefinition::bounds(&self, range: &mut dyn FnMut() -> [[f64; 2]; 2]) -> Box3
+fn cad_kernel::SurfaceDefinition::bounds(&self, range: [[f64; 2]; 2]) -> Box3
 fn cad_kernel::SurfaceDefinition::breaks(&self, k: usize, span: [f64; 2]) -> Vec<f64>
 fn cad_kernel::SurfaceDefinition::d1(&self, uv: [f64; 2]) -> (V, V, V)
 fn cad_kernel::SurfaceDefinition::domain(&self) -> [[f64; 2]; 2]

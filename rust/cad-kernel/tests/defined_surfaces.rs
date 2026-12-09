@@ -31,8 +31,8 @@ impl SurfaceDefinition for Saddle {
     fn domain(&self) -> [[f64;2];2] { [[-self.h,self.h];2] }
     fn periods(&self) -> [Option<f64>;2] { [None;2] }
     fn breaks(&self,_: usize,_: [f64;2]) -> Vec<f64> { vec![] }
-    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3 {
-        let b = self.enclose(range()).at.map(|x| x.bounds().unwrap());
+    fn bounds(&self,range: [[f64;2];2]) -> Box3 {
+        let b = self.enclose(range).at.map(|x| x.bounds().unwrap());
         (b.map(|x| x[0]),b.map(|x| x[1]))
     }
     fn feature(&self) -> f64 { 1. }

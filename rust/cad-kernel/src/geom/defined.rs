@@ -90,8 +90,8 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError>;
     /// Its image under `a` and what its parameter becomes (`Curve::mapped`'s `[α, β]`, `t ↦ α t +
     /// β`), where the image is a curve of its own; none, and the image is wrapped
-    /// (`Curve::Affine`).
-    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])>;
+    /// (`Curve::Affine`). By default it is moved under a rigid motion alone (`rigidly`).
+    fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> { rigidly(a,|m| self.moved(m)) }
 }
 
 /// **A curve's definition, held**: shared as every curve's data is, equal by `Same`, and shown as
@@ -153,7 +153,7 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     fn ruled(&self) -> bool { false }
     /// A box about where a face on it may reach beyond its boundary, never smaller, `range` the
     /// parameters its loops reach (`Surface::bounds_over`, asked only of one not `ruled`).
-    fn bounds(&self,range: &mut dyn FnMut() -> [[f64;2];2]) -> Box3;
+    fn bounds(&self,range: [[f64;2];2]) -> Box3;
     /// The length over which it turns appreciably (`Surface::feature`).
     fn feature(&self) -> f64;
     /// The size a foot found from a hint is judged on it by (`Surface::inverse_near`).
