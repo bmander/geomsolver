@@ -125,7 +125,7 @@ fn a_bar_under_a_screw_closes_into_its_helical_sweep() {
 /// **A box screwed inside a rod is a sealed tunnel of its volume** (brep-bench's
 /// `swept/box-screwed-inside-a-rod`): the box `2.5 ≤ x ≤ 3.5`, `|y| ≤ 1/2`, `2 ≤ z ≤ 3` screwed about z
 /// two turns rising 4 a turn, cut from the rod of radius 5 and length 20 on one arrangement, its level
-/// edges' sheets helicoids (`Surface::Blend`). Apart from the build: unrolled about the axis the screw
+/// edges' sheets helicoids (`blend::Blend`). Apart from the build: unrolled about the axis the screw
 /// moves each radius's section — one or two intervals of the angle by `[2, 3]` of height — along
 /// `(1, a)`, `a = 4/2π`, through `4π`; on each line of the invariant `w = h − aψ` the pieces' intervals
 /// swept overlap, covering their span and `4π` more, so the tunnel is `∫ ρ ∫ (span + 4π) dw dρ`, by

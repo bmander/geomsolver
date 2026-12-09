@@ -110,7 +110,7 @@ fn a_bend_is_pappus() {
 
 /// **A twisted prism is A·L at any twist** (Cavalieri): every section is the 20 mm square, so the
 /// duct turned a quarter and the auger turned three and a half turns — which no pairing of two
-/// faces can say — are both 20² · 40 = 16000 mm³, their walls twisted sheets (`Surface::Family`).
+/// faces can say — are both 20² · 40 = 16000 mm³, their walls twisted sheets (`family::Sheet`).
 #[test]
 fn a_twisted_prism_is_cavalieri_at_any_twist() {
     let e = family(TWISTED);
@@ -375,7 +375,7 @@ fn a_station_reads_the_geometry_it_was_given() {
 /// **The fast path is what the numbers say** (#243 L2): a wall lies on a plane, a cylinder, a cone
 /// or a torus where its edge's numbers keep to one — never by what wrote them — on the surface its
 /// first rim sweeps where the section is carried rigidly (L6), and on the sheet the station sweeps
-/// (`Surface::Family`) everywhere else.  The reducer and the pyramid are all planes; the elbow's
+/// (`family::Sheet`) everywhere else.  The reducer and the pyramid are all planes; the elbow's
 /// flat walls are planes and its curved ones cylinders about the bend; the disc shrinking is a
 /// cone; the twisted duct, screwed rigidly along its guide, is blends; the square running to a
 /// circle keeps sheets.  Each lowered wall was held to its sheet (its points, and its area) before
@@ -441,7 +441,7 @@ fn the_evaluated_family_is_its_exact_brep() {
 }
 
 /// **A family's walls under an affine map** (`Brep::mapped`): a shear wraps the square-to-circle
-/// transition's walls (`Surface::Family`) and the twisted duct's screwed sheets (`Surface::Blend`)
+/// transition's walls (`family::Sheet`) and the twisted duct's screwed sheets (`blend::Blend`)
 /// as their images; each body stays a valid boundary of `|det M|` times its volume, mapped back it is
 /// itself again, and its STEP file — each wall the image of its fitted net — reads back face for face.
 #[test]

@@ -592,7 +592,7 @@ holds tolerances to a bar itself.
 `face_family::a_scaled_prism_is_a_frustum_and_a_pyramid_its_limit`,
 `face_family::a_square_lofts_to_a_circle`.
 
-**A face family's walls** (#243 L2, `brep::family`): `Surface::Family` over a `Sheet` — an edge's
+**A face family's walls** (#243 L2, `brep::family`): `family::Sheet`, a `Surface::Defined` — an edge's
 kind (`Run`: line, round, spline), the pieces of the interval with six nodes each (`Stations`, the
 Vandermonde inverses kept), and the edge's numbers at every node — `S(u, s)` the edge's own form in
 `u` (never differenced) of numbers that are, between nodes, the degree-five polynomial through them;
@@ -639,7 +639,7 @@ the station turned farthest, its centre off the one nearest a half turn, each tu
 last, every point then held to the motion within `AGREE` of the size and the turn running one way —
 the solid is built **exact throughout**: each rail the corner's path (`blend::Iso` of the swept
 wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
-first rim sweeps (`swept`: `Surface::Blend` of the rim with itself under the `Carry`), each held as
+first rim sweeps (`swept`: `blend::Blend` of the rim with itself under the `Carry`), each held as
 above against the solid on its sheets (`general`, edge for edge); where any wall will not lower, the
 general solid is kept, lowered wall by wall.  The sheet is exact only at its nodes (between them
 within its piece check), so the rails must be the motion's too: on the sheet's rails a lowered

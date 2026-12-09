@@ -1577,7 +1577,7 @@ each case to its closed forms to 1e-9 and meshed closed at the bench's sag.
 **Gate:** `drafted_rounds::a_plane_square_to_the_pull_cuts_a_draft_in_its_section`.
 
 **A plane square to a draft's pull cuts it in its section** (#1097; `parallel::Draft::cut`, in
-`ssi::intersect`): a drafted curve's side (`Surface::Blend` read as a draft,
+`ssi::intersect`): a drafted curve's side (`blend::Blend` read as a draft,
 [geometry.md](geometry.md)) meets a plane square to its pull in the curve's parallel at that
 ordinate — `parallel::Parallel`, exact, one curve closing wherever the drafted curve does, an end's own
 section where the plane holds that end within the tolerance — and no trace: a pad's foot on the

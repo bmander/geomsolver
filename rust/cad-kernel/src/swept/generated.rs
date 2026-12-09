@@ -111,7 +111,7 @@ pub(crate) struct Thread { centre: V,axis: V,rise: f64,generators: Vec<Generator
 
 impl Thread {
     /// **The thread `tool` is, read from its B-rep**: every face either a screw's sheet of one
-    /// generator (`Surface::Blend` under `Carry::Screw`), all on one line at one rise, or a plane
+    /// generator (`blend::Blend` under `Carry::Screw`), all on one line at one rise, or a plane
     /// square to that line (an end); the generators joined end to end into one closed loop, the
     /// thread's section. None for any other tool.
     pub(crate) fn read(tool: &Brep) -> Option<Thread> {

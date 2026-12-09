@@ -964,7 +964,7 @@ cubic's rate; read along the piece's polyline by its own chord length, whose spe
 vertex, it closed at a line's, doubled its spans to four thousand, and every inverse on the sheet
 read them all (750 µs an inverse on the leaning torus's sheets, 28 µs now). It is carried exactly (`contacts::carried`):
 placed at the roll's start and carried to its end as one face of a blend between the curve and its
-image (`Surface::Blend`, `Carry::Line` under a slide, `Carry::Screw` under a turn or a screw), its
+image (`blend::Blend`, `Carry::Line` under a slide, `Carry::Screw` under a turn or a screw), its
 rails the paths of its ends (`blend::Iso`), a closed piece's one rail its seam; the carry is held to
 the path's own pose at the roll's end. `contacts::candidates` gives each face's pieces carried and
 the tool at the roll's two ends; a face read whole is refused by name (`Curved`) before any face is

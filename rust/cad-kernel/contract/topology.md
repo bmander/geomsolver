@@ -403,7 +403,7 @@ a node on a fitted sheet's curved edge.
 **Gate:** `swept_loci::the_tight_ball_holds_at_the_kernels_tolerance`.
 
 **A swept sheet's face across its fold is read by columns** (`props`'s `by_columns`, #880 T1b):
-where a carried section's sheet (`Surface::Blend`) folds at a face — its area factor
+where a carried section's sheet (`blend::Blend`) folds at a face — its area factor
 (`Surface::area_factor`, `|S_u × S_v|` over `|S_u| |S_v|`) below a millionth at a point of a use the
 face's box is read from, no point inverted but those, the fold point's path — a point beside the
 fold stands in the parameters at the square root of its distance in space, and a use inverted onto

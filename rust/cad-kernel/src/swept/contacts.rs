@@ -1018,7 +1018,7 @@ fn between(path: &crate::trajectory::Trajectory,t0: f64,t1: f64) -> Result<crate
 
 /// **The sheet `curve` sweeps carried by the constant twist `path` over `roll`** (#880 Q1b S3): the
 /// curve, on the tool at its own placement, placed at the roll's start and carried exactly to its end
-/// — one face of a blend (`Surface::Blend`) between the curve and its image, its rails the paths of the
+/// — one face of a blend (`blend::Blend`) between the curve and its image, its rails the paths of the
 /// curve's ends (`blend::Iso`), a closed curve's one rail its seam. The carry is held to the path's own
 /// pose at the roll's end.
 pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::trajectory::Trajectory,roll: [f64;2],on: Option<Surface>,tol: f64)

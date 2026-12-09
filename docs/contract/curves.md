@@ -671,7 +671,7 @@ curve has its Jacobian in the profile's columns against central differences; and
   `std.stations.Frenet(g, s:)` is the word over it (`solids.md`); `tests/traced.rs` holds the
   contact to finite differences, `tests/space_paths.rs` to the helix's closed form.
   **Two design constraints it is built to** (#326): a traced surface is held to and read, not a
-  face of a solid — exporting one is making it a wall of #243 L2's `Surface::Family` (whose
+  face of a solid — exporting one is making it a wall of #243 L2's `family::Sheet` (whose
   `d1`/`newton` it would answer through `traced::read` and `traced::nearest`), not a second
   surface type; and the variable table puts the running formals first and reads the body along
   any direction of them, so a body that reads a rate along one (#339 D2, D4: the drawn instance an

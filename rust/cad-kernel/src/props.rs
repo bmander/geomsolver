@@ -111,7 +111,7 @@ fn gauss2(a: f64,b: f64,mut f: impl FnMut(f64) -> f64) -> f64 {
 }
 
 /// **A swept sheet's face across its fold, read by columns** (#880 T1b): where a carried section's
-/// sheet folds at the face (`Surface::Blend`, its area factor below `ON_FOLD` at a point of a use
+/// sheet folds at the face (`blend::Blend`, its area factor below `ON_FOLD` at a point of a use
 /// its box was read from — the fold point's path, where the sheet's two rates run together; a
 /// sheet whose rates merely lean together, below `NEAR_FOLD` across its box without folding, a
 /// spline bar screwed four turns, took the columns at every reading the trim made of it, eight

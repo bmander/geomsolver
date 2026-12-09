@@ -105,7 +105,7 @@ fn replayed_alike(trimming: &cad_kernel::swept::dump::Trimming,name: &str) -> St
     direct
 }
 
-/// **The general road's candidates are written whole** (#942 F5): its walls (`Surface::Family`),
+/// **The general road's candidates are written whole** (#942 F5): its walls (`family::Sheet`),
 /// the rails and rims along them, and the meetings it gives — each written, read back and written
 /// again to the same text, so a trim of them is run again bit for bit apart from the road.
 #[test]
