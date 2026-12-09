@@ -649,7 +649,6 @@ impl CurveDefinition for Rail {
         let [a,z] = self.sheet.span();
         (0..=64).map(|j| norm(self.sheet.d1([self.u,a+(z-a)*j as f64/64.]).2)).fold(0.,f64::max)
     }
-    fn size(&self) -> f64 { 0. }
     fn inverse(&self,p: V) -> f64 { self.sheet.rail_inverse(self.u,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rail::curve(Arc::new(self.sheet.moved(m)),self.u) }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
@@ -672,7 +671,6 @@ impl CurveDefinition for Rim {
     // within its edge's box at the station
     fn bounds(&self,t: [f64;2]) -> Box3 { self.sheet.rim_bounds(self.s,t) }
     fn speed(&self) -> f64 { (0..=64).map(|j| norm(self.sheet.rim(j as f64/64.,self.s).1)).fold(0.,f64::max) }
-    fn size(&self) -> f64 { 0. }
     fn inverse(&self,p: V) -> f64 { self.sheet.rim_inverse(self.s,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rim::curve(Arc::new(self.sheet.moved(m)),self.s) }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {

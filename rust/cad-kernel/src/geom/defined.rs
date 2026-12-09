@@ -73,8 +73,9 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     fn bounds(&self,t: [f64;2]) -> Box3;
     /// A bound on its length per unit of parameter over its span.
     fn speed(&self) -> f64;
-    /// Its size: the diagonal of its box over its span, what a foot refined on it is near by.
-    fn size(&self) -> f64 { self.domain().map_or(0.,|d| super::diagonal(self.bounds(d))) }
+    /// Its size, what a foot refined on it (`refined`) is near by; none by default, as no foot is
+    /// refined.
+    fn size(&self) -> f64 { 0. }
     /// The parameter of its point nearest `p`.
     fn inverse(&self,p: V) -> f64;
     /// The parameter of its point nearest `p`, refined from `t`, where it refines a foot from a

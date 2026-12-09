@@ -844,7 +844,6 @@ impl CurveDefinition for Iso {
         }
     }
     fn speed(&self) -> f64 { (0..=64).map(|j| norm(self.blend.d1([self.u,j as f64/64.]).2)).fold(0.,f64::max) }
-    fn size(&self) -> f64 { 0. }
     // the nearest of samples along the rail and of the turns facing `p`, as the patch's `searched`
     // seeds each `u`, then Newton (#886)
     fn inverse(&self,p: V) -> f64 { newton(&|t| self.d2(t),p,self.blend.nearest_v(self.u,p,32).1,Some([0.,1.])) }
@@ -888,7 +887,6 @@ impl CurveDefinition for SheetCut {
     }
     // read over the sheet, where the curve stands on its patch (off it, it runs to infinity)
     fn speed(&self) -> f64 { SheetCut::speed(self) }
-    fn size(&self) -> f64 { 0. }
     // from the sheet's own `v` at the point
     fn inverse(&self,p: V) -> f64 { newton(&|t| CurveDefinition::d2(self,t),p,self.v_of(p),None) }
     fn moved(&self,m: &Rigid) -> Curve { SheetCut::moved(self,m).curve() }
