@@ -4,7 +4,7 @@
 //! a ball, an L-block's step, a notch whose side was two faces — each the solid it was cut or added
 //! from, its faces the plain ones it had, valid; and a face nothing closes over refused, saying so.
 use cad_kernel::boolean::{combined, Op};
-use cad_kernel::build::{block, kept, prism, sphere, Profile, ProfileEdge};
+use cad_kernel::build::{block, cone, kept, prism, sphere, Profile, ProfileEdge};
 use cad_kernel::defeature::deleted;
 use cad_kernel::fillet::roll;
 use cad_kernel::geom::{tolerance, Surface, V};
@@ -43,6 +43,22 @@ fn bossed() -> Brep { combined(&rod([0.; 3], 8., [-4., 0.]), &rod([0.; 3], 3., [
 /// The block from the origin to (20, 10, 10) less the upright cylinder of radius `r` through `c`.
 fn cut_block(c: [f64; 2], r: f64) -> Brep {
     combined(&block([0.; 3], [20., 10., 10.]).unwrap(), &rod([c[0], c[1], 0.], r, [-1., 11.]), Op::Cut, 0.).unwrap()
+}
+
+/// A whole cone's foot rounded, the round deleted (brep-bench's `edit/flat-cone-foot-round-deleted`):
+/// the cone again, its base run on outward and its side down to meet in the rim. The side's face
+/// ends in the apex, so its sheet runs to the apex and closes there in a degenerate edge, as a
+/// ball's does at a pole: its parallel there has no radius, a hair over nothing (a flat cone,
+/// whose pieces then ended nowhere) or under it (a tall one, refused as a parallel of no radius).
+#[test]
+fn a_cones_foot_round_closes_to_its_apex() {
+    for (r, h) in [(6.5, 3.5), (6.5, 8.), (4., 3.5)] {
+        let b = rounded(&cone([0.; 3], [0., 0., 1.], r, 0., h).unwrap(), [r, 0., 0.], 0.15);
+        let round: Vec<usize> = (0..b.faces().len()).filter(|&f| matches!(b.faces()[f].surface, Surface::Torus(..))).collect();
+        assert_eq!(round.len(), 1);
+        let out = deletes_to(&b, &round, PI * r * r * h / 3., PI * r * (r + (r * r + h * h).sqrt()), 2);
+        assert!(out.faces().iter().any(|f| matches!(f.surface, Surface::Cone(..))));
+    }
 }
 
 /// A block's convex edge rounded, the round deleted: the box again, its six planes, the top run on

@@ -44,6 +44,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   turns it off by. Every meeting is what it was. Breaking: `ssi::Recognised` names every row (its
   four names kept), its discriminants indices rather than bits.
 
+- **A face deleted beside a cone that ends in its apex is closed** (brep-bench's
+  `edit/flat-cone-foot-round-deleted`). `defeature::deleted` runs the cone's side on to its apex
+  where the face reaches it, and its sheet closes there in a degenerate edge, as a ball's does at a
+  pole: the parallel at the apex has no radius, and was laid a hair over nothing (a flat cone's
+  foot round deleted, refused as "a cone's pieces end nowhere") or under it (a tall cone's, refused
+  as "a cone's parallel … has no radius"). A drafted face's neighbours run on by the same sheets.
+
 ## [0.35.0] - 2026-12-08
 
 - **A helicon face gear is hobbed whole by its worm** (#1109; brep-bench's
