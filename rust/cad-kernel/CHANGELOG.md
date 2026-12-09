@@ -44,6 +44,31 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   turns it off by. Every meeting is what it was. Breaking: `ssi::Recognised` names every row (its
   four names kept), its discriminants indices rather than bits.
 
+## [0.35.0] - 2026-12-08
+
+- **A helicon face gear is hobbed whole by its worm** (#1109; brep-bench's
+  `swept/helicon-face-gear-hobbed-by-its-worm`): where the chart over the screw's turn cannot be
+  read — a face of the thread touching at no instant of the window, or a line of it sliding along
+  itself at every instant — the rack's road charts the same sheets by **the station**, how far along
+  the thread's axis the contact stands, at which `n · V` is a wave in the screw's turn whose two
+  roots are closed forms (`swept::generated`'s stations). 333 faces, the volume cadrs's within 1e-6.
+  Along the way:
+  - **a face's box holds every point of it** (`query::face_box`, widened to `Brep::face_bounds`, its
+    edges' bounds grown by their tolerances and its surface's over the parameters its loops reach):
+    a thread's flank screwed 18 turns was boxed short of its sides, so a ray missed it and a point
+    inside read out;
+  - **a pattern keeps a side edge two faces meet across** where they are no pieces of one surface the
+    turn keeps (`pattern`'s `split`): the pattern refused a side a tooth space curved across.
+
+- **A spheroid hollowed is read on its cavity's surface beside its poles, and meshes closed**
+  (brep-bench's `shell/prolate-spheroid-hollowed` and `shell/oblate-spheroid-hollowed`). An offset
+  of a net reads the net's rates about the point where a rate is small beside the point's distance
+  from the origin (`Net::d2_about`, crate-private): beside a pole `S_u` was a cancellation of the
+  pole's coordinates, and the prolate's cavity stood half a millimetre off its surface 1e-12 in its
+  parameters from the pole, a micrometre off at 1e-10. The mesher takes a corner one of whose
+  rates is under a billionth of the other for a pole's, whose normal it does not refine toward: the
+  cavities' meshes folded at their poles, 24 and 28 sides unmatched at the bench's sag.
+
 - **An arrangement's tolerance is one value passed in, and every reach of it is named** (#1082).
   Added `Tol` (`tolerant::Tol`: `Tol::new`, `Tol::of_size`, `length`, `max`) and its reaches as methods —
   `on_curve`, `flat`, `on_meeting`, `both`, `pad`, `clear`, `near`, `landed`, `checked`, `fit`,

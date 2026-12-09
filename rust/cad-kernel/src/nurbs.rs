@@ -1054,9 +1054,20 @@ impl Net {
     /// `d2` read past the domain on the sheet's **continuation**: each end span's polynomial (its
     /// rational function, weighted) carried on beyond the knot it ends at, smooth across the
     /// domain's edge, where `d2` holds the point at the edge.
-    pub fn d2_continued(&self,u: f64,v: f64) -> [V;6] {
+    pub fn d2_continued(&self,u: f64,v: f64) -> [V;6] { self.d2_of(u,v,None) }
+    /// **`d2_continued` read about `o`**: each pole taken less `o` as it is summed, the point given
+    /// back plus `o`. Beside a row of poles collapsed to one point (a ball's pole), `S_u` is the
+    /// difference of sums of that point's coordinates, of a size the rows' distance from the
+    /// origin, and cancels to the size of the row's distance from the parameter (`ε`): read about
+    /// the point itself, the collapsed row adds nothing and every rate is held to rounding of its
+    /// own size, where read about the origin `S_u` is off by rounding of the point's (`1e-15` of
+    /// `6`, the whole of `S_u` at `ε = 1e-15`), and a normal built on it is any direction.
+    pub(crate) fn d2_about(&self,u: f64,v: f64,o: V) -> [V;6] { self.d2_of(u,v,Some(o)) }
+    #[inline(always)]
+    fn d2_of(&self,u: f64,v: f64,o: Option<V>) -> [V;6] {
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
-        with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
+        let rel = |q: V| match o { Some(o) => [q[0]-o[0],q[1]-o[1],q[2]-o[2]],None => q };
+        let mut d = with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
         with_basis(self.dv,&self.vknots,nv,v,2,|sv,bv| {
             // (u order, v order) of each output
             const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
@@ -1065,7 +1076,7 @@ impl Net {
                 for i in 0..=self.du {
                     let (row,wrow) = (&self.poles[su-self.du+i],&w[su-self.du+i]);
                     for j in 0..=self.dv {
-                        let (q,wq) = (row[sv-self.dv+j],wrow[sv-self.dv+j]);
+                        let (q,wq) = (rel(row[sv-self.dv+j]),wrow[sv-self.dv+j]);
                         for (k,&(x,y)) in ORDERS.iter().enumerate() {
                             let n = bu[x][i]*bv[y][j]*wq;
                             for c in 0..3 { a[k][c] += n*q[c]; }
@@ -1087,7 +1098,7 @@ impl Net {
             for i in 0..=self.du {
                 let row = &self.poles[su-self.du+i];
                 for j in 0..=self.dv {
-                    let q = row[sv-self.dv+j];
+                    let q = rel(row[sv-self.dv+j]);
                     for (k,&(a,b)) in ORDERS.iter().enumerate() {
                         let n = bu[a][i]*bv[b][j];
                         for c in 0..3 { out[k][c] += n*q[c]; }
@@ -1095,7 +1106,9 @@ impl Net {
                 }
             }
             out
-        }))
+        }));
+        if let Some(o) = o { for c in 0..3 { d[0][c] += o[c]; } }
+        d
     }
     /// **Two sheets one after another along `u`, as one** (#645's sheets, brep-bench's
     /// `fillet/nurbs-cylinder-rim`): `self` and `next`, clamped, of one degree each way and one knot

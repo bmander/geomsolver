@@ -14,7 +14,7 @@ use cad_kernel::query::{Located,Place};
 use cad_kernel::topo::Brep;
 use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
-use crate::brep::{block,mesh_volume,poly,total_area};
+use crate::brep::{block,mesh_volume,open_sides,poly,total_area};
 use cad_kernel::util::space::{cross,sub};
 
 fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.),"{what}: {a} against {b} ({:e})",(a-b)/b); }
@@ -324,6 +324,50 @@ fn an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset() {
     let (gv,ga) = steiner((v,s,m),d);
     close("the hollow cube shrunk",volume(&k),18f64.powi(3)-gv);
     close("its area",total_area(&k),6.*324.+ga);
+}
+
+/// **A spheroid's cavity is read on its surface beside its poles, and meshes closed**
+/// (brep-bench's `shell/prolate-spheroid-hollowed` and `shell/oblate-spheroid-hollowed`): the
+/// cavity's offset of the stretched ball's net, read from 1e-14 to 1e-3 of its parameters from
+/// either pole, stands `d` along the spheroid's own normal from the net's point, to rounding — read
+/// about the origin, the net's `S_u` there was a cancellation of the pole's coordinates, and the
+/// prolate's cavity stood half a millimetre off its surface at 1e-12 and a micrometre off at
+/// 1e-10 — and each hollowed spheroid meshed at the bench runner's sag (a ten-thousandth of its
+/// size, or 1/200 of its thickness) is closed, every side of it used once each way: the cavities'
+/// meshes folded at their poles, where the mesher refined toward a corner whose normal was a pole's
+/// rounding.
+#[test]
+fn a_spheroids_cavity_is_read_on_its_surface_beside_its_poles_and_meshes_closed() {
+    use cad_kernel::build::ellipsoid;
+    use cad_kernel::geom::Surface;
+    for (name,[a,c]) in [("prolate",[3.,6.]),("oblate",[6.,3.])] {
+        let body = ellipsoid([0.;3],[0.,0.,1.],[1.,0.,0.],[a,a,c]).unwrap();
+        let h = shelled(&body,&[],1.,Side::In,Join::Round).unwrap();
+        let (cavity,net,d) = h.faces().iter().find_map(|f| match &f.surface {
+            Surface::Offset(_,n,d) => Some((&f.surface,n.clone(),*d)),
+            _ => None,
+        }).unwrap_or_else(|| panic!("the {name} spheroid's cavity is no offset"));
+        // its poles, the ends of `v`, each a collapsed row of the net
+        let [[u0,u1],[v0,v1]] = net.domain();
+        for (end,into) in [(v0,1.),(v1,-1.)] {
+            for e in [1e-14,1e-12,1e-10,1e-8,1e-6,1e-3] {
+                for k in 0..7 {
+                    let uv = [u0+(u1-u0)*(k as f64+0.3)/7.,end+into*e*(v1-v0)];
+                    let s = net.d2_continued(uv[0],uv[1])[0];
+                    let g = [s[0]/(a*a),s[1]/(a*a),s[2]/(c*c)];
+                    let l = (g[0]*g[0]+g[1]*g[1]+g[2]*g[2]).sqrt();
+                    let o = cavity.point(uv);
+                    let off = |sign: f64| (0..3).map(|i| (o[i]-s[i]-sign*d*g[i]/l).powi(2)).sum::<f64>().sqrt();
+                    let miss = off(1.).min(off(-1.));
+                    assert!(miss <= 1e-11,"the {name} spheroid's cavity {e:e} from its pole at u {}: {miss:e} off",uv[0]);
+                }
+            }
+        }
+        let (v,area) = (volume(&h),total_area(&h));
+        let m = cad_kernel::mesh::mesh(&h,(1e-4*h.size()).min(5e-3*v/area),0.1).unwrap();
+        let open = open_sides(&m);
+        assert_eq!(open,0,"the {name} spheroid hollowed: {open} sides of its mesh not used once each way");
+    }
 }
 
 /// A ball cut by a plane leaning off its axis: the circle the plane cuts is no parallel of the

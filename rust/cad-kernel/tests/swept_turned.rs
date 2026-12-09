@@ -1,7 +1,7 @@
 //! **A round face about an axis leaning to a turn's** (#780 C3, `brep::turned`,
 //! `brep::swept::closed`): its contact on each ring is `A cos u + B sin u = C`, a curve along the
 //! face, and turned about the turn's axis it sweeps a surface of revolution whose meridian is read
-//! exactly (`geom::Curve::Turned`) — its jets one formula read in floats and in outward-rounded
+//! exactly (`turned::Turned`) — its jets one formula read in floats and in outward-rounded
 //! intervals. Held here: the contact is where the face's normal is square to the turn's velocity,
 //! its jets agree with differences and its intervals hold its samples; a line meets the turned
 //! surface where sampling finds it (`query::line_turned`, certified); and the closed class builds

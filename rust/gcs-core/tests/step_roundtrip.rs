@@ -1255,7 +1255,7 @@ fn a_lofts_file_states_what_its_fits_hold() { known("solid_elbow.sv","body") }
 #[test]
 fn a_files_uncertainty_covers_the_solids_own() { known("solid_sweeps/creased.sv","block") }
 
-/// **A slid torus's contour reads back** (`Curve::Slid` edges and the extrusion of the contour,
+/// **A slid torus's contour reads back** (`slid::Slid` edges and the extrusion of the contour,
 /// both fitted within `step::FIT`): the writer's paths `edge: slid` and `surface: extrusion of a
 /// slid (fitted)`, which the sample leaves here for its time.
 #[test]
