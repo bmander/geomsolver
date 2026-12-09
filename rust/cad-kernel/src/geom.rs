@@ -395,10 +395,16 @@ pub struct Blend {
 }
 
 /// **What is read once of a swept section's patch and kept in it** (`util::kept`, #1082): its reach
-/// (`Blend::reach`, the size a foot is judged by), and a fitted section's points, eight a span over
-/// `ta` (`carried_samples`).
+/// (`Blend::reach`, the size a foot is judged by), a fitted section's points, eight a span over
+/// `ta` (`carried_samples`), and the cold search's grid (`Blend::grid`).
 #[derive(Clone,Debug,Default,PartialEq)]
-struct BlendKept { reach: crate::util::kept::Kept<f64>,samples: crate::util::kept::Kept<Vec<(f64,V)>> }
+struct BlendKept {
+    reach: crate::util::kept::Kept<f64>,samples: crate::util::kept::Kept<Vec<(f64,V)>>,
+    grid: crate::util::kept::Kept<(Vec<(V,V)>,Vec<V>)>,
+}
+
+/// The divisions of each way of the grid a cold search starts from (`Blend::searched`).
+const GRID: usize = 16;
 
 /// A level circle screwed (`Blend::level_circle`): the screw's centre, unit axis, turn and rise over
 /// the patch's `v`, and the circle — its frame, square to the axis, and its radius.
@@ -933,31 +939,64 @@ impl Blend {
     }
     /// `inverse` from the nearest of the grid and the turned points.
     fn searched(&self,p: V) -> Uv {
-        const N: usize = 16;
-        let (_,uv) = (0..=N).map(|i| { let u = i as f64/N as f64; let (d,v) = self.nearest_v(u,p,N); (d,[u,v]) })
-            .fold((f64::INFINITY,[0.;2]),|best,x| if x.0 < best.0 { x } else { best });
+        const N: usize = GRID;
+        let (ends,points) = self.grid();
+        let (_,uv) = (0..=N).map(|i| {
+            let u = i as f64/N as f64;
+            let (d,v) = self.nearest_among(&points[i*(N+1)..(i+1)*(N+1)],ends[i],p,N);
+            (d,[u,v])
+        }).fold((f64::INFINITY,[0.;2]),|best,x| if x.0 < best.0 { x } else { best });
         self.newton(p,uv)
+    }
+    /// **The grid a cold search starts from, read once** (`searched`): the sections' points at each
+    /// of `GRID + 1` steps of `u`, and the patch's at each of as many steps of `v` there, row by row
+    /// — `nearest_v`'s samples, a function of the patch alone. Read again at every search, they
+    /// were most of a threaded nut's cut, whose points far off a coil's sheet each searched it.
+    fn grid(&self) -> &(Vec<(V,V)>,Vec<V>) {
+        self.kept.grid.get(|| {
+            let n = GRID;
+            let ends: Vec<(V,V)> = (0..=n).map(|i| { let ((a,_),(b,_)) = self.ends(i as f64/n as f64); (a,b) }).collect();
+            let points = ends.iter().flat_map(|&ab| (0..=n).map(move |j| self.point_between(ab,j as f64/n as f64))).collect();
+            (ends,points)
+        })
     }
     /// The seed along `v` for the point at `u` nearest `p`, and its distance: the nearest of `n + 1`
     /// samples along `v` and of the points where the screw turns it to face `p` (`turned_to`). A
     /// rail screwed many turns passes a pitch from `p` on each, and samples standing farther apart
     /// than that alone may seed the foot on another turn (#886).
     fn nearest_v(&self,u: f64,p: V,n: usize) -> (f64,f64) {
+        // (the sections read at `u` once, and at each `v` the point alone: `d1`'s, to the bit, with
+        // none of its rates — a coil's search read each sample's rates, three turns, and both
+        // sections again)
+        let ((a,_),(b,_)) = self.ends(u);
+        let samples: Vec<V> = (0..=n).map(|j| self.point_between((a,b),j as f64/n as f64)).collect();
+        self.nearest_among(&samples,(a,b),p,n)
+    }
+    /// `nearest_v` from its `n + 1` samples along `v` read beforehand, `(a, b)` the sections' points.
+    fn nearest_among(&self,samples: &[V],(a,b): (V,V),p: V,n: usize) -> (f64,f64) {
         let mut best = (f64::INFINITY,0.);
-        for v in (0..=n).map(|j| j as f64/n as f64).chain(self.turned_to(u,p)) {
-            let d = crate::util::space::distance(self.d1([u,v]).0,p);
+        let turned = self.turned_to((a,b),p);
+        for (j,&q) in samples.iter().enumerate() {
+            let d = crate::util::space::distance(q,p);
+            if d < best.0 { best = (d,j as f64/n as f64); }
+        }
+        for v in turned {
+            let d = crate::util::space::distance(self.point_between((a,b),v),p);
             if d < best.0 { best = (d,v); }
         }
         best
     }
-    /// Where along `v` a screw turns the section's point at `u` to face `p` about its axis: every
-    /// such `v` in `[0, 1]` (one a turn), none for a step along a line or a point on the axis.
-    fn turned_to(&self,u: f64,p: V) -> Vec<f64> {
+    /// The patch's point at `v` between the sections' points `(a, b)` at one `u`: `d1`'s `S`.
+    fn point_between(&self,(a,b): (V,V),v: f64) -> V { self.carry.at(add(scale(a,1.-v),scale(b,v)),v) }
+    /// Where along `v` a screw turns the section's point at one `u` to face `p` about its axis, the
+    /// sections' points there `(a, b)`: every such `v` in `[0, 1]` (one a turn), none for a step
+    /// along a line or a point on the axis.
+    fn turned_to(&self,(a,b): (V,V),p: V) -> Vec<f64> {
         let Carry::Screw {center,axis,angle,..} = self.carry else { return Vec::new() };
         if !(angle.abs() > 0.) { return Vec::new() }
         // the angle about the axis read off the start's point (a seed only: where the section's
         // image differs from it, the turn of the point between them is near the screw's)
-        let x = self.d1([u,0.]).0;
+        let x = self.point_between((a,b),0.);
         let radial = |q: V| { let d = sub(q,center); sub(d,scale(axis,dot(d,axis))) };
         let (rx,rp) = (radial(x),radial(p));
         if !(norm(rx) > 0. && norm(rp) > 0.) { return Vec::new() }
@@ -2559,6 +2598,8 @@ pub struct Traced {
     carried: Option<Arc<Vec<f64>>>,read: std::sync::OnceLock<Arc<super::traced::Read>>,
     /// Its points' feet on its sheets, read once (`Traced::feet`).
     feet: Feet,
+    /// Each chord's sag at its middle, read once where asked (`Traced::sag`).
+    sags: std::sync::OnceLock<Vec<std::sync::OnceLock<f64>>>,
 }
 
 /// **A traced curve's points' feet on its B-spline sheets** (`Traced::feet`), read once and kept
@@ -2582,19 +2623,27 @@ impl std::fmt::Debug for Traced {
 impl Traced {
     /// The meeting of `a` and `b` through `pts`, closed where `closed` (its last point its first).
     pub fn new(a: Surface,b: Surface,pts: Vec<V>,closed: bool) -> Traced {
-        Traced {a,b,pts,closed,carried:None,read:std::sync::OnceLock::new(),feet:Feet::default()}
+        Traced {a,b,pts,closed,carried:None,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
     }
     /// **The trace `from` carried onto `a` and `b`, its points to `pts`** (moved, reflected or
     /// mapped point for point): its parameter at each point `from`'s, so what was placed on `from`
     /// by its parameter is where it was on this (`traced::read`).
     pub(crate) fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
         let at = (pts.len() == from.pts.len() && pts.len() >= 2).then(|| Arc::new(from.read().at.clone()));
-        Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default()}
+        Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
     }
     /// The parameters at its points a trace was carried with (`Traced::carried`), none where it laid
     /// its own.
     pub(crate) fn carried_at(&self) -> Option<&[f64]> { self.carried.as_deref().map(Vec::as_slice) }
     fn segments(&self) -> usize { self.pts.len()-1 }
+    /// **How far the curve stands off its chord `i` at the chord's middle**, read once and kept.
+    fn sag(&self,i: usize) -> f64 {
+        let sags = self.sags.get_or_init(|| (0..self.segments()).map(|_| std::sync::OnceLock::new()).collect());
+        *sags[i].get_or_init(|| {
+            let (a,b) = (self.pts[i],self.pts[i+1]);
+            crate::util::space::distance(self.at(self.parameter_at_index(i as f64+0.5)),crate::util::space::lerp(a,b,0.5))
+        })
+    }
     /// **The curve's parameter at its point `i`**: the length run along it to there, scaled so its
     /// `m` stretches run over `[0, m]` (#1034, `traced::read`).
     pub fn parameter_of(&self,i: usize) -> f64 { self.read().at[i] }
@@ -3167,7 +3216,7 @@ impl Curve {
                     let (a,b) = (c.pts[i],c.pts[i+1]);
                     include(&mut out,a);
                     include(&mut out,b);
-                    sag = sag.max(crate::util::space::distance(c.at(c.parameter_at_index(i as f64+0.5)),crate::util::space::lerp(a,b,0.5)));
+                    sag = sag.max(c.sag(i));
                 }
                 (out.0.map(|x| x-2.*sag),out.1.map(|x| x+2.*sag))
             }

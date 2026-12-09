@@ -1513,7 +1513,12 @@ fn double_points(piece: &Piece,surface: &Surface,carry: &crate::trajectory::Scre
     // the seeds: two chords crossing in the image with a fold between them — along the piece, or for
     // a closed piece round either way (a double point whose two points straddle where the piece is
     // read from, the ring at 70°, its double points at y = ±0.63 and one of them so)
-    let between = |i: usize,j: usize| folds.iter().any(|&f| f > i && f <= j) || piece.closed && folds.iter().any(|&f| f <= i || f > j);
+    // (the folds are in order along the piece: a fold in `(i, j]` is the first past `i`, and one
+    // outside it the first or the last — read so, not fold by fold for each of the pairs of chords)
+    let between = |i: usize,j: usize| {
+        let k = folds.partition_point(|&f| f <= i);
+        k < folds.len() && folds[k] <= j || piece.closed && (folds[0] <= i || folds[folds.len()-1] > j)
+    };
     let lerp = |a: Uv,b: Uv,w: f64| [a[0]+(b[0]-a[0])*w,a[1]+(b[1]-a[1])*w];
     // where along the piece a point falls: the chord nearest it
     let nearest = |p: V| (0..pts.len()-1).min_by(|&x,&y| {

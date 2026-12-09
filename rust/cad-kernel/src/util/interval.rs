@@ -62,6 +62,13 @@ impl Interval {
         };
         Self::outward(lo,hi)
     }
+    /// The product by the float `k`: `mul` by the interval `[k, k]`, its ends chosen by `k`'s
+    /// sign alone.
+    pub fn scaled(self,k: f64) -> Result<Self,Error> {
+        if !k.is_finite() { return Err(Error::InvalidBounds) }
+        let (lo,hi) = if k >= 0. { (self.lo*k,self.hi*k) } else { (self.hi*k,self.lo*k) };
+        Self::outward(lo,hi)
+    }
     /// The quotient by an interval clear of nought, its ends chosen by the signs as `mul`'s are.
     pub fn div(self,b: Self) -> Result<Self,Error> {
         if b.contains(0.) { return Err(Error::DivisionByZero); }
@@ -200,6 +207,8 @@ pub trait Num: Copy+Add<Output=Self>+Sub<Output=Self>+Mul<Output=Self>+Div<Outpu
     fn real(self) -> Option<f64>;
     /// It as an interval (a float the interval holding it alone).
     fn iv(self) -> Iv;
+    /// Its product by the float `k`: `self * of(k)`, to the bit.
+    fn scaled(self,k: f64) -> Self { self*Self::of(k) }
     /// The number an interval stands for: the interval itself, or a float its middle (what a reading
     /// worked in intervals hands back to a float one).
     fn from_iv(x: Iv) -> Self;
@@ -255,7 +264,7 @@ impl Iv {
     /// Its square, nothing less than nought (a product of it by itself is not, straddling nought).
     pub(crate) fn square(self) -> Iv { Iv(self.0.and_then(|a| a.square().ok())) }
     /// Scaled by the float `k`, outward.
-    pub fn times(self,k: f64) -> Iv { self*Iv::point(k) }
+    pub fn times(self,k: f64) -> Iv { Iv(self.0.and_then(|a| a.scaled(k).ok())) }
     /// The hull of `x`, every float of it.
     pub(crate) fn of_all(x: impl IntoIterator<Item=f64>) -> Iv {
         let (lo,hi) = x.into_iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),v| (l.min(v),h.max(v)));
@@ -278,6 +287,7 @@ impl Num for Iv {
     fn real(self) -> Option<f64> { None }
     fn iv(self) -> Iv { self }
     fn from_iv(x: Iv) -> Iv { x }
+    fn scaled(self,k: f64) -> Iv { self.times(k) }
 }
 
 /// A number and its first two derivatives along one parameter.
@@ -290,13 +300,15 @@ impl<T: Num> Jet<T> {
     /// The parameter itself, at `t`.
     pub fn at(t: T) -> Jet<T> { Jet {v:t,d:T::of(1.),dd:T::of(0.)} }
     /// Scaled by the constant `k`.
-    pub fn times(self,k: f64) -> Jet<T> { let k = T::of(k); Jet {v:self.v*k,d:self.d*k,dd:self.dd*k} }
+    pub fn times(self,k: f64) -> Jet<T> { Jet {v:self.v.scaled(k),d:self.d.scaled(k),dd:self.dd.scaled(k)} }
     /// Its square root: `s' = x' / 2s`, `s'' = (x'' − 2 s'²) / 2s`.
     pub(crate) fn sqrt(self) -> Jet<T> {
+        // (twice a number is its scaling by two, to the bit: `of(2) * x`'s ends, and no product of
+        // intervals read by their signs)
         let s = self.v.sqrt();
-        let two = T::of(2.);
-        let d = self.d/(two*s);
-        Jet {v:s,d,dd:(self.dd-two*d*d)/(two*s)}
+        let twice = s.scaled(2.);
+        let d = self.d/twice;
+        Jet {v:s,d,dd:(self.dd-d.scaled(2.)*d)/twice}
     }
     /// Its sine and cosine: `sin' = cos x'`, `sin'' = cos x'' − sin x'²`; `cos' = −sin x'`,
     /// `cos'' = −sin x'' − cos x'²`.
@@ -313,7 +325,7 @@ impl<T: Num> Neg for Jet<T> { type Output = Jet<T>; fn neg(self) -> Jet<T> { Jet
 impl<T: Num> Mul for Jet<T> {
     type Output = Jet<T>;
     fn mul(self,b: Jet<T>) -> Jet<T> {
-        Jet {v:self.v*b.v,d:self.d*b.v+self.v*b.d,dd:self.dd*b.v+T::of(2.)*self.d*b.d+self.v*b.dd}
+        Jet {v:self.v*b.v,d:self.d*b.v+self.v*b.d,dd:self.dd*b.v+self.d.scaled(2.)*b.d+self.v*b.dd}
     }
 }
 impl<T: Num> Div for Jet<T> {
@@ -322,6 +334,6 @@ impl<T: Num> Div for Jet<T> {
     fn div(self,b: Jet<T>) -> Jet<T> {
         let v = self.v/b.v;
         let d = (self.d-v*b.d)/b.v;
-        Jet {v,d,dd:(self.dd-T::of(2.)*d*b.d-v*b.dd)/b.v}
+        Jet {v,d,dd:(self.dd-d.scaled(2.)*b.d-v*b.dd)/b.v}
     }
 }

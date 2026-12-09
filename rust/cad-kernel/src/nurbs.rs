@@ -523,6 +523,32 @@ pub(crate) fn blossom(knots: &[f64],poles: &[V],k: usize,deg: usize,t: [f64;2],j
     if deg < 4 { tabled::<4>(knots,poles,k,deg,t,j) } else if deg < SMALL { tabled::<SMALL>(knots,poles,k,deg,t,j) } else { tabled::<W>(knots,poles,k,deg,t,j) }
 }
 
+/// **`blossom` of every `j` below `out.len()`, into `out[j]`**: the points share their first steps,
+/// `deg − j` of them at `t0`, so those are taken once, as a triangle, and each point's steps at `t1`
+/// taken from its row of it — each the very steps `blossom` takes, to the bit, and a piece's
+/// Bézier points read in about half of their one-by-one work (a third, of a high degree).
+pub(crate) fn blossoms(knots: &[f64],poles: &[V],k: usize,deg: usize,t: [f64;2],out: &mut [V]) {
+    fn tabled<const M: usize>(knots: &[f64],poles: &[V],k: usize,deg: usize,[t0,t1]: [f64;2],out: &mut [V]) {
+        // (de Boor's step `r` at `arg`, in place, as `blossom` takes it)
+        let step = |q: &mut [V;M],r: usize,arg: f64| for m in (r..=deg).rev() {
+            let i = k-deg+m;
+            let den = knots[i+deg+1-r]-knots[i];
+            let alpha = if den > 0. { (arg-knots[i])/den } else { 0. };
+            q[m] = std::array::from_fn(|c| (1.-alpha)*q[m-1][c]+alpha*q[m][c]);
+        };
+        // row `r`: the points after `r` steps at `t0`
+        let mut rows = [[[0.;3];M];M];
+        rows[0][..=deg].copy_from_slice(&poles[..=deg]);
+        for r in 1..=deg { rows[r] = rows[r-1]; step(&mut rows[r],r,t0); }
+        for (j,o) in out.iter_mut().enumerate() {
+            let mut q = rows[deg-j];
+            for r in deg-j+1..=deg { step(&mut q,r,t1); }
+            *o = q[deg];
+        }
+    }
+    if deg < 4 { tabled::<4>(knots,poles,k,deg,t,out) } else if deg < SMALL { tabled::<SMALL>(knots,poles,k,deg,t,out) } else { tabled::<W>(knots,poles,k,deg,t,out) }
+}
+
 /// **`blossom`'s weights**: the `deg + 1` numbers its point is of the poles reaching span `k` —
 /// the blossom is linear in them, so these are de Boor's same steps over the poles `e_0 … e_deg` —
 /// for a piece's every Bézier point read off many rows of poles over the one span.
@@ -1713,7 +1739,7 @@ fn indexed(net: &crate::nurbs::Net) -> NetIndex {
 fn shared<R: Send>(n: usize,apart: bool,f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     #[cfg(not(target_arch = "wasm32"))]
     if apart {
-        let threads = std::thread::available_parallelism().map_or(1,|t| t.get()).min(n);
+        let threads = crate::util::par::cores().min(n);
         if threads > 1 {
             let chunk = n.div_ceil(threads);
             let mut parts: Vec<Vec<R>> = Vec::new();

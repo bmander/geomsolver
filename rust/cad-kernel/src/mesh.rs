@@ -228,11 +228,24 @@ impl Tri2 {
             self.write(t,[a,b,v],[u,NONE,NONE]);
             self.link(u,a,b,t);
         }
+        // each side's next round the rim (the first starting where it ends) and the one before it
+        // (the first ending where it starts): looked up in the rim's sides sorted by their ends
+        // where the rim is long — a strip's corners put in along it leave cavities of thousands of
+        // triangles, and looked for side by side, a forty-turn coil's face took twenty seconds
+        let first = |by: &[(u32,usize)],x: u32| { let k = by.partition_point(|e| e.0 < x); (k < by.len() && by[k].0 == x).then(|| by[k].1) };
+        let long = rim.len() > 16;
+        let sorted = |end: fn(&(u32,u32,u32)) -> u32| -> Vec<(u32,usize)> {
+            if !long { return Vec::new() }
+            let mut by: Vec<(u32,usize)> = rim.iter().enumerate().map(|(i,r)| (end(r),i)).collect();
+            by.sort_unstable();
+            by
+        };
+        let (starts,ends) = (sorted(|r| r.0),sorted(|r| r.1));
         for (i,&(a,b,_)) in rim.iter().enumerate() {
-            let after = rim.iter().position(|r| r.0 == b).unwrap();
-            let before = rim.iter().position(|r| r.1 == a).unwrap();
-            self.nbr[slots[i]][1] = slots[after] as u32;
-            self.nbr[slots[i]][2] = slots[before] as u32;
+            let (after,before) = if long { (first(&starts,b),first(&ends,a)) }
+                else { (rim.iter().position(|r| r.0 == b),rim.iter().position(|r| r.1 == a)) };
+            self.nbr[slots[i]][1] = slots[after.unwrap()] as u32;
+            self.nbr[slots[i]][2] = slots[before.unwrap()] as u32;
         }
         self.last = slots[0];
         Ok(())

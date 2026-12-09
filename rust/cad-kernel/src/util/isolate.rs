@@ -263,6 +263,23 @@ pub fn roots_by(test: &dyn Test1,stage: super::meter::Stage,g: &dyn Function,[t0
 /// `roots_by`, a build stopped by this search told where (`at`: a point and what was sought there).
 pub(crate) fn roots_at(test: &dyn Test1,stage: super::meter::Stage,at: &dyn Fn() -> ([f64;3],String),g: &dyn Function,[t0,t1]: [f64;2],
     width: f64,near: &dyn Fn(f64) -> bool) -> Result<Vec<Root>,GaveUp> {
+    search(test,stage,at,g,[t0,t1],width,near,false)
+}
+
+/// **Whether `g` has a root over `[t0, t1]`** — whether `roots` would find any — the search
+/// stopped at the first it finds. A caller asking only that is spared the rest: a touch is read
+/// down to `width` on every stretch about it, and two cylinders of one radius meeting tangent at a
+/// box's rounded corner read millions of stretches about their discriminant's double root,
+/// placing a touch no caller of this would read.
+pub fn any_root(g: &dyn Function,[t0,t1]: [f64;2],width: f64,near: &dyn Fn(f64) -> bool) -> Result<bool,GaveUp> {
+    Ok(!search(&Slope,super::meter::Stage::Ray,&nowhere,g,[t0,t1],width,near,true)?.is_empty())
+}
+
+/// `roots_at`, or, where `first`, `any_root`'s search: stopped once a root is found, and what it
+/// returns not empty exactly where `roots_at`'s is not.
+#[allow(clippy::too_many_arguments)]
+fn search(test: &dyn Test1,stage: super::meter::Stage,at: &dyn Fn() -> ([f64;3],String),g: &dyn Function,[t0,t1]: [f64;2],
+    width: f64,near: &dyn Fn(f64) -> bool,first: bool) -> Result<Vec<Root>,GaveUp> {
     // (each point's value enclosed once: a stretch's ends and middle are its neighbours' and its
     // halves' too)
     let g = &Held {g,values:std::cell::RefCell::new(std::collections::BTreeMap::new())};
@@ -274,6 +291,8 @@ pub(crate) fn roots_at(test: &dyn Test1,stage: super::meter::Stage,at: &dyn Fn()
     let mut stack = vec![(t0,t1,0usize)];
     let mut read = 0;
     while let Some((a,b,depth)) = stack.pop() {
+        // (every root found is kept, one at least, by the merging below)
+        if first && !out.is_empty() { break }
         read_at(&mut read,stage,at)?;
         let m = 0.5*(a+b);
         if g.within(a,b) {

@@ -39,7 +39,7 @@ fn spread(n: usize) -> usize {
     #[cfg(not(target_arch = "wasm32"))]
     {
         if n < SPREAD_ITEMS { return 0 }
-        let cores = std::thread::available_parallelism().map_or(1, |c| c.get());
+        let cores = crate::util::par::cores();
         (usize::BITS - 1 - cores.max(1).leading_zeros()).min(3) as usize
     }
 }
@@ -131,12 +131,14 @@ impl<const D: usize> Bvh<D> {
     pub fn query_nearest(&self, lower: impl Fn(Bounds<D>) -> f64, best: impl Fn() -> f64,
         mut visit: impl FnMut(usize)) {
         if self.nodes.is_empty() { return; }
-        let (mut stack, mut len) = ([0usize; 64], 1);
+        // each node with its bound, read once: as its pair is ordered, and again as it is taken
+        let (mut stack, mut len) = ([(0usize, 0f64); 64], 1);
+        stack[0] = (0, lower(self.nodes[0].bounds));
         while len > 0 {
             len -= 1;
-            let i = stack[len];
+            let (i, bound) = stack[len];
             let node = &self.nodes[i];
-            if lower(node.bounds) > best() { continue; }
+            if bound > best() { continue; }
             if node.count > 0 {
                 for &(id, b) in &self.items[node.first..node.first + node.count] {
                     if lower(b) <= best() { visit(id); }
@@ -145,7 +147,8 @@ impl<const D: usize> Bvh<D> {
             }
             // an inner node's children: the next node, and the one past the first's subtree
             let (a, b) = (i + 1, self.nodes[i + 1].end);
-            let (near, far) = if lower(self.nodes[a].bounds) <= lower(self.nodes[b].bounds) { (a, b) } else { (b, a) };
+            let (la, lb) = (lower(self.nodes[a].bounds), lower(self.nodes[b].bounds));
+            let (near, far) = if la <= lb { ((a, la), (b, lb)) } else { ((b, lb), (a, la)) };
             stack[len] = far;
             stack[len + 1] = near;
             len += 2;
