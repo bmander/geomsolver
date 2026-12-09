@@ -11,14 +11,15 @@ rule held is in [history.md](history.md).
 
 **Gate:** `defeature::a_convex_rounds_gap_is_taken_in`,
 `defeature::a_concave_rounds_gap_is_given_up`, `defeature::a_hole_and_a_boss_close_over`,
-`defeature::a_face_nothing_closes_over_is_refused`.
+`defeature::a_face_nothing_closes_over_is_refused`, `defeature::a_cones_foot_round_closes_to_its_apex`.
 
 **Faces deleted are a gap their neighbours close** (`brep::defeature::deleted`; brep-bench's `edit/`
 delete cases).  The faces sharing an edge with a deleted face are each run on as a sheet of its own
 surface, over its face and past it as far as the solid reaches and half as far again (a plane over
 the reach's extent, a cylinder or a cone over a whole turn and the reach along its axis — a cone
-stopped short of its apex by a twentieth of the solid unless a face reaches nearer — a sphere or a
-torus whole; any other surface refused by name), faces on one surface (`fillet::one_surface`, a
+stopped short of its apex by a twentieth of the solid unless a face reaches nearer, and run to its
+apex where a face ends in it, the sheet closed there in a degenerate edge as a sphere's is at a pole
+(a parallel of no radius is no circle) — a sphere or a torus whole; any other surface refused by name), faces on one surface (`fillet::one_surface`, a
 Boolean's rule) sharing one sheet.  The solid and the sheets part space into cells
 (`boolean::arrangement`); a **gap** is a bounded cell bounded by a piece of a deleted face, a piece
 of a sheet run on past its face, and nothing else but pieces of the faces round the deleted ones —
@@ -32,7 +33,7 @@ selection's healing joins a face to its run-on piece (a top over a round's corne
 notch's mouth, a cone over a groove) and the result has the faces it had before the feature; where a
 hole's rim and the disc closing it are each a loop of that one edge, both go (`heal`).
 `tests/defeature.rs` (a convex round and a concave one, a hole, a boss, a ball's flat, an L-block's
-step, a notch parting a side, a box's top refused) is the gate, and brep-bench's 47 delete cases its
+step, a notch parting a side, a whole cone's foot round, a box's top refused) is the gate, and brep-bench's 47 delete cases its
 corpus.
 
 ## Faces drafted are the wedges they sweep

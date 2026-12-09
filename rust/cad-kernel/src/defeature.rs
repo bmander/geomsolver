@@ -186,7 +186,8 @@ pub(crate) fn named(f: &Face) -> String {
 /// faces', and as far as `reach` (points of space) stands from them along the surface — a plane and
 /// a cylinder or a cone along their straight parameters over the reach's extent; a closed
 /// parameter (a turn, a sphere's latitude, a torus's tube) whole. A cone is run on toward its apex
-/// no nearer it than a twentieth of `size`, unless a face reaches nearer.
+/// no nearer it than a twentieth of `size`, unless a face reaches nearer, and to the apex itself
+/// where a face reaches it.
 pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> Result<[[f64;2];2],KernelError> {
     let mut u = [f64::INFINITY,f64::NEG_INFINITY];
     let mut v = [f64::INFINITY,f64::NEG_INFINITY];
@@ -207,10 +208,17 @@ pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> R
             let h = span(f,f.z,[v[0]*ca,v[1]*ca]);
             let mut sv = [h[0]/ca,h[1]/ca];
             // the apex's side: the faces' radius r + v sin α is positive
+            // reaching it, as a face ending in the apex does, the sheet ends there, in its apex
+            // (`sheet`'s degenerate edge), read where the faces' own end is within roundoff of it
             let near = size/20.;
             if sa != 0. {
                 let apex = -r/sa;
-                if sa > 0. { sv[0] = sv[0].max((apex+near/sa).min(v[0])) } else { sv[1] = sv[1].min((apex+near/sa).max(v[1])) }
+                let at_apex = |w: f64| apex_at(r,sa,w);
+                if sa > 0. {
+                    sv[0] = if at_apex(v[0]) { apex } else { sv[0].max((apex+near/sa).min(v[0])) }
+                } else {
+                    sv[1] = if at_apex(v[1]) { apex } else { sv[1].min((apex+near/sa).max(v[1])) }
+                }
             }
             [whole(u),sv]
         }
@@ -220,9 +228,15 @@ pub(crate) fn run_on(s: &Surface,own: &[[[f64;2];2]],reach: &[V],size: f64) -> R
     })
 }
 
+/// Whether a cone of radius `r` at its origin, its half-angle's sine `sa`, has its apex at its
+/// parameter `v` along the side: its parallel's radius `r + v·sa` nothing to within roundoff of the
+/// two terms it is the difference of.
+fn apex_at(r: f64,sa: f64,v: f64) -> bool { (r+v*sa).abs() <= 1e-12*(r.abs()+(v*sa).abs()) }
+
 /// **A sheet of `s`** over the box `u × v` of its parameters, its face `reversed` as given: one
 /// face bounded by its four parameter lines, a closed parameter's two (a whole turn's) one seam
-/// used both ways, a sphere's latitude at a pole a degenerate edge. Every edge's curve is the
+/// used both ways, a sphere's latitude at a pole and a cone's parallel at its apex a degenerate
+/// edge. Every edge's curve is the
 /// surface's own parameter line, read at the parameter running along it, and every pcurve the
 /// segment it is.
 pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<Brep,KernelError> {
@@ -230,7 +244,11 @@ pub(crate) fn sheet(s: &Surface,reversed: bool,u: [f64;2],v: [f64;2]) -> Result<
     let periods = s.periods();
     let span = [u[1]-u[0],v[1]-v[0]];
     let closed = [0,1].map(|k| periods[k].is_some_and(|p| (span[k]-p).abs() <= 1e-12*p));
-    let pole = |v: f64| matches!(s,Surface::Sphere(..)) && (v.abs()-FRAC_PI_2).abs() <= 1e-12;
+    let pole = |v: f64| match *s {
+        Surface::Sphere(..) => (v.abs()-FRAC_PI_2).abs() <= 1e-12,
+        Surface::Cone(_,r,a) => apex_at(r,a.dsin(),v),
+        _ => false,
+    };
     let mut b = Brep::editor();
     // the corners (u0, v0), (u1, v0), (u1, v1), (u0, v1), one where a closed parameter or a pole
     // makes them one
