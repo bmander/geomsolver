@@ -11,7 +11,7 @@
 //! the build met. Every surface and curve a closed build's candidates are made of is written: the
 //! quadrics, the torus, a surface of revolution, a swept sheet (`Blend`), an affine image, a
 //! B-spline, a face family's wall and the rails and rims along it (#942 F5), a lifted trochoid
-//! (a tapered thread's corner), and a trace by its
+//! (a tapered thread's corner), a screwed line's sheet cut by a plane, and a trace by its
 //! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
 //! surfaces with another's parameters) is refused by name.
 use crate::KernelError;
@@ -187,6 +187,9 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
             object([("kind","rail".into()),("sheet",shared(out,&r.sheet)),("u",r.u.into())]),
         Curve::Defined(d) if let Some(r) = d.of::<crate::family::Rim>() =>
             object([("kind","rim".into()),("sheet",shared(out,&r.sheet)),("s",r.s.into())]),
+        // a screwed line's sheet cut by a plane, by the sheet, the plane and the rulings it holds
+        Curve::Defined(d) if let Some(c) = d.of::<crate::blend::SheetCut>() =>
+            object([("kind","sheet cut".into()),("blend",blend(out,&c.blend)?),("n",v3(c.n)),("h",c.h.into()),("held",reals(&c.held))]),
         // a lifted trochoid by its numbers (a tapered thread's corner, a conical helix)
         Curve::Defined(d) if let Some(t) = d.of::<crate::trochoid::Trochoid>() =>
             object([("kind","trochoid".into()),("frame",frame(&t.frame)),("span",reals(&t.span)),("lift",reals(&t.lift)),
@@ -225,6 +228,11 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
             let contact = crate::slid::Contact {big:num(j,"big")?,small:num(j,"small")?,d:rv3(field(j,"d")?),side:num(j,"side")?};
             let contour = field(j,"contour")?.as_bool();
             crate::slid::Slid::of(rframe(field(j,"frame")?)?,contact,[span[0],span[1]],contour).curve() }
+        "sheet cut" => {
+            let cut = crate::blend::SheetCut::new(Arc::new(rblend(r,field(j,"blend")?)?),rv3(field(j,"n")?),num(j,"h")?,rreals(field(j,"held")?))
+                .ok_or_else(|| KernelError::failed("sweep dump: a sheet cut of no screwed line's sheet"))?;
+            Curve::Defined(crate::geom::Defined::new(cut))
+        }
         "trochoid" => {
             let terms = field(j,"terms")?.arr().iter().map(|x| Ok(crate::trochoid::Term {a:pair(x,"a")?,b:pair(x,"b")?,w:num(x,"w")?}))
                 .collect::<Result<Vec<_>,KernelError>>()?;

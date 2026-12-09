@@ -358,12 +358,34 @@ impl Blend {
         // before the warm start: on a sheet that comes back near itself, a warm foot settles on the
         // wrong stretch within the warm start's reach (on the leaning torus's sheet, 1.5e-2 off a
         // point of its own rim)
-        if let Some(uv) = self.carried_uv(p) { return uv }
+        // a line's patch turned no more than half a turn comes back near itself nowhere, so a foot
+        // the last one's Newton settles on near `p` is its foot: read first, before the invariants'
+        // search (a meeting's fit asks of points a difference's step apart, each searched afresh
+        // at a second a meeting on a tapered thread's flank)
+        if self.held_apart() {
+            if let Some(uv) = last().map(|f| self.newton(p,f)).filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach()) {
+                crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv);
+                return uv
+            }
+        }
+        if let Some(uv) = self.carried_uv(p) {
+            if warmed && self.held_apart() { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
+            return uv
+        }
         let warm = last().map(|f| self.newton(p,f))
             .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
         let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
         if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
         uv
+    }
+    /// **Whether the patch is a line's carried so it comes back near itself nowhere**: its section
+    /// one line, slid, or screwed through no more than half a turn — a tapered thread's flank, cut
+    /// every half turn — so a foot near a point is the point's foot wherever Newton starts beside it.
+    fn held_apart(&self) -> bool {
+        matches!(self.a,Curve::Line {..}) && self.a == self.b && self.ta == self.tb
+            && match self.carry { Carry::Line {..} => true,Carry::Screw {angle,..} => angle.abs() <= std::f64::consts::PI }
+            // (a line square to a screw's axis is read level with `p` in closed form, `from_level`)
+            && self.screwed_line().filter(ScrewedLine::level).is_none()
     }
     /// **`inverse` for a fitted section carried by its own carry, off the motion's invariants** (#880
     /// Q1b: a piece of a tool's contact carried over a roll, `contacts::carried`; and a line's, a
