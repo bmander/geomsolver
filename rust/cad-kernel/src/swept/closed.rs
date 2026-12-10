@@ -1435,7 +1435,7 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
 /// one. None where the tool is no tool of strips.
 fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     let clock = crate::util::clock::Instant::now();
-    let (candidates,given) = match super::strips::candidates(tool,path,roll,tol) {
+    let (candidates,given) = match super::strips::candidates(tool,path,roll,bar,tol) {
         Err(Unbuilt::Failed(e)) if e.msg.starts_with(super::strips::NOT_STRIPS) => {
             if crate::debug() { eprintln!("swept: the strip road: {}",e.msg) }
             return Ok(None)

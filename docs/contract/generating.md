@@ -2738,11 +2738,15 @@ the side of the sheet beyond, not the piece's: the thread's whole turn has a wal
 start pose's flank, and a hair of 0.023 behind the flank read past the wall, the flank called
 boundary where it lies inside the sweep and the boundary left open along its line edge; and the
 wall of the flank's group touches the end pose's flank along its rim there, 1.5e-8 from it a
-thousandth of the roll before, where any hair reads past it. **The strip road's sheets are given
-their meeting with each face of the tool at either end even where it is none** (`strips::given`):
-a face and a sheet whose boxes meet, and `pose_meeting` finds apart, are given no curve, which the
-arrangement takes as their whole meeting and does not search (the thread's whole turn searched 22
-such pairs of its end poses' flanks and its sheets for 160 core-seconds, finding nothing). brep-bench's
+thousandth of the roll before, where any hair reads past it. **The strip road's candidates are given
+every meeting of theirs, even where it is none** (`strips::given`): a wall's rails, its rails on its
+ends' chains, two fans' corner and a sheet's rim on the faces posed where it is carried from, by
+construction; every other meeting of a sheet with another candidate's face is its cuts
+(`cuts::cuts`), the longer traced of the two sides of a pair; every pair of faces of two candidates
+with no cut and no rail between them is given no curve, which the arrangement takes as their whole
+meeting and does not search (the thread's whole turn searched 22 pairs of its end poses' flanks and
+its sheets for 160 core-seconds, finding nothing). Every wall within reach of the tool is built: which
+of its stretches bound is the cuts' and the trim's to say, not a reading of its rate ahead of them. brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half

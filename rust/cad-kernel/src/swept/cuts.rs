@@ -643,10 +643,13 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
     let jobs: Vec<(usize,usize)> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f)))
         .filter(|&(k,f)| !skip(k,f)).collect();
     // (each face's cuts its own: read and traced apart, all at once)
-    crate::util::par::indices(jobs.len(),|j| {
+    let per: Vec<(Vec<Cut>,[f64;3])> = crate::util::par::indices(jobs.len(),|j| {
         let (k,fi) = jobs[j];
         let f = &candidates[k].faces()[fi];
         let mut out: Vec<Cut> = Vec::new();
+        // (what the face's read cost: its burials, its traces, their laying)
+        let mut took = [0f64;3];
+        let clock = crate::util::clock::Instant::now();
         let [lo,hi] = located[k].parameter_box(fi);
         let at = |i: f64,j: f64| -> Uv { [lo[0]+(hi[0]-lo[0])*i/grid as f64,lo[1]+(hi[1]-lo[1])*j/grid as f64] };
         let depth = |uv: Uv| swept.deepest(f.surface.point(uv),samples).ok().flatten();
@@ -701,7 +704,9 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
                 let t = (dot(sub(x,a),ab)/dot(ab,ab).max(1e-300)).clamp(0.,1.);
                 distance(x,add(a,scale(ab,t))) <= 1e-2*size.max(norm(ab))
             })) { continue }
+            took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
             let (steps,closed,ends) = traced(&eqs,z,inside,read,mine,tol,size);
+            took[1] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
             if steps.len() < 2 { continue }
             // (one cut a sheet met, the junction ending one and starting the next)
             let mut piece: Vec<Step> = Vec::new();
@@ -725,12 +730,19 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
                 if ps.len() < 2 { continue }
                 let e = [if i == 0 { ends[0] } else { End::Witness },if i+1 == n { ends[1] } else { End::Witness }];
                 let (ps,curve) = laid(&eqs,ps,tol);
+                took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
                 out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
                     instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),closed:closed && whole,ends:e,curve});
             }
             break
             }
         } } }
-        out
-    }).into_iter().flatten().collect()
+        took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
+        (out,took)
+    });
+    if crate::timing() {
+        let sum = |i: usize| per.iter().map(|(_,t)| t[i]).sum::<f64>();
+        eprintln!("time: cuts: {} faces read: burials {:.2} s, traces {:.2} s, laying {:.2} s of the cores' time",per.len(),sum(0),sum(1),sum(2));
+    }
+    per.into_iter().flat_map(|(out,_)| out).collect()
 }

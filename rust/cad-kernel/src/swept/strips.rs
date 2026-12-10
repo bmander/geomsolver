@@ -37,11 +37,13 @@
 //! fan fitted through exact points on one grid (`fit::fitted`). What the trim could not find of
 //! their meetings is given (`topo::Given`): a wall's two rails, with its sides' fans; its rails on
 //! the ends' chains, the roots there followed (`end_rails`); two fans' corner, the path of the
-//! vertex they share; each crossing beside those (`general::beside_rails`); and each wall's and
-//! fan's whole meeting with each face of the tool posed at either end, touching the faces it is
-//! carried from along its rim (`contacts::pose_meeting`) — found to be none where their boxes meet,
-//! given as no curve, which the arrangement does not search again. A wall buried all over — the tool at its
-//! own neighbouring instants holding every point of it (`Smooth::second_rate`) — is left out.
+//! vertex they share; each wall's and fan's rim on a face of the tool posed at an end it is carried
+//! from there; and every other meeting of a sheet's face with another candidate's face as its
+//! **cuts** (`cuts::cuts`), traced in the sweep's own coordinates from a witness on the tool and
+//! laid through their exact points — the side traced the longer kept of each pair. Every other
+//! pair is given apart, as no curve, which the arrangement does not search again. Every wall
+//! within reach of the tool's own faces is built: which of its stretches bound is the cuts' and
+//! the trim's to say, not a reading of its rate ahead of them.
 //!
 //! What it does not take, refused by name: a curved group that is no strip (its chains not two
 //! sides running along it), a plane face whose own contact crosses it, a curve on a strip that
@@ -489,7 +491,7 @@ fn strips(read: &Smooth) -> Result<Vec<Strip>,Unbuilt> {
 
 /// **The candidates of the strip road** (see the module) and the meetings given between them: the
 /// walls, the fans and the tool at either end of the roll.
-pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<(Vec<Brep>,Vec<Given>),Unbuilt> {
+pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<(Vec<Brep>,Vec<Given>),Unbuilt> {
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let clock = crate::util::clock::Instant::now();
     let read = Smooth::read(tool,tol)?;
@@ -528,35 +530,10 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         }).collect();
         let (Some(&j0),Some(&j1)) = (near.first(),near.last()) else { continue };
         let span = [j0.saturating_sub(1),(j1+1).min(at.len()-1)];
-        // (a wall buried all over, at every station and line within the faces' reach: left out)
-        let surface = strip.surface(&read);
-        let mut real = false;
-        for j in span[0]..=span[1] {
-            let dw = super::general::rate(path,at[j])?;
-            for (k,&x) in curve.lines[j].iter().enumerate() {
-                if x < r0 || x > r1 { continue }
-                let uv = strip.uv(x,k as f64/LINES as f64).0;
-                if read.second_rate(strip.group,uv,&twists[j],&dw).is_some_and(|f| f >= 0.) { real = true; break }
-            }
-            if real { break }
-        }
-        let _ = surface;
-        if !real {
-            if crate::debug() { eprintln!("strips: curve {c} on group {} buried all over: left out",strip.group) }
-            continue
-        }
-        if crate::debug() {
-            eprintln!("strips: curve {c} on group {} a wall over stations {}..{} of {}",strip.group,span[0],span[1],at.len()-1);
-            for j in (span[0]..=span[1]).step_by(4) {
-                let dw = super::general::rate(path,at[j])?;
-                let signs: String = curve.lines[j].iter().enumerate().map(|(k,&x)| {
-                    let uv = strip.uv(x,k as f64/LINES as f64).0;
-                    let inside = x >= r0 && x <= r1;
-                    match read.second_rate(strip.group,uv,&twists[j],&dw) { Some(f) if f >= 0. => if inside { '+' } else { 'p' },Some(_) => if inside { '-' } else { 'm' },None => '?' }
-                }).collect();
-                eprintln!("strips:   station {j}: {signs}");
-            }
-        }
+        // (every curve within the faces' reach a wall, buried or not: which of it bounds, its cuts
+        // say — a station's second rate, read at its lines alone, left out a wall that bounds
+        // between them)
+        if crate::debug() { eprintln!("strips: curve {c} on group {} a wall over stations {}..{} of {}",strip.group,span[0],span[1],at.len()-1) }
         walls.push((c,span));
     }
     // the gaps between curves, for how far a root is sought
@@ -618,130 +595,141 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         }
     }
     if crate::timing() { eprintln!("strips: {} fans made by {:?}",fans.len(),clock.elapsed()) }
-    let given = given(tool,&read,&strips,&curves,path,[a,b],&sheets,&walls,tol)?;
-    if crate::timing() { eprintln!("strips: {} meetings given by {:?}",given.len(),clock.elapsed()) }
     let mut out: Vec<Brep> = [a,b].iter().map(|&s| Ok(tool.moved(&rigid(&path.pose(s)?)))).collect::<Result<_,Unbuilt>>()?;
-    out.extend(sheets.into_iter().map(|s| s.brep));
+    out.extend(sheets.iter().map(|s| s.brep.clone()));
+    let given = given(tool,&read,&strips,&curves,path,[a,b],&sheets,&walls,&out,bar,tol)?;
+    if crate::timing() { eprintln!("strips: {} meetings given by {:?}",given.len(),clock.elapsed()) }
     Ok((out,given))
 }
 
 fn rigid(p: &Pose) -> Rigid { Rigid {r:p.r,t:p.p} }
 
-/// **The meetings given between the candidates** (see the module).
+/// The lattice each candidate face's burial is read on for its cuts (`cuts::cuts`), a side's count.
+const CUT_LATTICE: usize = 8;
+/// The steps of the roll each burial is read at (`member::Swept::deepest`).
+const CUT_STEPS: usize = 512;
+/// How deep, in tolerances, a point is buried to count so on the lattice.
+const CUT_DEPTH: f64 = 1e2;
+
+/// **The meetings given between the candidates** (see the module; docs/exact-sheets-plan.md, N4),
+/// `candidates` the tool posed at either end and then `sheets`, in order. By construction: a
+/// wall's rails on its sides' fans, its rails on its strip's ends' fans (`end_rails`), two fans'
+/// corner, each sheet's rim at an end on the faces it is carried from posed there. Then the
+/// cuts (`cuts::cuts`): each candidate face's meeting with each sheet of the sweep that buries it
+/// beyond, traced in the sweep's coordinates and laid as a curve — each pair's from the face of
+/// the two that traced more of it. Every other pair of faces of two candidates is given apart: no
+/// pair is searched.
 #[allow(clippy::too_many_arguments)]
 fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory,[a,b]: [f64;2],sheets: &[Sheet],
-    walls: &[(usize,[usize;2])],tol: f64) -> Result<Vec<Given>,Unbuilt> {
+    walls: &[(usize,[usize;2])],candidates: &[Brep],bar: f64,tol: f64) -> Result<Vec<Given>,Unbuilt> {
+    let clock = crate::util::clock::Instant::now();
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
-    // the pairs met along rails, each met on its own (`beside`), all at once
-    enum Along { Rail(usize,usize,Curve),End(usize,usize,usize),Corner(usize,usize,Vec<Curve>) }
-    let mut jobs: Vec<Along> = Vec::new();
+    // (each pair of candidate faces, as `(candidate, face)`, least first, and its curves)
+    type Face2 = (usize,usize);
+    let mut met: std::collections::BTreeMap<(Face2,Face2),Vec<Curve>> = std::collections::BTreeMap::new();
+    let key = |x: Face2,y: Face2| if x < y { (x,y) } else { (y,x) };
+    let sheet = |k: usize| (k+2,0usize);
     // **a wall's rails on its sides' fans**: its first and last rows across
-    for (k,sheet) in sheets.iter().enumerate() {
-        let Carries::Wall {strip} = sheet.carries else { continue };
+    for (k,sh) in sheets.iter().enumerate() {
+        let Carries::Wall {strip} = sh.carries else { continue };
         for (side,&chain) in strips[strip].sides().iter().enumerate() {
             let Some(f) = fan_of(chain) else { continue };
-            jobs.push(Along::Rail(k,f,sheet.rail(side as f64)));
+            met.entry(key(sheet(k),sheet(f))).or_default().push(sh.rail(side as f64));
         }
     }
     // **a wall's rails on its strip's ends' fans**: the roots there of its group's `g` followed (the
     // walls come first among the sheets, in their order)
-    for (i,&(c,_)) in walls.iter().enumerate() {
-        for &chain in &strips[curves[c].strip].ends {
-            if let Some(f) = fan_of(chain) { jobs.push(Along::End(i,f,chain)) }
-        }
-    }
+    let ends: Vec<(usize,usize,usize)> = walls.iter().enumerate().flat_map(|(i,&(c,_))| {
+        strips[curves[c].strip].ends.iter().filter_map(move |&chain| fan_of(chain).map(|f| (i,f,chain)))
+    }).collect();
+    let railed = crate::util::par::indices(ends.len(),|j| {
+        let (i,_,chain) = ends[j];
+        end_rails(read,&strips[curves[walls[i].0].strip],path,&sheets[i],chain,tol)
+    });
+    for (&(i,f,_),rails) in ends.iter().zip(railed) { met.entry(key(sheet(i),sheet(f))).or_default().extend(rails?) }
     // **two fans' corner**: the path of the vertex they share, either fan's own row at that end
     for (x,sx) in sheets.iter().enumerate() {
         let Carries::Fan {chain:cx} = sx.carries else { continue };
         for (y,sy) in sheets.iter().enumerate().skip(x+1) {
             let Carries::Fan {chain:cy} = sy.carries else { continue };
             let (ex,ey) = (chain_ends(read,cx),chain_ends(read,cy));
-            let rails: Vec<Curve> = ex.iter().enumerate().filter(|(_,v)| ey.contains(v))
-                .map(|(ix,_)| sx.rail(ix as f64)).collect();
-            if !rails.is_empty() { jobs.push(Along::Corner(x,y,rails)) }
+            for (ix,_) in ex.iter().enumerate().filter(|(_,v)| ey.contains(v)) {
+                met.entry(key(sheet(x),sheet(y))).or_default().push(sx.rail(ix as f64));
+            }
         }
     }
-    let met: Vec<Result<Option<Given>,Unbuilt>> = crate::util::par::indices(jobs.len(),|j| { let clock = crate::util::clock::Instant::now(); let out = Ok(match &jobs[j] {
-        Along::Rail(k,f,rail) => Some(beside(&sheets[*k].brep,&sheets[*f].brep,vec![rail.clone()],&[],tol)),
-        Along::End(i,f,chain) => {
-            let rails = end_rails(read,&strips[curves[walls[*i].0].strip],path,&sheets[*i],*chain,tol)?;
-            (!rails.is_empty()).then(|| beside(&sheets[*i].brep,&sheets[*f].brep,rails,&[],tol))
-        }
-        Along::Corner(x,y,rails) => Some(beside(&sheets[*x].brep,&sheets[*y].brep,rails.clone(),&[],tol)),
-    });
-        if crate::timing() {
-            let (kind,x,y) = match &jobs[j] { Along::Rail(k,f,_) => ("rail",*k,*f),Along::End(i,f,_) => ("end",*i,*f),Along::Corner(x,y,_) => ("corner",*x,*y) };
-            eprintln!("strips: the {kind} of sheets {x} ({:?}) and {y} ({:?}) met in {:?}",sheets[x].carries,sheets[y].carries,clock.elapsed());
-        }
-        out
-    });
-    let mut out: Vec<Given> = Vec::new();
-    for m in met { out.extend(m?) }
-    // **each sheet's whole meeting with each face of the tool at either end**
-    let ends = [rigid(&path.pose(a)?),rigid(&path.pose(b)?)];
-    let poses: Vec<Brep> = ends.iter().map(|m| tool.moved(m)).collect();
-    let located = crate::query::Located::new(tool,tol);
-    let boxes: Vec<Vec<([f64;3],[f64;3])>> = poses.iter().map(|p| (0..p.faces().len()).map(|fi| crate::query::face_box(p,fi)).collect()).collect();
-    let jobs: Vec<(usize,usize,usize)> = (0..sheets.len()).flat_map(|k| (0..2).flat_map(move |e| (0..tool.faces().len()).map(move |fi| (k,e,fi)))).collect();
-    let met: Vec<Option<Given>> = crate::util::par::indices(jobs.len(),|j| {
-        let (k,e,fi) = jobs[j];
-        let clock = crate::util::clock::Instant::now();
-        let sheet = &sheets[k];
-        let at_end = if e == 0 { sheet.roll[0] == a } else { sheet.roll[1] == b };
-        // (the faces a sheet is carried from: a wall's group's, touching it; a fan's chain's two,
-        // crossing each)
-        let (on,order) = match sheet.carries {
-            Carries::Wall {strip} => (read.groups[strips[strip].group].faces.clone(),2),
-            Carries::Fan {chain} => (read.chains[chain].edges.iter().filter_map(|&(e,_)| read.sides[e]).flatten().collect::<Vec<usize>>(),1),
+    // **each sheet's rim at an end on the faces it is carried from, posed there**: a wall's
+    // group's, touching it; a fan's chain's two, crossing each (a group's faces are each on a patch
+    // of their own, cut every half turn, and a chain runs along several)
+    for (k,sh) in sheets.iter().enumerate() {
+        let on: Vec<usize> = match sh.carries {
+            Carries::Wall {strip} => read.groups[strips[strip].group].faces.clone(),
+            Carries::Fan {chain} => read.chains[chain].edges.iter().filter_map(|&(e,_)| read.sides[e]).flatten().collect(),
         };
-        let touch = (at_end && on.contains(&fi)).then_some((e as f64,order));
-        let f = &poses[e].faces()[fi];
-        let v = e as f64;
-        // (its rim there, where it lies on the face's own surface: a group's faces are each on a
-        // patch of their own, cut every half turn, and a chain runs along several)
-        let mut curves: Vec<Curve> = touch.map(|_| on_surface(&sheet.rim(sheet.roll[e]),&f.surface,tol))
-            .unwrap_or_default();
-        if touch.is_some() || crate::boolean::overlap(&sheet.brep.bounds(),&boxes[e][fi],tol) {
-            let back = ends[e].inverse();
-            let place = |p: V| located.face_place(fi,back.point(p));
-            // (the corners on the rim there, where a branch leaving it ends exactly: a wall's rails'
-            // ends; on a fan, each root of a group's `n · v` along its chain at that instant — where a
-            // wall's rail on it starts, and a stretch of the chain ends)
-            let corners: Vec<Uv> = match (touch,sheet.carries) {
-                (None,_) => Vec::new(),
-                (Some(_),Carries::Wall {..}) => vec![[0.,v],[1.,v]],
-                (Some(_),Carries::Fan {chain}) => {
-                    let n = read.chains[chain].edges.len() as f64;
-                    let w = Twist::body(path.at(if e == 0 { a } else { b }).ok()?);
-                    read.roots(chain,&w,64).into_iter().map(|(_,x)| [x.number()/n,v]).collect()
-                }
-            };
-            curves.extend(super::contacts::pose_meeting(&super::general::Rolled(&sheet.sheet,sheet.roll),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
+        for (e,end) in [a,b].into_iter().enumerate() {
+            if sh.roll[e] != end { continue }
+            for &fi in &on {
+                let rim = on_surface(&sh.rim(end),&candidates[e].faces()[fi].surface,tol);
+                met.entry(key(sheet(k),(e,fi))).or_default().extend(rim);
+            }
         }
-        if crate::timing() && clock.elapsed().as_secs_f64() > 0.2 { eprintln!("strips: sheet {k} ({:?}) met the tool's face {fi} ({}) at end {e} in {:?}: {} curves",sheet.carries,f.surface.kind(),clock.elapsed(),curves.len()) }
-        // (a pair met and found apart is given so — no curve — where their boxes meet: the
-        // arrangement would search it again, the tapered thread's whole turn 160 core-seconds over
-        // its end poses' flanks and its sheets, finding nothing)
-        if curves.is_empty() && touch.is_none() && !crate::boolean::overlap(&sheet.brep.bounds(),&boxes[e][fi],tol) { return None }
-        if crate::debug() { eprintln!("strips: sheet {k} ({:?}) meets the tool's face {fi} at end {e}{}: {} curves",sheet.carries,if touch.is_some() { ", touching" } else { "" },curves.len()) }
-        Some(Given {surfaces:[sheet.surface().clone(),f.surface.clone()],curves,touches:Vec::new()})
-    });
-    out.extend(met.into_iter().flatten());
-    Ok(out)
-}
-
-/// **Two sheets' meeting along `rails`** and their crossings beside them (`general::beside_rails`,
-/// each ended on the rails where the two touch and at the corners they share).
-fn beside(x: &Brep,y: &Brep,rails: Vec<Curve>,corners: &[V],tol: f64) -> Given {
-    let (sx,sy) = (&x.faces()[0].surface,&y.faces()[0].surface);
-    let mut curves = rails.clone();
-    let clock = crate::util::clock::Instant::now();
-    let found = super::general::beside_rails(x,sx,y,sy,&rails,super::general::SHALLOWEST,tol);
-    if crate::timing() { eprintln!("strips: beside rails: {} in {:?}",found.len(),clock.elapsed()) }
-    curves.extend(found.into_iter()
-        .map(|c| super::general::ended_on_rails(c,x,sx,y,sy,&rails,tol))
-        .map(|c| super::general::ended_at_corners(c,x,sx,y,sy,corners,tol)));
-    Given {surfaces:[sx.clone(),sy.clone()],curves,touches:Vec::new()}
+    }
+    if crate::timing() { eprintln!("strips: rails and rims laid by {:?}",clock.elapsed()) }
+    // **the cuts**: each candidate face's, traced where its burial changes, its partner named by what
+    // carries it — a wall the one of its group's nearest its middle among those whose roll holds
+    // its instant there
+    let solid = super::member::Solid::new(tool,bar,1.)?;
+    let swept = super::member::Swept::new(&solid,path,[a,b]);
+    let own = |k: usize,f: usize| -> Option<super::cuts::Partner> {
+        use super::cuts::Partner;
+        if k < 2 { return Some(Partner::Pose {end:k,face:f}) }
+        Some(match sheets[k-2].carries {
+            Carries::Wall {strip} => Partner::Wall {group:strips[strip].group},
+            Carries::Fan {chain} => Partner::Fan {chain},
+        })
+    };
+    let cut = super::cuts::cuts(read,&swept,[a,b],candidates,tol,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false,&own);
+    if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
+    let located: Vec<crate::query::Located> = sheets.iter().map(|s| crate::query::Located::new(&s.brep,tol)).collect();
+    let partner = |c: &super::cuts::Cut| -> Option<Face2> {
+        use super::cuts::Partner;
+        match c.partner {
+            Partner::Pose {end,face} => Some((end,face)),
+            Partner::Fan {chain} => fan_of(chain).map(sheet),
+            Partner::Wall {group} => {
+                let m = c.pts.len()/2;
+                let (x,s) = (c.pts[m],c.instants[m]);
+                sheets.iter().enumerate().filter(|(_,sh)| matches!(sh.carries,Carries::Wall {strip} if strips[strip].group == group)
+                    && s >= sh.roll[0] && s <= sh.roll[1])
+                    .map(|(k,sh)| (k,distance(sh.surface().point(located[k].uv(0,x)),x)))
+                    .min_by(|p,q| p.1.total_cmp(&q.1)).map(|(k,_)| sheet(k))
+            }
+        }
+    };
+    // (each pair's cuts from the face that traced more of it)
+    let mut traced: std::collections::BTreeMap<(Face2,Face2),[(f64,Vec<Curve>);2]> = std::collections::BTreeMap::new();
+    let mut unpartnered = 0;
+    for c in &cut {
+        let (Some(other),Some(curve)) = (partner(c),c.curve.clone()) else { unpartnered += 1; continue };
+        if other.0 == c.sheet.0 { continue }
+        let k = key(c.sheet,other);
+        let side = usize::from(c.sheet != k.0);
+        let len: f64 = c.pts.windows(2).map(|w| distance(w[0],w[1])).sum();
+        let entry = &mut traced.entry(k).or_default()[side];
+        entry.0 += len;
+        entry.1.push(curve);
+    }
+    if crate::timing() && unpartnered > 0 { eprintln!("strips: {unpartnered} cuts with no candidate to meet") }
+    for (k,[x,y]) in traced { met.entry(k).or_default().extend(if x.0 >= y.0 { x.1 } else { y.1 }) }
+    // **every other pair of two candidates' faces apart**
+    let faces: Vec<Face2> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f))).collect();
+    for (i,&x) in faces.iter().enumerate() {
+        for &y in &faces[i+1..] {
+            if x.0 != y.0 { met.entry((x,y)).or_default(); }
+        }
+    }
+    let surface = |f: Face2| candidates[f.0].faces()[f.1].surface.clone();
+    Ok(met.into_iter().map(|((x,y),curves)| Given {surfaces:[surface(x),surface(y)],curves,touches:Vec::new()}).collect())
 }
 
 /// **A wall's rails on an end's chain** (see the module): where the wall's curve crosses the chain,
