@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.36.0] - 2026-12-10
+
 - **Faster across brep-bench, every answer unchanged** (#1114): all 595 STEP files the bench
   writes are byte-identical before and after. Parallel maps run on a pool of threads started once,
   not threads spawned per map, and the machine's parallelism is read once; the `Counts` meter is
