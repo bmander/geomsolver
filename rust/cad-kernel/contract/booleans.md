@@ -489,6 +489,18 @@ tool posed at its end tangent to it). Sampled, the 236 cuts' crossings of brep-b
 swept/tetrahedron-screwed were more than half its arrangement's edges' time, the solid the same
 either way.
 
+**An edge lies on every surface it is given on** (#880 N4, `meeting::Shared::given_holding`):
+beside its own faces' surfaces, on each surface whose given meeting with one of those has the
+edge's own curve among its curves — the same curve, by construction, not one read within a
+tolerance of it — and it meets another operand's surface also where that surface's given meeting
+with this one crosses it; where this one is that very surface, the edge lies along it. A swept
+sheet's rim carried onto the face of the tool posed at the start, given as their meeting, crossed a
+fan there where the posed face's given cut with that fan crosses it. The sheet and the fan were
+given apart — their meeting bounds nothing — and no vertex was laid at the crossing. The walk round
+the posed face then closed in one cycle holding the buried side and the bounding side both ("a
+piece of a blend is off the boundary at one point and the boundary at another"; the tapered thread
+turned once in mesh, whose kernel test is to be this rule's gate).
+
 A closed form meeting in no curve is no knowledge of it: it leaves out a point the two touch at,
 which the edge may pass (`a_cap_in_a_plane_a_torus_touches_round_a_circle_meets_it_on_that_circle`).
 So a drum's rim, touching a channel's walls at two points, is read with nothing given off its top's

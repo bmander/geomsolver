@@ -1344,6 +1344,15 @@ impl Shared {
             _ => None,
         }
     }
+    /// **The surfaces a curve lies on by construction beside surface `i`**: each `j` whose meeting
+    /// with `i` was given (`give`) with `c` itself among its curves — the same curve, not one read
+    /// within a tolerance of it (a wall's rim carried onto the face of the tool posed at an end,
+    /// given as their meeting and the wall's own edge).
+    pub(crate) fn given_holding(&self,i: usize,c: &Curve) -> Vec<usize> {
+        self.was_given.iter().filter(|&&(a,b)| a != b && (a == i || b == i))
+            .map(|&(a,b)| if a == i { b } else { a })
+            .filter(|&j| self.given_curves(i,j).iter().any(|g| g == c)).collect()
+    }
     /// The curves given for surfaces `i` and `j`'s meeting (`give`), asked for or not.
     pub(crate) fn given_curves(&self,i: usize,j: usize) -> Vec<Curve> {
         let key = (i.min(j),i.max(j));

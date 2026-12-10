@@ -1526,10 +1526,20 @@ impl<'a> Arrangement<'a> {
     /// of its own with that surface that is known (`meeting::Shared::known`) is on, whatever the
     /// other faces it bounds do. Each meeting asked with the lower operand's surface first, as `meetings` asks it,
     /// so it is found once. `None` where no meeting is known.
-    fn known(&mut self,s: Side,bounds: &[usize],other: Side,fi: usize) -> Option<Met> {
+    fn known(&mut self,s: Side,bounds: &[usize],other: Side,fi: usize,c: &Curve) -> Option<Met> {
         let (tol,j) = (self.tol,self.surface_index(other,fi));
         let own: Vec<usize> = bounds.iter().map(|&h| self.surface_index(s,h)).collect();
         if own.contains(&j) { return Some(Met::Same) }
+        // **an edge lies on every surface it is given on** (#880 N4): a surface whose meeting with
+        // one of its own faces' was given with the edge's own curve among its curves holds the
+        // edge too, so the edge meets `j` where that surface's given meeting with `j` crosses it
+        // as well. A wall's rim carried onto the start pose's face, given as their meeting, crossed
+        // a fan there where the pose's face's given cut with that fan crosses it; the wall and the
+        // fan given apart, no vertex was laid there, and the walk round the pose's face, its two
+        // meetings crossing where no vertex was, closed in one cycle holding the buried side and
+        // the bounding side both
+        let besides: Vec<usize> = own.iter().flat_map(|&k| self.shared.given_holding(k,c)).filter(|k| !own.contains(k)).collect();
+        if besides.contains(&j) { return Some(Met::Same) }
         let (mut curves,mut touches,mut any,mut given) = (Vec::new(),Vec::new(),false,true);
         for k in own {
             match if s < other { self.shared.known(k,j,tol) } else { self.shared.known(j,k,tol) } {
@@ -1537,6 +1547,11 @@ impl<'a> Arrangement<'a> {
                 Some(Met::On(cs,ts,g)) => { curves.extend(cs); touches.extend(ts); any = true; given &= g }
                 None => {}
             }
+        }
+        for k in besides {
+            if !self.shared.given(k,j) { continue }
+            curves.extend(self.shared.given_curves(k,j));
+            touches.extend(self.shared.given_touches(k,j));
         }
         any.then_some(Met::On(curves,touches,given))
     }
@@ -1644,7 +1659,7 @@ impl<'a> Arrangement<'a> {
         // own faces' surfaces, so it meets another operand's surface only where one of those meets
         // it. Where those meetings are known — given (#880 Q1b), or found in closed form (#962's 7)
         // — the edge is read against them by one rule (`known`, `on_known`).
-        let known: Vec<Option<Met>> = asked.iter().map(|&(s,other,i,fi,..)| self.known(s,&bounded[s][i],other,fi)).collect();
+        let known: Vec<Option<Met>> = asked.iter().map(|&(s,other,i,fi,_,c)| self.known(s,&bounded[s][i],other,fi,c)).collect();
         let (solids,boxes,located) = (&self.solids,&self.boxes,&self.located);
         let bounded = &bounded;
         let read = crate::util::par::map_in_order(&asked.iter().zip(&known).collect::<Vec<_>>(),|&(&(s,other,i,fi,e,c),known)| {
