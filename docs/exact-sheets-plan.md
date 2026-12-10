@@ -10,16 +10,27 @@
   meeting, as shallow as that, is traced short of a face's edge, so the flank posed at the end is
   not parted where the start pose crosses it. That is the half radian's own: over the whole turn
   the poses meet at the gear's thirtieth of a turn.
-- **The whole turn** (the case itself) gives its 18 walls and 12 fans in 0.7 s and all 367
-  meetings in about 7 minutes (a wall's rail on an end chain, closed on at a tip by halving, is
-  thinned by its length before it is laid). Its arrangement completes in about 11 minutes. A sliver
-  of a fan by its chain's end vertex, its sides stuck near the tool's corner, is now read exactly in
-  the tool posed at the instant membership stuck at (`generating.md`). The trim refuses next at the
-  tool's flank posed at the start: a wall of the flank's group runs 4e-3 to 6e-3 beside it (the
-  flank at instant 0.65 slid nearly onto itself along the screw), and the trim's hair, four times the
-  membership mesh's sag of 5.75e-3, steps over the wall, so the flank's piece reads as the boundary at
-  one point and not at another. A side wants reading within the gap to the nearest other sheet,
-  exactly where that gap is under the membership's sag (S4).
+- **The whole turn** (the case itself) gives its 18 walls and 12 fans in 0.7 s and all their
+  meetings in 213 s (432 before: a rail's crossings are sought only within the other sheet's box,
+  and a seed within its meeting's reach of a rail is dropped). Its trim runs in about 13 minutes on
+  four cores (28 before): an end-pose face and a sheet found apart are given so, and the arrangement
+  no longer searches them (traces 847 → 28 core-seconds); membership is read exactly only where
+  the mesh does not settle (1 850 → 560 core-seconds). The trim reads past the start pose's flank
+  (a side read within half the gap to the nearest sheet), the end pose's flank (a point within two
+  hundred tolerances of another sheet read last: the wall of its group touches it along its rim,
+  1.5e-8 off a thousandth of the roll before) and an unsettled reading (read exactly again), and
+  refuses next along wall 15's rim edge, where the wall's piece reads as the boundary 0.15 from the
+  rim and inside the sweep a unit along it, with no meeting found between: the same tangency of a
+  wall to the end pose along its rim, met from the wall's side (B2's: the end poses cut at the walls'
+  rims).
+- **Where the whole turn's time goes now** (core-seconds, four cores): the arrangement's grid
+  seeds 1 080 — every sheet winds round the worm, so the box two of them share is nearly all of
+  both, and an exact sheet's distance is a search at each of 625 grid points; its edges read
+  against faces about 1 000 (certified roots against an exact sheet's enclosures); membership 560;
+  the candidates' rails and their crossings about 600. The bench's 60 s wants all four an order of
+  magnitude less: the readers of an exact sheet need a cheap stand-in with a bound (its net, held
+  to its fit) to seed and isolate on, the exact sheet only to polish — or the sheets' meetings with
+  each other given by construction, so the arrangement seeks none.
 
 A swept solid's walls are read today in two ways. The polyhedral road (`swept::general`) and the
 canal (`canal::along`) build each wall **exact**: the section solved at Gauss–Lobatto stations of
