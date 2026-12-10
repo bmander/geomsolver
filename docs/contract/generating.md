@@ -2655,7 +2655,14 @@ boundary at a point of it, nearer the boundary than a witness stands, is off it*
 is not where another wall stands nearer than the hair (the spiroid's flank wall past its crossing
 with its neighbour's, 0.006 from it, read as the boundary a hair of 0.04 to either side at every
 point but the one proved inside the sweep); where the proved point stands clear of the boundary by
-`CLEAR` hairs the piece is a witness, as before, and its missing meeting completed. brep-bench's
+`CLEAR` hairs the piece is a witness, as before, and its missing meeting completed. **A side inside
+the tool posed at an end of the roll is in the sweep, read exactly** (`trim::trim`'s `sides`): each
+side's point, a hair off, is classified against the end poses first, and where the sampled reading
+does not settle there it is read again nearer by quarters, down to a hundred tolerances, in the end
+poses alone. The tool may be thinner than the hair: the tapered thread's crest by its end plane is
+6e-3 across, so a hair behind a piece of its cone at the start of the roll passes through it and out,
+and the sampled reading, within its sag of the tool there, never settles (the thread's half radian,
+refused there before, now reads every piece). brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half

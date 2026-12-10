@@ -708,7 +708,25 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // (a point's sides read a hair either way, once it is not proved off the boundary)
     let sides = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
         let Some(n) = outward(f,p) else { return Err("no normal") };
-        let (mut ahead,mut behind) = (swept.member(add(p,scale(n,hair))),swept.member(sub(p,scale(n,hair))));
+        // **a side inside the tool posed at an end of the roll is in the sweep, read exactly**, a hair
+        // off and, where the sampled reading does not settle, nearer by quarters down to a hundred
+        // tolerances: within its sag of the tool's boundary that reading may not settle, and the
+        // tool may be thinner than the hair (the thread's crest by its end plane, 6e-3 across, a
+        // piece of its cone at the start of the roll read through it and out, near the tool there)
+        let inside = |x: V| located.iter().any(|l| l.solid_place(x) == crate::query::Place::In);
+        let member = |way: f64| -> Result<bool,super::member::Unsettled> {
+            let x = add(p,scale(n,way*hair));
+            if inside(x) { return Ok(true) }
+            let read = swept.member(x);
+            if read.is_ok() { return read }
+            let mut h = 0.25*hair;
+            while h >= 1e2*tol {
+                if inside(add(p,scale(n,way*h))) { return Ok(true) }
+                h *= 0.25;
+            }
+            read
+        };
+        let (mut ahead,mut behind) = (member(1.),member(-1.));
         // **a piece of the tool's own face at an end of the roll, read near that end** (#880 Q1b
         // S5): behind it is the tool; ahead of it the sweep reaches just past that end where the
         // face leads the motion there, and not where it trails — read so where membership, a

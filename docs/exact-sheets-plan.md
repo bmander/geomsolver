@@ -2,10 +2,13 @@
 
 **Status (2026-12-10): S1 landed; S2 under way** on branch `claude/gifted-einstein-o2v83i`. The
 tapered thread's half radian now gives all its candidates exact, and all their meetings, in 30 s
-(865 s and refused before). Its arrangement completes in about three minutes. The trim then
-refuses at selection: a piece of one of the tool's cones whose side membership does not settle.
-The crest and root cones are turned about the worm's own axis, so the worm's turn slides each
-along itself, and only the gear's thirtieth carries it off.
+(865 s and refused before). Its arrangement completes in about three minutes. The trim then read
+every piece but one: a sliver of the tool's cone at the start of the roll, by the thread's end plane,
+where the tool is thinner than the trim's hair. A side inside an end pose is now read exactly, by
+smaller hairs where it must be (`generating.md`). It refuses next at the two end poses' own
+meeting: the tool's flank posed at the start and at the end are one surface turned by the gear's
+sixtieth of a radian, and their meeting, as shallow as that, is traced short of a face's edge, so
+the flank posed at the end is not parted where the start pose crosses it.
 
 A swept solid's walls are read today in two ways. The polyhedral road (`swept::general`) and the
 canal (`canal::along`) build each wall **exact**: the section solved at Gauss–Lobatto stations of
