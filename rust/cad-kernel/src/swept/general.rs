@@ -107,13 +107,18 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
     let off_rails = |p: V| rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > 2.*tol);
     let clock = crate::util::clock::Instant::now();
     let mut seeds: Vec<V> = Vec::new();
-    for (from,onto) in [(a,sb),(b,sa)] {
+    // (each edge met with the other sheet's surface only where it passes through that sheet's box:
+    // a crossing of the sheet is in its box — the tapered thread's whole turn, a wall's rims and
+    // rails met with its fans' whole surfaces, 700 core-seconds seeding nothing)
+    for (from,onto,(ol,oh)) in [(a,sb,(lb,hb)),(b,sa,(la,ha))] {
         for e in from.edges() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
             // (an edge lying along a rail — a wall's own rail on the fan it touches — seeds nothing
             // the rail does not hold, and met with a surface it lies on its every point is a root)
             if (0..=8).all(|k| !off_rails(c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.))) { continue }
-            if let crate::query::Meets::At(roots) = crate::query::curve_surface(c,e.t,onto,tol) {
+            let (el,eh) = c.bounds(e.t);
+            if (0..3).any(|k| el[k] > oh[k]+tol || eh[k] < ol[k]-tol) { continue }
+            if let crate::query::Meets::At(roots) = crate::query::curve_surface_within(c,e.t,onto,Tol::new(tol),(ol,oh),tol) {
                 seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| off_rails(p)
                     && crate::util::space::norm(cross(unit(sa,p),unit(sb,p))) > shallowest));
             }

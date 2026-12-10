@@ -2225,7 +2225,10 @@ sheet's meeting with the tool at an end pose takes each end to its own nearest c
 cells (`pose_meeting`), where both ends of the bottom edge's strip's branch had gone to one. **A given
 meeting is the whole of it**: the arrangement seeks nothing more of a pair it is given, so two edges'
 fans sharing a vertex are given, beside its path, every other branch of their meeting
-(`beside_rails`, seeded where an edge of either crosses the other, each seed traced alone); where
+(`beside_rails`, seeded where an edge of either crosses the other, each edge met with the other's
+surface only within the other's box — the tapered thread's whole turn spent 700 core-seconds
+seeding its walls' and fans' crossings over their whole surfaces, finding none — and each seed
+traced alone); where
 the march in space refuses a branch (the two under a degree apart) it is marched in the two sheets'
 own parameters (`marched`: the 3 × 4 Jacobian's null vector, minimum-norm Newton, landed on the
 patch's edge, a cubic or, where it turns within a few points, a polyline within the tolerance).
@@ -2668,16 +2671,22 @@ at, and the side's point is classified in the tool posed at that instant and at 
 a thousandth of the roll either way; inside at one, it is in the sweep (the thread's whole turn: a
 sliver of a fan by its chain's end vertex, within 0.01 of the tool's corner at the instant the chain
 passed, three of the tool's faces within the mesh's sag a hair ahead of it). **Membership within its sag of the tool is read exactly** (`member::Solid::near_exact`): where the
-sampled reading at an instant comes within twice the mesh's sag of the tool, the point (taken into
-the tool's frame at that instant) is measured against the tool's exact B-rep
-(`Located::signed_near`), and the stretch's bar becomes four tolerances of it in place of the sag;
-the mesh decides only where it stands clear. **A side is read within half the gap to the nearest
+reading by the mesh does not settle, it is read again, and where it comes within twice the mesh's
+sag of the tool at an instant, the point (taken into the tool's frame at that instant) is measured
+against the tool's exact B-rep (`Located::signed_near`), the stretch's bar four tolerances of it in
+place of the sag. The mesh settles only where it stands clear of the boundary by its sag, where
+the exact reading agrees, so the B-rep is read only where it says more (every stretch near the tool
+read exactly cost the thread's whole turn 1 850 core-seconds of membership, 8 by the mesh alone). **A side is read within half the gap to the nearest
 other sheet** (`trim::trim`'s `within_gap`): a piece's hair is the trim's, unless another candidate's
 face (not of the piece's own surface) stands nearer a point than that, its foot in its face: then
-half that distance, never below a hundred tolerances. A hair wider than the gap reads the side of
-the sheet beyond, not the piece's: the thread's whole turn has a wall 4–6e-3 from the start pose's
-flank, and a hair of 0.023 behind the flank read past the wall, the flank called boundary where it
-lies inside the sweep and the boundary left open along its line edge. brep-bench's
+half that distance; and a point another sheet stands within two hundred tolerances of is read only
+where no other point of its piece stands clear of every sheet (a ring's wall lying on the torus
+posed at an end over the whole of a piece is read there as before). A hair wider than the gap reads
+the side of the sheet beyond, not the piece's: the thread's whole turn has a wall 4–6e-3 from the
+start pose's flank, and a hair of 0.023 behind the flank read past the wall, the flank called
+boundary where it lies inside the sweep and the boundary left open along its line edge; and the
+wall of the flank's group touches the end pose's flank along its rim there, 1.5e-8 from it a
+thousandth of the roll before, where any hair reads past it. brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half

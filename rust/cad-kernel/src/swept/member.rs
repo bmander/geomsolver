@@ -396,7 +396,21 @@ impl Swept<'_> {
     /// pieces (K1) is read piece by piece over the stretch of the roll each holds, the sweep of a
     /// path its pieces' sweeps united: a member of any is one, and it is settled out only where every
     /// piece settles it so.
+    ///
+    /// **Read by the mesh first, and exactly only where that does not settle** (`near_exact`): the
+    /// mesh's reading settles only where it stands clear of the boundary by its sag, where the exact
+    /// one agrees with it, so the B-rep is read only where it can say more — every stretch near the
+    /// tool read exactly cost the tapered thread's whole turn 1 850 core-seconds of membership, 8
+    /// read by its mesh alone.
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
+        match self.member_read(x,false) {
+            Err(Unsettled::Near {..}) if self.tool.located.is_some() => self.member_read(x,true),
+            read => read,
+        }
+    }
+
+    /// `member`, the tool read by its mesh alone or, `exact`, exactly within its sag (`near_exact`).
+    fn member_read(&self,x: V,exact: bool) -> Result<bool,Unsettled> {
         if let Trajectory::Pieces(pieces) = self.path {
             let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
             let mut unsettled = None;
@@ -443,7 +457,10 @@ impl Swept<'_> {
             let back = pose.inverse().point(x);
             // (read exactly where the mesh stands within twice its sag, `near_exact`: its sag then
             // the tolerance's)
-            let (mut d,inside,sag) = self.tool.near_exact(back);
+            let (mut d,inside,sag) = if exact { self.tool.near_exact(back) } else {
+                let (d,inside) = self.tool.signed_near(back);
+                (d,inside,self.tool.sag)
+            };
             // (the mesh's own signed distance, its side read at any depth: the distance from it
             // within the sag is signed only for the bound below)
             let signed = if inside { -d } else { d };
