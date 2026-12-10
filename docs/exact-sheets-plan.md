@@ -103,6 +103,34 @@ face at a later instant and by its neighbour posed at the roll's start, its righ
 the cut between near `u = ½`. The certainty is moved to where it belongs: the cuts are landed
 and traced on the witness's equations, exactly, and the map only seeds them.
 
+**What N2–N3 found.** On the tapered thread's 32 candidates (two end poses of 20 faces, 18
+walls, 12 fans), 422 cuts traced on an 8 × 8 lattice of each face in 18–27 s (each face apart, on
+four cores; the laying of each as a curve the rest), every one with its partner named by what
+carries it and on it to `1e-11` where that sheet exists. Three things the cuts exposed:
+
+- **A sheet's meeting with itself** (a pose face with its own group posed there, a fan with its
+  own chain at its own instant) is a 2-D set every point of the sheet is on: 180 fan and 126 pose
+  cuts ran onto it before it was refused on landing, on every switch and at every step; none of
+  the remaining cuts meets its own carrier elsewhere.
+- **A posed face bounds only while the tool leaves it**: the start pose's cut ran on round its
+  circle past where the wall takes over until the point's rate along the face's outward normal
+  ends it (`End::Turn`), and the junction is the wall held at the end's instant, since the wall
+  and the posed face meet tangentially there.
+- **The candidates are not complete**: 14 cuts name a wall of group 3 (the cone flank 13–17),
+  which the strip road left out as buried all over at its stations, and 9 name a wall of group 0
+  or 2 the kept walls do not reach (0.1 mm off the nearest). The walls cost 0.74 s for 18: the
+  cuts, not a station's second rate, should decide which bound.
+
+Given as traces, the arrangement projected every point it read onto both family sheets, each
+projection re-solving their contacts, and passed half an hour. Laid as cubic B-splines through the
+meeting's points and tangents, the replay ran end to end with every pair given or apart (2014 of
+2014 met, no search) and was refused at an open boundary beside fan 20 after 443 s: the Boolean
+375 s, of which 191 s read the sheets' own rails and rims against the other sheets (`on_known`
+searches the family sheet whenever a given curve has no closed-form crossing with the edge), and
+the pieces' membership 629 core-seconds. Both are what N4 replaces: an edge of a sheet meets
+another only on their given meeting, at the ends of the cuts that leave through it, and a piece is
+kept where a point of it is not buried.
+
 ## Why
 
 The tapered worm thread turned once in mesh (brep-bench `swept/tapered-thread-turned-once-in-mesh`)
