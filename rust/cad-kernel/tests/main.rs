@@ -66,6 +66,7 @@ mod screwed_copies;
 mod seam_returns;
 mod sheet_rounds;
 mod sheets_on_surfaces;
+mod signed_near;
 mod smoke;
 mod solid_graph;
 mod space;

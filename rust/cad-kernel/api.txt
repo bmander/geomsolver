@@ -443,6 +443,7 @@ fn cad_kernel::Located::outward(&self, fi: usize, p: V) -> Option<V>
 fn cad_kernel::Located::owned(b: Brep, tol: f64) -> Located<'static>
 fn cad_kernel::Located::parameter_box(&self, fi: usize) -> [[f64; 2]; 2]
 fn cad_kernel::Located::read_surface(&self, fi: usize) -> &Surface
+fn cad_kernel::Located::signed_near(&self, p: V, reach: f64) -> Option<f64>
 fn cad_kernel::Located::solid_place(&self, p: V) -> Place
 fn cad_kernel::Located::uv(&self, fi: usize, p: V) -> [f64; 2]
 fn cad_kernel::Mesh::triangles(&self) -> Vec<f64>
@@ -503,6 +504,8 @@ fn cad_kernel::Rigid::then(&self, next: &Rigid) -> Rigid
 fn cad_kernel::Rigid::turn(o: V, a: V, angle: f64) -> Rigid
 fn cad_kernel::Rigid::vector(&self, v: V) -> V
 fn cad_kernel::Run::at(&self, n: &[f64], u: f64) -> (V, V, V)
+fn cad_kernel::Run::at1(&self, n: &[f64], u: f64) -> (V, V)
+fn cad_kernel::Run::hold(&self, i: usize, exact: f64) -> f64
 fn cad_kernel::Run::shape(&self, len: usize) -> (usize, usize, usize)
 fn cad_kernel::Same::as_any(&self) -> &dyn Any
 fn cad_kernel::Same::same(&self, other: &dyn Any) -> bool
@@ -596,6 +599,7 @@ fn cad_kernel::SurfaceDefinition::reach(&self) -> f64
 fn cad_kernel::SurfaceDefinition::reflected(&self, f: &Frame, m: &Rigid) -> Result<(Surface, bool), KernelError>
 fn cad_kernel::SurfaceDefinition::ruled(&self) -> bool
 fn cad_kernel::SurfaceDefinition::sheet(&self) -> bool
+fn cad_kernel::SurfaceDefinition::side(&self, _p: V) -> Option<(f64, V)>
 fn cad_kernel::Tol::both(self) -> f64
 fn cad_kernel::Tol::bracket(self) -> f64
 fn cad_kernel::Tol::checked(self) -> f64
@@ -1274,6 +1278,8 @@ variant cad_kernel::ProfileEdge::Arc { frame: Frame, r: f64, span: Option<[f64; 
 variant cad_kernel::ProfileEdge::Exact(Curve)
 variant cad_kernel::ProfileEdge::Line { a: V, b: V }
 variant cad_kernel::ProfileEdge::Spline(Arc<BSpline>)
+variant cad_kernel::Run::Carried(Curve)
+variant cad_kernel::Run::Contact(Arc<Across>)
 variant cad_kernel::Run::Line
 variant cad_kernel::Run::Round
 variant cad_kernel::Run::Spline { degree: usize, knots: Vec<f64>, weights: Option<Vec<f64>> }

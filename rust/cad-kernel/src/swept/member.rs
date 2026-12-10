@@ -69,6 +69,9 @@ pub struct Solid { pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
     /// its signed distance (a ball, a torus, a drum, a wheel turned from a triangle): the surfaces,
     /// each with the sign its face reads outward, and the scale they are read at
     exact: Option<(Vec<(crate::geom::Surface,f64)>,f64)>,
+    /// any other tool located exactly, its scale and its tolerance: where the mesh stands within
+    /// twice its sag of a point, the point's distance read off the B-rep instead (`near_exact`)
+    located: Option<(crate::query::Located<'static>,f64,f64)>,
     /// the mesh's box: what a slide of it can reach between two poses lies in the box of its
     /// corners at both (`Swept::clear_of`)
     bounds: (V,V) }
@@ -110,10 +113,14 @@ impl Solid {
             m.sag.max(measured)/scale+1e-12*(1.+size)
         };
         let sag = if exact.is_some() { 1e-12*(1.+size) } else { mesh_sag };
+        let located = if exact.is_some() { None } else {
+            let tol = crate::geom::tolerance(b.size());
+            Some((crate::query::Located::owned(b.clone(),tol),scale,tol/scale))
+        };
         let (vertex_normals,edge_normals) = pseudo_normals(&pts,&m.tris);
         let bounds = pts.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(l,h),p|
             (std::array::from_fn(|k| l[k].min(p[k])),std::array::from_fn(|k| h[k].max(p[k]))));
-        Ok(Solid {pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,bounds})
+        Ok(Solid {pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,bounds})
     }
 
     /// The signed distance at `p` read exactly (`exactly`): the greatest of the faces' signed distances.
@@ -121,6 +128,24 @@ impl Solid {
         let (faces,scale) = self.exact.as_ref()?;
         let q = p.map(|x| x*scale);
         Some(greatest(faces,q)/scale)
+    }
+
+    /// **The signed distance at `p` and how far it may stand off the boundary's own, read exactly
+    /// where the mesh cannot**: the mesh's (`signed_near`) and its sag; but where that stands within
+    /// twice the sag of the boundary and the tool is located (`located`), the B-rep's own
+    /// (`Located::signed_near`), held to its tolerance — a point a hair off a sheet that another
+    /// stands beside nearer than the mesh's sag (the tapered thread's flank and the wall of its
+    /// group 4e-3 off it) read by the sweep's own boundary, not its mesh's.
+    pub(crate) fn near_exact(&self,p: V) -> (f64,bool,f64) {
+        let (d,inside) = self.signed_near(p);
+        if d > 2.*self.sag { return (d,inside,self.sag) }
+        let Some((located,scale,tol)) = &self.located else { return (d,inside,self.sag) };
+        let q = p.map(|x| x*scale);
+        match located.signed_near(q,(d+2.*self.sag)*scale) {
+            Some(e) => ((e/scale).abs(),e < 0.,4.*tol),
+            None if d <= *tol => (0.,false,4.*tol),
+            None => (d,inside,self.sag),
+        }
     }
 
     /// How many triangles the boundary is meshed in.
@@ -392,7 +417,6 @@ impl Swept<'_> {
         // (and how fast the point carried back changes its speed, where the motion bounds that: a
         // stretch's reach is then also its speed read at the stretch's middle and that, `reach`)
         let accel = self.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
-        let sag = self.tool.sag;
         let finest = FINEST*(b-a).abs().max(1e-300);
         // **best first** (#810): each stretch keyed by the least signed distance its parent's
         // reading allows over it, `d − L h`, the deepest first, ties in the order pushed — so a pose
@@ -417,7 +441,9 @@ impl Swept<'_> {
             // winding number over every triangle at every stretch was nine tenths of a worm wheel's
             // hobbing (19 382 triangles, 28 s of 31)
             let back = pose.inverse().point(x);
-            let (mut d,inside) = self.tool.signed_near(back);
+            // (read exactly where the mesh stands within twice its sag, `near_exact`: its sag then
+            // the tolerance's)
+            let (mut d,inside,sag) = self.tool.near_exact(back);
             // (the mesh's own signed distance, its side read at any depth: the distance from it
             // within the sag is signed only for the bound below)
             let signed = if inside { -d } else { d };

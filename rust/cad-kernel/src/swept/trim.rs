@@ -708,8 +708,32 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         false
     };
     // (a point's sides read a hair either way, once it is not proved off the boundary)
+    // **a side is read within half the gap to the nearest other sheet**: the hair at `p` the least
+    // of the trim's and half the distance to the nearest foot of `p` on any other face holding it,
+    // no nearer than a hundred tolerances — a sheet through `p` itself (a neighbour at the piece's
+    // edge, a patch of the one surface) not counted. A hair past another sheet reads that sheet's
+    // side, not the piece's: the tapered thread's flank posed at the start, a wall of its group 4e-3
+    // beside it and the hair four times the membership's sag of 5.75e-3, read as the boundary at
+    // one point of a piece and not at another. Within the membership mesh's sag the sweep is read
+    // exactly (`member::Solid::near_exact`).
+    let placed: Vec<crate::query::Located> = candidates.iter().map(|c| crate::query::Located::new(c,tol)).collect();
+    let within_gap = |f: &crate::topo::Face,p: V| -> f64 {
+        let floor = 1e2*tol;
+        let (lo,hi) = (p.map(|x| x-hair),p.map(|x| x+hair));
+        let mut gap = f64::INFINITY;
+        for (k,c) in candidates.iter().enumerate() {
+            for (g,face) in c.faces().iter().enumerate() {
+                if std::ptr::eq(face,f) || !crate::boolean::overlap(&boxes[k][g],&(lo,hi),0.) || alike(&face.surface,&f.surface,tol) { continue }
+                let q = face.surface.point(placed[k].uv(g,p));
+                let d = distance(p,q);
+                if d > floor && d < gap && placed[k].face_holds(g,q) { gap = d }
+            }
+        }
+        if gap < hair { (0.5*gap).max(floor) } else { hair }
+    };
     let sides = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
         let Some(n) = outward(f,p) else { return Err("no normal") };
+        let hair = within_gap(f,p);
         // **a side inside the tool posed at an end of the roll is in the sweep, read exactly**, a hair
         // off and, where the sampled reading does not settle, nearer by quarters down to a hundred
         // tolerances: within its sag of the tool's boundary that reading may not settle, and the

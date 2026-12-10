@@ -2909,6 +2909,41 @@ impl<'a> Located<'a> {
         if inside { Place::In } else { Place::Out }
     }
 
+    /// **The signed distance from `p` to the solid's boundary, where that is within `reach`**:
+    /// negative inside. The nearest of each face's foot of `p` (`uv`), where the face holds it,
+    /// and of each edge's nearest point (`nearest`, its ends the vertices), over the faces whose
+    /// boxes come within `reach`; signed by the outward normal there where the nearest point lies
+    /// within a face, and by `solid_place` where it lies on an edge or a vertex, where the faces
+    /// there disagree. None where nothing of the boundary is within `reach`, or where the point is
+    /// on it to the tolerance and `solid_place` reads it `On`. A foot is Newton's, near the point:
+    /// held to a reach within which each face's nearest point is its foot.
+    pub fn signed_near(&self,p: V,reach: f64) -> Option<f64> {
+        // (the nearest distance, and whether `p` stands outside, where the face's normal says)
+        let mut best: Option<(f64,Option<bool>)> = None;
+        let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        for (fi,f) in self.b.faces().iter().enumerate() {
+            if gap(self.space[fi],p) > reach { continue }
+            let uv = self.uv(fi,p);
+            let q = f.surface.point(uv);
+            let d = distance(p,q);
+            if d <= reach && best.is_none_or(|b| d < b.0) && self.face_place(fi,q) == Place::In {
+                let n = f.surface.normal(uv).map(|n| if f.reversed { scale(n,-1.) } else { n });
+                best = Some((d,n.map(|n| dot(sub(p,q),n) >= 0.)));
+            }
+            for c in f.loops.iter().flatten() {
+                if !seen.insert(c.edge.index()) { continue }
+                let (_,d) = self.nearest(c.edge.raw(),p);
+                if d <= reach && best.is_none_or(|b| d < b.0) { best = Some((d,None)) }
+            }
+        }
+        let (d,side) = best?;
+        let outside = match side {
+            Some(out) => out,
+            None => match self.solid_place(p) { Place::In => false,Place::Out => true,Place::On => return None },
+        };
+        Some(if outside { d } else { -d })
+    }
+
     /// Where a point of space stands against the solid: `On` within `tol` of a face, otherwise by
     /// the parity of the faces a ray from it crosses (a ray grazing an edge or touching a face, or
     /// one whose reading against a face was refused, is abandoned for another direction).

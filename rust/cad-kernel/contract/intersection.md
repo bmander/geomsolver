@@ -320,6 +320,19 @@ out of it by what was asked before (the gate: the exact meeting of the toe's fan
 tolerances and more inside both faces, read in both cold and after the flank's inverse is asked
 elsewhere; before, read out 24 and 4 tolerances inside the fold rail).
 
+## A point's distance from a solid is signed by the face or the edge it is nearest
+
+**Gate:** `signed_near::a_box_reads_its_distance_signed_by_its_faces_edges_and_corners`.
+
+**A point's distance from a solid within a reach is signed** (`Located::signed_near`): the nearest
+of each face's foot that lies in the face (`face_place`, the face's own drawing of its boundary)
+and each edge's nearest point, each within the reach; a face's foot signs it by the face's outward
+normal, an edge's (or a corner's, an edge's end) by the solid's own classification of the point
+(`solid_place`), which a point beside an edge reads soundly where the normals of the faces meeting
+there disagree. Nothing within the reach is `None`, and a point on the boundary by classification
+is `None` too: the reader that asked keeps its own answer. Beside a box's face a quarter in, its
+distance is −0.25; half out beside an edge, +0.5; beside a corner the corner's distance.
+
 ## A face's box holds every point of it, a face wound round an axis many times included
 
 **Gate:** `swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.

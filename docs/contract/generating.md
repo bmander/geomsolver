@@ -2667,7 +2667,17 @@ posed there**: membership that does not settle says the instant it stood within 
 at, and the side's point is classified in the tool posed at that instant and at instants beside it,
 a thousandth of the roll either way; inside at one, it is in the sweep (the thread's whole turn: a
 sliver of a fan by its chain's end vertex, within 0.01 of the tool's corner at the instant the chain
-passed, three of the tool's faces within the mesh's sag a hair ahead of it). brep-bench's
+passed, three of the tool's faces within the mesh's sag a hair ahead of it). **Membership within its sag of the tool is read exactly** (`member::Solid::near_exact`): where the
+sampled reading at an instant comes within twice the mesh's sag of the tool, the point (taken into
+the tool's frame at that instant) is measured against the tool's exact B-rep
+(`Located::signed_near`), and the stretch's bar becomes four tolerances of it in place of the sag;
+the mesh decides only where it stands clear. **A side is read within half the gap to the nearest
+other sheet** (`trim::trim`'s `within_gap`): a piece's hair is the trim's, unless another candidate's
+face (not of the piece's own surface) stands nearer a point than that, its foot in its face: then
+half that distance, never below a hundred tolerances. A hair wider than the gap reads the side of
+the sheet beyond, not the piece's: the thread's whole turn has a wall 4–6e-3 from the start pose's
+flank, and a hair of 0.023 behind the flank read past the wall, the flank called boundary where it
+lies inside the sweep and the boundary left open along its line edge. brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half
