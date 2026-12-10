@@ -44,6 +44,10 @@ pub enum Partner { Wall { group: usize },Fan { chain: usize },Pose { end: usize,
 #[derive(Clone,Debug)]
 pub struct Cut { pub sheet: (usize,usize),pub partner: Partner,pub pts: Vec<V>,pub uv: Vec<Uv>,pub instants: Vec<f64>,
     pub closed: bool,
+    /// **The cut laid as a curve** (`laid`): the cubic through its points with the meeting's own
+    /// tangents there, its parameter their chord length, each span halved until its middle stands
+    /// within a quarter of the tolerance of the meeting's — read with no sheet evaluated.
+    pub curve: Option<crate::geom::Curve>,
     /// Why it ends each way (`End`), its start's first.
     pub ends: [End;2] }
 
@@ -191,7 +195,7 @@ fn pull(eqs: &Eqs,mut z: Vec<f64>,tol: f64,pin: &dyn Fn(&[f64]) -> Vec<(f64,Vec<
         }
     }
     let (r,_,x) = eqs.read(&z)?;
-    (norm([r[0],r[1],r[2]]) <= tol).then_some((z,x))
+    (norm([r[0],r[1],r[2]]) <= tol && pin(&z).iter().all(|(pr,_)| pr.abs() <= tol)).then_some((z,x))
 }
 
 /// Whether `z`'s unknowns stand within the sheet's parameters `inside`, the witness's face or
@@ -509,6 +513,89 @@ fn trivial(own: Option<Partner>,w: Witness,z: &[f64],read: &Smooth,roll: [f64;2]
     }
 }
 
+/// The most times a span of a laid cut is halved.
+const MOST_HALVINGS: usize = 12;
+
+/// **A cut's steps laid as a curve** (`Cut::curve`): each step's unit tangent, the meeting's own
+/// (its equations' null vector carried to space by the sheet's rates), turned the way the steps
+/// run; each span's middle pulled onto the meeting from the middle of its ends' sheet parameters, held
+/// square to the span in the sheet's parameters, and the span halved there where the cubic through its ends stands off it by more than a quarter of
+/// `tol`; then the C¹ cubic B-spline through them (each interior knot doubled, the inner poles a
+/// third of each chord along the tangents). The steps with those added, and the curve; none where
+/// two steps coincide or a tangent is not read.
+fn laid(base: &Eqs,steps: Vec<Step>,tol: f64) -> (Vec<Step>,Option<crate::geom::Curve>) {
+    let eqs = |w: Witness| Eqs {w,..*base};
+    let unit = |st: &Step| -> Option<V> {
+        let e = eqs(st.w);
+        let (_,j,_) = e.read(&st.z)?;
+        let t = tangent(&j)?;
+        let (_,xu,xs) = e.a.d1([st.z[0],st.z[1]]);
+        crate::util::space::normalised(add(scale(xu,t[0]),scale(xs,t[1])))
+    };
+    let mut steps = steps;
+    let mut tangents: Vec<Option<V>> = steps.iter().map(unit).collect();
+    let orient = |tangents: &mut [Option<V>],steps: &[Step]| for i in 0..steps.len() {
+        let chord = if i+1 < steps.len() { sub(steps[i+1].x,steps[i].x) } else { sub(steps[i].x,steps[i-1].x) };
+        if let Some(t) = tangents[i].as_mut() { if dot(*t,chord) < 0. { *t = scale(*t,-1.) } }
+    };
+    orient(&mut tangents,&steps);
+    let cubic = |a: V,ta: V,b: V,tb: V,f: f64| -> V {
+        let h = distance(a,b);
+        let (p1,p2) = (add(a,scale(ta,h/3.)),sub(b,scale(tb,h/3.)));
+        let g = 1.-f;
+        let mut out = [0.;3];
+        for k in 0..3 { out[k] = g*g*g*a[k]+3.*g*g*f*p1[k]+3.*g*f*f*p2[k]+f*f*f*b[k] }
+        out
+    };
+    // (each span halved at the meeting's middle while the cubic stands off it)
+    let mut i = 0;
+    let mut halvings = vec![0usize;steps.len()];
+    while i+1 < steps.len() {
+        let (a,b) = (&steps[i],&steps[i+1]);
+        let (Some(ta),Some(tb)) = (tangents[i],tangents[i+1]) else { i += 1; continue };
+        if a.w != b.w || a.z.len() != b.z.len() || halvings[i] >= MOST_HALVINGS { i += 1; continue }
+        // (the sheet's parameters halfway, the witness's from the span's start: a face's own may
+        // run across its seam between the two)
+        let mut mid = a.z.clone();
+        mid[0] = 0.5*(a.z[0]+b.z[0]);
+        mid[1] = 0.5*(a.z[1]+b.z[1]);
+        let e = eqs(a.w);
+        // (held to the line through the middle square to the span in the sheet's parameters, so it
+        // stays between the span's ends)
+        let d = [b.z[0]-a.z[0],b.z[1]-a.z[1]];
+        let (m0,m1) = (mid[0],mid[1]);
+        let held = |z: &[f64]| { let mut row = vec![0.;z.len()]; row[0] = d[0]; row[1] = d[1]; vec![((z[0]-m0)*d[0]+(z[1]-m1)*d[1],row)] };
+        let Some((zm,xm)) = pull(&e,mid,tol,&held) else { i += 1; continue };
+        let h = cubic(a.x,ta,b.x,tb,0.5);
+        if distance(h,xm) <= 0.25*tol { i += 1; continue }
+        let st = Step {w:a.w,z:zm,x:xm};
+        let t = unit(&st).map(|t| if dot(t,ta) < 0. { scale(t,-1.) } else { t });
+        let n = halvings[i]+1;
+        steps.insert(i+1,st);
+        tangents.insert(i+1,t);
+        halvings[i] = n;
+        halvings.insert(i+1,n);
+    }
+    let Some(tangents) = tangents.into_iter().collect::<Option<Vec<V>>>() else { return (steps,None) };
+    // (the B-spline: its knots the chord lengths run, each inside one doubled)
+    let mut run = vec![0.];
+    for w in steps.windows(2) { run.push(run[run.len()-1]+distance(w[0].x,w[1].x)) }
+    if run.windows(2).any(|w| !(w[1] > w[0])) { return (steps,None) }
+    let n = steps.len();
+    let mut knots = vec![run[0];4];
+    for &t in &run[1..n-1] { knots.extend([t,t]) }
+    knots.extend([run[n-1];4]);
+    let mut poles = vec![steps[0].x];
+    for i in 0..n-1 {
+        let h = run[i+1]-run[i];
+        poles.push(add(steps[i].x,scale(tangents[i],h/3.)));
+        poles.push(sub(steps[i+1].x,scale(tangents[i+1],h/3.)));
+    }
+    poles.push(steps[n-1].x);
+    let curve = crate::nurbs::BSpline::new(3,knots,poles).ok().map(|b| crate::geom::Curve::BSpline(std::sync::Arc::new(b)));
+    (steps,curve)
+}
+
 /// The instant a witness's unknowns hold its point at.
 fn instant(w: Witness,z: &[f64]) -> f64 { match w { Witness::Face {..} => z[4],Witness::Edge {..} => z[3],Witness::End {end,..} => end } }
 
@@ -632,11 +719,14 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
             if let Some(last) = piece.last() { pieces.push((partner(last.w,read,roll),piece)) }
             let whole = pieces.len() == 1;
             let n = pieces.len();
-            for (i,(key,ps)) in pieces.into_iter().enumerate() {
+            for (i,(key,mut ps)) in pieces.into_iter().enumerate() {
+                // (a step on the last, as a junction's pair or a closure's, is one point)
+                ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
                 if ps.len() < 2 { continue }
                 let e = [if i == 0 { ends[0] } else { End::Witness },if i+1 == n { ends[1] } else { End::Witness }];
+                let (ps,curve) = laid(&eqs,ps,tol);
                 out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
-                    instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),closed:closed && whole,ends:e});
+                    instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),closed:closed && whole,ends:e,curve});
             }
             break
             }

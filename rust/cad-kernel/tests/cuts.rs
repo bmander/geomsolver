@@ -34,10 +34,22 @@ fn a_ball_slid_past_a_floor_cuts_it_round_a_stadium() {
                 Partner::Wall {..} => assert!((p[1].abs()-rho).abs() < 1e-8 && (p[0]-s).abs() < 1e-8,"{p:?} at {s}"),
                 Partner::Pose {end:e,..} => {
                     let x = p[0]-roll[e];
-                    assert!(((x*x+p[1]*p[1]).sqrt()-rho).abs() < 1e-8 && x*(e as f64*2.-1.) >= -1e-8,"{p:?} posed at {e}");
+                    assert!(((x*x+p[1]*p[1]).sqrt()-rho).abs() < 1e-8 && x*(e as f64*2.-1.) >= -1e-8,"{p:?} posed at {e}: {:?} {:?} of {}",c.ends,&c.pts[c.pts.len()-3..],c.pts.len());
                 }
                 Partner::Fan {..} => panic!("a ball has no sharp edge: {c:?}"),
             }
+        }
+        // (the cut laid as a curve, read between its points: on the stadium's edge to the tolerance)
+        let curve = c.curve.as_ref().unwrap_or_else(|| panic!("a cut laid as a curve: {:?} {:?} {:?}",c.partner,c.pts.len(),c.pts.windows(2).map(|w| cad_kernel::util::space::distance(w[0],w[1])).fold(f64::INFINITY,f64::min)));
+        let [t0,t1] = cad_kernel::geom::curve_domain(curve).unwrap();
+        for k in 0..=64 {
+            let p = curve.point(t0+(t1-t0)*k as f64/64.);
+            let off = match c.partner {
+                Partner::Wall {..} => (p[1].abs()-rho).abs(),
+                Partner::Pose {end:e,..} => { let x = p[0]-roll[e]; ((x*x+p[1]*p[1]).sqrt()-rho).abs() }
+                Partner::Fan {..} => unreachable!(),
+            };
+            assert!(off <= tol && (p[2]-0.3).abs() <= tol,"{p:?} stands {off:e} off the stadium");
         }
         match c.partner { Partner::Wall {..} => wall += len,Partner::Pose {end:0,..} => start += len,_ => end += len }
     }

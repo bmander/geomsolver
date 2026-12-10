@@ -1516,9 +1516,17 @@ their joint equations have a double root there. The partner is named by what car
 group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
 face posed at an end with its group posed there, a wall or a fan with its carrier at its own
 instant) is never landed on, never switched onto, and ends a trace that reaches it (`End::Fold`).
-Each candidate face's cuts are read apart, all at once. A ball slid past a floor cuts it round its
-stadium, the sides on the wall at the instant `x` and the half circles on the ball posed at
-either end, to `1e-8`. (`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
+Each candidate face's cuts are read apart, all at once. Each cut is laid as a curve
+(`Cut::curve`): the C¹ cubic B-spline through its points with the meeting's own tangents there,
+each span halved where its middle, pulled onto the meeting held square to the span, stands off
+the cubic by more than a quarter of the tolerance (a span's middle guessed from its start's
+witness parameters, a face's own running across its seam between the two) — so the arrangement
+reads a given cut with no sheet evaluated, where a trace projects every point it reads onto both
+family sheets, each projection solving their contacts again (the tapered thread's cuts given as
+traces, its arrangement past half an hour). A ball slid past a floor cuts it round its stadium,
+the sides on the wall at the instant `x` and the half circles on the ball posed at either end, to
+`1e-8`, their laid curves on it to the tolerance between their points.
+(`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
 
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a
