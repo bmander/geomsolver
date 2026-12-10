@@ -3335,7 +3335,9 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surf
     let searched = if sampled.is_empty() || rests.is_empty() { None } else { 'read: {
         let mut all = Vec::new();
         for rest in rests {
-            match search(rest) {
+            // (a given meeting is the whole of it: read along the edge near its curves, not searched)
+            let read = if given { Meets::At(signed_roots(c,rest,surface,&sampled,reach)) } else { search(rest) };
+            match read {
                 Meets::Refused(_) => break 'read None,
                 Meets::At(roots) => all.extend(roots),
                 meets => return meets,
@@ -3381,6 +3383,58 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surf
         Some(found) => { let speed = c.speed().max(part::NOUGHT); with_crossings(onto(found,&roots,speed,tol),&roots,speed,tol) }
         None => roots,
     })
+}
+
+/// How many places a stretch of an edge near a given meeting's curve is read at (`signed_roots`):
+/// the stretch is a few of the 512 chords `meeting::near` samples the curve in, so a thirty-second
+/// of it is far finer than the curve bends over.
+const SIGNED_READS: usize = 32;
+
+/// **Where an edge meets a surface along a stretch near a given meeting's curve** (#880 N4,
+/// `on_known`): the surface's implicit read at `SIGNED_READS` places along the stretch, each change
+/// of its sign a crossing, halved to the edge's own rounding; and each least of its size between
+/// two places of one sign a touch, where the edge's point there, its size closed in on by golden
+/// section, stands within `reach` of one of the meeting's `curves`. A given meeting is the whole of
+/// it (its curves lie on both surfaces, by construction), so the edge meets the surface only near
+/// them, and nothing past these stretches is read: the search for where a swept sheet's rail meets
+/// a family sheet, near where it crosses a cut at a shallow angle, read boxes along the stretch on
+/// the family's exact sheet, up to five seconds an edge, 150 core-seconds of the tapered thread's
+/// whole turn.
+fn signed_roots(c: &Curve,[a,b]: [f64;2],surface: &Surface,curves: &[&Curve],reach: f64) -> Vec<(f64,bool)> {
+    let at = |s: f64| surface.implicit(c.point(s));
+    let place = |k: usize| a+(b-a)*k as f64/SIGNED_READS as f64;
+    let reads: Vec<(f64,f64)> = (0..=SIGNED_READS).map(|k| { let s = place(k); (s,at(s)) }).collect();
+    let mut roots: Vec<(f64,bool)> = Vec::new();
+    let settled = |x: f64,y: f64| { let m = 0.5*(x+y); m == x || m == y };
+    for w in reads.windows(2) {
+        let ((s0,f0),(s1,f1)) = (w[0],w[1]);
+        if f0 == 0. { roots.push((s0,false)); continue }
+        if (f0 < 0.) == (f1 < 0.) || f1 == 0. { continue }
+        let (mut lo,mut hi,low) = (s0,s1,f0 < 0.);
+        while !settled(lo,hi) {
+            let m = 0.5*(lo+hi);
+            if (at(m) < 0.) == low { lo = m } else { hi = m }
+        }
+        roots.push((0.5*(lo+hi),false));
+    }
+    if reads[SIGNED_READS].1 == 0. { roots.push((b,false)) }
+    // (a touch: a least of the size between two places of one sign, nearer the meeting than `reach`)
+    let near = |s: f64| { let p = c.point(s); curves.iter().any(|g| distance(g.point(g.inverse(p)),p) <= reach) };
+    for k in 1..SIGNED_READS {
+        let ((_,fl),(_,fm),(_,fr)) = (reads[k-1],reads[k],reads[k+1]);
+        if (fl < 0.) != (fm < 0.) || (fm < 0.) != (fr < 0.) || fm.abs() > fl.abs() || fm.abs() > fr.abs() { continue }
+        let (mut lo,mut hi) = (reads[k-1].0,reads[k+1].0);
+        const GOLD: f64 = 0.381_966_011_250_105_1;
+        for _ in 0..60 {
+            if settled(lo,hi) { break }
+            let (x,y) = (lo+GOLD*(hi-lo),hi-GOLD*(hi-lo));
+            if at(x).abs() <= at(y).abs() { hi = y } else { lo = x }
+        }
+        let s = 0.5*(lo+hi);
+        if near(s) && !roots.iter().any(|&(r,_)| (r-s).abs() <= (b-a)/SIGNED_READS as f64) { roots.push((s,true)) }
+    }
+    roots.sort_by(|x,y| x.0.total_cmp(&y.0));
+    roots
 }
 
 /// **The search's roots, and every crossing of a known meeting it left** (`on_known`): a crossing

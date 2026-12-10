@@ -485,7 +485,14 @@ point lies on the cut; a helix or a cut of a sheet of the screw where their rule
 each of its roots taken onto the crossing nearest it (a crossing of two curves all but tangent — a
 rim crossing a path near a fold of its contact — the search settles where the sampled polish misses
 it), or read off the crossings alone where the search is refused (a swept sheet's rail leaves the
-tool posed at its end tangent to it). Sampled, the 236 cuts' crossings of brep-bench's
+tool posed at its end tangent to it). Where every meeting read is given, it is the whole of what the
+edge meets the surface on, and the stretches near its curves are read along the edge, not searched
+(#880 N4, `signed_roots`): the surface's implicit at `SIGNED_READS` places along each, each change
+of its sign a crossing halved to the edge's rounding, and a least of its size between two places of
+one sign, standing within the reach of a curve of the meeting, a touch. The search there read boxes
+along a swept sheet's rail on a family's exact sheet, near where the rail crosses a cut at a shallow
+angle, up to five seconds an edge (the tapered thread's whole turn: its arrangement's edges 153 s
+before, 129 s after). Sampled, the 236 cuts' crossings of brep-bench's
 swept/tetrahedron-screwed were more than half its arrangement's edges' time, the solid the same
 either way.
 
