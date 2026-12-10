@@ -514,6 +514,28 @@ untilted, the seam stands on it; gates
 `swept_closed::a_box_screwed_inside_a_tilted_rod_is_the_tunnel_turned` and
 `the_tilted_tunnel_an_ulp_moved_and_turned_a_little_more`, slow tier).
 
+## An edge is searched only near a known meeting, and not where it crosses a given one steeply
+
+**Gate:** `arrangement::an_edge_crossing_a_given_meeting_steeply_is_read_off_it_with_no_search`.
+
+**An edge is searched only near a known meeting, and not where it crosses a given one steeply**
+(#1077, `on_known`, `meeting::near`, `STEEP`): it meets the other surface only on the meeting, so where a
+curve of it is sampled, the search reads the edge only where it comes near that curve — its
+chords within the reach and a chord of either curve of one of the curve's, sampled as
+`meeting::crossings` samples (`crossings_near`), grown by a chord either side — or passes a touch
+given. Where the meeting was **given** (`Met::On`'s flag: the caller's word that its curves are the
+whole of it, exact), a stretch where the polish found the edge crossing the curve at a sine of a
+tenth or more is read off that crossing and not searched: two crossings within those few chords
+would turn the curve through more than its chords are sampled to bend. A meeting the kernel traced
+itself keeps the search there: a trace across a net folded just past its face may leave a branch
+or a crossing the search finds (`patch_layers::a_patch_over_a_near_layer_is_pierced`, and four
+screwed solids of `swept_closed`, failed without it). A search finding nothing is the whole reading
+(no crossing at all) only where it read every crossing's place — no crossing was settled steeply
+and none read in closed form. The search over the whole edge was what the tapered thread's whole
+turn spent most of its arrangement on — its rails, rims and fans read against the family sheets,
+each a contact solved anew at every point the search asked: 377 of 470 core-seconds, 122 of 264
+with this rule.
+
 ## An end of an edge on a known meeting is read there by construction
 
 **Gate:**

@@ -834,3 +834,62 @@ fn an_edge_leaving_a_point_of_a_given_meeting_and_hugging_the_face_is_read_at_it
     assert!(laid[0][0].abs() < 1e-12 && (laid[0][1]-1.).abs() < 1e-12,"{laid:?}");
     assert_eq!(complex.cells().unwrap().len(),3);
 }
+
+/// **An edge crossing a given meeting steeply is read off it, with no search** (#1077, a kernel
+/// gate with no sweep in it): the sheet `z = x − y²`, a net quadratic across it and linear along
+/// it, cuts a block `[−2, 2] × [−1, 1] × [−1.5, 0]`, every meeting of theirs given — the parabolas
+/// `x = y²` in its top and `x = y² − 1.5` in its bottom, the lines `x = z + 1` in its sides `y = ±1`,
+/// and none in its ends `x = ±2`, which the sheet passes clear of within them; and the domain's
+/// likewise. Each edge of the block
+/// crosses a parabola steeply where it crosses one at all, and passes the others far off: an edge
+/// meets the sheet only on the meeting, so the search reads it only near a curve of it, and not
+/// where it crosses one steeply — there the crossing's polish is the reading. No edge is searched
+/// against the sheet or the sheet's against the block, the crossings are vertices to the rounding,
+/// and the block is cut in `∫∫ (y² + z + 2) dz dy = 4.75` and the rest.
+#[test]
+fn an_edge_crossing_a_given_meeting_steeply_is_read_off_it_with_no_search() {
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
+    use cad_kernel::geom::{BSpline,Curve};
+    use cad_kernel::nurbs::Net;
+    use cad_kernel::util::space::distance;
+    // (the sheet's quadratic Bernstein poles across it, at each end along it)
+    let poles = |u: f64| [[u+2.25,-1.5,u],[u-2.25,0.,u],[u+2.25,1.5,u]];
+    let (a,b) = (poles(-3.),poles(3.));
+    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],(0..3).map(|i| vec![a[i],b[i]]).collect(),None);
+    let sheet = cad_kernel::build::sheet(net).unwrap();
+    let s = sheet.faces()[0].surface.clone();
+    let solid = block([-2.,-1.,-1.5],[2.,1.,0.]);
+    let domain = block([-4.,-1.25,-2.5],[4.,1.25,1.]);
+    let face = |b: &Brep,p: [f64;3]| b.faces().iter().find(|f| f.surface.implicit(p).abs() < 1e-12 && f.surface.kind() == "plane")
+        .unwrap_or_else(|| panic!("a face through {p:?}")).surface.clone();
+    // (the sheet's meeting with the plane `z = c` over `y` in [−w, w], and with the plane `y = c`)
+    let parabola = |z: f64,w: f64| Curve::BSpline(std::sync::Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],
+        vec![[w*w+z,-w,z],[-w*w+z,0.,z],[w*w+z,w,z]]).unwrap()));
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let side = |y: f64| Curve::Line {p:[y*y,y,0.],d:[h,0.,h]};
+    let given: Vec<Given> = [
+        (face(&solid,[0.,0.,0.]),vec![parabola(0.,1.)]),(face(&solid,[0.,0.,-1.5]),vec![parabola(-1.5,1.)]),
+        (face(&solid,[0.,1.,-1.]),vec![side(1.)]),(face(&solid,[0.,-1.,-1.]),vec![side(-1.)]),
+        (face(&solid,[2.,0.,-1.]),vec![]),(face(&solid,[-2.,0.,-1.]),vec![]),
+        (face(&domain,[0.,0.,1.]),vec![parabola(1.,1.25)]),(face(&domain,[0.,0.,-2.5]),vec![parabola(-2.5,1.25)]),
+        (face(&domain,[0.,1.25,0.]),vec![side(1.25)]),(face(&domain,[0.,-1.25,0.]),vec![side(-1.25)]),
+        (face(&domain,[4.,0.,0.]),vec![]),(face(&domain,[-4.,0.,0.]),vec![]),
+    ].into_iter().map(|(f,curves)| Given {surfaces:[f,s.clone()],curves,touches:Vec::new()}).collect();
+    let m = cad_kernel::util::meter::Meter::new(cad_kernel::util::meter::Budget::UNLIMITED);
+    let complex = cad_kernel::util::meter::within(&m,|| arrangement_given(&domain,&[&solid,&sheet],&given,1e-9))
+        .unwrap_or_else(|e| panic!("not arranged: {e}"));
+    assert_eq!(m.crossings("line","bspline"),[0,0],"a block's edge searched against the sheet");
+    assert_eq!(m.crossings("bspline","plane"),[0,0],"a sheet's rim searched against the block");
+    for p in [[1.,1.,0.],[1.,-1.,0.],[-0.5,1.,-1.5],[-0.5,-1.,-1.5]] {
+        let off = complex.b.vertices().iter().map(|v| distance(v.p,p)).fold(f64::INFINITY,f64::min);
+        assert!(off <= 1e-12,"the crossing {p:?} a vertex {off:e} off");
+    }
+    let all = [&domain,&solid,&sheet];
+    let inside = members(&complex,&all,1e-9).unwrap();
+    let cells = complex.cells().unwrap();
+    let mut held: Vec<f64> = (1..cells.len()).filter(|&i| inside[i][1]).map(|i| cells[i].volume).collect();
+    held.sort_by(f64::total_cmp);
+    assert_eq!(held.len(),2,"the block in two: {held:?}");
+    close(held[0],4.75,1e-9);
+    close(held[1],7.25,1e-9);
+}

@@ -1167,11 +1167,13 @@ pub(crate) fn common(a: super::geom::Box3,b: super::geom::Box3,pad: f64) -> supe
 }
 
 /// **What two surfaces are known to meet on** (#990, `Shared::known`): they are one, or they meet
-/// on these curves and touch at these points besides.
+/// on these curves and touch at these points besides — and whether that meeting was given, its
+/// curves the whole of it on the caller's word (#1077: an edge crossing one steeply is read off the
+/// crossing alone, `boolean::on_known`), or found by the kernel.
 #[derive(Clone,Debug)]
 pub(crate) enum Met {
     Same,
-    On(Vec<Curve>,Vec<V>),
+    On(Vec<Curve>,Vec<V>,bool),
 }
 
 /// **Meetings computed once and shared** (#735 A2): each distinct surface given an index, two faces
@@ -1334,11 +1336,11 @@ impl Shared {
     /// meeting in no curve is no knowledge of it: it may leave out a point the two touch at.
     /// `None` where it is traced, or that.
     pub(crate) fn known(&mut self,i: usize,j: usize,tol: Tol) -> Option<Met> {
-        if self.given(i,j) { return Some(Met::On(self.given_curves(i,j),self.given_touches(i,j))) }
+        if self.given(i,j) { return Some(Met::On(self.given_curves(i,j),self.given_touches(i,j),true)) }
         match self.meeting(i,j,tol) {
             Ssi::Same => Some(Met::Same),
-            Ssi::Curves(cs) if !cs.is_empty() => Some(Met::On(cs,Vec::new())),
-            Ssi::Curves(_) => self.rests.get(&(i.min(j),i.max(j))).map(|&p| Met::On(Vec::new(),vec![p])),
+            Ssi::Curves(cs) if !cs.is_empty() => Some(Met::On(cs,Vec::new(),false)),
+            Ssi::Curves(_) => self.rests.get(&(i.min(j),i.max(j))).map(|&p| Met::On(Vec::new(),vec![p],false)),
             _ => None,
         }
     }
@@ -1365,6 +1367,12 @@ fn unit_or(v: V) -> V { crate::util::space::normalised(v).unwrap_or(v) }
 /// its point. What `query::crossings_in` leaves (`None`: a spline's or a trace's crossing with
 /// another), found by search, never assumed absent.
 pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> Vec<(f64,f64,V)> {
+    crossings_near(a,ta,b,tb,reach).0
+}
+
+/// **Where two curves cross, and where the first comes near the second** (`crossings`, and `near`'s
+/// stretches of `a` read off the same samples): each crossing, and the stretches of `a` near `b`.
+pub(crate) fn crossings_near(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> (Vec<(f64,f64,V)>,Vec<[f64;2]>) {
     use super::geom::around;
     use crate::util::bvh::{Bounds,Bvh};
     const N: usize = 512;
@@ -1449,12 +1457,14 @@ pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) 
     // #780)
     for end in ta { polish(end,tb[0],true) }
     for end in tb { polish(ta[0],end,false) }
+    let mut marked = vec![false;N];
     for (i,wa) in sa.windows(2).enumerate() {
-        // a build past its budget goes no further (#777 V3): the inverses below charge it, and
-        // walked on, every pair of near chords would still be polished at full cost (#780)
-        if crate::util::meter::stopped() { break }
         let mut near = Vec::new();
         boxes.query_box(chord(wa,0.),|j| near.push(j));
+        marked[i] = !near.is_empty();
+        // a build past its budget goes no further (#777 V3): the inverses below charge it, and
+        // walked on, every pair of near chords would still be polished at full cost (#780)
+        if crate::util::meter::stopped() { continue }
         near.sort_unstable();
         for j in near {
             if !least(i,j) || between(i,j) > reach+2.*(sag(a,&sa,&ca,i)+sag(b,&sb,&cb,j)) { continue }
@@ -1462,7 +1472,54 @@ pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) 
             polish((wa[0].0+wa[1].0)/2.,(sb[j].0+sb[j+1].0)/2.,true);
         }
     }
-    out.into_iter().map(|(s,t,p,_)| (s,t,p)).collect()
+    (out.into_iter().map(|(s,t,p,_)| (s,t,p)).collect(),stretches(&marked,ta))
+}
+
+/// The stretches over `t` of the chords `marked` of `N` (`crossings_near`, `near`): each run of
+/// them grown by a chord either side, runs that meet then one.
+fn stretches(marked: &[bool],t: [f64;2]) -> Vec<[f64;2]> {
+    let n = marked.len();
+    let at = |k: usize| t[0]+(t[1]-t[0])*k as f64/n as f64;
+    let mut out: Vec<[f64;2]> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if !marked[i] { i += 1; continue }
+        let from = i;
+        while i < n && marked[i] { i += 1 }
+        let window = [at(from.saturating_sub(1)),at((i+1).min(n))];
+        match out.last_mut() {
+            Some(last) if window[0] <= last[1] => last[1] = window[1],
+            _ => out.push(window),
+        }
+    }
+    out
+}
+
+/// **Where a curve comes near others** (`boolean::on_known`): the stretches of `a` over `ta` whose
+/// chords come within `reach` and the longest chord of either curve of a chord of one of `others`
+/// over its stretch, each run of them grown by a chord either side and read as one stretch. Sampled
+/// as `crossings` samples, so every crossing of `a` with one of `others` lies inside one of them.
+pub(crate) fn near(a: &Curve,ta: [f64;2],others: &[(&Curve,[f64;2])],reach: f64) -> Vec<[f64;2]> {
+    use crate::util::bvh::{Bounds,Bvh};
+    const N: usize = 512;
+    let samples = |c: &Curve,t: [f64;2]| -> Vec<V> { (0..=N).map(|k| c.point(t[0]+(t[1]-t[0])*k as f64/N as f64)).collect() };
+    let longest = |s: &[V]| s.windows(2).map(|w| distance(w[0],w[1])).fold(0.,f64::max);
+    let chord = |w: &[V],grow: f64| { let (lo,hi) = super::geom::hull([w[0],w[1]]);
+        Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)} };
+    let sa = samples(a,ta);
+    let mut marked = vec![false;N];
+    for &(b,tb) in others {
+        let sb = samples(b,tb);
+        let pad = reach+longest(&sa).max(longest(&sb));
+        let boxes = Bvh::new(sb.windows(2).map(|w| chord(w,pad)));
+        for (i,w) in sa.windows(2).enumerate() {
+            if marked[i] { continue }
+            let mut hit = false;
+            boxes.query_box(chord(w,0.),|_| hit = true);
+            marked[i] = hit;
+        }
+    }
+    stretches(&marked,ta)
 }
 
 /// **The widest reach a meeting along any of `curves` has** (each a curve, its stretch, and the
