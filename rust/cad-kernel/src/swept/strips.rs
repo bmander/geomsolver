@@ -929,13 +929,23 @@ fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: 
     for mut rail in rails {
         rail.dedup_by(|p,q| (p.0-q.0).abs() <= 1e-15*span && (p.1-q.1).abs() <= 1e-15*n);
         for _ in 0..12 {
-            // (points within a hair of the last dropped: a fold's or a tip's, met from either side)
+            // (points within a millionth of the rail's length of the last dropped, the last point kept
+            // in place of the one before it: a fold's or a tip's, met from either side or closed on
+            // by halving — the whole turn's rail on its end chain at a tip, its first points 1.4e-10
+            // apart and the rest 7e-3, a collocation no solve takes)
+            let placed: Vec<V> = rail.iter().map(|&(s,x)| posed(s,x).ok_or_else(|| failed("a wall's rail on an end chain off the roll")))
+                .collect::<Result<_,_>>()?;
+            let length = placed.windows(2).map(|w| distance(w[0],w[1])).sum::<f64>();
+            let close = (1e-6*length).max(1e-3*tol);
             let mut kept: Vec<(f64,f64)> = Vec::with_capacity(rail.len());
             let mut pts: Vec<V> = Vec::with_capacity(rail.len());
-            for &(s,x) in &rail {
-                let p = posed(s,x).ok_or_else(|| failed("a wall's rail on an end chain off the roll"))?;
-                if pts.last().is_some_and(|&q| distance(p,q) <= 1e-3*tol) { continue }
-                kept.push((s,x));
+            for (i,(&sx,&p)) in rail.iter().zip(&placed).enumerate() {
+                if pts.last().is_some_and(|&q| distance(p,q) <= close) {
+                    if i+1 < rail.len() || pts.len() < 2 { continue }
+                    kept.pop();
+                    pts.pop();
+                }
+                kept.push(sx);
                 pts.push(p);
             }
             rail = kept;
