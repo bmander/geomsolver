@@ -9,6 +9,7 @@
 //! elaborates a document to reach the kernel is the solver's, in `rust/gcs-core/tests`.
 
 mod burial;
+mod cuts;
 mod common;
 
 mod affine;

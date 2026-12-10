@@ -1496,6 +1496,30 @@ first over halvings of its span by its speed's bound (512 samples before), is mo
 (`burial::a_box_slid_buries_a_point_deepest_where_its_middle_passes`,
 `burial::a_box_slid_is_read_at_its_steps_along_its_side_too`)
 
+**A sheet's cuts, traced in the sweep's coordinates** (`swept::cuts::cuts`; docs/exact-sheets-plan.md,
+N2–N3): where a candidate face's burial changes, the cut is given by its witness's equations in
+the tool's frame, with `X = A(u, s₁)` the face's point and `Y(σ) = M(σ)⁻¹X` — a face swept at an
+instant inside the roll (`S(a, b) = Y(σ)`, `N · Y′(σ) = 0`), a sharp edge swept (`C(t) = Y(σ)`),
+a face posed at an end (`S(a, b) = Y(e)`) — each a curve in its unknowns, seeded between two
+nodes of the face's own lattice of burials that differ, landed by Newton held to the lattice
+edge, and continued along the Jacobian's null vector both ways, each step pulled back by the
+least-norm Newton step. Its points are on the face exactly and on the partner to the solve; no
+sheet's distance is read in space. A cut passes from witness to witness where it leaves one: a
+face onto its smooth neighbour at once, across a sharp edge onto the edge's fan at their joint
+root, an edge onto the next of its chain or another chain's at their vertex; and at the roll's
+end onto the face posed there, or back from it where the posed face stops bounding (its point's
+rate along the outward normal turning inward) — that junction the swept witness's equations held
+at the end's instant, since a face's wall and the face posed at the end meet tangentially and
+their joint equations have a double root there. The partner is named by what carries it
+(`Partner`: a smooth group's wall, a sharp chain's fan, a face posed at an end, as
+`swept::smooth::Smooth` reads the tool), with the instants it holds each point at, so which of a
+group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
+face posed at an end with its group posed there, a wall or a fan with its carrier at its own
+instant) is never landed on, never switched onto, and ends a trace that reaches it (`End::Fold`).
+Each candidate face's cuts are read apart, all at once. A ball slid past a floor cuts it round its
+stadium, the sides on the wall at the instant `x` and the half circles on the ball posed at
+either end, to `1e-8`. (`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
+
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a
 twentieth past each (`closed::Cutter::Patch`), its rim standing inside a cell; two sheets of one

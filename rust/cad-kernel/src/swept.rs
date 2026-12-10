@@ -19,6 +19,7 @@ pub mod sector;
 pub mod planar_cut;
 pub mod extruded;
 pub mod member;
+pub mod cuts;
 pub mod closed;
 pub mod trim;
 pub mod contacts;

@@ -672,7 +672,7 @@ impl Swept<'_> {
             Ok(Read {s,phi:n.signed/scale,rate,nearest:Some(crate::query::Nearest {signed:n.signed/scale,..n})})
         };
         let mut deepest: Option<Burial> = None;
-        let mut keep = |r: &Read,deepest: &mut Option<Burial>| if let Some(nearest) = r.nearest {
+        let keep = |r: &Read,deepest: &mut Option<Burial>| if let Some(nearest) = r.nearest {
             if deepest.is_none_or(|d| r.phi < d.depth) { *deepest = Some(Burial {at:r.s,depth:r.phi,nearest}) }
         };
         let finest = FINEST*(b-a).max(1e-300);
