@@ -158,6 +158,20 @@ parameters put it off the face.
 `patch_layers::a_patch_folded_over_its_rim_is_notched_across_the_rim` is the gate (brep-bench's
 `nurbs/folded-patch-notched-at-its-rim`, which also has a control on the net cut down to the face).
 
+## A sheet's grid of seeds is read only within reach of the box the two faces share
+
+**Gate:** no test of its own: it changes what is read, not what is found, and every Boolean of a
+sheet in this suite holds it.
+
+**A sheet's grid of seeds is read where a seed may be kept** (`boolean::grid_seeds`): a 25 × 25
+grid across the sheet's face in its parameters, the other surface's distance read at a grid point
+only where the point stands within its farthest neighbour's reach of the box the two faces share
+(grown by the pad), and a grid line with an end not read no bracket. A grid line crossing the other
+inside that box has both its ends within its own length of the crossing, so within that reach: no
+seed the box would keep is lost. An exact sheet's distance is a search (`Surface::implicit`), and
+the tapered thread's fans, each wound a whole turn about the worm's axis, were read across all of
+it for a meeting with a wall along a few degrees of it: 1 100 core-seconds of its arrangement.
+
 ## A sheet's face is traced and settled on its own stretch of the net
 
 **Gate:** `patch_layers::a_patch_over_a_near_layer_is_pierced`.

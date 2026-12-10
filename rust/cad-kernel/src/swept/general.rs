@@ -119,8 +119,14 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
             let (el,eh) = c.bounds(e.t);
             if (0..3).any(|k| el[k] > oh[k]+tol || eh[k] < ol[k]-tol) { continue }
             if let crate::query::Meets::At(roots) = crate::query::curve_surface_within(c,e.t,onto,Tol::new(tol),(ol,oh),tol) {
-                seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| off_rails(p)
-                    && crate::util::space::norm(cross(unit(sa,p),unit(sb,p))) > shallowest));
+                // (a seed within its meeting's reach of a rail is a point of the rail, read there: its
+                // trace is the rail again, kept nowhere — the rail lies on both sheets, an edge of
+                // either crossing the other there, and a root off it by more than twice the
+                // tolerance where the sheets meet at an angle within a few degrees)
+                seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| {
+                    let sine = crate::util::space::norm(cross(unit(sa,p),unit(sb,p)));
+                    sine > shallowest && rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > (2.*tol).max(crate::tolerant::on_meeting(tol,sine)))
+                }));
             }
         }
     }

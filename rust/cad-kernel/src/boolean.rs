@@ -2500,8 +2500,9 @@ impl<'a> Arrangement<'a> {
         seeds.retain(|&p| !touches.touching(p) && !on_known(p));
         let started = crate::util::clock::Instant::now();
         // a sheet's or a face family's wall: no closed form says where a meeting may lie
-        let grid = if sb.sheet() { grid_seeds(b,fb,sa,tol) }
-            else if sa.sheet() { grid_seeds(a,fa,sb,tol) } else { Vec::new() };
+        let shared = (lo.map(|x| x-pad),hi.map(|x| x+pad));
+        let grid = if sb.sheet() { grid_seeds(b,fb,sa,shared,tol) }
+            else if sa.sheet() { grid_seeds(a,fa,sb,shared,tol) } else { Vec::new() };
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
         seeds.extend(grid.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
@@ -4781,14 +4782,30 @@ fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && di
 /// Where a grid across face `fi` of `b`, in its parameters' box, crosses `other`: each grid line's
 /// change of sign in `other`'s implicit found by bisection, then pulled onto both surfaces by the
 /// trace, each kept only on `other`'s patch (`off_patch`). Seeds for curves no edge crosses.
-fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,tol: Tol) -> Vec<V> {
+///
+/// **Only where a seed may be kept** (`shared`, the two faces' box): the other's distance is read at
+/// a grid point only where the point stands within its farthest neighbour's reach of that box — a
+/// grid line crossing the other inside the box has both its ends so — and a line with an end not
+/// read is no bracket. An exact sheet's distance is a search (`Surface::implicit`): the tapered
+/// thread's fans, each wound a whole turn about the worm's axis, were read across all of it for a
+/// meeting with a wall along a few degrees of it, 1 100 core-seconds of the arrangement's seeding.
+fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),tol: Tol) -> Vec<V> {
     const N: usize = 24;
     let f = &b.faces()[fi];
     let [[lo0,hi0],[lo1,hi1]] = parameters(b,fi,false);
     let (lo,hi) = ([lo0,lo1],[hi0,hi1]);
     let at = |i: usize,j: usize| [lo[0]+(hi[0]-lo[0])*i as f64/N as f64,lo[1]+(hi[1]-lo[1])*j as f64/N as f64];
-    let value = |uv: Uv| other.implicit(f.surface.point(uv));
-    let grid: Vec<Vec<f64>> = (0..=N).map(|i| (0..=N).map(|j| value(at(i,j))).collect()).collect();
+    let points: Vec<Vec<V>> = (0..=N).map(|i| (0..=N).map(|j| f.surface.point(at(i,j))).collect()).collect();
+    let reach = |i: usize,j: usize| -> f64 {
+        let mut r = 0f64;
+        if i > 0 { r = r.max(distance(points[i][j],points[i-1][j])) }
+        if i < N { r = r.max(distance(points[i][j],points[i+1][j])) }
+        if j > 0 { r = r.max(distance(points[i][j],points[i][j-1])) }
+        if j < N { r = r.max(distance(points[i][j],points[i][j+1])) }
+        r
+    };
+    let near = |i: usize,j: usize| { let (p,r) = (points[i][j],reach(i,j)+tol.length()); (0..3).all(|k| p[k] >= blo[k]-r && p[k] <= bhi[k]+r) };
+    let grid: Vec<Vec<f64>> = (0..=N).map(|i| (0..=N).map(|j| if near(i,j) { other.implicit(points[i][j]) } else { f64::NAN }).collect()).collect();
     let mut seeds = Vec::new();
     // **each sign change settled by false position** (#1013): the root sought where the distance's
     // chord across the bracket crosses nothing, its weight at an end kept twice halved (Illinois),
@@ -4825,9 +4842,10 @@ fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,tol: Tol) -> Vec<V
             }
         }
     };
+    let bracket = |x: f64,y: f64| !x.is_nan() && !y.is_nan() && (x < 0.) != (y < 0.);
     for i in 0..=N { for j in 0..=N {
-        if i < N && (grid[i][j] < 0.) != (grid[i+1][j] < 0.) { root(at(i,j),at(i+1,j),grid[i][j],grid[i+1][j]); }
-        if j < N && (grid[i][j] < 0.) != (grid[i][j+1] < 0.) { root(at(i,j),at(i,j+1),grid[i][j],grid[i][j+1]); }
+        if i < N && bracket(grid[i][j],grid[i+1][j]) { root(at(i,j),at(i+1,j),grid[i][j],grid[i+1][j]); }
+        if j < N && bracket(grid[i][j],grid[i][j+1]) { root(at(i,j),at(i,j+1),grid[i][j],grid[i][j+1]); }
     } }
     seeds
 }
