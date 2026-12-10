@@ -588,14 +588,29 @@ fn partner(w: Witness,read: &Smooth,roll: [f64;2]) -> Partner {
 
 /// Whether the witness `w` at `z` is the sheet's trivial meeting with itself (`cuts`' `own`): a
 /// face of the tool posed at its own end (the tool's faces meet only on its own edges), its own
-/// carrier at its own instant, or a face it is carried from posed at an end it stands at
-/// (`carried_end`).
+/// carrier or one beside it (`beside`) at its own instant, or a face it is carried from posed at an
+/// end it stands at (`carried_end`).
 fn trivial(own: Option<Partner>,w: Witness,z: &[f64],read: &Smooth,roll: [f64;2]) -> bool {
     let span = (roll[1]-roll[0]).abs();
     carried_end(own,w,z,read,roll).is_some() || match (own,partner(w,read,roll)) {
         // (faces of one solid posed once meet only on its own edges, whatever their groups)
         (Some(Partner::Pose {end,..}),Partner::Pose {end:e2,..}) => end == e2,
-        (Some(m),key) => m == key && (instant(w,z)-z[1]).abs() <= TRIVIAL*span,
+        (Some(m),key) => (m == key || beside(m,key,read)) && (instant(w,z)-z[1]).abs() <= TRIVIAL*span,
+        _ => false,
+    }
+}
+
+/// Whether two sheets are carried from features of the tool side by side — a group and a chain
+/// bounding it, two chains sharing a vertex — so at one instant they share a curve the strip road
+/// gives by construction (a rail, a fan's corner), their trivial meeting.
+fn beside(m: Partner,key: Partner,read: &Smooth) -> bool {
+    let bounds = |c: usize,g: usize| read.chains.get(c).is_some_and(|ch| ch.groups.contains(&g));
+    match (m,key) {
+        (Partner::Wall {group},Partner::Fan {chain}) | (Partner::Fan {chain},Partner::Wall {group}) => bounds(chain,group),
+        (Partner::Fan {chain:a},Partner::Fan {chain:b}) => a != b && a < read.chains.len() && b < read.chains.len() && {
+            let (x,y) = (read.chain_ends(a),read.chain_ends(b));
+            x.iter().any(|v| y.contains(v))
+        },
         _ => false,
     }
 }

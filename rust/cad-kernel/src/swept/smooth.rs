@@ -516,6 +516,14 @@ pub enum Held { Curve { group: usize,ends: [usize;2],uv: Vec<Uv> },Stretch { cha
 pub struct State { pub roots: Vec<Root>,pub pieces: Vec<Held>,pub alive: Vec<bool> }
 
 impl<'a> Smooth<'a> {
+    /// The vertices chain `c` starts and ends at, walked the chain's way.
+    pub(crate) fn chain_ends(&self,c: usize) -> [crate::topo::VertexId;2] {
+        let ch = &self.chains[c].edges;
+        let (e0,r0) = ch[0];
+        let (e1,r1) = ch[ch.len()-1];
+        [self.brep.edges()[e0].v[if r0 { 1 } else { 0 }],self.brep.edges()[e1].v[if r1 { 0 } else { 1 }]]
+    }
+
     /// The point of chain `c` at the number `x`.
     pub fn chain_at(&self,c: usize,x: f64) -> V { self.chain_point(c,Along::of(x,self.chains[c].edges.len())) }
 

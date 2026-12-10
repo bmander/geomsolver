@@ -1515,7 +1515,11 @@ their joint equations have a double root there. The partner is named by what car
 `swept::smooth::Smooth` reads the tool), with the instants it holds each point at, so which of a
 group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
 face posed at an end with any face of the tool posed there, since the tool's faces meet only on its
-own edges; a wall or a fan with its carrier at its own instant) is never landed on, never switched
+own edges; a wall or a fan with its carrier at its own instant, or with a sheet beside it at its
+own instant — a wall with a fan of a chain bounding its group, two fans whose chains share a
+vertex, `beside`: they meet on the rail or the corner built between them, and a cut traced there
+carried a second copy of a wall's end rail on the fan beside it, leaving a family a hole in no
+piece) is never landed on, never switched
 onto, and ends a trace that reaches it (`End::Fold`). So is a wall's or a fan's meeting with a
 face it is carried from posed at an end, near that end's instant (`carried_end`): there the sheet
 lies on the posed face all along its rim, and a cut of it with that face leaves the rim only where

@@ -187,7 +187,7 @@ impl Strip {
         }
         if placed.len() < 2 { return Err(format!("group {group} has {} chains, no two sides",placed.len())) }
         let length = |k: usize| { let l = &read.lengths[placed[k].0]; l[l.len()-1] };
-        let ends_of = |k: usize| -> [crate::topo::VertexId;2] { chain_ends(read,placed[k].0) };
+        let ends_of = |k: usize| -> [crate::topo::VertexId;2] { read.chain_ends(placed[k].0) };
         // (the sides: the two chains sharing no vertex, the longest so; every other chain joins them)
         let mut sides: Option<(usize,usize)> = None;
         for x in 0..placed.len() {
@@ -441,14 +441,6 @@ impl Sheet {
     fn rim(&self,s: f64) -> Curve { Rim::curve(self.sheet.clone(),s) }
 }
 
-/// The vertices a chain starts and ends at.
-fn chain_ends(read: &Smooth,c: usize) -> [crate::topo::VertexId;2] {
-    let ch = &read.chains[c].edges;
-    let (e0,r0) = ch[0];
-    let (e1,r1) = ch[ch.len()-1];
-    [read.brep.edges()[e0].v[if r0 { 1 } else { 0 }],read.brep.edges()[e1].v[if r1 { 0 } else { 1 }]]
-}
-
 /// **A sheet of one face: an exact sheet over `[0, 1] × [a, b]`**, named — bounded by its rims at
 /// either end of its roll and its rails at either side, each read off the sheet itself (`Rim`,
 /// `Rail`), its parameters lines.
@@ -652,7 +644,7 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
         let Carries::Fan {chain:cx} = sx.carries else { continue };
         for (y,sy) in sheets.iter().enumerate().skip(x+1) {
             let Carries::Fan {chain:cy} = sy.carries else { continue };
-            let (ex,ey) = (chain_ends(read,cx),chain_ends(read,cy));
+            let (ex,ey) = (read.chain_ends(cx),read.chain_ends(cy));
             for (ix,_) in ex.iter().enumerate().filter(|(_,v)| ey.contains(v)) {
                 met.entry(key(sheet(x),sheet(y))).or_default().push(sx.rail(ix as f64));
             }
