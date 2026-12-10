@@ -1476,6 +1476,26 @@ torus, a leaning V wheel and a box, every one farther than the mesh's sag from i
 side, on meshes 99% of whose vertices have a pseudo-normal
 (`swept_member::a_points_side_off_its_nearest_feature_is_the_windings`).
 
+**A point's burial over the roll, and its witness** (`member::Swept::buried`, `Swept::deepest`; the
+trim in the sweep's coordinates, docs/exact-sheets-plan.md): the least of `φ(s)`, the tool's
+signed distance at `M(s)⁻¹x`, the instant it is read at, and the tool's feature there
+(`query::Nearest`: a face and its parameters, an edge and its place — the edge's side read off
+its two faces' summed normals there, not by a ray). `buried` is certified, best first over the
+roll by the point's speed, and settles a point whose `φ` stays clear of nought or dips below it;
+a point the tool slides along (a thread's wall beside its own instant, `φ` within a sag of nought
+over a radian) it cannot, and refuses past its count of reads. `deepest` reads at a resolution
+instead: the mesh at steps of the roll, stepping over what its clearance proves clear; each run
+of steps it cannot clear read exactly at a stride (`Located::nearest_warm`, each face's and
+edge's foot taken on by Newton from the last, held on a patch's rim where the point stands
+beyond it, the face held by its loops' winding in the foot's parameters), and a least closed in
+on where `φ`'s rate, the point's speed along the distance's gradient, turns. A dip between two
+readings whose rates agree is not sought: the map it gives seeds the cuts, which are landed on
+the witness's equations. On the tapered thread's wall 15, 17 × 17 points read in 2.6 s, where
+`buried` read none and a cold sampled reading took 122 s; a trochoid's nearest point, sought best
+first over halvings of its span by its speed's bound (512 samples before), is most of the rest.
+(`burial::a_box_slid_buries_a_point_deepest_where_its_middle_passes`,
+`burial::a_box_slid_is_read_at_its_steps_along_its_side_too`)
+
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a
 twentieth past each (`closed::Cutter::Patch`), its rim standing inside a cell; two sheets of one

@@ -45,6 +45,64 @@ on the bench takes.
 This plan makes every candidate sheet of every road exact, read in the coordinates the sweep is
 simple in, and leaves fitting to the writer.
 
+## Meetings by construction: the trim in the sweep's coordinates
+
+The arrangement finds the candidates' meetings by search: an exact sheet's distance at a grid of
+seeds, its edges' certified roots against the others' enclosures. Both read a sheet in space,
+where it is expensive and carries no structure. In the sweep's own coordinates the cuts are known.
+
+**The burial of a point.** `φₓ(s)`, the tool's signed distance at `M(s)⁻¹x`, over the roll. A
+point `x` is inside the swept solid where some instant has `φₓ(s) < 0`; the instant that holds it
+deepest, and the tool's feature nearest it there (a face and its parameters, an edge and its
+place, a vertex), are its **witness**. A point of a candidate sheet lies on the tool at its own
+instant `s₁` (`φₓ(s₁) = 0`, a dip that never goes below nought on a real sheet), so the sheet's
+point is buried exactly where another instant holds it, and read with no hair off the sheet.
+
+**A sheet's cuts are where its burial changes.** On a sheet `A(u₁, s₁)` — a wall's contact
+across its strip and its instant, a fan's chain and its instant, an end pose's face in its own
+parameters at the roll's end — the part buried is bounded by curves where the witness's depth
+passes nought. Those are exactly the meetings that bound: the burying boundary is a sheet of the
+sweep (the witness names it), and two sheets crossing where neither bounds are never sought. Each
+cut is the zero set of equations in the sheet's coordinates and the witness's:
+
+- a face `h` at an instant `s*` inside the roll: `F_h(M(s*)⁻¹A) = 0` and `∂_s F_h(M(s*)⁻¹A) = 0`
+  (the point on the wall of `h`'s group at `s*`): two equations in `(u₁, s₁, s*)`, a curve;
+- an edge `C(t)` of a chain: `A(u₁, s₁) = M(s*) C(t)`, three in `(u₁, s₁, s*, t)` (the chain's fan);
+- a face at a roll's end: `F_h(M(e)⁻¹A) = 0`, one in `(u₁, s₁)` (the end pose);
+
+each `F_h` the tool's own face's implicit, a closed form for a plane, a cone or a screwed line —
+no exact sheet's distance is ever read. Where the witness changes kind or face along a cut, the
+cut ends at a vertex solved by both sets. A cut is a curve **on `A` in `A`'s parameters**, exact on
+`A` and on its partner to the equations' solve; fitted only when the STEP file is written.
+
+**Seeded on the sheet's own grid** (its burial at each node, the crossings between nodes bisected
+and landed on the cut by Newton on the buried node's witness), **traced by continuation** in
+`(u₁, s₁)` and the witness's unknowns, ended at the sheet's edges and at switches.
+
+**The trim from the cuts alone.** Each cut given to its sheet and its partner (one of the two
+traced copies kept); the structural meetings — rails, rims, end rails, corners — given as now;
+the arrangement searches no pair; each piece kept where an interior point of it is not buried.
+The hair, the membership mesh's sag, the gap to the nearest sheet and the completion of missing
+meetings from witnesses all leave the strip road.
+
+Stages: **N1** the burial and its witness (`swept::member`, exact, a kernel test on an analytic
+sweep); **N2–N3** a sheet's cuts seeded and traced; **N4** the trim from given cuts, measured on
+the tapered thread's whole turn; then every road whose sheets are families in `(u, s)`.
+
+**What N1 found.** A burial certified by the point's speed (`Swept::buried`, best first over the
+roll) cannot settle a point of a thread's wall: beside its own instant the flank slides along
+itself, `φ` stays within a mesh's sag of nought over a radian and more (on wall 15, `φ` rises
+from its dip as `5.5e-3 (s − s₁)²` mm), and a first-order bound clears that only in steps that
+move the point a tolerance: past 65 536 reads, 28 s a point. The reading the cuts are seeded from
+is therefore taken at a resolution (`Swept::deepest`): the mesh at steps of the roll, stepping
+over what its clearance proves clear; the runs it cannot clear read exactly at a stride, each
+foot taken on from the last (`Located::nearest_warm`), and a least closed in on where `φ`'s rate
+(the point's speed along the distance's gradient, read off the witness) turns. On wall 15 the
+17 × 17 map reads in 2.6 s (from 122 s sampled cold): its left half buried by the flank's own
+face at a later instant and by its neighbour posed at the roll's start, its right half clear,
+the cut between near `u = ½`. The certainty is moved to where it belongs: the cuts are landed
+and traced on the witness's equations, exactly, and the map only seeds them.
+
 ## Why
 
 The tapered worm thread turned once in mesh (brep-bench `swept/tapered-thread-turned-once-in-mesh`)

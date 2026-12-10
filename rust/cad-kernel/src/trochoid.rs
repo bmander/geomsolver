@@ -68,15 +68,36 @@ impl Trochoid {
         let r = self.speed_over([t0,t1])*0.5*(t1-t0);
         (c.map(|x| x-r),c.map(|x| x+r))
     }
-    /// The parameter of its point nearest `p`: the nearest of 512 samples across its span (a
-    /// point's path winds round several lobes, finer than `Exact::inverse`'s 64 tell apart),
-    /// refined by `Exact::newton`.
+    /// The parameter of its point nearest `p`: sought best first over halvings of its span (a
+    /// point's path winds round several lobes, finer than `Exact::inverse`'s 64 samples tell
+    /// apart), each stretch read at its middle and bounded below by that point's distance less
+    /// its reach over the stretch (`bounds`' radius), a stretch that cannot come nearer than the
+    /// nearest read set aside, down to a 4096th of the span; refined by `Exact::newton` from the
+    /// nearest read.
     pub fn inverse(&self,p: V) -> f64 {
+        #[derive(PartialEq)]
+        struct Stretch { below: f64,order: u32,lo: f64,hi: f64 }
+        impl Eq for Stretch {}
+        impl PartialOrd for Stretch { fn partial_cmp(&self,o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
+        // (the least bound first, the first pushed among equals)
+        impl Ord for Stretch { fn cmp(&self,o: &Self) -> std::cmp::Ordering { o.below.total_cmp(&self.below).then(o.order.cmp(&self.order)) } }
         let [a,z] = self.span;
-        let n = 512;
-        let best = (0..=n).map(|k| a+(z-a)*k as f64/n as f64).map(|t| (distance(self.point(t),p),t)).min_by(|x,y| x.0.total_cmp(&y.0))
-            .map_or(a,|(_,t)| t);
-        self.newton(p,best)
+        let (lo,hi) = (a.min(z),a.max(z));
+        let finest = (hi-lo)/4096.;
+        let mut best = [lo,hi].map(|t| (distance(self.point(t),p),t)).into_iter().min_by(|x,y| x.0.total_cmp(&y.0)).unwrap();
+        let mut heap = std::collections::BinaryHeap::new();
+        let mut order = 0u32;
+        heap.push(Stretch {below:f64::NEG_INFINITY,order,lo,hi});
+        while let Some(Stretch {below,lo,hi,..}) = heap.pop() {
+            if below >= best.0 { break }
+            let m = 0.5*(lo+hi);
+            let d = distance(self.point(m),p);
+            if d < best.0 { best = (d,m) }
+            let bound = d-self.speed_over([lo,hi])*0.5*(hi-lo);
+            if bound >= best.0 || hi-lo <= finest { continue }
+            for (l,h) in [(lo,m),(m,hi)] { order += 1; heap.push(Stretch {below:bound,order,lo:l,hi:h}) }
+        }
+        self.newton(p,best.1)
     }
     /// The same curve carried by `m`.
     pub(crate) fn moved(&self,m: &Rigid) -> Trochoid { Trochoid::of(self.frame.moved(m),self.terms.clone(),self.span,self.lift) }
