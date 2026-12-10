@@ -68,8 +68,17 @@ struct Eqs<'a> { tool: &'a Brep,path: &'a Trajectory,a: &'a Surface,w: Witness,r
 /// fractions of the roll and of the face's span: central differences' truncation and rounding
 /// alike at about the cube root of the rounding.
 const STEP: f64 = 1e-6;
+/// The least a step's motion in space per unit of the unknowns is taken as, of the most seen on
+/// the trace: where the cut's point turns back on the sheet (a cusp) the step in the unknowns is
+/// kept to that.
+const CUSP: f64 = 0.05;
+/// How many of a trace's shortest steps a step passing onto the rim of a face the sheet is carried
+/// from is shortened to, a quarter each time, before the cut is landed on the rim (`traced`).
+const SHORTER: f64 = 64.;
 /// The most Newton steps a cut's point is pulled back by.
 const PULLS: usize = 12;
+/// The most times a Newton step is halved that does not lessen the residual (`pull`).
+const HALVINGS: usize = 8;
 /// The most points one way along a cut.
 const MOST_POINTS: usize = 4000;
 
@@ -182,12 +191,25 @@ fn tangent(j: &[Vec<f64>]) -> Option<Vec<f64>> {
 /// time (rows fewer than unknowns), with the extra rows `pin` (each a row of the Jacobian and its
 /// residual's function) held too. The point and the unknowns.
 fn pull(eqs: &Eqs,mut z: Vec<f64>,tol: f64,pin: &dyn Fn(&[f64]) -> Vec<(f64,Vec<f64>)>) -> Option<(Vec<f64>,V)> {
+    // (the rows' residual, which the least step descends)
+    let size = |z: &[f64]| -> Option<f64> {
+        let (r,_,_) = eqs.read(z)?;
+        Some(r.iter().chain(pin(z).iter().map(|(pr,_)| pr)).map(|v| v*v).sum::<f64>())
+    };
     for _ in 0..PULLS {
         let (mut r,mut j,x) = eqs.read(&z)?;
         for (pr,pj) in pin(&z) { r.push(pr); j.push(pj) }
         let off = norm([r[0],r[1],r[2]]);
         let contact = if r.len() > 3 { r[3].abs() } else { 0. };
-        let step = least_step(&j,&r)?;
+        let mut step = least_step(&j,&r)?;
+        // (halved while it does not lessen the residual: a full step from a seed off the cut can
+        // leap onto another branch of the meeting, the trivial one at the end among them)
+        let was: f64 = r.iter().map(|v| v*v).sum();
+        for _ in 0..HALVINGS {
+            let tried: Vec<f64> = z.iter().zip(&step).map(|(zk,dk)| zk-dk).collect();
+            if size(&tried).is_some_and(|s| s < was) || was == 0. { break }
+            for d in step.iter_mut() { *d *= 0.5 }
+        }
         for (zk,dk) in z.iter_mut().zip(&step) { *zk -= dk }
         if off <= 1e-3*tol && contact <= 1e-3*tol*(1.+norm(x)) && step.iter().map(|v| v.abs()).fold(0.,f64::max) <= 1e-9 {
             let x = eqs.a.point([z[0],z[1]]);
@@ -248,6 +270,11 @@ fn junction(e1: &Eqs,z1: &[f64],e2: &Eqs,z2: &[f64],tol: f64) -> Option<(Vec<f64
         b.extend_from_slice(&z[n1..]);
         (a,b)
     };
+    // (both sets' residual, which the step descends)
+    let size = |z: &[f64]| -> Option<f64> {
+        let (a,b) = split(z);
+        Some(e1.read(&a)?.0.iter().chain(e2.read(&b)?.0.iter()).map(|v| v*v).sum())
+    };
     for _ in 0..PULLS {
         let (a,b) = split(&z);
         let (r1,j1,_) = e1.read(&a)?;
@@ -263,7 +290,15 @@ fn junction(e1: &Eqs,z1: &[f64],e2: &Eqs,z2: &[f64],tol: f64) -> Option<(Vec<f64
             j.push(x);
         }
         if j.len() != n { return None }
-        let step = least_step(&j,&r)?;
+        let mut step = least_step(&j,&r)?;
+        // (halved while it does not lessen the residual, as `pull`'s: a full step from beside a
+        // crossing of two branches leaps onto the other)
+        let was: f64 = r.iter().map(|v| v*v).sum();
+        for _ in 0..HALVINGS {
+            let tried: Vec<f64> = z.iter().zip(&step).map(|(zk,dk)| zk-dk).collect();
+            if size(&tried).is_some_and(|s| s < was) || was == 0. { break }
+            for d in step.iter_mut() { *d *= 0.5 }
+        }
         for (zk,dk) in z.iter_mut().zip(&step) { *zk -= dk }
         if step.iter().map(|v| v.abs()).fold(0.,f64::max) <= 1e-11 { break }
     }
@@ -393,6 +428,11 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
         let mut steps = vec![Step {w:eqs.w,z:z0.clone(),x:eqs.a.point([z0[0],z0[1]])}];
         let mut h = longest/8.;
         let mut heading: Option<V> = None;
+        // (the way taken in the unknowns on the witness in hand, and the most the point has moved
+        // in space per unit of them: past a cusp of the cut on the sheet, where its point turns
+        // back while the meeting runs on, the way is kept in the unknowns)
+        let mut went: Option<Vec<f64>> = None;
+        let mut most_along = 0f64;
         let mut switches = 0;
         let mut fresh = false;
         while steps.len() < MOST_POINTS {
@@ -401,17 +441,23 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
             let Some(mut t) = tangent(&j) else { ends[side] = End::Read; break };
             let (_,xu,xs1) = eqs.a.d1([z[0],z[1]]);
             let mut ahead = add(scale(xu,t[0]),scale(xs1,t[1]));
-            let flip = match heading { Some(d) => dot(ahead,d) < 0.,None => way < 0. };
+            let flip = match (&went,heading) { (Some(g),_) => dot_n(&t,g) < 0.,(None,Some(d)) => dot(ahead,d) < 0.,(None,None) => way < 0. };
             if flip { t.iter_mut().for_each(|v| *v = -*v); ahead = scale(ahead,-1.) }
-            let along = norm(ahead);
+            most_along = most_along.max(norm(ahead));
+            let along = norm(ahead).max(CUSP*most_along);
             if !(along > 0.) { ends[side] = End::Read; break }
             let last_x = steps.last().unwrap().x;
             let step = |t: &[f64],h: &mut f64| -> Option<(Vec<f64>,V)> {
                 while *h >= shortest {
                     let guess: Vec<f64> = z.iter().zip(t).map(|(a,b)| a+b*(*h)/along).collect();
-                    if let Some((zn,xn)) = pull(&eqs,guess,tol,&none) {
+                    // (held to the hyperplane square to the way through the guess: the least step
+                    // alone slides along a meeting ill held in its own direction, back over the
+                    // way come)
+                    let square = |zz: &[f64]| vec![(zz.iter().zip(&guess).zip(t).map(|((a,g),d)| (a-g)*d).sum::<f64>(),t.to_vec())];
+                    if let Some((zn,xn)) = pull(&eqs,guess.clone(),tol,&square) {
                         let turn = eqs.read(&zn).and_then(|(_,jn,_)| tangent(&jn)).map_or(0.,|tn| dot_n(&tn,t).abs());
-                        if turn > 0.995 && distance(xn,last_x) < 2.*(*h) { return Some((zn,xn)) }
+                        let on = zn.iter().zip(&z).zip(t).map(|((a,b),d)| (a-b)*d).sum::<f64>() > 0.;
+                        if turn > 0.995 && on && distance(xn,last_x) < 2.*(*h) { return Some((zn,xn)) }
                     }
                     *h *= 0.5;
                 }
@@ -426,7 +472,7 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                     let back: Vec<f64> = t.iter().map(|v| -v).collect();
                     let mut hb = longest/8.;
                     if let Some(found) = step(&back,&mut hb).filter(|(zn,_)| within(&eqs,zn,inside,tool).is_none()) {
-                        stepped = Some(found); ahead = scale(ahead,-1.); h = hb;
+                        stepped = Some(found); ahead = scale(ahead,-1.); h = hb; t = back;
                     } else if stepped.is_some() { ends[side] = End::Witness; break }
                 }
             }
@@ -455,11 +501,32 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                 if why == End::Sheet || switches >= MOST_SWITCHES { ends[side] = why; break }
                 // (onto the next witness: at once where it is the same sheet, else at the junction)
                 let mut passed = false;
+                let mut folded = false;
+                let mut retry = false;
                 for (w2,wz,same) in next(&eqs,&zn,why,read) {
                     let e2 = Eqs {w:w2,..*base};
                     let mut z2 = vec![zn[0],zn[1]];
                     z2.extend(wz);
                     if trivial(own,w2,&z2,read,eqs.roll) { continue }
+                    // (a junction on the rim of a sheet on a face it is carried from — the trivial
+                    // branch there, which the cut reaches where it leaves it — is not the cut's: the
+                    // cut is landed on that rim from the next witness instead)
+                    let onto_rim = |zb: &[f64]| carried_end(own,w2,zb,read,eqs.roll).is_some();
+                    if let Some(rim) = carried(own,w2,read,eqs.roll) {
+                        let reached = match why {
+                            End::Roll | End::Turn => at_end(&eqs,&zn,&e2,&z2,tol).map(|(_,zb,_)| zb),
+                            _ if same => pull(&e2,z2.clone(),tol,&none).map(|(zb,_)| zb),
+                            _ => junction(&eqs,&zn,&e2,&z2,tol).map(|(_,zb,_)| zb),
+                        };
+                        if reached.as_deref().is_some_and(onto_rim) {
+                            // (first the step again, shorter: one passing the witness's end beside the
+                            // rim seeds the junction nearer the rim's branch than the cut's)
+                            if h > SHORTER*shortest { h *= 0.25; retry = true; break }
+                            if let Some((zl,xl)) = landed(&e2,&z2,rim,tol) { steps.push(Step {w:w2,z:zl,x:xl}) }
+                            folded = true;
+                            break
+                        }
+                    }
                     if matches!(why,End::Roll | End::Turn) {
                         let Some((za,zb,xj)) = at_end(&eqs,&zn,&e2,&z2,tol) else { continue };
                         steps.push(Step {w:eqs.w,z:za,x:xj});
@@ -473,12 +540,15 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                         steps.push(Step {w:w2,z:zb,x:xj});
                     }
                     eqs = e2;
+                    went = None;
                     passed = true;
                     fresh = !same;
                     switches += 1;
                     h = longest/8.;
                     break
                 }
+                if retry { continue }
+                if folded { ends[side] = End::Fold; break }
                 if !passed { ends[side] = why; break }
                 continue
             }
@@ -490,6 +560,7 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                 break
             }
             steps.push(Step {w:eqs.w,z:zn,x:xn});
+            went = Some(t);
             h = (h*1.5).min(longest);
         }
         ways.push(steps);
@@ -694,17 +765,24 @@ fn laid(base: &Eqs,steps: Vec<Step>,tol: f64) -> (Vec<Step>,Option<crate::geom::
         let (a,b) = (&steps[i],&steps[i+1]);
         let (Some(ta),Some(tb)) = (tangents[i],tangents[i+1]) else { i += 1; continue };
         if a.w != b.w || a.z.len() != b.z.len() || halvings[i] >= MOST_HALVINGS { i += 1; continue }
-        // (the sheet's parameters halfway, the witness's from the span's start: a face's own may
-        // run across its seam between the two)
+        // (the sheet's parameters and the witness's instant halfway, the witness's own from the
+        // span's start: a face's own may run across its seam between the two)
         let mut mid = a.z.clone();
-        mid[0] = 0.5*(a.z[0]+b.z[0]);
-        mid[1] = 0.5*(a.z[1]+b.z[1]);
+        let mut along: Vec<usize> = vec![0,1];
+        if let Some(k) = instant_at(a.w) { along.push(k) }
+        for &k in &along { mid[k] = 0.5*(a.z[k]+b.z[k]) }
         let e = eqs(a.w);
-        // (held to the line through the middle square to the span in the sheet's parameters, so it
-        // stays between the span's ends)
-        let d = [b.z[0]-a.z[0],b.z[1]-a.z[1]];
-        let (m0,m1) = (mid[0],mid[1]);
-        let held = |z: &[f64]| { let mut row = vec![0.;z.len()]; row[0] = d[0]; row[1] = d[1]; vec![((z[0]-m0)*d[0]+(z[1]-m1)*d[1],row)] };
+        // (held to the hyperplane through the middle square to the span in those, so it stays
+        // between the span's ends: where two branches of the meeting cross at an end — a cut
+        // landed where it leaves a rim, the rim's branch the trivial one at the end's instant —
+        // the instant keeps it off the other)
+        let d: Vec<f64> = along.iter().map(|&k| b.z[k]-a.z[k]).collect();
+        let centre = mid.clone();
+        let held = |z: &[f64]| {
+            let mut row = vec![0.;z.len()];
+            for (&k,&dk) in along.iter().zip(&d) { row[k] = dk }
+            vec![(along.iter().zip(&d).map(|(&k,&dk)| (z[k]-centre[k])*dk).sum::<f64>(),row)]
+        };
         let Some((zm,xm)) = pull(&e,mid,tol,&held) else { i += 1; continue };
         let h = cubic(a.x,ta,b.x,tb,0.5);
         if distance(h,xm) <= 0.25*tol || off_meeting(&e,&zm,h).is_some_and(|d| d <= 0.25*tol) { i += 1; continue }
@@ -745,6 +823,9 @@ fn laid(base: &Eqs,steps: Vec<Step>,tol: f64) -> (Vec<Step>,Option<crate::geom::
 }
 
 /// The instant a witness's unknowns hold its point at.
+/// Which of a witness's unknowns is its instant (none for a face posed at an end).
+fn instant_at(w: Witness) -> Option<usize> { match w { Witness::Face {..} => Some(4),Witness::Edge {..} => Some(3),Witness::End {..} => None } }
+
 fn instant(w: Witness,z: &[f64]) -> f64 { match w { Witness::Face {..} => z[4],Witness::Edge {..} => z[3],Witness::End {end,..} => end } }
 
 fn dot_n(a: &[f64],b: &[f64]) -> f64 { a.iter().zip(b).map(|(x,y)| x*y).sum() }
@@ -761,6 +842,21 @@ fn witnesses_of(b: &Burial,read: &Smooth,roll: [f64;2]) -> Vec<(Witness,Vec<f64>
         None => (Witness::Face {face},vec![uv[0],uv[1],b.at]),
     };
     match b.nearest.feature {
+        // (and inside the roll the face's sharp edges, nearest first: a point entering the tool
+        // past a sharp edge reads the face beside it as nearest, the edge's fan the meeting)
+        Feature::Face {face:f,uv} if end.is_none() => {
+            let tool = read.brep;
+            let p = tool.faces()[f].surface.point(uv);
+            let mut edges: Vec<(f64,Witness,Vec<f64>)> = tool.faces()[f].loops.iter().flatten()
+                .map(|u| u.edge.index()).filter(|&e| read.of_edge[e].is_some())
+                .filter_map(|e| {
+                    let EdgeCurve::Curve(c) = &tool.edges()[e].curve else { return None };
+                    let t = c.inverse(p).clamp(tool.edges()[e].t[0],tool.edges()[e].t[1]);
+                    Some((distance(p,c.point(t)),Witness::Edge {edge:e},vec![t,b.at]))
+                }).collect();
+            edges.sort_by(|x,y| x.0.total_cmp(&y.0));
+            std::iter::once(face(f,uv)).chain(edges.into_iter().take(1).map(|(_,w,z)| (w,z))).collect()
+        }
         Feature::Face {face:f,uv} => vec![face(f,uv)],
         Feature::Edge {edge,t} if end.is_none() && read.of_edge[edge].is_some() => vec![(Witness::Edge {edge},vec![t,b.at])],
         Feature::Edge {edge,t} => {
@@ -771,6 +867,17 @@ fn witnesses_of(b: &Burial,read: &Smooth,roll: [f64;2]) -> Vec<(Witness,Vec<f64>
                 .map(|(f,_)| face(f,read.located.uv(f,p))).collect()
         }
     }
+}
+
+/// Whether `x` lies on cut `c`'s polyline, within a hundredth of the face's `size` or of the
+/// chord it is nearest.
+fn on_cut(c: &Cut,x: V,size: f64) -> bool {
+    c.pts.windows(2).any(|s| {
+        let (a,b) = (s[0],s[1]);
+        let ab = sub(b,a);
+        let t = (dot(sub(x,a),ab)/dot(ab,ab).max(1e-300)).clamp(0.,1.);
+        distance(x,add(a,scale(ab,t))) <= 1e-2*size.max(norm(ab))
+    })
 }
 
 /// **Each candidate face's cuts** (`Cut`): its burial read on a `grid` × `grid` lattice over its
@@ -848,12 +955,7 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
             let Some((z,x)) = pull(&eqs,z0,tol,&pin) else { continue };
             if within(&eqs,&z,inside,tool_at).is_some() || trivial(mine,w,&z,read,roll) { continue }
             // (on a cut already traced on this face, meeting the same sheet)
-            if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && c.pts.windows(2).any(|s| {
-                let (a,b) = (s[0],s[1]);
-                let ab = sub(b,a);
-                let t = (dot(sub(x,a),ab)/dot(ab,ab).max(1e-300)).clamp(0.,1.);
-                distance(x,add(a,scale(ab,t))) <= 1e-2*size.max(norm(ab))
-            })) { continue }
+            if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && on_cut(c,x,size)) { continue }
             took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
             let (steps,closed,ends) = traced(&eqs,z,inside,read,mine,tol,size);
             took[1] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
@@ -878,6 +980,10 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
                 // (a step on the last, as a junction's pair or a closure's, is one point)
                 ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
                 if ps.len() < 2 { continue }
+                // (a piece traced already from another seed: two traces running into one junction
+                // and on past it along the same cut)
+                let mid = ps[ps.len()/2].x;
+                if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && [ps[0].x,mid,ps[ps.len()-1].x].iter().all(|&x| on_cut(c,x,size))) { continue }
                 let e = [if i == 0 { ends[0] } else { End::Witness },if i+1 == n { ends[1] } else { End::Witness }];
                 points[0] += ps.len();
                 let (ps,curve) = laid(&eqs,ps,tol);

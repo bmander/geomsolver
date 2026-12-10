@@ -1524,11 +1524,24 @@ exactly (`landed`: its instant held at the end and the rate held square), the ju
 rail on the fan and its rim on the posed face reach by construction; traced on, it slid onto the
 rim at the branches' crossing and passed the junction 1.4e-5 off, and the thread's whole turn left
 the start pose's cone with two of its cuts crossing where no vertex was ("a cone's pieces do not
-close"). Each candidate face's cuts are read apart, all at once. Each cut is laid as a curve
+close"). A junction landing on that rim is the trivial branch's, not the cut's: the step that
+passed the witness's end is taken again shorter, and only then is the cut landed on the rim. A
+burial whose nearest feature is a face inside the roll names that face and its nearest sharp edge:
+a point entering the tool past a sharp edge reads the face beside it as nearest, though what it
+crosses is the edge's fan (the posed cone's strip beside its chain left open, its fan cuts never
+seeded). Newton's steps, landing or at a junction, are halved while they do not lessen the
+residual; each step of a trace is held to the hyperplane square to its way through its guess and
+must advance along it, and the way is kept in the unknowns while the witness is the same — the
+least step alone slid back along a meeting ill held in its own direction, and where the cut's
+point turns back on the sheet (a cusp) its heading in space flipped every step, the fan of chain
+0 crawling 24 thousand points to the step limit. A piece traced again from another seed is
+dropped. Each candidate face's cuts are read apart, all at once. Each cut is laid as a curve
 (`Cut::curve`): the C¹ cubic B-spline through its points with the meeting's own tangents there
 (where the meeting gives none, two branches crossing, the parabola's through the point and its
 nearest two, read again as a span is halved), each span halved where its middle, pulled onto the
-meeting held square to the span, stands off the cubic by more than a quarter of the tolerance and
+meeting held square to the span in the sheet's parameters and the witness's instant (by the
+parameters alone a span ending where the cut leaves a rim pulled its middles onto the rim),
+stands off the cubic by more than a quarter of the tolerance and
 the cubic's middle stands off the meeting by as much (`off_meeting`: its distance from the face
 and from the partner, each a Gauss–Newton foot from the pulled point's parameters). A meeting
 whose sheets graze — the worm's flank sliding along itself — pulls its middles up to a millionth
