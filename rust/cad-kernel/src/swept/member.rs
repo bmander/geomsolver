@@ -404,7 +404,7 @@ impl Swept<'_> {
     /// read by its mesh alone.
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
         match self.member_read(x,false) {
-            Err(Unsettled::Near {..}) if self.tool.located.is_some() => self.member_read(x,true),
+            Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true),
             read => read,
         }
     }

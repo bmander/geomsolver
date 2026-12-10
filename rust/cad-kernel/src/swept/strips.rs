@@ -39,7 +39,8 @@
 //! the ends' chains, the roots there followed (`end_rails`); two fans' corner, the path of the
 //! vertex they share; each crossing beside those (`general::beside_rails`); and each wall's and
 //! fan's whole meeting with each face of the tool posed at either end, touching the faces it is
-//! carried from along its rim (`contacts::pose_meeting`). A wall buried all over — the tool at its
+//! carried from along its rim (`contacts::pose_meeting`) — found to be none where their boxes meet,
+//! given as no curve, which the arrangement does not search again. A wall buried all over — the tool at its
 //! own neighbouring instants holding every point of it (`Smooth::second_rate`) — is left out.
 //!
 //! What it does not take, refused by name: a curved group that is no strip (its chains not two
@@ -718,7 +719,10 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
             curves.extend(super::contacts::pose_meeting(&super::general::Rolled(&sheet.sheet,sheet.roll),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
         }
         if crate::timing() && clock.elapsed().as_secs_f64() > 0.2 { eprintln!("strips: sheet {k} ({:?}) met the tool's face {fi} ({}) at end {e} in {:?}: {} curves",sheet.carries,f.surface.kind(),clock.elapsed(),curves.len()) }
-        if curves.is_empty() { return None }
+        // (a pair met and found apart is given so — no curve — where their boxes meet: the
+        // arrangement would search it again, the tapered thread's whole turn 160 core-seconds over
+        // its end poses' flanks and its sheets, finding nothing)
+        if curves.is_empty() && touch.is_none() && !crate::boolean::overlap(&sheet.brep.bounds(),&boxes[e][fi],tol) { return None }
         if crate::debug() { eprintln!("strips: sheet {k} ({:?}) meets the tool's face {fi} at end {e}{}: {} curves",sheet.carries,if touch.is_some() { ", touching" } else { "" },curves.len()) }
         Some(Given {surfaces:[sheet.surface().clone(),f.surface.clone()],curves,touches:Vec::new()})
     });
