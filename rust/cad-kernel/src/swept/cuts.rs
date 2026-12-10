@@ -430,13 +430,26 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                     } else if stepped.is_some() { ends[side] = End::Witness; break }
                 }
             }
+            // (a cut running into the rim of a sheet on a face it is carried from ends where it
+            // leaves that rim, landed there exactly)
+            let land = |steps: &mut Vec<Step>,z: &[f64]| if let Some(rim) = carried_end(own,eqs.w,z,read,eqs.roll) {
+                if let Some((zl,xl)) = landed(&eqs,z,rim,tol) { steps.push(Step {w:eqs.w,z:zl,x:xl}) }
+            };
             let Some((zn,xn)) = stepped else {
                 // (a meeting with itself runs into the sheet's fold, where a step finds no way on)
                 let near = trivial(own,eqs.w,&z,read,eqs.roll);
+                if near { land(&mut steps,&z) }
                 ends[side] = if near { End::Fold } else { End::Step };
                 break
             };
-            if trivial(own,eqs.w,&zn,read,eqs.roll) { ends[side] = End::Fold; break }
+            // (a step across the end at once, its band all within one step, lands too)
+            let across = carried(own,eqs.w,read,eqs.roll).filter(|&(end,i,_)| (z[i]-end)*(zn[i]-end) <= 0.);
+            if let Some(rim) = across {
+                if let Some((zl,xl)) = landed(&eqs,&z,rim,tol) { steps.push(Step {w:eqs.w,z:zl,x:xl}) }
+                ends[side] = End::Fold;
+                break
+            }
+            if trivial(own,eqs.w,&zn,read,eqs.roll) { land(&mut steps,&zn); ends[side] = End::Fold; break }
             heading = Some(ahead);
             if let Some(why) = within(&eqs,&zn,inside,tool) {
                 if why == End::Sheet || switches >= MOST_SWITCHES { ends[side] = why; break }
@@ -502,15 +515,122 @@ fn partner(w: Witness,read: &Smooth,roll: [f64;2]) -> Partner {
     }
 }
 
-/// Whether the witness `w` at `z` is the sheet's trivial meeting with itself (`cuts`' `own`): its
-/// own group posed at its own end, or its own carrier at its own instant.
+/// Whether the witness `w` at `z` is the sheet's trivial meeting with itself (`cuts`' `own`): a
+/// face of the tool posed at its own end (the tool's faces meet only on its own edges), its own
+/// carrier at its own instant, or a face it is carried from posed at an end it stands at
+/// (`carried_end`).
 fn trivial(own: Option<Partner>,w: Witness,z: &[f64],read: &Smooth,roll: [f64;2]) -> bool {
     let span = (roll[1]-roll[0]).abs();
-    match (own,partner(w,read,roll)) {
-        (Some(Partner::Pose {end,face}),Partner::Pose {end:e2,face:f2}) => end == e2 && read.of_face[face].0 == read.of_face[f2].0,
+    carried_end(own,w,z,read,roll).is_some() || match (own,partner(w,read,roll)) {
+        // (faces of one solid posed once meet only on its own edges, whatever their groups)
+        (Some(Partner::Pose {end,..}),Partner::Pose {end:e2,..}) => end == e2,
         (Some(m),key) => m == key && (instant(w,z)-z[1]).abs() <= TRIVIAL*span,
         _ => false,
     }
+}
+
+/// **A sheet against what it is carried from, posed at an end of the roll** (`trivial`): a wall
+/// or a fan against a face of the wall's group or bounded by the fan's chain posed at that end, its
+/// own instant `z[1]` within `TRIVIAL` of it; or a face posed at an end against a face of its group
+/// or a sharp edge bounding it, the witness's instant within `TRIVIAL` of that end. There the two
+/// lie on one another all along a rim (the wall's contact, the chain, the posed face's own edge
+/// carried), a branch of their meeting every cut beside it runs into; a cut leaves that branch only
+/// where the posed face's normal is square to the rate of the point carried (`landed`). The end,
+/// which unknown holds the instant, and whether the face posed is the sheet itself.
+fn carried_end(own: Option<Partner>,w: Witness,z: &[f64],read: &Smooth,roll: [f64;2]) -> Option<(f64,usize,bool)> {
+    let span = (roll[1]-roll[0]).abs();
+    carried(own,w,read,roll).filter(|&(end,i,_)| (z[i]-end).abs() <= TRIVIAL*span)
+}
+
+/// Whether the sheet is carried from what witness `w` is, posed at an end (`carried_end`, its
+/// instant anywhere): the end, which unknown holds the instant, and whether the face posed is the
+/// sheet itself.
+fn carried(own: Option<Partner>,w: Witness,read: &Smooth,roll: [f64;2]) -> Option<(f64,usize,bool)> {
+    let bounds = |chain: usize,group: usize| read.chains.get(chain).is_some_and(|c| c.groups.contains(&group));
+    let (end,i,sheet) = match (own?,w) {
+        (Partner::Wall {group},Witness::End {face,end}) if read.of_face[face].0 == group => (end,1,false),
+        (Partner::Fan {chain},Witness::End {face,end}) if bounds(chain,read.of_face[face].0) => (end,1,false),
+        (Partner::Pose {end,face},Witness::Face {face:f}) if read.of_face[f].0 == read.of_face[face].0 => (roll[end.min(1)],4,true),
+        (Partner::Pose {end,face},Witness::Edge {edge}) if read.of_edge[edge].is_some_and(|(c,_)| bounds(c,read.of_face[face].0)) => (roll[end.min(1)],3,true),
+        _ => return None,
+    };
+    Some((end,i,sheet))
+}
+
+/// **A cut landed where it leaves a rim it shares with what it is carried from** (`carried_end`):
+/// from `z`, the instant `z[i]` held at the end and the posed face's normal (the witness's face, or
+/// the sheet itself where it is the face posed) held square to the rate of the sheet's point in
+/// the tool's frame there — the one place the cut's own branch meets the rim's, a junction the
+/// wall's rail and rim reach by construction. None where the pull does not settle.
+fn landed(eqs: &Eqs,z: &[f64],(end,i,sheet): (f64,usize,bool),tol: f64) -> Option<(Vec<f64>,V)> {
+    let span = (eqs.roll[1]-eqs.roll[0]).abs();
+    let h = STEP*span;
+    let (m,mp,mm) = (eqs.pose(end)?,eqs.pose(end+h)?,eqs.pose(end-h)?);
+    let square = |z: &[f64]| -> Option<f64> {
+        let (x,xu,xs) = eqs.a.d1([z[0],z[1]]);
+        let rate = scale(sub(mp.point(x),mm.point(x)),0.5/h);
+        let n = if sheet { crate::util::space::normalised(m.vector(crate::util::space::cross(xu,xs)))? } else {
+            let Witness::End {face,..} = eqs.w else { return None };
+            eqs.tool.faces()[face].surface.normal([z[2],z[3]])?
+        };
+        Some(dot(n,rate))
+    };
+    let pins = |z: &[f64]| -> Vec<(f64,Vec<f64>)> {
+        let mut held = vec![0.;z.len()];
+        held[i] = 1.;
+        let mut out = vec![(z[i]-end,held)];
+        // (the rate's row by central differences, each unknown by its own step)
+        let Some(here) = square(z) else { return out };
+        let mut row = vec![0.;z.len()];
+        for k in 0..z.len() {
+            let d = STEP*if k == i { span } else { 1.+z[k].abs() };
+            let (mut a,mut b) = (z.to_vec(),z.to_vec());
+            a[k] += d; b[k] -= d;
+            if let (Some(fa),Some(fb)) = (square(&a),square(&b)) { row[k] = (fa-fb)/(2.*d) }
+        }
+        out.push((here,row));
+        out
+    };
+    let mut start = z.to_vec();
+    start[i] = end;
+    let (zl,xl) = pull(eqs,start,tol,&pins)?;
+    (square(&zl)?.abs() <= tol && (zl[i]-end).abs() <= tol).then_some((zl,xl))
+}
+
+/// **How far a point stands off a cut's meeting** (`laid`): from the cut's point at `z`, the
+/// farther of `q`'s distances from the sheet and from the witness posed at `z`'s instant (a face's
+/// surface, or a sharp edge's fan there), each read at the foot one Gauss–Newton step from `z`'s
+/// parameters, the surface evaluated there. An edge within the tolerance of both surfaces is what
+/// the tolerance asks of it; a meeting all but tangent places its points along the common tangent
+/// plane only to its equations' rounding over the sine between the two, which no curve laid through
+/// them can follow, and need not.
+fn off_meeting(eqs: &Eqs,z: &[f64],q: V) -> Option<f64> {
+    let (x,xu,xs) = eqs.a.d1([z[0],z[1]]);
+    let d = crate::geom::solved(xu,xs,sub(q,x));
+    let on_sheet = distance(eqs.a.point([z[0]+d[0],z[1]+d[1]]),q);
+    let partner = match eqs.w {
+        Witness::Face {face} | Witness::End {face,..} => {
+            let sigma = match eqs.w { Witness::End {end,..} => end,_ => z[4] };
+            let f = &eqs.tool.faces()[face];
+            let y = eqs.pose(sigma)?.point(q);
+            let (p,pa,pb) = f.surface.d1([z[2],z[3]]);
+            let d = crate::geom::solved(pa,pb,sub(y,p));
+            distance(f.surface.point([z[2]+d[0],z[3]+d[1]]),y)
+        }
+        Witness::Edge {edge} => {
+            let EdgeCurve::Curve(c) = &eqs.tool.edges()[edge].curve else { return None };
+            // (the fan `M(σ)⁻¹`-posed: in the tool's frame, the edge's point against the point's
+            // own rate, at the cut's parameter and instant)
+            let span = (eqs.roll[1]-eqs.roll[0]).abs();
+            let h = STEP*span;
+            let at = |t: f64,sigma: f64| -> Option<V> { Some(eqs.path.pose(sigma).ok()?.point(c.point(t))) };
+            let (p,pt) = (at(z[2],z[3])?,eqs.path.pose(z[3]).ok()?.vector(c.d1(z[2]).1));
+            let ps = scale(sub(at(z[2],z[3]+h)?,at(z[2],z[3]-h)?),0.5/h);
+            let d = crate::geom::solved(pt,ps,sub(q,p));
+            distance(at(z[2]+d[0],z[3]+d[1])?,q)
+        }
+    };
+    Some(on_sheet.max(partner))
 }
 
 /// The most times a span of a laid cut is halved.
@@ -519,8 +639,9 @@ const MOST_HALVINGS: usize = 12;
 /// **A cut's steps laid as a curve** (`Cut::curve`): each step's unit tangent, the meeting's own
 /// (its equations' null vector carried to space by the sheet's rates), turned the way the steps
 /// run; each span's middle pulled onto the meeting from the middle of its ends' sheet parameters, held
-/// square to the span in the sheet's parameters, and the span halved there where the cubic through its ends stands off it by more than a quarter of
-/// `tol`; then the C¹ cubic B-spline through them (each interior knot doubled, the inner poles a
+/// square to the span in the sheet's parameters, and the span halved there where the cubic through
+/// its ends stands off it by more than a quarter of `tol` and off the sheet or the witness by more
+/// (`off_meeting`); then the C¹ cubic B-spline through them (each interior knot doubled, the inner poles a
 /// third of each chord along the tangents). The steps with those added, and the curve; none where
 /// two steps coincide or a tangent is not read.
 fn laid(base: &Eqs,steps: Vec<Step>,tol: f64) -> (Vec<Step>,Option<crate::geom::Curve>) {
@@ -534,6 +655,25 @@ fn laid(base: &Eqs,steps: Vec<Step>,tol: f64) -> (Vec<Step>,Option<crate::geom::
     };
     let mut steps = steps;
     let mut tangents: Vec<Option<V>> = steps.iter().map(unit).collect();
+    // (where the meeting's own tangent is not read — a cut landed where it leaves a rim, two
+    // branches crossing there — the parabola's through the step and its two nearest, by chord
+    // length, read again as steps are added beside it)
+    let read: Vec<bool> = tangents.iter().map(|t| t.is_some()).collect();
+    let mut estimated: Vec<bool> = read.iter().map(|r| !r).collect();
+    let parabola = |steps: &[Step],i: usize| -> Option<V> {
+        if steps.len() < 3 { return (steps.len() == 2).then(|| crate::util::space::normalised(sub(steps[1].x,steps[0].x))).flatten() }
+        let k = i.clamp(1,steps.len()-2);
+        let (p0,p1,p2) = (steps[k-1].x,steps[k].x,steps[k+1].x);
+        let (d1,d2) = (distance(p0,p1),distance(p1,p2));
+        if !(d1 > 0. && d2 > 0.) { return None }
+        let at = if i < k { 0. } else if i > k { d1+d2 } else { d1 };
+        // (the derivative at `at` of the quadratic through the three at 0, d1 and d1 + d2)
+        let (w0,w1,w2) = ((2.*at-d1-(d1+d2))/(d1*(d1+d2)),(2.*at-(d1+d2))/(-d1*d2),(2.*at-d1)/((d1+d2)*d2));
+        let mut t = [0.;3];
+        for c in 0..3 { t[c] = w0*p0[c]+w1*p1[c]+w2*p2[c] }
+        crate::util::space::normalised(t)
+    };
+    for i in 0..steps.len() { if estimated[i] { tangents[i] = parabola(&steps,i) } }
     let orient = |tangents: &mut [Option<V>],steps: &[Step]| for i in 0..steps.len() {
         let chord = if i+1 < steps.len() { sub(steps[i+1].x,steps[i].x) } else { sub(steps[i].x,steps[i-1].x) };
         if let Some(t) = tangents[i].as_mut() { if dot(*t,chord) < 0. { *t = scale(*t,-1.) } }
@@ -567,14 +707,22 @@ fn laid(base: &Eqs,steps: Vec<Step>,tol: f64) -> (Vec<Step>,Option<crate::geom::
         let held = |z: &[f64]| { let mut row = vec![0.;z.len()]; row[0] = d[0]; row[1] = d[1]; vec![((z[0]-m0)*d[0]+(z[1]-m1)*d[1],row)] };
         let Some((zm,xm)) = pull(&e,mid,tol,&held) else { i += 1; continue };
         let h = cubic(a.x,ta,b.x,tb,0.5);
-        if distance(h,xm) <= 0.25*tol { i += 1; continue }
+        if distance(h,xm) <= 0.25*tol || off_meeting(&e,&zm,h).is_some_and(|d| d <= 0.25*tol) { i += 1; continue }
         let st = Step {w:a.w,z:zm,x:xm};
         let t = unit(&st).map(|t| if dot(t,ta) < 0. { scale(t,-1.) } else { t });
         let n = halvings[i]+1;
         steps.insert(i+1,st);
         tangents.insert(i+1,t);
+        estimated.insert(i+1,false);
         halvings[i] = n;
         halvings.insert(i+1,n);
+        // (an estimated tangent beside the new step read again, turned as it was)
+        for k in [i,i+2] {
+            if k < steps.len() && estimated[k] {
+                let was = tangents[k];
+                tangents[k] = parabola(&steps,k).map(|t| if was.is_some_and(|w| dot(t,w) < 0.) { scale(t,-1.) } else { t });
+            }
+        }
     }
     let Some(tangents) = tangents.into_iter().collect::<Option<Vec<V>>>() else { return (steps,None) };
     // (the B-spline: its knots the chord lengths run, each inside one doubled)
@@ -643,12 +791,14 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
     let jobs: Vec<(usize,usize)> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f)))
         .filter(|&(k,f)| !skip(k,f)).collect();
     // (each face's cuts its own: read and traced apart, all at once)
-    let per: Vec<(Vec<Cut>,[f64;3])> = crate::util::par::indices(jobs.len(),|j| {
+    let per: Vec<(Vec<Cut>,[f64;3],[usize;2])> = crate::util::par::indices(jobs.len(),|j| {
         let (k,fi) = jobs[j];
         let f = &candidates[k].faces()[fi];
         let mut out: Vec<Cut> = Vec::new();
         // (what the face's read cost: its burials, its traces, their laying)
         let mut took = [0f64;3];
+        // (and how many points the traces gave, and how many their laying)
+        let mut points = [0usize;2];
         let clock = crate::util::clock::Instant::now();
         let [lo,hi] = located[k].parameter_box(fi);
         let at = |i: f64,j: f64| -> Uv { [lo[0]+(hi[0]-lo[0])*i/grid as f64,lo[1]+(hi[1]-lo[1])*j/grid as f64] };
@@ -729,7 +879,9 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
                 ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
                 if ps.len() < 2 { continue }
                 let e = [if i == 0 { ends[0] } else { End::Witness },if i+1 == n { ends[1] } else { End::Witness }];
+                points[0] += ps.len();
                 let (ps,curve) = laid(&eqs,ps,tol);
+                points[1] += ps.len();
                 took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
                 out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
                     instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),closed:closed && whole,ends:e,curve});
@@ -738,11 +890,13 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
             }
         } } }
         took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-        (out,took)
+        (out,took,points)
     });
     if crate::timing() {
-        let sum = |i: usize| per.iter().map(|(_,t)| t[i]).sum::<f64>();
-        eprintln!("time: cuts: {} faces read: burials {:.2} s, traces {:.2} s, laying {:.2} s of the cores' time",per.len(),sum(0),sum(1),sum(2));
+        let sum = |i: usize| per.iter().map(|(_,t,_)| t[i]).sum::<f64>();
+        let count = |i: usize| per.iter().map(|(.., n)| n[i]).sum::<usize>();
+        eprintln!("time: cuts: {} faces read: burials {:.2} s, traces {:.2} s ({} points), laying {:.2} s ({} points) of the cores' time",
+            per.len(),sum(0),sum(1),count(0),sum(2),count(1));
     }
-    per.into_iter().flat_map(|(out,_)| out).collect()
+    per.into_iter().flat_map(|(out,..)| out).collect()
 }

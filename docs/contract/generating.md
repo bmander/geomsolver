@@ -1514,18 +1514,33 @@ their joint equations have a double root there. The partner is named by what car
 (`Partner`: a smooth group's wall, a sharp chain's fan, a face posed at an end, as
 `swept::smooth::Smooth` reads the tool), with the instants it holds each point at, so which of a
 group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
-face posed at an end with its group posed there, a wall or a fan with its carrier at its own
-instant) is never landed on, never switched onto, and ends a trace that reaches it (`End::Fold`).
-Each candidate face's cuts are read apart, all at once. Each cut is laid as a curve
-(`Cut::curve`): the C¹ cubic B-spline through its points with the meeting's own tangents there,
-each span halved where its middle, pulled onto the meeting held square to the span, stands off
-the cubic by more than a quarter of the tolerance (a span's middle guessed from its start's
-witness parameters, a face's own running across its seam between the two) — so the arrangement
-reads a given cut with no sheet evaluated, where a trace projects every point it reads onto both
-family sheets, each projection solving their contacts again (the tapered thread's cuts given as
-traces, its arrangement past half an hour). A ball slid past a floor cuts it round its stadium,
-the sides on the wall at the instant `x` and the half circles on the ball posed at either end, to
-`1e-8`, their laid curves on it to the tolerance between their points.
+face posed at an end with any face of the tool posed there, since the tool's faces meet only on its
+own edges; a wall or a fan with its carrier at its own instant) is never landed on, never switched
+onto, and ends a trace that reaches it (`End::Fold`). So is a wall's or a fan's meeting with a
+face it is carried from posed at an end, near that end's instant (`carried_end`): there the sheet
+lies on the posed face all along its rim, and a cut of it with that face leaves the rim only where
+the face's normal is square to the sheet's rate. A trace running into that rim is landed there
+exactly (`landed`: its instant held at the end and the rate held square), the junction the wall's
+rail on the fan and its rim on the posed face reach by construction; traced on, it slid onto the
+rim at the branches' crossing and passed the junction 1.4e-5 off, and the thread's whole turn left
+the start pose's cone with two of its cuts crossing where no vertex was ("a cone's pieces do not
+close"). Each candidate face's cuts are read apart, all at once. Each cut is laid as a curve
+(`Cut::curve`): the C¹ cubic B-spline through its points with the meeting's own tangents there
+(where the meeting gives none, two branches crossing, the parabola's through the point and its
+nearest two, read again as a span is halved), each span halved where its middle, pulled onto the
+meeting held square to the span, stands off the cubic by more than a quarter of the tolerance and
+the cubic's middle stands off the meeting by as much (`off_meeting`: its distance from the face
+and from the partner, each a Gauss–Newton foot from the pulled point's parameters). A meeting
+whose sheets graze — the worm's flank sliding along itself — pulls its middles up to a millionth
+across the curve while each stays on both sheets to the solve; read against the pulled point alone
+the thread's cuts were laid in three million points over seventy seconds, read against the meeting
+in thirty-seven thousand in under one. A span's middle is guessed from its start's witness
+parameters, a face's own running across its seam between the two, so the arrangement reads a given
+cut with no sheet evaluated, where a trace projects every point it reads onto both family sheets,
+each projection solving their contacts again (the tapered thread's cuts given as traces, its
+arrangement past half an hour). A ball slid past a floor cuts it round its stadium, the sides on
+the wall at the instant `x` and the half circles on the ball posed at either end, to `1e-8`, their
+laid curves on it to the tolerance between their points.
 (`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
 
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
