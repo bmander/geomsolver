@@ -12,12 +12,14 @@
   the poses meet at the gear's thirtieth of a turn.
 - **The whole turn** (the case itself) gives its 18 walls and 12 fans in 0.7 s and all 367
   meetings in about 7 minutes (a wall's rail on an end chain, closed on at a tip by halving, is
-  thinned by its length before it is laid). Its arrangement completes; the trim refuses at a sliver
-  of a fan beside a wall's rail on it, near the end of the roll, every point of it within a hair of
-  the rail: ahead of it the tool's face stands level with the fan's normal at the very instant the
-  fan's chain was there, so a hair's reading stands within the membership's sag of the tool and
-  never settles. A side beside a touching meeting wants reading by the touch's own order, not by a
-  hair (S4).
+  thinned by its length before it is laid). Its arrangement completes in about 11 minutes. A sliver
+  of a fan by its chain's end vertex, its sides stuck near the tool's corner, is now read exactly in
+  the tool posed at the instant membership stuck at (`generating.md`). The trim refuses next at the
+  tool's flank posed at the start: a wall of the flank's group runs 4e-3 to 6e-3 beside it (the
+  flank at instant 0.65 slid nearly onto itself along the screw), and the trim's hair, four times the
+  membership mesh's sag of 5.75e-3, steps over the wall, so the flank's piece reads as the boundary at
+  one point and not at another. A side wants reading within the gap to the nearest other sheet,
+  exactly where that gap is under the membership's sag (S4).
 
 A swept solid's walls are read today in two ways. The polyhedral road (`swept::general`) and the
 canal (`canal::along`) build each wall **exact**: the section solved at Gauss–Lobatto stations of

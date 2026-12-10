@@ -2662,7 +2662,12 @@ does not settle there it is read again nearer by quarters, down to a hundred tol
 poses alone. The tool may be thinner than the hair: the tapered thread's crest by its end plane is
 6e-3 across, so a hair behind a piece of its cone at the start of the roll passes through it and out,
 and the sampled reading, within its sag of the tool there, never settles (the thread's half radian,
-refused there before, now reads every piece). brep-bench's
+refused there before, now reads every piece). **A side stuck near the tool at an instant is read exactly in the tool
+posed there**: membership that does not settle says the instant it stood within its sag of the tool
+at, and the side's point is classified in the tool posed at that instant and at instants beside it,
+a thousandth of the roll either way; inside at one, it is in the sweep (the thread's whole turn: a
+sliver of a fan by its chain's end vertex, within 0.01 of the tool's corner at the instant the chain
+passed, three of the tool's faces within the mesh's sag a hair ahead of it). brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half

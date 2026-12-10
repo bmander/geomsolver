@@ -657,6 +657,8 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         Ok(tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}))
     }).collect::<Result<_,_>>()?;
     let located: Vec<crate::query::Located> = posed.iter().map(|b| crate::query::Located::new(b,tol)).collect();
+    // (and the tool itself, to read a point exactly in it posed at an instant)
+    let held = crate::query::Located::new(tool,tol);
     let read = std::sync::atomic::AtomicUsize::new(0);
     let kept = std::sync::atomic::AtomicUsize::new(0);
     // (each candidate's faces by where they stand, to name the face a piece is of; what a refusal
@@ -719,6 +721,20 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             if inside(x) { return Ok(true) }
             let read = swept.member(x);
             if read.is_ok() { return read }
+            // (stuck near the tool at an instant: the point read exactly in the tool posed there and
+            // at instants beside it, a thousandth of the roll either way — inside at one, in the
+            // sweep; the thread's fan by its chain's end vertex, within 0.01 of the tool's corner at
+            // the instant the chain passed, three of its faces within the mesh's sag a hair off)
+            if let Err(super::member::Unsettled::Near {at}) = read {
+                let step = 1e-3*(roll[1]-roll[0]).abs()/16.;
+                let (lo,hi) = (roll[0].min(roll[1]),roll[0].max(roll[1]));
+                for j in 0..=32usize {
+                    let s = at+step*if j%2 == 0 { (j/2) as f64 } else { -(j.div_ceil(2) as f64) };
+                    if s < lo || s > hi { continue }
+                    let Ok(q) = path.pose(s) else { continue };
+                    if held.solid_place(q.inverse().point(x)) == crate::query::Place::In { return Ok(true) }
+                }
+            }
             let mut h = 0.25*hair;
             while h >= 1e2*tol {
                 if inside(add(p,scale(n,way*h))) { return Ok(true) }
