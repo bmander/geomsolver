@@ -19,12 +19,16 @@ files it lists are the contract, and `gcs-solver-program.md` is the staged progr
 
 ## Layout
 
-* **core**: the whole engine in Rust, no dependencies, as three crates.
-  * **B-rep kernel** (`rust/cad-kernel/`): the exact B-rep, its Booleans, mesher and STEP, and the
-    numerical ground under everything (`util`: `fmath`, `space`, `linalg`, `json`, …).  Knows no
-    solver; MIT OR Apache-2.0, to be published on its own.  `gcs-solve` re-exports it as `brep`
-    and each `util` module by its old name.  **Its tests are its own** (`rust/cad-kernel/tests/`,
-    `cargo test -p cad-kernel`, no solver built).
+* **core**: the whole engine in Rust, no dependencies, as four crates.
+  * **numerics** (`rust/cad-util/`): the numerical ground under everything (`fmath`, `space`,
+    `linalg`, `json`, the B-spline basis `cubic`, the context and the pool, the kernel's one
+    error, …).  Knows no kernel; MIT OR Apache-2.0, published with the kernel.  The kernel
+    re-exports it as `util` (and `error`), so every path inside the kernel is what it was.  **Its
+    tests are its own** (`rust/cad-util/tests/`, `cargo test -p cad-util`).
+  * **B-rep kernel** (`rust/cad-kernel/`): the exact B-rep, its Booleans, mesher and STEP, over
+    `cad-util`.  Knows no solver; MIT OR Apache-2.0, published on its own.  `gcs-solve`
+    re-exports it as `brep` and each `util` module by its old name.  **Its tests are its own**
+    (`rust/cad-kernel/tests/`, `cargo test -p cad-kernel`, no solver built).
   * **solver** (`rust/gcs-solve/`): model, constraints, kernels, solvers, diagnosis,
     decomposition, and what they evaluate: curves, solids, motions, the generating sweeps and
     the export over the kernel.  It knows no Solvent, and the compiler holds it: nothing in it

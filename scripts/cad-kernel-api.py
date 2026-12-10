@@ -14,7 +14,7 @@ Its contract (rust/cad-kernel/contract/kernel.md) says why the list is written d
 It reads rustdoc's JSON, which a stable toolchain writes with RUSTC_BOOTSTRAP set; nothing but
 Python's standard library and cargo.
 """
-import json, os, subprocess, sys, difflib, tempfile
+import json, os, re, subprocess, sys, difflib, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -22,16 +22,25 @@ CRATE = os.path.join(REPO, 'rust', 'cad-kernel')
 LISTED = os.path.join(CRATE, 'api.txt')
 
 
+# The crates whose documentation is read: the kernel, and its numerical ground, a crate of its own
+# (rust/cad-util) whose items the kernel's root re-exports and so are the kernel's surface too.
+CRATES = ('cad-kernel', 'cad-util')
+
+
 def rustdoc_json(target_dir):
     # hidden items too: rustdoc's JSON drops an item of a hidden module even where the root
     # re-exports it, so the walk below reads them all and leaves out what is hidden itself
     env = dict(os.environ, RUSTC_BOOTSTRAP='1',
                RUSTDOCFLAGS='-Z unstable-options --output-format json --document-hidden-items')
+    args = [a for c in CRATES for a in ('-p', c)]
     subprocess.run(['cargo', 'doc', '--manifest-path', os.path.join(REPO, 'rust', 'Cargo.toml'),
-                    '-p', 'cad-kernel', '--no-deps', '--locked', '--quiet',
+                    *args, '--no-deps', '--locked', '--quiet',
                     '--target-dir', target_dir], env=env, check=True)
-    with open(os.path.join(target_dir, 'doc', 'cad_kernel.json')) as f:
-        return json.load(f)
+    docs = {}
+    for c in CRATES:
+        with open(os.path.join(target_dir, 'doc', c.replace('-', '_') + '.json')) as f:
+            docs[c.replace('-', '_')] = json.load(f)
+    return docs
 
 
 def hidden(item):
@@ -49,13 +58,43 @@ def one(x):
 
 
 class Surface:
-    def __init__(self, doc):
+    def __init__(self, doc, docs=None, lines=None, done=None):
+        self.doc = doc
         self.index = doc['index']
-        self.lines = set()
-        self.done = set()
+        self.docs = docs or {}
+        self.lines = set() if lines is None else lines
+        self.done = set() if done is None else done
 
     def item(self, i):
         return self.index.get(str(i))
+
+    def naming(self, i):
+        """The impls of this crate whose type or trait names the item `i`, as rustdoc lists them
+        under a type of the crate's own."""
+        pat = re.compile(r'"id": %d\b' % i)
+        out = []
+        for j, it in self.index.items():
+            v = it['inner'].get('impl') if isinstance(it.get('inner'), dict) else None
+            if v and pat.search(json.dumps(v.get('for')) + json.dumps(v.get('trait'))):
+                out.append(int(j))
+        return out
+
+    def foreign(self, i):
+        """An item another crate read here defines, re-exported by this one: its own crate's
+        surface (sharing what is written) and the item there, found by its path; else None."""
+        summary = self.doc.get('paths', {}).get(str(i))
+        if not summary or summary['crate_id'] == 0:
+            return None
+        crate = summary['path'][0]
+        other = self.docs.get(crate)
+        if other is None:
+            return None
+        for j, s in other['paths'].items():
+            if s['crate_id'] == 0 and s['path'] == summary['path'] and s['kind'] == summary['kind']:
+                it = other['index'].get(j)
+                if it is not None:
+                    return Surface(other, self.docs, self.lines, self.done), it
+        return None
 
     # ---- types and signatures, written as the source would write them, by the last name of
     # each path: the surface is what a caller names, not where it is defined
@@ -213,6 +252,19 @@ class Surface:
             if k == 'use':
                 u = it['inner']['use']
                 target = self.item(u['id']) if u.get('id') is not None else None
+                if target is None and u.get('id') is not None:
+                    found = self.foreign(u['id'])
+                    if found is not None:
+                        there, target = found
+                        if hidden(target):
+                            continue
+                        if u['is_glob'] and 'module' in target['inner']:
+                            there.module(target, prefix)
+                        elif not u['is_glob']:
+                            there.emit(target, prefix + u['name'])
+                            # and the impls this crate writes on it, which only its documentation has
+                            self.impls(prefix + u['name'], self.naming(u['id']))
+                        continue
                 if target is not None and hidden(target):
                     continue
                 if u['is_glob']:
@@ -327,8 +379,9 @@ class Surface:
 def surface():
     with tempfile.TemporaryDirectory() as t:
         target = os.environ.get('CAD_KERNEL_API_TARGET') or t
-        doc = rustdoc_json(target)
-    s = Surface(doc)
+        docs = rustdoc_json(target)
+    doc = docs['cad_kernel']
+    s = Surface(doc, docs)
     root = s.item(doc['root'])
     s.module(root, 'cad_kernel::')
     return sorted(s.lines)

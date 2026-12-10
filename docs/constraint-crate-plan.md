@@ -132,14 +132,16 @@ Each is a PR with `make test` green, every STEP and SVG output and every solved 
 unchanged, and `make bench` no slower.
 
 0. **This plan**, and the measurement above.
-1. **`util` a crate of its own**, **`cad-util`**, below `cad-kernel`: the whole of `util`, the
-   kernel's numerical ground and its lowest layer (contract/kernel.md), and the B-spline basis
-   (`cubic`, without `fit_held`). Nothing in `util` names the kernel but two conversions into its
-   error (`isolate::GaveUp`, `meter::Stopped`), which move to `error.rs`. `cad-kernel` re-exports
-   the crate as `util` and the basis as `cubic`, so every path it and the solver name stays, and its
-   public surface and `api.txt` do not change. The tests that name nothing but `util` move to
-   `cad-util`'s own suite; `nalgebra` stays a dev-dependency only. `cad-util` is released before the
-   first kernel release that depends on it.
+1. **`util` a crate of its own**, **`cad-util`**, below `cad-kernel` (done): the whole of `util`,
+   the kernel's numerical ground and its lowest layer (contract/kernel.md); `error.rs`, which names
+   nothing of the kernel and which `json` and two conversions return; and the B-spline basis
+   (`cubic`, but for `fit_sampled` and `fit_held`, which read `nurbs` and stay). `cad-kernel`
+   re-exports the crate as `util` and `error` and the basis in its `cubic`, so every path it and the
+   solver name stays, and `api.txt` does not change. The tests that name nothing but `util` are
+   `cad-util`'s own suite, with `nalgebra`. The hot modules are `#[inline]`: across the crate
+   boundary, without the LTO the suites build without, one sweep test took twice as long; marked,
+   the kernel's suite is within 2% of what it was, and the release bench no slower. `cad-util` is
+   released with the kernel, by the kernel's workflow, first where crates.io lacks its version.
 2. **The extension, inside `gcs-solve`.** Nothing moves between crates yet, so every test runs at
    every step. In order, each its own commit: `KernelKey::Ext` and the extension's kernels (the
    envelope family first, then the others); `CKind::Ext` and the 21 kinds behind it, a family at a

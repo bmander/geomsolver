@@ -11,11 +11,12 @@
 #   a source file, src/<a>/<b>.rs             the core's modules naming `a::b` (or the top module of
 #                                             a top-level file), and those called `b` or `b_…`
 #   the kernel's, cad-kernel/src/<b>.rs       in its own suite as a source file of the core's is
-#                                             in the core's; in the core's as `brep::b`, and its
-#                                             util/<b>.rs as the top module `b`
+#                                             in the core's; in the core's as `brep::b`
+#   the numerics', cad-util/src/<b>.rs        in the kernel's as `util::b`, in the core's as the
+#                                             top module `b`, and cad-util's own suite
 #   a document, rust/examples/<d>.sv          the core's modules naming `<d>.sv` or `"<d>"`
 #   any other file (a fixture, a doc)         the modules naming the file, if any, of both
-#   rust/gcs-cli/, rust/gcs-ffi/              that crate's own suite
+#   rust/cad-util/, rust/gcs-cli/, gcs-ffi/   that crate's own suite
 #   web/                                      the web suite
 #
 # plus each selected suite's smoke set, which is cheap and touches every layer, each module run by
@@ -45,7 +46,7 @@ fi | sort -u > "$work/changed"
 sed -n 's/^mod \([a-z_0-9]*\);$/\1/p' "$TESTS/main.rs" | grep -v '^common$' > "$work/modules"
 sed -n 's/^mod \([a-z_0-9]*\);$/\1/p' "$KTESTS/main.rs" | grep -v '^common$' > "$work/kmodules"
 : > "$work/selected"; : > "$work/kselected"
-whole=""; kwhole=""; core=""; kernel=""; cli=""; ffi=""; web=""
+whole=""; kwhole=""; core=""; kernel=""; util=""; cli=""; ffi=""; web=""
 
 # The modules of a suite whose sources match a pattern: `naming <tests> -E <regex>` or
 # `naming <tests> -F <text>…`.
@@ -58,8 +59,8 @@ naming() {
 while IFS= read -r f; do
     case "$f" in
         rust/Cargo.toml|rust/Cargo.lock|rust/rust-toolchain.toml|rust/cad-kernel/Cargo.toml|\
-        rust/cad-kernel/src/lib.rs)
-            whole="$f"; kwhole="$f" ;;
+        rust/cad-kernel/src/lib.rs|rust/cad-util/Cargo.toml|rust/cad-util/src/lib.rs)
+            whole="$f"; kwhole="$f"; util=1 ;;
         $KTESTS/main.rs|$KTESTS/common/*)
             kwhole="$f" ;;
         rust/*/Cargo.toml|rust/lib/*|rust/fixtures/*|rust/gcs-solve/src/lib.rs|\
@@ -82,19 +83,29 @@ while IFS= read -r f; do
         # the kernel's contract and the solver's file on it: the gates they name are in the smoke
         # sets, which a renamed test fails too
         rust/cad-kernel/contract/*|docs/contract/brep.md) kernel=1; core=1 ;;
+        rust/cad-util/src/*.rs)
+            # the numerics: the kernel's suite names them as `util::…`, the core's by the old
+            # top-level names, and their own suite is small enough to run whole
+            util=1; core=1; kernel=1; p=${f#rust/cad-util/src/}; p=${p%.rs}; p=${p%/mod}
+            path=$(echo "$p" | sed 's|/|::|g'); stem=${p##*/}
+            naming "$KTESTS" -E "${w}util::$path$e" >> "$work/kselected"
+            if [ "$path" = "$stem" ]; then pattern="$w$stem::|gcs_core::$stem$e"
+            else pattern="$w$path$e"; fi
+            naming "$TESTS" -E "$pattern" >> "$work/selected"
+            grep -xE "${stem}(_.*)?" "$work/modules" >> "$work/selected" || true ;;
+        rust/cad-util/*) util=1 ;;
         rust/gcs-cli/*) cli=1 ;;
         rust/gcs-ffi/*) ffi=1 ;;
         rust/gcs-solve/src/bin/*|rust/gcs-core/src/bin/*|.github/*|.claude/*|scripts/*) ;;
         rust/cad-kernel/src/*.rs)
-            # the kernel: its own suite names it as `cad_kernel::…`, the core's as `brep::…`, and
-            # its `util` by the old names
+            # the kernel: its own suite names it as `cad_kernel::…`, the core's as `brep::…`
             core=1; kernel=1; p=${f#rust/cad-kernel/src/}; p=${p%.rs}; p=${p%/mod}
             path=$(echo "$p" | sed 's|/|::|g'); stem=${p##*/}
             if [ "$path" = "$stem" ]; then pattern="$w$stem::|cad_kernel::$stem$e"
             else pattern="$w$path$e"; fi
             naming "$KTESTS" -E "$pattern" >> "$work/kselected"
             grep -xE "${stem}(_.*)?" "$work/kmodules" >> "$work/kselected" || true
-            case "$p" in util/*) p=${p#util/} ;; *) p=brep/$p ;; esac
+            p=brep/$p
             path=$(echo "$p" | sed 's|/|::|g')
             if [ "$path" = "$stem" ]; then pattern="$w$stem::|gcs_core::$stem$e"
             else pattern="$w$path$e"; fi
@@ -144,6 +155,7 @@ elif [ -n "$core" ]; then
     echo "core suite: $picked modules, and the smoke set: $SMOKE"
     sed 's/^/  /' "$work/selected"
 fi
+[ -n "$util" ] && echo "cad-util suite"
 [ -n "$cli" ] && echo "gcs-cli suite"
 [ -n "$ffi" ] && echo "gcs-ffi suite"
 [ -n "$web" ] && echo "web suite"
@@ -173,6 +185,7 @@ selected() {
 [ -n "$core" ] && selected "$whole" "$work/selected" "$SMOKE" -p gcs-core --test core
 # one job graph for both, so they build side by side
 packages=""
+[ -n "$util" ] && packages="$packages -p cad-util"
 [ -n "$cli" ] && packages="$packages -p gcs-cli"
 [ -n "$ffi" ] && packages="$packages -p gcs-ffi"
 # shellcheck disable=SC2086  # the packages are words

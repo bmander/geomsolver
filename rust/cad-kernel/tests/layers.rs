@@ -134,6 +134,23 @@ pub(crate) fn files(src: &Path) -> Vec<(PathBuf,String,usize)> {
     }).collect()
 }
 
+/// **The crate's top-level modules**: each file's, and each `lib.rs` re-exports from its numerical
+/// ground, the crate `cad-util` (`pub use cad_util as util;`, `pub use cad_util::error;`), which
+/// the kernel's files name as modules of its own.
+pub(crate) fn modules(src: &Path) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = files(src).into_iter().map(|(_,m,_)| m).collect();
+    for line in std::fs::read_to_string(src.join("lib.rs")).unwrap().lines() {
+        let Some(rest) = line.split("pub use cad_util").nth(1) else { continue };
+        let rest = rest.trim_end_matches(';');
+        let name = match rest.strip_prefix(" as ") {
+            Some(alias) => alias,
+            None => rest.rsplit("::").next().unwrap_or(""),
+        };
+        if !name.is_empty() { out.insert(name.to_string()); }
+    }
+    out
+}
+
 /// **The crate's top-level modules a file names**, each with the line it is named on: every path
 /// that climbs to the crate's root (`crate::`, as many `super::` as the module is deep) and the
 /// first name after it, or each first name of the group it opens.
@@ -197,7 +214,7 @@ fn named(toks: &[(Tok,usize)],depth: usize) -> Vec<(String,usize)> {
 /// Every name a module of the crate writes of another, as (from, to) with the places it is written.
 fn uses() -> BTreeMap<(String,String),Vec<String>> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let modules: BTreeSet<String> = files(&src).into_iter().map(|(_,m,_)| m).collect();
+    let modules = modules(&src);
     let mut out: BTreeMap<(String,String),Vec<String>> = BTreeMap::new();
     for (path,module,depth) in files(&src) {
         let text = std::fs::read_to_string(&path).unwrap();
@@ -219,7 +236,7 @@ fn layer_of() -> BTreeMap<&'static str,usize> {
 #[test]
 fn every_module_stands_in_one_layer() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let modules: BTreeSet<String> = files(&src).into_iter().map(|(_,m,_)| m).collect();
+    let modules = modules(&src);
     let placed: Vec<&str> = LAYERS.iter().flat_map(|(_,ms)| ms.iter().copied()).collect();
     let once: BTreeSet<&str> = placed.iter().copied().collect();
     assert_eq!(once.len(),placed.len(),"a module placed twice");

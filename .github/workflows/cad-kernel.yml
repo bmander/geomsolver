@@ -20,6 +20,14 @@
 #   3. Delete the secret and revoke the token.  Every release after is published with a
 #      short-lived token from the run's OIDC identity, and no secret is stored.
 # The environment may also require a reviewer, or allow only tags `cad-kernel-v*` to deploy.
+#
+# The kernel's numerical ground, rust/cad-util, is a crate of its own the kernel depends on, and is
+# released here with it: at a kernel tag whose cad-util version crates.io does not have yet, it is
+# packaged, tested and published first (the release script tags it `cad-util-vX.Y.Z` beside the
+# kernel's, and refuses a release where cad-util changed since its tag without a new version).
+# Its first release needs the same three steps as the kernel's, for the crate `cad-util`: a
+# publish-new token for it as CARGO_REGISTRY_TOKEN, then its trusted publisher, then the token
+# deleted.
 name: cad-kernel
 
 on:
@@ -48,6 +56,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
+      util: ${{ steps.util.outputs.new }}
     defaults:
       run:
         shell: bash
@@ -67,9 +76,25 @@ jobs:
         if: github.ref_type == 'tag'
         run: scripts/release-cad-kernel.sh check "${GITHUB_REF_NAME#cad-kernel-v}"
 
-      # the package as crates.io receives it; the next step builds it
+      # whether this release publishes cad-util too: its version not yet on crates.io
+      - name: The numerical ground's version
+        id: util
+        run: |
+          v=$(scripts/release-cad-kernel.sh util-version)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+              -A "geomsolver release (github.com/bmander/geomsolver)" \
+              "https://crates.io/api/v1/crates/cad-util/$v")
+          case "$code" in
+            200) echo "new=false" >> "$GITHUB_OUTPUT"; echo "cad-util $v is published" ;;
+            404) echo "new=true" >> "$GITHUB_OUTPUT"; echo "cad-util $v is released with this" ;;
+            *) echo "::error::crates.io answered $code"; exit 1 ;;
+          esac
+
+      # the packages as crates.io receives them, the kernel's resolving cad-util from this
+      # workspace; the next step builds them
       - name: Package
-        run: cargo package --manifest-path rust/Cargo.toml -p cad-kernel --locked --no-verify
+        run: cargo package --manifest-path rust/Cargo.toml -p cad-util -p cad-kernel --locked --no-verify
 
       # from its own tarball, outside this workspace, where nothing of geomsolver's is near it:
       # the kernel's whole fast suite (its tests and their fixtures ship in the package) and its
@@ -80,9 +105,13 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: 0
         run: |
           v=${{ steps.version.outputs.version }}
+          u=${{ steps.util.outputs.version }}
           tar xzf "rust/target/package/cad-kernel-$v.crate" -C "$RUNNER_TEMP"
+          tar xzf "rust/target/package/cad-util-$u.crate" -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/cad-util-$u" && cargo test)
+          # the kernel over cad-util's package as it ships, published already or not
           cd "$RUNNER_TEMP/cad-kernel-$v"
-          cargo test
+          cargo test --config "patch.crates-io.cad-util.path='$RUNNER_TEMP/cad-util-$u'"
 
       # docs.rs builds the same
       - name: Documentation, without a warning
@@ -128,7 +157,13 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@v1
         if: env.HAS_TOKEN != 'true'
         id: auth
-      # the `crate` job built and tested this package
+      # the `crate` job built and tested these packages; cad-util first, where this releases it,
+      # so the kernel's resolves
+      - name: Publish cad-util to crates.io
+        if: needs.crate.outputs.util == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+        run: cargo publish --manifest-path rust/Cargo.toml -p cad-util --locked --no-verify
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}

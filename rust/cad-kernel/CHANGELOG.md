@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **The numerical ground is a crate of its own, `cad-util`**, which the kernel depends on and
+  re-exports as `util` and `error`: the elementary functions, vectors, intervals, roots, the dense
+  linear algebra, JSON, the context and the pool, `KernelError`, and the cubic B-spline basis
+  (`cubic`, but for `fit_sampled` and `fit_held`, which read `nurbs` and stay). The public
+  surface is unchanged: every item the root names is the same item under the same name. It is
+  released with the kernel (MIT OR Apache-2.0), so that geomsolver's constraint solver can be
+  built on it without the kernel.
+
 ## [0.36.0] - 2026-12-10
 
 - **Faster across brep-bench, every answer unchanged** (#1114): all 595 STEP files the bench

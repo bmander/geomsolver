@@ -8,12 +8,18 @@
 #                   request.
 #                   X.Y.Z is a patch release exactly when no line of the public surface
 #                   (rust/cad-kernel/api.txt) changed since the release before
-#   tag             on main, after that pull request merges: tags HEAD `cad-kernel-v<version>` and
-#                   says how to push it, which is what releases
+#   tag             on main, after that pull request merges: tags HEAD `cad-kernel-v<version>`,
+#                   and `cad-util-v<its version>` where that is not tagged yet, and says how to
+#                   push them, which is what releases
 #   check X.Y.Z     what a release asks of HEAD: the crate is X.Y.Z, the changelog has X.Y.Z's
-#                   section, and HEAD is on origin/main
+#                   section, HEAD is on origin/main, and cad-util is unchanged since its own tag
+#                   or has a version not yet tagged
 #   notes X.Y.Z     X.Y.Z's section of the changelog, the release's notes
 #   version         the crate's version
+#   util-version    cad-util's version
+#
+# The kernel's numerical ground (rust/cad-util) is released with it, when its version is new: a
+# change to it is given a new version in its manifest, by hand, before the kernel's release.
 set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(git rev-parse --show-toplevel)"
@@ -21,11 +27,14 @@ crate=rust/cad-kernel
 manifest=$crate/Cargo.toml
 changelog=$crate/CHANGELOG.md
 surface=$crate/api.txt
+util=rust/cad-util
 
 die() { echo "release-cad-kernel: $*" >&2; exit 1; }
 # the [package] version, the manifest's first `version =` line
-version() { sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -1; }
+version() { sed -n 's/^version = "\(.*\)"$/\1/p' "${1:-$manifest}" | head -1; }
+util_version() { version "$util/Cargo.toml"; }
 tagged() { git rev-parse -q --verify "refs/tags/cad-kernel-v$1" > /dev/null; }
+util_tagged() { git rev-parse -q --verify "refs/tags/cad-util-v$1" > /dev/null; }
 clean() { [[ -z "$(git status --porcelain)" ]] || die "the working tree is not clean"; }
 # the body of the changelog's section whose heading starts `## $1`, blank lines at its ends
 # dropped; fails if there is no such heading
@@ -48,6 +57,10 @@ check() {
         die "the changelog's section for $1 is missing or empty: run 'prepare $1' first"
     git fetch -q origin main
     git merge-base --is-ancestor HEAD FETCH_HEAD || die "HEAD is not on origin/main"
+    local u; u=$(util_version)
+    if util_tagged "$u" && ! git diff --quiet "cad-util-v$u" HEAD -- "$util"; then
+        die "cad-util changed since cad-util-v$u: give it a new version in $util/Cargo.toml"
+    fi
 }
 
 case "${1:-}" in
@@ -92,12 +105,20 @@ tag)
     tagged "$v" && die "cad-kernel-v$v is already tagged"
     check "$v"
     git tag -a "cad-kernel-v$v" -m "cad-kernel $v"
-    echo "Tagged $(git rev-parse --short HEAD) cad-kernel-v$v. Pushing the tag releases it:"
-    echo "    git push origin cad-kernel-v$v"
+    tags="cad-kernel-v$v"
+    u=$(util_version)
+    if ! util_tagged "$u"; then
+        git tag -a "cad-util-v$u" -m "cad-util $u"
+        tags="$tags cad-util-v$u"
+    fi
+    echo "Tagged $(git rev-parse --short HEAD) $tags. Pushing them releases the kernel (and"
+    echo "cad-util, where its version is new):"
+    echo "    git push origin $tags"
     ;;
 check) check "${2:-}" ;;
 notes) notes "${2:-}" ;;
 version) version ;;
+util-version) util_version ;;
 *)
     sed -n '2,/^set /s/^# \{0,1\}//p' "$self" >&2; exit 2
     ;;

@@ -30,6 +30,16 @@ semver-checks`: under 0.x a breaking change is a minor bump).  What builds on th
 outside pins a released version: it is measured beside other kernels on
 https://github.com/bmander/brep-bench at the version that names.
 
+**Its numerical ground is a crate of its own, `cad-util`** (`rust/cad-util/`, MIT OR Apache-2.0),
+below it and naming nothing of it: what was the kernel's `util` module, its one error, and the
+cubic B-spline basis, so that the constraint solver can be built on them without the kernel
+(docs/constraint-crate-plan.md).  The kernel re-exports it as `util` and `error`, so every path in
+the kernel and in the solver is what it was, and its root re-exports the same items, so `api.txt`
+reads `cad-util`'s documentation for them (`scripts/cad-kernel-api.py`).  It has its own suite
+(`rust/cad-util/tests/`) and is released with the kernel: the same workflow publishes it first at
+a kernel tag whose `cad-util` version crates.io does not have, tagged `cad-util-vX.Y.Z`, and a
+kernel release is refused where `cad-util` changed since its tag without a new version.
+
 ## The public surface is what the crate's root names, listed in api.txt; the module tree is no part of it
 
 **Gate:** `smoke::a_block_drilled_through`, `smoke::a_step_file_written_and_read_from_the_root`,
@@ -84,7 +94,7 @@ them, and seam curves), `recipe`.
 `layers::step_does_not_name_step_read`, `layers::the_reader_finds_what_a_path_names`.
 
 **The kernel is layered** (#1079), lowest first: numerics (`util`, and `error`, the one error every
-layer refuses by); geometry (`geom`, `nurbs`,
+layer refuses by, both the crate `cad-util`'s); geometry (`geom`, `nurbs`,
 `affine`, `enclose`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
@@ -142,7 +152,8 @@ slot equals every other, and none prints; a thing is built through its construct
 `Net::of`, `Blend::of`, `Turned::of`, `Slid::of`, `Trochoid::of`, and the `with_*` that make a
 changed one), and one changed in place while it is built forgets what it kept (`forget`).  So two
 Booleans, on two threads or one after the other in either order, are the same bits, sharing nothing.
-Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
+Only `util`, the numerical ground (the crate `cad-util`, whose suite holds it to reading no
+environment), holds a `static` or a thread-local: the context, the meter, the
 warm starts and the parallel map's marks of its own workers.
 
 ## Work asked of the cores from a worker of theirs is done on that worker

@@ -1,0 +1,36 @@
+[package]
+name = "cad-util"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "The numerical ground of cad-kernel and cad-constraint: elementary functions the same bits on every target, vectors, intervals, roots, dense linear algebra, B-spline basis, JSON, a seeded generator and a thread pool."
+repository = "https://github.com/bmander/geomsolver"
+keywords = ["numerics", "linear-algebra", "interval", "deterministic", "cad"]
+categories = ["mathematics", "science"]
+readme = "README.md"
+
+# The suite is ONE test binary, `tests/main.rs`, with each `tests/*.rs` a module of it, as the
+# kernel's is.
+autotests = false
+
+# No dependencies, as the rest of the core.
+[dependencies]
+
+# Its *tests* have one reference implementation: there is no LAPACK/BLAS here — the pivoted QR,
+# the complete orthogonal decomposition, the SVD and the LU are the crate's own (`linalg`) —
+# so `tests/linalg.rs` compares them against an independent one.  Nothing of it links into the
+# library.
+[dev-dependencies]
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+
+[lib]
+name = "cad_util"
+path = "src/lib.rs"
+# Tests live in the integration suite below, as the kernel's do.  Documentation tests remain
+# enabled.
+test = false
+
+
+[[test]]
+name = "util"
+path = "tests/main.rs"

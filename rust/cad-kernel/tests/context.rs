@@ -1,21 +1,21 @@
 //! **What a caller sets is one context passed in** (#1082): the kernel reads no environment, keeps
-//! nothing beside what it reads but in `util` (the numerical ground, where the context, the meter,
-//! the warm starts and the pool's own thread marks live), and what is read once of a curve or a
-//! sheet is kept in it.  The gates are read from the source, as the layers are (`layers::tokens`):
-//! a `static` or a `thread_local!` outside `util`, and a read of the environment anywhere in the
-//! crate, fail the suite with no exception.  Beside them, what the context promises: the variables
-//! it is read from, a piece of work run under it on every core, and its counts its own.
+//! nothing beside what it reads but in `util` (the numerical ground, a crate of its own,
+//! `cad-util`, where the context, the meter, the warm starts and the pool's own thread marks live),
+//! and what is read once of a curve or a sheet is kept in it.  The gates are read from the source,
+//! as the layers are (`layers::tokens`): a `static` or a `thread_local!`, and a read of the
+//! environment, anywhere in the crate fail the suite with no exception (`cad-util`'s suite holds it
+//! to the second).  Beside them, what the context promises: the variables it is read from, a piece
+//! of work run under it on every core, and its counts its own.
 use crate::layers::{files,tokens,Tok};
 use cad_kernel::{Context,Say};
 use std::path::Path;
 
 fn src() -> std::path::PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("src") }
 
-/// Every `(file, line)` of the crate's source, `util` left out where `outside_util`, at which
-/// `matches` reads a token and the next.
-fn found(outside_util: bool,matches: impl Fn(&[(Tok,usize)]) -> bool) -> Vec<String> {
+/// Every `(file, line)` of the crate's source at which `matches` reads a token and the next.
+fn found(matches: impl Fn(&[(Tok,usize)]) -> bool) -> Vec<String> {
     let src = src();
-    let mut all: Vec<std::path::PathBuf> = files(&src).into_iter().filter(|(_,m,_)| !(outside_util && m == "util")).map(|f| f.0).collect();
+    let mut all: Vec<std::path::PathBuf> = files(&src).into_iter().map(|f| f.0).collect();
     all.push(src.join("lib.rs"));
     let mut out = Vec::new();
     for path in all {
@@ -33,7 +33,7 @@ fn found(outside_util: bool,matches: impl Fn(&[(Tok,usize)]) -> bool) -> Vec<Str
 #[test]
 fn no_static_and_no_thread_local_outside_util() {
     let ident = |t: &(Tok,usize),s: &str| matches!(&t.0,Tok::Ident(x) if x == s);
-    let statics = found(true,|t| ident(&t[0],"static") || ident(&t[0],"thread_local"));
+    let statics = found(|t| ident(&t[0],"static") || ident(&t[0],"thread_local"));
     assert!(statics.is_empty(),"a static or a thread-local outside util, at {statics:?}");
 }
 
@@ -42,7 +42,7 @@ fn no_static_and_no_thread_local_outside_util() {
 #[test]
 fn no_read_of_the_environment_in_the_crate() {
     let ident = |t: &(Tok,usize),s: &str| matches!(&t.0,Tok::Ident(x) if x == s);
-    let reads = found(false,|t| t.len() > 2 && ident(&t[0],"env") && t[1].0 == Tok::Path
+    let reads = found(|t| t.len() > 2 && ident(&t[0],"env") && t[1].0 == Tok::Path
         && matches!(&t[2].0,Tok::Ident(x) if x.starts_with("var")));
     assert!(reads.is_empty(),"the environment read at {reads:?}");
 }

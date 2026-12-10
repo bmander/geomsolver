@@ -21,13 +21,15 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! It is its own crate, depending on nothing: the solver (`gcs-solve`) re-exports it as `brep`,
-//! and its numerical ground (`util`: the deterministic elementary functions, vectors, intervals,
-//! roots, the dense linear algebra, JSON) as the modules it always named them by.  Nothing here
-//! knows the solver or Solvent; the compiler holds that line.
+//! It is its own crate, depending on nothing but its numerical ground, the crate `cad-util` (the
+//! deterministic elementary functions, vectors, intervals, roots, the dense linear algebra, the
+//! B-spline basis, JSON, the context and the one error), which it re-exports as `util` and `error`
+//! so every path in it is what it was.  The solver (`gcs-solve`) re-exports it as `brep`, and
+//! `util` as the modules it always named them by.  Nothing here knows the solver or Solvent; the
+//! compiler holds that line.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments, clippy::type_complexity)]
-#[doc(hidden)] pub mod util;
-#[doc(hidden)] pub mod error;
+#[doc(hidden)] pub use cad_util as util;
+#[doc(hidden)] pub use cad_util::error;
 #[doc(hidden)] pub mod geom;
 #[doc(hidden)] pub mod blend;
 #[doc(hidden)] pub mod affine;

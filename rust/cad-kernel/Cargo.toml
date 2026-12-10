@@ -13,15 +13,9 @@ categories = ["graphics", "mathematics", "science"]
 # the top of that file says why), run where the crate stands alone: nothing in it names the solver.
 autotests = false
 
-# No dependencies, as the rest of the core.
+# Its numerical ground, a crate of its own below it, and nothing else.
 [dependencies]
-
-# Its *tests* have one reference implementation: there is no LAPACK/BLAS here — the pivoted QR,
-# the complete orthogonal decomposition, the SVD and the LU are the crate's own (`util::linalg`) —
-# so `tests/linalg.rs` compares them against an independent one.  Nothing of it links into the
-# library.
-[dev-dependencies]
-nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+cad-util = { path = "../cad-util", version = "0.1.0" }
 
 [lib]
 name = "cad_kernel"

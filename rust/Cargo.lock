@@ -27,6 +27,13 @@ checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
 name = "cad-kernel"
 version = "0.36.0"
 dependencies = [
+ "cad-util",
+]
+
+[[package]]
+name = "cad-util"
+version = "0.1.0"
+dependencies = [
  "nalgebra",
 ]
 
