@@ -10,9 +10,9 @@
 //! use as it is, each curve and surface by its exact parameters, so a replay meets bit for bit what
 //! the build met. Every surface and curve a closed build's candidates are made of is written: the
 //! quadrics, the torus, a surface of revolution, a swept sheet (`Blend`), an affine image, a
-//! B-spline, a face family's wall and the rails and rims along it (#942 F5), a lifted trochoid
-//! (a tapered thread's corner), a screwed line's sheet cut by a plane, and a trace by its
-//! two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
+//! B-spline, a face family's wall and the rails and rims along it (#942 F5), a chain of curves, a
+//! lifted trochoid (a tapered thread's corner), a screwed line's sheet cut by a plane, and a trace
+//! by its two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
 //! surfaces with another's parameters) is refused by name.
 use crate::KernelError;
 use crate::{topo::Given,boolean::arrangement_reached};
@@ -204,6 +204,10 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
         Curve::Defined(d) if let Some(t) = d.of::<crate::trochoid::Trochoid>() =>
             object([("kind","trochoid".into()),("frame",frame(&t.frame)),("span",reals(&t.span)),("lift",reals(&t.lift)),
                 ("terms",Json::Arr(t.terms.iter().map(|x| object([("a",reals(&x.a)),("b",reals(&x.b)),("w",x.w.into())])).collect()))]),
+        // a chain by its pieces, each a curve and its span (a sharp chain of the tool's edges)
+        Curve::Defined(d) if let Some(c) = d.of::<crate::chained::Chained>() =>
+            object([("kind","chain".into()),("pieces",Json::Arr(c.pieces.iter().map(|(x,span)| Ok(object([("curve",curve(out,x)?),("span",reals(span))])))
+                .collect::<Result<Vec<_>,KernelError>>()?))]),
         // a trace by its two surfaces and its points, which are all it is (#880 K1: a built solid
         // kept whole, to be judged again apart from its build) — but for one carried onto them with
         // another's parameters, which are not written
@@ -248,6 +252,8 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
                 .collect::<Result<Vec<_>,KernelError>>()?;
             crate::trochoid::Trochoid::of(rframe(field(j,"frame")?)?,terms,pair(j,"span")?,pair(j,"lift")?).curve()
         }
+        "chain" => crate::chained::Chained::curve(field(j,"pieces")?.arr().iter().map(|x| Ok((rcurve(r,field(x,"curve")?)?,pair(x,"span")?)))
+            .collect::<Result<Vec<_>,KernelError>>()?)?,
         "rail" => crate::family::Rail::curve(rshared(r,field(j,"sheet")?)?,num(j,"u")?),
         "rim" => crate::family::Rim::curve(rshared(r,field(j,"sheet")?)?,num(j,"s")?),
         "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(r,field(j,"a")?)?,rsurface(r,field(j,"b")?)?,

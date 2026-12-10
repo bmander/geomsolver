@@ -610,6 +610,60 @@ height) or a torus (an arc turned about an axis in its plane) — read off the n
 kept only when the sheet's points at every node lie on it and the face's area there (`props::area`)
 agrees with the sheet's, both within `AGREE` (1e-10).
 
+## A swept wall's section is a curve of the tool posed, or the contact across a strip of its surface
+
+**Gate:** `exact_runs::a_carried_run_is_its_curve_posed`,
+`exact_runs::a_contact_run_touches_to_its_rounding`, `exact_runs::a_posed_run_is_held_by_its_enclosure`,
+`chained_curves::a_chain_reads_each_piece_over_its_span`,
+`chained_curves::a_point_on_a_chain_is_found_on_its_piece`.
+
+**A face family's wall carries a section read in the tool's own coordinates** (`family::Run`), so
+that a sweep's walls are exact and fitted only when a file is written. `Run::Carried` is a curve of
+the tool posed: its numbers the pose (a rotation and a place, nine) and the span of the curve. A
+sharp chain of the tool's edges, met end to end, is one curve (`chained::Chained`, over `[0, n]`,
+its `k`th piece over `[k, k + 1]` either way along its own span, its rates the piece's scaled, broken
+at every joint), so a chain's fan is one carried run with no seam where its edges meet.
+`Run::Contact` is the root across a strip of the tool's surface of `N · (v₀ + ω × S) = 0`, the
+tool's surface tangent to its own motion: its numbers the pose, the body twist (`ω`, `v₀`), the
+strip's two ends, the root's Chebyshev series across (`family::contact_numbers`,
+`family::chebyshev`) and the series' measured miss. The point is the root polished by Newton from
+the series, its partials by the implicit function theorem, so the wall touches the tool to the
+root's rounding at every point. Each coefficient is held between stations to `SEED_HOLD` (1e-10) of
+the strip, and a road chooses the series' length by its miss, doubling until within that. **Its
+enclosure** is the series enclosed term by term (`chebyshev_range`; Clenshaw's recurrence in
+intervals widens by `1 + √2` a step), widened by its coefficients' hold and twice its miss, the
+surface's enclosure read over the root's box. The point is also met by the mean-value form, about
+the sheet's own point at the box's middle (its root polished, exact to its rounding) with the
+box's enclosed rates. Those rates are the series', widened by a millionth of themselves and by
+the slack times the series' length squared (Markov's bound on a polynomial's rate). On the
+thread's walls the series' rates stand within 1.2e-8 of the root's. So the enclosure narrows
+with its box to the rounding and has no floor: about the series alone it stopped at 1.7e-6, along
+a strip running a turn and a half up a flank, thirty times the kernel's tolerance, and a rail
+lying on the fan beside it could be proved there in no piece. It contains every point and both
+rates, and closes on the sampled spread to within 1.5 times at 1/64 of the strip. It is not proved (`Patch::proved` false)
+until an interval Newton step on the root proves it.
+
+## A screwed or slid section's side is its distance to the surface the carry makes whole
+
+**Gate:** `blend_sides::the_continued_surface_is_the_zero_set_and_the_side_its_normal_distance`,
+`blend_sides::the_side_is_continuous_past_the_patch_edges`.
+
+**A definition may give the distance to the surface it continues** (`SurfaceDefinition::side`), and
+`Surface::implicit`, `gradient` and `side` read that before the patch's own. A swept section's
+patch (`blend::Blend`, one section, a line or a spline, screwed or slid) answers it in the carry's
+invariants: a point's radius about the screw's axis and its height less the lead's share of its
+angle, modulo the pitch, or its place in a slide's section plane. It finds the section's nearest
+point there (a line's past either end of its span: the line runs on), carries it level with the
+point, and gives the distance along the normal there. The nearest point is the best of every
+sample nearer than those beside it, each refined: a contact curve screwed passes near itself in
+the invariants, and its nearest sample alone read a point of the patch 1.5e-4 off it
+(`swept_contacts::each_sheet_is_given_its_meeting_with_the_tool_at_each_end`). The side is smooth across every edge of the
+patch, and its zero set is the whole screw or slide. The patch's own distance (its nearest point,
+clamped) jumps where that point passes from one edge to another. A march across a tool's flank
+posed at the end of a roll laid a branch along each jump, and a foot held at the line's end gave a
+normal that was the end's, a rate 3e-4 for nought along the rim the flank touches. The pose
+meeting took 72 s for that and now takes 0.06 s.
+
 ## A wall's warm foot held at the edge of its domain is believed only on its point
 
 **Gate:** `swept_helical_rack::a_plane_meets_a_flanks_wall_from_rail_to_rail_through_its_fold`;

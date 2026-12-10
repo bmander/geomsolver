@@ -46,12 +46,11 @@
 //! sides running along it), a plane face whose own contact crosses it, a curve on a strip that
 //! does not cross it as a graph, and two curves that meet within the roll.
 use crate::geom::{Curve,Rigid,Surface,Uv};
-use crate::nurbs::Net;
+use crate::family::{Rail,Rim,Run};
 use crate::topo::{Brep,Given};
 use crate::trajectory::{Pose,Trajectory,Twist};
-use crate::util::space::{distance,norm,sub};
+use crate::util::space::{distance,norm};
 use super::closed::Unbuilt;
-use super::fit::{fitted,Chart};
 use super::smooth::{foot,Smooth};
 use std::sync::Arc;
 
@@ -77,6 +76,13 @@ const SIDE_DEGREE: usize = 5;
 /// How far past the strip's faces along its way a curve is read as coming near them, as a part of
 /// their reach along it.
 const NEAR: f64 = 0.02;
+
+/// How many seeds a wall's numbers hold across the strip at the least (`WallNumbers`), on its
+/// Chebyshev–Lobatto lines.
+const WALL_SEEDS: usize = 9;
+
+/// The most seeds a wall's numbers hold (`WALL_SEEDS` doubled four times).
+const MOST_SEEDS: usize = 129;
 
 /// How the road's refusal of a tool it does not read begins: the tool no tool of strips.
 pub const NOT_STRIPS: &str = "not a tool of strips";
@@ -127,6 +133,13 @@ impl Strip {
         let c = c0+t*(c1-c0);
         let r = r0+t*(r1-r0);
         if self.along == 0 { ([a,c],[1.,r]) } else { ([c,a],[r,1.]) }
+    }
+
+    /// The strip as a contact run reads it (`family::Across`): its group's surface, its way along
+    /// and its two sides, each over its span.
+    fn across(&self,read: &Smooth) -> crate::family::Across {
+        let side = |k: usize| (self.sides[k].curve.clone(),self.sides[k].span);
+        crate::family::Across {surface:self.surface(read).clone(),along:self.along,sides:[side(0),side(1)]}
     }
 
     /// The group's surface.
@@ -357,82 +370,72 @@ fn track(read: &Smooth,strips: &[Strip],path: &Trajectory,at: &[f64]) -> Result<
     Ok(out)
 }
 
-/// **A wall charted over the roll** (`fit::Chart`): a row the instant's twist and pose and the
-/// curve's roots on the lines across, sought from the stations either side; a point the curve's at
-/// `t` across, posed.
-struct WallChart<'a> {
+/// **A wall's numbers at the instant `s`** (`family::Run::Contact`): the pose, the body's twist, the
+/// strip's whole width `[0, 1]` across, and the curve's roots on the lines across at `seeds` — each
+/// sought from the curve's roots at the stations either side, the middle line's first, as the
+/// lines across are (`across`). The roots are seeds alone: the sheet's point is the root Newton's
+/// method finds from them, to the rounding.
+struct WallNumbers<'a> {
     read: &'a Smooth<'a>,
     strip: &'a Strip,
     path: &'a Trajectory,
     at: &'a [f64],
     curve: &'a Followed,
-    /// The stations it spans, first and last.
-    span: [usize;2],
+    across: crate::family::Across,
     step: f64,
     most: f64,
+    seeds: Vec<f64>,
 }
 
-impl WallChart<'_> {
-    fn instant(&self,x: f64) -> f64 { let [j0,j1] = self.span; self.at[j0]+x*(self.at[j1]-self.at[j0]) }
-}
-
-impl Chart for WallChart<'_> {
-    type Row = (Twist,Pose,[f64;LINES+1]);
-    fn row(&self,x: f64) -> Result<Self::Row,Unbuilt> {
-        let s = self.instant(x);
+impl WallNumbers<'_> {
+    fn at(&self,s: f64) -> Result<Vec<f64>,Unbuilt> {
         let w = Twist::body(self.path.at(s)?);
+        let pose = self.path.pose(s)?;
         let j = self.at.partition_point(|&q| q <= s).clamp(1,self.at.len()-1);
         let f = ((s-self.at[j-1])/(self.at[j]-self.at[j-1])).clamp(0.,1.);
         let surface = self.strip.surface(self.read);
         let seed = self.curve.lines[j-1][LINES/2]*(1.-f)+self.curve.lines[j][LINES/2]*f;
-        let middle = self.strip.root_near(surface,0.5,&w,seed,self.step,self.most).ok_or_else(|| failed("a wall's row lost"))?;
-        let lines = across(self.strip,surface,&w,middle,self.step,self.most).ok_or_else(|| failed("a wall's row not across its strip"))?;
-        Ok((w,self.path.pose(s)?,lines))
-    }
-    fn point(&self,(w,pose,lines): &Self::Row,_: usize,t: f64) -> Result<V,Unbuilt> {
-        let surface = self.strip.surface(self.read);
-        let k = ((t*LINES as f64).floor() as usize).min(LINES-1);
-        let f = t*LINES as f64-k as f64;
-        let seed = lines[k]*(1.-f)+lines[k+1]*f;
-        let a = if f == 0. { lines[k] } else if t >= 1. { lines[LINES] } else {
-            self.strip.root_near(surface,t,w,seed,self.step,self.most).ok_or_else(|| failed("a wall's point lost"))?
-        };
-        Ok(pose.point(surface.point(self.strip.uv(a,t).0)))
-    }
-}
-
-/// **A chain's fan charted over the roll** (`fit::Chart`): a row the instant's pose; a point the
-/// chain's at the length `L₀ + w (L₁ − L₀)` along it (`Smooth::at_arc`), posed.
-struct FanChart<'a> { read: &'a Smooth<'a>,path: &'a Trajectory,chain: usize,arc: [f64;2],roll: [f64;2] }
-
-impl Chart for FanChart<'_> {
-    type Row = Pose;
-    fn row(&self,x: f64) -> Result<Pose,Unbuilt> { Ok(self.path.pose(self.roll[0]+x*(self.roll[1]-self.roll[0]))?) }
-    fn point(&self,pose: &Pose,_: usize,w: f64) -> Result<V,Unbuilt> {
-        let [l0,l1] = self.arc;
-        Ok(pose.point(self.read.chain_at(self.chain,self.read.at_arc(self.chain,l0+w*(l1-l0)))))
+        let middle = self.strip.root_near(surface,0.5,&w,seed,self.step,self.most).ok_or_else(|| failed(format!("a wall's roots lost at {s}")))?;
+        let lines = across(self.strip,surface,&w,middle,self.step,self.most).ok_or_else(|| failed(format!("a wall not across its strip at {s}")))?;
+        let mut seeds = Vec::with_capacity(self.seeds.len());
+        for &t in &self.seeds {
+            let k = ((t*LINES as f64).floor() as usize).min(LINES-1);
+            let f = t*LINES as f64-k as f64;
+            let a = if f <= 0. { lines[k] } else if t >= 1. { lines[LINES] } else {
+                self.strip.root_near(surface,t,&w,lines[k]*(1.-f)+lines[k+1]*f,self.step,self.most).ok_or_else(|| failed(format!("a wall's root lost at {s}")))?
+            };
+            seeds.push(a);
+        }
+        let out = crate::family::contact_numbers(&self.across,crate::family::pose_numbers(pose.r,pose.p),w.omega,w.v0,[0.,1.],&seeds);
+        Ok(out)
     }
 }
 
-/// **A sheet fitted over `[0, 1]²`, read as a rolled sheet** (`contacts::pose_meeting`): `u` across
-/// it, `v` along the roll.
-struct Rolled<'a>(&'a Net);
-
-impl super::contacts::Rolled for Rolled<'_> {
-    fn at(&self,u: f64,v: f64) -> V { self.0.point(u,v) }
-    fn rate(&self,u: f64,v: f64) -> V { self.0.d1(u,v).2 }
-    fn still(&self,_: f64,_: f64) -> bool { false }
+/// **A chain of the tool as one curve** (`chained::Chained`): its edges in its order, each over its
+/// span the chain's way, the `k`th over `[k, k + 1]` as the road reads the chain (`Smooth::chain_at`).
+fn chain_curve(read: &Smooth,c: usize) -> Result<Curve,Unbuilt> {
+    let pieces = read.chains[c].edges.iter().map(|&(e,rev)| {
+        let edge = &read.brep.edges()[e];
+        let crate::topo::EdgeCurve::Curve(curve) = &edge.curve else { return Err(failed(format!("chain {c}'s edge {e} has no curve"))) };
+        Ok((curve.clone(),if rev { [edge.t[1],edge.t[0]] } else { edge.t }))
+    }).collect::<Result<Vec<_>,Unbuilt>>()?;
+    Ok(crate::chained::Chained::curve(pieces)?)
 }
 
 /// What a candidate sheet carries: a wall of a strip's curve, or a chain's fan.
 #[derive(Clone,Copy,Debug,PartialEq)]
 enum Carries { Wall { strip: usize },Fan { chain: usize } }
 
-/// A candidate sheet: its net, what it carries, the roll it spans, and its sheet.
-struct Sheet { net: Arc<Net>,carries: Carries,roll: [f64;2],brep: Brep }
+/// A candidate sheet: its exact sheet (`family::Sheet`: `u` across it, the roll `s` along it), what
+/// it carries, the roll it spans, and its sheet of one face.
+struct Sheet { sheet: Arc<crate::family::Sheet>,carries: Carries,roll: [f64;2],brep: Brep }
 
 impl Sheet {
     fn surface(&self) -> &Surface { &self.brep.faces()[0].surface }
+    /// Its rail at `u` (nought or one), along the roll.
+    fn rail(&self,u: f64) -> Curve { Rail::curve(self.sheet.clone(),u) }
+    /// Its rim at the instant `s`, across it.
+    fn rim(&self,s: f64) -> Curve { Rim::curve(self.sheet.clone(),s) }
 }
 
 /// The vertices a chain starts and ends at.
@@ -443,11 +446,31 @@ fn chain_ends(read: &Smooth,c: usize) -> [crate::topo::VertexId;2] {
     [read.brep.edges()[e0].v[if r0 { 1 } else { 0 }],read.brep.edges()[e1].v[if r1 { 0 } else { 1 }]]
 }
 
-/// A sheet of one net, named.
-fn sheet_of(net: Net,name: String) -> Result<(Arc<Net>,Brep),Unbuilt> {
-    let brep = crate::build::banded(vec![vec![vec![(net,name,0)]]]).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("a strip's sheet: {e}"))))?;
-    let net = match &brep.faces()[0].surface { Surface::BSpline(_,n) => n.clone(),_ => unreachable!("a sheet of one net") };
-    Ok((net,brep))
+/// **A sheet of one face: an exact sheet over `[0, 1] × [a, b]`**, named — bounded by its rims at
+/// either end of its roll and its rails at either side, each read off the sheet itself (`Rim`,
+/// `Rail`), its parameters lines.
+fn sheet_of(sheet: &Arc<crate::family::Sheet>,name: String) -> Brep {
+    use crate::topo::{Coedge,EdgeCurve,Face,Pcurve};
+    let [a,b] = sheet.span();
+    let (p,du,ds) = sheet.d1([0.5,0.5*(a+b)]);
+    let normal = crate::util::space::normalised(crate::util::space::cross(du,ds)).unwrap_or([0.,0.,1.]);
+    let surface = Surface::Defined(crate::geom::Frame::about(p,normal),crate::geom::DefinedSurface::of_shared(sheet.clone()));
+    let mut out = Brep::editor();
+    let v: Vec<crate::topo::VertexId> = [(0.,a),(1.,a),(1.,b),(0.,b)].iter().map(|&(u,s)| out.vertex(sheet.rim(u,s).0)).collect();
+    // the loop (0, a) → (1, a) → (1, b) → (0, b) → back, counter-clockwise in (u, s)
+    let e0 = out.edge(EdgeCurve::Curve(Rim::curve(sheet.clone(),a)),[0.,1.],[v[0],v[1]]);
+    let e1 = out.edge(EdgeCurve::Curve(Rail::curve(sheet.clone(),1.)),[a,b],[v[1],v[2]]);
+    let e2 = out.edge(EdgeCurve::Curve(Rim::curve(sheet.clone(),b)),[0.,1.],[v[3],v[2]]);
+    let e3 = out.edge(EdgeCurve::Curve(Rail::curve(sheet.clone(),0.)),[a,b],[v[0],v[3]]);
+    let line = |x: [f64;2],y: [f64;2]| Pcurve::Line {a:x,b:y};
+    let lp = vec![
+        Coedge {edge:e0,reversed:false,pcurve:line([0.,a],[1.,a])},
+        Coedge {edge:e1,reversed:false,pcurve:line([1.,a],[1.,b])},
+        Coedge {edge:e2,reversed:true,pcurve:line([0.,b],[1.,b])},
+        Coedge {edge:e3,reversed:true,pcurve:line([0.,a],[0.,b])},
+    ];
+    out.face(Face {surface,reversed:false,loops:vec![lp],name:name.into()});
+    out.finish()
 }
 
 /// **Whether the strip road reads the tool** (`candidates`' first steps): every curved group a
@@ -485,7 +508,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         for (j,w) in twists.iter().enumerate().step_by(4) {
             for &f in &group.faces {
                 if let super::contacts::Contact::Pieces(found) = super::contacts::face_contact(tool,&read.located,f,w,tol,8) {
-                    if !found.is_empty() { return Err(failed(format!("a plane face of the tool in contact across it, group {g} at {}",at[j]))) }
+                    if !found.is_empty() { return Err(failed(format!("{NOT_STRIPS}: a plane face of the tool in contact across it, group {g} at {}",at[j]))) }
                 }
             }
         }
@@ -546,34 +569,54 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Resul
         least
     };
     let leasts: Vec<f64> = (0..strips.len()).map(least).collect();
-    let fit_tol = 0.25*tol;
-    // the walls fitted
-    let mut sheets: Vec<Sheet> = Vec::new();
-    for &(c,span) in &walls {
+    let exact = crate::family::EXACT*read.brep.size().max(1.);
+    // the walls, each an exact sheet over its stations (a piece of the roll for every four)
+    let made: Vec<Result<Sheet,Unbuilt>> = crate::util::par::indices(walls.len(),|i| {
+        let (c,span) = walls[i];
         let curve = &curves[c];
         let strip = &strips[curve.strip];
-        let chart = WallChart {read:&read,strip,path,at:&at,curve,span,step:1e-3*leasts[curve.strip],most:0.5*leasts[curve.strip]};
-        let name = format!("contact curve {c} on group {}",strip.group);
-        let net = fitted(&[name.clone()],&chart,fit_tol)?.remove(0);
-        let (net,brep) = sheet_of(net,name)?;
-        sheets.push(Sheet {net,carries:Carries::Wall {strip:curve.strip},roll:[at[span[0]],at[span[1]]],brep});
-    }
-    if crate::timing() { eprintln!("strips: {} walls fitted by {:?}",sheets.len(),clock.elapsed()) }
-    // the fans: each chain bounding the sweep at some station, whole
+        let across = strip.across(&read);
+        let roll = [at[span[0]],at[span[1]]];
+        let mut numbers = WallNumbers {read:&read,strip,path,at:&at,curve,across:across.clone(),step:1e-3*leasts[curve.strip],most:0.5*leasts[curve.strip],
+            seeds:crate::family::seed_points(WALL_SEEDS)};
+        // (as many seeds as hold the root within `SEED_HOLD` of the series through them, read at five
+        // instants: each count doubled, so the points of the last stand among the next's)
+        loop {
+            let mut miss = 0f64;
+            for k in 0..=4 { miss = miss.max(numbers.at(roll[0]+(roll[1]-roll[0])*k as f64/4.)?[crate::family::CONTACT_MISS]) }
+            let count = numbers.seeds.len();
+            if miss <= crate::family::SEED_HOLD*across.width() || count >= MOST_SEEDS { break }
+            numbers.seeds = crate::family::seed_points(2*count-1);
+        }
+        if crate::debug() { eprintln!("strips: curve {c}'s wall read by {} seeds",numbers.seeds.len()) }
+        let first = (span[1]-span[0]).div_ceil(4).max(1);
+        let run = Run::Contact(Arc::new(across));
+        let sheet = Arc::new(crate::family::solved::<Unbuilt>(&[run],&|s| Ok(vec![numbers.at(s)?]),roll,exact,&[],first)?.remove(0));
+        let brep = sheet_of(&sheet,format!("contact curve {c} on group {}",strip.group));
+        Ok(Sheet {sheet,carries:Carries::Wall {strip:curve.strip},roll,brep})
+    });
+    let mut sheets: Vec<Sheet> = made.into_iter().collect::<Result<_,_>>()?;
+    if crate::timing() { eprintln!("strips: {} walls made by {:?}",sheets.len(),clock.elapsed()) }
+    // the fans: each chain bounding the sweep at some station, whole, all on the one roll's stations
     let fans: Vec<usize> = (0..read.chains.len()).filter(|&c| twists.iter().any(|w| {
         let roots = read.roots(c,w,16);
         !read.stretches(c,w,&roots).is_empty()
     })).collect();
-    for &c in &fans {
-        let n = read.chains[c].edges.len();
-        let length = read.lengths[c][n];
-        let chart = FanChart {read:&read,path,chain:c,arc:[0.,length],roll:[a,b]};
-        let name = format!("fan of chain {c}");
-        let net = fitted(&[name.clone()],&chart,fit_tol)?.remove(0);
-        let (net,brep) = sheet_of(net,name)?;
-        sheets.push(Sheet {net,carries:Carries::Fan {chain:c},roll:[a,b],brep});
+    if !fans.is_empty() {
+        let runs: Vec<Run> = fans.iter().map(|&c| Ok(Run::Carried(chain_curve(&read,c)?))).collect::<Result<_,Unbuilt>>()?;
+        let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> {
+            let pose = path.pose(s)?;
+            let posed = crate::family::pose_numbers(pose.r,pose.p);
+            Ok(fans.iter().map(|&c| { let mut n = posed.to_vec(); n.extend([0.,read.chains[c].edges.len() as f64]); n }).collect())
+        };
+        let made = crate::family::solved(&runs,&numbers,[a,b],exact,&[],(at.len()-1).div_ceil(4).max(1))?;
+        for (sheet,&c) in made.into_iter().zip(&fans) {
+            let sheet = Arc::new(sheet);
+            let brep = sheet_of(&sheet,format!("fan of chain {c}"));
+            sheets.push(Sheet {sheet,carries:Carries::Fan {chain:c},roll:[a,b],brep});
+        }
     }
-    if crate::timing() { eprintln!("strips: {} fans fitted by {:?}",fans.len(),clock.elapsed()) }
+    if crate::timing() { eprintln!("strips: {} fans made by {:?}",fans.len(),clock.elapsed()) }
     let given = given(tool,&read,&strips,&curves,path,[a,b],&sheets,&walls,tol)?;
     if crate::timing() { eprintln!("strips: {} meetings given by {:?}",given.len(),clock.elapsed()) }
     let mut out: Vec<Brep> = [a,b].iter().map(|&s| Ok(tool.moved(&rigid(&path.pose(s)?)))).collect::<Result<_,Unbuilt>>()?;
@@ -596,7 +639,7 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
         let Carries::Wall {strip} = sheet.carries else { continue };
         for (side,&chain) in strips[strip].sides().iter().enumerate() {
             let Some(f) = fan_of(chain) else { continue };
-            jobs.push(Along::Rail(k,f,Curve::BSpline(Arc::new(sheet.net.row(if side == 0 { 0 } else { sheet.net.poles.len()-1 })))));
+            jobs.push(Along::Rail(k,f,sheet.rail(side as f64)));
         }
     }
     // **a wall's rails on its strip's ends' fans**: the roots there of its group's `g` followed (the
@@ -613,7 +656,7 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
             let Carries::Fan {chain:cy} = sy.carries else { continue };
             let (ex,ey) = (chain_ends(read,cx),chain_ends(read,cy));
             let rails: Vec<Curve> = ex.iter().enumerate().filter(|(_,v)| ey.contains(v))
-                .map(|(ix,_)| Curve::BSpline(Arc::new(sx.net.row(if ix == 0 { 0 } else { sx.net.poles.len()-1 })))).collect();
+                .map(|(ix,_)| sx.rail(ix as f64)).collect();
             if !rails.is_empty() { jobs.push(Along::Corner(x,y,rails)) }
         }
     }
@@ -655,7 +698,7 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
         let v = e as f64;
         // (its rim there, where it lies on the face's own surface: a group's faces are each on a
         // patch of their own, cut every half turn, and a chain runs along several)
-        let mut curves: Vec<Curve> = touch.map(|_| on_surface(&sheet.net.column(if e == 0 { 0 } else { sheet.net.poles[0].len()-1 }),&f.surface,tol))
+        let mut curves: Vec<Curve> = touch.map(|_| on_surface(&sheet.rim(sheet.roll[e]),&f.surface,tol))
             .unwrap_or_default();
         if touch.is_some() || crate::boolean::overlap(&sheet.brep.bounds(),&boxes[e][fi],tol) {
             let back = ends[e].inverse();
@@ -667,12 +710,12 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
                 (None,_) => Vec::new(),
                 (Some(_),Carries::Wall {..}) => vec![[0.,v],[1.,v]],
                 (Some(_),Carries::Fan {chain}) => {
-                    let length = read.lengths[chain][read.chains[chain].edges.len()];
+                    let n = read.chains[chain].edges.len() as f64;
                     let w = Twist::body(path.at(if e == 0 { a } else { b }).ok()?);
-                    read.roots(chain,&w,64).into_iter().map(|(_,x)| [read.arc(chain,x.number())/length,v]).collect()
+                    read.roots(chain,&w,64).into_iter().map(|(_,x)| [x.number()/n,v]).collect()
                 }
             };
-            curves.extend(super::contacts::pose_meeting(&Rolled(&sheet.net),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
+            curves.extend(super::contacts::pose_meeting(&super::general::Rolled(&sheet.sheet,sheet.roll),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
         }
         if crate::timing() && clock.elapsed().as_secs_f64() > 0.2 { eprintln!("strips: sheet {k} ({:?}) met the tool's face {fi} ({}) at end {e} in {:?}: {} curves",sheet.carries,f.surface.kind(),clock.elapsed(),curves.len()) }
         if curves.is_empty() { return None }
@@ -717,17 +760,8 @@ fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: 
     // the wall's row at an instant, read off the fitted net, and a point's distance from it
     let on_wall = |s: f64,x: f64| -> bool {
         let Some(y) = posed(s,x) else { return false };
-        let v = (s-s0)/span;
-        let net = &sheet.net;
-        let looks = 32;
-        let mut u = (0..=looks).map(|i| i as f64/looks as f64).min_by(|&p,&q| distance(net.point(p,v),y).total_cmp(&distance(net.point(q,v),y))).unwrap();
-        for _ in 0..20 {
-            let (p,du,_) = net.d1(u,v);
-            let d2 = crate::util::space::dot(du,du);
-            if !(d2 > 0.) { break }
-            u = (u-crate::util::space::dot(sub(p,y),du)/d2).clamp(0.,1.);
-        }
-        distance(net.point(u,v),y) <= 1e3*tol
+        let u = sheet.sheet.rim_inverse(s,y);
+        distance(sheet.sheet.rim(u,s).0,y) <= 1e3*tol
     };
     let roots = |s: f64| -> Vec<f64> {
         let Ok(w) = path.at(s).map(Twist::body) else { return Vec::new() };
@@ -926,15 +960,16 @@ fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: 
     Ok(out)
 }
 
-/// **The stretches of `c` lying on `s`**, each a segment of it (`BSpline::segment`): read at 64
-/// places a span of its knots, and each end where it leaves the surface closed on by halving — a
-/// curve on a continued surface leaves a patch of it at its edge, its distance from the patch
-/// growing as it goes on. A stretch shorter than a place's is dropped.
-fn on_surface(c: &crate::nurbs::BSpline,s: &Surface,tol: f64) -> Vec<Curve> {
+/// **The stretches of `c` lying on `s`**, each a stretch of it read as a curve of its own
+/// (`chained::Chained`, one piece): read at 64 places a smooth piece of it, and each end where it
+/// leaves the surface closed on by halving — a curve on a continued surface leaves a patch of it at
+/// its edge, its distance from the patch growing as it goes on. A stretch shorter than a place's is
+/// dropped.
+fn on_surface(c: &Curve,s: &Surface,tol: f64) -> Vec<Curve> {
     let near = 64.*tol;
     let on = |t: f64| s.implicit(c.point(t)).abs() <= near;
-    let [t0,t1] = c.domain();
-    let looks = 64*c.breaks([t0,t1]).len().max(1);
+    let Some([t0,t1]) = crate::geom::curve_domain(c) else { return Vec::new() };
+    let looks = 64*(c.breaks([t0,t1]).len()+1);
     let ts: Vec<f64> = (0..=looks).map(|i| t0+(t1-t0)*i as f64/looks as f64).collect();
     let flags: Vec<bool> = ts.iter().map(|&t| on(t)).collect();
     // where it changes between two places, halved down to a hair of the domain
@@ -947,7 +982,9 @@ fn on_surface(c: &crate::nurbs::BSpline,s: &Surface,tol: f64) -> Vec<Curve> {
         let mut j = i;
         while j+1 < ts.len() && flags[j+1] { j += 1 }
         let b = if j+1 == ts.len() { t1 } else { edge(ts[j],ts[j+1],true) };
-        if j > i { out.push(Curve::BSpline(Arc::new(c.segment([a,b])))) }
+        if j > i {
+            if a == t0 && b == t1 { out.push(c.clone()) } else if let Ok(x) = crate::chained::Chained::curve(vec![(c.clone(),[a,b])]) { out.push(x) }
+        }
         i = j+1;
     }
     out

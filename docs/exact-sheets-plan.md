@@ -1,6 +1,11 @@
 # Swept sheets exact, fitted only when written: plan and record
 
-**Status (2026-12-09): planned; stage S1 under way** on branch `claude/gifted-einstein-o2v83i`.
+**Status (2026-12-10): S1 landed; S2 under way** on branch `claude/gifted-einstein-o2v83i`. The
+tapered thread's half radian now gives all its candidates exact, and all their meetings, in 30 s
+(865 s and refused before). Its arrangement completes in about three minutes. The trim then
+refuses at selection: a piece of one of the tool's cones whose side membership does not settle.
+The crest and root cones are turned about the worm's own axis, so the worm's turn slides each
+along itself, and only the gear's thirtieth carries it off.
 
 A swept solid's walls are read today in two ways. The polyhedral road (`swept::general`) and the
 canal (`canal::along`) build each wall **exact**: the section solved at Gauss–Lobatto stations of
@@ -70,7 +75,7 @@ The run is where a section's own coordinates live:
 | `Round` | an arc by angle | centre, radius vectors, sweep | `canal` (today), `family` |
 | `Spline` | a B-spline edge by its parameter | poles, span | `family` (today) |
 | **`Carried`** (S1) | a curve of the tool, posed | the pose; the curve's span | every fan of a curved edge |
-| **`Contact`** (S1) | the root of `n · v` across a strip of the tool's surface, posed | the pose, the body twist, the section's two ends, seeds of the root across | `strips`, then `smooth`, `generated`, `patches` |
+| **`Contact`** (S1) | the root of `n · v` across a strip of the tool's surface, posed | the pose, the body twist, the section's two ends, the root's series across and its miss | `strips`, then `smooth`, `generated`, `patches` |
 | `Ring` (later) | the ring root `A cos θ + B sin θ + C = 0` on a surface of revolution | the pose, the twist | `rings`, `patches` |
 | `Tube` (later) | `S ± r N` on a ball's centre's path | the path's frame | `tube`, `touched` |
 
@@ -117,9 +122,111 @@ get that a net does, each to be answered by the definition rather than by its ty
   `query.rs:743`, `:1414`, `:2730`; `meeting.rs:442`; `ssi.rs:397`): pair culls and BVHs by
   poles. A sheet's pieces keep boxes (`Sheet::boxes`) that answer the same questions; each path is
   measured before it is given one.
-- **Enclosures**: `enclose::run_enclosed` reads a run in intervals. A `Contact` run's root is
-  enclosed by an interval Newton step (Krawczyk) about the seeds' polynomial; until that lands it
-  says so (`Patch::proved` false), and the readers that need a proof fall back as they do today.
+- **Enclosures**: `enclose::run_enclosed` reads a run in intervals, and the certified searches
+  (`query::curve_surface`'s Krawczyk operator, the pose meetings) prune by them. A `Contact` run's
+  root is enclosed about its series across, widened by the series' measured miss; until an interval
+  Newton step proves it, it says so (`Patch::proved` false).
+
+### What S1 and S2 taught about enclosing an exact sheet
+
+Built on the strip road (S2), the tapered thread's twelve walls and eleven fans took 0.1 s
+exact, where fitting them took seconds. But every meeting given between them then took 4–19 s and
+found nothing, because the certified searches could not prune: the first `Contact` enclosure bounded
+a stretch by the root's whole reach across, padded, with its rates unknown. Four lessons, each
+general to every run and every road that will read one:
+
+1. **A run's rates must be enclosed**, not left unknown: the Krawczyk operator contracts by them.
+   `Contact` reads its rate in `u` from its series' derivative and its rate in `s` from its
+   coefficients' rates, through the strip's parameters (`Across::uv_enclosed`) and the surface's
+   enclosed partials.
+2. **A pose read in intervals widens a point far from the pose's origin** by its distance times
+   the turn over the stretch, an overestimate linear in the box that never closes on the point's own
+   spread (`Carried`: 3.5 times its points at 1/128 of the sheet). Every run's point is now also
+   read by the mean value form about the box's middle, its rates the box's
+   (`Enclosed<2> for family::Sheet`): within 1.1 times at 1/128.
+3. **Store what is enclosed, not what is interpolated.** A contact's numbers first held seeds, the
+   roots at Chebyshev–Lobatto points, the series read from them in intervals: each seed enclosed on
+   its own over a stretch of the roll, the transform's sum lost what they share. They now hold the
+   series' coefficients (`family::chebyshev`), each a smooth function of the roll enclosed alone,
+   the high ones tiny and still.
+4. **Clenshaw's recurrence is unstable in intervals**: each step widens by about `1 + √2`, a
+   series of 33 terms twelve orders over. Each term is enclosed alone (`chebyshev_range`: `T_k` over
+   an interval, its ends and any extremum within), the rate by the derivative's coefficients.
+
+And a fifth, about the section: **a contact's root across a strip is not always a low polynomial**.
+On the test's cylinder the series' miss falls from 3e-2 of the strip at 9 seeds to 2e-6 at 33 and
+2e-11 at 65, geometric as for any analytic root with a singularity near the strip. The miss is
+measured where the numbers are made (`family::contact_numbers`), carried among them, and the
+enclosure widens by it; a road chooses its count of seeds by it (the strip road doubles from 9 until
+it is within `SEED_HOLD` of the strip).
+
+And a sixth, from the trim: **an enclosure's floor must lie below the tolerance a touch is decided
+at.** `SEED_HOLD` was first 1e-6 of the strip, and the contact's enclosure could be no narrower
+than its terms' count of that. A wall's rail that skims a cone of the tool for a stretch, nearer
+than that floor, left the certified search no box it could exclude or settle: it read its budget
+of boxes and refused, after 378 s of rails against cones. Held to 1e-10, like the sheet's other
+numbers, the thread's walls take 9 or 17 terms, as at 1e-6: the root across a thread's strip is
+nearly a low polynomial, and the hold costs nothing.
+
+### What S2 taught about the tool's distance
+
+The pose meetings, each sheet against each face of the tool posed at an end of the roll, cost 70 to
+270 seconds each on the thread and laid no curve. The sheet was exact; **the tool's distance was
+not smooth**. A screwed line's face read its side as the distance to its nearest point on the
+finite patch, which jumps wherever that point passes from one edge of the patch to another. The
+march laid a branch along each jump and fitted it to four thousand points that never settled.
+
+The answer is the user's point about coordinates, turned on the tool. A face carried by a screw or
+a slide is one piece of a surface that the carry makes whole, and in the carry's invariants it is
+simple: a screw's radius and its height less the lead's share of the angle, modulo the pitch.
+`SurfaceDefinition::side` lets a definition give the distance to the surface it continues;
+`Blend::side` finds one foot on the section in those invariants, carries it level with the point,
+and reads the distance along the normal there. It is smooth across every edge of the patch and
+past either end of a line section (gate: `tests/blend_sides.rs`). Three things followed from it:
+
+1. **The nearest sample is not the nearest stretch.** A contact curve screwed passes near itself
+   in the invariants, and the stretch its nearest sample lies on need not be the one a point is
+   on. Every sample nearer than those beside it is refined, and the best kept.
+2. **A foot held at the section's end is a wrong gradient, not a wrong value.** Past the end of the
+   flank's line, the thread's wall still lies on the flank's surface continued, so the side's value
+   stayed small, but its normal was the end's. Read along the rim through that normal, the rate
+   was 3e-4 where it should have been nought, and the meeting divided it by the roll squared. The
+   foot of a line now runs on past either end.
+3. **A sign change that a jump makes is not a root.** Closed on to a hair of the cell, a root's
+   value is its slope times that hair; a jump's is still a part of its ends'. The march refuses
+   such a root (`pose_meeting`), so a distance that does jump somewhere unforeseen costs nothing.
+
+With both, the meeting that took 72 s takes 0.06 s.
+
+**Across the bench.** Every curved tool there is a few faces of one surface in its carry's
+coordinates: a thread's flanks, a worm's and a hob's helicoids, the spiroid's tapered worm, the
+helicon's screw, a cutter's surfaces of revolution. Each is cut into patches only to bound it, so
+every pose meeting, rail meeting and trim against one of them reads the surface whole, as
+`Surface::Extrusion` and `Surface::Revolution` already do. `SurfaceDefinition::side` is the one
+hook for that, and the next definitions to answer it are the generated and smooth roads' tools
+(S6) and the helicon's (S7).
+
+### What the trim taught about an exact sheet's enclosure
+
+Once every meeting was given, the arrangement read each edge against each face, and three
+enclosure floors in turn made it refuse a rail:
+
+1. **The coefficients' hold, read in space.** A contact's series is held between stations to a
+   part of the strip's parameter along. On the thread that parameter runs along the flank's
+   continued helix for a turn and a half, about 180 mm to each unit of it. A hold of 1e-6 of the
+   strip was a floor of 1e-5 of it in space, far past the tolerance. Held to 1e-10, the thread's
+   walls still take 9 or 17 terms.
+2. **The series about the middle.** Even so, the point at the box's middle read from the series in
+   intervals carries the slack: 17 terms of hold, turned through that speed, is 1.7e-6, thirty
+   times the kernel's tolerance (1e-9 of the size). The middle is now the sheet's own point, the
+   root polished, exact to its rounding.
+3. **The rates' guard.** The series' rates were widened by a hundredth of themselves, for want of
+   a measure. Measured, they stand within 1.2e-8 of the root's, and are now widened by a
+   millionth and by Markov's bound on the slack. A wall's rail lies on the fan beside it for most
+   of the roll, to 1e-14, and only with a guard that small can a run along it be proved.
+
+With the three, the fifteen rails refused against walls and fans read alike, in a seventh of
+the time.
 
 ## Order of work, each stage gated
 

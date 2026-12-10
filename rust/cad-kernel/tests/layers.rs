@@ -17,7 +17,7 @@ pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     ("numerics",&["util","error"]),
     // curves and surfaces, and what a curve or surface is defined by
     ("geometry",&["geom","blend","nurbs","affine","enclose","plane2","planar","cubic","turned","slid",
-        "traced","parallel","family","trajectory"]),
+        "traced","parallel","chained","family","trajectory"]),
     // the B-rep, and what is read of it alone: its measures and its mesh
     ("topology",&["topo","props","mesh"]),
     // where surfaces, curves and points meet, and the Booleans over them

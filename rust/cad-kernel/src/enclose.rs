@@ -1323,13 +1323,33 @@ impl Enclosed<2> for crate::family::Sheet {
             if j > 0 && s1 < sp[0] || !last && s0 > sp[1] || lo > hi { continue }
             let (mid,half) = (Iv::point(0.5)*(Iv::point(sp[0])+Iv::point(sp[1])),Iv::point(0.5)*(Iv::point(sp[1])-Iv::point(sp[0])));
             let t = (Iv::new(lo,hi)-mid)/half;
-            let (n,dn): (Vec<Iv>,Vec<Iv>) = self.coefficients(j).iter().map(|&a| {
+            let read = |t: Iv| -> (Vec<Iv>,Vec<Iv>) { self.coefficients(j).iter().map(|&a| {
                 // the number's coefficients in `t` (kept), then Horner's rule for it and its rate
                 let value = a.iter().rev().fold(Iv::point(0.),|acc,&x| acc*t+x);
                 let rate = (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+a[k]*Iv::point(k as f64))/half;
                 (value,rate)
-            }).unzip();
-            let p = run_enclosed(&self.run,&n,&dn,uv);
+            }).unzip() };
+            let (n,dn) = read(t);
+            let mut p = run_enclosed(&self.run,&n,&dn,uv);
+            // (the point also by the mean value form about the box's middle, its rates the box's: a
+            // pose's turn read in intervals widens a point far from its origin by its distance
+            // times the turn, which the form does not)
+            let (um,sm) = (0.5*(u[0]+u[1]),0.5*(lo+hi));
+            // (a contact's middle is the sheet's own point there — its root polished, exact to its
+            // rounding — not its series read in intervals: those stand off the root by the
+            // coefficients' hold and the series' miss, which along a strip running a turn and a
+            // half up a thread's flank was 1.7e-6 for a box of any size, thirty times the
+            // kernel's tolerance, and a rail touching a wall was left a box no search could part)
+            let c = match self.run {
+                crate::family::Run::Contact(_) if sm >= st.spans[0][0] && sm <= st.spans[st.spans.len()-1][1] => {
+                    let x = crate::geom::SurfaceDefinition::d1(self,[um,sm]).0;
+                    let pad = 1e-13*(1.+x.iter().fold(0f64,|a,v| a.max(v.abs())));
+                    x.map(|v| Iv::new(v-pad,v+pad))
+                }
+                _ => { let (nm,dnm) = read((Iv::point(sm)-mid)/half); run_enclosed(&self.run,&nm,&dnm,Iv::point(um)).at }
+            };
+            let (du,ds) = (uv-Iv::point(um),Iv::new(lo,hi)-Iv::point(sm));
+            p.at = std::array::from_fn(|k| p.at[k].meet(c[k]+p.d[0][k]*du+p.d[1][k]*ds));
             out = Some(match out { None => p,Some(h) => h.hull(p) });
         }
         out.unwrap_or(Patch::ANY)
@@ -1387,20 +1407,40 @@ pub(crate) fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) ->
             let along = turn(e.d[0]);
             Patch {at:add3(v3(n,0),turn(e.at)),d:[scale3(along,t1-t0),add3(moved,scale3(along,dt0+u*(dt1-dt0)))],proved:e.proved}
         }
-        // a contact posed: its root along within its seeds' reach (widened, unproved: the root is
-        // not enclosed by an interval Newton step yet), the strip's patch over that and the lines
-        // `u` reaches enclosed, and posed; its rates not read
+        // a contact posed: its root along its series across over `u`, within twice its measured
+        // miss and its coefficients' hold (`Across::slack`) of it, its rate in `u` the series' and
+        // its rate in `s` the coefficients' rates' series (unproved: the root is not enclosed
+        // by an interval Newton step, nor the polynomial's miss bounded); the strip's patch over
+        // the box, its point posed and its rates `S_u ∂u + S_v ∂v` through the strip's parameters
         Run::Contact(x) => {
-            use crate::family::{CONTACT_ENDS,CONTACT_SEEDS};
-            let (lo,hi) = n[CONTACT_SEEDS..].iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),a| (l.min(a.lo()),h.max(a.hi())));
-            if !(lo <= hi) { return Patch::ANY }
-            let pad = 0.5*(hi-lo)+1e-3*x.width();
-            let Some(t) = (n[CONTACT_ENDS]+u*(n[CONTACT_ENDS+1]-n[CONTACT_ENDS])).bounds() else { return Patch::ANY };
-            let e = x.surface.enclose(x.uv_box([lo-pad,hi+pad],t));
-            let (ax,ay) = (v3(n,3),v3(n,6));
-            let az = cross3(ax,ay);
-            let at = add3(v3(n,0),add3(add3(scale3(ax,e.at[0]),scale3(ay,e.at[1])),scale3(az,e.at[2])));
-            Patch {at,d:[[Iv::ANY;3];2],proved:false}
+            use crate::family::{CONTACT_ENDS,CONTACT_MISS,CONTACT_SEEDS,summed_enclosed};
+            let (p,dp) = summed_enclosed(&n[CONTACT_SEEDS..],u);
+            let (ps,_) = summed_enclosed(&dn[CONTACT_SEEDS..],u);
+            let slack = x.slack(n.len()-CONTACT_SEEDS)+2.*n[CONTACT_MISS].hi().max(0.);
+            let widened = |v: Iv,by: f64| v+Iv::new(-by,by);
+            let a = widened(p,slack);
+            // (the rates a millionth wider, and by the slack times the series' length squared — what
+            // Markov's inequality lets a polynomial's rate stand off where its value stands off by
+            // the slack: the series' rates are its, not the root's. On the thread's walls they
+            // stand off the root's by 1.2e-8 of themselves at the most; a hundredth, as first
+            // written, left no piece of a rail along the fan it lies on short enough to be proved
+            // there, and its search read its budget of boxes)
+            let markov = ((n.len()-CONTACT_SEEDS) as f64).powi(2)*slack;
+            let (dp,ps) = (widened(dp,1e-6*dp.mag()+markov),widened(ps,1e-6*ps.mag()+markov));
+            let (t0,t1,dt0,dt1) = (n[CONTACT_ENDS],n[CONTACT_ENDS+1],dn[CONTACT_ENDS],dn[CONTACT_ENDS+1]);
+            let dt = t1-t0;
+            let t = t0+u*dt;
+            let dts = dt0+u*(dt1-dt0);
+            let (uv,pa,pt) = x.uv_enclosed(a,t);
+            let (Some(b0),Some(b1)) = (uv[0].bounds(),uv[1].bounds()) else { return Patch::ANY };
+            let e = x.surface.enclose([b0,b1]);
+            let local = |da: Iv,dt: Iv| add3(scale3(e.d[0],pa[0]*da+pt[0]*dt),scale3(e.d[1],pa[1]*da+pt[1]*dt));
+            let (lu,ls) = (local(dp,dt),local(ps,dts));
+            let (ax,ay,dx,dy) = (v3(n,3),v3(n,6),v3(dn,3),v3(dn,6));
+            let (az,dz) = (cross3(ax,ay),add3(cross3(dx,ay),cross3(ax,dy)));
+            let turn = |d: I3| add3(add3(scale3(ax,d[0]),scale3(ay,d[1])),scale3(az,d[2]));
+            let moved = add3(v3(dn,0),add3(add3(scale3(dx,e.at[0]),scale3(dy,e.at[1])),scale3(dz,e.at[2])));
+            Patch {at:add3(v3(n,0),turn(e.at)),d:[turn(lu),add3(moved,turn(ls))],proved:false}
         }
     }
 }

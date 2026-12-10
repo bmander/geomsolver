@@ -1483,6 +1483,9 @@ impl Surface {
             // the normal a step toward the middle of its domain, and failing that the direction to
             // the point itself
             Surface::Defined(_,d) => {
+                // (its continuation's, where the definition reads it: as an extrusion's and a
+                // revolution's above, smooth past the patch's edges)
+                if let Some(side) = d.side(p) { return Some(side) }
                 let [[u0,u1],[v0,v1]] = d.domain();
                 Some(patch_side(p,d.inverse(p),[(u0+u1)/2.,(v0+v1)/2.],&|uv| d.d1(uv)))
             }

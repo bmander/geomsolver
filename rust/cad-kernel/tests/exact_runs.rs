@@ -97,15 +97,17 @@ fn strip() -> Across {
 /// round, is as near `a = 0` at some instants, and a seed taken there jumps from one to the other).
 fn contact_numbers(path: &Trajectory,across: &Across,seeds: usize,s: f64) -> Result<Vec<f64>,KernelError> {
     let w = Twist::body(path.at(s)?);
-    let mut out = [pose(path,s),w.omega.to_vec(),w.v0.to_vec(),vec![0.,1.]].concat();
     let (mut a,mut t) = (-0.5,0.);
+    let mut found = Vec::new();
     for u in seed_points(seeds) {
         // (marched to each line in steps of a sixty-fourth across, so no step leaves the root's
         // basin for its twin's)
         while t < u { t = (t+1./64.).min(u); a = across.root(t,w.omega,w.v0,a); }
         a = across.root(u,w.omega,w.v0,a);
-        out.push(a);
+        found.push(a);
     }
+    let p = pose(path,s);
+    let out = cad_kernel::family::contact_numbers(across,std::array::from_fn(|k| p[k]),w.omega,w.v0,[0.,1.],&found);
     Ok(out)
 }
 
@@ -156,25 +158,36 @@ fn a_posed_run_is_held_by_its_enclosure() {
     let path = in_mesh();
     let across = strip();
     let carried = sheet(Run::Carried(edge()),3.,&|s| Ok([pose(&path,s),vec![0.,1.]].concat()));
-    let contact = sheet(Run::Contact(Arc::new(across.clone())),1.,&|s| contact_numbers(&path,&across,9,s));
+    // (as many seeds as hold the root within a millionth of the strip's way: 33 here, the miss
+    // falling from 3e-2 of it at 9 seeds to 2e-6 at 33)
+    let contact = sheet(Run::Contact(Arc::new(across.clone())),1.,&|s| contact_numbers(&path,&across,33,s));
     let mut rng = Rng::new(3);
     let holds = |iv: Iv,x: f64| iv.lo()-1e-9*(1.+x.abs()) <= x && x <= iv.hi()+1e-9*(1.+x.abs());
-    for (what,w,roll,rates) in [("carried",&carried,3.,true),("contact",&contact,1.,false)] {
+    for (what,w,roll,proved) in [("carried",&carried,3.,true),("contact",&contact,1.,false)] {
         for _ in 0..60 {
-            let (u0,u1) = { let (a,b) = (rng.uniform(0.,1.),rng.uniform(0.,1.)); (a.min(b),a.max(b)) };
-            let (s0,s1) = { let (a,b) = (rng.uniform(0.,roll),rng.uniform(0.,roll)); (a.min(b),a.max(b)) };
+            // (boxes from the whole sheet down to a 1/256 of it a side, as a search halves them)
+            let size = 0.5f64.powi(rng.uniform(0.,8.) as i32);
+            let (u0,s0) = (rng.uniform(0.,1.-size),rng.uniform(0.,roll*(1.-size)));
+            let (u1,s1) = (u0+size,s0+roll*size);
             let e = Enclosed::enclose(w,[[u0,u1],[s0,s1]]);
-            assert!(e.proved == rates,"a {what} run's enclosure proved: {}",e.proved);
+            assert!(e.proved == proved,"a {what} run's enclosure proved: {}",e.proved);
+            let mut spread = [(f64::INFINITY,f64::NEG_INFINITY);3];
             for i in 0..=4 {
                 for j in 0..=4 {
                     let (u,s) = (u0+(u1-u0)*i as f64/4.,s0+(s1-s0)*j as f64/4.);
                     let (x,du,ds) = read(&w,[u,s]);
                     assert!((0..3).all(|k| holds(e.at[k],x[k])),"a {what} run at ({u}, {s}), {x:?}, outside {:?}",e.at);
-                    if rates {
-                        assert!((0..3).all(|k| holds(e.d[0][k],du[k]) && holds(e.d[1][k],ds[k])),"a {what} run's rates at ({u}, {s}) outside");
-                    }
+                    assert!((0..3).all(|k| holds(e.d[0][k],du[k]) && holds(e.d[1][k],ds[k])),"a {what} run's rates at ({u}, {s}) outside");
+                    for k in 0..3 { spread[k] = (spread[k].0.min(x[k]),spread[k].1.max(x[k])) }
                 }
             }
+            // (and near it: what a certified search prunes by)
+            let width = (0..3).map(|k| e.at[k].hi()-e.at[k].lo()).fold(0.,f64::max);
+            let seen = (0..3).map(|k| spread[k].1-spread[k].0).fold(0.,f64::max);
+            // (its points over the box seen at 25 of them, so the ratio overstates it)
+            let most = if size <= 1./64. { 1.5 } else { 4. };
+            assert!(width <= most*seen+1e-6,"a {what} run's enclosure {width:e} wide about points {seen:e} apart, over a box {size} \
+                of the sheet a side");
             // (its box over the stretch holds it too)
             let (lo,hi) = SurfaceDefinition::bounds(w,[[u0,u1],[s0,s1]]);
             let x = read(&w,[0.5*(u0+u1),0.5*(s0+s1)]).0;
@@ -182,5 +195,6 @@ fn a_posed_run_is_held_by_its_enclosure() {
         }
     }
 }
+
 
 

@@ -162,6 +162,12 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     fn newton(&self,p: V,hint: [f64;2]) -> [f64;2];
     /// The parameters of the point nearest `p`.
     fn inverse(&self,p: V) -> [f64;2];
+    /// **The signed distance from `p` to the surface carried on past its patch, and its gradient**,
+    /// where the definition reads its continuation in closed form (a section carried by its own
+    /// carry: an extrusion, a revolution, a helicoid, `blend::Blend::side`); none by default, and
+    /// the distance is the patch's own, along the normal at its nearest point — which jumps where
+    /// that point passes from one edge of the patch to another (`Surface::implicit`).
+    fn side(&self,_p: V) -> Option<(f64,V)> { None }
     /// `inverse` read cold: from no foot found before, a function of `p` and the surface alone.
     fn inverse_cold(&self,p: V) -> [f64;2] { self.inverse(p) }
     /// Whether no closed form says where a meeting with it may lie (`Surface::sheet`); not by

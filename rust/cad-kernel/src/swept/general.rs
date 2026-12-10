@@ -1161,7 +1161,7 @@ enum Bears { Edge(usize),Face { face: usize } }
 
 /// A bearer read over `[0, 1]²` (`contacts::pose_meeting`): its `u`, and a stretch of its span of
 /// the roll (its whole span, or the part either side of a slide) as `v`.
-struct Rolled<'a>(&'a Sheet,[f64;2]);
+pub(super) struct Rolled<'a>(pub(super) &'a Sheet,pub(super) [f64;2]);
 
 impl super::contacts::Rolled for Rolled<'_> {
     fn at(&self,u: f64,v: f64) -> V { let [a,b] = self.1; self.0.rim(u,a+(b-a)*v).0 }

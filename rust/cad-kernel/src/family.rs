@@ -21,6 +21,7 @@ use crate::enclose::{Enclosed,Patch};
 use super::geom::{diagonal,hull,include,widen,BSpline,Box3,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,
     Surface,SurfaceDefinition,Uv,V,EMPTY,NEAR};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
+use crate::util::interval::Iv;
 use std::sync::Arc;
 
 /// How near its point a warm foot held at the domain's bound stands to be believed there, as a part
@@ -111,10 +112,15 @@ impl Run {
         }
     }
     /// **How far its number `i` may stand off its quintic between stations** (`solved`): `exact`,
-    /// but a contact's seeds, which need only lead Newton's method to the root it polishes, a
-    /// thousandth of its strip's way along.
+    /// but a contact's seeds, which lead Newton's method to the root it polishes and bound where the
+    /// root lies (`enclose::run_enclosed`), `SEED_HOLD` of its strip's way along.
     pub fn hold(&self,i: usize,exact: f64) -> f64 {
-        match self { Run::Contact(a) if i >= CONTACT_SEEDS => 1e-3*a.width(),_ => exact }
+        match self {
+            Run::Contact(a) if i >= CONTACT_SEEDS => SEED_HOLD*a.width(),
+            // (a bound, read padded: it need not hold to a quintic)
+            Run::Contact(a) if i == CONTACT_MISS => a.width(),
+            _ => exact,
+        }
     }
     /// The edge with numbers `n` at the fraction `u` of its run: the point and `∂/∂u` (`at`'s
     /// first two, without the second rate a contact reads by differences).
@@ -153,8 +159,38 @@ fn posed_rate(n: &[f64],dn: &[f64],x: V) -> V {
 pub const CONTACT_TWIST: usize = 9;
 /// Where a contact run's section's ends stand among its numbers: `t₀`, then `t₁`.
 pub const CONTACT_ENDS: usize = 15;
-/// Where a contact run's seeds start among its numbers.
-pub const CONTACT_SEEDS: usize = 17;
+/// Where a contact run's miss stands among its numbers: how far its root stands off its series
+/// across, at the most (`contact_numbers`).
+pub const CONTACT_MISS: usize = 17;
+/// Where a contact run's series across starts among its numbers: the Chebyshev coefficients of its
+/// seeds' polynomial (`contact_numbers`).
+pub const CONTACT_SEEDS: usize = 18;
+
+/// **A contact run's numbers** (`Run::Contact`): the pose (`pose_numbers`), the body twist `(ω,
+/// v₀)`, the section's ends `[t₀, t₁]` across the strip, the series' miss, and the series across —
+/// the Chebyshev coefficients, in `x = 2u − 1`, of the polynomial through the seeds, the roots on
+/// the lines across at `seed_points`, which the caller finds. The numbers hold the coefficients,
+/// not the seeds: each is a smooth function of the roll enclosed on its own, where the seeds'
+/// polynomial read from seeds enclosed each on its own loses what they share, its rate the more the
+/// more seeds there are. The miss is measured here: the root polished from the series at the middle
+/// of each two seeds, against it — how far the root may stand off the series, which a reading of
+/// the run's enclosure widens by (twice over), and a caller may read to choose its count of seeds.
+pub fn contact_numbers(across: &Across,pose: [f64;9],omega: V,v0: V,[t0,t1]: [f64;2],seeds: &[f64]) -> Vec<f64> {
+    let series = chebyshev(seeds);
+    let at = seed_points(seeds.len());
+    let mut miss = 0f64;
+    for w in at.windows(2) {
+        let u = 0.5*(w[0]+w[1]);
+        let p = summed(&series,u);
+        miss = miss.max((across.root(t0+u*(t1-t0),omega,v0,p)-p).abs());
+    }
+    let mut out = pose.to_vec();
+    out.extend(omega);
+    out.extend(v0);
+    out.extend([t0,t1,miss]);
+    out.extend(series);
+    out
+}
 
 /// **The fractions across a section its `n` seeds stand at**: the Chebyshev–Lobatto points of
 /// `[0, 1]`, both ends among them, through which the seeds' polynomial is read without Runge's
@@ -163,21 +199,75 @@ pub fn seed_points(n: usize) -> Vec<f64> {
     (0..n).map(|j| if n == 1 { 0.5 } else { 0.5*(1.-(std::f64::consts::PI*j as f64/(n-1) as f64).dcos()) }).collect()
 }
 
-/// The polynomial through `seeds` at `seed_points` read at `u`, by the barycentric formula of the
-/// second kind (its weights alternate, halved at the ends).
-fn seeded(seeds: &[f64],u: f64) -> f64 {
+/// How far a contact's coefficients may stand off their quintic between stations, as a part of its
+/// strip's way along (`Run::hold`); the root is enclosed within as many of that as it has
+/// coefficients, and twice its miss, of its series (`enclose::run_enclosed`).
+pub const SEED_HOLD: f64 = 1e-10;
+
+/// **The Chebyshev coefficients of the polynomial through `seeds` at `seed_points`**, in `x = 2u −
+/// 1`: the discrete cosine transform (seed `i` stands at `x = cos(π (N − i) / N)`).
+pub fn chebyshev(seeds: &[f64]) -> Vec<f64> {
     let n = seeds.len();
-    if n == 1 { return seeds[0] }
-    let (mut num,mut den) = (0.,0.);
-    for (j,&f) in seeds.iter().enumerate() {
-        let x = 0.5*(1.-(std::f64::consts::PI*j as f64/(n-1) as f64).dcos());
-        if u == x { return f }
-        let w = if j % 2 == 0 { 1. } else { -1. }*if j == 0 || j == n-1 { 0.5 } else { 1. };
-        let c = w/(u-x);
-        num += c*f;
-        den += c;
+    if n == 1 { return seeds.to_vec() }
+    let big = n-1;
+    (0..n).map(|k| {
+        let mut sum = 0.;
+        for j in 0..n {
+            sum += seeds[big-j]*(std::f64::consts::PI*((j*k)%(2*big)) as f64/big as f64).dcos()*if j == 0 || j == big { 0.5 } else { 1. };
+        }
+        sum*if k == 0 || k == big { 1. } else { 2. }/big as f64
+    }).collect()
+}
+
+/// A Chebyshev series in `x = 2u − 1` read at `u` (Clenshaw's recurrence).
+pub(crate) fn summed(c: &[f64],u: f64) -> f64 {
+    let x = 2.*u-1.;
+    let (mut b1,mut b2) = (0.,0.);
+    for k in (1..c.len()).rev() { let b = c[k]+2.*x*b1-b2; b2 = b1; b1 = b; }
+    c[0]+x*b1-b2
+}
+
+/// **`T_k` over `[x₀, x₁]` ⊂ `[−1, 1]`**, enclosed: the hull of its ends, `cos(k arccos x)`, and of
+/// each extremum `±1` within, at `x = cos(jπ/k)`, widened by its reading's rounding.
+fn chebyshev_range(k: usize,[x0,x1]: [f64;2]) -> Iv {
+    let (x0,x1) = (x0.clamp(-1.,1.),x1.clamp(-1.,1.));
+    let t = |x: f64| (k as f64*x.dacos()).dcos();
+    let (a,b) = (t(x0),t(x1));
+    let (mut lo,mut hi) = (a.min(b),a.max(b));
+    // (the angles `x₁` and `x₀` stand at, least first; an extremum `jπ/k` strictly between)
+    let (th0,th1) = (x1.dacos(),x0.dacos());
+    let pi = std::f64::consts::PI;
+    let first = (k as f64*th0/pi).floor() as i64+1;
+    let last = (k as f64*th1/pi).ceil() as i64-1;
+    if first <= last {
+        if first < last || first%2 == 0 { hi = 1. }
+        if first < last || first%2 != 0 { lo = -1. }
     }
-    num/den
+    let r = 1e-15*(1.+(k*k) as f64);
+    Iv::new((lo-r).max(-1.-r),(hi+r).min(1.+r))
+}
+
+/// **A Chebyshev series in `x = 2u − 1`, and its rate in `u`, over `u`** in intervals, its
+/// coefficients each enclosed: each term `c_k T_k(x)` on its own (`chebyshev_range`), the rate by
+/// the rate's coefficients (`d_{k−1} = d_{k+1} + 2k c_k`) the same way, and the value also by the
+/// mean value form about `u`'s middle, the tighter kept. (Not Clenshaw's recurrence: read in
+/// intervals it widens each step by `1 + √2`, a series of 33 terms twelve orders over.)
+pub(crate) fn summed_enclosed(c: &[Iv],u: Iv) -> (Iv,Iv) {
+    let n = c.len();
+    if n == 1 { return (c[0],Iv::point(0.)) }
+    let mut d = vec![Iv::point(0.);n];
+    for k in (1..n).rev() {
+        let next = if k+1 < n { d[k+1] } else { Iv::point(0.) };
+        d[k-1] = next+c[k].times(2.*k as f64);
+    }
+    d[0] = d[0].times(0.5);
+    let Some([u0,u1]) = u.bounds() else { return (Iv::ANY,Iv::ANY) };
+    let x = [2.*u0-1.,2.*u1-1.];
+    let sum = |c: &[Iv],x: [f64;2]| c.iter().enumerate().fold(Iv::point(0.),|acc,(k,&ck)| acc+ck*chebyshev_range(k,x));
+    let rate = sum(&d[..n-1],x);
+    let m = 2.*u.mid()-1.;
+    let value = sum(c,x).meet(sum(c,[m,m])+rate.times(2.)*(u-Iv::point(u.mid())));
+    (value,rate.times(2.))
 }
 
 /// **A strip of a tool's surface, read across** (`Run::Contact`): the surface in the tool's own
@@ -202,30 +292,36 @@ impl Across {
         let rate = if d[0].abs() > 0. { d[1]/d[0] } else { 0. };
         (p[1]+rate*(a-x),rate)
     }
-    /// **The box of the strip's parameters over `a ∈ [a₀, a₁]` along and `t ∈ [t₀, t₁]` across**,
-    /// never smaller: each side enclosed over the stretch of its span the box reaches, and read at
-    /// the box's ends past it (straight there), then `c₀ + t (c₁ − c₀)` in intervals.
-    pub(crate) fn uv_box(&self,[a0,a1]: [f64;2],[t0,t1]: [f64;2]) -> [[f64;2];2] {
-        use crate::util::interval::Iv;
-        let side = |k: usize| -> Iv {
+    /// **The strip's parameters over `a ∈ A` and `t ∈ T`, in intervals, and their rates in `a` and
+    /// in `t`**: each side enclosed over the stretch of its span `A` reaches, and carried on straight
+    /// past it (its end's rate), then `c₀ + t (c₁ − c₀)`.
+    pub(crate) fn uv_enclosed(&self,a: Iv,t: Iv) -> ([Iv;2],[Iv;2],[Iv;2]) {
+        let side = |k: usize| -> (Iv,Iv) {
             let (c,[s0,s1]) = &self.sides[k];
-            let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
-            let (l,h) = (a0.max(*s0),a1.min(*s1));
+            let (lo,hi) = (a.lo(),a.hi());
+            let mut out: Option<(Iv,Iv)> = None;
+            let mut take = |x: (Iv,Iv)| out = Some(match out { Some((v,r)) => (v.hull(x.0),r.hull(x.1)),None => x });
+            let (l,h) = (lo.max(*s0),hi.min(*s1));
             if l <= h {
                 let e = Enclosed::enclose(c,[[l,h]]);
-                (lo,hi) = (e.at[1].lo(),e.at[1].hi());
+                take((e.at[1],e.d[0][1]/e.d[0][0]));
             }
-            for a in [a0,a1,*s0,*s1] {
-                if a < a0 || a > a1 { continue }
-                let v = self.side(k,a).0;
-                (lo,hi) = (lo.min(v),hi.max(v));
+            // (past either end, straight on at the end's rate)
+            for (end,from,to) in [(*s0,lo,hi.min(*s0)),(*s1,lo.max(*s1),hi)] {
+                if from > to { continue }
+                let (v,r) = self.side(k,end);
+                take((Iv::point(v)+Iv::point(r)*(Iv::new(from,to)-Iv::point(end)),Iv::point(r)));
             }
-            Iv::new(lo,hi)
+            out.unwrap_or((Iv::ANY,Iv::ANY))
         };
-        let (c0,c1) = (side(0),side(1));
-        let other = (c0+Iv::new(t0,t1)*(c1-c0)).bounds().unwrap_or([f64::NEG_INFINITY,f64::INFINITY]);
-        if self.along == 0 { [[a0,a1],other] } else { [other,[a0,a1]] }
+        let ((c0,r0),(c1,r1)) = (side(0),side(1));
+        let (c,r,w) = (c0+t*(c1-c0),r0+t*(r1-r0),c1-c0);
+        let (one,zero) = (Iv::point(1.),Iv::point(0.));
+        if self.along == 0 { ([a,c],[one,r],[zero,w]) } else { ([c,a],[r,one],[w,zero]) }
     }
+    /// How far a series of `n` coefficients may stand off its quintics between stations, at the most
+    /// (`SEED_HOLD` each).
+    pub(crate) fn slack(&self,n: usize) -> f64 { n as f64*SEED_HOLD*self.width() }
     /// The width of the strip's way along: its first side's span.
     pub(crate) fn width(&self) -> f64 { let [a0,a1] = self.sides[0].1; (a1-a0).abs().max(f64::MIN_POSITIVE) }
     /// **The surface's parameters at `(a, t)`**, and their rates in `a` and in `t`.
@@ -264,7 +360,7 @@ impl Across {
     /// The contact at the fraction `u` of a run with numbers `n`.
     fn read(&self,n: &[f64],u: f64) -> Contacted {
         let (t0,t1) = (n[CONTACT_ENDS],n[CONTACT_ENDS+1]);
-        self.polished(t0+u*(t1-t0),v3(n,CONTACT_TWIST),v3(n,CONTACT_TWIST+3),seeded(&n[CONTACT_SEEDS..],u))
+        self.polished(t0+u*(t1-t0),v3(n,CONTACT_TWIST),v3(n,CONTACT_TWIST+3),summed(&n[CONTACT_SEEDS..],u))
     }
     /// **The root of `g` on the line `t` under `(ω, v₀)`, from `a`** (what a builder seeds a
     /// contact run's numbers by, and checks them against).
