@@ -2,7 +2,7 @@
 
 Put the geometric constraint solver — the model of points, lines, circles, arcs, splines, axes and
 frames, the constraints over them, the kernels, the compiled `System`, the trust-region solve,
-drags, diagnosis and decomposition — in a crate below `gcs-solve`, **`gcs-constraint`**, that knows
+drags, diagnosis and decomposition — in a crate below `gcs-solve`, **`cad-constraint`**, that knows
 no solid, no envelope, no motion, no analysis and no B-rep, so that a program wanting a sketch
 solver takes that and nothing else. `gcs-solve` builds on it and keeps everything the model
 evaluates, as it does today: **the solids stay the solver's** (architecture.md, step 6). What
@@ -48,7 +48,7 @@ The modules: kernels 376k, model 310k, constraints 149k, decompose 125k, diagnos
 solve 98k, graft 59k, system 58k, taylor 53k, cholesky 31k, homotopy 28k, newton 26k, cgraph 24k,
 graph 21k, witness 20k, sparse 14k, units 11k, vocab 10k, amd 8k, complex 7k, plane 4k. Part of
 `model` and `kernels` is the solid-dependent arms this plan moves out. With its share of the
-generic code, **a `gcs-constraint` wasm should be about 2.5–4 MB, about 1 MB gzipped** — a tenth
+generic code, **a `cad-constraint` wasm should be about 2.5–4 MB, about 1 MB gzipped** — a tenth
 of today's. Stage 4 measures it; this is the estimate it is held to.
 
 ## What goes in, and what stays
@@ -92,10 +92,9 @@ geometry, intrinsic, parameters, duals, attitude, turns, topology), `constraints
 `analysis` and `solid_claims`, `graph`, `cgraph`, `decompose`, `graft`, `witness`, `homotopy`,
 `complex`, `plane`, `taylor`, `expr`, `units`, `vocab`. Everything else stays.
 
-**Splines.** `curve` re-exports the kernel's `cubic`, which reads `nurbs`. Either the B-spline
-basis moves down beside `util` (a few hundred lines; the kernel re-exports it), or `Spline` stays
-registered with the curves. The first is preferred — a sketch solver without splines is not one —
-and stage 1 decides it by what `cubic` pulls.
+**Splines.** `curve` re-exports the kernel's `cubic`, which reads `nurbs`. The B-spline
+basis moves down into `cad-util` (a few hundred lines; the kernel re-exports it), so `Spline` is
+the constraint crate's — a sketch solver without splines is not one.
 
 ## The extension
 
@@ -121,7 +120,7 @@ reader of a curve reads, so that none names the type):
   (`model::Annex`), with the two hooks an annex lacks: clone and `graft`'s remap.
 - **How a sketch gets it.** Per sketch, not global: `Sketch` holds an
   `Option<Rc<dyn Extension>>`; `gcs-solve`'s constructors set it, so every sketch the language
-  builds has it, and a sketch built by `gcs-constraint` alone has none and needs none. No global
+  builds has it, and a sketch built by `cad-constraint` alone has none and needs none. No global
   registry, so nothing about a solve depends on what was installed before it (determinism).
 - **Diagnosis.** `diagnose`'s reads of `solid`, `beams`, `deformed` and `eigen` become the
   extension's `diagnose` hook, called where they are read now; `analysis.rs` and
@@ -133,11 +132,14 @@ Each is a PR with `make test` green, every STEP and SVG output and every solved 
 unchanged, and `make bench` no slower.
 
 0. **This plan**, and the measurement above.
-1. **`util` a crate of its own** below `cad-kernel` (working name `gcs-util`; MIT OR Apache-2.0,
-   released with the kernel): `linalg`, `fmath`, `space`, `json`, `rng`, `par`, `clock`,
-   `union_find`, `meter`, `isolate` and the error type they reach, with the B-spline basis if the
-   question under *Splines* goes that way. `cad-kernel` re-exports it under the same names, so its
-   public surface and `api.txt` do not change, and `nalgebra` stays a dev-dependency only.
+1. **`util` a crate of its own**, **`cad-util`**, below `cad-kernel`: the whole of `util`, the
+   kernel's numerical ground and its lowest layer (contract/kernel.md), and the B-spline basis
+   (`cubic`, without `fit_held`). Nothing in `util` names the kernel but two conversions into its
+   error (`isolate::GaveUp`, `meter::Stopped`), which move to `error.rs`. `cad-kernel` re-exports
+   the crate as `util` and the basis as `cubic`, so every path it and the solver name stays, and its
+   public surface and `api.txt` do not change. The tests that name nothing but `util` move to
+   `cad-util`'s own suite; `nalgebra` stays a dev-dependency only. `cad-util` is released before the
+   first kernel release that depends on it.
 2. **The extension, inside `gcs-solve`.** Nothing moves between crates yet, so every test runs at
    every step. In order, each its own commit: `KernelKey::Ext` and the extension's kernels (the
    envelope family first, then the others); `CKind::Ext` and the 21 kinds behind it, a family at a
@@ -146,13 +148,13 @@ unchanged, and `make bench` no slower.
    `interior`, `traced`, `motion`, `variational`, `developable`, `brep` or `cad_kernel` outside
    `util` — the scanning gate the language split used (`tests/layering.rs`, steps 0–6) until the
    compiler could hold it.
-3. **`gcs-constraint`.** The modules move into `rust/gcs-constraint/`; `gcs-solve` depends on it,
+3. **`cad-constraint`.** The modules move into `rust/cad-constraint/`; `gcs-solve` depends on it,
    implements the extension and re-exports each module under its old name, as it re-exports the
    kernel's, so `crate::model` in `gcs-solve` and `gcs_core::model` outside it are what they were.
-   The gate test goes, and `cargo tree -p gcs-constraint` names no `cad-kernel`. Its tests are its
+   The gate test goes, and `cargo tree -p cad-constraint` names no `cad-kernel`. Its tests are its
    own where they name nothing above it.
-4. **Its ABI, wasm and binding.** A second cdylib, `gcs-constraint-ffi`, exporting the sketch's
-   share of today's ABI under the same names and JSON: `gcs_sketch_*`, `gcs_constraint_*`,
+4. **Its ABI, wasm and binding.** A second cdylib, `cad-constraint-ffi`, exporting the sketch's
+   share of today's ABI under the same names and JSON: `gcs_sketch_*`, `cad_constraint_*`,
    `gcs_registry_json`, `gcs_solve`, the drags (`gcs_drag_*`, `gcs_plan_solver_*`,
    `gcs_plan_drag_*`, `gcs_radius_drag_*`), `gcs_diagnose_json`, `gcs_minimal_conflict_set_json`,
    `gcs_sketch_to_json`/`from_json`, `gcs_arc_angles`, `gcs_entity_points`, `guard` and
@@ -168,16 +170,17 @@ unchanged, and `make bench` no slower.
   is the check.
 - **Three places a kind lives** for the 21: its variant is the extension's, its kernel the
   extension's, its words the language's. A new solid-reading relation is added to `gcs-solve`'s
-  extension, a new plain one to `gcs-constraint`; solver.md and CLAUDE.md's rule for a new
+  extension, a new plain one to `cad-constraint`; solver.md and CLAUDE.md's rule for a new
   constraint type say which.
 - **The contract moves with the code**: solver.md's rules on kernels, `KERNELS` and diagnosis,
   architecture.md's map, and CLAUDE.md's layout and its rules for a new entity kind and a new
   constraint type are edited in the stage that changes them.
 
-## Questions for the owner
+## Decided
 
-- The crate names (`gcs-constraint`, `gcs-util`), and whether `gcs-util` is published with the
-  kernel or kept private to the workspace (the kernel needs it published if it is published).
-- The B-spline basis below `util` (preferred) or splines registered with the curves.
-- Whether `gcs-constraint` is published, and under what licence: the kernel is MIT OR Apache-2.0;
-  the solver crates carry no `license` field today.
+- **The names**: `cad-constraint` and `cad-util`, both free on crates.io (2026-12-10).
+- **Splines are the constraint crate's**: the B-spline basis (`cubic`, without `fit_held`, which
+  reads `nurbs` and stays in the kernel) moves down into `cad-util` in stage 1.
+- **Both are published**, MIT OR Apache-2.0, as the kernel is. `cad-util` is released before the
+  kernel release that first depends on it: crates.io resolves a published crate's dependencies
+  from crates.io, and the kernel's release checks its package outside the workspace.
