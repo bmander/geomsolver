@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.36.0] - 2026-12-10
+
+- **Faster across brep-bench, every answer unchanged** (#1114): all 595 STEP files the bench
+  writes are byte-identical before and after. Parallel maps run on a pool of threads started once,
+  not threads spawned per map, and the machine's parallelism is read once; the `Counts` meter is
+  sharded per thread, off one contended cache line, and membership charges it 32 reads at a time.
+  A cylinder's loops ask only whether a discriminant turns, the search stopped at its first root
+  (a rim chain deleted: 7.7 s to 0.08 s); a constrained triangulation's rim is linked by a sorted
+  lookup, not a scan per insertion (the forty-turn helical pipe meshed: 22 s to 5 s); a traced
+  curve's chord sags and a swept patch's cold search grid are kept, its samples read without
+  their rates (a threaded shank: 4.7 s to 3.2 s). A span's Bézier points are blossomed together,
+  a sheet's interval coefficients kept per piece, and a ring's arc terms read once an instant.
+
 - **A curve one feature makes is a definition behind a trait, and `geom` names none** (#1083, the
   spike). Added `CurveDefinition`, `Defined` and `Same` (`geom::defined`): `Curve::Defined` holds a
   definition every reader reads through what it answers — its kind and whose it is, its point and
