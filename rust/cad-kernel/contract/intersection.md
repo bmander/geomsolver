@@ -333,6 +333,23 @@ there disagree. Nothing within the reach is `None`, and a point on the boundary 
 is `None` too: the reader that asked keeps its own answer. Beside a box's face a quarter in, its
 distance is −0.25; half out beside an edge, +0.5; beside a corner the corner's distance.
 
+## A face's foot read warm is held by the face as `face_place` holds it near the face's edges
+
+**Gate:** `burial::a_point_in_a_hole_a_hair_past_its_edge_is_not_held_by_the_cap_read_warm`.
+
+**A face's foot read warm is held as `face_place` holds it** (#880 N8, `Located::nearest_warm`,
+what `Swept::deepest` reads step by step, each foot read on from the last): the foot's parameters
+are in hand, so the face's loops drawn in them hold it by their winding — but only where every
+edge of the face stands farther from the point than `face_place`'s near reading (the coarse reach,
+or twice the drawing's sag). Nearer, `face_place` itself, the edges measured, says. Beside a
+concave run of the boundary (a hole's rim in its cap, the end disc's outline of a tapered worm)
+the drawing's chords bulge past the edge by their sag, and a foot a hair past the edge, held by
+the winding, read a point beyond the edge as buried by the face: in the gate, a point in a hole a
+millionth from its wall read half a millionth deep under the cap; on the tapered worm's fan, a band
+1.6e-4 deep that no meeting bounded. The winding is kept where it is sound, and the edges are
+measured only for a foot nearer than any found: on the tapered worm the burials cost 4% more,
+where measuring them for every foot cost five times as much.
+
 ## A face's box holds every point of it, a face wound round an axis many times included
 
 **Gate:** `swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.

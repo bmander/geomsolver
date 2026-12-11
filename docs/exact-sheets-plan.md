@@ -158,18 +158,22 @@ taught:
   as meetings (`strips::laid_in`), and the faces arranged again, at most `HEALS` times. At the
   tapered worm's 0.3 rad ten cells part, and none of them is a missing cut: a sheet's point off its
   carrier beside an edge (off, rightly, by `own`), a cell all but buried read on within the
-  tolerance band (the point read on must be buried by nothing, `CLEAR`), and a fan buried by the
-  end plane beside its chain at instants next to its own.
-- **The end planes have no wall.** `strips` reads no strip on a plane group, so a fan bounded by an
-  end plane has nothing to meet where the plane's contact (`n · v = −y/30` for the worm's end at
-  `x = 40`, fixed in the tool's frame) changes sign along the chain: the fan is buried beside its
-  chain on one side of that root and bounds on the other, and the band between is a cell no
-  meeting parts. A plane's wall (here the cylinder of radius 40 about the gear's axis, ruled by
-  the contact line) is a candidate like any group's, or the fan is given the root's curve and its
-  partner by construction: open.
-- **The depth reader misses a dip at an instant on its lattice.** On the same fan the buried band
-  reads clear on rows whose instant falls on `Swept::deepest`'s steps of the roll: the dip beside
-  the point's own instant, a step wide, is stepped over where both rates fall. Open.
+  tolerance band (the point read on must be buried by nothing, `CLEAR`), and a fan read buried by
+  the end plane beside its chain at instants next to its own (a misreading, below).
+- **A face's foot read warm is held as `face_place` holds it.** A fan beside the worm's end disc
+  read a band 1.6e-4 deep, buried at instants beside its own, that no meeting parted. The end
+  planes were suspected to want walls of their own (`strips` reads no strip on a plane group), but
+  the plane's contact (`n · v = −y/30` for the end at `x = 40`) lies far outside the disc, where
+  the road already refuses a plane whose contact crosses its face. The exact nearest feature read
+  the band outside, 1.2e-4 from the cone; `Swept::deepest` read it inside by the end plane's face.
+  Its warm reading (`Located::nearest_warm`) held the plane's foot by the winding of the face's
+  loops drawn in its parameters, and along the disc's outline, a concave run of its boundary, the
+  drawing's chords bulge past the edge by their sag. Near any edge the foot is now held as
+  `face_place` holds it, the edges measured (query.rs; the gate is a point in a hole a millionth
+  from its wall, `burial::a_point_in_a_hole_a_hair_past_its_edge_is_not_held_by_the_cap_read_warm`).
+  The band reads on the sheet, six cells part at 0.3 rad (none a missing cut: own-ness beside an
+  edge, or within the tolerance band), and the open or pinched pieces are 70. The "dip at an
+  instant on its lattice" read earlier was the same misreading.
 
 ## Why
 

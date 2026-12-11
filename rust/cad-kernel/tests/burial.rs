@@ -54,3 +54,35 @@ fn a_box_slid_is_read_at_its_steps_along_its_side_too() {
         assert!(swept.deepest(x,256).unwrap().is_none_or(|b| b.depth > -1e-9),"{x:?}");
     }
 }
+
+/// **A point a hair past a concave run of a face's boundary, read warm, is not held by the face**
+/// (#880 N8): a block with a round hole of radius one through it, slid up the hole's axis a
+/// thousandth over the roll, and points in the hole a millionth from its wall, the top cap half a
+/// millionth above them at the 26th of 64 steps. The cap's foot there is the nearest point of its
+/// surface, but lies in the hole, past the cap's inner edge; the cap's loops drawn in its
+/// parameters bulge into the hole by their chords' sag, far more than a millionth, so the read of
+/// the feet carried from step to step (`Located::nearest_warm`) must measure the edges near the
+/// point rather than trust the drawing's winding: read so, the cap held each point half a
+/// millionth deep. They are outside at every step, a millionth from the wall.
+#[test]
+fn a_point_in_a_hole_a_hair_past_its_edge_is_not_held_by_the_cap_read_warm() {
+    use cad_kernel::build::{prism,Profile,ProfileEdge};
+    use cad_kernel::Frame;
+    let (o,n) = ([0.;3],[0.,0.,1.]);
+    let at = |x: f64,y: f64| [x,y,0.];
+    let corners = [at(-2.,-2.),at(2.,-2.),at(2.,2.),at(-2.,2.)];
+    let outer = (0..4).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%4]}).collect();
+    // the hole's loop turned the other way round the profile's normal
+    let hole = vec![ProfileEdge::Arc {frame:Frame::about(o,[0.,0.,-1.]),r:1.,span:None}];
+    let tool = prism(&Profile {origin:o,normal:n,loops:vec![outer,hole],names:Vec::new()},0.,2.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:n,ratio:0.,advance:std::f64::consts::TAU*1e-3});
+    let solid = Solid::new(&tool,0.05,1.).unwrap();
+    let swept = Swept::new(&solid,&path,[0.,1.]);
+    for k in 0..24 {
+        let a = std::f64::consts::TAU*(k as f64+0.37)/24.;
+        let r = 1.-1e-6;
+        let x = [r*a.cos(),r*a.sin(),2.+26./64.*1e-3-5e-7];
+        let b = swept.deepest(x,64).unwrap().expect("the wall is within reach");
+        assert!((b.depth-1e-6).abs() < 1e-9,"{x:?}: {b:?}");
+    }
+}

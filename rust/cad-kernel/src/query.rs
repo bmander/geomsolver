@@ -3017,13 +3017,19 @@ impl<'a> Located<'a> {
             let q = f.surface.point(uv);
             let d = distance(p,q);
             // (warm, the foot's parameters in hand: held by the winding of the face's loops drawn
-            // in them, which near its edges stands within their drawing's sag of the face's, where
-            // the edges read beside it are as near)
-            let held = if feet.is_some() {
-                let winding = self.drawn(fi).0.winding(uv);
-                if f.reversed { winding < 0 } else { winding > 0 }
+            // in them where every edge's box stands farther than `face_place`'s near reading, as
+            // there; nearer, by `face_place` itself, the edges measured — beside a concave run of
+            // the boundary the drawing's chords bulge past the edge by their sag, and a foot a hair
+            // past it, held, read a point beyond the edge inside the solid, #880 N8)
+            // (read only for a foot nearer than any found)
+            let held = || if feet.is_some() {
+                let near = self.coarse.max(2.*self.drawn(fi).0.sag());
+                if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),q) > near) {
+                    let winding = self.drawn(fi).0.winding(uv);
+                    if f.reversed { winding < 0 } else { winding > 0 }
+                } else { self.face_place(fi,q) == Place::In }
             } else { self.face_place(fi,q) == Place::In };
-            if d <= reach && best.as_ref().is_none_or(|b| d < b.0) && held {
+            if d <= reach && best.as_ref().is_none_or(|b| d < b.0) && held() {
                 let n = f.surface.normal(uv).map(|n| if f.reversed { scale(n,-1.) } else { n });
                 best = Some((d,Feature::Face {face:fi,uv},q,n.map(|n| dot(sub(p,q),n) >= 0.)));
             }
