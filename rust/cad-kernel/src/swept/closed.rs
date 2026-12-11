@@ -1247,7 +1247,7 @@ pub(crate) fn grain(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Re
 /// square root wide, more stretches than membership reads. Held to no box.
 fn road_trim(tool: &Brep,tol: f64) -> super::trim::Trim {
     let size = tool.size();
-    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false}
+    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false,by_burial:false}
 }
 
 /// A cube holding `points` with a fifth of its size to spare each way: the box, its centre and half
@@ -1443,7 +1443,9 @@ fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
         found => found?,
     };
     if crate::timing() { eprintln!("the strip road: {} candidates found in {:?}",candidates.len(),clock.elapsed()) }
-    let swept = trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,road_trim(tool,tol),"")?.0;
+    // (its pieces kept by burial: the candidates' cuts are given, #880 N4)
+    let trim = super::trim::Trim {by_burial:true,..road_trim(tool,tol)};
+    let swept = trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,trim,"")?.0;
     if crate::timing() { eprintln!("the strip road: trimmed by {:?}",clock.elapsed()) }
     cut_blank(swept,blank,tol).map(Some)
 }

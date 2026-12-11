@@ -217,7 +217,8 @@ hundreds of times slower, a few of its own sizes from it.
 ## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
 
 **Gate:** `swept_closed::a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot`,
-`swept_closed::a_thread_with_sharp_crests_is_cut`; in the solver's suite
+`swept_closed::a_thread_with_sharp_crests_is_cut`,
+`swept_general::a_walls_foot_held_at_its_bound_is_searched_again`; in the solver's suite
 `far_from_origin::a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands`,
 `far_from_origin::the_issues_blade_and_its_hub_moved_unite_as_at_the_origin`.
 
@@ -225,7 +226,12 @@ hundreds of times slower, a few of its own sizes from it.
 for — a face family's wall (`family::Sheet::inverse`), a blend (`Blend::inverse`), a B-spline sheet
 and its offset (`net_search`, `offset_foot`) — keeps the foot Newton's method settles on from the
 last one found where it stands within `NEAR` of the patch's own size of the point (a layered wall's
-within `HALF_READ` of it), and searches the patch otherwise; a foot refined from a hint
+within `HALF_READ` of it), and searches the patch otherwise. A wall's search settles from its
+grid's nearest point (a layered wall's nearest four), and a foot it settles held at a bound of the
+domain and off its point is searched again from the nearest four (`HELD_STARTS`): a wall that
+slides along itself (the tapered thread's over a whole turn) has its grid's nearest point to a point
+lying on it a turn's part away, from which Newton's method walked to the start rim and was held
+there 4.8e-3 off, and the piece holding the point was read by that foot. A foot refined from a hint
 (`Surface::inverse_near`) is on its patch within a millionth of that size, and two of a blend's
 sections are one within the tolerance of theirs (`geom::tolerance`). The size is the patch's: a
 wall's the box its pieces' boxes fill (`Sheet::size`), a blend's the box of its two sections (not of

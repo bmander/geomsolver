@@ -2771,14 +2771,27 @@ start pose's flank, and a hair of 0.023 behind the flank read past the wall, the
 boundary where it lies inside the sweep and the boundary left open along its line edge; and the
 wall of the flank's group touches the end pose's flank along its rim there, 1.5e-8 from it a
 thousandth of the roll before, where any hair reads past it. **The strip road's candidates are given
-every meeting of theirs, even where it is none** (`strips::given`): a wall's rails, its rails on its
-ends' chains, two fans' corner and a sheet's rim on the faces posed where it is carried from, by
+every meeting of theirs, even where it is none** (`strips::given`): a wall's rails on its sides'
+fans where they lie on them (a strip's contact followed past its faces' reach has its rail run off
+the chain's end: the thread's whole turn had a rail 0.63 off its fan laid on the fan as an edge,
+cutting off a buried piece the trim kept), its rails on its ends' chains, two fans' corner and a sheet's rim on the faces posed where it is carried from, by
 construction; every other meeting of a sheet with another candidate's face is its cuts
 (`cuts::cuts`), the longer traced of the two sides of a pair; every pair of faces of two candidates
 with no cut and no rail between them is given no curve, which the arrangement takes as their whole
 meeting and does not search (the thread's whole turn searched 22 pairs of its end poses' flanks and
 its sheets for 160 core-seconds, finding nothing). Every wall within reach of the tool is built: which
-of its stretches bound is the cuts' and the trim's to say, not a reading of its rate ahead of them. brep-bench's
+of its stretches bound is the cuts' and the trim's to say, not a reading of its rate ahead of them.
+**A strip-road piece is kept where its points are not buried** (`trim::Trim::by_burial`, #880 N4):
+its cuts given, a piece lies wholly on one side of each, so it is read at up to three of its points
+by the sweep's depth there (`Swept::deepest` over `strips::CUT_STEPS` steps of the roll, as the cuts
+were seeded) — off the boundary where the tool comes no nearer it than `ON_CURVE` tolerances (an
+instant holds it inside by more, or none reaches it: each point of the sweep's boundary lies on the
+tool at some instant), else the boundary, facing the way the tool's own distance falls `CUT_DEPTH` tolerances
+either way along the piece's normal, carried into the tool's frame at the instant that holds it
+nearest — and held to one reading at all of them, or refused with the two that part it (a meeting
+the trim was not given). No membership is read: a hair either side of a wall's piece read the sweep
+over the whole roll where the wall slides along itself, up to 62 s a piece and 520 core-seconds of
+the thread's whole turn, where its burial reads 2.7. brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half

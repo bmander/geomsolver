@@ -409,7 +409,7 @@ fn a_frame_carried_along_a_spline_is_written_and_read_back_whole() {
     use cad_kernel::swept::dump::{dump_trim,load_trim};
     use cad_kernel::swept::trim::Trim;
     let (_,tool,path,tol) = along_a_spline();
-    let trim = Trim {resolution:0.1,hair:4.*tol,reach:None,plug:false};
+    let trim = Trim {resolution:0.1,hair:4.*tol,reach:None,plug:false,by_burial:false};
     let dir = std::env::temp_dir().join(format!("along-dump-{}",std::process::id()));
     dump_trim(&dir,&tool,&path,[0.,1.],&[],&[],0.01,tol,trim,"a test").unwrap();
     let text = std::fs::read_to_string(dir.join("trim.json")).unwrap();

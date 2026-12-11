@@ -561,7 +561,11 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64)
         if crate::debug() { eprintln!("strips: curve {c}'s wall read by {} seeds",numbers.seeds.len()) }
         let first = (span[1]-span[0]).div_ceil(4).max(1);
         let run = Run::Contact(Arc::new(across));
-        let sheet = Arc::new(crate::family::solved::<Unbuilt>(&[run],&|s| Ok(vec![numbers.at(s)?]),roll,exact,&[],first)?.remove(0));
+        // (layered, as every sheet of the road: run over its strip's roll, a wall slides along
+        // itself — the tapered thread's over a whole turn passes within 1.6e-2 of itself a part of a
+        // turn on, and a foot searched from the grid's nearest point alone settled there, a point of
+        // its own cut read 1.6e-2 off it)
+        let sheet = Arc::new(crate::family::solved::<Unbuilt>(&[run],&|s| Ok(vec![numbers.at(s)?]),roll,exact,&[],first)?.remove(0).layered());
         let brep = sheet_of(&sheet,format!("contact curve {c} on group {}",strip.group));
         Ok(Sheet {sheet,carries:Carries::Wall {strip:curve.strip},roll,brep})
     });
@@ -581,7 +585,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64)
         };
         let made = crate::family::solved(&runs,&numbers,[a,b],exact,&[],(at.len()-1).div_ceil(4).max(1))?;
         for (sheet,&c) in made.into_iter().zip(&fans) {
-            let sheet = Arc::new(sheet);
+            let sheet = Arc::new(sheet.layered());
             let brep = sheet_of(&sheet,format!("fan of chain {c}"));
             sheets.push(Sheet {sheet,carries:Carries::Fan {chain:c},roll:[a,b],brep});
         }
@@ -599,13 +603,13 @@ fn rigid(p: &Pose) -> Rigid { Rigid {r:p.r,t:p.p} }
 /// The lattice each candidate face's burial is read on for its cuts (`cuts::cuts`), a side's count.
 const CUT_LATTICE: usize = 8;
 /// The steps of the roll each burial is read at (`member::Swept::deepest`).
-const CUT_STEPS: usize = 512;
+pub(crate) const CUT_STEPS: usize = 512;
 /// How deep, in tolerances, a point is buried to count so on the lattice.
-const CUT_DEPTH: f64 = 1e2;
+pub(crate) const CUT_DEPTH: f64 = 1e2;
 
 /// **The meetings given between the candidates** (see the module; docs/exact-sheets-plan.md, N4),
 /// `candidates` the tool posed at either end and then `sheets`, in order. By construction: a
-/// wall's rails on its sides' fans, its rails on its strip's ends' fans (`end_rails`), two fans'
+/// wall's rails on its sides' fans where they lie on them, its rails on its strip's ends' fans (`end_rails`), two fans'
 /// corner, each sheet's rim at an end on the faces it is carried from posed there. Then the
 /// cuts (`cuts::cuts`): each candidate face's meeting with each sheet of the sweep that buries it
 /// beyond, traced in the sweep's coordinates and laid as a curve — each pair's from the face of
@@ -621,12 +625,17 @@ fn given(tool: &Brep,read: &Smooth,strips: &[Strip],curves: &[Followed],path: &T
     let mut met: std::collections::BTreeMap<(Face2,Face2),Vec<Curve>> = std::collections::BTreeMap::new();
     let key = |x: Face2,y: Face2| if x < y { (x,y) } else { (y,x) };
     let sheet = |k: usize| (k+2,0usize);
-    // **a wall's rails on its sides' fans**: its first and last rows across
+    // **a wall's rails on its sides' fans**: its first and last rows across, each where it lies on
+    // the fan (a strip's contact is followed as far past its faces' reach as within it, and its root
+    // on a side read on the side's curve carried past the chain's end: the tapered thread's whole
+    // turn had a wall's rail 0.63 off its side's fan, given as their meeting and laid on the fan
+    // as an edge, cutting off a buried piece of it that the trim kept)
     for (k,sh) in sheets.iter().enumerate() {
         let Carries::Wall {strip} = sh.carries else { continue };
         for (side,&chain) in strips[strip].sides().iter().enumerate() {
             let Some(f) = fan_of(chain) else { continue };
-            met.entry(key(sheet(k),sheet(f))).or_default().push(sh.rail(side as f64));
+            let on = on_surface(&sh.rail(side as f64),sheets[f].surface(),tol);
+            met.entry(key(sheet(k),sheet(f))).or_default().extend(on);
         }
     }
     // **a wall's rails on its strip's ends' fans**: the roots there of its group's `g` followed (the

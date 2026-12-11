@@ -78,7 +78,7 @@ fn cube_trimming(deg: f64) -> cad_kernel::swept::dump::Trimming {
     let path = tumble();
     let (candidates,given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
     let size = tool.size();
-    let trim = cad_kernel::swept::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false};
+    let trim = cad_kernel::swept::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false,by_burial:false};
     cad_kernel::swept::dump::Trimming {bar:tool.size(),tool,path,roll,candidates,given,tol,trim}
 }
 
@@ -146,8 +146,21 @@ fn the_general_roads_candidates_are_written_and_read_back_whole() {
     assert!(near.faces.len() >= 2,"a rail stands on both its walls: {:?}",near.faces);
 }
 
+/// **A wall's foot held at its domain's bound off its point is searched again** (#880, the gate of
+/// `geometry.md`'s near-foot rule's `HELD_STARTS`): the cube tumbling 12° either way, its judge's
+/// point read by a foot Newton's method walked from the grid's nearest point to a rim and held
+/// there, was refused until that foot was searched again from the nearest four; built, its volume is
+/// halfway between the 11° cube's (3.0120) and the 13° cube's (3.2434), each degree adding 0.116.
+#[test]
+fn a_walls_foot_held_at_its_bound_is_searched_again() {
+    let t = cube_trimming(12.);
+    let (b,_) = t.replay().unwrap();
+    let v = cad_kernel::props::volume(&b);
+    assert!((v-0.5*(3.0120+3.2434)).abs() < 1e-3,"{v}");
+}
+
 /// **A refused trim replays from its dump to the same refusal** (#942 F5's gate, fast): the cube
-/// tumbling 12° either way, refused by its judge (a point it reads wrong), gives the same refusal,
+/// tumbling 22° either way, refused by its judge (a point it reads wrong), gives the same refusal,
 /// its witness to the bit, run again from the files — every wall written with the number it is
 /// shared by, so the walls read back are shared as they were built (a wall's inverse starts from
 /// its last foot: read back apart, the refusal's points moved in their last digits). The 15° cube
@@ -156,11 +169,13 @@ fn the_general_roads_candidates_are_written_and_read_back_whole() {
 /// 12° cube a meeting the trim was not given until the general road's sweep was cut in a third of
 /// the time (#1037), and the 13° cube one until a wall's fold was read as the helical rack's is
 /// (a warm foot on a fold's rail believed only on its point, a face's normal read on its own
-/// stretch: built since, 3.2434, between the 11° and the 15° cube's as each degree adds 0.116);
-/// the bench's 75° cube, below, replays one with a fan cut into runs.
+/// stretch: built since, 3.2434, between the 11° and the 15° cube's as each degree adds 0.116), and
+/// the 12° cube its judge's until a wall's foot held at its domain's bound off its point was
+/// searched again (#880: built since, 3.1279, the 13° cube's less a degree's); the bench's 75°
+/// cube, below, replays one with a fan cut into runs.
 #[test]
 fn a_refused_trim_replays_from_its_dump_to_the_same_refusal() {
-    let why = replayed_alike(&cube_trimming(12.),"cube-12-dump");
+    let why = replayed_alike(&cube_trimming(22.),"cube-22-dump");
     assert!(why.starts_with("Wrong"),"{why}");
 }
 
@@ -1346,3 +1361,4 @@ fn the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion() {
     assert!((v/11803.804464511666-1.).abs() <= 1e-8,"the cut blank's volume {v} against cadrs's 11803.804464511666");
     assert!((a/5510.103282296842-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.103282296842");
 }
+

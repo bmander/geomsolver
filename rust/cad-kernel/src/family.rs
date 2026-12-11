@@ -28,6 +28,11 @@ use std::sync::Arc;
 /// of the wall's size (`Sheet::inverse`): on the point itself, to the rounding of its reading.
 const ON_FOOT: f64 = 1e-10;
 
+/// How many of the grid's points a foot held at the domain's bound off its point is sought again
+/// from, the nearest first (`Sheet::inverse`): a layered wall's search, for any wall whose nearest
+/// start settles on a bound.
+const HELD_STARTS: usize = 4;
+
 /// The six Gauss–Lobatto points of degree five on `[−1, 1]`: where a piece's stations are solved.
 pub const NODES: [f64;6] = [-1.,-0.7650553239294647,-0.2852315164806451,0.2852315164806451,0.7650553239294647,1.];
 
@@ -784,7 +789,17 @@ impl Sheet {
         let (uv,_) = match warm {
             Some((uv,d)) if d <= on && (self.layered || d <= ON_FOOT*self.size || self.inside(uv)) => (uv,d),
             _ => {
-                let found = self.searched(p,warm.map_or(f64::INFINITY,|w| w.1),starts);
+                let within = warm.map_or(f64::INFINITY,|w| w.1);
+                let mut found = self.searched(p,within,starts);
+                // (a foot from the nearest start held at a bound and off `p` searched again from the
+                // nearest `HELD_STARTS`: #880, the tapered thread's wall over a whole turn slides
+                // along itself, and from the grid point nearest a point lying on it Newton's method
+                // walked to its start rim and was held there 4.8e-3 off — the piece holding the
+                // point read beside the rim, and its burial with it)
+                if starts < HELD_STARTS && found.1 > ON_FOOT*self.size && !self.inside(found.0) {
+                    let again = self.searched(p,within.min(found.1),HELD_STARTS);
+                    if again.1 < found.1 { found = again }
+                }
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
             }
         };
