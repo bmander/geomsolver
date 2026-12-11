@@ -65,6 +65,7 @@ mod roots;
 mod rounds_together;
 mod saddle_level;
 mod screwed_copies;
+mod series;
 mod seam_returns;
 mod sheet_rounds;
 mod sheets_on_surfaces;

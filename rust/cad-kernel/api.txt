@@ -301,6 +301,7 @@ fn cad_kernel::CurveDefinition::domain(&self) -> Option<[f64; 2]>
 fn cad_kernel::CurveDefinition::enclose(&self, t: [f64; 2]) -> Patch<1>
 fn cad_kernel::CurveDefinition::flat(&self) -> Option<Frame>
 fn cad_kernel::CurveDefinition::inverse(&self, p: V) -> f64
+fn cad_kernel::CurveDefinition::jet(&self, _t: J) -> Option<J3>
 fn cad_kernel::CurveDefinition::kind(&self) -> &'static str
 fn cad_kernel::CurveDefinition::mapped(&self, a: &Affine) -> Option<(Curve, [f64; 2])>
 fn cad_kernel::CurveDefinition::moved(&self, m: &Rigid) -> Curve
@@ -590,6 +591,7 @@ fn cad_kernel::SurfaceDefinition::feature(&self) -> f64
 fn cad_kernel::SurfaceDefinition::has_parallel(&self) -> bool
 fn cad_kernel::SurfaceDefinition::inverse(&self, p: V) -> [f64; 2]
 fn cad_kernel::SurfaceDefinition::inverse_cold(&self, p: V) -> [f64; 2]
+fn cad_kernel::SurfaceDefinition::jet(&self, _u: J, _v: J) -> Option<J3>
 fn cad_kernel::SurfaceDefinition::kind(&self) -> &'static str
 fn cad_kernel::SurfaceDefinition::mapped(&self, _a: &Affine) -> Option<DefinedSurface>
 fn cad_kernel::SurfaceDefinition::moved(&self, m: &Rigid) -> DefinedSurface

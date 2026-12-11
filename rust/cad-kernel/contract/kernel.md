@@ -85,7 +85,7 @@ them, and seam curves), `recipe`.
 
 **The kernel is layered** (#1079), lowest first: numerics (`util`, and `error`, the one error every
 layer refuses by); geometry (`geom`, `nurbs`,
-`affine`, `enclose`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
+`affine`, `enclose`, `jets`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
 affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`,

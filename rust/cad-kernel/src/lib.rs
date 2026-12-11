@@ -66,6 +66,7 @@
 #[doc(hidden)] pub mod trajectory;
 #[doc(hidden)] pub mod contact;
 #[doc(hidden)] pub mod cubic;
+#[doc(hidden)] pub mod jets;
 #[doc(hidden)] pub mod swept;
 #[doc(hidden)] pub mod canal;
 #[doc(hidden)] pub mod offset;

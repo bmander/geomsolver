@@ -1049,6 +1049,29 @@ impl CurveDefinition for SheetCut {
 }
 
 impl SurfaceDefinition for Blend {
+    /// `carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))` read in series (`jets`): the edges' own, the
+    /// carry's turn by Rodrigues' formula.
+    fn jet(&self,u: crate::jets::J,v: crate::jets::J) -> Option<crate::jets::J3> {
+        use crate::jets::{curve,J};
+        use crate::util::interval::Num;
+        let at = |t: [f64;2]| J::of(t[0])+u*(J::of(t[1])-J::of(t[0]));
+        let (a,b) = (curve(&self.a,at(self.ta))?,curve(&self.b,at(self.tb))?);
+        // (`a + v (b − a)`: in intervals it widens by the edges' difference, not their size)
+        let p: crate::jets::J3 = std::array::from_fn(|k| a[k]+v*(b[k]-a[k]));
+        Some(match self.carry {
+            Carry::Line {delta} => std::array::from_fn(|k| p[k]+v.scaled(delta[k])),
+            Carry::Screw {center,axis,angle,advance} => {
+                let w: crate::jets::J3 = std::array::from_fn(|k| p[k]-J::of(center[k]));
+                let along = w[0].scaled(axis[0])+w[1].scaled(axis[1])+w[2].scaled(axis[2]);
+                let kw = crate::util::taylor::cross(crate::util::taylor::constant3(axis),w);
+                let (s,c) = v.scaled(angle).sin_cos();
+                std::array::from_fn(|k| {
+                    let on = along.scaled(axis[k]);
+                    J::of(center[k])+on+c*(w[k]-on)+s*kw[k]+v.scaled(advance).scaled(axis[k])
+                })
+            }
+        })
+    }
     fn kind(&self) -> &'static str { "blend" }
     fn d1(&self,uv: Uv) -> (V,V,V) { Blend::d1(self,uv) }
     fn enclose(&self,over: [[f64;2];2]) -> Patch<2> { Enclosed::enclose(self,over) }

@@ -204,6 +204,20 @@ taught:
   wall reads the witness's instant — 0.3, the pose's own, along its rim — while the wall's own trace
   of it (0.2476 of 0.2485 long) is dropped as the shorter. The fold of walls 9 and 10 then bounds
   a kept cell, open; 24 pieces open or pinched, as before.
+- **#1121 §1, certified seeding: the series, and where they stop.** A fold's seeding is evidence
+  (a grid) until a bound over a cell of the wall proves it empty or one strand. The ground for that
+  is in: `util::taylor` (every partial to the third in three variables, over `Num`) and `jets` (each
+  curve and surface kind, a trochoid and a blend, and a trajectory's pose and body twist, read as
+  series over a box), held to their kinds' own derivatives. The fold's function was then written as
+  a polynomial with no division, `H = F″ |n| D²`, the contact enclosed by the interval Newton step
+  and the zero set handed to `zero_set::trace` (whose bounded search is the proof). It does not
+  settle a single cell: read naturally over a box, `H`'s deep formula, whose terms cancel, is
+  enclosed within a constant times the cell's width that is ~1e5 times the quantity — at cells
+  4e-4 wide, `g_a` ±7e3 about a true few hundred, `∇H` ±1e14. The de Boor step written
+  `d₀ + α (d₁ − d₀)` won a factor of a hundred on the strip's sides and is kept; what would settle
+  it is the series centred, its coefficients thin and only a remainder enclosed (a Taylor model,
+  `Tay<Tm>`), with each read about 2.5 ms today against the float reading's tens of µs. The attempt
+  stands as a patch beside this work, not in the tree.
 
 ## Why
 

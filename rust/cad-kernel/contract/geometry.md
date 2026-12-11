@@ -201,6 +201,37 @@ for a pair of types: `Net::second_bounds`, `blend_bounds`, `Heights::bounds` and
 screw and helix bounds are gone, and every closed form's search reads its function written once over
 `Num` (`isolate::Formula`), its value and rate enclosed by the same formula in intervals.
 
+## Each kind of curve and surface, and a motion's pose, is read as a series over a box of its parameters
+
+**Gate:** `series::a_series_is_a_truncated_ring`, `series::a_series_coefficients_are_its_derivatives`,
+`series::a_surfaces_series_holds_it`, `series::a_motions_series_holds_it`,
+`swept_folds::the_threads_flank_read_in_series_holds_it`.
+
+**Past the first derivatives** (#1121 §1): what a certificate asks of a function made of curves,
+surfaces and a motion — a quantity read from their second partials, its gradient over a box — is read
+in `util::taylor`'s series, every partial derivative to the third in three variables, its arithmetic
+written over `Num`: in floats a truncated ring (a quotient times its divisor, a root squared, a
+sine's and cosine's squares summed give back what they were made of, coefficient by coefficient), and
+its coefficients the derivatives over their factorials; in intervals, each variable seeded as its box
+(`Tay::var`), each coefficient encloses its derivative over the whole box. A partial of a series
+(`Tay::partial`) is one order shorter, its cubic none of the derivative's. `jets` reads each kind in
+them by its own closed form: lines and conics, the quadrics and the torus, extrusions and
+revolutions, a spline by de Boor's rule span by span (each part of the box a span holds read over
+it, their hull — a step written `d₀ + α (d₁ − d₀)`, which widens by the poles' difference rather
+than their size: a side of a contact strip, near straight over 263 knots, read a hundred times
+tighter for it), an affine image through its map, a definition by its own answer
+(`CurveDefinition::jet`, `SurfaceDefinition::jet`: a trochoid by its exact jet, a blend between two
+curves carried along a line or a screw by Rodrigues' formula, its ruling `a + v (b − a)`); none for a
+periodic spline, a traced curve, an offset or a tube. A trajectory's pose (`jets::motion`): a screw by
+Rodrigues' formula and its rise, one seen from another, a twist placed, a path of pieces by the piece
+the box lies in; none for a paced or general path; its body twist (`jets::body`) the axial vector of
+`rᵀ ∂r/∂s` and `rᵀ ∂p/∂s`. Each is held to its kind's own point and first partials, and its second
+partials differenced, at points across boxes of three sizes. What a series over a box does not do:
+it is the natural extension of the formula, so a deep one whose terms cancel (the fold's `F″` of a
+swept wall) is enclosed only within a constant times the box's width that may be thousands of times
+the quantity — a certificate over such a formula needs the series centred, its remainder alone
+enclosed (a Taylor model), which it is not yet.
+
 ## A solid is the same wherever it stands: a step of every input decides nothing but its coordinates' rounding
 
 **Gate:** `far_from_origin::a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it`; in the

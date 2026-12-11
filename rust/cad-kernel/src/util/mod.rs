@@ -21,5 +21,6 @@ pub mod quadrature;
 pub mod rng;
 pub mod roots;
 pub mod space;
+pub mod taylor;
 pub mod union_find;
 pub mod warm;

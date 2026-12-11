@@ -75,3 +75,22 @@ fn a_walls_fold_is_solved_as_a_curve() {
         }
     }
 }
+
+/// **The thread's flank read in series holds it** (`jets`, #1121 §1): each face of the tapered
+/// thread that is a blend between trochoids (`Blend` over `Trochoid`, carried by a screw), its
+/// series over boxes of three sizes holds its point and first partials, and its second partials
+/// differenced (`series::encloses`).
+#[test]
+fn the_threads_flank_read_in_series_holds_it() {
+    let tool = thread();
+    let mut read = 0;
+    for (i,f) in tool.faces().iter().enumerate() {
+        let cad_kernel::geom::Surface::Defined(..) = f.surface else { continue };
+        for w in [0.5,0.1,0.01] {
+            let bx = [[0.3,0.3+w],[0.4,0.4+w]];
+            crate::series::encloses(&format!("face {i}"),&|u,v| cad_kernel::jets::surface(&f.surface,u,v),&|u,v| f.surface.d1([u,v]),bx);
+        }
+        read += 1;
+    }
+    assert!(read >= 4,"the flank's blends read: {read}");
+}
