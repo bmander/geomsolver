@@ -1133,46 +1133,130 @@ fn on_cut(c: &Cut,x: V,size: f64) -> bool {
     })
 }
 
+/// What a face's cuts are traced against: the tool read, its sweep over the roll, the candidates
+/// and where each lies, the tolerance, and what each candidate face is (`cuts`' `own`).
+pub struct Tracing<'a> {
+    pub read: &'a Smooth<'a>,pub swept: &'a Swept<'a>,pub roll: [f64;2],pub candidates: &'a [Brep],
+    pub located: Vec<Located<'a>>,pub tol: f64,pub own: &'a (dyn Fn(usize,usize) -> Option<Partner> + Sync) }
+
+impl<'a> Tracing<'a> {
+    pub fn new(read: &'a Smooth<'a>,swept: &'a Swept<'a>,roll: [f64;2],candidates: &'a [Brep],tol: f64,
+        own: &'a (dyn Fn(usize,usize) -> Option<Partner> + Sync)) -> Self {
+        Tracing {read,swept,roll,candidates,located:candidates.iter().map(|c| Located::new(c,tol)).collect(),tol,own}
+    }
+
+    /// Face `fi` of candidate `k`'s parameter box grown by a thousandth each way (a trace leaving it
+    /// has left the face), and its size in space (a corner's distance from the one across).
+    fn frame(&self,(k,fi): (usize,usize)) -> ([Uv;2],f64) {
+        let f = &self.candidates[k].faces()[fi];
+        let [lo,hi] = self.located[k].parameter_box(fi);
+        let p = [[lo[0],lo[1]],[hi[0],lo[1]],[lo[0],hi[1]],[hi[0],hi[1]]].map(|uv| f.surface.point(uv));
+        let size = distance(p[0],p[3]).max(distance(p[1],p[2])).max(self.tol);
+        let g = [(hi[0]-lo[0])*1e-3,(hi[1]-lo[1])*1e-3];
+        ([[lo[0]-g[0],lo[1]-g[1]],[hi[0]+g[0],hi[1]+g[1]]],size)
+    }
+}
+
+/// **A cut seeded between `u0` and `u1`** on face `fi` of candidate `k`, where its burial changes,
+/// `b` the buried end's burial: landed on the cut each of its witnesses names (`witnesses_of`) by
+/// Newton held to the segment — else by its signed distance, a meeting all but tangent
+/// (`pull_reduced`) — and traced both ways (`traced`), its pieces, one for each sheet it meets, laid
+/// and pushed to `out`; the first witness that lands is the cut's. Not where it lands on a cut
+/// already traced on the face meeting the same sheet, on the trivial meeting of a sheet with what
+/// it is carried from, or off the face.
+#[allow(clippy::too_many_arguments)]
+fn seeded(ctx: &Tracing,(k,fi): (usize,usize),[u0,u1]: [Uv;2],b: &Burial,(inside,size): ([Uv;2],f64),out: &mut Vec<Cut>,
+    took: &mut [f64;3],points: &mut [usize;2],clock: &crate::util::clock::Instant) {
+    let (read,roll,tol) = (ctx.read,ctx.roll,ctx.tol);
+    let f = &ctx.candidates[k].faces()[fi];
+    let mine = (ctx.own)(k,fi);
+    // (held to the segment: its cross product with the segment nought)
+    let d = [u1[0]-u0[0],u1[1]-u0[1]];
+    let pin = |z: &[f64]| -> Vec<(f64,Vec<f64>)> {
+        let mut row = vec![0.;z.len()];
+        row[0] = d[1]; row[1] = -d[0];
+        vec![((z[0]-u0[0])*d[1]-(z[1]-u0[1])*d[0],row)]
+    };
+    for (w,wz) in witnesses_of(b,read,roll) {
+        let eqs = Eqs {tool:read.brep,path:ctx.swept.path,a:&f.surface,w,roll};
+        let mut z0 = vec![0.5*(u0[0]+u1[0]),0.5*(u0[1]+u1[1])];
+        z0.extend(wz);
+        let key = partner(w,read,roll);
+        if trivial(mine,w,&z0,read,roll) && matches!(key,Partner::Pose {..}) { continue }
+        // (else by its signed distance, held to the segment: a meeting all but tangent)
+        let full = pull(&eqs,z0.clone(),tol,&pin);
+        let Some((z,x)) = full.or_else(|| pull_reduced(&eqs,&z0,tol,Some((u0,[d[1],-d[0]])))) else { continue };
+        if within(&eqs,&z,inside,&read.located).is_some() || trivial(mine,w,&z,read,roll) { continue }
+        // (on a cut already traced on this face, meeting the same sheet)
+        if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && on_cut(c,x,size)) { continue }
+        took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
+        let (steps,closed,ends) = traced(&eqs,z,inside,read,mine,tol,size);
+        took[1] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
+        if steps.len() < 2 { continue }
+        // (one cut a sheet met, the junction ending one and starting the next)
+        let mut piece: Vec<Step> = Vec::new();
+        let mut pieces: Vec<(Partner,Vec<Step>)> = Vec::new();
+        for st in steps {
+            let key = partner(st.w,read,roll);
+            if let Some(last) = piece.last() {
+                if partner(last.w,read,roll) != key { pieces.push((partner(last.w,read,roll),std::mem::take(&mut piece))) }
+            }
+            piece.push(st);
+        }
+        if let Some(last) = piece.last() { pieces.push((partner(last.w,read,roll),piece)) }
+        let whole = pieces.len() == 1;
+        let n = pieces.len();
+        for (i,(key,mut ps)) in pieces.into_iter().enumerate() {
+            // (a step on the last, as a junction's pair or a closure's, is one point)
+            ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
+            if ps.len() < 2 { continue }
+            // (a piece traced already from another seed: two traces running into one junction
+            // and on past it along the same cut)
+            let mid = ps[ps.len()/2].x;
+            if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && [ps[0].x,mid,ps[ps.len()-1].x].iter().all(|&x| on_cut(c,x,size))) { continue }
+            let e = [if i == 0 { ends[0] } else { End::Witness },if i+1 == n { ends[1] } else { End::Witness }];
+            points[0] += ps.len();
+            let (ps,curve) = laid(&eqs,ps,tol);
+            points[1] += ps.len();
+            took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
+            out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
+                instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),
+                faced:ps.iter().map(|s| matches!(s.w,Witness::Face {..} | Witness::End {..}).then(|| [s.z[2],s.z[3]])).collect(),
+                closed:closed && whole,ends:e,curve});
+        }
+        return
+    }
+}
+
 /// **Each candidate face's cuts** (`Cut`): its burial read on a `grid` × `grid` lattice over its
 /// parameters (`Swept::deepest`, at `samples` steps of the roll), each lattice edge whose ends
 /// differ — one buried by more than `eps`, one not — halved six times, landed on the cut its
 /// buried end's witness names by Newton held to the edge, and traced; a landing on a cut already
 /// traced on the face is not traced again. Faces of `candidates` listed in `skip` are not read.
 ///
-/// `own` names what each candidate face is (`Partner`), where it is a sheet of the sweep: a face
+/// `ctx.own` names what each candidate face is (`Partner`), where it is a sheet of the sweep: a face
 /// posed at an end is never cut by its own group posed there (every point of it is on it), and a
 /// wall or a fan is not cut by its own carrier at its own instant, `u`'s row at `s` (the trivial
 /// meeting of a sheet with itself), only at another (its fold).
-#[allow(clippy::too_many_arguments)]
-pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f64,eps: f64,grid: usize,samples: usize,
-    skip: &(dyn Fn(usize,usize) -> bool + Sync),own: &(dyn Fn(usize,usize) -> Option<Partner> + Sync)) -> Vec<Cut> {
-    let (tool,tool_at) = (read.brep,&read.located);
-    let located: Vec<Located> = candidates.iter().map(|c| Located::new(c,tol)).collect();
-    let jobs: Vec<(usize,usize)> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f)))
+pub fn cuts(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usize,usize) -> bool + Sync)) -> Vec<Cut> {
+    let jobs: Vec<(usize,usize)> = ctx.candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f)))
         .filter(|&(k,f)| !skip(k,f)).collect();
     // (each face's cuts its own: read and traced apart, all at once)
     let per: Vec<(Vec<Cut>,[f64;3],[usize;2])> = crate::util::par::indices(jobs.len(),|j| {
         let (k,fi) = jobs[j];
-        let f = &candidates[k].faces()[fi];
+        let f = &ctx.candidates[k].faces()[fi];
         let mut out: Vec<Cut> = Vec::new();
         // (what the face's read cost: its burials, its traces, their laying)
         let mut took = [0f64;3];
         // (and how many points the traces gave, and how many their laying)
         let mut points = [0usize;2];
         let clock = crate::util::clock::Instant::now();
-        let [lo,hi] = located[k].parameter_box(fi);
+        let [lo,hi] = ctx.located[k].parameter_box(fi);
         let at = |i: f64,j: f64| -> Uv { [lo[0]+(hi[0]-lo[0])*i/grid as f64,lo[1]+(hi[1]-lo[1])*j/grid as f64] };
-        let depth = |uv: Uv| swept.deepest(f.surface.point(uv),samples).ok().flatten();
+        let depth = |uv: Uv| ctx.swept.deepest(f.surface.point(uv),samples).ok().flatten();
         let nodes: Vec<Vec<Option<Burial>>> = (0..=grid).map(|j| (0..=grid).map(|i| depth(at(i as f64,j as f64))).collect()).collect();
         let buried = |b: &Option<Burial>| b.is_some_and(|b| b.depth < -eps);
-        let size = {
-            let p = [at(0.,0.),at(grid as f64,0.),at(0.,grid as f64),at(grid as f64,grid as f64)].map(|uv| f.surface.point(uv));
-            distance(p[0],p[3]).max(distance(p[1],p[2])).max(tol)
-        };
-        let inside = {
-            let g = [(hi[0]-lo[0])*1e-3,(hi[1]-lo[1])*1e-3];
-            [[lo[0]-g[0],lo[1]-g[1]],[hi[0]+g[0],hi[1]+g[1]]]
-        };
+        let frame = ctx.frame((k,fi));
         for j in 0..=grid { for i in 0..=grid { for (di,dj) in [(1usize,0usize),(0,1)] {
             let (i2,j2) = (i+di,j+dj);
             if i2 > grid || j2 > grid { continue }
@@ -1189,68 +1273,7 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
                 if buried(&b) == from_l { l = m; if from_l { keep = b } } else { h = m; if !from_l { keep = b } }
             }
             let Some(b) = keep else { continue };
-            for (w,wz) in witnesses_of(&b,read,roll) {
-            let eqs = Eqs {tool,path:swept.path,a:&f.surface,w,roll};
-            // (landed by Newton held to the lattice edge: its cross product with the edge nought)
-            let (u0,u1) = (point(l),point(h));
-            let d = [u1[0]-u0[0],u1[1]-u0[1]];
-            let pin = |z: &[f64]| -> Vec<(f64,Vec<f64>)> {
-                let mut row = vec![0.;z.len()];
-                row[0] = d[1]; row[1] = -d[0];
-                vec![((z[0]-u0[0])*d[1]-(z[1]-u0[1])*d[0],row)]
-            };
-            let mid = point(0.5*(l+h));
-            let mut z0 = vec![mid[0],mid[1]];
-            z0.extend(wz);
-            let key = partner(w,read,roll);
-            let mine = own(k,fi);
-            if trivial(mine,w,&z0,read,roll) && matches!(key,Partner::Pose {..}) { continue }
-            // (else by its signed distance, held to the lattice edge: a meeting all but tangent)
-            let full = pull(&eqs,z0.clone(),tol,&pin);
-            let Some((z,x)) = full.or_else(|| pull_reduced(&eqs,&z0,tol,Some((u0,[d[1],-d[0]])))) else { continue };
-            if within(&eqs,&z,inside,tool_at).is_some() || trivial(mine,w,&z,read,roll) { continue }
-            // (on a cut already traced on this face, meeting the same sheet)
-            if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && on_cut(c,x,size)) { continue }
-            took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-            let (steps,closed,ends) = traced(&eqs,z,inside,read,mine,tol,size);
-            took[1] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-            if steps.len() < 2 { continue }
-            // (one cut a sheet met, the junction ending one and starting the next)
-            let mut piece: Vec<Step> = Vec::new();
-            let mut pieces: Vec<(Partner,Vec<Step>)> = Vec::new();
-            for st in steps {
-                let key = partner(st.w,read,roll);
-                if let Some(last) = piece.last() {
-                    if partner(last.w,read,roll) != key {
-                        pieces.push((partner(last.w,read,roll),std::mem::take(&mut piece)));
-                        // (a switch at once onto the same point's sheet shares its point)
-                    }
-                }
-                piece.push(st);
-            }
-            if let Some(last) = piece.last() { pieces.push((partner(last.w,read,roll),piece)) }
-            let whole = pieces.len() == 1;
-            let n = pieces.len();
-            for (i,(key,mut ps)) in pieces.into_iter().enumerate() {
-                // (a step on the last, as a junction's pair or a closure's, is one point)
-                ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
-                if ps.len() < 2 { continue }
-                // (a piece traced already from another seed: two traces running into one junction
-                // and on past it along the same cut)
-                let mid = ps[ps.len()/2].x;
-                if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && [ps[0].x,mid,ps[ps.len()-1].x].iter().all(|&x| on_cut(c,x,size))) { continue }
-                let e = [if i == 0 { ends[0] } else { End::Witness },if i+1 == n { ends[1] } else { End::Witness }];
-                points[0] += ps.len();
-                let (ps,curve) = laid(&eqs,ps,tol);
-                points[1] += ps.len();
-                took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-                out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
-                    instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),
-                    faced:ps.iter().map(|s| matches!(s.w,Witness::Face {..} | Witness::End {..}).then(|| [s.z[2],s.z[3]])).collect(),
-                    closed:closed && whole,ends:e,curve});
-            }
-            break
-            }
+            seeded(ctx,(k,fi),[point(l),point(h)],&b,frame,&mut out,&mut took,&mut points,&clock);
         } } }
         took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
         (out,took,points)
@@ -1263,3 +1286,48 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
     }
     per.into_iter().flat_map(|(out,..)| out).collect()
 }
+
+/// **The cuts parting cells read both ways** (`arranged::Parted`): for each face and two points of
+/// it, one buried by more than `eps` and one not, the segment between halved toward the change
+/// (`PARTING_HALVINGS` times) and a cut seeded there (`seeded`), the buried end's witness naming it. The
+/// lattice `cuts` reads at is coarse: a burial a lattice cell holds within it, by a corner, or
+/// shallower than its `eps`, is found here, where the arrangement read it (#880 N7).
+pub fn between(ctx: &Tracing,partings: &[((usize,usize),Uv,Uv)],eps: f64,samples: usize) -> Vec<Cut> {
+    let found: Vec<Vec<Cut>> = crate::util::par::indices(partings.len(),|j| {
+        let ((k,fi),a,b) = partings[j];
+        let f = &ctx.candidates[k].faces()[fi];
+        let depth = |uv: Uv| ctx.swept.deepest(f.surface.point(uv),samples).ok().flatten();
+        let buried = |b: &Option<Burial>| b.is_some_and(|b| b.depth < -eps);
+        let (na,nb) = (depth(a),depth(b));
+        let mut out = Vec::new();
+        let say = |why: &str| if crate::debug() {
+            eprintln!("cuts: the cell of {:?} read both ways at {a:?} ({:?}) and {b:?} ({:?}): {why}",(k,fi),na.map(|x| (x.depth,x.at)),nb.map(|x| (x.depth,x.at)))
+        };
+        if buried(&na) == buried(&nb) { say("its burial does not part them"); return out }
+        // (the point read on lies on the boundary, buried by nothing: one buried by less than `eps`
+        // was read on within the tolerance, a cell all but buried — read off, rightly)
+        let clear = |b: &Option<Burial>| b.is_none_or(|b| b.depth >= -CLEAR*eps);
+        if !clear(if buried(&na) { &nb } else { &na }) { say("the point read on is buried within the tolerance"); return out }
+        let point = |m: f64| -> Uv { [a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m] };
+        let (mut l,mut h) = (0f64,1f64);
+        let from_l = buried(&na);
+        let mut keep = if from_l { na } else { nb };
+        for _ in 0..PARTING_HALVINGS {
+            let m = 0.5*(l+h);
+            let x = depth(point(m));
+            if buried(&x) == from_l { l = m; if from_l { keep = x } } else { h = m; if !from_l { keep = x } }
+        }
+        let Some(burial) = keep else { return out };
+        let (mut took,mut points) = ([0f64;3],[0usize;2]);
+        let clock = crate::util::clock::Instant::now();
+        seeded(ctx,(k,fi),[point(l),point(h)],&burial,ctx.frame((k,fi)),&mut out,&mut took,&mut points,&clock);
+        say(&format!("parted at {:?} by {:?} at {} ({:.2e} deep): {} cuts",point(l),burial.nearest.feature,burial.at,burial.depth,out.len()));
+        out
+    });
+    found.into_iter().flatten().collect()
+}
+
+/// How much of `between`'s depth the point read on of two that part a cell may be buried by.
+const CLEAR: f64 = 1e-3;
+/// How many times a segment parting a cell is halved toward where its burial changes.
+const PARTING_HALVINGS: usize = 12;

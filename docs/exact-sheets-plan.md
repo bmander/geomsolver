@@ -131,6 +131,46 @@ the pieces' membership 629 core-seconds. Both are what N4 replaces: an edge of a
 another only on their given meeting, at the ends of the cuts that leave through it, and a piece is
 kept where a point of it is not buried.
 
+**N6–N7: each face arranged in its own parameters, sewn by identity, healed where a cell reads
+both ways** (`swept::arranged::sewn`, `strips::built`). Every meeting is one curve with an image
+on each face it lies on; each face's images are crossed in its own parameters, and the kept cells
+are sewn by the meetings' identity, never found again in space. What the tapered worm at 0.3 rad
+taught:
+
+- **Space cannot tell two meetings apart beside a wall's edge of regression.** A wall's map from
+  `(u, s)` folds there: a tenth of the roll is a hair in space. A cut of the end pose's face ran
+  within the arrangement's reach (`SNAP`, 1e4 tolerances) of the wall's rim along the posed face,
+  and was dropped as that rim; on the wall it was a line across the roll and the rim a line along
+  it. A cut's point is along a meeting given already, and two images crossing on one face make a
+  mark, only where they are one **in the parameters of every face both lie on**
+  (`arranged::one_in_parameters`, each parameter counted at the surface's longer stretch). The
+  wall was then parted at its fold and its buried side read off; the open or pinched pieces fell
+  from 119 to 75.
+- **A meeting all but tangent is traced on one signed distance.** Where Newton on the whole
+  witness will not settle (the depth grows as the square or the cube of the distance from the
+  meeting), the cut is pulled and stepped on `d(u, s) = m·(y − p)` over the sheet, the witness
+  solved inside for each point (`cuts::reduced`), its gradient exact.
+- **The lattice the cuts are seeded on is coarse; the cells are read finely.** A burial a lattice
+  cell holds inside it, or shallower than `CUT_DEPTH`, leaves a cell of the arrangement read on at
+  some of its points and off at others. Reading to heal, every cell is read at all its inner
+  points, and each that reads both ways hands back its pairs (`Sewn::Parted`). A cut is seeded
+  between the two (`cuts::between`, halved toward the change, then `seeded` as the lattice's), laid
+  as meetings (`strips::laid_in`), and the faces arranged again, at most `HEALS` times. At the
+  tapered worm's 0.3 rad ten cells part, and none of them is a missing cut: a sheet's point off its
+  carrier beside an edge (off, rightly, by `own`), a cell all but buried read on within the
+  tolerance band (the point read on must be buried by nothing, `CLEAR`), and a fan buried by the
+  end plane beside its chain at instants next to its own.
+- **The end planes have no wall.** `strips` reads no strip on a plane group, so a fan bounded by an
+  end plane has nothing to meet where the plane's contact (`n · v = −y/30` for the worm's end at
+  `x = 40`, fixed in the tool's frame) changes sign along the chain: the fan is buried beside its
+  chain on one side of that root and bounds on the other, and the band between is a cell no
+  meeting parts. A plane's wall (here the cylinder of radius 40 about the gear's axis, ruled by
+  the contact line) is a candidate like any group's, or the fan is given the root's curve and its
+  partner by construction: open.
+- **The depth reader misses a dip at an instant on its lattice.** On the same fan the buried band
+  reads clear on rows whose instant falls on `Swept::deepest`'s steps of the roll: the dip beside
+  the point's own instant, a step wide, is stepped over where both rates fall. Open.
+
 ## Why
 
 The tapered worm thread turned once in mesh (brep-bench `swept/tapered-thread-turned-once-in-mesh`)

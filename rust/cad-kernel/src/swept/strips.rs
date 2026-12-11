@@ -626,7 +626,7 @@ pub(crate) const CUT_DEPTH: f64 = 1e2;
 /// No pair is searched: a meeting not given here is not one.
 #[allow(clippy::too_many_arguments)]
 fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory,[a,b]: [f64;2],sheets: &[Sheet],
-    walls: &[(usize,[usize;2])],candidates: &[Brep],swept: &super::member::Swept,tol: f64) -> Result<Vec<Meeting>,Unbuilt> {
+    walls: &[(usize,[usize;2])],candidates: &[Brep],ctx: &super::cuts::Tracing,tol: f64) -> Result<Vec<Meeting>,Unbuilt> {
     use super::arranged::{Image,Use};
     let clock = crate::util::clock::Instant::now();
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
@@ -763,17 +763,28 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
     }
     if crate::timing() { eprintln!("strips: {} meetings by construction by {:?}",out.len(),clock.elapsed()) }
     // **the cuts**: each candidate face's, traced where its burial changes, its partner named by what
-    // carries it
-    let own = |k: usize,f: usize| -> Option<super::cuts::Partner> {
-        use super::cuts::Partner;
-        if k < 2 { return Some(Partner::Pose {end:k,face:f}) }
-        Some(match sheets[k-2].carries {
-            Carries::Wall {strip} => Partner::Wall {group:strips[strip].group},
-            Carries::Fan {chain} => Partner::Fan {chain},
-        })
-    };
-    let cut = super::cuts::cuts(read,swept,[a,b],candidates,tol,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false,&own);
+    // carries it (`ctx.own`)
+    let cut = super::cuts::cuts(ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
     if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
+    laid_in(read,strips,sheets,candidates,[a,b],tol,&cut,true,&mut out);
+    if crate::timing() { eprintln!("strips: {} meetings by {:?}",out.len(),clock.elapsed()) }
+    Ok(out)
+}
+
+/// **Cuts laid as meetings** (`meetings`), pushed to `out` after those given there: each on its
+/// own face at its traced parameters and on its partner at the witness's instant — a fan's or a
+/// wall's `(u, s)` with `s` that instant, a posed face's foot — and, `by_pair`, each pair's from
+/// the face of the two that traced more of it. A cut's points along a meeting given already (one
+/// with it in space and in the parameters of its face and its partner's) are dropped, the runs
+/// between kept, each with the point either side, which lands on it; and its points on the trivial
+/// branch of a sheet's meeting with what it is carried from, posed at an end (`on_rim`).
+#[allow(clippy::too_many_arguments)]
+fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[a,b]: [f64;2],tol: f64,cut: &[super::cuts::Cut],
+    by_pair: bool,out: &mut Vec<Meeting>) {
+    use super::arranged::{Image,Use};
+    let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
+    let sheet = |k: usize| (k+2,0usize);
+    let near = ON*tol;
     // (a cut's point on a sheet at an instant: its rim's foot there, where it lies on it)
     let on_sheet = |k: usize,s: f64,p: V| -> Option<(Uv,f64)> {
         let sh = &sheets[k];
@@ -824,7 +835,9 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
     }
     if crate::timing() && unpartnered > 0 { eprintln!("strips: {unpartnered} cuts with no candidate to meet") }
     // (the longest first, so a trace of one meeting again, shorter, is found along the first)
-    let mut chosen: Vec<(usize,Vec<Option<(Face2,Uv)>>)> = traced.into_values().flat_map(|[x,y]| if x.0 >= y.0 { x.1 } else { y.1 }).collect();
+    let mut chosen: Vec<(usize,Vec<Option<(Face2,Uv)>>)> = traced.into_values().flat_map(|[x,y]| {
+        if !by_pair { x.1.into_iter().chain(y.1).collect() } else if x.0 >= y.0 { x.1 } else { y.1 }
+    }).collect();
     let length = |c: &super::cuts::Cut| -> f64 { c.pts.windows(2).map(|w| distance(w[0],w[1])).sum() };
     chosen.sort_by(|x,y| length(&cut[y.0]).total_cmp(&length(&cut[x.0])).then(x.0.cmp(&y.0)));
     let mut dropped = 0usize;
@@ -886,8 +899,6 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
         }
     }
     if crate::timing() { eprintln!("strips: {} cuts' meetings, {dropped} points along a meeting given already",out.len()-given) }
-    if crate::timing() { eprintln!("strips: {} meetings by {:?}",out.len(),clock.elapsed()) }
-    Ok(out)
 }
 
 /// **Whether point `i` of cut `c` is on the trivial branch** of its sheet's meeting with what the
@@ -938,6 +949,8 @@ fn lies_at(m: &Meeting,p: V,reach: f64) -> Option<f64> {
     (distance(m.curve.point(t),p) <= reach).then_some(t)
 }
 
+/// The most times the faces are arranged again with the cuts that part cells read both ways.
+const HEALS: usize = 3;
 /// How many parts of the roll a sheet's rail is read at to arrange it, and a wall's rim across it.
 const RAIL_LOOKS: usize = 128;
 const RIM_LOOKS: usize = 64;
@@ -956,7 +969,17 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let found = candidates(tool,path,[a,b],tol)?;
     let solid = super::member::Solid::new(tool,bar,1.)?;
     let swept = super::member::Swept::new(&solid,path,[a,b]);
-    let meetings = meetings(&found.read,&found.strips,&found.curves,path,[a,b],&found.sheets,&found.walls,&found.candidates,&swept,tol)?;
+    // (what each candidate face is: a face posed at an end, or a sheet named by what carries it)
+    let partner = |k: usize,f: usize| -> Option<super::cuts::Partner> {
+        use super::cuts::Partner;
+        if k < 2 { return Some(Partner::Pose {end:k,face:f}) }
+        Some(match found.sheets[k-2].carries {
+            Carries::Wall {strip} => Partner::Wall {group:found.strips[strip].group},
+            Carries::Fan {chain} => Partner::Fan {chain},
+        })
+    };
+    let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
+    let mut meetings = meetings(&found.read,&found.strips,&found.curves,path,[a,b],&found.sheets,&found.walls,&found.candidates,&ctx,tol)?;
     // (a sheet's point is a candidate of the boundary only where it is the tool's at its own
     // instant: past where its run leaves the faces it is carried from — a wall's contact solved onto
     // a surface past its face's edge — it is no point of the sweep's, though it may touch another
@@ -973,7 +996,23 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
         super::trim::burial_side(&swept,p,n,tol)
     };
-    let out = super::arranged::sewn(&found.candidates,&meetings,&keep,tol).map_err(Unbuilt::Failed)?;
+    // **healed**: a cell read both ways is parted by a meeting not given — a burial the cuts' lattice
+    // held between its points — and a cut is traced between the two points that disagree, laid, and
+    // the faces arranged again; at the last, or where no cut is found, each such cell read off
+    let mut heals = 0;
+    let out = loop {
+        let heal = heals < HEALS;
+        match super::arranged::sewn(&found.candidates,&meetings,&keep,tol,heal).map_err(Unbuilt::Failed)? {
+            super::arranged::Sewn::Closed(out) => break out,
+            super::arranged::Sewn::Parted(parted) => {
+                let cut = super::cuts::between(&ctx,&parted,crate::tolerant::ON_CURVE*tol,CUT_STEPS);
+                let given = meetings.len();
+                laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,false,&mut meetings);
+                if crate::timing() { eprintln!("strips: heal {heals}: {} cells parted, {} cuts traced, {} meetings laid by {:?}",parted.len(),cut.len(),meetings.len()-given,clock.elapsed()) }
+                heals = if meetings.len() > given { heals+1 } else { HEALS };
+            }
+        }
+    };
     if crate::timing() { eprintln!("strips: sewn by {:?}",clock.elapsed()) }
     out.check(tol).map_err(Unbuilt::Failed)?;
     let (lo,hi) = out.bounds();

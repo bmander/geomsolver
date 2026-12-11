@@ -57,6 +57,9 @@ pub(crate) type Keep<'a> = dyn Fn(Face2,&Face,Uv,V) -> Option<Option<bool>>+Sync
 pub(crate) const SNAP: f64 = 1e4;
 /// The points of a cell it is read at, each held to the first's reading.
 const READS: usize = 3;
+/// The most pairs of its points, one read on the boundary and one off, a cell read both ways gives
+/// to heal it.
+const PARTINGS: usize = 3;
 /// The most times a span of a fitted pcurve is halved.
 const HALVINGS: usize = 10;
 
@@ -227,7 +230,7 @@ fn within(rings: &[Vec<Uv>],p: Uv,eps: f64) -> bool {
 
 /// **Points well inside the region `rings` bounds** (an outer polygon and its holes): along lines
 /// of constant `v` (or `u`, where it is the wider) across it, the middle of the widest stretch inside.
-fn inner_points(rings: &[Vec<Uv>]) -> Vec<Uv> {
+fn inner_points(rings: &[Vec<Uv>],all: bool) -> Vec<Uv> {
     let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
     for p in rings.iter().flatten() { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) } }
     let mut out = Vec::new();
@@ -249,7 +252,7 @@ fn inner_points(rings: &[Vec<Uv>]) -> Vec<Uv> {
             let m = 0.5*(w[0]+w[1]);
             out.push(if axis == 1 { [m,c] } else { [c,m] });
         }
-        if out.len() >= READS { break }
+        if !all && out.len() >= READS { break }
     }
     out
 }
@@ -355,11 +358,16 @@ impl Half {
 #[derive(Clone,Copy,Debug)]
 struct Piece { m: usize,t: [f64;2],v: [usize;2] }
 
+/// **What sewing gave** (`sewn`): the boundary closed, or — reading to heal — the cells read both
+/// ways, each a face and two points of it, one read on the boundary and one off: a meeting not
+/// given parts them (#880 N7).
+pub(crate) enum Sewn { Closed(Brep),Parted(Vec<(Face2,Uv,Uv)>) }
+
 /// **The boundary the kept cells of `candidates`' faces close** (see the module), `meetings` all
 /// the curves where they meet, each cell read by `keep`; refused, with where, at a cell read two
 /// ways (a meeting not given parts it), a piece bounding one kept face or three (the boundary open
 /// or pinched there), or two kept faces walking it the same way.
-pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64) -> Result<Brep,KernelError> {
+pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,heal: bool) -> Result<Sewn,KernelError> {
     let clock = crate::util::clock::Instant::now();
     let snap = SNAP*tol;
     let faces: Vec<Face2> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f))).collect();
@@ -566,7 +574,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     });
     // 6. each face's halves, cycles and cells, each cell read
     struct Arranged { halves: Vec<Half>,cell_of: Vec<Option<usize>>,cells: Vec<(Vec<usize>,Option<bool>)>,uses: Vec<(usize,usize)>,
-        out: BTreeMap<usize,Vec<usize>> }
+        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)> }
     let arranged: Vec<Result<Arranged,KernelError>> = crate::util::par::indices(faces.len(),|fi| {
         let f2 = faces[fi];
         let face = face_of(f2);
@@ -666,13 +674,16 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             }
             eprint!("{out}");
         };
+        let mut parted: Vec<(Uv,Uv)> = Vec::new();
         for (ci,cell) in cells.iter_mut().enumerate() {
             let polys: Vec<Vec<Uv>> = cell.0.iter().map(|&c| rings_c[c].clone()).collect();
-            let points = inner_points(&polys);
+            let points = inner_points(&polys,heal);
             let mut said: Option<(V,Option<bool>)> = None;
             let mut read = 0;
             let mut outside = false;
             let mut tried: Vec<(Uv,Option<Option<bool>>)> = Vec::new();
+            // (healing, every point read: those on the boundary and those off)
+            let (mut ons,mut offs): (Vec<Uv>,Vec<Uv>) = (Vec::new(),Vec::new());
             for &uv in &points {
                 if !inside(&rings[fi],uv) { outside = true; break }
                 let p = face.surface.point(uv);
@@ -680,17 +691,18 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 tried.push((uv,got));
                 let Some(here) = got else { continue };
                 read += 1;
-                if here.is_none() { said = Some((p,None)); break }
-                match said {
-                    None => said = Some((p,here)),
-                    Some((q,there)) if there != here => {
+                if here.is_some() { ons.push(uv) } else { offs.push(uv) }
+                match (said,here) {
+                    (_,None) => { said = Some((p,None)); if !heal { break } }
+                    (None,Some(_)) => said = Some((p,here)),
+                    (Some((q,Some(there))),Some(h)) if there != h => {
                         if crate::debug() { narrate(cell,ci,&format!("read {there:?} at {q:?} and {here:?} at {p:?}")) }
                         return Err(refused(format!("arranged: a cell of face {f2:?} ({}) is the boundary turned one way at {q:?} and the other at {p:?}: \
                             a meeting not given parts them",face.surface.kind()),p))
                     }
-                    Some(_) => {}
+                    _ => {}
                 }
-                if read >= READS { break }
+                if !heal && read >= READS { break }
             }
             if outside { cell.1 = None; continue }
             let Some((_,v)) = said else {
@@ -699,28 +711,24 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 return Err(refused(format!("arranged: a cell {ci} of face {f2:?} ({}) is read nowhere",face.surface.kind()),at))
             };
             cell.1 = v;
-            if crate::debug() {
-                // (each cell read across a lattice of its points: a cell read both ways is parted by a
-                // meeting not given)
-                let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
-                for q in polys.iter().flatten() { for k in 0..2 { lo[k] = lo[k].min(q[k]); hi[k] = hi[k].max(q[k]) } }
-                let n = 8;
-                let (mut on,mut off): (Vec<V>,Vec<V>) = (Vec::new(),Vec::new());
-                for i in 1..n { for j in 1..n {
-                    let uv = [lo[0]+(hi[0]-lo[0])*i as f64/n as f64,lo[1]+(hi[1]-lo[1])*j as f64/n as f64];
-                    if !inside(&polys,uv) || !inside(&rings[fi],uv) { continue }
-                    let p = face.surface.point(uv);
-                    match keep(f2,face,uv,p) { Some(Some(_)) => on.push(p),Some(None) => off.push(p),None => {} }
-                }}
-                if !on.is_empty() && !off.is_empty() {
-                    eprintln!("arranged: mixed cell {ci} of {f2:?} ({}), read {v:?}: {} on, {} off; on at {:?}, off at {:?}",face.surface.kind(),on.len(),off.len(),on[0],off[0]);
+            // (a cell read both ways: each point off with the point on nearest it, a few)
+            if heal && !ons.is_empty() {
+                for &off in offs.iter().take(PARTINGS) {
+                    let on = ons.iter().copied().min_by(|x,y| (x[0]-off[0]).hypot(x[1]-off[1]).total_cmp(&(y[0]-off[0]).hypot(y[1]-off[1]))).unwrap();
+                    parted.push((on,off));
                 }
+                if crate::debug() { eprintln!("arranged: cell {ci} of {f2:?} ({}) read on at {} and off at {} of its points",face.surface.kind(),ons.len(),offs.len()) }
             }
         }
         let cell_of: Vec<Option<usize>> = (0..halves.len()).map(|h| cell_of_cycle[cycle_of[h]]).collect();
-        Ok(Arranged {halves,cell_of,cells,uses,out})
+        Ok(Arranged {halves,cell_of,cells,uses,out,parted})
     });
     let arranged: Vec<Arranged> = arranged.into_iter().collect::<Result<_,_>>()?;
+    let parted: Vec<(Face2,Uv,Uv)> = arranged.iter().enumerate().flat_map(|(fi,a)| { let f = faces[fi]; a.parted.iter().map(move |&(x,y)| (f,x,y)) }).collect();
+    if !parted.is_empty() {
+        if crate::timing() { eprintln!("arranged: {} cells read both ways by {:?}",parted.len(),clock.elapsed()) }
+        return Ok(Sewn::Parted(parted))
+    }
     if crate::timing() { eprintln!("arranged: cells read by {:?}: {} cells, {} kept",clock.elapsed(),arranged.iter().map(|a| a.cells.len()).sum::<usize>(),
         arranged.iter().map(|a| a.cells.iter().filter(|c| c.1.is_some()).count()).sum::<usize>()) }
     // 7. which pieces bound: on each face, a piece with one side kept (or both, turned the same way,
@@ -909,5 +917,5 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     }
     if crate::timing() { eprintln!("arranged: {} faces, {} edges sewn by {:?}, {built} pcurves fitted",ed.faces().len(),edge.len(),clock.elapsed()) }
     ed.check_topology()?;
-    Ok(crate::query::certify_shells(ed.finish()))
+    Ok(Sewn::Closed(crate::query::certify_shells(ed.finish())))
 }

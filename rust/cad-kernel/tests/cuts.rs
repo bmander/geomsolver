@@ -1,7 +1,7 @@
 //! **A sheet's cuts, traced in the sweep's coordinates** (`swept::cuts::cuts`): where a candidate
 //! sheet's burial changes, landed on and followed by its witness's closed-form equations — a face
 //! swept at an instant, an edge swept, a face posed at an end (docs/exact-sheets-plan.md, N2–N3).
-use cad_kernel::swept::cuts::{Partner,cuts};
+use cad_kernel::swept::cuts::{Partner,Tracing,cuts};
 use cad_kernel::swept::member::{Solid,Swept};
 use cad_kernel::swept::smooth::Smooth;
 use cad_kernel::trajectory::{Screw,Trajectory};
@@ -21,7 +21,10 @@ fn a_ball_slid_past_a_floor_cuts_it_round_a_stadium() {
     let swept = Swept::new(&solid,&path,roll);
     let read = Smooth::read(&tool,tol).unwrap();
     let block = cad_kernel::build::block([-2.,-2.,0.3],[6.,2.,2.]).unwrap();
-    let cut = cuts(&read,&swept,roll,std::slice::from_ref(&block),tol,1e-5,8,256,&|_,_| false,&|_,_| None);
+    let blocks = [block];
+    let block = &blocks[0];
+    let ctx = Tracing::new(&read,&swept,roll,&blocks,tol,&|_,_| None);
+    let cut = cuts(&ctx,1e-5,8,256,&|_,_| false);
     let rho = (1.-0.09f64).sqrt();
     let (mut wall,mut start,mut end) = (0.,0.,0.);
     for c in &cut {
