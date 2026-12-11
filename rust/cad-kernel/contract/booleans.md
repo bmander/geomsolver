@@ -638,7 +638,14 @@ extrapolated to that length, once read a way 80 radians off, #791) — so two ar
 by their curvature, where an arc of five times another's radius and length read alike to rounding (a
 drum at its end pose and the cylinders its generators turn into, in a plane square to the turn); and
 a fitted round's own small lean off tangent, read at the scale the face is drawn at, does not rule
-(`brep::a_face_rounded_from_both_edges_short_of_its_middle_keeps_a_sliver`).
+(`brep::a_face_rounded_from_both_edges_short_of_its_middle_keeps_a_sliver`). A fitted half's first
+reading is held tied the wider by what a tolerance's lean turns it at the length it was read at
+(`4 tol` over the chord a ten-thousandth along, the two readings' leans added), off a fold: a cut
+1.3e-3 long reaching the tapered thread's start-pose corner tangent to the face's side, read 1.3e-7
+along, stood a hair past `TANGENT_TIE` on the wrong side of the side read 1e-3 along, and both
+took one way on (#880). An exact curve's way is its own however near the node it is read (a
+blend's parameter lines 1.6e-4 long, read 1.6e-8 along, would lean 24 radians), and a pole's is
+read in the parameters.
 
 ## Where a closed form's traced pieces end on one another, each end is laid as a point on both
 

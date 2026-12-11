@@ -4331,6 +4331,25 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
     let first = |p: Uv| if f.surface.area_factor(p) < super::geom::NEAR_FOLD { 0.02 } else { FIRST };
     let leave: Vec<f64> = halves.iter().map(|h| dir_at(h,true,first(h.from))).collect();
     let arrive_back: Vec<f64> = halves.iter().map(|h| dir_at(h,false,first(h.to))).collect();
+    // how far each of those first readings may be off: what a tolerance's lean turns a way by at the
+    // length it was read at (a ten-thousandth of a short fitted half is far nearer its node than a
+    // long one's: #880, the tapered thread's start pose had a cut 1.3e-3 long reach its corner
+    // tangent to the face's own side, read 1.3e-7 along — where its fit's lean ruled — and 1e-3
+    // along the side, the two a hair over `TANGENT_TIE` apart on the wrong side of each other, and
+    // the walk took one way on from both)
+    let lean = |h: &Half,at_start: bool,s: f64| -> f64 {
+        let e = &out[h.edge as usize];
+        // (a fitted curve's alone: an exact one's way is its own however near the node it is read —
+        // a blend's parameter lines 1.6e-4 long, read 1.6e-8 along, leaned 24 radians and tied at
+        // right angles — and beside a fold a way is read a fiftieth along, past where the
+        // parameters stand at the square root of the way in space)
+        let node = if at_start { h.from } else { h.to };
+        if !matches!(e.curve,EdgeCurve::Curve(Curve::BSpline(_))) || f.surface.area_factor(node) < super::geom::NEAR_FOLD { return 0. }
+        let (a,b) = if at_start { (0.,s) } else { (1.,1.-s) };
+        tol.pad()/distance(e.point(param(h,out,a),pool),e.point(param(h,out,b),pool)).max(part::NOUGHT)
+    };
+    let lean_leave: Vec<f64> = halves.iter().map(|h| lean(h,true,first(h.from))).collect();
+    let lean_back: Vec<f64> = halves.iter().map(|h| lean(h,false,first(h.to))).collect();
     // where two halves leave a node within rounding of one way (two curves tangent there), read
     // apart by how they turn: the chord's way at a step `δ` along a half is `θ₀ + κ δ/2`, so read at
     // `δ` and `2δ` of its own length it gives `κ`, and the two compared at one length (the shorter
@@ -4426,13 +4445,14 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
                 let candidates: Vec<usize> = outgoing[node].iter().copied().filter(|&g| !(twin(g) && outgoing[node].len() > 1)).collect();
                 // where two of the ways here (the way back and those leaving) agree within rounding — two
                 // curves tangent at the node — all are read at one length along each, by their curvature
-                let near = |x: f64,y: f64| { let d = (x-y).rem_euclid(TAU); d <= TANGENT_TIE || TAU-d <= TANGENT_TIE };
+                // (within the tie, or within what the two readings' leans may turn them by)
+                let near = |x: f64,y: f64,lean: f64| { let d = (x-y).rem_euclid(TAU); let tie = TANGENT_TIE+lean; d <= tie || TAU-d <= tie };
                 // (the halves tied, the way back's among them where it is: the length they are read at is a
                 // ten-thousandth of the shortest of them, the scale they are drawn at — not of a short
                 // half beside them, where a fitted curve's own small lean off tangent would rule)
-                let back_tied = candidates.iter().any(|&g| near(leave[g],arrive_back[h]));
-                let tied: Vec<usize> = candidates.iter().copied().filter(|&g| near(leave[g],arrive_back[h])
-                    || candidates.iter().any(|&g2| g2 != g && near(leave[g],leave[g2]))).collect();
+                let back_tied = candidates.iter().any(|&g| near(leave[g],arrive_back[h],lean_leave[g]+lean_back[h]));
+                let tied: Vec<usize> = candidates.iter().copied().filter(|&g| near(leave[g],arrive_back[h],lean_leave[g]+lean_back[h])
+                    || candidates.iter().any(|&g2| g2 != g && near(leave[g],leave[g2],lean_leave[g]+lean_leave[g2]))).collect();
                 let tangent = !tied.is_empty();
                 // (read again at ten times the length while two still agree within what a tolerance's lean
                 // turns a way by at that length, to a quarter of the shortest: a curve leaving the node like a
