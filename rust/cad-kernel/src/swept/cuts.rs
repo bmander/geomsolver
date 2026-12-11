@@ -20,7 +20,7 @@
 use crate::geom::{Surface,Uv,V};
 use crate::query::{Feature,Located,Place};
 use crate::topo::{Brep,EdgeCurve};
-use crate::trajectory::{Pose,Trajectory};
+use crate::trajectory::{Motion,Pose,Trajectory};
 use crate::util::space::{add,distance,dot,norm,scale,sub};
 use super::member::{Burial,Swept};
 use super::smooth::Smooth;
@@ -43,6 +43,8 @@ pub enum Partner { Wall { group: usize },Fan { chain: usize },Pose { end: usize,
 /// another is two, sharing the point it passes at.
 #[derive(Clone,Debug)]
 pub struct Cut { pub sheet: (usize,usize),pub partner: Partner,pub pts: Vec<V>,pub uv: Vec<Uv>,pub instants: Vec<f64>,
+    /// The witness's face's own parameters at each point, where it is a face (swept or posed).
+    pub faced: Vec<Option<Uv>>,
     pub closed: bool,
     /// **The cut laid as a curve** (`laid`): the cubic through its points with the meeting's own
     /// tangents there, its parameter their chord length, each span halved until its middle stands
@@ -68,6 +70,10 @@ struct Eqs<'a> { tool: &'a Brep,path: &'a Trajectory,a: &'a Surface,w: Witness,r
 /// fractions of the roll and of the face's span: central differences' truncation and rounding
 /// alike at about the cube root of the rounding.
 const STEP: f64 = 1e-6;
+/// The step by differences of the motion's own rate its second rate is read at, as a fraction of
+/// the roll: a difference of exact rates, its rounding the rate's over the step, its truncation the
+/// third rate's over the step squared, both near a part in 10⁹.
+const RATE_STEP: f64 = 1e-4;
 /// The least a step's motion in space per unit of the unknowns is taken as, of the most seen on
 /// the trace: where the cut's point turns back on the sheet (a cusp) the step in the unknowns is
 /// kept to that.
@@ -85,6 +91,8 @@ const MOST_POINTS: usize = 4000;
 impl Eqs<'_> {
     fn unknowns(&self) -> usize { match self.w { Witness::Face {..} => 5,Witness::Edge {..} => 4,Witness::End {..} => 4 } }
     fn pose(&self,s: f64) -> Option<Pose> { self.path.pose(s).ok().map(|p| p.inverse()) }
+    /// The pose into the tool's frame at `s` with its rate, the motion's own.
+    fn motion(&self,s: f64) -> Option<Motion> { self.path.at(s).ok().map(|m| m.inverse()) }
     /// The residuals and their Jacobian at `z` (rows by unknowns), and the sheet's point there.
     fn read(&self,z: &[f64]) -> Option<(Vec<f64>,Vec<Vec<f64>>,V)> {
         let (x,xu,xs) = self.a.d1([z[0],z[1]]);
@@ -101,21 +109,22 @@ impl Eqs<'_> {
                 let (yu,ys) = (m.vector(xu),m.vector(xs));
                 for k in 0..3 { j[k][0] = -yu[k]; j[k][1] = -ys[k]; j[k][2] = pa[k]; j[k][3] = pb[k] }
                 if let Witness::Face {..} = self.w {
-                    let h = STEP*span;
-                    let (mp,mm) = (self.pose(sigma+h)?,self.pose(sigma-h)?);
-                    let rate = |v: V,point: bool| -> V {
-                        let (a,b) = if point { (mp.point(v),mm.point(v)) } else { (mp.vector(v),mm.vector(v)) };
-                        scale(sub(a,b),0.5/h)
-                    };
-                    let dy = rate(x,true);
+                    // (the point's rate and its parameters' rates read off the motion's own, its
+                    // second rate by differences of the first over a wider step: the contact's row
+                    // read to the rounding, where the sheet all but touches the wall its Jacobian
+                    // stands within a hair of singular and a coarser row turns its tangent)
+                    let mo = self.motion(sigma)?;
+                    let still = mo.velocity([0.;3]);
+                    let rate = |v: V| sub(mo.velocity(v),still);
+                    let dy = mo.velocity(x);
                     for k in 0..3 { j[k][4] = -dy[k] }
                     // the contact: the face's normal square to the point's rate, and its rates
                     let n = |uv: Uv| f.surface.normal(uv);
                     let n0 = n([z[2],z[3]])?;
                     r.push(dot(n0,dy));
                     let mut row = vec![0.;5];
-                    row[0] = dot(n0,rate(xu,false));
-                    row[1] = dot(n0,rate(xs,false));
+                    row[0] = dot(n0,rate(xu));
+                    row[1] = dot(n0,rate(xs));
                     for (k,c) in [(2usize,0usize),(3,1)] {
                         let d = STEP*(1.+z[k].abs());
                         let mut up = [z[2],z[3]];
@@ -123,10 +132,9 @@ impl Eqs<'_> {
                         up[c] += d; dn[c] -= d;
                         row[k] = dot(sub(n(up)?,n(dn)?),dy)*0.5/d;
                     }
-                    let (dp,dm) = (self.pose(sigma+2.*h)?,self.pose(sigma-2.*h)?);
-                    // (the second rate of `Y`, by differences over twice the step)
-                    let dd = scale(add(sub(dp.point(x),scale(y,2.)),dm.point(x)),1./(4.*h*h));
-                    row[4] = dot(n0,dd);
+                    let h = RATE_STEP*span;
+                    let (vp,vm) = (self.motion(sigma+h)?.velocity(x),self.motion(sigma-h)?.velocity(x));
+                    row[4] = dot(n0,scale(sub(vp,vm),0.5/h));
                     j.push(row);
                 }
                 Some((r,j,x))
@@ -134,11 +142,9 @@ impl Eqs<'_> {
             Witness::Edge {edge} => {
                 let EdgeCurve::Curve(c) = &self.tool.edges()[edge].curve else { return None };
                 let (p,pt,_) = c.d2(z[2]);
-                let m = self.pose(z[3])?;
+                let m = self.motion(z[3])?;
                 let y = m.point(x);
-                let h = STEP*span;
-                let (mp,mm) = (self.pose(z[3]+h)?,self.pose(z[3]-h)?);
-                let dy = scale(sub(mp.point(x),mm.point(x)),0.5/h);
+                let dy = m.velocity(x);
                 let (yu,ys) = (m.vector(xu),m.vector(xs));
                 let r = sub(p,y).to_vec();
                 let j = (0..3).map(|k| vec![-yu[k],-ys[k],pt[k],-dy[k]]).collect();
@@ -403,7 +409,7 @@ fn next(eqs: &Eqs,z: &[f64],why: End,read: &Smooth) -> Vec<(Witness,Vec<f64>,boo
 
 /// How near its own instant, as a part of the roll, a sheet's meeting with its own carrier is the
 /// trivial one (each point of the sheet on it there).
-const TRIVIAL: f64 = 1e-3;
+pub(crate) const TRIVIAL: f64 = 1e-3;
 
 /// The most witnesses one way along a cut passes onto.
 const MOST_SWITCHES: usize = 16;
@@ -481,6 +487,36 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
             let land = |steps: &mut Vec<Step>,z: &[f64]| if let Some(rim) = carried_end(own,eqs.w,z,read,eqs.roll) {
                 if let Some((zl,xl)) = landed(&eqs,z,rim,tol) { steps.push(Step {w:eqs.w,z:zl,x:xl}) }
             };
+            if stepped.is_none() && crate::debug() {
+                let mut hh = longest/8.;
+                let sing = |z: &[f64]| -> f64 {
+                    let Some((_,j,_)) = eqs.read(z) else { return f64::NAN };
+                    let n = j[0].len();
+                    let raw: f64 = (0..n).map(|i| {
+                        let minor: Vec<Vec<f64>> = j.iter().map(|row| row.iter().enumerate().filter(|&(k,_)| k != i).map(|(_,&v)| v).collect()).collect();
+                        det(minor).powi(2)
+                    }).sum::<f64>().sqrt();
+                    raw/j.iter().map(|r| r.iter().map(|v| v*v).sum::<f64>().sqrt()).product::<f64>()
+                };
+                let rows = eqs.read(&z).map(|x| x.1);
+                let mut lines = format!("cuts: no step on {:?} from {z:?}, tangent {t:?}, along {along:e}, conditioning {:e}, rows {rows:?}\n",eqs.w,sing(&z));
+                while hh >= shortest {
+                    let guess: Vec<f64> = z.iter().zip(&t).map(|(a,b)| a+b*hh/along).collect();
+                    let square = |zz: &[f64]| vec![(zz.iter().zip(&guess).zip(&t).map(|((a,g),d)| (a-g)*d).sum::<f64>(),t.to_vec())];
+                    let got = pull(&eqs,guess.clone(),tol,&square);
+                    let r0 = eqs.read(&guess).map(|x| x.0);
+                    match got {
+                        None => lines += &format!("cuts:   h {hh:e}: no pull (residual at guess {r0:?})\n"),
+                        Some((zn,xn)) => {
+                            let turn = eqs.read(&zn).and_then(|(_,jn,_)| tangent(&jn)).map_or(0.,|tn| dot_n(&tn,&t).abs());
+                            let on = zn.iter().zip(&z).zip(&t).map(|((a,b),d)| (a-b)*d).sum::<f64>();
+                            lines += &format!("cuts:   h {hh:e}: turn {turn:.6} on {on:e} moved {:e} conditioning {:e}\n",distance(xn,last_x),sing(&zn));
+                        }
+                    }
+                    hh *= 0.25;
+                }
+                eprint!("{lines}");
+            }
             let Some((zn,xn)) = stepped else {
                 // (a meeting with itself runs into the sheet's fold, where a step finds no way on)
                 let near = trivial(own,eqs.w,&z,read,eqs.roll);
@@ -498,6 +534,12 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
             if trivial(own,eqs.w,&zn,read,eqs.roll) { land(&mut steps,&zn); ends[side] = End::Fold; break }
             heading = Some(ahead);
             if let Some(why) = within(&eqs,&zn,inside,tool) {
+                // (a cut leaving the sheet's parameters is landed on their bound, held there: the
+                // bound stands past the sheet's edges, so the cut crosses them, and no gap a step
+                // long is left between its last point and the edge it runs to)
+                if why == End::Sheet {
+                    if let Some(at) = bound_landed(&eqs,&z,&zn,inside,tol) { steps.push(at) }
+                }
                 if why == End::Sheet || switches >= MOST_SWITCHES { ends[side] = why; break }
                 // (onto the next witness: at once where it is the same sheet, else at the junction)
                 let mut passed = false;
@@ -576,6 +618,30 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
     (steps,closed,ends)
 }
 
+/// **A cut's step across the sheet's parameters' bound landed on it** (`traced`): the
+/// unknown that crossed first along the step from `z` to `zn` held at the bound it crossed, the
+/// rest pulled from the step's point there. None where that point does not settle within the
+/// witness's own bounds.
+fn bound_landed(eqs: &Eqs,z: &[f64],zn: &[f64],inside: [Uv;2],tol: f64) -> Option<Step> {
+    let [lo,hi] = inside;
+    // (the first of the two crossed along the step, and where)
+    let (k,bound,f) = (0..2).filter_map(|k| {
+        let bound = if zn[k] < lo[k] { lo[k] } else if zn[k] > hi[k] { hi[k] } else { return None };
+        let d = zn[k]-z[k];
+        (d != 0.).then(|| (k,bound,((bound-z[k])/d).clamp(0.,1.)))
+    }).min_by(|a,b| a.2.total_cmp(&b.2))?;
+    let start: Vec<f64> = z.iter().zip(zn).map(|(a,b)| a+(b-a)*f).collect();
+    let held = |zz: &[f64]| { let mut row = vec![0.;zz.len()]; row[k] = 1.; vec![(zz[k]-bound,row)] };
+    let (zl,xl) = pull(eqs,start,tol,&held)?;
+    // (still on the witness, the roll and the other parameter)
+    let other = 1-k;
+    if zl[other] < lo[other] || zl[other] > hi[other] { return None }
+    let r0 = eqs.roll[0].min(eqs.roll[1]);
+    let r1 = eqs.roll[0].max(eqs.roll[1]);
+    if let Some(i) = instant_at(eqs.w) { if zl[i] < r0 || zl[i] > r1 { return None } }
+    Some(Step {w:eqs.w,z:zl,x:xl})
+}
+
 /// The sheet of the sweep a witness's cut meets.
 fn partner(w: Witness,read: &Smooth,roll: [f64;2]) -> Partner {
     match w {
@@ -650,11 +716,10 @@ fn carried(own: Option<Partner>,w: Witness,read: &Smooth,roll: [f64;2]) -> Optio
 /// wall's rail and rim reach by construction. None where the pull does not settle.
 fn landed(eqs: &Eqs,z: &[f64],(end,i,sheet): (f64,usize,bool),tol: f64) -> Option<(Vec<f64>,V)> {
     let span = (eqs.roll[1]-eqs.roll[0]).abs();
-    let h = STEP*span;
-    let (m,mp,mm) = (eqs.pose(end)?,eqs.pose(end+h)?,eqs.pose(end-h)?);
+    let m = eqs.motion(end)?;
     let square = |z: &[f64]| -> Option<f64> {
         let (x,xu,xs) = eqs.a.d1([z[0],z[1]]);
-        let rate = scale(sub(mp.point(x),mm.point(x)),0.5/h);
+        let rate = m.velocity(x);
         let n = if sheet { crate::util::space::normalised(m.vector(crate::util::space::cross(xu,xs)))? } else {
             let Witness::End {face,..} = eqs.w else { return None };
             eqs.tool.faces()[face].surface.normal([z[2],z[3]])?
@@ -1005,7 +1070,9 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
                 points[1] += ps.len();
                 took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
                 out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
-                    instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),closed:closed && whole,ends:e,curve});
+                    instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),
+                    faced:ps.iter().map(|s| matches!(s.w,Witness::Face {..} | Witness::End {..}).then(|| [s.z[2],s.z[3]])).collect(),
+                    closed:closed && whole,ends:e,curve});
             }
             break
             }

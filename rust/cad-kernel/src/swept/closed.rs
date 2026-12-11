@@ -1434,19 +1434,14 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
 /// and the tool at either end, trimmed by membership and judged, and cut from `blank` where there is
 /// one. None where the tool is no tool of strips.
 fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
-    let clock = crate::util::clock::Instant::now();
-    let (candidates,given) = match super::strips::candidates(tool,path,roll,bar,tol) {
+    // (its faces arranged in their own parameters and sewn by their meetings, #880 N6)
+    let swept = match super::strips::built(tool,path,roll,bar,tol) {
         Err(Unbuilt::Failed(e)) if e.msg.starts_with(super::strips::NOT_STRIPS) => {
             if crate::debug() { eprintln!("swept: the strip road: {}",e.msg) }
             return Ok(None)
         }
-        found => found?,
+        built => built?,
     };
-    if crate::timing() { eprintln!("the strip road: {} candidates found in {:?}",candidates.len(),clock.elapsed()) }
-    // (its pieces kept by burial: the candidates' cuts are given, #880 N4)
-    let trim = super::trim::Trim {by_burial:true,..road_trim(tool,tol)};
-    let swept = trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,trim,"")?.0;
-    if crate::timing() { eprintln!("the strip road: trimmed by {:?}",clock.elapsed()) }
     cut_blank(swept,blank,tol).map(Some)
 }
 

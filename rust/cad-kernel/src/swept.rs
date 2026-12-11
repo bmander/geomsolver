@@ -46,3 +46,4 @@ pub(crate) mod pieces;
 pub mod upright;
 pub mod door;
 pub mod strips;
+mod arranged;

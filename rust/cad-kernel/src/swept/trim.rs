@@ -837,18 +837,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // millimetre on. Membership a hair either side of a wall's piece read the sweep over the
     // whole roll near where the wall slides along itself: up to 62 s a piece, 420 core-seconds of
     // the tapered thread's whole turn its kept pieces'. `None` where it is not read.
-    let by_burial = |f: &crate::topo::Face,p: V| -> Option<Option<bool>> {
-        let n = outward(f,p)?;
-        let depth = super::strips::CUT_DEPTH*tol;
-        let Some(b) = swept.deepest(p,super::strips::CUT_STEPS).ok()? else { return Some(None) };
-        if b.depth.abs() > ON_CURVE*tol { return Some(None) }
-        let back = path.pose(b.at).ok()?.inverse();
-        let (q,m) = (back.point(p),back.vector(n));
-        let reach = b.depth.abs()+2.*depth;
-        let at = |w: f64| swept.tool.nearest(add(q,scale(m,w*depth)),reach).map(|x| x.signed);
-        let (ahead,behind) = (at(1.)?,at(-1.)?);
-        (ahead != behind).then_some(Some(ahead < behind))
-    };
+    let by_burial = |f: &crate::topo::Face,p: V| -> Option<Option<bool>> { burial_side(&swept,p,outward(f,p)?,tol) };
     let sided = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,KernelError> {
         read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         let mut first = None;
@@ -1064,6 +1053,25 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     super::closed::judge_within(&out,&swept,domain,None,within,trim.plug,&[],tol)?;
     if crate::timing() { eprintln!("trim: judged in {:?}",clock.elapsed()) }
     Ok((out,report))
+}
+
+/// **A point's side read by its burial** (#880 N4): off the boundary (`Some(None)`) where the tool
+/// comes no nearer it than `ON_CURVE` tolerances over the roll — an instant holding it inside the
+/// tool by more (read over `strips::CUT_STEPS` steps of the roll), or none reaching it; else the
+/// boundary, turned against `n` (`Some(Some(true))`) where the tool, at the instant holding it
+/// nearest, is ahead of it along `n` — the tool's own exact distance read `CUT_DEPTH` tolerances
+/// either way along `n` carried into the tool's frame, the nearer side the tool's. `None` where it
+/// is not read.
+pub(crate) fn burial_side(swept: &Swept,p: V,n: V,tol: f64) -> Option<Option<bool>> {
+    let depth = super::strips::CUT_DEPTH*tol;
+    let Some(b) = swept.deepest(p,super::strips::CUT_STEPS).ok()? else { return Some(None) };
+    if b.depth.abs() > ON_CURVE*tol { return Some(None) }
+    let back = swept.path.pose(b.at).ok()?.inverse();
+    let (q,m) = (back.point(p),back.vector(n));
+    let reach = b.depth.abs()+2.*depth;
+    let at = |w: f64| swept.tool.nearest(add(q,scale(m,w*depth)),reach).map(|x| x.signed);
+    let (ahead,behind) = (at(1.)?,at(-1.)?);
+    (ahead != behind).then_some(Some(ahead < behind))
 }
 
 /// How many of a piece of the reach's points a plug's trim reads it at (`Trim::plug`): the first,
