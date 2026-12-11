@@ -2095,13 +2095,52 @@ fn circle_round_screwed(f: &super::geom::Frame,big: f64,b: &std::sync::Arc<super
 /// **Where the sheet a circle screws into meets the cylinder of radius `big` about the screw's
 /// axis**: the `u` of each helix `ssi::screwed_circle_round` reads there (a touch read once, placed
 /// where the circle's distance from the axis turns), what a circle about the axis
-/// (`circle_round_screwed`) and a line along it (`line_along_screw`) are crossed by. `NoForm` for a
-/// sheet no circle screws into.
+/// (`circle_round_screwed`) and a line along it (`line_along_screw`) are crossed by; or the sheet a
+/// line screws into (`screwed_line_helices`). `NoForm` for any other sheet.
 fn screw_helices(b: &std::sync::Arc<super::blend::Blend>,big: f64,tol: Tol) -> Result<Vec<f64>,Uncertified> {
+    if let Some(line) = b.screwed_line() { return screwed_line_helices(&line,big,tol) }
     let super::geom::Carry::Screw {center,axis,..} = b.carry else { return Err(Uncertified::NoForm) };
     let k = crate::util::space::normalised(axis).ok_or(Uncertified::NoForm)?;
     let helices = super::ssi::screwed_circle_round(b,&super::geom::Frame::about(center,k),big,tol).ok_or(Uncertified::NoForm)?;
     Ok(helices.into_iter().filter_map(|c| c.defined::<crate::blend::Iso>().map(|i| i.u)).collect())
+}
+
+/// **Where the sheet a line screws into meets the cylinder of radius `big` about the screw's axis**
+/// (`screw_helices`), in closed form: the screw keeps each point's distance from its axis, and the
+/// line's point at `u` stands `|w₀ + u w₁|` from it (`w₀`, `w₁` its start and run square to the
+/// axis), so the helices are at the roots of `|w₀ + u w₁|² = R²` — two, or one where the line
+/// passes the cylinder within `tol` (the sheet touching it along that helix), or none. A line along
+/// the axis stands at one distance all its length: none where that is off `R` by more than `tol`
+/// at both its ends, the sheet clear of the cylinder (a thread's crest or root against the bore
+/// its seam line runs down, searched over the thread's seven turns half a second apiece); and the
+/// cylinder itself otherwise, which is the general reading's. Only a helix clear inside the patch
+/// or clear outside it is read here; one at its edge is the general reading's too (`NoForm`).
+fn screwed_line_helices(line: &super::blend::ScrewedLine,big: f64,tol: Tol) -> Result<Vec<f64>,Uncertified> {
+    use crate::util::space::{add,sub};
+    let k = line.axis;
+    let perp = |x: V| sub(x,scale(k,dot(x,k)));
+    let (w0,w1) = (perp(sub(line.p0,line.centre)),perp(line.run));
+    let (qa,run) = (dot(w1,w1),norm(line.run));
+    if !(run > 0.) { return Err(Uncertified::NoForm) }
+    let near = tol.length();
+    if qa <= part::PARALLEL_SQUARED*run*run {
+        let [x,y] = [norm(w0)-big,norm(add(w0,w1))-big];
+        return if x.abs() > near && y.abs() > near && (x > 0.) == (y > 0.) { Ok(Vec::new()) } else { Err(Uncertified::NoForm) }
+    }
+    // the line's point nearest the axis, and how far it passes it
+    let u = -dot(w0,w1)/qa;
+    let foot = norm(add(w0,scale(w1,u)));
+    let found = if (foot-big).abs() <= near { vec![u] }
+        else if foot > big { Vec::new() }
+        else { let h = ((big-foot)*(big+foot)).sqrt()/qa.sqrt(); vec![u-h,u+h] };
+    let slack = SLACK_LEAST+tol.near()/run;
+    let mut out = Vec::new();
+    for u in found {
+        if u < -slack || u > 1.+slack { continue }
+        if !(u > slack && u < 1.-slack) { return Err(Uncertified::NoForm) }
+        out.push(u);
+    }
+    Ok(out)
 }
 
 /// A screwed sheet's point on the helix `u` at `v` (clamped to the sheet), and whether the sheet

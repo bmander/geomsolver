@@ -34,6 +34,11 @@ const SIDE: f64 = 1e-7;
 /// stretch (and of the sheet's `v`, which runs over the unit).
 const TURN_MARGIN: f64 = 1e-2;
 
+/// The margin past a screwed line's sheet a meeting traced across it is run to, as a part of the
+/// line (the sheet's `u`, which runs over the unit): enough for the edges at its sides to cross the
+/// meeting clear of its ends.
+const RULING_MARGIN: f64 = 1e-2;
+
 /// Two roots of a cone's meeting with a line's sheet within this of each other in the sheet's `v`
 /// (absolute, in that parameter, which runs over the unit) are one.
 const V_HAIR: f64 = 1e-4;
@@ -2201,8 +2206,10 @@ fn wall_plane(w: &super::family::Sheet,n: V,h: f64,tol: Tol) -> Option<Vec<Curve
 /// `roots::sampled_roots`) is returned whole, and the cut runs into it at its limit there, the roots
 /// of the coefficients' first differences across it where the sheet crosses the cone along it, of
 /// their second where it touches (read a hair off it, where the coefficients' rounding is still
-/// below what they have grown to). Its points are written in closed form and handed over as traced
-/// meetings (`Traced`), so no near touch is traced.
+/// below what they have grown to). The quadratic is the double cone's: a root is kept on the cone's
+/// own nappe alone (`r + h tan α ≥ 0`), and within a margin of the sheet's sides (`RULING_MARGIN`).
+/// Its points are written in closed form and handed over as traced meetings (`Traced`), so no near
+/// touch is traced.
 fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>,line: &super::blend::ScrewedLine,other: &Surface,tol: Tol)
     -> Option<Vec<Curve>> {
     use super::geom::Traced;
@@ -2235,15 +2242,20 @@ fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>
         }
         held
     };
-    // the two roots, larger first (the larger by `quadratic`'s rule, without cancellation; one at
-    // infinity where the ruling runs along the cone's generators)
+    // the two roots `u± = (−B ± √D) / 2A`, each by its sign of the root (read without cancellation,
+    // `q = −(B + sgn B √D) / 2` and the two `q / A` and `C / q`), so each branch keeps its index
+    // through `A = 0`: there one root runs off to infinity and the other passes through finite, and
+    // where the ruling runs along the cone's generators at every `v` (a 60° thread's flank under a
+    // 120° countersink) `A` is nought but for its rounding — the larger root first, the finite one
+    // took index 0 or 1 as that rounding's sign fell, and the meeting, one curve, was cut into some
+    // 36,000 pieces, each read against every edge of both solids
     let quadratic = |[a,b,c]: [f64;3]| -> Option<[f64;2]> {
         let disc = b*b-4.*a*c;
         if !(disc >= 0.) { return None }
         let q = -0.5*(b+disc.sqrt().copysign(b));
         if q == 0. { return (a != 0.).then(|| [-b/(2.*a);2]) }
-        let (x,y) = (q/a,c/q);
-        Some(if x >= y { [x,y] } else { [y,x] })
+        // (`q / A` is `u−` where `B ≥ 0`, `u+` where not)
+        Some(if b.is_sign_negative() { [q/a,c/q] } else { [c/q,q/a] })
     };
     // at a held ruling, approached from `side`, the roots of the first differences across it, or
     // where they stand within rounding of none (the sheet touching the cone along it), the second
@@ -2254,13 +2266,31 @@ fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>
         let big = |q: &[f64;3]| q.iter().fold(0f64,|m,x| m.max(x.abs()));
         quadratic(if big(&first) > big(&second) { first } else { second })
     };
-    let reach = |u: f64| (-1.0..=2.).contains(&u);
-    let point = |u: f64,v: f64| reach(u).then(|| add(blend.carry.at(p0,v),scale(blend.carry.dir(run,v),u)));
-    // (no chord longer than a step of the cone's circle: a long sheet's even samples, a turn of a line
-    // screwed across the box, once stood chords a twentieth of its radius apart)
-    let step = std::f64::consts::PI/1024.*r0.abs().max(CHORD_LEAST*size);
-    let apart = |x: f64,y: f64,v: f64,w: f64| match (point(x,v),point(y,w)) { (Some(p),Some(q)) => distance(p,q) > step,_ => false };
-    let mut out: Vec<Curve> = held.iter().map(|&v| Curve::Line {p:blend.carry.at(p0,v),d:unit(blend.carry.dir(run,v))}).collect();
+    // (the meeting run a margin past the sheet's sides and no farther, its ends there found by
+    // `branches`: run a whole ruling past either side, two thirds of the trace of a thread's flank
+    // under its countersink lay off the sheet, where its points' feet, the sheet's at its side,
+    // stood off them, and each was searched for cold)
+    let reach = |u: f64| (-RULING_MARGIN..=1.+RULING_MARGIN).contains(&u);
+    // (and on the cone's own nappe: the quadratic is the double cone's, `e²`, and a root where `e`
+    // is negative is a meeting with its mirror through the apex — a thread's other flank, a turn
+    // below a countersink, traced 3.1 off the cone it was handed over as meeting, and each of its
+    // points' projections onto the two ran off sixty units)
+    let nappe = |x: V| r0+t*dot(sub(x,f.o),z) >= -tol.length();
+    let point = |u: f64,v: f64| reach(u).then(|| add(blend.carry.at(p0,v),scale(blend.carry.dir(run,v),u))).filter(|&x| nappe(x));
+    // (no chord longer than a step of the cone's circle where the chord stands: a long sheet's even
+    // samples, a turn of a line screwed across the box, once stood chords a twentieth of its radius
+    // apart. The circle's radius there, not at the cone's frame: a cone framed at its apex, a
+    // countersink revolved from a triangle, has none there, and its meeting with a thread's flank,
+    // stepped as if its every circle were the least, was cut into 2.4 million chords)
+    let radius = |p: V| { let d = sub(p,f.o); norm(sub(d,scale(z,dot(d,z)))) };
+    let apart = |x: f64,y: f64,v: f64,w: f64| match (point(x,v),point(y,w)) {
+        (Some(p),Some(q)) => distance(p,q) > std::f64::consts::PI/1024.*radius(p).max(radius(q)).max(CHORD_LEAST*size),
+        _ => false,
+    };
+    // (a held ruling the sheet holds on the mirror alone is none of the cone's: `e` is linear along
+    // it, so it reaches the cone's own nappe within the sheet only if an end of it does)
+    let mut out: Vec<Curve> = held.iter().filter(|&&v| point(0.,v).is_some() || point(1.,v).is_some())
+        .map(|&v| Curve::Line {p:blend.carry.at(p0,v),d:unit(blend.carry.dir(run,v))}).collect();
     let roots = |v: f64| quadratic(coefficients(v));
     out.extend(branches(&Branches {roots:&roots,real:&|v| roots(v).is_some(),point:&point,apart:&apart,coincide:&held,limit:&limit,hair},
         &|pts,closed| Curve::Traced(std::sync::Arc::new(Traced::new(sheet.clone(),other.clone(),pts,closed)))));
@@ -2786,9 +2816,28 @@ fn branches(m: &Branches,traced: &dyn Fn(Vec<V>,bool) -> Curve) -> Vec<Curve> {
             }
         }
         let stretch = fine;
-        // each branch's points, `None` where it stands past the sheet's reach
+        // each branch's points, `None` where it stands past the sheet's reach, and where it leaves
+        // or comes into the reach between two samples, the point there, found by halving: a run of
+        // the trace ends at the reach's edge, not short of it by up to a sample's step
         let branch_pts = |k: usize| -> Vec<Option<V>> {
-            let mut pts: Vec<Option<V>> = stretch.iter().filter_map(|&v| roots(v).map(|r| point(r[k],v))).collect();
+            let at = |v: f64| roots(v).and_then(|r| point(r[k],v));
+            let mut pts: Vec<Option<V>> = Vec::with_capacity(stretch.len()+2);
+            let mut last: Option<(f64,bool)> = None;
+            for &v in &stretch {
+                let Some(r) = roots(v) else { continue };
+                let p = point(r[k],v);
+                if let Some((w,was)) = last.filter(|&(_,was)| was != p.is_some()) {
+                    let (mut inside,mut outside) = if was { (w,v) } else { (v,w) };
+                    for _ in 0..64 {
+                        let m = 0.5*(inside+outside);
+                        if m == inside || m == outside { break }
+                        if at(m).is_some() { inside = m } else { outside = m }
+                    }
+                    if inside != w && inside != v { pts.push(at(inside)) }
+                }
+                last = Some((v,p.is_some()));
+                pts.push(p);
+            }
             if let Some(p) = end_at(v0,k) { pts.insert(0,Some(p)) }
             if let Some(p) = end_at(v1,k) { pts.push(Some(p)) }
             pts

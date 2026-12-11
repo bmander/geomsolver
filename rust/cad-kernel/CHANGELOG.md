@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A thread countersunk at both ends is cut in a third of a second** (brep-bench's
+  `parts/threaded-nut-countersunk`, which timed out at two minutes). A line screwed meets a cone
+  with its two roots told apart by the sign of `√D`, not by size: a flank along the cone's
+  generators makes the quadratic's leading term nought, one root stands at infinity on the side
+  rounding picks, and the meeting came out in 36,000 pieces. Its points and the rulings it holds
+  whole are kept on the cone's own nappe, the points within a margin of the sheet's sides, the run's
+  ends bisected, and a chord's turn is measured at the cone's radius where it stands, not the
+  frame's, nought at an apex (one trace of 2.4 million points). A line along a screw's axis meets a
+  straight edge's sheet in closed form (`query::screwed_line_helices`), where it was searched at
+  0.45 s an edge.
+
 ## [0.36.0] - 2026-12-10
 
 - **Faster across brep-bench, every answer unchanged** (#1114): all 595 STEP files the bench

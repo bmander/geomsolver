@@ -1308,7 +1308,9 @@ the same branches (`branches`).
 ## A line screwed meets a level circle screwed by the same screw, and a cone, in closed form
 
 **Gate:** `swept_closed::a_frustums_screwed_rim_and_ruling_meet_what_they_touch_in_closed_form`,
-`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`,
+`countersunk_thread::a_flank_along_a_countersinks_generators_meets_it_in_one_curve_on_the_cone`,
+`countersunk_thread::a_threaded_nut_countersunk_at_both_ends_is_its_bench_measures`.
 
 **A line screwed meets a level circle screwed by the same screw, and a cone, in closed form** (#780
 C2): the circle's sheet in the helices of the line's points the screw carries to the circle's height
@@ -1322,6 +1324,19 @@ the centre's way there, the way read across it (a one-sided reading leans by the
 first chord, which its projection then slides onto the circle); points are added beside a turn,
 where the roots part as a square root, and wherever either turns by more than `π/1024`, which a
 traced edge's flux reads one stretch at a time.
+
+The two roots are told apart by the sign of `√D`, `u± = (−B ± √D) / 2A`, never by which is larger:
+where the line runs along the cone's generators (a thread's 60° flank against a 120° countersink)
+`A` is nought but for rounding, one root stands at infinity on the side rounding chooses, and an
+order by size swapped the finite root between the branches at every sample — 36,000 pieces of a
+meeting that is one curve. The quadratic is the double cone's, so a root is kept on the cone's own
+nappe alone (`r + h tan α ≥ 0`: the other nappe's points, three millimetres off the cone, threw the
+projection onto it far out), as is a held ruling (the parallel flank's ruling lying whole on the
+mirror came back as a line of the meeting), as the plane's ellipse is; and a root only within
+`RULING_MARGIN` of the sheet's sides, where it leaves or enters that reach found by bisection
+between the samples; the projection of a point run out to the line's double was a cold search at
+every point. The turn of a chord is measured at the cone's radius where it stands, not at the radius
+of the cone's frame, which is nought at an apex and made one trace of 2.4 million points.
 
 ## Two sheets of one level circle under one screw are one surface only where they share some of its turn
 
@@ -1355,6 +1370,20 @@ the line tangent there (the seam of the cylinder a ball's pipe touches along tha
 sheet at the helix's own point whatever the rounding, where searched it was found at one lead and
 missed at another and the helix crossed the seam uncut
 (`swept_closed::the_drawn_ball_end_mills_pipe_beside_its_screwed_side_is_arranged_at_every_lead`).
+
+## A line along the screw's axis meets a straight edge's sheet in closed form
+
+**Gate:** `countersunk_thread::a_line_along_a_screws_axis_meets_a_screwed_lines_sheet_in_closed_form`.
+
+**A line along the screw's axis meets a straight edge's sheet in closed form**
+(`query::screwed_line_helices`): the screw keeps a point's distance from the axis, so the line, at
+radius `ρ`, meets the sheet only along the helices of the edge's points at that radius, the roots of
+`|w₀ + u w₁|² = ρ²` in the edge's square to the axis, each where it has turned round to the line's
+angle (`on_screw_helix`, as a circle's). An edge along the axis, at one radius, is answered only
+clear of the line's radius; a root at an end of the edge, or a double root, is the general
+reading's. Where `line_screwed_line` has `F ≡ 0` (the line and every ruling coplanar when turned
+back) and was no form, a bore's seam against a thread's crest and root was searched at 0.45 s an
+edge.
 
 ## A line meets a straight edge's screwed sheet in closed form where it crosses it cleanly
 
