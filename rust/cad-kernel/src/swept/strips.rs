@@ -785,10 +785,13 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
     let sheet = |k: usize| (k+2,0usize);
     let near = ON*tol;
-    // (a cut's point on a sheet at an instant: its rim's foot there, where it lies on it)
+    // (a cut's point on a sheet at an instant: its rim's foot there, where it lies on it; an instant
+    // past the roll's end by no more than the tolerance is at the end — a cut landed on a rim there
+    // holds its instant to the end only so, `-5e-26` on the tapered worm, #1121)
     let on_sheet = |k: usize,s: f64,p: V| -> Option<(Uv,f64)> {
         let sh = &sheets[k];
-        if s < sh.roll[0] || s > sh.roll[1] { return None }
+        if s < sh.roll[0]-tol || s > sh.roll[1]+tol { return None }
+        let s = s.clamp(sh.roll[0],sh.roll[1]);
         let u = sh.sheet.rim_inverse(s,p);
         let d = distance(sh.sheet.rim(u,s).0,p);
         (d <= near).then_some(([u,s],d))

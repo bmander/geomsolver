@@ -1528,7 +1528,16 @@ exactly (`landed`: its instant held at the end and the rate held square), the ju
 rail on the fan and its rim on the posed face reach by construction; traced on, it slid onto the
 rim at the branches' crossing and passed the junction 1.4e-5 off, and the thread's whole turn left
 the start pose's cone with two of its cuts crossing where no vertex was ("a cone's pieces do not
-close"). A junction landing on that rim is the trivial branch's, not the cut's: the step that
+close"). Where the partner is a face of the group the sheet is carried from (a wall against its own
+group's face posed at an end, or that posed face against a witness on its group's faces), the rate
+is square to the face all along the rim, the landing is singular, and Newton slid along the rim
+(the tapered worm's wall cutting its own start pose landed 0.2 mm off): there the cut is followed
+on its own branch, its instant halved toward the end and each point pulled with the instant held,
+then carried to the end along the line through its last two points and pulled with the instant
+held at the end and the sheet parameter that moves most held at the guess (`landed_on_contact`,
+#1121). A point a sheet is read at whose instant lies within the tolerance past the roll's end is
+held at the end, not refused (`strips::on_sheet`: a cut ending at the start pose at an instant
+of -5e-26 was left dangling). A junction landing on that rim is the trivial branch's, not the cut's: the step that
 passed the witness's end is taken again shorter, and only then is the cut landed on the rim. A
 burial whose nearest feature is a face inside the roll names that face and its nearest sharp edge:
 a point entering the tool past a sharp edge reads the face beside it as nearest, though what it
@@ -1559,6 +1568,17 @@ arrangement past half an hour). A ball slid past a floor cuts it round its stadi
 the wall at the instant `x` and the half circles on the ball posed at either end, to `1e-8`, their
 laid curves on it to the tolerance between their points.
 (`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
+
+**A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
+`Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
+face's lines are that curve's, a chord halved while its middle stands off the curve by more than
+`SAG` tolerances. Read as the samples joined straight, a vertex on two images interpolated at
+their marks straddled a wall's rim 2.5e-4 apart in its parameters while 2.6e-7 apart in space, and
+a buried band merged into the kept cell beside it. Two meetings are one point, where a crossing is
+slid to a meeting or an image's end to another's curve, only where they are one in the parameters
+of every face both lie on, the face the crossing was found on included (`agree`): a sheet folding
+back through its own rim puts two points 0.049 apart in instant 3e-8 apart in space, and the
+crossing slid to the wrong one. Gate: none yet; the tapered worm at 0.3 rad (#1121) reads both.
 
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a

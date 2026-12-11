@@ -174,6 +174,15 @@ taught:
   The band reads on the sheet, six cells part at 0.3 rad (none a missing cut: own-ness beside an
   edge, or within the tolerance band), and the open or pinched pieces are 70. The "dip at an
   instant on its lattice" read earlier was the same misreading.
+- **Step 1 of #1121: four misreadings at 0.3 rad.** A sampled image was read as its samples
+  joined straight, so a vertex's two images straddled a wall's rim (`Image::Fitted`, the pcurve
+  fitted once and its chords refined to `SAG`); a cut of a wall with its own end pose was landed by
+  holding n·v = 0, which holds all along that rim (`landed_on_contact`, the branch followed and
+  extrapolated); an instant -5e-26 before the roll was refused by `on_sheet` (now held at the end
+  within the tolerance); and a crossing was joined to a rim point 3e-8 away in space and 0.049 in
+  instant because `agree` skipped the face it was found on (now every face). Open pieces in the
+  last pass fell from 70 to 48. What remains: shallow end-pose burials read on within the band
+  (rightly off), fan points `own` cannot place, and fan (20,0) grazing its rim, pinching at edge 15.
 
 ## Why
 

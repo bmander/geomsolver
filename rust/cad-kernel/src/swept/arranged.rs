@@ -30,9 +30,11 @@ pub(crate) type Face2 = (usize,usize);
 /// **A meeting's image on one of its faces**, in that face's parameters, as a function of the
 /// meeting's own parameter: a segment, linear in it over the use's span (a sheet's rim or rail on
 /// its own sheet); a candidate's own edge's pcurve (`edge` of the candidate, read as its coedge
-/// reads it); or points at parameters of the curve, in order.
+/// reads it); or points at parameters of the curve, in order — which sewing reads as the pcurve
+/// fitted through them (`Fitted`), its points the curve's to a quarter of the tolerance.
 #[derive(Clone,Debug)]
-pub(crate) enum Image { Line { a: Uv,b: Uv },Edge { edge: usize,pcurve: Pcurve },Samples(Vec<(f64,Uv)>) }
+pub(crate) enum Image { Line { a: Uv,b: Uv },Edge { edge: usize,pcurve: Pcurve },Samples(Vec<(f64,Uv)>),
+    Fitted { samples: Vec<(f64,Uv)>,curve: Arc<Curve> } }
 
 /// One face a meeting lies on, over `span` of the meeting's parameter.
 #[derive(Clone,Debug)]
@@ -62,6 +64,9 @@ const READS: usize = 3;
 const PARTINGS: usize = 3;
 /// The most times a span of a fitted pcurve is halved.
 const HALVINGS: usize = 10;
+/// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
+/// stands off the curve at most (each span halved, `HALVINGS` times at most, until it does not).
+const SAG: f64 = 100.;
 
 /// What went wrong, said with the point it went wrong at.
 fn refused(why: String,at: V) -> KernelError { KernelError::failed(why).at(crate::Witness::Point(at)) }
@@ -98,6 +103,7 @@ impl Meeting {
                 pcurve.at(t,&c.edges()[*edge],&c.faces()[us.face.1].surface,c.vertices())
             }
             Image::Samples(s) => sampled(s,t),
+            Image::Fitted {curve,..} => { let p = curve.point(t.clamp(us.span[0].min(us.span[1]),us.span[0].max(us.span[1]))); [p[0],p[1]] }
         }
     }
 
@@ -127,10 +133,11 @@ pub(crate) fn one_in_parameters(surface: &Surface,a: Uv,b: Uv,reach: f64) -> boo
 }
 
 /// **Whether meetings `a` at `ta` and `b` at `tb` are one point on every face both lie on** there
-/// (`one_in_parameters`), besides face `but` (where they were found to meet).
-fn agree(a: &Meeting,ta: f64,b: &Meeting,tb: f64,but: Option<Face2>,candidates: &[Brep],reach: f64) -> bool {
+/// (`one_in_parameters`) — the face they were found to meet on among them: two found one by their
+/// nearest approach in space, or by an image's end within reach of the other's curve, may stand
+/// far apart along that face where it folds back through its own rim (#1121).
+fn agree(a: &Meeting,ta: f64,b: &Meeting,tb: f64,candidates: &[Brep],reach: f64) -> bool {
     a.uses.iter().all(|ua| {
-        if Some(ua.face) == but { return true }
         let (Some(x),Some(y)) = (a.uv_on(ua.face,ta,candidates),b.uv_on(ua.face,tb,candidates)) else { return true };
         one_in_parameters(&candidates[ua.face.0].faces()[ua.face.1].surface,x,y,reach)
     })
@@ -409,14 +416,37 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             return Err(KernelError::failed(format!("arranged: face {f:?} runs round its surface's period")))
         }
     }
-    // 1. each image's points on its face
+    // 0. each image given by points read as the pcurve fitted through them, on the face's branch:
+    // where two meetings run beside each other a hair apart (a cut along the rim it folds onto, two
+    // cuts about a witness's switch where their witnesses touch), the points of each, read linearly
+    // between, stand a curve's sag off it, and the two read crossing where they do not (#1121)
+    let owned: Vec<Meeting> = crate::util::par::indices(meetings.len(),|m| {
+        let mut mt = meetings[m].clone();
+        for us in mt.uses.iter_mut() {
+            let Some(&fi) = index.get(&us.face) else { continue };
+            let Image::Samples(s) = &us.image else { continue };
+            let mut on: Vec<(f64,Uv)> = Vec::with_capacity(s.len());
+            for &(t,uv) in s { let n = on.last().map(|x: &(f64,Uv)| x.1); on.push((t,branch(fi,uv,n))) }
+            if let Some(Pcurve::Curve(curve)) = fitted(&face_of(faces[fi]).surface,&mt.curve,&on,tol) {
+                us.image = Image::Fitted {samples:on,curve};
+            }
+        }
+        mt
+    });
+    let meetings = &owned[..];
+    if crate::timing() { eprintln!("arranged: {} images fitted by {:?}",meetings.iter().flat_map(|m| &m.uses).filter(|u| matches!(u.image,Image::Fitted {..})).count(),clock.elapsed()) }
+    // 1. each image's points on its face: a fitted image's halved where the chord between two
+    // stands off the curve by more than `SAG`
     let mut lines: Vec<Vec<Line2>> = (0..faces.len()).map(|_| Vec::new()).collect();
-    for (m,mt) in meetings.iter().enumerate() {
+    let sag = SAG*tol;
+    let made: Vec<Vec<(usize,Line2)>> = crate::util::par::indices(meetings.len(),|m| {
+        let mt = &meetings[m];
+        let mut out = Vec::new();
         for (u,us) in mt.uses.iter().enumerate() {
             let Some(&fi) = index.get(&us.face) else { continue };
             let [s0,s1] = us.span;
             let mut ts: Vec<f64> = match &us.image {
-                Image::Samples(s) => s.iter().map(|x| x.0).collect(),
+                Image::Samples(s) | Image::Fitted {samples:s,..} => s.iter().map(|x| x.0).collect(),
                 _ => mt.ts.iter().copied().filter(|&t| t > s0 && t < s1).collect(),
             };
             ts.push(s0); ts.push(s1);
@@ -427,9 +457,28 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 let near = pts.last().map(|x: &(f64,Uv,V)| x.1);
                 pts.push((t,branch(fi,mt.uv(u,t,candidates),near),mt.curve.point(t)));
             }
-            lines[fi].push(Line2 {m,u,pts});
+            if let Image::Fitted {..} = us.image {
+                let surface = &face_of(faces[fi]).surface;
+                let mut halvings = vec![0usize;pts.len()];
+                let mut i = 0;
+                while i+1 < pts.len() {
+                    let (a,b) = (pts[i],pts[i+1]);
+                    let tm = 0.5*(a.0+b.0);
+                    let x = mt.curve.point(tm);
+                    let chord = [0.5*(a.1[0]+b.1[0]),0.5*(a.1[1]+b.1[1])];
+                    if halvings[i] >= HALVINGS || distance(surface.point(chord),x) <= sag { i += 1; continue }
+                    let n = halvings[i]+1;
+                    pts.insert(i+1,(tm,branch(fi,mt.uv(u,tm,candidates),Some(a.1)),x));
+                    halvings[i] = n;
+                    halvings.insert(i+1,n);
+                }
+            }
+            out.push((fi,Line2 {m,u,pts}));
         }
-    }
+        out
+    });
+    for (fi,l) in made.into_iter().flatten() { lines[fi].push(l) }
+    if crate::timing() { eprintln!("arranged: {} points of images by {:?}",lines.iter().flatten().map(|l| l.pts.len()).sum::<usize>(),clock.elapsed()) }
     // 2. the marks: each curve's ends and its images' ends, and where two images cross on a face or
     // one ends on another's curve there
     let mut marks: Vec<Mark> = Vec::new();
@@ -477,7 +526,10 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                     let (ta,tb) = (p.0.0+(p.1.0-p.0.0)*fa,q.0.0+(q.1.0-q.0.0)*fb);
                     let (sa,sb) = (ma.uses[x.u].span,mb.uses[y.u].span);
                     let (ta,tb,d) = nearest(&ma.curve,sa,ta,&mb.curve,sb,tb);
-                    if d > snap || !agree(ma,ta,mb,tb,Some(faces[fi]),candidates,snap) { continue }
+                    // (the nearest points in space held one in this face's parameters too: where a
+                    // sheet folds back through its own rim, the two curves' nearest approach in space
+                    // can stand far along the face from where their images cross)
+                    if d > snap || !agree(ma,ta,mb,tb,candidates,snap) { continue }
                     let n = out.len();
                     out.push(Mark {m:x.m,t:ta,p:ma.curve.point(ta)});
                     out.push(Mark {m:y.m,t:tb,p:mb.curve.point(tb)});
@@ -504,7 +556,10 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                     if best > 4.*snap+0.1*reach { continue }
                     let my = &meetings[y.m];
                     let (t,d) = foot(&my.curve,my.uses[y.u].span,bt,e.2);
-                    if d > snap || !agree(&meetings[x.m],e.0,my,t,Some(faces[fi]),candidates,snap) { continue }
+                    // (one in the face's own parameters as well as in space: where a sheet folds
+                    // back through its own rim — a wall beside its edge of regression — a cut's end
+                    // at an instant of the wall stands a hair from the rim at another)
+                    if d > snap || !agree(&meetings[x.m],e.0,my,t,candidates,snap) { continue }
                     let n = out.len();
                     out.push(Mark {m:x.m,t:e.0,p:e.2});
                     out.push(Mark {m:y.m,t,p:my.curve.point(t)});
@@ -564,12 +619,12 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         let on: Vec<(usize,usize)> = mt.uses.iter().enumerate().filter(|(_,u)| u.span[0] <= mid && u.span[1] >= mid)
             .filter_map(|(u,us)| {
                 let fi = *index.get(&us.face)?;
-                if let Image::Samples(_) = us.image {
+                if let Image::Samples(_) | Image::Fitted {..} = us.image {
                     if !within(&rings[fi],branch(fi,mt.uv(u,mid,candidates),None),1e-9*domains[fi]) { return None }
                 }
                 Some((u,fi))
             }).collect();
-        let side = on.iter().any(|&(u,_)| !matches!(mt.uses[u].image,Image::Samples(_)));
+        let side = on.iter().any(|&(u,_)| !matches!(mt.uses[u].image,Image::Samples(_) | Image::Fitted {..}));
         if side || on.len() >= 2 { on } else { Vec::new() }
     });
     // 6. each face's halves, cycles and cells, each cell read
@@ -893,6 +948,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                             Pcurve::Inverse {..} => Pcurve::Inverse {a:near(p.t[0]),b:near(p.t[1])},
                             Pcurve::Curve(c) => Pcurve::Curve(c.clone()),
                         },
+                        Image::Fitted {curve,..} => Pcurve::Curve(curve.clone()),
                         Image::Samples(s) => {
                             let fit = pcurves.entry((p.m,u)).or_insert_with(|| {
                                 built += 1;
