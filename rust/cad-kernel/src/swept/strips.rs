@@ -842,7 +842,18 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
             // — and a cut's points on the trivial branch of a sheet's meeting with what it is carried
             // from, posed at an end (`cuts::TRIVIAL`): the rim, given by construction
             let rim = |i: usize| -> bool { on_rim(read,strips,sheets,c,i,[a,b]) };
-            let along: Vec<bool> = c.pts.iter().enumerate().map(|(i,&p)| rim(i) || out.iter().any(|m| m.uses.iter().any(|u| u.face == c.sheet) && lies_on(m,p,SNAP*tol))).collect();
+            // (along a meeting where it lies on it in space and is one with it in the parameters of
+            // its own face and its partner's, where the meeting has an image: beside a wall's edge of
+            // regression a span of the roll is a hair in space)
+            let one = |m: &Meeting,i: usize,t: f64| -> bool {
+                let mine = std::iter::once((c.sheet,c.uv[i])).chain(at[i]);
+                mine.into_iter().all(|(f,uv)| m.uv_on(f,t,candidates).is_none_or(|x| {
+                    super::arranged::one_in_parameters(&candidates[f.0].faces()[f.1].surface,x,uv,SNAP*tol)
+                }))
+            };
+            let along: Vec<bool> = c.pts.iter().enumerate().map(|(i,&p)| rim(i) || out.iter().any(|m| {
+                m.uses.iter().any(|u| u.face == c.sheet) && lies_at(m,p,SNAP*tol).is_some_and(|t| one(m,i,t))
+            })).collect();
             if crate::debug() {
                 let rims = (0..c.pts.len()).filter(|&i| rim(i)).count();
                 let n = along.iter().filter(|&&x| x).count();
@@ -901,9 +912,9 @@ fn on_rim(read: &Smooth,strips: &[Strip],sheets: &[Sheet],c: &super::cuts::Cut,i
     carried && (c.uv[i][1]-roll[end.min(1)]).abs() <= near
 }
 
-/// Whether `p` lies within `reach` of meeting `m`'s curve: the nearest of its points' polygon, and
-/// the curve's foot from there where that is within a span's length.
-fn lies_on(m: &Meeting,p: V,reach: f64) -> bool {
+/// Where `p` lies within `reach` of meeting `m`'s curve, its parameter there: the nearest of its
+/// points' polygon, and the curve's foot from there where that is within a span's length.
+fn lies_at(m: &Meeting,p: V,reach: f64) -> Option<f64> {
     let (mut best,mut bt,mut span) = (f64::INFINITY,m.span[0],0.);
     let pts: Vec<(f64,V)> = m.ts.iter().map(|&t| (t,m.curve.point(t))).collect();
     for w in pts.windows(2) {
@@ -914,7 +925,7 @@ fn lies_on(m: &Meeting,p: V,reach: f64) -> bool {
         let x = distance(crate::util::space::add(a,crate::util::space::scale(d,f)),p);
         if x < best { best = x; bt = w[0].0+(w[1].0-w[0].0)*f; span = l.sqrt() }
     }
-    if best > reach+0.1*span { return false }
+    if best > reach+0.1*span { return None }
     // (Newton on the curve's foot from there)
     let mut t = bt;
     for _ in 0..16 {
@@ -924,7 +935,7 @@ fn lies_on(m: &Meeting,p: V,reach: f64) -> bool {
         if !(h > 0.) { break }
         t = (t-crate::util::space::dot(d,r)/h).clamp(m.span[0],m.span[1]);
     }
-    distance(m.curve.point(t),p) <= reach
+    (distance(m.curve.point(t),p) <= reach).then_some(t)
 }
 
 /// How many parts of the roll a sheet's rail is read at to arrange it, and a wall's rim across it.

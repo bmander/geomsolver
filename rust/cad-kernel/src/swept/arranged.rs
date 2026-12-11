@@ -97,6 +97,40 @@ impl Meeting {
             Image::Samples(s) => sampled(s,t),
         }
     }
+
+    /// Its image on face `face`, where it has one over `t`: the use's index.
+    pub(crate) fn use_on(&self,face: Face2,t: f64) -> Option<usize> {
+        self.uses.iter().position(|us| us.face == face && t >= us.span[0].min(us.span[1]) && t <= us.span[0].max(us.span[1]))
+    }
+
+    /// Its image's parameters at `t` on face `face`, where it has one there.
+    pub(crate) fn uv_on(&self,face: Face2,t: f64,candidates: &[Brep]) -> Option<Uv> {
+        self.use_on(face,t).map(|u| self.uv(u,t,candidates))
+    }
+}
+
+/// **Whether two points of face `face` are one in its parameters**: `a` and `b` apart by no more
+/// than `reach` with each parameter counted at the surface's longer stretch there, `max(|Sᵤ|, |Sᵥ|)`
+/// (a period apart counted as none). Space alone cannot say so where a face's map nearly folds — a
+/// wall beside its edge of regression, where a span of the roll is a hair in space: two meetings
+/// there a hair apart and a tenth of the roll apart are two, and are kept two (#880 N7).
+pub(crate) fn one_in_parameters(surface: &Surface,a: Uv,b: Uv,reach: f64) -> bool {
+    let periods = surface.periods();
+    let mut d = [b[0]-a[0],b[1]-a[1]];
+    for k in 0..2 { if let Some(p) = periods[k] { d[k] -= p*(d[k]/p).round() } }
+    let (_,su,sv) = surface.d1([0.5*(a[0]+b[0]),0.5*(a[1]+b[1])]);
+    let stretch = crate::util::space::norm(su).max(crate::util::space::norm(sv));
+    d[0].abs().max(d[1].abs())*stretch <= reach
+}
+
+/// **Whether meetings `a` at `ta` and `b` at `tb` are one point on every face both lie on** there
+/// (`one_in_parameters`), besides face `but` (where they were found to meet).
+fn agree(a: &Meeting,ta: f64,b: &Meeting,tb: f64,but: Option<Face2>,candidates: &[Brep],reach: f64) -> bool {
+    a.uses.iter().all(|ua| {
+        if Some(ua.face) == but { return true }
+        let (Some(x),Some(y)) = (a.uv_on(ua.face,ta,candidates),b.uv_on(ua.face,tb,candidates)) else { return true };
+        one_in_parameters(&candidates[ua.face.0].faces()[ua.face.1].surface,x,y,reach)
+    })
 }
 
 /// Samples `s` read at `t`, linearly between the two about it.
@@ -435,7 +469,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                     let (ta,tb) = (p.0.0+(p.1.0-p.0.0)*fa,q.0.0+(q.1.0-q.0.0)*fb);
                     let (sa,sb) = (ma.uses[x.u].span,mb.uses[y.u].span);
                     let (ta,tb,d) = nearest(&ma.curve,sa,ta,&mb.curve,sb,tb);
-                    if d > snap { continue }
+                    if d > snap || !agree(ma,ta,mb,tb,Some(faces[fi]),candidates,snap) { continue }
                     let n = out.len();
                     out.push(Mark {m:x.m,t:ta,p:ma.curve.point(ta)});
                     out.push(Mark {m:y.m,t:tb,p:mb.curve.point(tb)});
@@ -462,7 +496,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                     if best > 4.*snap+0.1*reach { continue }
                     let my = &meetings[y.m];
                     let (t,d) = foot(&my.curve,my.uses[y.u].span,bt,e.2);
-                    if d > snap { continue }
+                    if d > snap || !agree(&meetings[x.m],e.0,my,t,Some(faces[fi]),candidates,snap) { continue }
                     let n = out.len();
                     out.push(Mark {m:x.m,t:e.0,p:e.2});
                     out.push(Mark {m:y.m,t,p:my.curve.point(t)});
@@ -665,6 +699,23 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 return Err(refused(format!("arranged: a cell {ci} of face {f2:?} ({}) is read nowhere",face.surface.kind()),at))
             };
             cell.1 = v;
+            if crate::debug() {
+                // (each cell read across a lattice of its points: a cell read both ways is parted by a
+                // meeting not given)
+                let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
+                for q in polys.iter().flatten() { for k in 0..2 { lo[k] = lo[k].min(q[k]); hi[k] = hi[k].max(q[k]) } }
+                let n = 8;
+                let (mut on,mut off): (Vec<V>,Vec<V>) = (Vec::new(),Vec::new());
+                for i in 1..n { for j in 1..n {
+                    let uv = [lo[0]+(hi[0]-lo[0])*i as f64/n as f64,lo[1]+(hi[1]-lo[1])*j as f64/n as f64];
+                    if !inside(&polys,uv) || !inside(&rings[fi],uv) { continue }
+                    let p = face.surface.point(uv);
+                    match keep(f2,face,uv,p) { Some(Some(_)) => on.push(p),Some(None) => off.push(p),None => {} }
+                }}
+                if !on.is_empty() && !off.is_empty() {
+                    eprintln!("arranged: mixed cell {ci} of {f2:?} ({}), read {v:?}: {} on, {} off; on at {:?}, off at {:?}",face.surface.kind(),on.len(),off.len(),on[0],off[0]);
+                }
+            }
         }
         let cell_of: Vec<Option<usize>> = (0..halves.len()).map(|h| cell_of_cycle[cycle_of[h]]).collect();
         Ok(Arranged {halves,cell_of,cells,uses,out})

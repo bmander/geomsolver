@@ -226,6 +226,147 @@ fn pull(eqs: &Eqs,mut z: Vec<f64>,tol: f64,pin: &dyn Fn(&[f64]) -> Vec<(f64,Vec<
     (norm([r[0],r[1],r[2]]) <= tol && pin(&z).iter().all(|(pr,_)| pr.abs() <= tol)).then_some((z,x))
 }
 
+/// **The witness's own unknowns at a sheet point held** (`reduced`): from `z`'s, Newton on the
+/// foot of the sheet's point `M(σ)⁻¹ x` on the witness — square to its face's two tangents, or to
+/// its edge's — and, swept, on the instant its distance is stationary at (the face's normal square
+/// to the point's rate, or the edge's foot square to it). Each reading exact, the rows' Jacobian by
+/// differences: Newton settles to the rows' rounding whatever its Jacobian's.
+fn inner(eqs: &Eqs,z: &[f64]) -> Option<Vec<f64>> {
+    let x = eqs.a.point([z[0],z[1]]);
+    let span = (eqs.roll[1]-eqs.roll[0]).abs();
+    let rows = |w: &[f64]| -> Option<Vec<f64>> {
+        Some(match eqs.w {
+            Witness::Face {face} => {
+                let mo = eqs.motion(w[2])?;
+                let (y,dy) = (mo.point(x),mo.velocity(x));
+                let f = &eqs.tool.faces()[face];
+                let (p,pa,pb) = f.surface.d1([w[0],w[1]]);
+                let n = f.surface.normal([w[0],w[1]])?;
+                let g = sub(y,p);
+                vec![dot(g,pa),dot(g,pb),dot(n,dy)]
+            }
+            Witness::End {face,end} => {
+                let y = eqs.pose(end)?.point(x);
+                let (p,pa,pb) = eqs.tool.faces()[face].surface.d1([w[0],w[1]]);
+                let g = sub(y,p);
+                vec![dot(g,pa),dot(g,pb)]
+            }
+            Witness::Edge {edge} => {
+                let EdgeCurve::Curve(c) = &eqs.tool.edges()[edge].curve else { return None };
+                let mo = eqs.motion(w[1])?;
+                let (y,dy) = (mo.point(x),mo.velocity(x));
+                let (p,pt) = c.d1(w[0]);
+                let g = sub(y,p);
+                vec![dot(g,pt),dot(g,dy)]
+            }
+        })
+    };
+    let instant = instant_at(eqs.w).map(|i| i-2);
+    let mut w = z[2..].to_vec();
+    let n = w.len();
+    let mut last = f64::INFINITY;
+    for _ in 0..INNER_PULLS {
+        let r = rows(&w)?;
+        let size: f64 = r.iter().map(|v| v*v).sum::<f64>().sqrt();
+        let mut j = vec![vec![0.;n];n];
+        for k in 0..n {
+            let d = if Some(k) == instant { RATE_STEP*span } else { STEP*(1.+w[k].abs()) };
+            let (mut a,mut b) = (w.clone(),w.clone());
+            a[k] += d; b[k] -= d;
+            let (ra,rb) = (rows(&a)?,rows(&b)?);
+            for i in 0..n { j[i][k] = (ra[i]-rb[i])/(2.*d) }
+        }
+        let mut g: Vec<f64> = j.iter().flatten().copied().collect();
+        let mut step = r.clone();
+        if !crate::util::linalg::lu_solve(n,&mut g,&mut step) { return None }
+        for (a,b) in w.iter_mut().zip(&step) { *a -= b }
+        let moved = step.iter().zip(&w).map(|(d,a)| d.abs()/(1.+a.abs())).fold(0.,f64::max);
+        if moved <= 1e-14 || (size >= last && moved <= 1e-11) { break }
+        last = size;
+    }
+    if !w.iter().all(|v| v.is_finite()) { return None }
+    let mut out = vec![z[0],z[1]];
+    out.extend(w);
+    Some(out)
+}
+
+/// The most Newton steps the witness's own unknowns are settled by (`inner`).
+const INNER_PULLS: usize = 24;
+
+/// **The sheet's signed distance from its witness and its rates in the sheet's parameters** at `z`
+/// settled by `inner`: the distance along the witness's normal there (the face's, or an edge's
+/// `c' × Ẏ`, square to its fan), and its gradient `m · M(σ)⁻¹ (xᵤ, xᵥ)` — the foot's and the
+/// instant's own rates fall out, their rows being nought — exact however near the sheet and the
+/// witness lie tangent, where the whole system's Jacobian is all but singular.
+fn reduced(eqs: &Eqs,z: &[f64]) -> Option<(f64,[f64;2],V)> {
+    let (x,xu,xs) = eqs.a.d1([z[0],z[1]]);
+    let (m,y,p) = match eqs.w {
+        Witness::Face {face} | Witness::End {face,..} => {
+            let sigma = match eqs.w { Witness::End {end,..} => end,_ => z[4] };
+            let f = &eqs.tool.faces()[face];
+            let pose = eqs.pose(sigma)?;
+            let n = f.surface.normal([z[2],z[3]])?;
+            (n,(pose.point(x),pose.vector(xu),pose.vector(xs)),f.surface.point([z[2],z[3]]))
+        }
+        Witness::Edge {edge} => {
+            let EdgeCurve::Curve(c) = &eqs.tool.edges()[edge].curve else { return None };
+            let mo = eqs.motion(z[3])?;
+            let (p,pt) = c.d1(z[2]);
+            let n = crate::util::space::normalised(crate::util::space::cross(pt,mo.velocity(x)))?;
+            (n,(mo.point(x),mo.vector(xu),mo.vector(xs)),p)
+        }
+    };
+    let (y,yu,ys) = y;
+    Some((dot(m,sub(y,p)),[dot(m,yu),dot(m,ys)],x))
+}
+
+/// **A cut's point pulled by its signed distance** (`reduced`): the witness's unknowns settled at
+/// each of the sheet's points (`inner`), the sheet's parameters moved along the distance's
+/// gradient, or, held to the line `k · (uv − q) = 0`, to where the line crosses its zero. The
+/// pull of a meeting all but tangent, where the whole system's (`pull`) Jacobian is all but
+/// singular and its Newton creeps.
+fn pull_reduced(eqs: &Eqs,z: &[f64],tol: f64,hold: Option<(Uv,Uv)>) -> Option<(Vec<f64>,V)> {
+    let mut z = inner(eqs,z)?;
+    for _ in 0..PULLS {
+        let (d,g,_) = reduced(eqs,&z)?;
+        let step = match hold {
+            Some((q,k)) => {
+                let c = k[0]*(z[0]-q[0])+k[1]*(z[1]-q[1]);
+                let det = g[0]*k[1]-g[1]*k[0];
+                if !(det.abs() > 0.) { return None }
+                [(d*k[1]-g[1]*c)/det,(g[0]*c-k[0]*d)/det]
+            }
+            None => {
+                let l = g[0]*g[0]+g[1]*g[1];
+                if !(l > 0.) { return None }
+                [d*g[0]/l,d*g[1]/l]
+            }
+        };
+        let mut next = z.clone();
+        next[0] -= step[0]; next[1] -= step[1];
+        z = inner(eqs,&next)?;
+        if d.abs() <= 1e-3*tol && step[0].abs().max(step[1].abs()) <= 1e-13*(1.+z[0].abs().max(z[1].abs())) { break }
+    }
+    let (d,_,x) = reduced(eqs,&z)?;
+    let (r,_,_) = eqs.read(&z)?;
+    (d.abs() <= tol && norm([r[0],r[1],r[2]]) <= tol).then_some((z,x))
+}
+
+/// **The way a cut runs at `z` in the sheet's parameters, by its signed distance** (`reduced`):
+/// square to the distance's gradient, turned along `toward` (a way in space), and its speed in
+/// space per unit of it.
+fn reduced_way(eqs: &Eqs,z: &[f64],toward: V) -> Option<(Uv,f64)> {
+    let (_,g,_) = reduced(eqs,z)?;
+    let (_,xu,xs) = eqs.a.d1([z[0],z[1]]);
+    let l = (g[0]*g[0]+g[1]*g[1]).sqrt();
+    if !(l > 0.) { return None }
+    let mut t = [-g[1]/l,g[0]/l];
+    let mut ahead = add(scale(xu,t[0]),scale(xs,t[1]));
+    if dot(ahead,toward) < 0. { t = [-t[0],-t[1]]; ahead = scale(ahead,-1.) }
+    let speed = norm(ahead);
+    (speed > 0.).then_some((t,speed))
+}
+
 /// Whether `z`'s unknowns stand within the sheet's parameters `inside`, the witness's face or
 /// edge, and the roll.
 fn within(eqs: &Eqs,z: &[f64],inside: [Uv;2],tool: &Located) -> Option<End> {
@@ -469,7 +610,38 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                 }
                 None
             };
+            // (else by the signed distance from the witness: the way square to its gradient, each
+            // point pulled along it held square to the way — a meeting all but tangent, where the
+            // whole system's tangent turns with its rounding and its Newton creeps)
+            let toward = heading.unwrap_or(ahead);
+            let step_reduced = |h: &mut f64| -> Option<(Vec<f64>,V)> {
+                let (way,speed) = reduced_way(&eqs,&z,toward)?;
+                let (_,xu,xs) = eqs.a.d1([z[0],z[1]]);
+                let ahead = crate::util::space::normalised(add(scale(xu,way[0]),scale(xs,way[1])))?;
+                while *h >= shortest {
+                    let q = [z[0]+way[0]*(*h)/speed,z[1]+way[1]*(*h)/speed];
+                    let mut guess = z.clone();
+                    guess[0] = q[0]; guess[1] = q[1];
+                    if let Some((zn,xn)) = pull_reduced(&eqs,&guess,tol,Some((q,way))) {
+                        let on = (zn[0]-z[0])*way[0]+(zn[1]-z[1])*way[1] > 0.;
+                        let turn = reduced_way(&eqs,&zn,ahead).map_or(0.,|(w,_)| {
+                            let (_,yu,ys) = eqs.a.d1([zn[0],zn[1]]);
+                            crate::util::space::normalised(add(scale(yu,w[0]),scale(ys,w[1]))).map_or(0.,|a| dot(a,ahead))
+                        });
+                        if turn > 0.995 && on && distance(xn,last_x) < 2.*(*h) { return Some((zn,xn)) }
+                    }
+                    *h *= 0.5;
+                }
+                None
+            };
+            let h0 = h;
             let mut stepped = step(&t,&mut h);
+            let mut by_distance = false;
+            if stepped.is_none() {
+                h = h0;
+                stepped = step_reduced(&mut h);
+                by_distance = stepped.is_some();
+            }
             // (just past a junction, the way that stays on the new witness: the other way along
             // its sheet's meeting runs back over the old one's)
             if fresh {
@@ -601,8 +773,9 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                 steps.push(first);
                 break
             }
+            if by_distance { heading = Some(sub(xn,last_x)) }
             steps.push(Step {w:eqs.w,z:zn,x:xn});
-            went = Some(t);
+            went = if by_distance { None } else { Some(t) };
             h = (h*1.5).min(longest);
         }
         ways.push(steps);
@@ -1032,7 +1205,9 @@ pub fn cuts(read: &Smooth,swept: &Swept,roll: [f64;2],candidates: &[Brep],tol: f
             let key = partner(w,read,roll);
             let mine = own(k,fi);
             if trivial(mine,w,&z0,read,roll) && matches!(key,Partner::Pose {..}) { continue }
-            let Some((z,x)) = pull(&eqs,z0,tol,&pin) else { continue };
+            // (else by its signed distance, held to the lattice edge: a meeting all but tangent)
+            let full = pull(&eqs,z0.clone(),tol,&pin);
+            let Some((z,x)) = full.or_else(|| pull_reduced(&eqs,&z0,tol,Some((u0,[d[1],-d[0]])))) else { continue };
             if within(&eqs,&z,inside,tool_at).is_some() || trivial(mine,w,&z,read,roll) { continue }
             // (on a cut already traced on this face, meeting the same sheet)
             if out.iter().any(|c| c.sheet == (k,fi) && c.partner == key && on_cut(c,x,size)) { continue }
