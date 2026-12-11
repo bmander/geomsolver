@@ -1595,6 +1595,29 @@ the cell read (the thread's fan beside a wall its start pose buries 2e-3 deep, t
 the fan wide), and the cut is seeded between the piece's point and the cell's. Gate: none yet; the
 tapered worm at 0.3 rad (#1121) reads each.
 
+**A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
+contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
+`a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and
+`F″` (`smooth::second_rate`) turned out of the tool and divided by the size of the terms it is made
+of, so a fold is solved to the rounding whatever the tool's size or speed. `F″`'s sign is read on a
+grid over the wall, each grid edge where it changes closed on by bisection to a seed, and each seed's
+curve traced both ways by continuation — a step along the fold's tangent, Newton's method back onto
+it square to the step, the gradient one-sided at the wall's edge, where it is landed — to the
+wall's edge or round to where it began; a seed on a fold traced already is that fold. The fold is
+laid as the C¹ cubic through its points posed, with the fold's own tangents carried onto the wall,
+each span halved at the fold's point midway while the cubic stands off it by more than a quarter of
+the tolerance. The strip road gives each fold as a meeting on its wall alone, its image the fold's
+own `(u, s)`, and a **side** (`arranged::Meeting::side`): a piece of it is on its wall as a rim or a
+rail is, where a meeting of samples on one face would be nowhere — so it parts the wall. A wall's
+point past its fold, `F″ < 0` beyond `fold::BEYOND` (1e-9 of its terms), is off by construction:
+the tool at its neighbouring instants holds it inside; within the band its burial says. Gate:
+`swept_folds::a_walls_fold_is_solved_as_a_curve` — the tapered thread over 0.3 rad folds each of its
+flank's four walls once, rim to rim; every fold point solves both equations within 1e-12 of their
+terms, lies on its wall, the laid curve passes through it, and the wall's map is singular there
+(`W_u ∥ W_s`, read by the wall alone) within a thousandth of the angle a twentieth of its width
+either side. Every curve within reach of its strip's faces is built as a wall (`strips::candidates`),
+so a cut never names a wall not built; that rule has no gate of its own.
+
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a
 twentieth past each (`closed::Cutter::Patch`), its rim standing inside a cell; two sheets of one

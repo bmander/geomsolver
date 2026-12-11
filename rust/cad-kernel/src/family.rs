@@ -694,6 +694,15 @@ impl Sheet {
     pub(crate) fn numbers(&self,s: f64) -> Numbers { let [n,_] = self.read(s,false); n }
     /// The edge with numbers `n` at the fraction `u` of its run: the point, `∂/∂u` and `∂²/∂u²`.
     pub(crate) fn at(&self,n: &[f64],u: f64) -> (V,V,V) { self.run.at(n,u) }
+    /// **Where a contact run's point at `(u, s)` touches, in its strip** (`Run::Contact`): the
+    /// root `a` along and the fraction `t` across, the root polished on its line under the twist
+    /// its numbers hold there. None for any other run.
+    pub(crate) fn contact_at(&self,[u,s]: Uv) -> Option<(f64,f64)> {
+        let Run::Contact(across) = &self.run else { return None };
+        let n = self.numbers(s);
+        let (t0,t1) = (n[CONTACT_ENDS],n[CONTACT_ENDS+1]);
+        Some((across.read(&n,u).a,t0+u*(t1-t0)))
+    }
     /// `∂S/∂s` at `u` where the numbers are `n` and run at `dn`.
     fn rate(&self,n: &[f64],dn: &[f64],u: f64) -> V {
         match self.run {

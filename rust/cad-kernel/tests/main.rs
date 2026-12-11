@@ -92,6 +92,7 @@ mod swept_contacts;
 mod swept_depth;
 mod swept_dispatch;
 mod swept_door;
+mod swept_folds;
 mod swept_general;
 mod swept_generated;
 mod swept_helical_rack;

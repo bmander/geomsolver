@@ -488,7 +488,7 @@ fn strips(read: &Smooth) -> Result<Vec<Strip>,Unbuilt> {
 /// and their curves followed, the sheets (and which of them are walls, by curve and stations), and
 /// the candidates — the tool posed at either end of the roll, then each sheet.
 pub(crate) struct Found<'a> { read: Smooth<'a>,strips: Vec<Strip>,curves: Vec<Followed>,sheets: Vec<Sheet>,walls: Vec<(usize,[usize;2])>,
-    candidates: Vec<Brep> }
+    acrosses: Vec<crate::family::Across>,folds: Vec<Vec<super::fold::Fold>>,candidates: Vec<Brep> }
 
 pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Found<'a>,Unbuilt> {
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
@@ -578,6 +578,25 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     });
     let mut sheets: Vec<Sheet> = made.into_iter().collect::<Result<_,_>>()?;
     if crate::timing() { eprintln!("strips: {} walls made by {:?}",sheets.len(),clock.elapsed()) }
+    // **each wall's fold** (#1121 §1, `fold`): `F″ = 0` over its `(u, s)`, solved as a curve
+    let acrosses: Vec<crate::family::Across> = sheets.iter().map(|sh| match sh.carries {
+        Carries::Wall {strip} => strips[strip].across(&read),
+        Carries::Fan {..} => unreachable!("the walls are made before the fans"),
+    }).collect();
+    let folded: Vec<Result<Vec<super::fold::Fold>,Unbuilt>> = crate::util::par::indices(sheets.len(),|k| {
+        let Carries::Wall {strip} = sheets[k].carries else { return Ok(Vec::new()) };
+        folding(&read,&strips[strip],&acrosses[k],path,&sheets[k].sheet).folds(tol)
+    });
+    let folds: Vec<Vec<super::fold::Fold>> = folded.into_iter().collect::<Result<_,_>>()?;
+    if crate::debug() {
+        for (k,f) in folds.iter().enumerate() {
+            for (i,fold) in f.iter().enumerate() {
+                let (p0,p1) = (fold.points[0].us,fold.points[fold.points.len()-1].us);
+                eprintln!("strips: wall {k}'s fold {i}, {} points from {p0:?} to {p1:?}{}",fold.points.len(),if fold.closed { ", closed" } else { "" });
+            }
+        }
+    }
+    if crate::timing() { eprintln!("strips: {} folds by {:?}",folds.iter().map(Vec::len).sum::<usize>(),clock.elapsed()) }
     // the fans: each chain bounding the sweep at some station, whole, all on the one roll's stations
     let fans: Vec<usize> = (0..read.chains.len()).filter(|&c| twists.iter().any(|w| {
         let roots = read.roots(c,w,16);
@@ -600,10 +619,24 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     if crate::timing() { eprintln!("strips: {} fans made by {:?}",fans.len(),clock.elapsed()) }
     let mut out: Vec<Brep> = [a,b].iter().map(|&s| Ok(tool.moved(&rigid(&path.pose(s)?)))).collect::<Result<_,Unbuilt>>()?;
     out.extend(sheets.iter().map(|s| s.brep.clone()));
-    Ok(Found {read,strips,curves,sheets,walls,candidates:out})
+    Ok(Found {read,strips,curves,sheets,walls,acrosses,folds,candidates:out})
+}
+
+/// **Each wall of the strip road over `roll` and its folds** (#1121 §1, `fold`): the walls'
+/// sheets in order, each with the folds solved on it — what `built` lays as the walls' sides.
+pub fn folds(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Vec<(Arc<crate::family::Sheet>,Vec<super::fold::Fold>)>,Unbuilt> {
+    let found = candidates(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])],tol)?;
+    Ok(found.sheets.iter().zip(found.folds).filter(|(sh,_)| matches!(sh.carries,Carries::Wall {..})).map(|(sh,f)| (sh.sheet.clone(),f)).collect())
 }
 
 fn rigid(p: &Pose) -> Rigid { Rigid {r:p.r,t:p.p} }
+
+/// A wall read for its fold (`fold::Folding`): its strip's contact, turned out of the tool.
+fn folding<'a>(read: &Smooth,strip: &Strip,across: &'a crate::family::Across,path: &'a Trajectory,sheet: &'a crate::family::Sheet)
+    -> super::fold::Folding<'a> {
+    let outward = if read.brep.faces()[read.groups[strip.group].faces[0]].reversed { -1. } else { 1. };
+    super::fold::Folding {across,outward,path,sheet}
+}
 
 /// The lattice each candidate face's burial is read on for its cuts (`cuts::cuts`), a side's count.
 const CUT_LATTICE: usize = 8;
@@ -626,7 +659,8 @@ pub(crate) const CUT_DEPTH: f64 = 1e2;
 /// No pair is searched: a meeting not given here is not one.
 #[allow(clippy::too_many_arguments)]
 fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory,[a,b]: [f64;2],sheets: &[Sheet],
-    walls: &[(usize,[usize;2])],candidates: &[Brep],ctx: &super::cuts::Tracing,tol: f64) -> Result<Vec<Meeting>,Unbuilt> {
+    walls: &[(usize,[usize;2])],folds: &[Vec<super::fold::Fold>],candidates: &[Brep],ctx: &super::cuts::Tracing,tol: f64)
+    -> Result<Vec<Meeting>,Unbuilt> {
     use super::arranged::{Image,Use};
     let clock = crate::util::clock::Instant::now();
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
@@ -659,7 +693,7 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
                 }
                 uses.push(Use {face:sheet(f),span:edge.t,image:Image::Samples(samples)});
             }
-            out.push(Meeting {curve:c.clone(),span:edge.t,ts,uses,name:format!("edge {ei} posed at the roll's {}",["start","end"][e])});
+            out.push(Meeting {curve:c.clone(),span:edge.t,ts,uses,name:format!("edge {ei} posed at the roll's {}",["start","end"][e]),side:false});
         }
     }
     // (an image on a surface read by its feet, each from the last: none past where the curve
@@ -697,7 +731,7 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
                     }
                 }
             }
-            out.push(Meeting {curve,span:[0.,1.],ts,uses,name:format!("rim at {s} of wall {k}")});
+            out.push(Meeting {curve,span:[0.,1.],ts,uses,name:format!("rim at {s} of wall {k}"),side:false});
         }
     }
     // **each sheet's rails**: a wall's on its sides' fans, a fan's on the fans sharing its vertex
@@ -753,7 +787,7 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
                     }
                 }
             }
-            out.push(Meeting {curve,span:sh.roll,ts,uses,name:format!("rail at {u} of sheet {k}")});
+            out.push(Meeting {curve,span:sh.roll,ts,uses,name:format!("rail at {u} of sheet {k}"),side:false});
         }
     }
     // **a wall's rails on its strip's ends' fans**: the roots there of its group's `g` followed (the
@@ -774,7 +808,21 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
                 let samples = footed(&curve,&ts,sheets[k].surface());
                 if samples.len() >= 2 { uses.push(Use {face:sheet(k),span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)}) }
             }
-            out.push(Meeting {curve,span,ts,uses,name:format!("end rail of wall {i} on fan {f}")});
+            out.push(Meeting {curve,span,ts,uses,name:format!("end rail of wall {i} on fan {f}"),side:false});
+        }
+    }
+    // **each wall's fold** (`fold`): on its wall alone, its image the fold's own `(u, s)` — the wall
+    // past it its sheet folded back, buried, and the wall before it cut off short of it by its own
+    // sheet past it, so no cell kept is bounded by it
+    for (k,f) in folds.iter().enumerate() {
+        for (i,fold) in f.iter().enumerate() {
+            let Some(curve) = fold.curve.clone() else {
+                return Err(failed(format!("strips: wall {k}'s fold {i} not laid as a curve")))
+            };
+            let ts = fold.run();
+            let span = [ts[0],ts[ts.len()-1]];
+            let samples: Vec<(f64,Uv)> = ts.iter().zip(&fold.points).map(|(&t,p)| (t,p.us)).collect();
+            out.push(Meeting {curve,span,ts,uses:vec![Use {face:sheet(k),span,image:Image::Samples(samples)}],name:format!("fold {i} of wall {k}"),side:true});
         }
     }
     if crate::timing() { eprintln!("strips: {} meetings by construction by {:?}",out.len(),clock.elapsed()) }
@@ -920,7 +968,7 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                     }
                     i = j+1;
                 }
-                out.push(Meeting {curve:curve.clone(),span,ts:run[i0..=i1].to_vec(),uses,name:format!("cut of {:?} by {:?}",c.sheet,c.partner)});
+                out.push(Meeting {curve:curve.clone(),span,ts:run[i0..=i1].to_vec(),uses,name:format!("cut of {:?} by {:?}",c.sheet,c.partner),side:false});
             }
         }
     }
@@ -1005,7 +1053,7 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         })
     };
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
-    let mut meetings = meetings(&found.read,&found.strips,&found.curves,path,[a,b],&found.sheets,&found.walls,&found.candidates,&ctx,tol)?;
+    let mut meetings = meetings(&found.read,&found.strips,&found.curves,path,[a,b],&found.sheets,&found.walls,&found.folds,&found.candidates,&ctx,tol)?;
     // (a sheet's point is a candidate of the boundary only where it is the tool's at its own
     // instant: past where its run leaves the faces it is carried from — a wall's contact solved onto
     // a surface past its face's edge — it is no point of the sweep's, though it may touch another
@@ -1018,8 +1066,17 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         // distance given — read so, a fan's cells beside a rail read off at a point, #1121)
         Some(solid.near(q,2.*own_reach).is_some_and(|d| d <= own_reach))
     };
+    // (a wall's point past its fold — `F″ < 0`, the tool at its neighbouring instants holding it
+    // inside — is off by construction, #1121 §1; within the fold's rounding its burial says)
+    let folded = |f2: Face2,uv: Uv| -> bool {
+        let k = f2.0.wrapping_sub(2);
+        let Some(Carries::Wall {strip}) = found.sheets.get(k).map(|sh| sh.carries) else { return false };
+        if found.folds[k].is_empty() { return false }
+        folding(&found.read,&found.strips[strip],&found.acrosses[k],path,&found.sheets[k].sheet).read(uv)
+            .is_some_and(|p| p.value < -super::fold::BEYOND)
+    };
     let keep = |f2: Face2,face: &crate::topo::Face,uv: Uv,p: V| -> Option<Option<bool>> {
-        if !own(f2,uv,p)? { return Some(None) }
+        if !own(f2,uv,p)? || folded(f2,uv) { return Some(None) }
         let n = face.surface.normal(uv)?;
         let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
         super::trim::burial_side(&swept,p,n,tol)

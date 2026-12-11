@@ -43,9 +43,11 @@ pub(crate) struct Use { pub face: Face2,pub span: [f64;2],pub image: Image }
 /// **A curve where candidates meet**: its curve over `span`, the parameters its images are read at
 /// to arrange them (each use's span's ends besides), and its uses. A curve one face alone holds
 /// (a sheet's rim no other candidate stands on) is a meeting of one use: where it bounds, the
-/// boundary is open, and said so.
+/// boundary is open, and said so. A meeting that is a `side` is its faces' own boundary by
+/// construction, its images given by samples (a wall's fold, #1121 §1): a piece of it is on its
+/// face as a rim, a rail or an edge is — on one face alone, not nowhere.
 #[derive(Clone,Debug)]
-pub(crate) struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub uses: Vec<Use>,pub name: String }
+pub(crate) struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub uses: Vec<Use>,pub name: String,pub side: bool }
 
 /// **How a cell is read** at a point of it (its face, its parameters, its point): `Some(None)`
 /// where it is off the boundary, `Some(Some(flip))` where it is the boundary — turned against its
@@ -624,7 +626,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 }
                 Some((u,fi))
             }).collect();
-        let side = on.iter().any(|&(u,_)| !matches!(mt.uses[u].image,Image::Samples(_) | Image::Fitted {..}));
+        let side = !on.is_empty() && mt.side || on.iter().any(|&(u,_)| !matches!(mt.uses[u].image,Image::Samples(_) | Image::Fitted {..}));
         if side || on.len() >= 2 { on } else { Vec::new() }
     });
     // 6. each face's halves, cycles and cells, each cell read

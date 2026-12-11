@@ -673,20 +673,8 @@ impl<'a> Smooth<'a> {
     /// neighbouring instants holds the point inside: the wall the contact sweeps there is its sheet
     /// past its fold, buried, and bounds nothing. None where the normal is not defined.
     pub fn second_rate(&self,group: usize,uv: Uv,w: &Twist,dw: &Twist) -> Option<f64> {
-        let s = self.group_surface(group).0;
-        let (x,su,sv) = s.d1(uv);
-        let n = crate::util::space::cross(su,sv);
-        let size = norm(n);
-        if !(size > 0.) { return None }
-        let n = scale(n,1./size);
-        let v = w.velocity(x);
-        let (suu,suv,svv) = crate::geom::second(s,uv);
-        let [a,b] = crate::geom::solved(su,sv,v);
-        let curving = crate::util::space::add(crate::util::space::add(scale(suu,a*a),scale(suv,2.*a*b)),scale(svv,b*b));
-        let f = -dot(n,curving)-dot(n,crate::util::space::add(dw.v0,crate::util::space::cross(dw.omega,x)))
-            +dot(n,crate::util::space::cross(w.omega,v));
         let outward = if self.brep.faces()[self.groups[group].faces[0]].reversed { -1. } else { 1. };
-        Some(outward*f)
+        second_rate(self.group_surface(group).0,uv,w,dw).map(|(f,_)| outward*f)
     }
 
     /// **How a followed curve stands to its fold** (`second_rate`, `Folding`): read at its ends and
@@ -1261,6 +1249,26 @@ enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: 
 /// stretch at its end `0` or `1`, or folded more than once.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Folding { Real,Buried,Folded(usize),Mixed }
+
+/// **`F″` at the point `uv` of surface `s`** (`Smooth::second_rate`, its normal the surface's own,
+/// `Su × Sv`, not turned outward), and the size of the terms it is made of — `|ω| |v| + |ω|² |x| +
+/// |ω′| |x| + |v₀′|`, what reads it as nought within the rounding (`fold`). None where the normal
+/// is not defined.
+pub(crate) fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)> {
+    let (x,su,sv) = s.d1(uv);
+    let n = crate::util::space::cross(su,sv);
+    let size = norm(n);
+    if !(size > 0.) { return None }
+    let n = scale(n,1./size);
+    let v = w.velocity(x);
+    let (suu,suv,svv) = crate::geom::second(s,uv);
+    let [a,b] = crate::geom::solved(su,sv,v);
+    let curving = crate::util::space::add(crate::util::space::add(scale(suu,a*a),scale(suv,2.*a*b)),scale(svv,b*b));
+    let f = -dot(n,curving)-dot(n,crate::util::space::add(dw.v0,crate::util::space::cross(dw.omega,x)))
+        +dot(n,crate::util::space::cross(w.omega,v));
+    let terms = norm(w.omega)*norm(v)+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0);
+    Some((f,terms))
+}
 
 /// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve
 /// whose fold stands at its root, at the instant the fold enters it, is folded at neither end.

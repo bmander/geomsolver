@@ -194,6 +194,16 @@ taught:
   partner meeting's parameters read straight between samples). The pinch at edge 15 posed at the
   start is gone; at 0.3 rad the open or pinched pieces are 38, most of them the folded wall 9
   (kept whole, its cuts dangling) and the end poses' cuts beside it.
+- **#1121 §1: the fold solved as a curve.** Each wall's `{g = 0, F″ = 0}` is seeded on a grid,
+  closed on by bisection and traced by continuation (`swept::fold`), both equations within 1e-12,
+  the four flank walls each folding rim to rim at 0.3 rad, in 80 ms. Laid as a side of its wall, the
+  fold parts wall 9: past it, `F″ < 0`, off; before it, kept. The arrangement had dropped it as
+  nowhere (a meeting of samples on one face), and it lies on one face only, so it is a side. What it
+  shows next: between the fold and the curve where the end pose meets the wall lies a sliver the
+  end pose buries (2e-5 deep), and that curve is laid from the end pose's trace, whose image on the
+  wall reads the witness's instant — 0.3, the pose's own, along its rim — while the wall's own trace
+  of it (0.2476 of 0.2485 long) is dropped as the shorter. The fold of walls 9 and 10 then bounds
+  a kept cell, open; 24 pieces open or pinched, as before.
 
 ## Why
 

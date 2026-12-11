@@ -25,6 +25,7 @@ pub mod trim;
 pub mod contacts;
 pub mod general;
 pub mod smooth;
+pub mod fold;
 pub(crate) mod fit;
 pub mod generated;
 pub mod shadow;
