@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.36.1] - 2026-12-11
+
 - **A thread countersunk at both ends is cut in a third of a second** (brep-bench's
   `parts/threaded-nut-countersunk`, which timed out at two minutes). A line screwed meets a cone
   with its two roots told apart by the sign of `√D`, not by size: a flank along the cone's
