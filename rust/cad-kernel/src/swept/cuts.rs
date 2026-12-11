@@ -1425,9 +1425,12 @@ pub fn between(ctx: &Tracing,partings: &[((usize,usize),Uv,Uv)],eps: f64,samples
         };
         if buried(&na) == buried(&nb) { say("its burial does not part them"); return out }
         // (the point read on lies on the boundary, buried by nothing: one buried by less than `eps`
-        // was read on within the tolerance, a cell all but buried — read off, rightly)
-        let clear = |b: &Option<Burial>| b.is_none_or(|b| b.depth >= -CLEAR*eps);
-        if !clear(if buried(&na) { &nb } else { &na }) { say("the point read on is buried within the tolerance"); return out }
+        // was read on within the tolerance, a cell all but buried — read off, rightly; a sheet's
+        // point read at its own instant is the tool there, its depth its fit, buried by nothing —
+        // its instant read within a thousandth of the roll, ill held where the sheet grazes itself)
+        let hair = 1e-3*(ctx.roll[1]-ctx.roll[0]).abs();
+        let clear = |b: &Option<Burial>,uv: Uv| b.is_none_or(|b| b.depth >= -CLEAR*eps || (k >= 2 && (b.at-uv[1]).abs() <= hair));
+        if !(if buried(&na) { clear(&nb,b) } else { clear(&na,a) }) { say("the point read on is buried within the tolerance"); return out }
         let point = |m: f64| -> Uv { [a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m] };
         let (mut l,mut h) = (0f64,1f64);
         let from_l = buried(&na);

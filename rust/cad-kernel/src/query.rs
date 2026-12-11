@@ -2988,7 +2988,24 @@ impl<'a> Located<'a> {
         self.nearest_read(p,reach,Some(feet))
     }
 
-    fn nearest_read(&self,p: V,reach: f64,mut feet: Option<&mut Feet>) -> Option<Nearest> {
+    /// **How far `p` stands from the boundary, where that is within `reach`**, and the feature
+    /// read there: `nearest_feature`'s distance, unsigned — read on the boundary too, where
+    /// `nearest_feature` gives none (a point on an edge, whose side `solid_place` reads `On`).
+    pub(crate) fn nearest_unsigned(&self,p: V,reach: f64) -> Option<(f64,Feature)> {
+        self.nearest_foot(p,reach,None).map(|(d,feature,_,_)| (d,feature))
+    }
+
+    fn nearest_read(&self,p: V,reach: f64,feet: Option<&mut Feet>) -> Option<Nearest> {
+        let (d,feature,at,side) = self.nearest_foot(p,reach,feet)?;
+        let outside = match side.or_else(|| match feature { Feature::Edge {edge,t} => self.edge_side(edge,t,sub(p,at)),_ => None }) {
+            Some(out) => out,
+            None => match self.solid_place(p) { Place::In => false,Place::Out => true,Place::On => return None },
+        };
+        Some(Nearest {signed:if outside { d } else { -d },feature,at})
+    }
+
+    /// The nearest feature's distance, the feature, its point and the side its face's normal reads.
+    fn nearest_foot(&self,p: V,reach: f64,mut feet: Option<&mut Feet>) -> Option<(f64,Feature,V,Option<bool>)> {
         if let Some(f) = feet.as_deref_mut() {
             if f.faces.len() != self.b.faces().len() { f.faces = vec![None;self.b.faces().len()] }
             if f.edges.len() != self.b.edges().len() { f.edges = vec![None;self.b.edges().len()] }
@@ -3056,12 +3073,7 @@ impl<'a> Located<'a> {
                 }
             }
         }
-        let (d,feature,at,side) = best?;
-        let outside = match side.or_else(|| match feature { Feature::Edge {edge,t} => self.edge_side(edge,t,sub(p,at)),_ => None }) {
-            Some(out) => out,
-            None => match self.solid_place(p) { Place::In => false,Place::Out => true,Place::On => return None },
-        };
-        Some(Nearest {signed:if outside { d } else { -d },feature,at})
+        best
     }
 
     /// **Which side of the solid a point stands whose nearest point of the boundary is `t`

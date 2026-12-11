@@ -1578,7 +1578,22 @@ a buried band merged into the kept cell beside it. Two meetings are one point, w
 slid to a meeting or an image's end to another's curve, only where they are one in the parameters
 of every face both lie on, the face the crossing was found on included (`agree`): a sheet folding
 back through its own rim puts two points 0.049 apart in instant 3e-8 apart in space, and the
-crossing slid to the wrong one. Gate: none yet; the tapered worm at 0.3 rad (#1121) reads both.
+crossing slid to the wrong one. A cut is along a meeting already laid where it is one with it in
+the parameters of its face and its partner's, the meeting's read where the face's foot of its point
+from its image's puts them (an image of samples read straight between them drifts along the curve:
+a fan's cut traced twice read 1.5e-5 of the roll apart, 1e-5 apart in space, and was laid twice,
+its copies parting slivers no point read). A wall's rail leaving its fan through the chain's end
+between two of its looks is closed on by halving to where it leaves (`strips::meetings`): stopped
+at its last look on the fan, it left the fan's cell beside it unparted. A sheet's own point is the
+tool's where it lies within the tolerance of the tool at its own instant, read unsigned
+(`member::Solid::near`): a fan's point lies on its chain, where no side is read, and its cells
+beside a rail read off at a point. Healing, a piece bounding one kept face or three is read
+against each kept cell beside it (`Sewn::Parted`), and a sheet's point read on whose depth is its
+own instant's, within a thousandth of the roll, is buried by nothing (`cuts::between`): a cell kept
+up to a piece whose other side is not is buried beside it, in a sliver beside a rail no point of
+the cell read (the thread's fan beside a wall its start pose buries 2e-3 deep, the sliver 4e-4 of
+the fan wide), and the cut is seeded between the piece's point and the cell's. Gate: none yet; the
+tapered worm at 0.3 rad (#1121) reads each.
 
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a

@@ -183,6 +183,17 @@ taught:
   instant because `agree` skipped the face it was found on (now every face). Open pieces in the
   last pass fell from 70 to 48. What remains: shallow end-pose burials read on within the band
   (rightly off), fan points `own` cannot place, and fan (20,0) grazing its rim, pinching at edge 15.
+- **A sliver beside a rail is found from the open piece it leaves.** The fan of chain 3 is parted
+  by its walls' rails into strips on and off; a wall of group 3 is buried whole by its start pose
+  (2.2e-3 at its rail), and so is the fan in a sliver beside the rail, 4e-4 of it wide, which no
+  point of the cell read. The rail then bounds the fan's cell alone. Healing now reads every open
+  or pinched piece against each kept cell beside it: the piece's point, buried, and the cell's
+  nearest point read on part the cell, and the cut is seeded between them. Three misreadings were
+  in the way: a fan's points read as not the tool's (no signed distance on the chain itself), a
+  rail stopped at its last look before leaving the fan, and a cut traced twice laid twice (its
+  partner meeting's parameters read straight between samples). The pinch at edge 15 posed at the
+  start is gone; at 0.3 rad the open or pinched pieces are 38, most of them the folded wall 9
+  (kept whole, its cuts dangling) and the end poses' cuts beside it.
 
 ## Why
 

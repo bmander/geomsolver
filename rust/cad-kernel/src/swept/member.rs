@@ -163,6 +163,13 @@ impl Solid {
         Some(crate::query::Nearest {signed:n.signed/scale,..n})
     }
 
+    /// **How far `p` stands from the boundary, where within `reach`**: `nearest`'s distance,
+    /// unsigned, so read on an edge too, where `nearest` reads no side.
+    pub(crate) fn near(&self,p: V,reach: f64) -> Option<f64> {
+        let (held,scale) = &self.held;
+        held.nearest_unsigned(p.map(|x| x*scale),reach*scale).map(|(d,_)| d/scale)
+    }
+
     /// How many triangles the boundary is meshed in.
     pub(crate) fn triangles(&self) -> usize { self.tris.len() }
 

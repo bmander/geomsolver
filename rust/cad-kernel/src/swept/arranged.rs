@@ -629,7 +629,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     });
     // 6. each face's halves, cycles and cells, each cell read
     struct Arranged { halves: Vec<Half>,cell_of: Vec<Option<usize>>,cells: Vec<(Vec<usize>,Option<bool>)>,uses: Vec<(usize,usize)>,
-        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)> }
+        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)>,ons: Vec<Vec<Uv>> }
     let arranged: Vec<Result<Arranged,KernelError>> = crate::util::par::indices(faces.len(),|fi| {
         let f2 = faces[fi];
         let face = face_of(f2);
@@ -730,6 +730,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             eprint!("{out}");
         };
         let mut parted: Vec<(Uv,Uv)> = Vec::new();
+        let mut cell_ons: Vec<Vec<Uv>> = vec![Vec::new();cells.len()];
         for (ci,cell) in cells.iter_mut().enumerate() {
             let polys: Vec<Vec<Uv>> = cell.0.iter().map(|&c| rings_c[c].clone()).collect();
             let points = inner_points(&polys,heal);
@@ -766,6 +767,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 return Err(refused(format!("arranged: a cell {ci} of face {f2:?} ({}) is read nowhere",face.surface.kind()),at))
             };
             cell.1 = v;
+            if v.is_some() { cell_ons[ci] = ons.clone() }
             // (a cell read both ways: each point off with the point on nearest it, a few)
             if heal && !ons.is_empty() {
                 for &off in offs.iter().take(PARTINGS) {
@@ -776,14 +778,11 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             }
         }
         let cell_of: Vec<Option<usize>> = (0..halves.len()).map(|h| cell_of_cycle[cycle_of[h]]).collect();
-        Ok(Arranged {halves,cell_of,cells,uses,out,parted})
+        Ok(Arranged {halves,cell_of,cells,uses,out,parted,ons:cell_ons})
     });
     let arranged: Vec<Arranged> = arranged.into_iter().collect::<Result<_,_>>()?;
-    let parted: Vec<(Face2,Uv,Uv)> = arranged.iter().enumerate().flat_map(|(fi,a)| { let f = faces[fi]; a.parted.iter().map(move |&(x,y)| (f,x,y)) }).collect();
-    if !parted.is_empty() {
-        if crate::timing() { eprintln!("arranged: {} cells read both ways by {:?}",parted.len(),clock.elapsed()) }
-        return Ok(Sewn::Parted(parted))
-    }
+    let mut parted: Vec<(Face2,Uv,Uv)> = arranged.iter().enumerate().flat_map(|(fi,a)| { let f = faces[fi]; a.parted.iter().map(move |&(x,y)| (f,x,y)) }).collect();
+    if !parted.is_empty() && crate::timing() { eprintln!("arranged: {} cells read both ways by {:?}",parted.len(),clock.elapsed()) }
     if crate::timing() { eprintln!("arranged: cells read by {:?}: {} cells, {} kept",clock.elapsed(),arranged.iter().map(|a| a.cells.len()).sum::<usize>(),
         arranged.iter().map(|a| a.cells.iter().filter(|c| c.1.is_some()).count()).sum::<usize>()) }
     // 7. which pieces bound: on each face, a piece with one side kept (or both, turned the same way,
@@ -798,6 +797,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             let kept = |c: Option<usize>| c.and_then(|c| a.cells[c].1);
             match (kept(l),kept(r)) {
                 (Some(x0),Some(y0)) if x0 == y0 => g.join(l.unwrap(),r.unwrap()),
+                (Some(_),Some(_)) if heal && !parted.is_empty() => {}
                 (Some(_),Some(_)) => {
                     let p = &pieces[x.piece];
                     return Err(refused(format!("arranged: face {f2:?} is kept turned both ways across {}",meetings[p.m].name),meetings[p.m].curve.point(0.5*(p.t[0]+p.t[1]))))
@@ -832,6 +832,28 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             wrong.push(refused(format!("arranged: the two faces kept beside a piece of {} over {:?} ({}) walk it the same way",meetings[p.m].name,p.t,named(b)),at));
         }
     }
+    // (healing, a piece bounding one kept face or three is read against each kept cell beside it: a
+    // cell kept up to a piece whose other side is not is buried beside it where the piece is — a
+    // sliver beside a rail no point of the cell read, its cut seeded nowhere on the lattice — and
+    // the piece's point and the cell's nearest point read on part it, #1121)
+    if heal {
+        for (pi,b) in bounding.iter().enumerate() {
+            if b.is_empty() || b.len() == 2 { continue }
+            let p = &pieces[pi];
+            let mid = 0.5*(p.t[0]+p.t[1]);
+            for &(u,fi) in &present[pi] {
+                let a = &arranged[fi];
+                let Some(h) = a.halves.iter().position(|x| x.piece == pi) else { continue };
+                let uv = meetings[p.m].uv(u,mid,candidates);
+                for c in [a.cell_of[h],a.cell_of[h^1]].into_iter().flatten() {
+                    if a.cells[c].1.is_none() { continue }
+                    let near = a.ons[c].iter().copied().min_by(|x,y| (x[0]-uv[0]).hypot(x[1]-uv[1]).total_cmp(&(y[0]-uv[0]).hypot(y[1]-uv[1])));
+                    if let Some(on) = near { parted.push((faces[fi],on,uv)) }
+                }
+            }
+        }
+    }
+    if heal && !parted.is_empty() { return Ok(Sewn::Parted(parted)) }
     if !wrong.is_empty() {
         if crate::debug() {
             for w in &wrong { eprintln!("{} at {:?}",w.msg,w.witness) }

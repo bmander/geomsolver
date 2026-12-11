@@ -714,11 +714,27 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
                     let Some(f) = fan_of(strips[strip].sides()[side]) else { continue };
                     let fan = &sheets[f].sheet;
                     for span in on_spans(&curve,sheets[f].surface(),tol) {
-                        let mut samples = Vec::new();
-                        for t in within(&ts,span) {
+                        // (where the rail leaves the fan through its chain's end, between two of
+                        // its looks, the way out closed on by halving: a rail stopped at its last
+                        // look on the fan left a hair of it unparted, a cell of the thread's fan
+                        // read both ways about the rail's end, #1121)
+                        let on_fan = |t: f64| -> Option<f64> {
                             let p = curve.point(t);
                             let x = fan.rim_inverse(t,p);
-                            if distance(fan.rim(x,t).0,p) > near { break }
+                            (distance(fan.rim(x,t).0,p) <= near).then_some(x)
+                        };
+                        let mut samples: Vec<(f64,Uv)> = Vec::new();
+                        for t in within(&ts,span) {
+                            let Some(x) = on_fan(t) else {
+                                let Some(&(mut lo,_)) = samples.last() else { break };
+                                let mut hi = t;
+                                while hi-lo > 1e-13*(sh.roll[1]-sh.roll[0]).abs() {
+                                    let m = 0.5*(lo+hi);
+                                    if on_fan(m).is_some() { lo = m } else { hi = m }
+                                }
+                                if let Some(x) = on_fan(lo).filter(|_| lo > samples[samples.len()-1].0) { samples.push((lo,[x,lo])) }
+                                break
+                            };
                             samples.push((t,[x,t]));
                         }
                         if samples.len() >= 2 { uses.push(Use {face:sheet(f),span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)}) }
@@ -860,11 +876,18 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
             let rim = |i: usize| -> bool { on_rim(read,strips,sheets,c,i,[a,b]) };
             // (along a meeting where it lies on it in space and is one with it in the parameters of
             // its own face and its partner's, where the meeting has an image: beside a wall's edge of
-            // regression a span of the roll is a hair in space)
+            // regression a span of the roll is a hair in space; the meeting's parameters there its
+            // face's foot of its point, from its image's: an
+            // image of samples read between them drifts along the curve — a fan's cut traced twice
+            // read 1.5e-5 of the roll apart, 1e-5 apart in space, and was laid twice, #1121 — and
+            // the foot from the image's own stays on its branch where the face folds; the foot held
+            // to the face's domain, a point a hair past it is read as its image gives it)
             let one = |m: &Meeting,i: usize,t: f64| -> bool {
                 let mine = std::iter::once((c.sheet,c.uv[i])).chain(at[i]);
                 mine.into_iter().all(|(f,uv)| m.uv_on(f,t,candidates).is_none_or(|x| {
-                    super::arranged::one_in_parameters(&candidates[f.0].faces()[f.1].surface,x,uv,SNAP*tol)
+                    let surface = &candidates[f.0].faces()[f.1].surface;
+                    let one = |x: Uv| super::arranged::one_in_parameters(surface,x,uv,SNAP*tol);
+                    one(x) || surface.foot_from(m.curve.point(t),x).is_some_and(one)
                 }))
             };
             let along: Vec<bool> = c.pts.iter().enumerate().map(|(i,&p)| rim(i) || out.iter().any(|m| {
@@ -991,7 +1014,9 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let own = |f2: Face2,uv: Uv,p: V| -> Option<bool> {
         if f2.0 < 2 { return Some(true) }
         let q = path.pose(uv[1]).ok()?.inverse().point(p);
-        Some(solid.nearest(q,2.*own_reach).is_some_and(|n| n.signed.abs() <= own_reach))
+        // (unsigned: a fan's point lies on its chain, where the side is read `On` and no signed
+        // distance given — read so, a fan's cells beside a rail read off at a point, #1121)
+        Some(solid.near(q,2.*own_reach).is_some_and(|d| d <= own_reach))
     };
     let keep = |f2: Face2,face: &crate::topo::Face,uv: Uv,p: V| -> Option<Option<bool>> {
         if !own(f2,uv,p)? { return Some(None) }
