@@ -2039,18 +2039,8 @@ fn screwed_meeting(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     let iso = |u: f64| crate::blend::Iso::curve(blend.clone(),u);
     let ruling = |v: f64| Curve::Line {p:blend.carry.at(a0,v),d:unit(blend.carry.dir(run,v))};
     match other {
-        Surface::Cylinder(c,r) if norm(cross(c.z,z)) <= part::PARALLEL && norm(perp(sub(c.o,o))) <= tol.length() => {
-            let (w0,w1) = (perp(sub(a0,o)),perp(run));
-            let qa = dot(w1,w1);
-            if qa <= part::PARALLEL_SQUARED*dot(run,run) { return None }
-            // the line's point nearest the axis, and how far it passes it
-            let u = -dot(w0,w1)/qa;
-            let foot = norm(add(w0,scale(w1,u)));
-            if (foot-r).abs() <= tol.length() { return Some(vec![iso(u)]) }
-            if foot > *r { return Some(vec![]) }
-            let h = ((r-foot)*(r+foot)).sqrt()/qa.sqrt();
-            Some(vec![iso(u-h),iso(u+h)])
-        }
+        Surface::Cylinder(c,r) if norm(cross(c.z,z)) <= part::PARALLEL && norm(perp(sub(c.o,o))) <= tol.length() =>
+            Some(line.helices_at(*r,tol.length())?.into_iter().map(iso).collect()),
         Surface::Plane(f) if norm(cross(f.z,z)) <= part::PARALLEL && line.level() => {
             // the ruling at the plane's height: `v` where the line climbs to it
             let v = line.v_at(f.o);
@@ -2282,7 +2272,7 @@ fn screwed_line_cone(sheet: &Surface,blend: &std::sync::Arc<super::blend::Blend>
     // apart. The circle's radius there, not at the cone's frame: a cone framed at its apex, a
     // countersink revolved from a triangle, has none there, and its meeting with a thread's flank,
     // stepped as if its every circle were the least, was cut into 2.4 million chords)
-    let radius = |p: V| { let d = sub(p,f.o); norm(sub(d,scale(z,dot(d,z)))) };
+    let radius = |p: V| super::geom::off_axis(p,f.o,z);
     let apart = |x: f64,y: f64,v: f64,w: f64| match (point(x,v),point(y,w)) {
         (Some(p),Some(q)) => distance(p,q) > std::f64::consts::PI/1024.*radius(p).max(radius(q)).max(CHORD_LEAST*size),
         _ => false,
@@ -2827,12 +2817,9 @@ fn branches(m: &Branches,traced: &dyn Fn(Vec<V>,bool) -> Curve) -> Vec<Curve> {
                 let Some(r) = roots(v) else { continue };
                 let p = point(r[k],v);
                 if let Some((w,was)) = last.filter(|&(_,was)| was != p.is_some()) {
-                    let (mut inside,mut outside) = if was { (w,v) } else { (v,w) };
-                    for _ in 0..64 {
-                        let m = 0.5*(inside+outside);
-                        if m == inside || m == outside { break }
-                        if at(m).is_some() { inside = m } else { outside = m }
-                    }
+                    let (inside,outside) = if was { (w,v) } else { (v,w) };
+                    let (inside,_) = crate::util::roots::bisect(inside,outside,|a,b| 0.5*(a+b),
+                        |a,b| { let m = 0.5*(a+b); m != a && m != b },|m| at(m).is_some());
                     if inside != w && inside != v { pts.push(at(inside)) }
                 }
                 last = Some((v,p.is_some()));

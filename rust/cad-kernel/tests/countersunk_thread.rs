@@ -116,8 +116,7 @@ fn a_flank_along_a_countersinks_generators_meets_it_in_one_curve_on_the_cone() {
                             assert!((-0.02..=1.02).contains(&u) || sheet.implicit(p).abs() <= 1e-9,"{p:?} at u = {u}, past the sheet's side");
                         }
                     }
-                    &Curve::Line {p,..} => on(p),
-                    Curve::Circle(f,r) => on(add(f.o,[*r*f.x[0],*r*f.x[1],*r*f.x[2]])),
+                    Curve::Line {..} | Curve::Circle(..) => on(c.point(0.)),
                     c => panic!("the sheet meets the cone in a {}",c.kind()),
                 }
             }

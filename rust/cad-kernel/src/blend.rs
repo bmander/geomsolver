@@ -701,6 +701,22 @@ impl ScrewedLine {
     pub(crate) fn pitch(&self) -> f64 { self.rise/self.angle }
     /// The `v` of the ruling level with `p` (a level line's).
     pub(crate) fn v_at(&self,p: V) -> f64 { dot(sub(p,self.p0),self.axis)/self.rise }
+    /// **The `u` of each helix the line's points trace at the distance `big` from the axis**: the
+    /// screw keeps each point's distance, and the point at `u` stands `|w₀ + u w₁|` from it (`w₀`,
+    /// `w₁` its start and run square to the axis), so the roots of `|w₀ + u w₁|² = big²` — two, one
+    /// where the line passes that distance within `near` (the sheet touching the cylinder along that
+    /// helix), or none. `None` for a line along the axis, at one distance all its length.
+    pub(crate) fn helices_at(&self,big: f64,near: f64) -> Option<Vec<f64>> {
+        let perp = |x: V| sub(x,scale(self.axis,dot(x,self.axis)));
+        let (w0,w1) = (perp(sub(self.p0,self.centre)),perp(self.run));
+        let qa = dot(w1,w1);
+        if qa <= crate::util::part::PARALLEL_SQUARED*dot(self.run,self.run) { return None }
+        // the line's point nearest the axis, and how far it passes it
+        let u = -dot(w0,w1)/qa;
+        let foot = norm(add(w0,scale(w1,u)));
+        Some(if (foot-big).abs() <= near { vec![u] } else if foot > big { Vec::new() }
+            else { let h = ((big-foot)*(big+foot)).sqrt()/qa.sqrt(); vec![u-h,u+h] })
+    }
     /// The line's point at `u = 0` turned to `v`, about the centre (its rise left off), and its run
     /// turned likewise.
     fn turned(&self,v: f64) -> (V,V) {
