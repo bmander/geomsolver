@@ -13,7 +13,7 @@ use std::f64::consts::{FRAC_PI_2,TAU};
 /// brep-bench's tapered thread (`swept/tapered-thread-turned-once-in-mesh`): a rack's trapezoid on
 /// a cone of 5° about the line through (0, 30, 6) along x, its flanks 20° from square to the axis,
 /// a lead of 2π, cut off at x = 30 and 40.
-fn thread() -> Brep {
+pub(crate) fn thread() -> Brep {
     let at = [0.,30.,6.];
     let (tan5,tan20) = (5f64.to_radians().tan(),20f64.to_radians().tan());
     let (from,to) = (30.,40.);
@@ -32,7 +32,7 @@ fn thread() -> Brep {
 
 /// The worm's motion seen from its gear: a turn about the worm's axis, and a thirtieth of it the
 /// other way about z.
-fn in_mesh() -> Trajectory {
+pub(crate) fn in_mesh() -> Trajectory {
     let worm = Trajectory::Twist(Screw {origin:[0.,30.,6.],axis:[1.,0.,0.],ratio:1.,advance:0.});
     let gear = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1./30.,advance:0.});
     Trajectory::Relative {source:Box::new(worm),observer:Box::new(gear)}

@@ -1582,12 +1582,10 @@ crossing slid to the wrong one. A cut is along a meeting already laid where it i
 the parameters of its face and its partner's, the meeting's read where the face's foot of its point
 from its image's puts them (an image of samples read straight between them drifts along the curve:
 a fan's cut traced twice read 1.5e-5 of the roll apart, 1e-5 apart in space, and was laid twice,
-its copies parting slivers no point read). A wall's rail leaving its fan through the chain's end
-between two of its looks is closed on by halving to where it leaves (`strips::meetings`): stopped
-at its last look on the fan, it left the fan's cell beside it unparted. A sheet's own point is the
-tool's where it lies within the tolerance of the tool at its own instant, read unsigned
-(`member::Solid::near`): a fan's point lies on its chain, where no side is read, and its cells
-beside a rail read off at a point. Healing, a piece bounding one kept face or three is read
+its copies parting slivers no point read). A wall's own point must lie within the tolerance
+of the tool at its own instant, read unsigned (`member::Solid::near`). A fan's point lies on its
+chain by construction and is eligible where its outward signs differ. Healing, a piece bounding
+one kept face or three is read
 against each kept cell beside it (`Sewn::Parted`), and a sheet's point read on whose depth is its
 own instant's, within a thousandth of the roll, is buried by nothing (`cuts::between`): a cell kept
 up to a piece whose other side is not is buried beside it, in a sliver beside a rail no point of
@@ -1616,7 +1614,30 @@ flank's four walls once, rim to rim; every fold point solves both equations with
 terms, lies on its wall, the laid curve passes through it, and the wall's map is singular there
 (`W_u ∥ W_s`, read by the wall alone) within a thousandth of the angle a twentieth of its width
 either side. Every curve within reach of its strip's faces is built as a wall (`strips::candidates`),
-so a cut never names a wall not built; that rule has no gate of its own.
+so a cut can name even a wall whose contact reads buried at the stations. The full-turn gate
+below counts these walls.
+
+**Candidate sheets have their boundary meetings before the first depth query** (#1121 §2,
+`strips::candidate_sheets`). The two poses keep their own edges. On a fan each such edge uses
+one unit of the chain's parameter, with its direction given by the chain. A shared vertex gives
+one rail on the incident fans. The sides of a wall are given over its whole domain, including
+the portions carried past the ends of a strip. Both sides of a fold have the same image in
+the wall's chart, walked in opposite directions by the two cells.
+
+The limit of a silhouette on a chain is a zero of either incident group's normal velocity.
+`swept::silhouette` encloses the value and gradient in the edge parameter and instant using
+the separate series for the edge and the motion. `zero_set::trace` searches the rectangle,
+including for closed components, and a sampled or unresolved search is refused. A constant
+twist reduces to one-dimensional isolation, with a planar conic solved as a sinusoid.
+An edge in contact throughout has no isolated root. The fan carries the whole chain. Its
+cells are eligible only where the two outward signs differ. Each root curve names a group
+and meets its wall at the same instant. The wall of a plane carries the zero line of its
+affine normal velocity across the tool's reach. A plane with no contact needs no wall.
+If two groups share the same limit over a constant twist, both walls are candidates. Sewing
+them needs a three-way meeting, so the strip road still declines that solid.
+Gates in `swept_candidates` check a double root between samples, the cylinders of a rotating
+block and the boundary meetings of the tapered thread in mesh. The thread over a whole turn
+has two poses of 20 faces each, 25 walls, 12 fans and six folds.
 
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a

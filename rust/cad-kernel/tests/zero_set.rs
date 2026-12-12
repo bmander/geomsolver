@@ -338,6 +338,15 @@ fn a_curve_run_rim_to_rim_is_one_piece() {
 }
 
 #[test]
+fn a_whole_rim_in_contact_is_not_a_list_of_isolated_roots() {
+    let s = [1.,1.];
+    let plane = Plane::new(s,vec![Box::new(|p| (p[1],Some([0.,1.]),0.))])
+        .bounded(move |cell| Bound {value:xy(cell,s).1,grad:Some([k(0.),k(1.)])});
+    let err = trace(&plane,&question([[0.,1.],[0.,1.]],1e-9,0.1)).unwrap_err();
+    assert!(err.msg.contains("could not be isolated"),"{err:?}");
+}
+
+#[test]
 fn a_curve_touching_the_rim_without_crossing_is_cut_at_the_touch() {
     // `v = −1 + 0.8 (u − 0.2)²` touches the bottom of the rim at `u = 0.2`
     let s = [1.,1.];

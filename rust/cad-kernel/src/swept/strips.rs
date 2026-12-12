@@ -29,29 +29,23 @@
 //! (`track`), each a wall over the stations it comes near the strip's own faces at; a curve that is
 //! no graph across the strip, or two that meet, are refused by name.
 //!
-//! **A chain's fan** is the chain carried over the whole roll, `F(s, x) = M(s) C(x)`, `x` its
-//! length along it: smooth across its vertices, where the chain is (`Smooth::arc`), with no event
-//! either — what of it is a stretch bounding the sweep is the trim's.
+//! **A fan** carries its entire sharp chain over the roll. The two groups' normal velocities
+//! cut the fan into cells by their zero sets (`silhouette`). Only opposite signs can bound.
+//! A plane group whose contact crosses it contributes the line of contact swept over the roll.
 //!
-//! **The candidates** are those walls and fans and the tool at each end of the roll, each wall and
-//! fan fitted through exact points on one grid (`fit::fitted`). What the trim could not find of
-//! their meetings is given (`topo::Given`): a wall's two rails, with its sides' fans; its rails on
-//! the ends' chains, the roots there followed (`end_rails`); two fans' corner, the path of the
-//! vertex they share; each wall's and fan's rim on a face of the tool posed at an end it is carried
-//! from there; and every other meeting of a sheet's face with another candidate's face as its
-//! **cuts** (`cuts::cuts`), traced in the sweep's own coordinates from a witness on the tool and
-//! laid through their exact points — the side traced the longer kept of each pair. Every other
-//! pair is given apart, as no curve, which the arrangement does not search again. Every wall
-//! within reach of the tool's own faces is built: which of its stretches bound is the cuts' and
-//! the trim's to say, not a reading of its rate ahead of them.
+//! **The candidates** are those walls and fans and the tool at each end of the roll.
+//! `boundaries` gives their meetings before any depth queries. Posed edges carry their own
+//! images on the fans, vertex paths join adjacent fans, and each root curve names the chain
+//! and group whose fan and wall it joins. A fold parts the wall in its own chart. Then
+//! `cuts::cuts` traces the other meetings on the equations of the burial witness.
 //!
-//! What it does not take, refused by name: a curved group that is no strip (its chains not two
-//! sides running along it), a plane face whose own contact crosses it, a curve on a strip that
-//! does not cross it as a graph, and two curves that meet within the roll.
+//! A curved group must be a strip with two sides, its contact curves disjoint graphs across
+//! it. A chain contact the interval search cannot settle is refused with the edge and group.
 use crate::geom::{Curve,Rigid,Surface,Uv};
 use crate::family::{Rail,Rim,Run};
 use crate::topo::{Brep,EdgeCurve};
-use super::arranged::{Face2,Meeting,SNAP};
+use super::arranged::{Face2,SNAP};
+pub use super::arranged::{Meeting,Image,Use};
 use crate::trajectory::{Pose,Trajectory,Twist};
 use crate::util::space::{distance,norm};
 use super::closed::Unbuilt;
@@ -428,14 +422,23 @@ fn chain_curve(read: &Smooth,c: usize) -> Result<Curve,Unbuilt> {
 
 /// What a candidate sheet carries: a wall of a strip's curve, or a chain's fan.
 #[derive(Clone,Copy,Debug,PartialEq)]
-enum Carries { Wall { strip: usize },Fan { chain: usize } }
+enum Carries { Wall { strip: usize },Plane { group: usize },Fan { chain: usize } }
+
+impl Carries {
+    fn group(self,strips: &[Strip]) -> Option<usize> {
+        match self {
+            Carries::Wall {strip} => Some(strips[strip].group),
+            Carries::Plane {group} => Some(group),
+            Carries::Fan {..} => None,
+        }
+    }
+}
 
 /// A candidate sheet: its exact sheet (`family::Sheet`: `u` across it, the roll `s` along it), what
 /// it carries, the roll it spans, and its sheet of one face.
 struct Sheet { sheet: Arc<crate::family::Sheet>,carries: Carries,roll: [f64;2],brep: Brep }
 
 impl Sheet {
-    fn surface(&self) -> &Surface { &self.brep.faces()[0].surface }
     /// Its rail at `u` (nought or one), along the roll.
     fn rail(&self,u: f64) -> Curve { Rail::curve(self.sheet.clone(),u) }
     /// Its rim at the instant `s`, across it.
@@ -469,25 +472,41 @@ fn sheet_of(sheet: &Arc<crate::family::Sheet>,name: String) -> Brep {
     out.finish()
 }
 
-/// **Whether the strip road reads the tool** (`candidates`' first steps): every curved group a
-/// strip, and every plane group's contact clear of it at the roll's stations. The tool read as
-/// smooth pieces and its strips; refused by name where not.
+/// Read the curved groups as strips. Planes have their own contact lines.
 fn strips(read: &Smooth) -> Result<Vec<Strip>,Unbuilt> {
     let mut out = Vec::new();
     for g in 0..read.groups.len() {
         if matches!(read.brep.faces()[read.groups[g].faces[0]].surface,Surface::Plane(_)) { continue }
         out.push(Strip::read(read,g).map_err(|why| failed(format!("{NOT_STRIPS}: {why}")))?);
     }
-    if out.is_empty() { return Err(failed(format!("{NOT_STRIPS}: no curved face"))) }
     Ok(out)
 }
 
-/// **The candidates of the strip road** (see the module) and the meetings given between them: the
-/// walls, the fans and the tool at either end of the roll.
-/// **What the strip road found of a tool and a motion** (`candidates`): the tool read, its strips
-/// and their curves followed, the sheets (and which of them are walls, by curve and stations), and
-/// the candidates — the tool posed at either end of the roll, then each sheet.
-pub(crate) struct Found<'a> { read: Smooth<'a>,strips: Vec<Strip>,curves: Vec<Followed>,sheets: Vec<Sheet>,walls: Vec<(usize,[usize;2])>,
+/// A plane's g is affine. Carry its zero line, centred at the projection
+/// of the tool box's centre and extended far enough to cover the whole face.
+/// The chain roots cut this carrier to the face, including any holes.
+fn plane_wall(tool: &Brep,surface: &Surface,group: usize,path: &Trajectory,roll: [f64;2],exact: f64) -> Result<Sheet,Unbuilt> {
+    let (lo,hi) = tool.bounds();
+    let [x,y] = surface.inverse(std::array::from_fn(|k| 0.5*(lo[k]+hi[k])));
+    let reach = distance(lo,hi);
+    let numbers = |s| -> Result<Vec<Vec<f64>>,Unbuilt> {
+        let pose = path.pose(s)?;
+        let [c,a,b] = surface.plane_contact(&Twist::body(path.at(s)?)).unwrap();
+        let d = a*a+b*b;
+        if !(d > 0.) { return Err(failed(format!("strips: plane group {group} has no unique contact line at {s}"))) }
+        let q = (c+a*x+b*y)/d;
+        let end = |h: f64| pose.point(surface.point([x-a*q-b*h,y-b*q+a*h]));
+        let h = reach/d.sqrt();
+        Ok(vec![end(-h).into_iter().chain(end(h)).collect()])
+    };
+    let sheet = Arc::new(crate::family::solved(&[Run::Line],&numbers,roll,exact,&[],1)?.remove(0).layered());
+    let brep = sheet_of(&sheet,format!("plane wall of group {group}"));
+    Ok(Sheet {sheet,carries:Carries::Plane {group},roll,brep})
+}
+
+/// The candidates in order, with the data needed to construct their boundaries.
+pub(crate) struct Found<'a> { read: Smooth<'a>,strips: Vec<Strip>,sheets: Vec<Sheet>,
+    rails: Vec<super::silhouette::Rail>,
     acrosses: Vec<crate::family::Across>,folds: Vec<Vec<super::fold::Fold>>,candidates: Vec<Brep> }
 
 pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Found<'a>,Unbuilt> {
@@ -503,18 +522,6 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     };
     let n = STATIONS*((turned/std::f64::consts::TAU).ceil() as usize).max(1);
     let at = stations([a,b],n);
-    let twists: Vec<Twist> = at.iter().map(|&s| Ok(Twist::body(path.at(s)?))).collect::<Result<_,Unbuilt>>()?;
-    // (a plane's contact crossing it at a station: not this road's)
-    for (g,group) in read.groups.iter().enumerate() {
-        if !matches!(read.brep.faces()[group.faces[0]].surface,Surface::Plane(_)) { continue }
-        for (j,w) in twists.iter().enumerate().step_by(4) {
-            for &f in &group.faces {
-                if let super::contacts::Contact::Pieces(found) = super::contacts::face_contact(tool,&read.located,f,w,tol,8) {
-                    if !found.is_empty() { return Err(failed(format!("{NOT_STRIPS}: a plane face of the tool in contact across it, group {g} at {}",at[j]))) }
-                }
-            }
-        }
-    }
     let curves = track(&read,&strips,path,&at)?;
     if crate::timing() { eprintln!("strips: {} strips, {} curves over {} stations in {:?}",strips.len(),curves.len(),at.len(),clock.elapsed()) }
     // each curve's stations near its strip's faces, a station either side
@@ -581,7 +588,7 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     // **each wall's fold** (#1121 §1, `fold`): `F″ = 0` over its `(u, s)`, solved as a curve
     let acrosses: Vec<crate::family::Across> = sheets.iter().map(|sh| match sh.carries {
         Carries::Wall {strip} => strips[strip].across(&read),
-        Carries::Fan {..} => unreachable!("the walls are made before the fans"),
+        _ => unreachable!("strip walls come first"),
     }).collect();
     let folded: Vec<Result<Vec<super::fold::Fold>,Unbuilt>> = crate::util::par::indices(sheets.len(),|k| {
         let Carries::Wall {strip} = sheets[k].carries else { return Ok(Vec::new()) };
@@ -597,11 +604,18 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
         }
     }
     if crate::timing() { eprintln!("strips: {} folds by {:?}",folds.iter().map(Vec::len).sum::<usize>(),clock.elapsed()) }
-    // the fans: each chain bounding the sweep at some station, whole, all on the one roll's stations
-    let fans: Vec<usize> = (0..read.chains.len()).filter(|&c| twists.iter().any(|w| {
-        let roots = read.roots(c,w,16);
-        !read.stretches(c,w,&roots).is_empty()
-    })).collect();
+    // With no zero on the connected fan, each sign is constant. Otherwise
+    // the rails partition the carrier and the sign test belongs to each cell.
+    let rails = super::silhouette::rails(&read,path,[a,b])?;
+    for (group,g) in read.groups.iter().enumerate() {
+        let surface = &tool.faces()[g.faces[0]].surface;
+        if !matches!(surface,Surface::Plane(_)) || !rails.iter().any(|r| r.group == group) { continue }
+        sheets.push(plane_wall(tool,surface,group,path,[a,b],exact)?);
+    }
+    let w = Twist::body(path.at(a)?);
+    let fans: Vec<usize> = (0..read.chains.len()).filter(|&c| {
+        rails.iter().any(|r| r.chain == c) || !read.stretches(c,&w,&[]).is_empty()
+    }).collect();
     if !fans.is_empty() {
         let runs: Vec<Run> = fans.iter().map(|&c| Ok(Run::Carried(chain_curve(&read,c)?))).collect::<Result<_,Unbuilt>>()?;
         let numbers = |s: f64| -> Result<Vec<Vec<f64>>,Unbuilt> {
@@ -619,7 +633,7 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     if crate::timing() { eprintln!("strips: {} fans made by {:?}",fans.len(),clock.elapsed()) }
     let mut out: Vec<Brep> = [a,b].iter().map(|&s| Ok(tool.moved(&rigid(&path.pose(s)?)))).collect::<Result<_,Unbuilt>>()?;
     out.extend(sheets.iter().map(|s| s.brep.clone()));
-    Ok(Found {read,strips,curves,sheets,walls,acrosses,folds,candidates:out})
+    Ok(Found {read,strips,sheets,rails,acrosses,folds,candidates:out})
 }
 
 /// **Each wall of the strip road over `roll` and its folds** (#1121 §1, `fold`): the walls'
@@ -645,23 +659,10 @@ pub(crate) const CUT_STEPS: usize = 512;
 /// How deep, in tolerances, a point is buried to count so on the lattice.
 pub(crate) const CUT_DEPTH: f64 = 1e2;
 
-/// **The candidates' meetings, each one curve with its image on every face it lies on**
-/// (`arranged::Meeting`, docs/exact-sheets-plan.md, N6), `candidates` the tool posed at either end
-/// and then `sheets`, in order. By construction: the tool's edges posed, on the faces they bound
-/// there and — a chain's — on its fan's rim at that end (the fan's own parameters there, `(u, e)`
-/// with `u` its rim's foot); each wall's rims, on its own sheet and on the faces of its group
-/// posed at an end of the roll it reaches, where it lies on them; each sheet's rails, a wall's on
-/// its sides' fans at the instant along them (`(u, s)`, `u` the fan's rim's foot at `s`) where it
-/// lies on them, a fan's on every fan sharing its chain's end vertex; a wall's rails on its strip's
-/// ends' fans (`end_rails`). Then the cuts (`cuts::cuts`), each pair's from the face of the two that
-/// traced more of it: on its own face at its traced parameters, and on its partner at the
-/// witness's instant — a fan's or a wall's `(u, s)` with `s` that instant, a posed face's foot.
-/// No pair is searched: a meeting not given here is not one.
-#[allow(clippy::too_many_arguments)]
-fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory,[a,b]: [f64;2],sheets: &[Sheet],
-    walls: &[(usize,[usize;2])],folds: &[Vec<super::fold::Fold>],candidates: &[Brep],ctx: &super::cuts::Tracing,tol: f64)
-    -> Result<Vec<Meeting>,Unbuilt> {
-    use super::arranged::{Image,Use};
+/// One curve and its images on the faces that meet along it. The two
+/// posed tools precede the sheets in the list of candidates.
+fn boundaries(found: &Found,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Result<Vec<Meeting>,Unbuilt> {
+    let Found {read,strips,rails,sheets,folds,candidates,..} = found;
     let clock = crate::util::clock::Instant::now();
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
     let sheet = |k: usize| (k+2,0usize);
@@ -680,18 +681,15 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
                     uses.push(Use {face:(e,fi),span:edge.t,image:Image::Edge {edge:ei,pcurve:co.pcurve.clone()}});
                 }
             }
-            if let Some(f) = read.of_edge[ei].and_then(|(chain,_)| fan_of(chain)) {
-                let sh = &sheets[f].sheet;
-                let mut samples = Vec::with_capacity(ts.len());
-                for &t in &ts {
-                    let p = c.point(t);
-                    let u = sh.rim_inverse(end,p);
-                    if distance(sh.rim(u,end).0,p) > near {
-                        return Err(failed(format!("strips: edge {ei} posed at {end} stands {:.2e} off its fan's rim",distance(sh.rim(u,end).0,p))))
-                    }
-                    samples.push((t,[u,end]));
+            if let Some((chain,k)) = read.of_edge[ei] {
+                if let Some(f) = fan_of(chain) {
+                    // Chained uses one unit per edge. Inverting a point on a closed chain
+                    // would identify its two ends, which are distinct corners of the fan.
+                    let edges = &read.chains[chain].edges;
+                    let uv = |i: usize| [i as f64/edges.len() as f64,end];
+                    let [a,b] = if edges[k].1 { [uv(k+1),uv(k)] } else { [uv(k),uv(k+1)] };
+                    uses.push(Use {face:sheet(f),span:edge.t,image:Image::Line {a,b}});
                 }
-                uses.push(Use {face:sheet(f),span:edge.t,image:Image::Samples(samples)});
             }
             out.push(Meeting {curve:c.clone(),span:edge.t,ts,uses,name:format!("edge {ei} posed at the roll's {}",["start","end"][e]),side:false});
         }
@@ -717,13 +715,13 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
     };
     // **each wall's rims**, on its group's faces posed at an end it reaches
     for (k,sh) in sheets.iter().enumerate() {
-        let Carries::Wall {strip} = sh.carries else { continue };
+        let Some(group) = sh.carries.group(strips) else { continue };
         for s in sh.roll {
             let curve = sh.rim(s);
             let ts = uniform([0.,1.],RIM_LOOKS);
             let mut uses = vec![Use {face:sheet(k),span:[0.,1.],image:Image::Line {a:[0.,s],b:[1.,s]}}];
             if let Some(e) = [a,b].iter().position(|&x| x == s) {
-                for &fi in &read.groups[strips[strip].group].faces {
+                for &fi in &read.groups[group].faces {
                     let surface = &candidates[e].faces()[fi].surface;
                     for span in on_spans(&curve,surface,tol) {
                         let samples = footed(&curve,&within(&ts,span),surface);
@@ -735,6 +733,7 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
         }
     }
     // **each sheet's rails**: a wall's on its sides' fans, a fan's on the fans sharing its vertex
+    let mut wall_rails = vec![[0;2];sheets.len()];
     let mut railed: std::collections::BTreeSet<(usize,usize)> = std::collections::BTreeSet::new();
     for (k,sh) in sheets.iter().enumerate() {
         for side in 0..2usize {
@@ -744,36 +743,7 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
             let ts = uniform(sh.roll,RAIL_LOOKS);
             let mut uses = vec![Use {face:sheet(k),span:sh.roll,image:Image::Line {a:[u,sh.roll[0]],b:[u,sh.roll[1]]}}];
             match sh.carries {
-                Carries::Wall {strip} => {
-                    let Some(f) = fan_of(strips[strip].sides()[side]) else { continue };
-                    let fan = &sheets[f].sheet;
-                    for span in on_spans(&curve,sheets[f].surface(),tol) {
-                        // (where the rail leaves the fan through its chain's end, between two of
-                        // its looks, the way out closed on by halving: a rail stopped at its last
-                        // look on the fan left a hair of it unparted, a cell of the thread's fan
-                        // read both ways about the rail's end, #1121)
-                        let on_fan = |t: f64| -> Option<f64> {
-                            let p = curve.point(t);
-                            let x = fan.rim_inverse(t,p);
-                            (distance(fan.rim(x,t).0,p) <= near).then_some(x)
-                        };
-                        let mut samples: Vec<(f64,Uv)> = Vec::new();
-                        for t in within(&ts,span) {
-                            let Some(x) = on_fan(t) else {
-                                let Some(&(mut lo,_)) = samples.last() else { break };
-                                let mut hi = t;
-                                while hi-lo > 1e-13*(sh.roll[1]-sh.roll[0]).abs() {
-                                    let m = 0.5*(lo+hi);
-                                    if on_fan(m).is_some() { lo = m } else { hi = m }
-                                }
-                                if let Some(x) = on_fan(lo).filter(|_| lo > samples[samples.len()-1].0) { samples.push((lo,[x,lo])) }
-                                break
-                            };
-                            samples.push((t,[x,t]));
-                        }
-                        if samples.len() >= 2 { uses.push(Use {face:sheet(f),span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)}) }
-                    }
-                }
+                Carries::Wall {..} | Carries::Plane {..} => wall_rails[k][side] = out.len(),
                 Carries::Fan {chain} => {
                     let v = read.chain_ends(chain)[side];
                     for (y,sy) in sheets.iter().enumerate().skip(k+1) {
@@ -790,30 +760,51 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
             out.push(Meeting {curve,span:sh.roll,ts,uses,name:format!("rail at {u} of sheet {k}"),side:false});
         }
     }
-    // **a wall's rails on its strip's ends' fans**: the roots there of its group's `g` followed (the
-    // walls come first among the sheets, in their order)
-    let ends: Vec<(usize,usize,usize)> = walls.iter().enumerate().flat_map(|(i,&(c,_))| {
-        strips[curves[c].strip].ends.iter().filter_map(move |&chain| fan_of(chain).map(|f| (i,f,chain)))
-    }).collect();
-    let rails = crate::util::par::indices(ends.len(),|j| {
-        let (i,_,chain) = ends[j];
-        end_rails(read,&strips[curves[walls[i].0].strip],path,&sheets[i],chain,tol)
-    });
-    for (&(i,f,_),rails) in ends.iter().zip(rails) {
-        for curve in rails? {
-            let Some(span) = crate::geom::curve_domain(&curve) else { continue };
-            let ts = uniform(span,RAIL_LOOKS);
-            let mut uses = Vec::new();
-            for k in [i,f] {
-                let samples = footed(&curve,&ts,sheets[k].surface());
-                if samples.len() >= 2 { uses.push(Use {face:sheet(k),span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)}) }
+    // Each component has a known group and instant. Only the walls of that
+    // group at that instant can carry it. Match once, before fitting any image.
+    for r in rails {
+        let chain = r.chain;
+        let f = fan_of(chain).expect("a rail always has its fan");
+        let n = read.chains[chain].edges.len() as f64;
+        let (s,x) = r.points[r.points.len()/2];
+        let p = path.pose(s)?.point(read.chain_at(chain,x));
+        let wall = sheets.iter().enumerate().filter_map(|(i,w)| {
+            if w.carries.group(strips) != Some(r.group) || s < w.roll[0] || s > w.roll[1] { return None }
+            let side = match w.carries {
+                Carries::Wall {strip} => strips[strip].sides().iter().position(|&c| c == chain),
+                _ => None,
+            };
+            let u = side.map_or_else(|| w.sheet.rim_inverse(s,p),|k| k as f64);
+            let d = distance(w.sheet.rim(u,s).0,p);
+            (d <= near).then_some((i,side,u,d))
+        }).min_by(|a,b| a.3.total_cmp(&b.3));
+        let Some((i,side,u,_)) = wall else {
+            return Err(failed(format!("strips: chain {chain} has no wall of group {} at ({x}, {s})",r.group)))
+        };
+        let wall = &sheets[i];
+        if let Some(side) = side {
+            let m = &mut out[wall_rails[i][side]];
+            let mut samples: Vec<_> = r.points.iter().map(|&(s,x)| (s,[x/n,s])).collect();
+            if samples[0].0 > samples.last().unwrap().0 { samples.reverse() }
+            if samples.windows(2).any(|w| w[0].0 >= w[1].0) {
+                return Err(failed(format!("strips: wall {i}'s side turns back on chain {chain}")))
             }
-            out.push(Meeting {curve,span,ts,uses,name:format!("end rail of wall {i} on fan {f}"),side:false});
+            let span = [samples[0].0,samples.last().unwrap().0];
+            m.uses.push(Use {face:sheet(f),span,image:Image::Samples(samples)});
+        } else if super::silhouette::constant(path) {
+            // Both coordinates are fixed. Even a closed turn has an exact
+            // rail though its endpoints in space coincide.
+            let span = wall.roll;
+            let at = |k,x| Use {face:sheet(k),span,image:Image::Line {a:[x,span[0]],b:[x,span[1]]}};
+            let uses = vec![at(i,u),at(f,x/n)];
+            out.push(Meeting {curve:wall.rail(u),span,ts:uniform(span,RAIL_LOOKS),uses,
+                name:format!("end rail of wall {i} on fan {f}"),side:false});
+        } else {
+            out.push(end_rail(read,path,r,wall,i,f,tol)?);
         }
     }
-    // **each wall's fold** (`fold`): on its wall alone, its image the fold's own `(u, s)` — the wall
-    // past it its sheet folded back, buried, and the wall before it cut off short of it by its own
-    // sheet past it, so no cell kept is bounded by it
+    // The two sides of a fold share one chart and one image. As for the
+    // other sides, arranged walks that image once in each direction.
     for (k,f) in folds.iter().enumerate() {
         for (i,fold) in f.iter().enumerate() {
             let Some(curve) = fold.curve.clone() else {
@@ -826,13 +817,15 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
         }
     }
     if crate::timing() { eprintln!("strips: {} meetings by construction by {:?}",out.len(),clock.elapsed()) }
-    // **the cuts**: each candidate face's, traced where its burial changes, its partner named by what
-    // carries it (`ctx.own`)
-    let cut = super::cuts::cuts(ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
-    if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
-    laid_in(read,strips,sheets,candidates,[a,b],tol,&cut,true,&mut out);
-    if crate::timing() { eprintln!("strips: {} meetings by {:?}",out.len(),clock.elapsed()) }
     Ok(out)
+}
+
+/// The two poses and the sheets, with their boundary meetings before any depth queries (#1121 §2).
+pub fn candidate_sheets(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<(Vec<Brep>,Vec<Meeting>),Unbuilt> {
+    let roll = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    let found = candidates(tool,path,roll,tol)?;
+    let meetings = boundaries(&found,path,roll,tol)?;
+    Ok((found.candidates,meetings))
 }
 
 /// **Cuts laid as meetings** (`meetings`), pushed to `out` after those given there: each on its
@@ -845,7 +838,6 @@ fn meetings(read: &Smooth,strips: &[Strip],curves: &[Followed],path: &Trajectory
 #[allow(clippy::too_many_arguments)]
 fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[a,b]: [f64;2],tol: f64,cut: &[super::cuts::Cut],
     by_pair: bool,out: &mut Vec<Meeting>) {
-    use super::arranged::{Image,Use};
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
     let sheet = |k: usize| (k+2,0usize);
     let near = ON*tol;
@@ -874,7 +866,7 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                 }
                 Partner::Fan {chain} => fan_of(chain).and_then(|f| on_sheet(f,s,p).map(|(uv,_)| (sheet(f),uv))),
                 Partner::Wall {group} => sheets.iter().enumerate()
-                    .filter(|(_,sh)| matches!(sh.carries,Carries::Wall {strip} if strips[strip].group == group))
+                    .filter(|(_,sh)| sh.carries.group(strips) == Some(group))
                     .filter_map(|(k,_)| on_sheet(k,s,p).map(|(uv,d)| (sheet(k),uv,d)))
                     .min_by(|x,y| x.2.total_cmp(&y.2)).map(|(f,uv,_)| (f,uv)),
             };
@@ -993,7 +985,7 @@ fn on_rim(read: &Smooth,strips: &[Strip],sheets: &[Sheet],c: &super::cuts::Cut,i
     }
     let Partner::Pose {end,face} = c.partner else { return false };
     let group = read.of_face[face].0;
-    let carried = match sheets[k-2].carries { Carries::Wall {strip} => strips[strip].group == group,Carries::Fan {chain} => bounds(chain,group) };
+    let carried = match sheets[k-2].carries { Carries::Fan {chain} => bounds(chain,group),wall => wall.group(strips) == Some(group) };
     carried && (c.uv[i][1]-roll[end.min(1)]).abs() <= near
 }
 
@@ -1041,6 +1033,17 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let clock = crate::util::clock::Instant::now();
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let found = candidates(tool,path,[a,b],tol)?;
+    // Two groups can have the very same limit for the whole roll (the
+    // cylinder and its cap on a half drum). Both walls are candidates,
+    // but the arrangement needs a single three-way meeting to sew them.
+    if super::silhouette::constant(path) {
+        for (j,r) in found.rails.iter().enumerate() {
+            if found.rails[..j].iter().any(|q| q.chain == r.chain && q.group != r.group &&
+                (q.points[0].1-r.points[0].1).abs() <= 16.*f64::EPSILON*(1.+r.points[0].1)) {
+                return Err(failed(format!("{NOT_STRIPS}: coincident wall limits on chain {}",r.chain)))
+            }
+        }
+    }
     let solid = super::member::Solid::new(tool,bar,1.)?;
     let swept = super::member::Swept::new(&solid,path,[a,b]);
     // (what each candidate face is: a face posed at an end, or a sheet named by what carries it)
@@ -1049,11 +1052,16 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         if k < 2 { return Some(Partner::Pose {end:k,face:f}) }
         Some(match found.sheets[k-2].carries {
             Carries::Wall {strip} => Partner::Wall {group:found.strips[strip].group},
+            Carries::Plane {group} => Partner::Wall {group},
             Carries::Fan {chain} => Partner::Fan {chain},
         })
     };
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
-    let mut meetings = meetings(&found.read,&found.strips,&found.curves,path,[a,b],&found.sheets,&found.walls,&found.folds,&found.candidates,&ctx,tol)?;
+    let mut meetings = boundaries(&found,path,[a,b],tol)?;
+    let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
+    if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
+    laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,true,&mut meetings);
+    if crate::timing() { eprintln!("strips: {} meetings by {:?}",meetings.len(),clock.elapsed()) }
     // (a sheet's point is a candidate of the boundary only where it is the tool's at its own
     // instant: past where its run leaves the faces it is carried from — a wall's contact solved onto
     // a surface past its face's edge — it is no point of the sweep's, though it may touch another
@@ -1061,9 +1069,13 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let own_reach = crate::tolerant::ON_CURVE*tol;
     let own = |f2: Face2,uv: Uv,p: V| -> Option<bool> {
         if f2.0 < 2 { return Some(true) }
+        if let Carries::Fan {chain} = found.sheets[f2.0-2].carries {
+            let x = uv[0]*found.read.chains[chain].edges.len() as f64;
+            let w = Twist::body(path.at(uv[1]).ok()?);
+            let [a,b] = found.read.chains[chain].groups.map(|g| found.read.chain_g(chain,g,x,&w));
+            return Some(a?*b? < 0.)
+        }
         let q = path.pose(uv[1]).ok()?.inverse().point(p);
-        // (unsigned: a fan's point lies on its chain, where the side is read `On` and no signed
-        // distance given — read so, a fan's cells beside a rail read off at a point, #1121)
         Some(solid.near(q,2.*own_reach).is_some_and(|d| d <= own_reach))
     };
     // (a wall's point past its fold — `F″ < 0`, the tool at its neighbouring instants holding it
@@ -1110,164 +1122,15 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     Ok(out)
 }
 
-/// **A wall's rails on an end's chain** (see the module): where the wall's curve crosses the chain,
-/// the roots along it of its group's `g` that lie on the wall (`on_wall`: the root posed, within the
-/// fit of the wall's row at that instant), read at stations over the wall's roll and linked from
-/// one station to the next in their order along the chain. Where their count changes between two
-/// stations the span is halved until it is a hair (`events`): a root lost or found at an end of the
-/// chain has its run end there, at the chain's end — the curve leaving through the end's corner — and
-/// two lost or found together, side by side, are a **fold**, the curve touching the chain, where the
-/// two runs are one: the rail turns back along the fan there, smooth, and is laid through it. Each
-/// rail is a curve through its points posed, by their chord length, each span checked at its middle
-/// against the meeting's point there (`on_meeting`: projected onto `g = 0` over the instant and the
-/// way along the chain, scaled to their speeds) and the point added where it misses.
-fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: usize,tol: f64) -> Result<Vec<Curve>,Unbuilt> {
-    let group = strip.group;
+/// An end rail keeps the instant and the chain parameter through refinement.
+/// The wall's coordinate is the foot across its section at that same instant.
+fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,wall: &Sheet,i: usize,f: usize,tol: f64)
+    -> Result<Meeting,Unbuilt> {
+    let (chain,group) = (r.chain,r.group);
     let n = read.chains[chain].edges.len() as f64;
-    let [s0,s1] = sheet.roll;
+    let [s0,s1] = wall.roll;
     let span = s1-s0;
     let posed = |s: f64,x: f64| -> Option<V> { Some(path.pose(s).ok()?.point(read.chain_at(chain,x))) };
-    // the wall's row at an instant, read off the fitted net, and a point's distance from it
-    let on_wall = |s: f64,x: f64| -> bool {
-        let Some(y) = posed(s,x) else { return false };
-        let u = sheet.sheet.rim_inverse(s,y);
-        distance(sheet.sheet.rim(u,s).0,y) <= 1e3*tol
-    };
-    let roots = |s: f64| -> Vec<f64> {
-        let Ok(w) = path.at(s).map(Twist::body) else { return Vec::new() };
-        let mut out: Vec<f64> = read.roots(chain,&w,16).into_iter().filter(|r| r.0 == group).map(|r| r.1.number()).filter(|&x| on_wall(s,x)).collect();
-        out.sort_by(f64::total_cmp);
-        out.dedup_by(|p,q| (*p-*q).abs() <= 1e-12*n);
-        out
-    };
-    // the stations, each one's roots; a span whose roots do not follow on in order halved
-    const LOOKS: usize = 256;
-    let hair = 1e-12*span;
-    // how far a root moves along the chain between two stations, at most, read as following on
-    let far = 0.1*n;
-    // (each run's points, its ends where it ends at a tip or a fold, and the roots live now)
-    #[derive(Clone,Copy,Debug)]
-    enum End { Tip,Fold(usize) }
-    let mut points: Vec<Vec<(f64,f64)>> = Vec::new();
-    let mut ends: Vec<[Option<End>;2]> = Vec::new();
-    let mut live: Vec<(f64,usize)> = Vec::new();
-    let mut folds = 0usize;
-    let first = roots(s0);
-    for &x in &first { points.push(vec![(s0,x)]); ends.push([None,None]); live.push((x,points.len()-1)) }
-    let mut stack: Vec<(f64,f64,Vec<f64>)> = Vec::new();
-    let mut sa = s0;
-    for i in 1..=LOOKS {
-        let sb = if i == LOOKS { s1 } else { s0+span*i as f64/LOOKS as f64 };
-        stack.push((sb,sb,roots(sb)));
-        // (the spans from `sa`, each halved until its roots follow on from the last, in order)
-        while let Some((sx,_,rx)) = stack.pop() {
-            let follows = rx.len() == live.len() && rx.iter().zip(&live).all(|(x,(y,_))| (x-y).abs() <= far);
-            if follows {
-                for (x,l) in rx.iter().zip(live.iter_mut()) { points[l.1].push((sx,*x)); l.0 = *x }
-                sa = sx;
-                continue
-            }
-            if sx-sa > hair {
-                let mid = 0.5*(sa+sx);
-                stack.push((sx,sx,rx));
-                stack.push((mid,mid,roots(mid)));
-                continue
-            }
-            // a hair's span: each root before matched to its nearest after; the rest end or start
-            let mut taken = vec![false;rx.len()];
-            let mut next: Vec<(f64,usize)> = Vec::new();
-            let mut lost: Vec<(f64,usize)> = Vec::new();
-            for &(y,k) in &live {
-                match (0..rx.len()).filter(|&j| !taken[j]).min_by(|&p,&q| (rx[p]-y).abs().total_cmp(&(rx[q]-y).abs())) {
-                    Some(j) if (rx[j]-y).abs() <= 1e-4*n => { taken[j] = true; points[k].push((sx,rx[j])); next.push((rx[j],k)) }
-                    _ => lost.push((y,k)),
-                }
-            }
-            let found: Vec<f64> = (0..rx.len()).filter(|&j| !taken[j]).map(|j| rx[j]).collect();
-            let at_end = |x: f64| x <= 1e-6*n || x >= n*(1.-1e-6);
-            let mid = 0.5*(sa+sx);
-            let tip = |x: f64| if x < 0.5*n { 0. } else { n };
-            // (a root lost or found away from the chain's ends goes with its neighbour: a fold)
-            let pair = |xs: &[f64]| -> Result<Vec<(f64,Option<f64>)>,Unbuilt> {
-                let mut out = Vec::new();
-                let mut inner: Vec<f64> = Vec::new();
-                for &x in xs { if at_end(x) { out.push((x,None)) } else { inner.push(x) } }
-                inner.sort_by(f64::total_cmp);
-                if inner.len()%2 == 1 { return Err(failed(format!("a wall's rail on the end chain {chain} turns nowhere at {mid}: {xs:?}"))) }
-                for p in inner.chunks(2) { out.push((p[0],Some(p[1]))) }
-                Ok(out)
-            };
-            for (x,partner) in pair(&lost.iter().map(|l| l.0).collect::<Vec<f64>>())? {
-                let k = lost.iter().find(|l| l.0 == x).unwrap().1;
-                match partner {
-                    None => { points[k].push((mid,tip(x))); ends[k][1] = Some(End::Tip) }
-                    Some(y) => {
-                        let j = lost.iter().find(|l| l.0 == y).unwrap().1;
-                        let fold = (mid,0.5*(x+y));
-                        points[k].push(fold);
-                        points[j].push(fold);
-                        ends[k][1] = Some(End::Fold(folds));
-                        ends[j][1] = Some(End::Fold(folds));
-                        folds += 1;
-                    }
-                }
-            }
-            for (x,partner) in pair(&found)? {
-                let mut start = |x: f64,at: (f64,f64),end: End| {
-                    points.push(vec![at,(sx,x)]);
-                    ends.push([Some(end),None]);
-                    next.push((x,points.len()-1));
-                };
-                match partner {
-                    None => start(x,(mid,tip(x)),End::Tip),
-                    Some(y) => {
-                        let fold = (mid,0.5*(x+y));
-                        start(x,fold,End::Fold(folds));
-                        start(y,fold,End::Fold(folds));
-                        folds += 1;
-                    }
-                }
-            }
-            next.sort_by(|p,q| p.0.total_cmp(&q.0));
-            live = next;
-            sa = sx;
-        }
-    }
-    // the runs joined through their folds, each rail a list of instants and places along the chain
-    let mut used = vec![false;points.len()];
-    let mut rails: Vec<Vec<(f64,f64)>> = Vec::new();
-    let other = |k: usize,f: usize| (0..points.len()).find(|&j| j != k && ends[j].iter().any(|e| matches!(e,Some(End::Fold(g)) if *g == f)));
-    for k0 in 0..points.len() {
-        if used[k0] { continue }
-        // (walked back to an end that is no fold, then forward through each fold)
-        let mut k = k0;
-        let mut from_start = true;
-        let mut seen = 0;
-        loop {
-            let e = if from_start { ends[k][0] } else { ends[k][1] };
-            let Some(End::Fold(f)) = e else { break };
-            let Some(j) = other(k,f) else { break };
-            if j == k0 || seen > points.len() { break }
-            // (the fold joins `j` at its start or its end)
-            from_start = !matches!(ends[j][0],Some(End::Fold(g)) if g == f);
-            k = j;
-            seen += 1;
-        }
-        let mut rail: Vec<(f64,f64)> = Vec::new();
-        let mut forward = from_start;
-        loop {
-            used[k] = true;
-            let run: Vec<(f64,f64)> = if forward { points[k].clone() } else { points[k].iter().rev().copied().collect() };
-            let skip = if rail.last().is_some_and(|l| run.first() == Some(l)) { 1 } else { 0 };
-            rail.extend(run.into_iter().skip(skip));
-            let e = if forward { ends[k][1] } else { ends[k][0] };
-            let Some(End::Fold(f)) = e else { break };
-            let Some(j) = other(k,f).filter(|&j| !used[j]) else { break };
-            forward = matches!(ends[j][0],Some(End::Fold(g)) if g == f);
-            k = j;
-        }
-        if rail.len() >= 2 { rails.push(rail) }
-    }
     // each laid as a curve, refined where it misses the meeting
     let speed = {
         let x = 0.5*n;
@@ -1295,49 +1158,71 @@ fn end_rails(read: &Smooth,strip: &Strip,path: &Trajectory,sheet: &Sheet,chain: 
         }
         Some((s,x))
     };
-    let mut out = Vec::new();
-    for mut rail in rails {
-        rail.dedup_by(|p,q| (p.0-q.0).abs() <= 1e-15*span && (p.1-q.1).abs() <= 1e-15*n);
-        for _ in 0..12 {
-            // (points within a millionth of the rail's length of the last dropped, the last point kept
-            // in place of the one before it: a fold's or a tip's, met from either side or closed on
-            // by halving — the whole turn's rail on its end chain at a tip, its first points 1.4e-10
-            // apart and the rest 7e-3, a collocation no solve takes)
-            let placed: Vec<V> = rail.iter().map(|&(s,x)| posed(s,x).ok_or_else(|| failed("a wall's rail on an end chain off the roll")))
-                .collect::<Result<_,_>>()?;
-            let length = placed.windows(2).map(|w| distance(w[0],w[1])).sum::<f64>();
-            let close = (1e-6*length).max(1e-3*tol);
-            let mut kept: Vec<(f64,f64)> = Vec::with_capacity(rail.len());
-            let mut pts: Vec<V> = Vec::with_capacity(rail.len());
-            for (i,(&sx,&p)) in rail.iter().zip(&placed).enumerate() {
-                if pts.last().is_some_and(|&q| distance(p,q) <= close) {
-                    if i+1 < rail.len() || pts.len() < 2 { continue }
-                    kept.pop();
-                    pts.pop();
-                }
-                kept.push(sx);
-                pts.push(p);
+    let name = format!("end rail of wall {i} on fan {f}");
+    // The trace resolves the topology much more finely than the quintic
+    // needs. Retain turns in either parameter and refine the fit below.
+    let stride = r.points.len().div_ceil(256);
+    let mut rail: Vec<_> = r.points.iter().copied().enumerate().filter_map(|(j,p)| {
+        if j%stride == 0 || j+1 == r.points.len() { return Some(p) }
+        let (l,h) = (r.points[j-1],r.points[j+1]);
+        ((p.0-l.0)*(h.0-p.0) < 0. || (p.1-l.1)*(h.1-p.1) < 0.).then_some(p)
+    }).collect();
+    rail.dedup_by(|p,q| (p.0-q.0).abs() <= 1e-15*span && (p.1-q.1).abs() <= 1e-15*n);
+    for _ in 0..12 {
+        // (points within a millionth of the rail's length of the last dropped, the last point kept
+        // in place of the one before it: a fold's or a tip's, met from either side or closed on
+        // by halving — the whole turn's rail on its end chain at a tip, its first points 1.4e-10
+        // apart and the rest 7e-3, a collocation no solve takes)
+        let placed: Vec<V> = rail.iter().map(|&(s,x)| posed(s,x).ok_or_else(|| failed("a wall's rail on an end chain off the roll")))
+            .collect::<Result<_,_>>()?;
+        let length = placed.windows(2).map(|w| distance(w[0],w[1])).sum::<f64>();
+        let close = (1e-6*length).max(1e-3*tol);
+        let mut kept: Vec<(f64,f64)> = Vec::with_capacity(rail.len());
+        let mut pts: Vec<V> = Vec::with_capacity(rail.len());
+        for (i,(&sx,&p)) in rail.iter().zip(&placed).enumerate() {
+            if pts.last().is_some_and(|&q| distance(p,q) <= close) {
+                if i+1 < rail.len() || pts.len() < 2 { continue }
+                kept.pop();
+                pts.pop();
             }
-            rail = kept;
-            if pts.len() < 2 { break }
-            let mut ts = vec![0.];
-            for w in pts.windows(2) { ts.push(ts[ts.len()-1]+distance(w[0],w[1]).max(1e-300)) }
-            let curve = Curve::BSpline(Arc::new(crate::nurbs::interpolate(&pts,&ts,5.min(pts.len()-1))
-                .ok_or_else(|| failed(format!("a wall's rail on the end chain {chain} not laid through {} points",pts.len())))?));
-            // (each span's middle: the meeting's point between its ends, against the curve)
-            let mut missed: Vec<(usize,(f64,f64))> = Vec::new();
-            for i in 0..rail.len()-1 {
-                let (a,b) = (rail[i],rail[i+1]);
-                let Some(m) = on_meeting((0.5*(a.0+b.0),0.5*(a.1+b.1))) else { continue };
-                let Some(p) = posed(m.0,m.1) else { continue };
-                let f = curve.inverse(p);
-                if distance(curve.point(f),p) > 0.25*tol { missed.push((i,m)) }
-            }
-            if missed.is_empty() || rail.len() > 4096 { out.push(curve); break }
-            for &(i,m) in missed.iter().rev() { rail.insert(i+1,m) }
+            kept.push(sx);
+            pts.push(p);
         }
+        rail = kept;
+        if pts.len() < 2 { break }
+        let mut ts = vec![0.];
+        for w in pts.windows(2) { ts.push(ts[ts.len()-1]+distance(w[0],w[1]).max(1e-300)) }
+        let curve = Curve::BSpline(Arc::new(crate::nurbs::interpolate(&pts,&ts,5.min(pts.len()-1))
+            .ok_or_else(|| failed(format!("a wall's rail on the end chain {chain} not laid through {} points",pts.len())))?));
+        // (each span's middle: the meeting's point between its ends, against the curve)
+        let mut missed: Vec<(usize,(f64,f64))> = Vec::new();
+        for i in 0..rail.len()-1 {
+            let (a,b) = (rail[i],rail[i+1]);
+            let m = on_meeting((0.5*(a.0+b.0),0.5*(a.1+b.1))).ok_or_else(|| failed(format!("strips: {name} could not be refined")))?;
+            let p = posed(m.0,m.1).ok_or_else(|| failed(format!("strips: {name} left the roll")))?;
+            let f = curve.inverse(p);
+            if distance(curve.point(f),p) > 0.25*tol { missed.push((i,m)) }
+        }
+        if missed.is_empty() {
+            let span = [0.,ts[ts.len()-1]];
+            let mut fan = Vec::new();
+            let mut image = Vec::new();
+            for ((&(s,x),&t),&p) in rail.iter().zip(&ts).zip(&pts) {
+                let u = wall.sheet.rim_inverse(s,p);
+                if s < s0-tol || s > s1+tol || distance(wall.sheet.rim(u,s).0,p) > ON*tol {
+                    return Err(failed(format!("strips: {name} leaves its wall at ({x}, {s})")))
+                }
+                image.push((t,[u,s]));
+                fan.push((t,[x/n,s]));
+            }
+            let uses = vec![Use {face:(i+2,0),span,image:Image::Samples(image)},
+                Use {face:(f+2,0),span,image:Image::Samples(fan)}];
+            return Ok(Meeting {curve,span,ts,uses,name,side:false})
+        }
+        if rail.len() > 4096 { break }
+        for &(i,m) in missed.iter().rev() { rail.insert(i+1,m) }
     }
-    Ok(out)
+    Err(failed(format!("strips: {name} did not settle")))
 }
 
 /// **The spans of `c`'s parameter where it lies on `s`**: read at 64 places a smooth piece of it, and

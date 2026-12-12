@@ -25,7 +25,7 @@ use crate::KernelError;
 
 type Uv = [f64;2];
 /// A candidate's face: `(candidate, face)`.
-pub(crate) type Face2 = (usize,usize);
+pub type Face2 = (usize,usize);
 
 /// **A meeting's image on one of its faces**, in that face's parameters, as a function of the
 /// meeting's own parameter: a segment, linear in it over the use's span (a sheet's rim or rail on
@@ -33,12 +33,12 @@ pub(crate) type Face2 = (usize,usize);
 /// reads it); or points at parameters of the curve, in order — which sewing reads as the pcurve
 /// fitted through them (`Fitted`), its points the curve's to a quarter of the tolerance.
 #[derive(Clone,Debug)]
-pub(crate) enum Image { Line { a: Uv,b: Uv },Edge { edge: usize,pcurve: Pcurve },Samples(Vec<(f64,Uv)>),
+pub enum Image { Line { a: Uv,b: Uv },Edge { edge: usize,pcurve: Pcurve },Samples(Vec<(f64,Uv)>),
     Fitted { samples: Vec<(f64,Uv)>,curve: Arc<Curve> } }
 
 /// One face a meeting lies on, over `span` of the meeting's parameter.
 #[derive(Clone,Debug)]
-pub(crate) struct Use { pub face: Face2,pub span: [f64;2],pub image: Image }
+pub struct Use { pub face: Face2,pub span: [f64;2],pub image: Image }
 
 /// **A curve where candidates meet**: its curve over `span`, the parameters its images are read at
 /// to arrange them (each use's span's ends besides), and its uses. A curve one face alone holds
@@ -47,7 +47,7 @@ pub(crate) struct Use { pub face: Face2,pub span: [f64;2],pub image: Image }
 /// construction, its images given by samples (a wall's fold, #1121 §1): a piece of it is on its
 /// face as a rim, a rail or an edge is — on one face alone, not nowhere.
 #[derive(Clone,Debug)]
-pub(crate) struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub uses: Vec<Use>,pub name: String,pub side: bool }
+pub struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub uses: Vec<Use>,pub name: String,pub side: bool }
 
 /// **How a cell is read** at a point of it (its face, its parameters, its point): `Some(None)`
 /// where it is off the boundary, `Some(Some(flip))` where it is the boundary — turned against its
@@ -92,7 +92,7 @@ struct Line2 { m: usize,u: usize,pts: Vec<(f64,Uv,V)> }
 
 impl Meeting {
     /// Its image `u`'s parameters at `t`, read off the image.
-    fn uv(&self,u: usize,t: f64,candidates: &[Brep]) -> Uv {
+    pub fn uv(&self,u: usize,t: f64,candidates: &[Brep]) -> Uv {
         let us = &self.uses[u];
         match &us.image {
             Image::Line {a,b} => {
