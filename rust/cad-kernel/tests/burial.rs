@@ -23,17 +23,15 @@ fn a_box_slid_buries_a_point_deepest_where_its_middle_passes() {
     // a point of the start pose's far face: the box holds it once it has moved on, a half deep at s = 0.5
     let b = swept.buried([1.,1.,1.5],eps).unwrap().expect("the start pose's far face is buried");
     assert!((b.at-0.5).abs() < 1e-6 && (b.depth+0.5).abs() < 1e-9,"{b:?}");
-    // the sweep's start and its end, and points beside it: nothing holds them (a point of its side,
-    // on the box over a stretch of the roll as the face slides along itself, is not read here: a
-    // first-order bound never clears a stretch where the distance stays nought)
-    for x in [[0.,1.,1.5],[5.,1.,1.5],[2.5,3.,1.],[5.5,1.,1.],[2.5,1.,3.5]] {
+    // The side slides through this point over a unit of roll.
+    for x in [[2.5,0.,1.5],[0.,1.,1.5],[5.,1.,1.5],[2.5,3.,1.],[5.5,1.,1.],[2.5,1.,3.5]] {
         assert_eq!(swept.buried(x,eps).unwrap(),None,"{x:?}");
     }
 }
 
-/// The same slide read at its steps (`Swept::deepest`): the burial where the box passes through,
+/// The same slide bounded over every interval (`Swept::deepest`): the burial where the box passes through,
 /// and a point of its side, which the side slides along over a stretch of the roll — `φ` nought
-/// all along it, where `buried`'s bound never clears — read as standing on the tool, and a point
+/// all along it — read as standing on the tool, and a point
 /// a hair inside the side as buried by the hair, by the side.
 #[test]
 fn a_box_slid_is_read_at_its_steps_along_its_side_too() {
@@ -84,5 +82,88 @@ fn a_point_in_a_hole_a_hair_past_its_edge_is_not_held_by_the_cap_read_warm() {
         let x = [r*a.cos(),r*a.sin(),2.+26./64.*1e-3-5e-7];
         let b = swept.deepest(x,64).unwrap().expect("the wall is within reach");
         assert!((b.depth-1e-6).abs() < 1e-9,"{x:?}: {b:?}");
+    }
+}
+
+/// A complete circular cylinder is stationary as a set under its own
+/// turn. The inverse point runs along the flank even over many turns.
+#[test]
+fn a_cylinder_sliding_on_itself_has_its_static_depth() {
+    use cad_kernel::build::{prism,disc};
+    let (o,z) = ([3.,-2.,1.],[0.,0.,1.]);
+    let tool = prism(&disc(o,z,2.),0.,6.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:o,axis:z,ratio:1.,advance:0.});
+    let solid = Solid::new(&tool,0.05,1.).unwrap();
+    let swept = Swept::new(&solid,&path,[80.*std::f64::consts::TAU,0.]);
+    for (r,h) in [(1.,3.),(2.,3.),(2.-1e-6,3.),(2.+1e-6,3.),(1.,0.125),(2.3,6.4)] {
+        let x = [o[0]+r,o[1],o[2]+h];
+        let (u,v): (f64,f64) = (r-2.,(h-3_f64).abs()-3.);
+        let exact = u.max(v).min(0.)+u.max(0.).hypot(v.max(0.));
+        let b = swept.deepest(x,2).unwrap().unwrap();
+        assert!((b.depth-exact).abs() < 1e-10,"{x:?}: {b:?}, expected {exact}");
+        assert_eq!(b.at,0.);
+        let held = swept.buried(x,1e-8).unwrap();
+        assert_eq!(held.is_some(),exact < -1e-8);
+    }
+}
+
+/// At roll t the two outer faces of the tumbling unit square are
+/// equally close. Only an arc of width about 2δ reaches inside them.
+/// The start, middle and end all have the same strictly positive
+/// distance and the same rate. Reversing the roll gives the same dip.
+#[test]
+fn a_box_tumbling_about_an_edge_finds_a_dip_between_equal_readings() {
+    use std::f64::consts::TAU;
+    let tool = cad_kernel::build::block([0.;3],[1.,1.,1.]).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.});
+    let solid = Solid::new(&tool,0.05,1.).unwrap();
+    for roll in [[0.,2.*TAU],[2.*TAU,0.]] {
+        let swept = Swept::new(&solid,&path,roll);
+        for t in [0.1937_f64,1.703,5.13] {
+            let (sn,cs) = t.sin_cos();
+            let d = 1e-6;
+            let x = [(1.-d)*(cs-sn),(1.-d)*(cs+sn),0.5];
+            let b = swept.deepest(x,2).unwrap().unwrap();
+            assert!((b.depth+d).abs() < 1e-9,"{t}: {b:?}");
+            assert!(swept.buried(x,d*0.5).unwrap().is_some());
+            assert!(swept.buried(x,d*2.).unwrap().is_none());
+            assert!((b.at-t).abs().min((b.at-t-TAU).abs()) < 1e-9,"{t}: {b:?}");
+        }
+    }
+}
+
+/// Operation 3's budget counts time summed over faces, excluding the
+/// construction of the sheets and the continuation and fitting of cuts.
+#[test]
+#[ignore = "timing gate, run on its own without other workloads"]
+fn the_threads_burial_queries_take_under_ten_core_seconds() {
+    let tool = crate::swept_folds::thread();
+    let path = crate::swept_folds::in_mesh();
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let named = cad_kernel::swept::strips::named(&tool,&path,[0.,0.3],0.01,tol).unwrap();
+    eprintln!("{} cuts, {} naming walls, burial {:.3} core-seconds",named.cuts,named.walls,named.burial_seconds);
+    assert!(named.walls > 0 && named.by_group[3] > 0);
+    assert!(named.burial_seconds < 10.,"{named:?}");
+}
+
+/// The crest of the tapered thread is a cone. At axial station 11π
+/// the middle of the crest straddles the ±π seam. An axial slide
+/// decreases the radius available there, so the initial pose is deepest.
+#[test]
+fn a_helical_crest_has_the_same_depth_on_both_angle_lifts() {
+    use std::f64::consts::{PI,TAU};
+    let tool = crate::swept_folds::thread();
+    let k = 2.;
+    let solid = Solid::new(&tool,0.01,k).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[1.,0.,0.],ratio:0.,advance:TAU});
+    let swept = Swept::new(&solid,&path,[0.,0.01]);
+    let (z,alpha,d) = (11.*PI,5_f64.to_radians(),1e-4);
+    let r = 6.+z*alpha.tan()+2.5-d;
+    for t in [-PI+1e-6,PI-1e-6] {
+        let x = [z,30.+r*t.cos(),6.+r*t.sin()].map(|v| v/k);
+        let depth = d*alpha.cos()/k;
+        let b = swept.buried(x,depth*0.99).unwrap().unwrap();
+        assert!((b.depth+depth).abs() < 1e-9,"{b:?}");
+        assert!(swept.buried(x,depth*1.01).unwrap().is_none());
     }
 }

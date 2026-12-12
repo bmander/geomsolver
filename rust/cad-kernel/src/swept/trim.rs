@@ -826,7 +826,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     let said_side = |v: Option<bool>| match v { None => "off the boundary",Some(true) => "the boundary, facing ahead",Some(false) => "the boundary, facing behind" };
     // **a point's side read by burial** (#880 N4, `Trim::by_burial`): off the boundary where the
     // tool comes no nearer it than `ON_CURVE` tolerances — an instant holding it inside the tool by
-    // more (read as the cuts were seeded, over `strips::CUT_STEPS` steps of the roll), or none
+    // more (bounded adaptively over the roll), or none
     // reaching it (each point of the sweep's boundary lies on the tool at some instant); else
     // the boundary, facing the way the tool is from it at the instant that holds it nearest — the
     // tool's own exact distance read `CUT_DEPTH` tolerances either way along the piece's normal
@@ -1057,18 +1057,23 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
 
 /// **A point's side read by its burial** (#880 N4): off the boundary (`Some(None)`) where the tool
 /// comes no nearer it than `ON_CURVE` tolerances over the roll — an instant holding it inside the
-/// tool by more (read over `strips::CUT_STEPS` steps of the roll), or none reaching it; else the
+/// tool by more, or none reaching it; else the
 /// boundary, turned against `n` (`Some(Some(true))`) where the tool, at the instant holding it
 /// nearest, is ahead of it along `n` — the tool's own exact distance read `CUT_DEPTH` tolerances
 /// either way along `n` carried into the tool's frame, the nearer side the tool's. `None` where it
 /// is not read.
 pub(crate) fn burial_side(swept: &Swept,p: V,n: V,tol: f64) -> Option<Option<bool>> {
-    let depth = super::strips::CUT_DEPTH*tol;
-    let Some(b) = swept.deepest(p,super::strips::CUT_STEPS).ok()? else { return Some(None) };
+    let Some(b) = swept.deepest(p,super::strips::DEPTH_STACK).ok()? else { return Some(None) };
     if b.depth.abs() > ON_CURVE*tol { return Some(None) }
-    let back = swept.path.pose(b.at).ok()?.inverse();
+    side_at(swept,p,n,b.at,b.depth.abs(),tol)
+}
+
+/// The side of a boundary point from its known holding instant.
+pub(super) fn side_at(swept: &Swept,p: V,n: V,at: f64,gap: f64,tol: f64) -> Option<Option<bool>> {
+    let depth = super::strips::CUT_DEPTH*tol;
+    let back = swept.path.pose(at).ok()?.inverse();
     let (q,m) = (back.point(p),back.vector(n));
-    let reach = b.depth.abs()+2.*depth;
+    let reach = gap+2.*depth;
     let at = |w: f64| swept.tool.nearest(add(q,scale(m,w*depth)),reach).map(|x| x.signed);
     let (ahead,behind) = (at(1.)?,at(-1.)?);
     (ahead != behind).then_some(Some(ahead < behind))
