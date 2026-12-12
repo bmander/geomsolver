@@ -14,7 +14,7 @@ struct Flank { phase: f64, pitch: f64, slope: f64 }
 
 fn centred(x: f64) -> f64 { x-TAU*(x/TAU).round() }
 
-pub(super) struct Thread {
+pub(in crate::swept) struct Thread {
     frame: Frame,
     axial: [f64;2],
     radial: [f64;2],
@@ -30,7 +30,7 @@ pub(super) struct Thread {
 }
 
 impl Thread {
-    pub(super) fn read(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Option<Self> {
+    pub(in crate::swept) fn read(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Option<Self> {
         let Trajectory::Relative {source,observer} = path else { return None };
         let (Trajectory::Twist(w),Trajectory::Twist(g)) = (source.as_ref(),observer.as_ref()) else { return None };
         if !w.is_turn() || !g.is_turn() || !(a < b) { return None }
@@ -110,9 +110,9 @@ impl Thread {
         let span = (b-a)*(w.ratio.abs()+g.ratio.abs()*(1.+l.pitch.abs()*tool.size()));
         let interval = 0.13_f64.min(0.4*width[0].min(width[1]));
         let n = ((span/interval).ceil() as usize).max(8);
-        if n > 4096 { return None }
+        if n > 16384 { return None }
         let samples = (0..=n).map(|i| {
-            let t = a+(b-a)*(i as f64/n as f64);
+            let t = if i == n { b } else { a+(b-a)*(i as f64/n as f64) };
             let (s,c) = (g.ratio*t).sin_cos();
             (t,s,c)
         }).collect();
@@ -127,7 +127,7 @@ impl Thread {
     /// Enclose the two outer circles swept by the observer. At one
     /// instant the frustum lies in their convex hull. Between instants
     /// the rotation chord misses by at most radius * angle² / 8.
-    pub(super) fn bounds(&self) -> (V,V) {
+    pub(in crate::swept) fn bounds(&self) -> (V,V) {
         let mut lo = [f64::INFINITY;3];
         let mut hi = [f64::NEG_INFINITY;3];
         let g = self.observer;
@@ -163,44 +163,35 @@ impl Thread {
         d.max(arc/k)
     }
 
-    pub(super) fn depth(&self,p: V) -> f64 {
+    pub(in crate::swept) fn depth(&self,p: V,limit: f64) -> f64 {
         let g = self.observer;
         let offset = sub(p,g.origin);
         let along = scale(g.axis,dot(g.axis,offset));
         let base = self.frame.local(add(g.origin,along));
         let project = |q| [self.frame.x,self.frame.y,self.frame.z].map(|e| dot(q,e));
         let (u,v) = (project(sub(offset,along)),project(cross(g.axis,offset)));
-        let at = |(t,s,c)| self.value(add(base,add(scale(u,c),scale(v,s))),t);
+        let point = |(_,s,c)| add(base,add(scale(u,c),scale(v,s)));
+        let at = |sample: (f64,f64,f64)| self.value(point(sample),sample.0);
         let eval = |t: f64| { let (s,c) = (t*g.ratio).sin_cos(); at((t,s,c)) };
-        const GOLDEN: f64 = 0.3819660112501051;
-        let mut left = f64::INFINITY;
-        let mut mid = at(self.samples[0]);
-        let mut best = mid;
-        for (i,&sample) in self.samples.iter().enumerate().skip(1) {
-            let right = at(sample);
-            best = best.min(right);
-            let end = i == self.samples.len()-1 && right < mid;
-            if end || (mid <= left && mid <= right && (mid < left || mid < right)) {
-                // Include kinks (two simultaneously active constraints)
-                // as well as smooth stationary points.
-                let mut a = self.samples[if end { i-1 } else { i.saturating_sub(2) }].0;
-                let mut b = sample.0;
-                let mut l = a+GOLDEN*(b-a);
-                let mut h = b-GOLDEN*(b-a);
-                let (mut fl,mut fh) = (eval(l),eval(h));
-                for _ in 0..23 {
-                    if fl < fh {
-                        b=h; h=l; fh=fl;
-                        l = a+GOLDEN*(b-a); fl=eval(l);
-                    } else {
-                        a=l; l=h; fl=fh;
-                        h = b-GOLDEN*(b-a); fh=eval(h);
-                    }
-                }
-                best = best.min(fl).min(fh);
+        // On a long roll most poses cannot reach the point even
+        // with the entire annulus filled. Test blocks at their middle.
+        // The source turn leaves radius and axial height unchanged.
+        // Both change by at most the observer arc length, and the
+        // conical height by at most (1+|taper|) times that length.
+        let speed = g.ratio.abs()*norm(u)*(1.+self.taper.abs());
+        let mut best = limit;
+        let mut i = 0;
+        while i+1 < self.samples.len() {
+            let j = (i+64).min(self.samples.len()-1);
+            let m = (i+j)/2;
+            let [y,z,x] = point(self.samples[m]);
+            let h = (y*y+z*z).sqrt()-self.taper*x;
+            let lower = (self.axial[0]-x).max(x-self.axial[1]).max(self.radial[0]-h).max(h-self.radial[1]);
+            let dt = (self.samples[j].0-self.samples[m].0).max(self.samples[m].0-self.samples[i].0);
+            if lower-speed*dt < best {
+                best = best.min(super::super::fitted::minimum(&self.samples[i..=j],|s| s.0,at,eval,None));
             }
-            left = mid;
-            mid = right;
+            i = j;
         }
         best
     }

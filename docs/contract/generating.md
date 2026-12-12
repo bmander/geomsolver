@@ -1677,6 +1677,47 @@ right. The exact strip arrangement can still refuse the worm here. On the
 short roll one witness is the posed start edge 22 where only the flank keeps
 the adjacent region. The crest and the fan both drop it.
 
+**Fitted sweeps and cuts** (`sweeps::fitted` and `sweeps::fitted_cut`).
+The caller gives a section spacing and a B-rep tolerance. A fitted
+sweep takes the minimum of the tool field on the inverse trajectory.
+A fitted cut takes the maximum of the blank field and the negative of
+that minimum. This fits both the blank and the cut. Both operations
+currently require one connected boundary. The usual `sweep`, `closed`
+and `cut_from` keep their own accuracy requirements.
+
+A sliding sphere minimises by projecting onto its centre segment. A
+torus reads distance from its core circle. Other tools use the same
+analytic inequalities or nearest-triangle query as membership. A
+clipped thread under two turns uses the six inequalities below.
+Collect inverse poses once for all spatial samples. Treat each piece
+of a path separately, including each end. Refine local minima on the
+original trajectory. Where the path cannot enclose its speed, even the
+spacing of the poses relies on sampled velocities. The fit may miss
+a narrow basin or round a sharp edge. The fitted surfaces are checked
+against the field at five sites per patch before acceptance.
+
+For a sphere or torus, a speed bound on the whole boundary also bounds
+the rate of change of signed distance. At a station with distance D,
+skip as many steps as D − k·speed·Δt stays above the current minimum.
+Retain the neighbours of the next possible minimum for refinement.
+Only positive distances beyond two grid edges are clipped. Use all
+stations where speed is sampled or the field is a constraint violation.
+
+See `tests/swept_fitted.rs` for the independent volume checks. The
+`spiroid_face_gear` example cuts a ring over 30 turns. In a cut, the
+blank field B gives the search an initial upper bound of −B because
+max(B, −D) = −min(−B, D).
+
+**Accelerating membership** (`swept::member`). A sampled spline with
+no speed enclosure needs the same 4,097 poses and rates for each query.
+Reuse them only on the same path and roll. A point's velocity is still
+evaluated at every station. For twists with acceleration bounds, read
+speed and acceleration together. A convex face with outward implicit
+value F at the carried point q excludes a whole time interval of
+half-width h when F − |∇F · q′| h − A h²/2 exceeds the sag. This follows
+by the supporting plane inequality and the acceleration bound A.
+Reversed curved faces and tori do not use that inequality.
+
 **A fitted sweep of a clipped conical thread** (`strips::fitted_thread`).
 This is a separate, explicit request for a resolution-dependent fit. The
 ordinary `strips::built` keeps its exact-sheet checks. The fit takes the same
@@ -1688,6 +1729,10 @@ Undo the observer turn at each instant. The source changes only the angle.
 The maximum of the six interval violations is negative in the tool. Minimise
 it over time by bracketing local minima, including the ends. This search
 samples the time axis and can miss an unresolved short interval.
+For a long roll, a block of poses can be excluded by the axial and
+radial inequalities alone. The observer arc length bounds the change
+of axial height and radius. The turn of the tool about its own axis
+changes neither.
 
 Arrange the zero set on section boxes. A crossing is indexed by grid edge,
 a seam by the two crossings it joins, and a corner by a connected cycle in a

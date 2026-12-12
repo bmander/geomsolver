@@ -12,7 +12,7 @@ fn fitted(w: &Worm,roll: [f64;2],spacing: f64) -> Brep {
     let tool = w.tool().unwrap();
     let tol = geom::tolerance(tool.size());
     let start = Instant::now();
-    let b = strips::fitted_thread(&tool,&w.motion(),roll,spacing,tol).unwrap();
+    let b = cad_kernel::sweeps::fitted(&tool,&w.motion(),roll,spacing,tol).unwrap();
     eprintln!("roll {roll:?} in {:?} with {} faces",start.elapsed(),b.faces().len());
     b.check(tol).unwrap();
     assert_eq!(b.lumps().len(),1);

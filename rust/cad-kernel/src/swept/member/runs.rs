@@ -45,7 +45,7 @@ impl Depth {
             for piece in pieces.pieces() {
                 let roll = [a.max(piece.over[0]),b.min(piece.over[1])];
                 if roll[0] >= roll[1] { continue }
-                let part = Swept {path:&piece.path,roll,..*swept};
+                let part = swept.part(&piece.path,roll);
                 if let Some(d) = self.search(&part,x,samples,goal,own)? {
                     if best.is_none_or(|w| d.depth < w.depth) { best = Some(d) }
                 }
@@ -54,8 +54,7 @@ impl Depth {
             return Ok(best)
         }
         let domain = Interval::new(a,b).map_err(|_| Unsettled::Unbounded)?;
-        let speed = swept.speed(x,domain)?;
-        let acc = swept.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
+        let (speed,acc) = swept.rates(x,domain)?;
         let size = distance(swept.tool.bounds.0,swept.tool.bounds.1);
         let tol = crate::geom::tolerance(size)*0.1;
         let mut run = Run {swept,x,feet:&mut self.feet,acc,speed,size,tol,goal,own,best:None,

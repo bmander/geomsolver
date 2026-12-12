@@ -1,0 +1,149 @@
+//! An explicit fit uses the same kernel entry point for the different tools.
+//! Check against set volumes and against paths that can count their readings.
+use cad_kernel::{build,geom,props,sweeps::{fitted,fitted_cut},swept::member::{Solid,Swept}};
+use cad_kernel::trajectory::{Trajectory,Screw,Path,Motion,Piece};
+use std::f64::consts::{TAU,PI};
+use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+
+fn slide() -> Trajectory {
+    Trajectory::Twist(Screw {origin:[0.;3],axis:[1.,0.,0.],ratio:0.,advance:2.*TAU})
+}
+
+fn ball() -> cad_kernel::topo::Brep {
+    build::sphere([0.;3],[0.,0.,1.],1.).unwrap()
+}
+
+fn volume(b: &cad_kernel::topo::Brep,want: f64,relative: f64) {
+    b.check(geom::tolerance(b.size())).unwrap();
+    assert_eq!(b.shells().len(),1);
+    let v = props::volume(b);
+    assert!((v/want-1.).abs() < relative,"volume {v}, expected {want}");
+}
+
+#[test]
+fn a_capsule_and_its_groove_have_the_expected_volumes() {
+    let tool = ball();
+    let v = 4.*PI/3.+2.*PI;
+    let b = fitted(&tool,&slide(),[1.,0.],0.2,1e-8).unwrap();
+    volume(&b,v,0.004);
+    let block = build::block([-2.,-2.,-2.],[4.,2.,0.]).unwrap();
+    let cut = fitted_cut(&block,&tool,&slide(),[0.,1.],0.2,1e-8).unwrap();
+    volume(&cut,48.-v/2.,0.004);
+}
+
+#[test]
+fn a_box_and_a_freeform_tool_can_use_the_same_sections() {
+    let cube = build::block([-1.;3],[1.;3]).unwrap();
+    volume(&fitted(&cube,&slide(),[0.,1.],0.2,1e-8).unwrap(),16.,0.01);
+    let tool = build::ellipsoid([0.;3],[0.,0.,1.],[1.,0.,0.],[1.,0.8,0.6]).unwrap();
+    let v = (4./3.+2.)*PI*0.8*0.6;
+    volume(&fitted(&tool,&slide(),[0.,1.],0.2,1e-8).unwrap(),v,0.01);
+}
+
+#[test]
+fn a_short_piece_between_two_slides_is_retained() {
+    // Stand still at both ends, travelling the full length in the middle.
+    let hold = |x| Trajectory::Placed {twist:Screw {origin:[0.;3],axis:[1.,0.,0.],ratio:0.,advance:0.},
+        at:slide().pose(x).unwrap()};
+    let path = Trajectory::pieces(vec![
+        Piece {over:[-100.,0.],path:hold(0.)},
+        Piece {over:[0.,1.],path:slide()},
+        Piece {over:[1.,100.],path:hold(1.)},
+    ],1e-8,4.).unwrap();
+    volume(&fitted(&ball(),&path,[-100.,100.],0.2,1e-8).unwrap(),4.*PI/3.+2.*PI,0.004);
+}
+
+#[test]
+fn invalid_domains_are_refused() {
+    for roll in [[0.,0.],[0.,f64::NAN],[f64::NEG_INFINITY,0.]] {
+        assert!(fitted(&ball(),&slide(),roll,0.2,1e-8).is_err());
+    }
+    for d in [0.,1e-10,f64::NAN,f64::INFINITY] {
+        assert!(fitted(&ball(),&slide(),[0.,1.],d,1e-8).is_err());
+    }
+}
+
+#[derive(Debug)]
+struct Counted(AtomicUsize);
+impl Path for Counted {
+    fn at(&self,t: f64) -> Result<Motion,cad_kernel::KernelError> {
+        self.0.fetch_add(1,Ordering::Relaxed);
+        slide().at(t)
+    }
+}
+
+#[test]
+fn sampled_speed_reuses_only_the_same_motion_and_interval() {
+    let c = Arc::new(Counted(AtomicUsize::new(0)));
+    let path = Trajectory::General(c.clone());
+    let other = Arc::new(Counted(AtomicUsize::new(0)));
+    let replacement = Trajectory::General(other.clone());
+    let solid = Solid::new(&ball(),0.01,1.).unwrap();
+    let mut swept = Swept::new(&solid,&path,[0.,1.]).sampled();
+    assert!(swept.member([1.,0.,0.]).unwrap());
+    let calls = c.0.load(Ordering::Relaxed);
+    assert!(calls >= 4097);
+    assert!(swept.member([1.,0.5,0.]).unwrap());
+    assert!(c.0.load(Ordering::Relaxed)-calls < 10);
+    swept.path = &replacement;
+    assert!(swept.member([1.,0.,0.]).unwrap());
+    assert!(other.0.load(Ordering::Relaxed) >= 4097);
+    swept.path = &path;
+    swept.roll = [2.,3.];
+    assert!(!swept.member([1.,0.,0.]).unwrap());
+    assert!(c.0.load(Ordering::Relaxed) >= 2*calls);
+}
+
+#[test]
+fn two_turns_carry_a_ring_and_a_box() {
+    let (ring,path,roll,tol) = crate::common::bench::tumbling_torus();
+    let cube = build::block([2.4,-0.6,1.4],[3.6,0.6,2.6]).unwrap();
+    // Independent volumes from swept_rings and swept_general.
+    // This is a section fit, so allow the error of the chosen spacing.
+    volume(&fitted(&ring,&path,roll,0.18,tol).unwrap(),25.2750727653,0.002);
+    volume(&fitted(&cube,&path,roll,0.14,tol).unwrap(),11.0993197554,0.002);
+}
+
+#[allow(dead_code)]
+#[path = "../examples/spiroid_face_gear.rs"]
+mod gear;
+
+// Independent quadrature of the set in the spiroid case. At fixed
+// radius and height, alpha is the position angle after the gear turn.
+// The rack inequalities give an interval for thirty times the original
+// azimuth. The tip cone reaches the circle in a single connected arc,
+// so the union is given by the two extreme interval endpoints.
+fn gear_volume(n: usize) -> f64 {
+    let angles: Vec<_> = (0..8*n).map(|i| {
+        let a = (i as f64+0.5)*PI/(16*n) as f64;
+        (a,a.sin_cos())
+    }).collect();
+    let mut total = 0.;
+    for i in 0..n {
+        let r = 40.+12.*(i as f64+0.5)/n as f64;
+        let height = 8.7-1.4*(r-40.)/12.;
+        for j in 0..n {
+            let z = -15.+height*(j as f64+0.5)/n as f64;
+            let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
+            for &(a,(s,c)) in &angles {
+                let (x,y) = (r*c,r*s-30.);
+                let u = (y*y+z*z).sqrt()-6.-x*5f64.to_radians().tan();
+                if u.abs() > 2.5 { continue }
+                let centre = x-z.atan2(y)+30.*a;
+                let half = PI/2.-u*20f64.to_radians().tan();
+                lo = lo.min(centre-half);
+                hi = hi.max(centre+half);
+            }
+            total += r*height*(TAU-(hi-lo).clamp(0.,TAU));
+        }
+    }
+    total*12./(n*n) as f64
+}
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, thirty turns of the worm")]
+fn a_full_gear_cut_agrees_with_polar_integration() {
+    let want = gear_volume(160);
+    assert!((gear_volume(80)-want).abs() < 5.);
+    volume(&gear::build(1.1).unwrap(),want,0.002);
+}

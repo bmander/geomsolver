@@ -49,3 +49,4 @@ pub mod upright;
 pub mod door;
 pub mod strips;
 mod arranged;
+pub mod fitted;
