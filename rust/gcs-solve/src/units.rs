@@ -513,3 +513,7 @@ fn length_names() -> String {
         UNITS.iter().filter(|(_, u)| u.dim == Dim::LENGTH).map(|&(n, _)| n).collect();
     ns.join(", ")
 }
+
+// Object file schema.
+crate::record!(Dim { len, ang, mass, time, current });
+crate::record!(Rat { n, d });

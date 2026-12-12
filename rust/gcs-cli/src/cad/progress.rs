@@ -4,10 +4,17 @@ pub use gcs_core::solid::export::Stage;
 
 /// Progress on stderr: a member takes minutes, and the JSON report owns stdout. Each line
 /// carries the time since the first, so a whole export reads as one timeline.
-static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+static START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+pub fn restart() { *START.lock().unwrap() = None; }
+
+fn started() -> std::time::Instant {
+    *START.lock().unwrap().get_or_insert_with(std::time::Instant::now)
+}
+
 pub fn stage(message: &str) {
     if held(|lines| lines.push(Said::Line(message.into()))) { return; }
-    let at = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    let at = started().elapsed().as_secs_f64();
     eprintln!("solventc: [{at:7.1} s] {message}");
 }
 
@@ -20,7 +27,7 @@ pub fn note(message: &str) {
 }
 
 /// Start the timeline now, if nothing has: an export's lines count from its start.
-pub fn start() { START.get_or_init(std::time::Instant::now); }
+pub fn start() { started(); }
 
 /// What a task run beside others said, kept to be said once they are done.
 enum Said { Line(String),Note(String),Trace(String) }
@@ -135,7 +142,7 @@ fn trace(key: &str) {
 fn trace_file(key: &str) {
     if held(|lines| lines.push(Said::Trace(key.into()))) { return; }
     let Ok(path) = std::env::var("SOLVENT_STAGE_TRACE") else { return };
-    let at = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    let at = started().elapsed().as_secs_f64();
     use std::io::Write;
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         match processor() { Some(cpu) => { let _ = writeln!(file,"{key}\t{at:.3}\t{cpu:.3}"); }

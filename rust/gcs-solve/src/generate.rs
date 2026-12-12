@@ -1040,3 +1040,6 @@ pub fn point_path(flat: &[f64], outer: &[f64]) -> Option<Vec<crate::brep::trocho
     let (px, py) = (at(1)?, at(2)?);
     Some(std::iter::once(Term { a: [px, py], b: [0.0; 2], w: *w }).chain(d.iter().copied()).collect())
 }
+
+// Object file schema.
+crate::record!(Generated { flat });

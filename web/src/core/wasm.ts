@@ -38,6 +38,8 @@ export interface Abi {
   gcs_surface_project(h: number, idx: number, x: number, y: number, z: number, out: number): number;
   gcs_surface_sample(h: number, idx: number, u: number, v: number, out: number): number;
   gcs_counts_len(): number;
+  gcs_elab_compile(h: number, solve: number): number;
+  gcs_program_restore(p: number, n: number, bytes: number, size: number, result: number): number;
   gcs_program_elaborate(p: number, n: number): number;
   gcs_program_highlight(p: number, n: number): number;
   gcs_program_symbols(p: number, n: number): number;
@@ -166,6 +168,7 @@ export interface Abi {
   gcs_styles_json(h: number): number;
   gcs_sketch_svg(h: number, width: number): number;
   gcs_sketch_preview(h: number, plane: number): void;
+  gcs_drawing_object(path: number, len: number, data: number, size: number): void;
   gcs_drawing_svg(ptr: number, len: number): number;
   gcs_drawing_info(ptr: number, len: number): number;
   gcs_drawing_highlight(ptr: number, len: number): number;
@@ -492,9 +495,10 @@ async function instantiate(progress?: CoreProgress): Promise<WebAssembly.Instanc
 
 /** Load the core once; every later call returns the same instance.  `progress` hears it arrive
  *  (`fromResponse`), where it is fetched. */
-export async function initCore(opts?: { progress?: CoreProgress }): Promise<Abi> {
+export async function initCore(opts?: { progress?: CoreProgress; module?: WebAssembly.Module }): Promise<Abi> {
   if (abi) return abi;
-  abi = (await instantiate(opts?.progress)).exports as unknown as Abi;
+  const instance = opts?.module ? new WebAssembly.Instance(opts.module, {}) : await instantiate(opts?.progress);
+  abi = instance.exports as unknown as Abi;
   for (const h of hooks.splice(0)) h();
   return abi;
 }

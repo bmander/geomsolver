@@ -22,6 +22,8 @@ pub use gcs_solve::{
 };
 pub(crate) use gcs_solve::{bvh, intersection};
 
+pub use gcs_solve::{archive, choice, record};
+pub mod object;
 pub mod boundary;
 pub mod callout;
 pub mod colours;

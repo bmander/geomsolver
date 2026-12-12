@@ -239,6 +239,13 @@ pub(crate) fn defined_again(p: &Program, n: &crate::syntax::Name, was: Span) -> 
 }
 
 pub fn elaborate(p: &Program) -> Elaborated {
+    elaborate_with(p, None)
+}
+
+/// Elaborate a fresh drawing, optionally sharing the constructions whose inputs are known
+/// across edits. Every pass still starts with its own names, spans, bindings and diagnostics.
+pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
+    -> Elaborated {
     // a set the flattener drew as an element that is none here is walked again as a set, until
     // every element drawn is one (`lowering`): whether one is can rest on what another set's use
     // draws, so it is judged after the expansion, and a pass ends at the judgment, before any
@@ -270,7 +277,9 @@ pub fn elaborate(p: &Program) -> Elaborated {
     let placing = views::PlaceMemo::default();
     // and starts from the solids the pass before built (`Caches::carried`, #994): a body built to
     // name its faces is the same body in the next pass, which only runs blocks over them
-    let carried = std::cell::RefCell::new(crate::model::Caches::default());
+    let mut caches = crate::model::Caches::default();
+    caches.incremental = incremental;
+    let carried = std::cell::RefCell::new(caches);
     loop {
         match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, &pose, &placing,
                            &carried) {

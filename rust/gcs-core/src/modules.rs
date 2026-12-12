@@ -337,9 +337,12 @@ fn push_given(prog: &mut Program, name: String, via: Span, given: Arc<Given>) {
 /// its bytes, little-endian eight at a time, under fixed keys — no seed of the process's, no
 /// dependency.
 pub fn digest(text: &str) -> u64 {
+    digest_bytes(text.as_bytes())
+}
+
+pub(crate) fn digest_bytes(b: &[u8]) -> u64 {
     const K: u64 = 0x9e37_79b9_7f4a_7c15;
     const M: u64 = 0xff51_afd7_ed55_8ccd;
-    let b = text.as_bytes();
     let mut h: u64 = 0x243f_6a88_85a3_08d3 ^ (b.len() as u64).wrapping_mul(K);
     let mut words = b.chunks_exact(8);
     for w in &mut words {

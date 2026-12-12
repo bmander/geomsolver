@@ -763,3 +763,7 @@ impl System {
 pub fn solve(sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
     System::new(sk).solve(sk, opts)
 }
+
+// Object file schema.
+crate::record!(SolveResult { success, status, message, residual_norm, max_residual, nfev, njev, time_s,
+    method, iterations, rank });

@@ -117,11 +117,15 @@ pub struct BodyFaces {
 impl BodyFaces {
     /// Solid `body`'s faces, as made by the terms that do not read them.
     pub fn read(sk: &Sketch, body: usize) -> Result<BodyFaces, String> {
+        Self::stratum_of(sk, body, |from, offer| Self::built(from, body, false, offer))
+    }
+
+    /// Key and build the stratum from the same drawing with the readers removed.
+    pub(super) fn stratum_of<T>(sk: &Sketch, body: usize,
+        read: impl FnOnce(&Sketch, bool) -> Result<T, String>) -> Result<T, String> {
         let readers = readers_of(sk, body);
-        if readers.is_empty() {
-            return BodyFaces::built(sk, body, false, false);
-        }
-        BodyFaces::built(&without(sk, &readers)?, body, false, true)
+        if readers.is_empty() { return read(sk, false) }
+        read(&without(sk, &readers)?, true)
     }
 
     /// Solid `body`'s faces as the drawing finishes it, the terms that read them made too (its
@@ -140,7 +144,7 @@ impl BodyFaces {
     /// Solid `body`'s faces in `from`, every term of it made: its B-rep `from`'s remembered one
     /// where `remembered`, else built for this reading alone (a stratum's) — its written terms
     /// offered to the body's own build where `offer` (a stratum its rounds read, #996).
-    fn built(from: &Sketch, body: usize, remembered: bool, offer: bool) -> Result<BodyFaces, String> {
+    pub(super) fn built(from: &Sketch, body: usize, remembered: bool, offer: bool) -> Result<BodyFaces, String> {
         let name = from.solids.get(body).ok_or("no such solid")?.name.clone();
         // each face named by its document path (`pocket.near`), as `solid::exact` names them —
         // a swept body's by its blank's primitives and the cutter's faces its cuts left (#212)

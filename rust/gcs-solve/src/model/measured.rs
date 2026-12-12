@@ -181,3 +181,9 @@ impl Measured {
         out
     }
 }
+
+// Object file schema.
+crate::choice!(Domain { Of(a0), Bodies(a0) });
+crate::record!(Integral { over, integrand, reads });
+crate::record!(Measured { integrals, lhs, rhs, unknowns, compare, claim, dim });
+crate::choice!(Reading { Point(a0), Direction(a0), Line(a0) });

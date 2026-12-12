@@ -43,3 +43,7 @@ impl RateRow {
                        text: text.clone() })
     }
 }
+
+// Object file schema.
+crate::record!(RateRow { of, word, to, over, text });
+crate::choice!(RateWord { Perpendicular, Parallel });

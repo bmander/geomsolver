@@ -152,3 +152,6 @@ pub fn glyph(unit: f64) -> [((f64, f64), (f64, f64)); 2] {
     let o = (0.0, 0.0);
     [(o, (AXIS_PX * unit, 0.0)), (o, (0.0, TICK_PX * unit))]
 }
+
+// Object file schema.
+crate::record!(Basis { u, v, o });

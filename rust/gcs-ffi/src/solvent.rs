@@ -5,6 +5,16 @@ use gcs_core::modules::Found;
 
 /* -- Solvent: the program a sketch is written as ----------------------------------- */
 
+thread_local! {
+    static COMPONENTS: std::rc::Rc<gcs_core::object::Components> = Default::default();
+}
+
+fn incremental() -> std::rc::Rc<gcs_core::solid::Incremental> {
+    let mut cache = gcs_core::solid::Incremental::default();
+    cache.store = Some(COMPONENTS.with(Clone::clone));
+    std::rc::Rc::new(cache)
+}
+
 /// Read and elaborate a program.
 ///
 /// Never null except when there is no memory: a program full of errors still comes back, with
@@ -19,7 +29,7 @@ pub unsafe extern "C" fn gcs_program_elaborate(ptr: *const u8, len: usize) -> *m
         // document first
         let (mut prog, errs) = syntax::parse(src);
         let mut linked = gcs_core::modules::link(&mut prog, &mut resolve_module);
-        let mut e = program::elaborate(&prog);
+        let mut e = program::elaborate_with(&prog, Some(incremental()));
         // the parser's complaints come first, in the order they were found: they are about the
         // text, and everything after them is about a text that was already wrong
         let mut all: Vec<program::Diag> = errs
@@ -406,5 +416,47 @@ pub unsafe extern "C" fn gcs_elab_part_colours_json(h: *mut Elaborated, s: *mut 
             out.set("offset", Json::Int(e.span.lo as i64));
         }
         out
+    })
+}
+
+/// Archive a fresh elaboration before the host takes its sketch. The host may
+/// checkpoint just this stage before starting a potentially lengthy default solve.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_compile(h: *const Elaborated, solve: i32) -> *mut u8 {
+    guard(std::ptr::null_mut(), move || {
+        let Some(e) = h.as_ref().filter(|e| !e.taken && e.ok()) else { return std::ptr::null_mut() };
+        let bytes = if solve == 0 {
+            gcs_core::object::compile(e, None)
+        } else {
+            let mut sk = e.sketch.clone();
+            let result = gcs_core::solve::solve(&mut sk, SolveOpts::default());
+            gcs_core::object::compile(e, Some((&sk, &result)))
+        };
+        bytes.map_or(std::ptr::null_mut(), out_bytes)
+    })
+}
+
+/// Reattach a trusted build product to current sources. Null is a cache miss. Passing
+/// no result slot requests the original seeds, e.g. for a non-default solver.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_program_restore(ptr: *const u8, len: usize, bytes: *const u8, size: usize,
+    result: *mut *mut u8) -> *mut Elaborated {
+    guard(std::ptr::null_mut(), move || {
+        if !result.is_null() { *result = std::ptr::null_mut(); }
+        if bytes.is_null() || size == 0 { return std::ptr::null_mut() }
+        let (mut p, errors) = syntax::parse(as_str(ptr, len));
+        if !errors.is_empty() || !gcs_core::modules::link(&mut p, &mut resolve_module).is_empty() {
+            return std::ptr::null_mut()
+        }
+        let data = std::slice::from_raw_parts(bytes, size);
+        let Some((mut e, solved)) = gcs_core::object::instantiate(&p, data) else {
+            return std::ptr::null_mut()
+        };
+        if let Some((sk, r)) = solved.filter(|_| !result.is_null()) {
+            *result = out_json(report::solve_result_json(&r));
+            e.sketch = sk;
+        }
+        e.sketch.caches.incremental = Some(incremental());
+        Box::into_raw(Box::new(e))
     })
 }

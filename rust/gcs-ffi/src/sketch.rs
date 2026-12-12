@@ -2,6 +2,23 @@
 
 use super::*;
 
+thread_local! {
+    static DRAWING_OBJECTS: std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Supply a trusted object for a model in the active example project. Null clears the project.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_drawing_object(path: *const u8, len: usize, data: *const u8, size: usize) {
+    guard((), move || DRAWING_OBJECTS.with_borrow_mut(|objects| {
+        if data.is_null() {
+            objects.clear();
+        } else {
+            objects.insert(as_str(path, len).to_owned(), std::slice::from_raw_parts(data, size).to_vec());
+        }
+    }))
+}
+
 /* -- sketch ---------------------------------------------------------------- */
 
 #[no_mangle]
@@ -80,8 +97,10 @@ pub unsafe extern "C" fn gcs_drawing_svg(ptr: *const u8, len: usize) -> *mut u8 
                 .map(|(k, v)| (k.clone(), v.as_str().to_string())).collect(),
             _ => Vec::new(),
         };
-        let result = gcs_core::drawing::compile_with(text, source, sheet, &set,
-                                                     &mut bundled(&request));
+        let result = DRAWING_OBJECTS.with_borrow(|objects| {
+            gcs_core::drawing::compile_objects(text, source, sheet, &set, &mut bundled(&request),
+                                               &|name| objects.get(name).map(Vec::as_slice))
+        });
         let result = match result {
             Ok(c) => json::object([("svg", Json::Str(c.svg))]),
             Err(e) => json::object([("error", Json::Str(e.message)), ("offset", Json::Int(e.span.lo as i64))]),

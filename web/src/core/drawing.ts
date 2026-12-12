@@ -1,5 +1,5 @@
 /** Solvent Drawing binding. Parsing, solving, reference checks, and rendering stay in Rust. */
-import { core, takeJson, withJson, withStr } from './wasm.js';
+import { core, takeJson, withBuf, withJson, withStr } from './wasm.js';
 import { coloured, type Run } from './program.js';
 
 export interface DrawingBundle { source: string; files: Record<string, string> }
@@ -9,6 +9,17 @@ export function info(text: string): DrawingInfo {
   const result = withStr(text, (p, n) => takeJson<DrawingInfo & { error?: string }>(core().gcs_drawing_info(p, n)));
   if (!result || result.error) throw new Error(result?.error ?? 'Could not read drawing');
   return result;
+}
+
+/** Replace the optional objects of the active example drawing. */
+export function drawingObjects(objects: Map<string, Uint8Array>): void {
+  core().gcs_drawing_object(0, 0, 0, 0);
+  for (const [path, bytes] of objects) {
+    withStr(path, (p, n) => withBuf(bytes.length, 1, data => {
+      data.set(bytes);
+      core().gcs_drawing_object(p, n, data.ptr, bytes.length);
+    }));
+  }
 }
 
 export function render(text: string, source: string, files: Record<string, string>, sheet?: string): string {

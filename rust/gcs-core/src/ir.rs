@@ -221,3 +221,6 @@ impl Statement {
         Ok(Self { id: st.id, span: st.span, path, kind, turned: false })
     }
 }
+
+// Object file schema.
+crate::choice!(PathStep { Instance(a0), Copy { block, index } });

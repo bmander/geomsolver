@@ -325,3 +325,8 @@ pub fn public_words(message: &str) -> String {
     out.push_str(rest);
     out
 }
+
+// Object file schema.
+crate::record!(Classes { 0 });
+crate::choice!(Cmp { Ge, Le, In });
+crate::record!(Span { lo, hi });

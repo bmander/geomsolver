@@ -319,7 +319,13 @@ pub fn cached(sk: &Sketch, body: usize) -> Result<std::sync::Arc<BodyFaces>, Str
         // solid of the drawing gathered into a set first: a body rounded all over is asked this
         // by each of its rounds
         let key = super::MemoKey::except(sk, body, &|s| reads_faces_of(sk, s, body));
-        sk.caches.faces.get_or(body, key, || BodyFaces::read(sk, body).map(std::sync::Arc::new))
+        sk.caches.faces.get_or(body, key, || BodyFaces::stratum_of(sk, body, |from, offer| {
+            let build = || BodyFaces::built(from, body, false, offer).map(std::sync::Arc::new);
+            match &sk.caches.incremental {
+                Some(cache) => cache.faces(from, body, build),
+                None => build(),
+            }
+        }))
     })
 }
 

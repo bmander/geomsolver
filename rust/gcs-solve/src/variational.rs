@@ -563,3 +563,7 @@ pub fn asked(sk: &Sketch, cid: u32) -> Extremum {
         false => Extremum::Minimum,
     }
 }
+
+// Object file schema.
+crate::record!(Energy { curve, members, maximize, pegs, slides, held, free_len, stationary, unsettled, stated,
+    degree });

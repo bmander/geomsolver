@@ -2273,3 +2273,19 @@ impl CKind {
 /// The pairs `CKind::attitude_twin` reads: a statement over a solved plane, and the same
 /// statement over fixed ones.
 const ATTITUDE_TWINS: [(CKind, CKind); 1] = [(CKind::ProjectSolved, CKind::Project)];
+
+// Object file schema.
+crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Horizontal, Vertical, Parallel,
+    Perpendicular, Angle, EqualAngle, ArcLength, SplineLength, CurveLength, Stationary, CurveTouchesLine,
+    ParallelDistance, EqualLength, PointOnLine, PointLineDistance, PointOnCircle, Radius, EqualRadius,
+    AnnularDistance, TangentLineCircle, TangentCircleCircle, TangentArcLine, TangentLineCircleAt, Symmetric,
+    PointOnSpline, SplineTangentLine, SplineCurvature, PointAlongLine, PointAlongArc, Ordinate, Level,
+    PointOnCurve, PointOnExtrusion, CurveTangentLine, CurveCurvature, PointOnEnvelope, PointOnMeshing, Rate,
+    RateDistance, CarriedPoint, CarriedPointIn, DevelopedLength, PlaneTangentLine, PlaneTangentRound,
+    PlaneSupportsCorner, LineFraction, RegularWithin, Deflection, Integral, PointOnTraced, TangentCircleAt,
+    TangentCirclesAt, Project, Lift, ChartLift, Coincident3, Distance3, PointLine3, LineLine3, Angle3,
+    Perpendicular3, Parallel3, AngleAbout, PerpendicularAbout, PointOnPlane, PointOnCircle3, PointOnLine3,
+    EqualLength3, PointAlongLine3, PointAlongArc3, TangentCircleAt3, LineOnPlane, Midpoint3, Symmetric3,
+    ProjectSolved, AxisOnPlane, AxisCoincident, AxisParallelPlane, AxisPerpendicularPlane,
+    LinePerpendicularPlane, PlaneParallel, PlaneDistance, AxisUnit, AxisFoot, PlaneAxis, PointOnAxis,
+    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw });

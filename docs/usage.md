@@ -155,6 +155,50 @@ its instance's frame. A mirrored instance is a part of its own. `--solid NAME` a
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
 
+On Linux and macOS, repeat the same assembly export after an edit to reuse unchanged work.
+For example, run `solventc bot.sv --progress --step-assembly bot.step` twice in the same
+directory. The second run reports how many solids it reused and rebuilt on stderr. Each run
+checks the source, imports and `--set` values. An unchanged model reuses its elaboration.
+After an edit, the compiler expands the model again and can reuse unchanged face sets,
+rounds and exact static solids. It writes a new STEP file with the current names and placements.
+
+The compiler keeps these results in a private local process that exits after two minutes
+without a request. Add `--clean` to build from scratch and leave the session untouched.
+On Windows or when a local socket is unavailable, use a cache directory to share
+work between runs.
+
+### Precompiled models and components
+
+```sh
+build/solventc bot.sv --compile bot.svo
+build/solventc bot.sv --compiled bot.svo --progress --step-assembly bot.step
+build/solventc bot.sv --cache-dir .solvent-cache --progress --step-assembly bot.step
+```
+
+Keep editing the `.sv`. The first command writes a portable object with the original
+editable sketch and, if the default solver settles, a separate solved copy. The second
+tries that object. It still reads the source, applies any `--set` values and checks
+all imports. A mismatch, missing file or failed checksum causes a fresh compilation.
+The CLI still runs diagnostics, checks claims and prepares each requested export.
+
+Repeat the third command to share work across edits and compiler processes. The
+directory holds objects by content, including component constraint matching,
+isolated solutions for eligible mated parts and exact static STEP assembly parts
+that the kernel can store. The parent still solves coupled constraints. Each option
+takes a single model and uses the default kernel plan. Use only objects and cache
+directories you trust. Delete the cache directory to reclaim space. `--clean`
+bypasses the cache and still honors an explicit `--compile` output.
+
+The Pages build runs `npm run precompile` in `web/` after building the app. For a
+local trial, run `npm run build` there with the current WASM module, then
+`npm run precompile -- swept_torus.sv`. Omit the paths for all example models.
+The generated index in `dist/examples/compiled.json` points to content-addressed
+objects and display surfaces. The page requests the selected example's assets
+on demand. Edits use the ordinary editor and solver. Each example gets 180 seconds
+by default (`SOLVENT_EXAMPLE_SECONDS`), with unavailable stages built on the page.
+
+### Multiple outputs
+
 One run can write many outputs. Each `--stl`, `--step`, `--step-assembly`, `--gltf` and `--png` is an output of its
 own, and every one of them reads the run's single build of a solid. So a part that takes minutes
 to shape is shaped once however many files are made of it:

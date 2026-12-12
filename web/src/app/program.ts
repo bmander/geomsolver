@@ -206,7 +206,7 @@ export function resetProgramFiles(): boolean {
  *  A text file is shown in the panel beside whichever source the left-hand view last held, so a
  *  project opened on its README draws its entry (`options.entry`) there. */
 export function openProject(bundle: DrawingBundle, options: {
-  directory?: string; entry?: string; onSelect?: (path: string) => void;
+  directory?: string; entry?: string; compiled?: Uint8Array; onSelect?: (path: string) => void;
 } = {}): boolean {
   const names = Object.keys(bundle.files).filter(projectFile).sort();
   const sources = names.filter(sourceFile);
@@ -225,7 +225,7 @@ export function openProject(bundle: DrawingBundle, options: {
   fileBar.hidden = directory !== undefined;
   explorer.show(names, directory); offerProject(directory !== undefined);
   explorer.select(main);
-  activateProjectFile(main);
+  activateProjectFile(main, options.compiled);
   revertProgram();
   if (bundle.source !== main && names.includes(bundle.source)) selectFile(bundle.source);
   return true;
@@ -246,7 +246,7 @@ export function saveProjectFile(): boolean {
   download(activeFile.split('/').pop()!, typed ? ptext.value : project.files[activeFile]);
   return true;
 }
-function activateProjectFile(name: string): boolean {
+function activateProjectFile(name: string, compiled?: Uint8Array): boolean {
   if (!project || !(name in project.files)) return false;
   switching = true;
   try {
@@ -261,7 +261,7 @@ function activateProjectFile(name: string): boolean {
       const beside = name.replace(/\.sv$/, '.svd');
       view.partDrawing = beside in project.files
         ? { text: project.files[beside], source: beside, files: project.files, model: name } : null;
-      if (!view.openProjectFile(project.files[name])) return false;
+      if (!view.openProjectFile(project.files[name], compiled)) return false;
       modelFile = name;
       showDrawing(null);
       const unread = view.partDrawing && view.colourError();

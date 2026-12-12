@@ -52,3 +52,6 @@ impl Annotations {
         }
     }
 }
+
+// Object file schema.
+crate::record!(GeometryRoles { construction, centerline, witness });

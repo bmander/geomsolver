@@ -36,6 +36,8 @@ pub use unkept::{unkept, Unkept};
 pub(crate) mod field_mesh;
 pub use field_mesh::{FieldMesher, FieldMeshing, FieldProgress, FieldSurface, ExactFaces, ExactEdge, FieldJob, ObjectJob, ObjectState, Supplied, Supplies, field_key, reads_key, FINENESS as FIELD_FINENESS};
 pub use field_mesh::{first_pass as field_first_pass, creases as field_creases};
+mod incremental;
+pub use incremental::{Incremental, Store};
 pub mod cad;
 pub mod region;
 pub mod bounded;

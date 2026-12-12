@@ -41,6 +41,19 @@ pub fn compile_with(
     set: &[(String, String)],
     load: &mut dyn FnMut(&str, &str) -> Loaded,
 ) -> Result<Compiled, Error> {
+    compile_objects(text, source, sheet, set, load, &|_| None)
+}
+
+/// Like compile_with, with optional precompiled models keyed by their resolved paths.
+/// Always re-link the actual text (including any overrides) before trusting an object.
+pub fn compile_objects<'a>(
+    text: &str,
+    source: &str,
+    sheet: Option<&str>,
+    set: &[(String, String)],
+    load: &mut dyn FnMut(&str, &str) -> Loaded,
+    object: &dyn Fn(&str) -> Option<&'a [u8]>,
+) -> Result<Compiled, Error> {
     let mut doc = parse(text)?;
     let mut active = BTreeSet::new();
     let mut count = 0;
@@ -110,9 +123,13 @@ pub fn compile_with(
             if let Some(e) = errs.iter().find(|e| e.severity() == crate::program::Severity::Error) {
                 return Err(fail(e.message.clone()));
             }
-            let mut e = crate::program::elaborate(&p);
+            let (mut e, answer) = object(&path).and_then(|b| crate::object::instantiate(&p, b))
+                .unwrap_or_else(|| (crate::program::elaborate(&p), None));
             if let Some(d) = e.errors().next() { return Err(fail(d.message.clone())) }
-            let r = crate::solve::solve(&mut e.sketch, crate::solve::SolveOpts::default());
+            let r = match answer {
+                Some((sk, r)) => { e.sketch = sk; r }
+                None => crate::solve::solve(&mut e.sketch, crate::solve::SolveOpts::default()),
+            };
             if !r.success { return Err(fail(format!("did not solve: {}", r.message))) }
             // a swept object drawn from its exact surface where one builds, as the page draws it
             crate::brep::export::supply_exact(&e.sketch);

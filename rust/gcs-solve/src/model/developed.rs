@@ -112,3 +112,8 @@ impl Sketch {
         crate::developable::developed(&self.developed_consts(i)?)
     }
 }
+
+// Object file schema.
+crate::record!(Developed { rails, s, d, which, n_const });
+crate::record!(Panel { name, rails });
+crate::record!(Rail { links, chain, closed, reversed });
