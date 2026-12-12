@@ -1,0 +1,154 @@
+//! A sweep built through the public kernel API. Check it independently
+//! by the inequalities in brep-bench, without using the kernel's field.
+#[path = "../../examples/support/worm.rs"]
+mod worm;
+
+use cad_kernel::{geom,props,step,step_read,swept::strips,topo::Brep};
+use std::f64::consts::{FRAC_PI_2,TAU};
+use std::time::Instant;
+use worm::Worm;
+
+fn fitted(w: &Worm,roll: [f64;2],spacing: f64) -> Brep {
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    let start = Instant::now();
+    let b = strips::fitted_thread(&tool,&w.motion(),roll,spacing,tol).unwrap();
+    eprintln!("roll {roll:?} in {:?} with {} faces",start.elapsed(),b.faces().len());
+    b.check(tol).unwrap();
+    assert_eq!(b.lumps().len(),1);
+    assert_eq!(b.shells().len(),1);
+    assert!(b.faces().iter().all(|f| matches!(f.surface,geom::Surface::BSpline(..))));
+    b
+}
+
+/// Monte Carlo of the set definition. Undo the gear turn, compute the
+/// radius and phase about X and test the rack section. The angular
+/// samples include both end poses. The step can skip poses until the
+/// currently violated inequality could change sign.
+fn volume(w: &Worm,turn: f64,n: usize,corner: [f64;3],size: [f64;3]) -> (f64,f64) {
+    let (taper,slope) = (w.taper.tan(),w.pressure.tan());
+    let [x0,x1] = w.axial;
+    let speed = w.ratio.abs()*(corner[0]+size[0]).hypot(corner[1]+size[1]);
+    let radial_speed = speed*(1.+taper.abs());
+    let inner = w.radius-w.depth+x0.min(x1)*taper;
+    let phase_speed = 1.+speed/inner+(speed+radial_speed*slope)/w.rise;
+    // Fixed stream for reproducible changes to the geometry.
+
+    let mut seed=42u64;
+    let mut random=|| {
+        seed=seed.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z=seed;
+        z=(z^(z>>30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z=(z^(z>>27)).wrapping_mul(0x94d049bb133111eb);
+        (z^(z>>31)) as f64/18446744073709551616.
+    };
+    let mut count=0;
+    let stations=(turn*4000.).ceil() as usize;
+    let sample:Vec<_>=(0..=stations).map(|k|{let t=turn*k as f64/stations as f64;let(s,c)=(t*w.ratio).sin_cos();(s,c,t)}).collect();
+    for _ in 0..n {
+        let [x,y,z] = [0,1,2].map(|k| corner[k]+size[k]*random());
+        let mut i=0;
+        while i<=stations {
+            let(s,c,t)=sample[i];
+            let (a,b)=(x*c-y*s,x*s+y*c-w.offset);
+            let u=(b*b+z*z).sqrt()-w.radius-a*taper;
+            let gap=(a-x1).max(x0-a).max(u.abs()-w.depth);
+            if gap>0. {
+                i+=1+(gap/radial_speed*(stations as f64/turn)) as usize;
+                continue
+            }
+            let xi=a/w.rise-z.atan2(b)+t;
+            let g=(xi-TAU*(xi/TAU).round()).abs()+u*slope/w.rise-FRAC_PI_2;
+            if g<=0. { count+=1;break }
+            i+=1+(g/phase_speed*(stations as f64/turn)) as usize;
+        }
+    }
+    let p=count as f64/n as f64;
+    let v=size[0]*size[1]*size[2];
+    (v*p,v*(p*(1.-p)/n as f64).sqrt())
+}
+
+fn compare(turn: f64) -> Brep {
+    let b = fitted(&Worm::default(),[0.,turn],0.6);
+    let v = props::volume(&b);
+    let (estimate,error) = volume(&Worm::default(),turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    eprintln!("volume {v}, direct estimate {estimate} ± {error}");
+    assert!((v-estimate).abs() <= error);
+    b
+}
+
+#[test]
+fn a_short_roll_closes() { compare(0.3); }
+
+#[test]
+fn a_radian_closes() { compare(1.); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, full sweep and STEP round trip")]
+fn a_whole_turn_closes_and_round_trips() {
+    let b = compare(TAU);
+    let tol = geom::tolerance(b.size());
+    let file = step::write(&b,"Tapered worm sweep",tol,step::Fit::Exact).unwrap();
+    let solids = step_read::read(&file).unwrap();
+    assert_eq!(solids.len(),1);
+    let read = &solids[0].brep;
+    read.check(tol).unwrap();
+    assert!((props::volume(read)/props::volume(&b)-1.).abs() < 1e-8);
+}
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, thread parameter changes")]
+fn tapered_sweeps_follow_the_tool_and_the_observer() {
+    let cases = [
+        Worm {taper:2f64.to_radians(),rise:0.85,depth:1.8,ratio:1./40.,..Worm::default()},
+        Worm {taper:8f64.to_radians(),rise:1.4,pressure:25f64.to_radians(),ratio:1./20.,..Worm::default()},
+        Worm {axial:[25.,38.],radius:7.,offset:28.,pressure:15f64.to_radians(),ratio:-1./32.,..Worm::default()},
+    ];
+    for case in cases {
+        let tool = case.tool().unwrap();
+        let whole = fitted(&case,[TAU,0.],0.6);
+        let part = fitted(&case,[0.,1.],0.6);
+        let (v,w) = (props::volume(&part),props::volume(&whole));
+        let (mean,error) = volume(&case,TAU,500_000,[10.,0.,-16.],[46.,51.,32.]);
+        eprintln!("variant volumes {v}, {w}, direct estimate {mean} ± {error}");
+        assert!(props::volume(&tool) < v && v < w);
+        assert!((w-mean).abs() < 3.*error);
+    }
+}
+
+#[test]
+fn unrelated_geometry_and_invalid_resolution_are_refused() {
+    let case = Worm::default();
+    let ball = cad_kernel::build::sphere([0.;3],[0.,1.,0.],1.).unwrap();
+    assert!(strips::fitted_thread(&ball,&case.motion(),[0.,1.],0.5,1e-8).is_err());
+    let tool = case.tool().unwrap();
+    for spacing in [0.,-1.,f64::NAN,f64::INFINITY] {
+        assert!(strips::fitted_thread(&tool,&case.motion(),[0.,1.],spacing,1e-8).is_err());
+    }
+}
+
+/// Sweep the range with different permutations of the twelve levels
+/// on each axis. In particular, a thin crest may be disconnected
+/// from the rest of the solid on the first section grid.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, twelve complete turns")]
+fn full_turns_across_thread_dimensions() {
+    let level = |j: usize| (j%12) as f64/11.;
+    for i in 0..12 {
+        let w = Worm {
+            axial:[28.+4.*level(5*i),38.+4.*level(7*i+1)],
+            taper:(1.+8.*level(i)).to_radians(),
+            pressure:(14.+12.*level(5*i)).to_radians(),
+            rise:0.9+0.6*level(7*i+3),
+            depth:1.6+1.05*level(5*i+2),
+            ratio:(if i%3 == 0 { -1. } else { 1. })/(18.+32.*level(7*i)),
+            radius:5.5+1.5*level(i),
+            offset:26.+8.*level(11*i+1),
+        };
+        let b = fitted(&w,[0.,TAU],0.6);
+        let v = props::volume(&b);
+        let (mean,error) = volume(&w,TAU,500_000,[8.,-12.,-18.],[55.,66.,36.]);
+        eprintln!("sample {i}, volume {v}, direct estimate {mean} ± {error}");
+        assert!((v-mean).abs() < 3.*error,"sample {i}");
+    }
+}
