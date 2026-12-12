@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.37.1] - 2026-12-12
+
 - The usual sweep and cut operations can now select checked section
   fits for clipped conical threads and tori under two turns. They keep
   the previous solver when the requested tolerance is too fine or the
