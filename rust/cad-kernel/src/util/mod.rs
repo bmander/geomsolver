@@ -22,5 +22,6 @@ pub mod rng;
 pub mod roots;
 pub mod space;
 pub mod taylor;
+pub mod model;
 pub mod union_find;
 pub mod warm;

@@ -11,6 +11,7 @@ use cad_kernel::jets::{self,J,J3};
 use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::trajectory::{Screw,Trajectory,Twist};
 use cad_kernel::util::interval::{Iv,Num};
+use cad_kernel::util::model::Model;
 use cad_kernel::util::taylor::Tay;
 use std::sync::Arc;
 
@@ -138,6 +139,72 @@ fn a_motions_series_holds_it() {
                     assert!(holds(v0[k].c[0],w.v0[k],1e-10),"{what}: v₀ at {t}: {} not in {:?}",w.v0[k],v0[k].c[0]);
                 }
             }
+        }
+    }
+}
+
+
+/// **A Taylor model holds its function, and its radius falls as the cube of the box**: a formula of
+/// every operation a model has (products, a quotient, a root, a sine and cosine) read in models over
+/// boxes of widths falling tenfold, held at points across each, its radius falling a hundredfold at
+/// least each time; and a sum whose terms cancel read exactly, its coefficients the cancelled
+/// quadratic's, where intervals read it near five times as wide.
+#[test]
+fn a_model_holds_its_function() {
+    let f = |x: f64,y: f64| ((x*y).sin()+(x*x+2.).sqrt())/(1.5+y.cos()*x);
+    let mut last = f64::INFINITY;
+    for h in [0.1,0.01,0.001] {
+        let (mx,my) = (0.7,-0.4);
+        let (x,y) = (Model::var(0,mx,h),Model::var(1,my,h));
+        let (s,_) = (x*y).sin_cos();
+        let (_,cy) = y.sin_cos();
+        let m = (s+(x*x+Model::of(2.)).sqrt())/(Model::of(1.5)+cy*x);
+        assert!(m.bounded(),"bounded at {h}");
+        for i in 0..=6 { for j in 0..=6 {
+            let d = [-1.+i as f64/3.,-1.+j as f64/3.];
+            let v = f(mx+h*d[0],my+h*d[1]);
+            let at = m.at([d[0],d[1],0.]);
+            assert!(at.lo() <= v && v <= at.hi(),"at {h}, {d:?}: {v} not in {at:?}");
+        } }
+        assert!(m.r <= last/100.,"the radius falls as the cube: {} after {last}",m.r);
+        last = m.r;
+    }
+    // (x + y)² − x² − 2 x y is y²: exactly a model's, to the rounding
+    let (x,y) = (Model::var(0,3.,0.5),Model::var(1,-2.,0.5));
+    let m = (x+y)*(x+y)-x*x-(x*y).scaled(2.);
+    // (y = −2 + y′/2 over the box: y² = 4 − 2 y′ + y′²/4)
+    let want = [4.,0.,-2.,0.,0.,0.,0.,0.25,0.,0.];
+    assert!((0..10).all(|i| (m.c[i]-want[i]).abs() <= 1e-12) && m.r <= 1e-12,"y² read {m:?}");
+    let r = m.range();
+    let (xi,yi) = (Iv::new(2.5,3.5),Iv::new(-2.5,-1.5));
+    let wide = (xi+yi)*(xi+yi)-xi*xi-(xi*yi).times(2.);
+    assert!(wide.hi()-wide.lo() > 4.*(r.hi()-r.lo()),"intervals read it {wide:?}");
+}
+
+/// **A surface's series in models holds it, its coefficients tight as the box shrinks**: each kind
+/// as in `a_surfaces_series_holds_it`, its series read in Taylor models over a box, each coefficient's
+/// model holding the point and first partials at points across it.
+#[test]
+fn a_surfaces_series_in_models_holds_it() {
+    let meridian = Curve::BSpline(Arc::new(BSpline::rational(2,vec![0.,0.,0.,0.5,1.,1.,1.],vec![[2.,0.,0.],[3.,0.,1.],[2.5,0.,1.5],
+        [2.,0.,2.]],vec![1.,0.7,0.9,1.]).unwrap()));
+    let surfaces = [("a cone",Surface::Cone(tipped(),2.,0.3)),("a torus",Surface::Torus(tipped(),5.,1.5)),
+        ("a sphere",Surface::Sphere(tipped(),3.)),("a surface of revolution across a knot",Surface::Revolution(tipped(),Arc::new(meridian)))];
+    for (what,s) in &surfaces {
+        for h in [0.05,0.005] {
+            let (mu,mv) = (0.8,0.5);
+            let x = jets::surface(s,Tay::var(0,Model::var(0,mu,h)),Tay::var(1,Model::var(1,mv,h))).unwrap_or_else(|| panic!("{what}: no series"));
+            for i in 0..=4 { for j in 0..=4 {
+                let d = [-1.+i as f64/2.,-1.+j as f64/2.];
+                let (p,pu,pv) = s.d1([mu+h*d[0],mv+h*d[1]]);
+                for k in 0..3 {
+                    for (m,want,name) in [(x[k].c[0],p[k],"point"),(x[k].c[1],pu[k],"∂u"),(x[k].c[2],pv[k],"∂v")] {
+                        let at = m.at([d[0],d[1],0.]);
+                        let slack = 1e-12*(1.+want.abs());
+                        assert!(at.lo()-slack <= want && want <= at.hi()+slack,"{what} at {h}, {d:?}: the {name}'s {k} {want} not in {at:?}");
+                    }
+                }
+            } }
         }
     }
 }

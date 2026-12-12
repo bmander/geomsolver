@@ -55,9 +55,9 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     fn d2(&self,t: f64) -> (V,V,V);
     /// `C`, `C'` at `t`.
     fn d1(&self,t: f64) -> (V,V) { let (x,d,_) = self.d2(t); (x,d) }
-    /// **Its point at the series `t`** (`jets`): every derivative to the third enclosed over the box
-    /// `t` holds, where it is read so; None where it is not.
-    fn jet(&self,_t: crate::jets::J) -> Option<crate::jets::J3> { None }
+    /// **Its point at the series `t`** (`jets`): every derivative to the third, each a Taylor model
+    /// over the box `t` ranges over (`util::model`), where it is read so; None where it is not.
+    fn jet(&self,_t: crate::jets::M) -> Option<crate::jets::M3> { None }
     /// Its point at `t`.
     fn point(&self,t: f64) -> V { self.d2(t).0 }
     /// Its point and its rate enclosed over `[t0, t1]` (`enclose::Enclosed`), never smaller.
@@ -143,9 +143,9 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     fn kind(&self) -> &'static str;
     /// `S`, `S_u`, `S_v` at `uv`.
     fn d1(&self,uv: [f64;2]) -> (V,V,V);
-    /// **Its point at the series `(u, v)`** (`jets`): every derivative to the third enclosed over
-    /// the box they hold, where it is read so; None where it is not.
-    fn jet(&self,_u: crate::jets::J,_v: crate::jets::J) -> Option<crate::jets::J3> { None }
+    /// **Its point at the series `(u, v)`** (`jets`): every derivative to the third, each a Taylor
+    /// model over the box they range over (`util::model`), where it is read so; None where it is not.
+    fn jet(&self,_u: crate::jets::M,_v: crate::jets::M) -> Option<crate::jets::M3> { None }
     /// Its point and partials enclosed over `[u, v]` (`enclose::Enclosed`), never smaller.
     fn enclose(&self,over: [[f64;2];2]) -> Patch<2>;
     /// The parameters it runs over (`query::domain`).

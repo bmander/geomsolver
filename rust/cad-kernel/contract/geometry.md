@@ -226,11 +226,34 @@ periodic spline, a traced curve, an offset or a tube. A trajectory's pose (`jets
 Rodrigues' formula and its rise, one seen from another, a twist placed, a path of pieces by the piece
 the box lies in; none for a paced or general path; its body twist (`jets::body`) the axial vector of
 `rᵀ ∂r/∂s` and `rᵀ ∂p/∂s`. Each is held to its kind's own point and first partials, and its second
-partials differenced, at points across boxes of three sizes. What a series over a box does not do:
-it is the natural extension of the formula, so a deep one whose terms cancel (the fold's `F″` of a
-swept wall) is enclosed only within a constant times the box's width that may be thousands of times
-the quantity — a certificate over such a formula needs the series centred, its remainder alone
-enclosed (a Taylor model), which it is not yet.
+partials differenced, at points across boxes of three sizes. A spline's span is read by its own
+polynomial in powers about the span's middle, each coefficient enclosed in intervals (the blossom at
+the middle and the unit direction, kept in the curve), by Horner's rule and carried by the rest of
+the series — what de Boor's rule run in series costs a hundred times over; `jets::bspline_over`
+reads a model by the spans of a stretch alone, for a caller that hulls it with what lies past it.
+
+In intervals a series is the natural extension of the formula, so a deep one whose terms cancel (the
+fold's `F″` of a swept wall) is enclosed only within a constant times the box's width that may be a
+hundred thousand times the quantity. Read in Taylor models (`jets::M`), it is not.
+
+## A Taylor model holds its function over its box, its remainder of the third order
+
+**Gate:** `series::a_model_holds_its_function`, `series::a_surfaces_series_in_models_holds_it`,
+`swept_folds::a_walls_fold_is_solved_as_a_curve`.
+
+`util::model::Model` (#1121 §1) encloses a function over a box as a quadratic in the box's own
+coordinates `(x, y, z) ∈ [−1, 1]³` with float coefficients, and a radius: for every point of the
+box the function lies within the radius of the quadratic there. Its arithmetic is rigorous — each
+product's terms past the second order bounded by their magnitudes by degree, each coefficient's
+rounding within 16 ε of the magnitudes it sums, the radius grown outward — and an elementary
+function (a reciprocal, a root, a sine and cosine) is its expansion about the constant to the second
+order with Lagrange's remainder over the stretch. A model that leaves its domain holds everything.
+A model is a `Num`, so a series of models (`Tay<Model>`) reads a formula's derivatives over a box
+with what cancels cancelled: the radius falls as the cube of the box's width (a hundredfold or more
+for every tenfold shrink), where an interval falls as the width. What a definition answers in
+(`CurveDefinition::jet`, `SurfaceDefinition::jet`) is a series of models; a series of intervals or
+floats reads one through them. A quantity known within a reach (a root enclosed by Newton's step)
+is a coordinate of its own, never a radius: a radius is forgotten at every step it passes through.
 
 ## A solid is the same wherever it stands: a step of every input decides nothing but its coordinates' rounding
 

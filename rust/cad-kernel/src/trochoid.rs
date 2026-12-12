@@ -108,7 +108,7 @@ impl CurveDefinition for Trochoid {
     fn whose(&self) -> &'static str { "a point's path's" }
     fn d2(&self,t: f64) -> (V,V,V) { Exact::d2(self,t) }
     /// Its closed form read in series (`jets::exact`).
-    fn jet(&self,t: crate::jets::J) -> Option<crate::jets::J3> { Some(crate::jets::exact(self,t)) }
+    fn jet(&self,t: crate::jets::M) -> Option<crate::jets::M3> { Some(crate::jets::exact(self,t)) }
     /// Its jets over the stretch held in intervals, halved where a reading leaves its domain
     /// (`enclose::exact`).
     fn enclose(&self,t: [f64;2]) -> Patch<1> { crate::enclose::exact(self,t) }

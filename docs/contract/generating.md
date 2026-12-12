@@ -1597,11 +1597,21 @@ tapered worm at 0.3 rad (#1121) reads each.
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
 `a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and
 `F″` (`smooth::second_rate`) turned out of the tool and divided by the size of the terms it is made
-of, so a fold is solved to the rounding whatever the tool's size or speed. `F″`'s sign is read on a
-grid over the wall, each grid edge where it changes closed on by bisection to a seed, and each seed's
-curve traced both ways by continuation — a step along the fold's tangent, Newton's method back onto
-it square to the step, the gradient one-sided at the wall's edge, where it is landed — to the
-wall's edge or round to where it began; a seed on a fold traced already is that fold. The fold is
+of, so a fold is solved to the rounding whatever the tool's size or speed. **The folds are found
+certified** (`fold::Field`, `zero_set::trace`): over the wall's square `(u, z)`, `z` the roll scaled,
+the field is `H = F″ |n| D²` — no division — read in `util::taylor`'s series at the contact, its
+gradient by the chain through the contact (`∂a/∂t = −g_t/g_a`); over a cell, `H` and its gradient are
+enclosed in Taylor models (`util::model`, `Field::modelled`): `t` and `s` the cell's coordinates, the
+contact the quadratic through the middle's root by Newton's step in floats, its reach a third
+coordinate `z` (never a radius: de Boor's rule divides a radius by each knot gap and forgets it at
+every step, a coordinate cancels), and one contact per point of the cell proved by Newton's step on
+`z` within `(−1, 1)`. A cell is settled where `H` keeps one sign over it or its gradient keeps one
+along an axis; one no model settles above the feature size (1/32 of the square) is halved; one
+below it unsettled refuses the wall by name; one with no model at all (a wall with no series, or
+whose run across moves with the roll) is sampled, its folds found but not proved whole
+(`Folds::proved`). Each point traced is polished onto `F″ = 0` by Newton's method — one on the
+square's edge held to it — to `SOLVED` (1e-12 of its terms), or to `FOLDED` (1e-10) once its steps
+stall at the rounding, `F″`'s terms cancelling to some 1e-11 of themselves on a thread's flank. The fold is
 laid as the C¹ cubic through its points posed, with the fold's own tangents carried onto the wall,
 each span halved at the fold's point midway while the cubic stands off it by more than a quarter of
 the tolerance. The strip road gives each fold as a meeting on its wall alone, its image the fold's
@@ -1610,12 +1620,16 @@ rail is, where a meeting of samples on one face would be nowhere — so it parts
 point past its fold, `F″ < 0` beyond `fold::BEYOND` (1e-9 of its terms), is off by construction:
 the tool at its neighbouring instants holds it inside; within the band its burial says. Gate:
 `swept_folds::a_walls_fold_is_solved_as_a_curve` — the tapered thread over 0.3 rad folds each of its
-flank's four walls once, rim to rim; every fold point solves both equations within 1e-12 of their
-terms, lies on its wall, the laid curve passes through it, and the wall's map is singular there
+flank's four walls once, rim to rim, and every wall's search is proved whole; every fold point
+solves the contact within 1e-12 of its terms and `F″` within `FOLDED`, lies on its wall, the laid curve passes through it, and the wall's map is singular there
 (`W_u ∥ W_s`, read by the wall alone) within a thousandth of the angle a twentieth of its width
 either side. Every curve within reach of its strip's faces is built as a wall (`strips::candidates`),
-so a cut can name even a wall whose contact reads buried at the stations. The full-turn gate
-below counts these walls.
+so a cut never names a wall not built: gate `swept_folds::every_wall_a_cut_names_is_built_over_a_whole_turn`
+(slow tier) — over 2π every cut of the candidates naming a wall lies on one built of the group it
+names, at its own instants (`strips::named`). Gate of the search's completeness:
+`swept_folds::a_walls_fold_field_is_held_by_its_bound` — on every wall with a bound, cells of three
+sizes along the roll's middle and along its fold are bounded, the least of them all, and `H` and its
+gradient read in floats across each lie within the models.
 
 **Candidate sheets have their boundary meetings before the first depth query** (#1121 §2,
 `strips::candidate_sheets`). The two poses keep their own edges. On a fan each such edge uses

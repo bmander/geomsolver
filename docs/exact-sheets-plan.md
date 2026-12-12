@@ -218,6 +218,21 @@ taught:
   it is the series centred, its coefficients thin and only a remainder enclosed (a Taylor model,
   `Tay<Tm>`), with each read about 2.5 ms today against the float reading's tens of µs. The attempt
   stands as a patch beside this work, not in the tree.
+- **#1121 §1, certified seeding: done, by Taylor models.** `util::model` holds a function over a box
+  as a quadratic in its three coordinates and a radius; a series of models (`Tay<Model>`) reads
+  `H` and its gradient over a cell with what cancels cancelled, the radius falling as the cube of
+  the width. Three things made it settle and run: the contact's reach is the third coordinate
+  `a = q(x, y) + ρ z`, not a radius (de Boor's rule had amplified a radius of 1.5e-3 into 0.6 on a
+  side's value, divided by each knot gap and forgotten at every step); the contact's quadratic `q`
+  is Newton's step in floats, `ρ` four times what it leaves at the cell's corners, so a cell is one
+  series of models; and a spline's span is read as its polynomial in powers about the span's middle,
+  enclosed once and kept, by Horner's rule (2–30 ms a side's read in models before, 60–600 µs
+  after). A bound costs ~2 ms; every wall of the thread over 0.3 rad is searched whole — 33 to 650
+  cells a wall, none sampled, none unsettled — and its folds proved all of them, the walls built
+  and folded in 15 s. Polishing a fold point stops at `FOLDED` (1e-10 of `F″`'s terms) where its
+  steps stall: the terms cancel to some 1e-11 there. Gates: `swept_folds::a_walls_fold_is_solved_as_a_curve`
+  (proved), `a_walls_fold_field_is_held_by_its_bound` (the models hold the floats across cells of
+  three sizes), `every_wall_a_cut_names_is_built_over_a_whole_turn` (slow tier, `strips::named`).
 
 ## Why
 

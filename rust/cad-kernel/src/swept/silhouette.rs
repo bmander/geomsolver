@@ -3,7 +3,7 @@
 //! pass through itself, so distances between its images in space cannot identify roots.
 use super::closed::Unbuilt;
 use super::smooth::{Along,Smooth};
-use crate::geom::{Curve,Surface,SurfaceDefinition,Uv};
+use crate::geom::{Curve,Surface,Uv};
 use crate::jets::{self,J,J3};
 use crate::topo::{Edge,EdgeCurve,Pcurve};
 use crate::trajectory::{Trajectory,Twist};
@@ -49,12 +49,12 @@ impl<'a> Side<'a> {
         let cut_u = || {
             let c = cut?;
             if !c.held.is_empty() { return None }
-            let p = c.blend.jet(J::var(1,Iv::point(0.)),t)?;
+            let p = jets::defined_surface(&*c.blend,J::var(1,Iv::point(0.)),t)?;
             let n = constant3(c.n);
             Some((J::of(c.h)-inner(n,p))/inner(n,p.map(|x| x.partial(1))))
         };
         if let Surface::Plane(f) = self.surface {
-            let p = match cut { Some(c) => c.blend.jet(cut_u()?,t)?,None => jets::curve(self.curve,t)? };
+            let p = match cut { Some(c) => jets::defined_surface(&*c.blend,cut_u()?,t)?,None => jets::curve(self.curve,t)? };
             return Some((p,constant3(cross(f.x,f.y))))
         }
         let [mut u,mut v] = match self.image {
