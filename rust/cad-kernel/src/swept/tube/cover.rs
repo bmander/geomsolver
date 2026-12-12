@@ -138,8 +138,7 @@ impl Tube<'_> {
     fn far(&self,x: V,own: f64,within: f64) -> Option<(Point<'_>,Vec<[f64;2]>,f64)> {
         let [a,b] = self.roll;
         let domain = crate::util::interval::Interval::new(a,b).ok()?;
-        let speed = self.path.inverse_point_speed_bound(x,domain).ok()?;
-        let accel = self.path.inverse_point_acceleration_bound(x,domain).ok()?;
+        let [speed,accel] = self.path.inverse_point_rates(x,domain).ok()?;
         let p = Point {tube:self,x,speed,accel};
         // (the rounding's share of the roll, the first step; the whole roll the longest — the
         // bound alone keeps the march: no feature size enters)

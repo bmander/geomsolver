@@ -739,6 +739,8 @@ fn cad_kernel::square(o: V, n: V, half: f64) -> Profile
 fn cad_kernel::sweeps::ball(b: &Brep, mm: f64) -> Option<([f64; 3], f64, String)>
 fn cad_kernel::sweeps::closed(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::fitted(tool: &Brep, path: &Trajectory, roll: [f64; 2], spacing: f64, tol: f64) -> Result<Brep, Unbuilt>
+fn cad_kernel::sweeps::fitted_cut(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], spacing: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::ring(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::ring_cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::slid(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>

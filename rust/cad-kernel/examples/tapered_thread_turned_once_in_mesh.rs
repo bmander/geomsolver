@@ -3,7 +3,7 @@
 //! Optional arguments after the STEP path are roll in radians and section spacing in mm.
 #[path = "support/worm.rs"]
 mod worm;
-use cad_kernel::{geom,props,step,step_read,swept::strips,topo::Brep};
+use cad_kernel::{geom,props,step,step_read,sweeps,topo::Brep};
 use std::f64::consts::TAU;
 use std::time::Instant;
 
@@ -15,7 +15,7 @@ fn sweep(roll: f64,spacing: f64) -> Result<Brep,String> {
     let case = worm::Worm::default();
     let tool = case.tool().map_err(|e| e.to_string())?;
     let tol = geom::tolerance(tool.size());
-    strips::fitted_thread(&tool,&case.motion(),[0.,roll],spacing,tol).map_err(|e| format!("{e:?}"))
+    sweeps::fitted(&tool,&case.motion(),[0.,roll],spacing,tol).map_err(|e| format!("{e:?}"))
 }
 
 fn main() -> Result<(),String> {

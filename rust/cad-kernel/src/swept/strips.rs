@@ -41,7 +41,7 @@
 //!
 //! A curved group must be a strip with two sides, its contact curves disjoint graphs across
 //! it. A chain contact the interval search cannot settle is refused with the edge and group.
-mod thread;
+pub(super) mod thread;
 
 use crate::geom::{Curve,Rigid,Surface,Uv};
 use crate::family::{Rail,Rim,Run};
@@ -1150,23 +1150,10 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
 /// must have a single connected boundary. Reject ambiguous topology
 /// that persists after refining the section arrangement.
 pub fn fitted_thread(tool: &Brep,path: &Trajectory,roll: [f64;2],spacing: f64,tol: f64) -> Result<Brep,Unbuilt> {
-    if !(spacing.is_finite() && spacing > tol && tol > 0.) {
-        return Err(failed("thread sweep needs a positive tolerance and larger section spacing"))
-    }
-    let interval = [roll[0].min(roll[1]),roll[0].max(roll[1])];
-    let field = thread::Thread::read(tool,path,interval,tol)
+    let roll = super::fitted::interval(roll,spacing,tol)?;
+    let field = thread::Thread::read(tool,path,roll,tol)
         .ok_or_else(|| failed("expected a finite conical thread between two planes under relative rotations"))?;
-    let bounds = field.bounds();
-    let build = |d| super::arranged::patches::fitted(&|p| field.depth(p),bounds,d,tol);
-    let mut d = spacing;
-    let mut result = build(d);
-    for _ in 0..4 {
-        let Err(e) = &result else { break };
-        if crate::debug() { eprintln!("refining thread sections at {d} after {}",e.msg) }
-        d *= 0.9;
-        result = build(d);
-    }
-    result.map_err(Unbuilt::Failed)
+    super::fitted::build(&|p| field.depth(p,f64::INFINITY),field.bounds(),spacing,tol)
 }
 
 /// **The strip road's solid** (docs/exact-sheets-plan.md, N6): its candidates (`candidates`) and

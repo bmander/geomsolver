@@ -137,6 +137,7 @@ pub mod region {
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 pub mod sweeps {
     #[doc(inline)] pub use crate::graph::{cut_from,sweep};
+    #[doc(inline)] pub use crate::swept::fitted::{fitted,fitted_cut};
     #[doc(inline)] pub use crate::swept::closed::{closed,ring,ring_cut_from,slid};
     #[doc(inline)] pub use crate::canal::{ball,tube,Tube,Why};
 }

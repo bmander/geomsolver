@@ -16,7 +16,8 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use crate::mesh::mesh;
 use crate::topo::Brep;
-use crate::trajectory::Trajectory;
+use crate::trajectory::{Motion,Pose,Trajectory};
+use std::sync::OnceLock;
 use crate::util::bvh::{Bounds,Bvh};
 use crate::util::interval::Interval;
 use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,sub};
@@ -344,7 +345,41 @@ fn exactly(b: &Brep,boundary: &[V]) -> Option<Vec<(crate::geom::Surface,f64)>> {
 
 /// The greatest of the faces' signed distances at `p`, each turned to read outward (`exactly`).
 fn greatest(faces: &[(crate::geom::Surface,f64)],p: V) -> f64 {
-    faces.iter().map(|(s,sign)| sign*s.implicit(p)).fold(f64::NEG_INFINITY,f64::max)
+    use crate::geom::Surface;
+    // The same expressions as Surface::implicit. A plane needs
+    // only its height, with no radial coordinate or section foot.
+    faces.iter().map(|(s,sign)| sign*match s {
+        Surface::Plane(f) => dot(sub(p,f.o),f.z),
+        Surface::Cylinder(f,r) => {
+            let q = sub(p,f.o);
+            dot(q,f.x).dhypot(dot(q,f.y))-r
+        }
+        Surface::Sphere(f,r) => {
+            let [x,y,z] = f.local(p);
+            x.dhypot(y).dhypot(z)-r
+        }
+        Surface::Torus(f,r,h) => {
+            let [x,y,z] = f.local(p);
+            (x.dhypot(y)-r).dhypot(z)-h
+        }
+        _ => s.implicit(p),
+    }).fold(f64::NEG_INFINITY,f64::max)
+}
+
+/// One convex constraint suffices to exclude the entire interval.
+/// Its supporting plane at q bounds the signed field from below.
+/// A reversed plane remains affine. Other reversed constraints and
+/// torus faces have no such global support.
+fn separates(faces: &[(crate::geom::Surface,f64)],k: f64,q: V,v: V,h: f64,margin: f64) -> bool {
+    use crate::geom::Surface;
+    faces.iter().any(|(f,sign)| {
+        if !matches!(f,Surface::Plane(_)) && (*sign < 0. || matches!(f,Surface::Torus(..))) { return false }
+        if let Surface::Cone(_,_,angle) = f {
+            if angle.abs() > std::f64::consts::FRAC_PI_2 { return false }
+        }
+        let d = sign*f.implicit(q)/k;
+        d > margin && d-dot(f.gradient(q),v).abs()*h > margin
+    })
 }
 
 /// Why a point's membership is not settled: it stands within the mesh's sag of the swept boundary
@@ -368,11 +403,26 @@ impl Ord for Stretch {
 /// A tool carried along a trajectory over a roll: what membership is read of. `sampled` asks for a
 /// path that encloses nothing to be read at its sampled speed (`Swept::speed`) — no proof, and
 /// asked for by name only (`swept::touched`'s entry, #942); otherwise such a path is `Unbounded`.
-pub struct Swept<'a> { pub tool: &'a Solid,pub path: &'a Trajectory,pub roll: [f64;2],sampled: bool }
+pub struct Swept<'a> {
+    pub tool: &'a Solid,pub path: &'a Trajectory,pub roll: [f64;2],
+    sampled: bool,
+    speeds: OnceLock<Speeds>,
+}
+
+// A sampled spline path needs the same poses and rates at every
+// query. Store both since Path may implement pose independently.
+// The caller can replace the public path/roll on a Swept.
+struct Speeds {
+    path: std::sync::Arc<dyn crate::trajectory::Path>,roll: [f64;2],
+    rows: Result<Vec<(Motion,Pose)>,Unsettled>,
+}
 
 impl<'a> Swept<'a> {
     /// The tool carried along `path` over `roll`: a path that encloses nothing read as `Unbounded`.
-    pub fn new(tool: &'a Solid,path: &'a Trajectory,roll: [f64;2]) -> Swept<'a> { Swept {tool,path,roll,sampled:false} }
+    pub fn new(tool: &'a Solid,path: &'a Trajectory,roll: [f64;2]) -> Swept<'a> { Swept {tool,path,roll,sampled:false,speeds:OnceLock::new()} }
+    fn part(&self,path: &'a Trajectory,roll: [f64;2]) -> Self {
+        Self {sampled:self.sampled,..Self::new(self.tool,path,roll)}
+    }
     /// The same read at its sampled speed where its path encloses nothing (`sampled`).
     pub fn sampled(self) -> Swept<'a> { Swept {sampled:true,..self} }
 }
@@ -408,14 +458,27 @@ impl Swept<'_> {
         let (true,Trajectory::General(p)) = (self.sampled,self.path) else { return Err(Unsettled::Unbounded) };
         if p.stretch(domain.bounds()[0],domain.bounds()[1]).is_some() { return Err(Unsettled::Unbounded) }
         let [a,b] = domain.bounds();
-        let mut most = 0f64;
-        for k in 0..=SAMPLED {
+        let prepare = || Speeds {path:p.clone(),roll:[a,b],rows:(0..=SAMPLED).map(|k| {
             let t = a+(b-a)*k as f64/SAMPLED as f64;
             let m = p.at(t).map_err(|e| Unsettled::Unread(e.msg))?;
-            let q = p.pose(t).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(x);
-            most = most.max(norm(m.velocity(q)));
-        }
+            let inv = p.pose(t).map_err(|e| Unsettled::Unread(e.msg))?.inverse();
+            Ok((m,inv))
+        }).collect()};
+        let cached = self.speeds.get_or_init(prepare);
+        let fresh;
+        let table = if std::sync::Arc::ptr_eq(&cached.path,p) && cached.roll == [a,b] { cached }
+            else { fresh = prepare(); &fresh };
+        let rows = table.rows.as_ref().map_err(Clone::clone)?;
+        let mut most = 0f64;
+        for (m,inv) in rows { most = most.max(norm(m.velocity(inv.point(x)))) }
         if most.is_finite() { Ok(most) } else { Err(Unsettled::Unbounded) }
+    }
+
+    fn rates(&self,x: V,domain: Interval) -> Result<(f64,Option<f64>),Unsettled> {
+        match self.path.inverse_point_rates(x,domain) {
+            Ok([v,a]) if a.is_finite() => Ok((v,Some(a))),
+            _ => Ok((self.speed(x,domain)?,None)),
+        }
     }
 
     /// **Whether `x` is in the swept solid**, or why that is not settled (`Unsettled`). A path of
@@ -443,7 +506,7 @@ impl Swept<'_> {
             for piece in pieces.pieces() {
                 let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
                 if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,0.) { continue }
-                match (Swept {sampled:self.sampled,tool:self.tool,path:&piece.path,roll:[lo,hi]}).member(x) {
+                match self.part(&piece.path,[lo,hi]).member(x) {
                     Ok(true) => return Ok(true),
                     Ok(false) => {}
                     Err(e) => { unsettled.get_or_insert(e); }
@@ -453,10 +516,7 @@ impl Swept<'_> {
         }
         let [a,b] = self.roll;
         let domain = Interval::new(a.min(b),a.max(b)).map_err(|_| Unsettled::Unbounded)?;
-        let speed = self.speed(x,domain)?;
-        // (and how fast the point carried back changes its speed, where the motion bounds that: a
-        // stretch's reach is then also its speed read at the stretch's middle and that, `reach`)
-        let accel = self.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
+        let (speed,accel) = self.rates(x,domain)?;
         let finest = FINEST*(b-a).abs().max(1e-300);
         // **best first** (#810): each stretch keyed by the least signed distance its parent's
         // reading allows over it, `d − L h`, the deepest first, ties in the order pushed — so a pose
@@ -504,7 +564,18 @@ impl Swept<'_> {
             if d-sag <= reach {
                 if let Some(acc) = accel {
                     let v = self.path.at(m).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(x);
-                    reach = reach.min(norm(v)*h+0.5*acc*h*h);
+                    let sagitta = 0.5*acc*h*h;
+                    reach = reach.min(norm(v)*h+sagitta);
+                    // At a grazing contact the point can move far
+                    // along a face but hardly at all into it. Its
+                    // displacement from the tangent motion is bounded
+                    // by the acceleration remainder in every direction.
+                    if d-sag <= reach && d > sag+sagitta {
+                        if let Some((faces,k)) = &self.tool.exact {
+                            let q = back.map(|x| x*k);
+                            if separates(faces,*k,q,v,h,sag+sagitta) { continue }
+                        }
+                    }
                 }
             }
             if d-sag > reach { continue }
@@ -538,7 +609,7 @@ impl Swept<'_> {
             for piece in pieces.pieces() {
                 let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
                 if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,r) { continue }
-                match (Swept {sampled:self.sampled,tool:self.tool,path:&piece.path,roll:[lo,hi]}).beyond(x,r)? {
+                match self.part(&piece.path,[lo,hi]).beyond(x,r)? {
                     Some(true) => return Ok(Some(true)),
                     Some(false) => {}
                     None => out = None,
