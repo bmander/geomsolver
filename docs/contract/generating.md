@@ -1624,10 +1624,26 @@ laid curves on it to the tolerance between their points.
 face's lines are that curve's, a chord halved while its middle stands off the curve by more than
 `SAG` tolerances. If a pcurve misses its tolerance after the permitted halvings, retain
 the original samples. A BVH pairs the overlapping chords for crossing tests.
-If the nearest points in space leave the local branch at a fold, the original
-chart crossing is accepted only when the positions and shared images agree.
-Vertex matching still uses 10,000 tolerances. The test for a trace running
-along an existing curve has a separate allowance for interpolation error. Read as the samples joined straight, a vertex on two images interpolated at
+At a transverse crossing of meetings AB and AC, solve A(u) = B(v) = C(w).
+Projection on each surface normal eliminates the two increments in that chart.
+Recover them from the common displacement, then check both curves and their
+shared images. Adjacent marks on each meeting are ordered by its parameter.
+The sorted set of incident faces identifies a crossing across charts, with
+position and local parameters distinguishing different roots on the same
+features. Vertex matching uses at most 100 tolerances. The test for a trace
+running along an existing curve has a separate allowance for interpolation error.
+
+At a tangency the three normals can be dependent. If nearest approach leaves
+the local branch, solve the crossing of the two images on the shared chart.
+A sampled image may have the right point at the wrong arc length. Recover
+both curve parameters by projection of the common point within the two
+crossing spans, checking the other shared images too. On a fold construct
+the pcurve from the tangent to F″ = 0, scaled to the speed of the space curve.
+Both directions of the rail use that same image on the wall. End rails have
+the wall and fan images supplied at construction. Preserve solved knot
+endpoints including the exact roll limits.
+
+Read as the samples joined straight, a vertex on two images interpolated at
 their marks straddled a wall's rim 2.5e-4 apart in its parameters while 2.6e-7 apart in space, and
 a buried band merged into the kept cell beside it. Two meetings are one point, where a crossing is
 slid to a meeting or an image's end to another's curve, only where they are one in the parameters
@@ -1651,6 +1667,93 @@ second pass to add a cut after observing the cells. The solid builder subsequent
 checks the incidence and orientation of the retained pieces. The analytic section
 tests live in `tests/cuts.rs`. The worm checks in `tests/swept_folds.rs` run the same audit at 0.3 radians
 and over a full turn.
+
+**Sewing by identity** (#1121 §§5–6, `arranged::sew`). Each incidence
+owns a vertex and each interval on a particular branch owns one edge. Each
+walking face must name the same two vertices in the expected order. Check
+that every ordinary edge has two opposite uses. A failed selection reports
+the incident charts, the local parameters and the readings to left and
+right. The exact strip arrangement can still refuse the worm here. On the
+short roll one witness is the posed start edge 22 where only the flank keeps
+the adjacent region. The crest and the fan both drop it.
+
+**Fitted sweeps and cuts** (`sweeps::fitted` and `sweeps::fitted_cut`).
+The caller gives a section spacing and a B-rep tolerance. A fitted
+sweep takes the minimum of the tool field on the inverse trajectory.
+A fitted cut takes the maximum of the blank field and the negative of
+that minimum. This fits both the blank and the cut. Both operations
+currently require one connected boundary. The usual `sweep`, `closed`
+and `cut_from` keep their own accuracy requirements.
+
+A sliding sphere minimises by projecting onto its centre segment. A
+torus reads distance from its core circle. Other tools use the same
+analytic inequalities or nearest-triangle query as membership. A
+clipped thread under two turns uses the six inequalities below.
+Collect inverse poses once for all spatial samples. Treat each piece
+of a path separately, including each end. Refine local minima on the
+original trajectory. Where the path cannot enclose its speed, even the
+spacing of the poses relies on sampled velocities. The fit may miss
+a narrow basin or round a sharp edge. The fitted surfaces are checked
+against the field at five sites per patch before acceptance.
+
+For a sphere or torus, a speed bound on the whole boundary also bounds
+the rate of change of signed distance. At a station with distance D,
+skip as many steps as D − k·speed·Δt stays above the current minimum.
+Retain the neighbours of the next possible minimum for refinement.
+Only positive distances beyond two grid edges are clipped. Use all
+stations where speed is sampled or the field is a constraint violation.
+
+See `tests/swept_fitted.rs` for the independent volume checks. The
+`spiroid_face_gear` example cuts a ring over 30 turns. In a cut, the
+blank field B gives the search an initial upper bound of −B because
+max(B, −D) = −min(−B, D).
+
+**Accelerating membership** (`swept::member`). A sampled spline with
+no speed enclosure needs the same 4,097 poses and rates for each query.
+Reuse them only on the same path and roll. A point's velocity is still
+evaluated at every station. For twists with acceleration bounds, read
+speed and acceleration together. A convex face with outward implicit
+value F at the carried point q excludes a whole time interval of
+half-width h when F − |∇F · q′| h − A h²/2 exceeds the sag. This follows
+by the supporting plane inequality and the acceleration bound A.
+Reversed curved faces and tori do not use that inequality.
+
+**A fitted sweep of a clipped conical thread** (`strips::fitted_thread`).
+This is a separate, explicit request for a resolution-dependent fit. The
+ordinary `strips::built` keeps its exact-sheet checks. The fit takes the same
+tool B-rep and relative motion. Recognise two coaxial cones (cylinders for
+zero taper), two axial limits and two ruled screw flanks. In coordinates
+about the source axis, each flank has angle `pitch x + slope h + phase`,
+where `h = radius − taper x`. Recover these numbers from the two partials.
+Undo the observer turn at each instant. The source changes only the angle.
+The maximum of the six interval violations is negative in the tool. Minimise
+it over time by bracketing local minima, including the ends. This search
+samples the time axis and can miss an unresolved short interval.
+For a long roll, a block of poses can be excluded by the axial and
+radial inequalities alone. The observer arc length bounds the change
+of axial height and radius. The turn of the tool about its own axis
+changes neither.
+
+Arrange the zero set on section boxes. A crossing is indexed by grid edge,
+a seam by the two crossings it joins, and a corner by a connected cycle in a
+box. The centre reading resolves alternating signs on a square. Fit a corner
+to the tangent planes of its incident roots and fit one shared quadratic
+curve per seam. The incident biquadratic B-spline charts interpolate that
+curve with linear pcurves. Bound the chart Jacobian by testing all pairs of
+partial control vectors against the common diagonal normal. Limit excessive
+curvature on both uses together. Check one connected shell and `Brep::check`.
+Sample the fitted faces against the field and refine the sections if the
+residual is large or the topology is unresolved. The section spacing is
+a resolution control. There is no certified Hausdorff bound, and narrow
+features below that resolution can be rounded or lost.
+
+Run `cargo run --release -p cad-kernel --example tapered_thread_turned_once_in_mesh -- worm.step`
+from `rust/`. The example checks the STEP round trip before saving. The
+gates in `tests/swept_folds/thread.rs` compare 0.3, 1 and 2π radians against
+one million independent point queries of the defining inequalities. They
+also vary axial span, pressure angle, pitch, depth, taper, offset, radius
+and gear ratio, including reversed rotation. The example uses a 0.6 mm
+section spacing. STEP writes the fitted surfaces directly.
 
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact

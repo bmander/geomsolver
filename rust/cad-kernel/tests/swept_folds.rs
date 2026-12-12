@@ -236,3 +236,5 @@ fn the_whole_turn_contour_has_no_mixed_cells() {
     let count = cad_kernel::swept::strips::check_contour(&tool,&in_mesh(),[0.,std::f64::consts::TAU],0.01,tol).unwrap();
     assert!(count > 0);
 }
+
+mod thread;

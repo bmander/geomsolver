@@ -15,6 +15,9 @@
 //! What a road gives (`Meeting`) and how a cell is read (`Keep`) are the road's; nothing here
 //! knows a tool or a motion.
 
+pub(super) mod patches;
+mod sew;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use crate::geom::{Curve,Surface};
@@ -55,7 +58,7 @@ pub struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub use
 pub(crate) type Keep<'a> = dyn Fn(Face2,&Face,Uv,V) -> Option<Option<bool>>+Sync+'a;
 
 /// Maximum separation in tolerances for joining marks at a vertex.
-const SNAP: f64 = 1e4;
+const SNAP: f64 = 100.;
 /// The most times a span of a fitted pcurve is halved.
 const HALVINGS: usize = 10;
 /// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
@@ -97,7 +100,14 @@ impl Meeting {
                 pcurve.at(t,&c.edges()[*edge],&c.faces()[us.face.1].surface,c.vertices())
             }
             Image::Samples(s) => sampled(s,t),
-            Image::Fitted {curve,..} => { let p = curve.point(t.clamp(us.span[0].min(us.span[1]),us.span[0].max(us.span[1]))); [p[0],p[1]] }
+            Image::Fitted {curve,samples} => {
+                // Preserve the exact shared rail endpoints. Even a clamped
+                // spline can lose an ulp evaluating its last knot.
+                if let Some(&(u,p)) = samples.first() { if t <= u { return p } }
+                if let Some(&(u,p)) = samples.last() { if t >= u { return p } }
+                let p = curve.point(t);
+                [p[0],p[1]]
+            }
         }
     }
 
@@ -180,6 +190,85 @@ fn nearest(a: &Curve,sa: [f64;2],mut ta: f64,b: &Curve,sb: [f64;2],mut tb: f64) 
         if done { break }
     }
     (ta,tb,distance(a.point(ta),b.point(tb)))
+}
+
+/// Near a fold the inverse map in space is ill-conditioned. Solve
+/// both images directly on their shared chart inside the chord pair.
+fn chart_root(a: (&Meeting,usize,[f64;2]),b: (&Meeting,usize,[f64;2]),mut t: [f64;2],candidates: &[Brep])
+    -> Option<[f64;2]> {
+    let value = |(m,u,_): (&Meeting,usize,[f64;2]),s| m.uv(u,s,candidates);
+    let tangent = |c: (&Meeting,usize,[f64;2]),s: f64| {
+        let [l,h] = c.2;
+        let d = (h-l)*1e-4;
+        let (x,y) = ((s-d).max(l),(s+d).min(h));
+        let (v,w) = (value(c,x),value(c,y));
+        [(w[0]-v[0])/(y-x),(w[1]-v[1])/(y-x)]
+    };
+    let det = |u: Uv,v: Uv| u[0]*v[1]-u[1]*v[0];
+    for _ in 0..8 {
+        let (p,q) = (value(a,t[0]),value(b,t[1]));
+        let r = [q[0]-p[0],q[1]-p[1]];
+        if r[0].hypot(r[1]) < 1e-12 { return Some(t) }
+        let (u,v) = (tangent(a,t[0]),tangent(b,t[1]));
+        let d = det(u,v);
+        if d == 0. { return None }
+        t = [t[0]+det(r,v)/d,t[1]+det(r,u)/d];
+        if ![a.2,b.2].iter().zip(t).all(|(s,x)| s[0] <= x && x <= s[1]) { return None }
+    }
+    None
+}
+
+/// At a transverse meeting of AB and AC solve A(u)=B(v)=C(w).
+/// Eliminate the two parameter increments of each chart by projection
+/// on its normal, then recover them from the common displacement.
+/// Tangent rails have a singular system and retain their curve equation.
+fn junction(a: &Meeting,ta: f64,b: &Meeting,tb: f64,face: Face2,candidates: &[Brep],tol: f64) -> Option<V> {
+    use crate::util::space::{cross,normalised};
+    let other = |m: &Meeting,t| m.uses.iter().find(|u| u.face != face && u.span[0] <= t && t <= u.span[1]).map(|u| u.face);
+    let (g,h) = (other(a,ta)?,other(b,tb)?);
+    if g == h { return None }
+    let charts = [face,g,h].map(|(i,j)| &candidates[i].faces()[j].surface);
+    let mut uv = [a.uv_on(face,ta,candidates)?,a.uv_on(g,ta,candidates)?,b.uv_on(h,tb,candidates)?];
+    let mut last = f64::INFINITY;
+    for _ in 0..10 {
+        let d = [0,1,2].map(|i| charts[i].d1(uv[i]));
+        let x = d[0].0;
+        let error = distance(x,d[1].0).max(distance(x,d[2].0));
+        if error <= tol*0.1 { return Some(x) }
+        if !(error < last) { return None }
+        last = error;
+        let normal = |i: usize| normalised(cross(d[i].1,d[i].2));
+        let (n,m,k) = (normal(0)?,normal(1)?,normal(2)?);
+        let det = dot(n,cross(m,k));
+        if det.abs() < 1e-12 { return None }
+        let step = add(scale(cross(k,n),dot(m,sub(d[1].0,x))/det),
+                       scale(cross(n,m),dot(k,sub(d[2].0,x))/det));
+        for i in 0..3 {
+            let (p,u,v) = d[i];
+            let q = sub(add(x,step),p);
+            let w = cross(u,v);
+            let f = dot(w,w);
+            uv[i][0] += dot(cross(q,v),w)/f;
+            uv[i][1] += dot(cross(u,q),w)/f;
+            if !uv[i].iter().all(|x| x.is_finite()) { return None }
+        }
+    }
+    None
+}
+
+/// A vertex is an incidence of charts. The local parameters distinguish
+/// multiple roots on the same combination of charts and different branches
+/// of a fold. No nearest-neighbour search across unrelated features.
+fn incidences(a: Mark,b: Mark,meetings: &[Meeting]) -> Vec<Face2> {
+    let mut key = Vec::new();
+    for mark in [a,b] {
+        for u in &meetings[mark.m].uses {
+            if u.span[0] <= mark.t && mark.t <= u.span[1] { key.push(u.face) }
+        }
+    }
+    key.sort_unstable();
+    key.dedup();
+    key
 }
 
 const CROSS_SLACK: f64 = 1e-9;
@@ -518,15 +607,49 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 let (ma,mb) = (&meetings[x.m],&meetings[y.m]);
                 let (ta,tb) = (p.0.0+(p.1.0-p.0.0)*fa,q.0.0+(q.1.0-q.0.0)*fb);
                 let (sa,sb) = (ma.uses[x.u].span,mb.uses[y.u].span);
-                let (na,nb,d) = nearest(&ma.curve,sa,ta,&mb.curve,sb,tb);
+                let solved = junction(ma,ta,mb,tb,faces[fi],candidates,tol).and_then(|point| {
+                    let (u,e) = foot(&ma.curve,sa,ta,point);
+                    let (v,f) = foot(&mb.curve,sb,tb,point);
+                    let local = |s: (f64,Uv,V),t: (f64,Uv,V)| distance(s.2,t.2)+snap;
+                    (e <= tol && f <= tol && distance(point,ma.curve.point(ta)) <= local(p.0,p.1)
+                        && distance(point,mb.curve.point(tb)) <= local(q.0,q.1) && agree(ma,u,mb,v,candidates,snap))
+                        .then_some((u,v,e+f))
+                });
+                let (na,nb,d) = solved.unwrap_or_else(|| nearest(&ma.curve,sa,ta,&mb.curve,sb,tb));
                 // At a fold, Newton in space may leave the crossing
                 // for a nearby tangent branch. Retain the local mark
                 // only when it agrees on all shared charts too.
                 let (ta,tb) = if d <= snap && agree(ma,na,mb,nb,candidates,snap) {
                     (na,nb)
-                } else if distance(ma.curve.point(ta),mb.curve.point(tb)) <= snap && agree(ma,ta,mb,tb,candidates,snap) {
-                    (ta,tb)
-                } else { continue };
+                } else {
+                    let root = chart_root((ma,x.u,[p.0.0,p.1.0]),(mb,y.u,[q.0.0,q.1.0]),[ta,tb],candidates);
+                    let [u,v] = root.unwrap_or([ta,tb]);
+                    if distance(ma.curve.point(u),mb.curve.point(v)) <= snap && agree(ma,u,mb,v,candidates,snap) {
+                        (u,v)
+                    } else {
+                        // A sampled image can be far off in arc length
+                        // even when its two coordinates are correct.
+                        // Recover the parameters on both space curves
+                        // from the common chart point. Keep the feet
+                        // local to the spans which actually crossed.
+                        let Some(_) = root else { continue };
+                        let image = face_of(faces[fi]).surface.point(ma.uv(x.u,u,candidates));
+                        let (a,e) = foot(&ma.curve,[p.0.0,p.1.0],u,image);
+                        let (b,f) = foot(&mb.curve,[q.0.0,q.1.0],v,image);
+                        if e+f > snap { continue }
+                        let shared = ma.uses.iter().all(|us| {
+                            let face = us.face;
+                            if face == faces[fi] { return true }
+                            let (Some(l),Some(r)) = (ma.uv_on(face,a,candidates),mb.uv_on(face,b,candidates)) else { return true };
+                            let sheet = &face_of(face).surface;
+                            one_in_parameters(sheet,l,r,snap) ||
+                                sheet.foot_from(image,l).zip(sheet.foot_from(image,r))
+                                    .is_some_and(|(l,r)| one_in_parameters(sheet,l,r,snap))
+                        });
+                        if !shared { continue }
+                        (a,b)
+                    }
+                };
                 let n = out.len();
                 out.push(Mark {m:x.m,t:ta,p:ma.curve.point(ta)});
                 out.push(Mark {m:y.m,t:tb,p:mb.curve.point(tb)});
@@ -572,12 +695,29 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     }
     // 3. the vertices: marks joined by a crossing, and marks on one curve within reach of each other
     let mut sets = Sets((0..marks.len()).collect());
-    for (a,b) in joins { sets.join(a,b) }
+    let mut by_features: BTreeMap<Vec<Face2>,Vec<(usize,usize)>> = BTreeMap::new();
+    for (a,b) in joins {
+        sets.join(a,b);
+        let key = incidences(marks[a],marks[b],meetings);
+        if key.len() < 3 { continue }
+        let seen = by_features.entry(key).or_default();
+        let same = |i: usize,j: usize| {
+            let (x,y) = (marks[i],marks[j]);
+            distance(x.p,y.p) <= snap && agree(&meetings[x.m],x.t,&meetings[y.m],y.t,candidates,snap)
+        };
+        if let Some(&(i,_)) = seen.iter().find(|&&(i,j)| same(i,a) && same(i,b) && same(j,a) && same(j,b)) {
+            sets.join(i,a)
+        } else { seen.push((a,b)) }
+    }
     let mut on: Vec<Vec<usize>> = vec![Vec::new();meetings.len()];
     for (i,mk) in marks.iter().enumerate() { on[mk.m].push(i) }
     for list in on.iter_mut() {
         list.sort_by(|&a,&b| marks[a].t.total_cmp(&marks[b].t));
-        for w in list.windows(2) { if distance(marks[w[0]].p,marks[w[1]].p) <= snap { sets.join(w[0],w[1]) } }
+        for w in list.windows(2) {
+            let (x,y) = (marks[w[0]],marks[w[1]]);
+            let m = &meetings[x.m];
+            if distance(x.p,y.p) <= snap && agree(m,x.t,m,y.t,candidates,snap) { sets.join(w[0],w[1]) }
+        }
         // (a closed curve's ends, one point)
         if let (Some(&a),Some(&b)) = (list.first(),list.last()) { if distance(marks[a].p,marks[b].p) <= snap { sets.join(a,b) } }
     }
@@ -826,7 +966,17 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         let at = meetings[p.m].curve.point(0.5*(p.t[0]+p.t[1]));
         let named = |b: &[(usize,bool)]| b.iter().map(|&(fi,w)| format!("{:?}{}",faces[fi],if w { " against" } else { "" })).collect::<Vec<_>>().join(", ");
         if b.len() != 2 {
-            wrong.push(refused(format!("arranged: a piece of {} over {:?} bounds {} kept face{} ({}): the boundary {} there",meetings[p.m].name,p.t,b.len(),
+            let witnesses = present[pi].iter().map(|&(u,fi)| {
+                let a = &arranged[fi];
+                let h = a.halves.iter().position(|x| x.piece == pi && x.forward).unwrap();
+                let side = |i: usize| match a.cell_of[i] {
+                    None => "outside",
+                    Some(c) => if a.cells[c].1.is_some() { "kept" } else { "buried" },
+                };
+                let m = &meetings[p.m];
+                format!("{:?} at {:?} left {} right {}",faces[fi],m.uv(u,0.5*(p.t[0]+p.t[1]),candidates),side(h),side(h^1))
+            }).collect::<Vec<_>>().join(", ");
+            wrong.push(refused(format!("arranged: a piece of {} over {:?} bounds {} kept face{} ({}): the boundary {} there. Witnesses {witnesses}",meetings[p.m].name,p.t,b.len(),
                 if b.len() == 1 { "" } else { "s" },named(b),if b.len() == 1 { "is open" } else { "pinches" }),at));
         }
         // (a face walks its piece forward where it keeps its left side unturned, or its right turned)
@@ -873,21 +1023,18 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     }
     // 8. the solid: a vertex for each vertex used, an edge for each bounding piece, a face for each
     // face's kept cells joined, its loops walked along the pieces bounding them
-    let mut ed = Brep::editor();
-    let mut vertex: BTreeMap<usize,crate::topo::VertexId> = BTreeMap::new();
-    let mut edge: BTreeMap<usize,crate::topo::EdgeId> = BTreeMap::new();
+    let mut shell = sew::Shell::default();
     for (pi,b) in bounding.iter().enumerate() {
         if b.is_empty() { continue }
         let p = pieces[pi];
-        let v = p.v.map(|r| *vertex.entry(r).or_insert_with(|| {
+        shell.seam(pi,p.v,meetings[p.m].curve.clone(),p.t,|r| {
             let pts = &members[&r];
             let mut c = [0.;3];
             for x in pts { c = add(c,*x) }
             let c = scale(c,1./pts.len() as f64);
             let far = pts.iter().copied().max_by(|a,b| distance(*a,c).total_cmp(&distance(*b,c))).unwrap_or(c);
-            ed.vertex_merged(c,far)
-        }));
-        edge.insert(pi,ed.edge(EdgeCurve::Curve(meetings[p.m].curve.clone()),p.t,v));
+            (c,far)
+        });
     }
     // (each fitted image's pcurve, once)
     let mut pcurves: BTreeMap<(usize,usize),Option<Pcurve>> = BTreeMap::new();
@@ -964,16 +1111,15 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                             }
                         }
                     };
-                    coedges.push(Coedge {edge:edge[&x.piece],reversed:!x.forward,pcurve});
+                    coedges.push(shell.image(x.piece,[x.from,x.to],!x.forward,pcurve)?);
                 }
                 loops.push((area(&ring).abs(),coedges));
             }
             if loops.is_empty() { continue }
             loops.sort_by(|a,b| b.0.total_cmp(&a.0));
-            ed.face(Face {surface:face.surface.clone(),reversed,loops:loops.into_iter().map(|x| x.1).collect(),name:face.name.clone()});
+            shell.editor.face(Face {surface:face.surface.clone(),reversed,loops:loops.into_iter().map(|x| x.1).collect(),name:face.name.clone()});
         }
     }
-    if crate::timing() { eprintln!("arranged: {} faces, {} edges sewn by {:?}, {built} pcurves fitted",ed.faces().len(),edge.len(),clock.elapsed()) }
-    ed.check_topology()?;
-    Ok(Sewn::Closed(crate::query::certify_shells(ed.finish())))
+    if crate::timing() { eprintln!("arranged: {} faces, {} edges sewn by {:?}, {built} pcurves fitted",shell.editor.faces().len(),shell.editor.edges().len(),clock.elapsed()) }
+    shell.finish(false).map(Sewn::Closed)
 }

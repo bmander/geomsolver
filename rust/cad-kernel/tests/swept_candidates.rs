@@ -122,6 +122,13 @@ fn closed_boundaries(roll: [f64;2]) -> (usize,usize,usize,usize) {
         if m.name.starts_with("end rail") { assert_eq!(m.uses.len(),2); ends += 1 }
         if m.side {
             folds += 1;
+            assert!(matches!(m.uses[0].image,Image::Fitted {..}));
+            let surface = &sheets[m.uses[0].face.0].faces()[m.uses[0].face.1].surface;
+            for span in m.ts.windows(2) {
+                let t = 0.5*(span[0]+span[1]);
+                let gap = distance(surface.point(m.uv(0,t,&sheets)),m.curve.point(t));
+                assert!(gap <= tol,"{} at {t} misses by {gap}",m.name);
+            }
             let [p,q] = m.span.map(|t| m.uv(0,t,&sheets));
             assert_eq!([p[1],q[1]],sheets[m.uses[0].face.0].edges()[1].t);
         }

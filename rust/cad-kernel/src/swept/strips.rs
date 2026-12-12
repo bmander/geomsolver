@@ -41,6 +41,8 @@
 //!
 //! A curved group must be a strip with two sides, its contact curves disjoint graphs across
 //! it. A chain contact the interval search cannot settle is refused with the edge and group.
+pub(super) mod thread;
+
 use crate::geom::{Curve,Rigid,Surface,Uv};
 use crate::family::{Rail,Rim,Run};
 use crate::topo::{Brep,EdgeCurve};
@@ -830,7 +832,11 @@ fn boundaries(found: &Found,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Result
             let ts = fold.run();
             let span = [ts[0],ts[ts.len()-1]];
             let samples: Vec<(f64,Uv)> = ts.iter().zip(&fold.points).map(|(&t,p)| (t,p.us)).collect();
-            out.push(Meeting {curve,span,ts,uses:vec![Use {face:sheet(k),span,image:Image::Samples(samples)}],name:format!("fold {i} of wall {k}"),side:true});
+            let Carries::Wall {strip} = sheets[k].carries else { return Err(failed("fold on a non-contact sheet")) };
+            let field = folding(read,&strips[strip],&found.acrosses[k],path,&sheets[k].sheet);
+            let rail = field.rail_image(fold,&ts).ok_or_else(|| failed(format!("wall {k} fold {i} has no regular rail")))?;
+            let image = Image::Fitted {samples,curve:Arc::new(rail)};
+            out.push(Meeting {curve,span,ts,uses:vec![Use {face:sheet(k),span,image}],name:format!("fold {i} of wall {k}"),side:true});
         }
     }
     if crate::timing() { eprintln!("strips: {} meetings by construction by {:?}",out.len(),clock.elapsed()) }
@@ -1135,6 +1141,19 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         }
     }
     Ok(named)
+}
+
+/// A fitted sweep of a finite thread under two relative turns.
+/// `spacing` is the largest distance between sections, in model
+/// units. It controls resolution, not a bound on shape error. `tol`
+/// is the topological tolerance used to check the B-rep. The solid
+/// must have a single connected boundary. Reject ambiguous topology
+/// that persists after refining the section arrangement.
+pub fn fitted_thread(tool: &Brep,path: &Trajectory,roll: [f64;2],spacing: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    let roll = super::fitted::interval(roll,spacing,tol)?;
+    let field = thread::Thread::read(tool,path,roll,tol)
+        .ok_or_else(|| failed("expected a finite conical thread between two planes under relative rotations"))?;
+    super::fitted::build(&|p| field.depth(p,f64::INFINITY),field.bounds(),spacing,tol)
 }
 
 /// **The strip road's solid** (docs/exact-sheets-plan.md, N6): its candidates (`candidates`) and

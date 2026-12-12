@@ -195,7 +195,7 @@ pub(super) fn trims(ctx: &Tracing,f: (usize,usize),eps: f64,samples: usize,limit
     // inside the rectangular chart. Read their images as trims too.
     for m in limits {
         for (u,image) in m.uses.iter().enumerate() {
-            if image.face != f || !matches!(image.image,super::super::arranged::Image::Samples(_)) { continue }
+            if image.face != f || !(m.side || matches!(image.image,super::super::arranged::Image::Samples(_))) { continue }
             walk(&mut out,true,image.span,&|t| m.uv(u,t,ctx.candidates))?;
             if let Some(Partner::Fan {chain}) = (ctx.own)(k,fi) {
                 for t in image.span {
