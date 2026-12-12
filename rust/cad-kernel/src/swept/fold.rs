@@ -180,6 +180,33 @@ impl Folding<'_> {
         Some(if t[0]*way[0]+t[1]*way[1] < 0. { [-t[0],-t[1]] } else { t })
     }
 
+    /// The two sides of a fold share a single rail in parameter space.
+    /// Construct its image directly from the tangent of F″ = 0, scaled
+    /// by the speed on the wall. Inverting the wall at this rail would
+    /// require the inverse of a rank-one Jacobian.
+    pub(super) fn rail_image(&self,fold: &Fold,run: &[f64]) -> Option<Curve> {
+        let [a,b] = self.roll();
+        let mut poles = Vec::new();
+        let mut knots = vec![run[0];4];
+        for (i,p) in fold.points.iter().enumerate() {
+            let t = self.tangent(self.scaled(p.us),[1.,0.])?;
+            let (_,u,s) = self.sheet.d1(p.us);
+            let rate = [t[0],(b-a)*t[1],0.];
+            let velocity = add(scale(u,rate[0]),scale(s,rate[1]));
+            let speed = norm(velocity);
+            if !(speed > 0.) { return None }
+            let way = fold.curve.as_ref()?.d1(run[i]).1;
+            let d = scale(rate,if dot(velocity,way) > 0. { 1./speed } else { -1./speed });
+            let uv = [p.us[0],p.us[1],0.];
+            if i > 0 { poles.push(sub(uv,scale(d,(run[i]-run[i-1])/3.))) }
+            if i == 0 || i+1 == run.len() { poles.push(uv) } else { knots.extend([run[i];2]) }
+            if i+1 < run.len() { poles.push(add(uv,scale(d,(run[i+1]-run[i])/3.))) }
+        }
+        knots.extend([*run.last()?;4]);
+        let curve = crate::nurbs::BSpline::new(3,knots,poles).ok()?;
+        Some(Curve::BSpline(std::sync::Arc::new(curve)))
+    }
+
     /// **The wall's folds** (see the module), each laid within `tol`: the zero set of the fold's
     /// field (`Field`) over the wall traced by `zero_set::isolated`, each point it returns polished onto
     /// the fold — one on the square's edge held there — and each open fold run the way the roll

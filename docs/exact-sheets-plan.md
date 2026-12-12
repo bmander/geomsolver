@@ -1,6 +1,43 @@
 # Swept sheets exact, fitted only when written: plan and record
 
-**Status (2026-12-10): S1 landed; S2 under way** on branch `claude/gifted-einstein-o2v83i`.
+## Arrangement and sewing (#1121 §§5–6, 2026-12-12)
+
+The exact sheet arrangement now solves transverse three-surface crossings
+and checks common parameters at 100 tolerances. The 0.3 radian and whole
+turn contour audits pass. The old start edge 1 refusal has moved. On the
+short roll a piece of start edge 22 has just the flank retained, with the
+crest and fan buried. It would be incorrect to stitch this edge by
+proximity. The exact strip path still refuses that selection.
+
+The explicit `strips::fitted_thread` path arranges crossings of the swept
+tool's inequalities on sections and uses the same identity-based sewing
+as the exact path. The fitted surfaces are the delivered geometry.
+Section spacing controls the fit, independently of the STEP tolerance.
+At 0.6 mm spacing the example and the independent point test give the
+following volumes in mm³, with one sampling standard error shown.
+
+| Roll (rad) | Fitted B-rep | Direct set test, 1,000,000 points |
+|---|---:|---:|
+| 0.3 | 1479.279 | 1478.987 ± 5.984 |
+| 1 | 1792.515 | 1794.641 ± 6.548 |
+| 2π | 4162.577 | 4162.509 ± 9.466 |
+
+With the example's `build` registered locally in the cad-kernel runner,
+brep-bench at `134de7f` reported **built, STEP brep** in 4.272 s including
+writing the full turn (13.919 CPU seconds, 97.8 MB, optimized test profile).
+This case is unsettled. The harness measured 4162.577278 mm³ and
+3494.544281 mm² on one solid with 12,968 B-spline faces and no unpaired
+edges. The kernel also read the STEP back and checked its shell. On five
+samples per patch the scaled field residual had RMS 0.0070 and peak 0.254
+in model units.
+
+The point test is a volume check. It cannot establish pointwise accuracy
+or rule out a missed feature. See `contract/generating.md` for the
+supported inputs, fit checks and reproduction command.
+
+## Earlier record (2026-12-10)
+
+S1 landed and S2 was under way on branch `claude/gifted-einstein-o2v83i`.
 
 - **The half radian** gives all its candidates exact, and all their meetings, in 30 s (865 s and
   refused before), and its arrangement completes in about three minutes. The trim reads every piece
