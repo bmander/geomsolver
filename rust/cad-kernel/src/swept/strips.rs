@@ -488,7 +488,7 @@ fn strips(read: &Smooth) -> Result<Vec<Strip>,Unbuilt> {
 /// and their curves followed, the sheets (and which of them are walls, by curve and stations), and
 /// the candidates — the tool posed at either end of the roll, then each sheet.
 pub(crate) struct Found<'a> { read: Smooth<'a>,strips: Vec<Strip>,curves: Vec<Followed>,sheets: Vec<Sheet>,walls: Vec<(usize,[usize;2])>,
-    acrosses: Vec<crate::family::Across>,folds: Vec<Vec<super::fold::Fold>>,candidates: Vec<Brep> }
+    acrosses: Vec<crate::family::Across>,folds: Vec<Vec<super::fold::Fold>>,proved: Vec<bool>,candidates: Vec<Brep> }
 
 pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Found<'a>,Unbuilt> {
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
@@ -583,12 +583,15 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
         Carries::Wall {strip} => strips[strip].across(&read),
         Carries::Fan {..} => unreachable!("the walls are made before the fans"),
     }).collect();
-    let folded: Vec<Result<Vec<super::fold::Fold>,Unbuilt>> = crate::util::par::indices(sheets.len(),|k| {
-        let Carries::Wall {strip} = sheets[k].carries else { return Ok(Vec::new()) };
+    let folded: Vec<Result<super::fold::Folds,Unbuilt>> = crate::util::par::indices(sheets.len(),|k| {
+        let Carries::Wall {strip} = sheets[k].carries else { return Ok(super::fold::Folds {folds:Vec::new(),proved:true}) };
         folding(&read,&strips[strip],&acrosses[k],path,&sheets[k].sheet).folds(tol)
     });
-    let folds: Vec<Vec<super::fold::Fold>> = folded.into_iter().collect::<Result<_,_>>()?;
+    let folded: Vec<super::fold::Folds> = folded.into_iter().collect::<Result<_,_>>()?;
+    let proved: Vec<bool> = folded.iter().map(|f| f.proved).collect();
+    let folds: Vec<Vec<super::fold::Fold>> = folded.into_iter().map(|f| f.folds).collect();
     if crate::debug() {
+        for k in (0..proved.len()).filter(|&k| !proved[k]) { eprintln!("strips: wall {k}'s folds found but not proved whole") }
         for (k,f) in folds.iter().enumerate() {
             for (i,fold) in f.iter().enumerate() {
                 let (p0,p1) = (fold.points[0].us,fold.points[fold.points.len()-1].us);
@@ -619,24 +622,38 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     if crate::timing() { eprintln!("strips: {} fans made by {:?}",fans.len(),clock.elapsed()) }
     let mut out: Vec<Brep> = [a,b].iter().map(|&s| Ok(tool.moved(&rigid(&path.pose(s)?)))).collect::<Result<_,Unbuilt>>()?;
     out.extend(sheets.iter().map(|s| s.brep.clone()));
-    Ok(Found {read,strips,curves,sheets,walls,acrosses,folds,candidates:out})
+    Ok(Found {read,strips,curves,sheets,walls,acrosses,folds,proved,candidates:out})
 }
 
 /// **Each wall of the strip road over `roll` and its folds** (#1121 §1, `fold`): the walls'
-/// sheets in order, each with the folds solved on it — what `built` lays as the walls' sides.
-pub fn folds(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Vec<(Arc<crate::family::Sheet>,Vec<super::fold::Fold>)>,Unbuilt> {
+/// sheets in order, each with the folds solved on it and whether they are proved all of them
+/// (`fold::Folds`) — what `built` lays as the walls' sides.
+pub fn folds(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Vec<Wall>,Unbuilt> {
     let found = candidates(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])],tol)?;
-    Ok(found.sheets.iter().zip(found.folds).filter(|(sh,_)| matches!(sh.carries,Carries::Wall {..})).map(|(sh,f)| (sh.sheet.clone(),f)).collect())
+    let mut out = Vec::new();
+    for ((sh,folds),proved) in found.sheets.iter().zip(found.folds).zip(found.proved) {
+        let Carries::Wall {strip} = sh.carries else { continue };
+        let outward = outward(&found.read,&found.strips[strip]);
+        out.push(Wall {sheet:sh.sheet.clone(),outward,folds:super::fold::Folds {folds,proved}});
+    }
+    Ok(out)
 }
+
+/// **A wall of the strip road** (`folds`): its sheet, whether its strip's surface's own normal
+/// points out of the tool (`1`) or in (`−1`), and its folds — what reads it again for its fold
+/// (`fold::Folding`, its strip the sheet's `Run::Contact`).
+pub struct Wall { pub sheet: Arc<crate::family::Sheet>,pub outward: f64,pub folds: super::fold::Folds }
 
 fn rigid(p: &Pose) -> Rigid { Rigid {r:p.r,t:p.p} }
 
 /// A wall read for its fold (`fold::Folding`): its strip's contact, turned out of the tool.
 fn folding<'a>(read: &Smooth,strip: &Strip,across: &'a crate::family::Across,path: &'a Trajectory,sheet: &'a crate::family::Sheet)
     -> super::fold::Folding<'a> {
-    let outward = if read.brep.faces()[read.groups[strip.group].faces[0]].reversed { -1. } else { 1. };
-    super::fold::Folding {across,outward,path,sheet}
+    super::fold::Folding {across,outward:outward(read,strip),path,sheet}
 }
+
+/// Whether a strip's surface's own normal points out of the tool (`1`) or into it (`−1`).
+fn outward(read: &Smooth,strip: &Strip) -> f64 { if read.brep.faces()[read.groups[strip.group].faces[0]].reversed { -1. } else { 1. } }
 
 /// The lattice each candidate face's burial is read on for its cuts (`cuts::cuts`), a side's count.
 const CUT_LATTICE: usize = 8;
@@ -852,14 +869,7 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
     // (a cut's point on a sheet at an instant: its rim's foot there, where it lies on it; an instant
     // past the roll's end by no more than the tolerance is at the end — a cut landed on a rim there
     // holds its instant to the end only so, `-5e-26` on the tapered worm, #1121)
-    let on_sheet = |k: usize,s: f64,p: V| -> Option<(Uv,f64)> {
-        let sh = &sheets[k];
-        if s < sh.roll[0]-tol || s > sh.roll[1]+tol { return None }
-        let s = s.clamp(sh.roll[0],sh.roll[1]);
-        let u = sh.sheet.rim_inverse(s,p);
-        let d = distance(sh.sheet.rim(u,s).0,p);
-        (d <= near).then_some(([u,s],d))
-    };
+    let on_sheet = |k: usize,s: f64,p: V| on_sheet(&sheets[k],s,p,tol,near);
     // each cut's partner face at each of its points, and its parameters there
     let partnered = |c: &super::cuts::Cut| -> Vec<Option<(Face2,Uv)>> {
         use super::cuts::Partner;
@@ -1033,6 +1043,59 @@ const EDGE_LOOKS: usize = 32;
 /// How near, in tolerances, a meeting's point is to a face's to lie on it.
 const ON: f64 = 64.;
 
+/// What each candidate face is: a face posed at an end, or a sheet named by what carries it.
+fn partner(found: &Found,k: usize,f: usize) -> Option<super::cuts::Partner> {
+    use super::cuts::Partner;
+    if k < 2 { return Some(Partner::Pose {end:k,face:f}) }
+    Some(match found.sheets[k-2].carries {
+        Carries::Wall {strip} => Partner::Wall {group:found.strips[strip].group},
+        Carries::Fan {chain} => Partner::Fan {chain},
+    })
+}
+
+/// **A cut's point on a sheet at an instant** (`laid_in`): its rim's foot there, where it lies within
+/// `near` of it — an instant past the sheet's roll by no more than `tol` read at its end — with
+/// the distance.
+fn on_sheet(sh: &Sheet,s: f64,p: V,tol: f64,near: f64) -> Option<(Uv,f64)> {
+    if s < sh.roll[0]-tol || s > sh.roll[1]+tol { return None }
+    let s = s.clamp(sh.roll[0],sh.roll[1]);
+    let u = sh.sheet.rim_inverse(s,p);
+    let d = distance(sh.sheet.rim(u,s).0,p);
+    (d <= near).then_some(([u,s],d))
+}
+
+/// **What the cuts over `roll` name** (`named`): how many cuts there are, how many name a wall,
+/// and each of those that lies on no wall built of the group it names (its candidate face, and its
+/// middle point) — none where every wall within reach of the tool's faces is built.
+#[derive(Clone,Debug)]
+pub struct Named { pub cuts: usize,pub walls: usize,pub unbuilt: Vec<((usize,usize),V)> }
+
+/// **The cuts of the strip road's candidates over `roll` and the walls they name** (#1121): its
+/// candidates (`candidates`) and their cuts (`cuts::cuts`), traced as `built` traces them, each cut
+/// that names a wall read against the walls built of its group at its own instants — what `built`
+/// would lay it on — and none of the trim. Every wall within reach of the tool's own faces is
+/// built, so no cut names one that is not.
+pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Named,Unbuilt> {
+    use super::cuts::Partner;
+    let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    let found = candidates(tool,path,[a,b],tol)?;
+    let solid = super::member::Solid::new(tool,bar,1.)?;
+    let swept = super::member::Swept::new(&solid,path,[a,b]);
+    let partner = |k: usize,f: usize| partner(&found,k,f);
+    let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
+    let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
+    let mut named = Named {cuts:cut.len(),walls:0,unbuilt:Vec::new()};
+    for c in &cut {
+        let Partner::Wall {group} = c.partner else { continue };
+        named.walls += 1;
+        let on = c.pts.iter().zip(&c.instants).any(|(&p,&s)| found.sheets.iter()
+            .filter(|sh| matches!(sh.carries,Carries::Wall {strip} if found.strips[strip].group == group))
+            .any(|sh| on_sheet(sh,s,p,tol,ON*tol).is_some()));
+        if !on { named.unbuilt.push((c.sheet,c.pts[c.pts.len()/2])) }
+    }
+    Ok(named)
+}
+
 /// **The strip road's solid** (docs/exact-sheets-plan.md, N6): its candidates (`candidates`) and
 /// their meetings (`meetings`), its faces arranged each in its own parameters and sewn by the
 /// meetings' identity (`arranged::sewn`), each cell kept where a point of it is not buried and
@@ -1043,15 +1106,7 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let found = candidates(tool,path,[a,b],tol)?;
     let solid = super::member::Solid::new(tool,bar,1.)?;
     let swept = super::member::Swept::new(&solid,path,[a,b]);
-    // (what each candidate face is: a face posed at an end, or a sheet named by what carries it)
-    let partner = |k: usize,f: usize| -> Option<super::cuts::Partner> {
-        use super::cuts::Partner;
-        if k < 2 { return Some(Partner::Pose {end:k,face:f}) }
-        Some(match found.sheets[k-2].carries {
-            Carries::Wall {strip} => Partner::Wall {group:found.strips[strip].group},
-            Carries::Fan {chain} => Partner::Fan {chain},
-        })
-    };
+    let partner = |k: usize,f: usize| partner(&found,k,f);
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
     let mut meetings = meetings(&found.read,&found.strips,&found.curves,path,[a,b],&found.sheets,&found.walls,&found.folds,&found.candidates,&ctx,tol)?;
     // (a sheet's point is a candidate of the boundary only where it is the tool's at its own

@@ -82,9 +82,9 @@ impl<T: Num> Tay<T> {
         Tay {c}
     }
     /// The series without its constant: nilpotent, its fourth power nought.
-    fn rest(&self) -> Tay<T> { let mut r = *self; r.c[0] = T::of(0.); r }
+    pub fn rest(&self) -> Tay<T> { let mut r = *self; r.c[0] = T::of(0.); r }
     /// `Σ a_k r^k` over `k = 0..=3`, `r` nilpotent, by Horner's rule.
-    fn series(r: Tay<T>,a: [T;4]) -> Tay<T> {
+    pub fn series(r: Tay<T>,a: [T;4]) -> Tay<T> {
         let mut out = Tay::constant(a[3]);
         for k in (0..3).rev() { out = out*r; out.c[0] = out.c[0]+a[k] }
         out
@@ -98,7 +98,11 @@ impl<T: Num> Mul for Tay<T> {
     type Output = Tay<T>;
     fn mul(self,b: Tay<T>) -> Tay<T> {
         let mut c = [T::of(0.);20];
-        for &(i,j,k) in &PAIRS { c[k as usize] = c[k as usize]+self.c[i as usize]*b.c[j as usize] }
+        let (x,y) = (self.c.map(|v| !v.nought()),b.c.map(|v| !v.nought()));
+        for &(i,j,k) in &PAIRS {
+            let (i,j,k) = (i as usize,j as usize,k as usize);
+            if x[i] && y[j] { c[k] = c[k]+self.c[i]*b.c[j] }
+        }
         Tay {c}
     }
 }

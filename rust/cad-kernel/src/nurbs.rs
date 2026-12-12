@@ -33,6 +33,8 @@ pub(crate) struct CurveKept {
     index: crate::util::kept::Kept<SpanIndex>,
     pub(crate) forms: crate::util::kept::Kept<crate::enclose::SpanForms>,
     pub(crate) size: crate::util::kept::Kept<f64>,
+    /// Its spans' polynomials in powers about their middles, enclosed (`jets::bspline`).
+    pub(crate) powers: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;4]>>>,
     /// The last few feet found, by the point's bits (`geom`'s `nearest_held`).
     pub(crate) feet: crate::util::kept::Held<[u64;3],f64,8>,
 }
