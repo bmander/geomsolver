@@ -398,7 +398,10 @@ fn the_tumbling_torus_builds_by_the_tube_road() {
     // spelling of the motion, some, deep
     let (n,_) = covered(&solid,&tube,roll,tol);
     assert_eq!(n,0,"the tube road's boundary covered deeper than the tolerance at {n} points");
-    let old = cad_kernel::swept::closed::ring(&tool,&path,roll,0.5/250.,tol).unwrap();
+    // Exercise the contact sheets directly. Automatic selection can
+    // otherwise choose the same tube we just measured.
+    let entered = cad_kernel::swept::closed::ring_entered(&tool,&path,roll,tol).unwrap();
+    let old = cad_kernel::swept::closed::ring_from(&tool,&path,roll,0.5/250.,tol,entered).unwrap();
     let w = cad_kernel::props::volume(&old);
     let (n,worst) = covered(&old,&tube,roll,tol);
     eprintln!("the old road: volume {w:.10}, {n} points of its mesh covered deeper than the tolerance, the deepest {worst:e}");

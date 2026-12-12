@@ -1677,6 +1677,28 @@ right. The exact strip arrangement can still refuse the worm here. On the
 short roll one witness is the posed start edge 22 where only the flank keeps
 the adjacent region. The crest and the fan both drop it.
 
+**Automatic selection under two turns** (`swept::fitted::automatic`).
+For a clipped thread or a whole torus, the usual `sweeps::closed`,
+`sweep` when built, `cut_from`, `ring` and `ring_cut_from` can try
+a section fit. The rack construction still takes precedence. The
+caller’s length tolerance sets both the trial spacing and the maximum
+sampled field residual. Recognition and sewing use the smaller working
+tolerance of the input bodies. The trial needs at least four intervals
+across the thread's radial range or two across the tube radius and
+the hole radius. Skip a grid larger than 500,000 sites.
+
+After the five samples per patch below, check all vertices, edge
+midpoints and another interior point per face against a finer time
+grid. The peak must fit the tolerance and the RMS a tenth of it.
+Compare solid membership with the field at 512 reproducible stratified
+points, skipping the tolerance band. These are sampled checks. They
+cannot certify Hausdorff distance or the survival of every small detail.
+A failed trial leaves the previous construction available. A caller's
+work limit still stops the build. For a torus without a blank, where
+the tube diameter is at least the hole radius and there is no isolated
+whole-meridian touch, try the core circle's offset before arranging
+contact sheets. It must pass its depth checks and the B-rep check.
+
 **Fitted sweeps and cuts** (`sweeps::fitted` and `sweeps::fitted_cut`).
 The caller gives a section spacing and a B-rep tolerance. A fitted
 sweep takes the minimum of the tool field on the inverse trajectory.

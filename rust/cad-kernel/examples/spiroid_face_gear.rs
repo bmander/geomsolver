@@ -6,14 +6,19 @@ mod worm;
 use cad_kernel::{build::{Profile,ProfileEdge,revolve},geom,props,step,sweeps,topo::Brep};
 use std::f64::consts::TAU;
 
-pub fn build(spacing: f64) -> Result<Brep,String> {
+pub fn inputs() -> Result<(Brep,Brep,cad_kernel::Trajectory,[f64;2]),String> {
     let p = [[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]];
     let edges = (0..4).map(|i| ProfileEdge::Line {a:p[i],b:p[(i+1)%4]}).collect();
     let section = Profile {origin:p[0],normal:[0.,-1.,0.],loops:vec![edges],names:Vec::new()};
     let ring = revolve(&section,[0.;3],[0.,0.,1.],TAU)?;
     let case = worm::Worm {axial:[0.,52.],..Default::default()};
     let tool = case.tool()?;
-    sweeps::fitted_cut(&ring,&tool,&case.motion(),[0.,TAU/case.ratio],spacing,geom::tolerance(ring.size()))
+    Ok((ring,tool,case.motion(),[0.,TAU/case.ratio]))
+}
+
+pub fn build(spacing: f64) -> Result<Brep,String> {
+    let (ring,tool,path,roll) = inputs()?;
+    sweeps::fitted_cut(&ring,&tool,&path,roll,spacing,geom::tolerance(ring.size()))
         .map_err(|e| format!("{e:?}"))
 }
 

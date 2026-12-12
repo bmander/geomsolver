@@ -1,4 +1,4 @@
-//! An explicit fit uses the same kernel entry point for the different tools.
+//! Explicit and automatically selected fits for different tools.
 //! Check against set volumes and against paths that can count their readings.
 use cad_kernel::{build,geom,props,sweeps::{fitted,fitted_cut},swept::member::{Solid,Swept}};
 use cad_kernel::trajectory::{Trajectory,Screw,Path,Motion,Piece};
@@ -104,6 +104,29 @@ fn two_turns_carry_a_ring_and_a_box() {
     volume(&fitted(&cube,&path,roll,0.14,tol).unwrap(),11.0993197554,0.002);
 }
 
+#[test]
+fn automatic_selection_respects_resolution_and_budget() {
+    use cad_kernel::{sweeps,Unbuilt,swept::closed::closed_within,util::meter::{Budget,Stage}};
+    let (tool,path,roll,tol) = crate::common::bench::tumbling_torus();
+    // The same geometry at modelling precision would need billions
+    // of sections. It must still build by the core circle's offset.
+    let precise = sweeps::ring(&tool,&path,roll,0.002,tol).unwrap();
+    assert_eq!(precise.faces().len(),8);
+    assert!((props::volume(&precise)-25.2750727653).abs() < 1e-6);
+    let fitted = sweeps::ring(&tool,&path,roll,0.002,0.15).unwrap();
+    assert!(fitted.faces().len() > precise.faces().len());
+    volume(&fitted,25.2750727653,0.002);
+    // The hole is too small for this grid. Decline the trial, then
+    // build by the accurate offset even with a loose input tolerance.
+    let fallback = sweeps::ring(&tool,&path,roll,0.002,0.26).unwrap();
+    assert_eq!(fallback.faces().len(),precise.faces().len());
+    assert!((props::volume(&fallback)-props::volume(&precise)).abs() < 1e-6);
+    // A caller's explicit stop must propagate through the selector.
+    let budget = Budget::UNLIMITED.with(Stage::Judge,0);
+    assert!(matches!(closed_within(&tool,&path,roll,0.002,0.15,budget),
+        Err(Unbuilt::Budget {stage: Stage::Judge,..})));
+}
+
 #[allow(dead_code)]
 #[path = "../examples/spiroid_face_gear.rs"]
 mod gear;
@@ -146,4 +169,12 @@ fn a_full_gear_cut_agrees_with_polar_integration() {
     let want = gear_volume(160);
     assert!((gear_volume(80)-want).abs() < 5.);
     volume(&gear::build(1.1).unwrap(),want,0.002);
+}
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, checked cut over thirty turns")]
+fn automatic_gear_cut_agrees_with_polar_integration() {
+    let (ring,tool,path,roll) = gear::inputs().unwrap();
+    let cut = cad_kernel::sweeps::cut_from(&ring,&tool,&path,roll,0.01,0.9).unwrap();
+    volume(&cut,gear_volume(160),0.002);
 }

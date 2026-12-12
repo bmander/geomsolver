@@ -152,3 +152,15 @@ fn full_turns_across_thread_dimensions() {
         assert!((v-mean).abs() < 3.*error,"sample {i}");
     }
 }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, automatic full turn and independent sampling")]
+fn the_graph_selects_a_checked_thread_sweep() {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let solid = cad_kernel::sweeps::sweep(&tool,&w.motion(),[TAU,0.],0.6).unwrap();
+    let b = solid.built().unwrap();
+    b.check(geom::tolerance(b.size())).unwrap();
+    let (estimate,error) = volume(&w,TAU,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    assert!((props::volume(&b)-estimate).abs() <= error);
+}

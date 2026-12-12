@@ -4,7 +4,8 @@
 //!
 //! The field only needs the correct sign and a useful scale near zero.
 //! Section spacing controls sampling, not a certified distance to the
-//! exact envelope. The ordinary sweep and Boolean APIs never opt in.
+//! exact envelope. Automatic selection also checks the requested accuracy.
+pub(super) mod automatic;
 use super::{arranged::patches,closed::Unbuilt,member::Solid,strips::thread::Thread};
 use crate::geom::{Frame,Surface,Box3};
 use crate::topo::Brep;
@@ -92,20 +93,22 @@ impl Tool {
     }
 }
 
+// max(x, -depth) = -min(-x, depth). A bounded search can
+// discard every interval above -x when cutting from stock.
+fn field(stock: Option<&Tool>,spacing: f64,p: V,depth: &dyn Fn(V,f64)->f64) -> f64 {
+    if let Some(s) = stock {
+        let x = s.value(p);
+        if x > spacing { x } else { x.max(-depth(p,-x)) }
+    } else { depth(p,f64::INFINITY) }
+}
+
 fn sweep(blank: Option<&Brep>,tool: &Brep,path: &Trajectory,roll: [f64;2],spacing: f64,tol: f64) -> Result<Brep,Unbuilt> {
     let roll = interval(roll,spacing,tol)?;
     let (path,roll) = path.unpaced(roll)?;
     let roll = interval(roll,spacing,tol)?;
     let stock = blank.map(|b| Tool::new(b,spacing)).transpose()?;
     let arrange = |bounds,depth: &(dyn Fn(V,f64)->f64+Sync)| {
-        if let (Some(b),Some(s)) = (blank,&stock) {
-            build(&|p| {
-                let x = s.value(p);
-                // max(x, -depth) = -min(-x, depth). A bounded search
-                // can discard every interval above -x.
-                if x > spacing { x } else { x.max(-depth(p,-x)) }
-            },b.bounds(),spacing,tol)
-        } else { build(&|p| depth(p,f64::INFINITY),bounds,spacing,tol) }
+        build(&|p| field(stock.as_ref(),spacing,p,depth),blank.map_or(bounds,Brep::bounds),spacing,tol)
     };
     if let Some(thread) = Thread::read(tool,path,roll,tol) {
         return arrange(thread.bounds(),&|p,limit| thread.depth(p,limit))
@@ -130,31 +133,33 @@ fn sweep(blank: Option<&Brep>,tool: &Brep,path: &Trajectory,roll: [f64;2],spacin
     let mut bounds = crate::geom::EMPTY;
     stations(path,roll,tool.bounds(),spacing,&mut bounds,&mut runs)?;
     if runs.is_empty() { return Err(Unbuilt::failed("no motion over sweep roll")) }
-    // A failed intermediate pose must invalidate the result, including
-    // when other poses already suffice to give a finite minimum.
     let failed = OnceLock::new();
-    let result = arrange(bounds,&|p,limit| {
-        let mut best = limit;
-        for (path,samples,step) in &runs {
-            let at = |(_,inv): (f64,Pose)| shape.value(inv.point(p));
-            let eval = |t: f64| match path.pose(t) {
-                Ok(m) => at((t,m.inverse())),
-                Err(e) => { let _ = failed.set(e); f64::NAN }
-            };
-            // For true signed distance the motion of the boundary
-            // bounds the change of the field. Clip only outside a
-            // band wider than a grid edge. A crossing on that edge
-            // still sees both endpoint distances in full.
-            let bound = match shape {
-                Tool::Ball(..) | Tool::Ring(..) => step.map(|d| (best.min(2.*spacing),d)),
-                Tool::Other(_) => None,
-            };
-            best = best.min(minimum(samples,|s| s.0,at,eval,bound));
-        }
-        best
-    });
+    let result = arrange(bounds,&|p,limit| sampled(&shape,&runs,p,limit,spacing,&failed));
     if let Some(e) = failed.into_inner() { return Err(e.into()) }
     result
+}
+
+// A failed intermediate pose invalidates the result, even if another
+// pose already suffices to give a finite minimum.
+fn sampled(shape: &Tool,runs: &[Run<'_>],p: V,limit: f64,spacing: f64,failed: &OnceLock<crate::KernelError>) -> f64 {
+    let mut best = limit;
+    for (path,samples,step) in runs {
+        let at = |(_,inv): (f64,Pose)| shape.value(inv.point(p));
+        let eval = |t: f64| match path.pose(t) {
+            Ok(m) => at((t,m.inverse())),
+            Err(e) => { let _ = failed.set(e); f64::NAN }
+        };
+        // For true signed distance the motion of the boundary
+        // bounds the change of the field. Clip only outside a
+        // band wider than a grid edge. A crossing on that edge
+        // still sees both endpoint distances in full.
+        let bound = match shape {
+            Tool::Ball(..) | Tool::Ring(..) => step.map(|d| (best.min(2.*spacing),d)),
+            Tool::Other(_) => None,
+        };
+        best = best.min(minimum(samples,|s| s.0,at,eval,bound));
+    }
+    best
 }
 
 type Run<'a> = (&'a Trajectory,Vec<(f64,Pose)>,Option<f64>);
