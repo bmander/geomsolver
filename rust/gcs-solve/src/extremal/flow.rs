@@ -251,3 +251,6 @@ impl Point {
         [self.d.x, self.d.y, c, s]
     }
 }
+
+// Object file schema.
+crate::record!(Lagrangian { tapes });

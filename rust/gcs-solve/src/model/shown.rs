@@ -108,3 +108,6 @@ impl Sketch {
         self.drawn().into_iter().filter(|&e| !self.shown(e)).collect()
     }
 }
+
+// Object file schema.
+crate::record!(Kinds { 0 });

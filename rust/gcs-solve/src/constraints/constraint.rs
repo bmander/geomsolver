@@ -1258,3 +1258,8 @@ impl InteriorRow {
         }
     }
 }
+
+// Object file schema.
+crate::record!(Constraint { id, kind, args, soft, origin, claim, free, class, written, repeated, elsewhere,
+    word, along, bound, initially, carried, witness });
+crate::record!(WordUse { word, ops, args, sets });

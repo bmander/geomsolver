@@ -483,3 +483,6 @@ pub fn overruns(sk: &Sketch) -> Vec<String> {
     }
     out
 }
+
+// Object file schema.
+crate::record!(Round { arc, from, to, corner, turn, names });

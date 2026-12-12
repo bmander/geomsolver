@@ -1327,3 +1327,6 @@ thread_local! {
         std::cell::RefCell::new(Scratch::new())
     };
 }
+
+// Object file schema.
+crate::record!(Locus { flat });

@@ -270,3 +270,7 @@ impl Sketch {
         }
     }
 }
+
+// Object file schema.
+crate::record!(Dual { point, toward, owned, tangent });
+crate::choice!(Toward { Line(a0), Axis(a0), Chart { k, axis } });

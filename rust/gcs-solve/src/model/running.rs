@@ -76,3 +76,6 @@ impl Running {
         }
     }
 }
+
+// Object file schema.
+crate::record!(Running { name, dim, from, to });

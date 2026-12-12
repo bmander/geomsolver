@@ -7,6 +7,7 @@
   "description": "Geometric constraint solver in the browser: Rust core compiled to WebAssembly, TypeScript binding, 3D-workspace sketcher.",
   "scripts": {
     "build": "tsc -p tsconfig.json && node tools/copy-wasm.js && node tools/copy-examples.js && npm run bundle",
+    "precompile": "node tools/precompile.mjs",
     "watch": "tsc -p tsconfig.json --watch",
     "test": "npm run build && node --test \"dist/test/*.test.js\"",
     "serve": "node tools/serve.js",

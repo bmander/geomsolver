@@ -502,3 +502,15 @@ impl Ast {
         }
     }
 }
+
+// Object file schema.
+crate::choice!(Along { Parallel, Perpendicular });
+crate::choice!(Ast { Num(a0, a1), Var(a0), Neg(a0), Bin(a0, a1, a2), Call(a0, a1), Measure(a0, a1), If(a0, a1,
+    a2) });
+crate::choice!(Cmp { Lt, Le, Gt, Ge, Eq, Ne });
+crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
+    Not(a0) });
+crate::record!(Expr { text, value });
+crate::record!(Free { param, m, c });
+crate::choice!(Measure { Length, Radius, Distance, Angle });
+crate::choice!(Op { Add, Sub, Mul, Div, Pow });

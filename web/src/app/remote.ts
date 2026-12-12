@@ -13,6 +13,23 @@ export interface ExampleBundle extends DrawingBundle {
   key: string; directory?: string; entry: string;
 }
 
+const resolve = (path: string, from: string) =>
+  decodeURIComponent(new URL(path, `https://example.invalid/${from}`).pathname.slice(1));
+
+/** Models reachable from the selected sheet, including its imported drawings. */
+export function sheetModels(path: string, files: Record<string, string>): Set<string> {
+  const seen = new Set<string>(), models = new Set<string>();
+  function visit(path: string): void {
+    if (seen.has(path) || !files[path]) return;
+    seen.add(path);
+    const doc = info(files[path]);
+    for (const name of doc.models) models.add(resolve(name, path));
+    for (const name of doc.imports) visit(resolve(name, path));
+  }
+  visit(path);
+  return models;
+}
+
 async function fetchText(path: string, cache: RequestCache = 'no-store'): Promise<string | null> {
   try {
     const r = await fetch(path, { cache });
@@ -63,8 +80,7 @@ export async function drawing(key: string, selectedFile?: string): Promise<Examp
   const visitedModels = new Set<string>(), visitedDrawings = new Set<string>();
   const directory = target.kind === 'directory' ? target.path : undefined;
   const main = target.kind === 'directory' ? `${target.path}/${target.entry}` : target.path;
-  const resolve = (path: string, from: string) =>
-    decodeURIComponent(new URL(path, `https://example.invalid/${from}`).pathname.slice(1));
+
   const read = async (path: string): Promise<string | null> => {
     if (asked.has(path)) return files[path] ?? null;
     asked.add(path);

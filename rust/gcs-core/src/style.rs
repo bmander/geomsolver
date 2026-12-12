@@ -291,3 +291,7 @@ impl Presented for Sketch {
         resolve(self.sheet(), &list)
     }
 }
+
+// Object file schema.
+crate::choice!(Display { None, Inline, Geometry });
+crate::record!(Style { dash, width, color, display });

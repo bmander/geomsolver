@@ -135,13 +135,18 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,mirrored:
             }
         })
     }
+    static_part(sk,body,mirrored,&recipe.recipe,say)
+}
+
+fn static_part(sk: &Sketch,body: usize,mirrored: bool,recipe: &super::recipe::Recipe,say: &Say)
+    -> Result<Exact,ExportRefusal> {
     let started = crate::clock::Instant::now();
     let solid = match mirrored {
         true => {
             let x = sk.exact_solid(body).at(Stage::Blank)?;
             x.halved(&super::geom::Rigid {t:x.origin.map(|k| k*x.mm),..super::geom::Rigid::identity()})
         }
-        false => super::recipe::build(&recipe.recipe).at(Stage::Blank)?,
+        false => super::recipe::build(recipe).at(Stage::Blank)?,
     };
     let tol = 1e-9*solid.size().max(1.);
     solid.check(10.*tol).map_err(|e| ExportRefusal::at(Stage::Blank,format!("the built boundary is invalid: {e}")))?;
@@ -361,6 +366,41 @@ pub fn step(exact: &Exact,name: &str,tolerance: Option<Tolerance>,say: &Say) -> 
     Ok(text)
 }
 
+/// An assembly part, in world coordinates. Only a static recipe completely describes the
+/// construction here. A swept cut may also read the admission and tolerance, and a reflection
+/// reads another instance. Rebuild those by their usual routes. Colour, grouping, placement,
+/// sliver checks, STEP fitting and verification are always the current export's.
+fn part(sk: &Sketch, i: usize, tolerance: Option<Tolerance>, say: &Say)
+    -> Result<Exact, ExportRefusal> {
+    use crate::progress::{made, Made};
+    let name = || sk.solid_name(i);
+    if let Some(cache) = sk.caches.incremental.as_ref()
+        .filter(|_| !mirrored_within(sk, i) && !cad::contains_sweep(sk, i)) {
+        let r = cad::recipe_static(sk, i).at(Stage::Blank)?.recipe;
+        let Some(&id) = super::recipe::identities(&r).get(&r.root) else {
+            made(Made::Rebuilt, name);
+            return exact(sk, i, None, tolerance, say);
+        };
+        if let Some((_, x)) = cache.parts.borrow().get(&i).filter(|(old, _)| *old == id) {
+            made(Made::Reused, name);
+            return Ok(x.clone());
+        }
+        if let Some(x) = cache.read_part(id) {
+            made(Made::Reused, name);
+            cache.parts.borrow_mut().insert(i, (id, x.clone()));
+            return Ok(x);
+        }
+        made(Made::Rebuilt, name);
+        let x = static_part(sk, i, false, &r, say)?;
+        if x.solid.faces().is_empty() { return Err(emptied(sk, i)) }
+        cache.save_part(id, &x);
+        cache.parts.borrow_mut().insert(i, (id, x.clone()));
+        return Ok(x);
+    }
+    made(Made::Rebuilt, name);
+    exact(sk, i, None, tolerance, say)
+}
+
 /// **The objects `objects` of the sketch as an assembly** (`step::Assembly`), `name` its root
 /// product's: a part of each object, a sub-assembly of each step of their names as a reader writes
 /// them (`wheel.hub` is `hub` in `wheel`, placed where the root's axes are; `p[0].body` a ring's
@@ -419,7 +459,7 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         let part = match parts.get(&source) {
             Some(&p) => p,
             None => {
-                let x = exact(sk,source,None,tolerance,say).map_err(|e| (source,e))?;
+                let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
                 built(source,&x);
                 // about its instance's frame where it has one, and named for the first object it
                 // is, which the file holds where the source may not

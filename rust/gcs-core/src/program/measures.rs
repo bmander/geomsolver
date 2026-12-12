@@ -523,3 +523,6 @@ fn drive(
     map.record(st, Made::Con(id));
     Some(id)
 }
+
+// Object file schema.
+crate::record!(MeasureStated { stmt, head, index, driven });

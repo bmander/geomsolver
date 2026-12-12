@@ -126,3 +126,8 @@ impl Bound {
         out
     }
 }
+
+// Object file schema.
+crate::choice!(Arg { Ent(a0), Num(a0), Int(a0), Bool(a0), Str(a0), Expr(a0), Param(a0), Seed { value, pinned
+    }, Shared { name, seed } });
+crate::record!(Bound { cmp, hi });

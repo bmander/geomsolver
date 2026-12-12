@@ -735,9 +735,10 @@ export function pointGesture(v: SketchView, drag: PlanDrag,
       v.onDragFrame();
     },
     end: () => {
+      const branches = drag.branches();              // end frees the core's drag handle
       drag.end();
       const b = drag.sketch.branches;                 // document state: merge, then write back
-      for (const [k, v] of drag.branches()) b.set(k, v);
+      for (const [k, v] of branches) b.set(k, v);
       drag.sketch.branches = b;
     },
     abandon: () => {

@@ -290,6 +290,37 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   A plane that takes away everything fails the picture (1, nothing written), as a plane the
   document lacks does.  What a section takes away whole is drawn as if hidden, byte for byte
   (`a_section_takes_away_what_is_in_front_of_its_plane`).
+  **Successive STEP assembly exports share a compiler** (#1126). On Unix, running
+  `solventc model.sv --progress --step-assembly model.step` again in the same directory
+  reaches the same private session for two minutes after its last request. It serves one
+  request at a time. The executable (including the kernel and standard library), kernel
+  settings and model path select the session. `--clean` bypasses it without changing its
+  contents. Hosts without Unix sockets and runs unable to open a session build from scratch.
+  Each request reads the document, applies `--set` and links all its modules again. Matching
+  texts and exchange files reuse the successful elaboration before lint, solve and diagnosis.
+  An edit runs expansion and binding anew, reusing face sets by the solved recipe, origin
+  and reads, and lowered rounds by their terms, numbers and the face set they read.
+  Static assembly parts reuse the checked exact boundary by the kernel's recipe identity.
+  Mirrored parts and continuous sweeps go through their usual builds. The export always
+  makes the assembly tree, names, colours and placements afresh and checks the STEP file.
+  `--progress` counts reused and rebuilt parts once per definition in each export
+  (`gcs-cli/tests/incremental.rs`, including `one_radius_rebuilds_only_its_pad` in the slow
+  tier, compares the files and reports with clean runs).
+  **Solvent objects** (`gcs-core::object`) carry the compiled sketch, source map,
+  presentation and optionally a settled default solve, in fixed-width little-endian
+  records. A reader re-links the source and checks the object version, compiler sources,
+  effective document, ordered modules and exchange inputs, and payload checksum. The
+  format is for trusted builds. The CLI can use a file explicitly or persist objects
+  by content in a caller-owned directory. Component matching is keyed by local rows
+  and owned and unbound columns. An isolated mated pose is keyed by the reduced system,
+  including seeds and orientations. Neither substitutes for the parent solve. Exact
+  assembly parts use the kernel's checked boundary representation where supported
+  (`portable_objects_and_exact_parts_survive_the_compiler_process`).
+  The site builds the library with the delivered WASM, verifies asset hashes, and
+  reuses the opening solution only for the default solver. Drawing overrides,
+  changed dependencies, missing files and subsequent edits still take the regular
+  source path. The browser's surface store takes priority over published surfaces
+  (`web/src/test/compiled.test.ts`).
   **A long run says what it is doing** (#320): the core tells whoever listens on its thread
   (`progress::listen`) when work begins and ends — the elaboration, the solve and the diagnosis,
   which the CLI wraps in `progress::during`, and inside them each solid built

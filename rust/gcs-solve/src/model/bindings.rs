@@ -188,3 +188,6 @@ impl Sketch {
         Some(Basis { u: m.vector(at.u), v: m.vector(at.v), o: m.point(at.o) })
     }
 }
+
+// Object file schema.
+crate::record!(Binding { key, part, at, frame, turn, mirror });

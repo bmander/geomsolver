@@ -768,3 +768,14 @@ impl Sketch {
         poly
     }
 }
+
+// Object file schema.
+crate::choice!(CurveBody { Exprs { x, y }, Trace(a0), Envelope(a0), Extremal(a0), Followed(a0), Developed(a0)
+    });
+crate::record!(CurveDef { name, component, port, formals, columns, values, param, turns, vars, body, pose_of,
+    home });
+crate::record!(CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, pegs,
+    slides });
+crate::record!(Extremal { lag, pegs, slides });
+crate::choice!(Home { At(a0), Free(a0) });
+crate::record!(Trim { of, from, to });

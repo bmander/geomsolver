@@ -179,3 +179,7 @@ impl Material {
         format!("{}: {}", self.name, parts.join(", "))
     }
 }
+
+// Object file schema.
+crate::record!(Material { name, props });
+crate::choice!(Property { E, Nu, Rho, Yield });

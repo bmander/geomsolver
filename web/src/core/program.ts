@@ -20,7 +20,8 @@ import { Kind, KINDS, Primitive, Sketch, fromWire } from './model.js';
 import type { Way } from './model.js';
 import type { Row } from './outline.js';
 import type { Word, WordRequest } from './lexicon.js';
-import { core, lastError, takeJson, takeStr, withBuf, withJson, withStr } from './wasm.js';
+import type { SolveResult } from './system.js';
+import { core, lastError, takeBytes, takeJson, takeStr, withBuf, withJson, withStr } from './wasm.js';
 
 /** Where a statement sits in the program text, plus the line and column the core worked out, so
  *  nothing here scans the text a second time.
@@ -216,6 +217,28 @@ export class Document {
     const h = withStr(text, (p, n) => core().gcs_program_elaborate(p, n));
     if (!h) throw new Error(lastError() || 'could not read the program');
     return new Document(h, text);
+  }
+
+  /** Compile with the modules currently supplied, including the default solve if settled. */
+  static compile(text: string, checkpoint?: (bytes: Uint8Array) => void): Uint8Array {
+    const h = withStr(text, (p, n) => core().gcs_program_elaborate(p, n));
+    if (!h) return new Uint8Array();
+    try {
+      if (checkpoint) checkpoint(takeBytes(core().gcs_elab_compile(h, 0)));
+      return takeBytes(core().gcs_elab_compile(h, 1));
+    } finally { core().gcs_elab_free(h); }
+  }
+
+  /** A cache miss leaves the caller free to open the source normally. */
+  static restore(text: string, bytes: Uint8Array, solved = true):
+      { doc: Document; result: SolveResult | null } | null {
+    return withStr(text, (p, n) => withBuf(bytes.length, 1, data => withBuf(1, 4, out => {
+      data.set(bytes);
+      const h = core().gcs_program_restore(p, n, data.ptr, bytes.length, solved ? out.ptr : 0);
+      if (!h) return null;
+      const result = solved && out.i32[0] ? takeJson<SolveResult>(out.i32[0]) : null;
+      return { doc: new Document(h, text), result };
+    })));
   }
 
   /** Take the text of a `numeric` edit without rebuilding the drawing.
