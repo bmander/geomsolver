@@ -380,6 +380,35 @@ fn screw_pose<C: Coef>(screw: &crate::trajectory::Screw,s: S<C>) -> Posed<C> {
     (r,p)
 }
 
+/// The body twist as a series in the roll. For two screws, subtract the
+/// observer's velocity at the source's moving origin, expressed in the
+/// source frame. Forming the relative pose first would multiply rotations
+/// by their own transposes, losing their cancellation over a box.
+pub fn twist<C: Coef>(path: &crate::trajectory::Trajectory,roll: C,k: usize) -> Option<(S3<C>,S3<C>)> {
+    use crate::trajectory::Trajectory;
+    use crate::util::taylor::{constant3,cross};
+    let s = S::var(k,roll);
+    let screw = |t: &crate::trajectory::Screw| {
+        let w = t.axis.map(|x| S::<C>::of(x).scaled(t.ratio));
+        let turned = cross(w,constant3(t.origin));
+        let rise = S::<C>::of(t.advance)/S::of(std::f64::consts::TAU);
+        (w,std::array::from_fn::<_,3,_>(|i| rise.scaled(t.axis[i])-turned[i]))
+    };
+    if let Trajectory::Twist(t) = path { return Some(screw(t)) }
+    if let Trajectory::Relative {source,observer} = path {
+        if let (Trajectory::Twist(a),Trajectory::Twist(b)) = (&**source,&**observer) {
+            let (wa,va) = screw(a);
+            let (wb,vb) = screw(b);
+            let (r,p) = screw_pose(a,s);
+            let d = cross(wb,p);
+            let back = |x: S3<C>,y: S3<C>| std::array::from_fn(|i|
+                (0..3).fold(x[i],|v,j| v-r[j][i]*y[j]));
+            return Some((back(wa,wb),back(va,std::array::from_fn(|i| vb[i]+d[i]))))
+        }
+    }
+    Some(body(&motion(path,s)?,k))
+}
+
 /// **The body twist of a pose in series of the roll, variable `k`** (`Twist::body`): `ω` the
 /// axial vector of `rᵀ ∂r/∂s`, `v₀ = rᵀ ∂p/∂s` — a series one order shorter (its cubic no
 /// derivative of it, `Tay::partial`).

@@ -371,7 +371,10 @@ impl Across {
     /// contact run's numbers by, and checks them against).
     pub fn root(&self,t: f64,omega: V,v0: V,a: f64) -> f64 { self.polished(t,omega,v0,a).a }
     /// `g` at `(a, t)` under `(ω, v₀)`.
-    pub fn g_at(&self,a: f64,t: f64,omega: V,v0: V) -> f64 { self.g(self.uv(a,t).0,omega,v0).0 }
+    pub fn g_at(&self,a: f64,t: f64,omega: V,v0: V) -> f64 {
+        let (p,u,v) = self.surface.d1(self.uv(a,t).0);
+        dot(cross(u,v),add(v0,cross(omega,p)))
+    }
     /// The point and `∂/∂u` of a run with numbers `n` at `u`, posed.
     fn first(&self,n: &[f64],u: f64) -> (V,V) {
         let c = self.read(n,u);
@@ -694,14 +697,14 @@ impl Sheet {
     pub(crate) fn numbers(&self,s: f64) -> Numbers { let [n,_] = self.read(s,false); n }
     /// The edge with numbers `n` at the fraction `u` of its run: the point, `∂/∂u` and `∂²/∂u²`.
     pub(crate) fn at(&self,n: &[f64],u: f64) -> (V,V,V) { self.run.at(n,u) }
-    /// **Where a contact run's point at `(u, s)` touches, in its strip** (`Run::Contact`): the
-    /// root `a` along and the fraction `t` across, the root polished on its line under the twist
-    /// its numbers hold there. None for any other run.
-    pub(crate) fn contact_at(&self,[u,s]: Uv) -> Option<(f64,f64)> {
-        let Run::Contact(across) = &self.run else { return None };
+    /// The contact seed and fraction across. The fold solver polishes it
+    /// under the motion's own twist, so do not solve it a second time under
+    /// the interpolated twist first.
+    pub(crate) fn contact_seed(&self,[u,s]: Uv) -> Option<(f64,f64)> {
+        let Run::Contact(_) = &self.run else { return None };
         let n = self.numbers(s);
         let (t0,t1) = (n[CONTACT_ENDS],n[CONTACT_ENDS+1]);
-        Some((across.read(&n,u).a,t0+u*(t1-t0)))
+        Some((summed(&n[CONTACT_SEEDS..],u),t0+u*(t1-t0)))
     }
     /// `∂S/∂s` at `u` where the numbers are `n` and run at `dn`.
     fn rate(&self,n: &[f64],dn: &[f64],u: f64) -> V {
@@ -942,13 +945,38 @@ impl Sheet {
         }
         s
     }
+    /// Follow a point known to be on a contact rim from the previous
+    /// fraction across. A first-order foot suffices near a zero residual.
+    /// A miss is inconclusive and the caller must search the whole rim.
+    pub(crate) fn contact_foot(&self,s: f64,p: V,mut u: f64,near: f64) -> Option<f64> {
+        let Run::Contact(across) = &self.run else { return None };
+        let n = self.numbers(s);
+        for _ in 0..8 {
+            let (x,d) = across.first(&n,u);
+            let delta = sub(p,x);
+            let step = dot(d,delta)/dot(d,d);
+            let next = (u+step).clamp(0.,1.);
+            if (next-u).abs() <= 1e-14 {
+                let miss = norm(delta);
+                return (miss <= near).then_some(u)
+            }
+            if !next.is_finite() { return None }
+            u = next;
+        }
+        None
+    }
+
     /// The fraction `u` of the rim at `s` nearest `p`.
     pub(crate) fn rim_inverse(&self,s: f64,p: V) -> f64 {
         let n = &self.numbers(s);
         let mut best = (f64::INFINITY,0.);
         for j in 0..=64 {
             let u = j as f64/64.;
-            let d = distance(self.at(n,u).0,p);
+            let x = match &self.run {
+                Run::Contact(across) => across.first(n,u).0,
+                _ => self.at(n,u).0,
+            };
+            let d = distance(x,p);
             if d < best.0 { best = (d,u); }
         }
         let mut u = best.1;

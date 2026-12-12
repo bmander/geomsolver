@@ -231,7 +231,11 @@ floats, by its `jet_at`, which those two answer in floats, the rest through thei
 periodic spline, a traced curve, an offset or a tube. A trajectory's pose (`jets::motion`): a screw by
 Rodrigues' formula and its rise, one seen from another, a twist placed, a path of pieces by the piece
 the box lies in; none for a paced or general path; its body twist (`jets::body`) the axial vector of
-`rᵀ ∂r/∂s` and `rᵀ ∂p/∂s`. Each is held to its kind's own point and first partials, and its second
+`rᵀ ∂r/∂s` and `rᵀ ∂p/∂s`. For a screw seen from another, `jets::twist` subtracts the
+observer's angular velocity and its velocity at the source's moving origin, rotated back
+into the source frame, from the source twist. This avoids enclosing a rotation multiplied
+by its own transpose. The two readings agree through second order on translated screws
+with pitch (`series::relative_screws_give_the_body_twist_and_both_rates`). Each is held to its kind's own point and first partials, and its second
 partials differenced, at points across boxes of three sizes. A spline's span is read by its own
 polynomial in powers about the span's middle, each coefficient enclosed in intervals (the blossom at
 the middle and the unit direction, kept in the curve), by Horner's rule and carried by the rest of

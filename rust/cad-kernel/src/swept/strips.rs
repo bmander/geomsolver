@@ -524,18 +524,20 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     let at = stations([a,b],n);
     let curves = track(&read,&strips,path,&at)?;
     if crate::timing() { eprintln!("strips: {} strips, {} curves over {} stations in {:?}",strips.len(),curves.len(),at.len(),clock.elapsed()) }
-    // each curve's stations near its strip's faces, a station either side
+    // Enclose the sampled range across each pair of consecutive stations.
+    // If a branch crosses the entire strip between them both stations can
+    // lie outside. Keep both ends of every interval that reaches the strip.
     let mut walls: Vec<(usize,[usize;2])> = Vec::new();
     for (c,curve) in curves.iter().enumerate() {
         let strip = &strips[curve.strip];
         let [r0,r1] = strip.reach;
         let m = NEAR*(r1-r0);
-        let near: Vec<usize> = (0..at.len()).filter(|&j| {
-            let (lo,hi) = curve.lines[j].iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&x| (l.min(x),h.max(x)));
-            hi >= r0-m && lo <= r1+m
-        }).collect();
-        let (Some(&j0),Some(&j1)) = (near.first(),near.last()) else { continue };
-        let span = [j0.saturating_sub(1),(j1+1).min(at.len()-1)];
+        let mut intervals = curve.lines.windows(2).enumerate().filter_map(|(i,ends)| {
+            let (lo,hi) = ends.iter().flatten().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&x| (l.min(x),h.max(x)));
+            (hi >= r0-m && lo <= r1+m).then_some(i)
+        });
+        let Some(first) = intervals.next() else { continue };
+        let span = [first,intervals.next_back().unwrap_or(first)+1];
         // (every curve within the faces' reach a wall, buried or not: which of it bounds, its cuts
         // say — a station's second rate, read at its lines alone, left out a wall that bounds
         // between them)
@@ -1058,10 +1060,13 @@ fn on_sheet(sh: &Sheet,s: f64,p: V,tol: f64,near: f64) -> Option<(Uv,f64)> {
 }
 
 /// **What the cuts over `roll` name** (`named`): how many cuts there are, how many name a wall,
-/// and each of those that lies on no wall built of the group it names (its candidate face, and its
-/// middle point) — none where every wall within reach of the tool's faces is built.
+/// how many per group and the first missed point of each cut, if any.
+/// The fold counts refer to the strip walls that own the cuts' possible partners.
 #[derive(Clone,Debug)]
-pub struct Named { pub cuts: usize,pub walls: usize,pub unbuilt: Vec<((usize,usize),V)> }
+pub struct Named {
+    pub cuts: usize,pub walls: usize,pub by_group: Vec<usize>,pub unbuilt: Vec<((usize,usize),V)>,
+    pub proved: bool,pub folds: usize,pub residual: [f64;2],
+}
 
 /// **The cuts of the strip road's candidates over `roll` and the walls they name** (#1121): its
 /// candidates (`candidates`) and their cuts (`cuts::cuts`), traced as `built` traces them, each cut
@@ -1077,14 +1082,44 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let partner = |k: usize,f: usize| partner(&found,k,f);
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
     let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
-    let mut named = Named {cuts:cut.len(),walls:0,unbuilt:Vec::new()};
+    let mut named = Named {cuts:cut.len(),walls:0,by_group:vec![0;found.read.groups.len()],unbuilt:Vec::new(),
+        proved:found.proved.iter().all(|&p| p),folds:found.folds.iter().map(Vec::len).sum(),residual:[0.;2]};
+    for p in found.folds.iter().flatten().flat_map(|f| &f.points) {
+        named.residual[0] = named.residual[0].max(p.contact.abs());
+        named.residual[1] = named.residual[1].max(p.value.abs());
+    }
     for c in &cut {
         let Partner::Wall {group} = c.partner else { continue };
         named.walls += 1;
-        let on = c.pts.iter().zip(&c.instants).any(|(&p,&s)| found.sheets.iter()
-            .filter(|sh| sh.carries.group(&found.strips) == Some(group))
-            .any(|sh| on_sheet(sh,s,p,tol,ON*tol).is_some()));
-        if !on { named.unbuilt.push((c.sheet,c.pts[c.pts.len()/2])) }
+        named.by_group[group] += 1;
+        // A first point on a rim can belong to two walls. Follow the
+        // matching wall, trying its siblings if the cut changes branch.
+        let mut last: Option<(&Sheet,f64)> = None;
+        let mut matched = false;
+        let mut missing = None;
+        for (&p,&s) in c.pts.iter().zip(&c.instants) {
+            if let Some((sh,u)) = last {
+                if (sh.roll[0]..=sh.roll[1]).contains(&s) {
+                    if let Some(v) = sh.sheet.contact_foot(s,p,u,ON*tol) {
+                        last = Some((sh,v));
+                        continue
+                    }
+                }
+            }
+            last = found.sheets.iter().filter(|sh| sh.carries.group(&found.strips) == Some(group))
+                .find_map(|sh| on_sheet(sh,s,p,tol,ON*tol).map(|(uv,_)| (sh,uv[0])));
+            if last.is_some() {
+                matched = true;
+            } else if found.read.on_group(group,path.pose(s)?.inverse().point(p)) {
+                missing = Some(p);
+                break
+            }
+        }
+        // A tracer may continue its witness past the trim. Every cut
+        // still needs a wall, and every point on the tool needs a match.
+        if let Some(p) = missing.or_else(|| (!matched).then(|| c.pts[0])) {
+            named.unbuilt.push((c.sheet,p));
+        }
     }
     Ok(named)
 }

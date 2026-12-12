@@ -173,6 +173,27 @@ fn a_motions_series_holds_it() {
 }
 
 
+/// The short formula for two screws has the same derivatives as
+/// differentiating the relative pose, including translation and pitch.
+#[test]
+fn relative_screws_give_the_body_twist_and_both_rates() {
+    let a = Trajectory::Twist(Screw {origin:[3.,-2.,6.],axis:[0.6,0.,0.8],ratio:1.2,advance:-1.});
+    let b = Trajectory::Twist(Screw {origin:[-1.,2.,1.],axis:[0.,1.,0.],ratio:-0.2,advance:3.});
+    let relative = Trajectory::Relative {source:Box::new(a.clone()),observer:Box::new(b)};
+    for path in [a,relative] {
+        for t in [-2.,0.,0.3,5.] {
+            let s = T::var(2,t);
+            let (w,v) = jets::twist(&path,t,2).unwrap();
+            let (m,n) = jets::body(&jets::motion(&path,s).unwrap(),2);
+            for (x,y) in w.into_iter().chain(v).zip(m.into_iter().chain(n)) {
+                for k in 0..10 {
+                    assert!((x.c[k]-y.c[k]).abs() <= 1e-12*(1.+y.c[k].abs()));
+                }
+            }
+        }
+    }
+}
+
 /// **A Taylor model holds its function, and its radius falls as the cube of the box**: a formula of
 /// every operation a model has (products, a quotient, a root, a sine and cosine) read in models over
 /// boxes of widths falling tenfold, held at points across each, its radius falling a hundredfold at
