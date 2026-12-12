@@ -8,6 +8,25 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **A solid swept is built from its contact sheets, and a caller may ask for a fit** (#1131, the
+  sweep work of #1121). The strip road sweeps a tool of strips whole under any motion: its walls'
+  contacts and folds traced (a wall's fold found certified by Taylor models, solved to 1e-12), the
+  candidate sheets bounded, each point's burial over the roll certified with its witness, the
+  contours parting exposed regions from buried ones traced from the carrier's events, and the
+  sheets arranged, selected and sewn by the identity of the boundaries they share. Every one of
+  brep-bench's 107 `solid-sweep` grades is what it was, and 101 of its 102 STEP files are the
+  same bytes. Added `sweeps::fitted` and `sweeps::fitted_cut`, a sweep and a cut fitted at a
+  section spacing the caller chooses: opt-in, needing a connected boundary, and free to round a
+  sharp edge, miss a thin feature or (a cut) approximate the blank — the spiroid gear exported in
+  18 s where the exact road times out at 60, the tumbling torus in 1.7 s from 8.2 s
+  (`docs/sweep-benchmark.md` in geomsolver gives every case and the two fits that miss their
+  targets). Added `Located::signed_near` and `Located::nearest_feature` (a point's distance from a
+  solid, signed by the face, edge or corner it is nearest); `CurveDefinition::jet`/`jet_at` and
+  `SurfaceDefinition::jet`/`jet_at`/`side` (a definition read as a series over a box, and a
+  section's side, each refused by default); `Run::at1` and `Run::hold`. **Breaking:** `Run` gains
+  `Carried` (a curve of the tool posed) and `Contact` (the contact across a strip of its surface),
+  so code matching `Run` exhaustively adds them.
+
 ## [0.36.1] - 2026-12-11
 
 - **A thread countersunk at both ends is cut in a third of a second** (brep-bench's
