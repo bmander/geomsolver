@@ -216,3 +216,23 @@ fn every_wall_a_cut_names_is_built_over_a_whole_turn() {
     assert!(named.by_group[3] >= 7,"the missing flank's cuts must be exercised: {named:?}");
     assert!(named.unbuilt.is_empty(),"cuts name walls not built: {:?}",named.unbuilt);
 }
+
+/// Audit the actual arrangement before the independent sewing checks.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, arranging the tapered worm's contour")]
+fn the_short_turn_contour_has_no_mixed_cells() {
+    let tool = thread();
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let count = cad_kernel::swept::strips::check_contour(&tool,&in_mesh(),[0.,0.3],0.01,tol).unwrap();
+    assert!(count > 0);
+}
+
+/// Audit the actual arrangement before the independent sewing checks.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, arranging the tapered worm's contour")]
+fn the_whole_turn_contour_has_no_mixed_cells() {
+    let tool = thread();
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let count = cad_kernel::swept::strips::check_contour(&tool,&in_mesh(),[0.,std::f64::consts::TAU],0.01,tol).unwrap();
+    assert!(count > 0);
+}
