@@ -14,6 +14,7 @@ struct Flank { phase: f64, pitch: f64, slope: f64 }
 
 fn centred(x: f64) -> f64 { x-TAU*(x/TAU).round() }
 
+#[derive(Clone)]
 pub(in crate::swept) struct Thread {
     frame: Frame,
     axial: [f64;2],
@@ -111,17 +112,35 @@ impl Thread {
         let interval = 0.13_f64.min(0.4*width[0].min(width[1]));
         let n = ((span/interval).ceil() as usize).max(8);
         if n > 16384 { return None }
-        let samples = (0..=n).map(|i| {
-            let t = if i == n { b } else { a+(b-a)*(i as f64/n as f64) };
-            let (s,c) = (g.ratio*t).sin_cos();
-            (t,s,c)
-        }).collect();
+        let samples = Self::poses(g,a,b,n);
         let field = Self {frame,axial,radial,taper,pitch:l.pitch,phase,half,slope,opening,source:w.ratio,observer:*g,samples};
         // A trimmed subset or an extra turn cannot be substituted for
         // this one complete strip. Every tool corner must agree with
         // the reconstructed support equations in the unposed frame.
         if tool.vertices().iter().any(|v| field.value(frame.local(v.point()),0.).abs() > 32.*tol) { return None }
         Some(field)
+    }
+
+    fn poses(g: &Screw,a: f64,b: f64,n: usize) -> Vec<(f64,f64,f64)> {
+        (0..=n).map(|i| {
+            let t = if i == n { b } else { a+(b-a)*(i as f64/n as f64) };
+            let (s,c) = (g.ratio*t).sin_cos();
+            (t,s,c)
+        }).collect()
+    }
+
+    pub(in crate::swept) fn feature(&self) -> f64 {
+        self.radial[1]-self.radial[0]
+    }
+
+    /// Halve the time step for checks independent of the fit's brackets.
+    pub(in crate::swept) fn refined(&self) -> Self {
+        let mut finer = self.clone();
+        let n = 2*(self.samples.len()-1);
+        let a = self.samples[0].0;
+        let b = self.samples.last().unwrap().0;
+        finer.samples = Self::poses(&self.observer,a,b,n);
+        finer
     }
 
     /// Enclose the two outer circles swept by the observer. At one

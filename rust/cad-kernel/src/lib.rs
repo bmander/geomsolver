@@ -135,6 +135,13 @@ pub mod region {
 
 /// **Solids swept by a tool under a motion**: the general sweep (a node of the solid graph), the
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
+///
+/// Under two turns, a clipped thread or whole torus can use a section
+/// fit when the requested length tolerance allows it. The kernel checks
+/// sampled boundary residuals and membership before accepting the fit.
+/// Sharp details within the tolerance can round off. Tighter tolerances
+/// can bypass the fit entirely. [fitted](sweeps::fitted) and
+/// [fitted_cut](sweeps::fitted_cut) set section spacing explicitly.
 pub mod sweeps {
     #[doc(inline)] pub use crate::graph::{cut_from,sweep};
     #[doc(inline)] pub use crate::swept::fitted::{fitted,fitted_cut};

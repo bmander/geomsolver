@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The usual sweep and cut operations can now select checked section
+  fits for clipped conical threads and tori under two turns. They keep
+  the previous solver when the requested tolerance is too fine or the
+  fit fails its boundary or membership checks. Thick tumbling tori can
+  also take the checked core-circle offset directly at tight tolerances.
+
 ## [0.37.0] - 2026-12-12
 
 - **A solid swept is built from its contact sheets, and a caller may ask for a fit** (#1131, the

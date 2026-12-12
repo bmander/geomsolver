@@ -1308,6 +1308,9 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
     // rack's road, each point of it touching once in closed form (`generated`) — read off the
     // tool's B-rep before anything is built, every other tool and motion going on as before
     if let Some(built) = generated_built(tool,path,[a,b],bar,tol,blank)? { return Ok(built) }
+    if tool.faces().len() > 1 {
+        if let Some(b) = super::fitted::automatic::select(blank,tool,path,[a,b],bar,tol)? { return Ok(b) }
+    }
     // (a tool no convex solid of revolution, every face a plane and every edge a line, is the
     // general road's (#880 T1d): its contact read face by face and edge by edge at every instant;
     // a tool it cannot read either keeps K2's refusal)
@@ -1666,6 +1669,26 @@ pub fn ring_cut_from(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],ba
 fn ring_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let ring = super::rings::Ring::read(tool)?;
+    if tool.faces().len() == 1 {
+        if let Some(b) = super::fitted::automatic::select(blank,tool,path,[a,b],bar,tol)? { return Ok(b) }
+    }
+    // A thick tube has little clearance through its hole. Prefer its
+    // core circle's offset there, avoiding the arrangement of overlapping
+    // sheets. A singular spine or a failed boundary check keeps the
+    // original ring construction available.
+    let direct = blank.is_none() && tol.is_finite() && tol > 0. && super::fitted::automatic::turns(path) &&
+        super::tube::Tube::new(&ring,path,[a,b]).is_ok_and(|t| 2.*t.r >= t.radius-t.r) &&
+        ring.touched_once(path,[a,b]).is_ok_and(|e| e.is_empty());
+    if direct {
+        // A coarse allowance for sections is far too wide for deciding
+        // which side of a tube seam a point occupies.
+        let work = tol.min(1e-5*ring.thickness);
+        match tube_road(&ring,path,[a,b],work) {
+            Ok(b) if b.check(work).is_ok() => return Ok(b),
+            Err(e @ Unbuilt::Budget {..}) => return Err(e),
+            _ => crate::util::meter::go_on()?,
+        }
+    }
     // (the closed class's poses touching a meridian whole, read once for both roads)
     let touched = ring.touched_over(path,[a,b],K2_POSES)?;
     // **a ring touching a meridian whole, entered by depth** (#942, the depth trim): its sheets over
@@ -1698,7 +1721,7 @@ fn ring_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blan
     // refuses too, this road's refusal stands. Not past a budget (the build is stopped), and not cut
     // from a blank.
     match built {
-        Err(why) if blank.is_none() && !matches!(why,Unbuilt::Budget {..}) => match super::rings::Ring::read(tool) {
+        Err(why) if !direct && blank.is_none() && !matches!(why,Unbuilt::Budget {..}) => match super::rings::Ring::read(tool) {
             Ok(ring) => tube_road(&ring,path,[a,b],tol).map_err(|_| why),
             Err(_) => Err(why),
         },
