@@ -8,11 +8,14 @@
 //! Nothing here names the solver or Solvent, nor could: this crate depends on neither.  What
 //! elaborates a document to reach the kernel is the solver's, in `rust/gcs-core/tests`.
 
+mod burial;
+mod cuts;
 mod common;
 
 mod affine;
 mod apex_touches;
 mod arrangement;
+mod blend_sides;
 mod bored_block_grown;
 mod brep;
 mod brep_coincident;
@@ -21,6 +24,7 @@ mod brep_flush;
 mod brep_hull;
 mod brep_lobes;
 mod brep_offset;
+mod chained_curves;
 mod coil_through_rod;
 mod complex;
 mod contact_trace;
@@ -40,6 +44,7 @@ mod drafted_curves;
 mod drafted_rounds;
 mod ellipsoid;
 mod enclosures;
+mod exact_runs;
 mod far_from_origin;
 mod fillet_definition;
 mod fmath;
@@ -61,9 +66,11 @@ mod roots;
 mod rounds_together;
 mod saddle_level;
 mod screwed_copies;
+mod series;
 mod seam_returns;
 mod sheet_rounds;
 mod sheets_on_surfaces;
+mod signed_near;
 mod smoke;
 mod solid_graph;
 mod space;
@@ -81,12 +88,15 @@ mod step_shared_nets;
 mod step_sound;
 mod surface_contact;
 mod swept_apex;
+mod swept_candidates;
 mod swept_charts;
 mod swept_closed;
 mod swept_contacts;
 mod swept_depth;
 mod swept_dispatch;
 mod swept_door;
+mod swept_fitted;
+mod swept_folds;
 mod swept_general;
 mod swept_generated;
 mod swept_helical_rack;

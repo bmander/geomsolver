@@ -358,15 +358,39 @@ impl Blend {
         // before the warm start: on a sheet that comes back near itself, a warm foot settles on the
         // wrong stretch within the warm start's reach (on the leaning torus's sheet, 1.5e-2 off a
         // point of its own rim)
-        if let Some(uv) = self.carried_uv(p) { return uv }
+        // a line's patch turned no more than half a turn comes back near itself nowhere, so a foot
+        // the last one's Newton settles on near `p` is its foot: read first, before the invariants'
+        // search (a meeting's fit asks of points a difference's step apart, each searched afresh
+        // at a second a meeting on a tapered thread's flank)
+        if self.held_apart() {
+            if let Some(uv) = last().map(|f| self.newton(p,f)).filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach()) {
+                crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv);
+                return uv
+            }
+        }
+        if let Some(uv) = self.carried_uv(p) {
+            if warmed && self.held_apart() { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
+            return uv
+        }
         let warm = last().map(|f| self.newton(p,f))
             .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
         let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
         if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
         uv
     }
+    /// **Whether the patch is a line's carried so it comes back near itself nowhere**: its section
+    /// one line, slid, or screwed through no more than half a turn — a tapered thread's flank, cut
+    /// every half turn — so a foot near a point is the point's foot wherever Newton starts beside it.
+    fn held_apart(&self) -> bool {
+        matches!(self.a,Curve::Line {..}) && self.a == self.b && self.ta == self.tb
+            && match self.carry { Carry::Line {..} => true,Carry::Screw {angle,..} => angle.abs() <= std::f64::consts::PI }
+            // (a line square to a screw's axis is read level with `p` in closed form, `from_level`)
+            && self.screwed_line().filter(ScrewedLine::level).is_none()
+    }
     /// **`inverse` for a fitted section carried by its own carry, off the motion's invariants** (#880
-    /// Q1b: a piece of a tool's contact carried over a roll, `contacts::carried`): `S(u, v) = carry_v(a(u))`,
+    /// Q1b: a piece of a tool's contact carried over a roll, `contacts::carried`; and a line's, a
+    /// tapered thread's flank, slid along itself as it is screwed, which a cold search read at a
+    /// second a meeting): `S(u, v) = carry_v(a(u))`,
     /// and the carry leaves unchanged a point's shadow on the plane square to a slide, its radius and
     /// height about a turn's axis, and its radius and its height along the helix (`z − c φ`, `c` the
     /// rise a radian, modulo a turn's rise) about a screw's. So the point's `u` is where the section
@@ -374,8 +398,8 @@ impl Blend {
     /// closed on by golden section, and its `v` the height it is carried to (a turn's, the angle),
     /// then polished by Newton. A grid spaced along the section seeds a long section's foot on the
     /// wrong stretch of it (a torus's contact under a screw, one closed curve through both its seams,
-    /// read sixteen points round). `None` for any other patch: a section of another kind, or a blend
-    /// between two curves.
+    /// read sixteen points round). `None` for any other patch: a section of another kind, a line
+    /// square to a screw's axis (`from_level`'s), or a blend between two curves.
     fn carried_uv(&self,p: V) -> Option<Uv> {
         let feet = self.carried_feet(p)?;
         feet.into_iter().map(|(_,_,uv)| (crate::util::space::distance(self.d1(uv).0,p),uv)).min_by(|x,y| x.0.total_cmp(&y.0)).map(|x| x.1)
@@ -388,12 +412,103 @@ impl Blend {
     pub fn carried_gap(&self,p: V) -> Option<(f64,f64)> {
         self.carried_feet(p)?.into_iter().map(|(g,v,_)| (g,v)).min_by(|x,y| x.0.total_cmp(&y.0))
     }
+    /// **The signed distance from `p` to the patch carried on, and its gradient** (`SurfaceDefinition::
+    /// side`): for a section carried by its own carry (`carried_feet`'s), the surface the carry
+    /// sweeps it into without end — a slide's extrusion, a turn's revolution, a screw's helicoid —
+    /// read in the carry's invariants. The section's point nearest `p` there (its shadow on the plane
+    /// square to a slide; its radius and height about a turn's axis; its radius and its height along
+    /// the helix, `z − c φ`, modulo the screw's rise a turn) is carried to stand level with `p` — to
+    /// `p`'s own height along a slide, to `p`'s own angle about a turn's or a screw's axis, the turn
+    /// nearest `p`'s height — and the distance is `p`'s from the tangent plane there, along its normal
+    /// `S_u × S_v`: `p`'s distance to the surface to first order, smooth wherever the nearest point
+    /// in the invariants moves smoothly. A patch's own distance, read at its nearest point, jumps
+    /// where that point passes from one edge of the patch to another (a tapered thread's flank cut
+    /// every half turn, its wall posed against it at a roll's end: a seam the meeting's march laid a
+    /// branch along, four thousand points that never settled). The section is held to its span.
+    /// `None` for any patch `carried_feet` does not read, and for `p` on a turn's axis.
+    pub fn side(&self,p: V) -> Option<(f64,V)> {
+        if !matches!((&self.a,&self.b),(Curve::BSpline(_),Curve::BSpline(_)) | (Curve::Line {..},Curve::Line {..})) { return None }
+        if self.ta != self.tb || self.a != self.b { return None }
+        let (frame,lead,pitch) = match self.carry {
+            Carry::Line {delta} => { if !(norm(delta) > 0.) { return None } (Frame::about([0.;3],delta),None,None) }
+            Carry::Screw {angle,..} if angle == 0. => return None,
+            Carry::Screw {center,axis,advance,..} if advance == 0. => (Frame::about(center,axis),None,None),
+            Carry::Screw {center,axis,angle,advance} => {
+                let lead = advance/angle;
+                (Frame::about(center,axis),Some(lead),Some((std::f64::consts::TAU*lead).abs()))
+            }
+        };
+        let slide = matches!(self.carry,Carry::Line {..});
+        // a point's invariants, its height and its angle about the axis
+        let read = |x: V| -> ([f64;2],f64,f64) {
+            let l = frame.local(x);
+            let angle = if slide { 0. } else { l[1].datan2(l[0]) };
+            let held = if slide { [l[0],l[1]] } else { [l[0].dhypot(l[1]),lead.map_or(l[2],|c| l[2]-c*angle)] };
+            (held,l[2],angle)
+        };
+        let (held,height,angle) = read(p);
+        if !slide && !(held[0] > 0.) { return None }
+        let gap = |x: V| -> f64 {
+            let (h,..) = read(x);
+            let mut d = h[1]-held[1];
+            if let Some(pitch) = pitch { d = (d+0.5*pitch).rem_euclid(pitch)-0.5*pitch }
+            (h[0]-held[0]).dhypot(d)
+        };
+        // each of the section's samples nearer than those beside it, closed on either side of it,
+        // and the nearest so closed: a section may pass near itself in the invariants (a contact
+        // curve screwed, two of its stretches 2e-4 apart there), and its nearest sample be beside
+        // the stretch the point is not on — refined alone, a point of the patch read 1.5e-4 off
+        let samples = carried_samples(self,&self.a,self.ta);
+        let n = samples.len();
+        let gaps: Vec<f64> = samples.iter().map(|x| gap(x.1)).collect();
+        let mut least: Vec<usize> = (0..n).filter(|&k| (k == 0 || gaps[k] <= gaps[k-1]) && (k == n-1 || gaps[k] <= gaps[k+1])).collect();
+        least.sort_by(|&x,&y| gaps[x].total_cmp(&gaps[y]));
+        least.truncate(4);
+        let span = self.ta[1]-self.ta[0];
+        let closed = |k: usize| -> (f64,f64) {
+            let (mut lo,mut hi) = (samples[k.saturating_sub(1)].0,samples[(k+1).min(n-1)].0);
+            // (a line runs on past its span's ends, and so does the surface its carry makes: the
+            // foot of a point beyond either is read there, not held at the end — held, the side's
+            // value stayed small but its normal was the end's, and a rate read through it along a
+            // wall's rim past a thread's flank was 3e-4 for nought, which its pose meeting divided
+            // by the roll squared)
+            if matches!(self.a,Curve::Line {..}) {
+                if k == 0 { lo = samples[0].0-span }
+                if k == n-1 { hi = samples[n-1].0+span }
+            }
+            let at = crate::util::roots::brent(&|t| gap(self.a.point(t)),lo.min(hi),lo.max(hi),1e-10*span.abs(),80,|_,_| false).at;
+            (at,gap(self.a.point(at)))
+        };
+        let (t,_) = least.into_iter().map(closed).min_by(|x,y| x.1.total_cmp(&y.1))?;
+        let (_,h,a) = read(self.a.point(t));
+        // carried level with `p`
+        let v = match self.carry {
+            Carry::Line {delta} => (height-h)/norm(delta),
+            Carry::Screw {angle: turn,advance,..} => {
+                let tau = std::f64::consts::TAU;
+                let base = (angle-a)/turn;
+                let per = tau/turn.abs();
+                // (the turn nearest `p`'s height along a screw; the one nearest the patch's run about
+                // a turn)
+                let m = if advance != 0. { ((height-h)/advance-base)/per } else { (0.5-base)/per };
+                base+m.round()*per
+            }
+        };
+        let (x,su,sv) = self.d1([(t-self.ta[0])/span,v]);
+        let normal = crate::util::space::normalised(cross(su,sv))?;
+        Some((dot(sub(p,x),normal),normal))
+    }
     /// `carried_uv`'s feet of `p`: each seed's gap in the invariants, its `v` unclamped, and its
     /// parameters polished by Newton.
     fn carried_feet(&self,p: V) -> Option<Vec<(f64,f64,Uv)>> {
-        let (Curve::BSpline(spline),Curve::BSpline(image)) = (&self.a,&self.b) else { return None };
+        // (a fitted section, or a line's: a tapered thread's flank, a line slid along itself as it
+        // is screwed; a section of any other kind is read by the roads before this one)
+        if !matches!((&self.a,&self.b),(Curve::BSpline(_),Curve::BSpline(_)) | (Curve::Line {..},Curve::Line {..})) { return None }
+        // (a line square to the screw's axis is read level with `p` in closed form, `from_level`)
+        if matches!(self.a,Curve::Line {..}) && self.screwed_line().filter(ScrewedLine::level).is_some() { return None }
         if self.ta != self.tb { return None }
-        if !Arc::ptr_eq(spline,image) {
+        let shared = match (&self.a,&self.b) { (Curve::BSpline(x),Curve::BSpline(y)) => Arc::ptr_eq(x,y),(x,y) => x == y };
+        if !shared {
             let near = tolerance(self.size());
             let same = |t: f64| crate::util::space::distance(self.a.point(t),self.b.point(t)) <= near;
             if ![self.ta[0],0.5*(self.ta[0]+self.ta[1]),self.ta[1]].into_iter().all(same) { return None }
@@ -429,7 +544,7 @@ impl Blend {
         // local least of the samples' gap a seed, the four least closed on (`roots::brent`), each
         // polished by Newton, and the nearest in space kept (a long section can come back near
         // itself in the invariants, its other stretch carried to another height)
-        let samples = carried_samples(self,spline,self.ta);
+        let samples = carried_samples(self,&self.a,self.ta);
         let gaps: Vec<f64> = samples.iter().map(|&(_,x)| gap(x)).collect();
         let n = gaps.len();
         let mut seeds: Vec<usize> = (0..n).filter(|&i| (i == 0 || gaps[i] <= gaps[i-1]) && (i+1 == n || gaps[i] <= gaps[i+1])).collect();
@@ -846,9 +961,8 @@ impl SheetCut {
 /// **A fitted section's points, eight a span over `ta`, read once** (`Blend::carried_uv`): kept in
 /// the patch whose section `spline` is, over its `ta` (`BlendKept`). A section's samples are a
 /// function of the section: kept or read again, the same.
-fn carried_samples<'b>(blend: &'b Blend,spline: &Arc<super::nurbs::BSpline>,ta: [f64;2]) -> &'b [(f64,V)] {
+fn carried_samples<'b>(blend: &'b Blend,curve: &Curve,ta: [f64;2]) -> &'b [(f64,V)] {
     blend.kept.samples.get(|| {
-        let curve = Curve::BSpline(spline.clone());
         let mut ts = vec![ta[0]];
         for b in curve.breaks(ta).into_iter().chain(std::iter::once(ta[1])) {
             let a = *ts.last().unwrap();
@@ -950,7 +1064,38 @@ impl CurveDefinition for SheetCut {
     }
 }
 
+impl Blend {
+    /// **`carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))` read in series** (`jets`), of any
+    /// coefficient: the edges' own, the carry's turn by Rodrigues' formula.
+    fn series<C: crate::jets::Coef>(&self,u: crate::jets::S<C>,v: crate::jets::S<C>) -> Option<crate::jets::S3<C>> {
+        use crate::jets::{curve,S,S3};
+        use crate::util::interval::Num;
+        let at = |t: [f64;2]| S::of(t[0])+u*(S::of(t[1])-S::of(t[0]));
+        let (a,b) = (curve(&self.a,at(self.ta))?,curve(&self.b,at(self.tb))?);
+        // (`a + v (b − a)`: in intervals it widens by the edges' difference, not their size)
+        let p: S3<C> = std::array::from_fn(|k| a[k]+v*(b[k]-a[k]));
+        Some(match self.carry {
+            Carry::Line {delta} => std::array::from_fn(|k| p[k]+v.scaled(delta[k])),
+            Carry::Screw {center,axis,angle,advance} => {
+                let w: S3<C> = std::array::from_fn(|k| p[k]-S::of(center[k]));
+                let along = w[0].scaled(axis[0])+w[1].scaled(axis[1])+w[2].scaled(axis[2]);
+                let kw = crate::util::taylor::cross(crate::util::taylor::constant3(axis),w);
+                let (s,c) = v.scaled(angle).sin_cos();
+                std::array::from_fn(|k| {
+                    let on = along.scaled(axis[k]);
+                    S::of(center[k])+on+c*(w[k]-on)+s*kw[k]+v.scaled(advance).scaled(axis[k])
+                })
+            }
+        })
+    }
+}
+
 impl SurfaceDefinition for Blend {
+    /// `carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))` read in series (`Blend::series`).
+    fn jet(&self,u: crate::jets::M,v: crate::jets::M) -> Option<crate::jets::M3> { self.series(u,v) }
+    fn jet_at(&self,u: crate::jets::S<f64>,v: crate::jets::S<f64>) -> Option<crate::jets::S3<f64>> {
+        self.series(u,v)
+    }
     fn kind(&self) -> &'static str { "blend" }
     fn d1(&self,uv: Uv) -> (V,V,V) { Blend::d1(self,uv) }
     fn enclose(&self,over: [[f64;2];2]) -> Patch<2> { Enclosed::enclose(self,over) }
@@ -981,6 +1126,7 @@ impl SurfaceDefinition for Blend {
     fn newton(&self,p: V,hint: Uv) -> Uv { Blend::newton(self,p,hint) }
     fn inverse(&self,p: V) -> Uv { Blend::inverse(self,p) }
     fn inverse_cold(&self,p: V) -> Uv { Blend::inverse_cold(self,p) }
+    fn side(&self,p: V) -> Option<(f64,V)> { Blend::side(self,p) }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Blend::moved(self,m)) }
     fn reflected(&self,_f: &Frame,_m: &Rigid) -> Result<(Surface,bool),crate::KernelError> { Err(crate::KernelError::failed(NOT_REFLECTED)) }
     fn mapped(&self,a: &Affine) -> Option<DefinedSurface> { Blend::mapped(self,a).map(DefinedSurface::new) }

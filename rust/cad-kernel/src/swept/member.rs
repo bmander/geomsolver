@@ -16,10 +16,15 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use crate::mesh::mesh;
 use crate::topo::Brep;
-use crate::trajectory::Trajectory;
+use crate::trajectory::{Motion,Pose,Trajectory};
+use std::sync::OnceLock;
 use crate::util::bvh::{Bounds,Bvh};
 use crate::util::interval::Interval;
 use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,sub};
+
+mod band;
+mod runs;
+pub(super) use runs::Depth;
 
 type V = [f64;3];
 
@@ -56,7 +61,9 @@ impl Drop for Charged { fn drop(&mut self) { self.settle(); } }
 /// A tool read for membership: its boundary meshed, scaled to the trajectory's units, a box
 /// about each triangle, and how far the mesh may stand off the exact boundary (its measured sag,
 /// and rounding's).
-pub struct Solid { pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
+pub struct Solid {
+    band: Option<band::Band>,
+    pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
     /// how far the mesh itself may stand off the boundary (`sag` is rounding's alone where the tool
     /// is read exactly, `exact`): what a line read on the mesh is held to (`line`)
     pub mesh_sag: f64,
@@ -69,6 +76,12 @@ pub struct Solid { pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
     /// its signed distance (a ball, a torus, a drum, a wheel turned from a triangle): the surfaces,
     /// each with the sign its face reads outward, and the scale they are read at
     exact: Option<(Vec<(crate::geom::Surface,f64)>,f64)>,
+    /// any other tool located exactly, its scale and its tolerance: where the mesh stands within
+    /// twice its sag of a point, the point's distance read off the B-rep instead (`near_exact`)
+    located: Option<(crate::query::Located<'static>,f64,f64)>,
+    /// the tool located exactly whatever its kind, and its scale: where a burial is read
+    /// (`Solid::nearest`)
+    held: (crate::query::Located<'static>,f64),
     /// the mesh's box: what a slide of it can reach between two poses lies in the box of its
     /// corners at both (`Swept::clear_of`)
     bounds: (V,V) }
@@ -110,10 +123,15 @@ impl Solid {
             m.sag.max(measured)/scale+1e-12*(1.+size)
         };
         let sag = if exact.is_some() { 1e-12*(1.+size) } else { mesh_sag };
+        let tol = crate::geom::tolerance(b.size());
+        let located = if exact.is_some() { None } else {
+            Some((crate::query::Located::owned(b.clone(),tol),scale,tol/scale))
+        };
+        let held = (crate::query::Located::owned(b.clone(),tol),scale);
         let (vertex_normals,edge_normals) = pseudo_normals(&pts,&m.tris);
         let bounds = pts.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(l,h),p|
             (std::array::from_fn(|k| l[k].min(p[k])),std::array::from_fn(|k| h[k].max(p[k]))));
-        Ok(Solid {pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,bounds})
+        Ok(Solid {band:band::Band::of(b),pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
     }
 
     /// The signed distance at `p` read exactly (`exactly`): the greatest of the faces' signed distances.
@@ -121,6 +139,40 @@ impl Solid {
         let (faces,scale) = self.exact.as_ref()?;
         let q = p.map(|x| x*scale);
         Some(greatest(faces,q)/scale)
+    }
+
+    /// **The signed distance at `p` and how far it may stand off the boundary's own, read exactly
+    /// where the mesh cannot**: the mesh's (`signed_near`) and its sag; but where that stands within
+    /// twice the sag of the boundary and the tool is located (`located`), the B-rep's own
+    /// (`Located::signed_near`), held to its tolerance — a point a hair off a sheet that another
+    /// stands beside nearer than the mesh's sag (the tapered thread's flank and the wall of its
+    /// group 4e-3 off it) read by the sweep's own boundary, not its mesh's.
+    pub(crate) fn near_exact(&self,p: V) -> (f64,bool,f64) {
+        let (d,inside) = self.signed_near(p);
+        if d > 2.*self.sag { return (d,inside,self.sag) }
+        let Some((located,scale,tol)) = &self.located else { return (d,inside,self.sag) };
+        let q = p.map(|x| x*scale);
+        match located.signed_near(q,(d+2.*self.sag)*scale) {
+            Some(e) => ((e/scale).abs(),e < 0.,4.*tol),
+            None if d <= *tol => (0.,false,4.*tol),
+            None => (d,inside,self.sag),
+        }
+    }
+
+    /// **The tool's exact signed distance at `p` (its units `1/scale`) within `reach`, and where on
+    /// its boundary it is read** (`Located::nearest_feature`): the distance in `p`'s units, the
+    /// feature and its point in the B-rep's own.
+    pub fn nearest(&self,p: V,reach: f64) -> Option<crate::query::Nearest> {
+        let (held,scale) = &self.held;
+        let n = held.nearest_feature(p.map(|x| x*scale),reach*scale)?;
+        Some(crate::query::Nearest {signed:n.signed/scale,..n})
+    }
+
+    /// **How far `p` stands from the boundary, where within `reach`**: `nearest`'s distance,
+    /// unsigned, so read on an edge too, where `nearest` reads no side.
+    pub(crate) fn near(&self,p: V,reach: f64) -> Option<f64> {
+        let (held,scale) = &self.held;
+        held.nearest_unsigned(p.map(|x| x*scale),reach*scale).map(|(d,_)| d/scale)
     }
 
     /// How many triangles the boundary is meshed in.
@@ -293,7 +345,41 @@ fn exactly(b: &Brep,boundary: &[V]) -> Option<Vec<(crate::geom::Surface,f64)>> {
 
 /// The greatest of the faces' signed distances at `p`, each turned to read outward (`exactly`).
 fn greatest(faces: &[(crate::geom::Surface,f64)],p: V) -> f64 {
-    faces.iter().map(|(s,sign)| sign*s.implicit(p)).fold(f64::NEG_INFINITY,f64::max)
+    use crate::geom::Surface;
+    // The same expressions as Surface::implicit. A plane needs
+    // only its height, with no radial coordinate or section foot.
+    faces.iter().map(|(s,sign)| sign*match s {
+        Surface::Plane(f) => dot(sub(p,f.o),f.z),
+        Surface::Cylinder(f,r) => {
+            let q = sub(p,f.o);
+            dot(q,f.x).dhypot(dot(q,f.y))-r
+        }
+        Surface::Sphere(f,r) => {
+            let [x,y,z] = f.local(p);
+            x.dhypot(y).dhypot(z)-r
+        }
+        Surface::Torus(f,r,h) => {
+            let [x,y,z] = f.local(p);
+            (x.dhypot(y)-r).dhypot(z)-h
+        }
+        _ => s.implicit(p),
+    }).fold(f64::NEG_INFINITY,f64::max)
+}
+
+/// One convex constraint suffices to exclude the entire interval.
+/// Its supporting plane at q bounds the signed field from below.
+/// A reversed plane remains affine. Other reversed constraints and
+/// torus faces have no such global support.
+fn separates(faces: &[(crate::geom::Surface,f64)],k: f64,q: V,v: V,h: f64,margin: f64) -> bool {
+    use crate::geom::Surface;
+    faces.iter().any(|(f,sign)| {
+        if !matches!(f,Surface::Plane(_)) && (*sign < 0. || matches!(f,Surface::Torus(..))) { return false }
+        if let Surface::Cone(_,_,angle) = f {
+            if angle.abs() > std::f64::consts::FRAC_PI_2 { return false }
+        }
+        let d = sign*f.implicit(q)/k;
+        d > margin && d-dot(f.gradient(q),v).abs()*h > margin
+    })
 }
 
 /// Why a point's membership is not settled: it stands within the mesh's sag of the swept boundary
@@ -317,11 +403,26 @@ impl Ord for Stretch {
 /// A tool carried along a trajectory over a roll: what membership is read of. `sampled` asks for a
 /// path that encloses nothing to be read at its sampled speed (`Swept::speed`) — no proof, and
 /// asked for by name only (`swept::touched`'s entry, #942); otherwise such a path is `Unbounded`.
-pub struct Swept<'a> { pub tool: &'a Solid,pub path: &'a Trajectory,pub roll: [f64;2],sampled: bool }
+pub struct Swept<'a> {
+    pub tool: &'a Solid,pub path: &'a Trajectory,pub roll: [f64;2],
+    sampled: bool,
+    speeds: OnceLock<Speeds>,
+}
+
+// A sampled spline path needs the same poses and rates at every
+// query. Store both since Path may implement pose independently.
+// The caller can replace the public path/roll on a Swept.
+struct Speeds {
+    path: std::sync::Arc<dyn crate::trajectory::Path>,roll: [f64;2],
+    rows: Result<Vec<(Motion,Pose)>,Unsettled>,
+}
 
 impl<'a> Swept<'a> {
     /// The tool carried along `path` over `roll`: a path that encloses nothing read as `Unbounded`.
-    pub fn new(tool: &'a Solid,path: &'a Trajectory,roll: [f64;2]) -> Swept<'a> { Swept {tool,path,roll,sampled:false} }
+    pub fn new(tool: &'a Solid,path: &'a Trajectory,roll: [f64;2]) -> Swept<'a> { Swept {tool,path,roll,sampled:false,speeds:OnceLock::new()} }
+    fn part(&self,path: &'a Trajectory,roll: [f64;2]) -> Self {
+        Self {sampled:self.sampled,..Self::new(self.tool,path,roll)}
+    }
     /// The same read at its sampled speed where its path encloses nothing (`sampled`).
     pub fn sampled(self) -> Swept<'a> { Swept {sampled:true,..self} }
 }
@@ -357,28 +458,55 @@ impl Swept<'_> {
         let (true,Trajectory::General(p)) = (self.sampled,self.path) else { return Err(Unsettled::Unbounded) };
         if p.stretch(domain.bounds()[0],domain.bounds()[1]).is_some() { return Err(Unsettled::Unbounded) }
         let [a,b] = domain.bounds();
-        let mut most = 0f64;
-        for k in 0..=SAMPLED {
+        let prepare = || Speeds {path:p.clone(),roll:[a,b],rows:(0..=SAMPLED).map(|k| {
             let t = a+(b-a)*k as f64/SAMPLED as f64;
             let m = p.at(t).map_err(|e| Unsettled::Unread(e.msg))?;
-            let q = p.pose(t).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(x);
-            most = most.max(norm(m.velocity(q)));
-        }
+            let inv = p.pose(t).map_err(|e| Unsettled::Unread(e.msg))?.inverse();
+            Ok((m,inv))
+        }).collect()};
+        let cached = self.speeds.get_or_init(prepare);
+        let fresh;
+        let table = if std::sync::Arc::ptr_eq(&cached.path,p) && cached.roll == [a,b] { cached }
+            else { fresh = prepare(); &fresh };
+        let rows = table.rows.as_ref().map_err(Clone::clone)?;
+        let mut most = 0f64;
+        for (m,inv) in rows { most = most.max(norm(m.velocity(inv.point(x)))) }
         if most.is_finite() { Ok(most) } else { Err(Unsettled::Unbounded) }
+    }
+
+    fn rates(&self,x: V,domain: Interval) -> Result<(f64,Option<f64>),Unsettled> {
+        match self.path.inverse_point_rates(x,domain) {
+            Ok([v,a]) if a.is_finite() => Ok((v,Some(a))),
+            _ => Ok((self.speed(x,domain)?,None)),
+        }
     }
 
     /// **Whether `x` is in the swept solid**, or why that is not settled (`Unsettled`). A path of
     /// pieces (K1) is read piece by piece over the stretch of the roll each holds, the sweep of a
     /// path its pieces' sweeps united: a member of any is one, and it is settled out only where every
     /// piece settles it so.
+    ///
+    /// **Read by the mesh first, and exactly only where that does not settle** (`near_exact`): the
+    /// mesh's reading settles only where it stands clear of the boundary by its sag, where the exact
+    /// one agrees with it, so the B-rep is read only where it can say more — every stretch near the
+    /// tool read exactly cost the tapered thread's whole turn 1 850 core-seconds of membership, 8
+    /// read by its mesh alone.
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
+        match self.member_read(x,false) {
+            Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true),
+            read => read,
+        }
+    }
+
+    /// `member`, the tool read by its mesh alone or, `exact`, exactly within its sag (`near_exact`).
+    fn member_read(&self,x: V,exact: bool) -> Result<bool,Unsettled> {
         if let Trajectory::Pieces(pieces) = self.path {
             let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
             let mut unsettled = None;
             for piece in pieces.pieces() {
                 let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
                 if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,0.) { continue }
-                match (Swept {sampled:self.sampled,tool:self.tool,path:&piece.path,roll:[lo,hi]}).member(x) {
+                match self.part(&piece.path,[lo,hi]).member(x) {
                     Ok(true) => return Ok(true),
                     Ok(false) => {}
                     Err(e) => { unsettled.get_or_insert(e); }
@@ -388,11 +516,7 @@ impl Swept<'_> {
         }
         let [a,b] = self.roll;
         let domain = Interval::new(a.min(b),a.max(b)).map_err(|_| Unsettled::Unbounded)?;
-        let speed = self.speed(x,domain)?;
-        // (and how fast the point carried back changes its speed, where the motion bounds that: a
-        // stretch's reach is then also its speed read at the stretch's middle and that, `reach`)
-        let accel = self.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
-        let sag = self.tool.sag;
+        let (speed,accel) = self.rates(x,domain)?;
         let finest = FINEST*(b-a).abs().max(1e-300);
         // **best first** (#810): each stretch keyed by the least signed distance its parent's
         // reading allows over it, `d − L h`, the deepest first, ties in the order pushed — so a pose
@@ -417,7 +541,12 @@ impl Swept<'_> {
             // winding number over every triangle at every stretch was nine tenths of a worm wheel's
             // hobbing (19 382 triangles, 28 s of 31)
             let back = pose.inverse().point(x);
-            let (mut d,inside) = self.tool.signed_near(back);
+            // (read exactly where the mesh stands within twice its sag, `near_exact`: its sag then
+            // the tolerance's)
+            let (mut d,inside,sag) = if exact { self.tool.near_exact(back) } else {
+                let (d,inside) = self.tool.signed_near(back);
+                (d,inside,self.tool.sag)
+            };
             // (the mesh's own signed distance, its side read at any depth: the distance from it
             // within the sag is signed only for the bound below)
             let signed = if inside { -d } else { d };
@@ -435,7 +564,18 @@ impl Swept<'_> {
             if d-sag <= reach {
                 if let Some(acc) = accel {
                     let v = self.path.at(m).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(x);
-                    reach = reach.min(norm(v)*h+0.5*acc*h*h);
+                    let sagitta = 0.5*acc*h*h;
+                    reach = reach.min(norm(v)*h+sagitta);
+                    // At a grazing contact the point can move far
+                    // along a face but hardly at all into it. Its
+                    // displacement from the tangent motion is bounded
+                    // by the acceleration remainder in every direction.
+                    if d-sag <= reach && d > sag+sagitta {
+                        if let Some((faces,k)) = &self.tool.exact {
+                            let q = back.map(|x| x*k);
+                            if separates(faces,*k,q,v,h,sag+sagitta) { continue }
+                        }
+                    }
                 }
             }
             if d-sag > reach { continue }
@@ -469,7 +609,7 @@ impl Swept<'_> {
             for piece in pieces.pieces() {
                 let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
                 if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,r) { continue }
-                match (Swept {sampled:self.sampled,tool:self.tool,path:&piece.path,roll:[lo,hi]}).beyond(x,r)? {
+                match self.part(&piece.path,[lo,hi]).beyond(x,r)? {
                     Some(true) => return Ok(Some(true)),
                     Some(false) => {}
                     None => out = None,
@@ -509,8 +649,28 @@ impl Swept<'_> {
         }
         Ok(if near { None } else { Some(false) })
     }
+
+    /// The deepest witness where the inverse trajectory enters the
+    /// tool by more than `eps`. Clear stretches need only exclude that
+    /// threshold. Once inside, refine to the same depth as `deepest`.
+    pub fn buried(&self,x: V,eps: f64) -> Result<Option<Burial>,Unsettled> {
+        let found = Depth::default().search(self,x,32,runs::Goal::Buried(eps),None)?;
+        Ok(found.filter(|b| b.depth < -eps))
+    }
+
+    /// Least signed distance and its witness. The roll is subdivided by
+    /// bounds. The former sample count is a capacity hint only. A point
+    /// proved clear may return None.
+    pub fn deepest(&self,x: V,samples: usize) -> Result<Option<Burial>,Unsettled> {
+        Depth::default().search(self,x,samples,runs::Goal::Least,None)
+    }
 }
 
+/// **What holds a point deepest inside the tool over the roll** (`Swept::buried`): the instant,
+/// the tool's signed distance there (negative, in the trajectory's units) and where on the tool's
+/// boundary that is read (`query::Nearest`, the feature and its point in the tool's own frame).
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Burial { pub at: f64,pub depth: f64,pub nearest: crate::query::Nearest }
 
 /// **A mesh's pseudo-normals** (Bærentzen & Aanæs 2005): each vertex's, its triangles' unit normals
 /// weighted by their angles there, and each triangle's edges' (`ab`, `bc`, `ca`, as

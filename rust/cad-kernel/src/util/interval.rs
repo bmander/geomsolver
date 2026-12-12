@@ -212,6 +212,8 @@ pub trait Num: Copy+Add<Output=Self>+Sub<Output=Self>+Mul<Output=Self>+Div<Outpu
     /// The number an interval stands for: the interval itself, or a float its middle (what a reading
     /// worked in intervals hands back to a float one).
     fn from_iv(x: Iv) -> Self;
+    /// Whether it is nought exactly, where that is known: a product by it then none to work out.
+    fn nought(&self) -> bool { false }
 }
 
 impl Num for f64 {
@@ -221,6 +223,7 @@ impl Num for f64 {
     fn real(self) -> Option<f64> { Some(self) }
     fn iv(self) -> Iv { Iv::point(self) }
     fn from_iv(x: Iv) -> f64 { x.mid() }
+    fn nought(&self) -> bool { *self == 0. }
 }
 
 /// An outward-rounded interval, or none where an operation left its domain (a division by an

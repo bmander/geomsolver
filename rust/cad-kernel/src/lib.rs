@@ -66,6 +66,7 @@
 #[doc(hidden)] pub mod trajectory;
 #[doc(hidden)] pub mod contact;
 #[doc(hidden)] pub mod cubic;
+#[doc(hidden)] pub mod jets;
 #[doc(hidden)] pub mod swept;
 #[doc(hidden)] pub mod canal;
 #[doc(hidden)] pub mod offset;
@@ -74,6 +75,7 @@
 #[doc(hidden)] pub mod turned;
 #[doc(hidden)] pub mod slid;
 #[doc(hidden)] pub mod trochoid;
+#[doc(hidden)] pub mod chained;
 pub(crate) mod parallel;
 pub(crate) mod traced;
 #[doc(hidden)] pub mod zero_set;
@@ -135,6 +137,7 @@ pub mod region {
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 pub mod sweeps {
     #[doc(inline)] pub use crate::graph::{cut_from,sweep};
+    #[doc(inline)] pub use crate::swept::fitted::{fitted,fitted_cut};
     #[doc(inline)] pub use crate::swept::closed::{closed,ring,ring_cut_from,slid};
     #[doc(inline)] pub use crate::canal::{ball,tube,Tube,Why};
 }

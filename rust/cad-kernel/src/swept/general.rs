@@ -63,7 +63,7 @@
 //! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
 //! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
 //! its edges at an instant) are refused by name (`Unbuilt::Curved`).
-use crate::family::{Rail,Rim,Run,Sheet,Stations,NODES};
+use crate::family::{Rail,Rim,Run,Sheet};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,Pcurve,VertexId};
@@ -97,7 +97,7 @@ fn parameters_of(located: &Located) -> [[f64;2];2] {
 /// seeds, or every seed is refused.
 /// The least sine of the angle an edge's fan and the wall of a face of it meet at where a crossing
 /// beside the path they touch along is seeded (`beside_rails`).
-const SHALLOWEST: f64 = 1e-2;
+pub(super) const SHALLOWEST: f64 = 1e-2;
 
 pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
     let (la,ha) = a.bounds();
@@ -105,16 +105,32 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
     let (lo,hi): (V,V) = (std::array::from_fn(|k| la[k].max(lb[k])-tol),std::array::from_fn(|k| ha[k].min(hb[k])+tol));
     if (0..3).any(|k| lo[k] > hi[k]) { return Vec::new() }
     let off_rails = |p: V| rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > 2.*tol);
+    let clock = crate::util::clock::Instant::now();
     let mut seeds: Vec<V> = Vec::new();
-    for (from,onto) in [(a,sb),(b,sa)] {
+    // (each edge met with the other sheet's surface only where it passes through that sheet's box:
+    // a crossing of the sheet is in its box — the tapered thread's whole turn, a wall's rims and
+    // rails met with its fans' whole surfaces, 700 core-seconds seeding nothing)
+    for (from,onto,(ol,oh)) in [(a,sb,(lb,hb)),(b,sa,(la,ha))] {
         for e in from.edges() {
             let EdgeCurve::Curve(c) = &e.curve else { continue };
-            if let crate::query::Meets::At(roots) = crate::query::curve_surface(c,e.t,onto,tol) {
-                seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| off_rails(p)
-                    && crate::util::space::norm(cross(unit(sa,p),unit(sb,p))) > shallowest));
+            // (an edge lying along a rail — a wall's own rail on the fan it touches — seeds nothing
+            // the rail does not hold, and met with a surface it lies on its every point is a root)
+            if (0..=8).all(|k| !off_rails(c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.))) { continue }
+            let (el,eh) = c.bounds(e.t);
+            if (0..3).any(|k| el[k] > oh[k]+tol || eh[k] < ol[k]-tol) { continue }
+            if let crate::query::Meets::At(roots) = crate::query::curve_surface_within(c,e.t,onto,Tol::new(tol),(ol,oh),tol) {
+                // (a seed within its meeting's reach of a rail is a point of the rail, read there: its
+                // trace is the rail again, kept nowhere — the rail lies on both sheets, an edge of
+                // either crossing the other there, and a root off it by more than twice the
+                // tolerance where the sheets meet at an angle within a few degrees)
+                seeds.extend(roots.iter().map(|&(t,_)| c.point(t)).filter(|&p| {
+                    let sine = crate::util::space::norm(cross(unit(sa,p),unit(sb,p)));
+                    sine > shallowest && rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > (2.*tol).max(crate::tolerant::on_meeting(tol,sine)))
+                }));
             }
         }
     }
+    if crate::timing() { eprintln!("general: beside rails seeded in {:?}",clock.elapsed()) }
     if crate::debug() { eprintln!("general: beside rails from {:?}: {} seeds {:?}",rails.first().and_then(|r| crate::geom::curve_domain(r).map(|d| r.point(d[0]))),seeds.len(),seeds) }
     if seeds.is_empty() { return Vec::new() }
     // (each seed met on its own, one already on a branch met skipped: where the march in space is
@@ -1156,7 +1172,7 @@ enum Bears { Edge(usize),Face { face: usize } }
 
 /// A bearer read over `[0, 1]²` (`contacts::pose_meeting`): its `u`, and a stretch of its span of
 /// the roll (its whole span, or the part either side of a slide) as `v`.
-struct Rolled<'a>(&'a Sheet,[f64;2]);
+pub(super) struct Rolled<'a>(pub(super) &'a Sheet,pub(super) [f64;2]);
 
 impl super::contacts::Rolled for Rolled<'_> {
     fn at(&self,u: f64,v: f64) -> V { let [a,b] = self.1; self.0.rim(u,a+(b-a)*v).0 }
@@ -2114,52 +2130,10 @@ fn on_cylinder(b: &mut crate::topo::Editor,sheet: &Sheet,frame: &Frame) {
     }
 }
 
-/// **`count` walls, each a line whose ends at `s` are `numbers(s)[k]`, over `[a, b]`**
-/// (`family::Sheet`), read at one set of stations: the stretch cut into pieces, each a quintic through
-/// the numbers at its six Gauss–Lobatto stations, and a piece halved where any wall's quintic stands
-/// off its numbers by more than `exact` midway between two of its stations.
-fn sheets(count: usize,numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,Unbuilt>,[a,b]: [f64;2],exact: f64,breaks: &[f64]) -> Result<Vec<Sheet>,Unbuilt> {
-    // (first pieces parted at `breaks` where it has them, where its numbers turn — a face's wall
-    // where its fold enters its reach — and in `FIRST_PIECES` equal ones where it has none)
-    let mut todo: Vec<[f64;2]> = if breaks.is_empty() { (0..FIRST_PIECES).rev().map(|k| {
-        let w = (b-a)/FIRST_PIECES as f64;
-        [a+w*k as f64,if k+1 == FIRST_PIECES { b } else { a+w*(k+1) as f64 }]
-    }).collect() } else {
-        let mut at: Vec<f64> = std::iter::once(a).chain(breaks.iter().copied()).chain(std::iter::once(b)).collect();
-        at.sort_by(|x,y| x.total_cmp(y));
-        at.dedup();
-        at.windows(2).rev().map(|w| [w[0],w[1]]).collect()
-    };
-    let (mut spans,mut at) = (Vec::new(),Vec::new());
-    let mut nodes: Vec<Vec<Vec<f64>>> = vec![Vec::new();count];
-    while let Some([lo,hi]) = todo.pop() {
-        let (mid,half) = (0.5*(lo+hi),0.5*(hi-lo));
-        let ss: [f64;6] = NODES.map(|x| mid+half*x);
-        let ns: Vec<Vec<Vec<f64>>> = ss.iter().map(|&s| numbers(s)).collect::<Result<_,_>>()?;
-        // each wall's quintic read midway between each two stations, against its numbers there
-        let mut off = 0f64;
-        for s in ss.windows(2).map(|w| 0.5*(w[0]+w[1])) {
-            let wt = crate::family::weights(&ss,s);
-            let want = numbers(s)?;
-            for k in 0..count {
-                for (x,&y) in want[k].iter().enumerate() {
-                    off = off.max((y-(0..6).map(|i| wt[i]*ns[i][k][x]).sum::<f64>()).abs());
-                }
-            }
-        }
-        // (halved while its middle stands between its ends, the roll's rounding: refused there)
-        if off > exact && mid > lo && mid < hi {
-            todo.push([mid,hi]);
-            todo.push([lo,mid]);
-            continue
-        }
-        if off > exact { return Err(Unbuilt::failed(format!("a moving piece of contact's ends are no quintic within {exact:e} over [{lo}, {hi}]: {off:e} off"))) }
-        spans.push([lo,hi]);
-        at.push(ss);
-        for k in 0..count { nodes[k].extend(ns.iter().map(|n| n[k].clone())) }
-    }
-    let stations = Arc::new(Stations::new(spans,at).map_err(Unbuilt::Failed)?);
-    nodes.into_iter().map(|n| Sheet::new(Run::Line,stations.clone(),n,false).map_err(Unbuilt::Failed)).collect()
+/// **`count` walls, each a line whose ends at `s` are `numbers(s)[k]`, over `[a, b]`**, read at one
+/// set of stations (`family::solved`).
+fn sheets(count: usize,numbers: &dyn Fn(f64) -> Result<Vec<Vec<f64>>,Unbuilt>,ab: [f64;2],exact: f64,breaks: &[f64]) -> Result<Vec<Sheet>,Unbuilt> {
+    crate::family::solved(&vec![Run::Line;count],numbers,ab,exact,breaks,FIRST_PIECES)
 }
 
 /// The side of a stretch `span` the instant `s` is read from: `+1` at its start (from after it), `−1`

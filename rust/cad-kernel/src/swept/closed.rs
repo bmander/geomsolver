@@ -1247,7 +1247,7 @@ pub(crate) fn grain(tool: &Brep,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Re
 /// square root wide, more stretches than membership reads. Held to no box.
 fn road_trim(tool: &Brep,tol: f64) -> super::trim::Trim {
     let size = tool.size();
-    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false}
+    super::trim::Trim {resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false,by_burial:false}
 }
 
 /// A cube holding `points` with a fifth of its size to spare each way: the box, its centre and half
@@ -1324,9 +1324,15 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
             // smooth road's** (#1068): its contact's curves and its sharp edges' stretches tracked
             // over the roll (`smooth_built`) — the spiroid's worm hobbing its face gear; a tool or
             // motion it does not take keeps K2's refusal
+            // **a tool of strips under any motion, the strip road's**: its strips' contact curves
+            // followed over the roll and each a wall (`swept::strips`) — a tapered thread turned in
+            // mesh; a tool it does not read as strips keeps K2's refusal
             Err(Unbuilt::Curved {..}) => match smooth_built(tool,path,[a,b],bar,tol,blank)? {
                 Some(built) => Ok(built),
-                None => Err(why),
+                None => match strips_built(tool,path,[a,b],bar,tol,blank)? {
+                    Some(built) => Ok(built),
+                    None => Err(why),
+                },
             },
             built => built,
         },
@@ -1422,6 +1428,21 @@ fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     let Some(b) = blank.filter(|_| tool.faces().iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
     if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
     turned_built(tool,path,roll,bar,tol,b,"the smooth road",&|reach| super::smooth::candidates(tool,path,roll,reach,tol))
+}
+
+/// **A tool of strips swept whole, the strip road's** (`swept::strips`): its walls, its chains' fans
+/// and the tool at either end, trimmed by membership and judged, and cut from `blank` where there is
+/// one. None where the tool is no tool of strips.
+fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
+    // (its faces arranged in their own parameters and sewn by their meetings, #880 N6)
+    let swept = match super::strips::built(tool,path,roll,bar,tol) {
+        Err(Unbuilt::Failed(e)) if e.msg.starts_with(super::strips::NOT_STRIPS) => {
+            if crate::debug() { eprintln!("swept: the strip road: {}",e.msg) }
+            return Ok(None)
+        }
+        built => built?,
+    };
+    cut_blank(swept,blank,tol).map(Some)
 }
 
 /// **A road's candidates within the ring about the observer's axis, cut from `blank`** (the rack's

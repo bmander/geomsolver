@@ -1476,6 +1476,362 @@ torus, a leaning V wheel and a box, every one farther than the mesh's sag from i
 side, on meshes 99% of whose vertices have a pseudo-normal
 (`swept_member::a_points_side_off_its_nearest_feature_is_the_windings`).
 
+**A point's burial over the roll, and its witness** (#1121 §3, `swept::member`).
+At instant `s`, `q(s) = M(s)⁻¹ x` and `φ(s)` is the tool's signed distance at `q(s)`.
+`Swept::deepest` seeks the least distance and returns its instant and nearest feature in
+the tool's frame. A point proved clear may give no witness. `Swept::buried` first asks
+whether the least is below `−eps`. Both refine a minimum to a tenth of the tool box's
+length tolerance. The cuts need only a witness below their threshold. A run that exceeds
+the search budget or cannot be bounded reports an error.
+
+Every interval between exact readings needs a lower bound, even if both rates have the
+same sign. The speed bound always applies. With acceleration bounded by `A`
+(`Trajectory::inverse_point_acceleration_bound`), the inverse point departs from the chord
+of a stretch of width `w` by at most `A w²/8`. A supporting plane bounds the distance
+to a convex tool. For a general feature, take a centre `c` along its outward normal and
+measure the tool's signed distance `d(c)` there. The whole stretch satisfies
+`φ ≥ d(c) − max(|q₀−c|, |q₁−c|) − A w²/8`. This supporting sphere accounts for local
+curvature and stays valid across changes of nearest feature because signed distance
+is 1-Lipschitz. A stretch the bounds cannot exclude is halved. The former sample count
+only hints at the stack capacity.
+
+A turn preserving every defining surface of a solid read as an intersection has constant
+depth. In particular a cylinder turning around its own axis is read once. On the strip
+road the contact at the sheet's own instant belongs to its carrier by construction.
+An independent holding instant can still bury the point, even on the same face.
+Neighbouring queries reuse the witness instant and the warm feet (`Located::nearest_warm`).
+When halving a cut bracket, the next query starts with its buried end. Only a cold search
+needs a mesh pre-pass.
+
+**Helical bands** (`member::band`). Between axial caps and coaxial cylindrical or conical
+walls, a radial line swept by a screw gives a plane `F = a r + b z + c θ + d` in unwrapped
+cylindrical coordinates. The two flanks must enclose a positive width below one turn
+over the entire section. Its four corners suffice because the width is affine.
+With `a²+b² = 1`, an interior point can leave the band by moving at most `−F` in
+the radial and axial plane. Bound each inequality over the roll using the acceleration
+and the Hessian norms of radius and angle, at most `1/R` and `1/R²` where radius stays
+above `R`. Minimise over all angle lifts by checking the two integers bracketing the
+crossing of the angular inequalities. The bounds can prove clearance. Burial still
+requires an exact feature and distance. Other tools use the general search.
+
+The analytic gates are `burial::a_cylinder_sliding_on_itself_has_its_static_depth` and
+`burial::a_box_tumbling_about_an_edge_finds_a_dip_between_equal_readings`. The slide
+and concave-edge gates in `burial` cover the nearest witness. Run
+`burial::the_threads_burial_queries_take_under_ten_core_seconds` alone for the 0.3 rad
+budget. It sums the time across candidate faces for the depth brackets on the trims
+in the raw carrier search, excluding sheet construction, continuation and curve fitting.
+
+**A sheet's cuts, traced in the sweep's coordinates** (`swept::cuts::cuts`; docs/exact-sheets-plan.md,
+N2–N3): where a candidate face's burial changes, the cut is given by its witness's equations in
+the tool's frame, with `X = A(u, s₁)` the face's point and `Y(σ) = M(σ)⁻¹X` — a face swept at an
+instant inside the roll (`S(a, b) = Y(σ)`, `N · Y′(σ) = 0`), a sharp edge swept (`C(t) = Y(σ)`),
+a face posed at an end (`S(a, b) = Y(e)`). Search each pair of charts for roots on their sides and
+for interior turns, where either partial of the first surface is perpendicular to the
+second surface's normal. A BVH indexes the charts' enclosures. Test separated normal
+projections and the interval scalar triple product before solving. In regular boxes
+with proved enclosures, use `isolate::solve` on the three positional rows plus the
+side or turn equation. A turn's Jacobian uses the second derivatives in `jets`.
+Singular or measured boxes still have a local Newton search. Those boxes have no
+completeness certificate. Depth changes on trims, including folds and rails, give
+additional brackets. Where a wall returns across its fan, the root along
+the rail can belong to the common rim. Refine the deepest competing foot on
+the buried part of that rail and solve across the rail with one sheet coordinate
+held. These events are found before any cell is classified.
+
+On an affine section of a sliding ball the squared distance to each end and the
+axis is quadratic. Use `isolate::roots` on each side and `isolate::solve` on the
+quadratic and each partial in the interior. A tangent slide gives a `Touch` with
+the section and tool images, available through `cuts::contours`. Only crossings
+are returned by `cuts::cuts`. The resolution argument is retained for callers
+and has no influence on component discovery.
+
+Continue from each event along the Jacobian's null vector both ways, each step pulled back by the
+least-norm Newton step. Its points are on the face exactly and on the partner to the solve; no
+sheet's distance is read in space. A cut passes from witness to witness where it leaves one: a
+face onto its smooth neighbour at once, across a sharp edge onto the edge's fan at their joint
+root, an edge onto the next of its chain or another chain's at their vertex; and at the roll's
+end onto the face posed there, or back from it where the posed face stops bounding (its point's
+rate along the outward normal turning inward) — that junction the swept witness's equations held
+at the end's instant, since a face's wall and the face posed at the end meet tangentially and
+their joint equations have a double root there. A fan passes to a wall at the zero
+of one adjacent face's normal velocity, solved with the edge equations. A deeper
+witness can also take over inside a carrier. Solve both systems together on the
+shared section parameters, then continue with the new foot. The actual boundary
+uses the visible pieces. The wall coverage diagnostic (`strips::named`) reads the
+raw pieces so it also checks walls that are later hidden. At a wall's contact
+with its posed face, trace the regular level one tolerance inside on the reduced
+distance when that branch can be continued. The partner is named by what carries it
+(`Partner`: a smooth group's wall, a sharp chain's fan, a face posed at an end, as
+`swept::smooth::Smooth` reads the tool), with the instants it holds each point at, so which of a
+group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
+face posed at an end with any face of the tool posed there, since the tool's faces meet only on its
+own edges; a wall or a fan with its carrier at its own instant, or with a sheet beside it at its
+own instant — a wall with a fan of a chain bounding its group, two fans whose chains share a
+vertex, `beside`: they meet on the rail or the corner built between them, and a cut traced there
+carried a second copy of a wall's end rail on the fan beside it, leaving a family a hole in no
+piece) is never landed on, never switched
+onto, and ends a trace that reaches it (`End::Fold`). So is a wall's or a fan's meeting with a
+face it is carried from posed at an end, near that end's instant (`carried_end`): there the sheet
+lies on the posed face all along its rim, and a cut of it with that face leaves the rim only where
+the face's normal is square to the sheet's rate. A trace running into that rim is landed there
+exactly (`landed`: its instant held at the end and the rate held square), the junction the wall's
+rail on the fan and its rim on the posed face reach by construction; traced on, it slid onto the
+rim at the branches' crossing and passed the junction 1.4e-5 off, and the thread's whole turn left
+the start pose's cone with two of its cuts crossing where no vertex was ("a cone's pieces do not
+close"). Where the partner is a face of the group the sheet is carried from (a wall against its own
+group's face posed at an end, or that posed face against a witness on its group's faces), the rate
+is square to the face all along the rim, the landing is singular, and Newton slid along the rim
+(the tapered worm's wall cutting its own start pose landed 0.2 mm off): there the cut is followed
+on its own branch, its instant halved toward the end and each point pulled with the instant held,
+then carried to the end along the line through its last two points and pulled with the instant
+held at the end and the sheet parameter that moves most held at the guess (`landed_on_contact`,
+#1121). A point a sheet is read at whose instant lies within the tolerance past the roll's end is
+held at the end, not refused (`strips::on_sheet`: a cut ending at the start pose at an instant
+of -5e-26 was left dangling). A junction landing on that rim is the trivial branch's, not the cut's: the step that
+passed the witness's end is taken again shorter, and only then is the cut landed on the rim. A
+burial whose nearest feature is a face inside the roll names that face and its nearest sharp edge:
+a point entering the tool past a sharp edge reads the face beside it as nearest, though what it
+crosses is the edge's fan (the posed cone's strip beside its chain left open, its fan cuts never
+seeded). Newton's steps, landing or at a junction, are halved while they do not lessen the
+residual; each step of a trace is held to the hyperplane square to its way through its guess and
+must advance along it, and the way is kept in the unknowns while the witness is the same — the
+least step alone slid back along a meeting ill held in its own direction, and where the cut's
+point turns back on the sheet (a cusp) its heading in space flipped every step, the fan of chain
+0 crawling 24 thousand points to the step limit. A piece traced again from another seed is
+dropped. Each candidate face's cuts are read apart, all at once. Each cut is laid as a curve
+(`Cut::curve`): the C¹ cubic B-spline through its points with the meeting's own tangents there
+(where the meeting gives none, two branches crossing, the parabola's through the point and its
+nearest two, read again as a span is halved), each span halved where its middle, pulled onto the
+meeting held square to the span in the sheet's parameters and the witness's instant (by the
+parameters alone a span ending where the cut leaves a rim pulled its middles onto the rim),
+stands off the cubic by more than a quarter of the tolerance and
+the cubic's middle stands off the meeting by as much (`off_meeting`: its distance from the face
+and from the partner, each a Gauss–Newton foot from the pulled point's parameters). A meeting
+whose sheets graze — the worm's flank sliding along itself — pulls its middles up to a millionth
+across the curve while each stays on both sheets to the solve; read against the pulled point alone
+the thread's cuts were laid in three million points over seventy seconds, read against the meeting
+in thirty-seven thousand in under one. A span's middle is guessed from its start's witness
+parameters, a face's own running across its seam between the two, so the arrangement reads a given
+cut with no sheet evaluated, where a trace projects every point it reads onto both family sheets,
+each projection solving their contacts again (the tapered thread's cuts given as traces, its
+arrangement past half an hour). A ball slid past a floor cuts it round its stadium, the sides on
+the wall at the instant `x` and the half circles on the ball posed at either end, to `1e-8`, their
+laid curves on it to the tolerance between their points.
+(`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
+
+**A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
+`Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
+face's lines are that curve's, a chord halved while its middle stands off the curve by more than
+`SAG` tolerances. If a pcurve misses its tolerance after the permitted halvings, retain
+the original samples. A BVH pairs the overlapping chords for crossing tests.
+At a transverse crossing of meetings AB and AC, solve A(u) = B(v) = C(w).
+Projection on each surface normal eliminates the two increments in that chart.
+Recover them from the common displacement, then check both curves and their
+shared images. Adjacent marks on each meeting are ordered by its parameter.
+The sorted set of incident faces identifies a crossing across charts, with
+position and local parameters distinguishing different roots on the same
+features. Vertex matching uses at most 100 tolerances. The test for a trace
+running along an existing curve has a separate allowance for interpolation error.
+
+At a tangency the three normals can be dependent. If nearest approach leaves
+the local branch, solve the crossing of the two images on the shared chart.
+A sampled image may have the right point at the wrong arc length. Recover
+both curve parameters by projection of the common point within the two
+crossing spans, checking the other shared images too. On a fold construct
+the pcurve from the tangent to F″ = 0, scaled to the speed of the space curve.
+Both directions of the rail use that same image on the wall. End rails have
+the wall and fan images supplied at construction. Preserve solved knot
+endpoints including the exact roll limits.
+
+Read as the samples joined straight, a vertex on two images interpolated at
+their marks straddled a wall's rim 2.5e-4 apart in its parameters while 2.6e-7 apart in space, and
+a buried band merged into the kept cell beside it. Two meetings are one point, where a crossing is
+slid to a meeting or an image's end to another's curve, only where they are one in the parameters
+of every face both lie on, the face the crossing was found on included (`agree`): a sheet folding
+back through its own rim puts two points 0.049 apart in instant 3e-8 apart in space, and the
+crossing slid to the wrong one. A cut is along a meeting already laid where it is one with it in
+the parameters of its face and its partner's, the meeting's read where the face's foot of its point
+from its image's puts them (an image of samples read straight between them drifts along the curve:
+a fan's cut traced twice read 1.5e-5 of the roll apart, 1e-5 apart in space, and was laid twice,
+its copies parting slivers no point read). A wall's own point must lie within the tolerance
+of the tool at its own instant, read unsigned (`member::Solid::near`). A fan's point lies on its
+chain by construction and is eligible where its outward signs differ. A cut landed at a rim keeps the solved endpoint even
+when several consecutive samples lie in the same instant band. When two fans reach
+a shared vertex, solve for the instant of zero normal velocity on the common
+face. Continuing past the rail can lose the second image on the last span.
+
+`strips::check_contour` runs the same arrangement as `strips::built` through cell
+classification. Test the interior probes of each cell. A pair of contradictory
+readings fails the contour with its face and both parameter points. There is no
+second pass to add a cut after observing the cells. The solid builder subsequently
+checks the incidence and orientation of the retained pieces. The analytic section
+tests live in `tests/cuts.rs`. The worm checks in `tests/swept_folds.rs` run the same audit at 0.3 radians
+and over a full turn.
+
+**Sewing by identity** (#1121 §§5–6, `arranged::sew`). Each incidence
+owns a vertex and each interval on a particular branch owns one edge. Each
+walking face must name the same two vertices in the expected order. Check
+that every ordinary edge has two opposite uses. A failed selection reports
+the incident charts, the local parameters and the readings to left and
+right. The exact strip arrangement can still refuse the worm here. On the
+short roll one witness is the posed start edge 22 where only the flank keeps
+the adjacent region. The crest and the fan both drop it.
+
+**Fitted sweeps and cuts** (`sweeps::fitted` and `sweeps::fitted_cut`).
+The caller gives a section spacing and a B-rep tolerance. A fitted
+sweep takes the minimum of the tool field on the inverse trajectory.
+A fitted cut takes the maximum of the blank field and the negative of
+that minimum. This fits both the blank and the cut. Both operations
+currently require one connected boundary. The usual `sweep`, `closed`
+and `cut_from` keep their own accuracy requirements.
+
+A sliding sphere minimises by projecting onto its centre segment. A
+torus reads distance from its core circle. Other tools use the same
+analytic inequalities or nearest-triangle query as membership. A
+clipped thread under two turns uses the six inequalities below.
+Collect inverse poses once for all spatial samples. Treat each piece
+of a path separately, including each end. Refine local minima on the
+original trajectory. Where the path cannot enclose its speed, even the
+spacing of the poses relies on sampled velocities. The fit may miss
+a narrow basin or round a sharp edge. The fitted surfaces are checked
+against the field at five sites per patch before acceptance.
+
+For a sphere or torus, a speed bound on the whole boundary also bounds
+the rate of change of signed distance. At a station with distance D,
+skip as many steps as D − k·speed·Δt stays above the current minimum.
+Retain the neighbours of the next possible minimum for refinement.
+Only positive distances beyond two grid edges are clipped. Use all
+stations where speed is sampled or the field is a constraint violation.
+
+See `tests/swept_fitted.rs` for the independent volume checks. The
+`spiroid_face_gear` example cuts a ring over 30 turns. In a cut, the
+blank field B gives the search an initial upper bound of −B because
+max(B, −D) = −min(−B, D).
+
+**Accelerating membership** (`swept::member`). A sampled spline with
+no speed enclosure needs the same 4,097 poses and rates for each query.
+Reuse them only on the same path and roll. A point's velocity is still
+evaluated at every station. For twists with acceleration bounds, read
+speed and acceleration together. A convex face with outward implicit
+value F at the carried point q excludes a whole time interval of
+half-width h when F − |∇F · q′| h − A h²/2 exceeds the sag. This follows
+by the supporting plane inequality and the acceleration bound A.
+Reversed curved faces and tori do not use that inequality.
+
+**A fitted sweep of a clipped conical thread** (`strips::fitted_thread`).
+This is a separate, explicit request for a resolution-dependent fit. The
+ordinary `strips::built` keeps its exact-sheet checks. The fit takes the same
+tool B-rep and relative motion. Recognise two coaxial cones (cylinders for
+zero taper), two axial limits and two ruled screw flanks. In coordinates
+about the source axis, each flank has angle `pitch x + slope h + phase`,
+where `h = radius − taper x`. Recover these numbers from the two partials.
+Undo the observer turn at each instant. The source changes only the angle.
+The maximum of the six interval violations is negative in the tool. Minimise
+it over time by bracketing local minima, including the ends. This search
+samples the time axis and can miss an unresolved short interval.
+For a long roll, a block of poses can be excluded by the axial and
+radial inequalities alone. The observer arc length bounds the change
+of axial height and radius. The turn of the tool about its own axis
+changes neither.
+
+Arrange the zero set on section boxes. A crossing is indexed by grid edge,
+a seam by the two crossings it joins, and a corner by a connected cycle in a
+box. The centre reading resolves alternating signs on a square. Fit a corner
+to the tangent planes of its incident roots and fit one shared quadratic
+curve per seam. The incident biquadratic B-spline charts interpolate that
+curve with linear pcurves. Bound the chart Jacobian by testing all pairs of
+partial control vectors against the common diagonal normal. Limit excessive
+curvature on both uses together. Check one connected shell and `Brep::check`.
+Sample the fitted faces against the field and refine the sections if the
+residual is large or the topology is unresolved. The section spacing is
+a resolution control. There is no certified Hausdorff bound, and narrow
+features below that resolution can be rounded or lost.
+
+Run `cargo run --release -p cad-kernel --example tapered_thread_turned_once_in_mesh -- worm.step`
+from `rust/`. The example checks the STEP round trip before saving. The
+gates in `tests/swept_folds/thread.rs` compare 0.3, 1 and 2π radians against
+one million independent point queries of the defining inequalities. They
+also vary axial span, pressure angle, pitch, depth, taper, offset, radius
+and gear ratio, including reversed rotation. The example uses a 0.6 mm
+section spacing. STEP writes the fitted surfaces directly.
+
+**A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
+contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
+`a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and
+`F″` (`smooth::second_rate`) turned out of the tool and divided by the size of the terms it is made
+of, so a fold is solved to the rounding whatever the tool's size or speed. **The folds are found
+certified** (`fold::Field`, `zero_set::isolated`). In the strip's coordinates `(a, t)`, let
+`D` be the Gram determinant and `(A, B)/D` the tangential velocity. On contact the velocity
+is tangent, so the outward signed field `H = |n| D F″` follows directly from
+`A g_a + B g_t − D g_s` with the strip's orientation. This reuses the contact's derivatives
+and removes one power of `D`. The gradient follows by the chain rule through the contact
+(`∂a/∂t = −g_t/g_a`). Over a cell in the wall's square `(u, z)`, `z` the scaled roll, `H` and its gradient are
+enclosed in Taylor models (`util::model`, `Field::modelled`): `t` and `s` the cell's coordinates, the
+contact the quadratic through the middle's root by Newton's step in floats (`g`'s series at the
+middle read along the cell's map, `Tay::composed`, so a cell's side, no wider than a line, is
+bounded as a cell is), its reach a third
+coordinate `z` (never a radius: de Boor's rule divides a radius by each knot gap and forgets it at
+every step, a coordinate cancels), and one contact per point of the cell proved by Newton's step on
+`z` within `(−1, 1)`. The search isolates zeros on each rim by interval slopes (`util::isolate`).
+A long edge without a bound is subdivided. A missing bound at the root tolerance fails the
+search. A cell with a sign for `H` is empty. Where one partial derivative has a sign the
+cell cannot contain an entire loop. It suffices to seed such cells along their edges where
+`H_u` can vanish, since every interior loop has a roll extremum there. The enclosure boxes
+are split according to actual roll width, independently of the finer continuation spacing.
+An unresolved cell at tolerance fails the search. A wall without a series or with moving
+ends across the strip uses the sampled search and reports `Folds::proved = false`.
+Each point traced is polished onto `F″ = 0` by Newton's method — one on the
+square's edge held to it — to `SOLVED` (1e-12 of its terms): the surface's second partials in
+`F″` are each kind's own (`smooth::partials`), not differenced, and the thread's folds settle
+within 8e-13. The fold is
+laid as the C¹ cubic through its points posed, with the fold's own tangents carried onto the wall,
+each span halved at the fold's point midway while the cubic stands off it by more than a quarter of
+the tolerance. The strip road gives each fold as a meeting on its wall alone, its image the fold's
+own `(u, s)`, and a **side** (`arranged::Meeting::side`): a piece of it is on its wall as a rim or a
+rail is. The two cells share the wall chart. Their half-edges walk this image in opposite
+directions, so the fold parts the wall without a duplicate use on the same face. A wall's
+point past its fold, `F″ < 0` beyond `fold::BEYOND` (1e-9 of its terms), is off by construction:
+the tool at its neighbouring instants holds it inside; within the band its burial says. Gate:
+`swept_folds::a_walls_fold_is_solved_as_a_curve` — the tapered thread over 0.3 rad folds each of its
+flank's four walls once, rim to rim, and every wall's search is proved whole; every fold point
+solves the contact and `F″` within 1e-12 of their terms, lies on its wall, the laid curve passes through it, and the wall's map is singular there
+(`W_u ∥ W_s`, read by the wall alone) within a thousandth of the angle a twentieth of its width
+either side. Each interval between stations whose combined contact range reaches the strip
+contributes to the wall span, including a crossing from one side to the other with both
+stations outside (`strips::candidates`). Burial never removes a candidate wall.
+Over 2π, `swept_folds::every_wall_a_cut_names_is_built_over_a_whole_turn` checks both
+residuals on all six folds and requires a wall for each cut that names one. Every sample
+on the witness group's trimmed faces must lie on a built wall of that group at its own
+instant (`strips::named`). The tracer can continue beyond a face, where the group no longer
+carries the witness. The full-turn candidate test also replays a point from each of the 14
+historical cone-flank cuts, independently of the live tracer's segmentation.
+Gate of the search's completeness:
+`swept_folds::a_walls_fold_field_is_held_by_its_bound` — on every wall with a bound, cells of three
+sizes along the roll's middle and along its fold are bounded, the least of them all, and `H` and its
+gradient read in floats across each lie within the models.
+
+**Candidate sheets have their boundary meetings before the first depth query** (#1121 §2,
+`strips::candidate_sheets`). The two poses keep their own edges. On a fan each such edge uses
+one unit of the chain's parameter, with its direction given by the chain. A shared vertex gives
+one rail on the incident fans. The sides of a wall are given over its whole domain, including
+the portions carried past the ends of a strip. Both sides of a fold have the same image in
+the wall's chart, walked in opposite directions by the two cells.
+
+The limit of a silhouette on a chain is a zero of either incident group's normal velocity.
+`swept::silhouette` encloses the value and gradient in the edge parameter and instant using
+the separate series for the edge and the motion. `zero_set::trace` searches the rectangle,
+including for closed components, and a sampled or unresolved search is refused. A constant
+twist reduces to one-dimensional isolation, with a planar conic solved as a sinusoid.
+An edge in contact throughout has no isolated root. The fan carries the whole chain. Its
+cells are eligible only where the two outward signs differ. Each root curve names a group
+and meets its wall at the same instant. The wall of a plane carries the zero line of its
+affine normal velocity across the tool's reach. A plane with no contact needs no wall.
+If two groups share the same limit over a constant twist, both walls are candidates. Sewing
+them needs a three-way meeting, so the strip road still declines that solid.
+Gates in `swept_candidates` check a double root between samples, the cylinders of a rotating
+block and the boundary meetings of the tapered thread in mesh. The thread over a whole turn
+has two poses of 20 faces each, 25 walls, 12 fans and six folds.
+
 **A tool leaning to a screw's axis is built (#777 M5).** Each leaning edge, and each leaning
 face's contact line, screws into a patch of a ruled helicoid over the segment and the roll a
 twentieth past each (`closed::Cutter::Patch`), its rim standing inside a cell; two sheets of one
@@ -2225,7 +2581,10 @@ sheet's meeting with the tool at an end pose takes each end to its own nearest c
 cells (`pose_meeting`), where both ends of the bottom edge's strip's branch had gone to one. **A given
 meeting is the whole of it**: the arrangement seeks nothing more of a pair it is given, so two edges'
 fans sharing a vertex are given, beside its path, every other branch of their meeting
-(`beside_rails`, seeded where an edge of either crosses the other, each seed traced alone); where
+(`beside_rails`, seeded where an edge of either crosses the other, each edge met with the other's
+surface only within the other's box — the tapered thread's whole turn spent 700 core-seconds
+seeding its walls' and fans' crossings over their whole surfaces, finding none — and each seed
+traced alone); where
 the march in space refuses a branch (the two under a degree apart) it is marched in the two sheets'
 own parameters (`marched`: the 3 × 4 Jacobian's null vector, minimum-norm Newton, landed on the
 patch's edge, a cubic or, where it turns within a few points, a polyline within the tolerance).
@@ -2655,7 +3014,55 @@ boundary at a point of it, nearer the boundary than a witness stands, is off it*
 is not where another wall stands nearer than the hair (the spiroid's flank wall past its crossing
 with its neighbour's, 0.006 from it, read as the boundary a hair of 0.04 to either side at every
 point but the one proved inside the sweep); where the proved point stands clear of the boundary by
-`CLEAR` hairs the piece is a witness, as before, and its missing meeting completed. brep-bench's
+`CLEAR` hairs the piece is a witness, as before, and its missing meeting completed. **A side inside
+the tool posed at an end of the roll is in the sweep, read exactly** (`trim::trim`'s `sides`): each
+side's point, a hair off, is classified against the end poses first, and where the sampled reading
+does not settle there it is read again nearer by quarters, down to a hundred tolerances, in the end
+poses alone. The tool may be thinner than the hair: the tapered thread's crest by its end plane is
+6e-3 across, so a hair behind a piece of its cone at the start of the roll passes through it and out,
+and the sampled reading, within its sag of the tool there, never settles (the thread's half radian,
+refused there before, now reads every piece). **A side stuck near the tool at an instant is read exactly in the tool
+posed there**: membership that does not settle says the instant it stood within its sag of the tool
+at, and the side's point is classified in the tool posed at that instant and at instants beside it,
+a thousandth of the roll either way; inside at one, it is in the sweep (the thread's whole turn: a
+sliver of a fan by its chain's end vertex, within 0.01 of the tool's corner at the instant the chain
+passed, three of the tool's faces within the mesh's sag a hair ahead of it). **Membership within its sag of the tool is read exactly** (`member::Solid::near_exact`): where the
+reading by the mesh does not settle, it is read again, and where it comes within twice the mesh's
+sag of the tool at an instant, the point (taken into the tool's frame at that instant) is measured
+against the tool's exact B-rep (`Located::signed_near`), the stretch's bar four tolerances of it in
+place of the sag. The mesh settles only where it stands clear of the boundary by its sag, where
+the exact reading agrees, so the B-rep is read only where it says more (every stretch near the tool
+read exactly cost the thread's whole turn 1 850 core-seconds of membership, 8 by the mesh alone). **A side is read within half the gap to the nearest
+other sheet** (`trim::trim`'s `within_gap`): a piece's hair is the trim's, unless another candidate's
+face (not of the piece's own surface) stands nearer a point than that, its foot in its face: then
+half that distance; and a point another sheet stands within two hundred tolerances of is read only
+where no other point of its piece stands clear of every sheet (a ring's wall lying on the torus
+posed at an end over the whole of a piece is read there as before). A hair wider than the gap reads
+the side of the sheet beyond, not the piece's: the thread's whole turn has a wall 4–6e-3 from the
+start pose's flank, and a hair of 0.023 behind the flank read past the wall, the flank called
+boundary where it lies inside the sweep and the boundary left open along its line edge; and the
+wall of the flank's group touches the end pose's flank along its rim there, 1.5e-8 from it a
+thousandth of the roll before, where any hair reads past it. **The strip road's candidates are given
+every meeting of theirs, even where it is none** (`strips::given`): a wall's rails on its sides'
+fans where they lie on them (a strip's contact followed past its faces' reach has its rail run off
+the chain's end: the thread's whole turn had a rail 0.63 off its fan laid on the fan as an edge,
+cutting off a buried piece the trim kept), its rails on its ends' chains, two fans' corner and a sheet's rim on the faces posed where it is carried from, by
+construction; every other meeting of a sheet with another candidate's face is its cuts
+(`cuts::cuts`), the longer traced of the two sides of a pair; every pair of faces of two candidates
+with no cut and no rail between them is given no curve, which the arrangement takes as their whole
+meeting and does not search (the thread's whole turn searched 22 pairs of its end poses' flanks and
+its sheets for 160 core-seconds, finding nothing). Every wall within reach of the tool is built: which
+of its stretches bound is the cuts' and the trim's to say, not a reading of its rate ahead of them.
+**A strip-road piece is kept where its points are not buried** (`trim::Trim::by_burial`, #880 N4):
+its cuts given, a piece lies wholly on one side of each, so it is read at up to three of its points
+by the sweep's adaptive depth search — off the boundary where the tool comes no nearer it than `ON_CURVE` tolerances (an
+instant holds it inside by more, or none reaches it: each point of the sweep's boundary lies on the
+tool at some instant), else the boundary, facing the way the tool's own distance falls `CUT_DEPTH` tolerances
+either way along the piece's normal, carried into the tool's frame at the instant that holds it
+nearest — and held to one reading at all of them, or refused with the two that part it (a meeting
+the trim was not given). No membership is read: a hair either side of a wall's piece read the sweep
+over the whole roll where the wall slides along itself, up to 62 s a piece and 520 core-seconds of
+the thread's whole turn, where its burial reads 2.7. brep-bench's
 `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
 cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
 the only other build), the same solid within 1e-10 whether the worm's faces are parted every half

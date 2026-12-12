@@ -655,6 +655,14 @@ impl Trajectory {
         Ok(bound.jet(self,point,forward)?.map(|j| j.bounds()[1]))
     }
 
+    /// Get both bounds from one traversal of the motion. In particular
+    /// a relative twist needs the observer image of the box only once.
+    pub(crate) fn inverse_point_rates(&self,point: V3,domain: Interval) -> Result<[f64;2],IntervalError> {
+        let [x,y,z] = point.map(Interval::point);
+        let [v,a,..] = self.point_jet_bound_over([x?,y?,z?],domain,false)?;
+        Ok([v,a])
+    }
+
     /// `point_jet_bound_over`'s acceleration of `inverse(M(t)) · x`, at one point.
     pub fn inverse_point_acceleration_bound(&self, point: V3, domain: Interval) -> Result<f64, IntervalError> {
         let point = [Interval::point(point[0])?,Interval::point(point[1])?,Interval::point(point[2])?];

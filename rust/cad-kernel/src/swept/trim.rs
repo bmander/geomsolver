@@ -87,7 +87,17 @@ pub struct Trim {
     /// given), the shells the kept pieces close kept and the rest dropped, and what is built
     /// judged only where it holds a point or stands beside its own boundary.
     pub plug: bool,
+    /// **Each piece kept where a point of it is not buried** (#880 N4, the strip road, whose
+    /// candidates' cuts are given): read at its points by the sweep's depth (`Swept::deepest`, as
+    /// the cuts were seeded), its facing by the tool's own distance at the instant that holds it,
+    /// and no membership read.
+    pub by_burial: bool,
 }
+
+/// How many of a piece's points its burial is read at, at most (`Trim::by_burial`): its first,
+/// clear of its edges, and two more held to it — each a reading of the sweep's depth over the roll
+/// at its steps, a hundredth of a second.
+const BURIAL_POINTS: usize = 3;
 
 /// **A region the sweep is wanted within** (`Trim::reach`): a box, or a cylinder about the motion's
 /// axis (`Turned`), which a screw, a turn or a slide about that axis carries onto itself, so that
@@ -538,6 +548,10 @@ const ACROSS: f64 = 8.;
 /// How many more of a piece's points that settle hold it to what its first said (#942 F2).
 const CONFIRMED: usize = 7;
 
+/// Why a point of a piece is not read while another of its points may be: another sheet within two
+/// hundred tolerances of it (`trim`'s `sides`).
+const CROWDED: &str = "within two hundred tolerances of another sheet";
+
 /// How many hairs clear of the boundary, proved, a point read off it stands to witness a piece mixed
 /// (#942 F2).
 const CLEAR: f64 = 4.;
@@ -657,6 +671,8 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         Ok(tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}))
     }).collect::<Result<_,_>>()?;
     let located: Vec<crate::query::Located> = posed.iter().map(|b| crate::query::Located::new(b,tol)).collect();
+    // (and the tool itself, to read a point exactly in it posed at an instant)
+    let held = crate::query::Located::new(tool,tol);
     let read = std::sync::atomic::AtomicUsize::new(0);
     let kept = std::sync::atomic::AtomicUsize::new(0);
     // (each candidate's faces by where they stand, to name the face a piece is of; what a refusal
@@ -706,9 +722,68 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         false
     };
     // (a point's sides read a hair either way, once it is not proved off the boundary)
-    let sides = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
+    // **a side is read within half the gap to the nearest other sheet**: the hair at `p` the least
+    // of the trim's and half the distance to the nearest foot of `p` on any other face holding it (a
+    // patch of the piece's own surface not counted); and where that is within two hundred
+    // tolerances, `p` is read nowhere, and the piece at another of its points. A hair past another
+    // sheet reads that sheet's side, not the piece's: the tapered thread's flank posed at the
+    // start, a wall of its group 4e-3 beside it and the hair four times the membership's sag of
+    // 5.75e-3, read as the boundary at one point of a piece and not at another; and the flank posed
+    // at the end, the wall of its group touching it along its rim there and 1.5e-8 from it 1.3e-3
+    // of the roll before, read as the boundary there and inside the sweep elsewhere. Within the
+    // membership mesh's sag the sweep is read exactly (`member::Solid::near_exact`).
+    let placed: Vec<crate::query::Located> = candidates.iter().map(|c| crate::query::Located::new(c,tol)).collect();
+    let gap_at = |f: &crate::topo::Face,p: V| -> f64 {
+        let (lo,hi) = (p.map(|x| x-hair),p.map(|x| x+hair));
+        let mut gap = f64::INFINITY;
+        for (k,c) in candidates.iter().enumerate() {
+            for (g,face) in c.faces().iter().enumerate() {
+                if std::ptr::eq(face,f) || !crate::boolean::overlap(&boxes[k][g],&(lo,hi),0.) || alike(&face.surface,&f.surface,tol) { continue }
+                let q = face.surface.point(placed[k].uv(g,p));
+                let d = distance(p,q);
+                if d < gap && placed[k].face_holds(g,q) { gap = d }
+            }
+        }
+        gap
+    };
+    let sides = |f: &crate::topo::Face,p: V,crowded: bool| -> Result<Option<bool>,&'static str> {
         let Some(n) = outward(f,p) else { return Err("no normal") };
-        let (mut ahead,mut behind) = (swept.member(add(p,scale(n,hair))),swept.member(sub(p,scale(n,hair))));
+        let gap = gap_at(f,p);
+        if gap < 2e2*tol && !crowded { return Err(CROWDED) }
+        let hair = if gap < hair && gap >= 2e2*tol { 0.5*gap } else { hair };
+        // **a side inside the tool posed at an end of the roll is in the sweep, read exactly**, a hair
+        // off and, where the sampled reading does not settle, nearer by quarters down to a hundred
+        // tolerances: within its sag of the tool's boundary that reading may not settle, and the
+        // tool may be thinner than the hair (the thread's crest by its end plane, 6e-3 across, a
+        // piece of its cone at the start of the roll read through it and out, near the tool there)
+        let inside = |x: V| located.iter().any(|l| l.solid_place(x) == crate::query::Place::In);
+        let member = |way: f64| -> Result<bool,super::member::Unsettled> {
+            let x = add(p,scale(n,way*hair));
+            if inside(x) { return Ok(true) }
+            let read = swept.member(x);
+            if read.is_ok() { return read }
+            // (stuck near the tool at an instant: the point read exactly in the tool posed there and
+            // at instants beside it, a thousandth of the roll either way — inside at one, in the
+            // sweep; the thread's fan by its chain's end vertex, within 0.01 of the tool's corner at
+            // the instant the chain passed, three of its faces within the mesh's sag a hair off)
+            if let Err(super::member::Unsettled::Near {at}) = read {
+                let step = 1e-3*(roll[1]-roll[0]).abs()/16.;
+                let (lo,hi) = (roll[0].min(roll[1]),roll[0].max(roll[1]));
+                for j in 0..=32usize {
+                    let s = at+step*if j%2 == 0 { (j/2) as f64 } else { -(j.div_ceil(2) as f64) };
+                    if s < lo || s > hi { continue }
+                    let Ok(q) = path.pose(s) else { continue };
+                    if held.solid_place(q.inverse().point(x)) == crate::query::Place::In { return Ok(true) }
+                }
+            }
+            let mut h = 0.25*hair;
+            while h >= 1e2*tol {
+                if inside(add(p,scale(n,way*h))) { return Ok(true) }
+                h *= 0.25;
+            }
+            read
+        };
+        let (mut ahead,mut behind) = (member(1.),member(-1.));
         // **a piece of the tool's own face at an end of the roll, read near that end** (#880 Q1b
         // S5): behind it is the tool; ahead of it the sweep reaches just past that end where the
         // face leads the motion there, and not where it trails — read so where membership, a
@@ -740,7 +815,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     };
     let verdict = |f: &crate::topo::Face,p: V| -> Result<Option<bool>,&'static str> {
         if !reaches((p,p),tol) || proved(f,p) { return Ok(None) }
-        sides(f,p)
+        sides(f,p,false)
     };
     // **a piece is one thing all over** (#942 F2): read at its first point that settles, and held to
     // it at as many as `CONFIRMED` more — a piece the trim reads as the boundary at one point and not
@@ -748,6 +823,21 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // with the two points, the witness where that meeting crosses between them; kept or dropped
     // whole, it left the boundary open there without saying where (the cube tumbling 75°: 28 open
     // edges)
+    let said_side = |v: Option<bool>| match v { None => "off the boundary",Some(true) => "the boundary, facing ahead",Some(false) => "the boundary, facing behind" };
+    // **a point's side read by burial** (#880 N4, `Trim::by_burial`): off the boundary where the
+    // tool comes no nearer it than `ON_CURVE` tolerances — an instant holding it inside the tool by
+    // more (bounded adaptively over the roll), or none
+    // reaching it (each point of the sweep's boundary lies on the tool at some instant); else
+    // the boundary, facing the way the tool is from it at the instant that holds it nearest — the
+    // tool's own exact distance read `CUT_DEPTH` tolerances either way along the piece's normal
+    // there, carried into the tool's frame, the nearer side the tool's, at a face, an edge or a
+    // vertex of it alike. Nought is where the cuts are traced, on the witness's equations; read to
+    // the cuts' seeding depth instead, a wall's strip by its rim, dipping into the tool posed at the
+    // start as the square of its way from its cut, was the boundary at one point and buried half a
+    // millimetre on. Membership a hair either side of a wall's piece read the sweep over the
+    // whole roll near where the wall slides along itself: up to 62 s a piece, 420 core-seconds of
+    // the tapered thread's whole turn its kept pieces'. `None` where it is not read.
+    let by_burial = |f: &crate::topo::Face,p: V| -> Option<Option<bool>> { burial_side(&swept,p,outward(f,p)?,tol) };
     let sided = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,KernelError> {
         read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         let mut first = None;
@@ -775,44 +865,79 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,Some(false))); }
             return Ok(Some(false))
         }
-        for p in points.take(8) {
-            first.get_or_insert(p);
-            if own {
-                // (a piece of the box: kept, facing out, where the sweep holds it — and its reading
-                // kept, as any piece's is, for a meeting completed from it)
-                let held = match swept.member(p) { Ok(true) => Some(false),Ok(false) => None,Err(_) => continue };
-                if held.is_some() { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); }
-                if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,held)); }
-                return Ok(held)
+        // **a piece kept where a point of it is not buried** (#880 N4, `Trim::by_burial`): its cuts
+        // given, a piece lies wholly on one side of every one, so it is read at a few of its points
+        // and held to one reading at all of them, or refused with the two that part it
+        if trim.by_burial && !own {
+            let mut settled: Option<(V,Option<bool>)> = None;
+            for p in points.take(BURIAL_POINTS) {
+                first.get_or_insert(p);
+                let Some(here) = by_burial(f,p) else { continue };
+                match settled {
+                    None => settled = Some((p,here)),
+                    Some((q,there)) if there != here => {
+                        let said = format!("a piece of a {} (candidate and face {:?}) is {} at {q:?} and {} at {p:?}: a meeting the trim was \
+                            not given parts them",f.surface.kind(),of(f),said_side(there),said_side(here));
+                        if let Some(face) = of(f) { witnesses.lock().unwrap().push(Witness {face,at:[q,p],said:said.clone()}); }
+                        return Err(KernelError::failed(said).at(crate::Witness::Point(p)))
+                    }
+                    Some(_) => {}
+                }
             }
-            let proof = !reaches((p,p),tol) || proved(f,p);
-            let here = if proof { None } else { let Ok(here) = sides(f,p) else { continue }; here };
-            // (a point read off the boundary witnesses a piece mixed only where it stands clear of
-            // the boundary by `CLEAR` hairs, proved: a point a hair from it beside the piece's edge
-            // reads the sweep on both its sides, and is no witness — the rod grooved by a leaning
-            // torus, its posed tool's piece read inside at a point 0.09 from its boundary)
-            let clear = |x: V| matches!(swept.beyond(x,CLEAR*hair),Ok(Some(_)));
-            match settled {
-                None => settled = Some((p,here,proof)),
-                // **a piece proved off the boundary at a point of it, nearer the boundary than a
-                // witness stands, is off it** (#1068): the proof (`proved`) is sound at any bar, a
-                // hair's reading is not where another wall stands nearer than the hair — the
-                // spiroid's flank wall past its crossing with its neighbour's, 0.006 from it, read
-                // as the boundary a hair of 0.04 to either side at every point but the one proved
-                // inside the sweep, and kept
-                Some((q,there,was)) if there != here && !clear(if here.is_none() { p } else { q }) => {
-                    if !(if here.is_none() { proof } else { was }) { continue }
-                    if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,None)); }
-                    return Ok(None)
+            let Some((p,v)) = settled else {
+                return Err(KernelError::failed(format!("a piece of a {} whose burial does not settle, at {first:?}",f.surface.kind())))
+            };
+            if v.is_some() { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); }
+            if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,v)); }
+            return Ok(v)
+        }
+        // (read first where the piece stands clear of every other sheet, and only where none of its
+        // points does, at those that do not: a ring's wall lying on the torus posed at an end over
+        // the whole of a piece is read there as before)
+        let points: Vec<V> = points.take(8).collect();
+        let mut crowded = false;
+        for near in [false,true] {
+            if near && (settled.is_some() || !crowded) { break }
+            for &p in &points {
+                first.get_or_insert(p);
+                if own {
+                    // (a piece of the box: kept, facing out, where the sweep holds it — and its reading
+                    // kept, as any piece's is, for a meeting completed from it)
+                    let held = match swept.member(p) { Ok(true) => Some(false),Ok(false) => None,Err(_) => continue };
+                    if held.is_some() { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); }
+                    if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,held)); }
+                    return Ok(held)
                 }
-                Some((q,there,_)) if there != here => {
-                    let say = |v: Option<bool>| match v { None => "off the boundary",Some(true) => "the boundary, facing ahead",Some(false) => "the boundary, facing behind" };
-                    let said = format!("a piece of a {} (candidate and face {:?}) is {} at {q:?} and {} at {p:?}: a meeting the trim was \
-                        not given parts them",f.surface.kind(),of(f),say(there),say(here));
-                    if let Some(face) = of(f) { witnesses.lock().unwrap().push(Witness {face,at:[q,p],said:said.clone()}); }
-                    return Err(KernelError::failed(said).at(crate::Witness::Point(p)))
+                let proof = !reaches((p,p),tol) || proved(f,p);
+                let here = if proof { None } else {
+                    match sides(f,p,near) { Ok(here) => here,Err(why) => { crowded |= why == CROWDED; continue } }
+                };
+                // (a point read off the boundary witnesses a piece mixed only where it stands clear of
+                // the boundary by `CLEAR` hairs, proved: a point a hair from it beside the piece's edge
+                // reads the sweep on both its sides, and is no witness — the rod grooved by a leaning
+                // torus, its posed tool's piece read inside at a point 0.09 from its boundary)
+                let clear = |x: V| matches!(swept.beyond(x,CLEAR*hair),Ok(Some(_)));
+                match settled {
+                    None => settled = Some((p,here,proof)),
+                    // **a piece proved off the boundary at a point of it, nearer the boundary than a
+                    // witness stands, is off it** (#1068): the proof (`proved`) is sound at any bar, a
+                    // hair's reading is not where another wall stands nearer than the hair — the
+                    // spiroid's flank wall past its crossing with its neighbour's, 0.006 from it, read
+                    // as the boundary a hair of 0.04 to either side at every point but the one proved
+                    // inside the sweep, and kept
+                    Some((q,there,was)) if there != here && !clear(if here.is_none() { p } else { q }) => {
+                        if !(if here.is_none() { proof } else { was }) { continue }
+                        if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,None)); }
+                        return Ok(None)
+                    }
+                    Some((q,there,_)) if there != here => {
+                        let said = format!("a piece of a {} (candidate and face {:?}) is {} at {q:?} and {} at {p:?}: a meeting the trim was \
+                            not given parts them",f.surface.kind(),of(f),said_side(there),said_side(here));
+                        if let Some(face) = of(f) { witnesses.lock().unwrap().push(Witness {face,at:[q,p],said:said.clone()}); }
+                        return Err(KernelError::failed(said).at(crate::Witness::Point(p)))
+                    }
+                    Some(_) => { confirmed += 1; if confirmed >= CONFIRMED { break } }
                 }
-                Some(_) => { confirmed += 1; if confirmed >= CONFIRMED { break } }
             }
         }
         match settled {
@@ -928,6 +1053,30 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     super::closed::judge_within(&out,&swept,domain,None,within,trim.plug,&[],tol)?;
     if crate::timing() { eprintln!("trim: judged in {:?}",clock.elapsed()) }
     Ok((out,report))
+}
+
+/// **A point's side read by its burial** (#880 N4): off the boundary (`Some(None)`) where the tool
+/// comes no nearer it than `ON_CURVE` tolerances over the roll — an instant holding it inside the
+/// tool by more, or none reaching it; else the
+/// boundary, turned against `n` (`Some(Some(true))`) where the tool, at the instant holding it
+/// nearest, is ahead of it along `n` — the tool's own exact distance read `CUT_DEPTH` tolerances
+/// either way along `n` carried into the tool's frame, the nearer side the tool's. `None` where it
+/// is not read.
+pub(crate) fn burial_side(swept: &Swept,p: V,n: V,tol: f64) -> Option<Option<bool>> {
+    let Some(b) = swept.deepest(p,super::strips::DEPTH_STACK).ok()? else { return Some(None) };
+    if b.depth.abs() > ON_CURVE*tol { return Some(None) }
+    side_at(swept,p,n,b.at,b.depth.abs(),tol)
+}
+
+/// The side of a boundary point from its known holding instant.
+pub(super) fn side_at(swept: &Swept,p: V,n: V,at: f64,gap: f64,tol: f64) -> Option<Option<bool>> {
+    let depth = super::strips::CUT_DEPTH*tol;
+    let back = swept.path.pose(at).ok()?.inverse();
+    let (q,m) = (back.point(p),back.vector(n));
+    let reach = gap+2.*depth;
+    let at = |w: f64| swept.tool.nearest(add(q,scale(m,w*depth)),reach).map(|x| x.signed);
+    let (ahead,behind) = (at(1.)?,at(-1.)?);
+    (ahead != behind).then_some(Some(ahead < behind))
 }
 
 /// How many of a piece of the reach's points a plug's trim reads it at (`Trim::plug`): the first,

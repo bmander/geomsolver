@@ -623,7 +623,10 @@ fn fitted(mut nodes: Vec<(Uv,V)>,between: &(dyn Fn(Uv,Uv) -> (Uv,V)+Sync),tol: f
         // by that box's size: past it, nodes crowding where the march's points between would not
         // settle left spans elsewhere free, and a loop of a general road's wall's meeting with the
         // cube at an end of the roll swung 6e5 out between them, #880 T1d)
-        if nodes.len()+wide.len() > MOST { return kept(spline,&nodes) }
+        if nodes.len()+wide.len() > MOST {
+            if crate::timing() { eprintln!("contacts: a fit given up at {} nodes, {} spans wide, from {:?} to {:?}",nodes.len(),wide.len(),nodes[0].1,nodes[nodes.len()-1].1) }
+            return kept(spline,&nodes)
+        }
         let mut grew = false;
         for &k in wide.iter().rev() {
             let m = mids[k].unwrap();
@@ -633,7 +636,10 @@ fn fitted(mut nodes: Vec<(Uv,V)>,between: &(dyn Fn(Uv,Uv) -> (Uv,V)+Sync),tol: f
             mids.splice(k..=k,[None,None]);
             grew = true;
         }
-        if !grew { return kept(spline,&nodes) }
+        if !grew {
+            if crate::timing() && nodes.len() > 256 { eprintln!("contacts: a fit given up at {} nodes, none split further",nodes.len()) }
+            return kept(spline,&nodes)
+        }
     }
 }
 
@@ -779,7 +785,16 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
     let mut root_on = |p: Uv,q: Uv,fp: f64,fq: f64| -> Option<usize> {
         if (fp < 0.) == (fq < 0.) || !fp.is_finite() || !fq.is_finite() { return None }
         let x = crate::util::roots::bracketed_root(|x: f64| Some(h(p[0]+(q[0]-p[0])*x,p[1]+(q[1]-p[1])*x)),0.,fp,1.,fq,1e-13);
-        roots.push([p[0]+(q[0]-p[0])*x,p[1]+(q[1]-p[1])*x]);
+        let r = [p[0]+(q[0]-p[0])*x,p[1]+(q[1]-p[1])*x];
+        // (a change of sign `h` jumps across is no root: closed on to a hair of the cell, a root's
+        // value there is its slope by that hair, where a jump's is still a part of its ends' — the
+        // signed distance to a face's patch flips where its nearest point passes from one edge of
+        // the patch to another, and the march laid a branch along each such seam, fitted to four
+        // thousand points that never settled and kept nowhere: a tapered thread's walls against its
+        // flanks posed at the roll's ends, 9 either side of the seam, two minutes a meeting)
+        let hr = h(r[0],r[1]).abs();
+        if !(hr <= 1e-6*fp.abs().max(fq.abs()) || hr <= tol) { return None }
+        roots.push(r);
         Some(roots.len()-1)
     };
     let across: Vec<Vec<Option<usize>>> = (0..n[0]).map(|i| (0..=n[1]).map(|j| root_on(node(i,j),node(i+1,j),values[i][j],values[i+1][j])).collect()).collect();

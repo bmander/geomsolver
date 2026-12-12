@@ -158,6 +158,20 @@ parameters put it off the face.
 `patch_layers::a_patch_folded_over_its_rim_is_notched_across_the_rim` is the gate (brep-bench's
 `nurbs/folded-patch-notched-at-its-rim`, which also has a control on the net cut down to the face).
 
+## A sheet's grid of seeds is read only within reach of the box the two faces share
+
+**Gate:** no test of its own: it changes what is read, not what is found, and every Boolean of a
+sheet in this suite holds it.
+
+**A sheet's grid of seeds is read where a seed may be kept** (`boolean::grid_seeds`): a 25 × 25
+grid across the sheet's face in its parameters, the other surface's distance read at a grid point
+only where the point stands within its farthest neighbour's reach of the box the two faces share
+(grown by the pad), and a grid line with an end not read no bracket. A grid line crossing the other
+inside that box has both its ends within its own length of the crossing, so within that reach: no
+seed the box would keep is lost. An exact sheet's distance is a search (`Surface::implicit`), and
+the tapered thread's fans, each wound a whole turn about the worm's axis, were read across all of
+it for a meeting with a wall along a few degrees of it: 1 100 core-seconds of its arrangement.
+
 ## A sheet's face is traced and settled on its own stretch of the net
 
 **Gate:** `patch_layers::a_patch_over_a_near_layer_is_pierced`.
@@ -471,9 +485,28 @@ point lies on the cut; a helix or a cut of a sheet of the screw where their rule
 each of its roots taken onto the crossing nearest it (a crossing of two curves all but tangent — a
 rim crossing a path near a fold of its contact — the search settles where the sampled polish misses
 it), or read off the crossings alone where the search is refused (a swept sheet's rail leaves the
-tool posed at its end tangent to it). Sampled, the 236 cuts' crossings of brep-bench's
+tool posed at its end tangent to it). Where every meeting read is given, it is the whole of what the
+edge meets the surface on, and the stretches near its curves are read along the edge, not searched
+(#880 N4, `signed_roots`): the surface's implicit at `SIGNED_READS` places along each, each change
+of its sign a crossing halved to the edge's rounding, and a least of its size between two places of
+one sign, standing within the reach of a curve of the meeting, a touch. The search there read boxes
+along a swept sheet's rail on a family's exact sheet, near where the rail crosses a cut at a shallow
+angle, up to five seconds an edge (the tapered thread's whole turn: its arrangement's edges 153 s
+before, 129 s after). Sampled, the 236 cuts' crossings of brep-bench's
 swept/tetrahedron-screwed were more than half its arrangement's edges' time, the solid the same
 either way.
+
+**An edge lies on every surface it is given on** (#880 N4, `meeting::Shared::given_holding`):
+beside its own faces' surfaces, on each surface whose given meeting with one of those has the
+edge's own curve among its curves — the same curve, by construction, not one read within a
+tolerance of it — and it meets another operand's surface also where that surface's given meeting
+with this one crosses it; where this one is that very surface, the edge lies along it. A swept
+sheet's rim carried onto the face of the tool posed at the start, given as their meeting, crossed a
+fan there where the posed face's given cut with that fan crosses it. The sheet and the fan were
+given apart — their meeting bounds nothing — and no vertex was laid at the crossing. The walk round
+the posed face then closed in one cycle holding the buried side and the bounding side both ("a
+piece of a blend is off the boundary at one point and the boundary at another"; the tapered thread
+turned once in mesh, whose kernel test is to be this rule's gate).
 
 A closed form meeting in no curve is no knowledge of it: it leaves out a point the two touch at,
 which the edge may pass (`a_cap_in_a_plane_a_torus_touches_round_a_circle_meets_it_on_that_circle`).
@@ -499,6 +532,28 @@ seam were spliced into one whose second loop turned the wrong way (brep-bench's
 untilted, the seam stands on it; gates
 `swept_closed::a_box_screwed_inside_a_tilted_rod_is_the_tunnel_turned` and
 `the_tilted_tunnel_an_ulp_moved_and_turned_a_little_more`, slow tier).
+
+## An edge is searched only near a known meeting, and not where it crosses a given one steeply
+
+**Gate:** `arrangement::an_edge_crossing_a_given_meeting_steeply_is_read_off_it_with_no_search`.
+
+**An edge is searched only near a known meeting, and not where it crosses a given one steeply**
+(#1077, `on_known`, `meeting::near`, `STEEP`): it meets the other surface only on the meeting, so where a
+curve of it is sampled, the search reads the edge only where it comes near that curve — its
+chords within the reach and a chord of either curve of one of the curve's, sampled as
+`meeting::crossings` samples (`crossings_near`), grown by a chord either side — or passes a touch
+given. Where the meeting was **given** (`Met::On`'s flag: the caller's word that its curves are the
+whole of it, exact), a stretch where the polish found the edge crossing the curve at a sine of a
+tenth or more is read off that crossing and not searched: two crossings within those few chords
+would turn the curve through more than its chords are sampled to bend. A meeting the kernel traced
+itself keeps the search there: a trace across a net folded just past its face may leave a branch
+or a crossing the search finds (`patch_layers::a_patch_over_a_near_layer_is_pierced`, and four
+screwed solids of `swept_closed`, failed without it). A search finding nothing is the whole reading
+(no crossing at all) only where it read every crossing's place — no crossing was settled steeply
+and none read in closed form. The search over the whole edge was what the tapered thread's whole
+turn spent most of its arrangement on — its rails, rims and fans read against the family sheets,
+each a contact solved anew at every point the search asked: 377 of 470 core-seconds, 122 of 264
+with this rule.
 
 ## An end of an edge on a known meeting is read there by construction
 
@@ -583,7 +638,14 @@ extrapolated to that length, once read a way 80 radians off, #791) — so two ar
 by their curvature, where an arc of five times another's radius and length read alike to rounding (a
 drum at its end pose and the cylinders its generators turn into, in a plane square to the turn); and
 a fitted round's own small lean off tangent, read at the scale the face is drawn at, does not rule
-(`brep::a_face_rounded_from_both_edges_short_of_its_middle_keeps_a_sliver`).
+(`brep::a_face_rounded_from_both_edges_short_of_its_middle_keeps_a_sliver`). A fitted half's first
+reading is held tied the wider by what a tolerance's lean turns it at the length it was read at
+(`4 tol` over the chord a ten-thousandth along, the two readings' leans added), off a fold: a cut
+1.3e-3 long reaching the tapered thread's start-pose corner tangent to the face's side, read 1.3e-7
+along, stood a hair past `TANGENT_TIE` on the wrong side of the side read 1e-3 along, and both
+took one way on (#880). An exact curve's way is its own however near the node it is read (a
+blend's parameter lines 1.6e-4 long, read 1.6e-8 along, would lean 24 radians), and a pole's is
+read in the parameters.
 
 ## Where a closed form's traced pieces end on one another, each end is laid as a point on both
 

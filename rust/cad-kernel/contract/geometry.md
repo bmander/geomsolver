@@ -201,6 +201,75 @@ for a pair of types: `Net::second_bounds`, `blend_bounds`, `Heights::bounds` and
 screw and helix bounds are gone, and every closed form's search reads its function written once over
 `Num` (`isolate::Formula`), its value and rate enclosed by the same formula in intervals.
 
+## Each kind of curve and surface, and a motion's pose, is read as a series over a box of its parameters
+
+**Gate:** `series::a_series_is_a_truncated_ring`, `series::a_series_coefficients_are_its_derivatives`,
+`series::a_series_is_cut_to_an_order_and_composed_with_a_map`,
+`series::a_surfaces_series_holds_it`, `series::a_motions_series_holds_it`,
+`swept_folds::the_threads_flank_read_in_series_holds_it`.
+
+**Past the first derivatives** (#1121 §1): what a certificate asks of a function made of curves,
+surfaces and a motion — a quantity read from their second partials, its gradient over a box — is read
+in `util::taylor`'s series, every partial derivative to the third in three variables, its arithmetic
+written over `Num`: in floats a truncated ring (a quotient times its divisor, a root squared, a
+sine's and cosine's squares summed give back what they were made of, coefficient by coefficient), and
+its coefficients the derivatives over their factorials; in intervals, each variable seeded as its box
+(`Tay::var`), each coefficient encloses its derivative over the whole box. A partial of a series
+(`Tay::partial`) is one order shorter, its cubic none of the derivative's. A product's coefficients
+of an order are made of its factors' of no higher, so a formula wanted only to an order is summed
+only so far (`Tay::times_to`: seven pairs of the 84 to the first order, the swept wall's `F″` and
+its rates), and a series at a point is read along a map of other variables by substituting the
+map's powers (`Tay::composed`) — a function read along a box's map without reading it again. `jets` reads each kind in
+them by its own closed form: lines and conics, the quadrics and the torus, extrusions and
+revolutions, a spline by de Boor's rule span by span (each part of the box a span holds read over
+it, their hull — a step written `d₀ + α (d₁ − d₀)`, which widens by the poles' difference rather
+than their size: a side of a contact strip, near straight over 263 knots, read a hundred times
+tighter for it), an affine image through its map, a definition by its own answer
+(`CurveDefinition::jet`, `SurfaceDefinition::jet`: a trochoid by its exact jet, a blend between two
+curves carried along a line or a screw by Rodrigues' formula, its ruling `a + v (b − a)`; read in
+floats, by its `jet_at`, which those two answer in floats, the rest through their models); none for a
+periodic spline, a traced curve, an offset or a tube. A trajectory's pose (`jets::motion`): a screw by
+Rodrigues' formula and its rise, one seen from another, a twist placed, a path of pieces by the piece
+the box lies in; none for a paced or general path; its body twist (`jets::body`) the axial vector of
+`rᵀ ∂r/∂s` and `rᵀ ∂p/∂s`. For a screw seen from another, `jets::twist` subtracts the
+observer's angular velocity and its velocity at the source's moving origin, rotated back
+into the source frame, from the source twist. This avoids enclosing a rotation multiplied
+by its own transpose. The two readings agree through second order on translated screws
+with pitch (`series::relative_screws_give_the_body_twist_and_both_rates`). Each is held to its kind's own point and first partials, and its second
+partials differenced, at points across boxes of three sizes. A spline's span is read by its own
+polynomial in powers about the span's middle, each coefficient enclosed in intervals (the blossom at
+the middle and the unit direction, kept in the curve), by Horner's rule and carried by the rest of
+the series — what de Boor's rule run in series costs a hundred times over; `jets::bspline_over`
+reads one ordinate of a model by the spans of a stretch alone, for a caller that hulls it with what
+lies past it (a contact strip's side, of which the strip reads one ordinate).
+
+In intervals a series is the natural extension of the formula, so a deep one whose terms cancel (the
+fold's `F″` of a swept wall) is enclosed only within a constant times the box's width that may be a
+hundred thousand times the quantity. Read in Taylor models (`jets::M`), it is not.
+
+## A Taylor model holds its function over its box, its remainder of the third order
+
+**Gate:** `series::a_model_holds_its_function`, `series::a_surfaces_series_in_models_holds_it`,
+`series::a_nought_model_stays_nought`, `swept_folds::a_walls_fold_is_solved_as_a_curve`.
+
+`util::model::Model` (#1121 §1) encloses a function over a box as a quadratic in the box's own
+coordinates `(x, y, z) ∈ [−1, 1]³` with float coefficients, and a radius: for every point of the
+box the function lies within the radius of the quadratic there. Its arithmetic is rigorous — each
+product's terms past the second order bounded by their magnitudes by degree, each coefficient's
+rounding within 16 ε of the magnitudes it sums, the radius grown outward — and an elementary
+function (a reciprocal, a root, a sine and cosine) is its expansion about the constant to the second
+order with Lagrange's remainder over the stretch. A model that leaves its domain holds everything.
+Nought scaled or multiplied is nought exactly, no radius grown on it, so a series of models skips
+its nought coefficients (`Num::nought`) as a series of floats does: a motion's series, in the roll
+alone, reads four of its twenty, and it was read five times slower while each nought gained the
+least radius and stood as a number.
+A model is a `Num`, so a series of models (`Tay<Model>`) reads a formula's derivatives over a box
+with what cancels cancelled: the radius falls as the cube of the box's width (a hundredfold or more
+for every tenfold shrink), where an interval falls as the width. What a definition answers in
+(`CurveDefinition::jet`, `SurfaceDefinition::jet`) is a series of models; a series of intervals or
+floats reads one through them. A quantity known within a reach (a root enclosed by Newton's step)
+is a coordinate of its own, never a radius: a radius is forgotten at every step it passes through.
+
 ## A solid is the same wherever it stands: a step of every input decides nothing but its coordinates' rounding
 
 **Gate:** `far_from_origin::a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it`; in the
@@ -217,7 +286,8 @@ hundreds of times slower, a few of its own sizes from it.
 ## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
 
 **Gate:** `swept_closed::a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot`,
-`swept_closed::a_thread_with_sharp_crests_is_cut`; in the solver's suite
+`swept_closed::a_thread_with_sharp_crests_is_cut`,
+`swept_general::a_walls_foot_held_at_its_bound_is_searched_again`; in the solver's suite
 `far_from_origin::a_point_of_a_patch_is_its_own_foot_wherever_the_patch_stands`,
 `far_from_origin::the_issues_blade_and_its_hub_moved_unite_as_at_the_origin`.
 
@@ -225,7 +295,12 @@ hundreds of times slower, a few of its own sizes from it.
 for — a face family's wall (`family::Sheet::inverse`), a blend (`Blend::inverse`), a B-spline sheet
 and its offset (`net_search`, `offset_foot`) — keeps the foot Newton's method settles on from the
 last one found where it stands within `NEAR` of the patch's own size of the point (a layered wall's
-within `HALF_READ` of it), and searches the patch otherwise; a foot refined from a hint
+within `HALF_READ` of it), and searches the patch otherwise. A wall's search settles from its
+grid's nearest point (a layered wall's nearest four), and a foot it settles held at a bound of the
+domain and off its point is searched again from the nearest four (`HELD_STARTS`): a wall that
+slides along itself (the tapered thread's over a whole turn) has its grid's nearest point to a point
+lying on it a turn's part away, from which Newton's method walked to the start rim and was held
+there 4.8e-3 off, and the piece holding the point was read by that foot. A foot refined from a hint
 (`Surface::inverse_near`) is on its patch within a millionth of that size, and two of a blend's
 sections are one within the tolerance of theirs (`geom::tolerance`). The size is the patch's: a
 wall's the box its pieces' boxes fill (`Sheet::size`), a blend's the box of its two sections (not of
@@ -609,6 +684,82 @@ turned about one axis, or coaxial arcs square to their axis, radius constant or 
 height) or a torus (an arc turned about an axis in its plane) — read off the numbers, never a word —
 kept only when the sheet's points at every node lie on it and the face's area there (`props::area`)
 agrees with the sheet's, both within `AGREE` (1e-10).
+
+## A swept wall's section is a curve of the tool posed, or the contact across a strip of its surface
+
+**Gate:** `exact_runs::a_carried_run_is_its_curve_posed`,
+`exact_runs::a_contact_run_touches_to_its_rounding`, `exact_runs::a_posed_run_is_held_by_its_enclosure`,
+`chained_curves::a_chain_reads_each_piece_over_its_span`,
+`chained_curves::a_point_on_a_chain_is_found_on_its_piece`.
+
+**A face family's wall carries a section read in the tool's own coordinates** (`family::Run`), so
+that a sweep's walls are exact and fitted only when a file is written. `Run::Carried` is a curve of
+the tool posed: its numbers the pose (a rotation and a place, nine) and the span of the curve. A
+sharp chain of the tool's edges, met end to end, is one curve (`chained::Chained`, over `[0, n]`,
+its `k`th piece over `[k, k + 1]` either way along its own span, its rates the piece's scaled, broken
+at every joint), so a chain's fan is one carried run with no seam where its edges meet.
+`Run::Contact` is the root across a strip of the tool's surface of `N · (v₀ + ω × S) = 0`, the
+tool's surface tangent to its own motion: its numbers the pose, the body twist (`ω`, `v₀`), the
+strip's two ends, the root's Chebyshev series across (`family::contact_numbers`,
+`family::chebyshev`) and the series' measured miss. The point is the root polished by Newton from
+the series, its partials by the implicit function theorem, so the wall touches the tool to the
+root's rounding at every point. Each coefficient is held between stations to `SEED_HOLD` (1e-10) of
+the strip, and a road chooses the series' length by its miss, doubling until within that. **Its
+enclosure** is the series enclosed term by term (`chebyshev_range`; Clenshaw's recurrence in
+intervals widens by `1 + √2` a step), widened by its coefficients' hold and twice its miss, the
+surface's enclosure read over the root's box. The point is also met by the mean-value form, about
+the sheet's own point at the box's middle (its root polished, exact to its rounding) with the
+box's enclosed rates. Those rates are the series', widened by a millionth of themselves and by
+the slack times the series' length squared (Markov's bound on a polynomial's rate). On the
+thread's walls the series' rates stand within 1.2e-8 of the root's. So the enclosure narrows
+with its box to the rounding and has no floor: about the series alone it stopped at 1.7e-6, along
+a strip running a turn and a half up a flank, thirty times the kernel's tolerance, and a rail
+lying on the fan beside it could be proved there in no piece. It contains every point and both
+rates, and closes on the sampled spread to within 1.5 times at 1/64 of the strip. It is not proved (`Patch::proved` false)
+until an interval Newton step on the root proves it.
+
+## A candidate fan is parted by its incident faces' contact rails
+
+**Gate:** `swept_candidates::a_chain_touch_between_looks_is_a_root`,
+`swept_candidates::every_candidate_has_a_closed_boundary` (over 0.3 rad; over a whole turn,
+`swept_candidates::every_candidate_has_a_closed_boundary_over_a_whole_turn`, slow tier),
+`swept_candidates::a_plane_contact_line_sweeps_a_cylinder`,
+`zero_set::a_whole_rim_in_contact_is_not_a_list_of_isolated_roots`.
+
+On each sharp edge the two incident groups give two functions
+`g(t,s) = (n, C × n) · (v₀, ω)` (#1121 §2). The first factor depends only on the edge parameter,
+the second only on the roll. The strip road encloses both factors and their derivatives and
+traces each zero set in these parameters. Under a constant twist an isolated root, including
+a touch, gives a rail over the whole roll. Between rails a fan can bound only where the two
+outward normal velocities have opposite signs. A frame at rest leaves the source's body
+twist unchanged. If a segment's roots cannot be isolated within the one-dimensional search
+budget, the trace fails with that segment's endpoints.
+
+Each rail carries the group and the chain. Its fan image uses the edge's fraction in the
+chain, reversed when the chain walks it backwards. Its wall image uses the same instant.
+A plane's contact line is carried as a line over the roll and cut by the same rails.
+Each sheet's rim and rail images close in its own parameters before depth is read.
+
+## A screwed or slid section's side is its distance to the surface the carry makes whole
+
+**Gate:** `blend_sides::the_continued_surface_is_the_zero_set_and_the_side_its_normal_distance`,
+`blend_sides::the_side_is_continuous_past_the_patch_edges`.
+
+**A definition may give the distance to the surface it continues** (`SurfaceDefinition::side`), and
+`Surface::implicit`, `gradient` and `side` read that before the patch's own. A swept section's
+patch (`blend::Blend`, one section, a line or a spline, screwed or slid) answers it in the carry's
+invariants: a point's radius about the screw's axis and its height less the lead's share of its
+angle, modulo the pitch, or its place in a slide's section plane. It finds the section's nearest
+point there (a line's past either end of its span: the line runs on), carries it level with the
+point, and gives the distance along the normal there. The nearest point is the best of every
+sample nearer than those beside it, each refined: a contact curve screwed passes near itself in
+the invariants, and its nearest sample alone read a point of the patch 1.5e-4 off it
+(`swept_contacts::each_sheet_is_given_its_meeting_with_the_tool_at_each_end`). The side is smooth across every edge of the
+patch, and its zero set is the whole screw or slide. The patch's own distance (its nearest point,
+clamped) jumps where that point passes from one edge to another. A march across a tool's flank
+posed at the end of a roll laid a branch along each jump, and a foot held at the line's end gave a
+normal that was the end's, a rate 3e-4 for nought along the rim the flank touches. The pose
+meeting took 72 s for that and now takes 0.06 s.
 
 ## A wall's warm foot held at the edge of its domain is believed only on its point
 
