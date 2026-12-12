@@ -137,6 +137,19 @@ fn a_walls_fold_field_is_held_by_its_bound() {
         let field = Field::new(&folding);
         if !field.bounded() { continue }
         bounded += 1;
+        // H uses the derivatives of g, while read uses the curvature
+        // and the motion's acceleration directly. Check their orientation
+        // on either side independently of the enclosure arithmetic.
+        let [a,b] = w.sheet.span();
+        for u in [0.,0.25,0.5,0.75,1.] {
+            for z in [0.,0.5,1.] {
+                let value = folding.read([u,a+z*(b-a)]).unwrap().value;
+                let (h,_) = field.at([u,z]).unwrap();
+                if value.abs() > SOLVED {
+                    assert!(h*value > 0.,"wall {k} at ({u}, {z}): H {h}, F″ {value}");
+                }
+            }
+        }
         // (the rows: along the middle of the roll, and through the fold's point there)
         let fold = w.folds.folds.first().map(|f| f.points[f.points.len()/2].us);
         let mut rows = vec![[0.5,0.5]];
@@ -195,6 +208,11 @@ fn every_wall_a_cut_names_is_built_over_a_whole_turn() {
     let tool = thread();
     let tol = cad_kernel::geom::tolerance(tool.size());
     let named = cad_kernel::swept::strips::named(&tool,&in_mesh(),[0.,TAU],0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
-    assert!(named.walls > 0,"cuts name walls: {named:?}");
+    eprintln!("whole turn: {named:?}");
+    assert!(named.proved,"every wall searched with enclosures");
+    assert_eq!(named.folds,6);
+    assert!(named.residual.into_iter().all(|r| r <= SOLVED),"worst [g, F″]: {:?}",named.residual);
+    assert_eq!(named.walls,named.by_group.iter().sum::<usize>());
+    assert!(named.by_group[3] >= 7,"the missing flank's cuts must be exercised: {named:?}");
     assert!(named.unbuilt.is_empty(),"cuts name walls not built: {:?}",named.unbuilt);
 }

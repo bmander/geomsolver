@@ -64,6 +64,37 @@ fn a_plane_contact_line_sweeps_a_cylinder() {
     assert_eq!(planes,4);
 }
 
+/// Replay one interior witness from each of the 14 group-3 cuts of #1121.
+/// Traced at 1ef0c9f7 with the 8×8 lattice, 512 roll steps and bar 0.01.
+/// Each row is ([fraction across, witness instant], world point), followed
+/// by the cut index in that run. The current tracer splits cuts differently.
+fn cone_flank_witnesses(sheets: &[cad_kernel::topo::Brep],tol: f64) {
+    let witnesses: [([f64;2],[f64;3]);14] = [
+        ([0.75328061825597, 3.34676321585745], [37.810659313599, 25.462869063538, 12.521347175284]), // 14
+        ([0.30766870507673, 0.00000000552681], [30.715300783061, 29.480449083187, -0.165388331366]), // 49
+        ([0.23956676650560, 0.00000008945082], [31.054095138478, 29.483600194591, -0.195397008986]), // 50
+        ([0.16254104636024, 0.00000006081967], [31.437260070692, 29.487083059148, -0.229322975346]), // 51
+        ([0.09075482283766, 0.00000005915886], [31.794339339722, 29.490253934510, -0.260927528267]), // 52
+        ([0.24181801630489, 0.00000007084789], [31.042895910265, 29.483497136227, -0.194405212823]), // 58
+        ([0.29801951193423, 3.68002491202152], [40.000000000000, 24.819468452539, 12.690882923828]), // 78
+        ([0.42331163280236, 2.91428798805841], [36.221057516967, 26.114647449149, -0.413290188871]), // 162
+        ([0.00000043208741, 0.00798080260538], [32.245585738380, 29.485517414562, -0.300157268128]), // 208
+        ([0.00000011078491, 0.64384948135918], [32.225815813550, 28.803606634540, -0.243752033369]), // 209
+        ([0.00000142718559, 2.80490794953075], [41.599687504202, 25.770777695965, 12.897920796639]), // 221
+        ([0.07238871397981, 3.41344159187277], [34.918854797780, 25.691671050342, 12.259316532065]), // 312
+        ([0.94174796278517, 4.44951005749804], [42.915802380920, 23.457504376377, 12.894945574802]), // 331
+        ([0.02514520252379, 5.34427900474908], [43.969868708134, 22.102236984068, -0.928342315800]), // 376
+    ];
+    for (uv,p) in witnesses {
+        assert!(sheets.iter().skip(2).any(|b| {
+            let face = &b.faces()[0];
+            if !face.name.face.ends_with("on group 3") { return false }
+            let [a,b] = b.edges()[1].t;
+            (a..=b).contains(&uv[1]) && distance(face.surface.point(uv),p) <= tol
+        }),"no cone flank at {uv:?} through {p:?}");
+    }
+}
+
 /// **The thread's candidates in mesh over `roll`, each sheet's boundary closed**: every tool edge
 /// posed at an end is a meeting on each face it bounds, every meeting lies on each face it is used
 /// on (its samples and its ends), and each side of every swept sheet's square is covered once, end
@@ -73,6 +104,7 @@ fn closed_boundaries(roll: [f64;2]) -> (usize,usize,usize,usize) {
     let tool = thread();
     let tol = tolerance(tool.size());
     let (sheets,meetings) = candidate_sheets(&tool,&in_mesh(),roll,tol).unwrap();
+    if roll == [0.,TAU] { cone_flank_witnesses(&sheets,tol) }
     assert_eq!(sheets[0].faces().len(),20);
     assert_eq!(sheets[1].faces().len(),20);
     let fans = sheets.iter().skip(2).filter(|s| s.faces()[0].name.face.starts_with("fan")).count();

@@ -95,6 +95,8 @@ pub trait Field {
     fn surface(&self,uv: Uv) -> (V,V,V);
     /// The surface's point at `uv` alone, `surface`'s first, where the caller reads it for less.
     fn place(&self,uv: Uv) -> V { self.surface(uv).0 }
+    /// Relative axis weights for subdividing enclosure boxes, independent of march spacing.
+    fn split_scale(&self) -> Uv { [1.,1.] }
     /// Enclosures of `f` and its gradient over `cell`, where the caller has them.
     fn bound(&self,_cell: Rect) -> Option<Bound> { None }
 }
@@ -214,6 +216,7 @@ struct Seed { uv: Uv,end: End,used: bool }
 
 struct Tracer<'a,F: Field> {
     field: &'a F,
+    mode: Mode,
     q: &'a Question<'a>,
     /// the step of `differenced`
     step: [f64;2],
@@ -231,21 +234,33 @@ struct Tracer<'a,F: Field> {
 /// **The zero set of `field` over the question's domain, traced** (see the module): every piece,
 /// and what the search for closed curves showed. Refused, by name, where a march's step falls
 /// under the rounding or a march or search runs past the cap.
-pub fn trace<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> { traced(field,q,true) }
+pub fn trace<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> { traced(field,q,Mode::Search) }
 
 /// **The pieces through the caller's seeds alone** (#942): each seed pulled onto the zero set and
 /// marched both ways, ending as `trace`'s pieces do, with no seeds sought on the boundary and no
 /// search for the rest — for a caller that knows where its curves are (a meeting's corners) and
 /// cannot pay for the proof. `Search::sought` is false: nothing is claimed complete.
-pub fn through<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> { traced(field,q,false) }
+pub fn through<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> { traced(field,q,Mode::Through) }
 
-fn traced<F: Field>(field: &F,q: &Question,complete: bool) -> Result<Traced<F::At>,KernelError> {
+#[derive(Clone,Copy,PartialEq)]
+enum Mode { Through,Search,Isolated }
+
+/// A single smooth field with bounds on a rectangle, with every rim seed
+/// isolated by interval slopes. A failed enclosure must subdivide, never
+/// silently turn an edge into samples. No inner edges for this reading.
+pub fn isolated<F: Field>(field: &F,q: &Question) -> Result<Traced<F::At>,KernelError> {
+    if !q.edges.is_empty() { return Err(KernelError::failed("isolated tracing requires a rectangle without inner edges")) }
+    traced(field,q,Mode::Isolated)
+}
+
+fn traced<F: Field>(field: &F,q: &Question,mode: Mode) -> Result<Traced<F::At>,KernelError> {
+    let complete = mode != Mode::Through;
     if !(q.tol > 0. && q.feature >= q.tol) {
         return Err(KernelError::failed(format!("a zero set traced to a tolerance of {:e} with a feature size of {:e}: the feature must be \
             no less than the tolerance",q.tol,q.feature)))
     }
     let r = q.rect;
-    let mut t = Tracer {field,q,step:[THIRD_READ*(r[0][1]-r[0][0]),THIRD_READ*(r[1][1]-r[1][0])],seeds:Vec::new(),
+    let mut t = Tracer {field,mode,q,step:[THIRD_READ*(r[0][1]-r[0][0]),THIRD_READ*(r[1][1]-r[1][0])],seeds:Vec::new(),
         pieces:Vec::new(),chords:Vec::new(),grid:Grid::new(q.feature),steps:0,last:std::cell::Cell::new(None)};
     // the rim's sign changes and touches, then the inner edges'
     let corners = [[r[0][0],r[1][0]],[r[0][1],r[1][0]],[r[0][1],r[1][1]],[r[0][0],r[1][1]]];
@@ -501,6 +516,40 @@ impl<'a,F: Field> Tracer<'a,F> {
         (!self.undercut(q,&lq)).then_some(q)
     }
 
+    /// The restriction to one coordinate, retaining its native scale.
+    /// An enclosure may not exist over a long stretch. In that case the
+    /// isolator halves it until the derivative can be enclosed.
+    fn isolated_seeds(&self,p: Uv,q: Uv) -> Result<Vec<Uv>,KernelError> {
+        use crate::util::isolate;
+        let k = usize::from(p[0] == q[0]);
+        let span = [p[k].min(q[k]),p[k].max(q[k])];
+        // The isolator probes a width either side of a possible touch.
+        let at = |t: f64| { let mut x = p; x[k] = t.clamp(span[0],span[1]); x };
+        let bound = |a,b| { let mut c = p.map(|x| [x,x]); c[k] = [a,b]; self.field.bound(c) };
+        let failed = std::cell::Cell::new(false);
+        let width = self.q.tol/self.length(p,if k == 0 { [1.,0.] } else { [0.,1.] });
+        let read = |x| self.field.least(at(x)).and_then(|r| Some((r.f,r.grad?[k])));
+        let f = isolate::Parts {
+            at:&|x| read(x).unwrap_or_else(|| { failed.set(true); (f64::NAN,f64::NAN) }),
+            value:&|x| {
+                let v = bound(x,x).map_or(Iv::ANY,|b| b.value);
+                if v.bounds().is_none() { failed.set(true) }
+                v
+            },
+            slope:&|a,b| {
+                let d = bound(a,b).and_then(|b| b.grad).map_or(Iv::ANY,|g| g[k]);
+                if b-a <= width && d.bounds().is_none() { failed.set(true) }
+                d
+            },
+        };
+        let near = |x| self.least(at(x)).is_some_and(|r| self.off(at(x),&r) <= self.q.tol);
+        let roots = isolate::roots(&f,span,width,&near).map_err(KernelError::from)?;
+        if failed.get() {
+            return Err(KernelError::failed(format!("cannot enclose the zero set along {p:?} to {q:?}")))
+        }
+        Ok(roots.into_iter().map(|r| at(r.at)).collect())
+    }
+
     /// **The zeros along the segment from `p` to `q`** (a side of the rectangle or of a cell),
     /// isolated by the bound along it where there is one, else sampled at the feature size. `known`:
     /// a root the bound isolates within the tolerance of a piece traced already is that piece's
@@ -509,6 +558,7 @@ impl<'a,F: Field> Tracer<'a,F> {
     /// after cell: where `f`'s rounding leaves its sign in doubt near a root, a bracket read to the
     /// rounding closes a bit at a time).
     fn segment_seeds(&self,p: Uv,q: Uv,known: bool) -> Result<Vec<Uv>,KernelError> {
+        if self.mode == Mode::Isolated { return self.isolated_seeds(p,q) }
         let mut out = Vec::new();
         let at = |t: f64| lerp(p,q,t);
         let read = |t: f64| self.field.least(at(t)).map(|v| v.f);
@@ -945,8 +995,13 @@ impl<'a,F: Field> Tracer<'a,F> {
             let bound = self.field.bound(c);
             if let Some(b) = bound {
                 if !b.value.has_zero() { out.free += 1; continue }
-                if b.grad.is_some_and(|g| !g[0].has_zero() || !g[1].has_zero()) {
+                if let Some(grad) = b.grad.filter(|g| !g[0].has_zero() || !g[1].has_zero()) {
                     out.monotone += 1;
+                    // On a smooth closed component the second coordinate
+                    // has an extremum, where the first partial vanishes.
+                    // Only cells that can contain such a point need interior
+                    // seeds. This argument does not cover branch switches.
+                    if self.mode == Mode::Isolated && !grad[0].has_zero() { continue }
                     let corners = [[c[0][0],c[1][0]],[c[0][1],c[1][0]],[c[0][1],c[1][1]],[c[0][0],c[1][1]]];
                     for k in 0..4 {
                         for uv in self.segment_seeds(corners[k],corners[(k+1)%4],true)? {
@@ -962,8 +1017,12 @@ impl<'a,F: Field> Tracer<'a,F> {
             // long meeting near tangency is a band where `f` is all but nought, which a bound of
             // `f` alone clears only cell by tiny cell)
             let graded = bound.is_some_and(|b| b.grad.is_some());
-            let leaf = if graded { tol } else { feature };
+            let leaf = if graded || self.mode == Mode::Isolated { tol } else { feature };
             if 2.*reach <= leaf {
+                if self.mode == Mode::Isolated && !graded {
+                    out.unresolved.push(c);
+                    continue
+                }
                 if self.beside(mid,reach+leaf) { out.beside += 1; continue }
                 if let Some(s) = self.pulled(mid,reach) {
                     self.from_seed(s,None)?;
@@ -984,7 +1043,8 @@ impl<'a,F: Field> Tracer<'a,F> {
             let (pu,pv) = (self.point([c[0][0],mid[1]]),self.point([c[0][1],mid[1]]));
             let (qu,qv) = (self.point([mid[0],c[1][0]]),self.point([mid[0],c[1][1]]));
             let way = |a: V,b: V| distance(a,m)+distance(m,b);
-            if way(pu,pv) >= way(qu,qv) {
+            let [u,v] = self.field.split_scale();
+            if u*way(pu,pv) >= v*way(qu,qv) {
                 cells.push([[mid[0],c[0][1]],c[1]]);
                 cells.push([[c[0][0],mid[0]],c[1]]);
             } else {

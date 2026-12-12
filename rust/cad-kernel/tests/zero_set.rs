@@ -186,6 +186,46 @@ fn a_loop_far_under_a_grid_cell_is_found() {
     assert!((turns(&t.pieces[0],s,c).abs()-1.).abs() < 1e-9);
 }
 
+/// The fold search has no samples to fall back on. The closed component
+/// must be seeded inside, and two close roots on a long rim must both be
+/// found even though both endpoints have the same sign.
+#[test]
+fn isolated_tracing_finds_an_interior_loop_and_two_close_rim_roots() {
+    use cad_kernel::zero_set::isolated;
+    let s = [1.,1.];
+    for (c,closed) in [([0.1234,-0.2718],true),([0.1234,-1.],false)] {
+        let r = 0.002;
+        let plane = Plane::new(s,vec![Box::new(move |[x,y]| {
+            let (a,b) = (x-c[0],y-c[1]);
+            (a*a+b*b-r*r,Some([2.*a,2.*b]),0.)
+        })]).bounded(move |cell| {
+            // Long edges have no usable enclosure. Sampling every
+            // feature length along the rim would miss both crossings.
+            if cell.iter().any(|[a,b]| b-a > 0.5) { return Bound {value:Iv::new(-1.,10.),grad:None} }
+            let (x,y) = xy(cell,s);
+            let (a,b) = (x-k(c[0]),y-k(c[1]));
+            Bound {value:sq(a)+sq(b)-k(r*r),grad:Some([a.times(2.),b.times(2.)])}
+        });
+        let t = isolated(&plane,&question([[-1.,1.],[-1.,1.]],TOL,0.2)).unwrap();
+        assert!(t.search.sought && t.search.unresolved.is_empty() && t.search.sampled == 0);
+        assert_eq!(t.pieces.len(),1);
+        let p = &t.pieces[0];
+        assert_eq!(p.closed(),closed);
+        if !closed {
+            assert_eq!(p.ends,[End::Rim,End::Rim]);
+            assert!(((p.uv[0][0]-p.uv.last().unwrap()[0]).abs()-2.*r).abs() < TOL);
+        }
+        assert_on(&t,s,|p| ((p[0]-c[0]).dhypot(p[1]-c[1])-r).abs(),TOL);
+    }
+}
+
+#[test]
+fn an_unbounded_rim_cannot_pass_as_isolated() {
+    let plane = Plane::new([1.,1.],vec![Box::new(|[x,_]| (x,Some([1.,0.]),0.))]);
+    let q = question([[-1.,1.],[-1.,1.]],0.01,0.2);
+    assert!(cad_kernel::zero_set::isolated(&plane,&q).is_err());
+}
+
 #[test]
 fn two_loops_close_together_are_both_found() {
     // two circles a two-hundredth apart, each a tenth of the feature size across

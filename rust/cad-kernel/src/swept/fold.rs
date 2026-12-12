@@ -15,11 +15,11 @@
 //! a fold is solved to the rounding whatever the tool's size or speed.
 //!
 //! **Found** (`Folding::folds`), every fold of the wall and none missed: the fold is the zero set
-//! of `Field` over the wall's square, traced by `zero_set::trace`, whose search for what does not
+//! of `Field` over the wall's square, traced by `zero_set::isolated`, whose search for what does not
 //! reach the square's edge is proved by `Field::bound` — over a cell, `H` and its gradient enclosed
 //! (`H`, `F″` times a positive factor and with no division in it, a polynomial in the surface's
 //! partials and the twist's, read in `util::taylor`'s series over the cell's box: `jets::surface`,
-//! `jets::motion`), the contact `a` over the cell enclosed first by the interval Newton step on
+//! `jets::twist`), the contact `a` over the cell enclosed first by the interval Newton step on
 //! `g`. A cell where `H` misses nought holds no fold; one where it runs one way along a parameter
 //! holds no closed fold, and its edges' roots are isolated by the bound; so a fold however small is
 //! traced, and a cell no bound settles is refused by name. Where a surface or a motion has no
@@ -86,7 +86,7 @@ impl Folding<'_> {
     /// **The fold's reading at `(u, s)`** (see the module): where it touches in the strip, its
     /// point, and `F″` over its terms' size. None where the contact or its normal is not read.
     pub fn read(&self,us: Uv) -> Option<Point> {
-        let (a0,t) = self.sheet.contact_at(us)?;
+        let (a0,t) = self.sheet.contact_seed(us)?;
         let w = Twist::body(self.path.at(us[1]).ok()?);
         let dw = super::general::rate(self.path,us[1]).ok()?;
         let a = self.across.root(t,w.omega,w.v0,a0);
@@ -117,15 +117,16 @@ impl Folding<'_> {
 
     /// **The contact's `g` and the fold's `H` in series at `(a, t, s)`** (`Field`, the module):
     /// `X = S(P(a, t))` and its partials in the strip's own `(a, t)`, the body twist `(ω, v₀)` of
-    /// the motion's pose and its rate by `s` (`jets::body`), `n = X_a × X_t`, `v = v₀ + ω × X`;
+    /// the motion's pose and its rate by `s` (`jets::twist`), `n = X_a × X_t`, `v = v₀ + ω × X`;
     /// `g = n · v`; with `A`, `B` the tangential velocity's components in `(X_a, X_t)` times the
-    /// Gram determinant `D`, `H = −n · (X_aa A² + 2 X_at A B + X_tt B²) + D² (n · (ω × v) − n ·
-    /// (v₀′ + ω′ × X))` — `F″ |n| D²` on the contact, turned by the strip's map's orientation and
-    /// outward. Its value and first rates are a fold's (the twist's rate is a derivative taken
-    /// twice: higher coefficients are none of `H`'s). None where a reading has no series, or the
-    /// strip's map is not oriented over the box.
-    fn series<C: Coef>(&self,a: S<C>,t: S<C>,s: S<C>) -> Option<(S<C>,S<C>)> {
+    /// Gram determinant `D`, the fold is `H = A g_a + B g_t − D g_s`. Indeed at
+    /// contact `v` is tangent, so differentiating `n · X_i = 0` gives
+    /// `n_i · v = −n · (A X_ia + B X_it)/D`. Thus `H = D |n| F″` up to orientation.
+    /// Reusing the derivatives of g avoids a second fundamental form and a
+    /// second power of D, both expensive and wide over a box.
+    fn series<C: Coef>(&self,a: C,t: C,s: C) -> Option<(S<C>,S<C>)> {
         let across = self.across;
+        let (a,t) = (Tay::var(0,a),Tay::var(1,t));
         let (c0,c1) = (side(across,0,a)?,side(across,1,a)?);
         let c = c0+t*(c1-c0);
         let (u,v) = if across.along == 0 { (a,c) } else { (c,a) };
@@ -134,10 +135,7 @@ impl Folding<'_> {
         let turn = if jac.lo() > 0. { self.outward } else { -self.outward };
         let x = jets::surface(&across.surface,u,v)?;
         let (xa,xt): (S3<C>,S3<C>) = (x.map(|q| q.partial(0)),x.map(|q| q.partial(1)));
-        let (xaa,xat,xtt): (S3<C>,S3<C>,S3<C>) = (xa.map(|q| q.partial(0)),xa.map(|q| q.partial(1)),xt.map(|q| q.partial(1)));
-        let pose = jets::motion(self.path,s)?;
-        let (omega,v0) = jets::body(&pose,2);
-        let (domega,dv0): (S3<C>,S3<C>) = (omega.map(|q| q.partial(2)),v0.map(|q| q.partial(2)));
+        let (omega,v0) = jets::twist(self.path,s,2)?;
         // (`g` to the second order, what the contact's quadratic in a cell reads of it
         // (`Field::modelled`); `H` to the first, its value and rates: each product summed only so
         // far, `Tay::times_to`)
@@ -150,11 +148,7 @@ impl Folding<'_> {
         let (b1,b2) = (ds(xa,vel,1),ds(xt,vel,1));
         let det = m(a11,a22)-m(a12,a12);
         let (pa,pb) = (m(a22,b1)-m(a12,b2),m(a11,b2)-m(a12,b1));
-        let (paa,pab,pbb) = (m(pa,pa),m(pa,pb).scaled(2.),m(pb,pb));
-        let curving: S3<C> = std::array::from_fn(|k| m(xaa[k],paa)+m(xat[k],pab)+m(xtt[k],pbb));
-        let rated = xs(domega,x,1);
-        let rated: S3<C> = std::array::from_fn(|k| dv0[k]+rated[k]);
-        let h = m(m(det,det),ds(n,xs(omega,vel,1),1)-ds(n,rated,1))-ds(n,curving,1);
+        let h = m(pa,g.partial(0))+m(pb,g.partial(1))-m(det,g.partial(2));
         Some((g,h.scaled(turn)))
     }
 
@@ -187,13 +181,14 @@ impl Folding<'_> {
     }
 
     /// **The wall's folds** (see the module), each laid within `tol`: the zero set of the fold's
-    /// field (`Field`) over the wall traced by `zero_set::trace`, each point it returns polished onto
+    /// field (`Field`) over the wall traced by `zero_set::isolated`, each point it returns polished onto
     /// the fold — one on the square's edge held there — and each open fold run the way the roll
     /// runs. Refused by name where the field's bound leaves a cell unsettled.
     pub fn folds(&self,tol: f64) -> Result<Folds,Unbuilt> {
         let field = Field::new(self);
         let q = crate::zero_set::Question {rect:[[0.,1.],[0.,1.]],edges:&[],seeds:&[],tol:TRACE,feature:FEATURE};
-        let traced = crate::zero_set::trace(&field,&q)?;
+        let traced = if field.bounded() { crate::zero_set::isolated(&field,&q)? }
+            else { crate::zero_set::trace(&field,&q)? };
         let search = traced.search;
         if field.ends.is_some() && !search.unresolved.is_empty() {
             let at: Vec<[Uv;2]> = search.unresolved.iter().map(|c| [self.unscaled([c[0][0],c[1][0]]),self.unscaled([c[0][1],c[1][1]])]).collect();
@@ -203,6 +198,9 @@ impl Folding<'_> {
         let proved = field.ends.is_some() && search.sampled == 0;
         let mut out = Vec::new();
         for piece in traced.pieces {
+            if piece.ends.contains(&crate::zero_set::End::Undefined) {
+                return Err(Unbuilt::failed("fold: a trace ended inside the wall"))
+            }
             let closed = piece.closed();
             let mut zs = piece.uv;
             if closed { zs.pop(); }
@@ -218,6 +216,9 @@ impl Folding<'_> {
             let (first,last) = (points[0].us,points[points.len()-1].us);
             if !closed && (last[1],last[0]) < (first[1],first[0]) { points.reverse() }
             let (points,curve) = self.laid(points,closed,tol);
+            if let Some(p) = points.iter().find(|p| !(p.contact.abs() <= SOLVED && p.value.abs() <= SOLVED)) {
+                return Err(Unbuilt::failed(format!("fold: unsolved at {:?}: g {}, F″ {}",p.us,p.contact,p.value)))
+            }
             out.push(Fold {points,closed,curve});
         }
         Ok(Folds {folds:out,proved})
@@ -331,7 +332,7 @@ impl<'f,'a> Field<'f,'a> {
         let [a,b] = folding.roll();
         let stretch = (STRETCH*(b-a).abs()).max(1.);
         let mut f = Field {folding,ends:None,stretch};
-        let ends = |s: f64| -> Option<[f64;2]> { Some([folding.sheet.contact_at([0.,s])?.1,folding.sheet.contact_at([1.,s])?.1]) };
+        let ends = |s: f64| -> Option<[f64;2]> { Some([folding.sheet.contact_seed([0.,s])?.1,folding.sheet.contact_seed([1.,s])?.1]) };
         if let (Some(e),Some(o)) = (ends(a),ends(b)) {
             // (the run's ends held over the roll, but for its numbers' rounding)
             let near = 1e-12*(e[1]-e[0]).abs();
@@ -350,7 +351,7 @@ impl<'f,'a> Field<'f,'a> {
     /// The contact's root at `z`, in floats.
     fn root(&self,z: Uv) -> Option<f64> {
         let us = self.folding.unscaled(z);
-        let (a0,t) = self.folding.sheet.contact_at(us)?;
+        let (a0,t) = self.folding.sheet.contact_seed(us)?;
         let w = Twist::body(self.folding.path.at(us[1]).ok()?);
         Some(self.folding.across.root(t,w.omega,w.v0,a0))
     }
@@ -362,7 +363,7 @@ impl<'f,'a> Field<'f,'a> {
     fn read(&self,z: Uv) -> Option<(Tay<f64>,Tay<f64>)> {
         let (t,s) = self.ts(self.ends?,z);
         let a = self.root(z)?;
-        self.folding.series(Tay::var(0,a),Tay::var(1,t),Tay::var(2,s))
+        self.folding.series(a,t,s)
     }
 
     /// `H` and its gradient in `(u, z)` at `z`, in floats.
@@ -396,8 +397,8 @@ impl<'f,'a> Field<'f,'a> {
         // the contact as a quadratic in the cell's coordinates, in floats: the rates at the middle's
         // root, then Newton's step on `g`'s series there read along the cell's map
         // `(x, y) ↦ (q, t, s)` (`Tay::composed`) — its first two variables, the cell's
-        let (g,_) = self.read(mid)?;
         let am = self.root(mid)?;
+        let (g,_) = self.folding.series(am,tm,sm)?;
         let ga = g.d(0);
         if !(ga.abs() > 0.) { return None }
         let cellular = |k: usize,m: f64,h: f64| { let mut q = Tay::constant(m); q.c[1+k] = h; q };
@@ -422,7 +423,7 @@ impl<'f,'a> Field<'f,'a> {
         for _ in 0..3 {
             let mut a = Model::constant(q.c[0]);
             (a.c[1],a.c[2],a.c[3],a.c[4],a.c[5],a.c[7]) = (q.c[1],q.c[2],reach,q.c[4],q.c[5],q.c[7]);
-            let (g,h) = self.folding.series(Tay::var(0,a),Tay::var(1,t),Tay::var(2,s))?;
+            let (g,h) = self.folding.series(a,t,s)?;
             let gaa = g.d(0).range();
             if gaa.has_zero() { return None }
             let n = -(unreached(g.value()).range()/gaa);
@@ -459,6 +460,9 @@ impl crate::zero_set::Field for Field<'_,'_> {
     fn along(&self,z: Uv,_: &()) -> Option<crate::zero_set::Value<()>> { self.least(z) }
     /// The square, its roll stretched by `STRETCH` the roll's width (no less than the way across).
     fn surface(&self,z: Uv) -> (V,V,V) { ([z[0],self.stretch*z[1],0.],[1.,0.,0.],[0.,self.stretch,0.]) }
+    // The continuation stretch oversamples roll. Taylor boxes contract faster
+    // when split at comparable widths in across and actual roll.
+    fn split_scale(&self) -> Uv { if self.bounded() { [STRETCH,1.] } else { [1.,1.] } }
     /// **`H` and its gradient over `cell`**: the ranges of `modelled`'s models.
     fn bound(&self,cell: crate::zero_set::Rect) -> Option<crate::zero_set::Bound> {
         let (h,[du,dz]) = self.modelled(cell)?;
