@@ -54,21 +54,13 @@ pub struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub use
 /// face's outward normal where `flip` — and `None` where it is not read there.
 pub(crate) type Keep<'a> = dyn Fn(Face2,&Face,Uv,V) -> Option<Option<bool>>+Sync+'a;
 
-/// How near, in tolerances, two marks on one curve are one vertex, and an image's end lands on
-/// another's curve: where two sheets touch along a curve (a wall on its face posed at the end, along
-/// its rim) a cut beside them is traced to the square root of the tolerance times the curvature,
-/// `√(tol R)`, and leaves the rim at a slant; read nearer, it crossed the rim twice, `1e-4` apart.
-pub(crate) const SNAP: f64 = 1e4;
-/// The points of a cell it is read at, each held to the first's reading.
-const READS: usize = 3;
-/// The most pairs of its points, one read on the boundary and one off, a cell read both ways gives
-/// to heal it.
-const PARTINGS: usize = 3;
+/// Maximum separation in tolerances for joining marks at a vertex.
+const SNAP: f64 = 1e4;
 /// The most times a span of a fitted pcurve is halved.
 const HALVINGS: usize = 10;
 /// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
 /// stands off the curve at most (each span halved, `HALVINGS` times at most, until it does not).
-const SAG: f64 = 100.;
+const SAG: f64 = 10.;
 
 /// What went wrong, said with the point it went wrong at.
 fn refused(why: String,at: V) -> KernelError { KernelError::failed(why).at(crate::Witness::Point(at)) }
@@ -190,6 +182,8 @@ fn nearest(a: &Curve,sa: [f64;2],mut ta: f64,b: &Curve,sb: [f64;2],mut tb: f64) 
     (ta,tb,distance(a.point(ta),b.point(tb)))
 }
 
+const CROSS_SLACK: f64 = 1e-9;
+
 /// Where segments `p0 p1` and `q0 q1` cross, as their fractions; none where they are parallel or
 /// do not reach one another.
 fn crossing(p0: Uv,p1: Uv,q0: Uv,q1: Uv) -> Option<(f64,f64)> {
@@ -199,8 +193,7 @@ fn crossing(p0: Uv,p1: Uv,q0: Uv,q1: Uv) -> Option<(f64,f64)> {
     if !(den*den > 1e-24*scale2) { return None }
     let w = [q0[0]-p0[0],q0[1]-p0[1]];
     let (a,b) = ((w[0]*e[1]-w[1]*e[0])/den,(w[0]*d[1]-w[1]*d[0])/den);
-    const SLACK: f64 = 1e-9;
-    (a >= -SLACK && a <= 1.+SLACK && b >= -SLACK && b <= 1.+SLACK).then_some((a.clamp(0.,1.),b.clamp(0.,1.)))
+    (a >= -CROSS_SLACK && a <= 1.+CROSS_SLACK && b >= -CROSS_SLACK && b <= 1.+CROSS_SLACK).then_some((a.clamp(0.,1.),b.clamp(0.,1.)))
 }
 
 /// Twice the signed area a closed polygon of parameters encloses (counter-clockwise positive).
@@ -239,7 +232,7 @@ fn within(rings: &[Vec<Uv>],p: Uv,eps: f64) -> bool {
 
 /// **Points well inside the region `rings` bounds** (an outer polygon and its holes): along lines
 /// of constant `v` (or `u`, where it is the wider) across it, the middle of the widest stretch inside.
-fn inner_points(rings: &[Vec<Uv>],all: bool) -> Vec<Uv> {
+fn inner_points(rings: &[Vec<Uv>]) -> Vec<Uv> {
     let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
     for p in rings.iter().flatten() { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) } }
     let mut out = Vec::new();
@@ -261,7 +254,6 @@ fn inner_points(rings: &[Vec<Uv>],all: bool) -> Vec<Uv> {
             let m = 0.5*(w[0]+w[1]);
             out.push(if axis == 1 { [m,c] } else { [c,m] });
         }
-        if !all && out.len() >= READS { break }
     }
     out
 }
@@ -300,7 +292,8 @@ fn fitted(surface: &Surface,c: &Curve,samples: &[(f64,Uv)],tol: f64) -> Option<P
         let tm = 0.5*(a.0+b.0);
         let h = hermite(&a,&b,0.5);
         let x = c.point(tm);
-        if distance(surface.point(h),x) <= 0.25*tol || halvings[i] >= HALVINGS { i += 1; continue }
+        if distance(surface.point(h),x) <= 0.25*tol { i += 1; continue }
+        if halvings[i] >= HALVINGS { return None }
         let uv = surface.foot_from(x,h)?;
         let n = halvings[i]+1;
         pts.insert(i+1,(tm,uv,rate(tm,uv)?));
@@ -367,16 +360,16 @@ impl Half {
 #[derive(Clone,Copy,Debug)]
 struct Piece { m: usize,t: [f64;2],v: [usize;2] }
 
-/// **What sewing gave** (`sewn`): the boundary closed, or — reading to heal — the cells read both
+/// **What sewing gave** (`sewn`): the boundary closed, or the cells read both
 /// ways, each a face and two points of it, one read on the boundary and one off: a meeting not
 /// given parts them (#880 N7).
-pub(crate) enum Sewn { Closed(Brep),Parted(Vec<(Face2,Uv,Uv)>) }
+pub(crate) enum Sewn { Closed(Brep),Checked(usize),Parted(Vec<(Face2,Uv,Uv)>) }
 
 /// **The boundary the kept cells of `candidates`' faces close** (see the module), `meetings` all
 /// the curves where they meet, each cell read by `keep`; refused, with where, at a cell read two
 /// ways (a meeting not given parts it), a piece bounding one kept face or three (the boundary open
 /// or pinched there), or two kept faces walking it the same way.
-pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,heal: bool) -> Result<Sewn,KernelError> {
+pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,check_only: bool) -> Result<Sewn,KernelError> {
     let clock = crate::util::clock::Instant::now();
     let snap = SNAP*tol;
     let faces: Vec<Face2> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f))).collect();
@@ -475,6 +468,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                     halvings.insert(i+1,n);
                 }
             }
+            if crate::debug() && pts.len() > 2000 { eprintln!("arranged: {} on {:?} has {} chords",mt.name,faces[fi],pts.len()); }
             out.push((fi,Line2 {m,u,pts}));
         }
         out
@@ -497,46 +491,46 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         let mut out: Vec<Mark> = Vec::new();
         let mut pairs: Vec<(usize,usize)> = Vec::new();
         if ls.len() < 2 { return (out,pairs) }
-        // (crossings, through a grid over the face's parameters)
-        let (lo,hi) = ls.iter().flat_map(|l| l.pts.iter()).fold(([f64::INFINITY;2],[f64::NEG_INFINITY;2]),|(mut lo,mut hi),p| {
-            for k in 0..2 { lo[k] = lo[k].min(p.1[k]); hi[k] = hi[k].max(p.1[k]) }
-            (lo,hi)
-        });
-        let cells = 64usize;
-        let cell = [0,1].map(|k| ((hi[k]-lo[k])/cells as f64).max(1e-300));
-        let at = |x: f64,k: usize| (((x-lo[k])/cell[k]).floor() as i64).clamp(0,cells as i64-1);
-        let mut grid: BTreeMap<(i64,i64),Vec<(usize,usize)>> = BTreeMap::new();
-        for (li,l) in ls.iter().enumerate() {
-            for (k,w) in l.pts.windows(2).enumerate() {
+        // Query each unordered pair once. A fold can put tens of thousands
+        // of chords in one grid square. Keeping all pairs of those chords
+        // takes quadratic space even when their boxes are disjoint.
+        use crate::util::bvh::{Bounds,Bvh};
+        let segments: Vec<_> = ls.iter().enumerate().flat_map(|(i,l)| {
+            l.pts.windows(2).enumerate().map(move |(k,w)| {
                 let (a,b) = (w[0].1,w[1].1);
-                for x in at(a[0].min(b[0]),0)..=at(a[0].max(b[0]),0) {
-                    for y in at(a[1].min(b[1]),1)..=at(a[1].max(b[1]),1) { grid.entry((x,y)).or_default().push((li,k)) }
-                }
-            }
-        }
-        let mut seen: std::collections::BTreeSet<(usize,usize,usize,usize)> = std::collections::BTreeSet::new();
-        for list in grid.values() {
-            for (i,&(la,ka)) in list.iter().enumerate() {
-                for &(lb,kb) in &list[i+1..] {
-                    let (x,y) = (&ls[la],&ls[lb]);
-                    if x.m == y.m { continue }
-                    let key = if la < lb { (la,ka,lb,kb) } else { (lb,kb,la,ka) };
-                    if !seen.insert(key) { continue }
-                    let (p,q) = ((x.pts[ka],x.pts[ka+1]),(y.pts[kb],y.pts[kb+1]));
-                    let Some((fa,fb)) = crossing(p.0.1,p.1.1,q.0.1,q.1.1) else { continue };
-                    let (ma,mb) = (&meetings[x.m],&meetings[y.m]);
-                    let (ta,tb) = (p.0.0+(p.1.0-p.0.0)*fa,q.0.0+(q.1.0-q.0.0)*fb);
-                    let (sa,sb) = (ma.uses[x.u].span,mb.uses[y.u].span);
-                    let (ta,tb,d) = nearest(&ma.curve,sa,ta,&mb.curve,sb,tb);
-                    // (the nearest points in space held one in this face's parameters too: where a
-                    // sheet folds back through its own rim, the two curves' nearest approach in space
-                    // can stand far along the face from where their images cross)
-                    if d > snap || !agree(ma,ta,mb,tb,candidates,snap) { continue }
-                    let n = out.len();
-                    out.push(Mark {m:x.m,t:ta,p:ma.curve.point(ta)});
-                    out.push(Mark {m:y.m,t:tb,p:mb.curve.point(tb)});
-                    pairs.push((n,n+1));
-                }
+                let slack = [0,1].map(|j| CROSS_SLACK*(a[j]-b[j]).abs());
+                let lo = [0,1].map(|j| (a[j].min(b[j])-slack[j]).next_down());
+                let hi = [0,1].map(|j| (a[j].max(b[j])+slack[j]).next_up());
+                (i,k,Bounds {lo,hi})
+            })
+        }).collect();
+        let tree = Bvh::new(segments.iter().map(|s| s.2));
+        let mut hits = Vec::new();
+        for (i,&(la,ka,bounds)) in segments.iter().enumerate() {
+            hits.clear();
+            tree.query_box(bounds,|j| if i < j && ls[la].m != ls[segments[j].0].m { hits.push(j) });
+            hits.sort_unstable();
+            for &j in &hits {
+                let (lb,kb,_) = segments[j];
+                let (x,y) = (&ls[la],&ls[lb]);
+                let (p,q) = ((x.pts[ka],x.pts[ka+1]),(y.pts[kb],y.pts[kb+1]));
+                let Some((fa,fb)) = crossing(p.0.1,p.1.1,q.0.1,q.1.1) else { continue };
+                let (ma,mb) = (&meetings[x.m],&meetings[y.m]);
+                let (ta,tb) = (p.0.0+(p.1.0-p.0.0)*fa,q.0.0+(q.1.0-q.0.0)*fb);
+                let (sa,sb) = (ma.uses[x.u].span,mb.uses[y.u].span);
+                let (na,nb,d) = nearest(&ma.curve,sa,ta,&mb.curve,sb,tb);
+                // At a fold, Newton in space may leave the crossing
+                // for a nearby tangent branch. Retain the local mark
+                // only when it agrees on all shared charts too.
+                let (ta,tb) = if d <= snap && agree(ma,na,mb,nb,candidates,snap) {
+                    (na,nb)
+                } else if distance(ma.curve.point(ta),mb.curve.point(tb)) <= snap && agree(ma,ta,mb,tb,candidates,snap) {
+                    (ta,tb)
+                } else { continue };
+                let n = out.len();
+                out.push(Mark {m:x.m,t:ta,p:ma.curve.point(ta)});
+                out.push(Mark {m:y.m,t:tb,p:mb.curve.point(tb)});
+                pairs.push((n,n+1));
             }
         }
         // (an image's end on another's curve: where a cut lands on a rim, a rail or an edge)
@@ -631,7 +625,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     });
     // 6. each face's halves, cycles and cells, each cell read
     struct Arranged { halves: Vec<Half>,cell_of: Vec<Option<usize>>,cells: Vec<(Vec<usize>,Option<bool>)>,uses: Vec<(usize,usize)>,
-        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)>,ons: Vec<Vec<Uv>> }
+        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)> }
     let arranged: Vec<Result<Arranged,KernelError>> = crate::util::par::indices(faces.len(),|fi| {
         let f2 = faces[fi];
         let face = face_of(f2);
@@ -657,8 +651,11 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         let mut out: BTreeMap<usize,Vec<usize>> = BTreeMap::new();
         for (h,x) in halves.iter().enumerate() { out.entry(x.from).or_default().push(h) }
         for list in out.values_mut() {
-            let r = 0.5*list.iter().map(|&h| halves[h].length()).fold(f64::INFINITY,f64::min);
-            let mut keyed: Vec<(f64,usize)> = list.iter().map(|&h| (halves[h].way(r),h)).collect();
+            // An unrelated short edge can force two tangent branches
+            // to be compared within the rounding of their common end.
+            // Read each direction out to a fraction of its own span.
+            let radius = |h: usize| (0.25*halves[h].length()).min(0.02);
+            let mut keyed: Vec<(f64,usize)> = list.iter().map(|&h| (halves[h].way(radius(h)),h)).collect();
             keyed.sort_by(|a,b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             *list = keyed.into_iter().map(|x| x.1).collect();
         }
@@ -683,7 +680,12 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             }
             cycles.push(c);
         }
-        let ring = |c: &[usize]| -> Vec<Uv> { c.iter().flat_map(|&h| halves[h].pts[..halves[h].pts.len()-1].iter().copied()).collect() };
+        // A bridge walked out and back encloses no area. Including it
+        // stretches the scan box of a tiny cell along a dangling trace.
+        let ring = |c: &[usize]| -> Vec<Uv> {
+            c.iter().copied().filter(|&h| cycle_of[h] != cycle_of[twin(h)])
+                .flat_map(|h| halves[h].pts[..halves[h].pts.len()-1].iter().copied()).collect()
+        };
         let rings_c: Vec<Vec<Uv>> = cycles.iter().map(|c| ring(c)).collect();
         let areas: Vec<f64> = rings_c.iter().map(|r| area(r)).collect();
         // (the connected parts of the face's graph, by vertex)
@@ -732,15 +734,13 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             eprint!("{out}");
         };
         let mut parted: Vec<(Uv,Uv)> = Vec::new();
-        let mut cell_ons: Vec<Vec<Uv>> = vec![Vec::new();cells.len()];
         for (ci,cell) in cells.iter_mut().enumerate() {
             let polys: Vec<Vec<Uv>> = cell.0.iter().map(|&c| rings_c[c].clone()).collect();
-            let points = inner_points(&polys,heal);
+            let points = inner_points(&polys);
             let mut said: Option<(V,Option<bool>)> = None;
-            let mut read = 0;
             let mut outside = false;
             let mut tried: Vec<(Uv,Option<Option<bool>>)> = Vec::new();
-            // (healing, every point read: those on the boundary and those off)
+            // Audit every interior probe, including the ones after the first burial.
             let (mut ons,mut offs): (Vec<Uv>,Vec<Uv>) = (Vec::new(),Vec::new());
             for &uv in &points {
                 if !inside(&rings[fi],uv) { outside = true; break }
@@ -748,10 +748,9 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 let got = keep(f2,face,uv,p);
                 tried.push((uv,got));
                 let Some(here) = got else { continue };
-                read += 1;
                 if here.is_some() { ons.push(uv) } else { offs.push(uv) }
                 match (said,here) {
-                    (_,None) => { said = Some((p,None)); if !heal { break } }
+                    (_,None) => said = Some((p,None)),
                     (None,Some(_)) => said = Some((p,here)),
                     (Some((q,Some(there))),Some(h)) if there != h => {
                         if crate::debug() { narrate(cell,ci,&format!("read {there:?} at {q:?} and {here:?} at {p:?}")) }
@@ -760,7 +759,6 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                     }
                     _ => {}
                 }
-                if !heal && read >= READS { break }
             }
             if outside { cell.1 = None; continue }
             let Some((_,v)) = said else {
@@ -769,24 +767,27 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 return Err(refused(format!("arranged: a cell {ci} of face {f2:?} ({}) is read nowhere",face.surface.kind()),at))
             };
             cell.1 = v;
-            if v.is_some() { cell_ons[ci] = ons.clone() }
-            // (a cell read both ways: each point off with the point on nearest it, a few)
-            if heal && !ons.is_empty() {
-                for &off in offs.iter().take(PARTINGS) {
-                    let on = ons.iter().copied().min_by(|x,y| (x[0]-off[0]).hypot(x[1]-off[1]).total_cmp(&(y[0]-off[0]).hypot(y[1]-off[1]))).unwrap();
-                    parted.push((on,off));
-                }
-                if crate::debug() { eprintln!("arranged: cell {ci} of {f2:?} ({}) read on at {} and off at {} of its points",face.surface.kind(),ons.len(),offs.len()) }
+            // A single conflicting pair identifies the cell.
+            if !ons.is_empty() && !offs.is_empty() {
+                if crate::debug() { narrate(cell,ci,"mixed") }
+                let off = offs[0];
+                let on = ons.iter().copied().min_by(|x,y| (x[0]-off[0]).hypot(x[1]-off[1]).total_cmp(&(y[0]-off[0]).hypot(y[1]-off[1]))).unwrap();
+                parted.push((on,off));
+                if crate::debug() { eprintln!("arranged: cell {ci} of {f2:?} ({}) read on at {} and off at {} of its points {tried:?}",face.surface.kind(),ons.len(),offs.len()) }
             }
         }
         let cell_of: Vec<Option<usize>> = (0..halves.len()).map(|h| cell_of_cycle[cycle_of[h]]).collect();
-        Ok(Arranged {halves,cell_of,cells,uses,out,parted,ons:cell_ons})
+        Ok(Arranged {halves,cell_of,cells,uses,out,parted})
     });
     let arranged: Vec<Arranged> = arranged.into_iter().collect::<Result<_,_>>()?;
-    let mut parted: Vec<(Face2,Uv,Uv)> = arranged.iter().enumerate().flat_map(|(fi,a)| { let f = faces[fi]; a.parted.iter().map(move |&(x,y)| (f,x,y)) }).collect();
+    let parted: Vec<(Face2,Uv,Uv)> = arranged.iter().enumerate().flat_map(|(fi,a)| { let f = faces[fi]; a.parted.iter().map(move |&(x,y)| (f,x,y)) }).collect();
     if !parted.is_empty() && crate::timing() { eprintln!("arranged: {} cells read both ways by {:?}",parted.len(),clock.elapsed()) }
     if crate::timing() { eprintln!("arranged: cells read by {:?}: {} cells, {} kept",clock.elapsed(),arranged.iter().map(|a| a.cells.len()).sum::<usize>(),
         arranged.iter().map(|a| a.cells.iter().filter(|c| c.1.is_some()).count()).sum::<usize>()) }
+    // A piece with the wrong number of incident cells is a sewing
+    // failure. Only contradictory interior readings are contour errors.
+    if !parted.is_empty() { return Ok(Sewn::Parted(parted)) }
+    if check_only { return Ok(Sewn::Checked(arranged.iter().map(|a| a.cells.len()).sum())) }
     // 7. which pieces bound: on each face, a piece with one side kept (or both, turned the same way,
     // the face whole across it); each face's kept cells joined across the pieces they hold whole
     let mut bounding: Vec<Vec<(usize,bool)>> = vec![Vec::new();pieces.len()];
@@ -799,7 +800,6 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             let kept = |c: Option<usize>| c.and_then(|c| a.cells[c].1);
             match (kept(l),kept(r)) {
                 (Some(x0),Some(y0)) if x0 == y0 => g.join(l.unwrap(),r.unwrap()),
-                (Some(_),Some(_)) if heal && !parted.is_empty() => {}
                 (Some(_),Some(_)) => {
                     let p = &pieces[x.piece];
                     return Err(refused(format!("arranged: face {f2:?} is kept turned both ways across {}",meetings[p.m].name),meetings[p.m].curve.point(0.5*(p.t[0]+p.t[1]))))
@@ -834,28 +834,6 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             wrong.push(refused(format!("arranged: the two faces kept beside a piece of {} over {:?} ({}) walk it the same way",meetings[p.m].name,p.t,named(b)),at));
         }
     }
-    // (healing, a piece bounding one kept face or three is read against each kept cell beside it: a
-    // cell kept up to a piece whose other side is not is buried beside it where the piece is — a
-    // sliver beside a rail no point of the cell read, its cut seeded nowhere on the lattice — and
-    // the piece's point and the cell's nearest point read on part it, #1121)
-    if heal {
-        for (pi,b) in bounding.iter().enumerate() {
-            if b.is_empty() || b.len() == 2 { continue }
-            let p = &pieces[pi];
-            let mid = 0.5*(p.t[0]+p.t[1]);
-            for &(u,fi) in &present[pi] {
-                let a = &arranged[fi];
-                let Some(h) = a.halves.iter().position(|x| x.piece == pi) else { continue };
-                let uv = meetings[p.m].uv(u,mid,candidates);
-                for c in [a.cell_of[h],a.cell_of[h^1]].into_iter().flatten() {
-                    if a.cells[c].1.is_none() { continue }
-                    let near = a.ons[c].iter().copied().min_by(|x,y| (x[0]-uv[0]).hypot(x[1]-uv[1]).total_cmp(&(y[0]-uv[0]).hypot(y[1]-uv[1])));
-                    if let Some(on) = near { parted.push((faces[fi],on,uv)) }
-                }
-            }
-        }
-    }
-    if heal && !parted.is_empty() { return Ok(Sewn::Parted(parted)) }
     if !wrong.is_empty() {
         if crate::debug() {
             for w in &wrong { eprintln!("{} at {:?}",w.msg,w.witness) }

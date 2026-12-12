@@ -44,7 +44,7 @@
 use crate::geom::{Curve,Rigid,Surface,Uv};
 use crate::family::{Rail,Rim,Run};
 use crate::topo::{Brep,EdgeCurve};
-use super::arranged::{Face2,SNAP};
+use super::arranged::Face2;
 pub use super::arranged::{Meeting,Image,Use};
 use crate::trajectory::{Pose,Trajectory,Twist};
 use crate::util::space::{distance,norm};
@@ -671,11 +671,9 @@ fn folding<'a>(read: &Smooth,strip: &Strip,across: &'a crate::family::Across,pat
 /// Whether a strip's surface's own normal points out of the tool (`1`) or into it (`−1`).
 fn outward(read: &Smooth,strip: &Strip) -> f64 { if read.brep.faces()[read.groups[strip.group].faces[0]].reversed { -1. } else { 1. } }
 
-/// The lattice each candidate face's burial is read on for its cuts (`cuts::cuts`), a side's count.
-const CUT_LATTICE: usize = 8;
 /// Initial stack capacity for adaptive depth queries.
 pub(crate) const DEPTH_STACK: usize = 32;
-/// How deep, in tolerances, a point is buried to count so on the lattice.
+/// Distance in tolerances of the normal probes in trim::side_at.
 pub(crate) const CUT_DEPTH: f64 = 1e2;
 
 /// One curve and its images on the faces that meet along it. The two
@@ -849,14 +847,14 @@ pub fn candidate_sheets(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) ->
 
 /// **Cuts laid as meetings** (`meetings`), pushed to `out` after those given there: each on its
 /// own face at its traced parameters and on its partner at the witness's instant — a fan's or a
-/// wall's `(u, s)` with `s` that instant, a posed face's foot — and, `by_pair`, each pair's from
+/// wall's `(u, s)` with `s` that instant, a posed face's foot — and each pair's from
 /// the face of the two that traced more of it. A cut's points along a meeting given already (one
 /// with it in space and in the parameters of its face and its partner's) are dropped, the runs
 /// between kept, each with the point either side, which lands on it; and its points on the trivial
 /// branch of a sheet's meeting with what it is carried from, posed at an end (`on_rim`).
 #[allow(clippy::too_many_arguments)]
 fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[a,b]: [f64;2],tol: f64,cut: &[super::cuts::Cut],
-    by_pair: bool,out: &mut Vec<Meeting>) {
+    out: &mut Vec<Meeting>) {
     let fan_of = |c: usize| sheets.iter().position(|s| s.carries == Carries::Fan {chain:c});
     let sheet = |k: usize| (k+2,0usize);
     let near = ON*tol;
@@ -907,10 +905,14 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
     if crate::timing() && unpartnered > 0 { eprintln!("strips: {unpartnered} cuts with no candidate to meet") }
     // (the longest first, so a trace of one meeting again, shorter, is found along the first)
     let mut chosen: Vec<(usize,Vec<Option<(Face2,Uv)>>)> = traced.into_values().flat_map(|[x,y]| {
-        if !by_pair { x.1.into_iter().chain(y.1).collect() } else if x.0 >= y.0 { x.1 } else { y.1 }
+        if x.0 >= y.0 { x.1 } else { y.1 }
     }).collect();
     let length = |c: &super::cuts::Cut| -> f64 { c.pts.windows(2).map(|w| distance(w[0],w[1])).sum() };
     chosen.sort_by(|x,y| length(&cut[y.0]).total_cmp(&length(&cut[x.0])).then(x.0.cmp(&y.0)));
+    // Reuse chord images for all foot queries, including the cuts
+    // already laid. Evaluating a contact rail solves its section.
+    let polygon = |m: &Meeting| m.ts.iter().map(|&t| (t,m.curve.point(t))).collect::<Vec<_>>();
+    let mut chords: Vec<_> = out.iter().map(polygon).collect();
     let mut dropped = 0usize;
     {
         for (ci,at) in chosen {
@@ -938,13 +940,21 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                 let mine = std::iter::once((c.sheet,c.uv[i])).chain(at[i]);
                 mine.into_iter().all(|(f,uv)| m.uv_on(f,t,candidates).is_none_or(|x| {
                     let surface = &candidates[f.0].faces()[f.1].surface;
-                    let one = |x: Uv| super::arranged::one_in_parameters(surface,x,uv,SNAP*tol);
+                    let one = |x: Uv| super::arranged::one_in_parameters(surface,x,uv,ALONG*tol);
                     one(x) || surface.foot_from(m.curve.point(t),x).is_some_and(one)
                 }))
             };
-            let along: Vec<bool> = c.pts.iter().enumerate().map(|(i,&p)| rim(i) || out.iter().any(|m| {
-                m.uses.iter().any(|u| u.face == c.sheet) && lies_at(m,p,SNAP*tol).is_some_and(|t| one(m,i,t))
+            let mut along: Vec<bool> = c.pts.iter().enumerate().map(|(i,&p)| rim(i) || out.iter().zip(&chords).any(|(m,pts)| {
+                m.uses.iter().any(|u| u.face == c.sheet) && lies_at(m,pts,p,ALONG*tol).is_some_and(|t| one(m,i,t))
             })).collect();
+            // A trace landed on a rim may have several samples in
+            // the trivial-instant band. Keep its solved endpoint,
+            // even when the penultimate sample is also in the band.
+            // Dropping the tail leaves a gap up to a step wide.
+            if let (Some(first),Some(last)) = (along.iter().position(|&x| !x),along.iter().rposition(|&x| !x)) {
+                if c.ends[0] == super::cuts::End::Fold { along[..first].fill(false) }
+                if c.ends[1] == super::cuts::End::Fold { along[last+1..].fill(false) }
+            }
             if crate::debug() {
                 let rims = (0..c.pts.len()).filter(|&i| rim(i)).count();
                 let n = along.iter().filter(|&&x| x).count();
@@ -973,6 +983,7 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                     i = j+1;
                 }
                 out.push(Meeting {curve:curve.clone(),span,ts:run[i0..=i1].to_vec(),uses,name:format!("cut of {:?} by {:?}",c.sheet,c.partner),side:false});
+                chords.push(polygon(out.last().unwrap()));
             }
         }
     }
@@ -1003,9 +1014,8 @@ fn on_rim(read: &Smooth,strips: &[Strip],sheets: &[Sheet],c: &super::cuts::Cut,i
 
 /// Where `p` lies within `reach` of meeting `m`'s curve, its parameter there: the nearest of its
 /// points' polygon, and the curve's foot from there where that is within a span's length.
-fn lies_at(m: &Meeting,p: V,reach: f64) -> Option<f64> {
+fn lies_at(m: &Meeting,pts: &[(f64,V)],p: V,reach: f64) -> Option<f64> {
     let (mut best,mut bt,mut span) = (f64::INFINITY,m.span[0],0.);
-    let pts: Vec<(f64,V)> = m.ts.iter().map(|&t| (t,m.curve.point(t))).collect();
     for w in pts.windows(2) {
         let (a,b) = (w[0].1,w[1].1);
         let d = crate::util::space::sub(b,a);
@@ -1027,8 +1037,10 @@ fn lies_at(m: &Meeting,p: V,reach: f64) -> Option<f64> {
     (distance(m.curve.point(t),p) <= reach).then_some(t)
 }
 
-/// The most times the faces are arranged again with the cuts that part cells read both ways.
-const HEALS: usize = 3;
+/// Distance in tolerances for recognising a repeated trace along
+/// an existing curve. Leave room for sag in the sampled images.
+/// Vertex matching in the arrangement has its own tighter bound.
+const ALONG: f64 = 1e4;
 /// How many parts of the roll a sheet's rail is read at to arrange it, and a wall's rim across it.
 const RAIL_LOOKS: usize = 128;
 const RIM_LOOKS: usize = 64;
@@ -1081,7 +1093,8 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let swept = super::member::Swept::new(&solid,path,[a,b]);
     let partner = |k: usize,f: usize| partner(&found,k,f);
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
-    let (cut,burial_seconds) = super::cuts::timed(&ctx,CUT_DEPTH*tol,CUT_LATTICE,DEPTH_STACK,&|_,_| false)?;
+    let (cut,burial_seconds) = super::cuts::timed(&ctx,tol,DEPTH_STACK,&|_,_| false,false,&boundaries(&found,path,[a,b],tol)?)?;
+    let cut = cut.cuts;
     let mut named = Named {burial_seconds,cuts:cut.len(),walls:0,by_group:vec![0;found.read.groups.len()],unbuilt:Vec::new(),
         proved:found.proved.iter().all(|&p| p),folds:found.folds.iter().map(Vec::len).sum(),residual:[0.;2]};
     for p in found.folds.iter().flatten().flat_map(|f| &f.points) {
@@ -1129,6 +1142,24 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
 /// meetings' identity (`arranged::sewn`), each cell kept where a point of it is not buried and
 /// turned the way the tool is from it (`trim::burial_side`); judged as every road's solid is.
 pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    match assemble(tool,path,roll,bar,tol,false)? {
+        super::arranged::Sewn::Closed(body) => Ok(body),
+        _ => unreachable!(),
+    }
+}
+
+/// Check the contour before sewing. Every cell must read consistently
+/// on its interior probes in the first arrangement. The result counts
+/// the cells inspected, including the ones outside the kept boundary.
+pub fn check_contour(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<usize,Unbuilt> {
+    match assemble(tool,path,roll,bar,tol,true)? {
+        super::arranged::Sewn::Checked(n) => Ok(n),
+        _ => unreachable!(),
+    }
+}
+
+fn assemble(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,check_only: bool)
+    -> Result<super::arranged::Sewn,Unbuilt> {
     let clock = crate::util::clock::Instant::now();
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let found = candidates(tool,path,[a,b],tol)?;
@@ -1148,9 +1179,9 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let partner = |k: usize,f: usize| partner(&found,k,f);
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
     let mut meetings = boundaries(&found,path,[a,b],tol)?;
-    let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,DEPTH_STACK,&|_,_| false)?;
+    let cut = super::cuts::timed(&ctx,tol,DEPTH_STACK,&|_,_| false,true,&meetings)?.0.cuts;
     if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
-    laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,true,&mut meetings);
+    laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,&mut meetings);
     if crate::timing() { eprintln!("strips: {} meetings by {:?}",meetings.len(),clock.elapsed()) }
     // (a sheet's point is a candidate of the boundary only where it is the tool's at its own
     // instant: past where its run leaves the faces it is carried from — a wall's contact solved onto
@@ -1158,7 +1189,9 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     // sheet there; read off before its burial)
     let own_reach = crate::tolerant::ON_CURVE*tol;
     let own = |f2: Face2,uv: Uv,p: V| -> Option<bool> {
-        if f2.0 < 2 { return Some(true) }
+        if f2.0 < 2 {
+            return Some(ctx.located[f2.0].face_place(f2.1,p) != crate::query::Place::Out)
+        }
         if let Carries::Fan {chain} = found.sheets[f2.0-2].carries {
             let x = uv[0]*found.read.chains[chain].edges.len() as f64;
             let w = Twist::body(path.at(uv[1]).ok()?);
@@ -1177,6 +1210,7 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         folding(&found.read,&found.strips[strip],&found.acrosses[k],path,&found.sheets[k].sheet).read(uv)
             .is_some_and(|p| p.value < -super::fold::BEYOND)
     };
+    let unread = std::sync::OnceLock::new();
     let keep = |f2: Face2,face: &crate::topo::Face,uv: Uv,p: V| -> Option<Option<bool>> {
         if !own(f2,uv,p)? || folded(f2,uv) { return Some(None) }
         let n = face.surface.normal(uv)?;
@@ -1185,26 +1219,20 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         // Only another instant can bury this point. If it does not,
         // take the normal at the known pose, even on a sliding carrier.
         let mut state = super::member::Depth::default();
-        let other = ctx.depth(&mut state,f2,uv,own_reach,DEPTH_STACK).ok()?;
-        if other.is_some_and(|w| w.depth < -own_reach) { return Some(None) }
+        let other = ctx.depth(&mut state,f2,uv,tol,DEPTH_STACK).map_err(|e| unread.set(e)).ok()?;
+        if other.is_some_and(|w| w.depth < -tol) { return Some(None) }
         let at = if f2.0 < 2 { [a,b][f2.0] } else { uv[1] };
         super::trim::side_at(&swept,p,n,at,own_reach,tol)
     };
-    // **healed**: a cell read both ways is parted by a meeting not given — a burial the cuts' lattice
-    // held between its points — and a cut is traced between the two points that disagree, laid, and
-    // the faces arranged again; at the last, or where no cut is found, each such cell read off
-    let mut heals = 0;
-    let out = loop {
-        let heal = heals < HEALS;
-        match super::arranged::sewn(&found.candidates,&meetings,&keep,tol,heal).map_err(Unbuilt::Failed)? {
-            super::arranged::Sewn::Closed(out) => break out,
-            super::arranged::Sewn::Parted(parted) => {
-                let cut = super::cuts::between(&ctx,&parted,crate::tolerant::ON_CURVE*tol,DEPTH_STACK)?;
-                let given = meetings.len();
-                laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,false,&mut meetings);
-                if crate::timing() { eprintln!("strips: heal {heals}: {} cells parted, {} cuts traced, {} meetings laid by {:?}",parted.len(),cut.len(),meetings.len()-given,clock.elapsed()) }
-                heals = if meetings.len() > given { heals+1 } else { HEALS };
-            }
+    // The contour is final before the cells are classified. A mixed
+    // cell is a failed contour, never a seed for a second arrangement.
+    let result = super::arranged::sewn(&found.candidates,&meetings,&keep,tol,check_only);
+    if let Some(error) = unread.into_inner() { return Err(error) }
+    let out = match result.map_err(Unbuilt::Failed)? {
+        checked @ super::arranged::Sewn::Checked(_) => return Ok(checked),
+        super::arranged::Sewn::Closed(out) => out,
+        super::arranged::Sewn::Parted(parted) => {
+            return Err(Unbuilt::failed(format!("contour: {} mixed readings, first {:?}",parted.len(),parted[0])))
         }
     };
     if crate::timing() { eprintln!("strips: sewn by {:?}",clock.elapsed()) }
@@ -1216,7 +1244,7 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let domain = crate::build::prism(&crate::build::square(foot,[0.,0.,1.],half),0.,hi[2]-lo[2]+2.*grow)?;
     super::closed::judge(&out,&swept,&domain,None,&[],tol)?;
     if crate::timing() { eprintln!("strips: judged by {:?}",clock.elapsed()) }
-    Ok(out)
+    Ok(super::arranged::Sewn::Closed(out))
 }
 
 /// An end rail keeps the instant and the chain parameter through refinement.

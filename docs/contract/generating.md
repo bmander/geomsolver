@@ -1518,16 +1518,34 @@ The analytic gates are `burial::a_cylinder_sliding_on_itself_has_its_static_dept
 `burial::a_box_tumbling_about_an_edge_finds_a_dip_between_equal_readings`. The slide
 and concave-edge gates in `burial` cover the nearest witness. Run
 `burial::the_threads_burial_queries_take_under_ten_core_seconds` alone for the 0.3 rad
-budget. It sums the time across candidate faces for lattice and bracket readings,
-excluding sheet construction, continuation and curve fitting.
+budget. It sums the time across candidate faces for the depth brackets on the trims
+in the raw carrier search, excluding sheet construction, continuation and curve fitting.
 
 **A sheet's cuts, traced in the sweep's coordinates** (`swept::cuts::cuts`; docs/exact-sheets-plan.md,
 N2–N3): where a candidate face's burial changes, the cut is given by its witness's equations in
 the tool's frame, with `X = A(u, s₁)` the face's point and `Y(σ) = M(σ)⁻¹X` — a face swept at an
 instant inside the roll (`S(a, b) = Y(σ)`, `N · Y′(σ) = 0`), a sharp edge swept (`C(t) = Y(σ)`),
-a face posed at an end (`S(a, b) = Y(e)`) — each a curve in its unknowns, seeded between two
-nodes of the face's own lattice of burials that differ, landed by Newton held to the lattice
-edge, and continued along the Jacobian's null vector both ways, each step pulled back by the
+a face posed at an end (`S(a, b) = Y(e)`). Search each pair of charts for roots on their sides and
+for interior turns, where either partial of the first surface is perpendicular to the
+second surface's normal. A BVH indexes the charts' enclosures. Test separated normal
+projections and the interval scalar triple product before solving. In regular boxes
+with proved enclosures, use `isolate::solve` on the three positional rows plus the
+side or turn equation. A turn's Jacobian uses the second derivatives in `jets`.
+Singular or measured boxes still have a local Newton search. Those boxes have no
+completeness certificate. Depth changes on trims, including folds and rails, give
+additional brackets. Where a wall returns across its fan, the root along
+the rail can belong to the common rim. Refine the deepest competing foot on
+the buried part of that rail and solve across the rail with one sheet coordinate
+held. These events are found before any cell is classified.
+
+On an affine section of a sliding ball the squared distance to each end and the
+axis is quadratic. Use `isolate::roots` on each side and `isolate::solve` on the
+quadratic and each partial in the interior. A tangent slide gives a `Touch` with
+the section and tool images, available through `cuts::contours`. Only crossings
+are returned by `cuts::cuts`. The resolution argument is retained for callers
+and has no influence on component discovery.
+
+Continue from each event along the Jacobian's null vector both ways, each step pulled back by the
 least-norm Newton step. Its points are on the face exactly and on the partner to the solve; no
 sheet's distance is read in space. A cut passes from witness to witness where it leaves one: a
 face onto its smooth neighbour at once, across a sharp edge onto the edge's fan at their joint
@@ -1535,7 +1553,14 @@ root, an edge onto the next of its chain or another chain's at their vertex; and
 end onto the face posed there, or back from it where the posed face stops bounding (its point's
 rate along the outward normal turning inward) — that junction the swept witness's equations held
 at the end's instant, since a face's wall and the face posed at the end meet tangentially and
-their joint equations have a double root there. The partner is named by what carries it
+their joint equations have a double root there. A fan passes to a wall at the zero
+of one adjacent face's normal velocity, solved with the edge equations. A deeper
+witness can also take over inside a carrier. Solve both systems together on the
+shared section parameters, then continue with the new foot. The actual boundary
+uses the visible pieces. The wall coverage diagnostic (`strips::named`) reads the
+raw pieces so it also checks walls that are later hidden. At a wall's contact
+with its posed face, trace the regular level one tolerance inside on the reduced
+distance when that branch can be continued. The partner is named by what carries it
 (`Partner`: a smooth group's wall, a sharp chain's fan, a face posed at an end, as
 `swept::smooth::Smooth` reads the tool), with the instants it holds each point at, so which of a
 group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
@@ -1597,7 +1622,12 @@ laid curves on it to the tolerance between their points.
 **A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
 `Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
 face's lines are that curve's, a chord halved while its middle stands off the curve by more than
-`SAG` tolerances. Read as the samples joined straight, a vertex on two images interpolated at
+`SAG` tolerances. If a pcurve misses its tolerance after the permitted halvings, retain
+the original samples. A BVH pairs the overlapping chords for crossing tests.
+If the nearest points in space leave the local branch at a fold, the original
+chart crossing is accepted only when the positions and shared images agree.
+Vertex matching still uses 10,000 tolerances. The test for a trace running
+along an existing curve has a separate allowance for interpolation error. Read as the samples joined straight, a vertex on two images interpolated at
 their marks straddled a wall's rim 2.5e-4 apart in its parameters while 2.6e-7 apart in space, and
 a buried band merged into the kept cell beside it. Two meetings are one point, where a crossing is
 slid to a meeting or an image's end to another's curve, only where they are one in the parameters
@@ -1609,14 +1639,18 @@ from its image's puts them (an image of samples read straight between them drift
 a fan's cut traced twice read 1.5e-5 of the roll apart, 1e-5 apart in space, and was laid twice,
 its copies parting slivers no point read). A wall's own point must lie within the tolerance
 of the tool at its own instant, read unsigned (`member::Solid::near`). A fan's point lies on its
-chain by construction and is eligible where its outward signs differ. Healing, a piece bounding
-one kept face or three is read
-against each kept cell beside it (`Sewn::Parted`), and a sheet's point read on whose depth is its
-own instant's, within a thousandth of the roll, is buried by nothing (`cuts::between`): a cell kept
-up to a piece whose other side is not is buried beside it, in a sliver beside a rail no point of
-the cell read (the thread's fan beside a wall its start pose buries 2e-3 deep, the sliver 4e-4 of
-the fan wide), and the cut is seeded between the piece's point and the cell's. Gate: none yet; the
-tapered worm at 0.3 rad (#1121) reads each.
+chain by construction and is eligible where its outward signs differ. A cut landed at a rim keeps the solved endpoint even
+when several consecutive samples lie in the same instant band. When two fans reach
+a shared vertex, solve for the instant of zero normal velocity on the common
+face. Continuing past the rail can lose the second image on the last span.
+
+`strips::check_contour` runs the same arrangement as `strips::built` through cell
+classification. Test the interior probes of each cell. A pair of contradictory
+readings fails the contour with its face and both parameter points. There is no
+second pass to add a cut after observing the cells. The solid builder subsequently
+checks the incidence and orientation of the retained pieces. The analytic section
+tests live in `tests/cuts.rs`. The worm checks in `tests/swept_folds.rs` run the same audit at 0.3 radians
+and over a full turn.
 
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
