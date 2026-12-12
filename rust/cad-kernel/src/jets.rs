@@ -246,6 +246,12 @@ pub fn curve<C: Coef>(cv: &Curve,t: S<C>) -> Option<S3<C>> {
     }
 }
 
+/// A surface definition takes Taylor models, including when a cut reads
+/// its underlying surface directly in intervals.
+pub(crate) fn defined_surface<C: Coef>(d: &dyn crate::geom::SurfaceDefinition,u: S<C>,v: S<C>) -> Option<S3<C>> {
+    d.jet(modelled(u),modelled(v)).map(unmodelled)
+}
+
 /// **A surface's point at `(u, v)`** (see the module).
 pub fn surface<C: Coef>(s: &Surface,u: S<C>,v: S<C>) -> Option<S3<C>> {
     match s {
@@ -281,7 +287,7 @@ pub fn surface<C: Coef>(s: &Surface,u: S<C>,v: S<C>) -> Option<S3<C>> {
             let p = surface(&m.of,u,v)?;
             Some(std::array::from_fn(|i| c(m.map.t[i])+p[0].scaled(m.map.m[i][0])+p[1].scaled(m.map.m[i][1])+p[2].scaled(m.map.m[i][2])))
         }
-        Surface::Defined(_,d) => d.jet(modelled(u),modelled(v)).map(unmodelled),
+        Surface::Defined(_,d) => defined_surface(&**d,u,v),
         Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }

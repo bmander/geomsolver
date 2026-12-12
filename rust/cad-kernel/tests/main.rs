@@ -87,6 +87,7 @@ mod step_shared_nets;
 mod step_sound;
 mod surface_contact;
 mod swept_apex;
+mod swept_candidates;
 mod swept_charts;
 mod swept_closed;
 mod swept_contacts;

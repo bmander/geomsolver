@@ -250,7 +250,7 @@ fn traced<F: Field>(field: &F,q: &Question,complete: bool) -> Result<Traced<F::A
     // the rim's sign changes and touches, then the inner edges'
     let corners = [[r[0][0],r[1][0]],[r[0][1],r[1][0]],[r[0][1],r[1][1]],[r[0][0],r[1][1]]];
     for k in (0..4).filter(|_| complete) {
-        for uv in t.segment_seeds(corners[k],corners[(k+1)%4]) { t.add_seed(uv,End::Rim); }
+        for uv in t.segment_seeds(corners[k],corners[(k+1)%4])? { t.add_seed(uv,End::Rim); }
     }
     for (i,e) in q.edges.iter().enumerate().filter(|_| complete) {
         for uv in t.edge_seeds(e) { t.add_seed(uv,End::Edge(i)); }
@@ -503,12 +503,19 @@ impl<'a,F: Field> Tracer<'a,F> {
 
     /// **The zeros along the segment from `p` to `q`** (a side of the rectangle or of a cell),
     /// isolated by the bound along it where there is one, else sampled at the feature size.
-    fn segment_seeds(&self,p: Uv,q: Uv) -> Vec<Uv> {
+    fn segment_seeds(&self,p: Uv,q: Uv) -> Result<Vec<Uv>,KernelError> {
         let mut out = Vec::new();
         let at = |t: f64| lerp(p,q,t);
         let read = |t: f64| self.field.least(at(t)).map(|v| v.f);
         let mut stack = vec![(0.,1.)];
+        // The zero set may contain this entire segment. Bound the work of
+        // isolating its roots just as for a one-dimensional root search.
+        let mut asked = 0;
         while let Some((a,b)) = stack.pop() {
+            asked += 1;
+            if asked > crate::util::isolate::MOST {
+                return Err(KernelError::failed(format!("the zero set's roots along {p:?} to {q:?} could not be isolated")))
+            }
             let (x,y) = (at(a),at(b));
             let long = distance(self.point(x),self.point(y));
             let cell = [[x[0].min(y[0]),x[0].max(y[0])],[x[1].min(y[1]),x[1].max(y[1])]];
@@ -541,7 +548,7 @@ impl<'a,F: Field> Tracer<'a,F> {
             stack.push((m,b));
             stack.push((a,m));
         }
-        out
+        Ok(out)
     }
 
     /// A zero of `f` on `[a, b]` along the curve `at`: a sign change's root, else where `|f|` is
@@ -932,7 +939,7 @@ impl<'a,F: Field> Tracer<'a,F> {
                     out.monotone += 1;
                     let corners = [[c[0][0],c[1][0]],[c[0][1],c[1][0]],[c[0][1],c[1][1]],[c[0][0],c[1][1]]];
                     for k in 0..4 {
-                        for uv in self.segment_seeds(corners[k],corners[(k+1)%4]) {
+                        for uv in self.segment_seeds(corners[k],corners[(k+1)%4])? {
                             if self.outside(uv).is_none() { self.from_seed(uv,None)?; }
                         }
                     }

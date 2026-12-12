@@ -703,6 +703,27 @@ lying on the fan beside it could be proved there in no piece. It contains every 
 rates, and closes on the sampled spread to within 1.5 times at 1/64 of the strip. It is not proved (`Patch::proved` false)
 until an interval Newton step on the root proves it.
 
+## A candidate fan is parted by its incident faces' contact rails
+
+**Gate:** `swept_candidates::a_chain_touch_between_looks_is_a_root`,
+`swept_candidates::every_candidate_has_a_closed_boundary`,
+`swept_candidates::a_plane_contact_line_sweeps_a_cylinder`,
+`zero_set::a_whole_rim_in_contact_is_not_a_list_of_isolated_roots`.
+
+On each sharp edge the two incident groups give two functions
+`g(t,s) = (n, C × n) · (v₀, ω)` (#1121 §2). The first factor depends only on the edge parameter,
+the second only on the roll. The strip road encloses both factors and their derivatives and
+traces each zero set in these parameters. Under a constant twist an isolated root, including
+a touch, gives a rail over the whole roll. Between rails a fan can bound only where the two
+outward normal velocities have opposite signs. A frame at rest leaves the source's body
+twist unchanged. If a segment's roots cannot be isolated within the one-dimensional search
+budget, the trace fails with that segment's endpoints.
+
+Each rail carries the group and the chain. Its fan image uses the edge's fraction in the
+chain, reversed when the chain walks it backwards. Its wall image uses the same instant.
+A plane's contact line is carried as a line over the roll and cut by the same rails.
+Each sheet's rim and rail images close in its own parameters before depth is read.
+
 ## A screwed or slid section's side is its distance to the surface the carry makes whole
 
 **Gate:** `blend_sides::the_continued_surface_is_the_zero_set_and_the_side_its_normal_distance`,

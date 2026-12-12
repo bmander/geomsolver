@@ -322,8 +322,11 @@ impl<'a> Smooth<'a> {
     }
 
     /// **The roots along chain `c` of each of its two groups' `g`**, in order along it: each edge
-    /// read at `looks` places, each change of sign closed on by halving.
+    /// isolated where the edge has an enclosure. The older, periodic smooth
+    /// road also accepts tools without enclosures. Only there, keep its
+    /// sampled reading. The strip road propagates a failed isolation.
     pub fn roots(&self,c: usize,w: &Twist,looks: usize) -> Vec<(usize,Along)> {
+        if let Ok(roots) = self.certified_roots(c,w) { return roots }
         let mut out = Vec::new();
         for (k,&(e,_)) in self.chains[c].edges.iter().enumerate() {
             let fs = self.sides[e].expect("a chain's edge is sharp");
@@ -1250,6 +1253,22 @@ enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Folding { Real,Buried,Folded(usize),Mixed }
 
+/// A ruled screw has S_uu = 0 and its other partials turn about the
+/// axis. Differencing these rates loses the sign beside a fold on the
+/// thread's full turn. A cone has the same identities with u and v swapped.
+pub(super) fn partials(s: &Surface,uv: Uv,su: V,sv: V) -> (V,V,V) {
+    use crate::util::space::cross;
+    if let Some(line) = s.defined::<crate::blend::Blend>().and_then(|b| b.screwed_line()) {
+        let w = scale(line.axis,line.angle);
+        return ([0.;3],cross(w,su),cross(w,sv))
+    }
+    match s {
+        Surface::Plane(_) => ([0.;3],[0.;3],[0.;3]),
+        Surface::Cylinder(f,_) | Surface::Cone(f,_,_) => (cross(f.z,su),cross(f.z,sv),[0.;3]),
+        _ => crate::geom::second(s,uv),
+    }
+}
+
 /// **`F″` at the point `uv` of surface `s`** (`Smooth::second_rate`, its normal the surface's own,
 /// `Su × Sv`, not turned outward), and the size of the terms it is made of — `|ω| |v| + |ω|² |x| +
 /// |ω′| |x| + |v₀′|`, what reads it as nought within the rounding (`fold`). None where the normal
@@ -1261,7 +1280,7 @@ pub(crate) fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f6
     if !(size > 0.) { return None }
     let n = scale(n,1./size);
     let v = w.velocity(x);
-    let (suu,suv,svv) = crate::geom::second(s,uv);
+    let (suu,suv,svv) = partials(s,uv,su,sv);
     let [a,b] = crate::geom::solved(su,sv,v);
     let curving = crate::util::space::add(crate::util::space::add(scale(suu,a*a),scale(suv,2.*a*b)),scale(svv,b*b));
     let f = -dot(n,curving)-dot(n,crate::util::space::add(dw.v0,crate::util::space::cross(dw.omega,x)))
