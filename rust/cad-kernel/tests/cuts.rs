@@ -24,7 +24,7 @@ fn a_ball_slid_past_a_floor_cuts_it_round_a_stadium() {
     let blocks = [block];
     let block = &blocks[0];
     let ctx = Tracing::new(&read,&swept,roll,&blocks,tol,&|_,_| None);
-    let cut = cuts(&ctx,1e-5,8,256,&|_,_| false);
+    let cut = cuts(&ctx,1e-5,8,256,&|_,_| false).unwrap();
     let rho = (1.-0.09f64).sqrt();
     let (mut wall,mut start,mut end) = (0.,0.,0.);
     for c in &cut {
@@ -59,4 +59,22 @@ fn a_ball_slid_past_a_floor_cuts_it_round_a_stadium() {
     // (the sides and the half circles whole, to the polylines' chords)
     let half = std::f64::consts::PI*rho;
     assert!((wall-8.).abs() < 1e-9 && (start-half).abs() < 1e-2 && (end-half).abs() < 1e-2,"{wall} {start} {end}: {cut:?}");
+}
+
+/// A missing motion bound cannot silently remove a cut from the lattice.
+#[test]
+fn an_unbounded_depth_is_not_a_clear_node() {
+    use cad_kernel::trajectory::{Motion,Path};
+    #[derive(Debug)]
+    struct Unbounded;
+    impl Path for Unbounded {
+        fn at(&self,_: f64) -> Result<Motion,cad_kernel::KernelError> { Ok(Motion::identity()) }
+    }
+    let path = Trajectory::General(std::sync::Arc::new(Unbounded));
+    let tool = cad_kernel::build::block([0.;3],[1.;3]).unwrap();
+    let solid = Solid::new(&tool,0.05,1.).unwrap();
+    let swept = Swept::new(&solid,&path,[0.,1.]);
+    let read = Smooth::read(&tool,1e-9).unwrap();
+    let ctx = Tracing::new(&read,&swept,[0.,1.],std::slice::from_ref(&tool),1e-9,&|_,_| None);
+    assert!(cuts(&ctx,1e-7,2,2,&|_,_| false).is_err());
 }

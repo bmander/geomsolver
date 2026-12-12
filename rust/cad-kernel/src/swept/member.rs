@@ -21,6 +21,10 @@ use crate::util::bvh::{Bounds,Bvh};
 use crate::util::interval::Interval;
 use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,sub};
 
+mod band;
+mod runs;
+pub(super) use runs::Depth;
+
 type V = [f64;3];
 
 /// The steps a path that encloses nothing is read at for its speed (`Swept::speed`): `closed::grain`'s.
@@ -29,8 +33,6 @@ const SAMPLED: usize = 4096;
 const FINEST: f64 = 1e-9;
 /// The most stretches one point's test reads.
 const MOST_READS: usize = 1 << 16;
-/// The most instants of a run `Swept::deepest` reads exactly before it closes in on its turns.
-const RUN_READS: usize = 32;
 /// The most stretches `Swept::beyond` reads before it says `None`, the cautious answer: a ball near
 /// the boundary whose proof would take more is left near, and its pairs met.
 const BEYOND_READS: usize = 256;
@@ -58,7 +60,9 @@ impl Drop for Charged { fn drop(&mut self) { self.settle(); } }
 /// A tool read for membership: its boundary meshed, scaled to the trajectory's units, a box
 /// about each triangle, and how far the mesh may stand off the exact boundary (its measured sag,
 /// and rounding's).
-pub struct Solid { pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
+pub struct Solid {
+    band: Option<band::Band>,
+    pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
     /// how far the mesh itself may stand off the boundary (`sag` is rounding's alone where the tool
     /// is read exactly, `exact`): what a line read on the mesh is held to (`line`)
     pub mesh_sag: f64,
@@ -126,7 +130,7 @@ impl Solid {
         let (vertex_normals,edge_normals) = pseudo_normals(&pts,&m.tris);
         let bounds = pts.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(l,h),p|
             (std::array::from_fn(|k| l[k].min(p[k])),std::array::from_fn(|k| h[k].max(p[k]))));
-        Ok(Solid {pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
+        Ok(Solid {band:band::Band::of(b),pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
     }
 
     /// The signed distance at `p` read exactly (`exactly`): the greatest of the faces' signed distances.
@@ -575,212 +579,19 @@ impl Swept<'_> {
         Ok(if near { None } else { Some(false) })
     }
 
-    /// **What holds `x` deepest inside the tool over the roll, where something holds it by more
-    /// than `eps`** (`Burial`; the trim in the sweep's coordinates, docs/exact-sheets-plan.md):
-    /// `φ(s)`, the tool's signed distance at `M(s)⁻¹x`, sought below `−eps` best first over
-    /// stretches of the roll, each stretch read at its middle and bounded below by that less the
-    /// point's reach over it (`speed h`, or its own speed there and the acceleration's bound), the
-    /// mesh's distance less its sag where that settles it and the tool's exact one where it is
-    /// near (`Solid::nearest`); a stretch that cannot reach `−eps` is read no further. Where one
-    /// does, the instant is polished to the least of `φ` about it (golden section over the stretch
-    /// either side) and given with the feature of the tool there. A point of a candidate sheet lies
-    /// on the tool at its own instant, where `φ` dips to nought and no further: so it is buried
-    /// exactly where another instant holds it, read on the sheet itself. `None` where no instant
-    /// holds `x` by more than `eps`; `Unbounded` past `MOST_READS`.
+    /// The deepest witness where the inverse trajectory enters the
+    /// tool by more than `eps`. Clear stretches need only exclude that
+    /// threshold. Once inside, refine to the same depth as `deepest`.
     pub fn buried(&self,x: V,eps: f64) -> Result<Option<Burial>,Unsettled> {
-        if let Trajectory::Pieces(pieces) = self.path {
-            let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
-            let mut deepest: Option<Burial> = None;
-            for piece in pieces.pieces() {
-                let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
-                if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,0.) { continue }
-                if let Some(found) = (Swept {sampled:self.sampled,tool:self.tool,path:&piece.path,roll:[lo,hi]}).buried(x,eps)? {
-                    if deepest.is_none_or(|d| found.depth < d.depth) { deepest = Some(found) }
-                }
-            }
-            return Ok(deepest)
-        }
-        let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
-        self.bury_over(x,eps,&[[a,b]])
+        let found = Depth::default().search(self,x,32,runs::Goal::Buried(eps),None)?;
+        Ok(found.filter(|b| b.depth < -eps))
     }
 
-    /// **The least of `φ` over the roll read at `samples` steps, and where it is** (`Burial`,
-    /// whatever its sign; the trim in the sweep's coordinates, docs/exact-sheets-plan.md). The
-    /// mesh's distance is read at the steps, a step whose reading stands clear by more than the
-    /// sag stepping over those the point cannot have moved that far by (its speed there and the
-    /// acceleration's bound): those are clear, `φ` above nought, by bound. Each run of steps where
-    /// the reading comes within the sag and the point's reach over a half step is read exactly
-    /// (`Located::nearest_warm`, each foot read on from the last) at a stride of its steps, and
-    /// a least of `φ` closed in on where its rate — the point's speed along the distance's
-    /// gradient — turns from falling to rising between two readings, or where it rises from the
-    /// roll's start or falls to its end. A point of a candidate sheet sits on the tool at its own
-    /// instant, where `φ` dips to nought, and beside it slides along the tool where its face is
-    /// swept along itself (a thread's flank turned about its axis), `φ` within a sag of nought
-    /// over a long stretch: no bound by the point's speed settles that stretch short of a step
-    /// that moves the point a tolerance, and `buried` halves it past `MOST_READS`. Here it is read
-    /// at the stride's resolution instead: a dip between two readings whose rates both fall, or
-    /// both rise, is not sought. `None` where no step comes within reach of the tool.
+    /// Least signed distance and its witness. The roll is subdivided by
+    /// bounds. The former sample count is a capacity hint only. A point
+    /// proved clear may return None.
     pub fn deepest(&self,x: V,samples: usize) -> Result<Option<Burial>,Unsettled> {
-        if let Trajectory::Pieces(pieces) = self.path {
-            let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
-            let mut deepest: Option<Burial> = None;
-            for piece in pieces.pieces() {
-                let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
-                if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,0.) { continue }
-                let n = ((samples as f64*(hi-lo)/(b-a)).ceil() as usize).max(2);
-                if let Some(found) = (Swept {sampled:self.sampled,tool:self.tool,path:&piece.path,roll:[lo,hi]}).deepest(x,n)? {
-                    if deepest.is_none_or(|d| found.depth < d.depth) { deepest = Some(found) }
-                }
-            }
-            return Ok(deepest)
-        }
-        let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
-        let n = samples.max(2);
-        let h = (b-a)/n as f64;
-        let domain = Interval::new(a,b).map_err(|_| Unsettled::Unbounded)?;
-        let speed = self.speed(x,domain)?;
-        let accel = self.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
-        let back = |s: f64| -> Result<V,Unsettled> { Ok(self.path.pose(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(x)) };
-        // (each instant's mesh distance, and how far the point moves over the half step either
-        // side: by its own speed there and the acceleration's bound, else the speed's bound. An
-        // instant whose mesh distance stands clear by more than its sag holds the instants on to
-        // where the point could have moved that far clear too, which are stepped over, read as
-        // clear; `NaN` for those)
-        let reach = |s: f64| -> Result<(f64,f64),Unsettled> { Ok(match accel {
-            Some(acc) => (norm(self.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(x)).min(speed),acc),
-            None => (speed,0.),
-        }) };
-        let mut meshed = vec![f64::NAN;n+1];
-        let mut moved = vec![0.;n+1];
-        let mut i = 0;
-        while i <= n {
-            let s = a+h*i as f64;
-            let (d,inside) = self.tool.signed_near(back(s)?);
-            let m = if inside { -d } else { d };
-            let (v,acc) = reach(s)?;
-            meshed[i] = m;
-            moved[i] = 0.5*v*h+0.125*acc*h*h;
-            // (how far on the point cannot come within the sag: `v t + acc t²/2 = m − sag`)
-            let clear = m-self.tool.sag;
-            let far = if !(clear > 0.) { 0. } else if acc > 0. { (-(v)+(v*v+2.*acc*clear).sqrt())/acc } else { clear/v.max(1e-300) };
-            i += ((far/h).floor() as usize).max(1);
-        }
-        let most = moved.iter().fold(0f64,|m,&r| m.max(r));
-        let (located,scale) = &self.tool.held;
-        let mut feet = crate::query::Feet::default();
-        // (`φ` and its rate at an instant: the rate the point's speed along the distance's
-        // gradient, read off the feature, `(q − at)/φ`)
-        let mut read = |s: f64,within: f64| -> Result<Read,Unsettled> {
-            let q = back(s)?;
-            let Some(n) = located.nearest_warm(q.map(|c| c*scale),within*scale,&mut feet) else { return Ok(Read {s,phi:within,rate:f64::NAN,nearest:None}) };
-            let v = self.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(x);
-            let g = sub(q.map(|c| c*scale),n.at);
-            let rate = if n.signed != 0. { dot(g,v)/n.signed } else { f64::NAN };
-            Ok(Read {s,phi:n.signed/scale,rate,nearest:Some(crate::query::Nearest {signed:n.signed/scale,..n})})
-        };
-        let mut deepest: Option<Burial> = None;
-        let keep = |r: &Read,deepest: &mut Option<Burial>| if let Some(nearest) = r.nearest {
-            if deepest.is_none_or(|d| r.phi < d.depth) { *deepest = Some(Burial {at:r.s,depth:r.phi,nearest}) }
-        };
-        let finest = FINEST*(b-a).max(1e-300);
-        let close = |i: usize| meshed[i] <= self.tool.sag+moved[i];
-        let mut i = 0;
-        while i <= n {
-            if !close(i) { i += 1; continue }
-            let start = i;
-            while i <= n && close(i) { i += 1 }
-            // (the run read exactly at a stride of its steps, `RUN_READS` readings at most, and its
-            // ends; a least of `φ` lies where its rate turns from falling to rising between two,
-            // or at an end of the roll it rises from or falls to)
-            let stride = (i-start).div_ceil(RUN_READS).max(1);
-            let mut at: Vec<usize> = (start..i).step_by(stride).collect();
-            if at.last() != Some(&(i-1)) { at.push(i-1) }
-            let reads: Vec<Read> = at.iter().map(|&k| read(a+h*k as f64,meshed[k].abs()+2.*self.tool.sag+moved[k])).collect::<Result<_,_>>()?;
-            for r in &reads { keep(r,&mut deepest) }
-            for w in reads.windows(2) {
-                let (l,r) = (&w[0],&w[1]);
-                if !(l.rate < 0. && r.rate > 0.) { continue }
-                // (the turn closed in on by the secant of the rate, kept to its bracket, halved
-                // where the secant stalls)
-                let (mut l,mut r) = (l.clone(),r.clone());
-                for k in 0..40 {
-                    if r.s-l.s <= finest { break }
-                    let t = if k % 3 == 2 { 0.5*(l.s+r.s) } else { l.s-l.rate*(r.s-l.s)/(r.rate-l.rate) };
-                    let t = t.clamp(l.s+0.05*(r.s-l.s),r.s-0.05*(r.s-l.s));
-                    let m = read(t,l.phi.abs().max(r.phi.abs())+2.*self.tool.sag+most)?;
-                    keep(&m,&mut deepest);
-                    if !m.rate.is_finite() { break }
-                    if m.rate < 0. { l = m } else { r = m }
-                }
-            }
-            // (the roll's ends, where `φ` rises from the first or falls to the last)
-            if let Some(f) = reads.first() { if start == 0 && f.rate > 0. { keep(f,&mut deepest) } }
-            if let Some(l) = reads.last() { if i-1 == n && l.rate < 0. { keep(l,&mut deepest) } }
-        }
-        Ok(deepest)
-    }
-
-    /// `buried`'s search over `stretches` of the roll.
-    fn bury_over(&self,x: V,eps: f64,stretches: &[[f64;2]]) -> Result<Option<Burial>,Unsettled> {
-        let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
-        let domain = Interval::new(a,b).map_err(|_| Unsettled::Unbounded)?;
-        let speed = self.speed(x,domain)?;
-        let accel = self.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
-        let sag = self.tool.sag;
-        let finest = FINEST*(b-a).max(1e-300);
-        // the exact signed distance at an instant, and where it is read
-        let exact = |s: f64,reach: f64| -> Result<Option<crate::query::Nearest>,Unsettled> {
-            let back = self.path.pose(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(x);
-            Ok(self.tool.nearest(back,reach))
-        };
-        let mut frontier = std::collections::BinaryHeap::new();
-        let mut pushed = 0u64;
-        for &[lo,hi] in stretches { pushed += 1; frontier.push(Stretch {key:f64::NEG_INFINITY,order:pushed,lo,hi}) }
-        let mut reads = 0;
-        let mut charged = Charged {x,owed:0};
-        let mut found: Option<(f64,f64)> = None;
-        while let Some(Stretch {lo,hi,..}) = frontier.pop() {
-            reads += 1;
-            if !charged.read() { return Err(Unsettled::Stopped) }
-            if reads > MOST_READS { return Err(Unsettled::Unbounded) }
-            let m = 0.5*(lo+hi);
-            let h = 0.5*(hi-lo);
-            let back = self.path.pose(m).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(x);
-            let (d,inside) = self.tool.signed_near(back);
-            let mut reach = speed*h;
-            if let Some(acc) = accel {
-                let v = self.path.at(m).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(x);
-                reach = reach.min(norm(v)*h+0.5*acc*h*h);
-            }
-            // (the mesh's distance, signed, bounds the exact one within its sag)
-            let meshed = if inside { -d } else { d };
-            if meshed-sag-reach >= -eps { continue }
-            if meshed+sag < -eps { found = Some((m,h)); break }
-            // (near the tool: its exact distance, which the mesh's stands within the sag of)
-            let e = match self.tool.nearest(back,d+2.*sag) { Some(n) => n.signed,None => meshed };
-            if e < -eps { found = Some((m,h)); break }
-            if e-reach >= -eps || h <= finest { continue }
-            for (lo,hi) in [(lo,m),(m,hi)] { pushed += 1; frontier.push(Stretch {key:e-reach,order:pushed,lo,hi}) }
-        }
-        let Some((m,h)) = found else { return Ok(None) };
-        // (the least of `φ` about the instant found, by golden section over the stretch either side)
-        // (read to any depth: the tool's own size)
-        let reach = crate::util::space::distance(self.tool.bounds.0,self.tool.bounds.1)+eps;
-        let phi = |s: f64| -> Result<f64,Unsettled> { Ok(exact(s,reach)?.map_or(f64::INFINITY,|n| n.signed)) };
-        let (mut lo,mut hi) = ((m-2.*h).max(a),(m+2.*h).min(b));
-        const G: f64 = 0.618_033_988_749_894_9;
-        let (mut c,mut e) = (hi-G*(hi-lo),lo+G*(hi-lo));
-        let (mut fc,mut fe) = (phi(c)?,phi(e)?);
-        for _ in 0..80 {
-            if hi-lo <= finest { break }
-            if fc < fe { hi = e; e = c; fe = fc; c = hi-G*(hi-lo); fc = phi(c)? }
-            else { lo = c; c = e; fc = fe; e = lo+G*(hi-lo); fe = phi(e)? }
-        }
-        let (mut at,mut best) = (m,phi(m)?);
-        for (s,f) in [(c,fc),(e,fe)] { if f < best { (at,best) = (s,f) } }
-        let _ = best;
-        let Some(nearest) = exact(at,reach)? else { return Ok(None) };
-        Ok((nearest.signed < -eps).then_some(Burial {at,depth:nearest.signed,nearest}))
+        Depth::default().search(self,x,samples,runs::Goal::Least,None)
     }
 }
 
@@ -789,12 +600,6 @@ impl Swept<'_> {
 /// boundary that is read (`query::Nearest`, the feature and its point in the tool's own frame).
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Burial { pub at: f64,pub depth: f64,pub nearest: crate::query::Nearest }
-
-/// `φ` read exactly at an instant (`Swept::deepest`), its rate there, and the feature read.
-#[derive(Clone,Copy,Debug)]
-struct Read { s: f64,phi: f64,rate: f64,nearest: Option<crate::query::Nearest> }
-
-
 
 /// **A mesh's pseudo-normals** (Bærentzen & Aanæs 2005): each vertex's, its triangles' unit normals
 /// weighted by their angles there, and each triangle's edges' (`ab`, `bc`, `ca`, as

@@ -1,0 +1,263 @@
+//! Depth along the inverse trajectory (#1121 §3). A signed distance at
+//! *any* centre c bounds the distance at q from below by φ(c) − |q−c|.
+//! A centre on the outward normal supplies a supporting sphere, its
+//! curvature determined by the clearance actually measured there. This
+//! remains a bound through a change of nearest face, edge or vertex.
+use super::{Burial,Charged,MOST_READS,Swept,Unsettled,V};
+use crate::geom::Surface;
+use crate::query::{Feature,Feet,Nearest};
+use crate::trajectory::Trajectory;
+use crate::util::interval::Interval;
+use crate::util::space::{add,distance,dot,scale,sub};
+
+/// Local to one ordered sequence of queries. Neither a cached instant
+/// nor a Newton seed is proof of membership at the next point.
+#[derive(Default)]
+pub(in crate::swept) struct Depth {
+    feet: Feet,
+    last: Option<Burial>,
+}
+
+#[derive(Clone,Copy)]
+struct Read { s: f64,q: V,b: Burial }
+
+/// A cut only needs a witness on the buried side of its bracket.
+/// The two minimum queries also refine the witness itself.
+#[derive(Clone,Copy)]
+pub(super) enum Goal { Cut(f64),Buried(f64),Least }
+
+type Own<'a> = (f64,&'a dyn Fn(Feature)->bool);
+
+impl Depth {
+    /// Reuse the buried bracket's witness when halving a lattice edge.
+    pub(in crate::swept) fn seed(&mut self,b: Option<Burial>) { self.last = b }
+
+    pub(in crate::swept) fn cut(&mut self,swept: &Swept,x: V,samples: usize,eps: f64,own: Own)
+        -> Result<Option<Burial>,Unsettled> {
+        self.search(swept,x,samples,Goal::Cut(eps),Some(own))
+    }
+
+    pub(super) fn search(&mut self,swept: &Swept,x: V,samples: usize,goal: Goal,own: Option<Own>)
+        -> Result<Option<Burial>,Unsettled> {
+        let [a,b] = [swept.roll[0].min(swept.roll[1]),swept.roll[0].max(swept.roll[1])];
+        if let Trajectory::Pieces(pieces) = swept.path {
+            let mut best: Option<Burial> = None;
+            for piece in pieces.pieces() {
+                let roll = [a.max(piece.over[0]),b.min(piece.over[1])];
+                if roll[0] >= roll[1] { continue }
+                let part = Swept {path:&piece.path,roll,..*swept};
+                if let Some(d) = self.search(&part,x,samples,goal,own)? {
+                    if best.is_none_or(|w| d.depth < w.depth) { best = Some(d) }
+                }
+            }
+            self.last = best;
+            return Ok(best)
+        }
+        let domain = Interval::new(a,b).map_err(|_| Unsettled::Unbounded)?;
+        let speed = swept.speed(x,domain)?;
+        let acc = swept.path.inverse_point_acceleration_bound(x,domain).ok().filter(|a| a.is_finite());
+        let size = distance(swept.tool.bounds.0,swept.tool.bounds.1);
+        let tol = crate::geom::tolerance(size)*0.1;
+        let mut run = Run {swept,x,feet:&mut self.feet,acc,speed,size,tol,goal,own,best:None,
+            charged:Charged {x,owed:0},reads:0};
+        let hint = self.last.map(|d| d.at).filter(|&s| a <= s && s <= b);
+        let found = run.least(a,b,hint,samples)?;
+        self.last = found;
+        Ok(found)
+    }
+}
+
+struct Run<'a> {
+    swept: &'a Swept<'a>, x: V, feet: &'a mut Feet, acc: Option<f64>,speed: f64,
+    size: f64,tol: f64,goal: Goal,own: Option<Own<'a>>,
+    best: Option<Burial>,charged: Charged,reads: usize,
+}
+
+impl Run<'_> {
+    fn point(&self,s: f64) -> Result<V,Unsettled> {
+        Ok(self.swept.path.pose(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(self.x))
+    }
+
+    fn exact(&mut self,q: V,reach: f64) -> Result<Nearest,Unsettled> {
+        let (located,k) = &self.swept.tool.held;
+        let p = scale(q,*k);
+        let n = located.nearest_warm(p,reach*k,self.feet)
+            .or_else(|| located.nearest_warm(p,f64::INFINITY,self.feet));
+        if let Some(n) = n { return Ok(Nearest {signed:n.signed/k,..n}) }
+        // At an edge the location query can report On with no sign.
+        let (d,feature) = located.nearest_unsigned(p,f64::INFINITY).ok_or(Unsettled::Unbounded)?;
+        if d > located.tol.length() { return Err(Unsettled::Unbounded) }
+        let at = match feature {
+            Feature::Face {face,uv} => located.b.faces()[face].surface.point(uv),
+            Feature::Edge {edge,t} => located.b.edges()[edge].point(t,located.b.vertices()),
+        };
+        Ok(Nearest {feature,at,signed:0.})
+    }
+
+    fn read(&mut self,s: f64,q: V,reach: f64) -> Result<Read,Unsettled> {
+        self.reads += 1;
+        if self.reads > MOST_READS { return Err(Unsettled::Unbounded) }
+        if !self.charged.read() { return Err(Unsettled::Stopped) }
+        let mut nearest = self.exact(q,reach)?;
+        if let Some((t,carrier)) = self.own {
+            if s == t && nearest.signed.abs() <= self.tol && carrier(nearest.feature) { nearest.signed = 0. }
+        }
+        let b = Burial {at:s,depth:nearest.signed,nearest};
+        if self.best.is_none_or(|d| b.depth < d.depth) { self.best = Some(b) }
+        Ok(Read {s,q,b})
+    }
+
+    fn answered(&self) -> bool {
+        matches!(self.goal,Goal::Cut(e) if self.best.is_some_and(|b| b.depth < -e))
+    }
+
+    // A pure turn tangent to every bounding surface leaves the entire
+    // intersection invariant. This includes the caps of an axial drum.
+    fn slides(&self) -> bool {
+        let Some(s) = self.swept.path.screw().filter(|s| s.is_turn()) else { return false };
+        let Some((faces,k)) = &self.swept.tool.exact else { return false };
+        faces.iter().all(|(f,_)| {
+            let frame = f.frame();
+            let parallel = crate::util::space::cross(s.axis,frame.z) == [0.;3];
+            let centred = crate::util::space::cross(s.axis,sub(frame.o,scale(s.origin,*k))) == [0.;3];
+            match f {
+                Surface::Plane(_) => parallel,
+                Surface::Sphere(..) => centred,
+                _ => parallel && centred,
+            }
+        })
+    }
+
+    /// Over [l,r] the trajectory departs from its chord by at most
+    /// A (r−l)²/8. The maximum distance of the chord from any centre is
+    /// attained at an end. Use the sharper of both endpoint bounds.
+    fn clear(&mut self,l: Read,r: Read,target: f64) -> Result<bool,Unsettled> {
+        let h = (r.s-l.s)*0.5;
+        let d = l.b.depth.min(r.b.depth);
+        if d-self.speed*h >= target { return Ok(true) }
+        let Some(acc) = self.acc else { return Ok(false) };
+        let sag = 0.5*acc*h*h;
+        if d-0.5*distance(l.q,r.q)-sag >= target { return Ok(true) }
+        if d-sag < target { return Ok(false) }
+        if let Some((faces,k)) = &self.swept.tool.exact {
+            // Convex implicit faces admit an infinite-radius support.
+            for (f,sign) in faces {
+                if !matches!(f,Surface::Plane(_)) && (*sign < 0. || matches!(f,Surface::Torus(..))) { continue }
+                let p = scale(l.q,*k);
+                let v = f.implicit(p)*sign/k;
+                if v+(sign*dot(f.gradient(p),sub(r.q,l.q))).min(0.)-sag >= target { return Ok(true) }
+            }
+        }
+        let near = if l.b.depth <= r.b.depth { l } else { r };
+        let n = near.b.nearest;
+        let (located,k) = &self.swept.tool.held;
+        let normal = match n.feature {
+            Feature::Face {face,uv} => {
+                let f = &located.b.faces()[face];
+                f.surface.normal(uv).map(|v| if f.reversed { scale(v,-1.) } else { v })
+            }
+            _ if n.signed.abs() > self.tol => Some(scale(sub(near.q,scale(n.at,1./k)),1./n.signed)),
+            _ => None,
+        };
+        let Some(normal) = normal else { return Ok(false) };
+        let radius = self.size*0.02;
+        let c = add(near.q,scale(normal,radius));
+        let need = distance(c,l.q).max(distance(c,r.q))+sag+target;
+        if need > radius+n.signed { return Ok(false) }
+        Ok(self.exact(c,radius+n.signed.abs()+self.tol)?.signed >= need)
+    }
+
+    /// A helical section supplies a lower bound directly in the
+    /// carriers' coordinates. Minimise that bound to propose a witness.
+    /// Only an exact foot can establish burial. If the proposal misses
+    /// the threshold, fall back to the general distance search.
+    fn band(&mut self,band: &super::band::Band,acc: f64,eps: f64,a: f64,b: f64,hint: Option<f64>)
+        -> Result<bool,Unsettled> {
+        let k = self.swept.tool.held.1;
+        let mut best = (f64::INFINITY,a);
+        let mut stack = vec![(a,b)];
+        // A minimum at a roll end must name the posed face exactly.
+        for s in [Some(a),Some(b),hint].into_iter().flatten() {
+            let v = band.bound(scale(self.point(s)?,k),[0.;3],0.,0.).0/k;
+            if v < best.0 { best = (v,s) }
+        }
+        let mut cells = 0;
+        while let Some((l,r)) = stack.pop() {
+            cells += 1;
+            if cells > MOST_READS { return Ok(false) }
+            if !self.charged.read() { return Err(Unsettled::Stopped) }
+            let s = (l+r)*0.5;
+            let m = self.swept.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse();
+            let (v,lower) = band.bound(scale(m.point(self.x),k),scale(m.velocity(self.x),k),acc*k,(r-l)*0.5);
+            if v/k < best.0 { best = (v/k,s) }
+            // Until a witness is proposed, every stretch must be proved
+            // above the threshold. After that only improve the proposal.
+            let target = if best.0 < -eps { best.0-(eps*0.001).max(10.*self.tol) } else { -eps };
+            if lower/k >= target { continue }
+            if s <= l || s >= r { return Ok(false) }
+            stack.push((l,s));
+            stack.push((s,r));
+        }
+        if best.0 >= -eps { return Ok(true) }
+        let q = self.point(best.1)?;
+        self.read(best.1,q,-best.0+100.*self.tol)?;
+        Ok(self.answered())
+    }
+
+    fn least(&mut self,a: f64,b: f64,hint: Option<f64>,samples: usize) -> Result<Option<Burial>,Unsettled> {
+        let q = self.point(a)?;
+        if a == b || self.speed == 0. || self.slides() { return Ok(Some(self.read(a,q,f64::INFINITY)?.b)) }
+        if let (Some(band),Some(acc),Goal::Cut(eps) | Goal::Buried(eps)) = (&self.swept.tool.band,self.acc,self.goal) {
+            if self.band(band,acc,eps,a,b,hint)? { return Ok(self.best) }
+        }
+        let mut initial = Vec::with_capacity(4);
+        // A neighbour's instant first. Only a cold run needs the mesh.
+        if let Some(t) = hint {
+            initial.push(self.read(t,self.point(t)?,self.size)?);
+            if self.answered() { return Ok(self.best) }
+        } else {
+            let m = (a+b)*0.5;
+            let p = self.point(m)?;
+            let (d,inside) = self.swept.tool.signed_near(p);
+            let sag = self.swept.tool.sag;
+            if !inside && d-sag > self.speed*(b-a)*0.5 { return Ok(None) }
+            initial.push(self.read(m,p,d+2.*sag)?);
+            if self.answered() { return Ok(self.best) }
+        }
+        for s in [a,b,self.own.map_or(a,|o| o.0)] {
+            if s < a || s > b || initial.iter().any(|p| p.s == s) { continue }
+            let q = self.point(s)?;
+            let reach = initial[0].b.depth.abs()+distance(initial[0].q,q)+self.tol;
+            initial.push(self.read(s,q,reach)?);
+            if self.answered() { return Ok(self.best) }
+        }
+        initial.sort_by(|a,b| a.s.total_cmp(&b.s));
+        let mut stack = Vec::with_capacity(samples.clamp(4,32));
+        for w in initial.windows(2) { stack.push((w[0],w[1])) }
+        while let Some((l,r)) = stack.pop() {
+            let best = self.best.unwrap().depth;
+            let target = match self.goal {
+                Goal::Cut(e) => -e,
+                Goal::Buried(e) if best >= -e => -e,
+                _ => best-self.tol,
+            };
+            if self.clear(l,r,target)? { continue }
+            let s = (l.s+r.s)*0.5;
+            if !(s > l.s && s < r.s) { return Err(Unsettled::Near {at:s}) }
+            let p = self.point(s)?;
+            let reach = (l.b.depth.abs()+distance(p,l.q)).min(r.b.depth.abs()+distance(p,r.q))+self.tol;
+            if target <= 0. {
+                if let (Some(band),Some(acc)) = (&self.swept.tool.band,self.acc) {
+                    let k = self.swept.tool.held.1;
+                    let v = self.swept.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(self.x);
+                    if band.bound(scale(p,k),scale(v,k),acc*k,(r.s-l.s)*0.5).1/k >= target { continue }
+                }
+            }
+            let mid = self.read(s,p,reach)?;
+            if self.answered() { return Ok(self.best) }
+            stack.push((l,mid));
+            stack.push((mid,r));
+        }
+        Ok(self.best)
+    }
+}

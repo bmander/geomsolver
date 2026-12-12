@@ -1476,25 +1476,50 @@ torus, a leaning V wheel and a box, every one farther than the mesh's sag from i
 side, on meshes 99% of whose vertices have a pseudo-normal
 (`swept_member::a_points_side_off_its_nearest_feature_is_the_windings`).
 
-**A point's burial over the roll, and its witness** (`member::Swept::buried`, `Swept::deepest`; the
-trim in the sweep's coordinates, docs/exact-sheets-plan.md): the least of `φ(s)`, the tool's
-signed distance at `M(s)⁻¹x`, the instant it is read at, and the tool's feature there
-(`query::Nearest`: a face and its parameters, an edge and its place — the edge's side read off
-its two faces' summed normals there, not by a ray). `buried` is certified, best first over the
-roll by the point's speed, and settles a point whose `φ` stays clear of nought or dips below it;
-a point the tool slides along (a thread's wall beside its own instant, `φ` within a sag of nought
-over a radian) it cannot, and refuses past its count of reads. `deepest` reads at a resolution
-instead: the mesh at steps of the roll, stepping over what its clearance proves clear; each run
-of steps it cannot clear read exactly at a stride (`Located::nearest_warm`, each face's and
-edge's foot taken on by Newton from the last, held on a patch's rim where the point stands
-beyond it, the face held by its loops' winding in the foot's parameters), and a least closed in
-on where `φ`'s rate, the point's speed along the distance's gradient, turns. A dip between two
-readings whose rates agree is not sought: the map it gives seeds the cuts, which are landed on
-the witness's equations. On the tapered thread's wall 15, 17 × 17 points read in 2.6 s, where
-`buried` read none and a cold sampled reading took 122 s; a trochoid's nearest point, sought best
-first over halvings of its span by its speed's bound (512 samples before), is most of the rest.
-(`burial::a_box_slid_buries_a_point_deepest_where_its_middle_passes`,
-`burial::a_box_slid_is_read_at_its_steps_along_its_side_too`)
+**A point's burial over the roll, and its witness** (#1121 §3, `swept::member`).
+At instant `s`, `q(s) = M(s)⁻¹ x` and `φ(s)` is the tool's signed distance at `q(s)`.
+`Swept::deepest` seeks the least distance and returns its instant and nearest feature in
+the tool's frame. A point proved clear may give no witness. `Swept::buried` first asks
+whether the least is below `−eps`. Both refine a minimum to a tenth of the tool box's
+length tolerance. The cuts need only a witness below their threshold. A run that exceeds
+the search budget or cannot be bounded reports an error.
+
+Every interval between exact readings needs a lower bound, even if both rates have the
+same sign. The speed bound always applies. With acceleration bounded by `A`
+(`Trajectory::inverse_point_acceleration_bound`), the inverse point departs from the chord
+of a stretch of width `w` by at most `A w²/8`. A supporting plane bounds the distance
+to a convex tool. For a general feature, take a centre `c` along its outward normal and
+measure the tool's signed distance `d(c)` there. The whole stretch satisfies
+`φ ≥ d(c) − max(|q₀−c|, |q₁−c|) − A w²/8`. This supporting sphere accounts for local
+curvature and stays valid across changes of nearest feature because signed distance
+is 1-Lipschitz. A stretch the bounds cannot exclude is halved. The former sample count
+only hints at the stack capacity.
+
+A turn preserving every defining surface of a solid read as an intersection has constant
+depth. In particular a cylinder turning around its own axis is read once. On the strip
+road the contact at the sheet's own instant belongs to its carrier by construction.
+An independent holding instant can still bury the point, even on the same face.
+Neighbouring queries reuse the witness instant and the warm feet (`Located::nearest_warm`).
+When halving a cut bracket, the next query starts with its buried end. Only a cold search
+needs a mesh pre-pass.
+
+**Helical bands** (`member::band`). Between axial caps and coaxial cylindrical or conical
+walls, a radial line swept by a screw gives a plane `F = a r + b z + c θ + d` in unwrapped
+cylindrical coordinates. The two flanks must enclose a positive width below one turn
+over the entire section. Its four corners suffice because the width is affine.
+With `a²+b² = 1`, an interior point can leave the band by moving at most `−F` in
+the radial and axial plane. Bound each inequality over the roll using the acceleration
+and the Hessian norms of radius and angle, at most `1/R` and `1/R²` where radius stays
+above `R`. Minimise over all angle lifts by checking the two integers bracketing the
+crossing of the angular inequalities. The bounds can prove clearance. Burial still
+requires an exact feature and distance. Other tools use the general search.
+
+The analytic gates are `burial::a_cylinder_sliding_on_itself_has_its_static_depth` and
+`burial::a_box_tumbling_about_an_edge_finds_a_dip_between_equal_readings`. The slide
+and concave-edge gates in `burial` cover the nearest witness. Run
+`burial::the_threads_burial_queries_take_under_ten_core_seconds` alone for the 0.3 rad
+budget. It sums the time across candidate faces for lattice and bracket readings,
+excluding sheet construction, continuation and curve fitting.
 
 **A sheet's cuts, traced in the sweep's coordinates** (`swept::cuts::cuts`; docs/exact-sheets-plan.md,
 N2–N3): where a candidate face's burial changes, the cut is given by its witness's equations in
@@ -2893,8 +2918,7 @@ its sheets for 160 core-seconds, finding nothing). Every wall within reach of th
 of its stretches bound is the cuts' and the trim's to say, not a reading of its rate ahead of them.
 **A strip-road piece is kept where its points are not buried** (`trim::Trim::by_burial`, #880 N4):
 its cuts given, a piece lies wholly on one side of each, so it is read at up to three of its points
-by the sweep's depth there (`Swept::deepest` over `strips::CUT_STEPS` steps of the roll, as the cuts
-were seeded) — off the boundary where the tool comes no nearer it than `ON_CURVE` tolerances (an
+by the sweep's adaptive depth search — off the boundary where the tool comes no nearer it than `ON_CURVE` tolerances (an
 instant holds it inside by more, or none reaches it: each point of the sweep's boundary lies on the
 tool at some instant), else the boundary, facing the way the tool's own distance falls `CUT_DEPTH` tolerances
 either way along the piece's normal, carried into the tool's frame at the instant that holds it

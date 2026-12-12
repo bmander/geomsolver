@@ -1,7 +1,7 @@
 //! **A sheet's cuts, traced in the sweep's coordinates** (docs/exact-sheets-plan.md, N2–N3).
 //!
 //! A sheet `A(u, s₁)` of the sweep — a wall, a fan, a face of the tool posed at an end — is cut
-//! where its burial changes (`member::Swept::deepest`): beyond the cut another instant holds its
+//! where its burial changes (`member::Depth`): beyond the cut another instant holds its
 //! points inside the tool, and the cut is where that instant's hold reaches nought. Its witness,
 //! the tool's feature nearest there, gives the cut's equations in the tool's own frame, each a
 //! closed form of the tool and the motion, with `X = A(u, s₁)` and `Y(σ) = M(σ)⁻¹X`:
@@ -22,7 +22,8 @@ use crate::query::{Feature,Located,Place};
 use crate::topo::{Brep,EdgeCurve};
 use crate::trajectory::{Motion,Pose,Trajectory};
 use crate::util::space::{add,distance,dot,norm,scale,sub};
-use super::member::{Burial,Swept};
+use super::member::{Burial,Depth,Swept};
+use super::closed::Unbuilt;
 use super::smooth::Smooth;
 
 /// **What holds a cut's points on the tool's boundary**: a face swept at an instant inside the
@@ -1265,6 +1266,26 @@ impl<'a> Tracing<'a> {
         Tracing {read,swept,roll,candidates,located:candidates.iter().map(|c| Located::new(c,tol)).collect(),tol,own}
     }
 
+    /// The sheet's identity only applies to its own carrier at its
+    /// own instant. Another turn of the same group can still bury it.
+    pub(super) fn depth(&self,state: &mut Depth,(k,fi): (usize,usize),uv: Uv,eps: f64,samples: usize)
+        -> Result<Option<Burial>,Unbuilt> {
+        let own = (self.own)(k,fi);
+        let at = match own {
+            Some(Partner::Pose {end,..}) => self.roll[end],
+            _ => uv[1],
+        };
+        let carrier = |feature| match (own,feature) {
+            (Some(Partner::Wall {group}),Feature::Face {face,..}) => self.read.of_face[face].0 == group,
+            (Some(Partner::Pose {face,..}),Feature::Face {face:f,..}) => face == f,
+            (Some(Partner::Fan {chain}),Feature::Edge {edge,..}) => self.read.of_edge[edge].is_some_and(|(c,_)| c == chain),
+            _ => false,
+        };
+        let p = self.candidates[k].faces()[fi].surface.point(uv);
+        state.cut(self.swept,p,samples,eps,(at,&carrier))
+            .map_err(|e| Unbuilt::failed(format!("cut depth on ({k}, {fi}) at {uv:?}: {e:?}")))
+    }
+
     /// Face `fi` of candidate `k`'s parameter box grown by a thousandth each way (a trace leaving it
     /// has left the face), and its size in space (a corner's distance from the one across).
     fn frame(&self,(k,fi): (usize,usize)) -> ([Uv;2],f64) {
@@ -1349,7 +1370,7 @@ fn seeded(ctx: &Tracing,(k,fi): (usize,usize),[u0,u1]: [Uv;2],b: &Burial,(inside
 }
 
 /// **Each candidate face's cuts** (`Cut`): its burial read on a `grid` × `grid` lattice over its
-/// parameters (`Swept::deepest`, at `samples` steps of the roll), each lattice edge whose ends
+/// parameters (adaptive depth, `samples` a capacity hint), each lattice edge whose ends
 /// differ — one buried by more than `eps`, one not — halved six times, landed on the cut its
 /// buried end's witness names by Newton held to the edge, and traced; a landing on a cut already
 /// traced on the face is not traced again. Faces of `candidates` listed in `skip` are not read.
@@ -1358,13 +1379,20 @@ fn seeded(ctx: &Tracing,(k,fi): (usize,usize),[u0,u1]: [Uv;2],b: &Burial,(inside
 /// posed at an end is never cut by its own group posed there (every point of it is on it), and a
 /// wall or a fan is not cut by its own carrier at its own instant, `u`'s row at `s` (the trivial
 /// meeting of a sheet with itself), only at another (its fold).
-pub fn cuts(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usize,usize) -> bool + Sync)) -> Vec<Cut> {
+pub fn cuts(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usize,usize) -> bool + Sync)) -> Result<Vec<Cut>,Unbuilt> {
+    Ok(timed(ctx,eps,grid,samples,skip)?.0)
+}
+
+/// Sum of per-face time spent on the lattice and the burial brackets.
+/// Excludes continuation and fitting, as in the phase timing report.
+pub(super) fn timed(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usize,usize) -> bool + Sync))
+    -> Result<(Vec<Cut>,f64),Unbuilt> {
     let jobs: Vec<(usize,usize)> = ctx.candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f)))
         .filter(|&(k,f)| !skip(k,f)).collect();
     // (each face's cuts its own: read and traced apart, all at once)
-    let per: Vec<(Vec<Cut>,[f64;3],[usize;2])> = crate::util::par::indices(jobs.len(),|j| {
+    let per = crate::util::par::indices(jobs.len(),|j| {
         let (k,fi) = jobs[j];
-        let f = &ctx.candidates[k].faces()[fi];
+        let mut state = Depth::default();
         let mut out: Vec<Cut> = Vec::new();
         // (what the face's read cost: its burials, its traces, their laying)
         let mut took = [0f64;3];
@@ -1373,8 +1401,9 @@ pub fn cuts(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usi
         let clock = crate::util::clock::Instant::now();
         let [lo,hi] = ctx.located[k].parameter_box(fi);
         let at = |i: f64,j: f64| -> Uv { [lo[0]+(hi[0]-lo[0])*i/grid as f64,lo[1]+(hi[1]-lo[1])*j/grid as f64] };
-        let depth = |uv: Uv| ctx.swept.deepest(f.surface.point(uv),samples).ok().flatten();
-        let nodes: Vec<Vec<Option<Burial>>> = (0..=grid).map(|j| (0..=grid).map(|i| depth(at(i as f64,j as f64))).collect()).collect();
+        let nodes = (0..=grid).map(|j| (0..=grid).map(|i|
+            ctx.depth(&mut state,(k,fi),at(i as f64,j as f64),eps,samples)
+        ).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
         let buried = |b: &Option<Burial>| b.is_some_and(|b| b.depth < -eps);
         let frame = ctx.frame((k,fi));
         for j in 0..=grid { for i in 0..=grid { for (di,dj) in [(1usize,0usize),(0,1)] {
@@ -1389,22 +1418,24 @@ pub fn cuts(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usi
             let point = |m: f64| at(i as f64+di as f64*m,j as f64+dj as f64*m);
             for _ in 0..6 {
                 let m = 0.5*(l+h);
-                let b = depth(point(m));
+                state.seed(keep);
+                let b = ctx.depth(&mut state,(k,fi),point(m),eps,samples)?;
                 if buried(&b) == from_l { l = m; if from_l { keep = b } } else { h = m; if !from_l { keep = b } }
             }
             let Some(b) = keep else { continue };
             seeded(ctx,(k,fi),[point(l),point(h)],&b,frame,&mut out,&mut took,&mut points,&clock);
         } } }
         took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-        (out,took,points)
-    });
+        Ok((out,took,points))
+    }).into_iter().collect::<Result<Vec<_>,Unbuilt>>()?;
+    let sum = |i: usize| per.iter().map(|(_,t,_)| t[i]).sum::<f64>();
     if crate::timing() {
-        let sum = |i: usize| per.iter().map(|(_,t,_)| t[i]).sum::<f64>();
         let count = |i: usize| per.iter().map(|(.., n)| n[i]).sum::<usize>();
         eprintln!("time: cuts: {} faces read: burials {:.2} s, traces {:.2} s ({} points), laying {:.2} s ({} points) of the cores' time",
             per.len(),sum(0),sum(1),count(0),sum(2),count(1));
     }
-    per.into_iter().flat_map(|(out,..)| out).collect()
+    let seconds = sum(0);
+    Ok((per.into_iter().flat_map(|(out,..)| out).collect(),seconds))
 }
 
 /// **The cuts parting cells read both ways** (`arranged::Parted`): for each face and two points of
@@ -1412,42 +1443,44 @@ pub fn cuts(ctx: &Tracing,eps: f64,grid: usize,samples: usize,skip: &(dyn Fn(usi
 /// (`PARTING_HALVINGS` times) and a cut seeded there (`seeded`), the buried end's witness naming it. The
 /// lattice `cuts` reads at is coarse: a burial a lattice cell holds within it, by a corner, or
 /// shallower than its `eps`, is found here, where the arrangement read it (#880 N7).
-pub fn between(ctx: &Tracing,partings: &[((usize,usize),Uv,Uv)],eps: f64,samples: usize) -> Vec<Cut> {
-    let found: Vec<Vec<Cut>> = crate::util::par::indices(partings.len(),|j| {
+pub fn between(ctx: &Tracing,partings: &[((usize,usize),Uv,Uv)],eps: f64,samples: usize) -> Result<Vec<Cut>,Unbuilt> {
+    let found = crate::util::par::indices(partings.len(),|j| {
         let ((k,fi),a,b) = partings[j];
-        let f = &ctx.candidates[k].faces()[fi];
-        let depth = |uv: Uv| ctx.swept.deepest(f.surface.point(uv),samples).ok().flatten();
+        let mut state = Depth::default();
         let buried = |b: &Option<Burial>| b.is_some_and(|b| b.depth < -eps);
-        let (na,nb) = (depth(a),depth(b));
+        let na = ctx.depth(&mut state,(k,fi),a,eps,samples)?;
+        let nb = ctx.depth(&mut state,(k,fi),b,eps,samples)?;
         let mut out = Vec::new();
         let say = |why: &str| if crate::debug() {
             eprintln!("cuts: the cell of {:?} read both ways at {a:?} ({:?}) and {b:?} ({:?}): {why}",(k,fi),na.map(|x| (x.depth,x.at)),nb.map(|x| (x.depth,x.at)))
         };
-        if buried(&na) == buried(&nb) { say("its burial does not part them"); return out }
-        // (the point read on lies on the boundary, buried by nothing: one buried by less than `eps`
-        // was read on within the tolerance, a cell all but buried — read off, rightly; a sheet's
-        // point read at its own instant is the tool there, its depth its fit, buried by nothing —
-        // its instant read within a thousandth of the roll, ill held where the sheet grazes itself)
-        let hair = 1e-3*(ctx.roll[1]-ctx.roll[0]).abs();
-        let clear = |b: &Option<Burial>,uv: Uv| b.is_none_or(|b| b.depth >= -CLEAR*eps || (k >= 2 && (b.at-uv[1]).abs() <= hair));
-        if !(if buried(&na) { clear(&nb,b) } else { clear(&na,a) }) { say("the point read on is buried within the tolerance"); return out }
+        if buried(&na) == buried(&nb) { say("its burial does not part them"); return Ok(out) }
+        // The clear end must also pass the tighter check. A witness
+        // just below this second threshold cannot classify the buried end.
+        let uv = if buried(&na) { b } else { a };
+        let shallow = ctx.depth(&mut state,(k,fi),uv,CLEAR*eps,samples)?;
+        if shallow.is_some_and(|w| w.depth < -CLEAR*eps) {
+            say("the point read on is buried within the tolerance");
+            return Ok(out)
+        }
         let point = |m: f64| -> Uv { [a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m] };
         let (mut l,mut h) = (0f64,1f64);
         let from_l = buried(&na);
         let mut keep = if from_l { na } else { nb };
         for _ in 0..PARTING_HALVINGS {
             let m = 0.5*(l+h);
-            let x = depth(point(m));
+            state.seed(keep);
+            let x = ctx.depth(&mut state,(k,fi),point(m),eps,samples)?;
             if buried(&x) == from_l { l = m; if from_l { keep = x } } else { h = m; if !from_l { keep = x } }
         }
-        let Some(burial) = keep else { return out };
+        let Some(burial) = keep else { return Ok(out) };
         let (mut took,mut points) = ([0f64;3],[0usize;2]);
         let clock = crate::util::clock::Instant::now();
         seeded(ctx,(k,fi),[point(l),point(h)],&burial,ctx.frame((k,fi)),&mut out,&mut took,&mut points,&clock);
         say(&format!("parted at {:?} by {:?} at {} ({:.2e} deep): {} cuts",point(l),burial.nearest.feature,burial.at,burial.depth,out.len()));
-        out
+        Ok(out)
     });
-    found.into_iter().flatten().collect()
+    Ok(found.into_iter().collect::<Result<Vec<_>,Unbuilt>>()?.into_iter().flatten().collect())
 }
 
 /// How much of `between`'s depth the point read on of two that part a cell may be buried by.

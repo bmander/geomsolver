@@ -673,8 +673,8 @@ fn outward(read: &Smooth,strip: &Strip) -> f64 { if read.brep.faces()[read.group
 
 /// The lattice each candidate face's burial is read on for its cuts (`cuts::cuts`), a side's count.
 const CUT_LATTICE: usize = 8;
-/// The steps of the roll each burial is read at (`member::Swept::deepest`).
-pub(crate) const CUT_STEPS: usize = 512;
+/// Initial stack capacity for adaptive depth queries.
+pub(crate) const DEPTH_STACK: usize = 32;
 /// How deep, in tolerances, a point is buried to count so on the lattice.
 pub(crate) const CUT_DEPTH: f64 = 1e2;
 
@@ -1065,7 +1065,7 @@ fn on_sheet(sh: &Sheet,s: f64,p: V,tol: f64,near: f64) -> Option<(Uv,f64)> {
 #[derive(Clone,Debug)]
 pub struct Named {
     pub cuts: usize,pub walls: usize,pub by_group: Vec<usize>,pub unbuilt: Vec<((usize,usize),V)>,
-    pub proved: bool,pub folds: usize,pub residual: [f64;2],
+    pub proved: bool,pub folds: usize,pub residual: [f64;2],pub burial_seconds: f64,
 }
 
 /// **The cuts of the strip road's candidates over `roll` and the walls they name** (#1121): its
@@ -1081,8 +1081,8 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let swept = super::member::Swept::new(&solid,path,[a,b]);
     let partner = |k: usize,f: usize| partner(&found,k,f);
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
-    let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
-    let mut named = Named {cuts:cut.len(),walls:0,by_group:vec![0;found.read.groups.len()],unbuilt:Vec::new(),
+    let (cut,burial_seconds) = super::cuts::timed(&ctx,CUT_DEPTH*tol,CUT_LATTICE,DEPTH_STACK,&|_,_| false)?;
+    let mut named = Named {burial_seconds,cuts:cut.len(),walls:0,by_group:vec![0;found.read.groups.len()],unbuilt:Vec::new(),
         proved:found.proved.iter().all(|&p| p),folds:found.folds.iter().map(Vec::len).sum(),residual:[0.;2]};
     for p in found.folds.iter().flatten().flat_map(|f| &f.points) {
         named.residual[0] = named.residual[0].max(p.contact.abs());
@@ -1148,7 +1148,7 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let partner = |k: usize,f: usize| partner(&found,k,f);
     let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
     let mut meetings = boundaries(&found,path,[a,b],tol)?;
-    let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,CUT_STEPS,&|_,_| false);
+    let cut = super::cuts::cuts(&ctx,CUT_DEPTH*tol,CUT_LATTICE,DEPTH_STACK,&|_,_| false)?;
     if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
     laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,true,&mut meetings);
     if crate::timing() { eprintln!("strips: {} meetings by {:?}",meetings.len(),clock.elapsed()) }
@@ -1181,7 +1181,14 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         if !own(f2,uv,p)? || folded(f2,uv) { return Some(None) }
         let n = face.surface.normal(uv)?;
         let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
-        super::trim::burial_side(&swept,p,n,tol)
+        // Own membership was established above, including the trim.
+        // Only another instant can bury this point. If it does not,
+        // take the normal at the known pose, even on a sliding carrier.
+        let mut state = super::member::Depth::default();
+        let other = ctx.depth(&mut state,f2,uv,own_reach,DEPTH_STACK).ok()?;
+        if other.is_some_and(|w| w.depth < -own_reach) { return Some(None) }
+        let at = if f2.0 < 2 { [a,b][f2.0] } else { uv[1] };
+        super::trim::side_at(&swept,p,n,at,own_reach,tol)
     };
     // **healed**: a cell read both ways is parted by a meeting not given — a burial the cuts' lattice
     // held between its points — and a cut is traced between the two points that disagree, laid, and
@@ -1192,7 +1199,7 @@ pub fn built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
         match super::arranged::sewn(&found.candidates,&meetings,&keep,tol,heal).map_err(Unbuilt::Failed)? {
             super::arranged::Sewn::Closed(out) => break out,
             super::arranged::Sewn::Parted(parted) => {
-                let cut = super::cuts::between(&ctx,&parted,crate::tolerant::ON_CURVE*tol,CUT_STEPS);
+                let cut = super::cuts::between(&ctx,&parted,crate::tolerant::ON_CURVE*tol,DEPTH_STACK)?;
                 let given = meetings.len();
                 laid_in(&found.read,&found.strips,&found.sheets,&found.candidates,[a,b],tol,&cut,false,&mut meetings);
                 if crate::timing() { eprintln!("strips: heal {heals}: {} cells parted, {} cuts traced, {} meetings laid by {:?}",parted.len(),cut.len(),meetings.len()-given,clock.elapsed()) }
