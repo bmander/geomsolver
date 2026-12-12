@@ -58,6 +58,10 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     /// **Its point at the series `t`** (`jets`): every derivative to the third, each a Taylor model
     /// over the box `t` ranges over (`util::model`), where it is read so; None where it is not.
     fn jet(&self,_t: crate::jets::M) -> Option<crate::jets::M3> { None }
+    /// **Its point at the float series `t`**: a point's derivatives to the third, `jet` read at the
+    /// point by default; a definition that reads itself in floats answers so, with none of the
+    /// models' radii carried.
+    fn jet_at(&self,t: crate::jets::S<f64>) -> Option<crate::jets::S3<f64>> { crate::jets::at_point1(self,t) }
     /// Its point at `t`.
     fn point(&self,t: f64) -> V { self.d2(t).0 }
     /// Its point and its rate enclosed over `[t0, t1]` (`enclose::Enclosed`), never smaller.
@@ -146,6 +150,12 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     /// **Its point at the series `(u, v)`** (`jets`): every derivative to the third, each a Taylor
     /// model over the box they range over (`util::model`), where it is read so; None where it is not.
     fn jet(&self,_u: crate::jets::M,_v: crate::jets::M) -> Option<crate::jets::M3> { None }
+    /// **Its point at the float series `(u, v)`**: a point's derivatives to the third, `jet` read
+    /// at the point by default; a definition that reads itself in floats answers so, with none of the
+    /// models' radii carried.
+    fn jet_at(&self,u: crate::jets::S<f64>,v: crate::jets::S<f64>) -> Option<crate::jets::S3<f64>> {
+        crate::jets::at_point2(self,u,v)
+    }
     /// Its point and partials enclosed over `[u, v]` (`enclose::Enclosed`), never smaller.
     fn enclose(&self,over: [[f64;2];2]) -> Patch<2>;
     /// The parameters it runs over (`query::domain`).

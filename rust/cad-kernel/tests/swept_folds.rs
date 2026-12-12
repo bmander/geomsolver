@@ -4,11 +4,14 @@ use crate::swept_rings::polygon;
 use cad_kernel::build::{kept,tapered};
 use cad_kernel::family::Sheet;
 use cad_kernel::geom::SurfaceDefinition;
-use cad_kernel::swept::fold::{Field,Folding,FOLDED,SOLVED};
+use cad_kernel::swept::fold::{Field,Folding,SOLVED};
 use cad_kernel::swept::strips::Wall;
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw,Trajectory};
+use cad_kernel::util::model::Model;
+use cad_kernel::util::interval::Num;
 use cad_kernel::util::space::{cross,distance,norm};
+use cad_kernel::util::taylor::Tay;
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 /// brep-bench's tapered thread (`swept/tapered-thread-turned-once-in-mesh`): a rack's trapezoid on
@@ -58,9 +61,8 @@ fn singular(w: &Sheet,uv: [f64;2]) -> f64 {
 
 /// **Each fold point solves both equations to the rounding, lies on its wall, and is where the
 /// wall's map is singular**: the tapered thread in mesh over 0.3 rad folds each wall of its flank
-/// along the roll. At each point `g`, over the size of its terms, is nought within `SOLVED` (1e-12),
-/// and `F″`, over the size of its, within `FOLDED` (1e-10: its terms cancel to some 1e-11 there);
-/// the point is the wall's own at its `(u, s)`; and there — what
+/// along the roll. At each point `g` and `F″`, each over the size of its terms, are nought within
+/// `SOLVED` (1e-12); the point is the wall's own at its `(u, s)`; and there — what
 /// the fold's solve never reads — `W_u` and `W_s` stand parallel, an edge of regression, within a
 /// thousandth of the angle between them a twentieth of the wall's width either side of it. The
 /// fold runs the whole roll, from rim to rim, and its laid curve passes through every point.
@@ -79,7 +81,7 @@ fn a_walls_fold_is_solved_as_a_curve() {
         assert!(first[1] <= a+1e-9 && last[1] >= b-1e-9,"the fold runs the roll: {first:?} to {last:?}");
         let curve = fold.curve.as_ref().expect("the fold laid");
         for (p,t) in fold.points.iter().zip(fold.run()) {
-            assert!(p.value.abs() <= FOLDED && p.contact.abs() <= SOLVED,"solved at {:?}: F″ {:.1e}, g {:.1e}",p.us,p.value,p.contact);
+            assert!(p.value.abs() <= SOLVED && p.contact.abs() <= SOLVED,"solved at {:?}: F″ {:.1e}, g {:.1e}",p.us,p.value,p.contact);
             assert!(distance(SurfaceDefinition::d1(&**w,p.us).0,p.x) <= 1e-9*tool.size(),"on its wall at {:?}",p.us);
             assert!(distance(curve.point(t),p.x) <= 1e-12*tool.size(),"its curve through it at {:?}",p.us);
             let off = [-0.05,0.05].map(|d| singular(&**w,[(p.us[0]+d).clamp(0.,1.),p.us[1]]));
@@ -91,7 +93,8 @@ fn a_walls_fold_is_solved_as_a_curve() {
 /// **The thread's flank read in series holds it** (`jets`, #1121 §1): each face of the tapered
 /// thread that is a blend between trochoids (`Blend` over `Trochoid`, carried by a screw), its
 /// series over boxes of three sizes holds its point and first partials, and its second partials
-/// differenced (`series::encloses`).
+/// differenced (`series::encloses`); read in floats (`SurfaceDefinition::jet_at`), its series at a
+/// point is its models' there.
 #[test]
 fn the_threads_flank_read_in_series_holds_it() {
     let tool = thread();
@@ -101,6 +104,15 @@ fn the_threads_flank_read_in_series_holds_it() {
         for w in [0.5,0.1,0.01] {
             let bx = [[0.3,0.3+w],[0.4,0.4+w]];
             crate::series::encloses(&format!("face {i}"),&|u,v| cad_kernel::jets::surface(&f.surface,u,v),&|u,v| f.surface.d1([u,v]),bx);
+        }
+        // (read in floats, a blend answers in floats: the point's derivatives its models' at it)
+        for (u,v) in [(0.2,0.7),(0.55,0.35),(0.9,0.05)] {
+            let floats = cad_kernel::jets::surface(&f.surface,Tay::var(0,u),Tay::var(1,v)).unwrap();
+            let models = cad_kernel::jets::surface(&f.surface,Tay::var(0,Model::of(u)),Tay::var(1,Model::of(v))).unwrap();
+            for k in 0..3 { for c in 0..20 {
+                let (a,b) = (floats[k].c[c],models[k].c[c].c[0]);
+                assert!((a-b).abs() <= 1e-12*(1.+b.abs()),"face {i} at {:?}: coefficient {c} of {k}, {a} against {b}",(u,v));
+            } }
         }
         read += 1;
     }
@@ -113,7 +125,7 @@ fn the_threads_flank_read_in_series_holds_it() {
 /// — a row along its middle and a row along the fold where it has one — each bounded by Taylor
 /// models; `H` and its gradient read in floats at the cell's corners, its edges' middles and its
 /// middle lie within the models' ranges, to the floats' own rounding; and every cell of the least
-/// size is bounded, so no part of a wall is left to sampling.
+/// size is bounded, and each of its four sides, so no part of a wall is left to sampling.
 #[test]
 fn a_walls_fold_field_is_held_by_its_bound() {
     let (_,walls) = walls();
@@ -129,26 +141,41 @@ fn a_walls_fold_field_is_held_by_its_bound() {
         let fold = w.folds.folds.first().map(|f| f.points[f.points.len()/2].us);
         let mut rows = vec![[0.5,0.5]];
         if let Some(us) = fold { let [a,b] = w.sheet.span(); rows.push([0.5,(us[1]-a)/(b-a)]) }
+        // (`H` and its gradient in floats at the points `ps` of `cell`, in its coordinates, within
+        // the models over it — to the floats' rounding: `H`'s terms cancel to some 1e-11 of them at
+        // the fold, where it reads within a few billionths of a unit of its rate)
+        let held = |cell: [[f64;2];2],ps: &[[f64;2]]| -> bool {
+            let Some((h,[du,dz])) = field.modelled(cell) else { return false };
+            let mag = |m: &cad_kernel::util::model::Model| { let r = m.range(); r.lo().abs().max(r.hi().abs()) };
+            let rate = mag(&du)+mag(&dz);
+            for p in ps {
+                let at = [0.5*(cell[0][0]+cell[0][1]+p[0]*(cell[0][1]-cell[0][0])),0.5*(cell[1][0]+cell[1][1]+p[1]*(cell[1][1]-cell[1][0]))];
+                let (v,g) = field.at(at).unwrap();
+                for (what,x,m,slack) in [("H",v,h,1e-8*rate+1e-9*mag(&h)),("∂H/∂u",g[0],du,1e-7*rate),("∂H/∂z",g[1],dz,1e-7*rate)] {
+                    let r = m.range();
+                    assert!(r.lo()-slack <= x && x <= r.hi()+slack,"wall {k}: {what} {x:e} at {at:?} not in {r:?} over {cell:?}");
+                }
+            }
+            true
+        };
+        let across = [[-1.,-1.],[0.,-1.],[1.,-1.],[1.,0.],[1.,1.],[0.,1.],[-1.,1.],[-1.,0.],[0.,0.]];
         for (n,width) in [(4,0.25),(4,1./16.),(4,1./64.)] {
             for &[u0,z] in &rows {
                 for i in 0..n {
                     let u = (u0+(i as f64-1.5)*width).clamp(0.5*width,1.-0.5*width);
                     let z = z.clamp(0.5*width,1.-0.5*width);
-                    let cell = [[u-0.5*width,u+0.5*width],[z-0.5*width,z+0.5*width]];
-                    let Some((h,[du,dz])) = field.modelled(cell) else {
-                        assert!(width > 1./64.,"wall {k}: the cell {cell:?} bounded");
+                    let [l,r,b,t] = [u-0.5*width,u+0.5*width,z-0.5*width,z+0.5*width];
+                    if !held([[l,r],[b,t]],&across) {
+                        assert!(width > 1./64.,"wall {k}: the cell {:?} bounded",[[l,r],[b,t]]);
                         continue
-                    };
-                    for p in [[-1.,-1.],[0.,-1.],[1.,-1.],[1.,0.],[1.,1.],[0.,1.],[-1.,1.],[-1.,0.],[0.,0.]] {
-                        let at = [u+0.5*width*p[0],z+0.5*width*p[1]];
-                        let (v,g) = field.at(at).unwrap();
-                        // (the floats' rounding: `H`'s terms cancel to some 1e-11 of them at the
-                        // fold, where it reads within a few billionths of a unit of its rate)
-                        let mag = |m: &cad_kernel::util::model::Model| { let r = m.range(); r.lo().abs().max(r.hi().abs()) };
-                        let rate = mag(&du)+mag(&dz);
-                        for (what,x,m,slack) in [("H",v,h,1e-8*rate+1e-9*mag(&h)),("∂H/∂u",g[0],du,1e-7*rate),("∂H/∂z",g[1],dz,1e-7*rate)] {
-                            let r = m.range();
-                            assert!(r.lo()-slack <= x && x <= r.hi()+slack,"wall {k}: {what} {x:e} at {at:?} not in {r:?} over {cell:?}");
+                    }
+                    // (a cell's sides, each a cell no wider than a line, bounded as it is: what the
+                    // search reads them by, `zero_set`)
+                    if width < 1./16. {
+                        let along = [[-1.,-1.],[-1.,0.],[-1.,1.]];
+                        for side in [[[l,r],[b,b]],[[l,r],[t,t]],[[l,l],[b,t]],[[r,r],[b,t]]] {
+                            let ps: Vec<[f64;2]> = along.iter().map(|p| if side[0][0] == side[0][1] { [0.,p[1]] } else { [p[1],0.] }).collect();
+                            assert!(held(side,&ps),"wall {k}: the side {side:?} bounded");
                         }
                     }
                 }

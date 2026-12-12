@@ -108,6 +108,9 @@ impl Model {
     }
     /// Its product by the float `k`.
     pub fn times(&self,k: f64) -> Model {
+        // (nought times anything finite, or anything bounded times nought, is nought exactly: kept
+        // so, a series' nought coefficients skipped as such, `Num::nought`)
+        if (self.nought() && k.is_finite()) || (k == 0. && self.bounded()) { return Model::constant(0.) }
         let c = self.c.map(|c| c*k);
         let size: f64 = c.iter().map(|c| c.abs()).sum();
         Model {c,r:up(self.r*k.abs()+ROUNDING*size)}
@@ -134,6 +137,7 @@ impl Mul for Model {
     /// magnitude times the other's radius.
     fn mul(self,b: Model) -> Model {
         if !(self.bounded() && b.bounded()) { return Model::ANY }
+        if self.nought() || b.nought() { return Model::constant(0.) }
         let (x,y) = (&self.c,&b.c);
         let mut c = [0.;N];
         for k in 0..N { c[k] = x[0]*y[k] }

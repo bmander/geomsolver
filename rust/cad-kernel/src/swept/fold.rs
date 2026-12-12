@@ -34,7 +34,7 @@ use crate::jets::{self,Coef,S,S3};
 use crate::util::interval::Num;
 use crate::util::model::Model;
 use crate::util::taylor::Tay;
-use crate::util::taylor::{cross as xs,dot as ds};
+use crate::util::taylor::{cross_to as xs,dot_to as ds};
 use crate::trajectory::{Trajectory,Twist};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
@@ -43,12 +43,6 @@ type V = [f64;3];
 
 /// What `F″`, divided by the size of its terms, is read as nought within: a fold point solved.
 pub const SOLVED: f64 = 1e-12;
-/// **What `F″` over its terms reads at the fold, past which Newton's steps no longer settle it**: its
-/// terms cancel to some 1e-11 of themselves on a thread's flank, so a point there whose steps have
-/// stalled (`STALLED`) is the fold's within this.
-pub const FOLDED: f64 = 1e-10;
-/// A Newton step shorter than this, in the wall's scaled parameters, is the rounding's.
-const STALLED: f64 = 1e-8;
 /// What the fold's field is traced to (`zero_set::Question::tol`) in the wall's scaled parameters,
 /// before each point is polished onto the fold.
 const TRACE: f64 = 1e-7;
@@ -144,40 +138,43 @@ impl Folding<'_> {
         let pose = jets::motion(self.path,s)?;
         let (omega,v0) = jets::body(&pose,2);
         let (domega,dv0): (S3<C>,S3<C>) = (omega.map(|q| q.partial(2)),v0.map(|q| q.partial(2)));
-        let n = xs(xa,xt);
-        let turned = xs(omega,x);
+        // (`g` to the second order, what the contact's quadratic in a cell reads of it
+        // (`Field::modelled`); `H` to the first, its value and rates: each product summed only so
+        // far, `Tay::times_to`)
+        let n = xs(xa,xt,2);
+        let turned = xs(omega,x,2);
         let vel: S3<C> = std::array::from_fn(|k| v0[k]+turned[k]);
-        let g = ds(n,vel);
-        let (a11,a12,a22) = (ds(xa,xa),ds(xa,xt),ds(xt,xt));
-        let (b1,b2) = (ds(xa,vel),ds(xt,vel));
-        let det = a11*a22-a12*a12;
-        let (pa,pb) = (a22*b1-a12*b2,a11*b2-a12*b1);
-        let curving: S3<C> = std::array::from_fn(|k| xaa[k]*pa*pa+(xat[k]*pa*pb).scaled(2.)+xtt[k]*pb*pb);
-        let rated = xs(domega,x);
+        let g = ds(n,vel,2);
+        let m = |p: S<C>,q: S<C>| p.times_to(q,1);
+        let (a11,a12,a22) = (ds(xa,xa,1),ds(xa,xt,1),ds(xt,xt,1));
+        let (b1,b2) = (ds(xa,vel,1),ds(xt,vel,1));
+        let det = m(a11,a22)-m(a12,a12);
+        let (pa,pb) = (m(a22,b1)-m(a12,b2),m(a11,b2)-m(a12,b1));
+        let (paa,pab,pbb) = (m(pa,pa),m(pa,pb).scaled(2.),m(pb,pb));
+        let curving: S3<C> = std::array::from_fn(|k| m(xaa[k],paa)+m(xat[k],pab)+m(xtt[k],pbb));
+        let rated = xs(domega,x,1);
         let rated: S3<C> = std::array::from_fn(|k| dv0[k]+rated[k]);
-        let h = det*det*(ds(n,xs(omega,vel))-ds(n,rated))-ds(n,curving);
+        let h = m(m(det,det),ds(n,xs(omega,vel,1),1)-ds(n,rated,1))-ds(n,curving,1);
         Some((g,h.scaled(turn)))
     }
 
     /// **Newton's method onto the fold from `z`**, each step along `F″`'s gradient (the least
     /// step), or along `along` alone where given — a point held to a line. None where it does not
-    /// settle within `SOLVED`, or within `FOLDED` once its steps stall.
+    /// settle within `SOLVED`: `F″`'s surface partials are each kind's own (`smooth::partials`), not
+    /// differenced, so its rounding is far below that.
     fn onto(&self,mut z: Uv,along: Option<Uv>) -> Option<Uv> {
-        let mut last = f64::INFINITY;
         for _ in 0..16 {
             let v = self.value(z)?;
-            if v.abs() <= SOLVED || (v.abs() <= FOLDED && last <= STALLED) { return Some(z) }
+            if v.abs() <= SOLVED { return Some(z) }
             let g = self.gradient(z)?;
             let step = match along {
                 Some(d) => { let r = g[0]*d[0]+g[1]*d[1]; if !(r.abs() > 0.) { return None } [d[0]*v/r,d[1]*v/r] }
                 None => { let gg = g[0]*g[0]+g[1]*g[1]; if !(gg > 0.) { return None } [g[0]*v/gg,g[1]*v/gg] }
             };
             z = [z[0]-step[0],z[1]-step[1]];
-            last = step[0].hypot(step[1]);
             if !(z[0].is_finite() && z[1].is_finite()) { return None }
         }
-        let v = self.value(z)?.abs();
-        (v <= SOLVED || (v <= FOLDED && last <= STALLED)).then_some(z)
+        (self.value(z)?.abs() <= SOLVED).then_some(z)
     }
 
     /// The fold's tangent at `z`, square to `F″`'s gradient, unit, turned along `way`.
@@ -309,7 +306,7 @@ fn side<C: Coef>(across: &Across,k: usize,a: S<C>) -> Option<S<C>> {
     let mut out: Option<S<C>> = None;
     let mut take = |x: S<C>| out = Some(match out { None => x,Some(o) => jets::hull(o,x) });
     let (l,h) = (lo.max(*s0),hi.min(*s1));
-    if l <= h { take(jets::bspline_over(cv,a,[l,h])?[1]) }
+    if l <= h { take(jets::bspline_over(cv,a,[l,h],1)?) }
     for (end,from,to) in [(*s0,lo,hi.min(*s0)),(*s1,lo.max(*s1),hi)] {
         if from > to { continue }
         let (p,d) = cv.d1(end);
@@ -397,7 +394,8 @@ impl<'f,'a> Field<'f,'a> {
         let (dt,ds_) = ((ends[1]-ends[0])*half[0],(s1-s0)*half[1]);
         let (tm,sm) = self.ts(ends,mid);
         // the contact as a quadratic in the cell's coordinates, in floats: the rates at the middle's
-        // root, then Newton's step on the series in (x, y) — its first two variables, the cell's
+        // root, then Newton's step on `g`'s series there read along the cell's map
+        // `(x, y) ↦ (q, t, s)` (`Tay::composed`) — its first two variables, the cell's
         let (g,_) = self.read(mid)?;
         let am = self.root(mid)?;
         let ga = g.d(0);
@@ -406,7 +404,7 @@ impl<'f,'a> Field<'f,'a> {
         let (tx,sy) = (cellular(0,tm,dt),cellular(1,sm,ds_));
         let mut q: Tay<f64> = cellular(0,am,-g.d(1)/ga*dt);
         q.c[2] = -g.d(2)/ga*ds_;
-        let step = self.folding.series(q,tx,sy)?.0;
+        let step = g.composed([q-Tay::constant(am),tx-Tay::constant(tm),sy-Tay::constant(sm)]);
         for i in 0..10 { q.c[i] -= step.c[i]/ga }
         for c in &mut q.c[10..] { *c = 0. }
         // (what the step leaves, at the cell's corners and its edges' middles: `g`'s series is a

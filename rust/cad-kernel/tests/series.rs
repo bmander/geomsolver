@@ -48,6 +48,35 @@ fn a_series_coefficients_are_its_derivatives() {
     for (i,v) in want { assert!((s.c[i]-v).abs() <= 1e-14,"coefficient {i}: {} against {v}",s.c[i]) }
 }
 
+/// **A product to an order is the product's coefficients to that order, and a series composed with
+/// a map is its function read along the map** (`Tay::times_to`, `Tay::to`, `Tay::composed`): a
+/// product summed only so far is the whole product cut there, to the bit; `f`'s series at a point,
+/// read along a nilpotent map `d` of two variables, is `f` evaluated at the point moved by `d`, to
+/// the rounding, in every coefficient to the third order.
+#[test]
+fn a_series_is_cut_to_an_order_and_composed_with_a_map() {
+    let (x,y,z) = (T::var(0,0.3),T::var(1,-0.4),T::var(2,1.1));
+    let a = (x*y).sin_cos().0+z*z*x-y.scaled(2.);
+    let b = (x*x+y*z+T::of(2.5)).sqrt();
+    for k in 0..=3 { assert_eq!(a.times_to(b,k),(a*b).to(k),"to the order {k}") }
+    let f = |x: T,y: T,z: T| (x*y).sin_cos().0/(T::of(2.)+z*x)+(x*x+z).sqrt();
+    let (x0,y0,z0) = (0.7,-0.2,1.3);
+    let series = f(T::var(0,x0),T::var(1,y0),T::var(2,z0));
+    let (p,q) = (T::var(0,0.),T::var(1,0.));
+    let d = [p.scaled(0.5)+q*q.scaled(0.1),p-q+p*q,q.scaled(0.3)+p*p*p];
+    let moved = f(d[0]+T::of(x0),d[1]+T::of(y0),d[2]+T::of(z0));
+    alike(&series.composed(d),&moved,1e-14,"composed with the map");
+}
+
+/// **A model nought stays nought** (`Num::nought`): scaled or multiplied, it carries no radius, so a
+/// series' nought coefficients are skipped as such.
+#[test]
+fn a_nought_model_stays_nought() {
+    let (o,x) = (Model::of(0.),Model::var(0,0.7,0.1));
+    assert!(o.times(3.).nought() && x.times(0.).nought() && (o*x).nought() && (x*o).nought() && (o+o).nought());
+    assert!(!x.times(1e-300).nought());
+}
+
 /// Whether `x` lies within `iv`, widened by `slack`.
 fn holds(iv: Iv,x: f64,slack: f64) -> bool { iv.lo()-slack <= x && x <= iv.hi()+slack }
 

@@ -64,17 +64,19 @@ fn a_plane_contact_line_sweeps_a_cylinder() {
     assert_eq!(planes,4);
 }
 
-#[test]
-fn every_candidate_has_a_closed_boundary() {
+/// **The thread's candidates in mesh over `roll`, each sheet's boundary closed**: every tool edge
+/// posed at an end is a meeting on each face it bounds, every meeting lies on each face it is used
+/// on (its samples and its ends), and each side of every swept sheet's square is covered once, end
+/// to end, by the meetings laid on it. The sheets, how many are fans, and the end rails and folds
+/// among the meetings, counted.
+fn closed_boundaries(roll: [f64;2]) -> (usize,usize,usize,usize) {
     let tool = thread();
     let tol = tolerance(tool.size());
-    let (sheets,meetings) = candidate_sheets(&tool,&in_mesh(),[0.,TAU],tol).unwrap();
+    let (sheets,meetings) = candidate_sheets(&tool,&in_mesh(),roll,tol).unwrap();
     assert_eq!(sheets[0].faces().len(),20);
     assert_eq!(sheets[1].faces().len(),20);
-    assert_eq!(sheets.iter().skip(2).filter(|s| s.faces()[0].name.face.starts_with("fan")).count(),12);
-    // Every within-reach wall is built, including those whose stations
-    // read buried. The end poses retain the two uses of every tool edge.
-    assert_eq!(sheets.len(),2+25+12);
+    let fans = sheets.iter().skip(2).filter(|s| s.faces()[0].name.face.starts_with("fan")).count();
+    // The end poses retain the two uses of every tool edge.
     for end in 0..2 {
         for (i,face) in sheets[end].faces().iter().enumerate() {
             for co in face.loops.iter().flatten() {
@@ -107,7 +109,6 @@ fn every_candidate_has_a_closed_boundary() {
         }
     }
     assert!(ends > 0 && sides > 0);
-    assert_eq!(folds,6);
     for (i,b) in sheets.iter().enumerate().skip(2) {
         let mut sides = [Vec::new(),Vec::new(),Vec::new(),Vec::new()];
         let [a,z] = b.edges()[1].t;
@@ -133,4 +134,23 @@ fn every_candidate_has_a_closed_boundary() {
             assert_eq!(x,y,"sheet {i}, side {k}: {side:?}");
         }
     }
+    (sheets.len(),fans,ends,folds)
+}
+
+/// **Over 0.3 rad every candidate's boundary closes** (`closed_boundaries`): the two end poses, 17
+/// walls and 11 fans; the four walls of the flank each folded once along the roll.
+#[test]
+fn every_candidate_has_a_closed_boundary() {
+    let (sheets,fans,_,folds) = closed_boundaries([0.,0.3]);
+    assert_eq!((sheets,fans,folds),(2+17+11,11,4));
+}
+
+/// **Over a whole turn every candidate's boundary closes** (`closed_boundaries`): every
+/// within-reach wall is built, including those whose stations read buried — 25 of them, with 12
+/// fans — and six of them folded.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, the candidates and their boundaries over a whole turn")]
+fn every_candidate_has_a_closed_boundary_over_a_whole_turn() {
+    let (sheets,fans,_,folds) = closed_boundaries([0.,TAU]);
+    assert_eq!((sheets,fans,folds),(2+25+12,12,6));
 }

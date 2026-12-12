@@ -27,6 +27,16 @@ pub trait Coef: Num {
     fn model(self) -> Model;
     /// A model as one.
     fn of_model(m: Model) -> Self;
+    /// **A defined curve's point at `t`**: its `jet`, in models (`CurveDefinition::jet_at` in
+    /// floats).
+    fn defined_curve(d: &dyn crate::geom::CurveDefinition,t: S<Self>) -> Option<S3<Self>> {
+        d.jet(modelled(t)).map(unmodelled)
+    }
+    /// **A defined surface's point at `(u, v)`**: its `jet`, in models (`SurfaceDefinition::jet_at`
+    /// in floats).
+    fn defined_surface(d: &dyn crate::geom::SurfaceDefinition,u: S<Self>,v: S<Self>) -> Option<S3<Self>> {
+        d.jet(modelled(u),modelled(v)).map(unmodelled)
+    }
 }
 
 impl Coef for Iv {
@@ -56,6 +66,15 @@ impl Coef for f64 {
     fn held(self,_: f64,_: f64) -> f64 { self }
     fn model(self) -> Model { Model::constant(self) }
     fn of_model(m: Model) -> f64 { m.c[0] }
+    fn defined_curve(d: &dyn crate::geom::CurveDefinition,t: S<f64>) -> Option<S3<f64>> { d.jet_at(t) }
+    fn defined_surface(d: &dyn crate::geom::SurfaceDefinition,u: S<f64>,v: S<f64>) -> Option<S3<f64>> { d.jet_at(u,v) }
+}
+
+/// A defined curve's `jet` read at the point `t` (`CurveDefinition::jet_at`'s default).
+pub(crate) fn at_point1<D: crate::geom::CurveDefinition + ?Sized>(d: &D,t: S<f64>) -> Option<S3<f64>> { d.jet(modelled(t)).map(unmodelled) }
+/// A defined surface's `jet` read at the point `(u, v)` (`SurfaceDefinition::jet_at`'s default).
+pub(crate) fn at_point2<D: crate::geom::SurfaceDefinition + ?Sized>(d: &D,u: S<f64>,v: S<f64>) -> Option<S3<f64>> {
+    d.jet(modelled(u),modelled(v)).map(unmodelled)
 }
 
 /// A series of coefficients `C`, and a point or a vector of them.
@@ -165,14 +184,22 @@ pub fn bspline<C: Coef>(b: &BSpline,t: S<C>) -> Option<S3<C>> {
     let [lo,hi] = b.domain();
     let [a,z] = t.c[0].iv().bounds()?;
     if a < lo || z > hi { return None }
-    bspline_over(b,t,[a,z])
+    spans_over(b,t,[a,z],[true;3])
 }
 
-/// **A spline curve's point at `t` read by the spans of `[l, h]` alone** (within its domain): `t`
-/// held to each span's part where it can be (an interval); a model, held to nothing, read by each
-/// span's polynomial over the whole of its box — what a caller hulls with what the curve is past
-/// `[l, h]` (a side run on past its end, `swept::fold`).
-pub fn bspline_over<C: Coef>(b: &BSpline,t: S<C>,[l,h]: [f64;2]) -> Option<S3<C>> {
+/// **Ordinate `k` of a spline curve's point at `t`, read by the spans of `[l, h]` alone** (within its
+/// domain): `t` held to each span's part where it can be (an interval); a model, held to nothing,
+/// read by each span's polynomial over the whole of its box — what a caller hulls with what the
+/// curve is past `[l, h]` (a side run on past its end, `swept::fold`). The one ordinate, and the
+/// weight it is divided by, read and no other.
+pub fn bspline_over<C: Coef>(b: &BSpline,t: S<C>,[l,h]: [f64;2],k: usize) -> Option<S<C>> {
+    if k >= 3 { return None }
+    Some(spans_over(b,t,[l,h],[k == 0,k == 1,k == 2])?[k])
+}
+
+/// **The ordinates `want`s of a spline curve's point at `t`, by the spans of `[l, h]`**
+/// (`bspline_over`), each the hull over the spans; an ordinate not wanted nought.
+fn spans_over<C: Coef>(b: &BSpline,t: S<C>,[l,h]: [f64;2],want: [bool;3]) -> Option<S3<C>> {
     let [lo,hi] = b.domain();
     if !(lo <= l && l <= h && h <= hi) { return None }
     let n = b.poles.len();
@@ -185,7 +212,7 @@ pub fn bspline_over<C: Coef>(b: &BSpline,t: S<C>,[l,h]: [f64;2]) -> Option<S3<C>
         // Taylor coefficients at the part's value by Horner's rule, carried by the rest of `t`
         let tau = part.c[0]-C::of(0.5*(b.knots[s]+b.knots[s+1]));
         let r = part.rest();
-        let h: [S<C>;4] = std::array::from_fn(|q| {
+        let h = |q: usize| -> S<C> {
             let f: [C;4] = std::array::from_fn(|j| {
                 if j > p { return C::of(0.) }
                 let mut acc = C::from_iv(c[p][q].times(choose(p,j)));
@@ -193,8 +220,12 @@ pub fn bspline_over<C: Coef>(b: &BSpline,t: S<C>,[l,h]: [f64;2]) -> Option<S3<C>
                 acc
             });
             Tay::series(r,f)
+        };
+        let w = b.weights.as_ref().map(|_| h(3));
+        let x: S3<C> = std::array::from_fn(|q| {
+            if !want[q] { return Tay::constant(C::of(0.)) }
+            match w { Some(w) => h(q)/w,None => h(q) }
         });
-        let x = projected(h,b.weights.is_some());
         out = Some(match out { None => x,Some(o) => hull3(o,x) });
     }
     out
@@ -241,7 +272,7 @@ pub fn curve<C: Coef>(cv: &Curve,t: S<C>) -> Option<S3<C>> {
             let p = curve(&m.of,local)?;
             Some(std::array::from_fn(|i| c(m.map.t[i])+p[0].scaled(m.map.m[i][0])+p[1].scaled(m.map.m[i][1])+p[2].scaled(m.map.m[i][2])))
         }
-        Curve::Defined(d) => d.jet(modelled(t)).map(unmodelled),
+        Curve::Defined(d) => C::defined_curve(&**d,t),
         Curve::Traced(_) => None,
     }
 }
@@ -249,7 +280,7 @@ pub fn curve<C: Coef>(cv: &Curve,t: S<C>) -> Option<S3<C>> {
 /// A surface definition takes Taylor models, including when a cut reads
 /// its underlying surface directly in intervals.
 pub(crate) fn defined_surface<C: Coef>(d: &dyn crate::geom::SurfaceDefinition,u: S<C>,v: S<C>) -> Option<S3<C>> {
-    d.jet(modelled(u),modelled(v)).map(unmodelled)
+    C::defined_surface(d,u,v)
 }
 
 /// **A surface's point at `(u, v)`** (see the module).

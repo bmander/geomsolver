@@ -250,7 +250,7 @@ fn traced<F: Field>(field: &F,q: &Question,complete: bool) -> Result<Traced<F::A
     // the rim's sign changes and touches, then the inner edges'
     let corners = [[r[0][0],r[1][0]],[r[0][1],r[1][0]],[r[0][1],r[1][1]],[r[0][0],r[1][1]]];
     for k in (0..4).filter(|_| complete) {
-        for uv in t.segment_seeds(corners[k],corners[(k+1)%4])? { t.add_seed(uv,End::Rim); }
+        for uv in t.segment_seeds(corners[k],corners[(k+1)%4],false)? { t.add_seed(uv,End::Rim); }
     }
     for (i,e) in q.edges.iter().enumerate().filter(|_| complete) {
         for uv in t.edge_seeds(e) { t.add_seed(uv,End::Edge(i)); }
@@ -502,8 +502,13 @@ impl<'a,F: Field> Tracer<'a,F> {
     }
 
     /// **The zeros along the segment from `p` to `q`** (a side of the rectangle or of a cell),
-    /// isolated by the bound along it where there is one, else sampled at the feature size.
-    fn segment_seeds(&self,p: Uv,q: Uv) -> Result<Vec<Uv>,KernelError> {
+    /// isolated by the bound along it where there is one, else sampled at the feature size. `known`:
+    /// a root the bound isolates within the tolerance of a piece traced already is that piece's
+    /// crossing, which `from_seed` drops — found to a quarter of the tolerance and dropped, the rest
+    /// to the rounding (the sides of a search's cells, which the curves traced already cross cell
+    /// after cell: where `f`'s rounding leaves its sign in doubt near a root, a bracket read to the
+    /// rounding closes a bit at a time).
+    fn segment_seeds(&self,p: Uv,q: Uv,known: bool) -> Result<Vec<Uv>,KernelError> {
         let mut out = Vec::new();
         let at = |t: f64| lerp(p,q,t);
         let read = |t: f64| self.field.least(at(t)).map(|v| v.f);
@@ -532,6 +537,11 @@ impl<'a,F: Field> Tracer<'a,F> {
                     (Some(fa),Some(fb)) => {
                         if fa == 0. { out.push(x) } else if fb == 0. { out.push(y) }
                         else if (fa < 0.) != (fb < 0.) {
+                            let near = 0.25*self.q.tol*(b-a)/long;
+                            if known && near > f64::EPSILON {
+                                let t = crate::util::roots::bracketed_root(read,a,fa,b,fb,near);
+                                if self.near_traced(at(t),self.q.tol) { continue }
+                            }
                             out.push(at(crate::util::roots::bracketed_root(read,a,fa,b,fb,f64::EPSILON)));
                         }
                     }
@@ -939,7 +949,7 @@ impl<'a,F: Field> Tracer<'a,F> {
                     out.monotone += 1;
                     let corners = [[c[0][0],c[1][0]],[c[0][1],c[1][0]],[c[0][1],c[1][1]],[c[0][0],c[1][1]]];
                     for k in 0..4 {
-                        for uv in self.segment_seeds(corners[k],corners[(k+1)%4])? {
+                        for uv in self.segment_seeds(corners[k],corners[(k+1)%4],true)? {
                             if self.outside(uv).is_none() { self.from_seed(uv,None)?; }
                         }
                     }

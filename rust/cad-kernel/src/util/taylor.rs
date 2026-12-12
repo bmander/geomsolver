@@ -91,6 +91,42 @@ impl<T: Num> Tay<T> {
     }
 }
 
+/// Each monomial's degree, by `MONOMIALS`' order.
+const DEGREE: [u8;20] = [0,1,1,1,2,2,2,2,2,2,3,3,3,3,3,3,3,3,3,3];
+
+impl<T: Num> Tay<T> {
+    /// **The series to the order `k`**: its coefficients past degree `k` nought.
+    pub fn to(self,k: u8) -> Tay<T> {
+        Tay {c:std::array::from_fn(|i| if DEGREE[i] <= k { self.c[i] } else { T::of(0.) })}
+    }
+    /// **The series of `f(x₀ + d)`**, `self` `f`'s at `x₀` and `d` nilpotent (no constants): each
+    /// monomial's coefficient times the powers of `d` it names, summed — `f` read along `d`'s own
+    /// variables (a map of a box into `f`'s), to the third order.
+    pub fn composed(&self,d: [Tay<T>;3]) -> Tay<T> {
+        let one = Tay::constant(T::of(1.));
+        let powers = d.map(|x| { let x2 = x*x; [one,x,x2,x2*x] });
+        let mut out = Tay::constant(T::of(0.));
+        for (i,m) in MONOMIALS.iter().enumerate() {
+            if self.c[i].nought() { continue }
+            let p = powers[0][m[0] as usize]*powers[1][m[1] as usize]*powers[2][m[2] as usize];
+            out = out+p*Tay::constant(self.c[i]);
+        }
+        out
+    }
+    /// **`self · b` to the order `k`** (`to`): the product's coefficients of degree `k` and less,
+    /// which are made of the factors' of no higher degree, with only the pairs reaching them summed —
+    /// seven to the first order, twenty-eight to the second, of the 84.
+    pub fn times_to(self,b: Tay<T>,k: u8) -> Tay<T> {
+        let mut c = [T::of(0.);20];
+        let (x,y) = (self.c.map(|v| !v.nought()),b.c.map(|v| !v.nought()));
+        for &(i,j,m) in &PAIRS {
+            let (i,j,m) = (i as usize,j as usize,m as usize);
+            if DEGREE[m] <= k && x[i] && y[j] { c[m] = c[m]+self.c[i]*b.c[j] }
+        }
+        Tay {c}
+    }
+}
+
 impl<T: Num> Add for Tay<T> { type Output = Tay<T>; fn add(self,b: Tay<T>) -> Tay<T> { Tay {c:std::array::from_fn(|i| self.c[i]+b.c[i])} } }
 impl<T: Num> Sub for Tay<T> { type Output = Tay<T>; fn sub(self,b: Tay<T>) -> Tay<T> { Tay {c:std::array::from_fn(|i| self.c[i]-b.c[i])} } }
 impl<T: Num> Neg for Tay<T> { type Output = Tay<T>; fn neg(self) -> Tay<T> { Tay {c:self.c.map(|x| -x)} } }
@@ -151,5 +187,12 @@ pub type Tay3<T> = [Tay<T>;3];
 pub fn dot<T: Num>(a: Tay3<T>,b: Tay3<T>) -> Tay<T> { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
 /// `a × b`.
 pub fn cross<T: Num>(a: Tay3<T>,b: Tay3<T>) -> Tay3<T> { [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]] }
+/// `a · b` to the order `k` (`Tay::times_to`).
+pub fn dot_to<T: Num>(a: Tay3<T>,b: Tay3<T>,k: u8) -> Tay<T> { a[0].times_to(b[0],k)+a[1].times_to(b[1],k)+a[2].times_to(b[2],k) }
+/// `a × b` to the order `k` (`Tay::times_to`).
+pub fn cross_to<T: Num>(a: Tay3<T>,b: Tay3<T>,k: u8) -> Tay3<T> {
+    let m = |p: Tay<T>,q: Tay<T>| p.times_to(q,k);
+    [m(a[1],b[2])-m(a[2],b[1]),m(a[2],b[0])-m(a[0],b[2]),m(a[0],b[1])-m(a[1],b[0])]
+}
 /// The constant vector `x`.
 pub fn constant3<T: Num>(x: [f64;3]) -> Tay3<T> { x.map(|v| Tay::constant(T::of(v))) }

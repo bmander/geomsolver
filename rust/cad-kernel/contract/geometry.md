@@ -204,6 +204,7 @@ screw and helix bounds are gone, and every closed form's search reads its functi
 ## Each kind of curve and surface, and a motion's pose, is read as a series over a box of its parameters
 
 **Gate:** `series::a_series_is_a_truncated_ring`, `series::a_series_coefficients_are_its_derivatives`,
+`series::a_series_is_cut_to_an_order_and_composed_with_a_map`,
 `series::a_surfaces_series_holds_it`, `series::a_motions_series_holds_it`,
 `swept_folds::the_threads_flank_read_in_series_holds_it`.
 
@@ -214,14 +215,19 @@ written over `Num`: in floats a truncated ring (a quotient times its divisor, a 
 sine's and cosine's squares summed give back what they were made of, coefficient by coefficient), and
 its coefficients the derivatives over their factorials; in intervals, each variable seeded as its box
 (`Tay::var`), each coefficient encloses its derivative over the whole box. A partial of a series
-(`Tay::partial`) is one order shorter, its cubic none of the derivative's. `jets` reads each kind in
+(`Tay::partial`) is one order shorter, its cubic none of the derivative's. A product's coefficients
+of an order are made of its factors' of no higher, so a formula wanted only to an order is summed
+only so far (`Tay::times_to`: seven pairs of the 84 to the first order, the swept wall's `F″` and
+its rates), and a series at a point is read along a map of other variables by substituting the
+map's powers (`Tay::composed`) — a function read along a box's map without reading it again. `jets` reads each kind in
 them by its own closed form: lines and conics, the quadrics and the torus, extrusions and
 revolutions, a spline by de Boor's rule span by span (each part of the box a span holds read over
 it, their hull — a step written `d₀ + α (d₁ − d₀)`, which widens by the poles' difference rather
 than their size: a side of a contact strip, near straight over 263 knots, read a hundred times
 tighter for it), an affine image through its map, a definition by its own answer
 (`CurveDefinition::jet`, `SurfaceDefinition::jet`: a trochoid by its exact jet, a blend between two
-curves carried along a line or a screw by Rodrigues' formula, its ruling `a + v (b − a)`); none for a
+curves carried along a line or a screw by Rodrigues' formula, its ruling `a + v (b − a)`; read in
+floats, by its `jet_at`, which those two answer in floats, the rest through their models); none for a
 periodic spline, a traced curve, an offset or a tube. A trajectory's pose (`jets::motion`): a screw by
 Rodrigues' formula and its rise, one seen from another, a twist placed, a path of pieces by the piece
 the box lies in; none for a paced or general path; its body twist (`jets::body`) the axial vector of
@@ -230,7 +236,8 @@ partials differenced, at points across boxes of three sizes. A spline's span is 
 polynomial in powers about the span's middle, each coefficient enclosed in intervals (the blossom at
 the middle and the unit direction, kept in the curve), by Horner's rule and carried by the rest of
 the series — what de Boor's rule run in series costs a hundred times over; `jets::bspline_over`
-reads a model by the spans of a stretch alone, for a caller that hulls it with what lies past it.
+reads one ordinate of a model by the spans of a stretch alone, for a caller that hulls it with what
+lies past it (a contact strip's side, of which the strip reads one ordinate).
 
 In intervals a series is the natural extension of the formula, so a deep one whose terms cancel (the
 fold's `F″` of a swept wall) is enclosed only within a constant times the box's width that may be a
@@ -239,7 +246,7 @@ hundred thousand times the quantity. Read in Taylor models (`jets::M`), it is no
 ## A Taylor model holds its function over its box, its remainder of the third order
 
 **Gate:** `series::a_model_holds_its_function`, `series::a_surfaces_series_in_models_holds_it`,
-`swept_folds::a_walls_fold_is_solved_as_a_curve`.
+`series::a_nought_model_stays_nought`, `swept_folds::a_walls_fold_is_solved_as_a_curve`.
 
 `util::model::Model` (#1121 §1) encloses a function over a box as a quadratic in the box's own
 coordinates `(x, y, z) ∈ [−1, 1]³` with float coefficients, and a radius: for every point of the
@@ -248,6 +255,10 @@ product's terms past the second order bounded by their magnitudes by degree, eac
 rounding within 16 ε of the magnitudes it sums, the radius grown outward — and an elementary
 function (a reciprocal, a root, a sine and cosine) is its expansion about the constant to the second
 order with Lagrange's remainder over the stretch. A model that leaves its domain holds everything.
+Nought scaled or multiplied is nought exactly, no radius grown on it, so a series of models skips
+its nought coefficients (`Num::nought`) as a series of floats does: a motion's series, in the roll
+alone, reads four of its twenty, and it was read five times slower while each nought gained the
+least radius and stood as a number.
 A model is a `Num`, so a series of models (`Tay<Model>`) reads a formula's derivatives over a box
 with what cancels cancelled: the radius falls as the cube of the box's width (a hundredfold or more
 for every tenfold shrink), where an interval falls as the width. What a definition answers in
@@ -706,7 +717,8 @@ until an interval Newton step on the root proves it.
 ## A candidate fan is parted by its incident faces' contact rails
 
 **Gate:** `swept_candidates::a_chain_touch_between_looks_is_a_root`,
-`swept_candidates::every_candidate_has_a_closed_boundary`,
+`swept_candidates::every_candidate_has_a_closed_boundary` (over 0.3 rad; over a whole turn,
+`swept_candidates::every_candidate_has_a_closed_boundary_over_a_whole_turn`, slow tier),
 `swept_candidates::a_plane_contact_line_sweeps_a_cylinder`,
 `zero_set::a_whole_rim_in_contact_is_not_a_list_of_isolated_roots`.
 
