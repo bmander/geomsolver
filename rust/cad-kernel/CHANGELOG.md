@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.37.0] - 2026-12-12
+
 - **A solid swept is built from its contact sheets, and a caller may ask for a fit** (#1131, the
   sweep work of #1121). The strip road sweeps a tool of strips whole under any motion: its walls'
   contacts and folds traced (a wall's fold found certified by Taylor models, solved to 1e-12), the
