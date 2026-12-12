@@ -39,16 +39,28 @@ pub(super) fn interval([a,b]: [f64;2],spacing: f64,tol: f64) -> Result<[f64;2],U
 }
 
 pub(super) fn build(field: &(dyn Fn(V)->f64+Sync),bounds: Box3,spacing: f64,tol: f64) -> Result<Brep,Unbuilt> {
-    let mut d = spacing;
-    for pass in 0..=4 {
+    refine(field,bounds,spacing,tol,None,|_| true)
+}
+
+// An explicit fit has the grid limit in patches::fitted. Automatic
+// selection can impose a smaller budget and insert one low-cost retry
+// before the same four refinements.
+fn refine(field: &(dyn Fn(V)->f64+Sync),bounds: Box3,spacing: f64,tol: f64,
+    retry: Option<f64>,mut allowed: impl FnMut(f64)->bool) -> Result<Brep,Unbuilt> {
+    let finer = std::iter::successors(Some(spacing),|d| Some(d*0.9)).skip(1).take(4);
+    let mut error = Unbuilt::failed("sweep sections outside the trial budget");
+    for d in std::iter::once(spacing).chain(retry).chain(finer) {
+        if d <= tol || !allowed(d) { break }
         match patches::fitted(field,bounds,d,tol) {
             Ok(b) => return Ok(b),
-            Err(e) if pass == 4 || d*0.9 <= tol => return Err(e.into()),
-            Err(e) => if crate::debug() { eprintln!("refining sweep sections at {d} after {}",e.msg) },
+            Err(e) => {
+                crate::util::meter::go_on()?;
+                if crate::debug() { eprintln!("sweep sections declined at {d}: {}",e.msg) }
+                error = e.into();
+            }
         }
-        d *= 0.9;
     }
-    unreachable!()
+    Err(error)
 }
 
 // The prepared evaluator is shared by all spatial queries and retries.

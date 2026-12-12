@@ -130,9 +130,7 @@ fn unrelated_geometry_and_invalid_resolution_are_refused() {
 /// Sweep the range with different permutations of the twelve levels
 /// on each axis. In particular, a thin crest may be disconnected
 /// from the rest of the solid on the first section grid.
-#[test]
-#[cfg_attr(not(feature="slow"),ignore="slow tier, twelve complete turns")]
-fn full_turns_across_thread_dimensions() {
+fn across_dimensions(build: impl Fn(&Worm)->Brep) {
     let level = |j: usize| (j%12) as f64/11.;
     for i in 0..12 {
         let w = Worm {
@@ -145,12 +143,29 @@ fn full_turns_across_thread_dimensions() {
             radius:5.5+1.5*level(i),
             offset:26.+8.*level(11*i+1),
         };
-        let b = fitted(&w,[0.,TAU],0.6);
+        let b = build(&w);
         let v = props::volume(&b);
         let (mean,error) = volume(&w,TAU,500_000,[8.,-12.,-18.],[55.,66.,36.]);
         eprintln!("sample {i}, volume {v}, direct estimate {mean} ± {error}");
         assert!((v-mean).abs() < 3.*error,"sample {i}");
     }
+}
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, twelve complete turns")]
+fn full_turns_across_thread_dimensions() {
+    across_dimensions(|w| fitted(w,[0.,TAU],0.6));
+}
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, twelve checked turns and independent sampling")]
+fn automatic_selection_across_thread_dimensions() {
+    across_dimensions(|w| {
+        let tool = w.tool().unwrap();
+        let b = cad_kernel::sweeps::closed(&tool,&w.motion(),[0.,TAU],0.01,0.6).unwrap();
+        b.check(geom::tolerance(b.size())).unwrap();
+        b
+    });
 }
 
 #[test]

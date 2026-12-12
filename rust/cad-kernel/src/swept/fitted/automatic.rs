@@ -9,12 +9,12 @@ use crate::util::{meter::{self,Stage},par};
 use crate::query::{Located,Place};
 use std::sync::OnceLock;
 
-// A speculative build gets one grid. In particular a modelling tolerance
-// of a few ulps must never trigger a sequence of ever larger allocations.
+// Cap each grid and, for a thread, the total across retries. A modelling
+// tolerance of a few ulps must never trigger a large allocation.
 const MAX_CELLS: f64 = 500_000.;
 
-fn affordable((lo,hi): Box3,d: f64) -> bool {
-    (0..3).map(|i| ((hi[i]-lo[i])/d).ceil()+4.).product::<f64>() <= MAX_CELLS
+fn sites((lo,hi): Box3,d: f64) -> f64 {
+    (0..3).map(|i| ((hi[i]-lo[i])/d).ceil()+4.).product::<f64>()
 }
 
 pub(in crate::swept) fn turns(path: &Trajectory) -> bool {
@@ -32,7 +32,7 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
     let spacing = tol;
     // The blank fixes a cut's domain. An uncut tool can have very
     // loose support boxes, so test the actual swept extent below.
-    if blank.is_some_and(|b| !affordable(b.bounds(),spacing) || !b.closed()) || !tool.closed() { return Ok(None) }
+    if blank.is_some_and(|b| sites(b.bounds(),spacing) > MAX_CELLS || !b.closed()) || !tool.closed() { return Ok(None) }
     let thread = if tool.faces().len() == 1 { None } else {
         let Some(t) = Thread::read(tool,path,roll,eps) else { return Ok(None) };
         Some(t)
@@ -54,7 +54,7 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
                 let mut runs = Vec::new();
                 stations(path,roll,tool.bounds(),spacing,&mut bounds,&mut runs)?;
                 let bounds = blank.map_or(bounds,Brep::bounds);
-                if !affordable(bounds,spacing) || runs.iter().any(|r| r.2.is_none()) {
+                if sites(bounds,spacing) > MAX_CELLS || runs.iter().any(|r| r.2.is_none()) {
                     return Err(Unbuilt::failed("torus outside the section budget"))
                 }
                 let failed = OnceLock::new();
@@ -71,10 +71,21 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
         }
         if let Some(thread) = thread {
             let bounds = blank.map_or_else(|| thread.bounds(),Brep::bounds);
-            if spacing > thread.feature()/4. || !affordable(bounds,spacing) {
+            if spacing > thread.feature()/4. || sites(bounds,spacing) > MAX_CELLS {
                 return Err(Unbuilt::failed("thread outside the section budget"))
             }
-            let b = patches::fitted(&|p| within(p,&|p,h| thread.depth(p,h)),bounds,spacing,eps)?;
+            // A crest grazing a grid line can leave an isolated shell.
+            // Move the far side by one cell before growing the grid by
+            // a full refinement. Never discard a disconnected component.
+            let (lo,hi) = bounds;
+            let longest = (0..3).map(|i| (hi[i]-lo[i])/spacing).fold(0.,f64::max).ceil();
+            let retry = (longest > 10.).then(|| spacing-spacing/longest);
+            let mut remaining = 2.*MAX_CELLS;
+            let b = super::refine(&|p| within(p,&|p,h| thread.depth(p,h)),bounds,spacing,eps,retry,|d| {
+                let n = sites(bounds,d);
+                remaining -= n;
+                n <= MAX_CELLS && remaining >= 0.
+            })?;
             let finer = thread.refined();
             validate(&b,bounds,&|p| within(p,&|p,h| finer.depth(p,h)),tol,eps)?;
             return Ok(b)

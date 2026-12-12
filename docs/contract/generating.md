@@ -1685,7 +1685,10 @@ caller’s length tolerance sets both the trial spacing and the maximum
 sampled field residual. Recognition and sewing use the smaller working
 tolerance of the input bodies. The trial needs at least four intervals
 across the thread's radial range or two across the tube radius and
-the hole radius. Skip a grid larger than 500,000 sites.
+the hole radius. Skip a grid larger than 500,000 sites. If construction
+fails on a thread, change the spacing by one cell over the longest
+dimension and then allow the explicit fit’s four refinements, up to
+one million grid sites in total. Each trial must sew one complete shell.
 
 After the five samples per patch below, check all vertices, edge
 midpoints and another interior point per face against a finer time
