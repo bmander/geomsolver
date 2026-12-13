@@ -4939,7 +4939,33 @@ fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),t
         r
     };
     let near = |i: usize,j: usize| { let (p,r) = (points[i][j],reach(i,j)+tol.length()); (0..3).all(|k| p[k] >= blo[k]-r && p[k] <= bhi[k]+r) };
-    let grid: Vec<Vec<f64>> = (0..=N).map(|i| (0..=N).map(|j| if near(i,j) { other.implicit(points[i][j]) } else { f64::NAN }).collect()).collect();
+    // Only a span within off_patch's reach of the other sheet can
+    // contribute a seed. Cover its parameter rectangle by grid cells,
+    // keeping all four corners, so both ends of every possible bracket
+    // are still read. Leave extrapolated and wrapped grids alone.
+    let mut active = [[true;N+1];N+1];
+    if let (Surface::BSpline(_,a),Surface::BSpline(_,b)) = (&f.surface,other) {
+        let domain = a.domain();
+        if (0..2).all(|k| domain[k][0] <= lo[k] && lo[k] < hi[k] && hi[k] <= domain[k][1]) {
+            let (a,b) = (crate::nurbs::net_index(a),crate::nurbs::net_index(b));
+            active = [[false;N+1];N+1];
+            for (&span,bounds) in a.spans.iter().zip(&a.boxes) {
+                let pad = tol.near();
+                let grown = crate::util::bvh::Bounds {lo:bounds.lo.map(|x| x-pad),hi:bounds.hi.map(|x| x+pad)};
+                let mut possible = false;
+                b.tree.query_box(grown,|i| possible |= b.boxes[i].overlaps(grown));
+                if !possible { continue }
+                let [u,v] = [0,1].map(|k| {
+                    let index = |t: f64| ((t-lo[k])/(hi[k]-lo[k])*N as f64).clamp(0.,N as f64);
+                    let l = index(span[k][0]).floor() as usize;
+                    let h = index(span[k][1]).ceil() as usize;
+                    l.saturating_sub(1)..=(h+1).min(N)
+                });
+                for row in &mut active[u] { row[v.clone()].fill(true) }
+            }
+        }
+    }
+    let grid: Vec<Vec<f64>> = (0..=N).map(|i| (0..=N).map(|j| if active[i][j] && near(i,j) { other.implicit(points[i][j]) } else { f64::NAN }).collect()).collect();
     let mut seeds = Vec::new();
     // **each sign change settled by false position** (#1013): the root sought where the distance's
     // chord across the bracket crosses nothing, its weight at an end kept twice halved (Illinois),

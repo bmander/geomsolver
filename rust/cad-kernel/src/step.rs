@@ -633,7 +633,9 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
     // read at sixteen fractions spread unevenly: at the eighths of a turn a net's arc parameter
     // equals the angle by symmetry, and a line read only there was written for a sheared torus's
     // circles 0.075 mm off between them
-    let affine = (0..16).all(|k| {
+    // A piecewise linear change of parameter can bend between all
+    // sixteen probes, even on a straight isoparametric edge.
+    let affine = !piecewise(u) && (0..16).all(|k| {
         let s = (k as f64+0.381966)/16.;
         let q = at(e.t[0]+(e.t[1]-e.t[0])*s);
         (q[0]-(a[0]+s*(z[0]-a[0]))).abs().max((q[1]-(a[1]+s*(z[1]-a[1]))).abs()) <= 1e-12*(1.+a[0].abs().max(a[1].abs()))
@@ -694,6 +696,14 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
             PcurvePlan::Polyline {points:ts.iter().map(|&t| at(t)).collect(),knots:ts.iter().map(|&t| t-shift).collect(),within}
         }
     })
+}
+
+// Preserve the stations of a nonuniform piecewise affine map.
+// Inverting the curve at a uniform set of parameters can skip a
+// break, losing the exact correspondence between the two faces.
+fn piecewise(u: &super::topo::Coedge) -> bool {
+    matches!(&u.pcurve,super::topo::Pcurve::Curve(c)
+        if matches!(c.as_ref(),Curve::BSpline(b) if b.degree == 1 && b.poles.len() > 2))
 }
 
 /// **Whether a reader reads a use's pcurve off its edge's curve alone** (`solid`'s pcurves): the
@@ -1118,7 +1128,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
         let gap = b.standing(FaceId::new(fi),u).max(b.edges()[ei].tol());
         // (and one a reader would not read off the edge's curve alone, `derivable`)
         let seam = seam_of(ei);
-        let derived = !seam && derivable(b,fi,u,spans[fi],tol);
+        let derived = !seam && !piecewise(u) && derivable(b,fi,u,spans[fi],tol);
         let planned = seam || !derived || matches!(u.pcurve,super::topo::Pcurve::Curve(_));
         (gap,derived,if planned { pcurve_plan(b,fi,u,tol,fit,nets[fi].as_ref(),gap) } else { None })
     });

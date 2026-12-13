@@ -8,6 +8,43 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Added `compile_sections` and `RadialSolid` for solids with star-shaped
+  disk sections that shrink to a point at each end. `BandSweep::brep`
+  uses this compiler to approximate a swept helical band with shared
+  spline patches at a sampled deflection target. STEP export preserves
+  those splines with `Fit::Exact`.
+
+- Fixed a timeout cutting a hypoid gear with its pinion. The intersection
+  solver now checks its polyline limit during subdivision, including
+  within a single segment. Swept walls reuse starting points for repeated
+  projections onto their boundary rails.
+
+- Added `sweeps::BandSweep`, a procedural solid for a clipped helical band
+  under perpendicular relative turns. It evaluates occupied circular arcs,
+  tangent walls, generating poses, normals, derivatives and point location
+  directly from the tool and motion. The existing B-rep APIs are unchanged.
+
+- Added `sweeps::GlobalTrim` to classify analytical contacts of helical
+  bands and convex polyhedra over the full motion. It returns witness
+  times for burial and can partition a chart into exposed, buried and
+  unresolved regions.
+
+- Added `sweeps::sweep_surface` for analytic contact between a smooth
+  parametric surface and a screw motion or two relative screw motions.
+  It returns local graphs with position, derivatives and fold bounds,
+  preserves unresolved regions and can construct native surface patches.
+
+- Sweep trimming can classify points and balls directly against the
+  unwrapped equations of a clipped helical band. Coaxial turns need
+  only the observer's acceleration bound. Unresolved points keep the
+  existing membership search.
+- Automatic selection tries trimmed contact surfaces before a checked
+  section fit on periodic thread cuts. This preserves the blank's
+  original surfaces on the spiroid face gear at a loose tolerance.
+- Periodic cuts join compatible contact patches across artificial time
+  seams after trimming. This removes six seams per tooth on the spiroid
+  face gear and reduces its B-rep from 365 faces to 185.
+
 ## [0.37.1] - 2026-12-12
 
 - The usual sweep and cut operations can now select checked section

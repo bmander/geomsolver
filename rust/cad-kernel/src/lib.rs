@@ -59,6 +59,7 @@
 #[doc(hidden)] pub mod corners;
 #[doc(hidden)] pub mod plane2;
 #[doc(hidden)] pub mod section;
+#[doc(hidden)] pub mod analytical;
 #[doc(hidden)] pub mod fillet;
 #[doc(hidden)] pub mod rounds;
 #[doc(hidden)] pub mod spill;
@@ -91,6 +92,7 @@ pub(crate) mod traced;
 #[doc(inline)] pub use tolerant::Tol;
 // the B-rep and its parts
 #[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,FaceOrigin,FaceSource,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
+#[doc(inline)] pub use analytical::{compile_sections,RadialSection,RadialSolid};
 // geometry: frames, motions, surfaces and curves, splines, affine images
 #[doc(inline)] pub use geom::{tolerance,tolerance_over,Box3,Carry,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,Same,Surface,
     SurfaceDefinition,V};
@@ -143,6 +145,8 @@ pub mod region {
 /// can bypass the fit entirely. [fitted](sweeps::fitted) and
 /// [fitted_cut](sweeps::fitted_cut) set section spacing explicitly.
 pub mod sweeps {
+    #[doc(inline)] pub use crate::swept::member::band::orbit::{BandSweep,OrbitArc,OrbitEnd,Generator,OrbitWall};
+    #[doc(inline)] pub use crate::swept::envelope::{sweep_surface,ContactSheet,EnvelopePoint,SurfaceSweep,GlobalTrim,TrimCell,Visibility};
     #[doc(inline)] pub use crate::graph::{cut_from,sweep};
     #[doc(inline)] pub use crate::swept::fitted::{fitted,fitted_cut};
     #[doc(inline)] pub use crate::swept::closed::{closed,ring,ring_cut_from,slid};

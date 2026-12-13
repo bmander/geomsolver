@@ -1514,6 +1514,21 @@ above `R`. Minimise over all angle lifts by checking the two integers bracketing
 crossing of the angular inequalities. The bounds can prove clearance. Burial still
 requires an exact feature and distance. Other tools use the general search.
 
+For membership and clearance (`Swept::band_clearance`), test a ball of radius
+`b` in tool units. At centre radius at least `R > b`, increase the midpoint
+inequalities and decrease their interval lower bounds by
+`b sqrt(1 + (c/(R−b))²)` using the orthogonal radial, axial and angular
+gradients. Where the ball can touch the axis, only the section can exclude it.
+A coaxial source turn subtracts its phase from the angle and its spin from the
+angular rate, leaving the observer alone in the acceleration bound.
+
+One midpoint can certify inclusion only if both flanks hold on the same
+lift. A cell is clear if the section excludes it or the decreasing flank
+fails at lift `j` and the increasing one fails at `j+1`. Both halves must
+be clear to exclude the parent. An undecided ball stays near and an undecided
+point goes to general membership. See `rust/cad-kernel/lean/Sweep.lean` for
+the algebra and decision proofs and `swept_membership::band` for the tests.
+
 The analytic gates are `burial::a_cylinder_sliding_on_itself_has_its_static_depth` and
 `burial::a_box_tumbling_about_an_edge_finds_a_dip_between_equal_readings`. The slide
 and concave-edge gates in `burial` cover the nearest witness. Run
@@ -1680,8 +1695,11 @@ the adjacent region. The crest and the fan both drop it.
 **Automatic selection under two turns** (`swept::fitted::automatic`).
 For a clipped thread or a whole torus, the usual `sweeps::closed`,
 `sweep` when built, `cut_from`, `ring` and `ring_cut_from` can try
-a section fit. The rack construction still takes precedence. The
-caller’s length tolerance sets both the trial spacing and the maximum
+a section fit. The rack construction still takes precedence. For a periodic
+thread cut eligible for a section fit, try the trimmed contact surfaces at
+the blank's modelling tolerance first. On a construction refusal, try the
+checked fit. A budget stop still propagates. The caller’s length tolerance
+sets both the trial spacing and the maximum
 sampled field residual. Recognition and sewing use the smaller working
 tolerance of the input bodies. The trial needs at least four intervals
 across the thread's radial range or two across the tube radius and
@@ -1779,6 +1797,217 @@ one million independent point queries of the defining inequalities. They
 also vary axial span, pressure angle, pitch, depth, taper, offset, radius
 and gear ratio, including reversed rotation. The example uses a 0.6 mm
 section spacing. STEP writes the fitted surfaces directly.
+
+**Analytical contact charts** (`sweeps::sweep_surface`, `swept::envelope`).
+For a smooth source rectangle, a constant screw or two relative screws, and
+a finite roll, form `F(u,v,t) = M(t) S(u,v)`. The candidate interior envelope
+is the image of `g = det(F_u,F_v,F_t) = 0`. The body twist gives the same
+determinant on the unposed source. Read g and its gradient on boxes by Taylor
+models. Drop a box only where g excludes zero. With a regular source normal
+and a partial g_k excluding zero, the remaining two coordinates determine
+at most one root. The endpoint signs in coordinate k trim this graph.
+Bisect where no coordinate is proved suitable. Every unprocessed box stays
+in `SurfaceSweep::unresolved`, including singular contact that needs another
+construction. Chart edges are shared and their points can have two readings.
+
+Use cyclic order (i,j,k). At contact each tangent is `F_i − F_k g_i/g_k`
+or its j counterpart. A time root can use the generating chart in closed
+form. Other roots use their monotone bracket on the original equations.
+On a rectangle with the signs proved opposite throughout, `ContactSheet::patch`
+gives a native defined surface. Interval Newton contracts its dependent
+coordinate for bounds. The signed area ratio `−H/(D g_k)` uses the strip
+fold field below. A range excluding zero rules out a fold in the chart.
+A strictly negative outward H on the whole chart implies local burial
+for contacts interior to the face (`ContactSheet::locally_buried`). The
+signed gap acceleration is `H/(D |N|)` along the source normal N.
+The identities and their assumptions are in `rust/cad-kernel/lean/Envelope.lean`.
+The gates in `swept_envelope` cover a rotating plane, multiple windings and
+the one-turn worm under changed dimensions and rates.
+
+Contact is a necessary condition in the interior. A trimmed face still needs
+its source loops, its swept edges and the end poses. Global visibility and
+sewing are operations on those candidates. A contact chart by itself makes
+no assertion about the exterior of a solid.
+
+**Global trimming of analytical contact charts** (`sweeps::GlobalTrim`).
+Given a closed helical band or convex polyhedron, a chart from one of
+its faces, and a roll containing the chart, test the point on the chart
+against every pose of that same tool. The chart retains its trajectory.
+The tool and motion must use the same units. Source loops remain a
+separate trim. All decisions concern only roots on the specified face.
+
+At the contact time the active outward constraint F on the inverse path
+has F = F′ = 0. Bound F″ on an interval containing the contact time.
+Strict positivity gives strict separation everywhere else in that
+interval by Taylor's theorem. For a flank also require the upper bound
+on F to be smaller than |c| times the least angular gap between turns.
+This keeps the inverse point clear of every other lift. A coaxial
+rotation adds only a linear term to the angle. For a polyhedron the
+active plane needs only the normal component of acceleration.
+
+Search both remaining time intervals breadth first. One strictly
+containing pose gives `Buried` with its time. Only exclusion throughout
+the remaining roll together with the own-time test gives `Exposed`.
+A repeated contact can give `Unresolved`. So can a fold or a work
+limit. Preserve these regions. The point test `at` requires no finite
+normal displacement. The rectangle test `partition` applies the same
+rules to a ball enclosing the chart image, retaining a common witness
+for a whole buried cell. The image bound eliminates the dependent
+displacement using averaged derivatives over a segment to the root,
+including the residual at the segment's start. Fixing one chart
+parameter isolates cut intervals. Cells include their shared sides.
+They do not claim to trace a trim curve or close a shell.
+
+The gates in `swept_envelope` and `swept_membership::band` compare
+turning block walls, recurrent contact, independent rack equations on
+three worms, and both sides of a remote cut on a thread flank.
+See `rust/cad-kernel/lean/Trim.lean` for the conditional identities.
+
+**A helical band as a swept solid in observer coordinates** (`sweeps::BandSweep`).
+Two perpendicular turns admit a closed set representation by their circular
+sections. Use the observer axis as Z, the source axis as X and their common
+perpendicular as Y. Use the observer point level with the source as origin.
+The band must lie in the positive X,Y quadrant after arbitrary source spin.
+Its two cone radii have nonnegative slopes. The motion is a spin about the
+band's own axis seen from the turning observer. The full observer window
+including the quadrant must be shorter than a circle. Read the six supports
+of the closed tool with `Band::of`. Decline unrecognised configurations.
+
+At fixed observer radius ρ and height Z, take X = √(ρ² − Y²),
+β = atan2(Y,X), δ = Y − d and r = √(δ² + Z²), with d the transverse
+offset of the source. Axial clipping restricts Y to one interval.
+The two functions r − kX are convex in Y for k ≥ 0. Split each at
+its minimum and solve the cone crossings on monotone intervals. The
+remaining components stay off the polar axis. On each the source
+angle θ before undoing the spin has a continuous lift.
+
+Measure the roll t in source radians and let λ be observer rate divided
+by source rate. For every possible lift j, the admissible spin interval
+at Y is [θ − upper + 2πj, θ − lower + 2πj] clipped to the roll. Each
+flank angle is affine in radius and axial coordinate. Its time graph T
+has derivative T′ in β. Split where T′ = 0 and where T′ = 1/λ,
+enclosing the derivative and its rate on intervals. Both time graphs
+and both projected angles β − λT are then monotone. The feasible Y
+values on a piece form an interval, and the clipped strip above them
+is connected. Its continuous image is a single closed angle interval.
+The extrema occur at piece ends or intersections of a time graph with
+a roll limit. Take the union over pieces and lifts for `section`.
+No sample spacing enters the set. The extrema are numerical roots
+of the analytical equations. Failed isolation returns an error.
+
+**A complete cycle in the global trim** (`Swept::periodic_orbit`).
+If 1/|λ| is integral and the observer completes a positive whole number
+of revolutions, each source turn translates the observer angle by one
+pitch 2π|λ|. The union of all lifts modulo this pitch is the image of
+one uncut strip on each connected support. Either direction and any
+initial phase cover the same set. This case allows the axial end X = 0.
+The image extrema are at support ends or T′ = 1/λ on either flank.
+Test the lift of the query angle nearest the interval centre. Use the
+full motion search for unsupported sweeps, degenerate spans, uncertain
+extrema and angles within 1e−9 radians of a boundary. Ball clearance
+and final validation retain their independent motion searches.
+
+For these complete cycles the choice of starting phase also leaves
+the set of generator poses unchanged. If contact construction fails
+(`Kind::Failed`), `smooth_built` retries once with the contact charts
+started a quarter source turn later. This changes where the fitted
+rims land relative to intersections. Keep the original roll for trim
+and validation, share the original budget and propagate a budget stop.
+The third seam in the whole spiroid test exercises this case.
+
+Gate `swept_membership::band::complete_orbits_agree_with_full_roll_and_repeat_by_one_pitch`.
+
+A regular longitude endpoint gives a surface over (ρ,Z). Its generator
+is a face at a roll limit, a swept sharp edge or a smooth flank contact.
+Compute its derivatives by orthogonality to its outward normal. An
+orbit tangent to the solid can instead contain a whole boundary arc.
+These walls project to an isolated radial support, either a corner at
+an axial end or a minimum on the outer cone. At that minimum the radial
+equation gives δ(X + kr) = −kdr. Parameterise the two height branches
+by axial station and the corners by spun polar angle. Subtract the
+images of all other transverse components to obtain `walls`. Point
+location distinguishes isolated transverse support from an interior
+one before combining components.
+
+The gates in `swept_membership::band` compare the results with the
+generating rack, the independently trimmed contact charts, analytic
+normals and finite differences. `examples/worm_orbits.rs` integrates
+the arc lengths by midpoint quadrature and optionally samples the
+boundary to PLY. The procedural solid keeps its implicit trims.
+A separate compiler builds explicit sewn topology.
+
+**Compiling a family of analytical sections** (`compile_sections`).
+A `RadialSolid` supplies an ordered family of disjoint, star-shaped
+planar disks. The first and last disk each shrink to a single point.
+The caller supplies those tips and stations resolving known events.
+For an interior station a `RadialSection` gives an interior point, two
+orthonormal axes and a distance to the boundary along each ray.
+The axes turn continuously with the section. Their cross product
+points along increasing station.
+
+Trace each section adaptively, parameterise by length, and align
+its phase by its first Fourier coefficient. Approximate each profile
+by quadratic spans. Match its corners in order on adjacent profiles,
+retaining each section's original parameter through a piecewise
+linear map. The union of mapped knots puts three profiles into a
+common basis by exact subdivision. Interpolate in the station and
+compare both ways against two additional sections. At a change of
+support try a chord and the unwarped parameter before bisecting.
+On each rectangle the coefficients of the cross product of the two
+partials must lie in an open half space. The only allowed zeros are
+on the collapsed rows at the two tips.
+
+Carry each knot across consecutive strips through their shared
+section parameters. Between those transported knots the parameter
+changes are affine. Subdivide the quadratics to that common basis
+and join the strips at full-multiplicity knots. Limit a chart to
+twelve strips to bound the control net growth, retaining a seam
+earlier if the transported knots lose order. This preserves the
+polynomial pieces and their creases. The resulting faces describe
+charts of the boundary, and can span several generating features.
+
+Split each chart into two faces. Each rail and each section edge
+is made once, with opposite uses on its neighbours. Write the two
+parameter maps explicitly for a change of speed. The result must
+pass topology, curve consistency and positive volume checks. The
+deflection is a sampled approximation target. The checks do not
+establish a Hausdorff bound or prove global injectivity.
+
+**One-turn tapered thread** (`BandSweep::brep`). Choose a line
+parallel to the source axis inside the moving bore. Use a continuous
+lift of the half-plane angle around that line as station. On a ray
+in a half plane the observer orbit is known at each trial point.
+Intersect the transverse supports with the allowed motion interval.
+On each remaining interval the two flank inequalities are ordered.
+If each holds somewhere, continuity gives a point where both hold.
+Only when both endpoints fail the same flank inequality do we need
+its stationary values. The derivative level is 1/ratio because the
+spin on this ray is fixed by the observer angle.
+
+Predict the next exit by continuing the previous feature in distance
+and spin. Newton solves a pair of wall or pose equations, or a single
+wall equation with zero normal velocity at a smooth contact. The
+prediction selects a candidate leaf of the ordinary bisection tree.
+Test both ends against the analytical solid. A single exit guarantees
+that a bracketed leaf agrees with bisection down to the same rounded
+midpoints. A failed prediction falls back to the full search. On
+the concave root, a ray grazing an axial end can encounter a gap.
+Keep the full search if an end is active or the ray segment at the
+predicted spin leaves the axial slab. This precaution does not
+establish star-shapedness.
+
+The single lift keeps neighbouring turns separate. This adapter
+requires one embedded thread with star-shaped sections and both
+angular extrema at parameter-box corners. Branches, intersecting
+turns and cavities need a different decomposition.
+
+`examples/worm_step.rs` writes the spline solid with `Fit::Exact`
+and checks the file before saving it. The original orbit equations
+remain the source for membership. The automatic sweep selector is
+unchanged. Gates are `analytical::ellipsoid_from_radial_sections`,
+`swept_membership::band::ray_predictions_preserve_bisection`,
+`swept_membership::band::thread_root_grazing_an_axial_end` and
+`swept_membership::band::tapered_thread_step_round_trip`.
 
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
@@ -2795,14 +3024,34 @@ point of it out from the rail stands in both faces with a chord to `P` on both w
 meeting, marched from `s`, runs 1.5e-6 out of the flank's face beside its fold rail, so marching on
 to `P` instead of the chord does not hold either). A side the trim can take whichever way the trace
 fell asks that a given span within its meeting's reach of a face's boundary be read along it
-(#1039). Gates: `swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` (slow tier: the
-tooth space built, its volume and area within a hundred-millionth of cadrs's, in the test profile
-under the ordering of `reading`'s fold root in the source) and
-`swept_general::the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face` (slow
-tier: every crossing given beside a corner over the whole roll on both walls and within the fan's
-face); `swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from` (the chain from
-the toe's corner over −27° to −19°, its stretch, chord and branch, on both walls and in the fan's
-face); red and ignored, `the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`. **What the rule gives is a tolerant
+(#1039).
+
+**A bound on subdivision near a pinch.** Where the cubic fit fails,
+`meeting::parametric` refines chords of the intersection in the parameters
+of both surfaces. A single input chord can yield up to 2²⁴ output chords.
+Check the 200,000-point limit as points are appended. The count can only
+grow, so this refuses exactly the same oversized traces as checking after
+each input chord. The hypoid's heel otherwise spends the benchmark's
+entire time budget refining a trace that will be discarded.
+
+The trim projects many points onto each boundary rail. `Sheet::rail_inverse`
+keeps the starting grid of each end rail separately, in station order,
+so ties and Newton starts stay the same. An interior rail samples its own
+grid. A moved or restricted sheet starts with empty caches. The regression
+`exact_runs::rails_keep_their_own_starts_and_read_only_the_rates_asked_for`
+checks points, first derivatives and projections before and after a move.
+
+The two slow tests cover the cut and its crossings.
+`swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` checks volume
+and area within a hundred-millionth of cadrs's and a single shell with the
+same volume after STEP export and import.
+`swept_general::the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face`
+checks that every crossing given beside a corner over the whole roll lies
+on both walls and within the fan's face. The shorter test
+`swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from`
+checks the chain from the toe's corner over −27° to −19°, its stretch,
+chord and branch, on both walls and in the fan's face.
+`the_toes_crossing_ends_on_its_rail_whichever_side_it_falls` remains red and ignored. **What the rule gives is a tolerant
 merge, not the exact topology**: at the toe the last 1.46e-2 before the corner is handed to the
 fan's rail (the stretch `P` to the corner), and the sliver of the fan's face between that rail and
 the walls' exact meeting — which stands 0.18 r² off the rail at `r` from the corner, about 430
@@ -3024,7 +3273,12 @@ shape — a fold entering a curve, or the pieces' adjacency changing (`Shape {fo
 bands, a curve's wall clipped at its fold and the band past it left out where it is buried
 (`Folding`), and each piece's wall fitted alone; two walls that share an edge or a corner are given
 their rail, their touches, and their crossing beside the rail (`smooth::apart`, through `general`'s
-`beside_rails`). **A branch runs on to the corner both walls share where it is born there**
+`beside_rails`). Observer turns preserve radius and height. Before looking
+for additional crossings, test each wall's Bézier span boxes against
+the enlarged annular reach, including its slanted ends (`reaches_ring`).
+If either wall misses entirely, only the given rails and corners matter.
+Otherwise search both whole walls. A crossing entering the reach can be
+seeded beyond it, as on the spiroid. **A branch runs on to the corner both walls share where it is born there**
 (`general::ended_at_corners`): the swallowtail's crossing is born at the corner where a fold enters
 a curve beside its neighbour's root, and the march stops short of it by its last step, not by the
 tolerance — an end is carried to a shared corner within its meeting's reach of the line the end runs
@@ -3087,13 +3341,33 @@ either way along the piece's normal, carried into the tool's frame at the instan
 nearest — and held to one reading at all of them, or refused with the two that part it (a meeting
 the trim was not given). No membership is read: a hair either side of a wall's piece read the sweep
 over the whole roll where the wall slides along itself, up to 62 s a piece and 520 core-seconds of
-the thread's whole turn, where its burial reads 2.7. brep-bench's
-`spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
-cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
-the only other build), the same solid within 1e-10 whether the worm's faces are parted every half
-turn from one of three turns or another, in 37 s with its STEP (74 MB) through the bench's runner on four
-cores. Gate: `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
-(slow tier, about 170 s); the contact read and tracked:
+the thread's whole turn, where its burial reads 2.7.
+
+**Time seams in the finished cut** (`swept::bands`). After cutting the repeated
+plug from the blank, judge membership on the original, tightly bounded
+patches. Two consecutive bands of the same contact can form one face.
+Only the cutter's polynomial sheets qualify.
+Their single loops must share one rim, traversed in opposite directions,
+with matching linear parameter traces at the end and start of the two
+bands. Check agreement of their normals at 17 sites on that rim to 1e−5.
+Insert knots along u so both boundary rows have the same basis. Require
+every corresponding pair of poles to agree within the working tolerance.
+Average those pairs and concatenate the two nets in v at a knot of
+multiplicity dv (`Net::joined_v`). Nonnegative basis functions summing to
+one bound each surface's movement by half the tolerance. Keep the other
+space curves and translate the second band's parameter traces. Retain the
+ordinary cut if the joined shell fails its checks.
+
+On brep-bench's `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start
+worm hobbing a cone-faced gear of 30 teeth), four walls per tooth absorb
+six time seams, reducing 365 faces to 185. The wall cut by a genuine
+intersection remains split. The slow gate
+`swept_fitted::automatic_gear_cut_agrees_with_polar_integration` checks the
+internal knots and the generating faces, then repeats the membership test
+on the joined gear. The three placements of the worm's own seams must
+give volumes agreeing within 1e−10 relative in
+`swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow tier). The contact is read and tracked in
 `swept_smooth::a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root` and
 `…_comes_back_a_turn_along_after_a_period`. **A
 ring's fold pair born partway**

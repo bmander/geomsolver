@@ -26,7 +26,7 @@ pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     // solid of revolutions sectioned by a half-plane; and the curves a profile's strokes define
     // (`geom::CurveDefinition`, #1083), which no layer below reads but through what they answer
     ("features",&["build","trochoid","canal","fillet","rounds","spill","corners","offset","draft","defeature",
-        "pattern","section"]),
+        "pattern","section","analytical"]),
     // what is read and written as a file
     ("exchange",&["step","step_read","step_file","step_check","json"]),
     // a tool swept under a motion

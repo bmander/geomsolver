@@ -566,6 +566,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     -> Result<(Brep,Report),Unbuilt> {
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);
+    let member = swept.orbit_reader();
     if crate::timing() { eprintln!("trim: the tool meshed for membership: {} triangles, sag {:.2e}",solid.triangles(),solid.sag) }
     let mut report = Report {faces:candidates.iter().map(|c| c.faces().len()).sum(),..Report::default()};
     // (the reach: a ball reaches it where it comes within its radius of the box; a point is past it
@@ -707,6 +708,12 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // exactly, where membership's mesh is within its sag of the tool — a sheet near where its
     // contact's branches cross, covered by both end poses less deeply than that sag, read
     // as a boundary and kept along with its rail there (the cone spun about a line through it)
+    // Test the same two posed solids directly in the band frame.
+    // Keep the B-rep's reading on their tolerance boundary.
+    let inside = |x: V| located.iter().zip(roll).any(|(l,t)| {
+        Swept::new(&solid,path,[t,t]).band_clearance(x,tol).ok().flatten()
+            .unwrap_or_else(|| l.solid_place(x) == crate::query::Place::In)
+    });
     let proved = |f: &crate::topo::Face,p: V| -> bool {
         if let Ok(Some(_)) = swept.beyond(p,ON_CURVE*tol) {
             if debug() {
@@ -715,7 +722,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             }
             return true
         }
-        if located.iter().any(|l| l.solid_place(p) == crate::query::Place::In) {
+        if inside(p) {
             if debug() { eprintln!("trim: a piece of a {} at {p:?}: inside an end pose",f.surface.kind()) }
             return true
         }
@@ -756,11 +763,10 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         // tolerances: within its sag of the tool's boundary that reading may not settle, and the
         // tool may be thinner than the hair (the thread's crest by its end plane, 6e-3 across, a
         // piece of its cone at the start of the roll read through it and out, near the tool there)
-        let inside = |x: V| located.iter().any(|l| l.solid_place(x) == crate::query::Place::In);
-        let member = |way: f64| -> Result<bool,super::member::Unsettled> {
+        let beside = |way: f64| -> Result<bool,super::member::Unsettled> {
             let x = add(p,scale(n,way*hair));
             if inside(x) { return Ok(true) }
-            let read = swept.member(x);
+            let read = member(x);
             if read.is_ok() { return read }
             // (stuck near the tool at an instant: the point read exactly in the tool posed there and
             // at instants beside it, a thousandth of the roll either way — inside at one, in the
@@ -783,7 +789,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             }
             read
         };
-        let (mut ahead,mut behind) = (member(1.),member(-1.));
+        let (mut ahead,mut behind) = (beside(1.),beside(-1.));
         // **a piece of the tool's own face at an end of the roll, read near that end** (#880 Q1b
         // S5): behind it is the tool; ahead of it the sweep reaches just past that end where the
         // face leads the motion there, and not where it trails — read so where membership, a
@@ -850,7 +856,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             let mut held = None;
             for p in points.take(PLUG_READS) {
                 first.get_or_insert(p);
-                match swept.member(p) {
+                match member(p) {
                     Ok(true) => { held.get_or_insert(p); }
                     Ok(false) => {
                         if debug() { eprintln!("trim: a plug's piece of the reach's {} ({:?}) dropped, held at {held:?}, not at {p:?}",f.surface.kind(),of(f)) }
@@ -903,7 +909,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                 if own {
                     // (a piece of the box: kept, facing out, where the sweep holds it — and its reading
                     // kept, as any piece's is, for a meeting completed from it)
-                    let held = match swept.member(p) { Ok(true) => Some(false),Ok(false) => None,Err(_) => continue };
+                    let held = match member(p) { Ok(true) => Some(false),Ok(false) => None,Err(_) => continue };
                     if held.is_some() { kept.fetch_add(1,std::sync::atomic::Ordering::Relaxed); }
                     if let Some(face) = of(f) { readings.lock().unwrap().push((face,p,held)); }
                     return Ok(held)
@@ -997,7 +1003,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
                     // rack of 14 teeth)
                     let own = |f: &crate::topo::Face| boxed.is_some_and(|b| candidates[b].faces().iter().any(|g| std::ptr::eq(g,f)));
                     let across = missing_across(&out,&candidates,&|f,p| match verdict(f,p) {
-                        _ if own(f) => match swept.member(p) { Ok(true) => Some(Some(false)),Ok(false) => Some(None),Err(_) => None },
+                        _ if own(f) => match member(p) { Ok(true) => Some(Some(false)),Ok(false) => Some(None),Err(_) => None },
                         Ok(None) if !matches!(swept.beyond(p,CLEAR*hair),Ok(Some(_))) => None,
                         Ok(v) => Some(v),
                         Err(_) => None,

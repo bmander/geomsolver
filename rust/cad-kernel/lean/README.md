@@ -1,0 +1,114 @@
+# Swept helical bands
+
+`Sweep.lean` uses Lean's standard library. From this directory, with
+the toolchain in `lean-toolchain`, run
+
+```sh
+lean Sweep.lean
+lean --run Sweep.lean | diff - ../tests/swept_membership/verdicts.txt
+cargo test -p cad-kernel --test kernel swept_membership::band
+```
+
+The first command checks the proofs. The second compares the Lean
+decisions with the fixture that the Rust test reads. It lists the 32
+containment cases, eight exclusion cases and nine joins in that order.
+The Rust test runs the kernel's own `src/swept/member/certificate.rs`
+on all 49 inputs and also checks real tools against their rack equations.
+
+## Scope
+
+* `screw` derives the unwrapped plane of a radial ruling under a tapered
+  screw. `spin` cancels a coaxial spin from the radial rate and leaves
+  its constant angular rate in the flank equation. The rates use the
+  numerator after multiplying through by the squared radius.
+  `gradient` proves the squared norm used to pad a ball.
+* `lower_lift` and `upper_lift` give the two monotonicities for affine
+  inequalities over an ordered ring. `inside` and `outside` assume
+  valid bounds for the axial and radial section and the two angular
+  inequalities. They apply at **any** integer split, even if the
+  computed crossing rounds to a different integer.
+* `union` propagates these conclusions over time. A ball contained at
+  one time is enough. Exclusion requires the whole interval. An
+  unresolved leaf makes no assertion.
+
+Lean checks algebra and decision rules. Rust supplies the geometric
+hypotheses, including recognition of a closed band, rigid motion,
+the acceleration and spatial bounds, and the numerical margin.
+Floating-point roundoff, B-rep topology and STEP export are outside
+these proofs. This code classifies trims on existing sweep surfaces.
+
+## From an input surface to its envelope
+
+Run `lean Envelope.lean` in this directory. The file uses the same toolchain
+and has no additional dependencies. Run `cargo test -p cad-kernel --test
+kernel swept_envelope::` to test the implementation. To inspect the one-turn
+worm, run `cargo run --profile test -p cad-kernel --example worm_envelope --
+contacts.csv`. Omitting the filename checks the chart midpoints.
+
+Let X, Y and W be the u, v and time derivatives of the posed surface.
+The code and theorems correspond as follows.
+
+| Theorem | Use in the kernel |
+| --- | --- |
+| `contact`, `body` | Compute the determinant as normal times velocity in the tool frame. |
+| `gram`, `tangent` | Resolve W along X and Y at regular contact, with denominator D = ‖X × Y‖². |
+| `gap` | Express the second derivative of the signed gap using the contact gradient and tangential velocity. |
+| `bracket` | Given strict monotonicity and the intermediate value property, trim each graph by the two endpoint signs. |
+| `graph` | Differentiate the implicitly solved coordinate in either free direction, for any cyclic choice of coordinates. |
+| `fold` | Project the graph's area vector onto X × Y. The signed area ratio is −H/(D gₖ), with H the same quantity used by the strip solver. |
+
+The algebra uses commutative rings and the bracket proof uses an ordered
+ring. Smoothness, the derivative and intermediate value rules, and interval
+enclosures of the actual Rust inputs are assumptions. Lean does not verify
+Rust floating-point evaluation, completeness of a solid boundary, or sewing.
+
+The closed-form time-root tests exercise the other two coordinate choices
+by looking up the original (u,v,t) in the returned graphs. The CSV is only
+a diagnostic sample. A probe 0.001 mm outward from a contact may lie in
+another pose. The solver does not trim an entire sheet from such a sample. The
+`locally_buried` test uses an enclosure of H over the full box. A negative
+outward second derivative suffices for local burial in the face interior.
+A distant pose can still cover a locally exposed contact.
+
+## Global trimming
+
+Run `lean Trim.lean` and `cargo test -p cad-kernel --test kernel global_trim_`.
+The worm example above writes a global decision and, for each buried
+contact, a covering time alongside the older finite probe.
+
+* `polar` gives the radial and angular accelerations on the inverse path.
+* `own` uses Taylor's remainder at a double zero to exclude nearby poses.
+  `lifts` excludes the neighbouring turns given the complementary gap.
+* `centred` eliminates the dependent displacement in the image bound.
+  The derivatives here are averages on the segment from an approximate
+  centre to any root in the box. The identity retains the residual.
+* `cover` combines local exclusion with exclusion on both sides of the
+  remaining roll. The strict witness for discarding a whole ball already
+  appears in `Sweep.inside`.
+
+The proofs assume the calculus identities and enclosures. They do not
+verify the numerical implementation, recognition of a solid, or that
+all the unresolved intervals form a particular trim curve.
+
+## Observer orbits
+
+Run `lean Orbit.lean` to check the algebra of the circular section
+solver. The six results cover rotation, the cone silhouette, the
+angular derivative, clipping by a roll, the connected image of a
+monotone piece and union of overlapping images. The image proof
+assumes the intermediate value property and bounds on the edges.
+The calculus, root enclosures, support recognition, floating-point
+evaluation and regularity of the input are outside these proofs.
+
+```sh
+cargo test -p cad-kernel --test kernel swept_membership::band
+cargo run --profile test -p cad-kernel --example worm_orbits -- worm.ply 320
+```
+
+The example constructs a `sweeps::BandSweep` from the benchmark's source
+B-rep and its motion. Use `section(radius,height)` and `walls(u)` to
+evaluate its boundary. The first returns the occupied arcs, including
+the endpoints on their actual generators. The second supplies the
+parts of the boundary that run along an orbit. `place(point)` locates
+a point in the swept volume. The optional PLY display and numerical
+volume estimate do not participate in these operations.

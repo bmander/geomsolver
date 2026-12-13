@@ -1427,10 +1427,27 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 /// not this road's: no blank, a tool every face of which is a plane (the general road's), or a
 /// motion that does not come back to itself turned (`smooth::periodic`). Asked by `k2` where every
 /// other road refuses a curved tool.
-fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
+pub(super) fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     let Some(b) = blank.filter(|_| tool.faces().iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
     if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
-    turned_built(tool,path,roll,bar,tol,b,"the smooth road",&|reach| super::smooth::candidates(tool,path,roll,reach,tol))
+    // The time seam can put a fitted rim through an intersection vertex.
+    // For a complete orbit try one other seam after a construction failure.
+    // Only the contact charts move. Trim and judge on the requested roll,
+    // charging both attempts to the same budget.
+    let build = |window| turned_built(tool,path,roll,bar,tol,b,"the smooth road",
+        &|reach| super::smooth::candidates(tool,path,window,reach,tol));
+    let first = build(roll);
+    if matches!(&first,Err(Unbuilt::Failed(e)) if e.kind == crate::Kind::Failed) {
+        crate::util::meter::go_on()?;
+        if let Some(window) = super::member::band::orbit::BandSweep::rephased(tool,path,roll) {
+            match build(window) {
+                Ok(Some(cut)) => return Ok(Some(cut)),
+                Err(e @ Unbuilt::Budget {..}) => return Err(e),
+                _ => crate::util::meter::go_on()?,
+            }
+        }
+    }
+    first
 }
 
 /// **A tool of strips swept whole, the strip road's** (`swept::strips`): its walls, its chains' fans
@@ -1500,9 +1517,12 @@ fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],give
     if crate::timing() { eprintln!("plug: its {count} copies cut from the blank by {:?}",clock.elapsed()) }
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);
+    // Judge every chart while the smaller patches still give tight
+    // bounds for point location. Joining changes only a common rim's
+    // poles within tolerance and checks the resulting shell again.
     judge(&cut,&swept,blank,Some(blank),&[],tol)?;
     if crate::timing() { eprintln!("plug: the cut judged by {:?}",clock.elapsed()) }
-    Ok(cut)
+    Ok(super::bands::joined(&cut,tol).unwrap_or(cut))
 }
 
 /// The faces of `b` joined to its first face through the edges they share: its first shell.

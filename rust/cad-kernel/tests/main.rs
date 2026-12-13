@@ -13,6 +13,7 @@ mod cuts;
 mod common;
 
 mod affine;
+mod analytical;
 mod apex_touches;
 mod arrangement;
 mod blend_sides;
@@ -95,6 +96,7 @@ mod swept_contacts;
 mod swept_depth;
 mod swept_dispatch;
 mod swept_door;
+mod swept_envelope;
 mod swept_fitted;
 mod swept_folds;
 mod swept_general;

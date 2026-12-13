@@ -100,7 +100,12 @@ edge's curve alone (`step::derivable`: the edge walked onto its face as the read
 first foot sought over the whole surface and each next from the last, at 64 points, each foot within
 the tolerance of the edge's point and its parameters the pcurve's own, a whole period apart on a
 surface closed round one); and the kernel's own spline in a face's parameters where the curve in
-space was fitted to it (the master representation, `.PCURVE_S1.`). Every other is the edge's curve
+space was fitted to it (the master representation, `.PCURVE_S1.`).
+Keep an explicit piecewise linear spline with interior knots as well.
+Its parameter speed can change between all 64 stations, even when the
+edge follows a straight line in the face's parameters. The gate
+`swept_membership::band::tapered_thread_step_round_trip` checks this
+on adjacent strips of the tapered thread. Every other is the edge's curve
 read on the face, which a reader reads as the kernel does (brep-bench measures each face by its
 edges' curves in space; cadrs writes no pcurve), and is neither fitted nor written — an edge with
 none is written as its curve alone, no `SURFACE_CURVE`. The worm wheel: 10.2 MB of STEP, from 12.7,

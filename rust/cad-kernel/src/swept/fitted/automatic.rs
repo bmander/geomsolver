@@ -35,6 +35,21 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
     if blank.is_some_and(|b| sites(b.bounds(),spacing) > MAX_CELLS || !b.closed()) || !tool.closed() { return Ok(None) }
     let thread = if tool.faces().len() == 1 { None } else {
         let Some(t) = Thread::read(tool,path,roll,eps) else { return Ok(None) };
+        // Periodic cuts can keep one trimmed copy of the contact
+        // surfaces and repeat it around the blank. Try at modelling
+        // precision even when the caller permits a coarse section fit.
+        if let Some(stock) = blank {
+            let working = geom::tolerance(stock.size()).min(tol);
+            match crate::swept::closed::smooth_built(tool,path,roll,bar,working,blank) {
+                Ok(Some(cut)) => return Ok(Some(cut)),
+                Ok(None) => {}
+                Err(e @ Unbuilt::Budget {..}) => return Err(e),
+                Err(e) => {
+                    meter::go_on()?;
+                    if crate::debug() { eprintln!("swept: periodic contact trim declined ({e:?}), trying sections") }
+                }
+            }
+        }
         Some(t)
     };
     let attempt = || -> Result<Brep,Unbuilt> {

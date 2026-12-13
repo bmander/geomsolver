@@ -57,6 +57,28 @@ fn sheet(run: Run,roll: f64,numbers: &dyn Fn(f64) -> Result<Vec<f64>,KernelError
     solved(&[run],&|s| Ok::<_,KernelError>(vec![numbers(s)?]),[0.,roll],1e-11,&[],4).unwrap().remove(0)
 }
 
+/// The nearest-point search on a rail must use its own station grid,
+/// including after moving a wall whose two end grids have been read.
+#[test]
+fn rails_keep_their_own_starts_and_read_only_the_rates_asked_for() {
+    use cad_kernel::{family::Rail,geom::Rigid};
+    let wall = Arc::new(sheet(Run::Line,5.,&|s| Ok(vec![s,s.sin(),0.,5.-s,s.cos(),2.])));
+    let shift = Rigid {t:[10.,-2.,3.],..Rigid::identity()};
+    for u in [0.,1.,0.3,0.] {
+        let rail = Rail::curve(wall.clone(),u);
+        for s in [0.,0.3,1.8,3.9,5.] {
+            let (p,_,d) = read(&wall,[u,s]);
+            assert_eq!(rail.point(s),p);
+            assert_eq!(rail.d1(s),(p,d));
+            assert!((rail.inverse(p)-s).abs() < 1e-10);
+        }
+        let moved = rail.moved(&shift);
+        for s in [0.4,2.2,4.7] {
+            assert!((moved.inverse(shift.point(rail.point(s)))-s).abs() < 1e-10);
+        }
+    }
+}
+
 /// **A carried run is its curve posed** where the motion has the tool, to the stations' quintics,
 /// and its rate in `s` is its points' — over a roll of a turn and a half.
 #[test]

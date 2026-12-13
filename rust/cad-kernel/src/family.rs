@@ -574,6 +574,8 @@ pub struct Sheet {
     /// Whether the wall may pass within a grid's step of itself (`layered`): a run of a fan that
     /// passes back through itself, whose feet `inverse` seeks with care.
     pub(crate) layered: bool,
+    /// The two end rails' starting points for nearest-point searches.
+    pub(crate) rail_starts: [crate::util::kept::Kept<Vec<(f64,V)>>;2],
     /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
     pub(crate) coefficients: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;6]>>>,
 }
@@ -626,7 +628,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,coefficients:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,rail_starts:Default::default(),coefficients:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -734,7 +736,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,coefficients:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,rail_starts:Default::default(),coefficients:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -924,13 +926,24 @@ impl Sheet {
     }
     /// The parameter `s` of the rail at `u` nearest `p`.
     pub(crate) fn rail_inverse(&self,u: f64,p: V) -> f64 {
+        // A crossing search asks for many feet on the same rail. Keep
+        // the station quarters of the two boundary rails in their original
+        // order, including ties. Interior rails can have any u, so sample
+        // them directly without growing a cache.
+        let starts = || self.stations.spans.iter().flat_map(|sp| (0..=4).map(move |j| {
+            let s = sp[0]+(sp[1]-sp[0])*j as f64/4.;
+            (s,self.run.at1(&self.numbers(s),u).0)
+        }));
         let mut best = (f64::INFINITY,0.);
-        for sp in &self.stations.spans {
-            for j in 0..=4 {
-                let s = sp[0]+(sp[1]-sp[0])*j as f64/4.;
-                let d = distance(self.d1([u,s]).0,p);
-                if d < best.0 { best = (d,s); }
-            }
+        let consider = |(s,x)| {
+            let d = distance(x,p);
+            if d < best.0 { best = (d,s); }
+        };
+        if u == 0. || u == 1. {
+            let samples = self.rail_starts[u as usize].get(|| starts().collect());
+            samples.iter().copied().for_each(consider);
+        } else {
+            starts().for_each(consider);
         }
         let [a,b] = self.span();
         let mut s = best.1;
@@ -1137,6 +1150,11 @@ impl Rim {
 impl CurveDefinition for Rail {
     fn kind(&self) -> &'static str { "rail" }
     fn whose(&self) -> &'static str { "a face family's" }
+    fn point(&self,t: f64) -> V { self.sheet.run.at1(&self.sheet.numbers(t),self.u).0 }
+    fn d1(&self,t: f64) -> (V,V) {
+        let (p,_,d) = self.sheet.d1([self.u,t]);
+        (p,d)
+    }
     fn d2(&self,t: f64) -> (V,V,V) { self.sheet.rail(self.u,t) }
     fn enclose(&self,t: [f64;2]) -> Patch<1> {
         let p = Enclosed::enclose(&*self.sheet,[[self.u,self.u],t]);

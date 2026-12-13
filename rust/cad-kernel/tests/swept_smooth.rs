@@ -235,7 +235,7 @@ fn a_sweep_the_smooth_road_refused_is_refused_by_what_it_read() {
 /// **The spiroid's face gear is hobbed whole, however its worm's faces are parted** (#1068, the
 /// smooth road and its latent plug through `sweeps::cut_from`): the ring between radii 40 and 52
 /// whose face is a cone falling 1.4 across it, cut by the worm turning 30 times as the gear turns
-/// once, built and judged — its 30 tooth spaces, 365 faces — with the worm screwed from its section
+/// once, built and judged — its 30 tooth spaces, 185 faces — with the worm screwed from its section
 /// at three turns, a radian and more apart, each face of it parted every half turn from there, so
 /// its pieces of contact, their walls and the crossings between them are fitted differently: the
 /// same solid, each volume within 1e-10 of the first's, and within 1e-7 of cadrs's
@@ -255,7 +255,7 @@ fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
     for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.),(-TAU/2.-FRAC_PI_2-2.9,52.+TAU/2.+FRAC_PI_2+1.)] {
         let cut = cad_kernel::sweeps::cut_from(&ring,&crate::tapered::spiroid_worm(s0,s1,true),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
             .unwrap_or_else(|e| panic!("the worm screwed from {s0}: {e:?}"));
-        assert_eq!(cut.faces().len(),365,"the worm screwed from {s0}");
+        assert_eq!(cut.faces().len(),185,"the worm screwed from {s0}");
         volumes.push(cad_kernel::props::volume(&cut));
     }
     assert!(volumes.iter().all(|v| (v-volumes[0]).abs() <= 1e-10*volumes[0]),"{volumes:?}");
