@@ -92,6 +92,7 @@ mod swept_apex;
 mod swept_candidates;
 mod swept_charts;
 mod swept_closed;
+mod swept_topology;
 mod swept_contacts;
 mod swept_depth;
 mod swept_dispatch;

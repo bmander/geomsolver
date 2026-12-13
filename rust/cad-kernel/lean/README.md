@@ -163,3 +163,46 @@ verify Rust's floating-point padding, recognition, trigonometry or
 topology. Nonconvex tools can have multiple components on an orbit.
 Their general interval law is proved here, while finding all such
 components for an arbitrary B-rep remains open.
+
+## Topology from angular intervals
+
+For a convex prism parallel to the axis, suppose each circle between
+the nearest point of the tool and the outer radius cuts one arc
+[a(r), b(r)]. Split the cap edges at their closest points to the axis.
+The increasing and decreasing parts of the CCW walk give the two
+endpoint chains, ordered by radius. The Rust reader checks that each
+chain covers the range once, with a common nearest point.
+
+For a turn through [lo, hi], the occupied arc is [a+lo, b+hi].
+For a screw cut, at height z the limiting angles are (z−cap) times
+the angular advance per unit height, sorted into [lo, hi]. This
+requires both limiting poses to be in the travel at every stock
+height. The complement between successive lifts of the occupied arc
+is (b+hi, a+lo+2π). It disappears when b−a reaches 2π−(hi−lo).
+
+Between successive corner radii, an outward generator with unit
+direction v has along-line coordinate s = p·v > 0 and signed offset
+d = det(p,v). Differentiating its angle with respect to radius gives
+d/(r s), with s² = r²−d². Thus comparing the offsets of two lines
+orders their angular derivatives throughout the interval. The width
+is monotone there. A crossing is the intersection of the two rotated
+lines, so the walls can share a single crest. A change of generator
+creates a corner rail. If the gap survives to the stock, a circular
+arc joins the two endpoint chains there.
+
+The screw transports this entire section rigidly with height. In
+`src/swept/envelope/topology.rs`, consecutive edges decide which
+faces share a helix. A standalone turn extrudes the occupied section.
+Multiple arcs, a gap that reopens, uncertain crossings and incomplete
+travel fall back to the existing solvers.
+
+`Topology.lean` proves the lift and transport identities, the algebra
+ordering the derivatives, the endpoint test given monotonicity and
+the common point of two nonparallel generators. Differentiation,
+recognition of the input, floating-point guards, B-rep construction
+and STEP conversion remain outside these proofs.
+
+```sh
+lean -DwarningAsError=true Topology.lean
+cargo test -p cad-kernel --test kernel swept_topology
+```
