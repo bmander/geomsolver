@@ -18,11 +18,12 @@ const model = 'unit mm\nuse std\nin std.front {\na := point\nfix((0, 0)) a\n'
 
 test('compiled models restore fresh editable documents and never substitute stale data', () => {
   const bytes = Document.compile(model, draft => {
+    assert.equal(new TextDecoder().decode(draft.slice(0, 3)), 'SVO');
     const restored = Document.restore(model, draft)!;
     assert.equal(restored.result, null);
     restored.doc.dispose();
   });
-  assert.ok(bytes.length);
+  assert.equal(new TextDecoder().decode(bytes.slice(0, 3)), 'SVS');
   const pristine = Document.restore(model, bytes, false)!;
   const solved = Document.restore(model, bytes)!;
   const read = Document.read(model);
@@ -83,7 +84,12 @@ test('published assets require the matching core and hash, with local surfaces p
   const original = globalThis.fetch;
   const bytes = new Uint8Array([7, 8, 9]);
   const digest = createHash('sha256').update(bytes).digest('hex');
-  const index = { core: 'build', models: { good: digest, corrupt: '0'.repeat(64) }, surfaces: { body: digest } };
+  const index = {
+    core: 'build',
+    solutions: { solved: digest, good: '0'.repeat(64) },
+    models: { solved: '0'.repeat(64), good: digest, corrupt: '0'.repeat(64) },
+    surfaces: { body: digest },
+  };
   let requests = 0;
   globalThis.fetch = async path => {
     if (String(path).endsWith('compiled.json')) return Response.json(index);
@@ -95,10 +101,12 @@ test('published assets require the matching core and hash, with local surfaces p
     const builds = new Published('build');
     assert.equal(await builds.model('missing'), undefined);
     assert.equal(requests, 0);
+    assert.deepEqual(await builds.model('solved'), bytes);
+    assert.equal(requests, 1); // a solution is self-contained
     assert.equal(await builds.model('corrupt'), undefined);
     assert.deepEqual(await builds.model('good'), bytes);
     const store = new MemoryStore();
     for (let i = 0; i < 2; i++) assert.deepEqual((await builds.surfaces(['body'], store)).get('body'), bytes);
-    assert.equal(requests, 3);
+    assert.equal(requests, 5);  // including a refused .svs and its .svo fallback
   } finally { globalThis.fetch = original; }
 });

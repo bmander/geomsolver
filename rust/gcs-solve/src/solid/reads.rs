@@ -429,8 +429,8 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
 pub struct MemoKey {
     /// Shared, so a key a reading held still remembers (`Held::open`) is handed out and compared
     /// by identity first: what every region of a body rounded all over asks of that body.
-    reads: std::sync::Arc<Vec<f64>>,
-    strata: Vec<std::sync::Arc<super::faces::BodyFaces>>,
+    pub(super) reads: std::sync::Arc<Vec<f64>>,
+    pub(super) strata: Vec<std::sync::Arc<super::faces::BodyFaces>>,
 }
 
 impl PartialEq for MemoKey {

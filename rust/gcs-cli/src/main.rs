@@ -17,9 +17,6 @@
 //! that would have to be turned inside out later.
 
 use std::process::ExitCode;
-#[cfg(unix)]
-#[macro_use]
-mod session;
 mod cad;
 mod objects;
 mod picture;
@@ -30,7 +27,7 @@ use gcs_core::constraints::SpecKind;
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::json::Json;
 use gcs_core::model::Sketch;
-use gcs_core::program::{elaborate, Elaborated, Severity};
+use gcs_core::program::{Elaborated, Severity};
 use gcs_core::solve::{solve, SolveOpts};
 use gcs_core::syntax::{line_col, parse, Program, SynErr};
 use gcs_core::{expr, io, json, object, progress, report};
@@ -48,6 +45,9 @@ const USAGE: &str = "\
 solventc — check a Solvent document
 
     solventc [OPTIONS] FILE...
+    solventc compile MODEL.sv -o MODEL.svo
+    solventc solve MODEL.svo -o MODEL.svs
+    solventc build MODEL [OPTIONS]
 
 Each FILE is a model (.sv: geometry, constraints, hints and claims) or a drawing (.svd: sheets,
 views and dimensions over the models it imports).  Each is parsed, elaborated, solved and
@@ -74,13 +74,12 @@ diagnosed, and the report says where it stands.
                         part whose root its seeds choose, read at the solved pose; advisory, so
                         never a failure
     --allow-unsolved    a document that does not solve is not a failure
-    --compile PATH      write a portable .svo with the elaborated model and any settled solution
-    --compiled PATH     try a trusted .svo, falling back to the source on a miss
-    --cache-dir DIR     persist compiled models and exact static assembly parts in a trusted
-                        directory across runs. Delete the directory to discard the cache
-    --clean             skip cache reads and automatic cache writes for a fresh build. On Unix,
-                        --step-assembly reuses elaboration and static geometry for two minutes
-                        after the last run. --progress reports reused and rebuilt parts
+    --compile PATH      also write an editable compiled .svo before solving
+    --compiled PATH     try a trusted .svo or .svs, falling back to source on a miss
+    --module NAME=PATH  supply a trusted compiled module for a use (repeatable)
+    --cache-dir DIR     persist compiled and solved artifacts in a trusted directory
+    --clean             skip automatic artifact reads and writes. By default build and
+                        --step-assembly use the user cache under solventc. No background process
     --progress          say each stage on stderr as it is done: the elaboration and the planes
                         it places, the solve, the diagnosis, each march along a parameter, the
                         parts checked and the diagnosis read through them, each solid built and
@@ -97,7 +96,7 @@ diagnosed, and the report says where it stands.
                         boundary (#452), read through its first instance: asserts only, leaves
                         freedoms, locally determined, branch chosen, and whether it reads the
                         world.  Advisory: nothing is refused on its word
-    -o, --output PATH   write an SVG (one file, so one document)
+    -o, --output PATH   write the requested object (compile/solve) or an SVG (one document)
     --stl PATH          write a solid as binary STL (one document; repeatable, each with its own
                         --solid: every output of a run reads the one build of a solid)
     --step PATH         write an analytic STEP solid (by the kernel --kernel names); beside an
@@ -221,10 +220,22 @@ struct Source {
     rebound: Vec<gcs_core::edit::Rebound>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Command {
+    #[default]
+    Check,
+    Compile,
+    Solve,
+    Build,
+}
+
 struct Opts {
+    command: Command,
+    inputs: std::rc::Rc<objects::Inputs>,
+    artifact: Option<(Program, Vec<u8>)>,
+    solve_to: Option<String>,
     compile: Option<String>,
     compiled: Option<String>,
-    cache: Option<std::rc::Rc<objects::Directory>>,
     json: bool,
     /// `--where NAME` — the names a reader asked about.  Empty asks about nothing in the text
     /// report and about everything in `--json`, which is the difference between a terminal and
@@ -272,7 +283,8 @@ struct Opts {
 impl Default for Opts {
     fn default() -> Opts {
         Opts {
-            compile: None, compiled: None, cache: None,
+            compile: None, compiled: None, solve_to: None, artifact: None,
+            inputs: Default::default(), command: Command::Check,
             json: false,
             wanted: Vec::new(),
             set: Vec::new(),
@@ -410,19 +422,25 @@ fn main() -> ExitCode {
     // process's, read here and handed it
     let _ = gcs_core::brep::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let args: Vec<_> = std::env::args().skip(1).collect();
-    #[cfg(unix)]
-    if session::worker(&args) { return ExitCode::SUCCESS }
     use std::io::IsTerminal;
-    ExitCode::from(run(&args, std::io::stderr().is_terminal(), None))
+    ExitCode::from(run(&args, std::io::stderr().is_terminal()))
 }
 
-fn run(argv: &[String], terminal: bool, compiler: Option<&mut Compiler>) -> u8 {
+fn run(argv: &[String], terminal: bool) -> u8 {
     let mut opts = Opts::default();
+    let mut inputs = objects::Inputs::default();
+    let mut args = argv.iter().cloned().peekable();
+    opts.command = match args.peek().map(String::as_str) {
+        Some("compile") => Command::Compile,
+        Some("solve") => Command::Solve,
+        Some("build") => Command::Build,
+        _ => Command::Check,
+    };
+    if opts.command != Command::Check { args.next(); }
     let mut clean = false;
     let mut given: std::collections::BTreeSet<&str> = Default::default();
     let mut paths: Vec<String> = Vec::new();
     let mut said: Option<watch::Say> = None;
-    let mut args = argv.iter().cloned().peekable();
     while let Some(a) = args.next() {
         let flag = if a == "-o" { "--output" } else { a.as_str() };
         if let Some(&once) = ONCE.iter().find(|&&f| f == flag) {
@@ -550,12 +568,16 @@ fn run(argv: &[String], terminal: bool, compiler: Option<&mut Compiler>) -> u8 {
             "--no-diagnose" => opts.no_diagnose = true,
             "--no-check" => opts.no_check = true,
             "--lint" => opts.lint = true,
+            "--module" => {
+                let Some(arg) = args.next() else { return misuse("--module needs NAME=PATH") };
+                if let Err(e) = inputs.import(&arg) { return misuse(e) }
+            }
             "--compile" | "--compiled" | "--cache-dir" => {
                 let Some(path) = args.next() else { return misuse(format!("{a} needs a path")) };
                 match a.as_str() {
                     "--compile" => opts.compile = Some(path),
                     "--compiled" => opts.compiled = Some(path),
-                    _ => opts.cache = Some(std::rc::Rc::new(objects::Directory(path.into()))),
+                    _ => inputs.directory = Some(objects::Directory(path.into())),
                 }
             }
             "--clean" => clean = true,
@@ -580,15 +602,39 @@ fn run(argv: &[String], terminal: bool, compiler: Option<&mut Compiler>) -> u8 {
     if paths.is_empty() {
         return misuse("no document given");
     }
-    if opts.compile.is_some() || opts.compiled.is_some() || opts.cache.is_some() {
-        if std::env::var("SOLVENT_PLAN").as_deref() == Ok("plain")
-            || std::env::var_os("SOLVENT_TRIM_EVERY").is_some() {
-            return misuse("object files require the default kernel plan")
+    let input = &paths[0];
+    let binary = input.ends_with(".svo") || input.ends_with(".svs");
+    let default_plan = std::env::var("SOLVENT_PLAN").as_deref() != Ok("plain")
+        && std::env::var_os("SOLVENT_TRIM_EVERY").is_none();
+    if opts.command != Command::Check || binary || opts.compile.is_some() || opts.compiled.is_some()
+        || inputs.active() {
+        if !default_plan { return misuse("object files require the default kernel plan") }
+        if paths.len() != 1 || drawing(input) { return misuse("object files take one model") }
+    }
+    if matches!(opts.command, Command::Compile | Command::Solve) {
+        if !opts.outputs.is_empty() || opts.compile.is_some() || opts.compiled.is_some() {
+            return misuse("compile and solve each take one -o output")
         }
-        if paths.len() != 1 || drawing(&paths[0]) { return misuse("object files take one model") }
-        if opts.compile.as_ref().is_some_and(|p| p == &paths[0] || !p.ends_with(".svo")
-            || opts.outputs.iter().any(|o| o.paths().contains(&p.as_str())) || opts.output.as_ref() == Some(p)) {
-            return misuse("--compile needs a separate .svo output")
+        let Some(out) = opts.output.take() else { return misuse("compile and solve need -o PATH") };
+        if opts.command == Command::Compile {
+            if binary { return misuse("compile needs a source model") }
+            opts.compile = Some(out);
+        } else {
+            if !input.ends_with(".svo") || !out.ends_with(".svs") {
+                return misuse("solve needs a .svo input and a .svs output")
+            }
+            inputs.collect = true;
+            opts.solve_to = Some(out);
+        }
+    }
+    if opts.compile.as_ref().is_some_and(|p| p == input || !p.ends_with(".svo")) {
+        return misuse("--compile needs a separate .svo output")
+    }
+    if binary {
+        if opts.compiled.is_some() { return misuse("an object input already supplies its compiled model") }
+        match objects::read(input) {
+            Ok(data) => opts.artifact = Some(data),
+            Err(why) => { eprintln!("solventc: {why}"); return 1 }
         }
     }
     if let Some(o) = opts.outputs.first().filter(|_| paths.len() != 1) {
@@ -637,29 +683,25 @@ fn run(argv: &[String], terminal: bool, compiler: Option<&mut Compiler>) -> u8 {
             return misuse(format!("`{flag}` qualifies a --png, and none is given"));
         }
     }
-    let mut disk;
-    let mut compiler = compiler;
     if clean {
-        compiler = None;
-        opts.cache = None;
+        inputs.directory = None;
         opts.compiled = None;
-    } else if opts.cache.is_some() || opts.compiled.is_some() || opts.compile.is_some() {
-        disk = Compiler::default();
-        if let Some(dir) = &opts.cache {
-            std::rc::Rc::get_mut(&mut disk.geometry).unwrap().store = Some(dir.clone());
-        }
-        compiler = Some(&mut disk);
-    } else if compiler.is_none() && cad::rust_kernel() && !drawing(&paths[0])
-        && opts.outputs.iter().any(|o| matches!(o.writes, Writes::Assembly(_))) {
-        #[cfg(unix)]
-        if let Some(code) = session::try_run(&paths[0], argv, terminal) { return code }
+    } else if inputs.directory.is_none() && default_plan && opts.compiled.is_none()
+        && (opts.command == Command::Build || opts.outputs.iter().any(|o| matches!(o.writes, Writes::Assembly(_)))) {
+        inputs.directory = objects::Directory::user();
     }
     // a person watching a terminal is told of slow work unasked; a pipe or a file only on asking
     opts.say = said.unwrap_or(if terminal { watch::Say::Slow } else { watch::Say::Nothing });
 
+    inputs.verbose = opts.say == watch::Say::Everything;
+    opts.inputs = std::rc::Rc::new(inputs);
     let mut sources: Vec<Source> = Vec::new();
     for p in &paths {
-        match std::fs::read_to_string(p) {
+        let source = match &opts.artifact {
+            Some((prog, _)) => Ok(prog.text().to_owned()),
+            None => std::fs::read_to_string(p),
+        };
+        match source {
             // a drawing hands its values on to the models it imports (#940)
             Ok(text) if drawing(p) => {
                 sources.push(Source { name: p.clone(), text, rebound: Vec::new() })
@@ -680,7 +722,7 @@ fn run(argv: &[String], terminal: bool, compiler: Option<&mut Compiler>) -> u8 {
     let mut worst = 0u8;
     let mut docs: Vec<Json> = Vec::new();
     for s in &sources {
-        let (code, doc) = check(s, &opts, compiler.as_deref_mut());
+        let (code, doc) = check(s, &opts);
         worst = worst.max(code);
         docs.extend(doc);
     }
@@ -696,18 +738,18 @@ fn drawing(path: &str) -> bool {
 }
 
 /// One document: its exit code, and its JSON report when one was asked for.
-fn check(s: &Source, opts: &Opts, compiler: Option<&mut Compiler>) -> (u8, Option<Json>) {
+fn check(s: &Source, opts: &Opts) -> (u8, Option<Json>) {
     if drawing(&s.name) {
         return check_drawing(s, opts);
     }
     if opts.say == watch::Say::Nothing && !opts.timings {
-        return check_model(s, opts, &mut Default::default(), compiler);
+        return check_model(s, opts, &mut Default::default());
     }
     let watch = watch::Watch::new(opts.say);
     let mut places = Places::new();
     // the whole run is work of its own, so time no stage names is still said (#851)
     let out = progress::listen(watch.clone(), || {
-        progress::during(|| progress::Work::run(&s.name), || check_model(s, opts, &mut places, compiler))
+        progress::during(|| progress::Work::run(&s.name), || check_model(s, opts, &mut places))
     });
     if opts.say == watch::Say::Everything {
         watch.summary();
@@ -769,58 +811,56 @@ fn where_written(prog: &Program, e: &Elaborated) -> Places {
     places
 }
 
-/// Only the unmodified elaboration is shared. Lints, solve diagnostics, claims, colours
-/// and output errors belong to the individual invocation.
-#[derive(Default)]
-struct Compiler {
-    last: Option<Elaborated>,
-    geometry: std::rc::Rc<gcs_core::solid::Incremental>,
-}
-
-impl Compiler {
-    fn elaborate(&mut self, p: &Program) -> Elaborated {
-        let modules = |m: &gcs_core::syntax::Module| m.given.as_ref().map(|g| (g.digest, g.len));
-        if let Some(e) = &self.last {
-            let old = &e.program;
-            if old.text() == p.text() && old.modules.len() == p.modules.len()
-                && old.modules.iter().zip(&p.modules).all(|(a, b)| {
-                    a.name == b.name && a.text == b.text && modules(a) == modules(b)
-                }) {
-                progress::made(progress::Made::ElaborationReused, String::new);
-                return e.clone();
-            }
-        }
-        if let Some(cache) = std::rc::Rc::get_mut(&mut self.geometry) {
-            cache.store.get_or_insert_with(|| std::rc::Rc::new(object::Components::default()));
-        }
-        let e = gcs_core::program::elaborate_with(p, Some(self.geometry.clone()));
-        if e.ok() { self.last = Some(e.clone()); }
-        e
-    }
-}
-
-/// Always resolve all imports again, including transitive and exchange files.
-fn read_model(s: &Source, opts: &Opts, compiler: Option<&mut Compiler>)
+/// Each invocation links its own input graph. Only the definitions are independent
+/// of their caller. A model or solution must also match the entire linked graph.
+fn read_model(s: &Source, opts: &Opts)
     -> (Program, Vec<SynErr>, Elaborated, Option<object::Solution>) {
-    let (mut prog, errs) = parse(&s.text);
-    let linked = gcs_core::modules::link(&mut prog, &mut |name| beside(name, &s.name));
-    let mut solution = None;
-    let mut e = match compiler {
-        Some(c) if errs.is_empty() && linked.is_empty() => {
-            let path = opts.compiled.as_ref().map(std::path::PathBuf::from)
-                .or_else(|| opts.cache.as_ref().map(|dir| dir.file("svo", object::key(&prog))));
-            let hit = path.and_then(|p| std::fs::read(p).ok())
-                .and_then(|bytes| object::instantiate(&prog, &bytes));
-            if let Some((mut e, mut solved)) = hit {
-                progress::made(progress::Made::ElaborationReused, String::new);
-                if opts.say == watch::Say::Everything { cad::progress::stage("loaded compiled model"); }
-                e.sketch.caches.incremental = Some(c.geometry.clone());
-                if let Some((sk, _)) = &mut solved { sk.caches.incremental = Some(c.geometry.clone()); }
-                solution = solved;
-                e
-            } else { c.elaborate(&prog) }
-        },
-        _ => elaborate(&prog),
+    let (mut prog, errs) = match &opts.artifact {
+        Some((p, _)) if p.text() == s.text => (p.clone(), Vec::new()),
+        _ => parse(&s.text),
+    };
+    let inputs = &opts.inputs;
+    // Preserve the rule that a document cannot import itself when opened
+    // through its compiled or solved sibling.
+    let source = match &opts.artifact {
+        Some(_) => std::path::Path::new(&s.name).with_extension("sv").to_string_lossy().into_owned(),
+        None => s.name.clone(),
+    };
+    let mut resolve = |name: &str| inputs.resolve(name).or_else(|| beside(name, &source));
+    let linked = if inputs.active() {
+        gcs_core::modules::link_with(&mut prog, &mut resolve, inputs.as_ref())
+    } else {
+        gcs_core::modules::link(&mut prog, &mut resolve)
+    };
+    let hit = if !errs.is_empty() || !linked.is_empty() {
+        None
+    } else if let Some((_, data)) = &opts.artifact {
+        object::restore(&prog, data)
+    } else if let Some(path) = &opts.compiled {
+        std::fs::read(path).ok().and_then(|bytes| object::restore(&prog, &bytes))
+    } else {
+        inputs.directory.as_ref().and_then(|dir| dir.model(&prog))
+    };
+    let mut geometry = gcs_core::solid::Incremental::default();
+    geometry.store = Some(inputs.clone());
+    let geometry = std::rc::Rc::new(geometry);
+    let (mut e, solution) = match hit {
+        Some((mut e, mut answer, parts)) => {
+            progress::made(progress::Made::ElaborationReused, String::new);
+            if inputs.verbose { cad::progress::stage("loaded compiled model"); }
+            inputs.parts.borrow_mut().extend(parts);
+            e.sketch.caches.incremental = Some(geometry.clone());
+            if let Some((sk, _)) = &mut answer { sk.caches.incremental = Some(geometry); }
+            (e, answer)
+        }
+        None => {
+            // Rebinding a solved snapshot discards its pose, but the same exact
+            // parts remain available under their own, independent recipe keys.
+            if let Some((_, data)) = &opts.artifact {
+                if let Some(parts) = object::parts(data) { inputs.parts.borrow_mut().extend(parts); }
+            }
+            (gcs_core::program::elaborate_with(&prog, inputs.active().then_some(geometry)), None)
+        }
     };
     // a module's diagnostics are the document's to hear, before the elaboration's
     let mut diags = linked;
@@ -838,9 +878,9 @@ fn headline(s: &Source, outcome: &str) {
     }
 }
 
-fn check_model(s: &Source, opts: &Opts, places: &mut Places, compiler: Option<&mut Compiler>) -> (u8, Option<Json>) {
+fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json>) {
     let elaborating = || progress::Work::elaborate(&s.name);
-    let (prog, errs, mut e, solution) = progress::during(elaborating, || read_model(s, opts, compiler));
+    let (prog, errs, mut e, solution) = progress::during(elaborating, || read_model(s, opts));
     let compiled_diags = e.diags.len();
     if opts.lint {
         e.diags.extend(gcs_core::program::drift(&prog));
@@ -876,7 +916,27 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places, compiler: Option<&m
         }));
     }
 
-    let write_cache = solution.is_none() && opts.cache.is_some();
+    let write_cache = solution.is_none() && opts.inputs.directory.is_some();
+    if opts.compile.is_some() || write_cache {
+        let lint = e.diags.split_off(compiled_diags);
+        let bytes = object::compile(&e, None);
+        e.diags.extend(lint);
+        if let Some(path) = &opts.compile {
+            let written = bytes.as_deref().ok_or_else(|| "model cannot be archived".to_string())
+                .and_then(|b| cad::output::write(path, b));
+            if let Err(why) = written {
+                eprintln!("solventc: {path}: {why}");
+                return (1, None);
+            }
+        }
+        if let (Some(dir), Some(bytes)) = (&opts.inputs.directory, bytes) {
+            dir.write("model", object::key(&prog), &bytes);
+        }
+    }
+    if opts.command == Command::Compile {
+        if !opts.json { headline(s, "compiled"); }
+        return (0, opts.json.then(|| doc_json(s, &errs, None, None, &e, &[], Json::Null, Json::Null, &opts.wanted)));
+    }
     let (mut sk, r) = match solution {
         Some(answer) => {
             if opts.say == watch::Say::Everything { cad::progress::stage("reused settled solution"); }
@@ -889,20 +949,25 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places, compiler: Option<&m
             (sk, r)
         }
     };
-    if opts.compile.is_some() || write_cache {
+    if r.settled() && (write_cache || opts.solve_to.is_some()) {
+        if opts.solve_to.is_some() {
+            for i in gcs_core::overview::objects(&sk) {
+                gcs_core::brep::export::prebuild(&sk, i);
+            }
+        }
         let lint = e.diags.split_off(compiled_diags);
-        let bytes = object::compile(&e, Some((&sk, &r)));
+        let bytes = object::archive(&e, Some((&sk, &r)), &opts.inputs.parts.borrow());
         e.diags.extend(lint);
-        if let Some(path) = &opts.compile {
-            let written = bytes.as_deref().ok_or_else(|| "model cannot be archived".to_string())
+        if let Some(path) = &opts.solve_to {
+            let result = bytes.as_deref().ok_or_else(|| "solution cannot be archived".to_owned())
                 .and_then(|b| cad::output::write(path, b));
-            if let Err(why) = written {
+            if let Err(why) = result {
                 eprintln!("solventc: {path}: {why}");
                 return (1, None);
             }
         }
-        if let (Some(dir), Some(bytes)) = (&opts.cache, bytes) {
-            dir.write("svo", object::key(&prog), &bytes);
+        if let (Some(dir), Some(bytes)) = (&opts.inputs.directory, bytes) {
+            dir.write("solution", object::key(&prog), &bytes);
         }
     }
     // a solve that stopped on its iteration limit is no answer, whatever its residual (#449)
@@ -1085,7 +1150,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places, compiler: Option<&m
         }
     }
     // the cut list (#940), read where the solve landed
-    let mut code = if solved || opts.allow_unsolved { 0 } else { 2 };
+    let mut code = if solved || (opts.allow_unsolved && opts.solve_to.is_none()) { 0 } else { 2 };
     let cut = opts.parts.then(|| gcs_core::stock::cut_list(&sk));
     match &cut {
         Some(Ok(parts)) if !opts.json => {

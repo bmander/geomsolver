@@ -750,3 +750,5 @@ impl Fixity {
         }
     }
 }
+
+crate::choice!(Fixity { Prefix, Infix, Call });

@@ -9,6 +9,7 @@ mod lexer;
 mod measured;
 mod names;
 mod notation;
+mod object;
 mod parser;
 mod print;
 mod scenario;

@@ -28,7 +28,9 @@ pub unsafe extern "C" fn gcs_program_elaborate(ptr: *const u8, len: usize) -> *m
         // (`gcs_module_set`) and then the library compiled in — the CLI's own order, beside the
         // document first
         let (mut prog, errs) = syntax::parse(src);
-        let mut linked = gcs_core::modules::link(&mut prog, &mut resolve_module);
+        let mut linked = COMPONENTS.with(|store| {
+            gcs_core::modules::link_with(&mut prog, &mut resolve_module, store.as_ref())
+        });
         let mut e = program::elaborate_with(&prog, Some(incremental()));
         // the parser's complaints come first, in the order they were found: they are about the
         // text, and everything after them is about a text that was already wrong
@@ -444,11 +446,14 @@ pub unsafe extern "C" fn gcs_program_restore(ptr: *const u8, len: usize, bytes: 
     guard(std::ptr::null_mut(), move || {
         if !result.is_null() { *result = std::ptr::null_mut(); }
         if bytes.is_null() || size == 0 { return std::ptr::null_mut() }
-        let (mut p, errors) = syntax::parse(as_str(ptr, len));
-        if !errors.is_empty() || !gcs_core::modules::link(&mut p, &mut resolve_module).is_empty() {
-            return std::ptr::null_mut()
-        }
         let data = std::slice::from_raw_parts(bytes, size);
+        let Some(mut p) = gcs_core::object::module(data)
+            .and_then(|defs| gcs_core::object::relocate(defs, 0, 0)) else {
+            return std::ptr::null_mut()
+        };
+        if p.text() != as_str(ptr, len) || !COMPONENTS.with(|store| {
+            gcs_core::modules::link_with(&mut p, &mut resolve_module, store.as_ref())
+        }).is_empty() { return std::ptr::null_mut() }
         let Some((mut e, solved)) = gcs_core::object::instantiate(&p, data) else {
             return std::ptr::null_mut()
         };

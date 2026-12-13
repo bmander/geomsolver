@@ -999,3 +999,30 @@ fn gated(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<supe
     cache.push(built.clone());
     Ok(built)
 }
+
+// Portable, already validated lowerings. The stroke label is a closed vocabulary.
+// Leave any extension to the normal builder until its names have a representation.
+impl crate::archive::Wire for (Stroke, &'static str) {
+    fn put(&self, out: &mut Vec<u8>) -> Option<()> {
+        self.0.put(out)?;
+        out.push(match self.1 { "a" => 0, "b" => 1, "round" => 2, "flat" => 3, _ => return None });
+        Some(())
+    }
+
+    fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
+        Some((r.read()?, *["a", "b", "round", "flat"].get(r.read::<u8>()? as usize)?))
+    }
+}
+
+crate::choice!(Piece { Run(a), Ring(a), Corner(a), Rolled(a), Along { run, beyond } });
+crate::choice!(Stroke { Line { from, to }, Arc { centre, radius, x, angles }, Conic { a, m, b, w } });
+crate::choice!(Surf { Plane { origin, normal }, Cylinder { origin, axis, radius },
+    Cone { origin, axis, radius, half }, Sphere { centre, radius }, Torus { origin, axis, big, tube } });
+crate::choice!(Across<Surf> { Flat { legs, split }, Round { radius } });
+crate::choice!(Seam { Circle(a, b, r), Line(a, b) });
+crate::record!(Run { origin, along, edge, span, strokes, within, kept, flush });
+crate::record!(Kept { face, inside });
+crate::record!(Corner { vertex, centre, r, faces });
+crate::record!(Ring { section, axis_origin, axis, angle, beyond });
+crate::record!(Beyond { face, toward, chain, wall, sides, seam, section, ends, run, seamed });
+crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands });

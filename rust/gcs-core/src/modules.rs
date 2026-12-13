@@ -160,7 +160,15 @@ pub const FOOT_STMTS: u32 = u32::MAX;
 /// `resolve` answers what the host found (`Found`), or a bare text a host found by no name.
 pub fn link<F: Into<Found>>(prog: &mut Program, resolve: &mut dyn FnMut(&str) -> Option<F>)
     -> Vec<Diag> {
-    link_from(prog, &mut |name| resolve(name).map(Into::into), None)
+    link_from(prog, &mut |name| resolve(name).map(Into::into), None, None)
+}
+
+/// Link using the host's independently compiled modules. Resolve each import anew
+/// even on a hit. A definition depends only on the text, a bound model on the
+/// complete ordered graph of modules and exchange files.
+pub fn link_with(prog: &mut Program, resolve: &mut dyn FnMut(&str) -> Option<Found>,
+    store: &dyn crate::solid::Store) -> Vec<Diag> {
+    link_from(prog, resolve, None, Some(store))
 }
 
 /// `link`, handing on what `like` read of each given module rather than asking for its file.
@@ -168,6 +176,7 @@ fn link_from(
     prog: &mut Program,
     resolve: &mut dyn FnMut(&str) -> Option<Found>,
     like: Option<&Program>,
+    store: Option<&dyn crate::solid::Store>,
 ) -> Vec<Diag> {
     let mut diags = Vec::new();
     // (name, the `use` that asked, the document's `use` this descends from)
@@ -212,7 +221,20 @@ fn link_from(
         // a module's statements are numbered in a range of their own, so they keep their ids
         // when the document grows: a statement appended to the document, then relinked, must not
         // renumber the library's, or every map entry naming one points at the wrong statement
-        let (mp, errs) = parse_from(&text, base, prog.next_stmt().max(MODULE_STMTS));
+        let first = prog.next_stmt().max(MODULE_STMTS);
+        let compiled = store.and_then(|s| {
+            let id = digest(&text);
+            let bytes = s.load("module", id).or_else(|| {
+                let bytes = crate::object::definitions(&text)?;
+                s.save("module", id, bytes.clone());
+                Some(bytes)
+            })?;
+            crate::object::relocate(&bytes, base, first).filter(|p| p.text() == text)
+        });
+        let (mp, errs) = match compiled {
+            Some(mp) => (mp, Vec::new()),
+            None => parse_from(&text, base, first),
+        };
         prog.set_next_stmt(mp.next_stmt());
         for e in errs {
             diags.push(Diag::new(Code::E100, e.span, None, e.message));
@@ -314,7 +336,7 @@ pub fn relink(prog: &mut Program, like: &Program) -> Vec<Diag> {
     let mut resolve = |name: &str| {
         like.module_text(name).or_else(|| crate::library::resolve(name)).map(Found::from)
     };
-    link_from(prog, &mut resolve, Some(like))
+    link_from(prog, &mut resolve, Some(like), None)
 }
 
 /// A given module, linked: an empty text of its own (one byte of the virtual text), no
@@ -340,24 +362,7 @@ pub fn digest(text: &str) -> u64 {
     digest_bytes(text.as_bytes())
 }
 
-pub(crate) fn digest_bytes(b: &[u8]) -> u64 {
-    const K: u64 = 0x9e37_79b9_7f4a_7c15;
-    const M: u64 = 0xff51_afd7_ed55_8ccd;
-    let mut h: u64 = 0x243f_6a88_85a3_08d3 ^ (b.len() as u64).wrapping_mul(K);
-    let mut words = b.chunks_exact(8);
-    for w in &mut words {
-        let mut x = [0u8; 8];
-        x.copy_from_slice(w);
-        h = (h ^ u64::from_le_bytes(x)).wrapping_mul(K);
-        h ^= h >> 29;
-    }
-    let mut x = [0u8; 8];
-    x[..words.remainder().len()].copy_from_slice(words.remainder());
-    h = (h ^ u64::from_le_bytes(x)).wrapping_mul(K);
-    h ^= h >> 32;
-    h = h.wrapping_mul(M);
-    h ^ (h >> 33)
-}
+pub(crate) use crate::archive::digest_bytes;
 
 /// **What a given module's file gives** (#993 stage 2): the text's digest and length, and the one
 /// solid the kernel read from it — or why there is none the language reads, in the kernel's words

@@ -55,3 +55,4 @@ impl Annotations {
 
 // Object file schema.
 crate::record!(GeometryRoles { construction, centerline, witness });
+crate::record!(Annotations { private, roles });

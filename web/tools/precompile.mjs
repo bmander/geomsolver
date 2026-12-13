@@ -27,15 +27,15 @@ async function compile(path) {
   provideProject(path, files);
   const text = files[path];
   const bytes = Document.compile(text, draft => {
-    if (draft.length) parentPort.postMessage({ draft });
+    if (draft.length) parentPort.postMessage({ model: save(draft, '.svo') });
   });
   if (!bytes.length) return; // includes intentionally invalid examples
   const restored = Document.restore(text, bytes);
   if (!restored) throw new Error('the compiler rejected its own object');
   const { doc, result } = restored;
   try {
-    parentPort.postMessage({ model: save(bytes, '.svo'), solved: !!result });
     if (!result) return;
+    parentPort.postMessage({ solution: save(bytes, '.svs') });
     supplyObjects(doc.sketch);
     for (const job of objectJobs(doc.sketch)) {
       let builder;
@@ -61,27 +61,25 @@ if (!isMainThread) {
   const core = hash(wasm).slice(0, 16);
   const module = await WebAssembly.compile(wasm);
   const models = Object.create(null), surfaces = Object.create(null);
-  let solved = 0;
+  const solutions = Object.create(null);
   const timeout = Number(process.env.SOLVENT_EXAMPLE_SECONDS || 180) * 1000;
   const queue = paths.slice();
   async function next() {
     while (queue.length) {
       const path = queue.shift();
       const w = new Worker(new URL(import.meta.url), { workerData: { path, module } });
-      let draft;
       const timer = setTimeout(() => {
         console.warn(path, 'time budget reached, leaving remaining work to the page');
         void w.terminate();
       }, timeout);
       w.on('message', m => {
-        if (m.draft) draft = m.draft;
-        if (m.model) { models[path] = m.model; if (m.solved) solved++; }
+        if (m.model) models[path] = m.model;
+        if (m.solution) solutions[path] = m.solution;
         if (m.surface) surfaces[m.key] = m.surface;
       });
       w.on('error', e => console.warn(path, e.message));
       await new Promise(resolve => w.once('exit', resolve));
       clearTimeout(timer);
-      if (!models[path] && draft) models[path] = save(draft, '.svo');
       if (!models[path]) console.warn(path, 'will open from source');
     }
   }
@@ -89,6 +87,6 @@ if (!isMainThread) {
   const count = Object.keys(models).length;
   if (!count) throw new Error('no example compiled');
   const sorted = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]]));
-  writeFileSync(join(dir, 'compiled.json'), JSON.stringify({ core, models: sorted(models), surfaces: sorted(surfaces) }));
-  console.log(`Compiled ${count}/${paths.length} models, ${solved} settled, ${Object.keys(surfaces).length} surfaces`);
+  writeFileSync(join(dir, 'compiled.json'), JSON.stringify({ core, models: sorted(models), solutions: sorted(solutions), surfaces: sorted(surfaces) }));
+  console.log(`Compiled ${count}/${paths.length} models, ${Object.keys(solutions).length} settled, ${Object.keys(surfaces).length} surfaces`);
 }

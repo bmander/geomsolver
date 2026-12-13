@@ -6,8 +6,6 @@ pub use gcs_core::solid::export::Stage;
 /// carries the time since the first, so a whole export reads as one timeline.
 static START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
-pub fn restart() { *START.lock().unwrap() = None; }
-
 fn started() -> std::time::Instant {
     *START.lock().unwrap().get_or_insert_with(std::time::Instant::now)
 }

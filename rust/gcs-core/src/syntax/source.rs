@@ -427,6 +427,3 @@ pub struct SynErr {
     pub span: Span,
     pub message: String,
 }
-
-// Object file schema.
-crate::record!(StmtId { 0 });

@@ -155,47 +155,67 @@ its instance's frame. A mirrored instance is a part of its own. `--solid NAME` a
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
 
-On Linux and macOS, repeat the same assembly export after an edit to reuse unchanged work.
-For example, run `solventc bot.sv --progress --step-assembly bot.step` twice in the same
-directory. The second run reports how many solids it reused and rebuilt on stderr. Each run
-checks the source, imports and `--set` values. An unchanged model reuses its elaboration.
-After an edit, the compiler expands the model again and can reuse unchanged face sets,
-rounds and exact static solids. It writes a new STEP file with the current names and placements.
+### Compiled and solved modules
 
-The compiler keeps these results in a private local process that exits after two minutes
-without a request. Add `--clean` to build from scratch and leave the session untouched.
-On Windows or when a local socket is unavailable, use a cache directory to share
-work between runs.
-
-### Precompiled models and components
+Each `solventc` invocation exits when its work is done. The files it reads and writes
+are the only state shared between builds. For example, compile a part, solve its
+drawing, then export that solution in a third process.
 
 ```sh
-build/solventc bot.sv --compile bot.svo
-build/solventc bot.sv --compiled bot.svo --progress --step-assembly bot.step
-build/solventc bot.sv --cache-dir .solvent-cache --progress --step-assembly bot.step
+build/solventc compile pad.sv -o pad.svo
+build/solventc solve pad.svo -o pad.svs
+build/solventc build pad.svs --progress --step-assembly pad.step
 ```
 
-Keep editing the `.sv`. The first command writes a portable object with the original
-editable sketch and, if the default solver settles, a separate solved copy. The second
-tries that object. It still reads the source, applies any `--set` values and checks
-all imports. A mismatch, missing file or failed checksum causes a fresh compilation.
-The CLI still runs diagnostics, checks claims and prepares each requested export.
+- **Compile** writes the module definitions, the original text, the dependencies'
+  identity and the editable elaboration. It stops before the document solve.
+  A component definition alone is a template. To solve an instance, supply its inputs
+  in the model or its preview.
+- **Solve** starts with the compiled sketch. Only a settled solution produces a
+  `.svs` file. It carries the compiled section, solved sketch, branch choices, solver
+  report and any static exact parts the kernel can store. An unsupported part takes
+  its ordinary export path. The solved file can be used without its sibling `.svo`.
+- **Build** takes a source, compiled or solved model and accepts the usual checks
+  and exports. When using an object as the input, the embedded source is the
+  snapshot being built. Keep the imports available beside it or supply them with
+  `--module`. A change to an import or a `--set` value invalidates the bound result.
 
-Repeat the third command to share work across edits and compiler processes. The
-directory holds objects by content, including component constraint matching,
-isolated solutions for eligible mated parts and exact static STEP assembly parts
-that the kernel can store. The parent still solves coupled constraints. Each option
-takes a single model and uses the default kernel plan. Use only objects and cache
-directories you trust. Delete the cache directory to reclaim space. `--clean`
-bypasses the cache and still honors an explicit `--compile` output.
+For an assembly that says `use pads (Pad)`, supply the compiled library explicitly.
+The same definitions can then be instantiated at different parameter values.
 
-The Pages build runs `npm run precompile` in `web/` after building the app. For a
-local trial, run `npm run build` there with the current WASM module, then
-`npm run precompile -- swept_torus.sv`. Omit the paths for all example models.
-The generated index in `dist/examples/compiled.json` points to content-addressed
-objects and display surfaces. The page requests the selected example's assets
-on demand. Edits use the ordinary editor and solver. Each example gets 180 seconds
-by default (`SOLVENT_EXAMPLE_SECONDS`), with unavailable stages built on the page.
+```sh
+build/solventc compile pads.sv -o pads.svo
+build/solventc build bot.sv --module pads=pads.svo --step-assembly bot.step
+build/solventc build bot.sv --cache-dir .solvent-cache --progress --step-assembly bot.step
+```
+
+Each `--module NAME=PATH` takes precedence over the source for that import.
+A solved library can also supply exact parts built by its preview. Only matching
+recipes are reused. Imports of that module are linked afresh. To keep the main source authoritative,
+`solventc bot.sv --compiled bot.svs` tries the trusted file and falls back to the
+source if it is missing, damaged or stale. The legacy check command can write an
+editable object with `--compile bot.svo` and continue on to the solve.
+
+**Automatic reuse** is enabled for `build` and `--step-assembly` with the default kernel
+plan. It uses the `solventc` directory under `XDG_CACHE_HOME` (or `LOCALAPPDATA` on
+Windows), falling back to `~/.cache/solventc`. Choose a directory with `--cache-dir`
+or bypass automatic reads and writes with `--clean`. An unavailable cache leaves
+the normal source build available. Use only trusted object files and cache
+directories. Delete the cache to reclaim space.
+
+Repeat an export with `--progress` to see which parts were reused. An edit still
+expands the assembly, reusing compiled module declarations, local constraint
+matching, eligible isolated poses, fillet and chamfer geometry and exact static
+parts by content. The parent
+solves coupled constraints. The export always uses the current names and placements.
+
+**Web examples** are precompiled during the Pages build. With the current WASM
+module, run `npm run build` in `web/`, then `npm run precompile` for the library or
+`npm run precompile -- swept_torus.sv` for one example. The generated index in
+`dist/examples/compiled.json` lists compiled and solved models and display surfaces
+by content. The page loads only what the selected example needs. If the solution
+is missing, the page can solve the compiled sketch. Each example gets 180 seconds
+by default (`SOLVENT_EXAMPLE_SECONDS`). Missing stages run in the browser.
 
 ### Multiple outputs
 

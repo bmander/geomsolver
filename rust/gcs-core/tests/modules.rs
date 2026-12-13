@@ -488,3 +488,25 @@ in std.front {
     assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
     assert!((sk.point_xy(e.map.ent_named("b").unwrap().i()).0 - 5.0).abs() < 1e-9);
 }
+
+#[test]
+fn compiled_definitions_relocate_like_a_fresh_parse() {
+    use gcs_core::{archive::Wire, object, syntax::parse_from};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+    for name in fixtures::example_names() {
+        let text = std::fs::read_to_string(root.join(&name)).unwrap();
+        let Some(bytes) = object::definitions(&text) else {
+            assert!(!parse(&text).1.is_empty(), "failed to compile {name}");
+            continue;
+        };
+        for (base, first) in [(0, 0), (231, gcs_core::modules::MODULE_STMTS + 46)] {
+            let p = object::relocate(&bytes, base, first).unwrap();
+            let (reference, errors) = parse_from(&text, base, first);
+            assert!(errors.is_empty(), "{name}");
+            let (mut actual, mut expected) = (Vec::new(), Vec::new());
+            p.put(&mut actual).unwrap();
+            reference.put(&mut expected).unwrap();
+            assert!(actual == expected, "incorrect relocation of {name} at {base}");
+        }
+    }
+}

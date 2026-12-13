@@ -401,6 +401,14 @@ fn part(sk: &Sketch, i: usize, tolerance: Option<Tolerance>, say: &Say)
     exact(sk, i, None, tolerance, say)
 }
 
+/// Materialize a portable static definition when saving a solved module. A body
+/// outside the static kernel's domain stays a live build for the requesting export.
+pub fn prebuild(sk: &Sketch, i: usize) {
+    if !mirrored_within(sk, i) && !cad::contains_sweep(sk, i) {
+        let _ = part(sk, i, None, &Say { stage: &|_| {}, mark: &|_| {} });
+    }
+}
+
 /// **The objects `objects` of the sketch as an assembly** (`step::Assembly`), `name` its root
 /// product's: a part of each object, a sub-assembly of each step of their names as a reader writes
 /// them (`wheel.hub` is `hub` in `wheel`, placed where the root's axes are; `p[0].body` a ring's

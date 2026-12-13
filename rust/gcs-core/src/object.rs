@@ -10,7 +10,8 @@ use crate::style::{Presented, Sheet};
 use crate::syntax::Program;
 
 pub const COMPILER: &str = env!("SOLVENT_OBJECT_ID");
-const MAGIC: &[u8] = b"SVO\x01";
+const COMPILED: &[u8] = b"SVO\x02";
+const SOLVED: &[u8] = b"SVS\x02";
 
 /// Stable over native and wasm builds, independent of timestamps, paths and word size.
 pub fn key(p: &Program) -> u64 {
@@ -27,52 +28,118 @@ pub fn key(p: &Program) -> u64 {
 
 /// Integrity check for trusted build products. Check the whole payload before decoding
 /// any lengths or using any entity indices. This is not a signature for third-party code.
-pub fn pack(id: u64, mut payload: Vec<u8>) -> Vec<u8> {
-    let mut out = MAGIC.to_vec();
+pub fn pack(id: u64, payload: Vec<u8>, solved: bool) -> Vec<u8> {
+    let mut out = if solved { SOLVED } else { COMPILED }.to_vec();
     out.extend_from_slice(COMPILER.as_bytes());
     out.extend(id.to_le_bytes());
     out.extend(crate::modules::digest_bytes(&payload).to_le_bytes());
-    out.append(&mut payload);
+    out.extend(payload);
     out
 }
 
-pub fn unpack(id: u64, bytes: &[u8]) -> Option<&[u8]> {
-    let data = bytes.strip_prefix(MAGIC)?.strip_prefix(COMPILER.as_bytes())?
-        .strip_prefix(&id.to_le_bytes())?;
+fn open(bytes: &[u8]) -> Option<(bool, u64, &[u8])> {
+    let solved = bytes.starts_with(SOLVED);
+    let data = bytes.strip_prefix(if solved { SOLVED } else { COMPILED })?
+        .strip_prefix(COMPILER.as_bytes())?;
+    let (key, data) = data.split_at_checked(8)?;
     let (sum, payload) = data.split_at_checked(8)?;
-    (sum == crate::modules::digest_bytes(payload).to_le_bytes()).then_some(payload)
+    if sum != crate::modules::digest_bytes(payload).to_le_bytes() { return None }
+    Some((solved, u64::from_le_bytes(key.try_into().ok()?), payload))
+}
+
+pub fn unpack(id: u64, bytes: &[u8], solved: bool) -> Option<&[u8]> {
+    let (kind, key, data) = open(bytes)?;
+    (kind == solved && key == id).then_some(data)
 }
 
 pub type Solution = (Sketch, SolveResult);
+pub type Parts = std::collections::BTreeMap<(String, u64), Vec<u8>>;
+
+/// A module's declarations before linking. No imports, caller-specific names,
+/// parameter bindings or preview geometry are installed into another program here.
+pub fn definitions(text: &str) -> Option<Vec<u8>> {
+    let (p, errors) = crate::syntax::parse(text);
+    if !errors.is_empty() { return None }
+    let mut out = Vec::new();
+    p.put(&mut out)?;
+    Some(out)
+}
+
+/// Install the definitions in the caller's source and statement number spaces.
+pub fn relocate(bytes: &[u8], base: usize, first: u32) -> Option<Program> {
+    let mut r = Reader::new(bytes);
+    r.source_base = base.try_into().ok()?;
+    r.first_stmt = first;
+    let mut p: Program = r.read()?;
+    p.set_next_stmt(p.next_stmt().checked_add(first)?);
+    r.done().then_some(p)
+}
+
+fn section<'a>(r: &mut Reader<'a>) -> Option<&'a [u8]> {
+    let n = r.read::<u32>()?;
+    r.take(n as usize)
+}
+
+/// Both files carry the relocatable definition section. A standalone solve can
+/// start here even when the original source file is no longer beside the object.
+pub fn module(bytes: &[u8]) -> Option<&[u8]> {
+    let (_, _, payload) = open(bytes)?;
+    section(&mut Reader::new(payload))
+}
+
+/// Only content-addressed exact parts can cross a change of enclosing model.
+/// Export will look them up by the actual solved recipe, independent of the name.
+pub fn parts(bytes: &[u8]) -> Option<Parts> {
+    let (solved, _, payload) = open(bytes)?;
+    let mut r = Reader::new(payload);
+    section(&mut r)?;
+    if solved { r.read() } else { Some(Parts::new()) }
+}
 
 pub fn compile(e: &Elaborated, solved: Option<(&Sketch, &SolveResult)>) -> Option<Vec<u8>> {
+    archive(e, solved, &Parts::new())
+}
+
+/// A solved file is self-contained, including its editable compiled section.
+/// Exact parts are optional and checked again by recipe identity at export.
+pub fn archive(e: &Elaborated, solved: Option<(&Sketch, &SolveResult)>, parts: &Parts) -> Option<Vec<u8>> {
     if e.taken || !e.ok() { return None }
     let mut out = Vec::new();
+    let defs = definitions(e.program.text())?;
+    u32::try_from(defs.len()).ok()?.put(&mut out)?;
+    out.extend(defs);
+    let solved = solved.filter(|(_, r)| r.settled());
+    if solved.is_some() { parts.put(&mut out)?; }
     e.put(&mut out)?;
     e.sketch.sheet().put(&mut out)?;
-    let solved = solved.filter(|(_, r)| r.settled());
-    solved.is_some().put(&mut out)?;
     if let Some((sk, result)) = solved {
         sk.put(&mut out)?;
         result.put(&mut out)?;
     }
-    Some(pack(key(&e.program), out))
+    Some(pack(key(&e.program), out, solved.is_some()))
 }
 
-/// Reattach fresh syntax and presentation. The latter lives in the sketch's type-erased
-/// annex in memory, but is a typed part of the language's object file.
 pub fn instantiate(p: &Program, bytes: &[u8]) -> Option<(Elaborated, Option<Solution>)> {
-    let mut r = Reader::new(unpack(key(p), bytes)?);
+    restore(p, bytes).map(|(e, result, _)| (e, result))
+}
+
+pub fn restore(p: &Program, bytes: &[u8]) -> Option<(Elaborated, Option<Solution>, Parts)> {
+    let (solved, id, payload) = open(bytes)?;
+    if key(p) != id { return None }
+    let mut r = Reader::new(payload);
+    section(&mut r)?;
+    let parts = if solved { r.read()? } else { Parts::new() };
     let mut e: Elaborated = r.read()?;
     if !e.ok() || e.taken { return None }
     e.program = p.clone();
     e.sketch.presentation.set(r.read::<Sheet>()?);
-    let mut solved: Option<Solution> = r.read()?;
-    if let Some((sk, result)) = &mut solved {
+    let answer = if solved {
+        let (mut sk, result): Solution = r.read()?;
         if !result.settled() || sk.params.len() != e.sketch.params.len() { return None }
         sk.presentation = e.sketch.presentation.clone();
-    }
-    r.done().then_some((e, solved))
+        Some((sk, result))
+    } else { None };
+    r.done().then_some((e, answer, parts))
 }
 
 /// A component product, independent of its enclosing document's source key. The
@@ -105,7 +172,7 @@ impl<'a> Slot<'a> {
     }
 }
 
-/// A bounded component store for a live editor or compiler session. The geometry
+/// A bounded component store for a live editor. The geometry
 /// cache itself belongs to the document, and is released when the editor drops it.
 #[derive(Debug, Default)]
 pub struct Components(std::cell::RefCell<std::collections::BTreeMap<u64, Vec<u8>>>);

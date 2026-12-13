@@ -6,6 +6,7 @@ import type { SurfaceStore } from './surface-store.js';
 interface Index {
   core: string;
   models: Record<string, string>;
+  solutions?: Record<string, string>;
   surfaces: Record<string, string>;
 }
 
@@ -44,6 +45,11 @@ export class Published {
   async model(path: string): Promise<Uint8Array | undefined> {
     this.prepare();
     const index = await this.index;
+    const solution = index?.solutions?.[path];
+    if (solution) {
+      const bytes = await this.asset(solution, '.svs');
+      if (bytes) return bytes;
+    }
     const digest = index?.models[path];
     if (digest) return this.asset(digest, '.svo');
   }

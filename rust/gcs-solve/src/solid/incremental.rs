@@ -3,6 +3,7 @@
 //! face selections or units. Keep only successful constructions with their structural inputs.
 use super::{faces::BodyFaces, lowering::Piece, MemoKey};
 use crate::brep::{export::Exact, recipe};
+use crate::archive::{Reader, Wire};
 use crate::model::{RegionTerm, Sketch, SolidDef};
 use crate::progress::{made, Made};
 use std::cell::RefCell;
@@ -69,6 +70,22 @@ impl Incremental {
         Ok(faces)
     }
 
+    /// A persisted lowering must identify the stratum by value. Only admit
+    /// strata for which faces() proved a complete static recipe. The held Arc
+    /// ties this lookup to the precise body read during recognition.
+    fn region_key(&self, terms: &Vec<RegionTerm>, key: &MemoKey) -> Option<u64> {
+        let [body] = key.strata.as_slice() else { return None };
+        let faces = self.faces.borrow();
+        let (recipe, origin, input, _) = faces.values().find(|(_, _, _, f)| Arc::ptr_eq(f, body))?;
+        let mut bytes = Vec::new();
+        recipe.put(&mut bytes)?;
+        origin.put(&mut bytes)?;
+        input.reads.put(&mut bytes)?;
+        terms.put(&mut bytes)?;
+        key.reads.put(&mut bytes)?;
+        Some(crate::archive::digest_bytes(&bytes))
+    }
+
     /// A lowering reads its terms (including the paths of the faces and the weights of
     /// measurements), their solved numbers and the stratum, the last by identity.
     pub(super) fn round(&self, sk: &Sketch, i: usize, key: MemoKey,
@@ -79,7 +96,25 @@ impl Incremental {
             made(Made::RoundReused, || sk.solid_name(i));
             return Ok(pieces.clone());
         }
-        let pieces = build()?;
+        let entry = self.store.as_ref().filter(|s| s.exact_parts())
+            .and_then(|store| Some((store, self.region_key(terms, &key)?)));
+        let hit = entry.and_then(|(store, id)| {
+            let bytes = store.load("round", id)?;
+            let mut reader = Reader::new(&bytes);
+            let pieces = reader.read::<Vec<Piece>>()?;
+            reader.done().then(|| Rc::new(pieces))
+        });
+        let pieces = if let Some(pieces) = hit {
+            made(Made::RoundReused, || sk.solid_name(i));
+            pieces
+        } else {
+            let pieces = build()?;
+            if let Some((store, id)) = entry {
+                let mut bytes = Vec::new();
+                if pieces.put(&mut bytes).is_some() { store.save("round", id, bytes); }
+            }
+            pieces
+        };
         self.rounds.borrow_mut().insert(i, (terms.clone(), key, pieces.clone()));
         Ok(pieces)
     }

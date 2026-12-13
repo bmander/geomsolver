@@ -12,10 +12,13 @@ pub trait Wire: Sized {
 pub struct Reader<'a> {
     bytes: &'a [u8],
     depth: usize,
+    /// Relocate a standalone definition when linking it into a larger program.
+    pub source_base: u32,
+    pub first_stmt: u32,
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(bytes: &'a [u8]) -> Self { Self { bytes, depth: 0 } }
+    pub fn new(bytes: &'a [u8]) -> Self { Self { bytes, depth: 0, source_base: 0, first_stmt: 0 } }
     pub fn done(&self) -> bool { self.bytes.is_empty() }
     pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         let (a, b) = self.bytes.split_at_checked(n)?;
@@ -211,4 +214,24 @@ impl Wire for crate::model::Given {
 impl Wire for Arc<[String]> {
     fn put(&self, out: &mut Vec<u8>) -> Option<()> { self.to_vec().put(out) }
     fn get(r: &mut Reader<'_>) -> Option<Self> { Some(r.read::<Vec<String>>()?.into()) }
+}
+
+/// Content identity shared by model and geometry records, independent of the host.
+pub fn digest_bytes(b: &[u8]) -> u64 {
+    const K: u64 = 0x9e37_79b9_7f4a_7c15;
+    const M: u64 = 0xff51_afd7_ed55_8ccd;
+    let mut h: u64 = 0x243f_6a88_85a3_08d3 ^ (b.len() as u64).wrapping_mul(K);
+    let mut words = b.chunks_exact(8);
+    for w in &mut words {
+        let mut x = [0u8; 8];
+        x.copy_from_slice(w);
+        h = (h ^ u64::from_le_bytes(x)).wrapping_mul(K);
+        h ^= h >> 29;
+    }
+    let mut x = [0u8; 8];
+    x[..words.remainder().len()].copy_from_slice(words.remainder());
+    h = (h ^ u64::from_le_bytes(x)).wrapping_mul(K);
+    h ^= h >> 32;
+    h = h.wrapping_mul(M);
+    h ^ (h >> 33)
 }
