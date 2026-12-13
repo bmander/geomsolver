@@ -1935,7 +1935,16 @@ On each rectangle the coefficients of the cross product of the two
 partials must lie in an open half space. The only allowed zeros are
 on the collapsed rows at the two tips.
 
-Split each strip into two faces. Each rail and each section edge
+Carry each knot across consecutive strips through their shared
+section parameters. Between those transported knots the parameter
+changes are affine. Subdivide the quadratics to that common basis
+and join the strips at full-multiplicity knots. Limit a chart to
+twelve strips to bound the control net growth, retaining a seam
+earlier if the transported knots lose order. This preserves the
+polynomial pieces and their creases. The resulting faces describe
+charts of the boundary, and can span several generating features.
+
+Split each chart into two faces. Each rail and each section edge
 is made once, with opposite uses on its neighbours. Write the two
 parameter maps explicitly for a change of speed. The result must
 pass topology, curve consistency and positive volume checks. The

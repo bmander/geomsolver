@@ -343,7 +343,8 @@ fn tapered_thread_step_round_trip() {
     copy.check(1e-6).unwrap();
     assert_eq!(copy.shells().len(),1);
     assert_eq!(copy.faces().len(),b.faces().len());
-    assert!(copy.faces().len()<1000);
+    // Adaptive stations inside each chart are knot lines, not face seams.
+    assert!(copy.faces().len()<=50);
     assert!((volume(copy)-volume(&b)).abs()<1e-6);
     // Independent midpoint quadrature of the analytical orbit intervals.
     assert!((volume(copy)-4167.17).abs()<0.5);

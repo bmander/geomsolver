@@ -500,6 +500,77 @@ impl Map {
     }
 }
 
+// A station placed solely to refine a loft need not be a B-rep edge.
+// Transport each break through the shared perimeter maps. Between
+// consecutive transported breaks every change of parameter is affine,
+// so quadratic subdivision puts all strips in a common basis without
+// moving their geometry. Averaging corresponding parameters avoids
+// favouring a compressed interval at either end of the group.
+struct Chart {
+    knots: Vec<f64>,
+    rows: Vec<Vec<V>>,
+    maps: [Map; 2],
+    stations: Vec<f64>,
+}
+
+impl Strip {
+    fn at(&self, u: f64) -> [V; 3] {
+        let i = self.knots.partition_point(|&x| x <= u).clamp(1, self.knots.len() - 1) - 1;
+        let t = (u - self.knots[i]) / (self.knots[i + 1] - self.knots[i]);
+        [0, 1, 2].map(|k| quad([0, 1, 2].map(|j| self.rows[2 * i + j][k]), t))
+    }
+}
+
+fn join(strips: &[Strip]) -> Result<Chart, KernelError> {
+    let n = strips.len();
+    let mut tracks = Vec::new();
+    for (i, s) in strips.iter().enumerate() {
+        for &u in &s.knots {
+            let mut p = vec![u; n];
+            for j in (0..i).rev() {
+                let t = strips[j + 1].maps[0].at(p[j + 1], 0);
+                p[j] = strips[j].maps[1].at(t, 1);
+            }
+            for j in i + 1..n {
+                let t = strips[j - 1].maps[1].at(p[j - 1], 0);
+                p[j] = strips[j].maps[0].at(t, 1);
+            }
+            let key = p.iter().sum::<f64>() / n as f64;
+            tracks.push((key, p));
+        }
+    }
+    tracks.sort_by(|a, b| a.0.total_cmp(&b.0));
+    tracks.dedup_by(|a, b| a.1.iter().zip(&b.1).all(|(x, y)| (x - y).abs() < 1e-11));
+    if tracks.windows(2).any(|w| w[0].0 >= w[1].0 || w[0].1.iter().zip(&w[1].1).any(|(x, y)| y <= x)) {
+        return Err(fail("ill-conditioned parameter map between section strips"));
+    }
+    let maps = [0, 1].map(|k| {
+        let j = k * (n - 1);
+        Map(tracks.iter().map(|(t, p)| [*t, strips[j].maps[k].at(p[j], 0)]).collect())
+    });
+    let row = |a: &[f64], b: &[f64]| {
+        let mut v = Vec::with_capacity(2 * n + 1);
+        for (j, s) in strips.iter().enumerate() {
+            let q = s.at(0.5 * (a[j] + b[j]));
+            if j == 0 {
+                v.push(q[0])
+            }
+            v.extend([q[1], q[2]]);
+        }
+        v
+    };
+    let mut rows = vec![row(&tracks[0].1, &tracks[0].1)];
+    for w in tracks.windows(2) {
+        let m = row(&w[0].1, &w[1].1);
+        let end = row(&w[1].1, &w[1].1);
+        let start = rows.last().unwrap();
+        rows.push((0..end.len()).map(|i| pole(start[i], m[i], end[i])).collect());
+        rows.push(end);
+    }
+    let stations = (0..=n).map(|i| i as f64 / n as f64).collect();
+    Ok(Chart { knots: tracks.into_iter().map(|(t, _)| t).collect(), rows, maps, stations })
+}
+
 fn assemble(strips: &[Strip]) -> Result<Brep, KernelError> {
     // Split each closed profile at half perimeter. Both halves use
     // the same rail IDs. Each upper edge is the next lower edge, even
@@ -508,14 +579,30 @@ fn assemble(strips: &[Strip]) -> Result<Brep, KernelError> {
     let mut b = Editor::default();
     let mut previous: Option<Vec<crate::EdgeId>> = None;
     let mut vertices = [b.vertex(strips[0].rows[0][0]); 2];
-    for (i, s) in strips.iter().enumerate() {
-        let last = i + 1 == strips.len();
+    // Bound the extra poles from the common knot basis. Joining an
+    // entire long loft at once would use quadratic storage.
+    const MAX_STRIPS: usize = 12;
+    let mut rest = strips;
+    while !rest.is_empty() {
+        let mut n = rest.len().min(MAX_STRIPS);
+        // If transporting close knots across a group loses order,
+        // preserve a seam instead of collapsing that interval.
+        let s = loop {
+            match join(&rest[..n]) {
+                Ok(s) => break s,
+                Err(e) if n == 1 => return Err(e),
+                Err(_) => n /= 2,
+            }
+        };
+        rest = &rest[n..];
+        let last = rest.is_empty();
+        let hi = 2 * n;
         let mid = s.knots.partition_point(|&u| u < 0.5);
         let split = [0, mid, s.knots.len() - 1];
-        let end = if last { [b.vertex(s.rows[0][2]); 2] } else { [0, mid].map(|j| b.vertex(s.rows[2 * j][2])) };
+        let end = if last { [b.vertex(s.rows[0][hi]); 2] } else { [0, mid].map(|j| b.vertex(s.rows[2 * j][hi])) };
         let mut rails = Vec::new();
         for k in 0..2 {
-            let c = curve(&[0., 1.], s.rows[2 * split[k]].to_vec())?;
+            let c = curve(&s.stations, s.rows[2 * split[k]].to_vec())?;
             rails.push(b.edge(c, [0., 1.], [vertices[k], end[k]]));
         }
         let mut next = Vec::new();
@@ -531,7 +618,7 @@ fn assemble(strips: &[Strip]) -> Result<Brep, KernelError> {
                 EdgeCurve::Degenerate
             } else {
                 let t: Vec<_> = knots.iter().map(|&u| 2. * s.maps[1].at(u, 0) - k as f64).collect();
-                curve(&t, rows.iter().map(|row| row[2]).collect())?
+                curve(&t, rows.iter().map(|row| row[hi]).collect())?
             };
             let upper = b.edge(top, [0., 1.], [end[k], end[1 - k]]);
             next.push(upper);
@@ -543,14 +630,7 @@ fn assemble(strips: &[Strip]) -> Result<Brep, KernelError> {
                 Coedge { edge: rails[k], reversed: true, pcurve: line(0.) },
             ];
             let u: Vec<_> = knots.iter().map(|&u| 2. * u - k as f64).collect();
-            let net = Net::of(
-                2,
-                2,
-                quadratic(&u),
-                quadratic(&[0., 1.]),
-                rows.iter().map(|p| p.to_vec()).collect(),
-                None,
-            );
+            let net = Net::of(2, 2, quadratic(&u), quadratic(&s.stations), rows.to_vec(), None);
             b.face(Face {
                 surface: Surface::BSpline(Frame::about([0.; 3], [0., 0., 1.]), Arc::new(net)),
                 loops: vec![cycle],
