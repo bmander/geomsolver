@@ -1,0 +1,197 @@
+//! Contact geometry measured independently of the interval subdivision.
+use cad_kernel::{Frame,Rigid,Screw,Surface,Trajectory,V};
+use cad_kernel::sweeps::{ContactSheet,sweep_surface};
+use cad_kernel::util::space::{distance,dot,norm,scale,sub};
+use std::f64::consts::{TAU,PI};
+
+#[path = "../examples/support/worm.rs"]
+mod worm;
+
+fn plane(r: f64) -> Surface {
+    Surface::Plane(Frame::new([r,0.,0.],[1.,0.,0.],[0.,1.,0.]))
+}
+
+fn spin() -> Trajectory {
+    Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.})
+}
+
+fn drifting() -> Trajectory {
+    let observer = Trajectory::Twist(Screw {origin:[0.;3],axis:[1.,0.,0.],ratio:0.,advance:TAU});
+    Trajectory::Relative {source:Box::new(spin()),observer:Box::new(observer)}
+}
+
+fn check_derivatives(sheet: &ContactSheet,x: [f64;2]) {
+    let at = |x| sheet.at(x).unwrap().unwrap();
+    let q = at(x);
+    if let Some([lo,hi]) = sheet.area_range() {
+        assert!(lo <= q.area_ratio && q.area_ratio <= hi,"{lo} {:?} {hi}",q.area_ratio);
+    }
+    for i in 0..2 {
+        let h = 1e-5*(sheet.domain()[i][1]-sheet.domain()[i][0]);
+        let sample = |step| { let mut p = x; p[i] += step; at(p).point };
+        let d = scale(sub(sample(h),sample(-h)),0.5/h);
+        assert!(distance(d,q.derivatives[i]) < 2e-6*(1.+norm(d)),"{q:?}, difference {d:?}");
+        assert!(dot(q.normal,q.derivatives[i]).abs() < 1e-9*(1.+norm(d)));
+    }
+}
+
+#[test]
+fn a_turning_plane_gives_a_native_cylinder_and_detects_collapse() {
+    // S=(r,u,v). Contact is u=0 for every t, so no function t(u,v)
+    // could represent this surface.
+    let domain = [[-1.,1.],[-2.,2.]];
+    let roll = [0.,TAU];
+    for r in [0.,2.] {
+        let sweep = sweep_surface(&plane(r),&spin(),domain,roll,64).unwrap();
+        assert!(sweep.unresolved.is_empty());
+        assert_eq!(sweep.sheets.len(),1);
+        let sheet = &sweep.sheets[0];
+        assert_eq!(sheet.parameters(),[1,2]);
+        let q = sheet.at([1.,PI/2.]).unwrap().unwrap();
+        assert!(distance(q.point,[0.,r,1.]) < 1e-12);
+        assert!((q.area_ratio+r).abs() < 1e-12);
+        let [lo,hi] = sheet.area_range().unwrap();
+        assert!(lo <= q.area_ratio && q.area_ratio <= hi);
+        assert!((q.gap_acceleration+r).abs() < 1e-12);
+        assert_eq!(sheet.locally_buried(false),r > 0.);
+        assert!(!sheet.locally_buried(true));
+        if r == 0. { continue }
+        assert!(hi < 0.);
+        check_derivatives(sheet,[0.4,0.9]);
+        let patch = sheet.patch([[-1.,1.],[0.5,1.1]]).unwrap();
+        assert!(matches!(patch,Surface::Defined(..)));
+        let x = [0.3,0.8];
+        let p = patch.point(x);
+        let y = patch.inverse(p);
+        assert!((x[0]-y[0]).abs()+(x[1]-y[1]).abs() < 1e-10);
+        let m = Rigid::turn([4.,1.,2.],[0.,1.,0.],0.72);
+        let moved = patch.moved(&m);
+        assert!(distance(moved.point(x),m.point(p)) < 1e-12);
+        let Surface::Defined(_,d) = moved else { panic!() };
+        let box2 = d.enclose(d.domain());
+        assert!(box2.proved && box2.bounded());
+        for i in 0..=10 {
+            let (p,a,b) = d.d1([0.2*i as f64-1.,0.5+0.06*i as f64]);
+            for (v,range) in [(p,box2.at),(a,box2.d[0]),(b,box2.d[1])] {
+                assert!(range.into_iter().zip(v).all(|(l,x)| l.lo() <= x && x <= l.hi()));
+            }
+        }
+    }
+}
+
+fn roots(sheets: &[ContactSheet],uvt: V) -> usize {
+    let mut found = 0;
+    for sheet in sheets {
+        let key = sheet.parameters().map(|k| uvt[k]);
+        if let Some(p) = sheet.at(key).unwrap() {
+            if distance(uvt,p.uvt) < 1e-9 { found += 1 }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_translating_observer_gives_every_winding_of_the_contact_time() {
+    // g=-u-cos(t). For |u| < 1 two roots per revolution.
+    let face = plane(2.);
+    let path = drifting();
+    let uv = [[-0.1,0.1],[-1.,1.]];
+    let roll = [2.*TAU,0.];
+    let all = sweep_surface(&face,&path,uv,roll,512).unwrap();
+    assert!(all.unresolved.is_empty());
+    let forward = sweep_surface(&face,&path,uv,[0.,2.*TAU],512).unwrap();
+    assert_eq!(all.sheets,forward.sheets);
+    for u in [-0.08f64,0.03,0.09] {
+        let t = (-u).acos();
+        for z in [t,TAU-t,TAU+t,2.*TAU-t] {
+            assert_eq!(roots(&all.sheets,[u,0.29,z]),1);
+        }
+    }
+    let one = sweep_surface(&face,&path,uv,[1.3,1.9],32).unwrap();
+    let sheet = &one.sheets[0];
+    assert_eq!(sheet.parameters(),[0,1]);
+    check_derivatives(sheet,[0.06,0.25]);
+    assert!(sheet.at([0.2,0.]).unwrap().is_none());
+    assert!(sheet.patch(uv).is_ok());
+    // At the upper time bound the root leaves this rectangle.
+    let part = sweep_surface(&face,&path,uv,[1.1,PI/2.],32).unwrap();
+    let clipped = &part.sheets[0];
+    assert_eq!(clipped.parameters(),[0,1]);
+    assert!(clipped.at([-0.05,0.]).unwrap().is_some());
+    assert!(clipped.at([0.05,0.]).unwrap().is_none());
+    assert!(clipped.patch(uv).is_err());
+}
+
+#[test]
+fn a_limited_search_keeps_singular_boxes_and_rejects_invalid_inputs() {
+    let plane = Surface::Plane(Frame::about([0.;3],[0.,0.,1.]));
+    let uv = [[0.,1.];2];
+    let all = sweep_surface(&plane,&spin(),uv,[0.,1.],1).unwrap();
+    assert!(all.sheets.is_empty());
+    assert!(!all.unresolved.is_empty());
+    assert!(sweep_surface(&plane,&spin(),uv,[0.,1.],0).is_err());
+    assert!(sweep_surface(&plane,&spin(),uv,[0.,f64::NAN],32).is_err());
+    let slide = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:0.,advance:TAU});
+    let none = sweep_surface(&plane,&slide,uv,[0.,1.],4).unwrap();
+    assert!(none.sheets.is_empty() && none.unresolved.is_empty());
+}
+
+#[test]
+fn every_worm_face_covers_the_closed_form_contact_times() {
+    use cad_kernel::{Located,tolerance,swept::generating::Chart};
+    for w in [worm::Worm::default(),
+        worm::Worm {axial:[12.,21.],offset:23.,rise:1.25,ratio:0.075,taper:0.043,..Default::default()},
+        worm::Worm {axial:[12.,21.],offset:23.,rise:1.25,ratio:-0.042,taper:0.043,..Default::default()}] {
+        let tool = w.tool().unwrap();
+        let located = Located::new(&tool,tolerance(tool.size()));
+        let path = w.motion();
+        let roll = [0.,TAU];
+        let times = Chart::new(&path,roll).unwrap();
+        let mut samples = 0;
+        let mut partials = [0;3];
+        let mut patch = false;
+        for (i,face) in tool.faces().iter().enumerate() {
+            let [lo,hi] = located.parameter_box(i);
+            let domain = [0,1].map(|k| [lo[k],hi[k]]);
+            let sweep = sweep_surface(&face.surface,&path,domain,roll,4096).unwrap();
+            assert!(sweep.unresolved.is_empty(),"face {i}: {} unresolved",sweep.unresolved.len());
+            // Independent trigonometric solve at fixed source parameters.
+            // The charts may instead solve for a source coordinate.
+            for a in [0.13,0.37,0.74,0.91] { for b in [0.17,0.31,0.61,0.87] {
+                let uv = [0,1].map(|k| lo[k]+[a,b][k]*(hi[k]-lo[k]));
+                if !located.holds_parameters(i,uv) { continue }
+                let p = face.surface.point(uv);
+                let n = face.surface.normal(uv).unwrap();
+                for t in times.at_point_normal(p,n,roll,1e-10).unwrap() {
+                    let q = [uv[0],uv[1],t.root.time];
+                    assert_eq!(roots(&sweep.sheets,q),1,"face {i}, {q:?}");
+                    samples += 1;
+                }
+            } }
+            for sheet in &sweep.sheets {
+                let x = sheet.domain().map(|[a,b]| 0.5*(a+b));
+                let Some(q) = sheet.at(x).unwrap() else { continue };
+                let [u,v,t] = q.uvt;
+                if !located.holds_parameters(i,[u,v]) { continue }
+                let m = path.at(t).unwrap();
+                let p = face.surface.point([u,v]);
+                assert!(distance(m.point(p),q.point) < 1e-10);
+                assert!(dot(m.velocity(p),q.normal).abs() < 1e-10);
+                let pivot = 3-sheet.parameters().iter().sum::<usize>();
+                if partials[pivot] < 3 { check_derivatives(sheet,x); partials[pivot] += 1 }
+                if !patch && matches!(face.surface,Surface::Defined(..)) {
+                    let inner = sheet.domain().map(|[a,b]| [0.52*a+0.48*b,0.48*a+0.52*b]);
+                    if let Ok(s) = sheet.patch(inner) {
+                        assert!(matches!(s,Surface::Defined(..)));
+                        assert!(distance(s.point(x),q.point) < 1e-10);
+                        patch = true;
+                    }
+                }
+            }
+        }
+        assert!(samples > 100 && partials[2] > 0,"{samples} {partials:?}");
+        // Reversing the observer can leave both flanks entirely
+        // clear of contact. The two forward cases require all charts.
+        if w.ratio > 0. { assert!(patch && partials.iter().all(|&n| n > 0),"{partials:?}") }
+    }
+}

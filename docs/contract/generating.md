@@ -1798,6 +1798,37 @@ also vary axial span, pressure angle, pitch, depth, taper, offset, radius
 and gear ratio, including reversed rotation. The example uses a 0.6 mm
 section spacing. STEP writes the fitted surfaces directly.
 
+**Analytical contact charts** (`sweeps::sweep_surface`, `swept::envelope`).
+For a smooth source rectangle, a constant screw or two relative screws, and
+a finite roll, form `F(u,v,t) = M(t) S(u,v)`. The candidate interior envelope
+is the image of `g = det(F_u,F_v,F_t) = 0`. The body twist gives the same
+determinant on the unposed source. Read g and its gradient on boxes by Taylor
+models. Drop a box only where g excludes zero. With a regular source normal
+and a partial g_k excluding zero, the remaining two coordinates determine
+at most one root. The endpoint signs in coordinate k trim this graph.
+Bisect where no coordinate is proved suitable. Every unprocessed box stays
+in `SurfaceSweep::unresolved`, including singular contact that needs another
+construction. Chart edges are shared and their points can have two readings.
+
+Use cyclic order (i,j,k). At contact each tangent is `F_i − F_k g_i/g_k`
+or its j counterpart. A time root can use the generating chart in closed
+form. Other roots use their monotone bracket on the original equations.
+On a rectangle with the signs proved opposite throughout, `ContactSheet::patch`
+gives a native defined surface. Interval Newton contracts its dependent
+coordinate for bounds. The signed area ratio `−H/(D g_k)` uses the strip
+fold field below. A range excluding zero rules out a fold in the chart.
+A strictly negative outward H on the whole chart implies local burial
+for contacts interior to the face (`ContactSheet::locally_buried`). The
+signed gap acceleration is `H/(D |N|)` along the source normal N.
+The identities and their assumptions are in `rust/cad-kernel/lean/Envelope.lean`.
+The gates in `swept_envelope` cover a rotating plane, multiple windings and
+the one-turn worm under changed dimensions and rates.
+
+Contact is a necessary condition in the interior. A trimmed face still needs
+its source loops, its swept edges and the end poses. Global visibility and
+sewing are operations on those candidates. A contact chart by itself makes
+no assertion about the exterior of a solid.
+
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
 `a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and

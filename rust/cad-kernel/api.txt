@@ -182,6 +182,15 @@ field cad_kernel::region::Region.loops: Vec<Vec<Step>>
 field cad_kernel::region::Step.chart: Option<Chart>
 field cad_kernel::region::Step.seg: Seg
 field cad_kernel::region::Step.tag: u32
+field cad_kernel::sweeps::ContactSheet.. (private fields)
+field cad_kernel::sweeps::EnvelopePoint.area_ratio: f64
+field cad_kernel::sweeps::EnvelopePoint.derivatives: [V; 2]
+field cad_kernel::sweeps::EnvelopePoint.gap_acceleration: f64
+field cad_kernel::sweeps::EnvelopePoint.normal: V
+field cad_kernel::sweeps::EnvelopePoint.point: V
+field cad_kernel::sweeps::EnvelopePoint.uvt: [f64; 3]
+field cad_kernel::sweeps::SurfaceSweep.sheets: Vec<ContactSheet>
+field cad_kernel::sweeps::SurfaceSweep.unresolved: Vec<[[f64; 2]; 3]>
 field cad_kernel::sweeps::Tube.centre: [f64; 3]
 field cad_kernel::sweeps::Tube.radius: f64
 field cad_kernel::sweeps::Tube.spine: Spine
@@ -736,6 +745,13 @@ fn cad_kernel::space::unit(a: [f64; 3]) -> [f64; 3]
 fn cad_kernel::sphere(c: V, axis: V, r: f64) -> Result<Brep, KernelError>
 fn cad_kernel::split(solid: &Brep, sheets: &Brep, tol: f64) -> Result<Vec<Brep>, KernelError>
 fn cad_kernel::square(o: V, n: V, half: f64) -> Profile
+fn cad_kernel::sweeps::ContactSheet::area_range(&self) -> Option<[f64; 2]>
+fn cad_kernel::sweeps::ContactSheet::at(&self, uv: [f64; 2]) -> Result<Option<EnvelopePoint>, KernelError>
+fn cad_kernel::sweeps::ContactSheet::cell(&self) -> [[f64; 2]; 3]
+fn cad_kernel::sweeps::ContactSheet::domain(&self) -> [[f64; 2]; 2]
+fn cad_kernel::sweeps::ContactSheet::locally_buried(&self, reversed: bool) -> bool
+fn cad_kernel::sweeps::ContactSheet::parameters(&self) -> [usize; 2]
+fn cad_kernel::sweeps::ContactSheet::patch(&self, domain: [[f64; 2]; 2]) -> Result<Surface, KernelError>
 fn cad_kernel::sweeps::ball(b: &Brep, mm: f64) -> Option<([f64; 3], f64, String)>
 fn cad_kernel::sweeps::closed(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
@@ -745,6 +761,7 @@ fn cad_kernel::sweeps::ring(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar:
 fn cad_kernel::sweeps::ring_cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::slid(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::sweep(tool: &Brep, path: &Trajectory, roll: [f64; 2], tol: f64) -> Result<Solid, Unbuilt>
+fn cad_kernel::sweeps::sweep_surface(surface: &Surface, path: &Trajectory, domain: [[f64; 2]; 2], roll: [f64; 2], max_cells: usize) -> Result<SurfaceSweep, KernelError>
 fn cad_kernel::sweeps::tube(path: &Trajectory, ball: [f64; 3], r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Tube>, Why>
 fn cad_kernel::thickened(sheet: &Brep, s: [f64; 2], join: Join) -> Result<Brep, KernelError>
 fn cad_kernel::tolerance(size: f64) -> f64
@@ -828,6 +845,9 @@ impl Clone for cad_kernel::region::Op
 impl Clone for cad_kernel::region::Region
 impl Clone for cad_kernel::region::Seg
 impl Clone for cad_kernel::region::Step
+impl Clone for cad_kernel::sweeps::ContactSheet
+impl Clone for cad_kernel::sweeps::EnvelopePoint
+impl Clone for cad_kernel::sweeps::SurfaceSweep
 impl Clone for cad_kernel::sweeps::Tube
 impl Clone for cad_kernel::sweeps::Why
 impl Copy for Error
@@ -866,6 +886,7 @@ impl Copy for cad_kernel::region::Leg
 impl Copy for cad_kernel::region::Op
 impl Copy for cad_kernel::region::Seg
 impl Copy for cad_kernel::region::Step
+impl Copy for cad_kernel::sweeps::EnvelopePoint
 impl Debug for Error
 impl Debug for cad_kernel::About
 impl Debug for cad_kernel::Affine
@@ -943,6 +964,9 @@ impl Debug for cad_kernel::region::Op
 impl Debug for cad_kernel::region::Region
 impl Debug for cad_kernel::region::Seg
 impl Debug for cad_kernel::region::Step
+impl Debug for cad_kernel::sweeps::ContactSheet
+impl Debug for cad_kernel::sweeps::EnvelopePoint
+impl Debug for cad_kernel::sweeps::SurfaceSweep
 impl Debug for cad_kernel::sweeps::Tube
 impl Debug for cad_kernel::sweeps::Why
 impl Default for cad_kernel::Brep
@@ -1102,6 +1126,7 @@ impl PartialEq for cad_kernel::region::Chart
 impl PartialEq for cad_kernel::region::Op
 impl PartialEq for cad_kernel::region::Seg
 impl PartialEq for cad_kernel::region::Step
+impl PartialEq for cad_kernel::sweeps::ContactSheet
 impl PartialEq for cad_kernel::sweeps::Why
 impl PartialEq<&str> for cad_kernel::FaceOrigin
 impl PartialEq<String> for cad_kernel::FaceOrigin
@@ -1160,6 +1185,7 @@ impl StructuralPartialEq for cad_kernel::region::Chart
 impl StructuralPartialEq for cad_kernel::region::Op
 impl StructuralPartialEq for cad_kernel::region::Seg
 impl StructuralPartialEq for cad_kernel::region::Step
+impl StructuralPartialEq for cad_kernel::sweeps::ContactSheet
 impl StructuralPartialEq for cad_kernel::sweeps::Why
 impl SurfaceDefinition for cad_kernel::Sheet
 impl<'a> Clone for cad_kernel::Located<'a>
@@ -1222,6 +1248,9 @@ struct cad_kernel::exchange::Refusal
 struct cad_kernel::region::Chart
 struct cad_kernel::region::Region
 struct cad_kernel::region::Step
+struct cad_kernel::sweeps::ContactSheet
+struct cad_kernel::sweeps::EnvelopePoint
+struct cad_kernel::sweeps::SurfaceSweep
 struct cad_kernel::sweeps::Tube
 trait cad_kernel::CurveDefinition: Same + Debug + Send + Sync + RefUnwindSafe + UnwindSafe + 'static
 trait cad_kernel::Guide: Send + Sync + Debug

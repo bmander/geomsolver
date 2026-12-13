@@ -10,6 +10,7 @@ pub mod constant_twist;
 pub mod sheet;
 pub mod helical;
 pub mod generating;
+pub mod envelope;
 pub mod trace;
 pub mod cutter;
 pub mod planar;

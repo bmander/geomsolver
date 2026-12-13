@@ -143,6 +143,7 @@ pub mod region {
 /// can bypass the fit entirely. [fitted](sweeps::fitted) and
 /// [fitted_cut](sweeps::fitted_cut) set section spacing explicitly.
 pub mod sweeps {
+    #[doc(inline)] pub use crate::swept::envelope::{sweep_surface,ContactSheet,EnvelopePoint,SurfaceSweep};
     #[doc(inline)] pub use crate::graph::{cut_from,sweep};
     #[doc(inline)] pub use crate::swept::fitted::{fitted,fitted_cut};
     #[doc(inline)] pub use crate::swept::closed::{closed,ring,ring_cut_from,slid};

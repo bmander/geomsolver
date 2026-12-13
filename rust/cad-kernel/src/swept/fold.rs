@@ -30,11 +30,10 @@
 //! points' `(u, s)`.
 use crate::family::{Across,Sheet};
 use crate::geom::{Curve,Uv};
-use crate::jets::{self,Coef,S,S3};
+use crate::jets::{self,Coef,S};
 use crate::util::interval::Num;
 use crate::util::model::Model;
 use crate::util::taylor::Tay;
-use crate::util::taylor::{cross_to as xs,dot_to as ds};
 use crate::trajectory::{Trajectory,Twist};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
@@ -134,21 +133,8 @@ impl Folding<'_> {
         if jac.has_zero() { return None }
         let turn = if jac.lo() > 0. { self.outward } else { -self.outward };
         let x = jets::surface(&across.surface,u,v)?;
-        let (xa,xt): (S3<C>,S3<C>) = (x.map(|q| q.partial(0)),x.map(|q| q.partial(1)));
         let (omega,v0) = jets::twist(self.path,s,2)?;
-        // (`g` to the second order, what the contact's quadratic in a cell reads of it
-        // (`Field::modelled`); `H` to the first, its value and rates: each product summed only so
-        // far, `Tay::times_to`)
-        let n = xs(xa,xt,2);
-        let turned = xs(omega,x,2);
-        let vel: S3<C> = std::array::from_fn(|k| v0[k]+turned[k]);
-        let g = ds(n,vel,2);
-        let m = |p: S<C>,q: S<C>| p.times_to(q,1);
-        let (a11,a12,a22) = (ds(xa,xa,1),ds(xa,xt,1),ds(xt,xt,1));
-        let (b1,b2) = (ds(xa,vel,1),ds(xt,vel,1));
-        let det = m(a11,a22)-m(a12,a12);
-        let (pa,pb) = (m(a22,b1)-m(a12,b2),m(a11,b2)-m(a12,b1));
-        let h = m(pa,g.partial(0))+m(pb,g.partial(1))-m(det,g.partial(2));
+        let (g,h,_) = super::envelope::contact_fold(x,omega,v0);
         Some((g,h.scaled(turn)))
     }
 

@@ -36,3 +36,36 @@ hypotheses, including recognition of a closed band, rigid motion,
 the acceleration and spatial bounds, and the numerical margin.
 Floating-point roundoff, B-rep topology and STEP export are outside
 these proofs. This code classifies trims on existing sweep surfaces.
+
+## From an input surface to its envelope
+
+Run `lean Envelope.lean` in this directory. The file uses the same toolchain
+and has no additional dependencies. Run `cargo test -p cad-kernel --test
+kernel swept_envelope::` to test the implementation. To inspect the one-turn
+worm, run `cargo run --profile test -p cad-kernel --example worm_envelope --
+contacts.csv`. Omitting the filename checks the chart midpoints.
+
+Let X, Y and W be the u, v and time derivatives of the posed surface.
+The code and theorems correspond as follows.
+
+| Theorem | Use in the kernel |
+| --- | --- |
+| `contact`, `body` | Compute the determinant as normal times velocity in the tool frame. |
+| `gram`, `tangent` | Resolve W along X and Y at regular contact, with denominator D = ‖X × Y‖². |
+| `gap` | Express the second derivative of the signed gap using the contact gradient and tangential velocity. |
+| `bracket` | Given strict monotonicity and the intermediate value property, trim each graph by the two endpoint signs. |
+| `graph` | Differentiate the implicitly solved coordinate in either free direction, for any cyclic choice of coordinates. |
+| `fold` | Project the graph's area vector onto X × Y. The signed area ratio is −H/(D gₖ), with H the same quantity used by the strip solver. |
+
+The algebra uses commutative rings and the bracket proof uses an ordered
+ring. Smoothness, the derivative and intermediate value rules, and interval
+enclosures of the actual Rust inputs are assumptions. Lean does not verify
+Rust floating-point evaluation, completeness of a solid boundary, or sewing.
+
+The closed-form time-root tests exercise the other two coordinate choices
+by looking up the original (u,v,t) in the returned graphs. The CSV is only
+a diagnostic sample. A probe 0.001 mm outward from a contact may lie in
+another pose. The solver does not trim an entire sheet from such a sample. The
+`locally_buried` test uses an enclosure of H over the full box. A negative
+outward second derivative suffices for local burial in the face interior.
+A distant pose can still cover a locally exposed contact.

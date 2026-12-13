@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Added `sweeps::sweep_surface` for analytic contact between a smooth
+  parametric surface and a screw motion or two relative screw motions.
+  It returns local graphs with position, derivatives and fold bounds,
+  preserves unresolved regions and can construct native surface patches.
+
 - Sweep trimming can classify points and balls directly against the
   unwrapped equations of a clipped helical band. Coaxial turns need
   only the observer's acceleration bound. Unresolved points keep the
