@@ -235,3 +235,90 @@ fn finite_travel_trims_the_rim_and_the_moving_crest() {
         }
     }
 }
+
+fn finite(tool: &Brep,lead: f64,x: f64,y: f64,lumps: usize) -> Brep {
+    let mut m = Rigid::identity();
+    if lead < 0. {
+        m = Rigid::turn([0.;3],[1.,2.,3.],1.2);
+        m.t = [6.,-4.,8.];
+    }
+    let rod = prism(&disc([0.;3],Z,5.),0.,20.).unwrap().moved(&m);
+    let path = Trajectory::Twist(Screw {origin:m.point([0.;3]),axis:m.vector(Z),ratio:1.,advance:lead});
+    let roll = [y,x].map(|h| h*(TAU/lead));
+    let b = cut_from_within(&rod,&tool.moved(&m),&path,roll,0.002,1e-7,direct()).unwrap();
+    b.check(1e-7).unwrap();
+    assert_eq!(b.connected_shells().len(),lumps,"{lead} over {x} to {y}");
+    assert_eq!(b.lumps().len(),lumps);
+    assert!(b.uses().iter().all(|pair| pair.len() == 2));
+    b
+}
+
+/// A near support at x0 and n far supports at distance d. The latter
+/// leave n circular segments, each clipped by the available angle.
+/// Integrate the independent section areas over the travel ramps.
+fn split_volume(x0: f64,d: f64,n: f64,lead: f64,x: f64,y: f64) -> f64 {
+    let mut levels = [0.,x-1.,x+1.,y-1.,y+1.,20.].map(|z| z.clamp(0.,20.));
+    levels.sort_by(f64::total_cmp);
+    levels.windows(2).map(|z| integrate(z[0],z[1],|t| {
+        let w = TAU*((t+1.).min(y)-(t-1.).max(x))/lead.abs();
+        if w <= 0. { return 25.*PI }
+        let r = if w <= TAU-2.*(x0/5.).acos() { 5. } else { x0/((TAU-w)/2.).cos() };
+        let core = PI*r*r-segment(x0,r)-w*(r*r-x0*x0)/2.;
+        if w >= 2.*(d/5.).acos() { return core }
+        let c = d/(w/2.).cos();
+        core+n*(segment(d,5.)-segment(d,c)-w*(25.-c*c)/2.)
+    })).sum()
+}
+
+#[test]
+fn a_split_can_rejoin_at_a_stop_or_leave_separate_end_pieces() {
+    let bar = block([3.,-8.,-1.],[4.,8.,1.]).unwrap();
+    for (lead,x,y,lumps) in [
+        (18.,4.,10.,1),(-18.,-2.,10.,1),(18.,-0.4,19.6,2),
+        (-6.,-0.08,20.08,3),(6.,-0.8,20.8,1),(TAU,1.,19.,3),
+        (2.35,4.,10.,1),(-6.,4.,5.65,1),
+    ] {
+        let b = finite(&bar,lead,x,y,lumps);
+        let expected = split_volume(3.,4.,1.,lead,x,y);
+        assert!((volume(&b)-expected).abs() < 1e-5,"{} vs {expected}",volume(&b));
+        if lead == 18. && x == 4. {
+            assert!(b.edges().iter().any(|e| e.curve.kind() == "sheet cut"));
+            cad_kernel::step::write(&b,"split",1e-7,cad_kernel::step::Fit::Exact).unwrap();
+            assert!(!cad_kernel::mesh::mesh(&b,0.01,0.25).unwrap().tris.is_empty());
+        }
+    }
+}
+
+#[test]
+fn three_simultaneous_splits_share_the_stop_in_angular_order() {
+    let d = 4.72;
+    let y = |x| (d-x*0.8f64.cos())/0.8f64.sin();
+    let corners = [[2.,-y(2.),-1.],[d,-y(d),-1.],[d,y(d),-1.],[2.,y(2.),-1.],[2.,-y(2.),-1.]];
+    let edges = corners.windows(2).map(|w| ProfileEdge::Line {a:w[0],b:w[1]}).collect();
+    let p = Profile {origin:[0.,0.,-1.],normal:Z,loops:vec![edges],names:Vec::new()};
+    let tool = prism(&p,0.,2.).unwrap();
+    for (turn,x,y,lumps) in [(0.3,4.,10.,1),(0.3,-0.1,20.1,4),(0.9,-0.1,20.1,7)] {
+        let lead = -2.*TAU/turn;
+        let b = finite(&tool,lead,x,y,lumps);
+        let expected = split_volume(2.,d,3.,lead,x,y);
+        assert!((volume(&b)-expected).abs() < 1e-5);
+    }
+}
+
+/// The crest crosses a polygon corner on each ramp. Two disjoint
+/// sections at mid-stroke join up again near each end of the cut.
+#[test]
+fn a_reopened_band_joins_the_core_through_the_travel_ramps() {
+    let bar = block([4.,-1.,-1.],[12.,1.,1.]).unwrap();
+    let rate = (TAU-0.45)/2.;
+    let b = finite(&bar,TAU/rate,4.,10.,1);
+    // Use r² = 16 + t². Integrate the occupied angle first in
+    // height over two ramps of length 2 and a plateau of length 4.
+    let area = |t: f64| {
+        let angle = 2.*(t.min(1.)/(16.+t*t).sqrt()).asin();
+        let h = ((TAU-angle)/rate).min(2.);
+        t*(2.*(angle*h+rate*h*h/2.+TAU*(2.-h))+4.*(angle+2.*rate).min(TAU))
+    };
+    let v = 500.*PI-integrate(0.,1.,area)-integrate(1.,3.,area);
+    assert!((volume(&b)-v).abs() < 1e-5);
+}

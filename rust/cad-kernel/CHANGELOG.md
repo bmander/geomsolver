@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Finite screw cuts now track multiple angular gaps as they open,
+  close or cross cutter corners. Uncut stock at the travel stops
+  joins pieces that are separate in the middle of the cut.
+
 - Screw cuts can now follow a prismatic cutter into and out of
   cylindrical stock, including a moving sharp crest. Through cuts
   retain separate solids when angular gaps split or reopen, and
