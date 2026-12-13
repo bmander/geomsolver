@@ -133,6 +133,7 @@ fn global_trim_checks_own_and_remote_poses_against_the_rack() {
         let motion = w.motion();
         let roll = [0.,TAU];
         let trim = GlobalTrim::new(&tool,roll).unwrap();
+        let orbits = cad_kernel::sweeps::BandSweep::new(&tool,&motion,roll).unwrap();
         let mut counts = [0;4];
         for (i,face) in tool.faces().iter().enumerate() {
             let [lo,hi] = located.parameter_box(i);
@@ -148,6 +149,7 @@ fn global_trim_checks_own_and_remote_poses_against_the_rack() {
                 match side {
                     Visibility::Exposed => {
                         counts[0] += 1;
+                        assert_eq!(orbits.place(q.point).unwrap(),cad_kernel::Place::On);
                         assert!(gap > 0.);
                         for j in 0..=256 {
                             assert!(rack(&w,q.point,TAU*j as f64/256.) >= -1e-11);
@@ -155,6 +157,7 @@ fn global_trim_checks_own_and_remote_poses_against_the_rack() {
                     }
                     Visibility::Buried {at} => {
                         counts[1] += 1;
+                        assert_eq!(orbits.place(q.point).unwrap(),cad_kernel::Place::In);
                         assert!((0.0..=TAU).contains(&at) && rack(&w,q.point,at) < 0.);
                         if gap > 0. && (at-t).abs() > 0.1 { counts[2] += 1 }
                     }
@@ -210,4 +213,117 @@ fn global_trim_partitions_a_thread_flank_across_a_remote_cut() {
     }
     assert_eq!(last,line[1][1]);
     assert!(widths[0] > 0.001 && widths[1] > 0.027 && widths[2] < 1e-6,"{widths:?}");
+}
+
+fn arc_checks(w: Worm,roll: [f64;2]) {
+    use cad_kernel::sweeps::{BandSweep,Generator};
+    let tool = w.tool().unwrap();
+    let s = BandSweep::new(&tool,&w.motion(),roll).unwrap();
+    let [[a,b],[c,d]] = s.domain();
+    let (lo,hi) = (roll[0].min(roll[1]),roll[0].max(roll[1]));
+    let mut counts = [0;4];
+    let check = |q: cad_kernel::sweeps::OrbitEnd| {
+        assert!(q.time >= lo-1e-10 && q.time <= hi+1e-10);
+        assert!(rack(&w,q.point,q.time).abs() < 1e-9,"{q:?}");
+        assert_eq!(s.place(q.point).unwrap(),cad_kernel::Place::On,"{q:?}");
+        for k in 0..=80 {
+            let t = lo+(hi-lo)*k as f64/80.;
+            assert!(rack(&w,q.point,t) >= -1e-9,"hidden {q:?} at {t}");
+        }
+    };
+    for i in 0..31 {
+        for j in 0..29 {
+            let r = a+(b-a)*(i as f64+0.17)/31.;
+            let z = c+(d-c)*(j as f64+0.67)/29.;
+            let arcs = s.section(r,z).unwrap();
+            for pair in arcs.windows(2) { assert!(pair[0].end.angle < pair[1].start.angle) }
+            for arc in &arcs {
+                assert!(arc.start.angle <= arc.end.angle);
+                for (side,q) in [(-1.,arc.start),(1.,arc.end)] {
+                    check(q);
+                    let angle = q.angle;
+                    let n = q.normal.unwrap();
+                    assert!(side*(angle.cos()*n[1]-angle.sin()*n[0]) > 0.,"{q:?}");
+                    match q.generator {
+                        Generator::Pose {..} => counts[0] += 1,
+                        Generator::Edge {..} => counts[1] += 1,
+                        Generator::Contact {..} => counts[2] += 1,
+                    }
+                }
+            }
+            // A positive witness at any pose must survive the union.
+            for j in 0..37 {
+                let phi = (j as f64+0.35)*0.04-0.3;
+                let p = s.frame().at([r*phi.cos(),r*phi.sin(),z]);
+                if (0..=24).any(|k| rack(&w,p,lo+(hi-lo)*k as f64/24.) < -1e-9) {
+                    assert!(arcs.iter().any(|a| a.start.angle <= phi && phi <= a.end.angle));
+                }
+            }
+        }
+    }
+    for i in 0..71 {
+        for wall in s.walls((i as f64+0.23)/71.).unwrap() {
+            let (q,derivatives) = wall.at(wall.angles.iter().sum::<f64>()*0.5).unwrap();
+            check(q);
+            let n = q.normal.unwrap();
+            for tangent in derivatives { assert!(cad_kernel::space::dot(tangent,n).abs() < 1e-9) }
+            let moved = |sign| [0,1,2].map(|k| q.point[k]+sign*1e-7*n[k]);
+            assert!(!s.contains(moved(1.)).unwrap(),"{q:?}");
+            assert!(s.contains(moved(-1.)).unwrap(),"{q:?}");
+            counts[3] += 1;
+        }
+    }
+    assert!(counts[0] > 20 && counts[1] > 20 && counts[3] > 5,"{counts:?}");
+    if w.ratio == Worm::default().ratio { assert!(counts[2] > 10) }
+}
+
+#[test]
+fn closed_orbits_include_poses_edges_and_tangent_walls() {
+    arc_checks(Worm::default(),[0.,TAU]);
+    arc_checks(Worm {rise:1.4,taper:0.,ratio:-0.05,..Worm::default()},[TAU,0.]);
+    arc_checks(Worm {axial:[11.,24.],offset:21.,taper:0.04,pressure:0.24,ratio:0.03,..Worm::default()},[-0.3,1.1]);
+}
+
+#[test]
+fn orbit_graphs_have_the_derivatives_of_their_original_walls() {
+    use cad_kernel::{space::{norm,sub,scale},sweeps::{BandSweep,Generator}};
+    let w = Worm::default();
+    let b = w.tool().unwrap();
+    let s = BandSweep::new(&b,&w.motion(),[0.,TAU]).unwrap();
+    let rev = BandSweep::new(&b,&w.motion(),[TAU,0.]).unwrap();
+    let mut counts = [0;3];
+    for i in 0..50 {
+        let r = 38.+0.34*i as f64;
+        let h = -9.5+((i*13)%23) as f64*0.83;
+        let arcs = s.section(r,h).unwrap();
+        assert_eq!(arcs,rev.section(r,h).unwrap());
+        for (j,arc) in arcs.iter().enumerate() {
+            for (end,q) in [arc.start,arc.end].into_iter().enumerate() {
+                let k = match q.generator {
+                    Generator::Pose {..} => 0,Generator::Edge {..} => 1,Generator::Contact {..} => 2,
+                };
+                let derivatives = s.derivatives(&q).unwrap();
+                for dir in 0..2 {
+                    let p = |step| {
+                        let mut uv = [r,h];
+                        uv[dir] += step;
+                        let a = s.section(uv[0],uv[1]).unwrap()[j];
+                        let v = [a.start,a.end][end];
+                        assert_eq!(q.generator,v.generator);
+                        v.point
+                    };
+                    let fd = scale(sub(p(1e-5),p(-1e-5)),0.5e5);
+                    assert!(norm(sub(fd,derivatives[dir])) < 2e-6*(1.+norm(fd)));
+                }
+                counts[k] += 1;
+            }
+        }
+    }
+    assert!(counts.iter().all(|&n| n > 0),"{counts:?}");
+    assert!(s.walls(-0.1).is_err());
+    assert!(s.section(-1.,0.).is_err());
+    assert!(s.contains([f64::NAN;3]).is_err());
+    assert!(BandSweep::new(&b,&w.motion(),[1.,1.]).is_err());
+    let block = cad_kernel::build::block([1.;3],[2.;3]).unwrap();
+    assert!(BandSweep::new(&block,&w.motion(),[0.,TAU]).is_err());
 }

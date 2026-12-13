@@ -89,3 +89,26 @@ contact, a covering time alongside the older finite probe.
 The proofs assume the calculus identities and enclosures. They do not
 verify the numerical implementation, recognition of a solid, or that
 all the unresolved intervals form a particular trim curve.
+
+## Observer orbits
+
+Run `lean Orbit.lean` to check the algebra of the circular section
+solver. The six results cover rotation, the cone silhouette, the
+angular derivative, clipping by a roll, the connected image of a
+monotone piece and union of overlapping images. The image proof
+assumes the intermediate value property and bounds on the edges.
+The calculus, root enclosures, support recognition, floating-point
+evaluation and regularity of the input are outside these proofs.
+
+```sh
+cargo test -p cad-kernel --test kernel swept_membership::band
+cargo run --profile test -p cad-kernel --example worm_orbits -- worm.ply 320
+```
+
+The example constructs a `sweeps::BandSweep` from the benchmark's source
+B-rep and its motion. Use `section(radius,height)` and `walls(u)` to
+evaluate its boundary. The first returns the occupied arcs, including
+the endpoints on their actual generators. The second supplies the
+parts of the boundary that run along an orbit. `place(point)` locates
+a point in the swept volume. The optional PLY display and numerical
+volume estimate do not participate in these operations.

@@ -47,6 +47,7 @@ enum cad_kernel::region::Carrier
 enum cad_kernel::region::Leg
 enum cad_kernel::region::Op
 enum cad_kernel::region::Seg
+enum cad_kernel::sweeps::Generator
 enum cad_kernel::sweeps::Visibility
 enum cad_kernel::sweeps::Why
 field cad_kernel::Affine.m: [[f64; 3]; 3]
@@ -183,6 +184,7 @@ field cad_kernel::region::Region.loops: Vec<Vec<Step>>
 field cad_kernel::region::Step.chart: Option<Chart>
 field cad_kernel::region::Step.seg: Seg
 field cad_kernel::region::Step.tag: u32
+field cad_kernel::sweeps::BandSweep.. (private fields)
 field cad_kernel::sweeps::ContactSheet.. (private fields)
 field cad_kernel::sweeps::EnvelopePoint.area_ratio: f64
 field cad_kernel::sweeps::EnvelopePoint.derivatives: [V; 2]
@@ -191,6 +193,16 @@ field cad_kernel::sweeps::EnvelopePoint.normal: V
 field cad_kernel::sweeps::EnvelopePoint.point: V
 field cad_kernel::sweeps::EnvelopePoint.uvt: [f64; 3]
 field cad_kernel::sweeps::GlobalTrim.. (private fields)
+field cad_kernel::sweeps::OrbitArc.end: OrbitEnd
+field cad_kernel::sweeps::OrbitArc.start: OrbitEnd
+field cad_kernel::sweeps::OrbitEnd.angle: f64
+field cad_kernel::sweeps::OrbitEnd.generator: Generator
+field cad_kernel::sweeps::OrbitEnd.normal: Option<V>
+field cad_kernel::sweeps::OrbitEnd.point: V
+field cad_kernel::sweeps::OrbitEnd.time: f64
+field cad_kernel::sweeps::OrbitWall.. (private fields)
+field cad_kernel::sweeps::OrbitWall.angles: [f64; 2]
+field cad_kernel::sweeps::OrbitWall.generator: Generator
 field cad_kernel::sweeps::SurfaceSweep.sheets: Vec<ContactSheet>
 field cad_kernel::sweeps::SurfaceSweep.unresolved: Vec<[[f64; 2]; 3]>
 field cad_kernel::sweeps::TrimCell.domain: [[f64; 2]; 2]
@@ -749,6 +761,14 @@ fn cad_kernel::space::unit(a: [f64; 3]) -> [f64; 3]
 fn cad_kernel::sphere(c: V, axis: V, r: f64) -> Result<Brep, KernelError>
 fn cad_kernel::split(solid: &Brep, sheets: &Brep, tol: f64) -> Result<Vec<Brep>, KernelError>
 fn cad_kernel::square(o: V, n: V, half: f64) -> Profile
+fn cad_kernel::sweeps::BandSweep::contains(&self, p: V) -> Result<bool, KernelError>
+fn cad_kernel::sweeps::BandSweep::derivatives(&self, end: &OrbitEnd) -> Option<[V; 2]>
+fn cad_kernel::sweeps::BandSweep::domain(&self) -> [[f64; 2]; 2]
+fn cad_kernel::sweeps::BandSweep::frame(&self) -> Frame
+fn cad_kernel::sweeps::BandSweep::new(tool: &Brep, path: &Trajectory, roll: [f64; 2]) -> Result<Self, KernelError>
+fn cad_kernel::sweeps::BandSweep::place(&self, p: V) -> Result<Place, KernelError>
+fn cad_kernel::sweeps::BandSweep::section(&self, radius: f64, height: f64) -> Result<Vec<OrbitArc>, KernelError>
+fn cad_kernel::sweeps::BandSweep::walls(&self, u: f64) -> Result<Vec<OrbitWall>, KernelError>
 fn cad_kernel::sweeps::ContactSheet::area_range(&self) -> Option<[f64; 2]>
 fn cad_kernel::sweeps::ContactSheet::at(&self, uv: [f64; 2]) -> Result<Option<EnvelopePoint>, KernelError>
 fn cad_kernel::sweeps::ContactSheet::cell(&self) -> [[f64; 2]; 3]
@@ -759,6 +779,7 @@ fn cad_kernel::sweeps::ContactSheet::patch(&self, domain: [[f64; 2]; 2]) -> Resu
 fn cad_kernel::sweeps::GlobalTrim::at(&self, face: usize, sheet: &ContactSheet, uv: [f64; 2]) -> Result<Option<(EnvelopePoint, Visibility)>, KernelError>
 fn cad_kernel::sweeps::GlobalTrim::new(tool: &'a Brep, roll: [f64; 2]) -> Result<Self, KernelError>
 fn cad_kernel::sweeps::GlobalTrim::partition(&self, face: usize, sheet: &ContactSheet, domain: [[f64; 2]; 2], max_cells: usize) -> Result<Vec<TrimCell>, KernelError>
+fn cad_kernel::sweeps::OrbitWall::at(&self, angle: f64) -> Option<(OrbitEnd, [V; 2])>
 fn cad_kernel::sweeps::ball(b: &Brep, mm: f64) -> Option<([f64; 3], f64, String)>
 fn cad_kernel::sweeps::closed(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
@@ -854,6 +875,10 @@ impl Clone for cad_kernel::region::Seg
 impl Clone for cad_kernel::region::Step
 impl Clone for cad_kernel::sweeps::ContactSheet
 impl Clone for cad_kernel::sweeps::EnvelopePoint
+impl Clone for cad_kernel::sweeps::Generator
+impl Clone for cad_kernel::sweeps::OrbitArc
+impl Clone for cad_kernel::sweeps::OrbitEnd
+impl Clone for cad_kernel::sweeps::OrbitWall
 impl Clone for cad_kernel::sweeps::SurfaceSweep
 impl Clone for cad_kernel::sweeps::TrimCell
 impl Clone for cad_kernel::sweeps::Tube
@@ -896,6 +921,10 @@ impl Copy for cad_kernel::region::Op
 impl Copy for cad_kernel::region::Seg
 impl Copy for cad_kernel::region::Step
 impl Copy for cad_kernel::sweeps::EnvelopePoint
+impl Copy for cad_kernel::sweeps::Generator
+impl Copy for cad_kernel::sweeps::OrbitArc
+impl Copy for cad_kernel::sweeps::OrbitEnd
+impl Copy for cad_kernel::sweeps::OrbitWall
 impl Copy for cad_kernel::sweeps::TrimCell
 impl Copy for cad_kernel::sweeps::Visibility
 impl Debug for Error
@@ -975,8 +1004,13 @@ impl Debug for cad_kernel::region::Op
 impl Debug for cad_kernel::region::Region
 impl Debug for cad_kernel::region::Seg
 impl Debug for cad_kernel::region::Step
+impl Debug for cad_kernel::sweeps::BandSweep
 impl Debug for cad_kernel::sweeps::ContactSheet
 impl Debug for cad_kernel::sweeps::EnvelopePoint
+impl Debug for cad_kernel::sweeps::Generator
+impl Debug for cad_kernel::sweeps::OrbitArc
+impl Debug for cad_kernel::sweeps::OrbitEnd
+impl Debug for cad_kernel::sweeps::OrbitWall
 impl Debug for cad_kernel::sweeps::SurfaceSweep
 impl Debug for cad_kernel::sweeps::TrimCell
 impl Debug for cad_kernel::sweeps::Tube
@@ -1025,6 +1059,7 @@ impl Eq for cad_kernel::ShellId
 impl Eq for cad_kernel::Side
 impl Eq for cad_kernel::VertexId
 impl Eq for cad_kernel::exchange::Why
+impl Eq for cad_kernel::sweeps::Generator
 impl Error for cad_kernel::KernelError
 impl Error for cad_kernel::exchange::Refusal
 impl From<&str> for cad_kernel::FaceOrigin
@@ -1140,6 +1175,9 @@ impl PartialEq for cad_kernel::region::Op
 impl PartialEq for cad_kernel::region::Seg
 impl PartialEq for cad_kernel::region::Step
 impl PartialEq for cad_kernel::sweeps::ContactSheet
+impl PartialEq for cad_kernel::sweeps::Generator
+impl PartialEq for cad_kernel::sweeps::OrbitArc
+impl PartialEq for cad_kernel::sweeps::OrbitEnd
 impl PartialEq for cad_kernel::sweeps::TrimCell
 impl PartialEq for cad_kernel::sweeps::Visibility
 impl PartialEq for cad_kernel::sweeps::Why
@@ -1201,6 +1239,9 @@ impl StructuralPartialEq for cad_kernel::region::Op
 impl StructuralPartialEq for cad_kernel::region::Seg
 impl StructuralPartialEq for cad_kernel::region::Step
 impl StructuralPartialEq for cad_kernel::sweeps::ContactSheet
+impl StructuralPartialEq for cad_kernel::sweeps::Generator
+impl StructuralPartialEq for cad_kernel::sweeps::OrbitArc
+impl StructuralPartialEq for cad_kernel::sweeps::OrbitEnd
 impl StructuralPartialEq for cad_kernel::sweeps::TrimCell
 impl StructuralPartialEq for cad_kernel::sweeps::Visibility
 impl StructuralPartialEq for cad_kernel::sweeps::Why
@@ -1265,9 +1306,13 @@ struct cad_kernel::exchange::Refusal
 struct cad_kernel::region::Chart
 struct cad_kernel::region::Region
 struct cad_kernel::region::Step
+struct cad_kernel::sweeps::BandSweep
 struct cad_kernel::sweeps::ContactSheet
 struct cad_kernel::sweeps::EnvelopePoint
 struct cad_kernel::sweeps::GlobalTrim<'a>
+struct cad_kernel::sweeps::OrbitArc
+struct cad_kernel::sweeps::OrbitEnd
+struct cad_kernel::sweeps::OrbitWall
 struct cad_kernel::sweeps::SurfaceSweep
 struct cad_kernel::sweeps::TrimCell
 struct cad_kernel::sweeps::Tube
@@ -1403,6 +1448,9 @@ variant cad_kernel::region::Op::Union
 variant cad_kernel::region::Seg::Arc { c: P, r: f64, a0: f64, sweep: f64 }
 variant cad_kernel::region::Seg::Conic { a: P, m: P, b: P, w: f64 }
 variant cad_kernel::region::Seg::Line { a: P, b: P }
+variant cad_kernel::sweeps::Generator::Contact { wall: usize }
+variant cad_kernel::sweeps::Generator::Edge { walls: [usize; 2] }
+variant cad_kernel::sweeps::Generator::Pose { wall: usize }
 variant cad_kernel::sweeps::Visibility::Buried { at: f64 }
 variant cad_kernel::sweeps::Visibility::Exposed
 variant cad_kernel::sweeps::Visibility::Unresolved

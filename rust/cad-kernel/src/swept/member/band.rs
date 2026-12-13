@@ -2,6 +2,7 @@
 //! cylindrical coordinates each boundary is a plane, including a radial
 //! line swept by a screw. This supplies cheap lower bounds on burial
 //! without projecting the point onto any of the trimmed faces.
+pub mod orbit;
 use super::{certificate,Charged,Swept,Unsettled};
 use crate::blend::Blend;
 use crate::trajectory::{Screw,Trajectory};

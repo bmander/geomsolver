@@ -1863,6 +1863,58 @@ turning block walls, recurrent contact, independent rack equations on
 three worms, and both sides of a remote cut on a thread flank.
 See `rust/cad-kernel/lean/Trim.lean` for the conditional identities.
 
+**A helical band as a swept solid in observer coordinates** (`sweeps::BandSweep`).
+Two perpendicular turns admit a closed set representation by their circular
+sections. Use the observer axis as Z, the source axis as X and their common
+perpendicular as Y. Use the observer point level with the source as origin.
+The band must lie in the positive X,Y quadrant after arbitrary source spin.
+Its two cone radii have nonnegative slopes. The motion is a spin about the
+band's own axis seen from the turning observer. The full observer window
+including the quadrant must be shorter than a circle. Read the six supports
+of the closed tool with `Band::of`. Decline unrecognised configurations.
+
+At fixed observer radius ρ and height Z, take X = √(ρ² − Y²),
+β = atan2(Y,X), δ = Y − d and r = √(δ² + Z²), with d the transverse
+offset of the source. Axial clipping restricts Y to one interval.
+The two functions r − kX are convex in Y for k ≥ 0. Split each at
+its minimum and solve the cone crossings on monotone intervals. The
+remaining components stay off the polar axis. On each the source
+angle θ before undoing the spin has a continuous lift.
+
+Measure the roll t in source radians and let λ be observer rate divided
+by source rate. For every possible lift j, the admissible spin interval
+at Y is [θ − upper + 2πj, θ − lower + 2πj] clipped to the roll. Each
+flank angle is affine in radius and axial coordinate. Its time graph T
+has derivative T′ in β. Split where T′ = 0 and where T′ = 1/λ,
+enclosing the derivative and its rate on intervals. Both time graphs
+and both projected angles β − λT are then monotone. The feasible Y
+values on a piece form an interval, and the clipped strip above them
+is connected. Its continuous image is a single closed angle interval.
+The extrema occur at piece ends or intersections of a time graph with
+a roll limit. Take the union over pieces and lifts for `section`.
+No sample spacing enters the set. The extrema are numerical roots
+of the analytical equations. Failed isolation returns an error.
+
+A regular longitude endpoint gives a surface over (ρ,Z). Its generator
+is a face at a roll limit, a swept sharp edge or a smooth flank contact.
+Compute its derivatives by orthogonality to its outward normal. An
+orbit tangent to the solid can instead contain a whole boundary arc.
+These walls project to an isolated radial support, either a corner at
+an axial end or a minimum on the outer cone. At that minimum the radial
+equation gives δ(X + kr) = −kdr. Parameterise the two height branches
+by axial station and the corners by spun polar angle. Subtract the
+images of all other transverse components to obtain `walls`. Point
+location distinguishes isolated transverse support from an interior
+one before combining components.
+
+The gates in `swept_membership::band` compare the results with the
+generating rack, the independently trimmed contact charts, analytic
+normals and finite differences. `examples/worm_orbits.rs` integrates
+the arc lengths by midpoint quadrature and optionally samples the
+boundary to PLY. Only these diagnostics take a resolution. This
+representation has implicit trims and no explicit sewn topology.
+The default B-rep construction and STEP path remain separate.
+
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
 `a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and

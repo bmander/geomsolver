@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Added `sweeps::BandSweep`, a procedural solid for a clipped helical band
+  under perpendicular relative turns. It evaluates occupied circular arcs,
+  tangent walls, generating poses, normals, derivatives and point location
+  directly from the tool and motion. The existing B-rep APIs are unchanged.
+
 - Added `sweeps::GlobalTrim` to classify analytical contacts of helical
   bands and convex polyhedra over the full motion. It returns witness
   times for burial and can partition a chart into exposed, buried and
