@@ -974,8 +974,10 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
                 } => { todo.push((m,q,depth+1)); todo.push((p,m,depth+1)) }
                 _ => fine.push(q),
             }
+            // A single interval can produce 2^24 leaves near a pinch.
+            // Once over budget no later interval can shrink the polyline.
+            if fine.len() > 200_000 { return None }
         }
-        if fine.len() > 200_000 { return None }
     }
     let xs: Vec<V> = fine.iter().map(|c| c.1).collect();
     let mut params = vec![0.];

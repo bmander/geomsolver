@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Fixed a timeout cutting a hypoid gear with its pinion. The intersection
+  solver now checks its polyline limit during subdivision, including
+  within a single segment. Swept walls reuse starting points for repeated
+  projections onto their boundary rails.
+
 - Added `sweeps::BandSweep`, a procedural solid for a clipped helical band
   under perpendicular relative turns. It evaluates occupied circular arcs,
   tangent walls, generating poses, normals, derivatives and point location

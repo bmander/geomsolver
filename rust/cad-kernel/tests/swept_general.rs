@@ -1227,6 +1227,15 @@ fn the_hypoid_gears_tooth_space_is_cut_by_its_pinion() {
     let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
     assert!((v/11792.246457828824-1.).abs() <= 1e-8,"the cut blank's volume {v} against cadrs's 11792.246457828824");
     assert!((a/5510.2842692069335-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.2842692069335");
+    // The benchmark grades the exported solid. Exercise the same writer
+    // and check that the cut survives import as a single closed shell.
+    let text = cad_kernel::step::write(&cut,"hypoid",tolerance_of(&cut),cad_kernel::step::Fit::Exact).unwrap();
+    let solids = cad_kernel::step_read::read(&text).unwrap();
+    assert_eq!(solids.len(),1);
+    let b = &solids[0].brep;
+    b.check(tolerance_of(b)).unwrap();
+    assert_eq!(b.shells().len(),1);
+    assert!((cad_kernel::props::volume(b)/v-1.).abs() < 1e-8);
 }
 
 /// **A plane face sliding in its own plane at an instant is found there, its line read from the

@@ -3024,14 +3024,34 @@ point of it out from the rail stands in both faces with a chord to `P` on both w
 meeting, marched from `s`, runs 1.5e-6 out of the flank's face beside its fold rail, so marching on
 to `P` instead of the chord does not hold either). A side the trim can take whichever way the trace
 fell asks that a given span within its meeting's reach of a face's boundary be read along it
-(#1039). Gates: `swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` (slow tier: the
-tooth space built, its volume and area within a hundred-millionth of cadrs's, in the test profile
-under the ordering of `reading`'s fold root in the source) and
-`swept_general::the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face` (slow
-tier: every crossing given beside a corner over the whole roll on both walls and within the fan's
-face); `swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from` (the chain from
-the toe's corner over −27° to −19°, its stretch, chord and branch, on both walls and in the fan's
-face); red and ignored, `the_toes_crossing_ends_on_its_rail_whichever_side_it_falls`. **What the rule gives is a tolerant
+(#1039).
+
+**A bound on subdivision near a pinch.** Where the cubic fit fails,
+`meeting::parametric` refines chords of the intersection in the parameters
+of both surfaces. A single input chord can yield up to 2²⁴ output chords.
+Check the 200,000-point limit as points are appended. The count can only
+grow, so this refuses exactly the same oversized traces as checking after
+each input chord. The hypoid's heel otherwise spends the benchmark's
+entire time budget refining a trace that will be discarded.
+
+The trim projects many points onto each boundary rail. `Sheet::rail_inverse`
+keeps the starting grid of each end rail separately, in station order,
+so ties and Newton starts stay the same. An interior rail samples its own
+grid. A moved or restricted sheet starts with empty caches. The regression
+`exact_runs::rails_keep_their_own_starts_and_read_only_the_rates_asked_for`
+checks points, first derivatives and projections before and after a move.
+
+The two slow tests cover the cut and its crossings.
+`swept_general::the_hypoid_gears_tooth_space_is_cut_by_its_pinion` checks volume
+and area within a hundred-millionth of cadrs's and a single shell with the
+same volume after STEP export and import.
+`swept_general::the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face`
+checks that every crossing given beside a corner over the whole roll lies
+on both walls and within the fan's face. The shorter test
+`swept_general::the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from`
+checks the chain from the toe's corner over −27° to −19°, its stretch,
+chord and branch, on both walls and in the fan's face.
+`the_toes_crossing_ends_on_its_rail_whichever_side_it_falls` remains red and ignored. **What the rule gives is a tolerant
 merge, not the exact topology**: at the toe the last 1.46e-2 before the corner is handed to the
 fan's rail (the stretch `P` to the corner), and the sliver of the fan's face between that rail and
 the walls' exact meeting — which stands 0.18 r² off the rail at `r` from the corner, about 430
