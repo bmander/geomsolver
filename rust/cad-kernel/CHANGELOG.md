@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.38.0] - 2026-12-13
+
 - Added `compile_sections` and `RadialSolid` for solids with star-shaped
   disk sections that shrink to a point at each end. `BandSweep::brep`
   uses this compiler to approximate a swept helical band with shared
