@@ -3,7 +3,7 @@
 //! diagnostic uses a grid. The constructed sheets are independent of it.
 #[path = "support/worm.rs"]
 mod worm;
-use cad_kernel::{Located,tolerance,sweeps::sweep_surface};
+use cad_kernel::{Located,tolerance,sweeps::{sweep_surface,GlobalTrim,Visibility}};
 use cad_kernel::swept::member::{Solid,Swept};
 use cad_kernel::util::space::{add,dot,scale};
 use std::f64::consts::TAU;
@@ -16,7 +16,9 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
     let roll = [0.,TAU];
     let located = Located::new(&tool,tolerance(tool.size()));
     let mut out = std::env::args().nth(1).map(std::fs::File::create).transpose()?.map(BufWriter::new);
-    if let Some(w) = &mut out { writeln!(w,"face,u,v,t,x,y,z,signed_area_ratio,outward_gap_acceleration,outward_probe")? }
+    if let Some(w) = &mut out { writeln!(w,"face,u,v,t,x,y,z,signed_area_ratio,outward_gap_acceleration,outward_probe,global_trim,covering_time")? }
+    let trim = GlobalTrim::new(&tool,roll)?;
+    let mut global = [0usize;3];
     let solid = Solid::new(&tool,0.02,1.)?;
     let swept = Swept::new(&solid,&path,roll);
     let mut charts = [0usize;3];
@@ -39,7 +41,7 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
                     let [l,h] = sheet.domain()[k];
                     l+(h-l)*([a,b][k] as f64+0.5)/grid as f64
                 });
-                let Some(q) = sheet.at(uv)? else { continue };
+                let Some((q,visibility)) = trim.at(i,&sheet,uv)? else { continue };
                 let [u,v,t] = q.uvt;
                 if !located.holds_parameters(i,[u,v]) { continue }
                 let speed = path.at(t)?.velocity(f.surface.point([u,v]));
@@ -52,11 +54,19 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
                     Some(false) => 0,Some(true) => 1,None => 2,
                 };
                 counts[side] += 1;
+                let (decision,at) = match visibility {
+                    Visibility::Exposed => (0,None),
+                    Visibility::Buried {at} => (1,Some(at)),
+                    Visibility::Unresolved => (2,None),
+                };
+                global[decision] += 1;
                 if let Some(w) = &mut out {
                     let [x,y,z] = q.point;
                     let label = ["outside","inside","unresolved"][side];
                     let gap = if f.reversed { -q.gap_acceleration } else { q.gap_acceleration };
-                    writeln!(w,"{i},{u},{v},{t},{x},{y},{z},{},{gap},{label}",q.area_ratio)?;
+                    let verdict = ["exposed","buried","unresolved"][decision];
+                    let time = at.map_or_else(String::new,|s| s.to_string());
+                    writeln!(w,"{i},{u},{v},{t},{x},{y},{z},{},{gap},{label},{verdict},{time}",q.area_ratio)?;
                 }
             } }
         }
@@ -64,6 +74,7 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
     if let Some(w) = &mut out { w.flush()? }
     println!("{} faces, charts solving for [u,v,t] {charts:?}, no unresolved boxes",tool.faces().len());
     println!("{buried} charts have strictly negative outward gap acceleration throughout");
+    println!("Global trim [exposed,buried,unresolved] {global:?}");
     println!("Outward probes [outside,inside,unresolved] {counts:?}, peak normal speed {worst:e}");
     Ok(())
 }

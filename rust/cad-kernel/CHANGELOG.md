@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Added `sweeps::GlobalTrim` to classify analytical contacts of helical
+  bands and convex polyhedra over the full motion. It returns witness
+  times for burial and can partition a chart into exposed, buried and
+  unresolved regions.
+
 - Added `sweeps::sweep_surface` for analytic contact between a smooth
   parametric surface and a screw motion or two relative screw motions.
   It returns local graphs with position, derivatives and fold bounds,

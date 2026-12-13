@@ -1829,6 +1829,40 @@ its source loops, its swept edges and the end poses. Global visibility and
 sewing are operations on those candidates. A contact chart by itself makes
 no assertion about the exterior of a solid.
 
+**Global trimming of analytical contact charts** (`sweeps::GlobalTrim`).
+Given a closed helical band or convex polyhedron, a chart from one of
+its faces, and a roll containing the chart, test the point on the chart
+against every pose of that same tool. The chart retains its trajectory.
+The tool and motion must use the same units. Source loops remain a
+separate trim. All decisions concern only roots on the specified face.
+
+At the contact time the active outward constraint F on the inverse path
+has F = F′ = 0. Bound F″ on an interval containing the contact time.
+Strict positivity gives strict separation everywhere else in that
+interval by Taylor's theorem. For a flank also require the upper bound
+on F to be smaller than |c| times the least angular gap between turns.
+This keeps the inverse point clear of every other lift. A coaxial
+rotation adds only a linear term to the angle. For a polyhedron the
+active plane needs only the normal component of acceleration.
+
+Search both remaining time intervals breadth first. One strictly
+containing pose gives `Buried` with its time. Only exclusion throughout
+the remaining roll together with the own-time test gives `Exposed`.
+A repeated contact can give `Unresolved`. So can a fold or a work
+limit. Preserve these regions. The point test `at` requires no finite
+normal displacement. The rectangle test `partition` applies the same
+rules to a ball enclosing the chart image, retaining a common witness
+for a whole buried cell. The image bound eliminates the dependent
+displacement using averaged derivatives over a segment to the root,
+including the residual at the segment's start. Fixing one chart
+parameter isolates cut intervals. Cells include their shared sides.
+They do not claim to trace a trim curve or close a shell.
+
+The gates in `swept_envelope` and `swept_membership::band` compare
+turning block walls, recurrent contact, independent rack equations on
+three worms, and both sides of a remote cut on a thread flank.
+See `rust/cad-kernel/lean/Trim.lean` for the conditional identities.
+
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
 `a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and

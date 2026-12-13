@@ -195,3 +195,46 @@ fn every_worm_face_covers_the_closed_form_contact_times() {
         if w.ratio > 0. { assert!(patch && partials.iter().all(|&n| n > 0),"{partials:?}") }
     }
 }
+
+#[test]
+fn global_trim_separates_the_inner_and_outer_walls_of_a_turning_block() {
+    use cad_kernel::sweeps::{GlobalTrim,Visibility};
+    let tool = cad_kernel::build::block([2.,-2.,-1.],[4.,2.,1.]).unwrap();
+    let roll = [0.,0.5];
+    let trim = GlobalTrim::new(&tool,[0.5,0.]).unwrap();
+    let mut checked = 0;
+    for (i,f) in tool.faces().iter().enumerate() {
+        let Surface::Plane(frame) = f.surface else { unreachable!() };
+        if frame.z[0].abs() < 0.99 { continue }
+        let r = frame.o[0];
+        let centre = frame.local([r,0.,0.]);
+        let uv = [0,1].map(|k| [centre[k]-0.25,centre[k]+0.25]);
+        let sweep = sweep_surface(&f.surface,&spin(),uv,roll,16).unwrap();
+        assert_eq!(sweep.sheets.len(),1);
+        let s = &sweep.sheets[0];
+        let centre = s.domain().map(|[l,h]| (l+h)*0.5);
+        let (q,side) = trim.at(i,s,centre).unwrap().unwrap();
+        let region = centre.map(|x| [x-0.001,x+0.001]);
+        let cells = trim.partition(i,s,region,4).unwrap();
+        assert_eq!(cells.len(),1);
+        if r == 2. {
+            assert_eq!(side,Visibility::Exposed);
+            assert_eq!(cells[0].visibility,Visibility::Exposed);
+            // A repeated contact one turn later precludes strict exposure.
+            let again = GlobalTrim::new(&tool,[0.,TAU+0.5]).unwrap();
+            assert_eq!(again.at(i,s,centre).unwrap().unwrap().1,Visibility::Unresolved);
+        } else {
+            for result in [side,cells[0].visibility] {
+                let Visibility::Buried {at} = result else { panic!("{result:?}") };
+                let [x,y,z] = spin().at(at).unwrap().inverse().point(q.point);
+                assert!(2. < x && x < 4. && y.abs() < 2. && z.abs() < 1.);
+            }
+        }
+        assert!(trim.at(100,s,centre).is_err());
+        assert!(trim.partition(i,s,region,0).is_err());
+        assert!(GlobalTrim::new(&tool,[0.,0.1]).unwrap().at(i,s,centre).is_err());
+        checked += 1;
+    }
+    assert_eq!(checked,2);
+    assert!(GlobalTrim::new(&tool,[0.,f64::NAN]).is_err());
+}

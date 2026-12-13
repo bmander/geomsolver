@@ -121,3 +121,93 @@ fn axial_slide_and_polar_seam() {
     assert_eq!(box_sweep.band_clearance([0.;3],0.).unwrap(),None);
     assert!(box_sweep.member([0.;3]).unwrap());
 }
+
+#[test]
+fn global_trim_checks_own_and_remote_poses_against_the_rack() {
+    use cad_kernel::{Located,tolerance,sweeps::{GlobalTrim,sweep_surface,Visibility}};
+    for w in [Worm::default(),
+        Worm {axial:[12.,21.],offset:23.,rise:1.25,ratio:0.075,taper:0.043,..Worm::default()},
+        Worm {axial:[12.,21.],offset:23.,rise:1.25,ratio:-0.042,taper:0.043,..Worm::default()}] {
+        let tool = w.tool().unwrap();
+        let located = Located::new(&tool,tolerance(tool.size()));
+        let motion = w.motion();
+        let roll = [0.,TAU];
+        let trim = GlobalTrim::new(&tool,roll).unwrap();
+        let mut counts = [0;4];
+        for (i,face) in tool.faces().iter().enumerate() {
+            let [lo,hi] = located.parameter_box(i);
+            let domain = [0,1].map(|k| [lo[k],hi[k]]);
+            let sweep = sweep_surface(&face.surface,&motion,domain,roll,4096).unwrap();
+            for sheet in &sweep.sheets {
+                let uv = sheet.domain().map(|[a,b]| (a+b)*0.5);
+                let Some((q,side)) = trim.at(i,sheet,uv).unwrap() else { continue };
+                let [u,v,t] = q.uvt;
+                if !located.holds_parameters(i,[u,v]) { continue }
+                assert!(rack(&w,q.point,t).abs() < 1e-10);
+                let gap = if face.reversed { -q.gap_acceleration } else { q.gap_acceleration };
+                match side {
+                    Visibility::Exposed => {
+                        counts[0] += 1;
+                        assert!(gap > 0.);
+                        for j in 0..=256 {
+                            assert!(rack(&w,q.point,TAU*j as f64/256.) >= -1e-11);
+                        }
+                    }
+                    Visibility::Buried {at} => {
+                        counts[1] += 1;
+                        assert!((0.0..=TAU).contains(&at) && rack(&w,q.point,at) < 0.);
+                        if gap > 0. && (at-t).abs() > 0.1 { counts[2] += 1 }
+                    }
+                    Visibility::Unresolved => counts[3] += 1,
+                }
+            }
+        }
+        assert!(counts[0] > 20 && counts[1] > 20 && counts[3] < 10,"{counts:?}");
+        if w.ratio == Worm::default().ratio { assert!(counts[2] > 10,"{counts:?}") }
+    }
+}
+
+#[test]
+fn global_trim_partitions_a_thread_flank_across_a_remote_cut() {
+    use cad_kernel::{Located,tolerance,sweeps::{GlobalTrim,sweep_surface,Visibility}};
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let located = Located::new(&tool,tolerance(tool.size()));
+    let trim = GlobalTrim::new(&tool,[0.,TAU]).unwrap();
+    let i = 9;
+    let [lo,hi] = located.parameter_box(i);
+    let sweep = sweep_surface(&tool.faces()[i].surface,&w.motion(),[0,1].map(|k| [lo[k],hi[k]]),[0.,TAU],4096).unwrap();
+    // Both ends are locally exposed. The earlier part of the turn
+    // covers only the lower end of this line on a single time graph.
+    let line = [[0.88;2],[0.218,0.247]];
+    let sheet = sweep.sheets.iter().find(|s| s.parameters() == [0,1] &&
+        s.cell()[2][0] <= 5.81 && s.cell()[2][1] >= 5.91 &&
+        s.domain().iter().zip(line).all(|(&[l,h],[a,b])| l <= a && b <= h)).unwrap();
+    let coarse = trim.partition(i,sheet,line,1).unwrap();
+    assert_eq!(coarse[0].visibility,Visibility::Unresolved);
+    let mut cells = trim.partition(i,sheet,line,1024).unwrap();
+    cells.sort_by(|a,b| a.domain[1][0].total_cmp(&b.domain[1][0]));
+    let mut last = line[1][0];
+    let mut widths = [0.;3];
+    for cell in &cells {
+        let [a,b] = cell.domain[1];
+        assert_eq!(a,last);
+        last = b;
+        let k = match cell.visibility {
+            Visibility::Exposed => 0,Visibility::Buried {..} => 1,Visibility::Unresolved => 2,
+        };
+        widths[k] += b-a;
+        for v in [a,0.5*(a+b),b] {
+            let uv = [line[0][0],v];
+            let (q,side) = trim.at(i,sheet,uv).unwrap().unwrap();
+            assert!(located.holds_parameters(i,uv));
+            match cell.visibility {
+                Visibility::Buried {at} => assert!(rack(&w,q.point,at) < 0. && at < q.uvt[2]-1.),
+                Visibility::Exposed => assert_eq!(side,Visibility::Exposed),
+                Visibility::Unresolved => {}
+            }
+        }
+    }
+    assert_eq!(last,line[1][1]);
+    assert!(widths[0] > 0.001 && widths[1] > 0.027 && widths[2] < 1e-6,"{widths:?}");
+}

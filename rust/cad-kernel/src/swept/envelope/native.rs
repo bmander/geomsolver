@@ -45,38 +45,64 @@ impl ContactSheet {
 
 impl Native {
     fn clamp(&self,p: Span) -> Span { [0,1].map(|i| p[i].clamp(self.domain[i][0],self.domain[i][1])) }
+}
 
-    fn enclosed(&self,over: [Span;2]) -> Option<Patch<2>> {
-        let law = &self.sheet.law;
+impl ContactSheet {
+    // Also usable on a partly bracketed rectangle. Enclose the image
+    // of every root that exists, without asserting existence throughout.
+    pub(super) fn enclosed(&self,over: [Span;2],placement: Rigid) -> Option<(Patch<2>,Span)> {
+        let law = &self.law;
         let path = law.path();
-        let mut cell = self.sheet.over(over);
-        let k = self.sheet.pivot;
-        // Parametric interval Newton. Every contact above the free
-        // rectangle remains in the contracted dependent coordinate.
-        let (base,_) = field(&law.surface,&path,variables(self.sheet.cell))?;
-        let slope = base.d(k).range();
+        let mut cell = self.over(over);
+        let k = self.pivot;
+        // A numerical contact only chooses an expansion centre. Enclose
+        // its residual even when it appears to vanish. If the graph is
+        // clipped, the centre need not itself be a root.
+        let centre = self.at(over.map(middle)).ok().flatten()
+            .map_or_else(|| cell.map(middle),|q| q.uvt);
+        let z = centre.map(Iv::point);
+        let residual = field(&law.surface,&path,z)?.0.value();
+        let params = self.parameters();
+        let delta = params.map(|i| Iv::new(cell[i][0],cell[i][1])-z[i]);
+        let mut slope = field(&law.surface,&path,variables(self.cell))?.0.d(k).range();
+        // Parametric interval Newton with a fixed centre. Retain
+        // the whole segment to each root for the mean value theorem.
+        let mut at = cell;
+        at[k] = [centre[k];2];
+        let value = field(&law.surface,&path,variables(at))?.0.value().range();
         let mut root = Iv::new(cell[k][0],cell[k][1]);
+        let mut g = field(&law.surface,&path,variables(cell))?.0;
         for _ in 0..3 {
-            let mut at = cell;
-            at[k] = [root.mid();2];
-            let (g,_) = field(&law.surface,&path,variables(at))?;
-            let next = root.meet(Iv::point(root.mid())-g.value().range()/slope);
+            slope = slope.meet(g.d(k).range());
+            let next = root.meet(z[k]-value/slope);
             if next == root { break }
             root = next;
-            cell[k] = root.bounds()?;
+            cell[k] = root.hull(z[k]).bounds()?;
+            g = field(&law.surface,&path,variables(cell))?.0;
         }
-        let (g,_) = field(&law.surface,&path,variables(cell))?;
-        let [u,v,t] = [0,1,2].map(|i| S::var(i,Iv::new(cell[i][0],cell[i][1])));
-        let x = jets::surface(&law.surface,u,v)?;
-        let (r,p) = jets::motion(&path,t)?;
-        let image = [0,1,2].map(|i| (0..3).fold(p[i],|a,j| a+r[i][j].times_to(x[j],1)));
-        let y = [0,1,2].map(|i| (0..3).fold(S::constant(Iv::point(self.placement.t[i])),
-            |a,j| a+image[j].times_to(S::constant(Iv::point(self.placement.r[i][j])),1)));
-        let d = self.sheet.parameters().map(|i| {
-            let rate = -g.d(i).range()/g.d(k).range().meet(slope);
+        slope = slope.meet(g.d(k).range());
+        let image = |[u,v,t]: [Iv;3]| {
+            let t = S::var(2,t);
+            let x = jets::surface(&law.surface,S::var(0,u),S::var(1,v))?;
+            let (r,p) = jets::motion(&path,t)?;
+            let y = [0,1,2].map(|i| (0..3).fold(p[i],|a,j| a+r[i][j].times_to(x[j],1)));
+            Some([0,1,2].map(|i| (0..3).fold(S::constant(Iv::point(placement.t[i])),
+                |a,j| a+y[j].times_to(S::constant(Iv::point(placement.r[i][j])),1))))
+        };
+        let y = image(cell.map(|[a,b]| Iv::new(a,b)))?;
+        let mid = image(z)?;
+        let d = params.map(|i| {
+            let rate = -g.d(i).range()/slope;
             y.map(|s| s.d(i)+s.d(k)*rate)
         });
-        Some(Patch {at:y.map(|s| s.value()),d,proved:true})
+        // Eliminate the dependent displacement before taking ranges.
+        // Even on a partial graph the segment lies in the box. Its
+        // averaged gradients obey 0 = residual + grad(g)·displacement.
+        let at = [0,1,2].map(|i| {
+            let shift = d[0][i]*delta[0]+d[1][i]*delta[1]-y[i].d(k)*residual/slope;
+            y[i].value().meet(mid[i].value()+shift)
+        });
+        Some((Patch {at,d,proved:true},cell[2]))
     }
 }
 
@@ -92,7 +118,7 @@ impl SurfaceDefinition for Native {
     }
     fn enclose(&self,over: [Span;2]) -> Patch<2> {
         let clipped = [0,1].map(|k| over[k].map(|x| x.clamp(self.domain[k][0],self.domain[k][1])));
-        self.enclosed(clipped).unwrap_or(Patch::ANY)
+        self.sheet.enclosed(clipped,self.placement).map_or(Patch::ANY,|p| p.0)
     }
     fn bounds(&self,range: [Span;2]) -> Box3 {
         let p = self.enclose(range).at;

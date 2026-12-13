@@ -22,7 +22,7 @@ use crate::util::bvh::{Bounds,Bvh};
 use crate::util::interval::Interval;
 use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,sub};
 
-mod band;
+pub(super) mod band;
 mod certificate;
 mod runs;
 pub(super) use runs::Depth;

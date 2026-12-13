@@ -24,7 +24,10 @@ impl Plane {
 }
 
 #[derive(Debug)]
-pub(super) struct Band { frame: Frame,ends: [f64;2],walls: [Plane;4],margin: f64 }
+pub(in crate::swept) struct Band {
+    frame: Frame,ends: [f64;2],walls: [Plane;4],margin: f64,
+    carriers: Vec<usize>,gap: f64,
+}
 
 impl Band {
     /// Recognise the six oriented carriers from their definitions. A
@@ -32,7 +35,7 @@ impl Band {
     /// The radial section is a trapezoid. With angular width strictly
     /// between zero and a turn at all four corners, both the band and
     /// the gap are connected, and the turns cannot intersect.
-    pub(super) fn of(tool: &Brep) -> Option<Self> {
+    pub(in crate::swept) fn of(tool: &Brep) -> Option<Self> {
         let frame = tool.faces().iter().find_map(|f| {
             let Surface::Defined(_,s) = &f.surface else { return None };
             let Carry::Screw {center,axis,..} = s.of::<Blend>()?.carry else { return None };
@@ -44,6 +47,7 @@ impl Band {
         let margin = 1e-12*size;
         let mut ends = [None,None];
         let mut planes: [Option<Plane>;4] = [None;4];
+        let mut carriers = Vec::new();
         for f in tool.faces() {
             let sign = if f.reversed { -1. } else { 1. };
             let (i,p) = match &f.surface {
@@ -53,6 +57,7 @@ impl Band {
                     let z = dot(sub(g.o,o),axis);
                     if ends[k].is_some_and(|t: f64| (z-t).abs() > margin) { return None }
                     ends[k] = Some(z);
+                    carriers.push(4+k);
                     continue
                 }
                 Surface::Cylinder(g,r) | Surface::Cone(g,r,_) => {
@@ -86,6 +91,7 @@ impl Band {
                 }
                 _ => return None,
             };
+            carriers.push(i);
             if let Some(q) = planes[i] {
                 let period = TAU*p.c;
                 let mut diff = p.d-q.d;
@@ -99,20 +105,45 @@ impl Band {
         let z = ends[0];
         let r = inner.radius(z);
         hi.d += hi.c*TAU*((hi.angle(r,z)-lo.angle(r,z))/TAU).floor();
+        let mut gap = TAU;
         for z in ends {
             let (r0,r1) = (inner.radius(z),outer.radius(z));
             if !(r0 > margin && r1 > r0) { return None }
             for r in [r0,r1] {
                 let w = hi.angle(r,z)-lo.angle(r,z);
+                gap = gap.min(TAU-w);
                 if !(w > 1e-9 && w < TAU-1e-9) { return None }
             }
         }
-        let band = Band {frame,ends,walls:[inner,outer,lo,hi],margin};
+        let band = Band {frame,ends,walls:[inner,outer,lo,hi],margin,carriers,gap};
         // Check the choice of angular period against the actual trim.
         if !tool.vertices().iter().all(|v| band.bound(v.p,[0.;3],0.,0.).0.abs() <= crate::geom::tolerance(size)) {
             return None
         }
         Some(band)
+    }
+
+    /// Active wall coefficients and the least rise from it to the
+    /// neighbouring turn. The angular width is affine on the section,
+    /// so the corner tests above suffice everywhere in the trapezoid.
+    pub(in crate::swept) fn carrier(&self,face: usize) -> (Frame,V,f64) {
+        let i = self.carriers[face];
+        if i >= 4 { return (self.frame,[0.,if i == 4 { -1. } else { 1. },0.],f64::INFINITY) }
+        let Plane {a,b,c,..} = self.walls[i];
+        let limit = if i < 2 { f64::INFINITY } else { c.abs()*self.gap-self.margin };
+        (self.frame,[a,b,c],limit)
+    }
+
+    /// Greatest constraint minimized over lifts. Upper bound over the
+    /// ball at the middle, lower bound over its entire time interval.
+    pub(in crate::swept) fn bounds(&self,q: V,v: V,acc: f64,h: f64,b: f64,spin: [f64;2]) -> [f64;2] {
+        let (mid,floor) = self.range(q,v,acc,h,b,spin);
+        // Include the roundoff of cancelling a large unwrapped angle
+        // against the lift, even when the active wall is radial.
+        let angular = self.walls[2].c.abs().max(self.walls[3].c.abs());
+        let error = 64.*f64::EPSILON*angular*(1.+spin[0].abs());
+        let upper = if mid.iter().all(|x| x.is_finite()) { self.least(mid) } else { f64::INFINITY };
+        [upper+error,self.least(floor)-error]
     }
 
     // A split between lifts j and j+1. The decision rules hold for

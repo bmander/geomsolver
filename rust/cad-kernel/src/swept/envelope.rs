@@ -14,6 +14,8 @@ use crate::util::taylor::{cross_to,dot_to};
 use std::sync::Arc;
 
 mod native;
+mod trim;
+pub use trim::{GlobalTrim,TrimCell,Visibility};
 type Span = [f64;2];
 type Cell = [Span;3];
 

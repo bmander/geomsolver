@@ -69,3 +69,23 @@ another pose. The solver does not trim an entire sheet from such a sample. The
 `locally_buried` test uses an enclosure of H over the full box. A negative
 outward second derivative suffices for local burial in the face interior.
 A distant pose can still cover a locally exposed contact.
+
+## Global trimming
+
+Run `lean Trim.lean` and `cargo test -p cad-kernel --test kernel global_trim_`.
+The worm example above writes a global decision and, for each buried
+contact, a covering time alongside the older finite probe.
+
+* `polar` gives the radial and angular accelerations on the inverse path.
+* `own` uses Taylor's remainder at a double zero to exclude nearby poses.
+  `lifts` excludes the neighbouring turns given the complementary gap.
+* `centred` eliminates the dependent displacement in the image bound.
+  The derivatives here are averages on the segment from an approximate
+  centre to any root in the box. The identity retains the residual.
+* `cover` combines local exclusion with exclusion on both sides of the
+  remaining roll. The strict witness for discarding a whole ball already
+  appears in `Sweep.inside`.
+
+The proofs assume the calculus identities and enclosures. They do not
+verify the numerical implementation, recognition of a solid, or that
+all the unresolved intervals form a particular trim curve.
