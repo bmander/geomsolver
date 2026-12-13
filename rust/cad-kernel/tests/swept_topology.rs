@@ -124,17 +124,114 @@ fn the_crest_can_follow_a_change_of_generator() {
 }
 
 /// The width increases to 2 atan(1/4) then decreases to 2 asin(1/5).
-/// A second crossing, or an equality at either event, must reach the
+/// An equality at either event must reach the
 /// general solver. It has no budget here.
 #[test]
-fn reopening_and_coincident_events_are_not_single_crests() {
+fn coincident_events_are_not_single_crests() {
     let rod = prism(&disc([0.;3],Z,5.),0.,10.).unwrap();
     let bar = block([4.,-1.,-1.],[12.,1.,1.]).unwrap();
-    for gap in [0.45,2.*0.25f64.atan(),2.*0.2f64.asin()] {
+    for gap in [2.*0.25f64.atan(),2.*0.2f64.asin()] {
         let lead = 2.*TAU/(TAU-gap);
         let path = Trajectory::Twist(Screw {origin:[0.;3],axis:Z,ratio:1.,advance:lead});
         let roll = [-3.,13.].map(|h| h*TAU/lead);
         let result = cut_from_within(&rod,&bar,&path,roll,0.002,tolerance(rod.size()),direct());
         assert!(matches!(result,Err(Unbuilt::Budget {stage:Stage::Membership | Stage::Arrangement,..})));
+    }
+}
+
+/// Integral of 2 r acos(x/r) from x to r.
+fn segment(x: f64,r: f64) -> f64 {
+    r*r*(x/r).acos()-x*(r*r-x*x).max(0.).sqrt()
+}
+
+#[test]
+fn both_sides_of_a_closed_band_survive_as_distinct_lumps() {
+    let gap = 0.45f64;
+    let bar = block([4.,-1.,-1.],[12.,1.,1.]).unwrap();
+    let reopened = cut(&bar,10.,2.*TAU/(TAU-gap),1.,Rigid::identity());
+    // From the root to the first crest the half-width is acos(4/r).
+    // Past the shoulders it is asin(1/r), decreasing to the stock.
+    let a = 4./(gap/2.).cos();
+    let b = 1./(gap/2.).sin();
+    let core = 16.*PI+gap*(a*a-16.)/2.-segment(4.,a);
+    let outer = (gap-PI)*(25.-b*b)/2.+segment(1.,5.)-segment(1.,b);
+
+    // The far edge of a bar *inside* the rod splits one angular arc
+    // into two. Its gap opens only after the extra turn is consumed.
+    let narrow = block([3.,-8.,-1.],[4.,8.,1.]).unwrap();
+    let split = cut(&narrow,10.,-18.,1.,Rigid::identity());
+    let turn = TAU/9.;
+    let c = 4./(turn/2.).cos();
+    let primary = 25.*PI-segment(3.,5.)-8.*turn;
+    let island = segment(4.,5.)-segment(4.,c)-turn*(25.-c*c)/2.;
+    for (b,area) in [(reopened,core+outer),(split,primary+island)] {
+        assert_eq!(b.lumps().len(),2);
+        assert_eq!(b.shells().len(),2);
+        assert!((volume(&b)-10.*area).abs() < 1e-7);
+        b.check(tolerance(b.size())).unwrap();
+        assert!(b.uses().iter().all(|pair| pair.len() == 2));
+    }
+}
+
+fn integrate(a: f64,b: f64,f: impl Fn(f64)->f64) -> f64 {
+    let h = (b-a)/4096.;
+    h*(0..4096).map(|i| f(a+(i as f64+0.5)*h)).sum::<f64>()
+}
+
+#[test]
+fn a_turn_that_closes_then_reopens_has_an_inner_loop() {
+    let corners = [[4.,0.,0.],[6.,2.,0.],[8.,0.,0.],[6.,-2.,0.],[4.,0.,0.]];
+    let edges = corners.windows(2).map(|p| ProfileEdge::Line {a:p[0],b:p[1]}).collect();
+    let p = Profile {origin:[0.;3],normal:Z,loops:vec![edges],names:Vec::new()};
+    let tool = prism(&p,0.,3.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:Z,ratio:1.,advance:0.});
+    let b = closed_within(&tool,&path,[0.,TAU-0.45],0.002,1e-7,direct()).unwrap();
+    assert_eq!(b.faces().iter().filter(|f| f.loops.len() == 2).count(),2);
+    let a = integrate(4.,8.,|r| {
+        let s = 2f64.sqrt()*r;
+        let half = if r*r < 40. { (4./s).acos()-PI/4. } else { PI/4.-(8./s).acos() };
+        r*(TAU-(0.45-2.*half).max(0.))
+    });
+    assert!((volume(&b)-3.*a).abs() < 1e-5);
+}
+
+/// Independent integration of the removed area. Once the crest
+/// moves inside the rim, the whole annulus outside it is gone.
+fn remaining(lead: f64,x: f64,y: f64) -> f64 {
+    let span = (y-x).min(2.);
+    let area = |h: f64| {
+        let t = h*TAU/lead.abs();
+        let r = if t <= TAU-2.*0.8f64.acos() { 5. } else { 4./((TAU-t)/2.).cos() };
+        segment(4.,r)+0.5*t*(r*r-16.)+PI*(25.-r*r)
+    };
+    let mut breaks = [x-1.,x+1.,y-1.,y+1.].map(|z| z.clamp(0.,20.));
+    breaks.sort_by(f64::total_cmp);
+    500.*PI-breaks.windows(2).map(|z| integrate(z[0],z[1],|t|
+        area(span.min(t-x+1.).min(y+1.-t)))).sum::<f64>()
+}
+
+#[test]
+fn finite_travel_trims_the_rim_and_the_moving_crest() {
+    let bar = block([4.,-8.,-1.],[12.,8.,1.]).unwrap();
+    let rod = prism(&disc([0.;3],Z,5.),0.,20.).unwrap();
+    let mut tilted = Rigid::turn([0.;3],[2.,-1.,4.],0.92);
+    tilted.t = [6.,7.,8.];
+    for (lead,x,y,faces,curves) in [
+        (6.,-2.,10.,8,0),(-6.,10.,23.,8,0),(6.,-0.4,19.6,8,0),
+        (2.25,-2.,10.,8,1),(2.25,4.,10.,11,2),(-2.25,4.,10.,11,2),(2.25,4.,5.9,11,2),
+    ] {
+        let m = if lead > 0. { Rigid::identity() } else { tilted };
+        let path = Trajectory::Twist(Screw {origin:m.point([0.;3]),axis:m.vector(Z),ratio:-2.,advance:-2.*lead});
+        let roll = [x,y].map(|h| h*TAU/(-2.*lead));
+        let b = cut_from_within(&rod.moved(&m),&bar.moved(&m),&path,roll,0.002,1e-7,direct()).unwrap();
+        b.check(1e-7).unwrap();
+        assert_eq!(b.faces().len(),faces);
+        assert_eq!(b.edges().iter().filter(|e| e.curve.kind() == "sheet cut").count(),curves);
+        let v = remaining(lead,x,y);
+        assert!((volume(&b)-v).abs() < 1e-5,"{} vs {v}",volume(&b));
+        if lead == 6. && x == -2. {
+            let a: f64 = b.faces().iter().map(|f| area(&b,f)).sum();
+            assert!((a-806.9351761).abs() < 1e-6);
+        }
     }
 }
