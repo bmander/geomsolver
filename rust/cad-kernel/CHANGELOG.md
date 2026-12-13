@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.38.2] - 2026-12-13
+
 - Finite screw cuts now track multiple angular gaps as they open,
   close or cross cutter corners. Uncut stock at the travel stops
   joins pieces that are separate in the middle of the cut.
