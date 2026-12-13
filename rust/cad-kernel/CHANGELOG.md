@@ -13,6 +13,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ranges of turns together. Ambiguous cases retain the distance and
   trim searches.
 
+## [0.38.1] - 2026-12-13
+
 - Convex polyhedra translated along a segment now build directly from
   their support faces and silhouette edges. Screw sweeps use radius and
   height bounds to skip unreachable patches and turns, and can classify
