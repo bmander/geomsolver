@@ -151,6 +151,8 @@ impl Held {
 /// miss works out again, and where swept solids are meshed (`Sketch::field_meshing`), a setting.
 #[derive(Clone, Debug, Default)]
 pub struct Caches {
+    /// Optional compiler session. The only entries carried across source edits.
+    pub incremental: Option<Rc<crate::solid::Incremental>>,
     /// Each curve's polyline, remembered against everything it was computed from
     /// (`curve_polyline`).  A pick walks every drawn curve on every pointer move, and a traced
     /// curve's polyline is a march of `CURVE_STEPS` block solves — nine milliseconds a move on
@@ -316,6 +318,7 @@ impl Caches {
     /// for the drawing itself, not for a copy dropped once the stratum is read.
     pub fn shared(&self) -> Caches {
         Caches {
+            incremental: self.incremental.clone(),
             polyline: self.polyline.clone(),
             solid: self.solid.clone(),
             placed: self.placed.clone(),

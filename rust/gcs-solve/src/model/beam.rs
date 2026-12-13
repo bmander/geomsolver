@@ -185,3 +185,9 @@ pub struct Beam {
     pub section: Section,
     pub material: Option<String>,
 }
+
+// Object file schema.
+crate::record!(Beam { name, lines, section, material });
+crate::record!(Over { text, unknowns, own });
+crate::record!(Section { props, over });
+crate::choice!(SectionProp { A, Iy, Iz, J, Sy, Sz });

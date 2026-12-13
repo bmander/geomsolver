@@ -65,6 +65,10 @@ jobs:
           npm test
         working-directory: web
 
+      - name: Precompile example models and surfaces
+        run: npm run precompile
+        working-directory: web
+
       - name: Stage the site
         run: |
           mkdir -p _site

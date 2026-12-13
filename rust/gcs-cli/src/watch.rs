@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use std::sync::{Arc,Mutex};
 use std::time::Instant;
 
-use gcs_core::progress::{Listener,Timings,Work};
+use gcs_core::progress::{Listener,Made,Reuse,Timings,Work};
 
 use crate::cad::progress::stage;
 
@@ -38,12 +38,13 @@ pub struct Watch {
     say: Say,
     open: Arc<Mutex<Vec<Open>>>,
     stop: Arc<AtomicBool>,
+    made: std::cell::RefCell<Reuse>,
     pub timings: std::cell::RefCell<Timings>,
 }
 
 impl Watch {
     pub fn new(say: Say) -> Rc<Watch> {
-        let watch = Rc::new(Watch {say,open: Default::default(),stop: Default::default(),timings: Default::default()});
+        let watch = Rc::new(Watch {say,made: Default::default(),open: Default::default(),stop: Default::default(),timings: Default::default()});
         if say != Say::Nothing {
             crate::cad::progress::start();
             let (open,stop) = (watch.open.clone(),watch.stop.clone());
@@ -53,6 +54,12 @@ impl Watch {
             });
         }
         watch
+    }
+
+    pub fn summary(&self) {
+        if let Some(lines) = self.made.borrow().summary() {
+            for line in lines { stage(&line); }
+        }
     }
 
     /// Whether a line is said for work done, `total` seconds in all: `first` time it is done, or
@@ -84,6 +91,12 @@ fn still(open: &Mutex<Vec<Open>>) {
 }
 
 impl Listener for Watch {
+    fn made(&self, what: Made, subject: &str) {
+        if self.say == Say::Everything {
+            if let Some(line) = self.made.borrow_mut().record(what, subject) { stage(&line); }
+        }
+    }
+
     fn begin(&self,work: &Work) {
         if let Ok(mut open) = self.open.lock() {
             open.push(Open {work: work.clone(),since: Instant::now(),next: FIRST,said: false});

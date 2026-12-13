@@ -137,6 +137,31 @@ pub fn check(e: &Elaborated) -> Vec<Diag> {
     }
 }
 
+/// Compile the component's structural boundary in local coordinates. An input
+/// left to the caller is a column after the owned ones. The matching travels
+/// across changes of instance, dimensions and placement with the same incidence.
+/// Rows, names, diagnostics and the parent solve remain the caller's.
+fn part_structure(sk: &Sketch, adj: &Vec<Vec<usize>>, own: usize, total: usize)
+    -> (Vec<usize>, BTreeSet<usize>, Vec<i32>) {
+    use crate::archive::Wire;
+    let slot = crate::object::Slot::new(sk, "structure", |out| {
+        (own, total).put(out)?;
+        adj.put(out)
+    });
+    if let Some(hit) = slot.as_ref().and_then(|s| s.load()) { return hit }
+    // PT3 includes unbound formals. PT2 considers only the part's own unknowns.
+    let wide = dulmage_mendelsohn(adj, total);
+    let mate = if own == total { wide.mate_col } else {
+        let narrow: Vec<Vec<usize>> =
+            adj.iter().map(|a| a.iter().copied().filter(|&c| c < own).collect()).collect();
+        dulmage_mendelsohn(&narrow, own).mate_col
+    };
+    let unmatched = (0..own).filter(|&c| mate[c] < 0).collect();
+    let result = (unmatched, wide.over_rows.into_iter().collect(), wide.mate_row);
+    if let Some(s) = slot { s.save(&result); }
+    result
+}
+
 /// `check`, unsaid.
 fn check_parts(e: &Elaborated) -> Vec<Diag> {
     let prog = &e.program;
@@ -187,24 +212,10 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         let adj: Vec<Vec<usize>> = row_k.iter()
             .map(|&k| all[k].iter().filter_map(|c| local.get(c).copied()).collect())
             .collect();
-        // PT3 is judged over its own unknowns and the formals the call left unbound, which its
-        // rows may determine or leave to the parent, and PT2 over its own alone: the same matching
-        // where the call left none
-        let wide = dulmage_mendelsohn(&adj, cols.len());
-        let unmatched: Vec<usize> = if n_own == cols.len() {
-            (0..n_own).filter(|&c| wide.mate_col[c] < 0).collect()
-        } else {
-            let narrow: Vec<Vec<usize>> =
-                adj.iter().map(|a| a.iter().copied().filter(|&c| c < n_own).collect()).collect();
-            let dm = dulmage_mendelsohn(&narrow, n_own);
-            (0..n_own).filter(|&c| dm.mate_col[c] < 0).collect()
-        };
-        // the rows it leaves over, spent for the parts around it, and those PT3 says: of no own
-        // unknown, or past what they take
-        let over: BTreeSet<usize> = wide.over_rows.into_iter().collect();
+        let (unmatched, over, mate_row) = part_structure(sk, &adj, n_own, cols.len());
         let mut fused: Vec<u32> = Vec::new();
         for (k, cols) in adj.iter().enumerate() {
-            if wide.mate_row[k] < 0 {
+            if mate_row[k] < 0 {
                 spent.insert(row_k[k]);
             }
             let id = all_c[row_k[k]];

@@ -421,3 +421,8 @@ impl Sketch {
         (t.about.kind == EntKind::Point).then_some((t.rep.i(), t))
     }
 }
+
+// Object file schema.
+crate::record!(Derivation { param, terms });
+crate::record!(Mirror { copy, rep, negated, datum });
+crate::record!(Turn { copy, rep, about, k, n });

@@ -21,7 +21,7 @@ comma := ,
 # running the case that was compiled in weeks ago.
 RUST_SRC := $(shell find rust/cad-kernel/src rust/gcs-solve/src rust/gcs-core/src rust/gcs-ffi/src rust/gcs-cli/src \
                         rust/examples rust/lib -name '*.rs' -o -name '*.sv')
-RUST_CONFIG := rust/Cargo.toml $(wildcard rust/*/Cargo.toml) rust/Cargo.lock rust/rust-toolchain.toml
+RUST_CONFIG := $(wildcard rust/*/build.rs) rust/Cargo.toml $(wildcard rust/*/Cargo.toml) rust/Cargo.lock rust/rust-toolchain.toml
 WASM_TARGET := wasm32-unknown-unknown
 # The native triple, named so the release artefacts can be asked for together (see `release`)
 # and so they then come out of one directory whether asked for together or alone.

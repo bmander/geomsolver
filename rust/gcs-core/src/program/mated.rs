@@ -133,12 +133,24 @@ fn placed(sk: &Sketch, world: &World, parts: &[Mated]) -> Option<Vec<f64>> {
         alone.orientations.retain(|k, _| {
             crate::decompose::branch_key_points(k).is_some_and(|ps| ps.into_iter().any(its))
         });
-        if !solve(&mut alone, SolveOpts::default()).settled() {
-            return None;
-        }
-        for &p in &part.own {
-            x[p as usize] = alone.params[p as usize].value;
-        }
+        // The isolated system includes the original seeds, held inputs and branch.
+        // Keep its entire indexed sketch in the key, conservatively missing on a
+        // renumbering. Neither the placement nor the final assembly solve is cached.
+        use crate::archive::Wire;
+        let slot = crate::object::Slot::new(sk, "pose", |out| {
+            part.own.put(out)?;
+            alone.put(out)
+        });
+        let pose = match slot.as_ref().and_then(|s| s.load::<Vec<f64>>()) {
+            Some(values) if values.len() == part.own.len() => values,
+            _ => {
+                if !solve(&mut alone, SolveOpts::default()).settled() { return None }
+                let values: Vec<_> = part.own.iter().map(|&p| alone.params[p as usize].value).collect();
+                if let Some(s) = slot { s.save(&values); }
+                values
+            }
+        };
+        for (&p, value) in part.own.iter().zip(pose) { x[p as usize] = value; }
     }
     // 2. each frame placed, what each part made standing in space carried with it rigidly
     // (`Sketch::rigid`) — its points' lifts by their own rows — and the rest of it held, none of

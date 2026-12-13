@@ -688,3 +688,19 @@ pub fn article(word: &str) -> String {
     let an = word.starts_with(|c: char| "aeiou".contains(c));
     format!("{} {word}", if an { "an" } else { "a" })
 }
+
+// Object file schema.
+crate::record!(ArcE { center, start, end, radius, class, round });
+crate::record!(AxisE { d, a, placed, class });
+crate::record!(Chart { u, v, o, origin, normal, planar, place, square, along, stands_at });
+crate::record!(CircleE { center, radius, class, round });
+crate::choice!(EntKind { Point, Line, Circle, Arc, Spline, Frame, Curve, Face, Solid, Surface, Motion,
+    Envelope, Axis, Meshing, Traced });
+crate::record!(EntRef { kind, idx });
+crate::record!(FrameE { rides, chart, joint, class });
+crate::record!(Joint { axis, ratio, advance, motion });
+crate::record!(LiftE { point, x });
+crate::record!(LineE { p1, p2, class });
+crate::record!(Param { value, fixed, name, scale });
+crate::record!(PointE { x, y, z, plane, chart });
+crate::record!(SplineE { ctrl, knots, weights, class });

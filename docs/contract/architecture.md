@@ -290,6 +290,36 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   A plane that takes away everything fails the picture (1, nothing written), as a plane the
   document lacks does.  What a section takes away whole is drawn as if hidden, byte for byte
   (`a_section_takes_away_what_is_in_front_of_its_plane`).
+  **Batch builds** (#1126). Each `solventc` process starts fresh. `compile` writes
+  an editable `.svo`. `solve` writes a `.svs` only for a settled solution, including
+  the compiled section, branch choices and serializable static parts. `build` and
+  `--step-assembly` use a content-addressed directory. `--clean` bypasses automatic
+  reads and writes. There is no persistent process. A missing cache is a cold build.
+  The portable format (`gcs-core::object`) is fixed-width little-endian, for trusted
+  builds. Check its version, compiler and kernel sources, and checksum before use.
+  Explicit object inputs carry their own source snapshot. A cache hit also requires
+  the effective source and ordered linked inputs, including exchange files, to match.
+  **Component boundaries**. A compiled module's lowered syntax is independent of
+  its caller. Link it with new spans, anonymous names and statement IDs. Resolve
+  transitive imports again and leave preview geometry out of callers
+  (`compiled_definitions_relocate_like_a_fresh_parse`). Match local constraints
+  by incidence and owned and unbound columns. Reuse an isolated pose only for
+  the same reduced system including held inputs, seeds and orientations. The
+  assembly solves coupled variables and placement afresh after an edit
+  (`reuse_local_structure_and_isolated_solution_but_solve_the_mate_again`).
+  **Exact exports**. Reuse a validated round or chamfer only when its terms,
+  measured inputs and the recipe, origin and inputs of the body it reads match.
+  Persist static parts under the kernel's solved recipe
+  identity. Recheck the loaded boundary. Mirrored parts and continuous sweeps take
+  their regular paths. Always write current names, colours and placements and
+  verify STEP. `--progress` counts reused and rebuilt parts once per definition.
+  `gcs-cli/tests/incremental.rs` compares fresh processes with clean outputs and
+  exercises the standalone files. The slow tier includes the 13 rounded pads.
+  **Published examples**. Build with the deployed WASM. Verify content hashes
+  and use the opening solution only for the default solver. Keep the compiled
+  checkpoint when a solve times out. Drawing overrides and changed dependencies
+  invalidate the bound model. The browser's surface store takes precedence over
+  published surfaces (`web/src/test/compiled.test.ts`).
   **A long run says what it is doing** (#320): the core tells whoever listens on its thread
   (`progress::listen`) when work begins and ends — the elaboration, the solve and the diagnosis,
   which the CLI wraps in `progress::during`, and inside them each solid built

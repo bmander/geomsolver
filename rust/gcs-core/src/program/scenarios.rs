@@ -457,3 +457,7 @@ pub(super) fn stated(sk: &Sketch, text: &str, want: Dim, what: &str, why: &str)
 fn material(kind: EntKind) -> bool {
     kind.runs_along() || matches!(kind, EntKind::Point | EntKind::Face | EntKind::Solid)
 }
+
+// Object file schema.
+crate::record!(Line { stmt, item });
+crate::record!(Stated { scenario, stmt, supports, loads, requirements, heads, driven, readings });

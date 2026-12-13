@@ -155,6 +155,70 @@ its instance's frame. A mirrored instance is a part of its own. `--solid NAME` a
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
 
+### Compiled and solved modules
+
+Each `solventc` invocation exits when its work is done. The files it reads and writes
+are the only state shared between builds. For example, compile a part, solve its
+drawing, then export that solution in a third process.
+
+```sh
+build/solventc compile pad.sv -o pad.svo
+build/solventc solve pad.svo -o pad.svs
+build/solventc build pad.svs --progress --step-assembly pad.step
+```
+
+- **Compile** writes the module definitions, the original text, the dependencies'
+  identity and the editable elaboration. It stops before the document solve.
+  A component definition alone is a template. To solve an instance, supply its inputs
+  in the model or its preview.
+- **Solve** starts with the compiled sketch. Only a settled solution produces a
+  `.svs` file. It carries the compiled section, solved sketch, branch choices, solver
+  report and any static exact parts the kernel can store. An unsupported part takes
+  its ordinary export path. The solved file can be used without its sibling `.svo`.
+- **Build** takes a source, compiled or solved model and accepts the usual checks
+  and exports. When using an object as the input, the embedded source is the
+  snapshot being built. Keep the imports available beside it or supply them with
+  `--module`. A change to an import or a `--set` value invalidates the bound result.
+
+For an assembly that says `use pads (Pad)`, supply the compiled library explicitly.
+The same definitions can then be instantiated at different parameter values.
+
+```sh
+build/solventc compile pads.sv -o pads.svo
+build/solventc build bot.sv --module pads=pads.svo --step-assembly bot.step
+build/solventc build bot.sv --cache-dir .solvent-cache --progress --step-assembly bot.step
+```
+
+Each `--module NAME=PATH` takes precedence over the source for that import.
+A solved library can also supply exact parts built by its preview. Only matching
+recipes are reused. Imports of that module are linked afresh. To keep the main source authoritative,
+`solventc bot.sv --compiled bot.svs` tries the trusted file and falls back to the
+source if it is missing, damaged or stale. The legacy check command can write an
+editable object with `--compile bot.svo` and continue on to the solve.
+
+**Automatic reuse** is enabled for `build` and `--step-assembly` with the default kernel
+plan. It uses the `solventc` directory under `XDG_CACHE_HOME` (or `LOCALAPPDATA` on
+Windows), falling back to `~/.cache/solventc`. Choose a directory with `--cache-dir`
+or bypass automatic reads and writes with `--clean`. An unavailable cache leaves
+the normal source build available. Use only trusted object files and cache
+directories. Delete the cache to reclaim space.
+
+Repeat an export with `--progress` to see which parts were reused. An edit still
+expands the assembly, reusing compiled module declarations, local constraint
+matching, eligible isolated poses, fillet and chamfer geometry and exact static
+parts by content. The parent
+solves coupled constraints. The export always uses the current names and placements.
+
+**Web examples** are precompiled during the Pages build. With the current WASM
+module, run `npm run build` in `web/`, then `npm run precompile` for the library or
+`npm run precompile -- swept_torus.sv` for one example. The generated index in
+`dist/examples/compiled.json` lists compiled and solved models and display surfaces
+by content. The page loads only what the selected example needs. If the solution
+is missing, the page can solve the compiled sketch. Each example gets 180 seconds
+by default (`SOLVENT_EXAMPLE_SECONDS`). Missing stages run in the browser.
+
+### Multiple outputs
+
 One run can write many outputs. Each `--stl`, `--step`, `--step-assembly`, `--gltf` and `--png` is an output of its
 own, and every one of them reads the run's single build of a solid. So a part that takes minutes
 to shape is shaped once however many files are made of it:

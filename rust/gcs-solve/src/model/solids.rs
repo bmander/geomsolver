@@ -1173,3 +1173,34 @@ impl DerivedE {
         })
     }
 }
+
+// Object file schema.
+crate::record!(DerivedE { solid, plane, at, dims, name, class });
+crate::record!(Ease { about, along, numbers });
+crate::record!(EnvelopeE { surface, motion, roll, name, class, held });
+crate::record!(Extent { text, value });
+crate::record!(FaceE { edges, edge_names, holes, plane, name, class });
+crate::record!(FaceLoop { edges, edge_names });
+crate::record!(FamilyLeg { face, held, at, ents });
+crate::choice!(Flank { Envelope(a0), Formed(a0), Traced(a0) });
+crate::choice!(Held { Not(a0), Revolution { axis, edge }, Set { probe, shape } });
+crate::record!(Length { value, text });
+crate::record!(MeshingE { flanks, motion, roll, name, class, ease });
+crate::choice!(MotionDef { Rotation { axis, ratio, advance }, Turn { centre, ratio }, Translation { axis,
+    advance }, Relative { source, observer }, Inverse { of }, Joint { axis, ratio, advance }, Driven { of,
+    law, over }, Guided { guide, frame, frenet }, Followed { frame, over } });
+crate::record!(MotionE { def, name, class, numbers, about });
+crate::choice!(Roll { Stated(a0), Through });
+crate::choice!(Sense { Ccw, Cw });
+crate::choice!(SetKind { Cone, Cylinder, Plane });
+crate::record!(SetShape { kind, axis, origin, number, stood, reference });
+crate::record!(SolidBearing { solid, path, stmt, span });
+crate::record!(SolidClaim { requirement, a, b, over, stmt });
+crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion, roll }, Prism { face, from,
+    to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
+    Region { probe, terms }, Family { face, station, over, legs }, Given(a0) });
+crate::record!(SolidE { def, name, class, written, material, binding });
+crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });
+crate::record!(SurfaceE { solid, edge, span, name, class });
+crate::record!(Sweep { over, motion, declared });
+crate::record!(TracedE { body, args, values, over, home, name, class });

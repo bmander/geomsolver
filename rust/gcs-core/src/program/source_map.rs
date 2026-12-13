@@ -275,7 +275,7 @@ impl SourceMap {
 pub use crate::vocab::public_path;
 
 /// A sketch, where each of its parts came from, and what was wrong with the program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Elaborated {
     pub sketch: Sketch,
     pub map: SourceMap,
@@ -416,3 +416,14 @@ fn reparse(text: &str, like: &Program) -> Option<Program> {
 pub(super) fn spans(prog: &Program) -> BTreeMap<StmtId, Span> {
     prog.stmts().map(|st| (st.id, st.span)).collect()
 }
+
+// Object file schema.
+crate::record!(Elaborated { sketch, map, diags, scenarios, measures, values, value_claims, measured_claims,
+    taken; program });
+crate::record!(InstPath { 0 });
+crate::record!(Instanced { path, prefix, comp, drawn });
+crate::choice!(Made { Ent(a0), Con(a0), Gauge });
+crate::record!(Site { stmt, span, path });
+crate::record!(SourceMap { private_names, of_entity, of_constraint, names, writable, by_name, made, drawn,
+    twin_of, image_of, held_within, instances, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
+    unseeded, joined });

@@ -927,10 +927,18 @@ export class SketchView {
   }
 
   /** Project navigation starts a separate edit history; undo must never cross file boundaries. */
-  openProjectFile(text: string): boolean {
+  openProjectFile(text: string, compiled?: Uint8Array): boolean {
     const chosen = this.scenario;
     this.scenario = '';
-    if (!this.another(() => this.reread(text, true, false))) {
+    if (!this.another(() => {
+      const restored = compiled && Document.restore(text, compiled,
+        this.autoSolve && !this.usePlan && this.method === 'dogleg');
+      if (!restored) return this.reread(text, true, false);
+      performance.mark('gcs:restored', { detail: { solved: !!restored.result } });
+      this.redoStack = [];
+      this.swap(restored.doc, true, false, restored.result);
+      return true;
+    })) {
       this.scenario = chosen;
       return false;
     }
@@ -1028,7 +1036,7 @@ export class SketchView {
 
   /** Adopt an elaboration already in hand — the seam every structural edit goes through, so
    *  there is exactly one place where the drawing is replaced. */
-  private swap(next: Document, fit: boolean, carry = false): void {
+  private swap(next: Document, fit: boolean, carry = false, restored: SolveResult | null = null): void {
     this.settle(carry);               // before the swap: nothing in flight may reach the new sketch
     const held = carry ? this.namesOf(this.selected) : [];
     const heldSolids = carry ? this._solids : [];
@@ -1060,7 +1068,8 @@ export class SketchView {
     this.litConstraint = null;
     this.pastes = 0;              // a fresh sheet: the next paste starts its cascade over
     this.releasePlan();
-    this.afterEdit();
+    this.releaseSystem();
+    this.afterEdit(restored);
     this.onProgram();
     // after the solve: loading a case can move the geometry a long way
     if (fit) this.fit();
@@ -1270,7 +1279,7 @@ export class SketchView {
   /** Every mutation ends here.  A failed solve leaves the last good geometry on screen: the
    *  failure is reported by the diagnosis, not by exploded geometry (which would also mislead
    *  the conflict search). */
-  afterEdit(): SolveResult | null {
+  afterEdit(restored: SolveResult | null = null): SolveResult | null {
     this.wsCache = null;
     // A dimension still being laid down is being *said*, not solved, and the drawing holds
     // still under the number while somebody decides where to put it and which one it is: no
@@ -1287,7 +1296,11 @@ export class SketchView {
     // whether the pose diagnosed is this edit's answer: a failed solve's pose is put back to the
     // last good geometry, which this drawing does not hold
     let settled = true;
-    if (this.autoSolve) {
+    if (restored) {
+      // Only the first opening can supply a solution. Every edit runs the normal solve.
+      this.lastResult = restored;
+      this.lastPlan = null;
+    } else if (this.autoSolve) {
       const xBefore = this.sketch.getX();
       this.lastResult = this.solveOnce();
       if (!this.lastResult.success) this.sketch.setX(xBefore);

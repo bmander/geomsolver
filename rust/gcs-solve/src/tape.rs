@@ -993,3 +993,10 @@ pub fn derivatives_along(flat: &[f64], x: &[f64], dir: &[f64]) -> Option<[f64; 4
     let j = eval_num::<Jet>(flat, &xs)?;
     Some([j.nth(0), j.nth(1), j.nth(2), j.nth(3)])
 }
+
+// Object file schema.
+crate::choice!(Fn1 { Sqrt, Abs, Sin, Cos, Tan, Asin, Acos, Atan, Exp, Ln, Log, Floor, Ceil, Round });
+crate::choice!(Fn2 { Atan2, Min, Max, Hypot });
+crate::choice!(Op { Const(a0), Var(a0), Neg(a0), Add(a0, a1), Sub(a0, a1), Mul(a0, a1), Div(a0, a1), Pow(a0,
+    a1), Call1(a0, a1), Call2(a0, a1, a2) });
+crate::record!(Tape { ops, flat, n_vars });

@@ -1507,3 +1507,16 @@ impl<'a> Walk<'a> {
         }
     }
 }
+
+// Object file schema.
+crate::record!(AlongRead { solid, face, layer, along, line, held });
+crate::record!(Apart { solid, faces, layer, at });
+crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
+crate::record!(MeasuredClaim { text, span, prefix, cond, env });
+crate::record!(Pruned { solid, face, faces, apart, at });
+crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
+crate::record!(Unbuilt { at, solid, why });
+crate::record!(Unmade { at, solid, blocks, pairs });
+crate::record!(ValueClaimed { text, span, holds, reads });
+crate::record!(Valued { value, dim });
+crate::record!(WhenRead { at, truth, reads });

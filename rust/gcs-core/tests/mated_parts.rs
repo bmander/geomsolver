@@ -165,3 +165,39 @@ fn what_a_frame_carries_rigidly_is_derived_with_no_image() {
     assert!(carried, "{} derived", derived.len());
     assert!(sk.derived_mask()[1]);
 }
+
+#[test]
+fn reuse_local_structure_and_isolated_solution_but_solve_the_mate_again() {
+    use gcs_core::{object::Components, program::elaborate_with, solid::{Incremental, Store}};
+    use std::{cell::RefCell, rc::Rc};
+
+    #[derive(Debug, Default)]
+    struct Observed(Components, RefCell<Vec<String>>);
+    impl Store for Observed {
+        fn load(&self, kind: &str, id: u64) -> Option<Vec<u8>> {
+            let bytes = self.0.load(kind, id)?;
+            self.1.borrow_mut().push(kind.into());
+            Some(bytes)
+        }
+        fn save(&self, kind: &str, id: u64, bytes: Vec<u8>) { self.0.save(kind, id, bytes) }
+    }
+
+    let store = Rc::new(Observed::default());
+    let build = |text: &str| {
+        let reference = fixtures::unsolved_in_examples(text);
+        let mut cache = Incremental::default();
+        cache.store = Some(store.clone());
+        store.1.borrow_mut().clear();
+        let e = elaborate_with(&reference.program, Some(Rc::new(cache)));
+        assert!(e.ok());
+        assert_eq!(e.sketch.get_x(), reference.sketch.get_x());
+        store.1.borrow().clone()
+    };
+    build(SKEW);
+    let moved = build(&SKEW.replace("30mm", "35mm"));
+    assert!(moved.iter().any(|k| k == "structure"), "{moved:?}");
+    assert!(moved.iter().any(|k| k == "pose"), "{moved:?}");
+    let resized = build(&SKEW.replace("17.5mm", "18.5mm"));
+    assert!(resized.iter().any(|k| k == "structure"));
+    assert!(!resized.iter().any(|k| k == "pose"));
+}

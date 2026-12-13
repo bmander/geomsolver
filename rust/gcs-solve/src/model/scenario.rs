@@ -305,3 +305,16 @@ impl Scenario {
         self.readings.iter().find(|r| r.of.solid() == Some(solid)).map(|r| r.plane)
     }
 }
+
+// Object file schema.
+crate::choice!(Applied { Ent(a0), Face(a0), Beam(a0) });
+crate::choice!(Hold { Fixed, Pinned });
+crate::choice!(InPlane { Stress, Strain });
+crate::record!(Load { kind, at, value });
+crate::choice!(LoadKind { Force, Pressure, Acceleration });
+crate::choice!(LoadValue { Vector(a0), Along { magnitude, along }, Scalar(a0) });
+crate::choice!(Output { Deflection, Safety, Mode, Buckling, Compliance });
+crate::record!(PlaneReading { plane, of });
+crate::record!(Requirement { output, of, along, count, compare, value, claim });
+crate::record!(Scenario { name, extends, supports, loads, requirements, readings });
+crate::record!(Support { hold, at, along });

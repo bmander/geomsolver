@@ -343,3 +343,13 @@ impl TermNumber {
         Some(self.c + m * x.value)
     }
 }
+
+// Object file schema.
+crate::record!(FaceRef { solid, path, surface, smooth });
+crate::choice!(Member { Sheet { rails, name }, Face { face, name } });
+crate::choice!(RegionShape { Ball { center }, Cylinder { line }, Cone { axis }, Plane { along, from, sign },
+    Measured { of }, FaceSide { face }, Angle { a, b }, Ends { edge }, Sheet { rails, side }, Enclosed {
+    members }, Section { face }, Swept { motion, roll, face }, Outside { set }, Join { of } });
+crate::record!(RegionTerm { shape, cmp, lo, hi, grow, name });
+crate::choice!(Target { Ent(a0), Face(a0), Set { probe, terms } });
+crate::record!(TermNumber { c, free });

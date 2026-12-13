@@ -286,3 +286,10 @@ impl Diag {
         line_col(text, self.span.lo)
     }
 }
+
+// Object file schema.
+crate::choice!(Code { E001, E002, E003, E004, E015, E020, E021, E022, E023, E031, E040, E041, E060, E061,
+    E062, E065, E067, E070, E071, E072, E080, E081, E082, E084, E100, E101, E102, E103, E104, E105, E106,
+    E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W201, W202,
+    W203, W204, W205, W206, W207, N080 });
+crate::record!(Diag { code, span, stmt, message, cause });

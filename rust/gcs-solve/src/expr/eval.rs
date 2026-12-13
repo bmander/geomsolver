@@ -477,3 +477,6 @@ pub const READING_SIG: usize = 6;
 pub fn reading(kind: SpecKind, v: f64) -> String {
     crate::json::fmt_g(to_user_units(kind, v), READING_SIG)
 }
+
+// Object file schema.
+crate::record!(Aff { free, m, c, dim });

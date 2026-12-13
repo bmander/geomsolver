@@ -491,3 +491,11 @@ impl Sketch {
             .collect()
     }
 }
+
+// Object file schema.
+crate::record!(Along { line, at });
+crate::choice!(Origin { Stated, Intrinsic(a0) });
+crate::choice!(Owner { Axis(a0), Arc(a0), Frame(a0), Normal(a0), Lift(a0), Twin(a0, a1), Round(a0),
+    Developed(a0) });
+crate::choice!(Place { Own, Of(a0) });
+crate::record!(RoundIn { plane, ties, normal, own });

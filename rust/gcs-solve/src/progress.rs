@@ -274,11 +274,47 @@ pub fn seconds(s: f64) -> String {
 /// test holds a run to making each once — by counting, never by the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Made {
+    /// One part of an assembly, counted once per definition, however many placements use it.
+    Rebuilt,
+    Reused,
+    /// The previous elaboration used whole, or a stratum or round used again after an edit.
+    ElaborationReused,
+    FacesReused,
+    RoundReused,
     /// A solid's exact B-rep built (`solid::exact::build`), whoever asked.
     Built,
     /// A region of the lowering table built and gated against its field (`lowering::lowered`):
     /// the dear part of a round, a region for each edge and corner of a body rounded all over.
     Lowered,
+}
+
+/// What an assembly build made and what it used again (#1126). The same events tell a
+/// listener each part as it is reached and give the totals at the end of the run.
+#[derive(Default)]
+pub struct Reuse(std::collections::BTreeMap<Made, usize>);
+
+impl Reuse {
+    pub fn record(&mut self, what: Made, subject: &str) -> Option<String> {
+        *self.0.entry(what).or_default() += 1;
+        match what {
+            Made::Reused => Some(format!("reused solid {subject}")),
+            Made::Rebuilt => Some(format!("rebuilding solid {subject}")),
+            _ => None,
+        }
+    }
+
+    pub fn summary(&self) -> Option<[String; 2]> {
+        let n = |k| self.0.get(&k).copied().unwrap_or(0);
+        let (reused, rebuilt) = (n(Made::Reused), n(Made::Rebuilt));
+        if reused + rebuilt == 0 { return None }
+        let elaboration = if n(Made::ElaborationReused) > 0 {
+            "elaboration reused".into()
+        } else {
+            format!("elaboration rebuilt, reused {} face sets and {} round regions",
+                n(Made::FacesReused), n(Made::RoundReused))
+        };
+        Some([elaboration, format!("assembly solids: {reused} reused, {rebuilt} rebuilt")])
+    }
 }
 
 /// Whoever is told about work on this thread.  `begin` and `end` nest: every `end` closes the

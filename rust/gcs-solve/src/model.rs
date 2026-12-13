@@ -565,3 +565,15 @@ impl Sketch {
         self.plane_names.get(&(i as u32)).cloned().unwrap_or_else(|| format!("v{i}"))
     }
 }
+
+// Object file schema.
+crate::record!(Declared { dim, seed });
+crate::record!(HeldNumber { param, dim, reads });
+crate::record!(SharedPlace { param, along });
+crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
+    duals, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
+    solid_claims, solid_bearings, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
+    orientations, placements, free_vars, shared, held, rates, carried, spline_traced, walked_back, reversed,
+    rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
+    hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid;
+    caches, presentation, meshed_at, meshed, field_surfaces, field_meshing, standing });

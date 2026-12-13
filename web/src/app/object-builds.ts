@@ -14,6 +14,7 @@
  * at once and asked of no worker; a new drawing ends the builds it no longer wants at their next
  * stage, and the ones it still wants carry on.  While its new build is made, an object an edit
  * changed is drawn as its last build was, stale (#672). */
+import { published } from './published.js';
 import { objectJobs, refuseObject, supplyObject, supplyObjects, type ObjectJob } from '../core/objects.js';
 import type { Sketch } from '../core/model.js';
 import { handed, ModuleOutbox } from '../core/modules.js';
@@ -203,10 +204,10 @@ export class ObjectBuilds {
     this.queue = asked;
     this.told();
     if (supplied) this.redraw();
-    if (!this.store || !asked.length) { this.dispatch(); return; }
+    if ((!this.store && !published.hasSurfaces) || !asked.length) { this.dispatch(); return; }
     // the store asked first, all at once; what it holds is supplied and asked of no worker
     const generation = this.generation;
-    this.store.get(asked).then((hits) => {
+    published.surfaces(asked, this.store).then((hits) => {
       if (generation !== this.generation) return;
       let any = false;
       for (const [key, bytes] of hits) {

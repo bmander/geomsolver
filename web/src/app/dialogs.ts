@@ -5,6 +5,8 @@ import { exampleCases } from './example-catalog.js';
 import { barOf } from './build-bar.js';
 import { unbuilt } from '../core/mesh.js';
 import * as remote from './remote.js';
+import { drawingObjects } from '../core/drawing.js';
+import { published } from './published.js';
 import { githubPath, githubProject, parseGithub } from './github.js';
 import { loaded, loading, painted } from './loading.js';
 import { held, openProject, openSide } from './program.js';
@@ -64,8 +66,18 @@ export async function openExample(key: string, navigation: 'push' | 'replace' | 
   const request = ++openingRequest;
   try {
     loading(`fetching ${key}…`);
+    published.prepare();
     const bundle = await remote.drawing(key, file);
+    const path = /\.svd?$/.test(bundle.source) ? bundle.source : bundle.entry;
+    const models = path.endsWith('.svd') ? remote.sheetModels(path, bundle.files) : [path];
+    const objects = new Map<string, Uint8Array>();
+    await Promise.all(Array.from(models, async name => {
+      const bytes = await published.model(name);
+      if (bytes) objects.set(name, bytes);
+    }));
     if (request !== openingRequest) return;
+    const compiled = objects.get(path);
+    drawingObjects(compiled ? new Map() : objects);
     // the reading holds the thread, so the modal saying so is painted first
     loading(`reading ${bundle.source}…`);
     await painted();
@@ -78,7 +90,7 @@ export async function openExample(key: string, navigation: 'push' | 'replace' | 
       else url.searchParams.delete('file');
       if (url.href !== location.href) history[method === 'push' ? 'pushState' : 'replaceState'](null, '', url);
     };
-    await held(() => openProject(bundle, { directory: bundle.directory, entry: bundle.entry,
+    await held(() => openProject(bundle, { directory: bundle.directory, entry: bundle.entry, compiled,
       onSelect: (path) => updateUrl(path, 'replace') }));
     if (navigation !== 'none') {
       updateUrl(file || bundle.key !== key ? bundle.source : undefined, navigation);

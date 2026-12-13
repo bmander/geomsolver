@@ -1599,3 +1599,6 @@ pub(crate) fn seen<T: Num>(k: &[f64], c: &[T]) -> Option<([T; 3], [T; 3], [T; 3]
     });
     Some((f.x, unit(cross(f.d[0], f.d[1])), f.d[0]))
 }
+
+// Object file schema.
+crate::record!(Body { flat });

@@ -325,3 +325,16 @@ pub fn public_words(message: &str) -> String {
     out.push_str(rest);
     out
 }
+
+// Object file schema.
+crate::record!(Classes { 0 });
+crate::choice!(Cmp { Ge, Le, In });
+impl crate::archive::Wire for Span {
+    fn put(&self, out: &mut Vec<u8>) -> Option<()> { (self.lo, self.hi).put(out) }
+    fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
+        let (lo, hi) = r.read::<(u32, u32)>()?;
+        if hi == 0 && lo == 0 { return Some(Self::default()) }
+        Some(Self { lo: lo.checked_add(r.source_base)?, hi: hi.checked_add(r.source_base)? })
+    }
+}
+crate::choice!(BodyWord { Union, Cut, Common });
