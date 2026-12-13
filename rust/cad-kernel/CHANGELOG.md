@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Sweep trimming can classify points and balls directly against the
+  unwrapped equations of a clipped helical band. Coaxial turns need
+  only the observer's acceleration bound. Unresolved points keep the
+  existing membership search.
+- Automatic selection tries trimmed contact surfaces before a checked
+  section fit on periodic thread cuts. This preserves the blank's
+  original surfaces on the spiroid face gear at a loose tolerance.
+
 ## [0.37.1] - 2026-12-12
 
 - The usual sweep and cut operations can now select checked section

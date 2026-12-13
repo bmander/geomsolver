@@ -707,6 +707,12 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // exactly, where membership's mesh is within its sag of the tool — a sheet near where its
     // contact's branches cross, covered by both end poses less deeply than that sag, read
     // as a boundary and kept along with its rail there (the cone spun about a line through it)
+    // Test the same two posed solids directly in the band frame.
+    // Keep the B-rep's reading on their tolerance boundary.
+    let inside = |x: V| located.iter().zip(roll).any(|(l,t)| {
+        Swept::new(&solid,path,[t,t]).band_clearance(x,tol).ok().flatten()
+            .unwrap_or_else(|| l.solid_place(x) == crate::query::Place::In)
+    });
     let proved = |f: &crate::topo::Face,p: V| -> bool {
         if let Ok(Some(_)) = swept.beyond(p,ON_CURVE*tol) {
             if debug() {
@@ -715,7 +721,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
             }
             return true
         }
-        if located.iter().any(|l| l.solid_place(p) == crate::query::Place::In) {
+        if inside(p) {
             if debug() { eprintln!("trim: a piece of a {} at {p:?}: inside an end pose",f.surface.kind()) }
             return true
         }
@@ -756,7 +762,6 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         // tolerances: within its sag of the tool's boundary that reading may not settle, and the
         // tool may be thinner than the hair (the thread's crest by its end plane, 6e-3 across, a
         // piece of its cone at the start of the roll read through it and out, near the tool there)
-        let inside = |x: V| located.iter().any(|l| l.solid_place(x) == crate::query::Place::In);
         let member = |way: f64| -> Result<bool,super::member::Unsettled> {
             let x = add(p,scale(n,way*hair));
             if inside(x) { return Ok(true) }

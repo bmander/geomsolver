@@ -23,6 +23,7 @@ use crate::util::interval::Interval;
 use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,sub};
 
 mod band;
+mod certificate;
 mod runs;
 pub(super) use runs::Depth;
 
@@ -486,12 +487,14 @@ impl Swept<'_> {
     /// path its pieces' sweeps united: a member of any is one, and it is settled out only where every
     /// piece settles it so.
     ///
-    /// **Read by the mesh first, and exactly only where that does not settle** (`near_exact`): the
+    /// First try the unwrapped inequalities of a helical band. Otherwise
+    /// **read by the mesh first, and exactly only where that does not settle** (`near_exact`): the
     /// mesh's reading settles only where it stands clear of the boundary by its sag, where the exact
     /// one agrees with it, so the B-rep is read only where it can say more — every stretch near the
     /// tool read exactly cost the tapered thread's whole turn 1 850 core-seconds of membership, 8
     /// read by its mesh alone.
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
+        if let Some(side) = self.band_clearance(x,0.)? { return Ok(side) }
         match self.member_read(x,false) {
             Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true),
             read => read,
@@ -603,6 +606,11 @@ impl Swept<'_> {
     /// stretch halved no further than `L h ≤ r/4` and no more than `BEYOND_READS` read, past which
     /// it proves nothing: `None` is the cautious answer, never a wrong one.
     pub(crate) fn beyond(&self,x: V,r: f64) -> Result<Option<bool>,Unsettled> {
+        // An unresolved ball stays near. This is a pruning query, so
+        // no second search is needed when the band cannot separate it.
+        if self.tool.band.is_some() && !matches!(self.path,Trajectory::Pieces(_)) {
+            return self.band_clearance(x,r)
+        }
         if let Trajectory::Pieces(pieces) = self.path {
             let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
             let mut out = Some(false);

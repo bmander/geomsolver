@@ -307,3 +307,5 @@ fn the_full_turns_stretches_are_its_trims() {
     });
     assert!(compared > 0,"the full turn's trims compared");
 }
+
+mod band;

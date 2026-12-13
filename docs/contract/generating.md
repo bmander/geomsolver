@@ -1514,6 +1514,21 @@ above `R`. Minimise over all angle lifts by checking the two integers bracketing
 crossing of the angular inequalities. The bounds can prove clearance. Burial still
 requires an exact feature and distance. Other tools use the general search.
 
+For membership and clearance (`Swept::band_clearance`), test a ball of radius
+`b` in tool units. At centre radius at least `R > b`, increase the midpoint
+inequalities and decrease their interval lower bounds by
+`b sqrt(1 + (c/(R−b))²)` using the orthogonal radial, axial and angular
+gradients. Where the ball can touch the axis, only the section can exclude it.
+A coaxial source turn subtracts its phase from the angle and its spin from the
+angular rate, leaving the observer alone in the acceleration bound.
+
+One midpoint can certify inclusion only if both flanks hold on the same
+lift. A cell is clear if the section excludes it or the decreasing flank
+fails at lift `j` and the increasing one fails at `j+1`. Both halves must
+be clear to exclude the parent. An undecided ball stays near and an undecided
+point goes to general membership. See `rust/cad-kernel/lean/Sweep.lean` for
+the algebra and decision proofs and `swept_membership::band` for the tests.
+
 The analytic gates are `burial::a_cylinder_sliding_on_itself_has_its_static_depth` and
 `burial::a_box_tumbling_about_an_edge_finds_a_dip_between_equal_readings`. The slide
 and concave-edge gates in `burial` cover the nearest witness. Run
@@ -1680,8 +1695,11 @@ the adjacent region. The crest and the fan both drop it.
 **Automatic selection under two turns** (`swept::fitted::automatic`).
 For a clipped thread or a whole torus, the usual `sweeps::closed`,
 `sweep` when built, `cut_from`, `ring` and `ring_cut_from` can try
-a section fit. The rack construction still takes precedence. The
-caller’s length tolerance sets both the trial spacing and the maximum
+a section fit. The rack construction still takes precedence. For a periodic
+thread cut eligible for a section fit, try the trimmed contact surfaces at
+the blank's modelling tolerance first. On a construction refusal, try the
+checked fit. A budget stop still propagates. The caller’s length tolerance
+sets both the trial spacing and the maximum
 sampled field residual. Recognition and sewing use the smaller working
 tolerance of the input bodies. The trial needs at least four intervals
 across the thread's radial range or two across the tube radius and

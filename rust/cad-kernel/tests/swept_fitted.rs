@@ -176,5 +176,9 @@ fn a_full_gear_cut_agrees_with_polar_integration() {
 fn automatic_gear_cut_agrees_with_polar_integration() {
     let (ring,tool,path,roll) = gear::inputs().unwrap();
     let cut = cad_kernel::sweeps::cut_from(&ring,&tool,&path,roll,0.01,0.9).unwrap();
+    // A loose envelope tolerance must still keep the periodic contact
+    // faces and the blank's original planes, cones and cylinders.
+    assert_eq!(cut.faces().len(),365);
+    assert!(cut.faces().iter().any(|f| matches!(f.surface,cad_kernel::geom::Surface::Cylinder(..))));
     volume(&cut,gear_volume(160),0.002);
 }
