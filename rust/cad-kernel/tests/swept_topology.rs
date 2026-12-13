@@ -4,7 +4,7 @@ use cad_kernel::build::{block,disc,prism,Profile,ProfileEdge};
 use cad_kernel::geom::{tolerance,Frame,Rigid,Surface};
 use cad_kernel::graph::cut_from_within;
 use cad_kernel::props::{area,volume};
-use cad_kernel::swept::closed::closed_within;
+use cad_kernel::swept::closed::{closed_within,Unbuilt};
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw,Trajectory};
 use cad_kernel::util::meter::{Budget,Stage};
@@ -103,5 +103,38 @@ fn a_prism_turns_by_its_angular_endpoints() {
         let path = Trajectory::Twist(Screw {origin:Frame::WORLD.o,axis:Z,ratio,advance:0.});
         let b = closed_within(&tool,&path,[0.2+PI/2.,0.2],0.002,1e-7,direct()).unwrap();
         check(&b,8,3.*(8.+12.*PI));
+    }
+}
+
+/// After the first shoulder, one endpoint runs on y = -1 while the
+/// other still runs on x = 4. In the lower endpoint's frame the latter
+/// line has turned by minus the gap. They give exactly one crest rail.
+#[test]
+fn the_crest_can_follow_a_change_of_generator() {
+    let tool = block([4.,-1.,-0.9],[12.,8.,0.9]).unwrap();
+    let b = cut(&tool,10.,2.,1.,Rigid::identity());
+    let gap = TAU/10.;
+    let x = (4.-gap.sin())/gap.cos();
+    let p = Rigid::turn([0.;3],Z,PI*(5.-0.9)).point([x,-1.,5.]);
+    assert_eq!(b.faces().len(),6);
+    let crest = b.edges().iter().filter(|e| {
+        distance(e.point(0.5*(e.t[0]+e.t[1]),b.vertices()),p) < 1e-9
+    });
+    assert_eq!(crest.count(),1);
+}
+
+/// The width increases to 2 atan(1/4) then decreases to 2 asin(1/5).
+/// A second crossing, or an equality at either event, must reach the
+/// general solver. It has no budget here.
+#[test]
+fn reopening_and_coincident_events_are_not_single_crests() {
+    let rod = prism(&disc([0.;3],Z,5.),0.,10.).unwrap();
+    let bar = block([4.,-1.,-1.],[12.,1.,1.]).unwrap();
+    for gap in [0.45,2.*0.25f64.atan(),2.*0.2f64.asin()] {
+        let lead = 2.*TAU/(TAU-gap);
+        let path = Trajectory::Twist(Screw {origin:[0.;3],axis:Z,ratio:1.,advance:lead});
+        let roll = [-3.,13.].map(|h| h*TAU/lead);
+        let result = cut_from_within(&rod,&bar,&path,roll,0.002,tolerance(rod.size()),direct());
+        assert!(matches!(result,Err(Unbuilt::Budget {stage:Stage::Membership | Stage::Arrangement,..})));
     }
 }
