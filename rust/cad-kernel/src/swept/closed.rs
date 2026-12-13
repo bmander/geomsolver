@@ -719,6 +719,34 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Resul
 /// motion the roads that read it (a prism keeping a plane, an upright tool of revolution, K2's) each
 /// scoped to the blank's reach as it reads it, then cut. Unmetered: the plan meters it.
 pub(crate) fn arranged_cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    // Work in the screw frame for a tilted polyhedral cutter. This
+    // preserves the twist and makes axial/radial bounds independent
+    // of the drawing's orientation. Avoid rotating a remote origin
+    // into the model if the round trip would consume its tolerance.
+    if let Some(s) = path.screw().filter(|s| !s.is_slide() && !s.is_turn() &&
+        s.axis[2].abs() < 1.-1e-10 && (norm(s.axis)-1.).abs() < 1e-14 &&
+        tool.faces().iter().all(|f| matches!(f.surface,Surface::Plane(_)))) {
+        let extent = [tool,blank].into_iter().flat_map(|b| corners_of(b.bounds()))
+            .map(|x| norm(x)+norm(s.origin)).fold(0.,f64::max);
+        if 256.*f64::EPSILON*extent < tol {
+            let x = tool.faces().iter().find_map(|f| match f.surface {
+                Surface::Plane(g) if dot(g.z,s.axis).abs() < 1e-12 => Some(g.z),
+                _ => None,
+            });
+            let frame = Frame::new(s.origin,s.axis,x.unwrap_or_else(|| Frame::about(s.origin,s.axis).x));
+            let back = frame.unplacing();
+            let local = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],..s});
+            match build_by(&tool.moved(&back),&local,roll,bar,tol,Some(&blank.moved(&back)),None) {
+                Ok(b) => {
+                    let result = b.moved(&frame.placing());
+                    if result.check(tol).is_ok() { return Ok(result) }
+                }
+                Err(e @ Unbuilt::Budget {..}) => return Err(e),
+                Err(_) => {}
+            }
+            crate::util::meter::go_on()?;
+        }
+    }
     build_by(tool,path,roll,bar,tol,Some(blank),None)
 }
 
@@ -829,7 +857,7 @@ pub(crate) fn contacts_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f
     // flank's fold meets the wheel posed at the roll's ends far outside the stock (where the trim
     // does not close the meetings beside the cusp, #880 T1e). Not asked first: a torus screwed
     // through a rod, its stretches' rails crossing the box, is split there unlike its neighbours
-    let swept = match super::trim::trim(tool,path,roll,&candidates,&given,bar,tol,trim) {
+    let swept = match super::trim::contacts(tool,path,roll,&candidates,&given,bar,tol,trim) {
         Ok((swept,_)) => swept,
         // (a build stopped by its budget is not asked again)
         Err(whole) if !matches!(whole,Unbuilt::Budget {..}) => {
@@ -884,7 +912,7 @@ pub(crate) fn clipped_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f6
     let within = super::trim::Reach::Turned {o,z,inner:0.,r:reach,span:[a-g,b+g],lean:[0.;2]};
     let trim = super::trim::Trim {reach:Some(within),..road_trim(tool,tol)};
     let built = super::contacts::candidates_beyond(&clipped,path,roll,tol,Some(reach))
-        .and_then(|(candidates,given)| super::trim::trim(&clipped,path,roll,&candidates,&given,bar,tol,trim))
+        .and_then(|(candidates,given)| super::trim::contacts(&clipped,path,roll,&candidates,&given,bar,tol,trim))
         .map(|(swept,_)| swept);
     match built {
         Ok(cut) => Some(Ok(cut)),
@@ -1033,6 +1061,14 @@ pub fn trimmed(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,tri
 #[allow(clippy::type_complexity)]
 fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>,
     trim: Option<(super::trim::Trim,&std::cell::RefCell<Option<super::trim::Report>>)>) -> Result<Brep,Unbuilt> {
+    // A convex slide has the same support construction in a fused
+    // cut. If the Boolean declines, keep the single arrangement.
+    if trim.is_none() && path.screw().is_some_and(|s| s.is_slide()) {
+        if let Some(solid) = super::envelope::polyhedron::slide(tool,path,roll,tol) {
+            if let Ok(b) = cut_blank(solid,blank,tol) { return Ok(b) }
+            crate::util::meter::go_on()?;
+        }
+    }
     // the legs the path is taken in: one constant twist over the roll, or each piece of a path of
     // pieces over its stretch of it (K1: a sweep is its pieces' sweeps united), every one read —
     // or, a motion no constant twist and no such path takes, K2's road: each instant's contact swept
@@ -1062,7 +1098,7 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
     let whole_roll = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = { let (lo,hi) = tool.bounds(); norm(sub(hi,lo)) };
     let eps = 1e-9*(1.+size);
-    let gather::Candidates {cutters,touches,seams,held,..} = gather::Candidates::gathered(tool,&legs,tol,eps,size)?;
+    let gather::Candidates {cutters,touches,seams,held,..} = gather::Candidates::gathered(tool,&legs,tol,eps,size,blank)?;
     let domain = domain(tool,&legs,&held,tol)?;
     // only the candidates that carry some of the boundary: membership differing on their two sides
     // somewhere over the box (a candidate is kept where a point of it cannot be settled)
@@ -1090,7 +1126,20 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
     }
     // (a candidate whose solid stands clear of the box parts none of it: left out, so its meetings
     // with the others there are never sought)
-    let (within,reached) = match blank { Some(b) => (b,Some(&domain.solid)),None => (&domain.solid,None) };
+    let (within,reached) = match blank {
+        Some(b) => {
+            // The domain is a convex box. When it strictly contains
+            // the blank, none of its six sides clips any output face.
+            let corners = corners_of(b.bounds());
+            let inside = domain.solid.faces().iter().all(|f| {
+                let Surface::Plane(frame) = f.surface else { return false };
+                let n = if f.reversed { scale(frame.z,-1.) } else { frame.z };
+                corners.iter().all(|&p| dot(n,sub(p,frame.o)) < -64.*tol)
+            });
+            (b,(!inside).then_some(&domain.solid))
+        }
+        None => (&domain.solid,None),
+    };
     let refs = clear_of(&solids,&domain.solid,tol);
     let given = touches_given(&touches,&entered,&solids,tol);
     if let Some((t,report)) = trim {
@@ -2186,6 +2235,15 @@ fn arranged(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &[crate::to
         crate::util::meter::go_on()?;
         if outside(c) { return Ok(Some((true,Vec::new()))) }
         let at = crate::util::clock::Instant::now();
+        // Meshing a many-turn sheet to find four witnesses can cost
+        // more than intersecting it. Try its oriented faces first.
+        let direct = swept.path.screw().filter(|s| !s.is_turn() && !s.is_slide())
+            .and_then(|_| complex.face_witnesses(c,4));
+        if let Some(points) = direct {
+            if let Ok(member) = swept.member(points[0]) {
+                return Ok(Some((member != blank.is_some(),points[1..].to_vec())))
+            }
+        }
         let points = complex.inside_points(c,4)?;
         if crate::timing() { eprintln!("closed: cell {c}'s points in {:?}",at.elapsed()) }
         let Some(&first) = points.first() else { return Ok(None) };

@@ -38,14 +38,14 @@ pub(super) struct Candidates {
 
 impl Candidates {
     /// Every candidate the legs' tools sweep, each leg read in turn.
-    pub(super) fn gathered(tool: &Brep,legs: &Legs,tol: f64,eps: f64,size: f64) -> Result<Candidates,Unbuilt> {
+    pub(super) fn gathered(tool: &Brep,legs: &Legs,tol: f64,eps: f64,size: f64,blank: Option<&Brep>) -> Result<Candidates,Unbuilt> {
         let mut out = Candidates {cutters:Vec::new(),touches:Vec::new(),seams:Vec::new(),posed:Vec::new(),crossings:Vec::new(),held:Vec::new(),eps};
         for &(screw,roll,place) in legs {
             // the tool where the leg takes it up, read under the leg's twist
             let placed = place.map(|q| tool.moved(&crate::geom::Rigid {r:q.r,t:q.p}));
             let leg = Leg::new(placed.as_ref().unwrap_or(tool),screw,roll,tol,eps,size)?;
             out.held.extend(leg.held());
-            if screw.is_slide() { super::slide::gather(&leg,&mut out) } else { super::twist::gather(&leg,&mut out)? }
+            if screw.is_slide() { super::slide::gather(&leg,&mut out) } else { super::twist::gather(&leg,&mut out,blank)? }
         }
         Ok(out)
     }

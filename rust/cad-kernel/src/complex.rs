@@ -684,6 +684,40 @@ impl Complex {
     /// A point deep inside bounded cell `c`: the deepest of its points `inside_points` reads.
     pub fn inside(&self,c: usize) -> Result<Option<V>,KernelError> { Ok(self.inside_points(c,1)?.first().copied()) }
 
+    /// Try the face interiors already located by the arrangement.
+    /// Step into the cell along each oriented normal. An offset can
+    /// cross a narrow region or a different sheet, so only the cell's
+    /// own point location can accept it. Keep distinct witnesses from
+    /// different faces or leave this cell to the usual interior search.
+    pub(crate) fn face_witnesses(&self,c: usize,capacity: usize) -> Option<Vec<V>> {
+        let sides = self.cell_sides(self.cells().ok()?,c);
+        if sides.len() < capacity || self.inner.is_empty() { return None }
+        let solid = self.boundary_of(&sides);
+        let located = Located::within(&solid,self.tol);
+        let mut out = Vec::new();
+        let size = solid.size();
+        // Spread the trials around the boundary instead of taking a
+        // sequence of adjacent strips along one long helical face.
+        let count = sides.len().min(3*capacity);
+        for k in 0..count {
+            let (i,front) = sides[k*sides.len()/count];
+            let p = *self.inner.get(i)?;
+            let Some(n) = self.b.faces()[i].outward(p) else { continue };
+            let inward = if front { n } else { scale(n,-1.) };
+            for fraction in [1./32.,1./512.,1./8192.] {
+                let d = size*fraction;
+                if d <= self.tol.flat() { break }
+                let q = crate::util::space::add(p,scale(inward,d));
+                if out.iter().all(|&x| norm(sub(x,q)) > self.tol.flat()) && located.solid_place(q) == Place::In {
+                    out.push(q);
+                    if out.len() == capacity { return Some(out) }
+                    break
+                }
+            }
+        }
+        None
+    }
+
     /// **Points inside bounded cell `c`**, the deepest first: its solid's interior points
     /// (`query::interior`, read off its mesh); and where its boundary cannot be meshed — a cell
     /// thinner than the mesh's bar, a cusp between two surfaces tangent at its end — points of its

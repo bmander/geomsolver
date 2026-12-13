@@ -564,6 +564,31 @@ struct Ball { c: V,r: f64 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[Given],bar: f64,tol: f64,trim: Trim)
     -> Result<(Brep,Report),Unbuilt> {
+    build_trim(tool,path,roll,candidates,given,bar,tol,trim,false)
+}
+
+/// Small sets of constant-twist patches frequently overlap throughout
+/// their roll. Meet all overlapping faces directly before spending a
+/// membership search on each subdivided triangle. The two-sided tests,
+/// assembly and final judge are identical. An extra buried intersection
+/// can complicate assembly, so retain the zoned construction on refusal.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn contacts(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[Given],bar: f64,tol: f64,trim: Trim)
+    -> Result<(Brep,Report),Unbuilt> {
+    const MAX_FACES: usize = 24;
+    if candidates.iter().map(|b| b.faces().len()).sum::<usize>() <= MAX_FACES {
+        match build_trim(tool,path,roll,candidates,given,bar,tol,trim,true) {
+            Err(e @ Unbuilt::Budget {..}) => return Err(e),
+            Ok(result) => return Ok(result),
+            Err(_) => crate::util::meter::go_on()?,
+        }
+    }
+    self::trim(tool,path,roll,candidates,given,bar,tol,trim)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[Given],bar: f64,tol: f64,trim: Trim,quick: bool)
+    -> Result<(Brep,Report),Unbuilt> {
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);
     let member = swept.orbit_reader();
@@ -576,12 +601,14 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     let held_box = trim.reach.map(|reach| reach.solid()).transpose().map_err(Unbuilt::Failed)?;
     let candidates: Vec<&Brep> = candidates.iter().chain(held_box.as_ref()).collect();
     let boxed = held_box.is_some().then(|| candidates.len()-1);
+    // Retain the spatial grid where the stock clips the candidates.
+    let direct = quick && boxed.is_none();
     // 1. each candidate's faces zoned: the balls near the boundary, by (candidate, face)
     let clock = crate::util::clock::Instant::now();
     let mut near: Vec<(usize,usize,Ball)> = Vec::new();
     for (k,cand) in candidates.iter().enumerate() {
         // (the box is no candidate to zone; a candidate clear of it bounds nothing within it)
-        if Some(k) == boxed || !reaches(cand.bounds(),0.) { continue }
+        if direct || Some(k) == boxed || !reaches(cand.bounds(),0.) { continue }
         let coarse = (cand.size()/8.).max(4.*trim.resolution);
         // meshed until its sag is under a quarter of the resolution, so a ball can shrink to it
         // (the triangles are halved flat, so their sag is the mesh's)
@@ -599,7 +626,7 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
         let tris: Vec<(usize,[V;3])> = mesh.tris.iter().zip(&mesh.of).map(|(t,&f)| (f as usize,t.map(|i| mesh.pts[i as usize])))
             .filter(|(_,t)| reaches(crate::geom::hull(*t),sag))
             .collect();
-        let read = crate::util::par::map(&tris,|&(_,t)| zoned(&swept,t,sag,trim.resolution));
+        let read = crate::util::par::map(&tris,|&(_,t)| zoned(&swept,t,sag,trim.resolution,quick));
         let mut here = [0;3];
         for ((f,_),r) in tris.iter().zip(read) {
             let (balls,z) = r?;
@@ -648,7 +675,19 @@ pub(crate) fn trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Bre
     // leaves them unlaid (a thin stretch's face and the plane it crosses, its balls a resolution
     // apart); a face with no ball near the boundary bounds nothing, and its meeting is buried (#880
     // P4: met, a sphere's piece inside the sweep left with a hole in no piece)
-    let bounding: BTreeSet<(usize,usize)> = near.iter().map(|&(k,f,_)| (k,f)).collect();
+    let mut bounding: BTreeSet<(usize,usize)> = near.iter().map(|&(k,f,_)| (k,f)).collect();
+    if direct {
+        for (i,a) in boxes.iter().enumerate() {
+            for (f,ba) in a.iter().enumerate() {
+                bounding.insert((i,f));
+                for (j,b) in boxes.iter().enumerate().skip(i+1) {
+                    for (g,bb) in b.iter().enumerate() {
+                        if crate::boolean::overlap(ba,bb,pad) { pairs.insert(([i,f],[j,g])); }
+                    }
+                }
+            }
+        }
+    }
     for g in given { pair_given(g,&candidates,&bounding,&boxes,&mut pairs,pad,tol) }
     report.paired = pairs.len();
     if debug() {
@@ -1145,14 +1184,19 @@ fn narrate_open(out: &Brep,tol: f64) {
 /// A triangle `t` of a candidate's mesh (its sag `sag`) zoned against the sweep's depth: the balls
 /// left near the boundary, and the triangles proved interior, exterior and left near. Halved across
 /// its longest edge until proved, or its ball no wider than `resolution`.
-fn zoned(swept: &Swept,t: [V;3],sag: f64,resolution: f64) -> Result<(Vec<Ball>,[usize;3]),Unbuilt> {
+fn zoned(swept: &Swept,t: [V;3],sag: f64,resolution: f64,quick: bool) -> Result<(Vec<Ball>,[usize;3]),Unbuilt> {
     let mut balls = Vec::new();
     let mut zones = [0;3];
     let mut stack = vec![t];
     while let Some(t) = stack.pop() {
         let c = scale(add(add(t[0],t[1]),t[2]),1./3.);
         let r = t.iter().map(|&p| distance(p,c)).fold(0.,f64::max)+sag;
-        match swept.beyond(c,r).map_err(|e| Unbuilt::failed(format!("a candidate's zone not read: {e:?}")))? {
+        // With few faces the last subdivisions are cheaper than a
+        // depth query. Keep these balls conservatively near the boundary.
+        let side = if quick && r <= 4.*resolution { None } else {
+            swept.beyond(c,r).map_err(|e| Unbuilt::failed(format!("a candidate's zone not read: {e:?}")))?
+        };
+        match side {
             Some(true) => zones[0] += 1,
             Some(false) => zones[1] += 1,
             None if r <= resolution => { zones[2] += 1; balls.push(Ball {c,r}) }

@@ -55,6 +55,37 @@ fn a_box_slid_aslant_closes_into_its_zonotope() {
     agrees(&built,&tool,&path);
 }
 
+/// The support construction sews without an arrangement or membership
+/// samples. Compare with an independent hull of the two sets of corners.
+#[test]
+fn convex_slides_use_the_support_faces_and_silhouette_alone() {
+    use cad_kernel::build::hull;
+    use cad_kernel::swept::closed::closed_within;
+    use cad_kernel::util::meter::{Budget,Stage};
+    let budget = Budget::UNLIMITED.with(Stage::Membership,0).with(Stage::Arrangement,0);
+    let tools = [
+        block([0.;3],[2.,3.,4.]),
+        hull(&[[0.;3],[3.,0.,0.],[0.,2.,0.],[1.,1.,4.]]).unwrap(),
+    ];
+    for tool in &tools {
+        for d in [[-1.,0.,0.],[2.,-1.,0.],[0.6,0.9,-1.3]] {
+            let path = slide(d);
+            let roll = [1.25,-0.5];
+            let swept = closed_within(tool,&path,roll,0.002,1e-7,budget).unwrap();
+            let corners: Vec<_> = roll.into_iter().flat_map(|t| {
+                let pose = path.pose(t).unwrap();
+                tool.vertices().iter().map(move |v| pose.point(v.p))
+            }).collect();
+            let expected = hull(&corners).unwrap();
+            assert_eq!(swept.faces().len(),expected.faces().len());
+            assert!((volume(&swept)-volume(&expected)).abs() < 1e-8);
+            assert!((total_area(&swept)-total_area(&expected)).abs() < 1e-8);
+            assert_eq!(swept.shells().len(),1);
+            swept.check(1e-7).unwrap();
+        }
+    }
+}
+
 #[test]
 fn an_l_shaped_prism_slid_is_its_blocks_sweeps_united() {
     let (a,b) = (block([0.,0.,0.],[3.,1.,1.]),block([0.,1.,0.],[1.,3.,1.]));
@@ -1958,6 +1989,28 @@ const BAR_LEAD: f64 = 6.;
 
 /// #886's bar, `4 ≤ x ≤ 12, −8 ≤ y ≤ 8, −1 ≤ z ≤ 1`.
 fn square_bar() -> Brep { block([4.,-8.,-1.],[12.,8.,1.]) }
+
+/// Both endpoints of the near edge miss the rod, but its middle cuts
+/// it. At each height the tool spans 2/k radians of roll, k the rise
+/// per radian. At radius r in [4,5] the cut sector therefore subtends
+/// 2/k + 2 acos(4/r). Integrate against r dr to get the removed area.
+/// Extending the bar outside the rod or reversing the roll changes none
+/// of this. The roll extends beyond both ends by more than a half-width.
+#[test]
+fn a_screwed_bar_cuts_the_rod_between_its_remote_endpoints() {
+    use std::f64::consts::{PI,TAU};
+    let rod = cad_kernel::build::prism(&cad_kernel::build::disc([0.;3],[0.,0.,1.],5.),0.,18.).unwrap();
+    let tol = cad_kernel::geom::tolerance(rod.size());
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:BAR_LEAD});
+    let removed = 9.*TAU/BAR_LEAD + 25.*(4f64/5.).acos() - 12.;
+    let expected = 18.*(25.*PI-removed);
+    for (width,roll) in [(8.,[-0.5*PI,7.5*PI]),(10.,[7.5*PI,-0.5*PI])] {
+        let tool = block([4.,-width,-1.],[12.,width,1.]);
+        let cut = cad_kernel::graph::cut_from(&rod,&tool,&path,roll,rod.size(),tol).unwrap();
+        cut.check(tol).unwrap();
+        assert!((volume(&cut)-expected).abs() < 10.*tol,"{} against {expected}",volume(&cut));
+    }
+}
 
 /// #886's sheets, the square bar screwed about `z` rising `BAR_LEAD` a turn: its top edges along
 /// `y = −8` and along `x = 12`, each screwed over the roll `[−8.165, 28.063]` (5.8 turns, from 6.8
