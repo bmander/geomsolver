@@ -30,6 +30,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Automatic selection tries trimmed contact surfaces before a checked
   section fit on periodic thread cuts. This preserves the blank's
   original surfaces on the spiroid face gear at a loose tolerance.
+- Periodic cuts join compatible contact patches across artificial time
+  seams after trimming. This removes six seams per tooth on the spiroid
+  face gear and reduces its B-rep from 365 faces to 185.
 
 ## [0.37.1] - 2026-12-12
 

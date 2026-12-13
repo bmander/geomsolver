@@ -3321,13 +3321,33 @@ either way along the piece's normal, carried into the tool's frame at the instan
 nearest — and held to one reading at all of them, or refused with the two that part it (a meeting
 the trim was not given). No membership is read: a hair either side of a wall's piece read the sweep
 over the whole roll where the wall slides along itself, up to 62 s a piece and 520 core-seconds of
-the thread's whole turn, where its burial reads 2.7. brep-bench's
-`spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start worm, `build::tapered`, hobbing a
-cone-faced face gear of 30 teeth) is built: 365 faces, its volume cadrs's within 1.7e-8 (cadrs's is
-the only other build), the same solid within 1e-10 whether the worm's faces are parted every half
-turn from one of three turns or another, in 37 s with its STEP (74 MB) through the bench's runner on four
-cores. Gate: `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
-(slow tier, about 170 s); the contact read and tracked:
+the thread's whole turn, where its burial reads 2.7.
+
+**Time seams in the finished cut** (`swept::bands`). After cutting the repeated
+plug from the blank, judge membership on the original, tightly bounded
+patches. Two consecutive bands of the same contact can form one face.
+Only the cutter's polynomial sheets qualify.
+Their single loops must share one rim, traversed in opposite directions,
+with matching linear parameter traces at the end and start of the two
+bands. Check agreement of their normals at 17 sites on that rim to 1e−5.
+Insert knots along u so both boundary rows have the same basis. Require
+every corresponding pair of poles to agree within the working tolerance.
+Average those pairs and concatenate the two nets in v at a knot of
+multiplicity dv (`Net::joined_v`). Nonnegative basis functions summing to
+one bound each surface's movement by half the tolerance. Keep the other
+space curves and translate the second band's parameter traces. Retain the
+ordinary cut if the joined shell fails its checks.
+
+On brep-bench's `spiroid-face-gear-hobbed-by-its-worm` (a tapered single-start
+worm hobbing a cone-faced gear of 30 teeth), four walls per tooth absorb
+six time seams, reducing 365 faces to 185. The wall cut by a genuine
+intersection remains split. The slow gate
+`swept_fitted::automatic_gear_cut_agrees_with_polar_integration` checks the
+internal knots and the generating faces, then repeats the membership test
+on the joined gear. The three placements of the worm's own seams must
+give volumes agreeing within 1e−10 relative in
+`swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow tier). The contact is read and tracked in
 `swept_smooth::a_smooth_tools_contact_at_an_instant_is_curves_and_stretches_root_to_root` and
 `…_comes_back_a_turn_along_after_a_period`. **A
 ring's fold pair born partway**

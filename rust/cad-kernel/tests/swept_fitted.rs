@@ -178,7 +178,23 @@ fn automatic_gear_cut_agrees_with_polar_integration() {
     let cut = cad_kernel::sweeps::cut_from(&ring,&tool,&path,roll,0.01,0.9).unwrap();
     // A loose envelope tolerance must still keep the periodic contact
     // faces and the blank's original planes, cones and cylinders.
-    assert_eq!(cut.faces().len(),365);
+    // Four time-split walls per tooth now carry their joints as
+    // internal knots. The additional flank cut on each tooth is a
+    // genuine intersection and remains a separate face.
+    assert_eq!(cut.faces().len(),185);
+    let mut joined = [0;5];
+    for (f,source) in cut.faces().iter().zip(cut.history()) {
+        if let cad_kernel::topo::FaceSource::Generated {parents} = source {
+            let geom::Surface::BSpline(_,net) = &f.surface else { panic!("expected a joined contact sheet") };
+            let knots = cad_kernel::nurbs::distinct(&net.vknots);
+            assert_eq!(knots.iter().filter(|(_,m)| *m == net.dv).count(),parents.len()-1);
+            joined[parents.len()] += 1;
+        }
+    }
+    assert_eq!(joined,[0,0,90,0,30]);
     assert!(cut.faces().iter().any(|f| matches!(f.surface,cad_kernel::geom::Surface::Cylinder(..))));
+    // Independently repeat the membership test on the joined faces.
+    let solid = Solid::new(&tool,0.01,1.).unwrap();
+    cad_kernel::swept::closed::judge(&cut,&Swept::new(&solid,&path,roll),&ring,Some(&ring),&[],geom::tolerance(ring.size())).unwrap();
     volume(&cut,gear_volume(160),0.002);
 }

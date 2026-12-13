@@ -1178,6 +1178,43 @@ impl Net {
         net.check().ok()?;
         Some(net)
     }
+    /// Join consecutive polynomial contact bands along v, translating
+    /// the second by the returned offset. Give their common rim one
+    /// basis by knot insertion along u. The convex hull property bounds
+    /// the displacement everywhere by half the greatest pole mismatch.
+    pub(crate) fn joined_v(&self,next: &Net,tol: f64) -> Option<(Net,f64)> {
+        if self.du != next.du || self.dv != next.dv || self.domain()[0] != next.domain()[0] ||
+            [self,next].iter().any(|n| n.is_rational() || !clamped(&n.vknots,n.dv) || !clamped(&n.uknots,n.du)) {
+            return None
+        }
+        let refine = |a: &Net,b: &Net| {
+            let (mut knots,mut poles) = (a.uknots.clone(),a.poles.clone());
+            if knots != b.uknots {
+                for (t,n) in distinct(&b.uknots) {
+                    let have = knots.iter().filter(|&&k| k == t).count();
+                    for _ in have..n { insert(&mut knots,&mut poles,a.du,t) }
+                }
+            }
+            (knots,poles)
+        };
+        let ((u,mut poles),(other,rows)) = (refine(self,next),refine(next,self));
+        if u != other { return None }
+        for (row,tail) in poles.iter_mut().zip(rows) {
+            let p = row.last_mut()?;
+            if crate::util::space::distance(*p,tail[0]) > tol { return None }
+            *p = std::array::from_fn(|k| 0.5*(p[k]+tail[0][k]));
+            row.extend_from_slice(&tail[1..]);
+        }
+        // Multiplicity dv keeps both pieces' polynomials on their own
+        // sides. The parameter speeds need not agree across the join.
+        let shift = self.domain()[1][1]-next.domain()[1][0];
+        let mut v = self.vknots[..self.vknots.len()-1].to_vec();
+        v.extend(next.vknots[self.dv+1..].iter().map(|&t| t+shift));
+        let net = Net::of(self.du,self.dv,u,v,poles,None);
+        net.check().ok()?;
+        Some((net,shift))
+    }
+
     /// The surface over `[u0, u1] × [v0, v1]` (within its domain) alone, exactly: the same points at
     /// the same parameters, only the net that reaches there (`BSpline::segment` is a curve's).
     pub fn segment(&self,[u0,u1]: [f64;2],[v0,v1]: [f64;2]) -> Net {

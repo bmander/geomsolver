@@ -1517,9 +1517,12 @@ fn plug_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],give
     if crate::timing() { eprintln!("plug: its {count} copies cut from the blank by {:?}",clock.elapsed()) }
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);
+    // Judge every chart while the smaller patches still give tight
+    // bounds for point location. Joining changes only a common rim's
+    // poles within tolerance and checks the resulting shell again.
     judge(&cut,&swept,blank,Some(blank),&[],tol)?;
     if crate::timing() { eprintln!("plug: the cut judged by {:?}",clock.elapsed()) }
-    Ok(cut)
+    Ok(super::bands::joined(&cut,tol).unwrap_or(cut))
 }
 
 /// The faces of `b` joined to its first face through the edges they share: its first shell.

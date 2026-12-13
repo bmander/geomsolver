@@ -25,6 +25,7 @@ pub mod closed;
 pub mod trim;
 pub mod contacts;
 pub mod general;
+mod bands;
 pub mod smooth;
 mod silhouette;
 pub mod fold;
