@@ -137,6 +137,20 @@ struct Gap {
 
 fn angle(z: V,a: V,b: V) -> f64 { dot(z,cross(a,b)).datan2(dot(a,b)) }
 
+/// Intersection of the two rotated generators, in the given radial slab.
+fn crossing(z: V,turn: &[Rigid;2],[l,r]: [Piece;2],[lo,hi]: [f64;2],guard: f64) -> Option<V> {
+    let (p,q) = (turn[0].vector(l.a),turn[1].vector(r.a));
+    let (u,v) = (turn[0].vector(l.d),turn[1].vector(r.d));
+    let det = dot(z,cross(u,v));
+    if det.abs() < 1e-10 { return None }
+    let x = add(p,scale(u,dot(z,cross(sub(q,p),v))/det));
+    let rho = norm(x);
+    if rho <= lo+guard || rho >= hi-guard ||
+        distance(x,turn[0].vector(l.at(rho))) > guard ||
+        distance(x,turn[1].vector(r.at(rho))) > guard { return None }
+    Some(x)
+}
+
 impl Gap {
     fn root(&self) -> V { self.sides[0][0].a }
 
@@ -157,15 +171,8 @@ impl Gap {
             let remaining = period-arc-width;
             if remaining.abs()*hi <= guard { return None }
             if open != (remaining > 0.) {
-                let (p,q) = (turn[0].vector(l.a),turn[1].vector(r.a));
-                let (u,v) = (turn[0].vector(l.d),turn[1].vector(r.d));
-                let det = dot(z,cross(u,v));
-                if det.abs() < 1e-10 { return None }
-                let x = add(p,scale(u,dot(z,cross(sub(q,p),v))/det));
-                let rho = norm(x);
-                if rho <= norm(l.a).max(norm(r.a))+guard || rho >= hi-guard ||
-                    distance(x,turn[0].vector(l.at(rho))) > guard ||
-                    distance(x,turn[1].vector(r.at(rho))) > guard { return None }
+                let lo = norm(l.a).max(norm(r.a));
+                let x = crossing(z,turn,[l,r],[lo,hi],guard)?;
                 events.push(x);
                 open = !open;
             }
@@ -264,8 +271,7 @@ pub(in crate::swept) fn cut(blank: &Brep,tool: &Brep,s: Screw,roll: [f64;2],tol:
     let frame = Frame::about(o,s.axis);
     if !(x.is_finite() && y.is_finite() && rate.is_finite()) { return None }
     if !(x.min(y) < z0-b-guard && x.max(y) > z1-a+guard) {
-        let [gap] = gaps.as_slice() else { return None };
-        return travel::cut(frame,r,length,gap,[a-z0,b-z0],[x.min(y),x.max(y)],rate,tol)
+        return travel::cut(frame,r,length,&gaps,[a-z0,b-z0],[x.min(y),x.max(y)],rate,tol)
     }
     if (v-u).abs() >= TAU {
         let body = build::prism(&build::disc(o,s.axis,inner),0.,length).ok()?;
