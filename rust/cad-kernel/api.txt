@@ -122,6 +122,9 @@ field cad_kernel::Profile.loops: Vec<Vec<ProfileEdge>>
 field cad_kernel::Profile.names: Vec<Vec<String>>
 field cad_kernel::Profile.normal: V
 field cad_kernel::Profile.origin: V
+field cad_kernel::RadialSection.axes: [V; 2]
+field cad_kernel::RadialSection.origin: V
+field cad_kernel::RadialSection.radius: Box<dyn Fn([f64; 2], f64) -> Result<f64, KernelError> + 'a>
 field cad_kernel::Refusal.called: String
 field cad_kernel::Refusal.node: i64
 field cad_kernel::Refusal.why: Why
@@ -524,6 +527,7 @@ fn cad_kernel::Pose::point(&self, x: [f64; 3]) -> [f64; 3]
 fn cad_kernel::Pose::then(self, next: Pose) -> Pose
 fn cad_kernel::Pose::vector(&self, v: [f64; 3]) -> [f64; 3]
 fn cad_kernel::Profile::moved(&self, m: &Rigid) -> Profile
+fn cad_kernel::RadialSolid::section(&self, station: f64) -> Result<RadialSection<'_>, KernelError>
 fn cad_kernel::Rigid::from_rows(m: &[f64]) -> Rigid
 fn cad_kernel::Rigid::identity() -> Rigid
 fn cad_kernel::Rigid::inverse(&self) -> Rigid
@@ -672,6 +676,7 @@ fn cad_kernel::canal(c: V, r: f64, origin: V, axis: V, angle: f64, advance: f64,
 fn cad_kernel::capped(tube: Brep, loops: &[Vec<FamilyWall>], r: f64, name: &str) -> Result<Brep, KernelError>
 fn cad_kernel::combined<A: Operand + ?Sized, B: Operand + ?Sized>(solid: &A, operand: &B, op: Op, floor: f64) -> Result<Brep, KernelError>
 fn cad_kernel::combined_known(solid: &Brep, known: Option<&Known>, operand: &Brep, op: Op, floor: f64) -> Result<(Brep, Known), KernelError>
+fn cad_kernel::compile_sections(source: &impl RadialSolid, stations: &[f64], ends: [V; 2], tol: f64) -> Result<Brep, KernelError>
 fn cad_kernel::cone(o: V, axis: V, r0: f64, r1: f64, h: f64) -> Result<Brep, KernelError>
 fn cad_kernel::coons(edges: [&BSpline; 4]) -> Result<Net, KernelError>
 fn cad_kernel::corner(vertex: V, centre: V, r: f64, toward: [V; 3], tol: f64) -> Result<Brep, KernelError>
@@ -761,6 +766,7 @@ fn cad_kernel::space::unit(a: [f64; 3]) -> [f64; 3]
 fn cad_kernel::sphere(c: V, axis: V, r: f64) -> Result<Brep, KernelError>
 fn cad_kernel::split(solid: &Brep, sheets: &Brep, tol: f64) -> Result<Vec<Brep>, KernelError>
 fn cad_kernel::square(o: V, n: V, half: f64) -> Profile
+fn cad_kernel::sweeps::BandSweep::brep(&self, deflection: f64) -> Result<Brep, KernelError>
 fn cad_kernel::sweeps::BandSweep::contains(&self, p: V) -> Result<bool, KernelError>
 fn cad_kernel::sweeps::BandSweep::derivatives(&self, end: &OrbitEnd) -> Option<[V; 2]>
 fn cad_kernel::sweeps::BandSweep::domain(&self) -> [[f64; 2]; 2]
@@ -1285,6 +1291,7 @@ struct cad_kernel::Piece
 struct cad_kernel::Pieces
 struct cad_kernel::Pose
 struct cad_kernel::Profile
+struct cad_kernel::RadialSection<'a>
 struct cad_kernel::Refusal
 struct cad_kernel::Rigid
 struct cad_kernel::Rolled
@@ -1321,6 +1328,7 @@ trait cad_kernel::Guide: Send + Sync + Debug
 trait cad_kernel::Operand
 trait cad_kernel::Pace: Send + Sync + Debug
 trait cad_kernel::Path: Send + Sync + Debug
+trait cad_kernel::RadialSolid: Sync
 trait cad_kernel::Same
 trait cad_kernel::SurfaceDefinition: Same + Debug + Send + Sync + RefUnwindSafe + UnwindSafe + 'static
 type cad_kernel::Box3 = (V, V)

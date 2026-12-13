@@ -59,6 +59,7 @@
 #[doc(hidden)] pub mod corners;
 #[doc(hidden)] pub mod plane2;
 #[doc(hidden)] pub mod section;
+#[doc(hidden)] pub mod analytical;
 #[doc(hidden)] pub mod fillet;
 #[doc(hidden)] pub mod rounds;
 #[doc(hidden)] pub mod spill;
@@ -91,6 +92,7 @@ pub(crate) mod traced;
 #[doc(inline)] pub use tolerant::Tol;
 // the B-rep and its parts
 #[doc(inline)] pub use topo::{Brep,Coedge,Edge,EdgeCurve,EdgeId,EdgeUse,Editor,Face,FaceId,FaceOrigin,FaceSource,Lump,Pcurve,Shell,ShellId,Vertex,VertexId};
+#[doc(inline)] pub use analytical::{compile_sections,RadialSection,RadialSolid};
 // geometry: frames, motions, surfaces and curves, splines, affine images
 #[doc(inline)] pub use geom::{tolerance,tolerance_over,Box3,Carry,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,Same,Surface,
     SurfaceDefinition,V};

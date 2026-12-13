@@ -13,6 +13,7 @@ mod cuts;
 mod common;
 
 mod affine;
+mod analytical;
 mod apex_touches;
 mod arrangement;
 mod blend_sides;

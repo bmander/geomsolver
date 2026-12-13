@@ -327,3 +327,24 @@ fn orbit_graphs_have_the_derivatives_of_their_original_walls() {
     let block = cad_kernel::build::block([1.;3],[2.;3]).unwrap();
     assert!(BandSweep::new(&block,&w.motion(),[0.,TAU]).is_err());
 }
+
+#[cfg(feature="slow")]
+#[test]
+fn tapered_thread_step_round_trip() {
+    use cad_kernel::{exchange,volume,sweeps::BandSweep};
+    let w=Worm::default();
+    let sweep=BandSweep::new(&w.tool().unwrap(),&w.motion(),[0.,TAU]).unwrap();
+    let b=sweep.brep(0.01).unwrap();
+    let text=exchange::write(&b,"One turn",1e-6,exchange::Fit::Exact).unwrap();
+    assert!(text.contains("PCURVE("));
+    let read=exchange::read(&text).unwrap();
+    assert_eq!(read.len(),1);
+    let copy=&read[0].brep;
+    copy.check(1e-6).unwrap();
+    assert_eq!(copy.shells().len(),1);
+    assert_eq!(copy.faces().len(),b.faces().len());
+    assert!(copy.faces().len()<1000);
+    assert!((volume(copy)-volume(&b)).abs()<1e-6);
+    // Independent midpoint quadrature of the analytical orbit intervals.
+    assert!((volume(copy)-4167.17).abs()<0.5);
+}

@@ -1911,9 +1911,55 @@ The gates in `swept_membership::band` compare the results with the
 generating rack, the independently trimmed contact charts, analytic
 normals and finite differences. `examples/worm_orbits.rs` integrates
 the arc lengths by midpoint quadrature and optionally samples the
-boundary to PLY. Only these diagnostics take a resolution. This
-representation has implicit trims and no explicit sewn topology.
-The default B-rep construction and STEP path remain separate.
+boundary to PLY. The procedural solid keeps its implicit trims.
+A separate compiler builds explicit sewn topology.
+
+**Compiling a family of analytical sections** (`compile_sections`).
+A `RadialSolid` supplies an ordered family of disjoint, star-shaped
+planar disks. The first and last disk each shrink to a single point.
+The caller supplies those tips and stations resolving known events.
+For an interior station a `RadialSection` gives an interior point, two
+orthonormal axes and a distance to the boundary along each ray.
+The axes turn continuously with the section. Their cross product
+points along increasing station.
+
+Trace each section adaptively, parameterise by length, and align
+its phase by its first Fourier coefficient. Approximate each profile
+by quadratic spans. Match its corners in order on adjacent profiles,
+retaining each section's original parameter through a piecewise
+linear map. The union of mapped knots puts three profiles into a
+common basis by exact subdivision. Interpolate in the station and
+compare both ways against two additional sections. At a change of
+support try a chord and the unwarped parameter before bisecting.
+On each rectangle the coefficients of the cross product of the two
+partials must lie in an open half space. The only allowed zeros are
+on the collapsed rows at the two tips.
+
+Split each strip into two faces. Each rail and each section edge
+is made once, with opposite uses on its neighbours. Write the two
+parameter maps explicitly for a change of speed. The result must
+pass topology, curve consistency and positive volume checks. The
+deflection is a sampled approximation target. The checks do not
+establish a Hausdorff bound or prove global injectivity.
+
+**One-turn tapered thread** (`BandSweep::brep`). Choose a line
+parallel to the source axis inside the moving bore. Use a continuous
+lift of the half-plane angle around that line as station. On a ray
+in a half plane the observer orbit is known at each trial point.
+Intersect the transverse supports with the allowed motion interval.
+On each remaining interval the two flank inequalities are ordered.
+If each holds somewhere, continuity gives a point where both hold.
+Test the endpoints and stationary values of each inequality before
+bisecting for the exit. The single lift keeps neighbouring turns
+separate. This adapter requires one embedded thread with star-shaped
+sections and both angular extrema at parameter-box corners. Branches,
+intersecting turns and cavities need a different decomposition.
+
+`examples/worm_step.rs` writes the spline solid with `Fit::Exact`
+and checks the file before saving it. The original orbit equations
+remain the source for membership. The automatic sweep selector is
+unchanged. Gates are `analytical::ellipsoid_from_radial_sections`
+and `swept_membership::band::tapered_thread_step_round_trip` (slow).
 
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact

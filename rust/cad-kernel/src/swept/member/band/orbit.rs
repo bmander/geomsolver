@@ -11,6 +11,7 @@ use crate::util::roots::bracketed_root;
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 mod walls;
+mod sections;
 pub use walls::OrbitWall;
 type Span = [f64;2];
 
