@@ -2,8 +2,8 @@
 //! its own pose symbolic. Searching for a positive clearance there
 //! would never terminate, even on a perfectly exposed sheet.
 use super::{middle,valid,ContactSheet,EnvelopePoint,Law,Span};
-use crate::{Curve,Frame,KernelError,Rigid,Surface,V};
-use crate::topo::{Brep,EdgeCurve};
+use crate::{Frame,KernelError,Rigid,V};
+use crate::topo::Brep;
 use crate::swept::member::band::Band;
 use crate::util::interval::{Interval,Iv,Num};
 use crate::util::space::{add,cross,dot,norm,scale,sub};
@@ -57,19 +57,7 @@ impl<'a> GlobalTrim<'a> {
         let margin = 1e-12*tool.size();
         let constraints = if let Some(b) = Band::of(tool) { Constraints::Band(b) } else {
             let unsupported = || KernelError::refused("global trimming needs a helical band or a convex polyhedron");
-            if !tool.closed() || tool.shells().len() != 1 || tool.vertices().is_empty() ||
-                !tool.edges().iter().all(|e| matches!(e.curve,EdgeCurve::Curve(Curve::Line {..}))) {
-                return Err(unsupported())
-            }
-            // A linear form takes its maximum on a polygon at a vertex.
-            // Every outward plane must support the entire closed shell.
-            let mut planes = Vec::new();
-            for face in tool.faces() {
-                let Surface::Plane(f) = face.surface else { return Err(unsupported()) };
-                let n = if face.reversed { scale(f.z,-1.) } else { f.z };
-                if tool.vertices().iter().any(|v| dot(n,sub(v.p,f.o)) > margin) { return Err(unsupported()) }
-                planes.push((f.o,n));
-            }
+            let planes = super::polyhedron::supports(tool,margin).ok_or_else(unsupported)?;
             Constraints::Planes(planes)
         };
         Ok(Self {tool,roll,constraints,margin})

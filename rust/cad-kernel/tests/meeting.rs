@@ -205,6 +205,28 @@ pub(crate) fn screwed_sheet_brep(p: V,e: V,reach: f64,angle: f64,advance: f64,fr
         .filter_faces(|_,f| f.name == "sheet")
 }
 
+/// A level segment meets only the ruling at its height, including
+/// when the screw descends. A segment entirely past the rise misses.
+#[test]
+fn a_ray_against_a_many_turn_sheet_uses_its_axial_span() {
+    use cad_kernel::query::{curve_surface,Meets};
+    for rise in [-9.,9.] {
+        let angle = 18.*TAU;
+        let sheet = screwed_sheet([2.,0.,0.],[0.,1.,0.],3.,angle,rise,0.);
+        for v in [-0.25,0.013,0.32,0.983,1.25] {
+            let (s,c) = (angle*v).sin_cos();
+            let line = Curve::Line {p:[0.,0.,rise*v],d:[c,s,0.]};
+            let Meets::At(found) = curve_surface(&line,[0.,4.],&sheet,1e-7) else { panic!("rise {rise}, v {v}") };
+            if (0.0..1.).contains(&v) {
+                assert_eq!(found.len(),1);
+                assert!(!found[0].1 && (found[0].0-2.).abs() < 1e-7,"{found:?}");
+            } else {
+                assert!(found.is_empty());
+            }
+        }
+    }
+}
+
 /// **A screwed line's sheet meets what keeps the screw in helices** (`ssi`'s screwed meetings,
 /// #735): a cylinder about the axis where the line passes it, twice, or once where the line passes
 /// at the cylinder's radius (the sheet touching it along the foot's helix, at any tolerance); a

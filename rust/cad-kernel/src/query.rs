@@ -2274,7 +2274,32 @@ fn line_screwed_line(p: V,d: V,[t0,t1]: [f64;2],b: &super::blend::Blend,tol: Tol
     let ts = slack*(t1-t0)+tol.near()/dd;
     let clear_in = |x: f64,lo: f64,hi: f64,s: f64| x > lo+s && x < hi-s;
     let clear_out = |x: f64,lo: f64,hi: f64,s: f64| x < lo-s || x > hi+s;
-    let found = crate::util::isolate::roots(&g,[-slack,1.+slack],width,&|v| gv(v).abs() <= tol.length()*dd*reach)
+    // Rotation preserves axial height. For a ruling screwed with rise H,
+    // z = z0 + u Δz + v H. Project the line segment (including its end
+    // margins) onto the axis and solve for the only possible v interval.
+    // In particular a level ray needs just one ruling of a level sheet,
+    // however many turns the complete sheet makes.
+    let mut span = [-slack,1.+slack];
+    if let Some(l) = b.screwed_line().filter(|l| l.rise != 0.) {
+        let dz = dot(l.run,l.axis);
+        let h = dot(sub(p,l.p0),l.axis);
+        let rate = dot(d,l.axis);
+        let [x,y] = [t0-ts,t1+ts].map(|t| h+t*rate);
+        let [a,z] = span.map(|u| u*dz);
+        // The two sections of a blend may agree only to model
+        // tolerance. Include their actual drift and roundoff in the
+        // projection before excluding anything.
+        let drift = distance(a0,b0).max(distance(add(a0,al),add(b0,be)));
+        let scale = norm(p)+norm(l.p0)+norm(l.centre)+reach+dd*(t0.abs().max(t1.abs())+ts)+l.rise.abs();
+        let pad = (tol.near()+drift+128.*f64::EPSILON*scale)*(1.+2.*slack).powi(2);
+        let [v,w] = [x.min(y)-a.max(z)-pad,x.max(y)-a.min(z)+pad].map(|h| h/l.rise);
+        if [x,y,a,z,v,w].iter().all(|t| t.is_finite()) {
+            span = [span[0].max(v.min(w)),span[1].min(v.max(w))];
+            if span[0] > span[1] { return Ok(Meets::At(Vec::new())) }
+            if span[1]-span[0] <= width { span = [-slack,1.+slack]; }
+        }
+    }
+    let found = crate::util::isolate::roots(&g,span,width,&|v| gv(v).abs() <= tol.length()*dd*reach)
         .map_err(|e| if matches!(e,GaveUp::Stopped) { Uncertified::Stopped } else { Uncertified::NoForm })?;
     let mut roots = Vec::new();
     for r in found {

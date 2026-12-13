@@ -19,8 +19,16 @@ use crate::tolerant::Tol;
 type Ends = BTreeMap<(usize,usize),usize>;
 
 /// Every candidate `leg`, a turn or a screw, gathers.
-pub(super) fn gather(leg: &Leg,cand: &mut Candidates) -> Result<(),Unbuilt> {
-    let tw = Twist::new(leg);
+pub(super) fn gather(leg: &Leg,cand: &mut Candidates,blank: Option<&crate::Brep>) -> Result<(),Unbuilt> {
+    let mut tw = Twist::new(leg);
+    // Cull finite generators before extending their sheets through
+    // the domain. A turn or screw preserves radius, and height is
+    // affine in the roll. Keep every uncertain or grazing generator.
+    if let Some(b) = blank {
+        let pad = 64.*leg.tol.max(leg.eps).max(1e-9*(1.+b.size()));
+        let [lo,hi] = super::axial_span(b,tw.c,tw.axis);
+        tw.stock = Some((super::radial_reach(b,tw.c,tw.axis)+pad, [lo-pad,hi+pad]));
+    }
     let mut at_ends = Ends::new();
     faces(&tw,cand,&mut at_ends);
     // a round face (`reads` takes one only under a turn): at both end poses its own surface (the
@@ -71,6 +79,8 @@ struct Twist<'a> {
     /// Under a screw the heights a source spans run on by the step it takes over the roll, the rest
     /// as under a turn (a cylinder about the axis keeps itself under both).
     lift: [f64;2],
+    /// Outer radius and axial span of a blank in a fused cut.
+    stock: Option<(f64,[f64;2])>,
 }
 
 impl<'a> Twist<'a> {
@@ -81,7 +91,17 @@ impl<'a> Twist<'a> {
         let ends = if screw.is_turn() && whole { vec![] } else { vec![&leg.start,&leg.end] };
         let [a,b] = leg.roll;
         let rate = screw.advance/std::f64::consts::TAU;
-        Twist {leg,screw,c,axis,g:Frame::about(c,axis),whole,ends,lift:[(rate*a).min(rate*b),(rate*a).max(rate*b)]}
+        Twist {leg,screw,c,axis,g:Frame::about(c,axis),whole,ends,stock:None,lift:[(rate*a).min(rate*b),(rate*a).max(rate*b)]}
+    }
+
+    /// Include an interior radial minimum by projecting the whole
+    /// segment. The extreme heights occur at corners of segment × roll.
+    fn misses_stock(&self,p: V,q: V) -> bool {
+        let Some((radius,[lo,hi])) = self.stock else { return false };
+        let [a,b] = [p,q].map(|x| self.screw.height(x));
+        let [x,y] = [p,q].map(|x| sub(sub(x,self.c),scale(self.axis,self.screw.height(x))));
+        a.min(b)+self.lift[0] > hi || a.max(b)+self.lift[1] < lo ||
+            crate::util::space::segment_distance([0.;3],x,y) > radius
     }
 
     /// A line through `p` along `e` to `q` turned whole: a cylinder about the axis where it runs
@@ -104,6 +124,7 @@ impl<'a> Twist<'a> {
     /// axis, a patch of the ruled helicoid it sweeps (#777 M5), square to it the helicoidal sheet it
     /// sweeps across the box.
     fn line_cutter(&self,p: V,q: V) -> Option<Cutter> {
+        if self.misses_stock(p,q) { return None }
         let e = unit(sub(q,p));
         if !self.screw.is_turn() && norm(cross(e,self.axis)) > 1e-9 {
             return Some(if dot(e,self.axis).abs() > 1e-9 { Cutter::Patch {p,q} } else { Cutter::Screwed {p,e} })
@@ -181,6 +202,18 @@ fn faces(tw: &Twist,cand: &mut Candidates,at_ends: &mut Ends) {
         if leg.read.round.contains(&k) { continue }
         let own = leg.face_sites(k);
         for (j,pose) in tw.ends.iter().enumerate() {
+            // A polygon reaches no farther axially than its vertices.
+            // Its plane must also intersect the stock cylinder. Keep
+            // the poses round neighbours may reference for a tangency.
+            if let Some((r,[lo,hi])) = tw.stock.filter(|_| leg.read.round.is_empty() && leg.outlines[k].is_none()) {
+                let heights = || leg.corners[k].iter().map(|&p| screw.height(pose.point(p)));
+                let normal = pose.vector(n);
+                let offset = dot(normal,sub(pose.point(o),c));
+                let [a,b] = [lo,hi].map(|z| z*dot(normal,axis));
+                let width = r*norm(cross(normal,axis));
+                if heights().all(|z| z < lo) || heights().all(|z| z > hi) ||
+                    offset > a.max(b)+width || offset < a.min(b)-width { continue }
+            }
             at_ends.insert((k,j),cand.add(Cutter::Plane((pose.point(o),pose.vector(n))),own.iter().map(|&x| (pose.point(x),pose.vector(n))).collect()));
         }
         let m = cross(n,axis);
@@ -209,6 +242,7 @@ fn faces(tw: &Twist,cand: &mut Candidates,at_ends: &mut Ends) {
         let (x0,e) = (add(c,scale(n,dot(n,sub(o,c)))),unit(cross(n,m)));
         let Some((t0,t1)) = contact_stretch(leg,k,n,x0,e) else { continue };
         let (from,to) = (add(x0,scale(e,t0)),add(x0,scale(e,t1)));
+        if leg.outlines[k].is_none() && tw.misses_stock(from,to) { continue }
         if let Some(cutter) = tw.turned(from,e,to) { cand.add(cutter,tw.line_sites(from,to,cutter)); }
     }
 }

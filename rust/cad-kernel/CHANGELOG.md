@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Convex polyhedra translated along a segment now build directly from
+  their support faces and silhouette edges. Screw sweeps use radius and
+  height bounds to skip unreachable patches and turns, and can classify
+  cells from face interiors without tessellating their boundaries.
+
 ## [0.38.0] - 2026-12-13
 
 - Added `compile_sections` and `RadialSolid` for solids with star-shaped
