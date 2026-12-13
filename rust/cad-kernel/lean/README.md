@@ -112,3 +112,188 @@ the endpoints on their actual generators. The second supplies the
 parts of the boundary that run along an orbit. `place(point)` locates
 a point in the swept volume. The optional PLY display and numerical
 volume estimate do not participate in these operations.
+
+## Constant twists on a solid
+
+Run `lean Fibre.lean` in this directory. From the crate directory run
+`cargo test --test kernel swept_membership::fibre` and
+`cargo run --release --example orbit_scaling`. Add `-- --reference`
+to measure the independent distance search on the same poses.
+
+For a one-parameter action M, pull the source solid S back to the orbit
+through x. Its section is the set of all u with M(u)x in S. The section
+of the swept solid on that orbit is the sum of this set and the roll
+[a,b]. A component [l,h] becomes [l+a,h+b]. Two adjacent components
+coalesce when their gap reaches the roll length. On a circular orbit
+take every lift of the source section, including those across the seam.
+The proof also covers fixed points. No angular coordinate is needed
+at a point on the axis.
+
+* `sweep`, `dilate`, `intervals` and `event` prove these statements
+  for a group action and an arbitrary family of closed intervals.
+* `plane` rewrites the projection of inverse Rodrigues motion onto
+  a plane. Write q in turns, increasing with the roll parameter, and
+  carry the sign of the angular rate in the sine coefficient. The
+  result is c + A cos(τq) + B sin(τq) + m q. For axial speed v per
+  turn, m is −v times the normal's axial component.
+* `period` reduces a clipped roll to its first turn plus integer lifts.
+  `shifts`, `integer` and `lifts` give the test for a copy of phase
+  panel [a,b] meeting roll [l,h]. It requires an integer between l−b
+  and h−a, inclusive. `exclude` shows that rejecting a panel using
+  lower bounds on the periodic terms is sound.
+
+The Rust reader in `src/swept/envelope/fibre.rs` recognises convex
+polyhedra through their supporting planes. For a slide it clips a
+single interval. For pure rotations and screws whose planes give
+either affine or periodic constraints, it intersects circular arcs
+after clipping the axial range. Inclined screw faces couple phase
+and turn. The reader bounds their harmonic terms on a phase panel
+and intersects **all** planes' linear constraints before testing for
+an integer lift. It subdivides only phase and limits the work per query.
+
+An inside answer requires one actual pose whose planes all strictly
+contain the query ball. An outside answer requires ruling out every
+phase. An ambiguous query falls back to the existing search. Global
+trimming applies this test separately on each side of the protected
+contact time, keeping the original local curvature test.
+
+Lean assumes the action laws, the floor and ceiling specifications
+and the harmonic enclosures. The real arithmetic results do not
+verify Rust's floating-point padding, recognition, trigonometry or
+topology. Nonconvex tools can have multiple components on an orbit.
+Their general interval law is proved here, while finding all such
+components for an arbitrary B-rep remains open.
+
+## Topology from angular intervals
+
+For a convex prism parallel to the axis, suppose each circle between
+the nearest point of the tool and the outer radius cuts one arc
+[a(r), b(r)]. Split the cap edges at their closest points to the axis.
+The increasing and decreasing parts of the CCW walk give the two
+endpoint chains, ordered by radius. The Rust reader checks that each
+chain covers the range once, with a common nearest point.
+
+For a turn through [lo, hi], the occupied arc is [a+lo, b+hi].
+For a screw cut, at height z the limiting angles are (z−cap) times
+the angular advance per unit height, sorted into [lo, hi]. This
+requires both limiting poses to be in the travel at every stock
+height. The complement between successive lifts of the occupied arc
+is (b+hi, a+lo+2π). It disappears when b−a reaches 2π−(hi−lo).
+
+Between successive corner radii, an outward generator with unit
+direction v has along-line coordinate s = p·v > 0 and signed offset
+d = det(p,v). Differentiating its angle with respect to radius gives
+d/(r s), with s² = r²−d². Thus comparing the offsets of two lines
+orders their angular derivatives throughout the interval. The width
+is monotone there. A crossing is the intersection of the two rotated
+lines, so the walls can share a single crest. A change of generator
+creates a corner rail. If the gap survives to the stock, a circular
+arc joins the two endpoint chains there.
+
+The screw transports this entire section rigidly with height. In
+`src/swept/envelope/topology.rs`, consecutive edges decide which
+faces share a helix. A standalone turn extrudes the occupied section.
+A partial turn can have holes. The last open gap reaches the far tip
+and bounds the outside of the swept section. Earlier gaps bound holes.
+
+`Topology.lean` proves the lift and transport identities, the algebra
+ordering the derivatives, the endpoint test given monotonicity and
+the common point of two nonparallel generators. Differentiation,
+recognition of the input, floating-point guards, B-rep construction
+and STEP conversion remain outside these proofs.
+
+```sh
+lean -DwarningAsError=true Topology.lean
+cargo test -p cad-kernel --test kernel swept_topology
+```
+
+## Split arcs and finite travel
+
+Follow adjacent lifted intervals, with b the end of one arc and c
+the start of the next. Their residual gap is c−b−(hi−lo). Other arcs
+cannot occupy a positive gap, since each of their endpoints lies
+on one side or the other before dilation. The first radial minimum
+creates the gap across the seam. A further radial minimum splits an
+occupied arc and creates a gap with c = b, without the extra 2π.
+
+For a through cut, each change of sign in the residual exchanges
+open and closed. Pair the crossings in radius order. Each open
+range has its own loop, with one shared vertex at each crossing.
+Such loops sweep to separate pieces of stock because every level
+is the same section rigidly rotated. This construction requires
+each split arc to persist to the stock rim.
+
+For tool heights [a,b] and finite axial travel [x,y], at z the
+allowed displacement is
+
+    [max(x,z−b), min(y,z−a)].
+
+The active heights are [x+a,y+b] clipped to the stock. The lower
+endpoint changes slope at x+b and the upper at y+a. Sorting the
+angles after multiplication by the signed angle per unit travel
+handles either hand. Each wall needs only its own switch. A fixed
+endpoint traces a plane and a moving endpoint a helicoidal sheet.
+
+At a given radius divide the undilated angular gap by the absolute
+angular rate to obtain k. The gap closes exactly where both the
+stroke and tool thickness are at least k and z lies in [x+a+k,y+b−k].
+For one pair of generators this locates the ends of the outer
+cylinder directly. On entry and exit the crest moves radially.
+The moving line P(z)+uD(z) meets the fixed plane n·p = h at
+u = (h−n·P)/(n·D). The kernel's `SheetCut` implements that curve.
+The two flanks use the same edge in opposite directions.
+
+`Events.lean` proves exclusion of other intervals, the clipped
+window and closure condition, the affine crossing identity and
+the plane equation. It assumes the endpoint order and the
+intermediate value property where needed.
+
+## Combining multiple gaps with finite travel
+
+For each adjacent pair, form the residual G(r)−W(z), with G the
+undilated gap and W the available turn. A strictly positive value
+leaves material. In `src/swept/envelope/topology/travel.rs`, overlay
+the two sets of corner radii with the travel switches. Within each
+resulting cell G is monotone and W is affine. The four corners
+exclude hidden open or closed regions. Opposite signs cannot
+alternate around the perimeter. A clipped cell therefore needs at
+most one new boundary segment, joining the two crossing events.
+
+At constant height solve the rotated lines for the crossing. At
+constant radius interpolate the residual in height. Keep each
+event once and use its vertex on both adjacent walls. The crest
+is a common screw or a line on a plateau and a `SheetCut` on a
+ramp. At a split on a straight edge the two generators start on
+the same ruling. In coordinates with the fixed line x = d, their
+intersection has y = d sin(θ)/(1+cos(θ)). The limit at θ = 0 is
+the perpendicular foot. The reader passes this common ruling to
+`SheetCut` so it can evaluate the limit without dividing by zero.
+
+A grid side creates an edge only on a change of carrier or on the
+boundary of the domain. Each wall spans one motion branch of one
+generator. The width is monotone across that branch, even where
+the opposite wall changes slope. Thus every visible height interval
+touches the narrower end. The wall can have multiple patches, each
+bounded by one loop.
+
+On an end plane of the stock the surviving intervals each bound a
+cap. At a stop inside the rod, alternating tool and stock arcs in
+angular order joins the walls to the uncut cylinder. Consequently
+sections with several components can belong to one solid. Read the
+connected shells after sewing the stops. Every removed arc must
+persist to the stock rim, excluding enclosed voids.
+
+`Cells.lean` checks the order arguments, the common ruling identity
+and separation given a closed height and the intermediate value
+property. These results assume the generator order and monotonicity.
+They do not certify the floating-point predicates or shell builder.
+The direct finite-travel path requires convex axial prisms, a turn
+window narrower than a full revolution and well-separated events.
+Intermediate arc deaths, uncertain contacts and unsupported inputs
+retain the existing solvers.
+
+```sh
+lean -DwarningAsError=true Events.lean
+lean -DwarningAsError=true Cells.lean
+cargo test -p cad-kernel --test kernel swept_topology
+```

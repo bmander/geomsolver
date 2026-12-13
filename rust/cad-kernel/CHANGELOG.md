@@ -8,6 +8,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Finite screw cuts now track multiple angular gaps as they open,
+  close or cross cutter corners. Uncut stock at the travel stops
+  joins pieces that are separate in the middle of the cut.
+
+- Screw cuts can now follow a prismatic cutter into and out of
+  cylindrical stock, including a moving sharp crest. Through cuts
+  retain separate solids when angular gaps split or reopen, and
+  partial turns can form holes.
+
+- Partial turns of convex prisms and through screw cuts in coaxial
+  cylinders can now build trim boundaries and shared edges directly
+  from angular intervals. A sharp thread crest needs one shared helix.
+
+- Constant-twist membership and global trimming now clip convex
+  polyhedra along a single orbit. Screw queries can eliminate whole
+  ranges of turns together. Ambiguous cases retain the distance and
+  trim searches.
+
 ## [0.38.1] - 2026-12-13
 
 - Convex polyhedra translated along a segment now build directly from

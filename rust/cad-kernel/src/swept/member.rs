@@ -63,6 +63,9 @@ impl Drop for Charged { fn drop(&mut self) { self.settle(); } }
 /// about each triangle, and how far the mesh may stand off the exact boundary (its measured sag,
 /// and rounding's).
 pub struct Solid {
+    // Outward supporting planes in trajectory units, if the whole shell
+    // is their intersection. Shared by every constant-twist leg.
+    planes: Option<Vec<(V,V)>>,
     band: Option<band::Band>,
     pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
     /// how far the mesh itself may stand off the boundary (`sag` is rounding's alone where the tool
@@ -105,7 +108,16 @@ impl Solid {
         // on the tool, stood 1.1e-3 off a mesh that measured 9.5e-4, which `beyond` then proved outside)
         // (where the tool is read exactly, `sag` is rounding's alone, and the measure is the mesh's
         // only, `mesh_sag`: what a line read on the mesh is held to)
-        let exact = exactly(b,&m.pts).map(|faces| (faces,scale));
+        let planes = if scale > 0. && scale.is_finite() {
+            super::envelope::polyhedron::supports(b,1e-12*b.size()).map(|planes|
+                planes.into_iter().map(|(p,n)| (p.map(|x| x/scale),n)).collect())
+        } else { None };
+        // A supporting-plane proof also supplies the exact distance
+        // constraints. Avoid a second recognition by mesh and probes.
+        let exact = if planes.is_some() {
+            let faces = b.faces().iter().map(|f| (f.surface.clone(),if f.reversed { -1. } else { 1. })).collect();
+            Some((faces,scale))
+        } else { exactly(b,&m.pts).map(|faces| (faces,scale)) };
         let mesh_sag = {
             let off = |f: usize,x: V| b.faces()[f].surface.implicit(x).abs();
             // (spread over the cores: a free-form face's implicit is a search, and a fine mesh has
@@ -132,7 +144,7 @@ impl Solid {
         let (vertex_normals,edge_normals) = pseudo_normals(&pts,&m.tris);
         let bounds = pts.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(l,h),p|
             (std::array::from_fn(|k| l[k].min(p[k])),std::array::from_fn(|k| h[k].max(p[k]))));
-        Ok(Solid {band:band::Band::of(b),pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
+        Ok(Solid {planes,band:band::Band::of(b),pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
     }
 
     /// The signed distance at `p` read exactly (`exactly`): the greatest of the faces' signed distances.
@@ -429,6 +441,15 @@ impl<'a> Swept<'a> {
 }
 
 impl Swept<'_> {
+    fn fibre(&self,x: V,r: f64) -> Result<Option<bool>,Unsettled> {
+        let (Some(planes),Some(s)) = (&self.tool.planes,self.path.screw()) else { return Ok(None) };
+        // Charge each phase panel like a stretch of the inverse path.
+        let mut work = 1;
+        let side = super::envelope::fibre::read(planes,s,self.roll,x,r+8.*self.tool.sag,&mut work);
+        if !crate::util::meter::charge(crate::util::meter::Stage::Membership,work,|| (x,"orbit intervals".into())) { return Err(Unsettled::Stopped) }
+        Ok(side.map(|answer| matches!(answer,super::envelope::fibre::Reading::Covered(_))))
+    }
+
     /// Whether `x` stands more than `pad` past everything the tool reaches over `roll` along
     /// `path` where that is told by boxes alone: under a slide (a constant twist or one placed
     /// first) the tool's box carried to the roll's two ends and their hull, the sweep lying within it
@@ -487,13 +508,15 @@ impl Swept<'_> {
     /// path its pieces' sweeps united: a member of any is one, and it is settled out only where every
     /// piece settles it so.
     ///
-    /// First try the unwrapped inequalities of a helical band. Otherwise
+    /// First try the orbit intervals of a convex polyhedron or the
+    /// unwrapped inequalities of a helical band. Otherwise
     /// **read by the mesh first, and exactly only where that does not settle** (`near_exact`): the
     /// mesh's reading settles only where it stands clear of the boundary by its sag, where the exact
     /// one agrees with it, so the B-rep is read only where it can say more — every stretch near the
     /// tool read exactly cost the tapered thread's whole turn 1 850 core-seconds of membership, 8
     /// read by its mesh alone.
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
+        if let Some(side) = self.fibre(x,0.)? { return Ok(side) }
         if let Some(side) = self.band_clearance(x,0.)? { return Ok(side) }
         match self.member_read(x,false) {
             Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true),
@@ -606,6 +629,7 @@ impl Swept<'_> {
     /// stretch halved no further than `L h ≤ r/4` and no more than `BEYOND_READS` read, past which
     /// it proves nothing: `None` is the cautious answer, never a wrong one.
     pub(crate) fn beyond(&self,x: V,r: f64) -> Result<Option<bool>,Unsettled> {
+        if let Some(side) = self.fibre(x,r)? { return Ok(Some(side)) }
         // An unresolved ball stays near. This is a pruning query, so
         // no second search is needed when the band cannot separate it.
         if self.tool.band.is_some() && !matches!(self.path,Trajectory::Pieces(_)) {

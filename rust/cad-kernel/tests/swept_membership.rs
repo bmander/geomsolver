@@ -309,3 +309,4 @@ fn the_full_turns_stretches_are_its_trims() {
 }
 
 mod band;
+mod fibre;

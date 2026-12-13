@@ -14,6 +14,8 @@ use crate::util::taylor::{cross_to,dot_to};
 use std::sync::Arc;
 
 mod native;
+pub(super) mod topology;
+pub(super) mod fibre;
 pub(super) mod polyhedron;
 mod trim;
 pub use trim::{GlobalTrim,TrimCell,Visibility};
