@@ -413,7 +413,12 @@ fn the_tumbling_torus_builds_by_the_tube_road() {
 /// 0.003 read by the depth (the least over the roll of the distance to the posed core circle less
 /// the tube, sampled at 512 instants and settled by golden section about each sampled basin), a
 /// point counted where it stands deeper than the tolerance.
-fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],tol: f64) -> (usize,f64) {
+fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,roll: [f64;2],tol: f64) -> (usize,f64) {
+    mesh_depths(solid,tube,roll).into_iter().filter(|&d| d < -tol).fold((0,0f64),|(n,w),d| (n+1,w.min(d)))
+}
+
+/// Full poses and a separate basin search, independent of the trim bounds.
+pub(crate) fn mesh_depths(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2]) -> Vec<f64> {
     let m = cad_kernel::mesh::mesh(solid,0.003,0.2).unwrap();
     let depth = |x: [f64;3]| -> f64 {
         let d = |t: f64| tube.depth_at(x,t).map_or(f64::INFINITY,|r| r.0);
@@ -430,7 +435,7 @@ fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],tol: f64) -
         }
         best
     };
-    m.pts.iter().map(|&x| depth(x)).filter(|&d| d < -tol).fold((0,0f64),|(n,w),d| (n+1,w.min(d)))
+    m.pts.iter().map(|&x| depth(x)).collect()
 }
 
 /// **The 80° torus built by the tube road** (#880 T1f): the sheet `−`'s cuspidal edges run the whole
@@ -1103,4 +1108,46 @@ fn torus_orbit_minima_agree_with_the_pose_search() {
         }
         assert!(interior > 0);
     }
+}
+
+/// A sample below the surface is an independent witness of coverage.
+/// Check the entire roll, including its stops. Use the full poses as
+/// the oracle even for the two-turn reduction, and also exercise a
+/// moving circle normal (no harmonic reduction).
+#[test]
+fn torus_global_trim_keeps_remote_contacts() {
+    use cad_kernel::trajectory::Trajectory;
+    use crate::common::bench::{crossed,tumbling_torus};
+    let mut tilted = tumbling(73.);
+    let Trajectory::Relative {source,..} = &mut tilted.1 else { unreachable!() };
+    let Trajectory::Twist(turn) = source.as_mut() else { unreachable!() };
+    turn.axis = [0.,0.6,0.8];
+    let (mut held,mut free) = (0,0);
+    for (tool,path,roll,tol) in [tumbling_torus(),crossed(-1.),tumbling(180.),tilted] {
+        let ring = Ring::read(&tool).unwrap();
+        let tube = Tube::new(&ring,&path,roll).unwrap();
+        let [a,b] = roll;
+        for side in [-1.,1.] {
+            for i in 0..17 { for j in 0..7 {
+                let (th,t) = (TAU*(i as f64+0.37)/17.,a+(b-a)*j as f64/6.);
+                if tube.jacobian(side,th,t).is_none_or(|v| v <= 0.) { continue }
+                let x = tube.point(side,th,t).unwrap().x;
+                let best = match tube.cover(x,t,tol).unwrap() {
+                    Reading::Far(c) => {
+                        assert!((tube.depth_at(x,c.at).unwrap().0-c.depth).abs() < 1e-12);
+                        c.depth.min(0.)
+                    }
+                    Reading::Alone => 0.,
+                    Reading::Near => panic!("regular contact read as held at {th} {t}"),
+                };
+                let sample = (0..=1024).map(|k| {
+                    tube.depth_at(x,a+(b-a)*k as f64/1024.).unwrap().0
+                }).fold(0.,f64::min);
+                assert!(best <= sample+tol,"{side} at {th} {t}: {best} misses {sample}");
+                if sample < -tol { held += 1 }
+                if best == 0. { free += 1 }
+            } }
+        }
+    }
+    assert!(held > 50 && free > 50,"{held} covered and {free} clear");
 }

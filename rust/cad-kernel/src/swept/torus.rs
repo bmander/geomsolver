@@ -100,7 +100,13 @@ impl Orbit {
         Some(Self {base:local(sub(p,c)),query,centre,radius:tube.radius,accel})
     }
 
-    fn at(&self,t: f64) -> (V,V) {
+    /// Bounds in the same frame as at(). Each harmonic traces a circle.
+    pub fn rates(&self) -> [f64;2] {
+        let speed = |h: &Harmonic| norm(h.cos)*h.rate.abs();
+        [speed(&self.query)+speed(&self.centre),self.accel]
+    }
+
+    pub fn at(&self,t: f64) -> (V,V) {
         let (x,v) = self.query.at(t);
         let (c,u) = self.centre.at(t);
         (add(self.base,sub(x,c)),sub(v,u))

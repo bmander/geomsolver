@@ -1,108 +1,93 @@
 //! **The tube's own certified cover** (#880 T1f): how a point stands under the sweep's other
-//! instants, read with the torus's depth in closed form and a bound on its second rate, where
-//! `depth::cover` (the ring road's, for any meridian) has only the point's speed.
+//! instants. Use a global lower support for distance to the core circle (lean/GlobalTrim.lean).
 //!
-//! **The bound.** At the roll `τ` the point `x` stands at `q(τ) = M(τ)⁻¹ x` in the tool's frame, and
-//! the tool's depth there is `d(τ) = g(q(τ)) − r`, `g` the distance from the core circle. So
-//! `d' = ∇g · q'` and `d'' = ∇g · q'' + q'ᵀ H q'`, `H` the Hessian of `g`. In the ring's cylindrical
-//! frame `(ρ, φ, z)` `g` is the distance in the meridian half-plane from the circle's point there,
-//! whose Hessian has the eigenvalues `0` and `1/g`, and `H`'s `φφ` entry is `g_ρ/ρ`, at most `1/ρ` —
-//! no other entry — so `|H| ≤ max(1/g, 1/ρ)`, and with `|∇g| = 1`
+//! At one instant write the point relative to the core centre as q, its velocity as v, and
+//! ρ = |q_xy|. In the meridian plane (ρ−R,z) = g (p,h), with (p,h) a unit vector. First
+//! follow the tangent line q+s v. Its new cylindrical radius u satisfies
 //!
-//! > `|d''| ≤ A + V² max(1/g, 1/ρ)`,
+//! > 0 ≤ u − ρ − s ρ' = (s² |v_xy|² − (u−ρ)²)/(2ρ).
 //!
-//! `V` and `A` the motion's bounds on `q`'s speed and acceleration over the roll
-//! (`Trajectory::inverse_point_speed_bound`, `…_acceleration_bound`), `g` and `ρ` their least over
-//! the stretch read — each 1-Lipschitz in `q`, so within `V` a unit of the roll of their value at
-//! its read. Where either may vanish over the stretch (the point beside the core circle or its
-//! axis) the bound is the first-order one alone: `d` is `V`-Lipschitz in the roll.
+//! Projecting the new meridian vector onto (p,h) gives a lower bound on its length. Only
+//! negative p costs us anything. Returning from the tangent line to the actual trajectory
+//! costs at most A s²/2 by the acceleration bound and the 1-Lipschitz distance to a set.
+//! Thus for either sign of s, even across the axis or core circle,
+//!
+//! > d(t+s) ≥ d(t) + s d'(t) − M s²/2,   M = A + max(0,−p) |v_xy|²/ρ.
+//!
+//! Only the read itself needs a regular normal.
 //!
 //! **The march and the search.** From the point's own instant each way its own contact climbs: it
 //! is marched by steps over which the bound keeps `d` above the greatest read so far less `within`
 //! (no dip deeper than that is stepped over), until `d` falls a rounding below that greatest (its
-//! top, settled by golden sections) — or, first, its first depth clear of the rounding is below
-//! nought (`Near`), or it climbs to the roll's end. Past each top the least of `d` is found
+//! sampled top) or the derivative shows a descent. A negative first depth clear of the rounding
+//! means `Near`. The climb can also reach the roll's end. Past each top the least of `d` is found
 //! best-first over halved stretches, each stretch's floor `d(m) − |d'(m)| w − M w²/2` (its middle
 //! `m`, half width `w`) or the Lipschitz one, until every floor stands within `within` of the least
-//! read — then settled by golden sections about it. Each step at a basin's bottom is of order
+//! read — then refined with the rate where bracketed. Each step at a basin's bottom is of order
 //! `√(2 within / M)`, where the first-order march's was `within / V`.
 
 use super::Tube;
+use crate::swept::torus::Orbit;
 use crate::swept::depth::{Cover,Reading};
 use crate::util::fmath::{Det,HALF_READ};
 use crate::util::space::{dot,norm};
 
 type V = [f64;3];
 
-/// The tool's depth at the point at one instant, its rate, and the distances its bound reads.
+/// Depth, derivative and the quadratic loss coefficient at one instant.
 #[derive(Clone,Copy,Debug)]
-struct Read { t: f64,d: f64,rate: f64,g: f64,rho: f64,speed: f64 }
+struct Read { t: f64,d: f64,rate: f64,loss: f64,radial: f64,xy2: f64,rho: f64 }
 
-/// What a cover of one point reads once: its place, its speed and acceleration bounds under the
-/// motion over the roll.
-struct Point<'a> { tube: &'a Tube<'a>,x: V,speed: f64,accel: f64 }
+struct Point<'a> { tube: &'a Tube<'a>,x: V,orbit: Option<Orbit>,speed: f64,accel: f64 }
 
 impl Point<'_> {
-    /// The depth at `t` and its rate in closed form, with `g` and `ρ`.
     fn read(&self,t: f64) -> Option<Read> {
         let tb = self.tube;
-        let m = tb.path.at(t).ok()?.inverse();
-        let (q,v) = (m.point(self.x),m.velocity(self.x));
-        let f = &tb.ring.frame;
-        let l = f.local(q);
-        let w = [dot(v,f.x),dot(v,f.y),dot(v,f.z)];
-        let rho = l[0].dhypot(l[1]);
-        if !(rho > 0.) { return None }
-        let dv = [l[0]-tb.radius*l[0]/rho,l[1]-tb.radius*l[1]/rho,l[2]-tb.height];
-        let g = norm(dv);
-        if !(g > 0.) { return None }
-        Some(Read {t,d:g-tb.r,rate:dot(dv,w)/g,g,rho,speed:norm(v)})
+        let (q,v) = if let Some(orbit) = &self.orbit {
+            orbit.at(t)
+        } else {
+            let m = tb.path.at(t).ok()?.inverse();
+            let f = &tb.ring.frame;
+            let [x,y,z] = f.local(m.point(self.x));
+            let v = m.velocity(self.x);
+            ([x,y,z-tb.height],[dot(v,f.x),dot(v,f.y),dot(v,f.z)])
+        };
+        let rho = q[0].dhypot(q[1]);
+        let dr = rho-tb.radius;
+        let g = dr.dhypot(q[2]);
+        if !(rho > 0. && g > 0.) { return None }
+        let p = dr/g;
+        let rate = p*((q[0]*v[0]+q[1]*v[1])/rho)+(q[2]/g)*v[2];
+        let radial = (-p).max(0.)/rho;
+        let xy2 = v[0]*v[0]+v[1]*v[1];
+        let loss = self.accel+radial*xy2;
+        (rate.is_finite() && loss.is_finite()).then_some(Read {t,d:g-tb.r,rate,loss,radial,xy2,rho})
     }
 
-    /// The bound on `|d''|` over the stretch within `w` of the read `r` (the module's); infinite
-    /// where `g` or `ρ` may vanish over it.
-    fn curvature(&self,r: &Read,w: f64) -> f64 {
-        let v = self.speed.min(r.speed+self.accel*w);
-        let (g,rho) = (r.g-v*w,r.rho-v*w);
-        if !(g > 0. && rho > 0.) { return f64::INFINITY }
-        self.accel+v*v*(1./g).max(1./rho)
-    }
-
-    /// The floor of `d` over the stretch within `w` of the read `r`: the second-order bound's or the
-    /// Lipschitz one, the higher.
     fn floor(&self,r: &Read,w: f64) -> f64 {
-        let lipschitz = r.d-self.speed*w;
-        let m = self.curvature(r,w);
-        if m.is_finite() { lipschitz.max(r.d-r.rate.abs()*w-0.5*m*w*w) } else { lipschitz }
+        r.d-w*self.speed.min(r.rate.abs()+0.5*r.loss*w)
     }
 
-    /// The longest step from `r` in the way `dir`, at most `most`, over which `d` keeps above `level`
-    /// (`r.d` at or above it): `d(t + s) ≥ d + k s − M s²/2` (`k` the rate along the way) is least at
-    /// an end of the step, so the step is the quadratic's root; or the Lipschitz step, the longer.
-    /// `M` is read over a stretch the step may take: from `most`, halved toward twice the step
-    /// while that lengthens it (a stretch nearer its read bounds `g` and `ρ` higher).
+    /// During the climb we also need to see the first crest, even if
+    /// the whole valley beyond it stands above the clearance level.
+    /// Up to ρ/(2V) the axis stays at least ρ/2 away. The meridian
+    /// norm is convex, so d″ ≥ −A−2V²/ρ there. Step to the vertex
+    /// of this lower parabola (the rate cannot yet be negative), or
+    /// take a tolerance step if larger so stationary points are crossed.
     fn step(&self,r: &Read,dir: f64,level: f64,most: f64) -> f64 {
         let room = (r.d-level).max(0.);
-        let lipschitz = if self.speed > 0. { room/self.speed } else { most };
+        if self.speed == 0. { return most }
+        let lipschitz = room/self.speed;
         let k = dir*r.rate;
-        let second = |over: f64| {
-            let m = self.curvature(r,over);
-            if !m.is_finite() { return 0. }
-            let s = if m > 0. { (k+(k*k+2.*m*room).sqrt())/m } else if k < 0. { room/-k } else { over };
-            s.min(over)
-        };
-        // (from `most`, halved while `M` is unbounded over it or the step falls short of half of
-        // it, at most to twice the step — each stretch's step kept within it, so each bound holds;
-        // a pass a halving of the stretch, as many as half the digits of the roll, structural)
-        let (mut over,mut s) = (most,0f64);
-        for _ in 0..f64::MANTISSA_DIGITS/2 {
-            let t = second(over);
-            s = s.max(t);
-            let next = if t > 0. { (2.*t).max(0.5*over) } else { 0.5*over };
-            if !(next < over) { break }
-            over = next;
-        }
-        lipschitz.max(s).min(most)
+        let m = self.accel+2.*self.speed*self.speed/r.rho;
+        let vertex = (k/m).min(0.5*r.rho/self.speed);
+        // Keep the same conservative coefficient through the crest.
+        // It dominates the global loss even beyond the axis. Ignore
+        // positive slope and rationalize the root on descent.
+        let down = (-k).max(0.);
+        let root = (down*down+2.*m*room).sqrt();
+        let small = if root > 0. { 2.*room/(root+down) } else { 0. };
+        lipschitz.max(vertex).max(small).min(most)
     }
 
     /// **The least of `d` about the read `r`, within `w` of it inside `[lo, hi]`**: the rate's root
@@ -137,9 +122,15 @@ impl Tube<'_> {
     /// where the neighbours hold it, where the motion gives no bound, or where a pose is not read.
     fn far(&self,x: V,own: f64,within: f64) -> Option<(Point<'_>,Vec<[f64;2]>,f64)> {
         let [a,b] = self.roll;
-        let domain = crate::util::interval::Interval::new(a,b).ok()?;
-        let [speed,accel] = self.path.inverse_point_rates(x,domain).ok()?;
-        let p = Point {tube:self,x,speed,accel};
+        // Removing spin of the circle changes the rates. Always bound the
+        // same trajectory that we evaluate.
+        let orbit = Orbit::new(self,x);
+        let [speed,accel] = if let Some(o) = &orbit { o.rates() } else {
+            let domain = crate::util::interval::Interval::new(a,b).ok()?;
+            self.path.inverse_point_rates(x,domain).ok()?
+        };
+        if !(speed.is_finite() && accel.is_finite()) { return None }
+        let p = Point {tube:self,x,orbit,speed,accel};
         // (the rounding's share of the roll, the first step; the whole roll the longest — the
         // bound alone keeps the march: no feature size enters)
         let most = b-a;
@@ -155,7 +146,9 @@ impl Tube<'_> {
             // (the greatest read so far)
             let mut top: Option<Read> = None;
             while (end-s)*dir > 0. {
-                s = if (end-s-dir*step)*dir <= 0. { end } else { s+dir*step };
+                let next = if (end-s-dir*step)*dir <= 0. { end } else { s+dir*step };
+                if next == s { return None }
+                s = next;
                 let r = p.read(s)?;
                 if !clear && r.d.abs() > rounding {
                     if r.d < 0. { return None }
@@ -169,6 +162,10 @@ impl Tube<'_> {
                     Some(t) if r.d <= t.d => {}
                     _ => top = Some(r),
                 }
+                // A step can straddle the crest and still finish higher than
+                // it started, especially when clipped to the last pose. Once
+                // clear, a negative outgoing rate witnesses the far side.
+                if r.d > rounding && dir*r.rate < 0. { return Some(Some(s)) }
                 let level = top.map_or(r.d,|t| t.d)-within;
                 step = if clear { p.step(&r,dir,level,most) } else { (1.25*step).min(p.step(&r,dir,level,most)) };
             }
@@ -220,32 +217,44 @@ impl Tube<'_> {
         Some(Reading::Far(Cover {depth,at:t,point,piece:0}))
     }
 
-    /// **A proved floor of the far cover's least at `x`, each instant's depth less a penalty**:
-    /// over the point's far stretches (`far`, the cover's own), each stretch `[lo, hi]` floored by
-    /// the module's bound on `d` less `pen(lo, hi)` (the caller's bound on what the depth may lose
-    /// there), halved best-first at the least floor until every floor stands at or above nought
-    /// — the least floor returned — or until the stretch holding the least floor reads below
-    /// nought at its middle less its penalty, or is the rounding of the roll wide: no halving
-    /// clears it, and the least floor is returned. None where the point has no far stretch (nothing
-    /// else covers it), its neighbours hold it, or the motion gives no bound.
-    pub(super) fn far_floor(&self,x: V,own: f64,within: f64,pen: &dyn Fn(f64,f64) -> f64) -> Option<f64> {
-        let (p,stretches,first) = self.far(x,own,within)?;
-        if stretches.is_empty() { return None }
-        let mut spans: Vec<Span> = Vec::new();
-        for [lo,hi] in stretches {
+    /// Lower support over a chart cell and each of the centre's far intervals.
+    /// At the read, add the chart displacement Δ to the tangent step s v.
+    /// The linear spatial term costs λ. The lateral length is bounded by
+    /// |s| |v_xy| + reach. Transporting Δ to the true instant costs at most
+    /// Ω |s| reach in addition to the centre's acceleration remainder.
+    pub(super) fn far_floor(&self,pm: &super::Point,own: f64,within: f64,over: &super::Over) -> Option<f64> {
+        let (p,stretches,first) = self.far(pm.x,own,within)?;
+        let spin = self.rates?.spin;
+        let reach = over.reach;
+        let span = |lo: f64,hi: f64| -> Option<(Span,bool)> {
             let mid = p.read(0.5*(lo+hi))?;
-            spans.push(Span {lo,hi,mid,floor:p.floor(&mid,0.5*(hi-lo))-pen(lo,hi)});
-        }
-        loop {
-            let k = (0..spans.len()).min_by(|&i,&j| spans[i].floor.total_cmp(&spans[j].floor))?;
-            let least = spans[k].floor;
-            if least >= 0. { return Some(least) }
-            let Span {lo,hi,mid,..} = spans.swap_remove(k);
-            if mid.d-pen(mid.t,mid.t) < 0. || hi-lo <= first { return Some(least) }
-            for (l,h) in [(lo,mid.t),(mid.t,hi)] {
-                let r = p.read(0.5*(l+h))?;
-                spans.push(Span {lo:l,hi:h,mid:r,floor:p.floor(&r,0.5*(h-l))-pen(l,h)});
+            let w = 0.5*(hi-lo);
+            let centre = p.floor(&mid,w);
+            let mut floor = centre-reach;
+            let mut split = hi-lo > first;
+            // Skip the normal evaluation if Lipschitz suffices or if the
+            // centre alone still needs a narrower interval.
+            if floor < 0. && (mid.d <= reach || centre > 0.) {
+                let (_,n) = self.depth_at(pm.x,mid.t)?;
+                let linear = over.lambda(n,pm.n,self.r);
+                let lateral = reach+w*mid.xy2.sqrt();
+                let cost = linear+w*(mid.rate.abs()+spin*reach+0.5*p.accel*w)
+                    +0.5*mid.radial*lateral*lateral;
+                floor = floor.max(mid.d-cost);
+                // Stop when even a zero-width time span at this read
+                // cannot clear the cell. Return the whole interval's floor.
+                split &= mid.d > (linear+0.5*mid.radial*reach*reach).min(reach);
             }
+            Some((Span {lo,hi,mid,floor},split))
+        };
+        let mut spans = Vec::new();
+        for [lo,hi] in stretches { spans.push(span(lo,hi)?) }
+        loop {
+            let k = (0..spans.len()).min_by(|&i,&j| spans[i].0.floor.total_cmp(&spans[j].0.floor))?;
+            let (Span {lo,hi,mid,floor},split) = spans.swap_remove(k);
+            if floor >= 0. || !split { return Some(floor) }
+            spans.push(span(lo,mid.t)?);
+            spans.push(span(mid.t,hi)?);
         }
     }
 }

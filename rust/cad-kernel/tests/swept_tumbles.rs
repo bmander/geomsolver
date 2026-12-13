@@ -72,7 +72,17 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},15,16.8400037899,16.840004);
+    use cad_kernel::swept::{rings::Ring,tube::Tube};
+    let t = Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)};
+    // The new interval floors change the seeds and adaptive fit. Check
+    // the boundary against the full motion as well as the volume pin.
+    let b = built(t,15,16.8400031971,16.840004);
+    let (tool,path,roll,_) = t.sweep();
+    let ring = Ring::read(&tool).unwrap();
+    let tube = Tube::new(&ring,&path,roll).unwrap();
+    let depths = crate::swept_tube::mesh_depths(&b,&tube,roll);
+    assert!(!depths.is_empty());
+    for d in depths { assert!(d.abs() < 3e-7,"mesh vertex at depth {d:e}") }
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
@@ -132,7 +142,7 @@ fn a_switchs_rim_crossing_is_not_settled() {
 // The 1e-9 pins record the current spline fit. Adaptive knots change
 // the integrated volume slightly even for identical contact sheets.
 // Keep the independent reference and boundary checks alongside them.
-fn built(t: Tumble,faces: usize,want: f64,cadrs: f64) {
+fn built(t: Tumble,faces: usize,want: f64,cadrs: f64) -> cad_kernel::topo::Brep {
     let clock = std::time::Instant::now();
     let b = t.ring().unwrap_or_else(|e| panic!("{t:?} refused: {e:?}"));
     let (_,_,_,tol) = t.sweep();
@@ -142,6 +152,7 @@ fn built(t: Tumble,faces: usize,want: f64,cadrs: f64) {
     assert_eq!(b.faces().len(),faces);
     assert!((v-want).abs() <= 1e-9,"the volume {v}, pinned {want}");
     assert!((v-cadrs).abs() <= 1e-6,"the volume {v}, cadrs's {cadrs}");
+    b
 }
 
 /// **A reverse tumble of tube 0.147 turned 0.377 a radian, leaning 58.9°, built by the tube road**:
