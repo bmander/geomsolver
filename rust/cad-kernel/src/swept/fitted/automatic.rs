@@ -1,9 +1,9 @@
-//! Choose a section fit only for motions with a bounded, directly
+//! Choose a spiral or grid fit only for motions with a bounded, directly
 //! evaluable field. The caller's length tolerance limits the sampled
 //! envelope residual. Topology and recognition always use the kernel's
 //! much smaller working tolerance.
 use super::{Tool,interval,sampled,stations,field};
-use crate::swept::{arranged::patches,closed::{Unbuilt,BUDGET},strips::thread::Thread};
+use crate::swept::{arranged::patches,closed::{Unbuilt,BUDGET},member::band::orbit::BandSweep,strips::thread::Thread};
 use crate::{V,geom::{self,Box3,Surface},topo::Brep,trajectory::Trajectory};
 use crate::util::{meter::{self,Stage},par};
 use crate::query::{Located,Place};
@@ -49,6 +49,8 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
                     if crate::debug() { eprintln!("swept: periodic contact trim declined ({e:?}), trying sections") }
                 }
             }
+        } else if let Some(sweep) = spiral(&t,tool,path,roll,tol,eps)? {
+            return Ok(Some(sweep))
         }
         Some(t)
     };
@@ -79,7 +81,7 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
                 let mut extent = geom::EMPTY;
                 stations(path,roll,tool.bounds(),spacing/2.,&mut extent,&mut finer)?;
                 let check = |p,h| sampled(&shape,&finer,p,h,spacing,&failed);
-                validate(&b,bounds,&|p| within(p,&check),tol,eps)?;
+                validate(&b,bounds,&|p| within(p,&check),tol,eps,1)?;
                 if let Some(e) = failed.into_inner() { return Err(e.into()) }
                 return Ok(b)
             }
@@ -102,7 +104,7 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
                 n <= MAX_CELLS && remaining >= 0.
             })?;
             let finer = thread.refined();
-            validate(&b,bounds,&|p| within(p,&|p,h| finer.depth(p,h)),tol,eps)?;
+            validate(&b,bounds,&|p| within(p,&|p,h| finer.depth(p,h)),tol,eps,1)?;
             return Ok(b)
         }
         Err(Unbuilt::failed("no bounded section field"))
@@ -121,15 +123,53 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
     }
 }
 
-// The five checks used to construct a patch do not see its seams.
-// Read every vertex, seam midpoint and a separate interior point on
-// every patch against a second time grid, then check both directions
+// The orbit compiler resolves a thread around a common bore as long
+// spline strips. A coarse permitted residual should not set the knot
+// spacing. Aim for 500 deflections across the tooth depth and bound
+// the automatic trial at twice that resolution. Explicit BandSweep
+// callers can request a finer approximation.
+fn spiral(thread: &Thread,tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,eps: f64)
+    -> Result<Option<Brep>,Unbuilt> {
+    let target = thread.feature()/500.;
+    if !(target > eps && tol >= 0.5*target) { return Ok(None) }
+    let Ok(orbit) = BandSweep::new(tool,path,roll) else { return Ok(None) };
+    if !meter::tick(Stage::Judge) { meter::go_on()? }
+    let deflection = tol.min(target);
+    let attempt = || -> Result<Brep,Unbuilt> {
+        let b = orbit.brep(deflection)?;
+        // compile_sections checks the shell and local fits. Independently
+        // evaluate the original moving tool to catch missing material or
+        // buried sheets, including overlaps between neighbouring turns.
+        let finer = thread.refined();
+        validate(&b,thread.bounds(),&|p| finer.depth(p,f64::INFINITY),
+            tol.min(10.*deflection),eps,8)?;
+        Ok(b)
+    };
+    match attempt() {
+        Ok(b) => {
+            if crate::debug() { eprintln!("swept: selected checked spiral at {deflection}") }
+            Ok(Some(b))
+        }
+        Err(e @ Unbuilt::Budget {..}) => Err(e),
+        Err(e) => {
+            meter::go_on()?;
+            if crate::debug() { eprintln!("swept: spiral declined ({e:?}), trying sections") }
+            Ok(None)
+        }
+    }
+}
+
+// Read every vertex, seam midpoint and independent interior samples
+// on each face against a second time grid, then check both directions
 // of membership away from the accuracy band. In particular an omitted
 // region cannot be detected by sampling just the returned boundary.
-fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+Sync),tol: f64,eps: f64) -> Result<(),Unbuilt> {
+fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+Sync),tol: f64,eps: f64,across: usize) -> Result<(),Unbuilt> {
     let vertices = b.vertices();
     let edges = b.edges();
-    let n = vertices.len()+edges.len()+b.faces().len();
+    // A fitted grid face is one small patch. A spiral face spans
+    // many knots, so sample its interior in both directions.
+    let per_face = across*across;
+    let n = vertices.len()+edges.len()+b.faces().len()*per_face;
     const GRID: usize = 8;
     let work = (n+GRID.pow(3)) as u64;
     if work > BUDGET.0[Stage::Judge as usize] {
@@ -143,7 +183,10 @@ fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+Sync),tol: f64,eps: f
             else if let Some(edge) = edges.get(i-vertices.len()) {
                 edge.point(0.5*(edge.t[0]+edge.t[1]),vertices)
             } else {
-                b.faces()[i-vertices.len()-edges.len()].surface.point([1./3.,2./3.])
+                let j = i-vertices.len()-edges.len();
+                let u = ((j%across) as f64+1./3.)/across as f64;
+                let v = ((j%per_face/across) as f64+2./3.)/across as f64;
+                b.faces()[j/per_face].surface.point([u,v])
             };
         field(p).abs()
     });
