@@ -13,6 +13,7 @@ use std::f64::consts::{FRAC_PI_2,TAU};
 mod walls;
 mod sections;
 mod exit;
+mod periodic;
 pub use walls::OrbitWall;
 type Span = [f64;2];
 
@@ -72,8 +73,12 @@ impl BandSweep {
     /// Recognise the supports of a closed thread and construct its swept
     /// set. The representation keeps the equations in tool units.
     pub fn new(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<Self,KernelError> {
+        let band = Band::of(tool).ok_or_else(|| KernelError::refused("expected an outward tapered band"))?;
+        Self::recognise(band,path,roll,false)
+    }
+
+    fn recognise(band: Band,path: &Trajectory,roll: Span,periodic: bool) -> Result<Self,KernelError> {
         let unsupported = || KernelError::refused("expected an outward tapered band spun across a perpendicular observer axis");
-        let band = Band::of(tool).ok_or_else(unsupported)?;
         let Trajectory::Relative {source,observer} = path else { return Err(unsupported()) };
         let (s,g) = (source.screw().ok_or_else(unsupported)?,observer.screw().ok_or_else(unsupported)?);
         for turn in [s,g] {
@@ -93,7 +98,16 @@ impl BandSweep {
         }
         // A single unwrapped observer window, strictly shorter than a
         // circle, makes union on the real line unambiguous.
-        if (a-b).abs()*ratio.abs() >= TAU-FRAC_PI_2 || a.abs().max(b.abs()) > 1024.*TAU {
+        if periodic {
+            // Only whole observer revolutions with an integral number of
+            // source turns close up in the pitch quotient.
+            let turns = 1./ratio.abs();
+            let cycles = (a-b).abs()*ratio.abs()/TAU;
+            let whole = |n: f64| n >= 0.5 && (n-n.round()).abs() <= 32.*f64::EPSILON*n;
+            if !whole(turns) || !whole(cycles) || a.abs().max(b.abs()) > 1024.*TAU {
+                return Err(unsupported())
+            }
+        } else if (a-b).abs()*ratio.abs() >= TAU-FRAC_PI_2 || a.abs().max(b.abs()) > 1024.*TAU {
             return Err(unsupported())
         }
         let o = add(g.origin,scale(g.axis,dot(sub(band.frame.o,g.origin),g.axis)));
@@ -104,7 +118,7 @@ impl BandSweep {
         let reach = band.walls[1].radius(band.ends[1]);
         let y = origin[1];
         if band.walls[..2].iter().any(|p| -p.b/p.a < 0.) ||
-            !(x0 > 0. && y > reach && x1 > x0) { return Err(unsupported()) }
+            !((x0 > 0. || periodic && x0 == 0.) && y > reach && x1 > x0) { return Err(unsupported()) }
         let radial = [x0.dhypot(y-reach),x1.dhypot(y+reach)];
         if !radial[1].is_finite() { return Err(unsupported()) }
         Ok(Self {band,frame,origin,alpha,spin,ratio,roll:[a.min(b),a.max(b)],radial,reach})

@@ -24,7 +24,7 @@ impl Plane {
     fn radius(self,z: f64) -> f64 { -self.at(0.,z,0.)/self.a }
 }
 
-#[derive(Debug)]
+#[derive(Clone,Debug)]
 pub(in crate::swept) struct Band {
     frame: Frame,ends: [f64;2],walls: [Plane;4],margin: f64,
     carriers: Vec<usize>,gap: f64,

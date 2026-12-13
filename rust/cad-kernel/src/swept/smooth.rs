@@ -1565,7 +1565,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
         if runs_read.get(i+1).is_none_or(|next| next.whole != part.whole) {
             let tags: Vec<usize> = bands.iter().flatten().flatten().map(|x| x.2).collect();
             let whole = crate::build::banded(std::mem::take(&mut bands)).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?;
-            let (sheets,met) = apart(&whole,&tags,tol);
+            let (sheets,met) = apart(&whole,&tags,reach,tol);
             candidates.extend(sheets);
             given.extend(met);
         }
@@ -1604,6 +1604,16 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:met}))
 }
 
+/// Radius and height are invariant under every observer turn. A
+/// contact sheet whose Bézier boxes all miss the enlarged ring can
+/// contribute no crossing in any copy. Retain the *whole* rims of
+/// every remaining sheet: a branch can enter from beyond the stock.
+fn reaches_ring(face: &Brep,reach: &Reach,tol: f64) -> bool {
+    let crate::geom::Surface::BSpline(_,net) = &face.faces()[0].surface else { return true };
+    let bounds = reach.bounds();
+    crate::nurbs::net_index(net).boxes.iter().any(|b| reach.reaches(bounds,(b.lo,b.hi),4.*tol))
+}
+
 /// **A run's walls apart, piece by piece** (`candidates`): the sheet `build::banded` made of them,
 /// its faces tagged by the piece each carries on (`tags`, in its faces' order), parted into one
 /// sheet a piece — each piece's walls across its bands together — so the trim meets the walls of
@@ -1615,7 +1625,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
 /// branch ended on the rail where the walls touch, `general::ended_on_rails`), the edges of the
 /// two pieces' whole sheets the rails each is read off; two faces meeting at a corner and nowhere
 /// else given that corner, touching.
-fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Given>) {
+fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<crate::topo::Given>) {
     use std::collections::{BTreeMap,BTreeSet};
     use crate::geom::Curve;
     let nf = whole.faces().len();
@@ -1641,6 +1651,7 @@ fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Gi
     // (each face's corners, and each face alone, read once for every pair it is in)
     let corners: Vec<BTreeSet<VertexId>> = whole.faces().iter().map(|f| f.loops.iter().flatten().flat_map(|c| whole[c.edge].v).collect()).collect();
     let alone: Vec<Brep> = crate::util::par::indices(nf,|f| whole.sub(&[FaceId::new(f)]));
+    let reaches = crate::util::par::map(&alone,|f| reaches_ring(f,reach,tol));
     let given: Vec<Vec<crate::topo::Given>> = crate::util::par::indices(nf,|a| {
         let mut out = Vec::new();
         for b in a+1..nf {
@@ -1653,9 +1664,11 @@ fn apart(whole: &Brep,tags: &[usize],tol: f64) -> (Vec<Brep>,Vec<crate::topo::Gi
             let near: &[Curve] = rails.get(&(tags[a].min(tags[b]),tags[a].max(tags[b]))).map_or(&[],|r| r.as_slice());
             let mut curves = along;
             let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
-            curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,0.,tol).into_iter()
-                .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
-                .map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
+            if reaches[a] && reaches[b] {
+                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,0.,tol).into_iter()
+                    .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
+                    .map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
+            }
             let touches = if curves.is_empty() { at.iter().map(|&v| whole[v].point()).collect() } else { Vec::new() };
             if crate::debug() { eprintln!("smooth: faces {a} and {b} of pieces {} and {} given {} curves, {} touches",tags[a],tags[b],curves.len(),touches.len()) }
             out.push(crate::topo::Given {surfaces:[sa.clone(),sb.clone()],curves,touches});

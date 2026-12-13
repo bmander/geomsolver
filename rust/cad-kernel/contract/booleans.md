@@ -172,6 +172,12 @@ seed the box would keep is lost. An exact sheet's distance is a search (`Surface
 the tapered thread's fans, each wound a whole turn about the worm's axis, were read across all of
 it for a meeting with a wall along a few degrees of it: 1 100 core-seconds of its arrangement.
 
+For two spline sheets and a grid inside the first net's domain, restrict these
+readings further. A seed accepted by `off_patch` lies within `Tol::near` of
+the second net. Its first knot span's Bézier box, grown by that distance,
+must overlap a box of the second net. Retain grid cells covering every such
+span, including both ends of each bracket and a grid step of padding.
+
 ## A sheet's face is traced and settled on its own stretch of the net
 
 **Gate:** `patch_layers::a_patch_over_a_near_layer_is_pierced`.

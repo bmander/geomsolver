@@ -1895,6 +1895,28 @@ a roll limit. Take the union over pieces and lifts for `section`.
 No sample spacing enters the set. The extrema are numerical roots
 of the analytical equations. Failed isolation returns an error.
 
+**A complete cycle in the global trim** (`Swept::periodic_orbit`).
+If 1/|λ| is integral and the observer completes a positive whole number
+of revolutions, each source turn translates the observer angle by one
+pitch 2π|λ|. The union of all lifts modulo this pitch is the image of
+one uncut strip on each connected support. Either direction and any
+initial phase cover the same set. This case allows the axial end X = 0.
+The image extrema are at support ends or T′ = 1/λ on either flank.
+Test the lift of the query angle nearest the interval centre. Use the
+full motion search for unsupported sweeps, degenerate spans, uncertain
+extrema and angles within 1e−9 radians of a boundary. Ball clearance
+and final validation retain their independent motion searches.
+
+For these complete cycles the choice of starting phase also leaves
+the set of generator poses unchanged. If contact construction fails
+(`Kind::Failed`), `smooth_built` retries once with the contact charts
+started a quarter source turn later. This changes where the fitted
+rims land relative to intersections. Keep the original roll for trim
+and validation, share the original budget and propagate a budget stop.
+The third seam in the whole spiroid test exercises this case.
+
+Gate `swept_membership::band::complete_orbits_agree_with_full_roll_and_repeat_by_one_pitch`.
+
 A regular longitude endpoint gives a surface over (ρ,Z). Its generator
 is a face at a roll limit, a swept sharp edge or a smooth flank contact.
 Compute its derivatives by orthogonality to its outward normal. An
@@ -3231,7 +3253,12 @@ shape — a fold entering a curve, or the pieces' adjacency changing (`Shape {fo
 bands, a curve's wall clipped at its fold and the band past it left out where it is buried
 (`Folding`), and each piece's wall fitted alone; two walls that share an edge or a corner are given
 their rail, their touches, and their crossing beside the rail (`smooth::apart`, through `general`'s
-`beside_rails`). **A branch runs on to the corner both walls share where it is born there**
+`beside_rails`). Observer turns preserve radius and height. Before looking
+for additional crossings, test each wall's Bézier span boxes against
+the enlarged annular reach, including its slanted ends (`reaches_ring`).
+If either wall misses entirely, only the given rails and corners matter.
+Otherwise search both whole walls. A crossing entering the reach can be
+seeded beyond it, as on the spiroid. **A branch runs on to the corner both walls share where it is born there**
 (`general::ended_at_corners`): the swallowtail's crossing is born at the corner where a fold enters
 a curve beside its neighbour's root, and the march stops short of it by its last step, not by the
 tolerance — an end is carried to a shared corner within its meeting's reach of the line the end runs

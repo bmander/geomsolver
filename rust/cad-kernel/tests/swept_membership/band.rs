@@ -398,3 +398,36 @@ fn tapered_thread_step_round_trip() {
     // Independent midpoint quadrature of the analytical orbit intervals.
     assert!((volume(copy)-4167.17).abs()<0.5);
 }
+
+#[test]
+fn complete_orbits_agree_with_full_roll_and_repeat_by_one_pitch() {
+    for (w,n) in [(Worm {axial:[0.,52.],..Worm::default()},30.),
+        (Worm {taper:0.,ratio:-1./17.,..Worm::default()},17.)] {
+        let solid = Solid::new(&w.tool().unwrap(),0.025,1.).unwrap();
+        let path = w.motion();
+        let sweep = Swept::new(&solid,&path,[0.37,0.37-n*TAU]);
+        let orbit = sweep.periodic_orbit().unwrap();
+        // At the maximum radius the possible axial interval collapses
+        // to one point. Leave this tangent orbit to the general search.
+        let end = w.axial[1];
+        let outer = w.radius+w.depth+end*w.taper.tan();
+        assert_eq!(orbit([end,w.offset+outer,w.radius]),None);
+        let (s,c) = (TAU/n).sin_cos();
+        let mut counts = [0;2];
+        for i in 0..256 {
+            let r = 33.+(i%31) as f64;
+            let (b,a) = (i as f64*2.4).sin_cos();
+            let p = [r*a,r*b,w.radius-11.+(i%23) as f64];
+            let Some(in_orbit) = orbit(p) else { continue };
+            assert_eq!(orbit([c*p[0]-s*p[1],s*p[0]+c*p[1],p[2]]),Some(in_orbit));
+            if let Ok(member) = sweep.member(p) {
+                assert_eq!(in_orbit,member,"{p:?} at ratio {}",w.ratio);
+                counts[usize::from(member)] += 1;
+            }
+        }
+        assert!(counts[0] > 20 && counts[1] > 20,"{counts:?}");
+        assert!(Swept::new(&solid,&path,[0.,TAU*(n-0.01)]).periodic_orbit().is_none());
+        let fractional = Worm {ratio:1./(n+0.5),..w}.motion();
+        assert!(Swept::new(&solid,&fractional,[0.,TAU*(n+0.5)]).periodic_orbit().is_none());
+    }
+}

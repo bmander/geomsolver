@@ -1430,7 +1430,24 @@ fn generated_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64
 pub(super) fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Option<Brep>,Unbuilt> {
     let Some(b) = blank.filter(|_| tool.faces().iter().any(|f| !matches!(f.surface,crate::geom::Surface::Plane(_)))) else { return Ok(None) };
     if super::smooth::periodic(path,roll)?.is_none() { return Ok(None) }
-    turned_built(tool,path,roll,bar,tol,b,"the smooth road",&|reach| super::smooth::candidates(tool,path,roll,reach,tol))
+    // The time seam can put a fitted rim through an intersection vertex.
+    // For a complete orbit try one other seam after a construction failure.
+    // Only the contact charts move. Trim and judge on the requested roll,
+    // charging both attempts to the same budget.
+    let build = |window| turned_built(tool,path,roll,bar,tol,b,"the smooth road",
+        &|reach| super::smooth::candidates(tool,path,window,reach,tol));
+    let first = build(roll);
+    if matches!(&first,Err(Unbuilt::Failed(e)) if e.kind == crate::Kind::Failed) {
+        crate::util::meter::go_on()?;
+        if let Some(window) = super::member::band::orbit::BandSweep::rephased(tool,path,roll) {
+            match build(window) {
+                Ok(Some(cut)) => return Ok(Some(cut)),
+                Err(e @ Unbuilt::Budget {..}) => return Err(e),
+                _ => crate::util::meter::go_on()?,
+            }
+        }
+    }
+    first
 }
 
 /// **A tool of strips swept whole, the strip road's** (`swept::strips`): its walls, its chains' fans
