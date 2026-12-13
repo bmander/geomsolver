@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 /// A linear form takes its maximum on a polygon at a vertex. Check
 /// that each outward plane supports the entire closed shell.
-pub(super) fn supports(tool: &Brep,margin: f64) -> Option<Vec<(V,V)>> {
+pub(in crate::swept) fn supports(tool: &Brep,margin: f64) -> Option<Vec<(V,V)>> {
     if !tool.closed() || tool.shells().len() != 1 || tool.vertices().is_empty() ||
         !tool.edges().iter().all(|e| matches!(e.curve,EdgeCurve::Curve(Curve::Line {..}))) {
         return None

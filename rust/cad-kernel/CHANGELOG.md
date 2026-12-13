@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Constant-twist membership and global trimming now clip convex
+  polyhedra along a single orbit. Screw queries can eliminate whole
+  ranges of turns together. Ambiguous cases retain the distance and
+  trim searches.
+
 - Convex polyhedra translated along a segment now build directly from
   their support faces and silhouette edges. Screw sweeps use radius and
   height bounds to skip unreachable patches and turns, and can classify

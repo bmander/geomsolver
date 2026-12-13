@@ -244,8 +244,21 @@ impl Search<'_> {
     fn outside(&self,[lo,hi]: Span,protected: bool) -> Visibility {
         let [a,b] = self.tool.roll;
         let mut queue = std::collections::VecDeque::new();
-        if a < lo { queue.push_back([a,lo]) }
-        if hi < b { queue.push_back([hi,b]) }
+        // Eliminate whole remote rolls at once. Never use the orbit
+        // shortcut on a relative motion, or across the own-time gap.
+        for span @ [l,h] in [[a,lo],[hi,b]] {
+            if l >= h { continue }
+            if let (Constraints::Planes(planes),None) = (&self.tool.constraints,self.law.observer) {
+                use super::fibre::{self,Reading};
+                let mut work = 0;
+                match fibre::read(planes,self.law.source,span,self.x,self.radius+self.eps,&mut work) {
+                    Some(Reading::Clear) => continue,
+                    Some(Reading::Covered(at)) => return Visibility::Buried {at},
+                    None => {}
+                }
+            }
+            queue.push_back(span)
+        }
         let mut clear = protected;
         for _ in 0..512 {
             let Some([l,h]) = queue.pop_front() else {

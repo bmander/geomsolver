@@ -112,3 +112,54 @@ the endpoints on their actual generators. The second supplies the
 parts of the boundary that run along an orbit. `place(point)` locates
 a point in the swept volume. The optional PLY display and numerical
 volume estimate do not participate in these operations.
+
+## Constant twists on a solid
+
+Run `lean Fibre.lean` in this directory. From the crate directory run
+`cargo test --test kernel swept_membership::fibre` and
+`cargo run --release --example orbit_scaling`. Add `-- --reference`
+to measure the independent distance search on the same poses.
+
+For a one-parameter action M, pull the source solid S back to the orbit
+through x. Its section is the set of all u with M(u)x in S. The section
+of the swept solid on that orbit is the sum of this set and the roll
+[a,b]. A component [l,h] becomes [l+a,h+b]. Two adjacent components
+coalesce when their gap reaches the roll length. On a circular orbit
+take every lift of the source section, including those across the seam.
+The proof also covers fixed points. No angular coordinate is needed
+at a point on the axis.
+
+* `sweep`, `dilate`, `intervals` and `event` prove these statements
+  for a group action and an arbitrary family of closed intervals.
+* `plane` rewrites the projection of inverse Rodrigues motion onto
+  a plane. Write q in turns, increasing with the roll parameter, and
+  carry the sign of the angular rate in the sine coefficient. The
+  result is c + A cos(τq) + B sin(τq) + m q. For axial speed v per
+  turn, m is −v times the normal's axial component.
+* `period` reduces a clipped roll to its first turn plus integer lifts.
+  `shifts`, `integer` and `lifts` give the test for a copy of phase
+  panel [a,b] meeting roll [l,h]. It requires an integer between l−b
+  and h−a, inclusive. `exclude` shows that rejecting a panel using
+  lower bounds on the periodic terms is sound.
+
+The Rust reader in `src/swept/envelope/fibre.rs` recognises convex
+polyhedra through their supporting planes. For a slide it clips a
+single interval. For pure rotations and screws whose planes give
+either affine or periodic constraints, it intersects circular arcs
+after clipping the axial range. Inclined screw faces couple phase
+and turn. The reader bounds their harmonic terms on a phase panel
+and intersects **all** planes' linear constraints before testing for
+an integer lift. It subdivides only phase and limits the work per query.
+
+An inside answer requires one actual pose whose planes all strictly
+contain the query ball. An outside answer requires ruling out every
+phase. An ambiguous query falls back to the existing search. Global
+trimming applies this test separately on each side of the protected
+contact time, keeping the original local curvature test.
+
+Lean assumes the action laws, the floor and ceiling specifications
+and the harmonic enclosures. The real arithmetic results do not
+verify Rust's floating-point padding, recognition, trigonometry or
+topology. Nonconvex tools can have multiple components on an orbit.
+Their general interval law is proved here, while finding all such
+components for an arbitrary B-rep remains open.
