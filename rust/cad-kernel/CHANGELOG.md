@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Torus sweeps now evaluate regular contact sheets and narrow folds
+  directly from the core circle velocity. Adaptive fitting reduces
+  the size of the exported spline surfaces. Relative turns that
+  preserve the source axis can also use the distance derivative to
+  locate covering poses on convex intervals.
+
 ## [0.38.2] - 2026-12-13
 
 - Finite screw cuts now track multiple angular gaps as they open,

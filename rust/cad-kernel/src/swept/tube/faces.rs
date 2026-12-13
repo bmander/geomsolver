@@ -1946,13 +1946,29 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
         || tube.bands.iter().any(|b| b.rim(64).iter().any(|q| within(q[0])))
         || stretches.iter().any(|s| s.stretch_outline(16).iter().any(|q| within(q[0])));
     let fit = if holds {
-        let f = |u: f64,v: f64| { let q = place([w0+(w1-w0)*u,a+(b-a)*v]); tube.net_point(side,q[0],q[1]).unwrap_or([f64::NAN;3]) };
+        let f = |v: f64| move |u: f64| { let q = place([w0+(w1-w0)*u,a+(b-a)*v]); tube.net_point(side,q[0],q[1]).unwrap_or([f64::NAN;3]) };
         // (read against the sheet where the net is kept: outside the hole, the faces' rim)
         let kept = |u: f64,v: f64| tube.pinch.as_ref().is_none_or(|p| p.side(place([w0+(w1-w0)*u,a+(b-a)*v])) >= 0.);
         fit_graded(&f,&kept,DEGREE,32,16,bar)
     } else {
-        let f = |u: f64,v: f64| tube.point(side,w0+(w1-w0)*u,a+(b-a)*v).map_or([f64::NAN;3],|p| p.x);
-        crate::nurbs::fit_net(&f,DEGREE,DEGREE,32,16,bar)
+        // A regular row needs just one pose and body twist. The two
+        // first harmonics give the point directly (lean/Torus.lean).
+        // Grade here too: even without a pinch the normal can turn
+        // rapidly in a small part of the rectangle.
+        let frame = &tube.ring.frame;
+        let row = |v: f64| {
+            let t = a+(b-a)*v;
+            let pose = tube.path.at(t).ok().map(|m| (m,super::super::torus::Circle::new(
+                frame,[tube.radius,tube.height],&crate::trajectory::Twist::body(m))));
+            move |u: f64| {
+                let th = w0+(w1-w0)*u;
+                if let Some((m,circle)) = &pose {
+                    if let Some(q) = circle.point(th.dsin_cos(),side,tube.r,tube.height) { return m.point(frame.at(q)) }
+                }
+                tube.point(side,th,t).map_or([f64::NAN;3],|p| p.x)
+            }
+        };
+        fit_graded(&row,&|_,_| true,DEGREE,32,16,bar)
     };
     let (net,err) = fit.ok_or_else(|| failed(format!("the sheet {side} not fitted over a window")))?;
     if debug() { eprintln!("tube: the sheet {side} over ({w0}, {w1}): {}×{} poles, fitted to {err:e}",net.poles.len(),net.poles[0].len()) }
@@ -1965,22 +1981,27 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
 /// `bar` along any row or column where `kept` — each neighbour halved too where it would stand more than twice
 /// as wide (the grading kept within a factor two, structural, so the interpolant does not ring) —
 /// until none does. None where `f` is not read or a way asks more than `MOST_GRADED` points.
-fn fit_graded(f: &(dyn Fn(f64,f64) -> V + Sync),kept: &(dyn Fn(f64,f64) -> bool + Sync),degree: usize,nu: usize,nv: usize,bar: f64) -> Option<(crate::nurbs::Net,f64)> {
+fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: &(dyn Fn(f64,f64) -> bool + Sync),degree: usize,nu: usize,nv: usize,bar: f64) -> Option<(crate::nurbs::Net,f64)> {
     let even = |n: usize| (0..=n).map(|i| i as f64/n as f64).collect::<Vec<f64>>();
     let (mut us,mut vs) = (even(nu),even(nv));
     loop {
         // (each row read, interpolated and its error read on every core, `util::par`, in order: a
         // window about a pinch is graded to some 900 × 850, read a few times over, #1013)
         use crate::util::par::indices;
-        let grid: Vec<Vec<V>> = indices(vs.len(),|j| us.iter().map(|&u| f(u,vs[j])).collect());
+        let sites: Vec<_> = vs.iter().copied().map(row).collect();
+        let grid: Vec<Vec<V>> = indices(vs.len(),|j| us.iter().copied().map(&sites[j]).collect());
         if grid.iter().flatten().flatten().any(|x| !x.is_finite()) { return None }
         let rows: Vec<BSpline> = indices(grid.len(),|j| crate::nurbs::interpolate(&grid[j],&us,degree)).into_iter().collect::<Option<_>>()?;
         let cols: Vec<BSpline> = indices(rows[0].poles.len(),|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[i]).collect::<Vec<_>>(),&vs,degree))
             .into_iter().collect::<Option<_>>()?;
         let net = crate::nurbs::Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
-        let off = |u: f64,v: f64| if kept(u,v) { distance(net.point(u,v),f(u,v)) } else { 0. };
-        let eu: Vec<f64> = indices(us.len()-1,|i| vs.iter().map(|&v| off(0.5*(us[i]+us[i+1]),v)).fold(0.,f64::max));
-        let ev: Vec<f64> = indices(vs.len()-1,|j| us.iter().map(|&u| off(u,0.5*(vs[j]+vs[j+1]))).fold(0.,f64::max));
+        let off = |u: f64,v: f64,f: &Row| if kept(u,v) { distance(net.point(u,v),f(u)) } else { 0. };
+        let eu: Vec<f64> = indices(us.len()-1,|i| vs.iter().zip(&sites).map(|(&v,f)| off(0.5*(us[i]+us[i+1]),v,f)).fold(0.,f64::max));
+        let ev: Vec<f64> = indices(vs.len()-1,|j| {
+            let v = 0.5*(vs[j]+vs[j+1]);
+            let f = row(v);
+            us.iter().map(|&u| off(u,v,&f)).fold(0.,f64::max)
+        });
         let worst = eu.iter().chain(&ev).fold(0f64,|m,&e| m.max(e));
         if debug() {
             let hist = |ts: &[f64]| (0..20).map(|k| ts.iter().filter(|&&t| t >= k as f64/20. && t < (k+1) as f64/20.).count()).collect::<Vec<_>>();

@@ -500,7 +500,10 @@ impl Field for Depth<'_> {
         let mut cut = None;
         if own >= lo && own <= hi { if from.at > own { lo = 0.5*(own+from.at); cut = Some(lo) } else { hi = 0.5*(own+from.at); cut = Some(hi) } }
         let d = |t: f64| self.tube.depth_at(p.x,t).map_or(f64::INFINITY,|r| r.0);
-        let mut t = if hi > lo { golden(&d,lo,hi) } else { from.at };
+        let mut t = if hi > lo {
+            super::torus::Orbit::new(self.tube,p.x).and_then(|o| o.minimum(lo,hi))
+                .unwrap_or_else(|| golden(&d,lo,hi))
+        } else { from.at };
         // (a least at that cut, to the rounding of the roll, is no basin of another instant: `d`
         // falls there toward the own instant, its own contact's slope. The cover continued has
         // closed on the point's own instant — the double curve's two instants meeting, its end —

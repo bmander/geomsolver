@@ -297,3 +297,56 @@ lean -DwarningAsError=true Events.lean
 lean -DwarningAsError=true Cells.lean
 cargo test -p cad-kernel --test kernel swept_topology
 ```
+
+## Tumbling tori
+
+In the moving radial, azimuthal, axial frame write the velocity of
+the core circle as (A,T,B), its radius as R and the tube radius as r.
+For a unit meridian normal (p,0,q) the velocity at the offset point
+differs by ω × r(p,0,q), perpendicular to the normal. Contact reduces
+to pA+qB = 0. For h = √(A²+B²) > 0 both branches are therefore
+
+    (p,q) = ±(B,−A)/h
+    X = centre + (R+rp) e_radial + rq e_axial
+
+At fixed time these inputs are first harmonics of the azimuth.
+The same two numbers also give the signed second derivative of depth
+at contact. With angular velocity (L,M,K), d = pB−qA, g = Kp−Lq,
+and DA,DB from the time derivative of the body twist at the core,
+
+    bend = d(d/r−M) + (T+rg)(pT−Rg)/(R+rp) − p DA − q DB.
+
+`Torus.lean` proves completeness, the tangent speeds and this
+cancellation after clearing the positive denominators (0 < r < R).
+`src/swept/torus.rs` uses the result to evaluate the two sheets
+and to search for narrow fold pairs on a single branch. Where h is
+too small the existing whole-meridian handling remains in charge.
+
+For a relative pair of turns with the source axis parallel to the
+torus axis, compare the observer's image of the query with the
+source's image of the centre. In fixed axes their difference Q is
+a constant plus two harmonics. Source spin about the axis drops
+out. Write V = Q′, ρ = √(x²+y²), e = (x,y,0)/ρ, L = xy′−yx′.
+Half the squared distance to the core and its second derivative are
+
+    G = ((ρ−R)²+z²)/2
+    G″ = |V|² − R L²/ρ³ + (Q−R e)·Q″.
+
+On a bracket of half-width w, acceleration is bounded by the sum
+of each orbit radius times squared angular rate, say A. Speed
+varies by at most Aw from its central value, and Q, ρ and distance
+to the circle vary by at most (|V_mid|+Aw)w. Since |L′| ≤ ρ A,
+these give a lower bound for G″. If ρ stays positive and the
+bound is positive, the minimum is at an endpoint or the unique
+bracketed zero of G′. This only replaces the local continuation
+of a covering pose. The global search still finds the basins.
+
+The proofs check the algebra and the sign implication given the
+bounds. They assume rigid kinematics and the differentiation rules.
+Numerical searches, the estimates in floating point, spline fitting
+and B-rep topology remain subject to the kernel's checks.
+
+```sh
+lean -DwarningAsError=true Torus.lean
+cargo test -p cad-kernel --test kernel swept_tube
+```

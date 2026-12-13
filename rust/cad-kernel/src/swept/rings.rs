@@ -531,6 +531,15 @@ impl Ring {
         // (`touched_whole`, to its rounding): `A` and `B` pass through nought there, and the
         // branch's label turns over where the contact runs on through the meridian (#942 T1d-ring)
         let labelled = self.touched_whole(&w).is_none();
+        // On a whole, regular circle the branch alone fixes the normal
+        // throughout a narrow band. Project the two twists once per pose.
+        let circle = match self.elements[..] {
+            [Element::Arc {c,r,sweep,..}] if labelled && sweep >= TAU-16.*f64::EPSILON*TAU && c[0] > r => {
+                use super::torus::Circle;
+                Some((Circle::new(&self.frame,c,&w),Circle::new(&self.frame,c,&dw),r))
+            }
+            _ => None,
+        };
         let along = |p: &(Label,Root),q: &(Label,Root)| if labelled && p.0 == q.0 { 0. } else { apart(p.1.sigma,q.1.sigma) };
         // the turn round the meridian carrying each angle's contacts onto the next's
         let shifts: Vec<usize> = (0..AROUND).map(|i| {
@@ -610,7 +619,13 @@ impl Ring {
                                     let (th,ia,ja) = samples[(k+s-1+x)%s];
                                     (if th < first { th+span } else { th },read[ia][ja].1.sigma,read[ia][ja].0)
                                 }).collect();
+                                let branch = near[0].2;
+                                let regular = circle.as_ref().filter(|_| near.iter().all(|n| n.2 == branch));
                                 let value = |th: f64| {
+                                    if let Some((w,dw,r)) = regular {
+                                        let side = if branch.branch { 1. } else { -1. };
+                                        if let Some(b) = w.bend(dw,th.dsin_cos(),side,*r) { return sign*b }
+                                    }
                                     let Some(&(_,sigma,l)) = near.iter().min_by(|p,q| (p.0-th).abs().total_cmp(&(q.0-th).abs())) else { return f64::INFINITY };
                                     at(th,sigma,l).map_or(f64::INFINITY,|r| sign*self.bend(&w,&dw,th.rem_euclid(TAU),&r.1))
                                 };
