@@ -368,6 +368,17 @@ fn interior(source: &impl RadialSolid, t: f64, tol: f64) -> Result<Profile, Kern
     Wire::new(source.section(t)?, tol * 0.08)?.fit(tol * 0.22)
 }
 
+// A section is defined only in the open interval between the tips.
+// Even finite stations can overflow when added or have no float between them.
+fn between(a: f64, b: f64) -> Result<f64, KernelError> {
+    let t = a.midpoint(b);
+    if a < t && t < b {
+        Ok(t)
+    } else {
+        Err(fail("no representable interior station for section refinement"))
+    }
+}
+
 fn refine(
     source: &impl RadialSolid,
     tol: f64,
@@ -381,9 +392,9 @@ fn refine(
     }
     let [a, b] = ab;
     let [p, m, q] = ends;
-    let c = 0.5 * (a + b);
-    let l = interior(source, 0.5 * (a + c), tol)?;
-    let r = interior(source, 0.5 * (b + c), tol)?;
+    let c = between(a, b)?;
+    let l = interior(source, between(a, c)?, tol)?;
+    let r = interior(source, between(c, b)?, tol)?;
     for align in [true, false] {
         let mut strip = Strip::new(p, m, q, align);
         if strip.regular() {
@@ -453,7 +464,7 @@ pub fn compile_sections(
     .collect::<Result<Vec<_>, KernelError>>()?;
     let strips = par::indices(stations.len() - 1, |i| {
         let (a, b) = (stations[i], stations[i + 1]);
-        let mid = interior(source, 0.5 * (a + b), tol)?;
+        let mid = interior(source, between(a, b)?, tol)?;
         let mut out = Vec::new();
         refine(source, tol, [a, b], [&sections[i], &mid, &sections[i + 1]], 12, &mut out)?;
         Ok(out)

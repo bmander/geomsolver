@@ -57,3 +57,22 @@ fn invalid_stations_and_unresolved_rays_are_refused() {
     }
     assert!(compile_sections(&Bad, &[-1., 1.], TIPS, 0.01).is_err());
 }
+
+#[test]
+fn refinement_only_requests_representable_interior_sections() {
+    struct Scaled(f64, f64);
+    impl RadialSolid for Scaled {
+        fn section(&self, t: f64) -> Result<RadialSection<'_>, KernelError> {
+            assert!(self.0 < t && t < self.1, "station {t} outside the open span");
+            Ellipsoid.section(PI * ((t - self.0) / (self.1 - self.0) - 0.5))
+        }
+    }
+    // The first span has no midpoint, the second has no quarter points.
+    for hi in [1. + f64::EPSILON, 1. + 2. * f64::EPSILON] {
+        let err = compile_sections(&Scaled(1., hi), &[1., hi], TIPS, 0.01).unwrap_err();
+        assert_eq!(err.kind, cad_kernel::Kind::Unproved);
+    }
+    let (a, b) = (1e308, 1.5e308);
+    let shape = compile_sections(&Scaled(a, b), &[a, b], TIPS, 0.01).unwrap();
+    assert!((volume(&shape) - 8. * PI).abs() < 0.2);
+}

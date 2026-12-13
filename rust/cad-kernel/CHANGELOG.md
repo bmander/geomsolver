@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Added `compile_sections` and `RadialSolid` for solids with star-shaped
+  disk sections that shrink to a point at each end. `BandSweep::brep`
+  uses this compiler to approximate a swept helical band with shared
+  spline patches at a sampled deflection target. STEP export preserves
+  those splines with `Fit::Exact`.
+
 - Fixed a timeout cutting a hypoid gear with its pinion. The intersection
   solver now checks its polyline limit during subdivision, including
   within a single segment. Swept walls reuse starting points for repeated
