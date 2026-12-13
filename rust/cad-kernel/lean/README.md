@@ -193,8 +193,8 @@ arc joins the two endpoint chains there.
 The screw transports this entire section rigidly with height. In
 `src/swept/envelope/topology.rs`, consecutive edges decide which
 faces share a helix. A standalone turn extrudes the occupied section.
-Multiple arcs, a gap that reopens, uncertain crossings and incomplete
-travel fall back to the existing solvers.
+A partial turn can have holes. The last open gap reaches the far tip
+and bounds the outside of the swept section. Earlier gaps bound holes.
 
 `Topology.lean` proves the lift and transport identities, the algebra
 ordering the derivatives, the endpoint test given monotonicity and
@@ -204,5 +204,96 @@ and STEP conversion remain outside these proofs.
 
 ```sh
 lean -DwarningAsError=true Topology.lean
+cargo test -p cad-kernel --test kernel swept_topology
+```
+
+## Split arcs and finite travel
+
+Follow adjacent lifted intervals, with b the end of one arc and c
+the start of the next. Their residual gap is c−b−(hi−lo). Other arcs
+cannot occupy a positive gap, since each of their endpoints lies
+on one side or the other before dilation. The first radial minimum
+creates the gap across the seam. A further radial minimum splits an
+occupied arc and creates a gap with c = b, without the extra 2π.
+
+For a through cut, each change of sign in the residual exchanges
+open and closed. Pair the crossings in radius order. Each open
+range has its own loop, with one shared vertex at each crossing.
+Such loops sweep to separate pieces of stock because every level
+is the same section rigidly rotated. This construction requires
+each split arc to persist to the stock rim.
+
+For tool heights [a,b] and finite axial travel [x,y], at z the
+allowed displacement is
+
+    [max(x,z−b), min(y,z−a)].
+
+The active heights are [x+a,y+b] clipped to the stock. The lower
+endpoint changes slope at x+b and the upper at y+a. Sorting the
+angles after multiplication by the signed angle per unit travel
+handles either hand. Each wall needs only its own switch. A fixed
+endpoint traces a plane and a moving endpoint a helicoidal sheet.
+
+At a given radius divide the undilated angular gap by the absolute
+angular rate to obtain k. The gap closes exactly where both the
+stroke and tool thickness are at least k and z lies in [x+a+k,y+b−k].
+For one pair of generators this locates the ends of the outer
+cylinder directly. On entry and exit the crest moves radially.
+The moving line P(z)+uD(z) meets the fixed plane n·p = h at
+u = (h−n·P)/(n·D). The kernel's `SheetCut` implements that curve.
+The two flanks use the same edge in opposite directions.
+
+`Events.lean` proves exclusion of other intervals, the clipped
+window and closure condition, the affine crossing identity and
+the plane equation. It assumes the endpoint order and the
+intermediate value property where needed.
+
+## Combining multiple gaps with finite travel
+
+For each adjacent pair, form the residual G(r)−W(z), with G the
+undilated gap and W the available turn. A strictly positive value
+leaves material. In `src/swept/envelope/topology/travel.rs`, overlay
+the two sets of corner radii with the travel switches. Within each
+resulting cell G is monotone and W is affine. The four corners
+exclude hidden open or closed regions. Opposite signs cannot
+alternate around the perimeter. A clipped cell therefore needs at
+most one new boundary segment, joining the two crossing events.
+
+At constant height solve the rotated lines for the crossing. At
+constant radius interpolate the residual in height. Keep each
+event once and use its vertex on both adjacent walls. The crest
+is a common screw or a line on a plateau and a `SheetCut` on a
+ramp. At a split on a straight edge the two generators start on
+the same ruling. In coordinates with the fixed line x = d, their
+intersection has y = d sin(θ)/(1+cos(θ)). The limit at θ = 0 is
+the perpendicular foot. The reader passes this common ruling to
+`SheetCut` so it can evaluate the limit without dividing by zero.
+
+A grid side creates an edge only on a change of carrier or on the
+boundary of the domain. Each wall spans one motion branch of one
+generator. The width is monotone across that branch, even where
+the opposite wall changes slope. Thus every visible height interval
+touches the narrower end. The wall can have multiple patches, each
+bounded by one loop.
+
+On an end plane of the stock the surviving intervals each bound a
+cap. At a stop inside the rod, alternating tool and stock arcs in
+angular order joins the walls to the uncut cylinder. Consequently
+sections with several components can belong to one solid. Read the
+connected shells after sewing the stops. Every removed arc must
+persist to the stock rim, excluding enclosed voids.
+
+`Cells.lean` checks the order arguments, the common ruling identity
+and separation given a closed height and the intermediate value
+property. These results assume the generator order and monotonicity.
+They do not certify the floating-point predicates or shell builder.
+The direct finite-travel path requires convex axial prisms, a turn
+window narrower than a full revolution and well-separated events.
+Intermediate arc deaths, uncertain contacts and unsupported inputs
+retain the existing solvers.
+
+```sh
+lean -DwarningAsError=true Events.lean
+lean -DwarningAsError=true Cells.lean
 cargo test -p cad-kernel --test kernel swept_topology
 ```
