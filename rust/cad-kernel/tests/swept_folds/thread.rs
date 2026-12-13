@@ -169,12 +169,23 @@ fn automatic_selection_across_thread_dimensions() {
 }
 
 #[test]
+fn spiral_respects_the_validation_budget() {
+    use cad_kernel::{Unbuilt,swept::closed::closed_within,util::meter::{Budget,Stage}};
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let budget = Budget::UNLIMITED.with(Stage::Judge,0);
+    assert!(matches!(closed_within(&tool,&w.motion(),[0.,TAU],0.01,0.6,budget),
+        Err(Unbuilt::Budget {stage: Stage::Judge,..})));
+}
+
+#[test]
 #[cfg_attr(not(feature="slow"),ignore="slow tier, automatic full turn and independent sampling")]
 fn the_graph_selects_a_checked_thread_sweep() {
     let w = Worm::default();
     let tool = w.tool().unwrap();
     let solid = cad_kernel::sweeps::sweep(&tool,&w.motion(),[TAU,0.],0.6).unwrap();
     let b = solid.built().unwrap();
+    assert!(b.faces().len() <= 50,"the reversed graph sweep used the grid fit");
     b.check(geom::tolerance(b.size())).unwrap();
     let (estimate,error) = volume(&w,TAU,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
     assert!((props::volume(&b)-estimate).abs() <= error);

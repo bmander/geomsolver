@@ -138,9 +138,11 @@ pub mod region {
 /// **Solids swept by a tool under a motion**: the general sweep (a node of the solid graph), the
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 ///
-/// Under two turns, a clipped thread or whole torus can use a section
-/// fit when the requested length tolerance allows it. The kernel checks
-/// sampled boundary residuals and membership before accepting the fit.
+/// For relative rotations, an uncut thread can use [BandSweep](sweeps::BandSweep)
+/// to fit long spline faces from circular orbit intervals. If that fails,
+/// the kernel can try a grid of smaller patches, also available for a
+/// whole torus. Both fits require a suitable length tolerance and pass
+/// sampled boundary residual and membership checks before acceptance.
 /// Sharp details within the tolerance can round off. Tighter tolerances
 /// can bypass the fit entirely. [fitted](sweeps::fitted) and
 /// [fitted_cut](sweeps::fitted_cut) set section spacing explicitly.

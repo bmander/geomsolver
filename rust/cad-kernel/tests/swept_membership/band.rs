@@ -380,10 +380,11 @@ fn thread_root_grazing_an_axial_end() {
 
 #[test]
 fn tapered_thread_step_round_trip() {
-    use cad_kernel::{exchange,volume,sweeps::BandSweep};
+    use cad_kernel::{exchange,volume,sweeps};
     let w=Worm::default();
-    let sweep=BandSweep::new(&w.tool().unwrap(),&w.motion(),[0.,TAU]).unwrap();
-    let b=sweep.brep(0.01).unwrap();
+    // Exercise the public automatic path with the benchmark's loose
+    // tolerance. The grid fit alone also round trips, with 12,968 faces.
+    let b=sweeps::closed(&w.tool().unwrap(),&w.motion(),[0.,TAU],0.01,0.6).unwrap();
     let text=exchange::write(&b,"One turn",1e-6,exchange::Fit::Exact).unwrap();
     assert!(text.contains("PCURVE("));
     let read=exchange::read(&text).unwrap();
