@@ -1958,17 +1958,34 @@ in a half plane the observer orbit is known at each trial point.
 Intersect the transverse supports with the allowed motion interval.
 On each remaining interval the two flank inequalities are ordered.
 If each holds somewhere, continuity gives a point where both hold.
-Test the endpoints and stationary values of each inequality before
-bisecting for the exit. The single lift keeps neighbouring turns
-separate. This adapter requires one embedded thread with star-shaped
-sections and both angular extrema at parameter-box corners. Branches,
-intersecting turns and cavities need a different decomposition.
+Only when both endpoints fail the same flank inequality do we need
+its stationary values. The derivative level is 1/ratio because the
+spin on this ray is fixed by the observer angle.
+
+Predict the next exit by continuing the previous feature in distance
+and spin. Newton solves a pair of wall or pose equations, or a single
+wall equation with zero normal velocity at a smooth contact. The
+prediction selects a candidate leaf of the ordinary bisection tree.
+Test both ends against the analytical solid. A single exit guarantees
+that a bracketed leaf agrees with bisection down to the same rounded
+midpoints. A failed prediction falls back to the full search. On
+the concave root, a ray grazing an axial end can encounter a gap.
+Keep the full search if an end is active or the ray segment at the
+predicted spin leaves the axial slab. This precaution does not
+establish star-shapedness.
+
+The single lift keeps neighbouring turns separate. This adapter
+requires one embedded thread with star-shaped sections and both
+angular extrema at parameter-box corners. Branches, intersecting
+turns and cavities need a different decomposition.
 
 `examples/worm_step.rs` writes the spline solid with `Fit::Exact`
 and checks the file before saving it. The original orbit equations
 remain the source for membership. The automatic sweep selector is
-unchanged. Gates are `analytical::ellipsoid_from_radial_sections`
-and `swept_membership::band::tapered_thread_step_round_trip` (slow).
+unchanged. Gates are `analytical::ellipsoid_from_radial_sections`,
+`swept_membership::band::ray_predictions_preserve_bisection`,
+`swept_membership::band::thread_root_grazing_an_axial_end` and
+`swept_membership::band::tapered_thread_step_round_trip`.
 
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact

@@ -4,6 +4,8 @@
 mod worm;
 #[path = "../../src/swept/member/certificate.rs"]
 mod certificate;
+#[path = "../../src/swept/member/band/orbit/exit.rs"]
+mod exit;
 
 use cad_kernel::swept::member::{Solid,Swept};
 use std::f64::consts::{TAU,FRAC_PI_2};
@@ -328,7 +330,54 @@ fn orbit_graphs_have_the_derivatives_of_their_original_walls() {
     assert!(BandSweep::new(&block,&w.motion(),[0.,TAU]).is_err());
 }
 
-#[cfg(feature="slow")]
+#[test]
+fn ray_predictions_preserve_bisection() {
+    // Include exact dyadic ties, short first/last cells and non-dyadic reaches.
+    for reach in [1., 17.31, 101.7] {
+        for fraction in [1e-9, 0.125, 0.293, 0.5, 0.876, 1.-1e-9] {
+            let edge = fraction*reach;
+            let solve = |prediction| {
+                let mut probes = 0;
+                let (d,_) = exit::locate(reach, 8e-6, prediction, |m| {
+                    probes += 1;
+                    Ok::<_,()>(if m <= edge { Some(m) } else { None })
+                }).unwrap();
+                (d,probes)
+            };
+            let (expected,n) = solve(None);
+            assert!(n > 10);
+            assert_eq!(solve(Some(edge)), (expected,2));
+            for guess in [-reach, 0.01*reach, 0.98*reach, reach, f64::NAN] {
+                let (d,k) = solve(Some(guess));
+                assert_eq!(d,expected);
+                assert!(k <= n+2);
+            }
+        }
+    }
+    // An unsuccessful speculative probe falls back. A failure on the
+    // actual bisection path must still reach the caller.
+    let mut first = true;
+    let (d,_) = exit::locate(1., 0.125, Some(0.8), |m| {
+        if std::mem::take(&mut first) { Err(()) } else { Ok((m <= 0.5).then_some(m)) }
+    }).unwrap();
+    assert_eq!(d,0.5625);
+    assert_eq!(exit::locate::<(),_>(1., 0.125, Some(0.8), |_| Err(42)),Err(42));
+}
+
+#[test]
+fn thread_root_grazing_an_axial_end() {
+    use cad_kernel::{volume,sweeps::BandSweep};
+    // Near the end of the inner cone two exits can bracket a narrow
+    // gap. Continuing either one blindly switches branches between
+    // adjacent sections. Compare to the original full-search solid.
+    let w = Worm {rise:1.02,..Worm::default()};
+    let s = BandSweep::new(&w.tool().unwrap(),&w.motion(),[0.,TAU]).unwrap();
+    let model = s.brep(0.025).unwrap();
+    model.check(1e-6).unwrap();
+    assert_eq!(model.shells().len(),1);
+    assert!((volume(&model)-4162.937456).abs()<1e-5);
+}
+
 #[test]
 fn tapered_thread_step_round_trip() {
     use cad_kernel::{exchange,volume,sweeps::BandSweep};

@@ -2,6 +2,7 @@
 //! lift of polar angle to distinguish neighbouring turns of the thread.
 use super::*;
 use crate::analytical::{RadialSection, RadialSolid};
+use std::cell::Cell;
 
 struct Turns<'a> {
     s: &'a BandSweep,
@@ -108,49 +109,180 @@ impl Turns<'_> {
         Ok(add(scale(add(lo, hi), 0.375), scale(crest, 0.25)))
     }
 
+    // Some means the point is inside. Its payload is a spin estimate
+    // used only for starting Newton on the next ray.
     // Only the lift on this half plane. As Y increases, the polar
     // angle before undoing the observer stays in the same half circle
     // (the height has fixed sign).
-    fn inside(&self, h: f64, [x, y, z]: V) -> Result<bool, KernelError> {
+    fn spin(&self, h: f64, [x, y, z]: V) -> Result<Option<f64>, KernelError> {
         let s = self.s;
         let rho = x.dhypot(y);
         let cut = Cut { s, rho, z };
         if !cut.in_range() || x <= 0. || y <= 0. {
-            return Ok(false);
+            return Ok(None);
         }
         let phi = y.datan2(x);
         let y_at = |t: f64| rho * (phi + s.ratio * t).clamp(0., FRAC_PI_2).dsin();
         let [l, r] = s.roll.map(y_at);
-        for [a, b] in cut.supports() {
-            let (a, b) = (a.max(l.min(r)), b.min(l.max(r)));
-            if a > b {
-                continue;
-            }
+        for [a, b] in cut.supports_in([l.min(r), l.max(r)]) {
             let g = z.datan2(0.5 * (a + b) - s.origin[1]);
             let j = ((h - g) / TAU).round();
-            let value = |i: usize, y: f64| {
-                let t = (y.datan2(cut.x(y)) - phi) / s.ratio;
-                cut.time(y, s.band.walls[i]) + TAU * j - t
+            let side = |y: f64| {
+                let x = cut.x(y);
+                let t = (y.datan2(x) - phi) / s.ratio;
+                let r = cut.r(y);
+                let g = s.alpha + z.datan2(y - s.origin[1]);
+                let time = |i: usize| g - s.band.walls[i].angle(r, x - s.origin[0]) + TAU * j;
+                let wall = if time(3) > t { Some(3) } else if time(2) < t { Some(2) } else { None };
+                (wall, t)
             };
-            let fits = |y| value(3, y) <= 0. && value(2, y) >= 0.;
-            if fits(a) || fits(b) {
-                return Ok(true);
+            let (wall, t) = side(a);
+            let Some(wall) = wall else { return Ok(Some(t)) };
+            // The angular limits are strictly ordered. Opposite failures
+            // imply a feasible spin in between by continuity. We need
+            // only a starting guess for continuation in that case.
+            let (other, t) = side(b);
+            if other != Some(wall) {
+                return Ok(Some(t));
             }
-            // The two flank tests are strictly ordered. A continuous
-            // interval has a feasible point iff each holds somewhere.
-            let mut cuts = vec![a, b];
-            for i in [2, 3] {
-                cut.critical([a, b], s.band.walls[i], &mut cuts)?
-            }
-            if cuts.iter().any(|&y| value(3, y) <= 0.) && cuts.iter().any(|&y| value(2, y) >= 0.) {
-                return Ok(true);
+            // Both endpoints violate the same inequality. Only an
+            // extremum of that flank minus the observer spin can help.
+            let mut cuts = Vec::new();
+            cut.critical_levels([a, b], s.band.walls[wall], &[1. / s.ratio], &mut cuts)?;
+            for y in cuts {
+                let (other, t) = side(y);
+                if other != Some(wall) {
+                    return Ok(Some(t));
+                }
             }
         }
-        Ok(false)
+        Ok(None)
     }
 }
 fn bits(i: usize) -> [f64; 4] {
     [0, 1, 2, 3].map(|k| ((i >> k) & 1) as f64)
+}
+
+// On a regular swept edge or a pose boundary, two constraints vanish
+// together. Continue that intersection to the next ray as a hint only.
+#[derive(Clone, Copy)]
+struct Hit {
+    d: f64,
+    t: f64,
+    walls: [usize; 2],
+}
+
+struct Ray<'a> {
+    s: &'a BandSweep,
+    h: f64,
+    origin: V,
+    dir: V,
+}
+
+impl Ray<'_> {
+    // Constraint value and partials with respect to distance and spin.
+    // Rows 0..6 follow Generator numbering. The last two fix the pose
+    // at either end of the roll. Orientation is immaterial for zeros.
+    fn equations(&self, d: f64, t: f64) -> [V; 8] {
+        let s = self.s;
+        let [x, y, z] = add(self.origin, scale(self.dir, d));
+        let [u, v, w] = self.dir;
+        let (sn, cs) = (s.ratio * t).dsin_cos();
+        let (x, y) = (x * cs - y * sn, x * sn + y * cs);
+        let (dx, dy) = (u * cs - v * sn, u * sn + v * cs);
+        let (tx, ty) = (-s.ratio * y, s.ratio * x);
+        let (x, y) = (x - s.origin[0], y - s.origin[1]);
+        let r = y.dhypot(z);
+        let g = z.datan2(y);
+        let angle = s.alpha + g + TAU * ((self.h - g) / TAU).round() - t;
+        let (dr, tr) = ((y * dy + z * w) / r, y * ty / r);
+        let (dg, tg) = ((y * w - z * dy) / (r * r), -z * ty / (r * r) - 1.);
+        let mut eq = [[0.; 3]; 8];
+        for (i, p) in s.band.walls.iter().enumerate() {
+            eq[i] = [
+                p.at(r, x, angle),
+                p.a * dr + p.b * dx + p.c * dg,
+                p.a * tr + p.b * tx + p.c * tg,
+            ];
+        }
+        for i in 0..2 {
+            eq[4 + i] = [x - s.band.ends[i], dx, tx];
+            eq[6 + i] = [t - s.roll[i], 0., 1.];
+        }
+        eq
+    }
+
+    fn hit(&self, d: f64, t: f64) -> Hit {
+        let eq = self.equations(d, t);
+        // Compare residuals in length units, including at the roll limits.
+        let speed = self.s.ratio.abs() * self.s.radial[1];
+        let mut best = [f64::INFINITY; 2];
+        let mut walls = [0, 1];
+        for (i, row) in eq.iter().enumerate() {
+            let v = row[0].abs() * if i >= 6 { speed } else { 1. };
+            if v < best[0] {
+                best = [v, best[0]];
+                walls = [i, walls[0]];
+            } else if v < best[1] {
+                best[1] = v;
+                walls[1] = i;
+            }
+        }
+        let i = walls[0];
+        // A small normal speed suggests a smooth envelope instead.
+        // This relative threshold only selects which equation to try.
+        if i < 4 && eq[i][2].abs() < 0.005 * (speed + self.s.band.walls[i].c.abs()) {
+            walls[1] = i;
+        }
+        Hit { d, t, walls }
+    }
+
+    fn predict(&self, hit: Hit, accuracy: f64) -> Option<f64> {
+        let Hit { mut d, mut t, walls: [i, j] } = hit;
+        for _ in 0..6 {
+            let f = self.equations(d, t);
+            let [a, b, c] = f[i];
+            let [e, g, h] = if i == j {
+                // At a smooth contact the second equation is zero
+                // normal velocity. Differentiate it for the hint only.
+                let delta = 1e-6 / self.s.ratio.abs().max(1.);
+                let ft = self.equations(d, t + delta)[i];
+                [c, (ft[1] - b) / delta, (ft[2] - c) / delta]
+            } else {
+                f[j]
+            };
+            let det = b * h - c * g;
+            if det == 0. {
+                return None;
+            }
+            let step = (c * e - a * h) / det;
+            t += (a * g - b * e) / det;
+            d += step;
+            if !(d > 0. && d <= 2. * self.s.radial[1] && t.is_finite()) {
+                return None;
+            }
+            if step.abs() < accuracy * 0.001 {
+                // On the concave root, a ray grazing an axial end can
+                // cross the boundary more than once. Use the original
+                // search if the end is active or the seed is outside
+                // the axial slab at this spin. Axial position is affine
+                // along the ray at fixed spin.
+                if i == 0 || j == 0 {
+                    let (sn, cs) = (self.s.ratio * t).dsin_cos();
+                    let x = cs * self.origin[0] - sn * self.origin[1] - self.s.origin[0];
+                    let end = x + d * (cs * self.dir[0] - sn * self.dir[1]);
+                    let [a, b] = self.s.band.ends;
+                    if [i, j].iter().any(|&k| matches!(k, 4 | 5))
+                        || !(a < x && x < b && a < end && end < b)
+                    {
+                        return None;
+                    }
+                }
+                return Some(d);
+            }
+        }
+        None
+    }
 }
 
 impl RadialSolid for Turns<'_> {
@@ -158,32 +290,23 @@ impl RadialSolid for Turns<'_> {
         let [_, x, r] = self.seed(h)?;
         let (sn, cs) = h.dsin_cos();
         let local = move |x: f64, r: f64| [x, self.centre + r * cs, r * sn];
-        if !self.inside(h, local(x, r))? {
+        if self.spin(h, local(x, r))?.is_none() {
             return Err(KernelError::new(Kind::Unproved, format!("no interior section seed at {h}")));
         }
         let s = self.s;
         let reach = s.radial[1] * 2.;
+        let last = Cell::new(None);
         Ok(RadialSection {
             origin: s.frame.at(local(x, r)),
             axes: [s.frame.x, s.frame.dir([0., cs, sn])],
             radius: Box::new(move |[u, v], accuracy| {
-                let mut lo = 0.;
-                let mut hi = reach;
-                if v < 0. {
-                    hi = hi.min(-r / v)
-                }
-                for _ in 0..54 {
-                    if hi - lo <= accuracy {
-                        break;
-                    }
-                    let m = 0.5 * (lo + hi);
-                    if self.inside(h, local(x + u * m, r + v * m))? {
-                        lo = m
-                    } else {
-                        hi = m
-                    }
-                }
-                Ok(0.5 * (lo + hi))
+                let hi = if v < 0. { reach.min(-r / v) } else { reach };
+                let point = |d| local(x + u * d, r + v * d);
+                let ray = Ray { s, h, origin: local(x, r), dir: [u, v * cs, v * sn] };
+                let guess = last.get().and_then(|hit| ray.predict(hit, accuracy));
+                let (d, t) = exit::locate(hi, accuracy, guess, |d| self.spin(h, point(d)))?;
+                last.set(t.map(|t| ray.hit(d, t)));
+                Ok(d)
             }),
         })
     }

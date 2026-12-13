@@ -12,6 +12,7 @@ use std::f64::consts::{FRAC_PI_2,TAU};
 
 mod walls;
 mod sections;
+mod exit;
 pub use walls::OrbitWall;
 type Span = [f64;2];
 
@@ -196,15 +197,30 @@ impl Cut<'_> {
     // r(Y) − k X(Y) is convex. Its minimum separates the only
     // two possible crossings, even for a tangent or a zero-height cut.
     fn supports(&self) -> Vec<Span> {
+        self.supports_in([0.,self.rho])
+    }
+
+    fn supports_in(&self,[lo,hi]: Span) -> Vec<Span> {
         let s = self.s;
         let [x0,x1] = s.band.ends.map(|x| x+s.origin[0]);
         let d = s.origin[1];
         let a = self.x(x1).max(d-s.reach);
         let b = self.x(x0).min(d+s.reach);
         if a > b+s.band.margin { return Vec::new() }
-        let a = a.min(b);
+        let (a,b) = (a.min(b).max(lo),b.min(hi));
+        if a > b { return Vec::new() }
         let mut cuts = vec![a,b];
         for &p in &s.band.walls[..2] {
+            let f = |y| self.radial(y,p);
+            let (fa,fb) = (f(a),f(b));
+            // Convexity eliminates both the minimum search and the
+            // split when either end is strictly inside the cone.
+            if fa.min(fb) < -s.band.margin {
+                if fa.max(fb) > 0. {
+                    cuts.push(bracketed_root(|u| Some(f(u)),a,fa,b,fb,0.));
+                }
+                continue
+            }
             let k = -p.b/p.a;
             let slope = |y: f64| (y-d)*self.x(y)+k*y*self.r(y);
             let m = if self.z == 0. {
@@ -212,7 +228,6 @@ impl Cut<'_> {
             } else {
                 crossing(slope,a,b).unwrap_or_else(|| if slope(a) > 0. { a } else { b })
             };
-            let f = |y| self.radial(y,p);
             if f(m).abs() <= s.band.margin { cuts.push(m) }
             for [l,h] in [[a,m],[m,b]] {
                 if let Some(y) = crossing(f,l,h) { cuts.push(y) }
@@ -247,7 +262,10 @@ impl Cut<'_> {
     }
 
     fn critical(&self,span: Span,p: Plane,cuts: &mut Vec<f64>) -> Result<(),KernelError> {
-        let levels = [0.,1./self.s.ratio];
+        self.critical_levels(span,p,&[0.,1./self.s.ratio],cuts)
+    }
+
+    fn critical_levels(&self,span: Span,p: Plane,levels: &[f64],cuts: &mut Vec<f64>) -> Result<(),KernelError> {
         let mut stack = vec![span];
         for _ in 0..2048 {
             let Some([a,b]) = stack.pop() else { return Ok(()) };
@@ -263,7 +281,7 @@ impl Cut<'_> {
             let dd = z*y/r2+(z*d*x.square()).times(2.)/r2.square()+
                 ((z.square()*x.square()/(r2*r)-d*y/r).times(p.a)-x.times(p.b))/Iv::point(p.c);
             if !dd.has_zero() {
-                for k in levels {
+                for &k in levels {
                     if let Some(t) = crossing(|u| self.rate(u,p)-k,a,b) { cuts.push(t) }
                 }
                 continue
