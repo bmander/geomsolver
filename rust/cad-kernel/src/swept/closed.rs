@@ -698,6 +698,9 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Resul
             }
         }
     }
+    if let Some(s) = path.screw().filter(|s| s.is_turn() && !whole_turn(s,roll)) {
+        if let Some(result) = super::envelope::topology::turned(tool,s,roll,tol) { return Ok(result) }
+    }
     match build_by(tool,path,roll,bar,tol,None,None) {
         // **a tool the closed class does not read, or whose sheet folds, under a constant twist**
         // (#880 Q1b, T1): its faces' contact carried over the roll and the end poses, trimmed by
@@ -719,6 +722,9 @@ fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Resul
 /// motion the roads that read it (a prism keeping a plane, an upright tool of revolution, K2's) each
 /// scoped to the blank's reach as it reads it, then cut. Unmetered: the plan meters it.
 pub(crate) fn arranged_cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    if let Some(s) = path.screw() {
+        if let Some(result) = super::envelope::topology::cut(blank,tool,s,roll,tol) { return Ok(result) }
+    }
     // Work in the screw frame for a tilted polyhedral cutter. This
     // preserves the twist and makes axial/radial bounds independent
     // of the drawing's orientation. Avoid rotating a remote origin

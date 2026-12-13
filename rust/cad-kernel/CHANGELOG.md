@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Partial turns of convex prisms and through screw cuts in coaxial
+  cylinders can now build trim boundaries and shared edges directly
+  from angular intervals. A sharp thread crest needs one shared helix.
+
 - Constant-twist membership and global trimming now clip convex
   polyhedra along a single orbit. Screw queries can eliminate whole
   ranges of turns together. Ambiguous cases retain the distance and
