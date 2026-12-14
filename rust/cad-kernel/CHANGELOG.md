@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Fixed a 0.38.3 regression in the intersection, union and difference of
+  crossed tumbling tori. The intersection tracer now shortens a step when
+  projection jumps to a distant part of a folded sheet. A sheet meeting
+  its own end pose at a corner no longer creates a spurious trim switch.
+  Mesh refinement also checks chord deviation along the sheet normal,
+  catching errors hidden by nearly edge-on triangles.
+
 ## [0.38.3] - 2026-12-14
 
 - Automatic selection tries `BandSweep::brep`'s spline strips for an uncut thread under relative

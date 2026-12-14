@@ -3403,6 +3403,16 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                     }
                     break
                 }
+                // Near a fold, projecting a short predictor can land on a
+                // different layer of a sheet. Both residuals can vanish
+                // there, even when both halves now follow the same arc.
+                // Bound the advance as in the parametric march, allowing
+                // for the same landing slack as the residual check.
+                if (a.sheet() || b.sheet()) && distance(p,q) > 1.5*h+tol.flat() {
+                    if h > h0*SHORTEST { h /= 2.; continue }
+                    if super::debug() { eprintln!("brep:   a step jumped off a sheet at {p:?} to {q:?}, h {h:.1e}") }
+                    break
+                }
                 let Some(tq) = tangent(q) else {
                     // into a known meeting: what runs on from there is known, or off the faces.
                     // **But a step that ran across a touch ends at the touch** (#879): a touch on a
