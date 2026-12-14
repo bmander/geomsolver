@@ -535,8 +535,25 @@ pub fn solid(tube: &Tube,tol: f64) -> Result<Brep,Unbuilt> {
         };
         let class = |c: &Cover| on_rim(c.at).map_or(if in_hole(c) { 3 } else if in_band(c) { 4 } else { 2 },|k| k);
         let mut kept: Vec<(Vec<P>,Vec<Cover>,[Option<Option<usize>>;2])> = Vec::new();
-        for (uv,at) in runs {
+        for (uv,mut at) in runs {
             let n = uv.len();
+            // At a corner the end pose and sheet touch. The depth can
+            // round to zero a little before the end of the roll. If the
+            // adjacent cover is that end pose and the settled partner is
+            // the very same point in the same chart, the run reaches its
+            // own rim. There is no second sheet to switch to there.
+            if matches!(chart,Chart::Sheet(_)) && n >= 2 {
+                for (i,j) in [(0,1),(n-1,n-2)] {
+                    let q = uv[i];
+                    let Some(k) = on_rim(q[1]) else { continue };
+                    if on_rim(at[j].at) != Some(k) || class(&at[i]) != 2 { continue }
+                    let Some(point) = tube.at(chart,q) else { continue };
+                    let Some((other,p)) = tube.partner(point.x,&at[i]) else { continue };
+                    if other == chart && on_rim(p[1]) == Some(k) && (unwrap(p[0],q[0])-q[0]).abs() <= HALF_READ {
+                        if let Some(v) = field.value(&point,tube.roll[k]) { at[i] = v.at }
+                    }
+                }
+            }
             let mut from = 0;
             let mut before = None;
             for i in 1..=n {

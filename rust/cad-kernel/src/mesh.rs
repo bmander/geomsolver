@@ -11,7 +11,7 @@ use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{Rigid,Uv,V};
-use super::topo::{Brep,EdgeCurve,Face};
+use super::topo::{Brep,EdgeCurve};
 use crate::util::expansion::Expansion;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 
@@ -447,9 +447,6 @@ fn sliver(t2: &Tri2,t: [u32;3]) -> bool {
     area2 < 0.2*longest*longest
 }
 
-/// The distance from the surface at `uv` to the plane of the triangle `a`, `b`, `c` (space).
-fn off(f: &Face,uv: Uv,a: V,b: V,c: V) -> f64 { off_at(f.surface.point(uv),a,b,c) }
-
 /// The distance from `p` to the plane of the triangle `a`, `b`, `c` — or, where the triangle has
 /// no plane (its corners in a line, or two of them one point: a triangle across a seam, its corners
 /// the seam's samples either side of it), to the nearest of its sides. Never 0 for a triangle that
@@ -833,7 +830,17 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
                     let mut s = off_at(at_centre,a.1,b3.1,c.1);
                     for (p,q,k) in [(&a,&b3,(0,1)),(&b3,&c,(1,2)),(&c,&a,(2,0))] {
                         if t2.held(t[k.0],t[k.1]) { continue }
-                        s = s.max(off(f,[(p.0[0]+q.0[0])/2.,(p.0[1]+q.0[1])/2.],a.1,b3.1,c.1));
+                        let (x,(normal,sound)) = lift([(p.0[0]+q.0[0])/2.,(p.0[1]+q.0[1])/2.]);
+                        s = s.max(off_at(x,a.1,b3.1,c.1));
+                        // Near a fold the facet can stand almost edge-on to
+                        // a spline sheet. The normal of the facet then hides
+                        // the chord's sag. Measure in the sheet normal too,
+                        // using the same surface read and the closest point
+                        // on the chord so uneven parameter speed costs nothing.
+                        if sound && f.surface.sheet() {
+                            let y = crate::util::space::closest_on_segment(x,p.1,q.1);
+                            s = s.max(dot(sub(x,y),normal).abs()/norm(normal));
+                        }
                     }
                     sag[ti] = s;
                     // and where the triangle turns from the surface's outward normal by more than
