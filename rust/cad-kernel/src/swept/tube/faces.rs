@@ -1569,8 +1569,16 @@ fn faces(tube: &Tube,vertices: &[Vertex],arcs: &[Arc2],trims: &[Trim],cuts: &[(C
     // its windows are rectangles in the nets' parameters as in the sheet's
     let held = |side: f64,s: &super::band::Band| {
         let [c0,c1] = cuts_of(cuts,Chart::Sheet(side));
-        let outline = s.stretch_outline(64);
         let [a,b] = tube.roll;
+        if let Some(([th,t],[width,duration],_)) = s.row_shift() {
+            // Lift the centre once. Reducing each corner independently
+            // could accept a support straddling a narrow excluded window.
+            return t-duration > a && t+duration < b && [(c0,c1),(c1,c0+TAU)].iter().any(|&(lo,hi)| {
+                let x = (th-lo).rem_euclid(TAU);
+                x > width && x+width < hi-lo
+            })
+        }
+        let outline = s.stretch_outline(64);
         outline.iter().all(|q| q[1] > a && q[1] < b) && [(c0,c1),(c1,c0+TAU)].iter().any(|&(w0,w1)| outline.iter().all(|q| {
             let th = w0+(q[0]-w0).rem_euclid(TAU);
             th > w0 && th < w1
@@ -1974,7 +1982,11 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
             }
         };
         // (read against the sheet where the net is kept: outside the hole, the faces' rim)
-        let kept = |u: f64,v: f64| tube.pinch.as_ref().is_none_or(|p| p.side(place([w0+(w1-w0)*u,a+(b-a)*v])) >= 0.);
+        // Interpolation just outside a collar also depends on samples
+        // inside. On aligned sheets refine halfway from the rim to the
+        // start of the smooth fill, where the exact offset still holds.
+        let guard = if stretches.iter().any(|s| s.row_shift().is_some()) { 0.25 } else { 0. };
+        let kept = |u: f64,v: f64| tube.pinch.as_ref().is_none_or(|p| p.side(place([w0+(w1-w0)*u,a+(b-a)*v])) >= -guard*p.rho);
         fit_graded(&f,&kept,DEGREE,32,16,bar)
     } else {
         // A regular row needs just one pose and body twist. The two

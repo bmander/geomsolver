@@ -674,6 +674,16 @@ fn the_crossed_reverse_sheets_lobe_beside_its_fold_loop_is_traced() {
     }
 }
 
+fn build_crossed(tool: &cad_kernel::topo::Brep,path: &cad_kernel::trajectory::Trajectory,roll: [f64;2],tol: f64,aligned: bool) -> cad_kernel::topo::Brep {
+    if !aligned { return cad_kernel::swept::closed::ring(tool,path,roll,0.22/250.,tol).unwrap() }
+    let ring = Ring::read(tool).unwrap();
+    let mut tube = Tube::pinched(&ring,path,roll,tol,0.25*ring.thickness).unwrap();
+    tube.align_rows().unwrap();
+    let solid = cad_kernel::swept::tube::faces::solid(&tube,tol).unwrap();
+    cad_kernel::swept::tube::faces::held(&tube,&solid,tol).unwrap();
+    solid
+}
+
 /// **A crossed member built by the tube road, held** (#880 T1f): the bench's exact call
 /// (`closed::ring` over the bench's roll, its bar the tube's 250th and its tolerance the 50 000th,
 /// which the old road's refusal at the pinch sends to the tube road), `check`, its volume within
@@ -681,11 +691,10 @@ fn the_crossed_reverse_sheets_lobe_beside_its_fold_loop_is_traced() {
 /// of its mesh's points covered, its boundary audited by the depth (`audited`), no misfit at the
 /// size's tolerance; and built again with the observer's origin moved by one ulp
 /// and by 1e-6, each to the same volume within 1e-5. The faces' count and the volume returned.
-fn crossed_held(observer: f64,want: f64) -> (usize,f64) {
+fn crossed_held(observer: f64,want: f64,aligned: bool) -> (usize,f64) {
     let build = |moved: &dyn Fn(f64) -> f64| {
         let (tool,path,roll,tol) = crate::common::bench::crossed_moved(observer,|o| o.map(moved));
-        // (through `closed::ring`, which the old road's refusal at the pinch sends to the tube road)
-        let solid = cad_kernel::swept::closed::ring(&tool,&path,roll,0.22/250.,tol).unwrap();
+        let solid = build_crossed(&tool,&path,roll,tol,aligned);
         solid.check(tol).unwrap();
         (cad_kernel::props::volume(&solid),solid,tool,path,roll,tol)
     };
@@ -770,7 +779,7 @@ fn audited(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],delta: f64,
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the crossed forward built three times, ~2 min")]
 fn the_crossed_forward_member_builds_by_the_tube_road() {
-    let (faces,v) = crossed_held(1.,16.610999799920087);
+    let (faces,v) = crossed_held(1.,16.610999799920087,false);
     assert_eq!(faces,14);
     assert!((v-16.6109997932).abs() <= 1e-9,"the volume {v}, pinned 16.6109997932");
 }
@@ -788,7 +797,7 @@ fn the_crossed_forward_member_builds_by_the_tube_road() {
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the crossed reverse built three times, ~4 min")]
 fn the_crossed_reverse_member_builds_by_the_tube_road() {
-    let (faces,v) = crossed_held(-1.,13.789847278416222);
+    let (faces,v) = crossed_held(-1.,13.789847278416222,false);
     assert_eq!(faces,15);
     assert!((v-13.7898471315).abs() <= 1e-9,"the volume {v}, pinned 13.7898471315");
 }
@@ -813,13 +822,13 @@ fn the_crossed_reverse_member_builds_by_the_tube_road() {
 /// intersection against the last working release as well as the identities.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, two crossed members and their three Booleans, ~4 min")]
-fn the_crossed_members_combine() { crossed_booleans() }
+fn the_crossed_members_combine() { crossed_booleans(false) }
 
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, crossed Booleans with certified continuation")]
 fn certified_crossed_members_combine() {
     let ctx = cad_kernel::Context::new().certifying_intersections(true);
-    ctx.run(crossed_booleans);
+    ctx.run(|| crossed_booleans(false));
     let [attempts,steps,handoffs] = ctx.counts().continuation();
     let [trials,long,projected] = ctx.counts().continuation_work();
     assert!(trials >= long && long > 0 && projected > 0);
@@ -827,12 +836,12 @@ fn certified_crossed_members_combine() {
     assert!(attempts >= steps+projected+(trials-long));
 }
 
-fn crossed_booleans() {
+fn crossed_booleans(aligned: bool) {
     use cad_kernel::boolean::{combined,Op};
     use cad_kernel::props::volume;
     let member = |observer: f64| {
         let (tool,path,roll,tol) = crate::common::bench::crossed(observer);
-        (cad_kernel::swept::closed::ring(&tool,&path,roll,0.22/250.,tol).unwrap(),tol)
+        (build_crossed(&tool,&path,roll,tol,aligned),tol)
     };
     let ((a,tol),(b,_)) = (member(1.),member(-1.));
     let (va,vb) = (volume(&a),volume(&b));
@@ -1221,4 +1230,71 @@ fn graded_sheet_rows_agree_with_the_offset_at_a_pinch() {
             }
         }
     }
+}
+
+
+#[test]
+fn aligned_rows_are_monotone_periodic_and_reversible() {
+    use cad_kernel::swept::tube::band::Band;
+    let band = Band::straight([0.1,0.2],[0.6,0.8],0.001,0.2,[-0.4,0.4]);
+    assert!(band.clone().aligned(1.,1.).is_none());
+    assert!(band.clone().aligned(4.,0.2).is_none());
+    assert!(band.clone().aligned(1.,0.).is_none());
+    let shift = band.aligned(1.,0.74).unwrap();
+    for j in -10i32..=10 {
+        let t = 0.2+j as f64*0.08;
+        let mut last = f64::NEG_INFINITY;
+        for i in -300i32..=300 {
+            let th = 0.1+i as f64/200.;
+            let q = shift.stretch([th,t]);
+            assert_eq!(q[1],t);
+            assert!(q[0]-last >= 0.375/200.);
+            last = q[0];
+            assert!((shift.unstretch(q)[0]-th).abs() < 1e-13);
+            assert!((shift.stretch([th+TAU,t])[0]-TAU-q[0]).abs() < 1e-13);
+            if i.abs() > 200 || j.abs() == 10 { assert_eq!(q,[th,t]) }
+        }
+    }
+}
+
+#[test]
+fn aligned_rows_resolve_both_the_near_miss_and_the_collar() {
+    use cad_kernel::swept::tube::faces::sheet_net;
+    use cad_kernel::util::space::distance;
+    let (tool,path,roll,tol) = crate::common::bench::crossed(-1.);
+    let ring = Ring::read(&tool).unwrap();
+    let mut tube = Tube::pinched(&ring,&path,roll,tol,0.25*ring.thickness).unwrap();
+    tube.align_rows().unwrap();
+    let [shift] = tube.stretches.as_slice() else { panic!("one near miss") };
+    let pinch = tube.pinch.as_ref().unwrap();
+    for (side,lo,hi) in [(1.,4.865201483931013,10.31616571226748),(-1.,5.5074895497538705,10.570919415856686)] {
+        let net = sheet_net(&tube,side,(lo,hi),0.1*tol,&[shift]).unwrap();
+        assert!(net.poles.len()*net.poles[0].len() < 120_000);
+        let check = |[th,t]: [f64;2]| {
+            let x = tube.point(side,th,t).unwrap().x;
+            let [theta,_] = shift.unstretch([th,t]);
+            let u = (theta-lo).rem_euclid(TAU)/(hi-lo);
+            let v = (t-roll[0])/(roll[1]-roll[0]);
+            assert!((0. ..=1.).contains(&u) && (0. ..=1.).contains(&v));
+            let gap = distance(net.point(u,v),x);
+            assert!(gap < tol,"sheet {side} at {th}, {t} missed by {gap:e}");
+        };
+        for i in 0..2048 { check(pinch.rim(side,TAU*i as f64/2048.).unwrap()) }
+        for i in -32..=32 { for j in -24..=24 {
+            check(shift.place([i as f64/8.,j as f64/64.]));
+        }}
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, aligned member and perturbed origins")]
+fn aligned_reverse_member_passes_the_boundary_audit() {
+    let (faces,_) = crossed_held(-1.,13.789847278416222,true);
+    assert_eq!(faces,15);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, aligned members and their three Booleans")]
+fn aligned_crossed_members_combine() {
+    cad_kernel::Context::new().certifying_intersections(true).run(|| crossed_booleans(true));
 }

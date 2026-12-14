@@ -1,5 +1,8 @@
 # How many poles does a crossed torus sheet need?
 
+For direct construction in different coordinates and an interval bound
+against the analytical offset, see [RowShift.md](RowShift.md).
+
 ## Question and scope
 
 Fix a fitted sheet S from the crossed tumbling torus and ask for a

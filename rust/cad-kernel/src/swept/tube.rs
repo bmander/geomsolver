@@ -59,7 +59,7 @@ pub struct Tube<'a> { pub ring: &'a Ring,pub path: &'a Trajectory,pub roll: [f64
     /// The bands about its near misses of a whole-touch, where a tube is built round them
     /// (`Tube::banded`; none otherwise).
     pub bands: Vec<band::Band>,
-    /// The near misses its sheets' nets are stretched across (`Tube::stretched`; none otherwise).
+    /// The near misses its sheets' nets are stretched across (`Tube::align_rows`; none otherwise).
     pub stretches: Vec<band::Band>,
     /// Whether each chart's depth is held to the grid at the feature (`seams`'s `unexplained`), the
     /// crossings no piece crosses seeding its trace again: asked where a build's faces were not held
