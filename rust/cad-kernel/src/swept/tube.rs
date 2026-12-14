@@ -366,90 +366,35 @@ impl Depth<'_> {
         }
     }
 
-    /// **A proved floor and ceiling of the depth over a cell of a sheet or an end pose from its
-    /// second order** (`Depth::bound`, where the Lipschitz floor `d(m) − within − reach` does not
-    /// clear it): beside a near miss — a cover a hair from the chart the length of its rim, the
-    /// near-orthogonal tumble's — the depth along the chart changes at the slope of the cover's
-    /// grazing angle, and the Lipschitz floor clears only cells as small as the gap (some 400 000 a
-    /// half sheet). At each instant `τ` the tool's depth is `D(y, τ) = g(M(τ)⁻¹ y) − r`, `g` the
-    /// distance from the core circle, whose gradient `n_τ` is a unit and whose Hessian is at most
-    /// `K = max(1/g, 1/ρ)` (`cover`'s module) where `g` and the distance `ρ` from the ring's axis
-    /// keep above those; so for each point `x(u)` of the cell, `Δ = x(u) − x(m)`, `|Δ| ≤ ϱ` (the
-    /// reach the chart's rates prove, `rates_over`): `D(x(u), τ) ≥ D(x(m), τ) + n_c · Δ − |n_τ −
-    /// n_c| ϱ − K ϱ²/2`, `n_c` the gradient at the middle's covering instant `τ_c`, and `|n_c · Δ|
-    /// ≤ λ` (`Over::lambda`). `g ≥ r + min(0, d − within)` at every instant (the far cover's least,
-    /// or nought about the own instant), less the reach; `ρ ≥ R − g`, held above `R/2` over a
-    /// window about `τ_c` (`g` at most the middle's plus `V` an instant). Over `δ` of the roll in
-    /// the window the gradient turns at most `(Ω + V/ρ) δ + (V_m δ + (A + V²/ρ) δ²/2)/g`: in the
-    /// tool's frame it is the unit from the core circle's nearest point, turned by the point's
-    /// motion across the meridian half-plane at `1/g` (`V_m` that motion's speed at `τ_c`, `A` the
-    /// acceleration, `V²/ρ` the half-plane's own turn) and round the axis at `1/ρ`; the frame's
-    /// spin `Ω` turns it in space. Outside the window an instant loses at most `ϱ` (1-Lipschitz).
-    /// The least of the middle's far cover less that loss, proved over its far stretches
-    /// (`Tube::far_floor`), floors the cell; `d + λ + K ϱ²/2`, the covering instant's own depth,
-    /// ceilings it. As the Lipschitz floor and ceiling, it reads the far cover of the middle's far
-    /// stretches. None off a sheet or an end pose, inside the pinch's hole or a band's, or where
-    /// the motion gives no rates.
+    /// A cell beside a near miss can be much wider than the gap. At the covering
+    /// instant, keeping the middle's closest core point gives an upper bound on
+    /// the distance anywhere on the cell. With displacement Δ and normal n,
+    /// g_new² ≤ g² + 2g n·Δ + |Δ|², hence g_new ≤ g + λ + reach²/(2g).
+    /// For the other direction, bound the whole cell jointly with each time
+    /// interval on the middle's far stretches (see cover and lean/GlobalTrim.lean).
     fn second_order(&self,c: crate::zero_set::Rect,over: &Over,pm: &Point,cv: Cover) -> Option<(f64,f64)> {
         let tube = self.tube;
-        let Rates {spin:o,..} = tube.rates?;
-        let (rr,r) = (tube.radius,tube.r);
         let mid = [0.5*(c[0][0]+c[0][1]),0.5*(c[1][0]+c[1][1])];
         let (_,nc) = tube.depth_at(pm.x,cv.at)?;
-        let (lambda,reach) = (over.lambda(nc,pm.n,r),over.reach);
-        // (the window about the covering instant, `g` and `ρ` bounded over it and over the cell: at
-        // every instant the depth at the middle is at least the far cover's least, `d − within`, or
-        // nought about its own instant, so `g ≥ r + min(0, d − within)`; and the distance from the
-        // axis `ρ ≥ R − g`, `g` at most the middle's plus `V` an instant — kept above `R/2` over the
-        // window)
-        let [ra,rb] = tube.roll;
-        let speed = tube.path.inverse_point_speed_bound(pm.x,crate::util::interval::Interval::new(ra,rb).ok()?).ok()?;
-        if !(speed > 0.) { return None }
         let rounding = 16.*f64::EPSILON*(norm(pm.x)+tube.ring.size);
-        let g = cv.depth+r;
-        let half = (0.5*rr-g-reach)/speed;
-        let glo = r+(cv.depth-self.within).min(0.)-rounding-reach;
-        if !(half > 0. && glo > 0.) { return None }
-        let k = (1./glo).max(2./rr);
-        // (the gradient's turn: in the tool's frame the gradient is the unit from the core circle's
-        // nearest point, turned by the point's motion across the meridian half-plane at `1/g` and
-        // round the axis at `1/ρ`; the frame's spin turns it in space. Across the meridian the
-        // point's speed is its speed there at `τ_c` and its acceleration since, with the turn of the
-        // meridian half-plane itself, `V²/ρ`, over the window — so over `δ` of the roll the gradient
-        // turns at most `(Ω + V/ρ) δ + (V_m δ + (A + V²/ρ) δ²/2)/g`)
-        let window = crate::util::interval::Interval::new((cv.at-half).max(ra),(cv.at+half).min(rb)).ok()?;
-        let local = tube.path.inverse_point_speed_bound(pm.x,window).ok()?.min(speed);
-        let accel = tube.path.inverse_point_acceleration_bound(pm.x,window).ok()?;
-        let inv = tube.path.at(cv.at).ok()?.inverse();
-        let f = &tube.ring.frame;
-        let (lq,vq) = (f.local(inv.point(pm.x)),inv.velocity(pm.x));
-        let vl = [dot(vq,f.x),dot(vq,f.y),dot(vq,f.z)];
-        let ax = lq[0].dhypot(lq[1]);
-        if !(ax > 0.) { return None }
-        let round = (-lq[1]*vl[0]+lq[0]*vl[1])/ax;
-        let across = (vl[0]*vl[0]+vl[1]*vl[1]+vl[2]*vl[2]-round*round).max(0.).sqrt();
-        let rho_lo = 0.5*rr;
-        let near = 0.5*k*reach*reach;
-        let turn = |d: f64| (o+local/rho_lo)*d+(across*d+0.5*(accel+local*local/rho_lo)*d*d)/glo;
-        let pen = |lo: f64,hi: f64| -> f64 {
-            if lo < cv.at-half || hi > cv.at+half { return reach }
-            let far = (lo-cv.at).abs().max((hi-cv.at).abs());
-            reach.min(lambda+turn(far)*reach+near)
-        };
-        let own = tube.own(self.chart,mid);
-        // (above: the covering instant's own depth over the cell, `d + λ + K ϱ²/2`, its `K` the
-        // window's, where that instant is past each point's own contact as the Lipschitz ceiling
-        // reads it)
-        let ceiling = cv.depth+lambda+near+rounding;
+        let g = cv.depth+tube.r;
+        if !(g > 0.) { return None }
+        let ceiling = cv.depth+over.lambda(nc,pm.n,tube.r)+0.5*over.reach*over.reach/g+rounding;
         if ceiling < 0. { return Some((f64::MIN,ceiling)) }
-        let out = tube.far_floor(pm.x,own,self.within,&pen)?-rounding;
+        let own = tube.own(self.chart,mid);
+        let out = tube.far_floor(pm,own,self.within,over)?-rounding;
         Some((out,f64::MAX))
     }
 
     /// How the chart's point at `uv` stands under the sweep (`depth::cover`).
     pub fn reading(&self,uv: [f64;2]) -> Option<(Point,Reading)> {
         let p = self.kept(uv)?;
-        let r = self.tube.cover(p.x,self.tube.own(self.chart,uv),self.within)?;
+        // On a band the sheet turns through nearly a half circle in a
+        // narrow interval. A shallow second basin can end on the rim of
+        // a swallowtail disc. Reserve three quarters of the tolerance
+        // for tracing that crossing instead of spending it on depth.
+        let within = if matches!(self.chart,Chart::Band(..)) { 0.25*self.within } else { self.within };
+        let r = self.tube.cover(p.x,self.tube.own(self.chart,uv),within)?;
         Some((p,r))
     }
 }
@@ -500,7 +445,10 @@ impl Field for Depth<'_> {
         let mut cut = None;
         if own >= lo && own <= hi { if from.at > own { lo = 0.5*(own+from.at); cut = Some(lo) } else { hi = 0.5*(own+from.at); cut = Some(hi) } }
         let d = |t: f64| self.tube.depth_at(p.x,t).map_or(f64::INFINITY,|r| r.0);
-        let mut t = if hi > lo { golden(&d,lo,hi) } else { from.at };
+        let mut t = if hi > lo {
+            super::torus::Orbit::new(self.tube,p.x).and_then(|o| o.minimum(lo,hi))
+                .unwrap_or_else(|| golden(&d,lo,hi))
+        } else { from.at };
         // (a least at that cut, to the rounding of the roll, is no basin of another instant: `d`
         // falls there toward the own instant, its own contact's slope. The cover continued has
         // closed on the point's own instant — the double curve's two instants meeting, its end —

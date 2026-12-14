@@ -297,3 +297,115 @@ lean -DwarningAsError=true Events.lean
 lean -DwarningAsError=true Cells.lean
 cargo test -p cad-kernel --test kernel swept_topology
 ```
+
+## Tumbling tori
+
+In the moving radial, azimuthal, axial frame write the velocity of
+the core circle as (A,T,B), its radius as R and the tube radius as r.
+For a unit meridian normal (p,0,q) the velocity at the offset point
+differs by ω × r(p,0,q), perpendicular to the normal. Contact reduces
+to pA+qB = 0. For h = √(A²+B²) > 0 both branches are therefore
+
+    (p,q) = ±(B,−A)/h
+    X = centre + (R+rp) e_radial + rq e_axial
+
+At fixed time these inputs are first harmonics of the azimuth.
+The same two numbers also give the signed second derivative of depth
+at contact. With angular velocity (L,M,K), d = pB−qA, g = Kp−Lq,
+and DA,DB from the time derivative of the body twist at the core,
+
+    bend = d(d/r−M) + (T+rg)(pT−Rg)/(R+rp) − p DA − q DB.
+
+`Torus.lean` proves completeness, the tangent speeds and this
+cancellation after clearing the positive denominators (0 < r < R).
+`src/swept/torus.rs` uses the result to evaluate the two sheets
+and to search for narrow fold pairs on a single branch. Where h is
+too small the existing whole-meridian handling remains in charge.
+
+For a relative pair of turns with the source axis parallel to the
+torus axis, compare the observer's image of the query with the
+source's image of the centre. In fixed axes their difference Q is
+a constant plus two harmonics. Source spin about the axis drops
+out. Write V = Q′, ρ = √(x²+y²), e = (x,y,0)/ρ, L = xy′−yx′.
+Half the squared distance to the core and its second derivative are
+
+    G = ((ρ−R)²+z²)/2
+    G″ = |V|² − R L²/ρ³ + (Q−R e)·Q″.
+
+On a bracket of half-width w, acceleration is bounded by the sum
+of each orbit radius times squared angular rate, say A. Speed
+varies by at most Aw from its central value, and Q, ρ and distance
+to the circle vary by at most (|V_mid|+Aw)w. Since |L′| ≤ ρ A,
+these give a lower bound for G″. If ρ stays positive and the
+bound is positive, the minimum is at an endpoint or the unique
+bracketed zero of G′. This only replaces the local continuation
+of a covering pose. The global search still finds the basins.
+
+The proofs check the algebra and the sign implication given the
+bounds. They assume rigid kinematics and the differentiation rules.
+Numerical searches, the estimates in floating point, spline fitting
+and B-rep topology remain subject to the kernel's checks.
+
+```sh
+lean -DwarningAsError=true Torus.lean
+cargo test -p cad-kernel --test kernel swept_tube
+```
+
+## Global trimming of the torus sheets
+
+For a chart point, the depth at its own pose is zero. Trimming needs
+the least depth at *other* poses, including both stops of the roll.
+`GlobalTrim.lean` proves a one-sided bound for the search in
+`src/swept/tube/cover.rs`. It works for a moving circle whenever we
+have an acceleration bound A in the evaluation frame. The two-turn
+case uses the harmonics above for both values and bounds.
+
+At the read, let (ρ−R,z) = g (p,h) with (p,h) unit. In the fixed
+radial, azimuthal and axial frame there, let velocity be (a,b,k).
+On the tangent line at signed step s the radial coordinate u obeys
+
+    0 ≤ u − ρ − sa ≤ s²(a²+b²)/(2ρ).
+
+Project the new meridian onto (p,h). Only p < 0 can make the
+radial residual lower this projection. The true pose is within
+A s²/2 of the line, and distance to a circle is 1-Lipschitz. Thus
+
+    K = max(0,−p)/ρ
+    d(t+s) ≥ d(t) + s(pa+hk) − s²(A+K(a²+b²))/2.
+
+The read needs ρ,g > 0. The interval may cross the axis or the
+circle. `contract` and `remainder` prove how the position error
+bounds the depth error. `floor` bounds a centred interval in
+either direction.
+
+When leaving the query's own contact, even a shallow descent
+above zero can signal another basin. Use a speed bound V. Up to
+ρ/(2V) the radius is at least ρ/2, so the second derivative of
+depth is bounded below by −M with M = A + 2V²/ρ. On ascent one
+can advance to the vertex of this more conservative parabola,
+clipped to that neighbourhood. A tolerance step carries the
+search across stationary points. `march` and `climb` prove the
+clearance test for these steps. A negative outgoing derivative
+can detect a crest even if the last sample is the highest.
+
+For a chart cell of reach D, transport its displacement at the
+central time. Over half-width w it can turn by at most Ωw. The
+lateral displacement is bounded by D+w√(a²+b²), and the cell's
+linear loss by λ from the chart derivatives. `cell` gives the floor
+
+    d − λ − w|pa+hk| − ΩwD − Aw²/2 − K(D+w√(a²+b²))²/2.
+
+At a fixed covering pose, `ceiling` uses the distance to the
+centre query's nearest point on the circle to bound the cell
+from above. Both tests use the spatial estimates from `Depth`.
+
+These results apply to the intervals supplied to the search.
+They assume the rigid motion, Taylor remainder and chart estimates.
+They do not certify floating-point arithmetic, the discovery of
+every basin or trim component, or the fitted STEP geometry.
+
+```sh
+lean -DwarningAsError=true GlobalTrim.lean
+cargo test -p cad-kernel --test kernel swept_tube
+cargo test -p cad-kernel --test kernel swept_tumbles
+```

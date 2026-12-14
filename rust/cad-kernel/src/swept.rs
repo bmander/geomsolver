@@ -38,6 +38,7 @@ pub mod instant;
 pub mod patches;
 pub mod rings;
 pub mod depth;
+mod torus;
 pub mod tube;
 mod touched;
 pub mod dump;

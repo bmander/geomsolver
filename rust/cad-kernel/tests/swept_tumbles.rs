@@ -32,7 +32,7 @@ fn forward_moved(y: f64) -> Tumble { Tumble {centre:[3.,y,2.],..Tumble::crossed(
 /// 0.021 it built before, 14 faces.
 #[test]
 fn moved_a_hair_is_built() {
-    built(forward_moved(0.015),16.5496090184,16.549609);
+    built(forward_moved(0.015),14,16.5496089991,16.549609);
 }
 
 /// **The forward member moved 0.02: a curve fits only to 1.6e-4**, against 4.4e-7 (0.03: 4.2e-5).
@@ -72,7 +72,17 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    built(Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)},16.8400037258,16.840004);
+    use cad_kernel::swept::{rings::Ring,tube::Tube};
+    let t = Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)};
+    // The new interval floors change the seeds and adaptive fit. Check
+    // the boundary against the full motion as well as the volume pin.
+    let b = built(t,15,16.8400031971,16.840004);
+    let (tool,path,roll,_) = t.sweep();
+    let ring = Ring::read(&tool).unwrap();
+    let tube = Tube::new(&ring,&path,roll).unwrap();
+    let depths = crate::swept_tube::mesh_depths(&b,&tube,roll);
+    assert!(!depths.is_empty());
+    for d in depths { assert!(d.abs() < 3e-7,"mesh vertex at depth {d:e}") }
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
@@ -129,15 +139,20 @@ fn a_switchs_rim_crossing_is_not_settled() {
 /// The tumble swept, built, every face held to the sweep's boundary (`tube::faces::held`, which the
 /// tube road reads before it returns), its volume `want` to 1e-9 — and cadrs's (MIT/Apache, its sweep
 /// of a solid by the same two turns) `cadrs` to 1e-6.
-fn built(t: Tumble,want: f64,cadrs: f64) {
+// The 1e-9 pins record the current spline fit. Adaptive knots change
+// the integrated volume slightly even for identical contact sheets.
+// Keep the independent reference and boundary checks alongside them.
+fn built(t: Tumble,faces: usize,want: f64,cadrs: f64) -> cad_kernel::topo::Brep {
     let clock = std::time::Instant::now();
     let b = t.ring().unwrap_or_else(|e| panic!("{t:?} refused: {e:?}"));
     let (_,_,_,tol) = t.sweep();
     b.check(tol).unwrap();
     let v = cad_kernel::props::volume(&b);
     eprintln!("{t:?} built in {:?}: {} faces, volume {v:.10}",clock.elapsed(),b.faces().len());
+    assert_eq!(b.faces().len(),faces);
     assert!((v-want).abs() <= 1e-9,"the volume {v}, pinned {want}");
     assert!((v-cadrs).abs() <= 1e-6,"the volume {v}, cadrs's {cadrs}");
+    b
 }
 
 /// **A reverse tumble of tube 0.147 turned 0.377 a radian, leaning 58.9°, built by the tube road**:
@@ -147,7 +162,7 @@ fn built(t: Tumble,want: f64,cadrs: f64) {
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~25 s")]
 fn the_ring_roads_open_boundary_is_built_by_the_tube_road() {
     built(Tumble {centre:[3.23,-0.13,2.26],hub:2.03,tube:0.147,ratio:0.377,lean:58.9,heading:31.8,height:0.82,
-        observer:-0.8,roll:[-100.,111.]},8.5463430810,8.546343);
+        observer:-0.8,roll:[-100.,111.]},9,8.5463430353,8.546343);
 }
 
 /// **A reverse tumble seen from its own axis (`height` 0), turned 0.37 a radian about a hub at 1.87,
@@ -160,7 +175,7 @@ fn the_ring_roads_open_boundary_is_built_by_the_tube_road() {
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~30 s")]
 fn the_ring_roads_short_contact_sheet_is_built_by_the_tube_road() {
     built(Tumble {centre:[3.4,0.,2.2],hub:1.87,ratio:0.37,lean:37.,heading:37.,height:0.,..Tumble::crossed(-1.)},
-        18.0818507296,18.081851);
+        9,18.0818505986,18.081851);
 }
 
 /// **A forward tumble of tube 0.14 on a torus at (3, 0.4, 2), turned 0.58 a radian about a hub at
@@ -181,7 +196,7 @@ fn a_piece_of_a_torus_is_the_boundary_facing_behind() {
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~25 s")]
 fn the_ring_roads_pieces_ending_nowhere_are_built_by_the_tube_road() {
     built(Tumble {centre:[2.8,0.,2.28],hub:2.232,tube:0.27,ratio:0.38,lean:24.,heading:10.,height:0.95,observer:0.7,
-        roll:[-100.,155.3],..Tumble::crossed(1.)},21.4295434731,21.429543);
+        roll:[-100.,155.3],..Tumble::crossed(1.)},10,21.4295434119,21.429543);
 }
 
 /// brep-bench's `swept/tumbling-torus-near-orthogonal` (`tube` 0.08) and its thick twin (0.16): a
@@ -286,15 +301,15 @@ fn the_depths_bound_holds_its_cells_beside_a_near_miss() {
 /// a unit long is fitted where it misses (`faces::fitted_graded`), and the end poses' meeting, an
 /// arc 2.9e-5 long between a switch and the contact circle, is ended at the vertex each end's role
 /// names (`faces::met`). 12 faces, every face held to the sweep's boundary; its volume cadrs's
-/// (13.512480187) to 1.2e-8.
+/// (13.512480187) to 2.1e-8.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~40 s")]
 fn the_near_orthogonal_tumble_is_built_by_the_tube_road() {
-    built(near_orthogonal(0.08),NEAR_ORTHOGONAL,13.512480187);
+    built(near_orthogonal(0.08),12,NEAR_ORTHOGONAL,13.512480187);
 }
 
 /// The near-orthogonal tumble's volume as the tube road builds it.
-const NEAR_ORTHOGONAL: f64 = 13.5124801990;
+const NEAR_ORTHOGONAL: f64 = 13.5124802079;
 
 /// **The thick near-orthogonal tumble is built by the tube road** (brep-bench's
 /// `swept/tumbling-torus-near-orthogonal-thick`, the tube 0.16): the ring road refuses it ("a
@@ -302,11 +317,11 @@ const NEAR_ORTHOGONAL: f64 = 13.5124801990;
 /// stand clear of every trim's chords (`faces::windows`), not its points alone — its trim beside
 /// the roll's end ran 0.07 of a radian in one chord, the cuts stood inside it, and the faces did
 /// not close. 12 faces, every face held to the sweep's boundary; its volume cadrs's (27.0249145939)
-/// to 4.2e-7, 1.5e-8 of itself.
+/// to 5.4e-7, 2.0e-8 of itself.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the ring road refuses first, ~45 s")]
 fn the_thick_near_orthogonal_tumble_is_built_by_the_tube_road() {
-    built(near_orthogonal(0.16),27.0249150120,27.0249145939);
+    built(near_orthogonal(0.16),12,27.0249151256,27.0249145939);
 }
 
 /// **A tube road's build that keeps a sheet inside the solid is caught, and built again right**
@@ -333,7 +348,7 @@ fn a_tube_road_build_keeping_a_sheet_inside_is_caught_and_built_again() {
     let b = faces::solid(&tube,tol).unwrap();
     faces::held(&tube,&b,tol).unwrap();
     let v = cad_kernel::props::volume(&b);
-    assert!((v-18.0818507296).abs() <= 1e-9,"the volume {v}, pinned 18.0818507296");
+    assert!((v-18.0818505986).abs() <= 1e-9,"the volume {v}, pinned 18.0818505986");
     assert!((v-18.081851).abs() <= 1e-6,"the volume {v}, cadrs's 18.081851");
 }
 

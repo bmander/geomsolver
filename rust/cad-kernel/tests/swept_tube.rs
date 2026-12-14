@@ -374,12 +374,10 @@ fn the_thin_builds_by_the_tube_road() {
 /// join within the tolerance of the end pose. Its trims on the sheet `−` run over 2.5 of a turn's
 /// angle and their partners on the end pose over the rest, so each chart has its own windows. 8
 /// faces, `check`, its volume the one made apart (`swept_rings`'s bench spelling, 25.2750727653)
-/// within 1e-7 of itself (25.2750727786 read, 5e-10 apart), held to its mesh and to membership by
-/// the depth. The old road at this spelling of the motion reads 25.2750392926, 1.3e-6 below: its
-/// solid's faces carry surface covered by other instants (nine points of its mesh at 0.003 covered
-/// 1e-5 to 3.4e-3 deep, on three faces), the tube road's none — gated here (`covered`). The three
-/// volumes: the tube road's 25.2750727786, the one made apart 25.2750727653, the old road's
-/// 25.2750392467 (25.2750392926 as main reads it).
+/// within 1e-7 of itself, held to its mesh and to membership by
+/// the depth. The old road used to return 25.2750392926 with part of
+/// its boundary buried. The membership check now rejects this build
+/// with a witness inside the sweep. Check that witness independently.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the tumbling torus built by both roads, ~120 s")]
 fn the_tumbling_torus_builds_by_the_tube_road() {
@@ -401,19 +399,26 @@ fn the_tumbling_torus_builds_by_the_tube_road() {
     // Exercise the contact sheets directly. Automatic selection can
     // otherwise choose the same tube we just measured.
     let entered = cad_kernel::swept::closed::ring_entered(&tool,&path,roll,tol).unwrap();
-    let old = cad_kernel::swept::closed::ring_from(&tool,&path,roll,0.5/250.,tol,entered).unwrap();
-    let w = cad_kernel::props::volume(&old);
-    let (n,worst) = covered(&old,&tube,roll,tol);
-    eprintln!("the old road: volume {w:.10}, {n} points of its mesh covered deeper than the tolerance, the deepest {worst:e}");
-    assert!((w/25.2750727653-1.).abs() > 1e-6,"the old road's volume {w}, within 1e-6 of the one made apart");
-    assert!(n > 0 && worst < -100.*tol,"the old road's boundary: {n} points covered, the deepest {worst:e}");
+    let old = cad_kernel::swept::closed::ring_from(&tool,&path,roll,0.5/250.,tol,entered);
+    let Err(cad_kernel::swept::closed::Unbuilt::Wrong {at,held:false}) = old else {
+        panic!("expected the old contact sheets to miss an interior point")
+    };
+    let [a,b] = roll;
+    let depth = (0..=4096).filter_map(|i| tube.depth_at(at,a+(b-a)*i as f64/4096.))
+        .map(|v| v.0).fold(f64::INFINITY,f64::min);
+    assert!(depth < -100.*tol,"the rejected point {at:?} has depth {depth}");
 }
 
 /// **How many points of a solid's boundary lie under other instants**, and the deepest: its mesh at
 /// 0.003 read by the depth (the least over the roll of the distance to the posed core circle less
 /// the tube, sampled at 512 instants and settled by golden section about each sampled basin), a
 /// point counted where it stands deeper than the tolerance.
-fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],tol: f64) -> (usize,f64) {
+fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,roll: [f64;2],tol: f64) -> (usize,f64) {
+    mesh_depths(solid,tube,roll).into_iter().filter(|&d| d < -tol).fold((0,0f64),|(n,w),d| (n+1,w.min(d)))
+}
+
+/// Full poses and a separate basin search, independent of the trim bounds.
+pub(crate) fn mesh_depths(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2]) -> Vec<f64> {
     let m = cad_kernel::mesh::mesh(solid,0.003,0.2).unwrap();
     let depth = |x: [f64;3]| -> f64 {
         let d = |t: f64| tube.depth_at(x,t).map_or(f64::INFINITY,|r| r.0);
@@ -430,7 +435,7 @@ fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],tol: f64) -
         }
         best
     };
-    m.pts.iter().map(|&x| depth(x)).filter(|&d| d < -tol).fold((0,0f64),|(n,w),d| (n+1,w.min(d)))
+    m.pts.iter().map(|&x| depth(x)).collect()
 }
 
 /// **The 80° torus built by the tube road** (#880 T1f): the sheet `−`'s cuspidal edges run the whole
@@ -743,7 +748,7 @@ fn audited(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],delta: f64,
 
 /// **The crossed forward member built by the tube road** (#880 T1f): its pinch charted by the
 /// collar at `(t*, θ*)` (1.3264, 5.9712), sheet `−`'s two double curves with itself ending at
-/// swallowtail points. 14 faces, volume 16.6109998153 against cadrs's 16.6109997999 — once its
+/// swallowtail points. 14 faces, volume 16.6109997932 against cadrs's 16.6109997999 — once its
 /// flux was read cut at each pcurve's crossings of its graded net's knot lines (`props`; read
 /// whole, 16.6116290673, the face holding the pinch's hole 6.6e-4 off). About 15 s a build.
 #[test]
@@ -751,12 +756,12 @@ fn audited(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],delta: f64,
 fn the_crossed_forward_member_builds_by_the_tube_road() {
     let (faces,v) = crossed_held(1.,16.610999799920087);
     assert_eq!(faces,14);
-    assert!((v-16.6109998153).abs() <= 1e-9,"the volume {v}, pinned 16.6109998153");
+    assert!((v-16.6109997932).abs() <= 1e-9,"the volume {v}, pinned 16.6109997932");
 }
 
 /// **The crossed reverse member built by the tube road** (#880 T1f): its pinch charted by the
 /// collar, the closed cuspidal edge beside its fold loop traced (the lobe below the near-pinch), the
-/// double curves ending at its swallowtail points joined there. 15 faces, volume 13.7898471844
+/// double curves ending at its swallowtail points joined there. 15 faces, volume 13.7898471516
 /// against cadrs's 13.7898472784 — once a knot a pcurve's step lands on exactly was crossed there
 /// (`props::crossings`; before, 13.7898471917, its sheet face 1's flux −4.602553423 where the face
 /// read with its net's parameters transposed is −4.602553430438, as it now reads). About a minute a build, most of it the two graded nets over the
@@ -769,7 +774,7 @@ fn the_crossed_forward_member_builds_by_the_tube_road() {
 fn the_crossed_reverse_member_builds_by_the_tube_road() {
     let (faces,v) = crossed_held(-1.,13.789847278416222);
     assert_eq!(faces,15);
-    assert!((v-13.7898471844).abs() <= 1e-9,"the volume {v}, pinned 13.7898471844");
+    assert!((v-13.7898471516).abs() <= 1e-9,"the volume {v}, pinned 13.7898471516");
 }
 
 /// **The crossed members combine** (#1013): brep-bench's union, difference and intersection of the
@@ -799,7 +804,7 @@ fn the_crossed_members_combine() {
     };
     let ((a,tol),(b,_)) = (member(1.),member(-1.));
     let (va,vb) = (volume(&a),volume(&b));
-    assert!((va-16.6109998153).abs() <= 1e-9 && (vb-13.7898471844).abs() <= 1e-9,"the members' volumes {va}, {vb}");
+    assert!((va-16.6109997932).abs() <= 1e-9 && (vb-13.7898471516).abs() <= 1e-9,"the members' volumes {va}, {vb}");
     let mut v = [0.;3];
     for (k,op) in [Op::Union,Op::Cut,Op::Common].into_iter().enumerate() {
         let clock = std::time::Instant::now();
@@ -1032,4 +1037,117 @@ fn a_bands_stretch_is_a_smooth_map_of_the_plane_onto_itself() {
         let x = across(b.stretch(place(x1,0.1)));
         assert!((x-w*(x1/l).sinh()).abs() <= 1e-12*reach,"at x′ {x1}: {x}, w sinh(x′/λ) {}",w*(x1/l).sinh());
     }
+}
+
+/// Check between fitting sites against the differential offset S ± r N,
+/// independently of the body-frame contact evaluator. Include a thin
+/// section, an oblique observer and a trial with a tilted source axis.
+#[test]
+fn regular_torus_nets_follow_both_normal_branches() {
+    use cad_kernel::swept::tube::faces::sheet_net;
+    use cad_kernel::trajectory::Trajectory;
+    use cad_kernel::util::space::distance;
+    let mut tilted = tumbling(50.);
+    let Trajectory::Relative {source,..} = &mut tilted.1 else { unreachable!() };
+    let Trajectory::Twist(turn) = source.as_mut() else { unreachable!() };
+    turn.axis = [0.,0.6,0.8];
+    for (tool,path,roll,tol) in [crate::common::bench::tumbling_torus(),crate::common::bench::thin(),tilted] {
+        let ring = Ring::read(&tool).unwrap();
+        let tube = Tube::new(&ring,&path,roll).unwrap();
+        for side in [1.,-1.] {
+            let net = sheet_net(&tube,side,(0.,TAU),0.1*tol,&[]).unwrap();
+            for i in 0..73 { for j in 0..41 {
+                let u = (i as f64+0.31)/73.;
+                let v = (j as f64+0.73)/41.;
+                let t = roll[0]+v*(roll[1]-roll[0]);
+                let x = net.point(u,v);
+                let p = tube.point(side,TAU*u,t).unwrap();
+                assert!(distance(x,p.x) < tol,"{side} at {u} {v}: {x:?} vs {:?}",p.x);
+                assert!(tube.depth_at(x,t).unwrap().0.abs() < tol);
+            } }
+        }
+    }
+}
+
+/// A placed identity gives the same motion through the general pose
+/// evaluator. Compare local depth minima, including clipped brackets,
+/// at several roll lengths and with the observer running either way.
+#[test]
+fn torus_orbit_minima_agree_with_the_pose_search() {
+    use cad_kernel::swept::depth::Cover;
+    use cad_kernel::swept::tube::Depth;
+    use cad_kernel::trajectory::{Trajectory,Pose};
+    use cad_kernel::zero_set::Field;
+    let identity = Pose {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],p:[0.;3]};
+    for (tool,path,roll,tol) in [tumbling(90.),tumbling(180.),crate::common::bench::crossed(-1.),
+            crate::common::bench::tumbling_torus()] {
+        let ring = Ring::read(&tool).unwrap();
+        let mut placed = path.clone();
+        let Trajectory::Relative {source,..} = &mut placed else { unreachable!() };
+        **source = Trajectory::Placed {twist:source.screw().unwrap(),at:identity};
+        let fast = Tube::new(&ring,&path,roll).unwrap();
+        let slow = Tube::new(&ring,&placed,roll).unwrap();
+        let [a,b] = roll;
+        let mut interior = 0;
+        for side in [-1.,1.] {
+            let chart = Chart::Sheet(side);
+            let field = Depth {tube:&fast,chart,within:tol,holes:&[]};
+            let reference = Depth {tube:&slow,chart,within:tol,holes:&[]};
+            for i in 0..19 { for j in 0..9 {
+                let uv = [TAU*(i as f64+0.25)/19.,a+(b-a)*(j as f64+0.3)/9.];
+                let Some((_,Reading::Far(c))) = field.reading(uv) else { continue };
+                let from = Cover {at:(c.at+0.001*(b-a)).min(b),..c};
+                let x = field.along(uv,&from);
+                let y = reference.along(uv,&from);
+                assert_eq!(x.is_some(),y.is_some());
+                if let (Some(x),Some(y)) = (x,y) {
+                    assert!((x.f-y.f).abs() < 1e-4*tol,"{uv:?} {} vs {}",x.f,y.f);
+                    if x.at.at > a && x.at.at < b { interior += 1 }
+                }
+            } }
+        }
+        assert!(interior > 0);
+    }
+}
+
+/// A sample below the surface is an independent witness of coverage.
+/// Check the entire roll, including its stops. Use the full poses as
+/// the oracle even for the two-turn reduction, and also exercise a
+/// moving circle normal (no harmonic reduction).
+#[test]
+fn torus_global_trim_keeps_remote_contacts() {
+    use cad_kernel::trajectory::Trajectory;
+    use crate::common::bench::{crossed,tumbling_torus};
+    let mut tilted = tumbling(73.);
+    let Trajectory::Relative {source,..} = &mut tilted.1 else { unreachable!() };
+    let Trajectory::Twist(turn) = source.as_mut() else { unreachable!() };
+    turn.axis = [0.,0.6,0.8];
+    let (mut held,mut free) = (0,0);
+    for (tool,path,roll,tol) in [tumbling_torus(),crossed(-1.),tumbling(180.),tilted] {
+        let ring = Ring::read(&tool).unwrap();
+        let tube = Tube::new(&ring,&path,roll).unwrap();
+        let [a,b] = roll;
+        for side in [-1.,1.] {
+            for i in 0..17 { for j in 0..7 {
+                let (th,t) = (TAU*(i as f64+0.37)/17.,a+(b-a)*j as f64/6.);
+                if tube.jacobian(side,th,t).is_none_or(|v| v <= 0.) { continue }
+                let x = tube.point(side,th,t).unwrap().x;
+                let best = match tube.cover(x,t,tol).unwrap() {
+                    Reading::Far(c) => {
+                        assert!((tube.depth_at(x,c.at).unwrap().0-c.depth).abs() < 1e-12);
+                        c.depth.min(0.)
+                    }
+                    Reading::Alone => 0.,
+                    Reading::Near => panic!("regular contact read as held at {th} {t}"),
+                };
+                let sample = (0..=1024).map(|k| {
+                    tube.depth_at(x,a+(b-a)*k as f64/1024.).unwrap().0
+                }).fold(0.,f64::min);
+                assert!(best <= sample+tol,"{side} at {th} {t}: {best} misses {sample}");
+                if sample < -tol { held += 1 }
+                if best == 0. { free += 1 }
+            } }
+        }
+    }
+    assert!(held > 50 && free > 50,"{held} covered and {free} clear");
 }
