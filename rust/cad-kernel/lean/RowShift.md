@@ -36,7 +36,7 @@ is unchanged. On the aligned members the certified-continuation union,
 cut and intersection produced 81, 71 and 56 faces respectively. Their
 meshes had no open sides or repeated triangles.
 
-In four paired local runs the median time to fit both large windows
+In four paired local runs before automatic selection the median time to fit both large windows
 fell from 743 ms to 288 ms. The median reverse member build, including
 band search and the boundary check, fell from 5.897 s to 4.721 s.
 The separate interval audit is excluded. The build still spends most
@@ -50,7 +50,9 @@ A tensor spline in azimuth θ and roll t pays for every new knot across
 the whole sheet. A line of high curvature that moves across many columns
 can force small intervals along both axes.
 
-Call `tube.align_rows()?` on a pinched tube before `faces::solid`.
+For relative rotations the tube builder in `sweeps::ring` now tries
+`tube.align_rows()?` automatically before `faces::solid`. For comparison
+`Context::new().aligning_sweep_rows(false)` uses the original grid.
 The existing near-miss search gives a centre (θ₀,t₀) and the direction
 (a,b) across the valley. On a supported window set
 
@@ -77,7 +79,14 @@ inverse, computed by bisection at fixed roll. We use that inverse for
 pcurves and the forward map for the surface fit. The map changes neither
 the analytical contact nor the trim graph. Refine into the collar down to
 3ρ₀/4 so that the interpolation stencil extends past the rim. The smooth
-fill starts at ρ₀/2. The default construction remains unchanged.
+fill starts at ρ₀/2.
+
+For each aligned window the builder compares the fit to the analytical
+offset at knot rectangle centres outside the hole, the band centres and
+samples of the collar rim. It also checks the B-rep and boundary depth.
+If the trial fails, the builder retries with the original coordinates
+within the remaining budget. The runtime position check is sampled.
+The continuous interval audit below runs separately.
 
 ## A bound against the analytical surface
 
@@ -133,7 +142,8 @@ From `rust/cad-kernel` with Lean 4.24.0 and a release Rust build, run
 ```sh
 lean -DwarningAsError=true lean/RowShift.lean
 cargo test --release --example crossed_row_shift
-cargo test --release --test kernel aligned_ -- --include-ignored --nocapture
+cargo test --release --test kernel -- --include-ignored --nocapture \
+  crossed_members_combine the_crossed_reverse_member_builds original_reverse_grid
 cargo run --release --example crossed_row_shift -- --full
 cargo run --release --example crossed_row_shift -- --baseline
 cargo run --release --example crossed_row_shift -- --solid
@@ -142,6 +152,6 @@ cargo run --release --example crossed_row_shift -- --solid
 The default example compares direct fits and independent samples
 per knot rectangle. `--quick` skips the dense comparison, `--certify`
 checks only the near-miss boxes and `--full` checks the full windows
-as well. The last two commands time reverse solid construction from a
-pinched tube through the boundary check, including band discovery
-for the aligned run. The interval audit runs separately.
+as well. The last two commands time the public `sweeps::ring` call on
+the reverse member with the original grid and automatic selection
+respectively. The interval audit runs separately.

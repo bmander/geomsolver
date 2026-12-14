@@ -3280,7 +3280,10 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
     let shallow = |p: V| Shallow::of(a,b,p);
     use crate::meeting::continuation::{advance,Landing};
     use crate::util::context::{self,Count};
-    let certify = context::certifying() && (a.sheet() || b.sheet());
+    let certify = match context::continuation_override() {
+        Some(enable) => enable && (a.sheet() || b.sheet()),
+        None => crate::meeting::continuation::automatic(a,b),
+    };
     let probe = Traced::new(a.clone(),b.clone(),vec![],false);
     let diag = norm(sub(hi,lo)).max(tol.length());
     let h0 = (a.feature_within(lo,hi).min(b.feature_within(lo,hi))/12.).min(diag/24.).max(diag*LEAST_STEP);

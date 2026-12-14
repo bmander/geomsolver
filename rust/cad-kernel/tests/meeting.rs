@@ -637,3 +637,32 @@ fn long_certified_steps_shorten_at_both_chart_edges() {
         }
     }
 }
+
+#[test]
+fn continuation_is_automatic_on_large_polynomial_sheets() {
+    // The geometry is identical on both sides of the scheduling threshold.
+    // The repeated knot grid changes only the cost of inverse searches.
+    let trace = |n: usize,rational: bool,ctx: cad_kernel::Context| {
+        let nodes: Vec<_> = (0..n).map(|i| -1.+2.*i as f64/(n-1) as f64).collect();
+        let knots: Vec<_> = std::iter::once(-1.).chain(nodes.iter().copied()).chain([1.]).collect();
+        let poles = nodes.iter().map(|&s| nodes.iter().map(|&u| [s,0.,u]).collect()).collect();
+        let weights = rational.then(|| vec![vec![1.;n];n]);
+        let net = cad_kernel::nurbs::Net::of(1,1,knots.clone(),knots,poles,weights);
+        net.check().unwrap();
+        let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+        let b = Surface::Plane(Frame::WORLD);
+        let curves = ctx.run(|| cad_kernel::ssi::trace(&a,&b,&[[0.;3]],[-1.1;3],[1.1;3],1e-8)).unwrap();
+        assert_eq!(curves.len(),1);
+        for x in [-1.,0.,1.] {
+            let p = [x,0.,0.];
+            assert!(distance(p,curves[0].point(curves[0].inverse(p))) < 1e-7);
+        }
+        ctx.counts().continuation()
+    };
+    use cad_kernel::Context;
+    assert_eq!(trace(64,false,Context::new()),[0;3]);
+    assert_eq!(trace(65,true,Context::new()),[0;3]);
+    assert_eq!(trace(65,false,Context::new().certifying_intersections(false)),[0;3]);
+    assert!(trace(65,false,Context::default())[2] > 0);
+    assert!(trace(65,false,Context::from_vars(|_| None))[2] > 0);
+}

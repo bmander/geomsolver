@@ -420,9 +420,9 @@ including the permitted step, correction error and transfer to the
 next box. [DerivativeBounds.lean](DerivativeBounds.lean) covers the spline,
 rotation and regular tube bounds. Check it with
 `lean -DwarningAsError=true DerivativeBounds.lean`.
-The Rust tracer can try local certificates with
-`Context::new().certifying_intersections(true)`. See the derivation
-for the proof assumptions, fallback and paired benchmark.
+The Rust tracer tries local certificates automatically on supported
+intersections with large polynomial spline sheets. See the derivation
+for the selection rule, proof assumptions, fallback and paired benchmark.
 
 ### Grid segments for spline intersections
 

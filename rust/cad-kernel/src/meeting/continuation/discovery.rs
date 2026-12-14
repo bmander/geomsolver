@@ -16,7 +16,7 @@ type Cell = [[f64; 2]; 4];
 const DIRECT_POLES: usize = 4096;
 const MAX_CELLS: usize = 2048;
 
-fn large(n: &Net) -> bool {
+pub(super) fn large(n: &Net) -> bool {
     n.poles.len().saturating_mul(n.poles[0].len()) > DIRECT_POLES
 }
 

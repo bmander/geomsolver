@@ -566,8 +566,8 @@ impl Tube<'_> {
 
     /// Fit near misses in constant-roll rows, leaving the chart, trims
     /// and their connectivity in the original parameters. Only stretches
-    /// wholly within a window are used by faces::solid. This is opt-in
-    /// because a new parameterization changes the interpolation error.
+    /// wholly within a window are used by faces::solid. The ring
+    /// builder tries this automatically under two relative turns.
     pub fn align_rows(&mut self) -> Result<(),Unbuilt> {
         let [a,b] = self.roll;
         self.stretches = self.bands()?.into_iter().filter_map(|band| {

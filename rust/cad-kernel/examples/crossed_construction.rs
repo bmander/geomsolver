@@ -3,7 +3,7 @@
 #[path = "support/bench.rs"]
 mod bench;
 
-use cad_kernel::{geom::Surface, props::volume, swept::closed::ring, topo::Brep};
+use cad_kernel::{geom::Surface, props::volume, sweeps::ring, topo::Brep, Context};
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
@@ -48,14 +48,31 @@ fn fingerprint(s: &Brep) -> u64 {
 fn main() {
     let (tube, roll) = (0.22, [-100f64.to_radians(), 100f64.to_radians()]);
     let tol = tube / 50_000.;
+    let baseline = std::env::args().any(|arg| arg == "--baseline");
+    let ctx = Context::new();
+    let ctx = if baseline {
+        ctx.aligning_sweep_rows(false)
+    } else {
+        ctx
+    };
     println!("member,seconds,faces,edges,vertices,volume,fingerprint");
     for (name, observer, want) in [
         ("forward", 1., 16.6109997932),
-        ("reverse", -1., 13.7898471315),
+        (
+            "reverse",
+            -1.,
+            if baseline {
+                13.7898471315
+            } else {
+                13.7898473096
+            },
+        ),
     ] {
         let (tool, path) = bench::tumbling([3., 0., 2.], 2., tube, 0.7, 45., 20., 0.7071, observer);
         let start = Instant::now();
-        let s = ring(&tool, &path, roll, tube / 250., tol).unwrap();
+        let s = ctx
+            .run(|| ring(&tool, &path, roll, tube / 250., tol))
+            .unwrap();
         let elapsed = start.elapsed().as_secs_f64();
         s.check(tol).unwrap();
         let v = volume(&s);

@@ -532,6 +532,25 @@ pub fn combined_written(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op
 /// reads them).
 fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),super::KernelError> {
     crate::util::context::count(crate::util::context::Count::Combined,1);
+    with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol))
+}
+
+// A locally certified step says nothing about a complete arrangement.
+// Retry a failed automatic Boolean from its immutable inputs, including
+// the final topology check. Explicit modes remain reproducible. Never
+// reset the caller's working budget or retry a stopped operation.
+fn with_projection_retry<T>(a: &Brep,b: &Brep,build: impl Fn() -> Result<T,KernelError>) -> Result<T,KernelError> {
+    let first = build();
+    if first.as_ref().is_err_and(|e| e.kind != crate::Kind::Stopped)
+        && crate::util::context::continuation_override().is_none()
+        && a.faces().iter().chain(b.faces()).any(|f| crate::meeting::continuation::dense_sheet(&f.surface)) {
+        crate::util::meter::go_on()?;
+        return crate::util::context::current().certifying_intersections(false).run(build)
+    }
+    first
+}
+
+fn checked_combination(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),KernelError> {
     let (mut out,mut known) = boolean_known(solid,known,operand,op,tol)?;
     // material touching itself along a line (two rounds of separate statements meeting where the
     // body they each read leaves them so, #218): each such edge held twice, a solid's boundary
@@ -547,7 +566,9 @@ fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol
 }
 
 /// `a` combined with `b` by `op`, to `tol` (a length).
-pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,KernelError> { Ok(boolean_known(a,None,b,op,Tol::new(tol))?.0) }
+pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,KernelError> {
+    with_projection_retry(a,b,|| Ok(boolean_known(a,None,b,op,Tol::new(tol))?.0))
+}
 
 /// `boolean`, `a`'s faces known as `known` says, and what the result's are (`Known`): the boxes
 /// of those carried whole, and which of them were checked (`a`'s that were).

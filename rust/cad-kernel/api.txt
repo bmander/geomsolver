@@ -290,6 +290,7 @@ fn cad_kernel::Brep::vertex(&self, id: VertexId) -> &Vertex
 fn cad_kernel::Brep::vertex_ids(&self) -> impl ExactSizeIterator<Item = VertexId>
 fn cad_kernel::Brep::vertices(&self) -> &[Vertex]
 fn cad_kernel::Carry::at(&self, p: V, v: f64) -> V
+fn cad_kernel::Context::aligning_sweep_rows(self, enable: bool) -> Context
 fn cad_kernel::Context::certifies_intersections(&self) -> bool
 fn cad_kernel::Context::certifying_intersections(self, enable: bool) -> Context
 fn cad_kernel::Context::counts(&self) -> &Counts

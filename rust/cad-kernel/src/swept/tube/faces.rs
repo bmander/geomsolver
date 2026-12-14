@@ -2009,6 +2009,42 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
         fit_graded(&row,&|_,_| true,DEGREE,32,16,bar)
     };
     let (net,err) = fit.ok_or_else(|| failed(format!("the sheet {side} not fitted over a window")))?;
+    // Midpoints along each interpolation axis can miss a two-dimensional
+    // excursion. Check an independent tensor grid on the actual knot
+    // spans and the collar rim against the analytical offset before
+    // accepting an aligned window. This is a sampled production check.
+    if stretches.iter().any(|s| s.row_shift().is_some_and(|(c,_,_)| within(c[0]))) {
+        let tol = bar/FIT;
+        let mids = |knots: &[f64]| knots.windows(2).filter(|k| k[0] < k[1])
+            .map(|k| 0.5*(k[0]+k[1])).collect::<Vec<_>>();
+        let (us,vs) = (mids(&net.uknots),mids(&net.vknots));
+        let ub = us.iter().map(|&u| net.basis(0,u)).collect::<Option<Vec<_>>>()
+            .ok_or_else(|| failed("invalid aligned sheet basis".into()))?;
+        let inside = crate::util::par::indices(vs.len(),|j| {
+            let v = vs[j];
+            let Some(bv) = net.basis(1,v) else { return false };
+            let t = a+(b-a)*v;
+            let row = tube.net_row(side,t);
+            us.iter().zip(&ub).all(|(&u,bu)| {
+                let q = place([w0+(w1-w0)*u,t]);
+                if tube.pinch.as_ref().is_some_and(|p| p.side(q) < 0.) { return true }
+                let x = if q[1] == t { row(q[0]) } else { tube.point(side,q[0],q[1]).map(|p| p.x) };
+                x.is_some_and(|x| distance(net.point_by(bu,&bv),x) <= tol)
+            })
+        });
+        let on_sheet = |[theta,t]: P| {
+            let th = w0+(theta-w0).rem_euclid(TAU);
+            if th > w1 { return true }
+            let [s,r] = stretches.iter().rev().fold([th,t],|p,b| b.unstretch(p));
+            let x = net.point((s-w0)/(w1-w0),(r-a)/(b-a));
+            tube.point(side,th,t).is_some_and(|p| distance(x,p.x) <= tol)
+        };
+        if !inside.iter().all(|&ok| ok) || !stretches.iter().all(|s| on_sheet(s.at))
+            || tube.pinch.as_ref().is_some_and(|p| !(0..super::HOLE_RIM).all(|i|
+                p.rim(side,TAU*i as f64/super::HOLE_RIM as f64).is_some_and(on_sheet))) {
+            return Err(failed(format!("the aligned sheet {side} exceeded its position tolerance")))
+        }
+    }
     if debug() { eprintln!("tube: the sheet {side} over ({w0}, {w1}): {}×{} poles, fitted to {err:e}",net.poles.len(),net.poles[0].len()) }
     Ok(net)
 }

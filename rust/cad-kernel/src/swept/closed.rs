@@ -1814,6 +1814,29 @@ fn ring_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blan
 /// folded sheet 0.15 inside the solid so, every check of its own passed.
 fn tube_road(ring: &super::rings::Ring,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
     let mut tube = super::tube::Tube::pinched(ring,path,[a,b],tol,0.25*ring.thickness)?;
+    // Change only the fitted coordinates. The original chart, including
+    // its completed-depth retry, remains the fallback for a failed band
+    // search, fit, sewing, topology check or boundary check.
+    if crate::util::context::align_sweep_rows() && super::fitted::automatic::turns(path) {
+        let mut aligned = || -> Result<Option<Brep>,Unbuilt> {
+            tube.align_rows()?;
+            if tube.stretches.is_empty() { return Ok(None) }
+            let built = super::tube::faces::solid(&tube,tol)?;
+            built.check(tol)?;
+            super::tube::faces::held(&tube,&built,tol)?;
+            Ok(Some(built))
+        };
+        match aligned() {
+            Ok(Some(built)) => return Ok(built),
+            Err(e @ Unbuilt::Budget {..}) => return Err(e),
+            Err(e) => {
+                crate::util::meter::go_on()?;
+                if crate::debug() { eprintln!("swept: aligned tube declined ({e:?}), retrying original rows") }
+                tube.stretches.clear();
+            }
+            Ok(None) => {}
+        }
+    }
     for completed in [false,true] {
         tube.completed = completed;
         let built = super::tube::faces::solid(&tube,tol)?;

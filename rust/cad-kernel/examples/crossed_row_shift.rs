@@ -7,10 +7,7 @@ mod sheet_bound;
 use cad_kernel::{
     swept::{
         rings::Ring,
-        tube::{
-            faces::{held, sheet_net, solid},
-            Tube,
-        },
+        tube::{faces::sheet_net, Tube},
     },
     util::space::distance,
 };
@@ -18,20 +15,19 @@ use std::{f64::consts::TAU, time::Instant};
 fn main() {
     let (tool, path) = bench::tumbling([3., 0., 2.], 2., 0.22, 0.7, 45., 20., 0.7071, -1.);
     let tol = 0.22 / 50000.;
-    let ring = Ring::read(&tool).unwrap();
     let roll = [-100f64.to_radians(), 100f64.to_radians()];
-    let mut tube = Tube::pinched(&ring, &path, roll, tol, 0.25 * ring.thickness).unwrap();
-    let start = Instant::now();
     let baseline = std::env::args().any(|x| x == "--baseline");
-    if !baseline {
-        tube.align_rows().unwrap()
-    }
-    if !baseline {
-        eprintln!("band search {:?}", start.elapsed());
-    }
     if baseline || std::env::args().any(|x| x == "--solid") {
-        let s = solid(&tube, tol).unwrap();
-        held(&tube, &s, tol).unwrap();
+        let ctx = cad_kernel::Context::new();
+        let ctx = if baseline {
+            ctx.aligning_sweep_rows(false)
+        } else {
+            ctx
+        };
+        let start = Instant::now();
+        let s = ctx
+            .run(|| cad_kernel::sweeps::ring(&tool, &path, roll, 0.22 / 250., tol))
+            .unwrap();
         let elapsed = start.elapsed();
         s.check(tol).unwrap();
         println!(
@@ -41,6 +37,12 @@ fn main() {
         );
         return;
     }
+    // For direct window comparisons we need the map and its inverse.
+    let ring = Ring::read(&tool).unwrap();
+    let mut tube = Tube::pinched(&ring, &path, roll, tol, 0.25 * ring.thickness).unwrap();
+    let start = Instant::now();
+    tube.align_rows().unwrap();
+    eprintln!("band search {:?}", start.elapsed());
     let [shift] = tube.stretches.as_slice() else {
         panic!("expected a single shift")
     };

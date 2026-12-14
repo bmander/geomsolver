@@ -14,6 +14,25 @@ lean -DwarningAsError=true Continuation.lean
 lean -DwarningAsError=true DerivativeBounds.lean
 ```
 
+## Production selection
+
+The tracer tries continuation automatically when a polynomial B-spline
+has more than 4,096 control points and the other surface is a polynomial
+B-spline, plane, cylinder, torus or sphere. This uses the size threshold
+from the seed search. An inconclusive step falls back to projection.
+If a Boolean on a dense sheet fails in automatic mode, the kernel can
+retry once from the original inputs with projection only. Both attempts
+share the caller's budget. A stop ends the operation.
+
+`Context::new()` selects this policy. `certifying_intersections(false)`
+uses projection directly. The `true` override also requests trials on
+smaller sheets. Explicit overrides skip the whole-operation retry.
+`counts().continuation()` reports trials, accepted steps and handoffs.
+
+The measurements below record earlier development stages. In those
+comparisons the default used projection, and the crossed reverse member
+used the original grid before [row alignment](RowShift.md).
+
 ## Choose a free coordinate
 
 [The parametric marcher](../src/meeting.rs) already forms the four signed
@@ -285,11 +304,11 @@ From the Rust workspace run
 
 ```sh
 cargo run --release -p cad-kernel --example crossed_continuation -- 2
-cargo test --release -p cad-kernel --test kernel certified_crossed_members_combine -- --include-ignored
+cargo test --release -p cad-kernel --test kernel the_crossed_members_combine -- --include-ignored
 ```
 
 The example builds the two members once, then times each Boolean with
-ordinary projection and with certified steps enabled, alternating which
+ordinary projection and with automatic selection, alternating which
 runs first. Checks and volume integration are outside the timer.
 `Counts::continuation()` counts attempts (including retries), certified
 steps committed to a march and the subset with a certified handoff.
@@ -332,8 +351,8 @@ all three meshes had zero open sides and zero duplicate triangles.
 
 The sum of mean Boolean times went from 28.39 s to 26.96 s. Two pairs
 on this case give limited evidence about throughput. The sign of the
-cut difference changed between passes. Most attempts still lack a
-committed certificate, so the mode remains opt-in.
+cut difference changed between passes. Most attempts lacked a
+committed certificate, so that version kept the mode opt-in.
 
 ### Prior moving chord at `a9f55344` compared with the fixed box
 

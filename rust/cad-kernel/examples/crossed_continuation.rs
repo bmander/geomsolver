@@ -1,4 +1,5 @@
 //! Build the two BRepBench tools once, then time each Boolean on those same solids.
+//! Compare automatic selection with projection on the same spline grids.
 //! Pass the number of pairs (default 2). Reverse order on alternate pairs.
 //! Only combined() is timed. Check the solids and compare volumes separately.
 //! Add --timings for the kernel's phase and slow-pair diagnostics on stderr.
@@ -29,7 +30,7 @@ fn main() {
     let tol = tube / 50_000.;
     let build = |observer| {
         let (tool, path) = bench::tumbling([3., 0., 2.], 2., tube, 0.7, 45., 20., 0.7071, observer);
-        cad_kernel::swept::closed::ring(&tool, &path, roll, tube / 250., tol).unwrap()
+        cad_kernel::sweeps::ring(&tool, &path, roll, tube / 250., tol).unwrap()
     };
     let start = Instant::now();
     let (a, b) = (build(1.), build(-1.));
@@ -39,8 +40,11 @@ fn main() {
         for (k, op) in [Op::Common, Op::Cut, Op::Union].into_iter().enumerate() {
             let mut volumes = [0.; 2];
             for enable in [round % 2 == 1, round % 2 == 0] {
-                let mode = if enable { "continuation" } else { "projection" };
-                let ctx = Context::new().certifying_intersections(enable);
+                let (mode, ctx) = if enable {
+                    ("automatic", Context::new())
+                } else {
+                    ("projection", Context::new().certifying_intersections(false))
+                };
                 let ctx = if timings {
                     eprintln!("pair {} of {pairs}, {mode} {op:?}", round + 1);
                     ctx.saying(Say::Time)
@@ -68,8 +72,10 @@ fn main() {
             assert!((volumes[0] - volumes[1]).abs() < 1e-6);
         }
     }
-    for (name, times) in ["projection", "continuation"].into_iter().zip(totals) {
+    for (name, times) in ["projection", "automatic"].into_iter().zip(totals) {
         let [common, cut, union] = times.map(|s| s / pairs as f64);
-        println!("{name} means over {pairs} pairs: common {common:.4}s cut {cut:.4}s union {union:.4}s");
+        println!(
+            "{name} means over {pairs} pairs: common {common:.4}s cut {cut:.4}s union {union:.4}s"
+        );
     }
 }

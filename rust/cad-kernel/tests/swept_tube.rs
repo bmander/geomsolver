@@ -674,16 +674,6 @@ fn the_crossed_reverse_sheets_lobe_beside_its_fold_loop_is_traced() {
     }
 }
 
-fn build_crossed(tool: &cad_kernel::topo::Brep,path: &cad_kernel::trajectory::Trajectory,roll: [f64;2],tol: f64,aligned: bool) -> cad_kernel::topo::Brep {
-    if !aligned { return cad_kernel::swept::closed::ring(tool,path,roll,0.22/250.,tol).unwrap() }
-    let ring = Ring::read(tool).unwrap();
-    let mut tube = Tube::pinched(&ring,path,roll,tol,0.25*ring.thickness).unwrap();
-    tube.align_rows().unwrap();
-    let solid = cad_kernel::swept::tube::faces::solid(&tube,tol).unwrap();
-    cad_kernel::swept::tube::faces::held(&tube,&solid,tol).unwrap();
-    solid
-}
-
 /// **A crossed member built by the tube road, held** (#880 T1f): the bench's exact call
 /// (`closed::ring` over the bench's roll, its bar the tube's 250th and its tolerance the 50 000th,
 /// which the old road's refusal at the pinch sends to the tube road), `check`, its volume within
@@ -691,10 +681,10 @@ fn build_crossed(tool: &cad_kernel::topo::Brep,path: &cad_kernel::trajectory::Tr
 /// of its mesh's points covered, its boundary audited by the depth (`audited`), no misfit at the
 /// size's tolerance; and built again with the observer's origin moved by one ulp
 /// and by 1e-6, each to the same volume within 1e-5. The faces' count and the volume returned.
-fn crossed_held(observer: f64,want: f64,aligned: bool) -> (usize,f64) {
+fn crossed_held(observer: f64,want: f64) -> (usize,f64) {
     let build = |moved: &dyn Fn(f64) -> f64| {
         let (tool,path,roll,tol) = crate::common::bench::crossed_moved(observer,|o| o.map(moved));
-        let solid = build_crossed(&tool,&path,roll,tol,aligned);
+        let solid = cad_kernel::sweeps::ring(&tool,&path,roll,0.22/250.,tol).unwrap();
         solid.check(tol).unwrap();
         (cad_kernel::props::volume(&solid),solid,tool,path,roll,tol)
     };
@@ -779,27 +769,25 @@ fn audited(solid: &cad_kernel::topo::Brep,tube: &Tube,[a,b]: [f64;2],delta: f64,
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the crossed forward built three times, ~2 min")]
 fn the_crossed_forward_member_builds_by_the_tube_road() {
-    let (faces,v) = crossed_held(1.,16.610999799920087,false);
+    let (faces,v) = crossed_held(1.,16.610999799920087);
     assert_eq!(faces,14);
     assert!((v-16.6109997932).abs() <= 1e-9,"the volume {v}, pinned 16.6109997932");
 }
 
 /// **The crossed reverse member built by the tube road** (#880 T1f): its pinch charted by the
 /// collar, the closed cuspidal edge beside its fold loop traced (the lobe below the near-pinch), the
-/// double curves ending at its swallowtail points joined there. 15 faces, volume 13.7898471315
-/// against cadrs's 13.7898472784 — once a knot a pcurve's step lands on exactly was crossed there
-/// (`props::crossings`; before, 13.7898471917, its sheet face 1's flux −4.602553423 where the face
-/// read with its net's parameters transposed is −4.602553430438, as it now reads). About a minute a build, most of it the two graded nets over the
-/// windows holding the near-pinch at `(θ, t)` (1.076, 0.461). Built again with the observer's
+/// double curves ending at its swallowtail points joined there. The
+/// aligned fit gives volume 13.7898473096 against cadrs's 13.7898472784.
+/// The original fit is pinned separately. Built again with the observer's
 /// origin one ulp off, its trim against the end pose ran on to the rim beside the corner where it
 /// had stopped at the cuspidal edge (a rounding's), and fitted only to 1.2e-5: such a run's end is
 /// the corner, its tail the straight join.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, the crossed reverse built three times, ~4 min")]
 fn the_crossed_reverse_member_builds_by_the_tube_road() {
-    let (faces,v) = crossed_held(-1.,13.789847278416222,false);
+    let (faces,v) = crossed_held(-1.,13.789847278416222);
     assert_eq!(faces,15);
-    assert!((v-13.7898471315).abs() <= 1e-9,"the volume {v}, pinned 13.7898471315");
+    assert!((v-13.7898473096).abs() <= 1e-9,"the volume {v}, pinned 13.7898473096");
 }
 
 /// **The crossed members combine** (#1013): brep-bench's union, difference and intersection of the
@@ -822,13 +810,17 @@ fn the_crossed_reverse_member_builds_by_the_tube_road() {
 /// intersection against the last working release as well as the identities.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, two crossed members and their three Booleans, ~4 min")]
-fn the_crossed_members_combine() { crossed_booleans(false) }
+fn the_crossed_members_combine() {
+    let ctx = cad_kernel::Context::new();
+    ctx.run(crossed_booleans);
+    assert!(ctx.counts().continuation()[2] > 0);
+}
 
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, crossed Booleans with certified continuation")]
 fn certified_crossed_members_combine() {
     let ctx = cad_kernel::Context::new().certifying_intersections(true);
-    ctx.run(|| crossed_booleans(false));
+    ctx.run(crossed_booleans);
     let [attempts,steps,handoffs] = ctx.counts().continuation();
     let [trials,long,projected] = ctx.counts().continuation_work();
     assert!(trials >= long && long > 0 && projected > 0);
@@ -836,14 +828,21 @@ fn certified_crossed_members_combine() {
     assert!(attempts >= steps+projected+(trials-long));
 }
 
-fn crossed_booleans(aligned: bool) {
+fn crossed_booleans() {
     use cad_kernel::boolean::{combined,Op};
     use cad_kernel::props::volume;
     let member = |observer: f64| {
         let (tool,path,roll,tol) = crate::common::bench::crossed(observer);
-        (build_crossed(&tool,&path,roll,tol,aligned),tol)
+        (cad_kernel::sweeps::ring(&tool,&path,roll,0.22/250.,tol).unwrap(),tol)
     };
     let ((a,tol),(b,_)) = (member(1.),member(-1.));
+    // Pin the public path as well as the isolated sheet fitter. All
+    // faces sharing either large net must see the compact fit.
+    let largest = b.faces().iter().filter_map(|f| match &f.surface {
+        cad_kernel::geom::Surface::BSpline(_,n) => Some(n.poles.len()*n.poles[0].len()),
+        _ => None,
+    }).max().unwrap();
+    assert!(largest < 120_000,"unexpected dense sheet with {largest} poles");
     let (va,vb) = (volume(&a),volume(&b));
     // The individual sweep tests pin each member's volume. Here always
     // exercise the arrangement, even when a trim changes the last digits.
@@ -1287,14 +1286,21 @@ fn aligned_rows_resolve_both_the_near_miss_and_the_collar() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, aligned member and perturbed origins")]
-fn aligned_reverse_member_passes_the_boundary_audit() {
-    let (faces,_) = crossed_held(-1.,13.789847278416222,true);
-    assert_eq!(faces,15);
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, original crossed reverse fit")]
+fn original_reverse_grid_remains_available() {
+    let (tool,path,roll,tol) = crate::common::bench::crossed(-1.);
+    let solid = cad_kernel::Context::new().aligning_sweep_rows(false).run(||
+        cad_kernel::sweeps::ring(&tool,&path,roll,0.22/250.,tol).unwrap());
+    solid.check(tol).unwrap();
+    let v = cad_kernel::props::volume(&solid);
+    assert_eq!(solid.faces().len(),15);
+    assert!((v-13.7898471315).abs() <= 1e-9,"the volume {v}, pinned 13.7898471315");
 }
 
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, aligned members and their three Booleans")]
-fn aligned_crossed_members_combine() {
-    cad_kernel::Context::new().certifying_intersections(true).run(|| crossed_booleans(true));
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, aligned members with projection only")]
+fn aligned_crossed_members_combine_with_projection() {
+    let ctx = cad_kernel::Context::new().certifying_intersections(false);
+    ctx.run(crossed_booleans);
+    assert_eq!(ctx.counts().continuation(),[0;3]);
 }

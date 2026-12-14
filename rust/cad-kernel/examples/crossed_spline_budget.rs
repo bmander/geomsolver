@@ -22,7 +22,11 @@ fn main() {
     }
     for (name, observer) in [("forward", 1.), ("reverse", -1.)] {
         let (tool, path) = bench::tumbling([3., 0., 2.], 2., tube, 0.7, 45., 20., 0.7071, observer);
-        let solid = ring(&tool, &path, roll, tube / 250., tol).unwrap();
+        // The lower-bound witnesses use the original parameterization.
+        let solid = cad_kernel::Context::new()
+            .aligning_sweep_rows(false)
+            .run(|| ring(&tool, &path, roll, tube / 250., tol))
+            .unwrap();
         let mut seen = std::collections::HashSet::new();
         for (i, f) in solid.faces().iter().enumerate() {
             let Surface::BSpline(_, net) = &f.surface else {

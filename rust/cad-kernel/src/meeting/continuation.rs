@@ -52,6 +52,21 @@ impl Landing {
     }
 }
 
+/// On large polynomial nets the local corrector can avoid expensive
+/// repeated inverse searches. Use the same size policy as discovery.
+pub(crate) fn dense_sheet(s: &Surface) -> bool {
+    matches!(s, Surface::BSpline(_, n) if n.weights.is_none() && discovery::large(n))
+}
+
+pub(crate) fn automatic(a: &Surface, b: &Surface) -> bool {
+    let supported = |s: &Surface| match s {
+        Surface::BSpline(_, n) => n.weights.is_none(),
+        Surface::Plane(_) | Surface::Cylinder(..) | Surface::Torus(..) | Surface::Sphere(..) => true,
+        _ => false,
+    };
+    (dense_sheet(a) || dense_sheet(b)) && supported(a) && supported(b)
+}
+
 fn chart(s: &Surface, bounds: [[f64; 2]; 2]) -> Option<()> {
     match s {
         Surface::BSpline(_, n) => {

@@ -7,8 +7,8 @@
 //! work (`Context::run`), which `util::par` hands to every worker it starts, as it hands the meter.
 //! With none set the kernel says nothing, plans by its rules and counts into a context of its own.
 //!
-//! The plan mode, exhaustive pairing and experimental certified intersection steps
-//! can change what is built. A caller enables each explicitly.
+//! Row alignment and certified continuation are selected from geometry
+//! by default. Their overrides allow comparisons with the original paths.
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::{Path,PathBuf};
@@ -174,7 +174,8 @@ pub struct Context {
     said: u32,
     plan: Mode,
     every_pair: bool,
-    certify: bool,
+    certify: Option<bool>,
+    unaligned: bool,
     dump: Option<Arc<Path>>,
     counts: Arc<Counts>,
 }
@@ -201,11 +202,15 @@ impl Context {
     pub fn planning(mut self,plan: Mode) -> Context { self.plan = plan; self }
     /// How its graphs are planned.
     pub fn plan(&self) -> Mode { self.plan }
-    /// Try certified local continuation on regular surface intersections.
-    /// Inconclusive steps use the existing projection and topology checks.
-    pub fn certifying_intersections(mut self,enable: bool) -> Context { self.certify = enable; self }
-    /// Whether to try certifying regular steps of surface intersections.
-    pub fn certifies_intersections(&self) -> bool { self.certify }
+    /// Override automatic continuation on large spline sheets. True
+    /// requests trials on all sheets, false uses projection only.
+    /// Inconclusive steps still use projection and topology checks.
+    pub fn certifying_intersections(mut self,enable: bool) -> Context { self.certify = Some(enable); self }
+    /// Whether certified intersection steps are permitted.
+    pub fn certifies_intersections(&self) -> bool { self.certify != Some(false) }
+    /// Permit automatic alignment of spline rows near a tube contact
+    /// minimum (default). Disable to reproduce the original tensor fit.
+    pub fn aligning_sweep_rows(mut self,enable: bool) -> Context { self.unaligned = !enable; self }
     /// `self`, a trim meeting every pair it boxes (`every`), to tell a fault of the pairing from
     /// one of the assembly.
     pub fn meeting_every_pair(mut self,every: bool) -> Context { self.every_pair = every; self }
@@ -262,7 +267,9 @@ pub(crate) fn says(s: Say) -> bool { with(|x| x.says(s)) }
 /// How this thread's graphs are planned.
 pub(crate) fn plan() -> Mode { with(|x| x.plan) }
 
-pub(crate) fn certifying() -> bool { with(Context::certifies_intersections) }
+pub(crate) fn continuation_override() -> Option<bool> { with(|c| c.certify) }
+
+pub(crate) fn align_sweep_rows() -> bool { with(|c| !c.unaligned) }
 
 /// `n` more of `c` counted under this thread's context.
 pub(crate) fn count(c: Count,n: u64) { with(|x| x.counts.add(c,n)) }

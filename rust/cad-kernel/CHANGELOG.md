@@ -8,14 +8,23 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- Added experimental local continuation for sheet intersections via
-  `Context::certifying_intersections(true)`. Regular steps can now carry a
-  certified root enclosure forward. On straight runs the tracer uses
+- `sweeps::ring` automatically aligns spline rows near narrow contact
+  minima under relative rotations. The two large windows of the crossed
+  reverse torus use 86% fewer control points. The builder checks sampled
+  positions, topology and boundary depth before accepting the fit. On
+  failure it retries the original grid. `Context::aligning_sweep_rows(false)`
+  selects that grid directly.
+
+- Intersections with large polynomial spline sheets automatically try
+  local continuation when the other surface is supported. Regular
+  steps can now carry a certified root enclosure forward. On straight runs the tracer uses
   the remaining certificate margin to try steps up to four times the
   nominal length. Failed trials shorten before projection can take over.
   `Counts::continuation()` reports attempts, accepted steps and handoffs.
   `Counts::continuation_work()` reports longer trials, longer steps and
-  fallback projections. The default tracer is unchanged.
+  fallback projections. A failed automatic Boolean can retry with
+  projection alone. `Context::certifying_intersections(false)` requests
+  projection directly and `true` allows trials on small sheets too.
 
 - Fixed a 0.38.3 regression in the intersection, union and difference of
   crossed tumbling tori. The intersection tracer now shortens a step when
