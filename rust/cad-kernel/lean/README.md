@@ -409,3 +409,12 @@ lean -DwarningAsError=true GlobalTrim.lean
 cargo test -p cad-kernel --test kernel swept_tube
 cargo test -p cad-kernel --test kernel swept_tumbles
 ```
+
+## Certified surface intersection continuation
+
+[The step derivation and worked example](Continuation.md) accompany
+[Continuation.lean](Continuation.lean). Run
+`lean -DwarningAsError=true Continuation.lean` in this directory.
+The proof bounds a regular intersection branch in a parameter box,
+including the permitted step, correction error and transfer to the
+next box. The Rust marcher does not yet consume these certificates.
