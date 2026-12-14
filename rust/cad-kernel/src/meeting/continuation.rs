@@ -248,6 +248,10 @@ impl Window {
     }
 }
 
+/// Fraction of the geometric tolerance allowed in Newton's endpoint residual.
+/// Keep the correction small to leave room for the certified chord error.
+const CORRECTION_FRACTION: f64 = 1e-4;
+
 // Newton only proposes the other end of the chord. Stay near the
 // tangent predictor, without evaluating outside a bounded chart.
 // The certificate checks the entire segment including both endpoints.
@@ -262,7 +266,7 @@ fn correct(a: &Surface, b: &Surface, guess: X, free: usize, units: X, h: f64, to
         chart(a, [bx[0], bx[1]])?;
         chart(b, [bx[2], bx[3]])?;
         let (f, j, p) = parts(a, b, y);
-        if norm(f) <= 1e-4 * tol {
+        if norm(f) <= CORRECTION_FRACTION * tol {
             return Some((y, p));
         }
         let inv = inverse(axes.map(|k| j[k]))?;
