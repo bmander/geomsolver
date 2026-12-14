@@ -506,11 +506,49 @@ fn certified_steps_distinguish_the_two_exact_branches() {
 }
 
 #[test]
+fn moving_chord_certifies_long_steps_on_both_branches_in_either_direction() {
+    use cad_kernel::meeting::continuation::advance;
+    let (a,b) = two_branches();
+    // The fixed box rejected 0.13, since it also had to enclose the
+    // forward motion. Only the bend away from the chord consumes radius.
+    for sign in [-1.,1.] {
+        for dir in [-1.,1.] {
+            let u = 0.5*(1.+sign);
+            let end = advance(&a,&b,[0.,u,0.,u],[0.,u,0.],[dir,0.,0.],0.13,1e-8,None).unwrap();
+            let s = 0.13*dir;
+            let exact = 0.5*(1.+sign*(1.-4.*s*s).sqrt());
+            assert!(distance(end.point,[s,exact,0.]) < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn exact_endpoints_and_tangents_do_not_hide_an_interior_bow() {
+    use cad_kernel::meeting::continuation::advance;
+    let plane = Surface::Plane(Frame::WORLD);
+    // A(s,u)=(s,u,u-16*k*s²*(1-s)²). Both ends have zero residual
+    // and parallel tangents. The middle is k away from the chord.
+    let attempt = |k: f64| {
+        let poles = (0..5).map(|i| {
+            let d = if i == 2 { 16.*k/6. } else { 0. };
+            [-1.,1.].into_iter().map(|u| [i as f64/4.,u,u-d]).collect()
+        }).collect();
+        let net = cad_kernel::nurbs::Net::of(4,1,vec![0.,0.,0.,0.,0.,1.,1.,1.,1.,1.],
+            vec![-1.,-1.,1.,1.],poles,None);
+        net.check().unwrap();
+        let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+        advance(&plane,&a,[0.;4],[0.;3],[1.,0.,0.],1.,1e-8,None)
+    };
+    assert!(attempt(0.).is_some());
+    assert!(attempt(0.3).is_none());
+}
+
+#[test]
 fn inconclusive_boxes_do_not_certify_a_landing() {
     use cad_kernel::meeting::continuation::advance;
     let (a,b) = two_branches();
     let run = |x,p,h| advance(&a,&b,x,p,[1.,0.,0.],h,1e-8,None);
-    assert!(run([0.;4],[0.;3],0.24).is_none()); // excessive Jacobian defect
+    assert!(run([0.;4],[0.;3],0.24).is_none()); // excessive curvature near the fold
     assert!(run([0.;4],[0.;3],2.).is_none()); // past the spline domain
     assert!(run([0.;4],[0.,1.,0.],0.02).is_none()); // exact point on the other branch
     assert!(run([0.;4],[0.;3],f64::NAN).is_none());

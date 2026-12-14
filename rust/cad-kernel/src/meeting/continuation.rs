@@ -22,7 +22,7 @@ pub struct Landing {
     pub contraction: f64,
 }
 
-fn patch(s: &Surface, bounds: [[f64; 2]; 2]) -> Option<Patch<2>> {
+fn chart(s: &Surface, bounds: [[f64; 2]; 2]) -> Option<()> {
     match s {
         Surface::BSpline(_, n) => {
             // Do not certify across a jump or over a clamped extension.
@@ -56,6 +56,11 @@ fn patch(s: &Surface, bounds: [[f64; 2]; 2]) -> Option<Patch<2>> {
         Surface::Plane(_) | Surface::Cylinder(..) | Surface::Torus(..) | Surface::Sphere(..) => {}
         _ => return None,
     }
+    Some(())
+}
+
+fn patch(s: &Surface, bounds: [[f64; 2]; 2]) -> Option<Patch<2>> {
+    chart(s, bounds)?;
     let e = s.enclose(bounds);
     (e.proved && e.bounded()).then_some(e)
 }
@@ -88,8 +93,6 @@ fn residual(inverse: Matrix, f: I3, units: V) -> Option<f64> {
 struct Window {
     free: usize,
     axes: [usize; 3],
-    center: X,
-    radius: X,
     units: X,
     inverse: Matrix,
     q: f64,
@@ -97,12 +100,6 @@ struct Window {
 }
 
 impl Window {
-    fn contains(&self, x: X) -> bool {
-        self.axes
-            .iter()
-            .all(|&k| (Iv::point(x[k]) - Iv::point(self.center[k])).mag() <= self.radius[k])
-    }
-
     // Use the same frozen inverse that certified the graph.
     fn error(&self, at: &[Patch<2>; 2], point: V, tol: f64) -> Option<X> {
         let e = residual(
@@ -131,58 +128,73 @@ impl Window {
         b: &Surface,
         x: X,
         free: usize,
-        end: f64,
+        y: X,
         p: V,
         tol: f64,
         previous_error: X,
         units: X,
-    ) -> Option<Self> {
+    ) -> Option<(Self, [Patch<2>; 2])> {
         let axes = [(free + 1) % 4, (free + 2) % 4, (free + 3) % 4];
-        let h = (Iv::point(end) - Iv::point(x[free])).most()?;
-        let r = 2. * h;
-        if !(h > 0. && r.is_finite()) {
+        // The free axis parameterizes the chord x + t (y - x), 0 ≤ t ≤ 1.
+        // Only the deviation from that chord needs room on dependent axes.
+        let delta: [Iv; 4] = from_fn(|k| Iv::point(y[k]) - Iv::point(x[k]));
+        let r = 0.25 * delta[free].most()?;
+        if !(r > 0. && r.is_finite()) || previous_error[free] != 0. {
             return None;
         }
-        // Work in coordinates x_k + units[k]*z_k. Enclose the full
-        // scaled box outward, but test containment against its inner radii.
-        let widths = units.map(|u| Iv::point(r).times(u));
-        let radius = widths.map(|w| w.lo());
         let mut bx = [[0.; 2]; 4];
         for k in 0..4 {
-            if !(previous_error[k] >= 0. && previous_error[k] <= radius[k]) {
+            let span = Iv::new(x[k], y[k]);
+            if k == free {
+                bx[k] = span.bounds()?;
+                continue;
+            }
+            // Round inward for handoff, outward for the enclosing hull.
+            let width = Iv::point(r).times(units[k]);
+            if !(previous_error[k] >= 0. && previous_error[k] <= width.lo()) {
                 return None;
             }
-            let width = if k == free { h } else { widths[k].hi() };
-            bx[k] = (Iv::point(x[k]) + Iv::new(-width, width)).bounds()?;
+            bx[k] = (span + Iv::new(-width.hi(), width.hi())).bounds()?;
         }
         let [sa, sb] = pair(a, b, bx)?;
-        let center = pair(a, b, x.map(|v| [v, v]))?;
+        let start = pair(a, b, x.map(|v| [v, v]))?;
+        let end = pair(a, b, y.map(|v| [v, v]))?;
         let columns = |u: Patch<2>, v: Patch<2>| [u.d[0], u.d[1], v.d[0].map(|i| -i), v.d[1].map(|i| -i)];
         let j = columns(sa, sb);
-        let mid = columns(center[0], center[1]);
-        let inv = inverse(axes.map(|k| mid[k].map(Iv::mid)))?;
+        // The inverse is a proposal. Use the middle of the enclosed
+        // derivatives to balance the defect at the two ends.
+        let inv = inverse(axes.map(|k| j[k].map(Iv::mid)))?;
         // P is stored in binary64. Prove its actual determinant excludes zero.
         let rows = inv.map(c3);
         if dot3(rows[0], cross3(rows[1], rows[2])).has_zero() {
             return None;
         }
-        let (mut q, mut drift) = (0f64, 0f64);
+        let mut q = 0f64;
+        let mut bend = 0f64;
         for (i, row) in rows.into_iter().enumerate() {
+            let scale = Iv::point(units[axes[i]]);
+            let projected = j.map(|column| dot3(row, column));
             let mut sum = Iv::point(0.);
             for (k, &axis) in axes.iter().enumerate() {
-                let d = (Iv::point(if i == k { 1. } else { 0. }) - dot3(row, j[axis])).times(units[axis])
-                    / Iv::point(units[axes[i]]);
+                let d =
+                    (Iv::point(if i == k { 1. } else { 0. }) - projected[axis]).times(units[axis]) / scale;
                 sum = sum + Iv::point(d.most()?);
             }
             q = q.max(sum.hi());
-            drift = drift.max((dot3(row, j[free]) / Iv::point(units[axes[i]])).most()?);
+            if q >= 1. {
+                return None;
+            }
+            // On the chord the correction's derivative is -D⁻¹ P J₄ (y-x).
+            // Its secants on either side of t differ by at most its range.
+            let rate = (0..4).fold(Iv::point(0.), |s, k| s + projected[k] * delta[k]) / scale;
+            let [lo, hi] = rate.bounds()?;
+            bend = bend.max((Iv::point(hi) - Iv::point(lo)).times(0.25).hi());
         }
-        if !(q < 1.) {
-            return None;
-        }
-        let e = residual(inv, sub3(center[0].at, center[1].at), axes.map(|k| units[k]))?;
-        // Window.slice, with the defect enclosed directly over the box.
-        if (Iv::point(e) + Iv::point(drift).times(h) + Iv::point(q).times(r)).hi() > r {
+        let e = |at: &[Patch<2>; 2]| residual(inv, sub3(at[0].at, at[1].at), axes.map(|k| units[k]));
+        let ends = e(&start)?.max(e(&end)?);
+        // Moving.chord: the worst interior correction is bounded by
+        // the worse endpoint plus one quarter of the rate range.
+        if (Iv::point(ends) + Iv::point(bend) + Iv::point(q).times(r)).hi() > r {
             return None;
         }
         let speed = (0..3)
@@ -194,43 +206,39 @@ impl Window {
         let w = Window {
             free,
             axes,
-            center: x,
-            radius,
             units,
             inverse: inv,
             q,
             speed,
         };
-        w.error(&center, p, tol)?;
-        Some(w)
+        w.error(&start, p, tol)?;
+        Some((w, end))
     }
+}
 
-    fn land(&self, a: &Surface, b: &Surface, mut x: X, tol: f64) -> Option<Landing> {
-        // Newton is only a proposal. Fix the free parameter throughout,
-        // require membership, then verify the residual in intervals.
-        for _ in 0..8 {
-            if !self.contains(x) {
-                return None;
-            }
-            let (f, j, p) = parts(a, b, x);
-            if norm(f) <= 1e-4 * tol {
-                let at = pair(a, b, x.map(|v| [v, v]))?;
-                let error = self.error(&at, p, tol)?;
-                return Some(Landing {
-                    uv: x,
-                    free: self.free,
-                    error,
-                    point: p,
-                    contraction: self.q,
-                });
-            }
-            let inv = inverse(self.axes.map(|k| j[k]))?;
-            for (i, &k) in self.axes.iter().enumerate() {
-                x[k] -= dot(inv[i], f)
-            }
+// Newton only proposes the other end of the chord. Stay near the
+// tangent predictor, without evaluating outside a bounded chart.
+// The certificate checks the entire segment including both endpoints.
+fn correct(a: &Surface, b: &Surface, guess: X, free: usize, units: X, h: f64, tol: f64) -> Option<(X, V)> {
+    let axes = [(free + 1) % 4, (free + 2) % 4, (free + 3) % 4];
+    let mut y = guess;
+    for _ in 0..8 {
+        if !y.iter().all(|v| v.is_finite()) || axes.iter().any(|&k| (y[k] - guess[k]).abs() > h * units[k]) {
+            return None;
         }
-        None
+        let bx = y.map(|v| [v, v]);
+        chart(a, [bx[0], bx[1]])?;
+        chart(b, [bx[2], bx[3]])?;
+        let (f, j, p) = parts(a, b, y);
+        if norm(f) <= 1e-4 * tol {
+            return Some((y, p));
+        }
+        let inv = inverse(axes.map(|k| j[k]))?;
+        for (i, &k) in axes.iter().enumerate() {
+            y[k] -= dot(inv[i], f)
+        }
     }
+    None
 }
 
 /// Advance a local intersection from parameters x near p in unit
@@ -282,16 +290,24 @@ pub fn advance(
     if !units.iter().all(|&s| s > 0. && s.is_finite()) {
         return None;
     }
-    let w = Window::certify(
+    let (uv, point) = correct(a, b, y, free, units, (y[free] - x[free]).abs(), tol)?;
+    let (w, end) = Window::certify(
         a,
         b,
         x,
         free,
-        y[free],
+        uv,
         p,
         tol,
         prior.map_or([0.; 4], |l| l.error),
         units,
     )?;
-    w.land(a, b, y, tol)
+    let error = w.error(&end, point, tol)?;
+    Some(Landing {
+        uv,
+        free,
+        error,
+        point,
+        contraction: w.q,
+    })
 }

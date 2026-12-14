@@ -263,13 +263,63 @@ structure Window (T : R → V R → V R) (c : V R) (r h q B E : R) : Prop where
 
 -- All zeros in the box are on one graph. Its Lipschitz bound is
 -- uniform in s. The finite-iteration error is measured from the seed.
-structure Branch (T : R → V R → V R) (solves : R → V R → Prop) (c : V R)
-    (r h q B : R) (curve : R → V R) : Prop where
-  inside : ∀ s, gap s 0 ≤ h → dist (curve s) c ≤ r
-  graph : ∀ s, gap s 0 ≤ h → ∀ x, dist x c ≤ r → (solves s x ↔ x = curve s)
-  motion : ∀ s t, gap s 0 ≤ h → gap t 0 ≤ h →
+structure BranchOn (insideStep : R → Prop) (T : R → V R → V R) (solves : R → V R → Prop) (c : V R)
+    (r q B : R) (curve : R → V R) : Prop where
+  inside : ∀ s, insideStep s → dist (curve s) c ≤ r
+  graph : ∀ s, insideStep s → ∀ x, dist x c ≤ r → (solves s x ↔ x = curve s)
+  motion : ∀ s t, insideStep s → insideStep t →
     (1-q)*dist (curve s) (curve t) ≤ B*gap s t
-  accuracy : ∀ s, gap s 0 ≤ h → ∀ n : Nat, dist (iterate (T s) c n) (curve s) ≤ q^n*r
+  accuracy : ∀ s, insideStep s → ∀ n : Nat, dist (iterate (T s) c n) (curve s) ≤ q^n*r
+
+abbrev Branch (T : R → V R → V R) (solves : R → V R → Prop) (c : V R)
+    (r h q B : R) := BranchOn (fun s => gap s 0 ≤ h) T solves c r q B
+
+-- The graph argument needs a certified slice at each parameter, whether
+-- those slices are centered at the seed or move along a predictor.
+theorem fromSlices {I : R → Prop} {T : R → V R → V R} {c : V R} {r q B : R}
+    (arch : Arch R) (complete : Complete R)
+    (solves : R → V R → Prop) (correct : ∀ s x, T s x = x ↔ solves s x)
+    (slices : ∀ s, I s → Slice (T s) c r q)
+    (drift : ∀ s t, I s → I t → ∀ x, dist x c ≤ r →
+      dist (T s x) (T t x) ≤ B*gap s t) :
+    ∃ curve, BranchOn I T solves c r q B curve := by
+  have existsOn (s : R) : ∃ x, I s → dist x c ≤ r ∧ T s x = x := by
+    by_cases hs : I s
+    · obtain ⟨x,hx⟩ := (slices s hs).root arch complete
+      exact ⟨x,fun _ => hx⟩
+    · exact ⟨c,fun h => False.elim (hs h)⟩
+  let u (s : R) := Classical.choose (existsOn s)
+  have holds (s : R) (hs : I s) : dist (u s) c ≤ r ∧ T s (u s) = u s :=
+    Classical.choose_spec (existsOn s) hs
+  refine ⟨u,fun s hs => (holds s hs).1,?_,?_,?_⟩
+  · intro s hs x hx
+    obtain ⟨hu,fu⟩ := holds s hs
+    exact ⟨fun sol => (slices s hs).unique hx hu ((correct s x).mpr sol) fu,
+      fun eq => eq.symm ▸ (correct s (u s)).mp fu⟩
+  · intro s t hs ht
+    obtain ⟨hu,fu⟩ := holds s hs
+    obtain ⟨hv,fv⟩ := holds t ht
+    have hd := drift s t hs ht (u t) hv
+    have hc := (slices s hs).contract _ _ hu hv
+    rw [fu] at hc
+    rw [fv] at hd
+    have := triangle (u s) (T s (u t)) (u t)
+    grind
+  · intro s hs n
+    obtain ⟨hu,fu⟩ := holds s hs
+    have stationary : iterate (T s) (u s) n = u s := by
+      induction n with
+      | zero => rfl
+      | succ i ih => rw [iterate,ih,fu]
+    have pow : 0 ≤ q^n := by
+      clear stationary
+      induction n with
+      | zero => rw [Semiring.pow_zero]; grind
+      | succ i ih => rw [Semiring.pow_succ]; exact OrderedRing.mul_nonneg ih (slices s hs).factor
+    have err := (slices s hs).error (x:=c) (by rw [self]; exact (slices s hs).radius) hu n
+    rw [stationary,symm c (u s)] at err
+    have := OrderedRing.mul_le_mul_of_nonneg_left hu pow
+    grind
 
 namespace Window
 variable {T : R → V R → V R} {c : V R} {r h q B E : R} (W : Window T c r h q B E)
@@ -289,43 +339,7 @@ theorem continuation (arch : Arch R) (complete : Complete R)
     (solves : R → V R → Prop)
     (correct : ∀ s x, T s x = x ↔ solves s x) :
     ∃ curve, Branch T solves c r h q B curve := by
-  have existsOn (s : R) : ∃ x, gap s 0 ≤ h → dist x c ≤ r ∧ T s x = x := by
-    by_cases hs : gap s 0 ≤ h
-    · obtain ⟨x,hx⟩ := (W.slice hs).root arch complete
-      exact ⟨x,fun _ => hx⟩
-    · exact ⟨c,fun h => False.elim (hs h)⟩
-  let u (s : R) := Classical.choose (existsOn s)
-  have holds (s : R) (hs : gap s 0 ≤ h) : dist (u s) c ≤ r ∧ T s (u s) = u s :=
-    Classical.choose_spec (existsOn s) hs
-  refine ⟨u,fun s hs => (holds s hs).1,?_,?_,?_⟩
-  · intro s hs x hx
-    obtain ⟨hu,fu⟩ := holds s hs
-    exact ⟨fun sol => (W.slice hs).unique hx hu ((correct s x).mpr sol) fu,
-      fun eq => eq.symm ▸ (correct s (u s)).mp fu⟩
-  · intro s t hs ht
-    obtain ⟨hu,fu⟩ := holds s hs
-    obtain ⟨hv,fv⟩ := holds t ht
-    have hd := W.drift s t hs ht (u t) hv
-    have hc := W.contract s hs _ _ hu hv
-    rw [fu] at hc
-    rw [fv] at hd
-    have := triangle (u s) (T s (u t)) (u t)
-    grind
-  · intro s hs n
-    obtain ⟨hu,fu⟩ := holds s hs
-    have stationary : iterate (T s) (u s) n = u s := by
-      induction n with
-      | zero => rfl
-      | succ i ih => rw [iterate,ih,fu]
-    have pow : 0 ≤ q^n := by
-      clear stationary
-      induction n with
-      | zero => rw [Semiring.pow_zero]; grind
-      | succ i ih => rw [Semiring.pow_succ]; exact OrderedRing.mul_nonneg ih W.factor
-    have err := (W.slice hs).error (x:=c) (by rw [self]; exact W.radius) hu n
-    rw [stationary,symm c (u s)] at err
-    have := OrderedRing.mul_le_mul_of_nonneg_left hu pow
-    grind
+  exact fromSlices arch complete solves correct (fun _ hs => W.slice hs) W.drift
 
 end Window
 
@@ -477,9 +491,83 @@ example : accept (0:Rat) 2 0 1 (1/1024) (1/4) (1/8) = false := by decide +kernel
 example : accept (0:Rat) 2 0 0 0 (1/2) (1/8) = false := by decide +kernel
 example : accept (0:Rat) 0 0 0 0 1 1000 = true := by decide +kernel
 
+def zero : V R := ⟨0,0,0⟩
+
+-- A moving chart for the step t ∈ [0,1]. The dependent variables are
+-- displacements from the chord joining the two proposed endpoints.
+namespace Moving
+
+def OnStep (t : R) : Prop := 0 ≤ t ∧ t ≤ 1
+
+-- Both secant slopes of one scalar correction on the chord are in
+-- [lo,hi]. At an endpoint the slope on the empty part is arbitrary.
+def Rates (f : R → R) (bend : R) : Prop :=
+  ∃ lo hi, hi-lo ≤ 4*bend ∧ ∀ t, OnStep t → ∃ a b,
+    lo ≤ a ∧ a ≤ hi ∧ lo ≤ b ∧ b ≤ hi ∧
+    f t - f 0 = t*a ∧ f 1 - f t = (1-t)*b
+
+-- f(t) = (1-t) f(0) + t f(1) + t(1-t)(a-b).
+-- The common linear drift cancels, and 4 t (1-t) ≤ 1.
+theorem chord {f : R → R} {t E bend : R} (ht : OnStep t)
+    (left : gap (f 0) 0 ≤ E) (right : gap (f 1) 0 ≤ E)
+    (rates : Rates f bend) : gap (f t) 0 ≤ E+bend := by
+  obtain ⟨lo,hi,width,sec⟩ := rates
+  obtain ⟨a,b,al,ah,bl,bh,ha,hb⟩ := sec t ht
+  have ht' : 0 ≤ 1-t := by unfold OnStep at ht; grind
+  have both := OrderedRing.mul_nonneg ht.1 ht'
+  have := OrderedRing.mul_le_mul_of_nonneg_left (show a-b ≤ 4*bend by grind) both
+  have := OrderedRing.mul_le_mul_of_nonneg_left (show b-a ≤ 4*bend by grind) both
+  have := OrderedRing.mul_nonneg (OrderedRing.sq_nonneg (a:=1-2*t)) (show 0 ≤ bend by grind)
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp left).1 ht'
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp left).2 ht'
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp right).1 ht.1
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp right).2 ht.1
+  have := congrArg (fun v => (1-t)*v) ha
+  have := congrArg (fun v => t*v) hb
+  apply gap_le.mpr
+  grind
+
+-- T(t,z) = z - D⁻¹P F(x + t(y-x) + D z), where D inserts zero on
+-- the free axis. Rates apply at z=0. Contraction and the motion bound
+-- apply throughout the tube. The motion bound is not spent as radius.
+theorem continuation {T : R → V R → V R} {r q B E bend : R}
+    (arch : Arch R) (complete : Complete R)
+    (solves : R → V R → Prop) (correct : ∀ t z, T t z = z ↔ solves t z)
+    (radius : 0 ≤ r) (factor : 0 ≤ q) (strict : q < 1)
+    (start : dist (T 0 zero) zero ≤ E) (finish : dist (T 1 zero) zero ≤ E)
+    (x : Rates (fun t => (T t zero).x) bend)
+    (y : Rates (fun t => (T t zero).y) bend)
+    (z : Rates (fun t => (T t zero).z) bend)
+    (budget : E+bend+q*r ≤ r)
+    (contract : ∀ t, OnStep t → ∀ u v, dist u zero ≤ r → dist v zero ≤ r →
+      dist (T t u) (T t v) ≤ q*dist u v)
+    (drift : ∀ s t, OnStep s → OnStep t → ∀ u, dist u zero ≤ r →
+      dist (T s u) (T t u) ≤ B*gap s t) :
+    ∃ curve, BranchOn OnStep T solves zero r q B curve := by
+  apply fromSlices arch complete solves correct _ drift
+  intro t ht
+  refine ⟨radius,factor,strict,?_,contract t ht⟩
+  obtain ⟨a,b,c⟩ := dist_le.mp start
+  obtain ⟨d,e,g⟩ := dist_le.mp finish
+  have center : dist (T t zero) zero ≤ E+bend :=
+    dist_le.mpr ⟨chord ht a d x,chord ht b e y,chord ht c g z⟩
+  grind
+
+-- Equal endpoint residuals can hide a bow. This quadratic has
+-- secants in [-1,1] and value 1/4 halfway through the step.
+example : Rates (fun t : Rat => t*(1-t)) (1/2) := by
+  refine ⟨-1,1,by decide +kernel,?_⟩
+  intro t ht
+  refine ⟨1-t,-t,?_⟩
+  unfold OnStep at ht
+  grind
+
+example : (1/2 : Rat)*(1-1/2) = 1/4 := by decide +kernel
+
+end Moving
+
 -- Actual surface equations. Here x = (u,v,w) and s is the free
 -- coordinate, translated so that the initial slice is s = 0.
-def zero : V R := ⟨0,0,0⟩
 def sub (a b : V R) : V R := ⟨a.x-b.x,a.y-b.y,a.z-b.z⟩
 abbrev Patch (R : Type) := R → R → V R
 def meets (A D : Patch R) (s : R) (x : V R) := A s x.x = D x.y x.z
@@ -488,9 +576,8 @@ def corrector (A D : Patch R) (P : V R → V R) (s : R) (x : V R) :=
 
 omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
     [DecidableLE R] in
-theorem exact_root (A D : Patch R) (P : V R → V R)
-    (faithful : ∀ v, P v = zero ↔ v = zero) (s : R) (x : V R) :
-    corrector A D P s x = x ↔ meets A D s x := by
+theorem residual_root (P : V R → V R) (faithful : ∀ v, P v = zero ↔ v = zero)
+    (x a b : V R) : sub x (P (sub a b)) = x ↔ a = b := by
   have cancel (a b : V R) : sub a b = a ↔ b = zero := by
     cases a; cases b
     simp only [sub,zero,V.mk.injEq]
@@ -499,8 +586,43 @@ theorem exact_root (A D : Patch R) (P : V R → V R)
     cases a; cases b
     simp only [sub,zero,V.mk.injEq]
     grind
-  unfold corrector meets
   rw [cancel,faithful,diff]
+
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem exact_root (A D : Patch R) (P : V R → V R)
+    (faithful : ∀ v, P v = zero ↔ v = zero) (s : R) (x : V R) :
+    corrector A D P s x = x ↔ meets A D s x := by
+  exact residual_root P faithful x _ _
+
+-- Recenter in chart coordinates. The three dependent parameters
+-- follow a chord with displacement z in diagonal units d. The free
+-- coordinate also interpolates its endpoints, in either direction.
+namespace Moving
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R]
+
+def chart (x y d : V R) (t : R) (z : V R) : V R :=
+  ⟨x.x+t*(y.x-x.x)+d.x*z.x, x.y+t*(y.y-x.y)+d.y*z.y, x.z+t*(y.z-x.z)+d.z*z.z⟩
+
+theorem ends (x y d : V R) :
+    chart x y d 0 zero = x ∧ chart x y d 1 zero = y := by
+  cases x; cases y
+  simp only [chart,zero,V.mk.injEq]
+  grind
+
+-- P here includes the inverse row scales. Its trivial kernel is
+-- sufficient even though the numerical matrix need not invert J exactly.
+def step (A D : Patch R) (P : V R → V R) (a b : R) (x y d : V R) (t : R) (z : V R) :=
+  let u := chart x y d t z
+  sub z (P (sub (A (a+t*(b-a)) u.x) (D u.y u.z)))
+
+theorem root (A D : Patch R) (P : V R → V R) (a b : R) (x y d : V R)
+    (faithful : ∀ v, P v = zero ↔ v = zero) (t : R) (z : V R) :
+    step A D P a b x y d t z = z ↔ meets A D (a+t*(b-a)) (chart x y d t z) := by
+  exact residual_root P faithful z _ _
+
+end Moving
 
 -- The chosen minor of [A_s A_u -D_v -D_w] is the determinant of
 -- the three remaining columns a,b,c. Its reciprocal scales the

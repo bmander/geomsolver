@@ -1,8 +1,9 @@
 # Certified local continuation of a surface intersection
 
 [Continuation.lean](Continuation.lean) proves a sufficient step test for a
-regular intersection in parameter space. The main theorem is
-`Continuation.parametric`. It gives a unique Lipschitz graph on the
+regular intersection in parameter space. The fixed-box theorem is
+`Continuation.parametric`. The Rust stepper uses the moving version
+`Continuation.Moving.continuation` below. It gives a unique Lipschitz graph on the
 **whole** step, including both ends. The result is local to a specified
 pair of parameter patches and a specified box.
 
@@ -153,6 +154,52 @@ expanded by r L to enclose Xⱼ. The floor rules out a pinch. These
 results assume the indicated jets and bounds. They do not verify
 numerical motion derivatives, spline fitting or floating-point code.
 
+## Moving the center with the intersection
+
+The fixed box above must accommodate the velocity of the intersection.
+A smaller region can follow the predicted branch. Start with the tangent
+predictor, fix its proposed free coordinate, then correct the other
+three coordinates by Newton. Call the starting and proposed ending
+parameter vectors x and y. Neither needs to be an exact root.
+
+For 0 ≤ t ≤ 1, take the chord c(t) = x + t (y−x). In the three dependent
+coordinates use positive diagonal scales D. Write c(t) + D z with an
+implicit zero displacement on the free axis. Define
+
+    T(t,z) = z − D⁻¹ P F(c(t) + D z).
+
+The fixed points in z correspond to intersections by `Moving.root`.
+The chord goes through the proposed centers of both endpoint slices
+(`Moving.ends`). Its direction includes the Newton correction, so the
+proof must allow for error in that direction.
+
+Consider one coordinate g(t) of T(t,0). For secant slopes a on [0,t]
+and b on [t,1], direct expansion gives
+
+    g(t) = (1−t) g(0) + t g(1) + t(1−t) (a−b).
+
+If both slopes lie in [l,u], the last term has magnitude at most
+(u−l)/4, since 4t(1−t) ≤ 1. This cancels the common linear motion.
+`Moving.chord` proves the inequality. The term involving the slope
+range matters even if both endpoint residuals vanish. In the quartic
+regression, the intersection is u = 16 k s²(1−s)². At s = 0 and s = 1
+it meets the chord with identical tangent, yet at s = 1/2 it is k away.
+
+Let E be the larger endpoint correction in max norm. Let H be the
+largest component interval width of −D⁻¹ P J₄ (y−x), where J₄ is the
+whole four-column Jacobian over the enclosing box. This bounds the
+variation of the two slopes in each coordinate. If q bounds the
+contraction in z, the new sufficient test is
+
+    q < 1,    E + H/4 + q r ≤ r.
+
+`Moving.continuation` uses this test to establish a unique Lipschitz
+branch throughout the tube. `fromSlices` supplies the same graph,
+iteration and uniqueness argument for both coordinate systems. A finite
+bound on the magnitude of the same rate vector throughout the tube
+supplies the motion hypothesis. Only its interval widths enter the
+radius test.
+
 ## Rust continuation
 
 [The stepper](../src/meeting/continuation.rs) uses the kernel's existing
@@ -166,27 +213,29 @@ sheet. It does not transfer a certificate through a fit.
 
 1. Form the signed minors v of the four-column Jacobian and the lengths
    dᵢ of its columns. Initially omit the coordinate maximizing |vᵢ|dᵢ.
-   For handoffs retain that pivot f. The tangent predictor proposes a
-   free endpoint. Enclose its actual parameter displacement by h.
-2. Use local coordinates x = c + D z where Dᵢᵢ = d_f/dᵢ on the three
-   dependent axes. Take r = 2h. The stored scales define the coordinates.
-   Round box extents outward for derivative bounds and inward for
-   membership. Recompute the scales at each step.
-3. Freeze a numerical inverse P of the dependent Jacobian and check that
-   its interval determinant excludes zero. Bound the maximum row sum
-   q of I − D⁻¹ P J D, the maximum magnitude B of D⁻¹ P ∂ₛF and the
-   centre residual E of D⁻¹ P F. `scaled_row` connects the row bounds
-   to `checked`. With the defect enclosed over the entire box, use
-   Q = q and K = C = 0. Require q < 1 and E + B h + q r ≤ r.
-4. Newton proposes a point on the fixed slice. Check membership and
-   bound its scaled error by ‖D⁻¹ P F‖ / (1−q). Convert to parameter
-   errors and to a world error using the first chart's interval speeds
-   and evaluated position error. Apply the world check to the seed too.
-5. For a handoff the preceding endpoint enclosure must fit inside the
-   new box at the same free coordinate. The [spatial tracer](../src/ssi.rs)
-   retains its turn, distance, closure and fold checks. If the proof
-   fails, ordinary projection can continue the trace and starts a break
-   in the chain. A new certificate only identifies a root near that seed.
+   For handoffs retain that pivot f. Set Dᵢᵢ = d_f/dᵢ on the dependent
+   axes. Recompute the scales at each step.
+2. The tangent predictor chooses the free endpoint. Newton proposes
+   the dependent parameters on that slice. Decline proposals outside
+   a supported chart or too far from the tangent prediction.
+3. Choose a trial radius r of one quarter of the free displacement
+   magnitude. This is a heuristic independent of the proven factor
+   1/4 in the slope bound. Enclose each dependent axis by the hull
+   of its endpoints expanded by Dᵢᵢ r. Keep the exact free interval.
+   Round extents outward for derivative bounds and inward for handoff.
+4. Freeze a numerical inverse P of the midpoint of the enclosed dependent
+   Jacobian J. Check that the interval determinant of P excludes zero.
+   Bound q by the maximum absolute row sum of I − D⁻¹ P J D. Reuse the
+   projected columns to bound H. Check the moving radius test above.
+5. Bound each endpoint's scaled error by ‖D⁻¹ P F‖ / (1−q). Convert
+   to parameter errors and to a world error using the first chart's
+   interval speeds and evaluated position error.
+6. For a handoff the preceding endpoint enclosure must fit inside the
+   new tube at its starting slice with the same free coordinate. The
+   [spatial tracer](../src/ssi.rs) retains its distance, turn, closure
+   and fold checks and its usual step-size policy. If the proof fails,
+   ordinary projection can continue the trace and ends the certificate
+   chain. A new certificate only identifies a root near that seed.
 
 The trust boundary includes the enclosure routines, the calculus linking
 the chart formulas to their derivatives and the mean-value inclusion.
@@ -211,7 +260,7 @@ steps committed to a march and the subset with a certified handoff.
 The slow test separately checks B-rep validity, volume identities,
 mesh closure, duplicate triangles, sag and mesh volume.
 
-### Local results
+### Prior fixed-box results at `4d1690cf`
 
 The comparison uses the folded-sheet regression fix in both modes.
 The library and example were compiled with rustc 1.100.1 at opt-level 3
@@ -233,3 +282,38 @@ The sum of mean Boolean times went from 28.39 s to 26.96 s. Two pairs
 on this case give limited evidence about throughput. The sign of the
 cut difference changed between passes. Most attempts still lack a
 committed certificate, so the mode remains opt-in.
+
+### Moving chord compared with the fixed box
+
+For a direct comparison, build the same benchmark worker against
+`4d1690cf` and the moving version with rustc 1.100.1 at opt-level 3.
+Use `Context::new().certifying_intersections(true)` in **both**
+workers. Each constructs its own pair of members once. Issue requests
+serially, fixed then moving for each operation on pass one and moving
+then fixed on pass two. Measure wall time in `combined` alone, then
+check each solid. This isolates the change in the certificate from
+enabling continuation. The host had a four-CPU quota.
+
+In a separate step-length experiment, propose lengths 0.01 through
+0.49 in increments of 0.01 from both roots at s = 0 in the biquadratic
+example in `tests/meeting.rs`. For both directions and both roots the
+largest passing length increased from 0.05 to 0.13. These are sampled
+limits for that chart. The production tracer still sets the requested
+length using its existing policy.
+
+| Operation | Faces | Fixed box, s | Moving chord, s | Change in mean time |
+| --- | ---: | ---: | ---: | ---: |
+| Intersection | 56 | 10.4752, 9.3075 | 9.8003, 8.2163 | −8.9% |
+| Cut | 71 | 8.8574, 8.7492 | 7.6530, 8.4520 | −8.5% |
+| Union | 81 | 8.0895, 8.2948 | 7.4809, 8.2211 | −4.2% |
+
+Across the three operations the sum of mean times fell from 26.89 s
+to 24.91 s (7.3%). The moving version took less time in all six pairs.
+The sample is small and covers one geometry.
+
+The counts repeated per operation. Certified steps rose from 2,200 of
+7,903 attempts (27.8%) to 3,164 of 7,369 (42.9%). Handoffs rose from
+1,990 to 2,956. These are counts of march steps, not fractions of an
+intersection's arc length. Every result passed its B-rep check and
+retained its face count. The separate mesh and volume regression passed
+for all three moving-chord Booleans.
