@@ -274,6 +274,68 @@ fn a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed() {
     }
 }
 
+/// A non-rational sheet with strictly positive x and y rates along u and v respectively.
+/// Clamping must add zero to just the corresponding derivative, even though it leaves
+/// the pole rectangle unchanged.
+fn wide_net(n: usize) -> Net {
+    let knots = || (0..n+2).map(|i| i.clamp(1,n) as f64-1.).collect();
+    let poles = (0..n).map(|i| (0..n).map(|j| {
+        let (x,y) = (i as f64,j as f64);
+        [x,y,x*y+x*x]
+    }).collect()).collect();
+    Net::of(1,1,knots(),knots(),poles,None)
+}
+
+#[test]
+fn wide_hulls_distinguish_clamping_and_follow_net_edits() {
+    for n in [32,192] {
+        let mut net = wide_net(n);
+        net.check().unwrap();
+        let end = (n-1) as f64;
+        let whole = net.enclose(net.domain());
+        for (u,v) in [(true,false),(false,true),(true,true),(false,false)] {
+            let bx = [[if u { -1. } else { 0.25 },end-0.25],[if v { end+1. } else { end },0.5]];
+            let patch = net.enclose(bx);
+            assert_eq!(patch.at,whole.at);
+            assert_eq!(patch.d[0][0].lo() == 0.,u);
+            assert_eq!(patch.d[1][1].lo() == 0.,v);
+            assert_eq!(patch,net.clone().enclose(bx));
+        }
+        let mut other = net.clone();
+        other.poles[0][0][0] = -5.;
+        assert_eq!(other.enclose(other.domain()).at[0].lo(),-5.);
+        assert_eq!(net.enclose(net.domain()),whole);
+        net.poles[0][0][0] = -10.;
+        net.forget();
+        assert_eq!(net.enclose(net.domain()).at[0].lo(),-10.);
+    }
+}
+
+/// Many more distinct rectangles than slots, with both repeated and competing reads.
+/// Compare every answer with a first scan of a fresh net.
+#[test]
+fn shared_wide_hulls_match_fresh_scans_across_evictions() {
+    let net = wide_net(96);
+    // Vary each of the four limits independently.
+    let cases: Vec<_> = (0..81).map(|i| {
+        let [a,b,c,d] = [1,3,9,27].map(|k| ((i/k)%3) as f64);
+        let bx = [[a+0.2,90.-b],[c+0.7,80.-d]];
+        (bx,net.clone().enclose(bx))
+    }).collect();
+    std::thread::scope(|scope| {
+        for offset in [0,0,17,43] {
+            let (net,cases) = (&net,&cases);
+            scope.spawn(move || {
+                for i in 0..2*cases.len() {
+                    let (bx,expected) = cases[(i+offset)%cases.len()];
+                    assert_eq!(net.enclose(bx),expected);
+                    assert_eq!(net.enclose(bx),expected);
+                }
+            });
+        }
+    });
+}
+
 /// **Every kind of surface is held by its enclosure** (#814 P2): over random boxes, its point and
 /// both partial derivatives at a grid of samples each lie in the enclosure — nets with a kink, a
 /// double knot and uneven weights, blends carried along a line and by a screw.

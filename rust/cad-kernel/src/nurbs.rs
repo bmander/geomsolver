@@ -910,7 +910,8 @@ fn extend<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,high: bo
 }
 
 /// A tensor-product B-spline surface: `poles[i][j]` the pole at `u` index `i` and `v` index `j`, and
-/// for a rational one `weights[i][j]` its weight.
+/// for a rational one `weights[i][j]` its weight. After editing any field in place call
+/// [`Net::forget`] before reading the net again, to discard derived indices and enclosures.
 #[derive(Clone,Debug,PartialEq)]
 pub struct Net {
     pub du: usize,pub dv: usize,pub uknots: Vec<f64>,pub vknots: Vec<f64>,pub poles: Vec<Vec<V>>,pub weights: Option<Vec<Vec<f64>>>,
@@ -920,9 +921,10 @@ pub struct Net {
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
-/// (`NetIndex`), the tree of its poles, and its size.
+/// (`NetIndex`), the tree of its poles, its size and recent wide enclosures.
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct NetKept {
+    pub(crate) hulls: [crate::util::kept::Kept<Box<crate::enclose::Hulls>>;2],
     index: crate::util::kept::Kept<NetIndex>,
     poles: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
     pub(crate) size: crate::util::kept::Kept<f64>,

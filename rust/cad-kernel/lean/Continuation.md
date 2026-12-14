@@ -471,3 +471,59 @@ on each immutable input net could target these large scans first.
 It would need to retain both domain flags and expire with the inputs.
 The counts establish an upper bound on avoidable visits. Actual savings
 depend on lookup costs, memory use and contention between workers.
+
+### Bounded reuse of wide spline enclosures
+
+`Net::enclose` now keeps recent wide hulls on the net itself. The net
+owns the degrees, knots and control points. The key supplies the four
+inclusive index limits and both clamping flags. These are all the inputs
+to `Net::hulled`, so a hit can return its original interval endpoints and
+proof status. There is no quantization of parameter values. Narrow boxes
+and rational surfaces still follow their own enclosure rules.
+
+Each net lazily allocates up to two rings of 32 entries each. Scans of
+fewer than 1,024 poles bypass the cache. Scans of at least 32,768 poles
+use a separate ring to protect large bounds from eviction by smaller
+subdivisions. These cutoffs are performance choices. On contention
+`Held` can recompute a result without waiting. Threads and successive
+Booleans that share an input net can share its entries. Cloning the net
+starts with empty caches. After editing a net in place, call
+`Net::forget` as for its other derived data.
+
+#### Crossed tumbling tori compared with `8c004ae2`
+
+Two workers each built the inputs once, then took turns running the
+same operation. The second pass reversed worker order. Each time covers
+`combined` only, excluding the subsequent B-rep and geometry checks.
+Both builds used rustc 1.100.1 at opt-level 3 on a four-CPU Linux worker.
+
+| Tracer | Operation | Original, s | Cached, s | Reduction in mean time |
+| --- | --- | ---: | ---: | ---: |
+| Default | Intersection | 10.819, 8.767 | 6.687, 5.892 | 35.8% |
+| Default | Cut | 8.684, 8.670 | 6.354, 6.325 | 26.9% |
+| Default | Union | 9.511, 8.404 | 5.843, 5.453 | 36.9% |
+| Adaptive | Intersection | 8.407, 8.508 | 5.563, 5.930 | 32.1% |
+
+The sum of the three default means fell from 27.428 s to 18.277 s
+(33.4%). All eight paired comparisons improved. This small sample
+covers one geometry and includes reuse of the same inputs.
+
+All 16 solids passed their B-rep checks. For each tracer and operation,
+both builds produced the same face, edge and vertex counts and the same
+hash of vertex coordinates, edge connectivity, parameter intervals and
+nine samples per edge curve. The adaptive intersection retained 7,068
+attempts, 3,080 accepted steps and 2,877 handoffs.
+
+A separate diagnostic build checked each eligible answer against a
+fresh scan, including the proof flag and all interval endpoints bit for
+bit. Both intersection tracers passed. During edge–face checks the
+default tracer requested 28,252 wide hulls covering 548,024,009 pole
+visits. The cache left 20,459 scans covering 39,561,657 visits, a
+**92.8% reduction in pole visits**. The adaptive tracer retained
+39,608,354 visits. This includes bypasses of small rectangles and
+excludes the diagnostic reference scans. Scheduling can change how
+often workers recompute a bound.
+
+The separate crossed-tori mesh regression with certified tracing also
+passed. Each mesh had zero open sides and zero duplicate triangles, and
+met the surface deviation and volume tolerances.
