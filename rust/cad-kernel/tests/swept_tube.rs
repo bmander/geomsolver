@@ -414,30 +414,16 @@ fn the_tumbling_torus_builds_by_the_tube_road() {
 /// the tube, sampled at 512 instants and settled by golden section about each sampled basin), a
 /// point counted where it stands deeper than the tolerance.
 fn covered(solid: &cad_kernel::topo::Brep,tube: &Tube,roll: [f64;2],tol: f64) -> (usize,f64) {
+    mesh_depths(solid,tube,roll,tol).into_iter().map(|(d,_)| d)
+        .filter(|&d| d < -tol).fold((0,0f64),|(n,w),d| (n+1,w.min(d)))
+}
+
+/// Depth at each boundary sample and whether it lies on a shared trim.
+pub(crate) fn mesh_depths(solid: &cad_kernel::topo::Brep,tube: &Tube,roll: [f64;2],tol: f64) -> Vec<(f64,bool)> {
     use cad_kernel::query::{Feature,Located,Place};
     let bar = 0.003;
     let m = cad_kernel::mesh::mesh(solid,bar,0.2).unwrap();
     let located = Located::new(solid,tol);
-    let owner = mesh_owners(&m);
-    let depth = |x| pose_depth(tube,roll,x);
-    m.pts.iter().enumerate().map(|(i,&x)| {
-        let d = depth(x);
-        if d >= -tol { return d }
-        // An interior mesh vertex can lie between a trim and its chord,
-        // on the underlying sheet but outside the actual face. Only in
-        // that case, check the nearest B-rep boundary within the mesh
-        // sag at the original depth tolerance. Keep shared edges as is.
-        let f = owner[i];
-        if f == u32::MAX || located.face_place(f as usize,x) != Place::Out { return d }
-        let near = located.nearest_feature(x,bar).expect("mesh vertex beyond the trim by more than the sag");
-        let Feature::Edge {edge,..} = near.feature else { return d };
-        if !solid.faces()[f as usize].loops.iter().flatten().any(|c| c.edge.index() == edge) { return d }
-        depth(near.at)
-    }).filter(|&d| d < -tol).fold((0,0f64),|(n,w),d| (n+1,w.min(d)))
-}
-
-/// Each mesh vertex's face, or u32::MAX on a shared edge.
-fn mesh_owners(m: &cad_kernel::Mesh) -> Vec<u32> {
     let mut owner = vec![None;m.pts.len()];
     for (t,&f) in m.tris.iter().zip(&m.of) {
         for &i in t {
@@ -445,13 +431,24 @@ fn mesh_owners(m: &cad_kernel::Mesh) -> Vec<u32> {
             if *first != f { *first = u32::MAX }
         }
     }
-    owner.into_iter().map(Option::unwrap).collect()
-}
-
-/// Depth at each mesh vertex and whether it lies on a shared trim.
-pub(crate) fn mesh_depths(solid: &cad_kernel::topo::Brep,tube: &Tube,roll: [f64;2]) -> Vec<(f64,bool)> {
-    let m = cad_kernel::mesh::mesh(solid,0.003,0.2).unwrap();
-    m.pts.iter().zip(mesh_owners(&m)).map(|(&x,f)| (pose_depth(tube,roll,x),f == u32::MAX)).collect()
+    let depth = |x| pose_depth(tube,roll,x);
+    let sample = |x,f| {
+        let d = depth(x);
+        if d.abs() <= tol { return d }
+        // An interior mesh vertex can lie between a trim and its chord,
+        // on the underlying sheet but outside the actual face. Only in
+        // that case, check the nearest B-rep boundary within the mesh
+        // sag at the original depth tolerance. Keep shared edges as is.
+        if f == u32::MAX || located.face_place(f as usize,x) != Place::Out { return d }
+        let near = located.nearest_feature(x,bar).expect("mesh vertex beyond the trim by more than the sag");
+        let Feature::Edge {edge,..} = near.feature else { return d };
+        if !solid.faces()[f as usize].loops.iter().flatten().any(|c| c.edge.index() == edge) { return d }
+        depth(near.at)
+    };
+    m.pts.iter().zip(owner).map(|(&x,f)| {
+        let f = f.unwrap();
+        (sample(x,f),f == u32::MAX)
+    }).collect()
 }
 
 /// Full poses and a separate basin search, independent of the trim bounds.
