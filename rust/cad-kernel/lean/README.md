@@ -435,3 +435,12 @@ points of the sorted ticks. Rust supplies the Bézier bounds and numerical
 padding. The theorem does not establish floating-point accuracy or that
 the initial grid intersects every component. Run the Rust regressions with
 `cargo test --release -p cad-kernel --test kernel seed_segments`.
+
+### Discovering interior loops
+
+`Continuation.Discovery` in [Continuation.lean](Continuation.lean)
+covers the stationary minor, parameter contraction, graph and subdivision
+arguments used by the default Boolean seed search. See
+[the assumptions and fallback](Continuation.md#discovering-interior-loops).
+Run `cargo test --release -p cad-kernel --test kernel discovery::` for the
+enclosed-loop and solid-splitting regressions.

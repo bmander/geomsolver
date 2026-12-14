@@ -2,6 +2,7 @@
 //! See lean/Continuation.lean and lean/DerivativeBounds.lean.
 //! A step covers untrimmed charts only. The caller still handles turns,
 //! topology, trim crossings and the singular cases for which we return None.
+pub mod discovery;
 use crate::enclose::{c3, cross3, dot3, sub3, Enclosed, Patch, I3};
 use crate::geom::{Surface, V};
 use crate::util::interval::Iv;

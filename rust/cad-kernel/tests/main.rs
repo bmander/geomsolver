@@ -56,6 +56,7 @@ mod kernel_error;
 mod layers;
 mod linalg;
 mod meeting;
+mod discovery;
 mod net_inverse;
 mod par;
 mod patch_layers;

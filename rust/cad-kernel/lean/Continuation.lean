@@ -697,6 +697,151 @@ theorem faithful_minor (a b c : V R) (d : R) (inv : d*det a b c = 1) (v : V R) :
 
 end Minor
 
+-- Closed interior component discovery (meeting/continuation/discovery.rs).
+-- At a minimum of the first parameter, the two one-sided difference
+-- quotients have opposite weak signs. Express convergence by the
+-- availability of such quotients to every positive accuracy.
+namespace Discovery
+
+omit [DecidableLE R] in
+theorem stationary {v : R}
+    (left : ∀ e : R, 0 < e → ∃ d, d ≤ 0 ∧ v-d < e)
+    (right : ∀ e : R, 0 < e → ∃ d, 0 ≤ d ∧ d-v < e) : v = 0 := by
+  by_cases h : 0 < v
+  · obtain ⟨d,hd⟩ := left v h
+    grind
+  by_cases k : v < 0
+  · obtain ⟨d,hd⟩ := right (-v) (by grind)
+    grind
+  grind
+
+-- With the first velocity zero, differentiation of A = D on the
+-- branch leaves this homogeneous system in the other three velocities.
+-- A nonzero tangent forces the retained minor to vanish.
+omit [DecidableLE R] in
+theorem minor (a b c t : V R) (regular : t ≠ zero)
+    (tangent : applyCols a b c t = zero) : det a b c = 0 := by
+  have hx : det a b c * t.x = 0 := by
+    have h := congrArg (fun v => det v b c) tangent
+    simp only [det, applyCols, zero] at h ⊢
+    grind
+  have hy : det a b c * t.y = 0 := by
+    have h := congrArg (fun v => det a v c) tangent
+    simp only [det, applyCols, zero] at h ⊢
+    grind
+  have hz : det a b c * t.z = 0 := by
+    have h := congrArg (fun v => det a b v) tangent
+    simp only [det, applyCols, zero] at h ⊢
+    grind
+  by_cases h : det a b c = 0
+  · exact h
+  have cancel (x : R) (eq : det a b c * x = 0) : x = 0 := by
+    have help := congrArg (fun v => det a b c * v) eq
+    have sq : 0 < det a b c * det a b c := by
+      by_cases pos : 0 < det a b c
+      · exact OrderedRing.mul_pos pos pos
+      have neg : 0 < -det a b c := by grind
+      have := OrderedRing.mul_pos neg neg
+      grind
+    by_cases pos : 0 < x
+    · have := OrderedRing.mul_pos sq pos
+      grind
+    by_cases neg : x < 0
+    · have := OrderedRing.mul_pos sq (show 0 < -x by grind)
+      grind
+    grind
+  have := cancel _ hx
+  have := cancel _ hy
+  have := cancel _ hz
+  cases t
+  unfold zero at regular
+  grind
+
+-- Isolating one parameter in a projected mean value equation cannot
+-- remove a root. The interval implementation encloses all values of
+-- the other terms together (rest) and of the reciprocal coefficient.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem isolate {x mid coeff recip rest : R} (inv : recip*coeff = 1)
+    (root : rest + coeff*(x-mid) = 0) : x = mid - recip*rest := by
+  have := congrArg (fun z => recip*z) root
+  have := congrArg (fun z => z*(x-mid)) inv
+  grind
+
+-- The dependent box can be asymmetric after clipping against a chart's
+-- domain. Extend the iteration by projecting onto the box (coordinate
+-- clamping in scaled coordinates). This yields an ordinary Slice on a
+-- sufficiently large cube. Its fixed points are all in the original box.
+theorem rectangle (arch : Arch R) (complete : Complete R)
+    {I : R → Prop} {box : V R → Prop} {T : R → V R → V R}
+    {project : V R → V R} {c : V R} {D q B : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (image : ∀ s, I s → ∀ x, box x → box (T s x))
+    (contract : ∀ s, I s → ∀ x y, box x → box y → dist (T s x) (T s y) ≤ q*dist x y)
+    (drift : ∀ s t, I s → I t → ∀ x, box x → dist (T s x) (T t x) ≤ B*gap s t) :
+    ∃ curve : R → V R,
+      (∀ s, I s → ∀ x, (box x ∧ T s x = x) ↔ x = curve s) ∧
+      (∀ s t, I s → I t → (1-q)*dist (curve s) (curve t) ≤ B*gap s t) := by
+  obtain ⟨n,h⟩ := arch (1-q) D (by grind)
+  have pos : 0 ≤ (n : R) := by
+    clear h
+    induction n with
+    | zero => rw [Semiring.natCast_zero]; grind
+    | succ i ih => rw [Semiring.natCast_succ]; grind
+  have wide := OrderedRing.mul_nonneg factor pos
+  let F := fun s x => T s (project x)
+  have slices (s : R) (hs : I s) : Slice (F s) c (n : R) q := by
+    refine ⟨pos,factor,strict,?_,?_⟩
+    · have bound := bounded _ (image s hs _ (into c))
+      unfold F
+      grind
+    · intro x y _ _
+      exact Std.le_trans (contract s hs _ _ (into x) (into y))
+        (OrderedRing.mul_le_mul_of_nonneg_left (shrink x y) factor)
+  obtain ⟨curve,H⟩ := fromSlices arch complete (fun s x => F s x = x)
+    (fun _ _ => Iff.rfl) slices (fun s t hs ht x _ => drift s t hs ht _ (into x))
+  refine ⟨curve,?_,H.motion⟩
+  intro s hs x
+  constructor
+  · rintro ⟨hx,eq⟩
+    have := bounded x hx
+    apply (H.graph s hs x (by grind)).mp
+    show T s (project x) = x
+    rw [fixed x hx,eq]
+  · rintro rfl
+    have eq : T s (project (curve s)) = curve s :=
+      (H.graph s hs _ (H.inside s hs)).mpr rfl
+    have hx := image s hs _ (into (curve s))
+    rw [eq] at hx
+    rw [fixed _ hx] at eq
+    exact ⟨hx,eq⟩
+
+-- An exhausted search has a finite cover. A budget stop has no
+-- constructor. A graph leaf needs a seed connected to *every* root in
+-- the cell, not merely a successful Newton iteration somewhere in it.
+inductive Cover {X : Type} (critical seeded : X → Prop) : (X → Prop) → Prop
+  | excluded {box} (clear : ∀ x, box x → ¬critical x) : Cover critical seeded box
+  | graph {box} (hit : ∀ x, box x → seeded x) : Cover critical seeded box
+  | narrow {box sub} (kept : ∀ x, box x → critical x → sub x)
+      (child : Cover critical seeded sub) : Cover critical seeded box
+  | split {box lo hi} (both : ∀ x, box x → lo x ∨ hi x)
+      (l : Cover critical seeded lo) (r : Cover critical seeded hi) :
+      Cover critical seeded box
+
+theorem Cover.found {X : Type} {critical seeded box : X → Prop}
+    (tree : Cover critical seeded box) (x : X) (inside : box x)
+    (key : critical x) : seeded x := by
+  induction tree with
+  | excluded clear => exact False.elim (clear x inside key)
+  | graph hit => exact hit x inside
+  | narrow kept _ child => exact child (kept x inside key)
+  | split both _ _ l r => exact (both x inside).elim l r
+
+end Discovery
+
 theorem parametric (arch : Arch R) (complete : Complete R)
     (A D : Patch R) (P : V R → V R) (faithful : ∀ v, P v = zero ↔ v = zero)
     {c : V R} {r h q B E : R} (W : Window (corrector A D P) c r h q B E) :

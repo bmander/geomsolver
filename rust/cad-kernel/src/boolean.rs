@@ -1906,8 +1906,9 @@ impl<'a> Arrangement<'a> {
             let read = crate::util::par::map(&groups,|(within,members)| {
                 let mut known: Vec<Curve> = Vec::new();
                 let mut out = Vec::with_capacity(members.len());
+                let mut searches = SeedSearches::default();
                 for &(k,faces) in members {
-                    let r = this.traced_meeting(faces,crossings,&known,*within);
+                    let r = this.traced_meeting(faces,crossings,&known,*within,&mut searches);
                     let failed = r.is_err();
                     if let Ok(t) = &r { known.extend(t[known.len()..].iter().cloned()) }
                     out.push((k,r));
@@ -1920,6 +1921,7 @@ impl<'a> Arrangement<'a> {
                 _ => first = read.into_iter().flatten().collect(),
             }
         }
+        let mut searches = BTreeMap::<_,SeedSearches>::new();
         for (k,faces) in pairs.into_iter().enumerate() {
             let ([sa,sb],[fa,fb]) = (faces.s,faces.f);
             let (a,b) = (self.solids[sa],self.solids[sb]);
@@ -1970,7 +1972,7 @@ impl<'a> Arrangement<'a> {
                     let known = self.shared.traced(ids[0],ids[1]).to_vec();
                     let mut traced = match first.remove(&k) {
                         Some(read) => read?,
-                        _ => self.traced_meeting(faces,crossings,&known,within)?,
+                        _ => self.traced_meeting(faces,crossings,&known,within,searches.entry(ids).or_default())?,
                     };
                     self.shared.add_traced(ids[0],ids[1],traced[known.len()..].iter().cloned());
                     // a traced meeting lying along an edge either face already has is that edge
@@ -2446,7 +2448,7 @@ impl<'a> Arrangement<'a> {
     /// for what no curve yet passes, each found traced in turn, until the search shows nothing
     /// else is there. Where the two only touch is a meeting already known (`Touches`): no trace
     /// starts or passes there.
-    fn traced_meeting(&self,faces: Two,crossings: &Crossings,known: &[Curve],bx: Box3) -> Result<Vec<Curve>,KernelError> {
+    fn traced_meeting(&self,faces: Two,crossings: &Crossings,known: &[Curve],bx: Box3,searches: &mut SeedSearches) -> Result<Vec<Curve>,KernelError> {
         // **a meeting the march finds nearly touching is read from its critical set** (#778 T3, T4;
         // `meeting::marched`, the one fallback): the ridges of one face's distance from the other
         // over its parameters — the touches along curves through the inside of both faces, and the
@@ -2461,7 +2463,7 @@ impl<'a> Arrangement<'a> {
             let on = &crossings.on_face;
             ([side(a,fa),side(b,fb)],on[ob][fb].iter().chain(&on[oa][fa]).map(|&v| self.pool.pts[v as usize]).collect())
         };
-        super::meeting::marched(None,self.tol,past_inputs,&mut |ridged,past| self.traced_meeting_with(faces,crossings,known,ridged,past,bx))
+        super::meeting::marched(None,self.tol,past_inputs,&mut |ridged,past| self.traced_meeting_with(faces,crossings,known,ridged,past,bx,searches))
             .map(|(traced,_)| traced)
     }
 
@@ -2469,7 +2471,7 @@ impl<'a> Arrangement<'a> {
     /// of the meeting, a touch among them a stretch a march ends at; `past` a refusal read past
     /// (`meeting::marched`).
     fn traced_meeting_with(&self,faces: Two,crossings: &Crossings,known: &[Curve],ridged: &super::meeting::Sampled,past: bool,
-        (lo,hi): Box3) -> Result<Vec<Curve>,super::meeting::Unmarched> {
+        (lo,hi): Box3,searches: &mut SeedSearches) -> Result<Vec<Curve>,super::meeting::Unmarched> {
         let (tol,pad) = (self.tol,self.pad);
         let ([oa,ob],[fa,fb]) = (faces.s,faces.f);
         let (a,b) = (self.solids[oa],self.solids[ob]);
@@ -2516,11 +2518,20 @@ impl<'a> Arrangement<'a> {
         let started = crate::util::clock::Instant::now();
         // a sheet's or a face family's wall: no closed form says where a meeting may lie
         let shared = (lo.map(|x| x-pad),hi.map(|x| x+pad));
-        let grid = if sb.sheet() { grid_seeds(b,fb,sa,shared,tol) }
-            else if sa.sheet() { grid_seeds(a,fa,sb,shared,tol) } else { Vec::new() };
+        let discover = || super::meeting::continuation::discovery::interior(sa,sb,shared,tol.length());
+        let interior = if let (Surface::BSpline(_,na),Surface::BSpline(_,nb)) = (sa,sb) {
+            // A surface pair shares its search box. Reuse the interior
+            // proof, or a grid only when the sampled face is identical.
+            searches.splines(na,nb,shared,(ob,fb),discover,
+                || grid_seeds(b,fb,sa,shared,tol))
+        } else {
+            discover().unwrap_or_else(||
+                if sb.sheet() { grid_seeds(b,fb,sa,shared,tol) }
+                else if sa.sheet() { grid_seeds(a,fa,sb,shared,tol) } else { Vec::new() })
+        };
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
-        seeds.extend(grid.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
+        seeds.extend(interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
             .filter(|&p| !touches.touching(p) && !on_known(p)));
         self.say.tracing(faces,surfaces,&seeds);
         let started = crate::util::clock::Instant::now();
@@ -3705,7 +3716,7 @@ impl Narration {
     fn arranged(&self) {
         if !self.timing { return }
         let [t1,t2] = [0,1].map(|k| self.laps.get(k).copied().unwrap_or(0.));
-        eprintln!("time: arrange: edges against faces {t1:.2} s; face pairs {:.2} s (grid seeds {:.2}, traces {:.2}); \
+        eprintln!("time: arrange: edges against faces {t1:.2} s; face pairs {:.2} s (interior seeds {:.2}, traces {:.2}); \
             the rest {:.2} s",t2-t1,*self.grid.lock().unwrap_or_else(|e| e.into_inner()),*self.trace.lock().unwrap_or_else(|e| e.into_inner()),self.clock.elapsed().as_secs_f64()-t2);
     }
 
@@ -4912,6 +4923,35 @@ pub(crate) fn parameters(b: &Brep,fi: usize,whole: bool) -> [[f64;2];2] {
 /// along a spline's two tubes, a seed laid 1.0 off the other's patch was traced from and refused as
 /// the two meeting at 0.19° (#942 T1d-ring).
 fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && distance(s.point(s.inverse(p)),p) > tol.near() }
+
+/// Raw seeds only. All face-specific exclusions, edge seeds and tracing
+/// are applied anew. An arrangement fixes the tolerance. Surface classes
+/// may join nearly coincident sheets, so require the actual same nets.
+#[derive(Default)]
+struct SeedSearches {
+    pairs: Vec<SeedPair>,
+}
+struct SeedPair {
+    a: std::sync::Arc<crate::nurbs::Net>,
+    b: std::sync::Arc<crate::nurbs::Net>,
+    shared: Box3,
+    interior: Option<Vec<V>>,
+    grids: BTreeMap<(Side,usize),Vec<V>>,
+}
+impl SeedSearches {
+    fn splines(&mut self,a: &std::sync::Arc<crate::nurbs::Net>,b: &std::sync::Arc<crate::nurbs::Net>,
+        shared: Box3,face: (Side,usize),search: impl FnOnce() -> Option<Vec<V>>,grid: impl FnOnce() -> Vec<V>) -> Vec<V> {
+        use std::sync::Arc;
+        let index = self.pairs.iter().position(|p| Arc::ptr_eq(a,&p.a) && Arc::ptr_eq(b,&p.b) && shared == p.shared)
+            .unwrap_or_else(|| {
+                self.pairs.push(SeedPair {a:a.clone(),b:b.clone(),shared,interior:search(),grids:BTreeMap::new()});
+                self.pairs.len()-1
+            });
+        let pair = &mut self.pairs[index];
+        if let Some(seeds) = &pair.interior { return seeds.clone() }
+        pair.grids.entry(face).or_insert_with(grid).clone()
+    }
+}
 
 /// Number of intervals along each axis of the face's seed grid.
 const GRID: usize = 24;

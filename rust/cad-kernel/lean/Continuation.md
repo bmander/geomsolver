@@ -600,3 +600,103 @@ The diagnostic build is excluded from timings.
 Both the default and certified crossed-tori regressions passed their
 volume identities, mesh volumes and surface deviation limits. All six
 meshes had zero open sides and zero duplicate triangles.
+
+## Discovering interior loops
+
+Edge crossings already seed open arcs. A loop inside two faces can fit
+between every line of a fixed grid. For the default Boolean path,
+`meeting/continuation/discovery.rs` searches for a witness on each
+closed component inside both parameter charts and the shared spatial
+box. This runs independently of the optional certified marching steps.
+
+Write the residual as $F(u,v,w,z) = A(u,v) - B(w,z)$. A compact regular
+loop has a minimum of $u$. There the two one-sided difference quotients
+force $u'=0$. Differentiating $F=0$ leaves a nonzero vector in the kernel
+of $[A_v,-B_w,-B_z]$. Hence the determinant of these three columns must
+contain zero on any box holding that minimum. Singular points of the
+residual also have zero minor. This is a necessary condition. A zero
+minor alone cannot identify a branch.
+
+Rust uses the following tests on a stack of closed parameter boxes.
+
+1. Reject disjoint position intervals and boxes in which the minor
+   excludes zero. Use the same first parameter for this test throughout
+   the search, including after subdivision.
+2. Enclose the residual about the center by interval partial derivatives.
+   Project it onto the world axes and two approximate normals. Any fixed
+   vector gives a valid scalar equation. Isolate parameters whose
+   coefficients exclude zero, intersect with the old box and retain a
+   small margin to help the graph test.
+3. Choose a free coordinate for a local graph. This choice can differ
+   from the parameter minimized in step 1. Enlarge the other three
+   intervals within the charts, retaining the entire candidate box.
+   Newton proposes a point on the middle slice. With a frozen inverse
+   $P$, enclose $T_s(y)=y-PF(s,y)$ on the enlarged box using the residual
+   at the proposal and the full derivative intervals. Require an
+   invertible $P$, inclusion of every slice image in the box and a
+   weighted maximum row sum $q<1$ for $I-PJ_y$. This gives one continuous
+   graph through all the roots in the candidate box. The residual bound
+   divided by $1-q$, converted to world units, must also put the seed
+   within the modeling tolerance of the middle root.
+4. Bisect along the parameter with greatest estimated spatial reach
+   when the graph test is inconclusive. A failed proof, a stalled split
+   or exhaustion of the search budget returns control to grid seeding.
+   Only a completed cover may replace the grid. Multiple witnesses on
+   one component are allowed.
+
+The Lean results in `Continuation.Discovery` prove the stationary
+velocity and determinant implications, the projected isolation identity,
+existence and uniqueness on a bounded invariant rectangle with Lipschitz
+dependence on the slice, and preservation of witnesses through a finite
+cover. The rectangle proof extends the contraction by a nonexpansive
+projection such as coordinate clamping. It uses the same completeness
+and Archimedean hypotheses as the marching proof. Compactness, the
+chain rule, the interval enclosures, the projection properties and the
+mapping from a graph to a traced component are assumptions at this
+boundary. The proofs do not verify the floating-point implementation,
+the edge crossings, the global trimming or the final B-rep.
+
+The search currently accepts polynomial C¹ spline pairs and such a
+spline against a plane. It allows up to 4,096 poles per chart and
+2,048 visited cells per search. Dense, rational, kinked or unresolved
+pairs retain the grid's limitations. In particular the largest graded
+sheets of the crossed tori still use it. Within an arrangement the
+solver reuses raw seeds for identical spline nets and the same spatial
+box. A fallback grid also requires the identical sampled face. Edge
+seeds, contacts, known-curve tests and trim decisions remain face-specific.
+
+### Crossed tori after the discovery change
+
+Against `c9e55a2c`, using the same two prebuilt members per binary and
+reversing the binary order on the second pass, wall times in seconds were
+
+| Operation | Faces | Previous | With discovery and reuse | Mean reduction |
+| --- | ---: | --- | --- | ---: |
+| Default intersection | 56 | 6.271, 5.725 | 4.574, 5.665 | 14.6% |
+| Default cut | 71 | 6.221, 5.730 | 4.741, 6.418 | 6.6% |
+| Default union | 81 | 5.349, 6.253 | 4.671, 5.102 | 15.8% |
+| Intersection with certified continuation | 56 | 6.305, 5.483 | 5.621, 5.113 | 8.9% |
+
+The sum of the three default means fell from 17.774 s to 15.585 s
+(12.3%). This is a small local sample with variation between runs.
+One cut was slower. Times cover the Boolean only. Each result passed
+`Brep::check` and retained its face, edge and vertex counts. In separate
+instrumented intersections the accumulated seed task times were 4.22 s
+and 1.85 s. These tasks overlap. The elapsed face-pair phase took 3.47 s
+and 2.38 s. These figures combine discovery and reuse. The largest sheets
+exceed the discovery budget, so any savings on their searches come from
+reuse.
+
+The profiled intersections agreed exactly at all 130 vertices. Of 190
+edges sampled at 33 positions each, two changed. Twelve equal-fraction
+comparisons on one edge exceeded the 4.4 × 10⁻⁶ tolerance, with a maximum
+of 6.70 × 10⁻⁶. Searching the corresponding new trimmed edge for a
+point near each old sample gave a maximum distance of 1.11 × 10⁻⁶
+over the 6,270 samples. This is a one-way sample check. It does not bound
+the distance between samples or certify the whole solid.
+
+Both crossed-member integration tests passed the volume identities,
+reference volumes, mesh volumes and sag limits. All six meshes had zero
+open sides and zero duplicate triangles. The default intersection
+volume was 4.6165786643 and the certified-continuation intersection
+volume was 4.6165788164, both within the test's 10⁻⁶ reference tolerance.
