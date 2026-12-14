@@ -299,6 +299,19 @@ seeds and finding exact edges.
 The slow test separately checks B-rep validity, volume identities,
 mesh closure, duplicate triangles, sag and mesh volume.
 
+For a phase breakdown and slow edge–face and face–face pairs, run
+
+```sh
+cargo run --release -p cad-kernel --example crossed_continuation -- 1 --timings 2> phases.log
+```
+
+This enables `Say::Time` inside each timed call. Use the plain command
+for timing comparisons. The log reports elapsed time for the arrangement
+phases, rounded to hundredths of a second. Grid and trace durations are
+sums over parallel tasks within the face-pair phase and can exceed its
+elapsed time. The example compares projection with the current certified
+tracer. Reproducing the historical nominal tracer requires its revision.
+
 ### Prior fixed-box results at `4d1690cf`
 
 The comparison uses the folded-sheet regression fix in both modes.
@@ -390,3 +403,71 @@ larger enclosures, rejected trials or downstream fitting.
 The separate slow regression passed on the adaptive build. The meshes
 of all three results had zero open sides and duplicate triangles, and
 met the sag and volume tolerances.
+
+### Where the Boolean spends its time
+
+A separate profile sampled intersection, cut and union once each with
+ordinary projection, nominal certificates (`a9f55344`) and adaptive
+certificates (`985e7a6b`, also used for projection). On the same four-CPU
+configuration, each optimized worker built both inputs once and ran its
+three operations serially. All nine results passed their B-rep checks
+and had 56, 71 and 81 faces respectively. These runs include logging and
+sampling overhead. Use the paired runs above to compare speeds.
+
+Over 79.16 s of total wall time in `combined`, the kernel's arrangement
+timers attributed 55.4% to setup and edge–face checks, 40.0% to face
+pairs, and 1.1% to splitting and finishing the arrangement. The remaining
+3.5% includes classification, topology assembly and internal validation.
+
+Linux thread CPU timers requested a stack every 2 ms on all four
+threads. Classifying each of 55,586 samples by its enclosing task gives
+the following shares. Inlining and signal coalescing limit precision.
+
+| Task | Projection | Nominal | Adaptive | Pooled |
+| --- | ---: | ---: | ---: | ---: |
+| Edge–face checks | 58.1% | 55.9% | 55.8% | 56.6% |
+| Grid seeding | 22.1% | 23.3% | 23.2% | 22.9% |
+| Tracing including fitting | 11.8% | 12.3% | 13.0% | 12.4% |
+| Other face-pair work | 1.4% | 1.5% | 1.4% | 1.5% |
+| Other arrangement work | 5.5% | 5.8% | 5.6% | 5.6% |
+| Selection, checks and other work | 1.1% | 1.1% | 1.0% | 1.1% |
+
+Within edge–face checks, 81.4% of stacks included `Net::enclose`,
+which bounds a spline surface and its derivatives during root isolation.
+Within grid seeding, 97.8% included `geom::net_search` and 84.0%
+included `geom::net_newton`. These routines can appear on the same
+stack. The continuation step `advance` appeared in 1.3% of all nominal
+samples and 1.2% of all adaptive samples. These profiles do not explain
+the small timing difference between step policies.
+
+Separate source timers on an adaptive intersection measured 16.80
+worker CPU seconds in edge–face checks, 6.35 in grid seeding, 1.58 in
+marching and branch handling, 1.46 placing seeds on traces and 0.38
+fitting and validating curves. Across phases, spline enclosures took
+13.98 worker CPU seconds, including 12.52 scanning wide control-net
+rectangles. This overlaps the task times above.
+
+#### Repeated enclosure work
+
+For a wide box on a non-rational spline, `Net::hulled` uses only the
+immutable net, the two inclusive pole-index ranges and the two flags
+for extending past the domain. Equal keys give identical position and
+partial-derivative intervals, even when the original parameter boxes
+differ. Count one visit per iteration of the inner pole loop.
+
+A separate adaptive intersection counted 55,946 surface net enclosure
+calls during 799 edge–face checks. Grouping just the wide calls by
+the key above gives these ideal reuse limits.
+
+| Scope | Wide scans | Pole visits | Visits avoided |
+| --- | ---: | ---: | ---: |
+| Measured without reuse | 28,252 | 548,024,009 | 0% |
+| Once per key per edge–face check | 14,182 | 373,376,078 | 31.9% |
+| Once per key per Boolean | 3,816 | 28,595,316 | 94.8% |
+
+Just 48 distinct rectangles of at least 100,000 poles accounted for
+438,929,216 visits in 840 calls. A bounded cache shared by the checks
+on each immutable input net could target these large scans first.
+It would need to retain both domain flags and expire with the inputs.
+The counts establish an upper bound on avoidable visits. Actual savings
+depend on lookup costs, memory use and contention between workers.
