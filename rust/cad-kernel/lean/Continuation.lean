@@ -400,6 +400,31 @@ theorem scaled {a x y D : R} (bound : gap x y ≤ D) :
 def RowBound (q : R) (u v : V R) (x y : R) : Prop :=
   ∃ a : V R, x-y = row a u v ∧ weight a ≤ q
 
+-- The Rust window rescales coordinates by a positive diagonal D.
+-- A secant row a of I-PJ in chart coordinates becomes a row of
+-- I-D⁻¹PJD. The three interval magnitudes b need not be attained
+-- simultaneously. The equations below clear the output divisor d.
+theorem scaled_row {q d x y : R} {u v a b scale r : V R}
+    (pos : 0 < d)
+    (secant : d*(x-y) = a.x*scale.x*(u.x-v.x) + a.y*scale.y*(u.y-v.y) +
+      a.z*scale.z*(u.z-v.z))
+    (rx : d*r.x = a.x*scale.x) (ry : d*r.y = a.y*scale.y) (rz : d*r.z = a.z*scale.z)
+    (bx : gap r.x 0 ≤ b.x) (by' : gap r.y 0 ≤ b.y) (bz : gap r.z 0 ≤ b.z)
+    (sum : b.x+b.y+b.z ≤ q) : RowBound q u v x y := by
+  refine ⟨r, ?_, by unfold weight; grind⟩
+  unfold row
+  rw [← rx, ← ry, ← rz] at secant
+  let w := r.x*(u.x-v.x) + r.y*(u.y-v.y) + r.z*(u.z-v.z)
+  change x-y = w
+  have eq : d*(x-y) = d*w := by unfold w; grind
+  by_cases h : x-y < w
+  · have := OrderedRing.mul_pos pos (show 0 < w-(x-y) by grind)
+    grind
+  · by_cases h' : w < x-y
+    · have := OrderedRing.mul_pos pos (show 0 < (x-y)-w by grind)
+      grind
+    · grind
+
 theorem row_bound {q x y : R} {u v : V R} (H : RowBound q u v x y) :
     gap x y ≤ q*dist u v := by
   obtain ⟨a,eq,h⟩ := H

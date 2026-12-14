@@ -417,4 +417,9 @@ cargo test -p cad-kernel --test kernel swept_tumbles
 `lean -DwarningAsError=true Continuation.lean` in this directory.
 The proof bounds a regular intersection branch in a parameter box,
 including the permitted step, correction error and transfer to the
-next box. The Rust marcher does not yet consume these certificates.
+next box. [DerivativeBounds.lean](DerivativeBounds.lean) covers the spline,
+rotation and regular tube bounds. Check it with
+`lean -DwarningAsError=true DerivativeBounds.lean`.
+The Rust tracer can try local certificates with
+`Context::new().certifying_intersections(true)`. See the derivation
+for the proof assumptions, fallback and paired benchmark.

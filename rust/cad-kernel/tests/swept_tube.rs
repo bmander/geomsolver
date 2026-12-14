@@ -813,7 +813,18 @@ fn the_crossed_reverse_member_builds_by_the_tube_road() {
 /// intersection against the last working release as well as the identities.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, two crossed members and their three Booleans, ~4 min")]
-fn the_crossed_members_combine() {
+fn the_crossed_members_combine() { crossed_booleans() }
+
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, crossed Booleans with certified continuation")]
+fn certified_crossed_members_combine() {
+    let ctx = cad_kernel::Context::new().certifying_intersections(true);
+    ctx.run(crossed_booleans);
+    let [attempts,steps,handoffs] = ctx.counts().continuation();
+    assert!(attempts >= steps && steps > handoffs && handoffs > 0);
+}
+
+fn crossed_booleans() {
     use cad_kernel::boolean::{combined,Op};
     use cad_kernel::props::volume;
     let member = |observer: f64| {

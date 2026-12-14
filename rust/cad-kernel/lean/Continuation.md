@@ -10,6 +10,7 @@ Run from this directory with Lean 4.24.0 and its standard library.
 
 ```sh
 lean -DwarningAsError=true Continuation.lean
+lean -DwarningAsError=true DerivativeBounds.lean
 ```
 
 ## Choose a free coordinate
@@ -55,8 +56,9 @@ and each pair x,y in a slice, supply a row aᵢ with
 The mean value theorem applied separately to each component along the
 segment gives such rows from the smooth bounds above. Different rows can
 come from different points. `rows` proves contraction from these rows.
-The geometric derivative enclosures and the mean value step are external
-obligations. The worked polynomial example proves its secants directly.
+The geometric bounds below supply some of the ingredients. The general
+mean value step remains an external obligation. The polynomial example
+proves its secants directly.
 
 `accept` tests nonnegative inputs, h > 0, q < 1 and the budget
 
@@ -110,18 +112,124 @@ branch to another exact solution outside the box, at least 1/2 away.
 A residual check alone accepts both. Five exact rational tests exercise
 the scalar decision, including the step limit and a step 1/1024 beyond it.
 
-## From the proof to the kernel
+## From a control net to a Jacobian interval
 
-A first Rust experiment can keep the existing predictor and validate a
-candidate on its actual slice. Measure accepted step lengths, interval
-evaluation cost and rejected projections on folded sheets, including the
-crossed tumbling tori. To claim certification, enclose all arithmetic
-outward, handle periodic chart coordinates consistently and check the
-patch and trim domains. A change of pivot needs a validated coordinate
-transfer. Near singularities subdivision, another chart or a separate
-event solver may be needed.
+[DerivativeBounds.lean](DerivativeBounds.lean) works coordinate by
+coordinate. It also applies to a fixed linear projection of the poles.
+On an open span with knots t, degree p and adjacent poles Cᵢ and Cᵢ₊₁,
+the derivative poles are
 
-The step h measures a scaled parameter. It is not a world-space distance
-or a tessellation tolerance. This theorem does not guarantee discovery
-of disconnected components, exclude other parameterizations of the same
-world point, certify the current Newton loop or establish a runtime gain.
+    Dᵢ = p (Cᵢ₊₁ − Cᵢ) / (tᵢ₊ₚ₊₁ − tᵢ₊₁).
+
+* `basis_rate` proves the algebraic induction step for the Cox–de Boor
+  derivative. The shared lower-degree term cancels. Empty sides contribute
+  zero. The two product rules and lower-degree recurrence are inputs.
+* `telescope` rewrites the differentiated row as a weighted sum of Dᵢ.
+  `net` bounds it given nonnegative lower-degree basis weights of unit
+  mass and valid knot widths. The transverse blends and blossom
+  restriction stay in the hull. Apply again with the axes exchanged.
+* `bezier_secant` proves a finite difference bound directly by induction
+  on de Casteljau evaluation. If adjacent differences lie in [l,h], the
+  change over unit-span coordinates s ≤ t lies in
+  [(t−s) p l, (t−s) p h]. Divide by the actual span width for a rate
+  in knot coordinates. This calculation also works at the endpoints.
+* `rational` uses W X′ = A′ − X W′ for the homogeneous numerator A
+  and positive weight W. Interval evaluation must enclose all three
+  terms and keep the denominator away from zero.
+
+The rotation bounds `turn` and `profile` use the unit sine/cosine
+identity for a screw with axial travel k per radian. For the tumbling
+torus let S(θ,t) be its moving core circle, n = Sθ × St, N = n/|n| and
+X = S ± r N. Differentiating in either parameter j gives
+
+    nⱼ = Sθⱼ × St + Sθ × Stⱼ
+    |n| Nⱼ = nⱼ − N (N · nⱼ).
+
+Given squared norm bounds U and V on the two cross products from
+`cross_size`, `normal_size` gives |nⱼ|² ≤ 2(U+V). Then
+`projected` and `tube` show that a positive area floor m ≤ |n| and
+|nⱼ| ≤ m L give |(Nⱼ)ᵢ| ≤ L. Each component interval of Sⱼ can be
+expanded by r L to enclose Xⱼ. The floor rules out a pinch. These
+results assume the indicated jets and bounds. They do not verify
+numerical motion derivatives, spline fitting or floating-point code.
+
+## Rust continuation
+
+[The stepper](../src/meeting/continuation.rs) uses the kernel's existing
+[point and derivative intervals](../src/enclose.rs). It requires bounded
+enclosures marked proved, checks spline and defined chart domains, and
+declines discontinuities and unsupported surfaces. A work limit
+of 16 knot entries per axis lets broad boxes fall back early. For the crossed
+Booleans the charts are those of the constructed B-reps, including
+fitted nets. The tube bound above concerns the underlying analytic
+sheet. It does not transfer a certificate through a fit.
+
+1. Form the signed minors v of the four-column Jacobian and the lengths
+   dᵢ of its columns. Initially omit the coordinate maximizing |vᵢ|dᵢ.
+   For handoffs retain that pivot f. The tangent predictor proposes a
+   free endpoint. Enclose its actual parameter displacement by h.
+2. Use local coordinates x = c + D z where Dᵢᵢ = d_f/dᵢ on the three
+   dependent axes. Take r = 2h. The stored scales define the coordinates.
+   Round box extents outward for derivative bounds and inward for
+   membership. Recompute the scales at each step.
+3. Freeze a numerical inverse P of the dependent Jacobian and check that
+   its interval determinant excludes zero. Bound the maximum row sum
+   q of I − D⁻¹ P J D, the maximum magnitude B of D⁻¹ P ∂ₛF and the
+   centre residual E of D⁻¹ P F. `scaled_row` connects the row bounds
+   to `checked`. With the defect enclosed over the entire box, use
+   Q = q and K = C = 0. Require q < 1 and E + B h + q r ≤ r.
+4. Newton proposes a point on the fixed slice. Check membership and
+   bound its scaled error by ‖D⁻¹ P F‖ / (1−q). Convert to parameter
+   errors and to a world error using the first chart's interval speeds
+   and evaluated position error. Apply the world check to the seed too.
+5. For a handoff the preceding endpoint enclosure must fit inside the
+   new box at the same free coordinate. The [spatial tracer](../src/ssi.rs)
+   retains its turn, distance, closure and fold checks. If the proof
+   fails, ordinary projection can continue the trace and starts a break
+   in the chain. A new certificate only identifies a root near that seed.
+
+The trust boundary includes the enclosure routines, the calculus linking
+the chart formulas to their derivatives and the mean-value inclusion.
+For continuous piecewise smooth spans, partition a segment at the knots
+and take the hull of the one-sided bounds. No claim covers component
+discovery, trimmed topology, singularities or the entire Boolean.
+
+## Reproduce the crossed tumbling tori experiment
+
+From the Rust workspace run
+
+```sh
+cargo run --release -p cad-kernel --example crossed_continuation -- 2
+cargo test --release -p cad-kernel --test kernel certified_crossed_members_combine -- --include-ignored
+```
+
+The example builds the two members once, then times each Boolean with
+ordinary projection and with certified steps enabled, alternating which
+runs first. Checks and volume integration are outside the timer.
+`Counts::continuation()` counts attempts (including retries), certified
+steps committed to a march and the subset with a certified handoff.
+The slow test separately checks B-rep validity, volume identities,
+mesh closure, duplicate triangles, sag and mesh volume.
+
+### Local results
+
+The comparison uses the folded-sheet regression fix in both modes.
+The library and example were compiled with rustc 1.100.1 at opt-level 3
+on a Linux worker with a four-CPU quota. The two sweeps took 20.60 s
+together, once per benchmark run. Each timing below is for one Boolean.
+
+| Operation | Faces | Projection, s | Continuation enabled, s | Change in mean time |
+| --- | ---: | ---: | ---: | ---: |
+| Intersection | 56 | 9.3709, 10.0254 | 8.8816, 8.9304 | −8.2% |
+| Cut | 71 | 9.1910, 9.8621 | 8.7830, 10.4777 | +1.1% |
+| Union | 81 | 8.9141, 9.4185 | 8.1977, 8.6451 | −8.1% |
+
+Each enabled operation committed 2,200 certified steps from 7,903
+attempts (27.8%), including 1,990 handoffs. Face counts agreed and
+absolute volume differences were below 1.7 × 10⁻⁸. In the slow test
+all three meshes had zero open sides and zero duplicate triangles.
+
+The sum of mean Boolean times went from 28.39 s to 26.96 s. Two pairs
+on this case give limited evidence about throughput. The sign of the
+cut difference changed between passes. Most attempts still lack a
+committed certificate, so the mode remains opt-in.

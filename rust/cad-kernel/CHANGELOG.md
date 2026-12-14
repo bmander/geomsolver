@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Added experimental local continuation for sheet intersections via
+  `Context::certifying_intersections(true)`. Regular steps can now carry a
+  certified root enclosure forward. Inconclusive steps use the existing
+  projection. `Counts::continuation()` reports attempts, accepted steps
+  and handoffs. The default tracer is unchanged.
+
 - Fixed a 0.38.3 regression in the intersection, union and difference of
   crossed tumbling tori. The intersection tracer now shortens a step when
   projection jumps to a distant part of a folded sheet. A sheet meeting

@@ -3278,6 +3278,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         (n > SHALLOW).then(|| scale(t,1./n))
     };
     let shallow = |p: V| Shallow::of(a,b,p);
+    use crate::meeting::continuation::{advance,Landing};
+    use crate::util::context::{self,Count};
+    let certify = context::certifying() && (a.sheet() || b.sheet());
     let probe = Traced::new(a.clone(),b.clone(),vec![],false);
     let diag = norm(sub(hi,lo)).max(tol.length());
     let h0 = (a.feature_within(lo,hi).min(b.feature_within(lo,hi))/12.).min(diag/24.).max(diag*LEAST_STEP);
@@ -3360,12 +3363,26 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
             let mut facing = dot(cross(a.gradient(p),b.gradient(p)),t) > 0.;
             // how many steps running have landed back where they stood (`stalled` below), and the
             // path's boxes, each over 32 of its steps (`on_path`)
+            let mut prior: Option<Landing> = None;
             let mut stalled = 0;
             let mut boxes: Vec<(V,V)> = Vec::new();
             for _ in 0..100_000 {
                 // each step counted against the build's budget (#777 V3): a stopped build ends here
                 if !crate::util::meter::charge(crate::util::meter::Stage::Trace,1,|| (p,format!("{} × {}",a.kind(),b.kind()))) { break }
-                let q = probe.project(add(p,scale(t,h)));
+                // Keep the pivot and root enclosure until the trace needs
+                // an ordinary projection. Discard a rejected trial entirely.
+                let step = if certify {
+                    context::count(Count::ContinuationAttempts,1);
+                    let uv = prior.map(|v| v.uv).unwrap_or_else(|| crate::util::warm::kept(|| {
+                        let ([u,v],[w,z]) = (a.inverse(p),b.inverse(p));
+                        [u,v,w,z]
+                    }));
+                    advance(a,b,uv,p,t,h,tol.length(),prior.as_ref()).filter(|v| {
+                        let d = dot(sub(v.point,p),t);
+                        d >= 0.5*h && distance(v.point,p) <= 1.5*h
+                    })
+                } else { None };
+                let q = step.map(|v| v.point).unwrap_or_else(|| probe.project(add(p,scale(t,h))));
                 // a projection that does not reach both surfaces: a step too long (shortened), or past a
                 // sheet's domain, where its foot is held at the edge (still so at the least step): the
                 // end of this direction. Past the edge a sheet's signed distance runs on along its
@@ -3375,7 +3392,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                     let off = |s: &Surface| s.off_patch(q).unwrap_or(0.);
                     off_both(a,b,q).max(off(a)).max(off(b)) <= tol.flat()
                 };
-                if !lands(q) {
+                if step.is_none() && !lands(q) {
                     // a step too long for the projection to land: shorter, as a turn too sharp is
                     if h > h0*SHORTEST { h /= 2.; continue }
                     if super::debug() {
@@ -3514,6 +3531,11 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                         break
                     }
                 } else { stalled = 0 }
+                if step.is_some() {
+                    context::count(Count::CertifiedSteps,1);
+                    if prior.is_some() { context::count(Count::Handoffs,1) }
+                }
+                prior = step;
                 pts.push(q);
                 if !inside(q,h) { break }
                 p = q;
