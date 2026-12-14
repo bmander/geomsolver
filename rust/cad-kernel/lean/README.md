@@ -423,3 +423,15 @@ rotation and regular tube bounds. Check it with
 The Rust tracer can try local certificates with
 `Context::new().certifying_intersections(true)`. See the derivation
 for the proof assumptions, fallback and paired benchmark.
+
+### Grid segments for spline intersections
+
+Check [GridSeeds.lean](GridSeeds.lean) with
+`lean -DwarningAsError=true GridSeeds.lean`. The theorem `GridSeeds.keep`
+gives necessary conditions for a segment to contain a seed in the shared
+face box within the prescribed distance of the other sheet. It applies
+in either grid direction. It assumes valid span boxes and the partition
+points of the sorted ticks. Rust supplies the Bézier bounds and numerical
+padding. The theorem does not establish floating-point accuracy or that
+the initial grid intersects every component. Run the Rust regressions with
+`cargo test --release -p cad-kernel --test kernel seed_segments`.

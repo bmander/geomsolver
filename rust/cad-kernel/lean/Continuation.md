@@ -527,3 +527,76 @@ often workers recompute a bound.
 The separate crossed-tori mesh regression with certified tracing also
 passed. Each mesh had zero open sides and zero duplicate triangles, and
 met the surface deviation and volume tolerances.
+
+### Filtering grid segments before nearest-point search
+
+For two spline sheets, a grid seed that reaches tracing must lie in
+the shared face box. It must also pass `off_patch`, which requires a
+point on the second sheet no farther away than `tol.near()`. Therefore
+the first sheet's span box must meet the shared box, and the span box
+grown by that tolerance must overlap a span box on the second sheet.
+The existing Bézier span indices provide both spatial tests.
+
+The key parameter test is on **segments**. Consider a grid line running
+along u at tick v[j]. A candidate span must contain v[j]. For u, let l
+count ticks strictly below the span and h count ticks at or below its
+upper limit. Only segments starting at indices from l − 1 to h − 1,
+inclusive and clipped to the grid, can enter the span. This works even
+for l = h. A span strictly between ticks can still contain a crossing.
+The same rule with u and v exchanged handles the other direction.
+
+The old filter required all parameter limits to be inside the net.
+On the reverse tumbling torus all ten spline faces exceeded at least
+one limit by a few units of floating-point rounding. A first experiment
+retaining that restriction gave no overall gain. Since `Net::d1` clamps
+parameters, `seed_segments` clamps the ticks for the span lookup alone.
+The original parameters remain in use for point evaluation and root
+finding. Unordered or nonfinite ticks leave every segment eligible.
+
+[GridSeeds.lean](GridSeeds.lean) proves the necessary tests and the
+clamping argument under the stated enclosure and tick assumptions.
+The Rust filter adds a numerical margin to the boxes. This proof
+does not certify the floating-point implementation or completeness of
+the 24-interval grid. Skipping a projection can also change a later
+Newton starting guess and the last digits of the resulting geometry.
+
+#### Crossed tumbling tori compared with the hull cache at `b022940c`
+
+Two workers each constructed both inputs once. For each operation they
+ran serially in opposite orders on two passes. The timer covers
+`combined` alone, with checks and edge sampling after each call. Both
+builds used rustc 1.100.1 at opt-level 3 on a four-CPU Linux worker.
+
+| Tracer | Operation | Original, s | Filtered, s | Reduction in mean time |
+| --- | --- | ---: | ---: | ---: |
+| Default | Intersection | 7.584, 6.404 | 6.402, 5.051 | 18.1% |
+| Default | Cut | 6.684, 6.332 | 5.726, 5.479 | 13.9% |
+| Default | Union | 6.327, 6.490 | 5.870, 5.740 | 9.4% |
+| Adaptive | Intersection | 7.129, 6.310 | 5.487, 5.454 | 18.6% |
+
+The sum of default means fell from 19.910 s to 17.133 s (13.9%).
+A separate default intersection with `Say::Time` showed accumulated
+grid task durations falling from 6.46 s to 3.23 s. These parallel
+tasks overlap. Elapsed time for the face-pair phase went from 3.69 s
+to 2.77 s. This small sample covers one geometry.
+
+All 16 timed solids passed their B-rep checks, retaining the same
+numbers of faces, edges and vertices. Geometry hashes changed across
+builds and repeated within each build. On the profiled intersection
+the maximum difference across 6,400 corresponding vertex and edge
+samples was 1.86 × 10⁻¹² model units at a tolerance of 4.4 × 10⁻⁶.
+Adaptive continuation attempts fell from 7,068 to 6,997.
+
+A diagnostic build replayed the original and filtered routines from
+the same saved starting guesses for each of 145 grid calls during one
+default intersection. All 77 spline pairs used the new filter. Each
+would have bypassed the old one. Grid-point implicit evaluations fell
+from 49,750 to 17,000 (65.8%), and root trial evaluations from 15,450
+to 12,525. Both routines kept the same 3,415 grid segments after the
+patch and shared-box tests, before screening out known curves and
+tangencies. The largest seed displacement was 2.69 × 10⁻¹⁴ or less.
+The diagnostic build is excluded from timings.
+
+Both the default and certified crossed-tori regressions passed their
+volume identities, mesh volumes and surface deviation limits. All six
+meshes had zero open sides and zero duplicate triangles.

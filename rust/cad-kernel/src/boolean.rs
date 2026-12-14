@@ -4913,8 +4913,56 @@ pub(crate) fn parameters(b: &Brep,fi: usize,whole: bool) -> [[f64;2];2] {
 /// the two meeting at 0.19° (#942 T1d-ring).
 fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && distance(s.point(s.inverse(p)),p) > tol.near() }
 
+/// Number of intervals along each axis of the face's seed grid.
+const GRID: usize = 24;
+type Segments = [[[bool;2];GRID+1];GRID+1];
+
+/// Grid segments on sheet `a` that could supply a seed on sheet `b`. Entry
+/// `[i][j][k]` denotes the edge from (i,j) in the positive k direction.
+/// A seed in the shared box must be within `pad` of the other patch (`off_patch`).
+/// Thus its knot span meets that box and its padded Bézier hull overlaps at least
+/// one of the other sheet's span boxes. Mark only the grid lines that actually
+/// pass through such a span. A span entirely between grid lines needs no feet.
+///
+/// Use the grid's actual ticks, including ties at knots. If ticks in a closed
+/// span have indices l..h (h exclusive), the segments meeting it start at
+/// l-1 through h-1, clipped to the grid. This includes the segment containing
+/// a span with no tick in it and both neighbours of a tick on the boundary.
+pub fn seed_segments(a: &crate::nurbs::Net,b: &crate::nurbs::Net,ticks: &[[f64;GRID+1];2],shared: Box3,pad: f64) -> Segments {
+    use crate::util::bvh::Bounds;
+    // Net::d1 clamps to the domain, including at parameters just beyond a rim.
+    // Clamp the ticks for the span lookup only. Clamping is monotone, so every
+    // point evaluated between two ticks stays between their clamped values.
+    let domain = a.domain();
+    if !ticks.iter().all(|t| t.is_sorted() && t[0].is_finite() && t[GRID].is_finite()) {
+        return [[[true;2];GRID+1];GRID+1]
+    }
+    let ticks = [0,1].map(|k| ticks[k].map(|x| x.clamp(domain[k][0],domain[k][1])));
+    let (a,b) = (crate::nurbs::net_index(a),crate::nurbs::net_index(b));
+    let mut edges = [[[false;2];GRID+1];GRID+1];
+    // Allow for rounding in the span boxes and the points evaluated on the sheets.
+    let grow = |bounds: Bounds<3>,r: f64| {
+        let d: V = std::array::from_fn(|k| r+part::ROUNDED*(1.+bounds.lo[k].abs().max(bounds.hi[k].abs())));
+        Bounds {lo:std::array::from_fn(|k| bounds.lo[k]-d[k]),hi:std::array::from_fn(|k| bounds.hi[k]+d[k])}
+    };
+    a.tree.query_box(grow(Bounds {lo:shared.0,hi:shared.1},0.),|s| {
+        let [u,v] = [0,1].map(|k| {
+            let [lo,hi] = a.spans[s][k];
+            ticks[k].partition_point(|&x| x < lo)..ticks[k].partition_point(|&x| x <= hi)
+        });
+        if u.is_empty() && v.is_empty() { return }
+        let mut possible = false;
+        b.tree.query_box(grow(a.boxes[s],pad),|_| possible = true);
+        if !possible { return }
+        let along = |r: &std::ops::Range<usize>| r.start.saturating_sub(1)..r.end.min(GRID);
+        for i in along(&u) { for j in v.clone() { edges[i][j][0] = true } }
+        for i in u { for j in along(&v) { edges[i][j][1] = true } }
+    });
+    edges
+}
+
 /// Where a grid across face `fi` of `b`, in its parameters' box, crosses `other`: each grid line's
-/// change of sign in `other`'s implicit found by bisection, then pulled onto both surfaces by the
+/// change of sign in `other`'s implicit found by false position, then pulled onto both surfaces by the
 /// trace, each kept only on `other`'s patch (`off_patch`). Seeds for curves no edge crosses.
 ///
 /// **Only where a seed may be kept** (`shared`, the two faces' box): the other's distance is read at
@@ -4924,11 +4972,17 @@ fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && di
 /// thread's fans, each wound a whole turn about the worm's axis, were read across all of it for a
 /// meeting with a wall along a few degrees of it, 1 100 core-seconds of the arrangement's seeding.
 fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),tol: Tol) -> Vec<V> {
-    const N: usize = 24;
+    const N: usize = GRID;
     let f = &b.faces()[fi];
-    let [[lo0,hi0],[lo1,hi1]] = parameters(b,fi,false);
-    let (lo,hi) = ([lo0,lo1],[hi0,hi1]);
-    let at = |i: usize,j: usize| [lo[0]+(hi[0]-lo[0])*i as f64/N as f64,lo[1]+(hi[1]-lo[1])*j as f64/N as f64];
+    let ticks = parameters(b,fi,false).map(|[lo,hi]| std::array::from_fn(|i| lo+(hi-lo)*i as f64/N as f64));
+    let at = |i: usize,j: usize| [ticks[0][i],ticks[1][j]];
+    let edges = match (&f.surface,other) {
+        (Surface::BSpline(_,a),Surface::BSpline(_,b)) => seed_segments(a,b,&ticks,(blo,bhi),tol.near()),
+        _ => [[[true;2];N+1];N+1],
+    };
+    if !edges.iter().flatten().any(|e| e[0] || e[1]) { return Vec::new() }
+    let active = |i: usize,j: usize| edges[i][j][0] || edges[i][j][1]
+        || (i > 0 && edges[i-1][j][0]) || (j > 0 && edges[i][j-1][1]);
     let points: Vec<Vec<V>> = (0..=N).map(|i| (0..=N).map(|j| f.surface.point(at(i,j))).collect()).collect();
     let reach = |i: usize,j: usize| -> f64 {
         let mut r = 0f64;
@@ -4939,33 +4993,7 @@ fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),t
         r
     };
     let near = |i: usize,j: usize| { let (p,r) = (points[i][j],reach(i,j)+tol.length()); (0..3).all(|k| p[k] >= blo[k]-r && p[k] <= bhi[k]+r) };
-    // Only a span within off_patch's reach of the other sheet can
-    // contribute a seed. Cover its parameter rectangle by grid cells,
-    // keeping all four corners, so both ends of every possible bracket
-    // are still read. Leave extrapolated and wrapped grids alone.
-    let mut active = [[true;N+1];N+1];
-    if let (Surface::BSpline(_,a),Surface::BSpline(_,b)) = (&f.surface,other) {
-        let domain = a.domain();
-        if (0..2).all(|k| domain[k][0] <= lo[k] && lo[k] < hi[k] && hi[k] <= domain[k][1]) {
-            let (a,b) = (crate::nurbs::net_index(a),crate::nurbs::net_index(b));
-            active = [[false;N+1];N+1];
-            for (&span,bounds) in a.spans.iter().zip(&a.boxes) {
-                let pad = tol.near();
-                let grown = crate::util::bvh::Bounds {lo:bounds.lo.map(|x| x-pad),hi:bounds.hi.map(|x| x+pad)};
-                let mut possible = false;
-                b.tree.query_box(grown,|i| possible |= b.boxes[i].overlaps(grown));
-                if !possible { continue }
-                let [u,v] = [0,1].map(|k| {
-                    let index = |t: f64| ((t-lo[k])/(hi[k]-lo[k])*N as f64).clamp(0.,N as f64);
-                    let l = index(span[k][0]).floor() as usize;
-                    let h = index(span[k][1]).ceil() as usize;
-                    l.saturating_sub(1)..=(h+1).min(N)
-                });
-                for row in &mut active[u] { row[v.clone()].fill(true) }
-            }
-        }
-    }
-    let grid: Vec<Vec<f64>> = (0..=N).map(|i| (0..=N).map(|j| if active[i][j] && near(i,j) { other.implicit(points[i][j]) } else { f64::NAN }).collect()).collect();
+    let grid: Vec<Vec<f64>> = (0..=N).map(|i| (0..=N).map(|j| if active(i,j) && near(i,j) { other.implicit(points[i][j]) } else { f64::NAN }).collect()).collect();
     let mut seeds = Vec::new();
     // **each sign change settled by false position** (#1013): the root sought where the distance's
     // chord across the bracket crosses nothing, its weight at an end kept twice halved (Illinois),
@@ -5004,8 +5032,8 @@ fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),t
     };
     let bracket = |x: f64,y: f64| !x.is_nan() && !y.is_nan() && (x < 0.) != (y < 0.);
     for i in 0..=N { for j in 0..=N {
-        if i < N && bracket(grid[i][j],grid[i+1][j]) { root(at(i,j),at(i+1,j),grid[i][j],grid[i+1][j]); }
-        if j < N && bracket(grid[i][j],grid[i][j+1]) { root(at(i,j),at(i,j+1),grid[i][j],grid[i][j+1]); }
+        if i < N && edges[i][j][0] && bracket(grid[i][j],grid[i+1][j]) { root(at(i,j),at(i+1,j),grid[i][j],grid[i+1][j]); }
+        if j < N && edges[i][j][1] && bracket(grid[i][j],grid[i][j+1]) { root(at(i,j),at(i,j+1),grid[i][j],grid[i][j+1]); }
     } }
     seeds
 }

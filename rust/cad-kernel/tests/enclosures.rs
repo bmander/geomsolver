@@ -688,3 +688,59 @@ fn a_circle_touching_a_torus_is_read_alike_at_every_attitude() {
         }
     }
 }
+
+/// A small flat target for the grid tests.
+fn seed_target([x,y,z]: V) -> Net {
+    let knots = vec![0.,0.,1.,1.];
+    let poles = [x-0.01,x+0.01].map(|u| vec![[u,y-0.01,z],[u,y+0.01,z]]);
+    Net::of(1,1,knots.clone(),knots,poles.into(),None)
+}
+
+/// A target crossing a single grid segment strictly between ticks. No grid point
+/// is in the target. A knot exactly on a tick keeps the segments on both sides.
+#[test]
+fn seed_segments_keep_closed_brackets_and_respect_clearance() {
+    use cad_kernel::boolean::seed_segments;
+    let mut a = wide_net(97);
+    for p in a.poles.iter_mut().flatten() { p[2] = 0. }
+    let ticks = [std::array::from_fn(|i| (4*i) as f64);2];
+    let shared = ([0.;3],[96.;3]);
+    let b = seed_target([41.5,48.,0.125]);
+    let edges = seed_segments(&a,&b,&ticks,shared,0.125);
+    assert!(edges[10][12][0]);
+    assert_eq!(edges.iter().flatten().flatten().filter(|&&e| e).count(),1);
+    assert!(!seed_segments(&a,&b,&ticks,shared,0.12)[10][12][0]);
+    assert!(!seed_segments(&a,&b,&ticks,([0.;3],[20.;3]),0.125)[10][12][0]);
+    let at = seed_target([40.,48.,0.]);
+    let edges = seed_segments(&a,&at,&ticks,shared,0.);
+    assert!(edges[9][12][0] && edges[10][12][0]);
+    assert!(edges[10][11][1] && edges[10][12][1]);
+    let mut outside = ticks;
+    outside[0][0] = -1.;
+    let rim = seed_target([0.,41.5,0.]);
+    assert!(seed_segments(&a,&rim,&outside,shared,0.)[0][10][1]);
+    outside[0].swap(1,2);
+    assert!(seed_segments(&a,&b,&outside,shared,0.).iter().flatten().flatten().all(|e| *e));
+}
+
+/// The segment's chord can miss the target entirely. Sample known contacts
+/// on curved rational and polynomial nets, including both grid boundaries.
+#[test]
+fn seed_segments_cover_curved_contacts_in_both_directions() {
+    use cad_kernel::boolean::seed_segments;
+    let ticks = [std::array::from_fn(|i| i as f64);2];
+    let knots: Vec<_> = (0usize..29).map(|i| i.saturating_sub(2).min(24) as f64).collect();
+    for rational in [false,true] {
+        let poles = (0..26).map(|i| (0..26).map(|j| [i as f64,j as f64,((3*i+5*j)%7) as f64]).collect()).collect();
+        let weights = rational.then(|| (0..26).map(|i| (0..26).map(|j| 1.+((i+j)%3) as f64).collect()).collect());
+        let a = Net::of(2,2,knots.clone(),knots.clone(),poles,weights);
+        a.check().unwrap();
+        for i in 0..24 { for j in [0,7,13,24] { for t in [0.,0.37,1.] {
+            let (x,y) = (i as f64+t,j as f64);
+            for (u,v,r,c,k) in [(x,y,i,j,0),(y,x,j,i,1)] {
+                let p = a.point(u,v);
+                assert!(seed_segments(&a,&seed_target(p),&ticks,(p,p),0.)[r][c][k],"{u}, {v} on axis {k}");
+            }
+        } } }
+    }
+}
