@@ -54,6 +54,7 @@
 //!   (`Patch::proved` false), so a reading through it is profiled as measured.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+pub(crate) mod tiles;
 use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
 use crate::blend::{Blend,SheetCut};
 use crate::geom::{include,widen,Box3,EMPTY};

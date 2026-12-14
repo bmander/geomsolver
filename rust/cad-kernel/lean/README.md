@@ -443,4 +443,7 @@ covers the stationary minor, parameter contraction, graph and subdivision
 arguments used by the default Boolean seed search. See
 [the assumptions and fallback](Continuation.md#discovering-interior-loops).
 Run `cargo test --release -p cad-kernel --test kernel discovery::` for the
-enclosed-loop and solid-splitting regressions.
+enclosed-loop, knot refinement, dense fallback and solid-splitting regressions.
+[Dense spline discovery](Continuation.md#dense-spline-discovery) describes the
+per-chart trees and the six projected tests in `Discovery.projected_root`
+and `Discovery.cannot_separate`.

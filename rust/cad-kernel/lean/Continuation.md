@@ -657,17 +657,17 @@ boundary. The proofs do not verify the floating-point implementation,
 the edge crossings, the global trimming or the final B-rep.
 
 The search currently accepts polynomial C¹ spline pairs and such a
-spline against a plane. It allows up to 4,096 poles per chart and
-2,048 visited cells per search. Dense, rational, kinked or unresolved
-pairs retain the grid's limitations. In particular the largest graded
-sheets of the crossed tori still use it. Within an arrangement the
+spline against a plane. With up to 4,096 poles per chart it searches
+up to 2,048 product cells directly. Larger charts use the
+[dense search](#dense-spline-discovery). Rational, kinked and unresolved
+pairs retain the grid's limitations. Within an arrangement the
 solver reuses raw seeds for identical spline nets and the same spatial
 box. A fallback grid also requires the identical sampled face. Edge
 seeds, contacts, known-curve tests and trim decisions remain face-specific.
 
-### Crossed tori after the discovery change
+### Crossed tori with the initial discovery implementation
 
-Against `c9e55a2c`, using the same two prebuilt members per binary and
+Comparing `a764783d` against `c9e55a2c`, using two prebuilt members per binary and
 reversing the binary order on the second pass, wall times in seconds were
 
 | Operation | Faces | Previous | With discovery and reuse | Mean reduction |
@@ -683,9 +683,8 @@ One cut was slower. Times cover the Boolean only. Each result passed
 `Brep::check` and retained its face, edge and vertex counts. In separate
 instrumented intersections the accumulated seed task times were 4.22 s
 and 1.85 s. These tasks overlap. The elapsed face-pair phase took 3.47 s
-and 2.38 s. These figures combine discovery and reuse. The largest sheets
-exceed the discovery budget, so any savings on their searches come from
-reuse.
+and 2.38 s. These figures combine discovery and reuse. In that version the largest sheets exceeded the pole limit, so
+any savings on their searches came from reuse.
 
 The profiled intersections agreed exactly at all 130 vertices. Of 190
 edges sampled at 33 positions each, two changed. Twelve equal-fraction
@@ -700,3 +699,128 @@ reference volumes, mesh volumes and sag limits. All six meshes had zero
 open sides and zero duplicate triangles. The default intersection
 volume was 4.6165786643 and the certified-continuation intersection
 volume was 4.6165788164, both within the test's 10⁻⁶ reference tolerance.
+
+### Dense spline discovery
+
+A 944 × 849 control net can have almost 800,000 positive knot rectangles.
+Reading two such charts as a product of all their spans would be costly.
+Instead the dense search stores a tree of regions for each chart and a
+stack of pairs still to consider. A split replaces one member of a pair
+by both of its children. Together these cover the old product, including
+points on the split. The first parameter used for the extremum test stays
+fixed throughout.
+
+* `enclose/tiles.rs` builds the coarse tree once per net. It bisects the
+  direction with more spans until each region touches at most 48
+  positive-width spans per direction. The leaf encloses the position
+  and partials by the hulls of the active poles and their differences.
+  The C¹ requirement lets each closed region include both end limits.
+  Parents take the componentwise hulls of their children.
+* `meeting/continuation/discovery/dense.rs` refines locally as needed.
+  A region shared by several candidate pairs within one search keeps
+  its center and finer children. These temporary nodes are released
+  when the search ends. On small polynomial degrees the position at the
+  center uses a single tensor blossom with the same rounding allowance
+  as the singleton Bézier enclosure.
+* In addition to disjoint images and the stationary minor, test the
+  projection of the centered residual onto the normals of all six pairs
+  of Jacobian columns. The two within-sheet choices are the usual
+  surface normals. The other four can separate skew strips. A rounded
+  cross product proposes a direction. A cheap estimate can skip a test,
+  but only an interval that excludes zero can discard the pair.
+
+For any root the centered mean-value equation has the form
+$0=F(m)+\sum_{i=1}^4 J_i\delta_i$, where each secant column lies in
+its derivative enclosure. For an arbitrary stored vector $n$, this gives
+
+$$
+|n\cdot F(m)| \le \sum_{i=1}^4 \sup |n\cdot J_i|\,\sup |\delta_i|.
+$$
+
+`Discovery.projected_root` proves the projection identity and
+`Discovery.cannot_separate` proves this necessary inequality in Lean.
+Rust uses the signed interval enclosure of the projected equation.
+All four columns contribute, including the pair used to choose the
+normal. The projection need not be exactly perpendicular to either.
+As above, the formal argument assumes valid enclosures and secants.
+
+The coarse index has a 16,384-node limit and depth limit of 48. Each
+dense search can visit 49,152 pairs, subdivide to depth 80 and try 128
+graph certificates. These limits only schedule work. On exhaustion
+the entire pair falls back to the existing grid search. Unresolved
+regions are never classified as empty. `Say::Time` reports each dense
+search, the number of raw seeds or fallback, and elapsed seconds.
+
+#### Eliminating a plane's parameters
+
+For a planar partner with origin $o$ and basis $x,y$, write
+$n=x\times y$ and $p=A(u,v)-o$. The scalar height $n\cdot p$ must
+vanish. At the chosen extremum so must $n\cdot A_v$.
+These two exclusions require only the spline tree. In a surviving
+region the ranges of the two plane coordinates are recovered by
+projecting the centered enclosure of $p$ onto
+
+$$
+\frac{y\times n}{n\cdot n},\qquad
+\frac{n\times x}{n\cdot n}.
+$$
+
+This is the inverse of the plane basis on its image, including for
+nonorthogonal axes. `Discovery.plane_parameters` proves the equivalence
+using determinant identities and the nonzero reciprocal witness.
+A computed seed still has to pass the full interval graph test on
+both surfaces. Subdivision proceeds only on the spline chart.
+
+#### Dense search measurements
+
+On a quadratic paraboloid against a plane, 108 of 108 searches returned
+seeds without grid fallback. The circles lay between grid lines. This
+exercise varied the center (four cells), radius (0.003, 0.008, 0.015),
+plane orientation (three poses) and spline refinement (64, 128, 256
+spans with quadratic grading in one direction). The greatest measured
+distance from a seed to the analytic circle was 4.17 × 10⁻¹² or less
+at a requested tolerance of 10⁻⁸. The integration tests also check
+the volume of a small cap split from a cube and both input orders
+when the plane is represented as a dense spline.
+
+For the crossed tumbling tori the baseline is `a764783d`. Four paired
+runs alternated the order of the two optimized builds on a four-CPU
+Linux worker. Each process constructed its two operands once. The table
+reports mean seconds for the Boolean alone, excluding operand construction,
+validation and meshing. The last row enables certified marching separately.
+
+| Operation | Faces | Baseline (s) | Dense search (s) |
+| --- | ---: | ---: | ---: |
+| Intersection | 56 | 5.186 | 4.950 |
+| Cut | 71 | 5.127 | 4.701 |
+| Union | 81 | 5.042 | 5.016 |
+| Intersection with certified marching | 56 | 4.772 | 4.824 |
+
+The sum of the first three means fell from 15.355 to 14.667 seconds
+(4.5%). The intersection and cut improved in all four pairs. The union
+and the optional certified march went both ways. Their small changes
+are within the observed variation.
+
+A separate profiled default intersection finished nine dense searches
+out of thirteen. Seven needed no interior seeds and two returned 16
+and 36 raw seeds. The other four used the grid. Accumulated interior
+seed work rose from 1.53 to 1.64 seconds while tracing fell from 3.32
+to 2.44 seconds. These tasks can overlap. Elapsed face-pair time fell
+from 2.05 to 1.74 seconds in that run. Edge against face work took
+another 2.19 seconds.
+
+Both crossed-member regression tests passed. The default intersection
+volume was 4.6165785858 and the intersection with certified marching
+gave 4.6165787824. All six meshes passed the volume and sag checks,
+with zero open sides and zero duplicate triangles.
+
+In the default intersection all 130 vertices were unchanged. The
+parameterizations on 26 of 190 edges changed. At equal fractions of the
+edge parameter interval, 347 of 6,270 samples moved farther than the
+4.4 × 10⁻⁶ tolerance, up to 7.43 × 10⁻⁵. To separate this effect from a
+change of shape we also searched the corresponding trimmed edge for a
+nearby point for each sample, allowing the parameter to vary.
+The largest distances to the points found were 9.93 × 10⁻⁷ from the
+baseline to the new edges and 9.92 × 10⁻⁷ in reverse. These are sampled
+upper bounds on nearest distance, with 33 points per edge in each
+direction. They give no guarantee between samples or over face interiors.

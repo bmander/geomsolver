@@ -921,9 +921,10 @@ pub struct Net {
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
-/// (`NetIndex`), the tree of its poles, its size and recent wide enclosures.
+/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles and recent wide enclosures.
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct NetKept {
+    pub(crate) tiles: crate::util::kept::Kept<Option<Box<crate::enclose::tiles::Tile>>>,
     pub(crate) hulls: [crate::util::kept::Kept<Box<crate::enclose::Hulls>>;2],
     index: crate::util::kept::Kept<NetIndex>,
     poles: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,

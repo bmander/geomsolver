@@ -2,6 +2,7 @@
 //! spline charts and planes. At a minimum of the first coordinate the other three
 //! columns of the residual Jacobian must be dependent. Open trim crossings
 //! are handled separately by the arrangement.
+mod dense;
 use super::{correct, inverse, pair, Window};
 use crate::enclose::{c3, cross3, dot3, sub3, Enclosed, Patch, I3};
 use crate::geom::{Box3, Surface, V};
@@ -11,10 +12,13 @@ use std::array::from_fn;
 
 type Cell = [[f64; 2]; 4];
 
-// Bound both the cost of a wide enclosure and the number of subdivisions.
-// Neither budget is an exclusion criterion. Exhaustion requests the grid.
-const MAX_POLES: usize = 4096;
+// Switch to per-sheet trees once scanning the whole net becomes costly.
+const DIRECT_POLES: usize = 4096;
 const MAX_CELLS: usize = 2048;
+
+fn large(n: &Net) -> bool {
+    n.poles.len().saturating_mul(n.poles[0].len()) > DIRECT_POLES
+}
 
 fn smooth(n: &Net) -> bool {
     n.weights.is_none()
@@ -174,9 +178,7 @@ pub fn interior(a: &Surface, b: &Surface, shared: Box3, tol: f64) -> Option<Vec<
             None
         };
     };
-    let affordable =
-        |n: &Net| n.poles.len().saturating_mul(n.poles[0].len()) <= MAX_POLES && smooth(n);
-    if !affordable(na)
+    if !smooth(na)
         || !(tol > 0. && tol.is_finite())
         || !(0..3).all(|k| {
             shared.0[k].is_finite() && shared.1[k].is_finite() && shared.0[k] <= shared.1[k]
@@ -186,14 +188,19 @@ pub fn interior(a: &Surface, b: &Surface, shared: Box3, tol: f64) -> Option<Vec<
     }
     let [u, v] = na.domain();
     let [w, z] = match b {
-        Surface::BSpline(_, nb) if affordable(nb) => nb.domain(),
+        Surface::BSpline(_, nb) if smooth(nb) => nb.domain(),
         Surface::Plane(f) => {
             // Project the entire spline hull onto the plane basis using
             // its dual (even a stored unit frame can have rounding error).
             let (x, y) = (c3(f.x), c3(f.y));
             let normal = cross3(x, y);
             let det = dot3(normal, normal);
-            let delta = sub3(na.enclose([u, v]).at, c3(f.o));
+            let hull = if large(na) {
+                crate::enclose::tiles::Tile::root(na)?.patch
+            } else {
+                na.enclose([u, v])
+            };
+            let delta = sub3(hull.at, c3(f.o));
             let range = |row| (dot3(row, delta) / det).bounds();
             [range(cross3(y, normal))?, range(cross3(normal, x))?]
         }
@@ -202,6 +209,30 @@ pub fn interior(a: &Surface, b: &Surface, shared: Box3, tol: f64) -> Option<Vec<
     let domain = [u, v, w, z];
     if !domain.iter().all(|&[l, h]| l < h && (h - l).is_finite()) {
         return None;
+    }
+    if large(na) || matches!(b, Surface::BSpline(_, n) if large(n)) {
+        let start = crate::util::clock::Instant::now();
+        let result = dense::search(a, b, domain, shared, tol);
+        if crate::timing() {
+            let count = |s: &Surface| {
+                if let Surface::BSpline(_, n) = s {
+                    n.poles.len() * n.poles[0].len()
+                } else {
+                    0
+                }
+            };
+            let outcome = match &result {
+                Some(points) => format!("{} seeds", points.len()),
+                None => "grid fallback".to_owned(),
+            };
+            eprintln!(
+                "time: dense discovery {} × {} poles in {:.3} s: {outcome}",
+                count(a),
+                count(b),
+                start.elapsed().as_secs_f64()
+            );
+        }
+        return result;
     }
     let mut stack = vec![domain];
     let mut seeds = Vec::new();

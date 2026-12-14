@@ -819,6 +819,72 @@ theorem rectangle (arch : Arch R) (complete : Complete R)
     rw [fixed _ hx] at eq
     exact ⟨hx,eq⟩
 
+-- Testing the six face normals of the linearized four-generator
+-- zonotope. Any direction is sound, including one computed with
+-- rounding. Even the two columns used to propose it must contribute
+-- to the interval bound.
+def project (n x : V R) := n.x*x.x + n.y*x.y + n.z*x.z
+
+def residual (f a b c d : V R) (u v w z : R) : V R :=
+  ⟨f.x+a.x*u+b.x*v+c.x*w+d.x*z,
+   f.y+a.y*u+b.y*v+c.y*w+d.y*z,
+   f.z+a.z*u+b.z*v+c.z*w+d.z*z⟩
+
+-- The columns here are secants on the patch box. Their projections
+-- need only be enclosed, not individually computable.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] [DecidableLE R] in
+theorem projected_root (n f a b c d : V R) (u v w z : R)
+    (hit : residual f a b c d u v w z = zero) :
+    project n f + project n a*u + project n b*v + project n c*w + project n d*z = 0 := by
+  have eq := congrArg (project n) hit
+  simp only [project, residual, zero] at eq ⊢
+  grind
+
+theorem support {x r p bound : R} (column : gap p 0 ≤ bound)
+    (width : gap x 0 ≤ r) : gap (p*x) 0 ≤ bound*r := by
+  have pos : 0 ≤ r := Std.le_trans (gap_pos x 0) width
+  have le := OrderedRing.mul_le_mul_of_nonneg_right column pos
+  have h := scaled (a := p) width
+  rw [show x - 0 = x by grind] at h
+  exact Std.le_trans h le
+
+theorem cannot_separate (n f a b c d : V R) (u v w z : R)
+    (hit : residual f a b c d u v w z = zero)
+    {A B C D U V' W Z : R}
+    (ha : gap (project n a) 0 ≤ A) (hu : gap u 0 ≤ U)
+    (hb : gap (project n b) 0 ≤ B) (hv : gap v 0 ≤ V')
+    (hc : gap (project n c) 0 ≤ C) (hw : gap w 0 ≤ W)
+    (hd : gap (project n d) 0 ≤ D) (hz : gap z 0 ≤ Z) :
+    gap (project n f) 0 ≤ A*U + B*V' + C*W + D*Z := by
+  have eq := projected_root n f a b c d u v w z hit
+  have := gap_le.mp (support ha hu)
+  have := gap_le.mp (support hb hv)
+  have := gap_le.mp (support hc hw)
+  have := gap_le.mp (support hd hz)
+  apply gap_le.mpr
+  grind
+
+-- Eliminate the parameters of a planar partner. For n = x × y,
+-- det x y n = n·n. The remaining scalar equation is det x y p = 0.
+-- No orthonormality assumption on the stored plane frame is needed.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [OrderedRing R] [DecidableLE R] in
+theorem plane_parameters (x y n p : V R) (d u v : R)
+    (inv : d*det x y n = 1) :
+    applyCols x y n ⟨u,v,0⟩ = p ↔
+      det x y p = 0 ∧ u = d*det p y n ∧ v = d*det x p n := by
+  constructor
+  · rintro rfl
+    have := congrArg (fun t => t*u) inv
+    have := congrArg (fun t => t*v) inv
+    simp only [applyCols,det] at *
+    grind
+  · rintro ⟨height,rfl,rfl⟩
+    have eq := reconstruct x y n d inv p
+    unfold inverse at eq
+    rw [height,show d*0 = 0 by grind] at eq
+    exact eq
+
 -- An exhausted search has a finite cover. A budget stop has no
 -- constructor. A graph leaf needs a seed connected to *every* root in
 -- the cell, not merely a successful Newton iteration somewhere in it.
