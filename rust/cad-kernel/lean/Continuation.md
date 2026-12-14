@@ -824,3 +824,43 @@ The largest distances to the points found were 9.93 × 10⁻⁷ from the
 baseline to the new edges and 9.92 × 10⁻⁷ in reverse. These are sampled
 upper bounds on nearest distance, with 33 points per edge in each
 direction. They give no guarantee between samples or over face interiors.
+
+## Constructing the crossed members
+
+The Boolean measurements above start from two finished operands. Run
+`cargo run --release -p cad-kernel --example crossed_construction`
+to time the two `closed::ring` calls alone. Each call starts with a new
+tool and trajectory. The call includes the usual boundary checks.
+The example then runs the additional solid check, integrates volume,
+and fingerprints vertices, sampled edges, connectivity and the spline
+knots and poles outside the timer.
+
+Four paired runs on a four-CPU Linux worker, compiled with rustc
+1.100.1 at optimization level 3, alternated which build ran first.
+The baseline was `7fa7e362`. Mean wall times in seconds were
+
+| Member | Baseline | Updated | Reduction | Faces |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 7.097 | 4.903 | 30.9% | 14 |
+| Reverse | 12.747 | 5.924 | 53.5% | 15 |
+| Sum | 19.844 | 10.827 | 45.4% | 29 |
+
+All fingerprints and volumes matched across builds and repetitions.
+The geometry checks supplement the existing boundary, perturbation,
+meshing and Boolean tests. These times exclude STEP export and the
+subsequent Boolean.
+
+The fitting grid is unchanged. The following work is shared.
+
+* A fixed roll determines the motion for the whole row. Outside the
+  filled regions the fit uses only the core position and the two first
+  partials for the unit normal. A sample moved off that roll by a
+  stretch uses the full evaluator.
+* Each tensor interpolation factors one collocation matrix per direction
+  and solves the same right hand sides in the same arithmetic order.
+  The error checks reuse the basis on each axis of both midpoint grids.
+* Each chart trace keeps a bounded table of exact parameter pairs.
+  A depth branch includes its covering instant in the key. The least
+  depth at a point has a distinct entry. Table collisions evict entries.
+  During golden section search both site parameters are recomputed as
+  before and only bit-identical depth samples are reused.

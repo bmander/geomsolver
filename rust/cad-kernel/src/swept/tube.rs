@@ -30,6 +30,7 @@ pub mod band;
 pub(crate) mod cover;
 pub mod faces;
 pub mod membership;
+mod trace;
 
 use crate::KernelError;
 use super::closed::Unbuilt;
@@ -128,16 +129,39 @@ impl<'a> Tube<'a> {
             s_tt:scale(sub(later,earlier),0.5/h)})
     }
 
+    /// Common normal test for a sheet point and its position-only fit.
+    fn normal(th: V,t: V) -> Option<(V,f64)> {
+        let n = cross(th,t);
+        let area = norm(n);
+        if !(area > HALF_READ*norm(th)*norm(t)) { return None }
+        Some((scale(n,1./area),area))
+    }
+
+    /// A row at fixed roll needs only S, Sθ and St. Keep the full
+    /// spine's pose availability checks once per row. The special
+    /// filling inside a pinch or band still belongs to net_point.
+    fn net_row(&self,side: f64,t: f64) -> impl Fn(f64) -> Option<V> + '_ {
+        let h = THIRD_READ*(self.roll[1]-self.roll[0]);
+        let m = self.path.at(t).ok().filter(|_| self.path.at(t+h).is_ok() && self.path.at(t-h).is_ok());
+        move |theta| {
+            if self.pinch.as_ref().is_some_and(|p| p.side([theta,t]) < 0.)
+                || self.band_holding([theta,t]).is_some() {
+                return self.net_point(side,theta,t)
+            }
+            let m = m.as_ref()?;
+            let [c,c1,_] = self.circle(theta);
+            let (u,_) = Self::normal(m.vector(c1),m.velocity(c))?;
+            Some(add(m.point(c),scale(u,side*self.r)))
+        }
+    }
+
     /// **The sheet on `side` (±1) at `(θ, t)`**, `S + side · r N`, with its rates in closed form
     /// from the spine's: `N_x = (n_x − N (N · n_x)) / |n|`, `n = S_θ × S_t`. None where the spine is
     /// singular — its area factor within the half digits of its rates' product (a pinch, which the
     /// collar charts).
     pub fn point(&self,side: f64,theta: f64,t: f64) -> Option<Point> {
         let sp = self.spine(theta,t)?;
-        let n = cross(sp.s_th,sp.s_t);
-        let area = norm(n);
-        if !(area > HALF_READ*norm(sp.s_th)*norm(sp.s_t)) { return None }
-        let u = scale(n,1./area);
+        let (u,area) = Self::normal(sp.s_th,sp.s_t)?;
         let n_th = add(cross(sp.s_thth,sp.s_t),cross(sp.s_th,sp.s_tht));
         let n_t = add(cross(sp.s_tht,sp.s_t),cross(sp.s_th,sp.s_tt));
         let rate = |nx: V| scale(sub(nx,scale(u,dot(u,nx))),1./area);
@@ -176,7 +200,13 @@ impl<'a> Tube<'a> {
     /// **The tool's depth at the point `x` at the roll `τ`** in closed form — its distance from the
     /// posed core circle less the tube — and that distance's gradient in space (the unit direction
     /// from the circle's nearest point). None on the core circle's axis, where no point is nearest.
+    #[inline]
     pub fn depth_at(&self,x: V,tau: f64) -> Option<(f64,V)> {
+        self.depth_and_point(x,tau).map(|(d,g,_)| (d,g))
+    }
+
+    #[inline]
+    fn depth_and_point(&self,x: V,tau: f64) -> Option<(f64,V,V)> {
         let pose = self.path.pose(tau).ok()?;
         let q = pose.inverse().point(x);
         let l = self.ring.frame.local(q);
@@ -186,7 +216,7 @@ impl<'a> Tube<'a> {
         let d = sub(l,near);
         let dist = norm(d);
         if !(dist > 0.) { return None }
-        Some((dist-self.r,pose.vector(self.ring.frame.dir(scale(d,1./dist)))))
+        Some((dist-self.r,pose.vector(self.ring.frame.dir(scale(d,1./dist))),q))
     }
 
     /// **How the sheet's point at `(θ, t)` stands under the sweep** (`depth::cover`, the certified
@@ -269,6 +299,13 @@ impl Tube<'_> {
         }
     }
 
+    fn sheet_side(&self,uv: [f64;2],at: impl FnOnce() -> Option<Point>) -> Option<f64> {
+        if self.pinch.as_ref().is_some_and(|p| p.deep(uv)) { return None }
+        if self.band_holding(uv).is_some_and(|(b,q)| b.deep(q)) { return None }
+        let p = at()?;
+        Some(dot(cross(p.x_th,p.x_t),p.n)/p.area)
+    }
+
     /// **Which side of a chart can bound the sweep**, positive there: on a sheet its Jacobian `J`
     /// (beyond its cuspidal edge the instants beside hold it); on an end pose the part moving out
     /// of the sweep — at the start the part the motion leaves behind (`n · v < 0`), at the end the
@@ -280,9 +317,7 @@ impl Tube<'_> {
     pub fn side(&self,c: Chart,uv: [f64;2]) -> Option<f64> {
         match c {
             Chart::Sheet(side) => {
-                if self.pinch.as_ref().is_some_and(|p| p.deep(uv)) { return None }
-                if self.band_holding(uv).is_some_and(|(b,q)| b.deep(q)) { return None }
-                self.jacobian(side,uv[0],uv[1])
+                self.sheet_side(uv,|| self.point(side,uv[0],uv[1]))
             }
             Chart::Collar => self.collar_side(uv[0],uv[1]),
             // (a band's chart read inside its seam alone: `Band::beyond`)
@@ -317,13 +352,47 @@ impl Depth<'_> {
     fn kept(&self,uv: [f64;2]) -> Option<Point> {
         if self.holes.iter().any(|d| d.side(uv) <= 0.) { return None }
         let p = self.tube.at(self.chart,uv)?;
-        (self.tube.side(self.chart,uv)? > 0.).then_some(p)
+        let side = match self.chart {
+            Chart::Sheet(_) => self.tube.sheet_side(uv,|| Some(p)),
+            _ => self.tube.side(self.chart,uv),
+        };
+        (side? > 0.).then_some(p)
+    }
+
+    /// The least of the tool's depth at the point about the covering instant `from` names: over the
+    /// stretch of the roll a quarter of the ring's thickness long in the point's motion either side
+    /// of it (the feature `cover` steps by), within the roll and short of the point's own instant
+    /// by half the way to it (its own contact, nought there, is no cover) — `depth::Covered`'s.
+    fn along_point(&self,uv: [f64;2],p: &Point,from: &Cover) -> Option<Value<Cover>> {
+        let [a,b] = self.tube.roll;
+        let domain = crate::util::interval::Interval::new(a,b).ok()?;
+        let speed = self.tube.path.inverse_point_speed_bound(p.x,domain).ok()?;
+        let reach = if speed > 0. { 0.25*self.tube.ring.thickness/speed } else { b-a };
+        let (mut lo,mut hi) = ((from.at-reach).max(a),(from.at+reach).min(b));
+        let own = self.tube.own(self.chart,uv);
+        // (the stretch's end cut toward the own instant, if it is)
+        let mut cut = None;
+        if own >= lo && own <= hi { if from.at > own { lo = 0.5*(own+from.at); cut = Some(lo) } else { hi = 0.5*(own+from.at); cut = Some(hi) } }
+        let d = |t: f64| self.tube.depth_at(p.x,t).map_or(f64::INFINITY,|r| r.0);
+        let mut t = if hi > lo {
+            super::torus::Orbit::new(self.tube,p.x).and_then(|o| o.minimum(lo,hi))
+                .unwrap_or_else(|| golden(&d,lo,hi))
+        } else { from.at };
+        // (a least at that cut, to the rounding of the roll, is no basin of another instant: `d`
+        // falls there toward the own instant, its own contact's slope. The cover continued has
+        // closed on the point's own instant — the double curve's two instants meeting, its end —
+        // and it ends; read on, each corrector's pass would halve the way again, and the far cover
+        // slide into the own contact, nought everywhere on the sheet: a phantom branch)
+        if cut.is_some_and(|c| (t-c).abs() <= HALF_READ*(b-a)) { return None }
+        // (an end of the roll the stretch reaches read there too — the pose there may hold the
+        // least, on its boundary: past the point's own contact, climbing toward that end, `d` is
+        // no single basin over the stretch, and the golden section may settle on the climb)
+        for e in [a,b] { if (e == lo || e == hi) && d(e) <= d(t) { t = e } }
+        self.value(p,t)
     }
 
     fn value(&self,p: &Point,at: f64) -> Option<Value<Cover>> {
-        let (depth,g) = self.tube.depth_at(p.x,at)?;
-        let pose = self.tube.path.pose(at).ok()?;
-        let point = pose.inverse().point(p.x);
+        let (depth,g,point) = self.tube.depth_and_point(p.x,at)?;
         Some(Value {f:depth,grad:Some([dot(g,p.x_th),dot(g,p.x_t)]),at:Cover {depth,at,point,piece:0}})
     }
 
@@ -417,7 +486,7 @@ impl Field for Depth<'_> {
         match self.reading(uv)? {
             (p,Reading::Far(c)) => {
                 let read = self.value(&p,c.at)?;
-                let Some(v) = self.along(uv,&c).filter(|v| v.f < read.f) else { return Some(read) };
+                let Some(v) = self.along_point(uv,&p,&c).filter(|v| v.f < read.f) else { return Some(read) };
                 // (the slope in space, `√(∇ᵀ G⁻¹ ∇)`, the lesser of the two readings')
                 let (e,f,g) = (dot(p.x_th,p.x_th),dot(p.x_th,p.x_t),dot(p.x_t,p.x_t));
                 let det = e*g-f*f;
@@ -429,37 +498,8 @@ impl Field for Depth<'_> {
         }
     }
 
-    /// The least of the tool's depth at the point about the covering instant `from` names: over the
-    /// stretch of the roll a quarter of the ring's thickness long in the point's motion either side
-    /// of it (the feature `cover` steps by), within the roll and short of the point's own instant
-    /// by half the way to it (its own contact, nought there, is no cover) — `depth::Covered`'s.
     fn along(&self,uv: [f64;2],from: &Cover) -> Option<Value<Cover>> {
-        let p = self.kept(uv)?;
-        let [a,b] = self.tube.roll;
-        let domain = crate::util::interval::Interval::new(a,b).ok()?;
-        let speed = self.tube.path.inverse_point_speed_bound(p.x,domain).ok()?;
-        let reach = if speed > 0. { 0.25*self.tube.ring.thickness/speed } else { b-a };
-        let (mut lo,mut hi) = ((from.at-reach).max(a),(from.at+reach).min(b));
-        let own = self.tube.own(self.chart,uv);
-        // (the stretch's end cut toward the own instant, if it is)
-        let mut cut = None;
-        if own >= lo && own <= hi { if from.at > own { lo = 0.5*(own+from.at); cut = Some(lo) } else { hi = 0.5*(own+from.at); cut = Some(hi) } }
-        let d = |t: f64| self.tube.depth_at(p.x,t).map_or(f64::INFINITY,|r| r.0);
-        let mut t = if hi > lo {
-            super::torus::Orbit::new(self.tube,p.x).and_then(|o| o.minimum(lo,hi))
-                .unwrap_or_else(|| golden(&d,lo,hi))
-        } else { from.at };
-        // (a least at that cut, to the rounding of the roll, is no basin of another instant: `d`
-        // falls there toward the own instant, its own contact's slope. The cover continued has
-        // closed on the point's own instant — the double curve's two instants meeting, its end —
-        // and it ends; read on, each corrector's pass would halve the way again, and the far cover
-        // slide into the own contact, nought everywhere on the sheet: a phantom branch)
-        if cut.is_some_and(|c| (t-c).abs() <= HALF_READ*(b-a)) { return None }
-        // (an end of the roll the stretch reaches read there too — the pose there may hold the
-        // least, on its boundary: past the point's own contact, climbing toward that end, `d` is
-        // no single basin over the stretch, and the golden section may settle on the climb)
-        for e in [a,b] { if (e == lo || e == hi) && d(e) <= d(t) { t = e } }
-        self.value(&p,t)
+        self.along_point(uv,&self.kept(uv)?,from)
     }
 
     /// The chart's point and rates; on a sheet inside the pinch's hole the net's (`Tube::net_point`,
@@ -681,10 +721,20 @@ impl Tube<'_> {
 /// The golden-section least of `f` over `[lo, hi]`, to the rounding of the roll.
 fn golden(f: &dyn Fn(f64) -> f64,mut lo: f64,mut hi: f64) -> f64 {
     let g = 0.5*(5f64.sqrt()-1.);
+    // Golden section retains one interior site in exact arithmetic.
+    // Recomputing its parameter sometimes rounds differently. Reuse
+    // the expensive depth only when the bits actually match.
+    let mut saved = None;
     loop {
         let (x1,x2) = (hi-g*(hi-lo),lo+g*(hi-lo));
         if !(x1 > lo && x2 < hi && x1 < x2) { break }
-        if f(x1) < f(x2) { hi = x2 } else { lo = x1 }
+        let read = |x: f64| match saved {
+            Some((bits,d)) if bits == x.to_bits() => d,
+            _ => f(x),
+        };
+        let (d1,d2) = (read(x1),read(x2));
+        if d1 < d2 { hi = x2; saved = Some((x1.to_bits(),d1)) }
+        else { lo = x1; saved = Some((x2.to_bits(),d2)) }
     }
     0.5*(lo+hi)
 }
@@ -780,7 +830,7 @@ pub fn edges(tube: &Tube,chart: Chart,tol: f64,feature: f64) -> Result<(Vec<crat
     let hole = tube.hole(chart)?;
     let rims: Vec<Box<dyn Fn([f64;2]) -> f64>> = (0..hole.len()).map(|k| Box::new(move |uv: [f64;2]| tube.hole_side(chart,k,uv)) as Box<dyn Fn([f64;2]) -> f64>).collect();
     let sides: Vec<&dyn Fn([f64;2]) -> f64> = rims.iter().map(|s| &**s).collect();
-    round(&Edge {tube,chart},tube.rect(chart),periodic,&[],&hole,&sides,tol,feature)
+    round(&trace::Saved::new(&Edge {tube,chart}),tube.rect(chart),periodic,&[],&hole,&sides,tol,feature)
         .map_err(|why| Unbuilt::Failed(why.saying(|why| format!("the tube road's chart {chart:?}: where it stops bounding the sweep: {why}"))))
 }
 
@@ -885,7 +935,8 @@ pub fn seams(tube: &Tube,chart: Chart,edges: &[Vec<[f64;2]>],tails: &[[f64;2]],s
     seeds.extend(beside_edges(tube,chart,edges,tol,feature));
     let clock = std::time::Instant::now();
     let field = Depth {tube,chart,within:tol,holes:&holes};
-    let traced = |seeds: &[[f64;2]]| round(&field,tube.rect(chart),periodic,seeds,&inner,&sides,tol,feature)
+    let saved = trace::Saved::new(&field);
+    let traced = |seeds: &[[f64;2]]| round(&saved,tube.rect(chart),periodic,seeds,&inner,&sides,tol,feature)
         .map_err(|why| Unbuilt::Failed(why.saying(|why| format!("the tube road's chart {chart:?}: its depth's zero set: {why}"))));
     let (mut pieces,mut search) = traced(&seeds)?;
     // (the search's answer held to the grid at the feature: each crossing between a covered place and

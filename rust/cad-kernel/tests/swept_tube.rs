@@ -1185,3 +1185,40 @@ fn torus_global_trim_keeps_remote_contacts() {
     }
     assert!(held > 50 && free > 50,"{held} covered and {free} clear");
 }
+
+/// Read a window across the pinch on both sheets. The special fill
+/// inside the hole must not change the boundary or the regular rows.
+/// Check a grid independent of the fit and points right on the rim.
+#[test]
+fn graded_sheet_rows_agree_with_the_offset_at_a_pinch() {
+    use cad_kernel::swept::tube::faces::sheet_net;
+    use cad_kernel::util::space::distance;
+
+    let (tool,path,roll,tol) = crate::common::bench::crossed(1.);
+    let ring = Ring::read(&tool).unwrap();
+    let tube = Tube::pinched(&ring,&path,roll,tol,0.25*ring.thickness).unwrap();
+    let pinch = tube.pinch.as_ref().unwrap();
+    let (_,theta) = pinch.collar.at;
+    let (lo,hi) = (theta-1.,theta+1.);
+    for side in [-1.,1.] {
+        let net = sheet_net(&tube,side,(lo,hi),0.1*tol,&[]).unwrap();
+        let check = |[th,t]: [f64;2]| {
+            let u = (th-lo)/(hi-lo);
+            let v = (t-roll[0])/(roll[1]-roll[0]);
+            assert!((0. ..=1.).contains(&u) && (0. ..=1.).contains(&v));
+            let x = tube.point(side,th,t).unwrap().x;
+            let gap = distance(net.point(u,v),x);
+            assert!(gap < tol,"sheet {side} at {th}, {t} missed by {gap:e}");
+        };
+        for i in 0..64 {
+            let [th,t] = pinch.rim(side,TAU*i as f64/64.).unwrap();
+            check([theta+(th-theta+0.5*TAU).rem_euclid(TAU)-0.5*TAU,t]);
+        }
+        for i in 0..39 {
+            for j in 0..31 {
+                let q = [lo+(hi-lo)*(i as f64+0.4)/39.,roll[0]+(roll[1]-roll[0])*(j as f64+0.3)/31.];
+                if pinch.side(q) >= 0. { check(q) }
+            }
+        }
+    }
+}

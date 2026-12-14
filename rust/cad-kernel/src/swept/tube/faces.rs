@@ -1963,7 +1963,16 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
         || tube.bands.iter().any(|b| b.rim(64).iter().any(|q| within(q[0])))
         || stretches.iter().any(|s| s.stretch_outline(16).iter().any(|q| within(q[0])));
     let fit = if holds {
-        let f = |v: f64| move |u: f64| { let q = place([w0+(w1-w0)*u,a+(b-a)*v]); tube.net_point(side,q[0],q[1]).unwrap_or([f64::NAN;3]) };
+        let f = |v: f64| {
+            let t = a+(b-a)*v;
+            let row = tube.net_row(side,t);
+            move |u: f64| {
+                let [theta,roll] = place([w0+(w1-w0)*u,t]);
+                // Stretching a band can move samples off the row.
+                let x = if roll.to_bits() == t.to_bits() { row(theta) } else { tube.net_point(side,theta,roll) };
+                x.unwrap_or([f64::NAN;3])
+            }
+        };
         // (read against the sheet where the net is kept: outside the hole, the faces' rim)
         let kept = |u: f64,v: f64| tube.pinch.as_ref().is_none_or(|p| p.side(place([w0+(w1-w0)*u,a+(b-a)*v])) >= 0.);
         fit_graded(&f,&kept,DEGREE,32,16,bar)
@@ -2006,18 +2015,23 @@ fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: 
         // window about a pinch is graded to some 900 × 850, read a few times over, #1013)
         use crate::util::par::indices;
         let sites: Vec<_> = vs.iter().copied().map(row).collect();
-        let grid: Vec<Vec<V>> = indices(vs.len(),|j| us.iter().copied().map(&sites[j]).collect());
-        if grid.iter().flatten().flatten().any(|x| !x.is_finite()) { return None }
-        let rows: Vec<BSpline> = indices(grid.len(),|j| crate::nurbs::interpolate(&grid[j],&us,degree)).into_iter().collect::<Option<_>>()?;
-        let cols: Vec<BSpline> = indices(rows[0].poles.len(),|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[i]).collect::<Vec<_>>(),&vs,degree))
-            .into_iter().collect::<Option<_>>()?;
-        let net = crate::nurbs::Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
-        let off = |u: f64,v: f64,f: &Row| if kept(u,v) { distance(net.point(u,v),f(u)) } else { 0. };
-        let eu: Vec<f64> = indices(us.len()-1,|i| vs.iter().zip(&sites).map(|(&v,f)| off(0.5*(us[i]+us[i+1]),v,f)).fold(0.,f64::max));
+        let net = crate::nurbs::interpolate_grid(&us,&vs,degree,|i,j| sites[j](us[i]))?;
+        // Both midpoint grids are tensor products. Reuse each basis
+        // across the other axis, keeping the same point summation order.
+        let ub = us.iter().map(|&u| net.basis(0,u)).collect::<Option<Vec<_>>>()?;
+        let vb = vs.iter().map(|&v| net.basis(1,v)).collect::<Option<Vec<_>>>()?;
+        let eu: Vec<f64> = indices(us.len()-1,|i| {
+            let u = 0.5*(us[i]+us[i+1]);
+            let bu = net.basis(0,u).expect("the fitted degree");
+            (0..vs.len()).filter(|&j| kept(u,vs[j]))
+                .map(|j| distance(net.point_by(&bu,&vb[j]),sites[j](u))).fold(0.,f64::max)
+        });
         let ev: Vec<f64> = indices(vs.len()-1,|j| {
             let v = 0.5*(vs[j]+vs[j+1]);
+            let bv = net.basis(1,v).expect("the fitted degree");
             let f = row(v);
-            us.iter().map(|&u| off(u,v,&f)).fold(0.,f64::max)
+            (0..us.len()).filter(|&i| kept(us[i],v))
+                .map(|i| distance(net.point_by(&ub[i],&bv),f(us[i]))).fold(0.,f64::max)
         });
         let worst = eu.iter().chain(&ev).fold(0f64,|m,&e| m.max(e));
         if debug() {
