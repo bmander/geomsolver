@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.39.0] - 2026-12-14
+
 - `sweeps::ring` automatically aligns spline rows near narrow contact
   minima under relative rotations. The two large windows of the crossed
   reverse torus use 86% fewer control points. The builder checks sampled
