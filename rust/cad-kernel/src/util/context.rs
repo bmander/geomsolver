@@ -111,7 +111,7 @@ const SHARDS: usize = 8;
 struct Shard([AtomicU64;KINDS]);
 
 /// How many kinds `Count` names.
-const KINDS: usize = 9;
+const KINDS: usize = 12;
 
 /// The shard this thread adds to: the threads dealt round them in the order they first count.
 fn shard() -> usize {
@@ -137,6 +137,9 @@ pub(crate) enum Count {
     ContinuationAttempts = 6,
     CertifiedSteps = 7,
     Handoffs = 8,
+    LongerTrials = 9,
+    LongerSteps = 10,
+    ProjectionSteps = 11,
 }
 
 impl Counts {
@@ -154,6 +157,11 @@ impl Counts {
     /// and accepted with a certified handoff from the preceding step.
     pub fn continuation(&self) -> [u64;3] {
         [Count::ContinuationAttempts,Count::CertifiedSteps,Count::Handoffs].map(|k| self.get(k))
+    }
+    /// In certified sheet tracing, trials above the nominal length, those
+    /// committed and fallback predictor projections (excluding seed and edge searches).
+    pub fn continuation_work(&self) -> [u64;3] {
+        [Count::LongerTrials,Count::LongerSteps,Count::ProjectionSteps].map(|k| self.get(k))
     }
     /// The covers a tube read.
     pub fn covers(&self) -> u64 { self.get(Count::Covers) }

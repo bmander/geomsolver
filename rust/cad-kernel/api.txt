@@ -307,6 +307,7 @@ fn cad_kernel::Context::says(&self, s: Say) -> bool
 fn cad_kernel::Context::set_default(self) -> Result<(), Context>
 fn cad_kernel::Counts::combined(&self) -> u64
 fn cad_kernel::Counts::continuation(&self) -> [u64; 3]
+fn cad_kernel::Counts::continuation_work(&self) -> [u64; 3]
 fn cad_kernel::Counts::covers(&self) -> u64
 fn cad_kernel::Counts::instants(&self) -> [u64; 3]
 fn cad_kernel::Counts::reads(&self) -> u64

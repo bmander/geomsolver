@@ -20,6 +20,35 @@ pub struct Landing {
     pub error: X,
     pub point: V,
     pub contraction: f64,
+    /// Upper bound on (endpoint error + bend + q*r) / r.
+    pub load: f64,
+}
+
+impl Landing {
+    /// Largest proposed length on the local doubling ladder. On a smooth
+    /// branch the defect is first order and the bow is second order in h.
+    /// Extrapolate the normalized budget linearly for scheduling only.
+    /// The next box, including the handoff, must certify independently.
+    pub fn next_step(&self, h: f64, nominal: f64, cosine: f64) -> f64 {
+        use crate::ssi::STEP_STRAIGHT;
+        if cosine <= STEP_STRAIGHT {
+            return if h > nominal { (0.5 * h).max(nominal) } else { h };
+        }
+        // Recover from a turn before trying a longer than nominal step.
+        if h < nominal {
+            return (h * 1.5).min(nominal);
+        }
+        let limit = 4. * nominal;
+        for factor in [4., 2.] {
+            if factor * h <= limit
+                && factor * self.load <= 1.
+                && factor * factor * (1. - cosine) <= 4. * (1. - STEP_STRAIGHT)
+            {
+                return factor * h;
+            }
+        }
+        h
+    }
 }
 
 fn chart(s: &Surface, bounds: [[f64; 2]; 2]) -> Option<()> {
@@ -96,6 +125,7 @@ struct Window {
     units: X,
     inverse: Matrix,
     q: f64,
+    load: f64,
     speed: f64,
 }
 
@@ -194,7 +224,8 @@ impl Window {
         let ends = e(&start)?.max(e(&end)?);
         // Moving.chord: the worst interior correction is bounded by
         // the worse endpoint plus one quarter of the rate range.
-        if (Iv::point(ends) + Iv::point(bend) + Iv::point(q).times(r)).hi() > r {
+        let cost = Iv::point(ends) + Iv::point(bend) + Iv::point(q).times(r);
+        if cost.hi() > r {
             return None;
         }
         let speed = (0..3)
@@ -209,6 +240,7 @@ impl Window {
             units,
             inverse: inv,
             q,
+            load: (cost / Iv::point(r)).hi(),
             speed,
         };
         w.error(&start, p, tol)?;
@@ -309,5 +341,6 @@ pub fn advance(
         error,
         point,
         contraction: w.q,
+        load: w.load,
     })
 }

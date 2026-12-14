@@ -3371,8 +3371,13 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 if !crate::util::meter::charge(crate::util::meter::Stage::Trace,1,|| (p,format!("{} × {}",a.kind(),b.kind()))) { break }
                 // Keep the pivot and root enclosure until the trace needs
                 // an ordinary projection. Discard a rejected trial entirely.
+                // Lengths above h0 are speculative and require a certified
+                // handoff. Each retry re-enters the metered loop at the
+                // same p, with the same prior and the next shorter length.
+                let longer = h > h0;
                 let step = if certify {
                     context::count(Count::ContinuationAttempts,1);
+                    if longer { context::count(Count::LongerTrials,1) }
                     let uv = prior.map(|v| v.uv).unwrap_or_else(|| crate::util::warm::kept(|| {
                         let ([u,v],[w,z]) = (a.inverse(p),b.inverse(p));
                         [u,v,w,z]
@@ -3382,7 +3387,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                         d >= 0.5*h && distance(v.point,p) <= 1.5*h
                     })
                 } else { None };
-                let q = step.map(|v| v.point).unwrap_or_else(|| probe.project(add(p,scale(t,h))));
+                let q = match step {
+                    Some(v) => v.point,
+                    None if longer => { h *= 0.5; continue }
+                    None => {
+                        if certify { context::count(Count::ProjectionSteps,1) }
+                        probe.project(add(p,scale(t,h)))
+                    }
+                };
                 // a projection that does not reach both surfaces: a step too long (shortened), or past a
                 // sheet's domain, where its foot is held at the edge (still so at the least step): the
                 // end of this direction. Past the edge a sheet's signed distance runs on along its
@@ -3431,6 +3443,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                     break
                 }
                 let Some(tq) = tangent(q) else {
+                    if longer { h *= 0.5; continue }
                     // into a known meeting: what runs on from there is known, or off the faces.
                     // **But a step that ran across a touch ends at the touch** (#879): a touch on a
                     // face's own edge — a round tangent to the face a second round is tangent to,
@@ -3465,12 +3478,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 // fold of B's sheet turned back along itself, looped and was fitted through its loop
                 // 7e-4 off both sheets. It ends at its last point before the fold
                 if [a,b].iter().any(|s| s.sheet() && dot(s.gradient(p),s.gradient(q)) < 0.) {
+                    if longer { h *= 0.5; continue }
                     if super::debug() { eprintln!("brep:   a march crossed a sheet's fold after {} points at {p:?}",pts.len()) }
                     break
                 }
                 let turned = (dot(tq,t) > 0.) != facing;
                 let tq = if dot(tq,t) < 0. { scale(tq,-1.) } else { tq };
-                if dot(tq,t) < STEP_TURN && h > h0*SHORTEST { h /= 2.; continue }
+                let cosine = dot(tq,t);
+                if (longer && turned) || (cosine < STEP_TURN && h > h0*SHORTEST) { h /= 2.; continue }
                 // **a step across a touch** (two vaults' groins crossing at their crown, where the
                 // two are tangent): `∇a × ∇b` turned about between its ends, so it vanished between
                 // them, where it shrinks to nothing; a touch there along this march's branch ends the
@@ -3484,11 +3499,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                     if let Some(touched) = crossed { end_at_touch(&mut pts,&mut touches,touched,h0,tol); break }
                     facing = !facing;
                 }
+                // Never expand the closure or loop detection tolerances
+                // when taking a longer certified step.
+                let local = h.min(h0);
                 // back where it began: this step's chord passes the start, a closed curve
                 if pts.len() > 3 {
                     let d = sub(q,p);
                     let s = dot(sub(p0,p),d)/dot(d,d);
-                    if (0. ..=1.).contains(&s) && crate::util::space::distance(p0,crate::util::space::lerp(p,q,s)) < 0.25*h {
+                    if (0. ..=1.).contains(&s) && crate::util::space::distance(p0,crate::util::space::lerp(p,q,s)) < 0.25*local {
                         closed = true;
                         pts.push(p0);
                         break
@@ -3503,7 +3521,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 // four points: back by its start, a closed curve; else it ends where the second lap
                 // began, the loop traced once
                 if pts.len() > 8 && pts.len() % 16 == 0 {
-                    let near = 0.25*h;
+                    let near = 0.25*local;
                     while 32*(boxes.len()+1) < pts.len()-4 {
                         let k = 32*boxes.len();
                         boxes.push(pts[k..=k+32].iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(lo,hi),x|
@@ -3533,14 +3551,20 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 } else { stalled = 0 }
                 if step.is_some() {
                     context::count(Count::CertifiedSteps,1);
+                    if longer { context::count(Count::LongerSteps,1) }
                     if prior.is_some() { context::count(Count::Handoffs,1) }
                 }
                 prior = step;
                 pts.push(q);
-                if !inside(q,h) { break }
+                if !inside(q,local) { break }
                 p = q;
                 t = tq;
-                if dot(tq,t) > STEP_STRAIGHT { h = (h*1.5).min(h0); }
+                if let Some(v) = step {
+                    h = v.next_step(h,h0,cosine);
+                } else {
+                    // Keep the existing projection path's recovery schedule.
+                    h = (h*1.5).min(h0);
+                }
             }
             halves.push(pts);
             if closed { break }

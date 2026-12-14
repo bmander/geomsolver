@@ -588,3 +588,52 @@ fn rescaled_rational_chart_hands_off_only_inside_the_next_box() {
     last.error[(last.free+1)%4] = 1.;
     assert!(advance(&a,&b,last.uv,last.point,t,0.01,1e-8,Some(&last)).is_none());
 }
+
+#[test]
+fn continuation_proposes_the_largest_growth_that_fits_the_forecast() {
+    use cad_kernel::meeting::continuation::advance;
+    let (a,b) = two_branches();
+    let mut landing = advance(&a,&b,[0.;4],[0.;3],[1.,0.,0.],0.02,1e-8,None).unwrap();
+    assert!(landing.contraction <= landing.load && landing.load <= 1.);
+    // Powers of two make the budget boundaries exact.
+    for (load,factor) in [(0.25,4.),(0.2501,2.),(0.5,2.),(0.5001,1.)] {
+        landing.load = load;
+        assert_eq!(landing.next_step(1.,1.,1.),factor);
+    }
+    landing.load = 0.01;
+    assert_eq!(landing.next_step(2.,1.,1.),4.); // cap
+    assert_eq!(landing.next_step(4.,1.,1.),4.);
+    assert_eq!(landing.next_step(1.,1.,0.9998),2.); // angular forecast
+    assert_eq!(landing.next_step(2.,1.,0.999),1.); // actual turn
+    assert_eq!(landing.next_step(0.75,1.,1.),1.); // recovery
+}
+
+#[test]
+fn long_certified_steps_shorten_at_both_chart_edges() {
+    // The straight intersection of A(s,u)=(s,0,u) with z=0. The
+    // forward and backward marches both run out of domain at |s|=1.
+    let knots = vec![-1.,-1.,1.,1.];
+    let poles = [-1.,1.].into_iter().map(|s| vec![[s,0.,-1.],[s,0.,1.]]).collect();
+    let net = cad_kernel::nurbs::Net::of(1,1,knots.clone(),knots,poles,None);
+    net.check().unwrap();
+    let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+    let b = Surface::Plane(Frame::WORLD);
+    for enable in [false,true] {
+        let ctx = cad_kernel::Context::new().certifying_intersections(enable);
+        let curves = ctx.run(|| cad_kernel::ssi::trace(&a,&b,&[[0.;3]],[-1.1;3],[1.1;3],1e-8)).unwrap();
+        assert_eq!(curves.len(),1);
+        let c = &curves[0];
+        for i in -20..=20 {
+            let p = [i as f64/20.,0.,0.];
+            assert!(distance(p,c.point(c.inverse(p))) < 1e-7);
+        }
+        let [trials,long,projected] = ctx.counts().continuation_work();
+        if enable {
+            let [attempts,accepted,handoffs] = ctx.counts().continuation();
+            assert!(trials > long && long >= 2 && long <= handoffs);
+            assert!(projected > 0 && attempts >= projected+accepted+trials-long);
+        } else {
+            assert_eq!([trials,long,projected],[0;3]);
+        }
+    }
+}

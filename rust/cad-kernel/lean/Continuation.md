@@ -233,15 +233,51 @@ sheet. It does not transfer a certificate through a fit.
 6. For a handoff the preceding endpoint enclosure must fit inside the
    new tube at its starting slice with the same free coordinate. The
    [spatial tracer](../src/ssi.rs) retains its distance, turn, closure
-   and fold checks and its usual step-size policy. If the proof fails,
-   ordinary projection can continue the trace and ends the certificate
-   chain. A new certificate only identifies a root near that seed.
+   and fold checks. The length controller below governs retries.
 
 The trust boundary includes the enclosure routines, the calculus linking
 the chart formulas to their derivatives and the mean-value inclusion.
 For continuous piecewise smooth spans, partition a segment at the knots
 and take the hull of the one-sided bounds. No claim covers component
 discovery, trimmed topology, singularities or the entire Boolean.
+
+## Selecting a step length
+
+Let h₀ be the spatial tracer's nominal step from the feature size and
+search box. Start there. After a certified step of length h, keep an
+outward upper bound L on the fraction of the radius used,
+
+    L ≥ (E + H/4 + q r) / r.
+
+On a regular branch, doubling the step roughly doubles the variation
+of the Jacobian. The chord vector doubles as well, so the bound on
+its bow grows roughly fourfold. If the next radius is m r, the defect
+grows at most m-fold, the bow at most m²-fold, and the endpoint bound
+does not grow, `Moving.forecast_budget` proves that m L ≤ 1 suffices
+for the new radius inequality. These are assumptions of the forecast.
+Local speed, the pivot's conditioning, the knots crossed and even
+the parameter distance per world unit can change on the next step.
+
+`Landing::next_step` tries factors 4 and 2 in descending order on
+a straight run. It requires m L ≤ 1, m h ≤ 4 h₀ and a small predicted
+turn, using m²(1 − cos θ) for the observed change in unit tangent.
+A larger turn reduces an extended step towards h₀. After a sharp
+turn reduced the step below h₀, recover towards h₀ first.
+
+The tracer validates the proposed length with fresh outward enclosures,
+including the preceding root's enclosure at the start. A rejected
+extended trial halves the length without consuming the previous landing
+or appending a point. Each retry is charged to the trace budget.
+`Moving.largest` proves the descending choice among eligible 4 h₀,
+2 h₀ and h₀ trials without assuming that success is monotone. This
+is a maximum on the proposed discrete list. A continuous maximum, or
+an untried length above the forecast ceiling, is unknown.
+
+A long trial must also pass the distance, tangent, orientation and
+fold checks. The closure and loop tests keep their original spatial
+thresholds. Only a step at or below h₀ may fall back to ordinary
+projection. That ends the chain and the next certified step starts
+from a new seed.
 
 ## Reproduce the crossed tumbling tori experiment
 
@@ -257,6 +293,9 @@ ordinary projection and with certified steps enabled, alternating which
 runs first. Checks and volume integration are outside the timer.
 `Counts::continuation()` counts attempts (including retries), certified
 steps committed to a march and the subset with a certified handoff.
+`Counts::continuation_work()` counts extended trials, extended steps
+committed and fallback predictor projections. It excludes projecting
+seeds and finding exact edges.
 The slow test separately checks B-rep validity, volume identities,
 mesh closure, duplicate triangles, sag and mesh volume.
 
@@ -283,7 +322,7 @@ on this case give limited evidence about throughput. The sign of the
 cut difference changed between passes. Most attempts still lack a
 committed certificate, so the mode remains opt-in.
 
-### Moving chord compared with the fixed box
+### Prior moving chord at `a9f55344` compared with the fixed box
 
 For a direct comparison, build the same benchmark worker against
 `4d1690cf` and the moving version with rustc 1.100.1 at opt-level 3.
@@ -298,8 +337,8 @@ In a separate step-length experiment, propose lengths 0.01 through
 0.49 in increments of 0.01 from both roots at s = 0 in the biquadratic
 example in `tests/meeting.rs`. For both directions and both roots the
 largest passing length increased from 0.05 to 0.13. These are sampled
-limits for that chart. The production tracer still sets the requested
-length using its existing policy.
+limits for that chart. That version still requested lengths
+using the original step-size policy.
 
 | Operation | Faces | Fixed box, s | Moving chord, s | Change in mean time |
 | --- | ---: | ---: | ---: | ---: |
@@ -317,3 +356,37 @@ The counts repeated per operation. Certified steps rose from 2,200 of
 intersection's arc length. Every result passed its B-rep check and
 retained its face count. The separate mesh and volume regression passed
 for all three moving-chord Booleans.
+
+### Adaptive lengths versus nominal lengths
+
+The baseline is `a9f55344`. Both builds enable certified intersections.
+The adaptive build changes the length policy inside that opt-in path.
+Each worker built its two members once. Four pairs per operation ran
+serially with the order reversed on alternating passes, using rustc
+1.100.1 at opt-level 3 on a four-CPU Linux worker. Each timer covers
+`combined` only. The B-rep check followed each measurement.
+
+| Operation | Faces | Nominal mean, s | Adaptive mean, s | Change in time |
+| --- | ---: | ---: | ---: | ---: |
+| Intersection | 56 | 9.270 | 9.225 | −0.5% |
+| Cut | 71 | 8.121 | 8.785 | +8.2% |
+| Union | 81 | 8.580 | 9.054 | +5.5% |
+| Sum | | 25.971 | 27.064 | +4.2% |
+
+Adaptive lengths were faster in three of the twelve pairs. The
+intersection difference is small compared with run-to-run variation.
+The measured total regressed, so these data give no reason to enable
+this path by default.
+
+Each adaptive operation tried 509 extended steps and committed 308.
+Across all lengths, attempts fell from 7,369 to 7,068 per operation
+and accepted steps from 3,164 to 3,080. A separate projection counter
+on the baseline intersection recorded 3,718 fallback predictor
+projections versus 3,642 with adaptive lengths. The baseline counter
+run is excluded from timings. The reduction in calls alone does not
+determine total cost. The measurements do not isolate time spent on
+larger enclosures, rejected trials or downstream fitting.
+
+The separate slow regression passed on the adaptive build. The meshes
+of all three results had zero open sides and duplicate triangles, and
+met the sag and volume tolerances.

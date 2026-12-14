@@ -553,6 +553,38 @@ theorem continuation {T : R → V R → V R} {r q B E bend : R}
     dist_le.mpr ⟨chord ht a d x,chord ht b e y,chord ht c g z⟩
   grind
 
+-- Step selection. Write L for an upper bound on the fraction of
+-- the radius spent by the last successful chord. The linear forecast
+-- m L ≤ 1 is sufficient *under* the scaling model below. At a new
+-- location those hypotheses need not hold. Recheck every candidate
+-- with the actual intervals before invoking Moving.continuation.
+omit [DecidableLE R] in
+theorem forecast_budget {m L r E bend q E' bend' q' : R}
+    (grow : 1 ≤ m) (radius : 0 ≤ r) (seed : 0 ≤ E)
+    (load : E+bend+q*r ≤ L*r) (forecast : m*L ≤ 1)
+    (ends : E' ≤ E) (bow : bend' ≤ m*m*bend) (defect : q' ≤ m*q) :
+    E'+bend'+q'*(m*r) ≤ m*r := by
+  have pm : 0 ≤ m := by grind
+  have scaled := OrderedRing.mul_nonneg pm radius
+  have := OrderedRing.mul_le_mul_of_nonneg_left load (OrderedRing.mul_nonneg pm pm)
+  have := OrderedRing.mul_le_mul_of_nonneg_right forecast scaled
+  have := OrderedRing.mul_le_mul_of_nonneg_right defect scaled
+  have := OrderedRing.mul_le_mul_of_nonneg_right grow pm
+  have := OrderedRing.mul_le_mul_of_nonneg_right (show 1 ≤ m*m by grind) seed
+  grind
+
+-- Test the admissible lengths in descending order. "ok" includes the
+-- forecast ceiling, the fresh certificate and the tracer's safeguards.
+-- Zero denotes exhaustion. Success need not be monotone in length.
+def choose (ok : Nat → Bool) : Nat :=
+  if ok 4 then 4 else if ok 2 then 2 else if ok 1 then 1 else 0
+
+theorem largest (ok : Nat → Bool) :
+    (choose ok = 0 ∨ ok (choose ok) = true) ∧
+    ∀ m, (m = 1 ∨ m = 2 ∨ m = 4) → ok m = true → m ≤ choose ok := by
+  unfold choose
+  split <;> grind
+
 -- Equal endpoint residuals can hide a bow. This quadratic has
 -- secants in [-1,1] and value 1/4 halfway through the step.
 example : Rates (fun t : Rat => t*(1-t)) (1/2) := by

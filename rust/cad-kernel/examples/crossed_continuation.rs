@@ -43,7 +43,10 @@ fn main() {
                     "{mode} {op:?} {secs:.4}s faces {} volume {v:.12} attempts/accepted/handoffs {counts:?}",
                     s.faces().len()
                 );
+                let work = ctx.counts().continuation_work();
+                println!("long trials/long steps/fallback projections {work:?}");
                 assert_eq!(counts[2] > 0, enable);
+                assert_eq!(work[1] > 0, enable);
                 totals[enable as usize][k] += secs;
                 volumes[enable as usize] = v;
             }

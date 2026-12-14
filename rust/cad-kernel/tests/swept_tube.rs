@@ -821,7 +821,10 @@ fn certified_crossed_members_combine() {
     let ctx = cad_kernel::Context::new().certifying_intersections(true);
     ctx.run(crossed_booleans);
     let [attempts,steps,handoffs] = ctx.counts().continuation();
-    assert!(attempts >= steps && steps > handoffs && handoffs > 0);
+    let [trials,long,projected] = ctx.counts().continuation_work();
+    assert!(trials >= long && long > 0 && projected > 0);
+    assert!(steps > handoffs && handoffs >= long);
+    assert!(attempts >= steps+projected+(trials-long));
 }
 
 fn crossed_booleans() {
