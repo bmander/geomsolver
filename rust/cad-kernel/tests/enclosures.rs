@@ -274,6 +274,68 @@ fn a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed() {
     }
 }
 
+/// A non-rational sheet with strictly positive x and y rates along u and v respectively.
+/// Clamping must add zero to just the corresponding derivative, even though it leaves
+/// the pole rectangle unchanged.
+fn wide_net(n: usize) -> Net {
+    let knots = || (0..n+2).map(|i| i.clamp(1,n) as f64-1.).collect();
+    let poles = (0..n).map(|i| (0..n).map(|j| {
+        let (x,y) = (i as f64,j as f64);
+        [x,y,x*y+x*x]
+    }).collect()).collect();
+    Net::of(1,1,knots(),knots(),poles,None)
+}
+
+#[test]
+fn wide_hulls_distinguish_clamping_and_follow_net_edits() {
+    for n in [32,192] {
+        let mut net = wide_net(n);
+        net.check().unwrap();
+        let end = (n-1) as f64;
+        let whole = net.enclose(net.domain());
+        for (u,v) in [(true,false),(false,true),(true,true),(false,false)] {
+            let bx = [[if u { -1. } else { 0.25 },end-0.25],[if v { end+1. } else { end },0.5]];
+            let patch = net.enclose(bx);
+            assert_eq!(patch.at,whole.at);
+            assert_eq!(patch.d[0][0].lo() == 0.,u);
+            assert_eq!(patch.d[1][1].lo() == 0.,v);
+            assert_eq!(patch,net.clone().enclose(bx));
+        }
+        let mut other = net.clone();
+        other.poles[0][0][0] = -5.;
+        assert_eq!(other.enclose(other.domain()).at[0].lo(),-5.);
+        assert_eq!(net.enclose(net.domain()),whole);
+        net.poles[0][0][0] = -10.;
+        net.forget();
+        assert_eq!(net.enclose(net.domain()).at[0].lo(),-10.);
+    }
+}
+
+/// Many more distinct rectangles than slots, with both repeated and competing reads.
+/// Compare every answer with a first scan of a fresh net.
+#[test]
+fn shared_wide_hulls_match_fresh_scans_across_evictions() {
+    let net = wide_net(96);
+    // Vary each of the four limits independently.
+    let cases: Vec<_> = (0..81).map(|i| {
+        let [a,b,c,d] = [1,3,9,27].map(|k| ((i/k)%3) as f64);
+        let bx = [[a+0.2,90.-b],[c+0.7,80.-d]];
+        (bx,net.clone().enclose(bx))
+    }).collect();
+    std::thread::scope(|scope| {
+        for offset in [0,0,17,43] {
+            let (net,cases) = (&net,&cases);
+            scope.spawn(move || {
+                for i in 0..2*cases.len() {
+                    let (bx,expected) = cases[(i+offset)%cases.len()];
+                    assert_eq!(net.enclose(bx),expected);
+                    assert_eq!(net.enclose(bx),expected);
+                }
+            });
+        }
+    });
+}
+
 /// **Every kind of surface is held by its enclosure** (#814 P2): over random boxes, its point and
 /// both partial derivatives at a grid of samples each lie in the enclosure — nets with a kink, a
 /// double knot and uneven weights, blends carried along a line and by a screw.
@@ -624,5 +686,61 @@ fn a_circle_touching_a_torus_is_read_alike_at_every_attitude() {
             let off = cad_kernel::util::space::distance(moved.point(x),moved.point(y));
             assert!(off <= 2.*tol.sqrt(),"{label}: {found:?} against {home:?}, {off} apart");
         }
+    }
+}
+
+/// A small flat target for the grid tests.
+fn seed_target([x,y,z]: V) -> Net {
+    let knots = vec![0.,0.,1.,1.];
+    let poles = [x-0.01,x+0.01].map(|u| vec![[u,y-0.01,z],[u,y+0.01,z]]);
+    Net::of(1,1,knots.clone(),knots,poles.into(),None)
+}
+
+/// A target crossing a single grid segment strictly between ticks. No grid point
+/// is in the target. A knot exactly on a tick keeps the segments on both sides.
+#[test]
+fn seed_segments_keep_closed_brackets_and_respect_clearance() {
+    use cad_kernel::boolean::seed_segments;
+    let mut a = wide_net(97);
+    for p in a.poles.iter_mut().flatten() { p[2] = 0. }
+    let ticks = [std::array::from_fn(|i| (4*i) as f64);2];
+    let shared = ([0.;3],[96.;3]);
+    let b = seed_target([41.5,48.,0.125]);
+    let edges = seed_segments(&a,&b,&ticks,shared,0.125);
+    assert!(edges[10][12][0]);
+    assert_eq!(edges.iter().flatten().flatten().filter(|&&e| e).count(),1);
+    assert!(!seed_segments(&a,&b,&ticks,shared,0.12)[10][12][0]);
+    assert!(!seed_segments(&a,&b,&ticks,([0.;3],[20.;3]),0.125)[10][12][0]);
+    let at = seed_target([40.,48.,0.]);
+    let edges = seed_segments(&a,&at,&ticks,shared,0.);
+    assert!(edges[9][12][0] && edges[10][12][0]);
+    assert!(edges[10][11][1] && edges[10][12][1]);
+    let mut outside = ticks;
+    outside[0][0] = -1.;
+    let rim = seed_target([0.,41.5,0.]);
+    assert!(seed_segments(&a,&rim,&outside,shared,0.)[0][10][1]);
+    outside[0].swap(1,2);
+    assert!(seed_segments(&a,&b,&outside,shared,0.).iter().flatten().flatten().all(|e| *e));
+}
+
+/// The segment's chord can miss the target entirely. Sample known contacts
+/// on curved rational and polynomial nets, including both grid boundaries.
+#[test]
+fn seed_segments_cover_curved_contacts_in_both_directions() {
+    use cad_kernel::boolean::seed_segments;
+    let ticks = [std::array::from_fn(|i| i as f64);2];
+    let knots: Vec<_> = (0usize..29).map(|i| i.saturating_sub(2).min(24) as f64).collect();
+    for rational in [false,true] {
+        let poles = (0..26).map(|i| (0..26).map(|j| [i as f64,j as f64,((3*i+5*j)%7) as f64]).collect()).collect();
+        let weights = rational.then(|| (0..26).map(|i| (0..26).map(|j| 1.+((i+j)%3) as f64).collect()).collect());
+        let a = Net::of(2,2,knots.clone(),knots.clone(),poles,weights);
+        a.check().unwrap();
+        for i in 0..24 { for j in [0,7,13,24] { for t in [0.,0.37,1.] {
+            let (x,y) = (i as f64+t,j as f64);
+            for (u,v,r,c,k) in [(x,y,i,j,0),(y,x,j,i,1)] {
+                let p = a.point(u,v);
+                assert!(seed_segments(&a,&seed_target(p),&ticks,(p,p),0.)[r][c][k],"{u}, {v} on axis {k}");
+            }
+        } } }
     }
 }

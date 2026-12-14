@@ -35,17 +35,24 @@ fn moved_a_hair_is_built() {
     built(forward_moved(0.015),14,16.5496089991,16.549609);
 }
 
-/// **The forward member moved 0.02: a curve fits only to 1.6e-4**, against 4.4e-7 (0.03: 4.2e-5).
+/// The forward member moved 0.02. Settling the partner on its own rim
+/// removes a false switch. Previously its trim missed by 1.6e-4.
 #[test]
-fn moved_a_hair_a_curve_fits_short_of_the_tolerance() {
-    refused(forward_moved(0.02),"a curve fits within");
+fn the_forward_member_moved_off_its_plane_builds() {
+    let t = forward_moved(0.02);
+    let b = t.ring().unwrap();
+    let (_,_,_,tol) = t.sweep();
+    b.check(tol).unwrap();
+    assert_eq!(b.faces().len(),14);
+    let v = cad_kernel::props::volume(&b);
+    assert!((v-16.5292442305).abs() <= 1e-9,"volume {v}");
+    check_boundary(t,&b);
 }
 
-/// **The forward member moved 0.025: a rim crossing not settled**, from (6.031, 1.745) — on the
-/// roll's end, at 100°.
+/// At 0.025 the rim is settled but the sewing still finds a nonmanifold edge.
 #[test]
-fn moved_a_hair_a_rim_crossing_is_not_settled() {
-    refused(forward_moved(0.025),"a rim crossing from");
+fn the_forward_member_moved_farther_has_a_nonmanifold_edge() {
+    refused(forward_moved(0.025),"three or more faces meet along the edge");
 }
 
 /// **The reverse member with its torus moved 0.08 along `x`, its hub as far, and its observer's
@@ -62,7 +69,7 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 /// double curve crossing the sheet's half turn fitted short, until a trim fitted short was fitted again
 /// held on a line turning smoothly (`Trim::at_held`); then refused at the sewing, as the forward member
 /// moved a hair was, until the sheets' nets were stretched across the near miss's line (#1027). 15
-/// faces, every mesh vertex within 3e-7 of the sweep's boundary. (16.8400036559 while a far cover's
+/// faces, shared trims within 3e-7 and sheet interiors within the fit tolerance. (16.8400036559 while a far cover's
 /// least was `depth::cover`'s reading alone; where that reading's error over the depth's slope
 /// passes the tolerance the least is now settled in its basin
 /// (`a_far_covers_least_is_settled_in_its_basin`), its trims moved within the tolerance, and it
@@ -72,17 +79,26 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
-    use cad_kernel::swept::{rings::Ring,tube::Tube};
     let t = Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)};
     // The new interval floors change the seeds and adaptive fit. Check
     // the boundary against the full motion as well as the volume pin.
     let b = built(t,15,16.8400031971,16.840004);
-    let (tool,path,roll,_) = t.sweep();
+    check_boundary(t,&b);
+}
+
+fn check_boundary(t: Tumble,b: &cad_kernel::topo::Brep) {
+    use cad_kernel::swept::{rings::Ring,tube::Tube};
+    let (tool,path,roll,tol) = t.sweep();
     let ring = Ring::read(&tool).unwrap();
     let tube = Tube::new(&ring,&path,roll).unwrap();
-    let depths = crate::swept_tube::mesh_depths(&b,&tube,roll);
+    let depths = crate::swept_tube::mesh_depths(b,&tube,roll,tol);
     assert!(!depths.is_empty());
-    for d in depths { assert!(d.abs() < 3e-7,"mesh vertex at depth {d:e}") }
+    // Refinement can sample new points inside a spline sheet. Hold
+    // those to the requested sheet fit and keep the tighter trim check.
+    for (d,shared) in depths {
+        let limit = if shared { 3e-7 } else { 0.1*tol };
+        assert!(d.abs() < limit,"mesh vertex at depth {d:e}, limit {limit:e}");
+    }
 }
 
 /// **The reverse member leaning 52°, not 45°: three instants touch a meridian whole** — refused
@@ -126,14 +142,12 @@ fn the_depth_about_a_swallowtail_point_is_within_the_tolerance_on_no_disc() {
 }
 
 /// **A forward tumble leaning 66°, its observer turning 1.26 a radian, rolled from −100° to 66.31°:
-/// a switch's rim crossing is not settled.** Not shrunk further: each number put back, or rounded
-/// at all, it builds or is refused otherwise — its numbers to five places, "a window's edge closing
-/// on itself"; to four, "a curve could not" be fitted.
+/// the rim switch is resolved but an edge closes on itself.**
 #[test]
-fn a_switchs_rim_crossing_is_not_settled() {
+fn a_window_edge_closes_on_itself_after_the_rim_switch() {
     refused(Tumble {centre:[2.632,0.10799512556957258,2.177758435195769],hub:2.21,tube:0.2231681623486219,
         ratio:0.6725618163473035,lean:66.,heading:21.87742494200873,height:0.73,observer:1.26,roll:[-100.,66.31]},
-        "its rim crossing not settled");
+        "a window's edge closing on itself");
 }
 
 /// The tumble swept, built, every face held to the sweep's boundary (`tube::faces::held`, which the

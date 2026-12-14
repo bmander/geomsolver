@@ -7,8 +7,8 @@
 //! work (`Context::run`), which `util::par` hands to every worker it starts, as it hands the meter.
 //! With none set the kernel says nothing, plans by its rules and counts into a context of its own.
 //!
-//! What it holds changes what is said and counted, never what is built, but for the plan's mode and
-//! the trim's every pair, which a caller asks for by name.
+//! Row alignment and certified continuation are selected from geometry
+//! by default. Their overrides allow comparisons with the original paths.
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::{Path,PathBuf};
@@ -111,7 +111,7 @@ const SHARDS: usize = 8;
 struct Shard([AtomicU64;KINDS]);
 
 /// How many kinds `Count` names.
-const KINDS: usize = 6;
+const KINDS: usize = 12;
 
 /// The shard this thread adds to: the threads dealt round them in the order they first count.
 fn shard() -> usize {
@@ -134,6 +134,12 @@ pub(crate) enum Count {
     Roots = 4,
     /// A tube's covers read.
     Covers = 5,
+    ContinuationAttempts = 6,
+    CertifiedSteps = 7,
+    Handoffs = 8,
+    LongerTrials = 9,
+    LongerSteps = 10,
+    ProjectionSteps = 11,
 }
 
 impl Counts {
@@ -147,6 +153,16 @@ impl Counts {
     pub fn reads(&self) -> u64 { self.get(Count::Reads) }
     /// The instants a ring read, the nanoseconds they took, and the roots it sought.
     pub fn instants(&self) -> [u64;3] { [self.get(Count::Instants),self.get(Count::InstantNanos),self.get(Count::Roots)] }
+    /// Local intersection steps attempted, accepted with a certificate,
+    /// and accepted with a certified handoff from the preceding step.
+    pub fn continuation(&self) -> [u64;3] {
+        [Count::ContinuationAttempts,Count::CertifiedSteps,Count::Handoffs].map(|k| self.get(k))
+    }
+    /// In certified sheet tracing, trials above the nominal length, those
+    /// committed and fallback predictor projections (excluding seed and edge searches).
+    pub fn continuation_work(&self) -> [u64;3] {
+        [Count::LongerTrials,Count::LongerSteps,Count::ProjectionSteps].map(|k| self.get(k))
+    }
     /// The covers a tube read.
     pub fn covers(&self) -> u64 { self.get(Count::Covers) }
 }
@@ -158,6 +174,8 @@ pub struct Context {
     said: u32,
     plan: Mode,
     every_pair: bool,
+    certify: Option<bool>,
+    unaligned: bool,
     dump: Option<Arc<Path>>,
     counts: Arc<Counts>,
 }
@@ -184,6 +202,15 @@ impl Context {
     pub fn planning(mut self,plan: Mode) -> Context { self.plan = plan; self }
     /// How its graphs are planned.
     pub fn plan(&self) -> Mode { self.plan }
+    /// Override automatic continuation on large spline sheets. True
+    /// requests trials on all sheets, false uses projection only.
+    /// Inconclusive steps still use projection and topology checks.
+    pub fn certifying_intersections(mut self,enable: bool) -> Context { self.certify = Some(enable); self }
+    /// Whether certified intersection steps are permitted.
+    pub fn certifies_intersections(&self) -> bool { self.certify != Some(false) }
+    /// Permit automatic alignment of spline rows near a tube contact
+    /// minimum (default). Disable to reproduce the original tensor fit.
+    pub fn aligning_sweep_rows(mut self,enable: bool) -> Context { self.unaligned = !enable; self }
     /// `self`, a trim meeting every pair it boxes (`every`), to tell a fault of the pairing from
     /// one of the assembly.
     pub fn meeting_every_pair(mut self,every: bool) -> Context { self.every_pair = every; self }
@@ -239,6 +266,10 @@ pub(crate) fn says(s: Say) -> bool { with(|x| x.says(s)) }
 
 /// How this thread's graphs are planned.
 pub(crate) fn plan() -> Mode { with(|x| x.plan) }
+
+pub(crate) fn continuation_override() -> Option<bool> { with(|c| c.certify) }
+
+pub(crate) fn align_sweep_rows() -> bool { with(|c| !c.unaligned) }
 
 /// `n` more of `c` counted under this thread's context.
 pub(crate) fn count(c: Count,n: u64) { with(|x| x.counts.add(c,n)) }

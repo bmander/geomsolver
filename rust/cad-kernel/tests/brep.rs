@@ -1968,6 +1968,28 @@ fn a_cone_turned_from_an_apex_on_its_axis_has_radius_zero_there() {
     }
 }
 
+/// A narrow parabolic strip with skew parameter lines. A facet almost
+/// edge-on to the sheet can hide a chord more than ten bars off it.
+#[test]
+fn a_skew_sheet_holds_its_chords_to_the_sag() {
+    let bar = 0.001;
+    let strip = |u: f64,v: f64| [u+v,0.001*v,(u+v)*(u+v)];
+    let (net,_) = cad_kernel::nurbs::fit_net(&strip,2,2,2,2,1e-10).unwrap();
+    let face = cad_kernel::build::sheet(net).unwrap();
+    let m = cad_kernel::mesh::mesh(&face,bar,0.1).unwrap();
+    assert!(!m.tris.is_empty() && m.sag <= bar);
+    for t in &m.tris {
+        for k in 0..3 {
+            let (a,b) = (m.pts[t[k] as usize],m.pts[t[(k+1)%3] as usize]);
+            // For z = x² the chord is parallel to the tangent plane at
+            // its middle x. Measure the gap along the exact unit normal.
+            let x = 0.5*(a[0]+b[0]);
+            let gap = (0.5*(a[2]+b[2])-x*x).abs()/(1.+4.*x*x).sqrt();
+            assert!(gap <= bar,"chord {a:?} to {b:?} misses by {gap}");
+        }
+    }
+}
+
 /// A face thinner than its edges' chords sag — a circle's arc, cut by a coarse bar and turn into
 /// two chords whose middles sag 0.35 inside it, and a corner of the other side 0.2 inside it there —
 /// has sampled loops that cross: the mesher splits the stretches that cross until its loops close a

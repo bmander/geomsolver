@@ -1,0 +1,1014 @@
+import Std
+
+/- Local continuation of A(s,u) = B(v,w). Freeze one parameter s and
+   iterate a preconditioned residual in the other three. All bounds are
+   in scaled parameter coordinates. No floating point operations. -/
+namespace Continuation
+open Lean.Grind
+attribute [local instance] Semiring.natCast
+
+structure V (R : Type) where
+  x : R
+  y : R
+  z : R
+
+variable {R : Type} [CommRing R] [LE R] [LT R] [Std.IsLinearOrder R]
+  [Std.LawfulOrderLT R] [OrderedRing R]
+
+def larger [DecidableLE R] (a b : R) := if a ≤ b then b else a
+variable [DecidableLE R]
+
+def gap (a b : R) := larger (a-b) (b-a)
+def dist (u v : V R) :=
+  larger (gap u.x v.x) (larger (gap u.y v.y) (gap u.z v.z))
+
+theorem larger_le (a b c : R) : larger a b ≤ c ↔ a ≤ c ∧ b ≤ c := by
+  unfold larger
+  split <;> grind
+
+theorem gap_le {a b r : R} : gap a b ≤ r ↔ a-b ≤ r ∧ b-a ≤ r :=
+  larger_le _ _ _
+
+theorem dist_le {u v : V R} {r : R} : dist u v ≤ r ↔
+    gap u.x v.x ≤ r ∧ gap u.y v.y ≤ r ∧ gap u.z v.z ≤ r := by
+  simp only [dist, larger_le]
+
+theorem components (u v : V R) :
+    gap u.x v.x ≤ dist u v ∧ gap u.y v.y ≤ dist u v ∧ gap u.z v.z ≤ dist u v :=
+  dist_le.mp (Std.le_refl _)
+
+theorem gap_pos (a b : R) : 0 ≤ gap a b := by
+  have := gap_le.mp (Std.le_refl (gap a b))
+  grind
+
+theorem nonneg (u v : V R) : 0 ≤ dist u v := by
+  have := (components u v).1
+  have := gap_pos u.x v.x
+  grind
+
+theorem gap_self (a : R) : gap a a = 0 := by
+  have : gap a a ≤ 0 := gap_le.mpr (by grind)
+  have := gap_pos a a
+  grind
+
+theorem self (a : V R) : dist a a = 0 := by
+  have : dist a a ≤ 0 := dist_le.mpr (by simp only [gap_self]; grind)
+  have := nonneg a a
+  grind
+
+theorem separate {a b : V R} (e : dist a b ≤ 0) : a = b := by
+  cases a; cases b
+  simp only [dist_le,gap_le] at e
+  grind
+
+theorem triangle (a b c : V R) : dist a c ≤ dist a b + dist b c := by
+  have h := components a b
+  have k := components b c
+  simp only [dist_le,gap_le] at h k ⊢
+  grind
+
+-- Archimedean property and ordinary sequential completeness of three-space.
+-- A factor of two in the limit convention avoids division by two.
+def Arch (R : Type) [CommRing R] [LT R] : Prop :=
+  ∀ a b : R, 0 < a → ∃ n : Nat, b < (n : R) * a
+
+def Complete (R : Type) [CommRing R] [LE R] [DecidableLE R] [LT R] : Prop :=
+  ∀ u : Nat → V R,
+    (∀ ε : R, 0 < ε → ∃ N, ∀ m n, N ≤ m → N ≤ n → dist (u m) (u n) < ε) →
+    ∃ x, ∀ ε : R, 0 < ε → ∃ N, ∀ n, N ≤ n → 2 * dist (u n) x < ε
+
+omit [DecidableLE R] in
+theorem geometric (arch : Arch R) {q : R} (small : q < 1)
+    (D ε : R) (pos : 0 < ε) : ∃ n : Nat, q^n*D < ε := by
+  obtain ⟨n,hn⟩ := arch ((1-q)*ε) D (OrderedRing.mul_pos (by grind) pos)
+  apply Classical.byContradiction
+  intro h
+  have drop (k : Nat) : q^k*D + (k : R) * ((1-q)*ε) ≤ D := by
+    induction k with
+    | zero => simp only [Semiring.pow_zero,Semiring.natCast_zero]; grind
+    | succ i ih =>
+      have hi : ε ≤ q^i*D := by grind
+      have := OrderedRing.mul_le_mul_of_nonneg_left hi (show 0 ≤ 1-q by grind)
+      rw [Semiring.natCast_succ,Semiring.pow_succ]
+      grind
+  have := drop n
+  have : ε ≤ q^n*D := by grind
+  grind
+
+theorem symm (a b : V R) : dist a b = dist b a := by
+  have h := components a b
+  have k := components b a
+  have lo : dist a b ≤ dist b a := by
+    simp only [dist_le,gap_le] at k ⊢
+    grind
+  have hi : dist b a ≤ dist a b := by
+    simp only [dist_le,gap_le] at h ⊢
+    grind
+  grind
+
+def iterate (f : V R → V R) (x : V R) : Nat → V R
+  | 0 => x
+  | n+1 => f (iterate f x n)
+
+-- One slice. The geometric error estimate works over rationals too.
+structure Slice (f : V R → V R) (c : V R) (r q : R) : Prop where
+  radius : 0 ≤ r
+  factor : 0 ≤ q
+  strict : q < 1
+  center : dist (f c) c + q*r ≤ r
+  contract : ∀ x y, dist x c ≤ r → dist y c ≤ r → dist (f x) (f y) ≤ q*dist x y
+
+namespace Slice
+variable {f : V R → V R} {c : V R} {r q : R} (S : Slice f c r q)
+include S
+
+theorem stays {x : V R} (inside : dist x c ≤ r) : dist (f x) c ≤ r := by
+  have := S.contract x c inside (by rw [self]; exact S.radius)
+  have := OrderedRing.mul_le_mul_of_nonneg_left inside S.factor
+  have := triangle (f x) (f c) c
+  have := S.center
+  grind
+
+theorem inside (n : Nat) : dist (iterate f c n) c ≤ r := by
+  induction n with
+  | zero => rw [iterate,self]; exact S.radius
+  | succ n ih => exact S.stays ih
+
+theorem error {x y : V R} (hx : dist x c ≤ r) (hy : dist y c ≤ r) (n : Nat) :
+    dist (iterate f x n) (iterate f y n) ≤ q^n * dist x y := by
+  have all (z : V R) (hz : dist z c ≤ r) (k : Nat) : dist (iterate f z k) c ≤ r := by
+    induction k with
+    | zero => exact hz
+    | succ k ih => exact S.stays ih
+  induction n with
+  | zero => rw [iterate,iterate,Semiring.pow_zero]; grind
+  | succ n ih =>
+    have := S.contract _ _ (all x hx n) (all y hy n)
+    have := OrderedRing.mul_le_mul_of_nonneg_left ih S.factor
+    rw [iterate,iterate,Semiring.pow_succ]
+    grind
+
+-- Peel the same N iterations off both tails, independently of m,n.
+theorem tail (N m n : Nat) (hm : N ≤ m) (hn : N ≤ n) :
+    dist (iterate f c m) (iterate f c n) ≤ q^N*(r+r) := by
+  induction N generalizing m n with
+  | zero =>
+    have := triangle (iterate f c m) c (iterate f c n)
+    have := S.inside m
+    have := S.inside n
+    have := symm c (iterate f c n)
+    rw [Semiring.pow_zero]
+    grind
+  | succ N ih =>
+    cases m with
+    | zero => omega
+    | succ m =>
+      cases n with
+      | zero => omega
+      | succ n =>
+        have := S.contract _ _ (S.inside m) (S.inside n)
+        have := OrderedRing.mul_le_mul_of_nonneg_left (ih m n (by omega) (by omega)) S.factor
+        rw [iterate,iterate,Semiring.pow_succ]
+        grind
+
+theorem root (arch : Arch R) (complete : Complete R) :
+    ∃ x, dist x c ≤ r ∧ f x = x := by
+  obtain ⟨x,lim⟩ := complete (iterate f c) (by
+    intro ε pos
+    obtain ⟨N,hN⟩ := geometric arch S.strict (r+r) ε pos
+    exact ⟨N,fun m n hm hn => by have := S.tail N m n hm hn; grind⟩)
+  have hx : dist x c ≤ r := by
+    apply Classical.byContradiction
+    intro h
+    obtain ⟨N,hN⟩ := lim (dist x c-r) (by grind)
+    have := hN N (by omega)
+    have := triangle x (iterate f c N) c
+    have := symm x (iterate f c N)
+    have := S.inside N
+    grind
+  refine ⟨x,hx,separate ?_⟩
+  apply Classical.byContradiction
+  intro h
+  obtain ⟨N,hN⟩ := lim (dist (f x) x) (by grind)
+  have := hN N (by omega)
+  have hn := hN (N+1) (by omega)
+  rw [iterate] at hn
+  have := S.contract _ _ hx (S.inside N)
+  have := OrderedRing.mul_le_mul_of_nonneg_right (show q ≤ 1 by have := S.strict; grind)
+    (nonneg x (iterate f c N))
+  have := symm x (iterate f c N)
+  have := triangle (f x) (f (iterate f c N)) x
+  grind
+
+-- A posteriori box test. A small residual only means something in the box.
+theorem residual {x y : V R} (hx : dist x c ≤ r) (hy : dist y c ≤ r) (fy : f y = y) :
+    (1-q)*dist x y ≤ dist x (f x) := by
+  have := S.contract _ _ hx hy
+  have := triangle x (f x) y
+  grind
+
+-- An implementation may use another corrector to propose x. Validate
+-- x with an enclosure of the certified map f x. Here z is the computed
+-- value of f x, and δ bounds its error including coefficients and input.
+theorem enclosure {x y z : V R} {δ e : R}
+    (hx : dist x c ≤ r) (hy : dist y c ≤ r) (fy : f y = y)
+    (rounding : dist z (f x) ≤ δ) (budget : dist x z + δ ≤ (1-q)*e) :
+    dist x y ≤ e := by
+  have := S.residual hx hy fy
+  have := triangle x z (f x)
+  apply Classical.byContradiction
+  intro bad
+  have := OrderedRing.mul_pos (show 0 < 1-q by have := S.strict; grind)
+    (show 0 < dist x y-e by grind)
+  grind
+
+-- With a reserved margin the rounded iteration itself stays inside.
+theorem rounded {x z : V R} {δ : R} (hx : dist x c ≤ r)
+    (rounding : dist z (f x) ≤ δ) (margin : dist (f c) c + q*r + δ ≤ r) :
+    dist z c ≤ r := by
+  have := S.contract x c hx (by rw [self]; exact S.radius)
+  have := OrderedRing.mul_le_mul_of_nonneg_left hx S.factor
+  have := triangle (f x) (f c) c
+  have := triangle z (f x) c
+  grind
+
+theorem unique {x y : V R} (hx : dist x c ≤ r) (hy : dist y c ≤ r)
+    (fx : f x = x) (fy : f y = y) : x = y := by
+  have h := S.residual hx hy fy
+  rw [fx,self] at h
+  apply separate
+  apply Classical.byContradiction
+  intro bad
+  have := OrderedRing.mul_pos (show 0 < 1-q by have := S.strict; grind)
+    (show 0 < dist x y by grind)
+  grind
+
+end Slice
+
+-- The columns of the 3 × 3 inverse are absorbed into the corrector T.
+-- E bounds the correction at the (possibly inexact) seed. B bounds
+-- sensitivity to the free coordinate. S is measured relative to the seed.
+structure Window (T : R → V R → V R) (c : V R) (r h q B E : R) : Prop where
+  radius : 0 ≤ r
+  step : 0 < h
+  factor : 0 ≤ q
+  strict : q < 1
+  speed : 0 ≤ B
+  seed : dist (T 0 c) c ≤ E
+  budget : E + B*h + q*r ≤ r
+  contract : ∀ s, gap s 0 ≤ h → ∀ x y, dist x c ≤ r → dist y c ≤ r →
+    dist (T s x) (T s y) ≤ q*dist x y
+  drift : ∀ s t, gap s 0 ≤ h → gap t 0 ≤ h → ∀ x, dist x c ≤ r →
+    dist (T s x) (T t x) ≤ B*gap s t
+
+-- All zeros in the box are on one graph. Its Lipschitz bound is
+-- uniform in s. The finite-iteration error is measured from the seed.
+structure BranchOn (insideStep : R → Prop) (T : R → V R → V R) (solves : R → V R → Prop) (c : V R)
+    (r q B : R) (curve : R → V R) : Prop where
+  inside : ∀ s, insideStep s → dist (curve s) c ≤ r
+  graph : ∀ s, insideStep s → ∀ x, dist x c ≤ r → (solves s x ↔ x = curve s)
+  motion : ∀ s t, insideStep s → insideStep t →
+    (1-q)*dist (curve s) (curve t) ≤ B*gap s t
+  accuracy : ∀ s, insideStep s → ∀ n : Nat, dist (iterate (T s) c n) (curve s) ≤ q^n*r
+
+abbrev Branch (T : R → V R → V R) (solves : R → V R → Prop) (c : V R)
+    (r h q B : R) := BranchOn (fun s => gap s 0 ≤ h) T solves c r q B
+
+-- The graph argument needs a certified slice at each parameter, whether
+-- those slices are centered at the seed or move along a predictor.
+theorem fromSlices {I : R → Prop} {T : R → V R → V R} {c : V R} {r q B : R}
+    (arch : Arch R) (complete : Complete R)
+    (solves : R → V R → Prop) (correct : ∀ s x, T s x = x ↔ solves s x)
+    (slices : ∀ s, I s → Slice (T s) c r q)
+    (drift : ∀ s t, I s → I t → ∀ x, dist x c ≤ r →
+      dist (T s x) (T t x) ≤ B*gap s t) :
+    ∃ curve, BranchOn I T solves c r q B curve := by
+  have existsOn (s : R) : ∃ x, I s → dist x c ≤ r ∧ T s x = x := by
+    by_cases hs : I s
+    · obtain ⟨x,hx⟩ := (slices s hs).root arch complete
+      exact ⟨x,fun _ => hx⟩
+    · exact ⟨c,fun h => False.elim (hs h)⟩
+  let u (s : R) := Classical.choose (existsOn s)
+  have holds (s : R) (hs : I s) : dist (u s) c ≤ r ∧ T s (u s) = u s :=
+    Classical.choose_spec (existsOn s) hs
+  refine ⟨u,fun s hs => (holds s hs).1,?_,?_,?_⟩
+  · intro s hs x hx
+    obtain ⟨hu,fu⟩ := holds s hs
+    exact ⟨fun sol => (slices s hs).unique hx hu ((correct s x).mpr sol) fu,
+      fun eq => eq.symm ▸ (correct s (u s)).mp fu⟩
+  · intro s t hs ht
+    obtain ⟨hu,fu⟩ := holds s hs
+    obtain ⟨hv,fv⟩ := holds t ht
+    have hd := drift s t hs ht (u t) hv
+    have hc := (slices s hs).contract _ _ hu hv
+    rw [fu] at hc
+    rw [fv] at hd
+    have := triangle (u s) (T s (u t)) (u t)
+    grind
+  · intro s hs n
+    obtain ⟨hu,fu⟩ := holds s hs
+    have stationary : iterate (T s) (u s) n = u s := by
+      induction n with
+      | zero => rfl
+      | succ i ih => rw [iterate,ih,fu]
+    have pow : 0 ≤ q^n := by
+      clear stationary
+      induction n with
+      | zero => rw [Semiring.pow_zero]; grind
+      | succ i ih => rw [Semiring.pow_succ]; exact OrderedRing.mul_nonneg ih (slices s hs).factor
+    have err := (slices s hs).error (x:=c) (by rw [self]; exact (slices s hs).radius) hu n
+    rw [stationary,symm c (u s)] at err
+    have := OrderedRing.mul_le_mul_of_nonneg_left hu pow
+    grind
+
+namespace Window
+variable {T : R → V R → V R} {c : V R} {r h q B E : R} (W : Window T c r h q B E)
+include W
+
+theorem slice {s : R} (hs : gap s 0 ≤ h) : Slice (T s) c r q := by
+  refine ⟨W.radius,W.factor,W.strict,?_,W.contract s hs⟩
+  have := W.drift s 0 hs (by rw [gap_self]; have := W.step; grind) c
+    (by rw [self]; exact W.radius)
+  have := OrderedRing.mul_le_mul_of_nonneg_left hs W.speed
+  have := triangle (T s c) (T 0 c) c
+  have := W.seed
+  have := W.budget
+  grind
+
+theorem continuation (arch : Arch R) (complete : Complete R)
+    (solves : R → V R → Prop)
+    (correct : ∀ s x, T s x = x ↔ solves s x) :
+    ∃ curve, Branch T solves c r h q B curve := by
+  exact fromSlices arch complete solves correct (fun _ hs => W.slice hs) W.drift
+
+end Window
+
+-- For a chosen r compute the permitted h by a single division
+-- when B+C*r > 0. This version also covers a zero denominator.
+omit [DecidableLE R] in
+theorem step_budget (Q K C B E r h : R) :
+    (E + B*h + (Q+K*r+C*h)*r ≤ r) ↔
+    (B+C*r)*h ≤ (1-Q-K*r)*r-E := by grind
+
+-- With a derivative defect bounded by Q + K*r + C*h, the budget
+-- is a concave quadratic in r. Prove its maximum without division.
+omit [DecidableLE R] in
+theorem optimal (Q K C h B E r best : R) (curvature : 0 < K)
+    (vertex : 2*K*best = 1-Q-C*h) :
+    (1-(Q+K*r+C*h))*r - (E+B*h) + K*(r-best)*(r-best) =
+      (1-(Q+K*best+C*h))*best - (E+B*h) ∧
+    (1-(Q+K*r+C*h))*r ≤ (1-(Q+K*best+C*h))*best := by
+  have := congrArg (fun v => v*(r-best)) vertex
+  have := OrderedRing.mul_nonneg (show 0 ≤ K by grind)
+    (OrderedRing.sq_nonneg (a:=r-best))
+  grind
+
+omit [DecidableLE R] in
+theorem feasible (Q K C h B E best : R) (curvature : 0 < K)
+    (room : 0 < 1-Q-C*h) (vertex : 2*K*best = 1-Q-C*h) :
+    0 < best ∧ Q+K*best+C*h < 1 ∧
+    (E+B*h+(Q+K*best+C*h)*best ≤ best ↔
+      4*K*(E+B*h) ≤ (1-Q-C*h)*(1-Q-C*h)) := by
+  have pos : 0 < best := by
+    apply Classical.byContradiction
+    intro h
+    have := OrderedRing.mul_nonneg (show 0 ≤ K by grind) (show 0 ≤ -best by grind)
+    grind
+  refine ⟨pos,by grind,?_⟩
+  have := congrArg (fun v => v*v) vertex
+  have := congrArg (fun v => 4*K*best*v) vertex
+  constructor
+  · intro budget
+    have := OrderedRing.mul_le_mul_of_nonneg_left budget (show 0 ≤ 4*K by grind)
+    grind
+  · intro disc
+    apply Classical.byContradiction
+    intro bad
+    have := OrderedRing.mul_pos (show 0 < 4*K by grind)
+      (show 0 < E+B*h+(Q+K*best+C*h)*best-best by grind)
+    grind
+
+-- A row of a secant of T = I - P F. For smooth charts on a convex
+-- box the entries are enclosed by the corresponding partials of T.
+def row (a u v : V R) :=
+  a.x*(u.x-v.x) + a.y*(u.y-v.y) + a.z*(u.z-v.z)
+
+def weight (a : V R) := gap a.x 0 + gap a.y 0 + gap a.z 0
+
+theorem scaled {a x y D : R} (bound : gap x y ≤ D) :
+    gap (a*(x-y)) 0 ≤ gap a 0 * D := by
+  have h := gap_le.mp bound
+  have ha := gap_le.mp (Std.le_refl (gap a 0))
+  have pd := gap_pos x y
+  have := OrderedRing.mul_le_mul_of_nonneg_right ha.1 (show 0 ≤ D by grind)
+  have := OrderedRing.mul_le_mul_of_nonneg_right ha.2 (show 0 ≤ D by grind)
+  apply gap_le.mpr
+  by_cases pos : 0 ≤ a
+  · have := OrderedRing.mul_le_mul_of_nonneg_left h.1 pos
+    have := OrderedRing.mul_le_mul_of_nonneg_left h.2 pos
+    grind
+  · have := OrderedRing.mul_le_mul_of_nonneg_left h.1 (show 0 ≤ -a by grind)
+    have := OrderedRing.mul_le_mul_of_nonneg_left h.2 (show 0 ≤ -a by grind)
+    grind
+
+def RowBound (q : R) (u v : V R) (x y : R) : Prop :=
+  ∃ a : V R, x-y = row a u v ∧ weight a ≤ q
+
+-- The Rust window rescales coordinates by a positive diagonal D.
+-- A secant row a of I-PJ in chart coordinates becomes a row of
+-- I-D⁻¹PJD. The three interval magnitudes b need not be attained
+-- simultaneously. The equations below clear the output divisor d.
+theorem scaled_row {q d x y : R} {u v a b scale r : V R}
+    (pos : 0 < d)
+    (secant : d*(x-y) = a.x*scale.x*(u.x-v.x) + a.y*scale.y*(u.y-v.y) +
+      a.z*scale.z*(u.z-v.z))
+    (rx : d*r.x = a.x*scale.x) (ry : d*r.y = a.y*scale.y) (rz : d*r.z = a.z*scale.z)
+    (bx : gap r.x 0 ≤ b.x) (by' : gap r.y 0 ≤ b.y) (bz : gap r.z 0 ≤ b.z)
+    (sum : b.x+b.y+b.z ≤ q) : RowBound q u v x y := by
+  refine ⟨r, ?_, by unfold weight; grind⟩
+  unfold row
+  rw [← rx, ← ry, ← rz] at secant
+  let w := r.x*(u.x-v.x) + r.y*(u.y-v.y) + r.z*(u.z-v.z)
+  change x-y = w
+  have eq : d*(x-y) = d*w := by unfold w; grind
+  by_cases h : x-y < w
+  · have := OrderedRing.mul_pos pos (show 0 < w-(x-y) by grind)
+    grind
+  · by_cases h' : w < x-y
+    · have := OrderedRing.mul_pos pos (show 0 < (x-y)-w by grind)
+      grind
+    · grind
+
+theorem row_bound {q x y : R} {u v : V R} (H : RowBound q u v x y) :
+    gap x y ≤ q*dist u v := by
+  obtain ⟨a,eq,h⟩ := H
+  obtain ⟨hx,hy,hz⟩ := components u v
+  have := gap_le.mp (scaled (a:=a.x) hx)
+  have := gap_le.mp (scaled (a:=a.y) hy)
+  have := gap_le.mp (scaled (a:=a.z) hz)
+  unfold row at eq
+  unfold weight at h
+  have := OrderedRing.mul_le_mul_of_nonneg_right h (nonneg u v)
+  apply gap_le.mpr
+  grind
+
+theorem rows {q : R} {u v x y : V R}
+    (a : RowBound q u v x.x y.x) (b : RowBound q u v x.y y.y) (c : RowBound q u v x.z y.z) :
+    dist x y ≤ q*dist u v :=
+  dist_le.mpr ⟨row_bound a,row_bound b,row_bound c⟩
+
+-- A division-free acceptance test. Q bounds the defect at the seed,
+-- K and C its variation with dependent and free coordinates. The
+-- supplied majorants and patch domain must hold over the full box.
+def accept [DecidableLT R] (Q K C B E r h : R) : Bool :=
+  decide (0 ≤ Q ∧ 0 ≤ K ∧ 0 ≤ C ∧ 0 ≤ B ∧ 0 ≤ E ∧ 0 ≤ r ∧ 0 < h ∧
+    Q+K*r+C*h < 1 ∧ (B+C*r)*h ≤ (1-Q-K*r)*r-E)
+
+theorem checked [DecidableLT R] {T : R → V R → V R} {c : V R}
+    {Q K C B E r h : R} (yes : accept Q K C B E r h = true)
+    (seed : dist (T 0 c) c ≤ E)
+    (secants : ∀ s, gap s 0 ≤ h → ∀ u v, dist u c ≤ r → dist v c ≤ r →
+      RowBound (Q+K*r+C*h) u v (T s u).x (T s v).x ∧
+      RowBound (Q+K*r+C*h) u v (T s u).y (T s v).y ∧
+      RowBound (Q+K*r+C*h) u v (T s u).z (T s v).z)
+    (drift : ∀ s t, gap s 0 ≤ h → gap t 0 ≤ h → ∀ x, dist x c ≤ r →
+      dist (T s x) (T t x) ≤ B*gap s t) :
+    Window T c r h (Q+K*r+C*h) B E := by
+  unfold accept at yes
+  obtain ⟨pQ,pK,pC,pB,_,pr,ph,strict,budget⟩ := _root_.of_decide_eq_true yes
+  have := OrderedRing.mul_nonneg pK pr
+  have := OrderedRing.mul_nonneg pC (show 0 ≤ h by grind)
+  refine ⟨pr,ph,by grind,strict,pB,seed,(step_budget Q K C B E r h).mpr budget,?_,drift⟩
+  intro s hs u v hu hv
+  obtain ⟨a,b,c⟩ := secants s hs u v hu hv
+  exact rows a b c
+
+-- Exact rational boundary cases. They test the arithmetic, without
+-- assuming that the rationals form a complete space.
+example : accept (0:Rat) 2 0 1 0 (1/4) (1/8) = true := by decide +kernel
+example : accept (0:Rat) 2 0 1 0 (1/4) (1/8+1/1024) = false := by decide +kernel
+example : accept (0:Rat) 2 0 1 (1/1024) (1/4) (1/8) = false := by decide +kernel
+example : accept (0:Rat) 2 0 0 0 (1/2) (1/8) = false := by decide +kernel
+example : accept (0:Rat) 0 0 0 0 1 1000 = true := by decide +kernel
+
+def zero : V R := ⟨0,0,0⟩
+
+-- A moving chart for the step t ∈ [0,1]. The dependent variables are
+-- displacements from the chord joining the two proposed endpoints.
+namespace Moving
+
+def OnStep (t : R) : Prop := 0 ≤ t ∧ t ≤ 1
+
+-- Both secant slopes of one scalar correction on the chord are in
+-- [lo,hi]. At an endpoint the slope on the empty part is arbitrary.
+def Rates (f : R → R) (bend : R) : Prop :=
+  ∃ lo hi, hi-lo ≤ 4*bend ∧ ∀ t, OnStep t → ∃ a b,
+    lo ≤ a ∧ a ≤ hi ∧ lo ≤ b ∧ b ≤ hi ∧
+    f t - f 0 = t*a ∧ f 1 - f t = (1-t)*b
+
+-- f(t) = (1-t) f(0) + t f(1) + t(1-t)(a-b).
+-- The common linear drift cancels, and 4 t (1-t) ≤ 1.
+theorem chord {f : R → R} {t E bend : R} (ht : OnStep t)
+    (left : gap (f 0) 0 ≤ E) (right : gap (f 1) 0 ≤ E)
+    (rates : Rates f bend) : gap (f t) 0 ≤ E+bend := by
+  obtain ⟨lo,hi,width,sec⟩ := rates
+  obtain ⟨a,b,al,ah,bl,bh,ha,hb⟩ := sec t ht
+  have ht' : 0 ≤ 1-t := by unfold OnStep at ht; grind
+  have both := OrderedRing.mul_nonneg ht.1 ht'
+  have := OrderedRing.mul_le_mul_of_nonneg_left (show a-b ≤ 4*bend by grind) both
+  have := OrderedRing.mul_le_mul_of_nonneg_left (show b-a ≤ 4*bend by grind) both
+  have := OrderedRing.mul_nonneg (OrderedRing.sq_nonneg (a:=1-2*t)) (show 0 ≤ bend by grind)
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp left).1 ht'
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp left).2 ht'
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp right).1 ht.1
+  have := OrderedRing.mul_le_mul_of_nonneg_left (gap_le.mp right).2 ht.1
+  have := congrArg (fun v => (1-t)*v) ha
+  have := congrArg (fun v => t*v) hb
+  apply gap_le.mpr
+  grind
+
+-- T(t,z) = z - D⁻¹P F(x + t(y-x) + D z), where D inserts zero on
+-- the free axis. Rates apply at z=0. Contraction and the motion bound
+-- apply throughout the tube. The motion bound is not spent as radius.
+theorem continuation {T : R → V R → V R} {r q B E bend : R}
+    (arch : Arch R) (complete : Complete R)
+    (solves : R → V R → Prop) (correct : ∀ t z, T t z = z ↔ solves t z)
+    (radius : 0 ≤ r) (factor : 0 ≤ q) (strict : q < 1)
+    (start : dist (T 0 zero) zero ≤ E) (finish : dist (T 1 zero) zero ≤ E)
+    (x : Rates (fun t => (T t zero).x) bend)
+    (y : Rates (fun t => (T t zero).y) bend)
+    (z : Rates (fun t => (T t zero).z) bend)
+    (budget : E+bend+q*r ≤ r)
+    (contract : ∀ t, OnStep t → ∀ u v, dist u zero ≤ r → dist v zero ≤ r →
+      dist (T t u) (T t v) ≤ q*dist u v)
+    (drift : ∀ s t, OnStep s → OnStep t → ∀ u, dist u zero ≤ r →
+      dist (T s u) (T t u) ≤ B*gap s t) :
+    ∃ curve, BranchOn OnStep T solves zero r q B curve := by
+  apply fromSlices arch complete solves correct _ drift
+  intro t ht
+  refine ⟨radius,factor,strict,?_,contract t ht⟩
+  obtain ⟨a,b,c⟩ := dist_le.mp start
+  obtain ⟨d,e,g⟩ := dist_le.mp finish
+  have center : dist (T t zero) zero ≤ E+bend :=
+    dist_le.mpr ⟨chord ht a d x,chord ht b e y,chord ht c g z⟩
+  grind
+
+-- Step selection. Write L for an upper bound on the fraction of
+-- the radius spent by the last successful chord. The linear forecast
+-- m L ≤ 1 is sufficient *under* the scaling model below. At a new
+-- location those hypotheses need not hold. Recheck every candidate
+-- with the actual intervals before invoking Moving.continuation.
+omit [DecidableLE R] in
+theorem forecast_budget {m L r E bend q E' bend' q' : R}
+    (grow : 1 ≤ m) (radius : 0 ≤ r) (seed : 0 ≤ E)
+    (load : E+bend+q*r ≤ L*r) (forecast : m*L ≤ 1)
+    (ends : E' ≤ E) (bow : bend' ≤ m*m*bend) (defect : q' ≤ m*q) :
+    E'+bend'+q'*(m*r) ≤ m*r := by
+  have pm : 0 ≤ m := by grind
+  have scaled := OrderedRing.mul_nonneg pm radius
+  have := OrderedRing.mul_le_mul_of_nonneg_left load (OrderedRing.mul_nonneg pm pm)
+  have := OrderedRing.mul_le_mul_of_nonneg_right forecast scaled
+  have := OrderedRing.mul_le_mul_of_nonneg_right defect scaled
+  have := OrderedRing.mul_le_mul_of_nonneg_right grow pm
+  have := OrderedRing.mul_le_mul_of_nonneg_right (show 1 ≤ m*m by grind) seed
+  grind
+
+-- Test the admissible lengths in descending order. "ok" includes the
+-- forecast ceiling, the fresh certificate and the tracer's safeguards.
+-- Zero denotes exhaustion. Success need not be monotone in length.
+def choose (ok : Nat → Bool) : Nat :=
+  if ok 4 then 4 else if ok 2 then 2 else if ok 1 then 1 else 0
+
+theorem largest (ok : Nat → Bool) :
+    (choose ok = 0 ∨ ok (choose ok) = true) ∧
+    ∀ m, (m = 1 ∨ m = 2 ∨ m = 4) → ok m = true → m ≤ choose ok := by
+  unfold choose
+  split <;> grind
+
+-- Equal endpoint residuals can hide a bow. This quadratic has
+-- secants in [-1,1] and value 1/4 halfway through the step.
+example : Rates (fun t : Rat => t*(1-t)) (1/2) := by
+  refine ⟨-1,1,by decide +kernel,?_⟩
+  intro t ht
+  refine ⟨1-t,-t,?_⟩
+  unfold OnStep at ht
+  grind
+
+example : (1/2 : Rat)*(1-1/2) = 1/4 := by decide +kernel
+
+end Moving
+
+-- Actual surface equations. Here x = (u,v,w) and s is the free
+-- coordinate, translated so that the initial slice is s = 0.
+def sub (a b : V R) : V R := ⟨a.x-b.x,a.y-b.y,a.z-b.z⟩
+abbrev Patch (R : Type) := R → R → V R
+def meets (A D : Patch R) (s : R) (x : V R) := A s x.x = D x.y x.z
+def corrector (A D : Patch R) (P : V R → V R) (s : R) (x : V R) :=
+  sub x (P (sub (A s x.x) (D x.y x.z)))
+
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem residual_root (P : V R → V R) (faithful : ∀ v, P v = zero ↔ v = zero)
+    (x a b : V R) : sub x (P (sub a b)) = x ↔ a = b := by
+  have cancel (a b : V R) : sub a b = a ↔ b = zero := by
+    cases a; cases b
+    simp only [sub,zero,V.mk.injEq]
+    grind
+  have diff (a b : V R) : sub a b = zero ↔ a = b := by
+    cases a; cases b
+    simp only [sub,zero,V.mk.injEq]
+    grind
+  rw [cancel,faithful,diff]
+
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem exact_root (A D : Patch R) (P : V R → V R)
+    (faithful : ∀ v, P v = zero ↔ v = zero) (s : R) (x : V R) :
+    corrector A D P s x = x ↔ meets A D s x := by
+  exact residual_root P faithful x _ _
+
+-- Recenter in chart coordinates. The three dependent parameters
+-- follow a chord with displacement z in diagonal units d. The free
+-- coordinate also interpolates its endpoints, in either direction.
+namespace Moving
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R]
+
+def chart (x y d : V R) (t : R) (z : V R) : V R :=
+  ⟨x.x+t*(y.x-x.x)+d.x*z.x, x.y+t*(y.y-x.y)+d.y*z.y, x.z+t*(y.z-x.z)+d.z*z.z⟩
+
+theorem ends (x y d : V R) :
+    chart x y d 0 zero = x ∧ chart x y d 1 zero = y := by
+  cases x; cases y
+  simp only [chart,zero,V.mk.injEq]
+  grind
+
+-- P here includes the inverse row scales. Its trivial kernel is
+-- sufficient even though the numerical matrix need not invert J exactly.
+def step (A D : Patch R) (P : V R → V R) (a b : R) (x y d : V R) (t : R) (z : V R) :=
+  let u := chart x y d t z
+  sub z (P (sub (A (a+t*(b-a)) u.x) (D u.y u.z)))
+
+theorem root (A D : Patch R) (P : V R → V R) (a b : R) (x y d : V R)
+    (faithful : ∀ v, P v = zero ↔ v = zero) (t : R) (z : V R) :
+    step A D P a b x y d t z = z ↔ meets A D (a+t*(b-a)) (chart x y d t z) := by
+  exact residual_root P faithful z _ _
+
+end Moving
+
+-- The chosen minor of [A_s A_u -D_v -D_w] is the determinant of
+-- the three remaining columns a,b,c. Its reciprocal scales the
+-- adjugate. This is also a direct witness for exact_root's premise.
+section Minor
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R]
+
+def det (a b c : V R) :=
+  a.x*(b.y*c.z-b.z*c.y) + a.y*(b.z*c.x-b.x*c.z) + a.z*(b.x*c.y-b.y*c.x)
+
+def inverse (a b c : V R) (d : R) (v : V R) : V R :=
+  ⟨d*det v b c,d*det a v c,d*det a b v⟩
+
+def applyCols (a b c u : V R) : V R :=
+  ⟨a.x*u.x+b.x*u.y+c.x*u.z, a.y*u.x+b.y*u.y+c.y*u.z, a.z*u.x+b.z*u.y+c.z*u.z⟩
+
+theorem reconstruct (a b c : V R) (d : R) (inv : d*det a b c = 1) (v : V R) :
+    applyCols a b c (inverse a b c d v) = v := by
+  have hx := congrArg (fun t => t*v.x) inv
+  have hy := congrArg (fun t => t*v.y) inv
+  have hz := congrArg (fun t => t*v.z) inv
+  cases v
+  simp only [applyCols,inverse,det,V.mk.injEq] at hx hy hz ⊢
+  grind
+
+theorem faithful_minor (a b c : V R) (d : R) (inv : d*det a b c = 1) (v : V R) :
+    inverse a b c d v = zero ↔ v = zero := by
+  constructor
+  · intro h
+    have eq := reconstruct a b c d inv v
+    rw [h] at eq
+    rw [← eq]
+    simp only [applyCols,zero,V.mk.injEq]
+    grind
+  · intro h
+    rw [h]
+    simp only [inverse,det,zero,V.mk.injEq]
+    grind
+
+end Minor
+
+-- Closed interior component discovery (meeting/continuation/discovery.rs).
+-- At a minimum of the first parameter, the two one-sided difference
+-- quotients have opposite weak signs. Express convergence by the
+-- availability of such quotients to every positive accuracy.
+namespace Discovery
+
+omit [DecidableLE R] in
+theorem stationary {v : R}
+    (left : ∀ e : R, 0 < e → ∃ d, d ≤ 0 ∧ v-d < e)
+    (right : ∀ e : R, 0 < e → ∃ d, 0 ≤ d ∧ d-v < e) : v = 0 := by
+  by_cases h : 0 < v
+  · obtain ⟨d,hd⟩ := left v h
+    grind
+  by_cases k : v < 0
+  · obtain ⟨d,hd⟩ := right (-v) (by grind)
+    grind
+  grind
+
+-- With the first velocity zero, differentiation of A = D on the
+-- branch leaves this homogeneous system in the other three velocities.
+-- A nonzero tangent forces the retained minor to vanish.
+omit [DecidableLE R] in
+theorem minor (a b c t : V R) (regular : t ≠ zero)
+    (tangent : applyCols a b c t = zero) : det a b c = 0 := by
+  have hx : det a b c * t.x = 0 := by
+    have h := congrArg (fun v => det v b c) tangent
+    simp only [det, applyCols, zero] at h ⊢
+    grind
+  have hy : det a b c * t.y = 0 := by
+    have h := congrArg (fun v => det a v c) tangent
+    simp only [det, applyCols, zero] at h ⊢
+    grind
+  have hz : det a b c * t.z = 0 := by
+    have h := congrArg (fun v => det a b v) tangent
+    simp only [det, applyCols, zero] at h ⊢
+    grind
+  by_cases h : det a b c = 0
+  · exact h
+  have cancel (x : R) (eq : det a b c * x = 0) : x = 0 := by
+    have help := congrArg (fun v => det a b c * v) eq
+    have sq : 0 < det a b c * det a b c := by
+      by_cases pos : 0 < det a b c
+      · exact OrderedRing.mul_pos pos pos
+      have neg : 0 < -det a b c := by grind
+      have := OrderedRing.mul_pos neg neg
+      grind
+    by_cases pos : 0 < x
+    · have := OrderedRing.mul_pos sq pos
+      grind
+    by_cases neg : x < 0
+    · have := OrderedRing.mul_pos sq (show 0 < -x by grind)
+      grind
+    grind
+  have := cancel _ hx
+  have := cancel _ hy
+  have := cancel _ hz
+  cases t
+  unfold zero at regular
+  grind
+
+-- Isolating one parameter in a projected mean value equation cannot
+-- remove a root. The interval implementation encloses all values of
+-- the other terms together (rest) and of the reciprocal coefficient.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem isolate {x mid coeff recip rest : R} (inv : recip*coeff = 1)
+    (root : rest + coeff*(x-mid) = 0) : x = mid - recip*rest := by
+  have := congrArg (fun z => recip*z) root
+  have := congrArg (fun z => z*(x-mid)) inv
+  grind
+
+-- The dependent box can be asymmetric after clipping against a chart's
+-- domain. Extend the iteration by projecting onto the box (coordinate
+-- clamping in scaled coordinates). This yields an ordinary Slice on a
+-- sufficiently large cube. Its fixed points are all in the original box.
+theorem rectangle (arch : Arch R) (complete : Complete R)
+    {I : R → Prop} {box : V R → Prop} {T : R → V R → V R}
+    {project : V R → V R} {c : V R} {D q B : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (image : ∀ s, I s → ∀ x, box x → box (T s x))
+    (contract : ∀ s, I s → ∀ x y, box x → box y → dist (T s x) (T s y) ≤ q*dist x y)
+    (drift : ∀ s t, I s → I t → ∀ x, box x → dist (T s x) (T t x) ≤ B*gap s t) :
+    ∃ curve : R → V R,
+      (∀ s, I s → ∀ x, (box x ∧ T s x = x) ↔ x = curve s) ∧
+      (∀ s t, I s → I t → (1-q)*dist (curve s) (curve t) ≤ B*gap s t) := by
+  obtain ⟨n,h⟩ := arch (1-q) D (by grind)
+  have pos : 0 ≤ (n : R) := by
+    clear h
+    induction n with
+    | zero => rw [Semiring.natCast_zero]; grind
+    | succ i ih => rw [Semiring.natCast_succ]; grind
+  have wide := OrderedRing.mul_nonneg factor pos
+  let F := fun s x => T s (project x)
+  have slices (s : R) (hs : I s) : Slice (F s) c (n : R) q := by
+    refine ⟨pos,factor,strict,?_,?_⟩
+    · have bound := bounded _ (image s hs _ (into c))
+      unfold F
+      grind
+    · intro x y _ _
+      exact Std.le_trans (contract s hs _ _ (into x) (into y))
+        (OrderedRing.mul_le_mul_of_nonneg_left (shrink x y) factor)
+  obtain ⟨curve,H⟩ := fromSlices arch complete (fun s x => F s x = x)
+    (fun _ _ => Iff.rfl) slices (fun s t hs ht x _ => drift s t hs ht _ (into x))
+  refine ⟨curve,?_,H.motion⟩
+  intro s hs x
+  constructor
+  · rintro ⟨hx,eq⟩
+    have := bounded x hx
+    apply (H.graph s hs x (by grind)).mp
+    show T s (project x) = x
+    rw [fixed x hx,eq]
+  · rintro rfl
+    have eq : T s (project (curve s)) = curve s :=
+      (H.graph s hs _ (H.inside s hs)).mpr rfl
+    have hx := image s hs _ (into (curve s))
+    rw [eq] at hx
+    rw [fixed _ hx] at eq
+    exact ⟨hx,eq⟩
+
+-- Testing the six face normals of the linearized four-generator
+-- zonotope. Any direction is sound, including one computed with
+-- rounding. Even the two columns used to propose it must contribute
+-- to the interval bound.
+def project (n x : V R) := n.x*x.x + n.y*x.y + n.z*x.z
+
+def residual (f a b c d : V R) (u v w z : R) : V R :=
+  ⟨f.x+a.x*u+b.x*v+c.x*w+d.x*z,
+   f.y+a.y*u+b.y*v+c.y*w+d.y*z,
+   f.z+a.z*u+b.z*v+c.z*w+d.z*z⟩
+
+-- The columns here are secants on the patch box. Their projections
+-- need only be enclosed, not individually computable.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] [DecidableLE R] in
+theorem projected_root (n f a b c d : V R) (u v w z : R)
+    (hit : residual f a b c d u v w z = zero) :
+    project n f + project n a*u + project n b*v + project n c*w + project n d*z = 0 := by
+  have eq := congrArg (project n) hit
+  simp only [project, residual, zero] at eq ⊢
+  grind
+
+theorem support {x r p bound : R} (column : gap p 0 ≤ bound)
+    (width : gap x 0 ≤ r) : gap (p*x) 0 ≤ bound*r := by
+  have pos : 0 ≤ r := Std.le_trans (gap_pos x 0) width
+  have le := OrderedRing.mul_le_mul_of_nonneg_right column pos
+  have h := scaled (a := p) width
+  rw [show x - 0 = x by grind] at h
+  exact Std.le_trans h le
+
+theorem cannot_separate (n f a b c d : V R) (u v w z : R)
+    (hit : residual f a b c d u v w z = zero)
+    {A B C D U V' W Z : R}
+    (ha : gap (project n a) 0 ≤ A) (hu : gap u 0 ≤ U)
+    (hb : gap (project n b) 0 ≤ B) (hv : gap v 0 ≤ V')
+    (hc : gap (project n c) 0 ≤ C) (hw : gap w 0 ≤ W)
+    (hd : gap (project n d) 0 ≤ D) (hz : gap z 0 ≤ Z) :
+    gap (project n f) 0 ≤ A*U + B*V' + C*W + D*Z := by
+  have eq := projected_root n f a b c d u v w z hit
+  have := gap_le.mp (support ha hu)
+  have := gap_le.mp (support hb hv)
+  have := gap_le.mp (support hc hw)
+  have := gap_le.mp (support hd hz)
+  apply gap_le.mpr
+  grind
+
+-- Eliminate the parameters of a planar partner. For n = x × y,
+-- det x y n = n·n. The remaining scalar equation is det x y p = 0.
+-- No orthonormality assumption on the stored plane frame is needed.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [OrderedRing R] [DecidableLE R] in
+theorem plane_parameters (x y n p : V R) (d u v : R)
+    (inv : d*det x y n = 1) :
+    applyCols x y n ⟨u,v,0⟩ = p ↔
+      det x y p = 0 ∧ u = d*det p y n ∧ v = d*det x p n := by
+  constructor
+  · rintro rfl
+    have := congrArg (fun t => t*u) inv
+    have := congrArg (fun t => t*v) inv
+    simp only [applyCols,det] at *
+    grind
+  · rintro ⟨height,rfl,rfl⟩
+    have eq := reconstruct x y n d inv p
+    unfold inverse at eq
+    rw [height,show d*0 = 0 by grind] at eq
+    exact eq
+
+-- An exhausted search has a finite cover. A budget stop has no
+-- constructor. A graph leaf needs a seed connected to *every* root in
+-- the cell, not merely a successful Newton iteration somewhere in it.
+inductive Cover {X : Type} (critical seeded : X → Prop) : (X → Prop) → Prop
+  | excluded {box} (clear : ∀ x, box x → ¬critical x) : Cover critical seeded box
+  | graph {box} (hit : ∀ x, box x → seeded x) : Cover critical seeded box
+  | narrow {box sub} (kept : ∀ x, box x → critical x → sub x)
+      (child : Cover critical seeded sub) : Cover critical seeded box
+  | split {box lo hi} (both : ∀ x, box x → lo x ∨ hi x)
+      (l : Cover critical seeded lo) (r : Cover critical seeded hi) :
+      Cover critical seeded box
+
+theorem Cover.found {X : Type} {critical seeded box : X → Prop}
+    (tree : Cover critical seeded box) (x : X) (inside : box x)
+    (key : critical x) : seeded x := by
+  induction tree with
+  | excluded clear => exact False.elim (clear x inside key)
+  | graph hit => exact hit x inside
+  | narrow kept _ child => exact child (kept x inside key)
+  | split both _ _ l r => exact (both x inside).elim l r
+
+end Discovery
+
+theorem parametric (arch : Arch R) (complete : Complete R)
+    (A D : Patch R) (P : V R → V R) (faithful : ∀ v, P v = zero ↔ v = zero)
+    {c : V R} {r h q B E : R} (W : Window (corrector A D P) c r h q B E) :
+    ∃ curve, Branch (corrector A D P) (meets A D) c r h q B curve :=
+  W.continuation arch complete _ (exact_root A D P faithful)
+
+-- Branch identity when re-centering in the same parameter chart.
+-- The old endpoint's enclosure must be inside the new box. Overlap
+-- of the two boxes alone would not suffice.
+theorem handoff {x y p c : V R} {r e : R} {solves : V R → Prop}
+    (old : solves x) (near : dist x p ≤ e) (fits : e + dist p c ≤ r)
+    (next : ∀ z, dist z c ≤ r → (solves z ↔ z = y)) : x = y := by
+  have := triangle x p c
+  exact (next x (by grind)).mp old
+
+-- Two genuine branches. A(s,u) = (s,u,u-u²-s²), D(v,w) = (v,w,0).
+-- The preconditioner is the inverse of the three-column Jacobian at zero.
+namespace Paraboloid
+
+def A (s u : R) : V R := ⟨s,u,u-u*u-s*s⟩
+def D (v w : R) : V R := ⟨v,w,0⟩
+def P (v : V R) : V R := ⟨v.z,-v.x,v.z-v.y⟩
+def step (s : R) (x : V R) : V R := ⟨x.x*x.x+s*s,s,x.x*x.x+s*s⟩
+
+section Algebra
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R]
+
+theorem faithful (v : V R) : P v = zero ↔ v = zero := by
+  cases v
+  simp only [P,zero,V.mk.injEq]
+  grind
+
+theorem formula : corrector (R:=R) A D P = step := by
+  funext s x
+  unfold corrector A D sub P step
+  simp only [V.mk.injEq]
+  grind
+
+end Algebra
+
+-- No derivative or root oracle. Both secants factor exactly.
+theorem box {r h q : R} (hr : 4*r = 1) (hh : 8*h = 1) (hq : 2*q = 1) :
+    Window (corrector A D P) zero r h q 1 0 := by
+  rw [formula]
+  refine ⟨by grind,by grind,by grind,by grind,by grind,?_,?_,?_,?_⟩
+  · have h0 : step (0:R) zero = zero := by
+      simp only [step,zero,V.mk.injEq]
+      grind
+    rw [h0,self]; grind
+  · have := congrArg (fun v => v*r) hq
+    grind
+  · intro s _ u v hu hv
+    have hu' := gap_le.mp (dist_le.mp hu).1
+    have hv' := gap_le.mp (dist_le.mp hv).1
+    simp only [zero] at hu' hv'
+    have a : RowBound q u v (u.x*u.x+s*s) (v.x*v.x+s*s) := by
+      refine ⟨⟨u.x+v.x,0,0⟩,?_,?_⟩
+      · simp only [row]; grind
+      · simp only [weight,gap_self]
+        have : gap (u.x+v.x) 0 ≤ q := gap_le.mpr (by grind)
+        grind
+    have b : RowBound q u v s s := by
+      refine ⟨zero,?_,?_⟩
+      · simp only [row,zero]; grind
+      · simp only [weight,zero,gap_self]; grind
+    exact rows a b a
+  · intro s t hs ht x _
+    have hs' := gap_le.mp hs
+    have ht' := gap_le.mp ht
+    have bound : gap (s+t) 0 ≤ 1 := gap_le.mpr (by grind)
+    have := gap_le.mp (scaled (a:=s+t) (Std.le_refl (gap s t)))
+    have := OrderedRing.mul_le_mul_of_nonneg_right bound (gap_pos s t)
+    simp only [dist_le,step]
+    have : gap (x.x*x.x+s*s) (x.x*x.x+t*t) ≤ 1*gap s t := gap_le.mpr (by grind)
+    grind
+
+theorem example_branch (arch : Arch R) (complete : Complete R)
+    {r h q : R} (hr : 4*r = 1) (hh : 8*h = 1) (hq : 2*q = 1) :
+    ∃ curve, Branch (corrector A D P) (meets A D) zero r h q 1 curve ∧ curve 0 = zero := by
+  obtain ⟨u,branch⟩ := parametric arch complete A D P faithful (box hr hh hq)
+  have m : meets (R:=R) A D 0 zero := by
+    simp only [meets,A,D,zero,V.mk.injEq]
+    grind
+  have atZero := branch.graph 0 (by rw [gap_self]; grind) zero (by rw [self]; grind)
+  exact ⟨u,branch,(atZero.mp m).symm⟩
+
+-- Reflect in u = 1/2. Even at nonzero s a second *exact* intersection
+-- exists. It must be rejected by position, not by residual.
+theorem competitor {r s : R} {u : V R} (hr : 4*r = 1)
+    (inside : dist u zero ≤ r) (root : meets A D s u) :
+    ∃ v, meets A D s v ∧ r < dist v zero ∧ 2*r ≤ dist v u := by
+  let v : V R := ⟨1-u.x,u.y,1-u.z⟩
+  have hu := gap_le.mp (dist_le.mp inside).1
+  have hv := gap_le.mp (components v zero).1
+  have sep := gap_le.mp (components v u).1
+  simp only [v,zero] at hu hv sep
+  refine ⟨v,?_,by simp only [v,zero]; grind,by simp only [v]; grind⟩
+  simp only [v,meets,A,D,V.mk.injEq] at root ⊢
+  grind
+
+end Paraboloid
+
+end Continuation

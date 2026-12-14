@@ -20,6 +20,7 @@
 //! already traced, and any it cannot clear is traced from in turn, until none is left. Closed forms
 //! (`ssi::intersect`: the quadric pairs, coaxial surfaces of revolution, a screwed line's sheets)
 //! are taken where they exist; the search still runs over them for the critical points.
+pub mod continuation;
 use crate::util::part;
 use super::tolerant::Tol;
 use crate::KernelError;

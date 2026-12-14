@@ -409,3 +409,46 @@ lean -DwarningAsError=true GlobalTrim.lean
 cargo test -p cad-kernel --test kernel swept_tube
 cargo test -p cad-kernel --test kernel swept_tumbles
 ```
+
+## Certified surface intersection continuation
+
+[The step derivation and worked example](Continuation.md) accompany
+[Continuation.lean](Continuation.lean). Run
+`lean -DwarningAsError=true Continuation.lean` in this directory.
+The proof bounds a regular intersection branch in a parameter box,
+including the permitted step, correction error and transfer to the
+next box. [DerivativeBounds.lean](DerivativeBounds.lean) covers the spline,
+rotation and regular tube bounds. Check it with
+`lean -DwarningAsError=true DerivativeBounds.lean`.
+The Rust tracer tries local certificates automatically on supported
+intersections with large polynomial spline sheets. See the derivation
+for the selection rule, proof assumptions, fallback and paired benchmark.
+
+### Grid segments for spline intersections
+
+Check [GridSeeds.lean](GridSeeds.lean) with
+`lean -DwarningAsError=true GridSeeds.lean`. The theorem `GridSeeds.keep`
+gives necessary conditions for a segment to contain a seed in the shared
+face box within the prescribed distance of the other sheet. It applies
+in either grid direction. It assumes valid span boxes and the partition
+points of the sorted ticks. Rust supplies the Bézier bounds and numerical
+padding. The theorem does not establish floating-point accuracy or that
+the initial grid intersects every component. Run the Rust regressions with
+`cargo test --release -p cad-kernel --test kernel seed_segments`.
+
+### Discovering interior loops
+
+`Continuation.Discovery` in [Continuation.lean](Continuation.lean)
+covers the stationary minor, parameter contraction, graph and subdivision
+arguments used by the default Boolean seed search. See
+[the assumptions and fallback](Continuation.md#discovering-interior-loops).
+Run `cargo test --release -p cad-kernel --test kernel discovery::` for the
+enclosed-loop, knot refinement, dense fallback and solid-splitting regressions.
+[Dense spline discovery](Continuation.md#dense-spline-discovery) describes the
+per-chart trees and the six projected tests in `Discovery.projected_root`
+and `Discovery.cannot_separate`.
+
+## Spline size and error
+
+[SplineBudget](SplineBudget.md) derives necessary knot counts and
+sufficient position-error tests for the crossed tumbling torus sheets.

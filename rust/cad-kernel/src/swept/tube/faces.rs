@@ -535,8 +535,25 @@ pub fn solid(tube: &Tube,tol: f64) -> Result<Brep,Unbuilt> {
         };
         let class = |c: &Cover| on_rim(c.at).map_or(if in_hole(c) { 3 } else if in_band(c) { 4 } else { 2 },|k| k);
         let mut kept: Vec<(Vec<P>,Vec<Cover>,[Option<Option<usize>>;2])> = Vec::new();
-        for (uv,at) in runs {
+        for (uv,mut at) in runs {
             let n = uv.len();
+            // At a corner the end pose and sheet touch. The depth can
+            // round to zero a little before the end of the roll. If the
+            // adjacent cover is that end pose and the settled partner is
+            // the very same point in the same chart, the run reaches its
+            // own rim. There is no second sheet to switch to there.
+            if matches!(chart,Chart::Sheet(_)) && n >= 2 {
+                for (i,j) in [(0,1),(n-1,n-2)] {
+                    let q = uv[i];
+                    let Some(k) = on_rim(q[1]) else { continue };
+                    if on_rim(at[j].at) != Some(k) || class(&at[i]) != 2 { continue }
+                    let Some(point) = tube.at(chart,q) else { continue };
+                    let Some((other,p)) = tube.partner(point.x,&at[i]) else { continue };
+                    if other == chart && on_rim(p[1]) == Some(k) && (unwrap(p[0],q[0])-q[0]).abs() <= HALF_READ {
+                        if let Some(v) = field.value(&point,tube.roll[k]) { at[i] = v.at }
+                    }
+                }
+            }
             let mut from = 0;
             let mut before = None;
             for i in 1..=n {
@@ -1552,8 +1569,16 @@ fn faces(tube: &Tube,vertices: &[Vertex],arcs: &[Arc2],trims: &[Trim],cuts: &[(C
     // its windows are rectangles in the nets' parameters as in the sheet's
     let held = |side: f64,s: &super::band::Band| {
         let [c0,c1] = cuts_of(cuts,Chart::Sheet(side));
-        let outline = s.stretch_outline(64);
         let [a,b] = tube.roll;
+        if let Some(([th,t],[width,duration],_)) = s.row_shift() {
+            // Lift the centre once. Reducing each corner independently
+            // could accept a support straddling a narrow excluded window.
+            return t-duration > a && t+duration < b && [(c0,c1),(c1,c0+TAU)].iter().any(|&(lo,hi)| {
+                let x = (th-lo).rem_euclid(TAU);
+                x > width && x+width < hi-lo
+            })
+        }
+        let outline = s.stretch_outline(64);
         outline.iter().all(|q| q[1] > a && q[1] < b) && [(c0,c1),(c1,c0+TAU)].iter().any(|&(w0,w1)| outline.iter().all(|q| {
             let th = w0+(q[0]-w0).rem_euclid(TAU);
             th > w0 && th < w1
@@ -1946,9 +1971,22 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
         || tube.bands.iter().any(|b| b.rim(64).iter().any(|q| within(q[0])))
         || stretches.iter().any(|s| s.stretch_outline(16).iter().any(|q| within(q[0])));
     let fit = if holds {
-        let f = |v: f64| move |u: f64| { let q = place([w0+(w1-w0)*u,a+(b-a)*v]); tube.net_point(side,q[0],q[1]).unwrap_or([f64::NAN;3]) };
+        let f = |v: f64| {
+            let t = a+(b-a)*v;
+            let row = tube.net_row(side,t);
+            move |u: f64| {
+                let [theta,roll] = place([w0+(w1-w0)*u,t]);
+                // Stretching a band can move samples off the row.
+                let x = if roll.to_bits() == t.to_bits() { row(theta) } else { tube.net_point(side,theta,roll) };
+                x.unwrap_or([f64::NAN;3])
+            }
+        };
         // (read against the sheet where the net is kept: outside the hole, the faces' rim)
-        let kept = |u: f64,v: f64| tube.pinch.as_ref().is_none_or(|p| p.side(place([w0+(w1-w0)*u,a+(b-a)*v])) >= 0.);
+        // Interpolation just outside a collar also depends on samples
+        // inside. On aligned sheets refine halfway from the rim to the
+        // start of the smooth fill, where the exact offset still holds.
+        let guard = if stretches.iter().any(|s| s.row_shift().is_some()) { 0.25 } else { 0. };
+        let kept = |u: f64,v: f64| tube.pinch.as_ref().is_none_or(|p| p.side(place([w0+(w1-w0)*u,a+(b-a)*v])) >= -guard*p.rho);
         fit_graded(&f,&kept,DEGREE,32,16,bar)
     } else {
         // A regular row needs just one pose and body twist. The two
@@ -1971,6 +2009,42 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
         fit_graded(&row,&|_,_| true,DEGREE,32,16,bar)
     };
     let (net,err) = fit.ok_or_else(|| failed(format!("the sheet {side} not fitted over a window")))?;
+    // Midpoints along each interpolation axis can miss a two-dimensional
+    // excursion. Check an independent tensor grid on the actual knot
+    // spans and the collar rim against the analytical offset before
+    // accepting an aligned window. This is a sampled production check.
+    if stretches.iter().any(|s| s.row_shift().is_some_and(|(c,_,_)| within(c[0]))) {
+        let tol = bar/FIT;
+        let mids = |knots: &[f64]| knots.windows(2).filter(|k| k[0] < k[1])
+            .map(|k| 0.5*(k[0]+k[1])).collect::<Vec<_>>();
+        let (us,vs) = (mids(&net.uknots),mids(&net.vknots));
+        let ub = us.iter().map(|&u| net.basis(0,u)).collect::<Option<Vec<_>>>()
+            .ok_or_else(|| failed("invalid aligned sheet basis".into()))?;
+        let inside = crate::util::par::indices(vs.len(),|j| {
+            let v = vs[j];
+            let Some(bv) = net.basis(1,v) else { return false };
+            let t = a+(b-a)*v;
+            let row = tube.net_row(side,t);
+            us.iter().zip(&ub).all(|(&u,bu)| {
+                let q = place([w0+(w1-w0)*u,t]);
+                if tube.pinch.as_ref().is_some_and(|p| p.side(q) < 0.) { return true }
+                let x = if q[1] == t { row(q[0]) } else { tube.point(side,q[0],q[1]).map(|p| p.x) };
+                x.is_some_and(|x| distance(net.point_by(bu,&bv),x) <= tol)
+            })
+        });
+        let on_sheet = |[theta,t]: P| {
+            let th = w0+(theta-w0).rem_euclid(TAU);
+            if th > w1 { return true }
+            let [s,r] = stretches.iter().rev().fold([th,t],|p,b| b.unstretch(p));
+            let x = net.point((s-w0)/(w1-w0),(r-a)/(b-a));
+            tube.point(side,th,t).is_some_and(|p| distance(x,p.x) <= tol)
+        };
+        if !inside.iter().all(|&ok| ok) || !stretches.iter().all(|s| on_sheet(s.at))
+            || tube.pinch.as_ref().is_some_and(|p| !(0..super::HOLE_RIM).all(|i|
+                p.rim(side,TAU*i as f64/super::HOLE_RIM as f64).is_some_and(on_sheet))) {
+            return Err(failed(format!("the aligned sheet {side} exceeded its position tolerance")))
+        }
+    }
     if debug() { eprintln!("tube: the sheet {side} over ({w0}, {w1}): {}×{} poles, fitted to {err:e}",net.poles.len(),net.poles[0].len()) }
     Ok(net)
 }
@@ -1989,18 +2063,23 @@ fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: 
         // window about a pinch is graded to some 900 × 850, read a few times over, #1013)
         use crate::util::par::indices;
         let sites: Vec<_> = vs.iter().copied().map(row).collect();
-        let grid: Vec<Vec<V>> = indices(vs.len(),|j| us.iter().copied().map(&sites[j]).collect());
-        if grid.iter().flatten().flatten().any(|x| !x.is_finite()) { return None }
-        let rows: Vec<BSpline> = indices(grid.len(),|j| crate::nurbs::interpolate(&grid[j],&us,degree)).into_iter().collect::<Option<_>>()?;
-        let cols: Vec<BSpline> = indices(rows[0].poles.len(),|i| crate::nurbs::interpolate(&rows.iter().map(|r| r.poles[i]).collect::<Vec<_>>(),&vs,degree))
-            .into_iter().collect::<Option<_>>()?;
-        let net = crate::nurbs::Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None);
-        let off = |u: f64,v: f64,f: &Row| if kept(u,v) { distance(net.point(u,v),f(u)) } else { 0. };
-        let eu: Vec<f64> = indices(us.len()-1,|i| vs.iter().zip(&sites).map(|(&v,f)| off(0.5*(us[i]+us[i+1]),v,f)).fold(0.,f64::max));
+        let net = crate::nurbs::interpolate_grid(&us,&vs,degree,|i,j| sites[j](us[i]))?;
+        // Both midpoint grids are tensor products. Reuse each basis
+        // across the other axis, keeping the same point summation order.
+        let ub = us.iter().map(|&u| net.basis(0,u)).collect::<Option<Vec<_>>>()?;
+        let vb = vs.iter().map(|&v| net.basis(1,v)).collect::<Option<Vec<_>>>()?;
+        let eu: Vec<f64> = indices(us.len()-1,|i| {
+            let u = 0.5*(us[i]+us[i+1]);
+            let bu = net.basis(0,u).expect("the fitted degree");
+            (0..vs.len()).filter(|&j| kept(u,vs[j]))
+                .map(|j| distance(net.point_by(&bu,&vb[j]),sites[j](u))).fold(0.,f64::max)
+        });
         let ev: Vec<f64> = indices(vs.len()-1,|j| {
             let v = 0.5*(vs[j]+vs[j+1]);
+            let bv = net.basis(1,v).expect("the fitted degree");
             let f = row(v);
-            us.iter().map(|&u| off(u,v,&f)).fold(0.,f64::max)
+            (0..us.len()).filter(|&i| kept(us[i],v))
+                .map(|i| distance(net.point_by(&ub[i],&bv),f(us[i]))).fold(0.,f64::max)
         });
         let worst = eu.iter().chain(&ev).fold(0f64,|m,&e| m.max(e));
         if debug() {

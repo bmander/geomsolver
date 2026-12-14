@@ -54,6 +54,7 @@
 //!   (`Patch::proved` false), so a reading through it is profiled as measured.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+pub(crate) mod tiles;
 use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
 use crate::blend::{Blend,SheetCut};
 use crate::geom::{include,widen,Box3,EMPTY};
@@ -253,6 +254,11 @@ impl BSpline {
     }
 }
 
+/// Recent position and derivative hulls of one net. The inclusive pole rectangle and
+/// both clamping flags determine every input to `hulled` on this net. In particular, the
+/// parameter endpoints *within* a span do not enter the calculation.
+pub(crate) type Hulls = crate::util::kept::Held<([[usize;2];2],(bool,bool)),Patch<2>,32>;
+
 impl Enclosed<2> for Net {
     fn enclose(&self,[u,v]: [[f64;2];2]) -> Patch<2> {
         let (u,v) = ([u[0].min(u[1]),u[0].max(u[1])],[v[0].min(v[1]),v[0].max(v[1])]);
@@ -270,7 +276,14 @@ impl Enclosed<2> for Net {
         // steps would, at a fraction of the cost
         let past = (u[0] < self.uknots[self.du] || u[1] > self.uknots[nu],v[0] < self.vknots[self.dv] || v[1] > self.vknots[nv]);
         if self.weights.is_none() && (last-first > self.du+WIDE || vlast-vfirst > self.dv+WIDE) {
-            return self.hulled([first,last],[vfirst,vlast],past.0,past.1)
+            let rect = [[first,last],[vfirst,vlast]];
+            let scan = || self.hulled(rect[0],rect[1],past.0,past.1);
+            // Skip short scans. Keep the largest rectangles separately so subdivision into
+            // small boxes cannot evict the expensive bounds the next edge will need.
+            let count = (last-first+1)*(vlast-vfirst+1);
+            if count < 1024 { return scan() }
+            let recent = self.kept().hulls[usize::from(count >= 32768)].get(Box::default);
+            return recent.get((rect,past),scan)
         }
         // a box meeting the domain, of a degree below `BEZIER`: its spans' Bézier patches restricted
         // to its part within (`restricted`, by blossoms) — the net read past its domain as it is

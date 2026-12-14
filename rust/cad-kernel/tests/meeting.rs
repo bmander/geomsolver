@@ -473,3 +473,196 @@ fn a_cylinder_laid_across_a_surface_from_outside_touches_it_at_one_point_alone()
     }
     assert!(failed.is_empty(),"{}",failed.join("\n"));
 }
+
+/// The two branches of lean/Continuation.lean, on a single biquadratic
+/// span. A(s,u)=(s,u,u-u²-s²). Both u=0 and u=1 meet z=0 at s=0.
+fn two_branches() -> (Surface,Surface) {
+    let poles = [-1.,0.,1.].into_iter().zip([-1.,1.,-1.]).map(|(s,z)|
+        [-0.5,0.5,1.5].into_iter().zip([-0.75,1.25,-0.75]).map(|(u,w)| [s,u,z+w]).collect()
+    ).collect();
+    let net = cad_kernel::nurbs::Net::of(2,2,vec![-1.,-1.,-1.,1.,1.,1.],
+        vec![-0.5,-0.5,-0.5,1.5,1.5,1.5],poles,None);
+    net.check().unwrap();
+    (Surface::BSpline(Frame::WORLD,Arc::new(net)),Surface::Plane(Frame::WORLD))
+}
+
+#[test]
+fn certified_steps_distinguish_the_two_exact_branches() {
+    use cad_kernel::meeting::continuation::advance;
+    let (a,b) = two_branches();
+    for (u,sign) in [(0.,-1.),(1.,1.)] {
+        let (mut x,mut p,mut last) = ([0.,u,0.,u],[0.,u,0.],None);
+        for _ in 0..5 {
+            let step = advance(&a,&b,x,p,[1.,0.,0.],0.02,1e-8,last.as_ref()).unwrap();
+            let s = step.point[0];
+            let exact = 0.5*(1.+sign*(1.-4.*s*s).sqrt());
+            assert!(s > p[0] && step.contraction < 1.);
+            assert!((step.point[1]-exact).abs() < 1e-8);
+            assert!(distance(a.point([step.uv[0],step.uv[1]]),b.point([step.uv[2],step.uv[3]])) < 1e-8);
+            if let Some(old) = last { assert_eq!(old.free,step.free) }
+            (x,p,last) = (step.uv,step.point,Some(step));
+        }
+    }
+}
+
+#[test]
+fn moving_chord_certifies_long_steps_on_both_branches_in_either_direction() {
+    use cad_kernel::meeting::continuation::advance;
+    let (a,b) = two_branches();
+    // The fixed box rejected 0.13, since it also had to enclose the
+    // forward motion. Only the bend away from the chord consumes radius.
+    for sign in [-1.,1.] {
+        for dir in [-1.,1.] {
+            let u = 0.5*(1.+sign);
+            let end = advance(&a,&b,[0.,u,0.,u],[0.,u,0.],[dir,0.,0.],0.13,1e-8,None).unwrap();
+            let s = 0.13*dir;
+            let exact = 0.5*(1.+sign*(1.-4.*s*s).sqrt());
+            assert!(distance(end.point,[s,exact,0.]) < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn exact_endpoints_and_tangents_do_not_hide_an_interior_bow() {
+    use cad_kernel::meeting::continuation::advance;
+    let plane = Surface::Plane(Frame::WORLD);
+    // A(s,u)=(s,u,u-16*k*s²*(1-s)²). Both ends have zero residual
+    // and parallel tangents. The middle is k away from the chord.
+    let attempt = |k: f64| {
+        let poles = (0..5).map(|i| {
+            let d = if i == 2 { 16.*k/6. } else { 0. };
+            [-1.,1.].into_iter().map(|u| [i as f64/4.,u,u-d]).collect()
+        }).collect();
+        let net = cad_kernel::nurbs::Net::of(4,1,vec![0.,0.,0.,0.,0.,1.,1.,1.,1.,1.],
+            vec![-1.,-1.,1.,1.],poles,None);
+        net.check().unwrap();
+        let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+        advance(&plane,&a,[0.;4],[0.;3],[1.,0.,0.],1.,1e-8,None)
+    };
+    assert!(attempt(0.).is_some());
+    assert!(attempt(0.3).is_none());
+}
+
+#[test]
+fn inconclusive_boxes_do_not_certify_a_landing() {
+    use cad_kernel::meeting::continuation::advance;
+    let (a,b) = two_branches();
+    let run = |x,p,h| advance(&a,&b,x,p,[1.,0.,0.],h,1e-8,None);
+    assert!(run([0.;4],[0.;3],0.24).is_none()); // excessive curvature near the fold
+    assert!(run([0.;4],[0.;3],2.).is_none()); // past the spline domain
+    assert!(run([0.;4],[0.,1.,0.],0.02).is_none()); // exact point on the other branch
+    assert!(run([0.;4],[0.;3],f64::NAN).is_none());
+    assert!(advance(&b,&b,[0.;4],[0.;3],[1.,0.,0.],0.02,1e-8,None).is_none());
+}
+
+#[test]
+fn analytical_torus_steps_stay_on_the_outer_circle() {
+    use cad_kernel::meeting::continuation::advance;
+    let a = Surface::Torus(Frame::WORLD,2.,0.5);
+    let b = Surface::Plane(Frame::WORLD);
+    let (mut x,mut p,mut last) = ([0.,0.,2.5,0.],[2.5,0.,0.],None);
+    for _ in 0..8 {
+        let step = advance(&a,&b,x,p,[0.,1.,0.],0.025,1e-8,last.as_ref()).unwrap();
+        assert!(step.point[1] > p[1]);
+        assert!((norm(step.point)-2.5).abs() < 1e-8 && step.point[2].abs() < 1e-8);
+        (x,p,last) = (step.uv,step.point,Some(step));
+    }
+}
+
+#[test]
+fn rescaled_rational_chart_hands_off_only_inside_the_next_box() {
+    use cad_kernel::meeting::continuation::advance;
+    // x = 2w/(1+w), w = u/1e-5. The two charts' rates differ by
+    // five orders of magnitude although their intersection is a line.
+    let net = cad_kernel::nurbs::Net::of(1,1,vec![0.,0.,1e-5,1e-5],vec![0.,0.,1.,1.],
+        vec![vec![[0.,0.,-0.5],[0.,0.,0.5]],vec![[1.,0.,-0.5],[1.,0.,0.5]]],
+        Some(vec![vec![1.,1.],vec![2.,2.]]));
+    net.check().unwrap();
+    let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+    let b = Surface::Plane(Frame::WORLD);
+    let t = [1.,0.,0.];
+    let mut last = advance(&a,&b,[5e-6,0.5,2./3.,0.],[2./3.,0.,0.],t,0.01,1e-8,None).unwrap();
+    let next = advance(&a,&b,last.uv,last.point,t,0.01,1e-8,Some(&last)).unwrap();
+    assert!(next.point[0] > last.point[0]);
+    assert!(distance(next.point,b.point([next.uv[2],next.uv[3]])) < 1e-8);
+    last.error[(last.free+1)%4] = 1.;
+    assert!(advance(&a,&b,last.uv,last.point,t,0.01,1e-8,Some(&last)).is_none());
+}
+
+#[test]
+fn continuation_proposes_the_largest_growth_that_fits_the_forecast() {
+    use cad_kernel::meeting::continuation::advance;
+    let (a,b) = two_branches();
+    let mut landing = advance(&a,&b,[0.;4],[0.;3],[1.,0.,0.],0.02,1e-8,None).unwrap();
+    assert!(landing.contraction <= landing.load && landing.load <= 1.);
+    // Powers of two make the budget boundaries exact.
+    for (load,factor) in [(0.25,4.),(0.2501,2.),(0.5,2.),(0.5001,1.)] {
+        landing.load = load;
+        assert_eq!(landing.next_step(1.,1.,1.),factor);
+    }
+    landing.load = 0.01;
+    assert_eq!(landing.next_step(2.,1.,1.),4.); // cap
+    assert_eq!(landing.next_step(4.,1.,1.),4.);
+    assert_eq!(landing.next_step(1.,1.,0.9998),2.); // angular forecast
+    assert_eq!(landing.next_step(2.,1.,0.999),1.); // actual turn
+    assert_eq!(landing.next_step(0.75,1.,1.),1.); // recovery
+}
+
+#[test]
+fn long_certified_steps_shorten_at_both_chart_edges() {
+    // The straight intersection of A(s,u)=(s,0,u) with z=0. The
+    // forward and backward marches both run out of domain at |s|=1.
+    let knots = vec![-1.,-1.,1.,1.];
+    let poles = [-1.,1.].into_iter().map(|s| vec![[s,0.,-1.],[s,0.,1.]]).collect();
+    let net = cad_kernel::nurbs::Net::of(1,1,knots.clone(),knots,poles,None);
+    net.check().unwrap();
+    let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+    let b = Surface::Plane(Frame::WORLD);
+    for enable in [false,true] {
+        let ctx = cad_kernel::Context::new().certifying_intersections(enable);
+        let curves = ctx.run(|| cad_kernel::ssi::trace(&a,&b,&[[0.;3]],[-1.1;3],[1.1;3],1e-8)).unwrap();
+        assert_eq!(curves.len(),1);
+        let c = &curves[0];
+        for i in -20..=20 {
+            let p = [i as f64/20.,0.,0.];
+            assert!(distance(p,c.point(c.inverse(p))) < 1e-7);
+        }
+        let [trials,long,projected] = ctx.counts().continuation_work();
+        if enable {
+            let [attempts,accepted,handoffs] = ctx.counts().continuation();
+            assert!(trials > long && long >= 2 && long <= handoffs);
+            assert!(projected > 0 && attempts >= projected+accepted+trials-long);
+        } else {
+            assert_eq!([trials,long,projected],[0;3]);
+        }
+    }
+}
+
+#[test]
+fn continuation_is_automatic_on_large_polynomial_sheets() {
+    // The geometry is identical on both sides of the scheduling threshold.
+    // The repeated knot grid changes only the cost of inverse searches.
+    let trace = |n: usize,rational: bool,ctx: cad_kernel::Context| {
+        let nodes: Vec<_> = (0..n).map(|i| -1.+2.*i as f64/(n-1) as f64).collect();
+        let knots: Vec<_> = std::iter::once(-1.).chain(nodes.iter().copied()).chain([1.]).collect();
+        let poles = nodes.iter().map(|&s| nodes.iter().map(|&u| [s,0.,u]).collect()).collect();
+        let weights = rational.then(|| vec![vec![1.;n];n]);
+        let net = cad_kernel::nurbs::Net::of(1,1,knots.clone(),knots,poles,weights);
+        net.check().unwrap();
+        let a = Surface::BSpline(Frame::WORLD,Arc::new(net));
+        let b = Surface::Plane(Frame::WORLD);
+        let curves = ctx.run(|| cad_kernel::ssi::trace(&a,&b,&[[0.;3]],[-1.1;3],[1.1;3],1e-8)).unwrap();
+        assert_eq!(curves.len(),1);
+        for x in [-1.,0.,1.] {
+            let p = [x,0.,0.];
+            assert!(distance(p,curves[0].point(curves[0].inverse(p))) < 1e-7);
+        }
+        ctx.counts().continuation()
+    };
+    use cad_kernel::Context;
+    assert_eq!(trace(64,false,Context::new()),[0;3]);
+    assert_eq!(trace(65,true,Context::new()),[0;3]);
+    assert_eq!(trace(65,false,Context::new().certifying_intersections(false)),[0;3]);
+    assert!(trace(65,false,Context::default())[2] > 0);
+    assert!(trace(65,false,Context::from_vars(|_| None))[2] > 0);
+}

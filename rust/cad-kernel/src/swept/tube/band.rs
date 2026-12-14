@@ -83,6 +83,59 @@ pub struct Band {
     span: [f64;2],
     /// The floor's bend across, Chebyshev coefficients in `(η − span[0]) / span[1]`.
     bend: Vec<f64>,
+    shift: Option<RowShift>,
+}
+
+/// A compact shear in the azimuth direction. Its half width is
+/// smaller than half a period, so the wrapped difference is unique.
+/// At the centre dθ/dt = -ex[1]/ex[0], cancelling the first-order
+/// motion across the valley. The quintic bump keeps four derivatives
+/// continuous where the shear meets the identity.
+#[derive(Clone,Debug)]
+struct RowShift { centre: [f64;2], width: f64, duration: f64, slope: f64 }
+
+impl RowShift {
+    fn bump(x: f64) -> f64 {
+        let b = (1.-x*x).max(0.);
+        b*b*b*b*b
+    }
+
+    fn apply(&self,[th,t]: [f64;2],inverse: bool) -> [f64;2] {
+        use std::f64::consts::{PI,TAU};
+        let y = t-self.centre[1];
+        if y.abs() >= self.duration { return [th,t] }
+        let x = (th-self.centre[0]+PI).rem_euclid(TAU)-PI;
+        if x.abs() >= self.width { return [th,t] }
+        let d = self.slope*y*Self::bump(y/self.duration);
+        let shift = |u: f64| d*Self::bump(u/self.width);
+        if !inverse { return [th+shift(x),t] }
+        let (mut lo,mut hi) = (-self.width,self.width);
+        for _ in 0..STRETCH_SECTIONS {
+            let m = 0.5*(lo+hi);
+            if m == lo || m == hi { break }
+            if m+shift(m) < x { lo = m } else { hi = m }
+        }
+        [th+(0.5*(lo+hi)-x),t]
+    }
+}
+
+impl Band {
+    /// Follow the tangent of the near miss along constant-roll rows.
+    /// The half widths are in azimuth and roll respectively. The slope
+    /// bound ensures the shear is invertible (lean/RowShift.lean).
+    pub fn aligned(mut self,width: f64,duration: f64) -> Option<Self> {
+        let slope = -self.ex[1]/self.ex[0];
+        if !(width > 0. && width < std::f64::consts::PI && duration > 0.
+            && self.at.iter().all(|v| v.is_finite()) && duration.is_finite()
+            && (slope.abs()*duration).next_up() <= width) { return None }
+        self.shift = Some(RowShift {centre:self.at,width,duration,slope});
+        Some(self)
+    }
+
+    /// Centre, half widths and slope of the active azimuth shear.
+    pub fn row_shift(&self) -> Option<([f64;2],[f64;2],f64)> {
+        self.shift.as_ref().map(|r| (r.centre,[r.width,r.duration],r.slope))
+    }
 }
 
 /// Bisections the stretch's inverse takes at most (`Band::unstretch`; to the rounding of its reach).
@@ -208,11 +261,11 @@ impl Band {
     /// `w` wide, its reach `across` and its ends `eta` along the line, its bend nought: what a gate
     /// reads a stretch on (`stretch`), the floor's own readings aside.
     pub fn straight(at: [f64;2],ex: [f64;2],w: f64,across: f64,eta: [f64;2]) -> Band {
-        Band {at,least:w,ex,ey:[-ex[1],ex[0]],w,across,tau:asinh(across/w),eta,delta:w,span:[0.5*(eta[0]+eta[1]),0.5*(eta[1]-eta[0])],bend:vec![0.]}
+        Band {at,least:w,ex,ey:[-ex[1],ex[0]],w,across,tau:asinh(across/w),eta,delta:w,span:[0.5*(eta[0]+eta[1]),0.5*(eta[1]-eta[0])],bend:vec![0.],shift:None}
     }
 
-    /// **A sheet's parameters stretched across the band's line** (the sheets' nets' own parameters,
-    /// `Tube::stretched`): the place `(θ, t)` of the net's point `p`, `p` moved along `e_x` from
+    /// **A sheet's parameters stretched across the band's line**. With
+    /// `Tube::align_rows` the compact shear replaces the following map. Otherwise the place `(θ, t)` of the net's point `p`, `p` moved along `e_x` from
     /// `x′` to `x = x′ + β (w sinh(x′/λ) − x′)` across the line (`x′` from the bent line `mid(η)`,
     /// `η` along it kept), `λ` such that `w sinh(X/λ) = X` at the seam's reach `X` across
     /// (`across`), and `β` a smooth bump, one about the line and nought beyond `X` across and past
@@ -222,6 +275,7 @@ impl Band {
     /// at the turn's width `w` stretched to `λ`: its net follows it in a few dozen knots where in
     /// `(θ, t)` it asked hundreds, each way, a tensor grid carrying them over the whole window.
     pub fn stretch(&self,[th,t]: [f64;2]) -> [f64;2] {
+        if let Some(r) = &self.shift { return r.apply([th,t],false) }
         let (x1,eta) = self.across_along([th,t]);
         let b = self.stretch_weight(x1,eta);
         if b == 0. { return [th,t] }
@@ -230,10 +284,12 @@ impl Band {
         [th+(x-x1)*self.ex[0],t+(x-x1)*self.ex[1]]
     }
 
-    /// **The net's parameters of the place `(θ, t)`** (`stretch`'s inverse): `η` kept, `x′` the root
+    /// **The net's parameters of the place `(θ, t)`** (`stretch`'s inverse).
+    /// The row shear is inverted at fixed roll. For the sinh chart, `η` kept, `x′` the root
     /// of the rising `x(x′)` across `[−X, X]` by bisection to its rounding; the place itself outside
     /// the stretch.
     pub fn unstretch(&self,[th,t]: [f64;2]) -> [f64;2] {
+        if let Some(r) = &self.shift { return r.apply([th,t],true) }
         let (x,eta) = self.across_along([th,t]);
         if !(x.abs() < self.across) || self.along(eta) == 0. { return [th,t] }
         let l = self.across/self.tau;
@@ -248,10 +304,16 @@ impl Band {
         [th+(x1-x)*self.ex[0],t+(x1-x)*self.ex[1]]
     }
 
-    /// **The outline of where the stretch moves anything**, `n` places along each of its four sides
+    /// **The outline of where the stretch moves anything**. The shear
+    /// returns the corners of its rectangle. For the sinh stretch, `n` places along each side
     /// (`(θ, t)`, `θ` unwrapped about the band's least): the reach across, `±X`, from past one end
     /// by `ROOM_ALONG` of the band's length to past the other.
     pub(crate) fn stretch_outline(&self,n: usize) -> Vec<[f64;2]> {
+        if let Some(r) = &self.shift {
+            let [x,y] = r.centre;
+            return vec![[x-r.width,y-r.duration],[x+r.width,y-r.duration],
+                [x+r.width,y+r.duration],[x-r.width,y+r.duration]]
+        }
         let [e0,e1] = self.eta;
         let room = ROOM_ALONG*(e1-e0);
         let (lo,hi) = (e0-room,e1+room);
@@ -477,7 +539,7 @@ impl Tube<'_> {
             }
             let rhs: Vec<f64> = floor.iter().map(|p| p.1).collect();
             let (bend,_) = crate::util::linalg::min_norm_solve(&m,&rhs,1e-14);
-            let band = Band {at:c,least,ex,ey,w,across,tau,eta:ends,delta,span,bend};
+            let band = Band {at:c,least,ex,ey,w,across,tau,eta:ends,delta,span,bend,shift:None};
             if let Some((eta,x,turn,_)) = floor.iter().copied().find(|&(eta,x,turn,_)| (band.mid(eta).0-x).abs() > 0.05*turn) {
                 return Err(failed(format!("the bend through {c:?} misses the floor at η {eta} by {:e}, its turn {turn:e}",band.mid(eta).0-x)))
             }
@@ -501,6 +563,26 @@ impl Tube<'_> {
         Ok(out)
     }
 
+
+    /// Fit near misses in constant-roll rows, leaving the chart, trims
+    /// and their connectivity in the original parameters. Only stretches
+    /// wholly within a window are used by faces::solid. The ring
+    /// builder tries this automatically under two relative turns.
+    pub fn align_rows(&mut self) -> Result<(),Unbuilt> {
+        let [a,b] = self.roll;
+        self.stretches = self.bands()?.into_iter().filter_map(|band| {
+            // Use the measured valley length as the full roll support.
+            // Taper four times as broadly in azimuth so that moving
+            // the valley does not make another sharp transition nearby.
+            // Clamp inside the end poses and the slope limit.
+            let length = band.eta[1]-band.eta[0];
+            let width = 2.*length;
+            let limit = (width*band.ex[0]/band.ex[1]).abs();
+            let duration = (0.5*length).min(0.98*limit.min(band.at[1]-a).min(b-band.at[1]));
+            band.aligned(width,duration)
+        }).collect();
+        Ok(())
+    }
 
     /// **A sheet built round its near misses** (`Tube::pinched`, then `bands`): the sheets' hole is
     /// each band's seam too (`Tube::hole`), deep inside it no sheet is read (`Tube::side`), and its

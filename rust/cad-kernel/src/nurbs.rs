@@ -696,24 +696,32 @@ pub(crate) fn greville(knots: &[f64],degree: usize,i: usize) -> f64 { knots[i+1.
 /// The poles of `s` (its degree and knots) through `pts` at the increasing parameters `t`: one
 /// collocation solve per coordinate, in its band where it is long.
 fn collocated(s: BSpline,pts: &[V],t: &[f64]) -> Option<BSpline> {
-    let (m,degree) = (pts.len(),s.degree);
-    if m > BANDED { if let Some(poles) = banded(&s,pts,t) { return Some(s.with_poles(poles)) } }
-    // the collocation matrix: each parameter's basis functions, in the columns of its span
-    let mut n = vec![0.;m*m];
-    for (k,&tk) in t.iter().enumerate() {
-        let span = s.span(tk.clamp(t[0],t[m-1]));
-        let basis = s.basis(tk,span);
-        for (j,&b) in basis.iter().enumerate().take(degree+1) { n[k*m+span-degree+j] = b; }
-    }
-    let mut piv = Vec::with_capacity(m);
-    if !crate::util::linalg::lu_factor(m,&mut n,&mut piv) { return None }
-    let mut poles = vec![[0.;3];m];
-    for c in 0..3 {
-        let mut x: Vec<f64> = pts.iter().map(|p| p[c]).collect();
-        crate::util::linalg::lu_apply(m,&n,&piv,&mut x);
-        for k in 0..m { poles[k][c] = x[k]; }
-    }
-    poles.iter().flatten().all(|v| v.is_finite()).then(|| s.with_poles(poles))
+    let poles = Collocation::factor(&s,t)?.solve(&s,t,pts)?;
+    Some(s.with_poles(poles))
+}
+
+/// A tensor interpolation has one collocation matrix per direction.
+/// Factor each once, then solve all rows or columns independently.
+pub(crate) fn interpolate_grid<F: Fn(usize,usize) -> V + Sync>(
+    us: &[f64],vs: &[f64],degree: usize,point: F,
+) -> Option<Net> {
+    use crate::util::par::indices;
+    let axis = |t: &[f64]| {
+        let d = degree.min(t.len().checked_sub(1)?);
+        if d == 0 || d > MAX_DEGREE || t.windows(2).any(|w| !(w[1] > w[0])) { return None }
+        let s = BSpline::of(d,averaged(t,d),vec![[0.;3];t.len()],None,false);
+        let lu = Collocation::factor(&s,t)?;
+        Some((s,lu))
+    };
+    let ((u,lu),(v,lv)) = (axis(us)?,axis(vs)?);
+    let rows: Vec<Vec<V>> = indices(vs.len(),|j| {
+        let pts: Vec<_> = (0..us.len()).map(|i| point(i,j)).collect();
+        if pts.iter().flatten().any(|x| !x.is_finite()) { return None }
+        lu.solve(&u,us,&pts)
+    }).into_iter().collect::<Option<_>>()?;
+    let poles = indices(us.len(),|i| lv.solve(&v,vs,&rows.iter().map(|r| r[i]).collect::<Vec<_>>()))
+        .into_iter().collect::<Option<_>>()?;
+    Some(Net::of(u.degree,v.degree,u.knots,v.knots,poles,None))
 }
 
 /// The arc of radius `r` about `f.o` in its `xy` plane from angle `a0` to `a1` (counter-clockwise
@@ -772,40 +780,126 @@ pub(crate) fn arc_parameter([a0,a1]: [f64;2],a: f64) -> (f64,f64) {
 /// round. Below it the dense solve stands, so every curve and sheet fitted before is fitted alike.
 const BANDED: usize = 200;
 
-/// The poles interpolating `pts` at `t` in the knots of `s`, by Gaussian elimination in the
-/// collocation matrix's band (a row's basis functions span `degree + 1` columns about its own,
-/// with averaged knots) without pivoting — stable, the matrix being totally positive (de Boor) —
-/// or nothing where a row falls outside the band or a pivot vanishes.
-fn banded(s: &BSpline,pts: &[V],t: &[f64]) -> Option<Vec<V>> {
-    let (m,p) = (pts.len(),s.degree);
-    let w = 2*p+1;
-    // a[k][j-k+p]: row k's entry in column j
-    let mut a = vec![0.;m*w];
-    for (k,&tk) in t.iter().enumerate() {
-        let span = s.span(tk.clamp(t[0],t[m-1]));
-        let basis = s.basis(tk,span);
-        for (j,&b) in basis.iter().enumerate().take(p+1) {
-            let col = span-p+j;
-            if col+p < k || col > k+p { return None }
-            a[k*w+col+p-k] = b;
+/// Factored interpolation matrix. Long systems use the band of width
+/// 2p+1 without pivoting (total positivity). Keep each multiplier below
+/// the diagonal for subsequent right hand sides. Short systems and
+/// failed band factorizations use the original pivoted dense solve.
+enum Collocation {
+    Dense(Vec<f64>, Vec<usize>),
+    Band(Vec<f64>, usize),
+}
+
+impl Collocation {
+    fn factor(s: &BSpline, t: &[f64]) -> Option<Self> {
+        if t.len() > BANDED {
+            if let Some(lu) = Self::band(s, t) {
+                return Some(lu);
+            }
+        }
+        Self::dense(s, t)
+    }
+
+    fn dense(s: &BSpline, t: &[f64]) -> Option<Self> {
+        let (m, degree) = (t.len(), s.degree);
+        // the collocation matrix: each parameter's basis functions, in the columns of its span
+        let mut n = vec![0.; m * m];
+        for (k, &tk) in t.iter().enumerate() {
+            let span = s.span(tk.clamp(t[0], t[m - 1]));
+            let basis = s.basis(tk, span);
+            for (j, &b) in basis.iter().enumerate().take(degree + 1) {
+                n[k * m + span - degree + j] = b;
+            }
+        }
+        let mut piv = Vec::with_capacity(m);
+        if !crate::util::linalg::lu_factor(m, &mut n, &mut piv) {
+            return None;
+        }
+        Some(Self::Dense(n, piv))
+    }
+
+    fn band(s: &BSpline, t: &[f64]) -> Option<Self> {
+        let (m, p) = (t.len(), s.degree);
+        let w = 2 * p + 1;
+        // a[k][j-k+p]: row k's entry in column j
+        let mut a = vec![0.; m * w];
+        for (k, &tk) in t.iter().enumerate() {
+            let span = s.span(tk.clamp(t[0], t[m - 1]));
+            let basis = s.basis(tk, span);
+            for (j, &b) in basis.iter().enumerate().take(p + 1) {
+                let col = span - p + j;
+                if col + p < k || col > k + p {
+                    return None;
+                }
+                a[k * w + col + p - k] = b;
+            }
+        }
+        for i in 0..m {
+            let pivot = a[i * w + p];
+            if !(pivot.abs() > 1e-300) {
+                return None;
+            }
+            for r in i + 1..m.min(i + p + 1) {
+                let f = a[r * w + i + p - r] / pivot;
+                a[r * w + i + p - r] = f;
+                if f == 0. {
+                    continue;
+                }
+                for c in i + 1..m.min(i + p + 1) {
+                    a[r * w + c + p - r] -= f * a[i * w + c + p - i];
+                }
+            }
+        }
+        Some(Self::Band(a, p))
+    }
+
+    fn solve(&self, s: &BSpline, t: &[f64], pts: &[V]) -> Option<Vec<V>> {
+        let mut x = pts.to_vec();
+        let m = x.len();
+        match self {
+            Self::Dense(n, piv) => {
+                for c in 0..3 {
+                    let mut col: Vec<_> = x.iter().map(|p| p[c]).collect();
+                    crate::util::linalg::lu_apply(m, n, piv, &mut col);
+                    for k in 0..m {
+                        x[k][c] = col[k];
+                    }
+                }
+            }
+            Self::Band(a, p) => {
+                let p = *p;
+                let w = 2 * p + 1;
+                for i in 0..m {
+                    for r in i + 1..m.min(i + p + 1) {
+                        let f = a[r * w + i + p - r];
+                        if f != 0. {
+                            for d in 0..3 {
+                                x[r][d] -= f * x[i][d];
+                            }
+                        }
+                    }
+                }
+                for i in (0..m).rev() {
+                    for c in i + 1..m.min(i + p + 1) {
+                        let v = a[i * w + c + p - i];
+                        for d in 0..3 {
+                            x[i][d] -= v * x[c][d];
+                        }
+                    }
+                    for d in 0..3 {
+                        x[i][d] /= a[i * w + p];
+                    }
+                }
+            }
+        }
+        if x.iter().flatten().all(|v| v.is_finite()) {
+            Some(x)
+        } else if matches!(self, Self::Band(..)) {
+            // Preserve the dense retry if a band solve overflows.
+            Self::dense(s,t)?.solve(s,t,pts)
+        } else {
+            None
         }
     }
-    let mut x: Vec<V> = pts.to_vec();
-    for i in 0..m {
-        let pivot = a[i*w+p];
-        if !(pivot.abs() > 1e-300) { return None }
-        for r in i+1..m.min(i+p+1) {
-            let f = a[r*w+i+p-r]/pivot;
-            if f == 0. { continue }
-            for c in i..m.min(i+p+1) { a[r*w+c+p-r] -= f*a[i*w+c+p-i]; }
-            for d in 0..3 { x[r][d] -= f*x[i][d]; }
-        }
-    }
-    for i in (0..m).rev() {
-        for c in i+1..m.min(i+p+1) { let v = a[i*w+c+p-i]; for d in 0..3 { x[i][d] -= v*x[c][d]; } }
-        for d in 0..3 { x[i][d] /= a[i*w+p]; }
-    }
-    x.iter().flatten().all(|v| v.is_finite()).then_some(x)
 }
 
 impl BSpline {
@@ -910,7 +1004,8 @@ fn extend<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,high: bo
 }
 
 /// A tensor-product B-spline surface: `poles[i][j]` the pole at `u` index `i` and `v` index `j`, and
-/// for a rational one `weights[i][j]` its weight.
+/// for a rational one `weights[i][j]` its weight. After editing any field in place call
+/// [`Net::forget`] before reading the net again, to discard derived indices and enclosures.
 #[derive(Clone,Debug,PartialEq)]
 pub struct Net {
     pub du: usize,pub dv: usize,pub uknots: Vec<f64>,pub vknots: Vec<f64>,pub poles: Vec<Vec<V>>,pub weights: Option<Vec<Vec<f64>>>,
@@ -920,9 +1015,11 @@ pub struct Net {
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
-/// (`NetIndex`), the tree of its poles, and its size.
+/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles and recent wide enclosures.
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct NetKept {
+    pub(crate) tiles: crate::util::kept::Kept<Option<Box<crate::enclose::tiles::Tile>>>,
+    pub(crate) hulls: [crate::util::kept::Kept<Box<crate::enclose::Hulls>>;2],
     index: crate::util::kept::Kept<NetIndex>,
     poles: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
     pub(crate) size: crate::util::kept::Kept<f64>,
@@ -1018,6 +1115,21 @@ impl Net {
     /// `d1` read off the two ways' bases (`basis`).
     pub(crate) fn d1_by(&self,u: &Basis,v: &Basis) -> (V,V,V) {
         self.d1_of(u.span,[&u.n[0],&u.n[1]],v.span,[&v.n[0],&v.n[1]])
+    }
+    /// Position only from two saved bases on a polynomial net. Use
+    /// d1_of's summation order so the grading decisions stay identical.
+    pub(crate) fn point_by(&self,u: &Basis,v: &Basis) -> V {
+        debug_assert!(self.weights.is_none());
+        let mut out = [0.;3];
+        for i in 0..=self.du {
+            let row = &self.poles[u.span-self.du+i];
+            for j in 0..=self.dv {
+                let q = row[v.span-self.dv+j];
+                let n = u.n[0][i]*v.n[0][j];
+                for c in 0..3 { out[c] += n*q[c]; }
+            }
+        }
+        out
     }
     /// `S_u` and `S_v` read off the two ways' bases of a polynomial net, `d1_by`'s to the bit, the
     /// point unread.
