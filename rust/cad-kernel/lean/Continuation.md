@@ -864,3 +864,6 @@ The fitting grid is unchanged. The following work is shared.
   depth at a point has a distinct entry. Table collisions evict entries.
   During golden section search both site parameters are recomputed as
   before and only bit-identical depth samples are reused.
+
+The separate [spline budget experiment](SplineBudget.md) investigates
+changing the representation. The timings above include no such change.

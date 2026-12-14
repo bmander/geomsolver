@@ -447,3 +447,8 @@ enclosed-loop, knot refinement, dense fallback and solid-splitting regressions.
 [Dense spline discovery](Continuation.md#dense-spline-discovery) describes the
 per-chart trees and the six projected tests in `Discovery.projected_root`
 and `Discovery.cannot_separate`.
+
+## Spline size and error
+
+[SplineBudget](SplineBudget.md) derives necessary knot counts and
+sufficient position-error tests for the crossed tumbling torus sheets.
