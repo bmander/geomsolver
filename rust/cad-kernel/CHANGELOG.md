@@ -8,6 +8,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.38.3] - 2026-12-14
+
+- Automatic selection tries `BandSweep::brep`'s spline strips for an uncut thread under relative
+  turns (#1146), its trial bounded by the tooth depth and the requested tolerance, and keeps them
+  only where they agree with a separately refined grid of the moving thread: 8 × 8 samples a face,
+  its vertices and edge midpoints, and 512 stratified membership probes. On refusal or disagreement
+  the checked grid fit stands, as before; periodic cuts such as the spiroid gear keep their
+  solver. brep-bench's tapered thread turned once in mesh is 48 faces in 2.7 s, where the grid fit
+  gave 12,968; the checks are sampled, not a bound on the error.
+
 - Torus sweeps now evaluate regular contact sheets and narrow folds
   directly from the core circle velocity. Adaptive fitting reduces
   the size of the exported spline surfaces. Relative turns that
