@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.38.3] - 2026-12-14
+
 - Automatic selection tries `BandSweep::brep`'s spline strips for an uncut thread under relative
   turns (#1146), its trial bounded by the tooth depth and the requested tolerance, and keeps them
   only where they agree with a separately refined grid of the moving thread: 8 × 8 samples a face,
