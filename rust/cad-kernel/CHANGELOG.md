@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- For an uncut box rounded uniformly on all twelve edges and carried
+  by two relative turns, `sweeps::sweep` can fit a closed spline B-rep
+  automatically. It checks the fit against distance to the moving
+  inset box. Tight tolerance requests and failed checks pass through
+  to the existing solver. See `examples/rounded_box_tumble.rs`.
+
 - Sweep dispatch can now admit a polyhedral tool under a general
   rigid motion when the generating method cannot read the tool or
   chart the motion, or an end pose enters the blank. It preserves

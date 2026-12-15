@@ -198,3 +198,87 @@ fn automatic_gear_cut_agrees_with_polar_integration() {
     cad_kernel::swept::closed::judge(&cut,&Swept::new(&solid,&path,roll),&ring,Some(&ring),&[],geom::tolerance(ring.size())).unwrap();
     volume(&cut,gear_volume(160),0.002);
 }
+
+mod rounded_boxes {
+    use super::*;
+    use cad_kernel::{rounds,space::{norm,sub},sweeps,step,query::{Located,Place}};
+
+    const CENTER: [f64;3] = [3.,0.,2.];
+
+    fn tool(half: [f64;3],r: f64) -> cad_kernel::Brep {
+        let block = build::block(sub(CENTER,half),cad_kernel::space::add(CENTER,half)).unwrap();
+        let edges = (0..block.edges().len()).collect::<Vec<_>>();
+        rounds::rounded(&block,&edges,r,geom::tolerance(block.size())).unwrap()
+    }
+
+    fn tumble(rate: f64,tilt: f64) -> Trajectory {
+        let (s,c) = tilt.to_radians().sin_cos();
+        let spin = |origin,axis,ratio| Box::new(Trajectory::Twist(Screw {origin,axis,ratio,advance:0.}));
+        Trajectory::Relative {
+            source:spin([2.,0.,0.],[0.,0.,1.],rate),
+            observer:spin([0.,0.5,0.5],[c,0.,s],1.),
+        }
+    }
+
+    #[test]
+    fn full_edge_blend_uses_the_graph_and_obeys_precision_and_budget() {
+        use cad_kernel::{Unbuilt,swept::closed::closed_within,util::meter::{Budget,Stage}};
+        let cube = tool([0.6;3],0.18);
+        let path = tumble(0.25,0.);
+        let a = 75_f64.to_radians();
+        let b = sweeps::sweep(&cube,&path,[a,-a],0.006).unwrap().built().unwrap();
+        assert_eq!((b.vertices().len(),b.edges().len(),b.faces().len()),(8,12,6));
+        b.check(geom::tolerance(b.size())).unwrap();
+        step::write(&b,"rounded box",geom::tolerance(b.size()),step::Fit::Exact).unwrap();
+
+        // Independent uniform pose samples give an upper bound on the
+        // minimum gap. Between samples the inverse point moves by at
+        // most |p-B| + |rate| (|p-B| + |B-A|) per radian.
+        let poses = (0..=4096).map(|i| path.at(a*(i as f64/2048.-1.)).unwrap().inverse()).collect::<Vec<_>>();
+        for f in b.faces() {
+            for uv in [[0.06,0.53],[0.375,0.7],[0.68,0.31],[0.983,0.143]] {
+                let p = f.surface.point(uv);
+                let min = poses.iter().map(|m| {
+                    let q = sub(m.point(p),CENTER);
+                    norm(q.map(|x| (x.abs()-0.42).max(0.)))-0.18
+                }).fold(f64::INFINITY,f64::min);
+                let r = norm(sub(p,[0.,0.5,0.5]));
+                let speed = r+0.25*(r+4.5_f64.sqrt());
+                assert!(min<=0.006 && min-speed*a/4096. >= -0.006,"{uv:?} gap {min}");
+            }
+        }
+        // There is no exact B-rep route for this motion. Do not quietly
+        // replace a working-precision request with this fit.
+        assert!(sweeps::sweep(&cube,&path,[-a,a],geom::tolerance(cube.size())).unwrap().built().is_err());
+        let budget = Budget::UNLIMITED.with(Stage::Membership,0);
+        assert!(matches!(closed_within(&cube,&path,[-a,a],0.002,0.006,budget),
+            Err(Unbuilt::Budget {stage:Stage::Membership,..})));
+    }
+
+    #[test]
+    fn different_radii_scales_and_rolls_keep_the_posed_centres() {
+        for (half,r,rate,tilt,lo,hi) in [
+            ([0.6;3],0.048,-0.25,0.,-35.,35.),
+            ([0.4,0.45,0.5],0.18,0.5,5.,-20.,50.),
+            ([0.6;3],0.36,0.125,-10.,0.,5.),
+        ] {
+            let path = tumble(rate,tilt);
+            let [a,b] = [lo,hi].map(f64::to_radians);
+            let body = sweeps::sweep(&tool(half,r),&path,[a,b],0.006).unwrap().built().unwrap();
+            let located = Located::new(&body,geom::tolerance(body.size()));
+            for t in [a,(a+b)/2.,b] {
+                assert_eq!(located.solid_place(path.at(t).unwrap().point(CENTER)),Place::In);
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_ends_leave_a_through_hole() {
+        let path = tumble(0.25,0.);
+        let b = sweeps::sweep(&tool([0.6;3],0.24),&path,[-PI,PI],0.006).unwrap().built().unwrap();
+        assert_eq!(b.vertices().len()+b.faces().len(),b.edges().len());
+        let loc = Located::new(&b,geom::tolerance(b.size()));
+        assert_eq!(loc.solid_place([3.,0.5,0.5]),Place::Out);
+        assert_eq!(loc.solid_place(CENTER),Place::In);
+    }
+}

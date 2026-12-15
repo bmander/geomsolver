@@ -972,3 +972,44 @@ trajectory fit, or downstream Boolean topology.
 lean -DwarningAsError=true lean/RuledSeparation.lean
 cargo test --release --test kernel ruled_separation
 ```
+
+## Tumbling a uniformly rounded box
+
+`RoundedSweep.lean` proves that a rigid sweep commutes with taking
+a radius-r neighbourhood. For a box rounded on every edge the inner
+set is the box with each of its six sides moved in by r. With q(t)
+the inverse image of a query point in the inner box frame, clamp
+each coordinate to its interval to get c(t). The query is in the
+sweep exactly when some pose has ‖q(t) − c(t)‖ ≤ r.
+
+At the midpoint of a time interval put w = q − c. If the inverse
+point has acceleration bounded by M, a lower bound on squared
+distance over the interval of half-width h is
+
+```text
+‖w‖² − 2 |w · q′| h − ‖w‖ M h².
+```
+
+`support` supplies the coordinate inequality even when the closest
+feature changes. `prune` bounds the linear and quadratic terms given
+the remainder bound. In `src/swept/arranged/rounded/field.rs` the two
+turns give an acceleration bound by differentiating the composition.
+The search keeps both roll endpoints and subdivides time intervals
+that could improve the best pose. It declines unresolved queries.
+
+The B-rep is a sampled cubic fit. A moving frame or a common interior
+point gives six faces. A circular spine through overlapping ends
+gives sixteen. All use shared seam identities. Inward folds can prevent
+these charts from covering the boundary, especially on a tight bend.
+The solver checks the fit between samples and checks membership in both
+directions. Lean does not verify the acceleration calculation, floating
+point arithmetic, spline error or topology. The tolerance in this
+example is 0.5% of the side length. A working-precision request can
+still be refused.
+
+```sh
+lean -DwarningAsError=true lean/RoundedSweep.lean
+cargo test --test kernel swept_fitted::rounded_boxes
+cargo run --release --example rounded_box_tumble -- rounded.step 0.18 -75 75 0.25 0 0.006
+cargo run --release --example rounded_box_tumble -- ring.step 0.24 -180 180 0.25 0 0.006
+```

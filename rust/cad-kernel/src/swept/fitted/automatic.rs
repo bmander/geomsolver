@@ -1,4 +1,4 @@
-//! Choose a spiral or grid fit only for motions with a bounded, directly
+//! Choose a spiral, rounded box or grid fit only for motions with a bounded, directly
 //! evaluable field. The caller's length tolerance limits the sampled
 //! envelope residual. Topology and recognition always use the kernel's
 //! much smaller working tolerance.
@@ -33,6 +33,10 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
     // The blank fixes a cut's domain. An uncut tool can have very
     // loose support boxes, so test the actual swept extent below.
     if blank.is_some_and(|b| sites(b.bounds(),spacing) > MAX_CELLS || !b.closed()) || !tool.closed() { return Ok(None) }
+    if blank.is_none() {
+        if let Some(b) = crate::swept::arranged::rounded::build(tool,path,roll,tol,eps) { return Ok(Some(b)) }
+        meter::go_on()?;
+    }
     let thread = if tool.faces().len() == 1 { None } else {
         let Some(t) = Thread::read(tool,path,roll,eps) else { return Ok(None) };
         // Periodic cuts can keep one trimmed copy of the contact
@@ -163,7 +167,7 @@ fn spiral(thread: &Thread,tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,e
 // on each face against a second time grid, then check both directions
 // of membership away from the accuracy band. In particular an omitted
 // region cannot be detected by sampling just the returned boundary.
-fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+Sync),tol: f64,eps: f64,across: usize) -> Result<(),Unbuilt> {
+pub(in crate::swept) fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+Sync),tol: f64,eps: f64,across: usize) -> Result<(),Unbuilt> {
     let vertices = b.vertices();
     let edges = b.edges();
     // A fitted grid face is one small patch. A spiral face spans
