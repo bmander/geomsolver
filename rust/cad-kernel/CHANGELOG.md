@@ -8,29 +8,26 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- Rounded box sweeps under two relative turns can now produce a native
-  analytic shell when a clearance bound excludes secondary contacts.
-  The STEP writer fits those contact faces at export. Other motions
-  retain the existing checked fallback. `sweeps::RoundedEnvelope`
-  exposes source seam adjacency, native panels and global section
-  trimming with paired contacts. See `examples/rounded_box_trims.rs`.
+- `sweeps::sweep` now selects an analytical B-rep automatically for
+  supported rounded-box sweeps under two relative rotations. This
+  includes the 150° tumble with two-pose contacts, cusps and a triple
+  contact. The solver checks exposure and shell closure. If it cannot
+  resolve the trims, the existing solvers handle the request at the
+  caller's tolerance. See `examples/rounded_box_trims.rs`.
 
-- `sweeps::RoundedEnvelope` evaluates analytic contact sections of a
-  uniformly rounded box in rigid motion, with source face and normal.
-  For two relative turns it can also check burial and recover a nearby
-  contact or endpoint. The automatic rounded-box sweep now refines
-  samples with the contact equation before fitting the side faces.
+- STEP export fits the moving contact surfaces at interchange and
+  separates the two uses of a cusp edge on nonperiodic surfaces.
+  The native model retains its analytical surfaces and shared edges.
+
+- `sweeps::RoundedEnvelope` exposes analytical sections, panel adjacency,
+  global distance queries and paired contacts for inspecting trims.
   See `examples/rounded_box_contacts.rs`.
 
-- For an uncut box rounded uniformly on all twelve edges and carried
-  by two relative turns, `sweeps::sweep` can build a closed B-rep
-  automatically. Where both ends are exposed, the solver can retain
-  the original end and side planes, the cylinders between them and
-  portions of the spherical corners. Unequal visible lengths give an
-  exact oblique trim on their shared cylinder. The solver checks the
-  remaining fitted sheets against distance to the moving
-  inset box. Tight tolerance requests and failed checks pass through
-  to the existing solver. See `examples/rounded_box_tumble.rs`.
+- For uniformly rounded boxes the checked spline fallback can retain
+  exposed end planes, cylinders, spherical corners and oblique trims.
+  See `examples/rounded_box_tumble.rs`.
+
+## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general
   rigid motion when the generating method cannot read the tool or
