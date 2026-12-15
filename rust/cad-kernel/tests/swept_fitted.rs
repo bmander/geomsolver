@@ -229,6 +229,8 @@ mod rounded_boxes {
         let b = sweeps::sweep(&cube,&path,[a,-a],0.006).unwrap().built().unwrap();
         use geom::Surface;
         let mut counts = [0;4];
+        let mut flats = Vec::new();
+        let mut joins = Vec::new();
         for face in b.faces() {
             let (i,f) = match face.surface {
                 Surface::Plane(f) => (0,f),
@@ -240,21 +242,42 @@ mod rounded_boxes {
                 _ => panic!("unexpected cap support"),
             };
             counts[i]+=1;
+            if i==0 { flats.push(props::area(&b,face)); }
+            // A longitudinal cylinder has a quarter-circle at its
+            // shoulder and a rational conic on the fitted side.
+            if i==1 && face.loops[0].iter().any(|c| matches!(
+                b.edges()[c.edge.index()].curve,
+                cad_kernel::topo::EdgeCurve::Curve(geom::Curve::BSpline(..))
+            )) {
+                joins.push(props::area(&b,face));
+            }
             // Each primitive belongs to one posed end. In the tool
             // frame its axis or centre is on the original inset box.
             assert!([-a,a].iter().any(|&t| {
                 let back = path.at(t).unwrap().inverse();
-                let q = sub(back.point(f.o),CENTER);
+                let mut q = sub(back.point(f.o),CENTER).map(f64::abs);
+                q.sort_by(f64::total_cmp);
                 let h = if i==0 {0.6} else {0.42};
-                (q[1].abs()-h).abs()<1e-10 && (q[0].abs()-0.42).abs()<1e-10
-                    && (q[2].abs()-0.42).abs()<1e-10
+                norm(sub(q,[0.42,0.42,h]))<1e-10
             }));
         }
-        assert_eq!(counts,[2,8,8,8]);
-        assert_eq!((b.vertices().len(),b.edges().len()),(24,48));
+        assert_eq!(counts,[6,10,8,10]);
+        assert_eq!((b.vertices().len(),b.edges().len()),(32,64));
+        // Three complete flats at the start. At the far end one
+        // flank is partly hidden. Integrating the oblique trim over
+        // a quarter turn gives r * (d_max*pi/2 - (d_max-d_min)).
+        flats.sort_by(f64::total_cmp);
+        joins.sort_by(f64::total_cmp);
+        let short = flats[0]/0.84;
+        assert!(short>0. && short<0.84);
+        assert!(flats[1..].iter().all(|a|(a-0.84*0.84).abs()<1e-12));
+        assert_eq!(joins.len(),2);
+        let full = 0.18*0.84*PI/2.;
+        assert!((joins[1]-full).abs()<1e-10);
+        assert!((joins[0]-full+0.18*(0.84-short)).abs()<1e-10);
         b.check(geom::tolerance(b.size())).unwrap();
         let step = step::write(&b,"rounded box",geom::tolerance(b.size()),step::Fit::Exact).unwrap();
-        for (entity,n) in [("PLANE(",2),("CYLINDRICAL_SURFACE(",8),("SPHERICAL_SURFACE(",8)] {
+        for (entity,n) in [("PLANE(",6),("CYLINDRICAL_SURFACE(",10),("SPHERICAL_SURFACE(",8)] {
             assert_eq!(step.matches(entity).count(),n);
         }
 
@@ -281,6 +304,20 @@ mod rounded_boxes {
         let budget = Budget::UNLIMITED.with(Stage::Membership,0);
         assert!(matches!(closed_within(&cube,&path,[-a,a],0.002,0.006,budget),
             Err(Unbuilt::Budget {stage:Stage::Membership,..})));
+    }
+
+    #[test]
+    fn visible_flanks_follow_the_motion_and_round_radius() {
+        // A short roll exposes one additional flat per end. The
+        // longer roll exposes two, even with a smaller tool radius.
+        let path = tumble(0.25,0.);
+        for (degrees,r,planes,cylinders) in [(1_f64,0.15,4,8),(75.,0.096,6,10)] {
+            let a = degrees.to_radians();
+            let b = sweeps::sweep(&tool([0.6;3],r),&path,[-a,a],0.006).unwrap().built().unwrap();
+            let count = |kind: &str| b.faces().iter().filter(|f| f.surface.kind()==kind).count();
+            assert_eq!((count("plane"),count("cylinder")),(planes,cylinders));
+            b.check(geom::tolerance(b.size())).unwrap();
+        }
     }
 
     #[test]

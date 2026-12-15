@@ -64,4 +64,30 @@ theorem capInterval (p q m t excess : R)
   have := OrderedRing.mul_nonneg (show 0 ≤ -(p+q+m) by grind) w
   grind
 
+-- A round has normal in the positive cone of two or three unit
+-- generators. Coefficients for a unit vector sum to at least one
+-- by the triangle inequality. If each projection of the inverse
+-- displacement clears loss, so does their combination. Here turn is
+-- n · R n, so delta + radius * turn is the separation of the offset
+-- point from the inset box support plane through its centre.
+theorem roundSupport (a b c x y z loss radius turn delta : R)
+    (ha : 0 ≤ a) (hb : 0 ≤ b) (hc : 0 ≤ c) (unit : 1 ≤ a+b+c)
+    (nonneg : 0 ≤ loss) (hx : loss ≤ x) (hy : loss ≤ y) (hz : loss ≤ z)
+    (project : delta = a*x+b*y+c*z) (rotation : radius*(1-turn) ≤ loss) :
+    radius ≤ delta + radius*turn := by
+  have := OrderedRing.mul_nonneg ha (show 0 ≤ x-loss by grind)
+  have := OrderedRing.mul_nonneg hb (show 0 ≤ y-loss by grind)
+  have := OrderedRing.mul_nonneg hc (show 0 ≤ z-loss by grind)
+  have := OrderedRing.mul_nonneg nonneg (show 0 ≤ a+b+c-1 by grind)
+  grind
+
+-- Over each angular strip the slanted trim is deepest where sine
+-- is smallest. Testing this depth encloses all generators in the strip.
+theorem trimDepth (shallow deep lo s : R)
+    (order : shallow ≤ deep) (mono : lo ≤ s) :
+    deep + (shallow-deep)*s ≤ deep + (shallow-deep)*lo := by
+  have := OrderedRing.mul_nonneg (show 0 ≤ deep-shallow by grind)
+    (show 0 ≤ s-lo by grind)
+  grind
+
 end RoundedSweep

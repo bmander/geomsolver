@@ -11,8 +11,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - For an uncut box rounded uniformly on all twelve edges and carried
   by two relative turns, `sweeps::sweep` can build a closed B-rep
   automatically. Where both ends are exposed, the solver can retain
-  the original planes and portions of the cylindrical and spherical
-  rounds. It checks fitted sheets against distance to the moving
+  the original end and side planes, the cylinders between them and
+  portions of the spherical corners. Unequal visible lengths give an
+  exact oblique trim on their shared cylinder. The solver checks the
+  remaining fitted sheets against distance to the moving
   inset box. Tight tolerance requests and failed checks pass through
   to the existing solver. See `examples/rounded_box_tumble.rs`.
 

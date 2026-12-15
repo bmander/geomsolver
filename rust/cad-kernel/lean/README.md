@@ -1003,11 +1003,30 @@ candidate normal, the fillet offset adds the same radius to both
 support values. It suffices to bound the eight moving inset vertices.
 `capInterval` proves the time interval test given the chord error bound.
 The Rust implementation also accepts intervals separated from the cap
-by a bounding sphere. It uses a common angular extent for the rounds
-and fits eight cubic side sheets up to that rim. Four sheets use
-rational weights to reproduce the circular edges exactly. This yields
-18 analytic faces and eight fitted faces. The fit includes any exposed
-endpoint material beyond the chosen rim.
+by a bounding sphere. This gives a conservative initial rim with
+18 analytic faces and eight fitted side sheets.
+
+The solver tries to extend that rim over the adjacent flats. In the
+moving frame an endpoint point has position `R(c + r n) + t`, with
+inset point `c`, fillet radius `r` and unit normal `n`. It is outside
+or on the moving box if
+
+    n · (R c + t - c) ≥ r (1 - n · R n).
+
+The right side equals `r |R n - n|² / 2`. Rust bounds the displacement
+by angular speed times elapsed time and tests the generators of the
+normal cone. `roundSupport` proves the combination step given these bounds.
+An interval may also pass by geometric separation. The same sides must
+qualify at both ends, but the lengths can differ. Between adjacent
+flats the cylinder is trimmed at depth `deep + (shallow - deep) sin θ`,
+measured from the deeper side. `trimDepth` bounds that depth over each
+angular strip. This oblique section is an affine image of a quarter
+circle, reproduced exactly by the rational boundary of the fitted sheet.
+
+The default example retains five complete flats, one partial flat, ten
+cylinders and eight spherical patches. Ten cubic side sheets include
+any remaining exposed material beyond the conservative trim. If that
+construction fails the solver retries the initial rim.
 
 If the exposure or fit checks fail, a moving frame or a common interior
 point can give six fitted faces. A circular spine through overlapping

@@ -1,13 +1,15 @@
 //! Keep an exposed patch of each posed end on its original supports.
 //! In the local travelling frame, +z points along the dominant box
-//! axis. The cap is the planar rectangle plus the part of its four
-//! rounds and four spherical corners within angle alpha of its normal.
+//! axis. Start with a central rectangle and rounds up to angle alpha.
+//! Where both ends permit it, continue over the remaining round and
+//! onto the adjacent flat and the cylinder between two exposed flats.
 use super::*;
 use crate::nurbs::interpolate;
 use crate::topo::{Coedge, EdgeCurve, EdgeId, Editor, VertexId};
 use crate::trajectory::Motion;
 use std::collections::BTreeMap;
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+use std::f64::consts::FRAC_PI_2;
+mod visibility;
 
 struct Profile {
     frame: Frame,
@@ -37,7 +39,9 @@ impl Profile {
 
         // Forward point acceleration bound, with the two roles
         // exchanged from the inverse-point bound in field.rs.
-        let Trajectory::Relative { source, observer } = a.path else { return None };
+        let Trajectory::Relative { source, observer } = a.path else {
+            return None;
+        };
         let (s, b) = (source.screw()?, observer.screw()?);
         let acc = (s.ratio.abs() + b.ratio.abs()).powi(2) * (norm(sub(frame.o, s.origin)) + norm(half))
             + b.ratio.powi(2) * norm(sub(s.origin, b.origin));
@@ -105,29 +109,89 @@ impl Profile {
         let d = add(SIDE[i], SIDE[(i + 1) % 4]);
         [self.half[0] * d[0], self.half[1] * d[1], 0.]
     }
+}
 
-    // Eight rim segments in counterclockwise order. The circular
-    // ones use the rational quadratic parameter of a quarter circle.
-    fn rim(&self, j: usize, t: f64, w: f64) -> (V, f64) {
-        let i = j / 2;
-        let a = self.corner(i);
-        let (s, c) = crate::util::fmath::sin_cos(self.angle);
-        let h = scale(Z, w * (self.half[2] + self.radius * c));
-        let r = self.radius * s;
-        if j % 2 == 0 {
-            let p = add(scale(self.corner((i + 3) % 4), 1. - t), scale(a, t));
-            (add(add(h, p), scale(SIDE[i], r)), 1.)
-        } else {
-            let m = 2. * FRAC_1_SQRT_2 * t * (1. - t);
-            let (l, k) = ((1. - t).powi(2), t * t);
-            let weight = l + m + k;
-            let dir = add(scale(SIDE[i], l + m), scale(SIDE[(i + 1) % 4], m + k));
-            (add(add(h, a), scale(dir, r / weight)), weight)
+// One straight or rational quadratic segment of the common rim.
+// The endpoint segments share weights, including on oblique trims.
+#[derive(Clone, Copy)]
+struct Rim {
+    a: V,
+    b: V,
+    mid: V,
+    weight: f64,
+}
+
+impl Rim {
+    fn line(a: V, b: V) -> Self {
+        Self { a, b, mid: scale(add(a, b), 0.5), weight: 1. }
+    }
+    fn arc(o: V, r: f64, u: V, v: V) -> Self {
+        let w = ((1. + dot(u, v)) * 0.5).sqrt();
+        Self {
+            a: add(o, scale(u, r)),
+            b: add(o, scale(v, r)),
+            mid: add(o, scale(add(u, v), r / (2. * w * w))),
+            weight: w,
         }
+    }
+    fn at(self, t: f64) -> (V, f64) {
+        let m = 2. * self.weight * t * (1. - t);
+        let (l, k) = ((1. - t).powi(2), t * t);
+        let w = l + m + k;
+        (scale(add(add(scale(self.a, l), scale(self.b, k)), scale(self.mid, m)), 1. / w), w)
     }
 }
 
-// A straight edge or a circular arc is built only once. The side
+impl Profile {
+    fn rim(&self, sign: f64, depth: [f64; 4]) -> Vec<Rim> {
+        let z = self.half[2];
+        let top = scale(Z, sign * z);
+        let (s, c) = crate::util::fmath::sin_cos(self.angle);
+        let outer = |i: usize| {
+            if depth[i] > 0. {
+                SIDE[i]
+            } else {
+                add(scale(SIDE[i], s), scale(Z, c * sign))
+            }
+        };
+        let r = self.radius;
+        let d = |i: usize| add(sub(top, scale(Z, sign * depth[i])), scale(outer(i), r));
+        let mut rim = vec![];
+        for i in 0..4 {
+            let k = (i + 1) % 4;
+            let a = self.corner(i);
+            rim.push(Rim::line(add(self.corner((i + 3) % 4), d(i)), add(a, d(i))));
+            let h = depth[i].min(depth[k]);
+            let b = add(a, sub(top, scale(Z, sign * h)));
+            let arc = if depth[i] == 0. && depth[k] == 0. {
+                Rim::arc(add(b, scale(Z, sign * r * c)), r * s, SIDE[i], SIDE[k])
+            } else {
+                Rim::arc(b, r, outer(i), outer(k))
+            };
+            // The middle pole stays at the shallower depth. Hence the
+            // ruling length is deep + (shallow-deep) sin(theta),
+            // with theta measured from the deeper flat. This is an
+            // affine lift of a quarter circle, exactly on the cylinder.
+            if h > 0. {
+                let mut curve = arc;
+                curve.a = add(a, d(i));
+                curve.b = add(a, d(k));
+                rim.push(curve);
+                continue;
+            }
+            if depth[i] > h {
+                rim.push(Rim::line(add(a, d(i)), arc.a));
+            }
+            rim.push(arc);
+            if depth[k] > h {
+                rim.push(Rim::line(arc.b, add(a, d(k))));
+            }
+        }
+        rim
+    }
+}
+
+// A straight edge or a conic arc is built only once. The side
 // splines inherit the rim's parameter, including its rational weights.
 #[derive(Default)]
 struct Skin {
@@ -152,11 +216,8 @@ impl Skin {
         for i in 0..vertices.len() {
             let j = (i + 1) % vertices.len();
             let (a, b) = (vertices[i], vertices[j]);
-            let (edge, rev) = if let Some(&id) = self.edges.get(&[a, b]) {
-                (id, false)
-            } else {
-                (*self.edges.get(&[b, a])?, true)
-            };
+            let (edge, rev) =
+                if let Some(&id) = self.edges.get(&[a, b]) { (id, false) } else { (*self.edges.get(&[b, a])?, true) };
             let [a, b] = if matches!(surface, Surface::BSpline(..)) {
                 if rev {
                     [CORNERS[j], CORNERS[i]]
@@ -166,7 +227,10 @@ impl Skin {
             } else {
                 self.out[edge].v.map(|id| surface.inverse(self.out[id].p))
             };
-            let pcurve = if matches!(surface, Surface::Sphere(..)) {
+            let pcurve = if matches!(surface, Surface::Sphere(..))
+                || (matches!(surface, Surface::Cylinder(..))
+                    && matches!(self.out[edge].curve, EdgeCurve::Curve(Curve::BSpline(..))))
+            {
                 Pcurve::Inverse { a, b }
             } else {
                 Pcurve::Line { a, b }
@@ -180,7 +244,7 @@ impl Skin {
         Some(())
     }
 
-    fn cap(&mut self, p: &Profile, m: Motion, sign: f64) -> Option<[VertexId; 8]> {
+    fn cap(&mut self, p: &Profile, m: Motion, sign: f64, depth: [f64; 4], rim: &[Rim]) -> Option<Vec<VertexId>> {
         let point = |x| m.point(p.frame.at(x));
         let dir = |x| m.vector(p.frame.dir(x));
         let r = p.radius;
@@ -188,55 +252,155 @@ impl Skin {
         let side = SIDE.map(dir);
         let cores = [0, 1, 2, 3].map(|i| point(add(p.corner(i), scale(Z, p.half[2] * sign))));
         let flat = cores.map(|o| self.out.vertex(add(o, scale(normal, r))));
-        let rim = std::array::from_fn(|j| self.out.vertex(point(p.rim(j, 0., sign).0)));
-        let (s, c) = crate::util::fmath::sin_cos(p.angle);
-        for i in 0..4 {
-            let prev = (i + 3) % 4;
-            let j = 2 * i;
-            self.line(flat[prev], flat[i]);
-            self.line(rim[j], rim[j + 1]);
-            for (k, v) in [(prev, j), (i, j + 1)] {
-                let f = Frame::new(cores[k], cross(normal, side[i]), normal);
-                self.edge(flat[k], rim[v], Curve::Circle(f, r), p.angle);
+        let ids: Vec<_> = rim.iter().map(|e| self.out.vertex(point(e.a))).collect();
+        for (j, e) in rim.iter().enumerate() {
+            let (a, b) = (ids[j], ids[(j + 1) % ids.len()]);
+            if e.weight == 1. {
+                self.line(a, b)
+            } else {
+                let arc = BSpline::of(
+                    2,
+                    vec![0., 0., 0., 1., 1., 1.],
+                    vec![self.out[a].p, point(e.mid), self.out[b].p],
+                    Some(vec![1., e.weight, 1.]),
+                    false,
+                );
+                self.edge(a, b, Curve::BSpline(Arc::new(arc)), 1.);
             }
-            let o = add(cores[i], scale(normal, c * r));
-            let f = Frame::new(o, cross(side[i], side[(i + 1) % 4]), side[i]);
-            let arc = crate::nurbs::arc(&f, r * s, [0., FRAC_PI_2]);
-            self.edge(rim[j + 1], rim[(j + 2) % 8], Curve::BSpline(Arc::new(arc)), FRAC_PI_2);
         }
         let reverse = sign < 0.;
-        self.face(Surface::Plane(Frame::new(self.out[flat[0]].p, normal, side[0])), &flat, reverse)?;
         for i in 0..4 {
-            let j = 2 * i;
-            let prev = (i + 3) % 4;
-            // Keep the inverse images away from the periodic seam and
-            // both sphere poles, including at the apex of each octant.
-            let f = Frame::new(cores[prev], cross(normal, side[i]), scale(normal, -1.));
-            self.face(Surface::Cylinder(f, r), &[flat[i], flat[prev], rim[j], rim[j + 1]], reverse)?;
-            let next = side[(i + 1) % 4];
-            let f = Frame::new(cores[i], sub(side[i], next), scale(add(normal, add(side[i], next)), -1.));
-            self.face(Surface::Sphere(f, r), &[flat[i], rim[j + 1], rim[(j + 2) % 8]], reverse)?;
+            self.line(flat[(i + 3) % 4], flat[i]);
         }
-        Some(rim)
+        self.face(Surface::Plane(Frame::new(self.out[flat[0]].p, normal, side[0])), &flat, reverse)?;
+
+        // Each extended flat has two generators along its sides. Where
+        // the next flat is absent the generator belongs to the rim.
+        let mut j = 0;
+        let mut shoulders = [[flat[0]; 2]; 4];
+        let mut ends = [[flat[0]; 2]; 4];
+        for i in 0..4 {
+            let prev = (i + 3) % 4;
+            let next = (i + 1) % 4;
+            let [a, b] = [ids[j], ids[j + 1]];
+            ends[i] = [a, b];
+            let ext = depth[i] > 0.;
+            let [x, y] = if ext {
+                let x = if depth[prev] > 0. {
+                    self.out.vertex(add(cores[prev], scale(side[i], r)))
+                } else {
+                    ids[(j + ids.len() - 1) % ids.len()]
+                };
+                let y = if depth[next] > 0. {
+                    self.out.vertex(add(cores[i], scale(side[i], r)))
+                } else {
+                    ids[(j + 2) % ids.len()]
+                };
+                if depth[prev] > 0. {
+                    self.line(x, a)
+                }
+                if depth[next] > 0. {
+                    self.line(y, b)
+                }
+                self.line(x, y);
+                self.face(Surface::Plane(Frame::new(self.out[x].p, side[i], normal)), &[y, x, a, b], reverse)?;
+                [x, y]
+            } else {
+                [a, b]
+            };
+            shoulders[i] = [x, y];
+            for (k, v) in [(prev, x), (i, y)] {
+                let f = Frame::new(cores[k], cross(normal, side[i]), normal);
+                self.edge(flat[k], v, Curve::Circle(f, r), if ext { FRAC_PI_2 } else { p.angle });
+            }
+            let f = Frame::new(cores[prev], cross(normal, side[i]), scale(normal, -1.));
+            self.face(Surface::Cylinder(f, r), &[flat[i], flat[prev], x, y], reverse)?;
+            j += if ext == (depth[next] > 0.) { 2 } else { 3 };
+        }
+        for i in 0..4 {
+            let k = (i + 1) % 4;
+            let (x, y) = (shoulders[i][1], shoulders[k][0]);
+            let axis = cross(side[i], side[k]);
+            if depth[i] > 0. && depth[k] > 0. {
+                self.edge(x, y, Curve::Circle(Frame::new(cores[i], axis, side[i]), r), FRAC_PI_2);
+                let f = Frame::new(cores[i], axis, scale(side[i], -1.));
+                self.face(Surface::Cylinder(f, r), &[y, x, ends[i][1], ends[k][0]], reverse)?;
+            }
+            let f = Frame::new(cores[i], sub(side[i], side[k]), scale(add(normal, add(side[i], side[k])), -1.));
+            self.face(Surface::Sphere(f, r), &[flat[i], x, y], reverse)?;
+        }
+        Some(ids)
+    }
+}
+
+struct Bands {
+    from: Vec<Rim>,
+    to: Vec<Rim>,
+    bias: V,
+    depth: [[f64; 4]; 2],
+}
+
+impl Bands {
+    fn new(p: &Profile, depth: [[f64; 4]; 2]) -> Self {
+        let bias = (0..4).filter(|&i| depth[0][i] > 0.).fold([0.; 3], |v, i| add(v, SIDE[i]));
+        Self { from: p.rim(-1., depth[0]), to: p.rim(1., depth[1]), bias, depth }
+    }
+
+    // Longitudinal rim segments have constant azimuth. Fan their
+    // rays towards the unextended side inside the chart. These are
+    // placement heuristics only. Both analytic rims remain fixed.
+    fn shift(&self, l: V, h: V, size: f64) -> V {
+        let tangent = unit(cross(Z, add(l, h)));
+        scale(tangent, dot(self.bias, tangent) * (0.1 * (l[2] - h[2]) - 0.15 * size))
+    }
+
+    fn opens(&self, a: &Atlas, f: Frame) -> Option<bool> {
+        // A ray must leave a longitudinal generator on the side away
+        // from the preserved flat. The derivative of its unknown
+        // distance drops out on projection onto the transverse tangent.
+        // Check the ends of each generator before trying any grid size.
+        let [lo, hi] = a.roll;
+        let poses = [a.path.at(lo).ok()?, a.path.at(hi).ok()?];
+        for (u, v) in self.from.iter().zip(&self.to) {
+            if u.a[2] == u.b[2] || u.weight != 1. {
+                continue;
+            }
+            let tangent = f.dir(scale(cross(Z, u.a), (u.a[2] - u.b[2]).signum()));
+            for (l, h) in [(u.a, v.a), (u.b, v.b)] {
+                let transverse = scale(self.shift(l, h, a.size), 4.);
+                for (m, q, sign) in [(poses[0], l, 1.), (poses[1], h, -1.)] {
+                    let vel = scale(m.velocity(f.at(q)), sign * (hi - lo));
+                    let change = add(vel, m.vector(f.dir(transverse)));
+                    if dot(change, m.vector(tangent)) <= 0. {
+                        return Some(false);
+                    }
+                }
+            }
+        }
+        Some(true)
     }
 }
 
 impl Profile {
-    fn build(&self, a: &Atlas, n: usize, limit: f64, eps: f64) -> Option<Brep> {
+    fn build(&self, a: &Atlas, bands: &Bands, n: usize, limit: f64, eps: f64) -> Option<Brep> {
         let [lo, hi] = a.roll;
         let mut skin = Skin::default();
-        let start = skin.cap(self, a.path.at(lo).ok()?, -1.)?;
-        let end = skin.cap(self, a.path.at(hi).ok()?, 1.)?;
+        let Bands { from, to, depth, .. } = bands;
+        let start = skin.cap(self, a.path.at(lo).ok()?, -1., depth[0], from)?;
+        let end = skin.cap(self, a.path.at(hi).ok()?, 1., depth[1], to)?;
         let params = |m: usize| (0..=m).map(|i| i as f64 / m as f64).collect::<Vec<_>>();
         let vs = params(6 * n);
         let frames = vs.iter().map(|&v| a.path.at(lo + (hi - lo) * v).ok()).collect::<Option<Vec<_>>>()?;
         let mut sheets = Vec::new();
-        for j in 0..8 {
+        for j in 0..from.len() {
             meter::go_on().ok()?;
-            let us = params(if j % 2 == 0 { n } else { n / 2 });
+            let us = params(if from[j].weight == 1. { n } else { n / 2 });
             let mut net = interpolate_grid(&us, &vs, 3, |i, k| {
                 let m = frames[k];
-                let (q, weight) = self.rim(j, us[i], 2. * vs[k] - 1.);
+                let v = vs[k];
+                let (l, weight) = from[j].at(us[i]);
+                let (h, _) = to[j].at(us[i]);
+                let q = add(add(scale(l, 1. - v), scale(h, v)), scale(bands.shift(l, h, a.size), 4. * v * (1. - v)));
                 let x = if k == 0 || k + 1 == vs.len() {
                     m.point(self.frame.at(q))
                 } else {
@@ -246,11 +410,11 @@ impl Profile {
                 };
                 scale(x, weight)
             })?;
-            if j % 2 == 1 {
+            if from[j].weight != 1. {
                 // Interpolate in homogeneous space. At both ends the
                 // numerator and denominator are quadratic in u, hence
                 // reproduced exactly by the cubic spline space.
-                let ws = us.iter().map(|&u| [self.rim(j, u, 0.).1; 3]).collect::<Vec<_>>();
+                let ws = us.iter().map(|&u| [from[j].at(u).1; 3]).collect::<Vec<_>>();
                 let weights = interpolate(&ws, &us, 3)?;
                 let mut rows = Vec::new();
                 for (row, w) in net.poles.iter_mut().zip(weights.poles) {
@@ -282,7 +446,7 @@ impl Profile {
             sheets.push(surface);
         }
         for (j, s) in sheets.into_iter().enumerate() {
-            let k = (j + 1) % 8;
+            let k = (j + 1) % from.len();
             skin.face(s, &[start[j], start[k], end[k], end[j]], false)?;
         }
         skin.out.certify_single_shell().ok()?;
@@ -294,11 +458,16 @@ impl Profile {
 
 pub(super) fn fit(atlas: &Atlas, limit: f64, eps: f64) -> Option<Brep> {
     let p = Profile::read(atlas)?;
-    // Longitudinal motion accounts for most of the curvature. Keep
-    // the same longitudinal knots on all eight strips.
-    for n in [12, 20, 28, 48] {
-        if let Some(body) = p.build(atlas, n, limit, eps) {
-            return Some(body);
+    // Keep the same longitudinal knots on all strips.
+    for depth in visibility::extensions(atlas, &p).into_iter().chain([[[0.; 4]; 2]]) {
+        let bands = Bands::new(&p, depth);
+        if !bands.opens(atlas, p.frame)? {
+            continue;
+        }
+        for n in [12, 20, 28, 48] {
+            if let Some(body) = p.build(atlas, &bands, n, limit, eps) {
+                return Some(body);
+            }
         }
     }
     None
