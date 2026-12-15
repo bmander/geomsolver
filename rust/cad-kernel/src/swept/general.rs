@@ -968,9 +968,9 @@ struct Tool<'a> {
 /// face reader and slide checks as candidate construction. Isolated
 /// slides are supported, persistent face contact is not.
 pub(super) fn admits(brep: &Brep,path: &Trajectory,[a,b]: [f64;2]) -> Result<(),Unbuilt> {
-    if brep.faces().is_empty() || !(a.is_finite() && b.is_finite() && a < b) { return Err(Unbuilt::Motion) }
+    if brep.faces().is_empty() || !a.is_finite() || !b.is_finite() || a == b { return Err(Unbuilt::Motion) }
     let tool = Tool::read(brep)?;
-    slides(&tool,path,[a,b])?;
+    slides(&tool,path,[a.min(b),a.max(b)])?;
     Ok(())
 }
 

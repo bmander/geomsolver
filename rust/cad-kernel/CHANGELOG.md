@@ -9,9 +9,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 ## Unreleased
 
 - Sweep dispatch can now admit a polyhedral tool under a general
-  rigid motion when the earlier methods decline. It checks the tool
-  and motion before building the ruled sheets. Both `sweeps::sweep`
-  and `sweeps::closed` use the improvements below by default.
+  rigid motion when the generating method cannot read the tool or
+  chart the motion, or an end pose enters the blank. It preserves
+  undercut and concave crease diagnostics. Both `sweeps::sweep` and
+  `sweeps::closed` use the improvements below by default.
 
 - Boolean arrangement can skip edge–face searches when the Bézier
   controls of a swept straight edge and a rim or rail prove a gap
