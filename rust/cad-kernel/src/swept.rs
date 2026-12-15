@@ -55,4 +55,5 @@ pub mod upright;
 pub mod door;
 pub mod strips;
 mod arranged;
+pub use arranged::rounded::{RoundedEnvelope,RoundedPoint,RoundedSection};
 pub mod fitted;

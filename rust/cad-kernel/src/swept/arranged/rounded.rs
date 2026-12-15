@@ -5,6 +5,8 @@
 //! possible. The fallback charts use a cubical atlas. Both constructions
 //! assign a single edge to each shared seam.
 mod caps;
+mod contact;
+pub use contact::{RoundedEnvelope, RoundedPoint, RoundedSection};
 mod field;
 use crate::geom::{Curve, Frame, Surface};
 use crate::nurbs::{interpolate_grid, BSpline};
@@ -163,9 +165,12 @@ impl Atlas<'_> {
         let mut t = hi;
         for _ in 0..28 {
             let p = add(o, scale(d, t));
-            let (gap, w) = self.field.at(p, self.error)?;
+            let (gap, w, time) = self.field.witness(p, self.error)?;
             if gap.abs() <= self.error {
-                return Some(p);
+                // The field brackets the visible sheet. Use its analytic
+                // contact when the normal foot stays inside that bracket.
+                return Some(self.field.foot(p, time, gap).filter(|q| norm(sub(q.point, p)) <= 2. * self.error)
+                    .map_or(p, |q| q.point));
             }
             if gap < 0. {
                 if t == hi {

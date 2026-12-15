@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `sweeps::RoundedEnvelope` evaluates analytic contact sections of a
+  uniformly rounded box in rigid motion, with source face and normal.
+  For two relative turns it can also check burial and recover a nearby
+  contact or endpoint. The automatic rounded-box sweep now refines
+  samples with the contact equation before fitting the side faces.
+  See `examples/rounded_box_contacts.rs`.
+
 - For an uncut box rounded uniformly on all twelve edges and carried
   by two relative turns, `sweeps::sweep` can build a closed B-rep
   automatically. Where both ends are exposed, the solver can retain

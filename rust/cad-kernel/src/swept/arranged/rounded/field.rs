@@ -4,17 +4,24 @@
 use crate::geom::{Frame, Surface};
 use crate::space::{cross, dot, norm, scale, sub};
 use crate::topo::Brep;
-use crate::trajectory::{Motion, Trajectory};
+use crate::trajectory::{Motion, Screw, Trajectory};
 use crate::V;
 
+#[derive(Clone, Copy)]
 pub(super) struct Core {
     pub frame: Frame,
     pub half: V,
     pub radius: f64,
+    // Balanced ternary support signs, with zero for free coordinates.
+    pub faces: [usize; 27],
 }
 
 impl Core {
-    fn displacement(&self, q: V) -> V {
+    pub fn key(sign: V) -> usize {
+        (13. + sign[0] + 3. * sign[1] + 9. * sign[2]) as usize
+    }
+
+    pub fn displacement(&self, q: V) -> V {
         [0, 1, 2].map(|i| q[i] - q[i].clamp(-self.half[i], self.half[i]))
     }
 }
@@ -23,19 +30,26 @@ impl Core {
 // their derivatives) across queries, but bound the *whole* interval.
 pub(super) struct Field {
     pub core: Core,
+    pub screws: [Screw; 2],
+    pub roll: [f64; 2],
     nodes: Vec<Motion>,
     span: f64,
     pivot: V,
     spin2: f64,
     offset: f64,
-    error: f64,
+    pub error: f64,
 }
 
 impl Field {
+    pub(super) const INTERVALS: usize = 1 << 13;
+
     pub fn new(core: Core, path: &Trajectory, [lo, hi]: [f64; 2], error: f64) -> Option<Self> {
         let Trajectory::Relative { source, observer } = path else { return None };
         let a = source.screw().filter(|s| s.is_turn())?;
         let b = observer.screw().filter(|s| s.is_turn())?;
+        if [a, b].iter().any(|s| !s.origin.iter().all(|x| x.is_finite()) || !((norm(s.axis) - 1.).abs() < 1e-12)) {
+            return None;
+        }
         // q(t) = Ra^-1 (Rb (p-B) + B-A) + A in the tool frame.
         // Twice differentiating the product costs (|a|+|b|)^2 on
         // p-B, and only |a|^2 on the fixed displacement B-A.
@@ -47,45 +61,77 @@ impl Field {
         if !(span > 0. && span * spin2.sqrt() < 10.) {
             return None;
         }
-        let n = 1 << 13;
+        let n = Self::INTERVALS;
         let nodes = (0..=n)
             .map(|i| {
                 let t = lo + span * (i as f64 / n as f64);
                 Some(path.at(t).ok()?.inverse().then(local))
             })
             .collect::<Option<_>>()?;
-        Some(Self { core, nodes, span, pivot: b.origin, spin2, offset, error })
+        Some(Self { core, screws: [a, b], roll: [lo, hi], nodes, span, pivot: b.origin, spin2, offset, error })
     }
 
     // Return a witnessed distance and the winning pose. A witness
     // strictly inside suffices for bracketing. Otherwise all competing
     // intervals must be excluded to error, or the query declines.
     pub fn at(&self, p: V, inside: f64) -> Option<(f64, V)> {
-        let n = self.nodes.len() - 1;
+        self.witness(p, inside).map(|(gap, w, _)| (gap, w))
+    }
+
+    pub fn witness(&self, p: V, inside: f64) -> Option<(f64, V, f64)> {
+        // Reuse the cached binary tree. For tight distance queries
+        // evaluate only the surviving subintervals below its leaves.
+        let extra = if inside == self.core.radius { 12 } else { 0 };
+        let cached = self.nodes.len() - 1;
+        let n = cached << extra;
         let r = self.core.radius;
         let acc = self.spin2 * norm(sub(p, self.pivot)) + self.offset;
-        let mut best = (f64::INFINITY, 0, [0.; 3]);
-        let mut stack = [(0usize, 0usize); 16];
+        if !acc.is_finite() {
+            return None;
+        }
+        // The ray search can stop at a strictly interior witness. The
+        // public gap query must also resolve distances deep inside, where
+        // a fixed squared-distance tolerance proportional to r is too big.
+        let threshold = |d: f64| {
+            if inside == r {
+                (d.sqrt() - self.error).max(0.).powi(2)
+            } else {
+                d - self.error * r
+            }
+        };
+        let mut best = (f64::INFINITY, 0, [0.; 3], self.nodes[0]);
+        let mut stack = [(0usize, 0usize); 28];
         stack[0] = (n / 2, n / 2);
         let mut len = 1;
         let mut visits = 0;
         let mut unresolved = f64::INFINITY;
-        for i in [0, n] {
+        for i in [0, cached] {
             let w = self.core.displacement(self.nodes[i].point(p));
             let d = dot(w, w);
             if d < best.0 {
-                best = (d, i, w);
+                best = (d, i << extra, w, self.nodes[i]);
             }
         }
         while len > 0 && best.0 > (r - inside).max(0.).powi(2) {
             visits += 1;
             len -= 1;
             let (i, k) = stack[len];
-            let m = self.nodes[i];
+            let m = if k >= 1 << extra {
+                self.nodes[i >> extra]
+            } else {
+                if visits > 65536 {
+                    return None;
+                }
+                let t = self.roll[0] + self.span * (i as f64 / n as f64);
+                let [a, b] = self.screws;
+                let f = self.core.frame;
+                let local = Motion::of_parts([f.x, f.y, f.z], [[0.; 3]; 3], f.local([0.; 3]), [0.; 3]);
+                b.at(t).ok()?.then(a.at(t).ok()?.inverse()).then(local)
+            };
             let w = self.core.displacement(m.point(p));
             let d = dot(w, w);
             if d < best.0 {
-                best = (d, i, w);
+                best = (d, i, w, m);
             }
             let v = 2. * dot(w, m.velocity(p));
             let h = self.span * (k as f64 / n as f64);
@@ -93,7 +139,7 @@ impl Field {
             // RoundedSweep.prune: the projected quadratic remainder
             // is at worst -|w| acc h². Visit the downhill half first.
             let lower = d - (v.abs() + d.sqrt() * acc * h) * h;
-            if lower >= best.0 - self.error * r {
+            if lower.max(0.) >= threshold(best.0) {
                 continue;
             }
             if k == 1 {
@@ -108,11 +154,12 @@ impl Field {
         if !meter::charge(Stage::Membership, visits, || (p, "closest rounded box pose".into())) {
             return None;
         }
-        let (d, i, w) = best;
-        if d > (r - inside).max(0.).powi(2) && unresolved < d - self.error * r {
+        let (d, i, w, pose) = best;
+        if !d.is_finite() || (d > (r - inside).max(0.).powi(2) && unresolved.max(0.) < threshold(d)) {
             return None;
         }
-        Some((d.sqrt() - r, self.nodes[i].inverse().vector(w)))
+        let t = if i == n { self.roll[1] } else { self.roll[0] + self.span * (i as f64 / n as f64) };
+        Some((d.sqrt() - r, pose.inverse().vector(w), t))
     }
 }
 
@@ -127,38 +174,40 @@ impl Core {
         let mut planes = Vec::new();
         let mut balls = Vec::new();
         let mut rounds = Vec::new();
-        for face in b.faces() {
+        for (index, face) in b.faces().iter().enumerate() {
             match face.surface {
-                Surface::Plane(f) => planes.push((f.o, scale(f.z, if face.reversed { -1. } else { 1. }))),
-                Surface::Sphere(f, r) if !face.reversed => balls.push((f.o, r)),
-                Surface::Cylinder(f, r) if !face.reversed => rounds.push((f, r)),
+                Surface::Plane(f) => planes.push((index, f.o, scale(f.z, if face.reversed { -1. } else { 1. }))),
+                Surface::Sphere(f, r) if !face.reversed => balls.push((index, f.o, r)),
+                Surface::Cylinder(f, r) if !face.reversed => rounds.push((index, f, r)),
                 _ => return None,
             }
         }
         if (planes.len(), balls.len(), rounds.len()) != (6, 8, 12) {
             return None;
         }
-        let radius = balls[0].1;
-        let z = planes[0].1;
-        let x = planes.iter().find(|(_, v)| dot(*v, z).abs() < 0.5)?.1;
-        let mut frame = Frame::new(planes[0].0, z, x);
+        let radius = balls[0].2;
+        let z = planes[0].2;
+        let x = planes.iter().find(|(_, _, v)| dot(*v, z).abs() < 0.5)?.2;
+        let mut frame = Frame::new(planes[0].1, z, x);
         let axes = [frame.x, frame.y, frame.z];
         let axis = |n: V| axes.iter().position(|&v| norm(cross(n, v)) < 1e-9);
         let mut supports = [[f64::NAN; 2]; 3];
-        for (o, n) in planes {
+        let mut faces = [usize::MAX; 27];
+        for (index, o, n) in planes {
             let i = axis(n)?;
-            supports[i][usize::from(dot(n, axes[i]) > 0.)] = frame.local(o)[i];
+            let mut sign = [0.; 3];
+            sign[i] = dot(n, axes[i]).signum();
+            faces[Self::key(sign)] = index;
+            supports[i][usize::from(sign[i] > 0.)] = frame.local(o)[i];
         }
         frame.o = frame.at(supports.map(|[l, h]| (l + h) / 2.));
         let half = supports.map(|[l, h]| (h - l) / 2. - radius);
         if !(radius > eps && half.iter().all(|&h| h > eps)) {
             return None;
         }
-        let mut seen = [false; 20];
-        let mut check = |p: V, r: f64, along: Option<usize>| {
+        let mut check = |index: usize, p: V, r: f64, along: Option<usize>| {
             let q = frame.local(p);
-            let mut key = along.map_or(0, |i| 8 + 4 * i);
-            let mut bit = 1;
+            let mut sign = [0.; 3];
             for i in 0..3 {
                 if Some(i) == along {
                     continue;
@@ -166,24 +215,21 @@ impl Core {
                 if (q[i].abs() - half[i]).abs() > eps {
                     return false;
                 }
-                if q[i] > 0. {
-                    key += bit
-                }
-                bit *= 2;
+                sign[i] = q[i].signum();
             }
-            (r - radius).abs() <= eps && !std::mem::replace(&mut seen[key], true)
+            (r - radius).abs() <= eps && std::mem::replace(&mut faces[Self::key(sign)], index) == usize::MAX
         };
-        for (p, r) in balls {
-            if !check(p, r, None) {
+        for (index, p, r) in balls {
+            if !check(index, p, r, None) {
                 return None;
             }
         }
-        for (f, r) in rounds {
-            if !check(f.o, r, Some(axis(f.z)?)) {
+        for (index, f, r) in rounds {
+            if !check(index, f.o, r, Some(axis(f.z)?)) {
                 return None;
             }
         }
-        let core = Self { frame, half, radius };
+        let core = Self { frame, half, radius, faces };
         for v in b.vertices() {
             if (norm(core.displacement(frame.local(v.p))) - radius).abs() > eps {
                 return None;

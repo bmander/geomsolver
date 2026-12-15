@@ -221,6 +221,121 @@ mod rounded_boxes {
     }
 
     #[test]
+    fn rounded_sections_are_tangent_on_their_original_faces() {
+        use cad_kernel::space::{dot,unit};
+        let mut kinds = [0;3];
+        let mut hidden = 0;
+        let mut exposed = 0;
+        for (half,r,rate,tilt) in [
+            ([0.6;3],0.18,0.25,0.),
+            ([0.4,0.45,0.5],0.08,-0.5,15.),
+            ([0.6;3],0.3,1.25,-35.),
+        ] {
+            let body = tool(half,r);
+            let path = tumble(rate,tilt);
+            let e = sweeps::RoundedEnvelope::new(&body,&path,[1.25,-1.25],1e-5).unwrap();
+            assert!(e.sections(1.3).is_none());
+            assert!(e.gap([f64::NAN;3]).is_none());
+            for i in -12..=12 {
+                let t = i as f64/10.;
+                let pose = path.at(t).unwrap();
+                let sections = e.sections(t).unwrap();
+                assert!(!sections.is_empty());
+                for s in sections {
+                    let surf = &body.faces()[s.face()].surface;
+                    kinds[match surf {
+                        geom::Surface::Plane(..) => 0,
+                        geom::Surface::Cylinder(..) => 1,
+                        geom::Surface::Sphere(..) => 2,
+                        _ => unreachable!(),
+                    }]+=1;
+                    for u in [0.,0.23,0.5,0.79,1.] {
+                        let q = s.at([u,0.4]).unwrap();
+                        let x = sub(q.source,CENTER);
+                        let d = [0,1,2].map(|j| x[j]-x[j].clamp(r-half[j],half[j]-r));
+                        assert!((norm(d)-r).abs()<1e-12);
+                        assert!(norm(sub(pose.vector(unit(d)),q.normal))<1e-12);
+                        assert!(norm(sub(pose.point(q.source),q.point))<1e-12);
+                        assert!(norm(sub(surf.point(surf.inverse(q.source)),q.source))<1e-12);
+                        assert!(dot(q.normal,pose.velocity(q.source)).abs()<1e-12);
+                        if u==0.5 && rate==0.25 {
+                            let gap = e.gap(q.point).unwrap();
+                            assert!(gap<=1e-5);
+                            if gap < -1e-5 { hidden+=1; } else { exposed+=1; }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(kinds.iter().all(|&n|n>0));
+        assert!(hidden>0 && exposed>0);
+    }
+
+    #[test]
+    fn a_contact_can_lie_across_a_change_of_nearest_feature() {
+        let body = tool([0.6;3],0.18);
+        let path = tumble(0.25,0.);
+        let a = 75_f64.to_radians();
+        // Five points from the previous STEP model. The closest cached
+        // pose has negative curvature or sends Newton across a seam.
+        for error in [1e-5,1e-8] {
+            let e = sweeps::RoundedEnvelope::new(&body,&path,[-a,a],error).unwrap();
+            for p in [
+                [3.5355385827001906,0.8360406048885156,1.4257906338318598],
+                [2.392368641797471,0.9849737158285482,2.44692115868966],
+                [3.3180898541766957,2.581846215692912,0.7885399762536123],
+                [3.575471592137249,-0.8852747235053245,2.162841272976074],
+                [3.5819860846295684,-1.2406780247333182,1.673653312767144],
+            ] {
+                let q = e.contact_near(p).unwrap();
+                assert!(q.time.abs()<a);
+                let v = path.at(q.time).unwrap().velocity(q.source);
+                assert!(cad_kernel::space::dot(q.normal,v).abs()<1e-11);
+                assert!((norm(sub(p,q.point))-e.gap(p).unwrap().abs()).abs()<=error);
+                assert!(e.gap(q.point).unwrap().abs()<=error);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stationary_edge_center_gives_a_whole_arc() {
+        let body = tool([0.6;3],0.18);
+        // At the midpoint of a z-parallel edge, the velocity is
+        // purely axial. Either side admits only a single normal.
+        let path = Trajectory::Twist(Screw {origin:CENTER,axis:[1.,0.,0.],ratio:1.,advance:0.});
+        let e = sweeps::RoundedEnvelope::new(&body,&path,[-1.,1.],1e-5).unwrap();
+        let sections = e.sections(0.).unwrap();
+        let arc = sections.iter().find(|s|{
+            let p = s.at([0.5,0.]).unwrap();
+            matches!(body.faces()[p.face].surface,geom::Surface::Cylinder(..)) &&
+                p.normal[0]>0.5 && p.normal[1]>0.5 && p.normal[2].abs()<1e-12
+        }).unwrap();
+        for u in [0.,0.25,0.75,1.] {
+            let p = arc.at([u,0.]).unwrap();
+            assert!((p.source[2]-CENTER[2]).abs()<1e-12);
+            assert!(p.normal[2].abs()<1e-12);
+        }
+    }
+
+    #[test]
+    fn stationary_faces_and_axis_parallel_slide() {
+        let body = tool([0.6;3],0.18);
+        for (advance,whole) in [(0.,26),(1.,8)] {
+            let path = Trajectory::Twist(Screw {origin:CENTER,axis:[0.,0.,1.],ratio:0.,advance});
+            let e = sweeps::RoundedEnvelope::new(&body,&path,[0.,1.],1e-5).unwrap();
+            let sections = e.sections(0.5).unwrap();
+            assert_eq!(sections.iter().filter(|s|s.whole_face()).count(),whole);
+            for s in sections {
+                assert!(s.at([1.1,0.]).is_none());
+                let p = s.at([0.5,0.5]).unwrap();
+                assert!((norm(p.normal)-1.).abs()<1e-12);
+                assert!((advance*p.normal[2]).abs()<1e-12);
+            }
+            assert!(e.gap(CENTER).is_none());
+        }
+    }
+
+    #[test]
     fn full_edge_blend_uses_the_graph_and_obeys_precision_and_budget() {
         use cad_kernel::{Unbuilt,swept::closed::closed_within,util::meter::{Budget,Stage}};
         let cube = tool([0.6;3],0.18);
@@ -285,10 +400,19 @@ mod rounded_boxes {
         // minimum gap. Between samples the inverse point moves by at
         // most |p-B| + |rate| (|p-B| + |B-A|) per radian.
         let poses = (0..=4096).map(|i| path.at(a*(i as f64/2048.-1.)).unwrap().inverse()).collect::<Vec<_>>();
+        let exact = sweeps::RoundedEnvelope::new(&cube,&path,[-a,a],1e-5).unwrap();
+        let mut interior = 0;
         for f in b.faces() {
             if !matches!(f.surface,Surface::BSpline(..)) { continue }
             for uv in [[0.06,0.53],[0.375,0.7],[0.68,0.31],[0.983,0.143]] {
                 let p = f.surface.point(uv);
+                let q = exact.contact_near(p).unwrap();
+                assert!(norm(sub(q.point,p))<0.006);
+                if q.time.abs()<a {
+                    interior+=1;
+                    let velocity = path.at(q.time).unwrap().velocity(q.source);
+                    assert!(cad_kernel::space::dot(velocity,q.normal).abs()<1e-11);
+                }
                 let min = poses.iter().map(|m| {
                     let q = sub(m.point(p),CENTER);
                     norm(q.map(|x| (x.abs()-0.42).max(0.)))-0.18
@@ -298,6 +422,7 @@ mod rounded_boxes {
                 assert!(min<=0.006 && min-speed*a/4096. >= -0.006,"{uv:?} gap {min}");
             }
         }
+        assert!(interior>0);
         // There is no exact B-rep route for this motion. Do not quietly
         // replace a working-precision request with this fit.
         assert!(sweeps::sweep(&cube,&path,[-a,a],geom::tolerance(cube.size())).unwrap().built().is_err());

@@ -144,6 +144,10 @@ pub mod region {
 /// in reverse for relative twists and split a sheet at a detected fold.
 /// The retries share the original work budget and validation checks.
 ///
+/// [RoundedEnvelope](sweeps::RoundedEnvelope) evaluates the analytic
+/// contact sections of a uniformly rounded box. The automatic B-rep
+/// builder can use these contacts to refine its fitted sides.
+///
 /// For relative rotations, an uncut thread can use [BandSweep](sweeps::BandSweep)
 /// to fit long spline faces from circular orbit intervals. If that fails,
 /// the kernel can try a grid of smaller patches, also available for a
@@ -153,6 +157,7 @@ pub mod region {
 /// can bypass the fit entirely. [fitted](sweeps::fitted) and
 /// [fitted_cut](sweeps::fitted_cut) set section spacing explicitly.
 pub mod sweeps {
+    #[doc(inline)] pub use crate::swept::{RoundedEnvelope,RoundedPoint,RoundedSection};
     #[doc(inline)] pub use crate::swept::member::band::orbit::{BandSweep,OrbitArc,OrbitEnd,Generator,OrbitWall};
     #[doc(inline)] pub use crate::swept::envelope::{sweep_surface,ContactSheet,EnvelopePoint,SurfaceSweep,GlobalTrim,TrimCell,Visibility};
     #[doc(inline)] pub use crate::graph::{cut_from,sweep};

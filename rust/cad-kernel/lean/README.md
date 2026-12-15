@@ -1044,3 +1044,58 @@ cargo test --test kernel swept_fitted::rounded_boxes
 cargo run --release --example rounded_box_tumble -- rounded.step 0.18 -75 75 0.25 0 0.006
 cargo run --release --example rounded_box_tumble -- ring.step 0.24 -180 180 0.25 0 0.006
 ```
+
+### Analytic contact sections
+
+`RoundedContact.lean` covers the algebra used by
+`sweeps::RoundedEnvelope`. Write a point on a uniformly rounded box as
+`c + r n`, where c is on the inset box and n is a unit vector in its
+outward normal cone. At a differentiable pose M let V be the velocity
+in body coordinates. The regular contact sheets have the parametrisation
+
+```text
+X(t,u) = M(t) (c(t,u) + r n(t,u))
+n · V(c + r n) = n · V(c) + r n · (ω × n) = n · V(c) = 0.
+```
+
+For a fixed inset the radius drops out of the contact condition.
+Changing the radius while holding the *outer dimensions* fixed changes
+the inset too. At each time `sections(t)` enumerates branches by input
+face. `section.at([u,0.])` evaluates one such branch for u in [0,1].
+
+* On a flat, n is fixed. Clip the zero line of the affine normal
+  velocity to the inset rectangle and interpolate its ends.
+* On a cylindrical round, c runs along an inset edge. Write a,b for
+  the components of V(c) along the two outward face normals. Both
+  are affine in edge station. Clip each of ±(−b,a) to the nonnegative
+  quadrant and normalise **after** interpolating. When a and b both
+  vanish, all normals in the quarter circle qualify at that station.
+* At a corner, c is fixed. Intersect the triangle spanned by the three
+  outward unit normals with the plane perpendicular to V(c). Normalising
+  the segment gives a great-circle arc, including a possible singleton.
+
+If the condition vanishes on the entire face, `whole_face()` is true
+and the second parameter spans the other dimension. A branch can appear
+or disappear with time. The vector index is not a persistent identity.
+
+These formulas need only a pose and its rate. They include hidden and
+folded sheets. The global distance query for two relative turns supplies
+a separate test for burial. At an interior stationary distance, let
+d = q − clamp(q). The first derivative of half the squared distance is
+d · q′. On a fixed feature the second derivative is the sum of squared
+rates of the clamped coordinates plus d · q″. Newton refinement starting
+at the winning distance witness recovers a candidate pose. Moving to
+clamp(q) + r d/‖d‖ preserves tangency. An endpoint minimum can instead
+give a cap with nonzero normal speed. Unresolved queries can return None.
+
+Lean checks the identities and the conversion of a squared lower bound
+to a distance error. It does not verify floating-point evaluation,
+Newton convergence, the topology of visible regions or the fit. The
+automatic builder refines nearby ray hits with these contacts and retains
+the existing fit checks. A fitted face can span distinct generators and
+parts of endpoint poses. Its STEP surface is still a B-spline.
+
+```sh
+lean -DwarningAsError=true lean/RoundedContact.lean
+cargo run --release --example rounded_box_contacts
+```
