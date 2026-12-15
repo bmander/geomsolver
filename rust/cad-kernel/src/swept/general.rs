@@ -964,6 +964,16 @@ struct Tool<'a> {
     away_edges: Vec<bool>,
 }
 
+/// Structural preflight for sweep dispatch. Use the same edge and
+/// face reader and slide checks as candidate construction. Isolated
+/// slides are supported, persistent face contact is not.
+pub(super) fn admits(brep: &Brep,path: &Trajectory,[a,b]: [f64;2]) -> Result<(),Unbuilt> {
+    if brep.faces().is_empty() || !(a.is_finite() && b.is_finite() && a < b) { return Err(Unbuilt::Motion) }
+    let tool = Tool::read(brep)?;
+    slides(&tool,path,[a,b])?;
+    Ok(())
+}
+
 impl<'a> Tool<'a> {
     fn read(brep: &'a Brep) -> Result<Tool<'a>,Unbuilt> {
         let sharp = super::contacts::sharp_edges(brep).map_err(|at| Unbuilt::Curved {at})?;

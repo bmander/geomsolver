@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Sweep dispatch can now admit a polyhedral tool under a general
+  rigid motion when the earlier methods decline. It checks the tool
+  and motion before building the ruled sheets. Both `sweeps::sweep`
+  and `sweeps::closed` use the improvements below by default.
+
 - Boolean arrangement can skip edge–face searches when the Bézier
   controls of a swept straight edge and a rim or rail prove a gap
   beyond tolerance. The sweep also reuses edge bounds, curve enclosures
@@ -61,6 +66,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   a fold before using its tangent to classify a point on a sheet.
   This restores the tumbling cube sweep at ±75° and ±22° with the
   usual solid and membership checks enabled.
+
 ## [0.39.0] - 2026-12-14
 
 - `sweeps::ring` automatically aligns spline rows near narrow contact

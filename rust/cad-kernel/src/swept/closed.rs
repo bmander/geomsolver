@@ -1337,13 +1337,17 @@ fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &
     out
 }
 
-/// **Whether the pipeline takes `tool` under `path` over `roll`, a motion no constant twist takes**
-/// (#780 L3): the tool a convex solid of revolution whose contact reads round the pencil at a few
-/// instants and whose centre's path comes back nowhere (`patches::admits`), read before anything is
-/// built, as `reads` reads a constant twist's.
+/// Admission for a motion other than a constant twist. As in `k2`,
+/// a tool outside the class of convex solids of revolution may have
+/// planar faces and straight edges. The build still has to close the
+/// trim and validate the result against membership.
 pub(crate) fn reads_general(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<(),Unbuilt> {
     if path.screw().is_some() { return Err(Unbuilt::Motion) }
-    super::patches::admits(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])])
+    let span = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    match super::patches::admits(tool,path,span) {
+        Err(Unbuilt::Curved {..}) => super::general::admits(tool,path,span),
+        result => result,
+    }
 }
 
 /// How finely K2's sheet is fitted, as a part of the arrangement's tolerance: its touches with the

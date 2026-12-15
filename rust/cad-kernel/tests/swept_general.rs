@@ -29,7 +29,7 @@ fn a_cube_tumbling_fifteen_degrees_is_built_by_the_general_road() {
     let roll = [-15f64.to_radians(),15f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(cube.size());
     let path = tumble();
-    let built = cad_kernel::swept::closed::closed(&cube,&path,roll,cube.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = cad_kernel::sweeps::sweep(&cube,&path,roll,tol).unwrap().built().unwrap();
     built.check(tol).unwrap();
     let v = cad_kernel::props::volume(&built);
     // (to a ten-millionth: where each foot settles beside the pinch moves it by that much)
@@ -125,7 +125,7 @@ fn trim_closure_keeps_the_original_asymmetric_interval() {
     let path = tumble();
     let roll = [-90_f64.to_radians(),60_f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(tool.size());
-    let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol).unwrap();
+    let body = cad_kernel::sweeps::sweep(&tool,&path,roll,tol).unwrap().built().unwrap();
     body.check(tol).unwrap();
     let v = cad_kernel::props::volume(&body);
     assert!((v-11.33276445).abs() < 1e-6*v,"{v}");
@@ -291,7 +291,6 @@ fn whole_edge_contact_at_a_cap_and_near_a_corner() {
 /// polygonal fallback used over 100,000 points for this one edge,
 /// making even the volume integral take minutes.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier: compact a shallow intersection")]
 fn whole_edge_contact_keeps_the_shallow_branch_compact() {
     use cad_kernel::{EdgeCurve,geom::Curve};
     let tool = crate::brep::block([2.6,-0.4,1.6],[3.4,0.4,2.4]);
@@ -301,7 +300,7 @@ fn whole_edge_contact_keeps_the_shallow_branch_compact() {
     };
     let roll = [-5_f64.to_radians(),5_f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(tool.size());
-    let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol).unwrap();
+    let body = cad_kernel::sweeps::sweep(&tool,&path,roll,tol).unwrap().built().unwrap();
     body.check(tol).unwrap();
     for edge in body.edges() {
         if let EdgeCurve::Curve(Curve::BSpline(c)) = &edge.curve {
@@ -503,7 +502,7 @@ fn the_bench_cube_tumbling_75_degrees_is_built_by_the_general_road() {
     let roll = [-75f64.to_radians(),75f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(cube.size());
     let path = tumble();
-    let built = cad_kernel::swept::closed::closed(&cube,&path,roll,cube.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = cad_kernel::sweeps::sweep(&cube,&path,roll,tol).unwrap().built().unwrap();
     built.check(tol).unwrap();
     let v = cad_kernel::props::volume(&built);
     // (to a ten-millionth: where each foot settles beside the pinches moves it by that much. The
