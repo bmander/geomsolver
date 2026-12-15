@@ -1163,7 +1163,9 @@ impl Surface {
             // patch), else the whole patch searched
             Surface::Defined(_,d) => {
                 let uv = d.newton(p,hint);
-                if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() { uv } else { d.inverse(p) }
+                if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() {
+                    if let Some(sheet) = d.of::<crate::family::Sheet>() { sheet.refine_line(p,uv) } else { uv }
+                } else { d.inverse(p) }
             }
             // a curve swept or turned likewise — a spline, a turned contact's meridian, a slid
             // torus's contour — its foot refined from the hint's (#780 C3: read afresh, a meridian's

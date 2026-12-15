@@ -1009,12 +1009,16 @@ fn build_trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],gi
     // witness nothing missing crosses is the refusal
     let mut given: Vec<Given> = given.to_vec();
     let mut round = 0;
+    let mut continued = [false; 2];
     let out = loop {
         witnesses.lock().unwrap().clear();
         readings.lock().unwrap().clear();
         let meet = |a: [usize;2],b: [usize;2]| { let (x,y) = if a <= b { (a,b) } else { (b,a) }; every || pairs.contains(&(x,y)) };
         let boolean = crate::util::clock::Instant::now();
-        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,Tol::new(tol));
+        let out = crate::boolean::trimmed(&refs,&given,&meet,&side,boxed,Tol::new(tol)).map(|(body,removed)| {
+            kept.fetch_sub(removed,std::sync::atomic::Ordering::Relaxed);
+            body
+        });
         if crate::timing() {
             eprintln!("trim: the Boolean in {:?}, its pieces read by membership in {:.2} s of the cores' time",boolean.elapsed(),
                 reading.load(std::sync::atomic::Ordering::Relaxed) as f64*1e-9)
@@ -1055,9 +1059,25 @@ fn build_trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],gi
             },
         };
         round += 1;
-        let gave = if round > ROUNDS { 0 } else {
+        let mut gave = if round > ROUNDS { 0 } else {
             completed(&seen,&candidates,&completing,&bounding,&boxes,&mut given,&mut pairs,&|x| matches!(swept.beyond(x,ON_CURVE*tol),Ok(Some(_))),hair,tol).map_err(Unbuilt::Failed)?
         };
+        // The witness can cross a curve already given, while that
+        // curve stops short of a junction elsewhere on the same face.
+        // First try a trace known to follow the rail or to stop short
+        // of a triple point. Then try independent anchors at a common
+        // vertex or an end plane. Each retry can change one meeting
+        // once, and runs the normal arrangement and judge again.
+        if gave == 0 && round <= ROUNDS && boxed.is_none() {
+            let (k,i) = seen.face;
+            for (phase,used) in continued.iter_mut().enumerate() {
+                if !*used && super::ruled_branch::complete(&candidates[k].faces()[i].surface,&candidates,&mut given,tol,phase == 1) {
+                    *used = true;
+                    gave = 1;
+                    break;
+                }
+            }
+        }
         if debug() || crate::timing() { eprintln!("trim: round {round}: {} curves completed from {:?}",gave,seen.at) }
         if gave == 0 { return Err(Unbuilt::Failed(KernelError::failed(seen.said).at(crate::Witness::Point(seen.at[0])))) }
         report.completed += gave;

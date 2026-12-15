@@ -1,6 +1,7 @@
 //! The questions a Boolean asks of geometry and of a boundary: where a curve meets a surface,
 //! whether a point of a face's surface is inside the face, and whether a point of space is inside
 //! a solid.
+pub mod ruled;
 use crate::util::part;
 use super::tolerant::Tol;
 use crate::{KernelError,Kind,Witness};
@@ -12,7 +13,7 @@ use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,EdgeId,Face,FaceId,ShellId,Ve
 use super::plane2::{chord,Chord,Touch};
 use crate::util::isolate::GaveUp;
 use crate::util::interval::{Iv,Num};
-use crate::enclose::{Enclosed,I3};
+use crate::enclose::{Enclosed,I3,LineWindow,Patch};
 use crate::util::space::{add,distance,dot,norm,scale,sub};
 
 /// A step at or past this is no step: the march has met a stationary point.
@@ -1449,7 +1450,8 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
     let Some([pu,pv]) = reach_of(surface,&whole) else { return Err(Uncertified::NoForm) };
     // the meeting over one box of the surface's parameters, isolated and certified
     let over = |pu: [f64;2],pv: [f64;2],[a,b]: [f64;2]| -> Result<Vec<(f64,bool)>,Uncertified> {
-        let sys = Meeting {curve,surface,range:[[a,b],pu,pv],tol};
+        let sys = Meeting {curve,surface,range:[[a,b],pu,pv],tol,
+            edge:LineEdge::new(curve),wall:surface.defined().and_then(LineWindow::new)};
         // the resolution a touch is read to: the tolerance over the farthest any unknown carries a
         // point across the box (read at its middle and corners)
         let reach = (0..9).map(|k| {
@@ -1736,7 +1738,35 @@ fn banded(f: Iv,g: [Iv;3],tol: Tol) -> bool {
 /// the stretches `range` (the curve's, then the surface's), each unknown read from nought to one
 /// across its own, the Jacobian `[C', −S_u, −S_v]` scaled by them, enclosed from the two kinds'
 /// enclosures (`enclose`).
-struct Meeting<'a> { curve: &'a Curve,surface: &'a Surface,range: [[f64;2];3],tol: Tol }
+struct Meeting<'a> {
+    curve: &'a Curve,surface: &'a Surface,range: [[f64;2];3],tol: Tol,
+    edge: Option<LineEdge<'a>>,wall: Option<LineWindow<'a>>,
+}
+
+/// Same restrictions as Rim::enclose and Rail::enclose, keeping
+/// station enclosures through a search on this one curve.
+enum LineEdge<'a> {
+    Rim(LineWindow<'a>,f64),
+    Rail(LineWindow<'a>,f64),
+}
+
+impl<'a> LineEdge<'a> {
+    fn new(curve: &'a Curve) -> Option<Self> {
+        if let Some(r) = curve.defined::<crate::family::Rim>() {
+            return Some(Self::Rim(LineWindow::new(&r.sheet)?,r.s))
+        }
+        let r = curve.defined::<crate::family::Rail>()?;
+        Some(Self::Rail(LineWindow::new(&r.sheet)?,r.u))
+    }
+
+    fn over(&self,t: [f64;2]) -> Patch<1> {
+        let (p,k) = match *self {
+            Self::Rim(ref w,s) => (w.over([t,[s,s]]),0),
+            Self::Rail(ref w,u) => (w.over([[u,u],t]),1),
+        };
+        Patch {at:p.at,d:[p.d[k]],proved:p.proved}
+    }
+}
 
 /// Unknown `k`'s own parameter at `x` across its stretch of `range` (a search reads each unknown
 /// from nought to one: `Meeting`'s, `Profiled`'s).
@@ -1755,6 +1785,12 @@ fn natural_box<const N: usize>(range: &[[f64;2];N],bx: &[[f64;2];N]) -> [[f64;2]
 fn widths<const N: usize>(range: &[[f64;2];N]) -> [Iv;N] { std::array::from_fn(|k| Iv::point(range[k][1])-Iv::point(range[k][0])) }
 
 impl Meeting<'_> {
+    fn enclosures(&self,[t,u,v]: [[f64;2];3]) -> (Patch<1>,Patch<2>) {
+        let c = self.edge.as_ref().map_or_else(||self.curve.enclose([t]),|e|e.over(t));
+        let s = self.wall.as_ref().map_or_else(||self.surface.enclose([u,v]),|w|w.over([u,v]));
+        (c,s)
+    }
+
     fn natural(&self,k: usize,x: f64) -> f64 { natural(&self.range,k,x) }
     /// The feet of `p` on the surface from `uv`, by Gauss–Newton held to the surface's stretches,
     /// and how far it stands off there.
@@ -1842,12 +1878,12 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
     }
     fn value(&self,x: [f64;3]) -> [Iv;3] {
         let n = natural_box(&self.range,&x.map(|y| [y,y]));
-        let (c,s) = (self.curve.enclose([n[0]]),self.surface.enclose([n[1],n[2]]));
+        let (c,s) = self.enclosures(n);
         crate::enclose::sub3(c.at,s.at)
     }
     fn over(&self,bx: &[[f64;2];3]) -> ([Iv;3],[[Iv;3];3]) {
         let n = natural_box(&self.range,bx);
-        let (c,s) = (self.curve.enclose([n[0]]),self.surface.enclose([n[1],n[2]]));
+        let (c,s) = self.enclosures(n);
         let w = widths(&self.range);
         (crate::enclose::sub3(c.at,s.at),std::array::from_fn(|i| [c.d[0][i]*w[0],-(s.d[0][i]*w[1]),-(s.d[1][i]*w[2])]))
     }
@@ -2464,11 +2500,12 @@ pub(crate) fn edge_box(b: &Brep,e: usize,size: f64) -> ([f64;3],[f64;3]) {
 /// leave the box between).  A stretch lying along the surface is asked of the whole again; a
 /// stretch refused refuses the whole.
 pub(crate) fn curve_surface_within(curve: &Curve,t: [f64;2],surface: &Surface,tol: Tol,bx: ([f64;3],[f64;3]),grow: f64) -> Meets {
-    within(curve,t,surface,tol,bx,grow)
+    within(curve,t,surface,tol,bx,grow,None)
 }
 
 /// `curve_surface_within`.
-fn within(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,bx: ([f64;3],[f64;3]),grow: f64) -> Meets {
+fn within(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,bx: ([f64;3],[f64;3]),grow: f64,
+    clips: Option<&std::sync::OnceLock<Vec<I3>>>) -> Meets {
     let (lo,hi) = (bx.0.map(|x| x-grow-tol.length()),bx.1.map(|x| x+grow+tol.length()));
     let mut stretches: Vec<[f64;2]> = Vec::new();
     match curve {
@@ -2477,10 +2514,19 @@ fn within(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,bx: ([f64;3]
         _ => {
             const N: usize = 64;
             let ts: Vec<f64> = (0..=N).map(|i| t0+(t1-t0)*i as f64/N as f64).collect();
-            let near: Vec<bool> = ts.windows(2).map(|w| {
-                let e = curve.enclose([[w[0],w[1]]]).at;
-                (0..3).all(|k| !(e[k].hi() < lo[k] || e[k].lo() > hi[k]))
-            }).collect();
+            // All faces see the same 64 enclosures of this edge. Cache
+            // only the geometry, never a box or tolerance decision.
+            let edge = LineEdge::new(curve);
+            let enclosure = |w: &[f64]| {
+                let t = [w[0],w[1]];
+                edge.as_ref().map_or_else(||curve.enclose([t]),|e|e.over(t)).at
+            };
+            let reaches = |e: I3| (0..3).all(|k| !(e[k].hi() < lo[k] || e[k].lo() > hi[k]));
+            let near: Vec<bool> = if let Some(cache) = clips.filter(|_| edge.is_some()) {
+                cache.get_or_init(|| ts.windows(2).map(enclosure).collect()).iter().copied().map(reaches).collect()
+            } else {
+                ts.windows(2).map(enclosure).map(reaches).collect()
+            };
             let mut i = 0;
             while i < N {
                 if !near[i] { i += 1; continue }
@@ -2753,17 +2799,21 @@ impl<'a> Located<'a> {
         Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut}
     }
 
+    fn outline(&self,fi: usize,bar: f64) -> Outline {
+        let (b,f) = (&*self.b,&self.b.faces()[fi]);
+        Outline::of(&f.surface,bar,f.loops.iter().map(|l| l.iter().map(|c| {
+            let e = &b.edges()[c.edge.index()];
+            move |s: f64,_: Uv| {
+                let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
+                (c.pcurve.at(t,e,&f.surface,b.vertices()),e.point(t,b.vertices()))
+            }
+        })))
+    }
+
     /// Face `fi`'s outline and its parameter box, drawn once.
     fn drawn(&self,fi: usize) -> &(Outline,[Uv;2]) {
         self.drawn[fi].get_or_init(|| {
-            let (b,f) = (&*self.b,&self.b.faces()[fi]);
-            let outline = Outline::of(&f.surface,self.coarse/8.,f.loops.iter().map(|l| l.iter().map(|c| {
-                let e = &b.edges()[c.edge.index()];
-                move |s: f64,_: Uv| {
-                    let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
-                    (c.pcurve.at(t,e,&f.surface,b.vertices()),e.point(t,b.vertices()))
-                }
-            })));
+            let outline = self.outline(fi,self.coarse/8.);
             let mut bx = [[f64::INFINITY;2],[f64::NEG_INFINITY;2]];
             for p in outline.loops().iter().flatten() { for k in 0..2 { bx[0][k] = bx[0][k].min(p[k]); bx[1][k] = bx[1][k].max(p[k]); } }
             (outline,bx)
@@ -3002,6 +3052,35 @@ impl<'a> Located<'a> {
             // on the branch beside each use of the edge (a seam is used twice, once each side of
             // the face), inside if beside any use it is on the face's side
             let hint = f.loops.iter().flatten().find(|u| u.edge == c.edge).map_or(uv,|u| u.pcurve.at(t,e,&f.surface,self.b.vertices()));
+            // The closest edge in space can be on the other leaf of a
+            // folded sheet. A side test there is local only if we can
+            // reach the query without crossing another trim. The open
+            // ball about p through the closest edge is free of trims.
+            // Reject the shortcut if the straight UV path starts away
+            // from that ball or has already left it at halfway
+            // (lean/TrimLocality.lean). Keep the query's own UV branch.
+            if f.surface.sheet() && !self.seams[fi].contains(&c.edge) {
+                let w = unwrap(uv,hint,periods);
+                let (x,su,sv) = f.surface.d1(hint);
+                let tangent = add(scale(su,w[0]-hint[0]),scale(sv,w[1]-hint[1]));
+                let mid = [(hint[0]+w[0])/2.,(hint[1]+w[1])/2.];
+                if dot(tangent,sub(p,x)) < 0. || distance(f.surface.point(mid),p) >= d {
+                    // Reserve half the clearance for inverse error and
+                    // half for the sampled sag (TrimLocality.clear).
+                    // Redraw only if the cached chords are too coarse.
+                    let coarse = &self.drawn(fi).0;
+                    let fine;
+                    let outline = if d > 2.*coarse.sag() { coarse } else {
+                        fine = self.outline(fi,d/8.);
+                        &fine
+                    };
+                    if d > 2.*outline.sag() && 2.*distance(f.surface.point(uv),p) <= d {
+                        let winding = outline.winding(uv);
+                        let inside = if f.reversed { winding < 0 } else { winding > 0 };
+                        return if inside { Place::In } else { Place::Out }
+                    }
+                }
+            }
             let raw = self.foot(fi,p,hint,Some(uv));
             let inside = f.loops.iter().flatten().filter(|u| u.edge == c.edge).any(|u| {
                 let (q,mut dq) = u.pcurve.at_and_derivative(t,e,&f.surface,self.b.vertices());
@@ -3182,7 +3261,7 @@ impl<'a> Located<'a> {
                 // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
                 let (lo,hi) = self.space[fi];
                 if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
-                match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.space[fi],self.tol.length()) {
+                match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.space[fi],self.tol.length(),None) {
                     // lying along a face, or a reading not proved (#814 P3): another direction
                     Meets::Along | Meets::Refused(_) => continue 'dirs,
                     Meets::At(roots) => for (t,touch) in roots {

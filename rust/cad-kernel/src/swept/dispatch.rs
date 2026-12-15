@@ -249,7 +249,17 @@ fn closed(s: &Sweep,b: &Brep,poses: usize,first: &Refused) -> Option<Admitted> {
             Err(super::closed::Unbuilt::Curved {..} | super::closed::Unbuilt::Folded {..}) if road_answers(first.row) => Ok(true),
             read => read.map(|_| false),
         },
-        None => super::closed::reads_general(b,&path,roll).map(|_| false),
+        None => match super::closed::reads_general(b,&path,roll) {
+            // The ruled builder reads planes and lines directly, uses
+            // the moving twist without a generating chart, and includes
+            // both end poses. It can therefore answer T1, an uncharted
+            // motion, or E1. Keep geometric refusals such as a concave
+            // crease (T2) or a rack undercut (E3) with their witnesses.
+            Err(super::closed::Unbuilt::Curved {..})
+                if matches!(first.row,Row::Tool | Row::Clearance) || matches!(first.seen,Seen::Uncharted(_)) =>
+                super::general::admits(b,&path,roll).map(|_| false),
+            read => read.map(|_| false),
+        },
     }.ok()?;
     let first = road.then(|| Box::new(first.clone()));
     Some(Admitted::whole(Class::Closed(Box::new(Closed {tool:b.clone(),path,roll,first})),poses))

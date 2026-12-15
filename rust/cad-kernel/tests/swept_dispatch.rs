@@ -103,3 +103,39 @@ fn a_prism_with_a_hole_is_one_prism() {
     assert!((extent[1]-extent[0]-2.).abs() < 1e-12,"{extent:?}");
     assert!(lone.sectioned_across());
 }
+
+/// A prism seen from a second turn has neither a constant twist
+/// nor a meridian. The closed builder still has its ruled sheets.
+/// Exercise the same admission used for drawings before construction.
+#[test]
+fn relative_turns_admit_a_polyhedron_to_the_closed_builder() {
+    let tool = crate::brep::block([2.4,-0.6,1.4],[3.6,0.6,2.6]);
+    let own = Trajectory::Twist(Screw {origin:[2.,0.,0.],axis:[0.,0.,1.],ratio:0.25,advance:0.});
+    let frame = Trajectory::Twist(Screw {origin:[0.,0.5,0.5],axis:[1.,0.,0.],ratio:1.,advance:0.});
+    let path = Trajectory::Relative {source:Box::new(own.clone()),observer:Box::new(frame)};
+    let blank = Boxed([-6.;3],[6.;3]);
+    let ask = Ask {poses:&[Motion::identity()],revolved:None,sampling:Sampling::default(),margin:1e-6};
+    let roll = [-5_f64.to_radians(),5_f64.to_radians()];
+    let read = |path: &Trajectory| {
+        let s = Sweep {tool:Ok(&tool),path,roll,mm:1.,names:&Names::default(),pocketed:false};
+        dispatch::sweep(&s,&blank,&ask)
+    };
+    let Class::Closed(c) = read(&path).unwrap().class else { panic!("expected closed sweep") };
+    let tol = cad_kernel::geom::tolerance(c.tool.size());
+    let built = cad_kernel::sweeps::sweep(&c.tool,&c.path,c.roll,tol).unwrap().built().unwrap();
+    built.check(tol).unwrap();
+    crate::swept_closed::agrees_over(&built,&tool,&path,roll);
+
+    // The blank contains the entire motion, including the end poses.
+    // Its volume loss must equal the independently built whole sweep.
+    let stock = cad_kernel::build::block(blank.0,blank.1).unwrap();
+    let cut = cad_kernel::sweeps::cut_from(&stock,&c.tool,&c.path,c.roll,c.tool.size(),tol).unwrap();
+    cut.check(tol).unwrap();
+    let removed = cad_kernel::props::volume(&stock)-cad_kernel::props::volume(&cut);
+    assert!((removed-cad_kernel::props::volume(&built)).abs() < 1e-6);
+
+    // Two identical turns leave each face in its plane for the
+    // entire interval. The new admission must not swallow this refusal.
+    let still = Trajectory::Relative {source:Box::new(own.clone()),observer:Box::new(own)};
+    assert!(read(&still).is_err());
+}

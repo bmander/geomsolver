@@ -138,6 +138,12 @@ pub mod region {
 /// **Solids swept by a tool under a motion**: the general sweep (a node of the solid graph), the
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 ///
+/// For a polyhedral tool under a general rigid motion, both
+/// [sweep](sweeps::sweep) and [closed](sweeps::closed) automatically
+/// build and trim ruled sheets. A failed trim can retry the same poses
+/// in reverse for relative twists and split a sheet at a detected fold.
+/// The retries share the original work budget and validation checks.
+///
 /// For relative rotations, an uncut thread can use [BandSweep](sweeps::BandSweep)
 /// to fit long spline faces from circular orbit intervals. If that fails,
 /// the kernel can try a grid of smaller patches, also available for a

@@ -29,7 +29,7 @@ fn a_cube_tumbling_fifteen_degrees_is_built_by_the_general_road() {
     let roll = [-15f64.to_radians(),15f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(cube.size());
     let path = tumble();
-    let built = cad_kernel::swept::closed::closed(&cube,&path,roll,cube.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = cad_kernel::sweeps::sweep(&cube,&path,roll,tol).unwrap().built().unwrap();
     built.check(tol).unwrap();
     let v = cad_kernel::props::volume(&built);
     // (to a ten-millionth: where each foot settles beside the pinch moves it by that much)
@@ -40,9 +40,7 @@ fn a_cube_tumbling_fifteen_degrees_is_built_by_the_general_road() {
 /// **A cube tumbling two degrees either way is built by the general road through `closed`** (#880
 /// T1d): no convex solid of revolution, so K2 refused it (`Curved` at its corner) before reading
 /// anything; `closed` now asks the general road, its candidates trimmed by membership and judged, and
-/// the solid is held to membership at points through its box. (Turned farther, the bench's 75°, its
-/// face x = 3.6 moving all but in its own plane, the trim's meetings near where three of its sheets
-/// meet do not yet join.)
+/// the solid is held to membership at points through its box.
 #[test]
 fn a_cube_tumbling_two_degrees_is_built_by_the_general_road() {
     let cube = cube();
@@ -69,6 +67,272 @@ fn a_cube_tumbling_five_degrees_is_built_by_the_general_road() {
     crate::swept_closed::agrees_over(&built,&cube,&path,roll);
 }
 
+/// Exercise the trim directly so a second traversal cannot mask a
+/// failure. At 30° two incoming halves chose the same tangent exit.
+/// At rate 0.2 a redundant sliver used a rim alone and a cut a third time.
+/// At rate -0.25 the retained uses of a rim had the same direction.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: three general sweep arrangements")]
+fn trim_closure_resolves_a_tangent_an_excess_sheet_and_an_orientation() {
+    let tool = cube();
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    for (angle,rate,expected) in [(30_f64,0.25,5.26545181),(75.,0.2,10.74533770),(75.,-0.25,9.18434445)] {
+        let roll = [-angle.to_radians(),angle.to_radians()];
+        let mut path = tumble();
+        let Trajectory::Relative {source,..} = &mut path else { unreachable!() };
+        let Trajectory::Twist(s) = source.as_mut() else { unreachable!() };
+        s.ratio = rate;
+        let (walls,given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
+        let trim = cad_kernel::swept::trim::Trim {
+            resolution:tool.size()/32.,hair:(4.*tol).max(1e-6*tool.size()),reach:None,plug:false,by_burial:false,
+        };
+        let (body,report) = cad_kernel::swept::trim::trimmed(&tool,&path,roll,&walls,&given,tool.size(),tol,trim).unwrap();
+        body.check(tol).unwrap();
+        assert!(report.pieces[0] <= report.pieces[1]);
+        let v = cad_kernel::props::volume(&body);
+        assert!((v-expected).abs() < 1e-6*expected,"angle {angle}, rate {rate}, volume {v}");
+        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+    }
+}
+
+/// A spur can masquerade as a second exit. Forcing the unpruned
+/// junction here left four uses of one rail. The ordinary walk on
+/// the pruned graph already closes, with no need to force a turn.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: tilted sweep with a spur")]
+fn trim_closure_prunes_spurs_before_forcing_a_tangent() {
+    let tool = cube();
+    let mut path = tumble();
+    let Trajectory::Relative {observer,..} = &mut path else { unreachable!() };
+    let Trajectory::Twist(t) = observer.as_mut() else { unreachable!() };
+    let (sn,cs) = (-5_f64).to_radians().sin_cos();
+    t.axis = [cs,0.,sn];
+    let roll = [-75_f64.to_radians(),75_f64.to_radians()];
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol).unwrap();
+    body.check(tol).unwrap();
+    let v = cad_kernel::props::volume(&body);
+    assert!((v-12.15999005).abs() < 1e-6*v,"{v}");
+    crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+}
+
+/// Reversing both twists swaps and negates the endpoints. A symmetric
+/// interval would not catch using the original endpoints by mistake.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: retry an asymmetric general sweep")]
+fn trim_closure_keeps_the_original_asymmetric_interval() {
+    let tool = cube();
+    let path = tumble();
+    let roll = [-90_f64.to_radians(),60_f64.to_radians()];
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let body = cad_kernel::sweeps::sweep(&tool,&path,roll,tol).unwrap().built().unwrap();
+    body.check(tol).unwrap();
+    let v = cad_kernel::props::volume(&body);
+    assert!((v-11.33276445).abs() < 1e-6*v,"{v}");
+    crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+}
+
+#[test]
+fn the_foot_of_a_nearly_tangential_ruling_uses_the_transverse_velocity() {
+    use cad_kernel::family::{Run,Sheet,Stations,NODES};
+    use cad_kernel::geom::{DefinedSurface,Frame,Surface};
+    use std::sync::Arc;
+    // X(u,t) = (u+t, 1e-7 t, 0). The two rates are nearly parallel,
+    // yet there is a unique preimage, even from the opposite end.
+    let at = NODES.map(|t| 0.5+0.5*t);
+    let stations = Arc::new(Stations::new(vec![[0.,1.]],vec![at]).unwrap());
+    let nodes = at.iter().map(|&t| vec![t,1e-7*t,0.,t+1.,1e-7*t,0.]).collect();
+    let sheet = Sheet::new(Run::Line,stations,nodes,false).unwrap();
+    let wall = Surface::Defined(Frame::WORLD,DefinedSurface::new(sheet));
+    for t in [0.1,0.4,0.9] {
+        let p = wall.point([1.-t,t]);
+        let uv = wall.inverse_near(p,[t,1.-t]);
+        assert!(cad_kernel::util::space::distance(wall.point(uv),p) < 1e-10,"{t} {uv:?}");
+    }
+}
+
+/// The hard cases from the side, tilt and combined-parameter search.
+/// Keep the profile's local origin and extrusion used by the search.
+fn check_tumbling_prism(side: f64, [y,z]: [f64;2], rate: f64, tilt: f64, degrees: [f64;2], expected: f64) {
+    use cad_kernel::build::{prism,Profile};
+    let center = [3.,0.,2.];
+    let (a,b) = (center.map(|x| x-side/2.),center.map(|x| x+side/2.));
+    let corners = [a,[b[0],a[1],a[2]],[b[0],b[1],a[2]],[a[0],b[1],a[2]]];
+    let profile = Profile {origin:a,normal:[0.,0.,1.],loops:vec![crate::brep::poly(&corners)],names:vec![]};
+    let tool = prism(&profile,0.,b[2]-a[2]).unwrap();
+    let (sn,cs) = tilt.to_radians().sin_cos();
+    let path = Trajectory::Relative {
+        source:Box::new(Trajectory::Twist(Screw {origin:[2.,0.,0.],axis:[0.,0.,1.],ratio:rate,advance:0.})),
+        observer:Box::new(Trajectory::Twist(Screw {origin:[0.,y,z],axis:[cs,0.,sn],ratio:1.,advance:0.})),
+    };
+    let roll = degrees.map(f64::to_radians);
+    let size = tool.size();
+    let tol = cad_kernel::geom::tolerance(size);
+    let body = cad_kernel::sweeps::closed(&tool,&path,roll,size,tol).unwrap();
+    body.check(tol).unwrap();
+    let volume = cad_kernel::props::volume(&body);
+    assert!((volume-expected).abs() < 1e-6*expected,"tilt {tilt}, volume {volume}");
+    let text = cad_kernel::step::write(&body,"tumbling prism",cad_kernel::geom::tolerance(body.size()),cad_kernel::step::Fit::Exact).unwrap();
+    cad_kernel::step_check::verify(&text,&cad_kernel::step_check::Solid::of(&body)).unwrap();
+    crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: contact branches and end planes")]
+fn tumbling_prism_reaches_the_rim_and_shared_vertex() {
+    check_tumbling_prism(0.6,[0.5,0.5],0.25,0.,[-75.,75.],2.54119799);
+    check_tumbling_prism(1.1,[0.58,0.44],0.2,2.,[-65.,85.],8.87809167);
+    check_tumbling_prism(1.4,[0.3,0.7],0.35,-8.,[-45.,100.],16.24491747);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: fixed endpoints and folds")]
+fn tumbling_prism_closes_at_fixed_endpoints_and_folds() {
+    check_tumbling_prism(1.55,[0.4,0.4],0.5,12.,[-30.,60.],11.41867189);
+    check_tumbling_prism(1.2,[0.5,0.5],0.25,15.,[-75.,75.],7.73009865);
+    check_tumbling_prism(1.2,[0.5,0.5],0.25,30.,[-75.,75.],5.081207);
+}
+
+/// Invoke the forward trim directly. One trace followed the common
+/// vertex path through a stationary contact. Another stopped inside
+/// both sheets, short of a junction with a third fan.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: continue two ruled intersections")]
+fn ruled_branch_reaches_the_contact_and_the_triple_point() {
+    for (half,end,expected) in [(0.6,0_f64,6.69246644),(0.4,75.,4.65109090)] {
+        let center = [3.,0.,2.];
+        let tool = crate::brep::block(center.map(|x| x-half),center.map(|x| x+half));
+        let path = tumble();
+        let roll = [-75_f64.to_radians(),end.to_radians()];
+        let size = tool.size();
+        let tol = cad_kernel::geom::tolerance(size);
+        let (walls,given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
+        let trim = cad_kernel::swept::trim::Trim {
+            resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false,by_burial:false,
+        };
+        let (body,report) = cad_kernel::swept::trim::trimmed(&tool,&path,roll,&walls,&given,size,tol,trim).unwrap();
+        assert!(report.completed > 0);
+        body.check(tol).unwrap();
+        let v = cad_kernel::props::volume(&body);
+        assert!((v-expected).abs() < 1e-6*expected,"half {half}, end {end}, volume {v}");
+        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+    }
+}
+
+/// A singularity of the supporting sheet need not survive trimming.
+/// Splitting every such fan up front left a rail with only one use
+/// in both directions for a rate change and a small axis tilt.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: preserve two existing trims")]
+fn ruled_branch_preserves_closed_trims_near_a_pinch() {
+    let tool = cube();
+    let roll = [-75_f64.to_radians(),75_f64.to_radians()];
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    for (rate,tilt,expected) in [(0.249,0_f64,11.09229641),(0.25,0.1,11.07758902)] {
+        let (s,c) = tilt.to_radians().sin_cos();
+        let path = Trajectory::Relative {
+            source:Box::new(Trajectory::Twist(Screw {origin:[2.,0.,0.],axis:[0.,0.,1.],ratio:rate,advance:0.})),
+            observer:Box::new(Trajectory::Twist(Screw {origin:[0.,0.5,0.5],axis:[c,0.,s],ratio:1.,advance:0.})),
+        };
+        let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol).unwrap();
+        body.check(tol).unwrap();
+        let v = cad_kernel::props::volume(&body);
+        assert!((v-expected).abs() < 1e-6*expected,"rate {rate}, tilt {tilt}, volume {v}");
+        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+    }
+}
+
+/// At zero roll the normal velocity vanishes along an entire
+/// horizontal edge. The moving chord and the fan share its rim.
+/// The very short strip on the positive side used to leave a rail
+/// open. The three volumes must also vary continuously across it.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: straddle a whole-edge contact")]
+fn whole_edge_contact_and_both_neighbours_close() {
+    let tool = crate::brep::block([2.5,-0.5,1.5],[3.5,0.5,2.5]);
+    let roll = [-5_f64.to_radians(),5_f64.to_radians()];
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    for (y,expected) in [(0.4999,1.403216267),(0.5,1.403233595),(0.5001,1.403250924)] {
+        let path = Trajectory::Relative {
+            source:Box::new(Trajectory::Twist(Screw {origin:[2.,0.,0.],axis:[0.,0.,1.],ratio:0.25,advance:0.})),
+            observer:Box::new(Trajectory::Twist(Screw {origin:[0.,y,0.5],axis:[1.,0.,0.],ratio:1.,advance:0.})),
+        };
+        let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol).unwrap();
+        body.check(tol).unwrap();
+        let v = cad_kernel::props::volume(&body);
+        assert!((v-expected).abs() < 1e-7*expected,"observer y {y}, volume {v}");
+        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+    }
+}
+
+/// At the start pose there is no sign change to bracket on the
+/// common rail. At the slower rate, the second intersection with
+/// the end cap passes near a corner with nonzero normal speed.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: end contacts of a tumbling cube")]
+fn whole_edge_contact_at_a_cap_and_near_a_corner() {
+    let tool = crate::brep::block([2.5,-0.5,1.5],[3.5,0.5,2.5]);
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    for (start,rate,expected) in [(0_f64,0.25,1.200902117),(-5.,0.125,1.376184778)] {
+        let roll = [start.to_radians(),5_f64.to_radians()];
+        let path = Trajectory::Relative {
+            source:Box::new(Trajectory::Twist(Screw {origin:[2.,0.,0.],axis:[0.,0.,1.],ratio:rate,advance:0.})),
+            observer:Box::new(Trajectory::Twist(Screw {origin:[0.,0.5,0.5],axis:[1.,0.,0.],ratio:1.,advance:0.})),
+        };
+        let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol).unwrap();
+        body.check(tol).unwrap();
+        let v = cad_kernel::props::volume(&body);
+        assert!((v-expected).abs() < 1e-7*expected,"start {start}, rate {rate}, volume {v}");
+        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+    }
+}
+
+/// A shallow crossing can oscillate beside the common rail. The
+/// polygonal fallback used over 100,000 points for this one edge,
+/// making even the volume integral take minutes.
+#[test]
+fn whole_edge_contact_keeps_the_shallow_branch_compact() {
+    use cad_kernel::{EdgeCurve,geom::Curve};
+    let tool = crate::brep::block([2.6,-0.4,1.6],[3.4,0.4,2.4]);
+    let path = Trajectory::Relative {
+        source:Box::new(Trajectory::Twist(Screw {origin:[2.,0.,0.],axis:[0.,0.,1.],ratio:0.125,advance:0.})),
+        observer:Box::new(Trajectory::Twist(Screw {origin:[0.,0.4,0.5],axis:[1.,0.,0.],ratio:1.,advance:0.})),
+    };
+    let roll = [-5_f64.to_radians(),5_f64.to_radians()];
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let body = cad_kernel::sweeps::sweep(&tool,&path,roll,tol).unwrap().built().unwrap();
+    body.check(tol).unwrap();
+    for edge in body.edges() {
+        if let EdgeCurve::Curve(Curve::BSpline(c)) = &edge.curve {
+            assert!(c.poles.len() < 1024,"{} poles on a trim edge",c.poles.len());
+        }
+    }
+    let v = cad_kernel::props::volume(&body);
+    assert!((v-0.740869203).abs() < 1e-7,"volume {v}");
+    crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+}
+
+/// A rim can leave less of the intersection traced than remains
+/// to reach its triple point. At the smaller side the crossing of
+/// the other fan with itself is also too short for the edge seeds.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: two narrow tumbling cube crossings")]
+fn ruled_branch_closes_past_a_short_trace_and_a_missed_pinch() {
+    let path = tumble();
+    let roll = [-75_f64.to_radians(),75_f64.to_radians()];
+    for (side,expected) in [(0.79,4.52892593),(0.77,4.28998253)] {
+        let center = [3.,0.,2.];
+        let tool = crate::brep::block(center.map(|x| x-side/2.),center.map(|x| x+side/2.));
+        let tol = cad_kernel::geom::tolerance(tool.size());
+        let body = cad_kernel::swept::closed::closed(&tool,&path,roll,tool.size(),tol)
+            .unwrap_or_else(|e| panic!("side {side}: {e:?}"));
+        body.check(tol).unwrap();
+        let v = cad_kernel::props::volume(&body);
+        assert!((v-expected).abs() < 1e-6*expected,"side {side}, volume {v}");
+        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+    }
+}
+
 /// What the general road gives the trim for the cube tumbling `deg` either way, as `closed` gives
 /// it: the tool, the motion, the roll, the candidates, their given meetings, and how the trim reads.
 fn cube_trimming(deg: f64) -> cad_kernel::swept::dump::Trimming {
@@ -85,7 +349,11 @@ fn cube_trimming(deg: f64) -> cad_kernel::swept::dump::Trimming {
 /// What a trim gives (#942 F5): its solid's faces, volume to the bit and report, or its refusal.
 fn outcome(trimming: &cad_kernel::swept::dump::Trimming) -> String {
     match trimming.replay() {
-        Ok((b,report)) => format!("built: {} faces, volume {:e}, {report:?}",b.faces().len(),cad_kernel::props::volume(&b)),
+        Ok((b,report)) => {
+            b.check(trimming.tol).unwrap();
+            crate::swept_closed::agrees_over(&b,&trimming.tool,&trimming.path,trimming.roll);
+            format!("built: {} faces, volume {:e}, {report:?}",b.faces().len(),cad_kernel::props::volume(&b))
+        }
         Err(why) => format!("{why:?}"),
     }
 }
@@ -159,24 +427,54 @@ fn a_walls_foot_held_at_its_bound_is_searched_again() {
     assert!((v-0.5*(3.0120+3.2434)).abs() < 1e-3,"{v}");
 }
 
-/// **A refused trim replays from its dump to the same refusal** (#942 F5's gate, fast): the cube
-/// tumbling 22° either way, refused by its judge (a point it reads wrong), gives the same refusal,
-/// its witness to the bit, run again from the files — every wall written with the number it is
-/// shared by, so the walls read back are shared as they were built (a wall's inverse starts from
-/// its last foot: read back apart, the refusal's points moved in their last digits). The 15° cube
-/// replayed its refusal here until #942 T1d-cube built it, the 10° cube until #1034 did (two
-/// meetings crossing at a shallow angle polished onto their crossing, `meeting::crossings`), the
-/// 12° cube a meeting the trim was not given until the general road's sweep was cut in a third of
-/// the time (#1037), and the 13° cube one until a wall's fold was read as the helical rack's is
-/// (a warm foot on a fold's rail believed only on its point, a face's normal read on its own
-/// stretch: built since, 3.2434, between the 11° and the 15° cube's as each degree adds 0.116), and
-/// the 12° cube its judge's until a wall's foot held at its domain's bound off its point was
-/// searched again (#880: built since, 3.1279, the 13° cube's less a degree's); the bench's 75°
-/// cube, below, replays one with a fan cut into runs.
+// The trimmed interval ends before a quadratic sheet doubles back.
+// Its far end is close in space to u=0. The side of that trim alone
+// would accept it. Both signs of the initial tangent and both face
+// orientations occur, with a second gap below the cached outline sag.
+#[test]
+fn a_fold_does_not_extend_a_trim_to_its_other_leaf() {
+    use cad_kernel::{build::sheet,geom::{Frame,Surface},nurbs::Net,query::{Located,Place}};
+    for gap in [4e-5,2e-6] {
+        for drift in [-gap,gap] {
+            // S(u,v) = (u(1-u) + drift*u, v, gap*u).
+            let poles = [[0.,0.],[0.5*(1.+drift),0.5*gap],[drift,gap]].map(|[x,z]| vec![[x,0.,z],[x,1.,z]]);
+            let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],poles.to_vec(),None);
+            let patch = sheet(net.segment([0.,0.4],[0.,1.])).unwrap();
+            let id = patch.face_ids().next().unwrap();
+            let mut edit = patch.edit();
+            edit.set_face_surface(id,Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net)));
+            for _ in 0..2 {
+                let b = edit.finish();
+                let located = Located::new(&b,1e-9);
+                let at = |u| located.face_place(0,b.faces()[0].surface.point([u,0.37]));
+                assert_eq!(at(1.),Place::Out,"gap {gap}, drift {drift}");
+                assert_eq!(at(gap),Place::In);
+                assert_eq!(at(0.),Place::On);
+                edit = b.edit();
+                edit.flip_face(id);
+            }
+        }
+    }
+}
+
+/// The 22° cube used to replay a membership refusal where a remote
+/// trim across a fold was mistaken for a local edge. Both builds must
+/// now agree on the solid and pass the independent membership probes.
+#[test]
+fn the_cube_tumbling_22_degrees_replays_from_its_dump_alike() {
+    let what = replayed_alike(&cube_trimming(22.),"cube-22-dump");
+    assert!(what.starts_with("built: "),"{what}");
+}
+
+/// Exercise refusal replay independently of which complete sweeps work.
+/// Omit a candidate so the boundary cannot close. Keep the exact witness
+/// and diagnostic comparison before and after serialization.
 #[test]
 fn a_refused_trim_replays_from_its_dump_to_the_same_refusal() {
-    let why = replayed_alike(&cube_trimming(22.),"cube-22-dump");
-    assert!(why.starts_with("Wrong"),"{why}");
+    let mut t = cube_trimming(2.);
+    t.candidates.pop().unwrap();
+    let why = replayed_alike(&t,"cube-incomplete-dump");
+    assert!(why.contains("the boundary is open"),"{why}");
 }
 
 /// **The bench's tumbling cube's trim replays from its dump alike** (#942 F5's gate): the cube
@@ -204,7 +502,7 @@ fn the_bench_cube_tumbling_75_degrees_is_built_by_the_general_road() {
     let roll = [-75f64.to_radians(),75f64.to_radians()];
     let tol = cad_kernel::geom::tolerance(cube.size());
     let path = tumble();
-    let built = cad_kernel::swept::closed::closed(&cube,&path,roll,cube.size(),tol).unwrap_or_else(|u| panic!("{u:?}"));
+    let built = cad_kernel::sweeps::sweep(&cube,&path,roll,tol).unwrap().built().unwrap();
     built.check(tol).unwrap();
     let v = cad_kernel::props::volume(&built);
     // (to a ten-millionth: where each foot settles beside the pinches moves it by that much. The
@@ -213,6 +511,14 @@ fn the_bench_cube_tumbling_75_degrees_is_built_by_the_general_road() {
     // sags of 1e-5, 3e-6 and 1e-6 reads 11.0993002, 11.0993144 and 11.0993176, its error falling
     // with the sag toward 11.099319, and cadrs reads 11.0993194: the earlier reading was off)
     assert!((v-11.099319755384721).abs() <= 1e-7*v,"{v}");
+    // The shortest ray from this interior point also hits an extension
+    // of a neighbouring face across the fold. Counting that hit gives
+    // even parity. Exhibit a pose that contains the point independently.
+    let p = [2.3716523180562175,0.9941927555356085,2.5411851784671557];
+    let local = path.pose(0.212913).unwrap().inverse().point(p);
+    for (x,c) in local.into_iter().zip([3.,0.,2.]) { assert!((x-c).abs() < 0.5996) }
+    let solid = cad_kernel::query::Located::new(&built,tol);
+    assert_eq!(solid.solid_place(p),cad_kernel::query::Place::In);
     crate::swept_closed::agrees_over(&built,&cube,&path,roll);
 }
 

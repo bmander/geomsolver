@@ -8,7 +8,7 @@ use crate::{About,KernelError,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::{around,Box3,Curve,Surface,Uv,V};
-use super::query::{crossings_within,curve_surface_within,Located,Meets,Outline,Place};
+use super::query::{crossings_within,ruled,Located,Meets,Outline,Place};
 use super::ssi::Ssi;
 use super::meeting::Met;
 use super::complex::{Complex,Origin};
@@ -1006,7 +1006,7 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: Tol) -> Result<
 /// of its edges is — another piece of the region, read — turned once for each piece of the other
 /// operands kept along that edge, where every piece along it is read; the rest left as `side` said.
 pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(dyn Fn(&Face,&mut dyn Iterator<Item=V>) -> Result<Option<bool>,KernelError>+Sync),
-    region: Option<usize>,tol: Tol) -> Result<Brep,KernelError> {
+    region: Option<usize>,tol: Tol) -> Result<(Brep,usize),KernelError> {
     let Arranged {solids,located,pool,out,met,pieces,surfaces,given,..} = crate::util::warm::fresh(|| arrange_phases(operands,None,given,Some(meet),tol))?;
     // each piece read on its own, across the cores: stood for by a lower operand's on its surface,
     // or read by `side` at its inner points
@@ -1060,16 +1060,130 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
             if !changed { break }
         }
     }
-    let mut kept: Vec<Face> = Vec::new();
-    let mut history: Vec<FaceSource> = Vec::new();
-    for ((s,fi,piece),r) in pieces.into_iter().zip(read) {
-        let Some(turn) = r? else { continue };
-        kept.push(piece_face(&solids[s].faces()[fi],&piece,turn));
-        history.push(FaceSource::From {operand:s.0,face:FaceId::new(fi)});
-    }
+    let read = read.into_iter().collect::<Result<Vec<_>,_>>()?;
     let laid: Vec<Option<u32>> = met.iter().enumerate().map(|(e,&m)| m.then_some(e as u32)).collect();
-    // (certified again: `rejoined` edits its loops, which drops what `healed` certified)
-    Ok(super::query::certify_shells(rejoined(healed(&out,&pool,kept,history,&laid,&mut Known::default(),given).compacted())))
+    let build = |selection: &[Option<bool>],given| {
+        let mut kept = Vec::new();
+        let mut history = Vec::new();
+        for (&(s,fi,ref piece),&r) in pieces.iter().zip(selection) {
+            let Some(turn) = r else { continue };
+            kept.push(piece_face(&solids[s].faces()[fi],piece,turn));
+            history.push(FaceSource::From {operand:s.0,face:FaceId::new(fi)});
+        }
+        // (certified again: rejoining edits loops and drops the original certification)
+        let built = healed(&out,&pool,kept,history,&laid,&mut Known::default(),given);
+        super::query::certify_shells(rejoined(built.compacted()))
+    };
+    if region.is_none() {
+        if let Some(closed) = close_trim(&solids,&pieces,&read,&out) {
+            // Healing can already close a selection. Conversely a pair
+            // in the arrangement may cease to be a pair after healing.
+            // Preserve the original open edges for witness completion
+            // unless the correction actually closes the checked body.
+            let original = build(&read,given.clone());
+            if original.check(tol.length()).is_err() {
+                let corrected = build(&closed,given);
+                if corrected.check(tol.length()).is_ok() {
+                    let removed = read.iter().flatten().count() - closed.iter().flatten().count();
+                    return Ok((corrected,removed))
+                }
+            }
+            return Ok((original,0))
+        }
+    }
+    Ok((build(&read,given),0))
+}
+
+/// Compute the maximal closed subset of a sweep selection where
+/// peeling leaves at most two uses per edge. This only rejects excess
+/// sheets. It cannot supply a missing meeting or resurrect a buried face.
+/// Failure leaves the original selection for witness completion.
+/// See lean/TrimClosure.lean (peel, across).
+fn close_trim(solids: &Sides<&Brep>,pieces: &[(Side,usize,Vec<Vec<Half>>)],
+    read: &[Option<bool>],edges: &[WEdge]) -> Option<Vec<Option<bool>>> {
+    let mut uses = vec![Vec::new();edges.len()];
+    let real = |h: &&Half| !h.pole && !matches!(edges[h.edge as usize].curve,EdgeCurve::Degenerate);
+    for (i,(_,_,piece)) in pieces.iter().enumerate() {
+        if let Some(turn) = read[i] {
+            for h in piece.iter().flatten().filter(real) {
+                uses[h.edge as usize].push((i,h.along != turn));
+            }
+        }
+    }
+    // No work for an already paired shell. Both uses of a seam count.
+    if uses.iter().all(|u| matches!(u.as_slice(),[] | [(_,true),(_,false)] | [(_,false),(_,true)])) { return None }
+    let sheet = |i: usize| {
+        let (s,fi,_) = &pieces[i];
+        solids[*s].faces()[*fi].surface.sheet()
+    };
+    let mut active = read.to_vec();
+    let mut degree: Vec<_> = uses.iter().map(Vec::len).collect();
+    let mut open: Vec<_> = (0..uses.len()).filter(|&e| degree[e] == 1).collect();
+    let mut removed = Vec::new();
+    while let Some(e) = open.pop() {
+        if degree[e] == 0 { continue }
+        // No subset of the current faces can retain this use and
+        // give it a partner. Never remove a cap or an analytic support.
+        let &(i,_) = uses[e].iter().find(|&&(i,_)| active[i].is_some())?;
+        if !sheet(i) { return None }
+        active[i] = None;
+        removed.push(i);
+        for h in pieces[i].2.iter().flatten().filter(real) {
+            let k = h.edge as usize;
+            degree[k] -= 1;
+            if degree[k] == 1 { open.push(k); }
+        }
+    }
+    if degree.iter().any(|&d| d > 2) { return None }
+    // A peeled patch must join a retained face along an original
+    // shared edge. Never discard a disconnected open component.
+    if !removed.is_empty() {
+        let mut attached: Vec<_> = active.iter().map(Option::is_some).collect();
+        let mut queue: Vec<_> = (0..pieces.len()).filter(|&i| attached[i]).collect();
+        let mut seen = vec![false;uses.len()];
+        while let Some(i) = queue.pop() {
+            for h in pieces[i].2.iter().flatten().filter(real) {
+                let e = h.edge as usize;
+                if std::mem::replace(&mut seen[e],true) { continue }
+                for &(j,_) in &uses[e] {
+                    if !attached[j] { attached[j] = true; queue.push(j); }
+                }
+            }
+        }
+        if removed.iter().any(|&i| !attached[i]) { return None }
+    }
+    // Orient from fixed supports across the surviving dual graph.
+    // Equal initial directions require opposite flips. Contradictions
+    // or an inconsistent component without an anchor remain refusals.
+    let mut neighbours = vec![Vec::new();pieces.len()];
+    for u in &uses {
+        let mut live = u.iter().copied().filter(|&(i,_)| active[i].is_some());
+        let Some((i,a)) = live.next() else { continue };
+        let (j,b) = live.next()?;
+        neighbours[i].push((j,a == b));
+        neighbours[j].push((i,a == b));
+    }
+    let mut flip = vec![None;pieces.len()];
+    let mut queue = Vec::new();
+    for i in 0..pieces.len() {
+        if active[i].is_some() && !sheet(i) { flip[i] = Some(false); queue.push(i); }
+    }
+    while let Some(i) = queue.pop() {
+        for &(j,opposite) in &neighbours[i] {
+            let want = flip[i]? ^ opposite;
+            match flip[j] {
+                Some(old) if old != want => return None,
+                Some(_) => {}
+                None => { flip[j] = Some(want); queue.push(j); }
+            }
+        }
+    }
+    for (i,adj) in neighbours.iter().enumerate() {
+        if flip[i].is_none() && adj.iter().any(|&(_,opposite)| opposite) { return None }
+        if flip[i] == Some(true) { active[i] = Some(!active[i]?); }
+    }
+    if crate::debug() { eprintln!("trim: shared edges excluded pieces {removed:?}"); }
+    Some(active)
 }
 
 /// **A selection's boundary, whole** (#735): the faces between the cells `keep` keeps and the rest
@@ -1650,28 +1764,36 @@ impl<'a> Arrangement<'a> {
         // order: read on every core — each reading the edge's curve and the face's surface alone —
         // then each taken in that order, as one after another would be (a build passing its budget
         // among them reads them again one after another: `par::map_in_order`)
-        let mut asked: Vec<(Side,Side,usize,usize,&super::topo::Edge,&Curve)> = Vec::new();
+        let mut asked: Vec<(Side,Side,usize,usize,&super::topo::Edge,&Curve,f64)> = Vec::new();
         for s in self.solids.all() {
+          // The speed, bounds and sample box depend on the source edge
+          // alone. Preserve the original operand and edge visitation order.
+          let broad: Vec<_> = self.solids[s].edges().iter().map(|_| std::cell::OnceCell::new()).collect();
           for other in self.solids.all().filter(|&o| o != s) {
             let theirs = self.solids[other];
             for (i,e) in self.solids[s].edges().iter().enumerate() {
                 let EdgeCurve::Curve(c) = &e.curve else { continue };
                 // a sampled chord may cut inside its curve's bulge: pad by the sagitta's bound
-                let sag = c.speed()*(e.t[1]-e.t[0])/32.;
-                // an edge whose enclosure misses the box the other's faces fill meets none of them
-                // (its samples lie within it), and is not sampled (#589); a trace's enclosure is
-                // measured, not proved, so a trace is sampled whatever it says
-                if !matches!(c,Curve::Traced(_)) && !overlap(&c.bounds(e.t),&self.reach[other],pad+sag) { continue }
-                let mut ebox = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
-                for j in 0..=32 {
-                    let p = c.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/32.);
-                    for k in 0..3 { ebox.0[k] = ebox.0[k].min(p[k]); ebox.1[k] = ebox.1[k].max(p[k]); }
-                }
+                let (speed,bounds,samples) = broad[i].get_or_init(|| (
+                    c.speed(),
+                    (!matches!(c,Curve::Traced(_))).then(|| c.bounds(e.t)),
+                    std::cell::OnceCell::new(),
+                ));
+                let sag = speed*(e.t[1]-e.t[0])/32.;
+                if bounds.as_ref().is_some_and(|b| !overlap(b,&self.reach[other],pad+sag)) { continue }
+                let ebox = samples.get_or_init(|| {
+                    let mut bx = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
+                    for j in 0..=32 {
+                        let p = c.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/32.);
+                        for k in 0..3 { bx.0[k] = bx.0[k].min(p[k]); bx.1[k] = bx.1[k].max(p[k]); }
+                    }
+                    bx
+                });
                 for fi in 0..theirs.faces().len() {
-                    if !overlap(&ebox,&self.boxes[other][fi],pad+sag) { continue }
+                    if !overlap(ebox,&self.boxes[other][fi],pad+sag) { continue }
                     // (in a trim, an edge is met with a face only where a face it bounds is)
                     if !bounded[s][i].iter().any(|&h| self.met(s,h,other,fi)) { continue }
-                    asked.push((s,other,i,fi,e,c));
+                    asked.push((s,other,i,fi,e,c,*speed));
                 }
             }
           }
@@ -1680,10 +1802,14 @@ impl<'a> Arrangement<'a> {
         // own faces' surfaces, so it meets another operand's surface only where one of those meets
         // it. Where those meetings are known — given (#880 Q1b), or found in closed form (#962's 7)
         // — the edge is read against them by one rule (`known`, `on_known`).
-        let known: Vec<Option<Met>> = asked.iter().map(|&(s,other,i,fi,_,c)| self.known(s,&bounded[s][i],other,fi,c)).collect();
+        let known: Vec<Option<Met>> = asked.iter().map(|&(s,other,i,fi,_,c,_)| self.known(s,&bounded[s][i],other,fi,c)).collect();
         let (solids,boxes,located) = (&self.solids,&self.boxes,&self.located);
         let bounded = &bounded;
-        let read = crate::util::par::map_in_order(&asked.iter().zip(&known).collect::<Vec<_>>(),|&(&(s,other,i,fi,e,c),known)| {
+        // Lazily build the support hulls only where the known meetings
+        // still require a search. Each cache expires with this arrangement.
+        let edges: Sides<Vec<_>> = Sides::new(n,|s| solids[s].edges().iter().map(|_| std::sync::OnceLock::new()).collect());
+        let faces: Sides<Vec<_>> = Sides::new(n,|s| solids[s].faces().iter().map(|_| std::sync::OnceLock::new()).collect());
+        let read = crate::util::par::map_in_order(&asked.iter().zip(&known).collect::<Vec<_>>(),|&(&(s,other,i,fi,e,c,speed),known)| {
             let started = crate::util::clock::Instant::now();
             // an edge measured off its surfaces by more than the tolerance (a fitted contact's
             // `tol`, `Brep::measure_tolerances`) is read at its own: it lies in a face it is
@@ -1693,11 +1819,17 @@ impl<'a> Arrangement<'a> {
             // (searched on the face's own stretch of a sheet, `Located::read_surface`: none past
             // its parameters is a crossing of the face, and a net running on past it, folded, can
             // leave the search nothing to contract, #1013)
-            let search = |t: [f64;2]| curve_surface_within(c,t,located[other].read_surface(fi),tol,boxes[other][fi],pad);
+            let edge = edges[s][i].get_or_init(|| ruled::Edge::new(c,e.t));
+            let search = |t| edge.within(t,located[other].read_surface(fi),tol,boxes[other][fi],pad);
+            // Known curves can also be expensive to cross. Only skip
+            // them for a gap from the entire original wall, before
+            // restricting it to the face for the numerical search.
+            let face = faces[other][fi].get_or_init(|| ruled::Face::new(surface));
             let meets = match known {
-                None => search(e.t),
                 Some(Met::Same) => Meets::Along,
-                Some(Met::On(curves,touches,given)) => on_known(c,e.t,curves,touches,*given,surface,tol,search),
+                _ if edge.misses(face,tol,pad) => Meets::At(Vec::new()),
+                None => search(e.t),
+                Some(Met::On(curves,touches,given)) => on_known(c,e.t,speed,curves,touches,*given,surface,tol,search),
             };
             // a reading refused where a surface of the edge's own rests on the other's
             let meets = match meets {
@@ -1718,14 +1850,14 @@ impl<'a> Arrangement<'a> {
             eprintln!("time: arrange: {} edges read against faces in {:.2} s of the cores' time, the slowest {:.2} s",read.len(),all,
                 read.iter().map(|r| r.1).fold(0.,f64::max));
             let mut by: BTreeMap<(&str,&str),(usize,f64)> = BTreeMap::new();
-            for (&(_,other,_,fi,_,c),r) in asked.iter().zip(&read) {
+            for (&(_,other,_,fi,_,c,_),r) in asked.iter().zip(&read) {
                 let k = by.entry((c.kind(),self.solids[other].faces()[fi].surface.kind())).or_default();
                 k.0 += 1;
                 k.1 += r.1;
             }
             for ((ck,sk),(n,t)) in by { eprintln!("time: arrange:   {ck} against {sk}: {n} in {t:.2} s") }
         }
-        for (&(s,other,i,fi,e,c),(meets,took)) in asked.iter().zip(read) {
+        for (&(s,other,i,fi,e,c,_),(meets,took)) in asked.iter().zip(read) {
             let theirs = self.solids[other];
             let f = &theirs.faces()[fi];
             let we = self.working(s,i);
@@ -2456,7 +2588,16 @@ impl<'a> Arrangement<'a> {
         // the inverse of a point of the face found a layer folded back a few ten-thousandths beneath
         // it, and the span was read off the patch, #1013 T2)
         let on = [0,1].map(|k| self.located[faces.s[k]].read_surface(faces.f[k]));
-        if on.iter().any(|s| s.bounded() && distance(s.point(s.inverse(m)),m) > self.tol.near()) { return false }
+        for (k,s) in on.iter().enumerate() {
+            if !s.bounded() || distance(s.point(s.inverse(m)),m) <= self.tol.near() { continue }
+            // A warm inverse can settle on the other side of a fold.
+            // Check the face-local foot before discarding this cut,
+            // still measuring it on the restricted patch.
+            let Some(sheet) = s.defined::<crate::family::Sheet>() else { return false };
+            let uv = self.located[faces.s[k]].uv(faces.f[k],m);
+            let [a,b] = sheet.span();
+            if !(a..=b).contains(&uv[1]) || !(distance(s.point(uv),m) <= self.tol.near()) { return false }
+        }
         // where the two only touch (their normals parallel) nothing crosses from one side to the
         // other, and the span is laid all the same: a touch represented (#735)
         true
@@ -3235,7 +3376,7 @@ const STEEP: f64 = 0.1;
 /// stands off the surface by more. (A ring's kept leaf's rim, an edge of the end pose's wedge,
 /// stood within 1e-7 of the end piece it leaves at its corner over a run the search read boxes
 /// along for five seconds before refusing: the meeting given passes through that corner.)
-fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surface: &Surface,tol: Tol,
+fn on_known(c: &Curve,t: [f64;2],speed: f64,curves: &[Curve],touches: &[V],given: bool,surface: &Surface,tol: Tol,
     search: impl Fn([f64;2]) -> Meets) -> Meets {
     let reach = tol.on_curve();
     let domain = |g: &Curve| super::geom::curve_domain(g)
@@ -3249,7 +3390,7 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surf
     };
     if curves.iter().any(lies_along) { return Meets::Along }
     // (a touch where the run is longer than the step a crossing's touch is read across, below)
-    let step = 64.*reach/c.speed().max(part::NOUGHT);
+    let step = 64.*reach/speed.max(part::NOUGHT);
     // the stretches of the edge a meeting runs along, read by construction: each of `curves` lying
     // along the edge all its length gives the stretch between its ends' feet, those ends its roots
     let mut runs: Vec<[f64;2]> = Vec::new();
@@ -3257,9 +3398,9 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surf
     // (a run no longer than a touch could stand within `reach` of the surface over is no run: a
     // curve bent as the edge is, touching a surface, stands within `reach` of it over about
     // `√(L reach)`, the edge `L` long — a meeting fitted round a touch lies along the edge there)
-    let touch = 64.*(c.speed()*(t[1]-t[0]).abs()*reach).sqrt();
+    let touch = 64.*(speed*(t[1]-t[0]).abs()*reach).sqrt();
     for g in curves {
-        match run_along(c,t,g,domain(g),reach,touch) {
+        match run_along(c,t,speed,g,domain(g),reach,touch) {
             Some(r) => runs.extend(r),
             None => crossed.push(g),
         }
@@ -3403,7 +3544,7 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surf
     for &p in touches {
         let s = c.inverse(p);
         let s = match c.period() { Some(period) => super::geom::around(s,t[0],period),None => s };
-        let slack = reach/c.speed().max(part::NOUGHT);
+        let slack = reach/speed.max(part::NOUGHT);
         if s < t[0]-slack || s > t[1]+slack || distance(c.point(s),p) > reach { continue }
         if read(&at,c.point(s)) { continue }
         let s = s.clamp(t[0],t[1]);
@@ -3412,7 +3553,7 @@ fn on_known(c: &Curve,t: [f64;2],curves: &[Curve],touches: &[V],given: bool,surf
     }
     roots.sort_by(|x,y| x.0.total_cmp(&y.0));
     Meets::At(match searched {
-        Some(found) => { let speed = c.speed().max(part::NOUGHT); with_crossings(onto(found,&roots,speed,tol),&roots,speed,tol) }
+        Some(found) => { let speed = speed.max(part::NOUGHT); with_crossings(onto(found,&roots,speed,tol),&roots,speed,tol) }
         None => roots,
     })
 }
@@ -3495,7 +3636,7 @@ fn with_crossings(mut roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol
 /// within `t` (a closed edge's, about its period: one stretch past its seam is two). `None` where it
 /// does not, or its stretch is no longer than `least` (a touch's span, `on_known`: a meeting there
 /// is a crossing).
-fn run_along(c: &Curve,t: [f64;2],g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f64) -> Option<Vec<[f64;2]>> {
+fn run_along(c: &Curve,t: [f64;2],speed: f64,g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f64) -> Option<Vec<[f64;2]>> {
     if !(g0.is_finite() && g1.is_finite() && t[0].is_finite() && t[1].is_finite()) { return None }
     let period = c.period();
     // (its ends first: a meeting crossing the edge leaves it at one of them)
@@ -3513,7 +3654,7 @@ fn run_along(c: &Curve,t: [f64;2],g: &Curve,[g0,g1]: [f64;2],reach: f64,least: f
     let rising = feet[16] > feet[0];
     if !feet.windows(2).all(|w| if rising { w[1] >= w[0] } else { w[1] <= w[0] }) { return None }
     let (lo,width) = (feet[0].min(feet[16]),(feet[16]-feet[0]).abs());
-    if !(width*c.speed() > least) { return None }
+    if !(width*speed > least) { return None }
     // (about a period, the stretch laid from the edge's start, and a turn back where it runs past
     // the edge's end round onto its start)
     let (lo,shifts): (f64,&[f64]) = match period { Some(p) => (around(lo,t[0],p),&[-p,0.]),None => (lo,&[0.]) };
@@ -4446,9 +4587,15 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
         if !pruned { break }
     }
     let spurs = dead;
-    let walk = |dead: &[bool]| -> Result<Vec<Vec<usize>>,KernelError> {
+    let walk = |dead: &[bool],forced: bool| -> Result<Vec<Vec<usize>>,KernelError> {
         let mut outgoing: Vec<Vec<usize>> = vec![Vec::new();nodes.len()];
         for (i,&(s,_)) in ends.iter().enumerate() { if !dead[i] { outgoing[s].push(i); } }
+        // At a two-in/two-out junction one interior cut has a
+        // reverse use. It cannot return along itself, so its other
+        // exit is reserved. The boundary must continue onto the cut,
+        // even when their tangent directions are indistinguishable.
+        let mut incoming = vec![0usize;nodes.len()];
+        for (i,&(_,t)) in ends.iter().enumerate() { if !dead[i] { incoming[t] += 1; } }
         let mut seen = dead.to_vec();
         let mut cycles: Vec<Vec<usize>> = Vec::new();
         for start in 0..halves.len() {
@@ -4475,6 +4622,14 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
                 let node = ends[h].1;
                 let twin = |g: usize| halves[g].edge == halves[h].edge && halves[g].along != halves[h].along;
                 let candidates: Vec<usize> = outgoing[node].iter().copied().filter(|&g| !(twin(g) && outgoing[node].len() > 1)).collect();
+                if forced && incoming[node] == 2 && outgoing[node].len() == 2 && candidates.len() == 2 {
+                    let cut = |g: usize| halves.iter().enumerate().any(|(i,b)| !dead[i]
+                        && ends[i] == (ends[g].1,node) && b.edge == halves[g].edge && b.along != halves[g].along);
+                    if let Some(g) = candidates.iter().copied().find(|&g| cut(g)) {
+                        h = g;
+                        continue
+                    }
+                }
                 // where two of the ways here (the way back and those leaving) agree within rounding — two
                 // curves tangent at the node — all are read at one length along each, by their curvature
                 // (within the tie, or within what the two readings' leans may turn them by)
@@ -4532,13 +4687,18 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
         }
         Ok(cycles)
     };
-    let cycles = match walk(&vec![false;halves.len()]) {
-        Ok(c) => c,
+    // Only revisit a failed walk on a sheet. Keep ordinary angular
+    // ordering (including seam handling) whenever it closes.
+    let trace = |forced| match walk(&vec![false;halves.len()],forced) {
         Err(_) if spurs.contains(&true) => {
             if super::debug() { eprintln!("pieces: the walk read again without its spurs") }
-            walk(&spurs)?
+            walk(&spurs,forced)
         }
-        Err(why) => return Err(why),
+        r => r,
+    };
+    let cycles = match trace(false) {
+        Err(_) if f.surface.sheet() => trace(true)?,
+        r => r?,
     };
     // outer cycles turn counter-clockwise (the material on their left), holes clockwise
     let mut cycles: Vec<Vec<Half>> = cycles.iter().map(|c| c.iter().map(|&h| halves[h].clone()).collect()).collect();

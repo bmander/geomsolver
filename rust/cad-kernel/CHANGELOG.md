@@ -8,6 +8,66 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Sweep dispatch can now admit a polyhedral tool under a general
+  rigid motion when the generating method cannot read the tool or
+  chart the motion, or an end pose enters the blank. It preserves
+  undercut and concave crease diagnostics. Both `sweeps::sweep` and
+  `sweeps::closed` use the improvements below by default.
+
+- Boolean arrangement can skip edge–face searches when the Bézier
+  controls of a swept straight edge and a rim or rail prove a gap
+  beyond tolerance. The sweep also reuses edge bounds, curve enclosures
+  and the straight rulings used to start nearest-point searches.
+
+- Swept straight edges can use compact cubic curves for regular
+  self-crossings across multiple quintic pieces. Interval bounds check
+  the fit on both sides of each station boundary and include the
+  displacement of the shared corner. Ambiguous crossings keep the
+  existing interpolation path.
+
+- A swept straight edge can prove a self-crossing on one quintic
+  piece using a scalar polynomial of degree at most 13. This saves
+  tracing a curve just to decide where to split the sheet. The
+  solver also reuses crossings traced outward from a fold.
+
+- Sweeps skip self-intersection searches on ruled sheets when the
+  motion of both endpoints rules out a crossing away from a fixed
+  vertex. Curve intersections reuse interval bounds across the
+  same time span. Intersection tracing skips midpoint solves once a
+  chord has reached the subdivision limit.
+
+- Polyhedral sweeps can close trims at fixed contact points and
+  recover intersections that stop short of an end plane or a shared
+  vertex. Moving edges that cross themselves can split at a shared
+  fold while preserving the separation of detected crossings. Near
+  folds, the solver can refine a point on a moving line by solving
+  for time after projecting onto the line.
+
+- Polyhedral sweeps handle isolated instants of contact along an
+  entire straight edge. If a shallow intersection fails to close,
+  the solver can retry on contiguous strips of the same regular
+  sheet using the existing intersection curves. Near a shared
+  vertex, the solver can also replace a dense polyline with a
+  checked cubic spline using the two moving lines directly.
+
+- Sweeps of straight edges sharing a vertex can now recover a trim
+  curve that runs onto the vertex path or stops short of a junction
+  with a third sheet, even when the gap exceeds the traced length.
+  They also check for short self-intersections at shared corners
+  of consecutive strips. Small models also use a tighter fit for sheets
+  and rails when needed to stay within the model tolerance.
+
+- Sweep trimming now uses shared edges to resolve tangent junctions,
+  remove excess sheets and orient the surviving faces from fixed
+  supports. On failure, an unclipped polyhedral sweep driven by relative
+  constant twists can retry the same motion in reverse. The existing
+  topology, membership and budget checks still apply.
+
+- `Located::face_place` now checks whether a nearby edge lies across
+  a fold before using its tangent to classify a point on a sheet.
+  This restores the tumbling cube sweep at ±75° and ±22° with the
+  usual solid and membership checks enabled.
+
 ## [0.39.0] - 2026-12-14
 
 - `sweeps::ring` automatically aligns spline rows near narrow contact

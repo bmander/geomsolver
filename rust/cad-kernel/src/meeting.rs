@@ -967,17 +967,24 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     for w in chain.windows(2) {
         let mut todo = vec![(w[0],w[1],0)];
         while let Some((p,q,depth)) = todo.pop() {
-            let mid: X = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
-            match settle(mid).map(|(y,q,_)| (y,q)) {
-                Some(m) if depth < 24 && {
-                    let c = scale(add(p.1,q.1),0.5);
-                    distance(c,m.1) > tol.fit()
-                } => { todo.push((m,q,depth+1)); todo.push((p,m,depth+1)) }
-                _ => fine.push(q),
+            // Every outstanding interval must emit at least its
+            // right endpoint. Splitting one adds another mandatory
+            // endpoint. Check the point budget before a Newton solve.
+            if fine.len()+todo.len()+1 > 200_000 { return None }
+            // At the depth limit the original chord is kept either
+            // way. Its midpoint can cost 60 Newton steps at a pinch.
+            if depth < 24 {
+                let mid: X = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
+                if let Some((y,x,_)) = settle(mid) {
+                    if distance(scale(add(p.1,q.1),0.5),x) > tol.fit() {
+                        let m = (y,x);
+                        todo.push((m,q,depth+1));
+                        todo.push((p,m,depth+1));
+                        continue
+                    }
+                }
             }
-            // A single interval can produce 2^24 leaves near a pinch.
-            // Once over budget no later interval can shrink the polyline.
-            if fine.len() > 200_000 { return None }
+            fine.push(q);
         }
     }
     let xs: Vec<V> = fine.iter().map(|c| c.1).collect();

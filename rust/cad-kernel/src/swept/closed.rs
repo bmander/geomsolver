@@ -1337,10 +1337,9 @@ fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &
     out
 }
 
-/// **Whether the pipeline takes `tool` under `path` over `roll`, a motion no constant twist takes**
-/// (#780 L3): the tool a convex solid of revolution whose contact reads round the pencil at a few
-/// instants and whose centre's path comes back nowhere (`patches::admits`), read before anything is
-/// built, as `reads` reads a constant twist's.
+/// Check the moving contact of a convex tool of revolution before
+/// construction. Dispatch separately decides whether a polyhedron
+/// can answer the original refusal.
 pub(crate) fn reads_general(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<(),Unbuilt> {
     if path.screw().is_some() { return Err(Unbuilt::Motion) }
     super::patches::admits(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])])
@@ -1409,6 +1408,64 @@ fn k2(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Optio
 /// tool at either end — trimmed by membership and judged (`trim::trim`), and cut from `blank` where
 /// there is one.
 fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>) -> Result<Brep,Unbuilt> {
+    use super::general::Pinches;
+    let mut forward = if blank.is_none() { Pinches::Detect } else { Pinches::Ignore };
+    let mut saved = None;
+    let result = general_pass(tool,path,roll,bar,tol,blank,&mut forward,&mut saved);
+    if blank.is_some() || !matches!(result,Err(Unbuilt::Failed(_))) { return result }
+    // Try the same poses from the other end before changing the
+    // topology. A shallow branch may be easier to trace from its
+    // regular end (TrimClosure.lean). Each parameterization gets a
+    // second trim only if it found a missed self-intersection.
+    let back = reversed_twists(path);
+    let reversed = [-roll[1],-roll[0]];
+    let mut backward = Pinches::Retry;
+    let retry = |path,roll,policy: &mut Pinches| {
+        crate::util::meter::go_on()?;
+        general_pass(tool,path,roll,bar,tol,None,policy,&mut None)
+    };
+    if let Some(back) = &back {
+        let other = retry(back,reversed,&mut backward);
+        if matches!(other,Ok(_) | Err(Unbuilt::Budget {..})) { return other }
+    }
+    if matches!(forward,Pinches::Available) {
+        let other = retry(path,roll,&mut Pinches::Split);
+        if matches!(other,Ok(_) | Err(Unbuilt::Budget {..})) { return other }
+    }
+    if let (Some(back),Pinches::Available) = (&back,backward) {
+        let other = retry(back,reversed,&mut Pinches::Split);
+        if matches!(other,Ok(_) | Err(Unbuilt::Budget {..})) { return other }
+    }
+    // Reuse the original surfaces and their known meetings. Only
+    // the partition into strips changes, after all ordinary trims.
+    if let Some((mut candidates,given)) = saved {
+        crate::util::meter::go_on()?;
+        let mut changed = false;
+        for b in &mut candidates { changed |= super::general::join_regular_rims(b) }
+        if changed {
+            let other = trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,road_trim(tool,tol),"joined").map(|x| x.0);
+            if matches!(other,Ok(_) | Err(Unbuilt::Budget {..})) { return other }
+        }
+    }
+    result
+}
+
+// Negate both rates, including translation, at every leaf. The order
+// of the source and observer stays fixed: back(s) = path(-s).
+fn reversed_twists(path: &Trajectory) -> Option<Trajectory> {
+    match path {
+        Trajectory::Twist(t) => Some(Trajectory::Twist(Screw {ratio:-t.ratio,advance:-t.advance,..*t})),
+        Trajectory::Relative {source,observer} => Some(Trajectory::Relative {
+            source:Box::new(reversed_twists(source)?),observer:Box::new(reversed_twists(observer)?),
+        }),
+        _ => None,
+    }
+}
+
+type GeneralTrim = (Vec<Brep>,Vec<crate::topo::Given>);
+
+fn general_pass(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank: Option<&Brep>,pinches: &mut super::general::Pinches,
+    saved: &mut Option<GeneralTrim>) -> Result<Brep,Unbuilt> {
     let trim = road_trim(tool,tol);
     // **the sweep within the blank's reach, cut from a blank** (#942 T1d-hypoid): the sweep is wanted
     // only where the blank is. Seen from a turn — the gear a tooth cuts, turning about its axis —
@@ -1442,7 +1499,7 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
         }
         _ => None,
     };
-    let (candidates,given,culled) = super::general::candidates_within(tool,path,roll,tol,around)?;
+    let (candidates,given,culled) = super::general::with_pinches(tool,path,roll,tol,around,pinches)?;
     crate::util::meter::go_on()?;
     let within = |reach| super::trim::Trim {reach:Some(reach),..trim};
     let swept = match reach {
@@ -1452,7 +1509,11 @@ fn general_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b
             Some(Err(why @ Unbuilt::Budget {..})) => return Err(why),
             other => {
                 if let (Some(Err(why)),true) = (&other,crate::debug()) { eprintln!("swept: the sweep's trim within the blank's reach refused ({why:?}): the whole trimmed") }
-                trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,trim,"")?.0
+                let result = trimmed_or_dumped(tool,path,roll,&candidates,&given,bar,tol,trim,"");
+                if blank.is_none() && matches!(result,Err(Unbuilt::Failed(_))) {
+                    *saved = Some((candidates,given));
+                }
+                result?.0
             }
         },
     };
