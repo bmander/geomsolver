@@ -718,6 +718,11 @@ fn derivable(b: &Brep,fi: usize,u: &super::topo::Coedge,span: [f64;2],tol: f64) 
     const WALKED: usize = 64;
     let (f,e) = (&b.faces()[fi],&b.edges()[u.edge.index()]);
     let s = &f.surface;
+    // A defined pcurve can carry a branch of a multi-valued inverse
+    // (two generating times on one swept support). Preserve that
+    // branch even when the native surface can recover it. The STEP
+    // net may have a different nearest foot near a fold.
+    if matches!(&u.pcurve,super::topo::Pcurve::Curve(c) if matches!(**c,Curve::Defined(..))) { return false }
     let periods = s.periods();
     let feet = super::topo::Feet::new(&u.pcurve,e,s,b.vertices());
     // (parameters a part of the face's own span apart, `span`: no foot is that near another of its own)
@@ -1081,6 +1086,12 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     if let Some(ei) = b.edges().iter().position(|e| e.v.iter().any(|&v| v.index() >= nv)) { return Err(KernelError::failed(format!("edge {ei} ends on no vertex of the solid"))) }
     // (and a face's edges, by `lumps`)
     let lumps = lumps(b)?;
+    // Keep the returned lump indices relative to the caller's solid.
+    // Only the interchange copy needs separate uses of a cusp.
+    if let Some(copy) = crate::swept::rounded_step(b)? {
+        let (ids,held,_) = solid(o,&copy,tol,fit)?;
+        return Ok((ids,held,lumps))
+    }
     // the topology, bottom up
     // only the vertices a written edge ends at (a pole's degenerate edge is not written)
     let mut wanted = vec![false;b.vertices().len()];

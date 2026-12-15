@@ -1,7 +1,8 @@
 //! Inspect the analytic panels and two-pose cuts of the 150 degree
-//! tumble. With a file argument also export a regular diagonal motion.
+//! tumble. The optional file arguments export the diagonal motion
+//! and the globally trimmed tumble, respectively.
 //!
-//! cargo run --release --example rounded_box_trims -- regular.step
+//! cargo run --release --example rounded_box_trims -- regular.step tumble.step
 use cad_kernel::{
     build,
     geom::tolerance,
@@ -16,7 +17,14 @@ fn main() {
     let cube = build::block([2.4, -0.6, 1.4], [3.6, 0.6, 2.6]).unwrap();
     let edges = (0..cube.edges().len()).collect::<Vec<_>>();
     let tool = rounds::rounded(&cube, &edges, 0.18, tolerance(cube.size())).unwrap();
-    let turn = |origin, axis, ratio| Box::new(Trajectory::Twist(Screw { origin, axis, ratio, advance: 0. }));
+    let turn = |origin, axis, ratio| {
+        Box::new(Trajectory::Twist(Screw {
+            origin,
+            axis,
+            ratio,
+            advance: 0.,
+        }))
+    };
     let path = |y, z, rate, off| Trajectory::Relative {
         source: turn([2., off, 0.], [0., 0., 1.], rate),
         observer: turn([0., y, z], [1., 0., 0.], 1.),
@@ -54,10 +62,32 @@ fn main() {
     if let Some(file) = std::env::args().nth(1) {
         let motion = path(20., -20., 0.8, -20.);
         let eps = tolerance(tool.size());
-        let b = sweeps::sweep(&tool, &motion, [-0.02, 0.02], eps).unwrap().built().unwrap();
+        let b = sweeps::sweep(&tool, &motion, [-0.02, 0.02], eps)
+            .unwrap()
+            .built()
+            .unwrap();
         b.check(eps).unwrap();
         eprintln!("{} native faces", b.faces().len());
         let data = step::write(&b, "Regular rounded sweep", eps, step::Fit::Exact).unwrap();
+        std::fs::write(file, data).unwrap();
+    }
+    if let Some(file) = std::env::args().nth(2) {
+        let eps = tolerance(tool.size());
+        let start = std::time::Instant::now();
+        let b = sweeps::sweep(&tool, &path(0.5, 0.5, 0.25, 0.), [-a, a], eps)
+            .unwrap()
+            .built()
+            .unwrap();
+        let elapsed = start.elapsed();
+        b.check(eps).unwrap();
+        eprintln!(
+            "150° tumble built in {elapsed:?} with {} faces, {} edges and {} vertices",
+            b.faces().len(),
+            b.edges().len(),
+            b.vertices().len()
+        );
+        let (data, miss, _) = step::write_stating(&b, "150 degree tumble", eps, step::Fit::Exact).unwrap();
+        eprintln!("STEP uncertainty {miss:e}");
         std::fs::write(file, data).unwrap();
     }
 }

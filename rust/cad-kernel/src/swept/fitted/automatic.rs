@@ -28,7 +28,7 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
     -> Result<Option<Brep>,Unbuilt> {
     if !turns(path) || !(bar.is_finite() && bar > 0.) { return Ok(None) }
     let eps = geom::tolerance(blank.unwrap_or(tool).size()).min(geom::tolerance(tool.size()));
-    // A fully exposed contact shell is independent of fit spacing.
+    // Native rounded contact shells, including two-pose trims, are independent of fit spacing.
     if blank.is_none() && tool.faces().len()==26 && tol>=eps && tol.is_finite() && (roll[1]-roll[0]).is_finite() {
         let span = [roll[0].min(roll[1]),roll[0].max(roll[1])];
         if let Some(b) = crate::swept::arranged::rounded::native(tool,path,span,eps) { return Ok(Some(b)) }

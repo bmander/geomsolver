@@ -455,9 +455,93 @@ mod rounded_boxes {
     }
 
     #[test]
+    fn continued_contacts_close_the_long_tumble_at_working_precision() {
+        use cad_kernel::geom::Surface;
+        let cube = tool([0.6;3],0.18);
+        let path = tumble(0.25,0.);
+        let a = 75_f64.to_radians();
+        let eps = geom::tolerance(cube.size());
+        let envelope = sweeps::RoundedEnvelope::new(&cube,&path,[-a,a],eps).unwrap();
+        for (roll,tol) in [([-a,a],eps),([a,-a],0.006)] {
+            let b = sweeps::sweep(&cube,&path,roll,tol).unwrap().built().unwrap();
+            b.check(eps).unwrap();
+            assert!(b.size()>0. && b.size().is_finite());
+            assert_eq!(b.shells().len(),1);
+            assert_eq!((b.vertices().len(),b.edges().len(),b.faces().len()),(74,136,64));
+            let mut counts = [0;4];
+            for f in b.faces() {
+                counts[match f.surface {
+                    Surface::Plane(..)=>0,
+                    Surface::Cylinder(..)=>1,
+                    Surface::Sphere(..)=>2,
+                    Surface::Defined(..)=>3,
+                    _=>panic!("fitted panel"),
+                }]+=1;
+            }
+            assert_eq!(counts,[7,19,14,24]);
+            if tol!=eps { continue }
+            let mut self_meetings = 0;
+            let mut double = 0;
+            for id in b.edge_ids() {
+                let e = &b[id];
+                let [l,h] = e.t;
+                let [left,right] = b.edge_uses(id) else { panic!("open trim") };
+                let uses = [left,right].map(|u| (&b[u.face],&b[u.face].loops[u.lp][u.at]));
+                assert_ne!(uses[0].1.reversed,uses[1].1.reversed);
+                if left.face==right.face { self_meetings+=1 }
+                for f in [0.,1e-6,0.13,0.5,0.71,1.-1e-6,1.] {
+                    let t = l+(h-l)*f;
+                    let x = e.point(t,b.vertices());
+                    assert!(envelope.gap(x).unwrap().abs()<2.*eps);
+                    let normals = uses.map(|(face,c)| {
+                        let uv = c.pcurve.at(t,e,&face.surface,b.vertices());
+                        let (p,du,dv) = face.surface.d1(uv);
+                        assert!(norm(sub(x,p))<eps);
+                        cad_kernel::space::unit(cad_kernel::space::cross(du,dv))
+                    });
+                    if f==0.5 && cad_kernel::space::dot(normals[0],normals[1]).abs()<1.-1e-12 {
+                        double+=1;
+                    }
+                }
+            }
+            assert_eq!((self_meetings,double),(2,16));
+            let mesh = cad_kernel::mesh(&b,0.002,0.16).unwrap();
+            assert_eq!(mesh.turned,0);
+            assert!(mesh.sag<=0.002);
+            // Check points from the trimmed interiors too. Mesh
+            // vertices are read from the exact supports, not from
+            // an implicit surface mesher or the STEP approximation.
+            for &p in mesh.pts.iter().step_by(17) {
+                assert!(envelope.gap(p).unwrap().abs()<2.*eps);
+            }
+            let file = step::write(&b,"continued contacts",eps,step::Fit::Exact).unwrap();
+            assert_eq!(file.matches("ADVANCED_FACE(").count(),66);
+            assert_eq!(file.matches("SEAM_CURVE(").count(),0);
+            assert_eq!(file.matches("B_SPLINE_SURFACE_WITH_KNOTS(").count(),26);
+        }
+    }
+
+    #[test]
+    fn continued_contacts_are_not_tied_to_one_tumble() {
+        for (radius,half_roll,tilt) in [(0.20,75_f64,0.),(0.18,70.,0.),(0.18,75.,1.)] {
+            let cube=tool([0.6;3],radius);
+            let path=tumble(0.25,tilt);
+            let a=half_roll.to_radians();
+            let eps=geom::tolerance(cube.size());
+            let b=sweeps::sweep(&cube,&path,[-a,a],eps).unwrap().built().unwrap();
+            b.check(eps).unwrap();
+            assert_eq!(b.shells().len(),1);
+            assert_eq!(b.vertices().len()+b.faces().len(),b.edges().len()+2);
+            assert!(b.faces().iter().any(|f|matches!(f.surface,geom::Surface::Defined(..))));
+            assert!(b.faces().iter().all(|f|!matches!(f.surface,geom::Surface::BSpline(..))));
+        }
+    }
+
+    #[test]
     fn full_edge_blend_uses_the_graph_and_obeys_precision_and_budget() {
         use cad_kernel::{Unbuilt,swept::closed::closed_within,util::meter::{Budget,Stage}};
-        let cube = tool([0.6;3],0.18);
+        // An unresolved incidence still exercises the checked fit.
+        let cube = tool([0.6;3],0.16);
         let path = tumble(0.25,0.);
         let a = 75_f64.to_radians();
         let b = sweeps::sweep(&cube,&path,[a,-a],0.006).unwrap().built().unwrap();
@@ -469,7 +553,7 @@ mod rounded_boxes {
             let (i,f) = match face.surface {
                 Surface::Plane(f) => (0,f),
                 Surface::Cylinder(f,r) | Surface::Sphere(f,r) => {
-                    assert!((r-0.18).abs()<1e-12);
+                    assert!((r-0.16).abs()<1e-12);
                     (if matches!(face.surface,Surface::Sphere(..)) {2} else {1},f)
                 }
                 Surface::BSpline(..) => { counts[3]+=1; continue }
@@ -491,8 +575,8 @@ mod rounded_boxes {
                 let back = path.at(t).unwrap().inverse();
                 let mut q = sub(back.point(f.o),CENTER).map(f64::abs);
                 q.sort_by(f64::total_cmp);
-                let h = if i==0 {0.6} else {0.42};
-                norm(sub(q,[0.42,0.42,h]))<1e-10
+                let h = if i==0 {0.6} else {0.44};
+                norm(sub(q,[0.44,0.44,h]))<1e-10
             }));
         }
         assert_eq!(counts,[6,10,8,10]);
@@ -502,13 +586,13 @@ mod rounded_boxes {
         // a quarter turn gives r * (d_max*pi/2 - (d_max-d_min)).
         flats.sort_by(f64::total_cmp);
         joins.sort_by(f64::total_cmp);
-        let short = flats[0]/0.84;
-        assert!(short>0. && short<0.84);
-        assert!(flats[1..].iter().all(|a|(a-0.84*0.84).abs()<1e-12));
+        let short = flats[0]/0.88;
+        assert!(short>0. && short<0.88);
+        assert!(flats[1..].iter().all(|a|(a-0.88*0.88).abs()<1e-12));
         assert_eq!(joins.len(),2);
-        let full = 0.18*0.84*PI/2.;
+        let full = 0.16*0.88*PI/2.;
         assert!((joins[1]-full).abs()<1e-10);
-        assert!((joins[0]-full+0.18*(0.84-short)).abs()<1e-10);
+        assert!((joins[0]-full+0.16*(0.88-short)).abs()<1e-10);
         b.check(geom::tolerance(b.size())).unwrap();
         let step = step::write(&b,"rounded box",geom::tolerance(b.size()),step::Fit::Exact).unwrap();
         for (entity,n) in [("PLANE(",6),("CYLINDRICAL_SURFACE(",10),("SPHERICAL_SURFACE(",8)] {
@@ -534,7 +618,7 @@ mod rounded_boxes {
                 }
                 let min = poses.iter().map(|m| {
                     let q = sub(m.point(p),CENTER);
-                    norm(q.map(|x| (x.abs()-0.42).max(0.)))-0.18
+                    norm(q.map(|x| (x.abs()-0.44).max(0.)))-0.16
                 }).fold(f64::INFINITY,f64::min);
                 let r = norm(sub(p,[0.,0.5,0.5]));
                 let speed = r+0.25*(r+4.5_f64.sqrt());

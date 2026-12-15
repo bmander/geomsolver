@@ -5,6 +5,9 @@
 //! perpendicular in the transverse plane, and a corner needs a plane
 //! slice of the triangle of normal rays. No root search in source UV.
 mod events;
+mod continued;
+pub(super) use continued::build as trimmed;
+pub(crate) use continued::rounded_step;
 pub(super) mod native;
 pub(crate) use native::rounded_net;
 mod visibility;

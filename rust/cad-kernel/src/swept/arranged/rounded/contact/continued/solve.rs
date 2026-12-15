@@ -1,0 +1,255 @@
+//! Four fixed-feature equations in space and two pose times.
+//! See lean/RoundedContinuation.lean for the two divided systems.
+//! The series below evaluate them numerically near coincidence.
+//! Validate the original undivided contacts after continuation.
+use super::*;
+pub(super) type Five = [f64; 5];
+pub(super) fn solve<const N: usize>(mut m: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
+    for j in 0..N {
+        let p = (j..N).max_by(|&a, &b| m[a][j].abs().total_cmp(&m[b][j].abs()))?;
+        m.swap(j, p);
+        b.swap(j, p);
+        if m[j][j].abs() < 1e-16 {
+            return None;
+        }
+        for i in j + 1..N {
+            let f = m[i][j] / m[j][j];
+            for k in j + 1..N {
+                m[i][k] -= f * m[j][k]
+            }
+            b[i] -= f * b[j];
+        }
+    }
+    for i in (0..N).rev() {
+        for k in i + 1..N {
+            b[i] -= m[i][k] * b[k]
+        }
+        b[i] /= m[i][i];
+    }
+    b.iter().all(|v| v.is_finite()).then_some(b)
+}
+impl State {
+    pub(super) fn from([x, y, z, t, s]: Five) -> Self {
+        Self {
+            x: [x, y, z],
+            t: [t, s],
+        }
+    }
+    pub(super) fn vec(self) -> Five {
+        let [x, y, z] = self.x;
+        [x, y, z, self.t[0], self.t[1]]
+    }
+}
+impl Law {
+    // Inverse motion q = A^-1 B x. The derivatives are with the
+    // observer point held fixed, including when the foot is stationary.
+    pub(super) fn rows<const N: usize>(&self, x: V, t: f64, k: usize, feature: Feature) -> ([f64; 2], [[f64; N]; 2]) {
+        let f = self.f;
+        let [a, b] = self.screws;
+        let pose = self.pose(t);
+        let back = pose.inverse();
+        let y = back.point(x);
+        let q = f.local(y);
+        let w = back.velocity(x);
+        let v = f.dir_local(w);
+        let acc = sub(
+            a.at(t)
+                .unwrap()
+                .inverse()
+                .vector(cross(scale(b.axis, b.ratio), b.at(t).unwrap().velocity(x))),
+            cross(scale(a.axis, a.ratio), add(scale(w, 2.), a.velocity(y))),
+        );
+        let mask = |p: V| [0, 1, 2].map(|i| if feature.sign[i] != 0. { p[i] } else { 0. });
+        let d = mask([0, 1, 2].map(|i| q[i] - feature.sign[i] * self.h[i]));
+        let n = f.dir(d);
+        let mut jac = [[0.; N]; 2];
+        jac[0][..3].copy_from_slice(&pose.vector(n));
+        jac[0][k] = dot(d, v);
+        let res = match feature.cap {
+            0 => {
+                jac[1][..3].copy_from_slice(&add(
+                    pose.vector(f.dir(mask(v))),
+                    sub(pose.velocity(n), pose.velocity([0.; 3])),
+                ));
+                jac[1][k] = dot(mask(v), v) + dot(d, f.dir_local(acc));
+                jac[0][k]
+            }
+            end => {
+                jac[1][k] = 1.;
+                t - self.roll[usize::from(end > 0)]
+            }
+        };
+        ([(dot(d, d) - self.r * self.r) * 0.5, res], jac)
+    }
+    // Taylor expansion of the fixed-feature squared distance around
+    // the midpoint. Evaluate symmetric divided differences directly,
+    // including the limit where the two stationary times coincide.
+    fn series(&self, x: V, mid: f64, s: V) -> [f64; 16] {
+        let [a, b] = self.screws;
+
+        let ia = a.at(mid).unwrap().inverse();
+        let ob = b.at(mid).unwrap();
+        let wa = scale(a.axis, -a.ratio);
+        let wb = scale(b.axis, b.ratio);
+        const N: usize = 16;
+        let mut r = [[0.; 3]; N];
+        r[0] = sub(ob.point(x), a.origin);
+        r[1] = ob.velocity(x);
+        for i in 2..N {
+            r[i] = scale(cross(wb, r[i - 1]), 1. / i as f64)
+        }
+        let mut q = [[0.; 3]; N];
+        for i in 0..N {
+            let mut v = ia.vector(r[i]);
+            for j in 0..N - i {
+                q[i + j] = add(q[i + j], v);
+                v = scale(cross(wa, v), 1. / (j + 1) as f64);
+            }
+        }
+        for (i, y) in q.iter_mut().enumerate() {
+            *y = if i == 0 {
+                sub(self.f.local(add(a.origin, *y)), [0, 1, 2].map(|j| s[j] * self.h[j]))
+            } else {
+                self.f.dir_local(*y)
+            };
+            for j in 0..3 {
+                if s[j] == 0. {
+                    y[j] = 0.
+                }
+            }
+        }
+        let mut d = [0.; N];
+        d[0] = -self.r * self.r;
+        for i in 0..N {
+            for j in 0..N - i {
+                d[i + j] += dot(q[i], q[j]);
+            }
+        }
+        d
+    }
+    fn symmetric(&self, p: State, s: V) -> [f64; 4] {
+        let mid = (p.t[0] + p.t[1]) * 0.5;
+        let h = (p.t[1] - p.t[0]) * 0.5;
+        let d = self.series(p.x, mid, s);
+        let mut y = [0.; 4];
+        for i in (0..d.len() / 2).rev() {
+            y[0] = y[0] * h * h + d[2 * i];
+            y[1] = y[1] * h * h + d[2 * i + 1];
+            if i > 0 {
+                y[2] = y[2] * h * h + d[2 * i] * i as f64;
+                y[3] = y[3] * h * h + d[2 * i + 1] * i as f64;
+            }
+        }
+        y
+    }
+    // The higher dimensional normal cone adds one squared
+    // coordinate w². Eliminate w/h by stationarity before dividing
+    // the difference of distances by h². At h=0 this picks the
+    // seam where the lower feature's second derivative vanishes.
+    fn birth(&self, p: State, pair: [Feature; 2], i: usize, j: usize) -> [f64; 4] {
+        let t = p.t[i];
+        let u = p.t[1 - i];
+        let h = u - t;
+        let d = self.series(p.x, t, pair[i].sign);
+        let back = self.pose(u).inverse();
+        let w = self.f.local(back.point(p.x))[j] - self.h[j] * pair[1 - i].sign[j];
+        let speed = self.f.dir_local(back.velocity(p.x))[j];
+        let mut a = 0.;
+        let mut b = 0.;
+        for k in (2..d.len()).rev() {
+            a = a * h + d[k];
+            b = b * h + d[k] * k as f64;
+        }
+        let ratio = b / (2. * speed);
+        [d[0], d[1], w + h * ratio, a + ratio * ratio]
+    }
+    pub(super) fn correct(&self, pair: [Feature; 2], center: Five, plane: Five) -> Option<State> {
+        let mut v = center;
+        for _ in 0..25 {
+            let p = State::from(v);
+            if !p
+                .t
+                .iter()
+                .all(|t| self.screws.iter().all(|s| (s.ratio * t).is_finite()))
+            {
+                return None;
+            }
+            let mut m = [[0.; 5]; 5];
+            let mut r = [0.; 5];
+            let birth = if (center[3] - center[4]).abs() < 0.012 && pair.iter().all(|k| k.cap == 0) {
+                (0..2).find_map(|i| {
+                    let s = pair[i].sign;
+                    let j = s.iter().position(|&x| x == 0.)?;
+                    let mut other = pair[1 - i].sign;
+                    if other[j] == 0. {
+                        return None;
+                    }
+                    other[j] = 0.;
+                    (s == other).then_some((i, j))
+                })
+            } else {
+                None
+            };
+            if pair[0] == pair[1] || birth.is_some() {
+                let eval = |v| match birth {
+                    None => self.symmetric(State::from(v), pair[0].sign),
+                    Some((i, j)) => self.birth(State::from(v), pair, i, j),
+                };
+                r[..4].copy_from_slice(&eval(v));
+                for j in 0..5 {
+                    let k = 1e-5;
+                    let [a, b] = [-k, k].map(|d| {
+                        let mut z = v;
+                        z[j] += d;
+                        eval(z)
+                    });
+                    for i in 0..4 {
+                        m[i][j] = (b[i] - a[i]) / (2. * k)
+                    }
+                }
+            } else {
+                for i in 0..2 {
+                    let (a, b) = self.rows(p.x, p.t[i], 3 + i, pair[i]);
+                    r[2 * i..2 * i + 2].copy_from_slice(&a);
+                    m[2 * i..2 * i + 2].copy_from_slice(&b);
+                }
+            }
+            m[4] = plane;
+            for i in 0..5 {
+                r[4] += (v[i] - center[i]) * plane[i]
+            }
+            if r.iter().all(|x| x.abs() < 2e-15) {
+                return Some(p);
+            }
+            let d = solve(m, r)?;
+            for i in 0..5 {
+                v[i] -= d[i]
+            }
+            if d.iter().all(|z| z.abs() < 1e-10) {
+                return Some(State::from(v));
+            }
+        }
+        None
+    }
+}
+pub(super) fn delta(a: Five, b: Five) -> Five {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+pub(super) fn len(x: Five) -> f64 {
+    x.iter().map(|v| v * v).sum::<f64>().sqrt()
+}
+impl Law {
+    pub(super) fn step(&self, pair: [Feature; 2], p: State, dir: Five, h: f64) -> Option<(State, Five)> {
+        let mut m = [[0.; 5]; 5];
+        for i in 0..2 {
+            let (_, b) = self.rows(p.x, p.t[i], 3 + i, pair[i]);
+            m[2 * i..2 * i + 2].copy_from_slice(&b);
+        }
+        m[4] = dir;
+        let d = solve(m, [0., 0., 0., 0., 1.])?;
+        let tangent = d.map(|x| x / len(d));
+        let v = p.vec();
+        let q = self.correct(pair, std::array::from_fn(|i| v[i] + h * tangent[i]), tangent)?;
+        (len(delta(q.vec(), v)) < 1.1 * h).then_some((q, tangent))
+    }
+}

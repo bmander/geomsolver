@@ -232,7 +232,7 @@ impl RoundedEnvelope {
 // Recover the unique contact of a regular seam from its two labels.
 // One face is always a round. The other fixes either the station
 // (sphere) or the normal (flat). Use this same equation on both sides.
-fn seam(a: V, b: V, half: V, v: Twist) -> Option<(V, V)> {
+pub(super) fn seam(a: V, b: V, half: V, v: Twist) -> Option<(V, V)> {
     let dim = |s: V| s.iter().filter(|&&x| x != 0.).count();
     let (round, other) = if dim(a) == 2 { (a, b) } else { (b, a) };
     let i = round.iter().position(|&x| x == 0.)?;
