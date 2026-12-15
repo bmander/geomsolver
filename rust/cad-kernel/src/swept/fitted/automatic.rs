@@ -164,7 +164,7 @@ fn spiral(thread: &Thread,tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,e
 }
 
 // Read every vertex, seam midpoint and independent interior samples
-// on each face against a second time grid, then check both directions
+// on each fitted sheet against the reference field, then check both directions
 // of membership away from the accuracy band. In particular an omitted
 // region cannot be detected by sampling just the returned boundary.
 pub(in crate::swept) fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+Sync),tol: f64,eps: f64,across: usize) -> Result<(),Unbuilt> {
@@ -173,7 +173,11 @@ pub(in crate::swept) fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+
     // A fitted grid face is one small patch. A spiral face spans
     // many knots, so sample its interior in both directions.
     let per_face = across*across;
-    let n = vertices.len()+edges.len()+b.faces().len()*per_face;
+    // Analytic caps use trimmed angular and length coordinates. Their
+    // support is checked over the roll during construction. Only the
+    // fitted sheets have the unit-square domain sampled below.
+    let sheets: Vec<_> = b.faces().iter().filter(|f| matches!(f.surface,Surface::BSpline(..))).collect();
+    let n = vertices.len()+edges.len()+sheets.len()*per_face;
     const GRID: usize = 8;
     let work = (n+GRID.pow(3)) as u64;
     if work > BUDGET.0[Stage::Judge as usize] {
@@ -190,7 +194,7 @@ pub(in crate::swept) fn validate(b: &Brep,(lo,hi): Box3,field: &(dyn Fn(V)->f64+
                 let j = i-vertices.len()-edges.len();
                 let u = ((j%across) as f64+1./3.)/across as f64;
                 let v = ((j%per_face/across) as f64+2./3.)/across as f64;
-                b.faces()[j/per_face].surface.point([u,v])
+                sheets[j/per_face].surface.point([u,v])
             };
         field(p).abs()
     });

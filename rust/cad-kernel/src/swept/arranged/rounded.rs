@@ -1,8 +1,10 @@
 //! Constant-radius box blends under two relative rotations. The continuous
 //! offset field is analytic per closest feature. Its *representation*
 //! here is a checked fit, suitable only at a requested fit tolerance.
-//! A moving frame carries a cubical atlas, so no angular seam or polar
-//! singularity is needed and all seams have known mates.
+//! Preserve exposed planes, cylinders and spheres at both ends when
+//! possible. The fallback charts use a cubical atlas. Both constructions
+//! assign a single edge to each shared seam.
+mod caps;
 mod field;
 use crate::geom::{Curve, Frame, Surface};
 use crate::nurbs::{interpolate_grid, BSpline};
@@ -148,12 +150,16 @@ impl Atlas<'_> {
 
     fn exit(&self, coord: V) -> Option<V> {
         let (o, d) = self.ray(coord)?;
-        let mut lo = 0.;
-        let mut hi = match self.spine {
+        let hi = match self.spine {
             Spine::Moving => 1.3 * self.size,
             Spine::Fixed(..) => 2. * self.size,
             Spine::Ring(_, r) => r.min(1.3 * self.size),
         };
+        self.trace(o, d, hi)
+    }
+
+    fn trace(&self, o: V, d: V, mut hi: f64) -> Option<V> {
+        let mut lo = 0.;
         let mut t = hi;
         for _ in 0..28 {
             let p = add(o, scale(d, t));
@@ -241,6 +247,10 @@ impl Atlas<'_> {
         }
         let body = shell.finish(true).ok()?;
         body.check(eps).ok()?;
+        self.validate(body, limit, eps)
+    }
+
+    fn validate(&self, body: Brep, limit: f64, eps: f64) -> Option<Brep> {
         // Check both sides of the result as well. A surface residual
         // alone cannot detect an entire missing lobe or a filled hole.
         let field = |p| self.field.at(p, limit).map_or(f64::NAN, |q| q.0);
@@ -312,6 +322,9 @@ pub(in crate::swept) fn build(tool: &Brep, path: &Trajectory, roll: [f64; 2], to
             }
         }
         return None;
+    }
+    if let Some(body) = caps::fit(&atlas, limit, eps) {
+        return Some(body);
     }
     for n in [20, 32, 48, 72, 96] {
         if let Some(body) = atlas.fit([n, n, 2 * n], limit, eps) {

@@ -1469,7 +1469,9 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
     // parameters — a fitted sheet of thousands of spans read whole encloses loosely and halves
     // deep, where the few a ray passes are each read in a handful of steps
     if let (Surface::BSpline(_,net),&Curve::Line {p,d}) = (surface,curve) {
-        if net.weights.is_none() {
+        // Large rational sheets also need the span index. Keep the
+        // single-box path for small rational patches (e.g. conics).
+        if net.weights.is_none() || net.poles.len()*net.poles[0].len() > 256 {
             // each span the line meets read whole, the line's stretch narrowed to the span's box,
             // so a crossing is read in the span holding it and never on the face of a box of the
             // search's own making. The box is grown by its own size (a flat span's is as thin as
@@ -1486,7 +1488,22 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
                 let Some(t) = line_in_box(p,d,[a,b],(bx.lo.map(|x| x-grow),bx.hi.map(|x| x+grow))) else { continue };
                 // the span's parameters narrowed to where the line can reach it (`bezier_reach`)
                 let Some([su,sv]) = bezier_reach(net,index.spans[i],p,d,tol) else { continue };
-                found.extend(over(su,sv,t)?);
+                let mut hits = over(su,sv,t)?;
+                if net.weights.is_some() && hits.iter().any(|h| h.1) {
+                    // A transverse root exactly on a knot can be read
+                    // as a touch in both closed spans. Give the isolator
+                    // room on both sides of that artificial boundary.
+                    let pad = |[a,b]: [f64;2],span: [f64;2],[lo,hi]: [f64;2]| {
+                        let step = (b-a)/8.;
+                        [if a == span[0] { (a-step).max(lo) } else { a },
+                         if b == span[1] { (b+step).min(hi) } else { b }]
+                    };
+                    let [u,v] = net.domain();
+                    let [us,vs] = index.spans[i];
+                    let (du,dv) = (pad(su,us,u),pad(sv,vs,v));
+                    if du != su || dv != sv { hits = over(du,dv,t)? }
+                }
+                found.extend(hits);
             }
             // a crossing on the knot line two spans share is found by each (each box is read grown
             // past its sides): the two are one
@@ -1571,7 +1588,21 @@ fn bezier_reach(net: &crate::nurbs::Net,[su,sv]: [[f64;2];2],p: V,d: V,tol: Tol)
     let (nu,nv) = (net.poles.len(),net.poles[0].len());
     let (k,l) = (span(&net.uknots,du,nu,su[0]),span(&net.vknots,dv,nv,sv[0]));
     // the patch: each row of the span's poles to its Bézier points along v, then each column along u
-    let rows: Vec<Vec<V>> = (k-du..=k).map(|i| (0..=dv).map(|j| blossom(&net.vknots,&net.poles[i][l-dv..=l],l,dv,sv,j)).collect()).collect();
+    // For a rational patch test the numerator of (S-p) instead.
+    // Positive weights divided by their local maximum put the
+    // denominator in (0,1], so every point within tol of a plane
+    // through p still has numerator within tol of its zero plane.
+    let weights = net.weights.as_ref();
+    let max = weights.map(|w| w[k-du..=k].iter().flat_map(|r| &r[l-dv..=l]).copied().fold(0.,f64::max));
+    let rows: Vec<Vec<V>> = (k-du..=k).map(|i| {
+        let lifted;
+        let row = if let (Some(w),Some(m)) = (weights,max) {
+            lifted = (l-dv..=l).map(|j| scale(sub(net.poles[i][j],p),w[i][j]/m)).collect::<Vec<_>>();
+            &lifted[..]
+        } else { &net.poles[i][l-dv..=l] };
+        (0..=dv).map(|j| blossom(&net.vknots,row,l,dv,sv,j)).collect()
+    }).collect();
+    let p = if weights.is_some() { [0.;3] } else { p };
     let patch: Vec<Vec<V>> = (0..=du).map(|i| (0..=dv).map(|j| {
         let col: Vec<V> = rows.iter().map(|r| r[j]).collect();
         blossom(&net.uknots,&col,k,du,su,i)

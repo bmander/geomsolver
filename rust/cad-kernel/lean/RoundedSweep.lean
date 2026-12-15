@@ -50,4 +50,18 @@ theorem prune (d v m u t a best gap : R)
   have := OrderedRing.mul_nonneg (show 0 ≤ u-v by grind) (show 0 ≤ a-t by grind)
   grind
 
+-- p and q bound the excess of a moving vertex over an endpoint
+-- support plane at either end of a time interval. The projection can
+-- bow out between them by at most m*t*(1-t). This test still works
+-- when one end is the supporting pose and its excess is exactly zero.
+theorem capInterval (p q m t excess : R)
+    (hp : p ≤ 0) (hq : q ≤ 0) (lo : 0 ≤ t) (hi : t ≤ 1)
+    (chord : excess ≤ (1-t)*p+t*q+m*t*(1-t))
+    (safe : p+q+m ≤ 0) : excess ≤ 0 := by
+  have := OrderedRing.mul_nonneg (show 0 ≤ -p by grind) (OrderedRing.sq_nonneg (a:=1-t))
+  have := OrderedRing.mul_nonneg (show 0 ≤ -q by grind) (OrderedRing.sq_nonneg (a:=t))
+  have w := OrderedRing.mul_nonneg lo (show 0 ≤ 1-t by grind)
+  have := OrderedRing.mul_nonneg (show 0 ≤ -(p+q+m) by grind) w
+  grind
+
 end RoundedSweep

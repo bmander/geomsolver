@@ -997,9 +997,21 @@ turns give an acceleration bound by differentiating the composition.
 The search keeps both roll endpoints and subdivides time intervals
 that could improve the best pose. It declines unresolved queries.
 
-The B-rep is a sampled cubic fit. A moving frame or a common interior
-point gives six faces. A circular spine through overlapping ends
-gives sixteen. All use shared seam identities. Inward folds can prevent
+For open sweeps the solver first tries to preserve the central flat
+and part of each adjacent cylinder and sphere at both ends. For any
+candidate normal, the fillet offset adds the same radius to both
+support values. It suffices to bound the eight moving inset vertices.
+`capInterval` proves the time interval test given the chord error bound.
+The Rust implementation also accepts intervals separated from the cap
+by a bounding sphere. It uses a common angular extent for the rounds
+and fits eight cubic side sheets up to that rim. Four sheets use
+rational weights to reproduce the circular edges exactly. This yields
+18 analytic faces and eight fitted faces. The fit includes any exposed
+endpoint material beyond the chosen rim.
+
+If the exposure or fit checks fail, a moving frame or a common interior
+point can give six fitted faces. A circular spine through overlapping
+ends gives sixteen. All use shared seam identities. Inward folds can prevent
 these charts from covering the boundary, especially on a tight bend.
 The solver checks the fit between samples and checks membership in both
 directions. Lean does not verify the acceleration calculation, floating

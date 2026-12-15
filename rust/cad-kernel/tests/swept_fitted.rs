@@ -227,15 +227,43 @@ mod rounded_boxes {
         let path = tumble(0.25,0.);
         let a = 75_f64.to_radians();
         let b = sweeps::sweep(&cube,&path,[a,-a],0.006).unwrap().built().unwrap();
-        assert_eq!((b.vertices().len(),b.edges().len(),b.faces().len()),(8,12,6));
+        use geom::Surface;
+        let mut counts = [0;4];
+        for face in b.faces() {
+            let (i,f) = match face.surface {
+                Surface::Plane(f) => (0,f),
+                Surface::Cylinder(f,r) | Surface::Sphere(f,r) => {
+                    assert!((r-0.18).abs()<1e-12);
+                    (if matches!(face.surface,Surface::Sphere(..)) {2} else {1},f)
+                }
+                Surface::BSpline(..) => { counts[3]+=1; continue }
+                _ => panic!("unexpected cap support"),
+            };
+            counts[i]+=1;
+            // Each primitive belongs to one posed end. In the tool
+            // frame its axis or centre is on the original inset box.
+            assert!([-a,a].iter().any(|&t| {
+                let back = path.at(t).unwrap().inverse();
+                let q = sub(back.point(f.o),CENTER);
+                let h = if i==0 {0.6} else {0.42};
+                (q[1].abs()-h).abs()<1e-10 && (q[0].abs()-0.42).abs()<1e-10
+                    && (q[2].abs()-0.42).abs()<1e-10
+            }));
+        }
+        assert_eq!(counts,[2,8,8,8]);
+        assert_eq!((b.vertices().len(),b.edges().len()),(24,48));
         b.check(geom::tolerance(b.size())).unwrap();
-        step::write(&b,"rounded box",geom::tolerance(b.size()),step::Fit::Exact).unwrap();
+        let step = step::write(&b,"rounded box",geom::tolerance(b.size()),step::Fit::Exact).unwrap();
+        for (entity,n) in [("PLANE(",2),("CYLINDRICAL_SURFACE(",8),("SPHERICAL_SURFACE(",8)] {
+            assert_eq!(step.matches(entity).count(),n);
+        }
 
         // Independent uniform pose samples give an upper bound on the
         // minimum gap. Between samples the inverse point moves by at
         // most |p-B| + |rate| (|p-B| + |B-A|) per radian.
         let poses = (0..=4096).map(|i| path.at(a*(i as f64/2048.-1.)).unwrap().inverse()).collect::<Vec<_>>();
         for f in b.faces() {
+            if !matches!(f.surface,Surface::BSpline(..)) { continue }
             for uv in [[0.06,0.53],[0.375,0.7],[0.68,0.31],[0.983,0.143]] {
                 let p = f.surface.point(uv);
                 let min = poses.iter().map(|m| {

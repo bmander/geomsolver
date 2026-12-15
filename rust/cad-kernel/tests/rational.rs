@@ -210,3 +210,26 @@ fn a_rational_arcs_stretch_is_read_to_its_closed_form() {
         close(cad_kernel::props::area(&b,&b.faces()[0]),r*turn*h,1e-14);
     }
 }
+
+#[test]
+fn ray_crosses_a_long_weighted_quarter_cylinder_in_its_own_span() {
+    use cad_kernel::{geom::{Curve,Surface},query::{curve_surface,Meets}};
+    // The weights are essential. Narrowing over unweighted Bernstein
+    // poles would put an oblique ray in the wrong part of the quarter.
+    let q = arc(&Frame::WORLD,2.,[0.,FRAC_PI_2]);
+    let z: Vec<_> = (0..=128).map(|i| i as f64/128.).collect();
+    let v = std::iter::once(0.).chain(z.iter().copied()).chain([1.]).collect();
+    let poles = q.poles.iter().map(|p| z.iter().map(|&h| [p[0],p[1],h]).collect()).collect();
+    let weights = q.weights.unwrap().into_iter().map(|w| vec![w;z.len()]).collect();
+    let net = Net::of(2,1,q.knots,v,poles,Some(weights));
+    net.check().unwrap();
+    let s = Surface::BSpline(Frame::WORLD,Arc::new(net));
+    for (a,z) in [(0.18_f64,0.237),(0.785,0.5),(1.41,0.903)] {
+        let (y,x) = a.sin_cos();
+        let line = Curve::Line {p:[0.,0.,z],d:[x,y,0.]};
+        let Meets::At(hits) = curve_surface(&line,[0.,3.],&s,1e-8) else { panic!("no ray result") };
+        assert_eq!(hits.len(),1);
+        assert!(!hits[0].1);
+        close(hits[0].0,2.,1e-8);
+    }
+}
