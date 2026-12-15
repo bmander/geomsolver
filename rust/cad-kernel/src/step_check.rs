@@ -54,7 +54,7 @@ impl Solid {
     /// the same, read once).
     pub fn of_lumps(b: &crate::topo::Brep,lumps: &[crate::step::Lump]) -> Solid {
         // Count the export-only diagonals and faces at nonperiodic cusps.
-        if let Ok(Some(copy)) = crate::swept::rounded_step(b) { return Self::of(&copy) }
+        if let Ok(Some(copy)) = crate::step::cusp::separate(b) { return Self::of(&copy) }
         use crate::{geom::Surface,topo::EdgeCurve};
         // (in the order the writer writes them: each lump's outer shell's faces, then its voids')
         let mut nets = crate::step::face_nets(b);

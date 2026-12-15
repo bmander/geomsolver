@@ -191,6 +191,9 @@ impl Sheet {
 }
 
 impl SurfaceDefinition for Sheet {
+    fn spline_net(&self, tol: f64) -> Option<Result<(crate::nurbs::Net, f64), KernelError>> {
+        Some(contact_net(self, false, tol))
+    }
     fn kind(&self) -> &'static str {
         "rounded box contact"
     }
@@ -388,63 +391,61 @@ pub(in crate::swept::arranged::rounded) mod solid;
 // STEP has no entity for this two-turn contact. Keep native patches
 // through construction. Interpolate only at interchange, retaining
 // their UV and reporting the measured miss like the other face nets.
-pub(crate) fn rounded_net(d: &DefinedSurface) -> Option<Result<(crate::nurbs::Net, f64), KernelError>> {
-    let continued = d.of::<super::continued::support::Support>().is_some();
-    if !continued && d.of::<Sheet>().is_none() {
-        return None;
-    }
-    Some((|| {
-        let [l, h] = d.domain()[1];
-        // The inverse time charts may turn sharply near an end.
-        // Cluster samples there, retaining the native UV coordinates.
-        let (start, degree) = if continued { (12, 9) } else { (8, 5) };
-        let mut nu = start;
-        let mut nv = start;
-        let node = |i: usize, n: usize| {
-            let x = i as f64 / (2 * n) as f64;
-            if continued {
-                0.5 - 0.5 * crate::util::fmath::cos(std::f64::consts::PI * x)
-            } else {
-                x
-            }
-        };
-        loop {
-            let u = |i| node(i, nu);
-            let t = |i: usize| if i == 2 * nv { h } else { l + (h - l) * node(i, nv) };
-            let us = (0..=nu).map(|i| u(2 * i)).collect::<Vec<_>>();
-            let ts = (0..=nv).map(|i| t(2 * i)).collect::<Vec<_>>();
-            let net = crate::nurbs::interpolate_grid(&us, &ts, degree, |i, j| d.d1([us[i], ts[j]]).0)
-                .ok_or_else(|| KernelError::failed("cannot interpolate a rounded sweep contact"))?;
-            let mut err = [0_f64; 3];
-            for i in 0..=2 * nu {
-                for j in 0..=2 * nv {
-                    let (a, b) = (u(i), t(j));
-                    let e = norm(sub(d.d1([a, b]).0, net.point(a, b)));
-                    if !e.is_finite() {
-                        return Err(KernelError::failed("nonfinite rounded sweep fit"));
-                    }
-                    let k = if j % 2 == 0 {
-                        0
-                    } else if i % 2 == 0 {
-                        1
-                    } else {
-                        2
-                    };
-                    err[k] = err[k].max(e);
+pub(super) fn contact_net(
+    d: &dyn SurfaceDefinition,
+    continued: bool,
+    tol: f64,
+) -> Result<(crate::nurbs::Net, f64), KernelError> {
+    let [l, h] = d.domain()[1];
+    // The inverse time charts may turn sharply near an end.
+    // Cluster samples there, retaining the native UV coordinates.
+    let (start, degree) = if continued { (12, 9) } else { (8, 5) };
+    let mut nu = start;
+    let mut nv = start;
+    let node = |i: usize, n: usize| {
+        let x = i as f64 / (2 * n) as f64;
+        if continued {
+            0.5 - 0.5 * crate::util::fmath::cos(std::f64::consts::PI * x)
+        } else {
+            x
+        }
+    };
+    loop {
+        let u = |i| node(i, nu);
+        let t = |i: usize| if i == 2 * nv { h } else { l + (h - l) * node(i, nv) };
+        let us = (0..=nu).map(|i| u(2 * i)).collect::<Vec<_>>();
+        let ts = (0..=nv).map(|i| t(2 * i)).collect::<Vec<_>>();
+        let net = crate::nurbs::interpolate_grid(&us, &ts, degree, |i, j| d.d1([us[i], ts[j]]).0)
+            .ok_or_else(|| KernelError::failed("cannot interpolate a rounded sweep contact"))?;
+        let mut err = [0_f64; 3];
+        for i in 0..=2 * nu {
+            for j in 0..=2 * nv {
+                let (a, b) = (u(i), t(j));
+                let e = norm(sub(d.d1([a, b]).0, net.point(a, b)));
+                if !e.is_finite() {
+                    return Err(KernelError::failed("nonfinite rounded sweep fit"));
                 }
-            }
-            let miss = err.into_iter().fold(0_f64, f64::max);
-            if miss <= crate::fit::EXACT {
-                return Ok((net, miss));
-            }
-            if err[0] >= err[1] {
-                nu *= 2
-            } else {
-                nv *= 2
-            }
-            if nu > 128 || nv > 128 {
-                return Err(KernelError::refused("a rounded sweep exceeds the STEP fitting tolerance"));
+                let k = if j % 2 == 0 {
+                    0
+                } else if i % 2 == 0 {
+                    1
+                } else {
+                    2
+                };
+                err[k] = err[k].max(e);
             }
         }
-    })())
+        let miss = err.into_iter().fold(0_f64, f64::max);
+        if miss <= tol {
+            return Ok((net, miss));
+        }
+        if err[0] >= err[1] {
+            nu *= 2
+        } else {
+            nv *= 2
+        }
+        if nu > 128 || nv > 128 {
+            return Err(KernelError::refused("a rounded sweep exceeds the STEP fitting tolerance"));
+        }
+    }
 }

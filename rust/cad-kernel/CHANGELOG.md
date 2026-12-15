@@ -18,6 +18,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - STEP export fits the moving contact surfaces at interchange and
   separates the two uses of a cusp edge on nonperiodic surfaces.
   The native model retains its analytical surfaces and shared edges.
+  A surface definition can now supply its own parameter-preserving
+  fit through the optional `SurfaceDefinition::spline_net` method.
 
 - `sweeps::RoundedEnvelope` exposes analytical sections, panel adjacency,
   global distance queries and paired contacts for inspecting trims.

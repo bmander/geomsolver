@@ -17,7 +17,7 @@ enum Chart {
     Saddle(usize, f64),
 }
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::swept::arranged::rounded::contact) struct Support {
+pub(super) struct Support {
     law: Law,
     sign: V,
     chart: Chart,
@@ -334,6 +334,9 @@ impl Support {
 }
 
 impl SurfaceDefinition for Support {
+    fn spline_net(&self, tol: f64) -> Option<Result<(crate::nurbs::Net, f64), KernelError>> {
+        Some(super::super::native::contact_net(self, true, tol))
+    }
     fn kind(&self) -> &'static str {
         "rounded box contact"
     }

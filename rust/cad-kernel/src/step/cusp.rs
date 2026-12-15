@@ -1,7 +1,10 @@
 //! Some STEP readers require both uses of a seam to lie on periodic
 //! boundaries. At a cusp the two distinct pcurves meet in the interior
 //! of a nonperiodic chart. Separate the uses on the export copy only.
-use super::*;
+use crate::geom::{Curve, Surface};
+use crate::space::{norm, sub};
+use crate::topo::{Brep, EdgeCurve};
+type Span = [f64; 2];
 use crate::topo::{Coedge, Editor, Pcurve};
 use crate::KernelError;
 use std::sync::Arc;
@@ -48,16 +51,24 @@ fn diagonal(b: &Brep, f: &crate::topo::Face, cycle: &[Coedge]) -> Option<(usize,
     best
 }
 
-pub(crate) fn rounded_step(b: &Brep) -> Result<Option<Brep>, KernelError> {
+pub(crate) fn separate(b: &Brep) -> Result<Option<Brep>, KernelError> {
     let mut copy = None;
     for id in b.face_ids() {
         let f = &b[id];
         let Surface::Defined(_, s) = &f.surface else { continue };
-        if s.of::<support::Support>().is_none() {
+        if s.periods() != [None, None] {
             continue;
         }
         let [boundary] = f.loops.as_slice() else { continue };
         let Some(i) = cusp(boundary) else { continue };
+        // Only separate an explicitly parameterised double curve.
+        // On an ordinary seam the same inverse can serve both uses.
+        if ![i, (i + boundary.len() - 1) % boundary.len()]
+            .into_iter()
+            .all(|j| matches!(&boundary[j].pcurve, Pcurve::Curve(pc) if matches!(**pc,Curve::Defined(..))))
+        {
+            continue;
+        }
         let mut cycle = boundary.clone();
         cycle.rotate_left(i);
         let (j, a, z) = diagonal(b, f, &cycle)

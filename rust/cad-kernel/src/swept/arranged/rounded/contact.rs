@@ -7,9 +7,7 @@
 mod events;
 mod continued;
 pub(super) use continued::build as trimmed;
-pub(crate) use continued::rounded_step;
 pub(super) mod native;
-pub(crate) use native::rounded_net;
 mod visibility;
 use super::field::{Core, Field};
 use crate::space::{add, cross, dot, norm, scale, sub, unit};

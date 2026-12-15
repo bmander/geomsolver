@@ -656,6 +656,7 @@ fn cad_kernel::SurfaceDefinition::reflected(&self, f: &Frame, m: &Rigid) -> Resu
 fn cad_kernel::SurfaceDefinition::ruled(&self) -> bool
 fn cad_kernel::SurfaceDefinition::sheet(&self) -> bool
 fn cad_kernel::SurfaceDefinition::side(&self, _p: V) -> Option<(f64, V)>
+fn cad_kernel::SurfaceDefinition::spline_net(&self, _tol: f64) -> Option<Result<(Net, f64), KernelError>>
 fn cad_kernel::Tol::both(self) -> f64
 fn cad_kernel::Tol::bracket(self) -> f64
 fn cad_kernel::Tol::checked(self) -> f64

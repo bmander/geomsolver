@@ -10,6 +10,7 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+pub(crate) mod cusp;
 use super::geom::{cone_written,Curve,Frame,Surface,V};
 use std::sync::Arc;
 use super::topo::{Brep,EdgeCurve,EdgeId,FaceId};
@@ -1088,7 +1089,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     let lumps = lumps(b)?;
     // Keep the returned lump indices relative to the caller's solid.
     // Only the interchange copy needs separate uses of a cusp.
-    if let Some(copy) = crate::swept::rounded_step(b)? {
+    if let Some(copy) = cusp::separate(b)? {
         let (ids,held,_) = solid(o,&copy,tol,fit)?;
         return Ok((ids,held,lumps))
     }

@@ -8,12 +8,10 @@
 //! Ambiguous incidence or a failed exposure check declines the trial.
 //! Discovery and global visibility checks are numerical. The support
 //! charts and implicit edge equations are independent of fit spacing.
-mod interchange;
-pub(crate) use interchange::rounded_step;
 mod solve;
 use solve::{delta, len, solve};
 mod sew;
-pub(super) mod support;
+mod support;
 use super::events::{signs, AXES};
 use super::*;
 use crate::geom::{Curve, Rigid, Surface};

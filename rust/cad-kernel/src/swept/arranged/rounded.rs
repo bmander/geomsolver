@@ -7,7 +7,6 @@
 //! assign a single edge to each shared seam.
 mod caps;
 mod contact;
-pub(crate) use contact::{rounded_net,rounded_step};
 pub use contact::{RoundedEnvelope, RoundedPanel, RoundedProfile, RoundedCrossing, RoundedTrim, RoundedPoint, RoundedSection};
 mod field;
 use crate::geom::{Curve, Frame, Surface};
