@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.39.1] - 2026-12-15
+
 - Sweep dispatch can now admit a polyhedral tool under a general
   rigid motion when the generating method cannot read the tool or
   chart the motion, or an end pose enters the blank. It preserves
