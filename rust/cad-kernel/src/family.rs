@@ -574,6 +574,9 @@ pub struct Sheet {
     /// Whether the wall may pass within a grid's step of itself (`layered`): a run of a fan that
     /// passes back through itself, whose feet `inverse` seeks with care.
     pub(crate) layered: bool,
+    /// Each straight ruling at the inverse grid's five stations per piece.
+    /// Store its origin and direction, independent of the query point.
+    pub(crate) line_starts: crate::util::kept::Kept<Vec<[(V,V);5]>>,
     /// The two end rails' starting points for nearest-point searches.
     pub(crate) rail_starts: [crate::util::kept::Kept<Vec<(f64,V)>>;2],
     /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
@@ -628,7 +631,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,rail_starts:Default::default(),coefficients:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -736,7 +739,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,rail_starts:Default::default(),coefficients:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -749,6 +752,26 @@ impl Sheet {
     }
     /// `S`, `S_u`, `S_s`.
     pub(crate) fn d1(&self,[u,s]: Uv) -> (V,V,V) {
+        // A line always has two triples. Accumulate both rows with
+        // fixed extents so the six coordinates can be evaluated side
+        // by side, keeping the station order of Numbers::combined.
+        if matches!(self.run,Run::Line) {
+            let s = self.within(s);
+            let j = self.stations.piece(s);
+            let nodes = &self.nodes[6*j..6*j+6];
+            let [n,dn] = self.stations.weights(j,s).map(|w| {
+                let mut row: [f64;6] = std::array::from_fn(|k| w[0]*nodes[0][k]);
+                for i in 1..6 {
+                    let node = &nodes[i][..6];
+                    for k in 0..6 { row[k] += w[i]*node[k] }
+                }
+                row
+            });
+            let a = v3(&n,0);
+            let d = sub(v3(&n,3),a);
+            let da = v3(&dn,0);
+            return (add(a,scale(d,u)),d,add(da,scale(sub(v3(&dn,3),da),u)))
+        }
         let [n,dn] = self.read(s,true);
         let (x,xu) = self.run.at1(&n,u);
         (x,xu,self.rate(&n,&dn,u))
@@ -837,19 +860,40 @@ impl Sheet {
         // each start: its distance and its parameters
         let mut best: Vec<(f64,Uv)> = Vec::new();
         let worst = |best: &Vec<(f64,Uv)>| if best.len() == starts { best[starts-1].0 } else { f64::INFINITY };
+        let station = |sp: [f64;2],k: usize| sp[0]+(sp[1]-sp[0])*k as f64/4.;
+        let lines = matches!(self.run,Run::Line).then(|| self.line_starts.get(|| {
+            self.stations.spans.iter().map(|&sp| std::array::from_fn(|k| {
+                let n = self.numbers(station(sp,k));
+                let a = v3(&n,0);
+                (a,sub(v3(&n,3),a))
+            })).collect()
+        }));
         for (bound,j) in order {
             if bound > worst(&best).min(within) { break }
             let sp = self.stations.spans[j];
             for k in 0..=4 {
-                let s = sp[0]+(sp[1]-sp[0])*k as f64/4.;
-                let n = &self.numbers(s);
-                for i in 0..=16 {
-                    let u = i as f64/16.;
-                    let d = distance(self.at(n,u).0,p);
+                let s = station(sp,k);
+                let mut consider = |u: f64,x: V| {
+                    let d = distance(x,p);
                     if d < worst(&best) {
                         let at = best.partition_point(|x| x.0 <= d);
                         best.insert(at,(d,[u,s]));
                         best.truncate(starts);
+                    }
+                };
+                // Use the same grid points in the same order, including
+                // ties between adjacent pieces and between folded layers.
+                if let Some(lines) = lines {
+                    let (a,d) = lines[j][k];
+                    for i in 0..=16 {
+                        let u = i as f64/16.;
+                        consider(u,add(a,scale(d,u)));
+                    }
+                } else {
+                    let n = &self.numbers(s);
+                    for i in 0..=16 {
+                        let u = i as f64/16.;
+                        consider(u,self.at(n,u).0);
                     }
                 }
             }
@@ -924,6 +968,35 @@ impl Sheet {
         if self.closed { uv[0] = uv[0].rem_euclid(1.); }
         uv
     }
+    /// Near a fold the two rates can be almost parallel. A damped
+    /// two-parameter step can stop while still well off the sheet.
+    /// Eliminate the line coordinate by orthogonal projection and
+    /// refine time alone with the velocity across the ruling.
+    pub(crate) fn refine_line(&self,p: V,uv: Uv) -> Uv {
+        if !matches!(self.run,Run::Line) { return uv }
+        let mut best = uv;
+        let mut gap = distance(self.rim(uv[0],uv[1]).0,p);
+        let mut t = uv[1];
+        for _ in 0..24 {
+            if gap <= ON_FOOT*self.size { break }
+            let (a,d,_) = self.rim(0.,t);
+            let dd = dot(d,d);
+            if !(dd > 0.) { break }
+            let u = (dot(sub(p,a),d)/dd).clamp(0.,1.);
+            let (x,_,v) = self.d1([u,t]);
+            let off = distance(x,p);
+            if off > gap && t != uv[1] { break }
+            if off < gap { best = [u,t]; gap = off }
+            let w = if u == 0. || u == 1. { v } else { sub(v,scale(d,dot(v,d)/dd)) };
+            let step = dot(sub(p,x),w)/dot(w,w);
+            if !step.is_finite() { break }
+            let next = self.held(t+step);
+            if next == t { break }
+            t = next;
+        }
+        best
+    }
+
     /// The parameter `s` of the rail at `u` nearest `p`.
     pub(crate) fn rail_inverse(&self,u: f64,p: V) -> f64 {
         // A crossing search asks for many feet on the same rail. Keep
@@ -1140,6 +1213,20 @@ pub struct Rail { pub sheet: Arc<Sheet>,pub u: f64 }
 pub struct Rim { pub sheet: Arc<Sheet>,pub s: f64 }
 
 impl Rail {
+    /// A terminal rail of a family of lines may be a single point.
+    /// Bound the whole polynomial on every incident station interval.
+    pub(crate) fn fixed_at(&self,span: [f64;2],point: V,tol: f64) -> bool {
+        if !matches!(self.sheet.run,Run::Line) || !(self.u == 0. || self.u == 1.) { return false }
+        let ranges = self.sheet.ranges(span);
+        let first = if self.u == 0. { 0 } else { 3 };
+        let reach = std::array::from_fn(|i| {
+            let [a,b] = ranges[first+i];
+            (a-point[i]).abs().max((b-point[i]).abs())
+        });
+        norm(reach) <= tol
+    }
+
+
     pub fn curve(sheet: Arc<Sheet>,u: f64) -> Curve { Defined::new(Rail {sheet,u}).into() }
 }
 
@@ -1189,7 +1276,11 @@ impl CurveDefinition for Rim {
     fn breaks(&self,ab: [f64;2]) -> Vec<f64> { self.sheet.breaks(0,ab) }
     // within its edge's box at the station
     fn bounds(&self,t: [f64;2]) -> Box3 { self.sheet.rim_bounds(self.s,t) }
-    fn speed(&self) -> f64 { (0..=64).map(|j| norm(self.sheet.rim(j as f64/64.,self.s).1)).fold(0.,f64::max) }
+    fn speed(&self) -> f64 {
+        // A straight ruling has the same derivative at every fraction.
+        if matches!(self.sheet.run,Run::Line) { return norm(self.sheet.rim(0.,self.s).1) }
+        (0..=64).map(|j| norm(self.sheet.rim(j as f64/64.,self.s).1)).fold(0.,f64::max)
+    }
     fn inverse(&self,p: V) -> f64 { self.sheet.rim_inverse(self.s,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rim::curve(Arc::new(self.sheet.moved(m)),self.s) }
     fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {

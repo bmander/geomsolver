@@ -1320,46 +1320,113 @@ impl Enclosed<2> for Blend {
     }
 }
 
+/// Interval data for one piece of a ruled sheet, independent of the
+/// ruling fraction. Only the last affine step depends on u. Keep the
+/// station interval, its derivatives and its centre together so a hit
+/// preserves both the direct and mean-value enclosures.
+struct LinePiece {
+    j: usize, span: [f64;2], n: [Iv;6], dn: [Iv;6], centre: [Iv;6],
+}
+
+impl LinePiece {
+    fn read(sheet: &crate::family::Sheet,j: usize,span: [f64;2],t: Iv,tm: Iv,half: Iv) -> Self {
+        let coeff = sheet.coefficients(j);
+        let values = |x: Iv| std::array::from_fn(|i| coeff[i].iter().rev().fold(Iv::point(0.),|acc,&a| acc*x+a));
+        let n = values(t);
+        let centre = if tm == t { n } else { values(tm) };
+        let dn = std::array::from_fn(|i| (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+coeff[i][k].times(k as f64))/half);
+        Self {j,span,n,dn,centre}
+    }
+
+    fn at(&self,u: Iv,um: Iv) -> (Patch<2>,I3) {
+        let p = run_enclosed(&crate::family::Run::Line,&self.n,&self.dn,u);
+        let [a,b,c,d,e,f] = self.centre;
+        let x = [a,b,c];
+        (p,add3(x,scale3(sub3([d,e,f],x),um)))
+    }
+}
+
+/// Bounded and local to a single interval search. A rim reuses one
+/// station at every subdivision. A sheet also reuses stations whenever
+/// the solver splits either of the other two parameters.
+pub(crate) struct LineWindow<'a> {
+    sheet: &'a crate::family::Sheet,
+    recent: std::cell::RefCell<Vec<LinePiece>>,
+}
+
+impl<'a> LineWindow<'a> {
+    pub(crate) fn new(sheet: &'a crate::family::Sheet) -> Option<Self> {
+        matches!(sheet.run,crate::family::Run::Line).then(|| Self {sheet,recent:Default::default()})
+    }
+
+    pub(crate) fn over(&self,bx: [[f64;2];2]) -> Patch<2> {
+        self.sheet.enclosed_with(bx,Some(&mut self.recent.borrow_mut()))
+    }
+}
+
 impl Enclosed<2> for crate::family::Sheet {
     /// The edge's numbers over the stations' pieces the box reaches — each piece's polynomial in
     /// its own variable read by Horner's rule in intervals, with its rate — and the edge read with
     /// them (`Run`'s line, round or spline), the hull over the pieces.
-    fn enclose(&self,[u,s]: [[f64;2];2]) -> Patch<2> {
+    fn enclose(&self,bx: [[f64;2];2]) -> Patch<2> { self.enclosed_with(bx,None) }
+}
+
+impl crate::family::Sheet {
+    fn enclosed_with(&self,[u,s]: [[f64;2];2],mut recent: Option<&mut Vec<LinePiece>>) -> Patch<2> {
         let (s0,s1) = (s[0].min(s[1]),s[0].max(s[1]));
         let uv = iv(u);
         let st = &self.stations;
         let mut out: Option<Patch<2>> = None;
-        for (j,sp) in st.spans.iter().enumerate() {
+        // Keep both pieces at a join, and the first or last for
+        // extrapolation. Point queries need only the incident pieces.
+        let first = st.spans.partition_point(|sp| sp[1] < s0).min(st.spans.len()-1);
+        for (j,sp) in st.spans.iter().enumerate().skip(first) {
+            if j > 0 && s1 < sp[0] { break }
             let last = j+1 == st.spans.len();
             // the end pieces take what lies past them
             let (lo,hi) = (if j == 0 { s0 } else { s0.max(sp[0]) },if last { s1 } else { s1.min(sp[1]) });
-            if j > 0 && s1 < sp[0] || !last && s0 > sp[1] || lo > hi { continue }
+            if lo > hi { continue }
             let (mid,half) = (Iv::point(0.5)*(Iv::point(sp[0])+Iv::point(sp[1])),Iv::point(0.5)*(Iv::point(sp[1])-Iv::point(sp[0])));
             let t = (Iv::new(lo,hi)-mid)/half;
-            let read = |t: Iv| -> (Vec<Iv>,Vec<Iv>) { self.coefficients(j).iter().map(|&a| {
-                // the number's coefficients in `t` (kept), then Horner's rule for it and its rate
-                let value = a.iter().rev().fold(Iv::point(0.),|acc,&x| acc*t+x);
-                let rate = (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+a[k]*Iv::point(k as f64))/half;
-                (value,rate)
-            }).unzip() };
-            let (n,dn) = read(t);
-            let mut p = run_enclosed(&self.run,&n,&dn,uv);
-            // (the point also by the mean value form about the box's middle, its rates the box's: a
-            // pose's turn read in intervals widens a point far from its origin by its distance
-            // times the turn, which the form does not)
             let (um,sm) = (0.5*(u[0]+u[1]),0.5*(lo+hi));
-            // (a contact's middle is the sheet's own point there — its root polished, exact to its
-            // rounding — not its series read in intervals: those stand off the root by the
-            // coefficients' hold and the series' miss, which along a strip running a turn and a
-            // half up a thread's flank was 1.7e-6 for a box of any size, thirty times the
-            // kernel's tolerance, and a rail touching a wall was left a box no search could part)
-            let c = match self.run {
-                crate::family::Run::Contact(_) if sm >= st.spans[0][0] && sm <= st.spans[st.spans.len()-1][1] => {
-                    let x = crate::geom::SurfaceDefinition::d1(self,[um,sm]).0;
-                    let pad = 1e-13*(1.+x.iter().fold(0f64,|a,v| a.max(v.abs())));
-                    x.map(|v| Iv::new(v-pad,v+pad))
-                }
-                _ => { let (nm,dnm) = read((Iv::point(sm)-mid)/half); run_enclosed(&self.run,&nm,&dnm,Iv::point(um)).at }
+            let (mut p,c) = if matches!(self.run,crate::family::Run::Line) {
+                let read = || LinePiece::read(self,j,[lo,hi],t,(Iv::point(sm)-mid)/half,half);
+                let centre = Iv::point(um);
+                if let Some(pieces) = recent.as_deref_mut() {
+                    if let Some(piece) = pieces.iter().rev().find(|p| p.j == j && p.span == [lo,hi]) {
+                        piece.at(uv,centre)
+                    } else {
+                        if pieces.len() == 16 { pieces.clear() }
+                        pieces.push(read());
+                        pieces.last().unwrap().at(uv,centre)
+                    }
+                } else { read().at(uv,centre) }
+            } else {
+                let read = |t: Iv| -> (Vec<Iv>,Vec<Iv>) { self.coefficients(j).iter().map(|&a| {
+                    // the number's coefficients in `t` (kept), then Horner's rule for it and its rate
+                    let value = a.iter().rev().fold(Iv::point(0.),|acc,&x| acc*t+x);
+                    let rate = (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+a[k]*Iv::point(k as f64))/half;
+                    (value,rate)
+                }).unzip() };
+                let (n,dn) = read(t);
+                let p = run_enclosed(&self.run,&n,&dn,uv);
+                // (the point also by the mean value form about the box's middle, its rates the box's: a
+                // pose's turn read in intervals widens a point far from its origin by its distance
+                // times the turn, which the form does not)
+                // (a contact's middle is the sheet's own point there — its root polished, exact to its
+                // rounding — not its series read in intervals: those stand off the root by the
+                // coefficients' hold and the series' miss, which along a strip running a turn and a
+                // half up a thread's flank was 1.7e-6 for a box of any size, thirty times the
+                // kernel's tolerance, and a rail touching a wall was left a box no search could part)
+                let c = match self.run {
+                    crate::family::Run::Contact(_) if sm >= st.spans[0][0] && sm <= st.spans[st.spans.len()-1][1] => {
+                        let x = crate::geom::SurfaceDefinition::d1(self,[um,sm]).0;
+                        let pad = 1e-13*(1.+x.iter().fold(0f64,|a,v| a.max(v.abs())));
+                        x.map(|v| Iv::new(v-pad,v+pad))
+                    }
+                    _ => { let (nm,dnm) = read((Iv::point(sm)-mid)/half); run_enclosed(&self.run,&nm,&dnm,Iv::point(um)).at }
+                };
+                (p,c)
             };
             let (du,ds) = (uv-Iv::point(um),Iv::new(lo,hi)-Iv::point(sm));
             p.at = std::array::from_fn(|k| p.at[k].meet(c[k]+p.d[0][k]*du+p.d[1][k]*ds));

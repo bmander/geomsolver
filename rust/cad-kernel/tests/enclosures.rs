@@ -744,3 +744,266 @@ fn seed_segments_cover_curved_contacts_in_both_directions() {
         } } }
     }
 }
+
+/// Two station pieces sharing a knot. Allow a deliberate jump for
+/// testing that an ordering on each piece alone does not suffice.
+fn ruled_pieces(numbers: impl Fn(f64,usize) -> [f64;6]) -> Arc<Sheet> {
+    let spans = [[0.,0.5],[0.5,1.]];
+    let at = spans.map(|[a,b]| NODES.map(|t| 0.5*(a+b+(b-a)*t)));
+    let stations = Arc::new(Stations::new(spans.to_vec(),at.to_vec()).unwrap());
+    let nodes = at.iter().enumerate().flat_map(|(j,piece)| {
+        piece.map(|s| numbers(s,j).to_vec())
+    }).collect();
+    Arc::new(Sheet::new(Run::Line,stations,nodes,false).unwrap())
+}
+
+#[test]
+fn projected_rail_motion_excludes_only_ordered_fans() {
+    use cad_kernel::swept::general::ordered_fan;
+    let ordered = |s: Arc<Sheet>| ordered_fan(&s,1e-8);
+    assert!(ordered(ruled_pieces(|s,_| [0.,0.,0.,1.,s,0.])));
+    assert!(ordered(ruled_pieces(|s,_| [1.,s,0.,0.,0.,0.])));
+    assert!(ordered(ruled_pieces(|s,_| [0.,s,0.,1.,s,0.])));
+    // Fold, interior crossing, and a backwards jump between pieces.
+    assert!(!ordered(ruled_pieces(|s,_| [0.,0.,0.,1.,s*(1.-s),0.])));
+    assert!(!ordered(ruled_pieces(|s,_| [0.,s,0.,1.,1.-s,0.])));
+    assert!(!ordered(ruled_pieces(|s,j| [0.,0.,0.,1.,s-0.25*j as f64,0.])));
+}
+
+#[test]
+fn a_rim_and_a_rail_cross_both_pieces_of_a_ruled_sheet() {
+    use cad_kernel::family::{Rim,Rail};
+    let wall = ruled_pieces(|s,_| {
+        let z = (s-0.5)*(s-0.5);
+        [0.,s,z,1.,s,z]
+    });
+    let surface = Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::of_shared(wall));
+    let other = ruled_pieces(|s,_| [0.4,s,0.04,0.4+s,1.+s,0.04]);
+    for curve in [Rim::curve(other.clone(),0.),Rail::curve(other,0.)] {
+        assert!(!cad_kernel::query::ruled::separated(&curve,[0.,1.],&surface,1e-8));
+        let met = curve_surface_searched(&curve,[0.,1.],&surface,1e-8);
+        let Meets::At(mut roots) = met else { panic!("{met:?}") };
+        roots.sort_by(|a,b| a.0.total_cmp(&b.0));
+        assert_eq!(roots.len(),2);
+        for ((t,touch),want) in roots.into_iter().zip([0.3,0.7]) {
+            assert!(!touch && (t-want).abs() < 1e-8,"{t} vs {want}");
+        }
+    }
+}
+
+/// A Whitney umbrella with two points on each crossing, parameterized
+/// by (u - c, (u - c) t, t²). At ±h the points coincide exactly
+/// for u=c, away from the rim at t=0. Moving c outside the ruling
+/// leaves the scalar root but removes the intersection on the sheet.
+#[test]
+fn a_divided_fold_witness_is_interior_and_off_the_rim() {
+    use cad_kernel::swept::fold_witness::crosses;
+    let fan = |c: f64, height: f64| {
+        let stations = Arc::new(Stations::new(vec![[-1.,1.]],vec![NODES]).unwrap());
+        let nodes = NODES.map(|t| {
+            let z = height*t*t;
+            vec![-c,-c*t,z,1.-c,(1.-c)*t,z]
+        });
+        Sheet::new(Run::Line,stations,nodes.to_vec(),false).unwrap()
+    };
+    for sign in [-1.,1.] {
+        let sheet = fan(0.3,sign);
+        assert!(crosses(&sheet,[-0.2,0.,0.4],1e-9));
+        assert!(crosses(&sheet,[-0.01,0.,0.01],1e-9));
+        assert!(!crosses(&sheet,[-1e-6,0.,1e-6],1e-9));
+        assert!(!crosses(&fan(1.2,sign),[-0.2,0.,0.4],1e-9));
+    }
+    assert!(!crosses(&fan(0.3,0.),[-0.2,0.,0.4],1e-9));
+    let translation = ruled_pieces(|s,_| [0.,s,0.,1.,s,0.]);
+    assert!(!crosses(&translation,[0.,0.3,0.5],1e-9));
+    assert!(!crosses(&translation,[0.,0.5,1.],1e-9));
+}
+
+fn fold_sheet(rails: impl Fn(f64) -> [f64;6]) -> Sheet {
+    let stations = Arc::new(Stations::new(vec![[-1.,1.]],vec![NODES]).unwrap());
+    let nodes = NODES.map(|t| rails(t).to_vec());
+    Sheet::new(Run::Line,stations,nodes.to_vec(),false).unwrap()
+}
+
+#[test]
+fn a_fold_cubic_encloses_a_moving_midpoint_and_a_rational_fraction() {
+    use cad_kernel::swept::fold_curve::certified;
+    use cad_kernel::util::space::distance;
+    // S = (u-c, (u-c)t + u t³, t²+g t³). Equality of heights at m±√z
+    // gives 2m + g(3m²+z) = 0. Equality of y then fixes u uniquely.
+    let (c,g) = (0.3,0.25);
+    let rails = |t:f64| {
+        let z = t*t*(1.+g*t);
+        [-c,-c*t,z,1.-c,(1.-c)*t+t*t*t,z]
+    };
+    let sheet = fold_sheet(rails);
+    let mid = |z:f64| -g*z/(1.+(1.-3.*g*g*z).sqrt());
+    let exact = |z:f64| {
+        let m = mid(z);
+        let t = m+z.sqrt();
+        let u = c/(1.+3.*m*m+z);
+        [u-c,(u-c)*t+u*t*t*t,t*t*(1.+g*t)]
+    };
+    let m = mid(0.25);
+    let pins = [exact(0.),exact(0.25)];
+    let fit = |tol| certified(&sheet,[c,0.],[m-0.5,m+0.5],pins,tol).unwrap();
+    let (coarse,_) = fit(1e-3);
+    let (b,bound) = fit(1e-7);
+    assert!(coarse.poles.len() < b.poles.len());
+    assert_eq!(b.poles[0],pins[0]);
+    assert_eq!(*b.poles.last().unwrap(),pins[1]);
+    assert!(bound <= 0.5e-7);
+    for i in 0..=1024 {
+        let z = i as f64/4096.;
+        assert!(distance(b.point(z),exact(z)) <= bound);
+    }
+}
+
+#[test]
+fn a_fold_cubic_accounts_for_the_corner_and_checks_the_whole_domain() {
+    use cad_kernel::swept::fold_curve::certified;
+    let fan = |k:f64,height:f64| fold_sheet(|t| {
+        let y = -t*(0.3+k*t*t*(0.25-t*t));
+        let z = height*t*t;
+        [-0.3,y,z,0.7,y+t,z]
+    });
+    let fit = |s:&Sheet,offset:f64| certified(s,[0.3,0.],[-0.5,0.5],
+        [[offset,0.,0.],[0.,0.,0.25]],1e-7);
+    let sheet = fan(0.,1.);
+    let (b,bound) = fit(&sheet,3e-7).unwrap();
+    assert_eq!(b.poles.len(),4);
+    assert_eq!(b.poles[0],[3e-7,0.,0.]);
+    assert!((3e-7..=8e-7).contains(&bound));
+    assert!(fit(&sheet,1e-5).is_none());
+    // Both endpoints have u = 0.3, but u = 1.3 at z = 1/8.
+    assert!(fit(&fan(64.,1.),0.).is_none());
+    assert!(fit(&fan(0.,0.),0.).is_none());
+    // The same linear crossing continues through the station at 0.5.
+    let two = ruled_pieces(|s,_| {
+        let t = s-0.45;
+        [-0.3,-0.3*t,t*t,0.7,0.7*t,t*t]
+    });
+    let (b,bound) = certified(&two,[0.3,0.45],[0.35,0.55],[[0.;3],[0.,0.,0.01]],1e-7).unwrap();
+    assert_eq!(b.poles.len(),7);
+    assert!(bound <= 0.5e-7);
+    assert!((b.knots[4]-0.04).abs() < 1e-10);
+    // A large gap at the join must not be hidden by pinning the end.
+    let jump = ruled_pieces(|s,piece| {
+        let t = s-0.45;
+        let y = -0.3*t + 0.001*piece as f64;
+        [-0.3,y,t*t,0.7,y+t,t*t]
+    });
+    assert!(certified(&jump,[0.3,0.45],[0.35,0.55],
+        [[0.;3],[-0.005,0.0005,0.01]],1e-7).is_none());
+}
+
+#[test]
+fn a_fold_cubic_crosses_both_station_boundaries_and_tracks_each_kink() {
+    use cad_kernel::swept::fold_curve::certified;
+    use cad_kernel::util::space::distance;
+    // X = (u-c, t*(u-c-f(t)), t²). The first crossing changes the
+    // forward rail's polynomial, the next changes the backward one.
+    // Reflect time to exercise the opposite order.
+    for sign in [-1.,1.] {
+        let (a,b) = if sign > 0. {(-0.6,0.4)} else {(-0.4,0.6)};
+        let spans = [[-1.,a],[a,b],[b,1.]];
+        let times = spans.map(|[a,b]| NODES.map(|x| (a+b+(b-a)*x)*0.5));
+        let stations = Arc::new(Stations::new(spans.to_vec(),times.to_vec()).unwrap());
+        let f = |t:f64| 0.02*(sign*t-0.4).max(0.)-0.03*(-sign*t-0.6).max(0.);
+        let nodes = times.into_iter().flatten().map(|t| {
+            let y = t*(-0.3-f(t));
+            vec![-0.3,y,t*t,0.7,y+t,t*t]
+        }).collect();
+        let sheet = Sheet::new(Run::Line,stations,nodes,false).unwrap();
+        let exact = |h:f64| [0.5*(f(h)+f(-h)),0.5*h*(f(-h)-f(h)),h*h];
+        let pins = [exact(0.),exact(0.75)];
+        let (curve,bound) = certified(&sheet,[0.3,0.],[-0.75,0.75],pins,1e-6).unwrap();
+        assert!(bound <= 0.5e-6);
+        for h in [0.4,0.6] {
+            assert!(curve.knots.iter().any(|k| (k-4.*h*h).abs() < 1e-9));
+        }
+        for i in 0..=1024 {
+            let h = 0.75*i as f64/1024.;
+            assert!(distance(curve.point(4.*h*h),exact(h)) <= bound);
+        }
+    }
+}
+
+#[test]
+fn oblique_ruled_separation_respects_the_contact_tolerance() {
+    use cad_kernel::family::{Rim,Rail};
+    use cad_kernel::query::ruled::separated;
+    // The coordinate boxes overlap. The wall lies on z=x+y.
+    let wall = ruled_pieces(|s,_| [0.,s,s,1.,s,1.+s]);
+    let surface = Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::of_shared(wall));
+    for offset in [-0.05,0.,0.05] {
+        let ends = ruled_pieces(|_,_| [0.1,0.1,0.2+offset,0.9,0.9,1.8+offset]);
+        let moving = ruled_pieces(|s,_| [s,s,2.*s+offset,1.+s,s,1.+2.*s+offset]);
+        let rail = Rail::curve(moving,0.3);
+        assert!(!separated(&rail,[-0.1,1.],&surface,0.001));
+        for curve in [Rim::curve(ends,0.5),rail] {
+            assert_eq!(separated(&curve,[0.,1.],&surface,0.001),offset != 0.);
+            // Coordinate-wise padding adds three contributions in this direction.
+            assert!(!separated(&curve,[0.,1.],&surface,0.02));
+            assert!(!separated(&curve,[0.,1.],&surface,f64::NAN));
+        }
+    }
+}
+
+#[test]
+fn ruled_separation_keeps_interior_tangencies_and_both_sides_of_a_knot() {
+    use cad_kernel::family::Rail;
+    use cad_kernel::query::ruled::separated;
+    let wall = ruled_pieces(|s,_| [0.,s,0.,1.,s,0.]);
+    let surface = Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::of_shared(wall));
+    let rail = |height: fn(f64,usize)->f64| Rail::curve(ruled_pieces(|s,j| {
+        let z = height(s,j);
+        [0.,s,z-1.,1.,s,z+1.]
+    }),0.5);
+    let tangent = rail(|s,_| (s-0.37).powi(2)*(1.+s.powi(3)));
+    assert!(!separated(&tangent,[0.,1.],&surface,1e-8));
+    assert!(separated(&tangent,[0.55,1.],&surface,1e-8));
+    let jump = rail(|s,j| 0.5-s+j as f64);
+    assert!(!separated(&jump,[0.5,1.],&surface,1e-8));
+    assert!(separated(&jump,[0.51,1.],&surface,1e-8));
+}
+
+#[test]
+fn ruled_separation_covers_the_rounded_station_coordinates() {
+    use cad_kernel::family::Rail;
+    use cad_kernel::query::ruled::separated;
+    // Here the nearest midpoint is 1/8 below the true midpoint, so
+    // the station evaluator reaches a normalized x greater than one.
+    let a = 2_f64.powi(50);
+    let b = a+5.25;
+    let at = [a,a+1.,a+2.,a+3.,a+4.,b];
+    let st = Stations::new(vec![[a,b]],vec![at]).unwrap();
+    let nodes = at.map(|s| vec![0.,0.5,b-s,1.,0.5,b-s]).to_vec();
+    let moving = Sheet::new(Run::Line,Arc::new(st),nodes,false).unwrap();
+    let curve = Rail::curve(Arc::new(moving),0.5);
+    let wall = ruled_pieces(|s,_| [0.,s,0.,1.,s,0.]);
+    let surface = Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::of_shared(wall));
+    assert!(curve.point(b)[2].abs() < 1e-8);
+    assert!(!separated(&curve,[a,b],&surface,1e-8));
+}
+
+#[test]
+fn ruled_separation_keeps_contacts_on_quintic_walls() {
+    use cad_kernel::family::{Rim,Rail};
+    use cad_kernel::query::ruled::separated;
+    // Place an independent rim and rail through known points on
+    // a twisted, curved wall, including both boundaries and the joint.
+    let wall = ruled_pieces(|s,_| {
+        [s*s,0.,s.powi(5),1.-s,s.powi(3),2.*s-s.powi(4)]
+    });
+    let surface = Surface::Defined(Frame::WORLD,cad_kernel::geom::DefinedSurface::of_shared(wall));
+    for i in 0..=12 {
+        for j in 0..=20 {
+            let [x,y,z] = surface.point([i as f64/12.,j as f64/20.]);
+            let path = ruled_pieces(|s,_| [x-0.5,y+s-0.25,z, x+0.5,y+s-0.25,z]);
+            for curve in [Rim::curve(path.clone(),0.25),Rail::curve(path,0.5)] {
+                assert!(!separated(&curve,[0.,1.],&surface,1e-8),"{i} {j}");
+            }
+        }
+    }
+}

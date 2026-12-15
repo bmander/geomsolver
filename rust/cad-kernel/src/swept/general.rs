@@ -42,27 +42,25 @@
 //! taken as that cylinder (`on_a_cylinder`, its faces' parameters its edges inverted onto it), so the
 //! trim knows them as one surface; and its bottom edge's strip is cut where it leaves the bar posed at
 //! the start (the branch from the rim's corner in `contacts::pose_meeting`, each end at its own
-//! nearest corner). A cube tumbling two degrees builds too, and five: two edges' fans sharing a
-//! vertex are given its path, and where they cross a second time beside it, that branch too
-//! (`beside_rails`, traced from where an edge of either crosses the other). What the trim still
-//! refuses:
+//! nearest corner).
 //!
-//! - **the cube turned farther** (brep-bench's `tumbling-cube`, 15° and 75°): an edge's fan passes
-//!   back through itself, two of its strips crossing — cut into runs of stretches, each its own
-//!   surface and candidate, their crossing given (`crossed`, #942 T1d-cube) — and two fans from one
-//!   corner cross a second time beside the corner's path, a branch that runs into the path where the
-//!   two come to touch and whose trace stops some 1e-3 short of it, its ends open, parting nothing.
+//! **The tumbling cube** (brep-bench, ±75°) has edge fans that cross themselves. We split
+//! them into runs and give the trim the crossing between runs (`crossed`, #942 T1d-cube).
+//! Two fans can also meet again beside their shared vertex's path (`beside_rails`). Near a
+//! fold the nearest edge in space can belong to a different leaf. `Located::face_place`
+//! checks for this before relying on a local side test during membership queries.
 //!
-//! - **the straight bevel's tooth swept whole**: its toe and heel slide in their own planes as it
-//!   passes the middle of its mesh (`slides`, #1040), read there as their limits either side and
-//!   posed there as candidates of their own; its trim refuses a cap's wall just past the slide, "a
-//!   family has a hole in no piece". Cut from its blank (brep-bench's
-//!   `straight-bevel-gear-cut-by-its-pinion`) it is built: the motion holds O still, and within the
-//!   shell about O the blank lies in the caps never enter (`candidates_within`).
+//! **The straight bevel's tooth swept whole** remains a limitation. Its toe and heel slide
+//! in their own planes as it passes the middle of its mesh (`slides`, #1040). We take the
+//! limits on either side and pose them as candidates of their own. The trim refuses a cap's
+//! wall just past the slide with "a family has a hole in no piece". The cut from its blank
+//! (brep-bench's `straight-bevel-gear-cut-by-its-pinion`) succeeds because the motion holds O
+//! still and the caps never enter the shell containing the blank (`candidates_within`).
 //!
-//! And a face that is no plane (its contact a curve that moves over it and changes as it goes), an
-//! edge that is no line, and a contact running along an edge (a face's `n · v` nought along one of
-//! its edges at an instant) are refused by name (`Unbuilt::Curved`).
+//! A straight edge can touch along its whole length at one instant. Its first variation
+//! selects the limiting contact on either side (`Tool::edge_contact`). Persistent or
+//! higher-order coincidences with no resolved first variation remain unsupported, as do
+//! nonplanar faces and nonlinear edges on this path.
 use crate::family::{Rail,Rim,Run,Sheet};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
@@ -100,10 +98,17 @@ fn parameters_of(located: &Located) -> [[f64;2];2] {
 pub(super) const SHALLOWEST: f64 = 1e-2;
 
 pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Vec<Curve> {
+    let seeds = beside_seeds(a,sa,b,sb,rails,shallowest,tol);
+    trace_beside(a,sa,b,sb,rails,tol,seeds,&[])
+}
+
+struct Seeds { points: Vec<V>,lo: V,hi: V }
+
+fn beside_seeds(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],shallowest: f64,tol: f64) -> Option<Seeds> {
     let (la,ha) = a.bounds();
     let (lb,hb) = b.bounds();
     let (lo,hi): (V,V) = (std::array::from_fn(|k| la[k].max(lb[k])-tol),std::array::from_fn(|k| ha[k].min(hb[k])+tol));
-    if (0..3).any(|k| lo[k] > hi[k]) { return Vec::new() }
+    if (0..3).any(|k| lo[k] > hi[k]) { return None }
     let off_rails = |p: V| rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > 2.*tol);
     let clock = crate::util::clock::Instant::now();
     let mut seeds: Vec<V> = Vec::new();
@@ -132,7 +137,12 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
     }
     if crate::timing() { eprintln!("general: beside rails seeded in {:?}",clock.elapsed()) }
     if crate::debug() { eprintln!("general: beside rails from {:?}: {} seeds {:?}",rails.first().and_then(|r| crate::geom::curve_domain(r).map(|d| r.point(d[0]))),seeds.len(),seeds) }
-    if seeds.is_empty() { return Vec::new() }
+    (!seeds.is_empty()).then_some(Seeds {points:seeds,lo,hi})
+}
+
+fn trace_beside(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],tol: f64,seeds: Option<Seeds>,known: &[(V,Curve)]) -> Vec<Curve> {
+    let Some(Seeds {points:seeds,lo,hi}) = seeds else { return Vec::new() };
+    let off_rails = |p: V| rails.iter().all(|r| distance(r.point(r.inverse(p)),p) > 2.*tol);
     // (each seed met on its own, one already on a branch met skipped: where the march in space is
     // refused — two fans all but tangent, the cube tumbling 75°, meeting at 0.02° where the branch
     // reaches the pinch a third's rail starts at — the one fallback marches it in the two sheets'
@@ -146,7 +156,11 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
         // the first, and the two laid side by side closed no face, #942 T1d-cube)
         let sine = crate::util::space::norm(cross(sa.gradient(p),sb.gradient(p)));
         let reach = crate::tolerant::on_meeting(tol,sine);
-        let on = traced.iter().any(|c| distance(c.point(c.inverse(p)),p) <= reach);
+        // A prebuilt curve has not yet been reached by this march.
+        // Require coincidence on the curve itself, without widening
+        // by the inverse sine near a tangency.
+        let on = known.iter().any(|(_,c)| distance(c.point(c.inverse(p)),p) <= Tol::new(tol).on_curve()) ||
+            traced.iter().any(|c| distance(c.point(c.inverse(p)),p) <= reach);
         if on { continue }
         match crate::meeting::through(sa,da,sb,db,&[p],lo,hi,Tol::new(tol)) {
             Ok(t) => traced.extend(t),
@@ -188,7 +202,19 @@ pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surfac
             // the sine of the walls' angle, signed along the rail
             let signed = |s: f64| { let (q,d) = r.d1(s); dot(cross(unit(sa,q),unit(sb,q)),normalised(d).unwrap_or([0.;3])) };
             let w = reach/norm(r.d1(f).1).max(1e-300);
-            let s = changed(signed,f,[(f-w).max(r0),(f+w).min(r1)])?;
+            let s = changed(signed,f,[(f-w).max(r0),(f+w).min(r1)]).or_else(|| {
+                // At the end of the motion there is no second side
+                // on which to bracket a sign change. Require a shared
+                // corner and tangent regular fans at the endpoint.
+                if ![sa,sb].iter().all(|s| s.defined::<Sheet>().is_some_and(|h| matches!(h.run,Run::Line))) {
+                    return None
+                }
+                [r0,r1].into_iter().filter(|&s| {
+                    let q = r.point(s);
+                    distance(p,q) <= reach && dot(unit(sa,q),unit(sb,q)).abs() > 1.-1e-12 &&
+                        [a,b].iter().all(|wall| wall.vertices().iter().any(|v| distance(v.p,q) <= tol))
+                }).min_by(|x,y| (x-f).abs().total_cmp(&(y-f).abs()))
+            })?;
             let q = r.point(s);
             (distance(q,p) <= reach).then_some((q,Some(r)))
         })
@@ -664,6 +690,29 @@ fn corner_on(a: &Brep,b: &Brep,r: &Curve,q: V,within: f64,tol: f64) -> Option<V>
         .filter(|&v| distance(r.point(r.inverse(v)),v) <= tol).min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q)))
 }
 
+/// At a fixed time a straight edge has constant ruling D and
+/// velocity affine in u. Thus the velocity across D is a + u b.
+/// Its only possible isolated zero is -a·b / |b|². A small residual
+/// alone is insufficient: require a common corner and a resolved
+/// two-time crossing before splitting a previously uncut sheet.
+fn missed_pinch(sheet: &Sheet, at: f64, left: &Brep, right: &Brep, tol: f64) -> bool {
+    let a = across(sheet,at,0.);
+    let b = sub(across(sheet,at,1.),a);
+    let bb = dot(b,b);
+    if bb == 0. { return false }
+    let u = -dot(a,b)/bb;
+    if !(0. < u && u < 1.) || norm(add(a,scale(b,u))) > 1e-7*norm(b) { return false }
+    let p = sheet.d1([u,at]).0;
+    let Some(start) = left.vertices().iter().map(|v| v.p).find(|&q| {
+        distance(q,p) <= crate::tolerant::ON_CURVE*tol &&
+        right.vertices().iter().any(|w| distance(q,w.p) <= tol)
+    }) else { return false };
+    let Some(handle) = handle(sheet,at,u,Some(start),sheet.span(),tol) else { return false };
+    let Some([_,end]) = crate::geom::curve_domain(&handle) else { return false };
+    let q = handle.point(end);
+    distance(q,sheet.rim(u,at).0) > crate::tolerant::ON_CURVE*tol
+}
+
 /// **The pinches on a fan's rim at `at`**: where its rate across the rim (`Sₛ` less its part along
 /// the rim) turns over — read at `PINCH_LOOKS` places along the rim, each change halved to the
 /// rounding — the points its sheet is singular at, where a crossing of the fan with itself is born.
@@ -749,8 +798,20 @@ fn handle(sheet: &Sheet,at: f64,up: f64,start: Option<V>,[lo,hi]: [f64;2],tol: f
         if table.len() > 4096 { break }
     }
     if table.len() < 2 { return None }
-    // the curve: the pinch, then the solved points, by chord length
+    // Keep the discovered exit and the corner shared by both walls.
     let point = |t: f64,x: [f64;3]| sheet.d1([x[0],at-t]).0;
+    let &(t,x) = table.last()?;
+    if let Some((b,error)) = super::fold_curve::certified(sheet,[up,at],[at-t,x[2]],[x0,point(t,x)],tol) {
+        if b.poles.len() <= table.len()+1 {
+            if crate::timing() {
+                let spans = &sheet.stations.spans;
+                let pieces = spans.partition_point(|s| s[1] < x[2])-spans.partition_point(|s| s[1] < at-t)+1;
+                eprintln!("fold cubic: {} samples, {} poles, bound {} tol, {} station pieces",table.len()+1,b.poles.len(),error/tol,pieces)
+            }
+            return Some(Curve::BSpline(Arc::new(b)))
+        }
+    }
+    // Inconclusive or larger fit: interpolate by chord length.
     for _ in 0..8 {
         let mut ps: Vec<V> = vec![x0];
         ps.extend(table.iter().map(|&(t,x)| point(t,x)));
@@ -867,11 +928,11 @@ enum End {
 /// (`+1` from after, `−1` from before) and the twist's second rate `ddw` (`rate2`), what those faces'
 /// contact is read from there (`Tool::first`, `Tool::fold`).
 #[derive(Clone,Copy,Debug)]
-struct Moving { w: Twist,dw: Twist,at: Option<At> }
+struct Moving { w: Twist,dw: Twist,at: Option<At>,side: f64 }
 
-/// Where a `Moving` stands at one of the tool's slides: its index, the side read from, `ddw`.
+/// Where a `Moving` stands at one of the tool's slides: its index and `ddw`.
 #[derive(Clone,Copy,Debug)]
-struct At { slide: usize,side: f64,ddw: Twist }
+struct At { slide: usize,ddw: Twist }
 
 /// A piece of an instant's contact, from its first end to its second.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -979,7 +1040,7 @@ impl<'a> Tool<'a> {
     /// The side `m` is read from and the twist's second rate, where face `f` slides in its own
     /// plane at `m`'s instant (`slides`).
     fn sliding(&self,m: &Moving,f: usize) -> Option<(f64,Twist)> {
-        m.at.filter(|a| self.slides[a.slide].1.contains(&f)).map(|a| (a.side,a.ddw))
+        m.at.filter(|a| self.slides[a.slide].1.contains(&f)).map(|a| (m.side,a.ddw))
     }
 
     /// **The twist face `f`'s `n · v` is read under at `m`**: the instant's own; or where the face
@@ -996,10 +1057,30 @@ impl<'a> Tool<'a> {
 
     /// Face `f`'s `n · v` along edge `e` at `m` (`first`): its value at `p₀` and its rate to `p₁`.
     fn along(&self,m: &Moving,f: usize,e: usize) -> [f64;2] {
-        let w = self.first(m,f);
-        let ([p0,p1],_) = self.edges[e].unwrap();
+        self.edge_contact(m,f,e).0
+    }
+
+    /// The two affine coefficients and whether a whole edge is in contact.
+    /// At an isolated coincidence A = B = 0, divide A + u B by the time
+    /// increment. Its limit is A' + u B'. The sign reverses on the left,
+    /// while any isolated root is the same from either side. An interior
+    /// event sample uses the right limit. See lean/AlignedContact.lean.
+    fn edge_contact(&self,m: &Moving,f: usize,e: usize) -> ([f64;2],bool) {
+        let ([p,q],_) = self.edges[e].unwrap();
         let n = self.faces[f].0;
-        [dot(n,w.velocity(p0)),dot(n,cross(w.omega,sub(p1,p0)))]
+        let line = |v: Twist| [dot(n,v.velocity(p)),dot(n,cross(v.omega,sub(q,p)))];
+        let g = line(self.first(m,f));
+        if m.side == 0. && g != [0.,0.] { return (g,false) }
+        // A cut isolated by bisection can be off by rounding. Check
+        // both ends and exclude whole-face slides, handled by first().
+        let round = |v: Twist| 1e-13*(norm(v.v0)+norm(v.omega)*norm(p).max(norm(q)));
+        if self.sliding(m,f).is_some() || g[0].abs().max((g[0]+g[1]).abs()) > round(m.w)
+            || norm(cross(n,m.w.omega)) <= 1e-13*norm(m.w.omega) {
+            return (g,false)
+        }
+        let [a,b] = line(m.dw);
+        if a.abs().max((a+b).abs()) <= round(m.dw) { return (g,false) }
+        (if m.side < 0. { [-a,-b] } else { [a,b] },true)
     }
 
     /// Where `end` stands at instant `m`, in the tool.
@@ -1054,8 +1135,7 @@ impl<'a> Tool<'a> {
     }
 
     /// **The contact under twist `w`** (see the module): each sharp edge's stretches along it, then each
-    /// face's chords along its line, in that order; refused where a face's `n · v` vanishes all along
-    /// one of its edges.
+    /// face's chords along its line, in that order. Refuse unresolved whole-edge contacts.
     fn contact(&self,m: &Moving) -> Result<Vec<Piece>,Unbuilt> {
         let mut out = Vec::new();
         for (e,x) in self.edges.iter().enumerate() {
@@ -1228,10 +1308,24 @@ pub enum Within {
 /// the sweep's only within that part of space, and a trim of them is asked nowhere else.
 pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<Within>)
     -> Result<(Vec<Brep>,Vec<crate::topo::Given>,bool),Unbuilt> {
+    with_pinches(tool,path,roll,tol,around,&mut Pinches::Ignore)
+}
+
+/// A pinch can lie outside the surviving boundary. Splitting its fan
+/// changes the domains used by every incident intersection, including
+/// ones far from the pinch. Record the alternative and use it only
+/// if the ordinary arrangement cannot be closed.
+pub(super) enum Pinches { Ignore, Detect, Retry, Available, Split }
+
+pub(super) fn with_pinches(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,around: Option<Within>,pinches: &mut Pinches)
+    -> Result<(Vec<Brep>,Vec<crate::topo::Given>,bool),Unbuilt> {
     use crate::topo::Given;
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     let size = tool.size();
-    let exact = crate::family::EXACT*size.max(1.);
+    // The rail and the sheet carrying it are fitted independently.
+    // Even below unit size their combined positional error must fit
+    // the original edge tolerance.
+    let exact = (crate::family::EXACT*size.max(1.)).min(0.5*tol);
     let mut read = Tool::read(tool)?;
     match around {
         Some(Within::Shell {o,inner,r}) => read.away(o,inner,r),
@@ -1246,10 +1340,10 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     // at a slide, the limit there of the faces sliding (`Tool::first`), as each stretch's end is read
     let twist = |s: f64,side: f64| -> Result<Moving,Unbuilt> {
         let at = match read.slides.iter().position(|x| x.0 == s) {
-            Some(slide) if side != 0. => Some(At {slide,side,ddw:rate2(path,s)?}),
+            Some(slide) if side != 0. => Some(At {slide,ddw:rate2(path,s)?}),
             _ => None,
         };
-        Ok(Moving {w:Twist::body(path.at(s)?),dw:rate(path,s)?,at})
+        Ok(Moving {w:Twist::body(path.at(s)?),dw:rate(path,s)?,at,side})
     };
     // (two changes nearer than the roll's grain at the tolerance are one instant, #942 F6)
     let grain = super::closed::grain(tool,path,[a,b],tol)?;
@@ -1500,9 +1594,9 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     // lays over it, and its branches ran 1e-5 off both walls, one out and back along itself)
     let spans: Vec<Vec<[f64;2]>> = held.iter().map(|&bi| strips[bi].iter().map(|st| st.span).collect()).collect();
     let mut breps = breps;
-    let split = crossed(&mut breps,&spans,&surfaces,tol)?;
+    let split = crossed(&mut breps,&spans,&surfaces,tol,pinches)?;
     // (each split bearer's runs as the walls they are, once)
-    let walls: Vec<Option<Vec<(Brep,Surface)>>> = split.iter().zip(&breps).map(|(sp,b)| sp.as_ref().map(|(runs,_)| run_walls(b,runs))).collect();
+    let walls: Vec<Option<Vec<(Brep,Surface)>>> = split.iter().zip(&breps).map(|(sp,b)| sp.as_ref().map(|r| run_walls(b,&r.walls))).collect();
     let pieces = |x: usize| -> Vec<(&Brep,&Surface)> { match &walls[x] {
         None => vec![(&breps[x],&surfaces[x])],
         Some(w) => w.iter().map(|(b,s)| (b,s)).collect(),
@@ -1511,6 +1605,8 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
     // second or more a pair, 28 s of the hypoid's build one after another — and gathered in the
     // pairs' order, as they were)
     let pairs: Vec<(usize,usize)> = (0..held.len()).flat_map(|x| (x+1..held.len()).map(move |y| (x,y))).collect();
+    // Evaluate each event just once for all incident edge/face pairs.
+    let stations = cuts.iter().map(|&s| twist(s,if s == b { -1. } else { 1. })).collect::<Result<Vec<_>,_>>()?;
     let met_pairs = crate::util::par::map_in_order(&pairs,|&(x,y)| -> Result<(Option<Given>,Vec<Given>),Unbuilt> {
         let mut per_run: Vec<Given> = Vec::new();
         let (bi,bj) = (held[x],held[y]);
@@ -1552,6 +1648,17 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             (Bears::Edge(e),Bears::Face {face,..}) | (Bears::Face {face,..},Bears::Edge(e)) => {
                 let end = End::Root {edge:e,face};
                 let span = if let Bears::Face {..} = bearers[bi].of { bearers[bi].sheet.span() } else { bearers[bj].sheet.span() };
+                // At a whole-edge event the two walls meet on the
+                // ruling itself. Give that rim by identity as well as
+                // any ordinary contact paths on the adjacent intervals.
+                if read.faces[face].1.contains(&e) {
+                    let edge = if matches!(bearers[bi].of,Bears::Edge(_)) { bi } else { bj };
+                    for (&s,w) in cuts.iter().zip(&stations) {
+                        if span[0] <= s && s <= span[1] && read.edge_contact(w,face,e).1 {
+                            curves.push(Rim::curve(bearers[edge].sheet.clone(),s));
+                        }
+                    }
+                }
                 let holds = |shape: &[Piece]| shape.iter().any(|p| matches!(p,Piece::Chord {face:f,ends} if *f == face && ends.contains(&end)));
                 let given_at = |k: usize| k < shapes.len() && cuts[k] >= span[0] && cuts[k+1] <= span[1] && holds(&shapes[k]);
                 for (k,shape) in shapes.iter().enumerate() {
@@ -1604,7 +1711,13 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
                         .into_iter().flat_map(|c| on_wall(&c,sb,tol))
                         .flat_map(|c| completed(c,[sa,sb],&located,boxes,&births,size,tol)).collect::<Vec<_>>()).collect()
                 } else {
-                    beside_rails(a,sa,b,sb,&curves,shallowest,tol).into_iter().map(|c| ended_on_rails(c,a,sa,b,sb,&curves,tol)).collect()
+                    beside_rails(a,sa,b,sb,&curves,shallowest,tol).into_iter().map(|c| {
+                        let c = ended_on_rails(c,a,sa,b,sb,&curves,tol);
+                        if let (Bears::Edge(_),Bears::Edge(_),[rail]) = (bearers[bi].of,bearers[bj].of,curves.as_slice()) {
+                            return super::ruled_branch::compact(sa,sb,rail,&c,tol).unwrap_or(c)
+                        }
+                        c
+                    }).collect()
                 };
                 // (each piece of a branch beside a corner ended on the same rail gives the rail's
                 // stretch to the corner again: given once)
@@ -1682,8 +1795,23 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
             // (the strips' corners on the rim there, where a branch leaving the rim at the end of a
             // piece of the contact — beside where its `h` reads it — ends exactly)
             let at = if e == 0 { lo } else { hi };
+            // A second branch can leave an edge's end rim only
+            // where its normal speed vanishes. An ordinary corner
+            // near that root must not capture it just because both
+            // lie in the same marching cell (AlignedContact.lean).
+            let can_leave = |u: f64| {
+                let Bears::Edge(edge) = br.of else { return true };
+                let ([p,q],_) = read.edges[edge].unwrap();
+                let w = stations[if e == 0 { 0 } else { stations.len()-1 }].w;
+                let n = read.faces[fi].0;
+                let x = add(p,scale(sub(q,p),u));
+                dot(n,w.velocity(x)).abs() <= norm(cross(n,w.omega))*tol
+                    + 1e-13*(norm(w.v0)+norm(w.omega)*norm(x))
+            };
             let corners: Vec<[f64;2]> = if touch.is_none() { Vec::new() } else {
-                strips[held[k]].iter().flat_map(|st| (0..2).filter(move |&i| st.span[i] == at).flat_map(move |i| st.sides.iter().map(move |sd| [sd.u[i],e as f64]))).collect()
+                strips[held[k]].iter().flat_map(|st| (0..2).filter(move |&i| st.span[i] == at)
+                    .flat_map(move |i| st.sides.iter().map(move |sd| [sd.u[i],e as f64])))
+                    .filter(|c| can_leave(c[0])).collect()
             };
             curves.extend(super::contacts::pose_meeting(&Rolled(&br.sheet,br.sheet.span()),&f.surface,boxes[e][fi],touch,None,&corners,&place,tol));
         }
@@ -1752,10 +1880,96 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
         }
     }
     let (breps,given) = given_to_runs(breps,walls,&split,&surfaces,given,per_run,tol)?;
-    let mut out = breps;
+    let mut out = breps.into_iter().map(|b| with_poles(b,tol)).collect::<Vec<_>>();
     out.extend(poses);
     out.extend(slid);
     Ok((out,given,culled))
+}
+
+/// At a fixed end of a moving contact line the strip has two distinct
+/// parameter corners but only one spatial vertex. Preserve the parameter
+/// edge as a degenerate coedge, so arrangement cannot discard it as a
+/// short ordinary edge and strand its incident rims. Do this after
+/// generating meetings, which still need the original parameter rails.
+fn with_poles(b: Brep,tol: f64) -> Brep {
+    let mut poles = Vec::new();
+    for id in b.edge_ids() {
+        let e = b.edge(id);
+        let EdgeCurve::Curve(c) = &e.curve else { continue };
+        let Some(rail) = c.defined::<Rail>() else { continue };
+        let [p,q] = e.v.map(|v| b.vertex(v).p);
+        if distance(p,q) <= tol && rail.fixed_at(e.t,p,tol) {
+            poles.push((id,e.v));
+        }
+    }
+    if poles.is_empty() { return b }
+    let mut vertex: Vec<_> = b.vertex_ids().collect();
+    for &(_, [a,z]) in &poles {
+        let (i,j) = (vertex[a.index()],vertex[z.index()]);
+        for v in &mut vertex { if *v == j { *v = i } }
+    }
+    let ends: Vec<_> = b.edge_ids().map(|id| (id,b.edge(id).v.map(|x| vertex[x.index()]))).collect();
+    let mut out = b.edit();
+    for (id,_) in poles { out.make_edge_degenerate(id) }
+    for (id,v) in ends { out.set_edge_ends(id,v) }
+    out.compacted();
+    out.finish()
+}
+
+/// Can two distinct rulings meet away from a stationary endpoint?
+/// Project onto n × D(t), normal to the earlier ruling. By
+/// RuledBranch.ruledSecant the remaining gap is a convex combination
+/// of the two rails' projected displacements. Test *all* t against
+/// *all* velocity times at once. A strict sign on each moving rail
+/// leaves only a possible pole (RuledBranch.onlyPole).
+/// A false result is inconclusive and retains the full pair search.
+pub fn ordered_fan(sheet: &Sheet,tol: f64) -> bool {
+    use crate::enclose::{add3,c3,cross3,dot3,Enclosed};
+    use crate::util::interval::Iv;
+    if !matches!(sheet.run,Run::Line) || sheet.is_ring() || sheet.closed || !(tol.is_finite() && tol > 0.) { return false }
+    let [a,b] = sheet.span();
+    let mid = 0.5*(a+b);
+    let ends = [0.,1.].map(|u| sheet.rim(u,mid).0);
+    let pad = tol/16.;
+    // Bound a possible pole directly from its three quintics. At
+    // u=1, evaluating A + (B-A) would lose the cancellation of A.
+    let fixed = [0,1].map(|k| {
+        if distance(sheet.rim(k as f64,a).0,ends[k]) > pad { return false }
+        (0..sheet.stations.spans.len()).all(|j| {
+            let coeff = &sheet.coefficients(j)[3*k..3*k+3];
+            let delta = std::array::from_fn(|i| {
+                coeff[i].iter().rev().fold(Iv::point(0.),|v,&c| v*Iv::new(-1.,1.)+c)-Iv::point(ends[k][i])
+            });
+            dot3(delta,delta).hi() <= Iv::point(pad).square().lo()
+        })
+    });
+    if fixed == [true,true] { return false }
+    let rails = [0.,1.].map(|u| sheet.enclose([[u,u],[a,b]]));
+    // n is just a trial direction. Bound the ruling after allowing
+    // both ends to move by pad (pole identification and joins).
+    let moving = usize::from(fixed[0]);
+    let n = cross(sub(ends[1],ends[0]),rails[moving].d[1].map(Iv::mid));
+    let d = add3(rails[0].d[0],[Iv::new(-2.*pad,2.*pad);3]);
+    let sep = cross3(c3(n),d);
+    let positive = |dv| (0..2).all(|i| fixed[i] || dot3(sep,add3(rails[i].d[1],[dv;3])).lo() > 0.);
+    if !positive(Iv::point(0.)) { return false }
+
+    // Independent quintics may differ by roundoff at a join. At a
+    // knot enclose includes both sides. For a continuous representative
+    // move the left piece's end to the right piece's start, tapering
+    // the correction linearly to zero at the left piece's start.
+    let mut rate = 0f64;
+    for w in sheet.stations.spans.windows(2) {
+        let [lo,hi] = w[0];
+        for (i,&pole) in fixed.iter().enumerate() {
+            if pole { continue }
+            let join = sheet.enclose([[i as f64;2],[hi,hi]]);
+            let jump = norm(join.at.map(|x| (x-x).mag()));
+            if !(jump <= pad) { return false }
+            rate = rate.max((Iv::point(jump)/(Iv::point(hi)-Iv::point(lo))).mag());
+        }
+    }
+    rate.is_finite() && positive(Iv::new(-rate,rate))
 }
 
 /// **A bearer whose fan passes back through itself, its sheet a surface per run of stretches**
@@ -1774,7 +1988,7 @@ pub fn candidates_within(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,ar
 /// share and where they cross, met run against run as the wall restricted to each (past a stretch
 /// its own end pieces carried on, so two runs of one wall meet only where it crosses itself), so a
 /// branch is one curve across a run.
-fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f64) -> Result<Vec<Option<Runs>>,Unbuilt> {
+fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f64,policy: &mut Pinches) -> Result<Vec<Option<Runs>>,Unbuilt> {
     let surface_of = |sheet: &Sheet,[s0,s1]: [f64;2]| -> Result<Surface,Unbuilt> {
         let r = Arc::new(sheet.restricted([s0,s1]).map_err(Unbuilt::Failed)?.layered());
         let (p,du,ds) = r.d1([0.5,0.5*(s0+s1)]);
@@ -1785,13 +1999,19 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
     // per bearer split: its runs, each its span, surface and faces' indices, and the curves given
     // between each two runs
     let mut split: Vec<Option<Runs>> = vec![None;breps.len()];
+    // On a first pass, preserve the ordinary trim when a crossing
+    // cannot be separated from the rim at the worst meeting angle.
+    // Once that trim has failed, the existing retry can use a
+    // certified interior crossing beyond the ordinary off-rail band.
+    let clearance = if matches!(policy,Pinches::Retry | Pinches::Split) { 2.*tol }
+        else { Tol::new(tol).on_meeting(0.) };
     for x in 0..breps.len() {
         let Some(sheet) = surfaces[x].defined_shared::<Sheet>() else { continue };
         let sheet = &sheet;
         let mut stretches: Vec<[f64;2]> = spans[x].clone();
         stretches.sort_by(|a,b| a[0].total_cmp(&b[0]));
         stretches.dedup();
-        if stretches.len() < 2 { continue }
+        if stretches.len() < 2 || ordered_fan(sheet,tol) { continue }
         let alone: Vec<Surface> = stretches.iter().map(|&sp| surface_of(sheet,sp)).collect::<Result<_,_>>()?;
         let faces_on = |k: usize| -> Brep {
             let mut ed = breps[x].clone().edit();
@@ -1808,21 +2028,67 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         // (each two stretches met on their own, across the cores, gathered in order: a hundred and
         // more pairs a fan, 9 s of the hypoid's build one after another)
         let ij: Vec<(usize,usize)> = (0..stretches.len()).flat_map(|i| (i+1..stretches.len()).map(move |j| (i,j))).collect();
-        let met = crate::util::par::map_in_order(&ij,|&(i,j)| beside_rails(&pieces[i],&alone[i],&pieces[j],&alone[j],&rim(i,j),0.,tol));
-        let mut crossing: Vec<(usize,usize,Vec<Curve>)> = Vec::new();
-        for (&(i,j),met) in ij.iter().zip(met) {
-            if !met.is_empty() {
-                if crate::debug() { eprintln!("general: a fan crossing itself: its stretches over {:?} and {:?}, {} curves",stretches[i],stretches[j],met.len()) }
-                crossing.push((i,j,met));
+        // The split planner consumes only the indices. For a seeded
+        // pair sharing a rim, a single certified off-rim crossing
+        // suffices. Build curves on the resulting runs below.
+        let met = crate::util::par::map_in_order(&ij,|&(i,j)| {
+            let rails = rim(i,j);
+            let (a,sa,b,sb) = (&pieces[i],&alone[i],&pieces[j],&alone[j]);
+            let Some(seeds) = beside_seeds(a,sa,b,sb,&rails,0.,tol) else { return false };
+            let span = [stretches[i][0],stretches[i][1],stretches[j][1]];
+            if !rails.is_empty() && super::fold_witness::crosses(sheet,span,clearance) {
+                if crate::timing() { eprintln!("general: proved fan crossing over {span:?}") }
+                return true
+            }
+            !trace_beside(a,sa,b,sb,&rails,tol,Some(seeds),&[]).is_empty()
+        });
+        let mut crossing: Vec<(usize,usize)> = ij.into_iter().zip(met).filter_map(|(ij,hit)| hit.then_some(ij)).collect();
+        // A short self-intersection can lie entirely between the
+        // edge search seeds. Test shared rims analytically before
+        // concluding that the fan needs no split.
+        if crossing.is_empty() && matches!(sheet.run,Run::Line) && matches!(policy,Pinches::Detect | Pinches::Retry | Pinches::Split) {
+            for (i,w) in stretches.windows(2).enumerate() {
+                if w[0][1] == w[1][0] && missed_pinch(sheet,w[0][1],&pieces[i],&pieces[i+1],tol) {
+                    if matches!(policy,Pinches::Detect | Pinches::Retry) {
+                        *policy = Pinches::Available;
+                        break;
+                    }
+                    crossing.push((i,i+1));
+                }
             }
         }
         if crossing.is_empty() { continue }
         // the fewest cuts parting every two crossing stretches: each pair's first cut at its later
         // stretch where no cut already parts it (the earliest-ending first)
-        let mut by_end: Vec<(usize,usize)> = crossing.iter().map(|c| (c.0,c.1)).collect();
+        let mut by_end = crossing;
         by_end.sort_by_key(|&(i,j)| (j,i));
         let mut cuts: Vec<usize> = Vec::new();
-        for (i,j) in by_end { if !cuts.iter().any(|&c| c > i && c <= j) { cuts.push(j) } }
+        for &(i,j) in &by_end { if !cuts.iter().any(|&c| c > i && c <= j) { cuts.push(j) } }
+        // A crossing may reach a fold just before the first detected
+        // pair. Prefer that common corner as a section when it separates
+        // all the same pairs. The two runs can then share the exact
+        // pinch and use its regular continuation instead of marching
+        // onto a nearby, nonsingular rim.
+        let mut adjacent = Vec::new();
+        if matches!(sheet.run,Run::Line) {
+            for cut in &mut cuts {
+                let first = by_end.iter().filter(|&&(i,j)| i < *cut && *cut <= j)
+                    .map(|&(i,_)| i+1).max().unwrap_or(*cut);
+                if let Some(at) = (first..=*cut).rev().find(|&k| {
+                    let t = stretches[k][0];
+                    stretches[k-1][1] == t && missed_pinch(sheet,t,&pieces[k-1],&pieces[k],tol)
+                }) {
+                    if at != *cut {
+                        // The crossing leaves a pinch quadratically.
+                        // Adjacent regular rims on the two runs can
+                        // cut it at almost coincident points, creating
+                        // a sliver shorter than STEP reader tolerances.
+                        adjacent.extend([stretches[at-1][0],stretches[at][1]]);
+                        *cut = at;
+                    }
+                }
+            }
+        }
         cuts.sort();
         let run_of = |k: usize| cuts.iter().filter(|&&c| c <= k).count();
         let runs = cuts.len()+1;
@@ -1846,17 +2112,21 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
         for g in 0..runs { for h in g+1..runs {
             let rails: Vec<Curve> = if out[g].0[1] == out[h].0[0] { vec![Rim::curve(sheet.clone(),out[g].0[1])] } else { Vec::new() };
             let ((rg,sg),(rh,sh)) = (&walls[g],&walls[h]);
-            let mut met: Vec<Curve> = beside_rails(rg,sg,rh,sh,&rails,0.,tol);
-            // (where the two runs share a rim, their crossing from each pinch on it built, and any
-            // branch traced to a pinch — the trace's poor copy of it — given no more)
-            if let Some(rim) = rails.first() {
+            // Build the regular continuation out of a pinch first.
+            // Seeds already on that crossing need no separate march
+            // back into the ill-conditioned end.
+            let handles = if let Some(rim) = rails.first() {
                 let at = out[g].0[1];
-                met = met.into_iter().map(|c| ended_at_pinch(c,rg,sg,rh,sh,rim,tol)).collect();
-                let handles: Vec<(V,Curve)> = pinches(sheet,at).into_iter().filter_map(|u| {
+                pinches(sheet,at).into_iter().filter_map(|u| {
                     let p = sheet.d1([u,at]).0;
                     let start = corner_on(rg,rh,rim,p,crate::tolerant::ON_CURVE*tol,tol);
                     handle(sheet,at,u,start,[out[g].0[0],out[h].0[1]],tol).map(|c| (start.unwrap_or(p),c))
-                }).collect();
+                }).collect::<Vec<_>>()
+            } else { Vec::new() };
+            let seeds = beside_seeds(rg,sg,rh,sh,&rails,0.,tol);
+            let mut met = trace_beside(rg,sg,rh,sh,&rails,tol,seeds,&handles);
+            if let Some(rim) = rails.first() {
+                met = met.into_iter().map(|c| ended_at_pinch(c,rg,sg,rh,sh,rim,tol)).collect();
                 if !handles.is_empty() {
                     let ends = |c: &Curve| { let d = crate::geom::curve_domain(c).unwrap_or([0.,1.]); [c.point(d[0]),c.point(d[1])] };
                     met.retain(|c| !ends(c).iter().any(|&e| handles.iter().any(|(p,_)| distance(*p,e) <= crate::tolerant::ON_CURVE*tol)));
@@ -1868,13 +2138,18 @@ fn crossed(breps: &mut [Brep],spans: &[Vec<[f64;2]>],surfaces: &[Surface],tol: f
             between.push((g,h,curves));
         } }
         if crate::debug() { eprintln!("general: a fan cut into {} runs: {:?}",out.len(),out.iter().map(|r| r.0).collect::<Vec<_>>()) }
-        split[x] = Some((out,between));
+        split[x] = Some(Runs {walls:out,between,adjacent});
     }
     Ok(split)
 }
 
 /// A split bearer's runs, each its span and surface, and the curves given between each two runs.
-type Runs = (Vec<([f64;2],Surface)>,Vec<(usize,usize,Vec<Curve>)>);
+#[derive(Clone)]
+struct Runs {
+    walls: Vec<([f64;2],Surface)>,
+    between: Vec<(usize,usize,Vec<Curve>)>,
+    adjacent: Vec<f64>,
+}
 
 /// A split bearer's runs as the walls they are (`crossed`): each the faces on it and its surface.
 fn run_walls(b: &Brep,runs: &[([f64;2],Surface)]) -> Vec<(Brep,Surface)> {
@@ -1890,9 +2165,16 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
     if split.iter().all(Option::is_none) { return Ok((breps,given)) }
     // (each run a candidate of its own: a candidate is one sheet, its faces never met with one
     // another, and two runs that cross are met as two candidates are)
-    let breps: Vec<Brep> = breps.into_iter().zip(walls).flat_map(|(b,w)| match w {
-        None => vec![b],
-        Some(w) => w.into_iter().map(|w| w.0).collect(),
+    let breps: Vec<Brep> = breps.into_iter().zip(walls).zip(split).flat_map(|((b,w),runs)| match (w,runs) {
+        (Some(w),Some(runs)) => w.into_iter().map(|(mut wall,_)| {
+            // Retain the pinch itself. Only cancel one-to-one regular
+            // rims on either side after tracing all the meetings.
+            if !runs.adjacent.is_empty() {
+                join_rims_where(&mut wall,|s| runs.adjacent.contains(&s));
+            }
+            wall
+        }).collect(),
+        _ => vec![b],
     }).collect();
     // each meeting given of a split bearer's whole wall, given of each of its runs, each curve as
     // much of it as lies on the run (a given curve lies on both its surfaces, and a run's is its wall
@@ -1903,7 +2185,7 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
     let runs_of = |s: &Surface| -> Vec<(Surface,Option<(Arc<Sheet>,[f64;2])>)> {
         let found = surfaces.iter().position(|x| x == s).and_then(|x| split[x].as_ref().map(|sp| (x,sp)));
         match found {
-            Some((x,(runs,_))) => {
+            Some((x,Runs {walls:runs,..})) => {
                 let Some(sheet) = surfaces[x].defined_shared::<Sheet>() else { return vec![(s.clone(),None)] };
                 runs.iter().map(|r| (r.1.clone(),Some((sheet.clone(),r.0)))).collect()
             }
@@ -1950,7 +2232,7 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
             out.push(Given {surfaces:[a.clone(),b],curves,touches:g.touches.clone()})
         } }
     }
-    for (runs,between) in split.iter().flatten() {
+    for Runs {walls:runs,between,..} in split.iter().flatten() {
         for (g,h,curves) in between { out.push(Given {surfaces:[runs[*g].1.clone(),runs[*h].1.clone()],curves:curves.clone(),touches:Vec::new()}) }
     }
     // (a meeting found run by run joined to what its two runs are given already: one given meeting
@@ -1973,7 +2255,15 @@ fn given_to_runs(breps: Vec<Brep>,walls: Vec<Option<Vec<(Brep,Surface)>>>,split:
 fn on_wall(c: &Curve,wall: &Surface,tol: f64) -> Vec<Curve> {
     const LOOKS: usize = 64;
     let Some([t0,t1]) = crate::geom::curve_domain(c) else { return vec![c.clone()] };
-    let on = |t: f64| { let p = c.point(t); distance(wall.point(wall.inverse(p)),p) <= 1e3*tol };
+    // Near a fold the last inverse can follow the buried layer and
+    // cut a gap in a continuous branch. Retry from the station grid
+    // before classifying a sample as outside the supporting sheet.
+    let on = |t: f64| {
+        let p = c.point(t);
+        distance(wall.point(wall.inverse(p)),p) <= 1e3*tol ||
+            wall.defined::<Sheet>().is_some_and(|sheet| matches!(sheet.run,Run::Line) &&
+                distance(wall.point(sheet.refine_line(p,sheet.inverse_cold(p))),p) <= 1e3*tol)
+    };
     let pieces = super::shadow::stretches(&on,[t0,t1],LOOKS);
     if pieces == [[t0,t1]] { return vec![c.clone()] }
     if !matches!(c,Curve::BSpline(_) | Curve::Traced(_)) {
@@ -2023,6 +2313,79 @@ fn on_a_cylinder(sheet: &Sheet,slack: f64) -> Option<Surface> {
     let r = distance(p0,c);
     if feet.iter().any(|&f| (distance(f,c)-r).abs() > slack) { return None }
     Some(Surface::Cylinder(Frame::new(c,d,sub(p0,c)),r))
+}
+
+/// A change elsewhere in the contact can leave a rim across a smooth
+/// wall. A shallow intersection crossing that rim then needs an extra
+/// edge/face root which the trim may miss. On retry remove only complete
+/// internal rims. Do this after the run split and intersection search,
+/// which both need the individual strips.
+pub(super) fn join_regular_rims(b: &mut Brep) -> bool {
+    join_rims_where(b,|_| true)
+}
+
+fn join_rims_where(b: &mut Brep,selected: impl Fn(f64) -> bool) -> bool {
+    let faces = b.faces();
+    if faces.len() < 2 || faces.iter().any(|f| f.loops.len() != 1) { return false }
+    // faces_of orders each strip's lower rim forward and upper rim
+    // backward. Only join one-to-one continuations, never branches.
+    let rim = |c: &Coedge| match &b[c.edge].curve {
+        EdgeCurve::Curve(curve) => curve.defined::<Rim>(),
+        _ => None,
+    };
+    let mut lower = vec![None;b.edges().len()];
+    let mut upper = vec![None;b.edges().len()];
+    for (i,f) in faces.iter().enumerate() {
+        let Some(sheet) = f.surface.defined::<Sheet>() else { continue };
+        if !matches!(sheet.run,Run::Line) { continue }
+        for (reversed,ends) in [(false,&mut lower),(true,&mut upper)] {
+            let mut rims = f.loops[0].iter().enumerate().filter(|(_,c)| c.reversed == reversed && rim(c).is_some());
+            if let Some((j,c)) = rims.next() {
+                if rims.next().is_none() { ends[c.edge.index()] = Some((i,j)) }
+            }
+        }
+    }
+    let mut mates = vec![None;b.edges().len()];
+    for (k,(lo,hi)) in lower.into_iter().zip(upper).enumerate() {
+        let (Some((i,x)),Some((j,y))) = (lo,hi) else { continue };
+        if i == j || faces[i].surface != faces[j].surface || faces[i].reversed != faces[j].reversed { continue }
+        let c = &faces[i].loops[0][x];
+        let Some(r) = rim(c) else { continue };
+        if !selected(r.s) { continue }
+        // Across the rim the transverse velocity is affine. Its
+        // minimum norm over the segment must be clear of a pinch.
+        let [a,z] = b[c.edge].t.map(|u| across(&r.sheet,r.s,u));
+        let d = sub(z,a);
+        let t = if dot(d,d) == 0. { 0. } else { (-dot(a,d)/dot(d,d)).clamp(0.,1.) };
+        if norm(add(a,scale(d,t))) > 1e-7*norm(a).max(norm(z)) {
+            mates[k] = Some([(i,x),(j,y)]);
+        }
+    }
+    if mates.iter().all(Option::is_none) { return false }
+    // Each connected band is a chain in increasing time. Walk its
+    // exterior once, stepping over each cancelled pair by edge ID.
+    let mut joined = Vec::new();
+    for (i,f) in faces.iter().enumerate() {
+        if f.loops[0].iter().any(|c| !c.reversed && mates[c.edge.index()].is_some()) { continue }
+        let mut outline = Vec::new();
+        let (mut a,mut p) = (i,0);
+        loop {
+            let c = &faces[a].loops[0][p];
+            if let Some(pair) = mates[c.edge.index()] {
+                (a,p) = pair[usize::from(!c.reversed)];
+            } else {
+                outline.push(c.clone());
+            }
+            p = (p+1)%faces[a].loops[0].len();
+            if (a,p) == (i,0) { break }
+        }
+        joined.push(Face {loops:vec![outline],..f.clone()});
+    }
+    let mut ed = std::mem::take(b).edit();
+    ed.replace_faces(joined);
+    ed.compacted();
+    *b = ed.finish();
+    true
 }
 
 /// **A bearer's strips as the faces of one candidate**: each strip a face on the bearer, bounded by
@@ -2228,7 +2591,7 @@ pub fn sliding(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<Vec<(f64,u
     read.slides = slides(&read,path,[roll[0].min(roll[1]),roll[0].max(roll[1])])?;
     let mut out = Vec::new();
     for (k,(s,faces)) in read.slides.iter().enumerate() {
-        let m = Moving {w:Twist::body(path.at(*s)?),dw:rate(path,*s)?,at:Some(At {slide:k,side:1.,ddw:rate2(path,*s)?})};
+        let m = Moving {w:Twist::body(path.at(*s)?),dw:rate(path,*s)?,side:1.,at:Some(At {slide:k,ddw:rate2(path,*s)?})};
         for &f in faces {
             let (n,_,q) = read.faces[f];
             let (c,d) = characteristic(n,q,&read.first(&m,f)).ok_or_else(|| Unbuilt::failed(format!("face {f}'s line lost at its slide")))?;

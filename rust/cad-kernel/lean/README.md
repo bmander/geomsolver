@@ -452,3 +452,523 @@ and `Discovery.cannot_separate`.
 
 [SplineBudget](SplineBudget.md) derives necessary knot counts and
 sufficient position-error tests for the crossed tumbling torus sheets.
+
+## Locality on a folded sheet
+
+[TrimLocality.lean](TrimLocality.lean) gives the clearance tests used by
+`Located::face_place` in `src/query.rs`. Run from this directory with
+
+```sh
+lean -DwarningAsError=true TrimLocality.lean
+cargo test --release -p cad-kernel --test kernel a_fold_does_not_extend
+cargo test --release -p cad-kernel --test kernel swept_general::the_bench_cube_tumbling -- --ignored
+```
+
+A ray can hit the extension of a trimmed surface. On a folded sheet the
+closest edge in space may lie on a different branch. Testing only the
+side of its tangent can count the extension as a second exit. This made
+the ±75° tumbling cube fail its membership check.
+
+Let `S` be the surface, `p` the hit, `u` its parameters, `q` the
+parameters of the closest trim point and `d` the distance to that point.
+Consider the path `X(h) = S(q + h(u-q))` on the same unwrapped chart.
+
+* `noCrossing` shows why the open ball about `p` of radius `d` is
+  useful. If `X(h)` stays in the ball for every `0 < h ≤ 1`, the path
+  encounters no trim after leaving `q`.
+* `away` expands the squared distance for a secant step. If
+  `X'(0) · (p - X(0)) < 0`, sufficiently close secants increase the
+  distance. Differentiability supplies the secant hypothesis. Rust also
+  checks whether `X(1/2)` lies outside the open ball. Either observation
+  defeats the ball argument. Neither establishes that a trim was crossed.
+* `separated` and `clear` show that a deformation from the trim to its
+  polygon misses `u` if the inverse residual is at most `d/2` and the
+  surface image of the deformation stays strictly within `d/2` of the
+  corresponding trim points. This is the avoidance condition for
+  invariance of winding. It requires no global injectivity of `S`.
+
+Rust uses these observations on non-seam edges of sheets. It measures
+the inverse residual and uses the existing midpoint sag estimate,
+redrawing the outline with target `d/8` if necessary. When both margins
+hold, it uses signed winding at the query's own parameters. Otherwise
+it retains the existing side test. The two path probes can miss an
+excursion and sampled sag is not a uniform deformation bound. Lean
+checks the conditional inequalities over ordered rings. It does not
+verify the floating-point inverse, nearest-edge search or winding routine.
+
+The independent B-spline regression trims
+`S(u,v) = (u(1-u) + a u, v, b u)` to `0 ≤ u ≤ 0.4`. The extension at
+`u = 1` is close to the edge at zero. For `|a| ≤ b ≤ 1/16`,
+`folded_midpoint` proves the midpoint lies outside the ball.
+`folded_tangents` proves that for positive `b` the tangent points
+inward at `a = b` and outward at `a = -b`. The Rust test exercises
+both cases and both winding conventions.
+
+## Trim topology and boundary closure
+
+[TrimClosure.lean](TrimClosure.lean) checks the discrete decisions made
+in `src/boolean.rs` and the change of time parameter used by the general
+polyhedral sweep in `src/swept/closed.rs`. Run from this directory with
+
+```sh
+lean -DwarningAsError=true TrimClosure.lean
+cargo test --release -p cad-kernel --test kernel trim_closure_ -- --ignored
+```
+
+**At a junction.** Consider a directed boundary and a cut terminating on
+it. Two halves arrive and two leave. Each exit must be used once. The
+incoming cut cannot take its own twin back when another exit exists.
+`junction` forces the boundary to continue onto the cut. The Rust walk
+uses the edge identity and both endpoint nodes in the surface chart.
+It retries only when angular ordering fails to close the sheet's loops,
+including the ordinary retry with dead-end branches removed. A spur can
+otherwise be mistaken for a live exit.
+
+**Across faces.** Count directed uses of each shared nondegenerate edge
+before healing. A seam contributes twice. An edge of an oriented closed
+selection has counts (1,1), or (0,0) when absent. `last` and `excess`
+give the single-cell equations. For a whole patch the Rust code starts
+with the faces read as boundary by membership. Each edge with exactly one
+use forces its only incident face out of every closed subset. Removing
+that face can expose another such edge.
+
+* `peel` proves this exclusion for one step. `greatest` proves by
+  induction that if the surviving degrees are all zero or two, the
+  result contains every closed subset of the original selection.
+  `count_mono` and `count_incident` derive the required count properties
+  from the list of half-edge owners, including repeated entries.
+  `independent` shows that any two such successful orders agree.
+* `across` propagates the required orientation across each remaining
+  pair. `anchored` proves uniqueness along paths from a fixed support.
+  Rust fixes non-sheet faces. It abandons the correction on a conflict,
+  an unanchored orientation disagreement, an excess degree, or removal
+  of a disconnected component. It never inserts a missing face.
+  The ordinary healed body takes precedence if valid. A rejected
+  correction leaves the original open edges available to locate missing
+  intersections.
+* These incidence rules are necessary conditions for a solid. The
+  maximal subset theorem concerns edge counts only. It assumes the
+  cut graph and does not certify the underlying intersections, vertex
+  links, geometry, or the membership selection. The kernel still
+  checks the assembled B-rep and judges it against sweep membership.
+
+**Reversing traversal.** For relative motion built from constant twists,
+negating every rotation and translation rate evaluates the original
+motion at `-s` (`screw`). The composition order is unchanged. Over
+`[-b,-a]` this visits precisely the same poses as `[a,b]` (`reverse`).
+The two numerical constructions may trace a shallow intersection from
+different ends. On a construction failure the unclipped general solver
+can try the reverse once, within its original budget. The identities
+hold in exact arithmetic. The second result must pass the same checks.
+
+### Recovering a branch beside a shared rail
+
+Two straight edges sharing a moving vertex P sweep ruled sheets. At
+times t and s write their rulings as P(t) + xD and P(s) + yE. The usual
+coplanarity equation vanishes for every s = t, so a numerical trace
+can leave the desired intersection and follow the known vertex rail.
+Set h = s − t, W = (P(s) − P(t))/h and n = D × E. At coincidence the
+continuous extension of W is the velocity of P, when it exists.
+
+* `RuledBranch.lean` factors out h. For h nonzero and nonparallel
+  rulings, the remaining equation is W · n = 0. The offsets are
+  x = h ((W × E) · n)/(n · n) and y = h ((W × D) · n)/(n · n).
+  The squared gap of these reconstructed points times n · n is
+  h² (W · n)². The proof is algebraic and assumes the divided
+  difference relation. It does not assert that every contact has
+  another branch.
+* After ordinary witness completion fails, `swept/ruled_branch.rs`
+  looks for a shared stationary contact where the trace follows the
+  rail on only one side, or an interior end pointing at an existing
+  triple point. It solves the reduced equation numerically, checks
+  the finite rulings and the reconstructed gap, then fits a short
+  spline back to a checked point on the retained trace. It samples
+  the new spans on both sheets and retries the ordinary trim.
+  Parallel rulings, missed roots and inaccurate fits can still defeat
+  the retry. The proof does not certify numerical continuation, the
+  spline between samples, or global topology.
+
+**Recovering a boundary at a fold.** A line at time t has the form
+A(t) + u D(t). A plane has signed distances a and b at its ends.
+`linePlane` and `planeParameter` give u = a/(a − b) for a ≠ b.
+Where a whole rim lies in the plane, that quotient is undefined.
+The retry uses a known corner there and evaluates the quotient on
+interior rulings. It requires an incoming tangent directed at the
+corner, a forward spline and sampled agreement with both surfaces.
+For two fans sharing a vertex it can instead restart at the stationary
+vertex and continue to a regular trace or to an end-plane intersection
+on both fans. A missing branch to the plane is added alongside the
+original trace. Only meetings incident to the failed trim are retried.
+
+Two parts of the construction use the same geometry before the retry.
+
+* `moveCut` gives the interval of earlier cuts that separate every
+  pair of crossing strips separated by the original cut. This lets
+  the solver prefer a shared pinch within that interval. If a terminal
+  rail stays within tolerance of one point over the full span, its
+  two parameter corners share one vertex and a degenerate coedge.
+  Rust bounds each coordinate from the station polynomial coefficients.
+* When the line and its velocity v are nearly parallel, inversion in
+  both coordinates can stall. Project onto the line, let r be the
+  remaining offset and w the component of v perpendicular to D.
+  `eliminatedStep` proves that h = (r · w)/(w · w) satisfies both
+  linearized normal equations after correcting the line coordinate
+  at an interior foot. Rust clamps to the finite ruling and retains
+  the closest result. This local calculation gives no guarantee of
+  finding every foot on a folded sheet.
+
+**Short traces and short self-intersections.** A rim can stop a
+trace arbitrarily close to its beginning. The length already traced
+therefore cannot bound the distance to a known triple point. The
+retry checks the tangent direction, rejects crossings of the known
+equal-time component and requires the new spline to advance along
+the chord from the junction to its anchor. For a nonrational B-spline,
+each derivative pole is a positive multiple of a consecutive pole
+difference. Rust checks their projections on the chord. Given
+the standard derivative representation, `chordBlend` proves the
+single convex blend step that preserves a common lower bound.
+
+A different failure happens before the trim. A short crossing between
+two stretches of one fan can escape the edge search. On a straight
+ruling, the velocity after removing its component along the ruling is
+affine in the ruling parameter (`affineAcross`). Write this as a + u b.
+If b has nonzero length, `pinchCandidate` proves the only possible
+zero is at u = −(a · b)/(b · b). In `swept/general.rs`, an otherwise
+uncut fan is split only after checking the residual, finding a common
+corner on both stretches and constructing the intersection from that
+pinch. A singularity of the supporting sheet can be invisible on the
+final boundary. To preserve a valid trim, the closed solver tries the
+ordinary parameterizations first. Only on failure does it split, only
+for a parameterization where it detected a missed crossing, and under
+the original budget and tolerances. These tests and the continuation
+from the pinch are numerical.
+
+Run from the crate directory:
+
+```
+lean -DwarningAsError=true lean/RuledBranch.lean
+cargo test --release --test kernel ruled_branch_ -- --ignored
+```
+
+## Whole-edge events in a relative tumble
+
+A reproducible case for contact isolation uses a cube of side 1.2
+centered at (3, 0, 2), rotating by t/4 about Z through (2, 0, 0).
+Observe it from a frame turning by t about X through (0, 0.6, 0.5),
+with −5° ≤ t ≤ 5°. At zero roll, an entire horizontal edge at Y = 0.6
+has zero vertical velocity. The same event occurs at other side
+lengths when the observer's Y offset equals half the side.
+
+`AlignedContact.lean` starts with the scalar contact equation for
+a horizontal face and assumes the half-angle identities. It proves
+the factorization at alignment, the remaining equation off the
+event, and the equivalence between contact at both endpoints and
+contact along the entire straight edge.
+
+For a general plane and a straight edge, write the normal velocity as
+`A(s) + u B(s)`, where `s` is the roll and `u` runs along the edge.
+At a whole-edge event both coefficients vanish. Given first-order
+expansions with bounded second-order remainders, `divided` factors
+out the common time increment. The limiting coefficients on the
+right are `A′, B′` and on the left they are `−A′, −B′`. The root is
+unchanged (`limitingRoot`). A positive lower bound at both ends
+excludes a root anywhere between them (`sameSide`). At an end pose
+a second branch can leave the shared rim only at zero normal speed
+(`leavingRim`, assuming the stated expansion and bounded remainder).
+
+`Tool::edge_contact` in `src/swept/general.rs` uses those coefficients
+and gives adjacent walls a common rim. Whole-face slides retain
+their separate treatment. At the end of a rail, a shared corner
+with matching tangent planes can identify a contact without a
+two-sided sign change. The cap intersection search only snaps
+branches to corners with vanishing normal speed.
+
+Just beyond alignment, a short interval can create an internal rim
+across an otherwise regular sheet. If the existing trims fail, the
+closed solver reuses the original candidates and intersection curves.
+It removes paired full rims between consecutive strips on the same
+sheet, retaining branches and pinches. The transverse velocity is
+affine along each straight rim, so its minimum norm can be checked
+at the clamped projection of zero onto that segment.
+`RuledBranch.minimumAcross` proves the lower bound when the
+directional derivative is nonnegative for every feasible displacement.
+The trim and solid checks then run again with the same budget and
+tolerance.
+
+A shallow intersection beside the shared vertex path can also
+produce a very dense polyline. For a pair of straight edges,
+`ruled_branch::compact` uses the divided incidence equation in
+`RuledBranch.lean` to reconstruct the branch between the same
+endpoints. The cubic must advance along its chord. The solver
+samples it against both surfaces and checks the old trace against
+the new curve, allowing a short unresolved tail at the contact.
+If any check fails it retains the original intersection.
+
+The algebraic lemmas assume the input expansions. They do not
+establish derivative error bounds, event discovery, or global
+correctness of a numerical trim. Persistent edge contacts and
+higher-order events with vanishing first variation remain open.
+
+```
+lean -DwarningAsError=true lean/AlignedContact.lean
+cargo test --release --test kernel whole_edge_contact -- --ignored
+```
+
+### Excluding self-intersections before splitting a ruled sheet
+
+For end rails A and B let D(t) = B(t) − A(t). Suppose
+A(t) + u D(t) = A(s) + v D(s) for t < s and 0 ≤ v ≤ 1. Project
+onto W = n × D(t). The term in the earlier ruling disappears.
+With a = A(s) − A(t) and b = B(s) − B(t), the result is
+
+    (1 − v) (a · W) + v (b · W) = 0.
+
+The choice of n affects only whether the test succeeds.
+`RuledBranch.ruledSecant` proves this identity. Across each
+polynomial piece, the scalar mean value theorem gives a contribution
+to the projected displacement equal to its time length times a
+projected velocity. For a moving rail each contribution must be
+positive. For a fixed rail the list is empty. Given these witnesses,
+`rising`, `onlyPole` and `orderedFan` prove that a meeting can only
+occur at a fixed endpoint. This works across any number of pieces.
+
+`swept::general::ordered_fan` tries one n and bounds the velocities
+at every time against the directions at every time independently.
+It allows a stationary rail to collapse to its pole and adjacent
+quintics to agree at a knot within 1/16 of the model tolerance.
+For a moving rail, a linear correction on the preceding piece closes
+that discrepancy. The interval test includes its effect on both
+the direction and velocity. The conclusion is about this continuous
+representative within tolerance. Lean assumes the scalar witnesses.
+The interval arithmetic, rounding and choice of representative are
+Rust responsibilities.
+
+A successful test bypasses all pairs of stretches on that sheet.
+An inconclusive test retains the pair search and pinch checks. Other
+sheets still intersect this one normally. Their interval searches
+can reuse the quintics, their derivatives and centre values when
+only the ruling fraction changes.
+
+```
+lean -DwarningAsError=true lean/RuledBranch.lean
+cargo test --release --test kernel projected_rail_motion
+cargo test --release --test kernel a_rim_and_a_rail
+cargo test --release --test kernel tumbling_prism_closes -- --ignored
+```
+
+### Deciding a fan split without constructing the crossing curve
+
+A pair of adjacent strips can be singular along their shared rim.
+The planner needs to decide whether there is another crossing. Only
+after it chooses the cuts does it need curves on the resulting runs.
+The old planner sometimes built more than 100,000 polyline vertices
+to answer that first question.
+
+On one quintic station piece write the sheet as P(t) + u D(t).
+Take the two times to be m ± h in the piece's local coordinates,
+fix h > 0, and set z = h². Split the polynomial evaluations into
+
+    P(m ± h) = p ± h q
+    D(m ± h) = d ± h e.
+
+For a Horner step with coefficient c the two parts update together
+as (a,b) ↦ (c + m a + z b, a + m b). This avoids dividing a small
+difference of positions by h. With ruling fractions r ± h w the
+positions are
+
+    p + r d + z w e ± h (q + r e + w d).
+
+The two positions agree exactly when the last parenthesis vanishes.
+Set n = d × e. For nonzero n the problem reduces to one equation
+q · n = 0 in m. The two other unknowns follow by projection,
+
+    r = (q × d) · n / (n · n)
+    w = (e × q) · n / (n · n).
+
+For fixed h, p and d have degree at most 5, q and e at most 4.
+The scalar equation has degree at most 4 + 5 + 4 = 13, so at most
+14 scalar coefficients suffice in the power basis. Rust evaluates
+the factored form directly from the existing six quintics.
+This bound concerns the split decision. It gives no bound on the
+number of spline poles needed to export an entire intersection.
+
+In `RuledBranch.lean`, `evaluatePair` checks the Horner recurrence
+on coefficient lists. `splitRuling`, `dividedFold`, `foldRoot` and
+`rimDistance` prove the algebra used for reconstruction and the
+off-rim test. `quinticDegree` and `gapDegree` derive the upper bound
+by counting degrees under sums and products.
+
+In `swept/fold_witness.rs`, an existing edge seed triggers up to
+three trials for h. Each trial brackets m with opposite strict
+interval signs, then narrows the bracket for at most 36 iterations.
+Continuity gives a root. Interval tests on the whole bracket require
+both times inside their respective strips, both fractions inside
+the rulings, a nonzero normal, and separation from the rim. A root
+at the midpoint can be bracketed from the two quarter points.
+The first pass uses the worst angular uncertainty of the meeting
+test. Recovery after a failed trim uses the existing twice-tolerance
+off-rail distance. Inconclusive trials keep the original search.
+Root existence by continuity, numerical interval evaluation and
+the subsequent global trim are outside the Lean proofs.
+
+After splitting, the solver constructs curves out of each pinch
+before marching other seeds. A seed on one of these curves needs
+no march back into the singularity. This reuse test uses the ordinary
+point-on-curve tolerance without angular widening.
+
+```
+lean -DwarningAsError=true lean/RuledBranch.lean
+cargo test --release --test kernel a_divided_fold_witness
+cargo test --release --test kernel ruled_branch_preserves_closed_trims -- --ignored
+```
+
+### Constructing a regular crossing from a pinch
+
+The same equation gives a regular coordinate for some entire branches.
+Use z = h² as the curve parameter. Let G(m,z) = q · (d × e). If
+G_m stays away from zero on a tube enclosing one root at each z,
+then m(z) is smooth there, even at z = 0. The common point
+
+    X(z) = p + r d + z w e
+
+has no division by the separation of the two times. Only the normal
+and the derivative of the scalar equation need to remain nonzero.
+
+In `swept/fold_curve.rs`, each proposed span Z has a midpoint interval
+M containing its two endpoint root enclosures and a trial center c.
+Require strict inclusion
+
+    c − G(c,Z) / G_m(M,Z) ⊂ interior(M).
+
+For each fixed z, taking the two secants from c to the ends of M gives
+opposite signs. The derivative excludes zero, so the root is unique
+in M. Adjacent spans contain the same root at their join. Enclose
+both station times and both ruling fractions over each span. A
+fraction monotone in h can use its two endpoint enclosures.
+
+Write f[k] for the kth derivative divided by k!. To compute m[k],
+put that coefficient temporarily at zero, evaluate the resulting
+G[k], then take −G[k]/G_m. In jets through order k, changing that
+coefficient adds a square-zero term for every k ≥ 1. This explains
+why the same first derivative appears at every order. Interval series
+arithmetic gives X[1] at the endpoints and X[4] throughout the span.
+For each coordinate, the error of the cubic Hermite interpolant on a
+span of length L is bounded by
+
+    sup |X[4]| (L/2)⁴.
+
+Add the largest error of the four stored Bézier controls in that
+coordinate and combine the three bounds by Euclidean norm. This
+includes rounding and pinning the two vertices. The fit must meet
+half the model tolerance with an ideal initial control. The actual
+curve must also fit within the kernel's existing ON_CURVE allowance
+on the span pinned at the shared corner, and half tolerance elsewhere.
+The returned bound covers the actual curve, including that corner.
+
+`RuledBranch.lean` proves the algebra of Newton inclusion and the
+endpoint sign test (`implicitImage`, `newtonBracket`), the polynomial
+perturbation and series steps (`lastCoefficientChange`, `coefficientStep`,
+`quotientStep`), and the error inequalities (`hermiteFactor`,
+`controlError`, `cubicError`). The mean value theorem, continuity,
+implicit function theorem, scalar Hermite remainder formula and the
+Rust implementation of outward rounding are assumptions of this
+argument. The result concerns the stored polynomial rails. It does
+not certify the motion approximation, discovery of the branch exit
+or later topological edits.
+
+### Continuing across station boundaries
+
+Keep the same time coordinate through the entire crossing. Normalize
+by the midpoint and half-width of the piece containing the pinch.
+For either end rail, let P be a reference quintic and write L and R
+for the differences from P of the left and right pieces evaluated
+at m−h and m+h. The even and odd parts of P become
+
+    p + (L+R)/2,    q + (R−L)/(2h).
+
+Only the corrections require division by h. Use the original split
+on the pinch piece. Beyond it, express each correction as a small
+polynomial in the corresponding piece's own local coordinate. This
+avoids subtracting full spatial interval boxes before division.
+At a regular root, q × d = r n and e × q = w n. A component of n
+bounded away from zero suffices to recover both fractions.
+
+A left station event at time s has m = s+h, a right event m = s−h.
+Substituting into G gives a scalar equation for h. Require a strict
+interval Newton inclusion and check that the partner at s ± 2h
+is in its own piece. Repeat on the incoming piece. Each adjacent
+span must enclose its own endpoint root and satisfy |2h m′(z)| < 1,
+so the two times move strictly apart. This places both times in
+their pieces for the whole span. Reject ambiguous orders, reversals,
+singular projections and unresolved joins.
+
+The two sides may use independently rounded station polynomials.
+Both one-sided limits have to fit the same stored control. This is
+a positional tolerance guarantee, not a proof that the underlying
+polynomials meet exactly. Compare each span at equal local Bézier
+fractions between the stored knots and the exact event parameters
+enclosed by the interval computation. In particular a rounded knot
+is not assumed to be the exact parameter of either one-sided limit.
+
+A bound may need more subdivisions than the stored curve. Within one
+pair of pieces, try a single Hermite cubic over consecutive certified
+subintervals. Restrict it to each subinterval with the cubic blossom.
+If all four control differences have length at most E, convexity
+bounds the difference of the cubics by E throughout. Add this to
+the original subinterval bound and keep the replacement only inside
+the fit budget. The original corner displacement is added separately
+on the first span. No replacement crosses a station event.
+
+`residualPair`, `stationEvent`, `sqrtStep`, `minorRatio`, `orderedTimes`,
+`spanParameter` and `restrictCubic` check these algebraic steps in Lean,
+under the same analytical assumptions as the single-piece argument.
+
+The ordinary sweep path keeps the existing exit search. A single
+piece uses at most 16 intervals and seven levels of subdivision.
+Across stations the limits are 56 intervals and eleven levels.
+Both paths store at most 16 cubic spans. Inconclusive enclosures or
+a spline larger than the initial sample table retain the original
+chord interpolation.
+
+```
+lean -DwarningAsError=true lean/RuledBranch.lean
+cargo test --release --test kernel a_fold_cubic
+```
+
+## Separating a finite rim or rail from a ruled sheet
+
+A swept straight segment gives a wall
+`S(u,s) = (1-u) A(s) + u B(s)` for `0 ≤ u ≤ 1`. On each station
+piece, A and B are quintics in a normalized coordinate x. An edge
+can be a rim (fixed s) or a rail (fixed u). Axis-aligned boxes often
+overlap even when a plane separates the edge from the entire patch.
+
+In `RuledSeparation.lean`, `quintic` converts a power polynomial at
+`x = 2t-1` to six Bézier controls, scaled by five to keep integer
+coefficients. The rows in `src/query/ruled.rs` implement this identity.
+`rescale` allows a wider interval for x when the midpoint and half-width
+used by the evaluator round. `project` commutes a linear projection
+with interpolation. Applying `blend` at each level of de Casteljau's
+algorithm proves `rail`. A lower bound on the six projected controls
+holds over the entire rail. Negating the projection gives the upper
+bound. Applying the bound to both rails and interpolating once more
+proves `wall`. This needs twelve controls per wall piece.
+
+For any axis n, a coordinate-wise contact within r has projected
+difference at most `r (|nx| + |ny| + |nz|)` by `component` and `gap`.
+Rust chooses candidate axes from the coordinate axes, chords and
+cross products. It encloses the projected controls and padding with
+outward interval arithmetic. Each edge piece must separate from
+every wall piece, possibly along different axes. Both sides count
+at a station join. A strict gap excludes a meeting on that pair.
+An inconclusive test keeps the existing intersection procedure.
+
+The proof is about the polynomial represented by the stored
+coefficients. It assumes valid coefficient and projection bounds.
+It does not verify the floating-point implementation, the original
+trajectory fit, or downstream Boolean topology.
+
+```sh
+lean -DwarningAsError=true lean/RuledSeparation.lean
+cargo test --release --test kernel ruled_separation
+```
