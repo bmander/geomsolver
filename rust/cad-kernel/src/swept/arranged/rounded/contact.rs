@@ -4,9 +4,15 @@
 //! n · V(c). A flat therefore needs one line clip, an edge needs a
 //! perpendicular in the transverse plane, and a corner needs a plane
 //! slice of the triangle of normal rays. No root search in source UV.
+mod events;
+pub(super) mod native;
+pub(crate) use native::rounded_net;
+mod visibility;
 use super::field::{Core, Field};
 use crate::space::{add, cross, dot, norm, scale, sub, unit};
 use crate::{Brep, Frame, Motion, Trajectory, Twist, V};
+pub use events::RoundedPanel;
+pub use visibility::{RoundedCrossing, RoundedProfile, RoundedTrim};
 
 /// Contact sheets of a uniformly rounded box in rigid motion. Time and
 /// the coordinate along a section parameterise each regular sheet.
@@ -124,11 +130,9 @@ impl RoundedEnvelope {
         if !(lo..=hi).contains(&time) {
             return None;
         }
-        let m = self.path.at(time).ok()?;
+        let (m, vel) = self.body_velocity(time)?;
         let core = &self.core;
         let f = core.frame;
-        let twist = Twist::body(m);
-        let vel = Twist { omega: f.dir_local(twist.omega), v0: f.dir_local(twist.velocity(f.o)) };
         let mut out = Vec::new();
         for (key, &face) in core.faces.iter().enumerate() {
             if face == usize::MAX {

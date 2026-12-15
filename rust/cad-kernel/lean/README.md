@@ -1099,3 +1099,77 @@ parts of endpoint poses. Its STEP surface is still a B-spline.
 lean -DwarningAsError=true lean/RoundedContact.lean
 cargo run --release --example rounded_box_contacts
 ```
+
+### Analytic trims and a native contact shell
+
+`RoundedTrim.lean` checks identities used in
+`src/swept/arranged/rounded/contact/`. Let A and B denote the two
+rotation origins, R the source rotation and a,b the angular velocities.
+In the body frame the velocity at a fixed source point p is
+
+```text
+a × (p−A) − (Rᵀb) × (p−A) − Rᵀ(b × (A−B)).
+```
+
+Every component has only a constant term and the first harmonic of
+source angle. In each local half-angle chart, multiplying by 1+h²
+gives a quadratic in h. The 24 flags of the inset box each pair a
+corner with one signed axis. A zero of the flag velocity changes the
+source seam that limits a contact. A cylindrical round can also swap
+two branches when its two transverse velocities vanish at one station.
+The determinant at the two ends gives a quartic for that event.
+
+`RoundedEnvelope::panels` partitions at these events. Rust solves for
+polynomial roots numerically between derivative roots. It clips each
+round in station and attaches each end to a flat or a corner by source
+identity. Each neighbor uses that same seam equation. Unrelated time
+cuts are coalesced. These incidences precede global trimming. Singular
+events can require the original `sections` evaluator. On regular spans
+`panel_surface` produces a native surface with the same two trims,
+derivatives and interval enclosures. The requested span can be narrowed
+if its ends are singular or the enclosure is too broad.
+
+`trim_sections` partitions a section in station. Near the generating
+pose it bounds the second derivative of squared distance to the inset,
+keeping the known zero and stationary derivative symbolic. For remote
+poses it tests the chord and its deviation against a supporting plane
+over a time interval. One pose containing both ends with enough slack
+for the deviation proves burial by convexity. Inconclusive intervals
+remain in the result. When exposed and buried intervals flank a cut,
+the other pose can be refined by its normal foot and the section
+parameter by the other normal dotted with the section tangent. The
+returned pair records both generators at a transverse intersection.
+There can be multiple cuts within one section. Candidate roots are
+checked numerically. This does not prove that every intersection has
+been found or continue the intersections through time.
+
+For direct construction the kernel uses a sufficient clearance test.
+Suppose every component of velocity on the outer box has constant
+strict sign throughout the roll, with absolute value at least m.
+Let A₂ bound the acceleration of the inverse moving point and let H
+be the duration. At a tangent or an outward-facing end cap, at least
+one active coordinate moves outward toward any competing time. Taylor
+bounds its displacement below by (m − A₂ H/2) |Δt|. Along this axis
+the squared-distance support inequality gains the square of this
+displacement. The adverse change from all three normal terms is at
+most r A₂ Δt². Thus a positive m − A₂ H/2 with square greater than
+r A₂ excludes every competing pose. The signs also fix the incidence
+over time. Clip the original source edges at each end, retain the
+posed primitives, and use each intersected edge's identity for one
+shared analytic rail. Face loops and the closed shell are checked by
+the kernel. The automatic selector tries this construction before
+fitting. STEP conversion samples the native surfaces only at export
+and reports a measured fit error.
+
+The 150° example has competing poses and still uses the checked
+fitted B-rep. The example's separate diagonal motion satisfies the
+clearance test. Lean covers the algebra of seam equality, event
+polynomials, distance comparison, chord and clearance inequalities.
+Motion bounds, floating-point root isolation, visibility subdivision,
+sewing and STEP interpolation are implemented in Rust outside the proof.
+
+```sh
+lean -DwarningAsError=true lean/RoundedTrim.lean
+cargo test --test kernel swept_fitted::rounded_boxes
+cargo run --release --example rounded_box_trims -- regular.step > crossings.csv
+```

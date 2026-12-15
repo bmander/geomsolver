@@ -221,6 +221,125 @@ mod rounded_boxes {
     }
 
     #[test]
+    fn analytic_panels_share_seams_through_changes_of_incidence() {
+        let cube=tool([0.6;3],0.18);
+        for (rate,tilt) in [(0.25,0.),(-0.25,15.),(0.5,-10.)] {
+            let a=75_f64.to_radians();
+            let e=sweeps::RoundedEnvelope::new(&cube,&tumble(rate,tilt),[a,-a],1e-8).unwrap();
+            let panels=e.panels().unwrap();
+            assert!(!panels.is_empty());
+            for panel in &panels {
+                let [l,h]=panel.time;
+                let t=(l+h)/2.;
+                let s=e.panel_section(panel,t).unwrap();
+                for (k,&face) in panel.neighbors.iter().enumerate() {
+                    let mut other=panels.iter().filter(|p|p.face==face && p.neighbors.contains(&panel.face) &&
+                        p.time[0]<=t && t<=p.time[1]);
+                    let peer=other.next().unwrap();
+                    let j=peer.neighbors.iter().position(|&i|i==panel.face).unwrap();
+                    let x=s.at([k as f64,0.]).unwrap();
+                    let y=e.panel_section(peer,t).unwrap().at([j as f64,0.]).unwrap();
+                    assert!(norm(sub(x.point,y.point))<1e-11 && norm(sub(x.normal,y.normal))<1e-11);
+                }
+            }
+            for i in 0..80 {
+                let t=a*((i as f64+0.5)/40.-1.);
+                let sections=e.sections(t).unwrap();
+                let active=panels.iter().filter(|p|p.time[0]<t && t<p.time[1]).collect::<Vec<_>>();
+                assert_eq!(active.len(),sections.len());
+                for p in active {
+                    let q=e.panel_section(p,t).unwrap().at([0.5,0.]).unwrap();
+                    assert!(sections.iter().any(|s|s.face()==q.face &&
+                        norm(sub(s.at([0.5,0.]).unwrap().point,q.point))<1e-11));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_pose_trim_can_remove_the_middle_of_one_round() {
+        use sweeps::Visibility;
+        let cube=tool([0.6;3],0.18);
+        let path=tumble(0.25,0.);
+        let a=75_f64.to_radians();
+        let e=sweeps::RoundedEnvelope::new(&cube,&path,[-a,a],1e-8).unwrap();
+        let t=(-15_f64).to_radians();
+        assert!(e.trim_sections(t,0).is_none());
+        let profiles=e.trim_sections(t,512).unwrap();
+        let mut split=false;
+        for p in profiles{
+            let mut end=0.;
+            for c in &p.intervals{
+                assert_eq!(c.range[0],end);
+                end=c.range[1];
+                let q=p.section.at([(c.range[0]+end)/2.,0.]).unwrap();
+                match c.visibility {
+                    Visibility::Exposed=>assert!(e.gap(q.point).unwrap()>= -1e-8),
+                    Visibility::Buried{at}=>{
+                        let x=sub(path.at(at).unwrap().inverse().point(q.point),CENTER);
+                        assert!(norm(x.map(|v|(v.abs()-0.42).max(0.)))<0.18);
+                    }
+                    Visibility::Unresolved=>{}
+                }
+            }
+            assert_eq!(end,1.);
+            for c in &p.crossings{
+                let [x,y]=c.contacts;
+                assert!((x.time-y.time).abs()>1e-5);
+                assert!(norm(sub(x.point,y.point))<1e-10);
+                assert!(norm(sub(x.point,p.section.at([c.parameter,0.]).unwrap().point))<1e-12);
+            }
+            if p.crossings.len()==2 {
+                let mid=(p.crossings[0].parameter+p.crossings[1].parameter)/2.;
+                assert!(e.gap(p.section.at([mid,0.]).unwrap().point).unwrap()< -1e-8);
+                assert_eq!(p.intervals.first().unwrap().visibility,Visibility::Exposed);
+                assert_eq!(p.intervals.last().unwrap().visibility,Visibility::Exposed);
+                split=true;
+            }
+        }
+        assert!(split);
+    }
+
+    #[test]
+    fn diagonal_motion_sews_native_contact_faces_at_working_precision() {
+        use cad_kernel::space::dot;
+        let cube=tool([0.6;3],0.18);
+        let eps=geom::tolerance(cube.size());
+        let spin=|origin,axis,ratio|Box::new(Trajectory::Twist(Screw{origin,axis,ratio,advance:0.}));
+        let path=Trajectory::Relative{
+            source:spin([2.,-20.,0.],[0.,0.,1.],0.8),
+            observer:spin([0.,20.,-20.],[1.,0.,0.],1.),
+        };
+        let roll=[-0.02,0.02];
+        let e=sweeps::RoundedEnvelope::new(&cube,&path,roll,1e-8).unwrap();
+        let body=sweeps::sweep(&cube,&path,roll,eps).unwrap().built().unwrap();
+        body.check(eps).unwrap();
+        assert_eq!(body.shells().len(),1);
+        assert_eq!((body.vertices().len(),body.edges().len(),body.faces().len()),(48,96,50));
+        assert!(body.faces().iter().all(|f|!matches!(f.surface,geom::Surface::BSpline(..))));
+        let panels=e.panels().unwrap();
+        let mut native=0;
+        for face in body.faces() {
+            let geom::Surface::Defined(..)=face.surface else{continue};
+            let p=&panels[native];
+            native+=1;
+            for t in [-0.02,-0.003,0.01,0.02]{
+                let section=e.panel_section(p,t).unwrap();
+                for u in [0.,0.17,0.5,0.96,1.]{
+                    let q=section.at([u,0.]).unwrap();
+                    let (x,du,dv)=face.surface.d1([u,t]);
+                    assert!(norm(sub(q.point,x))<1e-11);
+                    assert!(dot(q.normal,du).abs()<1e-10 && dot(q.normal,dv).abs()<1e-10);
+                    assert!(e.gap(q.point).unwrap().abs()<1e-8);
+                }
+            }
+        }
+        assert_eq!(native,12);
+        let data=step::write(&body,"native rounded sweep",eps,step::Fit::Exact).unwrap();
+        assert_eq!(data.matches("B_SPLINE_SURFACE_WITH_KNOTS(").count(),12);
+    }
+
+    #[test]
     fn rounded_sections_are_tangent_on_their_original_faces() {
         use cad_kernel::space::{dot,unit};
         let mut kinds = [0;3];

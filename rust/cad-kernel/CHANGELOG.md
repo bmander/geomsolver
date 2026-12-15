@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Rounded box sweeps under two relative turns can now produce a native
+  analytic shell when a clearance bound excludes secondary contacts.
+  The STEP writer fits those contact faces at export. Other motions
+  retain the existing checked fallback. `sweeps::RoundedEnvelope`
+  exposes source seam adjacency, native panels and global section
+  trimming with paired contacts. See `examples/rounded_box_trims.rs`.
+
 - `sweeps::RoundedEnvelope` evaluates analytic contact sections of a
   uniformly rounded box in rigid motion, with source face and normal.
   For two relative turns it can also check burial and recover a nearby

@@ -55,5 +55,6 @@ pub mod upright;
 pub mod door;
 pub mod strips;
 mod arranged;
-pub use arranged::rounded::{RoundedEnvelope,RoundedPoint,RoundedSection};
+pub(crate) use arranged::rounded::rounded_net;
+pub use arranged::rounded::{RoundedEnvelope,RoundedPanel,RoundedProfile,RoundedCrossing,RoundedTrim,RoundedPoint,RoundedSection};
 pub mod fitted;

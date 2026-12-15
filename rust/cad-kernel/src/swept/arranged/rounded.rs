@@ -1,12 +1,13 @@
-//! Constant-radius box blends under two relative rotations. The continuous
-//! offset field is analytic per closest feature. Its *representation*
-//! here is a checked fit, suitable only at a requested fit tolerance.
+//! Constant-radius box blends under two relative rotations. Build
+//! native faces when a strict clearance bound applies. Otherwise try
+//! a checked fit only at a requested fit tolerance.
 //! Preserve exposed planes, cylinders and spheres at both ends when
 //! possible. The fallback charts use a cubical atlas. Both constructions
 //! assign a single edge to each shared seam.
 mod caps;
 mod contact;
-pub use contact::{RoundedEnvelope, RoundedPoint, RoundedSection};
+pub(crate) use contact::rounded_net;
+pub use contact::{RoundedEnvelope, RoundedPanel, RoundedProfile, RoundedCrossing, RoundedTrim, RoundedPoint, RoundedSection};
 mod field;
 use crate::geom::{Curve, Frame, Surface};
 use crate::nurbs::{interpolate_grid, BSpline};
@@ -343,4 +344,9 @@ pub(in crate::swept) fn build(tool: &Brep, path: &Trajectory, roll: [f64; 2], to
         }
     }
     None
+}
+
+pub(in crate::swept) fn native(tool:&Brep,path:&Trajectory,roll:[f64;2],eps:f64)->Option<Brep>{
+    let core=Core::read(tool,eps)?;
+    contact::native::solid::build(core,tool,path,roll,eps)
 }
