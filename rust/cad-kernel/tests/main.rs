@@ -95,6 +95,7 @@ mod swept_charts;
 mod swept_closed;
 mod swept_topology;
 mod swept_contacts;
+mod swept_coverage;
 mod swept_depth;
 mod swept_dispatch;
 mod swept_door;

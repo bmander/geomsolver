@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 type Field<'a> = dyn Fn(V) -> f64+Sync+'a;
 
 #[derive(Clone,Copy)]
-struct Root { p: V,n: V }
+pub(crate) struct Root { pub p: V,pub n: V }
 
 fn gradient(f: &Field,x: V,h: f64) -> V {
     [0,1,2].map(|i| {
@@ -61,15 +61,15 @@ fn vertex(rs: &[Root],lo: V,d: f64) -> V {
     [0,1,2].map(|i| (centre[i]+step[i]).clamp(lo[i]+0.025*d,lo[i]+0.975*d))
 }
 
-struct Grid {
-    origin: V,
-    count: [usize;3],
-    stride: [usize;3],
-    d: f64,
+pub(crate) struct Grid {
+    pub origin: V,
+    pub count: [usize;3],
+    pub stride: [usize;3],
+    pub d: f64,
 }
 
 impl Grid {
-    fn point(&self,i: usize) -> V {
+    pub fn point(&self,i: usize) -> V {
         [0,1,2].map(|k| self.origin[k]+(i/self.stride[k]%self.count[k]) as f64*self.d)
     }
 }
@@ -77,12 +77,12 @@ impl Grid {
 /// Four corners of the patch dual to a crossing. Each consecutive
 /// pair corresponds to a particular contour arc on a grid face.
 #[derive(Clone)]
-struct Patch { corners: [usize;4],seams: [usize;4] }
+pub(crate) struct Patch { pub corners: [usize;4],pub seams: [usize;4] }
 
-fn arrange(grid: &Grid,f: &Field) -> Result<(Vec<V>,Vec<Patch>),KernelError> {
+pub(crate) fn arrange(grid: &Grid,f: &Field,vals: &[f64],
+    crossing: impl Fn(usize,usize,f64,f64) -> Result<Root,KernelError> + Sync) -> Result<(Vec<V>,Vec<Patch>),KernelError> {
     let Grid {count,stride:s,d,..} = *grid;
     let n = count.iter().product::<usize>();
-    let vals = par::indices(n,|i| f(grid.point(i)));
     let inside = |i: usize| vals[i] < 0.;
     let mut ids = vec![[usize::MAX;3];n];
     let mut lines = Vec::new();
@@ -107,8 +107,8 @@ fn arrange(grid: &Grid,f: &Field) -> Result<(Vec<V>,Vec<Patch>),KernelError> {
     if lines.is_empty() { return Err(KernelError::failed("no crossing in sweep domain")) }
     let roots = par::indices(lines.len(),|a| {
         let (i,k) = lines[a];
-        root(f,grid.point(i),k,d,vals[i],vals[i+s[k]])
-    });
+        crossing(i,k,vals[i],vals[i+s[k]])
+    }).into_iter().collect::<Result<Vec<_>,_>>()?;
     let mut patches = vec![Patch {corners:[usize::MAX;4],seams:[usize::MAX;4]};lines.len()];
     let mut vertices = Vec::new();
     let mut centres = Vec::new();
@@ -197,7 +197,7 @@ fn project(f: &Field,x: V,d: f64,limit: f64) -> V {
 /// Each partial of a biquadratic lies in the convex hull of its
 /// control differences. Positive cross products for every pair give
 /// a regular, one-to-one chart in the direction of the diagonals.
-fn regular(p: &[[V;3];3]) -> bool {
+pub(crate) fn regular(p: &[[V;3];3]) -> bool {
     let n = cross(sub(p[2][2],p[0][0]),sub(p[0][2],p[2][0]));
     let bar = 0.001*dot(n,n);
     for i in 0..2 { for j in 0..3 {
@@ -220,7 +220,31 @@ pub(crate) fn fitted(f: &Field,bounds: (V,V),d: f64,tol: f64) -> Result<Brep,Ker
         return Err(KernelError::failed("sweep section spacing outside the grid budget"))
     }
     let grid = Grid {origin,count,stride:[1,count[0],count[0]*count[1]],d};
-    let (vertices,patches) = arrange(&grid,f)?;
+    let vals = par::indices(count.iter().product(),|i| f(grid.point(i)));
+    let (vertices,patches) = arrange(&grid,f,&vals,|i,k,l,r| Ok(root(f,grid.point(i),k,d,l,r)))?;
+    let b = sew(&vertices,&patches,|x,limit| project(f,x,d,limit),d,tol,true,|_|Ok(()))?;
+    // A regular chart can still bridge a sharp recess. Sample the
+    // fitted surface against the original inequalities and request
+    // finer sections if the deviation is large on the scale of a box.
+    let errors = par::indices(b.faces().len(),|i| {
+        let s = &b.faces()[i].surface;
+        [[0.5,0.5],[0.25,0.25],[0.25,0.75],[0.75,0.25],[0.75,0.75]]
+            .map(|uv| f(s.point(uv)).abs())
+    });
+    let n = (5*errors.len()) as f64;
+    let mut peak = 0_f64;
+    let mut sum = 0.;
+    for e in errors.into_iter().flatten() { peak=peak.max(e); sum+=e*e; }
+    let rms = (sum/n).sqrt();
+    if crate::timing() { eprintln!("sweep section spacing {d}, sampled field residual rms {rms}, peak {peak}") }
+    if !(rms <= d/25. && peak <= d/2.) {
+        return Err(KernelError::failed(format!("section residual rms {rms}, peak {peak} at spacing {d}")))
+    }
+    Ok(b)
+}
+
+pub(crate) fn sew(vertices: &[V],patches: &[Patch],fit: impl Fn(V,f64)->V + Sync,d: f64,tol: f64,single: bool,
+    refine: impl FnOnce(&mut [[[V;3];3]]) -> Result<(),KernelError>) -> Result<Brep,KernelError> {
     let mut shell = super::sew::Shell::default();
     let mut seams = BTreeMap::new();
     let mut pairs = Vec::new();
@@ -238,7 +262,7 @@ pub(crate) fn fitted(f: &Field,bounds: (V,V),d: f64,tol: f64) -> Result<Brep,Ker
     let poles = par::indices(pairs.len(),|i| {
         let [a,b] = pairs[i].map(|v| vertices[v]);
         let x = scale(add(a,b),0.5);
-        let y = project(f,x,d,0.14*norm(sub(a,b)));
+        let y = fit(x,0.14*norm(sub(a,b)));
         sub(scale(y,2.),x)
     });
     let sides = patches.iter().enumerate().map(|(i,p)| {
@@ -250,7 +274,7 @@ pub(crate) fn fitted(f: &Field,bounds: (V,V),d: f64,tol: f64) -> Result<Brep,Ker
     }).collect::<Result<Vec<_>,KernelError>>()?;
     let middle = par::indices(patches.len(),|i| {
         let c = scale(patches[i].corners.iter().fold([0.;3],|s,&k| add(s,vertices[k])),0.25);
-        let aim = project(f,c,d,0.16*d);
+        let aim = fit(c,0.16*d);
         let m = scale(sides[i].iter().fold([0.;3],|s,&k| add(s,poles[k])),0.25);
         (c,sub(sub(scale(aim,4.),c),scale(m,2.)))
     });
@@ -276,6 +300,14 @@ pub(crate) fn fitted(f: &Field,bounds: (V,V),d: f64,tol: f64) -> Result<Brep,Ker
         }
         if done { break }
     }
+    let mut nets=(0..patches.len()).map(|i|control(i,&poles,middle[i].1)).collect::<Vec<_>>();
+    refine(&mut nets)?;
+    let mut vertices=vertices.to_vec();
+    for (i,p) in patches.iter().enumerate() {
+        let [[a,h,d],[e,_,g],[b,f,c]]=nets[i];
+        for (v,x) in p.corners.into_iter().zip([a,b,c,d]) { vertices[v]=x }
+        for (v,x) in sides[i].into_iter().zip([e,f,g,h]) { poles[v]=x }
+    }
     for (id,(&v,&m)) in pairs.iter().zip(&poles).enumerate() {
         let [a,b] = v.map(|j| vertices[j]);
         let curve = Curve::BSpline(Arc::new(BSpline::new(2,KNOTS.to_vec(),vec![a,m,b])?));
@@ -297,30 +329,13 @@ pub(crate) fn fitted(f: &Field,bounds: (V,V),d: f64,tol: f64) -> Result<Brep,Ker
             let [a,b] = ends.map(|x| CORNERS[x]);
             cycle.push(shell.image(id,[p.corners[k],p.corners[(k+1)%4]],reversed,Pcurve::Line {a,b})?);
         }
-        let net = control(i,&poles,middle[i].1).map(|r| r.to_vec()).to_vec();
+        let net = nets[i].map(|r| r.to_vec()).to_vec();
         let net = Net::of(2,2,KNOTS.to_vec(),KNOTS.to_vec(),net,None);
         let surface = Surface::BSpline(Frame::about([0.;3],[0.,0.,1.]),Arc::new(net));
         Ok(Face {surface,reversed:false,loops:vec![cycle],name:Default::default()})
     });
     for face in faces { shell.editor.face(face?); }
-    let b = shell.finish(true)?;
+    let b = shell.finish(single)?;
     b.check(tol)?;
-    // A regular chart can still bridge a sharp recess. Sample the
-    // fitted surface against the original inequalities and request
-    // finer sections if the deviation is large on the scale of a box.
-    let errors = par::indices(b.faces().len(),|i| {
-        let s = &b.faces()[i].surface;
-        [[0.5,0.5],[0.25,0.25],[0.25,0.75],[0.75,0.25],[0.75,0.75]]
-            .map(|uv| f(s.point(uv)).abs())
-    });
-    let n = (5*errors.len()) as f64;
-    let mut peak = 0_f64;
-    let mut sum = 0.;
-    for e in errors.into_iter().flatten() { peak=peak.max(e); sum+=e*e; }
-    let rms = (sum/n).sqrt();
-    if crate::timing() { eprintln!("sweep section spacing {d}, sampled field residual rms {rms}, peak {peak}") }
-    if !(rms <= d/25. && peak <= d/2.) {
-        return Err(KernelError::failed(format!("section residual rms {rms}, peak {peak} at spacing {d}")))
-    }
     Ok(b)
 }
