@@ -206,6 +206,23 @@ field cad_kernel::sweeps::OrbitEnd.time: f64
 field cad_kernel::sweeps::OrbitWall.. (private fields)
 field cad_kernel::sweeps::OrbitWall.angles: [f64; 2]
 field cad_kernel::sweeps::OrbitWall.generator: Generator
+field cad_kernel::sweeps::RoundedCrossing.contacts: [RoundedPoint; 2]
+field cad_kernel::sweeps::RoundedCrossing.parameter: f64
+field cad_kernel::sweeps::RoundedEnvelope.. (private fields)
+field cad_kernel::sweeps::RoundedPanel.face: usize
+field cad_kernel::sweeps::RoundedPanel.neighbors: [usize; 2]
+field cad_kernel::sweeps::RoundedPanel.time: [f64; 2]
+field cad_kernel::sweeps::RoundedPoint.face: usize
+field cad_kernel::sweeps::RoundedPoint.normal: V
+field cad_kernel::sweeps::RoundedPoint.point: V
+field cad_kernel::sweeps::RoundedPoint.source: V
+field cad_kernel::sweeps::RoundedPoint.time: f64
+field cad_kernel::sweeps::RoundedProfile.crossings: Vec<RoundedCrossing>
+field cad_kernel::sweeps::RoundedProfile.intervals: Vec<RoundedTrim>
+field cad_kernel::sweeps::RoundedProfile.section: RoundedSection
+field cad_kernel::sweeps::RoundedSection.. (private fields)
+field cad_kernel::sweeps::RoundedTrim.range: [f64; 2]
+field cad_kernel::sweeps::RoundedTrim.visibility: Visibility
 field cad_kernel::sweeps::SurfaceSweep.sheets: Vec<ContactSheet>
 field cad_kernel::sweeps::SurfaceSweep.unresolved: Vec<[[f64; 2]; 3]>
 field cad_kernel::sweeps::TrimCell.domain: [[f64; 2]; 2]
@@ -639,6 +656,7 @@ fn cad_kernel::SurfaceDefinition::reflected(&self, f: &Frame, m: &Rigid) -> Resu
 fn cad_kernel::SurfaceDefinition::ruled(&self) -> bool
 fn cad_kernel::SurfaceDefinition::sheet(&self) -> bool
 fn cad_kernel::SurfaceDefinition::side(&self, _p: V) -> Option<(f64, V)>
+fn cad_kernel::SurfaceDefinition::spline_net(&self, _tol: f64) -> Option<Result<(Net, f64), KernelError>>
 fn cad_kernel::Tol::both(self) -> f64
 fn cad_kernel::Tol::bracket(self) -> f64
 fn cad_kernel::Tol::checked(self) -> f64
@@ -791,6 +809,17 @@ fn cad_kernel::sweeps::GlobalTrim::at(&self, face: usize, sheet: &ContactSheet, 
 fn cad_kernel::sweeps::GlobalTrim::new(tool: &'a Brep, roll: [f64; 2]) -> Result<Self, KernelError>
 fn cad_kernel::sweeps::GlobalTrim::partition(&self, face: usize, sheet: &ContactSheet, domain: [[f64; 2]; 2], max_cells: usize) -> Result<Vec<TrimCell>, KernelError>
 fn cad_kernel::sweeps::OrbitWall::at(&self, angle: f64) -> Option<(OrbitEnd, [V; 2])>
+fn cad_kernel::sweeps::RoundedEnvelope::contact_near(&self, point: V) -> Option<RoundedPoint>
+fn cad_kernel::sweeps::RoundedEnvelope::gap(&self, point: V) -> Option<f64>
+fn cad_kernel::sweeps::RoundedEnvelope::new(tool: &Brep, path: &Trajectory, roll: [f64; 2], error: f64) -> Option<Self>
+fn cad_kernel::sweeps::RoundedEnvelope::panel_section(&self, panel: &RoundedPanel, time: f64) -> Option<RoundedSection>
+fn cad_kernel::sweeps::RoundedEnvelope::panel_surface(&self, panel: &RoundedPanel) -> Option<Surface>
+fn cad_kernel::sweeps::RoundedEnvelope::panels(&self) -> Option<Vec<RoundedPanel>>
+fn cad_kernel::sweeps::RoundedEnvelope::sections(&self, time: f64) -> Option<Vec<RoundedSection>>
+fn cad_kernel::sweeps::RoundedEnvelope::trim_sections(&self, time: f64, max_cells: usize) -> Option<Vec<RoundedProfile>>
+fn cad_kernel::sweeps::RoundedSection::at(&self, [u, v]: [f64; 2]) -> Option<RoundedPoint>
+fn cad_kernel::sweeps::RoundedSection::face(&self) -> usize
+fn cad_kernel::sweeps::RoundedSection::whole_face(&self) -> bool
 fn cad_kernel::sweeps::ball(b: &Brep, mm: f64) -> Option<([f64; 3], f64, String)>
 fn cad_kernel::sweeps::closed(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
@@ -890,6 +919,12 @@ impl Clone for cad_kernel::sweeps::Generator
 impl Clone for cad_kernel::sweeps::OrbitArc
 impl Clone for cad_kernel::sweeps::OrbitEnd
 impl Clone for cad_kernel::sweeps::OrbitWall
+impl Clone for cad_kernel::sweeps::RoundedCrossing
+impl Clone for cad_kernel::sweeps::RoundedPanel
+impl Clone for cad_kernel::sweeps::RoundedPoint
+impl Clone for cad_kernel::sweeps::RoundedProfile
+impl Clone for cad_kernel::sweeps::RoundedSection
+impl Clone for cad_kernel::sweeps::RoundedTrim
 impl Clone for cad_kernel::sweeps::SurfaceSweep
 impl Clone for cad_kernel::sweeps::TrimCell
 impl Clone for cad_kernel::sweeps::Tube
@@ -936,6 +971,11 @@ impl Copy for cad_kernel::sweeps::Generator
 impl Copy for cad_kernel::sweeps::OrbitArc
 impl Copy for cad_kernel::sweeps::OrbitEnd
 impl Copy for cad_kernel::sweeps::OrbitWall
+impl Copy for cad_kernel::sweeps::RoundedCrossing
+impl Copy for cad_kernel::sweeps::RoundedPanel
+impl Copy for cad_kernel::sweeps::RoundedPoint
+impl Copy for cad_kernel::sweeps::RoundedSection
+impl Copy for cad_kernel::sweeps::RoundedTrim
 impl Copy for cad_kernel::sweeps::TrimCell
 impl Copy for cad_kernel::sweeps::Visibility
 impl Debug for Error
@@ -1022,6 +1062,12 @@ impl Debug for cad_kernel::sweeps::Generator
 impl Debug for cad_kernel::sweeps::OrbitArc
 impl Debug for cad_kernel::sweeps::OrbitEnd
 impl Debug for cad_kernel::sweeps::OrbitWall
+impl Debug for cad_kernel::sweeps::RoundedCrossing
+impl Debug for cad_kernel::sweeps::RoundedPanel
+impl Debug for cad_kernel::sweeps::RoundedPoint
+impl Debug for cad_kernel::sweeps::RoundedProfile
+impl Debug for cad_kernel::sweeps::RoundedSection
+impl Debug for cad_kernel::sweeps::RoundedTrim
 impl Debug for cad_kernel::sweeps::SurfaceSweep
 impl Debug for cad_kernel::sweeps::TrimCell
 impl Debug for cad_kernel::sweeps::Tube
@@ -1189,6 +1235,7 @@ impl PartialEq for cad_kernel::sweeps::ContactSheet
 impl PartialEq for cad_kernel::sweeps::Generator
 impl PartialEq for cad_kernel::sweeps::OrbitArc
 impl PartialEq for cad_kernel::sweeps::OrbitEnd
+impl PartialEq for cad_kernel::sweeps::RoundedPanel
 impl PartialEq for cad_kernel::sweeps::TrimCell
 impl PartialEq for cad_kernel::sweeps::Visibility
 impl PartialEq for cad_kernel::sweeps::Why
@@ -1253,6 +1300,7 @@ impl StructuralPartialEq for cad_kernel::sweeps::ContactSheet
 impl StructuralPartialEq for cad_kernel::sweeps::Generator
 impl StructuralPartialEq for cad_kernel::sweeps::OrbitArc
 impl StructuralPartialEq for cad_kernel::sweeps::OrbitEnd
+impl StructuralPartialEq for cad_kernel::sweeps::RoundedPanel
 impl StructuralPartialEq for cad_kernel::sweeps::TrimCell
 impl StructuralPartialEq for cad_kernel::sweeps::Visibility
 impl StructuralPartialEq for cad_kernel::sweeps::Why
@@ -1325,6 +1373,13 @@ struct cad_kernel::sweeps::GlobalTrim<'a>
 struct cad_kernel::sweeps::OrbitArc
 struct cad_kernel::sweeps::OrbitEnd
 struct cad_kernel::sweeps::OrbitWall
+struct cad_kernel::sweeps::RoundedCrossing
+struct cad_kernel::sweeps::RoundedEnvelope
+struct cad_kernel::sweeps::RoundedPanel
+struct cad_kernel::sweeps::RoundedPoint
+struct cad_kernel::sweeps::RoundedProfile
+struct cad_kernel::sweeps::RoundedSection
+struct cad_kernel::sweeps::RoundedTrim
 struct cad_kernel::sweeps::SurfaceSweep
 struct cad_kernel::sweeps::TrimCell
 struct cad_kernel::sweeps::Tube

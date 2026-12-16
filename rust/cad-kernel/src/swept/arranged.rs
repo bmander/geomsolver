@@ -16,6 +16,7 @@
 //! knows a tool or a motion.
 
 pub(super) mod patches;
+pub(in crate::swept) mod rounded;
 mod sew;
 
 use std::collections::BTreeMap;

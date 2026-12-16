@@ -343,6 +343,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
         // two of them on two layers of it (a sheet's double curve) has a pcurve on each, and only
         // their surfaces tell a reader which is whose
         Surface::BSpline(g,n) => return Some(Ok(stretch(*g,n,stretch_box(b,fi)))),
+        Surface::Defined(g,d) if let Some(n) = d.spline_net(EXACT) => return Some(net(n,[None,None],*g)),
         Surface::Defined(g,d) if let Some(bl) = d.of::<super::blend::Blend>() => return Some(net(blend_net(bl),[None,None],*g)),
         Surface::Defined(g,d) if let Some(w) = d.of::<super::family::Sheet>() => return Some(net(family_net(w),[None,None],*g)),
         Surface::Tube(g,..) => return Some(net(tube_net(&f.surface,stretch_box(b,fi)),[None,None],*g)),
