@@ -147,6 +147,40 @@ impl Envelope<'_> {
             if net.ends[i / 2][i % 2].is_some() {
                 continue;
             }
+            // Regular sewing defers a pinch when other tips
+            // are nearby. Check again after assigning those tips.
+            let u = EndUse::at(i, 0);
+            let s = end_seam(paths, u);
+            if s.kind == SeamKind::Crossing
+                && matches!(s.sides[0].generator, Generator::Edge(_))
+                && s.sides[0].generator == s.sides[1].generator
+                && net.ends[u.arc][1 - i % 2].is_some()
+                && candidates.iter().all(|&j| net.ends[j / 2][j % 2].is_some())
+            {
+                let Some((mut link, end)) = self.trace_pinch(s.sides, s.point, reach) else {
+                    continue;
+                };
+                let sign = if u.last { 1. } else { -1. };
+                if sign * dot(link[0].tangent, s.tangent) <= 0.99 {
+                    continue;
+                }
+                let mut vertices = net.vertices.clone();
+                vertices.push((end, vec![u]));
+                let Ok(next) = Network::assemble(paths, vertices) else {
+                    continue;
+                };
+                link.remove(0);
+                if u.last {
+                    paths[u.arc].extend(link);
+                } else {
+                    for t in &mut link {
+                        t.tangent = scale(t.tangent, -1.)
+                    }
+                    paths[u.arc].splice(0..0, link.into_iter().rev());
+                }
+                net = next;
+                continue;
+            }
             let u = EndUse::at(i, 1);
             let a = end_seam(paths, u);
             if a.kind != SeamKind::Tangent {
@@ -218,20 +252,19 @@ impl Envelope<'_> {
         reach: f64,
     ) -> Option<(Vec<Seam>, Junction)> {
         let kind = SeamKind::Crossing;
-        let Generator::Face(i) = sides[0].generator else {
-            return None;
-        };
-        let bounds = &self.domains[i];
-        // A constrained coedge solve can round just outside a knot
-        // interval. Bound only the Newton seed. The accepted endpoints
-        // still come from the simultaneous junction equations.
-        for h in &mut sides {
-            for k in 0..2 {
-                let x = h.args[k].clamp(bounds.lo[k], bounds.hi[k]);
-                if (x - h.args[k]).abs() > 1e-9 * (bounds.hi[k] - bounds.lo[k]) {
-                    return None;
+        if let Generator::Face(i) = sides[0].generator {
+            let bounds = &self.domains[i];
+            // A constrained coedge solve can round just outside a knot
+            // interval. Bound only the Newton seed. The accepted endpoints
+            // still come from the simultaneous junction equations.
+            for h in &mut sides {
+                for k in 0..2 {
+                    let x = h.args[k].clamp(bounds.lo[k], bounds.hi[k]);
+                    if (x - h.args[k]).abs() > 1e-9 * (bounds.hi[k] - bounds.lo[k]) {
+                        return None;
+                    }
+                    h.args[k] = x;
                 }
-                h.args[k] = x;
             }
         }
         let tangent = normalised(cross(sides[0].normal, sides[1].normal))?;
@@ -243,7 +276,14 @@ impl Envelope<'_> {
         };
         let end = self.pinch(s, reach)?;
         let delta = sub(end.point, s.point);
-        if norm(delta) < self.source_threshold() * 64. {
+        // Edge pinches solve on one space curve. No inherited
+        // pcurve discrepancy enters their separation test.
+        let (threshold, steps) = if matches!(sides[0].generator, Generator::Edge(_)) {
+            (crate::geom::tolerance(self.size), 8)
+        } else {
+            (self.source_threshold(), 16)
+        };
+        if norm(delta) < threshold * 64. {
             return None;
         }
         let sign = dot(delta, tangent).signum();
@@ -252,8 +292,8 @@ impl Envelope<'_> {
         // The separation of the two times is first order in the
         // square root of distance to an ordinary pinch.
         let time = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
-        for k in 1..16 {
-            let t = 1. - (1. - k as f64 / 16.).powi(2);
+        for k in 1..steps {
+            let t = 1. - (1. - k as f64 / steps as f64).powi(2);
             let p = add(point, scale(delta, t));
             let mut q = self.intersect(s.sides, p).ok()??;
             q.tangent = scale(q.tangent, sign);
@@ -269,7 +309,7 @@ impl Envelope<'_> {
             path.push(q);
             s = q;
         }
-        if (time(s) / time(path[0])).abs() > 0.1 {
+        if (time(s) / time(path[0])).abs() > 1.6 / steps as f64 {
             return None;
         }
         path.push(Seam {
