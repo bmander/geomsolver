@@ -648,10 +648,50 @@ fn read(reader: &dyn Reader,curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol
         }
         // a build past its budget reads nothing more (#780 R3): the build is refused by its budget
         Err(Uncertified::Stopped) => Ok(Some(Vec::new())),
-        Err(Uncertified::Gave(g)) => Err(Refusal::of(curve,[t0,t1],surface,g)),
+        Err(Uncertified::Gave(g)) => match past_flat_ends(reader,curve,[t0,t1],surface,tol) {
+            Some(roots) => Ok(Some(roots)),
+            None => Err(Refusal::of(curve,[t0,t1],surface,g)),
+        },
         Err(Uncertified::NoForm) => Err(Refusal::unbounded(curve,[t0,t1],surface)),
     }
 }
+
+/// **A curve ending on a surface it touches there is read past its end's stretch within the
+/// tolerance** (#1154): where a search gives up and an end of `[t0, t1]` lies within the tolerance
+/// of the surface, the stretch from that end to where the curve stands `FLAT_CLEAR` tolerances off
+/// the surface (stepped from the end and doubled) is one touch at the end — a touch is a double
+/// root, known only to the square root of the tolerance (`settled`) — and the rest is read again by
+/// the same reader. Two pieces of a round mitred at a crease meet along a seam that ends on the
+/// wall the round rolls on, tangent to it there: marched and fitted by a cubic, its end's touch
+/// was a singular root no search could isolate. `None` where no end lies on the surface, where
+/// either end's stretch reaches past the middle, or where the rest is not read either.
+fn past_flat_ends(reader: &dyn Reader,curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Option<Vec<(f64,bool)>> {
+    if !(t0.is_finite() && t1.is_finite() && t0 < t1) { return None }
+    let off = |t: f64| surface.implicit(curve.point(t)).abs();
+    let middle = 0.5*(t0+t1);
+    // from the end `t` the way `way` goes, the first step doubled from twice the tolerance at which
+    // the curve stands clear of the surface; `None` past the middle
+    let clear = |t: f64,way: f64| -> Option<f64> {
+        let mut step = tol.both()/norm(curve.d1(t).1).max(part::NOUGHT);
+        loop {
+            let x = t+way*step;
+            if (x-middle)*way >= 0. { return None }
+            if off(x) > FLAT_CLEAR*tol.length() { return Some(x) }
+            step *= 2.;
+        }
+    };
+    let flat = [t0,t1].map(|t| off(t) <= tol.length());
+    if !flat.iter().any(|&f| f) { return None }
+    let a = if flat[0] { clear(t0,1.)? } else { t0 };
+    let b = if flat[1] { clear(t1,-1.)? } else { t1 };
+    let Ok((Meets::At(mut roots),_)) = reader.read(curve,[a,b],surface,tol) else { return None };
+    for (k,t) in [t0,t1].into_iter().enumerate() { if flat[k] { roots.push((t,true)) } }
+    Some(roots)
+}
+
+/// How many tolerances off the surface a curve ending on it stands where its end's flat stretch
+/// ends (`past_flat_ends`): far enough that a search excludes the boxes beside it.
+const FLAT_CLEAR: f64 = 4.;
 
 /// **How a curve and a surface are read** (#814's boundary for readings): a closed form for the
 /// pair, or the general reading every pair has through its kinds' enclosures, or a reading a test

@@ -62,6 +62,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   one canal, cut off past the face as `roll` cuts a run off, or closed
   on itself (by `roll`; the lowering's runs not yet).
 
+- A curve that ends on a surface tangent to it there is met at its end:
+  a search that gave up beside such an end reads the curve again past the
+  stretch within the tolerance of the surface, the end a touch. A round
+  turning at a shallow crease on a spline wall was refused once the seam
+  of its mitre was fitted by a cubic.
+
 - `corner_at` closes a corner where three rolled runs meet, between
   faces of any surfaces: the ball touching all three faces, its piece
   the corner's cell less the ball, tangent to each run's canal; each
