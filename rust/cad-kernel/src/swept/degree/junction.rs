@@ -189,17 +189,19 @@ impl Envelope<'_> {
     // inverse images then coalesce along (-alpha, -beta, 1).
     // Differentiating contact in this null direction gives -K.
     // K itself is analytical. Only its Newton row uses differences.
+    fn fold_factor(&self, j: usize, q: V) -> Option<(f64, V)> {
+        let (_, a, b, w, d) = self.contact(j, q, self.path.at(q[2]).ok()?)?;
+        let n = cross(a, b);
+        let da = dot(cross(w, b), n);
+        let db = dot(cross(a, w), n);
+        Some((
+            (da * d[0] + db * d[1]) / dot(n, n) - d[2],
+            [norm(a), norm(b), self.size / (self.span[1] - self.span[0])],
+        ))
+    }
+
     fn fold_row(&self, j: usize, x: V, k: usize, sys: &mut System) -> Option<()> {
-        let eval = |q: V| {
-            let (_, a, b, w, d) = self.contact(j, q, self.path.at(q[2]).ok()?)?;
-            let n = cross(a, b);
-            let da = dot(cross(w, b), n);
-            let db = dot(cross(a, w), n);
-            Some((
-                (da * d[0] + db * d[1]) / dot(n, n) - d[2],
-                [norm(a), norm(b), self.size / (self.span[1] - self.span[0])],
-            ))
-        };
+        let eval = |q| self.fold_factor(j, q);
         let (value, lengths) = eval(x)?;
         let mut grad = [0.; 3];
         for r in 0..3 {
@@ -289,8 +291,32 @@ impl Envelope<'_> {
                 // The second seam is in reverse sector order.
                 delta(fan[0]) * delta(fan[1]) > 0.
             };
+        // At a C1 join the two one-sided second fundamental forms
+        // need not agree. A returning intersection can terminate on
+        // the coedge where just one of the two contact sheets folds.
+        // Require a unique bracket and impose that sheet's fold row.
+        let mut transition = None;
+        if count == 2
+            && fan.iter().any(|s| s.kind == SeamKind::Smooth)
+            && fan.iter().any(|s| s.kind == SeamKind::Crossing)
+        {
+            for i in 0..2 {
+                let a = fan[i].sides[0];
+                let b = fan[1 - i].sides[1];
+                let Face(j) = a.generator else { return None };
+                if a.generator != b.generator {
+                    return None;
+                }
+                let lo = self.fold_factor(j, a.args)?.0;
+                let hi = self.fold_factor(j, b.args)?.0;
+                if lo * hi <= 0. && transition.replace(i).is_some() {
+                    return None;
+                }
+            }
+        }
         let knot = self.contact_break(fan);
         if count == 2
+            && transition.is_none()
             && knot.is_none()
             && !exchange
             && !(fan.iter().any(|s| s.kind == SeamKind::Crossing)
@@ -425,7 +451,11 @@ impl Envelope<'_> {
                                 let weight = norm([a, b][axis]);
                                 sys.row(weight * (x[k + axis] - value), &[(k + axis, weight)]);
                             }
-                        } else if count == 2 && !exchange && matches!(s.generator, Face(_)) {
+                        } else if count == 2
+                            && !exchange
+                            && matches!(s.generator, Face(_))
+                            && transition.is_none_or(|k| i == k)
+                        {
                             self.fold_row(j, s.args, k, &mut sys)?;
                         }
                         let n = cross(a, b);
@@ -440,7 +470,7 @@ impl Envelope<'_> {
                         // Along a smooth split the incident patches share the
                         // same contact condition. As for restrict_contact, solve
                         // it on one patch and check the other normal separately.
-                        let redundant = anchor[i] != s.generator;
+                        let redundant = transition.map_or(anchor[i] != s.generator, |k| i != k);
                         if redundant {
                             smooth_agrees &= dot(n, w).abs() <= 1e-6 * norm(n) * norm(w);
                         } else {

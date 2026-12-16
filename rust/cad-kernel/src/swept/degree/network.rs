@@ -93,6 +93,37 @@ struct FanSearch<'a, 'b> {
     found: Vec<(f64, Junction, Vec<EndUse>)>,
 }
 impl FanSearch<'_, '_> {
+    // Near a rank loss an edge sheet can turn through a large
+    // angle in a very short intersection arc. Check the branch
+    // through intermediate exposed crossings in both charts before
+    // accepting the normal change. Any failure leaves the end free.
+    fn approaches(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
+        if s.kind != SeamKind::Crossing {
+            return false;
+        }
+        let agrees = |a: [Hit; 2], b: [Hit; 2]| {
+            a.iter().zip(b).all(|(q, h)| {
+                dot(q.normal, h.normal) >= 0.8
+                    && (q.args[2] - h.args[2]).abs() <= 0.01 * (self.env.span[1] - self.env.span[0])
+            })
+        };
+        for _ in 0..10 {
+            let delta = sub(point, s.point);
+            let mid = add(s.point, scale(delta, 0.5));
+            let Ok(Some(next)) = self.env.intersect(s.sides, mid) else {
+                return false;
+            };
+            if norm(sub(next.point, mid)) > 0.2 * norm(delta) || !agrees(s.sides, next.sides) {
+                return false;
+            }
+            if agrees(next.sides, target) {
+                return true;
+            }
+            s = next;
+        }
+        false
+    }
+
     fn visit(&mut self, fan: &mut Vec<EndUse>, choices: &[usize]) {
         if self.budget == 0 {
             return;
@@ -131,7 +162,10 @@ impl FanSearch<'_, '_> {
                     for (q, h) in s.sides.iter().zip([a, b]) {
                         let dt =
                             (h.args[2] - q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
-                        if dt > 0.01 || dot(q.normal, h.normal) < 0.8 {
+                        if dt > 0.01
+                            || (dot(q.normal, h.normal) < 0.8
+                                && !self.approaches(*s, [a, b], j.point))
+                        {
                             return;
                         }
                         score = score.max(d + dt * self.env.size);
@@ -263,7 +297,7 @@ impl Envelope<'_> {
                 let mut b = EndUse::at(j, 0);
                 let mut q = end_seam(paths, b);
                 if q.kind != SeamKind::Tangent
-                    && !(q.kind == SeamKind::Crossing
+                    && !(matches!(q.kind, SeamKind::Crossing | SeamKind::Smooth)
                         && matches!(s.sides.map(|h|h.generator),[Generator::Face(i),Generator::Face(j)] if i!=j))
                 {
                     continue;
@@ -288,11 +322,20 @@ impl Envelope<'_> {
                 let continues = |u: EndUse, tip: Seam| {
                     let sign = if u.last { 1. } else { -1. };
                     let delta = sub(joint.point, tip.point);
-                    let far = end_seam(paths, u.opposite());
                     let projection = sign * dot(delta, tip.tangent);
-                    projection.abs() >= 0.98 * norm(delta)
-                        && (projection >= 0.
-                            || sign * dot(sub(joint.point, far.point), tip.tangent) > 0.)
+                    if projection.abs() < 0.98 * norm(delta) {
+                        return false;
+                    }
+                    // For an overshoot the corrected point must lie
+                    // ahead of a retained station. A curved trace can
+                    // turn back on itself, so the far end projected on
+                    // the terminal tangent need not be behind the cut.
+                    projection >= 0.
+                        || paths[u.arc].iter().any(|q| {
+                            dot(q.tangent, tip.tangent) > 0.98
+                                && sign * dot(sub(joint.point, q.point), q.tangent) > 0.
+                                && sign * dot(sub(joint.point, q.point), tip.tangent) > 0.
+                        })
                 };
                 if !continues(a, s) || !continues(b, q) {
                     continue;

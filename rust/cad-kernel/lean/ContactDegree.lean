@@ -276,3 +276,20 @@ theorem diameterVisit (p u : P R) (speed dt radius : R)
   simp only [vel,Prod.mk.injEq]
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- C1 source coedge, with the contact restricted to (s,t).
+-- g has a common zero along the join. The one-sided fold factors
+-- f need not agree. The derivative of one f along (gt,-gs) is
+-- the signed pivot for that side, independently of the other.
+theorem oneSidedFold (gs gt fs ft ds dt : R) :
+    let dg := gs*ds + gt*dt
+    let df := fs*ds + ft*dt
+    let pivot := fs*gt - ft*gs
+    gt*df - ft*dg = pivot*ds ∧ fs*dg - gs*df = pivot*dt := by
+  dsimp
+  grind
+end ContactDegree

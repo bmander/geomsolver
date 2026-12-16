@@ -220,3 +220,20 @@ It checks the exposed crossing and continues to two rank losses. A full
 circuit is cut only if the contact parameters at both ends agree and the
 two inverse visits partition its winding. A solid cylinder can bury this
 return while an otherwise identical bore exposes it.
+
+### One-sided fold at a smooth join
+
+Let s parametrize a common source coedge and t be time. A C1 split
+preserves the zero of the normal speed g(s,t). The two second
+fundamental forms can differ, so each side has its own fold factor
+f from `pivot`. On the contact locus the vector (g_t, −g_s) is
+tangent. The derivative of f along it is the signed determinant in
+`oneSidedFold`. That identity shows why a nonzero derivative isolates
+the linearized corner using only one side's fold equation.
+
+For a transverse intersection approaching a smooth join, Rust checks
+for a sign change on exactly one face between the two trace tips.
+It solves contact and fold on that face, checks the other face's
+normal and speed, and checks both directions of approach. The sign
+change is a search heuristic. The identity does not establish
+existence, exposure or uniqueness over a finite interval.

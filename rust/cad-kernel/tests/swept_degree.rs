@@ -868,3 +868,105 @@ fn double_contact_of_a_tumbling_plane() {
     assert!((j.sectors[0].args[2] - 0.5).abs() < 1e-9);
     assert!(env.pinch(seam, 1e-6).is_none());
 }
+
+#[test]
+fn a_return_at_a_one_sided_fold() {
+    use cad_kernel::swept::degree;
+    use cad_kernel::{
+        build::ProfileEdge::{Arc, Line},
+        geom::{Frame, Surface},
+    };
+    let normal = [0., -1., 0.];
+    let a = [0., 0., -1.];
+    let b = [1., 0., -1.];
+    let profile = build::Profile {
+        origin: a,
+        normal,
+        names: vec![],
+        loops: vec![vec![
+            Line { a, b },
+            Line {
+                a: b,
+                b: [1., 0., 0.],
+            },
+            Arc {
+                frame: Frame::new([0.; 3], normal, [1., 0., 0.]),
+                r: 1.,
+                span: Some([0., FRAC_PI_2]),
+            },
+            Line {
+                a: [0., 0., 1.],
+                b: a,
+            },
+        ]],
+    };
+    let tool = build::revolve(&profile, [0.; 3], [0., 0., 1.], TAU).unwrap();
+    // Translation (s,s²-s³,s), s=t-1/2. At the equator point
+    // (0,1,0) the normal acceleration is 2. The sphere's curvature
+    // term is 2 and the cylinder's is 1. Only the sphere folds.
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [
+            [-0.5, 3. / 8., -0.5],
+            [-1. / 6., -5. / 24., -1. / 6.],
+            [1. / 6., 1. / 24., 1. / 6.],
+            [0.5, 1. / 8., 0.5],
+        ],
+        [0.; 3],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let station = |c: f64, s: f64, kind| {
+        // Cylinder contact fixes x,y. The second visit's contact
+        // equation fixes z. Verify both inverse images independently.
+        let m = |t: f64| 3. * t * t - 2. * t;
+        let r = |t: f64| t * t - t * t * t;
+        let y = 1. / m(c).hypot(1.);
+        let x = m(c) * y + c;
+        let y = y + r(c);
+        let point = [x, y, s + m(s) * (y - r(s)) - (x - s)];
+        let sides = [(false, c), (true, s)].map(|(ball, t)| {
+            let (i, f) = tool
+                .faces()
+                .iter()
+                .enumerate()
+                .find(|(_, f)| {
+                    matches!(
+                        (&f.surface, ball),
+                        (Surface::Sphere(..), true) | (Surface::Cylinder(..), false)
+                    )
+                })
+                .unwrap();
+            let p = path.at(t + 0.5).unwrap().inverse().point(point);
+            let [u, v] = f.surface.inverse(p);
+            assert!(norm(sub(f.surface.point([u, v]), p)) < 1e-11);
+            assert!(if ball { p[2] >= -1e-12 } else { p[2] <= 1e-12 });
+            let n = [p[0], p[1], if ball { p[2] } else { 0. }];
+            assert!(dot(n, [1., -m(t), 1.]).abs() < 1e-11);
+            degree::Hit {
+                generator: Generator::Face(i),
+                point,
+                args: [u, v, t + 0.5],
+                normal: n,
+                distance: 0.,
+            }
+        });
+        degree::Seam {
+            kind,
+            sides,
+            point,
+            tangent: [1., 0., 0.],
+        }
+    };
+    let cross = station(0.001, -0.000500120072648, degree::SeamKind::Crossing);
+    let join = |s| {
+        let mut q = station(s, s, degree::SeamKind::Smooth);
+        q.sides.swap(0, 1);
+        q
+    };
+    for fan in [[cross, join(0.001)], [join(0.001), cross]] {
+        let j = env.junction(&fan, 0.01).unwrap();
+        assert!(norm(sub(j.point, [0., 1., 0.])) < 1e-9);
+    }
+    assert!(env.junction(&[cross, join(-0.001)], 0.01).is_none());
+}
