@@ -1266,6 +1266,47 @@ joining regular strips on each supporting surface before pairing
 overlapping faces, retaining the original strips for fallback. It still
 fits moving walls in time, finds trims numerically and checks the result.
 The proofs cover algebraic identities. Floating-point root classification,
-coverage of the trim graph and STEP export remain numerical. In particular,
-8 and 12 mm cubes close, while a 10 mm cube exposed a missing branch where
-an edge's swept surface crosses itself near the final pose.
+coverage of the trim graph and STEP export remain numerical. The 10 mm
+regression checks that a point independently found at two different
+poses belongs to the trim edge that terminates at the fold exit.
+
+### Where a double curve meets a moving vertex
+
+A straight edge sweeps a ruled surface. On that surface, intersections
+between different times reduce to incidence of two lines. This is a
+different question from finding the focal points of a moving *ruled
+face* (Pottmann and Peternell, [§6.8, equation 40](https://www.geometrie.tuwien.ac.at/peternell/env.pdf#page=14)).
+For the rational case see also [Jia, Chen and Deng (2009)](https://doi.org/10.1016/j.cagd.2008.09.005).
+The following identities need no rational parameterization in time.
+
+* Write the two origins as P and P + h W, their directions as D
+  and D + h E. The incidence determinant has a double factor h
+  (`RuledBranch.selfFactor`). At a nonzero separation, an intersection
+  on the second ruling's endpoint P + h W is also on each incident
+  fan through that endpoint (`exitOnRail`). It gives a shared trim
+  vertex with two distinct times.
+* To follow the next branch from the shared vertex trajectory to
+  this exit, fix h = s − t and solve only for t. Project the origin
+  difference onto the two ruling directions. The remaining gap is
+  normal to both. The derivative of the determinant is the relative
+  velocity dotted with that normal (`gapSlope` at incidence, `distanceRate` for signed line distance).
+  Holding one time fixed instead can lose the branch where that
+  time turns around.
+* On the diagonal, the divided gap is P′·(D×E). The Rust classifier
+  encloses this function at both ends of a bracket around the shared
+  event and its derivative throughout the bracket, on one polynomial
+  piece per sheet. Opposite endpoint signs and a derivative excluding
+  zero give a unique simple root (`simpleContact`, assuming the
+  intermediate value and secant properties). A multiple root, a
+  parallel pair or an inconclusive enclosure gets no new cut.
+* The compact trim uses these two endpoints to reconstruct a cubic
+  B-spline, keeping the remainder of each matched trace and supplying
+  the new branch once. This also handles duplicate traces arriving
+  from opposite directions. The ordinary global arrangement and swept
+  membership test decide which parts survive. The original cuts and
+  unjoined strips remain available on refusal.
+
+The interval check is local to the stored quintics. The Newton solves
+away from the diagonal, matching the old traces, checking the spline
+between its interpolation points and deciding global visibility are
+numerical. There is no proof of exhaustive branch coverage.

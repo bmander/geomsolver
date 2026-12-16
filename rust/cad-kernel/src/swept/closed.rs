@@ -1513,10 +1513,17 @@ fn general_pass(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
         for b in &mut compact { super::general::join_regular_rims(b); }
         // Limit the quadratic direct pairing pass to small arrangements.
         if compact.iter().map(|b| b.faces().len()).sum::<usize>() <= 128 {
-            match super::trim::build_trim(tool,path,roll,&compact,&given,bar,tol,trim,true) {
-                Ok((out,_)) => return Ok(out),
-                Err(e @ Unbuilt::Budget {..}) => return Err(e),
-                Err(_) => {}
+            // A self-crossing that reaches a vertex may continue on
+            // another fan. Reconcile duplicate traces there before
+            // arrangement. Keep the original cuts for fallback.
+            let mut linked = given.clone();
+            let changed = super::ruled_branch::returning::connect(&compact,&mut linked,tol);
+            for cuts in changed.then_some(&linked).into_iter().chain([&given]) {
+                match super::trim::build_trim(tool,path,roll,&compact,cuts,bar,tol,trim,true) {
+                    Ok((out,_)) => return Ok(out),
+                    Err(e @ Unbuilt::Budget {..}) => return Err(e),
+                    Err(_) => {}
+                }
             }
         }
     }
