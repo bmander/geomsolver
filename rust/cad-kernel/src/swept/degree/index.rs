@@ -2,6 +2,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct Seed {
     pub g: Generator,
+    pub center: usize,
     pub lo: V,
     pub hi: V,
     bounds: Bounds,
@@ -67,6 +68,9 @@ struct Node {
 pub(super) struct Index {
     nodes: Vec<Node>,
     seeds: Vec<Seed>,
+    // One record per source interval, shared by every time slab.
+    pub first: Vec<(V, V, V)>,
+    pub second: Vec<[V; 6]>,
 }
 impl Index {
     pub fn visit(&self, line: Line, mut f: impl FnMut(&Seed)) {
@@ -122,6 +126,8 @@ impl Index {
         let mut builder = Builder {
             poses: &poses,
             seeds: &mut index.seeds,
+            first: &mut index.first,
+            second: &mut index.second,
             size,
         };
         for (i, f) in env.tool.faces().iter().enumerate() {
@@ -163,6 +169,8 @@ impl Index {
 struct Builder<'a> {
     poses: &'a [(f64, Motion, Twist)],
     seeds: &'a mut Vec<Seed>,
+    first: &'a mut Vec<(V, V, V)>,
+    second: &'a mut Vec<[V; 6]>,
     size: f64,
 }
 impl Builder<'_> {
@@ -202,6 +210,8 @@ impl Builder<'_> {
             self.face(s, i, b, h, depth + 1);
             return;
         }
+        let center = self.first.len();
+        self.first.push(s.d1(mid));
         for end in [false, true] {
             let (t, m, _) = self.poses[if end { self.poses.len() - 1 } else { 0 }];
             let mut bounds = Bounds::new();
@@ -210,6 +220,7 @@ impl Builder<'_> {
             }
             bounds.grow(self.size * 0.002);
             self.seeds.push(Seed {
+                center,
                 g: if end {
                     Generator::End(i)
                 } else {
@@ -220,6 +231,10 @@ impl Builder<'_> {
                 bounds,
             });
         }
+        let center = solve::derivatives(s, mid).map_or(usize::MAX, |jet| {
+            self.second.push(jet);
+            self.second.len() - 1
+        });
         for w in self.poses.windows(2) {
             let mut pos = false;
             let mut neg = false;
@@ -239,6 +254,7 @@ impl Builder<'_> {
                 }
                 bounds.grow(self.size * 0.002);
                 self.seeds.push(Seed {
+                    center,
                     g: Generator::Face(i),
                     lo: [l[0], l[1], w[0].0],
                     hi: [h[0], h[1], w[1].0],
@@ -280,6 +296,7 @@ impl Builder<'_> {
             }
             bounds.grow(self.size * 0.003);
             self.seeds.push(Seed {
+                center: usize::MAX,
                 g: Generator::Knot(i, k, t.to_bits()),
                 lo: [l, 0., w[0].0],
                 hi: [h, 0., w[1].0],
@@ -327,6 +344,8 @@ impl Builder<'_> {
             }
             ns
         });
+        let center = self.first.len();
+        self.first.push((q[1].0, q[1].1, [0.; 3]));
         for w in self.poses.windows(2) {
             let mut pos = false;
             let mut neg = false;
@@ -349,6 +368,7 @@ impl Builder<'_> {
                 }
                 bounds.grow(self.size * 0.001);
                 self.seeds.push(Seed {
+                    center,
                     g: Generator::Edge(i),
                     lo: [l, 0., w[0].0],
                     hi: [h, 0., w[1].0],
@@ -388,6 +408,7 @@ impl Seed {
         };
         Some(Self {
             g,
+            center: usize::MAX,
             lo: [l[0], l[1], a],
             hi: [h[0], h[1], b],
             bounds: Bounds::new(),

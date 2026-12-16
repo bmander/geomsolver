@@ -2,7 +2,7 @@ use super::*;
 use index::Seed;
 use Generator::*;
 
-fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
+pub(super) fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
     if let Surface::BSpline(_, net) = s {
         return Some(net.d2(u, v));
     }
@@ -84,7 +84,14 @@ impl Envelope<'_> {
     pub(super) fn contact(&self, i: usize, params: V, m: Motion) -> Option<(V, V, V, V, V)> {
         let [u, v, t] = params;
         let f = &self.tool.faces()[i];
-        let [p, a, b, aa, ab, bb] = derivatives(&f.surface, [u, v])?;
+        self.contact_at(derivatives(&f.surface, [u, v])?, t, m)
+    }
+    fn contact_at(
+        &self,
+        [p, a, b, aa, ab, bb]: [V; 6],
+        t: f64,
+        m: Motion,
+    ) -> Option<(V, V, V, V, V)> {
         let w = Twist::body(m);
         let vel = w.velocity(p);
         let n = cross(a, b);
@@ -96,12 +103,22 @@ impl Envelope<'_> {
 
     pub(super) fn solve(&self, seed: &Seed, line: Line, mut x: V) -> Option<Hit> {
         let size = sub(seed.hi, seed.lo);
+        // Only the first Newton iterate can use the exact midpoint.
+        // Local continuation seeds carry no entry in either table.
+        let mut center = if seed.center != usize::MAX && x == scale(add(seed.lo, seed.hi), 0.5) {
+            seed.center
+        } else {
+            usize::MAX
+        };
         for _ in 0..22 {
             let [u, v, t] = x;
             let m = self.pose(t)?;
             let edge = matches!(seed.g, Edge(_) | Knot(..));
             let (p, a, b, w, grad) = match seed.g {
-                Face(i) => self.contact(i, x, m)?,
+                Face(i) => match self.index.second.get(center) {
+                    Some(jet) => self.contact_at(*jet, t, m)?,
+                    None => self.contact(i, x, m)?,
+                },
                 Knot(i, k, bits) => {
                     let c = f64::from_bits(bits);
                     let uv = if k == 0 { [c, u] } else { [u, c] };
@@ -119,14 +136,24 @@ impl Envelope<'_> {
                     let EdgeCurve::Curve(c) = &e.curve else {
                         return None;
                     };
-                    let (p, a) = c.d1(u);
+                    let (p, a) = self
+                        .index
+                        .first
+                        .get(center)
+                        .map_or_else(|| c.d1(u), |&(p, a, _)| (p, a));
                     (p, a, Twist::body(m).velocity(p), [0.; 3], [0.; 3])
                 }
                 Start(i) | End(i) => {
-                    let (p, a, b) = self.tool.faces()[i].surface.d1([u, v]);
+                    let (p, a, b) = self
+                        .index
+                        .first
+                        .get(center)
+                        .copied()
+                        .unwrap_or_else(|| self.tool.faces()[i].surface.d1([u, v]));
                     (p, a, b, [0.; 3], [0.; 3])
                 }
             };
+            center = usize::MAX;
             let point = m.point(p);
             let diff = sub(point, line.origin);
             let n = cross(a, b);
