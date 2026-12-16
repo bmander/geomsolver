@@ -310,11 +310,20 @@ mod rounded_boxes {
             source:spin([2.,-80.,0.],[0.,0.,1.],0.8),
             observer:spin([0.,80.,-80.],[1.,0.,0.],1.),
         };
-        for (sides,draft,radius) in [(3,0.,0.08),(5,0.035,0.08),(7,0.,0.08),(8,0.,0.08),
+        let tilted=Trajectory::Relative{
+            source:spin([2.,0.,0.],[0.,0.,1.],0.08),
+            observer:spin([-7.,-10.,16.],[0.5_f64.sqrt(),-0.5_f64.sqrt(),0.],1.),
+        };
+        for (sides,draft,radius) in [(3,0.,0.08),(5,0.035,0.08),(6,0.,0.08),(7,0.,0.08),(8,0.,0.08),
                                      (5,0.035,0.),(8,0.,0.)] {
+            // The skew profile travels through 30 degrees. Disjoint
+            // enclosing balls restrict the competing poses to a short arc.
+            let skew=sides==6;
+            let (path,h)=if skew {(&tilted,15_f64.to_radians())} else {(&path,0.002)};
             let points=(0..sides).map(|j|{
-                let a=j as f64*TAU/sides as f64+0.15;
-                [3.+0.6*a.cos(),0.6*a.sin(),0.]
+                let a=j as f64*TAU/sides as f64+if skew {0.38} else {0.15};
+                if skew {[3.+0.76*a.cos()+0.13*a.sin(),0.52*a.sin(),0.]}
+                else {[3.+0.6*a.cos(),0.6*a.sin(),0.]}
             }).collect::<Vec<_>>();
             let section=build::Profile{origin:[0.;3],normal:[0.,0.,1.],names:vec![],loops:vec![crate::brep::poly(&points)]};
             let block=build::drafted(&section,1.4,2.6,draft).unwrap();
@@ -330,8 +339,8 @@ mod rounded_boxes {
                 }).collect()
             };
             let eps=geom::tolerance(tool.size());
-            let roll=if sides%2==0 { [0.002,-0.002] } else { [-0.002,0.002] };
-            let body=sweeps::sweep(&tool,&path,roll,eps).unwrap().built().unwrap();
+            let roll=if sides%2==0 { [h,-h] } else { [-h,h] };
+            let body=sweeps::sweep(&tool,path,roll,eps).unwrap().built().unwrap();
             body.check(eps).unwrap();
             assert_eq!(body.shells().len(),1);
             let mut moving=0;
@@ -342,7 +351,7 @@ mod rounded_boxes {
                     _=>panic!("unexpected surface {}",f.surface.kind()),
                 }
                 for u in [0.13,0.5,0.87] {
-                    for t in [-0.002,-0.0003,0.002] {
+                    for t in [-h,-0.15*h,h] {
                         let (p,du,dv)=f.surface.d1([u,t]);
                         let n=scale(unit(cross(du,dv)),if f.reversed {-1.} else {1.});
                         let pose=path.at(t).unwrap();

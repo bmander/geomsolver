@@ -52,6 +52,18 @@ theorem outward (x h z : R) :
 
 variable [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
 
+-- If the posed enclosing balls overlap, centre travel cannot
+-- exceed the diameter. A valid time bound therefore yields another
+-- one, without assuming that the centre moves along a straight line.
+theorem contactWindow (dt tau speed acc travel diameter : R)
+    (within : dt ≤ tau) (pos : 0 ≤ dt) (accel : 0 ≤ acc)
+    (taylor : 2*speed*dt-acc*dt^2 ≤ 2*travel)
+    (overlap : travel ≤ diameter) :
+    (2*speed-acc*tau)*dt ≤ 2*diameter := by
+  have := OrderedRing.mul_nonneg (OrderedRing.mul_nonneg accel pos)
+    (show 0 ≤ tau-dt by grind)
+  grind
+
 -- For any generating support direction u=(a,b,c), project the
 -- displacement from a competing core point onto u. The omitted
 -- transverse squared distance is nonnegative. The original normal

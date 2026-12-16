@@ -1160,19 +1160,27 @@ incident spherical normal cone connects adjacent strips. At zero
 radius the original edge sweeps the strip and each incident vertex
 sweeps a shared rail. Edge and face identities give the trim graph.
 
+First shorten the comparison window. If an enclosing ball of radius R
+contains the tool and v bounds centre speed from below, the separation
+of the centres of two poses is at least (v − A H/2) |Δt| for a time
+difference at most H and acceleration bounded by A. When this coefficient
+is positive, `contactWindow` reduces H to at most 2 R / (v − A H/2).
+The solver iterates this bound four times. An unchanged window is safe.
+
 Consider a contact or outward cap point c + r n. In inverse motion
 towards a competing pose at least one generating support direction u
 has positive speed. Let m bound that component from below after
-allowing for rotation of the offset vector. Let A₂ bound inverse
-acceleration over the duration H. Taylor bounds travel along u from
-below by (m − A₂ H/2) |Δt|. For any competing core point y, c − y
-projects nonnegatively on both n and u. `projectedSupport` bounds
-squared distance by retaining the square of the projection along u,
-even when u and n differ. The normal term can lose at most r A₂ Δt².
-Thus `clear` excludes all competing poses if m − A₂ H/2 is positive
-and its square exceeds r A₂. Rust computes A₂ from inverse acceleration
-at the middle pose, bounding its change with the third derivative
-at the centre image and a spatial bound over the whole tool.
+allowing for rotation of the offset vector. Taylor bounds travel along
+u from below by (m − P H/2) |Δt|, where P bounds the projected
+quadratic remainder coefficient including the third derivative term.
+For any competing core point y, c − y projects nonnegatively on both n
+and u. `projectedSupport` retains the square of the projection along u
+even when u and n differ. With A₂ bounding the corresponding vector
+remainder, the normal term can lose at most r A₂ Δt². Thus `clear`
+excludes all competing poses if m − P H/2 is positive and its square
+exceeds r A₂. Rust evaluates inverse acceleration at each corner at
+the middle pose, adding bounds for variation in the generating time,
+the offset vector and the third derivative over the comparison window.
 
 The kernel clips the posed originals, sews each strip and verifies
 the closed shell. STEP fits the moving surfaces only at interchange.

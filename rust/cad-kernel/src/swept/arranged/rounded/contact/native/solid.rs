@@ -48,38 +48,59 @@ impl<'a> Sweep<'a> {
         let span = h - l;
         let spin = a.ratio.abs() + b.ratio.abs();
         let change = (a.ratio * b.ratio).abs() * (reach + offset) * span / 2.;
-        // Bound the inverse acceleration at the middle pose first.
-        // Differentiating A^-1 B twice retains the cancellation between
-        // the centripetal and mixed terms. Its spatial derivative has
-        // norm at most spin². At the fixed centre image p, the third
-        // derivative is bounded by the binomial expansion of the turns.
-        let mid = (l + h) * 0.5;
+        // A competing pose must have its enclosing ball within two
+        // radii of this one. For |dt| <= tau, centre travel is at least
+        // |dt| (speed - accel*tau/2). Each application of contactWindow
+        // can only shrink the time window, including on long rolls.
         let c = solid.center;
-        let p = path.at(mid).ok()?.point(c);
+        let extent = solid.flags.iter().map(|s| norm(sub(s.c, c))).fold(0., f64::max) + solid.radius;
+        let center_speed = norm(twist.velocity(c)) - change;
+        let center_acc = spin.powi(2) * norm(sub(c, a.origin)) + b.ratio.powi(2) * offset;
+        let mut tau = span;
+        for _ in 0..4 {
+            let lower = center_speed - center_acc * tau / 2.;
+            if !(lower > 0.) {
+                break;
+            }
+            tau = tau.min(2. * (extent + eps) / lower);
+        }
+        // Inverse acceleration of the image of x, evaluated at its
+        // generating pose. For z=x-A, y=Ra z+A-B, differentiate
+        // Ra(-s) (Rb(s-t)y+B-A) twice in s and set s=t. In varying
+        // the generating time t, only Ra and y change.
         let wa = scale(a.axis, a.ratio);
         let wb = scale(b.axis, b.ratio);
-        let back = a.at(mid).ok()?.inverse();
-        let y = b.at(mid).ok()?.vector(sub(p, b.origin));
-        let v = cross(wb, y);
-        let accel = add(
-            cross(wa, cross(wa, sub(c, a.origin))),
-            sub(back.vector(cross(wb, v)), scale(cross(wa, back.vector(v)), 2.)),
-        );
-        let jerk = spin.powi(3) * norm(sub(p, b.origin)) + a.ratio.abs().powi(3) * offset;
-        let extent = solid.flags.iter().map(|s| norm(sub(s.c, c))).fold(0., f64::max) + solid.radius;
-        let drift = (norm(twist.velocity(c)) + change) * span / 2.;
-        let acc = norm(accel) + jerk * span / 2. + spin * spin * (extent + drift);
+        let rot = a.at((l + h) * 0.5).ok()?;
+        let back = rot.inverse();
+        let acceleration = |x| {
+            let z = sub(x, a.origin);
+            let y = add(rot.vector(z), sub(a.origin, b.origin));
+            let v = cross(wb, y);
+            add(
+                cross(wa, cross(wa, z)),
+                sub(back.vector(cross(wb, v)), scale(cross(wa, back.vector(v)), 2.)),
+            )
+        };
+        // Pay for the generating time, the radius vector, and the
+        // cubic Taylor remainder. Only the last depends on tau.
+        let (sa, sb) = (a.ratio.abs(), b.ratio.abs());
+        let variation = sa * (2. * sa * sb + sb * sb) * (2. * reach + offset) * span / 2.;
+        let jerk = spin.powi(3) * (reach + offset) + sa.powi(3) * offset;
+        let error = variation + spin.powi(2) * solid.radius + jerk * tau / 3.;
+        let accel: Vec<_> = solid.flags.iter().map(|s| acceleration(s.c)).collect();
+        let acc = accel.iter().map(|&x| norm(x)).fold(0., f64::max) + error;
         // Normal speed is affine on each facet. Require a single strict
         // sign there over the whole roll. For an exposed normal in a
         // corner or edge cone, at least one generating support moves
         // outward in inverse time. Its projection pays the whole Taylor
         // loss, independent of angles between supports (RoundedTrim).
         let mut positive = Vec::with_capacity(solid.flags.len());
-        for s in &solid.flags {
+        for (s, acceleration) in solid.flags.iter().zip(accel) {
             let rate = dot(s.n, twist.velocity(s.c));
             // A support direction need not be parallel to the offset
             // normal. Pay for the rotation of the radius vector as well.
-            let speed = rate.abs() - spin * solid.radius - change - acc * span / 2.;
+            let projected = dot(s.n, acceleration).abs() + error;
+            let speed = rate.abs() - spin * solid.radius - change - projected * tau / 2.;
             if !(speed > 0. && speed * speed > solid.radius * acc * (1. + 1e-10)) {
                 return None;
             }
