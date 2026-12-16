@@ -70,6 +70,7 @@ pub struct Envelope<'a> {
     edges: Vec<crate::topo::EdgeId>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    source_uncertainty: f64,
     tol: f64,
     size: f64,
 }
@@ -159,6 +160,7 @@ impl<'a> Envelope<'a> {
             edges: tool.edge_ids().collect(),
             index: index::Index::default(),
             poses: Vec::new(),
+            source_uncertainty: 0.,
             tol: size * 2e-13,
             size,
         };
@@ -174,6 +176,24 @@ impl<'a> Envelope<'a> {
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         Ok(env)
     }
+    /// Account for inconsistent pcurves in a toleranced exchange model.
+    /// The limit is in model units. It only applies to incidences
+    /// inherited from the source, never independent intersections.
+    /// A junction must also demonstrate a discrepancy of that size
+    /// on the source itself. By default use only the kernel tolerances.
+    pub fn with_source_uncertainty(mut self, limit: f64) -> Result<Self, KernelError> {
+        if !limit.is_finite() || limit < 0. {
+            return Err(KernelError::failed("invalid source uncertainty"));
+        }
+        self.source_uncertainty = limit;
+        Ok(self)
+    }
+
+    fn source_threshold(&self) -> f64 {
+        self.source_uncertainty
+            .max(crate::geom::tolerance(self.size))
+    }
+
     fn pose(&self, t: f64) -> Option<Motion> {
         let n = self.poses.len() - 2;
         let [a, b] = self.span;

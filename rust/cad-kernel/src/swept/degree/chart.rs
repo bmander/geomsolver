@@ -95,6 +95,13 @@ impl<'a> Envelope<'a> {
     /// the plane through 'p' perpendicular to their initial tangent.
     /// A failed correction, tangency or hidden intersection yields None.
     pub fn intersect(&self, mut sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+        use Generator::{Edge, End, Start};
+        // Two faces at one endpoint can only meet along their
+        // inherited source boundary. They have no independent visit.
+        let pair = sides.map(|q| q.generator);
+        if matches!(pair, [Start(_), Start(_)] | [End(_), End(_)]) {
+            return Ok(None);
+        }
         let [a, b] = sides.map(|s| s.normal);
         let Some(axis) = normalised(cross(a, b)) else {
             return Ok(None);
@@ -124,6 +131,21 @@ impl<'a> Envelope<'a> {
                 *side = q;
             }
             if sides.iter().all(|s| norm(sub(s.point, x)) < self.tol * 8.) {
+                // A cap and its own coedge at the cap time can also
+                // give a regular transverse root. Keep the original
+                // coedge instead of introducing a second trim there.
+                if let [Start(f) | End(f), Edge(e)] | [Edge(e), Start(f) | End(f)] = pair {
+                    if (sides[0].args[2] - sides[1].args[2]).abs()
+                        <= 1e-11 * (self.span[1] - self.span[0])
+                        && self
+                            .tool
+                            .edge_uses(self.edges[e])
+                            .iter()
+                            .any(|s| s.face.index() == f)
+                    {
+                        return Ok(None);
+                    }
+                }
                 let [l, r] = sides.map(|s| s.normal);
                 let d = add(l, r);
                 if !self

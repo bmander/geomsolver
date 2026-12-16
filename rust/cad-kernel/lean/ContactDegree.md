@@ -117,3 +117,20 @@ dependent twist. For exchange of a regular contact branch the same
 formula with the differentiated twist gives the Newton derivative
 at fixed source coordinates. A single time chart can fail when that
 derivative vanishes or several visits compete.
+
+When a self-intersection of a moving edge ends in a pinch, its
+nonzero source tangent is parallel to the material velocity.
+`pinchContact` verifies that this implies contact on each incident
+face. The Rust splice also follows the time root from the winding
+trace at both pinches and checks both complementary parameter
+intervals. Exposure and uniqueness of the branches remain numerical.
+
+An alternative chart for STEP exchange keeps u and time and solves
+for v. For homogeneous coordinates (H,W), let P = H/W,
+A = H_u − W_u P and B = H_v − W_v P. Then P_v = B/W.
+In the derivative of A × B the term −W_u P_v in A_v vanishes
+by `profileNormal`. The other terms give the derivative of the
+unnormalized normal N. The derivative of normal speed scaled by W²
+is N_v · w + N · (ω × P_v). The exporter uses this derivative
+for quadratic rational profiles and checks the resulting patch
+against the original boundary stations before accepting it.

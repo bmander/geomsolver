@@ -219,15 +219,11 @@ impl Envelope<'_> {
         search.found.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut vertices = Vec::new();
         let mut ends = vec![[None; 2]; paths.len()];
-        let mut next = vec![[None; 2]; paths.len() * 2];
         for (_, junction, fan) in search.found {
             if fan.iter().any(|u| ends[u.arc][u.last as usize].is_some()) {
                 continue;
             }
-            for (i, &a) in fan.iter().enumerate() {
-                let b = fan[(i + 1) % fan.len()];
-                next[a.end()][1 - a.side] = Some(b);
-                next[b.end()][b.side] = Some(a.other());
+            for a in &fan {
                 ends[a.arc][a.last as usize] = Some(vertices.len());
             }
             vertices.push((junction, fan));
@@ -283,14 +279,29 @@ impl Envelope<'_> {
                 if !continues(a, s) || !continues(b, q) {
                     continue;
                 }
-                next[i][1] = Some(b);
-                next[j][b.side] = Some(a.other());
-                next[i][0] = Some(b.other());
-                next[j][1 - b.side] = Some(a);
                 ends[i / 2][i % 2] = Some(vertices.len());
                 ends[j / 2][j % 2] = Some(vertices.len());
                 vertices.push((joint, vec![a, b]));
                 break;
+            }
+        }
+        Network::assemble(paths, vertices)
+    }
+}
+
+impl Network {
+    fn assemble(
+        paths: &[Vec<Seam>],
+        vertices: Vec<(Junction, Vec<EndUse>)>,
+    ) -> Result<Self, KernelError> {
+        let mut next = vec![[None; 2]; paths.len() * 2];
+        let mut ends = vec![[None; 2]; paths.len()];
+        for (id, (_, fan)) in vertices.iter().enumerate() {
+            for (i, &a) in fan.iter().enumerate() {
+                let b = fan[(i + 1) % fan.len()];
+                next[a.end()][1 - a.side] = Some(b);
+                next[b.end()][b.side] = Some(a.other());
+                ends[a.arc][a.last as usize] = Some(id);
             }
         }
         let mut wires = Vec::new();
@@ -339,7 +350,7 @@ impl Envelope<'_> {
 
 impl Envelope<'_> {
     /// Find a departing, exposed branch at an otherwise unpaired
-    /// corner with two incident arcs. A and B, B and C require C and
+    /// corner with two or more incident arcs. A and B, B and C require C and
     /// A to complete the fan. Try both a shared-time constraint (when
     /// the source entities permit it) and an independent intersection.
     pub fn departures(&self, paths: &[Vec<Seam>], net: &Network, reach: f64) -> Vec<Seam> {
@@ -348,54 +359,47 @@ impl Envelope<'_> {
         }
         let loose = |i: usize| net.ends[i / 2][i % 2].is_none();
         let near = neighbours(paths, reach);
-        // Each pair is independent. Gather in the original endpoint
+        // Each starting end is independent. Gather in the original endpoint
         // order so that worker scheduling cannot reorder the candidates.
         crate::util::par::indices(near.len(), |i| {
             let mut starts = Vec::new();
             if !loose(i) {
                 return starts;
             }
-            for &j in &near[i] {
-                if j <= i || !loose(j) || i / 2 == j / 2 {
-                    continue;
+            let mut budget = 128;
+            let mut stack = vec![vec![EndUse::at(i, 1)], vec![EndUse::at(i, 0)]];
+            while let Some(chain) = stack.pop() {
+                if budget == 0 {
+                    break;
                 }
-                for r in 0..2 {
+                budget -= 1;
+                let last = end_seam(paths, *chain.last().unwrap()).sides[1];
+                for &j in &near[i] {
+                    if !loose(j) || chain.iter().any(|u| u.arc == j / 2) {
+                        continue;
+                    }
                     for s in 0..2 {
-                        let a = end_seam(paths, EndUse::at(i, r));
-                        let b = end_seam(paths, EndUse::at(j, s));
-                        if a.sides[1].generator != b.sides[0].generator {
+                        let next = EndUse::at(j, s);
+                        let h = end_seam(paths, next).sides[0];
+                        if last.generator != h.generator
+                            || (last.args[2] - h.args[2]).abs()
+                                > 0.02 * (self.span[1] - self.span[0])
+                        {
                             continue;
                         }
-                        let [l, h] = [b.sides[1], a.sides[0]];
-                        let shared = match (l.generator, h.generator) {
-                            (Generator::Face(i), Generator::Face(j)) if i != j => SeamKind::Smooth,
-                            (Generator::Edge(_), Generator::Face(_))
-                            | (Generator::Face(_), Generator::Edge(_)) => SeamKind::Tangent,
-                            (Generator::Face(_), _) | (_, Generator::Face(_)) => SeamKind::Cap,
-                            _ => SeamKind::Boundary,
-                        };
-                        for kind in [shared, SeamKind::Crossing] {
-                            if kind == SeamKind::Cap
-                                && !matches!((l.generator,h.generator),
-                                (Generator::Start(i)|Generator::End(i),Generator::Face(j))|
-                                (Generator::Face(i),Generator::Start(j)|Generator::End(j)) if i==j)
-                            {
-                                continue;
+                        let mut uses = chain.clone();
+                        uses.push(next);
+                        // Reverse traversal of the same chain gives the
+                        // same corner. Its smallest end need not be a tip.
+                        if j > i {
+                            let mut fan =
+                                uses.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
+                            if let Some(seam) = self.complete_fan(&mut fan, reach) {
+                                starts.push(seam);
                             }
-                            let c = Seam {
-                                point: scale(add(a.point, b.point), 0.5),
-                                tangent: [0.; 3],
-                                sides: [l, h],
-                                kind,
-                            };
-                            let Some(q) = self.junction(&[a, b, c], reach) else {
-                                continue;
-                            };
-                            let sides = [q.sectors[2], q.sectors[0]];
-                            if let Some(start) = self.depart(sides, q.point, kind, reach) {
-                                starts.push(start);
-                                break;
-                            }
+                        }
+                        if uses.len() < 7 {
+                            stack.push(uses);
                         }
                     }
                 }
@@ -405,6 +409,47 @@ impl Envelope<'_> {
         .into_iter()
         .flatten()
         .collect()
+    }
+    // One missing arc can complete a corner of any valence. Use
+    // all incident source constraints in the same joint solve.
+    fn complete_fan(&self, fan: &mut Vec<Seam>, reach: f64) -> Option<Seam> {
+        let a = fan[0];
+        let b = *fan.last()?;
+        let [l, h] = [b.sides[1], a.sides[0]];
+        let shared = match (l.generator, h.generator) {
+            (Generator::Face(i), Generator::Face(j)) if i != j => SeamKind::Smooth,
+            (Generator::Edge(_), Generator::Face(_)) | (Generator::Face(_), Generator::Edge(_)) => {
+                SeamKind::Tangent
+            }
+            (Generator::Face(_), _) | (_, Generator::Face(_)) => SeamKind::Cap,
+            _ => SeamKind::Boundary,
+        };
+        for kind in [shared, SeamKind::Crossing] {
+            if kind == SeamKind::Cap
+                && !matches!((l.generator,h.generator),
+                                (Generator::Start(i)|Generator::End(i),Generator::Face(j))|
+                                (Generator::Face(i),Generator::Start(j)|Generator::End(j)) if i==j)
+            {
+                continue;
+            }
+            let c = Seam {
+                point: scale(add(a.point, b.point), 0.5),
+                tangent: [0.; 3],
+                sides: [l, h],
+                kind,
+            };
+            fan.push(c);
+            let solved = self.junction(fan, reach);
+            fan.pop();
+            let Some(q) = solved else {
+                continue;
+            };
+            let sides = [q.sectors[fan.len()], q.sectors[0]];
+            if let Some(start) = self.depart(sides, q.point, kind, reach) {
+                return Some(start);
+            }
+        }
+        None
     }
     fn depart(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
         let dirs = if kind == SeamKind::Crossing {
@@ -750,4 +795,235 @@ impl Network {
         }
         Ok(out)
     }
+}
+
+impl Envelope<'_> {
+    /// Splice a complete edge/face contact into a self-intersection
+    /// bounded by two rank losses of that edge. Each branch between
+    /// the pinches must cover exactly one of the complementary source
+    /// intervals. Otherwise leave the topology alone.
+    pub fn split_circuits(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+    ) -> Result<Network, KernelError> {
+        let clipped = net.clipped(paths)?;
+        for (a, &ends) in net.ends.iter().enumerate() {
+            let [Some(p), Some(q)] = ends else { continue };
+            if p == q || net.vertices[p].1.len() != 1 || net.vertices[q].1.len() != 1 {
+                continue;
+            }
+            let s = clipped[a][0];
+            let Generator::Edge(i) = s.sides[0].generator else {
+                continue;
+            };
+            if s.kind != SeamKind::Crossing || s.sides[1].generator != Generator::Edge(i) {
+                continue;
+            }
+            let Some(&id) = self.edges.get(i) else {
+                continue;
+            };
+            let e = self.tool.edge(id);
+            if !e.closed() {
+                continue;
+            }
+            let period = e.t[1] - e.t[0];
+            let [Some(x), Some(y)] = [0, 1].map(|side| winding(&clipped[a], side, period)) else {
+                continue;
+            };
+            if x * y >= 0. || ((x - y).abs() - 1.).abs() > 1e-9 {
+                continue;
+            }
+            let mut candidates = net.ends.iter().enumerate().filter_map(|(b, &ends)| {
+                let [Some(c), Some(d)] = ends else {
+                    return None;
+                };
+                if c != d
+                    || net.vertices[c].1.len() != 2
+                    || clipped[b][0].sides[0].generator != Generator::Edge(i)
+                    || clipped[b][0].kind != SeamKind::Tangent
+                {
+                    return None;
+                }
+                let w = winding(&clipped[b], 0, period)?;
+                if (w.abs() - 1.).abs() > 1e-9 {
+                    return None;
+                }
+                let l = self.cut_contact(&clipped[b], net.vertices[p].0.sectors[0], period)?;
+                let r = self.cut_contact(&clipped[b], net.vertices[q].0.sectors[0], period)?;
+                let left = between(&clipped[b], l, r, self.tol * 50.)?;
+                let right = between(&clipped[b], r, l, self.tol * 50.)?;
+                // k follows the left interval from p to q. The other
+                // inverse visit traverses the right interval backwards.
+                let k = usize::from(x * w < 0.);
+                if (winding(&left, 0, period)? - [x, y][k]).abs() > 1e-9
+                    || (winding(&right, 0, period)? + [y, x][k]).abs() > 1e-9
+                {
+                    return None;
+                }
+                Some((b, c, k, left, right))
+            });
+            let Some((b, c, k, left, right)) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_some() {
+                continue;
+            }
+            // Two edge sectors coincide only at the rank loss. Keep
+            // both, with the face between the two half-circuits.
+            let new = paths.len();
+            for (id, last, tip) in [(p, false, left[0]), (q, true, right[0])] {
+                let (j, fan) = &mut net.vertices[id];
+                j.sectors = vec![j.sectors[0], j.sectors[0], tip.sides[1]];
+                j.gap = j.gap.max(norm(sub(j.point, tip.sides[1].point)));
+                *fan = vec![
+                    EndUse {
+                        arc: a,
+                        last,
+                        side: k,
+                    },
+                    EndUse {
+                        arc: new,
+                        last: !last,
+                        side: 0,
+                    },
+                    EndUse {
+                        arc: b,
+                        last,
+                        side: 1,
+                    },
+                ];
+            }
+            net.vertices[c].1.clear();
+            paths[b] = left;
+            paths.push(right);
+        }
+        net.vertices.retain(|(_, fan)| !fan.is_empty());
+        Network::assemble(paths, net.vertices)
+    }
+
+    // The pinch velocity is parallel to the edge tangent. Consequently
+    // g vanishes for every incident face (pinchContact in Lean).
+    // Check that the time root of the tracked branch at this exact
+    // source parameter really is the pinch, not some other visit.
+    fn cut_contact(&self, path: &[Seam], hit: Hit, period: f64) -> Option<(usize, Seam)> {
+        let Generator::Edge(i) = hit.generator else {
+            return None;
+        };
+        let Generator::Face(j) = path[0].sides[1].generator else {
+            return None;
+        };
+        let [u, _, t] = hit.args;
+        let id = self.edges[i];
+        let e = self.tool.edge(id);
+        let side = self
+            .tool
+            .edge_uses(id)
+            .iter()
+            .find(|s| s.face.index() == j)?;
+        let f = self.tool.face(side.face);
+        let pc = &f.loops[side.lp][side.at].pcurve;
+        let [a, b] = pc.at(u, e, &f.surface, self.tool.vertices());
+        let [da, db] = pc.derivative(u, e, &f.surface, self.tool.vertices());
+        let (k, alpha) = path.windows(2).enumerate().find_map(|(k, pair)| {
+            let start = pair[0].sides[0].args[0];
+            let du = |v: f64| {
+                let h = (v - start) / period;
+                h - h.round()
+            };
+            let alpha = du(u) / du(pair[1].sides[0].args[0]);
+            (0.0..=1.).contains(&alpha).then_some((k, alpha))
+        })?;
+        let t0 = path[k].sides[0].args[2];
+        let t1 = path[k + 1].sides[0].args[2];
+        let mut guess = t0 + alpha * (t1 - t0);
+        for _ in 0..10 {
+            if !(self.span[0]..=self.span[1]).contains(&guess) {
+                return None;
+            }
+            let m = self.path.at(guess).ok()?;
+            let (_, fu, fv, w, [_, _, gt]) = self.contact(j, [a, b, guess], m)?;
+            let dt = dot(cross(fu, fv), w) / gt;
+            guess -= dt;
+            if dt.abs() < 1e-12 {
+                break;
+            }
+        }
+        if !guess.is_finite() || (guess - t).abs() > 1e-9 * (self.span[1] - self.span[0]) {
+            return None;
+        }
+        let m = self.path.at(t).ok()?;
+        let (p, fu, fv, w, [ga, gb, gt]) = self.contact(j, [a, b, t], m)?;
+        let n = cross(fu, fv);
+        // g/|n| is a speed. Bound both its angular residual and
+        // the distance to the independently recovered time root.
+        if dot(n, w).abs() > 1e-10 * norm(n) * norm(w)
+            || (guess - t).abs() * norm(w) > crate::geom::tolerance(self.size) * 0.01
+            || norm(sub(m.point(p), hit.point)) > self.source_threshold()
+        {
+            return None;
+        }
+        let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
+        let EdgeCurve::Curve(c) = &e.curve else {
+            return None;
+        };
+        let (q, qu) = c.d1(u);
+        let mut tangent = normalised(m.vector(sub(
+            scale(qu, gt),
+            scale(Twist::body(m).velocity(q), ga * da + gb * db),
+        )))?;
+        if dot(tangent, path[k].tangent) < 0. {
+            tangent = scale(tangent, -1.)
+        }
+        let face = Hit {
+            generator: Generator::Face(j),
+            args: [a, b, t],
+            normal,
+            point: m.point(p),
+            distance: 0.,
+        };
+        Some((
+            k,
+            Seam {
+                kind: SeamKind::Tangent,
+                sides: [hit, face],
+                point: hit.point,
+                tangent,
+            },
+        ))
+    }
+}
+
+fn winding(path: &[Seam], side: usize, period: f64) -> Option<f64> {
+    let mut w = 0.;
+    for p in path.windows(2) {
+        let d = (p[1].sides[side].args[0] - p[0].sides[side].args[0]) / period;
+        let h = d - d.round();
+        if !h.is_finite() || h.abs() > 0.25 || w * h < 0. {
+            return None;
+        }
+        w += h;
+    }
+    Some(w)
+}
+
+fn between(
+    path: &[Seam],
+    (i, a): (usize, Seam),
+    (j, b): (usize, Seam),
+    tol: f64,
+) -> Option<Vec<Seam>> {
+    if i == j {
+        return None;
+    }
+    let mut out = vec![a];
+    let n = path.len() - 1;
+    for k in i + 1..=if j > i { j } else { j + n } {
+        let s = path[k % n];
+        if norm(sub(s.point, a.point)).min(norm(sub(s.point, b.point))) > tol {
+            out.push(s)
+        }
+    }
+    out.push(b);
+    (out.len() >= 3).then_some(out)
 }

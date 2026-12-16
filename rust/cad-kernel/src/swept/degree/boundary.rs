@@ -219,7 +219,7 @@ impl Envelope<'_> {
             }
         };
         let gap = norm(sub(sides[0].point, sides[1].point));
-        if gap > crate::geom::tolerance(self.size) {
+        if gap > self.source_threshold() {
             return Ok(None);
         }
         self.visible_join(Seam {

@@ -87,6 +87,46 @@ fn offset(i: usize) -> usize {
 }
 
 impl Envelope<'_> {
+    // Evaluate the actual disagreement before applying the motion.
+    // A poor fit of the swept sheets alone cannot enlarge this bound.
+    fn source_gap(&self, ties: &[Tie], sectors: &[Hit], x: &[f64]) -> Option<f64> {
+        let mut gap: f64 = 0.;
+        for (i, tie) in ties.iter().enumerate() {
+            let j = (i + 1) % ties.len();
+            match *tie {
+                Tie::Vertex(a, b) => {
+                    let [Edge(l), Edge(r)] = [sectors[i].generator, sectors[j].generator] else {
+                        return None;
+                    };
+                    let point = |k: usize, t: f64| {
+                        self.tool.edge(self.edges[k]).point(t, self.tool.vertices())
+                    };
+                    gap = gap.max(norm(sub(point(l, a), point(r, b))));
+                }
+                Tie::Curve(id, k) => {
+                    let e = self.tool.edge(id);
+                    let u = x[k].clamp(e.t[0], e.t[1]);
+                    let p = e.point(u, self.tool.vertices());
+                    for h in [sectors[i], sectors[j]] {
+                        if let Some(fi) = face(h.generator) {
+                            let side = self
+                                .tool
+                                .edge_uses(id)
+                                .iter()
+                                .find(|s| s.face.index() == fi)?;
+                            let f = self.tool.face(side.face);
+                            let pc = &f.loops[side.lp][side.at].pcurve;
+                            let uv = pc.at(u, e, &f.surface, self.tool.vertices());
+                            gap = gap.max(norm(sub(p, f.surface.point(uv))));
+                        }
+                    }
+                }
+                Tie::Independent | Tie::SameTime => {}
+            }
+        }
+        Some(gap)
+    }
+
     fn tie(&self, seam: Seam, x: &mut Vec<f64>, i: usize, j: usize) -> Option<Tie> {
         if seam.kind == SeamKind::Crossing {
             return Some(Tie::Independent);
@@ -440,10 +480,15 @@ impl Envelope<'_> {
             let max = sys.residual.iter().map(|v| v.abs()).fold(0., f64::max);
             let step = sys.solve()?;
             if smooth_agrees
-                && gap <= tolerance
-                && max <= tolerance
+                && max.max(gap) <= self.source_threshold()
                 && step[..3].iter().all(|v| v.abs() < self.tol * 100.)
             {
+                if max.max(gap) > tolerance {
+                    let inherited = self.source_gap(&ties, &sectors, &x)?;
+                    if inherited > self.source_uncertainty || max.max(gap) > inherited + tolerance {
+                        return None;
+                    }
+                }
                 for (i, s) in sectors.iter().enumerate() {
                     if norm(sub(s.point, fan[i].point)) > reach {
                         return None;

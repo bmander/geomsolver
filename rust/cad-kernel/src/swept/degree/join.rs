@@ -126,7 +126,7 @@ impl Envelope<'_> {
             if h.abs() < self.tol && (g.abs() < self.tol * norm(n) || small_step) {
                 let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
                 let gap = norm(sub(p, q));
-                if gap > e.tol().max(crate::geom::tolerance(self.size)) {
+                if gap > e.tol().max(self.source_threshold()) {
                     return Ok(None);
                 }
                 let mut sides = [
@@ -163,7 +163,7 @@ impl Envelope<'_> {
                     let second = scale(m.vector(n), if f.reversed { -1. } else { 1. });
                     if norm(sub(second, normal)) > 1e-6
                         || dot(n, w).abs() > 1e-6 * norm(w)
-                        || norm(sub(p, q)) > e.tol().max(crate::geom::tolerance(self.size))
+                        || norm(sub(p, q)) > e.tol().max(self.source_threshold())
                     {
                         return Ok(None);
                     }

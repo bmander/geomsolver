@@ -159,3 +159,30 @@ theorem returnPivot (u v : P R) (a b gu gv gt : R)
   simp only [dot, vel, cross]
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At an edge pinch the nonzero edge tangent is parallel to the
+-- material velocity. Each face containing the edge is in contact.
+-- This local condition alone says nothing about exposure.
+theorem pinchContact (u v : P R) (a b rate : R) :
+    dot (cross u v) (vel (vel u v a b) (0,0,0) rate 0) = 0 := by
+  unfold dot vel cross
+  grind
+end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- A and B are the two projected homogeneous derivatives of a
+-- rational patch. The correction to A_v is parallel to B. It
+-- disappears in the derivative of the unnormalised normal.
+theorem profileNormal (a b av bv : P R) (rate : R) :
+    vel (cross (vel av b 1 rate) b) (cross a bv) 1 1 =
+    vel (cross av b) (cross a bv) 1 1 := by
+  simp only [cross,vel, Prod.mk.injEq]
+  grind
+end ContactDegree

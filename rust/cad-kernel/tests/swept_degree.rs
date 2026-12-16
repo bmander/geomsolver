@@ -163,6 +163,7 @@ fn original_vertex_and_cap_trim() {
         .unwrap()
         .unwrap();
     assert!(norm(sub(cap.point, [7., 0.9, 1.])) < 1e-10);
+    assert!(env.intersect(cap.sides, cap.point).unwrap().is_none());
 
     // Lift back onto the exact chart after a simultaneous corner
     // correction. Even roundoff in a singleton coordinate is outside
@@ -191,6 +192,7 @@ fn original_vertex_and_cap_trim() {
             _ => unreachable!(),
         }
     }
+    assert!(env.with_source_uncertainty(-1.).is_err());
 }
 
 #[test]
@@ -492,7 +494,7 @@ fn a_closed_contact_keeps_just_one_winding() {
     let z = [-0.25, 1. / 12., 1. / 12., -0.25];
     let path = Trajectory::bezier_tumble(
         [0.; 3],
-        std::array::from_fn(|i| [i as f64 / 3. - 0.5, 0., z[i]]),
+        std::array::from_fn(|i| [4. * (i as f64 / 3. - 0.5), 0., z[i]]),
         [0.; 3],
     )
     .unwrap();
@@ -529,10 +531,54 @@ fn a_closed_contact_keeps_just_one_winding() {
     assert_eq!(env.circuit_end(&trace), Some(32));
     trace.truncate(32);
     trace.push(trace[0]);
-    let net = env.sew(&[trace], 0.001).unwrap();
+    if dot(trace[0].tangent, sub(trace[1].point, trace[0].point)) < 0. {
+        trace.reverse();
+    }
+    let net = env.sew(std::slice::from_ref(&trace), 0.001).unwrap();
     assert_eq!(net.vertices.len(), 1);
     assert_eq!(net.wires.len(), 2);
     assert!(net.wires.iter().all(|w| w.closed));
+    // x=4(t-1/2), z=-(t-1/2)^2. The two rim visits with source
+    // x=±sqrt(1-y²) meet at world x=0, z=1-(1-y²)/16.
+    let point = |u| e.point(u, tool.vertices());
+    let [l, h] = e.t;
+    let x = point(l);
+    let y = point(l + (h - l) * 0.25);
+    let mut crossing = Vec::new();
+    for k in 0..=32 {
+        let angle = -FRAC_PI_2 + 0.01 + (PI - 0.02) * k as f64 / 32.;
+        let sides = [angle, PI - angle].map(|a| {
+            let p = [a.cos(), a.sin(), 0.];
+            let u = l + (h - l) * dot(p, y).atan2(dot(p, x)).rem_euclid(TAU) / TAU;
+            let t = 0.5 - p[0] / 4.;
+            degree::Hit {
+                generator: Generator::Edge(i),
+                args: [u, 0., t],
+                normal: [0., 0., 1.],
+                point: path.at(t).unwrap().point(point(u)),
+                distance: 0.,
+            }
+        });
+        assert!(norm(sub(sides[0].point, sides[1].point)) < 1e-12);
+        crossing.push(degree::Seam {
+            kind: degree::SeamKind::Crossing,
+            sides,
+            point: sides[0].point,
+            tangent: [0., 1., angle.sin() / 8.],
+        });
+    }
+    let mut paths = vec![trace, crossing];
+    let net = env.sew(&paths, 0.001).unwrap();
+    let net = env.split_circuits(&mut paths, net).unwrap();
+    assert_eq!(paths.len(), 3);
+    assert_eq!(net.vertices.len(), 2);
+    assert!(net
+        .vertices
+        .iter()
+        .all(|(v, fan)| fan.len() == 3 && v.gap < 1e-12));
+    assert_eq!(net.wires.len(), 3);
+    assert!(net.wires.iter().all(|w| w.closed && w.uses.len() == 2));
+    net.clipped(&paths).unwrap();
 }
 
 #[test]
@@ -568,4 +614,54 @@ fn tumble_preserves_fixed_axis_composition() {
             }
         }
     }
+}
+
+#[test]
+fn recover_a_four_sector_cap_corner() {
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let path =
+        Trajectory::bezier_tumble([0.; 3], [[0.; 3], [1.; 3], [2.; 3], [3.; 3]], [0.; 3]).unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let hit = |p, d| *env.section(p, d).unwrap().last().unwrap();
+    let x = hit([-1., -0.9, 0.9], [-1., 0., 0.]);
+    let y = hit([-0.9, -1., 0.9], [0., -1., 0.]);
+    let xz = hit([-0.9, -0.8, 1.1], [-1., 0., 1.]);
+    let yz = hit([-0.8, -0.9, 1.1], [0., -1., 1.]);
+    let mut paths = vec![];
+    for (pair, d) in [
+        ([x, xz], [0., 1., 0.]),
+        ([xz, yz], [1.; 3]),
+        ([yz, y], [1., 0., 0.]),
+    ] {
+        paths.push(
+            [0.001, 0.1]
+                .map(|t| {
+                    env.boundary(pair, [-1. + d[0] * t, -1. + d[1] * t, 1. + d[2] * t])
+                        .unwrap()
+                        .unwrap()
+                })
+                .to_vec(),
+        );
+    }
+    let net = env.sew(&paths, 0.01).unwrap();
+    let missing = env.departures(&paths, &net, 0.01);
+    let absent = missing
+        .iter()
+        .find(|s| {
+            s.sides.iter().any(|h| h.generator == x.generator)
+                && s.sides.iter().any(|h| h.generator == y.generator)
+        })
+        .unwrap();
+    assert!(absent.point[2] < 1.);
+    assert!(env.intersect(absent.sides, absent.point).unwrap().is_none());
+    paths.push(vec![
+        *absent,
+        env.boundary(absent.sides, [-1., -1., 0.9])
+            .unwrap()
+            .unwrap(),
+    ]);
+    let net = env.sew(&paths, 0.01).unwrap();
+    assert_eq!(net.vertices.len(), 1);
+    assert_eq!(net.vertices[0].1.len(), 4);
+    assert!(norm(sub(net.vertices[0].0.point, [-1., -1., 1.])) < 1e-9);
 }
