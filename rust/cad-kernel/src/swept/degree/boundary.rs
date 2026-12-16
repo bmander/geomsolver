@@ -243,34 +243,82 @@ impl Envelope<'_> {
         let Some(d) = normalised(add(sides[0].normal, sides[1].normal)) else {
             return Ok(None);
         };
-        let eps = (self.tol * 2e6).max(gap * 16.);
-        let across = scale(cross(d, tangent), eps);
-        let mut masks = [0u8; 2];
-        for (k, x) in [sub(point, across), add(point, across)]
-            .into_iter()
-            .enumerate()
-        {
-            for hit in self.probe(x, d, tangent)? {
-                for (i, side) in sides.iter().enumerate() {
-                    if hit.generator == side.generator
-                        && dot(hit.normal, side.normal) > 0.999
-                        && hit.distance.abs() < 10. * eps
-                        && (hit.args[2] - side.args[2]).abs() < (self.span[1] - self.span[0]) * 1e-3
-                    {
-                        masks[k] |= 1 << i;
+        // The normal of a moving edge can turn arbitrarily fast
+        // near a rank loss. Reduce the transverse offset if the right
+        // generator is present but the witness has rotated too far.
+        // A large offset on a thin sheet can also miss it altogether.
+        let floor = (self.tol * 5000.).max(gap * 6.);
+        let initial = (self.tol * 2e6).max(gap * 16.);
+        let mut eps = initial;
+        for _ in 0..3 {
+            let across = scale(cross(d, tangent), eps);
+            let mut masks = [0u8; 2];
+            let mut turn = false;
+            for (k, x) in [sub(point, across), add(point, across)]
+                .into_iter()
+                .enumerate()
+            {
+                for hit in self.probe_from(x, d, tangent, &sides)? {
+                    for (i, side) in sides.iter().enumerate() {
+                        if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
+                            continue;
+                        }
+                        if dot(hit.normal, side.normal) > 0.999
+                            && (hit.args[2] - side.args[2]).abs()
+                                < (self.span[1] - self.span[0]) * 1e-3
+                        {
+                            masks[k] |= 1 << i;
+                        } else if dot(hit.normal, side.normal) > 0. {
+                            turn = true;
+                        }
                     }
                 }
             }
+            if matches!(masks, [1, 2] | [2, 1]) {
+                return Ok(Some(seam));
+            }
+            if eps <= floor || !turn {
+                break;
+            }
+            eps = (eps * 0.04).max(floor);
         }
-        Ok(matches!(masks, [1, 2] | [2, 1]).then_some(seam))
+        Ok(None)
     }
 
     // A remote degeneracy can invalidate a section. Tilting it along
     // the seam preserves the projected side and both normal signs.
     pub(super) fn probe(&self, p: V, d: V, tangent: V) -> Result<Vec<Hit>, KernelError> {
+        self.probe_from(p, d, tangent, &[])
+    }
+    fn probe_from(&self, p: V, d: V, tangent: V, sides: &[Hit]) -> Result<Vec<Hit>, KernelError> {
         for k in [0., 0.27, -0.49] {
             let dir = add(d, scale(tangent, k));
-            let hits = self.search(p, dir, 1)?;
+            let mut hits = self.search(p, dir, 1)?;
+            // A section through a narrow cap near its own coedge can
+            // miss the cap when started at the center of a spline span.
+            // Retry the known local branch before tilting the whole cut.
+            let line =
+                Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+            // Limit Newton restarts to a local search band. Acceptance
+            // still requires both independent visibility masks.
+            let band = self.tol * 1e9;
+            for side in sides {
+                if hits
+                    .iter()
+                    .any(|h| h.generator == side.generator && h.distance.abs() < band)
+                {
+                    continue;
+                }
+                let Some(seed) = index::Seed::local(self, side.generator) else {
+                    continue;
+                };
+                if let Some(h) = self.solve(&seed, line, side.args) {
+                    if h.distance.abs() < band {
+                        let i = hits.partition_point(|q| q.distance < h.distance);
+                        hits.insert(i, h)
+                    }
+                }
+            }
             if let Some(cut) = self.trim(&hits, dir) {
                 return Ok(cut);
             }

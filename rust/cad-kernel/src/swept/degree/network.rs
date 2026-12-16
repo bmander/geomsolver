@@ -259,12 +259,14 @@ impl Envelope<'_> {
         }
         let loose = |i: usize| net.ends[i / 2][i % 2].is_none();
         let near = neighbours(paths, reach);
-        let mut starts = Vec::new();
-        for (i, others) in near.iter().enumerate() {
+        // Each pair is independent. Gather in the original endpoint
+        // order so that worker scheduling cannot reorder the candidates.
+        crate::util::par::indices(near.len(), |i| {
+            let mut starts = Vec::new();
             if !loose(i) {
-                continue;
+                return starts;
             }
-            for &j in others {
+            for &j in &near[i] {
                 if j <= i || !loose(j) || i / 2 == j / 2 {
                     continue;
                 }
@@ -309,8 +311,11 @@ impl Envelope<'_> {
                     }
                 }
             }
-        }
-        starts
+            starts
+        })
+        .into_iter()
+        .flatten()
+        .collect()
     }
     fn depart(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
         let dirs = if kind == SeamKind::Crossing {
