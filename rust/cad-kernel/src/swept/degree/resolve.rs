@@ -75,6 +75,37 @@ impl Envelope<'_> {
                 }
                 fan.rotate_left(1);
             }
+            if options.is_empty() {
+                // Orient the unique independent trim from edge to cap.
+                if let Some(k) = fan
+                    .iter()
+                    .position(|&u| end_seam(paths, u).kind == SeamKind::Crossing)
+                {
+                    fan.rotate_left(k);
+                    if !matches!(
+                        end_seam(paths, fan[0]).sides[0].generator,
+                        Generator::Edge(_)
+                    ) {
+                        fan = [fan[0], fan[3], fan[2], fan[1]].map(EndUse::other);
+                    }
+                    fan.rotate_left(2);
+                    if let Some((arcs, [a, b, c])) = self.corner_triangle(paths, fan, reach) {
+                        let start = paths.len();
+                        let l = |i| EndUse::at(2 * (start + i), 0);
+                        let r = |i| EndUse::at(2 * (start + i) + 1, 1);
+                        let mut vertices = net.vertices.clone();
+                        vertices.push((a, vec![fan[0], fan[1], l(0), r(2)]));
+                        vertices.push((b, vec![fan[2], l(1), r(0)]));
+                        vertices.push((c, vec![fan[3], l(2), r(1)]));
+                        paths.extend(arcs);
+                        if let Ok(next) = Network::assemble(paths, vertices) {
+                            net = next
+                        } else {
+                            paths.truncate(start)
+                        }
+                    }
+                }
+            }
             if options.len() != 1 {
                 continue;
             }
@@ -131,21 +162,129 @@ impl Envelope<'_> {
         };
         let l = corner(a, b)?;
         let r = corner(c, d)?;
-        let delta = sub(r.point, l.point);
+        let left = [l.sectors[2], l.sectors[0]];
+        let right = [r.sectors[0], r.sectors[2]];
+        let path = self.short_arc(left, right, kind, reach)?;
+        Some((path, [l, r]))
+    }
+
+    // A short source edge can contribute an entire three-sided
+    // patch without any of the original lines hitting its interior.
+    // In cyclic order A,B,D are cap faces and C is a moving edge.
+    // The missing sheet M connects the ABC corner to the other two
+    // corners. Require material incidence at both ends of M.
+    fn corner_triangle(
+        &self,
+        paths: &[Vec<Seam>],
+        fan: [EndUse; 4],
+        reach: f64,
+    ) -> Option<([Vec<Seam>; 3], [Junction; 3])> {
+        use Generator::{Edge, End, Start};
+        use SeamKind::{Boundary, Crossing};
+        let [x, y, z, w] = fan.map(|u| end_seam(paths, u));
+        if [x, y, z, w].map(|s| s.kind) != [Boundary, Boundary, Crossing, Boundary] {
+            return None;
+        }
+        let [a, _, c, d] = [x, y, z, w].map(|s| s.sides[0]);
+        let (i, j, k) = match [a.generator, y.sides[0].generator, c.generator, d.generator] {
+            [Start(i), Start(_), Edge(k), Start(j)] | [End(i), End(_), Edge(k), End(j)] => {
+                (i, j, k)
+            }
+            _ => return None,
+        };
+        let incoming = self.tool.edge(self.edges[k]);
+        let mut candidates = self.tool.faces()[i]
+            .loops
+            .iter()
+            .flatten()
+            .filter_map(|co| {
+                let e = self.tool.edge(co.edge);
+                let first = e.v.iter().position(|v| incoming.v.contains(v))?;
+                let last = e.v[1 - first];
+                (co.edge != self.edges[k]
+                    && self.tool.faces()[j]
+                        .loops
+                        .iter()
+                        .flatten()
+                        .any(|c| self.tool.edge(c.edge).v.contains(&last)))
+                .then_some(co.edge)
+            });
+        let id = candidates.next()?;
+        if candidates.next().is_some() {
+            return None;
+        }
+        let e = self.tool.edge(id);
+        let EdgeCurve::Curve(curve) = &e.curve else {
+            return None;
+        };
+        let u = (e.t[0] + e.t[1]) * 0.5;
+        let (p, v) = curve.d1(u);
+        let t = a.args[2];
+        let m = self.path.at(t).ok()?;
+        let twist = Twist::body(m);
+        let [l, r] = self.edge_flow(id.index(), u, twist, p)?;
+        if (l > 0.) == (r > 0.) || l == 0. || r == 0. {
+            return None;
+        }
+        let normal = normalised(m.vector(cross(v, twist.velocity(p))))?;
+        let mid = Hit {
+            point: m.point(p),
+            args: [u, 0., t],
+            normal: scale(normal, l.signum()),
+            generator: Edge(id.index()),
+            distance: 0.,
+        };
+        let link = |a, b, kind| Seam {
+            sides: [a, b],
+            point: mid.point,
+            tangent: [0.; 3],
+            kind,
+        };
+        let j0 = self.junction(
+            &[x, y, link(c, mid, Boundary), link(mid, a, Boundary)],
+            reach,
+        )?;
+        let j1 = self.junction(&[z, link(d, mid, Crossing), link(mid, c, Boundary)], reach)?;
+        let j2 = self.junction(&[w, link(a, mid, Boundary), link(mid, d, Crossing)], reach)?;
+        let (s, q, r) = (&j0.sectors, &j1.sectors, &j2.sectors);
+        let paths = [
+            self.short_arc([s[2], s[3]], [q[0], q[2]], Boundary, reach)?,
+            self.short_arc([q[1], q[2]], [r[0], r[2]], Crossing, reach)?,
+            self.short_arc([r[1], r[2]], [s[0], s[3]], Boundary, reach)?,
+        ];
+        Some((paths, [j0, j1, j2]))
+    }
+
+    fn short_arc(
+        &self,
+        left: [Hit; 2],
+        right: [Hit; 2],
+        kind: SeamKind,
+        reach: f64,
+    ) -> Option<Vec<Seam>> {
+        let start = scale(add(left[0].point, left[1].point), 0.5);
+        let end = scale(add(right[0].point, right[1].point), 0.5);
+        let delta = sub(end, start);
         let length = norm(delta);
         if length > reach || length < 16. * self.source_threshold() {
             return None;
         }
         let axis = unit(delta);
-        let left = [l.sectors[2], l.sectors[0]];
-        let right = [r.sectors[0], r.sectors[2]];
         let mut sides = left;
         let mut path = Vec::new();
         for t in [0.25, 0.5, 0.75] {
-            let p = add(l.point, scale(delta, t));
+            let p = add(start, scale(delta, t));
             let mut s = match kind {
-                SeamKind::Boundary => self.boundary(sides, p),
-                SeamKind::Crossing => self.intersect(sides, p),
+                SeamKind::Boundary => self.boundary_in(sides, p, length / 32.),
+                SeamKind::Crossing => {
+                    let mut guess = left;
+                    for (h, g) in guess.iter_mut().zip(right) {
+                        h.args = add(h.args, scale(sub(g.args, h.args), t));
+                        h.normal = normalised(add(h.normal, scale(sub(g.normal, h.normal), t)))?;
+                        h.point = p;
+                    }
+                    self.short_crossing(guess, p, length / 32.)
+                }
                 _ => return None,
             }
             .ok()??;
@@ -157,7 +296,7 @@ impl Envelope<'_> {
             }
             if path.is_empty() {
                 path.push(Seam {
-                    point: l.point,
+                    point: start,
                     sides: left,
                     ..s
                 })
@@ -166,7 +305,7 @@ impl Envelope<'_> {
             path.push(s);
         }
         path.push(Seam {
-            point: r.point,
+            point: end,
             sides: right,
             ..*path.last()?
         });
@@ -180,7 +319,7 @@ impl Envelope<'_> {
                 }
             }
         }
-        Some((path, [l, r]))
+        Some(path)
     }
 }
 
@@ -498,4 +637,112 @@ fn contact_crossing_on_a_rotating_block() {
         assert!((s.sides[0].args[2] - 0.5).abs() < 1e-10);
     }
     assert!(env.contact_crossing(&a, &a).is_none());
+}
+
+#[test]
+fn recover_small_triangular_edge_sheet() {
+    use crate::build;
+    // The short horizontal ledge in this stepped profile moves by
+    // (-t,-t,-t). The top ledge edge contributes a triangle bounded
+    // by t=0, x_source=w and x_source=t on the other wall.
+    let w = 3e-5;
+    let points = [
+        [-1., -1., 0.],
+        [0., -1., 0.],
+        [0.; 3],
+        [w, 0., 0.],
+        [w, 1., 0.],
+        [-1., 1., 0.],
+    ];
+    let profile = build::Profile {
+        origin: points[0],
+        normal: [0., 0., 1.],
+        names: vec![],
+        loops: vec![(0..6)
+            .map(|i| build::ProfileEdge::Line {
+                a: points[i],
+                b: points[(i + 1) % 6],
+            })
+            .collect()],
+    };
+    let tool = build::prism(&profile, -1., 1.).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [-(i as f64) / 3.; 3]),
+        [0.; 3],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    let cap = |axis: usize, h: f64| {
+        let mut n = [0.; 3];
+        n[axis] = 1.;
+        let (i, f) = tool
+            .faces()
+            .iter()
+            .enumerate()
+            .find(|(_, f)| {
+                let frame = f.surface.frame();
+                (frame.o[axis] - h).abs() < 1e-10 && frame.z[axis].abs() > 0.99
+            })
+            .unwrap();
+        let point = [w, 0., 1.];
+        let [u, v] = f.surface.inverse(point);
+        Hit {
+            generator: Generator::Start(i),
+            point,
+            args: [u, v, 0.],
+            normal: n,
+            distance: 0.,
+        }
+    };
+    let (i, e) = tool
+        .edges()
+        .iter()
+        .enumerate()
+        .find(|(_, e)| {
+            e.v.iter().all(|&v| {
+                let [x, y, _] = tool.vertex(v).point();
+                (x - w).abs() < 1e-10 && y == 0.
+            })
+        })
+        .unwrap();
+    let [l, r] = e.t.map(|u| e.point(u, tool.vertices())[2]);
+    let at = |h: f64, t: f64| Hit {
+        generator: Generator::Edge(i),
+        args: [e.t[0] + (e.t[1] - e.t[0]) * (h - l) / (r - l), 0., t],
+        normal: unit([1., -1., 0.]),
+        point: [w - t, -t, h - t],
+        distance: 0.,
+    };
+    let [a, b, d] = [cap(2, 1.), cap(0, w), cap(0, 0.)];
+    let mut paths: Vec<Vec<_>> = (0..4).map(|_| Vec::new()).collect();
+    for h in [0.0002, 0.1] {
+        let z = at(1. - h, w);
+        let dp = Hit {
+            point: z.point,
+            ..d
+        };
+        let s = [
+            env.boundary([a, b], [w, h, 1.]).unwrap().unwrap(),
+            env.boundary([b, at(1. - h, 0.)], [w, 0., 1. - h])
+                .unwrap()
+                .unwrap(),
+            env.intersect([z, dp], z.point).unwrap().unwrap(),
+            env.boundary([d, a], [0., -h, 1.]).unwrap().unwrap(),
+        ];
+        for (p, q) in paths.iter_mut().zip(s) {
+            p.push(q)
+        }
+    }
+    let net = Network::assemble(&paths, vec![]).unwrap();
+    let net = env.bridge_short_trims(&mut paths, net, 0.001).unwrap();
+    assert_eq!(net.vertices.len(), 3);
+    assert_eq!(paths.len(), 7);
+    let ring = net.wires.iter().find(|w| w.closed).unwrap();
+    assert_eq!(ring.uses.len(), 3);
+    assert!(net
+        .vertices
+        .iter()
+        .any(|(j, _)| norm(sub(j.point, [0., -w, 1. - w])) < 1e-9));
+    net.clipped(&paths).unwrap();
 }

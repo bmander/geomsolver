@@ -94,7 +94,118 @@ impl<'a> Envelope<'a> {
     /// Find the visible intersection of two nearby regular sheets in
     /// the plane through 'p' perpendicular to their initial tangent.
     /// A failed correction, tangency or hidden intersection yields None.
-    pub fn intersect(&self, mut sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+    pub fn intersect(&self, sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+        self.intersect_in(sides, p, None)
+    }
+
+    pub(super) fn short_crossing(
+        &self,
+        sides: [Hit; 2],
+        p: V,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
+        if norm(cross(sides[0].normal, sides[1].normal)) < 1e-6 {
+            return Ok(self.plane_return(sides));
+        }
+        self.intersect_in(sides, p, Some(width))
+    }
+
+    // At the cap an incident line is already in the plane. Remove
+    // that root from the signed height equation by integrating the
+    // normal speed over the time interval. The average is affine in
+    // the line parameter, even for a rotating frame. Use only on a
+    // short bracket and verify both witnesses on the actual charts.
+    fn plane_return(&self, mut sides: [Hit; 2]) -> Option<Seam> {
+        use Generator::{Edge, End, Start};
+        let k = usize::from(!matches!(sides[0].generator, Edge(_)));
+        let edge = sides[k];
+        let cap = sides[1 - k];
+        let Edge(i) = edge.generator else { return None };
+        let (Start(j) | End(j)) = cap.generator else {
+            return None;
+        };
+        let f = self.tool.faces().get(j)?;
+        let id = *self.edges.get(i)?;
+        if !matches!(f.surface, Surface::Plane(_))
+            || !self.tool.edge_uses(id).iter().any(|s| s.face.index() == j)
+        {
+            return None;
+        }
+        let e = self.tool.edge(id);
+        let EdgeCurve::Curve(c @ crate::geom::Curve::Line { .. }) = &e.curve else {
+            return None;
+        };
+        let t = cap.args[2];
+        let h = edge.args[2] - t;
+        if !(1e-11..1e-4).contains(&(h.abs() / (self.span[1] - self.span[0]))) {
+            return None;
+        }
+        let (p, d) = c.d1(edge.args[0]);
+        let mut samples = [[0.; 2]; 5];
+        for (i, s) in samples.iter_mut().enumerate() {
+            let m = self.path.at(t + h * (i as f64 * 0.25)).ok()?;
+            *s = [
+                dot(cap.normal, m.velocity(p)),
+                dot(cap.normal, m.vector(cross(Twist::body(m).omega, d))),
+            ];
+        }
+        let root = |weights: [f64; 5]| {
+            let avg = |k: usize| {
+                samples
+                    .iter()
+                    .zip(weights)
+                    .map(|(s, w)| w * s[k])
+                    .sum::<f64>()
+            };
+            edge.args[0] - avg(0) / avg(1)
+        };
+        let coarse = root([1., 0., 4., 0., 1.]);
+        let u = root([1., 4., 2., 4., 1.]);
+        if !coarse.is_finite()
+            || !(e.t[0]..=e.t[1]).contains(&u)
+            || norm(d) * (u - coarse).abs() > self.tol * 100.
+        {
+            return None;
+        }
+        let p = c.d1(u).0;
+        let end = self.path.at(t).ok()?;
+        let point = self.path.at(t + h).ok()?.point(p);
+        if dot(cap.normal, sub(point, end.point(p))).abs() > self.tol * 8. {
+            return None;
+        }
+        sides[k].args[0] = u;
+        for side in &mut sides {
+            *side = self.lift(*side, point, side.normal)?;
+            if norm(sub(side.point, point)) > self.tol * 8. {
+                return None;
+            }
+        }
+        let [a, b] = sides.map(|s| s.normal);
+        let tangent = normalised(cross(a, b))?;
+        let dir = add(a, b);
+        let cut = self.probe(point, dir, tangent).ok()?;
+        cut.iter()
+            .any(|q| {
+                q.distance.abs() < self.tol * 1000.
+                    && dot(q.normal, dir) > 0.
+                    && sides
+                        .iter()
+                        .any(|s| q.generator == s.generator && (q.args[2] - s.args[2]).abs() < 1e-7)
+            })
+            .then_some(Seam {
+                kind: SeamKind::Crossing,
+                sides,
+                point,
+                tangent,
+            })
+    }
+
+    fn intersect_in(
+        &self,
+        mut sides: [Hit; 2],
+        p: V,
+        width: Option<f64>,
+    ) -> Result<Option<Seam>, KernelError> {
         use Generator::{Edge, End, Start};
         // Two faces at one endpoint can only meet along their
         // inherited source boundary. They have no independent visit.
@@ -167,23 +278,26 @@ impl<'a> Envelope<'a> {
                 }
                 let [l, r] = sides.map(|s| s.normal);
                 let d = add(l, r);
-                if !self
-                    .probe(x, d, axis)?
-                    .iter()
-                    .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, d) > 0.)
-                {
-                    return Ok(None);
-                }
                 let tangent = cross(l, r);
                 if dot(tangent, axis) < 1e-6 {
                     return Ok(None);
                 }
-                return Ok(Some(Seam {
+                let seam = Seam {
                     kind: SeamKind::Crossing,
                     sides,
                     point: x,
                     tangent: unit(tangent),
-                }));
+                };
+                return match self.probe(x, d, axis) {
+                    Ok(hits) => Ok(hits
+                        .iter()
+                        .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, d) > 0.)
+                        .then_some(seam)),
+                    Err(err) => match width {
+                        Some(w) => self.visible_join_in(seam, w),
+                        None => Err(err),
+                    },
+                };
             }
         }
         Ok(None)
@@ -205,5 +319,67 @@ impl<'a> Envelope<'a> {
             dot(q.tangent, s.tangent) > 0.8
                 && norm(sub(q.point, p)) <= step.abs() * 0.5 + self.tol * 16.
         }))
+    }
+}
+
+#[test]
+fn near_cap_line_return() {
+    // On y=z=1 rotate about Y and translate by (0,-t,t²).
+    // Returning to z=1 requires x=(cos(t)-1+t²)/sin(t).
+    // Evaluate the reference with a half-angle to avoid cancellation.
+    let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [0., -(i as f64) / 3., [0., 0., 1. / 3., 1.][i]]),
+        [0., 1., 0.],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let (i, e) = tool
+        .edges()
+        .iter()
+        .enumerate()
+        .find(|(_, e)| {
+            e.v.iter().all(|&v| {
+                let [_, y, z] = tool.vertex(v).point();
+                y == 1. && z == 1.
+            })
+        })
+        .unwrap();
+    let (j, f) = tool
+        .faces()
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.surface.frame().o[2] == 1. && f.surface.frame().z[2].abs() == 1.)
+        .unwrap();
+    let [l, r] = e.t.map(|u| e.point(u, tool.vertices())[0]);
+    for t in [2e-7_f64, 5e-8] {
+        let x = (t * t - 2. * (t * 0.5).sin().powi(2)) / t.sin();
+        let p = path.at(t).unwrap().point([x, 1., 1.]);
+        let [a, b] = f.surface.inverse(p);
+        let u = e.t[0] + (e.t[1] - e.t[0]) * (x + 1e-8 - l) / (r - l);
+        let cap = Hit {
+            generator: Generator::Start(j),
+            args: [a, b, 0.],
+            point: p,
+            normal: [0., 0., 1.],
+            distance: 0.,
+        };
+        let edge = Hit {
+            generator: Generator::Edge(i),
+            args: [u, 0., t],
+            ..cap
+        };
+        let seam = env.plane_return([edge, cap]).unwrap();
+        assert!(norm(sub(seam.point, p)) < 1e-12);
+        assert!(env
+            .plane_return([
+                Hit {
+                    args: [u, 0., 0.],
+                    ..edge
+                },
+                cap
+            ])
+            .is_none());
     }
 }

@@ -356,3 +356,24 @@ theorem opposedBranch (a b g f : R) (root : b*g + a*f = 0) :
     _ = (b*g)*(b*g) := by grind
     _ = _ := by rw [h]; grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- The planar displacement of an incident line has zero constant
+-- term at the cap. Divide by the time shift before solving in u.
+theorem lineReturn (h p q u : R) (root : q*u = -p) :
+    h*p + h*q*u = 0 := by
+  grind
+
+-- For a quartic displacement with zero constant term the Simpson
+-- average of its speed is exactly the displacement divided by h.
+-- This identity stays regular even as h tends to zero.
+theorem normalSpeed (a b c d y : R) :
+    let speed := fun t => a + 2*b*t + 3*c*t*t + 4*d*t*t*t
+    let h := 2*y
+    h*(speed 0 + 4*speed y + speed h) =
+      6*(a*h + b*h*h + c*h*h*h + d*h*h*h*h) := by
+  grind
+end ContactDegree

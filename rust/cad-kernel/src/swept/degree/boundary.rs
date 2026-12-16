@@ -39,7 +39,16 @@ pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
 impl Envelope<'_> {
     /// Project a nearby point to a shared vertex trajectory or to a
     /// shared edge at the beginning or end of the motion.
-    pub fn boundary(&self, mut sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+    pub fn boundary(&self, sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+        self.boundary_in(sides, p, f64::INFINITY)
+    }
+
+    pub(super) fn boundary_in(
+        &self,
+        mut sides: [Hit; 2],
+        p: V,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
         let [a, b] = sides.map(|s| s.generator);
         if a == b {
             return Ok(None);
@@ -212,17 +221,28 @@ impl Envelope<'_> {
         if gap > self.source_threshold() {
             return Ok(None);
         }
-        self.visible_join(Seam {
-            kind: SeamKind::Boundary,
-            sides,
-            point,
-            tangent,
-        })
+        self.visible_join_in(
+            Seam {
+                kind: SeamKind::Boundary,
+                sides,
+                point,
+                tangent,
+            },
+            width,
+        )
     }
 
     // The common trim can be excluded from both open charts. Check
     // the two branch identities on opposite sides of the trim.
     pub(super) fn visible_join(&self, seam: Seam) -> Result<Option<Seam>, KernelError> {
+        self.visible_join_in(seam, f64::INFINITY)
+    }
+
+    pub(super) fn visible_join_in(
+        &self,
+        seam: Seam,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
         let Seam {
             sides,
             point,
@@ -238,7 +258,7 @@ impl Envelope<'_> {
         // generator is present but the witness has rotated too far.
         // A large offset on a thin sheet can also miss it altogether.
         let floor = (self.tol * 5000.).max(gap * 6.);
-        let initial = (self.tol * 2e6).max(gap * 16.);
+        let initial = (self.tol * 2e6).max(gap * 16.).min(width.max(floor));
         // For a narrow wedge the bisector ray is almost tangent
         // to both sides. Measure the offset in a tangent plane.
         // Moving across by eps*cos(half angle) makes the predicted

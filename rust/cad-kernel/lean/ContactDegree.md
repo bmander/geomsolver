@@ -317,3 +317,30 @@ It adds three crossing arcs and all four corners together. Near
 tangency the trim location can be much less accurate than the
 distance between the two surfaces. The sampled checks give no bound
 on that positional error or on unsampled exposure changes.
+
+## Short returns at a planar cap
+
+Suppose a straight edge belongs to a planar face at cap time T.
+Project its displacement over a time shift h onto the fixed plane
+normal. The signed displacement is zero for every edge parameter u
+at h = 0. For nonzero h the displacement divided by h is the
+average projected velocity. Rigid motion of a straight line makes
+that average affine in u. The identity `lineReturn` lets us solve
+for the independent return after removing the inherited root.
+
+`normalSpeed` verifies the Simpson formula for a quartic displacement.
+General rigid trajectories need not be polynomial. Rust compares one
+and two Simpson panels over a short time bracket. Both must predict
+the same material point within tolerance. It lifts both witnesses
+on their own trimmed supports and checks the height, the exposed
+section and the tangent against the two solved corners. The quadrature
+agreement is a numerical check, without a certified remainder bound.
+
+A short edge at a cap can also generate an entire triangular sheet.
+One edge end belongs to an existing three-face corner and the other
+meets a second cap face. The candidate must be unique in the source
+topology. We solve the three junctions together with their incident
+generators and test interior stations on each proposed trim before
+inserting the three arcs. Bounded transverse probes keep their offset
+small relative to the length of the proposed trim. A missed direct
+cut can be retried using the two exposed sides on separate lines.
