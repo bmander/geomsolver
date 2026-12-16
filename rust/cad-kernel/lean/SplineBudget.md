@@ -106,3 +106,62 @@ cargo run --release --example crossed_spline_budget
 The lower-bound run writes each witness to stderr. The examples
 visit distinct control nets with at least 4,096 poles, identifying
 each by the first face that uses it. All output face indices start at zero.
+
+## Removing knot copies from contact charts
+
+The Benchy exchange example starts with polynomial splines whose interior
+knots have multiplicity equal to the degree. Each span is a Bézier curve,
+and adjacent spans share one endpoint. Keep the same degrees, parameters
+and distinct breaks. Removing a copy of an interior knot raises the
+required continuity there. This is a more restricted problem than finding
+a new chart of the analytical contact.
+
+### A local obstruction
+
+Let x, y, z be three successive scalar poles straddling a join y, with
+left and right span widths L and H. Set w = L/(L+H). A replacement with
+a continuous first derivative must have q = (1−w)l + wr for the three
+replacement poles l, q, r after reinserting the missing knots.
+After bisecting each span, the poles adjacent to y are (x+y)/2 and
+(y+z)/2. If every split coefficient changes by at most e, then
+
+    |(1−w)x + wz − y| ≤ 4e.
+
+`joinBound` proves one side, with the other obtained by negation. Apply
+the test at every transverse pole. It can rule out a join before solving
+a band system. It applies to this coefficient test only.
+
+There is also an obstruction independent of the coefficient test. Fix
+the other coordinate, for instance at a transverse span endpoint. If an
+alternative polynomial of degree at most k on each original interval is
+within ε in position everywhere, Markov's polynomial inequality bounds
+the derivative error in each span's normalized [0,1] coordinate by
+2k²ε. Divide by k to bound the differences of the first and last pairs
+of poles. `slopeBound` takes those bounds as hypotheses and shows that
+the same absolute expression above must be at most 2kε for a C¹ join.
+A violation forces multiplicity k there. With j such joins, at least
+k+1+jk poles are needed along this axis. Multiply the two axis bounds
+for a tensor net. This assumes the same degrees and no new break
+locations. The discrepancy is measured on the whole chart rectangle,
+including portions outside the trim. Reparameterization, a rational
+basis or restricting the domain can change the bound.
+
+### Checking a candidate
+
+Insert the removed knots to recover the original Bézier partition.
+Subtract the original poles, then apply midpoint subdivision to the
+difference on each span. In `polar` the diagonal is de Casteljau
+evaluation and the corner values on a subinterval are its control
+coefficients. `symmetric` identifies permutations of corner arguments.
+`subspan` propagates an upper bound on those coefficients to the entire
+subinterval. Apply it to both signs and both halves. The other parameter
+uses nonnegative B-spline weights summing to one, as in `uniform`.
+`twoAxes` and `chartBudget` give a squared displacement bound of 12e²
+for the two successive reductions in three dimensions. The example
+uses e = 5.75 × 10⁻⁹ mm, so the bound is below 0.02 nm.
+
+The proofs concern exact arithmetic. The exporter uses a floating-point
+reserve and can leave a net unchanged. Lean does not verify the numerical
+library, STEP rounding, or the original interpolation error. A position
+bound alone does not establish a derivative bound near a fold or certify
+the trimmed solid. The seam and solid checks still run after reduction.
