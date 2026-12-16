@@ -93,37 +93,6 @@ struct FanSearch<'a, 'b> {
     found: Vec<(f64, Junction, Vec<EndUse>)>,
 }
 impl FanSearch<'_, '_> {
-    // Near a rank loss an edge sheet can turn through a large
-    // angle in a very short intersection arc. Check the branch
-    // through intermediate exposed crossings in both charts before
-    // accepting the normal change. Any failure leaves the end free.
-    fn approaches(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
-        if s.kind != SeamKind::Crossing {
-            return false;
-        }
-        let agrees = |a: [Hit; 2], b: [Hit; 2]| {
-            a.iter().zip(b).all(|(q, h)| {
-                dot(q.normal, h.normal) >= 0.8
-                    && (q.args[2] - h.args[2]).abs() <= 0.01 * (self.env.span[1] - self.env.span[0])
-            })
-        };
-        for _ in 0..10 {
-            let delta = sub(point, s.point);
-            let mid = add(s.point, scale(delta, 0.5));
-            let Ok(Some(next)) = self.env.intersect(s.sides, mid) else {
-                return false;
-            };
-            if norm(sub(next.point, mid)) > 0.2 * norm(delta) || !agrees(s.sides, next.sides) {
-                return false;
-            }
-            if agrees(next.sides, target) {
-                return true;
-            }
-            s = next;
-        }
-        false
-    }
-
     fn visit(&mut self, fan: &mut Vec<EndUse>, choices: &[usize]) {
         if self.budget == 0 {
             return;
@@ -164,7 +133,7 @@ impl FanSearch<'_, '_> {
                             (h.args[2] - q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
                         if dt > 0.01
                             || (dot(q.normal, h.normal) < 0.8
-                                && !self.approaches(*s, [a, b], j.point))
+                                && !self.env.approaches(*s, [a, b], j.point))
                         {
                             return;
                         }
@@ -199,6 +168,37 @@ impl FanSearch<'_, '_> {
 }
 
 impl Envelope<'_> {
+    // Near a rank loss an edge sheet can turn through a large
+    // angle in a very short intersection arc. Check the branch
+    // through intermediate exposed crossings in both charts before
+    // accepting the normal change. Any failure leaves the end free.
+    fn approaches(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
+        if s.kind != SeamKind::Crossing {
+            return false;
+        }
+        let agrees = |a: [Hit; 2], b: [Hit; 2]| {
+            a.iter().zip(b).all(|(q, h)| {
+                dot(q.normal, h.normal) >= 0.8
+                    && (q.args[2] - h.args[2]).abs() <= 0.01 * (self.span[1] - self.span[0])
+            })
+        };
+        for _ in 0..10 {
+            let delta = sub(point, s.point);
+            let mid = add(s.point, scale(delta, 0.5));
+            let Ok(Some(next)) = self.intersect(s.sides, mid) else {
+                return false;
+            };
+            if norm(sub(next.point, mid)) > 0.2 * norm(delta) || !agrees(s.sides, next.sides) {
+                return false;
+            }
+            if agrees(next.sides, target) {
+                return true;
+            }
+            s = next;
+        }
+        false
+    }
+
     /// Assemble analytic trim paths. Incomplete walks stay open and
     /// are never closed by a straight segment or a coordinate weld.
     pub fn sew(&self, paths: &[Vec<Seam>], reach: f64) -> Result<Network, KernelError> {
@@ -1249,6 +1249,8 @@ fn between(
 
 #[path = "circle.rs"]
 mod circle;
+#[path = "continuation.rs"]
+mod continuation;
 #[path = "crease.rs"]
 mod crease;
 #[path = "occlusion.rs"]

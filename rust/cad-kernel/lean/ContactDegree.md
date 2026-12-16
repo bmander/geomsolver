@@ -456,3 +456,30 @@ a regular pivot, validates exposed interior samples, subdivides when
 the chord disagrees with the tangent, and checks both endpoints
 against independent junction solves. A singular chart or ambiguous
 connection leaves the ends open.
+
+## Continuing through multiple changes of the active generator
+
+When an edge crossing reaches the common source vertex on just one
+of its two inverse visits, the moving vertex and the two edge visits
+can determine a third sector. Keep the visits distinct even if they
+belong to one source edge. Continue the free intersection into the
+unique exposed direction. An incident face or edge supplies a
+material transition. A third independent visit found at the loss of
+exposure supplies two new intersection branches. Either branch may
+return to a pinch. Test each outgoing sector and retain the full tree
+only if the new ends can be paired and the pinches can be split into
+the known contacts. Search bounds on branches, samples and candidate
+cycles are conservative failure exits.
+
+A moving vertex can occur on several disjoint time intervals. Pairing
+it to a nearby tangent or smooth trim by space alone can cross a
+hidden interval. At a transverse incident edge the two normal speeds
+must straddle zero for an exposed sector. With continuous speeds, a
+change in their order requires a point of equality. At that point
+vertexSpeedOrder reduces the straddling condition to simultaneous
+contact, so the velocity is parallel to the intersection of the two
+tangent planes. This rules out an order change on a single regular
+exposed sector. The Rust code uses the endpoint order as a rejection
+test and checks interior exposure with transverse sections. The Lean
+lemma proves the local implication only. Neither these samples nor
+coincident endpoint orders certify visibility on the whole interval.

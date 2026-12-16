@@ -411,3 +411,19 @@ theorem edgeContactNormal (u v : P R) (a b c d : R) :
   · grind
   apply Prod.ext <;> grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R] [LE R] [LT R] [Std.IsLinearOrder R]
+  [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- A vertex trace cannot change its incident speed order along
+-- an exposed regular sector. At equality, straddling zero forces
+-- simultaneous contact. For transverse faces this loses edge rank.
+theorem vertexSpeedOrder (l r w : P R)
+    (straddle : (dot l w ≤ 0 ∧ 0 ≤ dot r w) ∨
+                (dot r w ≤ 0 ∧ 0 ≤ dot l w))
+    (equal : dot l w - dot r w = 0) :
+    cross (cross l r) w = (0,0,0) := by
+  apply simultaneousContact <;> grind
+end ContactDegree
