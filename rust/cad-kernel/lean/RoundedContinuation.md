@@ -257,6 +257,69 @@ using |n + x w| ≤ 1 + x n·w + x²/2. Intersect the open intervals of x
 that work for all vertices. The time remainder bounds and the interval
 implementation in Rust are outside the Lean proofs.
 
+### Finite cylinders and narrow windows
+
+A supporting cylinder extends beyond the ends of its source edge.
+A contact that fails the infinite cylinder test can still clear the
+finite hull. The solver first tightens the local test, then tries a
+separating plane for the whole time window.
+
+For the local test, let Ω be the relative angular velocity in the
+generating frame. Bound the squared chord speed by the average of
+|Ω × n|² over the competing turn. The spin magnitude is constant.
+For any trial p, the axial component contributes a subtraction of at
+least 2 p (Ω·n) − p², less an allowance for the change of Ω. In the
+generating frame the two rotations give an angular velocity variation
+bounded by the product of their absolute rates times the change of
+time. The allowance uses half the generating interval plus half the
+maximum separation. This preserves linear dependence on the normal
+rays (see `axialSpin`). For a single plane use the actual rotation
+chord with its drift bound. For a trial normalization k, choose the
+tilt g by completing the square (`tiltMaximum`). All trials must still
+satisfy the multiplier inequalities on every flag.
+
+For positive separation, intersect the normal interval with the two
+necessary velocity inequalities, omitting the upper restriction at a
+cap. Project representative points to propose separating directions.
+A direction w is accepted only if, for the entire sector, the projection
+of the moving offset exceeds the largest projection of **every** inset
+vertex by more than the round radius. Three reductions make this test
+finite.
+
+* Station is affine, so use both ends of the current subinterval.
+* For a nonnegative projection of the transported normals, use the
+  smaller endpoint projection on the normalized chord (`sectorProjection`).
+* Evaluate the relative pose at the four corners in generating time t
+  and separation h. Pay M Δ²/8 for linear interpolation in each time
+  coordinate (`sectorChord`). For source and observer rates a,b in
+  absolute value, point reach L about the source axis origin and
+  origin separation D, the second derivative bounds are a²(4L + 2D)
+  in t and (a+b)²(L+D) + a²D in h. These follow by differentiating
+  A(−t−h) B(h) A(t) with fixed origins. Reversing h leaves the bounds
+  unchanged.
+
+The scalar inequalities are checked in Lean. The motion derivative
+estimates, floating-point evaluation and subdivision remain in Rust.
+
+### Choosing a chart and sewing holes
+
+For a cylinder, the inverse time equation a + b u + c u² = 0 has
+derivative b + 2 c u with square equal to the discriminant. Select
+the branch using a trim point at its own normal and station
+(`timeBranch`). If the full chart is unbounded, try the angular
+and time intervals seen on the trims with a margin. Keep requiring
+a bounded chart and check the original edges against the surface.
+
+Several closed cycles on one support can represent disjoint faces
+or a face with holes. Order cycles by absolute parameter area and
+find the smallest enclosing cycle using the sampled boundary in
+parameter space. Even levels start faces and their immediate children
+are holes with opposite traversal. The actual coedges retain their
+analytical curves. During validation, cut across all the loops of a
+face together and pair intersections in order. Probe each loop's
+height range so small holes also contribute scan lines. This handles
+cycles reached by continuation. It cannot discover a missing loop.
+
 ## Acceptance and interchange
 
 The graph uses shared vertices and edges. Loop traversal matches vertex, time and any saddle sector. Global distance queries test the guide points, edge
@@ -285,3 +348,10 @@ separate each pair by adding one diagonal from the cusp to an existing
 corner. This gives 66 STEP faces. STEP carries fitted B-spline
 representations of the 26 resulting contact patches. Neither the
 export splits nor the fitted nets enter the native construction.
+
+A concave contact region can hide every admissible corner from the
+cusp, as on a 150° pentagonal sweep. In that case the writer tries
+two segments through one interior point in parameter space. It samples
+both segments against the trim before fitting them and shares both
+export edges in opposite directions. A failed split still refuses the
+export. This construction applies to single-loop cusp faces.

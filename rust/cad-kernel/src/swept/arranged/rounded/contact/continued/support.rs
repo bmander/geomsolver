@@ -266,7 +266,16 @@ impl hull::Hull {
         if law.screws[0].ratio == 0. {
             return None;
         }
-        let branch = (s.rates[0][0][1] + s.rates[1][0][1]).signum();
+        // The two time roots have opposite derivative signs. Use a
+        // point on the trim to choose the branch. The linear term
+        // alone ignores both the normal slope and the station.
+        let mut boundary = boundary.peekable();
+        let (x, t) = (*boundary.peek()?)?;
+        let q = frame.local(law.pose(t).inverse().point(x));
+        let z = (1. + q[2] / h[2]) * 0.5;
+        let rates = s.rates.map(|v| add(scale(v[0], q[0]), scale(v[1], q[1])));
+        let [_, linear, quadratic] = add(scale(rates[0], 1. - z), scale(rates[1], z));
+        let branch = (linear + 2. * quadratic * (0.5 * law.screws[0].ratio * t).tan()).signum();
         let s = Support { chart: Chart::TimedFan(span, branch), time: [0., 1.], ..s };
         if s.enclose(s.domain()).bounded() {
             return Some(s);
@@ -276,12 +285,14 @@ impl hull::Hull {
         // roots beyond it. Bound the sector used by the trims and
         // still require an enclosure over the entire resulting chart.
         let [mut lo, mut hi] = [f64::INFINITY, f64::NEG_INFINITY];
+        let mut time = [f64::INFINITY, f64::NEG_INFINITY];
         for state in boundary {
             let (x, t) = state?;
             let q = frame.local(law.pose(t).inverse().point(x));
             if !(q[0] > 0.) {
                 return None;
             }
+            time = [time[0].min(t), time[1].max(t)];
             let a = q[1] / q[0];
             lo = lo.min(a);
             hi = hi.max(a);
@@ -291,8 +302,19 @@ impl hull::Hull {
         }
         let pad = 0.02 * (span[1] - span[0]);
         let span = [span[0].max(lo - pad), span[1].min(hi + pad)];
-        let s = Support { chart: Chart::TimedFan(span, branch), ..s };
-        s.enclose(s.domain()).bounded().then_some(s)
+        // The station, slope and time inversions have different singular
+        // sets. A zero outside the exposed time and normal intervals
+        // need not disqualify the whole supporting cylinder.
+        let dt = 0.02 * (time[1] - time[0]);
+        let time = [law.roll[0].max(time[0] - dt), law.roll[1].min(time[1] + dt)];
+        for chart in [Chart::TimedFan(span, branch), Chart::Fan(span), chart] {
+            let time = if matches!(chart, Chart::TimedFan(..)) { [0., 1.] } else { time };
+            let candidate = Support { chart, time, ..s };
+            if time[0] < time[1] && candidate.enclose(candidate.domain()).bounded() {
+                return Some(candidate);
+            }
+        }
+        None
     }
 }
 impl Core {

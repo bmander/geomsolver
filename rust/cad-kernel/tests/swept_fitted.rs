@@ -448,7 +448,7 @@ mod rounded_boxes {
         // Include both signs of the transverse velocity on one
         // cylinder, folds on a short roll and a triangular prism
         // whose contact approaches a seam at a cap.
-        for (sides,draft,r,degrees,rate,off,y,z,faces,contacts) in [
+        check_polyhedral_rolls(&[
             (4,0.01,0.18,50_f64,0.25,0.,0.5,0.5,62,23),
             (4,0.01,0.18,150.,0.25,0.,0.5,0.5,64,24),
             (5,0.,0.18,150.,0.25,0.,0.5,0.5,67,23),
@@ -479,7 +479,51 @@ mod rounded_boxes {
             (4,-0.035,0.24,20.,0.08,0.,0.,0.,69,19),
             // Short corner trim whose tangent turns near its last seam.
             (10,0.015,0.095,4.,0.35,0.,0.4,0.7,116,31),
-        ] {
+        ],false);
+    }
+
+    #[test]
+    fn finite_cylinder_clearance_covers_short_and_reversed_rolls() {
+        check_polyhedral_rolls(&[
+            (5,0.,0.18,8.,0.25,0.,0.5,0.5,60,14),
+            (5,0.,0.18,2.,0.25,0.,0.5,0.5,60,14),
+            (5,0.,0.18,2.,0.5,0.,0.5,0.5,60,14),
+            (5,0.,0.18,50.,-0.25,0.,-1.,-2.,60,14),
+            (3,0.,0.12,2.,0.5,0.,0.5,0.5,40,10),
+            (3,0.,0.12,50.,-0.25,0.,-1.,-2.,40,10),
+            (6,0.,0.18,50.,-0.25,0.,-1.,-2.,70,16),
+            (6,0.,0.18,20.,-0.25,0.,-1.,-2.,70,16),
+            (5,0.035,0.08,2.,0.25,0.,0.5,0.5,60,14),
+            (5,0.035,0.08,2.,0.5,0.,0.5,0.5,60,14),
+            (5,0.035,0.08,50.,-0.25,0.,-1.,-2.,60,14),
+        ],false);
+    }
+
+    #[test]
+    fn cylinder_charts_are_bounded_on_the_exposed_sector() {
+        check_polyhedral_rolls(&[
+            (3,0.,0.12,150.,-0.25,0.,-1.,-2.,47,13),
+            (6,0.,0.18,150.,0.25,-3.,0.,0.,76,24),
+            (4,-0.035,0.24,50.,0.25,-3.,0.,0.,53,15),
+            (5,0.035,0.08,2.,0.25,-3.,0.,0.,67,17),
+        ],false);
+    }
+
+    #[test]
+    fn a_buried_region_is_a_hole_in_its_contact_or_end_face() {
+        check_polyhedral_rolls(&[
+            (4,0.01,0.18,20.,0.5,0.,0.5,0.5,65,19),
+            (5,0.,0.18,150.,0.5,0.,0.5,0.5,67,24),
+            (4,-0.035,0.24,8.,-0.25,0.,-1.,-2.,59,15),
+            (5,0.035,0.08,150.,0.5,0.,0.5,0.5,69,26),
+        ],true);
+    }
+
+    fn check_polyhedral_rolls(
+        cases:&[(usize,f64,f64,f64,f64,f64,f64,f64,usize,usize)],
+        expect_hole:bool,
+    ) {
+        for &(sides,draft,r,degrees,rate,off,y,z,faces,contacts) in cases {
             let half = PI/sides as f64;
             let phase = match sides {4=>half,6=>0.35,10=>0.26,_=>0.15};
             let radius = if sides==4 {0.6*2_f64.sqrt()} else {0.7};
@@ -505,6 +549,9 @@ mod rounded_boxes {
             assert_eq!(b.shells().len(),1);
             assert_eq!(b.faces().len(),faces);
             assert_eq!(b.faces().iter().filter(|f|matches!(f.surface,geom::Surface::Defined(..))).count(),contacts);
+            let holes:usize = b.faces().iter().map(|f| f.loops.len()-1).sum();
+            assert_eq!(holes,usize::from(expect_hole),"{sides} sides, {degrees} degrees");
+            assert_eq!(b.vertices().len()+b.faces().len(),b.edges().len()+2+holes);
 
             // Independent distance to the drafted inset prism. In a
             // single angular sector the closest section is interior,

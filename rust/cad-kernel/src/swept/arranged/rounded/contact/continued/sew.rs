@@ -138,6 +138,29 @@ struct Probe {
     parameter: f64,
 }
 
+struct Cycle {
+    edges: Vec<Coedge>,
+    polygon: Vec<Probe>,
+    area: f64,
+    reversed: bool,
+}
+
+impl Cycle {
+    // Distinct loops on a regular chart are either disjoint or nested.
+    // Test points on the loop itself, since its centroid may lie in
+    // a hole or outside a concave trim.
+    fn contains(&self, other: &Self) -> bool {
+        other.polygon.iter().all(|p| {
+            let [x, y] = p.uv;
+            self.polygon.windows(2).fold(false, |inside, edge| {
+                let [a, b] = edge[0].uv;
+                let [c, d] = edge[1].uv;
+                inside ^ ((b > y) != (d > y) && x < a + (c - a) * (y - b) / (d - b))
+            })
+        })
+    }
+}
+
 impl<C: Geometry> Graph<'_, C> {
     fn cap(&self, tool: &Brep, k: Face) -> Option<Surface> {
         let pose = self.law.pose(self.law.roll[usize::from(k.1 > 0)]);
@@ -149,17 +172,21 @@ impl<C: Geometry> Graph<'_, C> {
     // A posteriori exposure check, including the interiors of the
     // primitive caps. Chords in UV locate probes only. Never use
     // this polygon to define or evaluate a trimming curve.
-    fn interior(&self, polygon: &[Probe], surface: &Surface, support: Option<&Support>) -> Option<()> {
-        let lo = polygon.iter().map(|v| v.uv[1]).fold(f64::INFINITY, f64::min);
-        let hi = polygon.iter().map(|v| v.uv[1]).fold(f64::NEG_INFINITY, f64::max);
+    fn interior(&self, polygons: &[&[Probe]], surface: &Surface, support: Option<&Support>) -> Option<()> {
+        // Scan each loop's height range so even a small hole is
+        // probed on both sides. Pair crossings across all loops.
+        let heights = polygons.iter().flat_map(|polygon| {
+            let lo = polygon.iter().map(|v| v.uv[1]).fold(f64::INFINITY, f64::min);
+            let hi = polygon.iter().map(|v| v.uv[1]).fold(f64::NEG_INFINITY, f64::max);
+            (0..7).map(move |k| lo + (hi - lo) * (k as f64 + 0.5) / 7.)
+        });
         let mut count = 0;
-        for k in 0..7 {
-            let t = lo + (hi - lo) * (k as f64 + 0.5) / 7.;
+        for t in heights {
             let mut cuts = Vec::new();
-            for (i, segment) in polygon.windows(2).enumerate() {
+            for segment in polygons.iter().flat_map(|p| p.windows(2)) {
                 let [[x, a], [y, b]] = [segment[0].uv, segment[1].uv];
                 if (t < a) != (t < b) {
-                    cuts.push((x + (t - a) * (y - x) / (b - a), i))
+                    cuts.push((x + (t - a) * (y - x) / (b - a), [segment[0], segment[1]]))
                 }
             }
             cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -170,8 +197,7 @@ impl<C: Geometry> Graph<'_, C> {
             // In that case locate both crossings on the original
             // curves. A failed probe still inside the interval vetoes
             // the face, as does a failure on the corrected interval.
-            let crossing = |i: usize| {
-                let [a, b] = [polygon[i], polygon[i + 1]];
+            let crossing = |[a, b]: [Probe; 2]| {
                 if a.edge != b.edge || a.side != b.side {
                     return None;
                 }
@@ -289,6 +315,7 @@ impl<C: Geometry> Graph<'_, C> {
             } else {
                 (self.cap(tool, face)?, None)
             };
+            let mut cycles = Vec::new();
             while let Some(mut item) = list.pop() {
                 let mut cycle = vec![];
                 let mut area = 0.;
@@ -373,14 +400,44 @@ impl<C: Geometry> Graph<'_, C> {
                 if !(area.abs() > 0. && orientation.abs() > 0.) {
                     return None;
                 }
-                self.interior(&polygon, &surface, support.as_deref())?;
+
                 if orientation * area < 0. {
                     cycle = topo::reverse_loop(cycle)
                 }
+                cycles.push(Cycle { edges: cycle, polygon, area: area.abs(), reversed: orientation < 0. });
+            }
+            // The smallest enclosing cycle is the immediate parent.
+            // Even depths bound separate faces. Attach only direct
+            // children as holes, reversing their coedge traversal.
+            cycles.sort_by(|a, b| b.area.total_cmp(&a.area));
+            let mut depth = Vec::new();
+            let mut parents = Vec::new();
+            for (i, cycle) in cycles.iter().enumerate() {
+                let parent = (0..i).rev().find(|&j| cycles[j].contains(cycle));
+                depth.push(parent.map_or(0_usize, |j| depth[j] + 1));
+                parents.push(parent);
+            }
+            for i in 0..cycles.len() {
+                if depth[i] % 2 != 0 {
+                    continue;
+                }
+                let mut loops = vec![std::mem::take(&mut cycles[i].edges)];
+                let mut region = vec![i];
+                for j in i + 1..cycles.len() {
+                    if parents[j] == Some(i) {
+                        if cycles[j].reversed != cycles[i].reversed {
+                            return None;
+                        }
+                        loops.push(topo::reverse_loop(std::mem::take(&mut cycles[j].edges)));
+                        region.push(j);
+                    }
+                }
+                let polygons = region.iter().map(|&j| cycles[j].polygon.as_slice()).collect::<Vec<_>>();
+                self.interior(&polygons, &surface, support.as_deref())?;
                 out.face(topo::Face {
                     surface: surface.clone(),
-                    loops: vec![cycle],
-                    reversed: orientation < 0.,
+                    loops,
+                    reversed: cycles[i].reversed,
                     name: Default::default(),
                 });
             }

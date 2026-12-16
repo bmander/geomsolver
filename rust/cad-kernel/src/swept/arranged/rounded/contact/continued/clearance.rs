@@ -11,6 +11,8 @@ use hull::Hull;
 // turn is the normalized change (R-I)u/h in that ray at the centre.
 #[derive(Clone, Copy)]
 struct Bound {
+    source: V,
+    sag: f64,
     point: V,
     tip: V,
     error: f64,
@@ -25,13 +27,20 @@ struct Window {
     r: f64,
     span: Span,
     spin: f64,
+    omega: V,
+    change: f64,
     drift: f64,
     cap: bool,
+    corners: [Motion; 4],
 }
 
 impl Bound {
     fn middle(self, other: Self) -> Self {
         Self {
+            source: scale(add(self.source, other.source), 0.5),
+            sag: (self.sag + other.sag) * 0.5,
+            point: scale(add(self.point, other.point), 0.5),
+            tip: scale(add(self.tip, other.tip), 0.5),
             speed: (self.speed + other.speed) * 0.5,
             upper: (self.upper + other.upper) * 0.5,
             quadratic: (self.quadratic + other.quadratic) * 0.5,
@@ -43,20 +52,109 @@ impl Window {
     // Normal speed and the Taylor remainder are affine along a
     // cylinder generator. Bisect the station if one multiplier
     // cannot cover the whole edge. Each row has a fixed normal.
-    fn cylinder(&self, normals: [V; 2], rows: [[Bound; 2]; 2], depth: u8) -> bool {
+    fn cylinder(&self, hull: &Hull, normals: [V; 2], rows: [[Bound; 2]; 2], depth: u8) -> bool {
         let [[a, b], [c, d]] = rows;
         let flags = [(normals[0], a), (normals[0], b), (normals[1], c), (normals[1], d)];
         if self.certify(&flags, 2) {
+            return true;
+        }
+        // Near h = 0 only the divided inequality is useful. Away
+        // from it, try the finite-hull test every third bisection.
+        if self.span[0] > 0. && depth % 3 == 0 && self.sector_clear(hull, normals, rows) {
             return true;
         }
         if depth == 0 {
             return false;
         }
         let (e, f) = (a.middle(b), c.middle(d));
-        self.cylinder(normals, [[a, e], [c, f]], depth - 1)
-            && self.cylinder(normals, [[e, b], [f, d]], depth - 1)
+        self.cylinder(hull, normals, [[a, e], [c, f]], depth - 1)
+            && self.cylinder(hull, normals, [[e, b], [f, d]], depth - 1)
     }
 
+    // A cylinder extended past its end can hide a contact that
+    // actually clears the finite solid. Clip the normal interval by
+    // the necessary speed inequalities, then try a common separating
+    // plane for the entire remaining sector against *every* vertex.
+    fn sector_clear(&self, hull: &Hull, [n, m]: [V; 2], [[a, b], [c, d]]: [[Bound; 2]; 2]) -> bool {
+        let mut l = 0_f64;
+        let mut u = 1_f64;
+        let mut clip = |x: f64, y: f64| {
+            if x < 0. && y < 0. {
+                return false;
+            }
+            if x < 0. {
+                l = l.max(x / (x - y))
+            }
+            if y < 0. {
+                u = u.min(x / (x - y))
+            }
+            l <= u
+        };
+        if !clip(a.upper.max(b.upper), c.upper.max(d.upper))
+            || (!self.cap && !clip(-a.speed.min(b.speed), -c.speed.min(d.speed)))
+        {
+            return true;
+        }
+        // The normalized chord stays in the positive span of its
+        // two unit endpoints. A nonnegative projection is therefore
+        // bounded below by the lesser endpoint projection.
+        let arc = |s: f64| unit(add(scale(n, 1. - s), scale(m, s)));
+        let station = [a, b];
+        let points = self.corners.map(|pose| station.map(|v| pose.point(v.source)));
+        let sector = |l: f64, u: f64| {
+            let rays = [arc(l), arc(u)];
+            let directions = self.corners.map(|pose| rays.map(|z| pose.vector(z)));
+            let separates = |w| {
+                let mut margin = f64::INFINITY;
+                for (q, v) in points.into_iter().zip(directions) {
+                    let gain = dot(w, v[0]).min(dot(w, v[1]));
+                    if !(gain >= 0.) {
+                        return false;
+                    }
+                    margin =
+                        margin.min((dot(w, q[0]) - a.sag).min(dot(w, q[1]) - b.sag) + self.r * (gain - 1.));
+                }
+                hull.poly.flags.iter().all(|f| dot(w, f.c) < margin)
+            };
+            // Projections at the centre pose propose directions only.
+            // Test both stations at all four corners of the time box.
+            for q in station {
+                for t in [l, u, (l + u) * 0.5] {
+                    let len = norm(add(scale(n, 1. - t), scale(m, t)));
+                    let dir = scale(
+                        add(scale(sub(a.tip, a.point), 1. - t), scale(sub(c.tip, c.point), t)),
+                        1. / len,
+                    );
+                    let (delta, _) = hull.project(add(q.point, dir));
+                    if norm(delta) > self.r && separates(unit(delta)) {
+                        return true;
+                    }
+                }
+            }
+            false
+        };
+        if sector(l, u) {
+            return true;
+        }
+        // A cap admits a full arc of outward normals even at a
+        // single station. Different subarcs may need different planes.
+        if !self.cap {
+            return false;
+        }
+        let mut spans = vec![(l, u, 0)];
+        while let Some((x, y, level)) = spans.pop() {
+            let z = (x + y) * 0.5;
+            for (l, h) in [(x, z), (z, y)] {
+                if !sector(l, h) {
+                    if level == 6 {
+                        return false;
+                    }
+                    spans.push((l, h, level + 1));
+                }
+            }
+        }
+        true
+    }
     // A chunk contains all stations of one generator. Take the
     // least outward travel over that entire generator before tilting.
     fn certify(&self, flags: &[(V, Bound)], step: usize) -> bool {
@@ -92,10 +190,20 @@ impl Window {
         // Complete the square with the supporting vector
         // p = r (n + h g ray) / (1 + h k). Only a successful
         // inequality matters. The trial tilts need not be exhaustive.
-        let test = |ray: V, outward: f64, axis: V, cos: f64, k: f64| {
+        let test = |ray: V, outward: f64, axis: V, cos: f64, k: f64, g: f64| {
             let alpha = r / (1. + lo * k);
-            let g = outward / r + k;
-            let required = 0.5 * r * self.spin * self.spin + 0.5 * alpha * (g * g + k * k) - g * outward;
+            let spin = if step == flags.len() {
+                self.spin.min(norm(flags[0].1.turn) + self.drift)
+            } else {
+                self.spin
+            };
+            // Integrate |omega x n|² along the relative rotation.
+            // Lower-bound (omega.n)² by its tangent at p. The result
+            // stays affine in n (RoundedTrim.axialSpin).
+            let p = if step == flags.len() { 0. } else { dot(axis, self.omega) };
+            let required = 0.5 * r * (spin * spin + p * p + 2. * p.abs() * self.change)
+                + 0.5 * alpha * (g * g + k * k)
+                - g * outward;
             let mut left = f64::NEG_INFINITY;
             let mut right = if self.cap { 1. / hi } else { f64::INFINITY };
             for &(n, b) in flags {
@@ -106,8 +214,13 @@ impl Window {
                 } else {
                     required
                 };
-                let slack = b.quadratic + g * (r * (dot(ray, b.turn) - self.drift) + k * alpha * dot(ray, n))
+                let slack = b.quadratic
+                    + r * p * dot(n, self.omega)
+                    + g * (r * (dot(ray, b.turn) - self.drift) + k * alpha * dot(ray, n))
                     - threshold;
+                if !slack.is_finite() {
+                    return false;
+                }
                 // The multiplier can be negative. Check both ends
                 // of the speed interval before intersecting the bounds.
                 for v in [b.speed, b.upper] {
@@ -123,7 +236,7 @@ impl Window {
             left < right
         };
         let cos = aperture(axis);
-        if test(axis, 0., axis, cos, 0.) {
+        if test(axis, 0., axis, cos, 0., 0.) {
             return true;
         }
         let speed = |b: Bound| b.speed + (lo * b.quadratic).min(hi * b.quadratic);
@@ -135,9 +248,43 @@ impl Window {
                 return false;
             }
             let angle = aperture(ray);
-            [0., 0.5, 1., 2., 4., 8., 16., 32.]
-                .iter()
-                .any(|&k| test(ray, outward, ray, angle, k) || test(ray, outward, axis, cos, k))
+            if [0., 0.5, 1., 2., 4., 8., 16., 32.].iter().any(|&k| {
+                let g = outward / r + k;
+                test(ray, outward, ray, angle, k, g) || test(ray, outward, axis, cos, k, g)
+            }) {
+                return true;
+            }
+            // Use the normal where the signed speed changes sign as
+            // a trial direction. Maximize the separating quadratic
+            // in g for a given normalization k at that direction.
+            flags.iter().any(|&(n, b)| {
+                if b.speed >= 0. {
+                    return false;
+                }
+                let x = row[0].1;
+                let s = x.upper + x.speed;
+                let z = b.upper + b.speed;
+                let chord = sub(scale(n, s), scale(ray, z));
+                let length = norm(chord);
+                if !(length > 0.) {
+                    return false;
+                }
+                let contact = scale(chord, 1. / length);
+                let c = dot(contact, ray);
+                if !(c.abs() < 1.) {
+                    return false;
+                }
+                let turn = scale(sub(scale(b.turn, s), scale(x.turn, z)), 1. / length);
+                let w = outward / r + dot(turn, ray) - self.drift;
+                // After eliminating g the stationary condition is
+                // (1 + lo*k)^(-2) = 1 - lo*y. Rationalize for lo=0.
+                // The cap on trial k never relaxes the inequality.
+                let y = ((2. * c + lo * w) * w / (1. - c * c)).max(0.);
+                let root = (1. - lo * y).max(1e-6).sqrt();
+                let k = y / (root * (1. + root));
+                let g = (w * (1. + lo * k) + c * k).max(0.);
+                test(ray, outward, contact, 0., k, g) || test(ray, outward, ray, angle, k, g)
+            })
         })
     }
 }
@@ -159,9 +306,10 @@ impl Hull {
                         return false;
                     }
                     if window.cylinder(
+                        self,
                         [at(i).n, at(k).n],
                         [[bounds[i], bounds[j]], [bounds[l], bounds[k]]],
-                        4,
+                        10,
                     ) {
                         continue;
                     }
@@ -188,10 +336,7 @@ impl Hull {
                         return false;
                     }
                     let w = at(face[0]);
-                    if ids
-                        .iter()
-                        .all(|&i| dot(w.n, sub(bounds[i].point, w.c)) > 2. * r + bounds[i].error)
-                    {
+                    if ids.iter().all(|&i| dot(w.n, sub(bounds[i].point, w.c)) > 2. * r + bounds[i].error) {
                         return true;
                     }
                     if !matches!(surface, Surface::Plane(..)) {
@@ -202,7 +347,11 @@ impl Hull {
                     let mut upper = f64::INFINITY;
                     for &i in ids {
                         let b = bounds[i];
-                        let a = dot(n.n, sub(b.tip, n.c)) - r - b.error;
+                        let [lo, hi] = window.span;
+                        let spin = window.spin.min(norm(b.turn) + window.drift);
+                        let q = b.quadratic - 0.5 * r * spin * spin;
+                        let speed = b.speed + (lo * q).min(hi * q);
+                        let a = (lo * speed).min(hi * speed);
                         let v = dot(w.n, sub(b.tip, w.c)) - r * dot(n.n, w.n) - b.error;
                         let disc = v * v + 2. * r * a;
                         if !(disc > 0.) {
@@ -233,11 +382,7 @@ impl Hull {
                 if crate::util::meter::go_on().is_err() {
                     return false;
                 }
-                let remaining = if sign > 0. {
-                    law.roll[1] - l
-                } else {
-                    u - law.roll[0]
-                };
+                let remaining = if sign > 0. { law.roll[1] - l } else { u - law.roll[0] };
                 if remaining < lo {
                     continue;
                 }
@@ -266,7 +411,17 @@ impl Hull {
                     if !(v.is_finite() && d.is_finite() && variation.is_finite()) {
                         return false;
                     }
+                    // Inverse pose A(-t-h) B(h) A(t). The second
+                    // t derivative costs (2*sa)^2 on the rotating
+                    // point and sa^2 on each offset term. For h,
+                    // use the sum of absolute angular rates. Linear
+                    // interpolation in each variable loses M*width²/8.
+                    let extent = reach + self.poly.radius;
+                    let acc_t = sa * sa * (4. * extent + 2. * offset);
+                    let acc_h = spin * spin * (extent + offset) + sa * sa * offset;
                     bounds.push(Bound {
+                        source: c,
+                        sag: pad + (acc_t * (u - l).powi(2) + acc_h * (hi - lo).powi(2)) / 8.,
                         tip: undo.point(pose.point(add(c, scale(flag.n, self.poly.radius)))),
                         point,
                         error: pad
@@ -280,27 +435,29 @@ impl Hull {
                             - change * (u - l) / 4.,
                     });
                 }
-                let cap = if sign > 0. {
-                    l == law.roll[0]
-                } else {
-                    u == law.roll[1]
-                };
+                let cap = if sign > 0. { l == law.roll[0] } else { u == law.roll[1] };
                 // The angular speed of two fixed turns is constant.
                 // The normalized rotation chord has generating-time
                 // derivative bounded by 2*sa*sb and h derivative by
                 // spin²/2 (differentiate the conjugated rotation).
                 let drift = sa * sb * (u - l) + spin * spin * (hi - lo) / 4. + 1e-12 / h;
                 let window = Window {
+                    corners: [(l, lo), (l, hi), (u, lo), (u, hi)]
+                        .map(|(t, h)| law.pose(t).then(law.pose(t + sign * h).inverse())),
                     r: self.poly.radius,
                     span: [lo, hi],
                     cap,
                     spin: norm(twist.omega),
+                    omega: twist.omega,
+                    // Mean change of the relative angular velocity
+                    // in the generating frame over the chord.
+                    change: sa * sb * ((u - l) + hi) * 0.5,
                     drift,
                 };
                 if self.separates(&bounds, window) {
                     continue;
                 }
-                if depth >= 16 {
+                if depth >= 28 {
                     return false;
                 }
                 if u - l > hi - lo {

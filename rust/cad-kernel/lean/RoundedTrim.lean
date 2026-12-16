@@ -165,6 +165,58 @@ theorem chord (a b u sag radius : R) (left : a+sag < radius)
     (show 0 < radius-b-sag by grind)
   grind
 
+-- On a rotation chord, average |omega × n|² = spin² - (omega·n)².
+-- Here z is the mean axial component, v its centre estimate, and e
+-- bounds p*(v-z). A tangent to the square at any trial p keeps the
+-- loss affine in n, even when the normal is chosen by a speed cut.
+theorem axialSpin (loss spin z v p e : R)
+    (mean : loss ≤ spin^2 - z^2) (change : p*(v-z) ≤ e) :
+    loss ≤ spin^2 + p^2 + 2*e - 2*p*v := by
+  have := OrderedRing.sq_nonneg (a:=z-p)
+  grind
+
+-- Complete the square for the tilt g at a fixed normalization k.
+-- The linear term includes the projected travel and rotation chord.
+theorem tiltMaximum (g best a w : R) (positive : 0 < a)
+    (optimum : a*best = w) :
+    2*w*g - a*g^2 ≤ 2*w*best - a*best^2 := by
+  have := OrderedRing.mul_nonneg (show 0 ≤ a by grind)
+    (OrderedRing.sq_nonneg (a:=g-best))
+  subst w
+  grind
+
+-- Let x,y be projections of the unit endpoint normals. An interior
+-- normal is their normalized convex combination, of length d before
+-- normalization. The lower bound must be nonnegative.
+theorem sectorProjection (x y z gain u d : R)
+    (left : gain ≤ x) (right : gain ≤ y) (nonneg : 0 ≤ gain)
+    (lo : 0 ≤ u) (hi : u ≤ 1) (pos : 0 < d) (unit : d ≤ 1)
+    (projection : d*z = (1-u)*x + u*y) : gain ≤ z := by
+  have := OrderedRing.mul_nonneg (show 0 ≤ 1-u by grind) (show 0 ≤ x-gain by grind)
+  have := OrderedRing.mul_nonneg lo (show 0 ≤ y-gain by grind)
+  have := OrderedRing.mul_nonneg nonneg (show 0 ≤ 1-d by grind)
+  by_cases h : gain ≤ z
+  · exact h
+  have := OrderedRing.mul_pos pos (show 0 < gain-z by grind)
+  grind
+
+-- Repeat for each station and each of the two time coordinates.
+-- The interpolated projection can lose the supplied chord error.
+theorem sectorChord (x y z a b u margin : R)
+    (left : margin < x-a) (right : margin < y-b)
+    (lo : 0 ≤ u) (hi : u ≤ 1)
+    (sag : (1-u)*x + u*y - ((1-u)*a + u*b) ≤ z) :
+    margin < z := by
+  have := chord (a-x) (b-y) u 0 (-margin) (by grind) (by grind) lo hi
+  grind
+
+-- For the half-angle polynomial, the derivative at a root selects
+-- the sign of the square root of the discriminant.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem timeBranch (a b c t : R) (root : a + b*t + c*t^2 = 0) :
+    (b+2*c*t)^2 = b^2-4*a*c ∧ t*(b+(b+2*c*t)) = -2*a := by
+  grind
+
 -- Normalize the coefficient of the sole outward ray u to one.
 -- If all other ray speeds are at most -m, their total coefficient
 -- w cannot exceed the ratio of the outward speed to m.
