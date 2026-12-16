@@ -593,3 +593,43 @@ theorem excludeTimeSlab (a b c t y : R) (curvature : 0 ≤ c)
     grind
   · grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- The transverse chart is s=F(v) with this numerator 3 F(v).
+def stripCubic (v : R) := 3*v + v*(1-v)*(2*v-1)
+
+theorem stripEnds : stripCubic (0:R) = 0 ∧ stripCubic (1:R) = 3 := by
+  unfold stripCubic
+  grind
+
+-- At fixed oblique time, solve for the distance r along the first
+-- unit direction (a,b). The transverse coordinate runs along (-b,a).
+-- The coordinate change neither introduces nor removes a contact pivot.
+theorem stripPivot (a b gu gv gt h k r v : R) (frame : a*a+b*b=1) :
+    let dr := (gu-h*gt)*a + (gv-k*gt)*b
+    let ds := (gv-k*gt)*a - (gu-h*gt)*b
+    dr*a - ds*b = gu-h*gt ∧
+    dr*b + ds*a = gv-k*gt ∧
+    a*(b*r+a*stripCubic v)-b*(a*r-b*stripCubic v) = stripCubic v := by
+  grind
+
+variable [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- The secant slope of F lies in [2/3, 7/6]. This bounds inverse
+-- amplification even for trim stations arbitrarily close to a rail.
+theorem stripSecant (x y : R) (lo : 0 ≤ x) (order : x ≤ y) (hi : y ≤ 1) :
+    2*(y-x) ≤ stripCubic y - stripCubic x ∧
+    2*(stripCubic y - stripCubic x) ≤ 7*(y-x) := by
+  have h : 0 ≤ y-x := by grind
+  have a := OrderedRing.mul_nonneg lo (show 0 ≤ 1-x by grind)
+  have b := OrderedRing.mul_nonneg (show 0 ≤ y by grind) (show 0 ≤ 1-y by grind)
+  have d := OrderedRing.sq_nonneg (a:=y-x)
+  have e := OrderedRing.sq_nonneg (a:=x+y-1)
+  have := OrderedRing.mul_nonneg h (show 0 ≤ 3*x*(1-x)+3*y*(1-y)+(y-x)^2 by grind)
+  have := OrderedRing.mul_nonneg h (show 0 ≤ 3*(x+y-1)^2+(y-x)^2 by grind)
+  unfold stripCubic
+  grind
+end ContactDegree

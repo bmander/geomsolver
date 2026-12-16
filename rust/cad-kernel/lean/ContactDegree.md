@@ -579,3 +579,39 @@ For a toleranced query subtract the allowed projected residual from
 both endpoint bounds. Deployment requires outward rounding, bounds
 over the entire source patch and the time range reachable by Newton
 restarts, and a fallback whenever those bounds are unavailable.
+
+## Reparameterizing a turning section
+
+The analytical Benchy exporter uses a transverse coordinate s across
+a strip of regular contact. At a fixed oblique time τ = t + hu + kv
+in normalized coordinates, let (a,b) be the unit solve direction.
+Along it the contact equation has derivative
+
+    gᵣ = (gᵤ − h gₜ)a + (gᵥ − k gₜ)b.
+
+Measure the other coordinate along (−b,a). After subtracting the lower
+rail and dividing by positive strip width, use the cubic substitution
+
+    s = F(x) = x + x(1−x)(2x−1)/3.
+
+`stripPivot` checks the rotated gradient and recovery of the transverse
+component independently of the unknown distance along (a,b). The
+substitution changes the spacing of rays and leaves the equation on
+each ray intact. `stripEnds` checks both endpoints. For x < y in [0,1],
+`stripSecant` shows
+
+    2/3 ≤ (F(y)−F(x))/(y−x) ≤ 7/6.
+
+The map thus preserves order with no new folds. Its inverse amplifies
+errors in s by at most 3/2. This is independent of conditioning of the
+contact solve and of how narrow the original strip becomes. The endpoint
+derivatives are 2/3, so 24 transverse spans give the first-order spacing
+of 36 uniform spans there. Projection of a material station uses the
+inverse map. The strip coordinate of a pinch follows the same change.
+
+These identities describe the continuous chart. The STEP spline
+interpolating that chart has a separate numerical error. Checks at
+additional contact roots can find a poor interpolation but cannot
+establish a uniform error bound between samples. In particular the
+coefficient test in `SplineBudget.md` concerns compression *after*
+interpolation in the chosen chart.
