@@ -88,10 +88,18 @@ the generating time, even when no sampled pose resolves the gap.
 On a seam one side uses the lower rank support and the other adds
 a squared coordinate. If the velocity in that coordinate vanishes,
 the quadratic coefficients agree. On a rim the test uses the moving
-feature from the available side of the cap. Bisect local sign changes.
-For a distinct competing pose, correct the distance equality along the
-source tangent, however small the time separation. Global exposure
-and discovery of sign changes still use numerical queries.
+feature from the available side of the cap.
+
+Bracket sign changes of that coefficient independently of global
+exposure, including at the ends of the incidence interval. Probe both
+sides of each isolated fold. This distinguishes a narrow exposed strip
+between two hidden regions from an entirely hidden interval. A competing
+minimum on a rim can be only cubically deep near a fold, so request
+four extra decimal places from the distance search there. For a distinct
+competing pose, correct the distance equality along the source tangent,
+however small the time separation. Sewing and acceptance keep the
+original caller tolerance. Global exposure and discovery of sign changes
+still use numerical queries.
 
 On a facet solve the affine velocity equation for one coordinate.
 On a cylinder first try station and time, solving for the transverse
@@ -192,6 +200,12 @@ geometry checks. The current trial handles one arc per feature pair
 and requires disjoint triple meetings. It can miss short branches
 between probes or an isolated trim loop wholly inside a chart.
 Unresolved cases return to the existing solver selection.
+
+The STEP fit can refine the two directions of a contact surface
+independently. A chart can need far more samples across the normal
+sector than along the axis. The fit allows up to 384 intervals along
+one direction while retaining the budget of 128 × 128 cells and the
+same file tolerance.
 
 For the 150° box motion the closed native shell has 74 vertices, 136 edges and
 64 faces. Of those, 24 are analytical contact surfaces. The 40 posed

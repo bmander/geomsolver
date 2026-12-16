@@ -118,6 +118,9 @@ impl<C: Convex> Field<C> {
     }
 
     pub fn witness(&self, p: V, inside: f64) -> Option<(f64, V, f64)> {
+        self.witness_at(p, inside, self.error)
+    }
+    pub(super) fn witness_at(&self, p: V, inside: f64, error: f64) -> Option<(f64, V, f64)> {
         // Reuse the cached binary tree. For tight distance queries
         // evaluate only the surviving subintervals below its leaves.
         let extra = if inside == self.core.radius() { 12 } else { 0 };
@@ -133,9 +136,9 @@ impl<C: Convex> Field<C> {
         // a fixed squared-distance tolerance proportional to r is too big.
         let threshold = |d: f64| {
             if inside == r {
-                (d.sqrt() - self.error).max(0.).powi(2)
+                (d.sqrt() - error).max(0.).powi(2)
             } else {
-                d - self.error * r
+                d - error * r
             }
         };
         let mut best = (f64::INFINITY, 0, [0.; 3], self.nodes[0]);

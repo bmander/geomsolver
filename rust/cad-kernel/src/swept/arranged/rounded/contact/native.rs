@@ -447,7 +447,9 @@ pub(super) fn contact_net(
         } else {
             nv *= 2
         }
-        if nu > 128 || nv > 128 {
+        // An oblique contact can vary sharply in one direction.
+        // Allow anisotropic refinement within the original grid budget.
+        if nu > 384 || nv > 384 || nu * nv > 128 * 128 {
             return Err(KernelError::refused("a rounded sweep exceeds the STEP fitting tolerance"));
         }
     }

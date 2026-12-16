@@ -309,13 +309,17 @@ impl<C: Geometry> Graph<'_, C> {
             _ => None,
         };
         let folded = |p: State, f| law.rows::<4>(p.x, p.t[0], 3, f).1[1][3] < 0.;
+        // Near a fold the competing minimum on a rim can be only
+        // cubically deep in the time separation. Reserve four more
+        // decimal places for that search. Keep the sewing tolerance.
+        let tol = if matches!(b, Boundary::Rim(..)) { error * 1e-4 } else { error };
         let hidden = |u| {
             let state = b.at(&law, u)?;
             if local_feature.is_some_and(|f| folded(state, f)) {
                 return Some((true, None));
             }
-            let (d, _, t) = field.witness(state.x, law.r)?;
-            Some((d < -error, Some(t)))
+            let (d, _, t) = field.witness_at(state.x, law.r, tol)?;
+            Some((d < -tol, Some(t)))
         };
         let mut cuts = vec![l];
         let mut last = l;
@@ -323,8 +327,42 @@ impl<C: Geometry> Graph<'_, C> {
         // can be higher-order contacts and are checked after sewing.
         let mut visible = false;
         let mut first = 0;
-        for k in 0..=80 {
-            let u = l + (h - l) * ((k as f64 + 0.2) / 80.4);
+        let mut probes = (0..=80)
+            .map(|k| l + (h - l) * ((k as f64 + 0.2) / 80.4))
+            .collect::<Vec<_>>();
+        if let Some(f) = local_feature {
+            // A local fold and a competing pose can hide opposite
+            // ends of a single probe interval. Isolate the fold first
+            // and test the exposed side even if both ends are hidden.
+            let sign = |u| Some(folded(b.at(&law, u)?, f));
+            let mut a = l;
+            let mut left = sign(a)?;
+            let mut extra = vec![];
+            for z in probes.iter().copied().chain([h]) {
+                let right = sign(z)?;
+                if left != right {
+                    let (mut yes, mut no) = if left { (z, a) } else { (a, z) };
+                    for _ in 0..52 {
+                        let m = (yes + no) * 0.5;
+                        if m == yes || m == no {
+                            break;
+                        }
+                        if sign(m)? {
+                            no = m;
+                        } else {
+                            yes = m;
+                        }
+                    }
+                    extra.extend([yes, no]);
+                }
+                a = z;
+                left = right;
+            }
+            probes.extend(extra.into_iter().filter(|&u| l < u && u < h));
+            probes.sort_by(f64::total_cmp);
+            probes.dedup();
+        }
+        for (k, u) in probes.into_iter().enumerate() {
             let (hide, _) = hidden(u)?;
             if k == 0 {
                 visible = !hide;
@@ -334,6 +372,9 @@ impl<C: Geometry> Graph<'_, C> {
                 let (mut yes, mut no) = if hide { (last, u) } else { (u, last) };
                 for _ in 0..22 {
                     let z = (yes + no) * 0.5;
+                    if z == yes || z == no {
+                        break;
+                    }
                     if hidden(z)?.0 {
                         no = z
                     } else {
@@ -362,19 +403,9 @@ impl<C: Geometry> Graph<'_, C> {
                     }
                     Some(t)
                 } else {
-                    let f = local_feature?;
-                    for _ in 0..32 {
-                        z = (yes + no) * 0.5;
-                        if z == yes || z == no {
-                            break;
-                        }
-                        let p = b.at(&law, z)?;
-                        if folded(p, f) {
-                            no = z;
-                        } else {
-                            yes = z;
-                        }
-                    }
+                    // The two flanking probes already isolate
+                    // this local zero to floating-point precision.
+                    z = (yes + no) * 0.5;
                     None
                 };
                 let p = b.at(&law, z)?;
