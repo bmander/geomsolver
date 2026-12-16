@@ -483,3 +483,28 @@ exposed sector. The Rust code uses the endpoint order as a rejection
 test and checks interior exposure with transverse sections. The Lean
 lemma proves the local implication only. Neither these samples nor
 coincident endpoint orders certify visibility on the whole interval.
+
+### A plane split near a returning profile
+
+At a one-sided fold, let the profile contact occur at time t and
+the plane contact at t+h. Transport the same spatial point back to
+the tool over that interval. Let g denote its body velocity dotted
+with the plane normal n. Its derivative of signed plane height is
+−g. With the profile normal m scaled so n·m = 1, set c = (n−m)·w
+at the first visit. Then the two contact equations are g₀−c = 0
+and g₁ = 0. The integral of g must equal the starting height.
+
+planeReturnBalance rewrites these equations for a composite Simpson
+estimate of the integral. planeReturnCancellation shows that the
+trapezoid correction removes the constant and linear terms. This
+lets plane_fold.rs scale the difference of the speeds by h and the
+height balance by h³. The transverse profile coordinate near the
+tangent edge is parameterized as h² times an unknown. This chart is
+conditional on a regular root. The proof is algebraic and supplies
+neither a quadrature error bound nor a guarantee of convergence.
+
+The implementation checks the actual positions and normal velocities
+after correction, brackets the shared source coedge, solves the
+three-sector junction and samples exposure on both sides of the
+return. The two plane supports have to coincide. A source model
+with an offset inset requires a separate source repair for this chart.

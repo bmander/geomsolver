@@ -334,6 +334,7 @@ theorem exteriorSuffix (before after : List Int)
   omega
 
 end ContactDegree
+
 namespace ContactDegree
 open Lean.Grind
 variable {R : Type} [CommRing R]
@@ -426,4 +427,29 @@ theorem vertexSpeedOrder (l r w : P R)
     (equal : dot l w - dot r w = 0) :
     cross (cross l r) w = (0,0,0) := by
   apply simultaneousContact <;> grind
+end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+-- The transported plane speed at the earlier contact is g0.
+-- The exact profile constraint is g0-c=0. The later contact
+-- constraint is g1=0. Subtract the trapezoidal rule from the
+-- four-panel Simpson approximation and add c/2. No division by
+-- either small contact angle occurs in this identity.
+theorem planeReturnBalance (g0 a b d g1 c h height : R) :
+    let tangent := g1-g0+c
+    let balance := h * (4*(a+d)+2*b-5*(g0+g1)+6*c) - 12*height
+    g1 = tangent + (g0-c) ∧
+    h*(g0+4*a+2*b+4*d+g1)-12*height =
+      balance + 6*h*(g1+(g0-c)) := by
+  grind
+
+-- The corrected quadrature has no constant or linear term.
+-- With h=4s, its leading contribution is quadratic in h.
+theorem planeReturnCancellation (p q r k s : R) :
+    let v := fun t => p+q*t+r*t^2+k*t^3
+    4*(v s+v (3*s))+2*v (2*s)-5*(v 0+v (4*s)) =
+        -32*s^2*(r+6*k*s) := by
+  grind
 end ContactDegree

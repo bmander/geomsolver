@@ -1259,3 +1259,6 @@ mod occlusion;
 mod reentry;
 #[path = "resolve.rs"]
 mod resolve;
+
+#[path = "plane_fold.rs"]
+mod plane_fold;
