@@ -593,6 +593,14 @@ them in another's hands finds its own and holds nothing (`util::kept::Held`). A 
 turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
 and globally otherwise, as a sheet is.
 
+**A closed spline's foot held at one end is read again from the other, the nearer kept**
+(`BSpline::settled`), closed being its two ends one point, however it passes between them: a loop
+marched round a meeting and interpolated through its points ends where it began, its slopes there
+no one's, and the nearest sample of a point just short of its end is the shared point, read at the
+start, where Newton is clamped. Held to ends whose slopes agree too, a seed `2e-4` short of the end
+of two rods' loop was read `2e-4` off it, taken for a branch no march had found and traced again
+over the loop (`crossed_cylinders::rods_of_one_radius_passing_a_hair_apart`, the rod across first).
+
 ## A spline closed on itself with no corner is periodic
 
 **Gate:** `brep::a_spline_closed_with_no_corner_is_read_round`.

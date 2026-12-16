@@ -67,11 +67,31 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the corner's cell less the ball, tangent to each run's canal; each
   run is cut off at the corner's section by `Corner::trimmed`.
 
+- A Boolean of two solids whose faces stand parallel a few tolerances apart
+  reads them as one surface, as it already lays their edges as one: a block
+  united with a copy of itself whose faces each stand 10⁻⁸ to 10⁻⁵ off its own
+  is built, where it was refused ("faces … coincide along it").
+
+- Two rods of one radius crossed square with their axes a hair apart are
+  combined: the loop their walls meet in, marched in both surfaces'
+  parameters past a shallow refusal, is fitted by a cubic refined while it
+  converges, and a closed spline's foot near its end is read from both ends
+  whatever its slopes there. Each was refused as "nearly touching".
+
 - `sweeps::cut_from` supports radial ball-end finishing on round stock
   with equally spaced meridians, full parallels and a plunge at the
   pole. It preserves the scallops between passes on spherical and
   toroidal faces. A tilted cutter turning clear of the stock can now
   skip that move even when its bounding box overlaps the stock.
+
+- `offset::shrunk` no longer refuses an extruded face (an ellipse
+  or spline swept along a line) whose offset folds where its curve
+  turns tighter than the distance. The fold's
+  swallowtail is trimmed where the offset crosses itself: the
+  rectangles swept either side meet in a sharp edge, and the prism
+  of a checked fan covers the fold (brep-bench's
+  offset/elliptic-cylinder-shrunk-past-its-curvature). A sweep in
+  its own right (`normal_sweep`, `thickened`) is still refused there.
 
 - `sweeps::sweep` now selects an analytical B-rep automatically for
   convex polyhedra, sharp or uniformly rounded, under two relative

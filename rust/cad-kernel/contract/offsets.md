@@ -151,8 +151,38 @@ runs, closed on itself round a closed curve (`family::ring`, a loop of any walls
 plane put on it) — the offset of an ellipse or a spline, which has no closed form, its moved face
 exactly `c(u) + s n(u)` swept along `z`; as a distance set's piece the rectangle reaches back past
 the face a quarter of the distance (or less, clear of the fold), every point of it within `d` of the
-solid, so no Boolean meets the face along its own surface; refused where the sweep would fold, past
-the curve's least radius of curvature (`brep_offset::an_elliptic_cylinder_grown_and_shrunk`).
+solid, so no Boolean meets the face along its own surface; a sweep in its own right is refused where
+it would fold, past the curve's least radius of curvature
+(`brep_offset::an_elliptic_cylinder_grown_and_shrunk`); a distance set's piece is trimmed there
+(below).
+
+## Where an extrusion's sweep folds, a distance set's piece is the sweeps either side and the fan between
+
+**Gate:** `brep_offset::an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself`.
+
+**Where an extrusion's sweep folds, a distance set's piece is the rectangles swept either side of the
+fold and the prism of a fan between** (`offset::trimmed`, `offset::fan`; brep-bench's
+offset/elliptic-cylinder-shrunk-past-its-curvature).  Past the curve's radius of curvature the
+rectangle's far side, the curve's offset, runs out to a cusp, back across itself and out to another in
+a swallowtail; but a point within `d` of the face stands off its nearest point along the normal by no
+more than the radius of curvature there, so the piece is the points nearest the face, not the sweep.
+Each **fold** is a stretch of the curve where the far side's area is stretched by less than a quarter,
+padded to where it is more; the rectangles are swept over the stretches between, their ends square to
+the curve at the folds' ends, and their far sides run on into each fold until they cross — the union
+trims the offset where it crosses itself, a sharp edge up an ellipse's long axis, nothing classified by
+shape.  The fold is covered by the prism of a **fan**: its apex a quarter of the way on from where the
+normals at the fold's ends cross toward `d` (refused unless they cross within `d` of both ends, and
+unless the apex lies in both sweeps beside, on a normal of each short of `d`), its polygon standing off
+the curve on its near side twice the near span, an eighth of the fold past each end.  Two things are
+checked, each refused by name: **every point of the fan is within `d` of the face** (each triangle of
+apex and polygon side within the greater of its corners' distances from one point of the curve, so
+within `d` where the apex is and the polygon's side and chord are), and **every point nearest the
+fold within `d` of it lies in the fan** (a grid of the fold and of the depths up to `d` or its radius
+of curvature, the point's distance from the curve refined about each sampled least).  The curve lies
+square to its sweep, the fan's prism standing on its plane; a fold reaching an end of a face that does
+not close round its curve is refused.  An ellipse 5 × 3 by 10 shrunk by 2.5 (`b²/a` = 1.8), exact and
+as a rational spline, is held to its section's offset over `t* ≤ |t| ≤ π − t*` by Simpson's rule,
+volume and area to 1e-9 (`brep_offset::an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself`).
 
 ## A spline face that lies on a sphere is put on it
 

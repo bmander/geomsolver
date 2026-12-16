@@ -420,16 +420,19 @@ impl BSpline {
     fn settled(&self,p: V,t: f64) -> f64 {
         let [a,z] = self.domain();
         let t = self.refined(p,t);
-        // (a closed spline passing its seam smoothly, its foot held at one end by the search's clamp,
-        // read again from the other end, the nearer kept: a point of a closed spline's extrusion just
-        // short of its seam, seeded at the seam's first end, read a foot 0.07 off, #880 Q1b S6)
+        // (a closed spline, its foot held at one end by the search's clamp, read again from the other
+        // end, the nearer kept: a point of a closed spline's extrusion just short of its seam, seeded
+        // at the seam's first end, read a foot 0.07 off, #880 Q1b S6. **Closed is its ends meeting,
+        // however it passes its seam**: a loop marched round and interpolated through its points
+        // ends where it began, its slopes there no one's — held to a seam passed smoothly, a seed
+        // 2e-4 short of the end of two rods' loop was read 2e-4 off it at its start, taken for a
+        // branch no march had found, and traced again over the loop)
         if t == a || t == z {
             use crate::util::space::{distance,norm};
-            let (da,dz) = (self.ders(a,1),self.ders(z,1));
-            let closed = distance(da[0],dz[0]) <= 1e-12*(1.+norm(da[0])) && distance(da[1],dz[1]) <= 1e-9*norm(da[1]);
-            if closed {
+            let (pa,pz) = (self.point(a),self.point(z));
+            if distance(pa,pz) <= 1e-12*(1.+norm(pa)) {
                 let other = self.refined(p,if t == a { z } else { a });
-                if distance(self.point(other),p) < distance(self.point(t),p) { return other }
+                if distance(self.point(other),p) < distance(if t == a { pa } else { pz },p) { return other }
             }
         }
         t

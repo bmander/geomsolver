@@ -155,7 +155,7 @@ impl Surfaces {
     fn one(&self,solids: &Sides<&Brep>,(s,f): (Side,usize),(o,g): (Side,usize)) -> bool {
         if let (Some(&i),Some(&j)) = (self.of.get(&(s,f)),self.of.get(&(o,g))) { return self.shared.one(i,j,self.tol) }
         let bx = |s: Side,f: usize| super::flush::face_box(solids[s],&solids[s].faces()[f]);
-        let region = super::meeting::common(bx(s,f),bx(o,g),self.tol.length());
+        let region = super::meeting::common(bx(s,f),bx(o,g),self.tol.sharing());
         (0..3).all(|k| region.0[k] <= region.1[k])
             && super::ssi::same_over(&solids[s].faces()[f].surface,&solids[o].faces()[g].surface,self.tol.on_curve(),region)
     }

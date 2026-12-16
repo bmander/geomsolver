@@ -38,7 +38,7 @@ use crate::util::fmath::Det;
 use super::boolean::{combined,combined_known,Known,Op};
 use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEdge};
 use super::affine::Affine;
-use super::geom::{flat,tolerance,Carry,Curve,Frame,Rigid,Surface,Uv,V};
+use super::geom::{around,flat,tolerance,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use super::blend::Blend;
 use super::topo::{nearest_on,reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
 use std::sync::Arc;
@@ -1267,54 +1267,245 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
 /// rectangle reaches back past the face by a quarter of the distance (or less, clear of the fold)
 /// into what the solid or the face's other sweep covers, so the face itself is no wall of it and
 /// no Boolean meets the solid's face along it: every point within a distance less than `d` of a
-/// point of the face is within `d` of the solid.  Refused where the rectangle's moved side would
-/// pass the curve's centre of curvature (the sweep would fold).
+/// point of the face is within `d` of the solid.  Where the rectangle's moved side would pass the
+/// curve's centre of curvature (the sweep would fold), refused, or, as a distance set's piece, its
+/// swallowtail trimmed (`trimmed`).
 fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f64;2],overlap: bool) -> Result<Brep,KernelError> {
-    use crate::family::Run;
     let f = &b.faces()[fi];
     let Surface::Extrusion(frame,ref curve) = f.surface else { return Err(KernelError::failed("no extrusion")) };
-    let out = if f.reversed { -1. } else { 1. };
-    let z = unit(frame.z);
-    let normal = |u: f64| -> Result<(V,V),KernelError> {
-        let (p,du) = curve.d1(u);
-        let n = cross(du,z);
-        if !(norm(n) > 0.) { return Err(KernelError::failed(format!("its curve stops at {p:?}, where it has no normal"))) }
-        Ok((add(p,scale(frame.z,v0)),scale(unit(n),out)))
-    };
+    let mut e = Extruded {curve,frame,z:unit(frame.z),out:if f.reversed { -1. } else { 1. },v:[v0,v1],u:[u0,u1],closed:false};
     // the face closes round its curve where its two sides `u0`, `u1` are one line and its normal
     // is one there: a curve closed at a corner (its tangent turning at its ends) is swept open, each
     // end's section square to its own tangent, and the corner is a crease's
-    let closed = distance(f.surface.point([u0,v0]),f.surface.point([u1,v0])) <= tolerance(b.size())
-        && normal(u0).ok().zip(normal(u1).ok()).is_some_and(|((_,a),(_,c))| norm(cross(a,c)) <= crate::util::part::PARALLEL && dot(a,c) > 0.);
-    // how fast the normal turns along the curve against the curve's own pace, `n' · c' / |c'|²`
-    // (`n = (c' × z) / |c' × z|`, so `n' · c' = (c'' × z) · c' / |c' × z|`): the sweep to `s`
-    // runs at `1 + s` that, and folds where it reaches nothing; its least and most along the curve
-    let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
-    for k in 0..=512 {
-        let (_,du,ddu) = curve.d2(u0+(u1-u0)*k as f64/512.);
-        let w = norm(cross(du,z));
-        if !(w > 0.) { return Err(KernelError::failed(format!("its curve stops at {:?}, where it has no normal",curve.point(u0+(u1-u0)*k as f64/512.)))) }
-        let rate = out*dot(cross(ddu,z),du)/(w*dot(du,du));
-        (lo,hi) = (lo.min(rate),hi.max(rate));
-    }
+    e.closed = distance(f.surface.point([u0,v0]),f.surface.point([u1,v0])) <= tolerance(b.size())
+        && e.normal(u0).ok().zip(e.normal(u1).ok()).is_some_and(|((_,a),(_,c))| norm(cross(a,c)) <= crate::util::part::PARALLEL && dot(a,c) > 0.);
+    // the rate the sweep to `s` runs at `1 + s` of (`Extruded::rate`), on a grid of the curve,
+    // and its least and most along it
+    let rates = (0..=FOLD_GRID).map(|k| e.rate(e.at(k))).collect::<Result<Vec<f64>,_>>()?;
+    let (lo,hi) = rates.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(lo,hi),&r| (lo.min(r),hi.max(r)));
     let unfolded = |[a,z]: [f64;2]| [a*lo,a*hi,z*lo,z*hi].into_iter().fold(f64::INFINITY,f64::min)+1.;
     // as a distance set's piece, reaching back past the face by a quarter of the distance, or less
-    let widened = |k: f64| if s[0] == 0. { [-k,s[1]] } else { [s[0],k] };
-    let reach = 0.25*(s[1]-s[0]);
-    let span = if overlap { [reach,reach/4.,reach/16.].into_iter().map(widened).find(|&x| unfolded(x) >= 0.25).unwrap_or(s) } else { s };
+    let deep = if s[0] == 0. { s[1] } else { s[0] };
+    let backs = [4.,16.,64.].map(|k| -deep/k);
+    let span = if overlap { backs.into_iter().map(|b| [deep.min(b),deep.max(b)]).find(|&x| unfolded(x) >= UNFOLDED).unwrap_or(s) } else { s };
     let least = unfolded(span);
-    if !(least > 1e-6) {
-        return Err(KernelError::failed(format!("its sweep to {} folds where its curve turns tighter than that (its rate across the fold {least})",if s[0] == 0. { s[1] } else { s[0] })))
+    if least > 1e-6 { return e.swept([u0,u1],span,e.closed) }
+    let folds = || KernelError::failed(format!("its sweep to {deep} folds where its curve turns tighter than that (its rate across the fold {least})"));
+    // a distance set's piece is the points within the distance, not the sweep: where the sweep
+    // folds, its swallowtail trimmed, its back reaching past the face as far as the near side
+    // unfolds all along it
+    if !overlap { return Err(folds()) }
+    let Some(back) = backs.into_iter().find(|&b| unfolded([b;2]) >= UNFOLDED) else { return Err(folds()) };
+    trimmed(&e,&rates,[deep,back],tolerance(b.size())).map_err(|why| folds().saying(|f| format!("{f}, and its swallowtail is not trimmed: {}",why.msg)))
+}
+
+/// **How little the sweep along an extrusion's rectangle may stretch its area and be taken not to
+/// fold**: a quarter, at the far side where it would (`trimmed`) and at the near side a distance
+/// set's piece reaches back to (`extruded_sweep`).
+const UNFOLDED: f64 = 0.25;
+
+/// How many pieces of its curve an extrusion's face is read across for where its sweep folds.
+const FOLD_GRID: usize = 512;
+
+/// An extrusion's face read along its curve: the curve swept along `frame.z` (`z` its unit), which
+/// way is out, its span of `v` and of `u`, and whether it closes round its curve.
+struct Extruded<'a> { curve: &'a Curve,frame: Frame,z: V,out: f64,v: [f64;2],u: [f64;2],closed: bool }
+
+impl Extruded<'_> {
+    /// The parameter `k` of `FOLD_GRID` pieces along the face, `u` running on past `u1` round a
+    /// closed curve.
+    fn at(&self,k: usize) -> f64 { self.u[0]+(self.u[1]-self.u[0])*k as f64/FOLD_GRID as f64 }
+    /// `u` taken round a closed curve, held to the face's span on an open one.
+    fn wrap(&self,u: f64) -> f64 {
+        let [u0,u1] = self.u;
+        if self.closed { around(u,u0,u1-u0) } else { u.clamp(u0,u1) }
     }
-    let section = |u: f64| -> Result<Vec<Vec<f64>>,KernelError> {
-        let (p,n) = normal(u)?;
-        let at = |v: f64,sd: f64| add(add(p,scale(frame.z,v-v0)),scale(n,sd));
-        let c = [at(v0,span[0]),at(v1,span[0]),at(v1,span[1]),at(v0,span[1])];
-        Ok((0..4).map(|k| [c[k],c[(k+1)%4]].concat()).collect())
+    /// The curve's point at `v0`.
+    fn point(&self,u: f64) -> V { add(self.curve.point(self.wrap(u)),scale(self.frame.z,self.v[0])) }
+    /// The curve's point at `v0`, and its outward normal there.
+    fn normal(&self,u: f64) -> Result<(V,V),KernelError> {
+        let (p,du) = self.curve.d1(self.wrap(u));
+        let n = cross(du,self.z);
+        if !(norm(n) > 0.) { return Err(KernelError::failed(format!("its curve stops at {p:?}, where it has no normal"))) }
+        Ok((add(p,scale(self.frame.z,self.v[0])),scale(unit(n),self.out)))
+    }
+    /// How fast the normal turns along the curve against the curve's own pace, `n' · c' / |c'|²`
+    /// (`n = (c' × z) / |c' × z|`, so `n' · c' = (c'' × z) · c' / |c' × z|`): the sweep to `s`
+    /// runs at `1 + s` that, and folds where it reaches nothing.
+    fn rate(&self,u: f64) -> Result<f64,KernelError> {
+        let z = self.z;
+        let (p,du,ddu) = self.curve.d2(self.wrap(u));
+        let w = norm(cross(du,z));
+        if !(w > 0.) { return Err(KernelError::failed(format!("its curve stops at {p:?}, where it has no normal"))) }
+        Ok(self.out*dot(cross(ddu,z),du)/(w*dot(du,du)))
+    }
+    /// The rectangle swept over `[a, z]` between the depths `span` along the normal: the face
+    /// family of its four lines, closed on itself where it runs round the curve (`ring`).
+    fn swept(&self,[a,z]: [f64;2],span: [f64;2],ring: bool) -> Result<Brep,KernelError> {
+        let [v0,v1] = self.v;
+        let section = |u: f64| -> Result<Vec<Vec<f64>>,KernelError> {
+            let (p,n) = self.normal(u)?;
+            let at = |v: f64,sd: f64| add(add(p,scale(self.frame.z,v-v0)),scale(n,sd));
+            let c = [at(v0,span[0]),at(v1,span[0]),at(v1,span[1]),at(v0,span[1])];
+            Ok((0..4).map(|k| [c[k],c[(k+1)%4]].concat()).collect())
+        };
+        let size = (v1-v0).abs().max(span[1]-span[0]);
+        family_solid(&fitted(&section,vec![crate::family::Run::Line;4],[a,z],size,ring)?,ring)
+    }
+}
+
+/// **An extrusion's face's distance set where its sweep folds: the swallowtail trimmed.**  Where
+/// the curve turns tighter than the distance (its radius of curvature under it), the face's
+/// rectangle swept to the distance folds, and its far side — the curve's offset — runs out to a
+/// cusp, back across itself and out to another in a swallowtail.  But a point within the distance
+/// of the face is nearest some point of it, and stands off it along the normal there by no more
+/// than the curve's radius of curvature, before the centre of curvature: so the set is the
+/// rectangles swept where the sweep does not fold, and, over each stretch where it does, whatever
+/// holds the points nearest the stretch and nothing farther than the distance from the face.
+///
+/// So each stretch where the sweep would fold, with a margin (its area stretched by less than
+/// `UNFOLDED` at the far side, read on the grid `rates`), is a **fold**, and the rectangles are
+/// swept over the stretches between, unfolded, their ends square to the curve at the fold's ends.
+/// Their far sides — the offset either side of the fold — run on into the fold until they cross,
+/// and their union is trimmed there, where the offset crosses itself (an ellipse shrunk past
+/// `b²/a`: a sharp edge up the long axis), as the union decides.  The fold's stretch is covered by
+/// the prism of a **fan** (`fan`).  The curve lies square to its sweep (the prism's base is its
+/// plane).  Refused where a fold reaches an end of a face that does not close round its curve.
+/// `[deep, back]` are the distance and how far the rectangles reach back past the face.
+fn trimmed(e: &Extruded,rates: &[f64],[deep,back]: [f64;2],tol: f64) -> Result<Brep,KernelError> {
+    const N: usize = FOLD_GRID;
+    let span = [deep.min(back),deep.max(back)];
+    let period = e.u[1]-e.u[0];
+    // the curve, sampled once: square to its sweep, and for every point's distance from it
+    let samples: Vec<V> = (0..=4*N).map(|k| e.point(e.u[0]+period*k as f64/(4*N) as f64)).collect();
+    if samples.iter().any(|&p| dot(sub(p,samples[0]),e.z).abs() > tol) { return Err(KernelError::failed("its curve does not lie square to its sweep")) }
+    let bad: Vec<bool> = rates.iter().map(|r| 1.+deep*r < UNFOLDED).collect();
+    // the folds, each its stretch's ends where the sweep is unfolded
+    let first = if e.closed { (0..N).find(|&k| !bad[k]).ok_or_else(|| KernelError::failed("it folds all round its curve"))? } else { 0 };
+    if !e.closed && (bad[0] || bad[N]) { return Err(KernelError::failed("it folds at an end of its face")) }
+    // each fold from the last unfolded point before it to the first after, where `bad` flips
+    let idx = |k: usize| if e.closed { k%N } else { k };
+    let cuts: Vec<f64> = (first..if e.closed { first+N } else { N }).filter(|&k| bad[idx(k)] != bad[idx(k+1)])
+        .map(|k| e.at(if bad[idx(k)] { k+1 } else { k })).collect();
+    let folds: Vec<[f64;2]> = cuts.chunks(2).map(|c| [c[0],c[1]]).collect();
+    let &end = cuts.last().ok_or_else(|| KernelError::failed("it does not fold"))?;
+    // the stretches between, each the one before its fold (round a closed curve, the first the
+    // last fold's end a turn back), and the one after the last on an open face
+    let mut ends = vec![if e.closed { end-period } else { e.u[0] }];
+    ends.extend(&cuts);
+    if e.closed { ends.pop(); } else { ends.push(e.u[1]); }
+    let stretches: Vec<[f64;2]> = ends.chunks(2).map(|c| [c[0],c[1]]).collect();
+    let mut pieces: Vec<Piece> = Vec::new();
+    for &[a,z] in &stretches { pieces.push((format!("its sweep over [{a}, {z}]"),e.swept([a,z],span,false)?)); }
+    for (i,&fold) in folds.iter().enumerate() {
+        let next = stretches[(i+1)%stretches.len()];
+        let beside = [stretches[i][1]-stretches[i][0],next[1]-next[0]];
+        let what = format!("its fold over [{}, {}]",fold[0],fold[1]);
+        pieces.push((what.clone(),fan(e,fold,beside,[deep,back],&samples,tol).map_err(|m| m.saying(|m| format!("{what}: {m}")))?));
+    }
+    united(pieces,"no sweep")
+}
+
+/// **The fan over a fold** (`trimmed`, the fold `[ua, ub]`, the stretches swept beside it
+/// `beside` long): the prism of a polygon from an apex a quarter of the way on from where the
+/// normals at the fold's ends cross toward the distance `deep` (refused unless they cross within
+/// it of both), into both sweeps beside it, out to points standing off the curve on its near side
+/// twice the near span `back`, an eighth of the fold past its ends.  Two things are checked, each
+/// refused by name: **every point of the fan is within the distance of the face** (each triangle of
+/// apex and polygon side within the greater of its corners' distances from one point of the curve),
+/// and **every point nearest the fold and within the distance of it lies in the fan** (a grid of
+/// the fold and of the depths up to the distance or its radius of curvature, each point's distance
+/// from the curve read from `samples` of it and refined about each sampled least).  The apex must
+/// lie in both sweeps beside it, on a normal of each short of the distance.
+fn fan(e: &Extruded,[ua,ub]: [f64;2],beside: [f64;2],[deep,back]: [f64;2],samples: &[V],tol: f64) -> Result<Brep,KernelError> {
+    use crate::plane2 as p2;
+    let ((pa,na),(pb,nb)) = (e.normal(ua)?,e.normal(ub)?);
+    let plane = Frame::about(pa,e.z);
+    let local = |p: V| { let l = plane.local(p); [l[0],l[1]] };
+    // where the normals at its ends cross: `pa + sa na = pb + sb nb`
+    let [sa,sb] = if norm(cross(na,nb)) > 1e-9 { crate::util::space::nearest_on_lines(pa,na,pb,nb) } else { [f64::NAN;2] };
+    if !(sa*deep > 0. && sb*deep > 0. && sa.abs() < deep.abs() && sb.abs() < deep.abs()) {
+        return Err(KernelError::failed(format!("the normals at its ends cross {sa} and {sb} off it, not within {deep}")))
+    }
+    // the apex, a quarter of the way on from there to the distance, between the sweeps beside
+    let m = unit(scale(add(na,nb),deep.signum()));
+    let apex = add(add(pa,scale(na,sa)),scale(m,(deep.abs()-sa.abs().max(sb.abs()))/4.));
+    let tip = local(apex);
+    // within the sweep beside from `from` over `along`: on the normal at some `u` of it, short of
+    // the distance
+    let inside_sweep = |from: f64,along: f64| -> Result<bool,KernelError> {
+        let g = |u: f64| e.normal(u).map(|(p,n)| p2::cross([dot(n,plane.x),dot(n,plane.y)],p2::sub(tip,local(p))));
+        let (mut prev,mut gp) = (from,g(from)?);
+        for k in 1..=256 {
+            let u = from+along*k as f64/256.;
+            let gu = g(u)?;
+            if (gu < 0.) != (gp < 0.) {
+                let u = crate::util::roots::bracketed_root(|u| g(u).ok(),prev,gp,u,gu,1e-12*along.abs());
+                let (p,n) = e.normal(u)?;
+                let s = dot(sub(apex,p),n);
+                return Ok(s*deep > 0. && s.abs() < deep.abs()*(1.-1e-3))
+            }
+            (prev,gp) = (u,gu);
+        }
+        Ok(false)
     };
-    let size = (v1-v0).abs().max(span[1]-span[0]);
-    let fam = fitted(&section,vec![Run::Line;4],[u0,u1],size,closed)?;
-    family_solid(&fam,closed)
+    if !inside_sweep(ua,-beside[0])? || !inside_sweep(ub,beside[1])? { return Err(KernelError::failed(format!("its fan's apex {apex:?} lies in no sweep beside it"))) }
+    // the polygon, an eighth of the fold past its ends
+    let past = (ub-ua)/8.;
+    if past > 0.5*beside[0] || past > 0.5*beside[1] { return Err(KernelError::failed("the sweeps beside it are shorter than it")) }
+    const M: usize = 32;
+    // the curve and the polygon at each of `M` pieces, and at each piece's middle
+    let mut on = Vec::new();
+    let mut ring = vec![apex];
+    for j in 0..=2*M {
+        let (p,n) = e.normal(ua-past+(ub-ua+2.*past)*j as f64/(2*M) as f64)?;
+        on.push((p,n));
+        if j%2 == 0 { ring.push(add(p,scale(n,2.*back))); }
+    }
+    let poly: Vec<[f64;2]> = ring.iter().map(|&q| local(q)).collect();
+    // every triangle of the fan within the distance of a point of the curve, the fan simple (each
+    // side turning the same way about the apex), and its polygon clear of the face
+    let turn = |j: usize| p2::cross(p2::sub(poly[j+1],tip),p2::sub(poly[j+2],tip));
+    let way = turn(0).signum();
+    for j in 0..M {
+        let (c,next,(mid,n)) = (on[2*j].0,on[2*j+2].0,on[2*j+1]);
+        let far = distance(apex,c).max(2.*back.abs()+distance(c,next));
+        if !(far < deep.abs()*(1.-1e-6)) { return Err(KernelError::failed(format!("its fan reaches {far} from the curve, past the distance"))) }
+        if !(turn(j)*way > 0.) { return Err(KernelError::failed("its fan is not simple about its apex")) }
+        if !(dot(sub(lerp(ring[j+1],ring[j+2],0.5),mid),n)*back.signum() > 1.25*back.abs()) { return Err(KernelError::failed("its fan's polygon dips back to the face")) }
+    }
+    // whether `q` is nearest the curve `s` off it: no sample nearer, nor any least about one —
+    // refined only where it may dip that far between its samples, no farther than its longest
+    // chord (and a hundredth) from them
+    let (h,slack) = ((e.u[1]-e.u[0])/(samples.len()-1) as f64,1e-9*deep.abs());
+    let chord = 1.01*samples.windows(2).map(|w| distance(w[0],w[1])).fold(0.,f64::max);
+    let nearest = |q: V,s: f64| -> bool {
+        let n = samples.len()-1;
+        let d = |k: usize| distance(samples[k],q);
+        let (mut l,mut here) = (if e.closed { d(n-1) } else { f64::INFINITY },d(0));
+        for k in 0..=n {
+            if here < s-slack { return false }
+            let r = if k < n { d(k+1) } else if e.closed { d(1) } else { f64::INFINITY };
+            if here <= l && here <= r && here-chord < s-slack {
+                let at = e.u[0]+h*k as f64;
+                let least = crate::util::roots::brent(&|u: f64| distance(e.point(u),q),at-h,at+h,1e-12*h,64,|_,_| false);
+                if least.value < s-slack { return false }
+            }
+            (l,here) = (here,r);
+        }
+        true
+    };
+    for k in 0..=32 {
+        let u = ua+(ub-ua)*k as f64/32.;
+        let ((p,n),rate) = (e.normal(u)?,e.rate(u)?);
+        let most = if rate*deep < 0. { deep.abs().min(1./rate.abs()) } else { deep.abs() };
+        for j in 1..=16 {
+            let s = most*j as f64/16.*(1.-1e-6);
+            let q = add(p,scale(n,s*deep.signum()));
+            if !p2::inside(&poly,local(q)) && nearest(q,s) { return Err(KernelError::failed(format!("{q:?}, nearest it, lies outside its fan"))) }
+        }
+    }
+    prism(&profile(plane.o,e.z,vec![polygon(&ring,tol)]),0.,(e.v[1]-e.v[0])*norm(e.frame.z))
 }
 
 /// **A face swept along its normal by carrying it between its moved copies** (`normal_sweep`, any

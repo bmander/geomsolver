@@ -725,6 +725,18 @@ in seven steps, passed its start before a close was looked for, and was laid twi
 twice from each face's area; a step shortened for its turn whose shorter steps do not land (the
 tangent swinging beside a touch) is taken as it was, so the bound leaves no march worse off.
 
+**The cubic through a branch so marched is refined while each round brings its worst stray from
+the meeting to a quarter or less, within `MARCHED_MOST` points**, a polyline (held to as many)
+taken only where it stops converging (about a pinch, where the meeting turns within a few points):
+a cubic that follows the meeting strays as the cube of its spacing, an eighth a round, and three
+rounds left the one loop of two rods of one radius whose axes pass `2e-4` apart,
+54 long and met at 0.64° beside its necks, `1.2e-8` off where its fit asks a quarter of the
+tolerance; its polyline asked more points than it may have, and the meeting was refused ("a
+cylinder and a cylinder meet at 0.64° … nearly touching"; brep-bench's
+`tangent/equal-cylinders-crossing-a-hair-apart`). Gate:
+`crossed_cylinders::rods_of_one_radius_passing_a_hair_apart`, the bench's rods of 3.5 and 14 long,
+`2e-4` and `1e-3` apart, every Boolean either way round to `rods_shared` within `1e-9`.
+
 **The point the march was refused at is a seed too**, counted only for what it finds (at a touch it
 settles nowhere, and holds nothing up): a loop no edge crosses, found by the search inside both
 faces (`ssi::unseen_beside`) and too shallow to march, has no ridge and no edge's seed, and was
@@ -1289,8 +1301,13 @@ tenth aside, in three orders, to its own closed form to `1e-10`. Still refused: 
 `5e-7` apart (a tolerance to four), where the groove stands that far through or short of the
 pocket's sides and floor edges — a sliver of the side no deeper than a few tolerances between lines
 `2 √(2 r δ)` apart, which the arrangement cannot place — and rods of one radius with axes a hair
-apart (one loop turning back at a neck, traced and refused: "a shell of the arrangement is kept on
-one side of a cylinder and dropped on another").
+apart but where the march along `∇a × ∇b` is refused as shallow beside the necks and the loop is
+marched in both surfaces' parameters (the bench's rods of 3.5,
+`crossed_cylinders::rods_of_one_radius_passing_a_hair_apart`). Rods of 6 and 72 long, `1e-7` to
+`1e-3` apart, at 90° (the second's axis leaning `6e-17` off square) are traced in space with steps
+near 0.85 that cross a neck onto the loop's other side, `2 √(2 e r)` away, and close two loops each
+passing two of the four seeds ("a shell of the arrangement is kept on one side of a cylinder and
+dropped on another"), and at 60° and at 30° most are still refused as nearly touching.
 
 ## Two surfaces resting on one another at a point meet there alone, whatever their kinds
 
