@@ -67,6 +67,34 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the corner's cell less the ball, tangent to each run's canal; each
   run is cut off at the corner's section by `Corner::trimmed`.
 
+- `sweeps::cut_from` supports radial ball-end finishing on round stock
+  with equally spaced meridians, full parallels and a plunge at the
+  pole. It preserves the scallops between passes on spherical and
+  toroidal faces. A tilted cutter turning clear of the stock can now
+  skip that move even when its bounding box overlaps the stock.
+
+- `sweeps::sweep` now selects an analytical B-rep automatically for
+  convex polyhedra, sharp or uniformly rounded, under two relative
+  rotations when a clearance bound excludes competing contacts.
+  Rounded boxes also support selected self-contacts, including the
+  150° tumble with two-pose contacts, cusps and a triple contact. The solver checks exposure and shell closure. If it cannot
+  resolve the trims, the existing solvers handle the request at the
+  caller's tolerance. See `examples/rounded_box_trims.rs`.
+
+- STEP export fits the moving contact surfaces at interchange and
+  separates the two uses of a cusp edge on nonperiodic surfaces.
+  The native model retains its analytical surfaces and shared edges.
+  A surface definition can now supply its own parameter-preserving
+  fit through the optional `SurfaceDefinition::spline_net` method.
+
+- `sweeps::RoundedEnvelope` exposes analytical sections, panel adjacency,
+  global distance queries and paired contacts for inspecting trims.
+  See `examples/rounded_box_contacts.rs`.
+
+- For uniformly rounded boxes the checked spline fallback can retain
+  exposed end planes, cylinders, spherical corners and oblique trims.
+  See `examples/rounded_box_tumble.rs`.
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general

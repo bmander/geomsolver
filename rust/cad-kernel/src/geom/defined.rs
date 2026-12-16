@@ -165,6 +165,11 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     /// Where, strictly inside `span` of parameter `k` (0 for `u`, 1 for `v`), it stops being
     /// smooth.
     fn breaks(&self,k: usize,span: [f64;2]) -> Vec<f64>;
+    /// A B-spline representation over this patch's own parameters, and
+    /// the measured maximum positional error. A definition may supply
+    /// its own fitting method for interchange. None leaves the choice
+    /// to the caller. A failed fit must return an error.
+    fn spline_net(&self,_tol: f64) -> Option<Result<(crate::nurbs::Net,f64),KernelError>> { None }
     /// Whether every coordinate is affine along `v` (`Surface::ruled`); not by default.
     fn ruled(&self) -> bool { false }
     /// A box about where a face on it may reach beyond its boundary, never smaller, `range` the

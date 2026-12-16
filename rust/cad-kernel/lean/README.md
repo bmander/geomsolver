@@ -972,3 +972,247 @@ trajectory fit, or downstream Boolean topology.
 lean -DwarningAsError=true lean/RuledSeparation.lean
 cargo test --release --test kernel ruled_separation
 ```
+
+## Tumbling a uniformly rounded box
+
+`RoundedSweep.lean` proves that a rigid sweep commutes with taking
+a radius-r neighbourhood. For a box rounded on every edge the inner
+set is the box with each of its six sides moved in by r. With q(t)
+the inverse image of a query point in the inner box frame, clamp
+each coordinate to its interval to get c(t). The query is in the
+sweep exactly when some pose has ‖q(t) − c(t)‖ ≤ r.
+
+At the midpoint of a time interval put w = q − c. If the inverse
+point has acceleration bounded by M, a lower bound on squared
+distance over the interval of half-width h is
+
+```text
+‖w‖² − 2 |w · q′| h − ‖w‖ M h².
+```
+
+`support` supplies the coordinate inequality even when the closest
+feature changes. `prune` bounds the linear and quadratic terms given
+the remainder bound. In `src/swept/arranged/rounded/field.rs` the two
+turns give an acceleration bound by differentiating the composition.
+The search keeps both roll endpoints and subdivides time intervals
+that could improve the best pose. It declines unresolved queries.
+
+For open sweeps the fitted fallback tries to preserve the central flat
+and part of each adjacent cylinder and sphere at both ends. For any
+candidate normal, the fillet offset adds the same radius to both
+support values. It suffices to bound the eight moving inset vertices.
+`capInterval` proves the time interval test given the chord error bound.
+The Rust implementation also accepts intervals separated from the cap
+by a bounding sphere. This gives a conservative initial rim with
+18 analytic faces and eight fitted side sheets.
+
+The solver tries to extend that rim over the adjacent flats. In the
+moving frame an endpoint point has position `R(c + r n) + t`, with
+inset point `c`, fillet radius `r` and unit normal `n`. It is outside
+or on the moving box if
+
+    n · (R c + t - c) ≥ r (1 - n · R n).
+
+The right side equals `r |R n - n|² / 2`. Rust bounds the displacement
+by angular speed times elapsed time and tests the generators of the
+normal cone. `roundSupport` proves the combination step given these bounds.
+An interval may also pass by geometric separation. The same sides must
+qualify at both ends, but the lengths can differ. Between adjacent
+flats the cylinder is trimmed at depth `deep + (shallow - deep) sin θ`,
+measured from the deeper side. `trimDepth` bounds that depth over each
+angular strip. This oblique section is an affine image of a quarter
+circle, reproduced exactly by the rational boundary of the fitted sheet.
+
+The fitted fallback at radius 0.16 retains five complete flats, one partial flat, ten
+cylinders and eight spherical patches. Ten cubic side sheets include
+any remaining exposed material beyond the conservative trim. If that
+construction fails the solver retries the initial rim.
+
+If the exposure or fit checks fail, a moving frame or a common interior
+point can give six fitted faces. A circular spine through overlapping
+ends gives sixteen. All use shared seam identities. Inward folds can prevent
+these charts from covering the boundary, especially on a tight bend.
+The solver checks the fit between samples and checks membership in both
+directions. Lean does not verify the acceleration calculation, floating
+point arithmetic, spline error or topology. The tolerance in this
+example is 0.5% of the side length. A working-precision request can
+still be refused.
+
+```sh
+lean -DwarningAsError=true lean/RoundedSweep.lean
+cargo test --test kernel swept_fitted::rounded_boxes
+cargo run --release --example rounded_box_tumble -- rounded.step 0.18 -75 75 0.25 0 0.006
+cargo run --release --example rounded_box_tumble -- ring.step 0.24 -180 180 0.25 0 0.006
+```
+
+### Analytic contact sections
+
+`RoundedContact.lean` covers the algebra used by
+`sweeps::RoundedEnvelope`. Write a point on a uniformly rounded box as
+`c + r n`, where c is on the inset box and n is a unit vector in its
+outward normal cone. At a differentiable pose M let V be the velocity
+in body coordinates. The regular contact sheets have the parametrisation
+
+```text
+X(t,u) = M(t) (c(t,u) + r n(t,u))
+n · V(c + r n) = n · V(c) + r n · (ω × n) = n · V(c) = 0.
+```
+
+For a fixed inset the radius drops out of the contact condition.
+Changing the radius while holding the *outer dimensions* fixed changes
+the inset too. At each time `sections(t)` enumerates branches by input
+face. `section.at([u,0.])` evaluates one such branch for u in [0,1].
+
+* On a flat, n is fixed. Clip the zero line of the affine normal
+  velocity to the inset rectangle and interpolate its ends.
+* On a cylindrical round, c runs along an inset edge. Write a,b for
+  the components of V(c) along the two outward face normals. Both
+  are affine in edge station. Clip each of ±(−b,a) to the nonnegative
+  quadrant and normalise **after** interpolating. When a and b both
+  vanish, all normals in the quarter circle qualify at that station.
+* At a corner, c is fixed. Intersect the triangle spanned by the three
+  outward unit normals with the plane perpendicular to V(c). Normalising
+  the segment gives a great-circle arc, including a possible singleton.
+
+If the condition vanishes on the entire face, `whole_face()` is true
+and the second parameter spans the other dimension. A branch can appear
+or disappear with time. The vector index is not a persistent identity.
+
+These formulas need only a pose and its rate. They include hidden and
+folded sheets. The global distance query for two relative turns supplies
+a separate test for burial. At an interior stationary distance, let
+d = q − clamp(q). The first derivative of half the squared distance is
+d · q′. On a fixed feature the second derivative is the sum of squared
+rates of the clamped coordinates plus d · q″. Newton refinement starting
+at the winning distance witness recovers a candidate pose. Moving to
+clamp(q) + r d/‖d‖ preserves tangency. An endpoint minimum can instead
+give a cap with nonzero normal speed. Unresolved queries can return None.
+
+Lean checks the identities and the conversion of a squared lower bound
+to a distance error. It does not verify floating-point evaluation,
+Newton convergence, the topology of visible regions or the fit. The
+automatic builder refines nearby ray hits with these contacts and retains
+the existing fit checks. A fitted face can span distinct generators and
+parts of endpoint poses. Its STEP surface is still a B-spline.
+
+```sh
+lean -DwarningAsError=true lean/RoundedContact.lean
+cargo run --release --example rounded_box_contacts
+```
+
+### Analytic trims and a native contact shell
+
+`RoundedTrim.lean` checks identities used in
+`src/swept/arranged/rounded/contact/`. Let A and B denote the two
+rotation origins, R the source rotation and a,b the angular velocities.
+In the body frame the velocity at a fixed source point p is
+
+```text
+a × (p−A) − (Rᵀb) × (p−A) − Rᵀ(b × (A−B)).
+```
+
+Every component has only a constant term and the first harmonic of
+source angle. In each local half-angle chart, multiplying by 1+h²
+gives a quadratic in h. The 24 flags of the inset box each pair a
+corner with one signed axis. A zero of the flag velocity changes the
+source seam that limits a contact. A cylindrical round can also swap
+two branches when its two transverse velocities vanish at one station.
+The determinant at the two ends gives a quartic for that event.
+
+`RoundedEnvelope::panels` partitions at these events. Rust solves for
+polynomial roots numerically between derivative roots. It clips each
+round in station and attaches each end to a flat or a corner by source
+identity. Each neighbor uses that same seam equation. Unrelated time
+cuts are coalesced. These incidences precede global trimming. Singular
+events can require the original `sections` evaluator. On regular spans
+`panel_surface` produces a native surface with the same two trims,
+derivatives and interval enclosures. The requested span can be narrowed
+if its ends are singular or the enclosure is too broad.
+
+`trim_sections` partitions a section in station. Near the generating
+pose it bounds the second derivative of squared distance to the inset,
+keeping the known zero and stationary derivative symbolic. For remote
+poses it tests the chord and its deviation against a supporting plane
+over a time interval. One pose containing both ends with enough slack
+for the deviation proves burial by convexity. Inconclusive intervals
+remain in the result. When exposed and buried intervals flank a cut,
+the other pose can be refined by its normal foot and the section
+parameter by the other normal dotted with the section tangent. The
+returned pair records both generators at a transverse intersection.
+There can be multiple cuts within one section. Candidate roots are
+checked numerically. This does not prove that every intersection has
+been found or continue the intersections through time.
+
+### Direct construction on convex polyhedra
+
+The direct construction accepts the sharp polyhedron or its uniform
+ball offset under two relative rotations. It reads supporting planes,
+edges and corners from the input topology. A hierarchy of bounding
+boxes checks the supports against the inset vertices. Neither the
+number of sides nor the angles between supports are prescribed.
+
+Each facet must have one strict normal velocity sign over the roll.
+The normal velocity is affine on the facet, so the test uses its
+vertices and a bound on variation in time. Adjacent facets with
+opposite signs generate an edge strip. At positive radius the
+corresponding cylinder sweeps a strip and a slice through each
+incident spherical normal cone connects adjacent strips. At zero
+radius the original edge sweeps the strip and each incident vertex
+sweeps a shared rail. Edge and face identities give the trim graph.
+
+First shorten the comparison window. If an enclosing ball of radius R
+contains the tool and v bounds centre speed from below, the separation
+of the centres of two poses is at least (v − A H/2) |Δt| for a time
+difference at most H and acceleration bounded by A. When this coefficient
+is positive, `contactWindow` reduces H to at most 2 R / (v − A H/2).
+The solver iterates this bound four times. An unchanged window is safe.
+
+Consider a contact or outward cap point c + r n. In inverse motion
+towards a competing pose at least one generating support direction u
+has positive speed. Let m bound that component from below after
+allowing for rotation of the offset vector. Taylor bounds travel along
+u from below by (m − P H/2) |Δt|, where P bounds the projected
+quadratic remainder coefficient including the third derivative term.
+For any competing core point y, c − y projects nonnegatively on both n
+and u. `projectedSupport` retains the square of the projection along u
+even when u and n differ. With A₂ bounding the corresponding vector
+remainder, the normal term can lose at most r A₂ Δt². Thus `clear`
+excludes all competing poses if m − P H/2 is positive and its square
+exceeds r A₂. Rust evaluates inverse acceleration at each corner at
+the middle pose, adding bounds for variation in the generating time,
+the offset vector and the third derivative over the comparison window.
+
+A near-tangent support u can fail this test. Suppose no strong
+generator points outward and u is the only weak generator in the
+cone. Scale the coefficients of the contact normal so u has weight
+one. If u has speed at most U and all the other generators move
+inward at speed at least m, their weights sum to at most β = U/m.
+For β < 1 we have sin ∠(n,u) ≤ β and 1 − n·u ≤ β². Thus rotation
+of the radius vector costs at most r β times the angular speed
+bound along u. Write g for the remaining lower speed after this
+cost and the projected Taylor loss.
+
+For g > 0 use the separating direction (1 − t)n + t u with
+t = min(1, A₂ |Δt| / g). The bounds in `mixedNorm` and
+`tiltedSupport` exclude competing poses if g² > 2 r A₂ β².
+Take extrema across a whole facet before using its ray in a cone.
+If a whole-roll bound fails, retry on 32 slabs of generating times.
+The signs must agree across all slabs. Each slab still compares
+against all possible competing times, including other slabs.
+
+The kernel clips the posed originals, sews each strip and verifies
+the closed shell. STEP fits the moving surfaces only at interchange.
+If clearance is unresolved on a rounded tool, the kernel tries
+[continued intersections](RoundedContinuation.md). The inspection
+API and fitted fallback for rounded boxes retain their box geometry.
+
+Lean covers the algebra of seam equality, event
+polynomials, distance comparison, chord and clearance inequalities.
+Motion bounds, floating-point root isolation, visibility subdivision,
+sewing and STEP interpolation are implemented in Rust outside the proof.
+
+```sh
+lean -DwarningAsError=true lean/RoundedTrim.lean
+cargo test --test kernel swept_fitted::rounded_boxes
+cargo run --release --example rounded_box_trims -- regular.step > crossings.csv
+```
