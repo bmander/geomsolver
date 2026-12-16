@@ -102,6 +102,23 @@ impl Turn {
     }
 }
 
+impl Tumble {
+    #[inline]
+    fn turns(&self, t: f64) -> Option<[Turn; 3]> {
+        let angles = self.rates.map(|r| r*t);
+        angles.into_iter().all(f64::is_finite).then(|| angles.map(Turn::new))
+    }
+
+    #[inline]
+    fn spin_at(&self, i: usize, x: V3) -> V3 {
+        let (j,k) = ((i+1)%3, (i+2)%3);
+        let mut out = [0.; 3];
+        out[j] = -self.rates[i]*x[k];
+        out[k] = self.rates[i]*x[j];
+        out
+    }
+}
+
 impl Path for Tumble {
     fn at(&self, t: f64) -> Result<Motion, KernelError> {
         let s = 1. - t;
@@ -115,53 +132,44 @@ impl Path for Tumble {
             3. * t * (2. * s - t),
             3. * t * t,
         ]);
-        let mut cols = [
-            [1., 0., 0.],
-            [0., 1., 0.],
-            [0., 0., 1.],
-            self.pivot.map(|x| -x),
-        ];
-        let mut rates = [[0.; 3]; 4];
-        for (i, rate) in self.rates.into_iter().enumerate() {
-            let angle = rate * t;
-            if !angle.is_finite() {
-                return Err(super::read(super::Error::NonFinite, t));
-            }
-            let turn = Turn::new(angle);
-            for j in 0..4 {
-                (cols[j], rates[j]) = turn.advance(i, rate, cols[j], rates[j]);
-            }
+        let [x, y, z] = self.turns(t).ok_or_else(|| super::read(super::Error::NonFinite, t))?;
+        let column = |p| {
+            let (p, v) = x.advance(0, self.rates[0], p, [0.; 3]);
+            let (p, v) = y.advance(1, self.rates[1], p, v);
+            z.advance(2, self.rates[2], p, v)
+        };
+        let (a, da) = column([1., 0., 0.]);
+        let (b, db) = column([0., 1., 0.]);
+        let (e, de) = column([0., 0., 1.]);
+        let (p, dp) = column(self.pivot.map(|x| -x));
+        // A final translation leaves both linear parts unchanged.
+        // Retain the nonfinite check from Motion::translation.
+        if !(c.into_iter().all(f64::is_finite) && dc.into_iter().all(f64::is_finite)) {
+            return Err(super::read(super::Error::NonFinite, t));
         }
-        let matrix = |a: [V3; 4]| std::array::from_fn(|i| [a[0][i], a[1][i], a[2][i]]);
-        Ok(
-            Motion::of_parts(matrix(cols), matrix(rates), cols[3], rates[3])
-                .then(Motion::translation(c, dc).map_err(|e| super::read(e, t))?),
-        )
+        let matrix = |a: V3, b: V3, e: V3| std::array::from_fn(|i| [a[i], b[i], e[i]]);
+        Ok(Motion::of_parts(matrix(a, b, e), matrix(da, db, de),
+                            super::add(p, c), super::add(dp, dc)))
     }
 
     fn body_velocity_rate(&self, t: f64, p: V3) -> Option<V3> {
-        use crate::util::space::{add, cross, scale, sub};
+        use crate::util::space::{add, scale, sub};
+        let [rx, ry, rz] = self.turns(t)?;
         let mut x = sub(p, self.pivot);
         let mut v = [0.; 3];
         let mut a = [0.; 3];
-        // Carry position, velocity and acceleration through each
-        // fixed-axis turn. The two mixed terms are equal.
-        let mut turns = [None; 3];
-        for (i, rate) in self.rates.into_iter().enumerate() {
-            let mut axis = [0.; 3];
-            axis[i] = 1.;
-            if !(rate * t).is_finite() {
-                return None;
-            }
-            let r = Turn::new(rate * t);
-            turns[i] = Some(r);
-            let w = scale(axis, rate);
+        // Each spin has just two nonzero components. Keep the order
+        // of the forward products and of the inverse pullback.
+        let mut forward = |r: Turn, i: usize| {
             x = r.apply(i, x);
             v = r.apply(i, v);
-            let spin = cross(w, x);
-            a = add(r.apply(i, a), cross(w, add(scale(v, 2.), spin)));
+            let spin = self.spin_at(i, x);
+            a = add(r.apply(i, a), self.spin_at(i, add(scale(v, 2.), spin)));
             v = add(v, spin);
-        }
+        };
+        forward(rx, 0);
+        forward(ry, 1);
+        forward(rz, 2);
         let [l, m, r, h] = self.controls;
         let d = sub(m, l);
         let e = sub(r, m);
@@ -181,14 +189,14 @@ impl Path for Tumble {
             scale(add(scale(sub(e, d), 1. - t), scale(sub(f, e), t)), 6.),
         );
         // Differentiate the inverse rotations in reverse order.
-        for (i, turn) in turns.into_iter().enumerate().rev() {
-            let mut w = [0.; 3];
-            w[i] = self.rates[i];
-            let f = turn?;
+        let mut inverse = |f: Turn, i: usize| {
             let r = Turn { s: -f.s, ..f };
-            a = r.apply(i, sub(a, cross(w, v)));
+            a = r.apply(i, sub(a, self.spin_at(i, v)));
             v = r.apply(i, v);
-        }
+        };
+        inverse(rz, 2);
+        inverse(ry, 1);
+        inverse(rx, 0);
         Some(a)
     }
 

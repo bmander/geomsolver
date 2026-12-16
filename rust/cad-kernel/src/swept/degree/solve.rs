@@ -86,7 +86,7 @@ impl Envelope<'_> {
         let f = &self.tool.faces()[i];
         self.contact_at(derivatives(&f.surface, [u, v])?, t, m)
     }
-    fn contact_at(
+    pub(super) fn contact_at(
         &self,
         [p, a, b, aa, ab, bb]: [V; 6],
         t: f64,
@@ -115,14 +115,22 @@ impl Envelope<'_> {
             let m = self.pose(t)?;
             let edge = matches!(seed.g, Edge(_) | Knot(..));
             let (p, a, b, w, grad) = match seed.g {
-                Face(i) => match self.index.second.get(center) {
-                    Some(jet) => self.contact_at(*jet, t, m)?,
+                Face(i) => match self.index.contacts.get(center) {
+                    Some(&(spatial, vel, grad)) => {
+                        let (p, a, b) = self.index.first[spatial];
+                        (p, a, b, vel, grad)
+                    }
                     None => self.contact(i, x, m)?,
                 },
                 Knot(i, k, bits) => {
                     let c = f64::from_bits(bits);
                     let uv = if k == 0 { [c, u] } else { [u, c] };
-                    let (p, a, b) = self.tool.faces()[i].surface.d1(uv);
+                    let (p, a, b) = self
+                        .index
+                        .first
+                        .get(center)
+                        .copied()
+                        .unwrap_or_else(|| self.tool.faces()[i].surface.d1(uv));
                     (
                         p,
                         if k == 0 { b } else { a },

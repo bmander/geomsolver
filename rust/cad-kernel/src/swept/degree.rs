@@ -167,7 +167,6 @@ impl<'a> Envelope<'a> {
             tol: size * 2e-13,
             size,
         };
-        env.index = index::Index::build(&env, intervals)?;
         // All initial solves start at an endpoint or a time-cell
         // midpoint. Reuse those exact poses also for repeated cap
         // iterations. Newton iterates must never be quantized.
@@ -177,6 +176,7 @@ impl<'a> Envelope<'a> {
             env.poses.push((t, path.at(t)?));
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
+        env.index = index::Index::build(&env, intervals)?;
         Ok(env)
     }
     /// Account for inconsistent pcurves in a toleranced exchange model.

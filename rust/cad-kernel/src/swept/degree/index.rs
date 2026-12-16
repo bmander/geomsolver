@@ -70,7 +70,9 @@ pub(super) struct Index {
     seeds: Vec<Seed>,
     // One record per source interval, shared by every time slab.
     pub first: Vec<(V, V, V)>,
-    pub second: Vec<[V; 6]>,
+    // Only active face slabs need the contact velocity and gradient.
+    // Their position and partials are shared across time in first.
+    pub contacts: Vec<(usize, V, V)>,
 }
 impl Index {
     pub fn visit(&self, line: Line, mut f: impl FnMut(&Seed)) {
@@ -127,7 +129,8 @@ impl Index {
             poses: &poses,
             seeds: &mut index.seeds,
             first: &mut index.first,
-            second: &mut index.second,
+            contacts: &mut index.contacts,
+            env,
             size,
         };
         for (i, f) in env.tool.faces().iter().enumerate() {
@@ -170,7 +173,8 @@ struct Builder<'a> {
     poses: &'a [(f64, Motion, Twist)],
     seeds: &'a mut Vec<Seed>,
     first: &'a mut Vec<(V, V, V)>,
-    second: &'a mut Vec<[V; 6]>,
+    contacts: &'a mut Vec<(usize, V, V)>,
+    env: &'a Envelope<'a>,
     size: f64,
 }
 impl Builder<'_> {
@@ -231,11 +235,15 @@ impl Builder<'_> {
                 bounds,
             });
         }
-        let center = solve::derivatives(s, mid).map_or(usize::MAX, |jet| {
-            self.second.push(jet);
-            self.second.len() - 1
+        // A rational second-order evaluator may round differently
+        // from d1. Keep its own first three entries for face solves.
+        let midpoint = solve::derivatives(s, mid).map(|jet| {
+            let [p, a, b, ..] = jet;
+            let i = self.first.len();
+            self.first.push((p, a, b));
+            (i, jet)
         });
-        for w in self.poses.windows(2) {
+        for (slab, w) in self.poses.windows(2).enumerate() {
             let mut pos = false;
             let mut neg = false;
             for (_, _, tw) in w {
@@ -253,6 +261,17 @@ impl Builder<'_> {
                     }
                 }
                 bounds.grow(self.size * 0.002);
+                // The contact row does not depend on the probing line.
+                // Reuse it only at the exact center of this space-time cell.
+                let (t, m) = self.env.poses[slab];
+                let center = midpoint
+                    .and_then(|(spatial, jet)| {
+                        let (_, _, _, vel, grad) = self.env.contact_at(jet, t, m)?;
+                        let id = self.contacts.len();
+                        self.contacts.push((spatial, vel, grad));
+                        Some(id)
+                    })
+                    .unwrap_or(usize::MAX);
                 self.seeds.push(Seed {
                     center,
                     g: Generator::Face(i),
@@ -287,6 +306,10 @@ impl Builder<'_> {
             self.knot(s, i, k, t, mid, h, depth + 1);
             return;
         }
+        // The fixed knot leaves one free source parameter, as on an edge.
+        let center = self.first.len();
+        self.first
+            .push(s.d1(if k == 0 { [t, mid] } else { [mid, t] }));
         for w in self.poses.windows(2) {
             let mut bounds = Bounds::new();
             for &(_, m, _) in w {
@@ -296,7 +319,7 @@ impl Builder<'_> {
             }
             bounds.grow(self.size * 0.003);
             self.seeds.push(Seed {
-                center: usize::MAX,
+                center,
                 g: Generator::Knot(i, k, t.to_bits()),
                 lo: [l, 0., w[0].0],
                 hi: [h, 0., w[1].0],

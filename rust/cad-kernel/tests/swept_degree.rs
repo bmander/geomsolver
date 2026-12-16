@@ -1355,3 +1355,25 @@ fn oblique_sections_recover_cap_and_moving_edge_in_either_order() {
         assert!((edge.args[2] - 0.5).abs() < 1e-10);
     }
 }
+
+#[test]
+fn contact_row_reused_across_oblique_lines() {
+    let tool = build::sphere([0.; 3], [0., 0., 1.], 1.).unwrap();
+    let path = slide();
+    for intervals in [7, 16] {
+        let env = Envelope::new(&tool, &path, [0.125, 0.875], intervals).unwrap();
+        for (x, z) in [(2.75, 0.2), (3.2, -0.31)] {
+            for dx in [-0.4, 0., 0.37] {
+                let hits = env.section([x, 0., z], [dx, 1., 0.]).unwrap();
+                assert_eq!(hits.len(), 2);
+                for (h, sign) in hits.iter().zip([-1., 1.]) {
+                    assert!(matches!(h.generator, Generator::Face(_)));
+                    let y = sign * (1. - z * z).sqrt();
+                    let px = x + dx * y;
+                    assert!(norm(sub(h.point, [px, y, z])) < 1e-9);
+                    assert!((h.args[2] - px / 6.).abs() < 1e-9);
+                }
+            }
+        }
+    }
+}
