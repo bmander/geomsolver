@@ -2247,6 +2247,26 @@ membership along the whole path
 rate and speed bound by differences). No drawing lowers to pieces yet (a toolpath written as one
 is the language's `path`), so the closed class's admission reads one constant twist.
 
+**Radial finishing with a ball-end mill** (`swept::radial`, before the individual moves in
+`pieces::cut`). When the ball centres follow equally spaced meridians of one sphere, full
+parallels from their ends towards a pole and a plunge at the pole, the first ball on a ray
+is the one whose centre makes the least angle with it. The tool, placements and entire roll
+must establish those paths. The blank must have a circular base through the centre and its
+other faces must lie outside the scallops, within reach of the shanks and clear of the retracted
+tool. Otherwise the ordinary piecewise cut applies.
+
+The starting balls meet in circles and each touches its meridian torus along a circle.
+The meridians meet in bisecting planes. At longitude offset `a` from a meridian, its meeting
+with the first parallel at latitude `B` is at latitude `l` where
+`sin(B-l) = cos(l) |sin(a)|`. Both sides of this meeting and the edges between meridians
+are fitted on the analytic surfaces. Adjacent parallels and the last parallel and pole meet
+in circles. The finished solid is judged against membership along the original path, as for
+individual moves. A turn preserves both height along its axis and distance to its origin,
+so the membership search can exclude distant pieces by those bounds. The tool's meridian
+projected along the turn axis also excludes turns clear of the blank, even where the corners
+of its tilted box reach the blank. Gates in `swept_closed` are
+`radial_ball_passes_leave_their_scallops` and `a_tilted_mill_turning_above_the_plate_clears_it`.
+
 **A tool of revolution's path of pieces cut from a blank is cut piece by piece**
 (`swept::pieces`): the tool read as a convex solid of revolution (`patches::Revolved`, its cone's
 apex a point of its meridian), each piece reaching the blank's box swept alone — slid along its

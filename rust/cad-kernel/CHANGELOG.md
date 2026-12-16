@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `sweeps::cut_from` supports radial ball-end finishing on round stock
+  with equally spaced meridians, full parallels and a plunge at the
+  pole. It preserves the scallops between passes on spherical and
+  toroidal faces. A tilted cutter turning clear of the stock can now
+  skip that move even when its bounding box overlaps the stock.
+
 - `offset::shrunk` no longer refuses an extruded face (an ellipse
   or spline swept along a line) whose offset folds where its curve
   turns tighter than the distance. The fold's
