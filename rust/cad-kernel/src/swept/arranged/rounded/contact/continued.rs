@@ -310,9 +310,9 @@ impl<C: Geometry> Graph<'_, C> {
         };
         let folded = |p: State, f| law.rows::<4>(p.x, p.t[0], 3, f).1[1][3] < 0.;
         // Near a fold the competing minimum on a rim can be only
-        // cubically deep in the time separation. Reserve four more
+        // cubically deep in the time separation. Reserve three more
         // decimal places for that search. Keep the sewing tolerance.
-        let tol = if matches!(b, Boundary::Rim(..)) { error * 1e-4 } else { error };
+        let tol = if matches!(b, Boundary::Rim(..)) { error * 1e-3 } else { error };
         let hidden = |u| {
             let state = b.at(&law, u)?;
             if local_feature.is_some_and(|f| folded(state, f)) {
@@ -646,13 +646,26 @@ impl<C: Geometry> Graph<'_, C> {
             {
                 return None;
             }
+            // Even a very short arc can turn through the transverse
+            // plane near its last seam. Compare the chord against the
+            // terminal tangent before using a single guide interval.
+            let terminal = if b.t[0] != b.t[1] && pair[0] != pair[1] {
+                self.law.tangent(features, b, delta(b.vec(), a.vec()))
+            } else {
+                None
+            };
             let mut guide = vec![(0., a)];
             let mut dir = delta(b.vec(), a.vec());
             let mut p = a;
             let mut distance = 0.;
             for k in 0..512 {
                 let end = len(delta(b.vec(), p.vec()));
-                let q = if end < 0.004 || pair[0] == pair[1] {
+                let aligned = terminal.is_none_or(|d| {
+                    let v = delta(b.vec(), p.vec());
+                    let projection: f64 = v.iter().zip(d).map(|(x, y)| x * y).sum();
+                    projection.abs() >= 0.8 * end
+                });
+                let q = if (end < 0.004 && aligned) || pair[0] == pair[1] {
                     b
                 } else {
                     let (q, d) = [1., -1.].into_iter().take(if k == 0 { 2 } else { 1 }).find_map(|s| {

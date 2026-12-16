@@ -270,7 +270,7 @@ pub(super) fn len(x: Five) -> f64 {
     x.iter().map(|v| v * v).sum::<f64>().sqrt()
 }
 impl Law {
-    pub(super) fn step(&self, pair: [Feature; 2], p: State, dir: Five, h: f64) -> Option<(State, Five)> {
+    pub(super) fn tangent(&self, pair: [Feature; 2], p: State, dir: Five) -> Option<Five> {
         let mut m = [[0.; 5]; 5];
         for i in 0..2 {
             let (_, b) = self.rows(p.x, p.t[i], 3 + i, pair[i]);
@@ -299,7 +299,10 @@ impl Law {
         }
         m[4] = dir;
         let d = solve(m, [0., 0., 0., 0., 1.])?;
-        let tangent = d.map(|x| x / len(d));
+        Some(d.map(|x| x / len(d)))
+    }
+    pub(super) fn step(&self, pair: [Feature; 2], p: State, dir: Five, h: f64) -> Option<(State, Five)> {
+        let tangent = self.tangent(pair, p, dir)?;
         let v = p.vec();
         let q = self.correct(pair, std::array::from_fn(|i| v[i] + h * tangent[i]), tangent)?;
         (len(delta(q.vec(), v)) < 1.1 * h).then_some((q, tangent))

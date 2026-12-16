@@ -95,7 +95,7 @@ exposure, including at the ends of the incidence interval. Probe both
 sides of each isolated fold. This distinguishes a narrow exposed strip
 between two hidden regions from an entirely hidden interval. A competing
 minimum on a rim can be only cubically deep near a fold, so request
-four extra decimal places from the distance search there. For a distinct
+three extra decimal places from the distance search there. For a distinct
 competing pose, correct the distance equality along the source tangent,
 however small the time separation. Sewing and acceptance keep the
 original caller tolerance. Global exposure and discovery of sign changes

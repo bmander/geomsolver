@@ -123,7 +123,7 @@ impl<C: Convex> Field<C> {
     pub(super) fn witness_at(&self, p: V, inside: f64, error: f64) -> Option<(f64, V, f64)> {
         // Reuse the cached binary tree. For tight distance queries
         // evaluate only the surviving subintervals below its leaves.
-        let extra = if inside == self.core.radius() { 12 } else { 0 };
+        let extra = if inside != self.core.radius() { 0 } else if error < self.error { 14 } else { 12 };
         let cached = self.nodes.len() - 1;
         let n = cached << extra;
         let r = self.core.radius();

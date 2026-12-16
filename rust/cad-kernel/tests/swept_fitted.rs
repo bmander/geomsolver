@@ -459,9 +459,11 @@ mod rounded_boxes {
             (3,0.,0.12,50.,0.25,0.,0.5,0.5,42,12),
             (4,-0.035,0.24,20.,0.25,0.,0.5,0.5,61,17),
             (4,0.01,0.18,2.,0.25,-3.,0.,0.,57,15),
+            // Short corner trim whose tangent turns near its last seam.
+            (10,0.015,0.095,4.,0.35,0.,0.4,0.7,116,31),
         ] {
             let half = PI/sides as f64;
-            let phase = if sides==4 {half} else {0.15};
+            let phase = match sides {4=>half,10=>0.26,_=>0.15};
             let radius = if sides==4 {0.6*2_f64.sqrt()} else {0.7};
             let points = (0..sides).map(|i| {
                 let angle = phase + 2.*half*i as f64;
