@@ -139,6 +139,7 @@ impl Envelope<'_> {
         // Separate its two edge sectors before walking the panels.
         let net = self.splice_returns(paths, net)?;
         let net = self.cap_pinches(paths, net, reach);
+        let net = self.edge_reentries(paths, net, reach);
         Ok(self.clip_occlusions(paths, net, reach))
     }
 
@@ -516,7 +517,7 @@ impl Envelope<'_> {
     // restriction to the common coedge has just two unknowns (u,t).
     // Solve both contact equations, including the derivative of each
     // pcurve, instead of intersecting nearly coincident 3D curves.
-    fn contact_crossing(&self, a: &[Seam], b: &[Seam]) -> Option<[(usize, Seam); 2]> {
+    pub(super) fn contact_crossing(&self, a: &[Seam], b: &[Seam]) -> Option<[(usize, Seam); 2]> {
         let Generator::Edge(i) = a[0].sides[0].generator else {
             return None;
         };

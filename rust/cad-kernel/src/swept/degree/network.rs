@@ -1253,5 +1253,7 @@ mod circle;
 mod crease;
 #[path = "occlusion.rs"]
 mod occlusion;
+#[path = "reentry.rs"]
+mod reentry;
 #[path = "resolve.rs"]
 mod resolve;

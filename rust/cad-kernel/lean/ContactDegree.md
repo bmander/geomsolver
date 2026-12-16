@@ -428,3 +428,18 @@ On both halves check opposing material witnesses along independent
 tilted rays. Accept the extension only if the resulting contact can
 be split into the two edge sectors at the solved pinch. This is a
 numerical exposure test and a local topology check.
+
+## Two visits of an edge at a coedge
+
+A crossing of a swept edge at time s with an incident contact at time t
+can reach the source boundary while s and t are still distinct. The
+contact then supplies a second visit of the same edge at t. Solve the
+three sectors together, keeping the separate parameters of the edge.
+The new double curve is continued in both possible directions. Require
+a unique exposed continuation whose two times remain ordered up to an
+edge pinch. Split the incident contact there using the limiting normal
+speeds. Where the missing tangent trim crosses the other incident
+contact, solve the two normal-speed equations on the common edge chart.
+Check that the split paths still bracket this event. These checks use
+the local normal identity above. They do not prove that every global
+intersection was found.
