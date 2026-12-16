@@ -158,36 +158,44 @@ impl Envelope<'_> {
             let diff = sub(point, line.origin);
             let n = cross(a, b);
             let residual = [dot(line.x, diff), dot(line.y, diff), dot(n, w)];
-            let row = |d| {
-                [
-                    dot(d, m.vector(a)),
-                    dot(d, m.vector(b)),
-                    dot(d, m.vector(w)),
-                ]
+            let ma = m.vector(a);
+            let mb = m.vector(b);
+            let ax = dot(line.x, ma);
+            let ay = dot(line.y, ma);
+            let bx = dot(line.x, mb);
+            let by = dot(line.y, mb);
+            // Only face contact has a third unknown. On an endpoint
+            // the second column is the v tangent, on a swept edge or
+            // knot it is the time velocity (projectedStep in Lean).
+            let (det, change) = if matches!(seed.g, Face(_)) {
+                let mw = m.vector(w);
+                let xrow = [ax, bx, dot(line.x, mw)];
+                let yrow = [ay, by, dot(line.y, mw)];
+                let cofactor = cross(yrow, grad);
+                let det = dot(xrow, cofactor);
+                (
+                    det,
+                    add(
+                        add(
+                            scale(cofactor, residual[0]),
+                            scale(cross(grad, xrow), residual[1]),
+                        ),
+                        scale(cross(xrow, yrow), residual[2]),
+                    ),
+                )
+            } else {
+                (
+                    ax * by - bx * ay,
+                    [
+                        by * residual[0] - bx * residual[1],
+                        ax * residual[1] - ay * residual[0],
+                        0.,
+                    ],
+                )
             };
-            let mat = [
-                row(line.x),
-                row(line.y),
-                if matches!(seed.g, Face(_)) {
-                    grad
-                } else {
-                    [0., 0., 1.]
-                },
-            ];
-            let det = dot(mat[0], cross(mat[1], mat[2]));
             if det == 0. || !det.is_finite() {
                 return None;
             }
-            let change = scale(
-                add(
-                    add(
-                        scale(cross(mat[1], mat[2]), residual[0]),
-                        scale(cross(mat[2], mat[0]), residual[1]),
-                    ),
-                    scale(cross(mat[0], mat[1]), residual[2]),
-                ),
-                1. / det,
-            );
             if residual[0].abs() + residual[1].abs() < self.tol
                 && residual[2].abs() < self.tol * norm(n)
             {
@@ -258,6 +266,7 @@ impl Envelope<'_> {
                     normal: normalised(m.vector(normal))?,
                 });
             }
+            let change = scale(change, 1. / det);
             let delta = if edge {
                 [change[0], 0., change[1]]
             } else {

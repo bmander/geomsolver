@@ -41,6 +41,15 @@ original crossing count. The index bounds the endpoint tests, without
 assuming that a box encloses the entire curve. Ambiguous crossings still
 use the original pcurve refinement.
 
+For caps, swept edges and moving knots the section corrector solves a
+two by two system directly. Its columns are the projected tangents in
+(u,v) on a cap or (curve parameter,time) on an edge or knot.
+`projectedStep` identifies the correction numerators and determinant
+with those of the padded three by three system. `projectedArea` relates
+that determinant to the oriented area seen along the ray. The kernel
+still rejects singular steps and checks the residual on the original
+geometry. A face interior still needs the extra contact equation.
+
 A chart uses the tangent plane at a known solution as its parameter plane.
 For each coordinate, lift along its fixed normal d back onto the original
 generator and verify the resulting branch against the global section. At
@@ -542,3 +551,31 @@ exchanged at this source station and time, the contributions cancel
 for every section direction. This test leaves geometrically close
 lines and records with distinct vertices independent. It is separate
 from the numerical smooth-coedge test for tangent contact.
+
+## Narrowing the time interval for a line intersection
+
+This bound is a research result. The Rust search currently uses sampled
+seed boxes. To apply the bound, choose a fixed unit direction perpendicular
+to the line and project the displacement from the line onto that direction.
+Normalize a time slab to [0,1]. For every material point in the candidate
+patch, suppose the endpoint projections are at least a and b respectively.
+Let c ≥ 0 bound the right secant slope minus the left secant slope at
+every intermediate time. For a twice differentiable projection with
+physical acceleration bounded by M on a slab of duration h, one can use
+c = M h² / 2 by integrating the derivative bound on each side. The Lean
+argument starts with the secant assumption.
+
+By `chordLower` the projection is at least
+(1−t)a + tb − ct(1−t). Hence `projectedTimeBand` gives a necessary
+condition on every intersection time, including repeated roots.
+
+    (2ct − (a−b+c))² ≤ (a−b+c)² − 4ca
+
+A negative right hand side rules out the whole slab (`excludeTimeSlab`).
+For a = 1, b = 9, c = 12, uniform padding by c/4 leaves a possible
+hit while this bound gives −32 and excludes it. At c = 16 the bound
+retains t = 1/4, a possible tangency. At c = 0 use the linear chord.
+For a toleranced query subtract the allowed projected residual from
+both endpoint bounds. Deployment requires outward rounding, bounds
+over the entire source patch and the time range reachable by Newton
+restarts, and a fallback whenever those bounds are unavailable.

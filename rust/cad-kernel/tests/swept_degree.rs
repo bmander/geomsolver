@@ -1332,3 +1332,26 @@ fn axial_sections_of_an_annular_sweep_respect_both_trim_loops() {
         }
     }
 }
+
+#[test]
+fn oblique_sections_recover_cap_and_moving_edge_in_either_order() {
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let path = slide();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    // At the moving edge x = 1 + 6t, y = 1. The oblique line
+    // changes both the source coordinate and the time parameter.
+    let start = [-1., -0.2, 0.6];
+    let side = [4., 1., -0.3];
+    for direction in [1., -1.] {
+        let ray = scale(sub(side, start), direction);
+        let hits = env.section([1.5, 0.4, 0.15], ray).unwrap();
+        assert_eq!(hits.len(), 2);
+        let cap = usize::from(direction < 0.);
+        assert!(matches!(hits[cap].generator, Generator::Start(_)));
+        assert!(norm(sub(hits[cap].point, start)) < 1e-10);
+        let edge = hits[1 - cap];
+        assert!(matches!(edge.generator, Generator::Edge(_)));
+        assert!(norm(sub(edge.point, side)) < 1e-10);
+        assert!((edge.args[2] - 0.5).abs() < 1e-10);
+    }
+}

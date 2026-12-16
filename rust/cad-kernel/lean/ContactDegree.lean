@@ -522,3 +522,74 @@ theorem trimRayCount {α : Type} (keep hit : α → Bool)
     | true => simp [safe p h]
   rw [eq]
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Two coordinates suffice for a cap (u,v), a swept edge (u,t)
+-- or a moving knot (free coordinate,t). Eliminate the zero third
+-- column of the projection and the artificial constraint δ₃ = 0.
+-- The same pivot detects singularities before any division.
+theorem projectedStep (ax bx ay b_y r s : R) :
+    let x : P R := (ax, bx, 0)
+    let y : P R := (ay, b_y, 0)
+    let e : P R := (0, 0, 1)
+    let det := ax*b_y - bx*ay
+    let du := b_y*r - bx*s
+    let dv := ax*s - ay*r
+    dot x (cross y e) = det ∧
+    vel (cross y e) (cross e x) r s = (du, dv, 0) ∧
+    ax*du + bx*dv = det*r ∧ ay*du + b_y*dv = det*s := by
+  simp only [dot, cross, vel, Prod.mk.injEq]
+  grind
+
+-- The pivot is the oriented area of the tangent pair seen
+-- along the section line. Its vanishing means tangency or rank loss.
+theorem projectedArea (a b x y : P R) :
+    dot x a * dot y b - dot x b * dot y a = dot (cross x y) (cross a b) := by
+  unfold dot cross
+  grind
+end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R] [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- Project onto any axis perpendicular to the section ray. For each
+-- material parameter let a,b bound its endpoint projections from below.
+-- The two secant slopes (in normalized time) differ by at most c in
+-- the upward direction. This is the only curvature hypothesis.
+theorem chordLower (a b c t y l r dl dr : R) (ht : 0 ≤ t) (ht' : t ≤ 1)
+    (left : a ≤ l) (right : b ≤ r)
+    (toLeft : y = l + t*dl) (toRight : r = y + (1-t)*dr)
+    (turn : dr-dl ≤ c) :
+    (1-t)*a + t*b - c*t*(1-t) ≤ y := by
+  have hl := OrderedRing.mul_le_mul_of_nonneg_left left (show 0 ≤ 1-t by grind)
+  have hr := OrderedRing.mul_le_mul_of_nonneg_left right ht
+  have ht₂ := OrderedRing.mul_le_mul_of_nonneg_left turn ht
+  have ht₃ := OrderedRing.mul_le_mul_of_nonneg_left ht₂ (show 0 ≤ 1-t by grind)
+  have h : (1-t)*l + t*r - (dr-dl)*t*(1-t) = y := by
+    rw [toRight, toLeft]
+    grind
+  grind
+
+-- An actual hit must lie in this band. A negative right hand side
+-- rejects the full time slab, even if a uniform c/4 pad would keep it.
+-- At equality keep the possible double root.
+theorem projectedTimeBand (a b c t y : R) (curvature : 0 ≤ c)
+    (lower : (1-t)*a + t*b - c*t*(1-t) ≤ y) (hit : y ≤ 0) :
+    (2*c*t - (a-b+c))^2 ≤ (a-b+c)^2 - 4*c*a := by
+  have h := OrderedRing.mul_le_mul_of_nonneg_left
+    (show (1-t)*a + t*b - c*t*(1-t) ≤ 0 by grind) curvature
+  grind
+
+theorem excludeTimeSlab (a b c t y : R) (curvature : 0 ≤ c)
+    (lower : (1-t)*a + t*b - c*t*(1-t) ≤ y)
+    (negative : (a-b+c)^2 < 4*c*a) : 0 < y := by
+  by_cases hit : y ≤ 0
+  · have band := projectedTimeBand a b c t y curvature lower hit
+    have := OrderedRing.sq_nonneg (a:=2*c*t - (a-b+c))
+    grind
+  · grind
+end ContactDegree
