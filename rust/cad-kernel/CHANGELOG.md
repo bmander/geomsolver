@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `offset::shrunk` no longer refuses an extruded face (an ellipse
+  or spline swept along a line) whose offset folds where its curve
+  turns tighter than the distance. The fold's
+  swallowtail is trimmed where the offset crosses itself: the
+  rectangles swept either side meet in a sharp edge, and the prism
+  of a checked fan covers the fold (brep-bench's
+  offset/elliptic-cylinder-shrunk-past-its-curvature). A sweep in
+  its own right (`normal_sweep`, `thickened`) is still refused there.
+
 - `sweeps::sweep` now selects an analytical B-rep automatically for
   convex polyhedra, sharp or uniformly rounded, under two relative
   rotations when a clearance bound excludes competing contacts.

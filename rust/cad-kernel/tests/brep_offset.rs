@@ -253,7 +253,11 @@ fn an_elliptic_cylinder_grown_and_shrunk() {
     let s = shrunk(&solid,1.,Join::Round).unwrap();
     s.check(1e-7).unwrap();
     close("shrunk",volume(&s),(15.*PI-p+PI)*8.);
-    let e = shrunk(&solid,2.5,Join::Round).unwrap_err();
+    // its side swept alone past its least radius of curvature b²/a = 1.8 folds, and is refused;
+    // shrunk past it, the swallowtail is trimmed
+    // (`an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself`)
+    let side = (0..solid.faces().len()).find(|&f| !matches!(solid.faces()[f].surface,cad_kernel::geom::Surface::Plane(_))).unwrap();
+    let e = normal_sweep(&solid,side,[-2.5,0.]).unwrap_err();
     assert!(e.msg.contains("folds"),"{e}");
 }
 
@@ -962,4 +966,49 @@ fn a_hollow_is_the_solid_less_its_wall() {
     assert!(hollow(&b,&[],3.,Join::Round).unwrap().faces().is_empty());
     let points: Vec<V> = cad_kernel::query::face_points(&b,&(0..b.faces().len()).collect::<Vec<_>>()).unwrap().into_iter().map(Option::unwrap).collect();
     assert_eq!(cad_kernel::query::faces_through(&b,&points).unwrap(),(0..b.faces().len()).collect::<Vec<_>>());
+}
+
+/// **An elliptic cylinder shrunk past its curvature** (brep-bench's
+/// `offset/elliptic-cylinder-shrunk-past-its-curvature`): x²/25 + y²/9 ≤ 1 from z = 0 to 10,
+/// shrunk by 2.5, past its least radius of curvature b²/a = 1.8.  Its side's offset swallowtails
+/// about each end of the long axis and is trimmed where it crosses itself, on the axis at
+/// `x* = (a² − b²) cos t* / a`, `t*` where the normal from the ellipse meets the axis 2.5 off
+/// (`a² sin² t* + b² cos² t* = (d a / b)²`); so the section is bounded by the offset over
+/// `t* ≤ |t| ≤ π − t*`, meeting itself in a sharp edge at each end.  Its area and length, held to
+/// Simpson's rule over that stretch: `p' = (1 − d κ) c'`, so the offset's length is
+/// `∫ (w − d a b / w²) dt` and its area `½ ∮ (1 − d κ)(x c'_y − y c'_x) dt` (`w = |c'|`,
+/// `κ = a b / w³`).  The ellipse read exactly (`Curve::Ellipse`) and as a rational spline alike.
+#[test]
+fn an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself() {
+    use cad_kernel::geom::Curve;
+    let (a,b,d,h) = (5.,3.,2.5,10.);
+    let ts = ((((d*a/b) as f64).powi(2)-b*b)/(a*a-b*b)).sqrt().asin();
+    let (mut area,mut length) = (0.,0.);
+    let n = 20000;
+    for k in 0..=n {
+        let t = ts+(PI-2.*ts)*k as f64/n as f64;
+        let (s,c) = t.sin_cos();
+        let w = (a*a*s*s+b*b*c*c).sqrt();
+        let (x,y) = (a*c-d*b*c/w,b*s-d*a*s/w);
+        let stretch = 1.-d*a*b/(w*w*w);
+        let simpson = if k == 0 || k == n { 1. } else if k%2 == 1 { 4. } else { 2. };
+        area += simpson*stretch*(x*b*c+y*a*s)/2.;
+        length += simpson*(w-d*a*b/(w*w));
+    }
+    let step = (PI-2.*ts)/n as f64/3.;
+    let (area,length) = (2.*area*step,2.*length*step);
+    let (v,s) = (area*(h-2.*d),2.*area+length*(h-2.*d));
+    let exact = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Exact(Curve::Ellipse(Frame::WORLD,a,b))]],names:Vec::new()};
+    let at = |x: f64,y: f64| [a*x,b*y,0.];
+    let poles = vec![at(1.,0.),at(1.,1.),at(0.,1.),at(-1.,1.),at(-1.,0.),at(-1.,-1.),at(0.,-1.),at(1.,-1.),at(1.,0.)];
+    let knots = vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.];
+    let w = FRAC_1_SQRT_2;
+    let rim = BSpline::rational(2,knots,poles,vec![1.,w,1.,w,1.,w,1.,w,1.]).unwrap();
+    let spline = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(Arc::new(rim))]],names:Vec::new()};
+    for (what,section) in [("exact",exact),("spline",spline)] {
+        let shrunk = shrunk(&prism(&section,0.,h).unwrap(),d,Join::Round).unwrap();
+        shrunk.check(1e-7).unwrap();
+        close(&format!("{what}'s volume"),volume(&shrunk),v);
+        close(&format!("{what}'s area"),total_area(&shrunk),s);
+    }
 }
