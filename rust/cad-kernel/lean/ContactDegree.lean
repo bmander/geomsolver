@@ -334,3 +334,25 @@ theorem exteriorSuffix (before after : List Int)
   omega
 
 end ContactDegree
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At a shared material point use a common first order tangent
+-- frame. In that frame the local clearance on side i has jet
+-- h - speed_i*s + fold_i*s^2/2 in the time shift s.
+-- Stationarity eliminates s, without a square root in time.
+theorem stationaryHeight (g k s h : R)
+    (root : k*s = g) (surface : 2*h - 2*g*s + k*s*s = 0) :
+    2*k*h = g*g := by
+  grind
+
+-- For two positive folds a^2 and b^2, select the branch with
+-- opposite speeds g and f. Solve the linear factor b*g+a*f.
+theorem opposedBranch (a b g f : R) (root : b*g + a*f = 0) :
+    b*b*(g*g) = a*a*(f*f) := by
+  have h : b*g = -(a*f) := by grind
+  calc
+    _ = (b*g)*(b*g) := by grind
+    _ = _ := by rw [h]; grind
+end ContactDegree

@@ -5,6 +5,8 @@ impl Envelope<'_> {
     /// Four nearby free ends can be two triple points separated by a
     /// short exposed arc. Test both diagonals of the cyclic sector order.
     /// Accept only a unique solution with regular interior stations.
+    /// Also recover shallow concave creases whose two endpoint fans
+    /// determine short transitions into a common contact intersection.
     pub fn bridge_short_trims(
         &self,
         paths: &mut Vec<Vec<Seam>>,
@@ -100,7 +102,7 @@ impl Envelope<'_> {
                 paths.pop();
             }
         }
-        Ok(net)
+        Ok(self.bridge_creases(paths, net, reach))
     }
 
     fn diagonal(

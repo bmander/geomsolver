@@ -278,3 +278,42 @@ is the same visit. The proof assumes a complete regular suffix on a
 balanced line. Numerical root discovery can still miss events on
 either ray, so this is a consistency check and no completeness
 guarantee follows from agreement.
+
+## Shallow concave creases
+
+Two incident faces can both contribute outward contacts in a narrow
+strip. At a point on the shared material edge use a reference time
+`t`. Let `g` be the outward normal speed and `K` the fold factor
+using the unit normal. To second order at a regular grazing contact,
+the signed clearance of a world point at normal height `h`, under
+the inverse motion by time `s` relative to `t`, has model
+
+    h - g s + K s²/2.
+
+For positive `K`, stationarity gives `s = g/K`. Then
+`stationaryHeight` shows that zero clearance requires `2 K h = g²`.
+For two nearby contact sheets, take their tangent planes as coinciding
+in this local model. With positive fold factors `a²` and `b²`, the
+opposite-speed branch of equal heights satisfies
+
+    b g₁ + a g₂ = 0.
+
+`opposedBranch` verifies the equality after squaring. The Rust solver
+finds this weighted root along the edge, freezing the fold factors
+during each time correction. The two shifts along the null directions
+`(-alpha,-beta,1)` predict distinct face parameters. This avoids
+subtracting nearly equal world coordinates to discover the branch.
+The polynomial identities apply to the model. They do not bound the
+Taylor remainder or prove that the exact surfaces intersect.
+
+Rust uses these predictions only as seeds. It solves both contact
+equations on the moving faces and checks the exposed generators on
+opposite sides. At either end a projected displacement along the
+source edge predicts which contact reaches its trim first. A pair of
+simultaneous three-sector solves locates the two junctions there.
+The solver requires a unique configuration on both ends of the same
+edge, regular intermediate stations and consistent oriented wires.
+It adds three crossing arcs and all four corners together. Near
+tangency the trim location can be much less accurate than the
+distance between the two surfaces. The sampled checks give no bound
+on that positional error or on unsampled exposure changes.
