@@ -277,7 +277,11 @@ impl Envelope<'_> {
             if matches!(masks, [1, 2] | [2, 1]) {
                 return Ok(Some(seam));
             }
-            if eps <= floor || !turn {
+            // A transverse section can already have passed the next
+            // crease. A missing witness on one side needs the same
+            // refinement as a matched witness with a rotated normal.
+            let thin = masks.contains(&0) && masks != [0, 0];
+            if eps <= floor || !(turn || thin) {
                 break;
             }
             eps = (eps * 0.04).max(floor);

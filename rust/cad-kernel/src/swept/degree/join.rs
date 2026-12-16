@@ -113,7 +113,17 @@ impl Envelope<'_> {
             if !det.is_finite() || det == 0. {
                 return Ok(None);
             }
-            if h.abs() < self.tol && g.abs() < self.tol * norm(n) {
+            let du = (h * gt - g * ht) / det;
+            let dt = (g * hu - h * gu) / det;
+            // g/|n| is speed, not distance. Near short spline spans
+            // its last digits can oscillate even after convergence.
+            // Bound both contributions to the spatial Newton step
+            // separately and require an independent angular check.
+            let small_step = other.is_some()
+                && g.abs() < 1e-10 * norm(n) * norm(w)
+                && du.abs() * norm(xu) + dt.abs() * norm(xt)
+                    < crate::geom::tolerance(self.size) * 0.01;
+            if h.abs() < self.tol && (g.abs() < self.tol * norm(n) || small_step) {
                 let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
                 let gap = norm(sub(p, q));
                 if gap > e.tol().max(crate::geom::tolerance(self.size)) {
@@ -176,8 +186,8 @@ impl Envelope<'_> {
                     tangent,
                 });
             }
-            u = solve::unwrap_edge(e, u - (h * gt - g * ht) / det);
-            t -= (g * hu - h * gu) / det;
+            u = solve::unwrap_edge(e, u - du);
+            t -= dt;
         }
         Ok(None)
     }
