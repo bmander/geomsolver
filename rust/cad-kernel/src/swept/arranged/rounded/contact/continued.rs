@@ -80,6 +80,12 @@ impl Boundary {
                     return Some(b);
                 }
                 let plane = delta(b.vec(), a.vec()).map(|x| x / (h - l));
+                let (end, offset) = if u - l < h - u { (a, u - l) } else { (b, u - h) };
+                if offset.abs() < 1e-4 && end.t[0] == end.t[1] {
+                    if let Some(p) = law.departure(*pair, end, plane, offset) {
+                        return Some(p);
+                    }
+                }
                 let v = a.vec();
                 return law.correct(*pair, std::array::from_fn(|i| v[i] + plane[i] * (u - l)), plane);
             }

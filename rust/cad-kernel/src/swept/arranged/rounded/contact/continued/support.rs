@@ -17,7 +17,7 @@ enum Chart {
     TimedFan(Span, f64),
     Station(usize, usize),
     Angle(usize),
-    Saddle(usize, f64),
+    Saddle(usize, f64, Span),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Support {
@@ -287,7 +287,7 @@ impl Core {
                 } else {
                     time = [0., 1.];
                     let branch = (at[key][j][1] * sign[j]).signum();
-                    (Some(i), Chart::Saddle(i, branch))
+                    (Some(i), Chart::Saddle(i, branch, [0., 1.]))
                 }
             }
             [i, j] => {
@@ -314,7 +314,7 @@ impl Core {
         } else {
             [0.; 3]
         };
-        Some(Support {
+        let mut support = Support {
             law,
             slope,
             sign,
@@ -323,7 +323,25 @@ impl Core {
             time,
             placement: Rigid::identity(),
             size: 4. * norm(law.h) + 2. * norm(center) * (law.roll[1] - law.roll[0]),
-        })
+        };
+        // Time inversion can lose its real branch outside the trim.
+        // Restrict the angular domain to an interval with a bounded
+        // chart. Sewing still checks the original spatial boundaries.
+        if let Chart::Saddle(i, branch, _) = chart {
+            for pad in [0., 0.0625, 0.125, 0.25] {
+                for span in [[0., 1. - pad], [pad, 1.], [pad, 1. - pad]] {
+                    support.chart = Chart::Saddle(i, branch, span);
+                    if support.enclose(support.domain()).bounded() {
+                        return Some(support);
+                    }
+                    if pad == 0. {
+                        break;
+                    }
+                }
+            }
+            return None;
+        }
+        Some(support)
     }
 }
 impl Support {
@@ -339,7 +357,7 @@ impl Support {
         match self.chart {
             Chart::Plane(_, i) | Chart::Station(i, _) => [station(i), t],
             Chart::Corner(i) | Chart::Angle(i) => [angle(i), t],
-            Chart::Saddle(i, _) => [angle(i), station(i)],
+            Chart::Saddle(i, _, [l, r]) => [(angle(i) - l) / (r - l), station(i)],
             Chart::TimedFan([l, h], _) => [(q[1] / q[0] - l) / (h - l), station(2)],
             Chart::Cone([l, h]) | Chart::Fan([l, h]) => [(q[1] / q[0] - l) / (h - l), t],
         }
@@ -352,7 +370,11 @@ impl Support {
         let mut c = constant3([0, 1, 2].map(|i| s[i] * h[i]));
         let mut n = constant3(s);
         let station = |i: usize, w: X| (w.scaled(2.) - X::of(1.)).scaled(h[i]);
-        if let Chart::Corner(i) | Chart::Angle(i) | Chart::Saddle(i, _) = self.chart {
+        let u = match self.chart {
+            Chart::Saddle(_, _, [l, r]) => X::of(l) + u.scaled(r - l),
+            _ => u,
+        };
+        if let Chart::Corner(i) | Chart::Angle(i) | Chart::Saddle(i, ..) = self.chart {
             n[i] = X::of(0.);
             let [j, k] = [(i + 1) % 3, (i + 2) % 3];
             n[j] = (X::of(1.) - u).scaled(s[j]);
@@ -361,9 +383,9 @@ impl Support {
         if let Chart::TimedFan([a, b], _) = self.chart {
             n = [X::of(1.), X::of(a) + u.scaled(b - a), X::of(0.)];
         }
-        if let Chart::Saddle(_, branch) | Chart::TimedFan(_, branch) = self.chart {
+        if let Chart::Saddle(_, branch, _) | Chart::TimedFan(_, branch) = self.chart {
             let i = match self.chart {
-                Chart::Saddle(i, _) => i,
+                Chart::Saddle(i, ..) => i,
                 _ => 2,
             };
             c[i] = station(i, t);

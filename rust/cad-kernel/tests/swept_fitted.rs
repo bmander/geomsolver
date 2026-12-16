@@ -459,6 +459,8 @@ mod rounded_boxes {
             (3,0.,0.12,50.,0.25,0.,0.5,0.5,42,12),
             (4,-0.035,0.24,20.,0.25,0.,0.5,0.5,61,17),
             (4,0.01,0.18,2.,0.25,-3.,0.,0.,57,15),
+            // Different supports have the same position and normal at a tip.
+            (4,-0.035,0.24,50.,0.25,-2.,2.,-2.,53,15),
             // Short corner trim whose tangent turns near its last seam.
             (10,0.015,0.095,4.,0.35,0.,0.4,0.7,116,31),
         ] {
@@ -509,6 +511,20 @@ mod rounded_boxes {
             for id in b.edge_ids() {
                 let e = &b[id];
                 let [left,right] = b.edge_uses(id) else {panic!("open edge")};
+                // Sample just inside each continuation interval. Evaluating
+                // only the stored knot itself misses singular correctors.
+                if let cad_kernel::EdgeCurve::Curve(c) = &e.curve {
+                    if c.kind()=="rounded contact boundary" {
+                        let mut knots = c.breaks(e.t);
+                        knots.insert(0,e.t[0]);
+                        knots.push(e.t[1]);
+                        for w in knots.windows(2) {
+                            for (a,z) in [(w[0],w[1]),(w[1],w[0])] {
+                                assert!(norm(sub(c.point(a),c.point(a+(z-a)*1e-10)))<1e-8);
+                            }
+                        }
+                    }
+                }
                 for u in [0.13,0.5,0.87] {
                     let t = e.t[0]+(e.t[1]-e.t[0])*u;
                     let p = e.point(t,b.vertices());
@@ -862,26 +878,25 @@ mod rounded_boxes {
 
     #[test]
     fn visible_flanks_follow_the_motion_and_round_radius() {
-        // The short roll now resolves its rim births analytically.
-        // The longer roll with a smaller radius exercises the fit.
+        // Both rolls resolve the rim births analytically. The long
+        // roll needs a bounded chart on the trimmed angular interval.
         let path = tumble(0.25,0.);
-        for (degrees,r,planes,cylinders) in [(1_f64,0.15,8,20),(75.,0.096,6,10)] {
+        for (degrees,r,planes,cylinders,moving) in [(1_f64,0.15,8,20,15),(75.,0.096,7,19,24)] {
             let a = degrees.to_radians();
             let cube = tool([0.6;3],r);
             let b = sweeps::sweep(&cube,&path,[-a,a],0.006).unwrap().built().unwrap();
-            if degrees==1. {
-                let eps = geom::tolerance(cube.size());
-                let env = sweeps::RoundedEnvelope::new(&cube,&path,[-a,a],eps).unwrap();
-                assert_eq!(b.shells().len(),1);
-                assert_eq!(b.faces().iter().filter(|f|matches!(f.surface,geom::Surface::Defined(..))).count(),15);
-                assert!(b.faces().iter().all(|f|!matches!(f.surface,geom::Surface::BSpline(..))));
-                for e in b.edges() {
-                    for j in 0..=12 {
-                        let t = e.t[0]+(e.t[1]-e.t[0])*(j as f64/12.);
-                        assert!(env.gap(e.point(t,b.vertices())).unwrap().abs()<eps);
-                    }
+            let eps = geom::tolerance(cube.size());
+            let env = sweeps::RoundedEnvelope::new(&cube,&path,[-a,a],eps).unwrap();
+            assert_eq!(b.shells().len(),1);
+            assert_eq!(b.faces().iter().filter(|f|matches!(f.surface,geom::Surface::Defined(..))).count(),moving);
+            assert!(b.faces().iter().all(|f|!matches!(f.surface,geom::Surface::BSpline(..))));
+            for e in b.edges() {
+                for j in 0..=12 {
+                    let t = e.t[0]+(e.t[1]-e.t[0])*(j as f64/12.);
+                    assert!(env.gap(e.point(t,b.vertices())).unwrap().abs()<eps);
                 }
             }
+            step::write(&b,"clipped box",eps,step::Fit::Exact).unwrap();
             let count = |kind: &str| b.faces().iter().filter(|f| f.surface.kind()==kind).count();
             assert_eq!((count("plane"),count("cylinder")),(planes,cylinders));
             b.check(geom::tolerance(b.size())).unwrap();

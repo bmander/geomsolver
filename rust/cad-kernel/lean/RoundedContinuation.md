@@ -109,12 +109,26 @@ also fails, take slope and station as parameters. The first harmonic
 then gives time by the half-angle quadratic. The second parameter in
 this last chart is normalized station. Each chart must have a bounded
 enclosure and reproduce the actual edge points on both incident faces.
+For a box the quadratic can have no real root on part of the untrimmed
+angular range. Try narrower angular intervals before declining this
+chart. STEP can then evaluate the whole rectangle containing the trim.
 At a corner choose a local x axis from the interior centroid toward
 the corner. Every incident outward normal has positive x component,
 so write its direction as (1,s,w) and solve for w by tangency.
 Singular charts or ambiguous pairings can cause a refusal.
 
 ## Events
+
+* Distinct supports can meet in the same pose with the same normal.
+  Near such an endpoint use the secant variables x = x₀ + h y and
+  tᵢ = t₀ + h sᵢ, where h is the signed distance along the predictor.
+  Each squared distance residual is h n + h² Qᵢ with the same first
+  variation n. Evaluate n + h Q₁ and Q₁ − Q₂ directly. This avoids
+  subtracting distances that agree to machine precision. See
+  `dividedEndpoint` in `RoundedTrim.lean` for the equivalence for h ≠ 0.
+  The spatial terms are quadratic. The moving terms use the same
+  numerical time series as the other divided systems. Divide each
+  moving stationarity equation by h and hold each cap time fixed.
 
 * At a change of the active feature, clip the shared source seam once.
   A competing stationary pose supplies the other incident feature.

@@ -194,6 +194,74 @@ impl Law {
         let ratio = b / (2. * speed);
         [d[0], d[1], w + h * ratio, a + ratio * ratio]
     }
+    // Two different contacts can end with the same pose and normal.
+    // The ordinary distance rows then agree. Solve for the secant
+    // from the common endpoint, dividing out the zero first variation
+    // before doing any floating-point subtractions.
+    pub(super) fn departure(&self, pair: [Feature; 2], end: State, plane: Five, h: f64) -> Option<State> {
+        let supports = pair.map(|f| Feature { cap: 0, ..f });
+        if supports[0] == supports[1] {
+            // The same support needs the higher-order rim or symmetric system.
+            return None;
+        }
+        let t = end.t[0];
+        let back = self.pose(t).inverse();
+        let rows = supports.map(|f| self.rows::<4>(end.x, t, 3, f).1);
+        let xyz = |v: [f64; 4]| [v[0], v[1], v[2]];
+        let normal = xyz(rows[0][0]);
+        if norm(sub(normal, xyz(rows[1][0]))) > 1e-10 * self.r {
+            return None;
+        }
+        let point = |v: Five| State::from(std::array::from_fn(|i| end.vec()[i] + h * v[i]));
+        let eval = |v: Five| {
+            let p = point(v);
+            let dx = [v[0], v[1], v[2]];
+            let [[a, sa], [b, sb]] = [0, 1].map(|i| {
+                let f = pair[i];
+                let project = |x| f.mask(f.frame.dir_local(x));
+                let y = project(back.vector(dx));
+                if f.cap != 0 {
+                    return [dot(y, y), v[3 + i]];
+                }
+                // D(x+h dx,t+h s) = 2h n·dx + h² Q. The first
+                // time coefficient is quadratic in the spatial point.
+                let s = v[3 + i];
+                let dy = project(sub(back.velocity(dx), back.velocity([0.; 3])));
+                let slope = 2. * (dot(xyz(rows[i][1]), dx) + h * dot(y, dy));
+                let d = self.series(p.x, t, f);
+                let mut q = 0.;
+                let mut r = 0.;
+                for j in (2..d.len()).rev() {
+                    q = q * (h * s) + d[j];
+                    r = r * (h * s) + d[j] * j as f64;
+                }
+                [dot(y, y) + s * (slope + s * q), slope + s * r]
+            });
+            let section = v.iter().zip(plane).map(|(x, y)| x * y).sum::<f64>();
+            [2. * dot(normal, dx) + h * a, sa, a - b, sb, section - 1.]
+        };
+        let mut v = plane;
+        for _ in 0..12 {
+            let residual = eval(v);
+            if residual.iter().all(|x| x.abs() < 1e-12) {
+                return Some(point(v));
+            }
+            let mut m = [[0.; 5]; 5];
+            for j in 0..5 {
+                let [a, b] = [-1e-5, 1e-5].map(|k| {
+                    let mut z = v;
+                    z[j] += k;
+                    eval(z)
+                });
+                for i in 0..5 {
+                    m[i][j] = (b[i] - a[i]) / 2e-5;
+                }
+            }
+            let step = solve(m, residual)?;
+            v = delta(v, step);
+        }
+        None
+    }
     pub(super) fn correct(&self, pair: [Feature; 2], center: Five, plane: Five) -> Option<State> {
         let mut v = center;
         for _ in 0..25 {

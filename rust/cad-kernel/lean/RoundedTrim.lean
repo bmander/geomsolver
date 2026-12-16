@@ -37,6 +37,27 @@ theorem spatialDerivative (x a b c : R) :
     (a*(x+1)^2+b*(x+1)+c) - (a*(x-1)^2+b*(x-1)+c) =
     2*(2*a*x+b) := by grind
 
+-- At a common endpoint put x = x₀ + h y and t = t₀ + h s.
+-- If the projected distances have the same first variation n, the
+-- second row can be divided twice. Retain the first distance divided
+-- once. The two systems are equivalent away from the endpoint.
+theorem dividedEndpoint (h inv n q r : R) (away : h*inv = 1) :
+    (h*n+h^2*q = 0 ∧ h*n+h^2*r = 0) ↔ (n+h*q = 0 ∧ q = r) := by
+  have cancel (a : R) (ha : h*a = 0) : a = 0 := by
+    calc
+      a = (h*inv)*a := by rw [away]; grind
+      _ = (h*a)*inv := by grind
+      _ = 0 := by rw [ha]; grind
+  constructor
+  · rintro ⟨left, right⟩
+    have x := cancel (n+h*q) (by grind)
+    have y := cancel (n+h*r) (by grind)
+    have := cancel (q-r) (by grind)
+    grind
+  · rintro ⟨first, rfl⟩
+    have := congrArg (fun x => h*x) first
+    grind
+
 -- Bilinear contact on a cylindrical round. A change of pairing
 -- away from a corner needs both transverse velocities to vanish.
 theorem saddle (a b c d s : R)
