@@ -567,6 +567,17 @@ fn a_closed_contact_keeps_just_one_winding() {
             tangent: [0., 1., angle.sin() / 8.],
         });
     }
+    // Remove one interval of the rim trace. Both pinches are still
+    // interior to the remaining contact. Their cuts close one edge
+    // interval while leaving the other one genuinely open.
+    let mut partial = vec![trace[..32].to_vec(), crossing.clone()];
+    let net = env.sew(&partial, 0.001).unwrap();
+    let net = env.split_circuits(&mut partial, net).unwrap();
+    assert_eq!(partial.len(), 4);
+    assert_eq!(net.wires.iter().filter(|w| w.closed).count(), 1);
+    assert_eq!(net.wires.iter().filter(|w| !w.closed).count(), 2);
+    assert_eq!(net.ends.iter().flatten().filter(|v| v.is_none()).count(), 2);
+    net.clipped(&partial).unwrap();
     let mut paths = vec![trace, crossing];
     let net = env.sew(&paths, 0.001).unwrap();
     let net = env.split_circuits(&mut paths, net).unwrap();

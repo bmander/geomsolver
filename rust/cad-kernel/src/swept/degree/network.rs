@@ -798,10 +798,10 @@ impl Network {
 }
 
 impl Envelope<'_> {
-    /// Splice a complete edge/face contact into a self-intersection
-    /// bounded by two rank losses of that edge. Each branch between
-    /// the pinches must cover exactly one of the complementary source
-    /// intervals. Otherwise leave the topology alone.
+    /// Splice edge/face contacts through the rank losses of their
+    /// generating edge. For a full circuit the two inverse branches
+    /// must cover complementary source intervals. For an open contact
+    /// the two visits must locally bracket the same rank loss.
     pub fn split_circuits(
         &self,
         paths: &mut Vec<Vec<Seam>>,
@@ -899,7 +899,134 @@ impl Envelope<'_> {
             paths.push(right);
         }
         net.vertices.retain(|(_, fan)| !fan.is_empty());
-        Network::assemble(paths, net.vertices)
+        let net = Network::assemble(paths, net.vertices)?;
+        self.splice_returns(paths, net)
+    }
+
+    // A regular contact arc may meet one or more pinches before
+    // reaching its other endpoint. Split one at a time, carrying
+    // the old far-end incidence over to the second child.
+    fn splice_returns(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+    ) -> Result<Network, KernelError> {
+        for id in 0..net.vertices.len() {
+            let (j, fan) = &net.vertices[id];
+            let [end] = fan.as_slice() else { continue };
+            let (a, last) = (end.arc, end.last);
+            let hit = j.sectors[0];
+            let Generator::Edge(i) = hit.generator else {
+                continue;
+            };
+            if paths[a][0].kind != SeamKind::Crossing {
+                continue;
+            }
+            let Some(&edge) = self.edges.get(i) else {
+                continue;
+            };
+            let e = self.tool.edge(edge);
+            let period = (e.t[1] - e.t[0]) * if e.closed() { 1. } else { 4. };
+            let Some(w) = net.wires.iter().find(|w| w.uses.iter().any(|u| u.arc == a)) else {
+                continue;
+            };
+            let Some(depart) = w.uses.iter().find(|u| u.arc == a && u.last == last) else {
+                continue;
+            };
+            let mut candidates = paths.iter().enumerate().filter_map(|(b, path)| {
+                let [lo, hi] = net.ends[b];
+                if path[0].kind != SeamKind::Tangent
+                    || path[0].sides[0].generator != hit.generator
+                    || (lo == hi && lo.is_some())
+                {
+                    return None;
+                }
+                let (k, tip) = self.cut_contact(&paths[b], hit, period)?;
+                let mut l = paths[b][..=k].to_vec();
+                let mut r = paths[b][k + 1..].to_vec();
+                if norm(sub(l.last()?.point, j.point)) < self.tol * 50. {
+                    l.pop();
+                }
+                if norm(sub(r.first()?.point, j.point)) < self.tol * 50. {
+                    r.remove(0);
+                }
+                // Pair the two sides in the source chart. The return
+                // travelling away from the pinch on one side of u
+                // must meet the contact on that same side.
+                let delta = |h: Hit| {
+                    let v = (h.args[0] - hit.args[0]) / period;
+                    v - v.round()
+                };
+                let left = delta(l.last()?.sides[0]);
+                let right = delta(r.first()?.sides[0]);
+                let p = &paths[a];
+                let mut stations = p.iter();
+                let near = loop {
+                    let s = if last {
+                        stations.next_back()?
+                    } else {
+                        stations.next()?
+                    };
+                    if norm(sub(s.point, j.point)) > self.tol * 50. {
+                        break s;
+                    }
+                };
+                let side = usize::from(delta(near.sides[0]) * right < 0.);
+                if let Some(u) = w.uses.iter().find(|u| u.arc == b) {
+                    if (side == depart.side) != u.last {
+                        return None;
+                    }
+                }
+                if left * right >= 0.
+                    || delta(near.sides[side]) * right <= 0.
+                    || delta(near.sides[1 - side]) * left <= 0.
+                {
+                    return None;
+                }
+                l.push(tip);
+                r.insert(0, tip);
+                Some((b, side, l, r, tip.sides[1]))
+            });
+            let Some((b, side, l, r, face)) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_some() {
+                continue;
+            }
+            let new = paths.len();
+            let mut vertices = net.vertices.clone();
+            if let Some(v) = net.ends[b][1] {
+                let Some(u) = vertices[v].1.iter_mut().find(|u| u.arc == b && u.last) else {
+                    continue;
+                };
+                u.arc = new;
+            }
+            let (j, fan) = &mut vertices[id];
+            j.sectors = vec![hit, hit, face];
+            j.gap = j.gap.max(norm(sub(j.point, face.point)));
+            *fan = vec![
+                EndUse { arc: a, last, side },
+                EndUse {
+                    arc: b,
+                    last: true,
+                    side: 0,
+                },
+                EndUse {
+                    arc: new,
+                    last: false,
+                    side: 1,
+                },
+            ];
+            let old = std::mem::replace(&mut paths[b], l);
+            paths.push(r);
+            if let Ok(joined) = Network::assemble(paths, vertices) {
+                net = joined;
+            } else {
+                paths[b] = old;
+                paths.pop();
+            }
+        }
+        Ok(net)
     }
 
     // The pinch velocity is parallel to the edge tangent. Consequently
