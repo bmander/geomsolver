@@ -236,12 +236,7 @@ fn rounds_offset_past_their_radius_in_one_step() {
 /// the sweep would fold, and it is refused.
 #[test]
 fn an_elliptic_cylinder_grown_and_shrunk() {
-    let at = |x: f64,y: f64| [5.*x,3.*y,0.];
-    let poles = vec![at(1.,0.),at(1.,1.),at(0.,1.),at(-1.,1.),at(-1.,0.),at(-1.,-1.),at(0.,-1.),at(1.,-1.),at(1.,0.)];
-    let h = FRAC_1_SQRT_2;
-    let knots = vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.];
-    let rim = BSpline::rational(2,knots,poles,vec![1.,h,1.,h,1.,h,1.,h,1.]).unwrap();
-    let section = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(Arc::new(rim))]],names:Vec::new()};
+    let section = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(Arc::new(crate::brep::ellipse_spline(5.,3.)))]],names:Vec::new()};
     let solid = prism(&section,0.,10.).unwrap();
     // the ellipse's perimeter, by the trapezoid rule (exact to rounding for a periodic integrand)
     let n = 4096;
@@ -256,7 +251,7 @@ fn an_elliptic_cylinder_grown_and_shrunk() {
     // its side swept alone past its least radius of curvature b²/a = 1.8 folds, and is refused;
     // shrunk past it, the swallowtail is trimmed
     // (`an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself`)
-    let side = (0..solid.faces().len()).find(|&f| !matches!(solid.faces()[f].surface,cad_kernel::geom::Surface::Plane(_))).unwrap();
+    let side = solid.faces().iter().position(|f| !matches!(f.surface,cad_kernel::geom::Surface::Plane(_))).unwrap();
     let e = normal_sweep(&solid,side,[-2.5,0.]).unwrap_err();
     assert!(e.msg.contains("folds"),"{e}");
 }
