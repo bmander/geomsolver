@@ -970,3 +970,206 @@ fn a_return_at_a_one_sided_fold() {
     }
     assert!(env.junction(&[cross, join(-0.001)], 0.01).is_none());
 }
+
+#[test]
+fn acute_cap_wedge_uses_a_bounded_visibility_probe() {
+    // A triangle of slope .01 translated at slope .03 exposes
+    // the initial base and the trajectory of the sharp tip.
+    // A fixed transverse offset needs ~67 times its length in depth.
+    let p = [[0.; 3], [2., 0., 0.], [2., 0.02, 0.]];
+    let profile = build::Profile {
+        origin: p[0],
+        normal: [0., 0., 1.],
+        names: vec![],
+        loops: vec![(0..3)
+            .map(|i| build::ProfileEdge::Line {
+                a: p[i],
+                b: p[(i + 1) % 3],
+            })
+            .collect()],
+    };
+    let tool = build::prism(&profile, -1., 1.).unwrap();
+    for slope in [0.03, 0.06] {
+        let path = Trajectory::bezier_tumble(
+            [0.; 3],
+            std::array::from_fn(|i| [i as f64, i as f64 * slope, 0.]),
+            [0.; 3],
+        )
+        .unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+        let starts = env.cap_seeds(&[]);
+        let seam = starts.iter().find(|s| norm(s.point) < 1e-10).unwrap();
+        let [edge, cap] = seam.sides;
+        assert!(matches!(edge.generator, Generator::Edge(_)));
+        assert!(matches!(cap.generator, Generator::Start(_)));
+        assert!(dot(edge.normal, cap.normal) < -0.998);
+        assert!((seam.tangent[2].abs() - 1.).abs() < 1e-10);
+        for step in [-0.5, 0.5] {
+            let q = env.advance(*seam, step).unwrap().unwrap();
+            assert!(norm(sub(q.point, scale(seam.tangent, step))) < 1e-10);
+        }
+    }
+}
+
+#[test]
+fn two_returns_on_a_cusp_at_the_start_of_a_tumble() {
+    use cad_kernel::swept::degree;
+    use cad_kernel::{
+        build::ProfileEdge::{Arc, Line},
+        geom::Frame,
+    };
+    let a = [0.; 3];
+    let b = [1., 0., 0.];
+    let profile = build::Profile {
+        origin: a,
+        normal: [0., 0., 1.],
+        names: vec![],
+        loops: vec![vec![
+            Line { a, b },
+            Line {
+                a: b,
+                b: [1., 1., 0.],
+            },
+            Arc {
+                frame: Frame::new([0., 1., 0.], [0., 0., -1.], [1., 0., 0.]),
+                r: 1.,
+                span: Some([0., FRAC_PI_2]),
+            },
+        ]],
+    };
+    let tool = build::prism(&profile, -1., 1.).unwrap();
+    // Rotate about x and translate by (t,-t²/4,0). The swept tip
+    // (t,-t²/4-z sin(t),z cos(t)) intersects both cap faces. Their
+    // two equal-time limits at t=0 meet where normal speed vanishes.
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [
+            a,
+            [1. / 3., 0., 0.],
+            [2. / 3., -1. / 12., 0.],
+            [1., -0.25, 0.],
+        ],
+        [1., 0., 0.],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let seeds = env.cap_seeds(&[]);
+    let tip = |z: f64| {
+        let s = seeds
+            .iter()
+            .find(|s| {
+                s.point[0].abs() < 1e-9
+                    && s.point[2] * z > 0.
+                    && matches!(s.sides[1].generator, Generator::Start(_))
+            })
+            .unwrap();
+        env.boundary(s.sides, [0., 0., z]).unwrap().unwrap()
+    };
+    let bottom = tip(-0.001);
+    let top = tip(0.001);
+    let crossing = |cap: degree::Seam, edge: degree::Seam, y: f64, t: f64| {
+        let z = (-0.25 * t * t - y) / t.sin();
+        let point = [t, y, z * t.cos()];
+        let mut e = edge.sides[0];
+        let mut f = cap.sides[1];
+        let Generator::Start(i) = f.generator else {
+            unreachable!()
+        };
+        let face = &tool.faces()[i];
+        let uv = face.surface.inverse_near(point, [f.args[0], f.args[1]]);
+        f.args = [uv[0], uv[1], 0.];
+        f.point = face.surface.point(uv);
+        f.normal = face.outward(point).unwrap();
+        e.args = [z, 0., t];
+        let m = path.at(t).unwrap();
+        e.point = m.point([0., 0., z]);
+        let n = cad_kernel::util::space::cross(m.vector([0., 0., 1.]), m.velocity([0., 0., z]));
+        e.normal = scale(n, dot(n, e.normal).signum() / norm(n));
+        assert!(norm(sub(point, e.point)) < 1e-10 && norm(sub(point, f.point)) < 1e-10);
+        degree::Seam {
+            kind: degree::SeamKind::Crossing,
+            sides: [f, e],
+            point,
+            tangent: [1., 0., 0.],
+        }
+    };
+    let t = 0.002_f64;
+    let mut fan = [
+        bottom,
+        crossing(bottom, top, 0., t),
+        top,
+        crossing(top, bottom, 1. - (1. - t * t).sqrt(), t),
+    ];
+    for _ in 0..4 {
+        let q = env.junction(&fan, 0.01).unwrap();
+        assert!(norm(q.point) < 1e-9 && q.gap < 1e-9);
+        fan.rotate_left(1);
+    }
+}
+
+#[test]
+fn material_cap_starts_require_two_exposed_sides() {
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let path =
+        Trajectory::bezier_tumble([0.; 3], [[0.; 3], [1.; 3], [2.; 3], [3.; 3]], [0.; 3]).unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    let seeds = env.cap_seeds(&[]);
+    // Three back faces point against the motion and three front
+    // faces point along it. Each triple has three common edges.
+    for end in [false, true] {
+        let count = seeds
+            .iter()
+            .filter(|s| {
+                s.sides.iter().all(|h| match h.generator {
+                    Generator::Start(_) => !end,
+                    Generator::End(_) => end,
+                    _ => false,
+                })
+            })
+            .count();
+        assert_eq!(count, 3);
+    }
+    let known = seeds
+        .iter()
+        .map(|s| vec![*s, env.advance(*s, 0.2).unwrap().unwrap()])
+        .collect::<Vec<_>>();
+    assert!(env.cap_seeds(&known).is_empty());
+}
+
+#[test]
+fn touching_pieces_share_a_line_only_with_material_identity() {
+    let a = build::block([-1., -1., -1.], [0., 0., 1.]).unwrap();
+    let b = build::block([0., 0., -1.], [1., 1., 1.]).unwrap();
+    let tool = a.joined(&b);
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [i as f64, -(i as f64), 0.]),
+        [0.; 3],
+    )
+    .unwrap();
+    let contacts = |tool: &cad_kernel::topo::Brep| {
+        let env = Envelope::new(tool, &path, [0., 1.], 12).unwrap();
+        env.cap_seeds(&[])
+            .into_iter()
+            .filter(|s| norm(s.point) < 1e-10)
+            .count()
+    };
+    // The moving pieces leave an exposed crease between two start
+    // faces on the z-axis. Independent ids cannot establish adjacency.
+    assert_eq!(contacts(&tool), 0);
+    let mut ids = std::collections::BTreeMap::new();
+    let mut editor = tool.clone().edit();
+    for id in tool.edge_ids() {
+        let v = tool.edge(id).v.map(|v| {
+            let [x, y, z] = tool.vertex(v).p;
+            if x == 0. && y == 0. {
+                *ids.entry(z.to_bits()).or_insert(v)
+            } else {
+                v
+            }
+        });
+        editor.set_edge_ends(id, v);
+    }
+    let joined = editor.finish();
+    assert_eq!(contacts(&joined), 1);
+}

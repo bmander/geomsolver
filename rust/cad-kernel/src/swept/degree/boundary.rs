@@ -1,6 +1,10 @@
 //! One-dimensional source boundaries. Retain both parameter witnesses
 //! from the same material vertex or coedge.
 use super::*;
+use crate::{
+    geom::Curve,
+    topo::{Coedge, EdgeId},
+};
 use Generator::*;
 
 // Adjacent source faces may share a chain of coedges of very
@@ -128,12 +132,7 @@ impl Envelope<'_> {
                             .iter()
                             .flatten()
                             .filter_map(|c| {
-                                if !self
-                                    .tool
-                                    .edge_uses(c.edge)
-                                    .iter()
-                                    .any(|s| s.face.index() == j)
-                                {
+                                if self.material_coedge(c.edge, j).is_none() {
                                     return None;
                                 }
                                 let (u, d) = nearest(self.tool.edge(c.edge), q)?;
@@ -169,21 +168,12 @@ impl Envelope<'_> {
                             s.distance = 0.;
                             match s.generator {
                                 Start(i) | End(i) => {
-                                    let Some(side) = self
-                                        .tool
-                                        .edge_uses(id)
-                                        .iter()
-                                        .find(|s| s.face.index() == i)
-                                    else {
+                                    let Some(coedge) = self.material_coedge(id, i) else {
                                         return Ok(None);
                                     };
-                                    let f = self.tool.face(side.face);
-                                    let uv = f.loops[side.lp][side.at].pcurve.at(
-                                        u,
-                                        e,
-                                        &f.surface,
-                                        self.tool.vertices(),
-                                    );
+                                    let f = &self.tool.faces()[i];
+                                    let uv =
+                                        coedge.pcurve.at(u, e, &f.surface, self.tool.vertices());
                                     let Some(n) = f.surface.normal(uv) else {
                                         return Ok(None);
                                     };
@@ -249,9 +239,17 @@ impl Envelope<'_> {
         // A large offset on a thin sheet can also miss it altogether.
         let floor = (self.tol * 5000.).max(gap * 6.);
         let initial = (self.tol * 2e6).max(gap * 16.);
+        // For a narrow wedge the bisector ray is almost tangent
+        // to both sides. Measure the offset in a tangent plane.
+        // Moving across by eps*cos(half angle) makes the predicted
+        // depth at most eps, even for nearly opposite normals.
+        let cosine = dot(d, sides[0].normal).min(dot(d, sides[1].normal));
+        if cosine <= 0. {
+            return Ok(None);
+        }
         let mut eps = initial;
         for _ in 0..3 {
-            let across = scale(cross(d, tangent), eps);
+            let across = scale(cross(d, tangent), eps * cosine);
             let mut masks = [0u8; 2];
             let mut turn = false;
             for (k, x) in [sub(point, across), add(point, across)]
@@ -328,5 +326,199 @@ impl Envelope<'_> {
             }
         }
         self.section(p, d)
+    }
+}
+
+impl Envelope<'_> {
+    /// Find exposed endpoint seams on thin cusps. A nearby pair
+    /// of section samples need never see both sheets of the wedge.
+    /// Use opposite source normals to select candidate edges, and
+    /// recover each witness from its own material coedge. These are
+    /// starts only. A trim still needs continuation and solved ends.
+    fn cusp_caps(&self) -> Vec<Seam> {
+        crate::util::par::indices(self.edges.len(), |i| {
+            let mut seeds = Vec::new();
+            let id = self.edges[i];
+            let e = self.tool.edge(id);
+            let EdgeCurve::Curve(c) = &e.curve else {
+                return seeds;
+            };
+            let sides = self.tool.edge_uses(id);
+            if sides.len() != 2 {
+                return seeds;
+            }
+            for fraction in [0.5, 0.1, 0.9, 0.01, 0.99] {
+                let u = e.t[0] + fraction * (e.t[1] - e.t[0]);
+                let (p, du) = c.d1(u);
+                let witness = |k: usize| {
+                    let s = &sides[k];
+                    let f = self.tool.face(s.face);
+                    let coedge = &f.loops[s.lp][s.at];
+                    let uv = coedge.pcurve.at(u, e, &f.surface, self.tool.vertices());
+                    let n = f.surface.normal(uv)?;
+                    Some((
+                        scale(n, if f.reversed { -1. } else { 1. }),
+                        uv,
+                        coedge.reversed,
+                    ))
+                };
+                let (Some(l), Some(r)) = (witness(0), witness(1)) else {
+                    continue;
+                };
+                if dot(l.0, r.0) > -0.99 {
+                    continue;
+                }
+                for (end, t) in self.span.into_iter().enumerate() {
+                    let Ok(m) = self.path.at(t) else { continue };
+                    let w = Twist::body(m).velocity(p);
+                    let Some(n) = normalised(cross(du, w)) else {
+                        continue;
+                    };
+                    let positive = dot(l.0, w) > 0.;
+                    if positive == (dot(r.0, w) > 0.) {
+                        continue;
+                    }
+                    let normal = m.vector(scale(n, if positive != l.2 { 1. } else { -1. }));
+                    let edge = Hit {
+                        generator: Edge(i),
+                        args: [u, 0., t],
+                        normal,
+                        point: m.point(p),
+                        distance: 0.,
+                    };
+                    let k = usize::from(positive != (end == 1));
+                    let j = sides[k].face.index();
+                    let (n, [a, b], _) = [l, r][k];
+                    let cap = Hit {
+                        generator: if end == 1 { End(j) } else { Start(j) },
+                        normal: m.vector(n),
+                        args: [a, b, t],
+                        ..edge
+                    };
+                    if let Ok(Some(s)) = self.boundary([edge, cap], edge.point) {
+                        seeds.push(s)
+                    }
+                }
+            }
+            seeds
+        })
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+// A non-manifold source can split one line into several uses with
+// distinct edge ids. Require identical endpoint ids and parameters
+// and identical affine maps. Equal endpoints alone would identify
+// opposite semicircles. Do not modify the source or weld by distance.
+fn same_line(a: &crate::topo::Edge, b: &crate::topo::Edge) -> bool {
+    let line = |e: &crate::topo::Edge| match e.curve {
+        EdgeCurve::Curve(Curve::Line { p, d }) => Some((p, d)),
+        _ => None,
+    };
+    a.v == b.v && a.t == b.t && line(a).is_some_and(|l| line(b) == Some(l))
+}
+
+impl Envelope<'_> {
+    pub(super) fn material_coedge(&self, id: EdgeId, face: usize) -> Option<&Coedge> {
+        let f = self.tool.faces().get(face)?;
+        if let Some(s) = self
+            .tool
+            .edge_uses(id)
+            .iter()
+            .find(|s| s.face.index() == face)
+        {
+            return Some(&f.loops[s.lp][s.at]);
+        }
+        let e = self.tool.edge(id);
+        if !matches!(e.curve, EdgeCurve::Curve(Curve::Line { .. })) {
+            return None;
+        }
+        f.loops
+            .iter()
+            .flatten()
+            .find(|c| same_line(e, self.tool.edge(c.edge)))
+    }
+
+    /// A cap may include an entire small face unseen in the initial
+    /// sections. Try its material boundaries directly. Only emit starts
+    /// for missing pairs of faces with two exposed sides.
+    pub fn cap_seeds(&self, paths: &[Vec<Seam>]) -> Vec<Seam> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let pair = |mut p: [Generator; 2]| {
+            p.sort();
+            p
+        };
+        let known = paths
+            .iter()
+            .filter_map(|p| p.first())
+            .map(|s| pair(s.sides.map(|h| h.generator)))
+            .collect::<BTreeSet<_>>();
+        let mut lines = BTreeMap::new();
+        for &id in &self.edges {
+            let e = self.tool.edge(id);
+            if matches!(e.curve, EdgeCurve::Curve(Curve::Line { .. })) {
+                lines.entry(e.v).or_insert_with(Vec::new).push(id);
+            }
+        }
+        let mut out = self.cusp_caps();
+        let seeds = crate::util::par::indices(self.edges.len(), |i| {
+            let id = self.edges[i];
+            let e = self.tool.edge(id);
+            if matches!(e.curve, EdgeCurve::Degenerate) {
+                return Vec::new();
+            }
+            let mut uses = self.tool.edge_uses(id).to_vec();
+            for &other in lines.get(&e.v).into_iter().flatten() {
+                if id != other && same_line(e, self.tool.edge(other)) {
+                    if other < id {
+                        return Vec::new();
+                    }
+                    uses.extend_from_slice(self.tool.edge_uses(other));
+                }
+            }
+            let mut seeds = vec![];
+            let u = 0.5 * (e.t[0] + e.t[1]);
+            let p = e.point(u, self.tool.vertices());
+            for (k, t) in self.span.into_iter().enumerate() {
+                let Ok(m) = self.path.at(t) else { continue };
+                let mut caps = vec![];
+                for s in &uses {
+                    let f = self.tool.face(s.face);
+                    let uv = f.loops[s.lp][s.at]
+                        .pcurve
+                        .at(u, e, &f.surface, self.tool.vertices());
+                    let Some(n) = f.surface.normal(uv) else {
+                        continue;
+                    };
+                    let normal = scale(m.vector(n), if f.reversed { -1. } else { 1. });
+                    if (dot(normal, m.velocity(p)) > 0.) != (k == 1) {
+                        continue;
+                    }
+                    let j = s.face.index();
+                    caps.push(Hit {
+                        generator: if k == 0 { Start(j) } else { End(j) },
+                        normal,
+                        point: m.point(p),
+                        args: [uv[0], uv[1], t],
+                        distance: 0.,
+                    });
+                }
+                for (i, &a) in caps.iter().enumerate() {
+                    for &b in &caps[..i] {
+                        if known.contains(&pair([a.generator, b.generator])) {
+                            continue;
+                        }
+                        if let Ok(Some(s)) = self.boundary([a, b], a.point) {
+                            seeds.push(s)
+                        }
+                    }
+                }
+            }
+            seeds
+        });
+        out.extend(seeds.into_iter().flatten());
+        out
     }
 }

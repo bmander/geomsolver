@@ -293,3 +293,25 @@ theorem oneSidedFold (gs gt fs ft ds dt : R) :
   dsimp
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Coordinates across the seam and along the bisector. For the
+-- normal (s,c), advance by h*c across the seam. The depth solved
+-- along the ray is -h*s and the total displacement has length h.
+theorem wedgeProbe (s c h : R) (circle : c*c+s*s=1) :
+    s*(h*c)+c*(-h*s)=0 ∧ (h*c)^2+(-h*s)^2=h^2 := by
+  have e : (h*c)^2+(-h*s)^2 = h^2*(c*c+s*s) := by grind
+  rw [e,circle]
+  grind
+
+-- The two normals of a cusp agree up to a negative scale.
+-- At a fixed pose the signed speed vanishes simultaneously.
+-- At that root the derivatives along the common edge have
+-- opposite scales as well, even for nonconstant scale k.
+theorem cuspRoot (g k dg dk : R) (root : g=0) :
+    -k*g=0 ∧ -(dk*g+k*dg) = -k*dg := by
+  grind
+end ContactDegree

@@ -237,3 +237,25 @@ It solves contact and fold on that face, checks the other face's
 normal and speed, and checks both directions of approach. The sign
 change is a search heuristic. The identity does not establish
 existence, exposure or uniqueness over a finite interval.
+
+### Thin wedges and paired returns
+
+In the section perpendicular to a regular seam take the bisector
+as the depth direction. With unit normal (s,c), a fixed transverse
+offset would require a depth proportional to s/c. The theorem
+`wedgeProbe` scales the offset by c instead. The first-order
+displacement on the side then has prescribed length even for a
+very thin wedge. Rust still checks actual exposure and the two
+distinct generator identities. At exactly opposed normals the
+bisector is undefined.
+
+Along a material cusp the normals are opposite. Their speeds have
+the same zero by `cuspRoot`. The two sectors of the moving edge
+have opposite orientations when the sign of the speed changes.
+At a paired return the cyclic fan has alternating inherited and
+independent trims. Each crossing returns to a source incidence
+on the other copy of the edge. The limiting contact equations
+(`collapse`) must hold for both returns. The solver keeps two
+distinct oriented sectors, constrains the shared edge coordinate
+and time, and solves both limiting equations. The identities do
+not prove the existence of a return or guarantee its visibility.

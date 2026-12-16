@@ -76,6 +76,32 @@ impl System {
     }
 }
 
+// At a cusp the same edge sheet can occur twice with opposite
+// orientations. Each crossing returns to a boundary between the
+// same two generators. Both visits then coalesce on that edge.
+fn paired_return(fan: &[Seam], sectors: &[Hit]) -> Option<usize> {
+    use SeamKind::{Boundary, Crossing};
+    let [a, b, c, d] = fan else { return None };
+    if !matches!(
+        [a.kind, b.kind, c.kind, d.kind],
+        [Boundary, Crossing, Boundary, Crossing] | [Crossing, Boundary, Crossing, Boundary]
+    ) {
+        return None;
+    }
+    (0..2).find(|&i| {
+        let (a, c) = (sectors[i], sectors[i + 2]);
+        let (b, d) = (sectors[1 - i].generator, sectors[3 - i].generator);
+        matches!(a.generator, Edge(_))
+            && a.generator == c.generator
+            && dot(a.normal, c.normal) < -0.8
+            && b != d
+            && matches!(
+                (b, d),
+                (Start(_), Start(_)) | (End(_), End(_)) | (Edge(_), Edge(_))
+            )
+    })
+}
+
 fn face(g: Generator) -> Option<usize> {
     match g {
         Start(i) | End(i) | Face(i) => Some(i),
@@ -109,13 +135,8 @@ impl Envelope<'_> {
                     let p = e.point(u, self.tool.vertices());
                     for h in [sectors[i], sectors[j]] {
                         if let Some(fi) = face(h.generator) {
-                            let side = self
-                                .tool
-                                .edge_uses(id)
-                                .iter()
-                                .find(|s| s.face.index() == fi)?;
-                            let f = self.tool.face(side.face);
-                            let pc = &f.loops[side.lp][side.at].pcurve;
+                            let f = &self.tool.faces()[fi];
+                            let pc = &self.material_coedge(id, fi)?.pcurve;
                             let uv = pc.at(u, e, &f.surface, self.tool.vertices());
                             gap = gap.max(norm(sub(p, f.surface.point(uv))));
                         }
@@ -165,12 +186,7 @@ impl Envelope<'_> {
                     .iter()
                     .flatten()
                     .filter_map(|c| {
-                        if !self
-                            .tool
-                            .edge_uses(c.edge)
-                            .iter()
-                            .any(|s| s.face.index() == r)
-                        {
+                        if self.material_coedge(c.edge, r).is_none() {
                             return None;
                         }
                         let e = self.tool.edge(c.edge);
@@ -320,11 +336,15 @@ impl Envelope<'_> {
             && knot.is_none()
             && !exchange
             && !(fan.iter().any(|s| s.kind == SeamKind::Crossing)
-                && fan.iter().any(|s| s.kind == SeamKind::Tangent)
-                && matches!(
-                    fan[0].sides.map(|h| h.generator),
-                    [Edge(_), Face(_)] | [Face(_), Edge(_)]
-                ))
+                && match fan[0].sides.map(|h| h.generator) {
+                    [Edge(_), Face(_)] | [Face(_), Edge(_)] => {
+                        fan.iter().any(|s| s.kind == SeamKind::Tangent)
+                    }
+                    [Edge(i), Edge(j)] if i != j => {
+                        fan.iter().any(|s| s.kind == SeamKind::Boundary)
+                    }
+                    _ => false,
+                })
         {
             return None;
         }
@@ -340,7 +360,23 @@ impl Envelope<'_> {
             if a.generator != b.generator || norm(sub(s.point, center)) > reach {
                 return None;
             }
-            x.extend(a.args);
+            // An independent inverse may be a full period away
+            // from the coordinate used by the incoming coedge.
+            // Choose its lift before linearising the incidence.
+            let mut args = a.args;
+            if s.kind == SeamKind::Crossing
+                && fan[(i + count - 1) % count].kind != SeamKind::Crossing
+            {
+                if let Some(j) = face(a.generator) {
+                    let periods = self.tool.faces().get(j)?.surface.periods();
+                    for (k, p) in periods.into_iter().enumerate() {
+                        if let Some(period) = p {
+                            args[k] += ((b.args[k] - args[k]) / period).round() * period;
+                        }
+                    }
+                }
+            }
+            x.extend(args);
             sectors.push(a);
         }
         let mut ties = fan
@@ -367,11 +403,13 @@ impl Envelope<'_> {
                 .get(k)
                 .is_some_and(|id| self.tool.edge_uses(*id).iter().any(|s| s.face.index() == j))
         };
-        let collapse = ties
-            .iter()
-            .filter(|q| matches!(q, Tie::Independent))
-            .count()
-            == 1;
+        let paired = paired_return(fan, &sectors);
+        let collapse = paired.is_some()
+            || ties
+                .iter()
+                .filter(|q| matches!(q, Tie::Independent))
+                .count()
+                == 1;
         // Select one representative of every chain of smooth
         // contacts. This is invariant under rotation and reversal
         // of the proposed cyclic order.
@@ -507,6 +545,15 @@ impl Envelope<'_> {
                     );
                 }
             }
+            if let Some(i) = paired {
+                let (l, r) = (offset(i), offset(i + 2));
+                for (d, weight) in [(0, lengths[i][0]), (2, unit_time)] {
+                    sys.row(
+                        (x[l + d] - x[r + d]) * weight,
+                        &[(l + d, weight), (r + d, -weight)],
+                    );
+                }
+            }
             for (i, &tie) in ties.iter().enumerate() {
                 let j = (i + 1) % count;
                 let l = offset(i);
@@ -557,13 +604,8 @@ impl Envelope<'_> {
                             let Some(fi) = face(sectors[k].generator) else {
                                 continue;
                             };
-                            let side = self
-                                .tool
-                                .edge_uses(id)
-                                .iter()
-                                .find(|s| s.face.index() == fi)?;
-                            let f = self.tool.face(side.face);
-                            let pc = &f.loops[side.lp][side.at].pcurve;
+                            let f = &self.tool.faces()[fi];
+                            let pc = &self.material_coedge(id, fi)?.pcurve;
                             let uv = pc.at(t, e, &f.surface, self.tool.vertices());
                             let rate = pc.derivative(t, e, &f.surface, self.tool.vertices());
                             for h in 0..2 {
