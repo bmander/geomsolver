@@ -31,6 +31,24 @@ impl Envelope<'_> {
         else {
             return Ok(None);
         };
+        // A smooth split has only one contact. Reuse exactly the
+        // smooth-coedge test at this material station before asking
+        // for an additional, extremely thin edge sheet.
+        if let Some(other) = self
+            .tool
+            .edge_uses(self.edges[i])
+            .iter()
+            .find(|u| u.face.index() != j)
+        {
+            let [u, _, t] = s.sides[0].args;
+            if let Some(q) = self.coedge_contact(i, u, t, j, Some(other.face.index()), None)? {
+                if norm(sub(q.point, s.point)) <= self.source_threshold()
+                    && self.visible_join_in(q, width)?.is_some()
+                {
+                    return Ok(None);
+                }
+            }
+        }
         self.visible_join_in(s, width)
     }
 

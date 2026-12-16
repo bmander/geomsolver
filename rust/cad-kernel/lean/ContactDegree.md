@@ -508,3 +508,28 @@ after correction, brackets the shared source coedge, solves the
 three-sector junction and samples exposure on both sides of the
 return. The two plane supports have to coincide. A source model
 with an offset inset requires a separate source repair for this chart.
+
+### Returns on the cap
+
+At an independent crossing of a contact and its own cap, the second
+visit can coalesce with the endpoint visit. The cap fixes time. The
+remaining equation at the limit is returnPivot, the same equation as
+for an incident coedge. At a shared corner use the exact coedge and
+cap constraints, then continue each contact to its own limiting
+return. The cylinder test exercises the time-boundary equation.
+
+For a cusp with oppositely oriented edge sectors, a return to one
+boundary can coincide with a second return on the same edge. Use the
+collapse equation on both crossings at once. Require a unique set
+of incident sectors and check the three connecting paths before
+replacing a two-sector return. For a narrow wedge the normals
+almost cancel. Probe along their difference and check consecutive,
+oriented entry and exit on a transverse section.
+
+A nonmanifold source can contain two records of the same bounded,
+parameterized line with the same material endpoint identities.
+twinLineCancellation shows that if their two flow indicators are
+exchanged at this source station and time, the contributions cancel
+for every section direction. This test leaves geometrically close
+lines and records with distinct vertices independent. It is separate
+from the numerical smooth-coedge test for tangent contact.

@@ -653,3 +653,26 @@ fn positive_ray_distinguishes_repeated_visits() {
     assert!(!clear(&[behind, q, enter]));
     assert!(!clear(&[q, visit(1e-9, 0.21, 1.)]));
 }
+
+// Split nonmanifold lines have independent edge records but the same
+// material parameter. Keep separate incidences. At a given visit their
+// degree contributions may cancel. Leave higher multiplicity alone.
+pub(super) fn twin_lines(tool: &Brep, edges: &[EdgeId]) -> Vec<Option<usize>> {
+    let mut lines = std::collections::BTreeMap::new();
+    let mut twins = vec![None; edges.len()];
+    for (i, &id) in edges.iter().enumerate() {
+        let e = tool.edge(id);
+        if matches!(e.curve, EdgeCurve::Curve(Curve::Line { .. })) {
+            lines.entry(e.v).or_insert_with(Vec::new).push(i);
+        }
+    }
+    for group in lines.values() {
+        if let &[i, j] = group.as_slice() {
+            if same_line(tool.edge(edges[i]), tool.edge(edges[j])) {
+                twins[i] = Some(j);
+                twins[j] = Some(i);
+            }
+        }
+    }
+    twins
+}

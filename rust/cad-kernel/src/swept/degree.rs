@@ -68,6 +68,7 @@ pub struct Envelope<'a> {
     span: [f64; 2],
     domains: Vec<trim::Domain<'a>>,
     edges: Vec<crate::topo::EdgeId>,
+    twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
     source_uncertainty: f64,
@@ -152,12 +153,14 @@ impl<'a> Envelope<'a> {
         let domains = (0..tool.faces().len())
             .map(|i| trim::Domain::new(tool, i))
             .collect();
+        let edges: Vec<_> = tool.edge_ids().collect();
         let mut env = Self {
             tool,
             path,
             span: [a, b],
             domains,
-            edges: tool.edge_ids().collect(),
+            twins: boundary::twin_lines(tool, &edges),
+            edges,
             index: index::Index::default(),
             poses: Vec::new(),
             source_uncertainty: 0.,

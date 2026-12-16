@@ -1262,3 +1262,6 @@ mod resolve;
 
 #[path = "plane_fold.rs"]
 mod plane_fold;
+
+#[path = "cusp.rs"]
+mod cusp;

@@ -453,3 +453,17 @@ theorem planeReturnCancellation (p q r k s : R) :
         -32*s^2*(r+6*k*s) := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Two edge records for one parameterized material line need not
+-- have the same incident faces. When the positive-flow indicators
+-- are exchanged, their total jump is zero for every section.
+theorem twinLineCancellation (edge w ray : P R) (l r : R) :
+    (l * dot ray (cross edge w) + r * dot ray (cross w edge)) +
+    (r * dot ray (cross edge w) + l * dot ray (cross w edge)) = 0 := by
+  rw [crease, crease]
+  grind
+end ContactDegree

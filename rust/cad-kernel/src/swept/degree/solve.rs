@@ -197,6 +197,12 @@ impl Envelope<'_> {
                         if (l > 0.) == (r > 0.) {
                             return None;
                         }
+                        if let Some(j) = self.twins[i] {
+                            let [a, b] = self.edge_flow(j, u, Twist::body(m), p)?;
+                            if (a > 0.) != (b > 0.) && (a > 0.) != (l > 0.) {
+                                return None;
+                            }
+                        }
                         scale(n, if l > 0. { 1. } else { -1. })
                     }
                     Knot(i, k, bits) => {

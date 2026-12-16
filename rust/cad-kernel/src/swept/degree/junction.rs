@@ -340,6 +340,9 @@ impl Envelope<'_> {
                     [Edge(_), Face(_)] | [Face(_), Edge(_)] => {
                         fan.iter().any(|s| s.kind == SeamKind::Tangent)
                     }
+                    [Face(i), Start(j) | End(j)] | [Start(j) | End(j), Face(i)] if i == j => {
+                        fan.iter().any(|s| s.kind == SeamKind::Cap)
+                    }
                     [Edge(i), Edge(j)] if i != j => {
                         fan.iter().any(|s| s.kind == SeamKind::Boundary)
                     }

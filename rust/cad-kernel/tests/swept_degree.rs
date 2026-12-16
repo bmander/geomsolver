@@ -1173,6 +1173,19 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
     }
     let joined = editor.finish();
     assert_eq!(contacts(&joined), 1);
+    // The carried line is interior at t=0.49. The two records have
+    // opposite jumps at the same (u,t). Only the identified line
+    // permits cancellation independently of the section direction.
+    let events = |b: &cad_kernel::topo::Brep| {
+        let e = Envelope::new(b, &path, [0., 1.], 12).unwrap();
+        e.events([1.47, -1.47, 0.], [1., 1., 0.])
+            .unwrap()
+            .into_iter()
+            .filter(|h| h.distance.abs() < 1e-10)
+            .count()
+    };
+    assert_eq!(events(&tool), 2);
+    assert_eq!(events(&joined), 0);
 }
 
 #[test]
@@ -1226,4 +1239,65 @@ fn an_intermediate_tool_hides_part_of_an_existing_seam() {
             .count(),
         2
     );
+}
+
+#[test]
+fn cylinder_return_meets_the_time_boundary_at_a_fold() {
+    use cad_kernel::geom::Surface;
+    use cad_kernel::swept::degree;
+    let b = build::prism(&build::disc([0.; 3], [0., 0., 1.], 1.), -1., 1.).unwrap();
+    let (i, f) = b
+        .faces()
+        .iter()
+        .enumerate()
+        .find(|(_, f)| matches!(f.surface, Surface::Cylinder(..)))
+        .unwrap();
+    let p = [0., 1., 0.];
+    // Pivot displacement (t+t²/2,t²/2,0), turn by t around X.
+    // At t=0 contact along the cylinder requires x-yz=0.
+    // At its top the normal acceleration and the curvature term
+    // agree. The tangential acceleration makes this a simple root.
+    let motion = Trajectory::bezier_tumble(
+        p,
+        [
+            [0., 1., 0.],
+            [1. / 3., 1., 0.],
+            [5. / 6., 7. / 6., 0.],
+            [1.5, 1.5, 0.],
+        ],
+        [1., 0., 0.],
+    )
+    .unwrap();
+    let env = Envelope::new(&b, &motion, [0., 1.], 16).unwrap();
+    let seed = |x: f64, generator| {
+        let y = (1. - x * x).sqrt();
+        let point = [x, y, x / y];
+        let [u, v] = f.surface.inverse(point);
+        degree::Hit {
+            generator,
+            point,
+            args: [u, v, 0.],
+            normal: [x, y, 0.],
+            distance: 0.,
+        }
+    };
+    let arc = |x, kind| {
+        let a = seed(x, Generator::Start(i));
+        let b = seed(x, Generator::Face(i));
+        degree::Seam {
+            kind,
+            point: a.point,
+            sides: if kind == degree::SeamKind::Cap {
+                [b, a]
+            } else {
+                [a, b]
+            },
+            tangent: [0.; 3],
+        }
+    };
+    let x = arc(0.001, degree::SeamKind::Crossing);
+    let y = arc(-0.002, degree::SeamKind::Cap);
+    let r = env.junction(&[x, y], 0.01).unwrap();
+    assert!(norm(sub(r.point, p)) < 1e-9);
+    assert!(env.junction(&[x, y], 1e-5).is_none());
 }

@@ -142,6 +142,8 @@ impl Envelope<'_> {
         let net = self.edge_reentries(paths, net, reach);
         let net = self.fold_contacts(paths, net, reach);
         let net = self.plane_returns(paths, net, reach);
+        let net = self.cap_returns(paths, net, reach);
+        let net = self.contact_returns(paths, net, reach);
         let net = self.continue_returns(paths, net, reach);
         Ok(self.clip_occlusions(paths, net, reach))
     }
