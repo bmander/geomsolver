@@ -648,10 +648,50 @@ fn read(reader: &dyn Reader,curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol
         }
         // a build past its budget reads nothing more (#780 R3): the build is refused by its budget
         Err(Uncertified::Stopped) => Ok(Some(Vec::new())),
-        Err(Uncertified::Gave(g)) => Err(Refusal::of(curve,[t0,t1],surface,g)),
+        Err(Uncertified::Gave(g)) => match past_flat_ends(reader,curve,[t0,t1],surface,tol) {
+            Some(roots) => Ok(Some(roots)),
+            None => Err(Refusal::of(curve,[t0,t1],surface,g)),
+        },
         Err(Uncertified::NoForm) => Err(Refusal::unbounded(curve,[t0,t1],surface)),
     }
 }
+
+/// **A curve ending on a surface it touches there is read past its end's stretch within the
+/// tolerance** (#1154): where a search gives up and an end of `[t0, t1]` lies within the tolerance
+/// of the surface, the stretch from that end to where the curve stands `FLAT_CLEAR` tolerances off
+/// the surface (stepped from the end and doubled) is one touch at the end — a touch is a double
+/// root, known only to the square root of the tolerance (`settled`) — and the rest is read again by
+/// the same reader. Two pieces of a round mitred at a crease meet along a seam that ends on the
+/// wall the round rolls on, tangent to it there: marched and fitted by a cubic, its end's touch
+/// was a singular root no search could isolate. `None` where no end lies on the surface, where
+/// either end's stretch reaches past the middle, or where the rest is not read either.
+fn past_flat_ends(reader: &dyn Reader,curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Option<Vec<(f64,bool)>> {
+    if !(t0.is_finite() && t1.is_finite() && t0 < t1) { return None }
+    let off = |t: f64| surface.implicit(curve.point(t)).abs();
+    let middle = 0.5*(t0+t1);
+    // from the end `t` the way `way` goes, the first step doubled from twice the tolerance at which
+    // the curve stands clear of the surface; `None` past the middle
+    let clear = |t: f64,way: f64| -> Option<f64> {
+        let mut step = tol.both()/norm(curve.d1(t).1).max(part::NOUGHT);
+        loop {
+            let x = t+way*step;
+            if (x-middle)*way >= 0. { return None }
+            if off(x) > FLAT_CLEAR*tol.length() { return Some(x) }
+            step *= 2.;
+        }
+    };
+    let flat = [t0,t1].map(|t| off(t) <= tol.length());
+    if !flat.iter().any(|&f| f) { return None }
+    let a = if flat[0] { clear(t0,1.)? } else { t0 };
+    let b = if flat[1] { clear(t1,-1.)? } else { t1 };
+    let Ok((Meets::At(mut roots),_)) = reader.read(curve,[a,b],surface,tol) else { return None };
+    for (k,t) in [t0,t1].into_iter().enumerate() { if flat[k] { roots.push((t,true)) } }
+    Some(roots)
+}
+
+/// How many tolerances off the surface a curve ending on it stands where its end's flat stretch
+/// ends (`past_flat_ends`): far enough that a search excludes the boxes beside it.
+const FLAT_CLEAR: f64 = 4.;
 
 /// **How a curve and a surface are read** (#814's boundary for readings): a closed form for the
 /// pair, or the general reading every pair has through its kinds' enclosures, or a reading a test
@@ -782,9 +822,17 @@ fn settled(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,roots: Vec<
         }
         i = j+1;
     }
-    for end in [t0,t1] {
+    // (only the run beside the end may be the end's: between two runs the curve has left the
+    // tolerance, so none past the nearest keeps within it to the end — read past it, the quarters
+    // between the end and a run four crossings on, evenly spaced, were three crossings, and the
+    // run was taken as the end's and lost)
+    for (k,end) in [t0,t1].into_iter().enumerate() {
         if !end.is_finite() || !near_net(surface,curve.point(end),tol) || !(side(end).abs() <= tol.length()) || !on_bounded(surface,curve.point(end),tol.length()) { continue }
-        runs.retain(|r| !joined(r.0,end));
+        let beside = runs.iter().enumerate().filter(|(_,r)| if (k == 0) == (t0 <= t1) { r.0 >= end } else { r.0 <= end })
+            .min_by(|x,y| (x.1.0-end).abs().total_cmp(&(y.1.0-end).abs())).map(|(i,_)| i);
+        if let Some(i) = beside { if joined(runs[i].0,end) { runs.remove(i); } }
+        // (a run at the end itself, either side of it by rounding)
+        runs.retain(|r| !(gap(r.0,end) <= tol.length()));
         runs.push((end,false));
     }
     runs.sort_by(|x,y| x.0.total_cmp(&y.0));
@@ -1535,6 +1583,10 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
 /// How many times `reached` halves a curve's stretch at most.
 const CURVE_DEEPEST: usize = 6;
 
+/// How far past its sides `reached` reads a span alone, as a fraction of its width each way: a root
+/// on the knot line two spans share stands inside both, never on the face of either's box.
+const SPAN_GROWN: f64 = 1e-3;
+
 /// **Where a curve meets a net, read over the spans it can reach**: its stretch `[a, b]` halved
 /// while its enclosure reaches a span's box (within `tol`, `net_index`) and is wider than the
 /// narrowest it reaches, to `CURVE_DEEPEST` halvings, a piece reaching none dropped (the net lies in
@@ -1548,6 +1600,7 @@ fn reached(curve: &Curve,[a,b]: [f64;2],net: &std::sync::Arc<crate::nurbs::Net>,
     let near = |lo: V,hi: V| Bounds {lo:lo.map(|x| x-tol.length()),hi:hi.map(|x| x+tol.length())};
     let (mut t,mut spans) = ([f64::INFINITY,f64::NEG_INFINITY],[[f64::INFINITY,f64::NEG_INFINITY];2]);
     let mut stack = vec![([a,b],0)];
+    let mut pieces: Vec<([f64;2],[[f64;2];2],Vec<usize>)> = Vec::new();
     while let Some((s,depth)) = stack.pop() {
         let e = curve.enclose([s]).at;
         let (lo,hi): (V,V) = (e.map(|x| x.lo()),e.map(|x| x.hi()));
@@ -1561,11 +1614,48 @@ fn reached(curve: &Curve,[a,b]: [f64;2],net: &std::sync::Arc<crate::nurbs::Net>,
             stack.extend([([m,s[1]],depth+1),([s[0],m],depth+1)]);
             continue
         }
+        let mut hull = [[f64::INFINITY,f64::NEG_INFINITY];2];
+        for &i in &reached { for k in 0..2 { hull[k] = [hull[k][0].min(index.spans[i][k][0]),hull[k][1].max(index.spans[i][k][1])] } }
+        pieces.push((s,hull,reached));
         t = [t[0].min(s[0]),t[1].max(s[1])];
-        for i in reached { for k in 0..2 { spans[k] = [spans[k][0].min(index.spans[i][k][0]),spans[k][1].max(index.spans[i][k][1])] } }
+        for k in 0..2 { spans[k] = [spans[k][0].min(hull[k][0]),spans[k][1].max(hull[k][1])] }
     }
     if !(t[0] <= t[1]) { return Ok(Vec::new()) }
-    over(spans[0],spans[1],t)
+    match over(spans[0],spans[1],t) {
+        // (read piece by piece where the hull of every span reached is more than a search may
+        // read: each piece over the hull of the spans it reaches, and where that is too, over each
+        // span it reaches alone, grown by a thousandth of itself each way within the net; a root
+        // two pieces or two spans share found by each and the two one)
+        Err(Uncertified::Gave(GaveUp::Most)) => {
+            pieces.sort_by(|x,y| x.0[0].total_cmp(&y.0[0]));
+            let domain = net.domain();
+            let mut found = Vec::new();
+            for (s,hull,reached) in pieces {
+                match over(hull[0],hull[1],s) {
+                    Err(Uncertified::Gave(GaveUp::Most)) => for i in reached {
+                        let b: [[f64;2];2] = std::array::from_fn(|k| {
+                            let [lo,hi] = index.spans[i][k];
+                            let g = SPAN_GROWN*(hi-lo);
+                            [(lo-g).max(domain[k][0]),(hi+g).min(domain[k][1])]
+                        });
+                        found.extend(over(b[0],b[1],s)?)
+                    },
+                    r => found.extend(r?),
+                }
+            }
+            found.sort_by(|x,y| x.0.total_cmp(&y.0));
+            let speed = curve.speed().max(part::NOUGHT);
+            let mut merged: Vec<(f64,bool)> = Vec::with_capacity(found.len());
+            for (t,touch) in found {
+                match merged.last_mut() {
+                    Some(last) if (t-last.0)*speed <= tol.length() => last.1 &= touch,
+                    _ => merged.push((t,touch)),
+                }
+            }
+            Ok(merged)
+        }
+        found => found,
+    }
 }
 
 /// Whether the line through `p` along `d` over `[a, b]` meets the box `lo`–`hi`.

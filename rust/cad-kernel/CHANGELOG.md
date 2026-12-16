@@ -8,6 +8,71 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A convex round that ends on a face no closed form bounds (a spline
+  wall, a sheet) is cut off past it: the run is carried on by the
+  face's own continuation until its section is past the face, and the
+  Boolean cuts it at the face. A concave one is still refused by name.
+
+- A round that ends at a shallow crease (a wall going on out of its
+  line by a few degrees) is carried on past the vertex as far as its
+  section takes to clear the wall, up to 128 radii; a run that cannot
+  clear it within its spine is refused, never searched for ever. Where
+  the crease turns less than five degrees, `roll` rounds the edge on
+  past it too, as one run mitred at the crease.
+
+- A spline swept along a line runs on past its curve's ends along its
+  tangents: its point, its parameters and its offset sheet there, as
+  its signed distance always did. `BSpline::run_on` writes a spline so
+  continued, and one so continued is the same surface as the one it
+  came from. A rim on an open spline wall with plane ends now rounds.
+
+- A spline wall is one surface however either operand of a Boolean
+  writes it: as an extrusion of its curve, of the curve with knots put
+  in or its degree raised, or as a sheet swept straight up it. A round
+  whose contact lies on the wall unites with a solid cut by it.
+
+- Where a meeting's march is refused as shallow, a side of either
+  face's box lying in the other surface (a round's canal touching its
+  wall along its contact) is read as a branch first, and the ridges
+  only where it does not hold the refusal.
+
+- A curve read against a sheet joined from nets whose parameters run
+  at unlike rates (a narrow nose between long sides) is read piece by
+  piece, and span by span where a piece is still more than a search
+  may read: such a sheet is no longer refused as past any search's
+  boxes.
+
+- A curve starting on a surface keeps every crossing past its start:
+  only the run beside an end is taken for the end's. Evenly spaced
+  crossings could be read as the end's run and lost.
+
+- A band of spline extrusions (a sheer's section met with a hull's
+  plan, the plan interpolated or periodic) is shrunk: a moved edge of
+  a spline extrusion is enclosed run by run along its profile, and a
+  traced branch ending on an edge that lies in the other surface (or
+  beside a touch along one) is cut into it there. A profile that is
+  one spline closing at a corner is built as two faces meeting at an
+  edge there. Opening such a band (shrunk, then grown) is not built
+  yet.
+
+- A round whose ball goes on across tangent seams (its contact crossing
+  them away from the crease's vertices: walls going on into corners
+  whose axes lean) is rolled along the whole crease where a face cuts
+  the crease off at an end, and where the crease closes round a loop:
+  one canal, cut off past the face as `roll` cuts a run off, or closed
+  on itself (by `roll`; the lowering's runs not yet).
+
+- A curve that ends on a surface tangent to it there is met at its end:
+  a search that gave up beside such an end reads the curve again past the
+  stretch within the tolerance of the surface, the end a touch. A round
+  turning at a shallow crease on a spline wall was refused once the seam
+  of its mitre was fitted by a cubic.
+
+- `corner_at` closes a corner where three rolled runs meet, between
+  faces of any surfaces: the ball touching all three faces, its piece
+  the corner's cell less the ball, tangent to each run's canal; each
+  run is cut off at the corner's section by `Corner::trimmed`.
+
 - A Boolean of two solids whose faces stand parallel a few tolerances apart
   reads them as one surface, as it already lays their edges as one: a block
   united with a copy of itself whose faces each stand 10⁻⁸ to 10⁻⁵ off its own

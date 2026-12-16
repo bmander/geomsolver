@@ -1273,9 +1273,12 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
 fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f64;2],overlap: bool) -> Result<Brep,KernelError> {
     let f = &b.faces()[fi];
     let Surface::Extrusion(frame,ref curve) = f.surface else { return Err(KernelError::failed("no extrusion")) };
-    // the face closes round its curve where its two sides `u0`, `u1` are one line
-    let closed = distance(f.surface.point([u0,v0]),f.surface.point([u1,v0])) <= tolerance(b.size());
-    let e = Extruded {curve,frame,z:unit(frame.z),out:if f.reversed { -1. } else { 1. },v:[v0,v1],u:[u0,u1],closed};
+    let mut e = Extruded {curve,frame,z:unit(frame.z),out:if f.reversed { -1. } else { 1. },v:[v0,v1],u:[u0,u1],closed:false};
+    // the face closes round its curve where its two sides `u0`, `u1` are one line and its normal
+    // is one there: a curve closed at a corner (its tangent turning at its ends) is swept open, each
+    // end's section square to its own tangent, and the corner is a crease's
+    e.closed = distance(f.surface.point([u0,v0]),f.surface.point([u1,v0])) <= tolerance(b.size())
+        && e.normal(u0).ok().zip(e.normal(u1).ok()).is_some_and(|((_,a),(_,c))| norm(cross(a,c)) <= crate::util::part::PARALLEL && dot(a,c) > 0.);
     // the rate the sweep to `s` runs at `1 + s` of (`Extruded::rate`), on a grid of the curve,
     // and its least and most along it
     let rates = (0..=FOLD_GRID).map(|k| e.rate(e.at(k))).collect::<Result<Vec<f64>,_>>()?;
@@ -1286,7 +1289,7 @@ fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f6
     let backs = [4.,16.,64.].map(|k| -deep/k);
     let span = if overlap { backs.into_iter().map(|b| [deep.min(b),deep.max(b)]).find(|&x| unfolded(x) >= UNFOLDED).unwrap_or(s) } else { s };
     let least = unfolded(span);
-    if least > 1e-6 { return e.swept([u0,u1],span,closed) }
+    if least > 1e-6 { return e.swept([u0,u1],span,e.closed) }
     let folds = || KernelError::failed(format!("its sweep to {deep} folds where its curve turns tighter than that (its rate across the fold {least})"));
     // a distance set's piece is the points within the distance, not the sweep: where the sweep
     // folds, its swallowtail trimmed, its back reaching past the face as far as the near side

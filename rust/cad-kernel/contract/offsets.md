@@ -409,6 +409,23 @@ union of its faces' sweeps over `[s0, s1]`, its creases joined only by the wedge
 the two moved faces and its corners by the ball's sector their normals span, its rims swept
 straight.
 
+## A band of spline extrusions is shrunk as its operands shrunk and met
+
+**Gate:** `spline_bands::a_band_shrunk_is_its_operands_shrunk_and_met`, `spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`.
+
+**A band of spline extrusions shrunk is its operands shrunk and met** (#1154 item 6): erosion is
+the meet of erosions, `shrunk(A ∩ B) = shrunk(A) ∩ shrunk(B)`, and the band — a sheer's section
+swept along its length, met with a hull's plan swept up through it, interpolated (closing at a
+corner) or periodic — is held to it to 1e-8 of its volume. Its moved edges are enclosed as a spline
+extrusion's are (`parallel`'s `enclosed`): the profile's stretches whose enclosure reaches the
+edge's shadow grown by its distance off the profile and its width, halved until no stretch reads
+wider than that, each run of them enclosing the normal `(c' × z)/|c' × z|` along it, and the moved
+point and its rate hulled over the runs; read over a quarter of the profile, or over a closed
+profile's seam as one run, the enclosure spanned the whole turn and the search could settle
+nothing. Opening the band (shrunk, then grown back) is not built yet: the interpolated plan's corner
+leaves a concave crease whose round is swept to its own centre, and the periodic one's offset of a
+net met by a moved edge near its seam is read too roughly to settle.
+
 ## A face's sweep along its normal is exact, and a face it cannot carry is refused, never approximated
 
 **Gate:** `brep_offset::a_box_grown_is_steiners_volume_and_sharp_its_moved_faces_box`,

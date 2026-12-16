@@ -90,6 +90,17 @@ asks of a closed sheet), **a foot on a sheet so closed taken round it** (`contin
 onto its end spans' polynomials: a warm start carried once round the loop ran off the sheet's end, a
 chamfer's leg read 2e-7 off its face.
 
+## A profile's loop that is one spline closing at a corner is halved into two edges
+
+**Gate:** `spline_bands::a_band_shrunk_is_its_operands_shrunk_and_met`.
+
+**A profile's loop that is one spline with no period closing at a corner is halved at the middle of
+its parameters** (#1154 item 6, `build::walks`): two edges meeting at two vertices, so the corner is
+an edge two faces meet at and no face's seam is a crease, which an offset and a round read as
+smooth; its offset sweeps each face open, each end's section square to its own tangent
+(`offset::extruded_sweep` closes a face round its curve only where its normals at the two ends are
+one), and the corner is a crease's.
+
 ## Tolerant topology holds every rule by which two features are one in one place, applied once and in order
 
 **Gate:** `arrangement::a_plane_crossing_a_shallow_meeting_is_cut_where_the_three_meet`,
